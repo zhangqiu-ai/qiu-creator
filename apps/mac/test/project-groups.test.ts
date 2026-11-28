@@ -12,6 +12,7 @@ import {
   episodeItems,
   groupMenuItems,
   groupName,
+  inlineRename,
   moveToGroupMenu,
 } from '../src/renderer/ProjectGroups.js';
 import {
@@ -356,6 +357,27 @@ describe('menus and labels', () => {
     expect(workGroupIn(groups, 'p1')).toEqual({ name: '京都', episode: 4 });
     expect(workGroupIn(groups, 'p2')).toBeNull();
     expect(workGroupIn(undefined, 'p1')).toBeNull();
+  });
+});
+
+describe('inline rename (QC-118)', () => {
+  it('sends a changed name, trimmed, and nothing for an unchanged one', () => {
+    expect(inlineRename('器材', '器材', '  工作室 ')).toEqual({ kind: 'send', name: '工作室' });
+    expect(inlineRename('器材', '器材', ' 器材 ')).toEqual({ kind: 'none' });
+    // Someone else already gave it exactly this name.
+    expect(inlineRename('器材', '工作室', '工作室')).toEqual({ kind: 'none' });
+  });
+
+  it('says why a name over the limit is not saved', () => {
+    expect(inlineRename('器材', '器材', '字'.repeat(60))).toEqual({
+      kind: 'send',
+      name: '字'.repeat(60),
+    });
+    expect(inlineRename('器材', '器材', '字'.repeat(61))).toEqual({ kind: 'invalid' });
+  });
+
+  it('never overwrites a name changed elsewhere while the field was open', () => {
+    expect(inlineRename('器材', 'Agent 改的', '工作室')).toEqual({ kind: 'conflict' });
   });
 });
 

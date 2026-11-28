@@ -91,7 +91,7 @@ import {
   GroupHeader,
   GroupSection,
   groupMenuItems,
-  groupName,
+  inlineRename,
   moveToGroupMenu,
   NewGroupDialog,
   sectionName,
@@ -1334,6 +1334,16 @@ export function LibraryPage({
     </tr>
   );
   const hasSeries = sectioned && sections.some((sec) => sec.group?.ordered === true);
+  /** Close a group's name field; focus goes to its header unless it already went elsewhere. */
+  const endGroupRename = (key: string) => {
+    setRenamingGroup(null);
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      document
+        .querySelector<HTMLElement>(`[data-group-section="${CSS.escape(key)}"] .pgroup__toggle`)
+        ?.focus({ preventScroll: true });
+    });
+  };
   /** A section's header row (QC-114). */
   const sectionHeader = (sec: Section<WorkListItem>) => {
     const g = sec.group;
@@ -1347,13 +1357,25 @@ export function LibraryPage({
           toggleSection(sec.key);
         }}
         renaming={g !== null && renamingGroup === g.id}
-        onRename={(typed) => {
-          setRenamingGroup(null);
-          const name = groupName(typed);
-          if (g !== null && name !== null) void groupsApi.rename(g, name);
+        onRenameStart={() => {
+          if (g !== null) setRenamingGroup(g.id);
+        }}
+        onRename={(typed, from) => {
+          endGroupRename(sec.key);
+          if (g === null) return;
+          const next = inlineRename(from, g.name, typed);
+          if (next.kind === 'send') void groupsApi.rename(g, next.name);
+          else if (next.kind !== 'none') {
+            notifyProject({
+              tone: 'bad',
+              message: t(
+                next.kind === 'invalid' ? 'groups.nameInvalid' : 'errors.revision_conflict',
+              ),
+            });
+          }
         }}
         onRenameCancel={() => {
-          setRenamingGroup(null);
+          endGroupRename(sec.key);
         }}
         dropName={dropping}
         menuOpen={g !== null && groupMenu?.group.id === g.id}
