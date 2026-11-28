@@ -1,10 +1,10 @@
 import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
 import { isRestoring, restoringText } from './restoring.js';
-import type { ImportJobRecord } from '@qiu-creator/contracts';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Chip } from './Chip.js';
 import { Dialog } from './Dialog.js';
-import { useRefreshOn, useUploads } from './events.js';
+import { useUploads } from './events.js';
+import type { ImportJobs } from './import-jobs.js';
 import { progressStyle } from './motion.js';
 import { t } from './i18n.js';
 import { Icon, type IconName } from './Icon.js';
@@ -44,47 +44,39 @@ const METHOD_ICON: Readonly<Record<TaskRow['method'], IconName>> = {
 /**
  * 匯入任務 (prototype board MacImports): URL import jobs from the service
  * merged with this session's uploads, live from SSE `job.*` events and the
- * main process's upload manager. Failures retry in place.
+ * main process's upload manager. Failures that may pass retry in place; a
+ * refused URL can be edited instead (QC-127).
  */
 export function ImportsPage({
   client,
+  imports,
   onOpenAsset,
   onOpenAgentSettings,
 }: {
   client: CreatorHubClient;
+  /** Shared with the sidebar badge, so the two never disagree. */
+  imports: ImportJobs;
   onOpenAsset: (assetId: string) => void;
   /** Agent tokens moved to 設定 › Agent 與 MCP (QC-091); this page keeps a link. */
   onOpenAgentSettings: () => void;
 }) {
-  const [jobs, setJobs] = useState<ImportJobRecord[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { jobs, failed, reload: load } = imports;
   const [filter, setFilter] = useState<TaskFilter>('all');
-  const [urlOpen, setUrlOpen] = useState(false);
+  /** The URL dialog: empty from the header, filled from 編輯網址. */
+  const [urlDialog, setUrlDialog] = useState<{ url: string; filename: string | null } | null>(null);
   const [rowError, setRowError] = useState<{ key: string; message: string } | null>(null);
   const uploads = useUploads();
-  const request = useRef(0);
-
-  const load = useCallback(() => {
-    const id = ++request.current;
-    client.jobs
-      .list({ limit: 200 })
-      .then((res) => {
-        if (id !== request.current) return;
-        setFailed(false);
-        setJobs(res.items);
-      })
-      .catch(() => {
-        if (id !== request.current) return;
-        setFailed(true);
-      });
-  }, [client]);
 
   useEffect(load, [load]);
-  useRefreshOn(['job'], load);
 
   const rows = useMemo(() => taskRows(jobs ?? [], uploads), [jobs, uploads]);
   const counts = countRows(rows);
   const shown = filterRows(rows, filter);
+  // A failure with nothing of the service's to show: the list says only that.
+  const unavailable = failed && (jobs === null || jobs.length === 0);
+  const askForUrl = () => {
+    setUrlDialog({ url: '', filename: null });
+  };
 
   const retry = (row: TaskRow) => {
     setRowError(null);
@@ -128,18 +120,13 @@ export function ImportsPage({
               }}
             >
               {filterLabel(f)}
-              <span className="seg__n">{counts[f]}</span>
+              {/* Unknown until the service's list has loaded: never a made-up 0. */}
+              <span className="seg__n">{jobs === null ? '—' : counts[f]}</span>
             </button>
           ))}
         </div>
         <span className="page__spacer" />
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            setUrlOpen(true);
-          }}
-        >
+        <button type="button" className="btn" onClick={askForUrl}>
           <Icon name="link" />
           {t('library.pasteUrl')}
         </button>
@@ -156,14 +143,26 @@ export function ImportsPage({
             aria-label={t('library.tasks')}
             aria-busy={jobs === null && !failed}
           >
-            {failed && (
-              <div className="banner banner--bad" role="alert">
-                <Icon name="offline" />
-                <span className="banner__text">{t('library.importsLoadFailed')}</span>
-                <button type="button" className="btn btn--small" onClick={load}>
-                  {t('common.retry')}
-                </button>
+            {unavailable ? (
+              <div className="imports__empty" role="alert">
+                <Icon name="offline" size={28} />
+                <span className="state-card__title">{t('library.importsLoadFailed')}</span>
+                <div className="state-card__actions">
+                  <button type="button" className="btn btn--primary" onClick={load}>
+                    {t('common.retry')}
+                  </button>
+                </div>
               </div>
+            ) : (
+              failed && (
+                <div className="banner banner--bad" role="alert">
+                  <Icon name="offline" />
+                  <span className="banner__text">{t('library.importsLoadFailed')}</span>
+                  <button type="button" className="btn btn--small" onClick={load}>
+                    {t('common.retry')}
+                  </button>
+                </div>
+              )
             )}
             {jobs === null && !failed ? (
               Array.from({ length: 4 }, (_, i) => (
@@ -174,32 +173,8 @@ export function ImportsPage({
                   <span />
                 </div>
               ))
-            ) : shown.length === 0 ? (
-              rows.length === 0 ? (
-                <div className="imports__empty">
-                  <Icon name="imports" size={28} />
-                  <span className="state-card__title">{t('library.noTasks')}</span>
-                  <div className="state-card__actions">
-                    <button type="button" className="btn btn--primary" onClick={pick}>
-                      {t('library.upload')}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        setUrlOpen(true);
-                      }}
-                    >
-                      {t('library.pasteUrl')}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="imports__empty">
-                  <span className="muted">{t('library.noTasksInFilter')}</span>
-                </div>
-              )
-            ) : (
+            ) : shown.length > 0 ? (
+              // This session's uploads are the app's own: shown even when the list failed.
               <ul className="trows">
                 {shown.map((row) => (
                   <TaskRowView
@@ -208,6 +183,9 @@ export function ImportsPage({
                     error={rowError?.key === row.key ? rowError.message : null}
                     onRetry={() => {
                       retry(row);
+                    }}
+                    onEditUrl={() => {
+                      setUrlDialog(row.editUrl);
                     }}
                     onCancel={() => {
                       void window.creatorhub?.cancelUpload(row.id);
@@ -221,6 +199,23 @@ export function ImportsPage({
                   />
                 ))}
               </ul>
+            ) : unavailable ? null : rows.length === 0 ? (
+              <div className="imports__empty">
+                <Icon name="imports" size={28} />
+                <span className="state-card__title">{t('library.noTasks')}</span>
+                <div className="state-card__actions">
+                  <button type="button" className="btn btn--primary" onClick={pick}>
+                    {t('library.upload')}
+                  </button>
+                  <button type="button" className="btn" onClick={askForUrl}>
+                    {t('library.pasteUrl')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="imports__empty">
+                <span className="muted">{t('library.noTasksInFilter')}</span>
+              </div>
             )}
           </section>
 
@@ -243,14 +238,15 @@ export function ImportsPage({
         </div>
       </PageScroll>
 
-      {urlOpen && (
+      {urlDialog !== null && (
         <UrlImportDialog
           client={client}
+          initial={urlDialog}
           onClose={() => {
-            setUrlOpen(false);
+            setUrlDialog(null);
           }}
           onQueued={() => {
-            setUrlOpen(false);
+            setUrlDialog(null);
             setFilter('all');
             load();
           }}
@@ -264,6 +260,7 @@ function TaskRowView({
   row,
   error,
   onRetry,
+  onEditUrl,
   onCancel,
   onDismiss,
   onOpen,
@@ -271,6 +268,7 @@ function TaskRowView({
   row: TaskRow;
   error: string | null;
   onRetry: () => void;
+  onEditUrl: () => void;
   onCancel: () => void;
   onDismiss: () => void;
   onOpen: () => void;
@@ -330,6 +328,12 @@ function TaskRowView({
             {row.cancelled ? t('library.resume') : t('common.retry')}
           </button>
         )}
+        {row.editUrl !== null && (
+          <button type="button" className="btn btn--small" onClick={onEditUrl}>
+            <Icon name="link" size={14} />
+            {t('library.editUrl')}
+          </button>
+        )}
         {row.canCancel && (
           <button type="button" className="btn btn--ghost btn--small" onClick={onCancel}>
             {t('common.cancel')}
@@ -381,15 +385,17 @@ export function validateImportUrl(value: string): string | null {
 
 function UrlImportDialog({
   client,
+  initial,
   onClose,
   onQueued,
 }: {
   client: CreatorHubClient;
+  initial: { url: string; filename: string | null };
   onClose: () => void;
   onQueued: () => void;
 }) {
-  const [url, setUrl] = useState('');
-  const [filename, setFilename] = useState('');
+  const [url, setUrl] = useState(initial.url);
+  const [filename, setFilename] = useState(initial.filename ?? '');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // One key per dialog: pressing 匯入 twice, or a retry after a lost response, reuses the same job.

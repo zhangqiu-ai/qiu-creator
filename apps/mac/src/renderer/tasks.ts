@@ -28,6 +28,8 @@ export interface TaskRow {
   /** Raw service message, shown as a tooltip for diagnosis. */
   reasonDetail: string | null;
   canRetry: boolean;
+  /** A refused URL import: what the 編輯網址 dialog starts from (QC-127). */
+  editUrl: { url: string; filename: string | null } | null;
   canCancel: boolean;
   canDismiss: boolean;
   /** True for a cancelled job or upload (the label is translated, so never compare it). */
@@ -65,6 +67,24 @@ const IMPORT_ERROR_KEY: Readonly<Record<ImportErrorCode, MessageKey>> = {
   network_error: 'library.importErrNetwork',
   internal_error: 'library.importErrInternal',
 };
+
+/**
+ * Failures the same URL or file would meet again, so there is no 重試 (QC-127):
+ * the address is refused, or what it serves is not something we import. The
+ * others (HTTP errors, timeouts, network and internal errors) may pass later.
+ */
+const PERMANENT_ERRORS: ReadonlySet<string> = new Set<ImportErrorCode>([
+  'url_rejected',
+  'blocked_address',
+  'too_many_redirects',
+  'unsupported_content_type',
+  'unsupported_media_type',
+  'payload_too_large',
+]);
+
+function canTryAgain(code: string | null): boolean {
+  return code === null || !PERMANENT_ERRORS.has(code);
+}
 
 /** Why a URL import failed, in the current language. */
 export function importErrorText(code: ImportErrorCode): string {
@@ -129,6 +149,7 @@ export function jobRow(job: ImportJobRecord): TaskRow {
     reason: null,
     reasonDetail: null,
     canRetry: false,
+    editUrl: null,
     canCancel: false,
     canDismiss: false,
     cancelled: false,
@@ -167,8 +188,11 @@ export function jobRow(job: ImportJobRecord): TaskRow {
         // Never the service's own text as the reason (QC-048): it goes under 技術細節.
         reason: job.error_code === null ? t('library.taskFailed') : importErrorText(job.error_code),
         reasonDetail: job.error,
-        // The service refuses to retry blocked addresses only by failing again; let the user decide.
-        canRetry: true,
+        canRetry: canTryAgain(job.error_code),
+        editUrl:
+          canTryAgain(job.error_code) || job.url === null
+            ? null
+            : { url: job.url, filename: job.filename },
       };
   }
 }
@@ -189,6 +213,7 @@ export function uploadRow(upload: UploadItem): TaskRow {
     reason: null,
     reasonDetail: null,
     canRetry: false,
+    editUrl: null,
     canCancel: false,
     canDismiss: false,
     cancelled: false,
@@ -250,7 +275,7 @@ export function uploadRow(upload: UploadItem): TaskRow {
         group: 'fail',
         reason: uploadErrorText(upload.errorCode) ?? upload.error ?? t('library.uploadFailed'),
         reasonDetail: upload.error,
-        canRetry: true,
+        canRetry: canTryAgain(upload.errorCode),
         canDismiss: true,
       };
   }
@@ -274,4 +299,15 @@ export function countRows(rows: readonly TaskRow[]): Record<TaskFilter, number> 
   const counts: Record<TaskFilter, number> = { all: rows.length, run: 0, fail: 0, done: 0 };
   for (const row of rows) counts[row.group] += 1;
   return counts;
+}
+
+/**
+ * The 進行中 count for the sidebar badge, the same number the page's filter
+ * shows; null while the service's list has never loaded.
+ */
+export function runningTasks(
+  jobs: readonly ImportJobRecord[] | null,
+  uploads: readonly UploadItem[],
+): number | null {
+  return jobs === null ? null : countRows(taskRows(jobs, uploads)).run;
 }

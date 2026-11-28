@@ -7,6 +7,8 @@ import { BackupSession, type BackupState } from './backups.js';
 import { onRestoringSeen } from './restoring.js';
 import { EditorTabs } from './EditorTabs.js';
 import { useChangeEvents, useEventStatus, useRefreshOn, useUploads } from './events.js';
+import { useImportJobs } from './import-jobs.js';
+import { runningTasks } from './tasks.js';
 import { Icon } from './Icon.js';
 import { ImportsPage } from './ImportsPage.js';
 import { LibraryPage } from './LibraryPage.js';
@@ -74,28 +76,6 @@ function useServiceHealth(client: CreatorHubClient | null) {
     };
   }, [checkHealth]);
   return { health, checkHealth };
-}
-
-/** Queued and running import jobs on the service plus this session's active uploads. */
-function useActiveTaskCount(client: CreatorHubClient | null, dataEpoch: number): number {
-  const [jobs, setJobs] = useState(0);
-  const uploads = useUploads();
-  const load = useCallback(() => {
-    if (client === null) return;
-    void Promise.all([
-      client.jobs.list({ status: 'running', limit: 1 }),
-      client.jobs.list({ status: 'queued', limit: 1 }),
-    ])
-      .then(([running, queued]) => {
-        setJobs(running.total + queued.total);
-      })
-      .catch(() => {
-        // Badge only; the 匯入任務 page reports errors.
-      });
-  }, [client]);
-  useEffect(load, [load, dataEpoch]);
-  useRefreshOn(['job'], load, 300);
-  return jobs + uploads.filter((u) => u.state === 'queued' || u.state === 'uploading').length;
 }
 
 const NO_BACKUPS = (): (() => void) => () => undefined;
@@ -299,7 +279,9 @@ export function App() {
       backups.state.restore.phase === 'reloading' ||
       backups.state.externalRestore);
   const serviceUp = client !== null;
-  const activeTasks = useActiveTaskCount(client, dataEpoch);
+  const importJobs = useImportJobs(client, dataEpoch);
+  const uploads = useUploads();
+  const activeTasks = runningTasks(importJobs.jobs, uploads) ?? 0;
   const events = useEventStatus();
   const { health, checkHealth } = useServiceHealth(client);
   // Live updates dropped: find out right away whether the service itself is gone.
@@ -551,6 +533,7 @@ export function App() {
                       <ImportsPage
                         key={`imports:${String(dataEpoch)}`}
                         client={connection.client}
+                        imports={importJobs}
                         onOpenAsset={(id) => {
                           setRoute({ page: 'assets', focusAssetId: id });
                         }}

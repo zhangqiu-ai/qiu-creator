@@ -157,18 +157,6 @@ export function PromptsPage({
     void library?.loadModels();
   }, [library]);
 
-  // The page opens on the first custom prompt; with none, on the empty state.
-  useEffect(() => {
-    if (started.current || state.prompts === null) return;
-    started.current = true;
-    const first = firstSelection(state.prompts);
-    if (first !== null) {
-      setSelection({ kind: 'prompt', id: first });
-      const found = state.prompts.find((p) => p.id === first);
-      if (found !== undefined) setDraft(draftOf(found));
-    }
-  }, [state.prompts]);
-
   const open = useCallback((prompt: Prompt) => {
     setSelection({ kind: 'prompt', id: prompt.id });
     setDraft(draftOf(prompt));
@@ -188,6 +176,21 @@ export function PromptsPage({
     setCandidate(null);
     setDescription('');
   }, []);
+
+  const openFirst = useCallback(
+    (list: readonly Prompt[]) => {
+      const first = list.find((p) => p.id === firstSelection(list));
+      if (first !== undefined) open(first);
+    },
+    [open],
+  );
+
+  // The page opens on a prompt, unless a new one was already started.
+  useEffect(() => {
+    if (started.current || state.prompts === null) return;
+    started.current = true;
+    if (selection === null) openFirst(state.prompts);
+  }, [openFirst, selection, state.prompts]);
 
   const edit = useCallback((patch: Partial<PromptDraft>) => {
     setFailed(false);
@@ -301,10 +304,8 @@ export function PromptsPage({
       await library.loadPrompts();
       const list = (await client.ai.prompts.list()).items;
       const pick = next === null ? null : (list.find((p) => p.id === next) ?? null);
-      if (pick === null) {
-        setSelection(null);
-        setDraft(emptyDraft());
-      } else open(pick);
+      if (pick === null) openFirst(list);
+      else open(pick);
     } catch (err) {
       notify({ message: messageOf(err), tone: 'bad' });
     }
@@ -730,33 +731,7 @@ export function PromptsPage({
         </DndContext>
 
         <section className="pl__editor" aria-label={t('prompts.editorLabel')}>
-          {state.prompts === null ? null : selection === null ||
-            (base === null && selection.kind === 'prompt') ? (
-            <div className="pl__empty">
-              <Icon name="prompt" size={30} />
-              <span className="pl__empty-t">{t('prompts.emptyTitle')}</span>
-              <div className="pl__empty-acts">
-                <button type="button" className="btn btn--primary" onClick={newPrompt}>
-                  {t('prompts.newPrompt')}
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    newPrompt();
-                    requestAnimationFrame(() => {
-                      document
-                        .querySelector<HTMLInputElement>('[data-prompt-description]')
-                        ?.focus();
-                    });
-                  }}
-                >
-                  <Icon name="spark" size={14} />
-                  {t('prompts.genWithAi')}
-                </button>
-              </div>
-            </div>
-          ) : (
+          {selection === null || (base === null && selection.kind === 'prompt') ? null : (
             <div className="pl__in">
               <div className="pl__head">
                 <input
