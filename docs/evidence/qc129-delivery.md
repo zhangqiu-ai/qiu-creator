@@ -49,4 +49,4 @@ NOT_VERIFIED：打包後的 App；真實使用者資料；外部原檔已不見�
 
 - `library-actions.spec.ts` 第一條在設 `QC052_SHOTS` 時，截圖步驟 hover `.ctx-menu__item[data-sub]` 會逾時（平常不跑這一步）。
 
-和 QC-128：檢查時它的改動檔案與本次沒有重疊。
+和 QC-128：它已合併到 `origin/main`（`083f82d`）。兩邊都改了 `DESIGN.md`，`git merge-tree` 無衝突；合併後的樹沒有跑測試。
