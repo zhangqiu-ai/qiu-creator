@@ -1,4 +1,5 @@
-import { useEffect, useId, useSyncExternalStore } from 'react';
+import { bindPersistentLayer } from '@ui-sdk/core';
+import { useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import { Icon, type IconName } from './Icon.js';
 import { t } from './i18n.js';
 import { Animated, Presence, springOf } from './motion.js';
@@ -157,8 +158,24 @@ export function ToastHost({ queue = toastQueue }: { queue?: ToastQueue }) {
   useEffect(() => {
     if (shown.length === 0) queue.hold(false);
   }, [shown.length, queue]);
+  /*
+   * The stack sits in the top layer as a persistent UI SDK layer (QC-124): above
+   * dialogs, the large preview and menus, even those opened later, still usable
+   * while a modal is open, and a press on it closes nothing.
+   */
+  const stack = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = stack.current;
+    if (el === null) return;
+    if (!el.matches(':popover-open')) el.showPopover();
+    const undo = bindPersistentLayer(el);
+    return () => {
+      undo();
+      if (el.matches(':popover-open')) el.hidePopover();
+    };
+  }, []);
   return (
-    <div className="toast-stack" aria-live="polite">
+    <div ref={stack} className="toast-stack" aria-live="polite" popover="manual">
       <Presence>
         {shown.map((e) => {
           const entry = (): ToastEntry | undefined => queue.all.find((x) => x.id === e.id);

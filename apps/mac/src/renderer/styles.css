@@ -5234,6 +5234,16 @@ kbd {
   position: fixed;
   left: 50%;
   bottom: 24px;
+  /* In the top layer (a persistent UI SDK layer, QC-124): undo the browser's popover box. */
+  top: auto;
+  right: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
   z-index: 60;
   transform: translateX(-50%);
   display: flex;
