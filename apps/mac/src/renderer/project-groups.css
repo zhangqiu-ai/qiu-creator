@@ -114,6 +114,7 @@
   font-size: 12px;
   color: var(--qc-ink3);
 }
+/* The drop hint rides at the far end, clear of the ⋯. */
 .pgroup__drop {
   margin-left: auto;
   min-width: 0;
@@ -127,16 +128,30 @@
 .pgroup__drop:empty {
   display: none;
 }
+/* Right after the header's name and marks (QC-121): always there, faint until wanted. */
 .pgroup__more {
   flex: none;
-  margin-left: auto;
+  margin-left: -4px;
+}
+/* `.pgroup__head` outranks `.btn--ghost`'s colour. */
+.pgroup__head .pgroup__more {
   color: var(--qc-ink3);
 }
-.pgroup__drop:not(:empty) + .pgroup__more {
-  margin-left: 0;
+.pgroup__head .pgroup__more:hover,
+.pgroup__head .pgroup__more:focus-visible,
+.pgroup__head .pgroup__more[aria-expanded='true'] {
+  color: var(--qc-ink);
 }
-.rename--group {
-  max-width: 320px;
+/*
+ * As wide as what is typed, and pulled left by its border and padding, so the
+ * text stays where the name was. On the right it gives back only part of them:
+ * the marks and ⋯ move 4px, enough to stay clear of the focus ring.
+ * `.pgroup__head` outranks `.rename`'s inherited font.
+ */
+.pgroup__head .rename--group {
+  field-sizing: content;
+  min-width: 48px;
+  margin: 0 -3px 0 -7px;
   font-size: 14px;
   font-weight: 600;
 }
