@@ -1,3 +1,11 @@
+## QC-121: 分組 ⋯ 按鈕移到名稱旁邊
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+使用者 2026-11-28 看實機（c3cceee）回報「這菜單按鈕離得太遠了吧」：項目頁分組標題列的 ⋯ 用 `margin-left: auto` 推到最右邊，寬視窗下離「分組1 2」上千像素。改成緊跟在名稱、數量、系列 chip、Agent 標示之後（同一行，小間距），常駐顯示（淡色，hover／focus 加深），不要只在 hover 才出現。拖曳中的「移到 X · 第 N 集」提示仍可靠右或接在後面，不和 ⋯ 擠在一起。列表檢視的分組列同樣處理。DESIGN.md 對應描述同步更新。
+
+**Started:** 2026-11-28
+
 ## QC-033: Mac 生產可用實機驗收
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3
