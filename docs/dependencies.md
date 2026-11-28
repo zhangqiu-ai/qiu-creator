@@ -157,34 +157,28 @@
 | micromark-extension-frontmatter / mdast-util-frontmatter | ^2.0.0 / ^2.0.1 | MIT | markdown-editor-web、mac-server、platform-preview | YAML frontmatter 解析 | — |
 | yaml | ^2.9.1 | ISC | domain（mac-server 經由它） | 讀寫貼圖與視頻作品的 front matter（QC-045/046）。`parseDocument` 保留註解、未知鍵與鍵的順序，App 寫回使用者手寫的檔案時不會丟資料。沒有其他依賴，純 JS，esbuild 直接打包 | js-yaml（MIT，讀寫會丟註解與格式）；gray-matter（依賴 js-yaml，同樣問題）；自寫子集解析器（使用者手寫的 YAML 形式太多，不可靠） |
 | motion | ^14.14.0 | MIT | mac（只在 renderer） | 動效（QC-065）：`MotionConfig`、`AnimatePresence`、motion 元件與 layout 動畫，全部經由 `renderer/motion.tsx` 封裝（見下） | 純 CSS transition 與 keyframes；react-spring；GSAP（授權不同） |
-| @dnd-kit/core / @dnd-kit/sortable / @dnd-kit/utilities | ^6.3.1 / ^10.0.0 / ^3.2.2 | MIT | mac | 作品庫的拖放（QC-062）：把作品拖到側欄的項目（加入），以及拖曳項目列排序（見下） | 原生 HTML5 drag and drop；react-dnd；@atlaskit/pragmatic-drag-and-drop |
 | @ui-sdk/core / @ui-sdk/react | 0.1.0-beta.19（釘死，不用 ^） | Apache-2.0 | mac（只在 renderer） | 介面互動行為（QC-124）：選單、彈出層、對話框、焦點、選取、typeahead、拖放與對應的 ARIA。取代 dnd-kit（見下） | Radix UI／Base UI（只有元件，沒有可組合的 behavior）；React Aria（較重）；繼續手寫 |
 
 QC-084：platform-preview 也用同一組 mdast 套件與版本，實作 `deriveVariantBody`（伺服器與 Mac App 共用的平台正文推導）。這組套件本來就打包在 renderer（markdown-editor-web），沒有新增任何套件；platform-preview 根入口不含 DOM 或 Electron。
 
 QC-010：mac-server 用同一組 mdast 套件與版本，從 Markdown 找出圖片與影音引用（`src/media/markdown-refs.ts`），讓伺服器與編輯器對「什麼算圖片」的判斷一致。沒有新增任何套件。
 
-### 拖放：dnd-kit（QC-062，QC-065 沿用）
+### 拖放：dnd-kit（QC-062 起用，QC-124 移除）
 
-- 使用者決定全 App 的動效與拖放用 `motion` 和 dnd-kit（QC-065）。QC-062 第一次需要拖放，就直接用 dnd-kit，之後不必重做。
-- 版本：`@dnd-kit/core` 6.3.1、`@dnd-kit/sortable` 10.0.0、`@dnd-kit/utilities` 3.2.2，都是 MIT。peer 只要求 `react`／`react-dom` ≥ 16.8，React 19 可以用。沒有 install script，也不連網。
-- 用法：
-  - App 層放一個 `DndContext`（`renderer/projects-dnd.tsx`），同時包住側欄和頁面，作品卡片才能拖到側欄的項目上。
-  - 指標移動超過 4 px（`DRAG_ACTIVATION_PX`，DESIGN.md「動效」）才開始拖，所以單擊開啟、雙擊改名照舊。
-  - 拖作品時用指標下方的列判斷落點；排序項目時用最近的列。
-  - 拖曳時跟著指標的是 `DragOverlay`，顯示「N 個作品」或項目列。
-- 為什麼不用原生 HTML5 drag and drop：拖曳圖和放置判斷不好控制，也沒有排序時的位移動畫；QC-065 需要和 `motion` 搭配做出一致的動效。
-- 替代方案：
-  - react-dnd：以 HTML5 backend 為主，維護較慢。
-  - @atlaskit/pragmatic-drag-and-drop：底層是原生 drag and drop，排序動畫要自己做。
-- 沒有用 `KeyboardSensor`：在 e2e 裡實測時序不穩（空白鍵拿起後有時立刻結束，方向鍵也不一定移動）。項目列的鍵盤排序改在 `SidebarProjects.tsx` 自己處理，按鍵與播報都照規格。
-- App 裡其他既有的原生拖放（分頁列、貼圖排序、插入素材）這次沒有改，留給 QC-065 逐區處理。
+- QC-124 起，`@dnd-kit/*` 已移除。全 App 的拖放改為以 UI SDK 的 `bindDrag`、`createAutoScroll` 為底，寫在 `renderer/drag.tsx`。
+- 畫面與時序沿用 QC-065 的設計：
+  - 拖曳時浮起一份副本，其他項目讓位。
+  - 放下時有三種落地動畫（`dnd-motion.ts`）。
+  - 指標移動 4 px 才開始拖，Esc 取消。
+  - 放下後吞掉那一次 click，並擋住圖片的原生拖曳。
+- 預覽手機裡的圖片列要能用鍵盤排序，改用 UI SDK 的 `createReorder`（`preview/image-strip.ts`）。
+- 原本選 dnd-kit、不用原生 HTML5 拖放的理由仍然成立。分頁列與貼圖格的原生拖入（從 Finder、素材抽屜）維持原生 HTML5 拖放，沒有改。
 
 ### 介面互動：UI SDK（`@ui-sdk/core`＋`@ui-sdk/react`，QC-124）
 
 - **決定**：使用者 2026-11-28 選擇「一次全面替換」（見 [決策記錄](decisions.md)）。
   - 鍵盤導覽、焦點、選取、關閉、彈出層、拖放與 ARIA，一律用這兩個套件的 behaviors／primitives 寫。
-  - 取代 QC-065 指定的 dnd-kit。QC-124 換完拖放後，就移除 `@dnd-kit/*`。
+  - 取代 QC-065 指定的 dnd-kit。`@dnd-kit/*` 已在 QC-124 移除（見上一節）。
 - **版本**：兩個套件都釘死在 `0.1.0-beta.19`，不加 `^`。
   - 來源是 Vercel 的 [vercel-labs/ui](https://github.com/vercel-labs/ui)，授權 Apache-2.0。
   - peer 需要 React ≥ 19、`@types/react` ≥ 19.2.10。
