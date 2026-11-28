@@ -1,3 +1,11 @@
+## QC-125: 照 vibedesign 999 系列體檢現有介面
+
+**Priority:** P2 | **Assignee:** qc-prototype | **Tags:** prototype
+
+**Completed:** 2026-11-28（edef662）
+
+25 張 `kubai-999-*`（全為 concept）逐張對照 Mac 端，附 33 張截圖。無 P1；建議 4 個 P2（刪除確認與復原重複、子選單缺斜移安全區、tooltip 全用原生 title、匯入載入失敗時錯誤與空狀態並存）與 5 個 P3（中文標題孤字、按鈕無按下回饋、被擋匯入仍給重試、空狀態放停用按鈕、權杖設定勾選與開關混用）。子選單安全區由 QC-124 的 UI SDK 內建處理。報告 `docs/evidence/qc125-vibedesign-audit.md`。
+
 ## QC-122: 各頁頁首固定，不跟著內容捲動
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend

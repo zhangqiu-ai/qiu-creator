@@ -6,14 +6,6 @@
 
 **Started:** 2026-11-28
 
-## QC-125: 照 vibedesign 999 系列體檢現有介面
-
-**Priority:** P2 | **Assignee:** qc-prototype | **Tags:** prototype
-
-使用者 2026-11-28「派人體檢」。以 qiuge-design 的 `cases/kubai-999-*`（vibedesign.tips 999 系列，25 張）逐張對照 Mac 端現有介面（origin/main c3147fa），只讀、只回報，不改程式碼：每張卡寫適用與否、現況、差距、建議與嚴重度，附截圖。產出 `docs/evidence/qc125-vibedesign-audit.md`。和 QC-124（UI SDK 替換互動底層）有關的條目單獨標出；建議成卡由總監決定。
-
-**Started:** 2026-11-28
-
 ## QC-123: AI 直接寫入正文（保留快照、可復原）
 
 **Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend, frontend
