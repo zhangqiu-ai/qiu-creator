@@ -60,22 +60,6 @@
   background: var(--qc-surface);
   color: var(--qc-ink);
 }
-.side__rail-btn[data-tip]:hover::after,
-.side__rail-btn[data-tip]:focus-visible::after {
-  content: attr(data-tip);
-  position: absolute;
-  right: calc(100% + 8px);
-  top: 50%;
-  transform: translateY(-50%);
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: var(--qc-ink);
-  color: var(--qc-bg);
-  font-size: 12px;
-  white-space: nowrap;
-  pointer-events: none;
-  z-index: var(--qc-z-popover);
-}
 
 .side__panel {
   position: relative;

@@ -143,8 +143,12 @@ test('側欄：分組、調寬上下限、收起圖示列、記住狀態與服�
   await test.step('服務狀態點：正常為綠，聚焦顯示詳情', async () => {
     const dot = nav.getByRole('button', { name: '一切正常' });
     await expect(dot).toBeVisible();
+    // By keyboard: the card opens on keyboard focus (QC-128), as the rail's tips do.
     await dot.focus();
-    const pop = page.getByRole('tooltip');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    // A hover card, not a tooltip: it holds buttons (QC-128).
+    const pop = page.getByRole('group', { name: '一切正常' });
     await expect(pop).toBeVisible();
     await expect(pop).toContainText('本機服務');
     await expect(pop).toContainText('已連線');
@@ -175,9 +179,12 @@ test('側欄：分組、調寬上下限、收起圖示列、記住狀態與服�
     await expect(nav.locator('.sb__svc--bad')).toBeVisible({ timeout: 15_000 });
     await expect(dot).toHaveAttribute('aria-label', '本機服務未回應', { timeout: 15_000 });
     await dot.focus();
-    await expect(page.getByRole('tooltip')).toContainText('已中斷');
-    await expect(page.getByRole('tooltip')).toContainText('無法使用');
-    await expect(page.getByRole('tooltip').getByRole('button', { name: '重新檢查' })).toBeVisible();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    const pop = page.getByRole('group', { name: '本機服務未回應' });
+    await expect(pop).toContainText('已中斷');
+    await expect(pop).toContainText('無法使用');
+    await expect(pop.getByRole('button', { name: '重新檢查' })).toBeVisible();
     await shot(page, '07-service-down-dark');
     await page.emulateMedia({ colorScheme: 'light' });
     await shot(page, '08-service-down-light');

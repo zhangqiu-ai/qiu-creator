@@ -354,27 +354,6 @@ kbd {
   outline: 2px solid var(--qc-focus);
   outline-offset: 1px;
 }
-.sb__logo::after {
-  content: attr(data-tip);
-  position: absolute;
-  left: 0;
-  top: calc(100% + 6px);
-  z-index: var(--qc-z-popover);
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: var(--qc-ink);
-  color: var(--qc-bg);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity var(--qc-dur-fast) var(--qc-ease-out);
-}
-.sb__logo:hover::after,
-.sb__logo:focus-visible::after {
-  opacity: 1;
-}
 .sb__svc {
   position: relative;
   display: inline-flex;
@@ -408,13 +387,10 @@ kbd {
   box-shadow: 0 0 0 3px var(--qc-warn-soft);
 }
 .sb__pop {
-  position: absolute;
-  z-index: var(--qc-z-popover);
-  top: 26px;
-  left: -8px;
+  /* UI SDK's HoverCard places it in the top layer (QC-128). */
   width: 260px;
   padding: 12px;
-  display: none;
+  display: flex;
   flex-direction: column;
   gap: 8px;
   border: 1px solid var(--qc-line);
@@ -424,10 +400,6 @@ kbd {
   font-size: 12px;
   font-weight: 400;
   color: var(--qc-ink2);
-}
-.sb__svc:hover .sb__pop,
-.sb__svc:focus-within .sb__pop {
-  display: flex;
 }
 .sb__pop-row {
   display: flex;
@@ -645,11 +617,11 @@ kbd {
 .sb--rail .sb__foot .sb__nav {
   flex: none;
 }
-/* The rail's tooltip: one fixed element beside the hovered or focused item (Sidebar.tsx). */
-.sb__railtip {
-  position: fixed;
-  z-index: var(--qc-z-popover);
-  transform: translateY(-50%);
+/* The App's tooltip (Tip.tsx, QC-128): UI SDK's Tooltip in the top layer. */
+.tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 3px 8px;
   border-radius: 6px;
   background: var(--qc-ink);
@@ -660,6 +632,10 @@ kbd {
   pointer-events: none;
   animation: qc-fade-in var(--qc-dur-fast) var(--qc-ease-out);
 }
+/* The next tip along a toolbar opens at once: no fade (DESIGN.md 工具提示). */
+.tip[data-instant] {
+  animation: none;
+}
 .sb--rail .sb__svc {
   position: absolute;
   top: 8px;
@@ -668,9 +644,6 @@ kbd {
 .sb--rail .sb__dot {
   width: 14px;
   height: 14px;
-}
-.sb--rail .sb__pop {
-  left: 0;
 }
 @media (prefers-reduced-motion: reduce) {
   .sb__handle::after {

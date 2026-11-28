@@ -17,6 +17,7 @@ import { SortableList, translateCss, useSortable } from './drag.js';
 import type { DragData } from './projects-dnd.js';
 import { useMotionMode } from './motion-mode.js';
 import { ExitFade } from './motion.js';
+import { Tip } from './Tip.js';
 import { useProjectMenu } from './project-menu.js';
 import {
   moveInOrder,
@@ -234,136 +235,139 @@ export function SidebarProjects({
       );
     }
     return (
-      <button
-        key={p.id}
-        type="button"
-        className={[
-          'sb__nav',
-          'sb-proj__row',
-          dropping ? 'sb-proj__row--drop' : '',
-          dnd?.dragging === true ? 'sb-proj__row--dragging' : '',
-          dnd?.insert === 'before' ? 'sb-proj__row--insert-before' : '',
-          dnd?.insert === 'after' ? 'sb-proj__row--insert-after' : '',
-          p.archived ? 'sb-proj__row--archived' : '',
-          menu.openId === p.id ? 'sb-proj__row--menu' : '',
-          lifted?.id === p.id ? 'sb-proj__row--lifted' : '',
-        ]
-          .filter(Boolean)
-          .join(' ')}
-        data-project-row={p.id}
-        data-archived={p.archived ? 'true' : undefined}
-        aria-current={current ? 'page' : undefined}
-        aria-label={`${p.name} ${t('projects.worksCount', { count: p.work_count })}`}
-        aria-keyshortcuts="F2 Alt+ArrowUp Alt+ArrowDown Space"
-        aria-describedby={p.archived ? undefined : hintId}
-        aria-pressed={lifted?.id === p.id ? true : undefined}
-        data-tip={p.name}
-        title={rail ? undefined : p.name}
-        ref={dnd?.ref}
-        style={dnd?.style}
-        onPointerDown={dnd?.onPointerDown}
-        onClick={() => {
-          onOpen({ kind: 'project', id: p.id });
-        }}
-        onDoubleClick={(e) => {
-          e.preventDefault();
-          setRenaming(p.id);
-        }}
-        onKeyDown={(e) => {
-          onRowKey(e, p);
-        }}
-        onBlur={() => {
-          // Leaving a picked-up row puts it back (a reorder is only kept with Space).
-          if (lifted?.id === p.id) {
-            requestAnimationFrame(() => {
-              if (document.activeElement?.getAttribute('data-project-row') !== p.id) {
-                setLifted(null);
-                setSpoken(t('projects.dndCancelled', { name: p.name }));
-              }
-            });
-          }
-        }}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          menu.open(p, anchorOf(e));
-        }}
-      >
-        <span className="sb-proj__chip" style={{ background: projectColor(p.color) }} />
-        <span className="sb__label">{p.name}</span>
-        <LivePill
-          count={agentsLive.byProject[p.id] ?? 0}
-          projectId={p.id}
-          onOpenActivity={openActivity}
-        />
-        {/* A new count fades in (fast) instead of flashing (DESIGN.md 動效 · 放下). */}
-        <span key={p.work_count} className="sb__count num sb__count--update">
-          {p.work_count}
-        </span>
-      </button>
+      <Tip key={p.id} side="right" when={rail} text={p.name}>
+        <button
+          type="button"
+          className={[
+            'sb__nav',
+            'sb-proj__row',
+            dropping ? 'sb-proj__row--drop' : '',
+            dnd?.dragging === true ? 'sb-proj__row--dragging' : '',
+            dnd?.insert === 'before' ? 'sb-proj__row--insert-before' : '',
+            dnd?.insert === 'after' ? 'sb-proj__row--insert-after' : '',
+            p.archived ? 'sb-proj__row--archived' : '',
+            menu.openId === p.id ? 'sb-proj__row--menu' : '',
+            lifted?.id === p.id ? 'sb-proj__row--lifted' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          data-project-row={p.id}
+          data-archived={p.archived ? 'true' : undefined}
+          aria-current={current ? 'page' : undefined}
+          aria-label={`${p.name} ${t('projects.worksCount', { count: p.work_count })}`}
+          aria-keyshortcuts="F2 Alt+ArrowUp Alt+ArrowDown Space"
+          aria-describedby={p.archived ? undefined : hintId}
+          aria-pressed={lifted?.id === p.id ? true : undefined}
+          title={rail ? undefined : p.name}
+          ref={dnd?.ref}
+          style={dnd?.style}
+          onPointerDown={dnd?.onPointerDown}
+          onClick={() => {
+            onOpen({ kind: 'project', id: p.id });
+          }}
+          onDoubleClick={(e) => {
+            e.preventDefault();
+            setRenaming(p.id);
+          }}
+          onKeyDown={(e) => {
+            onRowKey(e, p);
+          }}
+          onBlur={() => {
+            // Leaving a picked-up row puts it back (a reorder is only kept with Space).
+            if (lifted?.id === p.id) {
+              requestAnimationFrame(() => {
+                if (document.activeElement?.getAttribute('data-project-row') !== p.id) {
+                  setLifted(null);
+                  setSpoken(t('projects.dndCancelled', { name: p.name }));
+                }
+              });
+            }
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            menu.open(p, anchorOf(e));
+          }}
+        >
+          <span className="sb-proj__chip" style={{ background: projectColor(p.color) }} />
+          <span className="sb__label">{p.name}</span>
+          <LivePill
+            count={agentsLive.byProject[p.id] ?? 0}
+            projectId={p.id}
+            onOpenActivity={openActivity}
+          />
+          {/* A new count fades in (fast) instead of flashing (DESIGN.md 動效 · 放下). */}
+          <span key={p.work_count} className="sb__count num sb__count--update">
+            {p.work_count}
+          </span>
+        </button>
+      </Tip>
     );
   };
 
   return (
     <>
       <div className="sb__grp sb-scopes" role="group" aria-label={t('shell.groupWorks')}>
-        <button
-          type="button"
-          className="sb__nav"
-          aria-current={active && scope.kind === 'all' ? 'page' : undefined}
-          aria-label={t('shell.navAllWorks')}
-          data-tip={t('shell.navAllWorks')}
-          onClick={() => {
-            onOpen({ kind: 'all' });
-          }}
-        >
-          <Icon name="library" />
-          <span className="sb__label">{t('shell.navAllWorks')}</span>
-          <LivePill count={agentsLive.working} onOpenActivity={openActivity} />
-          {s.allCount !== null && (
-            <span key={s.allCount} className="sb__count num sb__count--update">
-              {s.allCount}
-            </span>
-          )}
-        </button>
-        <button
-          type="button"
-          className="sb__nav"
-          aria-current={active && scope.kind === 'unassigned' ? 'page' : undefined}
-          aria-label={t('projects.unassigned')}
-          data-tip={t('projects.unassigned')}
-          onClick={() => {
-            onOpen({ kind: 'unassigned' });
-          }}
-        >
-          <Icon name="inbox" />
-          <span className="sb__label">{t('projects.unassigned')}</span>
-          {s.unassignedCount !== null && (
-            <span key={s.unassignedCount} className="sb__count num sb__count--update">
-              {s.unassignedCount}
-            </span>
-          )}
-        </button>
-        {proposals !== undefined && (
+        <Tip side="right" when={rail} text={t('shell.navAllWorks')}>
           <button
             type="button"
             className="sb__nav"
-            aria-current={proposals.current ? 'page' : undefined}
-            aria-label={
-              proposals.count > 0
-                ? `${t('agents.nav')} ${t('agents.pendingCount', { count: proposals.count })}`
-                : t('agents.nav')
-            }
-            data-tip={t('agents.nav')}
-            onClick={proposals.onOpen}
+            aria-current={active && scope.kind === 'all' ? 'page' : undefined}
+            aria-label={t('shell.navAllWorks')}
+            onClick={() => {
+              onOpen({ kind: 'all' });
+            }}
           >
-            <Icon name="agentInbox" />
-            <span className="sb__label">{t('agents.nav')}</span>
-            {proposals.count > 0 && (
-              <span key={proposals.count} className="sb__badge num sb__count--update">
-                {proposals.count}
+            <Icon name="library" />
+            <span className="sb__label">{t('shell.navAllWorks')}</span>
+            <LivePill count={agentsLive.working} onOpenActivity={openActivity} />
+            {s.allCount !== null && (
+              <span key={s.allCount} className="sb__count num sb__count--update">
+                {s.allCount}
               </span>
             )}
           </button>
+        </Tip>
+        <Tip side="right" when={rail} text={t('projects.unassigned')}>
+          <button
+            type="button"
+            className="sb__nav"
+            aria-current={active && scope.kind === 'unassigned' ? 'page' : undefined}
+            aria-label={t('projects.unassigned')}
+            onClick={() => {
+              onOpen({ kind: 'unassigned' });
+            }}
+          >
+            <Icon name="inbox" />
+            <span className="sb__label">{t('projects.unassigned')}</span>
+            {s.unassignedCount !== null && (
+              <span key={s.unassignedCount} className="sb__count num sb__count--update">
+                {s.unassignedCount}
+              </span>
+            )}
+          </button>
+        </Tip>
+        {proposals !== undefined && (
+          <Tip side="right" when={rail} text={t('agents.nav')}>
+            <button
+              type="button"
+              className="sb__nav"
+              aria-current={proposals.current ? 'page' : undefined}
+              aria-label={
+                proposals.count > 0
+                  ? `${t('agents.nav')} ${t('agents.pendingCount', { count: proposals.count })}`
+                  : t('agents.nav')
+              }
+              onClick={proposals.onOpen}
+            >
+              <Icon name="agentInbox" />
+              <span className="sb__label">{t('agents.nav')}</span>
+              {proposals.count > 0 && (
+                <span key={proposals.count} className="sb__badge num sb__count--update">
+                  {proposals.count}
+                </span>
+              )}
+            </button>
+          </Tip>
         )}
       </div>
       <div className="sb__grp sb-proj" role="group" aria-label={t('projects.projects')}>
@@ -472,32 +476,36 @@ export function SidebarProjects({
 
 /** 回收站 in the foot of the sidebar, above 設定 (QC-069): a quiet way back to deleted works. */
 export function SidebarTrash({
+  rail,
   count,
   current,
   onOpen,
 }: {
+  /** The 56 px rail: the label is hidden, so a tip names it. */
+  rail: boolean;
   count: number | null;
   /** 回收站 is the page in front. */
   current: boolean;
   onOpen: () => void;
 }) {
   return (
-    <button
-      type="button"
-      className="sb__nav"
-      aria-current={current ? 'page' : undefined}
-      aria-label={t('shell.navTrash')}
-      data-tip={t('shell.navTrash')}
-      onClick={onOpen}
-    >
-      <Icon name="trash" />
-      <span className="sb__label">{t('shell.navTrash')}</span>
-      {count !== null && count > 0 && (
-        <span key={count} className="sb__count num sb__count--update">
-          {count}
-        </span>
-      )}
-    </button>
+    <Tip side="right" when={rail} text={t('shell.navTrash')}>
+      <button
+        type="button"
+        className="sb__nav"
+        aria-current={current ? 'page' : undefined}
+        aria-label={t('shell.navTrash')}
+        onClick={onOpen}
+      >
+        <Icon name="trash" />
+        <span className="sb__label">{t('shell.navTrash')}</span>
+        {count !== null && count > 0 && (
+          <span key={count} className="sb__count num sb__count--update">
+            {count}
+          </span>
+        )}
+      </button>
+    </Tip>
   );
 }
 

@@ -35,6 +35,7 @@ import { t, useLocale } from './i18n.js';
 import { TabsModel } from './tabs.js';
 import type { EditorHandles } from './work-actions.js';
 import { ToastHost } from './toasts.js';
+import { TipHost } from './Tip.js';
 
 type Connection = { state: 'connecting' } | ConnectResult;
 type Route =
@@ -410,8 +411,9 @@ export function App() {
                     foot={
                       projects === null || client === null
                         ? undefined
-                        : () => (
+                        : (rail) => (
                             <SidebarTrash
+                              rail={rail}
                               count={projectsState.trashCount}
                               current={route.page === 'library' && scope.kind === 'trash'}
                               onOpen={() => {
@@ -584,6 +586,7 @@ export function App() {
                     )}
                   </ShellMain>
                   <ToastHost />
+                  <TipHost />
                 </div>
               </ProjectsDnd>
             </ProjectsContext.Provider>
