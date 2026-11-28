@@ -80,14 +80,29 @@ function minGapOverFrames(page: Page, ms: number): Promise<number | null> {
   })`);
 }
 
-/** The image under the paragraph must start below everything the candidate draws. */
+/**
+ * The image under the paragraph must start below everything the candidate (or,
+ * since QC-123, the written rewrite's diff) draws. The editor re-renders when
+ * the write lands, so the image may be missing for a moment: wait for it.
+ */
 async function noOverlap(page: Page): Promise<{ candidateBottom: number; imageTop: number }> {
+  await expect(content(page).locator('img')).toBeVisible();
+  await expect(page.locator('.inline-ai__diff--written')).toBeVisible();
   return page.evaluate<{ candidateBottom: number; imageTop: number }>(`(() => {
     const img = document.querySelector('.qc-md-editor__content img');
     const parts = [...document.querySelectorAll('.inline-ai__text, .inline-ai__text *')];
     const bottom = Math.max(...parts.map((e) => e.getBoundingClientRect().bottom));
     return { candidateBottom: bottom, imageTop: img.getBoundingClientRect().top };
   })()`);
+}
+
+/** 復原 the written rewrite (QC-123): the original text is back. */
+async function undoWrite(page: Page): Promise<void> {
+  await page
+    .getByRole('status', { name: '已寫入正文' })
+    .getByRole('button', { name: /復原/ })
+    .click();
+  await expect(page.locator('.inline-ai__diff')).toHaveCount(0);
 }
 
 async function setUp(desktop: Parameters<Parameters<typeof test>[2]>[0]['desktop'], width = 1440) {
@@ -156,10 +171,8 @@ test('擴寫變長時把下方圖片推下去、縮寫變短時收回；原始�
     const pushed = (await content(page).locator('img').boundingBox())?.y ?? 0;
     expect(pushed).toBeGreaterThan(imageTopBefore + 40);
     await shot(page, '1-expanded');
-    await content(page).click({ position: { x: 5, y: 5 } });
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.inline-ai__diff')).toHaveCount(0);
-    // Back where it was once the candidate is gone.
+    await undoWrite(page);
+    // Back where it was once the rewrite is undone.
     await expect
       .poll(async () => Math.round((await content(page).locator('img').boundingBox())?.y ?? 0))
       .toBe(Math.round(imageTopBefore));
@@ -173,8 +186,7 @@ test('擴寫變長時把下方圖片推下去、縮寫變短時收回；原始�
     const m = await noOverlap(page);
     expect(m.imageTop - m.candidateBottom).toBeGreaterThanOrEqual(0);
     await shot(page, '2-shortened');
-    await content(page).click({ position: { x: 5, y: 5 } });
-    await page.keyboard.press('Escape');
+    await undoWrite(page);
   });
 
   await test.step('原始碼模式：候選在面板，文字不被蓋住', async () => {
@@ -188,7 +200,7 @@ test('擴寫變長時把下方圖片推下去、縮寫變短時收回；原始�
       window.dispatchEvent(new MouseEvent('mouseup'));
     })()`);
     await toolbar(page).getByRole('button', { name: '擴寫' }).click();
-    await expect(panel(page).locator('.ai__hunk').first()).toBeVisible();
+    await expect(panel(page).locator('.ai__hunk--written').first()).toBeVisible();
     await expect(page.locator('.inline-ai__text')).toHaveCount(0);
     await shot(page, '3-source');
   });
@@ -225,8 +237,7 @@ test('動效錄影：配圖等待與淡入、擴寫讓位與縮寫收回（正�
   expect(await growing).toBeGreaterThanOrEqual(0);
   const m = await noOverlap(page);
   expect(m.imageTop - m.candidateBottom).toBeGreaterThanOrEqual(0);
-  await content(page).click({ position: { x: 5, y: 5 } });
-  await page.keyboard.press('Escape');
+  await undoWrite(page);
   await page.waitForTimeout(600);
 
   upstream.script('anthropic', { ...ok('anthropic', SHORTENED), delayMs: 600 });

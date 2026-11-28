@@ -42,7 +42,7 @@ export function registerSessionRoutes(
     {
       schema: {
         description:
-          'The calling token: owner or agent, its name, scopes (`read`, `import`, `write`, `propose`), whether it may edit text directly, and the projects it is limited to. Any token may read its own session. The owner also gets `cli`: how to start the `creatorhub` CLI on this Mac (for the MCP config). `text_script` (QC-103): the script works are written in (global default and project overrides this token may see); text agents send is converted to it.',
+          'The calling token: owner or agent, its name, scopes (`read`, `import`, `write`, `propose`), whether it may edit text directly (every token with `write`, QC-123), and the projects it is limited to. Any token may read its own session. The owner also gets `cli`: how to start the `creatorhub` CLI on this Mac (for the MCP config). `text_script` (QC-103): the script works are written in (global default and project overrides this token may see); text agents send is converted to it.',
         response: { 200: SessionResponseSchema, ...errors },
       },
     },

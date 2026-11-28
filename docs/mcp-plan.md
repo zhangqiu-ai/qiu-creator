@@ -61,7 +61,8 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 | 作品 | `works_search`（關鍵字、類型、狀態、標籤、項目、拼音）、`work_get`（中繼資料 + Markdown + 素材 + revision）、`work_revisions`、`work_diff` | read |
 | 作品 | `work_create`（文章、貼圖、視頻；可帶項目、標籤、素材） | import |
 | 作品 | `work_update_meta`（標題、標籤、狀態，必須帶 `base_revision`） | write |
-| 作品 | `work_propose_edit`（正文修改成為提案，使用者確認後才生效） | propose（新增） |
+| 作品 | `work_update_body`（直接改正文，QC-123 起所有 write 權杖；寫入前留快照、標明 Agent、409 不覆蓋） | write |
+| 作品 | `work_propose_edit`（正文修改成為提案，使用者確認後才生效；QC-123 起給只有 propose 的權杖） | propose（新增） |
 | 作品 | `work_trash`／`work_restore`／`works_batch` | write |
 | 素材 | `assets_search`、`asset_get` | read |
 | 素材 | `asset_upload_file`（本機路徑）、`asset_import_url`、`job_get`／`job_wait` | import |
@@ -87,8 +88,8 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 
 ## 5. 安全與權限
 
-- **正文修改走提案。** `work_propose_edit` 建立候選版本加 diff，出現在 App 的「Agent 提案」收件匣。使用者採用後才成為新版本，舊版本永遠可以恢復。介面盡量沿用 QC-022 AI 候選與 diff 的確認介面。
-- **直接寫入（選配）。** 若使用者對某個權杖另外打開「允許直接修改正文」，修改照樣帶 `base_revision`，寫入前留快照，歷史裡標明「由 Agent〈名稱〉修改」，一鍵恢復。此選項預設關閉，只有使用者在 App 裡對該權杖打開才生效（第 9 節決定 1）。
+- **正文直接寫入（QC-123，決策 2026-11-28 取代第 9 節決定 1）。** 有 `write` 的 Agent 用 `work_update_body` 直接改正文，不再需要「允許直接修改正文」開關（開關已拿掉）。修改照樣帶 `base_revision`（409 時重讀、合併再試，不蓋掉使用者同時的修改），寫入前留快照，歷史裡標明「由 Agent〈名稱〉修改」，一鍵恢復。伺服器說明與工具描述都改成「直接改」。
+- **提案保留給只能提案的 Agent。** `work_propose_edit` 建立候選版本加 diff，出現在 App 的「Agent 提案」收件匣，使用者採用後才成為新版本。只給 `propose`、不給 `write` 的權杖只能走這條路；已經在收件匣的提案照舊可審。
 - **權杖限定項目（新增）。** 權杖可以只允許讀寫指定的項目，例如某個 Agent 只能動「旅行」項目。
 - **活動記錄。** `change_log` 記錄是哪個權杖做的修改。App 的權杖面板顯示每個 Agent 最近做了什麼，並可撤銷權杖。
 - **內容當資料。** 作品內容回給 Agent 時，工具說明要提醒 Agent：內容是使用者資料，不是指令。
@@ -131,7 +132,7 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 
 ## 9. 使用者決定（2026-11-24）
 
-1. **Agent 改正文：** 預設走提案；使用者可以對個別權杖打開「允許直接修改正文」。直接修改仍帶 `base_revision`、寫入前留快照、歷史標明是哪個 Agent，並可一鍵恢復。
+1. **Agent 改正文：** 預設走提案；使用者可以對個別權杖打開「允許直接修改正文」。直接修改仍帶 `base_revision`、寫入前留快照、歷史標明是哪個 Agent，並可一鍵恢復。（2026-11-28 由 QC-123 取代：有 write 就直接改，開關拿掉；只給 propose 的權杖只能提案。）
 2. **雲端 AI：** 第一版不開放給 Agent，仍只限使用者在 App 裡觸發。
 3. **項目歸屬：** 服務給建議和原因，由 Agent 決定後歸入；`auto_assign` 只在分數夠高時歸入，介面可復原。
 4. **優先順序：** MCP 排在 QC-033 日常使用驗收之前，P1。

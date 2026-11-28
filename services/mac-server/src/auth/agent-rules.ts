@@ -10,9 +10,11 @@ import type { Principal } from './token-service.js';
  * - Project limits: a token limited to projects gets 404 for works and
  *   projects outside them (as if they did not exist) and 403
  *   `project_scope` when it would create something outside them.
- * - Direct text edits: changing a work's Markdown or description, or
- *   restoring an old revision, needs `allow_direct_body_edit`; otherwise
- *   403 `direct_edit_not_allowed` (propose the change instead).
+ * - Text edits: since QC-123 (decisions 2026-11-28) any token with `write`
+ *   changes a work's Markdown or description, or restores a revision,
+ *   directly; the route-level `write` scope is the only gate. The work
+ *   service still needs `base_revision` (409 on conflict), snapshots the
+ *   revision before and names the agent on the new one.
  * - Activity: every agent request that changes something and every refused
  *   one is recorded for the token.
  */
@@ -28,30 +30,13 @@ export function registerAgentRules(
     if (principal?.kind !== 'agent' || route === undefined) return;
     const deny = (
       status: 403 | 404,
-      code: 'project_scope' | 'not_found' | 'direct_edit_not_allowed',
+      code: 'project_scope' | 'not_found',
       message: string,
       details?: Record<string, unknown>,
     ) => reply.code(status).send(errorBody(code, message, details));
     const params = req.params as Record<string, unknown>;
     const body = (req.body ?? {}) as Record<string, unknown>;
     const key = `${req.method} ${route}`;
-
-    // ---- direct text edits ----
-    if (!principal.allowDirectBodyEdit) {
-      const editsText =
-        (key === 'PATCH /api/v1/works/:id' &&
-          (body['markdown'] !== undefined || body['description'] !== undefined)) ||
-        key === 'POST /api/v1/works/:id/revisions/:rid/restore';
-      if (editsText) {
-        await deny(
-          403,
-          'direct_edit_not_allowed',
-          'this token may not change a work’s text directly; propose the change instead (POST /api/v1/works/:id/proposals)',
-          { required: 'allow_direct_body_edit', alternative: 'propose' },
-        );
-        return;
-      }
-    }
 
     // ---- project limits ----
     const limit = principal.projectIds;

@@ -76,7 +76,7 @@ test('設定 New API、獨立確認使用告知，並切換供應商改寫', asy
     expect(upstream.seen).toHaveLength(0);
   });
 
-  await test.step('確認各自的告知後，從 GPT 切換到 New API 並顯示改寫候選', async () => {
+  await test.step('確認各自的告知後，從 GPT 切換到 New API，改寫直接寫入', async () => {
     await openAiSettings('New API');
     const notice = detail.getByRole('group', { name: 'New API 使用告知', exact: true });
     await notice.getByRole('button', { name: '我已了解，啟用', exact: true }).click();
@@ -102,9 +102,12 @@ test('設定 New API、獨立確認使用告知，並切換供應商改寫', asy
       .click();
     await expect(modelButton).toContainText(`New API · ${DEFAULT_MODEL}`);
     await rewrite.click();
-    await expect(panel.getByText(CANDIDATE, { exact: true })).toBeVisible();
+    // QC-123: written into the text at once; the panel shows what changed.
+    await expect(panel.locator('.ai__written .ins')).toContainText(CANDIDATE);
     expect(upstream.seen).toHaveLength(1);
     expect(upstream.for('new-api')).toMatchObject([{ body: { model: DEFAULT_MODEL } }]);
-    expect((await backend.client.works.get(work.id)).markdown).toBe(ORIGINAL);
+    await expect
+      .poll(async () => (await backend.client.works.get(work.id)).markdown)
+      .toContain(CANDIDATE);
   });
 });

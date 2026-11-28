@@ -171,7 +171,7 @@ export function registerTokenRoutes(
     {
       schema: {
         description:
-          'Change an agent token (owner token only, QC-089): name, scopes, `allow_direct_body_edit` (let it change works’ text directly; default off) and `project_ids` (limit it to these projects; null for all). Every change is written to the token’s activity.',
+          'Change an agent token (owner token only, QC-089): name, scopes (`write` includes changing works’ text directly, QC-123) and `project_ids` (limit it to these projects; null for all). Every change is written to the token’s activity.',
         params: TokenIdParamsSchema,
         body: UpdateTokenRequestSchema,
         response: { 200: ApiTokenSchema, ...errorResponses },

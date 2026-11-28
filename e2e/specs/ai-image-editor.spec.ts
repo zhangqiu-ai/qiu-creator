@@ -147,7 +147,7 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與保留、費�
     expect(await page.evaluate<string>('getSelection().toString()')).toBe('紅葉與寺廟');
   });
 
-  await test.step('潤色：候選在原位以 diff 出現；⌘↩ 保留成新版本', async () => {
+  await test.step('潤色：直接寫入正文，原位標出改了什麼；esc 完成（QC-123）', async () => {
     upstream.script('anthropic', {
       ...ok('anthropic', '第一段寫楓紅與古寺，清晨的光線很柔和。'),
       delayMs: 600,
@@ -158,29 +158,44 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與保留、費�
     // QC-075: the pill says the action, the language and the model it was sent with.
     await expect(page.locator('.gen-pill')).toContainText(/潤色 · 繁中 · Claude · .+…/);
     await shot(page, '2-text-generating');
-    const diff = page.locator('.inline-ai__diff');
-    await expect(diff).toBeVisible();
-    await expect(diff.locator('ins')).not.toHaveCount(0);
-    await expect(page.locator('.editor__unkept')).toHaveText('有候選未保留');
-    await shot(page, '3-text-candidate');
-    await content(page).click({ position: { x: 5, y: 5 } });
-    await page.keyboard.press('Meta+Enter');
-    await expect(content(page)).toContainText('楓紅與古寺');
-    await expect(page.locator('.inline-ai__diff')).toHaveCount(0);
+    // Written without asking: an ai_accepted revision, the old text kept as a snapshot.
     await expect
       .poll(async () => (await c.works.get(work.id)).markdown)
       .toContain('第一段寫楓紅與古寺');
-  });
-
-  await test.step('擴寫後 esc 捨棄：原文不變', async () => {
-    upstream.script('anthropic', ok('anthropic', '第二段寫竹林小徑、清晨的霧與漸多的人潮。'));
-    await selectInVisual(page, '竹林小徑');
-    await toolbar(page).getByRole('button', { name: '擴寫' }).click();
-    await expect(page.locator('.inline-ai__diff')).toBeVisible();
+    expect((await c.works.revisions(work.id)).items[0]?.source).toBe('ai_accepted');
+    const diff = page.locator('.inline-ai__diff--written');
+    await expect(diff).toBeVisible();
+    await expect(diff.locator('ins')).not.toHaveCount(0);
+    await expect(diff.locator('del')).not.toHaveCount(0);
+    const bar = page.getByRole('status', { name: '已寫入正文' });
+    await expect(bar).toContainText('已寫入正文 · 潤色 · 改了');
+    await expect(bar.getByRole('button', { name: /復原/ })).toBeVisible();
+    await expect(page.locator('.editor__unkept')).toHaveCount(0);
+    await shot(page, '3-text-written');
     await content(page).click({ position: { x: 5, y: 5 } });
     await page.keyboard.press('Escape');
     await expect(page.locator('.inline-ai__diff')).toHaveCount(0);
+    await expect(content(page)).toContainText('楓紅與古寺');
+  });
+
+  await test.step('擴寫寫入後按復原：原文回來，成為新的恢復版本', async () => {
+    upstream.script('anthropic', ok('anthropic', '第二段寫竹林小徑、清晨的霧與漸多的人潮。'));
+    await selectInVisual(page, '竹林小徑');
+    await toolbar(page).getByRole('button', { name: '擴寫' }).click();
+    await expect(page.locator('.inline-ai__diff--written')).toBeVisible();
+    await expect
+      .poll(async () => (await c.works.get(work.id)).markdown)
+      .toContain('清晨的霧與漸多的人潮');
+    await page
+      .getByRole('status', { name: '已寫入正文' })
+      .getByRole('button', { name: /復原/ })
+      .click();
+    await expect(page.locator('.inline-ai__diff')).toHaveCount(0);
     await expect(content(page)).toContainText('第二段寫竹林小徑與人潮。');
+    await expect
+      .poll(async () => (await c.works.get(work.id)).markdown)
+      .toContain('第二段寫竹林小徑與人潮。');
+    expect((await c.works.revisions(work.id)).items[0]?.source).toBe('restore');
   });
 
   await test.step('配圖：費用無法預估先問一次；佔位在段落後、下文讓位；圖片落位後保留寫入作品', async () => {
@@ -330,7 +345,7 @@ test('沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少�
     await shot(page, '11-more');
     await field.fill('寫得更緊湊');
     await field.press('Enter');
-    await expect(page.locator('.inline-ai__diff')).toBeVisible();
+    await expect(page.locator('.inline-ai__diff--written')).toBeVisible();
     const sent = JSON.stringify(desktop.upstream.for('anthropic').at(-1)?.body ?? {});
     expect(sent).toContain('寫得更緊湊');
     await content(page).click({ position: { x: 5, y: 5 } });
@@ -360,15 +375,17 @@ test('沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少�
     expect(bar !== null && area !== null && bar.x + bar.width <= area.x + padding).toBe(true);
     await shot(page, '12-source-toolbar');
     await toolbar(page).getByRole('button', { name: '潤色' }).click();
-    // No diff over the Markdown: the candidate is in the panel.
+    // No diff over the Markdown: what the write changed is listed in the panel (QC-123).
     await expect(panel(page).getByRole('tab', { name: '改寫' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
-    await expect(panel(page).locator('.ai__hunk').first()).toBeVisible();
+    await expect(panel(page).locator('.ai__hunk--written').first()).toBeVisible();
     await expect(page.locator('.inline-ai__diff')).toHaveCount(0);
+    await expect(source).toHaveValue(/第三段寫夜晚的鴨川。/);
     await shot(page, '13-source-panel');
-    await panel(page).getByRole('button', { name: /捨棄/ }).click();
+    await panel(page).getByRole('button', { name: /復原/ }).click();
+    await expect(source).toHaveValue(/第三段寫晚上的鴨川。/);
     await page.getByRole('button', { name: '視覺', exact: true }).click();
   });
 
@@ -394,7 +411,7 @@ test('沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少�
   });
 });
 
-test('動效錄影（正常速度）：工具列、文字候選交叉淡化、配圖骨架與圖片落位、保留', async ({
+test('動效錄影（正常速度）：工具列、改寫寫入後標出改動、配圖骨架與圖片落位、保留', async ({
   desktop,
 }) => {
   test.skip(!motionOn, 'records motion only with QC_E2E_MOTION=on');
@@ -411,10 +428,12 @@ test('動效錄影（正常速度）：工具列、文字候選交叉淡化、�
   await expect(toolbar(page)).toBeVisible();
   await page.waitForTimeout(500); // pacing for the recording
   await toolbar(page).getByRole('button', { name: '潤色' }).click();
-  await expect(page.locator('.inline-ai__diff')).toBeVisible();
+  // QC-123: written at once; what changed is shown over the new text until 完成.
+  await expect(page.locator('.inline-ai__diff--written')).toBeVisible();
   await page.waitForTimeout(900);
   await content(page).click({ position: { x: 5, y: 5 } });
-  await page.keyboard.press('Meta+Enter');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.inline-ai__diff')).toHaveCount(0);
   await expect(content(page)).toContainText('楓紅與古寺');
 
   upstream.imageReplies.push({ ...(await images('#9E4428', '#2F4FCF')), delayMs: 2500 });

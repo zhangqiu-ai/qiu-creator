@@ -13,7 +13,7 @@ import {
   type BuildServerOptions,
   type CreatorHubServer,
 } from '@qiu-creator/mac-server';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiProviders, pickProvider, RewriteSession } from '../src/renderer/ai-session.js';
 import { WorkSession } from '../src/renderer/work-session.js';
 
@@ -159,57 +159,92 @@ describe('RewriteSession', () => {
     expect(rewrite.snapshot).toMatchObject({ phase: 'idle', block: 'key' });
   });
 
-  it('accepts part of a candidate hunk by hunk, then 復原 restores it as a new revision', async () => {
+  it('writes a finished rewrite into the work at once, shows what changed, and 復原 restores it (QC-123)', async () => {
     await ready();
     const { ws, rewrite } = open();
     provider.replies.push('第一句改好了。第二句。第三句也改了。');
     await rewrite.generate({ mode: 'polish', instruction: '更口語', range: paraRange });
-    await until(() => rewrite.snapshot.phase === 'pending', 'candidate');
-    const c = rewrite.snapshot.candidate;
-    expect(c?.original).toBe(PARA);
-    expect(c?.hunks).toBe(2);
+    await until(() => rewrite.snapshot.done !== null, 'written');
     expect(provider.prompts[0]).toContain('更口語');
+
+    // In the work without asking: an ai_accepted revision on top of a snapshot of the old text.
+    const NEW = '第一句改好了。第二句。第三句也改了。';
+    const written = await client.works.get(work.id);
+    expect(written.markdown).toBe(`# 書房改造\n\n${NEW}\n\n第二段。\n`);
+    expect(ws.snapshot.draft.markdown).toBe(written.markdown);
+    const revs = (await client.works.revisions(work.id)).items;
+    expect(revs.map((r) => r.source).slice(0, 2)).toEqual(['ai_accepted', 'create']);
+    expect((await client.works.revision(work.id, work.current_revision_id)).markdown).toBe(MD);
+
+    // What it changed stays on screen, located in the new text.
+    const done = rewrite.snapshot.done;
+    expect(rewrite.snapshot).toMatchObject({ phase: 'idle', candidate: null });
+    expect(done).toMatchObject({
+      label: '已寫入正文',
+      revisionId: written.current_revision_id,
+      previousRevisionId: work.current_revision_id,
+      hunks: 2,
+      lengths: { before: 9, after: 15 },
+    });
+    expect(done?.segments.filter((x) => x.kind === 'change')).toEqual([
+      { kind: 'change', before: '第一句。', after: '第一句改好了。', index: 0 },
+      { kind: 'change', before: '第三句。', after: '第三句也改了。', index: 1 },
+    ]);
+    expect(written.markdown.slice(done?.range.start, done?.range.end)).toBe(NEW);
+
+    expect(await rewrite.undo()).toBe('restored');
+    const undone = await client.works.get(work.id);
+    expect(undone.markdown).toBe(MD);
+    expect((await client.works.revisions(work.id)).items.map((r) => r.source).slice(0, 2)).toEqual([
+      'restore',
+      'ai_accepted',
+    ]);
+    expect(rewrite.snapshot).toMatchObject({ done: null, phase: 'idle' });
+  });
+
+  it('完成 closes what the write changed and keeps the text', async () => {
+    await ready();
+    const { rewrite } = open();
+    provider.replies.push('第一句改。第二句。第三句。');
+    await rewrite.generate({ mode: 'polish', range: paraRange });
+    await until(() => rewrite.snapshot.done !== null, 'written');
+    rewrite.dismiss();
+    expect(rewrite.snapshot.done).toBeNull();
+    expect((await client.works.get(work.id)).markdown).toBe(MD.replace('第一句。', '第一句改。'));
+  });
+
+  it('when it cannot be written, it waits as a candidate: part of it, then 插入', async () => {
+    await ready();
+    const { ws, rewrite } = open();
+    const blocked = vi.spyOn(ws, 'acceptAi').mockResolvedValueOnce('blocked');
+    provider.replies.push('第一句改好了。第二句。第三句也改了。');
+    await rewrite.generate({ mode: 'polish', range: paraRange });
+    await until(() => rewrite.snapshot.phase === 'pending', 'candidate');
+    expect(rewrite.snapshot.notice).toBe('這個視窗有未儲存或衝突的修改，處理後再採用');
+    expect((await client.works.get(work.id)).markdown).toBe(MD);
+    blocked.mockRestore();
 
     rewrite.toggle(0); // keep the first sentence
     expect(rewrite.lengths()).toEqual({ before: 9, after: 12 });
     expect(await rewrite.accept()).toBe('accepted');
     const accepted = await client.works.get(work.id);
     expect(accepted.markdown).toBe('# 書房改造\n\n第一句。第二句。第三句也改了。\n\n第二段。\n');
-    expect(ws.snapshot.draft.markdown).toBe(accepted.markdown);
-    expect(rewrite.snapshot.done).toMatchObject({
-      label: '已部分採用',
-      revisionId: accepted.current_revision_id,
-      previousRevisionId: work.current_revision_id,
-    });
-    const revs = await client.works.revisions(work.id);
-    expect(revs.items[0]?.source).toBe('ai_accepted');
+    expect(rewrite.snapshot.done).toMatchObject({ label: '已部分採用', hunks: 1 });
 
-    expect(await rewrite.undo()).toBe('restored');
-    const undone = await client.works.get(work.id);
-    expect(undone.markdown).toBe(MD);
-    expect(undone.current_revision_id).not.toBe(work.current_revision_id);
-    expect((await client.works.revisions(work.id)).items.map((r) => r.source).slice(0, 2)).toEqual([
-      'restore',
-      'ai_accepted',
-    ]);
-    expect(rewrite.snapshot).toMatchObject({
-      done: null,
-      phase: 'idle',
-      notice: '原稿已變更，請重新生成',
-    });
-  });
-
-  it('插入 keeps the original and adds the candidate after it', async () => {
-    await ready();
-    const { rewrite } = open();
+    vi.spyOn(ws, 'acceptAi').mockResolvedValueOnce('blocked');
     provider.replies.push('全新的一段。');
-    await rewrite.generate({ mode: 'expand', range: paraRange });
-    await until(() => rewrite.snapshot.phase === 'pending', 'candidate');
+    const NOW = '第一句。第二句。第三句也改了。';
+    const at = accepted.markdown.indexOf(NOW);
+    await rewrite.generate({ mode: 'expand', range: { start: at, end: at + NOW.length } });
+    await until(() => rewrite.snapshot.phase === 'pending', 'second candidate');
     expect(await rewrite.insert()).toBe('accepted');
-    expect((await client.works.get(work.id)).markdown).toBe(
-      `# 書房改造\n\n${PARA}\n\n全新的一段。\n\n第二段。\n`,
+    const inserted = (await client.works.get(work.id)).markdown;
+    expect(inserted).toBe(
+      '# 書房改造\n\n第一句。第二句。第三句也改了。\n\n全新的一段。\n\n第二段。\n',
     );
-    expect(rewrite.snapshot.done?.label).toBe('已插入');
+    const done = rewrite.snapshot.done;
+    expect(done?.label).toBe('已插入');
+    expect(inserted.slice(done?.range.start, done?.range.end)).toBe('全新的一段。');
   });
 
   it('saves pending edits before generating, so the candidate is based on them', async () => {
@@ -220,21 +255,32 @@ describe('RewriteSession', () => {
     provider.replies.push('改寫。');
     await rewrite.generate({ mode: 'polish', range: null });
     expect((await client.works.get(work.id)).markdown).toBe(edited);
-    await until(() => rewrite.snapshot.phase === 'pending', 'candidate');
-    expect(rewrite.snapshot.candidate?.source).toBe(edited);
+    await until(() => rewrite.snapshot.done !== null, 'written');
+    // The write sits on the saved edits: the revision before it is the edited text.
+    const before = rewrite.snapshot.done?.previousRevisionId ?? '';
+    expect((await client.works.revision(work.id, before)).markdown).toBe(edited);
   });
 
   it('opens the conflict flow with the composed text when the work changed meanwhile', async () => {
     await ready();
     const { ws, rewrite } = open();
-    provider.replies.push('第一句改。第二句。第三句。');
+    // The work changes elsewhere while the AI is still writing its answer.
+    let release = (): void => undefined;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    provider.replies.push(async () => {
+      await gate;
+      return '第一句改。第二句。第三句。';
+    });
     await rewrite.generate({ mode: 'polish', range: paraRange });
-    await until(() => rewrite.snapshot.phase === 'pending', 'candidate');
     const other = await client.works.patch(work.id, {
       base_revision: work.current_revision_id,
       markdown: `${MD}別處加的。\n`,
     });
-    expect(await rewrite.accept()).toBe('conflict');
+    release();
+    await until(() => ws.snapshot.status === 'conflict', 'conflict flow');
+    expect(rewrite.snapshot.done).toBeNull();
     expect(ws.snapshot).toMatchObject({
       status: 'conflict',
       conflictRevision: other.current_revision_id,
@@ -252,8 +298,8 @@ describe('RewriteSession', () => {
     await until(() => rewrite.snapshot.phase === 'failed', 'failure');
     expect(rewrite.snapshot.failure?.code).toBe('unknown');
     await rewrite.retry();
-    await until(() => rewrite.snapshot.phase === 'pending', 'candidate after retry');
-    expect(rewrite.snapshot.candidate?.result.text).toBe('第一句。');
+    await until(() => rewrite.snapshot.done !== null, 'written after retry');
+    expect(rewrite.snapshot.done?.result.text).toBe('第一句。');
   });
 
   it('stops a running generation', async () => {
@@ -278,17 +324,13 @@ describe('RewriteSession', () => {
     expect((await client.ai.job(id)).status).toBe('cancelled');
   });
 
-  it('says so when the candidate changes nothing, and 捨棄 clears a candidate', async () => {
+  it('says so when the rewrite changes nothing, and writes nothing', async () => {
     await ready();
     const { rewrite } = open();
-    provider.replies.push(PARA, '第一句改。第二句。第三句。');
+    provider.replies.push(PARA);
     await rewrite.generate({ mode: 'polish', range: paraRange });
     await until(() => rewrite.snapshot.notice !== null, 'no-change notice');
     expect(rewrite.snapshot).toMatchObject({ phase: 'idle', notice: '這次沒有產生修改' });
-    await rewrite.retry();
-    await until(() => rewrite.snapshot.phase === 'pending', 'candidate');
-    rewrite.discard();
-    expect(rewrite.snapshot).toMatchObject({ phase: 'idle', candidate: null });
     expect((await client.works.get(work.id)).markdown).toBe(MD);
   });
 });

@@ -85,12 +85,14 @@ export type ListJobsResponse = z.infer<typeof ListJobsResponseSchema>;
 /**
  * - `read`: every GET (works, assets, jobs, events)
  * - `import`: create works, upload assets, import URLs, retry import jobs
- * - `write`: edit works and work–asset links
+ * - `write`: edit works and work–asset links, including a work's text
+ *   (directly since QC-123: a snapshot is kept and the revision names the agent)
  * Token management itself is reserved for the main (owner) token.
  */
 /**
  * Agent token permissions. `propose` (QC-089): suggest changes to a work's
- * text as proposals the user accepts or discards.
+ * text as proposals the user accepts or discards. A token with `propose` but
+ * not `write` can only propose (QC-123: the way to keep an agent off the text).
  */
 export const TokenScopeSchema = z.enum(['read', 'import', 'write', 'propose']);
 export type TokenScope = z.infer<typeof TokenScopeSchema>;
@@ -118,7 +120,10 @@ export const SessionResponseSchema = z.object({
   /** Agent token name; null for the owner token. */
   name: z.string().nullable(),
   scopes: z.array(TokenScopeSchema),
-  /** QC-089: this agent may change a work's text directly (always false for the owner, who needs no flag). */
+  /**
+   * This agent may change a work's text directly: since QC-123 every agent
+   * with `write` (always false for the owner, who needs no flag).
+   */
   allow_direct_body_edit: z.boolean().default(false),
   /** QC-089: projects this agent is limited to; null = all. */
   project_ids: z.array(IdSchema).nullable().default(null),
@@ -141,8 +146,6 @@ const TokenProjectIdsSchema = z
 export const CreateTokenRequestSchema = z.object({
   name: z.string().trim().min(1).max(100),
   scopes: z.array(TokenScopeSchema).min(1),
-  /** QC-089: default false; only the owner can turn it on. */
-  allow_direct_body_edit: z.boolean().default(false),
   /** QC-089: limit the token to these projects; omit or null for all. */
   project_ids: TokenProjectIdsSchema.nullable().default(null),
 });
@@ -158,9 +161,10 @@ export const ApiTokenSchema = z.object({
   last_used_at: TimestampSchema.nullable(),
   revoked_at: TimestampSchema.nullable(),
   /**
-   * QC-089: the token may change a work's text directly (a snapshot is kept
-   * and the revision names the agent). Always sent since QC-089; absent
-   * from older servers (treat as false).
+   * The token may change a work's text directly (a snapshot is kept and the
+   * revision names the agent). Since QC-123 this is the same as having
+   * `write`; the per-token switch of QC-089 is gone. Absent from older
+   * servers (treat as false).
    */
   allow_direct_body_edit: z.boolean().optional(),
   /** QC-089: projects the token is limited to; null = all. Absent from older servers (all). */
@@ -170,25 +174,19 @@ export type ApiToken = z.infer<typeof ApiTokenSchema>;
 
 /**
  * `PATCH /api/v1/tokens/:id` (QC-089, owner only). Absent fields stay;
- * `project_ids: null` lifts the project limit. Turning
- * `allow_direct_body_edit` on or off is recorded in the token's activity.
+ * `project_ids: null` lifts the project limit. Every change is recorded in
+ * the token's activity. Direct text edits come with `write` (QC-123).
  */
 export const UpdateTokenRequestSchema = z
   .object({
     name: z.string().trim().min(1).max(100).optional(),
     scopes: z.array(TokenScopeSchema).min(1).optional(),
-    allow_direct_body_edit: z.boolean().optional(),
     project_ids: TokenProjectIdsSchema.nullable().optional(),
   })
   .strict()
-  .refine(
-    (v) =>
-      v.name !== undefined ||
-      v.scopes !== undefined ||
-      v.allow_direct_body_edit !== undefined ||
-      v.project_ids !== undefined,
-    { message: 'at least one of name, scopes, allow_direct_body_edit or project_ids is required' },
-  );
+  .refine((v) => v.name !== undefined || v.scopes !== undefined || v.project_ids !== undefined, {
+    message: 'at least one of name, scopes or project_ids is required',
+  });
 export type UpdateTokenRequest = z.input<typeof UpdateTokenRequestSchema>;
 
 /**

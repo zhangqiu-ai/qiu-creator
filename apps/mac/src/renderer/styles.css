@@ -2940,6 +2940,11 @@ kbd {
 .ai__hunk:focus-within {
   border-color: var(--qc-accent);
 }
+/* QC-123: what a written rewrite changed (read-only; 復原 is in the bar above). */
+.ai__hunk--written {
+  margin: 0;
+  cursor: default;
+}
 .ai__hunk input {
   width: 16px;
   height: 16px;
@@ -7589,6 +7594,16 @@ mark.hit {
 }
 .cand-bar--bad {
   border-color: var(--qc-bad-soft);
+}
+/* QC-123: a rewrite already written into the text: green ring and bar, 復原 at hand. */
+.inline-ai__diff--written {
+  box-shadow: 0 0 0 1.5px var(--qc-ok);
+}
+.cand-bar--ok {
+  border-color: var(--qc-ok-soft);
+}
+.cand-bar--ok .cand-bar__m > svg {
+  color: var(--qc-ok);
 }
 .cand-bar__m {
   display: flex;
