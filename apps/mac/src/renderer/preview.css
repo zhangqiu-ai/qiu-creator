@@ -321,9 +321,6 @@
   color: var(--qc-ink3);
 }
 .pv-zmenu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
   width: 200px;
   display: flex;
   flex-direction: column;
@@ -334,7 +331,8 @@
   background: var(--qc-surface);
   box-shadow: var(--qc-shadow-dialog);
   animation: pv-pop var(--qc-dur-base) var(--qc-ease-out) both;
-  transform-origin: top right;
+  /* UI SDK places it and says where its trigger is (QC-124). */
+  transform-origin: var(--transform-origin, top right);
 }
 @keyframes pv-pop {
   from {
@@ -346,7 +344,7 @@
     transform: scale(1);
   }
 }
-.pv-zmenu button {
+.pv-zmenu__item {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -359,9 +357,10 @@
   text-align: left;
   cursor: pointer;
 }
-.pv-zmenu button:hover,
-.pv-zmenu button:focus-visible,
-.pv-zmenu button[aria-checked='true'] {
+.pv-zmenu__item:hover,
+.pv-zmenu__item:focus-visible,
+.pv-zmenu__item[data-highlighted],
+.pv-zmenu__item[aria-checked='true'] {
   background: var(--qc-accent-soft);
   color: var(--qc-accent);
 }
@@ -608,4 +607,9 @@
   .pv-zmenu {
     animation-name: pv-fade;
   }
+}
+
+/* UI SDK's Tabs root (QC-124) only groups the screen tabs: no box of its own. */
+.pv-stage__tabset {
+  display: contents;
 }

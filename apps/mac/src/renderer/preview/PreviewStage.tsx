@@ -1,3 +1,5 @@
+import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '@ui-sdk/react/menu';
+import { Tabs, TabsList, TabsTab } from '@ui-sdk/react/tabs';
 import { animate, motion, useMotionValue } from 'motion/react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { t } from '../i18n.js';
@@ -246,37 +248,22 @@ export function PreviewStage({
     >
       {/* Screen tabs on the left, zoom on the right: a bar above the stage, never over the phone (QC-085). */}
       <div className="pv-stage__bar">
-        <div
-          className="seg pv-stage__screens"
-          role="tablist"
-          aria-label={t('previewPanel.screens')}
-          onKeyDown={(e) => {
-            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-            e.preventDefault();
-            const next = SCREENS[index + (e.key === 'ArrowRight' ? 1 : -1)];
-            if (next === undefined) return;
-            onScreen(next);
-            requestAnimationFrame(() => {
-              boxRef.current?.querySelector<HTMLElement>(`[data-screen-tab="${next}"]`)?.focus();
-            });
+        {/* Tab keys and ARIA are UI SDK's Tabs (QC-124); the stage below shows the chosen screen. */}
+        <Tabs
+          className="pv-stage__tabset"
+          value={screen}
+          onValueChange={(next) => {
+            if (next !== null) onScreen(next);
           }}
         >
-          {SCREENS.map((s) => (
-            <button
-              key={s}
-              type="button"
-              role="tab"
-              data-screen-tab={s}
-              aria-selected={s === screen}
-              tabIndex={s === screen ? 0 : -1}
-              onClick={() => {
-                onScreen(s);
-              }}
-            >
-              {t(SCREEN_LABEL[s])}
-            </button>
-          ))}
-        </div>
+          <TabsList className="seg pv-stage__screens" aria-label={t('previewPanel.screens')}>
+            {SCREENS.map((s) => (
+              <TabsTab key={s} value={s} data-screen-tab={s}>
+                {t(SCREEN_LABEL[s])}
+              </TabsTab>
+            ))}
+          </TabsList>
+        </Tabs>
         <div className="pv-zoom" role="group" aria-label={t('previewPanel.zoom')}>
           <button
             type="button"
@@ -288,18 +275,28 @@ export function PreviewStage({
           >
             <Icon name="minus" size={14} />
           </button>
-          <button
-            type="button"
-            className="pv-zoom__val"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => {
-              setMenuOpen((o) => !o);
+          {/* Keys, focus and dismissal are UI SDK's Menu (QC-124). */}
+          <Menu
+            open={menuOpen}
+            modal={false}
+            onOpenChange={(next) => {
+              setMenuOpen(next);
             }}
           >
-            {zoomLabel(zoom)}
-            <span className="pv-zoom__pct">{`${String(Math.round(zoomed))}%`}</span>
-          </button>
+            <MenuTrigger className="pv-zoom__val">
+              {zoomLabel(zoom)}
+              <span className="pv-zoom__pct">{`${String(Math.round(zoomed))}%`}</span>
+            </MenuTrigger>
+            {menuOpen && (
+              <ZoomMenu
+                zoom={zoom}
+                onPick={(z) => {
+                  setMenuOpen(false);
+                  onZoom(z);
+                }}
+              />
+            )}
+          </Menu>
           <button
             type="button"
             aria-label={t('previewPanel.zoomIn')}
@@ -310,18 +307,6 @@ export function PreviewStage({
           >
             <Icon name="plus" size={14} />
           </button>
-          {menuOpen && (
-            <ZoomMenu
-              zoom={zoom}
-              onPick={(z) => {
-                setMenuOpen(false);
-                onZoom(z);
-              }}
-              onClose={() => {
-                setMenuOpen(false);
-              }}
-            />
-          )}
         </div>
       </div>
       <div
@@ -425,33 +410,17 @@ function isInteractive(target: EventTarget | null): boolean {
   );
 }
 
-const same = (a: ZoomChoice, b: ZoomChoice): boolean =>
-  a.kind === b.kind && (a.kind !== 'percent' || (b.kind === 'percent' && a.percent === b.percent));
-
-function ZoomMenu({
-  zoom,
-  onPick,
-  onClose,
-}: {
-  zoom: ZoomChoice;
-  onPick: (z: ZoomChoice) => void;
-  onClose: () => void;
-}) {
+function ZoomMenu({ zoom, onPick }: { zoom: ZoomChoice; onPick: (z: ZoomChoice) => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Opens on the zoom in use.
   useEffect(() => {
-    ref.current
-      ?.querySelector<HTMLElement>('[aria-checked="true"], [role="menuitemradio"]')
-      ?.focus();
-    const away = (e: PointerEvent) => {
-      if (!(e.target instanceof Node) || ref.current?.parentElement?.contains(e.target) !== true) {
-        onClose();
-      }
-    };
-    window.addEventListener('pointerdown', away, true);
+    const id = requestAnimationFrame(() => {
+      ref.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+    });
     return () => {
-      window.removeEventListener('pointerdown', away, true);
+      cancelAnimationFrame(id);
     };
-  }, [onClose]);
+  }, []);
   const items: { z: ZoomChoice; label: string; key?: string }[] = [
     { z: FIT_HEIGHT, label: t('previewPanel.fitHeight'), key: '⌘0' },
     { z: { kind: 'fit-width' }, label: t('previewPanel.fitWidth') },
@@ -460,43 +429,36 @@ function ZoomMenu({
       label: `${String(p)}%`,
     })),
   ];
+  const keyOf = (z: ZoomChoice) => (z.kind === 'percent' ? `p${String(z.percent)}` : z.kind);
   return (
-    <div
+    <MenuContent
       ref={ref}
       className="pv-zmenu"
-      role="menu"
       aria-label={t('previewPanel.zoom')}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          onClose();
-          return;
-        }
-        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-        e.preventDefault();
-        const all = [
-          ...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? []),
-        ];
-        const i = all.indexOf(document.activeElement as HTMLElement);
-        all[(i + (e.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]?.focus();
-      }}
+      side="bottom"
+      align="end"
+      sideOffset={6}
     >
-      {items.map((it, i) => (
-        <button
-          key={it.label}
-          type="button"
-          role="menuitemradio"
-          aria-checked={same(it.z, zoom)}
-          className={i === 2 ? 'pv-zmenu__sep' : undefined}
-          onClick={() => {
-            onPick(it.z);
-          }}
-        >
-          {it.label}
-          {it.key !== undefined && <kbd>{it.key}</kbd>}
-        </button>
-      ))}
-    </div>
+      <MenuRadioGroup
+        value={keyOf(zoom)}
+        onValueChange={(value, details) => {
+          details.cancel();
+          const it = items.find((x) => keyOf(x.z) === value);
+          if (it !== undefined) onPick(it.z);
+        }}
+      >
+        {items.map((it, i) => (
+          <MenuRadioItem
+            key={it.label}
+            value={keyOf(it.z)}
+            label={it.label}
+            className={i === 2 ? 'pv-zmenu__item pv-zmenu__sep' : 'pv-zmenu__item'}
+          >
+            {it.label}
+            {it.key !== undefined && <kbd>{it.key}</kbd>}
+          </MenuRadioItem>
+        ))}
+      </MenuRadioGroup>
+    </MenuContent>
   );
 }
