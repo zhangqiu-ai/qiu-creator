@@ -401,3 +401,17 @@ exit 0。升級前備份 id：**`20261121T154449342Z-manual`**。
 - 偏好檔 `preferences.json`：升級前、升級後、啟動檢查後 sha256 相同（`8ae3eac6…a01f`）。
 - 使用者 App 行程（pid 37193，11-26 15:16 啟動）未開關，仍是舊行程；除備份與遷移外未動 `~/CreatorHub` 內容，未刪任何使用者資料，未碰金鑰與 Keychain，未發 AI 請求，未建立真權杖。
 - NOT_VERIFIED：使用者自己的 App 以新版開啟並連到正式服務（真實資料上的項目頁畫面）、真實安裝上帶權杖的 MCP 連線與分組工具。
+
+## 升級到 c3cceee（2026-11-28，QC-117 雙擊看大圖、QC-118 分組原地改名、QC-119 只寫入不標「沒有回報」，無新遷移）：成功
+
+- 建置：乾淨 worktree，commit `c3cceee4abb8f92928a4bf02c1f64ac50939ea93`（無 `-dirty`），ad-hoc 簽名（沒有 Developer ID、未公證），`codesign --verify --deep --strict` 通過（建置產物與安裝後的 `/Applications/qiu-creator.app`）。
+- 打包版冒煙測試（升級前，05:21）：e2e desktop fixture（`CREATORHUB_E2E_APP` 指向本次建置的 App，背景模式，臨時 `CREATORHUB_HOME`、profile、服務與埠，持 `qc-e2e.lock`）跑 `background-run`、`image-lightbox`、`project-groups`、`agent-live`，7 passed／0 failed／7 total。fixture 的服務是 worktree 原始碼（同一 commit），不是打包的服務產物。
+- 升級前（05:20）：7420 只有 launchd 服務（pid 31457），7431 無監聽；`/health` 為 23ff9fa；schema 最新 0024。
+- 乾跑後 `upgrade --yes`（05:22:01–05:22:06）exit 0；installer 先做備份並確認完整性，通過後才停服務：`20261128T132201374Z-manual`（ok；備份檔 schema 0024，另跑 `integrity_check` ok）。
+- 升級後：`/health` commit c3cceee、built_at `2026-11-28T13:20:43.020Z`；launchd running（pid 83646）；schema 最新仍是 `0024|project_groups`；`integrity_check` ok；`server.prev`（23ff9fa）與 `app.prev` 在；日誌 level-50、level-60 為 0 筆、err.log 0 位元組。
+- 既有資料：升級前一刻、升級後、安裝後冒煙測試後三次的筆數與內容雜湊完全相同。作品 14（未刪除 10）、項目 3、分組 1、作品與項目關聯 9、修訂 151、素材 31、作品與素材關聯 34、平台版本 10、`library/` 檔案 227。只計筆數與雜湊，沒有印出內容。
+- 真實安裝的 CLI：`creatorhub --help` exit 0；`printf '' | creatorhub mcp`（假權杖）exit 0，stdout、stderr 皆 0 位元組。
+- 安裝後 App 啟動：同一 fixture 指向 `/Applications/qiu-creator.app`（臨時資料），同四個 spec，7 passed／0 failed／7 total；之後 `/health` 與 err.log 不變。
+- 偏好檔 `preferences.json`：升級前、冒煙測試後 sha256 相同（`fa0f2835…d055`）。
+- 使用者 App 行程（pid 28937，11-27 15:41 啟動）一直開著，未開關、未結束，仍是舊版介面；除備份外未動 `~/CreatorHub` 內容，未刪任何使用者資料，未碰金鑰與 Keychain，未發 AI 請求，未建立真權杖。
+- NOT_VERIFIED：使用者自己的 App 重開成新版後連到正式服務（真實資料上的看大圖、原地改名）、真實 Agent 連線下「只寫入」的狀態標示。
