@@ -1,3 +1,11 @@
+## QC-126: e2e 提速（覆蓋不變）
+
+**Priority:** P1 | **Assignee:** qc-test | **Tags:** M3
+
+使用者 2026-11-28：「目前的 E2E 測試的時間好像都很久……在不影響測試功能的情況下提高測試效率，達到最快的速度。」現況：49 個 spec、`workers: 1`，每次先 build 再跑；交付規則要一般與 `QC_E2E_MOTION=on` 各跑一次全套（各約 5 分鐘），加上跨會話共用 `qc-fullsuite.lock` 排隊。目標：先量基準，再從平行化（每個 worker 各自的臨時資料目錄與埠）、fixture 重用、兩種模式合成一次執行、免重複 build、鎖的粒度等方向降總耗時，覆蓋不變。不准刪測試、放寬斷言、加長逾時或加重試；兩種模式的測試數與通過數要與基準一致；連跑多輪證明不變得不穩；e2e 仍不得搶前景。
+
+**Started:** 2026-11-28
+
 ## QC-125: 照 vibedesign 999 系列體檢現有介面
 
 **Priority:** P2 | **Assignee:** qc-prototype | **Tags:** prototype
