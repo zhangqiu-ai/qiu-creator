@@ -164,6 +164,7 @@
   color: var(--qc-ink3);
 }
 .pr-empty__title {
+  text-wrap: balance;
   color: var(--qc-ink);
   font-weight: 600;
 }
@@ -215,6 +216,7 @@
   flex-wrap: wrap;
 }
 .pr-view__title {
+  text-wrap: pretty;
   margin: 0;
   font-size: 16px;
   font-weight: 600;

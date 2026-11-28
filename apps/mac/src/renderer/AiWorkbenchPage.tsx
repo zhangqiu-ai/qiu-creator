@@ -367,14 +367,9 @@ function ResultArea({
       <div className="aiw__empty">
         <Icon name="key" size={28} />
         <span className="aiw__empty-title">{t('ai.noGeminiKey')}</span>
-        <div className="aiw__row">
-          <button type="button" className="btn btn--primary" onClick={onOpenSettings}>
-            {t('ai.goToSettings')}
-          </button>
-          <button type="button" className="btn" disabled title={t('ai.localModelLater')}>
-            {t('ai.useLocalModel')}
-          </button>
-        </div>
+        <button type="button" className="btn btn--primary" onClick={onOpenSettings}>
+          {t('ai.goToSettings')}
+        </button>
       </div>
     );
   }

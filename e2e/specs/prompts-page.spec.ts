@@ -9,8 +9,8 @@ import { test } from '../fixtures/desktop.js';
  * read-only and can be copied; a custom prompt is written, saved and deleted
  * here; search marks the hits; AI drafts and rewrites a prompt as a candidate
  * that only 保留 writes; custom prompts export to JSON and import back, a
- * same name becoming a copy; with no custom prompts the editor is an empty
- * state with two actions.
+ * same name becoming a copy; with no custom prompts the page opens on the
+ * first built-in one (QC-127).
  * Set QC075_SHOTS=<dir> to also save screenshots for the acceptance record.
  */
 
@@ -76,17 +76,14 @@ async function setUp(desktop: Parameters<Parameters<typeof test>[2]>[0]['desktop
   return { page, c, upstream };
 }
 
-test('內建唯讀可複製、自訂指令的建立與儲存、搜尋高亮、刪除確認與空狀態', async ({ desktop }) => {
+test('內建唯讀可複製、自訂指令的建立與儲存、搜尋高亮、刪除確認', async ({ desktop }) => {
   test.setTimeout(90_000);
   const { page, c } = await setUp(desktop);
 
-  await test.step('沒有自訂指令：空狀態只有兩個動作', async () => {
+  await test.step('沒有自訂指令：打開就是第一條內建指令', async () => {
     await expect(page.getByText('6 個內建 · 0 個自訂')).toBeVisible();
-    const empty = editor(page);
-    await expect(empty.getByText('還沒有自訂指令')).toBeVisible();
-    await expect(empty.getByRole('button', { name: '新建指令' })).toBeVisible();
-    await expect(empty.getByRole('button', { name: '用 AI 生成' })).toBeVisible();
-    await shot(page, '1-empty');
+    await expect(name(page)).toHaveValue('潤色');
+    await shot(page, '1-first-builtin');
   });
 
   await test.step('內建指令唯讀，「複製成自訂」後才能改', async () => {
@@ -111,11 +108,9 @@ test('內建唯讀可複製、自訂指令的建立與儲存、搜尋高亮、�
   });
 
   await test.step('新建指令：名稱、變數膠囊插入、自動儲存', async () => {
-    // The page header's 新建指令 (the empty state's is the same wording).
     await page
       .getByRole('main', { name: 'Prompt' })
       .getByRole('button', { name: '新建指令' })
-      .first()
       .click();
     await expect(name(page)).toHaveValue('');
     await name(page).fill('小紅書口吻');
@@ -196,7 +191,10 @@ test('AI 建議：候選以 diff 出現，捨棄不寫入、保留才寫入', as
   const { page, c, upstream } = await setUp(desktop);
 
   await test.step('依描述生成新指令：候選是 diff，捨棄什麼都不寫', async () => {
-    await editor(page).getByRole('button', { name: '用 AI 生成' }).click();
+    await page
+      .getByRole('main', { name: 'Prompt' })
+      .getByRole('button', { name: '新建指令' })
+      .click();
     upstream.script(
       'anthropic',
       draft({

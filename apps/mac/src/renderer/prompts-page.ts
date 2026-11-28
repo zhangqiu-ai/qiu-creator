@@ -162,9 +162,12 @@ export function afterRemoval(prompts: readonly Prompt[], id: string): string | n
   return ids[at + 1] ?? ids[at - 1] ?? null;
 }
 
-/** The prompt the page opens on: the first custom one, or nothing when there are none. */
+/**
+ * The prompt the page opens on: the first custom one, or with none the first
+ * built-in (QC-127), so the editor never opens blank.
+ */
 export function firstSelection(prompts: readonly Prompt[]): string | null {
-  return customIds(prompts)[0] ?? null;
+  return customIds(prompts)[0] ?? prompts.find((p) => p.builtin)?.id ?? null;
 }
 
 /** One line of the content for a list row (its line breaks collapsed). */

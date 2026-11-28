@@ -191,8 +191,6 @@ export const ai = defineMessages({
     // AI 工作台: result area
     resultLabel: '分析結果',
     noGeminiKey: '未設定 Gemini 金鑰',
-    useLocalModel: '改用本地模型',
-    localModelLater: '本地模型延後提供',
     pickAssetVideo: '選擇素材庫的視頻來分析',
     pickAssetHint: 'Gemini 會產生摘要、重要時間點、標題、簡介與封面建議。',
     analyzeFailed: '分析失敗',
@@ -466,8 +464,6 @@ export const ai = defineMessages({
 
     resultLabel: '分析结果',
     noGeminiKey: '未设置 Gemini 密钥',
-    useLocalModel: '改用本地模型',
-    localModelLater: '本地模型延后提供',
     pickAssetVideo: '选择素材库的视频来分析',
     pickAssetHint: 'Gemini 会生成摘要、重要时间点、标题、简介与封面建议。',
     analyzeFailed: '分析失败',
@@ -738,8 +734,6 @@ export const ai = defineMessages({
 
     resultLabel: 'Analysis',
     noGeminiKey: 'No Gemini API key',
-    useLocalModel: 'Use a local model',
-    localModelLater: 'Local models are coming later',
     pickAssetVideo: 'Pick a video from Assets to analyze',
     pickAssetHint: 'Gemini suggests a summary, key moments, titles, descriptions and a cover.',
     analyzeFailed: 'Analysis failed',
