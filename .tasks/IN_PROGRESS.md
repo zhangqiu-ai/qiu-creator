@@ -22,14 +22,6 @@
 
 **Started:** 2026-11-28
 
-## QC-124: 全面改用 UI SDK
-
-**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
-
-依決策 2026-11-28：接入 `@ui-sdk/core`＋`@ui-sdk/react`（釘死版本），把專案的 UI SDK skill 接進倉庫，Mac 端的選單（右鍵、⋯、下拉）、彈出層、對話框、大圖檢視、改名欄位、焦點還原、清單選取、拖放（取代 dnd-kit）全部改用它。行為與畫面不變，整套 e2e 是回歸防線。`docs/dependencies.md` 記錄並標明取代 dnd-kit。排在 QC-122 之後。
-
-**Started:** 2026-11-28（排隊，QC-122 完成後開工）
-
 ## QC-033: Mac 生產可用實機驗收
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3

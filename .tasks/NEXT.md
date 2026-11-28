@@ -1,5 +1,11 @@
 # Next
 
+## QC-132: UI SDK 收尾（分頁列、卡片選取、release-age 例外）
+
+**Priority:** P3 | **Assignee:** qc-frontend | **Tags:** frontend
+
+QC-124 刻意保留的兩處改用 UI SDK：編輯分頁列（Tabs，保留方向鍵不移焦點、Enter 進內容、含關閉鈕）、作品庫與素材庫卡片 ⌘／⇧ 選取（`createSelection`，Tab 順序與方向鍵行為要先出方案給總監確認）。2026-11-28 21:25 UTC 後移除 `pnpm-workspace.yaml` 的 `minimumReleaseAgeExclude`（ui-sdk beta.19）。歷史面板行內確認維持原樣（AlertDialog 必為 modal）。分頁列與 QC-131 同區，QC-131 先做。
+
 ## QC-131: 分頁「閃一下」期間的狀態變更被蓋掉
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend

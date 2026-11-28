@@ -1,3 +1,11 @@
+## QC-124: 介面互動行為全面換成 UI SDK
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
+
+**Completed:** 2026-11-28（qc124-ui-sdk 到 b178d4d，merge 885f39a）
+
+`@ui-sdk/core`＋`@ui-sdk/react` 0.1.0-beta.19 釘死，取代 dnd-kit。對話框、大圖、選單、popover、listbox、拖放改用 UI SDK behaviors／primitives，開在 top layer；toast 堆疊改成常駐層，modal 打開時仍在最上面、可點。合併 QC-130 層級表，`drag.tsx` 改讀 `--qc-z-menu`；DESIGN.md「層級」補 top layer 規則（toast 也在較晚打開的右鍵選單之上，與原表不同，接受）。刻意保留：歷史面板行內確認、編輯分頁列、作品庫卡片 ⌘／⇧ 選取、原生開關與 radio（見 `docs/evidence/qc124-ui-sdk.md`）。子會話：apps/mac 556/556；e2e 一般 85/0/10、動效 86/0/9；overlay-layers 兩種模式 3/3。合併後 install、lint、typecheck、e2e tsc 通過，apps/mac 556/556，design-tokens 6/6，platform-preview 27/27。回滾點：tag `pre-ui-sdk`。
+
 ## QC-130: 側欄拖曳把手的藍線浮在對話框上面
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** frontend

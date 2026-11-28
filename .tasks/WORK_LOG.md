@@ -1,5 +1,10 @@
 # Work Log
 
+## 2026-11-28 · QC-124 合併；開 QC-132
+
+- 合併 QC-124 互動行為換成 UI SDK（qc-frontend），回滾點 tag `pre-ui-sdk`。合併後檢查通過。
+- 開 QC-132 UI SDK 收尾（分頁列、卡片選取、移除 release-age 例外），排在發版後。
+
 ## 2026-11-28 · QC-130 合併；開 QC-131
 
 - 合併 QC-130 把手不再壓在對話框上、z-index 層級表（qc-bugfix）。合併後檢查通過。
