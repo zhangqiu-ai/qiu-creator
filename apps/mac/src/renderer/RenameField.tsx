@@ -1,3 +1,4 @@
+import { Input } from '@ui-sdk/react/input';
 import { useEffect, useRef, useState } from 'react';
 import { renameKey, renameTitle } from './library-select.js';
 
@@ -5,7 +6,8 @@ import { renameKey, renameTitle } from './library-select.js';
  * In-place rename (QC-052) for a card title, a list row or a tab: ↩ or
  * leaving the field saves, esc puts the old name back, and ↩ while the IME is
  * still composing only picks the candidate. A blank or unchanged name sends
- * nothing.
+ * nothing. The field is UI SDK's Input (QC-124); the keys stay ours, since
+ * they also keep the card, row or tab around it from hearing them.
  */
 export function RenameField({
   value,
@@ -41,15 +43,15 @@ export function RenameField({
     else onCommit(title);
   };
   return (
-    <input
+    <Input
       ref={input}
       className={['rename', className].filter(Boolean).join(' ')}
       aria-label={label}
       value={text}
       maxLength={500}
       spellCheck={false}
-      onChange={(e) => {
-        setText(e.target.value);
+      onValueChange={(next) => {
+        setText(next);
       }}
       onCompositionStart={() => {
         composing.current = true;

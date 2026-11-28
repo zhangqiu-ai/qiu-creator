@@ -1,3 +1,4 @@
+import { Radio, RadioGroup } from '@ui-sdk/react/radio';
 import type { Project } from '@qiu-creator/contracts';
 import { useState, type ReactNode } from 'react';
 import { ContextMenu, type MenuAnchor, type MenuEntry } from './ContextMenu.js';
@@ -302,22 +303,26 @@ export function NewProjectDialog({
           }}
         />
       </label>
-      <div className="proj-colors" role="radiogroup" aria-label={t('projects.color')}>
+      {/* Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124). */}
+      <RadioGroup
+        className="proj-colors"
+        aria-label={t('projects.color')}
+        value={String(color)}
+        loop
+        onValueChange={(next) => {
+          if (next !== null) setColor(Number(next));
+        }}
+      >
         {PROJECT_COLORS.map((_, i) => (
-          <button
+          <Radio
             key={i}
-            type="button"
-            role="radio"
-            aria-checked={color === i}
+            value={String(i)}
             aria-label={t(COLOR_NAME[i] ?? 'projects.color0')}
             className="proj-colors__swatch"
             style={{ background: projectColor(i) }}
-            onClick={() => {
-              setColor(i);
-            }}
           />
         ))}
-      </div>
+      </RadioGroup>
     </Dialog>
   );
 }

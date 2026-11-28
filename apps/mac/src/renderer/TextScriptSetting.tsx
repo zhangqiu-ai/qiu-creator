@@ -1,8 +1,8 @@
+import { Radio, RadioGroup } from '@ui-sdk/react/radio';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type { TextScript, TextScriptSetting } from '@qiu-creator/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { t } from './i18n.js';
-import { radioKeys } from './radio-keys.js';
 import { SCRIPT_OPTIONS, scriptName } from './text-script-ui.js';
 
 /**
@@ -76,36 +76,25 @@ export function TextScriptSection({ client }: { client: CreatorHubClient }) {
               {t('agents.scriptNote')}
             </span>
           </div>
-          <div
+          {/* Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124). */}
+          <RadioGroup
             className="seg"
-            role="radiogroup"
             aria-labelledby="set-script-h"
             aria-describedby="set-script-note"
             aria-busy={setting === null}
+            value={setting?.script ?? null}
+            disabled={setting === null}
+            loop
+            onValueChange={(next) => {
+              if (next !== null) pick(next);
+            }}
           >
-            {SCRIPT_OPTIONS.map((script, i) => {
-              const checked = setting?.script === script;
-              return (
-                <button
-                  key={script}
-                  type="button"
-                  role="radio"
-                  aria-checked={checked}
-                  aria-pressed={checked}
-                  disabled={setting === null}
-                  tabIndex={checked || (setting === null && i === 0) ? 0 : -1}
-                  onClick={() => {
-                    pick(script);
-                  }}
-                  onKeyDown={(e) => {
-                    radioKeys(e, SCRIPT_OPTIONS, i, pick);
-                  }}
-                >
-                  {scriptName(script)}
-                </button>
-              );
-            })}
-          </div>
+            {SCRIPT_OPTIONS.map((script) => (
+              <Radio key={script} value={script} aria-pressed={setting?.script === script}>
+                {scriptName(script)}
+              </Radio>
+            ))}
+          </RadioGroup>
         </div>
       </div>
       {error !== null && (

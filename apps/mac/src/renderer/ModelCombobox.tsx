@@ -1,5 +1,14 @@
-import type { AiProviderModelsResponse, AiRelayModel } from '@qiu-creator/contracts';
-import { useEffect, useId, useRef, useState } from 'react';
+import { ownName } from './ui-sdk-fixes.js';
+import {
+  Autocomplete,
+  AutocompleteContent,
+  AutocompleteInput,
+  AutocompleteItem,
+  AutocompleteList,
+  AutocompleteTrigger,
+} from '@ui-sdk/react/autocomplete';
+import type { AiProviderModelsResponse } from '@qiu-creator/contracts';
+import { useRef, useState } from 'react';
 import { Chip } from './Chip.js';
 import { ExitFade } from './motion.js';
 import { formatWhen, t } from './i18n.js';
@@ -66,13 +75,10 @@ export function ModelCombobox({
   const [open, setOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [list, setList] = useState<ListState>({ status: 'idle' });
-  const [cursor, setCursor] = useState(-1);
   /** What filters the list: what was typed since it opened, not the value it opened with. */
   const [query, setQuery] = useState('');
-  const root = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLInputElement>(null);
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
   const request = useRef(0);
-  const listId = useId();
   const value = draft ?? saved;
 
   const fetchList = (refresh: boolean) => {
@@ -96,26 +102,9 @@ export function ModelCombobox({
     if (open) return;
     setOpen(true);
     setQuery('');
-    setCursor(-1);
     // Only now does anything go to the relay; a list already fetched is reused.
     if (list.status === 'idle' || list.status === 'error') fetchList(false);
   };
-  const close = () => {
-    setOpen(false);
-    setCursor(-1);
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (e.target instanceof Node && root.current?.contains(e.target) !== true) close();
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-    };
-  }, [open]);
-
   const models =
     list.status === 'ready'
       ? list.data.models
@@ -126,16 +115,6 @@ export function ModelCombobox({
   const known = list.status === 'ready' ? findModel(models, value) : null;
   const notInList = !builtin && list.status === 'ready' && value.trim() !== '' && known === null;
   const unpriced = known !== null && !known.priced;
-
-  const choose = (m: AiRelayModel) => {
-    setDraft(m.id);
-    setInvalid(false);
-    close();
-    input.current?.focus();
-  };
-
-  const optionId = (i: number) => `${listId}-opt-${String(i)}`;
-  const active = cursor >= 0 && cursor < shown.length ? cursor : -1;
 
   return (
     <form
@@ -156,72 +135,57 @@ export function ModelCombobox({
       <label className="field__label" htmlFor={id}>
         {label}
       </label>
-      <div className="ai-set__model-controls" ref={root}>
-        <div className="mcombo__box">
-          <input
-            ref={input}
-            id={id}
-            className="input mcombo__input"
-            role="combobox"
-            aria-expanded={open}
-            aria-controls={listId}
-            aria-autocomplete="list"
-            aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
-            aria-describedby={`${id}-hint${invalid ? ` ${id}-error` : ''}`}
-            aria-invalid={invalid}
-            autoComplete="off"
-            spellCheck={false}
-            disabled={busy}
-            value={value}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              setQuery(e.target.value);
-              setInvalid(false);
-              setCursor(-1);
-              // Typing filters a list already fetched; it never fetches by itself.
+      <div className="ai-set__model-controls">
+        {/*
+          The WAI-ARIA combobox (↓ opens, ↑↓ move, ↩ picks, esc closes, ↩ while the IME
+          composes only picks the candidate) is UI SDK's Autocomplete (QC-124). The text
+          stays free: any ID can be typed and saved, and ↩ with nothing highlighted saves.
+        */}
+        <Autocomplete
+          value={value}
+          open={open}
+          filter={false}
+          modal={false}
+          disabled={busy}
+          onValueChange={(next, details) => {
+            setDraft(next);
+            setInvalid(false);
+            if (details.reason === 'input-change') {
+              setQuery(next);
               if (list.status === 'ready' && !open) setOpen(true);
-            }}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault();
-                if (!open) {
-                  openList();
-                  return;
-                }
-                const n = shown.length;
-                if (n === 0) return;
-                setCursor((c) => (e.key === 'ArrowDown' ? (c + 1) % n : c <= 0 ? n - 1 : c - 1));
-              } else if (e.key === 'Enter' && open && active >= 0) {
-                e.preventDefault();
-                const m = shown[active];
-                if (m !== undefined) choose(m);
-              } else if (e.key === 'Escape' && open) {
-                e.preventDefault();
-                e.stopPropagation();
-                close();
-              }
-            }}
-          />
-          <button
-            type="button"
-            className="mcombo__toggle"
-            tabIndex={-1}
-            aria-label={t('modelPicker.showList')}
-            aria-expanded={open}
-            aria-controls={listId}
-            disabled={busy}
-            onClick={() => {
-              if (open) close();
-              else openList();
-              input.current?.focus();
-            }}
-          >
-            <Icon name="chevronDown" size={14} />
-          </button>
+            }
+          }}
+          onOpenChange={(next) => {
+            if (next) openList();
+            else setOpen(false);
+          }}
+        >
+          <div className="mcombo__box" ref={setBox}>
+            <AutocompleteInput
+              id={id}
+              className="input mcombo__input"
+              aria-describedby={`${id}-hint${invalid ? ` ${id}-error` : ''}`}
+              aria-invalid={invalid}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <AutocompleteTrigger
+              className="mcombo__toggle"
+              tabIndex={-1}
+              aria-label={t('modelPicker.showList')}
+            >
+              <Icon name="chevronDown" size={14} />
+            </AutocompleteTrigger>
+          </div>
           {open && (
             <ExitFade>
-              <div className="pop mcombo__pop">
+              <AutocompleteContent
+                anchor={box}
+                side="bottom"
+                align="start"
+                sideOffset={4}
+                className="pop mcombo__pop"
+              >
                 {!builtin && (
                   <div className="mcombo__bar">
                     <label className="mcombo__all">
@@ -230,7 +194,6 @@ export function ModelCombobox({
                         checked={showAll}
                         onChange={(e) => {
                           setShowAll(e.target.checked);
-                          setCursor(-1);
                         }}
                       />
                       {t('modelPicker.showAll')}
@@ -246,7 +209,6 @@ export function ModelCombobox({
                       disabled={list.status === 'loading'}
                       onClick={() => {
                         fetchList(true);
-                        input.current?.focus();
                       }}
                     >
                       <Icon name="refresh" size={14} />
@@ -271,36 +233,25 @@ export function ModelCombobox({
                         {t('modelPicker.refreshing')}
                       </span>
                     )}
-                    <ul
-                      id={listId}
+                    <AutocompleteList
+                      // Named for what it lists, not after the field (ui-sdk-fixes).
+                      ref={ownName(t('modelPicker.listLabel'))}
                       className="mcombo__list"
-                      role="listbox"
-                      aria-label={t('modelPicker.listLabel')}
                       aria-busy={list.status === 'loading'}
                     >
-                      {shown.map((m, i) => (
-                        <li
+                      {shown.map((m) => (
+                        <AutocompleteItem
                           key={m.id}
-                          id={optionId(i)}
-                          role="option"
-                          aria-selected={i === active}
+                          value={m.id}
+                          label={m.id}
                           className="mcombo__opt"
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                          }}
-                          onMouseEnter={() => {
-                            setCursor(i);
-                          }}
-                          onClick={() => {
-                            choose(m);
-                          }}
                         >
                           <span className="mono mcombo__id">{m.id}</span>
                           {m.id === saved && <Chip tone="accent">{t('modelPicker.current')}</Chip>}
                           <span className="faint mcombo__kind">{t(KIND_LABEL[m.kind])}</span>
-                        </li>
+                        </AutocompleteItem>
                       ))}
-                    </ul>
+                    </AutocompleteList>
                     {list.status === 'ready' && shown.length === 0 && (
                       <span className="mcombo__status faint">
                         {models.length === 0 ? t('modelPicker.empty') : t('modelPicker.noMatch')}
@@ -317,10 +268,10 @@ export function ModelCombobox({
                         }`
                       : t('modelPicker.loadHint')}
                 </span>
-              </div>
+              </AutocompleteContent>
             </ExitFade>
           )}
-        </div>
+        </Autocomplete>
         <button type="submit" className="btn btn--small" disabled={busy || value.trim() === saved}>
           {t('serviceSettings.aiSaveModel')}
         </button>

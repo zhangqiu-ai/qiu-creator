@@ -1,4 +1,10 @@
 /*
+ * UI SDK's own behaviour CSS lives in this layer (QC-124). Our rules are not
+ * layered, so they always win over it whatever the load order.
+ */
+@layer ui-sdk;
+
+/*
  * Layout follows the approved prototype PT-20261116-001 (暖白克制) and
  * DESIGN.md's 視覺基線. Colors, shadows, radii and motion only come from
  * @qiu-creator/design-tokens CSS variables.
@@ -1238,6 +1244,19 @@ kbd {
   justify-content: center;
   padding: 72px 24px 24px;
   background: var(--qc-scrim);
+}
+/* UI SDK's dialogs are the browser's in the top layer (QC-124): undo its dialog box. */
+[data-slot='dialog-content'] {
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  color: inherit;
+}
+[data-slot='dialog-content']::backdrop {
+  background: transparent;
 }
 .dialog {
   width: 100%;
@@ -2825,6 +2844,13 @@ kbd {
 }
 
 /* ---- Editor AI panel (QC-024, MacEditor board) ---- */
+/* UI SDK's Tabs root and panels (QC-124) only group things: the panel keeps its layout. */
+.ai__tabset,
+.ai__tabpanel,
+.set-tabset,
+.pv-tabset {
+  display: contents;
+}
 .ai__tabs {
   /* Pinned while the panel scrolls (QC-040). */
   position: sticky;
@@ -4286,10 +4312,6 @@ kbd {
   background: var(--qc-surface);
   box-shadow: var(--qc-shadow-dialog);
 }
-.insert-menu__pop {
-  top: 38px;
-  right: 0;
-}
 .pop__item {
   display: flex;
   align-items: center;
@@ -4307,6 +4329,7 @@ kbd {
 }
 .pop__item:hover,
 .pop__item:focus-visible,
+.pop__item[data-highlighted],
 .pop__item[aria-selected='true'] {
   background: var(--qc-accent-soft);
   outline: none;
@@ -4817,8 +4840,6 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 .tabbar__pop {
-  top: 34px;
-  right: 6px;
   width: 340px;
 }
 .tabbar__search {
@@ -4862,8 +4883,6 @@ kbd {
   position: relative;
 }
 .new-menu__pop {
-  top: 40px;
-  right: 0;
   width: 300px;
 }
 .new-menu__item {
@@ -5226,6 +5245,16 @@ kbd {
   position: fixed;
   left: 50%;
   bottom: 24px;
+  /* In the top layer (a persistent UI SDK layer, QC-124): undo the browser's popover box. */
+  top: auto;
+  right: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
   z-index: var(--qc-z-toast);
   transform: translateX(-50%);
   display: flex;
@@ -5827,10 +5856,8 @@ kbd {
   transform: rotate(180deg);
 }
 .mcombo__pop {
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  min-width: 320px;
+  /* As wide as the field (UI SDK places it, QC-124), at least 320. */
+  width: max(var(--anchor-width, 320px), 320px);
   max-height: 360px;
   padding: 0;
   gap: 0;
@@ -5873,6 +5900,7 @@ kbd {
   border-radius: 6px;
   cursor: pointer;
 }
+.mcombo__opt[data-highlighted],
 .mcombo__opt[aria-selected='true'] {
   background: var(--qc-accent-soft);
 }
@@ -6876,6 +6904,10 @@ kbd {
 .insert-menu__pop {
   transform-origin: top right;
 }
+/* UI SDK popups say where their trigger is, so they also grow from it when flipped (QC-124). */
+.pop[data-slot] {
+  transform-origin: var(--transform-origin, top left);
+}
 .pop.slash {
   transform-origin: bottom left;
   animation-name: qc-pop-in-up;
@@ -7143,14 +7175,10 @@ kbd {
   color: var(--qc-ink);
 }
 .ptags__pop {
-  position: absolute;
-  z-index: var(--qc-z-popover);
-  top: calc(100% + 4px);
-  right: 0;
   width: 240px;
   padding: 6px;
-  /* Grows from the 項目 button at its top right (DESIGN.md 動效 · 選單、彈出層). */
-  transform-origin: top right;
+  /* Grows from the 項目 button (DESIGN.md 動效 · 選單、彈出層); UI SDK places it (QC-124). */
+  transform-origin: var(--transform-origin, top right);
   animation: qc-pop-in var(--qc-dur-base) var(--qc-ease-out);
   border: 1px solid var(--qc-line);
   border-radius: 10px;
@@ -7177,6 +7205,7 @@ kbd {
   font-size: 13px;
   cursor: pointer;
 }
+.ptags__opt[data-highlighted],
 .ptags__opt--active {
   background: var(--qc-bg);
 }
@@ -7265,8 +7294,6 @@ mark.hit {
   text-align: center;
 }
 .fmenu__pop {
-  top: 38px;
-  right: 0;
   min-width: 220px;
 }
 .fmenu__head {
@@ -7290,12 +7317,13 @@ mark.hit {
   text-align: left;
   cursor: pointer;
 }
-.fmenu__opt:hover:not(:disabled),
+.fmenu__opt:hover:not(:disabled, [data-disabled]),
 .fmenu__opt:focus-visible {
   background: var(--qc-accent-soft);
   outline: none;
 }
-.fmenu__opt:disabled {
+.fmenu__opt:disabled,
+.fmenu__opt[data-disabled] {
   color: var(--qc-ink3);
   opacity: 0.55;
   cursor: default;
@@ -8331,6 +8359,7 @@ mark.hit {
 }
 .qpop__o:hover,
 .qpop__o:focus-visible,
+.qpop__o[data-highlighted],
 .qpop__o.is-on {
   background: var(--qc-accent-soft);
   outline: none;

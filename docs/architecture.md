@@ -427,7 +427,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 - **作品庫範圍**：App 狀態 `LibraryScope` 有三種：全部、未分類、單一項目。它和路由分開，回到作品庫時保留。
   - 在項目內新建的作品會帶上 `project_ids: [該項目]`。
   - 項目被刪除或封存後，畫面回到「全部」。
-- **拖放**：用 dnd-kit（`renderer/projects-dnd.tsx`）。App 層的 `DndContext` 同時包住側欄和頁面。
+- **拖放**：`renderer/projects-dnd.tsx`，以 `drag.tsx` 為底（QC-124 起以 UI SDK 的 `bindDrag` 取代 dnd-kit，API 形狀不變）。App 層的 `DragArea` 同時包住側欄和頁面。
   - 作品卡片和列表列可以拖到側欄的項目上，結果只有加入。
   - 項目列可以拖曳排序（`useSortable`），已封存的項目維持在後面。
   - 放下後要做什麼由純函式 `dropAction` 決定。未分類和已封存的項目都不接受放置。

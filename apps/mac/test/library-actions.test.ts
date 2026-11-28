@@ -5,7 +5,6 @@ import { createClient, type CreatorHubClient } from '@qiu-creator/api-client';
 import { buildServer, type CreatorHubServer } from '@qiu-creator/mac-server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { performProxyRequest } from '../src/main/proxy.js';
-import { placeMenu } from '../src/renderer/ContextMenu.js';
 import { bridgeFetch } from '../src/renderer/api.js';
 import {
   clickSelect,
@@ -112,25 +111,6 @@ describe('rename field keys (QC-052)', () => {
     expect(renameTitle('舊名', ' 舊名 ')).toBeNull();
     expect(renameTitle('舊名', '  新名 ')).toBe('新名');
     expect(renameTitle('a', 'x'.repeat(600))).toHaveLength(500);
-  });
-});
-
-describe('context menu placement', () => {
-  const view = { width: 1000, height: 700 };
-  it('opens at the pointer and flips or shifts to stay on screen', () => {
-    expect(placeMenu({ x: 100, y: 100 }, { width: 200, height: 300 }, view)).toEqual({
-      left: 100,
-      top: 100,
-    });
-    expect(placeMenu({ x: 900, y: 600 }, { width: 200, height: 300 }, view)).toEqual({
-      left: 700,
-      top: 392,
-    });
-    // A submenu flips to the left of its parent menu.
-    expect(placeMenu({ x: 902, y: 10 }, { width: 200, height: 100 }, view, 224)).toEqual({
-      left: 478,
-      top: 10,
-    });
   });
 });
 

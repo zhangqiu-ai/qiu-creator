@@ -1,6 +1,3 @@
-import { closestCenter, DndContext, type Announcements, type DragEndEvent } from '@dnd-kit/core';
-import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
 import { ApiError, promptSuggestionOf, type CreatorHubClient } from '@qiu-creator/api-client';
 import {
   PROMPT_CONTENT_MAX,
@@ -31,7 +28,15 @@ import { Dialog } from './Dialog.js';
 import { useChangeEvents } from './events.js';
 import { formatWhen, t } from './i18n.js';
 import { Icon } from './Icon.js';
-import { sortTransition, useDragSensors } from './dnd-motion.js';
+import { sortTransition } from './dnd-motion.js';
+import {
+  DragArea,
+  SortableList,
+  translateCss,
+  useSortable,
+  type Announcements,
+  type DragEvent,
+} from './drag.js';
 import { useMotionMode } from './motion-mode.js';
 import { useNotice } from './project-actions.js';
 import { Highlighted, SCENE_ICON, SCENE_LABEL } from './PromptPicker.js';
@@ -533,7 +538,6 @@ export function PromptsPage({
   const sortableIds = groups.flatMap((g) =>
     g.builtin || closed.includes(g.key) ? [] : g.items.map((p) => p.id),
   );
-  const sensors = useDragSensors();
   const announcements: Announcements = {
     onDragStart: ({ active }) => t('prompts.dndPicked', { name: nameOf(prompts, active.id) }),
     onDragOver: ({ active, over }) =>
@@ -541,7 +545,7 @@ export function PromptsPage({
         ? t('prompts.dndPicked', { name: nameOf(prompts, active.id) })
         : t('prompts.dndPosition', {
             name: nameOf(prompts, active.id),
-            position: ids.indexOf(String(over.id)) + 1,
+            position: ids.indexOf(over.id) + 1,
             total: ids.length,
           }),
     onDragEnd: ({ active }) => t('prompts.dndDropped', { name: nameOf(prompts, active.id) }),
@@ -711,24 +715,18 @@ export function PromptsPage({
       </header>
 
       <div className="pl">
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          accessibility={{
-            restoreFocus: true,
-            announcements,
-            screenReaderInstructions: { draggable: t('prompts.dndInstructions') },
-          }}
-          onDragEnd={(e: DragEndEvent) => {
+        <DragArea
+          announcements={announcements}
+          onDragEnd={(e: DragEvent) => {
             if (e.over === null) return;
-            const order = dropCustom(prompts, String(e.active.id), String(e.over.id));
+            const order = dropCustom(prompts, e.active.id, e.over.id);
             if (order !== null) void reorder(order);
           }}
         >
-          <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
+          <SortableList items={sortableIds} strategy="vertical">
             {list}
-          </SortableContext>
-        </DndContext>
+          </SortableList>
+        </DragArea>
 
         <section className="pl__editor" aria-label={t('prompts.editorLabel')}>
           {selection === null || (base === null && selection.kind === 'prompt') ? null : (
@@ -1143,9 +1141,7 @@ interface RowDrag {
   dragging: boolean;
 }
 
-const NO_HANDLER = (): void => undefined;
-
-/** A custom prompt's row: drag it to a new place in the library (dnd-kit). */
+/** A custom prompt's row: drag it to a new place in the library (drag.tsx, QC-124). */
 function SortableRow({ id, children }: { id: string; children: (drag: RowDrag) => ReactNode }) {
   const mode = useMotionMode();
   const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({
@@ -1154,10 +1150,8 @@ function SortableRow({ id, children }: { id: string; children: (drag: RowDrag) =
   });
   return children({
     ref: setNodeRef,
-    onPointerDown:
-      (listeners?.['onPointerDown'] as PointerEventHandler<HTMLButtonElement> | undefined) ??
-      NO_HANDLER,
-    style: { transform: CSS.Translate.toString(transform), transition },
+    onPointerDown: listeners.onPointerDown,
+    style: { transform: translateCss(transform), transition },
     dragging: isDragging,
   });
 }

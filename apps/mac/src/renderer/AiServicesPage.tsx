@@ -8,7 +8,8 @@ import {
   type AiProviderModelsResponse,
   type AiProviderStatus,
 } from '@qiu-creator/contracts';
-import { useEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import {
   formatUsd,
   lastVerdict,
@@ -120,24 +121,6 @@ export function AiServicesPage({
 }) {
   const [tab, setTab] = useState<AiTab>('providers');
   const [picked, setPicked] = useState<AiProvider | null>(initialProvider);
-  const tabRefs = useRef(new Map<AiTab, HTMLButtonElement>());
-
-  const onTabKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-    if (step === 0 && e.key !== 'Home' && e.key !== 'End') return;
-    e.preventDefault();
-    const i = TABS.findIndex((x) => x.key === tab);
-    const next =
-      e.key === 'Home'
-        ? TABS[0]
-        : e.key === 'End'
-          ? TABS.at(-1)
-          : TABS[(i + step + TABS.length) % TABS.length];
-    if (next === undefined) return;
-    setTab(next.key);
-    tabRefs.current.get(next.key)?.focus();
-  };
-
   const providers = s.providers;
   const current =
     providers === null
@@ -148,99 +131,84 @@ export function AiServicesPage({
         null);
 
   return (
-    <>
+    // Tab keys and ARIA are UI SDK's Tabs (QC-124); only the chosen panel is mounted.
+    <Tabs
+      className="set-tabset"
+      value={tab}
+      loop
+      onValueChange={(next) => {
+        if (next !== null) setTab(next);
+      }}
+    >
       <header className="set-h">
         <h1 id="set-ai" className="set-h__title" ref={headingRef} tabIndex={-1}>
           {t('serviceSettings.aiTitle')}
         </h1>
         <div className="set-h__r">
-          <div
-            className="set-tabs"
-            role="tablist"
-            aria-label={t('serviceSettings.aiTitle')}
-            onKeyDown={onTabKey}
-          >
+          <TabsList className="set-tabs" aria-label={t('serviceSettings.aiTitle')}>
             {TABS.map((x) => (
-              <button
-                key={x.key}
-                ref={(el) => {
-                  if (el === null) tabRefs.current.delete(x.key);
-                  else tabRefs.current.set(x.key, el);
-                }}
-                type="button"
-                role="tab"
-                id={`ai-tab-${x.key}`}
-                aria-selected={tab === x.key}
-                aria-controls={`ai-panel-${x.key}`}
-                tabIndex={tab === x.key ? 0 : -1}
-                onClick={() => {
-                  setTab(x.key);
-                }}
-              >
+              <TabsTab key={x.key} value={x.key} id={`ai-tab-${x.key}`}>
                 {t(x.label)}
-              </button>
+              </TabsTab>
             ))}
-          </div>
+          </TabsList>
         </div>
       </header>
-      <div
-        role="tabpanel"
-        id={`ai-panel-${tab}`}
-        aria-labelledby={`ai-tab-${tab}`}
-        className="set-panel"
-      >
-        {s.loadFailed ? (
-          <div className="set-list">
-            <div className="set-row">
-              <span className="set-row__k muted">{t('serviceSettings.aiLoadFailed')}</span>
-              <button
-                type="button"
-                className="btn btn--small"
-                onClick={() => {
-                  void store.load();
-                }}
-              >
-                {t('common.retry')}
-              </button>
+      {TABS.map((x) => (
+        <TabsPanel key={x.key} value={x.key} className="set-panel">
+          {s.loadFailed ? (
+            <div className="set-list">
+              <div className="set-row">
+                <span className="set-row__k muted">{t('serviceSettings.aiLoadFailed')}</span>
+                <button
+                  type="button"
+                  className="btn btn--small"
+                  onClick={() => {
+                    void store.load();
+                  }}
+                >
+                  {t('common.retry')}
+                </button>
+              </div>
             </div>
-          </div>
-        ) : providers === null || current === null ? (
-          <div className="set-list" aria-busy="true">
-            <div className="set-row">
-              <span className="skel skel--line" style={{ width: '60%' }} />
+          ) : providers === null || current === null ? (
+            <div className="set-list" aria-busy="true">
+              <div className="set-row">
+                <span className="skel skel--line" style={{ width: '60%' }} />
+              </div>
             </div>
-          </div>
-        ) : tab === 'providers' ? (
-          <Providers
-            store={store}
-            s={s}
-            providers={providers}
-            current={current}
-            onPick={setPicked}
-          />
-        ) : tab === 'use' ? (
-          <UsePanel
-            store={store}
-            s={s}
-            providers={providers}
-            onSetup={() => {
-              setTab('providers');
-            }}
-          />
-        ) : tab === 'usage' ? (
-          <UsagePanel store={store} s={s} />
-        ) : (
-          <PrivacyPanel
-            s={s}
-            providers={providers}
-            onManage={(p) => {
-              setPicked(p);
-              setTab('providers');
-            }}
-          />
-        )}
-      </div>
-    </>
+          ) : tab === 'providers' ? (
+            <Providers
+              store={store}
+              s={s}
+              providers={providers}
+              current={current}
+              onPick={setPicked}
+            />
+          ) : tab === 'use' ? (
+            <UsePanel
+              store={store}
+              s={s}
+              providers={providers}
+              onSetup={() => {
+                setTab('providers');
+              }}
+            />
+          ) : tab === 'usage' ? (
+            <UsagePanel store={store} s={s} />
+          ) : (
+            <PrivacyPanel
+              s={s}
+              providers={providers}
+              onManage={(p) => {
+                setPicked(p);
+                setTab('providers');
+              }}
+            />
+          )}
+        </TabsPanel>
+      ))}
+    </Tabs>
   );
 }
 

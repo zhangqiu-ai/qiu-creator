@@ -21,6 +21,7 @@ import { currentModel, useAiLibrary } from './ai-library.js';
 import { CandidateTags, LanguageModelSwitch } from './AiChoices.js';
 import { Icon } from './Icon.js';
 import { useExitFade } from './motion.js';
+import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
 import { t } from './i18n.js';
 import { TechnicalDetails } from './TechnicalDetails.js';
 
@@ -97,44 +98,39 @@ export function AiPanel(props: AiPanelProps) {
   }, [library, rw.block, props.refreshToken]);
   return (
     <aside ref={panelRef} className="panel ai" aria-label={t('ai.panelLabel')} id="ai-panel">
-      <div className="ai__tabs">
-        <div className="ai__tab-list" role="tablist" aria-label="AI">
-          <button
-            type="button"
-            role="tab"
-            className="ai__tab"
-            aria-selected={tab === 'rewrite'}
-            onClick={() => {
-              setTab('rewrite');
-            }}
-          >
-            {t('ai.tabRewrite')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            className="ai__tab"
-            aria-selected={tab === 'image'}
-            onClick={() => {
-              setTab('image');
-            }}
-          >
-            {t('ai.tabImage')}
-          </button>
+      {/* Tab keys and ARIA are UI SDK's Tabs (QC-124); the panel shown is the only one mounted, as before. */}
+      <Tabs
+        className="ai__tabset"
+        value={tab}
+        loop
+        onValueChange={(next) => {
+          if (next !== null) setTab(next);
+        }}
+      >
+        <div className="ai__tabs">
+          <TabsList className="ai__tab-list" aria-label="AI">
+            <TabsTab value="rewrite" className="ai__tab">
+              {t('ai.tabRewrite')}
+            </TabsTab>
+            <TabsTab value="image" className="ai__tab">
+              {t('ai.tabImage')}
+            </TabsTab>
+          </TabsList>
         </div>
-      </div>
-      {tab === 'rewrite' ? (
-        <RewriteTab {...props} />
-      ) : (
-        <AiImageTab
-          images={props.images}
-          selectionText={props.selectionText}
-          readOnly={props.readOnly}
-          insertOffset={props.insertOffset}
-          onOpenSettings={props.onOpenSettings}
-          onNotice={props.onNotice}
-        />
-      )}
+        <TabsPanel value="rewrite" className="ai__tabpanel">
+          <RewriteTab {...props} />
+        </TabsPanel>
+        <TabsPanel value="image" className="ai__tabpanel">
+          <AiImageTab
+            images={props.images}
+            selectionText={props.selectionText}
+            readOnly={props.readOnly}
+            insertOffset={props.insertOffset}
+            onOpenSettings={props.onOpenSettings}
+            onNotice={props.onNotice}
+          />
+        </TabsPanel>
+      </Tabs>
     </aside>
   );
 }

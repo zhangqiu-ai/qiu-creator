@@ -26,6 +26,9 @@ import { CandidateTags } from './AiChoices.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
 import { useChangeEvents } from './events.js';
 import { t, useLocale } from './i18n.js';
+import { Dialog, DialogContent } from '@ui-sdk/react/dialog';
+import { Listbox, ListboxGroup, ListboxGroupLabel, ListboxItem } from '@ui-sdk/react/listbox';
+import { Tabs, TabsList, TabsTab } from '@ui-sdk/react/tabs';
 import { Icon } from './Icon.js';
 import { AnimatedItem, Presence } from './motion.js';
 import { CoverGenSession, coverPromptFrom, ratioStyle } from './preview-cover.js';
@@ -489,57 +492,46 @@ export function PreviewPanel({
   return (
     <aside className="panel pv-split" aria-label={t('library.preview')} id="preview-panel">
       <div className="pv-split__head">
-        <div
-          className="pv-tabs"
-          role="tablist"
-          aria-label={t('library.platform')}
-          onKeyDown={(e) => {
-            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-            e.preventDefault();
-            const i = list.indexOf(platform);
-            const next = list[(i + (e.key === 'ArrowRight' ? 1 : list.length - 1)) % list.length];
-            if (next === undefined) return;
+        {/* Tab keys and ARIA are UI SDK's Tabs (QC-124); the phone below shows the chosen platform. */}
+        <Tabs
+          className="pv-tabset"
+          value={platform}
+          loop
+          onValueChange={(next) => {
+            if (next === null) return;
             setPlatform(next);
             setSheet(null);
-            requestAnimationFrame(() => {
-              document.getElementById(`pv-tab-${work.id}-${next}`)?.focus();
-            });
           }}
         >
-          {list.map((p) => {
-            const m = models.get(p);
-            const warn = m !== undefined && overLimit(m);
-            const bad = states.get(p)?.status === 'conflict';
-            return (
-              <button
-                key={p}
-                type="button"
-                role="tab"
-                id={`pv-tab-${work.id}-${p}`}
-                className="pv-tab"
-                aria-selected={platform === p}
-                tabIndex={platform === p ? 0 : -1}
-                title={`${shortName(p)}${warn ? ` · ${t('library.overLimit')}` : ''}`}
-                onClick={() => {
-                  setPlatform(p);
-                  setSheet(null);
-                }}
-              >
-                {shortName(p)}
-                {warn && (
-                  <span className="pv-tab__warn" aria-label={t('library.overLimit')} role="img" />
-                )}
-                {bad && (
-                  <span
-                    className="pv-tab__bad"
-                    aria-label={t('library.versionConflict')}
-                    role="img"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
+          <TabsList className="pv-tabs" aria-label={t('library.platform')}>
+            {list.map((p) => {
+              const m = models.get(p);
+              const warn = m !== undefined && overLimit(m);
+              const bad = states.get(p)?.status === 'conflict';
+              return (
+                <TabsTab
+                  key={p}
+                  value={p}
+                  id={`pv-tab-${work.id}-${p}`}
+                  className="pv-tab"
+                  title={`${shortName(p)}${warn ? ` · ${t('library.overLimit')}` : ''}`}
+                >
+                  {shortName(p)}
+                  {warn && (
+                    <span className="pv-tab__warn" aria-label={t('library.overLimit')} role="img" />
+                  )}
+                  {bad && (
+                    <span
+                      className="pv-tab__bad"
+                      aria-label={t('library.versionConflict')}
+                      role="img"
+                    />
+                  )}
+                </TabsTab>
+              );
+            })}
+          </TabsList>
+        </Tabs>
         <div className="pv-split__tools">
           <button
             type="button"
@@ -735,31 +727,35 @@ function Sheet({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('button, input, textarea')?.focus();
-  }, []);
+  // It stays inside the phone (inline) and beside the page (not modal); Esc and focus are UI SDK's (QC-124).
   return (
     <>
       <div className="pv-sheet-bg" aria-hidden="true" onClick={onClose} />
-      <div
-        ref={ref}
-        className="pv-sheet"
-        role="dialog"
-        aria-label={label}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            onClose();
-          }
+      <Dialog
+        open
+        modal={false}
+        onOpenChange={(open) => {
+          if (!open) onClose();
         }}
       >
-        <div className="pv-sheet__grab" aria-hidden="true" />
-        {children}
-      </div>
+        <DialogContent
+          ref={ref}
+          inline
+          className="pv-sheet"
+          aria-label={label}
+          initialFocus={() => ref.current?.querySelector<HTMLElement>('button, input, textarea')}
+          finalFocus="none"
+        >
+          <div className="pv-sheet__grab" aria-hidden="true" />
+          {children}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
+
+/** The title lists keep nothing chosen: a title is used the moment it is picked. */
+const NOTHING_CHOSEN: string | null = null;
 
 /** AI 標題: candidates at this platform's limit; tapping one applies it (復原 is offered). */
 function TitleSheet({
@@ -818,59 +814,49 @@ function TitleSheet({
           <TechnicalDetails text={s.failure?.detail} />
         </div>
       )}
-      <div
+      {loading &&
+        Array.from({ length: 3 }, (_, i) => (
+          <div key={i} className="pv-sheet__opt pv-sheet__opt--sk" aria-hidden="true">
+            {i === 0 && <span className="spin" />}
+          </div>
+        ))}
+      {ready && s.candidates.length === 0 && (
+        <span className="pv-sheet__empty">{t('library.titleNoCandidates')}</span>
+      )}
+      {/* ↑↓ and choosing are UI SDK's Listbox (QC-124); a title is used as soon as it is chosen. */}
+      <Listbox
         className="pv-sheet__list"
-        role="listbox"
         aria-label={t('library.titleCandidates')}
         aria-busy={loading}
+        activation="manual"
+        value={NOTHING_CHOSEN}
+        onValueChange={(text) => {
+          if (text === null) return;
+          onUse(text);
+          if (ready && s.candidates.some((c) => c.text === text)) titles.clear();
+        }}
       >
-        {loading &&
-          Array.from({ length: 3 }, (_, i) => (
-            <div key={i} className="pv-sheet__opt pv-sheet__opt--sk" aria-hidden="true">
-              {i === 0 && <span className="spin" />}
-            </div>
-          ))}
-        {ready && s.candidates.length === 0 && (
-          <span className="pv-sheet__empty">{t('library.titleNoCandidates')}</span>
-        )}
         {ready &&
           s.candidates.map((c) => (
-            <button
-              key={c.text}
-              type="button"
-              role="option"
-              aria-selected={false}
-              className="pv-sheet__opt"
-              onClick={() => {
-                onUse(c.text);
-                titles.clear();
-              }}
-            >
+            <ListboxItem key={c.text} value={c.text} className="pv-sheet__opt">
               <span className="pv-sheet__text">{c.text}</span>
               {count(c.text)}
-            </button>
+            </ListboxItem>
           ))}
         {extras.length > 0 && (
-          <>
-            <span className="pv-sheet__group">{t('videoWork.titleSuggestions')}</span>
+          <ListboxGroup>
+            <ListboxGroupLabel className="pv-sheet__group">
+              {t('videoWork.titleSuggestions')}
+            </ListboxGroupLabel>
             {extras.map((text) => (
-              <button
-                key={text}
-                type="button"
-                role="option"
-                aria-selected={false}
-                className="pv-sheet__opt"
-                onClick={() => {
-                  onUse(text);
-                }}
-              >
+              <ListboxItem key={text} value={text} className="pv-sheet__opt">
                 <span className="pv-sheet__text">{text}</span>
                 {count(text)}
-              </button>
+              </ListboxItem>
             ))}
-          </>
+          </ListboxGroup>
         )}
-      </div>
+      </Listbox>
       <div className="pv-sheet__foot">
         <button
           type="button"

@@ -1,3 +1,5 @@
+import { Dialog, DialogContent } from '@ui-sdk/react/dialog';
+import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
 import type { Prompt, RewriteMode } from '@qiu-creator/contracts';
 import type {
   EditorMode,
@@ -362,29 +364,13 @@ export function SelectionToolbar({
       backToText();
       return;
     }
-    const next = upright ? 'ArrowDown' : 'ArrowRight';
-    const prev = upright ? 'ArrowUp' : 'ArrowLeft';
-    if (
-      (e.key !== next && e.key !== prev) ||
-      e.target instanceof HTMLInputElement ||
-      (e.target instanceof HTMLElement && e.target.closest('.qpop') !== null)
-    )
-      return;
-    e.preventDefault();
-    const buttons = Array.from(
-      bar.current?.querySelectorAll<HTMLButtonElement>('.ftb__btn:not(:disabled)') ?? [],
-    );
-    const at = buttons.findIndex((b) => b === document.activeElement);
-    const to = (at + (e.key === next ? 1 : -1) + buttons.length) % buttons.length;
-    buttons[to]?.focus();
   };
 
   const button = (b: Button) => {
     const imageOff = b.id === 'image' && imageDisabledReason !== null;
     return (
-      <button
+      <ToolbarButton
         key={b.id}
-        type="button"
         className="ftb__btn"
         aria-expanded={b.id === 'tone' || b.id === 'prompt' ? extra === b.id : undefined}
         aria-haspopup={b.id === 'prompt' ? 'dialog' : undefined}
@@ -404,7 +390,7 @@ export function SelectionToolbar({
         <span className="ftb__label" aria-hidden="true">
           {t(b.label)}
         </span>
-      </button>
+      </ToolbarButton>
     );
   };
 
@@ -426,24 +412,29 @@ export function SelectionToolbar({
     <Presence>
       {place !== null && (
         <div key="ftb" className="ftb-anchor" style={anchor}>
-          <Animated
-            ref={bar}
-            preset={{
-              kind: 'popover',
-              origin:
-                place.side === 'above'
-                  ? 'bottom center'
-                  : place.side === 'below'
-                    ? 'center'
-                    : 'top right',
-            }}
-            className={upright ? 'ftb ftb--upright' : 'ftb'}
-            role="toolbar"
+          {/* ←→ (↑↓ upright) and the one tab stop are UI SDK's Toolbar (QC-124); Esc stays ours. */}
+          <Toolbar
             aria-label={t('ai.toolbarLabel')}
-            aria-orientation={upright ? 'vertical' : 'horizontal'}
+            orientation={upright ? 'vertical' : 'horizontal'}
+            loop
             aria-keyshortcuts="Meta+J"
             aria-describedby={hintId}
             onKeyDown={onBarKey}
+            render={
+              <Animated
+                ref={bar}
+                preset={{
+                  kind: 'popover',
+                  origin:
+                    place.side === 'above'
+                      ? 'bottom center'
+                      : place.side === 'below'
+                        ? 'center'
+                        : 'top right',
+                }}
+                className={upright ? 'ftb ftb--upright' : 'ftb'}
+              />
+            }
           >
             <span id={hintId} className="visually-hidden">
               {t('ai.toolbarHint')}
@@ -467,32 +458,47 @@ export function SelectionToolbar({
               )}
             </div>
             {extra === 'prompt' && (
-              <div className="ftb__picker qpop" role="dialog" aria-label={t('ai.promptButton')}>
-                <PromptPicker
-                  scene="selection"
-                  onApply={(prompt) => {
-                    run({ kind: 'prompt', prompt });
-                  }}
-                  onSend={(instruction) => {
-                    run({ kind: 'rewrite', mode: 'custom', instruction });
-                  }}
-                  onManage={() => {
-                    hide();
-                    onManagePrompts();
-                  }}
-                  onSaved={(name) => {
-                    onNotice(t('ai.promptSaved', { name }));
-                  }}
-                  onClose={() => {
-                    setExtra(null);
-                    requestAnimationFrame(() => {
-                      bar.current
-                        ?.querySelector<HTMLButtonElement>('[aria-keyshortcuts="Meta+K"]')
-                        ?.focus();
-                    });
-                  }}
-                />
-              </div>
+              // Inside the bar, beside the text (inline, not modal); UI SDK names it (QC-124).
+              <Dialog
+                open
+                modal={false}
+                onOpenChange={(open) => {
+                  if (!open) setExtra(null);
+                }}
+              >
+                <DialogContent
+                  inline
+                  className="ftb__picker qpop"
+                  aria-label={t('ai.promptButton')}
+                  initialFocus="input"
+                  finalFocus="none"
+                >
+                  <PromptPicker
+                    scene="selection"
+                    onApply={(prompt) => {
+                      run({ kind: 'prompt', prompt });
+                    }}
+                    onSend={(instruction) => {
+                      run({ kind: 'rewrite', mode: 'custom', instruction });
+                    }}
+                    onManage={() => {
+                      hide();
+                      onManagePrompts();
+                    }}
+                    onSaved={(name) => {
+                      onNotice(t('ai.promptSaved', { name }));
+                    }}
+                    onClose={() => {
+                      setExtra(null);
+                      requestAnimationFrame(() => {
+                        bar.current
+                          ?.querySelector<HTMLButtonElement>('[aria-keyshortcuts="Meta+K"]')
+                          ?.focus();
+                      });
+                    }}
+                  />
+                </DialogContent>
+              </Dialog>
             )}
             {extra === 'tone' && (
               <form
@@ -529,7 +535,7 @@ export function SelectionToolbar({
                 </button>
               </form>
             )}
-          </Animated>
+          </Toolbar>
         </div>
       )}
     </Presence>

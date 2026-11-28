@@ -1,3 +1,4 @@
+import { Radio, RadioGroup } from '@ui-sdk/react/radio';
 import type { Project, ProjectRules, RulesPreviewItem, TextScript } from '@qiu-creator/contracts';
 import { useEffect, useId, useState } from 'react';
 import { Dialog } from './Dialog.js';
@@ -15,7 +16,6 @@ import {
   type RuleField,
 } from './project-rules-ui.js';
 import type { ProjectsStore } from './projects-store.js';
-import { radioKeys } from './radio-keys.js';
 import {
   choiceLabel,
   choiceOf,
@@ -174,34 +174,23 @@ export function ProjectRulesDialog({
                 {t('agents.scriptTitle')}
               </span>
             </div>
-            <div
+            {/* Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124). */}
+            <RadioGroup
               className="seg pj-script__seg"
-              role="radiogroup"
               aria-labelledby={scriptId}
               aria-describedby={`${scriptId}-note`}
+              value={script}
+              loop
+              onValueChange={(next) => {
+                if (next !== null) setScript(next);
+              }}
             >
-              {PROJECT_SCRIPT_CHOICES.map((choice, i) => {
-                const checked = script === choice;
-                return (
-                  <button
-                    key={choice}
-                    type="button"
-                    role="radio"
-                    aria-checked={checked}
-                    aria-pressed={checked}
-                    tabIndex={checked ? 0 : -1}
-                    onClick={() => {
-                      setScript(choice);
-                    }}
-                    onKeyDown={(e) => {
-                      radioKeys(e, PROJECT_SCRIPT_CHOICES, i, setScript);
-                    }}
-                  >
-                    {choiceLabel(choice, globalScript)}
-                  </button>
-                );
-              })}
-            </div>
+              {PROJECT_SCRIPT_CHOICES.map((choice) => (
+                <Radio key={choice} value={choice} aria-pressed={script === choice}>
+                  {choiceLabel(choice, globalScript)}
+                </Radio>
+              ))}
+            </RadioGroup>
             <p className="faint pj-script__note" id={`${scriptId}-note`}>
               {t('agents.scriptNote')}
             </p>

@@ -169,7 +169,10 @@ export const breakpoints = {
  *
  * Up to `sheet` the steps order things inside their own area. From `handle` on
  * they are app-wide: a modal covers the page, its resize handles and popovers,
- * and only toasts and right-click menus sit above it.
+ * and only toasts and right-click menus sit above it. UI SDK's dialogs, menus
+ * and popovers open in the browser's top layer (QC-124), ordered by when they
+ * opened, not by these values; the toast stack is a persistent top-layer layer
+ * that goes back above them (DESIGN.md 層級).
  */
 export const layer = {
   behind: -1,

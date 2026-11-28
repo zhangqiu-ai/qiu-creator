@@ -1,11 +1,22 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type { AssetRecord } from '@qiu-creator/contracts';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '@ui-sdk/react/command';
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { assetMediaUrl, thumbnailUrl } from '../shared/bridge.js';
 import type { PendingInsert } from './editor-insert.js';
 import { assetName } from './format.js';
 import { ExitFade, useExitFade, progressStyle } from './motion.js';
 import { t } from './i18n.js';
+import { useFirstItemFocus } from './ui-sdk-fixes.js';
+import { drawerGrid } from './drawer-grid.js';
+import { createParts } from '@ui-sdk/react/primitive';
 import { Icon, type IconName } from './Icon.js';
 
 /**
@@ -34,101 +45,62 @@ export function InsertMenu({
   onUpload: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const menu = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    menu.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
-    const onDown = (e: MouseEvent) => {
-      if (!(e.target instanceof Node)) return;
-      if (menu.current?.contains(e.target) || button.current?.contains(e.target)) return;
-      setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-    };
-  }, [open]);
-  const close = () => {
-    setOpen(false);
-    button.current?.focus();
-  };
-  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const items = [
-      ...(menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []),
-    ];
-    const at = items.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      close();
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      const next = items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length];
-      next?.focus();
-    }
-  };
+  const content = useFirstItemFocus(open);
+  // Keys, focus and dismissal come from UI SDK's Menu (QC-124).
   return (
     <div className="insert-menu">
-      <button
-        ref={button}
-        type="button"
-        className="btn"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        disabled={disabled}
-        title={disabledReason ?? undefined}
-        onClick={() => {
-          setOpen((v) => !v);
+      <Menu
+        open={open}
+        modal={false}
+        onOpenChange={(next) => {
+          setOpen(next);
         }}
       >
-        <Icon name="image" />
-        {t('editor.insert')}
-        <Icon name="chevronDown" size={14} />
-      </button>
-      {open && (
-        <ExitFade>
-          <div
-            ref={menu}
-            className="pop insert-menu__pop"
-            role="menu"
-            aria-label={t('editor.insert')}
-            onKeyDown={onKey}
-          >
-            <button
-              type="button"
-              className="pop__item"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                onLibrary();
-              }}
+        <MenuTrigger className="btn" disabled={disabled} title={disabledReason ?? undefined}>
+          <Icon name="image" />
+          {t('editor.insert')}
+          <Icon name="chevronDown" size={14} />
+        </MenuTrigger>
+        {open && (
+          <ExitFade>
+            <MenuContent
+              ref={content}
+              className="pop insert-menu__pop"
+              aria-label={t('editor.insert')}
+              side="bottom"
+              align="end"
+              sideOffset={4}
             >
-              <Icon name="assets" size={16} />
-              {t('editor.insertFromLibrary')}
-              <kbd>⌘⇧I</kbd>
-            </button>
-            <button
-              type="button"
-              className="pop__item"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                onUpload();
-              }}
-            >
-              <Icon name="upload" size={16} />
-              {t('editor.uploadImage')}
-              <kbd>⌘⇧U</kbd>
-            </button>
-            <div className="pop__sep" />
-            <div className="pop__hint">
-              <span>{t('editor.hintPaste')}</span>
-              <span>{t('editor.hintDrag')}</span>
-              <span>{t('editor.hintSlash')}</span>
-            </div>
-          </div>
-        </ExitFade>
-      )}
+              <MenuItem
+                value="library"
+                label={t('editor.insertFromLibrary')}
+                className="pop__item"
+                onSelect={onLibrary}
+              >
+                <Icon name="assets" size={16} />
+                {t('editor.insertFromLibrary')}
+                <kbd>⌘⇧I</kbd>
+              </MenuItem>
+              <MenuItem
+                value="upload"
+                label={t('editor.uploadImage')}
+                className="pop__item"
+                onSelect={onUpload}
+              >
+                <Icon name="upload" size={16} />
+                {t('editor.uploadImage')}
+                <kbd>⌘⇧U</kbd>
+              </MenuItem>
+              <MenuSeparator className="pop__sep" />
+              <div className="pop__hint">
+                <span>{t('editor.hintPaste')}</span>
+                <span>{t('editor.hintDrag')}</span>
+                <span>{t('editor.hintSlash')}</span>
+              </div>
+            </MenuContent>
+          </ExitFade>
+        )}
+      </Menu>
     </div>
   );
 }
@@ -154,76 +126,62 @@ export function SlashMenu({
 }) {
   const slashRef = useRef<HTMLDivElement>(null);
   useExitFade(slashRef);
-  const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState(0);
-  const q = query.trim();
-  const shown = commands.filter((c) => q === '' || (c.label + c.hint).includes(q));
-  const pick = Math.min(selected, Math.max(0, shown.length - 1));
+  // The field shows the `/` too; deleting it closes the menu.
+  const [query, setQuery] = useState('/');
+  // The highlight, typing and ↑↓ come from UI SDK's Command (QC-124).
   return (
     <div ref={slashRef} className="pop slash" style={{ left: at.x, top: at.y }}>
-      <label className="visually-hidden" htmlFor="slash-input">
-        {t('editor.slashInputLabel')}
-      </label>
-      <input
-        id="slash-input"
-        className="slash__input"
-        autoFocus
-        value={`/${query}`}
-        role="combobox"
-        aria-expanded="true"
-        aria-controls="slash-list"
-        aria-activedescendant={shown[pick] === undefined ? undefined : `slash-${shown[pick].key}`}
-        onChange={(e) => {
-          const v = e.target.value;
-          if (!v.startsWith('/')) {
+      <Command
+        query={query}
+        autoHighlight
+        filter={(item, q) => {
+          const text = q.replace(/^\//, '').trim();
+          return text === '' || (item.label + (item.keywords ?? []).join('')).includes(text);
+        }}
+        onQueryChange={(next) => {
+          if (!next.startsWith('/')) {
             onClose(false);
             return;
           }
-          setQuery(v.slice(1));
-          setSelected(0);
+          setQuery(next);
         }}
-        onBlur={() => {
-          onClose(false);
+        onAction={(value) => {
+          const c = commands.find((x) => x.key === value);
+          onClose(c !== undefined);
+          c?.run();
         }}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
-          if (e.key === 'Escape') {
+      >
+        <CommandInput
+          id="slash-input"
+          className="slash__input"
+          aria-label={t('editor.slashInputLabel')}
+          autoFocus
+          onBlur={() => {
+            onClose(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.key !== 'Escape') return;
             e.preventDefault();
             onClose(false);
-          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            e.preventDefault();
-            const n = shown.length;
-            if (n > 0) setSelected((pick + (e.key === 'ArrowDown' ? 1 : -1) + n) % n);
-          } else if (e.key === 'Enter') {
-            e.preventDefault();
-            const c = shown[pick];
-            onClose(c !== undefined);
-            c?.run();
-          }
-        }}
-      />
-      <div id="slash-list" role="listbox" aria-label={t('editor.slashListLabel')}>
-        {shown.map((c, i) => (
-          <div
-            key={c.key}
-            id={`slash-${c.key}`}
-            role="option"
-            aria-selected={i === pick}
-            className="pop__item"
-            onMouseDown={(e) => {
-              // Keep focus in the input until the command runs.
-              e.preventDefault();
-              onClose(true);
-              c.run();
-            }}
-          >
-            <Icon name={c.icon} size={16} />
-            {c.label}
-            <span className="pop__item-hint">{c.hint}</span>
-          </div>
-        ))}
-        {shown.length === 0 && <div className="pop__empty">{t('editor.slashEmpty')}</div>}
-      </div>
+          }}
+        />
+        <CommandList aria-label={t('editor.slashListLabel')}>
+          {commands.map((c) => (
+            <CommandItem
+              key={c.key}
+              value={c.key}
+              label={c.label}
+              keywords={[c.hint]}
+              className="pop__item"
+            >
+              <Icon name={c.icon} size={16} />
+              {c.label}
+              <span className="pop__item-hint">{c.hint}</span>
+            </CommandItem>
+          ))}
+        </CommandList>
+        <CommandEmpty className="pop__empty">{t('editor.slashEmpty')}</CommandEmpty>
+      </Command>
       <div className="pop__sep" />
       <div className="pop__keys">
         <span>{t('editor.keySelect')}</span>
@@ -235,6 +193,9 @@ export function SlashMenu({
 }
 
 type DrawerScope = 'images' | 'work';
+
+/** The drawer's tiles (QC-124): a UI SDK primitive with roving focus over two columns. */
+const { Root: DrawerGridRoot, Tile } = createParts(drawerGrid, { root: 'div', tile: 'button' });
 
 /**
  * 素材 drawer beside the text (⌘⇧I): search, 全部圖片／本作品, click or ↩ to
@@ -266,8 +227,6 @@ export function AssetDrawer({
   const [applied, setApplied] = useState('');
   const [items, setItems] = useState<AssetRecord[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [selected, setSelected] = useState(0);
-  const grid = useRef<HTMLDivElement>(null);
 
   const load = useCallback(() => {
     setFailed(false);
@@ -285,34 +244,12 @@ export function AssetDrawer({
     req
       .then((list) => {
         setItems(list);
-        setSelected(0);
       })
       .catch(() => {
         setFailed(true);
       });
   }, [client, workId, scope, applied, kind]);
   useEffect(load, [load]);
-
-  const move = (delta: number) => {
-    if (items === null || items.length === 0) return;
-    const next = Math.max(0, Math.min(items.length - 1, selected + delta));
-    setSelected(next);
-    grid.current
-      ?.querySelectorAll<HTMLElement>('[role="option"]')
-      [next]?.scrollIntoView({ block: 'nearest' });
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.nativeEvent.isComposing) return;
-    if (e.key === 'ArrowRight') move(1);
-    else if (e.key === 'ArrowLeft') move(-1);
-    else if (e.key === 'ArrowDown') move(2);
-    else if (e.key === 'ArrowUp') move(-2);
-    else if (e.key === 'Enter') {
-      const a = items?.[selected];
-      if (a !== undefined && disabledReason === null) onInsert(a);
-    } else return;
-    e.preventDefault();
-  };
 
   return (
     <aside
@@ -341,7 +278,23 @@ export function AssetDrawer({
             onCompositionEnd={(e) => {
               setApplied(e.currentTarget.value);
             }}
-            onKeyDown={onKey}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+                // Into the tiles, where the arrows go on.
+                const tile = e.currentTarget
+                  .closest('.drawer')
+                  ?.querySelector<HTMLElement>('.drawer__grid [role="option"]');
+                if (tile === null || tile === undefined) return;
+                e.preventDefault();
+                tile.focus();
+              } else if (e.key === 'Enter') {
+                const first = items?.[0];
+                if (first === undefined || disabledReason !== null) return;
+                e.preventDefault();
+                onInsert(first);
+              }
+            }}
           />
           <kbd>⌘⇧I</kbd>
         </label>
@@ -370,13 +323,15 @@ export function AssetDrawer({
           </p>
         )}
       </div>
-      <div
-        ref={grid}
+      {/* ← → ↑ ↓, Home, End and the one tab stop are UI SDK's roving focus (QC-124); ↩ or a click inserts. */}
+      <DrawerGridRoot
         className="drawer__grid"
-        role="listbox"
         aria-label={t('editor.assets')}
-        tabIndex={0}
-        onKeyDown={onKey}
+        columns={2}
+        onActivate={(id) => {
+          const a = items?.find((x) => x.id === id);
+          if (a !== undefined && disabledReason === null) onInsert(a);
+        }}
       >
         {failed ? (
           <div className="drawer__empty" role="alert">
@@ -394,12 +349,11 @@ export function AssetDrawer({
             {t(scope === 'work' ? 'editor.drawerEmptyWork' : 'editor.drawerEmptySearch')}
           </div>
         ) : (
-          items.map((a, i) => (
-            <button
+          items.map((a) => (
+            <Tile
               key={a.id}
+              value={a.id}
               type="button"
-              role="option"
-              aria-selected={i === selected}
               className="drawer__tile"
               aria-label={t('editor.insertAsset', { name: nameOf(a) })}
               disabled={disabledReason !== null}
@@ -413,10 +367,6 @@ export function AssetDrawer({
               onDragEnd={() => {
                 onDragAsset(null);
               }}
-              onClick={() => {
-                setSelected(i);
-                onInsert(a);
-              }}
             >
               <span className="drawer__thumb">
                 {a.kind === 'video' ? (
@@ -426,10 +376,10 @@ export function AssetDrawer({
                 )}
               </span>
               <span className="drawer__name">{nameOf(a)}</span>
-            </button>
+            </Tile>
           ))
         )}
-      </div>
+      </DrawerGridRoot>
       <div className="drawer__foot">
         <span>{t(forPost ? 'imagePost.footClick' : 'editor.footClickInsert')}</span>
         <span>{t(forPost ? 'imagePost.footDrag' : 'editor.footDrag')}</span>

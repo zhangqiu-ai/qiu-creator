@@ -1,5 +1,7 @@
 import type { WorkStatus, WorkType } from '@qiu-creator/contracts';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
+import { Radio, RadioGroup } from '@ui-sdk/react/radio';
+import { useState } from 'react';
 import { WORK_STATUS, WORK_TYPE } from './format.js';
 import { t } from './i18n.js';
 import { Icon } from './Icon.js';
@@ -45,144 +47,108 @@ export function FilterMenu({
   onStatus: (status: StatusFilter) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
   const active = (type === 'all' ? 0 : 1) + (status === 'all' ? 0 : 1);
 
-  useEffect(() => {
-    if (!open) return;
-    requestAnimationFrame(() => {
-      root.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus();
-    });
-    const onDown = (e: MouseEvent) => {
-      if (e.target instanceof Node && root.current?.contains(e.target) !== true) setOpen(false);
-    };
-    // Esc closes it wherever focus is (it may not have moved into the popover yet).
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return;
-      e.preventDefault();
-      e.stopPropagation();
-      setOpen(false);
-      button.current?.focus();
-    };
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey, true);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey, true);
-    };
-  }, [open]);
+  /** One choice. Nothing to show: dimmed, not hidden, so the options never jump (「全部」 always works). */
+  const option = (value: string, current: string, label: string, n: number, dot?: string) => (
+    <Radio
+      key={value}
+      value={value}
+      className="fmenu__opt"
+      disabled={value !== 'all' && n === 0 && value !== current}
+    >
+      <span className="fmenu__radio" aria-hidden="true" />
+      {dot !== undefined && <span className={`sdot sdot--${dot}`} aria-hidden="true" />}
+      <span className="fmenu__label">{label}</span>
+      <span className="fmenu__n num">{n}</span>
+    </Radio>
+  );
 
-  /** ↑/↓ move the choice within a group (radio keys); disabled options are skipped. */
-  const groupKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    const radios = Array.from(
-      e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)'),
-    );
-    const at = radios.findIndex((r) => r === document.activeElement);
-    if (radios.length === 0) return;
-    e.preventDefault();
-    const next = radios[(at + (e.key === 'ArrowDown' ? 1 : -1) + radios.length) % radios.length];
-    next?.focus();
-    next?.click();
-  };
-
-  const option = <F extends string>(
-    value: F,
-    current: F,
-    label: string,
-    n: number,
-    pick: (v: F) => void,
-    dot?: string,
-  ) => {
-    const checked = value === current;
-    // Nothing to show: dimmed, not hidden, so the options never jump (「全部」 always works).
-    const disabled = value !== 'all' && n === 0 && !checked;
-    return (
-      <button
-        key={value}
-        type="button"
-        role="radio"
-        className="fmenu__opt"
-        aria-checked={checked}
-        disabled={disabled}
-        tabIndex={checked ? 0 : -1}
-        onClick={() => {
-          pick(value);
-        }}
-      >
-        <span className="fmenu__radio" aria-hidden="true" />
-        {dot !== undefined && <span className={`sdot sdot--${dot}`} aria-hidden="true" />}
-        <span className="fmenu__label">{label}</span>
-        <span className="fmenu__n num">{n}</span>
-      </button>
-    );
-  };
-
+  // Opening, Esc, a press outside, focus and the radio keys come from UI SDK (QC-124).
   return (
-    <div className="fmenu" ref={root}>
-      <button
-        ref={button}
-        type="button"
-        className={active > 0 ? 'btn fmenu__btn fmenu__btn--on' : 'btn fmenu__btn'}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={active > 0 ? t('library.filterApplied', { count: active }) : undefined}
-        onClick={() => {
-          setOpen(!open);
+    <div className="fmenu">
+      <Popover
+        open={open}
+        modal={false}
+        onOpenChange={(next) => {
+          setOpen(next);
         }}
       >
-        <Icon name="filter" size={14} />
-        {t('library.filter')}
-        {active > 0 && (
-          <span className="fmenu__badge num" aria-hidden="true">
-            {active}
-          </span>
-        )}
-      </button>
-      {open && (
-        <ExitFade>
-          <div className="pop fmenu__pop" role="dialog" aria-label={t('library.filter')}>
-            <div className="fmenu__head" id="fmenu-type">
-              {t('library.type')}
-            </div>
-            <div role="radiogroup" aria-labelledby="fmenu-type" onKeyDown={groupKey}>
-              {TYPE_FILTERS.map((f) => option(f, type, typeLabel(f), typeCounts[f], onType))}
-            </div>
-            <div className="pop__sep" />
-            <div className="fmenu__head" id="fmenu-status">
-              {t('library.status')}
-            </div>
-            <div role="radiogroup" aria-labelledby="fmenu-status" onKeyDown={groupKey}>
-              {STATUS_FILTERS.map((f) =>
-                option(
-                  f,
-                  status,
-                  statusLabel(f),
-                  statusCounts[f],
-                  onStatus,
-                  f === 'all' ? undefined : WORK_STATUS[f].tone,
-                ),
+        <PopoverTrigger
+          className={active > 0 ? 'btn fmenu__btn fmenu__btn--on' : 'btn fmenu__btn'}
+          aria-label={active > 0 ? t('library.filterApplied', { count: active }) : undefined}
+        >
+          <Icon name="filter" size={14} />
+          {t('library.filter')}
+          {active > 0 && (
+            <span className="fmenu__badge num" aria-hidden="true">
+              {active}
+            </span>
+          )}
+        </PopoverTrigger>
+        {open && (
+          <ExitFade>
+            <PopoverContent
+              className="pop fmenu__pop"
+              aria-label={t('library.filter')}
+              side="bottom"
+              align="end"
+              sideOffset={4}
+              initialFocus='[role="radio"][aria-checked="true"]'
+              finalFocus="trigger"
+            >
+              <div className="fmenu__head" id="fmenu-type">
+                {t('library.type')}
+              </div>
+              <RadioGroup
+                aria-labelledby="fmenu-type"
+                value={type}
+                onValueChange={(v) => {
+                  if (v !== null) onType(v);
+                }}
+              >
+                {TYPE_FILTERS.map((f) => option(f, type, typeLabel(f), typeCounts[f]))}
+              </RadioGroup>
+              <div className="pop__sep" />
+              <div className="fmenu__head" id="fmenu-status">
+                {t('library.status')}
+              </div>
+              <RadioGroup
+                aria-labelledby="fmenu-status"
+                value={status}
+                onValueChange={(v) => {
+                  if (v !== null) onStatus(v);
+                }}
+              >
+                {STATUS_FILTERS.map((f) =>
+                  option(
+                    f,
+                    status,
+                    statusLabel(f),
+                    statusCounts[f],
+                    f === 'all' ? undefined : WORK_STATUS[f].tone,
+                  ),
+                )}
+              </RadioGroup>
+              {active > 0 && (
+                <>
+                  <div className="pop__sep" />
+                  <button
+                    type="button"
+                    className="btn btn--small btn--ghost fmenu__clear"
+                    onClick={() => {
+                      onType('all');
+                      onStatus('all');
+                    }}
+                  >
+                    {t('library.clearFilter')}
+                  </button>
+                </>
               )}
-            </div>
-            {active > 0 && (
-              <>
-                <div className="pop__sep" />
-                <button
-                  type="button"
-                  className="btn btn--small btn--ghost fmenu__clear"
-                  onClick={() => {
-                    onType('all');
-                    onStatus('all');
-                  }}
-                >
-                  {t('library.clearFilter')}
-                </button>
-              </>
-            )}
-          </div>
-        </ExitFade>
-      )}
+            </PopoverContent>
+          </ExitFade>
+        )}
+      </Popover>
     </div>
   );
 }

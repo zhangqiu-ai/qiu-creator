@@ -331,10 +331,20 @@
 .ph-thumb--empty {
   cursor: default;
 }
-.ph-thumb--drag {
+/* Picked up (UI SDK's createReorder, QC-124): it follows the pointer; Space-moved ones are marked too. */
+.ph-thumb--drag,
+.ph-thumb[data-grabbed],
+.ph-thumb[aria-selected='true'] {
   z-index: var(--qc-z-mark, 2);
   cursor: grabbing;
   box-shadow: 0 0 0 3px #2f4fcf;
+}
+.ph-thumb[data-grabbed] {
+  transform: translate(var(--drag-x, 0), var(--drag-y, 0));
+}
+.ph-thumb[data-slot='image-strip-thumb'] {
+  touch-action: none;
+  user-select: none;
 }
 .ph-thumb img {
   display: block;

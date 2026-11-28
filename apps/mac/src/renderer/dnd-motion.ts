@@ -1,27 +1,13 @@
-import {
-  defaultDropAnimationSideEffects,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type DropAnimation,
-} from '@dnd-kit/core';
-import { CSS, type Transform } from '@dnd-kit/utilities';
-import { DRAG_ACTIVATION_PX, duration, easing, motionScale } from '@qiu-creator/design-tokens';
+import { duration, easing, motionScale } from '@qiu-creator/design-tokens';
+import { transformCss, type DropAnimation, type Transform } from './drag.js';
 import type { MotionMode } from './motion-mode.js';
 
 /**
- * dnd-kit with the App's motion (DESIGN.md 動效 · 拖放, QC-065): every drag in
- * the App (project rows, works onto projects, editor tabs, image-post tiles)
- * uses these sensors, drop animations and sorting transitions, so none sets
- * its own timings.
+ * The App's drag motion (DESIGN.md 動效 · 拖放, QC-065): every drag in the App
+ * (project rows, works onto projects, editor tabs, image-post tiles, prompts)
+ * uses these drop animations and sorting transitions, so none sets its own
+ * timings. Since QC-124 the drag itself is UI SDK's (drag.tsx).
  */
-
-/** Pointer drags start after 4 px, so a click still opens and a double-click still renames. */
-export function useDragSensors() {
-  return useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: DRAG_ACTIVATION_PX } }),
-  );
-}
 
 /** How the floating copy leaves when the pointer is released (DESIGN.md 動效 · 拖放). */
 export type Landing = 'into' | 'sort' | 'cancel';
@@ -33,10 +19,10 @@ export type Landing = 'into' | 'sort' | 'cancel';
  */
 export function dropIntoKeyframes(at: Transform, toward = { x: 0, y: 0 }): Keyframe[] {
   return [
-    { opacity: 1, transform: CSS.Transform.toString(at) },
+    { opacity: 1, transform: transformCss(at) },
     {
       opacity: 0,
-      transform: CSS.Transform.toString({
+      transform: transformCss({
         x: at.x + toward.x,
         y: at.y + toward.y,
         scaleX: motionScale.dropInto,
@@ -46,7 +32,7 @@ export function dropIntoKeyframes(at: Transform, toward = { x: 0, y: 0 }): Keyfr
   ];
 }
 
-/** A box on screen (dnd-kit's ClientRect has these too). */
+/** A box on screen. */
 interface Rect {
   left: number;
   top: number;
@@ -62,37 +48,31 @@ export function towardCentre(copy: Rect, target: Rect): { x: number; y: number }
   };
 }
 
-/** dnd-kit's options form of a drop animation (it also takes a function). */
-type DropAnimationOptions = Exclude<DropAnimation, (...args: never[]) => unknown>;
-
 export function dropAnimationFor(
   landing: Landing,
   mode: MotionMode,
   /** Where an 'into' drop lands (the target row), when known. */
   target: () => Rect | null = () => null,
-): DropAnimationOptions | null {
+): DropAnimation | null {
   // Reduced motion and test mode: straight to the end state.
   if (mode !== 'full') return null;
-  const sideEffects = defaultDropAnimationSideEffects({ styles: { active: { opacity: '0.4' } } });
+  const activeOpacity = '0.4';
   if (landing === 'into') {
     // Fly into the target row, shrinking and fading.
     return {
       duration: duration.base,
       easing: easing.out,
-      sideEffects,
-      keyframes: ({ transform, dragOverlay }) => {
+      activeOpacity,
+      keyframes: ({ transform, copy }) => {
         const to = target();
-        return dropIntoKeyframes(
-          transform.initial,
-          to === null ? undefined : towardCentre(dragOverlay.rect, to),
-        );
+        return dropIntoKeyframes(transform, to === null ? undefined : towardCentre(copy, to));
       },
     };
   }
   // A row settles into its new place; a cancelled drag flies back where it came from.
   return landing === 'sort'
-    ? { duration: duration.base, easing: easing.out, sideEffects }
-    : { duration: duration.moderate, easing: easing.inOut, sideEffects };
+    ? { duration: duration.base, easing: easing.out, activeOpacity }
+    : { duration: duration.moderate, easing: easing.inOut, activeOpacity };
 }
 
 /** How sortable items move aside: `base` / ease-out, or not at all without full motion. */

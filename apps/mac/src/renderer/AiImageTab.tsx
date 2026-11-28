@@ -1,3 +1,4 @@
+import { Radio, RadioGroup } from '@ui-sdk/react/radio';
 import type { AiImageAspectRatio, AiImagePlacement } from '@qiu-creator/contracts';
 import type { MessageKey } from '@qiu-creator/i18n';
 import {
@@ -317,21 +318,21 @@ export function AiImageTab({
         <span className="ai-img__label" id="ai-img-ratio">
           {t('ai.ratio')}
         </span>
-        <div className="ai-img__ratios" role="radiogroup" aria-labelledby="ai-img-ratio">
+        {/* Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124). */}
+        <RadioGroup
+          className="ai-img__ratios"
+          aria-labelledby="ai-img-ratio"
+          value={ratio}
+          loop
+          onValueChange={(next) => {
+            if (next !== null) setRatio(next);
+          }}
+        >
           {RATIOS.map((r) => {
             const [w = 1, h = 1] = r.value.split(':').map(Number);
             const scale = 22 / Math.max(w, h);
             return (
-              <button
-                key={r.value}
-                type="button"
-                role="radio"
-                aria-checked={ratio === r.value}
-                className="ai-img__ratio"
-                onClick={() => {
-                  setRatio(r.value);
-                }}
-              >
+              <Radio key={r.value} value={r.value} className="ai-img__ratio">
                 <span
                   className="ai-img__shape"
                   style={{ width: w * scale, height: h * scale }}
@@ -339,10 +340,10 @@ export function AiImageTab({
                 />
                 <span className="num">{r.value}</span>
                 <span className="ai-img__ratio-for">{t(r.label)}</span>
-              </button>
+              </Radio>
             );
           })}
-        </div>
+        </RadioGroup>
       </div>
 
       <div className="ai-img__row">
@@ -350,21 +351,21 @@ export function AiImageTab({
           <span className="ai-img__label" id="ai-img-count">
             {t('ai.count')}
           </span>
-          <div className="seg" role="radiogroup" aria-labelledby="ai-img-count">
+          <RadioGroup
+            className="seg"
+            aria-labelledby="ai-img-count"
+            value={String(count)}
+            loop
+            onValueChange={(next) => {
+              if (next !== null) setCount(Number(next));
+            }}
+          >
             {COUNTS.map((n) => (
-              <button
-                key={n}
-                type="button"
-                role="radio"
-                aria-checked={count === n}
-                onClick={() => {
-                  setCount(n);
-                }}
-              >
+              <Radio key={n} value={String(n)}>
                 {n}
-              </button>
+              </Radio>
             ))}
-          </div>
+          </RadioGroup>
         </div>
         <label className="ai-img__field ai-img__model">
           <span className="ai-img__label">{t('ai.model')}</span>

@@ -1,3 +1,4 @@
+import { Radio, RadioGroup } from '@ui-sdk/react/radio';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import {
   charCount,
@@ -22,19 +23,17 @@ import {
   type PointerEventHandler,
   type ReactNode,
 } from 'react';
-import {
-  closestCenter,
-  DndContext,
-  DragOverlay,
-  type DragEndEvent,
-  type DragOverEvent,
-  type DragStartEvent,
-} from '@dnd-kit/core';
-import { rectSortingStrategy, SortableContext, useSortable } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
 import { motion } from 'motion/react';
 import { thumbnailUrl } from '../shared/bridge.js';
-import { dropAnimationFor, sortTransition, useDragSensors, type Landing } from './dnd-motion.js';
+import { dropAnimationFor, sortTransition, type Landing } from './dnd-motion.js';
+import {
+  DragArea,
+  DragOverlay,
+  SortableList,
+  translateCss,
+  useSortable,
+  type DragEvent as SortEvent,
+} from './drag.js';
 import { springOf } from './motion.js';
 import { useMotionMode, type MotionMode } from './motion-mode.js';
 import { Chip } from './Chip.js';
@@ -443,25 +442,24 @@ function PostEditor({
   const dragKind = (types: readonly string[]) =>
     types.includes(ASSET_DRAG_TYPE) ? 'asset' : types.includes('Files') ? 'files' : null;
 
-  // Reordering the images (QC-065): dnd-kit sortable across the grid; the other tiles make
+  // Reordering the images (QC-065): sortable across the grid (drag.tsx); the other tiles make
   // room (`base`), the dropped one settles, Esc puts it back (DESIGN.md 動效 · 拖放).
   const motionMode = useMotionMode();
-  const sensors = useDragSensors();
   const [dragId, setDragId] = useState<string | null>(null);
   const [landing, setLanding] = useState<Landing>('cancel');
-  const onSortStart = (e: DragStartEvent) => {
-    setDragId(String(e.active.id));
+  const onSortStart = (e: SortEvent) => {
+    setDragId(e.active.id);
     setLanding('cancel');
   };
-  const onSortOver = (e: DragOverEvent) => {
+  const onSortOver = (e: SortEvent) => {
     setLanding(e.over === null || e.over.id === e.active.id ? 'cancel' : 'sort');
   };
-  const onSortEnd = (e: DragEndEvent) => {
+  const onSortEnd = (e: SortEvent) => {
     setDragId(null);
     if (e.over === null || imagesLocked !== null) return;
-    const id = String(e.active.id);
+    const id = e.active.id;
     const from = ids.indexOf(id);
-    const to = ids.indexOf(String(e.over.id));
+    const to = ids.indexOf(e.over.id);
     if (from < 0 || to < 0 || from === to) return;
     // moveImageTo puts the image before the one at the index it is given.
     setImages(moveImageTo(ids, id, to > from ? to + 1 : to));
@@ -763,9 +761,8 @@ function PostEditor({
                   }
                 }}
               >
-                <DndContext
-                  sensors={sensors}
-                  collisionDetection={closestCenter}
+                <DragArea
+                  restoreFocus={false}
                   onDragStart={onSortStart}
                   onDragOver={onSortOver}
                   onDragEnd={onSortEnd}
@@ -773,9 +770,8 @@ function PostEditor({
                     setDragId(null);
                     setLanding('cancel');
                   }}
-                  accessibility={{ restoreFocus: false }}
                 >
-                  <SortableContext items={[...ids]} strategy={rectSortingStrategy}>
+                  <SortableList items={ids} strategy="rect">
                     {ids.map((id, i) => {
                       const item = itemFor.get(id);
                       const missing = item?.status === 'missing';
@@ -907,7 +903,7 @@ function PostEditor({
                         </SortableTile>
                       );
                     })}
-                  </SortableContext>
+                  </SortableList>
                   <DragOverlay dropAnimation={dropAnimationFor(landing, motionMode)}>
                     {dragId === null ? null : (
                       <div className="post__tile post__tile--lifted">
@@ -915,7 +911,7 @@ function PostEditor({
                       </div>
                     )}
                   </DragOverlay>
-                </DndContext>
+                </DragArea>
                 {loose.map((item, i) => (
                   <div
                     key={item.path}
@@ -1355,32 +1351,32 @@ function CoverDialog({
       }
     >
       <p className="post__hint">{t('imagePost.coverHint')}</p>
-      <div
+      {/* Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124). */}
+      <RadioGroup
         className="post__cover-pick"
-        role="radiogroup"
         aria-label={t('imagePost.coverFromImages')}
+        value={pick}
+        loop
+        onValueChange={(next) => {
+          if (next !== null) setPick(next);
+        }}
       >
         {ids.map((id, i) => (
-          <button
+          <Radio
             key={id}
-            type="button"
-            role="radio"
-            aria-checked={pick === id}
+            value={id}
             aria-label={t('imagePost.imageN', { n: i + 1 })}
             className="post__cover-opt"
-            onClick={() => {
-              setPick(id);
-            }}
           >
             <img src={thumbnailUrl(id)} alt="" />
-          </button>
+          </Radio>
         ))}
         {pick !== null && !ids.includes(pick) && (
-          <button type="button" role="radio" aria-checked className="post__cover-opt">
+          <Radio value={pick} className="post__cover-opt">
             <img src={thumbnailUrl(pick)} alt="" />
-          </button>
+          </Radio>
         )}
-      </div>
+      </RadioGroup>
       {pick !== null && (
         <div className="post__crops" aria-label={t('imagePost.cropPreview')}>
           {COVER_CROPS.map((c) => (
@@ -1397,7 +1393,7 @@ function CoverDialog({
   );
 }
 
-/** One image tile as a dnd-kit sortable item (QC-065). */
+/** One image tile as a sortable item (QC-065; drag.tsx since QC-124). */
 function SortableTile({
   id,
   disabled,
@@ -1418,11 +1414,10 @@ function SortableTile({
   return children({
     ref: sortable.setNodeRef,
     style: {
-      transform: CSS.Translate.toString(sortable.transform),
+      transform: translateCss(sortable.transform),
       transition: sortable.transition,
     },
-    onPointerDown: sortable.listeners?.['onPointerDown'] as
-      PointerEventHandler<HTMLDivElement> | undefined,
+    onPointerDown: sortable.listeners.onPointerDown,
     dragging: sortable.isDragging,
   });
 }

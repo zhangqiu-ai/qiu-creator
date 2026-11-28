@@ -10,25 +10,29 @@ import {
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
-  type PointerEventHandler,
 } from 'react';
-import {
-  closestCenter,
-  DndContext,
-  DragOverlay,
-  type DragEndEvent,
-  type DragOverEvent,
-  type DragStartEvent,
-  type Modifier,
-} from '@dnd-kit/core';
-import { horizontalListSortingStrategy, SortableContext, useSortable } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
 import { motion } from 'motion/react';
 import type { TabCommand } from '../shared/bridge.js';
-import { dropAnimationFor, sortTransition, useDragSensors, type Landing } from './dnd-motion.js';
+import { dropAnimationFor, sortTransition, type Landing } from './dnd-motion.js';
+import {
+  DragArea,
+  DragOverlay,
+  SortableList,
+  translateCss,
+  useSortable,
+  type DragEvent,
+} from './drag.js';
 import { springOf, tween, ExitFade, hasOpenLayer } from './motion.js';
 import { moves, useMotionMode } from './motion-mode.js';
 import { anchorOf, ContextMenu, type MenuAnchor } from './ContextMenu.js';
+import {
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '@ui-sdk/react/command';
+import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
 import { Dialog } from './Dialog.js';
 import { RenameField } from './RenameField.js';
 import { EditorPage } from './EditorPage.js';
@@ -47,8 +51,6 @@ import type { Draft } from './work-session.js';
 import type { Tab, TabsModel, TabStatusPatch, TabView } from './tabs.js';
 
 /** Tabs only slide sideways while dragged. */
-const alongTheBar: Modifier = ({ transform }) => ({ ...transform, y: 0 });
-
 type Notice =
   | { kind: 'closed'; title: string }
   | { kind: 'already'; title: string }
@@ -733,25 +735,24 @@ function TabBar({
   // Drag to reorder (QC-065, DESIGN.md 動效 · 編輯分頁): dnd-kit sortable along the bar;
   // the other tabs move aside (`base`), the dropped tab settles, Esc puts it back.
   const mode = useMotionMode();
-  const sensors = useDragSensors();
   const [dragId, setDragId] = useState<string | null>(null);
   const [landing, setLanding] = useState<Landing>('cancel');
   const dragTab = dragId === null ? null : (tabs.find((tab) => tab.id === dragId) ?? null);
-  const onDragStart = (e: DragStartEvent) => {
-    setDragId(String(e.active.id));
+  const onDragStart = (e: DragEvent) => {
+    setDragId(e.active.id);
     setLanding('cancel');
   };
-  const onDragOver = (e: DragOverEvent) => {
+  const onDragOver = (e: DragEvent) => {
     setLanding(e.over === null || e.over.id === e.active.id ? 'cancel' : 'sort');
   };
-  const onDragEnd = (e: DragEndEvent) => {
+  const onDragEnd = (e: DragEvent) => {
     setDragId(null);
     if (e.over === null) return;
     const from = tabs.findIndex((tab) => tab.id === e.active.id);
     const to = tabs.findIndex((tab) => tab.id === e.over?.id);
     if (from < 0 || to < 0 || from === to) return;
     // TabsModel.move puts the tab before the one at the index it is given.
-    model.move(String(e.active.id), to > from ? to + 1 : to);
+    model.move(e.active.id, to > from ? to + 1 : to);
   };
   // Tabs there when the bar first showed appear as they are; later ones fade in.
   const [firstIds] = useState(() => new Set(tabs.map((tab) => tab.id)));
@@ -792,10 +793,9 @@ function TabBar({
         onScroll={measure}
         onKeyDown={onKeyDown}
       >
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          modifiers={[alongTheBar]}
+        <DragArea
+          lockY
+          restoreFocus={false}
           onDragStart={onDragStart}
           onDragOver={onDragOver}
           onDragEnd={onDragEnd}
@@ -803,12 +803,8 @@ function TabBar({
             setDragId(null);
             setLanding('cancel');
           }}
-          accessibility={{ restoreFocus: false }}
         >
-          <SortableContext
-            items={tabs.map((tab) => tab.id)}
-            strategy={horizontalListSortingStrategy}
-          >
+          <SortableList items={tabs.map((tab) => tab.id)} strategy="horizontal">
             {tabs.map((tab, i) => (
               // Opening or closing a tab: the others slide into place (`snappy`); a new tab fades in.
               // Only the count drives this, so a drag's new order is not animated twice.
@@ -850,8 +846,8 @@ function TabBar({
                 />
               </motion.div>
             ))}
-          </SortableContext>
-          <DragOverlay dropAnimation={dropAnimationFor(landing, mode)} modifiers={[alongTheBar]}>
+          </SortableList>
+          <DragOverlay dropAnimation={dropAnimationFor(landing, mode)}>
             {dragTab === null ? null : (
               <div className="drag-ghost drag-ghost--tab">
                 <Icon name={WORK_TYPE[dragTab.kind].icon} size={14} />
@@ -859,7 +855,7 @@ function TabBar({
               </div>
             )}
           </DragOverlay>
-        </DndContext>
+        </DragArea>
       </div>
       {menu !== null && menuTab !== null && (
         <ContextMenu
@@ -980,10 +976,10 @@ function TabItem({
       ref={setRefs}
       id={`tab-${tab.id}`}
       style={{
-        transform: CSS.Translate.toString(sortable.transform),
+        transform: translateCss(sortable.transform),
         transition: sortable.transition,
       }}
-      onPointerDown={sortable.listeners?.['onPointerDown'] as PointerEventHandler<HTMLDivElement>}
+      onPointerDown={sortable.listeners.onPointerDown}
       className={[
         'tab',
         active ? 'tab--active' : '',
@@ -1080,147 +1076,119 @@ function AllTabsMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [cursor, setCursor] = useState(0);
-  const root = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (!(e.target instanceof Node) || root.current?.contains(e.target) === true) return;
-      setOpen(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-    };
-  }, [open]);
-  const q = query.trim().toLowerCase();
-  const shown = tabs
-    .map((tab, index) => ({ tab, index }))
-    .filter(({ tab }) => q === '' || tabTitle(tab).toLowerCase().includes(q));
   const close = () => {
     setOpen(false);
     setQuery('');
-    button.current?.focus();
   };
   const pick = (id: string) => {
-    setOpen(false);
-    setQuery('');
+    close();
     onActivate(id);
   };
+  // Opening, dismissal and focus come from UI SDK's Popover; the search and ↑↓ ↩ from its Command (QC-124).
   return (
-    <div className="tabbar__all" ref={root}>
-      <button
-        ref={button}
-        type="button"
-        className="btn btn--ghost btn--small tabbar__all-btn"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-label={t('tabs.allTabsButton', { count: tabs.length })}
-        title={t('tabs.allTabs')}
-        onClick={() => {
-          setOpen((v) => !v);
-          setCursor(
-            Math.max(
-              0,
-              tabs.findIndex((tab) => tab.id === activeId),
-            ),
-          );
+    <div className="tabbar__all">
+      <Popover
+        open={open}
+        modal={false}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setQuery('');
         }}
       >
-        <span className="tabbar__count">{tabs.length}</span>
-        <Icon name="chevronDown" size={14} />
-      </button>
-      {open && (
-        <ExitFade>
-          <div
-            className="pop tabbar__pop"
-            role="dialog"
-            aria-label={t('tabs.allTabs')}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              if (e.key === 'Escape') {
+        <PopoverTrigger
+          className="btn btn--ghost btn--small tabbar__all-btn"
+          aria-label={t('tabs.allTabsButton', { count: tabs.length })}
+          title={t('tabs.allTabs')}
+        >
+          <span className="tabbar__count">{tabs.length}</span>
+          <Icon name="chevronDown" size={14} />
+        </PopoverTrigger>
+        {open && (
+          <ExitFade>
+            <PopoverContent
+              className="pop tabbar__pop"
+              aria-label={t('tabs.allTabs')}
+              side="bottom"
+              align="end"
+              sideOffset={4}
+              // The menu exists to find a tab: typing goes straight into the search.
+              initialFocus=".tabbar__search"
+              finalFocus="trigger"
+              onKeyDownCapture={(e) => {
+                // Esc closes it at once, even with text in the search.
+                if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
                 e.preventDefault();
                 e.stopPropagation();
                 close();
-              } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault();
-                const n = shown.length;
-                if (n > 0) setCursor((c) => (c + (e.key === 'ArrowDown' ? 1 : -1) + n) % n);
-              } else if (e.key === 'Enter') {
-                const hit = shown[Math.min(cursor, shown.length - 1)];
-                if (hit !== undefined) {
-                  e.preventDefault();
-                  pick(hit.tab.id);
-                }
-              }
-            }}
-          >
-            <input
-              className="input tabbar__search"
-              type="search"
-              // The menu exists to find a tab: typing goes straight into the search.
-              autoFocus
-              placeholder={t('tabs.search')}
-              aria-label={t('tabs.search')}
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setCursor(0);
-              }}
-            />
-            <div className="tabbar__list" role="listbox" aria-label={t('tabs.allTabs')}>
-              {shown.length === 0 && <div className="pop__empty">{t('tabs.noMatch')}</div>}
-              {shown.map(({ tab, index }, i) => {
-                const states = tabStates(tab);
-                const shortcut = shortcutFor(index, tabs.length);
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="option"
-                    aria-selected={i === Math.min(cursor, shown.length - 1)}
-                    aria-current={tab.id === activeId ? 'true' : undefined}
-                    className={[
-                      'pop__item',
-                      'tabbar__item',
-                      tab.loaded ? '' : 'tabbar__item--unloaded',
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                    onMouseEnter={() => {
-                      setCursor(i);
-                    }}
-                    onClick={() => {
-                      pick(tab.id);
-                    }}
-                  >
-                    <Icon name={WORK_TYPE[tab.kind].icon} size={14} />
-                    <span className="tabbar__item-title">{tabTitle(tab)}</span>
-                    <span className="tabbar__item-state">{states.join(' · ')}</span>
-                    {shortcut === null ? <span /> : <kbd>{shortcut}</kbd>}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="pop__sep" />
-            <button
-              type="button"
-              className="pop__item"
-              disabled={activeId === null || tabs.length < 2}
-              onClick={() => {
-                setOpen(false);
-                setQuery('');
-                if (activeId !== null) onCloseOthers(activeId);
               }}
             >
-              <Icon name="close" size={14} />
-              {t('tabs.closeOthers')}
-              <span className="pop__item-hint">{t('tabs.closeOthersHint')}</span>
-            </button>
-          </div>
-        </ExitFade>
-      )}
+              <Command
+                query={query}
+                defaultValue={activeId}
+                autoHighlight
+                filter={(item, q) => {
+                  const text = q.trim().toLowerCase();
+                  return text === '' || item.label.toLowerCase().includes(text);
+                }}
+                onQueryChange={(next) => {
+                  setQuery(next);
+                }}
+                onAction={(id) => {
+                  pick(id);
+                }}
+              >
+                <CommandInput
+                  className="input tabbar__search"
+                  type="search"
+                  placeholder={t('tabs.search')}
+                  aria-label={t('tabs.search')}
+                />
+                <CommandEmpty className="pop__empty">{t('tabs.noMatch')}</CommandEmpty>
+                <CommandList className="tabbar__list" aria-label={t('tabs.allTabs')}>
+                  {tabs.map((tab, index) => {
+                    const states = tabStates(tab);
+                    const shortcut = shortcutFor(index, tabs.length);
+                    return (
+                      <CommandItem
+                        key={tab.id}
+                        value={tab.id}
+                        label={tabTitle(tab)}
+                        aria-current={tab.id === activeId ? 'true' : undefined}
+                        className={[
+                          'pop__item',
+                          'tabbar__item',
+                          tab.loaded ? '' : 'tabbar__item--unloaded',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                      >
+                        <Icon name={WORK_TYPE[tab.kind].icon} size={14} />
+                        <span className="tabbar__item-title">{tabTitle(tab)}</span>
+                        <span className="tabbar__item-state">{states.join(' · ')}</span>
+                        {shortcut === null ? <span /> : <kbd>{shortcut}</kbd>}
+                      </CommandItem>
+                    );
+                  })}
+                </CommandList>
+              </Command>
+              <div className="pop__sep" />
+              <button
+                type="button"
+                className="pop__item"
+                disabled={activeId === null || tabs.length < 2}
+                onClick={() => {
+                  close();
+                  if (activeId !== null) onCloseOthers(activeId);
+                }}
+              >
+                <Icon name="close" size={14} />
+                {t('tabs.closeOthers')}
+                <span className="pop__item-hint">{t('tabs.closeOthersHint')}</span>
+              </button>
+            </PopoverContent>
+          </ExitFade>
+        )}
+      </Popover>
     </div>
   );
 }
