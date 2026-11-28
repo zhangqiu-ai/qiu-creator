@@ -423,7 +423,7 @@ test('項目分組與系列：分段、拖曳歸組與集數、選單、折疊�
 
   await test.step('深色', async () => {
     await page.emulateMedia({ colorScheme: 'dark' });
-    await page.evaluate('document.querySelector(".page")?.scrollTo(0, 0)');
+    await page.evaluate('document.querySelector("main.page .page__scroll")?.scrollTo(0, 0)');
     await shot(page, '07-dark');
     await page.emulateMedia({ colorScheme: 'light' });
   });
