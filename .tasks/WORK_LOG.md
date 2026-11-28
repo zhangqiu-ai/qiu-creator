@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-28 · 發版 c3cceee（QC-117～120）
+
+- QC-120 可發版，證據合併。qc-release 升級本機 23ff9fa → c3cceee，schema 0024，備份 `20261128T132201374Z-manual`。總監核對 /health commit c3cceee、err.log 0 位元組。
+
 ## 2026-11-28 · QC-119 合併
 
 - 合併 QC-119（只有操作的 Agent 狀態不轉「可能已停止」，qc-backend，865fd06）。合併後 lint、typecheck、e2e tsc 通過，apps/mac 537、mac-server 610、agent-sdk 57 全過。

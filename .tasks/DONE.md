@@ -1,3 +1,11 @@
+## QC-120: 發版前檢查（QC-117／118／119）
+
+**Priority:** P1 | **Assignee:** qc-test | **Tags:** M3
+
+**Completed:** 2026-11-28（346c554；發版 c3cceee）
+
+在 3d41893 上驗收：閘門全過，單元 1477/0/1477，e2e 一般 72/0/10/82、motion 73/0/9/82，三項抽查有截圖，結論可發版。qc-release 升級本機 23ff9fa → c3cceee，無遷移（schema 0024），備份 `20261128T132201374Z-manual`，打包冒煙通過，資料筆數與雜湊一致。總監核對 /health commit c3cceee、err.log 0 位元組。證據 `docs/evidence/qc120-prerelease.md`、`docs/evidence/qc033-install.md`。
+
 ## QC-119: Agent 只寫入、沒回報時不標「沒有回報」
 
 **Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend

@@ -1,11 +1,3 @@
-## QC-120: 發版前檢查（QC-117／118／119）
-
-**Priority:** P1 | **Assignee:** qc-test | **Tags:** M3
-
-使用者 2026-11-28「發版」。在 origin/main 5aa82fb（含 QC-117 雙擊看大圖、QC-118 分組原地改名、QC-119 Agent 只寫入不標「沒有回報」）上跑發版前檢查：根目錄 lint、typecheck、test，e2e 一般模式與 `QC_E2E_MOTION=on` 兩次全套 0 failed，加上這三項的重點手動或 e2e 抽查。沒有資料庫遷移。通過後交 qc-release 升級本機。證據 `docs/evidence/qc120-prerelease.md`。
-
-**Started:** 2026-11-28
-
 ## QC-033: Mac 生產可用實機驗收
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3
