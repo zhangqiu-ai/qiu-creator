@@ -87,6 +87,26 @@
 
 ## 驗證
 
+**最新一次（merge QC-130 之後，`484c981`）**：
+
+- 根目錄 lint、`pnpm -r typecheck`、e2e tsc、format：都通過。
+- apps/mac 單元測試：556 passed／0 failed（66 個檔，含 QC-130 的 `layers.test.ts`）。
+- QC-130 的 `overlay-layers.spec.ts`：一般模式與 motion 模式各 3 passed。
+- 全套 e2e：
+  - 一般模式：85 passed／0 failed／10 skipped。
+  - `QC_E2E_MOTION=on`：86 passed／0 failed／9 skipped。
+  - 執行時 load 9–30。已知不穩的 editor-tabs「閃一下」（QC-131）這次沒有失敗。
+
+**頂層與提示（`df86f8c`）**：
+
+- UI SDK 的對話框、大圖、選單與浮層在瀏覽器頂層，z-index 蓋不過它們。
+- 提示堆疊因此改成 UI SDK 的常駐層（`bindPersistentLayer`），本身放在頂層，之後打開的層一出現，它就回到最上面。
+- 實測：先出現提示，再打開刪除對話框，提示位置最上層的元素仍是提示。
+- DESIGN.md「層級」與 design-tokens 的說明已補上頂層的規則。
+- 和 QC-130 層級表唯一的差異：提示現在也在右鍵選單上面。
+
+**較早一次**（merge QC-130 之前）：
+
 最後一次全套驗證在 `56caf80`（已 merge origin/main）上執行：
 
 - 根目錄 `pnpm lint`（`eslint .`，含 e2e）：passed。
