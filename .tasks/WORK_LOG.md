@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-28 · QC-118 合併
+
+- 合併 QC-118（分組雙擊改名、右鍵選單，qc-bugfix，43e5121）。與 QC-117 合併後 lint、typecheck、e2e tsc 通過，apps/mac 535/0/535。
+
 ## 2026-11-28 · QC-117 合併
 
 - 合併 QC-117（貼圖與文章正文圖片雙擊看大圖，qc-frontend，a51198b）。開 QC-118（分組原地改名，qc-bugfix）、QC-119（Agent 只寫入不標「沒有回報」，qc-backend，決策 2026-11-28）。

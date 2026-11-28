@@ -1,3 +1,11 @@
+## QC-118: 分組名稱原地雙擊改名、分組資訊好找好改
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+**Completed:** 2026-11-28（43e5121）
+
+項目頁分組名稱可雙擊原地改名（沿用 `RenameField`，雙擊不觸發收合或拖曳）；在分組標題列按右鍵打開和 ⋯ 同一份選單；未分組兩者都沒有。重名和 409 走現有錯誤提示。DESIGN.md 已更新。`pnpm test` 1462/0/1462，e2e 一般 70/0、motion 71/0。與 QC-117 合併後 lint、typecheck、e2e tsc 通過，apps/mac 535/0/535。
+
 ## QC-117: 貼圖圖片雙擊看大圖
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
