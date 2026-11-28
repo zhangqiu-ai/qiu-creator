@@ -1,3 +1,11 @@
+## QC-117: 貼圖圖片雙擊看大圖
+
+**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
+
+**Completed:** 2026-11-28（a51198b）
+
+重用素材庫的 `Lightbox.tsx`。貼圖頁：雙擊圖片卡或選中後按空白鍵打開，從卡片位置展開；←→ 在本作品的圖片間切換，跳過缺圖；Esc 關閉後焦點回到原卡片；單擊選中、拖曳、⌥←→、⌫ 不變；在「設為封面」或「移除」上雙擊不會打開。文章正文（視覺模式）雙擊圖片也能打開，←→ 依文件順序切換，空白鍵不觸發。單元測試 532/0/532，e2e 一般模式 71/0/10/81、motion 模式 72/0/9/81。證據 `docs/evidence/qc117-image-lightbox.md`。
+
 ## QC-116: 發版前檢查（QC-113、QC-114、QC-115）
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3

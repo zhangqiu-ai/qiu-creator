@@ -1,5 +1,6 @@
 # Work Log
 
+- 2026-11-28 · QC-117 完成合併：貼圖與文章正文圖片雙擊看大圖（qc-frontend，a51198b）。
 ## 2026-11-27 · 發版 23ff9fa（QC-113～116）
 
 - QC-116 可發版，證據合併。qc-release 升級本機 4501a9f → 23ff9fa，schema 0024，備份 `20261127T171544930Z-manual`。總監核對 /health commit 23ff9fa、err.log 0 位元組。
