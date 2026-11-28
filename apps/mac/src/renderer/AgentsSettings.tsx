@@ -61,8 +61,9 @@ async function copy(text: string): Promise<boolean> {
 
 /**
  * 設定 › Agent 與 MCP (QC-091, PT-20261124-001): the agent tokens (moved here
- * from 匯入任務), each with its scopes, the 允許直接修改正文 switch (behind a
- * confirmation), the projects it may touch, and its recent activity, where a
+ * from 匯入任務), each with its scopes (since QC-123 修改資料與正文 includes
+ * writing the text directly; propose alone keeps an agent to proposals), the
+ * projects it may touch, and its recent activity, where a
  * direct edit can be undone with one click. 複製 MCP 設定 copies the agent's
  * config entry.
  */
@@ -274,12 +275,10 @@ function TokenDetail({
   onNotice: (n: Notice) => void;
 }) {
   const projects = useProjectList();
-  const [confirmDirect, setConfirmDirect] = useState(false);
   const [revoking, setRevoking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activityEpoch, setActivityEpoch] = useState(0);
   const revoked = token.revoked_at !== null;
-  const direct = token.allow_direct_body_edit === true;
   const limited = token.project_ids ?? null;
   // 只限這些項目 picked but no project added yet: shown, not saved (the API needs one).
   const [onlyDraft, setOnlyDraft] = useState(false);
@@ -307,10 +306,6 @@ function TokenDetail({
         setBusy(false);
       });
   };
-  const limitNames = (limited ?? [])
-    .map((id) => projects.find((p) => p.id === id)?.name)
-    .filter((n): n is string => n !== undefined);
-
   return (
     <section className="ag__detail" aria-labelledby={`ag-name-${token.id}`}>
       <header className="ag__head">
@@ -346,11 +341,22 @@ function TokenDetail({
 
       <section className="set-g">
         <h3 className="set-g__t">{t('agents.whatCan')}</h3>
+        {/* QC-123: every row saves at once, so each is a switch (a checkbox would read as
+            “applied on submit”, kubai-999-020); the 建立 dialog keeps checkboxes. */}
+        <p className="faint ag-saves-now">{t('agents.savesNow')}</p>
         <div className="set-list">
           {SCOPES.map((s) => (
             <label key={s} className="set-row ag-scope">
+              <span className="ag-scope__text">
+                <span>
+                  {SCOPE_LABEL[s]} <code className="ag-scope__code">{s}</code>
+                </span>
+                <span className="faint">{SCOPE_HINT[s]}</span>
+              </span>
               <input
+                className="sw"
                 type="checkbox"
+                role="switch"
                 checked={token.scopes.includes(s)}
                 disabled={revoked || busy}
                 onChange={() => {
@@ -359,31 +365,8 @@ function TokenDetail({
                   else update({ scopes: next });
                 }}
               />
-              <span className="ag-scope__text">
-                <span>
-                  {SCOPE_LABEL[s]} <code className="ag-scope__code">{s}</code>
-                </span>
-                <span className="faint">{SCOPE_HINT[s]}</span>
-              </span>
             </label>
           ))}
-          <label className={direct ? 'set-row ag-direct ag-direct--on' : 'set-row ag-direct'}>
-            <span className="ag-scope__text">
-              <span>{t('agents.direct')}</span>
-              <span className="faint">{t(direct ? 'agents.directOn' : 'agents.directOff')}</span>
-            </span>
-            <input
-              className="sw ag-direct__sw"
-              type="checkbox"
-              role="switch"
-              checked={direct}
-              disabled={revoked || busy}
-              onChange={() => {
-                if (direct) update({ allow_direct_body_edit: false });
-                else setConfirmDirect(true);
-              }}
-            />
-          </label>
         </div>
       </section>
 
@@ -485,19 +468,6 @@ function TokenDetail({
         onNotice={onNotice}
       />
 
-      {confirmDirect && (
-        <DirectEditDialog
-          name={token.name}
-          projects={limited === null ? null : limitNames}
-          onCancel={() => {
-            setConfirmDirect(false);
-          }}
-          onAllow={() => {
-            setConfirmDirect(false);
-            update({ allow_direct_body_edit: true });
-          }}
-        />
-      )}
       {revoking && (
         <RevokeDialog
           client={client}
@@ -509,68 +479,6 @@ function TokenDetail({
         />
       )}
     </section>
-  );
-}
-
-/**
- * 讓 X 直接修改正文？ (PT-20261124-001 decision 5): what changes, what
- * protects you, where it applies; 「我了解」 must be ticked before the red
- * 允許直接修改, and 取消 has the focus.
- */
-export function DirectEditDialog({
-  name,
-  projects,
-  onCancel,
-  onAllow,
-}: {
-  name: string;
-  /** Project names it is limited to, or null for all works. */
-  projects: readonly string[] | null;
-  onCancel: () => void;
-  onAllow: () => void;
-}) {
-  const [ack, setAck] = useState(false);
-  return (
-    <Dialog
-      title={t('agents.confirmTitle', { name })}
-      onClose={onCancel}
-      width={520}
-      footer={
-        <>
-          <button type="button" className="btn dialog__primary" data-autofocus onClick={onCancel}>
-            {t('common.cancel')}
-          </button>
-          <button type="button" className="btn btn--danger-solid" disabled={!ack} onClick={onAllow}>
-            {t('agents.confirmAllow')}
-          </button>
-        </>
-      }
-    >
-      <div className="form ag-confirm">
-        <p>{t('agents.confirmLead')}</p>
-        <ul className="ag-confirm__list">
-          <li>{t('agents.confirmSnapshot', { name })}</li>
-          <li>
-            {projects === null
-              ? t('agents.confirmScopeAll')
-              : t('agents.confirmScopeSome', {
-                  projects: projects.map((p) => `「${p}」`).join(''),
-                })}
-          </li>
-          <li>{t('agents.confirmAi')}</li>
-        </ul>
-        <label className="ag-confirm__ack">
-          <input
-            type="checkbox"
-            checked={ack}
-            onChange={(e) => {
-              setAck(e.target.checked);
-            }}
-          />
-          <span>{t('agents.confirmAck')}</span>
-        </label>
-      </div>
-    </Dialog>
   );
 }
 

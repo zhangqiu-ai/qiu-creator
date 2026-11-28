@@ -99,11 +99,7 @@ test('Agent 工作中：作品卡、列表、側欄、頁首、編輯頁', async
   }
   const claude = backend.tokens.create({ name: 'Claude Code', scopes: ['read', 'propose'] });
   const codex = backend.tokens.create({ name: 'Codex', scopes: ['read', 'propose'] });
-  const obsidian = backend.tokens.create({
-    name: 'Obsidian 同步',
-    scopes: ['read', 'write'],
-    allow_direct_body_edit: true,
-  });
+  const obsidian = backend.tokens.create({ name: 'Obsidian 同步', scopes: ['read', 'write'] });
   const cc = { token_id: claude.token.id, name: 'Claude Code' };
   const cx = { token_id: codex.token.id, name: 'Codex' };
   const ob = { token_id: obsidian.token.id, name: 'Obsidian 同步' };

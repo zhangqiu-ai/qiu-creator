@@ -77,9 +77,9 @@ export const ErrorCodeSchema = z.enum([
   /** The work is in 回收站; restore it before editing (409, QC-051). */
   'work_in_trash',
   /**
-   * QC-089: an agent token may not change a work's text (Markdown,
-   * description, restoring a revision) unless the owner turned on
-   * `allow_direct_body_edit` for it; propose the change instead (403).
+   * QC-089: an agent token was not allowed to change a work's text directly
+   * (403). No longer sent since QC-123: every token with `write` edits text
+   * directly; kept so older clients still read the code.
    */
   'direct_edit_not_allowed',
   /**

@@ -323,7 +323,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | POST | `/api/v1/works/:id/ai/jobs/:jobId/accept` | 採用改寫：送出前端組好的全文，以 `base_revision = source_revision` 寫成 `ai_accepted` 版本；原稿已變回 409 |
 | POST／GET | `/api/v1/tokens` | 建立／列出 Agent 權杖（只限主權杖） |
 | DELETE | `/api/v1/tokens/:id` | 撤銷 Agent 權杖，立即失效 |
-| PATCH | `/api/v1/tokens/:id` | 改名稱、權限範圍、`allow_direct_body_edit`、`project_ids`（只限主權杖；變更寫進該權杖的活動記錄）（QC-089） |
+| PATCH | `/api/v1/tokens/:id` | 改名稱、權限範圍、`project_ids`（只限主權杖；變更寫進該權杖的活動記錄）（QC-089；QC-123 起 `write` 就包含直接改正文，沒有另外的開關） |
 | GET | `/api/v1/tokens/:id/activity` | 權杖的活動記錄，新到舊，`before` 分頁（只限主權杖）（QC-089） |
 | POST | `/api/v1/works/:id/proposals` | Agent 提出正文修改（`propose`；Agent 須帶 `Idempotency-Key`），拆成有穩定 id 的 hunk，不寫入作品（QC-089） |
 | GET | `/api/v1/proposals`、`/api/v1/proposals/counts`、`/api/v1/proposals/:id` | 提案列表（pending／done／all，可依作品或權杖過濾）、側欄數量、單一提案（含 hunk 的重疊狀態與三方比對輸入）（QC-089） |
@@ -600,7 +600,7 @@ tags:
 
 - 檔案類型不符回 400 `validation_error`（`details.allowed` 列出可用的用途）；素材在回收站回 409 `asset_in_trash`；front matter 壞掉回 409 `front_matter_invalid`。這些情況檔案與關聯都不動。
 - 寫入前先把檔案複製進 `assets/`（外部作品只收自己資料夾裡的檔案），再把改動套到**當下**的版本上並提交，中間沒有 `await`，所以不會蓋掉別人的修改。每次改動是一個可恢復的版本，Agent 發起的標明是哪個 Agent；沒有實際變化時不產生版本。
-- 描述（正文）不會被改。Agent 只需要 `write`（與 `PATCH` 的 `images`／`cover`／`video_asset_id` 相同），不需要「允許直接修改正文」。URL 匯入原本只要 `import`，改檔的情況另外要求 `write`（權杖在任務完成前被撤銷時不寫）。
+- 描述（正文）不會被改。Agent 只需要 `write`（與 `PATCH` 的 `images`／`cover`／`video_asset_id` 相同）。URL 匯入原本只要 `import`，改檔的情況另外要求 `write`（權杖在任務完成前被撤銷時不寫）。
 - 掛載後 `work_assets` 對應用途的列跟著 front matter 更新。App 用 `PATCH` 改檔時不回頭清理舊的列，所以 `GET …/assets` 可能多出已移出作品的素材；以 `GET /works/:id` 的 `media` 為準。
 - 文章照舊：只記關聯，不寫 Markdown。
 
@@ -971,9 +971,12 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 
 - **供應商**：依 Claude → Gemini → GPT → New API 取第一個 `ready` 的供應商。多家已啟用時，可在編輯器 AI 面板為目前開啟的作品選擇文字供應商。沒有可用的供應商時，面板頂端顯示「尚未設定 AI 金鑰」或「尚未確認雲端 AI 使用告知」，加「前往設定」，不送出任何請求；送出時收到 409 `ai_key_missing`／`ai_consent_required` 也一樣處理。供應商的選擇介面與告知確認在 QC-025。
 - **選取範圍**：`@qiu-creator/markdown-editor-web` 提供 `getSelectionRange()` 和 `onSelectionChange`。原始碼模式直接用 textarea 的位移；視覺模式以頂層區塊的文字對應 Markdown 區塊（`selection.ts`），並擴展成整段。沒有選取時改寫全文。
-- **改寫**：生成前會先儲存這個視窗的修改，讓候選以最新版本為基準。結果依句子做 diff（`rewrite-diff.ts`，切分不遺漏字元）：一段連續修改中，句數相同就一句一處，否則合成一處。採用時由勾選的各處組成全文，經 `WorkSession.acceptAi` 送到 accept API；插入則是把候選全文加在選取段落之後。
+- **改寫**：生成前會先儲存這個視窗的修改，讓結果以最新版本為基準。結果依句子做 diff（`rewrite-diff.ts`，切分不遺漏字元）：一段連續修改中，句數相同就一句一處，否則合成一處。
+  - QC-123（決策 2026-11-28）：任務成功後 `RewriteSession` 立即以全部各處組成全文，經 `WorkSession.acceptAi` 送到 accept API，成為 `ai_accepted` 版本（標明模型）。`done` 保留改了什麼（`segments`、`hunks`、字數、在新正文裡的 `range`），原位層與面板據此標出改動，旁邊是復原與完成（`dismiss`）。
+  - 寫不進去（`acceptAi` 回 `blocked`：這個視窗有未儲存或衝突的修改、唯讀）時才停在候選：可勾選部分採用，或插入（把結果全文加在選取段落之後）。
+  - 適用的入口：選取工具列、AI 面板、平台預覽「用 AI 縮寫」、編輯頁執行的 Prompt；視頻作品採用 AI 描述也直接寫入（`VideoWorkEditor`，toast 附復原）。標題、封面、配圖不變。
 - **衝突**：採用時回 409 `revision_conflict`（或這個視窗已收到遠端新版本），組好的全文會成為這個視窗的草稿，開啟既有的衝突對話框。伺服器上的內容不會被覆蓋。
-- **復原**：把採用前的版本（`source_revision`）恢復成一個新版本（`restore`），歷史保留。復原後候選不再顯示，改為提示「原稿已變更，請重新生成」，因為它的基準版本已過時，再採用必定 409。
+- **復原**：把寫入前的版本（`source_revision`）恢復成一個新版本（`restore`），歷史保留。復原後不再標示改動，改為提示「原稿已變更，請重新生成」。
 - **任務狀態**：收到 SSE `ai_job.*` 時重新讀取任務；另外每 3 秒輪詢一次，作為 SSE 中斷時的後備。「停止」呼叫 `ai.stop`。失敗的任務用 `ai.retry` 重跑；候選已顯示時按「重試」，則用同樣參數建立新任務。
 - **標題候選**：一次 `suggestions` 任務（四平台，只要標題，每平台 3 個）。「寫入平台版本」逐平台以當下的 `revision` 為 `base_revision` 寫入；沒有版本的平台先用 `redraft` 從原稿建立。結果訊息寫明哪些平台是新建的。某平台 409 時只標示該平台失敗，不重試、不覆蓋。
 
@@ -1199,7 +1202,7 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
   - `import`：建立作品、上傳（直傳與 tus）、URL 匯入、重跑匯入任務，以及查看**自己建立的**匯入任務（`GET /api/v1/jobs/:id`；別人的任務回 404，不洩漏網址）。
   - `write`：修改作品、作品與素材的關聯與排序；把作品移到回收站、恢復、批量操作（QC-051）；項目的所有修改與作品歸屬（QC-062）。
   - `propose`（QC-089）：對作品提出正文修改（`POST /api/v1/works/:id/proposals`）。採用與捨棄是使用者的決定，只限主權杖。
-  - `GET /api/v1/session` 任何有效權杖都能讀（`any`），讓 Agent 知道自己能用哪些工具，以及是否允許直接修改正文、限定哪些項目（QC-087、QC-089）。
+  - `GET /api/v1/session` 任何有效權杖都能讀（`any`），讓 Agent 知道自己能用哪些工具，以及是否能直接修改正文（QC-123 起等於有 `write`）、限定哪些項目（QC-087、QC-089）。
   - `report`（QC-096）：`POST /api/v1/agents/status`，回報自己的即時狀態。只要有 `import`、`write`、`propose` 任一個就行：能改東西的 Agent 都能說自己在做什麼；只有 `read` 的不行，因為唯讀的 Agent 不會在作品上「工作」。主權杖回 403（它不是 Agent）。`GET /api/v1/agents/activity` 只限主權杖。
   - 未列出的 `/api` 路由（包括之後新增的）預設只有主權杖能用，不會在無意間開放給 Agent。
 
@@ -1268,12 +1271,12 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
   - Agent 寫入的版本會標明是哪個 Agent。
   - 項目限定的過濾。
 
-**Agent 不能直接改正文（`src/auth/agent-rules.ts`）：**
+**Agent 直接改正文（QC-123，決策 2026-11-28；取代 QC-089 的開關）：**
 
-- 以下操作需要該權杖的 `allow_direct_body_edit`，否則回 403 `direct_edit_not_allowed`，`details.alternative` 為 `propose`：
-  - `PATCH /works/:id` 帶 `markdown` 或 `description`；
-  - 恢復舊版本（也會改變正文）。
-- 開關預設關，只有主權杖能用 `PATCH /tokens/:id` 打開；每次變更都寫進該權杖的活動記錄。
+- 有 `write` 的權杖就能直接改正文：`PATCH /works/:id` 帶 `markdown` 或 `description`，以及恢復舊版本。路由層的 `write` 是唯一的關卡，`src/auth/agent-rules.ts` 不再另外擋；只有 `propose`、沒有 `write` 的權杖照舊回 403 `forbidden`，只能提案。
+- 不放鬆的部分：一定要帶 `base_revision`／`If-Match`（沒帶 428，過期 409 `revision_conflict`，不蓋掉使用者同時的修改）；寫入前的版本就是快照；新版本標明 Agent；一鍵恢復。
+- 權杖的「允許直接修改正文」開關拿掉了：建立與 `PATCH /tokens/:id` 不再收 `allow_direct_body_edit`（送了回 400）。回應裡的 `allow_direct_body_edit`（權杖與 `GET /session`）保留，值改成「有沒有 `write`」，讓舊的 App 與 MCP 照常判斷。資料表欄位 `api_tokens.allow_direct_body_edit` 留著不再讀寫，所以沒有遷移、也不需要 rollback。舊的活動記錄裡的開關變更照常顯示（「允許直接修改正文（舊開關）」）。
+- `direct_edit_not_allowed` 不再送出；錯誤碼與 MCP 的提示保留，給舊伺服器用。
 - Agent 寫入的版本（含中繼資料修改）帶 `agent: {token_id, name, via: 'direct', proposal_id: null, restore_to}`：
   - `restore_to` 是寫入前的版本。版本快照本來就不可變，所以這就是「寫入前的快照」，可以一鍵恢復。
   - `source` 仍是 `edit`：沒有新增 source 值，因為 App 的 `REVISION_SOURCE_LABEL` 是窮舉表。
@@ -1447,8 +1450,9 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 - **正文（QC-089）：**
   - Agent 用 `work_propose_edit`（`propose`）提出修改，由使用者在 App 採用或捨棄。
   - `proposals_list`（含數量）與 `proposal_get` 查詢結果。
-  - 只有使用者打開「允許直接修改正文」的權杖，才能用 `work_update_body`（write，`PATCH /works/:id` 的 `markdown` 或 `description`）和 `work_restore_revision`；否則回 403 `direct_edit_not_allowed`，提示改用提案。
-  - `server_status` 的 `allowed` 也把這個開關算進去。
+  - QC-123 起有 `write` 的權杖直接用 `work_update_body`（`PATCH /works/:id` 的 `markdown` 或 `description`）和 `work_restore_revision` 改正文；伺服器說明與工具描述都寫「直接改」，409 時重讀、合併再試。
+  - `work_propose_edit` 保留給只有 `propose` 的權杖（描述開頭寫明），已在收件匣的提案照舊審閱。
+  - `server_status` 的 `allowed` 只看權限範圍。
   - 其他工具都不能改正文。
   - 工具參數一律是 strict schema：多送 `markdown` 這類工具不收的欄位，會回錯誤，不會被默默丟掉。
   - `variant_update` 的 `body` 只能是 null。
@@ -1461,7 +1465,7 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
   - 403：缺哪個權限，不要重試，請使用者授權。
   - 422 冪等鍵重複：同一把鍵只用於重送同一個請求。
   - `work_in_trash`：先用 `work_restore`。
-  - `direct_edit_not_allowed`：改用 `work_propose_edit`。
+  - `direct_edit_not_allowed`（只有 QC-123 之前的伺服器會送）：改用 `work_propose_edit`。
   - `proposal_conflict`：由使用者合併。
   - `project_scope`：列出可用的項目。
   - 5xx 或網路錯誤：用同一把冪等鍵重試。

@@ -209,16 +209,17 @@ test('視頻：選視頻、播放與 ←→、截取封面、共用與抖音文�
     await expect.poll(() => playerTime(page)).toBe(3);
   });
 
-  await test.step('採用簡介建議：先看 diff，採用後可復原', async () => {
+  await test.step('採用簡介建議：直接寫入描述，toast 可復原（QC-123）', async () => {
     await side(page)
       .locator('.vw__sugg')
       .filter({ hasText: '早上七點前的竹林' })
-      .getByRole('button', { name: '查看並採用' })
+      .getByRole('button', { name: '採用' })
       .click();
-    const dialog = page.getByRole('dialog', { name: '採用簡介建議' });
-    await expect(dialog.locator('.ins')).toContainText('早上七點前的竹林');
-    await shot(page, 'zh-Hant-4-adopt-diff');
-    await dialog.getByRole('button', { name: '採用' }).click();
+    await expect(page.getByRole('dialog', { name: '採用簡介建議' })).toHaveCount(0);
+    await expect(
+      page.locator('[data-toast]').filter({ hasText: '已把 AI 建議寫入描述' }),
+    ).toBeVisible();
+    await shot(page, 'zh-Hant-4-adopt-written');
     await expect(editor(page).locator('#vw-desc-' + work.id)).toHaveValue(
       '早上七點前的竹林幾乎沒有人。',
     );
@@ -232,7 +233,7 @@ test('視頻：選視頻、播放與 ←→、截取封面、共用與抖音文�
     await expect(side(page).getByRole('tab')).toHaveCount(0);
     await page
       .locator('[data-toast]')
-      .filter({ hasText: '已採用 AI 建議' })
+      .filter({ hasText: '已把 AI 建議寫入描述' })
       .getByRole('button', { name: '復原' })
       .click();
     await expect(editor(page).locator('#vw-desc-' + work.id)).toHaveValue('');

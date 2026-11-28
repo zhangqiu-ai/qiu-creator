@@ -14,9 +14,10 @@ import {
 } from './define.js';
 
 /**
- * Changing a work's text (QC-089). Agents propose; the user accepts all or
- * some changes, or discards them. Only tokens the user allowed to edit text
- * directly may write it themselves (work_update_body).
+ * Changing a work's text. Since QC-123 (decisions 2026-11-28) tokens with
+ * `write` write it directly (work_update_body): snapshot kept, revision names
+ * the agent, 409 on a stale base. Proposals (QC-089) stay for tokens with only
+ * `propose`, and for proposals already waiting in the user's inbox.
  */
 export const PROPOSAL_TOOLS: readonly McpToolDef[] = [
   tool({
@@ -24,7 +25,7 @@ export const PROPOSAL_TOOLS: readonly McpToolDef[] = [
     group: 'works',
     access: 'propose',
     routes: ['POST /api/v1/works/:id/proposals'],
-    description: `Propose a new text for a work: send the whole edited Markdown and the current_revision_id you edited (work_get). Nothing changes until the user accepts all or some of your changes in CreatorHub; they may also discard it. Explain briefly in note what you changed and why. Reuse the same idempotency_key when retrying. ${SCRIPT_NOTE}`,
+    description: `Only for tokens without write (propose only); with write, use work_update_body, which changes the text directly. Propose a new text for a work: send the whole edited Markdown and the current_revision_id you edited (work_get). Nothing changes until the user accepts all or some of your changes in CreatorHub; they may also discard it. Explain briefly in note what you changed and why. Reuse the same idempotency_key when retrying. ${SCRIPT_NOTE}`,
     inputSchema: {
       id: id('work'),
       base_revision: CreateProposalRequestSchema.shape.base_revision.describe(
@@ -70,8 +71,7 @@ export const PROPOSAL_TOOLS: readonly McpToolDef[] = [
     group: 'works',
     access: 'write',
     routes: ['PATCH /api/v1/works/:id'],
-    directBodyEdit: true,
-    description: `Write a work's text directly. Only for tokens the user explicitly allowed to (allow_direct_body_edit, see server_status); otherwise 403 direct_edit_not_allowed — use work_propose_edit. base_revision is required (409 if the work changed); the previous revision stays as a snapshot the user can restore in one click, and the new revision names this agent. Give markdown for articles or description for image and video works. ${SCRIPT_NOTE}`,
+    description: `Write a work's text directly (any token with write). base_revision is required: on 409 the work changed since you read it (the user may be typing), so read it again, merge, and retry; never resend over it. The previous revision stays as a snapshot the user can restore in one click, and the new revision names this agent. Give markdown for articles or description for image and video works. ${SCRIPT_NOTE}`,
     inputSchema: {
       id: id('work'),
       base_revision: id('revision').describe('The current_revision_id you read.'),

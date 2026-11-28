@@ -111,21 +111,14 @@
 .ag-scope__text .faint {
   font-size: 12.5px;
 }
+.ag-saves-now {
+  margin: -4px 0 8px;
+  font-size: 12.5px;
+}
 .ag-scope__code {
   margin-left: 4px;
   color: var(--qc-ink3);
   font-size: 11.5px;
-}
-.ag-direct {
-  cursor: pointer;
-  transition: background-color var(--qc-dur-fast) var(--qc-ease-out);
-}
-/* The one exception to “AI never overwrites the original”: the whole row warns while on. */
-.ag-direct--on {
-  background: var(--qc-warn-soft);
-}
-.ag-direct--on .sw:checked {
-  background: var(--qc-warn);
 }
 .ag-radio {
   cursor: pointer;
@@ -233,25 +226,6 @@
 }
 .ag-acts__more {
   align-self: flex-start;
-}
-.ag-confirm__list {
-  margin: 0;
-  padding-left: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  color: var(--qc-ink2);
-}
-.ag-confirm__ack {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: var(--qc-radius-control);
-  background: var(--qc-warn-soft);
-  color: var(--qc-warn);
-  font-weight: 500;
-  cursor: pointer;
 }
 .ag-mcp {
   margin: 0;

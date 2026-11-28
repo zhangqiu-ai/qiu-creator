@@ -45,7 +45,8 @@ describe('GET /api/v1/session (QC-087)', () => {
         kind: 'agent',
         name: `agent-${scopes[0]}`,
         scopes: [...scopes],
-        allow_direct_body_edit: false,
+        // QC-123: write includes direct text edits.
+        allow_direct_body_edit: scopes[0] === 'write',
         project_ids: null,
         cli: null,
         text_script: { default: 'zh-Hans', projects: [] },

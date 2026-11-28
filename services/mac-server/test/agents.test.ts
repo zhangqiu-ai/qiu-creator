@@ -5,7 +5,7 @@ import type { TokenScope } from '@qiu-creator/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDatabase, runMigrations } from '../src/db/database.js';
 import { AGENT_PROPOSALS_ROLLBACK_SQL, migrations } from '../src/db/migrations.js';
-import { makeTempHome, startTestServer, type TestServer } from './helpers.js';
+import { makeTempHome, startTestServer, TEST_TOKEN, type TestServer } from './helpers.js';
 
 const servers: TestServer[] = [];
 const dirs: string[] = [];
@@ -32,7 +32,7 @@ async function apiError(p: Promise<unknown>): Promise<ApiError> {
 function agent(
   s: TestServer,
   scopes: TokenScope[],
-  extra: { allow_direct_body_edit?: boolean; project_ids?: string[] | null } = {},
+  extra: { project_ids?: string[] | null } = {},
 ): { client: CreatorHubClient; id: string; secret: string } {
   const t = s.tokens.create({ name: `agent-${scopes.join('+')}`, scopes, ...extra });
   return {
@@ -44,36 +44,24 @@ function agent(
 
 const TEXT = ['# 京都', '', '第一段。', '', '第二段。', '', '第三段。'].join('\n');
 
-describe('agents cannot change text without the switch (QC-089)', () => {
-  it('a write token may change metadata but not the text; with the switch it may, naming itself', async () => {
+describe('agents with write change text directly (QC-123)', () => {
+  it('a write token edits the text directly: snapshot kept, revision names it, one-click restore', async () => {
     const s = await start();
     const work = await s.client.works.create({ title: '京都', markdown: TEXT });
     const w = agent(s, ['read', 'write']);
-
-    const denied = await apiError(
-      w.client.works.patch(work.id, { base_revision: work.current_revision_id, markdown: '覆蓋' }),
-    );
-    expect(denied.status).toBe(403);
-    expect(denied.code).toBe('direct_edit_not_allowed');
-    expect(denied.body?.error.details).toMatchObject({ alternative: 'propose' });
-    expect((await s.client.works.get(work.id)).markdown).toBe(TEXT);
-
-    // Metadata is fine, and the revision names the agent.
-    const titled = await w.client.works.patch(work.id, {
-      base_revision: work.current_revision_id,
-      title: '京都二',
+    // An old token whose QC-089 switch was off: write alone decides now.
+    s.db.prepare('UPDATE api_tokens SET allow_direct_body_edit = 0 WHERE id = ?').run(w.id);
+    expect((await w.client.session()).allow_direct_body_edit).toBe(true);
+    expect((await s.client.tokens.list()).items.find((t) => t.id === w.id)).toMatchObject({
+      allow_direct_body_edit: true,
     });
-    const [meta] = (await s.client.works.revisions(work.id)).items;
-    expect(meta?.agent).toMatchObject({ token_id: w.id, via: 'direct' });
 
-    // The owner turns the switch on; the change is on record.
-    const updated = await s.client.tokens.update(w.id, { allow_direct_body_edit: true });
-    expect(updated.allow_direct_body_edit).toBe(true);
     const direct = await w.client.works.patch(work.id, {
-      base_revision: titled.current_revision_id,
+      base_revision: work.current_revision_id,
       markdown: `${TEXT}\n\n第四段。`,
     });
-    const [rev] = (await s.client.works.revisions(work.id)).items;
+    expect((await s.client.works.get(work.id)).markdown).toBe(`${TEXT}\n\n第四段。`);
+    const [rev, before] = (await s.client.works.revisions(work.id)).items;
     expect(rev).toMatchObject({
       revision_id: direct.current_revision_id,
       source: 'edit',
@@ -82,19 +70,74 @@ describe('agents cannot change text without the switch (QC-089)', () => {
         name: 'agent-read+write',
         via: 'direct',
         proposal_id: null,
-        restore_to: titled.current_revision_id,
+        restore_to: work.current_revision_id,
       },
     });
-    // One click back to the snapshot before the agent's edit.
-    const restored = await s.client.works.restore(work.id, titled.current_revision_id, {
+    // The text before the agent's edit is still there as a snapshot.
+    expect(before?.revision_id).toBe(work.current_revision_id);
+    expect((await s.client.works.revision(work.id, work.current_revision_id)).markdown).toBe(TEXT);
+
+    // A stale base is refused, never overwriting what changed meanwhile.
+    const owner = await s.client.works.patch(work.id, {
       base_revision: direct.current_revision_id,
+      markdown: `${TEXT}\n\n使用者的字。`,
+    });
+    const stale = await apiError(
+      w.client.works.patch(work.id, {
+        base_revision: direct.current_revision_id,
+        markdown: '覆蓋',
+      }),
+    );
+    expect(stale.status).toBe(409);
+    expect(stale.code).toBe('revision_conflict');
+    expect((await s.client.works.get(work.id)).markdown).toBe(`${TEXT}\n\n使用者的字。`);
+
+    // One click back to the snapshot before the agent's edit.
+    const restored = await s.client.works.restore(work.id, work.current_revision_id, {
+      base_revision: owner.current_revision_id,
     });
     expect(restored.markdown).toBe(TEXT);
+  });
 
-    const activity = await s.client.tokens.activity(w.id);
-    expect(activity.items.find((a) => a.kind === 'token_updated')?.reason).toContain(
-      'allow_direct_body_edit: false → true',
+  it('a token with propose but not write can only propose', async () => {
+    const s = await start();
+    const work = await s.client.works.create({ title: '京都', markdown: TEXT });
+    const p = agent(s, ['read', 'propose']);
+    expect((await p.client.session()).allow_direct_body_edit).toBe(false);
+    const denied = await apiError(
+      p.client.works.patch(work.id, { base_revision: work.current_revision_id, markdown: '覆蓋' }),
     );
+    expect(denied.status).toBe(403);
+    expect(denied.code).toBe('forbidden');
+    expect((await s.client.works.get(work.id)).markdown).toBe(TEXT);
+  });
+});
+
+describe('proposals still waiting after QC-123', () => {
+  it('a proposal made before the change is still reviewed and accepted as before', async () => {
+    const s = await start();
+    const work = await s.client.works.create({ title: '京都', markdown: TEXT });
+    // An agent that could only propose, and has write now: its old proposal stays in the inbox.
+    const p = agent(s, ['read', 'propose']);
+    const proposal = await p.client.proposals.create(
+      work.id,
+      {
+        base_revision: work.current_revision_id,
+        markdown: TEXT.replace('第二段。', '第二段改。'),
+        note: '舊提案',
+      },
+      { idempotencyKey: 'proposal-before-qc123' },
+    );
+    await s.client.tokens.update(p.id, { scopes: ['read', 'propose', 'write'] });
+    expect((await s.client.proposals.list()).items.map((x) => [x.id, x.status])).toEqual([
+      [proposal.id, 'pending'],
+    ]);
+    const res = await s.client.proposals.accept(proposal.id, {
+      base_revision: work.current_revision_id,
+    });
+    expect(res.work.markdown).toBe(TEXT.replace('第二段。', '第二段改。'));
+    const [rev] = (await s.client.works.revisions(work.id)).items;
+    expect(rev?.agent).toMatchObject({ token_id: p.id, via: 'proposal', proposal_id: proposal.id });
   });
 });
 
@@ -367,15 +410,13 @@ describe('token activity (QC-089)', () => {
     await apiError(
       w.client.works.patch(work.id, { base_revision: work.current_revision_id, title: 'T3' }),
     );
-    await apiError(
-      w.client.works.patch(work.id, { base_revision: ok.current_revision_id, markdown: 'x' }),
-    );
+    await w.client.works.patch(work.id, { base_revision: ok.current_revision_id, markdown: 'x' });
     await apiError(w.client.backups.list());
 
     const page = await s.client.tokens.activity(w.id, { limit: 3 });
     expect(page.items.map((a) => [a.method, a.route, a.status, a.result, a.code])).toEqual([
       ['GET', '/api/v1/backups', 403, 'rejected', 'forbidden'],
-      ['PATCH', '/api/v1/works/:id', 403, 'rejected', 'direct_edit_not_allowed'],
+      ['PATCH', '/api/v1/works/:id', 200, 'ok', null],
       ['PATCH', '/api/v1/works/:id', 409, 'rejected', 'revision_conflict'],
     ]);
     expect(page.next_before).not.toBeNull();
@@ -394,7 +435,7 @@ describe('token activity (QC-089)', () => {
 
     // change_log names who did it.
     const updates = (await s.client.changes()).items.filter((e) => e.action === 'work.updated');
-    expect(updates.map((e) => e.actor)).toEqual([w.id]);
+    expect(updates.map((e) => e.actor)).toEqual([w.id, w.id]);
     expect((await s.client.changes()).items[0]?.actor).toBe('owner');
 
     const notOwner = await apiError(w.client.tokens.activity(w.id));
@@ -416,6 +457,13 @@ describe('token activity (QC-089)', () => {
       body: JSON.stringify({ allow_direct_body_edit: true }),
     });
     expect(res.status).toBe(403);
+    // QC-123: the per-token switch is gone; the owner cannot send it either.
+    const gone = await fetch(`${s.baseUrl}/api/v1/tokens/${w.id}`, {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${TEST_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ allow_direct_body_edit: true }),
+    });
+    expect(gone.status).toBe(400);
   });
 });
 

@@ -65,6 +65,7 @@ export const videoWork = defineMessages({
     before: '目前',
     after: '建議',
     adopted: '已採用 AI 建議',
+    descriptionWritten: '已把 AI 建議寫入描述',
     adoptBlocked: '還有未儲存的修改或衝突，處理後再採用',
     disclaimer: '時間點、摘要和建議由 AI 產生，可能有誤，請對照視頻確認後再用。',
     ackSend: '我了解視頻會上傳到 {company}，並可能產生最多 {max} 的費用',
@@ -132,6 +133,7 @@ export const videoWork = defineMessages({
     before: '当前',
     after: '建议',
     adopted: '已采用 AI 建议',
+    descriptionWritten: '已把 AI 建议写入描述',
     adoptBlocked: '还有未保存的修改或冲突，处理后再采用',
     disclaimer: '时间点、摘要和建议由 AI 生成，可能有误，请对照视频确认后再用。',
     ackSend: '我了解视频会上传到 {company}，并可能产生最多 {max} 的费用',
@@ -203,6 +205,7 @@ export const videoWork = defineMessages({
     before: 'Now',
     after: 'Suggested',
     adopted: 'AI suggestion applied',
+    descriptionWritten: 'AI suggestion written into the description',
     adoptBlocked: 'Resolve unsaved changes or the conflict first, then try again',
     disclaimer:
       'Times, the summary and suggestions come from AI and may be wrong. Check them against the video before using them.',
