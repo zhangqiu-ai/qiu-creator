@@ -76,6 +76,11 @@
   white-space: nowrap;
   font-size: 14px;
   font-weight: 600;
+  user-select: none;
+}
+/* Double-click renames it in place (QC-118). */
+.pgroup__name--editable {
+  cursor: text;
 }
 .pgroup__count {
   flex: none;
@@ -223,17 +228,23 @@
   margin: 0;
   outline: 0;
 }
+/*
+ * The header fills the cell (the cell's spacing is the header's own), so a double
+ * click or right-click anywhere on the row reaches it. `.tbl` outranks `.tbl th`.
+ */
+.tbl .tbl__group th {
+  padding: 0;
+}
 .tbl__group th {
-  padding: 2px 8px;
   background: var(--qc-sunken);
   font-weight: 500;
   color: var(--qc-ink);
 }
 .tbl__group .pgroup__head {
   position: static;
-  min-height: 32px;
+  min-height: 48px;
   margin: 0;
-  padding: 0;
+  padding: 8px 12px;
   background: transparent;
 }
 .pgroup--rows.pgroup--over .tbl__group th {

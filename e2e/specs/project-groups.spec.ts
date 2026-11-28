@@ -440,3 +440,232 @@ test('項目分組與系列：分段、拖曳歸組與集數、選單、折疊�
     await shot(page, '08-all-works');
   });
 });
+
+test('分組名稱原地改名與段首右鍵選單（QC-118）', async ({ desktop }) => {
+  const { page, backend } = desktop;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const c = backend.client;
+  const project = await c.projects.create({ name: '創作助手', color: 2 });
+  const seed = async (title: string) =>
+    (
+      await c.works.create({
+        title,
+        markdown: `# ${title}\n`,
+        source: 'mac-app',
+        project_ids: [project.id],
+      })
+    ).id;
+  const first = await c.projects.createGroup(project.id, { name: '分組1' });
+  const second = await c.projects.createGroup(project.id, { name: '器材' });
+  await c.projects.assignGroup(project.id, {
+    work_ids: [await seed('嵐山篇')],
+    group_id: first.id,
+  });
+  await c.projects.assignGroup(project.id, {
+    work_ids: [await seed('三款濾杯')],
+    group_id: second.id,
+  });
+  await seed('雨天練習');
+  const groupsNow = async () =>
+    [...((await c.projects.get(project.id)).groups ?? [])].sort(
+      (a, b) => a.sort_order - b.sort_order,
+    );
+  const namesNow = async () => (await groupsNow()).map((g) => g.name);
+
+  await page.reload();
+  await nav(page).locator('[data-project-row]', { hasText: '創作助手' }).click();
+  await expect(sectionNames(page)).toHaveText(['未分組', '分組1', '器材']);
+
+  const head = (id: string) => body(page).locator(`[data-group-section="${id}"] .pgroup__head`);
+  const name = (id: string) => head(id).locator('.pgroup__name');
+  const toggle = (id: string) => head(id).locator('.pgroup__toggle');
+  const field = page.locator('input.rename--group');
+  const toasts = page.locator('.toast');
+  const reopen = async () => {
+    await page.reload();
+    await nav(page).locator('[data-project-row]', { hasText: '創作助手' }).click();
+  };
+
+  await test.step('名稱上有可改名的提示；未分組沒有', async () => {
+    await expect(name(first.id)).toHaveAttribute('title', '雙擊可重新命名');
+    await expect(name(first.id)).toHaveCSS('cursor', 'text');
+    await expect(name('ungrouped')).not.toHaveAttribute('title');
+    await expect(name('ungrouped')).not.toHaveCSS('cursor', 'text');
+  });
+
+  await test.step('雙擊改名，↩ 儲存：不折疊、不提示，焦點回到段首', async () => {
+    await name(first.id).dblclick();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('分組1');
+    await expect(toggle(first.id)).toHaveAttribute('aria-expanded', 'true');
+    await shot(page, '09-inline-rename');
+    // The whole name is selected: typing replaces it.
+    await page.keyboard.type('京都');
+    await page.keyboard.press('Enter');
+    await expect(field).toHaveCount(0);
+    await expect(name(first.id)).toHaveText('京都');
+    await expect(toggle(first.id)).toBeFocused();
+    await expect.poll(namesNow).toEqual(['京都', '器材']);
+    await expect(toasts).toHaveCount(0);
+  });
+
+  await test.step('Esc 取消：名稱不變、沒有寫入', async () => {
+    const before = (await groupsNow()).map((g) => g.revision);
+    await name(first.id).dblclick();
+    await page.keyboard.type('不要這個');
+    await page.keyboard.press('Escape');
+    await expect(field).toHaveCount(0);
+    await expect(name(first.id)).toHaveText('京都');
+    expect((await groupsNow()).map((g) => g.revision)).toEqual(before);
+  });
+
+  await test.step('點外面就儲存（和作品卡改名一致）', async () => {
+    await name(first.id).dblclick();
+    await page.keyboard.type('京都秋季');
+    await page.locator('main .page__sub').click();
+    await expect(field).toHaveCount(0);
+    await expect(name(first.id)).toHaveText('京都秋季');
+    await expect.poll(namesNow).toEqual(['京都秋季', '器材']);
+  });
+
+  await test.step('雙擊時手稍微抖動也不拖曳；折疊中的分組改名仍是折疊', async () => {
+    await toggle(first.id).click();
+    await expect(toggle(first.id)).toHaveAttribute('aria-expanded', 'false');
+    const at = await center(name(first.id));
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 2, at.y + 1);
+    await page.mouse.up();
+    await page.mouse.down({ clickCount: 2 });
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.up({ clickCount: 2 });
+    await expect(field).toBeFocused();
+    await expect(page.locator('.drag-hint')).toHaveCount(0);
+    await expect(head(first.id)).not.toHaveClass(/is-dragging/);
+    // In the field, dragging selects text; it never moves the group.
+    const box = await field.boundingBox();
+    const below = await center(head(second.id));
+    if (box === null) throw new Error('no field');
+    await page.mouse.move(box.x + 8, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(below.x, below.y, { steps: 10 });
+    await expect(head(first.id)).not.toHaveClass(/is-dragging/);
+    await page.mouse.up();
+    await field.press('Escape');
+    await expect(toggle(first.id)).toHaveAttribute('aria-expanded', 'false');
+    expect(await namesNow()).toEqual(['京都秋季', '器材']);
+    await toggle(first.id).click();
+  });
+
+  await test.step('重名：說明原因，名稱改回來', async () => {
+    await name(first.id).dblclick();
+    await page.keyboard.type('器材');
+    await page.keyboard.press('Enter');
+    await expect(toasts).toContainText('這個項目已經有同名的分組');
+    await expect(name(first.id)).toHaveText('京都秋季');
+    expect(await namesNow()).toEqual(['京都秋季', '器材']);
+    await reopen();
+  });
+
+  await test.step('名稱太長：說明原因，沒有寫入', async () => {
+    await name(first.id).dblclick();
+    await page.keyboard.insertText('字'.repeat(61));
+    await page.keyboard.press('Enter');
+    await expect(toasts).toContainText('名稱不能空白，最多 60 字');
+    await expect(name(first.id)).toHaveText('京都秋季');
+    expect(await namesNow()).toEqual(['京都秋季', '器材']);
+    await reopen();
+  });
+
+  await test.step('改名中別處改過名稱：不覆蓋，提示衝突並顯示新名稱', async () => {
+    await name(first.id).dblclick();
+    await page.keyboard.type('我打的名稱');
+    const current = (await groupsNow()).find((g) => g.id === first.id);
+    if (current === undefined) throw new Error('no group');
+    await c.projects.patchGroup(project.id, first.id, {
+      base_revision: current.revision,
+      name: '別處改的',
+    });
+    // The page has the new name (another header shows live updates arrived) while the field stays.
+    await c.projects.createGroup(project.id, { name: '之後建的' });
+    await expect(sectionNames(page).filter({ hasText: '之後建的' })).toHaveCount(1);
+    await expect(field).toHaveValue('我打的名稱');
+    await field.press('Enter');
+    await expect(toasts).toContainText('內容已在別處被修改');
+    await expect(name(first.id)).toHaveText('別處改的');
+    expect(await namesNow()).toEqual(['別處改的', '器材', '之後建的']);
+    await reopen();
+  });
+
+  await test.step('沒打字就離開：別處改的名稱留著，不提示', async () => {
+    await name(first.id).dblclick();
+    const current = (await groupsNow()).find((g) => g.id === first.id);
+    if (current === undefined) throw new Error('no group');
+    await c.projects.patchGroup(project.id, first.id, {
+      base_revision: current.revision,
+      name: '分組甲',
+    });
+    await c.projects.createGroup(project.id, { name: '再建一個' });
+    await expect(sectionNames(page).filter({ hasText: '再建一個' })).toHaveCount(1);
+    await page.locator('main .page__sub').click();
+    await expect(field).toHaveCount(0);
+    await expect(name(first.id)).toHaveText('分組甲');
+    expect((await namesNow())[0]).toBe('分組甲');
+    await expect(toasts).toHaveCount(0);
+  });
+
+  await test.step('段首右鍵：和「⋯」同一份選單，可改名', async () => {
+    // Scoped to the open menu: with motion on, a closing one lingers as a picture without a role.
+    const menu = page.getByRole('menu', { name: '「器材」選項' });
+    const entries = menu.locator('.ctx-menu__item');
+    await head(second.id).getByRole('button', { name: '「器材」選項' }).click();
+    await expect(menu).toBeVisible();
+    const fromMore = await entries.allInnerTexts();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    // On the empty part of the header, not only on the name.
+    const box = await head(second.id).boundingBox();
+    if (box === null) throw new Error('no header');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+    await expect(menu).toBeVisible();
+    expect(await entries.allInnerTexts()).toEqual(fromMore);
+    expect(fromMore).toHaveLength(6);
+    const placed = await menu.boundingBox();
+    expect(Math.abs((placed?.x ?? 0) - (box.x + box.width / 2))).toBeLessThan(2);
+    await expect(head(second.id)).not.toHaveClass(/is-dragging/);
+    await expect(toggle(second.id)).toHaveAttribute('aria-expanded', 'true');
+    await shot(page, '10-header-context-menu');
+    await page.getByRole('menuitem', { name: '重新命名' }).click();
+    await expect(field).toBeFocused();
+    await page.keyboard.type('工作室');
+    await page.keyboard.press('Enter');
+    await expect(name(second.id)).toHaveText('工作室');
+    // Right-click on the name opens it too.
+    await name(second.id).click({ button: 'right' });
+    await expect(page.getByRole('menu', { name: '「工作室」選項' })).toBeVisible();
+    await page.keyboard.press('Escape');
+  });
+
+  await test.step('未分組：雙擊不改名，右鍵沒有選單', async () => {
+    await name('ungrouped').dblclick();
+    await expect(field).toHaveCount(0);
+    await head('ungrouped').click({ button: 'right' });
+    await expect(page.getByRole('menu')).toHaveCount(0);
+  });
+
+  await test.step('列表檢視：同樣可雙擊改名，整條標題列可右鍵', async () => {
+    await page.getByRole('button', { name: '列表' }).click();
+    const row = body(page).locator(`tbody[data-group-section="${second.id}"] .tbl__group th`);
+    await row.locator('.pgroup__name').dblclick();
+    await expect(field).toBeFocused();
+    await page.keyboard.type('器材室');
+    await page.keyboard.press('Enter');
+    await expect(row.locator('.pgroup__name')).toHaveText('器材室');
+    // The very top edge of the row belongs to the header as well.
+    await row.click({ button: 'right', position: { x: 300, y: 1 } });
+    await expect(page.getByRole('menu', { name: '「器材室」選項' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await shot(page, '11-list-rename');
+    await page.getByRole('button', { name: '網格' }).click();
+  });
+});

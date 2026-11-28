@@ -6,7 +6,7 @@ import {
   type WorkListItem,
 } from '@qiu-creator/contracts';
 import { useEffect, useRef, useState, type PointerEventHandler, type ReactNode } from 'react';
-import type { MenuEntry } from './ContextMenu.js';
+import { anchorOf, type MenuEntry } from './ContextMenu.js';
 import { Dialog } from './Dialog.js';
 import { t } from './i18n.js';
 import { Icon } from './Icon.js';
@@ -37,6 +37,22 @@ export function groupName(typed: string): string | null {
   const name = typed.trim();
   if (name === '' || Array.from(name).length > PROJECT_GROUP_NAME_MAX_CHARS) return null;
   return name;
+}
+
+/** What a finished inline rename does (QC-118). */
+export type InlineRename =
+  { kind: 'send'; name: string } | { kind: 'invalid' } | { kind: 'conflict' } | { kind: 'none' };
+
+/**
+ * `from` is the name when the field opened, `current` the name now: a group
+ * renamed elsewhere in between is never overwritten.
+ */
+export function inlineRename(from: string, current: string, typed: string): InlineRename {
+  const name = groupName(typed);
+  if (name === null) return { kind: 'invalid' };
+  if (name === current) return { kind: 'none' };
+  if (current !== from) return { kind: 'conflict' };
+  return { kind: 'send', name };
 }
 
 export function sectionName(group: ProjectGroup | null): string {
@@ -257,6 +273,30 @@ export function useGroupDrop({
 
 // ---- A section ----
 
+/** The name field of a group; it keeps the name it opened with through live updates. */
+function GroupRenameField({
+  name,
+  onCommit,
+  onCancel,
+}: {
+  name: string;
+  onCommit: (typed: string, from: string) => void;
+  onCancel: () => void;
+}) {
+  const [from] = useState(name);
+  return (
+    <RenameField
+      value={from}
+      label={t('workActions.renameField', { title: from })}
+      className="rename--group"
+      onCommit={(typed) => {
+        onCommit(typed, from);
+      }}
+      onCancel={onCancel}
+    />
+  );
+}
+
 export function GroupSection({
   projectId,
   section,
@@ -324,15 +364,17 @@ export function GroupSection({
 }
 
 /**
- * A section's header: collapse, name (inline rename), count, 系列 chip,
- * Agent mark, 未分組's hint, the drop hint while a drag is over it, and ⋯.
- * Named groups can be dragged by it to a new place.
+ * A section's header: collapse, name, count, 系列 chip, Agent mark, 未分組's
+ * hint, the drop hint while a drag is over it, and ⋯. A named group is
+ * renamed in place by double-clicking its name (QC-118), has the ⋯ menu on
+ * right-click too, and can be dragged by the header to a new place.
  */
 export function GroupHeader({
   section,
   collapsed,
   onToggle,
   renaming,
+  onRenameStart,
   onRename,
   onRenameCancel,
   dropName,
@@ -344,7 +386,9 @@ export function GroupHeader({
   collapsed: boolean;
   onToggle: () => void;
   renaming: boolean;
-  onRename: (name: string) => void;
+  onRenameStart: () => void;
+  /** `from`: the name the field opened with. */
+  onRename: (typed: string, from: string) => void;
   onRenameCancel: () => void;
   /** The drag over this section would move works here. */
   dropName: string | null;
@@ -367,6 +411,11 @@ export function GroupHeader({
       className={isDragging ? 'pgroup__head is-dragging' : 'pgroup__head'}
       onPointerDown={listeners?.['onPointerDown'] as PointerEventHandler<HTMLDivElement>}
       title={group === null || !draggable ? undefined : t('groups.reorderHint')}
+      onContextMenu={(e) => {
+        if (group === null) return;
+        e.preventDefault();
+        onMenu(anchorOf(e));
+      }}
     >
       <button
         type="button"
@@ -379,15 +428,20 @@ export function GroupHeader({
       </button>
       {group === null && <Icon name="inbox" size={14} />}
       {renaming && group !== null ? (
-        <RenameField
-          value={group.name}
-          label={t('workActions.renameField', { title: group.name })}
-          className="rename--group"
-          onCommit={onRename}
-          onCancel={onRenameCancel}
-        />
-      ) : (
+        <GroupRenameField name={group.name} onCommit={onRename} onCancel={onRenameCancel} />
+      ) : group === null ? (
         <h2 className="pgroup__name">{name}</h2>
+      ) : (
+        <h2
+          className="pgroup__name pgroup__name--editable"
+          title={t('workActions.renameTip')}
+          onDoubleClick={(e) => {
+            e.preventDefault();
+            onRenameStart();
+          }}
+        >
+          {name}
+        </h2>
       )}
       <span className="pgroup__count num">{section.count}</span>
       {group?.ordered === true && (
