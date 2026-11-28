@@ -135,7 +135,7 @@ test('作品庫：卡片縮小、原地改名、右鍵選單、改狀態復原�
       '重新命名',
       '改狀態',
       '項目',
-      '刪除…⌘⌫',
+      '刪除⌘⌫',
     ]);
     await expect(menu.getByRole('menuitem', { name: '開啟', exact: true })).toBeFocused();
     await menu.getByRole('menuitem', { name: '改狀態' }).hover();
@@ -336,24 +336,62 @@ test('作品庫：刪除確認與復原、批量標籤、分頁關閉、回收�
     await expect(works(page).locator('.wcard')).toHaveCount(5);
     await expect(trashChip()).toHaveText('回收站');
 
-    await test.step('右鍵刪除：確認框寫明可還原 30 天，刪除後可復原', async () => {
+    const trashTotal = async () => (await c.works.list({ scope: 'trash', limit: 5 })).total;
+    /** The card menu's 刪除 without an ellipsis: nothing more will be asked (QC-129). */
+    const deleteNow = () => page.getByRole('menuitem', { name: /^刪除(?!…)/ });
+    const deletedToast = (title: string) =>
+      page.getByRole('status').filter({ hasText: `已刪除「${title}」` });
+    const undo = async (title: string) => {
+      await deletedToast(title).getByRole('button', { name: '復原' }).click();
+      await expect(card(page, title)).toBeVisible();
+    };
+
+    await test.step('右鍵刪除單件作品：不問，直接進回收站，提示可復原', async () => {
       await card(page, '春季選題').click({ button: 'right' });
-      await page.getByRole('menuitem', { name: /^刪除…/ }).click();
-      const dialog = page.getByRole('dialog', { name: '刪除「春季選題」？' });
-      await expect(dialog).toContainText('會移到回收站，30 天內可以還原');
-      await expect(dialog.getByRole('button', { name: '刪除', exact: true })).toBeFocused();
-      await shot(page, 'zh-Hant-9-delete-confirm');
-      await page.keyboard.press('Enter');
+      await deleteNow().click();
       await expect(card(page, '春季選題')).toHaveCount(0);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
       await expect(trashChip()).toHaveText('回收站1');
-      const toast = page.getByRole('status').filter({ hasText: '已刪除「春季選題」' });
-      await expect(toast).toBeVisible();
+      await expect(deletedToast('春季選題')).toBeVisible();
+      // Focus moves on to a card, not back to the page.
+      await expect(works(page).locator('.wcard :focus, .wcard:focus')).toHaveCount(1);
       await shot(page, 'zh-Hant-10-deleted-undo');
-      await toast.getByRole('button', { name: '復原' }).click();
-      await expect(card(page, '春季選題')).toBeVisible();
-      await expect
-        .poll(async () => (await c.works.list({ scope: 'trash', limit: 5 })).total)
-        .toBe(0);
+      await undo('春季選題');
+      await expect.poll(trashTotal).toBe(0);
+    });
+
+    await test.step('接連刪除兩件：各自的「復原」都還在', async () => {
+      for (const title of ['春季選題', '秋天散步']) {
+        await card(page, title).click({ button: 'right' });
+        await deleteNow().click();
+        await expect(card(page, title)).toHaveCount(0);
+      }
+      await expect(deletedToast('春季選題')).toBeVisible();
+      await expect(deletedToast('秋天散步')).toBeVisible();
+      await undo('春季選題');
+      await expect(card(page, '秋天散步')).toHaveCount(0);
+      await undo('秋天散步');
+      await expect.poll(trashTotal).toBe(0);
+    });
+
+    await test.step('選一件按 ⌘⌫：直接刪除；連按兩下只刪一次', async () => {
+      await card(page, '春季選題').click({ modifiers: ['Meta'] });
+      await expect(
+        page.getByRole('toolbar').getByRole('button', { name: '刪除', exact: true }),
+      ).toBeVisible();
+      // Both presses land before the first delete has answered.
+      await page.evaluate(`for (let i = 0; i < 2; i += 1)
+        document.body.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Backspace', metaKey: true, bubbles: true }),
+        )`);
+      await expect(card(page, '春季選題')).toHaveCount(0);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(deletedToast('春季選題')).toHaveCount(1);
+      await expect(trashChip()).toHaveText('回收站1');
+      await expect(page.locator('.toast--bad')).toHaveCount(0);
+      await undo('春季選題');
+      await expect.poll(trashTotal).toBe(0);
+      await expect(page.locator('.toast--bad')).toHaveCount(0);
     });
 
     await test.step('批量加標籤（組字中的 ↩ 不套用）與復原，再移除標籤', async () => {
@@ -401,8 +439,18 @@ test('作品庫：刪除確認與復原、批量標籤、分頁關閉、回收�
       await expect(page.getByRole('tablist', { name: '已開啟的作品' })).toHaveCount(0);
       await card(page, '夏日清單').click({ modifiers: ['Meta'] });
       await card(page, '冬至食譜').click({ modifiers: ['Meta'] });
+      await expect(page.getByRole('toolbar').getByRole('button', { name: '刪除…' })).toBeVisible();
       await page.keyboard.press('Meta+Backspace');
       const dialog = page.getByRole('dialog', { name: '刪除 2 個作品？' });
+      await expect(dialog).toContainText('會移到回收站，30 天內可以還原');
+      // 取消 has the focus, so ↩ deletes nothing (QC-129).
+      await expect(dialog.getByRole('button', { name: '取消' })).toBeFocused();
+      await shot(page, 'zh-Hant-9-delete-confirm');
+      await page.keyboard.press('Enter');
+      await expect(dialog).toHaveCount(0);
+      await expect(card(page, '冬至食譜')).toBeVisible();
+      await expect(trashChip()).toHaveText('回收站');
+      await page.keyboard.press('Meta+Backspace');
       await dialog.getByRole('button', { name: '刪除', exact: true }).click();
       await expect(trashChip()).toHaveText('回收站2');
       await expect(page.getByRole('toolbar')).toHaveCount(0);
@@ -425,6 +473,8 @@ test('作品庫：刪除確認與復原、批量標籤、分頁關閉、回收�
       await expect(
         dialog.getByRole('checkbox', { name: /原檔也移到 macOS 垃圾桶/ }),
       ).not.toBeChecked();
+      await expect(dialog.getByRole('button', { name: '取消' })).toBeFocused();
+      await shot(page, 'zh-Hant-11b-delete-external');
       await dialog.getByRole('button', { name: '刪除', exact: true }).click();
       await expect(trashChip()).toHaveText('回收站3');
       expect(existsSync(externalFile)).toBe(true);

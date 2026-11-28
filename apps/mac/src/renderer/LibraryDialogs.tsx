@@ -5,12 +5,12 @@ type DialogWork = Pick<WorkRef, 'id' | 'title' | 'tags' | 'storage_mode' | 'exte
 import { useState } from 'react';
 import { Dialog } from './Dialog.js';
 import { t } from './i18n.js';
-import { parseTags, unionTags } from './library-trash.js';
+import { canMoveOriginal, parseTags, unionTags } from './library-trash.js';
 
 /**
- * Confirmations for 作品庫 (QC-052). 刪除 can be undone from 回收站, so
- * its button takes the focus; 永久刪除 cannot, so 取消 does
- * (`qiuge-design/cases/kubai-999-009-overlay-selection`).
+ * Confirmations for 作品庫 (QC-052). Only what `deleteNeedsConfirm` names asks
+ * before 刪除 (QC-129); 取消 takes the focus in both dialogs here, so ↩ alone
+ * never deletes (`qiuge-design/cases/kubai-999-009-overlay-selection`).
  */
 
 export function DeleteDialog({
@@ -25,9 +25,7 @@ export function DeleteDialog({
   const [moveOriginal, setMoveOriginal] = useState(false);
   const one = works.length === 1 ? works[0] : undefined;
   const external = works.some((w) => w.storage_mode === 'external');
-  // Only a single external work whose file is there can also send that file to the Trash.
-  const canMoveOriginal =
-    one !== undefined && one.storage_mode === 'external' && one.external_state === 'present';
+  const offerOriginal = canMoveOriginal(works);
   return (
     <Dialog
       title={
@@ -38,15 +36,14 @@ export function DeleteDialog({
       onClose={onCancel}
       footer={
         <>
-          <button type="button" className="btn dialog__primary" onClick={onCancel}>
+          <button type="button" className="btn dialog__primary" data-autofocus onClick={onCancel}>
             {t('common.cancel')}
           </button>
           <button
             type="button"
             className="btn btn--danger-solid"
-            data-autofocus
             onClick={() => {
-              onConfirm(canMoveOriginal && moveOriginal);
+              onConfirm(offerOriginal && moveOriginal);
             }}
           >
             {t('workActions.deleteShort')}
@@ -56,7 +53,7 @@ export function DeleteDialog({
     >
       <p>{t('workActions.deleteBody', { days: WORK_TRASH_RETENTION_DAYS })}</p>
       {external && <p className="faint">{t('workActions.deleteExternalBody')}</p>}
-      {canMoveOriginal && (
+      {offerOriginal && (
         <label className="lib-dialog__opt">
           <input
             type="checkbox"

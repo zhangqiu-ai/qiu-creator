@@ -191,8 +191,8 @@ test('作品庫項目：側欄、拖放加入、勾選、項目頁、編輯器�
   await test.step('回收站寫出原本所在的項目', async () => {
     await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
     await card(page, '京都散步路線').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /刪除…/ }).click();
-    await page.getByRole('dialog').getByRole('button', { name: /刪除/ }).last().click();
+    await page.getByRole('menuitem', { name: /^刪除(?!…)/ }).click();
+    await expect(card(page, '京都散步路線')).toHaveCount(0);
     await trashRow(page).click();
     await expect(page.getByText('原本在：秋季')).toBeVisible();
     await shot(page, '8-trash-from');

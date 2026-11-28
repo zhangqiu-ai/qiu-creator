@@ -66,7 +66,7 @@ import { CardCover } from './WorkCover.js';
 import { CardFrameQueue } from './card-frames.js';
 import { DeleteDialog, TagsDialog } from './LibraryDialogs.js';
 import { TrashView } from './LibraryTrash.js';
-import { tagUndoGroups, unionTags } from './library-trash.js';
+import { deleteNeedsConfirm, tagUndoGroups, unionTags } from './library-trash.js';
 import {
   Animated,
   AnimatedItem,
@@ -123,6 +123,8 @@ import {
 import type { LibraryScope } from './SidebarProjects.js';
 
 type View = 'grid' | 'list';
+
+const UNDO_NOTICE_MS = 8000;
 
 /** What 新建 can make (QC-045; video since QC-046). */
 export const NEW_TYPES: readonly { type: WorkType; enabled: boolean }[] = [
@@ -546,7 +548,7 @@ export function LibraryPage({
       () => {
         setNotice(null);
       },
-      notice.kind === 'undo' ? 8000 : 5000,
+      notice.kind === 'undo' ? UNDO_NOTICE_MS : 5000,
     );
     return () => {
       clearTimeout(timer);
@@ -708,9 +710,27 @@ export function LibraryPage({
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [busy, setBusy] = useState(false);
 
+  /** One toast per delete, each with its own 復原: a later notice never takes it away. */
+  const [deletions, setDeletions] = useState<readonly Deletion[]>([]);
+  const deletionCount = useRef(0);
+  /** Works whose delete has not answered yet: a second ⌘⌫ does not send it again. */
+  const deleting = useRef<Set<string>>(new Set());
+  const dropDeletion = useCallback((key: number) => {
+    setDeletions((list) => list.filter((d) => d.key !== key));
+  }, []);
+
+  /** 刪除: at once, unless `deleteNeedsConfirm` says to ask (QC-129). */
+  const requestDelete = (targets: readonly LibraryWork[]) => {
+    if (targets.length === 0) return;
+    if (deleteNeedsConfirm(targets)) setConfirm({ kind: 'delete', works: targets });
+    else void deleteWorks(targets, false);
+  };
+
   /** Move works to 回收站; the notice's 復原 brings them back. */
   const deleteWorks = async (targets: readonly LibraryWork[], moveOriginal: boolean) => {
     setConfirm(null);
+    if (targets.some((w) => deleting.current.has(w.id))) return;
+    for (const w of targets) deleting.current.add(w.id);
     setBusy(true);
     try {
       const ready = await freshRevisions(client, targets, handles);
@@ -743,24 +763,29 @@ export function LibraryPage({
       const trashed = res.ok;
       const first = trashed[0];
       if (first === undefined) return;
-      setNotice({
-        kind: 'undo',
-        message:
-          trashed.length === 1
-            ? t('workActions.deleted', { title: first.title })
-            : t('workActions.deletedMany', { count: trashed.length }),
-        undo: () => {
-          setNotice(null);
-          void restoreWorks(client, trashed).then((back) => {
-            const failedBack = back.failed[0];
-            if (failedBack !== undefined) {
-              setNotice({ kind: 'text', tone: 'bad', message: codeText(failedBack.code) });
-            }
-            load();
-          });
+      const key = ++deletionCount.current;
+      setDeletions((list) => [
+        ...list,
+        {
+          key,
+          message:
+            trashed.length === 1
+              ? t('workActions.deleted', { title: first.title })
+              : t('workActions.deletedMany', { count: trashed.length }),
+          undo: () => {
+            dropDeletion(key);
+            void restoreWorks(client, trashed).then((back) => {
+              const failedBack = back.failed[0];
+              if (failedBack !== undefined) {
+                setNotice({ kind: 'text', tone: 'bad', message: codeText(failedBack.code) });
+              }
+              load();
+            });
+          },
         },
-      });
+      ]);
     } finally {
+      for (const w of targets) deleting.current.delete(w.id);
       setBusy(false);
     }
   };
@@ -876,7 +901,7 @@ export function LibraryPage({
         e.preventDefault();
         latest.current.selectAll();
       } else if (e.metaKey && e.key === 'Backspace') {
-        // ⌘⌫ as in Finder: delete the selection, after the confirmation.
+        // ⌘⌫ as in Finder: delete the selection.
         e.preventDefault();
         latest.current.askDelete();
       } else if (e.key === 'Escape' && !e.metaKey) {
@@ -911,11 +936,11 @@ export function LibraryPage({
     const deleteItem: MenuEntry = {
       kind: 'item',
       id: 'delete',
-      label: t('workActions.deleteItem'),
+      label: deleteLabel(targets),
       danger: true,
       hint: '⌘⌫',
       onSelect: () => {
-        setConfirm({ kind: 'delete', works: targets });
+        requestDelete(targets);
       },
     };
     const one = targets.length === 1 ? targets[0] : undefined;
@@ -1022,7 +1047,7 @@ export function LibraryPage({
       : shown.filter((w) => selection.ids.has(w.id));
   useEffect(() => {
     latest.current.askDelete = () => {
-      if (selectedWorks.length > 0) setConfirm({ kind: 'delete', works: selectedWorks });
+      requestDelete(selectedWorks);
     };
     latest.current.selectAll = () => {
       // Every work matching the filter (QC-067), not just the pages loaded so far.
@@ -1679,11 +1704,11 @@ export function LibraryPage({
                         disabled={busy}
                         aria-keyshortcuts="Meta+Backspace"
                         onClick={() => {
-                          setConfirm({ kind: 'delete', works: selectedWorks });
+                          requestDelete(selectedWorks);
                         }}
                       >
                         <Icon name="trash" size={14} />
-                        {t('workActions.deleteItem')}
+                        {deleteLabel(selectedWorks)}
                       </ToolbarButton>
                       <span className="batch-bar__hint">{t('workActions.selectHint')}</span>
                       <ToolbarButton
@@ -2086,6 +2111,9 @@ export function LibraryPage({
               }}
             />
           )}
+          {deletions.map((d) => (
+            <DeletionToast key={d.key} deletion={d} onExpire={dropDeletion} />
+          ))}
           {confirm?.kind === 'delete' && (
             <DeleteDialog
               works={confirm.works}
@@ -2113,6 +2141,45 @@ export function LibraryPage({
       </SearchHighlight>
     </MembershipContext.Provider>
   );
+}
+
+interface Deletion {
+  key: number;
+  message: string;
+  undo: () => void;
+}
+
+/** The undo toast of one delete; it stays as long as other undo notices. */
+function DeletionToast({
+  deletion,
+  onExpire,
+}: {
+  deletion: Deletion;
+  onExpire: (key: number) => void;
+}) {
+  const { key, message, undo } = deletion;
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      onExpire(key);
+    }, UNDO_NOTICE_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [key, onExpire]);
+  useToast({
+    message,
+    tone: 'ok',
+    actions: [{ label: t('workActions.undo'), onClick: undo }],
+    onClose: () => {
+      onExpire(key);
+    },
+  });
+  return null;
+}
+
+/** 「刪除…」 only when something is still asked before it happens. */
+function deleteLabel(works: readonly LibraryWork[]): string {
+  return deleteNeedsConfirm(works) ? t('workActions.deleteItem') : t('workActions.deleteShort');
 }
 
 function isEditable(target: EventTarget | null): boolean {
