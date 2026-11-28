@@ -22,6 +22,8 @@ import {
 } from 'react';
 import { Chip } from './Chip.js';
 import { anchorOf, ContextMenu, type MenuAnchor, type MenuEntry } from './ContextMenu.js';
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
+import { nameMenu, useFirstItemFocus } from './ui-sdk-fixes.js';
 import {
   clickSelect,
   contextTargets,
@@ -2351,103 +2353,75 @@ function NewMenu({
   onOpenChange: (open: boolean) => void;
   onCreate: (type: WorkType) => void;
 }) {
-  const [at, setAt] = useState(0);
-  const root = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    setAt(0);
-    requestAnimationFrame(() => {
-      root.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    });
-    const onDown = (e: MouseEvent) => {
-      if (e.target instanceof Node && root.current?.contains(e.target) !== true)
-        onOpenChange(false);
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-    };
-  }, [open, onOpenChange]);
-  const focusAt = (i: number) => {
-    setAt(i);
-    root.current?.querySelectorAll<HTMLElement>('[role="menuitem"]')[i]?.focus();
-  };
   const pick = (i: number) => {
     const item = NEW_TYPES[i];
     if (item?.enabled === true) onCreate(item.type);
   };
+  const content = useFirstItemFocus(open);
+  const named = nameMenu(t('library.newMenu'));
+  // Keys, focus, typeahead and dismissal come from UI SDK's Menu (QC-124); 1–3 stay ours.
   return (
-    <div className="new-menu" ref={root}>
-      <button
-        ref={button}
-        type="button"
-        className="btn btn--primary"
-        aria-keyshortcuts="Meta+N"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        disabled={busy}
-        onClick={() => {
-          onOpenChange(!open);
+    <div className="new-menu">
+      <Menu
+        open={open}
+        modal={false}
+        onOpenChange={(next) => {
+          onOpenChange(next);
         }}
       >
-        <Icon name="plus" />
-        {t('library.new')}
-        <Icon name="chevronDown" size={14} />
-      </button>
-      {open && (
-        <ExitFade>
-          <div
-            className="pop new-menu__pop"
-            role="menu"
-            aria-label={t('library.newMenu')}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              if (e.key === 'Escape') {
-                e.preventDefault();
-                onOpenChange(false);
-                button.current?.focus();
-              } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault();
-                const n = NEW_TYPES.length;
-                focusAt((at + (e.key === 'ArrowDown' ? 1 : -1) + n) % n);
-              } else if (/^[1-3]$/.test(e.key)) {
+        <MenuTrigger className="btn btn--primary" aria-keyshortcuts="Meta+N" disabled={busy}>
+          <Icon name="plus" />
+          {t('library.new')}
+          <Icon name="chevronDown" size={14} />
+        </MenuTrigger>
+        {open && (
+          <ExitFade>
+            <MenuContent
+              ref={(el) => {
+                content.current = el;
+                named(el);
+              }}
+              className="pop new-menu__pop"
+              side="bottom"
+              align="end"
+              sideOffset={4}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || !/^[1-3]$/.test(e.key)) return;
                 e.preventDefault();
                 pick(Number(e.key) - 1);
-              }
-            }}
-          >
-            {NEW_TYPES.map((item, i) => (
-              <button
-                key={item.type}
-                type="button"
-                role="menuitem"
-                className="pop__item new-menu__item"
-                aria-disabled={!item.enabled}
-                tabIndex={i === at ? 0 : -1}
-                onFocus={() => {
-                  setAt(i);
-                }}
-                onClick={() => {
-                  pick(i);
-                }}
-              >
-                <Icon name={WORK_TYPE[item.type].icon} size={16} />
-                <span className="new-menu__text">
-                  <span>{WORK_TYPE[item.type].label}</span>
-                  <span className="new-menu__hint">{t(TYPE_HINT_KEY[item.type])}</span>
-                </span>
-                <kbd>{i + 1}</kbd>
-              </button>
-            ))}
-            <div className="pop__sep" />
-            <div className="pop__keys">
-              <span>{t('library.newKeysMove')}</span>
-              <span>{t('library.newKeysPick')}</span>
-            </div>
-          </div>
-        </ExitFade>
-      )}
+              }}
+            >
+              {NEW_TYPES.map((item, i) => (
+                <MenuItem
+                  key={item.type}
+                  value={item.type}
+                  label={WORK_TYPE[item.type].label}
+                  disabled={!item.enabled}
+                  // Enabled items said so before QC-124; UI SDK only marks disabled ones.
+                  {...(item.enabled ? { 'aria-disabled': false } : {})}
+                  className="pop__item new-menu__item"
+                  onSelect={(e) => {
+                    e.preventDefault();
+                    pick(i);
+                  }}
+                >
+                  <Icon name={WORK_TYPE[item.type].icon} size={16} />
+                  <span className="new-menu__text">
+                    <span>{WORK_TYPE[item.type].label}</span>
+                    <span className="new-menu__hint">{t(TYPE_HINT_KEY[item.type])}</span>
+                  </span>
+                  <kbd>{i + 1}</kbd>
+                </MenuItem>
+              ))}
+              <MenuSeparator className="pop__sep" />
+              <div className="pop__keys">
+                <span>{t('library.newKeysMove')}</span>
+                <span>{t('library.newKeysPick')}</span>
+              </div>
+            </MenuContent>
+          </ExitFade>
+        )}
+      </Menu>
     </div>
   );
 }

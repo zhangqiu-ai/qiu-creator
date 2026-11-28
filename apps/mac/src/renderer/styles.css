@@ -4233,10 +4233,6 @@ kbd {
   background: var(--qc-surface);
   box-shadow: var(--qc-shadow-dialog);
 }
-.insert-menu__pop {
-  top: 38px;
-  right: 0;
-}
 .pop__item {
   display: flex;
   align-items: center;
@@ -4254,6 +4250,7 @@ kbd {
 }
 .pop__item:hover,
 .pop__item:focus-visible,
+.pop__item[data-highlighted],
 .pop__item[aria-selected='true'] {
   background: var(--qc-accent-soft);
   outline: none;
@@ -4764,8 +4761,6 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 .tabbar__pop {
-  top: 34px;
-  right: 6px;
   width: 340px;
 }
 .tabbar__search {
@@ -4809,8 +4804,6 @@ kbd {
   position: relative;
 }
 .new-menu__pop {
-  top: 40px;
-  right: 0;
   width: 300px;
 }
 .new-menu__item {
@@ -6823,6 +6816,10 @@ kbd {
 .insert-menu__pop {
   transform-origin: top right;
 }
+/* UI SDK popups say where their trigger is, so they also grow from it when flipped (QC-124). */
+.pop[data-slot] {
+  transform-origin: var(--transform-origin, top left);
+}
 .pop.slash {
   transform-origin: bottom left;
   animation-name: qc-pop-in-up;
@@ -7212,8 +7209,6 @@ mark.hit {
   text-align: center;
 }
 .fmenu__pop {
-  top: 38px;
-  right: 0;
   min-width: 220px;
 }
 .fmenu__head {
@@ -7237,12 +7232,13 @@ mark.hit {
   text-align: left;
   cursor: pointer;
 }
-.fmenu__opt:hover:not(:disabled),
+.fmenu__opt:hover:not(:disabled, [data-disabled]),
 .fmenu__opt:focus-visible {
   background: var(--qc-accent-soft);
   outline: none;
 }
-.fmenu__opt:disabled {
+.fmenu__opt:disabled,
+.fmenu__opt[data-disabled] {
   color: var(--qc-ink3);
   opacity: 0.55;
   cursor: default;

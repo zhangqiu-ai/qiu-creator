@@ -1,0 +1,64 @@
+/**
+ * Where UI SDK 0.1.0-beta.19 differs from what the App did before QC-124, and
+ * what keeps the App's behaviour. Each fix is small and named, so it can go
+ * once UI SDK covers the case (check them when upgrading; docs/dependencies.md).
+ */
+import { useEffect, useRef, type RefObject } from 'react';
+
+const ENABLED_ITEM =
+  ':scope > [role^="menuitem"]:not([aria-disabled="true"]), :scope > [role="group"] > [role^="menuitem"]:not([aria-disabled="true"])';
+
+/**
+ * A menu opened by the App (a right-click it handles, ⌘N) rather than by its
+ * trigger takes no focus in UI SDK; ours start on their first item. Call it a
+ * frame after opening, once UI SDK has shown the popup.
+ */
+export function focusFirstItem(menu: HTMLElement | null): void {
+  menu?.querySelector<HTMLElement>(ENABLED_ITEM)?.focus();
+}
+
+/**
+ * Runs `focusFirstItem` a frame after `open` turns on, for menus the App opens itself.
+ * Returns a cleanup for an effect.
+ */
+export function focusFirstItemSoon(menu: { current: HTMLElement | null }): () => void {
+  const id = requestAnimationFrame(() => {
+    focusFirstItem(menu.current);
+  });
+  return () => {
+    cancelAnimationFrame(id);
+  };
+}
+
+/**
+ * A ref for a menu whose name is its own (「新建作品」), not its trigger's
+ * (「新建」): UI SDK always labels the popup by its trigger. Runs on every
+ * render, so it outlasts UI SDK writing the attribute again.
+ */
+export function nameMenu(label: string): (el: HTMLElement | null) => void {
+  return (el) => {
+    if (el === null) return;
+    el.removeAttribute('aria-labelledby');
+    el.setAttribute('aria-label', label);
+  };
+}
+
+/**
+ * A menu checkbox for a set where only some of the chosen works have the option
+ * (QC-062): UI SDK's checkbox item knows only on and off and writes
+ * `aria-checked` itself. A ref that runs on every render.
+ */
+export function mixedCheckbox(el: HTMLElement | null): void {
+  el?.setAttribute('aria-checked', 'mixed');
+}
+
+/**
+ * A menu the App's own state opens (a press on 新建 or 插入, ⌘N): UI SDK moves
+ * focus into it only for some ways of opening; ours always start on the first
+ * item. Put the returned ref on the menu's content.
+ */
+export function useFirstItemFocus(open: boolean): RefObject<HTMLDivElement | null> {
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => (open ? focusFirstItemSoon(ref) : undefined), [open]);
+  return ref;
+}

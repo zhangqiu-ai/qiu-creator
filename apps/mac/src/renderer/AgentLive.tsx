@@ -11,6 +11,7 @@ import {
 } from 'react';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import { createPortal } from 'react-dom';
+import { AnchoredPopover } from './AnchoredPopover.js';
 import {
   agentsName,
   ANIMATE_MAX,
@@ -288,28 +289,6 @@ function LivePopover({
   onClose: () => void;
 }) {
   const snap = useLive();
-  const box = useRef<HTMLDivElement>(null);
-  const rect = anchor.getBoundingClientRect();
-  const left = Math.min(rect.right + 8, window.innerWidth - 316);
-  const top = Math.max(8, Math.min(rect.top - 12, window.innerHeight - 240));
-  useEffect(() => {
-    box.current?.querySelector<HTMLElement>('button')?.focus();
-    const onDown = (e: PointerEvent) => {
-      if (box.current !== null && !box.current.contains(e.target as Node)) onClose();
-    };
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('pointerdown', onDown, true);
-    window.addEventListener('keydown', onKey, true);
-    return () => {
-      window.removeEventListener('pointerdown', onDown, true);
-      window.removeEventListener('keydown', onKey, true);
-    };
-  }, [onClose]);
   const rows = snap.agents
     .map((a) => ({
       agent: a.agent,
@@ -320,12 +299,14 @@ function LivePopover({
     }))
     .filter((a) => a.works.length > 0);
   return (
-    <div
-      ref={box}
+    <AnchoredPopover
+      anchor={anchor}
+      side="right"
+      sideOffset={8}
+      alignOffset={-12}
       className="lv-pop"
-      role="dialog"
-      aria-label={t('live.popTitle')}
-      style={{ left, top }}
+      label={t('live.popTitle')}
+      onClose={onClose}
       onClick={stop}
       onPointerDown={stop}
       onKeyDown={stop}
@@ -353,7 +334,7 @@ function LivePopover({
         {t('live.activityLink')}
         <Icon name="chevronRight" size={12} />
       </button>
-    </div>
+    </AnchoredPopover>
   );
 }
 

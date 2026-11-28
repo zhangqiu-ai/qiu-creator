@@ -11,6 +11,7 @@ import {
   type MouseEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { AnchoredPopover } from './AnchoredPopover.js';
 import { formatWhen } from './format.js';
 import { t } from './i18n.js';
 import { Icon } from './Icon.js';
@@ -236,33 +237,15 @@ function AssignPopover({
   onClose: () => void;
 }) {
   const ctx = useContext(MembershipContext);
-  const box = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
-  const rect = anchor.getBoundingClientRect();
-  const left = Math.max(8, Math.min(rect.left, window.innerWidth - 340));
-  const top = Math.min(rect.bottom + 6, window.innerHeight - 200);
 
+  // Only a scroll that moves the label closes it (the popover stays where it opened).
   useEffect(() => {
-    box.current?.querySelector<HTMLElement>('button')?.focus();
-    const onDown = (e: PointerEvent) => {
-      if (box.current !== null && !box.current.contains(e.target as Node)) onClose();
-    };
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('pointerdown', onDown, true);
-    window.addEventListener('keydown', onKey, true);
-    // Only a scroll that moves the label (the popover is fixed to where it was).
     const onScroll = (e: Event) => {
       if (e.target instanceof Node && e.target.contains(anchor)) onClose();
     };
     window.addEventListener('scroll', onScroll, true);
     return () => {
-      window.removeEventListener('pointerdown', onDown, true);
-      window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('scroll', onScroll, true);
     };
   }, [onClose, anchor]);
@@ -293,16 +276,17 @@ function AssignPopover({
   };
 
   return (
-    <div
-      ref={box}
+    <AnchoredPopover
+      anchor={anchor}
+      side="bottom"
+      sideOffset={6}
       className="as-pop"
-      role="dialog"
-      aria-label={
+      label={
         who === null
           ? t('agents.assignedByRule', { project: member.project_name })
           : t('agents.assignedBy', { who, project: member.project_name })
       }
-      style={{ left, top }}
+      onClose={onClose}
       // A portal still bubbles through the React tree: keep clicks from reaching the card.
       onClick={stop}
       onPointerDown={stop}
@@ -357,6 +341,6 @@ function AssignPopover({
           {t('agents.undoAssign')}
         </button>
       </div>
-    </div>
+    </AnchoredPopover>
   );
 }
