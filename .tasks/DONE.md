@@ -1,3 +1,11 @@
+## QC-119: Agent 只寫入、沒回報時不標「沒有回報」
+
+**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
+
+**Completed:** 2026-11-28（865fd06）
+
+依決策 2026-11-28：只靠操作推導的狀態，最後一次操作後顯示工作中 60 秒，之後回閒置，不再轉「可能已停止」；「可能已停止」只用在 Agent 自己回報 working 而 TTL 過了、之後沒有新操作的情況，10 分鐘回閒置。`agent_status_report` 描述與 MCP 伺服器說明提醒 Agent 做完回報 done。App 端 `agent-live.ts` 同步。DESIGN.md、architecture.md、contracts 註解已更新。合併後 lint、typecheck、e2e tsc 通過；apps/mac 537/0、mac-server 610/0、agent-sdk 57/0；子會話全套 e2e 兩種模式都是 0 failed。
+
 ## QC-118: 分組名稱原地雙擊改名、分組資訊好找好改
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend

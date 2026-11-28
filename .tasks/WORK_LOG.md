@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-28 · QC-119 合併
+
+- 合併 QC-119（只有操作的 Agent 狀態不轉「可能已停止」，qc-backend，865fd06）。合併後 lint、typecheck、e2e tsc 通過，apps/mac 537、mac-server 610、agent-sdk 57 全過。
+
 ## 2026-11-28 · QC-118 合併
 
 - 合併 QC-118（分組雙擊改名、右鍵選單，qc-bugfix，43e5121）。與 QC-117 合併後 lint、typecheck、e2e tsc 通過，apps/mac 535/0/535。

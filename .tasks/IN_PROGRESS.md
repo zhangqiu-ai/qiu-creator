@@ -1,11 +1,3 @@
-## QC-119: Agent 只寫入、沒回報時不標「沒有回報」
-
-**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
-
-使用者 2026-11-28 回報：Gemini 直接修改 2 件作品（轉簡體）後已完成，卡片卻顯示虛線框和「2／3 分鐘沒有回報」。原因：`services/mac-server/src/agents/agent-activity.ts` 的 `evaluate()` 把操作推導的狀態在 2 分鐘後轉 `stale`，Agent 沒呼叫 `agent_status_report` 回報 done。使用者選了推薦方案，見[決策記錄](docs/decisions.md) 2026-11-28：只靠操作推導的狀態約 1 分鐘後回到閒置；`stale` 只用在 Agent 自己回報過 working、TTL 過了又沒有下文；`agent_status_report` 描述與 MCP 伺服器說明提醒做完回報 done。同時檢查 `apps/mac/src/renderer/agent-live.ts` 非 server 來源的同一條規則，以及 DESIGN.md 第 107–109 行與文案。
-
-**Started:** 2026-11-28
-
 ## QC-033: Mac 生產可用實機驗收
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3
