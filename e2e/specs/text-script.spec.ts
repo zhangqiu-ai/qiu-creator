@@ -89,7 +89,7 @@ test('作品文字字體：全域設定與項目覆寫', async ({ desktop }) => 
     const group = dialog.getByRole('radiogroup', { name: '作品文字字體' });
     await expect(group.getByRole('radio', { name: '跟隨全域（繁體）' })).toBeChecked();
     await expect(dialog).toContainText(NOTE);
-    await group.getByRole('radio', { name: '簡體' }).click();
+    await group.getByRole('radio', { name: '簡體', exact: true }).click();
     await shot(page, '3-project-hans');
     // Nothing is written before 儲存.
     expect((await c.projects.get(kyoto.id)).text_script ?? null).toBeNull();
@@ -99,7 +99,9 @@ test('作品文字字體：全域設定與項目覆寫', async ({ desktop }) => 
 
     dialog = await open();
     await expect(
-      dialog.getByRole('radiogroup', { name: '作品文字字體' }).getByRole('radio', { name: '簡體' }),
+      dialog
+        .getByRole('radiogroup', { name: '作品文字字體' })
+        .getByRole('radio', { name: '簡體', exact: true }),
     ).toBeChecked();
     await dialog
       .getByRole('radiogroup', { name: '作品文字字體' })
@@ -117,7 +119,9 @@ test('作品文字字體：全域設定與項目覆寫', async ({ desktop }) => 
     await page.reload();
     dialog = await open();
     await expect(
-      dialog.getByRole('radiogroup', { name: '作品文字字體' }).getByRole('radio', { name: '繁體' }),
+      dialog
+        .getByRole('radiogroup', { name: '作品文字字體' })
+        .getByRole('radio', { name: '繁體', exact: true }),
     ).toBeChecked();
     await dialog.getByRole('textbox', { name: '描述' }).fill('京都七日行');
     await dialog.getByRole('button', { name: '儲存' }).click();
