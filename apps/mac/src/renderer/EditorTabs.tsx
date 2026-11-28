@@ -10,22 +10,18 @@ import {
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
-  type PointerEventHandler,
 } from 'react';
-import {
-  closestCenter,
-  DndContext,
-  DragOverlay,
-  type DragEndEvent,
-  type DragOverEvent,
-  type DragStartEvent,
-  type Modifier,
-} from '@dnd-kit/core';
-import { horizontalListSortingStrategy, SortableContext, useSortable } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
 import { motion } from 'motion/react';
 import type { TabCommand } from '../shared/bridge.js';
-import { dropAnimationFor, sortTransition, useDragSensors, type Landing } from './dnd-motion.js';
+import { dropAnimationFor, sortTransition, type Landing } from './dnd-motion.js';
+import {
+  DragArea,
+  DragOverlay,
+  SortableList,
+  translateCss,
+  useSortable,
+  type DragEvent,
+} from './drag.js';
 import { springOf, tween, ExitFade, hasOpenLayer } from './motion.js';
 import { moves, useMotionMode } from './motion-mode.js';
 import { anchorOf, ContextMenu, type MenuAnchor } from './ContextMenu.js';
@@ -55,8 +51,6 @@ import type { Draft } from './work-session.js';
 import type { Tab, TabsModel, TabStatusPatch, TabView } from './tabs.js';
 
 /** Tabs only slide sideways while dragged. */
-const alongTheBar: Modifier = ({ transform }) => ({ ...transform, y: 0 });
-
 type Notice =
   | { kind: 'closed'; title: string }
   | { kind: 'already'; title: string }
@@ -741,25 +735,24 @@ function TabBar({
   // Drag to reorder (QC-065, DESIGN.md 動效 · 編輯分頁): dnd-kit sortable along the bar;
   // the other tabs move aside (`base`), the dropped tab settles, Esc puts it back.
   const mode = useMotionMode();
-  const sensors = useDragSensors();
   const [dragId, setDragId] = useState<string | null>(null);
   const [landing, setLanding] = useState<Landing>('cancel');
   const dragTab = dragId === null ? null : (tabs.find((tab) => tab.id === dragId) ?? null);
-  const onDragStart = (e: DragStartEvent) => {
-    setDragId(String(e.active.id));
+  const onDragStart = (e: DragEvent) => {
+    setDragId(e.active.id);
     setLanding('cancel');
   };
-  const onDragOver = (e: DragOverEvent) => {
+  const onDragOver = (e: DragEvent) => {
     setLanding(e.over === null || e.over.id === e.active.id ? 'cancel' : 'sort');
   };
-  const onDragEnd = (e: DragEndEvent) => {
+  const onDragEnd = (e: DragEvent) => {
     setDragId(null);
     if (e.over === null) return;
     const from = tabs.findIndex((tab) => tab.id === e.active.id);
     const to = tabs.findIndex((tab) => tab.id === e.over?.id);
     if (from < 0 || to < 0 || from === to) return;
     // TabsModel.move puts the tab before the one at the index it is given.
-    model.move(String(e.active.id), to > from ? to + 1 : to);
+    model.move(e.active.id, to > from ? to + 1 : to);
   };
   // Tabs there when the bar first showed appear as they are; later ones fade in.
   const [firstIds] = useState(() => new Set(tabs.map((tab) => tab.id)));
@@ -800,10 +793,9 @@ function TabBar({
         onScroll={measure}
         onKeyDown={onKeyDown}
       >
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          modifiers={[alongTheBar]}
+        <DragArea
+          lockY
+          restoreFocus={false}
           onDragStart={onDragStart}
           onDragOver={onDragOver}
           onDragEnd={onDragEnd}
@@ -811,12 +803,8 @@ function TabBar({
             setDragId(null);
             setLanding('cancel');
           }}
-          accessibility={{ restoreFocus: false }}
         >
-          <SortableContext
-            items={tabs.map((tab) => tab.id)}
-            strategy={horizontalListSortingStrategy}
-          >
+          <SortableList items={tabs.map((tab) => tab.id)} strategy="horizontal">
             {tabs.map((tab, i) => (
               // Opening or closing a tab: the others slide into place (`snappy`); a new tab fades in.
               // Only the count drives this, so a drag's new order is not animated twice.
@@ -858,8 +846,8 @@ function TabBar({
                 />
               </motion.div>
             ))}
-          </SortableContext>
-          <DragOverlay dropAnimation={dropAnimationFor(landing, mode)} modifiers={[alongTheBar]}>
+          </SortableList>
+          <DragOverlay dropAnimation={dropAnimationFor(landing, mode)}>
             {dragTab === null ? null : (
               <div className="drag-ghost drag-ghost--tab">
                 <Icon name={WORK_TYPE[dragTab.kind].icon} size={14} />
@@ -867,7 +855,7 @@ function TabBar({
               </div>
             )}
           </DragOverlay>
-        </DndContext>
+        </DragArea>
       </div>
       {menu !== null && menuTab !== null && (
         <ContextMenu
@@ -988,10 +976,10 @@ function TabItem({
       ref={setRefs}
       id={`tab-${tab.id}`}
       style={{
-        transform: CSS.Translate.toString(sortable.transform),
+        transform: translateCss(sortable.transform),
         transition: sortable.transition,
       }}
-      onPointerDown={sortable.listeners?.['onPointerDown'] as PointerEventHandler<HTMLDivElement>}
+      onPointerDown={sortable.listeners.onPointerDown}
       className={[
         'tab',
         active ? 'tab--active' : '',

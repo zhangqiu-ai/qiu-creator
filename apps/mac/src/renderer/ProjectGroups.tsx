@@ -1,11 +1,10 @@
-import { useDndMonitor, useDraggable, useDroppable, type DragMoveEvent } from '@dnd-kit/core';
-import { getEventCoordinates } from '@dnd-kit/utilities';
+import { useDragMonitor, useDraggable, useDroppable, type DragEvent } from './drag.js';
 import {
   PROJECT_GROUP_NAME_MAX_CHARS,
   type ProjectGroup,
   type WorkListItem,
 } from '@qiu-creator/contracts';
-import { useEffect, useRef, useState, type PointerEventHandler, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { anchorOf, type MenuEntry } from './ContextMenu.js';
 import { Dialog } from './Dialog.js';
 import { t } from './i18n.js';
@@ -141,7 +140,7 @@ export function useGroupDrop({
   };
   useEffect(() => stopExpand, []);
 
-  const follow = (e: DragMoveEvent) => {
+  const follow = (e: DragEvent) => {
     const {
       groups: list,
       sections: secs,
@@ -202,9 +201,8 @@ export function useGroupDrop({
     if (group?.ordered === true && section !== undefined && el !== null && !shut.has(key)) {
       const items = [...el.querySelectorAll('[data-group-item]')];
       const boxes = items.map(boxOf);
-      const start = getEventCoordinates(e.activatorEvent);
-      if (start !== null && boxes.length > 0) {
-        const pointer = { x: start.x + e.delta.x, y: start.y + e.delta.y };
+      if (boxes.length > 0) {
+        const pointer = e.pointer;
         const index = insertionIndex(pointer, boxes, how);
         const shownIds = items.map((i) => i.getAttribute('data-group-item') ?? '');
         position = positionAt(shownIds, index, ids);
@@ -246,7 +244,7 @@ export function useGroupDrop({
     });
   };
 
-  useDndMonitor({
+  useDragMonitor({
     onDragMove: follow,
     onDragOver: follow,
     onDragEnd: (e) => {
@@ -410,7 +408,7 @@ export function GroupHeader({
     <div
       ref={setNodeRef}
       className={isDragging ? 'pgroup__head is-dragging' : 'pgroup__head'}
-      onPointerDown={listeners?.['onPointerDown'] as PointerEventHandler<HTMLDivElement>}
+      onPointerDown={listeners.onPointerDown}
       title={group === null || !draggable ? undefined : t('groups.reorderHint')}
       onContextMenu={(e) => {
         if (group === null) return;

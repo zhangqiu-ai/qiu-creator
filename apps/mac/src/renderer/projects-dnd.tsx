@@ -1,19 +1,3 @@
-import {
-  closestCenter,
-  DndContext,
-  DragOverlay,
-  MeasuringStrategy,
-  pointerWithin,
-  useDraggable,
-  type Announcements,
-  type Modifier,
-  type CollisionDetection,
-  type DragEndEvent,
-  type DragOverEvent,
-  type DragStartEvent,
-} from '@dnd-kit/core';
-import { arrayMove } from '@dnd-kit/sortable';
-import { getEventCoordinates, type Transform } from '@dnd-kit/utilities';
 import type { Project, ProjectGroup } from '@qiu-creator/contracts';
 import {
   createContext,
@@ -22,17 +6,29 @@ import {
   useRef,
   useState,
   type ButtonHTMLAttributes,
-  type PointerEventHandler,
   type ReactNode,
 } from 'react';
-import { dropAnimationFor, useDragSensors, type Landing } from './dnd-motion.js';
+import { dropAnimationFor, type Landing } from './dnd-motion.js';
+import {
+  arrayMove,
+  closestCenter,
+  DragArea,
+  DragOverlay,
+  pointerWithin,
+  useDraggable,
+  type Announcements,
+  type Collision,
+  type DragEvent,
+  type Rect,
+  type Transform,
+} from './drag.js';
 import { t } from './i18n.js';
 import { useMotionMode } from './motion-mode.js';
 import { addToProject, useNotice, type Member } from './project-actions.js';
 import { projectColor, type ProjectsStore } from './projects-store.js';
 
 /**
- * Dragging in 作品庫 with dnd-kit (QC-062, motion per DESIGN.md 動效 · 拖放):
+ * Dragging in 作品庫 (QC-062, motion per DESIGN.md 動效 · 拖放; UI SDK's drag since QC-124):
  * works dragged from a card or list row onto a sidebar project are added to
  * it (never moved; 未分類 takes no drops), and project rows are dragged to a
  * new place. One context wraps the sidebar and the page so both can meet.
@@ -133,27 +129,32 @@ export function besidePointerAt(
   };
 }
 
-export const besidePointer: Modifier = ({ activatorEvent, draggingNodeRect, transform }) => {
-  if (draggingNodeRect === null || activatorEvent === null) return transform;
-  const at = getEventCoordinates(activatorEvent);
-  return at === null ? transform : besidePointerAt(at, draggingNodeRect, transform);
-};
+/** The works copy's place: beside the pointer, not at the grabbed card's corner. */
+const besidePointer = ({
+  origin,
+  start,
+  transform,
+}: {
+  origin: { x: number; y: number };
+  start: Rect;
+  transform: Transform;
+}): Transform => besidePointerAt(origin, start, transform);
 
 /**
  * Rows under the pointer for works (a precise drop); the nearest project row
  * while sorting projects, and the nearest named group while sorting groups.
  */
-const collision: CollisionDetection = (args) => {
+const collision: Collision = (args) => {
   const data: unknown = args.active.data.current;
   if (!isDragData(data) || data.type === 'works') return pointerWithin(args);
-  const droppableContainers = args.droppableContainers.filter((c) => {
+  const targets = args.targets.filter((c) => {
     const target: unknown = c.data.current;
     if (data.type === 'project') return isDragData(target) && target.type === 'project';
     return (
       isGroupTarget(target) && target.groupId !== null && target.projectId === data.group.project_id
     );
   });
-  return closestCenter({ ...args, droppableContainers });
+  return closestCenter({ ...args, targets });
 };
 
 function describe(data: unknown): string {
@@ -191,24 +192,21 @@ export function ProjectsDnd({
   children: ReactNode;
 }) {
   const mode = useMotionMode();
-  const sensors = useDragSensors();
   const notify = useNotice();
   const [active, setActive] = useState<DragData | null>(null);
   const [landing, setLanding] = useState<Landing>('cancel');
   /** QC-114: a project page's groups own this drop (label and landing). */
   const [hint, setHint] = useState<DragHint | null>(null);
 
-  const onStart = (e: DragStartEvent) => {
+  const onStart = (e: DragEvent) => {
     const data: unknown = e.active.data.current;
     setActive(isDragData(data) ? data : null);
     setLanding('cancel');
     setHint(null);
   };
   /** The row a works drop is over, so the copy can fly into it. */
-  const overRect = useRef<{ left: number; top: number; width: number; height: number } | null>(
-    null,
-  );
-  const onOver = (e: DragOverEvent) => {
+  const overRect = useRef<Rect | null>(null);
+  const onOver = (e: DragEvent) => {
     overRect.current = e.over?.rect ?? null;
     const action = dropAction(
       e.active.data.current,
@@ -217,7 +215,7 @@ export function ProjectsDnd({
     );
     setLanding(action === null ? 'cancel' : action.kind === 'add' ? 'into' : 'sort');
   };
-  const onEnd = (e: DragEndEvent) => {
+  const onEnd = (e: DragEvent) => {
     setActive(null);
     setHint(null);
     if (store === null) return;
@@ -238,11 +236,9 @@ export function ProjectsDnd({
   );
 
   return (
-    <DndContext
-      sensors={sensors}
-      collisionDetection={collision}
-      // A collapsed group opens under a drag (QC-114): targets are measured as the page changes.
-      measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
+    <DragArea
+      collision={collision}
+      announcements={announcements}
       onDragStart={onStart}
       onDragOver={onOver}
       onDragEnd={onEnd}
@@ -251,15 +247,11 @@ export function ProjectsDnd({
         setLanding('cancel');
         setHint(null);
       }}
-      accessibility={{
-        restoreFocus: true,
-        announcements,
-      }}
     >
       <DragHintContext.Provider value={setHintStable}>{children}</DragHintContext.Provider>
       <DragOverlay
         dropAnimation={dropAnimationFor(hint?.landing ?? landing, mode, () => overRect.current)}
-        modifiers={active?.type === 'works' ? [besidePointer] : []}
+        modifier={active?.type === 'works' ? besidePointer : undefined}
       >
         {active?.type === 'works' ? (
           <div className="drag-stack">
@@ -282,7 +274,7 @@ export function ProjectsDnd({
           </div>
         ) : null}
       </DragOverlay>
-    </DndContext>
+    </DragArea>
   );
 }
 
@@ -314,7 +306,7 @@ export function DragWorksButton({
       ref={setNodeRef}
       className={isDragging ? `${className ?? ''} is-dragging`.trim() : className}
       // Pointer only: Space and ↩ keep opening the work; 項目 ▸ is the keyboard route.
-      onPointerDown={listeners?.['onPointerDown'] as PointerEventHandler<HTMLButtonElement>}
+      onPointerDown={listeners.onPointerDown}
     >
       {children}
     </button>

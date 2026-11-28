@@ -1,6 +1,4 @@
 import type { Project } from '@qiu-creator/contracts';
-import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
 import {
   useId,
   useState,
@@ -15,6 +13,7 @@ import { Icon } from './Icon.js';
 import { LivePill, useLive } from './AgentLive.js';
 import { renameProject, useNotice } from './project-actions.js';
 import { sortTransition } from './dnd-motion.js';
+import { SortableList, translateCss, useSortable } from './drag.js';
 import type { DragData } from './projects-dnd.js';
 import { useMotionMode } from './motion-mode.js';
 import { ExitFade } from './motion.js';
@@ -407,14 +406,14 @@ export function SidebarProjects({
 
         {(open || rail) && (
           <div className="sb-proj__list">
-            <SortableContext items={live.map((p) => p.id)} strategy={verticalListSortingStrategy}>
+            <SortableList items={live.map((p) => p.id)} strategy="vertical">
               {live.map((p) => (
                 // A new project's row comes in; a deleted or archived one fades away.
                 <ExitFade key={p.id}>
                   <SortableRow project={p}>{(dnd) => row(p, dnd)}</SortableRow>
                 </ExitFade>
               ))}
-            </SortableContext>
+            </SortableList>
             {creating && !rail && (
               <div className="sb__nav sb-proj__row sb-proj__row--edit">
                 <span
@@ -513,9 +512,7 @@ interface RowDnd {
   insert: 'before' | 'after' | null;
 }
 
-const NO_HANDLER = (): void => undefined;
-
-/** A live project row: drag it to a new place, or drop works on it (dnd-kit). */
+/** A live project row: drag it to a new place, or drop works on it (drag.tsx, QC-124). */
 function SortableRow({
   project,
   children,
@@ -540,10 +537,8 @@ function SortableRow({
       : null;
   return children({
     ref: setNodeRef,
-    onPointerDown:
-      (listeners?.['onPointerDown'] as PointerEventHandler<HTMLButtonElement> | undefined) ??
-      NO_HANDLER,
-    style: { transform: CSS.Translate.toString(transform), transition },
+    onPointerDown: listeners.onPointerDown,
+    style: { transform: translateCss(transform), transition },
     dragging: isDragging,
     dropping: isOver && kind === 'works',
     insert,

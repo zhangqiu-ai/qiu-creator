@@ -1,19 +1,3 @@
-import {
-  closestCenter,
-  DndContext,
-  KeyboardSensor,
-  useSensor,
-  type Announcements,
-  type DragEndEvent,
-} from '@dnd-kit/core';
-import {
-  arrayMove,
-  horizontalListSortingStrategy,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-} from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
 import type { Platform } from '@qiu-creator/contracts';
 import { PLATFORM_UI, type PlatformUi, type PlatformUiRow } from '@qiu-creator/platform-preview';
 import {
@@ -25,11 +9,12 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { sortTransition, useDragSensors } from '../dnd-motion.js';
+import { createParts } from '@ui-sdk/react/primitive';
+import { imageStrip } from './image-strip.js';
 import { t } from '../i18n.js';
 import { Icon } from '../Icon.js';
-import { currentMotionMode, useMotionMode } from '../motion-mode.js';
-import type { PhoneActions, PhoneBlock, PhoneImage, PhoneModel, Screen } from './phone-model.js';
+import { currentMotionMode } from '../motion-mode.js';
+import type { PhoneActions, PhoneBlock, PhoneModel, Screen } from './phone-model.js';
 import './phone.css';
 
 /*
@@ -309,38 +294,8 @@ function TitleField({
   );
 }
 
-function SortableThumb({
-  image,
-  index,
-  square,
-}: {
-  image: PhoneImage;
-  index: number;
-  square: boolean;
-}) {
-  const mode = useMotionMode();
-  const { setNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({
-    id: image.id,
-    transition: sortTransition(mode),
-  });
-  return (
-    <span
-      ref={setNodeRef}
-      className={`ph-thumb${square ? ' ph-thumb--sq' : ''}${isDragging ? ' ph-thumb--drag' : ''}`}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
-      {...attributes}
-      {...listeners}
-      aria-label={index === 0 ? t('phone.coverImage') : t('phone.imageN', { index: index + 1 })}
-    >
-      <img src={image.url} alt="" draggable={false} />
-      {index === 0 ? (
-        <span className="ph-thumb__cv">{t('phone.coverBadge')}</span>
-      ) : (
-        <span className="ph-thumb__no">{index + 1}</span>
-      )}
-    </span>
-  );
-}
+/** The strip's parts (QC-124): sorting by pointer and keyboard is UI SDK's createReorder. */
+const { Root: StripRoot, Thumb } = createParts(imageStrip, { root: 'div', thumb: 'span' });
 
 function ImageStrip({
   model,
@@ -354,31 +309,7 @@ function ImageStrip({
   const images = model.images.value;
   const square = model.platform === 'wechat_channels';
   const ids = useMemo(() => images.map((i) => i.id), [images]);
-  const pointer = useDragSensors();
-  const keyboard = useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates });
-  const sensors = useMemo(() => [...pointer, keyboard], [pointer, keyboard]);
-  const position = (id: string | number) => ids.indexOf(String(id)) + 1;
-
-  const announcements: Announcements = {
-    onDragStart: ({ active }) => t('phone.dndPicked', { position: position(active.id) }),
-    onDragOver: ({ active, over }) =>
-      t('phone.dndPosition', {
-        position: position(over?.id ?? active.id),
-        total: ids.length,
-      }),
-    onDragEnd: ({ active, over }) =>
-      t('phone.dndDropped', { position: position(over?.id ?? active.id) }),
-    onDragCancel: () => t('phone.dndCancelled'),
-  };
-
-  const onDragEnd = (e: DragEndEvent) => {
-    if (e.over === null || e.over.id === e.active.id) return;
-    const from = ids.indexOf(String(e.active.id));
-    const to = ids.indexOf(String(e.over.id));
-    if (from < 0 || to < 0) return;
-    actions.reorderImages(arrayMove(ids, from, to));
-  };
-
+  const byId = useMemo(() => new Map(images.map((i) => [i.id, i])), [images]);
   const hint =
     model.images.limit === null
       ? t('phone.imagesHintNoLimit', { count: images.length })
@@ -393,24 +324,48 @@ function ImageStrip({
           </span>
         </div>
       ) : (
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          accessibility={{
-            restoreFocus: true,
-            announcements,
-            screenReaderInstructions: { draggable: t('phone.dndInstructions') },
+        <StripRoot
+          className="ph-strip"
+          aria-label={t('phone.imagesLabel')}
+          value={ids}
+          onValueChange={(next) => {
+            actions.reorderImages(next);
           }}
-          onDragEnd={onDragEnd}
+          message={(m) =>
+            m.type === 'grab'
+              ? t('phone.dndPicked', { position: m.position })
+              : m.type === 'move'
+                ? t('phone.dndPosition', { position: m.position, total: m.total })
+                : m.type === 'drop'
+                  ? t('phone.dndDropped', { position: m.position })
+                  : t('phone.dndCancelled')
+          }
         >
-          <SortableContext items={ids} strategy={horizontalListSortingStrategy}>
-            <div className="ph-strip" role="list" aria-label={t('phone.imagesLabel')}>
-              {images.map((image, i) => (
-                <SortableThumb key={image.id} image={image} index={i} square={square} />
-              ))}
-            </div>
-          </SortableContext>
-        </DndContext>
+          {(state) =>
+            state.order.map((id) => {
+              const image = byId.get(id);
+              if (image === undefined) return null;
+              const index = ids.indexOf(id);
+              return (
+                <Thumb
+                  key={id}
+                  value={id}
+                  className={`ph-thumb${square ? ' ph-thumb--sq' : ''}`}
+                  aria-label={
+                    index === 0 ? t('phone.coverImage') : t('phone.imageN', { index: index + 1 })
+                  }
+                >
+                  <img src={image.url} alt="" draggable={false} />
+                  {index === 0 ? (
+                    <span className="ph-thumb__cv">{t('phone.coverBadge')}</span>
+                  ) : (
+                    <span className="ph-thumb__no">{index + 1}</span>
+                  )}
+                </Thumb>
+              );
+            })
+          }
+        </StripRoot>
       )}
       <div className="ph-meta ph-meta--images">
         <span className={isOver(images.length, model.images.limit) ? 'ph-count--over' : ''}>
