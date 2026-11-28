@@ -35,13 +35,18 @@ import type { ChangeFeed } from '../events/change-feed.js';
  * 2. an operation in the last 60 s → working;
  * 3. a failed import → error;
  * 4. a pending proposal → needs_attention;
- * 5. the last operation or working report less than 2 min ago → working;
- * 6. less than 10 min ago → stale;
- * 7. idle.
+ * 5. a working report whose TTL ran out, with no operation since it ran
+ *    out → stale, until 10 min after the last operation or report (and at
+ *    least 8 min after the TTL ran out, for long TTLs);
+ * 6. idle.
+ * Operations alone never make an entry stale (decisions 2026-11-28, QC-119):
+ * an agent that only writes and never reports shows working for 60 s after
+ * its last operation, then idle. 「可能已停止」 is only for an agent that said
+ * it was working and then went silent. An operation after the TTL ran out
+ * means the agent is still alive but no longer reporting, so it counts as
+ * operation-only again.
  * A done, needs_attention or error report ends the work before it: older
- * operations no longer count towards working or stale. A working report
- * that lapses is measured from when it was made, so a crashed agent goes
- * stale (or idle) as soon as its TTL ends.
+ * operations no longer count towards working or stale.
  */
 
 export const WORKING_WINDOW_MS = AGENT_WORKING_WINDOW_SECONDS * 1000;
@@ -294,25 +299,21 @@ export class AgentActivityService {
         expiresAt: null,
       };
     }
-    const workingReport = r !== null && r.state === 'working' && r.at > entry.settledAt ? r.at : 0;
-    const signal = Math.max(op ?? 0, workingReport);
-    if (signal > 0 && now - signal < STALE_AFTER_MS) {
-      return {
-        state: 'working',
-        reason: op !== null && op >= workingReport ? 'operation' : 'report',
-        step: null,
-        lastActiveAt,
-        expiresAt: signal + STALE_AFTER_MS,
-      };
-    }
-    if (signal > 0 && now - signal < IDLE_AFTER_MS) {
-      return {
-        state: 'stale',
-        reason: 'none',
-        step: null,
-        lastActiveAt,
-        expiresAt: signal + IDLE_AFTER_MS,
-      };
+    // Rule 5: the agent said it was working, its TTL ran out, and nothing came since.
+    if (
+      r !== null &&
+      r.state === 'working' &&
+      r.at > entry.settledAt &&
+      now >= r.until &&
+      (op === null || op < r.until)
+    ) {
+      const idleAt = Math.max(
+        Math.max(op ?? 0, r.at) + IDLE_AFTER_MS,
+        r.until + IDLE_AFTER_MS - STALE_AFTER_MS,
+      );
+      if (now < idleAt) {
+        return { state: 'stale', reason: 'none', step: null, lastActiveAt, expiresAt: idleAt };
+      }
     }
     return { state: 'idle', reason: 'none', step: null, lastActiveAt, expiresAt: null };
   }

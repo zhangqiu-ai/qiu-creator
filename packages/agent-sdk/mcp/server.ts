@@ -103,6 +103,7 @@ export function createCreatorHubMcpServer(options: CreatorHubMcpOptions): McpSer
         'Call server_status first to see which tools this token may use.',
         'Edits need the base_revision you read; on 409 read again, merge, and retry with details.current_revision. Create and import calls take an idempotency_key: reuse it only to retry the same request.',
         'To change the text of a work (its Markdown or description), use work_propose_edit: the user accepts or discards each change. Only tokens the user allowed to edit text directly may use work_update_body.',
+        'When you work on works, call agent_status_report with "working" when you start and "done" with a one-line result when you finish, so the user sees on the card that you are done.',
         textScriptInstruction(options.textScript),
         USER_DATA_NOTE,
       ].join(' '),

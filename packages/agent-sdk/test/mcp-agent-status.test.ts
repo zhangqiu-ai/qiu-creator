@@ -102,6 +102,15 @@ describe('MCP over stdio: agent_status_report (QC-096)', () => {
     expect(after.counts.all).toEqual({ agents: 1, works: 1 });
   });
 
+  it('tells agents to report done with a one-line result when they finish (QC-119)', async () => {
+    const agent = server.tokens.create({ name: 'Gemini', scopes: ['read', 'write'] });
+    const c = await stdio(agent.secret);
+    expect(c.getInstructions()).toContain('"done" with a one-line result when you finish');
+    const def = (await c.listTools()).tools.find((t) => t.name === 'agent_status_report');
+    expect(def?.description).toContain('Always report "done" with a one-line result');
+    expect(def?.description).toContain('possibly stopped');
+  });
+
   it('refuses read-only tokens, works outside the token, and missing works', async () => {
     const work = await owner.works.create({ title: '限定' });
     const reader = server.tokens.create({ name: 'reader', scopes: ['read'] });

@@ -10,7 +10,15 @@ import { IdSchema, TimestampSchema } from './entities.js';
  * pending proposals (needs_attention), which come from the database.
  */
 
-/** Thresholds (seconds). The client never recomputes them; `expires_at` says when a state lapses. */
+/**
+ * Thresholds (seconds). The client never recomputes them; `expires_at` says
+ * when a state lapses.
+ * - working window: how long an operation alone shows working (then idle,
+ *   never stale: decisions 2026-11-28, QC-119);
+ * - stale after: the default report TTL; a lapsed working report stays
+ *   stale at least idle − stale after its TTL ran out;
+ * - idle after: stale turns idle this long after the last operation or report.
+ */
 export const AGENT_WORKING_WINDOW_SECONDS = 60;
 export const AGENT_STALE_AFTER_SECONDS = 120;
 export const AGENT_IDLE_AFTER_SECONDS = 600;
@@ -25,15 +33,16 @@ export const AGENT_STATUS_WORKS_MAX = 50;
 export const AGENT_ACTIVITY_QUERY_WORKS_MAX = 200;
 
 /**
- * - `working`: an operation in the last 60 s, a valid `working` report, or
- *   (no report) the last operation less than 2 min ago.
+ * - `working`: a valid `working` report, or an operation in the last 60 s.
+ *   Operations alone (no report) go back to idle 60 s after the last one.
  * - `done`: reported done; shown for 8 s.
  * - `needs_attention`: a proposal of this agent on the work waits for the user,
  *   or the agent reported it.
  * - `error`: an import the agent started for the work failed (until it is
  *   retried or succeeds), or the agent reported it.
- * - `stale`: no operation or valid report for 2–10 min after working
- *   (「可能已停止」).
+ * - `stale`: the agent reported `working`, the report's TTL ran out, and no
+ *   operation or report came since (「可能已停止」); idle 10 min after the
+ *   last operation or report. Never from operations alone (QC-119).
  * - `idle`: nothing to show. Only appears in events (the entry went away);
  *   lists leave idle entries out.
  */
@@ -61,7 +70,7 @@ export const AgentActivityReasonSchema = z.enum([
   'proposal_pending',
   /** A failed import. */
   'job_failed',
-  /** Nothing recent (stale or idle). */
+  /** Nothing recent: stale (a lapsed working report) or idle. */
   'none',
 ]);
 export type AgentActivityReason = z.infer<typeof AgentActivityReasonSchema>;
@@ -146,7 +155,9 @@ export type AgentActivityResponse = z.infer<typeof AgentActivityResponseSchema>;
  * with `import`, `write` or `propose` reports its state on works it may
  * touch. `step` is cleaned server-side (control characters, links and
  * markup removed, cut to 24 characters). `done` shows for 8 s; other states
- * last `ttl_seconds` (default 120, at most 900) unless reported again.
+ * last `ttl_seconds` (default 120, at most 900) unless reported again. A
+ * `working` report that runs out with nothing after it turns stale; agents
+ * should report `done` with a one-line result when they finish.
  */
 export const AgentStatusReportRequestSchema = z.object({
   work_ids: z.array(IdSchema).min(1).max(AGENT_STATUS_WORKS_MAX),
