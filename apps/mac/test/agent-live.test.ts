@@ -9,6 +9,7 @@ import {
   liveView,
   snapshotOf,
   STALE_AFTER_MS,
+  WORKING_WINDOW_MS,
   type WorkLiveRecord,
 } from '../src/renderer/agent-live.js';
 
@@ -28,11 +29,36 @@ const rec = (over: Partial<WorkLiveRecord> & { work_id: string }): WorkLiveRecor
 });
 
 describe('a work’s live state over time', () => {
-  it('working turns 「可能已停止」 after 2 minutes and idle after 10', () => {
+  it('a reported working turns 「可能已停止」 after 2 minutes and idle after 10', () => {
+    const r = (ms: number) => rec({ work_id: 'w', reported: true, updated_at: ago(ms) });
+    expect(liveView(r(5_000), NOW)?.state).toBe('working');
+    expect(liveView(r(WORKING_WINDOW_MS + 1), NOW)?.state).toBe('working');
+    expect(liveView(r(STALE_AFTER_MS + 61_000), NOW)).toMatchObject({
+      state: 'stale',
+      silentMinutes: 3,
+    });
+    expect(liveView(r(IDLE_AFTER_MS), NOW)).toBeNull();
+  });
+
+  it('working from operations alone is idle after 1 minute, never 「可能已停止」 (QC-119)', () => {
     expect(liveView(rec({ work_id: 'w' }), NOW)?.state).toBe('working');
-    const silent = liveView(rec({ work_id: 'w', updated_at: ago(STALE_AFTER_MS + 61_000) }), NOW);
-    expect(silent).toMatchObject({ state: 'stale', silentMinutes: 3 });
-    expect(liveView(rec({ work_id: 'w', updated_at: ago(IDLE_AFTER_MS) }), NOW)).toBeNull();
+    expect(
+      liveView(rec({ work_id: 'w', updated_at: ago(WORKING_WINDOW_MS - 1) }), NOW)?.state,
+    ).toBe('working');
+    for (const ms of [WORKING_WINDOW_MS, STALE_AFTER_MS + 61_000, IDLE_AFTER_MS - 1]) {
+      expect(liveView(rec({ work_id: 'w', updated_at: ago(ms) }), NOW)).toBeNull();
+    }
+    // A stale record is the agent's own report lapsing: it stays until idle.
+    expect(
+      liveView(rec({ work_id: 'w', state: 'stale', updated_at: ago(STALE_AFTER_MS + 1) }), NOW)
+        ?.state,
+    ).toBe('stale');
+  });
+
+  it('records from the service keep the state the service gave', () => {
+    const r = rec({ work_id: 'w', server: true, updated_at: ago(STALE_AFTER_MS + 1) });
+    expect(liveView(r, NOW)?.state).toBe('working');
+    expect(liveView({ ...r, state: 'stale' }, NOW)?.state).toBe('stale');
   });
 
   it('剛完成 lasts 8 seconds; 需要你處理 and errors stay until handled', () => {
@@ -83,6 +109,7 @@ describe('counts for the sidebar and the ring limit', () => {
           work_id: 'd',
           project_ids: ['p2'],
           agents: [cx],
+          reported: true,
           updated_at: ago(STALE_AFTER_MS + 1),
         }),
       ],

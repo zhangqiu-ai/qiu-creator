@@ -40,6 +40,13 @@ export interface WorkLiveRecord {
    */
   server?: boolean;
   expires_at?: string | null;
+  /**
+   * Not from the service: true when `working` came from the agent's own
+   * report. Only then does silence turn into 「可能已停止」; working from
+   * operations alone goes back to idle after {@link WORKING_WINDOW_MS}
+   * (decisions 2026-11-28, QC-119). A `stale` record counts as reported.
+   */
+  reported?: boolean;
 }
 
 /** Counts the service gives (QC-096), used instead of counting the records. */
@@ -49,7 +56,9 @@ export interface SourceCounts {
   byProject: Readonly<Record<string, number>>;
 }
 
-/** Without any move or report for this long, working turns into 「可能已停止」. */
+/** Working from operations alone (no report) lasts this long, then idle (QC-119). */
+export const WORKING_WINDOW_MS = 60_000;
+/** A reported working without any move or report for this long turns into 「可能已停止」. */
 export const STALE_AFTER_MS = 2 * 60_000;
 /** And then back to idle (the activity log keeps the record). */
 export const IDLE_AFTER_MS = 10 * 60_000;
@@ -94,9 +103,11 @@ export function cleanStep(step: string | null | undefined): string | null {
 }
 
 /**
- * What a record means at `now`: working without a report for 2 minutes is
- * 「可能已停止」, for 10 it is idle; 剛完成 lasts 8 seconds. 需要你處理 and
- * errors stay until handled. Null when there is nothing to show.
+ * What a record means at `now`: a reported working without news for 2
+ * minutes is 「可能已停止」, for 10 it is idle; working from operations alone
+ * is idle after 1 minute, never 「可能已停止」 (QC-119); 剛完成 lasts 8
+ * seconds. 需要你處理 and errors stay until handled. Null when there is
+ * nothing to show.
  */
 export function liveView(record: WorkLiveRecord, now: number): WorkLiveView | null {
   const at = Date.parse(record.updated_at);
@@ -105,6 +116,8 @@ export function liveView(record: WorkLiveRecord, now: number): WorkLiveView | nu
   if (record.server === true) {
     const until = record.expires_at == null ? NaN : Date.parse(record.expires_at);
     if (state === 'done' && Number.isFinite(until) && now >= until) state = 'idle';
+  } else if (state === 'working' && record.reported !== true) {
+    state = age >= WORKING_WINDOW_MS ? 'idle' : 'working';
   } else if (state === 'working' || state === 'stale') {
     if (age >= IDLE_AFTER_MS) state = 'idle';
     else if (age >= STALE_AFTER_MS) state = 'stale';
@@ -324,9 +337,11 @@ export class AgentLiveStore {
       const marks =
         r.state === 'done'
           ? [DONE_FOR_MS]
-          : r.state === 'working' || r.state === 'stale'
-            ? [STALE_AFTER_MS, IDLE_AFTER_MS, Math.ceil((age + 1) / 60_000) * 60_000]
-            : [];
+          : r.state === 'working' && r.reported !== true
+            ? [WORKING_WINDOW_MS]
+            : r.state === 'working' || r.state === 'stale'
+              ? [STALE_AFTER_MS, IDLE_AFTER_MS, Math.ceil((age + 1) / 60_000) * 60_000]
+              : [];
       for (const m of marks) if (m > age) next = Math.min(next, m - age);
     }
     if (next === Infinity) return;

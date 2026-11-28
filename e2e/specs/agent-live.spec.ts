@@ -40,6 +40,8 @@ type Rec = {
   step: string | null;
   /** How long ago, in ms; turned into updated_at in the page. */
   ago: number;
+  /** Working came from the agent's own report (only then can it turn stale, QC-119). */
+  reported?: boolean;
   counts?: { failed?: number; added?: number; removed?: number };
 };
 
@@ -116,6 +118,7 @@ test('Agent 工作中：作品卡、列表、側欄、頁首、編輯頁', async
       agents: [cc],
       step: '配圖生成中',
       ago: 3_000,
+      reported: true,
     },
     {
       work_id: id(titles[1] ?? ''),
@@ -125,6 +128,7 @@ test('Agent 工作中：作品卡、列表、側欄、頁首、編輯頁', async
       agents: [cc, cx],
       step: '整理段落、補標籤',
       ago: 5_000,
+      reported: true,
     },
     {
       work_id: id(titles[2] ?? ''),
@@ -158,6 +162,16 @@ test('Agent 工作中：作品卡、列表、側欄、頁首、編輯頁', async
       state: 'working',
       agents: [cc],
       step: '寫結尾',
+      ago: 3 * 60_000 + 5_000,
+      reported: true,
+    },
+    {
+      // QC-119: an agent that only wrote, 3 minutes ago, and never reported: idle, not stale.
+      work_id: id(titles[6] ?? ''),
+      project_ids: P,
+      state: 'working',
+      agents: [cx],
+      step: null,
       ago: 3 * 60_000 + 5_000,
     },
   ];
@@ -283,6 +297,7 @@ test('Agent 工作中：作品卡、列表、側欄、頁首、編輯頁', async
         agents: [ob],
         step: '更新段落',
         ago: 2_000,
+        reported: true,
       },
     ]);
     const banner = page.locator('.tab-pane:not([hidden]) .lv-banner');
@@ -315,6 +330,7 @@ test('Agent 工作中：作品卡、列表、側欄、頁首、編輯頁', async
         agents: [cc],
         step: '工作中',
         ago: 1_000,
+        reported: true,
       });
     // Thirteen working works (some are not shown; they still count).
     for (let i = 0; i < 6; i++)

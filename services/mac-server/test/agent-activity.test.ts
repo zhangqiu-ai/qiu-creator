@@ -76,11 +76,13 @@ describe('cleanStep (QC-096)', () => {
 });
 
 describe('derived state (QC-096)', () => {
-  it('working for 60 s after an operation, still working until 2 min, then stale, then idle', async () => {
+  it('operations alone: working for 60 s after the last one, then idle, never stale (QC-119)', async () => {
     const { s, advance } = await start();
     const writer = agent(s, 'Writer', ['read', 'write']);
     const work = await s.client.works.create({ title: '草稿' });
-    await writer.client.works.patch(work.id, {
+    const seen: AgentActivityEvent[] = [];
+    const off = s.agentActivity.subscribe((e) => seen.push(e));
+    const patched = await writer.client.works.patch(work.id, {
       base_revision: work.current_revision_id,
       title: '改過',
     });
@@ -91,15 +93,63 @@ describe('derived state (QC-096)', () => {
     expect(now.items[0]?.agent_name).toBe('Writer');
     expect(now.counts).toEqual({ all: { agents: 1, works: 1 }, projects: [] });
 
-    advance(WORKING_WINDOW_MS + 1000);
+    // A second write 30 s later restarts the window from that write.
+    advance(30_000);
+    await writer.client.works.patch(work.id, {
+      base_revision: patched.current_revision_id,
+      title: '再改',
+    });
+    await settle();
+    advance(WORKING_WINDOW_MS - 1000);
+    now = await s.client.agents.activity();
+    expect(states(now.items)).toEqual([[work.id, 'working', 'operation']]);
+    advance(1000);
+    expect((await s.client.agents.activity()).items).toEqual([]);
+    advance(IDLE_AFTER_MS);
+    expect((await s.client.agents.activity()).items).toEqual([]);
+    off();
+    expect(seen.map((e) => e.activity.state)).not.toContain('stale');
+    expect(seen.at(-1)?.activity.state).toBe('idle');
+  });
+
+  it('a working report, then a write during its TTL: stale once the TTL runs out (QC-119)', async () => {
+    const { s, clock, advance } = await start();
+    const a = agent(s, 'Reporter', ['read', 'write']);
+    const work = await s.client.works.create({ title: '回報後寫入' });
+    await a.client.agents.report({ work_ids: [work.id], state: 'working', ttl_seconds: 120 });
+    const reportedAt = clock.t;
+    advance(20_000);
+    await a.client.works.patch(work.id, { base_revision: work.current_revision_id, title: '改' });
+    await settle();
+    const wroteAt = clock.t;
+    // Past the write's 60 s window but inside the TTL: still the report.
+    advance(WORKING_WINDOW_MS + 10_000);
+    expect(states((await s.client.agents.activity()).items)).toEqual([
+      [work.id, 'working', 'report'],
+    ]);
+    advance(reportedAt + 120_000 - clock.t);
+    const stale = (await s.client.agents.activity()).items[0];
+    expect(stale).toMatchObject({ state: 'stale', reason: 'none', step: null });
+    // Idle 10 min after the last thing it did (the write).
+    expect(stale?.expires_at).toBe(new Date(wroteAt + IDLE_AFTER_MS).toISOString());
+    advance(wroteAt + IDLE_AFTER_MS - clock.t);
+    expect((await s.client.agents.activity()).items).toEqual([]);
+  });
+
+  it('a write after a working report ran out counts as operations alone: working, then idle (QC-119)', async () => {
+    const { s, advance } = await start();
+    const a = agent(s, 'Reporter', ['read', 'write']);
+    const work = await s.client.works.create({ title: '過期後寫入' });
+    await a.client.agents.report({ work_ids: [work.id], state: 'working', ttl_seconds: 30 });
+    advance(30_000);
+    expect(states((await s.client.agents.activity()).items)).toEqual([[work.id, 'stale', 'none']]);
+    advance(60_000);
+    await a.client.works.patch(work.id, { base_revision: work.current_revision_id, title: '改' });
+    await settle();
     expect(states((await s.client.agents.activity()).items)).toEqual([
       [work.id, 'working', 'operation'],
     ]);
-    advance(STALE_AFTER_MS - WORKING_WINDOW_MS);
-    now = await s.client.agents.activity();
-    expect(states(now.items)).toEqual([[work.id, 'stale', 'none']]);
-    expect(now.counts.all).toEqual({ agents: 0, works: 0 });
-    advance(IDLE_AFTER_MS - STALE_AFTER_MS);
+    advance(WORKING_WINDOW_MS);
     expect((await s.client.agents.activity()).items).toEqual([]);
   });
 
@@ -209,15 +259,28 @@ describe('POST /api/v1/agents/status (QC-096)', () => {
       },
     ]);
     advance(30_000);
-    // The report ended: no step any more, working until 2 min after it was made.
-    expect((await s.client.agents.activity()).items[0]).toMatchObject({
-      state: 'working',
-      step: null,
-    });
-    advance(STALE_AFTER_MS - 30_000);
+    // The TTL ran out with nothing after it: stale at once (QC-119), no step any more.
+    const stale = (await s.client.agents.activity()).items[0];
+    expect(stale).toMatchObject({ state: 'stale', reason: 'none', step: null });
+    // Idle 10 min after the report (at least 8 min after the TTL for long TTLs).
+    expect(stale?.expires_at).toBe(new Date(clock.t - 30_000 + IDLE_AFTER_MS).toISOString());
+    advance(IDLE_AFTER_MS - 30_000 - 1000);
     expect((await s.client.agents.activity()).items[0]?.state).toBe('stale');
-    advance(IDLE_AFTER_MS);
+    advance(1000);
     expect((await s.client.agents.activity()).items).toEqual([]);
+  });
+
+  it('a long working report that runs out stays stale for at least 8 minutes (QC-119)', async () => {
+    const { s, clock, advance } = await start();
+    const a = agent(s, 'Long', ['import']);
+    const work = await s.client.works.create({ title: '長 TTL' });
+    await a.client.agents.report({ work_ids: [work.id], state: 'working', ttl_seconds: 900 });
+    advance(900_000);
+    const stale = (await s.client.agents.activity()).items[0];
+    expect(stale?.state).toBe('stale');
+    expect(stale?.expires_at).toBe(
+      new Date(clock.t + IDLE_AFTER_MS - STALE_AFTER_MS).toISOString(),
+    );
   });
 
   it('done shows for 8 s and ends the work before it', async () => {

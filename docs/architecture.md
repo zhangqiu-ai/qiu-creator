@@ -1329,14 +1329,15 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 2. 60 秒內有操作 → `working`。
 3. 有失敗的匯入 → `error`。
 4. 有待審提案 → `needs_attention`。
-5. 最後一次操作或 working 回報在 2 分鐘內 → `working`。
-6. 在 10 分鐘內 → `stale`（「可能已停止」）。
-7. 其他 → `idle`（不顯示）。
+5. 有 working 回報、它的 TTL 已過，而且 TTL 過了之後沒有新的操作 → `stale`（「可能已停止」），直到最後一次操作或回報後 10 分鐘；TTL 很長時至少保留到 TTL 過後 8 分鐘。
+6. 其他 → `idle`（不顯示）。
+
+只有操作、沒有回報時不會出現 `stale`（決策記錄 2026-11-28，QC-119）：最後一次操作後 60 秒內是 `working`（`AGENT_WORKING_WINDOW_SECONDS`），之後直接回 `idle`。「可能已停止」只留給說過自己在工作、之後沒了消息的 Agent。回報 working 之後又有寫入：寫入在 TTL 內，仍以回報為準，TTL 過了（且寫入的 60 秒也過了）轉 `stale`，10 分鐘從那次寫入算；寫入在 TTL 過了之後，表示 Agent 還在、只是不再回報，改照只有操作的規則，60 秒後回 `idle`。
 
 **回報的規則：**
 
 - `done` 只保留 8 秒。
-- 其他狀態保留 `ttl_seconds`（預設 120，上限 900）。working 回報過期後，時間從回報當下算起，所以 Agent 當掉時會轉 stale 或 idle，不會永遠是 working。
+- 其他狀態保留 `ttl_seconds`（預設 120，上限 900）。working 回報過期後直接轉 stale，所以 Agent 當掉時不會永遠是 working。
 - done、needs_attention、error 的回報表示前面的工作已經結束：之前的操作不再算 working 或 stale。
 - `step` 由服務清理：去掉控制字元與格式字元，去掉連結、Markdown 與 HTML 標記、檔案路徑，空白合併，截到 24 個字元（超過時以「…」結尾）。每種回報的狀態都保留步驟：working 是正在做什麼，done、needs_attention、error 是一句結果，例如「已新建並上傳 6 張圖片」「圖片下載失敗（2 張）」（QC-098）。服務自己推導的狀態沒有步驟（`null`）。
 - 成功的回報不寫進權杖的活動記錄（Agent 可能回報很多次）；被拒絕的照常記錄。
