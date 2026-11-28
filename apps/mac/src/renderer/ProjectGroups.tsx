@@ -364,8 +364,9 @@ export function GroupSection({
 }
 
 /**
- * A section's header: collapse, name, count, 系列 chip, Agent mark, 未分組's
- * hint, the drop hint while a drag is over it, and ⋯. A named group is
+ * A section's header: collapse, name, count, 系列 chip, Agent mark, ⋯ right
+ * after them (QC-121), 未分組's hint, and at the far end the drop hint while a
+ * drag is over it. A named group is
  * renamed in place by double-clicking its name (QC-118), has the ⋯ menu on
  * right-click too, and can be dragged by the header to a new place.
  */
@@ -457,9 +458,6 @@ export function GroupHeader({
         </span>
       )}
       {group === null && <span className="pgroup__hint">{t('groups.ungroupedHint')}</span>}
-      <span className="pgroup__drop" aria-live="polite">
-        {dropName === null ? '' : t('groups.dropHere', { name: dropName })}
-      </span>
       {group !== null && (
         <button
           type="button"
@@ -475,6 +473,9 @@ export function GroupHeader({
           <Icon name="more" />
         </button>
       )}
+      <span className="pgroup__drop" aria-live="polite">
+        {dropName === null ? '' : t('groups.dropHere', { name: dropName })}
+      </span>
     </div>
   );
 }

@@ -669,3 +669,204 @@ test('分組名稱原地改名與段首右鍵選單（QC-118）', async ({ deskt
     await page.getByRole('button', { name: '網格' }).click();
   });
 });
+
+/** The horizontal room between `left` and `right`, which must sit on one line. */
+async function gapBetween(left: Locator, right: Locator): Promise<number> {
+  const a = await left.boundingBox();
+  const b = await right.boundingBox();
+  if (a === null || b === null) throw new Error('not visible');
+  expect(Math.abs(a.y + a.height / 2 - (b.y + b.height / 2))).toBeLessThan(4);
+  return b.x - (a.x + a.width);
+}
+
+async function box(
+  target: Locator,
+): Promise<{ x: number; y: number; width: number; height: number }> {
+  const b = await target.boundingBox();
+  if (b === null) throw new Error('not visible');
+  return b;
+}
+
+async function shot121(page: Page, name: string): Promise<void> {
+  const dir = process.env['QC121_SHOTS'];
+  if (dir === undefined || dir === '') return;
+  mkdirSync(dir, { recursive: true });
+  await page.screenshot({ path: path.join(dir, `qc121-${name}.png`) });
+}
+
+test('分組「⋯」緊跟在段首資訊後面（QC-121）', async ({ desktop }) => {
+  const { page, backend } = desktop;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const c = backend.client;
+  const project = await c.projects.create({ name: '創作助手', color: 2 });
+  const seed = async (title: string, groupId?: string) => {
+    const work = await c.works.create({
+      title,
+      markdown: `# ${title}\n`,
+      source: 'mac-app',
+      project_ids: [project.id],
+    });
+    if (groupId !== undefined)
+      await c.projects.assignGroup(project.id, { work_ids: [work.id], group_id: groupId });
+  };
+  const plain = await c.projects.createGroup(project.id, { name: '分組1' });
+  await seed('嵐山篇', plain.id);
+  await seed('三款濾杯', plain.id);
+  const series = await c.projects.createGroup(project.id, { name: '京都秋季系列', ordered: true });
+  await seed('伏見稻荷', series.id);
+  const agentToken = backend.tokens.create({ name: 'Claude Code', scopes: ['read', 'write'] });
+  const agent = createClient({ baseUrl: backend.baseUrl, token: agentToken.secret });
+  const food = await agent.projects.createGroup(project.id, { name: '一人食' });
+  const long = await c.projects.createGroup(project.id, { name: '很長的分組名稱'.repeat(8) });
+  await seed('雨天練習');
+
+  await page.reload();
+  await nav(page).locator('[data-project-row]', { hasText: '創作助手' }).click();
+  await expect(sectionNames(page)).toHaveCount(5);
+
+  const head = (id: string) => body(page).locator(`[data-group-section="${id}"] .pgroup__head`);
+  const name = (id: string) => head(id).locator('.pgroup__name');
+  const more = (id: string) => head(id).locator('.pgroup__more');
+  const hint = (id: string) => head(id).locator('.pgroup__drop');
+  const field = page.locator('input.rename--group');
+  /** What the ⋯ follows in each header. */
+  const last: [string, string][] = [
+    [plain.id, '.pgroup__count'],
+    [series.id, '.pgroup__series'],
+    [food.id, '.pgroup__agent'],
+    [long.id, '.pgroup__count'],
+  ];
+
+  const adjacent = async () => {
+    for (const [id, before] of last) {
+      await expect(more(id)).toBeVisible();
+      await expect(more(id)).toHaveCSS('opacity', '1');
+      const gap = await gapBetween(head(id).locator(before), more(id));
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThanOrEqual(8);
+      const row = await box(head(id));
+      const button = await box(more(id));
+      expect(button.x + button.width).toBeLessThanOrEqual(row.x + row.width + 0.5);
+    }
+    // 分組1 2 ⋯: the button is next to the name, however wide the window is.
+    const fromName = await gapBetween(name(plain.id), more(plain.id));
+    expect(fromName).toBeGreaterThanOrEqual(0);
+    expect(fromName).toBeLessThanOrEqual(40);
+  };
+
+  /** The drop hint rides at the right end of the header, clear of the ⋯. */
+  const dragOver = async (id: string, shotName: string) => {
+    const from = body(page).locator('[data-group-section="ungrouped"]').getByText('雨天練習');
+    await pickUpAndHover(page, from, await center(head(id)));
+    await expect(hint(id)).toContainText('放開以移到');
+    expect(await gapBetween(more(id), hint(id))).toBeGreaterThanOrEqual(8);
+    const row = await box(head(id));
+    const text = await box(hint(id));
+    expect(row.x + row.width - (text.x + text.width)).toBeLessThanOrEqual(16);
+    await shot121(page, shotName);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await settleAfterDrop(page);
+    await expect(hint(id)).toHaveText('');
+  };
+
+  /** Opening the rename field keeps the name's text, the ⋯ and the row where they were. */
+  const steadyRename = async (id: string) => {
+    await name(id).scrollIntoViewIfNeeded();
+    const nameAt = await box(name(id));
+    const moreAt = await box(more(id));
+    const rowAt = await box(head(id));
+    await name(id).dblclick();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveCSS('font-size', '14px');
+    await expect(field).toHaveCSS('font-weight', '600');
+    const input = await box(field);
+    // 1px border and 6px padding: the typed text starts where the name did.
+    expect(Math.abs(input.x + 7 - nameAt.x)).toBeLessThanOrEqual(1);
+    const moved = await box(more(id));
+    // The field follows its text: what comes after moves a few pixels, not by the field's width.
+    expect(Math.abs(moved.x - moreAt.x)).toBeLessThanOrEqual(6);
+    // And the field with its 3px focus ring stays clear of what follows it.
+    const next = await box(head(id).locator('.pgroup__count'));
+    expect(next.x - (input.x + input.width)).toBeGreaterThanOrEqual(3);
+    expect(Math.abs(moved.y - moreAt.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await box(head(id))).height - rowAt.height)).toBeLessThanOrEqual(1);
+  };
+
+  await shot121(page, 'grid-wide');
+
+  await test.step('網格：1440 與更寬的視窗，「⋯」都緊跟在後面', async () => {
+    await adjacent();
+    await page.setViewportSize({ width: 2400, height: 900 });
+    await adjacent();
+    await shot121(page, 'grid-2400');
+  });
+
+  await test.step('窄視窗：長名稱讓位，「⋯」仍在段首裡', async () => {
+    await page.setViewportSize({ width: 960, height: 800 });
+    await adjacent();
+    await shot121(page, 'grid-narrow');
+    await page.setViewportSize({ width: 1440, height: 900 });
+  });
+
+  await test.step('一直顯示：平常淡色，hover、focus、選單打開時加深', async () => {
+    // As a string: the e2e project has no DOM types.
+    const colorOf = async (part: string) =>
+      String(
+        await page.evaluate(
+          `getComputedStyle(document.querySelector('[data-group-section="${plain.id}"] ${part}')).color`,
+        ),
+      );
+    const faint = await colorOf('.pgroup__count');
+    const strong = await colorOf('.pgroup__name');
+    expect(faint).toMatch(/^(rgb|color)/);
+    expect(strong).not.toBe(faint);
+    await page.mouse.move(0, 0);
+    await expect(more(plain.id)).toHaveCSS('color', faint);
+    await more(plain.id).hover();
+    await expect(more(plain.id)).toHaveCSS('color', strong);
+    await shot121(page, 'hover');
+    await page.mouse.move(0, 0);
+    await expect(more(plain.id)).toHaveCSS('color', faint);
+    // Keyboard focus: Tab from the toggle lands on the ⋯.
+    await head(plain.id).locator('.pgroup__toggle').focus();
+    await page.keyboard.press('Tab');
+    await expect(more(plain.id)).toBeFocused();
+    await expect(more(plain.id)).toHaveCSS('color', strong);
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('menu', { name: '「分組1」選項' })).toBeVisible();
+    await expect(more(plain.id)).toHaveCSS('color', strong);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+  });
+
+  await test.step('拖曳提示靠右，不和「⋯」擠在一起', async () => {
+    await dragOver(plain.id, 'drag');
+    await page.setViewportSize({ width: 960, height: 800 });
+    await dragOver(plain.id, 'drag-narrow');
+    await page.setViewportSize({ width: 1440, height: 900 });
+  });
+
+  await test.step('改名欄位出現時版面不跳', async () => {
+    for (const id of [plain.id, series.id, long.id]) {
+      await steadyRename(id);
+      if (id === plain.id) await shot121(page, 'rename');
+      await field.press('Escape');
+      await expect(field).toHaveCount(0);
+    }
+  });
+
+  await test.step('列表檢視的分組列同樣處理', async () => {
+    await page.getByRole('button', { name: '列表' }).click();
+    await expect(body(page).locator('.tbl__group').first()).toBeVisible();
+    await adjacent();
+    await page.setViewportSize({ width: 2400, height: 900 });
+    await adjacent();
+    await shot121(page, 'list-2400');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await dragOver(plain.id, 'list-drag');
+    await steadyRename(plain.id);
+    await field.press('Escape');
+    await page.getByRole('button', { name: '網格' }).click();
+  });
+});
