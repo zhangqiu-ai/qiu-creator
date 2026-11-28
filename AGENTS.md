@@ -81,6 +81,7 @@
 本機設計參考庫 `/Users/feature/code/qiuge-design` 收錄優秀 App 與軟體的設計卡片（`cases/<name>/case.md`，含截圖），以及歸納出的模式（`patterns/`）。
 
 - **何時查**：做原型、新頁面、互動流程、版面或視覺方案，以及與設計相關的實作或審查之前。純後端、型別、測試或文案小修不用查。
+- **每次重新查，不靠舊印象**：參考庫隨時在更新。凡是碰到介面的任務（含小修、bug 修正裡的版面或互動改動），動工前都要重新搜尋一次，看有沒有新卡片或更新過的卡片，不要沿用以前查過的結果，也不要等使用者或總監提醒。交付時寫明查過的關鍵字、參考庫當時的 commit（`git -C /Users/feature/code/qiuge-design log -1 --format=%h`）和採用的卡片；查了沒有合適的，也要寫「已查，無適用」。
 - **怎麼查**：先讀 [查找規則](/Users/feature/code/qiuge-design/AGENTS.md) 的「查找與借鑑」一節，再從參考庫根目錄搜尋，只讀命中的卡片和必要的圖片：
   ```sh
   cd /Users/feature/code/qiuge-design
