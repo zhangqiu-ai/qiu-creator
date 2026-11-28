@@ -22,7 +22,7 @@ export const imagePost = defineMessages({
     addImages: '加入圖片',
     fromLibrary: '素材庫',
     addHint:
-      '也可以 ⌘V 貼上，或從 Finder、右側素材拖進來。拖曳可調整順序，選取後 ⌥←→ 移動、⌫ 移除。',
+      '也可以 ⌘V 貼上，或從 Finder、右側素材拖進來。拖曳可調整順序，選取後 ⌥←→ 移動、⌫ 移除；雙擊或按空白鍵看大圖。',
     platformCounts: '各平台張數',
     titleCounts: '各平台標題字數',
     countOfLimit: '{platform} {count}/{limit}',
@@ -68,7 +68,8 @@ export const imagePost = defineMessages({
     undo: '撤销',
     addImages: '添加图片',
     fromLibrary: '素材库',
-    addHint: '也可以 ⌘V 粘贴，或从访达、右侧素材拖进来。拖动可调整顺序，选中后 ⌥←→ 移动、⌫ 移除。',
+    addHint:
+      '也可以 ⌘V 粘贴，或从访达、右侧素材拖进来。拖动可调整顺序，选中后 ⌥←→ 移动、⌫ 移除；双击或按空格键看大图。',
     platformCounts: '各平台张数',
     titleCounts: '各平台标题字数',
     countOfLimit: '{platform} {count}/{limit}',
@@ -115,7 +116,7 @@ export const imagePost = defineMessages({
     addImages: 'Add images',
     fromLibrary: 'Assets',
     addHint:
-      'You can also paste with ⌘V or drag in from Finder or Assets. Drag to reorder; with an image selected, ⌥←→ moves it and ⌫ removes it.',
+      'You can also paste with ⌘V or drag in from Finder or Assets. Drag to reorder; with an image selected, ⌥←→ moves it and ⌫ removes it. Double-click or press Space to view it large.',
     platformCounts: 'Images per platform',
     titleCounts: 'Title length per platform',
     countOfLimit: '{platform} {count}/{limit}',

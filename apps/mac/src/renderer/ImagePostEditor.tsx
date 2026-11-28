@@ -64,6 +64,9 @@ import {
   type PlatformCount,
 } from './image-post.js';
 import { ASSET_DRAG_TYPE, AssetDrawer } from './InsertUI.js';
+import { boxOf, opensQuickLook, postImageItems } from './image-lightbox.js';
+import { Lightbox } from './Lightbox.js';
+import type { Rect } from './lightbox-math.js';
 import { externalSource, useMounts } from './mounts.js';
 import type { TabStatusPatch, TabView } from './tabs.js';
 import { EditorSide, useSideStore } from './EditorSide.js';
@@ -499,6 +502,42 @@ function PostEditor({
         },
   );
 
+  // ---- 大圖預覽 (QC-117): the library's Lightbox over this work's images ----------------------
+  const [lightbox, setLightbox] = useState<{ id: string; origin: Rect | null } | null>(null);
+  const lightboxItems = useMemo(() => postImageItems(ids, (id) => itemFor.get(id)), [ids, itemFor]);
+  const openLightbox = (id: string) => {
+    if (!lightboxItems.some((item) => item.id === id)) return;
+    setSelected(id);
+    setLightbox({
+      id,
+      origin: boxOf(document.getElementById(`post-img-${id}`)?.querySelector(':scope > img')),
+    });
+  };
+  /**
+   * The double-click began on 設為封面 or 移除: that click already did its job, and the
+   * button may be gone by the second click, which then lands on a picture.
+   */
+  const pressStartedOnButton = useRef(false);
+  const closeLightbox = (id: string) => {
+    setLightbox(null);
+    // Back on the tile of the image that was showing (it may have been moved past).
+    document.getElementById(`post-img-${id}`)?.focus();
+  };
+  // Space on the selected tile opens it, wherever focus is in the page (not in a field or control).
+  useEffect(() => {
+    if (!active || lightbox !== null || selected === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!opensQuickLook(e, e.target instanceof Element ? e.target : null)) return;
+      if (session.isComposing() || !lightboxItems.some((item) => item.id === selected)) return;
+      e.preventDefault();
+      openLightbox(selected);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  });
+
   const onTileKey = (e: ReactKeyboardEvent<HTMLElement>, id: string) => {
     if (e.nativeEvent.isComposing || imagesLocked !== null) return;
     if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -772,7 +811,7 @@ function PostEditor({
                               tabIndex={0}
                               aria-label={label}
                               title={label}
-                              aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Backspace"
+                              aria-keyshortcuts="Space Alt+ArrowLeft Alt+ArrowRight Backspace"
                               className={[
                                 'post__tile',
                                 selected === id ? 'post__tile--selected' : '',
@@ -787,6 +826,22 @@ function PostEditor({
                               }}
                               onKeyDown={(e) => {
                                 onTileKey(e, id);
+                              }}
+                              onMouseDownCapture={(e) => {
+                                if (e.detail > 1) return;
+                                pressStartedOnButton.current =
+                                  e.target instanceof Element &&
+                                  e.target.closest('button') !== null;
+                              }}
+                              onDoubleClick={(e) => {
+                                // 設為封面 and 移除 keep their own clicks.
+                                if (
+                                  pressStartedOnButton.current ||
+                                  (e.target instanceof Element && e.target.closest('button'))
+                                ) {
+                                  return;
+                                }
+                                openLightbox(id);
                               }}
                             >
                               {missing ? (
@@ -1153,6 +1208,28 @@ function PostEditor({
           }}
         />
       )}
+
+      {lightbox !== null &&
+        (() => {
+          const at = lightboxItems.findIndex((item) => item.id === lightbox.id);
+          if (at < 0) return null;
+          return (
+            <Lightbox
+              items={lightboxItems}
+              index={at}
+              origin={lightbox.origin}
+              onIndex={(i) => {
+                const next = lightboxItems[i];
+                if (next === undefined) return;
+                setSelected(next.id);
+                setLightbox({ id: next.id, origin: null });
+              }}
+              onClose={() => {
+                closeLightbox(lightbox.id);
+              }}
+            />
+          );
+        })()}
     </>
   );
 }
