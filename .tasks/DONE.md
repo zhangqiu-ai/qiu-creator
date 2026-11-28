@@ -1,3 +1,11 @@
+## QC-128: 統一工具提示（取代原生 title）
+
+**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
+
+**Completed:** 2026-11-28（c00974c，merge ebc4e79）
+
+新增共用 `Tip.tsx`（UI SDK Tooltip，同側共用 controller）：懸停 500 ms、鍵盤聚焦立即出、同組接續即出、離開 150 ms 關；作為 description，按鈕保留各自 `aria-label`。取代收合側欄圖示提示、`SidebarProjects` 五顆按鈕、編輯側欄按鈕，移除 CSS `::after` 與 `useRailTip`。側欄服務狀態改成 UI SDK HoverCard（含按鈕，具名 group）。時間值進 design-tokens `tooltip`，DESIGN.md 加「工具提示」。參考庫 c8e0f02：hover-timing、hover-shortcut-teaching、overlay-selection。截斷全文仍用原生 title；其餘約數十處按鈕說明可日後換 `Tip`。子會話：e2e 一般 85/0/10、動效 86/0/9（第一次動效負載 35 不計）。合併後 lint、typecheck、e2e tsc 通過，apps/mac 556/556，design-tokens 6/6。
+
 ## QC-124: 介面互動行為全面換成 UI SDK
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend

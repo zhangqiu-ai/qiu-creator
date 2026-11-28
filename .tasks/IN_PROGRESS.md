@@ -6,14 +6,6 @@
 
 **Started:** 2026-11-28（排隊，QC-124 合併後開工）
 
-## QC-128: 統一工具提示（取代原生 title）
-
-**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
-
-依 QC-125 摘要 C：renderer 約 100 處原生 `title` 改成用 UI SDK 做的統一 tooltip：滑鼠與鍵盤聚焦都會出現、延遲可控、同一組按鈕接續時即時顯示；延時寫進 DESIGN.md。排在 QC-124 之後。
-
-**Started:** 2026-11-28（排隊，QC-124 之後）
-
 ## QC-126: e2e 提速（覆蓋不變）
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3

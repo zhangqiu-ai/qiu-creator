@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-28 · QC-128 合併
+
+- 合併 QC-128 統一工具提示（qc-frontend）。合併後檢查通過。
+
 ## 2026-11-28 · QC-124 合併；開 QC-132
 
 - 合併 QC-124 互動行為換成 UI SDK（qc-frontend），回滾點 tag `pre-ui-sdk`。合併後檢查通過。
