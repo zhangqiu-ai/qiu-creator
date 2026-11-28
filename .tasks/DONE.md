@@ -1,3 +1,11 @@
+## QC-123: AI 直接寫入正文（保留快照、可復原）
+
+**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend, frontend
+
+**Completed:** 2026-11-28（865a521，merge 6f0e330）
+
+App 內 AI 改寫（選取工具列、AI 面板、預覽「縮寫」、prompt）完成即直接寫入，畫面留行內 diff 加「復原」（⌘Z）與「完成」，面板列出改動；寫入被擋時才退回候選。視頻描述建議直接寫入加復原提示。服務端拿掉每個權杖的 allow_direct_body_edit，write 權限即可直接改正文（欄位保留、無遷移）；MCP `work_update_body`／`work_restore_revision` 對 write 權杖開放，`work_propose_edit` 留給只能提案的權杖與既有提案；說明改為直接寫。權杖設定四項權限統一成開關並標明立即生效（QC-125 I）。快照、Agent 標示、409 照舊。合併後 lint、typecheck、e2e tsc 通過；apps/mac 542、agent-sdk 57、contracts 26、i18n 30 全過；mac-server 611/612，`build-artifact` 在負載 56 時失敗、單獨重跑通過。
+
 ## QC-127: 體檢修正（匯入失敗、孤字、按下回饋、空狀態）
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend

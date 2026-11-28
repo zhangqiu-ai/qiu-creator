@@ -30,14 +30,6 @@
 
 **Started:** 2026-11-28
 
-## QC-123: AI 直接寫入正文（保留快照、可復原）
-
-**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend, frontend
-
-依決策 2026-11-28：App 內 AI 改寫與所有有寫入權限的外部 Agent 直接寫進正文，不再先出候選或提案。每次寫入前留快照、標明 AI／Agent、歷史一鍵恢復；仍帶 base_revision，衝突回 409。服務端、MCP（`work_update_body` 對所有 write 權杖開放、`work_propose_edit` 去留、伺服器說明）、權杖設定頁的「允許直接修改正文」開關、App 內的原位候選與 AI 面板（改成寫入後顯示改了什麼加「復原」）一起改。已在收件匣的提案照舊可審。另併入 QC-125 摘要 I：權杖權限清單的勾選框與開關統一成同一種控制並標明生效時機。同步 AGENTS.md 已改的規則、DESIGN.md、architecture.md、mcp-plan。
-
-**Started:** 2026-11-28
-
 ## QC-124: 全面改用 UI SDK
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
