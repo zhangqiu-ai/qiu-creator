@@ -428,7 +428,7 @@
 }
 .as-pop {
   position: fixed;
-  z-index: 30;
+  z-index: var(--qc-z-popover);
   width: 320px;
   display: flex;
   flex-direction: column;

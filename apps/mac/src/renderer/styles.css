@@ -353,7 +353,7 @@ kbd {
   position: absolute;
   left: 0;
   top: calc(100% + 6px);
-  z-index: 30;
+  z-index: var(--qc-z-popover);
   padding: 4px 8px;
   border-radius: 6px;
   background: var(--qc-ink);
@@ -403,7 +403,7 @@ kbd {
 }
 .sb__pop {
   position: absolute;
-  z-index: 30;
+  z-index: var(--qc-z-popover);
   top: 26px;
   left: -8px;
   width: 260px;
@@ -530,7 +530,7 @@ kbd {
   position: absolute;
   top: 0;
   right: -4px;
-  z-index: 20;
+  z-index: var(--qc-z-handle);
   width: 8px;
   height: 100%;
   cursor: col-resize;
@@ -555,6 +555,17 @@ kbd {
 .sb__handle--lim::after,
 .sb--dragging .sb__handle--lim::after {
   background: var(--qc-warn);
+}
+/*
+ * While something modal or full screen is up, the column resize handles are out
+ * of reach: not seen, not hovered, not focused (QC-130). A dialog that is
+ * fading out has no `aria-modal`, so they are back as soon as it is closed.
+ */
+:root:has([aria-modal='true']) :is(.sb__handle, .side__resize) {
+  visibility: hidden;
+}
+:root:has(:fullscreen) :is(.sb__handle, .side__resize) {
+  visibility: hidden;
 }
 .sb__handle-tip {
   position: absolute;
@@ -631,7 +642,7 @@ kbd {
 /* The rail's tooltip: one fixed element beside the hovered or focused item (Sidebar.tsx). */
 .sb__railtip {
   position: fixed;
-  z-index: 60;
+  z-index: var(--qc-z-popover);
   transform: translateY(-50%);
   padding: 3px 8px;
   border-radius: 6px;
@@ -879,7 +890,7 @@ kbd {
   content: '';
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: var(--qc-z-behind);
   border-radius: var(--qc-radius-card);
   box-shadow: var(--qc-shadow-card);
   opacity: 0;
@@ -1094,7 +1105,7 @@ kbd {
 .panel__head {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: var(--qc-z-sticky);
   background: var(--qc-bg);
   display: flex;
   align-items: center;
@@ -1159,7 +1170,7 @@ kbd {
 .editor__doc .qc-md-editor__visual [role='toolbar'] {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: var(--qc-z-sticky);
   max-width: 680px;
   margin: 12px auto 0;
   border-radius: 8px;
@@ -1221,7 +1232,7 @@ kbd {
 .scrim {
   position: fixed;
   inset: 0;
-  z-index: 10;
+  z-index: var(--qc-z-modal);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -1784,7 +1795,7 @@ kbd {
 .dropzone {
   position: absolute;
   inset: 12px;
-  z-index: 5;
+  z-index: var(--qc-z-cover);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2818,7 +2829,7 @@ kbd {
   /* Pinned while the panel scrolls (QC-040). */
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: var(--qc-z-sticky);
   flex: none;
   background: var(--qc-bg);
   display: flex;
@@ -3284,7 +3295,7 @@ kbd {
 .aiw__nav {
   position: sticky;
   top: -20px;
-  z-index: 2;
+  z-index: var(--qc-z-sticky);
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -4220,7 +4231,7 @@ kbd {
   position: absolute;
   left: 50%;
   bottom: 24px;
-  z-index: 50;
+  z-index: var(--qc-z-toast);
   transform: translateX(-50%);
   display: flex;
   align-items: center;
@@ -4259,7 +4270,7 @@ kbd {
 }
 .pop {
   position: absolute;
-  z-index: 40;
+  z-index: var(--qc-z-popover);
   min-width: 240px;
   padding: 6px;
   display: flex;
@@ -4347,7 +4358,7 @@ kbd {
   border-bottom: 1px solid var(--qc-line);
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: var(--qc-z-sticky);
   background: var(--qc-bg);
 }
 .drawer__title {
@@ -4450,7 +4461,7 @@ kbd {
 .pending {
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: var(--qc-z-sticky);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -4524,7 +4535,7 @@ kbd {
 .drop {
   /* Placed on the visible area by dropFrame(); it does not scroll with the content. */
   position: absolute;
-  z-index: 3;
+  z-index: var(--qc-z-cover);
   overflow: hidden;
   border: 2px dashed var(--qc-accent);
   border-radius: 8px;
@@ -5210,7 +5221,7 @@ kbd {
   position: fixed;
   left: 50%;
   bottom: 24px;
-  z-index: 60;
+  z-index: var(--qc-z-toast);
   transform: translateX(-50%);
   display: flex;
   flex-direction: column;
@@ -5244,7 +5255,7 @@ kbd {
 .drawer__foot {
   flex: none;
   position: relative;
-  z-index: 1;
+  z-index: var(--qc-z-raised);
   background: var(--qc-bg);
 }
 
@@ -5663,7 +5674,7 @@ kbd {
 
 .ctx-menu {
   position: fixed;
-  z-index: 60;
+  z-index: var(--qc-z-menu);
   min-width: 200px;
 }
 .ctx-menu__item {
@@ -6946,7 +6957,7 @@ kbd {
 .seg > button,
 .ai__tab-list > .ai__tab {
   position: relative;
-  z-index: 1;
+  z-index: var(--qc-z-raised);
 }
 .seg > button[data-gliding='true'] {
   background: transparent;
@@ -7128,7 +7139,7 @@ kbd {
 }
 .ptags__pop {
   position: absolute;
-  z-index: 30;
+  z-index: var(--qc-z-popover);
   top: calc(100% + 4px);
   right: 0;
   width: 240px;
@@ -7197,7 +7208,7 @@ mark.hit {
 
 /* The still copy of the sidebar while it collapses or expands (sidebar-morph.ts, QC-068). */
 .sb--ghost {
-  z-index: 5;
+  z-index: var(--qc-z-cover);
   pointer-events: none;
   will-change: transform, opacity;
 }
@@ -7471,7 +7482,7 @@ mark.hit {
 /* The selection toolbar: above the selection, or upright beside the line in source mode. */
 .ftb-anchor {
   position: fixed;
-  z-index: 50;
+  z-index: var(--qc-z-popover);
 }
 .ftb {
   display: flex;
@@ -7581,7 +7592,7 @@ mark.hit {
   left: 0;
   width: 0;
   height: 0;
-  z-index: 5;
+  z-index: var(--qc-z-cover);
 }
 .inline-ai__text,
 .imgslot-wrap {
@@ -8047,7 +8058,7 @@ mark.hit {
 .lightbox {
   position: fixed;
   inset: 0;
-  z-index: 20;
+  z-index: var(--qc-z-viewer);
   display: flex;
   flex-direction: column;
   background: color-mix(in srgb, var(--qc-bg) 92%, black);
@@ -8248,7 +8259,7 @@ mark.hit {
 .qpop {
   position: absolute;
   left: 0;
-  z-index: 60;
+  z-index: var(--qc-z-popover);
   display: flex;
   flex-direction: column;
   padding: 6px;

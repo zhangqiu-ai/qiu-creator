@@ -7,7 +7,7 @@
 .lv-ring {
   position: absolute;
   inset: -1px;
-  z-index: 2;
+  z-index: var(--qc-z-mark);
   border-radius: inherit;
   pointer-events: none;
 }
@@ -100,7 +100,7 @@
 }
 .lv-tag--card {
   position: absolute;
-  z-index: 3;
+  z-index: var(--qc-z-float);
   top: 8px;
   left: 8px;
   max-width: calc(100% - 16px);
@@ -158,7 +158,7 @@
 /* The newest agent (first) sits on top. */
 .lv-stack > .pr-avatar:first-child {
   position: relative;
-  z-index: 1;
+  z-index: var(--qc-z-raised);
 }
 
 /* Three dots, lighting in turn (1.2 s). */
@@ -229,7 +229,7 @@
 .lv-skel {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: var(--qc-z-raised);
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -349,7 +349,7 @@
 }
 .lv-pop {
   position: fixed;
-  z-index: 30;
+  z-index: var(--qc-z-popover);
   width: 300px;
   display: flex;
   flex-direction: column;
@@ -476,7 +476,7 @@
 .lv-layer {
   position: absolute;
   inset: 0;
-  z-index: 2;
+  z-index: var(--qc-z-mark);
   border-radius: inherit;
   pointer-events: none;
 }

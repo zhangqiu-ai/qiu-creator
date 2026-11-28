@@ -332,7 +332,7 @@
   cursor: default;
 }
 .ph-thumb--drag {
-  z-index: 2;
+  z-index: var(--qc-z-mark, 2);
   cursor: grabbing;
   box-shadow: 0 0 0 3px #2f4fcf;
 }

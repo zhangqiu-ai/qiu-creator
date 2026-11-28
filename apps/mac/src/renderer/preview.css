@@ -150,7 +150,7 @@
 }
 .pv-stage__sim {
   position: absolute;
-  z-index: 4;
+  z-index: var(--qc-z-float);
   top: 12px;
   right: 12px;
   padding: 1px 8px;
@@ -196,7 +196,7 @@
 }
 .pv-phone__bar {
   position: absolute;
-  z-index: 3;
+  z-index: var(--qc-z-sticky);
   top: 0;
   left: 0;
   right: 0;
@@ -258,7 +258,7 @@
 
 .pv-dots {
   position: absolute;
-  z-index: 4;
+  z-index: var(--qc-z-float);
   bottom: 15px;
   left: 50%;
   transform: translateX(-50%);
@@ -282,7 +282,7 @@
 /* ---- Zoom, at the right of the screen-tab bar ---- */
 .pv-zoom {
   position: relative;
-  z-index: 5;
+  z-index: var(--qc-z-cover);
   flex: none;
   display: flex;
   align-items: center;
@@ -382,7 +382,7 @@
 .pv-undo {
   /* Top left of the stage, in the band above the phone (the 模擬 badge is top right): never over it. */
   position: absolute;
-  z-index: 6;
+  z-index: var(--qc-z-overlay);
   top: 50px;
   left: 12px;
   display: flex;
@@ -410,7 +410,7 @@
 /* ---- Sheets inside the phone (AI 標題, 選封面, conflicts): fixed phone colours ---- */
 .pv-sheet-bg {
   position: absolute;
-  z-index: 8;
+  z-index: var(--qc-z-sheet-scrim);
   inset: 0;
   background: rgba(0, 0, 0, 0.35);
   animation: pv-fade var(--qc-dur-base) var(--qc-ease-out) both;
@@ -422,7 +422,7 @@
 }
 .pv-sheet {
   position: absolute;
-  z-index: 9;
+  z-index: var(--qc-z-sheet);
   left: 0;
   right: 0;
   bottom: 0;

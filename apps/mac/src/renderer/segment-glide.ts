@@ -76,7 +76,7 @@ function glide(group: Group, container: HTMLElement, fromEl: Element, toEl: HTML
     boxShadow: underline ? 'none' : look.boxShadow,
     transformOrigin: 'left center',
     pointerEvents: 'none',
-    zIndex: '0',
+    zIndex: 'var(--qc-z-base)',
   });
   toEl.dataset['gliding'] = 'true';
   container.append(pill);
