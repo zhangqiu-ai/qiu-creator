@@ -46,7 +46,7 @@
   - 媒體永遠是磁碟檔案，不放進 SQLite BLOB。
   - 寫回 `.md` 前先核對 revision，用暫存檔加原子替換，並保留歷史快照。
   - 外部掛載目錄的檔案不能未經提示就移動或刪除。
-- **嚴禁 AI 直接覆蓋使用者原文。** AI 結果先成為候選版本加 diff，使用者確認後才成為新版本，而且永遠可以恢復歷史。唯一例外：使用者在 App 裡對某個 Agent 權杖明確打開「允許直接修改正文」，這時仍要帶 `base_revision`、寫入前留快照、標明是哪個 Agent（見[決策記錄](docs/decisions.md) 2026-11-24）。
+- **AI 直接寫入正文，但永遠可以救回。** App 內的 AI 改寫與所有外部 Agent 都直接寫進正文，不再先出候選或提案（使用者 2026-11-28 決定，見[決策記錄](docs/decisions.md)）。每次寫入仍要：帶 `base_revision`／`If-Match`、寫入前留快照、標明是哪個 AI 或 Agent、在歷史裡一鍵恢復。衝突照樣回 `409`，不靜默蓋掉使用者同時的修改。
 - **MCP 同步。** 新增或修改 `/api/v1` 路由時，同一任務要更新 MCP 工具或排除清單（寫明原因）；覆蓋測試不過不算完成（見 [MCP 規劃](docs/mcp-plan.md)）。
 - **衝突不靜默覆蓋。** 儲存帶 `base_revision` 或 `If-Match`，衝突回 `409`，由介面處理。
 - **匯入。** 帶冪等鍵；URL 下載防 SSRF（擋回環、內網、特殊位址，限制大小、逾時、重定向、內容類型）；上傳校驗類型與大小。
@@ -55,6 +55,7 @@
 - **雲端 AI 會把內容送到第三方。** 只在使用者主動觸發時發送，首次使用要明確告知。
 - **型別與 lint。** 保持 strict TypeScript；不准 `any`、`@ts-ignore`、`eslint-disable`。只改授權範圍，不夾帶無關重構或格式化。
 - **依賴。** 優先用成熟的開源模組；新增依賴要在 `docs/dependencies.md` 記錄授權、版本和替代方案。
+- **介面互動行為用 UI SDK。** 鍵盤導覽、焦點、選取、關閉、彈出層、拖放與對應的 ARIA，一律用 `@ui-sdk/core`＋`@ui-sdk/react` 的 behaviors／primitives 寫，不再手刻（使用者 2026-11-28 決定，QC-124 全面替換）。寫介面前先讀專案裡的 UI SDK skill。它仍是 beta，版本釘死，升級要整套 e2e 過。
 
 ## 資料與外部服務安全
 
@@ -87,7 +88,7 @@
   rg -l -F -w -e 'content-editing' -e 'ai-chat' cases -g 'case.md'      # 依標籤（整字）
   rg -l -F -e '編輯器' -e 'Markdown' cases -g 'case.md'                 # 依關鍵字
   ```
-  與本專案最相關的標籤：`content-editing`（Markdown 編輯、素材整理）、`ai-chat`（AI 改寫、候選與 diff 確認）、`data-display`（作品庫、素材庫、平台預覽）、`feedback`（匯入任務、同步、衝突、失敗恢復）、`navigation`（Mac 側欄、iPad 雙欄）、`empty-states`、`search`、`visual`。
+  與本專案最相關的標籤：`content-editing`（Markdown 編輯、素材整理）、`ai-chat`（AI 改寫、改後 diff 與復原）、`data-display`（作品庫、素材庫、平台預覽）、`feedback`（匯入任務、同步、衝突、失敗恢復）、`navigation`（Mac 側欄、iPad 雙欄）、`empty-states`、`search`、`visual`。
 - **怎麼引用**：寫出卡片絕對路徑、借鑑的具體做法，以及移植到本專案要怎麼調整（Mac 桌面、iPhone、iPad 雙欄、觸控、中文輸入、四平台模擬預覽）。看到的事實、作者說法與推論分開寫；注意卡片的 `kind`（`concept` 未經上線驗證）與 `missing`。
 - **邊界**：
   - 只做查找與引用。往參考庫收錄、修改、提交或推送，需要使用者另外授權。

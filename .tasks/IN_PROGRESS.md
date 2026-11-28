@@ -1,3 +1,19 @@
+## QC-123: AI 直接寫入正文（保留快照、可復原）
+
+**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend, frontend
+
+依決策 2026-11-28：App 內 AI 改寫與所有有寫入權限的外部 Agent 直接寫進正文，不再先出候選或提案。每次寫入前留快照、標明 AI／Agent、歷史一鍵恢復；仍帶 base_revision，衝突回 409。服務端、MCP（`work_update_body` 對所有 write 權杖開放、`work_propose_edit` 去留、伺服器說明）、權杖設定頁的「允許直接修改正文」開關、App 內的原位候選與 AI 面板（改成寫入後顯示改了什麼加「復原」）一起改。已在收件匣的提案照舊可審。同步 AGENTS.md 已改的規則、DESIGN.md、architecture.md、mcp-plan。
+
+**Started:** 2026-11-28
+
+## QC-124: 全面改用 UI SDK
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
+
+依決策 2026-11-28：接入 `@ui-sdk/core`＋`@ui-sdk/react`（釘死版本），把專案的 UI SDK skill 接進倉庫，Mac 端的選單（右鍵、⋯、下拉）、彈出層、對話框、大圖檢視、改名欄位、焦點還原、清單選取、拖放（取代 dnd-kit）全部改用它。行為與畫面不變，整套 e2e 是回歸防線。`docs/dependencies.md` 記錄並標明取代 dnd-kit。排在 QC-122 之後。
+
+**Started:** 2026-11-28（排隊，QC-122 完成後開工）
+
 ## QC-122: 各頁頁首固定，不跟著內容捲動
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
