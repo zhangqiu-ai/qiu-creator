@@ -645,25 +645,47 @@ kbd {
   background: var(--qc-warn);
 }
 
-/* Pages */
+/*
+ * Pages (QC-122, DESIGN.md 頁首固定): the page never scrolls as a whole. The
+ * header stays put and the content scrolls in its own box (`PageScroll`),
+ * so the scrollbar starts below the header.
+ */
 .page {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: auto;
+  overflow: hidden;
 }
 .page--center {
   align-items: center;
   justify-content: center;
 }
 .page__header {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 16px 28px;
   border-bottom: 1px solid var(--qc-line);
+}
+/* Over a scrolling box the line belongs to that box: it shows only once content is under the header. */
+.page__header:has(~ .page__scroll, ~ * .page__scroll) {
+  border-bottom-color: transparent;
+}
+.page__scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  border-top: 1px solid transparent;
+  transition: border-color var(--qc-motion-hover);
+}
+.page__scroll[data-scrolled='true'] {
+  border-top-color: var(--qc-line);
 }
 .page__title {
   font-size: 20px;
@@ -1504,9 +1526,10 @@ kbd {
 .page__main {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: auto;
+  overflow: hidden;
 }
 .asset-section {
   display: flex;
@@ -2022,6 +2045,7 @@ kbd {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
+  display: block;
 }
 .settings {
   max-width: 680px;
@@ -3867,10 +3891,13 @@ kbd {
   margin-left: 6px;
 }
 .asset-toolbar {
+  flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-bottom: 16px;
+  /* Fixed with the header above the scrolling grid (QC-122). */
+  padding: 0 28px 12px;
 }
 .asset-toolbar__hint {
   margin-left: auto;

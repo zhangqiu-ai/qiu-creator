@@ -40,6 +40,7 @@ import { ASSET_KIND, formatDimensions, formatDuration, tildePath } from './forma
 import { useToast } from './toasts.js';
 import { Highlight, SearchHighlight } from './Highlight.js';
 import { Lightbox, type LightboxItem } from './Lightbox.js';
+import { PageScroll } from './PageScroll.js';
 import { AssetThumb } from './AssetThumb.js';
 import { AssetViewer, TextContent } from './AssetViewer.js';
 import { nextAfterRemoval } from './asset-viewer.js';
@@ -581,233 +582,240 @@ export function AssetsPage({
               </>
             )}
           </header>
+          {/* The kind filter stays with the header (QC-122): it is this page's filter, like 篩選 in 作品庫. */}
+          {scope !== 'trash' && (
+            <div className="asset-toolbar">
+              <div className="seg" role="group" aria-label={t('assets.kindGroup')}>
+                {KIND_FILTERS.map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={kind === k}
+                    onClick={() => {
+                      setKind(k);
+                    }}
+                  >
+                    {k === 'all' ? t('assets.all') : ASSET_KIND[k].label}
+                  </button>
+                ))}
+              </div>
+              <span className="asset-toolbar__hint faint">{t('assets.multiHint')}</span>
+            </div>
+          )}
 
-          {project !== null && scope !== 'trash' && (
-            <div className="proj-filter" role="status">
-              <span className="fchip proj-filter__chip" aria-pressed="true">
-                <span
-                  className="proj-filter__dot"
-                  style={{ background: projectColor(project.color) }}
-                />
-                {t('projects.usedIn', { name: project.name })}
+          <PageScroll>
+            {project !== null && scope !== 'trash' && (
+              <div className="proj-filter" role="status">
+                <span className="fchip proj-filter__chip" aria-pressed="true">
+                  <span
+                    className="proj-filter__dot"
+                    style={{ background: projectColor(project.color) }}
+                  />
+                  {t('projects.usedIn', { name: project.name })}
+                  <button
+                    type="button"
+                    className="proj-filter__clear"
+                    aria-label={t('projects.clearFilter')}
+                    onClick={onClearProject}
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                </span>
                 <button
                   type="button"
-                  className="proj-filter__clear"
-                  aria-label={t('projects.clearFilter')}
-                  onClick={onClearProject}
+                  className="btn btn--ghost btn--small"
+                  onClick={() => {
+                    onBackToProject?.(project.id);
+                  }}
                 >
-                  <Icon name="close" size={12} />
+                  <Icon name="back" size={14} />
+                  {t('projects.backTo', { name: project.name })}
                 </button>
-              </span>
-              <button
-                type="button"
-                className="btn btn--ghost btn--small"
-                onClick={() => {
-                  onBackToProject?.(project.id);
-                }}
-              >
-                <Icon name="back" size={14} />
-                {t('projects.backTo', { name: project.name })}
-              </button>
-            </div>
-          )}
-
-          {queuedNote !== null && (
-            <div className="notice" role="status">
-              <Icon name="check" />
-              <span>{queuedNote}</span>
-              <button type="button" className="btn btn--ghost btn--small" onClick={onOpenImports}>
-                {t('assets.viewImports')}
-              </button>
-              <button
-                type="button"
-                className="btn btn--ghost btn--icon btn--small"
-                aria-label={t('assets.dismissNotice')}
-                onClick={() => {
-                  setQueuedNote(null);
-                }}
-              >
-                <Icon name="close" />
-              </button>
-            </div>
-          )}
-
-          {scope === 'trash' ? (
-            <TrashView
-              client={client}
-              listing={listing}
-              failed={failed}
-              home={home}
-              mounts={mounts}
-              userHome={userHome}
-              onReload={load}
-              onPurge={(asset) => {
-                setDialog({ kind: 'purge', asset });
-              }}
-              onEmpty={() => {
-                setDialog({ kind: 'empty', count: listing?.total ?? 0 });
-              }}
-              onOpen={openView}
-            />
-          ) : (
-            <section
-              className="page__body"
-              aria-label={t('assets.grid')}
-              aria-busy={listing === null && !failed}
-            >
-              <div className="asset-toolbar">
-                <div className="seg" role="group" aria-label={t('assets.kindGroup')}>
-                  {KIND_FILTERS.map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      aria-pressed={kind === k}
-                      onClick={() => {
-                        setKind(k);
-                      }}
-                    >
-                      {k === 'all' ? t('assets.all') : ASSET_KIND[k].label}
-                    </button>
-                  ))}
-                </div>
-                <span className="asset-toolbar__hint faint">{t('assets.multiHint')}</span>
               </div>
-              {failed ? (
-                <div className="state-card" role="alert">
-                  <Icon name="offline" size={28} />
-                  <span className="state-card__title">{t('assets.loadFailed')}</span>
-                  <button type="button" className="btn btn--primary" onClick={load}>
-                    {t('common.retry')}
-                  </button>
-                </div>
-              ) : listing === null ? (
-                <div className="asset-grid" aria-label={t('assets.loading')}>
-                  {Array.from({ length: 12 }, (_, i) => (
-                    <div key={i} className="atile atile--skeleton" aria-hidden="true">
-                      <span className="skel atile__thumb" />
-                      <span className="skel skel--line" style={{ width: '70%' }} />
-                    </div>
-                  ))}
-                </div>
-              ) : items.length === 0 ? (
-                filtering ? (
-                  <div className="state-card">
-                    <Icon name="search" size={28} />
-                    <span className="state-card__title">
-                      {scope === 'unreferenced'
-                        ? t('assets.emptyUnreferenced')
-                        : t('assets.emptyFiltered')}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        setKind('all');
-                        setQuery('');
-                        setAppliedQuery('');
-                        setScope('active');
-                      }}
-                    >
-                      {t('assets.clearFilters')}
+            )}
+
+            {queuedNote !== null && (
+              <div className="notice" role="status">
+                <Icon name="check" />
+                <span>{queuedNote}</span>
+                <button type="button" className="btn btn--ghost btn--small" onClick={onOpenImports}>
+                  {t('assets.viewImports')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--icon btn--small"
+                  aria-label={t('assets.dismissNotice')}
+                  onClick={() => {
+                    setQueuedNote(null);
+                  }}
+                >
+                  <Icon name="close" />
+                </button>
+              </div>
+            )}
+
+            {scope === 'trash' ? (
+              <TrashView
+                client={client}
+                listing={listing}
+                failed={failed}
+                home={home}
+                mounts={mounts}
+                userHome={userHome}
+                onReload={load}
+                onPurge={(asset) => {
+                  setDialog({ kind: 'purge', asset });
+                }}
+                onEmpty={() => {
+                  setDialog({ kind: 'empty', count: listing?.total ?? 0 });
+                }}
+                onOpen={openView}
+              />
+            ) : (
+              <section
+                className="page__body"
+                aria-label={t('assets.grid')}
+                aria-busy={listing === null && !failed}
+              >
+                {failed ? (
+                  <div className="state-card" role="alert">
+                    <Icon name="offline" size={28} />
+                    <span className="state-card__title">{t('assets.loadFailed')}</span>
+                    <button type="button" className="btn btn--primary" onClick={load}>
+                      {t('common.retry')}
                     </button>
                   </div>
-                ) : (
-                  <div className="state-card state-card--dashed">
-                    <Icon name="assets" size={32} />
-                    <span className="state-card__title">{t('assets.emptyTitle')}</span>
-                    <span className="muted">{t('assets.emptyHint')}</span>
-                    <div className="state-card__actions">
-                      <button type="button" className="btn btn--primary" onClick={pick}>
-                        {t('assets.upload')}
-                      </button>
-                      <button type="button" className="btn" onClick={onOpenSettings}>
-                        {t('assets.linkFolder')}
-                      </button>
-                    </div>
+                ) : listing === null ? (
+                  <div className="asset-grid" aria-label={t('assets.loading')}>
+                    {Array.from({ length: 12 }, (_, i) => (
+                      <div key={i} className="atile atile--skeleton" aria-hidden="true">
+                        <span className="skel atile__thumb" />
+                        <span className="skel skel--line" style={{ width: '70%' }} />
+                      </div>
+                    ))}
                   </div>
-                )
-              ) : (
-                <>
-                  {groupAssets(items, mounts).map((g) => {
-                    const offline = g.mount !== null && g.mount.status !== 'active';
-                    const headId = `asset-group-${g.key}`;
-                    return (
-                      <section key={g.key} className="asset-section" aria-labelledby={headId}>
-                        <div className="asset-section__head">
-                          <Icon name={g.mount === null ? 'library' : 'folder'} />
-                          <h2 id={headId} className="asset-section__title">
-                            {g.mount === null
-                              ? t('assets.managed')
-                              : t('assets.groupExternal', { name: g.mount.name })}
-                          </h2>
-                          <span className="mono faint">
-                            {g.mount === null
-                              ? home === null
-                                ? ''
-                                : `${home}/library`
-                              : tildePath(g.mount.root_path, userHome)}
-                          </span>
-                          <span className="asset-section__chip">
-                            {g.mount === null ? (
-                              <Chip>{t('assets.chipRestorable')}</Chip>
-                            ) : offline ? (
-                              <Chip tone="bad">{t('assets.chipMissingFolder')}</Chip>
-                            ) : (
-                              <Chip tone="warn">{t('assets.chipOriginalStays')}</Chip>
-                            )}
-                          </span>
-                        </div>
-                        <div className={offline ? 'asset-grid asset-grid--offline' : 'asset-grid'}>
-                          {g.items.map((a) => (
-                            <AssetTile
-                              key={a.id}
-                              asset={a}
-                              selected={picks.length === 0 && a.id === selectedId}
-                              picked={picks.includes(a.id)}
-                              multi={picks.length > 0}
-                              onQuickLook={() => {
-                                openLightbox(a.id);
-                              }}
-                              onSelect={(e) => {
-                                // ⌘-click picks (no view); a plain click shows the asset large.
-                                if (e.metaKey || e.ctrlKey || e.shiftKey || picks.length > 0) {
-                                  togglePick(a.id);
-                                } else {
-                                  openView(a.id);
-                                }
-                              }}
-                              onTogglePick={() => {
-                                togglePick(a.id);
-                              }}
-                            />
-                          ))}
-                        </div>
-                      </section>
-                    );
-                  })}
-                  {listing.total > items.length && (
-                    <div className="asset-more">
-                      <span className="faint">
-                        {t('assets.showing', { shown: items.length, total: listing.total })}
+                ) : items.length === 0 ? (
+                  filtering ? (
+                    <div className="state-card">
+                      <Icon name="search" size={28} />
+                      <span className="state-card__title">
+                        {scope === 'unreferenced'
+                          ? t('assets.emptyUnreferenced')
+                          : t('assets.emptyFiltered')}
                       </span>
-                      {limit.current < 200 && (
-                        <button
-                          type="button"
-                          className="btn"
-                          onClick={() => {
-                            limit.current = 200;
-                            load();
-                          }}
-                        >
-                          {t('assets.loadMore')}
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setKind('all');
+                          setQuery('');
+                          setAppliedQuery('');
+                          setScope('active');
+                        }}
+                      >
+                        {t('assets.clearFilters')}
+                      </button>
                     </div>
-                  )}
-                </>
-              )}
-            </section>
-          )}
+                  ) : (
+                    <div className="state-card state-card--dashed">
+                      <Icon name="assets" size={32} />
+                      <span className="state-card__title">{t('assets.emptyTitle')}</span>
+                      <span className="muted">{t('assets.emptyHint')}</span>
+                      <div className="state-card__actions">
+                        <button type="button" className="btn btn--primary" onClick={pick}>
+                          {t('assets.upload')}
+                        </button>
+                        <button type="button" className="btn" onClick={onOpenSettings}>
+                          {t('assets.linkFolder')}
+                        </button>
+                      </div>
+                    </div>
+                  )
+                ) : (
+                  <>
+                    {groupAssets(items, mounts).map((g) => {
+                      const offline = g.mount !== null && g.mount.status !== 'active';
+                      const headId = `asset-group-${g.key}`;
+                      return (
+                        <section key={g.key} className="asset-section" aria-labelledby={headId}>
+                          <div className="asset-section__head">
+                            <Icon name={g.mount === null ? 'library' : 'folder'} />
+                            <h2 id={headId} className="asset-section__title">
+                              {g.mount === null
+                                ? t('assets.managed')
+                                : t('assets.groupExternal', { name: g.mount.name })}
+                            </h2>
+                            <span className="mono faint">
+                              {g.mount === null
+                                ? home === null
+                                  ? ''
+                                  : `${home}/library`
+                                : tildePath(g.mount.root_path, userHome)}
+                            </span>
+                            <span className="asset-section__chip">
+                              {g.mount === null ? (
+                                <Chip>{t('assets.chipRestorable')}</Chip>
+                              ) : offline ? (
+                                <Chip tone="bad">{t('assets.chipMissingFolder')}</Chip>
+                              ) : (
+                                <Chip tone="warn">{t('assets.chipOriginalStays')}</Chip>
+                              )}
+                            </span>
+                          </div>
+                          <div
+                            className={offline ? 'asset-grid asset-grid--offline' : 'asset-grid'}
+                          >
+                            {g.items.map((a) => (
+                              <AssetTile
+                                key={a.id}
+                                asset={a}
+                                selected={picks.length === 0 && a.id === selectedId}
+                                picked={picks.includes(a.id)}
+                                multi={picks.length > 0}
+                                onQuickLook={() => {
+                                  openLightbox(a.id);
+                                }}
+                                onSelect={(e) => {
+                                  // ⌘-click picks (no view); a plain click shows the asset large.
+                                  if (e.metaKey || e.ctrlKey || e.shiftKey || picks.length > 0) {
+                                    togglePick(a.id);
+                                  } else {
+                                    openView(a.id);
+                                  }
+                                }}
+                                onTogglePick={() => {
+                                  togglePick(a.id);
+                                }}
+                              />
+                            ))}
+                          </div>
+                        </section>
+                      );
+                    })}
+                    {listing.total > items.length && (
+                      <div className="asset-more">
+                        <span className="faint">
+                          {t('assets.showing', { shown: items.length, total: listing.total })}
+                        </span>
+                        {limit.current < 200 && (
+                          <button
+                            type="button"
+                            className="btn"
+                            onClick={() => {
+                              limit.current = 200;
+                              load();
+                            }}
+                          >
+                            {t('assets.loadMore')}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
+          </PageScroll>
         </div>
 
         {view !== null && viewed !== null && (

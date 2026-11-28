@@ -80,6 +80,7 @@ import { moves, useMotionMode } from './motion-mode.js';
 import { motion } from 'motion/react';
 import { codeText, errorText, t } from './i18n.js';
 import { Icon } from './Icon.js';
+import { PageScroll } from './PageScroll.js';
 import { externalSource, useMounts } from './mounts.js';
 import { projectEntries, useProjectAssetCount } from './LibraryProjects.js';
 import { DragWorksButton } from './projects-dnd.js';
@@ -1560,187 +1561,208 @@ export function LibraryPage({
             )}
           </header>
 
-          {inTrash ? (
-            <TrashView client={client} projects={projectList} tools={trashTools} />
-          ) : (
-            <>
-              {(type !== 'all' || status !== 'all') && (
-                <ActiveFilters type={type} status={status} onType={setType} onStatus={setStatus} />
-              )}
-
-              <Presence>
-                {selectedWorks.length > 0 && (
-                  <Animated
-                    key="batch-bar"
-                    preset={{ kind: 'toast' }}
-                    className="batch-bar"
-                    role="toolbar"
-                    aria-label={t('workActions.selected', { count: selectedWorks.length })}
-                  >
-                    <span className="batch-bar__count" aria-live="polite">
-                      {t('workActions.selected', { count: selectedWorks.length })}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn--small"
-                      aria-haspopup="menu"
-                      aria-expanded={barMenu !== null}
-                      disabled={selectedWorks.every(isMissing)}
-                      onClick={(e) => {
-                        const r = e.currentTarget.getBoundingClientRect();
-                        setBarMenu({ x: r.left, y: r.bottom + 4 });
-                      }}
-                    >
-                      {t('workActions.changeStatus')}
-                      <Icon name="chevronDown" size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--small"
-                      disabled={busy || selectedWorks.every(isMissing)}
-                      onClick={() => {
-                        setConfirm({
-                          kind: 'tags',
-                          mode: 'add',
-                          works: selectedWorks.filter((w) => !isMissing(w)),
-                        });
-                      }}
-                    >
-                      {t('workActions.addTags')}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn--small"
-                      disabled={
-                        busy || unionTags(selectedWorks.filter((w) => !isMissing(w))).length === 0
-                      }
-                      onClick={() => {
-                        setConfirm({
-                          kind: 'tags',
-                          mode: 'remove',
-                          works: selectedWorks.filter((w) => !isMissing(w)),
-                        });
-                      }}
-                    >
-                      {t('workActions.removeTags')}
-                    </button>
-                    {store !== null && (
-                      <button
-                        type="button"
-                        className="btn btn--small"
-                        aria-haspopup="menu"
-                        aria-expanded={projectBar !== null}
-                        onClick={(e) => {
-                          const r = e.currentTarget.getBoundingClientRect();
-                          setProjectBar({ x: r.left, y: r.bottom + 4 });
-                        }}
-                      >
-                        {t('projects.projectButton')}
-                        <Icon name="chevronDown" size={14} />
-                      </button>
-                    )}
-                    {project !== null && groups !== null && (
-                      <button
-                        type="button"
-                        className="btn btn--small"
-                        aria-haspopup="menu"
-                        aria-expanded={groupBar !== null}
-                        onClick={(e) => {
-                          const r = e.currentTarget.getBoundingClientRect();
-                          setGroupBar({ x: r.left, y: r.bottom + 4 });
-                        }}
-                      >
-                        {t('groups.moveTo')}
-                        <Icon name="chevronDown" size={14} />
-                      </button>
-                    )}
-                    {store !== null && project !== null && (
-                      <button
-                        type="button"
-                        className="btn btn--small"
-                        onClick={() => {
-                          void removeFromProject(
-                            store,
-                            project,
-                            selectedWorks,
-                            notifyProject,
-                            load,
-                          );
-                        }}
-                      >
-                        {t('projects.removeFromThis')}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className="btn btn--small btn--danger"
-                      disabled={busy}
-                      aria-keyshortcuts="Meta+Backspace"
-                      onClick={() => {
-                        setConfirm({ kind: 'delete', works: selectedWorks });
-                      }}
-                    >
-                      <Icon name="trash" size={14} />
-                      {t('workActions.deleteItem')}
-                    </button>
-                    <span className="batch-bar__hint">{t('workActions.selectHint')}</span>
-                    <button
-                      type="button"
-                      className="btn btn--small btn--ghost batch-bar__clear"
-                      onClick={() => {
-                        setSelection(EMPTY_SELECTION);
-                      }}
-                    >
-                      {t('workActions.clearSelection')}
-                      <kbd>esc</kbd>
-                    </button>
-                  </Animated>
+          <PageScroll>
+            {inTrash ? (
+              <TrashView client={client} projects={projectList} tools={trashTools} />
+            ) : (
+              <>
+                {(type !== 'all' || status !== 'all') && (
+                  <ActiveFilters
+                    type={type}
+                    status={status}
+                    onType={setType}
+                    onStatus={setStatus}
+                  />
                 )}
-              </Presence>
 
-              <section
-                className="page__body"
-                aria-label={t('library.works')}
-                aria-busy={works === null && !failed}
-              >
-                {failed ? (
-                  <div className="state-card" role="alert">
-                    <Icon name="offline" size={28} />
-                    <span className="state-card__title">{t('common.serviceDown')}</span>
-                    <button type="button" className="btn btn--primary" onClick={load}>
-                      {t('common.retry')}
-                    </button>
-                  </div>
-                ) : works === null ? (
-                  loadView !== 'skeleton' ? null : (
-                    <div className="card-grid" aria-label={t('common.loading')}>
-                      {Array.from({ length: 8 }, (_, i) => (
-                        <div key={i} className="wcard wcard--skeleton">
-                          <div className="skel wcard__cover" />
-                          <div className="skel skel--line" style={{ width: '80%' }} />
-                          <div className="skel skel--line" style={{ width: '50%' }} />
-                        </div>
-                      ))}
-                    </div>
-                  )
-                ) : works.length === 0 && !filtering && project !== null && !sectioned ? (
-                  <div className="state-card state-card--dashed">
-                    <span
-                      className="proj-title__chip proj-title__chip--big"
-                      style={{ background: projectColor(project.color) }}
-                    />
-                    <span className="state-card__title">{t('projects.emptyProject')}</span>
-                    <span className="state-card__detail">{t('projects.dragHint')}</span>
-                    <div className="state-card__actions">
+                <Presence>
+                  {selectedWorks.length > 0 && (
+                    <Animated
+                      key="batch-bar"
+                      preset={{ kind: 'toast' }}
+                      className="batch-bar"
+                      role="toolbar"
+                      aria-label={t('workActions.selected', { count: selectedWorks.length })}
+                    >
+                      <span className="batch-bar__count" aria-live="polite">
+                        {t('workActions.selected', { count: selectedWorks.length })}
+                      </span>
                       <button
                         type="button"
-                        className="btn btn--primary"
-                        onClick={() => {
-                          setMenuOpen(true);
+                        className="btn btn--small"
+                        aria-haspopup="menu"
+                        aria-expanded={barMenu !== null}
+                        disabled={selectedWorks.every(isMissing)}
+                        onClick={(e) => {
+                          const r = e.currentTarget.getBoundingClientRect();
+                          setBarMenu({ x: r.left, y: r.bottom + 4 });
                         }}
                       >
-                        {t('library.new')}
+                        {t('workActions.changeStatus')}
+                        <Icon name="chevronDown" size={14} />
                       </button>
+                      <button
+                        type="button"
+                        className="btn btn--small"
+                        disabled={busy || selectedWorks.every(isMissing)}
+                        onClick={() => {
+                          setConfirm({
+                            kind: 'tags',
+                            mode: 'add',
+                            works: selectedWorks.filter((w) => !isMissing(w)),
+                          });
+                        }}
+                      >
+                        {t('workActions.addTags')}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn--small"
+                        disabled={
+                          busy || unionTags(selectedWorks.filter((w) => !isMissing(w))).length === 0
+                        }
+                        onClick={() => {
+                          setConfirm({
+                            kind: 'tags',
+                            mode: 'remove',
+                            works: selectedWorks.filter((w) => !isMissing(w)),
+                          });
+                        }}
+                      >
+                        {t('workActions.removeTags')}
+                      </button>
+                      {store !== null && (
+                        <button
+                          type="button"
+                          className="btn btn--small"
+                          aria-haspopup="menu"
+                          aria-expanded={projectBar !== null}
+                          onClick={(e) => {
+                            const r = e.currentTarget.getBoundingClientRect();
+                            setProjectBar({ x: r.left, y: r.bottom + 4 });
+                          }}
+                        >
+                          {t('projects.projectButton')}
+                          <Icon name="chevronDown" size={14} />
+                        </button>
+                      )}
+                      {project !== null && groups !== null && (
+                        <button
+                          type="button"
+                          className="btn btn--small"
+                          aria-haspopup="menu"
+                          aria-expanded={groupBar !== null}
+                          onClick={(e) => {
+                            const r = e.currentTarget.getBoundingClientRect();
+                            setGroupBar({ x: r.left, y: r.bottom + 4 });
+                          }}
+                        >
+                          {t('groups.moveTo')}
+                          <Icon name="chevronDown" size={14} />
+                        </button>
+                      )}
+                      {store !== null && project !== null && (
+                        <button
+                          type="button"
+                          className="btn btn--small"
+                          onClick={() => {
+                            void removeFromProject(
+                              store,
+                              project,
+                              selectedWorks,
+                              notifyProject,
+                              load,
+                            );
+                          }}
+                        >
+                          {t('projects.removeFromThis')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn--small btn--danger"
+                        disabled={busy}
+                        aria-keyshortcuts="Meta+Backspace"
+                        onClick={() => {
+                          setConfirm({ kind: 'delete', works: selectedWorks });
+                        }}
+                      >
+                        <Icon name="trash" size={14} />
+                        {t('workActions.deleteItem')}
+                      </button>
+                      <span className="batch-bar__hint">{t('workActions.selectHint')}</span>
+                      <button
+                        type="button"
+                        className="btn btn--small btn--ghost batch-bar__clear"
+                        onClick={() => {
+                          setSelection(EMPTY_SELECTION);
+                        }}
+                      >
+                        {t('workActions.clearSelection')}
+                        <kbd>esc</kbd>
+                      </button>
+                    </Animated>
+                  )}
+                </Presence>
+
+                <section
+                  className="page__body"
+                  aria-label={t('library.works')}
+                  aria-busy={works === null && !failed}
+                >
+                  {failed ? (
+                    <div className="state-card" role="alert">
+                      <Icon name="offline" size={28} />
+                      <span className="state-card__title">{t('common.serviceDown')}</span>
+                      <button type="button" className="btn btn--primary" onClick={load}>
+                        {t('common.retry')}
+                      </button>
+                    </div>
+                  ) : works === null ? (
+                    loadView !== 'skeleton' ? null : (
+                      <div className="card-grid" aria-label={t('common.loading')}>
+                        {Array.from({ length: 8 }, (_, i) => (
+                          <div key={i} className="wcard wcard--skeleton">
+                            <div className="skel wcard__cover" />
+                            <div className="skel skel--line" style={{ width: '80%' }} />
+                            <div className="skel skel--line" style={{ width: '50%' }} />
+                          </div>
+                        ))}
+                      </div>
+                    )
+                  ) : works.length === 0 && !filtering && project !== null && !sectioned ? (
+                    <div className="state-card state-card--dashed">
+                      <span
+                        className="proj-title__chip proj-title__chip--big"
+                        style={{ background: projectColor(project.color) }}
+                      />
+                      <span className="state-card__title">{t('projects.emptyProject')}</span>
+                      <span className="state-card__detail">{t('projects.dragHint')}</span>
+                      <div className="state-card__actions">
+                        <button
+                          type="button"
+                          className="btn btn--primary"
+                          onClick={() => {
+                            setMenuOpen(true);
+                          }}
+                        >
+                          {t('library.new')}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => {
+                            onScope?.(ALL);
+                          }}
+                        >
+                          {t('projects.goAll')}
+                        </button>
+                      </div>
+                    </div>
+                  ) : works.length === 0 && !filtering && unassigned ? (
+                    <div className="state-card state-card--dashed">
+                      <Icon name="inbox" size={28} />
+                      <span className="state-card__title">{t('projects.emptyUnassigned')}</span>
                       <button
                         type="button"
                         className="btn"
@@ -1751,208 +1773,194 @@ export function LibraryPage({
                         {t('projects.goAll')}
                       </button>
                     </div>
-                  </div>
-                ) : works.length === 0 && !filtering && unassigned ? (
-                  <div className="state-card state-card--dashed">
-                    <Icon name="inbox" size={28} />
-                    <span className="state-card__title">{t('projects.emptyUnassigned')}</span>
-                    <button
-                      type="button"
-                      className="btn"
-                      onClick={() => {
-                        onScope?.(ALL);
-                      }}
-                    >
-                      {t('projects.goAll')}
-                    </button>
-                  </div>
-                ) : works.length === 0 && !filtering ? (
-                  <div className="state-card state-card--dashed">
-                    <Icon name="library" size={28} />
-                    <span className="state-card__title">{t('library.empty')}</span>
-                    <button
-                      type="button"
-                      className="btn btn--primary"
-                      onClick={() => {
-                        setMenuOpen(true);
-                      }}
-                    >
-                      {t('library.new')}
-                    </button>
-                  </div>
-                ) : type !== 'all' &&
-                  status === 'all' &&
-                  shown.length === 0 &&
-                  appliedQuery.trim() === '' ? (
-                  <TypeEmpty type={type} busy={creating} onCreate={create} />
-                ) : shown.length === 0 && appliedQuery.trim() !== '' ? (
-                  // Nothing found (QC-069): the search and filters stay; clear the search, or
-                  // look for the same words in every work.
-                  <div className="state-card state-card--dashed">
-                    <Icon name="search" size={28} />
-                    <span className="state-card__title">
-                      {t('library.noMatchQuery', { query: appliedQuery.trim() })}
-                    </span>
-                    <div className="state-card__actions">
-                      <button type="button" className="btn" onClick={clearFilters}>
-                        {t('library.clearSearch')}
+                  ) : works.length === 0 && !filtering ? (
+                    <div className="state-card state-card--dashed">
+                      <Icon name="library" size={28} />
+                      <span className="state-card__title">{t('library.empty')}</span>
+                      <button
+                        type="button"
+                        className="btn btn--primary"
+                        onClick={() => {
+                          setMenuOpen(true);
+                        }}
+                      >
+                        {t('library.new')}
                       </button>
-                      {libraryScope.kind !== 'all' && (
-                        <button
-                          type="button"
-                          className="btn btn--ghost"
-                          onClick={() => {
-                            onScope?.(ALL);
-                          }}
-                        >
-                          {t('library.searchAll')}
-                        </button>
-                      )}
                     </div>
-                  </div>
-                ) : shown.length === 0 ? (
-                  <div className="state-card state-card--dashed">
-                    <Icon name="filter" size={28} />
-                    <span className="state-card__title">{t('library.noMatchFilter')}</span>
-                    <button type="button" className="btn" onClick={clearFilters}>
-                      {t('library.clearFilter')}
-                    </button>
-                  </div>
-                ) : sectioned && view === 'grid' ? (
-                  <div className="pgroups">
-                    {sections.map((sec) => {
-                      const shut = collapsed.has(sec.key);
-                      return (
-                        <GroupSection
-                          key={sec.key}
-                          projectId={project.id}
-                          section={sec}
-                          drop={groupDrop}
-                          header={sectionHeader(sec)}
-                        >
-                          {shut ? (
-                            <CollapsedRow works={sec.works} imageUrl={imageUrl} />
-                          ) : sec.works.length === 0 ? (
-                            sec.group !== null && !filtering && <EmptyGroup />
-                          ) : (
-                            <ul className="card-grid" aria-multiselectable="true">
-                              <Presence popLayout>
-                                {sec.works.map((w) => (
-                                  <AnimatedItem
-                                    key={w.id}
-                                    layout={animateCards}
-                                    quiet={!animateCards}
-                                    data-group-item={w.id}
-                                  >
-                                    {cardFor(w, episodeOf(sec.group, w.id))}
-                                  </AnimatedItem>
-                                ))}
-                              </Presence>
-                            </ul>
-                          )}
-                        </GroupSection>
-                      );
-                    })}
-                  </div>
-                ) : view === 'grid' ? (
-                  <motion.ul
-                    // Few cards: each slides to its new place. Many: the grid is drawn
-                    // anew and fades in once (DESIGN.md 動效 · 重排、篩選切換).
-                    key={fewCards ? 'cards' : gridKey}
-                    className="card-grid"
-                    aria-multiselectable="true"
-                    variants={presetVariants({ kind: 'fade' }, motionMode)}
-                    initial={fewCards ? false : 'initial'}
-                    animate="animate"
-                  >
-                    <Presence popLayout>
-                      {shown.map((w) => (
-                        <AnimatedItem key={w.id} layout={animateCards} quiet={!animateCards}>
-                          {cardFor(w, null)}
-                        </AnimatedItem>
-                      ))}
-                    </Presence>
-                  </motion.ul>
-                ) : (
-                  <div className="table-wrap">
-                    <table className="tbl" aria-multiselectable="true">
-                      <thead>
-                        <tr>
-                          <th scope="col">{t('library.colTitle')}</th>
-                          {hasSeries && (
-                            <th scope="col" className="tbl__ep">
-                              {t('groups.episodeColumn')}
+                  ) : type !== 'all' &&
+                    status === 'all' &&
+                    shown.length === 0 &&
+                    appliedQuery.trim() === '' ? (
+                    <TypeEmpty type={type} busy={creating} onCreate={create} />
+                  ) : shown.length === 0 && appliedQuery.trim() !== '' ? (
+                    // Nothing found (QC-069): the search and filters stay; clear the search, or
+                    // look for the same words in every work.
+                    <div className="state-card state-card--dashed">
+                      <Icon name="search" size={28} />
+                      <span className="state-card__title">
+                        {t('library.noMatchQuery', { query: appliedQuery.trim() })}
+                      </span>
+                      <div className="state-card__actions">
+                        <button type="button" className="btn" onClick={clearFilters}>
+                          {t('library.clearSearch')}
+                        </button>
+                        {libraryScope.kind !== 'all' && (
+                          <button
+                            type="button"
+                            className="btn btn--ghost"
+                            onClick={() => {
+                              onScope?.(ALL);
+                            }}
+                          >
+                            {t('library.searchAll')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : shown.length === 0 ? (
+                    <div className="state-card state-card--dashed">
+                      <Icon name="filter" size={28} />
+                      <span className="state-card__title">{t('library.noMatchFilter')}</span>
+                      <button type="button" className="btn" onClick={clearFilters}>
+                        {t('library.clearFilter')}
+                      </button>
+                    </div>
+                  ) : sectioned && view === 'grid' ? (
+                    <div className="pgroups">
+                      {sections.map((sec) => {
+                        const shut = collapsed.has(sec.key);
+                        return (
+                          <GroupSection
+                            key={sec.key}
+                            projectId={project.id}
+                            section={sec}
+                            drop={groupDrop}
+                            header={sectionHeader(sec)}
+                          >
+                            {shut ? (
+                              <CollapsedRow works={sec.works} imageUrl={imageUrl} />
+                            ) : sec.works.length === 0 ? (
+                              sec.group !== null && !filtering && <EmptyGroup />
+                            ) : (
+                              <ul className="card-grid" aria-multiselectable="true">
+                                <Presence popLayout>
+                                  {sec.works.map((w) => (
+                                    <AnimatedItem
+                                      key={w.id}
+                                      layout={animateCards}
+                                      quiet={!animateCards}
+                                      data-group-item={w.id}
+                                    >
+                                      {cardFor(w, episodeOf(sec.group, w.id))}
+                                    </AnimatedItem>
+                                  ))}
+                                </Presence>
+                              </ul>
+                            )}
+                          </GroupSection>
+                        );
+                      })}
+                    </div>
+                  ) : view === 'grid' ? (
+                    <motion.ul
+                      // Few cards: each slides to its new place. Many: the grid is drawn
+                      // anew and fades in once (DESIGN.md 動效 · 重排、篩選切換).
+                      key={fewCards ? 'cards' : gridKey}
+                      className="card-grid"
+                      aria-multiselectable="true"
+                      variants={presetVariants({ kind: 'fade' }, motionMode)}
+                      initial={fewCards ? false : 'initial'}
+                      animate="animate"
+                    >
+                      <Presence popLayout>
+                        {shown.map((w) => (
+                          <AnimatedItem key={w.id} layout={animateCards} quiet={!animateCards}>
+                            {cardFor(w, null)}
+                          </AnimatedItem>
+                        ))}
+                      </Presence>
+                    </motion.ul>
+                  ) : (
+                    <div className="table-wrap">
+                      <table className="tbl" aria-multiselectable="true">
+                        <thead>
+                          <tr>
+                            <th scope="col">{t('library.colTitle')}</th>
+                            {hasSeries && (
+                              <th scope="col" className="tbl__ep">
+                                {t('groups.episodeColumn')}
+                              </th>
+                            )}
+                            <th scope="col">{t('live.agentColumn')}</th>
+                            <th scope="col">{t('library.colProject')}</th>
+                            <th scope="col">{t('library.colType')}</th>
+                            <th scope="col">{t('library.colStatus')}</th>
+                            <th scope="col">{t('library.colSource')}</th>
+                            <th scope="col">{t('library.colTags')}</th>
+                            <th scope="col" className="tbl__right">
+                              {t('library.colUpdated')}
                             </th>
-                          )}
-                          <th scope="col">{t('live.agentColumn')}</th>
-                          <th scope="col">{t('library.colProject')}</th>
-                          <th scope="col">{t('library.colType')}</th>
-                          <th scope="col">{t('library.colStatus')}</th>
-                          <th scope="col">{t('library.colSource')}</th>
-                          <th scope="col">{t('library.colTags')}</th>
-                          <th scope="col" className="tbl__right">
-                            {t('library.colUpdated')}
-                          </th>
-                        </tr>
-                      </thead>
-                      {sectioned ? (
-                        sections.map((sec) => {
-                          const shut = collapsed.has(sec.key);
-                          const at =
-                            groupDrop?.kind === 'works' && groupDrop.key === sec.key
-                              ? groupDrop.index
-                              : null;
-                          return (
-                            <GroupSection
-                              key={sec.key}
-                              as="tbody"
-                              projectId={project.id}
-                              section={sec}
-                              drop={groupDrop}
-                              header={
-                                <tr className="tbl__group">
-                                  <th scope="rowgroup" colSpan={hasSeries ? 9 : 8}>
-                                    {sectionHeader(sec)}
-                                  </th>
-                                </tr>
-                              }
-                            >
-                              {!shut &&
-                                sec.works.map((w, i) =>
-                                  rowFor(
-                                    w,
-                                    episodeOf(sec.group, w.id),
-                                    at === i
-                                      ? 'before'
-                                      : at === sec.works.length && i === sec.works.length - 1
-                                        ? 'after'
-                                        : null,
-                                  ),
-                                )}
-                            </GroupSection>
-                          );
-                        })
-                      ) : (
-                        <tbody>{shown.map((w) => rowFor(w, null))}</tbody>
-                      )}
-                    </table>
-                  </div>
-                )}
-                {works !== null && works.length > 0 && (
-                  // The rest of the works load as the end of the list comes near (QC-067).
-                  <LoadMore
-                    hasMore={feedState.hasMore}
-                    loading={feedState.loading}
-                    failed={feedState.failed}
-                    onMore={() => {
-                      // After a failure (a stale cursor, the service away) read again from the top.
-                      void (feedState.failed ? feed.refresh() : feed.loadMore());
-                    }}
-                  />
-                )}
-              </section>
-            </>
-          )}
+                          </tr>
+                        </thead>
+                        {sectioned ? (
+                          sections.map((sec) => {
+                            const shut = collapsed.has(sec.key);
+                            const at =
+                              groupDrop?.kind === 'works' && groupDrop.key === sec.key
+                                ? groupDrop.index
+                                : null;
+                            return (
+                              <GroupSection
+                                key={sec.key}
+                                as="tbody"
+                                projectId={project.id}
+                                section={sec}
+                                drop={groupDrop}
+                                header={
+                                  <tr className="tbl__group">
+                                    <th scope="rowgroup" colSpan={hasSeries ? 9 : 8}>
+                                      {sectionHeader(sec)}
+                                    </th>
+                                  </tr>
+                                }
+                              >
+                                {!shut &&
+                                  sec.works.map((w, i) =>
+                                    rowFor(
+                                      w,
+                                      episodeOf(sec.group, w.id),
+                                      at === i
+                                        ? 'before'
+                                        : at === sec.works.length && i === sec.works.length - 1
+                                          ? 'after'
+                                          : null,
+                                    ),
+                                  )}
+                              </GroupSection>
+                            );
+                          })
+                        ) : (
+                          <tbody>{shown.map((w) => rowFor(w, null))}</tbody>
+                        )}
+                      </table>
+                    </div>
+                  )}
+                  {works !== null && works.length > 0 && (
+                    // The rest of the works load as the end of the list comes near (QC-067).
+                    <LoadMore
+                      hasMore={feedState.hasMore}
+                      loading={feedState.loading}
+                      failed={feedState.failed}
+                      onMore={() => {
+                        // After a failure (a stale cursor, the service away) read again from the top.
+                        void (feedState.failed ? feed.refresh() : feed.loadMore());
+                      }}
+                    />
+                  )}
+                </section>
+              </>
+            )}
+          </PageScroll>
 
           {menu !== null && menuTargets.length > 0 && (
             <ContextMenu

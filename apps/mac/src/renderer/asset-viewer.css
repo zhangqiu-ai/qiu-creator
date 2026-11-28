@@ -372,11 +372,8 @@
 }
 
 /* 已選 N 個 (multi-select): the page header becomes the action bar. */
-/* It stays at the top while the grid scrolls, so the actions are always in reach. */
+/* Like every page header it stays put while the grid scrolls (QC-122), so the actions are always in reach. */
 .page__header--picking {
-  position: sticky;
-  top: 0;
-  z-index: 3;
   background: linear-gradient(var(--qc-accent-soft), var(--qc-accent-soft)), var(--qc-bg);
 }
 .batchbar__hint {

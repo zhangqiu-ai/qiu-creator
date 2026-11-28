@@ -1,3 +1,27 @@
+## QC-125: 照 vibedesign 999 系列體檢現有介面
+
+**Priority:** P2 | **Assignee:** qc-prototype | **Tags:** prototype
+
+**Completed:** 2026-11-28（edef662）
+
+25 張 `kubai-999-*`（全為 concept）逐張對照 Mac 端，附 33 張截圖。無 P1；建議 4 個 P2（刪除確認與復原重複、子選單缺斜移安全區、tooltip 全用原生 title、匯入載入失敗時錯誤與空狀態並存）與 5 個 P3（中文標題孤字、按鈕無按下回饋、被擋匯入仍給重試、空狀態放停用按鈕、權杖設定勾選與開關混用）。子選單安全區由 QC-124 的 UI SDK 內建處理。報告 `docs/evidence/qc125-vibedesign-audit.md`。
+
+## QC-122: 各頁頁首固定，不跟著內容捲動
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
+
+**Completed:** 2026-11-28（b0b4014）
+
+各頁頁首固定、只有內容區捲動，捲到頁首下方時加細分隔線；項目頁分組 sticky 停在頁首下方。DESIGN.md 寫成全域規則。子會話：lint、typecheck、單元與兩種全套 e2e 0 failed。與 QC-121 合併後 lint、typecheck、e2e tsc 通過，apps/mac 538/0；合併後的全套 e2e 留給發版前檢查。
+
+## QC-121: 分組 ⋯ 按鈕移到名稱旁邊
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+**Completed:** 2026-11-28（c9be895）
+
+⋯ 緊跟在名稱、數量、系列、Agent 標示後面（1440 寬時由相距約 1008px 改為 4px），網格與列表一致；常駐淡色，hover／focus／選單打開加深；拖曳提示仍靠右。順修同源：⋯ 淡色與改名欄字級原本被共用樣式蓋掉。test 1477/0，e2e 兩種模式 0 failed。
+
 ## QC-120: 發版前檢查（QC-117／118／119）
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3

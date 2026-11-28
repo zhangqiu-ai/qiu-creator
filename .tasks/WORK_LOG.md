@@ -1,5 +1,16 @@
 # Work Log
 
+## 2026-11-28 · QC-125 體檢合併；QC-124 開工
+
+- 合併 QC-125 vibedesign 體檢報告（qc-prototype，edef662）。建議項待使用者決定開卡。
+- QC-124 三項技術決定照推薦（不做 agent-ready／WebMCP、註解照倉庫規則、接受子選單斜移安全區），寫進 AGENTS.md，qc-frontend 開工。
+- 開 QC-126 e2e 提速（qc-test）。
+
+## 2026-11-28 · QC-121、QC-122 合併；AI 直接寫入與 UI SDK 決策
+
+- 合併 QC-121（⋯ 移到分組名稱旁）、QC-122（頁首固定）。合併後 lint、typecheck、e2e tsc 通過，apps/mac 538/0。
+- 使用者決定 AI 直接寫入正文（保留快照、可復原、409 照舊）與全面改用 UI SDK；改 AGENTS.md、記決策，開 QC-123（qc-backend）、QC-124（qc-frontend，QC-122 之後）。回滾點 tag `pre-ui-sdk`（3ec0771）。
+
 ## 2026-11-28 · 發版 c3cceee（QC-117～120）
 
 - QC-120 可發版，證據合併。qc-release 升級本機 23ff9fa → c3cceee，schema 0024，備份 `20261128T132201374Z-manual`。總監核對 /health commit c3cceee、err.log 0 位元組。
