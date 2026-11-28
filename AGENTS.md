@@ -55,7 +55,7 @@
 - **雲端 AI 會把內容送到第三方。** 只在使用者主動觸發時發送，首次使用要明確告知。
 - **型別與 lint。** 保持 strict TypeScript；不准 `any`、`@ts-ignore`、`eslint-disable`。只改授權範圍，不夾帶無關重構或格式化。
 - **依賴。** 優先用成熟的開源模組；新增依賴要在 `docs/dependencies.md` 記錄授權、版本和替代方案。
-- **介面互動行為用 UI SDK。** 鍵盤導覽、焦點、選取、關閉、彈出層、拖放與對應的 ARIA，一律用 `@ui-sdk/core`＋`@ui-sdk/react` 的 behaviors／primitives 寫，不再手刻（使用者 2026-11-28 決定，QC-124 全面替換）。寫介面前先讀專案裡的 UI SDK skill。它仍是 beta，版本釘死，升級要整套 e2e 過。
+- **介面互動行為用 UI SDK。** 鍵盤導覽、焦點、選取、關閉、彈出層、拖放與對應的 ARIA，一律用 `@ui-sdk/core`＋`@ui-sdk/react` 的 behaviors／primitives 寫，不再手刻（使用者 2026-11-28 決定，QC-124 全面替換）。寫介面前先讀專案裡的 UI SDK skill。它仍是 beta，版本釘死，升級要整套 e2e 過。skill 和本文件衝突時以本文件為準：註解與 JSDoc 照倉庫既有寫法；skill 要求的 agent-ready（`createAgent`、WebMCP `registerTools`）不做，Agent 一律走 MCP 加鑑權 API。
 
 ## 資料與外部服務安全
 
