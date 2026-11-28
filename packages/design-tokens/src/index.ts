@@ -163,6 +163,34 @@ export const breakpoints = {
   sidebarStack: 800,
 } as const;
 
+/**
+ * Stacking order (DESIGN.md 層級, QC-130). Styles read `--qc-z-*`; nothing
+ * writes its own number.
+ *
+ * Up to `sheet` the steps order things inside their own area. From `handle` on
+ * they are app-wide: a modal covers the page, its resize handles and popovers,
+ * and only toasts and right-click menus sit above it.
+ */
+export const layer = {
+  behind: -1,
+  base: 0,
+  raised: 1,
+  mark: 2,
+  sticky: 3,
+  float: 4,
+  cover: 5,
+  overlay: 6,
+  sheetScrim: 8,
+  sheet: 9,
+  handle: 12,
+  popover: 20,
+  modal: 30,
+  viewer: 31,
+  toast: 40,
+  menu: 50,
+} as const;
+export type LayerToken = keyof typeof layer;
+
 /** Motion; all of it is switched off under Reduce Motion. */
 export const motion = {
   // DESIGN.md 動效: hover is the `fast` token (120 ms, ease-out); was 150 ms ease.
@@ -247,6 +275,9 @@ export function buildCssVariables(): string {
     `  --qc-space: ${SPACE_UNIT}px;`,
     ...Object.entries(radius).map(
       ([k, v]) => `  --qc-radius-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}: ${v}px;`,
+    ),
+    ...Object.entries(layer).map(
+      ([k, v]) => `  --qc-z-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}: ${String(v)};`,
     ),
     `  --qc-motion-hover: ${motion.hover.durationMs}ms ${motion.hover.easing};`,
     `  --qc-motion-progress: ${motion.progress.durationMs}ms ${motion.progress.easing};`,
