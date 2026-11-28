@@ -1,3 +1,11 @@
+## QC-130: 側欄拖曳把手的藍線浮在對話框上面
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+使用者 2026-11-28 實機截圖：打開「項目設置」對話框時，一條藍色直線從視窗頂到底穿過對話框（側欄右緣）。原因：`styles.css` `.sb__handle` `z-index: 20`，高於對話框遮罩，hover／focus 時 `::after` 變成強調色就壓在遮罩與對話框上。要做：對話框（及其他 modal、全螢幕檢視）打開時，側欄把手與編輯側欄的把手（`editor-side.css`）都在遮罩下面且不可互動（inert／不可聚焦）；盤點其他 z-index 高於遮罩的元素（sticky 頁首、分組標題、toast 例外）一併處理，建立 z-index 層級表寫進 DESIGN.md。e2e：把手 hover／focus 後打開對話框，藍線不可見、不在最上層。QC-124 正把對話框換成 UI SDK，只改層級與 inert，不動對話框元件。
+
+**Started:** 2026-11-28
+
 ## QC-129: 單件刪除不再跳確認框
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
