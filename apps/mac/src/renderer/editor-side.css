@@ -74,7 +74,7 @@
   font-size: 12px;
   white-space: nowrap;
   pointer-events: none;
-  z-index: 5;
+  z-index: var(--qc-z-popover);
 }
 
 .side__panel {
@@ -94,7 +94,7 @@
   top: 0;
   right: 0;
   bottom: 0;
-  z-index: 6;
+  z-index: var(--qc-z-overlay);
   width: min(420px, calc(100vw - 120px));
   border-left: 1px solid var(--qc-line);
   background: var(--qc-bg);
@@ -118,7 +118,7 @@
   bottom: 0;
   left: -4px;
   width: 8px;
-  z-index: 4;
+  z-index: var(--qc-z-handle);
   cursor: col-resize;
 }
 .side__resize:hover,

@@ -772,7 +772,8 @@ export function DragOverlay({
     top: s.start.top,
     width: s.start.width,
     height: s.start.height,
-    zIndex: 999,
+    // Above everything on the page while it moves (DESIGN.md 層級).
+    zIndex: 'var(--qc-z-menu)',
     pointerEvents: 'none',
     transform: landing ? undefined : transformCss(transformOf(s, modifier)),
   };
