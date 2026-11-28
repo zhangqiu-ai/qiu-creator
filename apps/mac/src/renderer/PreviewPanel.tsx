@@ -26,6 +26,7 @@ import { CandidateTags } from './AiChoices.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
 import { useChangeEvents } from './events.js';
 import { t, useLocale } from './i18n.js';
+import { Dialog, DialogContent } from '@ui-sdk/react/dialog';
 import { Icon } from './Icon.js';
 import { AnimatedItem, Presence } from './motion.js';
 import { CoverGenSession, coverPromptFrom, ratioStyle } from './preview-cover.js';
@@ -735,28 +736,29 @@ function Sheet({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('button, input, textarea')?.focus();
-  }, []);
+  // It stays inside the phone (inline) and beside the page (not modal); Esc and focus are UI SDK's (QC-124).
   return (
     <>
       <div className="pv-sheet-bg" aria-hidden="true" onClick={onClose} />
-      <div
-        ref={ref}
-        className="pv-sheet"
-        role="dialog"
-        aria-label={label}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            e.stopPropagation();
-            onClose();
-          }
+      <Dialog
+        open
+        modal={false}
+        onOpenChange={(open) => {
+          if (!open) onClose();
         }}
       >
-        <div className="pv-sheet__grab" aria-hidden="true" />
-        {children}
-      </div>
+        <DialogContent
+          ref={ref}
+          inline
+          className="pv-sheet"
+          aria-label={label}
+          initialFocus={() => ref.current?.querySelector<HTMLElement>('button, input, textarea')}
+          finalFocus="none"
+        >
+          <div className="pv-sheet__grab" aria-hidden="true" />
+          {children}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

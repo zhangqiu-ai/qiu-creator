@@ -8,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
+import { Dialog as Root, DialogContent } from '@ui-sdk/react/dialog';
 import { Icon, type IconName } from './Icon.js';
 import { t } from './i18n.js';
 import {
@@ -125,11 +126,6 @@ export function Lightbox({
     };
   }, []);
 
-  // Focus in on open.
-  useEffect(() => {
-    root.current?.focus();
-  }, []);
-
   const fit = natural === null ? 1 : fitScale(stageSize, natural);
   const current = scale ?? fit;
   const shown =
@@ -184,11 +180,8 @@ export function Lightbox({
     const target = e.target as HTMLElement;
     const inControl =
       target.tagName === 'VIDEO' || target.tagName === 'AUDIO' || target.tagName === 'BUTTON';
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      onClose();
-    } else if (e.key === ' ' && !inControl) {
+    // Esc and keeping Tab inside are UI SDK's Dialog (QC-124).
+    if (e.key === ' ' && !inControl) {
       e.preventDefault();
       onClose();
     } else if (e.key === 'ArrowLeft' && target.tagName !== 'VIDEO') {
@@ -208,24 +201,6 @@ export function Lightbox({
         e.preventDefault();
         setScale(null);
         setPan({ x: 0, y: 0 });
-      }
-    } else if (e.key === 'Tab') {
-      // Keep focus inside: the controls are few, so cycle through them.
-      const focusable = [
-        ...(root.current?.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), video[controls], audio[controls]',
-        ) ?? []),
-      ];
-      const first = focusable[0];
-      const last = focusable.at(-1);
-      if (first === undefined || last === undefined) {
-        e.preventDefault();
-      } else if (e.shiftKey && (target === first || target === root.current)) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && target === last) {
-        e.preventDefault();
-        first.focus();
       }
     }
   };
@@ -260,123 +235,135 @@ export function Lightbox({
   });
 
   return (
-    <div
-      ref={root}
-      className="lightbox"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('assets.lightbox', { name: item.name })}
-      tabIndex={-1}
-      onKeyDown={onKeyDown}
+    <Root
+      open
+      // Focus stays inside, the page is not made inert (as before QC-124), so the host can put focus back at once.
+      modal="trap-focus"
+      closeOnOutsidePress={false}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
     >
-      <div className="lightbox__bar">
-        <span className="lightbox__name" title={item.name}>
-          {item.name}
-        </span>
-        {item.info !== null && <span className="lightbox__info">{item.info}</span>}
-        <span className="lightbox__pos" aria-live="polite">
-          {position}
-        </span>
-        <button
-          type="button"
-          className="btn btn--ghost btn--icon lightbox__close"
-          aria-label={t('common.close')}
-          onClick={onClose}
-        >
-          <Icon name="close" />
-        </button>
-      </div>
-
-      <div
-        ref={stage}
-        className="lightbox__stage"
-        onClick={(e) => {
-          // A click on the backdrop (not on the picture or a control) closes.
-          if (e.target === e.currentTarget) onClose();
-        }}
-        onWheel={onWheel}
+      <DialogContent
+        ref={root}
+        className="lightbox"
+        aria-modal="true"
+        aria-label={t('assets.lightbox', { name: item.name })}
+        tabIndex={-1}
+        // Focus in on open; the host puts it back on close.
+        initialFocus={() => root.current}
+        finalFocus="none"
+        onKeyDown={onKeyDown}
       >
-        {isImage && !failed ? (
-          shown !== null && (
-            <div
-              ref={figure}
-              className={`lightbox__figure${scale !== null && scale > fit ? ' lightbox__figure--zoomed' : ''}`}
-              style={{
-                width: shown.width,
-                height: shown.height,
-                transform: `translate(${String(pan.x)}px, ${String(pan.y)}px)`,
-              }}
-              onDoubleClick={() => {
-                setPan({ x: 0, y: 0 });
-                const next = toggledScale(current, fit);
-                setScale(Math.abs(next - fit) < 0.001 ? null : next);
-              }}
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={onPointerUp}
-              onPointerCancel={onPointerUp}
-            >
-              <img
-                key={original ?? item.thumbSrc ?? 'none'}
-                className="lightbox__img"
-                src={original ?? item.thumbSrc ?? undefined}
-                alt={item.name}
-                data-original={original !== null ? 'true' : 'false'}
-                draggable={false}
-              />
-            </div>
-          )
-        ) : item.kind === 'video' && item.src !== null ? (
-          <video
-            className="lightbox__video"
-            src={item.src}
-            controls
-            autoPlay
-            aria-label={item.name}
-          />
-        ) : item.kind === 'audio' && item.src !== null ? (
-          <audio
-            className="lightbox__audio"
-            src={item.src}
-            controls
-            autoPlay
-            aria-label={item.name}
-          />
-        ) : content !== undefined && item.kind === 'other' && content(item) != null ? (
-          <div className="lightbox__doc">{content(item)}</div>
-        ) : (
-          <div className="lightbox__other">
-            <Icon name={item.icon} size={48} />
-            {failed && <span role="status">{t('assets.previewImageFailed')}</span>}
-            {extra?.(item)}
-          </div>
-        )}
-      </div>
+        <div className="lightbox__bar">
+          <span className="lightbox__name" title={item.name}>
+            {item.name}
+          </span>
+          {item.info !== null && <span className="lightbox__info">{item.info}</span>}
+          <span className="lightbox__pos" aria-live="polite">
+            {position}
+          </span>
+          <button
+            type="button"
+            className="btn btn--ghost btn--icon lightbox__close"
+            aria-label={t('common.close')}
+            onClick={onClose}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
 
-      {index > 0 && (
-        <button
-          type="button"
-          className="btn btn--ghost btn--icon lightbox__nav lightbox__nav--prev"
-          aria-label={t('assets.lightboxPrev')}
-          onClick={() => {
-            go(-1);
+        <div
+          ref={stage}
+          className="lightbox__stage"
+          onClick={(e) => {
+            // A click on the backdrop (not on the picture or a control) closes.
+            if (e.target === e.currentTarget) onClose();
           }}
+          onWheel={onWheel}
         >
-          <Icon name="chevronRight" />
-        </button>
-      )}
-      {index < items.length - 1 && (
-        <button
-          type="button"
-          className="btn btn--ghost btn--icon lightbox__nav lightbox__nav--next"
-          aria-label={t('assets.lightboxNext')}
-          onClick={() => {
-            go(1);
-          }}
-        >
-          <Icon name="chevronRight" />
-        </button>
-      )}
-    </div>
+          {isImage && !failed ? (
+            shown !== null && (
+              <div
+                ref={figure}
+                className={`lightbox__figure${scale !== null && scale > fit ? ' lightbox__figure--zoomed' : ''}`}
+                style={{
+                  width: shown.width,
+                  height: shown.height,
+                  transform: `translate(${String(pan.x)}px, ${String(pan.y)}px)`,
+                }}
+                onDoubleClick={() => {
+                  setPan({ x: 0, y: 0 });
+                  const next = toggledScale(current, fit);
+                  setScale(Math.abs(next - fit) < 0.001 ? null : next);
+                }}
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={onPointerUp}
+              >
+                <img
+                  key={original ?? item.thumbSrc ?? 'none'}
+                  className="lightbox__img"
+                  src={original ?? item.thumbSrc ?? undefined}
+                  alt={item.name}
+                  data-original={original !== null ? 'true' : 'false'}
+                  draggable={false}
+                />
+              </div>
+            )
+          ) : item.kind === 'video' && item.src !== null ? (
+            <video
+              className="lightbox__video"
+              src={item.src}
+              controls
+              autoPlay
+              aria-label={item.name}
+            />
+          ) : item.kind === 'audio' && item.src !== null ? (
+            <audio
+              className="lightbox__audio"
+              src={item.src}
+              controls
+              autoPlay
+              aria-label={item.name}
+            />
+          ) : content !== undefined && item.kind === 'other' && content(item) != null ? (
+            <div className="lightbox__doc">{content(item)}</div>
+          ) : (
+            <div className="lightbox__other">
+              <Icon name={item.icon} size={48} />
+              {failed && <span role="status">{t('assets.previewImageFailed')}</span>}
+              {extra?.(item)}
+            </div>
+          )}
+        </div>
+
+        {index > 0 && (
+          <button
+            type="button"
+            className="btn btn--ghost btn--icon lightbox__nav lightbox__nav--prev"
+            aria-label={t('assets.lightboxPrev')}
+            onClick={() => {
+              go(-1);
+            }}
+          >
+            <Icon name="chevronRight" />
+          </button>
+        )}
+        {index < items.length - 1 && (
+          <button
+            type="button"
+            className="btn btn--ghost btn--icon lightbox__nav lightbox__nav--next"
+            aria-label={t('assets.lightboxNext')}
+            onClick={() => {
+              go(1);
+            }}
+          >
+            <Icon name="chevronRight" />
+          </button>
+        )}
+      </DialogContent>
+    </Root>
   );
 }

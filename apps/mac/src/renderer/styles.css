@@ -1191,6 +1191,19 @@ kbd {
   padding: 72px 24px 24px;
   background: var(--qc-scrim);
 }
+/* UI SDK's dialogs are the browser's in the top layer (QC-124): undo its dialog box. */
+[data-slot='dialog-content'] {
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  color: inherit;
+}
+[data-slot='dialog-content']::backdrop {
+  background: transparent;
+}
 .dialog {
   width: 100%;
   max-width: 900px;

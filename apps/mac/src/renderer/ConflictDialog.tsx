@@ -1,7 +1,8 @@
 import type { WorkDetail } from '@qiu-creator/contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chip } from './Chip.js';
-import { useExitFade } from './motion.js';
+import { DialogTitle } from '@ui-sdk/react/dialog';
+import { ModalShell } from './Dialog.js';
 import { conflictHunks, mergeHunks, type Hunk, type Side } from './conflict.js';
 import { formatWhen } from './format.js';
 import { t } from './i18n.js';
@@ -48,8 +49,6 @@ export function ConflictDialog({
     () => session.snapshot.conflictBase ?? session.snapshot.baseRevision,
   );
   const dialogRef = useRef<HTMLElement>(null);
-  const scrim = useRef<HTMLDivElement>(null);
-  useExitFade(scrim);
   const conflictRevision = session.snapshot.conflictRevision;
 
   // Load (and on a repeated 409, reload) the server version being compared against.
@@ -144,22 +143,16 @@ export function ConflictDialog({
   const done = mode === 'done';
 
   return (
-    <div ref={scrim} className="scrim">
-      <section
-        ref={dialogRef}
-        className="dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="cf-title"
-        tabIndex={-1}
-      >
+    // Nothing closes it but its own choices: no Esc, no press outside (QC-124 keeps that).
+    <ModalShell dismissible={false} onClose={onClose} initialFocus={() => dialogRef.current}>
+      <section ref={dialogRef} className="dialog" tabIndex={-1}>
         <header className="dialog__head">
           <span className={done ? 'dialog__icon dialog__icon--ok' : 'dialog__icon'}>
             <Icon name={done ? 'check' : 'alert'} size={18} />
           </span>
-          <h2 id="cf-title" className="dialog__title">
+          <DialogTitle className="dialog__title">
             {t(done ? 'editor.resolved' : 'editor.conflictTitle')}
-          </h2>
+          </DialogTitle>
           {!done && server !== null && (
             <span className="faint">
               {t('editor.conflictBasis', {
@@ -374,6 +367,6 @@ export function ConflictDialog({
           )}
         </footer>
       </section>
-    </div>
+    </ModalShell>
   );
 }
