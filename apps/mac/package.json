@@ -25,6 +25,8 @@
     "@qiu-creator/i18n": "workspace:*",
     "@qiu-creator/markdown-editor-web": "workspace:*",
     "@qiu-creator/platform-preview": "workspace:*",
+    "@ui-sdk/core": "0.1.0-beta.19",
+    "@ui-sdk/react": "0.1.0-beta.19",
     "motion": "^14.14.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

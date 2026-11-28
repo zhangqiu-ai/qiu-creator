@@ -1,4 +1,10 @@
 /*
+ * UI SDK's own behaviour CSS lives in this layer (QC-124). Our rules are not
+ * layered, so they always win over it whatever the load order.
+ */
+@layer ui-sdk;
+
+/*
  * Layout follows the approved prototype PT-20261116-001 (暖白克制) and
  * DESIGN.md's 視覺基線. Colors, shadows, radii and motion only come from
  * @qiu-creator/design-tokens CSS variables.
