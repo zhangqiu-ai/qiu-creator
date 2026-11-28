@@ -504,13 +504,14 @@ test('截圖：三種語言與深色', async ({ desktop }) => {
   await backend.client.ai.consent('anthropic', notice.version);
   upstream.script('anthropic', ok('anthropic', LONG.replaceAll('。', '，讀起來更順。')));
   for (const t of titles) await openFromLibrary(page, t);
-  // 第二篇 gets an AI candidate (★ on its tab), the fourth a title that cannot be saved (dot).
+  // 第二篇 gets an AI rewrite (written at once since QC-123, so no ★ is left), the fourth a
+  // title that cannot be saved (dot).
   await tab(page, titles[1] ?? '').click();
   await showSideTab(page, 'AI');
   const panel = page.getByRole('complementary', { name: 'AI 改寫' });
   await panel.getByRole('button', { name: '改寫全文', exact: true }).click();
-  await expect(panel.locator('.ai__hunk').first()).toBeVisible();
-  await expect(tabBar(page).locator('.tab__ai')).toHaveCount(1);
+  await expect(panel.locator('.ai__hunk--written').first()).toBeVisible();
+  await expect(tabBar(page).locator('.tab__ai')).toHaveCount(0);
   await tab(page, titles[3] ?? '').click();
   await page.getByRole('textbox', { name: '標題' }).fill('');
   await expect(tabBar(page).locator('.tab--unsaved')).toHaveCount(1);

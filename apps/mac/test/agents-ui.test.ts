@@ -254,7 +254,7 @@ describe('agent tokens', () => {
         (id) => (id === 'p1' ? '京都旅行' : id),
       ),
     ).toBe(
-      '可以做什麼：讀取・匯入 → 讀取・匯入・提案修改正文；允許直接修改正文：關 → 開；可以動哪些項目：所有作品 → 京都旅行',
+      '可以做什麼：讀取・匯入 → 讀取・匯入・提案修改正文；允許直接修改正文（舊開關）：關 → 開；可以動哪些項目：所有作品 → 京都旅行',
     );
     expect(tokenChangeText('something else', (id) => id)).toBe('something else');
   });

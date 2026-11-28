@@ -101,7 +101,7 @@ describe('MCP: agents propose, the user decides (QC-089)', () => {
     const seen = await ok<ProposalDetail>(c, 'proposal_get', { id: proposal.id });
     expect(seen).toMatchObject({ status: 'partially_accepted', accepted_hunk_ids: ['h1'] });
 
-    // The agent cannot write the text itself.
+    // A propose-only agent cannot write the text itself.
     const direct = await fails(c, 'work_update_body', {
       id: work.id,
       base_revision: res.work.current_revision_id,
@@ -110,26 +110,20 @@ describe('MCP: agents propose, the user decides (QC-089)', () => {
     expect(direct.status).toBe(403);
   });
 
-  it('writes the text directly only once the user allows it, naming the agent', async () => {
+  it('a write token writes the text directly, naming the agent; a stale base gets 409 (QC-123)', async () => {
     const work = await owner.works.create({ title: '京都', markdown: TEXT });
     const { c, tokenId } = await agent(['read', 'write']);
-    const allowedBefore = await ok<{ tools: { name: string; allowed: boolean }[] }>(
-      c,
-      'server_status',
+    const status = await ok<{ tools: { name: string; allowed: boolean }[] }>(c, 'server_status');
+    expect(status.tools.find((t) => t.name === 'work_update_body')?.allowed).toBe(true);
+    expect(status.tools.find((t) => t.name === 'work_propose_edit')?.allowed).toBe(false);
+    expect(c.getInstructions()).toContain('write it directly with work_update_body');
+    const tools = (await c.listTools()).tools;
+    expect(tools.find((t) => t.name === 'work_update_body')?.description).toContain(
+      'directly (any token with write)',
     );
-    expect(allowedBefore.tools.find((t) => t.name === 'work_update_body')?.allowed).toBe(false);
-
-    const refused = await fails(c, 'work_update_body', {
-      id: work.id,
-      base_revision: work.current_revision_id,
-      markdown: `${TEXT}\n\n第三段。`,
-    });
-    expect(refused).toMatchObject({ status: 403, code: 'direct_edit_not_allowed' });
-    expect(refused.retry).toContain('work_propose_edit');
-
-    await owner.tokens.update(tokenId, { allow_direct_body_edit: true });
-    const after = await ok<{ tools: { name: string; allowed: boolean }[] }>(c, 'server_status');
-    expect(after.tools.find((t) => t.name === 'work_update_body')?.allowed).toBe(true);
+    expect(tools.find((t) => t.name === 'work_propose_edit')?.description).toContain(
+      'Only for tokens without write',
+    );
     const written = await ok<WorkDetail>(c, 'work_update_body', {
       id: work.id,
       base_revision: work.current_revision_id,
@@ -147,6 +141,19 @@ describe('MCP: agents propose, the user decides (QC-089)', () => {
       base_revision: written.current_revision_id,
     });
     expect(both.status).toBe(400);
+    // The user typed meanwhile: the agent's stale write is refused, not merged over it.
+    const typed = await owner.works.patch(work.id, {
+      base_revision: written.current_revision_id,
+      markdown: `${TEXT}\n\n使用者的字。`,
+    });
+    const stale = await fails(c, 'work_update_body', {
+      id: work.id,
+      base_revision: written.current_revision_id,
+      markdown: '覆蓋',
+    });
+    expect(stale).toMatchObject({ status: 409, code: 'revision_conflict' });
+    expect(stale.retry).toContain(typed.current_revision_id);
+    expect((await owner.works.get(work.id)).markdown).toBe(`${TEXT}\n\n使用者的字。`);
   });
 
   it('a token limited to a project only reaches works inside it', async () => {

@@ -459,7 +459,10 @@ function VideoEditor({
       const res = await session.acceptSuggestion(resultJob.id, change);
       if (res.result === 'accepted' && res.previousRevision !== null) {
         setAdopt(null);
-        setUndo({ label: t('videoWork.adopted'), revision: res.previousRevision });
+        setUndo({
+          label: t(a.kind === 'description' ? 'videoWork.descriptionWritten' : 'videoWork.adopted'),
+          revision: res.previousRevision,
+        });
       } else {
         setAdopt(null);
         setNotice(t('videoWork.adoptBlocked'));
@@ -978,7 +981,12 @@ function VideoEditor({
                 hasVideo={videoId !== null}
                 readOnly={readOnly}
                 onSeek={seek}
-                onAdopt={setAdopt}
+                onAdopt={(a) => {
+                  // QC-123: a description is written at once (復原 in the toast);
+                  // a cover still shows the frame it would use first.
+                  if (a.kind === 'description') void doAdopt(a);
+                  else setAdopt(a);
+                }}
                 onOpenSettings={onOpenSettings}
               />
             </aside>
@@ -1399,13 +1407,13 @@ function Suggestion({
     <div className="vw__sugg">
       <span className="vw__sugg-text">{text}</span>
       <button type="button" className="btn btn--small" disabled={disabled} onClick={onAdopt}>
-        {t('videoWork.review')}
+        {t('videoWork.adopt')}
       </button>
     </div>
   );
 }
 
-/** 採用 only after seeing what changes (the AI never overwrites by itself). */
+/** 採用 a cover after seeing the frame (a description is written directly since QC-123). */
 function AdoptDialog({
   adopt,
   current,

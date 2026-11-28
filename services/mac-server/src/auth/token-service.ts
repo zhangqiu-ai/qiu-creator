@@ -64,7 +64,9 @@ function toToken(row: TokenRow): ApiToken {
   return ApiTokenSchema.parse({
     ...row,
     scopes: JSON.parse(row.scopes) as unknown,
-    allow_direct_body_edit: row.allow_direct_body_edit === 1,
+    // QC-123: every token with `write` changes text directly; the old per-token
+    // switch (the column stays, unread) no longer decides it.
+    allow_direct_body_edit: (JSON.parse(row.scopes) as unknown[]).includes('write'),
     project_ids: row.project_ids === null ? null : (JSON.parse(row.project_ids) as unknown),
   });
 }
@@ -86,11 +88,6 @@ function describeChange(before: ApiToken, after: ApiToken): string {
   if (before.name !== after.name) parts.push(`name: ${before.name} → ${after.name}`);
   if (JSON.stringify(before.scopes) !== JSON.stringify(after.scopes)) {
     parts.push(`scopes: ${before.scopes.join(',')} → ${after.scopes.join(',')}`);
-  }
-  if (before.allow_direct_body_edit !== after.allow_direct_body_edit) {
-    parts.push(
-      `allow_direct_body_edit: ${String(before.allow_direct_body_edit === true)} → ${String(after.allow_direct_body_edit === true)}`,
-    );
   }
   if (JSON.stringify(before.project_ids) !== JSON.stringify(after.project_ids)) {
     const show = (ids: readonly string[] | null | undefined) =>
@@ -166,9 +163,8 @@ export class TokenService {
     if (req.project_ids !== null) this.requireProjects(req.project_ids);
     this.db
       .prepare(
-        `INSERT INTO api_tokens (id, name, prefix, token_hash, scopes, created_at,
-           allow_direct_body_edit, project_ids)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO api_tokens (id, name, prefix, token_hash, scopes, created_at, project_ids)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -177,20 +173,15 @@ export class TokenService {
         sha256(secret).toString('hex'),
         JSON.stringify(scopes),
         new Date().toISOString(),
-        req.allow_direct_body_edit ? 1 : 0,
         req.project_ids === null ? null : JSON.stringify(req.project_ids),
       );
-    const token = this.get(id);
-    if (req.allow_direct_body_edit) {
-      this.recordOwnerChange(token, 'allow_direct_body_edit: on at creation');
-    }
-    return { token, secret };
+    return { token: this.get(id), secret };
   }
 
   /**
-   * Change a token's name, scopes, direct-edit switch or project limit
-   * (QC-089, owner only). The change is written to the token's activity, so
-   * turning direct body edits on is always on record.
+   * Change a token's name, scopes or project limit (QC-089, owner only). The
+   * change is written to the token's activity, so giving or taking `write`
+   * (which since QC-123 includes direct text edits) is always on record.
    */
   update(id: string, input: UpdateTokenRequest): ApiToken {
     const req = UpdateTokenRequestSchema.parse(input);
@@ -207,14 +198,12 @@ export class TokenService {
           `UPDATE api_tokens SET
              name = coalesce(?, name),
              scopes = coalesce(?, scopes),
-             allow_direct_body_edit = coalesce(?, allow_direct_body_edit),
              project_ids = CASE WHEN ? THEN ? ELSE project_ids END
            WHERE id = ?`,
         )
         .run(
           req.name ?? null,
           req.scopes === undefined ? null : JSON.stringify([...new Set(req.scopes)].sort()),
-          req.allow_direct_body_edit === undefined ? null : req.allow_direct_body_edit ? 1 : 0,
           req.project_ids === undefined ? 0 : 1,
           req.project_ids === undefined || req.project_ids === null
             ? null

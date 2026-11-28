@@ -240,18 +240,38 @@ export interface RewriteState {
   candidate: RewriteCandidate | null;
   picks: boolean[];
   failure: { code: AiFailureCode | null; message: string; detail?: string | null } | null;
-  /** Shown after 採用／插入 with 復原. */
-  done: { label: string; revisionId: string; previousRevisionId: string } | null;
+  /** Shown after the rewrite was written (or 採用／插入), with 復原. */
+  done: RewriteDone | null;
   /** One-line note in the idle state (no changes, could not accept, …). */
   notice: string | null;
+}
+
+/** A rewrite that is in the work now (QC-123: written without asking first). */
+export interface RewriteDone {
+  label: string;
+  revisionId: string;
+  previousRevisionId: string;
+  /** What the write changed, shown after it: the diff (deletions and insertions). */
+  segments: Segment[];
+  hunks: number;
+  model: AiModelChoice;
+  result: RewriteResult;
+  lengths: { before: number; after: number };
+  /** Where the rewritten text is in the work's Markdown now. */
+  range: { start: number; end: number };
 }
 
 export type ApplyResult = 'accepted' | 'conflict' | 'blocked';
 
 /**
- * 改寫 tab (QC-024): one candidate at a time. Nothing reaches the work until
- * 採用 or 插入, which go through `WorkSession.acceptAi` (409 → the conflict
- * flow). 復原 restores the previous revision as a new one.
+ * 改寫 (QC-024; QC-123, decisions 2026-11-28): a finished rewrite is written
+ * into the work at once through `WorkSession.acceptAi`, as an `ai_accepted`
+ * revision naming the model, on the revision it was made from (409 → the
+ * conflict flow, so nothing the user typed meanwhile is overwritten). What it
+ * changed stays on screen (`done.segments`) with 復原, which restores the
+ * revision before it as a new one. Only when it cannot be written (unsaved
+ * or conflicting edits in this window) does it wait as a candidate with
+ * 採用／插入 as before.
  */
 export class RewriteSession {
   private state: RewriteState = {
@@ -413,8 +433,9 @@ export class RewriteSession {
       this.set({ phase: 'idle', candidate: null, notice: t('ai.noChanges') });
       return;
     }
+    // Shown as being written (buttons off) until the write returns.
     this.set({
-      phase: 'pending',
+      phase: 'busy',
       candidate: {
         jobId: job.id,
         result,
@@ -426,6 +447,13 @@ export class RewriteSession {
       },
       picks: Array.from({ length: hunks }, () => true),
     });
+    // QC-123: write it straight away; 復原 is one click away afterwards.
+    await this.accept();
+  }
+
+  /** 完成 (esc): stop showing what the last write changed; the work keeps it. */
+  dismiss(): void {
+    if (this.state.done !== null) this.set({ done: null });
   }
 
   toggle(index: number): void {
@@ -489,7 +517,8 @@ export class RewriteSession {
     return this.apply(
       c,
       splice(c.source, c.result.range, text),
-      all ? t('ai.accepted') : t('ai.acceptedPartial'),
+      all ? t('ai.written') : t('ai.acceptedPartial'),
+      { start: c.result.range.start, end: c.result.range.start + text.length },
     );
   }
 
@@ -497,10 +526,26 @@ export class RewriteSession {
   insert(): Promise<ApplyResult> {
     const c = this.state.candidate;
     if (c === null) return Promise.resolve('blocked');
-    return this.apply(c, insertAfter(c.source, c.result.range, c.result.text), t('ai.inserted'));
+    const block = c.result.text.trim();
+    // insertAfter puts the block after the range's trimmed end and a blank line.
+    const start = c.source.slice(0, c.result.range.end).replace(/\s+$/, '').length + 2;
+    return this.apply(
+      c,
+      insertAfter(c.source, c.result.range, c.result.text),
+      t('ai.inserted'),
+      { start, end: start + block.length },
+      [{ kind: 'change', before: '', after: block, index: 0 }],
+    );
   }
 
-  private async apply(c: RewriteCandidate, markdown: string, label: string): Promise<ApplyResult> {
+  private async apply(
+    c: RewriteCandidate,
+    markdown: string,
+    label: string,
+    range: { start: number; end: number },
+    /** What was added, when it is not the candidate's diff (插入). */
+    added: Segment[] | null = null,
+  ): Promise<ApplyResult> {
     this.set({ phase: 'busy', notice: null });
     let result: ApplyResult;
     try {
@@ -510,6 +555,9 @@ export class RewriteSession {
       return 'blocked';
     }
     if (result === 'accepted') {
+      const picks = this.state.picks;
+      const segments =
+        added ?? c.segments.filter((seg) => seg.kind === 'same' || picks[seg.index] === true);
       this.set({
         phase: 'idle',
         candidate: null,
@@ -517,6 +565,12 @@ export class RewriteSession {
           label,
           revisionId: this.work.snapshot.baseRevision,
           previousRevisionId: c.result.source_revision,
+          segments,
+          hunks: segments.filter((seg) => seg.kind !== 'same').length,
+          model: c.model,
+          result: c.result,
+          lengths: this.lengths() ?? { before: 0, after: 0 },
+          range,
         },
       });
     } else if (result === 'conflict') {

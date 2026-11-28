@@ -79,7 +79,10 @@ textarea {
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: border-color var(--qc-motion-hover);
+  transition:
+    border-color var(--qc-motion-hover),
+    background-color var(--qc-dur-instant) var(--qc-ease-out),
+    translate var(--qc-dur-instant) var(--qc-ease-out);
 }
 .btn:hover {
   border-color: var(--qc-ink3);
@@ -109,6 +112,32 @@ textarea {
 .btn--small {
   height: 26px;
   padding: 0 8px;
+}
+/* Pressed (QC-127): 1px down and one step darker, `instant`. */
+.btn:active:not(:disabled) {
+  translate: 0 1px;
+  background: var(--qc-sunken);
+}
+.btn--primary:active:not(:disabled) {
+  background: color-mix(in srgb, var(--qc-accent) 84%, #000);
+  border-color: color-mix(in srgb, var(--qc-accent) 84%, #000);
+}
+.btn--danger-solid:active:not(:disabled) {
+  background: color-mix(in srgb, var(--qc-bad) 84%, #000);
+  border-color: color-mix(in srgb, var(--qc-bad) 84%, #000);
+}
+/* Mixed from the text colour: right on a light page and on a dark toast alike. */
+.btn--ghost:active:not(:disabled) {
+  background: color-mix(in srgb, currentcolor 14%, transparent);
+}
+/* Reduce Motion keeps the colour change only. */
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled) {
+    translate: none;
+  }
+}
+:root[data-motion='lite'] .btn:active:not(:disabled) {
+  translate: none;
 }
 .seg {
   display: inline-flex;
@@ -692,6 +721,20 @@ kbd {
 }
 .page__scroll[data-scrolled='true'] {
   border-top-color: var(--qc-line);
+}
+/*
+ * Headings share their lines out; card titles avoid a lone last character
+ * (QC-127). The Markdown editor and the platform previews are left as they are.
+ */
+.page__title,
+.set-h__title,
+.dialog__title,
+.state-card__title,
+.aiw__empty-title {
+  text-wrap: balance;
+}
+.wcard__title {
+  text-wrap: pretty;
 }
 .page__title {
   font-size: 20px;
@@ -2989,6 +3032,11 @@ kbd {
 }
 .ai__hunk:focus-within {
   border-color: var(--qc-accent);
+}
+/* QC-123: what a written rewrite changed (read-only; 復原 is in the bar above). */
+.ai__hunk--written {
+  margin: 0;
+  cursor: default;
 }
 .ai__hunk input {
   width: 16px;
@@ -7634,6 +7682,16 @@ mark.hit {
 }
 .cand-bar--bad {
   border-color: var(--qc-bad-soft);
+}
+/* QC-123: a rewrite already written into the text: green ring and bar, 復原 at hand. */
+.inline-ai__diff--written {
+  box-shadow: 0 0 0 1.5px var(--qc-ok);
+}
+.cand-bar--ok {
+  border-color: var(--qc-ok-soft);
+}
+.cand-bar--ok .cand-bar__m > svg {
+  color: var(--qc-ok);
 }
 .cand-bar__m {
   display: flex;

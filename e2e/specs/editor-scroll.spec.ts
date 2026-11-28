@@ -115,17 +115,18 @@ test('捲動正文與 AI 面板時，工具列與分頁列不會蓋住內容', a
   await showSideTab(page, 'AI');
   const panel = page.getByRole('complementary', { name: 'AI 改寫' });
   await panel.getByRole('button', { name: '改寫全文', exact: true }).click();
-  await expect(panel.locator('.ai__hunk').first()).toBeVisible();
+  // QC-123: written at once; the panel lists what changed.
+  await expect(panel.locator('.ai__hunk--written').first()).toBeVisible();
 
   await test.step('視覺模式：捲動正文與面板', async () => {
     await wheel(page, '.editor__doc', 1800);
     await wheel(page, '.panel.ai', 1500);
     await shot(page, 'visual-scrolled');
     await expectNothingCovered(page, 'visual');
-    // The panel scrolls far enough to show its last candidate hunk.
+    // The panel scrolls far enough to show the last change it lists.
     await wheel(page, '.panel.ai', 20_000);
     const p = await box(page, '.panel.ai');
-    const last = await box(page, '.ai__hunk >> nth=-1');
+    const last = await box(page, '.ai__hunk--written >> nth=-1');
     expect(last.bottom).toBeLessThanOrEqual(p.bottom + 1);
     await expectNothingCovered(page, 'visual, panel at the end');
   });

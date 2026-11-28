@@ -32,7 +32,7 @@ const ALL: TokenScope[] = ['read', 'import', 'write', 'propose'];
 function agent(
   s: TestServer,
   scopes: TokenScope[] = ALL,
-  extra: { project_ids?: string[]; allow_direct_body_edit?: boolean } = {},
+  extra: { project_ids?: string[] } = {},
 ): CreatorHubClient {
   const t = s.tokens.create({ name: '字體 agent', scopes, ...extra });
   return createClient({ baseUrl: s.baseUrl, token: t.secret });
@@ -257,7 +257,7 @@ describe('agent writes are converted; the owner’s are not (QC-103)', () => {
   it('direct body edits by allowed agents are converted', async () => {
     const s = await start();
     const work = await s.client.works.create({ title: '简体', markdown: '# 原文\n' });
-    const a = agent(s, ALL, { allow_direct_body_edit: true });
+    const a = agent(s, ALL);
     const patched = await a.works.patch(work.id, {
       base_revision: work.current_revision_id,
       markdown: '# 軟體開發\n\n```\n繁體程式\n```\n',
@@ -408,7 +408,7 @@ describe('only text the agent adds or changes is converted (QC-111)', () => {
   it('direct body edits convert only changed lines', async () => {
     const s = await start();
     const work = await s.client.works.create({ title: '京都紅葉', markdown: OWNER_MD });
-    const a = agent(s, ALL, { allow_direct_body_edit: true });
+    const a = agent(s, ALL);
     const patched = await a.works.patch(work.id, {
       base_revision: work.current_revision_id,
       markdown: OWNER_MD.replace('大約走 5 分鐘。', '大約走 10 分鐘。'),
@@ -435,7 +435,7 @@ describe('only text the agent adds or changes is converted (QC-111)', () => {
       type: 'image',
       description: '第一行說明。\n第二行說明。',
     });
-    const a = agent(s, ALL, { allow_direct_body_edit: true });
+    const a = agent(s, ALL);
     const patched = await a.works.patch(work.id, {
       base_revision: work.current_revision_id,
       description: '第一行說明。\n第二行說明，補充。',

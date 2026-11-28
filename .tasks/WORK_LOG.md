@@ -1,5 +1,21 @@
 # Work Log
 
+## 2026-11-28 · QC-123 合併；開 QC-130
+
+- 合併 QC-123 AI 直接寫入正文（qc-backend）。合併後檢查通過，mac-server 一條打包冒煙在負載 56 時失敗，單獨重跑通過。
+- 開 QC-130 側欄把手藍線壓在對話框上（qc-bugfix）。
+
+## 2026-11-28 · QC-127 合併；text-script e2e 定位器修正
+
+- 合併 text-script spec 定位器加 `exact`（qc-frontend，dfc0e74），解除各會話全套 e2e 的共同失敗。
+- 合併 QC-127 體檢修正（qc-bugfix，074d6ca）。合併後 lint、typecheck、e2e tsc 通過；apps/mac 一條在負載 31 時逾時，單獨重跑通過。
+
+## 2026-11-28 · QC-125 體檢合併；QC-124 開工
+
+- 合併 QC-125 vibedesign 體檢報告（qc-prototype，edef662）。建議項待使用者決定開卡。
+- QC-124 三項技術決定照推薦（不做 agent-ready／WebMCP、註解照倉庫規則、接受子選單斜移安全區），寫進 AGENTS.md，qc-frontend 開工。
+- 開 QC-126 e2e 提速（qc-test）。
+
 ## 2026-11-28 · QC-121、QC-122 合併；AI 直接寫入與 UI SDK 決策
 
 - 合併 QC-121（⋯ 移到分組名稱旁）、QC-122（頁首固定）。合併後 lint、typecheck、e2e tsc 通過，apps/mac 538/0。

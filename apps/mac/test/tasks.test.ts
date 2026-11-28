@@ -10,7 +10,14 @@ import { assetMediaUrl, thumbnailUrl, type UploadItem } from '../src/shared/brid
 import { urlRejectedText, validateImportUrl } from '../src/renderer/ImportsPage.js';
 import { mountErrorText, sortMounts } from '../src/renderer/SettingsPage.js';
 import { t } from '../src/renderer/i18n.js';
-import { countRows, filterRows, jobRow, taskRows, uploadRow } from '../src/renderer/tasks.js';
+import {
+  countRows,
+  filterRows,
+  jobRow,
+  runningTasks,
+  taskRows,
+  uploadRow,
+} from '../src/renderer/tasks.js';
 import { sortTokens } from '../src/renderer/agents-settings.js';
 import { ApiError } from '@qiu-creator/api-client';
 import type { ApiToken, Mount } from '@qiu-creator/contracts';
@@ -66,14 +73,66 @@ describe('task rows', () => {
     expect(row.group).toBe('run');
   });
 
-  it('labels SSRF refusals as blocked with a reason, and lets failures retry', () => {
+  it('offers 編輯網址 instead of 重試 for failures the same URL would meet again', () => {
+    const refused = [
+      'url_rejected',
+      'blocked_address',
+      'too_many_redirects',
+      'unsupported_content_type',
+      'unsupported_media_type',
+      'payload_too_large',
+    ] as const;
+    for (const code of refused) {
+      const row = jobRow(job({ status: 'failed', error_code: code, filename: 'a.mp4' }));
+      expect([code, row.canRetry]).toEqual([code, false]);
+      expect(row.editUrl).toEqual({
+        url: 'https://cdn.example.com/media/clip-77.mp4',
+        filename: 'a.mp4',
+      });
+    }
+    for (const code of [
+      'http_error',
+      'timeout',
+      'network_error',
+      'internal_error',
+      null,
+    ] as const) {
+      const row = jobRow(job({ status: 'failed', error_code: code }));
+      expect([code, row.canRetry, row.editUrl]).toEqual([code, true, null]);
+    }
+    // Without a URL there is nothing to edit.
+    expect(
+      jobRow(job({ status: 'failed', error_code: 'payload_too_large', url: null })).editUrl,
+    ).toBeNull();
+    expect(jobRow(job({ status: 'running' })).editUrl).toBeNull();
+  });
+
+  it('does not offer to upload a refused file again, and still lets it be dismissed', () => {
+    for (const code of ['unsupported_media_type', 'payload_too_large']) {
+      const row = uploadRow(upload({ state: 'failed', errorCode: code }));
+      expect([code, row.canRetry, row.canDismiss]).toEqual([code, false, true]);
+    }
+    for (const code of ['network_error', 'file_changed', 'unauthorized', 'internal_error', null])
+      expect(uploadRow(upload({ state: 'failed', errorCode: code })).canRetry).toBe(true);
+  });
+
+  it('counts the sidebar badge as the page counts 進行中, and nothing while unknown', () => {
+    const jobs = [job({ status: 'running' }), job({ id: 'b', status: 'failed' })];
+    const uploads = [upload({ state: 'uploading' }), upload({ id: 'u2', state: 'succeeded' })];
+    expect(runningTasks(jobs, uploads)).toBe(countRows(taskRows(jobs, uploads)).run);
+    expect(runningTasks(jobs, uploads)).toBe(2);
+    // The list never loaded: no number rather than a partial one.
+    expect(runningTasks(null, uploads)).toBeNull();
+  });
+
+  it('labels SSRF refusals as blocked with a reason', () => {
     const blocked = jobRow(
       job({ status: 'failed', error_code: 'blocked_address', error: 'host 10.0.0.12 is local' }),
     );
     expect(blocked.label).toBe('已阻擋');
     expect(blocked.reason).toBe('內網或本機位址，已阻擋');
     expect(blocked.reasonDetail).toBe('host 10.0.0.12 is local');
-    expect(blocked.canRetry).toBe(true);
+    expect(blocked.canRetry).toBe(false);
     // QC-048: without a code the reason is generic; the service text only goes under 技術細節.
     const raw = jobRow(
       job({

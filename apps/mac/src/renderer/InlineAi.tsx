@@ -163,7 +163,12 @@ export function InlineAi({
   onNotice: (text: string) => void;
 }) {
   const rw = useStore(rewrite);
-  const rewriteRange = rewriteTarget?.range ?? null;
+  /**
+   * QC-123: a toolbar rewrite is written at once; what it changed stays over
+   * the new text (the diff, 復原, 完成) until dismissed.
+   */
+  const written = rewriteTarget !== null && rw.phase === 'idle' && rw.done !== null;
+  const rewriteRange = written ? (rw.done?.range ?? null) : (rewriteTarget?.range ?? null);
   const img = useStore(images);
   const inline = img.jobs.find((j) => j.origin === 'inline') ?? null;
   const textOn =
@@ -171,7 +176,8 @@ export function InlineAi({
     (rw.phase === 'loading' ||
       rw.phase === 'pending' ||
       rw.phase === 'busy' ||
-      rw.phase === 'failed');
+      rw.phase === 'failed' ||
+      written);
 
   const [textBox, setTextBox] = useState<Box | null>(null);
   const [imageBox, setImageBox] = useState<{ gap: Box; card: Box } | null>(null);
@@ -202,10 +208,11 @@ export function InlineAi({
   }, []);
   const spacers = useRef(new Spacers());
 
-  // A toolbar rewrite that ended (kept, discarded, stopped) lets go of its range.
+  // A toolbar rewrite that ended (discarded, stopped, or written and then
+  // dismissed or undone) lets go of its range.
   useEffect(() => {
-    if (rewriteRange !== null && rw.phase === 'idle') onRewriteClosed();
-  }, [rewriteRange, rw.phase, onRewriteClosed]);
+    if (rewriteTarget !== null && rw.phase === 'idle' && rw.done === null) onRewriteClosed();
+  }, [rewriteTarget, rw.phase, rw.done, onRewriteClosed]);
 
   const measure = useCallback(() => {
     const area = scroller.current;
@@ -256,7 +263,7 @@ export function InlineAi({
               lineHeight: style.lineHeight,
             },
       );
-      if (rw.phase === 'pending' || rw.phase === 'busy' || rw.phase === 'failed') {
+      if (rw.phase === 'pending' || rw.phase === 'busy' || rw.phase === 'failed' || written) {
         // Everything the candidate draws (the diff and its bar, however many lines the bar
         // wraps to) takes room in the article; what is below starts after it.
         const drawn = layers.current.text?.offsetHeight ?? tb.height;
@@ -297,7 +304,7 @@ export function InlineAi({
       old !== null && ib !== null && same(old.gap, ib.gap) && same(old.card, ib.card) ? old : ib,
     );
     spacers.current.apply(wanted);
-  }, [editor, scroller, textOn, rewriteRange, rw.phase, inline]);
+  }, [editor, scroller, textOn, rewriteRange, rw.phase, written, inline]);
 
   // After every render, before the browser paints (QC-074): the layers below have
   // committed and reported, so a candidate is never drawn for a frame before the
@@ -349,13 +356,27 @@ export function InlineAi({
     if (!textOn && inline === null) spacers.current.clear();
   }, [textOn, inline]);
 
-  // ⌘↩ keeps, esc discards a text candidate (not while typing in a field or the side panel).
+  // ⌘↩ keeps, esc discards a text candidate; once written, ⌘Z undoes and esc
+  // closes what it changed (not while typing in a field or the side panel).
   useEffect(() => {
-    if (!active || !textOn || rw.phase !== 'pending') return;
+    if (!active || !textOn || (rw.phase !== 'pending' && !written)) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest('.ai, input, textarea, [role="dialog"], .ftb') != null) return;
+      if (written) {
+        // Before the editor sees the key: its own undo knows nothing of this write.
+        if (e.key.toLowerCase() === 'z' && e.metaKey && !e.shiftKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          void rewrite.undo();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          rewrite.dismiss();
+        }
+        return;
+      }
       // Before the editor sees the key: ↩ must not reach the text it would change.
       if (e.key === 'Enter' && e.metaKey) {
         e.preventDefault();
@@ -371,7 +392,7 @@ export function InlineAi({
     return () => {
       window.removeEventListener('keydown', onKey, true);
     };
-  }, [active, textOn, rw.phase, rewrite]);
+  }, [active, textOn, rw.phase, written, rewrite]);
 
   return (
     <div className="inline-ai" aria-live="polite">
@@ -401,6 +422,12 @@ export function InlineAi({
             }}
             onKeep={() => {
               void rewrite.accept();
+            }}
+            onUndo={() => {
+              void rewrite.undo();
+            }}
+            onDone={() => {
+              rewrite.dismiss();
             }}
           />
         )}
@@ -471,6 +498,8 @@ function TextCandidate({
   onRetry,
   onDiscard,
   onKeep,
+  onUndo,
+  onDone,
 }: {
   box: Box;
   font: CSSProperties;
@@ -487,8 +516,11 @@ function TextCandidate({
   onRetry: () => void;
   onDiscard: () => void;
   onKeep: () => void;
+  onUndo: () => void;
+  onDone: () => void;
 }) {
   const c = state.candidate;
+  const done = state.phase === 'idle' ? state.done : null;
   const { state: choices } = useAiLibrary();
   const action = prompt?.name ?? t(ACTION_KEY[mode]);
   // While it runs: the action, the language and the model it was sent with (QC-075).
@@ -545,6 +577,52 @@ function TextCandidate({
               {t('ai.discard')}
             </button>
             <TechnicalDetails text={state.failure?.detail} />
+          </div>
+        </>
+      ) : done !== null ? (
+        <>
+          <div
+            className="inline-ai__diff inline-ai__diff--written"
+            style={font}
+            aria-label={t('ai.written')}
+          >
+            {done.segments.map((s: Segment, i) =>
+              s.kind === 'same' ? (
+                <span key={i}>{s.text}</span>
+              ) : (
+                <span key={i}>
+                  {s.before !== '' && <del className="del">{s.before}</del>}
+                  {s.after !== '' && <ins className="ins">{s.after}</ins>}
+                </span>
+              ),
+            )}
+          </div>
+          <div className="cand-bar cand-bar--ok" role="status" aria-label={t('ai.written')}>
+            <span className="cand-bar__m">
+              <Icon name="check" size={13} />
+              {done.label} · {action} · {t('ai.writtenChanges', { count: done.hunks })}
+              <CandidateTags result={done.result} model={done.model} />
+            </span>
+            <button
+              type="button"
+              className="btn btn--small"
+              aria-keyshortcuts="Meta+Z"
+              disabled={readOnly}
+              onClick={onUndo}
+            >
+              <Icon name="undo" size={13} />
+              {t('common.undo')}
+              <kbd>⌘Z</kbd>
+            </button>
+            <button
+              type="button"
+              className="btn btn--ghost btn--small"
+              aria-keyshortcuts="Escape"
+              onClick={onDone}
+            >
+              {t('common.done')}
+              <kbd>esc</kbd>
+            </button>
           </div>
         </>
       ) : c !== null ? (

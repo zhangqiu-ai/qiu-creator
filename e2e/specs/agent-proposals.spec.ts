@@ -14,7 +14,7 @@ import { editorSide, showSideTab } from '../fixtures/side.js';
  *   捨棄 moves it to 已處理.
  * - The editor sidebar's 提案 tab (only while there are pending ones), with
  *   the changes highlighted in the text.
- * - 設定 › Agent 與 MCP: scopes, 允許直接修改正文 behind a confirmation
+ * - 設定 › Agent 與 MCP: scopes (修改資料與正文 includes direct text edits since QC-123)
  *   (「我了解」, red button, focus on 取消), project limit, and activity where
  *   a direct edit can be undone; 匯入任務 keeps a link.
  * The agents are real tokens on the test service; nothing leaves the machine.
@@ -246,7 +246,7 @@ test('設定 › Agent 與 MCP：範圍、直接修改的確認、限定項目�
   });
 
   await test.step('範圍逐項勾選，立即儲存', async () => {
-    await detail.getByRole('checkbox', { name: /提案修改正文/ }).check();
+    await detail.getByRole('switch', { name: '提案修改正文 propose' }).check();
     await expect
       .poll(async () =>
         [
@@ -255,7 +255,7 @@ test('設定 › Agent 與 MCP：範圍、直接修改的確認、限定項目�
       )
       .toEqual(['import', 'propose', 'read', 'write']);
     await expect(page.locator('.ag-token').first()).toContainText(
-      '讀取・匯入・修改資料・提案修改正文',
+      '讀取・匯入・修改資料與正文・提案修改正文',
     );
   });
 
@@ -271,26 +271,16 @@ test('設定 › Agent 與 MCP：範圍、直接修改的確認、限定項目�
     await expect(page.locator('.ag-token').first()).toContainText('限 1 個項目');
   });
 
-  await test.step('允許直接修改正文：確認框要勾我了解，紅色按鈕，焦點在取消', async () => {
-    await detail.getByRole('switch', { name: /允許直接修改正文/ }).click();
-    const dialog = page.getByRole('dialog', { name: '讓 Obsidian 同步 直接修改正文？' });
-    await expect(dialog.getByRole('button', { name: '取消' })).toBeFocused();
-    await expect(dialog).toContainText('只對「京都旅行」有效');
-    const allow = dialog.getByRole('button', { name: '允許直接修改' });
-    await expect(allow).toBeDisabled();
-    await expect(allow).toHaveClass(/btn--danger-solid/);
-    await shot(page, 'tokens-direct-confirm');
-    await dialog.getByRole('checkbox', { name: '我了解這個 Agent 會直接改寫我的原稿' }).check();
-    await allow.click();
-    await expect
-      .poll(
-        async () =>
-          (await c.tokens.list()).items.find((x) => x.id === obsidian.token.id)
-            ?.allow_direct_body_edit,
-      )
-      .toBe(true);
-    await expect(detail.locator('.ag-direct--on')).toBeVisible();
+  await test.step('修改資料與正文就能直接改正文：沒有另外的開關（QC-123）', async () => {
+    // One kind of control for the whole list, all saved at once, and it says so (QC-125 I).
+    await expect(detail.getByRole('switch', { name: /允許直接修改正文/ })).toHaveCount(0);
+    await expect(detail.getByRole('switch')).toHaveCount(4);
+    await expect(detail.getByRole('checkbox')).toHaveCount(0);
+    await expect(detail).toContainText('每項修改立即生效，Agent 下一次呼叫就照新設定。');
+    await expect(detail.getByRole('switch', { name: '修改資料與正文 write' })).toBeChecked();
+    await expect(detail).toContainText('也直接改寫正文：寫入前留快照');
     await expect(page.locator('.ag-token').first()).toContainText('可直接改正文');
+    await shot(page, 'tokens-write-direct');
   });
 
   await test.step('直接修改出現在活動記錄，可以恢復上一版；歷史標明 Agent 直接修改', async () => {
@@ -319,9 +309,16 @@ test('設定 › Agent 與 MCP：範圍、直接修改的確認、限定項目�
     expect(restored.current_revision_id).not.toBe(edited.current_revision_id);
   });
 
-  await test.step('關掉直接修改不需確認；三語與深色', async () => {
-    await detail.getByRole('switch', { name: /允許直接修改正文/ }).click();
-    await expect(detail.locator('.ag-direct--on')).toHaveCount(0);
+  await test.step('只留提案就不能直接改正文；三語與深色', async () => {
+    await detail.getByRole('switch', { name: '修改資料與正文 write' }).uncheck();
+    await expect
+      .poll(
+        async () =>
+          (await c.tokens.list()).items.find((x) => x.id === obsidian.token.id)
+            ?.allow_direct_body_edit,
+      )
+      .toBe(false);
+    await expect(page.locator('.ag-token').first()).not.toContainText('可直接改正文');
     await shot(page, 'tokens');
     for (const lang of ['zh-Hans', 'en'] as const) {
       await page.evaluate(`window.creatorhub.setLanguage('${lang}')`);

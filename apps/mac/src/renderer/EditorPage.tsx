@@ -1251,7 +1251,9 @@ function SessionEditor({
             <MarkdownEditor
               key={`${work.id}:${editorKey}:${state.epoch}`}
               ref={editor}
-              initialMode={forcedMode.current}
+              // A remount after an outside write (QC-123: AI rewrites land at once) keeps
+              // the mode the user is in; visual stays the default otherwise.
+              initialMode={mode === 'source' ? 'source' : forcedMode.current}
               markdown={state.draft.markdown}
               readOnly={readOnly}
               resolveImage={resolveImage}

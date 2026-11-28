@@ -52,8 +52,6 @@ export interface McpToolDef {
   inputSchema: z.ZodRawShape;
   /** Removes or hides something (reversibly, e.g. to 回收站); a hint for the agent's UI. */
   destructive?: boolean;
-  /** QC-089: also needs the token's allow_direct_body_edit switch (changes a work's text). */
-  directBodyEdit?: boolean;
   /** Validated arguments in, JSON-serialisable result (or text) out. */
   run(client: CreatorHubClient, args: Record<string, unknown>): Promise<unknown>;
 }
@@ -67,7 +65,6 @@ export function tool<S extends z.ZodRawShape>(def: {
   description: string;
   inputSchema: S;
   destructive?: boolean;
-  directBodyEdit?: boolean;
   run: (client: CreatorHubClient, args: z.output<z.ZodObject<S>>) => Promise<unknown>;
 }): McpToolDef {
   // Strict: an argument the tool does not take (e.g. markdown on work_update_meta)
@@ -106,6 +103,7 @@ export function retryHint(status: number | null, code: string | null, details: u
     case 'idempotency_key_reused':
       return 'This idempotency_key was already used for a different request. Reuse a key only to retry the identical request; use a new key for a new request.';
     case 'direct_edit_not_allowed':
+      // Not sent since QC-123 (write includes text edits); older servers may still.
       return 'This token may not change the text directly. Use work_propose_edit: the user accepts or discards the proposal. Do not retry.';
     case 'proposal_conflict':
       return 'Some chosen changes overlap edits made after the proposal; the user has to merge them (details.conflicts). Do not retry unchanged.';

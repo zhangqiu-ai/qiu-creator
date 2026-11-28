@@ -8,7 +8,7 @@ import {
   type BuildServerOptions,
   type CreatorHubServer,
 } from '@qiu-creator/mac-server';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiProviders, RewriteSession } from '../src/renderer/ai-session.js';
 import { WorkSession } from '../src/renderer/work-session.js';
 
@@ -104,6 +104,8 @@ describe('conflict base revision (QC-027)', () => {
     disposers.push(() => {
       rewrite.dispose();
     });
+    // QC-123 writes at once; hold that first write so the candidate waits for 採用.
+    vi.spyOn(ws, 'acceptAi').mockResolvedValueOnce('blocked');
     await rewrite.generate({ mode: 'polish', range: null });
     await until(() => rewrite.snapshot.phase === 'pending', 'candidate');
     const source = rewrite.snapshot.candidate?.result.source_revision;

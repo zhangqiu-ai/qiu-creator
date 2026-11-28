@@ -414,6 +414,32 @@ function RewriteTab({
           }}
         />
       )}
+      {s.done !== null && s.done.hunks > 0 && (
+        <div className="ai__cand ai__written" aria-label={t('ai.written')}>
+          <div className="ai__meta">
+            <span>
+              {t('ai.writtenChanges', { count: s.done.hunks })}
+              <CandidateTags result={s.done.result} model={s.done.model} />
+            </span>
+            <span className="ai__nums">
+              {t('ai.lengthChange', {
+                before: s.done.lengths.before,
+                after: s.done.lengths.after,
+              })}
+            </span>
+          </div>
+          {s.done.segments.map((seg, i) =>
+            seg.kind === 'same' ? null : (
+              <p key={i} className="ai__hunk ai__hunk--written">
+                <span className="ai__hunk-text">
+                  {seg.before !== '' && <span className="del">{seg.before}</span>}
+                  {seg.after !== '' && <span className="ins">{seg.after}</span>}
+                </span>
+              </p>
+            ),
+          )}
+        </div>
+      )}
       {pending && c !== null && (
         <div className="ai__cand">
           <div className="ai__meta">

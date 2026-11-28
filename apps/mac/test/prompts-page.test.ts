@@ -134,7 +134,13 @@ describe('the grouped list', () => {
     expect(customIds(list)).toEqual(['c1', 'c2', 'c3', 'c4']);
     expect(groupNames(list)).toEqual(['小紅書', '公眾號']);
     expect(firstSelection(list)).toBe('c1');
-    expect(firstSelection(list.filter((p) => p.builtin))).toBeNull();
+    // QC-127: with no custom prompt the page opens on the first built-in one.
+    const builtins = [
+      prompt({ id: 'builtin-polish', builtin: true }),
+      prompt({ id: 'builtin-expand', builtin: true }),
+    ];
+    expect(firstSelection(builtins)).toBe('builtin-polish');
+    expect(firstSelection([])).toBeNull();
   });
 
   it('reorders only the custom prompts', () => {

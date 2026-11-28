@@ -1,3 +1,27 @@
+## QC-123: AI 直接寫入正文（保留快照、可復原）
+
+**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend, frontend
+
+**Completed:** 2026-11-28（865a521，merge 6f0e330）
+
+App 內 AI 改寫（選取工具列、AI 面板、預覽「縮寫」、prompt）完成即直接寫入，畫面留行內 diff 加「復原」（⌘Z）與「完成」，面板列出改動；寫入被擋時才退回候選。視頻描述建議直接寫入加復原提示。服務端拿掉每個權杖的 allow_direct_body_edit，write 權限即可直接改正文（欄位保留、無遷移）；MCP `work_update_body`／`work_restore_revision` 對 write 權杖開放，`work_propose_edit` 留給只能提案的權杖與既有提案；說明改為直接寫。權杖設定四項權限統一成開關並標明立即生效（QC-125 I）。快照、Agent 標示、409 照舊。合併後 lint、typecheck、e2e tsc 通過；apps/mac 542、agent-sdk 57、contracts 26、i18n 30 全過；mac-server 611/612，`build-artifact` 在負載 56 時失敗、單獨重跑通過。
+
+## QC-127: 體檢修正（匯入失敗、孤字、按下回饋、空狀態）
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+**Completed:** 2026-11-28（074d6ca）
+
+匯入任務載入失敗只替換列表區、頁籤數字未知顯示「—」、側欄徽章與頁面同一份清單；不能重試的錯誤碼改給「編輯網址」或只能移除；標題 `balance`／卡片 `pretty`；`.btn` 按下回饋（`instant`）；AI 工作台拿掉停用按鈕、Prompt 頁預設選中指令。取捨照子會話推薦（`http_error` 保留重試等）。子會話 test 1481/0、e2e 一般 81/0/10、motion 82/0/9。合併後 lint、typecheck、e2e tsc 通過；apps/mac 541 中 1 條在負載 31 時逾時，單獨重跑 8/8 通過。
+
+## QC-125: 照 vibedesign 999 系列體檢現有介面
+
+**Priority:** P2 | **Assignee:** qc-prototype | **Tags:** prototype
+
+**Completed:** 2026-11-28（edef662）
+
+25 張 `kubai-999-*`（全為 concept）逐張對照 Mac 端，附 33 張截圖。無 P1；建議 4 個 P2（刪除確認與復原重複、子選單缺斜移安全區、tooltip 全用原生 title、匯入載入失敗時錯誤與空狀態並存）與 5 個 P3（中文標題孤字、按鈕無按下回饋、被擋匯入仍給重試、空狀態放停用按鈕、權杖設定勾選與開關混用）。子選單安全區由 QC-124 的 UI SDK 內建處理。報告 `docs/evidence/qc125-vibedesign-audit.md`。
+
 ## QC-122: 各頁頁首固定，不跟著內容捲動
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
