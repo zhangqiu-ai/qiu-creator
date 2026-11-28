@@ -1,5 +1,10 @@
 # Work Log
 
+## 2026-11-28 · QC-127 合併；text-script e2e 定位器修正
+
+- 合併 text-script spec 定位器加 `exact`（qc-frontend，dfc0e74），解除各會話全套 e2e 的共同失敗。
+- 合併 QC-127 體檢修正（qc-bugfix，074d6ca）。合併後 lint、typecheck、e2e tsc 通過；apps/mac 一條在負載 31 時逾時，單獨重跑通過。
+
 ## 2026-11-28 · QC-125 體檢合併；QC-124 開工
 
 - 合併 QC-125 vibedesign 體檢報告（qc-prototype，edef662）。建議項待使用者決定開卡。

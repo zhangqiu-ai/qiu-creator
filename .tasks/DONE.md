@@ -1,3 +1,11 @@
+## QC-127: 體檢修正（匯入失敗、孤字、按下回饋、空狀態）
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+**Completed:** 2026-11-28（074d6ca）
+
+匯入任務載入失敗只替換列表區、頁籤數字未知顯示「—」、側欄徽章與頁面同一份清單；不能重試的錯誤碼改給「編輯網址」或只能移除；標題 `balance`／卡片 `pretty`；`.btn` 按下回饋（`instant`）；AI 工作台拿掉停用按鈕、Prompt 頁預設選中指令。取捨照子會話推薦（`http_error` 保留重試等）。子會話 test 1481/0、e2e 一般 81/0/10、motion 82/0/9。合併後 lint、typecheck、e2e tsc 通過；apps/mac 541 中 1 條在負載 31 時逾時，單獨重跑 8/8 通過。
+
 ## QC-125: 照 vibedesign 999 系列體檢現有介面
 
 **Priority:** P2 | **Assignee:** qc-prototype | **Tags:** prototype

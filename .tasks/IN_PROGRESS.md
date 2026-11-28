@@ -1,11 +1,3 @@
-## QC-127: 體檢修正（匯入失敗、孤字、按下回饋、空狀態）
-
-**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
-
-依 QC-125 報告摘要 D、E、F、G、H：匯入任務載入失敗時只換掉列表區、不顯示「無任務」，頁籤數字不顯示假 0；被擋下（不能重試）的匯入不給「重試」；卡片與標題用 `text-wrap: pretty`／`balance` 避免中文末行孤字；`.btn` 加按下回饋（`instant`）；空狀態只放能用的操作，Prompt 頁預設選中第一條內建指令。DESIGN.md 同步。
-
-**Started:** 2026-11-28
-
 ## QC-129: 單件刪除不再跳確認框
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
