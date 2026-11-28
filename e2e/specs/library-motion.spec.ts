@@ -55,13 +55,10 @@ test('作品庫：刪除後焦點到下一張、篩選切換（少量與大量�
     const target = before[2] ?? '';
     const next = before[3] ?? '';
     await card(page, target).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /^刪除…/ }).click();
-    await page
-      .getByRole('dialog')
-      .getByRole('button', { name: /移到回收站|刪除/ })
-      .last()
-      .click();
+    // One managed work: no dialog (QC-129).
+    await page.getByRole('menuitem', { name: /^刪除(?!…)/ }).click();
     await expect(card(page, target)).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     if (ARTICLES.includes(target)) articlesLeft -= 1;
     await expect(card(page, next)).toBeFocused();
   });

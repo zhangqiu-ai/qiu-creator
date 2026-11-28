@@ -39,6 +39,7 @@ test('UI SDK：選單、彈出層、對話框、大圖、分頁與單選都是 U
     });
     ids.push(up.asset.id);
   }
+  await c.works.create({ title: '打包清單', markdown: '# 打包\n', source: 'mac-app' });
   await c.works.create({
     title: '散步筆記',
     markdown: '# 散步\n\n今天走了一段路。\n',
@@ -79,19 +80,26 @@ test('UI SDK：選單、彈出層、對話框、大圖、分頁與單選都是 U
   });
 
   await test.step('對話框', async () => {
-    await page.locator('.wcard').first().click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /刪除/ }).click();
+    // Deleting several asks first.
+    for (const i of [0, 1])
+      await page
+        .locator('.wcard')
+        .nth(i)
+        .click({ modifiers: ['Meta'] });
+    await page.keyboard.press('Meta+Backspace');
     const dialog = page.getByRole('dialog');
     await expect(dialog).toHaveAttribute('data-slot', 'dialog-content');
     await expect(dialog).toHaveAttribute('aria-modal', 'true');
     await shot(page, '4-dialog');
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
+    await page.keyboard.press('Escape');
   });
 
   await test.step('大圖預覽', async () => {
     await nav(page).getByRole('button', { name: '素材庫', exact: true }).click();
-    await page.locator('.atile').first().focus();
+    // The tile itself: the loading placeholders share the class and cannot take focus.
+    await page.locator('button.atile').first().focus();
     await page.keyboard.press(' ');
     const viewer = page.getByRole('dialog', { name: /大圖預覽/ });
     await expect(viewer).toHaveAttribute('data-slot', 'dialog-content');

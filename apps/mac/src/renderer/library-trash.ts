@@ -1,4 +1,4 @@
-import type { BatchWorkResult, WorkListItem } from '@qiu-creator/contracts';
+import type { BatchWorkResult, WorkListItem, WorkRef } from '@qiu-creator/contracts';
 
 /**
  * Pure helpers for deleting, restoring and batch-editing works in 作品庫
@@ -19,6 +19,22 @@ export function daysLeft(
   const at = Date.parse(purgeAt);
   if (Number.isNaN(at)) return null;
   return Math.max(0, Math.ceil((at - now) / DAY_MS));
+}
+
+type DeleteTarget = Pick<WorkRef, 'storage_mode' | 'external_state'>;
+
+/** Only a single external work whose file is there can also send that file to the macOS Trash. */
+export function canMoveOriginal(works: readonly DeleteTarget[]): boolean {
+  const only = works.length === 1 ? works[0] : undefined;
+  return only?.storage_mode === 'external' && only.external_state === 'present';
+}
+
+/**
+ * Whether 刪除 asks first (QC-129): for several works, or when an original file
+ * could go to the Trash. Anything else goes to 回收站 at once, with 復原.
+ */
+export function deleteNeedsConfirm(works: readonly DeleteTarget[]): boolean {
+  return works.length > 1 || canMoveOriginal(works);
 }
 
 export interface BatchSummary {

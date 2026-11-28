@@ -21,6 +21,14 @@ const nav = (page: Page) => page.getByRole('navigation', { name: '主導航' });
 const card = (page: Page, title: string) =>
   page.locator('.card-grid .wcard', { has: page.locator('.wcard__title', { hasText: title }) });
 
+/** A dialog from the card menu: deleting two works still asks first (QC-129). */
+async function openDialog(page: Page, title: string): Promise<void> {
+  await card(page, title).click({ modifiers: ['Meta'] });
+  await card(page, '相機入門筆記').click({ modifiers: ['Meta'] });
+  await card(page, title).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^刪除…/ }).click();
+}
+
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env['QC065_SHOTS'];
   if (dir === undefined || dir === '') return;
@@ -42,11 +50,11 @@ test('浮層：測試模式下關閉就消失，不留副本', async ({ desktop 
   await page.keyboard.press('Escape');
   await expect(page.locator('.ctx-menu')).toHaveCount(0);
 
-  await card(page, '京都散步路線').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /^刪除…/ }).click();
+  await openDialog(page, '京都散步路線');
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('.scrim')).toHaveCount(0);
+  await page.keyboard.press('Escape');
 
   await page.getByRole('main').getByRole('button', { name: '新建', exact: true }).click();
   await expect(page.getByRole('menu', { name: '新建作品' })).toBeVisible();
@@ -88,12 +96,12 @@ test('浮層動效錄影（正常速度）與減少動態效果', async ({ deskt
   await expect(page.locator('.ctx-menu')).toHaveCount(0);
 
   // A dialog grows over its scrim, then fades.
-  await card(page, '秋天的咖啡店').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /^刪除…/ }).click();
+  await openDialog(page, '秋天的咖啡店');
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.scrim')).toHaveCount(0);
+  await page.keyboard.press('Escape');
 
   // Three toasts stack, the newest lowest; the older ones slide up.
   for (const name of ['春季選題', '舊選題']) {
@@ -133,8 +141,7 @@ test('浮層動效錄影（正常速度）與減少動態效果', async ({ deskt
   // Reduce Motion: overlays only fade (no scale, no slide).
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
-  await card(page, '秋天的咖啡店').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /^刪除…/ }).click();
+  await openDialog(page, '秋天的咖啡店');
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(
     await page.evaluate<string>(

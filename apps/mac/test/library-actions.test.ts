@@ -18,7 +18,9 @@ import {
 import { sessionHandle } from '../src/renderer/tab-handle.js';
 import { TabsModel } from '../src/renderer/tabs.js';
 import {
+  canMoveOriginal,
   daysLeft,
+  deleteNeedsConfirm,
   parseTags,
   summarize,
   tagUndoGroups,
@@ -182,6 +184,33 @@ const TOKEN = 'test-token-0123456789abcdef';
 let server: CreatorHubServer;
 let home: string;
 let client: CreatorHubClient;
+
+describe('which deletes ask first (QC-129)', () => {
+  type Target = Parameters<typeof deleteNeedsConfirm>[0][number];
+  const managed: Target = { storage_mode: 'managed', external_state: null };
+  const external: Target = { storage_mode: 'external', external_state: 'present' };
+  const missing: Target = { storage_mode: 'external', external_state: 'missing' };
+
+  it('sends one managed work straight to 回收站', () => {
+    expect(deleteNeedsConfirm([managed])).toBe(false);
+  });
+
+  it('asks about several works, whatever they are', () => {
+    expect(deleteNeedsConfirm([managed, managed])).toBe(true);
+    expect(deleteNeedsConfirm([managed, external])).toBe(true);
+    expect(deleteNeedsConfirm([missing, missing])).toBe(true);
+  });
+
+  it('asks about one external work only when its original file could go to the Trash', () => {
+    expect(deleteNeedsConfirm([external])).toBe(true);
+    expect(canMoveOriginal([external])).toBe(true);
+    expect(deleteNeedsConfirm([missing])).toBe(false);
+    expect(canMoveOriginal([missing])).toBe(false);
+    expect(deleteNeedsConfirm([{ ...missing, external_state: 'unmounted' }])).toBe(false);
+    expect(canMoveOriginal([external, external])).toBe(false);
+    expect(canMoveOriginal([managed])).toBe(false);
+  });
+});
 
 describe('changeWork: rename and status from 作品庫 and the tab bar', () => {
   beforeEach(async () => {

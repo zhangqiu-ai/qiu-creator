@@ -197,8 +197,13 @@ test('標題不留單一個字在末行（QC-127）', async ({ desktop }) => {
   expect(twoLines.filter((l) => (l[1] ?? '').length < 2)).toEqual([]);
   await expect(page.locator('.wcard__title').first()).toHaveCSS('text-wrap-style', 'pretty');
   await expect(page.locator('main .page__title')).toHaveCSS('text-wrap-style', 'balance');
-  await page.locator('.wcard').first().click({ button: 'right' });
-  await page.getByRole('menuitem', { name: /刪除/ }).click();
+  // Deleting several asks first.
+  for (const i of [0, 1])
+    await page
+      .locator('.wcard')
+      .nth(i)
+      .click({ modifiers: ['Meta'] });
+  await page.keyboard.press('Meta+Backspace');
   await expect(page.locator('.dialog__title')).toHaveCSS('text-wrap-style', 'balance');
 });
 
