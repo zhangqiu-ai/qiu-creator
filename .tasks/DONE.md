@@ -1,3 +1,11 @@
+## QC-129: 單件刪除不再跳確認框
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+**Completed:** 2026-11-28（a662808＋證據 724e11d，merge 326c532）
+
+單件託管作品（右鍵、批量列、⌘⌫）直接進回收站，給 8 秒「復原」提示，連續刪除各有一個提示；多件刪除、單件外部作品且原檔還在（可勾選移到 macOS 垃圾桶）仍先確認，焦點改在「取消」；原檔已不見的外部作品直接刪。永久刪除、清空回收站不變；只改作品，素材／指令／項目／分組未動。選單文字：直接刪寫「刪除」，會問的寫「刪除…」。DESIGN.md 補規則。參考庫 c8e0f02：overlay-selection、toast-vs-notification、card-deletion、risk-confirmation-button-semantics。子會話：test 1501/0；e2e 一般 85/0/10、動效 86/0/9。合併後 lint、typecheck、e2e tsc、format:check 通過，apps/mac 559/559。NOT_VERIFIED：打包版、原檔不見的外部作品無 e2e。
+
 ## QC-128: 統一工具提示（取代原生 title）
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
