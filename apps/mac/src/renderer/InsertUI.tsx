@@ -8,13 +8,15 @@ import {
   CommandList,
 } from '@ui-sdk/react/command';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { assetMediaUrl, thumbnailUrl } from '../shared/bridge.js';
 import type { PendingInsert } from './editor-insert.js';
 import { assetName } from './format.js';
 import { ExitFade, useExitFade, progressStyle } from './motion.js';
 import { t } from './i18n.js';
 import { useFirstItemFocus } from './ui-sdk-fixes.js';
+import { drawerGrid } from './drawer-grid.js';
+import { createParts } from '@ui-sdk/react/primitive';
 import { Icon, type IconName } from './Icon.js';
 
 /**
@@ -192,6 +194,9 @@ export function SlashMenu({
 
 type DrawerScope = 'images' | 'work';
 
+/** The drawer's tiles (QC-124): a UI SDK primitive with roving focus over two columns. */
+const { Root: DrawerGridRoot, Tile } = createParts(drawerGrid, { root: 'div', tile: 'button' });
+
 /**
  * 素材 drawer beside the text (⌘⇧I): search, 全部圖片／本作品, click or ↩ to
  * insert at the caret, or drag a tile to a spot in the text.
@@ -222,8 +227,6 @@ export function AssetDrawer({
   const [applied, setApplied] = useState('');
   const [items, setItems] = useState<AssetRecord[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [selected, setSelected] = useState(0);
-  const grid = useRef<HTMLDivElement>(null);
 
   const load = useCallback(() => {
     setFailed(false);
@@ -241,34 +244,12 @@ export function AssetDrawer({
     req
       .then((list) => {
         setItems(list);
-        setSelected(0);
       })
       .catch(() => {
         setFailed(true);
       });
   }, [client, workId, scope, applied, kind]);
   useEffect(load, [load]);
-
-  const move = (delta: number) => {
-    if (items === null || items.length === 0) return;
-    const next = Math.max(0, Math.min(items.length - 1, selected + delta));
-    setSelected(next);
-    grid.current
-      ?.querySelectorAll<HTMLElement>('[role="option"]')
-      [next]?.scrollIntoView({ block: 'nearest' });
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.nativeEvent.isComposing) return;
-    if (e.key === 'ArrowRight') move(1);
-    else if (e.key === 'ArrowLeft') move(-1);
-    else if (e.key === 'ArrowDown') move(2);
-    else if (e.key === 'ArrowUp') move(-2);
-    else if (e.key === 'Enter') {
-      const a = items?.[selected];
-      if (a !== undefined && disabledReason === null) onInsert(a);
-    } else return;
-    e.preventDefault();
-  };
 
   return (
     <aside
@@ -297,7 +278,23 @@ export function AssetDrawer({
             onCompositionEnd={(e) => {
               setApplied(e.currentTarget.value);
             }}
-            onKeyDown={onKey}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+                // Into the tiles, where the arrows go on.
+                const tile = e.currentTarget
+                  .closest('.drawer')
+                  ?.querySelector<HTMLElement>('.drawer__grid [role="option"]');
+                if (tile === null || tile === undefined) return;
+                e.preventDefault();
+                tile.focus();
+              } else if (e.key === 'Enter') {
+                const first = items?.[0];
+                if (first === undefined || disabledReason !== null) return;
+                e.preventDefault();
+                onInsert(first);
+              }
+            }}
           />
           <kbd>⌘⇧I</kbd>
         </label>
@@ -326,13 +323,15 @@ export function AssetDrawer({
           </p>
         )}
       </div>
-      <div
-        ref={grid}
+      {/* ← → ↑ ↓, Home, End and the one tab stop are UI SDK's roving focus (QC-124); ↩ or a click inserts. */}
+      <DrawerGridRoot
         className="drawer__grid"
-        role="listbox"
         aria-label={t('editor.assets')}
-        tabIndex={0}
-        onKeyDown={onKey}
+        columns={2}
+        onActivate={(id) => {
+          const a = items?.find((x) => x.id === id);
+          if (a !== undefined && disabledReason === null) onInsert(a);
+        }}
       >
         {failed ? (
           <div className="drawer__empty" role="alert">
@@ -350,12 +349,11 @@ export function AssetDrawer({
             {t(scope === 'work' ? 'editor.drawerEmptyWork' : 'editor.drawerEmptySearch')}
           </div>
         ) : (
-          items.map((a, i) => (
-            <button
+          items.map((a) => (
+            <Tile
               key={a.id}
+              value={a.id}
               type="button"
-              role="option"
-              aria-selected={i === selected}
               className="drawer__tile"
               aria-label={t('editor.insertAsset', { name: nameOf(a) })}
               disabled={disabledReason !== null}
@@ -369,10 +367,6 @@ export function AssetDrawer({
               onDragEnd={() => {
                 onDragAsset(null);
               }}
-              onClick={() => {
-                setSelected(i);
-                onInsert(a);
-              }}
             >
               <span className="drawer__thumb">
                 {a.kind === 'video' ? (
@@ -382,10 +376,10 @@ export function AssetDrawer({
                 )}
               </span>
               <span className="drawer__name">{nameOf(a)}</span>
-            </button>
+            </Tile>
           ))
         )}
-      </div>
+      </DrawerGridRoot>
       <div className="drawer__foot">
         <span>{t(forPost ? 'imagePost.footClick' : 'editor.footClickInsert')}</span>
         <span>{t(forPost ? 'imagePost.footDrag' : 'editor.footDrag')}</span>
