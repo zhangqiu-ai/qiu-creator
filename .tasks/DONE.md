@@ -1,3 +1,11 @@
+## QC-130: 側欄拖曳把手的藍線浮在對話框上面
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+**Completed:** 2026-11-28（5a4c305＋證據 8b484ca，merge d88bd6b）
+
+原因：`.sb__handle` z-index 20 高過遮罩 10。對話框、大圖、全螢幕打開時側欄與編輯側欄把手都不可見、不可 hover、不可聚焦；全部 z-index 收進 `packages/design-tokens` 一張層級表並寫進 DESIGN.md，toast 仍在對話框上。新增 `layers.test.ts` 與 `overlay-layers.spec.ts`（舊版 3/3 失敗）。子會話：test 1485/0；一般 e2e 84/0/10；動效第三次 85/0/9（前兩次各 1 條不同的舊不穩定測試，基底也重現）。合併後 lint、typecheck、e2e tsc 通過，apps/mac 546/546。NOT_VERIFIED：打包版、實機全螢幕。
+
 ## QC-123: AI 直接寫入正文（保留快照、可復原）
 
 **Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend, frontend
