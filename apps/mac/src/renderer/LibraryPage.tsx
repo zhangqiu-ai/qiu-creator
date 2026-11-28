@@ -23,7 +23,8 @@ import {
 import { Chip } from './Chip.js';
 import { anchorOf, ContextMenu, type MenuAnchor, type MenuEntry } from './ContextMenu.js';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
-import { nameMenu, useFirstItemFocus } from './ui-sdk-fixes.js';
+import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
+import { ownName, useFirstItemFocus } from './ui-sdk-fixes.js';
 import {
   clickSelect,
   contextTargets,
@@ -1579,18 +1580,16 @@ export function LibraryPage({
 
                 <Presence>
                   {selectedWorks.length > 0 && (
-                    <Animated
+                    // ←→ and the one tab stop are UI SDK's Toolbar (QC-124).
+                    <Toolbar
                       key="batch-bar"
-                      preset={{ kind: 'toast' }}
-                      className="batch-bar"
-                      role="toolbar"
                       aria-label={t('workActions.selected', { count: selectedWorks.length })}
+                      render={<Animated preset={{ kind: 'toast' }} className="batch-bar" />}
                     >
                       <span className="batch-bar__count" aria-live="polite">
                         {t('workActions.selected', { count: selectedWorks.length })}
                       </span>
-                      <button
-                        type="button"
+                      <ToolbarButton
                         className="btn btn--small"
                         aria-haspopup="menu"
                         aria-expanded={barMenu !== null}
@@ -1602,9 +1601,8 @@ export function LibraryPage({
                       >
                         {t('workActions.changeStatus')}
                         <Icon name="chevronDown" size={14} />
-                      </button>
-                      <button
-                        type="button"
+                      </ToolbarButton>
+                      <ToolbarButton
                         className="btn btn--small"
                         disabled={busy || selectedWorks.every(isMissing)}
                         onClick={() => {
@@ -1616,9 +1614,8 @@ export function LibraryPage({
                         }}
                       >
                         {t('workActions.addTags')}
-                      </button>
-                      <button
-                        type="button"
+                      </ToolbarButton>
+                      <ToolbarButton
                         className="btn btn--small"
                         disabled={
                           busy || unionTags(selectedWorks.filter((w) => !isMissing(w))).length === 0
@@ -1632,10 +1629,9 @@ export function LibraryPage({
                         }}
                       >
                         {t('workActions.removeTags')}
-                      </button>
+                      </ToolbarButton>
                       {store !== null && (
-                        <button
-                          type="button"
+                        <ToolbarButton
                           className="btn btn--small"
                           aria-haspopup="menu"
                           aria-expanded={projectBar !== null}
@@ -1646,11 +1642,10 @@ export function LibraryPage({
                         >
                           {t('projects.projectButton')}
                           <Icon name="chevronDown" size={14} />
-                        </button>
+                        </ToolbarButton>
                       )}
                       {project !== null && groups !== null && (
-                        <button
-                          type="button"
+                        <ToolbarButton
                           className="btn btn--small"
                           aria-haspopup="menu"
                           aria-expanded={groupBar !== null}
@@ -1661,11 +1656,10 @@ export function LibraryPage({
                         >
                           {t('groups.moveTo')}
                           <Icon name="chevronDown" size={14} />
-                        </button>
+                        </ToolbarButton>
                       )}
                       {store !== null && project !== null && (
-                        <button
-                          type="button"
+                        <ToolbarButton
                           className="btn btn--small"
                           onClick={() => {
                             void removeFromProject(
@@ -1678,10 +1672,9 @@ export function LibraryPage({
                           }}
                         >
                           {t('projects.removeFromThis')}
-                        </button>
+                        </ToolbarButton>
                       )}
-                      <button
-                        type="button"
+                      <ToolbarButton
                         className="btn btn--small btn--danger"
                         disabled={busy}
                         aria-keyshortcuts="Meta+Backspace"
@@ -1691,10 +1684,9 @@ export function LibraryPage({
                       >
                         <Icon name="trash" size={14} />
                         {t('workActions.deleteItem')}
-                      </button>
+                      </ToolbarButton>
                       <span className="batch-bar__hint">{t('workActions.selectHint')}</span>
-                      <button
-                        type="button"
+                      <ToolbarButton
                         className="btn btn--small btn--ghost batch-bar__clear"
                         onClick={() => {
                           setSelection(EMPTY_SELECTION);
@@ -1702,8 +1694,8 @@ export function LibraryPage({
                       >
                         {t('workActions.clearSelection')}
                         <kbd>esc</kbd>
-                      </button>
-                    </Animated>
+                      </ToolbarButton>
+                    </Toolbar>
                   )}
                 </Presence>
 
@@ -2358,7 +2350,7 @@ function NewMenu({
     if (item?.enabled === true) onCreate(item.type);
   };
   const content = useFirstItemFocus(open);
-  const named = nameMenu(t('library.newMenu'));
+  const named = ownName(t('library.newMenu'));
   // Keys, focus, typeahead and dismissal come from UI SDK's Menu (QC-124); 1–3 stay ours.
   return (
     <div className="new-menu">

@@ -1,14 +1,15 @@
+import {
+  Command,
+  CommandGroup,
+  CommandGroupLabel,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from '@ui-sdk/react/command';
 import { findMatches, matchesSearch } from '@qiu-creator/domain/search';
 import type { Prompt, PromptScene } from '@qiu-creator/contracts';
 import type { MessageKey } from '@qiu-creator/i18n';
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
-} from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { pickerEntries, useAiLibrary, type PickerEntry } from './ai-library.js';
 import { t } from './i18n.js';
 import { Icon, type IconName } from './Icon.js';
@@ -79,12 +80,9 @@ export function PromptPicker({
 }) {
   const { library, state } = useAiLibrary();
   const [q, setQ] = useState('');
-  const [active, setActive] = useState(0);
   const [saving, setSaving] = useState<{ name: string; group: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [composing, setComposing] = useState(false);
-  const list = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     void library?.loadPrompts();
@@ -105,14 +103,6 @@ export function PromptPicker({
     ...entries.map((entry) => ({ kind: 'prompt' as const, entry })),
   ];
   const enabled = (r: Row) => r.kind !== 'prompt' || !r.entry.disabled;
-  const current = Math.min(active, Math.max(0, rows.length - 1));
-
-  useEffect(() => {
-    list.current
-      ?.querySelector<HTMLElement>(`[data-row="${String(current)}"]`)
-      ?.scrollIntoView({ block: 'nearest' });
-  }, [current]);
-
   const choose = (r: Row) => {
     if (!enabled(r)) return;
     if (r.kind === 'send') onSend(r.text);
@@ -120,36 +110,6 @@ export function PromptPicker({
       setSaving({ name: Array.from(r.text).slice(0, 20).join(''), group: '' });
       setError(null);
     } else onApply(r.entry.prompt);
-  };
-
-  const step = (by: number) => {
-    if (rows.length === 0) return;
-    let i = current;
-    for (let n = 0; n < rows.length; n += 1) {
-      i = (i + by + rows.length) % rows.length;
-      const r = rows[i];
-      if (r !== undefined && enabled(r)) break;
-    }
-    setActive(i);
-  };
-
-  const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.nativeEvent.isComposing || composing) return;
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      step(1);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      step(-1);
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      const r = rows[current];
-      if (r !== undefined) choose(r);
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      onClose();
-    }
   };
 
   const save = async () => {
@@ -250,7 +210,6 @@ export function PromptPicker({
       </form>
     );
 
-  let shownSection: string | null = null;
   const section = (r: Row): string | null => {
     if (r.kind !== 'prompt') return null;
     if (r.entry.recent) return t('ai.pickerRecent');
@@ -258,87 +217,80 @@ export function PromptPicker({
       ? t('ai.pickerOther')
       : t('ai.pickerForScene', { scene: t(SCENE_LABEL[scene]) });
   };
+  /** The rows in runs under the same heading (none for 送出 and 存成). */
+  const groups: { head: string | null; rows: Row[] }[] = [];
+  for (const r of rows) {
+    const head = section(r);
+    const last = groups.at(-1);
+    if (last !== undefined && last.head === head) last.rows.push(r);
+    else groups.push({ head, rows: [r] });
+  }
+  const keyOf = (r: Row) => (r.kind === 'prompt' ? r.entry.prompt.id : r.kind);
 
+  // Typing, ↑↓ (skipping prompts for another scene) and ↩ are UI SDK's Command (QC-124).
   return (
-    <div className="qpop__list qpop__list--picker">
-      <label className="qpop__search">
-        <Icon name="prompt" size={14} />
-        <input
-          // The picker opens to type into.
-          autoFocus
-          type="search"
-          role="combobox"
-          aria-expanded="true"
-          aria-controls="qc-prompt-picker"
-          aria-activedescendant={rows.length === 0 ? undefined : `qc-prompt-row-${String(current)}`}
-          aria-label={t('ai.pickerSearch')}
-          placeholder={t('ai.pickerSearch')}
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            setActive(0);
-          }}
-          onCompositionStart={() => {
-            setComposing(true);
-          }}
-          onCompositionEnd={() => {
-            setComposing(false);
-          }}
-          onKeyDown={onKey}
-        />
-      </label>
-      <div
-        id="qc-prompt-picker"
-        role="listbox"
-        aria-label="Prompt"
-        className="qpop__scroll"
-        ref={list}
+    <div
+      className="qpop__list qpop__list--picker"
+      onKeyDownCapture={(e) => {
+        if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }}
+    >
+      <Command
+        query={q}
+        filter={false}
+        autoHighlight
+        onQueryChange={(next) => {
+          setQ(next);
+        }}
+        onAction={(value) => {
+          const r = rows.find((x) => keyOf(x) === value);
+          if (r !== undefined) choose(r);
+        }}
       >
-        {state.prompts === null && !state.failed && (
-          <span className="qpop__empty">{t('common.loading')}</span>
-        )}
-        {state.failed && <span className="qpop__empty">{t('ai.pickerFailed')}</span>}
-        {rows.map((r, i) => {
-          const head = section(r);
-          const header = head !== null && head !== shownSection ? head : null;
-          if (head !== null) shownSection = head;
-          const on = i === current;
-          const cls = `qpop__o${on ? ' is-on' : ''}`;
-          const common = {
-            id: `qc-prompt-row-${String(i)}`,
-            'data-row': i,
-            role: 'option' as const,
-            'aria-selected': on,
-            className: cls,
-            onMouseDown: (e: MouseEvent) => {
-              e.preventDefault();
-            },
-            onMouseEnter: () => {
-              if (enabled(r)) setActive(i);
-            },
-            onClick: () => {
-              choose(r);
-            },
-          };
-          return (
-            <div key={r.kind === 'prompt' ? r.entry.prompt.id : r.kind} className="qpop__rowwrap">
-              {header !== null && <span className="qpop__hd">{header}</span>}
-              {r.kind === 'send' ? (
-                <div {...common}>
-                  <Icon name="send" size={14} />
-                  <span className="qpop__name">{t('ai.pickerSend', { text: r.text })}</span>
-                  <kbd>↩</kbd>
-                </div>
-              ) : r.kind === 'save' ? (
-                <div {...common}>
-                  <Icon name="plus" size={14} />
-                  <span className="qpop__name">{t('ai.pickerSaveAs')}</span>
-                </div>
-              ) : (
-                <div
-                  {...common}
-                  aria-disabled={r.entry.disabled}
-                  className={r.entry.disabled ? `${cls} is-off` : cls}
+        <label className="qpop__search">
+          <Icon name="prompt" size={14} />
+          <CommandInput
+            // The picker opens to type into.
+            autoFocus
+            type="search"
+            aria-label={t('ai.pickerSearch')}
+            placeholder={t('ai.pickerSearch')}
+          />
+        </label>
+        <CommandList aria-label="Prompt" className="qpop__scroll">
+          {groups.map((g) => {
+            const items = g.rows.map((r) => {
+              const key = keyOf(r);
+              if (r.kind === 'send')
+                return (
+                  <CommandItem key={key} value={key} label={r.text} className="qpop__o">
+                    <Icon name="send" size={14} />
+                    <span className="qpop__name">{t('ai.pickerSend', { text: r.text })}</span>
+                    <kbd>↩</kbd>
+                  </CommandItem>
+                );
+              if (r.kind === 'save')
+                return (
+                  <CommandItem
+                    key={key}
+                    value={key}
+                    label={t('ai.pickerSaveAs')}
+                    className="qpop__o"
+                  >
+                    <Icon name="plus" size={14} />
+                    <span className="qpop__name">{t('ai.pickerSaveAs')}</span>
+                  </CommandItem>
+                );
+              return (
+                <CommandItem
+                  key={key}
+                  value={key}
+                  label={r.entry.prompt.name}
+                  disabled={r.entry.disabled}
+                  className={r.entry.disabled ? 'qpop__o is-off' : 'qpop__o'}
                   title={
                     r.entry.disabled
                       ? t('ai.pickerOtherTip', { scene: t(SCENE_LABEL[r.entry.prompt.scene]) })
@@ -352,15 +304,27 @@ export function PromptPicker({
                   {r.entry.prompt.scene !== scene && (
                     <span className="qpop__d">{t(SCENE_LABEL[r.entry.prompt.scene])}</span>
                   )}
-                </div>
-              )}
-            </div>
-          );
-        })}
+                </CommandItem>
+              );
+            });
+            return g.head === null ? (
+              items
+            ) : (
+              <CommandGroup key={g.head} className="qpop__rowwrap">
+                <CommandGroupLabel className="qpop__hd">{g.head}</CommandGroupLabel>
+                {items}
+              </CommandGroup>
+            );
+          })}
+        </CommandList>
+        {state.prompts === null && !state.failed && (
+          <span className="qpop__empty">{t('common.loading')}</span>
+        )}
+        {state.failed && <span className="qpop__empty">{t('ai.pickerFailed')}</span>}
         {state.prompts !== null && rows.length === 0 && (
           <span className="qpop__empty">{t('ai.pickerNone')}</span>
         )}
-      </div>
+      </Command>
       <span className="qpop__ft">
         <span>↑↓ {t('ai.pickerMove')}</span>
         <span>↩ {t('ai.pickerApply')}</span>

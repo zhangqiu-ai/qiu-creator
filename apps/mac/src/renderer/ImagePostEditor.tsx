@@ -1,3 +1,4 @@
+import { Radio, RadioGroup } from '@ui-sdk/react/radio';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import {
   charCount,
@@ -1355,32 +1356,32 @@ function CoverDialog({
       }
     >
       <p className="post__hint">{t('imagePost.coverHint')}</p>
-      <div
+      {/* Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124). */}
+      <RadioGroup
         className="post__cover-pick"
-        role="radiogroup"
         aria-label={t('imagePost.coverFromImages')}
+        value={pick}
+        loop
+        onValueChange={(next) => {
+          if (next !== null) setPick(next);
+        }}
       >
         {ids.map((id, i) => (
-          <button
+          <Radio
             key={id}
-            type="button"
-            role="radio"
-            aria-checked={pick === id}
+            value={id}
             aria-label={t('imagePost.imageN', { n: i + 1 })}
             className="post__cover-opt"
-            onClick={() => {
-              setPick(id);
-            }}
           >
             <img src={thumbnailUrl(id)} alt="" />
-          </button>
+          </Radio>
         ))}
         {pick !== null && !ids.includes(pick) && (
-          <button type="button" role="radio" aria-checked className="post__cover-opt">
+          <Radio value={pick} className="post__cover-opt">
             <img src={thumbnailUrl(pick)} alt="" />
-          </button>
+          </Radio>
         )}
-      </div>
+      </RadioGroup>
       {pick !== null && (
         <div className="post__crops" aria-label={t('imagePost.cropPreview')}>
           {COVER_CROPS.map((c) => (

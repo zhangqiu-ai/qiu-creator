@@ -31,11 +31,12 @@ export function focusFirstItemSoon(menu: { current: HTMLElement | null }): () =>
 }
 
 /**
- * A ref for a menu whose name is its own (「新建作品」), not its trigger's
- * (「新建」): UI SDK always labels the popup by its trigger. Runs on every
- * render, so it outlasts UI SDK writing the attribute again.
+ * A ref for a part whose name is its own, not the element UI SDK labels it by:
+ * a menu by its trigger (「新建作品」, not 「新建」), a suggestion list by its
+ * field's label (「中轉站提供的模型」). Runs on every render, so it outlasts
+ * UI SDK writing the attribute again.
  */
-export function nameMenu(label: string): (el: HTMLElement | null) => void {
+export function ownName(label: string): (el: HTMLElement | null) => void {
   return (el) => {
     if (el === null) return;
     el.removeAttribute('aria-labelledby');

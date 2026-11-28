@@ -1,8 +1,8 @@
+import { Radio, RadioGroup } from '@ui-sdk/react/radio';
 import { palettes, type ColorScheme } from '@qiu-creator/design-tokens';
 import type { ThemeSource } from '../shared/bridge.js';
 import { htmlLang, LOCALE_NAMES, type LanguagePreference } from '@qiu-creator/i18n';
 import { t } from './i18n.js';
-import { radioKeys } from './radio-keys.js';
 import { LANGUAGE_OPTIONS, THEME_OPTIONS, useLanguage, useTheme } from './theme.js';
 
 /** A miniature window in the scheme's real token colours. */
@@ -33,7 +33,6 @@ export function AppearanceSection() {
   const pickLanguage = (pref: LanguagePreference) => {
     if (pref !== language?.preference) setLanguage(pref);
   };
-  const themeKeys = THEME_OPTIONS.map((o) => o.key);
   return (
     <section className="set-sec" id="set-appearance" aria-labelledby="set-appearance-h">
       <header className="set-h">
@@ -46,24 +45,20 @@ export function AppearanceSection() {
           {t('settings.theme')}
         </h2>
         <div className="set-list set-list--pad">
-          <div className="theme-cards" role="radiogroup" aria-labelledby="set-theme-h">
-            {THEME_OPTIONS.map((opt, i) => {
+          {/* Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124). */}
+          <RadioGroup
+            className="theme-cards"
+            aria-labelledby="set-theme-h"
+            value={theme}
+            loop
+            onValueChange={(next) => {
+              if (next !== null) pick(next);
+            }}
+          >
+            {THEME_OPTIONS.map((opt) => {
               const checked = theme === opt.key;
               return (
-                <button
-                  key={opt.key}
-                  type="button"
-                  role="radio"
-                  className="theme-card"
-                  aria-checked={checked}
-                  tabIndex={checked || (theme === null && i === 0) ? 0 : -1}
-                  onClick={() => {
-                    pick(opt.key);
-                  }}
-                  onKeyDown={(e) => {
-                    radioKeys(e, themeKeys, i, pick);
-                  }}
-                >
+                <Radio key={opt.key} value={opt.key} className="theme-card">
                   <span className="theme-mini" aria-hidden="true">
                     {opt.key === 'system' ? (
                       <>
@@ -84,10 +79,10 @@ export function AppearanceSection() {
                       </span>
                     )}
                   </span>
-                </button>
+                </Radio>
               );
             })}
-          </div>
+          </RadioGroup>
         </div>
         {error !== null && (
           <p className="set-err" role="alert">
@@ -110,30 +105,26 @@ export function AppearanceSection() {
                 </span>
               )}
             </div>
-            <div className="seg" role="radiogroup" aria-labelledby="set-language-h">
-              {LANGUAGE_OPTIONS.map((pref, i) => {
-                const checked = language?.preference === pref;
-                return (
-                  <button
-                    key={pref}
-                    type="button"
-                    role="radio"
-                    aria-checked={checked}
-                    aria-pressed={checked}
-                    tabIndex={checked || (language === null && i === 0) ? 0 : -1}
-                    lang={pref === 'system' ? undefined : htmlLang(pref)}
-                    onClick={() => {
-                      pickLanguage(pref);
-                    }}
-                    onKeyDown={(e) => {
-                      radioKeys(e, LANGUAGE_OPTIONS, i, pickLanguage);
-                    }}
-                  >
-                    {pref === 'system' ? t('settings.languageSystem') : LOCALE_NAMES[pref]}
-                  </button>
-                );
-              })}
-            </div>
+            <RadioGroup
+              className="seg"
+              aria-labelledby="set-language-h"
+              value={language?.preference ?? null}
+              loop
+              onValueChange={(next) => {
+                if (next !== null) pickLanguage(next);
+              }}
+            >
+              {LANGUAGE_OPTIONS.map((pref) => (
+                <Radio
+                  key={pref}
+                  value={pref}
+                  aria-pressed={language?.preference === pref}
+                  lang={pref === 'system' ? undefined : htmlLang(pref)}
+                >
+                  {pref === 'system' ? t('settings.languageSystem') : LOCALE_NAMES[pref]}
+                </Radio>
+              ))}
+            </RadioGroup>
           </div>
         </div>
       </section>

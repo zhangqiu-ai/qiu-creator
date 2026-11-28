@@ -18,6 +18,8 @@ import {
   type SideTab,
 } from './editor-side.js';
 import { t } from './i18n.js';
+import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
+import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
 import { Icon, type IconName } from './Icon.js';
 import { hasOpenLayer } from './motion.js';
 import './editor-side.css';
@@ -149,9 +151,9 @@ export function EditorSide({
       style={docked && expanded ? { width: state.shown } : undefined}
     >
       {(!expanded || state.drawer) && (
-        <div className="side__rail" role="toolbar" aria-label={t('editorSide.tabs')}>
-          <button
-            type="button"
+        // ↑↓ and the one tab stop are UI SDK's Toolbar (QC-124).
+        <Toolbar className="side__rail" aria-label={t('editorSide.tabs')} orientation="vertical">
+          <ToolbarButton
             className="side__rail-btn"
             aria-label={t(expanded ? 'editorSide.collapse' : 'editorSide.expand')}
             data-tip={t(expanded ? 'editorSide.collapse' : 'editorSide.expand')}
@@ -162,11 +164,10 @@ export function EditorSide({
             }}
           >
             <Icon name="sideRight" size={16} />
-          </button>
+          </ToolbarButton>
           {offered.map((k) => (
-            <button
+            <ToolbarButton
               key={k}
-              type="button"
               className="side__rail-btn"
               aria-label={`${t(LABEL[k])}${k === 'preview' && over ? ` · ${t('editorSide.overLimit')}` : ''}`}
               data-tip={t(LABEL[k])}
@@ -182,9 +183,9 @@ export function EditorSide({
                   {badges[k]}
                 </span>
               )}
-            </button>
+            </ToolbarButton>
           ))}
-        </div>
+        </Toolbar>
       )}
       <div className="side__panel" hidden={!expanded}>
         {docked && (
@@ -195,76 +196,51 @@ export function EditorSide({
             }}
           />
         )}
-        <div className="side__head">
-          <div
-            className="side__tabs"
-            role="tablist"
-            aria-label={t('editorSide.tabs')}
-            onKeyDown={(e) => {
-              if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-              e.preventDefault();
-              const i = offered.indexOf(tab);
-              const n = offered.length;
-              const next = offered[(i + (e.key === 'ArrowRight' ? 1 : n - 1)) % n];
-              if (next === undefined) return;
-              store.show(next);
-              requestAnimationFrame(() => {
-                document.getElementById(tabId(next))?.focus();
-              });
-            }}
-          >
-            {offered.map((k) => (
-              <button
-                key={k}
-                type="button"
-                role="tab"
-                id={tabId(k)}
-                className="side__tab"
-                aria-selected={k === tab}
-                aria-controls={paneId(k)}
-                tabIndex={k === tab ? 0 : -1}
-                onClick={() => {
-                  store.show(k);
-                }}
-              >
-                <Icon name={ICON[k]} size={14} />
-                {t(LABEL[k])}
-                {k === 'preview' && over && (
-                  <span className="side__dot" role="img" aria-label={t('editorSide.overLimit')} />
-                )}
-                {(badges[k] ?? 0) > 0 && <span className="side__badge num">{badges[k]}</span>}
-              </button>
-            ))}
+        {/* Tab keys, ARIA and the panels' hiding are UI SDK's Tabs (QC-124). */}
+        <Tabs
+          className="side__tabset"
+          value={tab}
+          loop
+          onValueChange={(next) => {
+            if (next !== null) store.show(next);
+          }}
+        >
+          <div className="side__head">
+            <TabsList className="side__tabs" aria-label={t('editorSide.tabs')}>
+              {offered.map((k) => (
+                <TabsTab key={k} value={k} id={tabId(k)} className="side__tab">
+                  <Icon name={ICON[k]} size={14} />
+                  {t(LABEL[k])}
+                  {k === 'preview' && over && (
+                    <span className="side__dot" role="img" aria-label={t('editorSide.overLimit')} />
+                  )}
+                  {(badges[k] ?? 0) > 0 && <span className="side__badge num">{badges[k]}</span>}
+                </TabsTab>
+              ))}
+            </TabsList>
+            <button
+              type="button"
+              className="btn btn--ghost btn--icon btn--small side__collapse"
+              aria-label={t('editorSide.collapse')}
+              title={`${t('editorSide.collapse')} ⌥⌘0`}
+              aria-keyshortcuts="Alt+Meta+0"
+              onClick={() => {
+                store.collapse();
+              }}
+            >
+              <Icon name="sideRight" size={16} />
+            </button>
           </div>
-          <button
-            type="button"
-            className="btn btn--ghost btn--icon btn--small side__collapse"
-            aria-label={t('editorSide.collapse')}
-            title={`${t('editorSide.collapse')} ⌥⌘0`}
-            aria-keyshortcuts="Alt+Meta+0"
-            onClick={() => {
-              store.collapse();
-            }}
-          >
-            <Icon name="sideRight" size={16} />
-          </button>
-        </div>
-        <div className="side__body">
-          {offered
-            .filter((k) => visited.has(k))
-            .map((k) => (
-              <div
-                key={k}
-                className="side__pane"
-                role="tabpanel"
-                id={paneId(k)}
-                aria-labelledby={tabId(k)}
-                hidden={k !== tab}
-              >
-                {panels[k]}
-              </div>
-            ))}
-        </div>
+          <div className="side__body">
+            {offered
+              .filter((k) => visited.has(k))
+              .map((k) => (
+                <TabsPanel key={k} value={k} keepMounted id={paneId(k)} className="side__pane">
+                  {panels[k]}
+                </TabsPanel>
+              ))}
+          </div>
+        </Tabs>
       </div>
     </section>
   );

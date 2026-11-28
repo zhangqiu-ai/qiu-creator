@@ -1,3 +1,4 @@
+import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import {
   WORK_TRASH_RETENTION_DAYS,
@@ -312,18 +313,16 @@ export function TrashView({
 
       <Presence>
         {selected.length > 0 && (
-          <Animated
+          // ←→ and the one tab stop are UI SDK's Toolbar (QC-124).
+          <Toolbar
             key="batch-bar"
-            preset={{ kind: 'toast' }}
-            className="batch-bar"
-            role="toolbar"
             aria-label={t('workActions.selected', { count: selected.length })}
+            render={<Animated preset={{ kind: 'toast' }} className="batch-bar" />}
           >
             <span className="batch-bar__count" aria-live="polite">
               {t('workActions.selected', { count: selected.length })}
             </span>
-            <button
-              type="button"
+            <ToolbarButton
               className="btn btn--small"
               disabled={busy}
               onClick={() => {
@@ -331,9 +330,8 @@ export function TrashView({
               }}
             >
               {t('workActions.restore')}
-            </button>
-            <button
-              type="button"
+            </ToolbarButton>
+            <ToolbarButton
               className="btn btn--small btn--danger"
               disabled={busy}
               onClick={() => {
@@ -341,10 +339,9 @@ export function TrashView({
               }}
             >
               {t('workActions.purgeItem')}
-            </button>
+            </ToolbarButton>
             <span className="batch-bar__hint">{t('workActions.selectHint')}</span>
-            <button
-              type="button"
+            <ToolbarButton
               className="btn btn--small btn--ghost batch-bar__clear"
               onClick={() => {
                 setSelection(EMPTY_SELECTION);
@@ -352,8 +349,8 @@ export function TrashView({
             >
               {t('workActions.clearSelection')}
               <kbd>esc</kbd>
-            </button>
-          </Animated>
+            </ToolbarButton>
+          </Toolbar>
         )}
       </Presence>
 

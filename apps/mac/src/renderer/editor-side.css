@@ -240,3 +240,8 @@
   top: 1px;
   right: 0;
 }
+
+/* UI SDK's Tabs root (QC-124) only groups the tab list and the panels: no box of its own. */
+.side__tabset {
+  display: contents;
+}

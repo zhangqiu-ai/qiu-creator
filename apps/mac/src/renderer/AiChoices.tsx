@@ -1,3 +1,5 @@
+import { Listbox, ListboxGroup, ListboxGroupLabel, ListboxItem } from '@ui-sdk/react/listbox';
+import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
 import {
   AI_PROVIDER_NAMES,
   type AiConcreteLanguage,
@@ -9,15 +11,7 @@ import {
 } from '@qiu-creator/contracts';
 import { detectLanguage } from '@qiu-creator/domain/search';
 import type { MessageKey } from '@qiu-creator/i18n';
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { currentModel, useAiLibrary, type AiLibraryState } from './ai-library.js';
 import { formatWhen, t } from './i18n.js';
 import { Icon } from './Icon.js';
@@ -92,23 +86,6 @@ export function shownModel(state: AiLibraryState): AiModelChoice | null {
 }
 
 /** Closes on a press outside it (its trigger excluded) and on esc. */
-function useDismiss(open: boolean, root: RefObject<HTMLElement | null>, onClose: () => void): void {
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (root.current?.contains(target) === true) return;
-      close.current();
-    };
-    window.addEventListener('mousedown', onDown, true);
-    return () => {
-      window.removeEventListener('mousedown', onDown, true);
-    };
-  }, [open, root]);
-}
-
 /** A trigger and its popover; `place` decides whether it opens above or below. */
 export function ChoiceButton({
   label,
@@ -133,74 +110,76 @@ export function ChoiceButton({
   popup: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLSpanElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  useDismiss(open, root, () => {
-    setOpen(false);
-  });
   const close = () => {
     setOpen(false);
-    trigger.current?.focus();
   };
-  const style: CSSProperties = {
-    ...(place === 'above' ? { bottom: 'calc(100% + 8px)' } : { top: 'calc(100% + 6px)' }),
-    ...(align === 'end' ? { left: 'auto', right: 0 } : {}),
-    width: popupWidth,
-  };
+  // Opening, Esc, a press outside, placement and focus coming back are UI SDK's Popover (QC-124).
   return (
-    <span className="choice" ref={root}>
-      <button
-        ref={trigger}
-        type="button"
-        className={className}
-        aria-label={label}
-        title={title ?? label}
-        aria-haspopup={haspopup}
-        aria-expanded={open}
-        onMouseDown={(e) => {
-          // Keep the text selection while using the toolbar.
-          e.preventDefault();
-        }}
-        onClick={() => {
-          setOpen((v) => !v);
+    <span className="choice">
+      <Popover
+        open={open}
+        modal={false}
+        onOpenChange={(next) => {
+          setOpen(next);
         }}
       >
-        {children}
-      </button>
-      {open && (
-        <Animated
-          preset={{
-            kind: 'popover',
-            origin: `${place === 'above' ? 'bottom' : 'top'} ${align === 'end' ? 'right' : 'left'}`,
-          }}
-          className="qpop"
-          style={style}
-          onKeyDown={(e: KeyboardEvent<HTMLDivElement>) => {
-            if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              e.stopPropagation();
-              close();
-            }
+        <PopoverTrigger
+          className={className}
+          aria-label={label}
+          title={title ?? label}
+          aria-haspopup={haspopup}
+          onMouseDown={(e) => {
+            // Keep the text selection while using the toolbar.
+            e.preventDefault();
           }}
         >
-          {popup(close)}
-        </Animated>
-      )}
+          {children}
+        </PopoverTrigger>
+        {open && (
+          <PopoverContent
+            side={place === 'above' ? 'top' : 'bottom'}
+            align={align}
+            sideOffset={place === 'above' ? 8 : 6}
+            initialFocus="none"
+            finalFocus="trigger"
+            aria-label={label}
+            render={
+              <Animated
+                preset={{
+                  kind: 'popover',
+                  origin: `${place === 'above' ? 'bottom' : 'top'} ${align === 'end' ? 'right' : 'left'}`,
+                }}
+                className="qpop"
+                style={{ width: popupWidth }}
+              />
+            }
+          >
+            {popup(close)}
+          </PopoverContent>
+        )}
+      </Popover>
     </span>
   );
 }
 
-/** ↑↓ between the enabled options of a listbox popover. */
-function moveFocus(e: KeyboardEvent<HTMLElement>): void {
-  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-  const list = e.currentTarget;
-  const options = Array.from(list.querySelectorAll<HTMLElement>('[role="option"]:not(:disabled)'));
-  if (options.length === 0) return;
-  e.preventDefault();
-  const at = options.findIndex((o) => o === document.activeElement);
-  const to = at < 0 ? 0 : (at + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
-  options[to]?.focus();
+/**
+ * Choosing what is already chosen still picks it, as before QC-124 (it is what
+ * gets remembered); UI SDK's Listbox reports only changes.
+ */
+function again(on: boolean, pick: () => void) {
+  if (!on) return {};
+  return {
+    onClick: pick,
+    onKeyDown: (e: { key: string; preventDefault: () => void }) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      pick();
+    },
+  };
 }
+
+/** One key for a provider's model, for the list's value. */
+const choiceKey = (provider: AiProvider, model: string): string => `${provider}\u001f${model}`;
 
 const LANGS: readonly AiOutputLanguage[] = ['follow', 'zh-Hans', 'zh-Hant', 'en'];
 
@@ -215,38 +194,51 @@ export function LanguageList({
   sample: string;
   onPick: (lang: AiOutputLanguage) => void;
 }) {
-  const first = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  // Opens on the language in use.
   useEffect(() => {
-    first.current?.focus({ preventScroll: true });
+    list.current
+      ?.querySelector<HTMLElement>('[aria-selected="true"]')
+      ?.focus({ preventScroll: true });
   }, []);
   const detected = sample.trim() === '' ? null : detectLanguage(sample);
   return (
-    <div role="listbox" aria-label={t('ai.langLabel')} className="qpop__list" onKeyDown={moveFocus}>
+    <div className="qpop__list">
       <span className="qpop__hd">{t('ai.langLabel')}</span>
-      {LANGS.map((lang) => {
-        const on = lang === value;
-        return (
-          <button
-            key={lang}
-            ref={on ? first : undefined}
-            type="button"
-            role="option"
-            aria-selected={on}
-            className={on ? 'qpop__o is-on' : 'qpop__o'}
-            onClick={() => {
-              onPick(lang);
-            }}
-          >
-            <span className="qpop__ck">{on && <Icon name="check" size={14} />}</span>
-            {lang === 'follow' ? t('ai.langFollow') : languageName(lang)}
-            {lang === 'follow' && detected !== null && (
-              <span className="qpop__d">
-                {t('ai.langDetected', { lang: languageName(detected) })}
-              </span>
-            )}
-          </button>
-        );
-      })}
+      {/* ↑↓, typeahead and the chosen state are UI SDK's Listbox (QC-124); ↩ or a click picks. */}
+      <Listbox
+        ref={list}
+        aria-label={t('ai.langLabel')}
+        className="qpop__opts"
+        activation="manual"
+        loop
+        value={value}
+        onValueChange={(next) => {
+          if (next !== null) onPick(next);
+        }}
+      >
+        {LANGS.map((lang) => {
+          const on = lang === value;
+          return (
+            <ListboxItem
+              key={lang}
+              value={lang}
+              className={on ? 'qpop__o is-on' : 'qpop__o'}
+              {...again(on, () => {
+                onPick(lang);
+              })}
+            >
+              <span className="qpop__ck">{on && <Icon name="check" size={14} />}</span>
+              {lang === 'follow' ? t('ai.langFollow') : languageName(lang)}
+              {lang === 'follow' && detected !== null && (
+                <span className="qpop__d">
+                  {t('ai.langDetected', { lang: languageName(detected) })}
+                </span>
+              )}
+            </ListboxItem>
+          );
+        })}
+      </Listbox>
       <span className="qpop__ft">{t('ai.langFoot')}</span>
     </div>
   );
@@ -294,7 +286,7 @@ export function ModelList({
   );
   const broken = errors.filter((e) => e.fallback === 'none');
   return (
-    <div className="qpop__list" onKeyDown={moveFocus}>
+    <div className="qpop__list">
       <label className="qpop__search">
         <Icon name="search" size={14} />
         <input
@@ -312,59 +304,69 @@ export function ModelList({
               e.preventDefault();
               e.currentTarget
                 .closest('.qpop__list')
-                ?.querySelector<HTMLElement>('[role="option"]:not(:disabled)')
+                ?.querySelector<HTMLElement>('[role="option"]:not([aria-disabled="true"])')
                 ?.focus();
             }
           }}
         />
       </label>
-      <div role="listbox" aria-label={t('ai.modelLabel')} className="qpop__scroll">
-        {models === null && <span className="qpop__empty">{t('common.loading')}</span>}
-        {models !== null && groups.length === 0 && (
-          <span className="qpop__empty">
-            {items.length === 0 ? t('ai.modelNone') : t('ai.modelNoMatch')}
-          </span>
-        )}
+      {models === null && <span className="qpop__empty">{t('common.loading')}</span>}
+      {models !== null && groups.length === 0 && (
+        <span className="qpop__empty">
+          {items.length === 0 ? t('ai.modelNone') : t('ai.modelNoMatch')}
+        </span>
+      )}
+      {/* ↑↓, typeahead and the chosen state are UI SDK's Listbox (QC-124); ↩ or a click picks. */}
+      <Listbox
+        aria-label={t('ai.modelLabel')}
+        className="qpop__scroll"
+        activation="manual"
+        loop
+        value={current === null ? null : choiceKey(current.provider, current.model)}
+        onValueChange={(next) => {
+          const m = items.find((x) => choiceKey(x.provider, x.model) === next);
+          if (m !== undefined) onPick({ provider: m.provider, model: m.model });
+        }}
+      >
         {groups.map((g) => (
-          <div key={g.provider} role="group" aria-label={AI_PROVIDER_NAMES[g.provider].name}>
-            <span className="qpop__hd">
+          <ListboxGroup key={g.provider}>
+            <ListboxGroupLabel className="qpop__hd">
               <ProviderMark provider={g.provider} />
               {AI_PROVIDER_NAMES[g.provider].name}
-            </span>
+            </ListboxGroupLabel>
             {fallbacks.has(g.provider) && <FallbackNote error={fallbacks.get(g.provider)} />}
             {g.items.map((m) => {
               const on = same(current, m.provider, m.model);
               return (
-                <button
+                <ListboxItem
                   key={m.model}
-                  type="button"
-                  role="option"
-                  aria-selected={on}
+                  value={choiceKey(m.provider, m.model)}
+                  label={m.model}
                   className={on ? 'qpop__o is-on' : 'qpop__o'}
-                  onClick={() => {
+                  {...again(on, () => {
                     onPick({ provider: m.provider, model: m.model });
-                  }}
+                  })}
                 >
                   <span className="qpop__ck">{on && <Icon name="check" size={14} />}</span>
                   <span className="qpop__name">{m.model}</span>
                   {same(last, m.provider, m.model) && (
                     <span className="qpop__d">{t('ai.modelLast')}</span>
                   )}
-                </button>
+                </ListboxItem>
               );
             })}
-          </div>
+          </ListboxGroup>
         ))}
-        {broken.map((b) => (
-          <div key={b.provider} role="group" aria-label={AI_PROVIDER_NAMES[b.provider].name}>
-            <span className="qpop__hd">
-              <ProviderMark provider={b.provider} />
-              {AI_PROVIDER_NAMES[b.provider].name}
-              <span className="qpop__bad">{t('ai.modelUnavailable')}</span>
-            </span>
-          </div>
-        ))}
-      </div>
+      </Listbox>
+      {broken.map((b) => (
+        <div key={b.provider} role="group" aria-label={AI_PROVIDER_NAMES[b.provider].name}>
+          <span className="qpop__hd">
+            <ProviderMark provider={b.provider} />
+            {AI_PROVIDER_NAMES[b.provider].name}
+            <span className="qpop__bad">{t('ai.modelUnavailable')}</span>
+          </span>
+        </div>
+      ))}
       <span className="qpop__ft">
         <span>{t('ai.modelFoot')}</span>
         {onOpenServices !== null && (

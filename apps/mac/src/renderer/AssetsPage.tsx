@@ -41,6 +41,7 @@ import { useToast } from './toasts.js';
 import { Highlight, SearchHighlight } from './Highlight.js';
 import { Lightbox, type LightboxItem } from './Lightbox.js';
 import { PageScroll } from './PageScroll.js';
+import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
 import { AssetThumb } from './AssetThumb.js';
 import { AssetViewer, TextContent } from './AssetViewer.js';
 import { nextAfterRemoval } from './asset-viewer.js';
@@ -491,9 +492,9 @@ export function AssetsPage({
               </>
             )}
             {picks.length > 0 ? (
-              <div className="batchbar" role="toolbar" aria-label={t('assets.batchActions')}>
-                <button
-                  type="button"
+              // ←→ and the one tab stop are UI SDK's Toolbar (QC-124).
+              <Toolbar className="batchbar" aria-label={t('assets.batchActions')}>
+                <ToolbarButton
                   className="btn btn--ghost btn--small"
                   onClick={() => {
                     setDialog({ kind: 'tags', ids: [...picks] });
@@ -501,9 +502,8 @@ export function AssetsPage({
                 >
                   <Icon name="tag" size={14} />
                   {t('assets.addTags')}
-                </button>
-                <button
-                  type="button"
+                </ToolbarButton>
+                <ToolbarButton
                   className="btn btn--ghost btn--small"
                   onClick={() => {
                     // Finder shows the picked files (at most 10, so it does not flood the screen).
@@ -514,9 +514,8 @@ export function AssetsPage({
                 >
                   <Icon name="folder" size={14} />
                   {t('common.revealInFinder')}
-                </button>
-                <button
-                  type="button"
+                </ToolbarButton>
+                <ToolbarButton
                   className="btn btn--ghost btn--danger btn--small"
                   onClick={() => {
                     setDialog({ kind: 'batch', ids: [...picks] });
@@ -524,9 +523,8 @@ export function AssetsPage({
                 >
                   <Icon name="trash" size={14} />
                   {t('assets.moveToTrash')}
-                </button>
-                <button
-                  type="button"
+                </ToolbarButton>
+                <ToolbarButton
                   className="btn btn--ghost btn--small"
                   aria-keyshortcuts="Escape"
                   onClick={() => {
@@ -534,8 +532,8 @@ export function AssetsPage({
                   }}
                 >
                   {t('assets.cancelPick')}
-                </button>
-              </div>
+                </ToolbarButton>
+              </Toolbar>
             ) : (
               <>
                 <label className="search">

@@ -2790,6 +2790,13 @@ kbd {
 }
 
 /* ---- Editor AI panel (QC-024, MacEditor board) ---- */
+/* UI SDK's Tabs root and panels (QC-124) only group things: the panel keeps its layout. */
+.ai__tabset,
+.ai__tabpanel,
+.set-tabset,
+.pv-tabset {
+  display: contents;
+}
 .ai__tabs {
   /* Pinned while the panel scrolls (QC-040). */
   position: sticky;
@@ -5780,10 +5787,8 @@ kbd {
   transform: rotate(180deg);
 }
 .mcombo__pop {
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  min-width: 320px;
+  /* As wide as the field (UI SDK places it, QC-124), at least 320. */
+  width: max(var(--anchor-width, 320px), 320px);
   max-height: 360px;
   padding: 0;
   gap: 0;
@@ -5826,6 +5831,7 @@ kbd {
   border-radius: 6px;
   cursor: pointer;
 }
+.mcombo__opt[data-highlighted],
 .mcombo__opt[aria-selected='true'] {
   background: var(--qc-accent-soft);
 }
@@ -7100,14 +7106,10 @@ kbd {
   color: var(--qc-ink);
 }
 .ptags__pop {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 4px);
-  right: 0;
   width: 240px;
   padding: 6px;
-  /* Grows from the 項目 button at its top right (DESIGN.md 動效 · 選單、彈出層). */
-  transform-origin: top right;
+  /* Grows from the 項目 button (DESIGN.md 動效 · 選單、彈出層); UI SDK places it (QC-124). */
+  transform-origin: var(--transform-origin, top right);
   animation: qc-pop-in var(--qc-dur-base) var(--qc-ease-out);
   border: 1px solid var(--qc-line);
   border-radius: 10px;
@@ -7134,6 +7136,7 @@ kbd {
   font-size: 13px;
   cursor: pointer;
 }
+.ptags__opt[data-highlighted],
 .ptags__opt--active {
   background: var(--qc-bg);
 }
@@ -8277,6 +8280,7 @@ mark.hit {
 }
 .qpop__o:hover,
 .qpop__o:focus-visible,
+.qpop__o[data-highlighted],
 .qpop__o.is-on {
   background: var(--qc-accent-soft);
   outline: none;

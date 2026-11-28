@@ -497,7 +497,8 @@
   cursor: pointer;
 }
 .pv-sheet__opt:hover,
-.pv-sheet__opt:focus-visible {
+.pv-sheet__opt:focus-visible,
+.pv-sheet__opt[data-highlighted] {
   background: #f2f5fe;
 }
 .pv-sheet__opt .pv-ct {
