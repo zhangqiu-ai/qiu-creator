@@ -20,6 +20,7 @@ import {
 import { t } from './i18n.js';
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
 import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
+import { Tip } from './Tip.js';
 import { Icon, type IconName } from './Icon.js';
 import { hasOpenLayer } from './motion.js';
 import './editor-side.css';
@@ -153,37 +154,38 @@ export function EditorSide({
       {(!expanded || state.drawer) && (
         // ↑↓ and the one tab stop are UI SDK's Toolbar (QC-124).
         <Toolbar className="side__rail" aria-label={t('editorSide.tabs')} orientation="vertical">
-          <ToolbarButton
-            className="side__rail-btn"
-            aria-label={t(expanded ? 'editorSide.collapse' : 'editorSide.expand')}
-            data-tip={t(expanded ? 'editorSide.collapse' : 'editorSide.expand')}
-            aria-keyshortcuts="Alt+Meta+0"
-            aria-expanded={expanded}
-            onClick={() => {
-              store.toggle();
-            }}
-          >
-            <Icon name="sideRight" size={16} />
-          </ToolbarButton>
-          {offered.map((k) => (
+          <Tip side="left" text={t(expanded ? 'editorSide.collapse' : 'editorSide.expand')}>
             <ToolbarButton
-              key={k}
               className="side__rail-btn"
-              aria-label={`${t(LABEL[k])}${k === 'preview' && over ? ` · ${t('editorSide.overLimit')}` : ''}`}
-              data-tip={t(LABEL[k])}
-              aria-pressed={expanded && k === tab}
+              aria-label={t(expanded ? 'editorSide.collapse' : 'editorSide.expand')}
+              aria-keyshortcuts="Alt+Meta+0"
+              aria-expanded={expanded}
               onClick={() => {
-                store.show(k);
+                store.toggle();
               }}
             >
-              <Icon name={ICON[k]} size={16} />
-              {k === 'preview' && over && <span className="side__dot" aria-hidden="true" />}
-              {(badges[k] ?? 0) > 0 && (
-                <span className="side__badge side__badge--rail num" aria-hidden="true">
-                  {badges[k]}
-                </span>
-              )}
+              <Icon name="sideRight" size={16} />
             </ToolbarButton>
+          </Tip>
+          {offered.map((k) => (
+            <Tip key={k} side="left" text={t(LABEL[k])}>
+              <ToolbarButton
+                className="side__rail-btn"
+                aria-label={`${t(LABEL[k])}${k === 'preview' && over ? ` · ${t('editorSide.overLimit')}` : ''}`}
+                aria-pressed={expanded && k === tab}
+                onClick={() => {
+                  store.show(k);
+                }}
+              >
+                <Icon name={ICON[k]} size={16} />
+                {k === 'preview' && over && <span className="side__dot" aria-hidden="true" />}
+                {(badges[k] ?? 0) > 0 && (
+                  <span className="side__badge side__badge--rail num" aria-hidden="true">
+                    {badges[k]}
+                  </span>
+                )}
+              </ToolbarButton>
+            </Tip>
           ))}
         </Toolbar>
       )}

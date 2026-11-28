@@ -1,3 +1,6 @@
+import { tooltip } from '@qiu-creator/design-tokens';
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@ui-sdk/react/hover-card';
+import { Tip, TipLayer } from './Tip.js';
 import {
   useCallback,
   useEffect,
@@ -6,7 +9,6 @@ import {
   useState,
   type CSSProperties,
   type ReactNode,
-  type RefObject,
 } from 'react';
 import { Icon, type IconName } from './Icon.js';
 import {
@@ -195,35 +197,39 @@ export function Sidebar({
   const width = rail ? SIDEBAR_RAIL : prefs.width;
   const railArea = useRef<HTMLDivElement>(null);
   const railFoot = useRef<HTMLDivElement>(null);
-  const tip = useRailTip(rail, railArea, railFoot);
   const limit = dragging ? limitLabel(prefs.width) : null;
   const style: CSSProperties = { width, flexBasis: width };
 
   const item = (it: NavItem) => (
-    <button
+    <Tip
       key={it.page}
-      type="button"
-      className="sb__nav"
-      aria-current={current === it.page ? 'page' : undefined}
-      aria-label={it.label}
-      data-tip={
+      side="right"
+      when={rail}
+      text={
         it.page === 'imports' && importsCount > 0
           ? t('shell.importsRunningTip', { label: it.label, count: importsCount })
           : it.label
       }
-      onClick={() => {
-        onNavigate(it.page);
-      }}
     >
-      <Icon name={it.icon} />
-      <span className="sb__label">{it.label}</span>
-      {it.page === 'imports' && importsCount > 0 && (
-        <span className="sb__count">
-          <span className="visually-hidden">{t('shell.importsRunning')}</span>
-          {importsCount}
-        </span>
-      )}
-    </button>
+      <button
+        type="button"
+        className="sb__nav"
+        aria-current={current === it.page ? 'page' : undefined}
+        aria-label={it.label}
+        onClick={() => {
+          onNavigate(it.page);
+        }}
+      >
+        <Icon name={it.icon} />
+        <span className="sb__label">{it.label}</span>
+        {it.page === 'imports' && importsCount > 0 && (
+          <span className="sb__count">
+            <span className="visually-hidden">{t('shell.importsRunning')}</span>
+            {importsCount}
+          </span>
+        )}
+      </button>
+    </Tip>
   );
 
   return (
@@ -235,70 +241,85 @@ export function Sidebar({
     >
       <div className="sb__top">
         <div className="sb__brand">
-          <button
-            type="button"
-            className="sb__logo"
-            aria-label={rail ? t('shell.expandSidebar') : t('shell.collapseSidebar')}
-            aria-keyshortcuts="Control+Meta+S"
-            data-tip={
+          <Tip
+            text={
               narrow
                 ? t('shell.narrowRail')
                 : rail
                   ? t('shell.expandSidebarTip')
                   : t('shell.collapseSidebarTip')
             }
-            disabled={narrow}
-            onClick={toggle}
           >
-            <BrandMark />
-            <span className="sb__logo-swap" aria-hidden="true">
-              <Icon name="sidebar" size={16} />
-            </span>
-          </button>
+            <button
+              type="button"
+              className="sb__logo"
+              aria-label={rail ? t('shell.expandSidebar') : t('shell.collapseSidebar')}
+              aria-keyshortcuts="Control+Meta+S"
+              disabled={narrow}
+              onClick={toggle}
+            >
+              <BrandMark />
+              <span className="sb__logo-swap" aria-hidden="true">
+                <Icon name="sidebar" size={16} />
+              </span>
+            </button>
+          </Tip>
           <span className="sb__name">qiu-creator</span>
         </div>
         <span className={`sb__svc sb__svc--${service.tone}`}>
-          <button
-            type="button"
-            className="sb__dot"
-            aria-label={service.title}
-            aria-describedby="sb-svc-pop"
-          />
-          <div className="sb__pop" id="sb-svc-pop" role="tooltip">
-            <div className="sb__pop-row sb__pop-title">{service.title}</div>
-            <div className="sb__pop-row">
-              <span>{t('shell.popService')}</span>
-              <span className="sb__pop-v mono">{address}</span>
-            </div>
-            <div className="sb__pop-row">
-              <span>{t('shell.popRealtime')}</span>
-              <span className="sb__pop-v">{service.realtime}</span>
-            </div>
-            <div className="sb__pop-row">
-              <span>Agent API</span>
-              <span className="sb__pop-v">{service.agentApi}</span>
-            </div>
-            <div className="sb__pop-row">
-              <span>{t('shell.popVersion')}</span>
-              <span className="sb__pop-v mono">{service.version}</span>
-            </div>
-            {service.tone === 'bad' && (
-              <div className="sb__pop-row sb__pop-actions">
-                <button type="button" className="btn btn--small" onClick={onRecheck}>
-                  {t('common.recheck')}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--small btn--ghost"
-                  onClick={() => {
-                    onNavigate('settings');
-                  }}
-                >
-                  {t('shell.serviceSettings')}
-                </button>
+          {/*
+            A card with actions (重新檢查, 服務設定), not a tooltip: UI SDK's HoverCard opens it
+            on hover or keyboard focus after a moment, keeps it while the pointer crosses
+            into it, and Tab reaches its buttons (QC-128, DESIGN.md 工具提示).
+          */}
+          <HoverCard delay={tooltip.cardDelayMs} closeDelay={tooltip.cardCloseDelayMs}>
+            <HoverCardTrigger
+              render={<button type="button" className="sb__dot" aria-label={service.title} />}
+            />
+            <HoverCardContent
+              className="sb__pop"
+              // A hover card has no role of its own; a named group, as it holds buttons.
+              role="group"
+              aria-label={service.title}
+              side="bottom"
+              align="start"
+              sideOffset={6}
+            >
+              <div className="sb__pop-row sb__pop-title">{service.title}</div>
+              <div className="sb__pop-row">
+                <span>{t('shell.popService')}</span>
+                <span className="sb__pop-v mono">{address}</span>
               </div>
-            )}
-          </div>
+              <div className="sb__pop-row">
+                <span>{t('shell.popRealtime')}</span>
+                <span className="sb__pop-v">{service.realtime}</span>
+              </div>
+              <div className="sb__pop-row">
+                <span>Agent API</span>
+                <span className="sb__pop-v">{service.agentApi}</span>
+              </div>
+              <div className="sb__pop-row">
+                <span>{t('shell.popVersion')}</span>
+                <span className="sb__pop-v mono">{service.version}</span>
+              </div>
+              {service.tone === 'bad' && (
+                <div className="sb__pop-row sb__pop-actions">
+                  <button type="button" className="btn btn--small" onClick={onRecheck}>
+                    {t('common.recheck')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--small btn--ghost"
+                    onClick={() => {
+                      onNavigate('settings');
+                    }}
+                  >
+                    {t('shell.serviceSettings')}
+                  </button>
+                </div>
+              )}
+            </HoverCardContent>
+          </HoverCard>
         </span>
       </div>
 
@@ -320,15 +341,12 @@ export function Sidebar({
         ))}
       </div>
 
+      {/* The rail's tip lives in the sidebar, beside it (Tip.tsx, QC-128). */}
+      <TipLayer side="right" className="sb__railtip" />
       <div className="sb__foot" ref={railFoot}>
         {foot?.(rail)}
         {item(SETTINGS)}
       </div>
-      {rail && tip !== null && (
-        <div className="sb__railtip" role="tooltip" style={{ top: tip.y, left: tip.x }}>
-          {tip.text}
-        </div>
-      )}
 
       {!rail && (
         <div
@@ -378,59 +396,4 @@ export function Sidebar({
       )}
     </nav>
   );
-}
-
-/**
- * The 56 px rail's tooltip (QC-065): the rail scrolls when there are many
- * projects, which would clip a CSS ::after tooltip, so one fixed element shows
- * the hovered or keyboard-focused item's `data-tip` beside it instead.
- */
-function useRailTip(
-  rail: boolean,
-  scroll: RefObject<HTMLElement | null>,
-  foot: RefObject<HTMLElement | null>,
-): { text: string; x: number; y: number } | null {
-  const [tip, setTip] = useState<{ text: string; x: number; y: number } | null>(null);
-  useEffect(() => {
-    if (!rail) {
-      setTip(null);
-      return;
-    }
-    const show = (target: EventTarget | null, keyboard: boolean) => {
-      if (!(target instanceof Element)) return;
-      const el = target.closest<HTMLElement>('[data-tip]');
-      if (el === null || (keyboard && !el.matches(':focus-visible'))) return;
-      const box = el.getBoundingClientRect();
-      // Just past the rail's edge, level with the item.
-      const edge = el.closest('.sb')?.getBoundingClientRect().right ?? box.right;
-      setTip({ text: el.dataset['tip'] ?? '', x: edge + 6, y: box.top + box.height / 2 });
-    };
-    const over = (e: PointerEvent) => {
-      show(e.target, false);
-    };
-    const focus = (e: FocusEvent) => {
-      show(e.target, true);
-    };
-    const hide = () => {
-      setTip(null);
-    };
-    const nodes = [scroll.current, foot.current].filter((n): n is HTMLElement => n !== null);
-    for (const n of nodes) {
-      n.addEventListener('pointerover', over);
-      n.addEventListener('pointerleave', hide);
-      n.addEventListener('focusin', focus);
-      n.addEventListener('focusout', hide);
-      n.addEventListener('scroll', hide);
-    }
-    return () => {
-      for (const n of nodes) {
-        n.removeEventListener('pointerover', over);
-        n.removeEventListener('pointerleave', hide);
-        n.removeEventListener('focusin', focus);
-        n.removeEventListener('focusout', hide);
-        n.removeEventListener('scroll', hide);
-      }
-    };
-  }, [rail, scroll, foot]);
-  return tip;
 }

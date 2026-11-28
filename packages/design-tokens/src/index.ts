@@ -194,6 +194,21 @@ export const layer = {
 } as const;
 export type LayerToken = keyof typeof layer;
 
+/**
+ * Tooltip timing (DESIGN.md 工具提示, QC-128): the first tip waits so a pointer
+ * passing over a toolbar shows nothing; the next one in the same stretch opens
+ * at once (UI SDK groups them); leaving keeps it a moment so a gap between
+ * buttons does not flicker. A card with actions (the service status) waits
+ * longer and stays while the pointer travels into it. Keyboard focus opens
+ * either at once.
+ */
+export const tooltip = {
+  delayMs: 500,
+  closeDelayMs: 150,
+  cardDelayMs: 300,
+  cardCloseDelayMs: 250,
+} as const;
+
 /** Motion; all of it is switched off under Reduce Motion. */
 export const motion = {
   // DESIGN.md 動效: hover is the `fast` token (120 ms, ease-out); was 150 ms ease.
