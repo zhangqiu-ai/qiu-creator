@@ -64,13 +64,13 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(dir, `qc108-${name}.png`) });
 }
 
-/** The grid's scroll position (the page's scrolling area). */
+/** The grid's scroll position (the page's scrolling area under the fixed header, QC-122). */
 const gridScroll = (page: Page): Promise<number> =>
-  page.evaluate<number>("document.querySelector('.page__main').scrollTop");
+  page.evaluate<number>("document.querySelector('.page__main .page__scroll').scrollTop");
 
 async function scrollGrid(page: Page, to: 'top' | 'end'): Promise<void> {
   await page.evaluate(
-    `(() => { const el = document.querySelector('.page__main'); el.scrollTop = ${
+    `(() => { const el = document.querySelector('.page__main .page__scroll'); el.scrollTop = ${
       to === 'top' ? '0' : 'el.scrollHeight'
     }; })()`,
   );

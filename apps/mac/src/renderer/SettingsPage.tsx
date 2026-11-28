@@ -22,6 +22,7 @@ import type { ServiceSummary } from './sidebar-prefs.js';
 import { formatWhen, type ChipTone } from './format.js';
 import { t } from './i18n.js';
 import { Icon } from './Icon.js';
+import { PageScroll } from './PageScroll.js';
 
 const MOUNT_STATUS: Readonly<Record<MountStatus, { label: string; tone: ChipTone }>> = {
   active: {
@@ -268,7 +269,7 @@ export function SettingsPage({
           aiTone={aiNavTone(ai)}
           onPick={goTo}
         />
-        <div className="set-body">
+        <PageScroll className="set-body">
           <div
             key={cat}
             className={cat === 'ai' || cat === 'agents' ? 'set-page set-page--wide' : 'set-page'}
@@ -608,7 +609,7 @@ export function SettingsPage({
               </section>
             )}
           </div>
-        </div>
+        </PageScroll>
       </div>
 
       {removing !== null && (

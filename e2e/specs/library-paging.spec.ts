@@ -49,7 +49,7 @@ async function scrollToEnd(
   while (loaded < expected) {
     // Page-side code as a string: the e2e project has no DOM types.
     await page.evaluate(
-      "(() => { const el = document.querySelector('main.page'); el.scrollTop = el.scrollHeight; })()",
+      "(() => { const el = document.querySelector('main.page .page__scroll'); el.scrollTop = el.scrollHeight; })()",
     );
     // The next page arrives on its own once the end of the list is in view.
     await expect.poll(() => list(page).count()).toBeGreaterThan(loaded);

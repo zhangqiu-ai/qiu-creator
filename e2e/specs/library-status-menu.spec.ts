@@ -71,7 +71,7 @@ test('改狀態：作品超過一頁時選單不會自己關掉，選取的作�
     const menu = page.getByRole('menu', { name: /作品 126/ });
     await expect(menu).toBeVisible();
     await frames(page);
-    await page.evaluate("document.querySelector('main.page').scrollTop += 300");
+    await page.evaluate("document.querySelector('main.page .page__scroll').scrollTop += 300");
     await expect(menu).toHaveCount(0);
   });
 });

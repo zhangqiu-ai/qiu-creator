@@ -8,6 +8,7 @@ import { useRefreshOn, useUploads } from './events.js';
 import { progressStyle } from './motion.js';
 import { t } from './i18n.js';
 import { Icon, type IconName } from './Icon.js';
+import { PageScroll } from './PageScroll.js';
 import { TechnicalDetails } from './TechnicalDetails.js';
 import {
   countRows,
@@ -148,97 +149,99 @@ export function ImportsPage({
         </button>
       </header>
 
-      <div className="imports">
-        <section
-          className="card imports__list"
-          aria-label={t('library.tasks')}
-          aria-busy={jobs === null && !failed}
-        >
-          {failed && (
-            <div className="banner banner--bad" role="alert">
-              <Icon name="offline" />
-              <span className="banner__text">{t('library.importsLoadFailed')}</span>
-              <button type="button" className="btn btn--small" onClick={load}>
-                {t('common.retry')}
-              </button>
-            </div>
-          )}
-          {jobs === null && !failed ? (
-            Array.from({ length: 4 }, (_, i) => (
-              <div key={i} className="trow" aria-hidden="true">
-                <span className="skel trow__icon" />
-                <span className="skel skel--line" style={{ width: '60%' }} />
-                <span className="skel skel--line" />
-                <span />
+      <PageScroll>
+        <div className="imports">
+          <section
+            className="card imports__list"
+            aria-label={t('library.tasks')}
+            aria-busy={jobs === null && !failed}
+          >
+            {failed && (
+              <div className="banner banner--bad" role="alert">
+                <Icon name="offline" />
+                <span className="banner__text">{t('library.importsLoadFailed')}</span>
+                <button type="button" className="btn btn--small" onClick={load}>
+                  {t('common.retry')}
+                </button>
               </div>
-            ))
-          ) : shown.length === 0 ? (
-            rows.length === 0 ? (
-              <div className="imports__empty">
-                <Icon name="imports" size={28} />
-                <span className="state-card__title">{t('library.noTasks')}</span>
-                <div className="state-card__actions">
-                  <button type="button" className="btn btn--primary" onClick={pick}>
-                    {t('library.upload')}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => {
-                      setUrlOpen(true);
-                    }}
-                  >
-                    {t('library.pasteUrl')}
-                  </button>
+            )}
+            {jobs === null && !failed ? (
+              Array.from({ length: 4 }, (_, i) => (
+                <div key={i} className="trow" aria-hidden="true">
+                  <span className="skel trow__icon" />
+                  <span className="skel skel--line" style={{ width: '60%' }} />
+                  <span className="skel skel--line" />
+                  <span />
                 </div>
-              </div>
+              ))
+            ) : shown.length === 0 ? (
+              rows.length === 0 ? (
+                <div className="imports__empty">
+                  <Icon name="imports" size={28} />
+                  <span className="state-card__title">{t('library.noTasks')}</span>
+                  <div className="state-card__actions">
+                    <button type="button" className="btn btn--primary" onClick={pick}>
+                      {t('library.upload')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setUrlOpen(true);
+                      }}
+                    >
+                      {t('library.pasteUrl')}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="imports__empty">
+                  <span className="muted">{t('library.noTasksInFilter')}</span>
+                </div>
+              )
             ) : (
-              <div className="imports__empty">
-                <span className="muted">{t('library.noTasksInFilter')}</span>
-              </div>
-            )
-          ) : (
-            <ul className="trows">
-              {shown.map((row) => (
-                <TaskRowView
-                  key={row.key}
-                  row={row}
-                  error={rowError?.key === row.key ? rowError.message : null}
-                  onRetry={() => {
-                    retry(row);
-                  }}
-                  onCancel={() => {
-                    void window.creatorhub?.cancelUpload(row.id);
-                  }}
-                  onDismiss={() => {
-                    void window.creatorhub?.dismissUpload(row.id);
-                  }}
-                  onOpen={() => {
-                    if (row.assetId !== null) onOpenAsset(row.assetId);
-                  }}
-                />
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <div className="imports__side">
-          <section className="card side-card" aria-labelledby="tokens-moved">
-            <div className="side-card__head">
-              <h2 id="tokens-moved" className="side-card__title">
-                {t('serviceSettings.tokensTitle')}
-              </h2>
-            </div>
-            <p className="side-card__empty muted">{t('agents.importsMoved')}</p>
-            <div className="side-card__row">
-              <button type="button" className="btn btn--small" onClick={onOpenAgentSettings}>
-                <Icon name="robot" size={14} />
-                {t('agents.importsOpen')}
-              </button>
-            </div>
+              <ul className="trows">
+                {shown.map((row) => (
+                  <TaskRowView
+                    key={row.key}
+                    row={row}
+                    error={rowError?.key === row.key ? rowError.message : null}
+                    onRetry={() => {
+                      retry(row);
+                    }}
+                    onCancel={() => {
+                      void window.creatorhub?.cancelUpload(row.id);
+                    }}
+                    onDismiss={() => {
+                      void window.creatorhub?.dismissUpload(row.id);
+                    }}
+                    onOpen={() => {
+                      if (row.assetId !== null) onOpenAsset(row.assetId);
+                    }}
+                  />
+                ))}
+              </ul>
+            )}
           </section>
+
+          <div className="imports__side">
+            <section className="card side-card" aria-labelledby="tokens-moved">
+              <div className="side-card__head">
+                <h2 id="tokens-moved" className="side-card__title">
+                  {t('serviceSettings.tokensTitle')}
+                </h2>
+              </div>
+              <p className="side-card__empty muted">{t('agents.importsMoved')}</p>
+              <div className="side-card__row">
+                <button type="button" className="btn btn--small" onClick={onOpenAgentSettings}>
+                  <Icon name="robot" size={14} />
+                  {t('agents.importsOpen')}
+                </button>
+              </div>
+            </section>
+          </div>
         </div>
-      </div>
+      </PageScroll>
 
       {urlOpen && (
         <UrlImportDialog
