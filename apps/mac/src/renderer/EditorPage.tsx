@@ -58,6 +58,9 @@ import {
   type SaveError,
 } from './work-session.js';
 import { imageFiles, InsertSession, type InsertState, type InsertWhere } from './editor-insert.js';
+import { bodyImageItems, boxOf } from './image-lightbox.js';
+import { Lightbox, type LightboxItem } from './Lightbox.js';
+import type { Rect } from './lightbox-math.js';
 import {
   ASSET_DRAG_TYPE,
   AssetDrawer,
@@ -834,6 +837,22 @@ function SessionEditor({
     if (conflict) setDialogOpen(true);
   }, [conflict]);
   const remoteN = state.remote === null ? undefined : numbers.get(state.remote.revisionId);
+  // 大圖預覽 (QC-117): a double-click on a picture in the body shows the body's pictures large.
+  const [lightbox, setLightbox] = useState<{
+    items: readonly LightboxItem[];
+    index: number;
+    origin: Rect | null;
+  } | null>(null);
+  const openBodyImage = (target: EventTarget) => {
+    if (!(target instanceof HTMLImageElement)) return;
+    const root = docRef.current?.querySelector('.qc-md-editor__content');
+    if (root === null || root === undefined || !root.contains(target)) return;
+    const images = [...root.querySelectorAll('img')];
+    const items = bodyImageItems(images);
+    const index = items.findIndex((item) => item.id === `body-${String(images.indexOf(target))}`);
+    if (index < 0) return;
+    setLightbox({ items, index, origin: boxOf(target) });
+  };
   // Notices go through the shared queue (QC-045); a background tab shows none.
   const shownNotice = notice ?? okNotice ?? insertState.notice;
   useToast(
@@ -1067,6 +1086,9 @@ function SessionEditor({
             ref={docRef}
             className={readOnly ? 'editor__doc editor__doc--readonly' : 'editor__doc'}
             aria-label={t('editor.docLabel')}
+            onDoubleClick={(e) => {
+              openBodyImage(e.target);
+            }}
             onKeyDownCapture={(e) => {
               // `/` on an empty line opens the insert menu instead of typing a slash.
               if (
@@ -1383,6 +1405,23 @@ function SessionEditor({
           onClose={() => {
             setDialogOpen(false);
             setEditorKey((k) => k + 1);
+          }}
+        />
+      )}
+      {lightbox !== null && (
+        <Lightbox
+          items={lightbox.items}
+          index={lightbox.index}
+          origin={lightbox.origin}
+          onIndex={(index) => {
+            setLightbox({ ...lightbox, index, origin: null });
+          }}
+          onClose={() => {
+            setLightbox(null);
+            // Back to the text, where the picture is still selected.
+            docRef.current
+              ?.querySelector<HTMLElement>('.qc-md-editor__content')
+              ?.focus({ preventScroll: true });
           }}
         />
       )}
