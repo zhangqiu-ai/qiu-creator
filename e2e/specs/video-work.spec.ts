@@ -165,19 +165,27 @@ test('視頻：選視頻、播放與 ←→、截取封面、共用與抖音文�
     await preview(page).getByRole('tab', { name: /抖音/ }).click();
     await preview(page)
       .getByRole('tablist', { name: '畫面' })
-      .getByRole('tab', { name: '發布編輯' })
+      .getByRole('tab', { name: '發布資料' })
       .click();
-    const publish = preview(page).locator('.pv-page:not([inert]) [data-screen="publish"]');
+    // QC-138: 發布資料 is cards beside the phone, not a screen inside it.
+    const publish = preview(page).getByRole('region', { name: '發布資料' });
     const title = publish.getByRole('textbox', { name: '標題' });
     // QC-084: the platform follows the shared copy until its title is changed here.
     await expect(title).toHaveValue('嵐山竹林：清晨人最少的時段與散步路線');
-    await expect(publish.getByText('跟隨原稿', { exact: true })).toBeVisible();
+    await expect(publish.getByRole('radio', { name: '跟隨原稿' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     await title.fill('清晨嵐山竹林散步');
     await expect
       .poll(async () => (await backend.client.variants.get(work.id, 'douyin')).title)
       .toBe('清晨嵐山竹林散步');
     expect((await backend.client.variants.get(work.id, 'douyin')).title_source).toBe('override');
-    await expect(preview(page).locator('.pv-phone')).toBeVisible();
+    await expect(publish.getByRole('radio', { name: '自訂' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(preview(page).locator('.pv-phone')).toBeHidden();
     await expectSideFits(page, '.pv-split__body');
     await shot(page, 'zh-Hant-10-preview');
     await expect(editor(page).locator('#vw-title-' + work.id)).toHaveValue(

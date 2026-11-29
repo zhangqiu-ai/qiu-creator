@@ -300,11 +300,13 @@ test('貼圖：檔案遺失後重新指定、作品庫類型篩選與縮圖、�
     await expect(tab.getByRole('img', { name: '超出上限' })).toBeVisible();
     await page
       .getByRole('tablist', { name: '畫面' })
-      .getByRole('tab', { name: '發布編輯' })
+      .getByRole('tab', { name: '發布資料' })
       .click();
+    // QC-138: 發布資料's cover card counts a 貼圖's images against the limit.
     await expect(
       page
-        .locator('.pv-page:not([inert]) [data-screen="publish"]')
+        .getByRole('region', { name: '發布資料' })
+        .getByRole('region', { name: '封面', exact: true })
         .getByText(/10 \/ 9/)
         .first(),
     ).toBeVisible();

@@ -1315,6 +1315,7 @@ function SessionEditor({
                 tags: state.draft.tags,
               }}
               caret={selectionRange?.start ?? null}
+              onOpenSettings={onOpenSettings}
               resolveImage={resolveImage}
               lookupImage={lookupImage}
               revisionNumber={numbers.get(state.baseRevision) ?? 0}

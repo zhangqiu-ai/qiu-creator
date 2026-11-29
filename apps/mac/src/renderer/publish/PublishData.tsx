@@ -1,0 +1,1166 @@
+import type { CreatorHubClient } from '@qiu-creator/api-client';
+import {
+  charCount,
+  PLATFORM_LIMITS,
+  platformFields,
+  type AiModelChoice,
+  type Platform,
+  type PublishField,
+  type SuggestionField,
+  type TitleDirection,
+  type WorkDetail,
+} from '@qiu-creator/contracts';
+import type { MessageKey } from '@qiu-creator/i18n';
+import { PLATFORM_SHORT_KEY } from '@qiu-creator/platform-preview';
+import { Listbox, ListboxItem } from '@ui-sdk/react/listbox';
+import { Radio, RadioGroup } from '@ui-sdk/react/radio';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { AI_BLOCK_LABEL } from '../ai-session.js';
+import type { CoverGenSession } from '../preview-cover.js';
+import { Dialog } from '../Dialog.js';
+import { t } from '../i18n.js';
+import { Icon } from '../Icon.js';
+import type { OverrideSession, OverrideState } from '../preview/override-session.js';
+import type { PhoneImage } from '../preview/phone-model.js';
+import { addTags } from '../TagEditor.js';
+import { ApplyDialog } from './ApplyDialog.js';
+import { CoverCard } from './CoverCard.js';
+import type { ExtractSession, ExtractState } from './extract-session.js';
+import { frequentTags, markOf, overOf, type PublishValues } from './publish-model.js';
+import type { SuggestSession } from './suggest-session.js';
+import './publish-data.css';
+
+/**
+ * 發布資料 (QC-138, PT-20261129-003): the first screen of a platform in the
+ * preview split. Four cards — 標題, 摘要／描述 (not 小紅書), 標籤, 封面 — and a
+ * small 刷到時 at the bottom; no phone around them. 「AI 從正文提取」 writes
+ * straight into the fields (each its own revision): every field it wrote says
+ * 「AI 填入 · 撤銷」, the run's line offers 全部撤銷, and fields the person
+ * changed are left alone with faint suggestions instead. Each card can be
+ * copied to the other platforms, fitted to their limits.
+ */
+
+export function useStore<S>(store: { subscribe: (l: () => void) => () => void; snapshot: S }): S {
+  return useSyncExternalStore(
+    useCallback((cb: () => void) => store.subscribe(cb), [store]),
+    () => store.snapshot,
+  );
+}
+
+export function platformName(platform: Platform): string {
+  return t(PLATFORM_SHORT_KEY[platform]);
+}
+
+/** The field's name on this platform (摘要 on 公眾號, 描述 on 抖音 and 視頻號). */
+export function fieldName(field: PublishField, platform: Platform): string {
+  if (field === 'summary')
+    return platform === 'wechat_mp' ? t('publish.summary') : t('publish.description');
+  const key: Record<Exclude<PublishField, 'summary'>, MessageKey> = {
+    title: 'publish.title',
+    tags: 'publish.tags',
+    cover: 'publish.cover',
+  };
+  return t(key[field]);
+}
+
+/** What the extraction, the history and the person did to a field, as its card's chip says. */
+type Chip =
+  | { kind: 'queued' }
+  | { kind: 'writing' }
+  | { kind: 'failed' }
+  | { kind: 'ai' }
+  | { kind: 'undone' }
+  | { kind: 'kept' }
+  | null;
+
+function chipOf(
+  field: PublishField,
+  platform: Platform,
+  run: ExtractState,
+  marks: OverrideState['view']['field_marks'],
+): Chip {
+  const mine = run.platform === platform ? run.fields.find((f) => f.field === field) : undefined;
+  if (mine !== undefined && run.phase === 'running') {
+    if (mine.status === 'pending') return { kind: 'queued' };
+    if (mine.status === 'running') return { kind: 'writing' };
+  }
+  if (mine?.status === 'failed') return { kind: 'failed' };
+  if (run.undone[platform]?.[field] !== undefined) return { kind: 'undone' };
+  if (markOf(marks, field) === 'ai') return { kind: 'ai' };
+  if (mine?.status === 'skipped') return { kind: 'kept' };
+  return null;
+}
+
+function FieldChip({
+  chip,
+  field,
+  busy,
+  onUndo,
+  onRedo,
+}: {
+  chip: Chip;
+  field: PublishField;
+  busy: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+}) {
+  if (chip === null) return null;
+  switch (chip.kind) {
+    case 'queued':
+      return <span className="pd-chip pd-chip--muted">{t('publish.queued')}</span>;
+    case 'writing':
+      return (
+        <span className="pd-chip pd-chip--ai" role="status">
+          <Icon name="spark" size={11} />
+          {t('publish.writing')}
+        </span>
+      );
+    case 'failed':
+      return <span className="pd-chip pd-chip--bad">{t('publish.fieldFailed')}</span>;
+    case 'kept':
+      return <span className="pd-chip pd-chip--muted">{t('publish.keptYours')}</span>;
+    case 'undone':
+      return (
+        <span className="pd-chip pd-chip--muted">
+          {t('publish.undone')}
+          <button type="button" className="pd-chip__act" disabled={busy} onClick={onRedo}>
+            {t('publish.redo')}
+          </button>
+        </span>
+      );
+    case 'ai':
+      return (
+        <span className="pd-chip pd-chip--ai">
+          <Icon name="spark" size={11} />
+          {field === 'cover' ? t('publish.aiPicked') : t('publish.aiFilled')}
+          <button type="button" className="pd-chip__act" disabled={busy} onClick={onUndo}>
+            {t('publish.undo')}
+          </button>
+        </span>
+      );
+  }
+}
+
+/** The length bar under a text field: red over the limit (only a hint, never blocking). */
+function Meter({
+  count,
+  limit,
+  reference = false,
+}: {
+  count: number;
+  limit: number | null;
+  reference?: boolean;
+}) {
+  const over = limit !== null && count > limit;
+  const pct = limit === null ? 0 : Math.min(100, (count / limit) * 100);
+  return (
+    <div className={over ? 'pd-meter pd-meter--over' : 'pd-meter'}>
+      {limit !== null && (
+        <span className="pd-meter__bar" aria-hidden="true">
+          <i style={{ width: `${String(pct)}%` }} />
+        </span>
+      )}
+      <span className="pd-meter__n num">
+        {limit === null ? String(count) : `${String(count)} / ${String(limit)}`}
+        {reference && limit !== null ? ` ${t('publish.reference')}` : ''}
+      </span>
+    </div>
+  );
+}
+
+export interface PublishDataProps {
+  client: CreatorHubClient;
+  work: WorkDetail;
+  platform: Platform;
+  platforms: readonly Platform[];
+  session: OverrideSession;
+  state: OverrideState;
+  states: ReadonlyMap<Platform, OverrideState>;
+  sessions: ReadonlyMap<Platform, OverrideSession>;
+  /** What a platform shows now (pending first), for this card and 套用到其他平台. */
+  valuesOf: (platform: Platform) => PublishValues | null;
+  /** The work's own title (what 跟隨原稿 shows). */
+  sourceTitle: string;
+  bodyEmpty: boolean;
+  /** The work's images (body pictures, or a 貼圖's images in order). */
+  images: readonly PhoneImage[];
+  workCoverAssetId: string | null;
+  /** Video works: the video, for picking a frame. */
+  videoAssetId: string | null;
+  extract: ExtractSession;
+  suggest: SuggestSession;
+  covers: CoverGenSession;
+  /** Video works: title suggestions from the understanding result (QC-076). */
+  extraTitles: readonly string[];
+  /** The model last used for suggestions (QC-075). */
+  model: AiModelChoice | null;
+  offline: boolean;
+  onOpenSettings: () => void;
+  onShowFeed: () => void;
+  /** A tap on 刷到時 or 正文 brought this field here (`n` makes each ask new). */
+  focus?: { field: 'title' | 'cover' | 'tags'; n: number } | null;
+  onNotice: (text: string) => void;
+}
+
+export function PublishData(props: PublishDataProps) {
+  const {
+    client,
+    work,
+    platform,
+    session,
+    state,
+    sessions,
+    states,
+    valuesOf,
+    sourceTitle,
+    bodyEmpty,
+    extract,
+    suggest,
+    model,
+    offline,
+    onShowFeed,
+    onNotice,
+  } = props;
+  const run = useStore(extract);
+  const sug = useStore(suggest);
+  const values = valuesOf(platform);
+  const [busy, setBusy] = useState(false);
+  const [apply, setApply] = useState<PublishField | null>(null);
+  const marks = state.view.field_marks;
+  const fields = platformFields(platform);
+  const over = values === null ? {} : overOf(platform, values);
+
+  useEffect(() => {
+    suggest.show(platform);
+  }, [suggest, platform]);
+
+  // Arriving from a tap on 刷到時 or 正文: bring that field into view and focus it.
+  const root = useRef<HTMLDivElement>(null);
+  const focusAsk = props.focus ?? null;
+  useEffect(() => {
+    if (focusAsk === null) return;
+    // After the screen switch has settled (the tabs keep focus while they change).
+    const id = requestAnimationFrame(() => {
+      const card = root.current?.querySelector(`[data-field="${focusAsk.field}"]`);
+      // The field itself: the title, the tag input, or the cover's source tab.
+      const el =
+        card?.querySelector<HTMLElement>('textarea, .pd-tags__input') ??
+        card?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      el?.focus({ preventScroll: true });
+      el?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => {
+      cancelAnimationFrame(id);
+    };
+  }, [focusAsk]);
+
+  // Fields the person changed are left alone by a run: suggest instead (faint, never written).
+  const skipped = useMemo(
+    () =>
+      run.platform === platform && run.phase === 'done'
+        ? run.fields
+            .filter((f) => f.status === 'skipped')
+            .map((f) => f.field)
+            .filter((f): f is SuggestionField => f !== 'cover')
+        : [],
+    [run, platform],
+  );
+  const askedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (skipped.length === 0 || offline || run.jobId === null) return;
+    if (askedFor.current === run.jobId) return;
+    askedFor.current = run.jobId;
+    void suggest.generate(platform, skipped, model);
+  }, [skipped, offline, run.jobId, suggest, platform, model]);
+
+  const report = (r: 'done' | 'conflict' | 'failed') => {
+    if (r === 'conflict') onNotice(t('publish.revertConflict'));
+    else if (r === 'failed') onNotice(t('library.actionFailed'));
+    void session.refresh();
+  };
+  const undo = (field: PublishField) => {
+    setBusy(true);
+    void extract
+      .undoField(platform, field, state.view.revision)
+      .then(report)
+      .finally(() => {
+        setBusy(false);
+      });
+  };
+  const redo = (field: PublishField) => {
+    setBusy(true);
+    void extract
+      .redoField(platform, field, state.view.revision)
+      .then(report)
+      .finally(() => {
+        setBusy(false);
+      });
+  };
+  const chip = (field: PublishField) => (
+    <FieldChip
+      chip={chipOf(field, platform, run, marks)}
+      field={field}
+      busy={busy || offline}
+      onUndo={() => {
+        undo(field);
+      }}
+      onRedo={() => {
+        redo(field);
+      }}
+    />
+  );
+  const retryField = (field: PublishField) =>
+    run.platform === platform && run.fields.some((f) => f.field === field && f.status === 'failed');
+  const aiOff = offline || run.block !== null || run.phase === 'running';
+
+  if (values === null) return <div className="pd" aria-busy="true" />;
+
+  return (
+    <div
+      ref={root}
+      className="pd"
+      data-screen="publish"
+      aria-label={t('publish.panel')}
+      role="region"
+    >
+      <Notices
+        {...props}
+        run={run}
+        busy={busy}
+        onUndoAll={() => {
+          setBusy(true);
+          void extract
+            .undoAll(platform, state.view.revision)
+            .then(report)
+            .finally(() => {
+              setBusy(false);
+            });
+        }}
+      />
+
+      <TitleCard
+        {...props}
+        values={values}
+        chip={chip('title')}
+        over={over.title === true}
+        retry={retryField('title')}
+        aiOff={aiOff}
+        titles={sug.platform === platform ? sug.titles : []}
+        loading={sug.platform === platform && sug.loading.includes('title')}
+        onApply={() => {
+          setApply('title');
+        }}
+      />
+
+      {fields.includes('summary') && (
+        <SummaryCard
+          {...props}
+          values={values}
+          chip={chip('summary')}
+          retry={retryField('summary')}
+          aiOff={aiOff || bodyEmpty}
+          suggestion={sug.platform === platform ? (sug.summaries[0] ?? null) : null}
+          loading={sug.platform === platform && sug.loading.includes('summary')}
+          onApply={() => {
+            setApply('summary');
+          }}
+        />
+      )}
+
+      <TagsCard
+        {...props}
+        values={values}
+        chip={chip('tags')}
+        over={over.tags === true}
+        retry={retryField('tags')}
+        aiOff={aiOff}
+        suggested={sug.platform === platform ? sug.tags : []}
+        loading={sug.platform === platform && sug.loading.includes('tags')}
+        onApply={() => {
+          setApply('tags');
+        }}
+      />
+
+      <CoverCard
+        {...props}
+        values={values}
+        chip={chip('cover')}
+        retry={retryField('cover')}
+        aiOff={aiOff}
+        noImage={run.platform === platform && run.noImage}
+        onApply={() => {
+          setApply('cover');
+        }}
+      />
+
+      <section className="pd-card pd-feed" aria-label={t('publish.feedMini')}>
+        <div className="pd-card__head">
+          <h3 className="pd-card__title">{t('previewPanel.screenFeed')}</h3>
+          <span className="pd-card__hint">{t('publish.feedHint')}</span>
+          <span className="pd-card__grow" />
+          <span className="pd-sim">{t('previewPanel.simulated')}</span>
+        </div>
+        <div className="pd-feed__row">
+          <b className="pd-feed__title">{values.title === '' ? sourceTitle : values.title}</b>
+          {values.coverUrl === null ? (
+            <span className="pd-feed__thumb pd-feed__thumb--empty" aria-hidden="true" />
+          ) : (
+            <img className="pd-feed__thumb" src={values.coverUrl} alt="" draggable={false} />
+          )}
+        </div>
+        <button type="button" className="link-btn pd-feed__link" onClick={onShowFeed}>
+          {t('publish.feedOpen')}
+        </button>
+      </section>
+
+      {apply !== null && (
+        <ApplyDialog
+          client={client}
+          work={work}
+          field={apply}
+          from={platform}
+          platforms={props.platforms}
+          states={states}
+          sessions={sessions}
+          valuesOf={valuesOf}
+          workCoverAssetId={props.workCoverAssetId}
+          onClose={() => {
+            setApply(null);
+          }}
+          onNotice={onNotice}
+        />
+      )}
+    </div>
+  );
+}
+
+/** The lines above the cards: offline, AI not set up, empty body, and the run's progress or result. */
+function Notices({
+  platform,
+  bodyEmpty,
+  offline,
+  run,
+  busy,
+  extract,
+  model,
+  onOpenSettings,
+  onUndoAll,
+}: PublishDataProps & { run: ExtractState; busy: boolean; onUndoAll: () => void }) {
+  const mine = run.platform === platform;
+  const written = mine ? run.fields.filter((f) => f.status === 'written') : [];
+  const failed = mine ? run.fields.filter((f) => f.status === 'failed') : [];
+  const skipped = mine ? run.fields.filter((f) => f.status === 'skipped') : [];
+  const names = (list: { field: PublishField }[]) =>
+    list.map((f) => fieldName(f.field, platform)).join(t('publish.listSep'));
+  return (
+    <>
+      {offline && (
+        <div className="pd-note pd-note--info" role="status">
+          <Icon name="offline" size={14} />
+          <span>
+            <b>{t('publish.offline')}</b> {t('publish.offlineBody')}
+          </span>
+        </div>
+      )}
+      {!offline && run.block !== null && (
+        <div className="pd-note pd-note--info" role="status">
+          <Icon name="info" size={14} />
+          <span>
+            <b>{t('publish.noAi')}</b> {AI_BLOCK_LABEL[run.block]} {t('publish.noAiBody')}
+          </span>
+          <button type="button" className="btn btn--small btn--primary" onClick={onOpenSettings}>
+            {t('publish.goAiSettings')}
+          </button>
+        </div>
+      )}
+      {!offline && bodyEmpty && (
+        <div className="pd-note pd-note--info" role="status">
+          <Icon name="info" size={14} />
+          <span>
+            <b>{t('publish.emptyBody')}</b> {t('publish.emptyBodyBody')}
+          </span>
+        </div>
+      )}
+      {mine && run.phase === 'running' && (
+        <div className="pd-note" role="status">
+          <span className="spin" aria-hidden="true" />
+          <span>
+            {t('publish.running', {
+              provider: run.provider?.name ?? '',
+            })}
+          </span>
+        </div>
+      )}
+      {mine && (run.phase === 'done' || run.phase === 'cancelled') && failed.length === 0 && (
+        <div className="pd-note pd-note--ok" role="status">
+          <Icon name="check" size={14} />
+          <span>
+            {run.phase === 'cancelled'
+              ? t('publish.runStopped', { count: written.length })
+              : t('publish.runDone', { count: written.length })}
+            {skipped.length > 0 && t('publish.runSkipped', { fields: names(skipped) })}
+            {run.noImage && t('publish.runNoImage')}
+            {t('publish.runKeepsYours')}
+          </span>
+          {written.length > 0 && run.beforeRevision !== null && (
+            <button
+              type="button"
+              className="link-btn pd-note__act"
+              disabled={busy || offline}
+              onClick={onUndoAll}
+            >
+              {t('publish.undoAll')}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn--ghost btn--icon btn--small"
+            aria-label={t('common.close')}
+            onClick={() => {
+              extract.dismiss();
+            }}
+          >
+            <Icon name="close" size={12} />
+          </button>
+        </div>
+      )}
+      {mine && (failed.length > 0 || run.phase === 'failed') && (
+        <div className="pd-note pd-note--warn" role="alert">
+          <Icon name="alert" size={14} />
+          <span>
+            <b>
+              {failed.length > 0
+                ? t('publish.someFailed', { fields: names(failed) })
+                : t('publish.runFailed')}
+            </b>{' '}
+            {written.length > 0 && t('publish.keptWritten', { fields: names(written) })}
+            {run.failure !== null && failed.length === 0 && run.failure.message}
+          </span>
+          <button
+            type="button"
+            className="btn btn--small"
+            disabled={offline}
+            onClick={() => {
+              void extract.start(
+                platform,
+                model,
+                failed.length > 0 ? failed.map((f) => f.field) : undefined,
+              );
+            }}
+          >
+            <Icon name="retry" size={13} />
+            {failed.length > 0
+              ? t('publish.retryFields', { count: failed.length })
+              : t('common.retry')}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function CardFoot({ onApply }: { onApply: () => void }) {
+  return (
+    <div className="pd-card__foot">
+      <button type="button" className="link-btn pd-apply" onClick={onApply}>
+        <Icon name="copy" size={13} />
+        {t('publish.applyOthers')}
+      </button>
+    </div>
+  );
+}
+
+function RetryButton({ field, props }: { field: PublishField; props: PublishDataProps }) {
+  return (
+    <button
+      type="button"
+      className="btn btn--ghost btn--small"
+      disabled={props.offline}
+      onClick={() => {
+        void props.extract.start(props.platform, props.model, [field]);
+      }}
+    >
+      <Icon name="retry" size={13} />
+      {t('common.retry')}
+    </button>
+  );
+}
+
+/** 方向小標籤: redo the candidates more casual, with numbers, or as a question. */
+const DIRECTIONS: readonly (readonly [TitleDirection, MessageKey])[] = [
+  ['casual', 'publish.dirCasual'],
+  ['numbers', 'publish.dirNumbers'],
+  ['question', 'publish.dirQuestion'],
+];
+
+/** The title lists keep nothing chosen: a title is used the moment it is picked. */
+const NOTHING_CHOSEN: string | null = null;
+
+function TitleCard(
+  props: PublishDataProps & {
+    values: PublishValues;
+    chip: React.ReactNode;
+    over: boolean;
+    retry: boolean;
+    aiOff: boolean;
+    titles: readonly { text: string; chars: number; over: boolean }[];
+    loading: boolean;
+    onApply: () => void;
+  },
+) {
+  const {
+    platform,
+    session,
+    state,
+    values,
+    chip,
+    retry,
+    aiOff,
+    titles,
+    loading,
+    extraTitles,
+    suggest,
+    extract,
+    model,
+    onApply,
+  } = props;
+  const limit = PLATFORM_LIMITS[platform].titleMaxChars;
+  const own =
+    'title' in state.pending
+      ? state.pending.title !== null
+      : state.view.title_source === 'override';
+  const extras = [...new Set(extraTitles.map((x) => x.trim()).filter((x) => x !== ''))].filter(
+    (x) => !titles.some((c) => c.text === x),
+  );
+  const list = [
+    ...titles.map((c) => ({ text: c.text, chars: c.chars })),
+    ...extras.map((text) => ({ text, chars: charCount(text) })),
+  ];
+  const use = (text: string) => {
+    session.edit({ title: text });
+    extract.forget(platform, 'title');
+    suggest.used('title', text);
+  };
+  return (
+    <section className="pd-card" data-field="title" aria-label={fieldName('title', platform)}>
+      <div className="pd-card__head">
+        <h3 className="pd-card__title">{fieldName('title', platform)}</h3>
+        {chip}
+        <span className="pd-card__grow" />
+        {retry && <RetryButton field="title" props={props} />}
+        {/* Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124). */}
+        <RadioGroup
+          className="seg pd-follow"
+          aria-label={t('publish.titleSource')}
+          value={own ? 'own' : 'follow'}
+          loop
+          onValueChange={(next) => {
+            if (next === null) return;
+            extract.forget(platform, 'title');
+            session.edit({ title: next === 'follow' ? null : values.title });
+          }}
+        >
+          <Radio value="follow">{t('publish.follow')}</Radio>
+          <Radio value="own">{t('publish.own')}</Radio>
+        </RadioGroup>
+      </div>
+      <textarea
+        className={`input pd-input pd-input--title${own ? '' : ' pd-input--follow'}${props.over ? ' pd-input--over' : ''}${props.state.view.field_marks.title === 'ai' ? ' pd-input--ai' : ''}`}
+        aria-label={fieldName('title', platform)}
+        rows={1}
+        value={values.title}
+        placeholder={t('publish.titleEmpty')}
+        onChange={(e) => {
+          session.edit({ title: e.target.value.replace(/\n/g, '') }, false);
+          extract.forget(platform, 'title');
+        }}
+        onCompositionStart={() => {
+          session.setComposing(true);
+        }}
+        onCompositionEnd={() => {
+          session.setComposing(false);
+        }}
+      />
+      <Meter count={charCount(values.title)} limit={limit} />
+      {(list.length > 0 || loading) && (
+        <div className="pd-cands">
+          <span className="pd-sub">{t('publish.candidates')}</span>
+          {loading &&
+            Array.from({ length: 3 }, (_, i) => (
+              <div key={i} className="pd-cand pd-cand--sk" aria-hidden="true" />
+            ))}
+          {!loading && (
+            // ↑↓ and choosing are UI SDK's Listbox (QC-124); a title is used as soon as it is chosen.
+            <Listbox
+              className="pd-cands__list"
+              aria-label={t('publish.candidates')}
+              activation="manual"
+              value={NOTHING_CHOSEN}
+              onValueChange={(text) => {
+                if (text !== null) use(text);
+              }}
+            >
+              {list.map((c, i) => (
+                <ListboxItem key={c.text} value={c.text} className="pd-cand">
+                  <span className="pd-cand__n num">{i + 1}</span>
+                  <span className="pd-cand__text">{c.text}</span>
+                  <span
+                    className={
+                      limit !== null && c.chars > limit
+                        ? 'pd-cand__c pd-over num'
+                        : 'pd-cand__c num'
+                    }
+                  >
+                    {t('publish.chars', { count: c.chars })}
+                  </span>
+                </ListboxItem>
+              ))}
+            </Listbox>
+          )}
+        </div>
+      )}
+      <div className="pd-card__acts">
+        {list.length > 0 &&
+          DIRECTIONS.map(([direction, label]) => (
+            // Only the candidates are redone, in that direction; the title stays.
+            <button
+              key={direction}
+              type="button"
+              className="pd-dir"
+              disabled={aiOff || loading}
+              onClick={() => {
+                void suggest.generate(platform, ['title'], model, direction);
+              }}
+            >
+              <Icon name="retry" size={12} />
+              {t(label)}
+            </button>
+          ))}
+        <button
+          type="button"
+          className={list.length > 0 ? 'pd-dir' : 'btn btn--ghost btn--small'}
+          disabled={aiOff || loading}
+          onClick={() => {
+            void suggest.generate(platform, ['title'], model);
+          }}
+        >
+          <Icon name={list.length > 0 ? 'retry' : 'spark'} size={list.length > 0 ? 12 : 13} />
+          {list.length > 0 ? t('publish.moreTitles') : t('publish.suggestTitles')}
+        </button>
+        <span className="pd-card__grow" />
+        <button type="button" className="link-btn pd-apply" onClick={onApply}>
+          <Icon name="copy" size={13} />
+          {t('publish.applyOthers')}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function SummaryCard(
+  props: PublishDataProps & {
+    values: PublishValues;
+    chip: React.ReactNode;
+    retry: boolean;
+    aiOff: boolean;
+    suggestion: string | null;
+    loading: boolean;
+    onApply: () => void;
+  },
+) {
+  const { platform, session, state, values, chip, retry, aiOff, suggestion, extract, suggest } =
+    props;
+  const limit = PLATFORM_LIMITS[platform].summaryMaxChars;
+  const text = values.summary ?? '';
+  const userEdited = state.view.field_marks.summary === 'user';
+  const name = fieldName('summary', platform);
+  return (
+    <section className="pd-card" aria-label={name}>
+      <div className="pd-card__head">
+        <h3 className="pd-card__title">{name}</h3>
+        {chip}
+        <span className="pd-card__grow" />
+        {retry && <RetryButton field="summary" props={props} />}
+        <button
+          type="button"
+          className="btn btn--ghost btn--small"
+          disabled={aiOff || props.loading}
+          title={userEdited ? t('publish.refineSuggests') : undefined}
+          onClick={() => {
+            // A 摘要 the person wrote is never overwritten: a suggestion comes instead.
+            if (userEdited) void suggest.generate(platform, ['summary'], props.model);
+            else void extract.start(platform, props.model, ['summary']);
+          }}
+        >
+          <Icon name="spark" size={13} />
+          {t('publish.refine')}
+        </button>
+      </div>
+      <textarea
+        className={`input pd-input${state.view.field_marks.summary === 'ai' ? ' pd-input--ai' : ''}${limit !== null && charCount(text) > limit ? ' pd-input--over' : ''}`}
+        aria-label={name}
+        rows={3}
+        value={text}
+        placeholder={t('publish.summaryEmpty')}
+        onChange={(e) => {
+          session.edit({ summary: e.target.value }, false);
+          extract.forget(platform, 'summary');
+        }}
+        onCompositionStart={() => {
+          session.setComposing(true);
+        }}
+        onCompositionEnd={() => {
+          session.setComposing(false);
+        }}
+      />
+      <Meter count={charCount(text)} limit={limit} reference={platform === 'wechat_mp'} />
+      {platform === 'wechat_mp' && <p className="pd-hint">{t('publish.summaryWechatNote')}</p>}
+      {props.loading && <div className="pd-suggest pd-suggest--sk" aria-hidden="true" />}
+      {!props.loading && suggestion !== null && suggestion !== text && (
+        <div className="pd-suggest" role="group" aria-label={t('publish.aiSuggestion')}>
+          <span className="pd-sub">{t('publish.aiSuggestion')}</span>
+          <p className="pd-suggest__text">{suggestion}</p>
+          <button
+            type="button"
+            className="btn btn--small"
+            onClick={() => {
+              session.edit({ summary: suggestion });
+              suggest.used('summary', suggestion);
+            }}
+          >
+            {t('publish.useThis')}
+          </button>
+        </div>
+      )}
+      <CardFoot onApply={props.onApply} />
+    </section>
+  );
+}
+
+/** 「項目常用」: tags of the other works in the work's first project. */
+function useProjectTags(
+  client: CreatorHubClient,
+  work: WorkDetail,
+): { name: string; tags: string[] } | null {
+  const projectId = work.project_ids?.[0] ?? null;
+  const [found, setFound] = useState<{
+    name: string;
+    works: { id: string; tags: readonly string[] }[];
+  } | null>(null);
+  useEffect(() => {
+    setFound(null);
+    if (projectId === null) return;
+    let alive = true;
+    void Promise.all([
+      client.projects.get(projectId),
+      client.works.list({ project_id: projectId, limit: 200 }),
+    ])
+      .then(([project, list]) => {
+        if (alive)
+          setFound({
+            name: project.name,
+            works: list.items.map((w) => ({ id: w.id, tags: w.tags })),
+          });
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [client, projectId]);
+  return useMemo(
+    () =>
+      found === null ? null : { name: found.name, tags: frequentTags(found.works, [], work.id) },
+    [found, work.id],
+  );
+}
+
+function TagsCard(
+  props: PublishDataProps & {
+    values: PublishValues;
+    chip: React.ReactNode;
+    over: boolean;
+    retry: boolean;
+    aiOff: boolean;
+    suggested: readonly string[];
+    loading: boolean;
+    onApply: () => void;
+  },
+) {
+  const { client, work, platform, session, values, chip, over, retry, aiOff, suggest, extract } =
+    props;
+  const [draft, setDraft] = useState('');
+  const limit = PLATFORM_LIMITS[platform].tagsMax;
+  const tags = values.tags;
+  const project = useProjectTags(client, work);
+  const fromProject = (project?.tags ?? []).filter((x) => !tags.includes(x));
+  const ideas = props.suggested.filter((x) => !tags.includes(x));
+  const set = (next: readonly string[]) => {
+    session.edit({ tags: [...next] });
+    extract.forget(platform, 'tags');
+  };
+  const commit = () => {
+    const next = addTags(tags, draft);
+    setDraft('');
+    if (next.length !== tags.length) set(next);
+  };
+  return (
+    <section className="pd-card" data-field="tags" aria-label={fieldName('tags', platform)}>
+      <div className="pd-card__head">
+        <h3 className="pd-card__title">{fieldName('tags', platform)}</h3>
+        {chip}
+        <span className="pd-card__grow" />
+        {retry && <RetryButton field="tags" props={props} />}
+        <span className={over ? 'pd-card__count pd-over num' : 'pd-card__count num'}>
+          {limit === null
+            ? t('publish.tagsNoLimit', { count: tags.length })
+            : `${String(tags.length)} / ${String(limit)}`}
+        </span>
+      </div>
+      <div className="pd-tags" role="group" aria-label={fieldName('tags', platform)}>
+        {tags.map((tag) => (
+          <span key={tag} className="pd-tag">
+            #{tag}
+            <button
+              type="button"
+              className="pd-tag__x"
+              aria-label={t('assets.removeTag', { tag })}
+              onClick={() => {
+                set(tags.filter((x) => x !== tag));
+              }}
+            >
+              <Icon name="close" size={10} />
+            </button>
+          </span>
+        ))}
+        <input
+          className="pd-tags__input"
+          aria-label={t('publish.addTag')}
+          placeholder={t('publish.addTag')}
+          value={draft}
+          onChange={(e) => {
+            const v = e.target.value;
+            if (/[,，\n]/.test(v)) {
+              const next = addTags(tags, v);
+              setDraft('');
+              if (next.length !== tags.length) set(next);
+              return;
+            }
+            setDraft(v);
+          }}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commit();
+            } else if (e.key === 'Backspace' && draft === '' && tags.length > 0) {
+              set(tags.slice(0, -1));
+            }
+          }}
+          onBlur={commit}
+        />
+      </div>
+      {(ideas.length > 0 || props.loading) && (
+        <div className="pd-ideas">
+          <span className="pd-sub">{t('publish.aiTagIdeas')}</span>
+          <div className="pd-ideas__row">
+            {props.loading && <span className="pd-idea pd-idea--sk" aria-hidden="true" />}
+            {ideas.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                className="pd-idea"
+                onClick={() => {
+                  set([...tags, tag]);
+                  suggest.used('tags', tag);
+                }}
+              >
+                + {tag}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {project !== null && fromProject.length > 0 && (
+        <div className="pd-ideas">
+          <span className="pd-sub">{t('publish.projectTags', { name: project.name })}</span>
+          <div className="pd-ideas__row">
+            {fromProject.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                className="pd-idea pd-idea--solid"
+                onClick={() => {
+                  set([...tags, tag]);
+                }}
+              >
+                + {tag}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="pd-card__acts">
+        {ideas.length === 0 && !props.loading && (
+          <button
+            type="button"
+            className="btn btn--ghost btn--small"
+            disabled={aiOff}
+            onClick={() => {
+              void suggest.generate(platform, ['tags'], props.model);
+            }}
+          >
+            <Icon name="spark" size={13} />
+            {t('publish.suggestTags')}
+          </button>
+        )}
+        <span className="pd-card__grow" />
+        <button type="button" className="link-btn pd-apply" onClick={props.onApply}>
+          <Icon name="copy" size={13} />
+          {t('publish.applyOthers')}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+const INTRO_KEY = 'qc.publish.extractIntroSeen';
+
+function introSeen(): boolean {
+  try {
+    return localStorage.getItem(INTRO_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 「AI 從正文提取」 (or 停止 while it runs), right of the screen tabs. The first
+ * time, a note says what is sent (the text and its pictures' thumbnails) and to
+ * which model; 「之後不再說明」 keeps it from asking again.
+ */
+export function ExtractTools({
+  extract,
+  platform,
+  model,
+  bodyChars,
+  disabled,
+}: {
+  extract: ExtractSession;
+  platform: Platform;
+  model: AiModelChoice | null;
+  bodyChars: number;
+  /** Why the button is off (offline, no AI, empty body), or null. */
+  disabled: boolean;
+}) {
+  const run = useStore(extract);
+  const [ask, setAsk] = useState(false);
+  const [dontAsk, setDontAsk] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const running = run.phase === 'running' && run.platform === platform;
+  // ⌥⌘E while 發布資料 is shown (this button exists only then).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || !e.metaKey || !e.altKey || e.code !== 'KeyE') return;
+      e.preventDefault();
+      button.current?.click();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+  const go = () => {
+    void extract.start(platform, model);
+  };
+  if (running)
+    return (
+      <button
+        type="button"
+        className="btn btn--small pd-stop"
+        onClick={() => {
+          void extract.stop();
+        }}
+      >
+        <Icon name="close" size={12} />
+        {t('publish.stop')}
+      </button>
+    );
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className="btn btn--primary btn--small pd-extract"
+        disabled={disabled || run.block !== null || run.phase === 'running'}
+        title={`${t('publish.extractHint')} · ⌥⌘E`}
+        aria-keyshortcuts="Alt+Meta+E"
+        onClick={() => {
+          if (introSeen()) go();
+          else {
+            setDontAsk(false);
+            setAsk(true);
+          }
+        }}
+      >
+        <Icon name="spark" size={13} />
+        {t('publish.extract')}
+      </button>
+      {ask && (
+        <Dialog
+          title={t('publish.introTitle')}
+          onClose={() => {
+            setAsk(false);
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setAsk(false);
+                }}
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary"
+                data-autofocus
+                onClick={() => {
+                  if (dontAsk) {
+                    try {
+                      localStorage.setItem(INTRO_KEY, '1');
+                    } catch {
+                      // only a convenience
+                    }
+                  }
+                  setAsk(false);
+                  go();
+                }}
+              >
+                {t('publish.introGo')}
+              </button>
+            </>
+          }
+        >
+          <p>
+            {t('publish.introBody', {
+              chars: bodyChars,
+              provider: run.provider?.name ?? t('publish.introProviderUnknown'),
+            })}
+          </p>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={dontAsk}
+              onChange={(e) => {
+                setDontAsk(e.target.checked);
+              }}
+            />
+            {t('publish.introDontAsk')}
+          </label>
+        </Dialog>
+      )}
+    </>
+  );
+}

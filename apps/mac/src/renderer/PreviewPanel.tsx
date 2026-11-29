@@ -17,32 +17,19 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type ReactNode,
 } from 'react';
 import { thumbnailUrl } from '../shared/bridge.js';
-import { AiProviders, AI_BLOCK_LABEL, FAILURE_LABEL } from './ai-session.js';
-import { chooseModel, useCostConfirm } from './AiImageTab.js';
-import { CandidateTags } from './AiChoices.js';
+import { AiProviders } from './ai-session.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
 import { useChangeEvents, useEventStatus } from './events.js';
-import { formatDateTime, t, useLocale } from './i18n.js';
-import { Dialog, DialogContent } from '@ui-sdk/react/dialog';
-import { Listbox, ListboxGroup, ListboxGroupLabel, ListboxItem } from '@ui-sdk/react/listbox';
+import { t, useLocale } from './i18n.js';
 import { Tabs, TabsList, TabsTab } from '@ui-sdk/react/tabs';
 import { Icon } from './Icon.js';
-import { AnimatedItem, Presence } from './motion.js';
-import { Radio, RadioGroup } from '@ui-sdk/react/radio';
-import {
-  CoverGenSession,
-  coverPromptFrom,
-  filterPast,
-  pastChoices,
-  ratioStyle,
-  type PastFilter,
-} from './preview-cover.js';
-import { PreviewTitleSession, titleLimitOf } from './preview-titles.js';
-import { addTags } from './TagEditor.js';
-import { TechnicalDetails } from './TechnicalDetails.js';
+import { CoverGenSession } from './preview-cover.js';
+import { ExtractSession } from './publish/extract-session.js';
+import { completionOf, type PublishValues } from './publish/publish-model.js';
+import { ExtractTools, PublishData } from './publish/PublishData.js';
+import { SuggestSession } from './publish/suggest-session.js';
 import { cutSourceOffset, liveBody, type LiveBody } from './preview/derive.js';
 import {
   isOwn,
@@ -111,6 +98,10 @@ export interface PreviewPanelProps {
   beforeSend?: () => Promise<string>;
   /** Some platform goes over a limit (the orange dot on the sidebar's 預覽, QC-085). */
   onOverLimit?: (over: boolean) => void;
+  /** Video works: the video, for picking a cover frame on 發布資料 (QC-138). */
+  videoAssetId?: string | null;
+  /** 前往 設定 › AI 服務 (QC-138: AI not set up). */
+  onOpenSettings?: () => void;
   onNotice: (text: string) => void;
 }
 
@@ -120,13 +111,6 @@ function storage(): PrefStorage | null {
   } catch {
     return null;
   }
-}
-
-function useStore<S>(store: { subscribe: (l: () => void) => () => void; snapshot: S }): S {
-  return useSyncExternalStore(
-    useCallback((cb: () => void) => store.subscribe(cb), [store]),
-    () => store.snapshot,
-  );
 }
 
 function useSession(session: OverrideSession | undefined): OverrideState | null {
@@ -282,11 +266,12 @@ function phoneModel(
 
 /**
  * 平台預覽 (QC-084, PT-20261123-001 v2): a right split in the work editor.
- * Each platform has three screens — 發布編輯 (edit title, cover, image order
- * and tags in place), 刷到時 and 正文 (read-only). The body always follows the
+ * Each platform has three screens — 發布資料 (QC-138, PT-20261129-003: the
+ * title, 摘要／描述, tags and cover as cards, filled from the text by AI),
+ * 刷到時 and 正文 (read-only, in the phone). The body always follows the
  * editor's live draft; each platform keeps only overrides, which follow the
- * source until changed (「自訂」) and can go back (「改回跟隨原稿」). Nothing
- * here writes the original.
+ * source until changed (「自訂」) and can go back (「跟隨原稿」). Nothing here
+ * writes the original.
  */
 export function PreviewPanel({
   client,
@@ -306,6 +291,8 @@ export function PreviewPanel({
   revisionNumberOf,
   beforeSend,
   onOverLimit,
+  videoAssetId = null,
+  onOpenSettings,
   onNotice,
 }: PreviewPanelProps) {
   const locale = useLocale();
@@ -322,12 +309,6 @@ export function PreviewPanel({
   const [failed, setFailed] = useState(false);
   const [sessions, setSessions] = useState<ReadonlyMap<Platform, OverrideSession> | null>(null);
   const [focus, setFocus] = useState<{ field: 'title' | 'cover' | 'tags'; n: number } | null>(null);
-  const [sheet, setSheet] = useState<'title' | 'cover' | null>(null);
-  const [undo, setUndo] = useState<{
-    platform: Platform;
-    field: OverrideField;
-    value: unknown;
-  } | null>(null);
   const [followTick, setFollowTick] = useState(0);
 
   useEffect(() => {
@@ -358,19 +339,24 @@ export function PreviewPanel({
     };
   }, [client, work.id, list]);
 
-  // AI 標題 and AI 封面 live as long as the split is open.
-  const [ai, setAi] = useState<{ titles: PreviewTitleSession; covers: CoverGenSession } | null>(
-    null,
-  );
+  // 從正文提取, AI 候選 and AI 封面 live as long as the split is open.
+  const [ai, setAi] = useState<{
+    extract: ExtractSession;
+    suggest: SuggestSession;
+    covers: CoverGenSession;
+  } | null>(null);
   useEffect(() => {
     const providers = new AiProviders(client);
-    const titles = new PreviewTitleSession(client, work.id, providers);
+    const extract = new ExtractSession(client, work.id, providers);
+    const suggest = new SuggestSession(client, work.id, providers);
     const covers = new CoverGenSession(client, work.id, providers);
-    setAi({ titles, covers });
+    setAi({ extract, suggest, covers });
+    void extract.load();
     void covers.load();
     return () => {
       covers.clear();
-      titles.dispose();
+      extract.dispose();
+      suggest.dispose();
       covers.dispose();
     };
   }, [client, work.id]);
@@ -378,7 +364,8 @@ export function PreviewPanel({
   const refreshAll = useRef<ReturnType<typeof setTimeout> | null>(null);
   useChangeEvents((event) => {
     if (event.entity === 'job' && event.action.startsWith('ai_job.')) {
-      void ai?.titles.jobChanged(event.entity_id);
+      void ai?.extract.jobChanged(event.entity_id);
+      void ai?.suggest.jobChanged(event.entity_id);
       void ai?.covers.jobChanged(event.entity_id);
       return;
     }
@@ -508,8 +495,7 @@ export function PreviewPanel({
   const body = bodies.get(platform);
 
   const { state: choices } = useAiLibrary();
-  const titleModel = useRef<AiModelChoice | null>(null);
-  titleModel.current = currentModel(choices, 'suggestions');
+  const aiModel: AiModelChoice | null = currentModel(choices, 'suggestions');
 
   const actions = useMemo((): PhoneActions | null => {
     if (session === undefined || model === null) return null;
@@ -517,28 +503,6 @@ export function PreviewPanel({
       onEditSource?.(start, end);
     };
     return {
-      editTitle: (text) => {
-        session.edit({ title: text }, false);
-      },
-      follow: (field) => {
-        session.edit({ [field]: null });
-      },
-      reorderImages: (ids) => {
-        session.edit({ images: [...ids] });
-      },
-      removeTag: (tag) => {
-        session.edit({ tags: model.tags.value.filter((x) => x !== tag) });
-      },
-      addTags: (text) => {
-        session.edit({ tags: addTags(model.tags.value, text) });
-      },
-      openTitleAi: () => {
-        setSheet('title');
-        void ai?.titles.generate(platform, titleModel.current);
-      },
-      openCover: () => {
-        setSheet('cover');
-      },
       goEdit: (field) => {
         setPrefs({ screen: 'publish' });
         setFocus((f) => ({ field, n: (f?.n ?? 0) + 1 }));
@@ -554,38 +518,26 @@ export function PreviewPanel({
       shorten: () => {
         if (model.body.limit !== null) onShorten?.(model.body.limit);
       },
-      composing: (on) => {
-        session.setComposing(on);
-      },
     };
-  }, [session, model, platform, ai, body, onEditSource, onShorten, setPrefs]);
-
-  /** Apply an AI result as this platform's override, offering 復原. */
-  const applyAi = (field: 'title' | 'cover', value: string | VariantCover) => {
-    if (session === undefined || state === null) return;
-    const before =
-      field in state.pending
-        ? state.pending[field]
-        : field === 'title'
-          ? state.view.title_source === 'override'
-            ? state.view.title
-            : null
-          : state.view.cover_source === 'override'
-            ? state.view.cover
-            : null;
-    setUndo({ platform, field, value: before ?? null });
-    session.edit({ [field]: value });
-  };
+  }, [session, model, body, onEditSource, onShorten, setPrefs]);
 
   const anyOver = [...models.values()].some(overLimit);
   useEffect(() => {
     onOverLimit?.(anyOver);
   }, [anyOver, onOverLimit]);
 
-  const conflictSheet =
-    state?.conflict != null && session !== undefined ? (
-      <ConflictSheet platform={platform} state={state} session={session} />
-    ) : null;
+  // 發布資料: what each platform shows now (pending first), for its cards and 套用到其他平台.
+  const valuesOf = useCallback(
+    (p: Platform): PublishValues | null => {
+      const s = states.get(p);
+      if (s === undefined) return null;
+      return publishValues(s, source, workCoverAssetId, work.type === 'image');
+    },
+    [states, source, workCoverAssetId, work.type],
+  );
+  const offline = eventStatus === 'reconnecting';
+  // The text without the title heading: nothing to fill from.
+  const bodyEmpty = body !== undefined && body.phone.length === 0;
 
   return (
     <aside className="panel pv-split" aria-label={t('library.preview')} id="preview-panel">
@@ -598,7 +550,6 @@ export function PreviewPanel({
           onValueChange={(next) => {
             if (next === null) return;
             setPlatform(next);
-            setSheet(null);
           }}
         >
           <TabsList className="pv-tabs" aria-label={t('library.platform')}>
@@ -606,17 +557,37 @@ export function PreviewPanel({
               const m = models.get(p);
               const warn = m !== undefined && overLimit(m);
               const bad = states.get(p)?.status === 'conflict';
+              // 發布資料 completeness (QC-138): ✓ when full, n/total with an amber dot, red when over.
+              const v = valuesOf(p);
+              const done = v === null ? null : completionOf(p, v);
+              const full = done !== null && done.filled === done.total;
+              const label =
+                done === null
+                  ? ''
+                  : t('publish.tabDone', { filled: done.filled, total: done.total });
               return (
                 <TabsTab
                   key={p}
                   value={p}
                   id={`pv-tab-${work.id}-${p}`}
                   className="pv-tab"
-                  title={`${shortName(p)}${warn ? ` · ${t('library.overLimit')}` : ''}`}
+                  title={`${shortName(p)} · ${label}${warn ? ` · ${t('library.overLimit')}` : ''}`}
                 >
                   {shortName(p)}
-                  {warn && (
+                  {done !== null &&
+                    (full ? (
+                      <span className="pv-tab__full" role="img" aria-label={label}>
+                        <Icon name="check" size={11} />
+                      </span>
+                    ) : (
+                      <span className="pv-tab__done num" aria-label={label}>
+                        {`${String(done.filled)}/${String(done.total)}`}
+                      </span>
+                    ))}
+                  {warn ? (
                     <span className="pv-tab__warn" aria-label={t('library.overLimit')} role="img" />
+                  ) : (
+                    done !== null && !full && <span className="pv-tab__todo" aria-hidden="true" />
                   )}
                   {bad && (
                     <span
@@ -656,6 +627,7 @@ export function PreviewPanel({
         actions === null ||
         state === null ||
         ai === null ||
+        sessions === null ||
         session === undefined ? (
         <div className="pv-split__body" aria-busy="true" />
       ) : (
@@ -680,6 +652,9 @@ export function PreviewPanel({
               </button>
             </div>
           )}
+          {state.conflict !== null && (
+            <ConflictBanner platform={platform} state={state} session={session} />
+          )}
           {state.status === 'error' && (
             <div className="banner banner--bad pv-legacy" role="alert">
               <Icon name="alert" />
@@ -702,13 +677,52 @@ export function PreviewPanel({
             screen={prefs.screen}
             onScreen={(s: Screen) => {
               setPrefs({ screen: s });
-              setSheet(null);
             }}
             zoom={prefs.zoom}
             onZoom={(z) => {
               setPrefs({ zoom: z });
             }}
-            focus={focus}
+            publishTools={
+              <ExtractTools
+                extract={ai.extract}
+                platform={platform}
+                model={aiModel}
+                bodyChars={charCount(source.text)}
+                disabled={offline || bodyEmpty}
+              />
+            }
+            publish={
+              <PublishData
+                client={client}
+                work={work}
+                platform={platform}
+                platforms={list}
+                session={session}
+                state={state}
+                states={states}
+                sessions={sessions}
+                valuesOf={valuesOf}
+                sourceTitle={source.title}
+                bodyEmpty={bodyEmpty}
+                images={model.images.value}
+                workCoverAssetId={workCoverAssetId}
+                videoAssetId={videoAssetId}
+                extract={ai.extract}
+                suggest={ai.suggest}
+                covers={ai.covers}
+                extraTitles={extraTitles}
+                model={aiModel}
+                offline={offline}
+                onOpenSettings={() => {
+                  onOpenSettings?.();
+                }}
+                onShowFeed={() => {
+                  setPrefs({ screen: 'feed' });
+                }}
+                focus={focus}
+                onNotice={onNotice}
+              />
+            }
             followTick={followTick}
             follow={prefs.follow}
             {...(layoutOn
@@ -725,69 +739,7 @@ export function PreviewPanel({
                   bodyNote: t('wechatLayout.previewIsPaste'),
                 }
               : {})}
-            sheet={
-              conflictSheet ??
-              (sheet === 'title' ? (
-                <TitleSheet
-                  platform={platform}
-                  titles={ai.titles}
-                  extraTitles={extraTitles}
-                  model={titleModel.current}
-                  onUse={(text) => {
-                    setSheet(null);
-                    applyAi('title', text);
-                  }}
-                  onClose={() => {
-                    setSheet(null);
-                    ai.titles.clear();
-                  }}
-                />
-              ) : sheet === 'cover' ? (
-                <CoverSheet
-                  work={work}
-                  platform={platform}
-                  covers={ai.covers}
-                  images={model.images.value}
-                  current={model.cover.value}
-                  title={model.title.value}
-                  body={model.body.text}
-                  onSet={(cover) => {
-                    setSheet(null);
-                    applyAi('cover', cover);
-                  }}
-                  onClose={() => {
-                    setSheet(null);
-                  }}
-                  onNotice={onNotice}
-                />
-              ) : null)
-            }
           />
-          {undo !== null && undo.platform === platform && (
-            <div className="pv-undo" role="status">
-              <button
-                type="button"
-                className="btn btn--small"
-                onClick={() => {
-                  session.edit({ [undo.field]: undo.value });
-                  setUndo(null);
-                }}
-              >
-                <Icon name="undo" size={14} />
-                {t('common.undo')}
-              </button>
-              <button
-                type="button"
-                className="btn btn--ghost btn--icon btn--small"
-                aria-label={t('common.close')}
-                onClick={() => {
-                  setUndo(null);
-                }}
-              >
-                <Icon name="close" size={12} />
-              </button>
-            </div>
-          )}
         </div>
       )}
     </aside>
@@ -827,534 +779,31 @@ function useSessions(
 }
 const EMPTY: ReadonlyMap<Platform, OverrideState> = new Map();
 
-/** The split's left edge: drag 400–720, ←／→ in steps, double-click back to 520 (remembered). */
-/** A bottom sheet inside the phone, like the real apps (PT v2). */
-function Sheet({
-  label,
-  onClose,
-  children,
-}: {
-  label: string;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  // It stays inside the phone (inline) and beside the page (not modal); Esc and focus are UI SDK's (QC-124).
-  return (
-    <>
-      <div className="pv-sheet-bg" aria-hidden="true" onClick={onClose} />
-      <Dialog
-        open
-        modal={false}
-        onOpenChange={(open) => {
-          if (!open) onClose();
-        }}
-      >
-        <DialogContent
-          ref={ref}
-          inline
-          className="pv-sheet"
-          aria-label={label}
-          initialFocus={() => ref.current?.querySelector<HTMLElement>('button, input, textarea')}
-          finalFocus="none"
-        >
-          <div className="pv-sheet__grab" aria-hidden="true" />
-          {children}
-        </DialogContent>
-      </Dialog>
-    </>
-  );
-}
-
-/** The title lists keep nothing chosen: a title is used the moment it is picked. */
-const NOTHING_CHOSEN: string | null = null;
-
-/** AI 標題: candidates at this platform's limit; tapping one applies it (復原 is offered). */
-function TitleSheet({
-  platform,
-  titles,
-  extraTitles,
-  model,
-  onUse,
-  onClose,
-}: {
-  platform: Platform;
-  titles: PreviewTitleSession;
-  extraTitles: readonly string[];
-  model: AiModelChoice | null;
-  onUse: (text: string) => void;
-  onClose: () => void;
-}) {
-  const s = useStore(titles);
-  const mine = s.platform === platform;
-  const limit = titleLimitOf(platform);
-  const extras = [...new Set(extraTitles.map((x) => x.trim()).filter((x) => x !== ''))];
-  const loading = mine && s.phase === 'loading';
-  const ready = mine && s.phase === 'ready';
-  const count = (text: string) => (
-    <span className={limit !== null && charCount(text) > limit ? 'pv-ct pv-ct--over' : 'pv-ct'}>
-      {charCount(text)}
-      {limit === null ? '' : `/${String(limit)}`}
-    </span>
-  );
-  return (
-    <Sheet label={t('library.aiTitles')} onClose={onClose}>
-      <div className="pv-sheet__head">
-        <Icon name="spark" size={14} />
-        <b>{t('library.aiTitles')}</b>
-        <span className="pv-sheet__meta">
-          {limit === null
-            ? shortName(platform)
-            : t('library.titleCandidatesMeta', { platform: shortName(platform), limit })}
-        </span>
-        {ready && s.model !== null && <CandidateTags result={s.marks} model={s.model} />}
-      </div>
-      {mine && s.block !== null && (
-        <div className="ai__notice pv-sheet__note" role="alert">
-          <Icon name="key" />
-          <span className="ai__notice-text">{AI_BLOCK_LABEL[s.block]}</span>
-        </div>
-      )}
-      {mine && s.phase === 'failed' && (
-        <div className="banner banner--bad pv-sheet__note" role="alert">
-          <Icon name="alert" />
-          <span className="banner__text">
-            {s.failure?.code == null
-              ? (s.failure?.message ?? t('ai.generateFailed'))
-              : FAILURE_LABEL[s.failure.code]}
-          </span>
-          <TechnicalDetails text={s.failure?.detail} />
-        </div>
-      )}
-      {loading &&
-        Array.from({ length: 3 }, (_, i) => (
-          <div key={i} className="pv-sheet__opt pv-sheet__opt--sk" aria-hidden="true">
-            {i === 0 && <span className="spin" />}
-          </div>
-        ))}
-      {ready && s.candidates.length === 0 && (
-        <span className="pv-sheet__empty">{t('library.titleNoCandidates')}</span>
-      )}
-      {/* ↑↓ and choosing are UI SDK's Listbox (QC-124); a title is used as soon as it is chosen. */}
-      <Listbox
-        className="pv-sheet__list"
-        aria-label={t('library.titleCandidates')}
-        aria-busy={loading}
-        activation="manual"
-        value={NOTHING_CHOSEN}
-        onValueChange={(text) => {
-          if (text === null) return;
-          onUse(text);
-          if (ready && s.candidates.some((c) => c.text === text)) titles.clear();
-        }}
-      >
-        {ready &&
-          s.candidates.map((c) => (
-            <ListboxItem key={c.text} value={c.text} className="pv-sheet__opt">
-              <span className="pv-sheet__text">{c.text}</span>
-              {count(c.text)}
-            </ListboxItem>
-          ))}
-        {extras.length > 0 && (
-          <ListboxGroup>
-            <ListboxGroupLabel className="pv-sheet__group">
-              {t('videoWork.titleSuggestions')}
-            </ListboxGroupLabel>
-            {extras.map((text) => (
-              <ListboxItem key={text} value={text} className="pv-sheet__opt">
-                <span className="pv-sheet__text">{text}</span>
-                {count(text)}
-              </ListboxItem>
-            ))}
-          </ListboxGroup>
-        )}
-      </Listbox>
-      <div className="pv-sheet__foot">
-        <button
-          type="button"
-          className="btn btn--small"
-          disabled={loading}
-          onClick={() => {
-            void titles.generate(platform, model);
-          }}
-        >
-          {t('common.retry')}
-        </button>
-        <button type="button" className="btn btn--ghost btn--small" onClick={onClose}>
-          {t('common.close')}
-        </button>
-      </div>
-    </Sheet>
-  );
-}
-
-type CoverPick =
-  { kind: 'image'; id: string } | { kind: 'ai'; index: number } | { kind: 'past'; id: string };
-
-/**
- * 選封面: pick one of the images, generate AI covers at this platform's ratio,
- * or (QC-139) put back a cover made for this work before; 設為封面 applies.
- */
-function CoverSheet({
-  work,
-  platform,
-  covers,
-  images,
-  current,
-  title,
-  body,
-  onSet,
-  onClose,
-  onNotice,
-}: {
-  work: WorkDetail;
-  platform: Platform;
-  covers: CoverGenSession;
-  images: PhoneModel['images']['value'];
-  current: string | null;
-  title: string;
-  body: string;
-  onSet: (cover: VariantCover) => void;
-  onClose: () => void;
-  onNotice: (text: string) => void;
-}) {
-  const s = useStore(covers);
-  const [pick, setPick] = useState<CoverPick | null>(null);
-  const [prompt, setPrompt] = useState(() => coverPromptFrom(title, body));
-  const [model, setModel] = useState('');
-  const cost = useCostConfirm();
-  const ratio = ratioStyle(platform);
-  const template = getTemplate(platform);
-
-  useEffect(() => {
-    if (model === '' || s.models?.some((m) => m.id === model) !== true)
-      setModel(chooseModel(s.models));
-  }, [s.models, model]);
-  useEffect(() => {
-    void covers.loadPast();
-  }, [covers]);
-
-  const noModel = s.block === null && s.models !== null && s.models.length === 0;
-  const unknownCost = s.estimate !== null && s.estimate.estimate.max_cost_usd === null;
-  const generating = s.phase === 'generating' && s.platform === platform;
-  const mine = s.platform === platform;
-
-  const close = () => {
-    if (generating) void covers.stop();
-    covers.clear();
-    onClose();
+/** What a platform's 發布資料 cards show (QC-138): its overrides, pending first, else the work's. */
+function publishValues(
+  state: OverrideState,
+  source: PreviewSource,
+  workCover: string | null,
+  imageWork: boolean,
+): PublishValues {
+  const { view, pending } = state;
+  const own = (f: OverrideField) => isOwn(state, f);
+  const cover = 'cover' in pending ? (pending.cover ?? null) : view.cover;
+  const ownCover = own('cover') ? cover : null;
+  // A 貼圖 without a cover of its own shows its first image (in the platform's order).
+  const images = 'images' in pending && pending.images != null ? pending.images : view.images;
+  const first = imageWork ? (images[0] ?? null) : null;
+  const shownCover = ownCover ?? view.cover;
+  const shown = coverUrl(shownCover, workCover);
+  return {
+    title: own('title') ? (pending.title ?? view.title) : source.title,
+    summary: 'summary' in pending ? (pending.summary ?? null) : view.summary,
+    tags: own('tags') ? (pending.tags ?? view.tags) : source.tags,
+    cover: ownCover,
+    shown: shownCover,
+    coverUrl:
+      ownCover === null && first !== null && workCover === null ? thumbnailUrl(first) : shown,
   };
-
-  const generate = () => {
-    if (model === '') return;
-    void covers.estimate(platform, model, prompt).then(async (noPrice) => {
-      if (!(await cost.confirm(model, noPrice || unknownCost))) return;
-      setPick(null);
-      await covers.generate(platform, model, prompt);
-    });
-  };
-
-  const apply = () => {
-    if (pick === null) return;
-    if (pick.kind === 'image' || pick.kind === 'past') {
-      onSet({ asset_id: pick.id });
-      return;
-    }
-    void covers.keep(pick.index, work.current_revision_id).then((r) => {
-      if (!r.ok) {
-        onNotice(r.reason === 'expired' ? t('ai.candidateExpired') : t('library.actionFailed'));
-        return;
-      }
-      covers.clear();
-      onSet({ asset_id: r.assetId });
-    });
-  };
-
-  return (
-    <Sheet label={t('previewPanel.coverSheet')} onClose={close}>
-      <div className="pv-sheet__head">
-        <b>{t('previewPanel.coverSheet')}</b>
-        <span className="pv-sheet__meta">{`${template.coverRatioLabel} · ${shortName(platform)}`}</span>
-      </div>
-      <div className="pv-sheet__body">
-        {images.length > 0 && (
-          <div className="pv-sheet__grid" role="group" aria-label={t('previewPanel.fromImages')}>
-            {images.map((img, i) => (
-              <button
-                key={img.id}
-                type="button"
-                className="pv-sheet__cell"
-                style={{ aspectRatio: ratio }}
-                aria-pressed={pick?.kind === 'image' && pick.id === img.id}
-                aria-label={t('library.imageAt', { index: i + 1 })}
-                data-current={current === img.url || undefined}
-                onClick={() => {
-                  setPick({ kind: 'image', id: img.id });
-                }}
-              >
-                <img src={img.url} alt="" draggable={false} />
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="pv-sheet__ai">
-          <span className="pv-sheet__label">
-            <Icon name="spark" size={13} />
-            {t('library.aiCover')}
-            <span className="pv-ct">
-              {s.estimate === null || s.estimate.estimate.max_cost_usd === null
-                ? t('ai.costUnknown')
-                : t('ai.costAbout', { cost: s.estimate.estimate.max_cost_usd.toFixed(2) })}
-            </span>
-          </span>
-          {s.block !== null && (
-            <div className="ai__notice" role="alert">
-              <Icon name="key" />
-              <span className="ai__notice-text">{AI_BLOCK_LABEL[s.block]}</span>
-            </div>
-          )}
-          {noModel && (
-            <div className="ai__notice" role="alert">
-              <Icon name="image" />
-              <span className="ai__notice-text">{t('ai.noImageModel')}</span>
-            </div>
-          )}
-          <textarea
-            className="input pv-sheet__prompt"
-            rows={2}
-            aria-label={t('ai.prompt')}
-            value={prompt}
-            onChange={(e) => {
-              setPrompt(e.target.value);
-            }}
-          />
-          <button
-            type="button"
-            className="btn btn--small"
-            disabled={s.block !== null || noModel || model === '' || generating}
-            onClick={generate}
-          >
-            {generating ? t('ai.generating') : t('ai.generateCount', { count: 4 })}
-          </button>
-          {mine && (generating || s.candidates.length > 0 || s.pending > 0) && (
-            <ul className="pv-sheet__grid">
-              <Presence popLayout>
-                {generating
-                  ? Array.from({ length: s.pending }, (_, i) => (
-                      <AnimatedItem
-                        key={`sk-${String(i)}`}
-                        layout={false}
-                        quiet={false}
-                        preset={{ kind: 'reveal' }}
-                      >
-                        <div
-                          className="pv-sheet__cell pv-sheet__cell--sk"
-                          style={{ aspectRatio: ratio }}
-                          role="status"
-                          aria-label={t('library.generatingCover')}
-                        >
-                          {i === 0 && <span className="spin" aria-hidden="true" />}
-                        </div>
-                      </AnimatedItem>
-                    ))
-                  : s.candidates
-                      .filter((c) => c.fate === 'new' || c.fate === 'kept')
-                      .map((c) => (
-                        <AnimatedItem
-                          key={c.index}
-                          layout={false}
-                          quiet={false}
-                          preset={{ kind: 'reveal' }}
-                        >
-                          <button
-                            type="button"
-                            className="pv-sheet__cell"
-                            style={{ aspectRatio: ratio }}
-                            aria-pressed={pick?.kind === 'ai' && pick.index === c.index}
-                            aria-label={t('library.coverCandidate', { index: c.index + 1 })}
-                            onClick={() => {
-                              setPick({ kind: 'ai', index: c.index });
-                            }}
-                          >
-                            {c.src !== null && <img src={c.src} alt="" />}
-                          </button>
-                        </AnimatedItem>
-                      ))}
-              </Presence>
-            </ul>
-          )}
-          {mine && s.phase === 'failed' && (
-            <div className="banner banner--bad" role="alert">
-              <Icon name="alert" />
-              <span className="banner__text">
-                {s.failure?.code == null
-                  ? (s.failure?.message ?? t('ai.generateFailed'))
-                  : FAILURE_LABEL[s.failure.code]}
-              </span>
-              <TechnicalDetails text={s.failure?.detail} />
-            </div>
-          )}
-          {mine && s.phase === 'ready' && s.candidates.some((c) => c.assetId !== null) && (
-            <p className="pv-sheet__saved" role="status">
-              <Icon name="check" size={12} />
-              {t('ai.imageSaved', {
-                count: s.candidates.filter((c) => c.assetId !== null).length,
-              })}
-            </p>
-          )}
-        </div>
-        <PastCovers
-          items={s.past}
-          failed={s.pastFailed}
-          platform={platform}
-          exceptJob={mine ? s.jobId : null}
-          current={current}
-          picked={pick?.kind === 'past' ? pick.id : null}
-          onPick={(id) => {
-            setPick({ kind: 'past', id });
-          }}
-        />
-      </div>
-      <div className="pv-sheet__foot">
-        <button type="button" className="btn btn--ghost btn--small" onClick={close}>
-          {t('common.cancel')}
-        </button>
-        <button
-          type="button"
-          className="btn btn--primary btn--small"
-          disabled={pick === null}
-          onClick={apply}
-        >
-          {t('previewPanel.setCover')}
-        </button>
-      </div>
-      {cost.node}
-    </Sheet>
-  );
-}
-
-/**
- * 這件作品生成過的封面 (QC-139): every AI cover made for this work is in the
- * library, so an earlier one can be put back. Filtered by platform (this one
- * first, when it has any) and ratio; the run on screen is left out.
- */
-function PastCovers({
-  items,
-  failed,
-  platform,
-  exceptJob,
-  current,
-  picked,
-  onPick,
-}: {
-  items: CoverGenSession['snapshot']['past'];
-  failed: boolean;
-  platform: Platform;
-  exceptJob: string | null;
-  /** The cover shown now (a thumbnail URL), marked in the grid. */
-  current: string | null;
-  picked: string | null;
-  onPick: (assetId: string) => void;
-}) {
-  const all = useMemo(
-    () => filterPast(items ?? [], { platform: 'all', ratio: 'all' }, exceptJob),
-    [items, exceptJob],
-  );
-  const choices = useMemo(() => pastChoices(all), [all]);
-  const [filter, setFilter] = useState<PastFilter | null>(null);
-  // Until the person picks, this platform's covers come first (all of them if it has none).
-  const shown: PastFilter = filter ?? {
-    platform: choices.platforms.includes(platform) ? platform : 'all',
-    ratio: 'all',
-  };
-  const list = filterPast(all, shown);
-  if (items === null || (all.length === 0 && !failed)) return null;
-  const platformLabel = (p: Platform | 'work') =>
-    p === 'work' ? t('ai.pastWorkCover') : shortName(p);
-  return (
-    <section className="pv-sheet__past" aria-label={t('ai.pastCovers')}>
-      <span className="pv-sheet__label">
-        <Icon name="history" size={13} />
-        {t('ai.pastCovers')}
-      </span>
-      {failed && (
-        <p className="pv-sheet__empty" role="alert">
-          {t('ai.pastCoversFailed')}
-        </p>
-      )}
-      {all.length > 0 && (
-        <div className="pv-sheet__filters">
-          {/* Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124). */}
-          <RadioGroup
-            className="seg"
-            aria-label={t('ai.pastPlatform')}
-            value={shown.platform}
-            loop
-            onValueChange={(next) => {
-              if (next !== null) setFilter({ ...shown, platform: next });
-            }}
-          >
-            <Radio value="all">{t('ai.pastAll')}</Radio>
-            {choices.platforms.map((p) => (
-              <Radio key={p} value={p}>
-                {platformLabel(p)}
-              </Radio>
-            ))}
-          </RadioGroup>
-          {choices.ratios.length > 1 && (
-            <RadioGroup
-              className="seg"
-              aria-label={t('ai.pastRatio')}
-              value={shown.ratio}
-              loop
-              onValueChange={(next) => {
-                if (next !== null) setFilter({ ...shown, ratio: next });
-              }}
-            >
-              <Radio value="all">{t('ai.pastAll')}</Radio>
-              {choices.ratios.map((r) => (
-                <Radio key={r} value={r}>
-                  <span className="num">{r}</span>
-                </Radio>
-              ))}
-            </RadioGroup>
-          )}
-        </div>
-      )}
-      {all.length > 0 && list.length === 0 ? (
-        <p className="pv-sheet__empty">{t('ai.pastCoversEmpty')}</p>
-      ) : (
-        <ul className="pv-sheet__grid" aria-label={t('ai.pastCovers')}>
-          {list.map((a) => {
-            const src = a.ai_source;
-            const url = thumbnailUrl(a.id);
-            return (
-              <li key={a.id}>
-                <button
-                  type="button"
-                  className="pv-sheet__cell"
-                  style={{ aspectRatio: (src?.aspect_ratio ?? '1:1').replace(':', ' / ') }}
-                  aria-pressed={picked === a.id}
-                  aria-label={t('library.coverCandidate', { index: list.indexOf(a) + 1 })}
-                  title={
-                    src == null
-                      ? undefined
-                      : `${platformLabel(src.platform ?? 'work')} · ${src.aspect_ratio} · ${formatDateTime(new Date(src.generated_at))}`
-                  }
-                  data-current={current === url || undefined}
-                  onClick={() => {
-                    onPick(a.id);
-                  }}
-                >
-                  <img src={url} alt="" draggable={false} />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
-  );
 }
 
 const FIELD_KEY = {
@@ -1362,10 +811,11 @@ const FIELD_KEY = {
   cover: 'previewPanel.fieldCover',
   images: 'previewPanel.fieldImages',
   tags: 'previewPanel.fieldTags',
+  summary: 'publish.summaryOrDescription',
 } as const;
 
-/** A 409 inside the phone: 另一處改了這個平台的{欄位}, with 保留我的／使用對方的. */
-function ConflictSheet({
+/** A 409: 另一處改了這個平台的{欄位}, with 保留我的／使用對方的 (above every screen). */
+function ConflictBanner({
   platform,
   state,
   session,
@@ -1377,42 +827,34 @@ function ConflictSheet({
   const fields = state.conflict?.fields ?? [];
   const what = fields.map((f) => t(FIELD_KEY[f])).join(t('previewPanel.listSeparator'));
   return (
-    <Sheet
-      label={t('previewPanel.conflict', { platform: shortName(platform), field: what })}
-      onClose={() => undefined}
-    >
-      <div className="pv-sheet__head pv-sheet__head--warn" role="alert">
-        <Icon name="alert" size={14} />
+    <div className="banner banner--warn pv-legacy pv-conflict" role="alert">
+      <Icon name="alert" />
+      <span className="banner__text">
         <b>{t('previewPanel.conflict', { platform: shortName(platform), field: what })}</b>
-      </div>
-      {fields.includes('title') && state.conflict !== null && (
-        <dl className="pv-sheet__cmp">
-          <dt>{t('previewPanel.mine')}</dt>
-          <dd>{state.pending.title ?? t('previewPanel.following')}</dd>
-          <dt>{t('previewPanel.theirs')}</dt>
-          <dd>{state.conflict.theirs.title}</dd>
-        </dl>
-      )}
-      <div className="pv-sheet__foot">
-        <button
-          type="button"
-          className="btn btn--small"
-          onClick={() => {
-            session.useTheirs();
-          }}
-        >
-          {t('previewPanel.useTheirs')}
-        </button>
-        <button
-          type="button"
-          className="btn btn--primary btn--small"
-          onClick={() => {
-            void session.keepMine();
-          }}
-        >
-          {t('previewPanel.keepMine')}
-        </button>
-      </div>
-    </Sheet>
+        {fields.includes('title') && state.conflict !== null && (
+          <span className="pv-conflict__cmp">
+            {`${t('previewPanel.mine')}：${state.pending.title ?? t('previewPanel.following')} · ${t('previewPanel.theirs')}：${state.conflict.theirs.title}`}
+          </span>
+        )}
+      </span>
+      <button
+        type="button"
+        className="btn btn--small"
+        onClick={() => {
+          session.useTheirs();
+        }}
+      >
+        {t('previewPanel.useTheirs')}
+      </button>
+      <button
+        type="button"
+        className="btn btn--primary btn--small"
+        onClick={() => {
+          void session.keepMine();
+        }}
+      >
+        {t('previewPanel.keepMine')}
+      </button>
+    </div>
   );
 }

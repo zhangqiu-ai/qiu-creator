@@ -23,7 +23,8 @@ export async function showSideTab(page: Page, name: string): Promise<void> {
   const side = editorSide(page);
   await expect(side).toBeVisible();
   const label = new RegExp(`^${name}`);
-  const tab = side.getByRole('tab', { name: label });
+  // Only the sidebar's own tabs (panels have tabs too, like 發布資料's AI 生成).
+  const tab = side.getByRole('tab', { name: label }).and(side.locator('.side__tab'));
   if (!(await tab.isVisible())) {
     await side.locator('.side__rail').getByRole('button', { name: label }).click();
   }

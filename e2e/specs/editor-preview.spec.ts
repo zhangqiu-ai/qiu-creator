@@ -13,11 +13,12 @@ import { test } from '../fixtures/desktop.js';
  * in the menu bar); collapsed it is a 44 px icon rail; resize 400–760,
  * double-click 520, remembered for the window; under a 560 px editor column
  * it is a drawer over the text.
- * Inside 預覽: three screens per platform — 發布編輯 (title, cover, image
- * order and tags edited in place), 刷到時 and 正文 (read-only) — by tabs,
- * swipes or ←／→. The body follows the unsaved draft; overrides are 「自訂」
- * until 改回跟隨原稿. Zoom sits right of the screen tabs (fit height by
- * default, ⌘0／⌘＋／⌘－ while in the stage), never over the phone.
+ * Inside 預覽: three screens per platform — 發布資料 (QC-138: title, 摘要,
+ * tags and cover as cards beside the phone), 刷到時 and 正文 (read-only, in
+ * the phone) — by tabs, swipes or ←／→. The body follows the unsaved draft;
+ * overrides are 「自訂」 until 跟隨原稿 again. Zoom sits right of the screen
+ * tabs (fit height by default, ⌘0／⌘＋／⌘－ while in the stage), never over
+ * the phone. 發布資料 itself is covered in publish-data.spec.ts.
  * Both AI providers are local fakes; nothing leaves the machine.
  * QC085_SHOTS=<dir> saves screenshots.
  */
@@ -48,8 +49,12 @@ const stage = (page: Page): Locator => split(page).locator('.pv-stage');
 /** The screen tabs by class: their name changes with the interface language. */
 const screens = (page: Page): Locator => split(page).locator('.pv-stage__screens');
 /** The screen in front (the others are inert). */
-const shown = (page: Page, name: 'publish' | 'feed' | 'body'): Locator =>
+const shown = (page: Page, name: 'feed' | 'body'): Locator =>
   split(page).locator(`.pv-page:not([inert]) [data-screen="${name}"]`);
+/** 發布資料 (QC-138): cards beside the phone, not a screen inside it. */
+const publishData = (page: Page): Locator => split(page).getByRole('region', { name: '發布資料' });
+const pdCard = (page: Page, name: string): Locator =>
+  publishData(page).getByRole('region', { name, exact: true });
 const aiPanel = (page: Page): Locator => pane(page).getByRole('complementary', { name: 'AI' });
 const content = (page: Page): Locator =>
   page.locator('.tab-pane:not([hidden]) .qc-md-editor__content');
@@ -157,7 +162,7 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
     const phoneBox = await rect(page, '.pv-phone');
     expect(zoomBox.left).toBeGreaterThan(screensBox.right);
     expect(zoomBox.bottom).toBeLessThanOrEqual(phoneBox.top);
-    await expect(screens(page).getByRole('tab')).toHaveText(['發布編輯', '刷到時', '正文']);
+    await expect(screens(page).getByRole('tab')).toHaveText(['發布資料', '刷到時', '正文']);
     await expect(screens(page).getByRole('tab', { name: '刷到時' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -191,20 +196,26 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
     await shot(page, '2-body-follow');
   });
 
-  await test.step('發布編輯：標題原位改成自訂，改回跟隨原稿', async () => {
-    await screens(page).getByRole('tab', { name: '發布編輯' }).click();
-    const publish = shown(page, 'publish');
+  await test.step('發布資料：標題原位改成自訂，再改回跟隨原稿', async () => {
+    await screens(page).getByRole('tab', { name: '發布資料' }).click();
+    const publish = pdCard(page, '標題');
     const title = publish.getByRole('textbox', { name: '標題' });
     await expect(title).toHaveValue(TITLE);
-    await expect(publish.getByText('跟隨原稿', { exact: true })).toBeVisible();
+    await expect(publish.getByRole('radio', { name: '跟隨原稿' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     await title.fill('十坪書房改剪輯室，半年後我後悔了嗎');
-    await expect(publish.getByText('自訂', { exact: true })).toBeVisible();
-    await expect(publish.getByText('17/20')).toBeVisible();
+    await expect(publish.getByRole('radio', { name: '自訂' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(publish.getByText('17 / 20')).toBeVisible();
     await expect
       .poll(async () => (await c.variants.get(work.id, 'xiaohongshu')).title_source)
       .toBe('override');
     await shot(page, '3-publish-own');
-    await publish.getByRole('button', { name: '改回跟隨原稿' }).first().click();
+    await publish.getByRole('radio', { name: '跟隨原稿' }).click();
     await expect(title).toHaveValue(TITLE);
     await expect
       .poll(async () => (await c.variants.get(work.id, 'xiaohongshu')).title_source)
@@ -213,20 +224,19 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
     expect((await c.works.get(work.id)).title).toBe(TITLE);
   });
 
-  await test.step('話題：新增與移除只改這個平台', async () => {
-    const publish = shown(page, 'publish');
-    await publish.getByRole('button', { name: '＋ 話題' }).click();
-    await publish.getByRole('textbox', { name: '新增話題' }).fill('剪輯室');
+  await test.step('標籤：新增與移除只改這個平台', async () => {
+    const publish = pdCard(page, '標籤');
+    await publish.getByRole('textbox', { name: '輸入標籤' }).fill('剪輯室');
     await page.keyboard.press('Enter');
     await expect
       .poll(async () => (await c.variants.get(work.id, 'xiaohongshu')).tags)
       .toEqual(['剪輯室']);
-    await publish.getByRole('button', { name: '移除話題 剪輯室' }).click();
+    await publish.getByRole('button', { name: '移除標籤 剪輯室' }).click();
     await expect.poll(async () => (await c.variants.get(work.id, 'xiaohongshu')).tags).toEqual([]);
     expect((await c.variants.get(work.id, 'douyin')).tags_source).toBe('work');
   });
 
-  await test.step('AI 標題在手機裡的底部面板；點一個即套用，可復原', async () => {
+  await test.step('AI 候選標題在標題卡裡；點一個即換上，跟隨原稿可改回', async () => {
     upstream.script(
       'anthropic',
       ok(
@@ -238,57 +248,60 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
         }),
       ),
     );
-    await shown(page, 'publish').getByRole('button', { name: 'AI 標題' }).click();
-    const sheet = split(page).getByRole('dialog', { name: 'AI 標題' });
-    await expect(sheet).toContainText('小紅書 · 上限 20 字');
-    const list = sheet.getByRole('listbox', { name: '標題候選' });
+    const card = pdCard(page, '標題');
+    await card.getByRole('button', { name: 'AI 候選標題' }).click();
+    const list = card.getByRole('listbox', { name: 'AI 候選 · 點一下換上' });
     await expect(list.getByRole('option')).toHaveCount(3);
-    await shot(page, '4-ai-title-sheet');
+    // Each says its length against 小紅書's 20.
+    await expect(list.getByRole('option', { name: /先處理光/ })).toContainText('11 字');
+    await shot(page, '4-ai-title-candidates');
     await list.getByRole('option', { name: /先處理光/ }).click();
-    await expect(sheet).toHaveCount(0);
-    const title = shown(page, 'publish').getByRole('textbox', { name: '標題' });
+    const title = card.getByRole('textbox', { name: '標題' });
     await expect(title).toHaveValue('書房變剪輯室：先處理光');
     await expect
       .poll(async () => (await c.variants.get(work.id, 'xiaohongshu')).title)
       .toBe('書房變剪輯室：先處理光');
-    // 復原 sits above the phone, never over it.
-    expect(
-      await page.evaluate<boolean>(
-        "(() => { const q = (s) => document.querySelector('.tab-pane:not([hidden]) ' + s); const a = q('.pv-undo').getBoundingClientRect(); const b = q('.pv-phone').getBoundingClientRect(); return a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom; })()",
-      ),
-    ).toBe(true);
-    await split(page).getByRole('button', { name: '復原' }).click();
+    // The used one leaves the list; 跟隨原稿 puts the work's title back.
+    await expect(list.getByRole('option')).toHaveCount(2);
+    // 方向小標籤 redo only the candidates; the title stays.
+    upstream.script(
+      'anthropic',
+      ok('anthropic', JSON.stringify({ xiaohongshu: { titles: ['書房該不該改成剪輯室？'] } })),
+    );
+    await card.getByRole('button', { name: '提問式' }).click();
+    await expect(list.getByRole('option')).toHaveText([/書房該不該改成剪輯室？/]);
+    await expect(title).toHaveValue('書房變剪輯室：先處理光');
+    await card.getByRole('radio', { name: '跟隨原稿' }).click();
     await expect(title).toHaveValue(TITLE);
     await expect
       .poll(async () => (await c.variants.get(work.id, 'xiaohongshu')).title_source)
       .toBe('work');
   });
 
-  await test.step('選封面：從圖片選，設為封面只改這個平台', async () => {
-    await shown(page, 'publish').getByRole('button', { name: '選封面' }).click();
-    const sheet = split(page).getByRole('dialog', { name: '選封面' });
-    await expect(sheet).toContainText('3:4');
-    await sheet.getByRole('group', { name: '從圖片選' }).getByRole('button').nth(1).click();
-    await shot(page, '5-cover-sheet');
-    await sheet.getByRole('button', { name: '設為封面' }).click();
+  await test.step('封面：從正文圖片選，只改這個平台', async () => {
+    const card = pdCard(page, '封面');
+    await expect(card).toContainText('3:4');
+    await card.getByRole('tab', { name: '正文圖片' }).click();
+    await card.getByRole('group', { name: '正文圖片' }).getByRole('button').nth(1).click();
+    await shot(page, '5-cover-card');
     await expect
       .poll(async () => (await c.variants.get(work.id, 'xiaohongshu')).cover_source)
       .toBe('override');
     expect((await c.variants.get(work.id, 'wechat_mp')).cover_source).toBe('work');
   });
 
-  await test.step('刷到時點標題：回到發布編輯並聚焦標題', async () => {
+  await test.step('刷到時點標題：回到發布資料並聚焦標題', async () => {
     await screens(page).getByRole('tab', { name: '刷到時' }).click();
     await shown(page, 'feed').getByRole('button', { name: '編輯標題' }).click();
-    await expect(screens(page).getByRole('tab', { name: '發布編輯' })).toHaveAttribute(
+    await expect(screens(page).getByRole('tab', { name: '發布資料' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
-    await expect(shown(page, 'publish').getByRole('textbox', { name: '標題' })).toBeFocused();
+    await expect(pdCard(page, '標題').getByRole('textbox', { name: '標題' })).toBeFocused();
   });
 
   await test.step('←／→ 與兩指左右滑切換畫面', async () => {
-    await screens(page).getByRole('tab', { name: '發布編輯' }).focus();
+    await screens(page).getByRole('tab', { name: '發布資料' }).focus();
     await page.keyboard.press('ArrowRight');
     await expect(screens(page).getByRole('tab', { name: '刷到時' })).toHaveAttribute(
       'aria-selected',
@@ -446,15 +459,17 @@ test('側邊欄：超出正文上限的橘點、另一處改了標題（409）�
     await page.keyboard.press('Alt+Meta+0');
   });
 
-  await test.step('409：另一處改了標題，在手機裡選保留我的', async () => {
-    await screens(page).getByRole('tab', { name: '發布編輯' }).click();
-    const title = shown(page, 'publish').getByRole('textbox', { name: '標題' });
+  await test.step('409：另一處改了標題，在預覽上方選保留我的', async () => {
+    await screens(page).getByRole('tab', { name: '發布資料' }).click();
+    const title = pdCard(page, '標題').getByRole('textbox', { name: '標題' });
     await title.fill('我的小紅書標題');
     await expect.poll(async () => (await c.variants.get(work.id, 'xiaohongshu')).revision).toBe(1);
     // Another device writes revision 2 while my next title is still waiting to be saved.
     await title.fill('我的小紅書標題 2');
     await c.variants.patch(work.id, 'xiaohongshu', { base_revision: 1, title: '別處的標題' });
-    const sheet = split(page).getByRole('dialog', { name: /另一處改了小紅書的標題/ });
+    const sheet = split(page)
+      .getByRole('alert')
+      .filter({ hasText: /另一處改了小紅書的標題/ });
     await expect(sheet).toBeVisible();
     await expect(sheet).toContainText('別處的標題');
     await shot(page, '9-conflict');
@@ -531,7 +546,7 @@ test('側邊欄：超出正文上限的橘點、另一處改了標題（409）�
       await expect(side(page).locator('.side__tab')).toHaveText(
         lang === 'en' ? ['Preview', 'AI', 'History', 'Assets'] : ['预览', 'AI', '历史', '素材'],
       );
-      for (const tab of lang === 'en' ? ['Publish', 'Post'] : ['发布编辑', '正文']) {
+      for (const tab of lang === 'en' ? ['Publish info', 'Post'] : ['发布资料', '正文']) {
         await screens(page).getByRole('tab', { name: tab }).click();
         await shot(page, `side-${lang}-${tab === 'Post' || tab === '正文' ? 'body' : 'publish'}`);
       }
