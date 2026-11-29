@@ -201,7 +201,8 @@ test('發布資料：卡片、AI 從正文提取與撤銷、手改不覆蓋、�
       // The suggestions for the skipped tags.
       json({ wechat_mp: { tags: [['公众号运营', '时间管理', '个人效率']] } }),
     );
-    await split(page).getByRole('button', { name: 'AI 從正文提取' }).click();
+    // ⌥⌘E does the same while 發布資料 is shown.
+    await page.keyboard.press('Meta+Alt+KeyE');
     const note = panel(page).getByRole('status').filter({ hasText: '剛剛 AI 填入' });
     await expect(note).toContainText('標籤沒動，因為你改過');
     await expect(card(page, '標籤').getByText('你改過 · 未覆蓋')).toBeVisible();
@@ -258,6 +259,17 @@ test('發布資料：卡片、AI 從正文提取與撤銷、手改不覆蓋、�
       .poll(async () => JSON.stringify((await c.variants.get(work.id, 'wechat_mp')).cover))
       .not.toBe(JSON.stringify(before));
     await shot(page, '09-crop');
+    // The same picture for the other platforms, re-cut to each one's ratio around this crop.
+    await cover.getByRole('button', { name: '套用到其他平台' }).click();
+    const sheet = page.getByRole('dialog', { name: '套用封面到其他平台' });
+    await expect(sheet.getByRole('checkbox')).toHaveCount(3);
+    await expect(sheet.locator('.pd-apply__frame')).toHaveCount(3);
+    await shot(page, '09b-apply-cover');
+    await sheet.getByRole('button', { name: '套用到 3 個平台' }).click();
+    await expect(sheet.getByRole('list', { name: '套用結果' })).toContainText('已調整後套用');
+    const douyin = (await c.variants.get(work.id, 'douyin')).cover;
+    expect(douyin).toMatchObject({ crop: expect.any(Object) });
+    await sheet.getByRole('button', { name: '關閉' }).click();
     // Picking another body picture puts it in, centred.
     await cover.getByRole('tab', { name: '正文圖片' }).click();
     await cover.getByRole('button', { name: '第 1 張' }).click();

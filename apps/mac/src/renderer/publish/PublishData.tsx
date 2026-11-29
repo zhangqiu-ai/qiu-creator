@@ -1031,7 +1031,20 @@ export function ExtractTools({
   const run = useStore(extract);
   const [ask, setAsk] = useState(false);
   const [dontAsk, setDontAsk] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   const running = run.phase === 'running' && run.platform === platform;
+  // ⌥⌘E while 發布資料 is shown (this button exists only then).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || !e.metaKey || !e.altKey || e.code !== 'KeyE') return;
+      e.preventDefault();
+      button.current?.click();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
   const go = () => {
     void extract.start(platform, model);
   };
@@ -1051,10 +1064,12 @@ export function ExtractTools({
   return (
     <>
       <button
+        ref={button}
         type="button"
         className="btn btn--primary btn--small pd-extract"
         disabled={disabled || run.block !== null || run.phase === 'running'}
-        title={t('publish.extractHint')}
+        title={`${t('publish.extractHint')} · ⌥⌘E`}
+        aria-keyshortcuts="Alt+Meta+E"
         onClick={() => {
           if (introSeen()) go();
           else {

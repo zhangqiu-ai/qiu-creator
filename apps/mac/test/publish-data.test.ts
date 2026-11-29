@@ -1,0 +1,297 @@
+import { AI_NOTICE_VERSION, type VariantOverrideRevision } from '@qiu-creator/contracts';
+import { afterEach, describe, expect, it } from 'vitest';
+import { fail, FakeAiServer, ok } from '../../../services/mac-server/test/fake-ai.js';
+import { pngBytes } from '../../../services/mac-server/test/fixtures.js';
+import { startTestServer, type TestServer } from '../../../services/mac-server/test/helpers.js';
+import { AiProviders } from '../src/renderer/ai-session.js';
+import { ExtractSession } from '../src/renderer/publish/extract-session.js';
+import {
+  aiWriteOf,
+  applyRows,
+  completionOf,
+  frequentTags,
+  moveCrop,
+  overOf,
+  resizeCrop,
+  type PublishValues,
+} from '../src/renderer/publish/publish-model.js';
+
+/**
+ * QC-138 發布資料: completeness, the AI write a field's 撤銷 goes back from,
+ * 套用到其他平台's rows, the crop helpers, and 「AI 從正文提取」 with 撤銷,
+ * 重做 and 全部撤銷 against a real service. The AI is a local fake; nothing
+ * leaves the machine; CREATORHUB_HOME is temporary.
+ */
+
+const values = (over: Partial<PublishValues> = {}): PublishValues => ({
+  title: '京都秋天',
+  summary: null,
+  tags: [],
+  cover: null,
+  shown: null,
+  coverUrl: null,
+  ...over,
+});
+
+describe('發布資料的完成度 (QC-138)', () => {
+  it('counts the platform’s own fields; over a limit still counts as filled', () => {
+    expect(completionOf('xiaohongshu', values())).toEqual({
+      filled: 1,
+      total: 3,
+      missing: ['tags', 'cover'],
+      over: false,
+    });
+    const full = values({
+      summary: '摘要',
+      tags: ['京都'],
+      coverUrl: 'qc-asset://thumbnail/a',
+      title: '標'.repeat(70),
+    });
+    expect(completionOf('wechat_mp', full)).toMatchObject({ filled: 4, total: 4, over: true });
+    expect(overOf('wechat_mp', full)).toEqual({ title: true });
+    expect(overOf('douyin', values({ tags: ['a', 'b', 'c', 'd', 'e', 'f'] }))).toEqual({
+      tags: true,
+    });
+    // A blank 摘要 is not filled.
+    expect(completionOf('douyin', values({ summary: '  ' })).missing).toContain('summary');
+  });
+});
+
+describe('撤銷 finds the AI write of a field (QC-138)', () => {
+  const rev = (
+    revision: number,
+    source: VariantOverrideRevision['source'],
+    title: string | null,
+    summary: string | null,
+  ): VariantOverrideRevision => ({
+    platform: 'wechat_mp',
+    revision,
+    source,
+    ai_job_id: null,
+    overrides: {
+      title,
+      cover: null,
+      images: null,
+      hidden_images: [],
+      tags: null,
+      body: null,
+      layout_theme: null,
+      summary,
+      field_marks: {},
+    },
+    legacy: null,
+    created_at: '2026-11-29T00:00:00.000Z',
+  });
+
+  it('is the newest revision that changed it, if AI made it', () => {
+    // Newest first: r3 AI wrote the summary, r2 AI wrote the title, r1 the person typed a title.
+    const history = [
+      rev(3, 'ai', 'AI 標題', 'AI 摘要'),
+      rev(2, 'ai', 'AI 標題', null),
+      rev(1, 'override', '我的標題', null),
+    ];
+    expect(aiWriteOf(history, 'summary')).toBe(3);
+    expect(aiWriteOf(history, 'title')).toBe(2);
+    // Someone changed it after the AI did: nothing to undo.
+    expect(aiWriteOf([rev(4, 'override', '又改了', 'AI 摘要'), ...history], 'title')).toBeNull();
+    expect(aiWriteOf([rev(1, 'override', '我的', null)], 'title')).toBeNull();
+  });
+});
+
+describe('套用到其他平台的預覽 (QC-138)', () => {
+  const source = {
+    title: '一人写作的周末流程：从选题到发布全记录',
+    summary: '把周末写作拆成三段。',
+    tags: ['写作', '公众号运营', '时间管理', '个人效率', '周末计划', '内容创作'],
+    cover: { asset_id: 'a'.repeat(26), crop: { x: 0, y: 0, w: 0.3, h: 1 } },
+    coverSize: { width: 1600, height: 900 },
+  };
+  it('ticks what fits, leaves out what does not, and points out the person’s own fields', () => {
+    const rows = applyRows('title', source, [
+      { platform: 'xiaohongshu', marks: { title: 'user' } },
+      { platform: 'wechat_channels', marks: {} },
+    ]);
+    expect(rows.map((r) => [r.platform, r.checked, r.outcome.reason, r.replacesUser])).toEqual([
+      ['xiaohongshu', true, null, true],
+      ['wechat_channels', false, 'title_too_long', false],
+    ]);
+    const tags = applyRows('tags', source, [{ platform: 'douyin', marks: {} }]);
+    expect(tags[0]).toMatchObject({
+      checked: true,
+      value: source.tags.slice(0, 5),
+      outcome: { result: 'adjusted', reason: 'tags_trimmed' },
+    });
+    expect(applyRows('summary', source, [{ platform: 'xiaohongshu', marks: {} }])[0]).toMatchObject(
+      { checked: false, outcome: { reason: 'no_summary' } },
+    );
+  });
+
+  it('re-crops a cover around the source crop and says when it hits an edge', () => {
+    const [xhs] = applyRows('cover', source, [{ platform: 'xiaohongshu', marks: {} }]);
+    // 3:4 around a box at the left edge: it cannot stay centred there.
+    expect(xhs?.outcome.reason).toBe('cover_recropped');
+    expect(xhs?.edge).toBe(true);
+    const centred = { ...source, cover: { asset_id: 'a'.repeat(26) } };
+    const [mp] = applyRows('cover', centred, [{ platform: 'wechat_mp', marks: {} }]);
+    expect(mp?.edge).toBe(false);
+    expect(mp?.value).toHaveProperty('crop');
+    expect(mp?.value).toHaveProperty('crop_square');
+  });
+});
+
+describe('項目常用與裁切框 (QC-138)', () => {
+  it('lists the project’s tags by use, without the work’s own or chosen ones', () => {
+    const works = [
+      { id: 'self', tags: ['京都'] },
+      { id: 'a', tags: ['京都', '紅葉'] },
+      { id: 'b', tags: ['紅葉', '散步'] },
+      { id: 'c', tags: ['散步', '紅葉'] },
+    ];
+    expect(frequentTags(works, ['散步'], 'self')).toEqual(['紅葉', '京都']);
+  });
+
+  it('moves and resizes a crop inside the picture, keeping its ratio', () => {
+    const crop = { x: 0.6, y: 0.1, w: 0.3, h: 0.5 };
+    expect(moveCrop(crop, 0.5, -0.5)).toEqual({ x: 0.7, y: 0, w: 0.3, h: 0.5 });
+    // A 1600 × 900 picture, a 3:4 box: h = w × (16 / 9) / 0.75.
+    const r = resizeCrop(
+      { x: 0, y: 0, w: 0.2, h: 0.4741 },
+      0.1,
+      { width: 1600, height: 900 },
+      0.75,
+    );
+    expect(r.w).toBeCloseTo(0.3, 4);
+    expect(r.h).toBeCloseTo((0.3 * (16 / 9)) / 0.75, 3);
+    // Never past the picture's bottom.
+    expect(resizeCrop(r, 1, { width: 1600, height: 900 }, 0.75).h).toBeLessThanOrEqual(1);
+  });
+});
+
+// ---- 「AI 從正文提取」 against a real service -------------------------------------------
+
+const servers: TestServer[] = [];
+const fakes: FakeAiServer[] = [];
+const sessions: ExtractSession[] = [];
+afterEach(async () => {
+  for (const x of sessions.splice(0)) x.dispose();
+  for (const s of servers.splice(0)) await s.close();
+  for (const f of fakes.splice(0)) await f.stop();
+});
+
+const json = (value: unknown) => ok('openai', JSON.stringify(value), 'gpt-5.5');
+
+async function start() {
+  const fake = new FakeAiServer();
+  await fake.start();
+  fakes.push(fake);
+  const s = await startTestServer({
+    ai: { baseUrls: fake.baseUrls(), retryBaseMs: 10, pollMs: 10, timeoutMs: 2000 },
+  });
+  servers.push(s);
+  await s.client.ai.setKey('openai', 'sk-proj-fake-publish-0123456789');
+  await s.client.ai.consent('openai', AI_NOTICE_VERSION);
+  const work = await s.client.works.create({
+    title: '京都秋天',
+    markdown: '# 京都秋天\n\n紅葉提早。\n',
+  });
+  const big = (
+    await s.client.assets.upload({ filename: 'b.png', data: await pngBytes(1200, 800, '#00aa00') })
+  ).asset;
+  const src = (await s.client.works.attachMedia(work.id, big.id)).src;
+  const fresh = await s.client.works.get(work.id);
+  await s.client.works.patch(work.id, {
+    base_revision: fresh.current_revision_id,
+    markdown: `# 京都秋天\n\n紅葉提早。\n\n![](${src})\n`,
+  });
+  const extract = new ExtractSession(s.client, work.id, new AiProviders(s.client), 10);
+  sessions.push(extract);
+  /** Run the queued job, then tell the session (as the SSE event would). */
+  const run = async () => {
+    await s.ai.drain();
+    const id = extract.snapshot.jobId;
+    if (id !== null) await extract.jobChanged(id);
+  };
+  const view = () => s.client.variants.get(work.id, 'wechat_mp');
+  return { s, fake, work, extract, run, view };
+}
+
+describe('ExtractSession (QC-138)', () => {
+  it('fills every field, then 撤銷 one, 重做 it, and 全部撤銷', async () => {
+    const { fake, extract, run, view } = await start();
+    fake.script(
+      'openai',
+      json({ title: '京都紅葉提早了' }),
+      json({ summary: '今年京都的紅葉比往年早一週。' }),
+      json({ tags: ['京都', '紅葉'] }),
+    );
+    await extract.load();
+    expect(extract.snapshot.block).toBeNull();
+    await extract.start('wechat_mp', null);
+    expect(extract.snapshot.fields.map((f) => [f.field, f.status])).toEqual([
+      ['title', 'pending'],
+      ['summary', 'pending'],
+      ['tags', 'pending'],
+      ['cover', 'pending'],
+    ]);
+    await run();
+    expect(extract.snapshot.phase).toBe('done');
+    expect(extract.snapshot.fields.every((f) => f.status === 'written')).toBe(true);
+    expect(extract.snapshot.beforeRevision).toBe(0);
+    expect((await view()).field_marks).toEqual({
+      title: 'ai',
+      summary: 'ai',
+      tags: 'ai',
+      cover: 'ai',
+    });
+
+    expect(await extract.undoField('wechat_mp', 'summary', (await view()).revision)).toBe('done');
+    expect((await view()).summary).toBeNull();
+    expect(extract.snapshot.undone.wechat_mp?.summary).toBeTypeOf('number');
+    expect(await extract.redoField('wechat_mp', 'summary', (await view()).revision)).toBe('done');
+    expect((await view()).summary).toBe('今年京都的紅葉比往年早一週。');
+    expect(extract.snapshot.undone.wechat_mp?.summary).toBeUndefined();
+
+    // A stale base is never written over.
+    expect(await extract.undoAll('wechat_mp', 1)).toBe('conflict');
+    expect(await extract.undoAll('wechat_mp', (await view()).revision)).toBe('done');
+    const after = await view();
+    expect(after.field_marks).toEqual({});
+    expect(after.title_source).toBe('work');
+    expect(after.summary).toBeNull();
+  });
+
+  it('leaves a field the person changed alone, and a failed one can be tried again', async () => {
+    const { s, work, fake, extract, run, view } = await start();
+    await s.client.variants.patch(work.id, 'wechat_mp', { base_revision: 0, tags: ['我的'] });
+    fake.script('openai', json({ title: '京都紅葉提早了' }), fail('openai', 400, 'bad'));
+    await extract.start('wechat_mp', null);
+    await run();
+    const status = Object.fromEntries(extract.snapshot.fields.map((f) => [f.field, f.status]));
+    expect(status).toEqual({
+      title: 'written',
+      summary: 'failed',
+      tags: 'skipped',
+      cover: 'written',
+    });
+    expect(extract.snapshot.fields.find((f) => f.field === 'tags')?.reason).toBe('user_edited');
+    expect((await view()).tags).toEqual(['我的']);
+
+    fake.script('openai', json({ summary: '今年京都的紅葉比往年早一週。' }));
+    await extract.start('wechat_mp', null, ['summary']);
+    await run();
+    expect(extract.snapshot.fields).toMatchObject([{ field: 'summary', status: 'written' }]);
+    expect((await view()).field_marks).toMatchObject({ title: 'ai', summary: 'ai', tags: 'user' });
+    // A history lookup finds what to undo when the run on screen is another one.
+    expect(await extract.undoField('wechat_mp', 'title', (await view()).revision)).toBe('done');
+    expect((await view()).title_source).toBe('work');
+  });
+
+  it('says why nothing can be extracted without an AI service', async () => {
+    const { s, work } = await start();
+    await s.client.ai.deleteKey('openai');
+    const extract = new ExtractSession(s.client, work.id, new AiProviders(s.client), 10);
+    sessions.push(extract);
+    await extract.load();
+    expect(extract.snapshot.block).toBe('key');
+  });
+});
