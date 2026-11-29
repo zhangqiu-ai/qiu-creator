@@ -22,6 +22,7 @@ import {
   type RewriteRequest,
   type RewriteResult,
   type SuggestionField,
+  type TitleDirection,
   type VariantWarning,
   type WorkDetail,
 } from '@qiu-creator/contracts';
@@ -95,6 +96,13 @@ const MAX_PROMPT_CHARS = 500_000;
 function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(n)));
 }
+
+/** What each title lean asks the AI for (QC-138 標題卡). */
+const TITLE_DIRECTIONS: Readonly<Record<TitleDirection, string>> = {
+  casual: '更口語，像跟朋友說話，不用書面腔',
+  numbers: '帶具體數字（數量、時間、金額、排名等），數字要出自原文，不要編造',
+  question: '用提問的方式，讓讀者想點進來找答案',
+};
 
 function limitLine(platform: Platform, fields: readonly SuggestionField[]): string {
   const l = PLATFORM_LIMITS[platform];
@@ -252,6 +260,9 @@ export class TextAiService {
       '請為下列平台各寫候選：',
       ...platforms.map((p) => limitLine(p, fields)),
       `每個欄位給 ${String(req.count)} 個不同的候選；標籤欄位的每個候選是一組標籤。`,
+      ...(req.direction === undefined || !fields.includes('title')
+        ? []
+        : [`標題方向：${TITLE_DIRECTIONS[req.direction]}`]),
       ...(extra === null ? [] : [`補充要求：${extra}`]),
       '',
       `作品標題：${work.title}`,
@@ -266,6 +277,7 @@ export class TextAiService {
       platforms,
       fields: [...fields],
       count: req.count,
+      ...(req.direction === undefined ? {} : { direction: req.direction }),
       variant_revisions: Object.fromEntries(platforms.map((p) => [p, existing.get(p) ?? null])),
       language,
       language_source: languageSource,
