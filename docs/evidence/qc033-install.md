@@ -415,3 +415,20 @@ exit 0。升級前備份 id：**`20261121T154449342Z-manual`**。
 - 偏好檔 `preferences.json`：升級前、冒煙測試後 sha256 相同（`fa0f2835…d055`）。
 - 使用者 App 行程（pid 28937，11-27 15:41 啟動）一直開著，未開關、未結束，仍是舊版介面；除備份外未動 `~/CreatorHub` 內容，未刪任何使用者資料，未碰金鑰與 Keychain，未發 AI 請求，未建立真權杖。
 - NOT_VERIFIED：使用者自己的 App 重開成新版後連到正式服務（真實資料上的看大圖、原地改名）、真實 Agent 連線下「只寫入」的狀態標示。
+
+## 升級到 e45eea9（2026-11-28，QC-121～124、QC-127～130，AI 直接寫入正文、新依賴 UI SDK，無新遷移）：成功
+
+- 建置：乾淨 worktree，commit `e45eea96a529b7ed51ba4d8f7885caf1115aaeaa`（無 `-dirty`），`@ui-sdk/*` 依 lockfile 安裝，ad-hoc 簽名（沒有 Developer ID、未公證），`codesign --verify --deep --strict` 通過（建置產物與安裝後的 `/Applications/qiu-creator.app`）。
+- 遷移：`c3cceee..e45eea9` 的 `db/migrations.ts` 沒有差異，schema 仍是 0024。
+- 打包版冒煙測試（升級前，16:53–16:55）：e2e desktop fixture（`CREATORHUB_E2E_APP` 指向本次建置的 App，背景模式，臨時 `CREATORHUB_HOME`、profile、服務與埠，持 `qc-e2e.lock`）跑 `background-run`、`overlay-layers`、`library-actions`、`ui-sdk`、`ai-image-editor`、`project-groups`，12 passed／0 failed／1 skipped／13 total（跳過的是只在動效模式跑的錄影）。結束時一分鐘負載 20.45，沒有失敗或重試。fixture 的服務是 worktree 原始碼（同一 commit），不是打包的服務產物。
+- 對話框藍線：看過 `overlay-layers` 的兩張截圖（作品庫與編輯頁的項目設定對話框），側欄與編輯側欄的拖曳把手沒有藍線；對話框內描述欄的藍框是輸入焦點。
+- 升級前（16:52）：7420 只有 launchd 服務（pid 83646），7431 無監聽；`/health` 為 c3cceee；schema 最新 0024。
+- 乾跑後 `upgrade --yes`（16:56:00–16:56:19）exit 0；installer 先做備份並確認完整性，通過後才停服務：`20261129T005600681Z-manual`（ok；備份檔 schema 0024，另跑 `integrity_check` ok）。
+- 升級後：`/health` commit e45eea9、built_at `2026-11-29T00:52:57.643Z`；launchd running（pid 32336）；schema 最新仍是 `0024|project_groups`；`integrity_check` ok；`server.prev`（c3cceee）與 `app.prev` 在；日誌 level-50、level-60 為 0 筆、err.log 0 位元組。
+- 既有資料：升級前一刻、升級後、安裝後冒煙測試後三次的筆數與內容雜湊完全相同。作品 15（未刪除 9）、項目 6、分組 1、作品與項目關聯 10、修訂 154、素材 33、作品與素材關聯 36、平台版本 10、提案 0、`library/` 檔案 235。只計筆數與雜湊，沒有印出內容。
+- 權杖（只計數，未讀權杖或雜湊）：未撤銷的 Agent 權杖 2 個，都有 `write`，而且舊的「直接修改正文」開關本來就開著，所以 QC-123 沒有改變它們能做的事。
+- 真實安裝的 CLI：`creatorhub --help` exit 0；`printf '' | creatorhub mcp`（假權杖）exit 0，stdout、stderr 皆 0 位元組。
+- 安裝後 App 啟動：同一 fixture 指向 `/Applications/qiu-creator.app`（臨時資料），同六個 spec，12 passed／0 failed／1 skipped／13 total；之後 `/health` 與 err.log 不變。
+- 偏好檔 `preferences.json`：升級前、冒煙測試後 sha256 相同（`68570543…6a0e`）。
+- 使用者 App 行程（pid 62115，11-28 05:46 啟動）一直開著，未開關、未結束，仍是舊版介面；除備份外未動 `~/CreatorHub` 內容，未刪任何使用者資料，未碰金鑰與 Keychain，未發 AI 請求，未建立真權杖。
+- NOT_VERIFIED：使用者自己的 App 重開成新版後連到正式服務（真實作品庫載入、真實資料上的對話框）、舊版 App 搭配新服務的行為、真實 AI 服務的直接寫入、真實安裝上帶權杖的 MCP 寫入。
