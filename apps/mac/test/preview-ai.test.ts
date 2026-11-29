@@ -248,6 +248,20 @@ describe('發布資料的標題候選 (QC-076, QC-138)', () => {
       false,
       false,
     ]);
+    // A direction (提問式) redoes only the candidates, and says so in the prompt.
+    provider.replies.push(JSON.stringify({ douyin: { titles: ['書房該不該改成剪輯室？'] } }));
+    await titles.generate('douyin', ['title'], null, 'question');
+    await until(
+      () => titles.snapshot.titles.some((c) => c.text === '書房該不該改成剪輯室？'),
+      'question candidates',
+    );
+    expect(provider.prompts[1]).toContain('標題方向');
+    expect(provider.prompts[0]).not.toContain('標題方向');
+    provider.replies.push(
+      JSON.stringify({ douyin: { titles: ['書房改剪輯室半年：光比設備重要', '剪輯室改造復盤'] } }),
+    );
+    await titles.generate('douyin', ['title'], null);
+    await until(() => titles.snapshot.titles.length === 2, 'candidates again');
     // A used candidate leaves the list; another platform starts with none.
     titles.used('title', '剪輯室改造復盤');
     expect(titles.snapshot.titles.map((c) => c.text)).toEqual(['書房改剪輯室半年：光比設備重要']);

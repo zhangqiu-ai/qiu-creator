@@ -6,6 +6,7 @@ import {
   type AiModelChoice,
   type Platform,
   type SuggestionField,
+  type TitleDirection,
 } from '@qiu-creator/contracts';
 import { interfaceLanguage } from '../ai-library.js';
 import { blockOf, JobWatch, messageOf, type AiBlock, type AiProviders } from '../ai-session.js';
@@ -108,11 +109,15 @@ export class SuggestSession {
     this.set({ ...INITIAL, platform });
   }
 
-  /** Ask for `fields` of `platform` (換一批 for titles, 建議 for a 摘要 or tags). */
+  /**
+   * Ask for `fields` of `platform` (換一批 for titles, 建議 for a 摘要 or tags);
+   * `direction` steers the titles (更口語, 帶數字, 提問式).
+   */
   async generate(
     platform: Platform,
     fields: SuggestionField[],
     model: AiModelChoice | null,
+    direction?: TitleDirection,
   ): Promise<void> {
     this.show(platform);
     const asking = fields.filter((f) => !this.state.loading.includes(f));
@@ -149,6 +154,7 @@ export class SuggestSession {
         platforms: [platform],
         fields: asking,
         count: SUGGEST_COUNT,
+        ...(direction === undefined ? {} : { direction }),
       });
       if (this.state.platform !== platform) return;
       const watch = new JobWatch(

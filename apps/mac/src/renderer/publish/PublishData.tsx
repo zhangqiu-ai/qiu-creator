@@ -7,6 +7,7 @@ import {
   type Platform,
   type PublishField,
   type SuggestionField,
+  type TitleDirection,
   type WorkDetail,
 } from '@qiu-creator/contracts';
 import type { MessageKey } from '@qiu-creator/i18n';
@@ -585,6 +586,13 @@ function RetryButton({ field, props }: { field: PublishField; props: PublishData
   );
 }
 
+/** 方向小標籤: redo the candidates more casual, with numbers, or as a question. */
+const DIRECTIONS: readonly (readonly [TitleDirection, MessageKey])[] = [
+  ['casual', 'publish.dirCasual'],
+  ['numbers', 'publish.dirNumbers'],
+  ['question', 'publish.dirQuestion'],
+];
+
 /** The title lists keep nothing chosen: a title is used the moment it is picked. */
 const NOTHING_CHOSEN: string | null = null;
 
@@ -712,15 +720,31 @@ function TitleCard(
         </div>
       )}
       <div className="pd-card__acts">
+        {list.length > 0 &&
+          DIRECTIONS.map(([direction, label]) => (
+            // Only the candidates are redone, in that direction; the title stays.
+            <button
+              key={direction}
+              type="button"
+              className="pd-dir"
+              disabled={aiOff || loading}
+              onClick={() => {
+                void suggest.generate(platform, ['title'], model, direction);
+              }}
+            >
+              <Icon name="retry" size={12} />
+              {t(label)}
+            </button>
+          ))}
         <button
           type="button"
-          className="btn btn--ghost btn--small"
+          className={list.length > 0 ? 'pd-dir' : 'btn btn--ghost btn--small'}
           disabled={aiOff || loading}
           onClick={() => {
             void suggest.generate(platform, ['title'], model);
           }}
         >
-          <Icon name={list.length > 0 ? 'retry' : 'spark'} size={13} />
+          <Icon name={list.length > 0 ? 'retry' : 'spark'} size={list.length > 0 ? 12 : 13} />
           {list.length > 0 ? t('publish.moreTitles') : t('publish.suggestTitles')}
         </button>
         <span className="pd-card__grow" />

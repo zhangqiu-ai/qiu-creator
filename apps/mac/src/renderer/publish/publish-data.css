@@ -314,6 +314,29 @@
   color: var(--qc-ink3);
 }
 
+/* 方向小標籤 under the candidates: they only redo the candidates. */
+.pd-card__acts {
+  flex-wrap: wrap;
+}
+.pd-dir {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--qc-line);
+  border-radius: var(--qc-radius-pill);
+  background: var(--qc-surface);
+  color: var(--qc-ink2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pd-dir:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* A faint suggestion for a field the person changed. */
 .pd-suggest {
   display: flex;

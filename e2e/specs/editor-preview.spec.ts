@@ -263,6 +263,14 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
       .toBe('書房變剪輯室：先處理光');
     // The used one leaves the list; 跟隨原稿 puts the work's title back.
     await expect(list.getByRole('option')).toHaveCount(2);
+    // 方向小標籤 redo only the candidates; the title stays.
+    upstream.script(
+      'anthropic',
+      ok('anthropic', JSON.stringify({ xiaohongshu: { titles: ['書房該不該改成剪輯室？'] } })),
+    );
+    await card.getByRole('button', { name: '提問式' }).click();
+    await expect(list.getByRole('option')).toHaveText([/書房該不該改成剪輯室？/]);
+    await expect(title).toHaveValue('書房變剪輯室：先處理光');
     await card.getByRole('radio', { name: '跟隨原稿' }).click();
     await expect(title).toHaveValue(TITLE);
     await expect
