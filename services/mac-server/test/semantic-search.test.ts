@@ -271,12 +271,63 @@ describe('semantic model download (QC-143)', () => {
     expect(model.map((r) => r.range)).toEqual([undefined, 'bytes=8192-']);
   });
 
-  it('a wrong checksum fails, removes the file, and can be downloaded again', async () => {
-    const { s } = await start({}, { corrupt: true });
+  it('a wrong checksum fails, removes every bad file, and one more download succeeds', async () => {
+    // The server reads `corrupt` per request: every file is wrong, then all are right.
+    const server = { corrupt: true };
+    const { s, manifest, requests } = await start({}, server);
     await s.client.assets.semanticModel.download();
     const failed = await until(s, (st) => st.state === 'failed');
     expect(failed.error?.code).toBe('checksum_mismatch');
-    expect(failed.bytes_done).toBeLessThan(failed.bytes_total);
+    // Every file that did not match is named, and none of them is kept.
+    for (const f of manifest.files) expect(failed.error?.message).toContain(f.name);
+    expect(failed.bytes_done).toBe(0);
+    const dir = failed.model.directory;
+    for (const f of manifest.files) {
+      expect(fs.existsSync(path.join(dir, f.name))).toBe(false);
+      expect(fs.existsSync(path.join(dir, `${f.name}.part`))).toBe(false);
+    }
+    server.corrupt = false;
+    const before = requests.length;
+    await s.client.assets.semanticModel.download();
+    const done = await until(s, (st) => st.state === 'ready' || st.state === 'failed');
+    expect(done).toMatchObject({ state: 'ready', error: null });
+    // Every file was fetched again, from the start.
+    expect(
+      requests
+        .slice(before)
+        .map((r) => [r.url, r.range])
+        .sort(),
+    ).toEqual(manifest.files.map((f) => [f.name, undefined]).sort());
+  });
+
+  it('a finished file whose size is wrong is fetched again, not trusted', async () => {
+    // A home that outlives the first server (a restart).
+    const home = makeTempHome();
+    dirs.push(home);
+    const { s, manifest, requests } = await start({ home });
+    await ready(s);
+    const dir = (await s.client.assets.semanticModel.status()).model.directory;
+    const first = manifest.files[0];
+    if (first === undefined) throw new Error('no files');
+    // Cut short on disk after it was verified (a disk or copy error), and restart.
+    fs.truncateSync(path.join(dir, first.name), 10);
+    await s.close();
+    servers.splice(servers.indexOf(s), 1);
+    const again = await startTestServer({
+      home,
+      semantic: {
+        manifest,
+        factory: (_dir, m) => Promise.resolve(new FakeEmbedder(m.id)),
+        power: fixedPower('ac'),
+      },
+    });
+    servers.push(again);
+    expect((await again.client.assets.semanticModel.status()).state).not.toBe('ready');
+    const before = requests.length;
+    await again.client.assets.semanticModel.download();
+    const done = await until(again, (st) => st.state === 'ready' || st.state === 'failed');
+    expect(done.state).toBe('ready');
+    expect(requests.slice(before).map((r) => r.url)).toEqual([first.name]);
   });
 
   it('reports a build without the runtime, and only allows https sources', async () => {
