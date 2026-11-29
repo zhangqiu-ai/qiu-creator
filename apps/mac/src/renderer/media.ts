@@ -107,8 +107,20 @@ export class WorkMediaResolver {
   }
 
   async resolve(src: string): Promise<string> {
-    if (src.startsWith('data:')) return src;
-    if (/^https?:\/\//i.test(src)) return placeholderImage('remote', src);
+    const found = await this.lookup(src);
+    return found.url ?? placeholderImage(found.placeholder ?? 'missing', found.detail);
+  }
+
+  /**
+   * What `src` points at: a URL, or why there is none (QC-136: the 公眾號 copy
+   * marks a file that is gone instead of showing a placeholder picture).
+   */
+  async lookup(
+    src: string,
+  ): Promise<{ url: string | null; placeholder: Placeholder | null; detail: string }> {
+    const none = (placeholder: Placeholder, detail = src) => ({ url: null, placeholder, detail });
+    if (src.startsWith('data:')) return { url: src, placeholder: null, detail: src };
+    if (/^https?:\/\//i.test(src)) return none('remote');
     // A new image reference only resolves once the Markdown containing it is saved.
     let saved = false;
     if (!this.fresh() || !this.refs.has(src)) {
@@ -119,7 +131,7 @@ export class WorkMediaResolver {
       try {
         await this.refresh(saved);
       } catch {
-        return placeholderImage('missing', src);
+        return none('missing');
       }
     }
     // Still unknown after a refresh that did not save first (e.g. the cache was just
@@ -129,18 +141,20 @@ export class WorkMediaResolver {
       try {
         await this.refresh(true);
       } catch {
-        return placeholderImage('missing', src);
+        return none('missing');
       }
     }
     const ref = this.refs.get(src);
-    if (ref === undefined) return placeholderImage('unsaved', src);
+    if (ref === undefined) return none('unsaved');
     switch (ref.status) {
       case 'resolved':
-        return ref.url === null ? placeholderImage('missing', src) : this.options.absolute(ref.url);
+        return ref.url === null
+          ? none('missing')
+          : { url: this.options.absolute(ref.url), placeholder: null, detail: src };
       case 'inline':
-        return src;
+        return { url: src, placeholder: null, detail: src };
       default:
-        return placeholderImage(ref.status, ref.path ?? src);
+        return none(ref.status, ref.path ?? src);
     }
   }
 }

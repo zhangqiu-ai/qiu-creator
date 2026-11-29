@@ -24,7 +24,7 @@ import { AiProviders, AI_BLOCK_LABEL, FAILURE_LABEL } from './ai-session.js';
 import { chooseModel, useCostConfirm } from './AiImageTab.js';
 import { CandidateTags } from './AiChoices.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
-import { useChangeEvents } from './events.js';
+import { useChangeEvents, useEventStatus } from './events.js';
 import { t, useLocale } from './i18n.js';
 import { Dialog, DialogContent } from '@ui-sdk/react/dialog';
 import { Listbox, ListboxGroup, ListboxGroupLabel, ListboxItem } from '@ui-sdk/react/listbox';
@@ -50,6 +50,9 @@ import {
   type PreviewPrefs,
 } from './preview/preview-prefs.js';
 import { PreviewStage } from './preview/PreviewStage.js';
+import type { WechatThemeId } from '@qiu-creator/platform-preview/wechat';
+import { useWechatArticle, type ImageLookup } from './preview/wechat-article.js';
+import { WechatLayout } from './preview/WechatLayout.js';
 import type { PrefStorage } from './sidebar-prefs.js';
 import './preview.css';
 
@@ -87,6 +90,8 @@ export interface PreviewPanelProps {
   onShorten?: (limit: number) => void;
   /** Resolves a Markdown image target for the article simulation. */
   resolveImage?: (src: string) => Promise<string>;
+  /** What an image target is (a URL, or why there is none): the 公眾號 copy marks missing files (QC-136). */
+  lookupImage?: ImageLookup;
   /** Some platform goes over a limit (the orange dot on the sidebar's 預覽, QC-085). */
   onOverLimit?: (over: boolean) => void;
   onNotice: (text: string) => void;
@@ -278,6 +283,7 @@ export function PreviewPanel({
   onEditSource,
   onShorten,
   resolveImage,
+  lookupImage,
   onOverLimit,
   onNotice,
 }: PreviewPanelProps) {
@@ -396,7 +402,30 @@ export function PreviewPanel({
     }
     return out;
   }, [list, states, bodies, source, work, workCoverAssetId, locale, platform, caret]);
-  const model = models.get(platform) ?? null;
+  // 公眾號排版 (QC-136): articles only; the converter runs while 公眾號 is shown.
+  const layoutOn = platform === 'wechat_mp' && source.format === 'markdown';
+  const wechatSession = sessions?.get('wechat_mp');
+  const saveTheme = useCallback(
+    (theme: WechatThemeId) => wechatSession?.setLayoutTheme(theme) ?? Promise.resolve(null),
+    [wechatSession],
+  );
+  const article = useWechatArticle({
+    workId: work.id,
+    title: source.title,
+    markdown: layoutOn ? source.text : '',
+    lookup: lookupImage,
+    serverTheme: states.get('wechat_mp')?.view.layout_theme_effective ?? null,
+    saveTheme,
+  });
+  const eventStatus = useEventStatus();
+  const baseModel = models.get(platform) ?? null;
+  const model = useMemo(
+    () =>
+      baseModel !== null && layoutOn
+        ? { ...baseModel, wechatHtml: article.preview.html }
+        : baseModel,
+    [baseModel, layoutOn, article.preview.html],
+  );
 
   // Follow: when the caret's block changes, the body screen scrolls to it.
   const lastBlock = useRef<number | null>(null);
@@ -613,6 +642,19 @@ export function PreviewPanel({
             focus={focus}
             followTick={followTick}
             follow={prefs.follow}
+            {...(layoutOn
+              ? {
+                  bodyBar: (
+                    <WechatLayout
+                      article={article}
+                      title={source.title}
+                      external={work.storage_mode === 'external'}
+                      serviceUp={eventStatus !== 'reconnecting'}
+                    />
+                  ),
+                  bodyNote: t('wechatLayout.previewIsPaste'),
+                }
+              : {})}
             sheet={
               conflictSheet ??
               (sheet === 'title' ? (

@@ -539,6 +539,7 @@ function SessionEditor({
     [client, work.id, session],
   );
   const resolveImage = useCallback((src: string) => media.resolve(src), [media]);
+  const lookupImage = useCallback((src: string) => media.lookup(src), [media]);
 
   // Live changes to this work from the shared SSE channel.
   useChangeEvents((event) => {
@@ -1315,6 +1316,7 @@ function SessionEditor({
               }}
               caret={selectionRange?.start ?? null}
               resolveImage={resolveImage}
+              lookupImage={lookupImage}
               onEditSource={(start, end) => {
                 editor.current?.restoreSelection({ start, end });
               }}

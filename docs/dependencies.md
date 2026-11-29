@@ -163,6 +163,20 @@ QC-084：platform-preview 也用同一組 mdast 套件與版本，實作 `derive
 
 QC-010：mac-server 用同一組 mdast 套件與版本，從 Markdown 找出圖片與影音引用（`src/media/markdown-refs.ts`），讓伺服器與編輯器對「什麼算圖片」的判斷一致。沒有新增任何套件。
 
+QC-136：platform-preview 另加 `micromark-extension-math`／`mdast-util-math` 解析 `$…$`、`$$…$$`，給公眾號轉換器用。
+
+| 套件 | 版本 | 授權 | 用在 | 用途 | 替代方案 |
+| --- | --- | --- | --- | --- | --- |
+| micromark-extension-math / mdast-util-math | 3.1.0 / 3.0.0 | MIT | platform-preview | 公眾號轉換器解析 LaTeX 公式（QC-136） | remark-math（同一組底層，多一層 unified） |
+| lowlight（含 highlight.js 11.11.2） | 3.3.0 | MIT（highlight.js：BSD-3-Clause） | platform-preview | 公眾號程式碼高亮：同步、不碰 DOM，切成 token 後由主題換成內聯顏色（QC-136、QC-086） | Shiki（MIT，品質較好，但要非同步載入引擎與語法；轉換器必須是同步純函式） |
+| mathjax-full | 3.2.2 | Apache-2.0 | mac（只在 renderer，第一次遇到公式才動態載入） | LaTeX → SVG（每個字形都是 path，不用載字型、不用 DOM），再轉 PNG 給「複製圖 n」與全部匯出（QC-136） | KaTeX（MIT，只能輸出要 CSS 與字型的 HTML，無法直接轉成圖片）；@mathjax/src 4（字型拆成另外的套件，要非同步載入） |
+| mermaid | 11.17.2 | MIT | mac（只在 renderer，第一次遇到圖表才動態載入） | Mermaid → SVG（`htmlLabels: false`，才能畫進 canvas 轉 PNG）（QC-136） | 12.x 是兩天前（2026-11-27）才發布的大版本，先用成熟的 11 系列 |
+
+QC-136 的大小與授權注意：
+- lowlight 的常用語法跟著主程式一起載入：轉換器是同步的，所以不拆塊。
+- MathJax 與 Mermaid（連同它自帶的 KaTeX、cytoscape）只在動態載入的區塊裡，打開沒有公式或圖表的作品不會載入。
+- 公眾號規則只參考 gzh-design-skill（AGPL-3.0）的清單，沒有引入它的程式碼、主題 HTML、配色或提示詞。
+
 ### 拖放：dnd-kit（QC-062 起用，QC-124 移除）
 
 - QC-124 起，`@dnd-kit/*` 已移除。全 App 的拖放改為以 UI SDK 的 `bindDrag`、`createAutoScroll` 為底，寫在 `renderer/drag.tsx`。

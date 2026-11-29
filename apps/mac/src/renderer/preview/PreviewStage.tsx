@@ -77,6 +77,10 @@ export interface PreviewStageProps {
   followTick: number;
   /** Follow scrolls smoothly unless reduced motion. */
   follow: boolean;
+  /** Shown under the screen tabs on 正文 (公眾號's 排版 row, QC-136). */
+  bodyBar?: ReactNode;
+  /** The stage's corner note on 正文 instead of 「模擬」 (「預覽＝貼進後台的樣子」). */
+  bodyNote?: string;
 }
 
 /**
@@ -98,6 +102,8 @@ export function PreviewStage({
   sheet,
   followTick,
   follow,
+  bodyBar,
+  bodyNote,
 }: PreviewStageProps) {
   const mode = useMotionMode();
   const animated = moves(mode);
@@ -309,6 +315,7 @@ export function PreviewStage({
           </button>
         </div>
       </div>
+      {screen === 'body' && bodyBar}
       <div
         ref={stageRef}
         className={`pv-stage${spaceDown ? ' pv-stage--pan' : ''}${dragging ? ' pv-stage--panning' : ''}`}
@@ -330,7 +337,7 @@ export function PreviewStage({
         }}
       >
         <span className="pv-stage__sim" title={t('library.simulationNote')}>
-          {t('previewPanel.simulated')}
+          {screen === 'body' && bodyNote !== undefined ? bodyNote : t('previewPanel.simulated')}
         </span>
 
         <motion.div

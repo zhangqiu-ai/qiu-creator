@@ -126,4 +126,57 @@ describe('OverrideSession', () => {
     expect(a.snapshot.view.title).toBe('公眾號標題');
     expect(a.snapshot.epoch).toBe(1);
   });
+
+  it('公眾號排版主題 (QC-136): saved at once, the last pick is what new works use', async () => {
+    const wx = await open('wechat_mp');
+    expect(wx.snapshot.view).toMatchObject({
+      layout_theme: null,
+      layout_theme_effective: 'sujian',
+      layout_theme_source: 'default',
+    });
+    expect(await wx.setLayoutTheme('qingdan')).toBe('qingdan');
+    expect(wx.snapshot.view).toMatchObject({
+      layout_theme: 'qingdan',
+      layout_theme_source: 'override',
+      revision: 1,
+    });
+    // A new work follows the last pick.
+    const other = await client.works.create({
+      title: '第二篇',
+      markdown: '# 第二篇\n',
+      source: 'mac-app',
+    });
+    expect((await client.variants.get(other.id, 'wechat_mp')).layout_theme_effective).toBe(
+      'qingdan',
+    );
+  });
+
+  it('公眾號排版主題: a 409 sends the pick again; pending edits still meet the newer revision', async () => {
+    const a = await open('wechat_mp');
+    const b = await open('wechat_mp');
+    b.edit({ title: '對方的標題' });
+    await b.save();
+    // Nothing pending here: the theme is sent again on the newer revision and adopted.
+    expect(await a.setLayoutTheme('liubai')).toBe('liubai');
+    expect(a.snapshot.view).toMatchObject({
+      layout_theme: 'liubai',
+      title: '對方的標題',
+      revision: 2,
+    });
+
+    // Pending title here while the other side changed the title again.
+    await b.refresh();
+    b.edit({ title: '對方又改了' });
+    await b.save();
+    expect(b.snapshot.view.revision).toBe(3);
+    a.edit({ title: '我的標題' }, false);
+    expect(await a.setLayoutTheme('moxian')).toBe('moxian');
+    expect(a.snapshot.view.layout_theme).toBe('moxian');
+    // Only the theme was taken: my title still meets the 409, never saved over theirs.
+    expect(a.snapshot.view.revision).toBe(2);
+    expect(a.snapshot.view.title).toBe('對方的標題');
+    await a.save();
+    expect(a.snapshot.status).toBe('conflict');
+    expect((await client.variants.get(work.id, 'wechat_mp')).title).toBe('對方又改了');
+  });
 });

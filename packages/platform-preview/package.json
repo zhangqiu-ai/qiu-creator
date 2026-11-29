@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./wechat": "./src/wechat/index.ts",
     "./react": "./src/react/index.ts",
     "./style.css": "./src/react/preview.css"
   },
@@ -15,17 +16,22 @@
   },
   "dependencies": {
     "@qiu-creator/contracts": "workspace:*",
+    "@qiu-creator/design-tokens": "workspace:*",
     "@qiu-creator/i18n": "workspace:*",
+    "lowlight": "3.3.0",
     "mdast-util-from-markdown": "^2.1.0",
     "mdast-util-frontmatter": "^2.0.1",
     "mdast-util-gfm": "^3.1.0",
+    "mdast-util-math": "3.0.0",
     "micromark-extension-frontmatter": "^2.0.0",
-    "micromark-extension-gfm": "^3.0.0"
+    "micromark-extension-gfm": "^3.0.0",
+    "micromark-extension-math": "3.1.0"
   },
   "peerDependencies": {
     "react": "^19.0.0"
   },
   "devDependencies": {
+    "@types/hast": "^3.0.5",
     "@types/mdast": "^4.0.4",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
