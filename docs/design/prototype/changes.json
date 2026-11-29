@@ -4562,6 +4562,208 @@
           "recommendation": "先補 summary 欄位與「從正文提取」任務（面板主功能），再補裁切框與 1:1 存放；兩者都要同步 MCP。"
         }
       ]
+    },
+    {
+      "id": "PT-20261129-004",
+      "title": "App 頂欄融合與前進／後退",
+      "date": "2026-11-29",
+      "status": "approved",
+      "model": "claude-opus-5-5",
+      "session": "qc-prototype",
+      "requestedBy": "使用者 via 開發總監",
+      "userRequest": "使用者 2026-11-29：「軟件 Header 要加入前進和後退的功能，還有軟件 Header 要重新設計，要和主題融合在一起，不要有一個老式的 Header。」附兩張截圖：現況（獨立的「qiu-creator」標題列）與另一款 Mac App 的參考（紅綠燈旁放側欄切換與 ‹ ›、沒有獨立標題列）。只借版面原則，不照抄外觀。",
+      "approvedBy": "user",
+      "approvedAt": "2026-11-29",
+      "approval": "使用者「照推薦核准」：移除作品頁標題左邊的 ‹ 返回；拿掉側欄頂部品牌列，服務狀態移到側欄底部、異常變色；重開 App 不保留前進／後退歷史（仍恢復上次分頁）；篩選、排序、搜尋字不記進歷史；第一版不做觸控板兩指滑動。",
+      "tasks": ["QC-141"],
+      "relatedTasks": [
+        "QC-047（作品分頁、⌘W、⌘⇧[ ]）",
+        "QC-057（設定分類）",
+        "QC-068（側欄收合為圖示列、⌃⌘S）",
+        "QC-124（UI SDK：歷史清單選單、按鈕狀態）"
+      ],
+      "canvas": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1",
+      "canvasVersion": "48（1795956551-1e07）",
+      "screenshots": "docs/evidence/qc141-prototype/",
+      "scope": "Mac 視窗外框與頂列、側欄頂部、作品分頁列與右側邊欄分頁列的頂部、前進／後退的行為。只做原型，不寫產品程式碼。",
+      "tweaks": "靜態畫板，淺色、深色、側欄收起、全螢幕、窄視窗與各狀態並排；沒有 Tweaks 切換。",
+      "visualDirection": "沿用「暖白克制」。頂列與下方區塊同色（側欄頂列＝側欄底色、分頁列＝內容區頂色），只有一條貫穿的細分隔線；深色跟著主題換色，不保留系統灰標題列。",
+      "adjustmentsFromBrief": [
+        "側欄收起在本專案是縮成 56px 圖示列（QC-068），不是完全隱藏；紅綠燈與按鈕群不隨側欄移動，改由內容區頂列往右讓位（借 app-shell-stable-sidebar-toggle 的「開關位置 0px 位移」）。",
+        "側欄原本頂部的「qiu-creator」品牌列與服務狀態點：品牌列拿掉（App 名稱在選單列與 Dock），服務狀態移到側欄底部「本機服務正常」。列入 openQuestions。",
+        "作品頁標題左邊的 ‹ 返回：建議移除（理由見 decisions）。",
+        "觸控板兩指左右滑第一版不做（和水平捲動、平台預覽的左右滑衝突）；滑鼠第 4、5 鍵建議做。"
+      ],
+      "boards": [
+        {
+          "file": "HdrLight.dc.html",
+          "title": "v19 · 頂欄融合：淺色（作品編輯）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-HdrLight",
+          "states": [
+            "紅綠燈嵌在側欄頂部；側欄收合、‹、› 在紅綠燈右邊",
+            "作品分頁列與右側邊欄分頁列同在 44px 頂列，一條貫穿細線",
+            "沒有獨立標題列"
+          ]
+        },
+        {
+          "file": "HdrAnatomy.dc.html",
+          "title": "v19 · 頂列解剖：拖曳區、雙擊、全螢幕、側欄收起",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-HdrAnatomy",
+          "states": [
+            "斜線標出可拖曳區：側欄頂列空白、分頁列右側、頁面標題列空白、右側邊欄分頁右側",
+            "雙擊拖曳區照系統設定放大或縮到 Dock",
+            "不可拖曳：紅綠燈、按鈕、分頁、搜尋框",
+            "① 側欄展開 ② 收成圖示列（按鈕不動、分頁列讓位）③ 全螢幕（按鈕移到 x=12）④ 全螢幕＋收起 ⑤ 非作品頁"
+          ]
+        },
+        {
+          "file": "HdrDark.dc.html",
+          "title": "v19 · 頂欄融合：深色",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-HdrDark",
+          "states": ["深色下頂列跟主題換色", "失去焦點時紅綠燈變灰（文字說明）"]
+        },
+        {
+          "file": "HdrLibrary.dc.html",
+          "title": "v19 · 全部作品頁與歷史清單（右鍵或長按 ‹）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-HdrLibrary",
+          "states": [
+            "非作品頁頂列：頁面標題、搜尋、新建",
+            "右鍵或長按 ‹ 的後退清單，最多 10 筆；已刪除的變灰標「已刪除」"
+          ]
+        },
+        {
+          "file": "HdrNav.dc.html",
+          "title": "v19 · 前進／後退的規則",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-HdrNav",
+          "states": [
+            "記錄與不記錄的動作對照表",
+            "操作方式：⌘[ ⌘]、滑鼠側鍵、觸控板（不做）、歷史清單、選單列「前往」",
+            "和 ⌘W、Esc、作品頁 ‹ 返回的關係；按鈕狀態與提示",
+            "作品頁標題列：現在 → 改版後"
+          ]
+        },
+        {
+          "file": "HdrStates.dc.html",
+          "title": "v19 · 狀態：沒有歷史、作品已刪除、分頁已關閉、視窗很窄",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-HdrStates",
+          "states": [
+            "第一次打開：‹ › 停用並提示",
+            "後退到已移到回收站的作品：還原並打開／繼續後退；永久刪除的直接略過",
+            "後退到已關閉的分頁：重新打開並放回原位",
+            "視窗 760px：側欄自動成圖示列、右側邊欄收起、按鈕群不動"
+          ]
+        }
+      ],
+      "decisions": [
+        "視窗改用 hiddenInset（或同等設定）拿掉系統標題列，紅綠燈放在側欄頂部 x=16、y=16；右邊依序是側欄收合、‹ 後退、› 前進（x=84 起，每個 28px）。",
+        "頂列 44px：側欄頂部、作品分頁列（或非作品頁的頁面標題列）、右側邊欄分頁列對齊在同一條線上，同色，只有下方一條貫穿細線。紅綠燈、按鈕中心與分頁文字都在頂列中線。",
+        "拖曳：頂列空白處都可拖曳移動視窗；紅綠燈、按鈕、分頁（要能拖曳排序）、搜尋框、其他按鈕不可拖曳。雙擊拖曳區照系統設定「雙擊視窗標題列時」放大或縮到 Dock。",
+        "側欄收成圖示列或視窗變窄時，紅綠燈與按鈕群位置不動，分頁列從按鈕群右邊開始；全螢幕時沒有紅綠燈，按鈕群移到 x=12。",
+        "歷史記錄「去了哪裡」：切換頁面、打開作品、切換作品分頁（連續重複只記一次）、打開素材檢視。不記：捲動、右側邊欄切換、對話框與選單、篩選排序搜尋。後退時盡量恢復那一頁離開時的捲動與選取。",
+        "每個視窗一條歷史，最多 50 筆；按鈕沒有上一步或下一步時變淡停用；滑過顯示目的地，例如「後退到「全部作品」 ⌘[」。",
+        "快捷鍵 ⌘[ 後退、⌘] 前進（與 ⌘⇧[ ] 切換分頁不衝突）；滑鼠第 4、5 鍵；右鍵或長按 ‹ › 顯示歷史清單（最多 10 筆）；選單列「前往」放後退與前進。觸控板兩指滑第一版不做。",
+        "⌘W 照舊關閉分頁，不算一步；後退到已關閉分頁的作品時重新打開並放回原位。Esc 只關閉對話框、彈出層與全螢幕預覽，永遠不後退。",
+        "作品頁標題左邊的 ‹ 返回建議移除：它是「回作品庫」，和頂列「回上一步」的 ‹ 並存容易混淆；從作品庫打開作品時 ⌘[ 就是回作品庫，去其他頁面直接點側欄。",
+        "歷史指向的作品已移到回收站：停在說明頁，可「還原並打開」或「繼續後退」；已永久刪除：直接略過，歷史清單中變灰標「已刪除」。"
+      ],
+      "dataModel": {
+        "note": "只在 renderer 端，不新增 API。",
+        "history": "每個視窗一個堆疊：{kind: page|work|tab|asset, id, label, scroll?, selection?}，最多 50 筆；不寫入磁碟（重開 App 後清空，見 openQuestions）。",
+        "window": "Electron BrowserWindow 設 titleBarStyle hiddenInset 與 trafficLightPosition；頂列用 -webkit-app-region: drag，互動元素設 no-drag；全螢幕事件通知 renderer 調整按鈕群位置。",
+        "mcp": "不新增或修改 /api/v1 路由，不影響 MCP。"
+      },
+      "ipad": "第一期不做。第二期 iPad 用系統導覽列的返回，不沿用 ‹ ›。",
+      "keyboard": [
+        "⌘[：後退",
+        "⌘]：前進",
+        "⌃⌘S：收合／展開側欄（沿用）",
+        "⌘⇧[ ⌘⇧]：切換作品分頁（沿用）",
+        "⌘W：關閉分頁（沿用）",
+        "Esc：只關閉對話框與彈出層"
+      ],
+      "references": [
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/app-shell-stable-sidebar-toggle/case.md",
+          "kind": "concept",
+          "borrowed": "側欄收合時開關留在左上同一位置（0px 位移），讓分頁自己調整。",
+          "adaptation": "紅綠燈、側欄收合、‹ › 整組在側欄展開與收成圖示列時都不動，改由分頁列讓出左側空間；全螢幕才整組移到 x=12。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/batuhan-sidenav-page-overlay/case.md",
+          "kind": "concept",
+          "borrowed": "側欄收合時內容頁滑過靜止的選單，交代層級關係。",
+          "adaptation": "收合動畫沿用 QC-068 的現有過渡；本原型只定靜止版面，不另做遮蓋動畫。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-015-continuity/case.md",
+          "kind": "concept",
+          "borrowed": "返回入口與頂欄的連續性：舊標題收為返回入口。",
+          "adaptation": "不在作品頁另放返回入口，統一由頂列 ‹ 承擔「回上一步」，避免兩個返回語義並存。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/lencx-sidebar-learned-width-snap/case.md",
+          "kind": "concept",
+          "borrowed": "可調寬側欄要定義最小最大寬度與保存方式。",
+          "adaptation": "側欄寬度規則沿用 QC-041（200–320 可拖曳）；頂列按鈕群固定在左側，不受側欄寬度影響。"
+        }
+      ],
+      "libraryCheck": {
+        "commit": "c8e0f02",
+        "tags": ["navigation", "visual"],
+        "keywords": [
+          "標題列",
+          "titlebar",
+          "title bar",
+          "頂欄",
+          "前進",
+          "後退",
+          "導航",
+          "歷史",
+          "紅綠燈",
+          "traffic",
+          "側欄收合",
+          "收起"
+        ],
+        "note": "關鍵詞與標籤交集 25 張，逐一看標題後讀了 6 張，採用 4 張。參考庫沒有 macOS 標題列融合或瀏覽歷史（前進／後退）的卡片；這兩部分依 macOS 慣例（Safari、Finder 的 ⌘[ ⌘] 與長按歷史清單）設計，已查，無直接適用卡片。"
+      },
+      "verified": [
+        "6 張畫板以 headless Chrome 在 1440 寬渲染並截圖（docs/evidence/qc141-prototype/）；畫布第 48 版已發布。",
+        "已查 repo：編輯器（Lexical）與現有快捷鍵沒有綁 ⌘[ ⌘]；分頁切換是 ⌘⇧[ ]；側欄收合是 ⌃⌘S。"
+      ],
+      "notVerified": [
+        "NOT_VERIFIED: Electron hiddenInset 下紅綠燈的實際座標、全螢幕切換時的事件時機，以及頂列拖曳區與分頁拖曳排序並存的行為。",
+        "NOT_VERIFIED: 雙擊拖曳區是否能照系統設定放大或縮到 Dock（Electron 需自行讀 AppleActionOnDoubleClick 或依預設行為）。",
+        "NOT_VERIFIED: 滑鼠第 4、5 鍵在 macOS Electron renderer 的事件是否可用。",
+        "NOT_VERIFIED: ⌘[ ⌘] 在 Lexical 與源碼模式下確實沒有被攔截；實作時要再核對。",
+        "原型為靜態畫板，未做可點擊互動；三語版面未畫。"
+      ],
+      "openQuestions": [
+        {
+          "q": "作品頁標題左邊的 ‹ 返回要移除嗎？",
+          "options": ["移除，只留頂列 ‹ ›", "保留，改成「作品庫」文字連結"],
+          "recommendation": "移除。兩個箭頭語義不同容易混淆；回作品庫用 ⌘[ 或點側欄。"
+        },
+        {
+          "q": "側欄頂部的「qiu-creator」品牌列要拿掉嗎？服務狀態點放哪？",
+          "options": ["拿掉品牌列，服務狀態移到側欄底部", "保留品牌列在按鈕群下方"],
+          "recommendation": "拿掉品牌列；服務狀態放側欄底部、設定上方，異常時變色。"
+        },
+        {
+          "q": "重開 App 後要保留前進／後退歷史嗎？",
+          "options": ["不保留，重開即清空", "保留最近一次的歷史"],
+          "recommendation": "不保留，跟瀏覽器新視窗一樣；重開時已會恢復上次打開的分頁。"
+        },
+        {
+          "q": "篩選、排序、搜尋字要不要記進歷史？",
+          "options": ["第一版不記", "記錄"],
+          "recommendation": "第一版不記，避免歷史被細碎操作塞滿；使用後若覺得需要再加。"
+        },
+        {
+          "q": "觸控板兩指左右滑要做嗎？",
+          "options": ["第一版不做", "做，但在可水平捲動與預覽區停用"],
+          "recommendation": "第一版不做；衝突區域多，先用 ⌘[ ⌘] 與滑鼠側鍵。"
+        }
+      ]
     }
   ]
 }

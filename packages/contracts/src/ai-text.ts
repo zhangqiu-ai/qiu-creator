@@ -53,6 +53,10 @@ const AiRunSchema = {
 
 // ---- Platform suggestions ---------------------------------------------------------
 
+/** A lean for AI title candidates (QC-138). */
+export const TitleDirectionSchema = z.enum(['casual', 'numbers', 'question']);
+export type TitleDirection = z.infer<typeof TitleDirectionSchema>;
+
 const ALL_PLATFORMS = PlatformSchema.options;
 const ALL_FIELDS = SuggestionFieldSchema.options;
 
@@ -70,6 +74,11 @@ export const PlatformSuggestionsRequestSchema = z.object({
     .default([...ALL_FIELDS]),
   /** Candidates per field and platform. */
   count: z.number().int().min(1).max(5).default(3),
+  /**
+   * Which way the title candidates lean (QC-138 標題卡: 更口語／帶數字／提問式).
+   * Omitted: as before. 「換一批」 is the same request sent again.
+   */
+  direction: TitleDirectionSchema.optional(),
 });
 export type PlatformSuggestionsRequest = z.input<typeof PlatformSuggestionsRequestSchema>;
 
