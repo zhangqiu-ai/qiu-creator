@@ -1,6 +1,6 @@
 ## QC-137: 公眾號草稿箱直傳（官方 API）
 
-**Priority:** P2 | **Assignee:** qc-backend ＋ qc-frontend ＋ qc-prototype | **Tags:** M3, backend, frontend
+**Priority:** P2 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend
 
 使用者 2026-11-29 記入，參考本機 `/Users/feature/code/PopText`（AGPL-3.0，只參考做法，不引入程式碼）。做法：Mac 服務以公眾號官方 API 建草稿：`cgi-bin/token` 取 access_token；正文圖片用 `media/uploadimg` 傳到微信圖床並換掉 `src`；封面用 `material/add_material` 取 `thumb_media_id`；`draft/add` 建草稿，只建草稿、不發表。可解決 QC-136 本機圖片後台抓不到的問題；排版沿用 QC-136 的轉換器；接 M4 預留的 `PublicationTask`／`PlatformAdapter`。開工前提（使用者確認）：一、帳號在「設置與開發 → 接口權限」有草稿與素材接口；二、IP 白名單方案（家用寬頻出口 IP 是否固定、是否經使用者自己的固定 IP 伺服器轉送、IP 變動時提醒）；三、AppSecret 只存 Keychain，由使用者在設定頁親自輸入，不寫日誌、不給 Agent。每次傳送都是把內容送到第三方，屬範圍外新功能，要使用者明確同意並先出原型；測試一律用假微信服務。依賴 QC-136。
 
@@ -9,6 +9,11 @@
 **方向（使用者 2026-11-29，已更正）:** 「發布感覺不對勁，應該是 Mac 連結 Cloudflare 部署的服務，➡️Cloudflare 來呼叫微信官方 API」，排版仍在本地。主路徑：Mac（本地排版、讀本機圖片 multipart 上傳）→ 使用者 Cloudflare 帳號上本專案自己的轉送 Worker（取權杖、uploadimg、add_material、draft/add、draft/update）→ 微信。AppID／AppSecret 存為 Worker secret，App 只轉交不保存；Mac Keychain 只存 Worker 網址＋權杖與 Cloudflare API Token。App 內含連接 Cloudflare、一鍵部署／重新部署（版本落後提示）、測試、更換 AppSecret、解除連接，屬第一版。不做 Mac 直連；不依賴 PopText 的部署，不引入其 AGPL 程式碼；Worker 只開必要端點，不回傳原始權杖、CORS 不開放。每次部署與傳送都由使用者親自按下。
 
 **Started:** 2026-11-29（原型階段，PT-20261129-002；使用者要求提前，實作等 QC-136 合併後開始）
+
+**原型核准（2026-11-29）:** PT-20261129-002 使用者「核准」（照推薦）：再傳預設更新原草稿（確認單可改，註明會覆蓋後台手改）；第一版一個帳號，資料模型照多帳號；連接 Cloudflare 只用 API Token；同名 Worker 預設改名不覆蓋，不動 PopText；不做 Mac 直連；Agent／MCP 不能觸發傳送或部署；圖片超限自動壓縮、原檔不動。
+
+**分工:** qc-backend 做 repo 內的轉送 Worker、mac-server 的帳號設定（Keychain）、Cloudflare 部署／重新部署、傳送長任務、草稿紀錄與錯誤對應，全部以假 Cloudflare／假微信測試；qc-frontend 做設定頁五步流程、入口、確認單、進度、結果、錯誤與紀錄畫面。
+
 
 ## QC-126: e2e 提速（覆蓋不變）
 
