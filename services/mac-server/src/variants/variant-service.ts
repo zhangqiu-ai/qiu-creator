@@ -1,15 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import {
+  DEFAULT_WECHAT_LAYOUT_THEME,
   PLATFORM_LIMITS,
   PlatformSchema,
   VariantCoverSchema,
   VariantOverrideRevisionSchema,
   VariantViewSchema,
+  WechatLayoutThemeSchema,
   type PatchVariantOverridesRequest,
   type Platform,
   type VariantCover,
   type VariantOverrideRevision,
   type VariantView,
+  type WechatLayoutTheme,
   type WorkDetail,
 } from '@qiu-creator/contracts';
 import { checkRevision } from '@qiu-creator/domain';
@@ -19,11 +22,13 @@ import {
   type DerivedBody,
 } from '@qiu-creator/platform-preview';
 import type { AssetService } from '../assets/asset-service.js';
+import { currentPrincipal } from '../auth/actor-context.js';
 import type { Db } from '../db/database.js';
 import { notFound, ServiceError } from '../errors.js';
 import type { ChangeFeed } from '../events/change-feed.js';
 import type { WorkMediaService } from '../media/work-media.js';
 import type { WorkService } from '../works/work-service.js';
+import type { WechatLayoutThemePreference } from './layout-theme.js';
 
 const PLATFORM_ORDER: readonly Platform[] = PlatformSchema.options;
 
@@ -53,6 +58,8 @@ interface VariantRow {
   image_order_override: string | null;
   tags_override: string | null;
   body_override: string | null;
+  /** 公眾號 layout theme (QC-136); null = follow the last picked one. */
+  layout_theme: string | null;
   /** 0 until the old values were turned into overrides (`backfill`). */
   overrides_ready: number;
 }
@@ -74,6 +81,7 @@ interface VariantRevisionRow {
   image_order_override: string | null;
   tags_override: string | null;
   body_override: string | null;
+  layout_theme: string | null;
   overrides_format: number;
 }
 
@@ -90,12 +98,33 @@ interface Overrides {
   images: ImageOrder | null;
   tags: string[] | null;
   body: string | null;
+  /** 公眾號 only (QC-136). */
+  layout_theme: WechatLayoutTheme | null;
 }
 
 type OverrideField = keyof Overrides;
-const FIELDS: readonly OverrideField[] = ['title', 'cover', 'images', 'tags', 'body'];
+const FIELDS: readonly OverrideField[] = [
+  'title',
+  'cover',
+  'images',
+  'tags',
+  'body',
+  'layout_theme',
+];
 
-const NO_OVERRIDES: Overrides = { title: null, cover: null, images: null, tags: null, body: null };
+const NO_OVERRIDES: Overrides = {
+  title: null,
+  cover: null,
+  images: null,
+  tags: null,
+  body: null,
+  layout_theme: null,
+};
+
+function parseTheme(raw: string | null): WechatLayoutTheme | null {
+  const parsed = WechatLayoutThemeSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+}
 
 /** What the work gives a platform before overrides. */
 interface WorkSource {
@@ -136,6 +165,7 @@ function readOverrides(r: {
   image_order_override: string | null;
   tags_override: string | null;
   body_override: string | null;
+  layout_theme: string | null;
 }): Overrides {
   return {
     title: r.title_override,
@@ -143,6 +173,7 @@ function readOverrides(r: {
     images: parseImages(r.image_order_override),
     tags: r.tags_override === null ? null : jsonArray(r.tags_override),
     body: r.body_override,
+    layout_theme: parseTheme(r.layout_theme),
   };
 }
 
@@ -153,6 +184,7 @@ function columns(o: Overrides): (string | null)[] {
     o.images === null ? null : JSON.stringify(o.images),
     o.tags === null ? null : JSON.stringify(o.tags),
     o.body,
+    o.layout_theme,
   ];
 }
 
@@ -192,6 +224,7 @@ export class VariantService {
     private readonly works: WorkService,
     private readonly assets: AssetService,
     private readonly media: WorkMediaService,
+    private readonly layoutThemes: WechatLayoutThemePreference,
     private readonly feed?: ChangeFeed,
   ) {}
 
@@ -236,6 +269,14 @@ export class VariantService {
         'the platform body follows the work; edit the work, or send body: null to drop a legacy body override',
       );
     }
+    if (change.layout_theme !== undefined && platform !== 'wechat_mp') {
+      throw new ServiceError(
+        400,
+        'validation_error',
+        'layout_theme is only for wechat_mp (公眾號 articles)',
+        { field: 'layout_theme' },
+      );
+    }
     const src = await this.source(workId);
     const row = this.readyRow(src, platform);
     this.checkBase(row, baseRevision);
@@ -250,9 +291,22 @@ export class VariantService {
     if (change.images !== undefined) {
       next.images = change.images === null ? null : this.imageOrder(src, current, change.images);
     }
+    if (change.layout_theme !== undefined) next.layout_theme = change.layout_theme;
+    // The owner picking a theme makes it the one new works follow (QC-136),
+    // even when this work already had it; agents never change the user's pick.
+    const picked =
+      change.layout_theme !== undefined &&
+      change.layout_theme !== null &&
+      currentPrincipal()?.kind !== 'agent'
+        ? change.layout_theme
+        : null;
     const fields = FIELDS.filter((f) => !same(current[f], next[f]));
-    if (fields.length === 0) return this.view(src, platform, row);
+    if (fields.length === 0) {
+      if (picked !== null) this.layoutThemes.remember(picked);
+      return this.view(src, platform, row);
+    }
     this.write(workId, platform, row, next, (revision) => {
+      if (picked !== null) this.layoutThemes.remember(picked);
       this.feed?.record('work', workId, 'work.variant_changed', { platform, revision, fields });
     });
     return this.get(workId, platform);
@@ -274,7 +328,7 @@ export class VariantService {
         .prepare(
           `UPDATE platform_variants SET title_override = NULL, cover_override = NULL,
              image_order_override = NULL, tags_override = NULL, body_override = NULL,
-             revision = ?, deleted_at = ?, updated_at = ?
+             layout_theme = NULL, revision = ?, deleted_at = ?, updated_at = ?
            WHERE id = ? AND revision = ? AND deleted_at IS NULL`,
         )
         .run(tombstone, now, now, row.id, row.revision);
@@ -449,8 +503,30 @@ export class VariantService {
         { title, body, image_asset_ids: images, tags },
         work.type,
       ),
+      ...this.layoutTheme(platform, o.layout_theme),
       updated_at: live ? row.updated_at : null,
     });
+  }
+
+  /** 公眾號's own theme and the one it renders with: own, else last picked, else 素箋. */
+  private layoutTheme(
+    platform: Platform,
+    own: WechatLayoutTheme | null,
+  ): Pick<VariantView, 'layout_theme' | 'layout_theme_effective' | 'layout_theme_source'> {
+    if (platform !== 'wechat_mp') {
+      return { layout_theme: null, layout_theme_effective: null, layout_theme_source: null };
+    }
+    if (own !== null) {
+      return { layout_theme: own, layout_theme_effective: own, layout_theme_source: 'override' };
+    }
+    const picked = this.layoutThemes.current();
+    return picked === null
+      ? {
+          layout_theme: null,
+          layout_theme_effective: DEFAULT_WECHAT_LAYOUT_THEME,
+          layout_theme_source: 'default',
+        }
+      : { layout_theme: null, layout_theme_effective: picked, layout_theme_source: 'preference' };
   }
 
   // ---- migration of pre-QC-084 rows ------------------------------------------------
@@ -516,12 +592,14 @@ export class VariantService {
               extra: old.images.filter((id) => !src.images.includes(id)),
             }
           : null,
+        layout_theme: null,
       };
     }
     this.db
       .prepare(
         `UPDATE platform_variants SET title_override = ?, cover_override = ?,
-           image_order_override = ?, tags_override = ?, body_override = ?, overrides_ready = 1
+           image_order_override = ?, tags_override = ?, body_override = ?, layout_theme = ?,
+           overrides_ready = 1
          WHERE id = ? AND overrides_ready = 0`,
       )
       .run(...columns(o), row.id);
@@ -546,8 +624,8 @@ export class VariantService {
             .prepare(
               `INSERT INTO platform_variants (id, work_id, platform, revision, created_at, updated_at,
                  title_override, cover_override, image_order_override, tags_override, body_override,
-                 overrides_ready)
-               VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, 1)`,
+                 layout_theme, overrides_ready)
+               VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
             )
             .run(id, workId, platform, now, now, ...columns(o));
         } catch (err) {
@@ -573,7 +651,7 @@ export class VariantService {
       const updated = this.db
         .prepare(
           `UPDATE platform_variants SET title_override = ?, cover_override = ?,
-             image_order_override = ?, tags_override = ?, body_override = ?,
+             image_order_override = ?, tags_override = ?, body_override = ?, layout_theme = ?,
              revision = ?, deleted_at = NULL, updated_at = ?
            WHERE id = ? AND revision = ?`,
         )
@@ -590,8 +668,8 @@ export class VariantService {
       .prepare(
         `INSERT INTO platform_variant_revisions (variant_id, revision, source, title, body,
            cover_asset_id, image_asset_ids, tags, created_at, title_override, cover_override,
-           image_order_override, tags_override, body_override, overrides_format)
-         VALUES (?, ?, 'edit', '', '', NULL, '[]', '[]', ?, ?, ?, ?, ?, ?, 1)`,
+           image_order_override, tags_override, body_override, layout_theme, overrides_format)
+         VALUES (?, ?, 'edit', '', '', NULL, '[]', '[]', ?, ?, ?, ?, ?, ?, ?, 1)`,
       )
       .run(variantId, revision, at, ...columns(o));
   }
@@ -724,6 +802,7 @@ function toRevision(r: VariantRevisionRow, platform: Platform): VariantOverrideR
           hidden_images: o.images?.hidden ?? [],
           tags: o.tags,
           body: o.body,
+          layout_theme: o.layout_theme,
         }
       : null,
     legacy: modern

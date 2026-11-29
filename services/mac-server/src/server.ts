@@ -88,6 +88,7 @@ import { NewApiProvider, OpenAIProvider } from './ai/providers/openai.js';
 import { KeychainSecretStore, type SecretStore } from './ai/secret-store.js';
 import type { AiProvider } from '@qiu-creator/contracts';
 import { registerVariantRoutes } from './routes/variants.js';
+import { WechatLayoutThemePreference } from './variants/layout-theme.js';
 import { VariantService } from './variants/variant-service.js';
 import { sendRanged } from './http/ranged.js';
 import {
@@ -305,7 +306,8 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     options.signedUrls?.now,
   );
   const media = new WorkMediaService(works, assets, layout, signer, assets.limits);
-  const variants = new VariantService(db, works, assets, media, feed);
+  const layoutThemes = new WechatLayoutThemePreference(db);
+  const variants = new VariantService(db, works, assets, media, layoutThemes, feed);
   const scope = new ProjectScope(db);
   const activity = new ActivityService(db);
   const agentActivity = new AgentActivityService(db, feed, options.agentActivity);
@@ -789,7 +791,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     options.cli === undefined ? locateCli() : options.cli,
     textScripts,
   );
-  registerSettingsRoutes(app, textScripts);
+  registerSettingsRoutes(app, textScripts, layoutThemes);
   registerImportRoutes(app, imports, idempotency);
   registerTokenRoutes(app, tokens, activity);
   registerProposalRoutes(app, proposals, idempotency, textScripts, works);

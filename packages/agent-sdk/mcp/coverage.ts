@@ -62,6 +62,9 @@ export const MCP_EXCLUDED: Readonly<Record<string, string>> = {
     'server_status reports text_script (default and project overrides) from GET /api/v1/session',
   'PUT /api/v1/settings/text-script':
     "owner only: which script works are written in is the user's setting (使用者設定)",
+  // QC-136: agents read a work's theme through variant_get (layout_theme_effective).
+  'GET /api/v1/settings/wechat-layout-theme':
+    "the user's last picked 公眾號 theme is the app's default for new works; variant_get already returns each work's effective theme",
   'POST /api/v1/assets/uploads':
     'single-request upload for the app; asset_upload_file always uses the resumable tus path',
   // External folder mounts are the owner's (docs/mcp-plan.md §4).

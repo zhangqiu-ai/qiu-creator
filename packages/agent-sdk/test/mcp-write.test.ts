@@ -466,6 +466,52 @@ describe('MCP scenario: edits, conflicts and history', () => {
     });
   });
 
+  it('sets the 公眾號 layout theme; variant_get returns the effective one (QC-136)', async () => {
+    const c = await agent();
+    const work = await owner.works.create({ title: '排版', markdown: '# 排版\n\n正文。\n' });
+    const before = await ok<VariantView>(c, 'variant_get', { id: work.id, platform: 'wechat_mp' });
+    expect(before).toMatchObject({
+      layout_theme: null,
+      layout_theme_effective: 'sujian',
+      layout_theme_source: 'default',
+    });
+    const set = await ok<VariantView>(c, 'variant_update', {
+      id: work.id,
+      platform: 'wechat_mp',
+      base_revision: 0,
+      layout_theme: 'moxian',
+    });
+    expect(set).toMatchObject({
+      revision: 1,
+      layout_theme: 'moxian',
+      layout_theme_effective: 'moxian',
+      layout_theme_source: 'override',
+    });
+    // An agent's choice is the work's own, not the user's default for new works.
+    expect((await owner.settings.wechatLayoutTheme()).theme).toBeNull();
+    const other = await fails(c, 'variant_update', {
+      id: work.id,
+      platform: 'xiaohongshu',
+      base_revision: 0,
+      layout_theme: 'moxian',
+    });
+    expect(other).toMatchObject({ status: 400, code: 'validation_error' });
+    const unknown = await call(c, 'variant_update', {
+      id: work.id,
+      platform: 'wechat_mp',
+      base_revision: 1,
+      layout_theme: 'classic',
+    });
+    expect(unknown.isError).toBe(true);
+    const stale = await fails(c, 'variant_update', {
+      id: work.id,
+      platform: 'wechat_mp',
+      base_revision: 0,
+      layout_theme: 'liubai',
+    });
+    expect(stale).toMatchObject({ status: 409, details: { current_revision: 1 } });
+  });
+
   it('renames, deletes and restores projects', async () => {
     const c = await agent();
     const p = await ok<Project>(c, 'project_create', { name: '旅行' });
