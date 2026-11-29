@@ -1,11 +1,3 @@
-## QC-133: 發版前檢查（6ddd319）
-
-**Priority:** P1 | **Assignee:** qc-frontend（代 qc-test，額度已滿） | **Tags:** test, release
-
-使用者 2026-11-28「做完直接發版」。範圍：QC-124 UI SDK、QC-128 工具提示、QC-129 單件刪除免確認、QC-130 層級，加上 c3cceee 之後已合併的 QC-121、QC-122、QC-123、QC-127。在 main 6ddd319 上跑根目錄 typecheck、lint、test，以及兩種模式全套 e2e（現行串行 runner；QC-126 不在本次發版），再按清單抽查。證據寫進 `docs/evidence/qc133-prerelease.md`。
-
-**Started:** 2026-11-28
-
 ## QC-126: e2e 提速（覆蓋不變）
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3

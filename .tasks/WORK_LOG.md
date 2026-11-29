@@ -1,5 +1,10 @@
 # Work Log
 
+## 2026-11-29 · 發版 e45eea9
+
+- QC-133 發版前檢查 GO（qc-frontend 代 qc-test）。
+- qc-release 本機升級 c3cceee → e45eea9（QC-121 至 QC-130），備份後無遷移；總監核對 /health commit 與 err.log 0 位元組。
+
 ## 2026-11-28 · 開 QC-133 發版前檢查
 
 - QC-124、128、129、130 已合併，開發版前檢查（qc-frontend 代 qc-test）。QC-126 量測未達「連 3 輪 0 failed」，不進本次發版，續留進行中。

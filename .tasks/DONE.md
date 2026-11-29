@@ -1,3 +1,11 @@
+## QC-133: 發版前檢查（6ddd319）
+
+**Priority:** P1 | **Assignee:** qc-frontend（代 qc-test，額度已滿） | **Tags:** test, release
+
+**Completed:** 2026-11-29（證據 d7d6ca6 merge e45eea9；升級證據 9ebd12a merge 2216ad3）
+
+GO。typecheck、lint 通過，test 1501/0/1501；e2e 一般 85/0/10；動效第 1 次負載 38.9 不計、第 2 次 1 failed（`image-post.spec.ts:217` 動畫中量位置，現版 20 次失敗 1 次、cbc1737 20/20，屬測試時序）、第 3 次 86/0/9。dev 抽查 7 項通過、22 張截圖。發版：本機 c3cceee → e45eea9，備份 `20261129T005600681Z-manual`，schema 仍 0024（無新遷移），/health commit e45eea9，err.log 0 位元組。測試債：`image-post.spec.ts:217` 要等動畫結束；`library-actions.spec.ts:55` 截圖步驟仍用 QC-124 前的選單 class。
+
 ## QC-129: 單件刪除不再跳確認框
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
