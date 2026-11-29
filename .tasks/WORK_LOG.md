@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-29 · 發版 0fdf197、開 QC-153
+
+- qc-release 升級正式版到 0fdf197（QC-137～145，遷移 0026～0030 在事故中已套用、未重跑）；資料與 10:11 備份逐表一致、library 檔案雜湊不變；打包版 e2e 一般 115／0／10；installer 必要檔案加 `bin/qc-ocr`。合併 release/qc145-upgrade，installer 43／0。實機發現頂欄按鈕滑鼠點不動與前進／後退不一致，記為 QC-153（P1）。
+
 ## 2026-11-29 · 真實資料誤遷移事故、記入 QC-152
 
 - 15:21:58 qc-backend 驗證 QC-150 打包時 import server.mjs，未設 CREATORHUB_HOME，真實 ~/CreatorHub 被遷移到 0030（quick_check ok）；行程已結束，今天其他命令經查都用臨時目錄。處理：qc-release 照原定發版升級到 0fdf197 讓服務與資料庫一致，保留 10:11（0025）與 15:22（0030）備份。防護記為 QC-152（Next，P1）。

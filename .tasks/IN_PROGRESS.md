@@ -1,3 +1,11 @@
+## QC-153: 正式版頂欄按鈕滑鼠點不動、前進／後退結果不一致
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+QC-033 升級到 0fdf197 實機抽查發現（`docs/evidence/qc033-install.md`）：頂欄的側欄開關、後退、前進按鈕用滑鼠點沒有反應，從後退按鈕拖曳會移動視窗。推論：`.chrome`（no-drag）在 DOM 中排在 `.sb__top`、分頁列等 drag 區域之前，後面的 drag 蓋掉按鈕；e2e 從網頁內送事件，碰不到原生拖曳區。另：選單「前往 › 後退」多次操作結果不一致（例如重開 App 後「全部作品 → 素材庫 → 後退」停在編輯頁、「前進」反灰），需重現確認。修正要有能擋住同類回歸的自動測試（例如檢查拖曳區與按鈕的 app-region 計算結果），並在打包版或開發版實機以真實滑鼠驗證。
+
+**Started:** 2026-11-29
+
 ## QC-150: 語意模型下載來源：鏡像優先、官方來源備援、跟隨系統代理
 
 **Priority:** P2 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend
