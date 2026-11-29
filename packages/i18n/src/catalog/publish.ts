@@ -319,7 +319,7 @@ export const publish = defineMessages({
     refineSuggests: 'You changed this field: refining suggests instead of overwriting',
     summaryEmpty: 'Empty',
     summaryWechatNote:
-      'Left empty, 公眾號 takes the start of the text (as its makers say; NOT_VERIFIED).',
+      'Left empty, WeChat OA takes the start of the text (as its makers say; NOT_VERIFIED).',
     aiSuggestion: 'AI suggestion',
     useThis: 'Use this',
     tagsNoLimit: { one: '{count} tag · no limit', other: '{count} tags · no limit' },
