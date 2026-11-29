@@ -2,14 +2,32 @@ import {
   ErrorResponseSchema,
   PutTextScriptSettingRequestSchema,
   TextScriptSettingSchema,
+  WechatLayoutThemeSettingSchema,
 } from '@qiu-creator/contracts';
 import type { App } from '../http/app-type.js';
+import type { WechatLayoutThemePreference } from '../variants/layout-theme.js';
 import type { TextScriptService } from '../works/text-script-service.js';
 
 const errors = { 400: ErrorResponseSchema, 401: ErrorResponseSchema, 403: ErrorResponseSchema };
 
-/** App settings stored on the Mac (QC-103: 作品文字字體). */
-export function registerSettingsRoutes(app: App, textScripts: TextScriptService): void {
+/** App settings stored on the Mac (QC-103: 作品文字字體; QC-136: 公眾號排版主題). */
+export function registerSettingsRoutes(
+  app: App,
+  textScripts: TextScriptService,
+  layoutThemes: WechatLayoutThemePreference,
+): void {
+  app.get(
+    '/api/v1/settings/wechat-layout-theme',
+    {
+      schema: {
+        description:
+          '公眾號排版主題 (QC-136): the theme the user last picked (`sujian`, `qingdan`, `liubai` or `moxian`; null until one was picked), which 公眾號 variants without their own `layout_theme` follow; `effective` is that theme or `sujian`. It is set by the owner writing `layout_theme` on a 公眾號 variant.',
+        response: { 200: WechatLayoutThemeSettingSchema, ...errors },
+      },
+    },
+    () => layoutThemes.setting(),
+  );
+
   app.get(
     '/api/v1/settings/text-script',
     {

@@ -707,6 +707,20 @@ export const migrations: readonly Migration[] = [
         WHERE group_id IS NOT NULL;
     `,
   },
+  {
+    id: '0025',
+    name: 'wechat_layout_theme',
+    sql: /* sql */ `
+      -- QC-136: a 公眾號 variant's own layout theme (NULL = follow the theme
+      -- the user last picked, kept in app_settings 'wechat_layout_theme'),
+      -- recorded in each history row like the other overrides. Columns only;
+      -- see WECHAT_LAYOUT_THEME_ROLLBACK_SQL.
+      ALTER TABLE platform_variants ADD COLUMN layout_theme TEXT
+        CHECK (layout_theme IS NULL OR layout_theme IN ('sujian','qingdan','liubai','moxian'));
+      ALTER TABLE platform_variant_revisions ADD COLUMN layout_theme TEXT
+        CHECK (layout_theme IS NULL OR layout_theme IN ('sujian','qingdan','liubai','moxian'));
+    `,
+  },
 ];
 
 /**
@@ -875,4 +889,17 @@ export const PROJECT_GROUPS_ROLLBACK_SQL = /* sql */ `
   DROP INDEX project_groups_project;
   DROP TABLE project_groups;
   DELETE FROM schema_migrations WHERE id = '0024';
+`;
+
+/**
+ * Undoes `0025_wechat_layout_theme` so an older build can open the database
+ * again (QC-136): works lose their own 公眾號 theme (the app then renders
+ * the default). The last picked theme stays in app_settings, where older
+ * builds ignore it. A variant whose only change was its theme keeps its row
+ * and revision, now with nothing overridden.
+ */
+export const WECHAT_LAYOUT_THEME_ROLLBACK_SQL = /* sql */ `
+  ALTER TABLE platform_variant_revisions DROP COLUMN layout_theme;
+  ALTER TABLE platform_variants DROP COLUMN layout_theme;
+  DELETE FROM schema_migrations WHERE id = '0025';
 `;

@@ -71,8 +71,8 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 | 項目 | `project_create`／`project_update`、`works_assign_projects` | write |
 | 項目 | `project_group_create`／`project_group_update`（帶 `base_revision`）／`project_group_delete`、`works_assign_group`（QC-113，見第 11 節） | write |
 | 項目 | `projects_suggest`（依內容建議歸屬，見第 5 節） | read |
-| 平台 | `variant_get`（四個平台的推導結果、字數、超限位置）、`platform_rules` | read |
-| 平台 | `variant_update`（標題、封面、圖片順序、標籤） | write |
+| 平台 | `variant_get`（四個平台的推導結果、字數、超限位置；公眾號的生效排版主題，QC-136）、`platform_rules` | read |
+| 平台 | `variant_update`（標題、封面、圖片順序、標籤；公眾號另有排版主題 `layout_theme`，QC-136） | write |
 
 **MCP resources：** `creatorhub://works/{id}`（Markdown 原文）、`creatorhub://projects`、`creatorhub://platforms/{platform}/rules`。
 
@@ -154,7 +154,14 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 - Agent 沒指定分組的作品一律在未分組；`works_assign_group` 只接受已在項目裡的作品（先用 `works_assign_projects` 加入）。
 - 四個新路由都由工具呼叫，覆蓋測試照常檢查；沒有新增排除項。細節見 [架構](architecture.md#項目分組與系列qc-113)。
 
-## 12. 不在這次範圍
+## 12. 公眾號排版主題（QC-136，原型 PT-20261129-001）
+
+- `variant_get` 對公眾號回 `layout_theme`（作品自己的，或 null）、`layout_theme_effective`（實際排版用的：自己的 → 使用者上次選的 → `sujian` 素箋）、`layout_theme_source`。其他平台三個欄位為 null。
+- `variant_update` 對公眾號收 `layout_theme`（`sujian`、`qingdan`、`liubai`、`moxian` 或 null）；其他平台回 400。照樣要 `base_revision`，過期回 409。
+- Agent 設的主題只屬於那件作品，不改使用者「上次選的」偏好；偏好由使用者在 App 裡選主題時更新。
+- `GET /api/v1/settings/wechat-layout-theme` 不做工具，列在排除清單：它是 App 給新作品的預設，作品實際用的主題已在 `variant_get`。
+
+## 13. 不在這次範圍
 
 - 公網或遠端存取（第二期經 Tailscale）。
 - 代為發布到平台（M4，只保留介面）。

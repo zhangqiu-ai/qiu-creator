@@ -310,6 +310,38 @@ export const VariantRevisionListResponseSchema = z.object({
 });
 export type VariantRevisionListResponse = z.infer<typeof VariantRevisionListResponseSchema>;
 
+// ---- 公眾號排版主題 (QC-136, PT-20261129-001) ------------------------------------
+
+/**
+ * Layout themes for 公眾號 articles. The app renders and copies the styled
+ * article itself (`@qiu-creator/platform-preview`); the server only stores
+ * which theme each work uses and the last one the user picked.
+ */
+export const WECHAT_LAYOUT_THEMES = ['sujian', 'qingdan', 'liubai', 'moxian'] as const;
+export const WechatLayoutThemeSchema = z.enum(WECHAT_LAYOUT_THEMES);
+export type WechatLayoutTheme = z.infer<typeof WechatLayoutThemeSchema>;
+
+/** 素箋: the theme when a work has none and the user never picked one. */
+export const DEFAULT_WECHAT_LAYOUT_THEME: WechatLayoutTheme = 'sujian';
+
+/** Where a 公眾號 variant's effective theme comes from. */
+export const WechatLayoutThemeSourceSchema = z.enum(['override', 'preference', 'default']);
+export type WechatLayoutThemeSource = z.infer<typeof WechatLayoutThemeSourceSchema>;
+
+/**
+ * `GET /api/v1/settings/wechat-layout-theme`: the theme the user last picked
+ * for a 公眾號 article, which works without their own theme follow. Set by
+ * the owner writing a `layout_theme` on a 公眾號 variant (agents' writes do
+ * not change it); null until then.
+ */
+export const WechatLayoutThemeSettingSchema = z.object({
+  theme: WechatLayoutThemeSchema.nullable(),
+  /** The theme works without their own use now: `theme`, or 素箋. */
+  effective: WechatLayoutThemeSchema,
+  updated_at: TimestampSchema.nullable(),
+});
+export type WechatLayoutThemeSetting = z.infer<typeof WechatLayoutThemeSettingSchema>;
+
 // ---- Overrides (QC-084) ---------------------------------------------------------
 
 /**
@@ -357,6 +389,18 @@ export const VariantViewSchema = z.object({
   tags_source: VariantFieldSourceSchema,
   /** Over-limit warnings on the resolved values; `body_too_long` has `cut_at`/`source_offset`. */
   warnings: z.array(VariantWarningSchema),
+  /**
+   * 公眾號 only (QC-136): this work's own layout theme, or null to follow the
+   * last one the user picked. Always null on the other platforms.
+   */
+  layout_theme: WechatLayoutThemeSchema.nullable(),
+  /**
+   * 公眾號 only: the theme to render with, resolved by the server (own theme,
+   * else the last picked, else 素箋). Null on the other platforms.
+   */
+  layout_theme_effective: WechatLayoutThemeSchema.nullable(),
+  /** Where `layout_theme_effective` comes from; null on the other platforms. */
+  layout_theme_source: WechatLayoutThemeSourceSchema.nullable(),
   /** Last override change; null while `exists` is false. */
   updated_at: TimestampSchema.nullable(),
   /** Only on a PATCH by an agent token whose title or tags were converted (QC-103). */
@@ -396,6 +440,12 @@ export const PatchVariantOverridesRequestSchema = z
     tags: TagsSchema.nullable().optional(),
     /** Only null (clear a legacy body override). Kept a string type so a string gets a clear 400. */
     body: z.string().max(VARIANT_BODY_MAX_CHARS).nullable().optional(),
+    /**
+     * 公眾號 only (QC-136): a layout theme, or null to follow the last picked
+     * one. Other platforms get 400 `validation_error`. An owner write of a
+     * theme also makes it the last picked one.
+     */
+    layout_theme: WechatLayoutThemeSchema.nullable().optional(),
   })
   .strict()
   .refine(
@@ -404,8 +454,9 @@ export const PatchVariantOverridesRequestSchema = z
       v.cover !== undefined ||
       v.images !== undefined ||
       v.tags !== undefined ||
-      v.body !== undefined,
-    { message: 'at least one of title, cover, images, tags or body is required' },
+      v.body !== undefined ||
+      v.layout_theme !== undefined,
+    { message: 'at least one of title, cover, images, tags, body or layout_theme is required' },
   );
 export type PatchVariantOverridesRequest = z.input<typeof PatchVariantOverridesRequestSchema>;
 
@@ -418,6 +469,8 @@ export const VariantOverridesSchema = z.object({
   hidden_images: z.array(IdSchema),
   tags: TagsSchema.nullable(),
   body: z.string().nullable(),
+  /** 公眾號 layout theme (QC-136); null when following, and in revisions written before it. */
+  layout_theme: WechatLayoutThemeSchema.nullable(),
 });
 export type VariantOverrides = z.infer<typeof VariantOverridesSchema>;
 

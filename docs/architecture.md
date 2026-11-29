@@ -283,10 +283,11 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | GET | `/api/v1/works/:id/variants` | 四個平台的解析結果（`VariantView`，依小紅書、公眾號、抖音、視頻號排序），沒有覆寫的平台也列出（QC-084） |
 | POST | `/api/v1/works/:id/variants` | **已棄用（QC-084）**：為沒有資料列的平台建立「全部跟隨」的列；已有的列在 `skipped` |
 | GET | `/api/v1/works/:id/variants/:platform` | 單一平台解析結果：各欄位與 `*_source`、推導出的正文、`warnings`、`revision`（還沒有覆寫時為 0），回 `ETag: "<revision>"` |
-| PATCH | `/api/v1/works/:id/variants/:platform` | 設定或清除覆寫值：`title`、`cover`、`images`、`tags`，null 代表改回跟隨原稿；`body` 只接受 null（清除舊資料的正文覆寫），字串回 400 `body_not_editable`；需要 `base_revision` 或 `If-Match`（第一次為 0），過期回 409 |
+| PATCH | `/api/v1/works/:id/variants/:platform` | 設定或清除覆寫值：`title`、`cover`、`images`、`tags`，以及只限公眾號的 `layout_theme`（QC-136；其他平台回 400），null 代表改回跟隨；`body` 只接受 null（清除舊資料的正文覆寫），字串回 400 `body_not_editable`；需要 `base_revision` 或 `If-Match`（第一次為 0），過期回 409 |
 | POST | `/api/v1/works/:id/variants/:platform/draft` | **已棄用（QC-084）**：全部改回跟隨原稿；沒有資料列時建立（201），有時需要 base |
 | DELETE | `/api/v1/works/:id/variants/:platform` | 清除該平台全部覆寫（留墓碑、保留歷史，版本號不回頭）；需要 `If-Match` |
 | GET | `/api/v1/works/:id/variants/:platform/revisions[/:revision]` | 覆寫值的歷史；QC-084 之前的版本在 `legacy` 帶完整內容 |
+| GET | `/api/v1/settings/wechat-layout-theme` | 使用者上次選的公眾號排版主題（`theme`，沒選過為 null）與沒有自己主題的作品實際用的（`effective`）（QC-136） |
 | GET | `/api/v1/events` | SSE 變更事件 |
 | GET | `/api/v1/changes` | 變更記錄的 JSON 分頁（`since`、`limit` 1–500，回 `next_since`、`has_more`、`latest_seq`），與 SSE 是同一份記錄；給輪詢的用戶端（MCP `changes_since`）（QC-087） |
 | GET | `/api/v1/agents/activity` | 主權杖：各（Agent, 作品）的即時狀態（非 idle），可用 `work_ids` 篩選，含側欄的全域與各項目計數（QC-096） |
@@ -766,6 +767,20 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
 **素材引用與永久刪除：** 已轉換的列以覆寫值計算引用（封面覆寫、`order`），尚未轉換的列仍用舊欄位。永久刪除素材時，清掉指向它的封面覆寫，並從 `order`、`hidden`、`extra` 移除它；不產生新版本。
 
 **已棄用（保留給舊用戶端）：** `POST …/variants`（建立沒有覆寫的資料列）、`POST …/variants/:platform/draft`（全部改回跟隨）。下方 QC-045／046 的 `inherit`，以及「寫入平台版本前先 `redraft`」的說明都已被取代：直接以 base 0 PATCH 即可。
+
+### 公眾號排版主題（QC-136）
+
+原型 PT-20261129-001（使用者核准）。正文排版與複製由 App 在 `@qiu-creator/platform-preview` 完成，伺服器不產生 HTML，只記住每件作品用哪套主題，以及使用者上次選的主題。
+
+- **主題 id**（contracts `WECHAT_LAYOUT_THEMES`）：`sujian` 素箋（預設，`DEFAULT_WECHAT_LAYOUT_THEME`）、`qingdan` 清單、`liubai` 留白、`moxian` 墨線。
+- **作品自己的主題：** 公眾號平台版本的覆寫值 `layout_theme`，和標題、封面等覆寫一樣：
+  - `PATCH …/variants/wechat_mp` 帶 `layout_theme`（四個 id 或 null）。需要 `base_revision`／`If-Match`（428、409 照舊），改了 revision 加一、寫歷史，發 `work.variant_changed`（`fields` 含 `layout_theme`）；值沒變就不寫。
+  - 其他平台送 `layout_theme` 回 400 `validation_error`。
+  - `DELETE`（清除全部覆寫）也清掉主題。已棄用的 `…/draft` 只清內容覆寫，不動主題。
+- **上次選的主題：** 存在 `app_settings` 的 `wechat_layout_theme`。主權杖寫入一個主題（不是 null）時更新，即使作品原本就是這個主題；Agent 寫入只算那件作品自己的，不改使用者的偏好。`GET /api/v1/settings/wechat-layout-theme` 回 `{theme, effective, updated_at}`，有 read 的權杖都能讀，第二期手機用同一個端點。
+- **生效主題由伺服器算好：** `VariantView` 的 `layout_theme`（自己的，或 null）、`layout_theme_effective`（自己的 → 上次選的 → 素箋）、`layout_theme_source`（`override`／`preference`／`default`）。其他平台三個欄位都是 null。所以「沒有自己主題」的作品會跟著使用者之後的選擇改變。
+- **資料表（`0025_wechat_layout_theme`）：** `platform_variants` 與 `platform_variant_revisions` 各加 `layout_theme`（CHECK 只收四個 id 或 NULL）。歷史的 `overrides.layout_theme` 在之前的版本為 null。回滾 SQL `WECHAT_LAYOUT_THEME_ROLLBACK_SQL` 只刪這兩欄；`app_settings` 裡的偏好留著（舊版本不讀）。只改了主題的平台版本保留資料列與版本號，回滾後等於沒有覆寫。
+- **MCP：** `variant_update` 收 `layout_theme`；`variant_get` 回生效主題。偏好端點列在排除清單（App 新作品的預設；作品實際主題已在 `variant_get`）。
 
 ## AI 基礎（QC-021）
 
