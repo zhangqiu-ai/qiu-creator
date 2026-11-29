@@ -13,6 +13,8 @@ allowBuilds:
   protobufjs: false
   # Pulled in by electron-builder for Windows installers only; we build a macOS .app. Not needed.
   electron-winstaller: false
+  # QC-143 semantic search runtime: its postinstall only fetches Linux CUDA binaries; the macOS ones ship in the package. Not needed.
+  onnxruntime-node: false
 
 minimumReleaseAgeExclude:
   - '@ui-sdk/core@0.1.0-beta.19'
