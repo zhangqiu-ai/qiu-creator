@@ -40,6 +40,13 @@ export type Place =
       name: string;
       /** The 素材庫 the viewer was opened over. */
       projectId?: string;
+    }
+  | {
+      /** 找相似 of an asset (QC-143): each reference asset is a step, so ⌘[ walks back. */
+      kind: 'similar';
+      id: string;
+      name: string;
+      projectId?: string;
     };
 
 function scopeKey(scope: LibraryScope | undefined): string {
@@ -57,6 +64,8 @@ export function placeKey(place: Place): string {
       return `work:${place.id}`;
     case 'asset':
       return `asset:${place.projectId ?? ''}`;
+    case 'similar':
+      return `similar:${place.id}`;
     case 'page':
       if (place.page === 'library') return `library:${scopeKey(place.scope)}`;
       if (place.page === 'assets') return `assets:${place.projectId ?? ''}`;
@@ -80,6 +89,8 @@ export function placeLabel(place: Place, projectName: (id: string) => string | n
       return place.title.trim() === '' ? t('editor.untitled') : place.title;
     case 'asset':
       return t('shell.historyAsset', { name: place.name });
+    case 'similar':
+      return t('assets.similarToken', { name: place.name });
     case 'page': {
       if (place.page !== 'library') return t(PAGE_LABEL[place.page]);
       const scope = place.scope ?? { kind: 'all' };
@@ -94,7 +105,7 @@ export function placeLabel(place: Place, projectName: (id: string) => string | n
 /** The small word on the right of a history menu row. */
 export function placeTag(place: Place): string | undefined {
   if (place.kind === 'work') return t('shell.historyTagWork');
-  if (place.kind === 'asset') return t('shell.historyTagAsset');
+  if (place.kind === 'asset' || place.kind === 'similar') return t('shell.historyTagAsset');
   if (place.page === 'library' && place.scope?.kind === 'project') {
     return t('shell.historyTagProject');
   }
@@ -105,6 +116,7 @@ export function placeIcon(place: Place): IconName {
   if (place.kind === 'work')
     return place.workKind === 'video' ? 'video' : place.workKind === 'image' ? 'image' : 'doc';
   if (place.kind === 'asset') return 'image';
+  if (place.kind === 'similar') return 'link';
   switch (place.page) {
     case 'library':
       return place.scope?.kind === 'trash' ? 'trash' : 'library';

@@ -9,7 +9,7 @@ import { TabsModel } from '../src/renderer/tabs.js';
 
 /* QC-141 前進／後退 (PT-20261129-004): the history's rules, the places' keys and the 前往 menu. */
 
-const page = (name: Exclude<Place, { kind: 'work' | 'asset' }>['page']): Place => ({
+const page = (name: Extract<Place, { kind: 'page' }>['page']): Place => ({
   kind: 'page',
   page: name,
 });

@@ -12,6 +12,8 @@ import {
   writeLastCategory,
   type SettingsCategory,
 } from './SettingsNav.js';
+import { SearchSettings } from './SearchSettings.js';
+import type { SettingsSection } from './navigation.js';
 import { focusHeading } from './page-focus.js';
 import { AgentsSettings } from './AgentsSettings.js';
 import { PublishSettings } from './draft/PublishSettings.js';
@@ -137,7 +139,7 @@ export function SettingsPage({
   /** Changes when a restore replaced the database: refetch everything shown here. */
   dataEpoch?: number;
   /** Scroll to and focus a section, e.g. from 「前往設定」. */
-  focusSection?: 'ai' | 'agents' | 'publish';
+  focusSection?: SettingsSection;
 }) {
   const aiHeading = useRef<HTMLHeadingElement>(null);
   // One page per category (QC-057); 設定 reopens on the one shown last.
@@ -553,6 +555,8 @@ export function SettingsPage({
             {cat === 'publish' && <PublishSettings />}
 
             {cat === 'agents' && <AgentsSettings client={client} />}
+
+            {cat === 'search' && <SearchSettings client={client} />}
 
             {cat === 'about' && (
               <section className="set-sec" aria-labelledby="set-about">

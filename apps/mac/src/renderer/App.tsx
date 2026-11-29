@@ -63,12 +63,14 @@ type Route =
       startAt?: number;
       /** 用到的素材 of a project (QC-062): the assets its works use. */
       projectId?: string;
+      /** 前進／後退 back into 找相似 of this asset (QC-143). */
+      similarId?: string;
     }
   | { page: 'ai' }
   | { page: 'prompts' }
   | { page: 'imports' }
   | { page: 'proposals' }
-  | { page: 'settings'; section?: 'ai' | 'agents' | 'publish' }
+  | { page: 'settings'; section?: SettingsSection }
   /**
    * 前進／後退 reached a work in 回收站 (QC-141): 還原並打開, or carry on in
    * the direction the person was going.
@@ -381,6 +383,11 @@ export function App() {
   const hist = useSyncExternalStore(history.subscribe, history.getSnapshot);
   /** The asset the viewer in 素材庫 shows, reported by the page. */
   const [assetView, setAssetView] = useState<{ id: string; name: string } | null>(null);
+  /** 找相似's reference asset in 素材庫 (QC-143), reported by the page. */
+  const [similarView, setSimilarView] = useState<{ id: string; name: string } | null>(null);
+  const [similarRequest, setSimilarRequest] = useState<
+    { id: string | null; n: number } | undefined
+  >(undefined);
   const [viewRequest, setViewRequest] = useState<{ id: string | null; n: number } | undefined>(
     undefined,
   );
@@ -405,9 +412,16 @@ export function App() {
       case 'library':
         return { kind: 'page', page: 'library', scope, projectName };
       case 'assets':
-        return assetView === null
-          ? { kind: 'page', page: 'assets', projectId: routeProjectId }
-          : { kind: 'asset', id: assetView.id, name: assetView.name, projectId: routeProjectId };
+        return assetView !== null
+          ? { kind: 'asset', id: assetView.id, name: assetView.name, projectId: routeProjectId }
+          : similarView !== null
+            ? {
+                kind: 'similar',
+                id: similarView.id,
+                name: similarView.name,
+                projectId: routeProjectId,
+              }
+            : { kind: 'page', page: 'assets', projectId: routeProjectId };
       case 'settings':
         return { kind: 'page', page: 'settings', section: settingsSection };
       default:
@@ -422,6 +436,7 @@ export function App() {
     scope,
     projectName,
     assetView,
+    similarView,
     routeProjectId,
     settingsSection,
   ]);
@@ -485,6 +500,21 @@ export function App() {
   /** Show a page or the asset viewer the history went to. */
   const showPlace = (target: Place) => {
     if (target.kind === 'work') return;
+    const here = route.page === 'assets' && route.projectId === target.projectId;
+    if (target.kind === 'similar') {
+      if (here) {
+        setViewRequest((r) => ({ id: null, n: (r?.n ?? 0) + 1 }));
+        setSimilarRequest((r) => ({ id: target.id, n: (r?.n ?? 0) + 1 }));
+      } else {
+        setRoute({
+          page: 'assets',
+          focusAssetId: null,
+          projectId: target.projectId,
+          similarId: target.id,
+        });
+      }
+      return;
+    }
     if (target.kind === 'asset') {
       if (route.page === 'assets' && route.projectId === target.projectId) {
         setViewRequest((r) => ({ id: target.id, n: (r?.n ?? 0) + 1 }));
@@ -501,6 +531,7 @@ export function App() {
       case 'assets':
         if (route.page === 'assets' && route.projectId === target.projectId) {
           setViewRequest((r) => ({ id: null, n: (r?.n ?? 0) + 1 }));
+          setSimilarRequest((r) => ({ id: null, n: (r?.n ?? 0) + 1 }));
         } else {
           setRoute({ page: 'assets', focusAssetId: null, projectId: target.projectId });
         }
@@ -524,7 +555,7 @@ export function App() {
     const target = entry.place;
     if (target.kind !== 'work') {
       if (
-        target.kind === 'asset' &&
+        (target.kind === 'asset' || target.kind === 'similar') &&
         !(route.page === 'assets' && route.projectId === target.projectId)
       ) {
         arrive(target);
@@ -790,7 +821,7 @@ export function App() {
                         />
                       ) : route.page === 'assets' ? (
                         <AssetsPage
-                          key={`${route.focusAssetId ?? 'assets'}:${String(route.startAt ?? '')}:${route.projectId ?? ''}:${String(dataEpoch)}`}
+                          key={`${route.focusAssetId ?? 'assets'}:${String(route.startAt ?? '')}:${route.projectId ?? ''}:${route.similarId ?? ''}:${String(dataEpoch)}`}
                           client={connection.client}
                           project={
                             route.projectId === undefined
@@ -817,6 +848,9 @@ export function App() {
                           }}
                           onViewerChange={setAssetView}
                           viewRequest={viewRequest}
+                          onSimilarChange={setSimilarView}
+                          similarRequest={similarRequest}
+                          initialSimilarId={route.similarId}
                         />
                       ) : route.page === 'proposals' ? (
                         <ProposalsPage

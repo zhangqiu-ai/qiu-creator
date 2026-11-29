@@ -8928,3 +8928,215 @@ mark.hit {
 .gone-card__error {
   color: var(--qc-bad);
 }
+
+/* ---- 語意相近、找相似、語意模型（QC-143，PT-20261129-005） ---- */
+.asset-grid--small {
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+}
+.asset-grid--small .atile__thumb {
+  aspect-ratio: 4 / 3;
+}
+.atile-wrap--small .atile {
+  gap: 4px;
+}
+.atile__sem {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--qc-ink3);
+}
+.atile__sem > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.atile__sem b {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--qc-line);
+  border-radius: 999px;
+  font-weight: 500;
+  color: var(--qc-ink2);
+}
+/* 找相似's reference asset: framed in the accent colour. */
+.atile-wrap--reference .atile {
+  border-color: var(--qc-accent);
+  box-shadow: 0 0 0 1px var(--qc-accent);
+}
+.asem {
+  margin-top: 20px;
+}
+.asem__note {
+  margin: 16px 0 0;
+  font-size: 12px;
+}
+.asim__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.asim__empty {
+  margin-top: 16px;
+}
+/* The search box as a 「與某張相似」 token. */
+.search--token {
+  color: var(--qc-ink2);
+}
+.simtoken {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--qc-ink);
+}
+.simtoken .athumb,
+.simtoken img {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.simtoken__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search__clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--qc-ink3);
+}
+.search__clear:hover {
+  background: var(--qc-sunken);
+  color: var(--qc-ink);
+}
+/* The model's cards: invite, progress, failure. */
+.sem-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin-top: 20px;
+  padding: 12px 14px;
+  border: 1px solid var(--qc-line);
+  border-radius: var(--qc-radius-card);
+  background: var(--qc-surface);
+  font-size: 12.5px;
+}
+.sem-card--invite {
+  border-color: color-mix(in srgb, var(--qc-accent) 30%, var(--qc-line));
+  background: var(--qc-accent-soft);
+}
+.sem-card--invite > .icon {
+  color: var(--qc-accent);
+}
+.sem-card--failed {
+  border-color: color-mix(in srgb, var(--qc-bad) 30%, var(--qc-line));
+  background: var(--qc-bad-soft);
+}
+.sem-card--failed > .icon,
+.sem-card--failed b {
+  color: var(--qc-bad);
+}
+.sem-card--progress {
+  flex-direction: column;
+  align-items: stretch;
+  max-width: 480px;
+}
+.sem-card__text {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--qc-ink2);
+}
+.sem-card__text b {
+  color: var(--qc-ink);
+}
+.sem-card__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sem-card__acts {
+  display: flex;
+  gap: 8px;
+}
+.sem-card__note {
+  margin: 0;
+  color: var(--qc-ink3);
+  font-size: 12px;
+}
+.sem-card__error {
+  margin: 0;
+  color: var(--qc-bad);
+  font-size: 12px;
+}
+.sem-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--qc-sunken);
+}
+.sem-bar i {
+  display: block;
+  height: 100%;
+  background: var(--qc-accent);
+  transition: width var(--qc-dur-fast) var(--qc-ease-out);
+}
+/* 下載本機語意模型？ */
+.sem-consent__lead {
+  margin: 0 0 12px;
+}
+.sem-consent {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 10px 12px;
+  margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--qc-line);
+  font-size: 13px;
+}
+.sem-consent dt {
+  color: var(--qc-ink3);
+}
+.sem-consent dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sem-consent__url {
+  font-size: 12px;
+}
+.aindex__battery {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+.aindex__battery .icon {
+  flex: none;
+  margin-top: 2px;
+}
+.set-row--block {
+  display: block;
+}
+.set-row--block .sem-card {
+  margin-top: 0;
+}

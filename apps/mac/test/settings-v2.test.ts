@@ -63,7 +63,7 @@ describe('外觀 preference (QC-038)', () => {
 });
 
 describe('設定 categories', () => {
-  it('lists the categories of the approved boards (Agent 與 MCP: QC-091, PT-20261124-001; 發布帳號: QC-137, PT-20261129-002)', () => {
+  it('lists the categories of the approved boards (Agent 與 MCP: QC-091, PT-20261124-001; 發布帳號: QC-137, PT-20261129-002; 素材搜尋: QC-143, PT-20261129-005)', () => {
     expect(CATEGORIES.map((c) => c.label)).toEqual([
       '外觀',
       '本機服務',
@@ -72,9 +72,10 @@ describe('設定 categories', () => {
       '發布帳號',
       'Agent 與 MCP',
       '資料夾',
+      '素材搜尋',
       '關於',
     ]);
-    expect(Object.keys(CATEGORY_HEADING)).toHaveLength(8);
+    expect(Object.keys(CATEGORY_HEADING)).toHaveLength(9);
   });
 
   it('reopens on the category shown last, and on 外觀 when nothing (valid) is stored (QC-057)', () => {
