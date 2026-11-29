@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-29 · QC-145 合併
+
+- 合併 QC-145 圖片在任何地方都能複製到剪貼簿，QC-145 完成；縮圖限制記為 QC-147，兩個偶發測試記入 QC-135。合併後 typecheck、lint、apps/mac 607 passed／0 failed。
+
 ## 2026-11-29 · QC-142 後端缺口合併
 
 - 合併 QC-142 後端缺口（OCR 資訊、單張重新辨識、細分篩選、facets），合併後 typecheck、lint、搜尋測試通過。

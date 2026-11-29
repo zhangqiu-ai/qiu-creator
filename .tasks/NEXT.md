@@ -10,6 +10,8 @@ QC-126、QC-133 發現：`image-post.spec.ts:217` 在動畫中途量 toast 位�
 
 **追加（2026-11-29）:** QC-143 開發中 QC-142 的「rebuilds」測試偶發失敗一次，之後連跑 18 次通過，原因未查明。
 
+**追加（2026-11-29，QC-145 發現）:** `work-media.test.ts`「refuses tampered…」以末兩字改 `AA` 當竄改，簽名本就以 `AA` 結尾時不變（約千分之一）；`publish-data.test.ts`「fills every field…」10 ms 輪詢時 `JobWatch.check()` 回傳舊查詢而偶發 `running`。
+
 ## QC-132: UI SDK 收尾（分頁列、卡片選取、release-age 例外）
 
 **Priority:** P3 | **Assignee:** qc-frontend | **Tags:** frontend

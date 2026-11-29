@@ -1,3 +1,11 @@
+## QC-145: 圖片在任何地方都能複製到剪貼簿
+
+**Priority:** P0 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+**Completed:** 2026-11-29（1f83b4b、證據 1c2f054，merge 3631cf6）
+
+共用複製動作（主程序 `copy-image.ts`）：素材讀原檔、服務 URL 只收本機、畫面自繪圖交像素；WebP／GIF／HEIC／AVIF 以 macOS `sips` 轉 PNG，原檔只讀；QC-136「複製圖 n」改走同一動作（順修 WebP 讀不到）。全域圖層讓任何 `<img>` 支援右鍵「複製圖片 ⌘C」、⌘C 與選單列「拷貝」，檢視器與大圖預覽有工具列按鈕；輸入框、選取文字、編輯器打字時不攔 ⌘C，編輯器只在選中單張圖時複製圖片；圖片上小氣泡回饋，不用 toast（DESIGN.md「複製圖片」）。限制：動圖只取第一幀；長邊上限 8192、64 MB 上限；作品庫卡片封面與文章頂部封面條只能複製 512 px 縮圖（另記 QC-147）；`<video>` 畫面不可複製。子會話：test 1659／0；e2e 一般 108 passed／10 skipped／0 failed，動效 109／9／0；合併後 typecheck、lint、apps/mac 607／0。NOT_VERIFIED：真實系統剪貼簿貼到微信／公眾號後台／Figma、打包後 App、實機 ⌘C。證據 `docs/evidence/qc145-delivery.md`、`qc145-shots/`。
+
 ## QC-140: 選取浮動工具條看不清、點 Prompt 後跑位被遮擋、自訂 Prompt 沒同步
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend

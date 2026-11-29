@@ -1,5 +1,12 @@
 # Backlog
 
+## QC-147: 作品卡封面與文章頂部封面條複製原圖
+
+**Priority:** P3 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend
+
+QC-145 限制：作品庫卡片封面與文章頂部封面條只拿到服務的 512 px 卡片圖，列表 API 沒有原檔位址，所以只能複製縮圖（氣泡已說明）。要複製原圖需服務在列表多給封面原檔欄位（含 MCP 同步），前端改用原檔。
+
+
 ## QC-146: QC-140 範圍外發現：工具條靠左蓋到側欄、內建指令副本與本文為繁體、AI 面板無法回到全文
 
 **Priority:** P3 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
