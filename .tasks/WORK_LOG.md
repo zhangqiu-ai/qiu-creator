@@ -1,5 +1,10 @@
 # Work Log
 
+## 2026-11-29 · 開 QC-140、QC-141
+
+- 開 QC-140 選取浮動工具條看不清、點 Prompt 後跑位被遮擋、自訂 Prompt 沒同步（使用者回報，qc-bugfix）。
+- 開 QC-141 App 頂欄重新設計並加入前進／後退（使用者要求，先由 qc-prototype 出原型）。
+
 ## 2026-11-29 · QC-139 合併
 
 - 合併 QC-139 前端（AI 圖片自動入庫的介面），QC-139 完成。合併後 typecheck、lint、apps/mac 測試通過。QC-138 前端派 qc-frontend。
