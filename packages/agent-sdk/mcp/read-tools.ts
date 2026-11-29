@@ -156,7 +156,7 @@ export const READ_TOOLS: readonly McpToolDef[] = [
       'GET /api/v1/assets/:id/references',
       'GET /api/v1/assets/:id/works',
     ],
-    description: `One asset: metadata (kind, size, dimensions, duration, tags, notes), where an AI-made image came from (ai_source), and where it is used (works and platform versions). No file content. ${USER_DATA_NOTE}`,
+    description: `One asset: metadata (kind, size, dimensions, duration, tags, notes, EXIF capture time and camera, text recognized in a picture: ocr_text and ocr_status), where an AI-made image came from (ai_source), and where it is used (works and platform versions). No file content. ${USER_DATA_NOTE}`,
     inputSchema: { id: id('asset') },
     run: async (client, args) => {
       const [asset, references, works] = await Promise.all([

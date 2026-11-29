@@ -262,10 +262,26 @@ export function registerAssetRoutes(
       },
     },
     (req, reply) => {
-      const asset = assets.get(req.params.id);
+      // QC-142 前端: with its recognized text (圖中文字) for the info panel.
+      const asset = assets.getWithOcr(req.params.id);
       // QC-037: send it back as If-Match when editing.
       reply.header('etag', `"${String(asset.revision ?? 1)}"`);
       return asset;
+    },
+  );
+
+  // QC-142 前端 重新辨識 (owner): the picture goes back in the OCR queue; asset.updated when done.
+  app.post(
+    '/api/v1/assets/:id/ocr',
+    {
+      schema: {
+        params: AssetIdParamsSchema,
+        response: { 202: AssetRecordSchema, ...errorResponses },
+      },
+    },
+    (req, reply) => {
+      reply.code(202);
+      return assets.recognizeAgain(req.params.id);
     },
   );
 

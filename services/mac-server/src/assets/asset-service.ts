@@ -15,7 +15,9 @@ import {
   type AssetRecord,
   type AssetWorkItem,
   type AiImageSource,
+  type AssetFacets,
   type AssetSemanticItem,
+  type Platform,
   type ListAssetsQuery,
   type SimilarAssetsQuery,
   type SimilarAssetsResponse,
@@ -547,8 +549,9 @@ export class AssetService {
     const total =
       search !== null && rows[0] !== undefined ? (rows[0].total_count ?? 0) : countRow();
     const items = this.withAiSources(rows.map(toRecord));
+    const facets = q.facets === 'true' ? { facets: this.facetsOf(q) } : {};
     if (search === null || q.q === undefined) {
-      return { items, total, limit: q.limit, offset: q.offset };
+      return { items, total, limit: q.limit, offset: q.offset, ...facets };
     }
     const matches = this.search.matches(items, q.q);
     return {
@@ -557,7 +560,79 @@ export class AssetService {
       limit: q.limit,
       offset: q.offset,
       index: this.search.status(),
+      ...facets,
       semantic: null,
+    };
+  }
+
+  /**
+   * Facet counts (QC-142 前端): one query for the assets matching every
+   * non-facet filter, then each group counted in JS against all the other
+   * groups' filters but not its own.
+   */
+  private facetsOf(q: z.output<typeof ListAssetsQuerySchema>): AssetFacets {
+    const { where, params } = this.filterSql(q, { facets: true });
+    const search = q.q === undefined ? null : this.search.searchSql(q.q);
+    if (search !== null) {
+      where.push(search.where);
+      params.push(...search.params);
+    }
+    const rows = this.db
+      .prepare<
+        (string | number)[],
+        {
+          model: string | null;
+          purpose: 'image' | 'cover' | null;
+          platform: Platform | null;
+          ocr: number;
+          note: number;
+          tags: number;
+        }
+      >(
+        `SELECT ai.model, ai.purpose, ai.platform,
+                EXISTS (SELECT 1 FROM asset_search x WHERE x.asset_id = assets.id
+                        AND x.ocr_status = 'ready' AND x.ocr <> '') AS ocr,
+                (coalesce(assets.note, '') <> '' OR coalesce(assets.alt_text, '') <> '') AS note,
+                (json_array_length(assets.tags) > 0) AS tags
+         FROM assets LEFT JOIN asset_ai_sources ai ON ai.asset_id = assets.id
+         ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}`,
+      )
+      .all(...params);
+    type Row = (typeof rows)[number];
+    const flag = (want: 'true' | 'false' | undefined, value: boolean) =>
+      want === undefined || (want === 'true') === value;
+    const groups = {
+      ai_generated: (r: Row) => flag(q.ai_generated, r.model !== null),
+      ai_model: (r: Row) => q.ai_model === undefined || r.model === q.ai_model,
+      ai_purpose: (r: Row) => q.ai_purpose === undefined || r.purpose === q.ai_purpose,
+      ai_platform: (r: Row) => q.ai_platform === undefined || r.platform === q.ai_platform,
+      has_ocr: (r: Row) => flag(q.has_ocr, r.ocr === 1),
+      has_note: (r: Row) => flag(q.has_note, r.note === 1),
+      has_tags: (r: Row) => flag(q.has_tags, r.tags === 1),
+    };
+    const names = Object.keys(groups) as (keyof typeof groups)[];
+    const others = (r: Row, own: keyof typeof groups) =>
+      names.every((g) => g === own || groups[g](r));
+    const tally = <V extends string>(own: keyof typeof groups, pick: (r: Row) => V | null) => {
+      const counts = new Map<V, number>();
+      for (const r of rows) {
+        const v = pick(r);
+        if (v !== null && others(r, own)) counts.set(v, (counts.get(v) ?? 0) + 1);
+      }
+      return [...counts]
+        .map(([value, count]) => ({ value, count }))
+        .sort((a, b) => b.count - a.count || (a.value < b.value ? -1 : 1));
+    };
+    const count = (own: keyof typeof groups, test: (r: Row) => boolean) =>
+      rows.filter((r) => test(r) && others(r, own)).length;
+    return {
+      ai_generated: count('ai_generated', (r) => r.model !== null),
+      ai_model: tally('ai_model', (r) => r.model),
+      ai_purpose: tally('ai_purpose', (r) => r.purpose),
+      ai_platform: tally('ai_platform', (r) => r.platform),
+      has_ocr: count('has_ocr', (r) => r.ocr === 1),
+      has_note: count('has_note', (r) => r.note === 1),
+      has_tags: count('has_tags', (r) => r.tags === 1),
     };
   }
 
@@ -587,6 +662,18 @@ export class AssetService {
     }
     const items = this.semanticItems(near, where, params, q.semantic_limit);
     return { ...res, semantic: { items, status } };
+  }
+
+  /** One asset with its recognized text (`GET /assets/:id`). */
+  getWithOcr(id: string): AssetRecord {
+    return { ...this.get(id), ...this.search.ocrOf(id) };
+  }
+
+  /** 重新辨識 (QC-142 前端): recognize one picture's text again. */
+  recognizeAgain(id: string): AssetRecord {
+    const asset = this.get(id);
+    this.search.recognizeAgain(id, asset.kind);
+    return { ...asset, ...this.search.ocrOf(id) };
   }
 
   /** 找相似 (QC-143): assets whose pictures are closest to this one's. */
@@ -638,10 +725,26 @@ export class AssetService {
   }
 
   /** Every list filter except `q`, as SQL to AND (the outer table is `assets`). */
-  private filterSql(q: z.output<typeof ListAssetsQuerySchema>): {
+  private filterSql(
+    q: z.output<typeof ListAssetsQuerySchema>,
+    options: { facets?: boolean } = {},
+  ): {
     where: string[];
     params: (string | number)[];
   } {
+    // Facet groups are counted in JS (facetsOf); leave them out of the SQL then.
+    if (options.facets === true) {
+      q = {
+        ...q,
+        ai_generated: undefined,
+        ai_model: undefined,
+        ai_purpose: undefined,
+        ai_platform: undefined,
+        has_ocr: undefined,
+        has_note: undefined,
+        has_tags: undefined,
+      };
+    }
     const where: string[] = [];
     const params: (string | number)[] = [];
     if (q.scope === 'trash') where.push('deleted_at IS NOT NULL');
@@ -673,6 +776,34 @@ export class AssetService {
         `${q.ai_generated === 'true' ? '' : 'NOT '}EXISTS (SELECT 1 FROM asset_ai_sources s WHERE s.asset_id = assets.id)`,
       );
     }
+    // QC-142 前端: finer AI filters and 更多篩選.
+    const ai: string[] = [];
+    if (q.ai_model !== undefined) {
+      ai.push('s.model = ?');
+      params.push(q.ai_model);
+    }
+    if (q.ai_purpose !== undefined) {
+      ai.push('s.purpose = ?');
+      params.push(q.ai_purpose);
+    }
+    if (q.ai_platform !== undefined) {
+      ai.push('s.platform = ?');
+      params.push(q.ai_platform);
+    }
+    if (ai.length > 0) {
+      where.push(
+        `EXISTS (SELECT 1 FROM asset_ai_sources s WHERE s.asset_id = assets.id AND ${ai.join(' AND ')})`,
+      );
+    }
+    const has = (flag: 'true' | 'false' | undefined, sql: string) => {
+      if (flag !== undefined) where.push(flag === 'true' ? sql : `NOT ${sql}`);
+    };
+    has(
+      q.has_ocr,
+      "EXISTS (SELECT 1 FROM asset_search x WHERE x.asset_id = assets.id AND x.ocr_status = 'ready' AND x.ocr <> '')",
+    );
+    has(q.has_note, "(coalesce(assets.note, '') <> '' OR coalesce(assets.alt_text, '') <> '')");
+    has(q.has_tags, 'json_array_length(assets.tags) > 0');
     // QC-142 filters.
     if (q.referenced !== undefined)
       where.push(`${q.referenced === 'true' ? '' : 'NOT '}${REFERENCED_SQL}`);
