@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-29 · QC-142 後端缺口合併
+
+- 合併 QC-142 後端缺口（OCR 資訊、單張重新辨識、細分篩選、facets），合併後 typecheck、lint、搜尋測試通過。
+
 ## 2026-11-29 · QC-143 後端合併
 
 - 合併 QC-143 後端（語意搜尋、找相似、模型下載管理），推論套件未安裝前語意功能為 unavailable；合併後 typecheck、lint、相關測試通過。待使用者同意安裝 onnxruntime-node 與下載真模型實測。

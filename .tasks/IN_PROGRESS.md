@@ -26,6 +26,8 @@
 
 **後端已合併（2026-11-29）:** a4f6c19（merge 8304917），遷移 0029：assets_fts（trigram＋search_fold＋拼音）、背景索引器、Swift `qc-ocr`（Vision 本機 OCR）、EXIF 只取拍攝時間與相機（GPS 不讀）、命中原因 `matches`、新篩選、`semantic` 預留 null；5,000 素材最慢 p95 42 ms。發版注意：建置機需 Xcode／CLT（`xcrun swiftc`），建議把 `bin/qc-ocr` 加進 installer `SERVER_REQUIRED_FILES` 並實機確認。
 
+**後端缺口已合併（2026-11-29）:** 3488a87（merge 8d7d1fe）：資訊欄 `ocr_text`／`ocr_status`、單張重新辨識（`POST /assets/:id/ocr`，主權杖，MCP 排除）、AI 模型／用途／平台篩選、has_ocr／has_note／has_tags、facets（5,000 素材最慢 p95 45.1 ms）。
+
 **原型核准（2026-11-29）:** PT-20261129-005（6 張畫板，畫布第 50 版）使用者「照推薦核准」：兩組結果、符合在上；第一次搜尋時在語意組邀請下載模型；第一版不做欄位語法；用電池時降速；不搜回收站，無結果時提供「在回收站找」。介面前端排在 QC-138 之後、QC-141 之前。
 
 ## QC-143: 素材庫搜尋升級（二）：本機語意搜尋與找相似
