@@ -81,6 +81,17 @@ const bridge: CreatorHubBridge = {
   pickFolder: () => ipcRenderer.invoke(IPC.pickFolder) as Promise<string | null>,
   reveal: (target: RevealTarget) => ipcRenderer.invoke(IPC.reveal, target) as Promise<boolean>,
   copyText: (text) => ipcRenderer.invoke(IPC.copyText, text) as Promise<void>,
+  wechatCopy: (content) => ipcRenderer.invoke(IPC.wechatCopy, content) as Promise<void>,
+  wechatCopyImage: (picture) => ipcRenderer.invoke(IPC.wechatCopyImage, picture) as Promise<void>,
+  wechatExportImages: (items) =>
+    ipcRenderer.invoke(IPC.wechatExportImages, items) as Promise<{
+      folder: string;
+      written: number;
+    } | null>,
+  wechatPictureDataUrl: (picture) =>
+    ipcRenderer.invoke(IPC.wechatPictureDataUrl, picture) as Promise<string>,
+  wechatSaveHtml: (title, html) =>
+    ipcRenderer.invoke(IPC.wechatSaveHtml, title, html) as Promise<string | null>,
   assetText: (assetId) => ipcRenderer.invoke(IPC.assetText, assetId) as Promise<AssetText | null>,
   getTheme: () => ipcRenderer.invoke(IPC.getTheme) as Promise<ThemeSource>,
   setTheme: (theme) => ipcRenderer.invoke(IPC.setTheme, theme) as Promise<void>,

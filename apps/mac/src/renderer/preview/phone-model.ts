@@ -63,6 +63,11 @@ export interface PhoneModel {
   body: PhoneBody;
   /** Index into `body.blocks` the editor caret is in (follow highlight), or null. */
   current: number | null;
+  /**
+   * 公眾號 正文 with a layout theme (QC-136): the converter's HTML, shown as is
+   * (what pastes into the editor); '' for an empty body. Absent elsewhere.
+   */
+  wechatHtml?: string;
 }
 
 /** What the screens can ask for. All optional fields of the publish screen go through here. */

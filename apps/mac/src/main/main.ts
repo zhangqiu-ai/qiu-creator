@@ -7,9 +7,11 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  ClipboardItem,
   dialog,
   ipcMain,
   Menu,
+  nativeImage,
   nativeTheme,
   powerMonitor,
   protocol,
@@ -62,6 +64,16 @@ import { permissionAllowed } from './permissions.js';
 import { performProxyRequest } from './proxy.js';
 import { readEventStream } from './sse.js';
 import { UploadManager, type UploadConnection } from './uploads.js';
+import {
+  exportPictures,
+  freeName,
+  htmlDocument,
+  htmlFileName,
+  isExportList,
+  isPicture,
+  isRichContent,
+  pictureBytes,
+} from './wechat-copy.js';
 
 /**
  * The Mac service (mac-server) is owned by launchd, not by this app. The app
@@ -401,6 +413,117 @@ function registerIpc(): void {
       throw new Error('invalid text');
     }
     await clipboard.writeText(text);
+  });
+  registerWechatCopy(handle);
+}
+
+/**
+ * e2e runs in the background (QC-060/QC-064) and must not touch the person's
+ * clipboard or open native dialogs: the 公眾號 copy (QC-136) then writes to
+ * `qcE2e.clipboard`, fails when a spec sets `qcE2e.clipboardFails`, and saves
+ * into `qcE2e.folder` instead of asking. Specs reach it with `app.evaluate`.
+ */
+interface WechatE2e {
+  clipboard: { html?: string; text?: string; image?: { width: number; height: number } } | null;
+  clipboardFails: boolean;
+  folder: string | null;
+}
+function wechatE2e(): WechatE2e | null {
+  if (!backgroundRun) return null;
+  const g = globalThis as { qcE2e?: WechatE2e };
+  g.qcE2e ??= { clipboard: null, clipboardFails: false, folder: null };
+  return g.qcE2e;
+}
+
+function registerWechatCopy(
+  handle: (channel: string, fn: (...args: unknown[]) => unknown) => void,
+): void {
+  const refuse = () => {
+    // A clipboard another app holds: the renderer explains it in place.
+    if (wechatE2e()?.clipboardFails === true) throw new Error('clipboard refused');
+  };
+  wechatE2e();
+  handle(IPC.wechatCopy, async (content) => {
+    if (!isRichContent(content)) throw new Error('invalid content');
+    refuse();
+    const e2e = wechatE2e();
+    if (e2e !== null) {
+      e2e.clipboard = { html: content.html, text: content.text };
+      return;
+    }
+    await clipboard.write([
+      new ClipboardItem({ 'text/html': content.html, 'text/plain': content.text }),
+    ]);
+  });
+  handle(IPC.wechatCopyImage, async (picture) => {
+    if (!isPicture(picture)) throw new Error('invalid picture');
+    refuse();
+    const bytes = await pictureBytes(picture, connection()?.baseUrl ?? null, fetch);
+    const image = nativeImage.createFromBuffer(Buffer.from(bytes));
+    if (image.isEmpty()) throw new Error('not a picture this Mac can copy');
+    const e2e = wechatE2e();
+    if (e2e !== null) {
+      e2e.clipboard = { image: image.getSize() };
+      return;
+    }
+    // Any format this Mac reads goes in as PNG, which every editor takes.
+    const png = new Blob([Uint8Array.from(image.toPNG())], { type: 'image/png' });
+    await clipboard.write([new ClipboardItem({ 'image/png': png })]);
+  });
+  handle(IPC.wechatPictureDataUrl, async (picture) => {
+    if (!isPicture(picture)) throw new Error('invalid picture');
+    const bytes = await pictureBytes(picture, connection()?.baseUrl ?? null, fetch);
+    const image = nativeImage.createFromBuffer(Buffer.from(bytes));
+    if (image.isEmpty()) throw new Error('not a picture this Mac can read');
+    // JPEG keeps photos small; the editor may refuse a large clipboard (NOT_VERIFIED).
+    return `data:image/jpeg;base64,${image.toJPEG(85).toString('base64')}`;
+  });
+  handle(IPC.wechatExportImages, async (items) => {
+    if (!isExportList(items)) throw new Error('invalid pictures');
+    const e2e = wechatE2e();
+    let folder: string | null;
+    if (e2e !== null) folder = e2e.folder;
+    else {
+      const win = BrowserWindow.getFocusedWindow();
+      const options = {
+        title: language().t('main.wechatExportTitle'),
+        buttonLabel: language().t('main.wechatExportButton'),
+        properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[],
+      };
+      const result =
+        win === null
+          ? await dialog.showOpenDialog(options)
+          : await dialog.showOpenDialog(win, options);
+      folder = result.canceled ? null : (result.filePaths[0] ?? null);
+    }
+    if (folder === null) return null;
+    const written = await exportPictures(folder, items, connection()?.baseUrl ?? null, fetch);
+    return { folder, written };
+  });
+  handle(IPC.wechatSaveHtml, async (title, html) => {
+    const content = { html, text: '' };
+    if (typeof title !== 'string' || !isRichContent(content)) throw new Error('invalid html');
+    const name = htmlFileName(title);
+    const e2e = wechatE2e();
+    let target: string | null;
+    if (e2e !== null)
+      target = e2e.folder === null ? null : path.join(e2e.folder, freeName(e2e.folder, name));
+    else {
+      const win = BrowserWindow.getFocusedWindow();
+      const options = {
+        title: language().t('main.wechatSaveTitle'),
+        defaultPath: path.join(app.getPath('downloads'), name),
+        filters: [{ name: 'HTML', extensions: ['html'] }],
+      };
+      const result =
+        win === null
+          ? await dialog.showSaveDialog(options)
+          : await dialog.showSaveDialog(win, options);
+      target = result.canceled ? null : result.filePath;
+    }
+    if (target === null) return null;
+    await fs.writeFile(target, htmlDocument(title, content.html), 'utf8');
+    return target;
   });
 }
 

@@ -24,6 +24,7 @@ import { settingsPages } from './settingsPages.js';
 import { shell } from './shell.js';
 import { tabs } from './tabs.js';
 import { videoWork } from './videoWork.js';
+import { wechatLayout } from './wechatLayout.js';
 import { workActions } from './workActions.js';
 
 /**
@@ -57,6 +58,7 @@ export const catalog = {
   editorSide,
   agents,
   live,
+  wechatLayout,
 } as const;
 
 type Areas = typeof catalog;

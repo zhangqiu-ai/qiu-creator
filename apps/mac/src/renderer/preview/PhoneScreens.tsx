@@ -1003,7 +1003,15 @@ export function BodyScreen({ model, actions }: { model: PhoneModel; actions: Pho
           {model.author} <span>· {model.dateLabel}</span>
         </div>
         {hint}
-        <BodyBlocks model={model} actions={actions} />
+        {model.wechatHtml === undefined ? (
+          <BodyBlocks model={model} actions={actions} />
+        ) : model.wechatHtml === '' ? (
+          <p className="ph-wxempty">{t('wechatLayout.emptyPhone')}</p>
+        ) : (
+          // The converter's output (QC-136): every text escaped, URLs checked, raw HTML
+          // dropped; shown as is because it is exactly what pastes into the editor.
+          <div className="ph-wxart" dangerouslySetInnerHTML={{ __html: model.wechatHtml }} />
+        )}
       </div>
     );
   } else {

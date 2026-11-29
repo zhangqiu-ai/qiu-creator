@@ -125,6 +125,18 @@ export interface CreatorHubBridge {
   pickFolder: () => Promise<string | null>;
   reveal: (target: RevealTarget) => Promise<boolean>;
   copyText: (text: string) => Promise<void>;
+  /** 複製到公眾號 (QC-136): the article as HTML and plain text, both in the clipboard. */
+  wechatCopy: (content: { html: string; text: string }) => Promise<void>;
+  /** 複製圖 n: one picture into the clipboard. */
+  wechatCopyImage: (picture: WechatPicture) => Promise<void>;
+  /** 全部匯出…: asks for a folder and writes each picture; null when cancelled. */
+  wechatExportImages: (
+    items: readonly { picture: WechatPicture; fileName: string }[],
+  ) => Promise<{ folder: string; written: number } | null>;
+  /** 方案 B (experimental): a picture as a data URL to put inside the clipboard HTML. */
+  wechatPictureDataUrl: (picture: WechatPicture) => Promise<string>;
+  /** 另存成 HTML 檔…: asks where; resolves with the path, or null when cancelled. */
+  wechatSaveHtml: (title: string, html: string) => Promise<string | null>;
   /**
    * The text of a Markdown or text asset for the 素材庫 reader (QC-108): the
    * main process reads at most `ASSET_TEXT_MAX_BYTES` with the token; null when
@@ -201,6 +213,13 @@ export interface LanguageState {
   systemLocale: Locale;
 }
 
+/**
+ * A picture for the 公眾號 clipboard or export (QC-136): bytes the renderer drew
+ * (a formula or diagram as PNG), or a media URL of the local service, which
+ * only the main process fetches (it checks the URL is the service's).
+ */
+export type WechatPicture = { data: Uint8Array } | { url: string };
+
 /** What the main process allows (DESIGN.md 動效); Reduce Motion is the renderer's to read. */
 export type MotionPreference = 'auto' | 'lite' | 'off';
 
@@ -227,6 +246,11 @@ export const IPC = {
   pickFolder: 'creatorhub:pick-folder',
   reveal: 'creatorhub:reveal',
   copyText: 'creatorhub:copy-text',
+  wechatCopy: 'creatorhub:wechat-copy',
+  wechatCopyImage: 'creatorhub:wechat-copy-image',
+  wechatExportImages: 'creatorhub:wechat-export-images',
+  wechatPictureDataUrl: 'creatorhub:wechat-picture-data-url',
+  wechatSaveHtml: 'creatorhub:wechat-save-html',
   assetText: 'creatorhub:asset-text',
   getTheme: 'creatorhub:get-theme',
   setTheme: 'creatorhub:set-theme',
