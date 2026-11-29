@@ -1,5 +1,11 @@
 # Backlog
 
+## QC-137: 公眾號草稿箱直傳（官方 API）
+
+**Priority:** P3 | **Assignee:** qc-backend ＋ qc-frontend ＋ qc-prototype | **Tags:** M3, backend, frontend
+
+使用者 2026-11-29 記入，參考本機 `/Users/feature/code/PopText`（AGPL-3.0，只參考做法，不引入程式碼）。做法：Mac 服務以公眾號官方 API 建草稿：`cgi-bin/token` 取 access_token；正文圖片用 `media/uploadimg` 傳到微信圖床並換掉 `src`；封面用 `material/add_material` 取 `thumb_media_id`；`draft/add` 建草稿，只建草稿、不發表。可解決 QC-136 本機圖片後台抓不到的問題；排版沿用 QC-136 的轉換器；接 M4 預留的 `PublicationTask`／`PlatformAdapter`。開工前提（使用者確認）：一、帳號在「設置與開發 → 接口權限」有草稿與素材接口；二、IP 白名單方案（家用寬頻出口 IP 是否固定、是否經使用者自己的固定 IP 伺服器轉送、IP 變動時提醒）；三、AppSecret 只存 Keychain，由使用者在設定頁親自輸入，不寫日誌、不給 Agent。每次傳送都是把內容送到第三方，屬範圍外新功能，要使用者明確同意並先出原型；測試一律用假微信服務。依賴 QC-136。
+
 ## QC-112: 素材檢視補齊原型細節
 
 **Priority:** P4 | **Assignee:** qc-frontend | **Tags:** frontend, backend
