@@ -840,16 +840,20 @@ function ImagePlaceholder({
             >
               {t('ai.regenerate')}
             </button>
+            {/* QC-139: every image is already in 素材庫; 移到回收站 can be undone there. */}
+            <span className="cand-bar__saved">{t('ai.imageSaved', { count: live.length })}</span>
             <button
               type="button"
               className="btn btn--ghost btn--small"
               disabled={job.busy !== null}
               onClick={() => {
-                void images.discard(job.key, shown.index);
+                void images.discard(job.key, shown.index).then((ok) => {
+                  if (!ok) onNotice(t('library.actionFailed'));
+                });
                 setPick(0);
               }}
             >
-              {t('ai.discard')}
+              {t('ai.imageTrash')}
             </button>
             <button
               type="button"
@@ -857,7 +861,7 @@ function ImagePlaceholder({
               disabled={readOnly || job.busy !== null}
               onClick={keep}
             >
-              {t('ai.keep')}
+              {t('ai.imageInsert')}
             </button>
           </div>
         </div>

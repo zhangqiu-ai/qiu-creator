@@ -6,8 +6,8 @@ import { pngBytes } from '../../../services/mac-server/test/fixtures.js';
 import { startTestServer, type TestServer } from '../../../services/mac-server/test/helpers.js';
 import {
   canSend,
-  pendingCandidates,
   ImageGenSession,
+  savedCount,
   toApiRequest,
   type ImageRequest,
 } from '../src/renderer/ai-images.js';
@@ -251,8 +251,14 @@ describe('ImageGenSession (QC-070)', () => {
         { expired: false, discarded: true },
       ],
     });
-    // The session does not offer the discarded one again.
+    // The session does not place the discarded one until it is restored.
     expect(await session.keep(key, 1, { type: 'library' })).toBe('blocked');
+    expect(await session.restore(key, 1)).toBe(true);
+    expect(latest().candidates[1]?.fate).toBe('new');
+    const back = await s.client.ai.job(latest().jobId ?? '');
+    expect(back.result?.json).toMatchObject({
+      candidates: [{}, { expired: false, discarded: false }],
+    });
   });
 
   it('a work changed elsewhere is not overwritten: keep reports a conflict', async () => {
@@ -276,7 +282,7 @@ describe('ImageGenSession (QC-070)', () => {
     expect(ws.snapshot.draft.markdown).toMatch(/!\[\]\(assets\//);
   });
 
-  it('a failed generation says why and can be tried again; removing discards what was left', async () => {
+  it('a failed generation says why and can be tried again; removing leaves the images in the library', async () => {
     const { s, relay, session, run, latest } = await start();
     relay.replies.push({ status: 500, body: { error: { message: 'upstream down' } } });
     const key = await session.generate(request({ count: 1 }));
@@ -288,12 +294,51 @@ describe('ImageGenSession (QC-070)', () => {
     await session.retry(key);
     await run();
     expect(latest().phase).toBe('ready');
-    expect(pendingCandidates(session.snapshot)).toBe(1);
+    // QC-139: in the library as soon as the job ended.
+    expect(savedCount(latest())).toBe(1);
+    expect(latest().candidates[0]?.assetId).not.toBeNull();
     const jobId = latest().jobId ?? '';
     await session.remove(key);
     expect(session.snapshot.jobs).toEqual([]);
     const job = await s.client.ai.job(jobId);
-    // QC-139: removed from the panel = discarded into the library's 回收站, restorable.
-    expect(job.result?.json).toMatchObject({ candidates: [{ expired: false, discarded: true }] });
+    expect(job.result?.json).toMatchObject({ candidates: [{ expired: false, discarded: false }] });
+    expect((await s.client.assets.list({ ai_generated: 'true' })).total).toBe(1);
+  });
+
+  it('images made before come back after reopening (QC-139), and can still be placed', async () => {
+    const { s, relay, ws, session, work, run } = await start();
+    await relay.images('#aa0000', '#00aa00');
+    await session.generate(request({ count: 2, prompt: '鴨川夜景' }));
+    await run();
+    await relay.images('#0000aa');
+    await session.generate(request({ purpose: 'cover', prompt: '', aspectRatio: '2.35:1' }));
+    await run();
+
+    // A new editor (switching pages): only the illustrations come back, as one past job.
+    const again = new ImageGenSession(s.client, ws, new AiProviders(s.client), 60_000);
+    cleanups.push(() => {
+      again.dispose();
+    });
+    await again.loadPast();
+    const past = again.snapshot.jobs;
+    expect(past).toHaveLength(1);
+    expect(past[0]).toMatchObject({
+      origin: 'past',
+      phase: 'ready',
+      request: { purpose: 'image', model: MODEL, prompt: '鴨川夜景', aspectRatio: '3:4', count: 2 },
+    });
+    expect(past[0]?.candidates.map((c) => [c.index, c.fate])).toEqual([
+      [0, 'new'],
+      [1, 'new'],
+    ]);
+    expect(past[0]?.candidates[0]?.src).toMatch(/^qc-asset:\/\/thumbnail\//);
+
+    // Jobs already on screen are not listed twice.
+    await session.loadPast();
+    expect(session.snapshot.jobs.filter((j) => j.origin === 'past')).toHaveLength(0);
+
+    const key = past[0]?.key ?? '';
+    expect(await again.keep(key, 1, { type: 'cover' })).toBe('kept');
+    expect((await s.client.works.get(work.id)).markdown).toMatch(/^---\n[\s\S]*cover: assets\//);
   });
 });

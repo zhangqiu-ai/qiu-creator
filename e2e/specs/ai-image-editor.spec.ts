@@ -15,11 +15,12 @@ import { startScreencast } from '../fixtures/screencast.js';
  * - 潤色 shows the candidate in place as a diff; ⌘↩ keeps it as a new version,
  *   esc discards it and the text stays;
  * - 配圖 opens a placeholder after the paragraph (the text below gives way),
- *   the image settles in with its variants and caption, 保留 writes it into
- *   the work; a failure stays in the placeholder with 重試／移除;
+ *   the image settles in with its variants and caption, 插入正文 writes it
+ *   into the work; a failure stays in the placeholder with 重試／移除;
  * - an unknown cost asks once per model; the 圖片 tab makes a cover;
  * - source mode keeps the toolbar beside the line and the result in the panel;
- * - closing the work with a candidate not kept asks first.
+ * - QC-139: every image is in 素材庫 once made, so closing asks nothing;
+ *   移到回收站 can be undone with 還原, and the images come back after reopening.
  * QC070_SHOTS=<dir> saves screenshots.
  */
 
@@ -113,7 +114,7 @@ async function setUp(
   return { page, c, upstream, work };
 }
 
-test('選取浮動工具列：原位改寫候選、配圖佔位與保留、費用提示、封面、關閉時提示', async ({
+test('選取浮動工具列：原位改寫候選、配圖佔位與插入、費用提示、封面、圖片都進素材庫', async ({
   desktop,
 }) => {
   test.setTimeout(120_000);
@@ -198,7 +199,7 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與保留、費�
     expect((await c.works.revisions(work.id)).items[0]?.source).toBe('restore');
   });
 
-  await test.step('配圖：費用無法預估先問一次；佔位在段落後、下文讓位；圖片落位後保留寫入作品', async () => {
+  await test.step('配圖：費用無法預估先問一次；佔位在段落後、下文讓位；圖片落位後插入正文', async () => {
     upstream.imageReplies.push({ ...(await images('#9E4428', '#2F4FCF')), delayMs: 800 });
     const third = content(page).getByText('第三段寫晚上的鴨川。');
     const before = (await third.boundingBox())?.y ?? 0;
@@ -222,9 +223,11 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與保留、費�
     await expect(page.getByRole('textbox', { name: '圖說' })).toHaveValue(
       '第二段寫竹林小徑與人潮。',
     );
+    // QC-139: both are in 素材庫 already.
+    await expect(page.locator('.imgslot-wrap')).toContainText('2 張已存進素材庫');
     await shot(page, '6-image-candidate');
     await page.getByRole('textbox', { name: '圖說' }).fill('清晨的竹林');
-    await page.locator('.imgslot-wrap').getByRole('button', { name: '保留' }).click();
+    await page.locator('.imgslot-wrap').getByRole('button', { name: '插入正文' }).click();
     await expect(page.locator('.imgslot')).toHaveCount(0);
     await expect
       .poll(async () => (await c.works.get(work.id)).markdown)
@@ -298,22 +301,52 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與保留、費�
     await shot(page, '9-cover-set');
   });
 
-  await test.step('有候選未保留時關閉作品：先問；取消留著，捨棄並關閉才關', async () => {
-    upstream.imageReplies.push(await images('#5E4130'));
+  await test.step('生成完就在素材庫：移到回收站可還原；關閉不再問；重開後看得到生成過的圖（QC-139）', async () => {
+    upstream.imageReplies.push(await images('#5E4130', '#2B3A55'));
     await panel(page).getByRole('textbox', { name: '提示詞' }).fill('鴨川夜景');
+    await panel(page).getByRole('radio', { name: '2', exact: true }).click();
     await panel(page)
-      .getByRole('button', { name: /生成 1 張/ })
+      .getByRole('button', { name: /生成 2 張/ })
       .click();
-    await expect(panel(page).locator('.ai-img__cell img').first()).toBeVisible();
-    await expect(page.locator('.editor__unkept')).toBeVisible();
+    const history = panel(page).getByRole('region', { name: '生成記錄' });
+    await expect(history.getByRole('status').filter({ hasText: '2 張已存進素材庫' })).toBeVisible();
+    await expect(page.locator('.editor__unkept')).toHaveCount(0);
+    const trashedBefore = (await c.assets.list({ scope: 'trash' })).total;
+    const cell = history.locator('.ai-img__cell').first();
+    await cell.hover();
+    await cell.getByRole('button', { name: '移到回收站' }).click();
+    await expect(history.getByText('已移到回收站')).toBeVisible();
+    await expect
+      .poll(async () => (await c.assets.list({ scope: 'trash' })).total)
+      .toBe(trashedBefore + 1);
+    await shot(page, '9b-image-trashed');
+    await history.getByRole('button', { name: '還原' }).click();
+    await expect(history.getByText('已移到回收站')).toHaveCount(0);
+    await expect
+      .poll(async () => (await c.assets.list({ scope: 'trash' })).total)
+      .toBe(trashedBefore);
+
+    // Nothing to keep any more: ⌘W closes at once.
     await page.keyboard.press('Meta+w');
-    const ask = page.getByRole('dialog', { name: /還有 AI 候選沒有保留/ });
-    await expect(ask).toBeVisible();
-    await ask.getByRole('button', { name: '取消' }).click();
-    await expect(content(page)).toBeVisible();
-    await page.keyboard.press('Meta+w');
-    await page.getByRole('dialog').getByRole('button', { name: '捨棄並關閉' }).click();
     await expect(page.getByRole('main', { name: '作品庫' })).toBeVisible();
+    await page
+      .getByRole('region', { name: '作品', exact: true })
+      .getByRole('button', { name: /京都散步/ })
+      .click();
+    await expect(content(page)).toContainText('第一段');
+    await showSideTab(page, 'AI');
+    await panel(page).getByRole('tab', { name: '圖片' }).click();
+    const past = panel(page).getByRole('region', { name: '這件作品生成過的圖' });
+    // The two just made, the two from the toolbar and the one made the cover.
+    await expect(past.locator('.ai-img__cell img')).toHaveCount(5);
+    await shot(page, '9c-past-images');
+    const before = (await c.works.get(work.id)).markdown;
+    const first = past.locator('.ai-img__cell').first();
+    await first.hover();
+    await first.getByRole('button', { name: '插入到游標處' }).click();
+    await expect
+      .poll(async () => (await c.works.get(work.id)).markdown.split('](assets/').length)
+      .toBe(before.split('](assets/').length + 1);
   });
 });
 
@@ -411,7 +444,7 @@ test('沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少�
   });
 });
 
-test('動效錄影（正常速度）：工具列、改寫寫入後標出改動、配圖骨架與圖片落位、保留', async ({
+test('動效錄影（正常速度）：工具列、改寫寫入後標出改動、配圖骨架與圖片落位、插入正文', async ({
   desktop,
 }) => {
   test.skip(!motionOn, 'records motion only with QC_E2E_MOTION=on');
@@ -444,7 +477,7 @@ test('動效錄影（正常速度）：工具列、改寫寫入後標出改動�
   await page.waitForTimeout(700);
   await page.locator('.imgslot').getByRole('button', { name: '第 2 張' }).click();
   await page.waitForTimeout(500);
-  await page.locator('.imgslot-wrap').getByRole('button', { name: '保留' }).click();
+  await page.locator('.imgslot-wrap').getByRole('button', { name: '插入正文' }).click();
   await expect(content(page).locator('img')).toBeVisible();
   await page.waitForTimeout(800);
   if (stop !== null) test.info().annotations.push({ type: 'video', description: await stop() });

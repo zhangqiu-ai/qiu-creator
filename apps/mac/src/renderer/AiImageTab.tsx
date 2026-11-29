@@ -11,6 +11,7 @@ import {
 } from 'react';
 import {
   canSend,
+  savedCount,
   type ImageCandidateView,
   type ImageGenSession,
   type ImageJobView,
@@ -162,7 +163,10 @@ export function useCostConfirm(): {
  * PT-20261122-004): 插圖 only — a prompt (the selection can be brought in),
  * style, ratio, count, model and the cost before sending, then this editor's
  * generations (生成記錄) with 插入到游標處 and 設為封面 (the work's own cover).
- * Platform covers are generated in the 預覽 split, at each platform's ratio.
+ * QC-139: each finished job says its images are in 素材庫; 移到回收站 can be
+ * undone with 還原, and the images made for this work before (這件作品生成過
+ * 的圖) show again after switching pages. Platform covers are generated in the
+ * 預覽 split, at each platform's ratio.
  */
 export function AiImageTab({
   images,
@@ -191,6 +195,7 @@ export function AiImageTab({
 
   useEffect(() => {
     void images.load();
+    void images.loadPast();
   }, [images]);
   useEffect(() => {
     if (model === '' || s.models?.some((m) => m.id === model) !== true)
@@ -226,12 +231,30 @@ export function AiImageTab({
     const placement: AiImagePlacement =
       where === 'cover' ? { type: 'cover' } : { type: 'insert', offset: insertOffset() };
     void images.keep(job.key, c.index, placement).then((r) => {
-      // Kept: the line above the form says so and offers 復原.
+      // Placed: the line above the form says so and offers 復原.
       if (r === 'expired') onNotice(t('ai.candidateExpired'));
     });
   };
+  const acts: CellActions = {
+    place,
+    trash: (job, c) => {
+      void images.discard(job.key, c.index).then((ok) => {
+        if (!ok) onNotice(t('library.actionFailed'));
+      });
+    },
+    restore: (job, c) => {
+      void images.restore(job.key, c.index).then((ok) => {
+        if (!ok) onNotice(t('library.actionFailed'));
+      });
+    },
+  };
 
   const panelJobs = s.jobs.filter((j) => j.origin === 'panel');
+  const pastJobs = s.jobs.filter(
+    (j) => j.origin === 'past' && j.candidates.some((c) => c.fate !== 'expired'),
+  );
+  // The newest panel job, once done, says where its images went.
+  const saved = panelJobs[0] === undefined ? 0 : savedCount(panelJobs[0]);
 
   return (
     <div className="ai__body ai-img">
@@ -412,22 +435,43 @@ export function AiImageTab({
       {panelJobs.length > 0 && (
         <section className="ai-img__history" aria-label={t('ai.history')}>
           <h3 className="ai-img__label">{t('ai.history')}</h3>
+          <p className="ai-img__saved" role="status">
+            {saved > 0 && (
+              <>
+                <Icon name="check" size={13} />
+                {t('ai.imageSaved', { count: saved })}
+              </>
+            )}
+          </p>
           <ul className="ai-img__grid">
-            <Presence popLayout>{panelJobs.flatMap((job) => cells(job, place, images))}</Presence>
+            <Presence popLayout>{panelJobs.flatMap((job) => cells(job, acts, images))}</Presence>
           </ul>
         </section>
+      )}
+      {pastJobs.length > 0 && (
+        <section className="ai-img__history" aria-label={t('ai.pastImages')}>
+          <h3 className="ai-img__label">{t('ai.pastImages')}</h3>
+          <ul className="ai-img__grid">
+            <Presence popLayout>{pastJobs.flatMap((job) => cells(job, acts, images))}</Presence>
+          </ul>
+        </section>
+      )}
+      {(panelJobs.length > 0 || pastJobs.length > 0) && (
+        <p className="post__hint">{t('ai.imageLibraryNote')}</p>
       )}
       {cost.node}
     </div>
   );
 }
 
-/** The history cells of one job: placeholders while it runs, then its candidates. */
-function cells(
-  job: ImageJobView,
-  place: (job: ImageJobView, c: ImageCandidateView, where: 'insert' | 'cover') => void,
-  images: ImageGenSession,
-) {
+interface CellActions {
+  place: (job: ImageJobView, c: ImageCandidateView, where: 'insert' | 'cover') => void;
+  trash: (job: ImageJobView, c: ImageCandidateView) => void;
+  restore: (job: ImageJobView, c: ImageCandidateView) => void;
+}
+
+/** The history cells of one job: placeholders while it runs, then its images. */
+function cells(job: ImageJobView, acts: CellActions, images: ImageGenSession) {
   const ratio = job.request.aspectRatio.replace(':', ' / ');
   if (job.phase === 'generating')
     return Array.from({ length: job.request.count }, (_, i) => (
@@ -499,58 +543,86 @@ function cells(
       </AnimatedItem>,
     ];
   return job.candidates
-    .filter((c) => c.fate === 'new' || c.fate === 'kept')
-    .map((c) => (
-      <AnimatedItem
-        key={`${job.key}-${String(c.index)}`}
-        layout={false}
-        quiet={false}
-        preset={{ kind: 'reveal' }}
-      >
-        <div
-          className={c.fate === 'kept' ? 'ai-img__cell ai-img__cell--kept' : 'ai-img__cell'}
-          style={{ aspectRatio: ratio }}
-          tabIndex={0}
+    .filter((c) => c.fate !== 'expired')
+    .map((c) =>
+      c.fate === 'discarded' ? (
+        <AnimatedItem
+          key={`${job.key}-${String(c.index)}`}
+          layout={false}
+          quiet={false}
+          preset={{ kind: 'reveal' }}
         >
-          {c.src !== null && <img className="ai-img__thumb" src={c.src} alt="" />}
-          {c.fate === 'kept' ? (
-            <span className="ai-img__badge">
-              <Icon name="check" size={12} />
-              {c.keptAs === 'cover' ? t('ai.coverSet') : t('ai.inserted')}
+          <div className="ai-img__cell ai-img__cell--trashed" style={{ aspectRatio: ratio }}>
+            <span className="ai-img__trashed" role="status">
+              <Icon name="trash" size={13} />
+              {t('ai.imageTrashed')}
             </span>
-          ) : (
-            <span className="ai-img__hover">
-              <button
-                type="button"
-                disabled={job.busy !== null}
-                onClick={() => {
-                  place(job, c, 'insert');
-                }}
-              >
-                {t('ai.insertAtCursor')}
-              </button>
-              <button
-                type="button"
-                disabled={job.busy !== null}
-                onClick={() => {
-                  place(job, c, 'cover');
-                }}
-              >
-                {t('ai.setAsCover')}
-              </button>
-              <button
-                type="button"
-                className="ai-img__x"
-                aria-label={t('ai.discard')}
-                onClick={() => {
-                  void images.discard(job.key, c.index);
-                }}
-              >
-                <Icon name="close" size={12} />
-              </button>
-            </span>
-          )}
-        </div>
-      </AnimatedItem>
-    ));
+            <button
+              type="button"
+              className="btn btn--small"
+              onClick={() => {
+                acts.restore(job, c);
+              }}
+            >
+              <Icon name="undo" size={13} />
+              {t('ai.imageRestore')}
+            </button>
+          </div>
+        </AnimatedItem>
+      ) : (
+        <AnimatedItem
+          key={`${job.key}-${String(c.index)}`}
+          layout={false}
+          quiet={false}
+          preset={{ kind: 'reveal' }}
+        >
+          <div
+            className={c.fate === 'kept' ? 'ai-img__cell ai-img__cell--kept' : 'ai-img__cell'}
+            style={{ aspectRatio: ratio }}
+            tabIndex={0}
+          >
+            {c.src !== null && <img className="ai-img__thumb" src={c.src} alt="" />}
+            {c.fate === 'kept' ? (
+              <span className="ai-img__badge">
+                <Icon name="check" size={12} />
+                {c.keptAs === 'cover' ? t('ai.coverSet') : t('ai.inserted')}
+              </span>
+            ) : (
+              <span className="ai-img__hover">
+                <button
+                  type="button"
+                  disabled={job.busy !== null}
+                  onClick={() => {
+                    acts.place(job, c, 'insert');
+                  }}
+                >
+                  {t('ai.insertAtCursor')}
+                </button>
+                <button
+                  type="button"
+                  disabled={job.busy !== null}
+                  onClick={() => {
+                    acts.place(job, c, 'cover');
+                  }}
+                >
+                  {t('ai.setAsCover')}
+                </button>
+                <button
+                  type="button"
+                  className="ai-img__x"
+                  aria-label={t('ai.imageTrash')}
+                  title={t('ai.imageTrash')}
+                  disabled={job.busy !== null}
+                  onClick={() => {
+                    acts.trash(job, c);
+                  }}
+                >
+                  <Icon name="trash" size={12} />
+                </button>
+              </span>
+            )}
+          </div>
+        </AnimatedItem>
+      ),
+    );
 }

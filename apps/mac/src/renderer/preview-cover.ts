@@ -8,6 +8,7 @@ import {
   type AiJobRecord,
   type AiProviderStatus,
   type AiRelayModel,
+  type AssetRecord,
   type Platform,
 } from '@qiu-creator/contracts';
 import { blockOf, JobWatch, messageOf, type AiBlock, type AiProviders } from './ai-session.js';
@@ -16,17 +17,21 @@ import { t } from './i18n.js';
 /**
  * AI 封面 for one platform version (QC-076, PT-20261122-004). The ratio is the
  * platform's (`PLATFORM_COVER_RATIOS`), the prompt comes from that version's
- * title and text, and four candidates come back. 保留 only adds the picked
- * image to the library (`placement: library`), so the original is never
- * written; the panel then sets it as the variant's `cover_asset_id`, which is
- * undoable. Candidates not kept are discarded, like the editor's images.
+ * title and text, and four candidates come back. Since QC-139 all four are in
+ * 素材庫 as soon as the job ends; picking one (`placement: library`, which
+ * reuses that asset) never writes the original, and the panel then sets it as
+ * the variant's `cover_asset_id`, which is undoable. Closing the sheet leaves
+ * the others in the library, and `past` lists the covers made for this work
+ * before, so an earlier one can be put back.
  */
 
 export interface CoverCandidate {
   index: number;
-  /** Absolute URL for `<img src>`; null once it left the temporary cache. */
+  /** Absolute URL for `<img src>`; null once it is gone for good. */
   src: string | null;
   fate: 'new' | 'kept' | 'discarded' | 'expired';
+  /** The library asset it is (QC-139); null from an older service. */
+  assetId: string | null;
 }
 
 export interface CoverGenState {
@@ -46,6 +51,10 @@ export interface CoverGenState {
   failure: { code: AiFailureCode | null; message: string; detail?: string | null } | null;
   /** The candidate being kept. */
   busy: number | null;
+  /** Covers made for this work before (newest first); null until read. */
+  past: AssetRecord[] | null;
+  /** The covers made before could not be read. */
+  pastFailed: boolean;
 }
 
 const INITIAL: CoverGenState = {
@@ -60,6 +69,8 @@ const INITIAL: CoverGenState = {
   pending: 0,
   failure: null,
   busy: null,
+  past: null,
+  pastFailed: false,
 };
 
 /** What 保留 gave: the library asset, or why it could not be kept. */
@@ -78,6 +89,44 @@ export function ratioStyle(platform: Platform): string {
 }
 
 /** The prompt the cover starts from: this platform's title, then its text. */
+/** Which covers made before to show: by platform (`work`: the work's own cover) and ratio. */
+export interface PastFilter {
+  platform: Platform | 'work' | 'all';
+  ratio: string;
+}
+
+/** The covers made before that match `f` (`ratio: 'all'` for any), leaving out `exceptJob`'s. */
+export function filterPast(
+  items: readonly AssetRecord[],
+  f: PastFilter,
+  exceptJob: string | null = null,
+): AssetRecord[] {
+  return items.filter((a) => {
+    const src = a.ai_source;
+    if (src == null || src.job_id === exceptJob) return false;
+    const platform = src.platform ?? 'work';
+    return (
+      (f.platform === 'all' || platform === f.platform) &&
+      (f.ratio === 'all' || src.aspect_ratio === f.ratio)
+    );
+  });
+}
+
+/** The filter choices the covers made before offer: platforms and ratios found among them. */
+export function pastChoices(items: readonly AssetRecord[]): {
+  platforms: (Platform | 'work')[];
+  ratios: string[];
+} {
+  const platforms = new Set<Platform | 'work'>();
+  const ratios = new Set<string>();
+  for (const a of items) {
+    if (a.ai_source == null) continue;
+    platforms.add(a.ai_source.platform ?? 'work');
+    ratios.add(a.ai_source.aspect_ratio);
+  }
+  return { platforms: [...platforms], ratios: [...ratios] };
+}
+
 export function coverPromptFrom(title: string, body: string, max = 600): string {
   const text = `${title.trim()}\n${body.trim()}`.trim();
   return text.length > max ? text.slice(0, max) : text;
@@ -169,9 +218,20 @@ export class CoverGenSession {
     }
   }
 
-  /** Send one run; an earlier run's candidates are discarded first. */
+  /** Covers made for this work before (QC-139), read afresh each time the sheet opens. */
+  async loadPast(): Promise<void> {
+    try {
+      const res = await this.client.works.generatedImages(this.workId, { purpose: 'cover' });
+      this.set({ past: res.items, pastFailed: false });
+    } catch {
+      this.set({ past: this.state.past ?? [], pastFailed: true });
+    }
+  }
+
+  /** Send one run; an earlier run leaves the screen (its images stay in the library). */
   async generate(platform: Platform, model: string, prompt: string): Promise<void> {
-    await this.discardAll();
+    if (this.state.jobId !== null) void this.loadPast();
+    this.clear();
     this.set({
       phase: 'generating',
       platform,
@@ -268,7 +328,8 @@ export class CoverGenSession {
     return {
       index: c.index,
       src: c.expired || c.url === null ? null : this.client.media.absoluteUrl(c.url),
-      fate: c.expired ? 'expired' : 'new',
+      fate: c.expired ? 'expired' : c.discarded === true ? 'discarded' : 'new',
+      assetId: c.asset_id ?? null,
     };
   }
 
@@ -282,9 +343,10 @@ export class CoverGenSession {
   }
 
   /**
-   * 保留: put the picked candidate in the library and return its asset id. The
-   * work itself is not written (`placement: library`), so `baseRevision` is
-   * only what the API asks for; the panel sets the variant's cover from the id.
+   * Pick a candidate: the library asset it already is (brought back from 回收站
+   * if need be), by `placement: library`, so the work itself is not written
+   * and `baseRevision` is only what the API asks for. The panel sets the
+   * variant's cover from the returned id.
    */
   async keep(index: number, baseRevision: string): Promise<KeepCover> {
     const jobId = this.state.jobId;
@@ -321,18 +383,11 @@ export class CoverGenSession {
     }
   }
 
-  /** 捨棄: delete the temporary files of every candidate not kept, and clear the run. */
-  async discardAll(): Promise<void> {
-    const { jobId, candidates } = this.state;
+  /** Take the run off the screen; its images stay in the library (QC-139). */
+  clear(): void {
     this.watch?.stop();
     this.watch = null;
     this.set({ phase: 'idle', jobId: null, candidates: [], pending: 0, busy: null });
-    if (jobId === null) return;
-    for (const c of candidates) {
-      if (c.fate === 'new') {
-        await this.client.ai.images.discard(this.workId, jobId, c.index).catch(() => undefined);
-      }
-    }
   }
 
   dispose(): void {
