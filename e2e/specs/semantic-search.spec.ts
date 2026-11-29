@@ -153,7 +153,7 @@ test('模型未下載：邀請、同意框（資料來自服務）、可關閉�
     await expect(page.getByText('未下載 · 約 6.3 MB')).toBeVisible();
   });
 
-  await test.step('下載失敗：說明原因，可以重新下載', async () => {
+  await test.step('所有檔案都損壞 → 失敗；換回正確內容 → 重新下載一次就成功', async () => {
     semantic.server.mode = 'corrupt';
     await page.getByRole('button', { name: '下載…' }).click();
     await page
@@ -165,9 +165,17 @@ test('模型未下載：邀請、同意框（資料來自服務）、可關閉�
     await expect(failed).toContainText('檔案驗證不符');
     await expect(failed).toContainText('文字搜尋不受影響');
     await shot(page, '05-failed');
+    // Every file came back wrong; all of them were removed, so one 重新下載 is enough.
     semantic.server.mode = 'fast';
+    const before = semantic.server.requests.length;
     await failed.getByRole('button', { name: '重新下載' }).click();
     await expect(page.getByText('已下載 · 6.3 MB · MIT')).toBeVisible({ timeout: 15_000 });
+    // Both files were fetched again from the start (nothing corrupt was kept to resume).
+    const again = semantic.server.requests.slice(before);
+    expect(new Set(again.map((r) => r.file))).toEqual(
+      new Set(['onnx/model.bin', 'tokenizer.json']),
+    );
+    expect(again.every((r) => r.range === undefined)).toBe(true);
   });
 });
 

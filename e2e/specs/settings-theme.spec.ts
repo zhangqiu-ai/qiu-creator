@@ -42,7 +42,7 @@ test('設定：分類導覽、主題即時套用並記住、備份預設 3 份',
   const cats = page.getByRole('navigation', { name: '設定分類' });
   const themes = page.getByRole('radiogroup', { name: '主題' });
 
-  await test.step('八個分類（QC-091 加 Agent 與 MCP，QC-137 加發布帳號），預設跟隨系統', async () => {
+  await test.step('九個分類（QC-091 加 Agent 與 MCP，QC-137 加發布帳號，QC-143 加素材搜尋），預設跟隨系統', async () => {
     await expect(cats.getByRole('button')).toHaveText([
       '外觀',
       '本機服務',
@@ -51,6 +51,7 @@ test('設定：分類導覽、主題即時套用並記住、備份預設 3 份',
       '發布帳號',
       'Agent 與 MCP',
       '資料夾',
+      '素材搜尋',
       '關於',
     ]);
     await expect(cats.getByRole('button', { name: '外觀' })).toHaveAttribute(

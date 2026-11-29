@@ -59,7 +59,7 @@ export interface FakeModelServer {
   /**
    * `fast`: all at once. `slow`: 64 KiB every 40 ms. `hold`: send up to `holdAt`
    * bytes of the big file, then wait (a download in progress, for screenshots).
-   * `corrupt`: wrong bytes for the model file, so its checksum fails.
+   * `corrupt`: wrong bytes for every file, so every checksum fails.
    */
   mode: 'fast' | 'slow' | 'hold' | 'corrupt';
   /** With `hold`: how many bytes of the big file to send before waiting. */
@@ -90,7 +90,7 @@ export async function startFakeModelServer(): Promise<FakeModelServer> {
       res.writeHead(404).end();
       return;
     }
-    const served = state.mode === 'corrupt' && name === BIG ? Buffer.alloc(body.length, 1) : body;
+    const served = state.mode === 'corrupt' ? Buffer.alloc(body.length, 1) : body;
     const m = /bytes=(\d+)-/.exec(req.headers.range ?? '');
     const from = m === null ? 0 : Number(m[1]);
     res.writeHead(m === null ? 200 : 206, { 'content-length': String(served.length - from) });
