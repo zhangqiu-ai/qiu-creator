@@ -1,10 +1,14 @@
 ## QC-136: 公眾號排版主題與一鍵複製到後台
 
-**Priority:** P2 | **Assignee:** qc-prototype → qc-frontend | **Tags:** M3, prototype, frontend
+**Priority:** P2 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, prototype, frontend
 
 使用者 2026-11-29 看過 isjiamu/gzh-design-skill 的拆解後要求「開任務出原型」。目標：公眾號正文從「模擬」變成「排好版、能直接貼進公眾號後台」。範圍：在 `packages/platform-preview` 把 Markdown 轉成全內聯樣式的公眾號 HTML（不用 `<style>`、`div`、`class`/`id`、`position`、`float`、`grid`、CSS 變數、外部字體，文字包 `<span leaf="">`），以本專案自己的設計變數做幾套排版主題；公眾號預覽直接顯示這份 HTML（預覽＝貼上結果）；「複製到公眾號」以 `text/html` 寫入剪貼簿；圖片是本機檔案，後台抓不到，需設計處理方式；QC-086 的程式碼高亮、公式、圖表併入此卡。AI 加工（關鍵詞下劃線、英文章節標籤、引言卡提煉）只做選用，走 App 內 AI，首次告知雲端傳送。授權：該倉庫為 AGPL-3.0，只參考做法，不引入其程式碼、主題 HTML 或提示詞。先出原型（PT-20261129-001）由使用者核准，核准後才開實作；貼進真實公眾號後台的效果需使用者親測。
 
 **Started:** 2026-11-29（原型階段）
+
+**原型核准（2026-11-29）:** PT-20261129-001 使用者「照推薦核准」：圖片第一版用編號佔位加逐張複製／全部匯出，剪貼簿夾帶圖片做實驗開關；起步 4 套主題（素箋預設、清單、留白、墨線）；每件作品記自己的主題，新作品沿用上次選的；不開放自訂顏色；AI 加工第二批；官方 API 建草稿歸 QC-137。
+
+**分工:** qc-backend 做主題欄位（公眾號平台版本）、「上次選的主題」偏好、API／MCP 同步；qc-frontend 做 Markdown→內聯 HTML 轉換器（含程式碼高亮、公式與 Mermaid 轉圖）、預覽、複製、待上傳圖片清單、各種狀態與 e2e。
 
 ## QC-126: e2e 提速（覆蓋不變）
 

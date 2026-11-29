@@ -3789,7 +3789,7 @@
       "id": "PT-20261129-001",
       "title": "公眾號排版主題與一鍵複製到後台（併入 QC-086）",
       "date": "2026-11-29",
-      "status": "pending",
+      "status": "approved",
       "model": "claude-opus-5-5",
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
@@ -4028,9 +4028,9 @@
           "recommendation": "先照四套主題各自的設定，請使用者親測後再定。"
         }
       ],
-      "approvedBy": null,
-      "approvedAt": null,
-      "approval": null
+      "approvedBy": "user",
+      "approvedAt": "2026-11-29",
+      "approval": "使用者「照推薦核准」：圖片第一版用方案 A（編號佔位＋逐張複製／全部匯出），方案 B 做成實驗開關；起步 4 套主題、預設素箋；每件作品記自己的主題，新作品沿用上次選的；第一版不開放自訂顏色；AI 加工第二批；程式碼深色底暗色模式先照各主題設定。方案 C 另由 QC-137 處理。"
     }
   ]
 }
