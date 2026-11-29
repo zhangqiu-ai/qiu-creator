@@ -1,3 +1,11 @@
+## QC-138: 「發布編輯」改版為「發布資料」面板（標題、摘要、標籤、封面＋AI 提取）
+
+**Priority:** P1 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, prototype, frontend, backend
+
+**Completed:** 2026-11-29（後端 6359afc、7d9702d，前端 29506f1，merge f616a57）
+
+依 PT-20261129-003（使用者照推薦核准）。分頁改名「發布資料」，拿掉手機外框：四張卡（標題：跟隨原稿／自訂、三條候選、更口語／帶數字／提問式／換一批；摘要／描述：不跟隨原稿，小紅書不顯示；標籤：AI 建議與項目常用；封面：UI SDK ImageCropper 裁切框，公眾號另有 1:1，來源正文圖片／AI 生成／上傳／素材庫）＋小「刷到時」縮圖；平台完成度（缺項琥珀點、完成 ✓、超限紅）；「AI 從正文提取」（⌥⌘E）逐欄直接填入、單欄與整次撤銷、不覆蓋手改、部分失敗就地重試；「套用到其他平台」依限制調整、各平台 409 分開處理。後端：遷移 0028（summary_override、field_marks、ai_job_id）、`/ai/extract`、revert、apply、裁切框、MCP `variant_revert`／`variants_apply`（提取不開放 MCP）。舊手機發表頁移除。順修 UI SDK Radio 分段控制選中狀態不可見。測試：單元 1619／0；e2e 一般 98 passed／10 skipped／0 failed，動效 99／9／0；合併後 typecheck、lint、全套單元 1633／0。未做：封面 AI 分頁內的回收站項目、逐字填入動效。NOT_VERIFIED：真實 AI 提取、離線、套用時單一平台 409 的重試畫面、摘要／描述上限、「裁到邊緣」提示準確度。證據 `docs/evidence/qc138-publish-data-fe.md`、`docs/evidence/qc138-shots/`。
+
 ## QC-139: AI 生成的圖片一律自動存進素材庫
 
 **Priority:** P1 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend

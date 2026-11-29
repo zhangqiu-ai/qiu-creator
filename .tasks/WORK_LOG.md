@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-29 · QC-138 合併
+
+- 合併 QC-138 前端（發布資料面板），QC-138 完成。合併後 typecheck、lint、全套單元 1633 passed／0 failed。
+
 ## 2026-11-29 · QC-142 後端合併
 
 - 合併 QC-142 後端（素材搜尋索引、本機 OCR、EXIF），合併後 typecheck、lint、asset-search／backups 測試通過。QC-143 後端派 qc-backend。
