@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { motionPreference } from '../src/main/motion.js';
 import {
+  exitAnimation,
   focusAfterRemoval,
   LAYOUT_LIMIT,
   presetVariants,
   springOf,
+  stillPicture,
   tween,
 } from '../src/renderer/motion.js';
 import { besidePointerAt } from '../src/renderer/projects-dnd.js';
@@ -144,5 +146,36 @@ describe('a toast joining a stack (QC-073)', () => {
     expect(presetVariants({ kind: 'toast', stacked: true }, 'reduced')['initial']).toEqual({
       opacity: 0,
     });
+  });
+});
+
+describe('still copies of a leaving overlay (QC-134)', () => {
+  /** Enough of an element for stillPicture: a style and its descendants. */
+  const fake = () => {
+    const set: [string, string, string][] = [];
+    return {
+      set,
+      style: {
+        setProperty: (name: string, value: string, priority: string) => {
+          set.push([name, value, priority]);
+        },
+      },
+    };
+  };
+
+  it('plays no CSS animation on the copy or anything in it, not even an !important one', () => {
+    const root = fake();
+    const kids = [fake(), fake()];
+    const copy = Object.assign(root, { querySelectorAll: () => kids });
+    stillPicture(copy as unknown as HTMLElement);
+    for (const el of [root, ...kids]) expect(el.set).toEqual([['animation', 'none', 'important']]);
+  });
+
+  it('the copy is what fades: a plain fade or a panel sliding out, quicker than entrances', () => {
+    expect(exitAnimation('fade', 'off')).toBeNull();
+    const fade = exitAnimation('fade', 'full');
+    expect(fade?.keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }]);
+    // Reduce Motion: a panel only fades too.
+    expect(exitAnimation('panel', 'reduced')?.keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }]);
   });
 });

@@ -268,6 +268,12 @@ kbd {
 .shell {
   display: flex;
   height: 100%;
+  /*
+   * The window's edge (QC-134): content sliding in from its old place as the sidebar
+   * collapses reaches past it for a moment; it must not give the window a scroll bar
+   * that shows and goes again (the page jumped up and back).
+   */
+  overflow: clip;
 }
 /* Right of the sidebar: the page or the editor tabs (QC-065: slides when the sidebar collapses). */
 .shell__main {
@@ -631,6 +637,26 @@ kbd {
   white-space: nowrap;
   pointer-events: none;
   animation: qc-fade-in var(--qc-dur-fast) var(--qc-ease-out);
+  /*
+   * It fades out when it closes (QC-134): UI SDK only hides the popover, so it stays in
+   * the top layer and on screen while its opacity goes (`fast`, `in`), then goes.
+   */
+  transition:
+    opacity var(--qc-dur-fast) var(--qc-ease-in),
+    overlay var(--qc-dur-fast) allow-discrete,
+    display var(--qc-dur-fast) allow-discrete;
+}
+.tip:not(:popover-open) {
+  opacity: 0;
+}
+/* Reduce Motion and the lite set keep only opacity transitions: the tip must also stay shown while it fades. */
+@media (prefers-reduced-motion: reduce) {
+  .tip {
+    transition-property: opacity, overlay, display !important;
+  }
+}
+:root[data-motion='lite'] .tip {
+  transition-property: opacity, overlay, display !important;
 }
 /* The next tip along a toolbar opens at once: no fade (DESIGN.md 工具提示). */
 .tip[data-instant] {

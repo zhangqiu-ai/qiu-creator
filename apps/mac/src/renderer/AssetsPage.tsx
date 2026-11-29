@@ -405,7 +405,8 @@ export function AssetsPage({
       const typing =
         target !== null &&
         (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
-      if (e.key === 'Escape' && picks.length > 0) {
+      // An esc that closed the lightbox or a menu is spent: the picks stay (QC-134).
+      if (e.key === 'Escape' && picks.length > 0 && !e.defaultPrevented) {
         e.preventDefault();
         setPicks([]);
       } else if (!typing && e.metaKey && (e.key === 'Backspace' || e.key === 'Delete')) {
