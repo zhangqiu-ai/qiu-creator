@@ -304,6 +304,8 @@ h1[data-quiet-focus]:focus-visible {
   /* The sidebar toggle, ‹ and ›: right of the traffic lights; at the left edge in full screen. */
   --qc-chrome-left: 84px;
   --qc-chrome-end: 174px;
+  /* Three 28 px buttons, 3 px apart. */
+  --qc-chrome-width: 90px;
 }
 :root[data-fullscreen] {
   --qc-chrome-left: 12px;
@@ -316,6 +318,16 @@ h1[data-quiet-focus]:focus-visible {
   left: var(--qc-chrome-left);
   display: flex;
   gap: 3px;
+  -webkit-app-region: no-drag;
+}
+/* Where the buttons are, cut out of the drag region after all that drags (QC-153). */
+.chrome-region {
+  position: fixed;
+  top: calc((var(--qc-toprow) - 28px) / 2);
+  left: var(--qc-chrome-left);
+  width: var(--qc-chrome-width);
+  height: 28px;
+  pointer-events: none;
   -webkit-app-region: no-drag;
 }
 .chrome__btn {
@@ -370,6 +382,19 @@ h1[data-quiet-focus]:focus-visible {
     .search,
     .seg
   ) {
+  -webkit-app-region: no-drag;
+}
+/*
+ * While something lies over the page (a dialog, the large preview, a menu or a
+ * popover), the top row stops dragging: the drag region ignores what is on top,
+ * so what covers the row could not be clicked (QC-153). Toasts, the copy
+ * feedback and tooltips cover nothing that is clicked there.
+ */
+:root:has(
+    [aria-modal='true'],
+    [popover]:popover-open:not(.toast-stack, [data-image-copy], [role='tooltip'])
+  )
+  :is(.sb__top, .tabs-area > .tabbar, .side__head, .page__header, .pr-page__head, .aview__bar) {
   -webkit-app-region: no-drag;
 }
 /*
