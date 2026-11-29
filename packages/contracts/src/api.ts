@@ -116,6 +116,9 @@ export const ErrorCodeSchema = z.enum([
   'ai_gateway_unreachable',
   /** The relay answered, but not with a model list: `details.reason` (502, QC-054). */
   'ai_gateway_bad_response',
+  // QC-142 前端 重新辨識: not a picture, or no on-device recognizer on this Mac.
+  'not_an_image',
+  'ocr_unavailable',
   /** 公眾號草稿箱直傳 (QC-137): see `PUBLISH_ERROR_CODES` and `PUBLISH_ERROR_SEGMENT`. */
   ...PUBLISH_ERROR_CODES,
 ]);

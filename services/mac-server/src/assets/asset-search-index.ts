@@ -5,6 +5,7 @@ import {
   type AssetRecord,
   type AssetSearchField,
   type AssetSearchIndexStatus,
+  type AssetSemanticIndexStatus,
   type AssetSearchMatch,
   type Platform,
 } from '@qiu-creator/contracts';
@@ -21,6 +22,8 @@ import sharp from 'sharp';
 import type { Db } from '../db/database.js';
 import type { ChangeFeed } from '../events/change-feed.js';
 import type { OcrRecognizer } from '../media/ocr.js';
+import { ServiceError } from '../errors.js';
+import { BATTERY_PAUSE_MS, type PowerMonitor } from '../power/power-source.js';
 
 /**
  * 素材庫搜尋索引 (QC-142). Migration 0029's triggers bump `asset_search.dirty`
@@ -159,7 +162,19 @@ export interface AssetSearchIndexOptions {
   ocr?: OcrRecognizer | null;
   /** Idle poll interval (dirty rows come from triggers, which cannot wake us). */
   pollMs?: number;
+  /** QC-143: the semantic layer, reported with the rest. */
+  semantic?: { status(): AssetSemanticIndexStatus };
+  /** QC-143: on battery, rest after each picture's text recognition (用電池時降速). */
+  power?: PowerMonitor;
+  batteryPauseMs?: number;
 }
+
+const NO_SEMANTIC: AssetSemanticIndexStatus = {
+  state: 'unavailable',
+  pending: 0,
+  indexed: 0,
+  total: 0,
+};
 
 /** A search over the index, as SQL to AND into an asset query (`assets` is the outer table). */
 export interface SearchSql {
@@ -174,6 +189,11 @@ const quote = (s: string) => `"${s.replaceAll('"', '""')}"`;
 
 export class AssetSearchIndex {
   private readonly ocr: OcrRecognizer | null;
+  private readonly semantic: { status(): AssetSemanticIndexStatus } | null;
+  private readonly power: PowerMonitor | null;
+  private readonly batteryPauseMs: number;
+  /** Whether the last step recognized a picture's text (the slow kind of work). */
+  private lastWasOcr = false;
   private readonly pollMs: number;
   private stopped = true;
   /** Set by stop(): finish nothing more. (`stopped` alone also means "drain by hand".) */
@@ -193,6 +213,9 @@ export class AssetSearchIndex {
   ) {
     this.ocr = options.ocr ?? null;
     this.pollMs = options.pollMs ?? 1000;
+    this.semantic = options.semantic ?? null;
+    this.power = options.power ?? null;
+    this.batteryPauseMs = options.batteryPauseMs ?? BATTERY_PAUSE_MS;
   }
 
   /** Not shutting down, and the database still open (both can change across an await). */
@@ -271,7 +294,44 @@ export class AssetSearchIndex {
       indexed: counts?.indexed ?? 0,
       total: counts?.total ?? 0,
       rebuilt_at: meta.rebuiltAt,
+      semantic: this.semantic?.status() ?? NO_SEMANTIC,
+      power: this.power?.current() ?? 'unknown',
     });
+  }
+
+  /** One asset's recognized text and its state (the info panel; QC-142 前端). */
+  ocrOf(assetId: string): { ocr_text: string | null; ocr_status: AssetOcrStatus } {
+    const row = this.db
+      .prepare<[string], { ocr: string; ocr_status: AssetOcrStatus }>(
+        'SELECT ocr, ocr_status FROM asset_search WHERE asset_id = ?',
+      )
+      .get(assetId);
+    if (row === undefined) return { ocr_text: null, ocr_status: 'pending' };
+    return { ocr_text: row.ocr_status === 'ready' ? row.ocr : null, ocr_status: row.ocr_status };
+  }
+
+  /** 重新辨識 one picture: back in the OCR queue, even if its file did not change. */
+  recognizeAgain(assetId: string, kind: string): void {
+    if (kind !== 'image') {
+      throw new ServiceError(400, 'not_an_image', 'only pictures have text to recognize');
+    }
+    if (this.ocr === null) {
+      throw new ServiceError(
+        409,
+        'ocr_unavailable',
+        'text recognition is not installed on this Mac',
+      );
+    }
+    this.db.transaction(() => {
+      this.db.prepare('INSERT OR IGNORE INTO asset_search (asset_id) VALUES (?)').run(assetId);
+      this.db
+        .prepare(
+          "UPDATE asset_search SET ocr_status = 'pending', ocr_sha256 = NULL WHERE asset_id = ?",
+        )
+        .run(assetId);
+      this.feed?.record('asset', assetId, 'asset.updated', { ocr_status: 'pending' });
+    })();
+    this.kick();
   }
 
   /** Index every asset again; with `ocr`, recognize every image's text again too. */
@@ -420,7 +480,9 @@ export class AssetSearchIndex {
         );
       }
       if (did) {
-        await new Promise((resolve) => setImmediate(resolve));
+        const rest =
+          this.lastWasOcr && this.power?.current() === 'battery' ? this.batteryPauseMs : 0;
+        await new Promise((resolve) => setTimeout(resolve, rest));
         continue;
       }
       for (const resolve of this.idleWaiters.splice(0)) resolve();
@@ -455,6 +517,7 @@ export class AssetSearchIndex {
       )
       .all(BATCH);
     if (rows.length > 0) {
+      this.lastWasOcr = false;
       for (const row of rows) {
         if (!this.live()) return true;
         await this.indexOne(row);
@@ -467,6 +530,7 @@ export class AssetSearchIndex {
         this.setMeta('rebuilt_at', new Date().toISOString());
       })();
     }
+    this.lastWasOcr = true;
     return this.ocrOne();
   }
 
@@ -627,6 +691,8 @@ export class AssetSearchIndex {
           .prepare('UPDATE assets_fts SET ocr = ? WHERE rowid = ?')
           .run(foldForSearch(text), rowid);
       }
+      // The info panel refetches the asset (圖中文字).
+      this.feed?.record('asset', row.id, 'asset.updated', { ocr_status: status });
     })();
     return true;
   }

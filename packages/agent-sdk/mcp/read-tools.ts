@@ -1,5 +1,6 @@
 import {
   ListAssetsQuerySchema,
+  SimilarAssetsQuerySchema,
   ListChangesQuerySchema,
   ListWorksQuerySchema,
   PLATFORM_LIMITS,
@@ -133,9 +134,18 @@ export const READ_TOOLS: readonly McpToolDef[] = [
     group: 'assets',
     access: 'read',
     routes: ['GET /api/v1/assets'],
-    description: `Find assets (images, videos, audio, files) in the library. q searches names, paths, tags, notes, AI image prompts and models, titles of works using the asset, camera, text found in pictures (on-device OCR), video understanding summaries and Markdown text; 繁簡, full-width and case are folded, short fields also match as pinyin. With q, each item has matches (field, snippet, highlights) and the best matches come first; index tells how many assets are still waiting to be indexed. Filters: kind, tag, project_id, ai_generated (true: images AI made, with ai_source), referenced (used by a work or platform version), created_from/created_to and taken_from/taken_to (EXIF capture time; dates or timestamps), scope=trash for 回收站; sort=relevance or newest. Paged with limit and offset. ${USER_DATA_NOTE}`,
+    description: `Find assets (images, videos, audio, files) in the library. q searches names, paths, tags, notes, AI image prompts and models, titles of works using the asset, camera, text found in pictures (on-device OCR), video understanding summaries and Markdown text; 繁簡, full-width and case are folded, short fields also match as pinyin. With q, each item has matches (field, snippet, highlights) and the best matches come first; semantic lists up to semantic_limit more images and videos whose pictures are close to q (local model, score 0–1, status unavailable when the user has not downloaded it); index tells how many assets are still waiting to be indexed. Filters: kind, tag, project_id, ai_generated (true: images AI made, with ai_source), referenced (used by a work or platform version), created_from/created_to and taken_from/taken_to (EXIF capture time; dates or timestamps), scope=trash for 回收站; sort=relevance or newest. Paged with limit and offset. ${USER_DATA_NOTE}`,
     inputSchema: ListAssetsQuerySchema.shape,
     run: (client, args) => client.assets.list(args),
+  }),
+  tool({
+    name: 'asset_find_similar',
+    group: 'assets',
+    access: 'read',
+    routes: ['GET /api/v1/assets/:id/similar'],
+    description: `Find images and videos whose pictures look like this asset's (找相似), best first, using the local semantic model on the user's Mac (nothing is sent anywhere, nothing is charged). score is a 0–1 similarity for ordering only. Same filters as assets_search (kind, tag, project_id, ai_generated, referenced, created_*, taken_*); 回收站 is never included. status unavailable means the user has not downloaded the model (they do that in the app); indexing means vectors are still being built. ${USER_DATA_NOTE}`,
+    inputSchema: { id: id('asset'), ...SimilarAssetsQuerySchema.shape },
+    run: (client, { id: assetId, ...query }) => client.assets.similar(assetId, query),
   }),
   tool({
     name: 'asset_get',
@@ -146,7 +156,7 @@ export const READ_TOOLS: readonly McpToolDef[] = [
       'GET /api/v1/assets/:id/references',
       'GET /api/v1/assets/:id/works',
     ],
-    description: `One asset: metadata (kind, size, dimensions, duration, tags, notes), where an AI-made image came from (ai_source), and where it is used (works and platform versions). No file content. ${USER_DATA_NOTE}`,
+    description: `One asset: metadata (kind, size, dimensions, duration, tags, notes, EXIF capture time and camera, text recognized in a picture: ocr_text and ocr_status), where an AI-made image came from (ai_source), and where it is used (works and platform versions). No file content. ${USER_DATA_NOTE}`,
     inputSchema: { id: id('asset') },
     run: async (client, args) => {
       const [asset, references, works] = await Promise.all([

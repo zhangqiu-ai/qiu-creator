@@ -283,8 +283,12 @@ kbd {
   display: flex;
   background: var(--qc-bg);
 }
-/* The page title takes focus after a page switch; only a keyboard user needs to see it. */
-.page h1[tabindex='-1']:focus:not(:focus-visible) {
+/*
+ * The page title takes focus after a page switch; only a keyboard user sees it.
+ * `data-quiet-focus`: the pointer led there (page-focus.ts, QC-140).
+ */
+.page h1[tabindex='-1']:focus:not(:focus-visible),
+h1[data-quiet-focus]:focus-visible {
   outline: none;
 }
 /* Sidebar v2 (PT-20261119-001, QC-041) */
@@ -2958,6 +2962,12 @@ kbd {
   color: var(--qc-ink2);
   font: inherit;
   cursor: pointer;
+}
+/* A 全文 prompt's mark (QC-140). */
+.ai__preset-scene {
+  margin-left: 5px;
+  color: var(--qc-ink3);
+  font-size: 11px;
 }
 .ai__preset[aria-pressed='true'] {
   border-color: var(--qc-accent);
@@ -7731,14 +7741,18 @@ mark.hit {
   position: fixed;
   z-index: var(--qc-z-popover);
 }
+/*
+ * Inverted (ink behind, page colour on top), in light and dark alike, so it never
+ * melts into the paper or the selection highlight (QC-140).
+ */
 .ftb {
   display: flex;
   flex-direction: column;
-  gap: 6px;
   padding: 3px;
-  border: 1px solid var(--qc-line);
+  border: 1px solid var(--qc-ink);
   border-radius: 10px;
-  background: var(--qc-surface);
+  background: var(--qc-ink);
+  color: var(--qc-bg);
   box-shadow: var(--qc-shadow-dialog);
 }
 .ftb__row {
@@ -7759,19 +7773,34 @@ mark.hit {
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--qc-ink2);
+  color: var(--qc-bg);
   font: inherit;
   font-size: 12.5px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
+.ftb .tchip {
+  color: var(--qc-bg);
+}
 .ftb__btn:hover:not(:disabled),
 .ftb__btn:focus-visible,
-.ftb__btn[aria-expanded='true'] {
-  background: var(--qc-accent-soft);
-  color: var(--qc-accent);
-  outline: none;
+.ftb .tchip:hover,
+.ftb .tchip:focus-visible {
+  background: color-mix(in srgb, var(--qc-bg) 18%, transparent);
+  color: var(--qc-bg);
+}
+.ftb__btn:focus-visible,
+.ftb .tchip:focus-visible {
+  outline: 2px solid var(--qc-bg);
+  outline-offset: -2px;
+}
+/* What is open reads as a tab of the page it opened. */
+.ftb__btn[aria-expanded='true'],
+.ftb__btn[aria-expanded='true']:hover:not(:disabled),
+.ftb .tchip[aria-expanded='true'] {
+  background: var(--qc-bg);
+  color: var(--qc-ink);
 }
 .ftb__btn:disabled {
   opacity: 0.45;
@@ -7781,7 +7810,7 @@ mark.hit {
   width: 1px;
   height: 18px;
   margin: 0 3px;
-  background: var(--qc-line);
+  background: color-mix(in srgb, var(--qc-bg) 30%, transparent);
 }
 /* Upright in source mode: icons only (names in tooltips), so it fits the text area's margin. */
 .ftb--upright {
@@ -7795,16 +7824,6 @@ mark.hit {
 .ftb--upright .ftb__label {
   display: none;
 }
-.ftb--upright .ftb__more {
-  position: absolute;
-  top: 0;
-  left: calc(100% + 6px);
-  padding: 4px;
-  border: 1px solid var(--qc-line);
-  border-radius: 10px;
-  background: var(--qc-surface);
-  box-shadow: var(--qc-shadow-dialog);
-}
 .ftb--upright .ftb__sep {
   width: auto;
   height: 1px;
@@ -7813,7 +7832,6 @@ mark.hit {
 .ftb__more {
   display: flex;
   gap: 6px;
-  padding: 2px 3px 3px;
 }
 .ftb__input {
   flex: 1;
@@ -8564,12 +8582,31 @@ mark.hit {
   font-size: 13px;
   text-align: left;
 }
+/*
+ * The prompt list stays inside the window (QC-140): no taller than the room UI
+ * SDK found on its side of the toolbar, the rows scrolling between the search
+ * field and the footer.
+ */
 .ftb__picker.qpop {
-  position: static;
   width: 340px;
+  max-height: var(--available-height);
   padding: 3px 3px 0;
-  border: 0;
-  box-shadow: none;
+  overflow-y: auto;
+}
+.ftb__picker .qpop__list--picker,
+.ftb__picker [data-slot='command'] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.ftb__picker .qpop__scroll {
+  flex: 0 1 auto;
+  min-height: 64px;
+}
+.ftb__picker .qpop__search,
+.ftb__picker .qpop__ft {
+  flex: none;
 }
 .qpop__list {
   display: flex;
@@ -8647,6 +8684,14 @@ mark.hit {
   margin-left: auto;
   color: var(--qc-bad);
   font-weight: 500;
+}
+/* Why the 全文 rows are dimmed, and where to use them (QC-140). */
+.qpop__why {
+  flex: none;
+  padding: 4px 10px 0;
+  color: var(--qc-ink2);
+  font-size: 11.5px;
+  line-height: 1.5;
 }
 .qpop__empty {
   padding: 8px 10px;

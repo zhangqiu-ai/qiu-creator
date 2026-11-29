@@ -82,6 +82,7 @@
 | opencc-js | ^1.4.2 | MIT（字表 Apache-2.0，來自 OpenCC） | domain（mac-server 與 Mac App 共用）；mac-server（QC-103） | 搜尋比對的繁轉簡逐字字表：domain 只載入 `dict/TSCharacters`（約 29 KB），不載入詞組表與轉換器（QC-068）。QC-103：mac-server 直接依賴，把 Agent 寫入作品的文字轉成目標字體，載入 `opencc-js/t2cn`（`tw → cn`，約 107 KB）與 `opencc-js/cn2t`（`cn → tw`，含簡轉繁詞組表，約 1.1 MB），第一次轉換時才建立轉換器；只進服務的建置產物，不進 Mac App | 自帶字表檔（需自行更新）；`opencc`（npm，原生 C++ 綁定，要編譯，Electron 與服務都多一個原生模組）；`chinese-conv`／`chinese-s2t`（只有逐字表，簡轉繁的一對多字常錯）。選 opencc-js：已是現有依賴、純 JS、與 OpenCC 同一份字表 |
 | pinyin-pro | ^3.29.5 | MIT | domain（mac-server 與 Mac App 共用） | 搜尋的拼音比對（QC-079）：逐字取所有讀音（多音字全收、不帶聲調），支援全拼、首字母、混用；安裝約 1.1 MB；與 OpenCC 字表一起打包後，搜尋模組 minify 約 501 KB、gzip 約 163 KB | 自帶拼音字表（需自行維護）；`tiny-pinyin`（不支援多音字）；不做拼音搜尋 |
 | chokidar | ^6.0.0 | MIT | mac-server | 外部資料夾監控 | fs.watch、@parcel/watcher |
+| @huggingface/tokenizers | ^0.2.0（鎖 0.2.0） | Apache-2.0 | mac-server | 語意搜尋（QC-143）：用模型自帶的 `tokenizer.json`（Gemma）把查詢文字轉成 token。純 JS，沒有依賴，約 360 KB | `@huggingface/transformers`（約 10 MB，但固定綁 onnxruntime-node 1.30.0 和 sharp，會裝兩份 runtime）；自己寫 SentencePiece 解碼（容易出錯） |
 | exif-reader | ^2.0.3（鎖 2.0.3） | MIT | mac-server | 素材搜尋（QC-142）：解析 sharp 讀出的原始 EXIF，只取拍攝時間與相機（GPS 不讀）。純 JS、沒有依賴、附型別，約 40 KB | exifr（功能多、較大）；ExifReader（瀏覽器取向）；用 `qc-ocr` 的 ImageIO 一起讀（沒有 helper 時就讀不到 EXIF，測試也要靠假資料）|
 | @anthropic-ai/sdk | ^1.9.0 | MIT | mac-server | Claude（Messages API）adapter（QC-021） | 自寫 fetch（官方建議用 SDK；型別與錯誤類別省工） |
 | openai | ^7.57.0 | Apache-2.0 | mac-server | GPT（Responses API）adapter（QC-021） | 自寫 fetch |
@@ -294,3 +295,22 @@ QC-136 的大小與授權注意：
   - PaddleOCR／ONNX：中文很好，但要附約 10–100 MB 的模型和推論引擎。
   - 雲端 OCR：使用者已排除。
   - 用 Node 原生綁定呼叫 Vision（例如 `node-mac-vision` 類的套件）：要多維護一個原生模組，而且社群套件很少更新。
+
+### 語意搜尋模型（QC-143）
+
+只看文件、模型卡、授權和 Hugging Face／npm 的中繼資料（檔案大小和 sha256 取自 HF API），**沒有下載任何模型或大型檔案**。
+
+| 候選 | 授權 | ONNX 檔 | int8 大小（圖＋文） | 中文證據 | 結論 |
+| --- | --- | --- | --- | --- | --- |
+| **SigLIP 2 B/16-256**（google，onnx-community 轉檔） | Apache-2.0 | 圖片和文字分開的官方轉檔 | 94.7 MB＋283.4 MB，加 tokenizer 34.4 MB，共 412.5 MB | 多語模型；XM3600（36 種語言）T→I R@1 40.7；論文的中文分語言數字只在圖上，讀不到確切值 | **採用** |
+| Chinese-CLIP ViT-B/16（OFA-Sys） | 程式碼 MIT，權重沒有另外寫明授權 | Xenova 轉檔是圖文合一的一個檔（只要文字向量也得餵假圖片）；分開的版本只有社群 fp32（約 750 MB）或沒寫授權的轉檔 | 合一 int8 190.8 MB | MUGE R@1 52.1、Flickr30K-CN 62.7、COCO-CN 62.2（零樣本），中文最強 | 備選：中文較強，但轉檔和授權不夠乾淨，英文查詢較弱 |
+| jina-clip-v2 | CC-BY-NC-4.0（不可商用） | 圖文合一 | 874 MB | 模型卡沒有中文數字 | 不採用：授權和大小 |
+
+- **推論：** 兩個中文候選的訓練資料都以簡體為主，所以查詢先轉成簡體（`foldForSearch`）。
+- **NOT_VERIFIED：** 中文準確度、CPU 速度。三個候選都沒有公開 Apple Silicon 的 CPU 延遲。上線前應該用使用者自己的少量照片，拿 SigLIP 2 和 Chinese-CLIP B/16 對照，各用簡中、繁中、英文查詢；這需要下載真模型，要先徵得使用者同意。
+- **推論執行環境：onnxruntime-node 1.31.1（MIT）**，未安裝，等總監決定。
+  - 套件解開約 307.6 MB，因為含各平台的二進位檔；其中 darwin-arm64 的 `libonnxruntime` 約 45 MB。postinstall 只為 Linux CUDA 下載檔案，macOS 不會。
+  - 這次開發不准下載大型檔案，所以沒有裝；程式在執行時才用名稱載入它（見架構文件）。
+  - 打包時要把它加進 `scripts/build.ts` 的 `EXTERNAL_PACKAGES`，只複製 darwin-arm64 的二進位檔。
+  - 替代方案：`@huggingface/transformers`，內含 runtime，但固定綁 1.30.0；Core ML 轉檔加 Swift helper，比照 qc-ocr，原生速度較快，但要自己轉模型、維護也較多。
+- **向量存放：** 不用 sqlite-vec（0.1.9，MIT 或 Apache-2.0，darwin-arm64 版約 160 KB）。向量以 BLOB 存在同一個 SQLite，查詢時在記憶體裡做全量比對，5,000 個素材 p95 15 ms。sqlite-vec 要透過 `loadExtension` 載入原生擴充，而且還是 0.1.x；素材到 10 萬級時再評估。

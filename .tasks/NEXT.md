@@ -8,6 +8,8 @@ QC-126、QC-133 發現：`image-post.spec.ts:217` 在動畫中途量 toast 位�
 
 **追加（2026-11-29）:** QC-138 前端全套時偶發：mac-server ffmpeg 抽影格逾時（card-images）、e2e Prompt 頁搜尋步驟，單獨重跑 3/3 通過，列入改寫範圍。
 
+**追加（2026-11-29）:** QC-143 開發中 QC-142 的「rebuilds」測試偶發失敗一次，之後連跑 18 次通過，原因未查明。
+
 ## QC-132: UI SDK 收尾（分頁列、卡片選取、release-age 例外）
 
 **Priority:** P3 | **Assignee:** qc-frontend | **Tags:** frontend

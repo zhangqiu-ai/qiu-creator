@@ -8,13 +8,19 @@ import {
   AssetRecordSchema,
   AiImageSourceSchema,
   ListAssetsQuerySchema,
+  SimilarAssetsQuerySchema,
   WorkGeneratedImagesQuerySchema,
   type AssetKind,
   type AssetOrigin,
   type AssetRecord,
   type AssetWorkItem,
   type AiImageSource,
+  type AssetFacets,
+  type AssetSemanticItem,
+  type Platform,
   type ListAssetsQuery,
+  type SimilarAssetsQuery,
+  type SimilarAssetsResponse,
   type WorkGeneratedImagesQuery,
   type ListAssetsResponse,
   type WorkAssetItem,
@@ -22,7 +28,10 @@ import {
 } from '@qiu-creator/contracts';
 import { sha256Hex, UnsafePathError } from '@qiu-creator/domain';
 import { ProjectScope } from '../auth/project-scope.js';
+import type { z } from 'zod';
 import { AssetSearchIndex, type AssetSearchIndexOptions } from './asset-search-index.js';
+import type { SemanticModelStore } from './semantic/model-store.js';
+import { SemanticIndex, type SemanticIndexOptions } from './semantic/semantic-index.js';
 import type { Db } from '../db/database.js';
 import { notFound, ServiceError } from '../errors.js';
 import type { ChangeFeed } from '../events/change-feed.js';
@@ -137,6 +146,8 @@ export interface AssetRow {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** 語意相近 candidates checked against the filters per SQL query (QC-143). */
+const SEMANTIC_BATCH = 400;
 
 /**
  * A time filter's bound (QC-142). A date is a day on this Mac: `start` is its
@@ -273,6 +284,8 @@ export interface AssetServiceOptions {
   ffprobe?: string | null;
   /** QC-142 search index: on-device OCR (null: images are indexed without their text). */
   search?: AssetSearchIndexOptions;
+  /** QC-143 semantic search: the model store and the indexer's settings; absent: no semantic search. */
+  semantic?: { model: SemanticModelStore; textThreshold: number } & SemanticIndexOptions;
 }
 
 export interface IngestResult {
@@ -287,6 +300,9 @@ export class AssetService {
   private readonly ffprobe: string | null;
   /** QC-142: the searchable text of every asset, kept up to date in the background. */
   readonly search: AssetSearchIndex;
+  /** QC-143: image and video-frame vectors; null when the service runs without semantic search. */
+  readonly semantic: SemanticIndex | null;
+  private readonly semanticThreshold: number;
 
   constructor(
     private readonly db: Db,
@@ -298,12 +314,17 @@ export class AssetService {
     this.limits = options.limits ?? DEFAULT_SIZE_LIMITS;
     this.scope = new ProjectScope(db);
     this.ffprobe = options.ffprobe ?? null;
-    this.search = new AssetSearchIndex(
-      db,
-      (asset) => this.assetSourcePath(asset),
-      feed,
-      options.search,
-    );
+    const sem = options.semantic;
+    this.semantic =
+      sem === undefined
+        ? null
+        : new SemanticIndex(db, sem.model, (asset) => this.assetSourcePath(asset), sem);
+    this.semanticThreshold = sem?.textThreshold ?? 0;
+    this.search = new AssetSearchIndex(db, (asset) => this.assetSourcePath(asset), feed, {
+      ...options.search,
+      ...(this.semantic === null ? {} : { semantic: this.semantic }),
+      ...(sem === undefined ? {} : { power: sem.power }),
+    });
     jobs?.register('asset.thumbnail', (job) => this.runThumbnailJob(job));
     jobs?.register('asset.probe', (job) => this.runProbeJob(job));
   }
@@ -499,6 +520,231 @@ export class AssetService {
 
   list(query: ListAssetsQuery = {}): ListAssetsResponse {
     const q = ListAssetsQuerySchema.parse(query);
+    const { where, params } = this.filterSql(q);
+    // QC-142: the search index (name, tags, note, AI prompt, works, camera, OCR, video, text).
+    const search = q.q === undefined ? null : this.search.searchSql(q.q);
+    if (search !== null) {
+      where.push(search.where);
+      params.push(...search.params);
+    }
+    const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+    const byRelevance = search !== null && (q.sort ?? 'relevance') === 'relevance';
+    const order = [
+      ...(q.scope === 'trash' ? ['deleted_at DESC'] : []),
+      ...(byRelevance ? [search.rank] : []),
+      'created_at DESC',
+      'id',
+    ].join(', ');
+    // QC-142: with a search, the total comes with the page (the match runs once, not twice).
+    const rows = this.db
+      .prepare<(string | number)[], AssetRow & { total_count?: number }>(
+        `SELECT *${search === null ? '' : ', count(*) OVER () AS total_count'} FROM assets ${whereSql}
+         ORDER BY ${order} LIMIT ? OFFSET ?`,
+      )
+      .all(...params, ...(byRelevance ? search.rankParams : []), q.limit, q.offset);
+    const countRow = (): number =>
+      this.db
+        .prepare<(string | number)[], { n: number }>(`SELECT count(*) AS n FROM assets ${whereSql}`)
+        .get(...params)?.n ?? 0;
+    const total =
+      search !== null && rows[0] !== undefined ? (rows[0].total_count ?? 0) : countRow();
+    const items = this.withAiSources(rows.map(toRecord));
+    const facets = q.facets === 'true' ? { facets: this.facetsOf(q) } : {};
+    if (search === null || q.q === undefined) {
+      return { items, total, limit: q.limit, offset: q.offset, ...facets };
+    }
+    const matches = this.search.matches(items, q.q);
+    return {
+      items: items.map((item) => ({ ...item, matches: matches.get(item.id) ?? [] })),
+      total,
+      limit: q.limit,
+      offset: q.offset,
+      index: this.search.status(),
+      ...facets,
+      semantic: null,
+    };
+  }
+
+  /**
+   * Facet counts (QC-142 前端): one query for the assets matching every
+   * non-facet filter, then each group counted in JS against all the other
+   * groups' filters but not its own.
+   */
+  private facetsOf(q: z.output<typeof ListAssetsQuerySchema>): AssetFacets {
+    const { where, params } = this.filterSql(q, { facets: true });
+    const search = q.q === undefined ? null : this.search.searchSql(q.q);
+    if (search !== null) {
+      where.push(search.where);
+      params.push(...search.params);
+    }
+    const rows = this.db
+      .prepare<
+        (string | number)[],
+        {
+          model: string | null;
+          purpose: 'image' | 'cover' | null;
+          platform: Platform | null;
+          ocr: number;
+          note: number;
+          tags: number;
+        }
+      >(
+        `SELECT ai.model, ai.purpose, ai.platform,
+                EXISTS (SELECT 1 FROM asset_search x WHERE x.asset_id = assets.id
+                        AND x.ocr_status = 'ready' AND x.ocr <> '') AS ocr,
+                (coalesce(assets.note, '') <> '' OR coalesce(assets.alt_text, '') <> '') AS note,
+                (json_array_length(assets.tags) > 0) AS tags
+         FROM assets LEFT JOIN asset_ai_sources ai ON ai.asset_id = assets.id
+         ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}`,
+      )
+      .all(...params);
+    type Row = (typeof rows)[number];
+    const flag = (want: 'true' | 'false' | undefined, value: boolean) =>
+      want === undefined || (want === 'true') === value;
+    const groups = {
+      ai_generated: (r: Row) => flag(q.ai_generated, r.model !== null),
+      ai_model: (r: Row) => q.ai_model === undefined || r.model === q.ai_model,
+      ai_purpose: (r: Row) => q.ai_purpose === undefined || r.purpose === q.ai_purpose,
+      ai_platform: (r: Row) => q.ai_platform === undefined || r.platform === q.ai_platform,
+      has_ocr: (r: Row) => flag(q.has_ocr, r.ocr === 1),
+      has_note: (r: Row) => flag(q.has_note, r.note === 1),
+      has_tags: (r: Row) => flag(q.has_tags, r.tags === 1),
+    };
+    const names = Object.keys(groups) as (keyof typeof groups)[];
+    const others = (r: Row, own: keyof typeof groups) =>
+      names.every((g) => g === own || groups[g](r));
+    const tally = <V extends string>(own: keyof typeof groups, pick: (r: Row) => V | null) => {
+      const counts = new Map<V, number>();
+      for (const r of rows) {
+        const v = pick(r);
+        if (v !== null && others(r, own)) counts.set(v, (counts.get(v) ?? 0) + 1);
+      }
+      return [...counts]
+        .map(([value, count]) => ({ value, count }))
+        .sort((a, b) => b.count - a.count || (a.value < b.value ? -1 : 1));
+    };
+    const count = (own: keyof typeof groups, test: (r: Row) => boolean) =>
+      rows.filter((r) => test(r) && others(r, own)).length;
+    return {
+      ai_generated: count('ai_generated', (r) => r.model !== null),
+      ai_model: tally('ai_model', (r) => r.model),
+      ai_purpose: tally('ai_purpose', (r) => r.purpose),
+      ai_platform: tally('ai_platform', (r) => r.platform),
+      has_ocr: count('has_ocr', (r) => r.ocr === 1),
+      has_note: count('has_note', (r) => r.note === 1),
+      has_tags: count('has_tags', (r) => r.tags === 1),
+    };
+  }
+
+  /**
+   * The list with 「語意相近」 (QC-143): with `q`, assets the text did not
+   * match whose pictures are close to it, best first, with the same filters.
+   * Never 回收站.
+   */
+  async searchList(query: ListAssetsQuery = {}): Promise<ListAssetsResponse> {
+    const q = ListAssetsQuerySchema.parse(query);
+    const res = this.list(q);
+    if (q.q === undefined || this.semantic === null) return res;
+    const status = this.semantic.groupStatus();
+    if (q.scope === 'trash' || q.semantic_limit === 0 || status === 'unavailable') {
+      return { ...res, semantic: { items: [], status } };
+    }
+    const hits = await this.semantic.nearText(q.q);
+    if (hits === null) return { ...res, semantic: { items: [], status: 'unavailable' } };
+    const threshold = this.semanticThreshold;
+    const near = hits.filter((h) => h.score >= threshold);
+    // Same filters, and not what the text already matched.
+    const { where, params } = this.filterSql(q);
+    const search = this.search.searchSql(q.q);
+    if (search !== null) {
+      where.push(`NOT ${search.where}`);
+      params.push(...search.params);
+    }
+    const items = this.semanticItems(near, where, params, q.semantic_limit);
+    return { ...res, semantic: { items, status } };
+  }
+
+  /** One asset with its recognized text (`GET /assets/:id`). */
+  getWithOcr(id: string): AssetRecord {
+    return { ...this.get(id), ...this.search.ocrOf(id) };
+  }
+
+  /** 重新辨識 (QC-142 前端): recognize one picture's text again. */
+  recognizeAgain(id: string): AssetRecord {
+    const asset = this.get(id);
+    this.search.recognizeAgain(id, asset.kind);
+    return { ...asset, ...this.search.ocrOf(id) };
+  }
+
+  /** 找相似 (QC-143): assets whose pictures are closest to this one's. */
+  async similar(assetId: string, query: SimilarAssetsQuery = {}): Promise<SimilarAssetsResponse> {
+    const q = SimilarAssetsQuerySchema.parse(query);
+    this.get(assetId);
+    if (this.semantic === null) return { asset_id: assetId, items: [], status: 'unavailable' };
+    const status = this.semantic.groupStatus();
+    const hits = await this.semantic.nearAsset(assetId);
+    if (hits === null) return { asset_id: assetId, items: [], status: 'unavailable' };
+    const { where, params } = this.filterSql(ListAssetsQuerySchema.parse({ ...q, limit: 1 }));
+    const items = this.semanticItems(hits, where, params, q.limit);
+    return {
+      asset_id: assetId,
+      items,
+      // No vectors for this asset yet: say the index is still working.
+      status: hits.length === 0 && !this.semantic.hasVectors(assetId) ? 'indexing' : status,
+    };
+  }
+
+  /**
+   * Filter nearest-first hits with SQL, a batch at a time, until `limit` are
+   * found or the hits run out (a narrow filter still finds its matches).
+   */
+  private semanticItems(
+    hits: { id: string; score: number }[],
+    where: string[],
+    params: (string | number)[],
+    limit: number,
+  ): AssetSemanticItem[] {
+    const out: AssetSemanticItem[] = [];
+    if (limit === 0) return out;
+    const select = this.db.prepare<(string | number)[], AssetRow>(
+      `SELECT * FROM assets WHERE id IN (SELECT value FROM json_each(?))
+       ${where.length > 0 ? `AND ${where.join(' AND ')}` : ''}`,
+    );
+    for (let at = 0; at < hits.length && out.length < limit; at += SEMANTIC_BATCH) {
+      const batch = hits.slice(at, at + SEMANTIC_BATCH);
+      const rows = select.all(JSON.stringify(batch.map((h) => h.id)), ...params);
+      const byId = new Map(this.withAiSources(rows.map(toRecord)).map((r) => [r.id, r]));
+      for (const h of batch) {
+        const asset = byId.get(h.id);
+        if (asset === undefined) continue;
+        out.push({ asset_id: h.id, score: Math.round(h.score * 10_000) / 10_000, asset });
+        if (out.length >= limit) break;
+      }
+    }
+    return out;
+  }
+
+  /** Every list filter except `q`, as SQL to AND (the outer table is `assets`). */
+  private filterSql(
+    q: z.output<typeof ListAssetsQuerySchema>,
+    options: { facets?: boolean } = {},
+  ): {
+    where: string[];
+    params: (string | number)[];
+  } {
+    // Facet groups are counted in JS (facetsOf); leave them out of the SQL then.
+    if (options.facets === true) {
+      q = {
+        ...q,
+        ai_generated: undefined,
+        ai_model: undefined,
+        ai_purpose: undefined,
+        ai_platform: undefined,
+        has_ocr: undefined,
+        has_note: undefined,
+        has_tags: undefined,
+      };
+    }
     const where: string[] = [];
     const params: (string | number)[] = [];
     if (q.scope === 'trash') where.push('deleted_at IS NOT NULL');
@@ -530,6 +776,34 @@ export class AssetService {
         `${q.ai_generated === 'true' ? '' : 'NOT '}EXISTS (SELECT 1 FROM asset_ai_sources s WHERE s.asset_id = assets.id)`,
       );
     }
+    // QC-142 前端: finer AI filters and 更多篩選.
+    const ai: string[] = [];
+    if (q.ai_model !== undefined) {
+      ai.push('s.model = ?');
+      params.push(q.ai_model);
+    }
+    if (q.ai_purpose !== undefined) {
+      ai.push('s.purpose = ?');
+      params.push(q.ai_purpose);
+    }
+    if (q.ai_platform !== undefined) {
+      ai.push('s.platform = ?');
+      params.push(q.ai_platform);
+    }
+    if (ai.length > 0) {
+      where.push(
+        `EXISTS (SELECT 1 FROM asset_ai_sources s WHERE s.asset_id = assets.id AND ${ai.join(' AND ')})`,
+      );
+    }
+    const has = (flag: 'true' | 'false' | undefined, sql: string) => {
+      if (flag !== undefined) where.push(flag === 'true' ? sql : `NOT ${sql}`);
+    };
+    has(
+      q.has_ocr,
+      "EXISTS (SELECT 1 FROM asset_search x WHERE x.asset_id = assets.id AND x.ocr_status = 'ready' AND x.ocr <> '')",
+    );
+    has(q.has_note, "(coalesce(assets.note, '') <> '' OR coalesce(assets.alt_text, '') <> '')");
+    has(q.has_tags, 'json_array_length(assets.tags) > 0');
     // QC-142 filters.
     if (q.referenced !== undefined)
       where.push(`${q.referenced === 'true' ? '' : 'NOT '}${REFERENCED_SQL}`);
@@ -550,47 +824,7 @@ export class AssetService {
     };
     range('created_at', q.created_from, q.created_to, true);
     range('taken_at', q.taken_from, q.taken_to, false);
-    // QC-142: the search index (name, tags, note, AI prompt, works, camera, OCR, video, text).
-    const search = q.q === undefined ? null : this.search.searchSql(q.q);
-    if (search !== null) {
-      where.push(search.where);
-      params.push(...search.params);
-    }
-    const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
-    const byRelevance = search !== null && (q.sort ?? 'relevance') === 'relevance';
-    const order = [
-      ...(q.scope === 'trash' ? ['deleted_at DESC'] : []),
-      ...(byRelevance ? [search.rank] : []),
-      'created_at DESC',
-      'id',
-    ].join(', ');
-    // QC-142: with a search, the total comes with the page (the match runs once, not twice).
-    const rows = this.db
-      .prepare<(string | number)[], AssetRow & { total_count?: number }>(
-        `SELECT *${search === null ? '' : ', count(*) OVER () AS total_count'} FROM assets ${whereSql}
-         ORDER BY ${order} LIMIT ? OFFSET ?`,
-      )
-      .all(...params, ...(byRelevance ? search.rankParams : []), q.limit, q.offset);
-    const countRow = (): number =>
-      this.db
-        .prepare<(string | number)[], { n: number }>(`SELECT count(*) AS n FROM assets ${whereSql}`)
-        .get(...params)?.n ?? 0;
-    const total =
-      search !== null && rows[0] !== undefined ? (rows[0].total_count ?? 0) : countRow();
-    const items = this.withAiSources(rows.map(toRecord));
-    if (search === null || q.q === undefined) {
-      return { items, total, limit: q.limit, offset: q.offset };
-    }
-    const matches = this.search.matches(items, q.q);
-    return {
-      items: items.map((item) => ({ ...item, matches: matches.get(item.id) ?? [] })),
-      total,
-      limit: q.limit,
-      offset: q.offset,
-      index: this.search.status(),
-      // QC-143 adds 「語意相近」 here.
-      semantic: null,
-    };
+    return { where, params };
   }
 
   // ---- Work ↔ asset links -------------------------------------------------

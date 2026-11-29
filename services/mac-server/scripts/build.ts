@@ -57,6 +57,8 @@ export const EXTERNAL_PACKAGES = [
   'sharp',
   '@fastify/swagger-ui',
   'file-type',
+  // QC-143: loaded by name at run time (onnx-embedder.ts), which a bundler cannot see.
+  '@huggingface/tokenizers',
 ] as const;
 
 function arg(name: string): string | undefined {

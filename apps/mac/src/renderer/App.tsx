@@ -8,6 +8,7 @@ import { onRestoringSeen } from './restoring.js';
 import { EditorTabs } from './EditorTabs.js';
 import { useChangeEvents, useEventStatus, useRefreshOn, useUploads } from './events.js';
 import { useImportJobs } from './import-jobs.js';
+import { focusHeading } from './page-focus.js';
 import { runningTasks } from './tasks.js';
 import { Icon } from './Icon.js';
 import { ImportsPage } from './ImportsPage.js';
@@ -655,6 +656,10 @@ function useAiLibraryStore(client: CreatorHubClient | null, dataEpoch: number): 
   useEffect(() => {
     void store?.load();
   }, [store, dataEpoch]);
+  // The prompt library changed anywhere (this window, another one, an agent): QC-140.
+  useRefreshOn(['system'], () => {
+    void store?.loadPrompts();
+  });
   return store;
 }
 
@@ -691,7 +696,7 @@ function focusPageTitle(): void {
       const title = document.querySelector<HTMLElement>('.shell__main > .page h1');
       if (title === null) return;
       if (!title.hasAttribute('tabindex')) title.tabIndex = -1;
-      title.focus({ preventScroll: true });
+      focusHeading(title, { preventScroll: true });
     });
   });
 }

@@ -1,5 +1,12 @@
 # Backlog
 
+## QC-146: QC-140 範圍外發現：工具條靠左蓋到側欄、內建指令副本與本文為繁體、AI 面板無法回到全文
+
+**Priority:** P3 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+qc-bugfix 於 QC-140 發現、未修：一、選取工具條以選取處置中，選取靠左時會蓋到側欄，視窗窄且側欄收起時可能超出左緣；二、複製內建指令時服務端以繁體名稱加「（副本）」命名，簡體介面下副本為繁體；內建指令本文也固定為繁體；三、視覺模式沒有辦法清除 AI 面板的「選取」回到全文。
+
+
 ## QC-112: 素材檢視補齊原型細節
 
 **Priority:** P4 | **Assignee:** qc-frontend | **Tags:** frontend, backend

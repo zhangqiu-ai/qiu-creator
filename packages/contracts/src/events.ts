@@ -120,6 +120,13 @@ export const ChangeActionSchema = z.enum([
    * connected, deployed, tested, secrets replaced or disconnected. No secrets.
    */
   'publishing.changed',
+  /**
+   * QC-143: the semantic model's state changed (entity `system`, id
+   * `semantic-model`): `data.state`, `data.bytes_done`. Refetch its status.
+   */
+  'semantic_model.changed',
+  /** QC-143: download progress, at most once a second: `data.bytes_done`, `data.bytes_total`. */
+  'semantic_model.progress',
 ]);
 export type ChangeAction = z.infer<typeof ChangeActionSchema>;
 

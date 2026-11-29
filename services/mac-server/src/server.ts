@@ -56,6 +56,14 @@ import { Layout } from './layout.js';
 import { DEFAULT_SIZE_LIMITS, type SizeLimits } from './media/detect.js';
 import { resolveFfprobe } from './media/ffprobe.js';
 import { resolveOcrBinary, VisionOcr, type OcrRecognizer } from './media/ocr.js';
+import type { EmbedderFactory, SemanticModelManifest } from './assets/semantic/embedder.js';
+import {
+  defaultEmbedderFactory,
+  defaultSemanticManifest,
+} from './assets/semantic/model-manifest.js';
+import { SemanticModelStore } from './assets/semantic/model-store.js';
+import { PmsetPowerMonitor, type PowerMonitor } from './power/power-source.js';
+import { registerSemanticRoutes } from './routes/semantic.js';
 import { resolveFfmpeg } from './media/ffmpeg.js';
 import { registerWorkThumbnailRoutes } from './routes/work-thumbnails.js';
 import { registerAssetLibraryRoutes } from './routes/asset-library.js';
@@ -155,6 +163,20 @@ export interface BuildServerOptions {
    * server (or the dev build), when present; null: no text recognition.
    */
   assetSearch?: { ocr?: OcrRecognizer | null; pollMs?: number; start?: boolean };
+  /**
+   * QC-143 semantic search. `manifest` undefined: the default model
+   * (`CREATORHUB_SEMANTIC_MODEL_URL` overrides its source); `factory`
+   * undefined: the ONNX runtime when installed; `power` undefined: pmset.
+   */
+  semantic?: {
+    manifest?: SemanticModelManifest;
+    factory?: EmbedderFactory | null;
+    fetch?: typeof fetch;
+    power?: PowerMonitor;
+    pollMs?: number;
+    batteryPauseMs?: number;
+    start?: boolean;
+  };
   /**
    * ffmpeg for video card frames (QC-061). `undefined` resolves from
    * `CREATORHUB_FFMPEG`, PATH and Homebrew; `null` disables it (the app then
@@ -313,6 +335,20 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
         ? resolveFfmpeg(process.env['CREATORHUB_FFMPEG'])
         : options.ffmpeg,
   });
+  const power = options.semantic?.power ?? new PmsetPowerMonitor();
+  const manifest = options.semantic?.manifest ?? defaultSemanticManifest();
+  const semanticModel = new SemanticModelStore(
+    layout.home,
+    {
+      manifest,
+      factory:
+        options.semantic?.factory === undefined
+          ? defaultEmbedderFactory()
+          : options.semantic.factory,
+      ...(options.semantic?.fetch === undefined ? {} : { fetch: options.semantic.fetch }),
+    },
+    feed,
+  );
   const assets = new AssetService(db, layout, feed, jobs, {
     limits: { ...DEFAULT_SIZE_LIMITS, ...options.limits },
     ffprobe:
@@ -322,6 +358,19 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     search: {
       ocr: options.assetSearch?.ocr === undefined ? defaultOcr() : options.assetSearch.ocr,
       ...(options.assetSearch?.pollMs === undefined ? {} : { pollMs: options.assetSearch.pollMs }),
+    },
+    semantic: {
+      model: semanticModel,
+      textThreshold: manifest.textThreshold,
+      power,
+      ffmpeg:
+        options.ffmpeg === undefined
+          ? resolveFfmpeg(process.env['CREATORHUB_FFMPEG'])
+          : options.ffmpeg,
+      ...(options.semantic?.pollMs === undefined ? {} : { pollMs: options.semantic.pollMs }),
+      ...(options.semantic?.batteryPauseMs === undefined
+        ? {}
+        : { batteryPauseMs: options.semantic.batteryPauseMs }),
     },
   });
   const mounts = new MountService(db, layout, works, jobs, options.mounts);
@@ -455,6 +504,9 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     await mounts.stop();
     await jobs.stop();
     await assets.search.stop();
+    await assets.semantic?.stop();
+    await semanticModel.stop();
+    power.stop();
     db.close();
   });
 
@@ -816,6 +868,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
   registerAssetRoutes(app, assets, layout, workLinks, {
     tusIdleTimeoutMs: options.tusIdleTimeoutMs,
   });
+  registerSemanticRoutes(app, assets, semanticModel);
   registerAssetLibraryRoutes(app, assetLibrary);
   registerWorkTrashRoutes(app, workTrash, works, idempotency);
   registerProjectRoutes(app, projects, projectRules);
@@ -875,6 +928,8 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
   sleep.start();
   if (options.jobs?.start !== false) jobs.start();
   if (options.assetSearch?.start !== false) assets.search.start();
+  power.start();
+  if (options.semantic?.start !== false) assets.semantic?.start();
   if (aiOptions.start !== false) ai.start();
   if (publishOptions.start !== false) publications.start();
   return {

@@ -64,7 +64,7 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 | 作品 | `work_update_body`（直接改正文，QC-123 起所有 write 權杖；寫入前留快照、標明 Agent、409 不覆蓋） | write |
 | 作品 | `work_propose_edit`（正文修改成為提案，使用者確認後才生效；QC-123 起給只有 propose 的權杖） | propose（新增） |
 | 作品 | `work_trash`／`work_restore`／`works_batch` | write |
-| 素材 | `assets_search`（QC-139 可用 `ai_generated` 篩選 AI 生成的圖；QC-142 起 `q` 查全文索引並回命中原因）、`asset_get`（帶 `ai_source`：模型、提示詞、用途、平台、作品；QC-142 帶 `taken_at`、`camera`） | read |
+| 素材 | `assets_search`（QC-139 可用 `ai_generated` 篩選 AI 生成的圖；QC-142 起 `q` 查全文索引並回命中原因；QC-143 另回語意相近）、`asset_find_similar`（QC-143 找相似）、`asset_get`（帶 `ai_source`：模型、提示詞、用途、平台、作品；QC-142 帶 `taken_at`、`camera`） | read |
 | 素材 | `work_generated_images`（作品生成過的圖，可依用途、平台篩選，QC-139） | read |
 | 素材 | `asset_upload_file`（本機路徑）、`asset_import_url`、`job_get`／`job_wait` | import |
 | 素材 | `work_attach_asset`、`work_detach_asset`、`work_reorder_assets`（貼圖與視頻作品寫進 front matter，App 立即看得到；文章只記關聯，見[架構](architecture.md)「把素材掛到作品」，QC-102） | write |
@@ -180,9 +180,18 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 - `assets_search` 的 `q` 會查名稱、外部資料夾路徑、標籤、備註、AI 提示詞與模型、引用作品的標題、相機、圖中文字（本機 OCR）、視頻理解摘要、Markdown 內容，比對時摺疊繁簡、全形和大小寫，短欄位另比拼音。
 - 有 `q` 時每筆帶 `matches`（`field`、`snippet`、`highlights`、`work_id`），最相關的排前面；回應帶 `index`（待處理數量）。`semantic` 留給 QC-143，現在是 null。
 - 新篩選：`referenced`、`created_from`／`created_to`、`taken_from`／`taken_to`（EXIF 拍攝時間）、`sort`。GPS 不會出現在任何回應裡。
+- QC-142 前端補上的篩選：`ai_model`、`ai_purpose`、`ai_platform`、`has_ocr`、`has_note`、`has_tags`，`assets_search` 和 `asset_find_similar` 都可以用。`asset_get` 會回 `ocr_text`、`ocr_status`。`facets=true` 時回各篩選選項的數量。
+- `POST /api/v1/assets/:id/ocr`（重新辨識）列在排除清單：這是 App 裡的按鈕，只限主權杖；Agent 要的文字 `asset_get` 已經回了。
 - `GET /api/v1/assets/search-index` 和 `POST …/rebuild` 列在排除清單：進度已經在 `index` 裡，重建是使用者在 App 裡做的維護。
 
-## 16. 不在這次範圍
+## 16. 語意搜尋與找相似（QC-143）
+
+- `assets_search` 有 `q` 時，回應多一組 `semantic`：圖片和影片裡畫面和查詢相近、但文字沒命中的素材，每筆帶 `score`（0–1）。`semantic_limit` 控制數量，預設 12。
+- 新工具 `asset_find_similar`（read）：給一個素材，依畫面相似度排序列出其他素材，篩選和 `assets_search` 相同。開成工具的理由：只讀、在使用者的 Mac 本機運算、不花錢、不連網。
+- 使用者還沒下載模型時，兩者都回 `status: unavailable`，不報錯。Agent 應告訴使用者到 App 裡下載。
+- 排除清單：`GET /api/v1/assets/semantic-model`（狀態已經在 `status` 裡），以及 `POST …/download`、`POST …/pause`、`DELETE`。下載約 413 MB 要使用者在 App 裡同意，刪除也是使用者的決定。
+
+## 17. 不在這次範圍
 
 - 公網或遠端存取（第二期經 Tailscale）。
 - 代為發布到平台（M4，只保留介面）。
