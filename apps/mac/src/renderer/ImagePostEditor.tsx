@@ -88,7 +88,6 @@ export interface ImagePostEditorProps {
   client: CreatorHubClient;
   work: WorkDetail;
   userHome: string | null;
-  onBack: () => void;
   /** QC-097: 活動記錄 in the live agent bar (設定 › Agent 與 MCP). */
   onOpenAgentActivity?: () => void;
   /** 前往 設定 › AI 服務 (發布資料 without an AI service, QC-138). */
@@ -146,7 +145,6 @@ function PostEditor({
   client,
   work,
   userHome,
-  onBack,
   onOpenAgentActivity,
   onOpenSettings,
   session,
@@ -565,14 +563,6 @@ function PostEditor({
         inert={state.status === 'conflict'}
       >
         <header className="editor__bar">
-          <button
-            type="button"
-            className="btn btn--ghost btn--icon"
-            aria-label={t('editor.backToLibrary')}
-            onClick={onBack}
-          >
-            <Icon name="back" />
-          </button>
           <span className="post__kind">
             <Icon name="image" size={14} />
             {t('format.typeImage')}

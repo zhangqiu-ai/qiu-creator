@@ -1,6 +1,14 @@
-import type { CreatorHubClient } from '@qiu-creator/api-client';
+import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
 import type { HealthResponse, WorkDetail } from '@qiu-creator/contracts';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { connect, type ConnectResult } from './api.js';
 import { AssetsPage } from './AssetsPage.js';
 import { BackupSession, type BackupState } from './backups.js';
@@ -24,12 +32,12 @@ import type { SideTab } from './editor-side.js';
 import { AiLibrary, AiLibraryContext } from './ai-library.js';
 import { AiWorkbenchPage } from './AiWorkbenchPage.js';
 import { SettingsPage } from './SettingsPage.js';
-import { Sidebar, type NavPage } from './Sidebar.js';
+import { Sidebar, useSidebarState, type NavPage } from './Sidebar.js';
 import { SidebarProjects, SidebarTrash, type LibraryScope } from './SidebarProjects.js';
 import { ProjectsStore } from './projects-store.js';
 import { ProjectsContext } from './ProjectTags.js';
 import { ProjectsDnd } from './projects-dnd.js';
-import { AppMotion, ShellMain } from './motion.js';
+import { AppMotion, hasOpenLayer, ShellMain } from './motion.js';
 import { installSegmentGlide } from './segment-glide.js';
 import { serviceSummary } from './sidebar-prefs.js';
 import { t, useLocale } from './i18n.js';
@@ -40,6 +48,10 @@ import { ToastHost } from './toasts.js';
 import { TipHost } from './Tip.js';
 import { DraftStoreProvider } from './draft/context.js';
 import { useSettingsRequests, type SettingsSection } from './navigation.js';
+import { NavHistory } from './nav-history.js';
+import { placeIcon, placeKey, placeLabel, placeTag, type Place } from './app-places.js';
+import { restorePageScroll, trackPageScroll } from './history-scroll.js';
+import { useFullscreenFlag, WindowChrome, type HistoryRow } from './WindowChrome.js';
 
 type Connection = { state: 'connecting' } | ConnectResult;
 type Route =
@@ -56,7 +68,12 @@ type Route =
   | { page: 'prompts' }
   | { page: 'imports' }
   | { page: 'proposals' }
-  | { page: 'settings'; section?: 'ai' | 'agents' | 'publish' };
+  | { page: 'settings'; section?: 'ai' | 'agents' | 'publish' }
+  /**
+   * 前進／後退 reached a work in 回收站 (QC-141): 還原並打開, or carry on in
+   * the direction the person was going.
+   */
+  | { page: 'gone'; work: { id: string; title: string }; direction: 'back' | 'forward' };
 
 /** `/health` for the sidebar's service dot: on connect, every 30 s, and on 重新檢查. */
 function useServiceHealth(client: CreatorHubClient | null) {
@@ -176,7 +193,7 @@ function useTabs(client: CreatorHubClient | null, onRestored: () => void) {
       if (timer !== null) clearTimeout(timer);
     };
   }, [ready, model]);
-  return model;
+  return [model, ready] as const;
 }
 
 /**
@@ -310,7 +327,7 @@ export function App() {
   const showEditor = useCallback(() => {
     setRoute({ page: 'editor' });
   }, []);
-  const tabs = useTabs(client, showEditor);
+  const [tabs, tabsReady] = useTabs(client, showEditor);
   const tabsState = useSyncExternalStore(tabs.subscribe, tabs.getSnapshot);
   /** Works fetched to open a tab, handed to its editor so it does not fetch them again. */
   const [preloaded] = useState(() => new Map<string, WorkDetail>());
@@ -357,13 +374,265 @@ export function App() {
     [],
   );
 
+  // ---- 前進／後退 (QC-141, PT-20261129-004) ----
+  const sidebar = useSidebarState();
+  useFullscreenFlag();
+  const [history] = useState(() => new NavHistory<Place>(placeKey));
+  const hist = useSyncExternalStore(history.subscribe, history.getSnapshot);
+  /** The asset the viewer in 素材庫 shows, reported by the page. */
+  const [assetView, setAssetView] = useState<{ id: string; name: string } | null>(null);
+  const [viewRequest, setViewRequest] = useState<{ id: string | null; n: number } | undefined>(
+    undefined,
+  );
+  // The tab's own fields, not the tab object: its badges change while typing.
+  const activeTab = tabsState.tabs.find((tab) => tab.id === tabsState.activeId) ?? null;
+  const tabId = activeTab?.id ?? null;
+  const tabKind = activeTab?.kind ?? 'article';
+  const tabTitle = activeTab?.title ?? '';
+  const tabIndex = activeTab === null ? -1 : tabsState.tabs.indexOf(activeTab);
+  const projectName = scopedProject?.name;
+  const routeProjectId = route.page === 'assets' ? route.projectId : undefined;
+  const settingsSection = route.page === 'settings' ? route.section : undefined;
+  /** Where the window is now, as the history sees it; null while there is nothing to record. */
+  const place = useMemo((): Place | null => {
+    switch (route.page) {
+      case 'editor':
+        return tabId === null
+          ? null
+          : { kind: 'work', id: tabId, workKind: tabKind, title: tabTitle, tabIndex };
+      case 'gone':
+        return null;
+      case 'library':
+        return { kind: 'page', page: 'library', scope, projectName };
+      case 'assets':
+        return assetView === null
+          ? { kind: 'page', page: 'assets', projectId: routeProjectId }
+          : { kind: 'asset', id: assetView.id, name: assetView.name, projectId: routeProjectId };
+      case 'settings':
+        return { kind: 'page', page: 'settings', section: settingsSection };
+      default:
+        return { kind: 'page', page: route.page };
+    }
+  }, [
+    route.page,
+    tabId,
+    tabKind,
+    tabTitle,
+    tabIndex,
+    scope,
+    projectName,
+    assetView,
+    routeProjectId,
+    settingsSection,
+  ]);
+  /**
+   * A step into the asset viewer from another page: 素材庫 shows for a moment
+   * before its viewer opens, and that is not a new step. Only this case waits;
+   * every other step shows its place at once, so nothing the person does right
+   * after it is held back.
+   */
+  const arriving = useRef<{ key: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const latestPlace = useRef<Place | null>(null);
+  // Nothing is recorded until the saved tabs are back: a launch starts with no history.
+  const recording = client !== null && tabsReady;
+  useEffect(() => {
+    latestPlace.current = place;
+    if (!recording || place === null) return;
+    const pending = arriving.current;
+    if (pending !== null) {
+      if (placeKey(place) !== pending.key) return;
+      clearTimeout(pending.timer);
+      arriving.current = null;
+    }
+    history.visit(place);
+  }, [history, place, recording]);
+  const arrive = useCallback(
+    (target: Place) => {
+      if (arriving.current !== null) clearTimeout(arriving.current.timer);
+      const key = placeKey(target);
+      arriving.current = {
+        key,
+        // A place that never showed (a viewer that could not open): record what did.
+        timer: setTimeout(() => {
+          arriving.current = null;
+          if (latestPlace.current !== null) history.visit(latestPlace.current);
+        }, 1500),
+      };
+    },
+    [history],
+  );
+  useEffect(
+    () => () => {
+      if (arriving.current !== null) clearTimeout(arriving.current.timer);
+    },
+    [],
+  );
+  // Where each page was scrolled, for the way back.
+  useEffect(
+    () =>
+      trackPageScroll((mark) => {
+        history.setScroll(mark);
+      }),
+    [history],
+  );
+  // 前往 › 後退／前進 in the menu bar follow the buttons.
+  const canBack = hist.back >= 0;
+  const canForward = hist.forward >= 0;
+  useEffect(() => {
+    window.creatorhub?.setNavState({ back: canBack, forward: canForward });
+  }, [canBack, canForward]);
+
+  /** Show a page or the asset viewer the history went to. */
+  const showPlace = (target: Place) => {
+    if (target.kind === 'work') return;
+    if (target.kind === 'asset') {
+      if (route.page === 'assets' && route.projectId === target.projectId) {
+        setViewRequest((r) => ({ id: target.id, n: (r?.n ?? 0) + 1 }));
+      } else {
+        setRoute({ page: 'assets', focusAssetId: target.id, projectId: target.projectId });
+      }
+      return;
+    }
+    switch (target.page) {
+      case 'library':
+        setScope(target.scope ?? { kind: 'all' });
+        setRoute({ page: 'library' });
+        return;
+      case 'assets':
+        if (route.page === 'assets' && route.projectId === target.projectId) {
+          setViewRequest((r) => ({ id: null, n: (r?.n ?? 0) + 1 }));
+        } else {
+          setRoute({ page: 'assets', focusAssetId: null, projectId: target.projectId });
+        }
+        return;
+      case 'settings':
+        setRoute({ page: 'settings', section: target.section });
+        return;
+      default:
+        setRoute({ page: target.page });
+    }
+  };
+
+  /**
+   * Step to entry `index`. A work whose tab was closed opens again where it
+   * was; one in 回收站 stops on an explanation; one deleted for good is
+   * skipped (and greyed in the menu).
+   */
+  const travel = (index: number, direction: 'back' | 'forward'): void => {
+    const entry = history.at(index);
+    if (entry === null) return;
+    const target = entry.place;
+    if (target.kind !== 'work') {
+      if (
+        target.kind === 'asset' &&
+        !(route.page === 'assets' && route.projectId === target.projectId)
+      ) {
+        arrive(target);
+      }
+      history.go(index);
+      showPlace(target);
+      restorePageScroll(entry.scroll);
+      return;
+    }
+    const open = tabs.find(target.id);
+    if (open !== null && !open.missing) {
+      history.go(index);
+      tabs.activate(target.id);
+      focusEditor();
+      return;
+    }
+    if (client === null) return;
+    client.works
+      .get(target.id)
+      .then((work) => {
+        if (work.deleted_at !== null && work.deleted_at !== undefined) {
+          history.go(index);
+          setRoute({ page: 'gone', work: { id: work.id, title: work.title }, direction });
+          return;
+        }
+        history.go(index);
+        if (tabs.find(work.id) === null) preloaded.set(work.id, work);
+        tabs.openAt({ id: work.id, kind: work.type, title: work.title }, target.tabIndex);
+        focusEditor();
+      })
+      .catch((err: unknown) => {
+        if (!(err instanceof ApiError) || err.status !== 404) return;
+        history.markGone((p) => p.kind === 'work' && p.id === target.id);
+        const next = history.target(direction, index);
+        if (next >= 0) travelRef.current(next, direction);
+      });
+  };
+  const travelRef = useRef(travel);
+  useLayoutEffect(() => {
+    travelRef.current = travel;
+  });
+  const step = useCallback(
+    (direction: 'back' | 'forward') => {
+      const index = history.target(direction);
+      if (index >= 0) travelRef.current(index, direction);
+    },
+    [history],
+  );
+  // ⌘[ ⌘] before an editor sees them (neither Lexical nor the source view binds them),
+  // and the mouse's side buttons (4 back, 5 forward). Never over a dialog or menu.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
+      if (e.code !== 'BracketLeft' && e.code !== 'BracketRight') return;
+      e.preventDefault();
+      if (hasOpenLayer(true)) return;
+      step(e.code === 'BracketLeft' ? 'back' : 'forward');
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button === 3 || e.button === 4) e.preventDefault();
+    };
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      e.preventDefault();
+      if (hasOpenLayer(true)) return;
+      step(e.button === 3 ? 'back' : 'forward');
+    };
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('mousedown', onMouseDown, true);
+    window.addEventListener('mouseup', onMouseUp, true);
+    const off = window.creatorhub?.onTabCommand((command) => {
+      if (command !== 'back' && command !== 'forward') return;
+      if (hasOpenLayer(true)) return;
+      step(command);
+    });
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('mousedown', onMouseDown, true);
+      window.removeEventListener('mouseup', onMouseUp, true);
+      off?.();
+    };
+  }, [step]);
+
+  const labelOf = (target: Place) =>
+    placeLabel(target, (id) => projectsState.projects?.find((p) => p.id === id)?.name ?? null);
+  const rowOf = (index: number): HistoryRow | null => {
+    const entry = hist.entries[index];
+    if (entry === undefined) return null;
+    return {
+      index,
+      label: labelOf(entry.place),
+      icon: placeIcon(entry.place),
+      tag: placeTag(entry.place),
+      gone: entry.gone,
+    };
+  };
+  const backEntry = canBack ? hist.entries[hist.back] : undefined;
+  const forwardEntry = canForward ? hist.entries[hist.forward] : undefined;
+
   const go = (page: NavPage) => {
     if (page === 'library') setScope({ kind: 'all' });
     if (page === 'assets') setRoute({ page, focusAssetId: null });
     else setRoute({ page });
   };
   const current: NavPage =
-    route.page === 'editor' || route.page === 'proposals' ? 'library' : route.page;
+    route.page === 'editor' || route.page === 'proposals' || route.page === 'gone'
+      ? 'library'
+      : route.page;
   const openScope = (next: LibraryScope) => {
     setScope(next);
     setRoute({ page: 'library' });
@@ -378,7 +647,29 @@ export function App() {
               <ProjectsContext.Provider value={projects}>
                 <ProjectsDnd store={projects}>
                   <div className="shell">
+                    <WindowChrome
+                      sidebar={sidebar}
+                      back={backEntry === undefined ? null : labelOf(backEntry.place)}
+                      forward={forwardEntry === undefined ? null : labelOf(forwardEntry.place)}
+                      onBack={() => {
+                        step('back');
+                      }}
+                      onForward={() => {
+                        step('forward');
+                      }}
+                      list={(direction) => ({
+                        rows: history
+                          .list(direction)
+                          .map((r) => rowOf(r.index))
+                          .filter((r): r is HistoryRow => r !== null),
+                        current: rowOf(hist.index),
+                      })}
+                      onGo={(index) => {
+                        travelRef.current(index, index < hist.index ? 'back' : 'forward');
+                      }}
+                    />
                     <Sidebar
+                      state={sidebar}
                       current={current}
                       onNavigate={(page) => {
                         go(page);
@@ -483,7 +774,21 @@ export function App() {
                             for (const id of ids) if (tabs.find(id) !== null) tabs.close(id);
                           }}
                         />
-                      ) : route.page === 'editor' ? null : route.page === 'assets' ? (
+                      ) : route.page === 'editor' ? null : route.page === 'gone' ? (
+                        <GonePage
+                          key={route.work.id}
+                          client={connection.client}
+                          work={route.work}
+                          direction={route.direction}
+                          onRestored={(work) => {
+                            if (tabs.find(work.id) === null) preloaded.set(work.id, work);
+                            openTab(work);
+                          }}
+                          onContinue={() => {
+                            step(route.direction);
+                          }}
+                        />
+                      ) : route.page === 'assets' ? (
                         <AssetsPage
                           key={`${route.focusAssetId ?? 'assets'}:${String(route.startAt ?? '')}:${route.projectId ?? ''}:${String(dataEpoch)}`}
                           client={connection.client}
@@ -510,6 +815,8 @@ export function App() {
                           onOpenSettings={() => {
                             go('settings');
                           }}
+                          onViewerChange={setAssetView}
+                          viewRequest={viewRequest}
                         />
                       ) : route.page === 'proposals' ? (
                         <ProposalsPage
@@ -580,9 +887,6 @@ export function App() {
                           preloaded={preloaded}
                           focusToken={focusToken}
                           onFocusEditor={focusEditor}
-                          onBack={() => {
-                            setRoute({ page: 'library' });
-                          }}
                           onOpenSettings={() => {
                             setRoute({ page: 'settings', section: 'ai' });
                           }}
@@ -607,6 +911,76 @@ export function App() {
         </AgentLiveContext.Provider>
       </DraftStoreProvider>
     </AppMotion>
+  );
+}
+
+/**
+ * 前進／後退 reached a work in 回收站 (QC-141, PT-20261129-004 狀態 ②): it
+ * stops here rather than skip it, so the person can bring it back.
+ */
+function GonePage({
+  client,
+  work,
+  direction,
+  onRestored,
+  onContinue,
+}: {
+  client: CreatorHubClient;
+  work: { id: string; title: string };
+  direction: 'back' | 'forward';
+  onRestored: (work: WorkDetail) => void;
+  onContinue: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const title = work.title.trim() === '' ? t('editor.untitled') : work.title;
+  return (
+    <main className="page page--center">
+      <div className="state-card gone-card" role="status">
+        <Icon name="trash" size={28} />
+        <h1 className="state-card__title" tabIndex={-1}>
+          {t('shell.goneTitle', { title })}
+        </h1>
+        <span className="state-card__detail">
+          {t(direction === 'back' ? 'shell.goneBody' : 'shell.goneBodyForward')}
+        </span>
+        <div className="gone-card__actions">
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setFailed(false);
+              void client.works
+                .get(work.id)
+                .then((latest) =>
+                  client.works.restoreFromTrash(work.id, {
+                    base_revision: latest.current_revision_id,
+                  }),
+                )
+                .then(onRestored)
+                .catch(() => {
+                  setFailed(true);
+                  setBusy(false);
+                });
+            }}
+          >
+            <Icon name="undo" size={14} />
+            {t('shell.goneRestore')}
+          </button>
+          <button type="button" className="btn" disabled={busy} onClick={onContinue}>
+            {t(direction === 'back' ? 'shell.goneContinueBack' : 'shell.goneContinueForward')}
+          </button>
+        </div>
+        {failed && (
+          <span className="state-card__detail gone-card__error" role="alert">
+            {t('shell.goneRestoreFailed')}
+          </span>
+        )}
+        <span className="state-card__detail faint">{t('shell.goneNote')}</span>
+      </div>
+    </main>
   );
 }
 

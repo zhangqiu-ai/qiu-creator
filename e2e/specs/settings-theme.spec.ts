@@ -59,7 +59,9 @@ test('設定：分類導覽、主題即時套用並記住、備份預設 3 份',
     );
     await expect(cats.getByRole('img', { name: '服務正常' })).toBeVisible();
     await expect(
-      page.getByRole('navigation', { name: '主導航' }).getByRole('button', { name: '一切正常' }),
+      page
+        .getByRole('navigation', { name: '主導航' })
+        .getByRole('button', { name: '本機服務正常' }),
     ).toBeVisible();
     await expect(themes.getByRole('radio', { name: /跟隨系統/ })).toHaveAttribute(
       'aria-checked',

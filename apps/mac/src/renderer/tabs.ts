@@ -138,6 +138,33 @@ export class TabsModel {
   }
 
   /**
+   * 後退 to a work whose tab was closed (QC-141): open it again at `index`
+   * (where it was), and flash it so the eye finds it.
+   */
+  openAt(work: { id: string; kind: TabKind; title: string }, index: number): void {
+    if (this.find(work.id) !== null) {
+      this.activate(work.id);
+      return;
+    }
+    const tab: Tab = {
+      id: work.id,
+      kind: work.kind,
+      title: work.title,
+      loaded: true,
+      view: DEFAULT_VIEW,
+      unsaved: false,
+      conflict: false,
+      aiCandidate: false,
+      aiBusy: false,
+      missing: false,
+    };
+    const tabs = [...this.state.tabs];
+    tabs.splice(Math.max(0, Math.min(index, tabs.length)), 0, tab);
+    this.set({ tabs, flashId: work.id, flashSeq: this.state.flashSeq + 1 });
+    this.activate(work.id);
+  }
+
+  /**
    * 在新分頁開啟 (QC-052): add the tab behind the one in front, without
    * leaving the page; it loads when first shown. Already open: nothing changes.
    */

@@ -161,6 +161,23 @@ export interface CreatorHubBridge {
   setTabs: (tabs: PersistedTabs) => Promise<void>;
   /** A tab command from the native menu (⌘W, ⌘⇧[ ], ⌘1–9). */
   onTabCommand: (listener: (command: TabCommand) => void) => () => void;
+  /** Whether this window is in full screen (QC-141: the top row's buttons move left). */
+  getWindowState: () => Promise<WindowState>;
+  /** The window entered or left full screen. */
+  onWindowState: (listener: (state: WindowState) => void) => () => void;
+  /** 前往 › 後退／前進 in the menu bar follow the window's history (QC-141). */
+  setNavState: (state: NavState) => void;
+}
+
+/** QC-141: the window frame the renderer lays its top row out for. */
+export interface WindowState {
+  fullscreen: boolean;
+}
+
+/** QC-141: whether the window's history has a step back and a step forward. */
+export interface NavState {
+  back: boolean;
+  forward: boolean;
 }
 
 /**
@@ -177,7 +194,10 @@ export type TabCommand =
   /** The editor's right sidebar (QC-085): ⌥⌘0 shows or hides it, ⌘⇧P 預覽, ⌘⇧I 素材. */
   | 'side-toggle'
   | 'side-preview'
-  | 'side-assets';
+  | 'side-assets'
+  /** 前往 › 後退 (⌘[) and 前進 (⌘]) in the menu bar (QC-141). */
+  | 'back'
+  | 'forward';
 
 export const TAB_COMMANDS: readonly TabCommand[] = [
   'settings',
@@ -196,6 +216,8 @@ export const TAB_COMMANDS: readonly TabCommand[] = [
   'side-toggle',
   'side-preview',
   'side-assets',
+  'back',
+  'forward',
 ];
 
 /** Most of a text asset the reader shows (QC-108); a longer file shows its start with a note. */
@@ -276,6 +298,9 @@ export const IPC = {
   getTabs: 'creatorhub:get-tabs',
   setTabs: 'creatorhub:set-tabs',
   tabCommand: 'creatorhub:tab-command',
+  getWindowState: 'creatorhub:get-window-state',
+  windowState: 'creatorhub:window-state',
+  navState: 'creatorhub:nav-state',
 } as const;
 
 /**

@@ -34,7 +34,7 @@ const L: Record<
     appearance: '外觀',
     language: '語言',
     insert: '插入',
-    menu: ['qiu-creator', '檔案', '編輯', '顯示方式', '視窗'],
+    menu: ['qiu-creator', '檔案', '編輯', '顯示方式', '前往', '視窗'],
   },
   'zh-Hans': {
     card: '简体中文',
@@ -44,7 +44,7 @@ const L: Record<
     appearance: '外观',
     language: '语言',
     insert: '插入',
-    menu: ['qiu-creator', '文件', '编辑', '显示', '窗口'],
+    menu: ['qiu-creator', '文件', '编辑', '显示', '前往', '窗口'],
   },
   en: {
     card: 'English',
@@ -54,7 +54,7 @@ const L: Record<
     appearance: 'Appearance',
     language: 'Language',
     insert: 'Insert',
-    menu: ['qiu-creator', 'File', 'Edit', 'View', 'Window'],
+    menu: ['qiu-creator', 'File', 'Edit', 'View', 'Go', 'Window'],
   },
 };
 

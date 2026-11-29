@@ -14,6 +14,7 @@ import {
   type LanguageState,
   type MotionPreference,
   type TabCommand,
+  type WindowState,
   type ThemeSource,
 } from '../shared/bridge.js';
 import type { PersistedTabs } from '../shared/tabs.js';
@@ -110,6 +111,14 @@ const bridge: CreatorHubBridge = {
     listen(IPC.tabCommand, (p) => {
       listener(p as TabCommand);
     }),
+  getWindowState: () => ipcRenderer.invoke(IPC.getWindowState) as Promise<WindowState>,
+  onWindowState: (listener) =>
+    listen(IPC.windowState, (p) => {
+      listener(p as WindowState);
+    }),
+  setNavState: (state) => {
+    ipcRenderer.send(IPC.navState, state);
+  },
 };
 
 contextBridge.exposeInMainWorld('creatorhub', bridge);

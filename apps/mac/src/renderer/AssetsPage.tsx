@@ -12,6 +12,7 @@ import type {
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -150,8 +151,18 @@ export function AssetsPage({
   project = null,
   onClearProject,
   onBackToProject,
+  onViewerChange,
+  viewRequest,
 }: {
   client: CreatorHubClient;
+  /**
+   * 前進／後退 (QC-141): the asset viewer opened (with the asset in it) or
+   * closed. Paging to another picture inside it reports the new one, which the
+   * history counts as the same step.
+   */
+  onViewerChange?: (asset: { id: string; name: string } | null) => void;
+  /** 前進／後退 (QC-141): open the viewer on an asset, or go back to the grid (`id` null). */
+  viewRequest?: { id: string | null; n: number };
   /** Only the assets this project's works use (用到的素材, QC-062). */
   project?: Project | null;
   onClearProject?: () => void;
@@ -326,6 +337,22 @@ export function AssetsPage({
   viewListRef.current = viewList;
   const viewIndex = view === null ? -1 : viewList.findIndex((a) => a.id === view.id);
   const viewed = viewIndex < 0 ? null : (viewList[viewIndex] ?? null);
+  // QC-141: tell the App's history which asset the viewer shows (and when it closes).
+  const viewedId = view === null ? null : (viewed?.id ?? null);
+  const viewedName = viewed === null ? '' : displayName(viewed);
+  const onViewerChangeRef = useRef(onViewerChange);
+  useEffect(() => {
+    onViewerChangeRef.current = onViewerChange;
+  }, [onViewerChange]);
+  useEffect(() => {
+    onViewerChangeRef.current?.(viewedId === null ? null : { id: viewedId, name: viewedName });
+  }, [viewedId, viewedName]);
+  useEffect(
+    () => () => {
+      onViewerChangeRef.current?.(null);
+    },
+    [],
+  );
   /** ⌘⌫ deletes the asset in the view, else the card last opened. */
   const selected =
     picks.length > 0
@@ -352,6 +379,18 @@ export function AssetsPage({
     if (id !== null) returnFocusTo.current = id;
   };
   const returnFocusTo = useRef<string | null>(null);
+  // 前進／後退 into or out of the viewer (QC-141): the grid stays as it was.
+  const viewActions = useRef({ openView, closeView });
+  useLayoutEffect(() => {
+    viewActions.current = { openView, closeView };
+  });
+  const handledRequest = useRef(viewRequest?.n);
+  useEffect(() => {
+    if (viewRequest === undefined || viewRequest.n === handledRequest.current) return;
+    handledRequest.current = viewRequest.n;
+    if (viewRequest.id === null) viewActions.current.closeView();
+    else viewActions.current.openView(viewRequest.id);
+  }, [viewRequest]);
   const openLightbox = (id: string, from?: Element | null) => {
     const el = from ?? document.querySelector(`[data-asset-id="${id}"] .atile__thumb`);
     const r = el?.getBoundingClientRect();
