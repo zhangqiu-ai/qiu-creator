@@ -6,6 +6,8 @@
 
 使用者 2026-11-29 記入，參考本機 `/Users/feature/code/PopText`（AGPL-3.0，只參考做法，不引入程式碼）。做法：Mac 服務以公眾號官方 API 建草稿：`cgi-bin/token` 取 access_token；正文圖片用 `media/uploadimg` 傳到微信圖床並換掉 `src`；封面用 `material/add_material` 取 `thumb_media_id`；`draft/add` 建草稿，只建草稿、不發表。可解決 QC-136 本機圖片後台抓不到的問題；排版沿用 QC-136 的轉換器；接 M4 預留的 `PublicationTask`／`PlatformAdapter`。開工前提（使用者確認）：一、帳號在「設置與開發 → 接口權限」有草稿與素材接口；二、IP 白名單方案（家用寬頻出口 IP 是否固定、是否經使用者自己的固定 IP 伺服器轉送、IP 變動時提醒）；三、AppSecret 只存 Keychain，由使用者在設定頁親自輸入，不寫日誌、不給 Agent。每次傳送都是把內容送到第三方，屬範圍外新功能，要使用者明確同意並先出原型；測試一律用假微信服務。依賴 QC-136。
 
+**既有部署（2026-11-29 查本機 Codex 記錄與 wrangler 日誌）:** 2026-06-29 Codex 已部署 PopText：Pages `poptext-6nr.pages.dev`、Worker `poptext-wechat-proxy.zhangqiu-ai.workers.dev`（Cloudflare 帳號 zhangqiu-ai）。Worker secrets 有 `API_TOKEN`、`PAGES_TOKEN`、`PAGES_URL`、`WX_ACCOUNTS`。公眾號「秋割有聲」取 access_token 成功，且建過一條測試草稿（`ok: true`）。2026-07-11 文章倉庫 `zhangqiu-ai/qiuge-content` 的「Sync to WeChat Draft」workflow 有成功上傳圖片並建草稿的紀錄。所以前提一（接口權限）已滿足；從 Cloudflare 出口呼叫可行，但從 Mac 直連的 IP 白名單仍未驗證。新版 gzh 排版（PopText PR #4）尚未部署。可選路線：A. Mac 直連微信 API（要解 IP 白名單，AppSecret 進 Keychain）；B. 經使用者自己的 Worker（Mac 只存 Worker 權杖；但 `/sync` 只收 Markdown、走 PopText 渲染，要用 QC-136 的 HTML 需給 Worker 加「以 HTML 建草稿」端點；Worker 的 `/token` 會回傳原始 access_token、CORS 為 `*`，需一併收緊）。
+
 ## QC-112: 素材檢視補齊原型細節
 
 **Priority:** P4 | **Assignee:** qc-frontend | **Tags:** frontend, backend
