@@ -4,6 +4,8 @@ import {
   AssetRecordSchema,
   AssetReferencesSchema,
   AssetSearchIndexStatusSchema,
+  SemanticModelStatusSchema,
+  SimilarAssetsResponseSchema,
   AssetWorkListResponseSchema,
   BatchAssetsRequestSchema,
   BatchAssetsResponseSchema,
@@ -24,6 +26,9 @@ import {
   type AssetRecord,
   type AssetReferences,
   type AssetSearchIndexStatus,
+  type SemanticModelStatus,
+  type SimilarAssetsQuery,
+  type SimilarAssetsResponse,
   type AssetWorkListResponse,
   type BatchAssetsRequest,
   type BatchAssetsResponse,
@@ -102,6 +107,15 @@ export interface CreatorHubAssetsApi {
   searchIndex(): Promise<AssetSearchIndexStatus>;
   /** QC-142 (owner): index every asset again in the background; `ocr` recognizes every image again too. */
   rebuildSearchIndex(input?: RebuildAssetSearchIndexRequest): Promise<AssetSearchIndexStatus>;
+  /** QC-143 找相似: assets whose pictures are closest to this one's, best first. */
+  similar(id: string, query?: SimilarAssetsQuery): Promise<SimilarAssetsResponse>;
+  /** QC-143: the local semantic model (status, and owner-only download, pause, delete). */
+  semanticModel: {
+    status(): Promise<SemanticModelStatus>;
+    download(): Promise<SemanticModelStatus>;
+    pause(): Promise<SemanticModelStatus>;
+    remove(): Promise<SemanticModelStatus>;
+  };
   get(id: string): Promise<AssetRecord>;
   /** Works that use this asset (title, role, position). */
   works(id: string): Promise<AssetWorkListResponse>;
@@ -374,6 +388,21 @@ export function createAssetsApi(ctx: Ctx): CreatorHubAssetsApi {
     list: (q = {}) => call(ctx, ListAssetsResponseSchema, 'GET', `/api/v1/assets${query(q)}`),
     searchIndex: () =>
       call(ctx, AssetSearchIndexStatusSchema, 'GET', '/api/v1/assets/search-index'),
+    similar: (id, q = {}) =>
+      call(
+        ctx,
+        SimilarAssetsResponseSchema,
+        'GET',
+        `/api/v1/assets/${encodeURIComponent(id)}/similar${query(q)}`,
+      ),
+    semanticModel: {
+      status: () => call(ctx, SemanticModelStatusSchema, 'GET', '/api/v1/assets/semantic-model'),
+      download: () =>
+        call(ctx, SemanticModelStatusSchema, 'POST', '/api/v1/assets/semantic-model/download', {}),
+      pause: () =>
+        call(ctx, SemanticModelStatusSchema, 'POST', '/api/v1/assets/semantic-model/pause', {}),
+      remove: () => call(ctx, SemanticModelStatusSchema, 'DELETE', '/api/v1/assets/semantic-model'),
+    },
     rebuildSearchIndex: (input = {}) =>
       call(ctx, AssetSearchIndexStatusSchema, 'POST', '/api/v1/assets/search-index/rebuild', input),
     get: (id) => call(ctx, AssetRecordSchema, 'GET', `/api/v1/assets/${encodeURIComponent(id)}`),

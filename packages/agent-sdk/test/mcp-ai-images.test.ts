@@ -5,6 +5,7 @@ import { createClient, type CreatorHubClient } from '@qiu-creator/api-client';
 import type {
   AssetRecord,
   ListAssetsResponse,
+  SimilarAssetsResponse,
   WorkGeneratedImagesResponse,
 } from '@qiu-creator/contracts';
 import { buildServer, type CreatorHubServer } from '@qiu-creator/mac-server';
@@ -122,6 +123,13 @@ describe('MCP: AI-generated images in the library (QC-139)', () => {
       { field: 'ai_prompt', snippet: '京都的秋天', highlights: [{ start: 3, end: 5 }] },
     ]);
     expect(found.index).toMatchObject({ state: 'idle', pending: 0 });
-    expect(found.semantic).toBeNull();
+    // QC-143: no model downloaded, so 語意相近 is empty and says why.
+    expect(found.semantic).toEqual({ items: [], status: 'unavailable' });
+    // QC-143 找相似 is a read tool; without the model it says so instead of failing.
+    const similar = await ok<SimilarAssetsResponse>(c, 'asset_find_similar', {
+      id: made.id,
+      limit: 5,
+    });
+    expect(similar).toEqual({ asset_id: made.id, items: [], status: 'unavailable' });
   });
 });

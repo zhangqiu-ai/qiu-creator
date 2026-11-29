@@ -230,7 +230,7 @@ export function registerAssetRoutes(
         response: { 200: ListAssetsResponseSchema, ...errorResponses },
       },
     },
-    (req) => assets.list(req.query),
+    (req) => assets.searchList(req.query),
   );
 
   // QC-142: how far the search index is, and rebuilding it (owner: maintenance from the App).
