@@ -554,3 +554,15 @@ exit 0。升級前備份 id：**`20261121T154449342Z-manual`**。
 - 前進／後退的完整行為、⌘[ ⌘]（合成按鍵結果不明）、紅綠燈雙擊。
 - 語意搜尋與找相似（沒有模型）、公眾號草稿箱直傳、發布資料面板、AI 圖入庫、選取工具條、Prompt 頁在真實資料上的行為。
 - 圖片拷貝後貼到其他 App；動效模式 e2e；兩種回滾方式。
+
+### 事故補查：舊服務寫入與自訂 SQL 函式（15:35）
+
+qc-backend 提出：0029 的 trigger 呼叫 `search_fold`／`search_pinyin`，9dad637 沒有註冊，升級前寫入素材或作品可能報 `no such function`。查證結果：
+
+- 真實資料庫的 `sqlite_master` 沒有任何物件（trigger、view、index、table）呼叫這兩個函式。0029、0030 的 13 個 trigger 只更新 `dirty`、插入佇列列或清 `assets_fts`。
+- 9dad637 與 0fdf197 都在 `db/database.ts` 註冊這兩個函式（供查詢使用）。所以這個失敗情境不成立。
+- 服務日誌（`mac-server.log`、`.log.1`、`.err.log`）沒有任何 `no such function`；15:21 之後沒有 warn 以上紀錄。
+- 15:21:00 到升級完成（15:24:55），9dad637 只收到 2 次 `/health` 和 installer 的 `POST /api/v1/backups`（201）。沒有經它寫入素材或作品的請求。
+- 同一時段 `change_log` 只有 49 筆 `asset.updated`（15:21:59～15:22:18，遷移那個行程的索引）和 1 筆備份。升級後到查詢時沒有新的寫入。`background_jobs` 沒有失敗。**沒有發現寫入失敗，清單是空的。**
+- 升級後正式服務（唯讀）：`server_status` 回 0fdf197；`assets_search`「任务」16 筆；`works_search` 拼音 `renwu` 5 筆（拼音比對在 0fdf197 上正常）；索引 `dirty` 0、語意 failed 0。
+- NOT_VERIFIED：升級後在真實資料上的寫入（沒有寫入發生，也沒有為此製造寫入）。臨時資料的打包版服務上傳素材與整套 e2e 的寫入路徑正常。
