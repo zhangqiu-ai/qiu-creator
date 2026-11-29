@@ -50,6 +50,7 @@ import { AssetThumb } from './AssetThumb.js';
 import { AssetViewer, InfoCard, TextContent, useAssetRefs } from './AssetViewer.js';
 import { nextAfterRemoval } from './asset-viewer.js';
 import type { Rect } from './lightbox-math.js';
+import { PLATFORM_SHORT_KEY } from '@qiu-creator/platform-preview';
 import { Icon } from './Icon.js';
 import { formatNumber, t } from './i18n.js';
 import { AssetFilterChips, IndexStatus, useSearchIndex, waiting } from './AssetFilters.js';
@@ -1222,7 +1223,7 @@ function AssetTile({
           <Highlight text={name} />
         </span>
         {asset.matches !== undefined && asset.matches.length > 0 && (
-          <MatchLine matches={asset.matches} />
+          <MatchLine matches={asset.matches} ai={asset.ai_source ?? null} />
         )}
       </button>
       <input
@@ -1241,29 +1242,54 @@ function AssetTile({
  * passage around the hit, the hit marked; more reasons show as +n (all of
  * them in the tooltip). One line, so the grid keeps its rows.
  */
-function MatchLine({ matches }: { matches: NonNullable<AssetListItem['matches']> }) {
+function MatchLine({
+  matches,
+  ai,
+}: {
+  matches: NonNullable<AssetListItem['matches']>;
+  ai: AssetRecord['ai_source'];
+}) {
   const [first, ...rest] = matches;
   if (first === undefined) return null;
   const field = MATCH_FIELD[first.field];
-  const all = matches.map((m) => `${t(MATCH_FIELD[m.field].label)}：${m.snippet}`).join('\n');
+  // `ai_meta` is the index's own wording; the card says 模型 · 用途 · 平台 from the source.
+  const aiText = ai == null ? null : aiMetaText(ai);
+  const said = (m: (typeof matches)[number]) =>
+    m.field === 'ai_meta' && aiText !== null ? aiText : m.snippet;
+  const all = matches.map((m) => `${t(MATCH_FIELD[m.field].label)}：${said(m)}`).join('\n');
   return (
     <span className="atile__match" title={all}>
       <Icon name={field.icon} size={11} />
       <span className="atile__match-text">
         {t(field.label)}：
-        {snippetParts(first).map((p, i) =>
-          p.hit ? (
-            <mark key={i} className="hit">
-              {p.text}
-            </mark>
-          ) : (
-            <span key={i}>{p.text}</span>
-          ),
+        {first.field === 'ai_meta' && aiText !== null ? (
+          <Highlight text={aiText} />
+        ) : (
+          snippetParts(first).map((p, i) =>
+            p.hit ? (
+              <mark key={i} className="hit">
+                {p.text}
+              </mark>
+            ) : (
+              <span key={i}>{p.text}</span>
+            ),
+          )
         )}
       </span>
       {rest.length > 0 && <span className="atile__match-more">+{rest.length}</span>}
     </span>
   );
+}
+
+/** An AI image's model, purpose and platform as people read them (「gpt-image-2 · 封面 · 小紅書」). */
+function aiMetaText(ai: NonNullable<AssetRecord['ai_source']>): string {
+  return [
+    ai.model,
+    ai.purpose === 'cover' ? t('assets.aiPurposeCover') : t('assets.aiPurposeImage'),
+    ai.platform === null ? null : t(PLATFORM_SHORT_KEY[ai.platform]),
+  ]
+    .filter((x): x is string => x !== null && x !== '')
+    .join(' · ');
 }
 
 /**
