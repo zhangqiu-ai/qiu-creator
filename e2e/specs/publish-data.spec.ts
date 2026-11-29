@@ -329,6 +329,22 @@ test('發布資料：AI 未設定時按鈕停用並引導；正文為空時說�
     'aria-checked',
     'true',
   );
+
+  // The other languages and dark.
+  for (const [lang, name, button] of [
+    ['en', 'Publish info', 'Fill from text with AI'],
+    ['zh-Hans', '发布资料', 'AI 从正文提取'],
+  ] as const) {
+    await page.evaluate(`window.creatorhub.setLanguage('${lang}')`);
+    await expect(split(page).getByRole('region', { name })).toBeVisible();
+    await expect(split(page).getByRole('button', { name: button })).toBeDisabled();
+    await shot(page, `11-${lang}`);
+  }
+  await page.evaluate("window.creatorhub.setLanguage('zh-Hant')");
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(panel(page)).toBeVisible();
+  await shot(page, '11-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
 });
 
 test('發布資料：貼圖的封面是第一張圖，視頻的封面是影片畫格', async ({ desktop }) => {

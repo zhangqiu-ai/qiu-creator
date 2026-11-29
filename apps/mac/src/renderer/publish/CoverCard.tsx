@@ -385,7 +385,10 @@ export function CoverCard(
               </div>
             </>
           ) : images.length === 0 ? (
-            <p className="pd-hint">{t('publish.noBodyImage')}</p>
+            // The empty cover above already says so.
+            empty ? null : (
+              <p className="pd-hint">{t('publish.noBodyImage')}</p>
+            )
           ) : (
             <>
               <span className="pd-sub">
