@@ -20,9 +20,9 @@ import {
   type WorkAssetItem,
   type WorkAssetRole,
 } from '@qiu-creator/contracts';
-import { pinyinKey, searchKey } from '@qiu-creator/domain/search';
 import { sha256Hex, UnsafePathError } from '@qiu-creator/domain';
 import { ProjectScope } from '../auth/project-scope.js';
+import { AssetSearchIndex, type AssetSearchIndexOptions } from './asset-search-index.js';
 import type { Db } from '../db/database.js';
 import { notFound, ServiceError } from '../errors.js';
 import type { ChangeFeed } from '../events/change-feed.js';
@@ -132,9 +132,28 @@ export interface AssetRow {
   revision: number;
   deleted_at: string | null;
   removal: string | null;
+  taken_at: string | null;
+  camera: string | null;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A time filter's bound (QC-142). A date is a day on this Mac: `start` is its
+ * first moment, `end` the next day's. `utc` columns (created_at) hold UTC
+ * timestamps; EXIF times are the camera's wall clock, compared as written.
+ */
+export function timeBound(value: string, side: 'start' | 'end', utc: boolean): string {
+  const isDate = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  if (isDate) {
+    const [y, m, d] = value.split('-').map(Number);
+    const day = new Date(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + (side === 'end' ? 1 : 0));
+    if (utc) return day.toISOString();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${String(day.getFullYear())}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}T00:00:00`;
+  }
+  return utc ? new Date(value).toISOString() : value.slice(0, 19);
+}
 
 /** When a trashed asset is purged automatically. */
 export function purgeAt(deletedAt: string): string {
@@ -252,6 +271,8 @@ export interface AssetServiceOptions {
   limits?: SizeLimits;
   /** Resolved ffprobe binary, or null when unavailable (metadata then degrades to `unavailable`). */
   ffprobe?: string | null;
+  /** QC-142 search index: on-device OCR (null: images are indexed without their text). */
+  search?: AssetSearchIndexOptions;
 }
 
 export interface IngestResult {
@@ -264,6 +285,8 @@ export class AssetService {
   /** QC-089: hides works outside an agent token's projects. */
   private readonly scope: ProjectScope;
   private readonly ffprobe: string | null;
+  /** QC-142: the searchable text of every asset, kept up to date in the background. */
+  readonly search: AssetSearchIndex;
 
   constructor(
     private readonly db: Db,
@@ -275,6 +298,12 @@ export class AssetService {
     this.limits = options.limits ?? DEFAULT_SIZE_LIMITS;
     this.scope = new ProjectScope(db);
     this.ffprobe = options.ffprobe ?? null;
+    this.search = new AssetSearchIndex(
+      db,
+      (asset) => this.assetSourcePath(asset),
+      feed,
+      options.search,
+    );
     jobs?.register('asset.thumbnail', (job) => this.runThumbnailJob(job));
     jobs?.register('asset.probe', (job) => this.runProbeJob(job));
   }
@@ -501,35 +530,66 @@ export class AssetService {
         `${q.ai_generated === 'true' ? '' : 'NOT '}EXISTS (SELECT 1 FROM asset_ai_sources s WHERE s.asset_id = assets.id)`,
       );
     }
-    // QC-068: match names the way search folds text (search_fold, registered per connection).
-    const key = q.q === undefined ? '' : searchKey(q.q);
-    if (key !== '') {
-      // QC-079: names also match as pinyin (`jd` → 京都).
-      const py = q.q === undefined ? null : pinyinKey(q.q);
-      where.push(
-        `(instr(search_fold(original_name), ?) > 0 OR instr(search_fold(display_name), ?) > 0${
-          py === null
-            ? ''
-            : ' OR search_pinyin(search_fold(original_name), ?) OR search_pinyin(search_fold(display_name), ?)'
-        })`,
-      );
-      params.push(key, key, ...(py === null ? [] : [py, py]));
+    // QC-142 filters.
+    if (q.referenced !== undefined)
+      where.push(`${q.referenced === 'true' ? '' : 'NOT '}${REFERENCED_SQL}`);
+    const range = (
+      column: string,
+      from: string | undefined,
+      to: string | undefined,
+      utc: boolean,
+    ) => {
+      if (from !== undefined) {
+        where.push(`${column} >= ?`);
+        params.push(timeBound(from, 'start', utc));
+      }
+      if (to !== undefined) {
+        where.push(`${column} < ?`);
+        params.push(timeBound(to, 'end', utc));
+      }
+    };
+    range('created_at', q.created_from, q.created_to, true);
+    range('taken_at', q.taken_from, q.taken_to, false);
+    // QC-142: the search index (name, tags, note, AI prompt, works, camera, OCR, video, text).
+    const search = q.q === undefined ? null : this.search.searchSql(q.q);
+    if (search !== null) {
+      where.push(search.where);
+      params.push(...search.params);
     }
     const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
-    const total = this.db
-      .prepare<(string | number)[], { n: number }>(`SELECT count(*) AS n FROM assets ${whereSql}`)
-      .get(...params);
+    const byRelevance = search !== null && (q.sort ?? 'relevance') === 'relevance';
+    const order = [
+      ...(q.scope === 'trash' ? ['deleted_at DESC'] : []),
+      ...(byRelevance ? [search.rank] : []),
+      'created_at DESC',
+      'id',
+    ].join(', ');
+    // QC-142: with a search, the total comes with the page (the match runs once, not twice).
     const rows = this.db
-      .prepare<(string | number)[], AssetRow>(
-        `SELECT * FROM assets ${whereSql}
-         ORDER BY ${q.scope === 'trash' ? 'deleted_at DESC,' : ''} created_at DESC, id LIMIT ? OFFSET ?`,
+      .prepare<(string | number)[], AssetRow & { total_count?: number }>(
+        `SELECT *${search === null ? '' : ', count(*) OVER () AS total_count'} FROM assets ${whereSql}
+         ORDER BY ${order} LIMIT ? OFFSET ?`,
       )
-      .all(...params, q.limit, q.offset);
+      .all(...params, ...(byRelevance ? search.rankParams : []), q.limit, q.offset);
+    const countRow = (): number =>
+      this.db
+        .prepare<(string | number)[], { n: number }>(`SELECT count(*) AS n FROM assets ${whereSql}`)
+        .get(...params)?.n ?? 0;
+    const total =
+      search !== null && rows[0] !== undefined ? (rows[0].total_count ?? 0) : countRow();
+    const items = this.withAiSources(rows.map(toRecord));
+    if (search === null || q.q === undefined) {
+      return { items, total, limit: q.limit, offset: q.offset };
+    }
+    const matches = this.search.matches(items, q.q);
     return {
-      items: this.withAiSources(rows.map(toRecord)),
-      total: total?.n ?? 0,
+      items: items.map((item) => ({ ...item, matches: matches.get(item.id) ?? [] })),
+      total,
       limit: q.limit,
       offset: q.offset,
+      index: this.search.status(),
+      // QC-143 adds 「語意相近」 here.
+      semantic: null,
     };
   }
 
@@ -923,7 +983,7 @@ export class AssetService {
   }
 
   /** Real path of an asset's file for tools that take a path (sharp, ffprobe). */
-  private assetSourcePath(asset: AssetRecord): string {
+  private assetSourcePath(asset: Pick<AssetRecord, 'path' | 'mount_id'>): string {
     if (asset.mount_id === null || asset.mount_id === undefined) {
       return this.resolveAssetFile(asset.path);
     }

@@ -64,7 +64,7 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 | 作品 | `work_update_body`（直接改正文，QC-123 起所有 write 權杖；寫入前留快照、標明 Agent、409 不覆蓋） | write |
 | 作品 | `work_propose_edit`（正文修改成為提案，使用者確認後才生效；QC-123 起給只有 propose 的權杖） | propose（新增） |
 | 作品 | `work_trash`／`work_restore`／`works_batch` | write |
-| 素材 | `assets_search`（QC-139 可用 `ai_generated` 篩選 AI 生成的圖）、`asset_get`（帶 `ai_source`：模型、提示詞、用途、平台、作品） | read |
+| 素材 | `assets_search`（QC-139 可用 `ai_generated` 篩選 AI 生成的圖；QC-142 起 `q` 查全文索引並回命中原因）、`asset_get`（帶 `ai_source`：模型、提示詞、用途、平台、作品；QC-142 帶 `taken_at`、`camera`） | read |
 | 素材 | `work_generated_images`（作品生成過的圖，可依用途、平台篩選，QC-139） | read |
 | 素材 | `asset_upload_file`（本機路徑）、`asset_import_url`、`job_get`／`job_wait` | import |
 | 素材 | `work_attach_asset`、`work_detach_asset`、`work_reorder_assets`（貼圖與視頻作品寫進 front matter，App 立即看得到；文章只記關聯，見[架構](architecture.md)「把素材掛到作品」，QC-102） | write |
@@ -175,7 +175,14 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 - Agent 寫的欄位標 `user`，App 的「從正文提取」不會覆蓋。
 - 「從正文提取」（`POST /api/v1/works/:id/ai/extract`）不做工具：照既有的 AI 路由慣例只給主權杖、在排除範圍內，因為它花使用者的錢、把內容送給第三方，需要使用者在 App 觸發。Agent 自己就能寫標題與摘要，用 `variant_update` 即可。
 
-## 15. 不在這次範圍
+## 15. 素材庫搜尋（QC-142）
+
+- `assets_search` 的 `q` 會查名稱、外部資料夾路徑、標籤、備註、AI 提示詞與模型、引用作品的標題、相機、圖中文字（本機 OCR）、視頻理解摘要、Markdown 內容，比對時摺疊繁簡、全形和大小寫，短欄位另比拼音。
+- 有 `q` 時每筆帶 `matches`（`field`、`snippet`、`highlights`、`work_id`），最相關的排前面；回應帶 `index`（待處理數量）。`semantic` 留給 QC-143，現在是 null。
+- 新篩選：`referenced`、`created_from`／`created_to`、`taken_from`／`taken_to`（EXIF 拍攝時間）、`sort`。GPS 不會出現在任何回應裡。
+- `GET /api/v1/assets/search-index` 和 `POST …/rebuild` 列在排除清單：進度已經在 `index` 裡，重建是使用者在 App 裡做的維護。
+
+## 16. 不在這次範圍
 
 - 公網或遠端存取（第二期經 Tailscale）。
 - 代為發布到平台（M4，只保留介面）。

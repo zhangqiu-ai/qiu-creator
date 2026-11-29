@@ -65,6 +65,11 @@ export const MCP_EXCLUDED: Readonly<Record<string, string>> = {
   // QC-136: agents read a work's theme through variant_get (layout_theme_effective).
   'GET /api/v1/settings/wechat-layout-theme':
     "the user's last picked 公眾號 theme is the app's default for new works; variant_get already returns each work's effective theme",
+  // QC-142: assets_search already returns the index progress (`index`) with every search.
+  'GET /api/v1/assets/search-index':
+    'assets_search returns the same index status (index) with every query',
+  'POST /api/v1/assets/search-index/rebuild':
+    'owner only: rebuilding the search index is maintenance the user starts in the app',
   'POST /api/v1/assets/uploads':
     'single-request upload for the app; asset_upload_file always uses the resumable tus path',
   // External folder mounts are the owner's (docs/mcp-plan.md §4).

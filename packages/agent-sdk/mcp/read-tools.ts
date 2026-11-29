@@ -133,7 +133,7 @@ export const READ_TOOLS: readonly McpToolDef[] = [
     group: 'assets',
     access: 'read',
     routes: ['GET /api/v1/assets'],
-    description: `Find assets (images, videos, audio, files) in the library by kind, name (q), tag or project; ai_generated=true for images AI made (each has ai_source: model, prompt, purpose, platform, work), false for the rest; scope=trash for 回收站. Paged with limit and offset. ${USER_DATA_NOTE}`,
+    description: `Find assets (images, videos, audio, files) in the library. q searches names, paths, tags, notes, AI image prompts and models, titles of works using the asset, camera, text found in pictures (on-device OCR), video understanding summaries and Markdown text; 繁簡, full-width and case are folded, short fields also match as pinyin. With q, each item has matches (field, snippet, highlights) and the best matches come first; index tells how many assets are still waiting to be indexed. Filters: kind, tag, project_id, ai_generated (true: images AI made, with ai_source), referenced (used by a work or platform version), created_from/created_to and taken_from/taken_to (EXIF capture time; dates or timestamps), scope=trash for 回收站; sort=relevance or newest. Paged with limit and offset. ${USER_DATA_NOTE}`,
     inputSchema: ListAssetsQuerySchema.shape,
     run: (client, args) => client.assets.list(args),
   }),

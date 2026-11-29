@@ -16,3 +16,5 @@ tmp/
 release/
 # Playwright run without e2e/playwright.config.ts (its output goes to tmp/)
 test-results/
+# QC-142 OCR helper built from source (services/mac-server scripts/build-ocr.ts)
+services/mac-server/native/ocr/.build/

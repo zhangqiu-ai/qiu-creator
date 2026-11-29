@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import {
   AssetIdParamsSchema,
   AssetRecordSchema,
+  AssetSearchIndexStatusSchema,
   AssetWorkListResponseSchema,
   DIRECT_UPLOAD_MAX_BYTES,
   DirectUploadQuerySchema,
@@ -13,6 +14,7 @@ import {
   LinkWorkAssetRequestSchema,
   ListAssetsQuerySchema,
   ListAssetsResponseSchema,
+  RebuildAssetSearchIndexRequestSchema,
   ReorderWorkAssetsRequestSchema,
   TUS_UPLOAD_PATH,
   UploadAssetResponseSchema,
@@ -229,6 +231,26 @@ export function registerAssetRoutes(
       },
     },
     (req) => assets.list(req.query),
+  );
+
+  // QC-142: how far the search index is, and rebuilding it (owner: maintenance from the App).
+  app.get(
+    '/api/v1/assets/search-index',
+    { schema: { response: { 200: AssetSearchIndexStatusSchema, ...errorResponses } } },
+    () => assets.search.status(),
+  );
+  app.post(
+    '/api/v1/assets/search-index/rebuild',
+    {
+      schema: {
+        body: RebuildAssetSearchIndexRequestSchema.optional(),
+        response: { 202: AssetSearchIndexStatusSchema, ...errorResponses },
+      },
+    },
+    (req, reply) => {
+      reply.code(202);
+      return assets.search.rebuild({ ocr: req.body?.ocr ?? false });
+    },
   );
 
   app.get(

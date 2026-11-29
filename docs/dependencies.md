@@ -82,6 +82,7 @@
 | opencc-js | ^1.4.2 | MIT（字表 Apache-2.0，來自 OpenCC） | domain（mac-server 與 Mac App 共用）；mac-server（QC-103） | 搜尋比對的繁轉簡逐字字表：domain 只載入 `dict/TSCharacters`（約 29 KB），不載入詞組表與轉換器（QC-068）。QC-103：mac-server 直接依賴，把 Agent 寫入作品的文字轉成目標字體，載入 `opencc-js/t2cn`（`tw → cn`，約 107 KB）與 `opencc-js/cn2t`（`cn → tw`，含簡轉繁詞組表，約 1.1 MB），第一次轉換時才建立轉換器；只進服務的建置產物，不進 Mac App | 自帶字表檔（需自行更新）；`opencc`（npm，原生 C++ 綁定，要編譯，Electron 與服務都多一個原生模組）；`chinese-conv`／`chinese-s2t`（只有逐字表，簡轉繁的一對多字常錯）。選 opencc-js：已是現有依賴、純 JS、與 OpenCC 同一份字表 |
 | pinyin-pro | ^3.29.5 | MIT | domain（mac-server 與 Mac App 共用） | 搜尋的拼音比對（QC-079）：逐字取所有讀音（多音字全收、不帶聲調），支援全拼、首字母、混用；安裝約 1.1 MB；與 OpenCC 字表一起打包後，搜尋模組 minify 約 501 KB、gzip 約 163 KB | 自帶拼音字表（需自行維護）；`tiny-pinyin`（不支援多音字）；不做拼音搜尋 |
 | chokidar | ^6.0.0 | MIT | mac-server | 外部資料夾監控 | fs.watch、@parcel/watcher |
+| exif-reader | ^2.0.3（鎖 2.0.3） | MIT | mac-server | 素材搜尋（QC-142）：解析 sharp 讀出的原始 EXIF，只取拍攝時間與相機（GPS 不讀）。純 JS、沒有依賴、附型別，約 40 KB | exifr（功能多、較大）；ExifReader（瀏覽器取向）；用 `qc-ocr` 的 ImageIO 一起讀（沒有 helper 時就讀不到 EXIF，測試也要靠假資料）|
 | @anthropic-ai/sdk | ^1.9.0 | MIT | mac-server | Claude（Messages API）adapter（QC-021） | 自寫 fetch（官方建議用 SDK；型別與錯誤類別省工） |
 | openai | ^7.57.0 | Apache-2.0 | mac-server | GPT（Responses API）adapter（QC-021） | 自寫 fetch |
 | @google/genai | ^3.4.0 | Apache-2.0 | mac-server | Gemini（`generateContent`、之後的檔案上傳）adapter（QC-021） | 自寫 fetch；舊的 `@google/generative-ai`（已停止維護） |
@@ -283,3 +284,13 @@ QC-136 的大小與授權注意：
 ## 未來候選（尚未加入）
 
 目前沒有。Sharp、tus、ffprobe 已於 QC-005 加入，chokidar 於 QC-007 加入，AI SDK 與 keyring 於 QC-021 加入，electron-builder 於 QC-032 加入（見上）。
+
+### 圖中文字：macOS Vision，本機 Swift 小程式（QC-142）
+
+- 用系統內建的 Vision framework（`VNRecognizeTextRequest`，準確模式，簡中、繁中、英文），沒有新增 npm 套件，也沒有模型要下載。辨識在本機完成，不連網；使用者已決定圖中文字只用本機辨識。
+- 實作是 `services/mac-server/native/ocr/main.swift`，用 Xcode 工具鏈的 `swiftc` 編成約 90 KB 的 `qc-ocr`，隨服務建置產物放在 `bin/qc-ocr`（見架構文件「素材庫搜尋（QC-142）」的打包說明）。Vision 與 ImageIO 是 Apple 系統 framework，不需要另外附授權聲明。
+- 替代方案：
+  - Tesseract（`tesseract.js` 或原生）：中文準確度明顯較差，要附語言資料，約 20–50 MB。
+  - PaddleOCR／ONNX：中文很好，但要附約 10–100 MB 的模型和推論引擎。
+  - 雲端 OCR：使用者已排除。
+  - 用 Node 原生綁定呼叫 Vision（例如 `node-mac-vision` 類的套件）：要多維護一個原生模組，而且社群套件很少更新。
