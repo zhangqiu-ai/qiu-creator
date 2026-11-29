@@ -1,3 +1,11 @@
+## QC-137: 公眾號草稿箱直傳（經使用者自己的 Cloudflare 轉送）
+
+**Priority:** P2 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend
+
+**Completed:** 2026-11-29（後端 b4d6438，前端 4f64611，merge 938291b）
+
+依 PT-20261129-002（使用者核准）。路線 Mac → 使用者 Cloudflare 上本專案自己的轉送 Worker（repo 內，只開測試、傳圖、傳封面、建立／更新草稿；不回傳原始權杖、CORS 不開放）→ 微信。Keychain 只存 Cloudflare API Token 與 Worker 網址＋RELAY_TOKEN；AppSecret 只寫成 Worker secret，Mac 不落地。App 內五步連接與部署、重新部署（版本落後提示）、更換 AppSecret／權杖、解除連接；傳送為長任務（排版、壓縮與上傳圖片、封面、建立或更新草稿，可取消、部分失敗可重試或略過），公式與圖表由 App 先畫 PNG 交給服務；傳送紀錄與錯誤碼對應。傳送、部署、帳號不開放 MCP。遷移 0026。測試：單元 1592／0；e2e 一般 93 passed／10 skipped／0 failed，動效 94／9／0（只用假 Cloudflare 與假微信）。NOT_VERIFIED：真實部署、真實建草稿與更新、Cloudflare 出口 IP 與白名單、錯誤碼說明是否涵蓋真實情況、系統通知外觀。帳號卡「已傳 N 次」未顯示（服務端無計數）。證據 `docs/evidence/qc137-wechat-draft-fe.md`、`docs/evidence/qc137-shots/`。
+
 ## QC-136: 公眾號排版主題與一鍵複製到後台
 
 **Priority:** P2 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, prototype, frontend
