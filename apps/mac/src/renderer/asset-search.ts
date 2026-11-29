@@ -3,6 +3,7 @@ import type {
   AssetSearchField,
   AssetSearchMatch,
   ListAssetsQuery,
+  Platform,
 } from '@qiu-creator/contracts';
 import type { MessageKey } from '@qiu-creator/i18n';
 import type { IconName } from './Icon.js';
@@ -17,9 +18,24 @@ export type TimeRange = 'any' | 'today' | '7d' | '30d' | 'year';
 /** 依匯入時間 (when it came in) or 依拍攝時間 (EXIF). */
 export type TimeBasis = 'created' | 'taken';
 
+/** AI 生成: any asset, every AI image, or AI images of one model, use or platform (one at a time). */
+export type AiFilter =
+  | { kind: 'any' }
+  | { kind: 'all' }
+  | { kind: 'model'; value: string }
+  | { kind: 'purpose'; value: 'image' | 'cover' }
+  | { kind: 'platform'; value: Platform };
+
+/** 更多篩選's 有圖中文字／有備註／有標籤 (each on or off). */
+export interface HasFilters {
+  ocr: boolean;
+  note: boolean;
+  tags: boolean;
+}
+
 export interface SearchFilters {
-  /** `ai`: only AI-generated images (QC-139). */
-  ai: 'any' | 'ai';
+  ai: AiFilter;
+  has: HasFilters;
   time: TimeRange;
   basis: TimeBasis;
   /** 被作品引用 (未引用 is the scope segment). */
@@ -29,7 +45,8 @@ export interface SearchFilters {
 }
 
 export const NO_FILTERS: SearchFilters = {
-  ai: 'any',
+  ai: { kind: 'any' },
+  has: { ocr: false, note: false, tags: false },
   time: 'any',
   basis: 'created',
   referenced: 'any',
@@ -54,7 +71,13 @@ export function rangeStart(range: Exclude<TimeRange, 'any'>, now: Date): string 
 /** What the filters ask the asset list for (`q`, scope, kind and paging are the page's). */
 export function filterQuery(f: SearchFilters, searching: boolean, now: Date): ListAssetsQuery {
   const out: ListAssetsQuery = {};
-  if (f.ai === 'ai') out.ai_generated = 'true';
+  if (f.ai.kind === 'all') out.ai_generated = 'true';
+  else if (f.ai.kind === 'model') out.ai_model = f.ai.value;
+  else if (f.ai.kind === 'purpose') out.ai_purpose = f.ai.value;
+  else if (f.ai.kind === 'platform') out.ai_platform = f.ai.value;
+  if (f.has.ocr) out.has_ocr = 'true';
+  if (f.has.note) out.has_note = 'true';
+  if (f.has.tags) out.has_tags = 'true';
   if (f.referenced === 'true') out.referenced = 'true';
   if (f.time !== 'any') {
     const from = rangeStart(f.time, now);
@@ -65,9 +88,31 @@ export function filterQuery(f: SearchFilters, searching: boolean, now: Date): Li
   return out;
 }
 
-/** How many filter chips are on (the sort is not a filter). */
+/** How many filters are on (the sort is not a filter; each 更多篩選 option counts). */
 export function activeFilters(f: SearchFilters): number {
-  return (f.ai !== 'any' ? 1 : 0) + (f.time !== 'any' ? 1 : 0) + (f.referenced !== 'any' ? 1 : 0);
+  return (
+    (f.ai.kind !== 'any' ? 1 : 0) +
+    (f.time !== 'any' ? 1 : 0) +
+    (f.referenced !== 'any' ? 1 : 0) +
+    (f.has.ocr ? 1 : 0) +
+    (f.has.note ? 1 : 0) +
+    (f.has.tags ? 1 : 0)
+  );
+}
+
+/** The AI 生成 menu's radio value for a filter, and back. */
+export function aiValue(f: AiFilter): string {
+  return f.kind === 'any' || f.kind === 'all' ? f.kind : `${f.kind}:${f.value}`;
+}
+export function aiFilterOf(value: string, platforms: readonly Platform[]): AiFilter {
+  if (value === 'all') return { kind: 'all' };
+  const [kind, ...rest] = value.split(':');
+  const v = rest.join(':');
+  if (kind === 'model' && v !== '') return { kind: 'model', value: v };
+  if (kind === 'purpose' && (v === 'image' || v === 'cover')) return { kind: 'purpose', value: v };
+  const platform = platforms.find((p) => p === v);
+  if (kind === 'platform' && platform !== undefined) return { kind: 'platform', value: platform };
+  return { kind: 'any' };
 }
 
 /** A hit's field: its name on the card and its icon. */

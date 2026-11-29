@@ -1,6 +1,7 @@
 import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
 import type {
   AssetKind,
+  AssetFacets,
   AssetListItem,
   AssetRecord,
   AssetReferences,
@@ -102,6 +103,8 @@ interface Listing {
   total: number;
   /** With a search: how far the index is (QC-142). */
   index?: AssetSearchIndexStatus | undefined;
+  /** The counts beside the filter options (QC-142). */
+  facets?: AssetFacets | undefined;
 }
 
 type Scope = 'active' | 'unreferenced' | 'trash';
@@ -202,13 +205,15 @@ export function AssetsPage({
         scope,
         kind: kind === 'all' || scope === 'trash' ? undefined : kind,
         q: q === '' ? undefined : q,
-        ...(scope === 'trash' ? {} : filterQuery(filters, q !== '', new Date())),
+        ...(scope === 'trash'
+          ? {}
+          : { ...filterQuery(filters, q !== '', new Date()), facets: 'true' as const }),
         limit: Math.min(limit.current, 200),
         ...(project === null || scope === 'trash' ? {} : { project_id: project.id }),
       })
       .then((res) => {
         if (id !== request.current) return;
-        setListing({ items: res.items, total: res.total, index: res.index });
+        setListing({ items: res.items, total: res.total, index: res.index, facets: res.facets });
         if (scope === 'trash') setTrashTotal(res.total);
       })
       .catch(() => {
@@ -667,6 +672,7 @@ export function AssetsPage({
               </div>
               <AssetFilterChips
                 filters={filters}
+                facets={listing?.facets ?? null}
                 disabled={false}
                 onChange={setFilters}
                 onUnreferenced={() => {

@@ -442,3 +442,28 @@
 .aview__copy {
   display: flex;
 }
+
+.aview__ocr .field-block__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.aview__ocr-by {
+  margin-left: auto;
+  font-weight: 400;
+}
+.aview__ocr-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12.5px;
+}
+.aview__ocr-text {
+  padding: 8px 10px;
+  border-radius: var(--qc-radius-control);
+  background: var(--qc-sunken);
+}
+.aview__copy {
+  gap: 4px;
+}

@@ -4064,6 +4064,21 @@ h1[data-quiet-focus]:focus-visible {
 .asf-chip__x:hover {
   background: var(--qc-surface);
 }
+.fmenu__check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 1.5px solid var(--qc-line);
+  border-radius: 4px;
+  color: var(--qc-on-accent);
+}
+.fmenu__opt[aria-checked='true'] .fmenu__check {
+  border-color: var(--qc-accent);
+  background: var(--qc-accent);
+}
 .asf__sep {
   height: 1px;
   margin: 4px 6px;

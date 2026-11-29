@@ -97,6 +97,17 @@ test('素材搜尋：命中原因、兩排與顯示全部、篩選膠囊、沒�
     await shot(page, '02-none');
     await page.getByRole('button', { name: '清除 2 個篩選' }).click();
     await expect(results(page)).toContainText('2 個');
+    // 更多篩選 › 有圖中文字, with how many of these results have some.
+    await page.getByRole('button', { name: '更多篩選' }).click();
+    const hasOcr = page.getByRole('menuitemcheckbox', { name: '有圖中文字' });
+    await expect(hasOcr).toContainText('1');
+    await hasOcr.click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: '更多篩選：有圖中文字' })).toBeVisible();
+    await expect(results(page).locator('button.atile')).toHaveCount(1);
+    await expect(tile(page, 'menu.png')).toBeVisible();
+    await page.getByRole('button', { name: '清除「更多篩選」' }).click();
+    await expect(results(page)).toContainText('2 個');
     await expect(page.getByRole('button', { name: '時間' })).toBeVisible();
     // × on a chip clears only that one.
     await page.getByRole('button', { name: '時間' }).click();
@@ -152,6 +163,16 @@ test('素材搜尋：命中原因、兩排與顯示全部、篩選膠囊、沒�
     await searchBox(page).fill('咖啡');
     await tile(page, 'latte.png').click();
     await expect(info.getByLabel('名稱')).toHaveValue('latte.png');
+    // 圖中文字: read on this Mac, copyable, and read again on request.
+    await tile(page, 'menu.png').click();
+    const ocr = info.getByRole('region', { name: '圖中文字' });
+    await expect(ocr).toContainText('周末咖啡市集');
+    await expect(ocr.locator('mark.hit')).toHaveText('咖啡');
+    await expect(ocr.getByRole('button', { name: '複製文字' })).toBeVisible();
+    ocrText.set('menu.png', ['周末咖啡市集', '10:00 開門']);
+    await ocr.getByRole('button', { name: '重新辨識' }).click();
+    await expect(ocr).toContainText('10:00 開門');
+    await shot(page, '04b-ocr');
     await expect(results(page)).toBeVisible();
     await page.keyboard.press('Meta+i');
     await expect(info).toHaveCount(0);

@@ -1,8 +1,10 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
-import type { AssetSearchIndexStatus } from '@qiu-creator/contracts';
+import type { AssetFacets, AssetSearchIndexStatus } from '@qiu-creator/contracts';
+import { PLATFORM_SHORT_KEY, PLATFORMS } from '@qiu-creator/platform-preview';
 import type { MessageKey } from '@qiu-creator/i18n';
 import {
   Menu,
+  MenuCheckboxItem,
   MenuContent,
   MenuGroup,
   MenuGroupLabel,
@@ -14,7 +16,16 @@ import {
 } from '@ui-sdk/react/menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { NO_FILTERS, type SearchFilters, type TimeBasis, type TimeRange } from './asset-search.js';
+import {
+  aiFilterOf,
+  aiValue,
+  NO_FILTERS,
+  type AiFilter,
+  type HasFilters,
+  type SearchFilters,
+  type TimeBasis,
+  type TimeRange,
+} from './asset-search.js';
 import { useRefreshOn } from './events.js';
 import { formatDateTime, formatNumber, t } from './i18n.js';
 import { Icon } from './Icon.js';
@@ -39,6 +50,64 @@ const BASES: readonly { value: TimeBasis; label: MessageKey }[] = [
   { value: 'created', label: 'assets.timeByImport' },
   { value: 'taken', label: 'assets.timeByTaken' },
 ];
+
+const HAS: readonly {
+  key: keyof HasFilters;
+  label: MessageKey;
+  facet: 'has_ocr' | 'has_note' | 'has_tags';
+}[] = [
+  { key: 'ocr', label: 'assets.hasOcr', facet: 'has_ocr' },
+  { key: 'note', label: 'assets.hasNote', facet: 'has_note' },
+  { key: 'tags', label: 'assets.hasTags', facet: 'has_tags' },
+];
+
+function purposeLabel(purpose: 'image' | 'cover'): string {
+  return purpose === 'cover' ? t('assets.aiPurposeCover') : t('assets.aiPurposeImage');
+}
+
+/** What the AI 生成 chip says while on. */
+function aiLabel(f: AiFilter): string | null {
+  switch (f.kind) {
+    case 'any':
+      return null;
+    case 'all':
+      return t('assets.aiAll');
+    case 'model':
+      return f.value;
+    case 'purpose':
+      return purposeLabel(f.value);
+    case 'platform':
+      return t(PLATFORM_SHORT_KEY[f.value]);
+  }
+}
+
+/** What the 更多篩選 chip says while on: its options, joined. */
+function moreLabel(f: SearchFilters): string | null {
+  const on = [
+    ...HAS.filter((h) => f.has[h.key]).map((h) => t(h.label)),
+    ...(f.referenced === 'true' ? [t('assets.referencedOnly')] : []),
+  ];
+  return on.length === 0 ? null : on.join(t('assets.listSep'));
+}
+
+/** A radio option with the dot, and its count when known. */
+function Opt({
+  value,
+  label,
+  count,
+}: {
+  value: string;
+  label: string;
+  count?: number | undefined;
+}) {
+  return (
+    <MenuRadioItem value={value} label={label} className="fmenu__opt">
+      <span className="fmenu__radio" aria-hidden="true" />
+      <span className="fmenu__label">{label}</span>
+      {count !== undefined && <span className="fmenu__n num">{formatNumber(count)}</span>}
+    </MenuRadioItem>
+  );
+}
 
 /** One chip: a menu trigger with its value, and × while on. */
 function Chip({
@@ -100,11 +169,14 @@ function Chip({
 
 export function AssetFilterChips({
   filters,
+  facets,
   disabled,
   onChange,
   onUnreferenced,
 }: {
   filters: SearchFilters;
+  /** The counts beside each option (for the current search and other filters); null until read. */
+  facets: AssetFacets | null;
   disabled: boolean;
   onChange: (next: SearchFilters) => void;
   /** 更多篩選 › 未引用 is the scope segment 未引用. */
@@ -118,8 +190,8 @@ export function AssetFilterChips({
     <div className="asf" role="group" aria-label={t('assets.filters')} aria-disabled={disabled}>
       <Chip
         label={t('assets.aiGenerated')}
-        value={filters.ai === 'ai' ? t('assets.aiAll') : null}
-        on={filters.ai === 'ai'}
+        value={aiLabel(filters.ai)}
+        on={filters.ai.kind !== 'any'}
         icon={<Icon name="spark" size={13} />}
         onClear={() => {
           set({ ai: NO_FILTERS.ai });
@@ -127,20 +199,48 @@ export function AssetFilterChips({
       >
         {(close) => (
           <MenuRadioGroup
-            value={filters.ai}
+            value={aiValue(filters.ai)}
             onValueChange={(value) => {
-              set({ ai: value === 'ai' ? 'ai' : 'any' });
+              set({ ai: aiFilterOf(value, PLATFORMS) });
               close();
             }}
           >
-            <MenuRadioItem value="any" label={t('assets.aiAny')} className="fmenu__opt">
-              <span className="fmenu__radio" aria-hidden="true" />
-              {t('assets.aiAny')}
-            </MenuRadioItem>
-            <MenuRadioItem value="ai" label={t('assets.aiAll')} className="fmenu__opt">
-              <span className="fmenu__radio" aria-hidden="true" />
-              {t('assets.aiAll')}
-            </MenuRadioItem>
+            <Opt value="any" label={t('assets.aiAny')} />
+            <Opt value="all" label={t('assets.aiAll')} count={facets?.ai_generated} />
+            {(facets?.ai_model.length ?? 0) > 0 && (
+              <MenuGroup>
+                <MenuGroupLabel className="fmenu__head">{t('assets.aiModel')}</MenuGroupLabel>
+                {facets?.ai_model.map((f) => (
+                  <Opt key={f.value} value={`model:${f.value}`} label={f.value} count={f.count} />
+                ))}
+              </MenuGroup>
+            )}
+            {(facets?.ai_purpose.length ?? 0) > 0 && (
+              <MenuGroup>
+                <MenuGroupLabel className="fmenu__head">{t('assets.aiPurpose')}</MenuGroupLabel>
+                {facets?.ai_purpose.map((f) => (
+                  <Opt
+                    key={f.value}
+                    value={`purpose:${f.value}`}
+                    label={purposeLabel(f.value)}
+                    count={f.count}
+                  />
+                ))}
+              </MenuGroup>
+            )}
+            {(facets?.ai_platform.length ?? 0) > 0 && (
+              <MenuGroup>
+                <MenuGroupLabel className="fmenu__head">{t('assets.aiPlatform')}</MenuGroupLabel>
+                {facets?.ai_platform.map((f) => (
+                  <Opt
+                    key={f.value}
+                    value={`platform:${f.value}`}
+                    label={t(PLATFORM_SHORT_KEY[f.value])}
+                    count={f.count}
+                  />
+                ))}
+              </MenuGroup>
+            )}
           </MenuRadioGroup>
         )}
       </Chip>
@@ -205,44 +305,64 @@ export function AssetFilterChips({
       </Chip>
       <Chip
         label={t('assets.moreFilters')}
-        value={filters.referenced === 'true' ? t('assets.referencedOnly') : null}
-        on={filters.referenced === 'true'}
+        value={moreLabel(filters)}
+        on={
+          filters.referenced === 'true' || filters.has.ocr || filters.has.note || filters.has.tags
+        }
         onClear={() => {
-          set({ referenced: NO_FILTERS.referenced });
+          set({ referenced: NO_FILTERS.referenced, has: NO_FILTERS.has });
         }}
       >
         {(close) => (
-          <MenuGroup>
-            <MenuGroupLabel className="fmenu__head">{t('assets.references')}</MenuGroupLabel>
-            <MenuRadioGroup
-              value={filters.referenced}
-              onValueChange={(value) => {
-                set({ referenced: value === 'true' ? 'true' : 'any' });
-                close();
-              }}
-            >
-              <MenuRadioItem value="any" label={t('assets.referencedAny')} className="fmenu__opt">
+          <>
+            {HAS.map((h) => (
+              <MenuCheckboxItem
+                key={h.key}
+                value={h.key}
+                className="fmenu__opt"
+                label={t(h.label)}
+                checked={filters.has[h.key]}
+                onCheckedChange={(checked) => {
+                  set({ has: { ...filters.has, [h.key]: checked } });
+                }}
+              >
+                <span className="fmenu__check" aria-hidden="true">
+                  {filters.has[h.key] && <Icon name="check" size={12} />}
+                </span>
+                <span className="fmenu__label">{t(h.label)}</span>
+                {facets !== null && (
+                  <span className="fmenu__n num">{formatNumber(facets[h.facet])}</span>
+                )}
+              </MenuCheckboxItem>
+            ))}
+            <MenuSeparator className="asf__sep" />
+            <MenuGroup>
+              <MenuGroupLabel className="fmenu__head">{t('assets.references')}</MenuGroupLabel>
+              <MenuRadioGroup
+                value={filters.referenced}
+                onValueChange={(value) => {
+                  set({ referenced: value === 'true' ? 'true' : 'any' });
+                  close();
+                }}
+              >
+                <Opt value="any" label={t('assets.referencedAny')} />
+                <Opt value="true" label={t('assets.referencedOnly')} />
+              </MenuRadioGroup>
+              {/* 未引用 is the scope segment above: the same thing, one place to show it. */}
+              <MenuItem
+                className="fmenu__opt"
+                label={t('assets.scopeUnreferenced')}
+                onClick={() => {
+                  set({ referenced: 'any' });
+                  onUnreferenced();
+                  close();
+                }}
+              >
                 <span className="fmenu__radio" aria-hidden="true" />
-                {t('assets.referencedAny')}
-              </MenuRadioItem>
-              <MenuRadioItem value="true" label={t('assets.referencedOnly')} className="fmenu__opt">
-                <span className="fmenu__radio" aria-hidden="true" />
-                {t('assets.referencedOnly')}
-              </MenuRadioItem>
-            </MenuRadioGroup>
-            {/* 未引用 is the scope segment above: the same thing, one place to show it. */}
-            <MenuItem
-              className="fmenu__opt"
-              label={t('assets.scopeUnreferenced')}
-              onClick={() => {
-                set({ referenced: 'any' });
-                onUnreferenced();
-                close();
-              }}
-            >
-              {t('assets.scopeUnreferenced')}
-            </MenuItem>
-          </MenuGroup>
+                {t('assets.scopeUnreferenced')}
+              </MenuItem>
+            </MenuGroup>
+          </>
         )}
       </Chip>
     </div>

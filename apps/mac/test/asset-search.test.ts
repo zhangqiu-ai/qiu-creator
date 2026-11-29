@@ -2,6 +2,8 @@ import type { AssetListItem } from '@qiu-creator/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   activeFilters,
+  aiFilterOf,
+  aiValue,
   filterQuery,
   matchedFields,
   NO_FILTERS,
@@ -26,12 +28,21 @@ describe('篩選膠囊 (QC-142)', () => {
     expect(filterQuery(NO_FILTERS, true, now)).toEqual({ sort: 'relevance' });
     expect(
       filterQuery(
-        { ai: 'ai', time: '7d', basis: 'taken', referenced: 'true', sort: 'newest' },
+        {
+          ai: { kind: 'all' },
+          has: { ocr: true, note: false, tags: true },
+          time: '7d',
+          basis: 'taken',
+          referenced: 'true',
+          sort: 'newest',
+        },
         true,
         now,
       ),
     ).toEqual({
       ai_generated: 'true',
+      has_ocr: 'true',
+      has_tags: 'true',
       referenced: 'true',
       taken_from: '2026-11-23',
       sort: 'newest',
@@ -39,7 +50,28 @@ describe('篩選膠囊 (QC-142)', () => {
     expect(filterQuery({ ...NO_FILTERS, time: 'today' }, false, now)).toEqual({
       created_from: '2026-11-29',
     });
-    expect(activeFilters({ ...NO_FILTERS, ai: 'ai', time: '30d', sort: 'newest' })).toBe(2);
+    expect(activeFilters({ ...NO_FILTERS, ai: { kind: 'all' }, time: '30d', sort: 'newest' })).toBe(
+      2,
+    );
+    expect(activeFilters({ ...NO_FILTERS, has: { ocr: true, note: true, tags: false } })).toBe(2);
+  });
+
+  it('asks for one AI model, use or platform, and reads the menu value back', () => {
+    const one = (ai: Parameters<typeof aiValue>[0]) =>
+      filterQuery({ ...NO_FILTERS, ai }, false, now);
+    expect(one({ kind: 'model', value: 'gpt-image-2' })).toEqual({ ai_model: 'gpt-image-2' });
+    expect(one({ kind: 'purpose', value: 'cover' })).toEqual({ ai_purpose: 'cover' });
+    expect(one({ kind: 'platform', value: 'wechat_mp' })).toEqual({ ai_platform: 'wechat_mp' });
+    const platforms = ['xiaohongshu', 'wechat_mp'] as const;
+    for (const ai of [
+      { kind: 'any' },
+      { kind: 'all' },
+      { kind: 'model', value: 'a:b' },
+      { kind: 'purpose', value: 'image' },
+      { kind: 'platform', value: 'wechat_mp' },
+    ] as const)
+      expect(aiFilterOf(aiValue(ai), platforms)).toEqual(ai);
+    expect(aiFilterOf('platform:douyin', platforms)).toEqual({ kind: 'any' });
   });
 });
 
