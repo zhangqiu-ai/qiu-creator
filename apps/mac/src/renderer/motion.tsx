@@ -268,6 +268,18 @@ export function exitAnimation(
 export const LEAVING = 'data-leaving';
 
 /**
+ * Makes a copy of an overlay or of the sidebar a still picture before it is put in
+ * (QC-134). The copy keeps the original's classes, so as it is it would play their
+ * entrance again under its own fade (`.scrim > .dialog` from 0 and 0.97, a menu or the
+ * sidebar's labels from 0): the screen flashed twice. No CSS animation runs on it, not
+ * even the Reduce Motion ones marked !important (an inline !important beats them).
+ */
+export function stillPicture(copy: HTMLElement): void {
+  for (const el of [copy, ...copy.querySelectorAll<HTMLElement>('*')])
+    el.style.setProperty('animation', 'none', 'important');
+}
+
+/**
  * Whether a dialog (and, with `menus`, a right-click menu) is open, so a
  * shortcut should leave the page alone. Still copies fading away after they
  * closed do not count (QC-073): the person can go on at once.
@@ -291,50 +303,66 @@ export function useExitFade(ref: RefObject<HTMLElement | null>, kind: ExitKind =
   useLayoutEffect(() => {
     const node = ref.current;
     return () => {
-      if (node === null) return;
-      const anim = exitAnimation(kind, currentMotionMode());
-      const parent = node.parentElement;
-      if (anim === null || parent === null || !node.isConnected) return;
-      // An <ExitFade> wrapper has no box of its own: the overlay is its child.
-      const target = getComputedStyle(node).display === 'contents' ? node.firstElementChild : node;
-      if (!(target instanceof HTMLElement)) return;
-      const box = target.getBoundingClientRect();
-      if (box.width === 0 && box.height === 0) return;
-      const clone = target.cloneNode(true) as HTMLElement;
-      clone.removeAttribute('id');
-      for (const el of clone.querySelectorAll('[id]')) el.removeAttribute('id');
-      // Only a picture of what left (QC-073): not a dialog or a menu any more, so nothing
-      // that asks whether a layer is open (⌘A, ⌘W, ⌘⌫) is held up while it fades.
-      for (const el of [clone, ...clone.querySelectorAll('[role], [aria-modal]')]) {
-        el.removeAttribute('role');
-        el.removeAttribute('aria-modal');
-      }
-      clone.setAttribute(LEAVING, '');
-      clone.inert = true;
-      clone.setAttribute('aria-hidden', 'true');
-      Object.assign(clone.style, {
-        position: 'fixed',
-        left: `${String(box.left)}px`,
-        top: `${String(box.top)}px`,
-        width: `${String(box.width)}px`,
-        height: `${String(box.height)}px`,
-        margin: '0',
-        pointerEvents: 'none',
-      });
-      // StrictMode's rehearsal unmount (development only) leaves the node in place: no copy then.
-      queueMicrotask(() => {
-        if (node.isConnected) return;
-        parent.append(clone);
-        const run = clone.animate(anim.keyframes, anim.options);
-        run.onfinish = () => {
-          clone.remove();
-        };
-        run.oncancel = () => {
-          clone.remove();
-        };
-      });
+      if (node !== null) leaveWithCopy(node, kind);
     };
   }, [ref, kind]);
+}
+
+/**
+ * The same exit for an overlay a library takes away itself while the component that
+ * renders it stays (UI SDK's HoverCard, QC-134): a ref for that overlay, whose cleanup
+ * runs as the element goes. Keep the returned function stable (module scope or useCallback).
+ */
+export function exitFadeRef(kind: ExitKind = 'fade'): (node: HTMLElement | null) => () => void {
+  return (node) => () => {
+    if (node !== null) leaveWithCopy(node, kind);
+  };
+}
+
+/** Puts a still copy of `node`, which is about to go, where it was and fades it away. */
+function leaveWithCopy(node: HTMLElement, kind: ExitKind): void {
+  const anim = exitAnimation(kind, currentMotionMode());
+  const parent = node.parentElement;
+  if (anim === null || parent === null || !node.isConnected) return;
+  // An <ExitFade> wrapper has no box of its own: the overlay is its child.
+  const target = getComputedStyle(node).display === 'contents' ? node.firstElementChild : node;
+  if (!(target instanceof HTMLElement)) return;
+  const box = target.getBoundingClientRect();
+  if (box.width === 0 && box.height === 0) return;
+  const clone = target.cloneNode(true) as HTMLElement;
+  clone.removeAttribute('id');
+  for (const el of clone.querySelectorAll('[id]')) el.removeAttribute('id');
+  // Only a picture of what left (QC-073): not a dialog or a menu any more, so nothing
+  // that asks whether a layer is open (⌘A, ⌘W, ⌘⌫) is held up while it fades.
+  for (const el of [clone, ...clone.querySelectorAll('[role], [aria-modal]')]) {
+    el.removeAttribute('role');
+    el.removeAttribute('aria-modal');
+  }
+  stillPicture(clone);
+  clone.setAttribute(LEAVING, '');
+  clone.inert = true;
+  clone.setAttribute('aria-hidden', 'true');
+  Object.assign(clone.style, {
+    position: 'fixed',
+    left: `${String(box.left)}px`,
+    top: `${String(box.top)}px`,
+    width: `${String(box.width)}px`,
+    height: `${String(box.height)}px`,
+    margin: '0',
+    pointerEvents: 'none',
+  });
+  // StrictMode's rehearsal unmount (development only) leaves the node in place: no copy then.
+  queueMicrotask(() => {
+    if (node.isConnected) return;
+    parent.append(clone);
+    const run = clone.animate(anim.keyframes, anim.options);
+    run.onfinish = () => {
+      clone.remove();
+    };
+    run.oncancel = () => {
+      clone.remove();
+    };
+  });
 }
 
 /**

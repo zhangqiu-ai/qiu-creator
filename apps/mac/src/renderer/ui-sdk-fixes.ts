@@ -63,3 +63,21 @@ export function useFirstItemFocus(open: boolean): RefObject<HTMLDivElement | nul
   useEffect(() => (open ? focusFirstItemSoon(ref) : undefined), [open]);
   return ref;
 }
+
+/**
+ * ⌘W over a dialog or a menu closes that layer, as esc does, instead of the window
+ * (QC-134: the menu bar's ⌘W reached `window.close()` and the whole window went). The
+ * esc goes through UI SDK's own handling, so a dialog that may not be dismissed yet
+ * (`closable={false}`) stays, and the page's own esc handlers see it as spent.
+ */
+export function closeTopLayer(): void {
+  const target = document.activeElement ?? document.body;
+  target.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Escape',
+      code: 'Escape',
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+}

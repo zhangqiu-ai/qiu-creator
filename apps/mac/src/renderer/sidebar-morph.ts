@@ -1,6 +1,6 @@
 import { duration, easing } from '@qiu-creator/design-tokens';
 import { currentMotionMode, moves } from './motion-mode.js';
-import { LEAVING } from './motion.js';
+import { LEAVING, stillPicture } from './motion.js';
 
 /**
  * 側欄收合／展開的過渡 (DESIGN.md 動效 · 側欄收合, QC-068). The sidebar takes its
@@ -55,6 +55,8 @@ export function snapshotSidebar(nav: HTMLElement | null): SidebarSnapshot | null
   ghost.removeAttribute('aria-label');
   ghost.setAttribute('aria-hidden', 'true');
   ghost.inert = true;
+  // Its labels would fade in again as it is put in (QC-134).
+  stillPicture(ghost);
   ghost.classList.add('sb--ghost');
   ghost.setAttribute(LEAVING, '');
   Object.assign(ghost.style, {

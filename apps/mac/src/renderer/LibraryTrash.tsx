@@ -247,7 +247,8 @@ export function TrashView({
       } else if (e.metaKey && e.key === 'Backspace' && selectedRef.current.length > 0) {
         e.preventDefault();
         setPurge({ works: selectedRef.current, empty: false });
-      } else if (e.key === 'Escape' && !e.metaKey) {
+      } else if (e.key === 'Escape' && !e.metaKey && !e.defaultPrevented) {
+        // An esc that closed a layer is spent (QC-134, as in LibraryPage).
         setAllRefs(null);
         setSelection((sel) => (sel.ids.size === 0 ? sel : EMPTY_SELECTION));
       }

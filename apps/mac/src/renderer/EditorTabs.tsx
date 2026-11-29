@@ -23,6 +23,7 @@ import {
   type DragEvent,
 } from './drag.js';
 import { springOf, tween, ExitFade, hasOpenLayer } from './motion.js';
+import { closeTopLayer } from './ui-sdk-fixes.js';
 import { moves, useMotionMode } from './motion-mode.js';
 import { anchorOf, ContextMenu, type MenuAnchor } from './ContextMenu.js';
 import {
@@ -245,10 +246,20 @@ export function EditorTabs(props: EditorTabsProps) {
       else if (!e.shiftKey && /^Digit[1-9]$/.test(e.code)) {
         command = `jump-${e.code.slice(5)}` as TabCommand;
       }
+      if (command === 'close' && hasOpenLayer(true)) {
+        e.preventDefault();
+        closeTopLayer();
+        return;
+      }
       if (command !== null && run(command)) e.preventDefault();
     };
     window.addEventListener('keydown', onKey);
     const off = window.creatorhub?.onTabCommand((command) => {
+      // ⌘W over a dialog or menu closes that, not the window (QC-134).
+      if (command === 'close' && hasOpenLayer(true)) {
+        closeTopLayer();
+        return;
+      }
       // ⌘W with no tab in front closes the window, as before tabs existed.
       if (!run(command) && command === 'close') window.close();
     });

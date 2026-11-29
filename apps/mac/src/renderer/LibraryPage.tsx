@@ -904,7 +904,9 @@ export function LibraryPage({
         // ⌘⌫ as in Finder: delete the selection.
         e.preventDefault();
         latest.current.askDelete();
-      } else if (e.key === 'Escape' && !e.metaKey) {
+      } else if (e.key === 'Escape' && !e.metaKey && !e.defaultPrevented) {
+        // An esc that closed a dialog or menu (UI SDK marks it handled) is spent: the
+        // selection stays, so the page under the closing layer does not jump (QC-134).
         setAllRefs(null);
         setSelection((sel) => (sel.ids.size === 0 ? sel : EMPTY_SELECTION));
       }

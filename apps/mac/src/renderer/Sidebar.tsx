@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Icon, type IconName } from './Icon.js';
+import { exitFadeRef } from './motion.js';
 import {
   clampWidth,
   isToggleShortcut,
@@ -133,6 +134,9 @@ export interface SidebarProps {
   /** 回收站, in the foot above 設定 (QC-069). */
   foot?: (rail: boolean) => ReactNode;
 }
+
+/** The service card fades out when it closes, as popovers do (QC-134, DESIGN.md 動效). */
+const cardExit = exitFadeRef();
 
 /**
  * Sidebar v2: 232 px by default, drag the right edge between 200 and 320,
@@ -277,6 +281,7 @@ export function Sidebar({
               render={<button type="button" className="sb__dot" aria-label={service.title} />}
             />
             <HoverCardContent
+              ref={cardExit}
               className="sb__pop"
               // A hover card has no role of its own; a named group, as it holds buttons.
               role="group"
