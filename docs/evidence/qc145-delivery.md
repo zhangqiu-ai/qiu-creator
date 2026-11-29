@@ -1,6 +1,6 @@
 # QC-145 交付（qc-bugfix，2026-11-29）
 
-分支 `feat/qc145-copy-image`（基底 `698377a`，已含 QC-138、QC-142）。只提交，未推送。
+分支 `feat/qc145-copy-image`（基底 `2928a7b`，已含 QC-138、QC-140、QC-142、QC-143）。只提交，未推送。交付時 `origin/main` 已到 `273908a`（QC-142 後端缺口）：`git merge-tree` 無衝突，兩邊改的檔案不重疊；合併後的樹沒有跑測試。
 
 ## Plan（已完成）
 
@@ -65,7 +65,19 @@ QC-138 已合併。本任務沒有改它的檔案；發布資料面板的封面�
 
 ## 驗證
 
-（填入結果）
+基底 `2928a7b` 上的最終程式：
+
+- 根目錄 `pnpm lint`、`pnpm -r typecheck`、e2e tsc、`pnpm format:check`：通過。
+- 根目錄 `pnpm test`：1659 passed／0 failed／1659（12 套件）。**第三次才全綠**，前兩次各有 1 條舊測試偶發失敗（見下），失敗後面的套件那兩次沒跑到。
+- e2e 一般模式全套：108 passed／0 failed／10 skipped／118（負載 11→4）。
+- e2e `QC_E2E_MOTION=on` 全套：109 passed／0 failed／9 skipped／118（負載 4→4）。
+- 新測試：`e2e/specs/image-copy.spec.ts` 3 條；單元 `copy-image.test.ts`（含真的跑 `sips`）、`image-copy.test.ts`。`copy-image.test.ts` 在實作前因模組不存在而紅；e2e 沒有另外對舊版跑（舊版沒有任何複製入口）。
+- 重開機打斷過一次背景驗證；之後併入新 main 重跑，上面是最後一輪。
+
+## 範圍外發現（未修，都在 `origin/main` 原有程式）
+
+1. `services/mac-server/test/work-media.test.ts`「refuses tampered…」：把簽名末兩字改成 `AA` 當竄改；簽名本來就以 `AA` 結尾時網址沒變，回 200（約千分之一機率，本次遇到一次）。看程式推斷，簽名值沒有另外記錄。
+2. `apps/mac/test/publish-data.test.ts`「fills every field…」（QC-138）：測試 10 ms 輪詢，`JobWatch.check()` 在輪詢進行中會回傳那一次舊的查詢，`run()` 後仍是 `running`。單跑該檔 15 次沒有重現。App 裡下一次輪詢會跟上。看程式推斷。
 
 截圖在 `qc145-shots/`。使用者回報的原圖沒有放進倉庫。
 
