@@ -4764,6 +4764,228 @@
           "recommendation": "第一版不做；衝突區域多，先用 ⌘[ ⌘] 與滑鼠側鍵。"
         }
       ]
+    },
+    {
+      "id": "PT-20261129-005",
+      "title": "素材庫搜尋：符合＋語意相近、命中原因、篩選、找相似、素材資訊、索引（QC-142／QC-143 共用）",
+      "date": "2026-11-29",
+      "status": "approved",
+      "model": "claude-opus-5-5",
+      "session": "qc-prototype",
+      "requestedBy": "使用者 via 開發總監",
+      "userRequest": "使用者 2026-11-29：「素材庫的素材要存儲元信息，讓搜索更全面，目前的搜索只能搜到名稱，我想要的是更全面的，比如相似性搜素、自然語言搜索，比如圖片生成的 Prompt 也能被搜索，當然還要保證搜索效率。」已決定：本機模型、本機 OCR、只做素材庫、先做第一層。",
+      "approvedBy": "user",
+      "approvedAt": "2026-11-29",
+      "approval": "使用者「照推薦核准」：「符合」與「語意相近」分兩組、符合在上；第一次搜尋時在語意組位置邀請下載模型（可關閉，設定也可下載）；第一版不做欄位語法；用電池時建索引降速不停；搜尋不含回收站，無結果時提供「在回收站找」。另：QC-145 的「複製圖片」一併加進搜尋結果與資訊欄。",
+      "tasks": ["QC-142", "QC-143"],
+      "relatedTasks": [
+        "QC-139（AI 生成圖的來源資訊）",
+        "QC-122（類型篩選留在頁首）",
+        "QC-124（UI SDK：搜尋框、選單、篩選彈出層）",
+        "PT-20261129-004（⌘[ 回到上一步）"
+      ],
+      "canvas": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1",
+      "canvasVersion": "50（1795957223-0b37）；第 49 版初稿，第 50 版 EXIF 對齊後端草案（只顯示拍攝時間與相機）",
+      "screenshots": "docs/evidence/qc142-prototype/",
+      "scope": "Mac 素材庫頁：搜尋框與結果、篩選、找相似、素材資訊欄、索引與語意模型狀態、設定 › 素材搜尋。只做原型，不寫產品程式碼；作品庫搜尋不在範圍。",
+      "tweaks": "靜態畫板，關鍵狀態並排；沒有 Tweaks 切換。",
+      "visualDirection": "沿用「暖白克制」與現有素材庫網格。命中片段用淡黃底高亮；每張卡只加一行命中原因，維持網格密度；語意組用較小縮圖，與「符合」區分主次。",
+      "adjustmentsFromBrief": [
+        "「是否被引用」不另設控制項：沿用現有範圍分段「全部／未引用／回收站」；「更多篩選」裡的引用選項與它同步。",
+        "「符合」最多先顯示兩排（12 個），其後「顯示全部」；「語意相近」緊接一排小縮圖（8 個），確保兩組都在第一屏。",
+        "語意模型未下載時「找相似」仍出現在選單，點了先出下載同意框，不藏起入口。",
+        "下載同意框的模型名稱、來源網址、確切大小與授權留待實作時定案（QC-143 選模型），原型只畫欄位與文案。",
+        "時間篩選可切「依匯入時間／依拍攝時間（EXIF）」。",
+        "對照 qc-backend 的 QC-142 API 草案（共用筆記 qc142-backend-api.md）：命中欄位、篩選（AI 生成、類型、加入時間、EXIF 拍攝時間、是否被引用、排序最相關／最新）、索引狀態與 semantic 第二組的形狀與原型一致。原型「更多篩選」裡的「有圖中文字／有備註／有標籤」三項草案尚未包含，屬後端缺口，實作時再決定要不要加。"
+      ],
+      "boards": [
+        {
+          "file": "SrchResults.dc.html",
+          "title": "v20 · 素材搜尋：一個搜尋框，兩組結果",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-SrchResults",
+          "states": [
+            "搜尋框提示可搜名稱、標籤、提示詞、圖中文字或描述畫面，⌘F",
+            "「符合 · 18」兩排網格，每張卡一行命中原因（提示詞、圖中文字、標籤、作品、備註、影片摘要、內文、路徑、檔名）並高亮，多個原因顯示 +n",
+            "「語意相近 · 12」一排小縮圖，標相似度",
+            "第二排右側索引狀態「索引中 · 還有 120 個」"
+          ]
+        },
+        {
+          "file": "SrchFilters.dc.html",
+          "title": "v20 · 篩選與現有控制項整合",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-SrchFilters",
+          "states": [
+            "現在兩排 → 改版後仍兩排",
+            "AI 生成（模型、用途、平台）、時間（含依拍攝時間）、更多篩選（有圖中文字、有備註、有標籤、引用）三個彈出層",
+            "生效的篩選膠囊變藍並顯示值，可 × 清掉",
+            "回收站、搜尋語法、拼音、速度說明"
+          ]
+        },
+        {
+          "file": "SrchSimilar.dc.html",
+          "title": "v20 · 找相似：從右鍵或檢視器進入",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-SrchSimilar",
+          "states": [
+            "右鍵選單「找相似 ⌘⇧S」",
+            "結果：搜尋框變成「與某張相似」標記，「回到原本的結果」，參考圖在第一格並框起，依相似度排序",
+            "檢視器右上「找相似」「資訊」",
+            "範圍、模型未下載、相似度不是評分、連續找相似"
+          ]
+        },
+        {
+          "file": "SrchInfo.dc.html",
+          "title": "v20 · 素材資訊：標籤、備註、圖中文字、AI 提示詞、EXIF",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-SrchInfo",
+          "states": [
+            "右側資訊欄：標籤（可編輯）、備註（可編輯）、圖中文字（可複製、重新辨識）、EXIF（拍攝時間、相機、鏡頭；位置一律不讀）、被引用、位置",
+            "AI 生成素材：模型、用途、平台、作品、時間、提示詞（複製、用這個提示詞再生成）"
+          ]
+        },
+        {
+          "file": "SrchIndex.dc.html",
+          "title": "v20 · 索引與語意模型：進度、下載同意、設定",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-SrchIndex",
+          "states": [
+            "索引狀態彈出層：文字、圖中文字、語意三層進度；用電池時降速；暫停",
+            "模型未下載時語意組改成邀請",
+            "下載前同意框：模型、來源、大小、授權、存放、網路",
+            "下載進度：暫停、取消、驗證、續傳",
+            "設定 › 素材搜尋：刪除模型、圖中文字辨識開關、只在接電源全速、重建索引"
+          ]
+        },
+        {
+          "file": "SrchStates.dc.html",
+          "title": "v20 · 狀態：沒有結果、只有語意、索引未完成、離線",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-SrchStates",
+          "states": [
+            "沒有結果：清除篩選、在回收站找",
+            "只有語意結果：「符合 0 個」，語意組上移",
+            "索引尚未完成：說明 120 個只能用名稱找到",
+            "離線：搜尋不受影響",
+            "模型未下載：只有「符合」與一行邀請",
+            "模型下載失敗：重新下載"
+          ]
+        }
+      ],
+      "decisions": [
+        "同一個搜尋框：打字時同時比對文字索引（名稱、路徑、標籤、備註、AI 提示詞與模型／用途／平台、引用作品標題、EXIF 時間與相機、圖中文字、影片摘要、Markdown 內文，含拼音與首字母）與語意索引。",
+        "結果分兩組：「符合」在上、為主，先顯示兩排並可「顯示全部」；「語意相近」在下、一排小縮圖並標相似度，只列文字沒命中的素材（不重複）。「符合」為 0 時語意組上移。",
+        "每張卡只加一行命中原因（圖示＋欄位＋高亮片段），多個原因顯示 +n，滑過或資訊欄看全部；網格欄數不變。",
+        "篩選整合進現有兩排：第一排搜尋框、範圍分段、匯入；第二排類型分段＋AI 生成、時間、更多篩選三個膠囊，最右索引狀態。回收站時篩選膠囊停用。",
+        "找相似：右鍵（⌘⇧S）或檢視器按鈕進入；搜尋框變成「與某張相似」標記，「回到原本的結果」、× 或 ⌘[ 返回，捲動位置保留；只比對圖片與影片關鍵畫格；相似度只用於排序與參考，不是評分。",
+        "素材資訊欄（⌘I）：標籤、備註可編輯（帶 revision，衝突 409）；圖中文字、AI 提示詞、EXIF 唯讀可複製；EXIF 只顯示拍攝時間與相機，GPS 不讀、不存、不顯示（對齊 qc-backend 的 QC-142 API 草案）。",
+        "索引：狀態放在第二排右側小字，點開看三層進度；匯入與檔案變動時增量建立；用電池降速、接電源全速；未建好的素材仍可用名稱找到。",
+        "語意模型：第一次需要時才邀請下載，下載前同意框列出模型、來源、大小、授權、存放位置與「只在下載時連網」；下載可暫停續傳並驗證；設定可刪除模型與重建索引。",
+        "搜尋、OCR、建索引、語意比對全在本機，不呼叫網路；離線不影響搜尋。"
+      ],
+      "dataModel": {
+        "note": "原型提議，實作時由後端定案。",
+        "textIndex": "SQLite FTS5：每個素材一列可搜尋文字（各欄位分開存，以便回報命中欄位與片段）；拼音與首字母另存。",
+        "tagsNotes": "素材新增 tags 與 note（使用者可編輯，帶 revision）。",
+        "ocr": "圖中文字（macOS Vision 本機 OCR，中英文）與辨識時間、狀態；可單張重新辨識。",
+        "exif": "拍攝時間與相機；不讀、不存、不回傳 GPS（對齊 QC-142 API 草案）。",
+        "vectors": "語意向量（圖片與影片關鍵畫格）存同一個 SQLite（sqlite-vec 或同等），附模型版本；刪除模型時一併刪除。",
+        "search": "搜尋 API 回傳兩組：matches（每筆附命中欄位與高亮片段）與 semantic（每筆附相似度）；找相似以 asset id 為查詢。第二期手機用同一 API。",
+        "mcp": "新增或修改 /api/v1 路由（搜尋、找相似、標籤備註編輯、索引狀態）時同步 MCP；下載模型與重建索引列入排除清單（需使用者在 App 內確認）。"
+      },
+      "ipad": "第一期不做。搜尋 API 先行，第二期 iPhone／iPad 直接用；語意模型只在 Mac。",
+      "keyboard": [
+        "⌘F：聚焦搜尋框",
+        "⌘⇧S：找相似（選取素材時）",
+        "⌘I：素材資訊",
+        "⌘[：從找相似回到原搜尋",
+        "Esc：清空搜尋框或關閉資訊欄",
+        "↑↓←→：在網格移動，Space 打開檢視器"
+      ],
+      "references": [
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/noax-peek-search-style-directions/case.md",
+          "kind": "product",
+          "borrowed": "用外觀、氣氛或用途描述來搜尋；先保留搜尋結果，再補分析；結果列有類型與數量。",
+          "adaptation": "搜尋框提示「或描述畫面」，語意結果補在文字結果之後，不取代；結果組標數量。不做風格分析或生成方向。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/eagle-visual-preference-evidence-loop/case.md",
+          "kind": "concept",
+          "borrowed": "本機視覺索引：自然語言找圖、以參考圖找相似；相似是找證據，不是評分。",
+          "adaptation": "採用本機模型與找相似；相似度只用於排序並標「語意相近」，不呈現為品質分數。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-lumno-search-input/case.md",
+          "kind": "product",
+          "borrowed": "搜尋入口容納中文輸入習慣：拼音、首字母、全形標點。",
+          "adaptation": "名稱、標籤、圖中文字支援拼音與首字母（QC-142 的拼音索引）；全形與半形標點視為相同。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/app-icon-shelf-detail-color-index/case.md",
+          "kind": "concept",
+          "borrowed": "大量圖片的網格瀏覽與詳情，浮動索引仍保留原瀏覽環境，返回原位置。",
+          "adaptation": "素材資訊以右側欄打開、不離開網格；找相似返回時保留原搜尋與捲動位置。不採用展示層架（密度太低）。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-017-waiting-states/case.md",
+          "kind": "concept",
+          "borrowed": "匯入、下載用可信進度；失敗留在原處可重試。",
+          "adaptation": "索引三層進度與模型下載進度只用真實計數；下載失敗就地「重新下載」。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-022-empty-states/case.md",
+          "kind": "concept",
+          "borrowed": "依原因分空狀態，給下一步。",
+          "adaptation": "沒有結果時提供清除篩選、在回收站找；只有語意結果與索引未完成各自說明。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-020-choice-controls/case.md",
+          "kind": "concept",
+          "borrowed": "短選項用分段，多值篩選收進選單，目前值顯示在控制項上。",
+          "adaptation": "範圍與類型維持分段；AI 生成、時間、更多篩選做成膠囊彈出層，生效時膠囊顯示值。"
+        }
+      ],
+      "libraryCheck": {
+        "commit": "c8e0f02",
+        "tags": ["search", "data-display", "feedback"],
+        "keywords": ["搜尋", "search", "相似", "語意", "篩選", "標籤", "索引", "下載"],
+        "note": "關鍵詞與標籤交集 79 張；總監指定的 4 張都已評估並列入 references，另採用 3 張。"
+      },
+      "verified": [
+        "6 張畫板以 headless Chrome 在 1440 寬渲染並截圖（docs/evidence/qc142-prototype/）；畫布第 49 版已發布。",
+        "已對照 apps/mac/src/renderer/AssetsPage.tsx 的現有兩排控制項（範圍分段、類型分段、AI 生成膠囊）與 contracts 的素材類型。"
+      ],
+      "notVerified": [
+        "NOT_VERIFIED: 語意模型的名稱、來源、確切大小（約 0.3–0.6 GB 為估計）、授權，以及中文描述搜尋的實際準確度。",
+        "NOT_VERIFIED: 「打字後 150ms 更新符合」與建索引耗時（約 20 分鐘）為目標值，未實測。",
+        "NOT_VERIFIED: macOS Vision OCR 對簡體、繁體與英文混排的辨識品質。",
+        "NOT_VERIFIED: 電池與電源狀態偵測在 Mac 服務（launchd）端的做法。",
+        "原型為靜態畫板，未做可點擊互動；深色與三語版面未畫。",
+        "示範素材、提示詞、OCR 文字與 EXIF 皆為合成資料。"
+      ],
+      "openQuestions": [
+        {
+          "q": "「符合」與「語意相近」兩組的主次？",
+          "options": ["符合在上為主，語意一排在下", "混成一個列表依分數排序"],
+          "recommendation": "分兩組、符合在上：文字命中可解釋，語意結果較模糊；分組讓使用者知道為什麼出現。"
+        },
+        {
+          "q": "語意模型何時邀請下載？",
+          "options": ["第一次搜尋時在語意組位置邀請", "首次打開素材庫就問", "只在設定裡"],
+          "recommendation": "第一次搜尋時在語意組的位置邀請，可關閉；設定裡也可下載。"
+        },
+        {
+          "q": "要不要支援欄位語法（tag:、prompt:）？",
+          "options": ["第一版不做", "做，並在搜尋框提示"],
+          "recommendation": "第一版不做；命中原因已說明是哪個欄位，用篩選膠囊縮小範圍即可。"
+        },
+        {
+          "q": "用電池時建索引的速度？",
+          "options": ["降速", "完全暫停，接電源才繼續"],
+          "recommendation": "降速（OCR 與向量一次只處理少量），讓新匯入的素材也能逐步找到。"
+        },
+        {
+          "q": "搜尋時要不要也搜回收站？",
+          "options": ["不搜，沒結果時提供「在回收站找」", "一起搜並標示"],
+          "recommendation": "不搜；沒有結果時提供「在回收站找」。"
+        }
+      ]
     }
   ]
 }
