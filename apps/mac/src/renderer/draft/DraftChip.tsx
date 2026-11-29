@@ -1,7 +1,8 @@
 import { formatWhen, t } from '../i18n.js';
 import { Icon } from '../Icon.js';
 import { isActive, taskCounts } from './draft-model.js';
-import { useDraftSummaries, useLiveSends } from './draft-store.js';
+import { useDraftStore } from './context.js';
+import { useLiveTasks, useSummariesSnapshot } from './draft-store.js';
 import './draft.css';
 
 /**
@@ -12,8 +13,9 @@ import './draft.css';
  * numbers, so the row does not move as the count changes.
  */
 export function DraftChip({ workId }: { workId: string }) {
-  const summaries = useDraftSummaries();
-  const live = useLiveSends().find((task) => task.workId === workId) ?? null;
+  const store = useDraftStore();
+  const summaries = useSummariesSnapshot(store);
+  const live = useLiveTasks(store).get(workId) ?? null;
   if (live !== null && isActive(live)) {
     const { done, total } = taskCounts(live);
     return (

@@ -81,7 +81,6 @@ const bridge: CreatorHubBridge = {
   pickFolder: () => ipcRenderer.invoke(IPC.pickFolder) as Promise<string | null>,
   reveal: (target: RevealTarget) => ipcRenderer.invoke(IPC.reveal, target) as Promise<boolean>,
   copyText: (text) => ipcRenderer.invoke(IPC.copyText, text) as Promise<void>,
-  notify: (note) => ipcRenderer.invoke(IPC.notify, note) as Promise<void>,
   wechatCopy: (content) => ipcRenderer.invoke(IPC.wechatCopy, content) as Promise<void>,
   wechatCopyImage: (picture) => ipcRenderer.invoke(IPC.wechatCopyImage, picture) as Promise<void>,
   wechatExportImages: (items) =>

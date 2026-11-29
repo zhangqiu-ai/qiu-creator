@@ -196,7 +196,10 @@ export function createPublishingFakes(): PublishingFakes {
   resetTokenCache();
   const router = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const req = input instanceof Request ? input : null;
-    const url = new URL(req?.url ?? (input instanceof URL ? input.href : input));
+    // Narrow by typeof first: with the DOM types (the Mac app's tests and e2e) `instanceof` alone leaves string | Request.
+    const url = new URL(
+      typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
+    );
     if (url.origin === 'https://cf.test') return cf.handle(url, init);
     if (url.origin === WX) return wx.handle(url, init);
     if (url.hostname.endsWith('.workers.dev')) {

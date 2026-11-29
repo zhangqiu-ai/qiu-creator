@@ -1,50 +1,50 @@
+import type {
+  CloudflareConnection,
+  Publication,
+  PublicationSummary,
+  PublishAccount,
+  PublishError,
+  PublishErrorCode,
+  PublishTestResult,
+  RelayInfo,
+} from '@qiu-creator/contracts';
 import type { MessageKey } from '@qiu-creator/i18n';
 
 /**
- * 傳到草稿箱 (QC-137, PT-20261129-002 v17): what the App shows about the
- * 公眾號 publishing account, its relay on the user's own Cloudflare, each
- * send and its records. The route is Mac → the user's relay Worker → WeChat;
- * only drafts are made, never published. Secrets never reach the renderer:
- * the AppSecret is typed once, passed to the deploy call and dropped.
- *
- * These are the renderer's own shapes; `draft-gateway.ts` maps the service's
- * API onto them.
+ * 傳到草稿箱 (QC-137, PT-20261129-002 v17): what the screens show about the
+ * 公眾號 account, its relay on the user's own Cloudflare, each send and its
+ * records, read from the service's publishing API. The route is Mac → the
+ * user's relay Worker → WeChat; only drafts are made, never published.
+ * Secrets never reach the renderer except the ones typed in: a Token or an
+ * AppSecret goes into one request and the field is emptied.
  */
 
-/** One leg of 測試連線: Mac → relay, then relay → WeChat. */
-export type TestLeg = { ok: true } | { ok: false; code: string; ip?: string | null };
+export type PublishState =
+  | { status: 'loading' }
+  | {
+      status: 'none';
+      /** Step 1 done (Cloudflare connected) but nothing deployed: setup resumes at step 2. */
+      connection: CloudflareConnection | null;
+      shipped: RelayInfo | null;
+    }
+  | { status: 'connected'; account: PublishAccount; shipped: RelayInfo };
 
-export interface PublishAccount {
-  id: string;
-  /** 顯示名稱 (「我的账号」). */
-  name: string;
-  appId: string;
-  cloudflare: { accountName: string; permission: string };
-  relay: {
-    workerName: string;
-    url: string;
-    version: string;
-    /** The version this App needs; newer than `version` means 重新部署. */
-    requiredVersion: string;
-    deployedAt: string;
-  };
-  lastTest: { at: string; relay: TestLeg; wechat: TestLeg | null } | null;
-  sends: { count: number; last: { at: string; ok: boolean } | null };
+/** The first account (the first version has one). */
+export function stateOf(res: {
+  items: readonly PublishAccount[];
+  connections: readonly CloudflareConnection[];
+  relay: RelayInfo;
+}): PublishState {
+  const account = res.items[0];
+  if (account !== undefined) return { status: 'connected', account, shipped: res.relay };
+  return { status: 'none', connection: res.connections[0] ?? null, shipped: res.relay };
 }
 
-export type PublishState =
-  { status: 'loading' } | { status: 'none' } | { status: 'connected'; account: PublishAccount };
-
-/** Compares dotted versions: is the relay behind what this App needs? */
-export function relayOutdated(account: Pick<PublishAccount, 'relay'>): boolean {
-  const a = account.relay.version.split('.').map(Number);
-  const b = account.relay.requiredVersion.split('.').map(Number);
-  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
-    const x = a[i] ?? 0;
-    const y = b[i] ?? 0;
-    if (x !== y) return x < y;
-  }
-  return false;
+/** The relay can send at all (a too old protocol must be redeployed first). */
+export function canSend(state: PublishState): boolean {
+  return (
+    state.status === 'connected' && state.account.relay !== null && state.account.relay.protocol_ok
+  );
 }
 
 // ── sends ────────────────────────────────────────────────────────────
@@ -57,36 +57,173 @@ export interface SendImage {
   n: number;
   label: string;
   kind: 'image' | 'math' | 'diagram';
-  status: 'waiting' | 'uploading' | 'done' | 'reused' | 'failed';
-  /** Compressed on this Mac: bytes before → after (the file is never changed). */
-  compressed?: { from: number; to: number };
-  /** Why it failed (a DraftErrorCode). */
-  reason?: DraftErrorCode;
+  status: 'waiting' | 'uploading' | 'done' | 'reused' | 'failed' | 'skipped';
+  /** Compressed or converted on this Mac: bytes before → after (the file is never changed). */
+  compressed: { from: number; to: number } | null;
+  reason: PublishErrorCode | null;
 }
 
 export type SendAction = 'create' | 'update';
 
+/** One send as the screens show it (a Publication, with its steps worked out). */
 export interface SendTask {
   id: string;
   workId: string;
   title: string;
+  account: string;
   action: SendAction;
-  /** The revision sent (its number for people). */
-  revision: number;
+  revisionId: string;
   theme: string;
   steps: Readonly<Record<SendStep, StepState>>;
   images: readonly SendImage[];
-  /** running, paused (a picture failed, waiting for a choice; or offline), and the ends. */
+  reused: number;
+  /** running, paused (waiting for a choice), and the ends. */
   state: 'running' | 'paused' | 'done' | 'failed' | 'cancelled' | 'draft_missing';
   error: DraftError | null;
+  mediaTail: string | null;
+  relayVersion: string | null;
   startedAt: string;
   finishedAt: string | null;
 }
 
-/** Where a send stands for the 排版 row and the work list. */
+/** An error card's facts: only codes, the IP for 40164 and the time — never a secret. */
+export interface DraftError {
+  code: PublishErrorCode;
+  segment: PublishError['segment'];
+  at: string;
+  ip: string | null;
+  detail: string;
+  /** image_quality_too_low and partial failures: which picture. */
+  image: { n: number; label: string } | null;
+}
+
+const STEP_OF: Readonly<Record<Publication['step'], SendStep>> = {
+  render: 'layout',
+  images: 'images',
+  cover: 'cover',
+  draft: 'draft',
+};
+
+export function draftError(
+  e: PublishError,
+  image: { n: number; label: string } | null = null,
+): DraftError {
+  const wx = e.wx_errcode === null ? null : `errcode ${String(e.wx_errcode)}`;
+  return {
+    code: e.code,
+    segment: e.segment,
+    at: e.at,
+    ip: e.ip,
+    detail: wx === null ? e.code : `${wx} · ${e.code}`,
+    image,
+  };
+}
+
+/** The tail of a media_id for the record (only an id for updating, not a secret). */
+export function mediaTail(id: string | null): string | null {
+  return id === null ? null : id.slice(-4);
+}
+
+/** A Publication as the screens show it. */
+export function taskOf(p: Publication): SendTask {
+  const at = SEND_STEPS.indexOf(STEP_OF[p.step]);
+  const succeeded = p.status === 'succeeded';
+  const paused = p.status === 'needs_action';
+  const failed = p.status === 'failed';
+  const running = p.status === 'running' || p.status === 'queued';
+  const steps = {} as Record<SendStep, StepState>;
+  for (const [i, s] of SEND_STEPS.entries()) {
+    let st: StepState = 'waiting';
+    if (succeeded || i < at) st = 'done';
+    else if (i === at) st = paused ? 'paused' : failed ? 'failed' : running ? 'running' : 'waiting';
+    steps[s] = st;
+  }
+  if (paused) steps.images = 'failed';
+  const firstPending = p.images.find((i) => i.status === 'pending')?.n ?? null;
+  const images: SendImage[] = p.images.map((i) => ({
+    n: i.n,
+    label: i.label,
+    kind: i.kind,
+    status:
+      i.status === 'pending'
+        ? running && p.step === 'images' && i.n === firstPending
+          ? 'uploading'
+          : 'waiting'
+        : i.status === 'uploaded'
+          ? 'done'
+          : i.status,
+    compressed:
+      i.compressed && i.original_bytes !== null && i.sent_bytes !== null
+        ? { from: i.original_bytes, to: i.sent_bytes }
+        : null,
+    reason: i.error?.code ?? null,
+  }));
+  const quality =
+    p.needs === 'image_quality'
+      ? p.images.find((i) => i.error?.code === 'image_quality_too_low')
+      : undefined;
+  const failedImages = p.images.filter((i) => i.status === 'failed');
+  let error: DraftError | null = null;
+  // Pictures that failed: the card says where the picture itself failed (relay → WeChat, 40005).
+  const partial =
+    (p.error?.code ?? null) === 'images_partial_failed' || (p.error === null && paused);
+  if (partial && failedImages.length > 0) {
+    const first = failedImages[0];
+    const own = first?.error ?? null;
+    const wx = own?.wx_errcode ?? null;
+    error = {
+      code: 'images_partial_failed',
+      segment: own?.segment ?? 'relay_wechat',
+      at: own?.at ?? p.updated_at,
+      ip: null,
+      detail: `${wx === null ? (own?.code ?? 'uploadimg') : `errcode ${String(wx)}`} · ${String(failedImages.length)}/${String(p.images.length)}`,
+      image: first === undefined ? null : { n: first.n, label: first.label },
+    };
+  } else if (p.error !== null) {
+    error = draftError(
+      p.error,
+      quality === undefined ? null : { n: quality.n, label: quality.label },
+    );
+  } else if (quality?.error != null) {
+    error = draftError(quality.error, { n: quality.n, label: quality.label });
+  }
+  const state: SendTask['state'] = running
+    ? 'running'
+    : paused
+      ? 'paused'
+      : succeeded
+        ? 'done'
+        : p.status === 'cancelled'
+          ? 'cancelled'
+          : p.error?.code === 'wechat_draft_missing'
+            ? 'draft_missing'
+            : 'failed';
+  return {
+    id: p.id,
+    workId: p.work_id,
+    title: p.fields.title,
+    account: p.account_name,
+    action: p.action,
+    revisionId: p.work_revision_id,
+    theme: p.theme,
+    steps,
+    images,
+    reused: p.images_reused,
+    state,
+    error,
+    mediaTail: mediaTail(p.media_id),
+    relayVersion: p.relay_version,
+    startedAt: p.created_at,
+    finishedAt: p.finished_at,
+  };
+}
+
+/** Where a send stands for the 排版 row, the work list and 匯入任務. */
 export function taskCounts(task: Pick<SendTask, 'images'>): { done: number; total: number } {
   const total = task.images.length;
-  const done = task.images.filter((i) => i.status === 'done' || i.status === 'reused').length;
+  const done = task.images.filter(
+    (i) => i.status === 'done' || i.status === 'reused' || i.status === 'skipped',
+  ).length;
   return { done, total };
 }
 
@@ -94,29 +231,45 @@ export function isActive(task: Pick<SendTask, 'state'> | null): boolean {
   return task !== null && (task.state === 'running' || task.state === 'paused');
 }
 
-/** The draft a work last made (再傳 updates it by default). */
+/** The draft a work last made on the account (再傳 updates it by default). */
 export interface LastDraft {
   at: string;
-  revision: number;
-  action: SendAction;
-  /** The tail of media_id, for the record (it is only an id for updating, not a secret). */
+  revisionId: string;
   mediaTail: string;
 }
 
 /** What the work list and the 排版 row show about a work's sends. */
 export interface WorkDraftSummary {
   count: number;
-  last: { at: string; ok: boolean; code: DraftErrorCode | null } | null;
+  last: { at: string; ok: boolean; code: PublishErrorCode | null } | null;
   lastDraft: LastDraft | null;
-  running: { done: number; total: number } | null;
-  /** The work changed since its draft (the service compares revisions; for the work list). */
+  /** The last send, while it runs. */
+  running: SendTask | null;
+  /** 「已修改，未重傳」: the work changed after the last good send. */
   modified: boolean;
 }
 
-/** 「已修改，未重傳」: the work changed since the draft was made. */
-export function modifiedSince(summary: WorkDraftSummary | null, currentRevision: number): boolean {
-  const last = summary?.lastDraft ?? null;
-  return last !== null && currentRevision > last.revision;
+export function summaryOf(s: PublicationSummary, accountId: string | null): WorkDraftSummary {
+  const last = s.last;
+  const draft = s.drafts.find((d) => accountId === null || d.account_id === accountId) ?? null;
+  const task = last === null ? null : taskOf(last);
+  return {
+    count: s.count,
+    last:
+      last === null || task === null || isActive(task)
+        ? null
+        : {
+            at: last.finished_at ?? last.updated_at,
+            ok: last.status === 'succeeded',
+            code: last.error?.code ?? null,
+          },
+    lastDraft:
+      draft === null
+        ? null
+        : { at: draft.at, revisionId: draft.work_revision_id, mediaTail: draft.media_id.slice(-4) },
+    running: task !== null && isActive(task) ? task : null,
+    modified: s.changed_since,
+  };
 }
 
 /** One send in the history timeline and its 傳送紀錄 detail. */
@@ -124,19 +277,41 @@ export interface SendRecord {
   id: string;
   at: string;
   action: SendAction;
-  revision: number;
+  revisionId: string;
   theme: string;
   account: string;
   relayVersion: string;
   images: number;
   reused: number;
   ok: boolean;
-  code: DraftErrorCode | null;
+  code: PublishErrorCode | null;
   durationSec: number | null;
   mediaTail: string | null;
 }
 
-/** The fields of the 確認單, taken from the 公眾號 version; edits are written back to it. */
+export function recordOf(p: Publication): SendRecord {
+  const end = p.finished_at;
+  return {
+    id: p.id,
+    at: end ?? p.updated_at,
+    action: p.action,
+    revisionId: p.work_revision_id,
+    theme: p.theme,
+    account: p.account_name,
+    relayVersion: p.relay_version ?? '',
+    images: p.images.length,
+    reused: p.images_reused,
+    ok: p.status === 'succeeded',
+    code: p.error?.code ?? null,
+    durationSec:
+      end === null
+        ? null
+        : Math.max(0, Math.round((Date.parse(end) - Date.parse(p.created_at)) / 1000)),
+    mediaTail: mediaTail(p.media_id),
+  };
+}
+
+/** The fields of the 確認單, taken from the 公眾號 version; title and cover are written back to it. */
 export interface DraftFields {
   title: string;
   author: string;
@@ -148,37 +323,23 @@ export interface DraftFields {
   sourceUrl: string;
 }
 
-// ── errors ───────────────────────────────────────────────────────────
-
-export const DRAFT_ERROR_CODES = [
-  'relay_not_deployed',
-  'relay_outdated',
-  'relay_token',
-  'relay_timeout',
-  'app_secret',
-  'ip_whitelist',
-  'no_permission',
-  'quota',
-  'image_unsupported',
-  'cover_ratio',
-  'network',
-  'partial_images',
-  'draft_missing',
-] as const;
-export type DraftErrorCode = (typeof DRAFT_ERROR_CODES)[number];
-
-/** Which leg it went wrong on (每張卡先標出錯在哪一段). */
-export type DraftSegment = 'mac_relay' | 'relay_wechat' | 'local';
-
-export interface DraftError {
-  code: DraftErrorCode;
-  segment: DraftSegment;
-  at: string;
-  /** 40164: the Cloudflare egress IP WeChat saw. */
-  ip?: string | null;
-  /** Only codes and counts, never a secret: 「errcode 40164」「relay v1.2.0 < v1.3.0」. */
-  detail: string;
+/** 測試連線's two legs, and the IP to add when WeChat answered 40164. */
+export function testLegs(t: PublishTestResult): {
+  relay: boolean;
+  wechat: boolean | null;
+  code: string | null;
+  ip: string | null;
+} {
+  const e = t.error;
+  return {
+    relay: t.relay_ok,
+    wechat: t.wechat_ok,
+    code: e === null ? null : e.wx_errcode === null ? e.code : String(e.wx_errcode),
+    ip: e?.code === 'wechat_ip_not_whitelisted' ? e.ip : null,
+  };
 }
+
+// ── errors ───────────────────────────────────────────────────────────
 
 /** Who can fix it: you (here), wait (try later), or the 公眾號 back office. */
 export type ErrorOwner = 'you' | 'wait' | 'backstage';
@@ -197,10 +358,7 @@ export type ErrorActionId =
   | 'addedRetry'
   | 'openPermissions'
   | 'tomorrow'
-  | 'retryImage'
-  | 'skipImage'
-  | 'revealImage'
-  | 'adjustCrop'
+  | 'acceptQuality'
   | 'changeCover'
   | 'cancelSend'
   | 'retryNow'
@@ -215,86 +373,98 @@ export interface ErrorSpec {
   actions: readonly ErrorActionId[];
 }
 
-/** Each error: who fixes it, what it says, and what to do next (原型 v17 錯誤畫板). */
-export const ERROR_SPECS: Readonly<Record<DraftErrorCode, ErrorSpec>> = {
-  relay_not_deployed: {
-    owner: 'you',
-    title: 'draft.errNotDeployed',
-    body: 'draft.errNotDeployedBody',
-    actions: ['redeploy', 'settings'],
-  },
-  relay_outdated: {
-    owner: 'you',
-    title: 'draft.errOutdated',
-    body: 'draft.errOutdatedBody',
-    actions: ['redeploy', 'createNew'],
-  },
-  relay_token: {
-    owner: 'you',
-    title: 'draft.errRelayToken',
-    body: 'draft.errRelayTokenBody',
-    actions: ['rotateToken', 'settings'],
-  },
-  relay_timeout: {
-    owner: 'wait',
-    title: 'draft.errTimeout',
-    body: 'draft.errTimeoutBody',
-    actions: ['retry', 'useCopy'],
-  },
-  app_secret: {
-    owner: 'you',
-    title: 'draft.errSecret',
-    body: 'draft.errSecretBody',
-    actions: ['rotateSecret', 'retest'],
-  },
-  ip_whitelist: {
-    owner: 'backstage',
-    title: 'draft.errIp',
-    body: 'draft.errIpBody',
-    actions: ['copyIp', 'openBackstage', 'addedRetry'],
-  },
-  no_permission: {
-    owner: 'backstage',
-    title: 'draft.errPermission',
-    body: 'draft.errPermissionBody',
-    actions: ['openPermissions', 'useCopy'],
-  },
-  quota: {
-    owner: 'wait',
-    title: 'draft.errQuota',
-    body: 'draft.errQuotaBody',
-    actions: ['useCopy', 'tomorrow'],
-  },
-  image_unsupported: {
-    owner: 'you',
-    title: 'draft.errImage',
-    body: 'draft.errImageBody',
-    actions: ['retryImage', 'skipImage', 'revealImage'],
-  },
-  cover_ratio: {
-    owner: 'you',
-    title: 'draft.errCoverRatio',
-    body: 'draft.errCoverRatioBody',
-    actions: ['adjustCrop', 'changeCover'],
-  },
-  network: {
-    owner: 'wait',
-    title: 'draft.errNetwork',
-    body: 'draft.errNetworkBody',
-    actions: ['cancelSend', 'retryNow'],
-  },
-  partial_images: {
-    owner: 'you',
-    title: 'draft.errPartial',
-    body: 'draft.errPartialBody',
-    actions: ['retryFailed', 'skipFailed', 'cancelSend'],
-  },
-  draft_missing: {
-    owner: 'wait',
-    title: 'draft.errDraftMissing',
-    body: 'draft.errDraftMissingBody',
-    actions: ['createNew', 'openBackstage'],
-  },
+const spec = (
+  owner: ErrorOwner,
+  title: MessageKey,
+  body: MessageKey,
+  actions: readonly ErrorActionId[],
+): ErrorSpec => ({ owner, title, body, actions });
+
+/**
+ * Each error: who fixes it, what it says, and what to do next (原型 v17 錯誤
+ * 畫板 and the deploy failures). The Cloudflare ones show in 設定 too.
+ */
+export const ERROR_SPECS: Readonly<Record<PublishErrorCode, ErrorSpec>> = {
+  cloudflare_token_invalid: spec('you', 'draft.failInvalid', 'draft.failInvalidBody', ['settings']),
+  cloudflare_permission: spec('you', 'draft.failForbidden', 'draft.failForbiddenBody', [
+    'settings',
+  ]),
+  cloudflare_account_choice: spec('you', 'draft.accountChoice', 'draft.s1Check', ['settings']),
+  cloudflare_no_subdomain: spec('you', 'draft.failNoSubdomain', 'draft.failNoSubdomainBody', [
+    'settings',
+  ]),
+  cloudflare_unreachable: spec('wait', 'draft.failUnreachable', 'draft.failUnreachableBody', [
+    'retry',
+  ]),
+  cloudflare_error: spec('wait', 'draft.failCloudflare', 'draft.failCloudflareBody', ['retry']),
+  relay_name_taken: spec('you', 'draft.failExists', 'draft.failExistsBody', ['settings']),
+  relay_not_deployed: spec('you', 'draft.errNotDeployed', 'draft.errNotDeployedBody', [
+    'redeploy',
+    'settings',
+  ]),
+  relay_outdated: spec('you', 'draft.errOutdated', 'draft.errOutdatedBody', [
+    'redeploy',
+    'createNew',
+  ]),
+  relay_token_invalid: spec('you', 'draft.errRelayToken', 'draft.errRelayTokenBody', [
+    'rotateToken',
+    'settings',
+  ]),
+  relay_unreachable: spec('wait', 'draft.errTimeout', 'draft.errTimeoutBody', ['retry', 'useCopy']),
+  network_unavailable: spec('wait', 'draft.errNetwork', 'draft.errNetworkBody', [
+    'retryNow',
+    'cancelSend',
+  ]),
+  wechat_credentials_invalid: spec('you', 'draft.errSecret', 'draft.errSecretBody', [
+    'rotateSecret',
+    'retest',
+  ]),
+  wechat_ip_not_whitelisted: spec('backstage', 'draft.errIp', 'draft.errIpBody', [
+    'copyIp',
+    'openBackstage',
+    'addedRetry',
+  ]),
+  wechat_api_unauthorized: spec('backstage', 'draft.errPermission', 'draft.errPermissionBody', [
+    'openPermissions',
+    'useCopy',
+  ]),
+  wechat_quota_exceeded: spec('wait', 'draft.errQuota', 'draft.errQuotaBody', [
+    'useCopy',
+    'tomorrow',
+  ]),
+  wechat_image_rejected: spec('you', 'draft.errImage', 'draft.errImageBody', [
+    'retryFailed',
+    'skipFailed',
+    'cancelSend',
+  ]),
+  wechat_cover_rejected: spec('you', 'draft.errCoverRejected', 'draft.errCoverRejectedBody', [
+    'changeCover',
+  ]),
+  wechat_draft_missing: spec('wait', 'draft.errDraftMissing', 'draft.errDraftMissingBody', [
+    'createNew',
+    'openBackstage',
+  ]),
+  wechat_error: spec('wait', 'draft.errWechat', 'draft.errWechatBody', ['retry', 'useCopy']),
+  image_missing: spec('you', 'draft.errImageMissing', 'draft.errImageMissingBody', [
+    'skipFailed',
+    'cancelSend',
+  ]),
+  image_unsupported: spec('you', 'draft.errImage', 'draft.errImageBody', [
+    'skipFailed',
+    'cancelSend',
+  ]),
+  image_quality_too_low: spec('you', 'draft.errQuality', 'draft.errQualityBody', [
+    'acceptQuality',
+    'skipFailed',
+    'cancelSend',
+  ]),
+  figure_missing: spec('you', 'draft.errFigure', 'draft.errFigureBody', ['retry']),
+  cover_missing: spec('you', 'draft.noCoverTitle', 'draft.noCoverBody', ['changeCover']),
+  images_partial_failed: spec('you', 'draft.errPartial', 'draft.errPartialBody', [
+    'retryFailed',
+    'skipFailed',
+    'cancelSend',
+  ]),
 };
 
 // ── the 排版 row ─────────────────────────────────────────────────────

@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { Dialog } from '../Dialog.js';
 import { formatWhen, t } from '../i18n.js';
 import { Icon } from '../Icon.js';
-import type { DraftFields, LastDraft, PublishAccount, SendAction } from './draft-model.js';
+import type { PublishAccount } from '@qiu-creator/contracts';
+import type { DraftFields, LastDraft, SendAction } from './draft-model.js';
 
 /**
  * 送出前 (QC-137, 原型 v17 DraftConfirm): every send opens this sheet first.
@@ -71,7 +72,7 @@ export function DraftIntro({
       <ul className="dr-route">
         <li>
           <Icon name="server" size={14} />
-          <span>{t('draft.firstRelay', { url: account.relay.url })}</span>
+          <span>{t('draft.firstRelay', { url: account.relay?.url_masked ?? '' })}</span>
         </li>
         <li>
           <Icon name="send" size={14} />
@@ -110,6 +111,8 @@ export interface DraftConfirmProps {
   pictures: number;
   lastDraft: LastDraft | null;
   currentRevision: number;
+  /** r14 for a revision id; null when unknown. */
+  revisionNumberOf: (revisionId: string) => number | null;
   onSetCover: (assetId: string) => void;
   onGoPublish: () => void;
   onCancel: () => void;
@@ -121,6 +124,7 @@ export function DraftConfirm(props: DraftConfirmProps) {
   const [f, setF] = useState<DraftFields>(initial);
   const [action, setAction] = useState<SendAction>(lastDraft === null ? 'create' : 'update');
   const [picking, setPicking] = useState(false);
+  const [portrait, setPortrait] = useState(false);
   const cover = props.initial.coverAssetId;
   const blocked = cover === null;
   const set = <K extends keyof DraftFields>(k: K, v: DraftFields[K]) => {
@@ -186,6 +190,7 @@ export function DraftConfirm(props: DraftConfirmProps) {
         <div className="dr-form__v dr-field">
           <input
             id="dr-title"
+            maxLength={64}
             className="input"
             value={f.title}
             data-autofocus
@@ -201,6 +206,7 @@ export function DraftConfirm(props: DraftConfirmProps) {
         <div className="dr-form__v">
           <input
             id="dr-author"
+            maxLength={16}
             className="input"
             value={f.author}
             placeholder={t('draft.optional')}
@@ -215,6 +221,7 @@ export function DraftConfirm(props: DraftConfirmProps) {
         <div className="dr-form__v dr-field">
           <textarea
             id="dr-digest"
+            maxLength={120}
             className="input"
             rows={2}
             value={f.digest}
@@ -254,7 +261,16 @@ export function DraftConfirm(props: DraftConfirmProps) {
           ) : (
             <div className="dr-cover">
               {props.coverUrl !== null && (
-                <img className="dr-cover__wide" src={props.coverUrl} alt="" />
+                <img
+                  className="dr-cover__wide"
+                  src={props.coverUrl}
+                  alt=""
+                  onLoad={(e) => {
+                    // A portrait cover does not fit 2.35:1 (the service does not check it).
+                    const img = e.currentTarget;
+                    setPortrait(img.naturalHeight > img.naturalWidth);
+                  }}
+                />
               )}
               {props.coverUrl !== null && (
                 <img className="dr-cover__square" src={props.coverUrl} alt="" />
@@ -272,6 +288,12 @@ export function DraftConfirm(props: DraftConfirmProps) {
                   {t('draft.changeCover')}
                 </button>
               </div>
+              {portrait && (
+                <p className="dr-cover__warn" role="status">
+                  <Icon name="alert" size={12} />
+                  {t('draft.errCoverRatioBody')}
+                </p>
+              )}
               {picking && coverPicker}
             </div>
           )}
@@ -318,6 +340,7 @@ export function DraftConfirm(props: DraftConfirmProps) {
         <div className="dr-form__v">
           <input
             id="dr-source"
+            maxLength={1024}
             className="input"
             value={f.sourceUrl}
             placeholder={t('draft.optional')}
@@ -333,7 +356,7 @@ export function DraftConfirm(props: DraftConfirmProps) {
               <p className="dr-p dr-p--muted">
                 {t('draft.sentBeforeNote', {
                   when: formatWhen(lastDraft.at),
-                  rev: String(lastDraft.revision),
+                  rev: String(props.revisionNumberOf(lastDraft.revisionId) ?? '?'),
                   now: String(props.currentRevision),
                 })}
               </p>

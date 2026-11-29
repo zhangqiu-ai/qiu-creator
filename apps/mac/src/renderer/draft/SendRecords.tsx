@@ -3,7 +3,7 @@ import { Dialog } from '../Dialog.js';
 import { formatDateTime, formatWhen, t } from '../i18n.js';
 import { Icon } from '../Icon.js';
 import { ERROR_SPECS, type SendRecord } from './draft-model.js';
-import { draftStore } from './draft-store.js';
+import { useDraftStore } from './context.js';
 import './draft.css';
 
 /**
@@ -16,14 +16,18 @@ import './draft.css';
 
 /** This work's sends, newest first; reloaded when one ends. */
 export function useSendRecords(workId: string): readonly SendRecord[] {
-  const store = draftStore();
+  const store = useDraftStore();
   const [records, setRecords] = useState<readonly SendRecord[]>([]);
   useEffect(() => {
+    if (store === null) return;
     let alive = true;
     const load = () => {
-      void store.gateway.records(workId).then((r) => {
-        if (alive) setRecords(r);
-      });
+      store
+        .records(workId)
+        .then((r) => {
+          if (alive) setRecords(r);
+        })
+        .catch(() => undefined);
     };
     load();
     const off = store.onFinished((task) => {
@@ -55,7 +59,16 @@ export function sendResult(r: SendRecord): string {
 }
 
 /** One send on the timeline. */
-export function SendItem({ record, onOpen }: { record: SendRecord; onOpen: () => void }) {
+export function SendItem({
+  record,
+  revisionNumberOf,
+  onOpen,
+}: {
+  record: SendRecord;
+  revisionNumberOf: (revisionId: string) => number | null;
+  onOpen: () => void;
+}) {
+  const rev = String(revisionNumberOf(record.revisionId) ?? '?');
   return (
     <button
       type="button"
@@ -76,14 +89,14 @@ export function SendItem({ record, onOpen }: { record: SendRecord; onOpen: () =>
             ? t('draft.recordMeta', {
                 when: formatWhen(record.at),
                 account: record.account,
-                rev: String(record.revision),
+                rev,
                 theme: themeName(record.theme),
                 count: String(record.images),
               })
             : t('draft.recordMetaFailed', {
                 when: formatWhen(record.at),
                 account: record.account,
-                rev: String(record.revision),
+                rev,
               })}
         </span>
       </span>
@@ -95,14 +108,18 @@ export function SendItem({ record, onOpen }: { record: SendRecord; onOpen: () =>
 export function SendRecordDialog({
   record,
   currentRevision,
+  revisionNumberOf,
   onClose,
   onViewRevision,
 }: {
   record: SendRecord;
   currentRevision: number | null;
+  revisionNumberOf: (revisionId: string) => number | null;
   onClose: () => void;
-  onViewRevision: (revision: number) => void;
+  onViewRevision: (revisionId: string) => void;
 }) {
+  const revN = revisionNumberOf(record.revisionId);
+  const rev = String(revN ?? '?');
   return (
     <Dialog
       title={t('draft.recordTitle', { when: formatDateTime(new Date(record.at)) })}
@@ -114,11 +131,11 @@ export function SendRecordDialog({
             type="button"
             className="btn"
             onClick={() => {
-              onViewRevision(record.revision);
+              onViewRevision(record.revisionId);
             }}
           >
             <Icon name="history" size={13} />
-            {t('draft.viewRevision', { rev: String(record.revision) })}
+            {t('draft.viewRevision', { rev })}
           </button>
           {record.ok && (
             <button
@@ -145,7 +162,7 @@ export function SendRecordDialog({
         <dt>{t('draft.rRevision')}</dt>
         <dd>
           {t('draft.rRevisionValue', {
-            rev: String(record.revision),
+            rev,
             theme: themeName(record.theme),
           })}
         </dd>
@@ -175,9 +192,9 @@ export function SendRecordDialog({
           </>
         )}
       </dl>
-      {record.ok && currentRevision !== null && currentRevision > record.revision && (
+      {record.ok && currentRevision !== null && revN !== null && currentRevision > revN && (
         <p className="dr-p dr-p--muted">
-          {t('draft.rModified', { now: String(currentRevision), rev: String(record.revision) })}
+          {t('draft.rModified', { now: String(currentRevision), rev })}
         </p>
       )}
     </Dialog>

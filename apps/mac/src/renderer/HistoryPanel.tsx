@@ -207,6 +207,7 @@ export function HistoryPanel({
             <li key={`send-${item.record.id}`}>
               <SendItem
                 record={item.record}
+                revisionNumberOf={(id) => numbers.get(id) ?? null}
                 onOpen={() => {
                   setRecord(item.record);
                 }}
@@ -224,13 +225,11 @@ export function HistoryPanel({
           onClose={() => {
             setRecord(null);
           }}
-          onViewRevision={(n) => {
-            const id = [...numbers.entries()].find(([, v]) => v === n)?.[0];
+          revisionNumberOf={(id) => numbers.get(id) ?? null}
+          onViewRevision={(id) => {
             setRecord(null);
-            if (id !== undefined) {
-              setFilter('all');
-              setSelected(id);
-            }
+            setFilter('all');
+            setSelected(id);
           }}
         />
       )}

@@ -2,7 +2,12 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { AssetRecordSchema, MountSchema, WorkSchema } from '@qiu-creator/contracts';
+import {
+  AssetRecordSchema,
+  MountSchema,
+  WorkSchema,
+  type ChangeEvent,
+} from '@qiu-creator/contracts';
 import {
   app,
   BrowserWindow,
@@ -65,6 +70,7 @@ import { permissionAllowed } from './permissions.js';
 import { performProxyRequest } from './proxy.js';
 import { readEventStream } from './sse.js';
 import { UploadManager, type UploadConnection } from './uploads.js';
+import { endedPublication, publicationNote, readPublication } from './publication-notify.js';
 import {
   exportPictures,
   freeName,
@@ -132,6 +138,7 @@ const relay = new EventRelay({
   },
   onEvent: (event) => {
     broadcast(IPC.event, event);
+    notifyPublication(event);
   },
   onStatus: (status) => {
     broadcast(IPC.eventStatus, status);
@@ -416,25 +423,32 @@ function registerIpc(): void {
     await clipboard.writeText(text);
   });
   registerWechatCopy(handle);
-  handle(IPC.notify, (note) => {
-    if (
-      typeof note !== 'object' ||
-      note === null ||
-      !('title' in note) ||
-      !('body' in note) ||
-      typeof note.title !== 'string' ||
-      typeof note.body !== 'string'
-    )
-      throw new Error('invalid notification');
-    const e2e = wechatE2e();
-    if (e2e !== null) {
-      e2e.notifications.push({ title: note.title, body: note.body });
-      return;
-    }
-    // Only when the person is elsewhere: in front, the result is already on screen.
-    if (BrowserWindow.getFocusedWindow() !== null || !Notification.isSupported()) return;
-    new Notification({ title: note.title.slice(0, 200), body: note.body.slice(0, 500) }).show();
-  });
+}
+
+/**
+ * A send to Drafts ended (QC-137): a system notification when no App window is
+ * in front (the result is already on screen otherwise). In e2e it is recorded.
+ */
+function notifyPublication(event: ChangeEvent): void {
+  const id = endedPublication(event);
+  const conn = connection();
+  if (id === null || conn === null) return;
+  const e2e = wechatE2e();
+  if (e2e === null && (BrowserWindow.getFocusedWindow() !== null || !Notification.isSupported()))
+    return;
+  void readPublication(conn, id)
+    .then((p) => {
+      const note = p === null ? null : publicationNote(p);
+      if (note === null) return;
+      const title = language().t(note.key);
+      const body = language().t('draft.notifyBody', { title: note.title, account: note.account });
+      if (e2e !== null) {
+        e2e.notifications.push({ title, body });
+        return;
+      }
+      new Notification({ title: title.slice(0, 200), body: body.slice(0, 500) }).show();
+    })
+    .catch(() => undefined);
 }
 
 /**

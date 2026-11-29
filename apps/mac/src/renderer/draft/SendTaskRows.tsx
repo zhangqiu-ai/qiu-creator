@@ -3,7 +3,8 @@ import { t } from '../i18n.js';
 import { Icon } from '../Icon.js';
 import { progressStyle } from '../motion.js';
 import { isActive, taskCounts } from './draft-model.js';
-import { useLiveSends } from './draft-store.js';
+import { useDraftStore } from './context.js';
+import { useRecentSends } from './draft-store.js';
 
 /**
  * Sends to Drafts in 匯入任務 (QC-137, 原型 v17 進度): they are long tasks
@@ -11,7 +12,7 @@ import { useLiveSends } from './draft-store.js';
  * is still found here with its real count.
  */
 export function SendTaskRows() {
-  const sends = useLiveSends();
+  const sends = useRecentSends(useDraftStore()).slice(0, 10);
   if (sends.length === 0) return null;
   return (
     <ul className="trows trows--sends" aria-label={t('draft.sendToDraft')}>

@@ -73,6 +73,15 @@ function useImages(markdown: string, lookup: ImageLookup | undefined) {
   return found;
 }
 
+export interface DrawnFigurePng {
+  kind: 'math' | 'math-inline' | 'diagram';
+  source: string;
+  png: Uint8Array;
+  /** CSS pixels (the PNG is twice that). */
+  width: number;
+  height: number;
+}
+
 export interface WechatArticle {
   theme: WechatThemeId;
   setTheme: (theme: WechatThemeId) => void;
@@ -86,6 +95,11 @@ export interface WechatArticle {
   picture: (upload: WechatUpload) => Promise<WechatPicture | null>;
   /** A small picture for the list row (preview URL), or null. */
   thumb: (upload: WechatUpload) => string | null;
+  /**
+   * 傳到草稿箱 (QC-137): every formula and diagram of the article drawn as PNG,
+   * for the service to put in (it cannot draw them). Rejects when one cannot be drawn.
+   */
+  figures: () => Promise<DrawnFigurePng[]>;
 }
 
 export function useWechatArticle(opts: {
@@ -204,5 +218,27 @@ export function useWechatArticle(opts: {
     [images, figures, drawn],
   );
 
-  return { theme, setTheme, preview, missing, clipboard, picture, thumb };
+  const allFigures = useCallback(async (): Promise<DrawnFigurePng[]> => {
+    const out: DrawnFigurePng[] = [];
+    const seen = new Set<string>();
+    for (const u of preview.uploads) {
+      if (u.kind === 'image') continue;
+      const kind = u.kind === 'diagram' ? 'diagram' : u.inline ? 'math-inline' : 'math';
+      const key = `${kind}\u0000${u.source}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const state = await figures.ready(kind, u.source);
+      if (state.status !== 'ready') throw new Error(state.reason);
+      out.push({
+        kind,
+        source: u.source,
+        png: await figurePng(state.figure),
+        width: state.figure.width,
+        height: state.figure.height,
+      });
+    }
+    return out;
+  }, [preview, figures]);
+
+  return { theme, setTheme, preview, missing, clipboard, picture, thumb, figures: allFigures };
 }

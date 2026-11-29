@@ -6,6 +6,10 @@ import { test as base, type ElectronApplication, type Page } from '@playwright/t
 import { FakeAiServer } from '../../services/mac-server/test/fake-ai.js';
 import { FakeGeminiVideo } from '../../services/mac-server/test/fake-gemini-video.js';
 import {
+  createPublishingFakes,
+  type PublishingFakes,
+} from '../../services/mac-server/test/fake-publishing.js';
+import {
   makeTempHome,
   startTestServer,
   TEST_TOKEN,
@@ -33,6 +37,11 @@ interface Desktop {
   /** Local stand-in for Gemini video understanding (QC-046). */
   geminiVideo: FakeGeminiVideo;
   systemTrash: FakeSystemTrash;
+  /**
+   * QC-137: fake Cloudflare and 公眾號 APIs behind the real relay Worker code;
+   * specs set the case (40164, a failing picture, a Worker of the same name…).
+   */
+  publishing: PublishingFakes;
   /**
    * Quit the app and start it again on the same profile and service (QC-047:
    * tabs restored on the next launch). `page` and `app` above stay the first
@@ -68,8 +77,15 @@ export const test = base.extend<{ desktop: Desktop }>({
       const geminiVideo = new FakeGeminiVideo();
       resources.defer(() => geminiVideo.stop());
       await geminiVideo.start();
+      // QC-137: never Cloudflare or WeChat; the router answers for both (other URLs pass through).
+      const publishing = createPublishingFakes();
+      publishing.install();
+      resources.defer(() => {
+        publishing.uninstall();
+      });
       // Reuse the service test harness for MemorySecretStore and loopback ports.
       const backend = await startTestServer({
+        publishing: publishing.options,
         home,
         ai: {
           baseUrls: { ...upstream.baseUrls(), gemini: geminiVideo.baseUrl() },
@@ -144,6 +160,7 @@ export const test = base.extend<{ desktop: Desktop }>({
         upstream,
         geminiVideo,
         systemTrash,
+        publishing,
         relaunch,
       });
     } finally {

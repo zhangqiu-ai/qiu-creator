@@ -1,250 +1,413 @@
 import { catalog } from '@qiu-creator/i18n';
-import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_SCENARIO,
-  FakeDraftGateway,
-  type FakeScenario,
-} from '../src/renderer/draft/draft-fake.js';
-import type { SendInput } from '../src/renderer/draft/draft-gateway.js';
+  PUBLISH_ERROR_CODES,
+  type ChangeEvent,
+  type Publication,
+  type PublishAccount,
+} from '@qiu-creator/contracts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  DRAFT_ERROR_CODES,
+  APP_ID,
+  APP_SECRET,
+  CF_TOKEN,
+  createPublishingFakes,
+  type PublishingFakes,
+} from '../../../services/mac-server/test/fake-publishing.js';
+import { pngBytes } from '../../../services/mac-server/test/fixtures.js';
+import { startTestServer, type TestServer } from '../../../services/mac-server/test/helpers.js';
+import { endedPublication, publicationNote } from '../src/main/publication-notify.js';
+import {
   ERROR_SPECS,
+  canSend,
   isActive,
-  modifiedSince,
   primaryAction,
-  relayOutdated,
+  recordOf,
+  stateOf,
+  summaryOf,
   taskCounts,
-  type SendTask,
+  taskOf,
+  testLegs,
 } from '../src/renderer/draft/draft-model.js';
 import { DraftStore } from '../src/renderer/draft/draft-store.js';
 
-/** QC-137 傳到草稿箱: the rules the screens follow, and a send through the store. */
+/** QC-137 傳到草稿箱: how the screens read the service, and a send through the store. */
 
-const input: SendInput = {
-  workId: 'w1',
-  title: '一人写作的周末流程',
-  revision: 14,
-  theme: 'sujian',
-  action: 'create',
-  fields: {
-    title: '一人写作的周末流程',
-    author: '',
-    digest: '',
-    coverAssetId: 'a1',
-    comments: true,
-    fansOnlyComments: false,
-    sourceUrl: '',
-  },
-  html: '<section></section>',
-  pictures: [
-    { n: 1, label: 'desk.jpg', kind: 'image' },
-    { n: 2, label: '公式 1', kind: 'math' },
-    { n: 3, label: 'sunday.jpg', kind: 'image' },
-  ],
-};
+const AT = '2026-11-29T06:20:00.000Z';
 
-function setup(s: Partial<FakeScenario> = {}) {
-  const gateway = new FakeDraftGateway({ ...DEFAULT_SCENARIO, connected: true, stepMs: 1, ...s });
-  const store = new DraftStore(gateway);
-  const off = store.subscribe(() => undefined);
-  return { gateway, store, off };
-}
-
-/** Waits until the work's task matches. */
-async function until(store: DraftStore, ok: (t: SendTask) => boolean): Promise<SendTask> {
-  for (let i = 0; i < 400; i += 1) {
-    const t = store.snapshot.tasks.get('w1');
-    if (t !== undefined && ok(t)) return t;
-    await new Promise((r) => setTimeout(r, 2));
-  }
-  throw new Error('timed out');
-}
-
-describe('rules', () => {
-  it('複製 leads until an account is connected; then 傳到草稿箱', () => {
-    expect(primaryAction({ status: 'loading' })).toBe('copy');
-    expect(primaryAction({ status: 'none' })).toBe('copy');
-    const g = new FakeDraftGateway({ ...DEFAULT_SCENARIO, connected: true });
-    return g.state().then((s) => {
-      expect(primaryAction(s)).toBe('draft');
-    });
-  });
-
-  it('a relay behind the App is outdated (dotted versions)', () => {
-    const relay = (version: string, requiredVersion: string) => ({
-      relay: { workerName: '', url: '', deployedAt: '', version, requiredVersion },
-    });
-    expect(relayOutdated(relay('1.2.0', '1.3.0'))).toBe(true);
-    expect(relayOutdated(relay('1.3.0', '1.3.0'))).toBe(false);
-    expect(relayOutdated(relay('1.10.0', '1.9.3'))).toBe(false);
-    expect(relayOutdated(relay('1.3', '1.3.1'))).toBe(true);
-  });
-
-  it('「已修改，未重傳」 when the work changed since its draft', () => {
-    const summary = {
-      count: 2,
-      last: { at: '2026-11-29T06:20:00Z', ok: true, code: null },
-      lastDraft: {
-        at: '2026-11-29T06:20:00Z',
-        revision: 14,
-        action: 'update' as const,
-        mediaTail: 'Xk2Q',
+function publication(change: Partial<Publication> = {}): Publication {
+  return {
+    id: 'p1',
+    work_id: 'w1',
+    account_id: 'a1',
+    account_name: '我的账号',
+    work_revision_id: 'r14',
+    theme: 'sujian',
+    action: 'create',
+    target_media_id: null,
+    fields: {
+      title: '一人写作的周末流程',
+      author: '',
+      digest: '',
+      content_source_url: '',
+      need_open_comment: true,
+      only_fans_can_comment: false,
+    },
+    status: 'running',
+    step: 'images',
+    images: [
+      {
+        n: 1,
+        kind: 'image',
+        label: 'desk.jpg',
+        status: 'uploaded',
+        compressed: true,
+        original_bytes: 3_100_000,
+        sent_bytes: 900_000,
+        error: null,
       },
-      running: null,
-      modified: true,
-    };
-    expect(modifiedSince(summary, 16)).toBe(true);
-    expect(modifiedSince(summary, 14)).toBe(false);
-    expect(modifiedSince(null, 3)).toBe(false);
+      {
+        n: 2,
+        kind: 'math',
+        label: '公式 1',
+        status: 'reused',
+        compressed: false,
+        original_bytes: null,
+        sent_bytes: null,
+        error: null,
+      },
+      {
+        n: 3,
+        kind: 'image',
+        label: 'sunday.jpg',
+        status: 'pending',
+        compressed: false,
+        original_bytes: null,
+        sent_bytes: null,
+        error: null,
+      },
+    ],
+    images_reused: 1,
+    needs: null,
+    error: null,
+    media_id: null,
+    relay_version: '0.1.0+abc',
+    created_at: AT,
+    updated_at: AT,
+    finished_at: null,
+    ...change,
+  };
+}
+
+describe('reading the service', () => {
+  it('a running send: steps before are done, the next picture is uploading, real counts', () => {
+    const task = taskOf(publication());
+    expect(task.state).toBe('running');
+    expect(task.steps).toEqual({
+      layout: 'done',
+      images: 'running',
+      cover: 'waiting',
+      draft: 'waiting',
+    });
+    expect(task.images.map((i) => i.status)).toEqual(['done', 'reused', 'uploading']);
+    expect(task.images[0]?.compressed).toEqual({ from: 3_100_000, to: 900_000 });
+    expect(taskCounts(task)).toEqual({ done: 2, total: 3 });
+    expect(isActive(task)).toBe(true);
   });
 
-  it('every error says who can fix it, what happened and what to do, in all three languages', () => {
-    const area = catalog.draft;
-    for (const code of DRAFT_ERROR_CODES) {
+  it('pictures that failed pause it before the draft, with the failed one named', () => {
+    const wx = {
+      code: 'wechat_image_rejected' as const,
+      segment: 'relay_wechat' as const,
+      wx_errcode: 40005,
+      wx_errmsg: null,
+      ip: null,
+      at: AT,
+    };
+    const task = taskOf(
+      publication({
+        status: 'needs_action',
+        needs: 'images_failed',
+        images: publication().images.map((i) =>
+          i.n === 3 ? { ...i, status: 'failed', error: wx } : i,
+        ),
+      }),
+    );
+    expect(task.state).toBe('paused');
+    expect(task.steps.images).toBe('failed');
+    expect(task.steps.draft).toBe('waiting');
+    expect(task.error).toMatchObject({
+      code: 'images_partial_failed',
+      image: { n: 3, label: 'sunday.jpg' },
+    });
+    expect(task.error?.detail).toBe('errcode 40005 · 1/3');
+  });
+
+  it('a picture that would lose too much quality asks, naming it', () => {
+    const q = {
+      code: 'image_quality_too_low' as const,
+      segment: 'mac' as const,
+      wx_errcode: null,
+      wx_errmsg: null,
+      ip: null,
+      at: AT,
+    };
+    const task = taskOf(
+      publication({
+        status: 'needs_action',
+        needs: 'image_quality',
+        images: publication().images.map((i) => (i.n === 3 ? { ...i, error: q } : i)),
+      }),
+    );
+    expect(task.error).toMatchObject({
+      code: 'image_quality_too_low',
+      image: { label: 'sunday.jpg' },
+    });
+    expect(ERROR_SPECS.image_quality_too_low.actions[0]).toBe('acceptQuality');
+  });
+
+  it('ends: done, 原草稿不在 (not a failure), and 40164 with the egress IP', () => {
+    const done = taskOf(
+      publication({ status: 'succeeded', step: 'draft', media_id: 'MEDIA_Xk2Q', finished_at: AT }),
+    );
+    expect(done.state).toBe('done');
+    expect(done.steps).toEqual({ layout: 'done', images: 'done', cover: 'done', draft: 'done' });
+    expect(done.mediaTail).toBe('Xk2Q');
+    const gone = taskOf(
+      publication({
+        status: 'failed',
+        step: 'draft',
+        action: 'update',
+        error: {
+          code: 'wechat_draft_missing',
+          segment: 'relay_wechat',
+          wx_errcode: 40007,
+          wx_errmsg: null,
+          ip: null,
+          at: AT,
+        },
+      }),
+    );
+    expect(gone.state).toBe('draft_missing');
+    const ip = taskOf(
+      publication({
+        status: 'failed',
+        error: {
+          code: 'wechat_ip_not_whitelisted',
+          segment: 'relay_wechat',
+          wx_errcode: 40164,
+          wx_errmsg: 'x',
+          ip: '203.0.113.24',
+          at: AT,
+        },
+      }),
+    );
+    expect(ip.error).toMatchObject({
+      ip: '203.0.113.24',
+      detail: 'errcode 40164 · wechat_ip_not_whitelisted',
+    });
+    expect(
+      testLegs({
+        at: AT,
+        relay_ok: true,
+        wechat_ok: false,
+        error: {
+          code: 'wechat_ip_not_whitelisted',
+          segment: 'relay_wechat',
+          wx_errcode: 40164,
+          wx_errmsg: null,
+          ip: '203.0.113.24',
+          at: AT,
+        },
+      }),
+    ).toEqual({
+      relay: true,
+      wechat: false,
+      code: '40164',
+      ip: '203.0.113.24',
+    });
+  });
+
+  it('summaries: the last good send, the draft to update, 「已修改，未重傳」; records for 歷史', () => {
+    const last = publication({
+      status: 'succeeded',
+      step: 'draft',
+      media_id: 'm_Xk2Q',
+      finished_at: AT,
+    });
+    const s = summaryOf(
+      {
+        work_id: 'w1',
+        count: 2,
+        last,
+        drafts: [{ account_id: 'a1', media_id: 'm_Xk2Q', work_revision_id: 'r14', at: AT }],
+        changed_since: true,
+      },
+      'a1',
+    );
+    expect(s).toMatchObject({
+      count: 2,
+      last: { ok: true, code: null },
+      lastDraft: { revisionId: 'r14', mediaTail: 'Xk2Q' },
+      modified: true,
+      running: null,
+    });
+    const running = summaryOf(
+      { work_id: 'w1', count: 0, last: publication(), drafts: [], changed_since: false },
+      'a1',
+    );
+    expect(running.running?.state).toBe('running');
+    expect(running.last).toBeNull();
+    expect(recordOf({ ...last, created_at: '2026-11-29T06:19:42.000Z' })).toMatchObject({
+      ok: true,
+      revisionId: 'r14',
+      durationSec: 18,
+      reused: 1,
+      images: 3,
+    });
+  });
+
+  it('複製 leads until an account is connected; a too old relay cannot send', () => {
+    const relayInfo = { version: '0.1.0+abc', protocol: 1 };
+    expect(primaryAction({ status: 'loading' })).toBe('copy');
+    expect(primaryAction(stateOf({ items: [], connections: [], relay: relayInfo }))).toBe('copy');
+    const account = { id: 'a1', relay: { protocol_ok: false } } as unknown as PublishAccount;
+    const state = stateOf({ items: [account], connections: [], relay: relayInfo });
+    expect(primaryAction(state)).toBe('draft');
+    expect(canSend(state)).toBe(false);
+  });
+
+  it('every error code has a card in all three languages: who fixes it, what happened, what next', () => {
+    for (const code of PUBLISH_ERROR_CODES) {
       const spec = ERROR_SPECS[code];
-      expect(spec.actions.length).toBeGreaterThan(0);
+      expect(spec.actions.length, code).toBeGreaterThan(0);
       for (const lang of ['zh-Hant', 'zh-Hans', 'en'] as const) {
-        const msgs = area[lang] as Readonly<Record<string, unknown>>;
+        const msgs = catalog.draft[lang] as Readonly<Record<string, unknown>>;
         expect(msgs[spec.title.replace('draft.', '')], `${lang} ${code}`).toBeDefined();
         expect(msgs[spec.body.replace('draft.', '')], `${lang} ${code}`).toBeDefined();
       }
     }
-    // 40164 offers the IP and the back office; a relay behind offers 重新部署.
-    expect(ERROR_SPECS.ip_whitelist.actions).toEqual(['copyIp', 'openBackstage', 'addedRetry']);
+    expect(ERROR_SPECS.wechat_ip_not_whitelisted.actions).toEqual([
+      'copyIp',
+      'openBackstage',
+      'addedRetry',
+    ]);
     expect(ERROR_SPECS.relay_outdated.actions[0]).toBe('redeploy');
-    expect(ERROR_SPECS.partial_images.actions).toEqual(['retryFailed', 'skipFailed', 'cancelSend']);
+  });
+
+  it('notifications: only when a send ends, saying how', () => {
+    const event = (status: string): ChangeEvent =>
+      ({
+        seq: 1,
+        entity: 'work',
+        entity_id: 'w1',
+        action: 'publication.changed',
+        data: { publication_id: 'p1', status, step: 'draft' },
+        created_at: AT,
+      }) as unknown as ChangeEvent;
+    expect(endedPublication(event('running'))).toBeNull();
+    expect(endedPublication(event('succeeded'))).toBe('p1');
+    expect(endedPublication(event('needs_action'))).toBe('p1');
+    expect(publicationNote(publication({ status: 'succeeded', action: 'update' }))?.key).toBe(
+      'draft.notifyUpdated',
+    );
+    expect(publicationNote(publication({ status: 'failed' }))?.key).toBe('draft.notifyFailed');
+    expect(publicationNote(publication())).toBeNull();
   });
 });
 
-describe('a send through the store (stand-in service)', () => {
-  it('four steps, real counts, then a record and a summary', async () => {
-    const { store, gateway, off } = setup();
-    await store.send(input);
-    const running = await until(store, (t) => t.steps.images === 'running');
-    expect(isActive(running)).toBe(true);
-    const done = await until(store, (t) => t.state === 'done');
-    expect(done.steps).toEqual({ layout: 'done', images: 'done', cover: 'done', draft: 'done' });
-    expect(taskCounts(done)).toEqual({ done: 3, total: 3 });
-    // The first picture was compressed on this Mac; the file is not changed.
-    expect(done.images[0]?.compressed).toEqual({ from: 3_100_000, to: 900_000 });
-    await new Promise((r) => setTimeout(r, 5));
-    expect(store.snapshot.summaries.get('w1')).toMatchObject({
+describe('a send through the store, against the service with fake Cloudflare and WeChat', () => {
+  let fakes: PublishingFakes;
+  let server: TestServer;
+
+  beforeEach(async () => {
+    fakes = createPublishingFakes();
+    vi.stubGlobal('fetch', fakes.fetch);
+    server = await startTestServer({ publishing: fakes.options });
+  });
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    await server.close();
+  });
+
+  async function setUp() {
+    const c = server.client;
+    const conn = await c.publishing.connect({ api_token: CF_TOKEN });
+    await c.publishing.deploy({ connection_id: conn.id, app_id: APP_ID, app_secret: APP_SECRET });
+    const work = await c.works.create({ title: '京都散步', markdown: '# 京都散步\n\n第一段。\n' });
+    const pic = (
+      await c.assets.upload({ filename: 'p.png', data: await pngBytes(300, 200, '#aa3300') })
+    ).asset.id;
+    const src = (await c.works.attachMedia(work.id, pic)).src;
+    const fresh = await c.works.get(work.id);
+    const updated = await c.works.patch(work.id, {
+      base_revision: fresh.current_revision_id,
+      markdown: `# 京都散步\n\n第一段。\n\n![](${src})\n`,
+    });
+    const cover = (
+      await c.assets.upload({ filename: 'cover.png', data: await pngBytes(900, 383, '#226644') })
+    ).asset.id;
+    const store = new DraftStore(c);
+    await store.refreshState();
+    const state = store.snapshot.publish;
+    if (state.status !== 'connected') throw new Error('not connected');
+    return {
+      store,
+      account: state.account,
+      workId: work.id,
+      revision: updated.current_revision_id,
+      cover,
+    };
+  }
+
+  const request = (account: PublishAccount, revision: string, cover: string) => ({
+    account_id: account.id,
+    base_revision: revision,
+    action: 'create' as const,
+    fields: {
+      title: '京都散步',
+      author: '',
+      digest: '',
+      content_source_url: '',
+      need_open_comment: true,
+      only_fans_can_comment: false,
+    },
+    cover_asset_id: cover,
+    figures: [],
+  });
+
+  it('starts, follows the service to the end, then the summary and the record say so', async () => {
+    const { store, account, workId, revision, cover } = await setUp();
+    const started = await store.send(workId, request(account, revision, cover));
+    expect(isActive(started)).toBe(true);
+    await server.publications.idle();
+    await store.refreshTask(started.id);
+    const done = store.snapshot.tasks.get(workId);
+    expect(done?.state).toBe('done');
+    expect(done?.mediaTail).not.toBeNull();
+    await store.refreshSummaries([workId]);
+    expect(store.snapshot.summaries.get(workId)).toMatchObject({
       count: 1,
       last: { ok: true },
-      running: null,
+      modified: false,
     });
-    const records = await gateway.records('w1');
-    expect(records[0]).toMatchObject({
-      ok: true,
-      revision: 14,
-      theme: 'sujian',
-      images: 3,
-      action: 'create',
-    });
-    off();
+    const records = await store.records(workId);
+    expect(records[0]).toMatchObject({ ok: true, revisionId: revision, action: 'create' });
   });
 
-  it('a picture that fails pauses before the draft; 重試 carries on, 略過 makes it with a placeholder', async () => {
-    for (const choice of ['retry', 'skip'] as const) {
-      const { store, gateway, off } = setup({ sendError: 'partial_images' });
-      await store.send(input);
-      const paused = await until(store, (t) => t.state === 'paused');
-      expect(paused.error?.code).toBe('partial_images');
-      expect(paused.error?.segment).toBe('relay_wechat');
-      expect(paused.steps.draft).toBe('waiting');
-      expect(paused.images.map((i) => i.status)).toEqual(['done', 'done', 'failed']);
-      if (choice === 'retry') await gateway.retryFailed(paused.id);
-      else await gateway.skipFailed(paused.id);
-      const done = await until(store, (t) => t.state === 'done');
-      expect(done.error).toBeNull();
-      off();
-    }
-  });
-
-  it('cancelling stops it; an update whose draft is gone ends as 原草稿不在, not a failure', async () => {
-    const a = setup({ stepMs: 5 });
-    const task = await a.store.send(input);
-    await a.gateway.cancel(task.id);
-    const cancelled = await until(a.store, (t) => t.state === 'cancelled');
-    expect(isActive(cancelled)).toBe(false);
-    a.off();
-
-    const b = setup({ sendError: 'draft_missing' });
-    await b.store.send({ ...input, action: 'update' });
-    const gone = await until(b.store, (t) => t.state === 'draft_missing');
-    expect(gone.error?.code).toBe('draft_missing');
-    b.off();
-  });
-
-  it('errors before the pictures: 40164 carries the egress IP', async () => {
-    const { store, off } = setup({ sendError: 'ip_whitelist' });
-    await store.send(input);
-    const failed = await until(store, (t) => t.state === 'failed');
-    expect(failed.error).toMatchObject({
-      code: 'ip_whitelist',
-      segment: 'relay_wechat',
-      ip: '203.0.113.24',
-    });
-    expect(failed.error?.detail).toBe('errcode 40164');
-    off();
-  });
-});
-
-describe('setup (stand-in service)', () => {
-  it('a Worker of the same name is known before the AppSecret is sent; the choice deploys under a new name', async () => {
-    const g = new FakeDraftGateway({
-      ...DEFAULT_SCENARIO,
-      deployError: 'worker_exists',
-      stepMs: 1,
-    });
-    const v = await g.verifyToken('token');
-    expect(v.workerExists).toBe(true);
-    const steps: string[] = [];
-    const made = await g.deploy(
-      'token',
-      { appId: 'wx1', appSecret: 's', name: '我的账号', onExisting: 'rename' },
-      (p) => {
-        if (p.state === 'done') steps.push(p.step);
-      },
-    );
-    expect(steps).toEqual(['upload', 'secrets', 'route', 'check']);
-    expect(made.relay.workerName).toBe('qiu-creator-gzh-relay-2');
-    // Nothing about the secret comes back.
-    expect(JSON.stringify(made)).not.toContain('"s"');
-  });
-
-  it('a network failure says at which step; retrying needs no secret again', async () => {
-    const g = new FakeDraftGateway({ ...DEFAULT_SCENARIO, deployError: 'network', stepMs: 1 });
-    await expect(
-      g.deploy('token', { appId: 'wx1', appSecret: 's', name: 'n' }, () => undefined),
-    ).rejects.toMatchObject({
-      code: 'network',
-      step: 3,
-    });
-    const made = await g.retryDeploy(() => undefined);
-    expect(made.relay.version).toBe('1.3.0');
-  });
-
-  it('a Token without permission fails before anything changes', async () => {
-    const g = new FakeDraftGateway({
-      ...DEFAULT_SCENARIO,
-      deployError: 'token_forbidden',
-      stepMs: 1,
-    });
-    await expect(g.verifyToken('token')).rejects.toMatchObject({ code: 'token_forbidden' });
-    expect(await g.state()).toEqual({ status: 'none' });
-  });
-
-  it('測試連線: 40164 the first time, with the IP; fine after it was added', async () => {
-    const g = new FakeDraftGateway({
-      ...DEFAULT_SCENARIO,
-      connected: true,
-      ipBlocked: true,
-      stepMs: 1,
-    });
-    const first = await g.test();
-    expect(first.relay).toEqual({ ok: true });
-    expect(first.wechat).toEqual({ ok: false, code: '40164', ip: '203.0.113.24' });
-    expect((await g.test()).wechat).toEqual({ ok: true });
+  it('a picture WeChat refuses pauses it; 略過 makes the draft with a placeholder', async () => {
+    fakes.wx.fail.set('/cgi-bin/media/uploadimg', [40005]);
+    const { store, account, workId, revision, cover } = await setUp();
+    const started = await store.send(workId, request(account, revision, cover));
+    await server.publications.idle();
+    await store.refreshTask(started.id);
+    const paused = store.snapshot.tasks.get(workId);
+    expect(paused?.state).toBe('paused');
+    expect(paused?.error?.code).toBe('images_partial_failed');
+    if (paused === undefined) throw new Error('no task');
+    await store.resolve(paused, 'skip');
+    await server.publications.idle();
+    await store.refreshTask(started.id);
+    expect(store.snapshot.tasks.get(workId)?.state).toBe('done');
+    expect(store.snapshot.tasks.get(workId)?.images[0]?.status).toBe('skipped');
   });
 });

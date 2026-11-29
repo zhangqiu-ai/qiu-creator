@@ -1,3 +1,4 @@
+import type { PublishErrorSegment } from '@qiu-creator/contracts';
 import type { MessageKey } from '@qiu-creator/i18n';
 import { formatDateTime, t } from '../i18n.js';
 import { Icon } from '../Icon.js';
@@ -6,14 +7,14 @@ import {
   type DraftError,
   type ErrorActionId,
   type ErrorOwner,
-  type DraftSegment,
 } from './draft-model.js';
+import './draft.css';
 
 /**
- * One 傳送錯誤 card (QC-137, 原型 v17 錯誤畫板): where it went wrong (Mac →
- * relay, relay → WeChat, or this Mac), who can fix it, why, the next steps
- * (the first is the main one) and the technical details — only codes and the
- * time, never a token or the AppSecret.
+ * One 傳送錯誤 card (QC-137, 原型 v17 錯誤畫板): where it went wrong (this
+ * Mac, Mac → Cloudflare, Mac → relay, relay → WeChat), who can fix it, why,
+ * the next steps (the first is the main one) and the technical details — only
+ * codes and the time, never a token or the AppSecret.
  */
 
 const OWNER: Readonly<Record<ErrorOwner, MessageKey>> = {
@@ -22,10 +23,11 @@ const OWNER: Readonly<Record<ErrorOwner, MessageKey>> = {
   backstage: 'draft.ownerBackstage',
 };
 
-const SEGMENT: Readonly<Record<DraftSegment, MessageKey>> = {
+const SEGMENT: Readonly<Record<PublishErrorSegment, MessageKey>> = {
+  mac: 'draft.segLocal',
+  mac_cloudflare: 'draft.segCloudflare',
   mac_relay: 'draft.segMacRelay',
   relay_wechat: 'draft.segRelayWechat',
-  local: 'draft.segLocal',
 };
 
 const ACTION: Readonly<Record<ErrorActionId, MessageKey>> = {
@@ -42,10 +44,7 @@ const ACTION: Readonly<Record<ErrorActionId, MessageKey>> = {
   addedRetry: 'draft.actAddedRetry',
   openPermissions: 'draft.actOpenPermissions',
   tomorrow: 'draft.actTomorrow',
-  retryImage: 'draft.actRetryImage',
-  skipImage: 'draft.actSkipImage',
-  revealImage: 'draft.actRevealImage',
-  adjustCrop: 'draft.actAdjustCrop',
+  acceptQuality: 'draft.actAcceptQuality',
   changeCover: 'draft.actChangeCover',
   cancelSend: 'draft.actCancelSend',
   retryNow: 'draft.actRetryNow',
@@ -58,6 +57,7 @@ export function DraftErrorCard({
   counts = { failed: 1, ok: 0 },
   hidden = [],
   copied = false,
+  busy = false,
   onAction,
 }: {
   error: DraftError;
@@ -67,6 +67,8 @@ export function DraftErrorCard({
   hidden?: readonly ErrorActionId[];
   /** 複製 IP just ran. */
   copied?: boolean;
+  /** An action is on its way. */
+  busy?: boolean;
   onAction: (action: ErrorActionId) => void;
 }) {
   const spec = ERROR_SPECS[error.code];
@@ -75,6 +77,7 @@ export function DraftErrorCard({
     count: counts.failed,
     ok: String(counts.ok),
     n: String(counts.failed),
+    label: error.image?.label ?? '',
   };
   const actions = spec.actions.filter((a) => !hidden.includes(a));
   return (
@@ -97,6 +100,7 @@ export function DraftErrorCard({
             key={a}
             type="button"
             className={i === 0 ? 'btn btn--small btn--primary' : 'btn btn--small'}
+            disabled={busy}
             onClick={() => {
               onAction(a);
             }}

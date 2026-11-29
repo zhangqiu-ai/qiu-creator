@@ -1,23 +1,29 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { t } from '../i18n.js';
+import { PUBLISH_ERROR_SEGMENT, type CreatePublicationRequest } from '@qiu-creator/contracts';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { errorText, t } from '../i18n.js';
 import { requestSettings } from '../navigation.js';
 import type { WechatArticle } from '../preview/wechat-article.js';
+import { useDraftStore } from './context.js';
 import { DraftConfirm, DraftIntro, draftIntroSeen, type CoverChoice } from './DraftConfirm.js';
 import { DraftArea, DraftButton } from './DraftEntry.js';
-import type { SendInput } from './draft-gateway.js';
 import {
+  canSend,
   primaryAction,
+  type DraftError,
   type DraftFields,
   type ErrorActionId,
   type SendAction,
 } from './draft-model.js';
-import { draftStore, useWorkDraft, usePublishState } from './draft-store.js';
+import { errorCode, usePublishState, useWorkDraft } from './draft-store.js';
 
 /** What the 公眾號 preview gives 傳到草稿箱 about the work and its 公眾號 version. */
 export interface DraftOptions {
   workId: string;
   /** The work's current revision number (r16). */
   revision: number;
+  revisionNumberOf: (revisionId: string) => number | null;
+  /** Saves the editor's draft; resolves with the saved revision id the send is based on. */
+  beforeSend: () => Promise<string>;
   /** The 公眾號 version's title and cover (確認單 edits are written back to it). */
   variant: { title: string; coverAssetId: string | null; coverUrl: string | null };
   /** The article's pictures, to pick a cover from. */
@@ -39,25 +45,55 @@ export interface DraftUi {
 
 const BACKSTAGE = 'https://mp.weixin.qq.com/';
 
-/** The first characters of the article as a summary (the 確認單 lets you change it). */
+/** The first characters of the article as a summary (the 確認單 lets you change it; 120 at most). */
 function digestOf(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();
   const chars = Array.from(flat);
   return chars.length <= 54 ? flat : `${chars.slice(0, 54).join('')}…`;
 }
 
+function base64(bytes: Uint8Array): string {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+export interface SendFailure {
+  card: DraftError | null;
+  text: string;
+}
+
+/** A request the service turned down before starting (409, cover_missing…): a card when it has a code. */
+function requestError(err: unknown): SendFailure {
+  const code = errorCode(err);
+  if (code === null) return { card: null, text: errorText(err) };
+  return {
+    card: {
+      code,
+      segment: PUBLISH_ERROR_SEGMENT[code],
+      at: new Date().toISOString(),
+      ip: null,
+      detail: code,
+      image: null,
+    },
+    text: errorText(err),
+  };
+}
+
 export function useDraftSend(
   options: DraftOptions | undefined,
   ctx: { article: WechatArticle; title: string; startCopy: () => void },
 ): DraftUi | null {
-  const store = draftStore();
+  const store = useDraftStore();
   const publish = usePublishState(store);
-  const { summary, task } = useWorkDraft(options?.workId ?? '', store);
+  const { summary, task } = useWorkDraft(store, options?.workId ?? '');
   const [stage, setStage] = useState<'intro' | 'confirm' | null>(null);
   const [forceCreate, setForceCreate] = useState(false);
   const [cancelAsk, setCancelAsk] = useState(false);
   const [ipCopied, setIpCopied] = useState(false);
-  const lastInput = useRef<SendInput | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<SendFailure | null>(null);
+  const [last, setLast] = useState<{ fields: DraftFields; action: SendAction } | null>(null);
   const themeName = t(`wechatLayout.${ctx.article.theme}` as 'wechatLayout.sujian');
 
   const open = useCallback(() => {
@@ -82,49 +118,63 @@ export function useDraftSend(
     };
   }, [options, open]);
 
-  // A send that ends while the App is not in front: a system notification.
-  useEffect(
-    () =>
-      store.onFinished((done) => {
-        if (options === undefined || done.workId !== options.workId) return;
-        const account = publish.status === 'connected' ? publish.account.name : '';
-        const title =
-          done.state === 'done'
-            ? done.action === 'update'
-              ? t('draft.notifyUpdated')
-              : t('draft.notifyDone')
-            : t('draft.notifyFailed');
-        void window.creatorhub?.notify({
-          title,
-          body: t('draft.notifyBody', { title: done.title, account }),
-        });
-      }),
-    [store, options, publish],
-  );
-
-  if (options === undefined) return null;
+  if (options === undefined || store === null) return null;
 
   const send = async (fields: DraftFields, action: SendAction) => {
+    if (publish.status !== 'connected' || fields.coverAssetId === null) return;
     if (fields.title !== options.variant.title) options.onSaveTitle(fields.title);
     setStage(null);
     setForceCreate(false);
-    const out = await ctx.article.clipboard(false);
-    const input: SendInput = {
-      workId: options.workId,
-      title: fields.title,
-      revision: options.revision,
-      theme: ctx.article.theme,
-      action,
-      fields,
-      html: out.html,
-      pictures: out.uploads.map((u) => ({ n: u.n, label: u.label, kind: u.kind })),
-    };
-    lastInput.current = input;
-    await store.send(input);
+    setFailure(null);
+    setLast({ fields, action });
+    setBusy(true);
+    try {
+      const base = await options.beforeSend();
+      const figures = await ctx.article.figures();
+      const request: CreatePublicationRequest = {
+        account_id: publish.account.id,
+        base_revision: base,
+        action,
+        fields: {
+          title: fields.title,
+          author: fields.author,
+          digest: fields.digest,
+          content_source_url: fields.sourceUrl,
+          need_open_comment: fields.comments,
+          only_fans_can_comment: fields.comments && fields.fansOnlyComments,
+        },
+        cover_asset_id: fields.coverAssetId,
+        figures: figures.map((f) => ({
+          kind: f.kind,
+          source: f.source,
+          png_base64: base64(f.png),
+          width: f.width,
+          height: f.height,
+        })),
+      };
+      await store.send(options.workId, request);
+    } catch (err) {
+      setFailure(requestError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const decide = (decision: 'retry' | 'skip' | 'accept_quality') => {
+    if (task === null) return;
+    setBusy(true);
+    store
+      .resolve(task, decision)
+      .catch((err: unknown) => {
+        setFailure(requestError(err));
+      })
+      .finally(() => {
+        setBusy(false);
+      });
   };
 
   const onAction = (action: ErrorActionId) => {
-    const current = task;
+    const error = task?.error ?? failure?.card ?? null;
     switch (action) {
       case 'redeploy':
       case 'settings':
@@ -140,16 +190,17 @@ export function useDraftSend(
       case 'retry':
       case 'retryNow':
       case 'addedRetry':
-        if (lastInput.current !== null) void store.send(lastInput.current);
+        if (last !== null) void send(last.fields, last.action);
         else open();
         return;
       case 'useCopy':
         store.dismiss(options.workId);
+        setFailure(null);
         ctx.startCopy();
         return;
       case 'copyIp':
-        if (current?.error?.ip != null) {
-          void window.creatorhub?.copyText(current.error.ip).then(() => {
+        if (error?.ip != null) {
+          void window.creatorhub?.copyText(error.ip).then(() => {
             setIpCopied(true);
           });
         }
@@ -160,20 +211,20 @@ export function useDraftSend(
         return;
       case 'tomorrow':
         store.dismiss(options.workId);
+        setFailure(null);
         return;
-      case 'retryImage':
       case 'retryFailed':
-        if (current !== null) void store.gateway.retryFailed(current.id);
+        decide('retry');
         return;
-      case 'skipImage':
       case 'skipFailed':
-        if (current !== null) void store.gateway.skipFailed(current.id);
+        decide('skip');
         return;
-      case 'adjustCrop':
+      case 'acceptQuality':
+        decide('accept_quality');
+        return;
       case 'changeCover':
+        setFailure(null);
         setStage('confirm');
-        return;
-      case 'revealImage':
         return;
       case 'cancelSend':
         setCancelAsk(true);
@@ -184,13 +235,13 @@ export function useDraftSend(
   const account = publish.status === 'connected' ? publish.account : null;
   const rendered = ctx.article.preview;
   const fields: DraftFields = {
-    title: options.variant.title,
-    author: '',
-    digest: digestOf(rendered.text),
+    title: last?.fields.title ?? options.variant.title,
+    author: last?.fields.author ?? '',
+    digest: last?.fields.digest ?? digestOf(rendered.text),
     coverAssetId: options.variant.coverAssetId,
-    comments: true,
-    fansOnlyComments: false,
-    sourceUrl: '',
+    comments: last?.fields.comments ?? true,
+    fansOnlyComments: last?.fields.fansOnlyComments ?? false,
+    sourceUrl: last?.fields.sourceUrl ?? '',
   };
 
   const dialogs =
@@ -216,6 +267,7 @@ export function useDraftSend(
         pictures={rendered.uploads.length}
         lastDraft={forceCreate ? null : (summary?.lastDraft ?? null)}
         currentRevision={options.revision}
+        revisionNumberOf={options.revisionNumberOf}
         onSetCover={options.onSetCover}
         onGoPublish={() => {
           setStage(null);
@@ -237,6 +289,7 @@ export function useDraftSend(
       <DraftButton
         publish={publish}
         task={task}
+        disabled={busy || (publish.status === 'connected' && !canSend(publish))}
         onOpen={open}
         onCancel={() => {
           setCancelAsk(true);
@@ -249,20 +302,22 @@ export function useDraftSend(
         publish={publish}
         task={task}
         summary={summary}
-        revision={options.revision}
+        failure={failure}
         themeName={themeName}
+        busy={busy}
         cancelAsk={cancelAsk}
         onCancelAsk={setCancelAsk}
         onCancelConfirm={() => {
           setCancelAsk(false);
           if (task !== null)
-            void store.gateway.cancel(task.id).then(() => {
-              store.dismiss(options.workId);
+            void store.cancel(task).catch((err: unknown) => {
+              setFailure(requestError(err));
             });
         }}
         onAction={onAction}
         onDismiss={() => {
           store.dismiss(options.workId);
+          setFailure(null);
         }}
         onOpenBackstage={() => {
           window.open(BACKSTAGE, '_blank');

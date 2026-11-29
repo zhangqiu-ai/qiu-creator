@@ -97,6 +97,10 @@ export interface PreviewPanelProps {
   revisionNumber?: number;
   /** Opens the 歷史 tab (a send's record, QC-137). */
   onShowHistory?: () => void;
+  /** r14 for a revision id (QC-137). */
+  revisionNumberOf?: (revisionId: string) => number | null;
+  /** Saves the draft and gives the saved revision id a send is based on (QC-137). */
+  beforeSend?: () => Promise<string>;
   /** Some platform goes over a limit (the orange dot on the sidebar's 預覽, QC-085). */
   onOverLimit?: (over: boolean) => void;
   onNotice: (text: string) => void;
@@ -291,6 +295,8 @@ export function PreviewPanel({
   lookupImage,
   revisionNumber,
   onShowHistory,
+  revisionNumberOf,
+  beforeSend,
   onOverLimit,
   onNotice,
 }: PreviewPanelProps) {
@@ -430,12 +436,20 @@ export function PreviewPanel({
   const wechatState = states.get('wechat_mp');
   const wechatModel = models.get('wechat_mp');
   const draftOptions = useMemo((): DraftOptions | undefined => {
-    if (!layoutOn || wechatState === undefined || wechatSession === undefined) return undefined;
+    if (
+      !layoutOn ||
+      wechatState === undefined ||
+      wechatSession === undefined ||
+      beforeSend === undefined
+    )
+      return undefined;
     const cover = wechatState.view.cover;
     const coverAssetId = cover != null && 'asset_id' in cover ? cover.asset_id : null;
     return {
       workId: work.id,
       revision: revisionNumber ?? 0,
+      revisionNumberOf: revisionNumberOf ?? (() => null),
+      beforeSend,
       variant: {
         title: wechatState.view.title,
         coverAssetId,

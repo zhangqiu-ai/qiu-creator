@@ -7,9 +7,9 @@ import { Icon } from '../Icon.js';
 import { requestSettings } from '../navigation.js';
 import { ownName } from '../ui-sdk-fixes.js';
 import { DraftErrorCard } from './DraftErrorCard.js';
+import type { SendFailure } from './useDraftSend.js';
 import {
   isActive,
-  modifiedSince,
   taskCounts,
   type ErrorActionId,
   type PublishState,
@@ -33,12 +33,15 @@ import {
 export function DraftButton({
   publish,
   task,
+  disabled,
   onOpen,
   onCancel,
   onCopy,
 }: {
   publish: PublishState;
   task: SendTask | null;
+  /** A request is on its way, or the relay is too old to send with. */
+  disabled: boolean;
   onOpen: () => void;
   onCancel: () => void;
   onCopy: () => void;
@@ -61,6 +64,7 @@ export function DraftButton({
       <button
         type="button"
         className="btn btn--small btn--primary wx-draft"
+        disabled={disabled}
         title={t('draft.sendShortcut')}
         aria-keyshortcuts="Meta+Shift+D"
         onClick={onOpen}
@@ -140,7 +144,7 @@ function stepState(state: StepState): string {
 function imageState(im: SendImage): string {
   switch (im.status) {
     case 'done':
-      return im.compressed === undefined
+      return im.compressed === null
         ? t('draft.stateDone')
         : t('draft.compressed', {
             from: formatBytes(im.compressed.from),
@@ -148,6 +152,8 @@ function imageState(im: SendImage): string {
           });
     case 'reused':
       return t('draft.stateReused');
+    case 'skipped':
+      return t('draft.stateSkipped');
     case 'uploading':
       return t('draft.stateUploading');
     case 'failed':
@@ -226,8 +232,11 @@ export interface DraftAreaProps {
   publish: PublishState;
   task: SendTask | null;
   summary: WorkDraftSummary | null;
-  revision: number;
+  /** The service turned the send down before starting it. */
+  failure: SendFailure | null;
   themeName: string;
+  /** A choice (重試、略過、照樣上傳) is on its way. */
+  busy: boolean;
   /** The confirm-to-cancel dialog is open. */
   cancelAsk: boolean;
   onCancelAsk: (open: boolean) => void;
@@ -240,7 +249,7 @@ export interface DraftAreaProps {
 }
 
 /** Under the 排版 row: the drafts line, progress, the result or what went wrong. */
-export function DraftArea(p: DraftAreaProps) {
+function DraftAreaBody(p: DraftAreaProps) {
   const { publish, task, summary } = p;
   if (publish.status !== 'connected') return null;
   const account = publish.account;
@@ -282,6 +291,7 @@ export function DraftArea(p: DraftAreaProps) {
             error={task.error}
             counts={{ failed, ok: task.images.length - failed }}
             copied={p.ipCopied}
+            busy={p.busy}
             onAction={p.onAction}
           />
         )}
@@ -314,7 +324,7 @@ export function DraftArea(p: DraftAreaProps) {
           <p>
             {t('draft.doneMeta', {
               when: formatWhen(task.finishedAt ?? task.startedAt),
-              account: account.name,
+              account: task.account,
               theme: p.themeName,
               count: String(done.total),
             })}
@@ -392,7 +402,7 @@ export function DraftArea(p: DraftAreaProps) {
 
   // Idle: one line about this work's drafts.
   const last = summary?.last ?? null;
-  const modified = modifiedSince(summary, p.revision);
+  const modified = summary?.modified === true;
   return (
     <p className="dr-line" role="status">
       <Icon name="send" size={12} />
@@ -408,5 +418,28 @@ export function DraftArea(p: DraftAreaProps) {
       </span>
       <span className="dr-line__via">{t('draft.via', { account: account.name })}</span>
     </p>
+  );
+}
+
+/** Under the 排版 row: a refused send first, then the drafts line, progress or result. */
+export function DraftArea(p: DraftAreaProps) {
+  const failure = p.failure;
+  if (failure === null) return <DraftAreaBody {...p} />;
+  return (
+    <div className="dr-area">
+      {failure.card === null ? (
+        <p className="ps-fail" role="alert">
+          {failure.text}
+        </p>
+      ) : (
+        <DraftErrorCard
+          error={failure.card}
+          copied={p.ipCopied}
+          busy={p.busy}
+          onAction={p.onAction}
+        />
+      )}
+      <DraftAreaBody {...p} />
+    </div>
   );
 }

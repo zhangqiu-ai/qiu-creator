@@ -810,3 +810,31 @@
 .trows--sends {
   border-bottom: 1px solid var(--qc-line);
 }
+.dr-cover__warn {
+  flex-basis: 100%;
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--qc-warn);
+}
+.ps-outdated--bad {
+  background: var(--qc-bad-soft);
+  color: var(--qc-bad);
+}
+.ps-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--qc-line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.revs__filter button[aria-selected='true'] {
+  background: var(--qc-surface);
+  color: var(--qc-ink);
+  box-shadow: 0 0 0 1px var(--qc-line);
+}

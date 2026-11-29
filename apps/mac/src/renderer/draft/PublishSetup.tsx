@@ -1,28 +1,34 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { Dialog } from '../Dialog.js';
-import { formatWhen, t } from '../i18n.js';
-import { Icon } from '../Icon.js';
+import { ApiError } from '@qiu-creator/api-client';
 import {
-  DEPLOY_STEPS,
-  isSetupError,
-  SetupError,
-  type DeployProgress,
+  CloudflareAccountChoiceSchema,
+  PUBLISH_ERROR_SEGMENT,
+  PublishErrorSchema,
+  WECHAT_APP_ID_PATTERN,
+  type CloudflareConnection,
   type DeployStep,
-  type DraftGateway,
-  type TestResult,
-  type VerifiedToken,
-} from './draft-gateway.js';
-import type { PublishAccount } from './draft-model.js';
+  type PublishAccount,
+  type PublishTestResult,
+  type RelayNameCheck,
+} from '@qiu-creator/contracts';
+import type { MessageKey } from '@qiu-creator/i18n';
+import { useState, type ReactNode } from 'react';
+import { Dialog } from '../Dialog.js';
+import { errorText, formatWhen, t } from '../i18n.js';
+import { Icon } from '../Icon.js';
+import { DraftErrorCard } from './DraftErrorCard.js';
+import { draftError, testLegs, type DraftError } from './draft-model.js';
+import { errorCode, type DraftStore } from './draft-store.js';
 
 /**
  * 連接與部署 (QC-137, 原型 v17 DraftSetup): five steps — connect Cloudflare
- * with an API Token, AppID and AppSecret, confirm and deploy the relay, test
- * both legs, and (only on 40164) the IP whitelist. Deploying acts outside
- * this Mac, so it always waits for the 部署 press. The AppSecret field is
- * masked and emptied the moment the deploy call takes it; it is never kept
- * in state after that, nor in storage. Deploy failures (Token without
- * permission, a Worker of the same name, the network) say what happened and
- * what to do, in place.
+ * with an API Token (pick the account when the Token reaches several), AppID
+ * and AppSecret, confirm and deploy the relay, test both legs, and (only on
+ * 40164) the IP whitelist. A Worker of the same name that this App did not
+ * deploy is found before the AppSecret is sent, so the choice (a new name,
+ * or overwrite after confirming it is theirs) comes first. Deploying acts
+ * outside this Mac and waits for the 部署 press. The AppSecret field is masked
+ * and emptied when the deploy request takes it; a failed deploy keeps nothing,
+ * so it is typed again.
  */
 
 const STEP_KEYS = [
@@ -32,15 +38,20 @@ const STEP_KEYS = [
   'draft.step4',
   'draft.step5',
 ] as const;
-const DEPLOY_LABEL: Readonly<
-  Record<DeployStep, 'draft.dUpload' | 'draft.dSecrets' | 'draft.dRoute' | 'draft.dCheck'>
-> = {
-  upload: 'draft.dUpload',
-  secrets: 'draft.dSecrets',
-  route: 'draft.dRoute',
-  check: 'draft.dCheck',
+const DEPLOY_STEPS: readonly DeployStep[] = [
+  'check_token',
+  'check_name',
+  'upload_script',
+  'enable_workers_dev',
+  'check_relay',
+];
+const DEPLOY_LABEL: Readonly<Record<DeployStep, MessageKey>> = {
+  check_token: 'draft.dCheckToken',
+  check_name: 'draft.dCheckName',
+  upload_script: 'draft.dUpload',
+  enable_workers_dev: 'draft.dRoute',
+  check_relay: 'draft.dCheck',
 };
-const RELAY_VERSION = '1.3.0';
 const CF_TOKENS = 'https://dash.cloudflare.com/profile/api-tokens';
 const BACKSTAGE = 'https://mp.weixin.qq.com/';
 
@@ -66,74 +77,86 @@ function StepBar({ step }: { step: number }) {
   );
 }
 
-/** A deploy failure, in place (原型 v17 部署失敗). */
-function DeployFailure({ error, children }: { error: SetupError; children: ReactNode }) {
-  const title =
-    error.code === 'token_forbidden'
-      ? t('draft.failForbidden')
-      : error.code === 'token_invalid'
-        ? t('draft.failInvalid')
-        : error.code === 'worker_exists'
-          ? t('draft.failExists', { name: error.detail })
-          : t('draft.failNetwork');
-  const body =
-    error.code === 'token_forbidden'
-      ? t('draft.failForbiddenBody')
-      : error.code === 'token_invalid'
-        ? t('draft.failInvalidBody')
-        : error.code === 'worker_exists'
-          ? t('draft.failExistsBody')
-          : t('draft.failNetworkBody', { step: String(error.step ?? 1) });
-  const owner = error.code === 'network' ? 'wait' : 'you';
+/** What a failed setup request says: its card, and where the deploy stopped. */
+interface Failure {
+  card: DraftError | null;
+  text: string;
+  step: DeployStep | null;
+  done: readonly DeployStep[];
+}
+
+function failureOf(err: unknown): Failure {
+  const details = err instanceof ApiError ? (err.body?.error.details ?? null) : null;
+  const inner = PublishErrorSchema.safeParse(details?.['error']);
+  const code = errorCode(err);
+  let card: DraftError | null = null;
+  if (inner.success) card = draftError(inner.data);
+  else if (code !== null)
+    card = {
+      code,
+      segment: PUBLISH_ERROR_SEGMENT[code],
+      at: new Date().toISOString(),
+      ip: null,
+      detail: code,
+      image: null,
+    };
+  const step: unknown = details?.['step'];
+  const done: unknown = details?.['done'];
+  return {
+    card,
+    text: errorText(err),
+    step: DEPLOY_STEPS.find((s) => s === step) ?? null,
+    done: Array.isArray(done) ? DEPLOY_STEPS.filter((s) => (done as unknown[]).includes(s)) : [],
+  };
+}
+
+function FailureView({ failure, children }: { failure: Failure; children?: ReactNode }) {
   return (
-    <section
-      className={`dr-err dr-err--${owner}`}
-      role="alert"
-      aria-label={title}
-      data-setup-error={error.code}
-    >
-      <div className="dr-err__head">
-        <Icon name="alert" size={14} />
-        <b className="dr-err__title">{title}</b>
-        <span className={`dr-err__owner dr-err__owner--${owner}`}>
-          {owner === 'wait' ? t('draft.ownerWait') : t('draft.ownerYou')}
-        </span>
-      </div>
-      <p className="dr-err__body">{body}</p>
-      <div className="dr-err__actions">{children}</div>
-      {error.code !== 'worker_exists' && (
-        <p className="dr-err__tech">
-          <code>{error.detail}</code>
+    <>
+      {failure.card === null ? (
+        <p className="ps-fail" role="alert">
+          {failure.text}
         </p>
+      ) : (
+        <DraftErrorCard
+          error={failure.card}
+          hidden={['settings', 'retry']}
+          onAction={() => undefined}
+        />
       )}
-    </section>
+      {children !== undefined && <div className="dr-err__actions">{children}</div>}
+    </>
   );
 }
 
-function DeployRows({
-  progress,
-}: {
-  progress: Readonly<Partial<Record<DeployStep, 'running' | 'done'>>>;
-}) {
+type RowState = 'running' | 'done' | 'failed';
+
+function DeployRows({ state }: { state: Readonly<Partial<Record<DeployStep, RowState>>> }) {
   return (
     <ol className="dr-steps">
       {DEPLOY_STEPS.map((s, i) => {
-        const state = progress[s] ?? 'waiting';
+        const st = state[s] ?? 'waiting';
         return (
-          <li key={s} className={`dr-step dr-step--${state}`} data-deploy-step={s}>
+          <li key={s} className={`dr-step dr-step--${st}`} data-deploy-step={s}>
             <div className="dr-step__row">
               <span className="dr-step__n" aria-hidden="true">
-                {state === 'done' ? <Icon name="check" size={12} /> : String(i + 1)}
+                {st === 'done' ? (
+                  <Icon name="check" size={12} />
+                ) : st === 'failed' ? (
+                  '!'
+                ) : (
+                  String(i + 1)
+                )}
               </span>
-              <span className="dr-step__label">
-                {t(DEPLOY_LABEL[s], { version: RELAY_VERSION })}
-              </span>
+              <span className="dr-step__label">{t(DEPLOY_LABEL[s])}</span>
               <span className="dr-step__state">
-                {state === 'done'
+                {st === 'done'
                   ? t('draft.stateDone')
-                  : state === 'running'
+                  : st === 'running'
                     ? t('draft.stateRunning')
-                    : t('draft.stateWaiting')}
+                    : st === 'failed'
+                      ? t('draft.stateFailed')
+                      : t('draft.stateWaiting')}
               </span>
             </div>
           </li>
@@ -151,12 +174,13 @@ export function TestLegs({
   onCopyIp,
   onRetry,
 }: {
-  result: TestResult;
+  result: PublishTestResult;
   version: string;
   copied: boolean;
   onCopyIp: (ip: string) => void;
   onRetry: () => void;
 }) {
+  const legs = testLegs(result);
   const leg = (ok: boolean, label: string, code: string | null) => (
     <li className={ok ? 'ps-leg ps-leg--ok' : 'ps-leg ps-leg--bad'}>
       <span className="ps-leg__icon" aria-hidden="true">
@@ -166,17 +190,13 @@ export function TestLegs({
       <span className="ps-leg__state">{ok ? t('draft.legOk') : code}</span>
     </li>
   );
-  const wechat = result.wechat;
-  const ip = wechat !== null && !wechat.ok && wechat.code === '40164' ? (wechat.ip ?? null) : null;
+  const ip = legs.ip;
   return (
     <>
       <ul className="ps-legs">
-        {leg(
-          result.relay.ok,
-          t('draft.legRelay', { version }),
-          result.relay.ok ? null : result.relay.code,
-        )}
-        {wechat !== null && leg(wechat.ok, t('draft.legWechat'), wechat.ok ? null : wechat.code)}
+        {leg(legs.relay, t('draft.legRelay', { version }), legs.relay ? null : legs.code)}
+        {legs.wechat !== null &&
+          leg(legs.wechat, t('draft.legWechat'), legs.wechat ? null : legs.code)}
       </ul>
       {ip !== null && (
         <section className="ps-ip" role="alert" aria-label={t('draft.ipTitle', { ip })}>
@@ -217,112 +237,137 @@ export function TestLegs({
 }
 
 export function PublishSetup({
-  gateway,
+  store,
+  resume,
+  shippedVersion,
   onClose,
-  onConnected,
 }: {
-  gateway: DraftGateway;
+  store: DraftStore;
+  /** A Cloudflare connection already made (step 1 done): start at step 2. */
+  resume: CloudflareConnection | null;
+  /** The relay version this App ships, for the confirm step. */
+  shippedVersion: string;
   onClose: () => void;
-  onConnected: (account: PublishAccount) => void;
 }) {
-  const [step, setStep] = useState(1);
+  const api = store.client.publishing;
+  const [step, setStep] = useState(resume === null ? 1 : 2);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<SetupError | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
   const [token, setToken] = useState('');
-  const [verified, setVerified] = useState<VerifiedToken | null>(null);
+  const [choices, setChoices] = useState<readonly { id: string; name: string }[] | null>(null);
+  const [cfAccount, setCfAccount] = useState<string | null>(null);
+  const [connection, setConnection] = useState<CloudflareConnection | null>(resume);
   const [appId, setAppId] = useState('');
-  // Held only between typing it and pressing 部署; the deploy call takes it and it is emptied.
+  // Held only between typing it and pressing 部署; the request takes it and it is emptied.
   const [appSecret, setAppSecret] = useState('');
-  const [name, setName] = useState(t('draft.displayNameDefault'));
-  const [onExisting, setOnExisting] = useState<'rename' | 'overwrite' | null>(null);
+  const [name, setName] = useState('');
+  const [nameCheck, setNameCheck] = useState<RelayNameCheck | null>(null);
+  const [onForeign, setOnForeign] = useState<'rename' | 'overwrite' | null>(null);
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
-  const [progress, setProgress] = useState<Partial<Record<DeployStep, 'running' | 'done'>>>({});
+  const [deploying, setDeploying] = useState<Partial<Record<DeployStep, RowState>> | null>(null);
   const [account, setAccount] = useState<PublishAccount | null>(null);
-  const [test, setTest] = useState<TestResult | null>(null);
+  const [renamedFrom, setRenamedFrom] = useState<string | null>(null);
+  const [test, setTest] = useState<PublishTestResult | null>(null);
   const [copied, setCopied] = useState(false);
-  const tokenRef = useRef('');
-
-  const fail = (err: unknown) => {
-    setError(isSetupError(err) ? err : null);
-  };
-  const track = (p: DeployProgress) => {
-    setProgress((prev) => ({ ...prev, [p.step]: p.state }));
-  };
 
   const connect = async () => {
     setBusy(true);
-    setError(null);
+    setFailure(null);
+    const value = token;
     try {
-      const v = await gateway.verifyToken(token);
-      tokenRef.current = token;
-      setVerified(v);
+      const made = await api.connect({
+        api_token: value,
+        ...(cfAccount === null ? {} : { account_id: cfAccount }),
+      });
+      // The Token is in the Keychain now; the field forgets it.
+      setToken('');
+      setConnection(made);
+      setChoices(null);
       setStep(2);
     } catch (err) {
-      fail(err);
+      if (err instanceof ApiError && err.code === 'cloudflare_account_choice') {
+        const parsed = CloudflareAccountChoiceSchema.safeParse(err.body?.error.details);
+        const accounts = parsed.success ? parsed.data.accounts : [];
+        setChoices(accounts);
+        setCfAccount(accounts[0]?.id ?? null);
+      } else {
+        setFailure(failureOf(err));
+      }
     } finally {
       setBusy(false);
     }
   };
 
-  const runTest = async () => {
+  const toConfirm = async () => {
+    if (connection === null) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      const check = await api.checkName(connection.id);
+      setNameCheck(check);
+      setOnForeign(null);
+      setDeploying(null);
+      setStep(3);
+    } catch (err) {
+      setFailure(failureOf(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runTest = async (accountId: string) => {
     setBusy(true);
     try {
-      const r = await gateway.test();
+      const r = await api.test(accountId);
       setTest(r);
       setCopied(false);
-      const blocked = r.wechat !== null && !r.wechat.ok && r.wechat.code === '40164';
-      setStep(blocked ? 5 : 4);
+      setStep(r.error?.code === 'wechat_ip_not_whitelisted' ? 5 : 4);
+    } catch (err) {
+      setFailure(failureOf(err));
     } finally {
       setBusy(false);
     }
   };
 
   const deploy = async () => {
+    if (connection === null || nameCheck === null) return;
     setBusy(true);
-    setError(null);
-    setProgress({});
+    setFailure(null);
+    setDeploying({ check_token: 'running' });
     const secret = appSecret;
-    // Emptied as soon as the call has it: never kept in the renderer after this.
+    // Emptied as soon as the request has it: never kept in the renderer after this.
     setAppSecret('');
+    const foreign = nameCheck.status === 'foreign';
     try {
-      const made = await gateway.deploy(
-        tokenRef.current,
-        {
-          appId: appId.trim(),
-          appSecret: secret,
-          name,
-          ...(onExisting === null ? {} : { onExisting }),
-        },
-        track,
-      );
-      setAccount(made);
-      onConnected(made);
+      const res = await api.deploy({
+        connection_id: connection.id,
+        app_id: appId.trim(),
+        app_secret: secret,
+        ...(name.trim() === '' ? {} : { name: name.trim() }),
+        script_name:
+          foreign && onForeign === 'rename' ? nameCheck.suggested : nameCheck.script_name,
+        overwrite_foreign: foreign && onForeign === 'overwrite',
+      });
+      const marks: Partial<Record<DeployStep, RowState>> = {};
+      for (const s of res.steps) marks[s] = 'done';
+      setDeploying(marks);
+      setAccount(res.account);
+      setRenamedFrom(res.renamed_from);
+      void store.refreshState();
     } catch (err) {
-      fail(err);
-      // A Worker of that name appeared after the check: the choice is made, the secret typed again.
-      if (isSetupError(err) && err.code === 'worker_exists') setStep(2);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const retryDeploy = async () => {
-    setBusy(true);
-    setError(null);
-    setProgress({});
-    try {
-      const made = await gateway.retryDeploy(track);
-      setAccount(made);
-      onConnected(made);
-    } catch (err) {
-      fail(err);
+      const f = failureOf(err);
+      setFailure(f);
+      const marks: Partial<Record<DeployStep, RowState>> = {};
+      for (const s of f.done) marks[s] = 'done';
+      if (f.step !== null) marks[f.step] = 'failed';
+      setDeploying(marks);
     } finally {
       setBusy(false);
     }
   };
 
   const cancel = (
-    <button type="button" className="btn" onClick={onClose}>
+    <button type="button" className="btn" onClick={onClose} disabled={busy}>
       {t('common.cancel')}
     </button>
   );
@@ -354,9 +399,27 @@ export function PublishSetup({
             <span className="ps-secret__note">{t('draft.keychain')}</span>
           </label>
         </div>
+        {choices !== null && (
+          <fieldset className="ps-choices">
+            <legend>{t('draft.accountChoice')}</legend>
+            {choices.map((c) => (
+              <label key={c.id} className="dr-check">
+                <input
+                  type="radio"
+                  name="cf-account"
+                  checked={cfAccount === c.id}
+                  onChange={() => {
+                    setCfAccount(c.id);
+                  }}
+                />
+                {c.name}
+              </label>
+            ))}
+          </fieldset>
+        )}
         <p className="dr-p dr-p--muted">{t('draft.s1Check')}</p>
-        {error !== null && (
-          <DeployFailure error={error}>
+        {failure !== null && (
+          <FailureView failure={failure}>
             <button
               type="button"
               className="btn btn--small"
@@ -367,7 +430,7 @@ export function PublishSetup({
               <Icon name="link" size={13} />
               {t('draft.openCfTokens')}
             </button>
-          </DeployFailure>
+          </FailureView>
         )}
       </>
     );
@@ -385,15 +448,17 @@ export function PublishSetup({
       </>
     );
   } else if (step === 2) {
+    const idOk = WECHAT_APP_ID_PATTERN.test(appId.trim());
     body = (
       <>
         <h3 className="ps-h">{t('draft.s2Title')}</h3>
-        {verified !== null && (
+        {connection !== null && (
           <p className="ps-ok">
             <Icon name="check" size={13} />
-            {t('draft.s1Connected', { name: verified.accountName })}
+            {t('draft.s1Connected', { name: connection.account_name })}
           </p>
         )}
+        {failure !== null && <FailureView failure={failure} />}
         <p className="dr-p dr-p--muted">{t('draft.s2Body')}</p>
         <label className="ps-field">
           <span>{t('draft.appId')}</span>
@@ -402,6 +467,7 @@ export function PublishSetup({
             value={appId}
             spellCheck={false}
             autoComplete="off"
+            aria-invalid={appId !== '' && !idOk}
             data-autofocus
             onChange={(e) => {
               setAppId(e.target.value);
@@ -409,7 +475,7 @@ export function PublishSetup({
           />
         </label>
         <label className="ps-field">
-          <span>{t('draft.appSecret')}</span>
+          <span>{failure !== null ? t('draft.secretAgain') : t('draft.appSecret')}</span>
           <span className="ps-secret">
             <Icon name="key" size={13} />
             <input
@@ -431,90 +497,141 @@ export function PublishSetup({
           <input
             className="input"
             value={name}
+            maxLength={60}
+            placeholder={connection?.account_name ?? ''}
             onChange={(e) => {
               setName(e.target.value);
             }}
           />
         </label>
-        {error?.code === 'worker_exists' && <DeployFailure error={error}>{null}</DeployFailure>}
       </>
     );
     footer = (
       <>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            setStep(1);
-          }}
-        >
-          {t('draft.back')}
-        </button>
+        {resume === null && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setFailure(null);
+              setStep(1);
+            }}
+          >
+            {t('draft.back')}
+          </button>
+        )}
         <button
           type="button"
           className="btn btn--primary"
-          disabled={appId.trim() === '' || appSecret === ''}
-          onClick={() => {
-            setError(null);
-            setStep(3);
-          }}
+          disabled={busy || !idOk || appSecret === ''}
+          onClick={() => void toConfirm()}
         >
           {t('draft.nextDeploy')}
         </button>
       </>
     );
-  } else if (
-    step === 3 &&
-    account === null &&
-    Object.keys(progress).length === 0 &&
-    error === null
-  ) {
-    const workerName =
-      onExisting === 'rename' ? `${verified?.workerName ?? ''}-2` : (verified?.workerName ?? '');
-    const conflict = verified?.workerExists === true && onExisting === null;
+  } else if (step === 3) {
+    const foreign = nameCheck?.status === 'foreign';
+    const original = nameCheck?.script_name ?? '';
+    const workerName = foreign && onForeign === 'rename' ? nameCheck.suggested : original;
+    const waiting = foreign && onForeign === null;
     body = (
       <>
-        <h3 className="ps-h">{t('draft.s3Title')}</h3>
-        <p className="dr-p dr-p--muted">{t('draft.s3Body')}</p>
-        <dl className="ps-dl">
-          <dt>{t('draft.s3Account')}</dt>
-          <dd>Cloudflare · {verified?.accountName}</dd>
-          <dt>{t('draft.s3Create')}</dt>
-          <dd>{t('draft.s3CreateValue', { name: workerName, version: RELAY_VERSION })}</dd>
-          <dt>{t('draft.s3Secrets')}</dt>
-          <dd>{t('draft.s3SecretsBody')}</dd>
-          <dt>{t('draft.s3NotCreate')}</dt>
-          <dd>{t('draft.s3NotCreateBody')}</dd>
-          <dt>{t('draft.s3Scope')}</dt>
-          <dd>{t('draft.s3ScopeBody')}</dd>
-          <dt>{t('draft.s3Source')}</dt>
-          <dd>{t('draft.s3SourceBody')}</dd>
-        </dl>
-        {conflict && (
-          <DeployFailure error={new SetupError('worker_exists', null, workerName)}>
+        <h3 className="ps-h">{deploying === null ? t('draft.s3Title') : t('draft.deploying')}</h3>
+        {deploying === null ? (
+          <>
+            <p className="dr-p dr-p--muted">{t('draft.s3Body')}</p>
+            <dl className="ps-dl">
+              <dt>{t('draft.s3Account')}</dt>
+              <dd>Cloudflare · {connection?.account_name}</dd>
+              <dt>{t('draft.s3Create')}</dt>
+              <dd>{t('draft.s3CreateValue', { name: workerName, version: shippedVersion })}</dd>
+              <dt>{t('draft.s3Secrets')}</dt>
+              <dd>{t('draft.s3SecretsBody')}</dd>
+              <dt>{t('draft.s3NotCreate')}</dt>
+              <dd>{t('draft.s3NotCreateBody')}</dd>
+              <dt>{t('draft.s3Scope')}</dt>
+              <dd>{t('draft.s3ScopeBody')}</dd>
+              <dt>{t('draft.s3Source')}</dt>
+              <dd>{t('draft.s3SourceBody')}</dd>
+            </dl>
+            {foreign && (
+              <section
+                className="dr-err dr-err--you"
+                role="alert"
+                aria-label={t('draft.failExists', { name: original })}
+              >
+                <div className="dr-err__head">
+                  <Icon name="alert" size={14} />
+                  <b className="dr-err__title">{t('draft.failExists', { name: original })}</b>
+                  <span className="dr-err__owner dr-err__owner--you">{t('draft.ownerYou')}</span>
+                </div>
+                <p className="dr-err__body">{t('draft.failExistsBody')}</p>
+                <div className="dr-err__actions">
+                  <button
+                    type="button"
+                    className={
+                      onForeign === 'rename' ? 'btn btn--small btn--primary' : 'btn btn--small'
+                    }
+                    aria-pressed={onForeign === 'rename'}
+                    onClick={() => {
+                      setOnForeign('rename');
+                    }}
+                  >
+                    {t('draft.renameDeploy')}
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      onForeign === 'overwrite' ? 'btn btn--small btn--primary' : 'btn btn--small'
+                    }
+                    aria-pressed={onForeign === 'overwrite'}
+                    onClick={() => {
+                      setConfirmOverwrite(true);
+                    }}
+                  >
+                    {t('draft.overwrite')}
+                  </button>
+                </div>
+              </section>
+            )}
+          </>
+        ) : (
+          <DeployRows state={deploying} />
+        )}
+        {account !== null && (
+          <p className="ps-done" role="status">
+            <Icon name="check" size={13} />
+            <b>{t('draft.deployed')}</b>{' '}
+            {t('draft.deployedMeta', {
+              url: account.relay?.url_masked ?? '',
+              version: account.relay?.version ?? '',
+              when: formatWhen(account.relay?.deployed_at ?? account.updated_at),
+            })}
+          </p>
+        )}
+        {account !== null && renamedFrom !== null && (
+          <p className="dr-p dr-p--muted">
+            {t('draft.renamedNote', { from: renamedFrom, name: account.relay?.script_name ?? '' })}
+          </p>
+        )}
+        {failure !== null && (
+          <FailureView failure={failure}>
             <button
               type="button"
               className="btn btn--small btn--primary"
               onClick={() => {
-                setOnExisting('rename');
+                setDeploying(null);
+                setStep(2);
               }}
             >
-              {t('draft.renameDeploy')}
+              {t('draft.secretAgain')}
             </button>
-            <button
-              type="button"
-              className="btn btn--small"
-              onClick={() => {
-                setConfirmOverwrite(true);
-              }}
-            >
-              {t('draft.overwrite')}
-            </button>
-          </DeployFailure>
+          </FailureView>
         )}
         {confirmOverwrite && (
           <Dialog
-            title={t('draft.overwriteTitle', { name: workerName })}
+            title={t('draft.overwriteTitle', { name: original })}
             onClose={() => {
               setConfirmOverwrite(false);
             }}
@@ -536,7 +653,7 @@ export function PublishSetup({
                   className="btn btn--danger"
                   onClick={() => {
                     setConfirmOverwrite(false);
-                    setOnExisting('overwrite');
+                    setOnForeign('overwrite');
                   }}
                 >
                   {t('draft.overwriteConfirm')}
@@ -549,86 +666,30 @@ export function PublishSetup({
         )}
       </>
     );
-    footer = (
-      <>
-        {cancel}
+    footer =
+      account === null ? (
+        <>
+          {cancel}
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={busy || waiting || deploying !== null || appSecret === ''}
+            onClick={() => void deploy()}
+          >
+            <Icon name="upload" size={14} />
+            {t('draft.deploy')}
+          </button>
+        </>
+      ) : (
         <button
           type="button"
           className="btn btn--primary"
-          disabled={busy || conflict}
-          onClick={() => void deploy()}
-        >
-          <Icon name="upload" size={14} />
-          {t('draft.deploy')}
-        </button>
-      </>
-    );
-  } else if (step === 3) {
-    body = (
-      <>
-        <h3 className="ps-h">{t('draft.deploying')}</h3>
-        <DeployRows progress={progress} />
-        {account !== null && (
-          <p className="ps-done" role="status">
-            <Icon name="check" size={13} />
-            <b>{t('draft.deployed')}</b>{' '}
-            {t('draft.deployedMeta', {
-              url: account.relay.url,
-              version: account.relay.version,
-              when: formatWhen(account.relay.deployedAt),
-            })}
-          </p>
-        )}
-        {error !== null && (
-          <DeployFailure error={error}>
-            {error.code === 'network' ? (
-              <button
-                type="button"
-                className="btn btn--small btn--primary"
-                onClick={() => void retryDeploy()}
-              >
-                <Icon name="retry" size={13} />
-                {t('draft.retryDeploy')}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn--small btn--primary"
-                onClick={() => {
-                  setError(null);
-                  setStep(1);
-                }}
-              >
-                {t('draft.rotateToken')}
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn btn--small"
-              onClick={() => {
-                window.open(CF_TOKENS, '_blank');
-              }}
-            >
-              <Icon name="link" size={13} />
-              {t('draft.openCfTokens')}
-            </button>
-          </DeployFailure>
-        )}
-      </>
-    );
-    footer = (
-      <>
-        {account === null && cancel}
-        <button
-          type="button"
-          className="btn btn--primary"
-          disabled={account === null || busy}
-          onClick={() => void runTest()}
+          disabled={busy}
+          onClick={() => void runTest(account.id)}
         >
           {t('draft.nextTest')}
         </button>
-      </>
-    );
+      );
   } else {
     body = (
       <>
@@ -636,26 +697,24 @@ export function PublishSetup({
         {test !== null && (
           <TestLegs
             result={test}
-            version={account?.relay.version ?? RELAY_VERSION}
+            version={account?.relay?.version ?? ''}
             copied={copied}
             onCopyIp={(ip) => {
               void window.creatorhub?.copyText(ip).then(() => {
                 setCopied(true);
               });
             }}
-            onRetry={() => void runTest()}
+            onRetry={() => {
+              if (account !== null) void runTest(account.id);
+            }}
           />
         )}
+        {failure !== null && <FailureView failure={failure} />}
         <p className="dr-p dr-p--muted">{t('draft.s4Note')}</p>
       </>
     );
     footer = (
-      <button
-        type="button"
-        className="btn btn--primary"
-        disabled={step === 5 || busy}
-        onClick={onClose}
-      >
+      <button type="button" className="btn btn--primary" disabled={busy} onClick={onClose}>
         {t('draft.finish')}
       </button>
     );

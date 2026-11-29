@@ -1,25 +1,23 @@
+import type { PublishTestResult } from '@qiu-creator/contracts';
 import { useState, type ReactNode } from 'react';
 import { Dialog } from '../Dialog.js';
-import { formatWhen, t } from '../i18n.js';
+import { errorText, formatWhen, t } from '../i18n.js';
 import './draft.css';
 import { Icon, type IconName } from '../Icon.js';
+import { useDraftStore } from './context.js';
 import { PublishSetup, TestLegs } from './PublishSetup.js';
-import {
-  isSetupError,
-  type DeployProgress,
-  type DeployStep,
-  type TestResult,
-} from './draft-gateway.js';
-import { relayOutdated, type PublishAccount } from './draft-model.js';
-import { draftStore, usePublishState, useRefreshOnMount } from './draft-store.js';
+import { testLegs } from './draft-model.js';
+import { usePublishState, useRefreshOnMount } from './draft-store.js';
 
 /**
  * 設定 › 發布帳號 (QC-137, 原型 v17 DraftSettings): the route and where the
- * keys live, then either 連接 (the five-step setup) or the connected account —
- * Cloudflare, the relay (version, 重新部署, 更換權杖), the AppID (更換
- * AppSecret; the secret is never shown), 測試連線, the IP whitelist — and
- * 解除連接 with an unticked 「同時刪除 Cloudflare 上的轉送服務」. Every action
- * that changes something outside this Mac asks first.
+ * keys live, then either 連接 (the five-step setup; it resumes at step 2 when
+ * Cloudflare is connected but nothing deployed) or the connected account —
+ * Cloudflare (更換 Token), the relay (version, 重新部署, 更換權杖), the AppID
+ * (更換 AppSecret; the secret is never shown), 測試連線, the IP whitelist —
+ * and 解除連接 with an unticked 「同時刪除 Cloudflare 上的轉送服務」. Every
+ * action that changes something outside this Mac asks first, and a typed
+ * Token or AppSecret leaves the field when the request takes it.
  */
 
 type Ask = 'redeploy' | 'cfToken' | 'secret' | 'relayToken' | 'disconnect' | null;
@@ -49,33 +47,25 @@ function Row({
   );
 }
 
-function testText(test: PublishAccount['lastTest']): string {
+function testText(test: PublishTestResult | null): string {
   if (test === null) return t('draft.testNever');
-  const bad = !test.relay.ok
-    ? test.relay
-    : test.wechat !== null && !test.wechat.ok
-      ? test.wechat
-      : null;
-  if (bad === null) return t('draft.testOk', { when: formatWhen(test.at) });
-  return t('draft.testFailed', { when: formatWhen(test.at), reason: bad.code });
+  const legs = testLegs(test);
+  if (legs.relay && legs.wechat === true) return t('draft.testOk', { when: formatWhen(test.at) });
+  return t('draft.testFailed', { when: formatWhen(test.at), reason: legs.code ?? '' });
 }
 
 export function PublishSettings() {
-  const store = draftStore();
-  const gateway = store.gateway;
+  const store = useDraftStore();
   const publish = usePublishState(store);
   useRefreshOnMount(store);
   const [setup, setSetup] = useState(false);
   const [ask, setAsk] = useState<Ask>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const [test, setTest] = useState<TestResult | null>(null);
+  const [test, setTest] = useState<PublishTestResult | null>(null);
   const [copied, setCopied] = useState(false);
   const [input, setInput] = useState('');
   const [deleteWorker, setDeleteWorker] = useState(false);
-  const [deploying, setDeploying] = useState<Partial<
-    Record<DeployStep, 'running' | 'done'>
-  > | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
   const close = () => {
@@ -83,29 +73,19 @@ export function PublishSettings() {
     // Whatever was typed (a Token, an AppSecret) goes with the dialog.
     setInput('');
     setDeleteWorker(false);
+    setFailure(null);
   };
 
-  const act = async (run: () => Promise<void>, done: string | null) => {
+  const act = async (run: () => Promise<unknown>, done: string | null) => {
     setBusy(true);
     setFailure(null);
     try {
       await run();
-      await store.refreshState();
+      await store?.refreshState();
       setNote(done);
       close();
     } catch (err) {
-      setFailure(isSetupError(err) ? err.detail : err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const runTest = async () => {
-    setBusy(true);
-    try {
-      setTest(await gateway.test());
-      setCopied(false);
-      await store.refreshState();
+      setFailure(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -119,21 +99,22 @@ export function PublishSettings() {
     </header>
   );
 
-  // Stays open through the whole setup, also once the account is connected (steps 4 and 5).
-  const setupDialog = setup && (
+  // The same place in both views, so the setup keeps its state when the account connects.
+  const setupDialog = setup && store !== null && (
     <PublishSetup
-      gateway={gateway}
+      store={store}
+      resume={publish.status === 'none' ? publish.connection : null}
+      shippedVersion={
+        publish.status === 'none' || publish.status === 'connected'
+          ? (publish.shipped?.version ?? '')
+          : ''
+      }
       onClose={() => {
         setSetup(false);
         void store.refreshState();
       }}
-      onConnected={() => {
-        void store.refreshState();
-      }}
     />
   );
-
-  // The same place in both views, so the setup keeps its state when the account connects.
   const withSetup = (content: ReactNode) => (
     <>
       {content}
@@ -141,7 +122,7 @@ export function PublishSettings() {
     </>
   );
 
-  if (publish.status !== 'connected') {
+  if (publish.status !== 'connected' || store === null) {
     return withSetup(
       <section className="set-sec ps" aria-labelledby="set-publish">
         {header}
@@ -158,7 +139,9 @@ export function PublishSettings() {
               }}
             >
               <Icon name="link" size={14} />
-              {t('draft.connect')}
+              {publish.connection === null
+                ? t('draft.connect')
+                : t('draft.s1Connected', { name: publish.connection.account_name })}
             </button>
           </div>
         )}
@@ -166,20 +149,23 @@ export function PublishSettings() {
     );
   }
 
+  const api = store.client.publishing;
   const account = publish.account;
-  const outdated = relayOutdated(account);
-  const lastTest = test ?? account.lastTest;
-  const ip =
-    lastTest !== null &&
-    lastTest.wechat !== null &&
-    !lastTest.wechat.ok &&
-    lastTest.wechat.code === '40164'
-      ? (lastTest.wechat.ip ?? null)
-      : null;
-  const sends = account.sends;
+  const relay = account.relay;
+  const lastTest = test ?? account.last_test;
+  const ip = lastTest === null ? null : testLegs(lastTest).ip;
 
-  const track = (p: DeployProgress) => {
-    setDeploying((prev) => ({ ...(prev ?? {}), [p.step]: p.state }));
+  const runTest = async () => {
+    setBusy(true);
+    try {
+      setTest(await api.test(account.id));
+      setCopied(false);
+      await store.refreshState();
+    } catch (err) {
+      setNote(errorText(err));
+    } finally {
+      setBusy(false);
+    }
   };
 
   let dialog: ReactNode = null;
@@ -200,20 +186,14 @@ export function PublishSettings() {
               className="btn btn--primary"
               disabled={busy}
               onClick={() => {
-                setDeploying({});
                 void act(
-                  async () => {
-                    const made = await gateway.redeploy(track);
-                    setNote(t('draft.redeployed', { version: made.relay.version }));
-                  },
-                  t('draft.redeployed', { version: account.relay.requiredVersion }),
-                ).finally(() => {
-                  setDeploying(null);
-                });
+                  () => api.redeploy(account.id),
+                  t('draft.redeployed', { version: publish.shipped.version }),
+                );
               }}
             >
               <Icon name="upload" size={14} />
-              {t('draft.redeployButton')}
+              {busy ? t('draft.deploying') : t('draft.redeployButton')}
             </button>
           </>
         }
@@ -221,45 +201,16 @@ export function PublishSettings() {
         <p className="dr-p dr-p--muted">{t('draft.redeployBody')}</p>
         <dl className="ps-dl">
           <dt>{t('draft.s3Account')}</dt>
-          <dd>Cloudflare · {account.cloudflare.accountName}</dd>
+          <dd>Cloudflare · {account.connection.account_name}</dd>
           <dt>{t('draft.worker')}</dt>
           <dd>
-            {account.relay.workerName}：v{account.relay.version} → v{account.relay.requiredVersion}
+            {relay?.script_name ?? ''}：v{relay?.version ?? '?'} → v{publish.shipped.version}
           </dd>
           <dt>{t('draft.s3Secrets')}</dt>
           <dd>{t('draft.secretKeep')}</dd>
           <dt>{t('draft.impact')}</dt>
           <dd>{t('draft.impactBody')}</dd>
         </dl>
-        {deploying !== null && (
-          <ol className="dr-steps">
-            {(['upload', 'secrets', 'route', 'check'] as const).map((s) => (
-              <li key={s} className={`dr-step dr-step--${deploying[s] ?? 'waiting'}`}>
-                <div className="dr-step__row">
-                  <span className="dr-step__label">
-                    {t(
-                      s === 'upload'
-                        ? 'draft.dUpload'
-                        : s === 'secrets'
-                          ? 'draft.dSecrets'
-                          : s === 'route'
-                            ? 'draft.dRoute'
-                            : 'draft.dCheck',
-                      { version: account.relay.requiredVersion },
-                    )}
-                  </span>
-                  <span className="dr-step__state">
-                    {deploying[s] === 'done'
-                      ? t('draft.stateDone')
-                      : deploying[s] === 'running'
-                        ? t('draft.stateRunning')
-                        : t('draft.stateWaiting')}
-                  </span>
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
         {failure !== null && (
           <p className="ps-fail" role="alert">
             {failure}
@@ -286,11 +237,13 @@ export function PublishSettings() {
               disabled={busy || input === ''}
               onClick={() => {
                 const value = input;
-                // Emptied as soon as the call has it.
+                // Emptied as soon as the request has it.
                 setInput('');
                 void act(
                   () =>
-                    secret ? gateway.rotateAppSecret(value) : gateway.rotateCloudflareToken(value),
+                    secret
+                      ? api.replaceAppSecret(account.id, { app_secret: value })
+                      : api.replaceCloudflareToken(account.connection.id, { api_token: value }),
                   t('draft.rotated'),
                 );
               }}
@@ -341,7 +294,7 @@ export function PublishSettings() {
               type="button"
               className="btn btn--primary"
               disabled={busy}
-              onClick={() => void act(() => gateway.rotateRelayToken(), t('draft.rotated'))}
+              onClick={() => void act(() => api.rotateRelayToken(account.id), t('draft.rotated'))}
             >
               {t('draft.rotate')}
             </button>
@@ -349,6 +302,11 @@ export function PublishSettings() {
         }
       >
         <p className="dr-p">{t('draft.rotateRelayBody')}</p>
+        {failure !== null && (
+          <p className="ps-fail" role="alert">
+            {failure}
+          </p>
+        )}
       </Dialog>
     );
   } else if (ask === 'disconnect') {
@@ -367,7 +325,7 @@ export function PublishSettings() {
               type="button"
               className="btn btn--danger"
               disabled={busy}
-              onClick={() => void act(() => gateway.disconnect({ deleteWorker }), null)}
+              onClick={() => void act(() => api.disconnect(account.id, { deleteWorker }), null)}
             >
               {t('draft.disconnectConfirm')}
             </button>
@@ -385,6 +343,11 @@ export function PublishSettings() {
           />
           {t('draft.deleteWorker')}
         </label>
+        {failure !== null && (
+          <p className="ps-fail" role="alert">
+            {failure}
+          </p>
+        )}
       </Dialog>
     );
   }
@@ -393,18 +356,31 @@ export function PublishSettings() {
     <section className="set-sec ps" aria-labelledby="set-publish">
       {header}
       <p className="ps-intro">{t('draft.pageIntro')}</p>
-      {outdated && (
+      {relay !== null && !relay.protocol_ok && (
+        <div className="ps-outdated ps-outdated--bad" role="alert">
+          <b>
+            <Icon name="alert" size={14} />
+            {t('draft.relayProtocolOld')}
+          </b>
+          <button
+            type="button"
+            className="btn btn--small btn--primary"
+            onClick={() => {
+              setAsk('redeploy');
+            }}
+          >
+            <Icon name="upload" size={13} />
+            {t('draft.actRedeploy')}
+          </button>
+        </div>
+      )}
+      {relay !== null && relay.protocol_ok && relay.outdated && (
         <div className="ps-outdated" role="status">
           <b>
             <Icon name="info" size={14} />
             {t('draft.outdatedTitle')}
           </b>
-          <p>
-            {t('draft.outdatedBody', {
-              have: account.relay.version,
-              need: account.relay.requiredVersion,
-            })}
-          </p>
+          <p>{t('draft.outdatedBody', { have: relay.version, need: publish.shipped.version })}</p>
           <button
             type="button"
             className="btn btn--small btn--primary"
@@ -431,20 +407,11 @@ export function PublishSettings() {
           <div>
             <b>{account.name}</b> <span className="chip">{t('draft.platform')}</span>{' '}
             <span className="chip chip--ok">{t('draft.connected')}</span>
-            <p className="ps-row__body">
-              {sends.last === null
-                ? t('draft.accountNoSends')
-                : t('draft.accountSends', {
-                    count: sends.count,
-                    when: formatWhen(sends.last.at),
-                    result: sends.last.ok ? t('draft.resultOk') : t('draft.resultFailed'),
-                  })}
-            </p>
           </div>
         </div>
         <Row
           icon="server"
-          title={t('draft.rowCloudflare', { name: account.cloudflare.accountName })}
+          title={t('draft.rowCloudflare', { name: account.connection.account_name })}
           body={t('draft.rowCloudflareBody')}
           actions={
             <button
@@ -460,12 +427,16 @@ export function PublishSettings() {
         />
         <Row
           icon="send"
-          title={t('draft.rowRelay', { name: account.relay.workerName })}
-          body={t('draft.rowRelayBody', {
-            url: account.relay.url,
-            version: account.relay.version,
-            when: formatWhen(account.relay.deployedAt),
-          })}
+          title={t('draft.rowRelay', { name: relay?.script_name ?? '' })}
+          body={
+            relay === null
+              ? t('draft.errNotDeployed')
+              : t('draft.rowRelayBody', {
+                  url: relay.url_masked,
+                  version: relay.version,
+                  when: formatWhen(relay.deployed_at),
+                })
+          }
           actions={
             <>
               <button
@@ -492,7 +463,7 @@ export function PublishSettings() {
         />
         <Row
           icon="key"
-          title={t('draft.rowAppId', { appId: account.appId })}
+          title={t('draft.rowAppId', { appId: account.app_id_masked })}
           body={t('draft.rowAppIdBody')}
           actions={
             <button
@@ -515,7 +486,7 @@ export function PublishSettings() {
               {test !== null && (
                 <TestLegs
                   result={test}
-                  version={account.relay.version}
+                  version={relay?.version ?? ''}
                   copied={copied}
                   onCopyIp={(value) => {
                     void window.creatorhub?.copyText(value).then(() => {
