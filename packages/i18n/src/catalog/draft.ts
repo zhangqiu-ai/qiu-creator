@@ -350,6 +350,41 @@ export const draft = defineMessages({
     taskTitle: '傳到草稿箱 · {title}',
     taskDone: '完成',
     taskFailed: '沒有完成',
+    errWechat: '微信回了錯誤',
+    errWechatBody: '微信回了一個 App 不認得的錯誤，這次沒有建立草稿。技術詳情裡有微信的錯誤碼。',
+    errImageMissing: '圖片檔案找不到',
+    errImageMissingBody:
+      '文中引用的圖片檔不在了（可能被移動或刪除）。可以略過、留佔位建草稿，或取消後補回圖片再傳。',
+    errQuality: '壓縮後畫質太差',
+    errQualityBody:
+      '{label} 要壓縮到上限以內，畫質會太差，所以停下來問你。其他圖片和封面都已上傳，不會重傳。',
+    actAcceptQuality: '照樣上傳',
+    errFigure: '公式或圖表沒有畫出來',
+    errFigureBody:
+      'App 要把文中的公式和 Mermaid 圖表畫成圖片一起送出，這次有一張沒畫好。再試一次；仍失敗的話，請檢查那一段的語法。',
+    errCoverRejected: '微信不接受這張封面',
+    errCoverRejectedBody:
+      '封面的比例、大小或格式不合（公眾號封面建議 2.35:1）。換一張，或調整裁切後再傳。',
+    segCloudflare: 'Mac → Cloudflare',
+    failNoSubdomain: 'Cloudflare 帳號還沒有 workers.dev 子網域',
+    failNoSubdomainBody:
+      '轉送服務要用 workers.dev 網址。到 Cloudflare 的「Workers 和 Pages」開通子網域後，再部署一次。',
+    failCloudflare: 'Cloudflare 回了錯誤',
+    failCloudflareBody: '部署沒有完成。技術詳情裡有 Cloudflare 的錯誤碼，請稍後再試。',
+    failUnreachable: 'Cloudflare 沒有回應',
+    failUnreachableBody:
+      '連不上 Cloudflare，可能是網路斷了。部署沒有完成；網路恢復後重試，要再輸入一次 AppSecret。',
+    accountChoice: '這個 Token 能用在多個 Cloudflare 帳號，選一個',
+    renamedNote:
+      '帳號裡已有「{from}」，但不是這個 App 部署的，所以改用「{name}」部署，沒有覆蓋它。',
+    overwriteInstead: '確認是我的，改為覆蓋…',
+    secretAgain: '再輸入一次 AppSecret',
+    s3NameNote: '帳號裡若已有同名、但不是這個 App 部署的 Worker，會自動改用新名稱，不覆蓋。',
+    dCheckToken: '檢查 Token 權限',
+    dCheckName: '檢查 Worker 名稱',
+    relayProtocolOld: '轉送服務太舊，要重新部署後才能傳送',
+    compressedPlain: '已壓縮',
+    stateSkipped: '已略過，留佔位',
   },
   'zh-Hans': {
     sendToDraft: '传到草稿箱',
@@ -694,6 +729,41 @@ export const draft = defineMessages({
     taskTitle: '传到草稿箱 · {title}',
     taskDone: '完成',
     taskFailed: '没有完成',
+    errWechat: '微信返回了错误',
+    errWechatBody: '微信返回了一个 App 不认识的错误，这次没有创建草稿。技术详情里有微信的错误码。',
+    errImageMissing: '图片文件找不到',
+    errImageMissingBody:
+      '文中引用的图片文件不在了（可能被移动或删除）。可以略过、留占位建草稿，或取消后补回图片再传。',
+    errQuality: '压缩后画质太差',
+    errQualityBody:
+      '{label} 要压缩到上限以内，画质会太差，所以停下来问你。其他图片和封面都已上传，不会重传。',
+    actAcceptQuality: '照样上传',
+    errFigure: '公式或图表没有画出来',
+    errFigureBody:
+      'App 要把文中的公式和 Mermaid 图表画成图片一起送出，这次有一张没画好。再试一次；仍失败的话，请检查那一段的语法。',
+    errCoverRejected: '微信不接受这张封面',
+    errCoverRejectedBody:
+      '封面的比例、大小或格式不合（公众号封面建议 2.35:1）。换一张，或调整裁切后再传。',
+    segCloudflare: 'Mac → Cloudflare',
+    failNoSubdomain: 'Cloudflare 账号还没有 workers.dev 子域名',
+    failNoSubdomainBody:
+      '转送服务要用 workers.dev 网址。到 Cloudflare 的「Workers 和 Pages」开通子域名后，再部署一次。',
+    failCloudflare: 'Cloudflare 返回了错误',
+    failCloudflareBody: '部署没有完成。技术详情里有 Cloudflare 的错误码，请稍后再试。',
+    failUnreachable: 'Cloudflare 没有响应',
+    failUnreachableBody:
+      '连不上 Cloudflare，可能是网络断了。部署没有完成；网络恢复后重试，要再输入一次 AppSecret。',
+    accountChoice: '这个 Token 能用在多个 Cloudflare 账号，选一个',
+    renamedNote:
+      '账号里已有「{from}」，但不是这个 App 部署的，所以改用「{name}」部署，没有覆盖它。',
+    overwriteInstead: '确认是我的，改为覆盖…',
+    secretAgain: '再输入一次 AppSecret',
+    s3NameNote: '账号里若已有同名、但不是这个 App 部署的 Worker，会自动改用新名称，不覆盖。',
+    dCheckToken: '检查 Token 权限',
+    dCheckName: '检查 Worker 名称',
+    relayProtocolOld: '转送服务太旧，要重新部署后才能传送',
+    compressedPlain: '已压缩',
+    stateSkipped: '已略过，留占位',
   },
   en: {
     sendToDraft: 'Send to Drafts',
@@ -1058,5 +1128,43 @@ export const draft = defineMessages({
     taskTitle: 'Send to Drafts · {title}',
     taskDone: 'Done',
     taskFailed: 'Not finished',
+    errWechat: 'WeChat returned an error',
+    errWechatBody:
+      'WeChat answered with an error the App does not know; no draft was made. The technical details have WeChat’s code.',
+    errImageMissing: 'A picture file is missing',
+    errImageMissingBody:
+      'A picture the article uses is gone (moved or deleted). Skip it and make the draft with a placeholder, or cancel, put the picture back and send again.',
+    errQuality: 'Compressing would ruin the picture',
+    errQualityBody:
+      '{label} would lose too much quality to fit the limit, so the App stopped to ask. The other pictures and the cover are uploaded and will not be sent again.',
+    actAcceptQuality: 'Upload Anyway',
+    errFigure: 'A formula or diagram was not drawn',
+    errFigureBody:
+      'The App draws the article’s formulas and Mermaid diagrams as pictures to send along; one did not draw. Try again; if it still fails, check that part’s syntax.',
+    errCoverRejected: 'WeChat refused the cover',
+    errCoverRejectedBody:
+      'The cover’s shape, size or format does not fit (WeChat covers are best at 2.35:1). Pick another or adjust the crop, then send again.',
+    segCloudflare: 'Mac → Cloudflare',
+    failNoSubdomain: 'The Cloudflare account has no workers.dev subdomain',
+    failNoSubdomainBody:
+      'The relay needs a workers.dev address. Turn one on under Workers & Pages on Cloudflare, then deploy again.',
+    failCloudflare: 'Cloudflare returned an error',
+    failCloudflareBody:
+      'Deploying did not finish. The technical details have Cloudflare’s code; try again later.',
+    failUnreachable: 'Cloudflare is not answering',
+    failUnreachableBody:
+      'Cloudflare cannot be reached; the network may be down. Deploying did not finish; when the network is back, retry and enter the AppSecret again.',
+    accountChoice: 'This Token reaches several Cloudflare accounts; pick one',
+    renamedNote:
+      'The account already has 「{from}」, not deployed by this App, so the relay went up as 「{name}」 and nothing was overwritten.',
+    overwriteInstead: 'It’s Mine, Overwrite Instead…',
+    secretAgain: 'Enter the AppSecret again',
+    s3NameNote:
+      'If the account already has a Worker with this name that this App did not deploy, a new name is used; nothing is overwritten.',
+    dCheckToken: 'Check the Token’s permission',
+    dCheckName: 'Check the Worker name',
+    relayProtocolOld: 'The relay is too old to send with; redeploy it first',
+    compressedPlain: 'Compressed',
+    stateSkipped: 'Skipped, placeholder kept',
   },
 });
