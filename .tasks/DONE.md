@@ -1,3 +1,11 @@
+## QC-134: 關閉對話框與浮層時畫面閃兩下
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
+
+**Completed:** 2026-11-29（ca15af2，merge 30375c2）
+
+根因：`useExitFade` 的退場副本保留原 class，插入時 CSS 進場動畫（`qc-fade-in`、`qc-dialog-in`、`qc-pop-in`）重播，浮層先消失一幀再淡入、縮放後才淡出；減少動態效果同樣受影響；側欄副本也一樣。修正：`stillPicture()` 用行內 `animation:none !important` 凍結副本。順帶修好：確認框 Esc 被頁面層再用一次，選取清空後卡片上移 52 px（作品庫、回收站、素材庫）；側欄收合冒橫向捲軸（`.shell overflow:clip`）；⌘W 在對話框上關掉整個視窗（改成只關最上層）；HoverCard 與工具提示改為淡出。新增逐幀 e2e `overlay-close-flicker.spec.ts`（28 種關法 × 一般／減少動態），在 e45eea9 上失敗、修後通過；DESIGN.md 加「關閉浮層」。參考庫 c8e0f02：animation-easing、stable-sidebar-toggle，並註明缺口。子會話：test 1503/0；e2e 一般 86/0/10、動效 87/0/9。合併後 lint、typecheck、e2e tsc 通過，apps/mac 561/561。NOT_VERIFIED：Lite 模式、真實全螢幕 Space 切換。
+
 ## QC-133: 發版前檢查（6ddd319）
 
 **Priority:** P1 | **Assignee:** qc-frontend（代 qc-test，額度已滿） | **Tags:** test, release
