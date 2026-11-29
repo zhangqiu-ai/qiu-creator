@@ -28,6 +28,7 @@ import {
 } from './asset-search.js';
 import { useRefreshOn } from './events.js';
 import { formatDateTime, formatNumber, t } from './i18n.js';
+import { requestSettings } from './navigation.js';
 import { Icon } from './Icon.js';
 import { ownName } from './ui-sdk-fixes.js';
 
@@ -393,7 +394,11 @@ export function useSearchIndex(client: CreatorHubClient): AssetSearchIndexStatus
     };
   }, [read]);
   const busy =
-    status !== null && (status.state !== 'idle' || status.pending > 0 || status.ocr_pending > 0);
+    status !== null &&
+    (status.state !== 'idle' ||
+      status.pending > 0 ||
+      status.ocr_pending > 0 ||
+      status.semantic.state === 'indexing');
   useEffect(() => {
     if (!busy) return;
     const timer = setInterval(read, 4000);
@@ -410,6 +415,11 @@ export function waiting(s: AssetSearchIndexStatus): number {
   return Math.max(s.pending, s.ocr_pending);
 }
 
+/** What the index still has to do, the 語意 layer included (QC-143): the status line's count. */
+export function remaining(s: AssetSearchIndexStatus): number {
+  return Math.max(waiting(s), s.semantic.state === 'indexing' ? s.semantic.pending : 0);
+}
+
 export function IndexStatus({
   client,
   status,
@@ -423,8 +433,11 @@ export function IndexStatus({
   const [open, setOpen] = useState(false);
   const [asked, setAsked] = useState(false);
   if (status === null) return null;
-  const n = waiting(status);
+  const n = remaining(status);
   const busy = status.state !== 'idle' || n > 0;
+  // On battery the slow layers (圖中文字, 語意) go one at a time (QC-143).
+  const slowed = busy && status.power === 'battery';
+  const sem = status.semantic;
   const name = ownName(t('assets.indexTitle'));
   const done = status.total - status.pending;
   const ocrDone = status.total - status.ocr_pending;
@@ -442,6 +455,7 @@ export function IndexStatus({
             : busy
               ? t('assets.indexBusy', { count: formatNumber(n) })
               : t('assets.indexDone')}
+          {slowed && ` · ${t('assets.indexSlow')}`}
         </span>
       </PopoverTrigger>
       {open && (
@@ -459,7 +473,19 @@ export function IndexStatus({
           ) : (
             <p className="aindex__note">{t('assets.indexOcrUnavailable')}</p>
           )}
-          {busy && <p className="aindex__note">{t('assets.indexNameOnly')}</p>}
+          {sem.state === 'unavailable' ? (
+            <p className="aindex__note">{t('assets.indexSemanticOff')}</p>
+          ) : (
+            <Layer label={t('assets.indexSemantic')} done={sem.indexed} total={sem.total} />
+          )}
+          {slowed ? (
+            <p className="aindex__note aindex__battery">
+              <Icon name="pulse" size={12} />
+              {t('assets.indexBattery')}
+            </p>
+          ) : (
+            busy && <p className="aindex__note">{t('assets.indexNameOnly')}</p>
+          )}
           {status.rebuilt_at !== null && (
             <p className="aindex__note">
               {t('assets.indexRebuiltAt', { time: formatDateTime(new Date(status.rebuilt_at)) })}
@@ -467,6 +493,16 @@ export function IndexStatus({
           )}
           {owner && (
             <div className="aindex__acts">
+              <button
+                type="button"
+                className="btn btn--small btn--ghost"
+                onClick={() => {
+                  setOpen(false);
+                  requestSettings('search');
+                }}
+              >
+                {t('assets.indexToSettings')}
+              </button>
               {asked ? (
                 <>
                   <span className="aindex__note">{t('assets.rebuildAsk')}</span>

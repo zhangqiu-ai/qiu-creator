@@ -106,6 +106,8 @@ export interface AssetViewerProps {
   onPurge: (asset: AssetRecord) => void;
   /** Space on a picture or text: the full-window preview. */
   onFullPreview: (asset: AssetRecord, from: Element | null) => void;
+  /** 找相似 (QC-143) for pictures and videos; absent hides the button. */
+  onFindSimilar?: (asset: AssetRecord) => void;
 }
 
 export function AssetViewer(props: AssetViewerProps) {
@@ -299,6 +301,21 @@ export function AssetViewer(props: AssetViewerProps) {
           )}
           {mode === 'active' ? (
             <>
+              {props.onFindSimilar !== undefined &&
+                (asset.kind === 'image' || asset.kind === 'video') && (
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--small"
+                    aria-keyshortcuts="Meta+Shift+S"
+                    title={`${t('assets.findSimilar')} ⌘⇧S`}
+                    onClick={() => {
+                      props.onFindSimilar?.(asset);
+                    }}
+                  >
+                    <Icon name="link" size={14} />
+                    {t('assets.findSimilar')}
+                  </button>
+                )}
               <button
                 type="button"
                 className="btn btn--ghost btn--small"

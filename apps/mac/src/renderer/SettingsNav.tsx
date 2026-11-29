@@ -4,7 +4,15 @@ import type { MessageKey } from '@qiu-creator/i18n';
 import { t } from './i18n.js';
 
 export type SettingsCategory =
-  'appearance' | 'service' | 'backup' | 'ai' | 'publish' | 'agents' | 'folders' | 'about';
+  | 'appearance'
+  | 'service'
+  | 'backup'
+  | 'ai'
+  | 'publish'
+  | 'agents'
+  | 'folders'
+  | 'search'
+  | 'about';
 
 const cat = (key: SettingsCategory, label: MessageKey, icon: IconName) => ({
   key,
@@ -22,6 +30,7 @@ export const CATEGORIES: readonly { key: SettingsCategory; label: string; icon: 
   cat('publish', 'draft.catPublish', 'send'),
   cat('agents', 'agents.catAgents', 'robot'),
   cat('folders', 'settings.catFolders', 'folder'),
+  cat('search', 'settings.catSearch', 'search'),
   cat('about', 'settings.catAbout', 'info'),
 ];
 
@@ -34,6 +43,7 @@ export const CATEGORY_HEADING: Readonly<Record<SettingsCategory, string>> = {
   publish: 'set-publish',
   agents: 'set-agents',
   folders: 'set-folders',
+  search: 'set-search',
   about: 'set-about',
 };
 

@@ -6,7 +6,7 @@ import { useEffect } from 'react';
  * callback through every level in between.
  */
 
-export type SettingsSection = 'ai' | 'agents' | 'publish';
+export type SettingsSection = 'ai' | 'agents' | 'publish' | 'search';
 
 const EVENT = 'qc:open-settings';
 
@@ -20,7 +20,8 @@ export function useSettingsRequests(open: (section: SettingsSection) => void): v
     const on = (e: Event) => {
       if (!(e instanceof CustomEvent)) return;
       const section: unknown = e.detail;
-      if (section === 'ai' || section === 'agents' || section === 'publish') open(section);
+      if (section === 'ai' || section === 'agents' || section === 'publish' || section === 'search')
+        open(section);
     };
     window.addEventListener(EVENT, on);
     return () => {

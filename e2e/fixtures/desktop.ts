@@ -10,6 +10,12 @@ import {
   type PublishingFakes,
 } from '../../services/mac-server/test/fake-publishing.js';
 import {
+  startFakeModelServer,
+  FakeEmbedder,
+  type FakeModelServer,
+} from '../../services/mac-server/test/fake-semantic.js';
+import { fixedPower } from '../../services/mac-server/src/power/power-source.js';
+import {
   makeTempHome,
   startTestServer,
   TEST_TOKEN,
@@ -47,6 +53,12 @@ interface Desktop {
    * a file's path (an upload keeps its name); other images have none.
    */
   ocrText: Map<string, string[]>;
+  /**
+   * QC-143: the local semantic model is a fake colour model, downloaded from a
+   * local server (`server.mode` sets how it serves); `power` is the Mac's power
+   * source as the indexer sees it.
+   */
+  semantic: { server: FakeModelServer; power: ReturnType<typeof fixedPower> };
   /**
    * Quit the app and start it again on the same profile and service (QC-047:
    * tabs restored on the next launch). `page` and `app` above stay the first
@@ -89,6 +101,10 @@ export const test = base.extend<{ desktop: Desktop }>({
       resources.defer(() => {
         publishing.uninstall();
       });
+      // QC-143: no real model and no network; a fake model from a local server.
+      const modelServer = await startFakeModelServer();
+      resources.defer(() => modelServer.close());
+      const power = fixedPower('ac');
       // Reuse the service test harness for MemorySecretStore and loopback ports.
       const backend = await startTestServer({
         publishing: publishing.options,
@@ -99,6 +115,15 @@ export const test = base.extend<{ desktop: Desktop }>({
           video: { chunkBytes: 256 * 1024, pollMs: 20, processingTimeoutMs: 5000 },
         },
         assetLibrary: { trash: systemTrash },
+        semantic: {
+          manifest: modelServer.manifest,
+          factory: (_dir, m) => Promise.resolve(new FakeEmbedder(m.id)),
+          power,
+          pollMs: 20,
+          // Long enough that a few pictures on battery keep the index busy for a while.
+          batteryPauseMs: 1500,
+          retryDelaysMs: [20],
+        },
         assetSearch: {
           ocr: {
             recognize: (file: string) =>
@@ -174,6 +199,7 @@ export const test = base.extend<{ desktop: Desktop }>({
         systemTrash,
         publishing,
         ocrText,
+        semantic: { server: modelServer, power },
         relaunch,
       });
     } finally {
