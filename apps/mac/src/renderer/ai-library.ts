@@ -6,12 +6,14 @@ import type {
   AiOutputLanguage,
   AiPreferences,
   AiTaskKind,
+  BuiltinPromptId,
   CreatePromptRequest,
   Prompt,
   PromptScene,
 } from '@qiu-creator/contracts';
-import { createContext, useContext, useSyncExternalStore } from 'react';
-import { currentLocale } from './i18n.js';
+import { translate, type Locale, type MessageKey } from '@qiu-creator/i18n';
+import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
+import { currentLocale, useLocale } from './i18n.js';
 
 /**
  * The AI choices shared by the whole app (QC-075, PT-20261122-003): the
@@ -129,7 +131,8 @@ export class AiLibrary {
 
   find(id: string | null): Prompt | null {
     if (id === null) return null;
-    return this.state.prompts?.find((p) => p.id === id) ?? null;
+    const found = this.state.prompts?.find((p) => p.id === id);
+    return found === undefined ? null : localizedPrompt(found, currentLocale());
   }
 }
 
@@ -138,14 +141,44 @@ export const AiLibraryContext = createContext<AiLibrary | null>(null);
 const NO_STATE = () => EMPTY;
 const NO_SUBSCRIBE = () => () => undefined;
 
-/** The shared store and its state (an empty state while not connected). */
+/**
+ * The shared store and its state (an empty state while not connected), the
+ * built-in prompts named in the interface language.
+ */
 export function useAiLibrary(): { library: AiLibrary | null; state: AiLibraryState } {
   const library = useContext(AiLibraryContext);
-  const state = useSyncExternalStore(
+  const stored = useSyncExternalStore(
     library?.subscribe ?? NO_SUBSCRIBE,
     library?.getSnapshot ?? NO_STATE,
   );
+  const locale = useLocale();
+  const state = useMemo(
+    () =>
+      stored.prompts === null
+        ? stored
+        : { ...stored, prompts: stored.prompts.map((p) => localizedPrompt(p, locale)) },
+    [stored, locale],
+  );
   return { library, state };
+}
+
+const BUILTIN_NAMES: Readonly<Record<BuiltinPromptId, MessageKey>> = {
+  'builtin-polish': 'ai.presetPolish',
+  'builtin-expand': 'ai.presetExpand',
+  'builtin-shorten': 'ai.presetShorten',
+  'builtin-tone': 'ai.presetTone',
+  'builtin-title': 'ai.promptTitle',
+  'builtin-cover': 'ai.promptCover',
+};
+
+/**
+ * A built-in prompt is part of the app, so it is named in the interface
+ * language (the service sends 繁體, QC-140). The user's own stay as written.
+ */
+export function localizedPrompt(prompt: Prompt, locale: Locale): Prompt {
+  if (!prompt.builtin) return prompt;
+  const key = (BUILTIN_NAMES as Readonly<Record<string, MessageKey | undefined>>)[prompt.id];
+  return key === undefined ? prompt : { ...prompt, name: translate(locale, key) };
 }
 
 /** The interface language, sent so `follow` has something to fall back on. */

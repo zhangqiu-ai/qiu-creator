@@ -317,6 +317,9 @@ export function PromptPicker({
             );
           })}
         </CommandList>
+        {entries.some((e) => e.disabled && e.prompt.scene === 'full') && (
+          <p className="qpop__why">{t('ai.pickerFullNote')}</p>
+        )}
         {state.prompts === null && !state.failed && (
           <span className="qpop__empty">{t('common.loading')}</span>
         )}
