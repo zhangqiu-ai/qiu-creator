@@ -157,7 +157,7 @@ test('公眾號排版：四套主題、預覽就是貼上的樣子、每件作�
   const { page } = desktop;
   await page.setViewportSize({ width: 1600, height: 960 });
   await page.emulateMedia({ colorScheme: 'light' });
-  await makeArticle(desktop);
+  const first = await makeArticle(desktop);
   await page.reload();
   await openBody(page, /一人写作/);
 
@@ -219,6 +219,12 @@ test('公眾號排版：四套主題、預覽就是貼上的樣子、每件作�
   });
 
   await test.step('每件作品記住自己的；新作品沿用上次選的', async () => {
+    // Stored by the service on the 公眾號 version, and as the last pick.
+    const c = desktop.backend.client;
+    await expect
+      .poll(async () => (await c.variants.get(first.id, 'wechat_mp')).layout_theme)
+      .toBe('qingdan');
+    expect((await c.settings.wechatLayoutTheme()).theme).toBe('qingdan');
     await page.reload();
     await openBody(page, /一人写作/);
     await expect(themeButton(page)).toHaveAccessibleName('排版主題：清單');
@@ -229,6 +235,8 @@ test('公眾號排版：四套主題、預覽就是貼上的樣子、每件作�
     await pickTheme(page, '墨線');
     await openBody(page, /一人写作/);
     await expect(themeButton(page)).toHaveAccessibleName('排版主題：清單');
+    // The original is never touched by a theme.
+    expect((await c.works.get(first.id)).markdown).toBe(first.markdown);
   });
 });
 

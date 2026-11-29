@@ -4,6 +4,7 @@ import type {
   Platform,
   VariantCover,
   VariantView,
+  WechatLayoutTheme,
 } from '@qiu-creator/contracts';
 import { serviceErrorText } from '../restoring.js';
 
@@ -254,6 +255,48 @@ export class OverrideSession {
     } catch {
       // Keep what we have; the next event or save tries again.
     }
+  }
+
+  /**
+   * 公眾號排版主題 (QC-136): written on its own, right away, with the revision it
+   * was picked on. Nothing else goes with it, so a 409 means only that the
+   * overrides moved on elsewhere: the pick is sent again on the new revision
+   * (it changes nothing but the theme). Resolves with the theme in effect.
+   */
+  async setLayoutTheme(theme: WechatLayoutTheme | null): Promise<WechatLayoutTheme | null> {
+    if (this.disposed) return null;
+    while (this.saving !== null) await this.saving;
+    const send = (base: number) =>
+      this.client.variants.patch(this.workId, this.state.platform, {
+        base_revision: base,
+        layout_theme: theme,
+      });
+    let view: VariantView;
+    let movedOn = false;
+    try {
+      view = await send(this.state.view.revision);
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.status !== 409) throw err;
+      movedOn = true;
+      const latest = await this.client.variants.get(this.workId, this.state.platform);
+      view = await send(latest.revision);
+    }
+    if (this.isDisposed()) return view.layout_theme_effective;
+    if (movedOn && this.hasPending()) {
+      // Someone else changed other fields: take only the theme, so my pending
+      // edits still meet that newer revision as a 409 and are never saved over it.
+      this.set({
+        view: {
+          ...this.state.view,
+          layout_theme: view.layout_theme,
+          layout_theme_effective: view.layout_theme_effective,
+          layout_theme_source: view.layout_theme_source,
+        },
+      });
+    } else {
+      this.set({ view });
+    }
+    return view.layout_theme_effective;
   }
 
   /** Retry after an error. */

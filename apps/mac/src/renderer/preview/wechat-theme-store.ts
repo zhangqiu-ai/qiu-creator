@@ -1,18 +1,10 @@
-import {
-  DEFAULT_WECHAT_THEME,
-  isWechatThemeId,
-  type WechatThemeId,
-} from '@qiu-creator/platform-preview/wechat';
-
 /**
- * Which 公眾號 theme a work uses (QC-136): each work keeps its own; a work with
- * none takes the one picked last. Until the service stores it on the 公眾號
- * version (`layout_theme`), the choice lives in this browser profile; the
- * service then becomes the source and this only remembers the last pick.
+ * What the 公眾號 copy remembers in this browser profile (QC-136): whether the
+ * first-use note was seen, and the 方案 B experiment switch. The theme itself
+ * is the service's (`layout_theme` on the 公眾號 version, the last pick as the
+ * default for new works).
  */
 
-const LAST = 'qc.wechatTheme.last';
-const workKey = (workId: string) => `qc.wechatTheme.work.${workId}`;
 const INTRO = 'qc.wechatCopy.introSeen';
 const EMBED = 'qc.wechatCopy.embedImages';
 
@@ -43,29 +35,6 @@ function write(kv: KeyValue | null, key: string, value: string): void {
   } catch {
     // Private storage off: the choice holds until the App closes.
   }
-}
-
-/** The theme the service says a work uses, when it knows (null until it stores one). */
-export function themeFor(
-  workId: string,
-  fromService: unknown,
-  kv: KeyValue | null = store(),
-): WechatThemeId {
-  if (isWechatThemeId(fromService)) return fromService;
-  const own = read(kv, workKey(workId));
-  if (isWechatThemeId(own)) return own;
-  const last = read(kv, LAST);
-  return isWechatThemeId(last) ? last : DEFAULT_WECHAT_THEME;
-}
-
-/** Remember a pick for this work and as the one new works start with. */
-export function rememberTheme(
-  workId: string,
-  theme: WechatThemeId,
-  kv: KeyValue | null = store(),
-): void {
-  write(kv, workKey(workId), theme);
-  write(kv, LAST, theme);
 }
 
 export function introSeen(kv: KeyValue | null = store()): boolean {

@@ -50,6 +50,7 @@ import {
   type PreviewPrefs,
 } from './preview/preview-prefs.js';
 import { PreviewStage } from './preview/PreviewStage.js';
+import type { WechatThemeId } from '@qiu-creator/platform-preview/wechat';
 import { useWechatArticle, type ImageLookup } from './preview/wechat-article.js';
 import { WechatLayout } from './preview/WechatLayout.js';
 import type { PrefStorage } from './sidebar-prefs.js';
@@ -403,11 +404,18 @@ export function PreviewPanel({
   }, [list, states, bodies, source, work, workCoverAssetId, locale, platform, caret]);
   // 公眾號排版 (QC-136): articles only; the converter runs while 公眾號 is shown.
   const layoutOn = platform === 'wechat_mp' && source.format === 'markdown';
+  const wechatSession = sessions?.get('wechat_mp');
+  const saveTheme = useCallback(
+    (theme: WechatThemeId) => wechatSession?.setLayoutTheme(theme) ?? Promise.resolve(null),
+    [wechatSession],
+  );
   const article = useWechatArticle({
     workId: work.id,
     title: source.title,
     markdown: layoutOn ? source.text : '',
     lookup: lookupImage,
+    serverTheme: states.get('wechat_mp')?.view.layout_theme_effective ?? null,
+    saveTheme,
   });
   const eventStatus = useEventStatus();
   const baseModel = models.get(platform) ?? null;

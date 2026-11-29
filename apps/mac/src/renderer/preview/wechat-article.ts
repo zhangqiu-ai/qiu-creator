@@ -1,4 +1,5 @@
 import {
+  DEFAULT_WECHAT_THEME,
   renderWechatArticle,
   type WechatImage,
   type WechatLabels,
@@ -19,7 +20,6 @@ import {
 import type { WechatPicture } from '../../shared/bridge.js';
 import { t } from '../i18n.js';
 import { WechatFigures, figurePng, type FigureState } from './wechat-figures.js';
-import { rememberTheme, themeFor } from './wechat-theme-store.js';
 
 /**
  * The 公眾號 article of one work (QC-136): its theme, the preview (the
@@ -93,20 +93,31 @@ export function useWechatArticle(opts: {
   title: string;
   markdown: string;
   lookup: ImageLookup | undefined;
+  /** The theme in effect, as the service resolved it (own, else last picked, else 素箋); null while loading. */
+  serverTheme: WechatThemeId | null;
+  /** Save a pick as this work's theme; resolves with the theme the service then uses. */
+  saveTheme: (theme: WechatThemeId) => Promise<WechatThemeId | null>;
 }): WechatArticle {
-  const { workId, lookup } = opts;
+  const { workId, lookup, serverTheme, saveTheme } = opts;
   const markdown = useDeferredValue(opts.markdown);
   const title = useDeferredValue(opts.title);
-  const [theme, setThemeState] = useState<WechatThemeId>(() => themeFor(workId, null));
-  useEffect(() => {
-    setThemeState(themeFor(workId, null));
-  }, [workId]);
+  // A pick shows at once; the service's answer replaces it when it arrives.
+  const [picked, setPicked] = useState<{ workId: string; theme: WechatThemeId } | null>(null);
+  const theme = picked?.workId === workId ? picked.theme : (serverTheme ?? DEFAULT_WECHAT_THEME);
   const setTheme = useCallback(
     (next: WechatThemeId) => {
-      rememberTheme(workId, next);
-      setThemeState(next);
+      setPicked({ workId, theme: next });
+      saveTheme(next)
+        .then((effective) => {
+          setPicked((p) => (p?.workId === workId && p.theme === next ? null : p));
+          if (effective !== null && effective !== next) setPicked({ workId, theme: effective });
+        })
+        .catch(() => {
+          // Not saved: the service's theme shows again.
+          setPicked((p) => (p?.workId === workId && p.theme === next ? null : p));
+        });
     },
-    [workId],
+    [workId, saveTheme],
   );
 
   const images = useImages(markdown, lookup);

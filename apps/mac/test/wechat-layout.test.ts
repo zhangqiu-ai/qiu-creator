@@ -18,10 +18,8 @@ import { sizedSvg, svgSize } from '../src/renderer/preview/wechat-figures.js';
 import {
   embedImages,
   introSeen,
-  rememberTheme,
   setEmbedImages,
   setIntroSeen,
-  themeFor,
   type KeyValue,
 } from '../src/renderer/preview/wechat-theme-store.js';
 
@@ -118,21 +116,7 @@ describe('main process: what it accepts (QC-136)', () => {
   });
 });
 
-describe('theme memory (each work its own; new works the last pick)', () => {
-  it('falls back to 素箋, then follows the last pick, while a work keeps its own', () => {
-    const store = kv();
-    expect(themeFor('a', null, store)).toBe('sujian');
-    rememberTheme('a', 'qingdan', store);
-    expect(themeFor('a', null, store)).toBe('qingdan');
-    expect(themeFor('b', null, store)).toBe('qingdan');
-    rememberTheme('b', 'moxian', store);
-    expect(themeFor('a', null, store)).toBe('qingdan');
-    expect(themeFor('c', null, store)).toBe('moxian');
-    // The service's answer wins once it stores one; junk is ignored.
-    expect(themeFor('a', 'liubai', store)).toBe('liubai');
-    expect(themeFor('a', 'nope', store)).toBe('qingdan');
-  });
-
+describe('what the copy remembers in this profile', () => {
   it('the first-use note and the 方案 B experiment are remembered; B is off by default', () => {
     const store = kv();
     expect(introSeen(store)).toBe(false);
@@ -152,9 +136,9 @@ describe('theme memory (each work its own; new works the last pick)', () => {
         throw new Error('denied');
       },
     };
-    expect(themeFor('a', null, broken)).toBe('sujian');
+    expect(introSeen(broken)).toBe(false);
     expect(() => {
-      rememberTheme('a', 'liubai', broken);
+      setEmbedImages(true, broken);
     }).not.toThrow();
   });
 });
