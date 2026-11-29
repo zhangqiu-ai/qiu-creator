@@ -28,6 +28,7 @@ import {
 import { codeText, t, useLocale } from './i18n.js';
 import { AiPanel, type AiSelection, type AiTab } from './AiPanel.js';
 import { AI_BLOCK_LABEL, AiProviders, RewriteSession } from './ai-session.js';
+import { FullTextSession } from './ai-fulltext.js';
 import { ImageGenSession } from './ai-images.js';
 import { chooseModel, useCostConfirm } from './AiImageTab.js';
 import { InlineAi } from './InlineAi.js';
@@ -379,17 +380,20 @@ function SessionEditor({
   const [ai, setAi] = useState<{
     providers: AiProviders;
     rewrite: RewriteSession;
+    fullText: FullTextSession;
     images: ImageGenSession;
   } | null>(null);
   useEffect(() => {
     const providers = new AiProviders(client);
     const rewrite = new RewriteSession(client, session, providers);
+    const fullText = new FullTextSession(client, session, providers);
     const images = new ImageGenSession(client, session, providers);
-    setAi({ providers, rewrite, images });
+    setAi({ providers, rewrite, fullText, images });
     void rewrite.loadProvider();
     void images.load();
     return () => {
       rewrite.dispose();
+      fullText.dispose();
       images.dispose();
     };
   }, [client, session, work.id]);
@@ -542,6 +546,7 @@ function SessionEditor({
   useChangeEvents((event) => {
     if (event.entity === 'job' && event.action.startsWith('ai_job.')) {
       void ai?.rewrite.jobChanged(event.entity_id);
+      void ai?.fullText.jobChanged(event.entity_id);
       void ai?.images.jobChanged(event.entity_id);
       return;
     }
@@ -1331,6 +1336,7 @@ function SessionEditor({
               <AiPanel
                 providers={ai.providers}
                 rewrite={ai.rewrite}
+                fullText={ai.fullText}
                 selection={aiSelection}
                 readOnly={readOnly}
                 revisionNumber={(id) => numbers.get(id)}
