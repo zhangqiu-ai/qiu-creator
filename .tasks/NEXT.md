@@ -1,5 +1,11 @@
 # Next
 
+## QC-152: 服務誤啟動防護：沒有指定資料目錄時拒絕開真實資料
+
+**Priority:** P1 | **Assignee:** qc-backend ＋ qc-release | **Tags:** M3, backend
+
+2026-11-29 事故：QC-150 驗證打包時直接 import 產物 server.mjs，未設 CREATORHUB_HOME，服務開了真實 ~/CreatorHub 並遷移到 0030（已安裝的 9dad637 因此重啟會失敗，由發版 0fdf197 解除）。採 qc-backend 方案 A＋B：一、main.ts 在 CREATORHUB_HOME 未設且不是 launchd／打包 App 啟動（明確標記，如 CREATORHUB_LAUNCHED_BY）時拒絕執行並說明原因；二、launchd 範本與 App 啟動帶標記，升級時範本一起更新（與 qc-release 協調）；三、提供固定用 mkdtemp home、埠 0 的 smoke-artifact 腳本，文件與 build-artifact 測試註明產物不可直接執行。要有自動測試證明未設時拒絕、標記存在時照常啟動。
+
 ## QC-135: 時序敏感 e2e 改寫
 
 **Priority:** P3 | **Assignee:** qc-test | **Tags:** test
