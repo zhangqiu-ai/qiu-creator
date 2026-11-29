@@ -1,8 +1,11 @@
 import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
 import type {
   AssetKind,
+  AssetFacets,
+  AssetListItem,
   AssetRecord,
   AssetReferences,
+  AssetSearchIndexStatus,
   Mount,
   Project,
 } from '@qiu-creator/contracts';
@@ -13,6 +16,7 @@ import {
   useRef,
   useState,
   type DragEvent,
+  type ReactNode,
   type MouseEvent,
 } from 'react';
 import {
@@ -42,12 +46,25 @@ import { Highlight, SearchHighlight } from './Highlight.js';
 import { Lightbox, type LightboxItem } from './Lightbox.js';
 import { PageScroll } from './PageScroll.js';
 import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
+import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '@ui-sdk/react/menu';
 import { AssetThumb } from './AssetThumb.js';
-import { AssetViewer, TextContent } from './AssetViewer.js';
+import { AssetViewer, InfoCard, TextContent, useAssetRefs } from './AssetViewer.js';
 import { nextAfterRemoval } from './asset-viewer.js';
 import type { Rect } from './lightbox-math.js';
+import { PLATFORM_SHORT_KEY } from '@qiu-creator/platform-preview';
 import { Icon } from './Icon.js';
 import { formatNumber, t } from './i18n.js';
+import { AssetFilterChips, IndexStatus, useSearchIndex, waiting } from './AssetFilters.js';
+import {
+  activeFilters,
+  filterQuery,
+  FIRST_ROWS,
+  MATCH_FIELD,
+  matchedFields,
+  NO_FILTERS,
+  snippetParts,
+  type SearchFilters,
+} from './asset-search.js';
 
 type KindFilter = 'all' | AssetKind;
 const KIND_FILTERS: readonly KindFilter[] = ['all', 'image', 'video', 'audio', 'markdown', 'other'];
@@ -82,8 +99,12 @@ export function groupAssets(
 }
 
 interface Listing {
-  items: AssetRecord[];
+  items: AssetListItem[];
   total: number;
+  /** With a search: how far the index is (QC-142). */
+  index?: AssetSearchIndexStatus | undefined;
+  /** The counts beside the filter options (QC-142). */
+  facets?: AssetFacets | undefined;
 }
 
 type Scope = 'active' | 'unreferenced' | 'trash';
@@ -147,14 +168,19 @@ export function AssetsPage({
 }) {
   const [scope, setScope] = useState<Scope>('active');
   const [kind, setKind] = useState<KindFilter>('all');
-  /** QC-139: only images AI made. */
-  const [aiOnly, setAiOnly] = useState(false);
+  /** QC-142: AI 生成, 時間, 更多篩選 and, with a search, the sort. */
+  const [filters, setFilters] = useState<SearchFilters>(NO_FILTERS);
+  /** 符合 shows two rows until 顯示全部. */
+  const [showAll, setShowAll] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
   const [listing, setListing] = useState<Listing | null>(null);
   const [trashTotal, setTrashTotal] = useState(0);
   const [failed, setFailed] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(focusAssetId ?? null);
+  /** 素材資訊 beside the grid (⌘I, QC-142): the selected asset's card, the results stay. */
+  const [infoOpen, setInfoOpen] = useState(false);
   const [picks, setPicks] = useState<readonly string[]>([]);
   const [focused, setFocused] = useState<AssetRecord | null>(null);
   const [queuedNote, setQueuedNote] = useState<string | null>(null);
@@ -179,13 +205,15 @@ export function AssetsPage({
         scope,
         kind: kind === 'all' || scope === 'trash' ? undefined : kind,
         q: q === '' ? undefined : q,
-        ...(aiOnly && scope !== 'trash' ? { ai_generated: 'true' as const } : {}),
+        ...(scope === 'trash'
+          ? {}
+          : { ...filterQuery(filters, q !== '', new Date()), facets: 'true' as const }),
         limit: Math.min(limit.current, 200),
         ...(project === null || scope === 'trash' ? {} : { project_id: project.id }),
       })
       .then((res) => {
         if (id !== request.current) return;
-        setListing({ items: res.items, total: res.total });
+        setListing({ items: res.items, total: res.total, index: res.index, facets: res.facets });
         if (scope === 'trash') setTrashTotal(res.total);
       })
       .catch(() => {
@@ -200,7 +228,7 @@ export function AssetsPage({
         })
         .catch(() => undefined);
     }
-  }, [client, kind, aiOnly, appliedQuery, scope, project]);
+  }, [client, kind, filters, appliedQuery, scope, project]);
 
   useEffect(() => {
     limit.current = PAGE_SIZE;
@@ -244,14 +272,44 @@ export function AssetsPage({
 
   const items = listing?.items ?? [];
   const filtering =
-    kind !== 'all' || aiOnly || appliedQuery.trim() !== '' || scope === 'unreferenced';
+    kind !== 'all' ||
+    activeFilters(filters) > 0 ||
+    appliedQuery.trim() !== '' ||
+    scope === 'unreferenced';
+  const searching = appliedQuery.trim() !== '' && scope !== 'trash';
+  const index = useSearchIndex(client);
+  // A new search shows two rows of 符合 again.
+  useEffect(() => {
+    setShowAll(false);
+  }, [appliedQuery, filters, kind, scope]);
+  // ⌘F puts the caret in the search box from anywhere on the page; ⌘I shows 素材資訊.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey || e.altKey || e.shiftKey || e.isComposing) return;
+      if (view !== null || lightbox !== null || dialog !== null) return;
+      const key = e.key.toLowerCase();
+      if (key === 'f') {
+        e.preventDefault();
+        searchInput.current?.focus();
+        searchInput.current?.select();
+      } else if (key === 'i' && scope !== 'trash') {
+        e.preventDefault();
+        setInfoOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  });
 
   // ---- 大圖預覽 (QC-077) ----
   const [lightbox, setLightbox] = useState<{ id: string; origin: Rect | null } | null>(null);
   /** The assets in the order the grid shows them, so ← → follow what the person sees. */
   const ordered = useMemo(
-    () => groupAssets(items, mounts).flatMap((g) => g.items),
-    [items, mounts],
+    // A search shows its results best first, not by folder.
+    () => (searching ? items : groupAssets(items, mounts).flatMap((g) => g.items)),
+    [items, mounts, searching],
   );
   /**
    * What the gallery view moves through: the grid's order (回收站: its list), plus
@@ -545,9 +603,19 @@ export function AssetsPage({
                   <Icon name="search" />
                   <span className="visually-hidden">{t('assets.searchAssets')}</span>
                   <input
+                    ref={searchInput}
                     type="search"
                     placeholder={t('assets.searchPlaceholder')}
+                    aria-keyshortcuts="Meta+F"
                     value={query}
+                    onKeyDown={(e) => {
+                      // Esc empties the box (the page's own Esc still clears the picks).
+                      if (e.key === 'Escape' && !e.nativeEvent.isComposing && query !== '') {
+                        e.preventDefault();
+                        setQuery('');
+                        setAppliedQuery('');
+                      }
+                    }}
                     onChange={(e) => {
                       setQuery(e.target.value);
                       if (!(e.nativeEvent as InputEvent).isComposing)
@@ -602,18 +670,17 @@ export function AssetsPage({
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                className="fchip asset-toolbar__ai"
-                aria-pressed={aiOnly}
-                onClick={() => {
-                  setAiOnly((v) => !v);
+              <AssetFilterChips
+                filters={filters}
+                facets={listing?.facets ?? null}
+                disabled={false}
+                onChange={setFilters}
+                onUnreferenced={() => {
+                  setScope('unreferenced');
                 }}
-              >
-                <Icon name="spark" size={13} />
-                {t('assets.aiGenerated')}
-              </button>
-              <span className="asset-toolbar__hint faint">{t('assets.multiHint')}</span>
+              />
+              <span className="asset-toolbar__grow" />
+              <IndexStatus client={client} status={index} owner />
             </div>
           )}
 
@@ -708,6 +775,46 @@ export function AssetsPage({
                       </div>
                     ))}
                   </div>
+                ) : items.length === 0 && searching ? (
+                  <div className="state-card" role="status">
+                    <Icon name="search" size={28} />
+                    <span className="state-card__title">
+                      {t('assets.searchNone', { query: appliedQuery.trim() })}
+                    </span>
+                    <span className="muted">{t('assets.searchNoneHint')}</span>
+                    <div className="state-card__actions">
+                      {kind !== 'all' || activeFilters(filters) > 0 || scope === 'unreferenced' ? (
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => {
+                            setKind('all');
+                            setFilters(NO_FILTERS);
+                            setScope('active');
+                          }}
+                        >
+                          {t('assets.clearFiltersCount', {
+                            count:
+                              activeFilters(filters) +
+                              (kind !== 'all' ? 1 : 0) +
+                              (scope === 'unreferenced' ? 1 : 0),
+                          })}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          // The same words, among the assets in 回收站.
+                          setScope('trash');
+                          setPicks([]);
+                          setSelectedId(null);
+                        }}
+                      >
+                        {t('assets.searchTrash')}
+                      </button>
+                    </div>
+                  </div>
                 ) : items.length === 0 ? (
                   filtering ? (
                     <div className="state-card">
@@ -722,7 +829,7 @@ export function AssetsPage({
                         className="btn"
                         onClick={() => {
                           setKind('all');
-                          setAiOnly(false);
+                          setFilters(NO_FILTERS);
                           setQuery('');
                           setAppliedQuery('');
                           setScope('active');
@@ -746,6 +853,53 @@ export function AssetsPage({
                       </div>
                     </div>
                   )
+                ) : searching ? (
+                  <SearchResults
+                    items={items}
+                    total={listing.total}
+                    index={listing.index ?? index}
+                    showAll={showAll}
+                    sort={filters.sort}
+                    onSort={(sort) => {
+                      setFilters((f) => ({ ...f, sort }));
+                    }}
+                    onShowAll={() => {
+                      setShowAll(true);
+                    }}
+                    onLoadMore={
+                      listing.total > items.length && limit.current < 200
+                        ? () => {
+                            limit.current = 200;
+                            load();
+                          }
+                        : null
+                    }
+                    tile={(a) => (
+                      <AssetTile
+                        key={a.id}
+                        asset={a}
+                        selected={picks.length === 0 && a.id === selectedId}
+                        picked={picks.includes(a.id)}
+                        multi={picks.length > 0}
+                        onQuickLook={() => {
+                          openLightbox(a.id);
+                        }}
+                        onSelect={(e) => {
+                          if (e.metaKey || e.ctrlKey || e.shiftKey || picks.length > 0) {
+                            togglePick(a.id);
+                          } else if (infoOpen) {
+                            // With 素材資訊 open, a click shows that asset's information.
+                            setSelectedId(a.id);
+                          } else {
+                            openView(a.id);
+                          }
+                        }}
+                        onTogglePick={() => {
+                          togglePick(a.id);
+                        }}
+                      />
+                    )}
+                  />
                 ) : (
                   <>
                     {groupAssets(items, mounts).map((g) => {
@@ -794,6 +948,8 @@ export function AssetsPage({
                                   // ⌘-click picks (no view); a plain click shows the asset large.
                                   if (e.metaKey || e.ctrlKey || e.shiftKey || picks.length > 0) {
                                     togglePick(a.id);
+                                  } else if (infoOpen) {
+                                    setSelectedId(a.id);
                                   } else {
                                     openView(a.id);
                                   }
@@ -832,6 +988,32 @@ export function AssetsPage({
             )}
           </PageScroll>
         </div>
+
+        {infoOpen && view === null && scope !== 'trash' && (
+          <InfoAside
+            client={client}
+            asset={items.find((a) => a.id === selectedId) ?? null}
+            home={home}
+            mounts={mounts}
+            userHome={userHome}
+            onOpenWork={onOpenWork}
+            onSaved={(saved) => {
+              setListing((l) =>
+                l === null
+                  ? l
+                  : {
+                      ...l,
+                      items: l.items.map((a) =>
+                        a.id === saved.id ? { ...saved, matches: a.matches } : a,
+                      ),
+                    },
+              );
+            }}
+            onClose={() => {
+              setInfoOpen(false);
+            }}
+          />
+        )}
 
         {view !== null && viewed !== null && (
           <AssetViewer
@@ -997,7 +1179,7 @@ function AssetTile({
   onTogglePick,
   onQuickLook,
 }: {
-  asset: AssetRecord;
+  asset: AssetListItem;
   selected: boolean;
   picked: boolean;
   multi: boolean;
@@ -1046,6 +1228,9 @@ function AssetTile({
         <span className="atile__name">
           <Highlight text={name} />
         </span>
+        {asset.matches !== undefined && asset.matches.length > 0 && (
+          <MatchLine matches={asset.matches} ai={asset.ai_source ?? null} />
+        )}
       </button>
       <input
         type="checkbox"
@@ -1055,6 +1240,246 @@ function AssetTile({
         onChange={onTogglePick}
       />
     </div>
+  );
+}
+
+/**
+ * Why a search found the asset (QC-142): the field's icon and name and the
+ * passage around the hit, the hit marked; more reasons show as +n (all of
+ * them in the tooltip). One line, so the grid keeps its rows.
+ */
+function MatchLine({
+  matches,
+  ai,
+}: {
+  matches: NonNullable<AssetListItem['matches']>;
+  ai: AssetRecord['ai_source'];
+}) {
+  const [first, ...rest] = matches;
+  if (first === undefined) return null;
+  const field = MATCH_FIELD[first.field];
+  // `ai_meta` is the index's own wording; the card says 模型 · 用途 · 平台 from the source.
+  const aiText = ai == null ? null : aiMetaText(ai);
+  const said = (m: (typeof matches)[number]) =>
+    m.field === 'ai_meta' && aiText !== null ? aiText : m.snippet;
+  const all = matches.map((m) => `${t(MATCH_FIELD[m.field].label)}：${said(m)}`).join('\n');
+  return (
+    <span className="atile__match" title={all}>
+      <Icon name={field.icon} size={11} />
+      <span className="atile__match-text">
+        {t(field.label)}：
+        {first.field === 'ai_meta' && aiText !== null ? (
+          <Highlight text={aiText} />
+        ) : (
+          snippetParts(first).map((p, i) =>
+            p.hit ? (
+              <mark key={i} className="hit">
+                {p.text}
+              </mark>
+            ) : (
+              <span key={i}>{p.text}</span>
+            ),
+          )
+        )}
+      </span>
+      {rest.length > 0 && <span className="atile__match-more">+{rest.length}</span>}
+    </span>
+  );
+}
+
+/** An AI image's model, purpose and platform as people read them (「gpt-image-2 · 封面 · 小紅書」). */
+function aiMetaText(ai: NonNullable<AssetRecord['ai_source']>): string {
+  return [
+    ai.model,
+    ai.purpose === 'cover' ? t('assets.aiPurposeCover') : t('assets.aiPurposeImage'),
+    ai.platform === null ? null : t(PLATFORM_SHORT_KEY[ai.platform]),
+  ]
+    .filter((x): x is string => x !== null && x !== '')
+    .join(' · ');
+}
+
+/**
+ * 符合 (QC-142, PT-20261129-005): the search's results best first, two rows
+ * then 顯示全部, with the fields they matched in and the sort. A note says
+ * when assets are still waiting for the index (those match by name only).
+ * The second group, 語意相近, comes with QC-143.
+ */
+function SearchResults({
+  items,
+  total,
+  index,
+  showAll,
+  sort,
+  onSort,
+  onShowAll,
+  onLoadMore,
+  tile,
+}: {
+  items: readonly AssetListItem[];
+  total: number;
+  index: AssetSearchIndexStatus | null;
+  showAll: boolean;
+  sort: SearchFilters['sort'];
+  onSort: (sort: SearchFilters['sort']) => void;
+  onShowAll: () => void;
+  onLoadMore: (() => void) | null;
+  tile: (asset: AssetListItem) => ReactNode;
+}) {
+  const [sortOpen, setSortOpen] = useState(false);
+  const fields = matchedFields(items).slice(0, 5);
+  const shown = showAll ? items : items.slice(0, FIRST_ROWS);
+  const pending = index === null ? 0 : waiting(index);
+  return (
+    <>
+      {pending > 0 && (
+        <div className="notice notice--info asearch__pending" role="status">
+          <Icon name="info" />
+          <span>{t('assets.searchPending', { count: formatNumber(pending) })}</span>
+        </div>
+      )}
+      <section className="asearch" aria-labelledby="asearch-head">
+        <div className="asearch__head">
+          <h2 id="asearch-head" className="asearch__title">
+            {t('assets.searchMatched')}
+          </h2>
+          <span className="faint">
+            {t('assets.searchCount', { count: formatNumber(total) })}
+            {fields.length > 0 &&
+              ` · ${fields.map((f) => t(MATCH_FIELD[f].label)).join(t('assets.listSep'))}`}
+          </span>
+          <span className="asearch__grow" />
+          {/* Keys, focus and dismissal are UI SDK's Menu (QC-124). */}
+          <Menu open={sortOpen} modal={false} onOpenChange={setSortOpen}>
+            <MenuTrigger className="asearch__sort">
+              {sort === 'relevance' ? t('assets.sortRelevance') : t('assets.sortNewest')}
+              <Icon name="chevronDown" size={12} />
+            </MenuTrigger>
+            {sortOpen && (
+              <MenuContent
+                className="pop fmenu__pop"
+                aria-label={t('assets.sort')}
+                side="bottom"
+                align="end"
+                sideOffset={6}
+              >
+                <MenuRadioGroup
+                  value={sort}
+                  onValueChange={(value) => {
+                    onSort(value === 'newest' ? 'newest' : 'relevance');
+                    setSortOpen(false);
+                  }}
+                >
+                  <MenuRadioItem
+                    value="relevance"
+                    label={t('assets.sortRelevance')}
+                    className="fmenu__opt"
+                  >
+                    <span className="fmenu__radio" aria-hidden="true" />
+                    {t('assets.sortRelevance')}
+                  </MenuRadioItem>
+                  <MenuRadioItem
+                    value="newest"
+                    label={t('assets.sortNewest')}
+                    className="fmenu__opt"
+                  >
+                    <span className="fmenu__radio" aria-hidden="true" />
+                    {t('assets.sortNewest')}
+                  </MenuRadioItem>
+                </MenuRadioGroup>
+              </MenuContent>
+            )}
+          </Menu>
+          {!showAll && items.length > FIRST_ROWS && (
+            <button type="button" className="link-btn" onClick={onShowAll}>
+              {t('assets.showAll', { count: formatNumber(total) })}
+            </button>
+          )}
+        </div>
+        <div className="asset-grid">{shown.map((a) => tile(a))}</div>
+        {showAll && onLoadMore !== null && (
+          <div className="asset-more">
+            <span className="faint">{t('assets.showing', { shown: items.length, total })}</span>
+            <button type="button" className="btn" onClick={onLoadMore}>
+              {t('assets.loadMore')}
+            </button>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
+/** 素材資訊 beside the grid (QC-142): the same card as the gallery view's, for the selected asset. */
+function InfoAside({
+  client,
+  asset,
+  home,
+  mounts,
+  userHome,
+  onOpenWork,
+  onSaved,
+  onClose,
+}: {
+  client: CreatorHubClient;
+  asset: AssetRecord | null;
+  home: string | null;
+  mounts: ReadonlyMap<string, Mount>;
+  userHome: string | null;
+  onOpenWork: (workId: string) => void;
+  onSaved: (asset: AssetRecord) => void;
+  onClose: () => void;
+}) {
+  const refs = useAssetRefs(client, asset?.id ?? null);
+  // Esc closes it, unless a field or menu inside used it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      const target = e.target;
+      if (
+        target instanceof HTMLElement &&
+        target.closest('input, textarea, [role="menu"]') !== null
+      )
+        return;
+      onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
+  return (
+    <aside className="asset-aside" aria-label={t('assets.infoPanel')}>
+      {asset === null ? (
+        <div className="asset-aside__empty">
+          <span className="muted">{t('assets.infoPick')}</span>
+          <button
+            type="button"
+            className="btn btn--ghost btn--icon btn--small"
+            aria-label={t('common.close')}
+            onClick={onClose}
+          >
+            <Icon name="close" size={12} />
+          </button>
+        </div>
+      ) : (
+        <InfoCard
+          key={asset.id}
+          client={client}
+          asset={asset}
+          refs={refs}
+          home={home}
+          mount={
+            asset.mount_id === null || asset.mount_id === undefined
+              ? null
+              : (mounts.get(asset.mount_id) ?? null)
+          }
+          userHome={userHome}
+          onOpenWork={onOpenWork}
+          onSaved={onSaved}
+          onClose={onClose}
+        />
+      )}
+    </aside>
   );
 }
 

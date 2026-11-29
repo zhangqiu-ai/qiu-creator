@@ -142,11 +142,25 @@ test('AI 圖片一律進素材庫：封面回看與篩選、素材庫 AI 標記�
     await expect(
       page.locator('button.atile', { hasText: 'photo.png' }).locator('.atile__ai'),
     ).toHaveCount(0);
-    const filter = page.getByRole('button', { name: 'AI 生成' });
-    await filter.click();
-    await expect(filter).toHaveAttribute('aria-pressed', 'true');
+    // QC-142: 「AI 生成」 is a filter chip with a menu; its value shows on it once on.
+    await page.getByRole('button', { name: 'AI 生成' }).click();
+    await page.getByRole('menuitemradio', { name: '全部 AI 生成' }).click();
+    await expect(page.getByRole('button', { name: 'AI 生成：全部 AI 生成' })).toBeVisible();
+    await expect(tiles).toHaveCount(4);
+    // One model, with the count beside it.
+    await page.getByRole('button', { name: 'AI 生成：全部 AI 生成' }).click();
+    const model = page.getByRole('menuitemradio', { name: IMAGE_MODEL });
+    await expect(model).toContainText('4');
+    await model.click();
+    await expect(page.getByRole('button', { name: `AI 生成：${IMAGE_MODEL}` })).toBeVisible();
     await expect(tiles).toHaveCount(4);
     await shot(page, '03-library-ai');
+    // QC-142: searching the model says why in words, from the AI source (模型 · 用途 · 平台).
+    await page.getByRole('searchbox').fill(IMAGE_MODEL);
+    await expect(tiles.first().locator('.atile__match')).toContainText(
+      `AI 生成：${IMAGE_MODEL} · 封面 · 小紅書`,
+    );
+    await page.getByRole('searchbox').fill('');
   });
 
   await test.step('資訊卡：模型、提示詞、作品、平台、用途、生成時間；點作品打開它', async () => {

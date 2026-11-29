@@ -4010,6 +4010,214 @@ h1[data-quiet-focus]:focus-visible {
   align-items: center;
   gap: 4px;
 }
+/* QC-142: filter chips beside the kind segments, the index status at the right. */
+.asset-toolbar__grow {
+  flex: 1;
+}
+.asf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.asf-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  border: 1px solid var(--qc-line);
+  border-radius: var(--qc-radius-pill);
+  color: var(--qc-ink2);
+}
+.asf-chip--on {
+  border-color: var(--qc-accent);
+  background: var(--qc-accent-soft);
+  color: var(--qc-accent);
+}
+.asf-chip__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--qc-radius-pill);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.asf-chip--on .asf-chip__btn {
+  padding-right: 4px;
+}
+.asf-chip__x {
+  display: inline-flex;
+  margin-right: 6px;
+  padding: 3px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.asf-chip__x:hover {
+  background: var(--qc-surface);
+}
+.fmenu__check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 1.5px solid var(--qc-line);
+  border-radius: 4px;
+  color: var(--qc-on-accent);
+}
+.fmenu__opt[aria-checked='true'] .fmenu__check {
+  border-color: var(--qc-accent);
+  background: var(--qc-accent);
+}
+.asf__sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--qc-line);
+}
+.aindex {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--qc-radius-control);
+  background: transparent;
+  color: var(--qc-ink3);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.aindex:hover {
+  background: var(--qc-surface);
+}
+.aindex__spin {
+  width: 11px;
+  height: 11px;
+}
+.aindex__pop {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 300px;
+  padding: 14px;
+}
+.aindex__title {
+  font-size: 13px;
+}
+.aindex__layer {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.aindex__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.aindex__ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--qc-ok);
+}
+.aindex__bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--qc-sunken);
+}
+.aindex__bar i {
+  display: block;
+  height: 100%;
+  background: var(--qc-accent);
+}
+.aindex__note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--qc-ink3);
+}
+.aindex__acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+/* 符合: the group head, the sort, and each card's reason (one line). */
+.asearch {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.asearch__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.asearch__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.asearch__grow {
+  flex: 1;
+}
+.asearch__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--qc-radius-control);
+  background: transparent;
+  color: var(--qc-ink2);
+  font: inherit;
+  cursor: pointer;
+}
+.asearch__sort:hover {
+  background: var(--qc-surface);
+}
+.asearch__pending {
+  margin: 0 0 12px;
+}
+.notice--info {
+  background: var(--qc-accent-soft);
+  color: var(--qc-ink);
+}
+.atile__match {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--qc-ink3);
+}
+.atile__match > svg {
+  flex: none;
+}
+.atile__match-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.atile__match-more {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
 .asset-toolbar__hint {
   margin-left: auto;
   font-size: 12px;

@@ -1,4 +1,4 @@
-import type { CreatorHubClient } from '@qiu-creator/api-client';
+import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
 import type {
   AiImageSource,
   AssetRecord,
@@ -44,8 +44,9 @@ import {
   shortHash,
   tildePath,
 } from './format.js';
-import { formatDateTime, t } from './i18n.js';
+import { codeText, formatDateTime, t } from './i18n.js';
 import { copyImage } from './image-copy.js';
+import { Highlight } from './Highlight.js';
 import { Icon } from './Icon.js';
 import { clampPan, expandFrom, toggledScale, zoomed, type Rect } from './lightbox-math.js';
 import { MarkdownReader } from './MarkdownReader.js';
@@ -434,7 +435,10 @@ export function AssetViewer(props: AssetViewerProps) {
 }
 
 /** Where the asset is used, for the info line and the card; reloads when works change. */
-function useAssetRefs(client: CreatorHubClient, assetId: string | null): AssetWorkItem[] | null {
+export function useAssetRefs(
+  client: CreatorHubClient,
+  assetId: string | null,
+): AssetWorkItem[] | null {
   const [state, setState] = useState<{ id: string; items: AssetWorkItem[] } | null>(null);
   const load = useCallback(() => {
     if (assetId === null) return;
@@ -864,7 +868,7 @@ function useEditor(editor: AssetEditor): EditorState {
  * text (pictures only), note, where it is used, and the file facts folded
  * away. Saves as you type, as the old inspector did (QC-037).
  */
-function InfoCard({
+export function InfoCard({
   client,
   asset,
   refs,
@@ -1084,6 +1088,8 @@ function InfoFields({
       {aiSource !== null && (
         <AiSourceInfo client={client} source={aiSource} onOpenWork={onOpenWork} />
       )}
+      {current.kind === 'image' && <OcrInfo client={client} assetId={current.id} />}
+      <CaptureInfo asset={current} />
       <div className="field-block">
         <span className="field-block__label">{t('assets.refsLabel')}</span>
         {refs === null ? (
@@ -1247,9 +1253,156 @@ function AiSourceInfo({
         <dd>{formatDateTime(new Date(source.generated_at))}</dd>
       </dl>
       <span className="field-block__label">{t('assets.aiPrompt')}</span>
-      <p className="aview__prompt">{source.prompt}</p>
+      <p className="aview__prompt">
+        <Highlight text={source.prompt} long />
+      </p>
+      <CopyButton text={source.prompt} label={t('assets.copyPrompt')} />
     </section>
   );
+}
+
+/**
+ * 圖中文字 (QC-142): what on-device recognition (macOS Vision) read in the
+ * picture, read-only and copyable, with 重新辨識. Only the single-asset read
+ * carries it, so the card asks for it, and again when the asset changes
+ * (recognition ends with `asset.updated`).
+ */
+function OcrInfo({ client, assetId }: { client: CreatorHubClient; assetId: string }) {
+  const [got, setGot] = useState<{ id: string; text: string | null; status: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    client.assets
+      .get(assetId)
+      .then((a) => {
+        setGot({ id: assetId, text: a.ocr_text ?? null, status: a.ocr_status ?? 'none' });
+      })
+      .catch(() => undefined);
+  }, [client, assetId]);
+  useEffect(load, [load]);
+  useRefreshOn(['asset'], load, 300);
+  const mine = got !== null && got.id === assetId ? got : null;
+  if (mine === null || mine.status === 'none') return null;
+  const busy = mine.status === 'pending';
+  const recognize = () => {
+    setError(null);
+    setGot({ ...mine, status: 'pending' });
+    client.assets.recognizeText(assetId).catch((err: unknown) => {
+      setError(err instanceof ApiError ? codeText(err.code) : t('common.cannotConnect'));
+      load();
+    });
+  };
+  const text = mine.text?.trim() ?? '';
+  return (
+    <section className="field-block aview__ocr" aria-label={t('assets.ocrTitle')}>
+      <span className="field-block__label">
+        <Icon name="expandText" size={13} />
+        {t('assets.ocrTitle')}
+        <span className="aview__ocr-by faint">{t('assets.ocrBy')}</span>
+      </span>
+      {busy ? (
+        <p className="muted aview__ocr-state" role="status">
+          <span className="spin" aria-hidden="true" />
+          {t('assets.ocrPending')}
+        </p>
+      ) : mine.status === 'unavailable' ? (
+        <p className="muted aview__ocr-state">{t('assets.indexOcrUnavailable')}</p>
+      ) : mine.status === 'failed' ? (
+        <p className="aview__ocr-state" role="alert">
+          {t('assets.ocrFailed')}
+        </p>
+      ) : text === '' ? (
+        <p className="muted aview__ocr-state">{t('assets.ocrNone')}</p>
+      ) : (
+        <p className="aview__prompt aview__ocr-text">
+          <Highlight text={text} long />
+        </p>
+      )}
+      {error !== null && (
+        <p className="ln__err" role="alert">
+          {error}
+        </p>
+      )}
+      <span className="aview__copy">
+        {text !== '' && !busy && <CopyButton text={text} label={t('assets.ocrCopy')} />}
+        {mine.status !== 'unavailable' && (
+          <button
+            type="button"
+            className="btn btn--ghost btn--small"
+            disabled={busy}
+            onClick={recognize}
+          >
+            <Icon name="retry" size={13} />
+            {t('assets.ocrAgain')}
+          </button>
+        )}
+      </span>
+    </section>
+  );
+}
+
+/** A small 複製 button with a 已複製 status (read-only text in the info card). */
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="aview__copy">
+      <button
+        type="button"
+        className="btn btn--ghost btn--small"
+        onClick={() => {
+          void window.creatorhub?.copyText(text).then(() => {
+            setCopied(true);
+          });
+        }}
+      >
+        <Icon name={copied ? 'check' : 'copy'} size={13} />
+        {copied ? t('common.copied') : label}
+      </button>
+    </span>
+  );
+}
+
+/**
+ * 拍攝資訊 (QC-142): the EXIF capture time and camera, the only EXIF the
+ * service reads. Location is never read, stored or shown, and it says so.
+ */
+function CaptureInfo({ asset }: { asset: AssetRecord }) {
+  const taken = asset.taken_at ?? null;
+  const camera = asset.camera ?? null;
+  if (taken === null && camera === null) return null;
+  return (
+    <section className="field-block aview__exif" aria-label={t('assets.exifTitle')}>
+      <span className="field-block__label">
+        <Icon name="image" size={13} />
+        {t('assets.exifTitle')}
+      </span>
+      <dl className="kv">
+        {taken !== null && (
+          <>
+            <dt>{t('assets.exifTaken')}</dt>
+            <dd>{formatTaken(taken)}</dd>
+          </>
+        )}
+        {camera !== null && (
+          <>
+            <dt>{t('assets.exifCamera')}</dt>
+            <dd>
+              <Highlight text={camera} />
+            </dd>
+          </>
+        )}
+        <dt>{t('assets.exifPlace')}</dt>
+        <dd className="muted">{t('assets.exifNoGps')}</dd>
+      </dl>
+    </section>
+  );
+}
+
+/** EXIF time as the camera wrote it (no zone): shown as is, `T` read as a space, no seconds. */
+function formatTaken(value: string): string {
+  const m = /^(\d{4})[-:](\d{2})[-:](\d{2})[T ](\d{2}):(\d{2})/.exec(value);
+  return m === null
+    ? value
+    : `${m[1] ?? ''}-${m[2] ?? ''}-${m[3] ?? ''} ${m[4] ?? ''}:${m[5] ?? ''}`;
 }
 
 function metadataNote(asset: AssetRecord): string | null {
