@@ -1,3 +1,11 @@
+## QC-139: AI 生成的圖片一律自動存進素材庫
+
+**Priority:** P1 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend
+
+**Completed:** 2026-11-29（後端 8dd339a，前端 6de5ea3，merge 2194099）
+
+根因：QC-070 的候選只在暫存快取（24 小時），要按「保留」才入庫，切頁後清單也不再顯示。修正：job 完成時每張圖寫進素材庫（磁碟檔案，內容雜湊去重），帶 provider、模型、提示詞、作品、平台、用途、比例、生成時間（遷移 0027 `asset_ai_sources`）；「保留」只做插入或設封面，不再建第二份；「捨棄」改移到回收站可還原；升級時補進未過期候選（冪等）。前端：AI 圖片面板顯示已存進素材庫、「這件作品生成過的圖」，選封面可回看生成過的封面（平台、比例篩選），素材庫 AI 標記、「AI 生成」篩選與來源資訊卡；三語。MCP 同步。測試：單元 1609／0；e2e 一般 94 passed／10 skipped／0 failed，動效 95／9／0；合併後 typecheck、lint、apps/mac 583／0。NOT_VERIFIED：真實圖片模型、數百張 AI 圖的版面與速度（目前最多讀 100 張、無分頁）。證據 `docs/evidence/qc139-ai-images-library-fe.md`、`docs/evidence/qc139-shots/`。
+
 ## QC-137: 公眾號草稿箱直傳（經使用者自己的 Cloudflare 轉送）
 
 **Priority:** P2 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend
