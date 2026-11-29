@@ -4320,6 +4320,244 @@
           "recommendation": "自動壓縮，原檔不動；壓到上限內畫質過差才停下來給選項。"
         }
       ]
+    },
+    {
+      "id": "PT-20261129-003",
+      "title": "「發布編輯」改版為「發布資料」面板（標題、摘要、標籤、封面＋AI 從正文提取）",
+      "date": "2026-11-29",
+      "status": "pending",
+      "model": "claude-opus-5-5",
+      "session": "qc-prototype",
+      "requestedBy": "使用者 via 開發總監",
+      "userRequest": "使用者 2026-11-29：「發佈編輯的頁面設計要進行大的改版，目前的使用體驗很糟糕，發佈編輯的主要功能是根據正文來提取簡化且重要的信息，比如標題、摘要、標籤和封面，所以主要圍繞這幾點來進行重新設計，不要考慮真實模擬了，要注重便捷、合理和 AI 輔助的方向來進行設計。」並回覆「直接填入可撤銷」「按你的推薦來」。",
+      "approvedBy": null,
+      "approvedAt": null,
+      "approval": null,
+      "tasks": ["QC-138"],
+      "relatedTasks": [
+        "QC-045／046／084（平台版本欄位跟隨作品或覆寫）",
+        "QC-070／076（AI 封面生成）",
+        "QC-123（AI 直接寫入、可恢復）",
+        "QC-124（UI SDK：分段、標籤輸入、彈出層實作時沿用）"
+      ],
+      "canvas": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1",
+      "canvasVersion": "46（1795946866-c869）",
+      "screenshots": "docs/evidence/qc138-prototype/",
+      "scope": "Mac 右側邊欄 › 預覽 › 平台的第一個分頁。「刷到時」「正文」分頁維持現有模擬，不在範圍。只做原型，不寫產品程式碼。",
+      "tweaks": "靜態畫板，關鍵狀態並排；沒有 Tweaks 切換。",
+      "visualDirection": "沿用「暖白克制」。AI 填入的欄位用淡紫底與「AI 填入 · 撤銷」膠囊區分，其餘顏色取自 design-tokens 既有色；拿掉手機外框，正常 13–14px 字級。",
+      "adjustmentsFromBrief": [
+        "「AI 從正文提取」的封面只從正文圖片挑一張並裁好，不呼叫 AI 生成圖片（生成要另計費、較慢）；AI 生成放在封面卡的「AI 生成…」按鈕，先估價再產生。列入 openQuestions。",
+        "使用者手改過的欄位不覆蓋，改給淡色建議（例如標籤卡的「AI 建議」），頂部一行說明哪些欄沒動。",
+        "「跟隨原稿／自訂」只在標題卡出現（現有資料模型標題、封面、標籤各自可跟隨；摘要與描述目前沒有存放欄位）。封面與標籤的跟隨狀態以「AI 挑選」「你改過」標示，不另加切換。",
+        "完成度：小紅書 3 項（沒有摘要），其他平台 4 項；超過上限仍算已填，只在欄位標紅。",
+        "貼圖作品的封面就是第一張圖，換封面＝把那張排到第一，沿用現有規則；視頻作品封面預設 AI 挑一格影片畫格。",
+        "後端缺口（實作前要補）：一、摘要／描述存進平台版本（目前 contracts 只有 title、cover、image 順序、tags 覆寫；AI 已能產生 summaries 但沒有存放處）；二、一次產生四項並回傳「哪些欄位被跳過」的 AI 介面（現有 platform_suggestions 只回候選、不含封面挑選）；三、公眾號 1:1 裁切與各平台裁切框的存放（目前 cover 只有 asset 或影片畫格，沒有裁切）；四、公眾號摘要上限未寫進 PLATFORM_LIMITS；五、新路由的 MCP 同步。"
+      ],
+      "boards": [
+        {
+          "file": "PubMain.dc.html",
+          "title": "v18 · 發布資料：總覽（公眾號）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-PubMain",
+          "states": [
+            "右側邊欄完整框架：平台切換含完成度（小紅書 ✓、公眾號 3/4、抖音 1/4、視頻號 0/4 與琥珀點）",
+            "子分頁「發布資料／刷到時／正文」與主按鈕「AI 從正文提取」",
+            "AI 填入 3 欄後的提示列與「全部撤銷」",
+            "四張卡片由上而下，封面還沒有"
+          ]
+        },
+        {
+          "file": "PubCards.dc.html",
+          "title": "v18 · 四張卡片：標題、摘要、標籤、封面",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-PubCards",
+          "states": [
+            "標題：輸入框、字數條、三條 AI 候選、方向小標籤（更口語／帶數字／提問式／換一批）、跟隨原稿／自訂",
+            "摘要：AI 填入、字數上限、重新提煉",
+            "標籤：已選塊、AI 建議（淡色虛線）、項目常用",
+            "封面：公眾號 2.35:1 與 1:1 兩個裁切框、正文圖片一條、AI 生成／上傳／素材庫",
+            "刷到時小縮圖",
+            "每張卡「套用到其他平台」；右側編號說明"
+          ]
+        },
+        {
+          "file": "PubPlatforms.dc.html",
+          "title": "v18 · 四個平台的差異與完成度",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-PubPlatforms",
+          "states": [
+            "小紅書：沒有摘要卡，3:4 封面，標籤上限 10",
+            "公眾號：摘要卡，2.35:1＋1:1，缺封面",
+            "抖音：描述卡，9:16，標籤 6/5 超限",
+            "視頻號：描述卡，6:7，短標題 18/16 超限"
+          ]
+        },
+        {
+          "file": "PubAiFill.dc.html",
+          "title": "v18 · AI 從正文提取：還沒產生、產生中、填入後、撤銷後",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-PubAiFill",
+          "states": [
+            "還沒產生：說明卡＋主按鈕，可直接手填",
+            "產生中：逐欄出現、寫入中游標、排隊中骨架、可停止",
+            "填入後：手改過的標籤未覆蓋並給建議；標題由跟隨原稿變自訂（AI）",
+            "撤銷摘要後：「已撤銷 · 重做」；歷史裡的提取紀錄可恢復"
+          ]
+        },
+        {
+          "file": "PubApply.dc.html",
+          "title": "v18 · 套用到其他平台：依限制自動調整",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-PubApply",
+          "states": [
+            "標題：可用的預先勾選；目標平台手改過的提醒；超過短標題上限的不勾、標紅並建議 AI 縮寫",
+            "標籤：超過上限只取前 N 個並說明",
+            "封面：依各平台比例重新裁切，裁到邊緣的標出來"
+          ]
+        },
+        {
+          "file": "PubStates.dc.html",
+          "title": "v18 · 狀態：部分失敗、AI 未設定、超限、空正文、視頻、貼圖",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-PubStates",
+          "states": [
+            "部分失敗：已填保留，失敗欄就地重試",
+            "AI 未設定：按鈕停用、引導到設定，手填照常",
+            "首次使用雲端 AI：告知送出內容與模型",
+            "超過限制：標紅不擋",
+            "正文為空：提取停用，封面只剩上傳與 AI 生成",
+            "視頻作品：封面來自影片畫格條",
+            "貼圖作品：封面＝第一張圖",
+            "網路離線：AI 暫停，其餘照常"
+          ]
+        }
+      ],
+      "decisions": [
+        "分頁改名「發布資料」，拿掉手機外框，用四張卡片：標題、摘要（公眾號）／描述（抖音、視頻號）、標籤、封面；小紅書沒有摘要卡。底部小「刷到時」縮圖只看標題與封面搭配。",
+        "頂部平台切換顯示完成度（n/總數＋琥珀點，全填綠勾）。生成只針對目前平台；跨平台用每張卡的「套用到其他平台」。",
+        "「AI 從正文提取」直接填入：只填空欄與跟隨原稿的欄位，手改過的不覆蓋、改給建議；逐欄出現、可停止；每欄「AI 填入 · 撤銷」，頂部「全部撤銷」；每次提取寫進平台版本歷史，可一鍵恢復（照 2026-11-28 AI 直接寫入的規則）。",
+        "首次使用雲端 AI 先告知送出內容（正文與正文圖片縮圖）與模型；AI 未設定或離線時手填與裁切照常。",
+        "標題卡：字數條超限變紅（只提示）；三條候選點一下換上；方向小標籤只重做候選；「跟隨原稿」時輸入框灰顯，一改字自動切「自訂」。",
+        "標籤卡：已選、AI 建議、項目常用三層；數量上限依平台（小紅書 10、抖音 5、其他不設）。",
+        "封面卡：大縮圖直接畫平台比例的裁切框，拖曳移動、拖角縮放；來源為從正文挑圖、AI 生成（另估價）、上傳、素材庫；公眾號同時 2.35:1 與 1:1；視頻作品用畫格條；貼圖作品封面＝第一張圖。",
+        "套用到其他平台：小確認單逐平台列出調整結果與理由，可用的預勾，不符的不勾並標紅；目標平台手改過的欄位另外提醒；每個平台各自可撤銷。"
+      ],
+      "dataModel": {
+        "note": "原型提議，實作時由後端定案。",
+        "summary": "平台版本新增 summary（公眾號摘要、抖音與視頻號描述）覆寫欄位，null 表示未設定；小紅書不用。公眾號摘要上限寫進 PLATFORM_LIMITS（目前原型以 120 字標「參考」）。",
+        "crops": "平台版本的封面加裁切框（以原圖比例座標存 x、y、w、h）；公眾號另存 1:1 裁切。裁切不改原圖檔。",
+        "extract": "新 AI 任務「從正文提取」：輸入作品與平台、各欄位目前是否跟隨或已手改；輸出四項與「被跳過的欄位」；封面輸出所選正文圖片與裁切框。結果直接以一筆帶 AI 標記的平台版本 revision 寫入，可恢復。",
+        "fieldMarks": "每個欄位記最後一次來源（work／user／ai）與 AI revision，用來顯示「AI 填入 · 撤銷」與「你改過」。",
+        "mcp": "新增或修改 /api/v1 路由（summary、裁切、提取任務）時同步 MCP 工具。"
+      },
+      "ipad": "第一期不做。卡片版面為單欄，第二期 iPad 側欄與 iPhone 全螢幕可直接沿用。",
+      "keyboard": [
+        "⌥⌘E：AI 從正文提取（待與現有快捷鍵核對）",
+        "候選列：↑↓ 選擇、↩ 換上",
+        "標籤輸入：↩ 或逗號加入，⌫ 刪最後一個",
+        "裁切框：方向鍵移動 1px，⇧ 加速 10px"
+      ],
+      "references": [
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/wechat-cover-multiple-crop-safe-area/case.md",
+          "kind": "concept",
+          "borrowed": "同一張封面在 2.35:1 與 1:1 兩個入口展示，需各自裁選，讓兩塊都有完整主體。",
+          "adaptation": "採用。公眾號封面卡同時放 2.35:1 與 1:1 兩個裁切框，各自拖曳；不採用作者建議的 3.35:1 母版做法（未驗證的規格，且要使用者另外做圖）。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-ai-writing-panel/case.md",
+          "kind": "concept",
+          "borrowed": "建議結果放在原欄位附近，採用、重試等操作集中且有明確主次。",
+          "adaptation": "AI 候選就放在標題輸入框下方，點一下換上；方向小標籤做為重試捷徑。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/siri-contextual-card-editing/case.md",
+          "kind": "concept",
+          "borrowed": "助理修改卡片時要交代讀取範圍、修改前後與撤銷入口。",
+          "adaptation": "首次告知寫明送出正文與圖片縮圖；每欄「AI 填入 · 撤銷」與頂部「全部撤銷」。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/palmier-agent-editable-timeline/case.md",
+          "kind": "product",
+          "borrowed": "AI 與人共用可檢查的工作物，保留撤銷與生成中狀態。",
+          "adaptation": "AI 直接寫進欄位而不是另開結果頁；產生中逐欄出現、可停止；歷史可恢復。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-017-waiting-states/case.md",
+          "kind": "concept",
+          "borrowed": "結構已知的區塊先用占位，再在原位換成內容；失敗留在原列重試。",
+          "adaptation": "提取中尚未輪到的卡片顯示骨架，寫入中的欄位逐字出現；部分失敗在該卡就地「重試」。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-020-choice-controls/case.md",
+          "kind": "concept",
+          "borrowed": "2–5 個短選項用分段選擇；多選以標籤塊呈現、可移除。",
+          "adaptation": "平台切換與「跟隨原稿／自訂」用分段；標籤以可刪除的塊呈現，建議與常用為點選加入。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/one-click-post-source-destination-transfer/case.md",
+          "kind": "product",
+          "borrowed": "把已填與未填的項目列出來，作為發布前的檢查依據。",
+          "adaptation": "平台切換上的完成度與琥珀點；不代表已發布。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/maitian-cross-platform-dashboard-calendar/case.md",
+          "kind": "product",
+          "borrowed": "跨平台資訊用一致的順序並列。",
+          "adaptation": "四個平台共用同一套卡片順序，只依平台改欄位名稱、上限與封面比例。"
+        }
+      ],
+      "libraryCheck": {
+        "commit": "c8e0f02",
+        "tags": ["content-editing", "ai-chat", "data-display", "feedback"],
+        "keywords": [
+          "標題",
+          "摘要",
+          "標籤",
+          "封面",
+          "裁切",
+          "AI 填入",
+          "撤銷",
+          "候選",
+          "表單",
+          "完成度",
+          "Undo",
+          "crop"
+        ],
+        "note": "關鍵詞與標籤交集 141 張，逐一看標題後讀了 8 張，採用 8 張。沒有「從正文一次填入多個發布欄位」的卡片；直接填入與撤銷沿用本專案 2026-11-28「AI 直接寫入、可恢復」的規則。"
+      },
+      "verified": [
+        "6 張畫板以 headless Chrome 在 1440 寬渲染並截圖（docs/evidence/qc138-prototype/）；畫布第 46 版已發布。"
+      ],
+      "notVerified": [
+        "NOT_VERIFIED: 公眾號摘要上限（原型以 120 字標「參考」）與「摘要留空時自動擷取正文開頭」，皆為作者說法。",
+        "NOT_VERIFIED: 抖音、視頻號描述上限沿用 contracts 的 bodyMaxChars（1000），是否等於平台的描述上限未核對。",
+        "NOT_VERIFIED: 套用到其他平台的封面重新裁切能否判斷「裁到主體」，需要主體偵測或只用中心對齊，實作時評估。",
+        "原型為靜態畫板，未做可點擊互動；三語版面與深色未畫。",
+        "示範文章、標籤與色塊圖片皆為合成資料。"
+      ],
+      "openQuestions": [
+        {
+          "q": "「AI 從正文提取」的封面要不要直接呼叫 AI 生成圖片？",
+          "options": ["只從正文圖片挑一張並裁好，AI 生成另按", "提取時一併生成"],
+          "recommendation": "只挑正文圖片：快、免費、不會產生沒用過的圖；正文沒有圖片時才在封面卡提示「AI 生成…」並先估價。"
+        },
+        {
+          "q": "摘要／描述要不要像標題一樣有「跟隨原稿」？",
+          "options": ["不跟隨：沒填就是空，靠 AI 提取", "跟隨正文開頭若干字"],
+          "recommendation": "不跟隨。正文開頭通常不是好摘要；公眾號留空時平台本身會擷取。"
+        },
+        {
+          "q": "完成度要不要把「超過上限」算成未完成？",
+          "options": ["算已填，只在欄位標紅", "算未完成"],
+          "recommendation": "算已填，避免使用者以為沒填；平台切換上的點改為紅點提醒超限。"
+        },
+        {
+          "q": "AI 提取要不要同時產生其他平台、只在背景放著？",
+          "options": ["只產生目前平台（已定案）", "一次產生四平台"],
+          "recommendation": "維持只產生目前平台（使用者已同意）；跨平台用「套用到其他平台」。"
+        },
+        {
+          "q": "後端缺口的處理順序？",
+          "options": ["先做 summary 存放與提取任務，裁切框第二步", "一次全做"],
+          "recommendation": "先補 summary 欄位與「從正文提取」任務（面板主功能），再補裁切框與 1:1 存放；兩者都要同步 MCP。"
+        }
+      ]
     }
   ]
 }
