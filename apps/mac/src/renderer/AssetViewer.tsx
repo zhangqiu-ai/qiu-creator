@@ -45,6 +45,7 @@ import {
   tildePath,
 } from './format.js';
 import { formatDateTime, t } from './i18n.js';
+import { Highlight } from './Highlight.js';
 import { Icon } from './Icon.js';
 import { clampPan, expandFrom, toggledScale, zoomed, type Rect } from './lightbox-math.js';
 import { MarkdownReader } from './MarkdownReader.js';
@@ -418,7 +419,10 @@ export function AssetViewer(props: AssetViewerProps) {
 }
 
 /** Where the asset is used, for the info line and the card; reloads when works change. */
-function useAssetRefs(client: CreatorHubClient, assetId: string | null): AssetWorkItem[] | null {
+export function useAssetRefs(
+  client: CreatorHubClient,
+  assetId: string | null,
+): AssetWorkItem[] | null {
   const [state, setState] = useState<{ id: string; items: AssetWorkItem[] } | null>(null);
   const load = useCallback(() => {
     if (assetId === null) return;
@@ -847,7 +851,7 @@ function useEditor(editor: AssetEditor): EditorState {
  * text (pictures only), note, where it is used, and the file facts folded
  * away. Saves as you type, as the old inspector did (QC-037).
  */
-function InfoCard({
+export function InfoCard({
   client,
   asset,
   refs,
@@ -1067,6 +1071,7 @@ function InfoFields({
       {aiSource !== null && (
         <AiSourceInfo client={client} source={aiSource} onOpenWork={onOpenWork} />
       )}
+      <CaptureInfo asset={current} />
       <div className="field-block">
         <span className="field-block__label">{t('assets.refsLabel')}</span>
         {refs === null ? (
@@ -1230,9 +1235,77 @@ function AiSourceInfo({
         <dd>{formatDateTime(new Date(source.generated_at))}</dd>
       </dl>
       <span className="field-block__label">{t('assets.aiPrompt')}</span>
-      <p className="aview__prompt">{source.prompt}</p>
+      <p className="aview__prompt">
+        <Highlight text={source.prompt} long />
+      </p>
+      <CopyButton text={source.prompt} label={t('assets.copyPrompt')} />
     </section>
   );
+}
+
+/** A small 複製 button with a 已複製 status (read-only text in the info card). */
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <span className="aview__copy">
+      <button
+        type="button"
+        className="btn btn--ghost btn--small"
+        onClick={() => {
+          void window.creatorhub?.copyText(text).then(() => {
+            setCopied(true);
+          });
+        }}
+      >
+        <Icon name={copied ? 'check' : 'copy'} size={13} />
+        {copied ? t('common.copied') : label}
+      </button>
+    </span>
+  );
+}
+
+/**
+ * 拍攝資訊 (QC-142): the EXIF capture time and camera, the only EXIF the
+ * service reads. Location is never read, stored or shown, and it says so.
+ */
+function CaptureInfo({ asset }: { asset: AssetRecord }) {
+  const taken = asset.taken_at ?? null;
+  const camera = asset.camera ?? null;
+  if (taken === null && camera === null) return null;
+  return (
+    <section className="field-block aview__exif" aria-label={t('assets.exifTitle')}>
+      <span className="field-block__label">
+        <Icon name="image" size={13} />
+        {t('assets.exifTitle')}
+      </span>
+      <dl className="kv">
+        {taken !== null && (
+          <>
+            <dt>{t('assets.exifTaken')}</dt>
+            <dd>{formatTaken(taken)}</dd>
+          </>
+        )}
+        {camera !== null && (
+          <>
+            <dt>{t('assets.exifCamera')}</dt>
+            <dd>
+              <Highlight text={camera} />
+            </dd>
+          </>
+        )}
+        <dt>{t('assets.exifPlace')}</dt>
+        <dd className="muted">{t('assets.exifNoGps')}</dd>
+      </dl>
+    </section>
+  );
+}
+
+/** EXIF time as the camera wrote it (no zone): shown as is, `T` read as a space, no seconds. */
+function formatTaken(value: string): string {
+  const m = /^(\d{4})[-:](\d{2})[-:](\d{2})[T ](\d{2}):(\d{2})/.exec(value);
+  return m === null
+    ? value
+    : `${m[1] ?? ''}-${m[2] ?? ''}-${m[3] ?? ''} ${m[4] ?? ''}:${m[5] ?? ''}`;
 }
 
 function metadataNote(asset: AssetRecord): string | null {

@@ -9,6 +9,21 @@ export async function pngBytes(width = 800, height = 600, color = '#3366ff'): Pr
     .toBuffer();
 }
 
+/**
+ * A real JPEG with EXIF capture time, camera and a GPS position (QC-142: the
+ * service reads the first two and never the position).
+ */
+export async function exifPhotoBytes(color = '#336699'): Promise<Buffer> {
+  return sharp({ create: { width: 640, height: 480, channels: 3, background: color } })
+    .jpeg()
+    .withExif({
+      IFD0: { Make: 'Canon', Model: 'Canon EOS R5', DateTime: '2026:10:02 09:00:00' },
+      IFD2: { DateTimeOriginal: '2026:10:01 08:30:15' },
+      IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '35/1 0/1 4049/100' },
+    })
+    .toBuffer();
+}
+
 /** Minimal ISO-BMFF header (`ftyp isom`) that magic-byte sniffing recognizes as video/mp4. */
 export function mp4Bytes(totalSize = 64 * 1024): Buffer {
   const ftyp = Buffer.from([

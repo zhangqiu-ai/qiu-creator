@@ -43,6 +43,11 @@ interface Desktop {
    */
   publishing: PublishingFakes;
   /**
+   * QC-142: text the fake on-device recognizer (Vision OCR) finds, by the end of
+   * a file's path (an upload keeps its name); other images have none.
+   */
+  ocrText: Map<string, string[]>;
+  /**
    * Quit the app and start it again on the same profile and service (QC-047:
    * tabs restored on the next launch). `page` and `app` above stay the first
    * launch's; use the returned ones.
@@ -57,6 +62,7 @@ export const test = base.extend<{ desktop: Desktop }>({
       const home = makeTempHome();
       resources.defer(() => rm(home, { recursive: true, force: true }));
 
+      const ocrText = new Map<string, string[]>();
       const upstream = new FakeAiServer();
       resources.defer(() => upstream.stop());
       await upstream.start();
@@ -93,6 +99,12 @@ export const test = base.extend<{ desktop: Desktop }>({
           video: { chunkBytes: 256 * 1024, pollMs: 20, processingTimeoutMs: 5000 },
         },
         assetLibrary: { trash: systemTrash },
+        assetSearch: {
+          ocr: {
+            recognize: (file: string) =>
+              Promise.resolve([...ocrText].find(([end]) => file.endsWith(end))?.[1] ?? []),
+          },
+        },
       });
       resources.defer(() => backend.close());
 
@@ -161,6 +173,7 @@ export const test = base.extend<{ desktop: Desktop }>({
         geminiVideo,
         systemTrash,
         publishing,
+        ocrText,
         relaunch,
       });
     } finally {

@@ -415,3 +415,30 @@
   box-shadow: none;
   width: auto;
 }
+
+/* QC-142: 素材資訊 beside the grid (⌘I), the same card as the gallery view's; the results stay. */
+.asset-aside {
+  flex: none;
+  width: 340px;
+  min-height: 0;
+  overflow-y: auto;
+  border-left: 1px solid var(--qc-line);
+  background: var(--qc-surface);
+}
+.asset-aside__empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+}
+.asset-aside__empty > span {
+  flex: 1;
+}
+.aview__exif .field-block__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.aview__copy {
+  display: flex;
+}
