@@ -94,7 +94,6 @@ export interface EditorTabsProps {
   /** Bumped when the active tab should take the caret (a click, ⌘1–9, …). */
   focusToken: number;
   onFocusEditor: () => void;
-  onBack: () => void;
   onOpenSettings: () => void;
   /** 管理 Prompt from the toolbar's prompt picker (QC-075). */
   onOpenPrompts: () => void;
@@ -503,7 +502,6 @@ function TabPane({
   userHome,
   preloaded,
   focusToken,
-  onBack,
   onOpenSettings,
   onOpenPrompts,
   onOpenAgentActivity,
@@ -596,7 +594,6 @@ function TabPane({
           onTabStatus={onTabStatus}
           onViewChange={onViewChange}
           onHandle={onHandle}
-          onBack={onBack}
           onOpenAgentActivity={onOpenAgentActivity}
           onOpenSettings={onOpenSettings}
         />
@@ -611,7 +608,6 @@ function TabPane({
           onTabStatus={onTabStatus}
           onViewChange={onViewChange}
           onHandle={onHandle}
-          onBack={onBack}
           onOpenAgentActivity={onOpenAgentActivity}
           onOpenSettings={onOpenSettings}
         />
@@ -627,7 +623,6 @@ function TabPane({
           onTabStatus={onTabStatus}
           onViewChange={onViewChange}
           onHandle={onHandle}
-          onBack={onBack}
           onOpenAgentActivity={onOpenAgentActivity}
           onOpenSettings={onOpenSettings}
           onOpenPrompts={onOpenPrompts}

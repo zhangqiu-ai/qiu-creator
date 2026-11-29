@@ -79,7 +79,12 @@ test('側欄：分組、調寬上下限、收起圖示列、記住狀態與服�
       'AI 工作台',
       'Prompt',
     ]);
-    await expect(nav.locator('.sb__foot').getByRole('button')).toHaveText(['回收站', '設定']);
+    // QC-141: the service status sits at the foot, under 設定.
+    await expect(nav.locator('.sb__foot').getByRole('button')).toHaveText([
+      '回收站',
+      '設定',
+      '本機服務正常',
+    ]);
     await expect(nav.getByText('發布中心')).toHaveCount(0);
     // 設定 is pinned at the bottom, below the groups.
     const settings = await nav.getByRole('button', { name: '設定', exact: true }).boundingBox();
@@ -107,7 +112,9 @@ test('側欄：分組、調寬上下限、收起圖示列、記住狀態與服�
   await test.step('⌃⌘S 收起成 56 圖示列，聚焦時顯示名稱', async () => {
     await page.keyboard.press('Control+Meta+s');
     await expectNavWidth(page, 56);
-    await expect(nav.getByRole('button', { name: '展開側欄' })).toBeVisible();
+    await expect(
+      page.getByRole('group', { name: '視窗控制' }).getByRole('button', { name: '展開側欄' }),
+    ).toBeVisible();
     const library = nav.getByRole('button', { name: '全部作品', exact: true });
     await expect(library).toBeVisible();
     // Keyboard focus shows the tooltip (the rail hides the text label).
@@ -124,7 +131,10 @@ test('側欄：分組、調寬上下限、收起圖示列、記住狀態與服�
     await page.reload();
     await expect(nav.getByRole('button', { name: '全部作品', exact: true })).toBeVisible();
     await expectNavWidth(page, 56);
-    await nav.getByRole('button', { name: '展開側欄' }).click();
+    await page
+      .getByRole('group', { name: '視窗控制' })
+      .getByRole('button', { name: '展開側欄' })
+      .click();
     await expectNavWidth(page, 248);
     await page.reload();
     await expect(nav.getByRole('button', { name: '全部作品', exact: true })).toBeVisible();
@@ -135,13 +145,16 @@ test('側欄：分組、調寬上下限、收起圖示列、記住狀態與服�
   await test.step('窄視窗固定為圖示列', async () => {
     await page.setViewportSize({ width: 860, height: 800 });
     await expectNavWidth(page, 56);
-    await expect(nav.getByRole('button', { name: '展開側欄' })).toBeDisabled();
+    await expect(
+      page.getByRole('group', { name: '視窗控制' }).getByRole('button', { name: '展開側欄' }),
+    ).toHaveAttribute('aria-disabled', 'true');
     await page.setViewportSize({ width: 1440, height: 900 });
     await expectNavWidth(page, 232);
   });
 
   await test.step('服務狀態點：正常為綠，聚焦顯示詳情', async () => {
-    const dot = nav.getByRole('button', { name: '一切正常' });
+    // QC-141: at the foot, named by the line it shows.
+    const dot = nav.getByRole('button', { name: '本機服務正常' });
     await expect(dot).toBeVisible();
     // By keyboard: the card opens on keyboard focus (QC-128), as the rail's tips do.
     await dot.focus();

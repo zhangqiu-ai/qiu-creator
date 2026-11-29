@@ -70,7 +70,6 @@ export const editor = defineMessages({
 
     // 編輯頁 bar and banners
     pageLabel: '編輯作品',
-    backToLibrary: '返回作品庫',
     titleLabel: '標題',
     readOnlyChip: '唯讀',
     wordCount: '{count} 字',
@@ -265,7 +264,6 @@ export const editor = defineMessages({
     'mdx.table.insertColumnRight': '右侧插入列',
 
     pageLabel: '编辑作品',
-    backToLibrary: '返回作品库',
     titleLabel: '标题',
     readOnlyChip: '只读',
     wordCount: '{count} 字',
@@ -456,7 +454,6 @@ export const editor = defineMessages({
     'mdx.table.insertColumnRight': 'Insert column right',
 
     pageLabel: 'Edit post',
-    backToLibrary: 'Back to Library',
     titleLabel: 'Title',
     readOnlyChip: 'Read-only',
     wordCount: { one: '{count} word', other: '{count} words' },

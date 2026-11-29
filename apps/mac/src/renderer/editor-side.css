@@ -117,22 +117,27 @@
   outline: none;
 }
 
-/* The sidebar's tab bar lines up with the work tab bar: same height, same bottom line. */
+/*
+ * The sidebar's tab bar is part of the window's top row (QC-141): the work tab
+ * bar's height and bottom line, the sidebar's colour, its tabs centred on the
+ * row's middle line.
+ */
 .side__head {
   flex: none;
   display: flex;
-  align-items: stretch;
-  height: 36px;
+  align-items: center;
+  height: var(--qc-toprow);
   border-bottom: 1px solid var(--qc-line);
-  background: var(--qc-sunken);
+  background: var(--qc-bg);
 }
 .side__tabs {
   flex: 1;
   min-width: 0;
+  align-self: stretch;
   display: flex;
-  align-items: stretch;
+  align-items: center;
   gap: 2px;
-  padding: 4px 0 0 8px;
+  padding: 0 0 0 8px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -141,10 +146,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 12px;
+  height: 28px;
+  padding: 0 10px;
   border: 1px solid transparent;
-  border-bottom: 0;
-  border-radius: 7px 7px 0 0;
+  border-radius: 7px;
   background: transparent;
   color: var(--qc-ink2);
   font-size: 13px;
@@ -154,9 +159,8 @@
   color: var(--qc-ink);
 }
 .side__tab[aria-selected='true'] {
-  margin-bottom: -1px;
   border-color: var(--qc-line);
-  background: var(--qc-bg);
+  background: var(--qc-surface);
   color: var(--qc-ink);
   font-weight: 600;
 }

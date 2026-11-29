@@ -76,9 +76,9 @@ describe('menu bar', () => {
       onTabCommand: () => undefined,
     }).map((m) => m.label);
   it('top-level menus in each language', () => {
-    expect(labels('zh-Hant')).toEqual(['qiu-creator', '檔案', '編輯', '顯示方式', '視窗']);
-    expect(labels('zh-Hans')).toEqual(['qiu-creator', '文件', '编辑', '显示', '窗口']);
-    expect(labels('en')).toEqual(['qiu-creator', 'File', 'Edit', 'View', 'Window']);
+    expect(labels('zh-Hant')).toEqual(['qiu-creator', '檔案', '編輯', '顯示方式', '前往', '視窗']);
+    expect(labels('zh-Hans')).toEqual(['qiu-creator', '文件', '编辑', '显示', '前往', '窗口']);
+    expect(labels('en')).toEqual(['qiu-creator', 'File', 'Edit', 'View', 'Go', 'Window']);
   });
   it('keeps the standard roles and only shows developer tools in development', () => {
     const roles = (devTools: boolean) =>

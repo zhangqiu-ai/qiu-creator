@@ -12,7 +12,7 @@ import {
   type MenuOpenChangeReason,
 } from '@ui-sdk/react/menu';
 import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
-import { Icon } from './Icon.js';
+import { Icon, type IconName } from './Icon.js';
 import { t } from './i18n.js';
 import { copyImage, imageFor } from './image-copy.js';
 import { useExitFade } from './motion.js';
@@ -35,8 +35,12 @@ export type MenuEntry =
       checkbox?: boolean | 'mixed';
       /** A colour swatch before the label (項目 colours). */
       swatch?: string;
+      /** An icon before the label (the ‹ › history menu, QC-141). */
+      icon?: IconName;
       hint?: string;
     }
+  /** A line of text that is not an item: a heading or a note (the history menu, QC-141). */
+  | { kind: 'note'; id: string; label: string }
   | { kind: 'sub'; id: string; label: string; items: readonly MenuEntry[]; disabled?: boolean }
   | { kind: 'sep'; id: string };
 
@@ -301,6 +305,13 @@ function itemClass(entry: MenuEntry): string {
 
 function Entry({ entry, onPick }: { entry: MenuEntry; onPick: (entry: MenuEntry) => void }) {
   if (entry.kind === 'sep') return <MenuSeparator className="pop__sep" />;
+  if (entry.kind === 'note') {
+    return (
+      <div className="ctx-menu__note" aria-hidden="true">
+        {entry.label}
+      </div>
+    );
+  }
   if (entry.kind === 'sub') {
     return (
       <MenuSub>
@@ -358,7 +369,7 @@ function Entry({ entry, onPick }: { entry: MenuEntry; onPick: (entry: MenuEntry)
 
 /** What an entry shows: its check, colour, label, hint and submenu arrow. */
 function Row({ entry }: { entry: MenuEntry }) {
-  if (entry.kind === 'sep') return null;
+  if (entry.kind === 'sep' || entry.kind === 'note') return null;
   return (
     <>
       <span className="ctx-menu__check" aria-hidden="true">
@@ -374,6 +385,11 @@ function Row({ entry }: { entry: MenuEntry }) {
           style={{ background: entry.swatch }}
           aria-hidden="true"
         />
+      )}
+      {entry.kind === 'item' && entry.icon !== undefined && (
+        <span className="ctx-menu__icon" aria-hidden="true">
+          <Icon name={entry.icon} size={14} />
+        </span>
       )}
       <span className="ctx-menu__label">{entry.label}</span>
       {entry.kind === 'item' && entry.hint !== undefined && (

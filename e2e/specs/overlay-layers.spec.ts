@@ -154,7 +154,8 @@ test('對話框打開時，側欄拖曳把手在遮罩下面且不可互動（QC
   });
 
   await test.step('側欄的服務浮層也在遮罩下面', async () => {
-    await page.locator('.sb__svc').first().hover();
+    // QC-141: the service status is a line at the foot of the sidebar.
+    await page.locator('.sb__dot').first().hover();
     await expect(page.locator('.sb__pop')).toBeVisible();
     await openSettings();
     expect(await intruders(page, '.scrim', '.scrim')).toEqual([]);

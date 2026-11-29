@@ -51,11 +51,13 @@
   overflow: hidden;
 }
 .pr-page__head {
+  /* The window's top row (QC-141). */
   flex: none;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 24px;
+  min-height: var(--qc-toprow);
+  padding: 4px 16px 4px 24px;
   border-bottom: 1px solid var(--qc-line);
 }
 .pr-page__tools {

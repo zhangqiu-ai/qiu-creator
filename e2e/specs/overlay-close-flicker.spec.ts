@@ -364,10 +364,15 @@ test('關閉對話框、大圖預覽、選單、popover、懸停卡片、工具�
       [{ name: 'labels', selector: '.sb .sb__label' }],
       'html',
       async () => {
-        await expect(nav.getByRole('button', { name: '收起側欄' })).toBeVisible();
+        await expect(
+          page.getByRole('group', { name: '視窗控制' }).getByRole('button', { name: '收起側欄' }),
+        ).toBeVisible();
       },
       async () => {
-        await nav.getByRole('button', { name: '收起側欄' }).click();
+        await page
+          .getByRole('group', { name: '視窗控制' })
+          .getByRole('button', { name: '收起側欄' })
+          .click();
       },
     );
     // A rail tooltip fades out (it stays on screen while it does) and keeps its text.
@@ -383,8 +388,13 @@ test('關閉對話框、大圖預覽、選單、popover、懸停卡片、工具�
         await page.mouse.move(900, 600);
       },
     );
-    await nav.getByRole('button', { name: '展開側欄' }).click();
-    await expect(nav.getByRole('button', { name: '收起側欄' })).toBeVisible();
+    await page
+      .getByRole('group', { name: '視窗控制' })
+      .getByRole('button', { name: '展開側欄' })
+      .click();
+    await expect(
+      page.getByRole('group', { name: '視窗控制' }).getByRole('button', { name: '收起側欄' }),
+    ).toBeVisible();
 
     await nav.getByRole('button', { name: '素材庫', exact: true }).click();
     const tile = page.locator('.atile', { hasText: 'big.png' });

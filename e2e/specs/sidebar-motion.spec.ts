@@ -32,8 +32,7 @@ interface Frame {
 function toggleAndSample(page: Page, ms: number): Promise<Frame[]> {
   return page.evaluate<Frame[]>(`new Promise((resolve) => {
     const frames = [];
-    const navEl = document.querySelector('nav.sb:not(.sb--ghost)');
-    navEl.querySelector('.sb__logo').click();
+    document.querySelector('.chrome [aria-keyshortcuts="Control+Meta+S"]').click();
     const start = performance.now();
     const sample = () => {
       const real = document.querySelector('nav.sb:not(.sb--ghost)');
@@ -67,10 +66,18 @@ test('側欄收合：測試模式下直接到位，不留副本', async ({ deskt
   test.skip(motionOn, 'the run below covers it at normal speed');
   const { page } = desktop;
   await page.setViewportSize({ width: 1440, height: 900 });
-  await nav(page).getByRole('button', { name: '收起側欄' }).click();
-  await expect(nav(page).getByRole('button', { name: '展開側欄' })).toBeVisible();
+  await page
+    .getByRole('group', { name: '視窗控制' })
+    .getByRole('button', { name: '收起側欄' })
+    .click();
+  await expect(
+    page.getByRole('group', { name: '視窗控制' }).getByRole('button', { name: '展開側欄' }),
+  ).toBeVisible();
   await expect(page.locator('.sb--ghost')).toHaveCount(0);
-  await nav(page).getByRole('button', { name: '展開側欄' }).click();
+  await page
+    .getByRole('group', { name: '視窗控制' })
+    .getByRole('button', { name: '展開側欄' })
+    .click();
   await expect(page.locator('.sb--ghost')).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: '主導航' })).toHaveCount(1);
 });
@@ -116,7 +123,9 @@ test('側欄收合與展開：寬度一次到位，只用 transform 與透明度
   });
 
   await test.step('動畫途中再按：從新的狀態接續，不留副本', async () => {
-    await page.evaluate("document.querySelector('nav.sb .sb__logo').click()");
+    await page.evaluate(
+      'document.querySelector(\'.chrome [aria-keyshortcuts="Control+Meta+S"]\').click()',
+    );
     const frames = await toggleAndSample(page, 400);
     expect(new Set(frames.map((f) => f.width))).toEqual(new Set([232]));
     await expect(page.locator('.sb--ghost')).toHaveCount(0);
@@ -135,13 +144,22 @@ test('側欄收合與展開：寬度一次到位，只用 transform 與透明度
   });
 
   await test.step('錄影用：正常速度各來回一次', async () => {
-    await nav(page).getByRole('button', { name: '展開側欄' }).click();
+    await page
+      .getByRole('group', { name: '視窗控制' })
+      .getByRole('button', { name: '展開側欄' })
+      .click();
     await page.waitForTimeout(600);
-    await nav(page).getByRole('button', { name: '收起側欄' }).click();
+    await page
+      .getByRole('group', { name: '視窗控制' })
+      .getByRole('button', { name: '收起側欄' })
+      .click();
     await page.waitForTimeout(120);
     await shot(page, 'sidebar-midflight');
     await page.waitForTimeout(600);
-    await nav(page).getByRole('button', { name: '展開側欄' }).click();
+    await page
+      .getByRole('group', { name: '視窗控制' })
+      .getByRole('button', { name: '展開側欄' })
+      .click();
     await page.waitForTimeout(600);
   });
   await stop?.();

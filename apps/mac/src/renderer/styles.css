@@ -291,6 +291,101 @@ kbd {
 h1[data-quiet-focus]:focus-visible {
   outline: none;
 }
+/*
+ * 頂欄融合 (QC-141, PT-20261129-004). No title bar of its own: the traffic
+ * lights sit in the sidebar's top, and one 44 px top row runs across the window
+ * (the sidebar's top, the work tab row or a page's title row, the editor's right
+ * sidebar tabs), each in the colour of what is below it, with one hairline.
+ * Empty parts of the row drag the window (double-click zooms or minimises, as
+ * macOS is set); what is clickable in it does not.
+ */
+:root {
+  --qc-toprow: 44px;
+  /* The sidebar toggle, ‹ and ›: right of the traffic lights; at the left edge in full screen. */
+  --qc-chrome-left: 84px;
+  --qc-chrome-end: 174px;
+}
+:root[data-fullscreen] {
+  --qc-chrome-left: 12px;
+  --qc-chrome-end: 102px;
+}
+.chrome {
+  position: fixed;
+  z-index: var(--qc-z-chrome);
+  top: calc((var(--qc-toprow) - 28px) / 2);
+  left: var(--qc-chrome-left);
+  display: flex;
+  gap: 3px;
+  -webkit-app-region: no-drag;
+}
+.chrome__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--qc-radius-small);
+  background: transparent;
+  color: var(--qc-ink2);
+  transition:
+    background-color var(--qc-motion-hover),
+    color var(--qc-motion-hover);
+}
+.chrome__btn:not([aria-disabled='true']):hover {
+  background: var(--qc-line);
+  color: var(--qc-ink);
+}
+.chrome__btn[aria-disabled='true'] {
+  opacity: 0.35;
+  cursor: default;
+}
+.chrome__btn:focus-visible {
+  outline: 2px solid var(--qc-focus);
+  outline-offset: 1px;
+}
+.sb__top,
+.tabs-area > .tabbar,
+.side__head,
+.page__header,
+.pr-page__head,
+.aview__bar {
+  -webkit-app-region: drag;
+}
+:is(.tabbar, .side__head, .page__header, .pr-page__head, .aview__bar)
+  :is(
+    button,
+    input,
+    textarea,
+    select,
+    a,
+    label,
+    [role='tab'],
+    [role='radio'],
+    [role='button'],
+    [role='toolbar'],
+    [tabindex],
+    .tab,
+    .search,
+    .seg
+  ) {
+  -webkit-app-region: no-drag;
+}
+/*
+ * The sidebar collapsed to its icon rail (or a narrow window): the buttons stay
+ * where they are, so the top row of the page starts right of them.
+ */
+.shell:has(.sb--rail)
+  :is(
+    .tabs-area > .tabbar,
+    .shell__main > .page > .page__header,
+    .shell__main > .page > .pr-page__head,
+    .aview__bar
+  ) {
+  padding-left: calc(var(--qc-chrome-end) - var(--qc-rail-width, 56px) + 12px);
+}
+
 /* Sidebar v2 (PT-20261119-001, QC-041) */
 .sb {
   position: relative;
@@ -302,100 +397,69 @@ h1[data-quiet-focus]:focus-visible {
   border-right: 1px solid var(--qc-line);
 }
 .sb__top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 52px;
-  padding: 0 8px 0 14px;
-}
-.sb__brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-.sb__mark {
+  /* The window's title bar (QC-141): the traffic lights sit here; empty, it drags the window. */
   flex: none;
+  height: var(--qc-toprow);
+  -webkit-app-region: drag;
 }
-.sb__name {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-/* The logo is the sidebar toggle (QC-063): hover or keyboard focus swaps it for the panel icon. */
-.sb__logo {
-  position: relative;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  margin: 0 -3px;
-  border: 0;
-  border-radius: var(--qc-radius-small);
-  background: transparent;
-  color: var(--qc-text);
-  cursor: pointer;
-}
-.sb__logo:disabled {
-  cursor: default;
-}
-.sb__logo-swap {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: inherit;
-  /* Same as a hovered nav item; opaque, so the mark does not show through. */
-  background: var(--qc-bg);
-  color: var(--qc-ink);
-  opacity: 0;
-  transition: opacity var(--qc-dur-fast) var(--qc-ease-out);
-}
-.sb__logo:not(:disabled):hover .sb__logo-swap,
-.sb__logo:not(:disabled):focus-visible .sb__logo-swap {
-  opacity: 1;
-}
-.sb__logo:focus-visible {
-  outline: 2px solid var(--qc-focus);
-  outline-offset: 1px;
-}
+/* 本機服務 at the foot (QC-141): a dot and a line, in the warning colours when something is wrong. */
 .sb__svc {
-  position: relative;
-  display: inline-flex;
+  display: flex;
+  padding: 2px 0 0;
 }
 .sb__dot {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
+  gap: 8px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--qc-radius-small);
   background: transparent;
+  color: var(--qc-ink3);
+  font-size: 11.5px;
   cursor: default;
+}
+.sb__dot:focus-visible {
+  outline: 2px solid var(--qc-focus);
+  outline-offset: -2px;
 }
 .sb__dot::before {
   content: '';
-  width: 8px;
-  height: 8px;
+  flex: none;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--qc-ok);
   box-shadow: 0 0 0 3px var(--qc-ok-soft);
+}
+.sb__svc-line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sb__svc--bad .sb__dot {
+  color: var(--qc-bad);
 }
 .sb__svc--bad .sb__dot::before {
   background: var(--qc-bad);
   box-shadow: 0 0 0 3px var(--qc-bad-soft);
 }
+.sb__svc--restoring .sb__dot {
+  color: var(--qc-warn);
+}
 .sb__svc--restoring .sb__dot::before {
   background: var(--qc-warn);
   box-shadow: 0 0 0 3px var(--qc-warn-soft);
+}
+.sb--rail .sb__svc {
+  justify-content: center;
+}
+.sb--rail .sb__dot {
+  justify-content: center;
+  width: 40px;
+  padding: 0;
 }
 .sb__pop {
   /* UI SDK's HoverCard places it in the top layer (QC-128). */
@@ -575,13 +639,6 @@ h1[data-quiet-focus]:focus-visible {
   user-select: none;
 }
 /* Collapsed: a 56 px icon rail with tooltips on hover and keyboard focus. */
-.sb--rail .sb__top {
-  flex-direction: column;
-  height: auto;
-  gap: 6px;
-  padding: 12px 0 8px;
-}
-.sb--rail .sb__name,
 .sb--rail .sb__grp-h,
 .sb--rail .sb__label,
 .sb--rail .sb__count {
@@ -667,15 +724,6 @@ h1[data-quiet-focus]:focus-visible {
 .tip[data-instant] {
   animation: none;
 }
-.sb--rail .sb__svc {
-  position: absolute;
-  top: 8px;
-  right: 4px;
-}
-.sb--rail .sb__dot {
-  width: 14px;
-  height: 14px;
-}
 @media (prefers-reduced-motion: reduce) {
   .sb__handle::after {
     transition: none;
@@ -713,17 +761,19 @@ h1[data-quiet-focus]:focus-visible {
   justify-content: center;
 }
 .page__header {
+  /* The page's title row is the window's top row (QC-141): 44 px, one hairline below. */
   flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  padding: 16px 28px;
+  gap: 6px 12px;
+  min-height: var(--qc-toprow);
+  padding: 4px 16px 4px 24px;
   border-bottom: 1px solid var(--qc-line);
 }
-/* Over a scrolling box the line belongs to that box: it shows only once content is under the header. */
-.page__header:has(~ .page__scroll, ~ * .page__scroll) {
-  border-bottom-color: transparent;
+/* The top row already draws the line a scrolled box would. */
+.page__header + .page__scroll {
+  border-top-width: 0;
 }
 .page__scroll {
   flex: 1;
@@ -752,7 +802,7 @@ h1[data-quiet-focus]:focus-visible {
   text-wrap: pretty;
 }
 .page__title {
-  font-size: 20px;
+  font-size: 15px;
   font-weight: 600;
   margin-right: 4px;
 }
@@ -4879,9 +4929,10 @@ h1[data-quiet-focus]:focus-visible {
   flex: none;
   display: flex;
   align-items: stretch;
-  height: 36px;
+  /* The window's top row (QC-141), in the colour of the page below it. */
+  height: var(--qc-toprow);
   border-bottom: 1px solid var(--qc-line);
-  background: var(--qc-sunken);
+  background: var(--qc-bg);
 }
 .tabbar__strip {
   position: relative;
@@ -4927,11 +4978,12 @@ h1[data-quiet-focus]:focus-visible {
 }
 .tab:hover {
   color: var(--qc-ink);
-  background: var(--qc-bg);
+  background: var(--qc-sunken);
 }
-.tab--active {
+.tab--active,
+.tab--active:hover {
   color: var(--qc-ink);
-  background: var(--qc-surface);
+  background: var(--qc-bg);
 }
 /* The active tab joins the page below it. */
 .tab--active::after {
@@ -4941,7 +4993,7 @@ h1[data-quiet-focus]:focus-visible {
   right: 0;
   bottom: -1px;
   height: 1px;
-  background: var(--qc-surface);
+  background: var(--qc-bg);
 }
 .tab--active::before {
   content: '';
@@ -8846,4 +8898,33 @@ mark.hit {
 }
 .rev__by {
   color: var(--qc-ink);
+}
+
+/* The ‹ › history menu's heading and note (QC-141): plain text between the items. */
+.ctx-menu__note {
+  max-width: 260px;
+  padding: 4px 10px 2px;
+  color: var(--qc-ink3);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: normal;
+}
+.ctx-menu__note:first-child {
+  font-weight: 600;
+  color: var(--qc-ink2);
+}
+.ctx-menu__icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--qc-ink2);
+}
+/* 前進／後退 reached a work in 回收站 (QC-141). */
+.gone-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.gone-card__error {
+  color: var(--qc-bad);
 }

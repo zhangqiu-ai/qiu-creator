@@ -8,7 +8,10 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type Dispatch,
   type ReactNode,
+  type RefObject,
+  type SetStateAction,
 } from 'react';
 import { Icon, type IconName } from './Icon.js';
 import { exitFadeRef } from './motion.js';
@@ -99,27 +102,6 @@ function useNarrowWindow(): boolean {
   return narrow;
 }
 
-/** The q mark of the App icon (PT-20261119-001 「v2 · App 圖示」 option B). */
-export function BrandMark({ size = 22 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" className="sb__mark">
-      <rect
-        x="1"
-        y="1"
-        width="62"
-        height="62"
-        rx="15"
-        fill="#1C1B19"
-        stroke="rgba(255,255,255,.14)"
-        strokeWidth="2"
-      />
-      <circle cx="29" cy="29" r="11.5" fill="none" stroke="#F6F5F1" strokeWidth="7" />
-      <path d="M40.5 21v21" stroke="#F6F5F1" strokeWidth="7" strokeLinecap="round" />
-      <circle cx="40.5" cy="51" r="5" fill="#8EA2FF" />
-    </svg>
-  );
-}
-
 export interface SidebarProps {
   current: NavPage;
   onNavigate: (page: NavPage) => void;
@@ -143,49 +125,33 @@ const cardExit = exitFadeRef();
  * double-click to reset, ⌃⌘S or the button to collapse into a 56 px icon rail
  * with tooltips. Width and collapsed state are remembered on this Mac.
  */
-export function Sidebar({
-  current,
-  onNavigate,
-  importsCount,
-  service,
-  address,
-  onRecheck,
-  projects,
-  foot,
-}: SidebarProps) {
+/**
+ * The sidebar's width and collapsed state (QC-141: the App holds it, so the
+ * collapse button can sit in the window's top row beside ‹ ›). ⌃⌘S toggles it.
+ */
+export interface SidebarState {
+  prefs: ReturnType<typeof loadPrefs>;
+  setPrefs: Dispatch<SetStateAction<ReturnType<typeof loadPrefs>>>;
+  /** Collapsed by choice, or forced by a narrow window. */
+  rail: boolean;
+  narrow: boolean;
+  toggle: () => void;
+  /** Set by the sidebar: snapshots it just before a toggle, for the transition (QC-068). */
+  beforeToggle: RefObject<(() => void) | null>;
+}
+
+export function useSidebarState(): SidebarState {
   const [prefs, setPrefs] = useState(() => loadPrefs(storage()));
   const narrow = useNarrowWindow();
-  const rail = prefs.collapsed || narrow;
-  const [dragging, setDragging] = useState(false);
-  const drag = useRef<{ startX: number; startWidth: number } | null>(null);
-
-  const update = useCallback((next: Partial<typeof prefs>) => {
-    setPrefs((p) => {
-      const merged = { ...p, ...next, width: clampWidth(next.width ?? p.width) };
-      savePrefs(storage(), merged);
-      return merged;
-    });
-  }, []);
-
-  const navRef = useRef<HTMLElement>(null);
-  /** The sidebar as it looked before a collapse or expand, for the transition (QC-068). */
-  const morph = useRef<SidebarSnapshot | null>(null);
-  useLayoutEffect(() => {
-    const snap = morph.current;
-    morph.current = null;
-    if (snap === null) stopSidebarMorph();
-    else morphSidebar(navRef.current, snap);
-  }, [rail]);
-
+  const beforeToggle = useRef<(() => void) | null>(null);
   const toggle = useCallback(() => {
-    morph.current = snapshotSidebar(navRef.current);
+    beforeToggle.current?.();
     setPrefs((p) => {
       const merged = { ...p, collapsed: !p.collapsed };
       savePrefs(storage(), merged);
       return merged;
     });
   }, []);
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!isToggleShortcut(e)) return;
@@ -197,6 +163,74 @@ export function Sidebar({
       window.removeEventListener('keydown', onKey);
     };
   }, [toggle]);
+  return { prefs, setPrefs, rail: prefs.collapsed || narrow, narrow, toggle, beforeToggle };
+}
+
+/** The tooltip and name of the collapse button (QC-141: in the top row). */
+export function sidebarToggleLabels(state: Pick<SidebarState, 'rail' | 'narrow'>): {
+  tip: string;
+  label: string;
+} {
+  return {
+    tip: state.narrow
+      ? t('shell.narrowRail')
+      : state.rail
+        ? t('shell.expandSidebarTip')
+        : t('shell.collapseSidebarTip'),
+    label: state.rail ? t('shell.expandSidebar') : t('shell.collapseSidebar'),
+  };
+}
+
+/**
+ * Sidebar v2: 232 px by default, drag the right edge between 200 and 320,
+ * double-click to reset, ⌃⌘S or the top row's button to collapse into a 56 px
+ * icon rail with tooltips. Width and collapsed state are remembered on this Mac.
+ * Since QC-141 its top is the window's title bar (the traffic lights sit there)
+ * and the service status is at the foot.
+ */
+export function Sidebar({
+  state,
+  current,
+  onNavigate,
+  importsCount,
+  service,
+  address,
+  onRecheck,
+  projects,
+  foot,
+}: SidebarProps & { state: SidebarState }) {
+  const { prefs, setPrefs, rail, beforeToggle } = state;
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ startX: number; startWidth: number } | null>(null);
+
+  const update = useCallback(
+    (next: Partial<typeof prefs>) => {
+      setPrefs((p) => {
+        const merged = { ...p, ...next, width: clampWidth(next.width ?? p.width) };
+        savePrefs(storage(), merged);
+        return merged;
+      });
+    },
+    [setPrefs],
+  );
+
+  const navRef = useRef<HTMLElement>(null);
+  /** The sidebar as it looked before a collapse or expand, for the transition (QC-068). */
+  const morph = useRef<SidebarSnapshot | null>(null);
+  useLayoutEffect(() => {
+    beforeToggle.current = () => {
+      morph.current = snapshotSidebar(navRef.current);
+    };
+    return () => {
+      beforeToggle.current = null;
+    };
+  }, [beforeToggle]);
+  useLayoutEffect(() => {
+    const snap = morph.current;
+    morph.current = null;
+    if (snap === null) stopSidebarMorph();
+    else morphSidebar(navRef.current, snap);
+  }, [rail]);
 
   const width = rail ? SIDEBAR_RAIL : prefs.width;
   const railArea = useRef<HTMLDivElement>(null);
@@ -243,90 +277,8 @@ export function Sidebar({
       style={style}
       aria-label={t('shell.mainNav')}
     >
-      <div className="sb__top">
-        <div className="sb__brand">
-          <Tip
-            text={
-              narrow
-                ? t('shell.narrowRail')
-                : rail
-                  ? t('shell.expandSidebarTip')
-                  : t('shell.collapseSidebarTip')
-            }
-          >
-            <button
-              type="button"
-              className="sb__logo"
-              aria-label={rail ? t('shell.expandSidebar') : t('shell.collapseSidebar')}
-              aria-keyshortcuts="Control+Meta+S"
-              disabled={narrow}
-              onClick={toggle}
-            >
-              <BrandMark />
-              <span className="sb__logo-swap" aria-hidden="true">
-                <Icon name="sidebar" size={16} />
-              </span>
-            </button>
-          </Tip>
-          <span className="sb__name">qiu-creator</span>
-        </div>
-        <span className={`sb__svc sb__svc--${service.tone}`}>
-          {/*
-            A card with actions (重新檢查, 服務設定), not a tooltip: UI SDK's HoverCard opens it
-            on hover or keyboard focus after a moment, keeps it while the pointer crosses
-            into it, and Tab reaches its buttons (QC-128, DESIGN.md 工具提示).
-          */}
-          <HoverCard delay={tooltip.cardDelayMs} closeDelay={tooltip.cardCloseDelayMs}>
-            <HoverCardTrigger
-              render={<button type="button" className="sb__dot" aria-label={service.title} />}
-            />
-            <HoverCardContent
-              ref={cardExit}
-              className="sb__pop"
-              // A hover card has no role of its own; a named group, as it holds buttons.
-              role="group"
-              aria-label={service.title}
-              side="bottom"
-              align="start"
-              sideOffset={6}
-            >
-              <div className="sb__pop-row sb__pop-title">{service.title}</div>
-              <div className="sb__pop-row">
-                <span>{t('shell.popService')}</span>
-                <span className="sb__pop-v mono">{address}</span>
-              </div>
-              <div className="sb__pop-row">
-                <span>{t('shell.popRealtime')}</span>
-                <span className="sb__pop-v">{service.realtime}</span>
-              </div>
-              <div className="sb__pop-row">
-                <span>Agent API</span>
-                <span className="sb__pop-v">{service.agentApi}</span>
-              </div>
-              <div className="sb__pop-row">
-                <span>{t('shell.popVersion')}</span>
-                <span className="sb__pop-v mono">{service.version}</span>
-              </div>
-              {service.tone === 'bad' && (
-                <div className="sb__pop-row sb__pop-actions">
-                  <button type="button" className="btn btn--small" onClick={onRecheck}>
-                    {t('common.recheck')}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn--small btn--ghost"
-                    onClick={() => {
-                      onNavigate('settings');
-                    }}
-                  >
-                    {t('shell.serviceSettings')}
-                  </button>
-                </div>
-              )}
-            </HoverCardContent>
-          </HoverCard>
-        </span>
-      </div>
+      {/* The window's title bar (QC-141): the traffic lights sit here; empty, it drags the window. */}
+      <div className="sb__top" />
 
       <div className="sb__scroll" ref={railArea}>
         {projects === undefined ? (
@@ -351,6 +303,15 @@ export function Sidebar({
       <div className="sb__foot" ref={railFoot}>
         {foot?.(rail)}
         {item(SETTINGS)}
+        <ServiceStatus
+          rail={rail}
+          service={service}
+          address={address}
+          onRecheck={onRecheck}
+          onOpenSettings={() => {
+            onNavigate('settings');
+          }}
+        />
       </div>
 
       {!rail && (
@@ -400,5 +361,84 @@ export function Sidebar({
         </div>
       )}
     </nav>
+  );
+}
+
+/**
+ * 本機服務 at the foot of the sidebar (QC-141, was beside the brand): a dot and
+ * a line that turn to the warning colours when something is wrong. A card with
+ * actions (重新檢查, 服務設定), not a tooltip: UI SDK's HoverCard opens it on
+ * hover or keyboard focus after a moment, keeps it while the pointer crosses
+ * into it, and Tab reaches its buttons (QC-128, DESIGN.md 工具提示).
+ */
+function ServiceStatus({
+  rail,
+  service,
+  address,
+  onRecheck,
+  onOpenSettings,
+}: {
+  rail: boolean;
+  service: ServiceSummary;
+  address: string;
+  onRecheck: () => void;
+  onOpenSettings: () => void;
+}) {
+  const line = service.tone === 'ok' ? t('shell.serviceOk') : service.title;
+  return (
+    <div className={`sb__svc sb__svc--${service.tone}`}>
+      <HoverCard delay={tooltip.cardDelayMs} closeDelay={tooltip.cardCloseDelayMs}>
+        <HoverCardTrigger
+          render={
+            // Named by the line it shows, so a voice command can say what is on screen.
+            <button type="button" className="sb__dot" aria-label={line}>
+              {!rail && (
+                <span className="sb__svc-line" aria-hidden="true">
+                  {line}
+                </span>
+              )}
+            </button>
+          }
+        />
+        <HoverCardContent
+          ref={cardExit}
+          className="sb__pop"
+          // A hover card has no role of its own; a named group, as it holds buttons.
+          role="group"
+          aria-label={service.title}
+          side={rail ? 'right' : 'top'}
+          align="start"
+          sideOffset={6}
+        >
+          <div className="sb__pop-row sb__pop-title">{service.title}</div>
+          <div className="sb__pop-row">
+            <span>{t('shell.popService')}</span>
+            <span className="sb__pop-v mono">{address}</span>
+          </div>
+          <div className="sb__pop-row">
+            <span>{t('shell.popRealtime')}</span>
+            <span className="sb__pop-v">{service.realtime}</span>
+          </div>
+          <div className="sb__pop-row">
+            <span>Agent API</span>
+            <span className="sb__pop-v">{service.agentApi}</span>
+          </div>
+          <div className="sb__pop-row">
+            <span>{t('shell.popVersion')}</span>
+            <span className="sb__pop-v mono">{service.version}</span>
+          </div>
+          {service.tone === 'bad' && (
+            <div className="sb__pop-row sb__pop-actions">
+              <button type="button" className="btn btn--small" onClick={onRecheck}>
+                {t('common.recheck')}
+              </button>
+              <button type="button" className="btn btn--small btn--ghost" onClick={onOpenSettings}>
+                {t('shell.serviceSettings')}
+              </button>
+            </div>
+          )}
+        </HoverCardContent>
+      </HoverCard>
+    </div>
   );
 }

@@ -33,6 +33,7 @@ import {
   IPC,
   type AppInfo,
   type MotionPreference,
+  type NavState,
   type ProxyRequest,
   type RevealTarget,
   type CopyPicture,
@@ -190,7 +191,7 @@ function isRevealTarget(value: unknown): value is RevealTarget {
 }
 
 /** Only our own renderer may use the bridge. */
-function isTrustedSender(event: IpcMainInvokeEvent): boolean {
+function isTrustedSender(event: Pick<IpcMainInvokeEvent, 'senderFrame'>): boolean {
   return isAppUrl(event.senderFrame?.url ?? '', devServerUrl);
 }
 
@@ -412,6 +413,23 @@ function registerIpc(): void {
     const parsed = parsePersistedTabs(tabs);
     if (parsed === null) throw new Error('invalid tabs');
     writePreferences(preferencesFile(), { ...readPreferences(preferencesFile()), tabs: parsed });
+  });
+  // QC-141: the top row's buttons sit where the traffic lights are not, in full screen too.
+  ipcMain.handle(IPC.getWindowState, (event) => {
+    if (!isTrustedSender(event)) throw new Error('untrusted sender');
+    const win = BrowserWindow.fromWebContents(event.sender);
+    return { fullscreen: win?.isFullScreen() ?? false };
+  });
+  ipcMain.on(IPC.navState, (event, state: unknown) => {
+    if (!isTrustedSender(event) || !isNavState(state)) return;
+    const id = event.sender.id;
+    if (!navStates.has(id)) {
+      event.sender.once('destroyed', () => {
+        navStates.delete(id);
+      });
+    }
+    navStates.set(id, state);
+    applyNavState();
   });
   handle(IPC.assetText, (assetId) => {
     const conn = connection();
@@ -664,6 +682,12 @@ function hardenSession(): void {
   });
 }
 
+/**
+ * Where the traffic lights sit (QC-141, PT-20261129-004): inside the sidebar's
+ * 44 px top row, 16 px in from the left, centred on the row's middle line.
+ */
+const TRAFFIC_LIGHTS = { x: 16, y: 16 } as const;
+
 function createWindow(): void {
   const win = new BrowserWindow({
     width: 1280,
@@ -672,6 +696,10 @@ function createWindow(): void {
     minHeight: 480,
     title: 'qiu-creator',
     show: false,
+    // No title bar of its own (QC-141): the app's top row is the title bar, the
+    // traffic lights sit in the sidebar and empty parts of the row drag the window.
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: TRAFFIC_LIGHTS,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -700,6 +728,22 @@ function createWindow(): void {
       win.show();
     });
   }
+
+  // Full screen has no traffic lights: the top row's buttons move left (QC-141).
+  // enter/leave-full-screen come when macOS's animation ends; leaving, the traffic
+  // lights are back before that, so the window's resizes during the animation also
+  // report the change (isFullScreen() is already false when it starts).
+  let sentFullscreen = false;
+  const sendWindowState = (): void => {
+    if (win.isDestroyed()) return;
+    const fullscreen = win.isFullScreen();
+    if (fullscreen === sentFullscreen) return;
+    sentFullscreen = fullscreen;
+    win.webContents.send(IPC.windowState, { fullscreen });
+  };
+  win.on('enter-full-screen', sendWindowState);
+  win.on('leave-full-screen', sendWindowState);
+  win.on('resize', sendWindowState);
 
   // No in-app navigation away from the renderer; external links open in the browser.
   win.webContents.on('will-navigate', (event, url) => {
@@ -747,12 +791,42 @@ function language(): LanguageController {
   return languageController;
 }
 
+/** Each window's history (QC-141): whether 前往 › 後退／前進 have a step. */
+const navStates = new Map<number, NavState>();
+
+function isNavState(value: unknown): value is NavState {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.back === 'boolean' && typeof v.forward === 'boolean';
+}
+
+function frontNavState(): NavState {
+  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+  return (
+    (win === undefined ? undefined : navStates.get(win.webContents.id)) ?? {
+      back: false,
+      forward: false,
+    }
+  );
+}
+
+/** The menu follows the window in front without being rebuilt. */
+function applyNavState(): void {
+  const menu = Menu.getApplicationMenu();
+  const nav = frontNavState();
+  const back = menu?.getMenuItemById('tab-back');
+  const forward = menu?.getMenuItemById('tab-forward');
+  if (back) back.enabled = nav.back;
+  if (forward) forward.enabled = nav.forward;
+}
+
 function applyMenu(): void {
   const t = language().t;
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
       menuTemplate(t, 'qiu-creator', {
         devTools: !app.isPackaged,
+        nav: frontNavState(),
         // ⌘W and the other tab items go to the window in front (QC-047).
         onTabCommand: (command) => {
           const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
@@ -794,6 +868,7 @@ void app.whenReady().then(() => {
   });
   app.on('browser-window-focus', () => {
     language().refresh();
+    applyNavState();
   });
   hardenSession();
   registerAssetProtocol();

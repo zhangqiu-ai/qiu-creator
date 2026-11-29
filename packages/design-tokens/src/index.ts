@@ -186,6 +186,8 @@ export const layer = {
   sheetScrim: 8,
   sheet: 9,
   handle: 12,
+  /** The window's top-left buttons (sidebar toggle, ‹ ›, QC-141): over the page, under popovers. */
+  chrome: 13,
   popover: 20,
   modal: 30,
   viewer: 31,

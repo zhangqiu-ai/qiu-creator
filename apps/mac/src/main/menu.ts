@@ -1,6 +1,6 @@
 import type { Translate } from '@qiu-creator/i18n';
 import type { MenuItemConstructorOptions } from 'electron';
-import type { TabCommand } from '../shared/bridge.js';
+import type { NavState, TabCommand } from '../shared/bridge.js';
 
 /**
  * The macOS menu bar (QC-042). Same items and roles as Electron's default
@@ -10,7 +10,12 @@ import type { TabCommand } from '../shared/bridge.js';
 export function menuTemplate(
   t: Translate,
   appName: string,
-  options: { devTools: boolean; onTabCommand: (command: TabCommand) => void },
+  options: {
+    devTools: boolean;
+    onTabCommand: (command: TabCommand) => void;
+    /** 後退 and 前進 are enabled only when the window in front has that step (QC-141). */
+    nav?: NavState;
+  },
 ): MenuItemConstructorOptions[] {
   /** Editor tab items (QC-047). Each has an id so tests can find and click it. */
   const tab = (
@@ -94,6 +99,20 @@ export function menuTemplate(
       ],
     },
     { label: t('main.menuView'), submenu: view },
+    {
+      // 前往 (QC-141): the window's history, as in Finder and Safari.
+      label: t('main.menuGo'),
+      submenu: [
+        {
+          ...tab('back', t('main.menuBack'), 'CommandOrControl+['),
+          enabled: options.nav?.back ?? false,
+        },
+        {
+          ...tab('forward', t('main.menuForward'), 'CommandOrControl+]'),
+          enabled: options.nav?.forward ?? false,
+        },
+      ],
+    },
     {
       label: t('main.menuWindow'),
       role: 'windowMenu',
