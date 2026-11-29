@@ -107,6 +107,8 @@ export interface CreatorHubAssetsApi {
   searchIndex(): Promise<AssetSearchIndexStatus>;
   /** QC-142 (owner): index every asset again in the background; `ocr` recognizes every image again too. */
   rebuildSearchIndex(input?: RebuildAssetSearchIndexRequest): Promise<AssetSearchIndexStatus>;
+  /** QC-142 重新辨識 (owner): recognize one picture's text again; `asset.updated` when done. */
+  recognizeText(id: string): Promise<AssetRecord>;
   /** QC-143 找相似: assets whose pictures are closest to this one's, best first. */
   similar(id: string, query?: SimilarAssetsQuery): Promise<SimilarAssetsResponse>;
   /** QC-143: the local semantic model (status, and owner-only download, pause, delete). */
@@ -388,6 +390,8 @@ export function createAssetsApi(ctx: Ctx): CreatorHubAssetsApi {
     list: (q = {}) => call(ctx, ListAssetsResponseSchema, 'GET', `/api/v1/assets${query(q)}`),
     searchIndex: () =>
       call(ctx, AssetSearchIndexStatusSchema, 'GET', '/api/v1/assets/search-index'),
+    recognizeText: (id) =>
+      call(ctx, AssetRecordSchema, 'POST', `/api/v1/assets/${encodeURIComponent(id)}/ocr`, {}),
     similar: (id, q = {}) =>
       call(
         ctx,

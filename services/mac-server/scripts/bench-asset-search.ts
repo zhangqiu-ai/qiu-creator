@@ -221,6 +221,9 @@ async function main(): Promise<void> {
       ['篩選 拍攝時間＋q', { q: '京都', taken_from: '2026-01-01' }],
       ['篩選 被引用＋q', { q: '京都', referenced: 'true' }],
       ['沒有 q（最新）', {}],
+      ['facets（沒有 q）', { facets: 'true' }],
+      ['facets＋q 京都', { q: '京都', facets: 'true' }],
+      ['facets＋q 1 字 海＋AI 模型', { q: '海', facets: 'true', ai_model: 'gpt-image-2' }],
     ];
     const rows: string[] = [];
     let worst = 0;

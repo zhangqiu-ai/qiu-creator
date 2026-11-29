@@ -281,6 +281,113 @@ describe('asset search index (QC-142)', () => {
     expect(ids((await search(s, 'Kyoto')).items)).toEqual([sign.id]);
   });
 
+  it("shows a picture's text on the asset, and recognizes it again on request (QC-142 前端)", async () => {
+    let reads = 0;
+    const ocr = new FakeOcr(() => {
+      reads += 1;
+      return [`第 ${String(reads)} 次`];
+    });
+    const s = await start(ocr);
+    const pic = await upload(s, 'menu.png', await pngBytes(30, 30, '#202020'));
+    const doc = await upload(s, 'a.md', Buffer.from('# a\n'));
+    await s.assets.search.drain();
+    expect(await s.client.assets.get(pic.id)).toMatchObject({
+      ocr_text: '第 1 次',
+      ocr_status: 'ready',
+    });
+    expect(await s.client.assets.get(doc.id)).toMatchObject({ ocr_text: null, ocr_status: 'none' });
+    // Lists stay lean.
+    expect((await s.client.assets.list({})).items[0]?.ocr_text).toBeUndefined();
+    const again = await s.client.assets.recognizeText(pic.id);
+    expect(again.ocr_status).toBe('pending');
+    await s.assets.search.drain();
+    expect(await s.client.assets.get(pic.id)).toMatchObject({
+      ocr_text: '第 2 次',
+      ocr_status: 'ready',
+    });
+    const updates = s.feed
+      .since(0)
+      .filter(
+        (e) => e.action === 'asset.updated' && e.entity_id === pic.id && 'ocr_status' in e.data,
+      );
+    expect(updates.map((e) => e.data['ocr_status'])).toEqual(['ready', 'pending', 'ready']);
+    const notImage = await fetch(`${s.baseUrl}/api/v1/assets/${doc.id}/ocr`, {
+      method: 'POST',
+      headers: authHeaders({ 'content-type': 'application/json' }),
+      body: '{}',
+    });
+    expect(notImage.status).toBe(400);
+    const agent = s.tokens.create({ name: 'agent', scopes: ['read', 'write'] });
+    const denied = await fetch(`${s.baseUrl}/api/v1/assets/${pic.id}/ocr`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${agent.secret}`, 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(denied.status).toBe(403);
+  });
+
+  it('filters AI images by model, purpose and platform, and by text, note and tags', async () => {
+    const texts = new Map<string, string[]>([['/sign.png', ['出口']]]);
+    const ocr = new FakeOcr((file) => [...texts].find(([p]) => file.endsWith(p))?.[1] ?? []);
+    const s = await start(ocr);
+    const source = (model: string, purpose: 'image' | 'cover', platform: 'xiaohongshu' | null) => ({
+      job_id: randomUUID(),
+      candidate_index: 0,
+      work_id: null,
+      provider: 'openai',
+      model,
+      prompt: 'p',
+      purpose,
+      platform,
+      aspect_ratio: '1:1',
+      generated_at: new Date().toISOString(),
+    });
+    const a = await upload(s, 'a.png', await pngBytes(30, 30, '#303030'));
+    const b = await upload(s, 'b.png', await pngBytes(30, 30, '#313131'));
+    s.assets.recordAiSource(a.id, source('gpt-image-2', 'cover', 'xiaohongshu'));
+    s.assets.recordAiSource(b.id, source('imagen-4', 'image', null));
+    const sign = await upload(s, 'sign.png', await pngBytes(30, 30, '#323232'));
+    const noted = await upload(s, 'n.png', await pngBytes(30, 30, '#333333'));
+    await s.client.assets.update(noted.id, { base_revision: 1, note: '備註', tags: ['標籤'] });
+    await s.assets.search.drain();
+    const list = async (q: ListAssetsQuery) => ids((await s.client.assets.list(q)).items).sort();
+    expect(await list({ ai_model: 'gpt-image-2' })).toEqual([a.id]);
+    expect(await list({ ai_purpose: 'image' })).toEqual([b.id]);
+    expect(await list({ ai_platform: 'xiaohongshu' })).toEqual([a.id]);
+    expect(await list({ ai_model: 'imagen-4', ai_purpose: 'cover' })).toEqual([]);
+    expect(await list({ has_ocr: 'true' })).toEqual([sign.id]);
+    expect((await list({ has_ocr: 'false' })).length).toBe(3);
+    expect(await list({ has_note: 'true' })).toEqual([noted.id]);
+    expect(await list({ has_tags: 'true' })).toEqual([noted.id]);
+    expect((await list({ has_tags: 'false' })).length).toBe(3);
+    // Facets: each group counts against the other filters, not its own.
+    const all = (await s.client.assets.list({ facets: 'true' })).facets;
+    expect(all).toEqual({
+      ai_generated: 2,
+      ai_model: [
+        { value: 'gpt-image-2', count: 1 },
+        { value: 'imagen-4', count: 1 },
+      ],
+      ai_purpose: [
+        { value: 'cover', count: 1 },
+        { value: 'image', count: 1 },
+      ],
+      ai_platform: [{ value: 'xiaohongshu', count: 1 }],
+      has_ocr: 1,
+      has_note: 1,
+      has_tags: 1,
+    });
+    const picked = await s.client.assets.list({ facets: 'true', ai_model: 'gpt-image-2' });
+    expect(ids(picked.items)).toEqual([a.id]);
+    expect(picked.facets?.ai_model.map((m) => m.value)).toEqual(['gpt-image-2', 'imagen-4']);
+    expect(picked.facets).toMatchObject({ ai_purpose: [{ value: 'cover', count: 1 }], has_ocr: 0 });
+    expect((await s.client.assets.list({ facets: 'true', has_ocr: 'true' })).facets).toMatchObject({
+      ai_generated: 0,
+      has_ocr: 1,
+    });
+    expect((await s.client.assets.list({})).facets).toBeUndefined();
+  });
+
   it('without a recognizer, images wait as unavailable and search the rest', async () => {
     const s = await start(null);
     const a = await upload(s, '招牌.png', await pngBytes(30, 30, '#666666'));

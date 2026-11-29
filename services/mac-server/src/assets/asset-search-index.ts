@@ -22,6 +22,7 @@ import sharp from 'sharp';
 import type { Db } from '../db/database.js';
 import type { ChangeFeed } from '../events/change-feed.js';
 import type { OcrRecognizer } from '../media/ocr.js';
+import { ServiceError } from '../errors.js';
 import { BATTERY_PAUSE_MS, type PowerMonitor } from '../power/power-source.js';
 
 /**
@@ -296,6 +297,41 @@ export class AssetSearchIndex {
       semantic: this.semantic?.status() ?? NO_SEMANTIC,
       power: this.power?.current() ?? 'unknown',
     });
+  }
+
+  /** One asset's recognized text and its state (the info panel; QC-142 前端). */
+  ocrOf(assetId: string): { ocr_text: string | null; ocr_status: AssetOcrStatus } {
+    const row = this.db
+      .prepare<[string], { ocr: string; ocr_status: AssetOcrStatus }>(
+        'SELECT ocr, ocr_status FROM asset_search WHERE asset_id = ?',
+      )
+      .get(assetId);
+    if (row === undefined) return { ocr_text: null, ocr_status: 'pending' };
+    return { ocr_text: row.ocr_status === 'ready' ? row.ocr : null, ocr_status: row.ocr_status };
+  }
+
+  /** 重新辨識 one picture: back in the OCR queue, even if its file did not change. */
+  recognizeAgain(assetId: string, kind: string): void {
+    if (kind !== 'image') {
+      throw new ServiceError(400, 'not_an_image', 'only pictures have text to recognize');
+    }
+    if (this.ocr === null) {
+      throw new ServiceError(
+        409,
+        'ocr_unavailable',
+        'text recognition is not installed on this Mac',
+      );
+    }
+    this.db.transaction(() => {
+      this.db.prepare('INSERT OR IGNORE INTO asset_search (asset_id) VALUES (?)').run(assetId);
+      this.db
+        .prepare(
+          "UPDATE asset_search SET ocr_status = 'pending', ocr_sha256 = NULL WHERE asset_id = ?",
+        )
+        .run(assetId);
+      this.feed?.record('asset', assetId, 'asset.updated', { ocr_status: 'pending' });
+    })();
+    this.kick();
   }
 
   /** Index every asset again; with `ocr`, recognize every image's text again too. */
@@ -655,6 +691,8 @@ export class AssetSearchIndex {
           .prepare('UPDATE assets_fts SET ocr = ? WHERE rowid = ?')
           .run(foldForSearch(text), rowid);
       }
+      // The info panel refetches the asset (圖中文字).
+      this.feed?.record('asset', row.id, 'asset.updated', { ocr_status: status });
     })();
     return true;
   }

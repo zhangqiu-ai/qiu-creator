@@ -180,6 +180,8 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 - `assets_search` 的 `q` 會查名稱、外部資料夾路徑、標籤、備註、AI 提示詞與模型、引用作品的標題、相機、圖中文字（本機 OCR）、視頻理解摘要、Markdown 內容，比對時摺疊繁簡、全形和大小寫，短欄位另比拼音。
 - 有 `q` 時每筆帶 `matches`（`field`、`snippet`、`highlights`、`work_id`），最相關的排前面；回應帶 `index`（待處理數量）。`semantic` 留給 QC-143，現在是 null。
 - 新篩選：`referenced`、`created_from`／`created_to`、`taken_from`／`taken_to`（EXIF 拍攝時間）、`sort`。GPS 不會出現在任何回應裡。
+- QC-142 前端補上的篩選：`ai_model`、`ai_purpose`、`ai_platform`、`has_ocr`、`has_note`、`has_tags`，`assets_search` 和 `asset_find_similar` 都可以用。`asset_get` 會回 `ocr_text`、`ocr_status`。`facets=true` 時回各篩選選項的數量。
+- `POST /api/v1/assets/:id/ocr`（重新辨識）列在排除清單：這是 App 裡的按鈕，只限主權杖；Agent 要的文字 `asset_get` 已經回了。
 - `GET /api/v1/assets/search-index` 和 `POST …/rebuild` 列在排除清單：進度已經在 `index` 裡，重建是使用者在 App 裡做的維護。
 
 ## 16. 語意搜尋與找相似（QC-143）

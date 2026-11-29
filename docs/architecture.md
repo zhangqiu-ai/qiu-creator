@@ -268,6 +268,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | GET | `/api/v1/assets` | 素材庫列表；`scope`（`active` 預設／`unreferenced`／`trash`）、`kind`、`q`（QC-142 起查搜尋索引，每筆帶 `matches` 命中原因，回應帶 `index` 進度與保留給 QC-143 的 `semantic`）、`tag`、`project_id`、`ai_generated`、`referenced`、`created_from`／`created_to`、`taken_from`／`taken_to`、`sort`、`limit`、`offset`；見「素材庫搜尋（QC-142）」 |
 | GET | `/api/v1/assets/search-index` | 搜尋索引進度：`state`、`pending`、`ocr_pending`、`ocr_available`、`indexed`、`total`、`rebuilt_at`（QC-142） |
 | POST | `/api/v1/assets/search-index/rebuild` | 主權杖：在背景重建索引；`ocr: true` 時所有圖片都重新辨識文字，回 202（QC-142） |
+| POST | `/api/v1/assets/:id/ocr` | 主權杖：重新辨識單張圖片的文字，回 202 和素材；完成時發 `asset.updated`（`data.ocr_status`）。不是圖片回 400 `not_an_image`；這台 Mac 沒有辨識程式回 409 `ocr_unavailable`（QC-142 前端） |
 | GET | `/api/v1/assets/:id/similar` | 找相似：圖片和影片依相似度排序，套用和列表相同的篩選，不含它自己和回收站（QC-143） |
 | GET | `/api/v1/assets/semantic-model` | 語意模型狀態：`state`、`model`（同意框要顯示的資料）、`bytes_done`／`bytes_total`、`error`、`runtime_available`（QC-143） |
 | POST | `/api/v1/assets/semantic-model/download`、`…/pause` | 主權杖：開始或續傳下載（回 202）、暫停（QC-143） |
@@ -431,6 +432,9 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
   - `created_from`／`created_to`：只給日期時，以這台 Mac 的當地日期計算，`_to` 包含當天。
   - `taken_from`／`taken_to`：和相機寫下的當地時間字串直接比較。
   - 原有的 `kind`、`ai_generated`、`tag`、`project_id` 照舊可用。
+  - QC-142 前端補上：`ai_model`（完全相符）、`ai_purpose`（`image`／`cover`）、`ai_platform`，可以和 `ai_generated` 一起用；`has_ocr`（有辨識到的文字）、`has_note`（備註或替代文字）、`has_tags`，值都是 `true`／`false`。找相似也接受同樣的篩選。
+- **篩選數量（facets）：** 帶 `facets=true` 時，回應多一個 `facets`：`ai_generated`、`ai_model`／`ai_purpose`／`ai_platform`（每項是 `[{value, count}]`），以及 `has_ocr`、`has_note`、`has_tags` 的數量。每一組只套用其他篩選（包括 `q`），不套用自己這一組，所以選了模型 A 也看得到模型 B 有幾個。做法是用一次 SQL 撈出所有非 facet 篩選後的素材，再在 JS 裡計數。5,000 個素材時 p95 最高 45 ms，見 [基準](evidence/qc142-gaps-facets-benchmark.md)。
+- **資訊欄：** `GET /api/v1/assets/:id` 帶 `ocr_text`（只有 `ready` 時有值）和 `ocr_status`，列表不帶。`POST /api/v1/assets/:id/ocr` 把圖片放回 OCR 佇列，即使檔案沒變也會重新辨識。
 - **效能：** 5,000 個素材時最慢的 p95 是 42 ms，目標是 < 100 ms，見 [docs/evidence/qc142-asset-search-benchmark.md](evidence/qc142-asset-search-benchmark.md)。
 - **語意相近：** 回應裡的 `semantic` 由 QC-143 填入，見下一節。
 - **MCP：** `assets_search` 的參數直接沿用 `ListAssetsQuerySchema`，所以新的篩選、`matches`、`index` 都已帶上。兩個索引路由列在排除清單：進度已經在每次搜尋的 `index` 裡；重建是使用者在 App 裡做的維護。
