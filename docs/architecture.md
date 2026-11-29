@@ -265,7 +265,9 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | GET | `/api/v1/assets/:id/stream` | 素材串流，支援 Range |
 | POST | `/api/v1/assets/uploads?filename=` | 直傳（`application/octet-stream`，≤ 32 MiB）；新素材 201、重複內容 200 並帶 `deduplicated: true` |
 | POST／HEAD／PATCH | `/api/v1/assets/uploads/tus[/:id]` | tus 1.0.0 可續傳上傳；最後一塊 PATCH 回 200 與素材 JSON |
-| GET | `/api/v1/assets` | 素材庫列表；`scope`（`active` 預設／`unreferenced`／`trash`）、`kind`、`q`（顯示名稱或原檔名）、`tag`、`limit`、`offset` |
+| GET | `/api/v1/assets` | 素材庫列表；`scope`（`active` 預設／`unreferenced`／`trash`）、`kind`、`q`（QC-142 起查搜尋索引，每筆帶 `matches` 命中原因，回應帶 `index` 進度與保留給 QC-143 的 `semantic`）、`tag`、`project_id`、`ai_generated`、`referenced`、`created_from`／`created_to`、`taken_from`／`taken_to`、`sort`、`limit`、`offset`；見「素材庫搜尋（QC-142）」 |
+| GET | `/api/v1/assets/search-index` | 搜尋索引進度：`state`、`pending`、`ocr_pending`、`ocr_available`、`indexed`、`total`、`rebuilt_at`（QC-142） |
+| POST | `/api/v1/assets/search-index/rebuild` | 主權杖：在背景重建索引；`ocr: true` 時所有圖片都重新辨識文字，回 202（QC-142） |
 | GET | `/api/v1/assets/:id` | 素材詳情（含縮圖、元資料狀態）；`ETag` 為素材 revision |
 | PATCH | `/api/v1/assets/:id` | 改顯示名稱、標籤、替代文字、備註（QC-037）；必須帶 `base_revision` 或 `If-Match`，沒帶回 428，過期回 409；磁碟檔名不變 |
 | DELETE | `/api/v1/assets/:id` | 移到回收站（QC-037）；被引用時要 `confirm: true`，否則 409 `asset_in_use`；外部素材加 `move_original_to_trash: true` 才把原檔移到系統垃圾桶 |
@@ -363,6 +365,71 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 4. **入庫**：暫存檔 `rename` 到 `library/assets/<id>/`，同一個 SQLite 交易寫 `assets`、`change_log`，並為圖片排縮圖任務、為視頻／音訊排 ffprobe 任務。
 
 用戶端：`api-client` 的 `uploadResumable` 除了接收整份 `data`，也接受 `source: {size, read(start, end)}`，一次只讀一塊（QC-088）。MCP 的 `asset_upload_file` 用這種方式上傳本機檔案，大視頻不必整份載入記憶體。
+
+## 素材庫搜尋（QC-142）
+
+使用者 2026-11-29 決定先做第一層：中繼資料、全文索引、圖中文字，範圍只有素材庫。第二層（QC-143，本機語意搜尋）之後接在同一個回應。
+
+- **可搜尋的來源，每個來源一欄**（命中原因要說得出是哪一欄）：
+  - `name`：顯示名稱與原檔名。
+  - `path`：只有外部掛載的檔案才有，格式是「掛載名稱/相對路徑」。托管檔案的路徑是 `library/assets/<id>/<檔名>`，只會重複檔名，所以不索引。
+  - `tags`；`note`：備註和替代文字。
+  - `ai_prompt`：QC-139 的提示詞。
+  - `ai_meta`：「AI」、模型、供應商、用途（配圖／封面，中英文）、平台（中英文）。
+  - `work`：引用它的作品標題，包括 `work_assets` 和 front matter 的 `media_index`，不算回收站裡的作品。
+  - `camera`：EXIF 的相機廠牌與型號。
+  - `ocr`：圖中文字。
+  - `video_summary`：最新一次成功的視頻理解，取摘要和各個關鍵時刻的描述。
+  - `text`：Markdown 檔的前 50,000 字。
+- **EXIF：** 用 sharp 讀出原始 EXIF，交給 `exif-reader` 解析。只取拍攝時間和相機，存在 `assets.taken_at`、`assets.camera`，`AssetRecord` 也會回傳這兩欄。
+  - 拍攝時間優先用 `DateTimeOriginal`，沒有才用 `DateTime`，照相機寫下的當地時間存成 `YYYY-MM-DDTHH:MM:SS`，不帶時區。
+  - GPS 不讀、不存、不回傳；有測試確認回應和索引裡都沒有 GPS 資料。
+- **圖中文字：** `services/mac-server/native/ocr/main.swift` 是一支 Swift 小程式 `qc-ocr`，用 macOS Vision 的 `VNRecognizeTextRequest`，準確模式，語言為簡中、繁中、英文，在本機辨識，不連網。
+  - 服務用 `execFile` 呼叫它：一張圖一次，逾時 60 秒，不繼承環境變數。輸出 JSON `{lines}`，接起來最多存 20,000 字。
+  - 只對圖片辨識。檔案的 sha256 沒變就不會重跑，改名或改備註都不會觸發。
+  - 找不到 `qc-ocr` 時，圖片狀態標為 `unavailable`，其他來源照常索引；之後裝上了，下次啟動會自動排隊。
+  - **打包（提醒 qc-release）：** `scripts/build.ts` 在 macOS 上用 `xcrun swiftc -O -target arm64-apple-macos14.0` 編進 `<out>/bin/qc-ocr`。建置機器需要 Xcode 或 Command Line Tools。
+    - 服務先找 `CREATORHUB_OCR`，再找 `server.mjs` 旁邊的 `bin/qc-ocr`，最後找開發版的 `native/ocr/.build/qc-ocr`（用 `pnpm --filter @qiu-creator/mac-server build:ocr` 建）。
+    - 安裝程式（`deploy/qc.sh` → `packages/installer`）會把整個建置目錄搬到安裝位置，`bin/qc-ocr` 會跟著過去。待 qc-release 處理：評估把 `bin/qc-ocr` 加進 `SERVER_REQUIRED_FILES`，並在實機確認它在安裝位置能直接執行（未簽章的命令列工具；這次沒有改安裝程式）。
+    - `build-artifact.test.ts` 會檢查 macOS 建置裡有這支可執行檔。
+- **資料表（`0029_asset_search_index`）：**
+  - `asset_search`：每個素材一列，存各欄原文（產生片段用）、`ocr_status`、`ocr_sha256`、`exif_sha256`、`dirty`、`indexed_at`。
+  - `assets_fts`：FTS5，`trigram` 分詞，和 `works_fts` 一樣；rowid 等於 `asset_search.rowid`，各欄存 `search_fold` 摺疊過的文字。
+  - `asset_search_meta`：記重建狀態與 `rebuilt_at`。
+  - 另加 `assets.taken_at`、`assets.camera` 和 `work_assets (asset_id)` 索引。遷移時把現有素材全部排進索引佇列。
+  - 回滾 SQL 是 `ASSET_SEARCH_INDEX_ROLLBACK_SQL`。
+- **增量更新：** 由觸發器把 `dirty` 加一，涵蓋：
+  - 新增素材；
+  - 改名、標籤、備註、替代文字、路徑、內容（sha256）；
+  - AI 來源新增、修改、刪除；
+  - 作品連結新增或移除；
+  - 作品改標題、改 `media_index`、進出回收站、刪除；
+  - 視頻理解任務成功。
+  - 觸發器只做標記，不呼叫 JS，所以用 sqlite3 命令列改資料也不會出錯。
+- **背景索引器**（`src/assets/asset-search-index.ts`）：
+  - 每批 50 列，批與批之間讓出事件迴圈；閒置時每秒輪詢一次。
+  - 讀檔、EXIF 和寫 FTS 都在索引器裡做，匯入不必等它。
+  - 寫完只在 `dirty` 還等於讀取時的值才清零，所以中途又有改動的列會再處理一次。
+  - 文字處理完才輪到 OCR，一次一張；OCR 寫回時只更新 FTS 的 `ocr` 欄。
+- **重建：** `POST …/search-index/rebuild` 補齊缺少的列，把每列的 `dirty` 加一並標記 `rebuilding`，佇列清空後寫入 `rebuilt_at`。`ocr: true` 會清掉 `ocr_sha256`，讓所有圖片重新辨識。
+- **查詢：**
+  - 先用 `searchKey` 摺疊查詢（QC-068 規則：NFKC、小寫、繁轉簡）。3 字以上走 FTS 的 phrase MATCH；1–2 字掃描摺疊欄位的 `instr`，做法和作品搜尋相同。
+  - 拼音（QC-079）：短欄位（名稱、標籤、作品標題、AI 用途、相機）從 2 個字母起比對，備註和提示詞從 4 個字母起；把這些欄位用換行接起來，一列只呼叫一次 `search_pinyin`。
+  - 還沒建好索引（`dirty > 0`）的素材，照 QC-142 之前的做法比對名稱和拼音，所以剛匯入或剛改名的也找得到。
+  - 排序：預設 `relevance`。依名稱、標籤、備註、AI 提示詞、AI 用途、作品、相機、路徑的順序排；只有長文字命中的排最後；同一級再依加入時間由新到舊。`sort=newest` 則只看時間。
+  - 總數用 `count(*) OVER ()` 和第一頁一起算出。
+- **命中原因 `matches`：** 每筆最多 4 個，依欄位優先順序排列。
+  - 名稱、標籤、備註、AI 來源直接讀素材目前的值，不會是舊的；其他欄位讀 `asset_search`。
+  - 用 domain 的 `findMatches`，和 App 的高亮共用同一套規則。
+  - `snippet` 是命中處前後約 80 字，`highlights` 是片段內的 UTF-16 位置。`work` 欄位附 `work_id`。
+- **篩選：**
+  - `referenced`：和 `scope=unreferenced` 用同一段 SQL。
+  - `created_from`／`created_to`：只給日期時，以這台 Mac 的當地日期計算，`_to` 包含當天。
+  - `taken_from`／`taken_to`：和相機寫下的當地時間字串直接比較。
+  - 原有的 `kind`、`ai_generated`、`tag`、`project_id` 照舊可用。
+- **效能：** 5,000 個素材時最慢的 p95 是 42 ms，目標是 < 100 ms，見 [docs/evidence/qc142-asset-search-benchmark.md](evidence/qc142-asset-search-benchmark.md)。
+- **QC-143 預留：** 回應裡的 `semantic` 現在一律是 null。之後的形狀是 `{items: [{asset_id, score}], status: ready|indexing|unavailable}`，和「符合」並列成「語意相近」一組。
+- **MCP：** `assets_search` 的參數直接沿用 `ListAssetsQuerySchema`，所以新的篩選、`matches`、`index` 都已帶上。兩個索引路由列在排除清單：進度已經在每次搜尋的 `index` 裡；重建是使用者在 App 裡做的維護。
 
 ## 素材編輯、刪除與回收站（QC-037）
 
@@ -1472,7 +1539,7 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 | `work_get` | `GET /api/v1/works/:id`、`…/assets` | read |
 | `work_revisions` | `GET /api/v1/works/:id/revisions[/:rid]` | read |
 | `work_diff` | 兩個版本的 Markdown，在 MCP 端算行級 unified diff | read |
-| `assets_search`、`asset_get` | `GET /api/v1/assets`、`…/:id`、`…/references`、`…/works`（QC-139：`ai_generated` 篩選、`ai_source`） | read |
+| `assets_search`、`asset_get` | `GET /api/v1/assets`、`…/:id`、`…/references`、`…/works`（QC-139：`ai_generated` 篩選、`ai_source`；QC-142：`q` 查索引並回 `matches`，新篩選 `referenced`、`created_*`、`taken_*`、`sort`） | read |
 | `work_generated_images` | `GET /api/v1/works/:id/generated-images`（QC-139） | read |
 | `projects_list`、`project_get` | `GET /api/v1/projects`、`…/:id`（含分組，QC-113）、`…/summary` | read |
 | `variant_get` | `GET /api/v1/works/:id/variants…`（QC-084 的 `VariantView`：覆寫值、推導正文、`*_source`、超限位置；含覆寫歷史） | read |

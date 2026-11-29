@@ -3,6 +3,7 @@ import {
   type ThumbnailFrameResponse,
   AssetRecordSchema,
   AssetReferencesSchema,
+  AssetSearchIndexStatusSchema,
   AssetWorkListResponseSchema,
   BatchAssetsRequestSchema,
   BatchAssetsResponseSchema,
@@ -22,6 +23,7 @@ import {
   WorkAssetListResponseSchema,
   type AssetRecord,
   type AssetReferences,
+  type AssetSearchIndexStatus,
   type AssetWorkListResponse,
   type BatchAssetsRequest,
   type BatchAssetsResponse,
@@ -29,6 +31,7 @@ import {
   type DeleteAssetResponse,
   type EmptyTrashResponse,
   type PurgeAssetResponse,
+  type RebuildAssetSearchIndexRequest,
   type UpdateAssetRequest,
   type ChangeEvent,
   type LinkWorkAssetRequest,
@@ -95,6 +98,10 @@ export interface CreatorHubAssetsApi {
     input: ResumableUploadInput | ResumableSourceUploadInput,
   ): Promise<UploadAssetResponse>;
   list(query?: ListAssetsQuery): Promise<ListAssetsResponse>;
+  /** QC-142: how far the search index is (also in `list` with `q`, as `index`). */
+  searchIndex(): Promise<AssetSearchIndexStatus>;
+  /** QC-142 (owner): index every asset again in the background; `ocr` recognizes every image again too. */
+  rebuildSearchIndex(input?: RebuildAssetSearchIndexRequest): Promise<AssetSearchIndexStatus>;
   get(id: string): Promise<AssetRecord>;
   /** Works that use this asset (title, role, position). */
   works(id: string): Promise<AssetWorkListResponse>;
@@ -365,6 +372,10 @@ export function createAssetsApi(ctx: Ctx): CreatorHubAssetsApi {
     uploadDirect,
     uploadResumable,
     list: (q = {}) => call(ctx, ListAssetsResponseSchema, 'GET', `/api/v1/assets${query(q)}`),
+    searchIndex: () =>
+      call(ctx, AssetSearchIndexStatusSchema, 'GET', '/api/v1/assets/search-index'),
+    rebuildSearchIndex: (input = {}) =>
+      call(ctx, AssetSearchIndexStatusSchema, 'POST', '/api/v1/assets/search-index/rebuild', input),
     get: (id) => call(ctx, AssetRecordSchema, 'GET', `/api/v1/assets/${encodeURIComponent(id)}`),
     update: (id, input) =>
       call(

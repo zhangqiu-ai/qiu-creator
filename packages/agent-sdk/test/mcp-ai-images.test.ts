@@ -111,5 +111,17 @@ describe('MCP: AI-generated images in the library (QC-139)', () => {
       purpose: 'image',
     });
     expect(none.items).toEqual([]);
+    // QC-142: the prompt is searchable, and the hit says where it was found.
+    await server.assets.search.drain();
+    const found = await ok<ListAssetsResponse>(c, 'assets_search', {
+      q: '秋天',
+      ai_generated: 'true',
+    });
+    expect(found.items.map((a) => a.id)).toEqual([made.id]);
+    expect(found.items[0]?.matches).toEqual([
+      { field: 'ai_prompt', snippet: '京都的秋天', highlights: [{ start: 3, end: 5 }] },
+    ]);
+    expect(found.index).toMatchObject({ state: 'idle', pending: 0 });
+    expect(found.semantic).toBeNull();
   });
 });

@@ -55,6 +55,7 @@ import { JobQueue, type JobQueueOptions } from './jobs/job-queue.js';
 import { Layout } from './layout.js';
 import { DEFAULT_SIZE_LIMITS, type SizeLimits } from './media/detect.js';
 import { resolveFfprobe } from './media/ffprobe.js';
+import { resolveOcrBinary, VisionOcr, type OcrRecognizer } from './media/ocr.js';
 import { resolveFfmpeg } from './media/ffmpeg.js';
 import { registerWorkThumbnailRoutes } from './routes/work-thumbnails.js';
 import { registerAssetLibraryRoutes } from './routes/asset-library.js';
@@ -149,6 +150,11 @@ export interface BuildServerOptions {
    * `CREATORHUB_FFPROBE`, PATH and Homebrew locations; `null` disables probing.
    */
   ffprobe?: string | null;
+  /**
+   * QC-142 asset search index. `ocr` undefined: the qc-ocr helper beside the
+   * server (or the dev build), when present; null: no text recognition.
+   */
+  assetSearch?: { ocr?: OcrRecognizer | null; pollMs?: number; start?: boolean };
   /**
    * ffmpeg for video card frames (QC-061). `undefined` resolves from
    * `CREATORHUB_FFMPEG`, PATH and Homebrew; `null` disables it (the app then
@@ -313,6 +319,10 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
       options.ffprobe === undefined
         ? resolveFfprobe(process.env['CREATORHUB_FFPROBE'])
         : options.ffprobe,
+    search: {
+      ocr: options.assetSearch?.ocr === undefined ? defaultOcr() : options.assetSearch.ocr,
+      ...(options.assetSearch?.pollMs === undefined ? {} : { pollMs: options.assetSearch.pollMs }),
+    },
   });
   const mounts = new MountService(db, layout, works, jobs, options.mounts);
   const signer = new MediaUrlSigner(
@@ -444,6 +454,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     await ai.stop();
     await mounts.stop();
     await jobs.stop();
+    await assets.search.stop();
     db.close();
   });
 
@@ -863,6 +874,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
   images.start();
   sleep.start();
   if (options.jobs?.start !== false) jobs.start();
+  if (options.assetSearch?.start !== false) assets.search.start();
   if (aiOptions.start !== false) ai.start();
   if (publishOptions.start !== false) publications.start();
   return {
@@ -894,4 +906,10 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     publishAccounts,
     publications,
   };
+}
+
+/** The on-device OCR helper (QC-142), when it is installed. */
+function defaultOcr(): OcrRecognizer | null {
+  const binary = resolveOcrBinary();
+  return binary === null ? null : new VisionOcr(binary);
 }

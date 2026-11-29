@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import {
+  AssetSearchIndexStatusSchema,
+  AssetSearchMatchSchema,
+  AssetSemanticGroupSchema,
+} from './asset-search.js';
+import {
   AssetKindSchema,
   AssetSchema,
   IdSchema,
@@ -89,6 +94,10 @@ export const AssetRecordSchema = AssetSchema.extend({
   removal: AssetRemovalSchema.nullable().optional(),
   /** Made by AI (QC-139): where it came from; null otherwise. Absent where not looked up. */
   ai_source: AiImageSourceSchema.nullable().optional(),
+  /** EXIF capture time (QC-142), as written by the camera (no zone: local time); null when absent. GPS is never read. */
+  taken_at: z.string().nullable().optional(),
+  /** EXIF camera make and model (QC-142); null when absent. */
+  camera: z.string().nullable().optional(),
 });
 export type AssetRecord = z.infer<typeof AssetRecordSchema>;
 
@@ -118,7 +127,12 @@ export type AssetScope = z.infer<typeof AssetScopeSchema>;
 
 export const ListAssetsQuerySchema = z.object({
   kind: AssetKindSchema.optional(),
-  /** Substring match on the display name or the original file name. */
+  /**
+   * Search (QC-142): name, path, tags, note, AI prompt and model, titles of
+   * works using it, camera, text in the picture, video summary and file
+   * text; folded (full-width, case, 繁簡) and as pinyin for short fields.
+   * Each item then has `matches`, and items come best match first.
+   */
   q: z.string().trim().min(1).max(200).optional(),
   scope: AssetScopeSchema.default('active'),
   /** Only assets carrying this tag (exact match). */
@@ -130,6 +144,18 @@ export const ListAssetsQuerySchema = z.object({
   project_id: IdSchema.optional(),
   /** QC-139: `true` only AI-generated images; `false` only the rest. */
   ai_generated: z.enum(['true', 'false']).optional(),
+  /** QC-142: `true` only assets some work or platform version uses; `false` only unused ones. */
+  referenced: z.enum(['true', 'false']).optional(),
+  /** QC-142: added on or after this time (ISO date or timestamp). */
+  created_from: z.iso.datetime({ offset: true }).or(z.iso.date()).optional(),
+  /** QC-142: added before this time (a date means the end of that day). */
+  created_to: z.iso.datetime({ offset: true }).or(z.iso.date()).optional(),
+  /** QC-142: EXIF capture time on or after (local time, as the camera wrote it). */
+  taken_from: z.iso.datetime({ local: true }).or(z.iso.date()).optional(),
+  /** QC-142: EXIF capture time before (a date means the end of that day). */
+  taken_to: z.iso.datetime({ local: true }).or(z.iso.date()).optional(),
+  /** `relevance` (default with `q`): best match first; `newest` (default otherwise). */
+  sort: z.enum(['relevance', 'newest']).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -153,11 +179,22 @@ export const WorkGeneratedImagesResponseSchema = z.object({
 });
 export type WorkGeneratedImagesResponse = z.infer<typeof WorkGeneratedImagesResponseSchema>;
 
+/** A listed asset; with `q`, why it matched (QC-142). */
+export const AssetListItemSchema = AssetRecordSchema.extend({
+  /** With `q`: the fields that matched, best first (at most 4). */
+  matches: z.array(AssetSearchMatchSchema).optional(),
+});
+export type AssetListItem = z.infer<typeof AssetListItemSchema>;
+
 export const ListAssetsResponseSchema = z.object({
-  items: z.array(AssetRecordSchema),
+  items: z.array(AssetListItemSchema),
   total: z.number().int().nonnegative(),
   limit: z.number().int(),
   offset: z.number().int(),
+  /** With `q` (QC-142): how far indexing is, so the app can say results may be incomplete. */
+  index: AssetSearchIndexStatusSchema.optional(),
+  /** Reserved for QC-143 「語意相近」: always null for now. */
+  semantic: AssetSemanticGroupSchema.nullable().optional(),
 });
 export type ListAssetsResponse = z.infer<typeof ListAssetsResponseSchema>;
 

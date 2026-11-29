@@ -7,6 +7,7 @@
  *   <out>/node_modules/     native modules and packages that need their own files,
  *                           copied with their dependency closure (no symlinks)
  *   <out>/bin/node          the Node binary the native modules were built for
+ *   <out>/bin/qc-ocr        on-device text recognition (QC-142, macOS Vision; scripts/build-ocr.ts)
  *   <out>/build-info.json   version, git commit, build time (shown by /health)
  *   <out>/package.json      { "type": "module" }
  *
@@ -23,6 +24,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { SOURCE_VERSION } from '../src/build-info.js';
+import { buildOcr } from './build-ocr.js';
 
 const serverDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 /** The agent SDK's CLI entry (packages/agent-sdk/src/bin.ts). */
@@ -118,7 +120,7 @@ function copyClosure(name: string, fromDir: string, outModules: string, done: Se
 
 export async function buildServerArtifact(
   out: string,
-  options: { withNode?: boolean } = {},
+  options: { withNode?: boolean; withOcr?: boolean } = {},
 ): Promise<{ out: string; commit: string | null }> {
   fs.rmSync(out, { recursive: true, force: true });
   fs.mkdirSync(out, { recursive: true });
@@ -161,6 +163,9 @@ export async function buildServerArtifact(
   const modules = path.join(out, 'node_modules');
   const done = new Set<string>();
   for (const name of EXTERNAL_PACKAGES) copyClosure(name, serverDir, modules, done);
+
+  // QC-142: without it the service still runs, but images are indexed without their text.
+  if (options.withOcr ?? process.platform === 'darwin') buildOcr(path.join(out, 'bin', 'qc-ocr'));
 
   if (options.withNode ?? true) {
     fs.copyFileSync(process.execPath, path.join(out, 'bin', 'node'));

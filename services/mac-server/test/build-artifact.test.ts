@@ -98,6 +98,12 @@ describe('standalone build artifact (QC-030)', () => {
       expect(modules).not.toContain('tsx');
       expect(modules).not.toContain('@qiu-creator');
       expect(fs.existsSync(path.join(installed, 'bin', 'node'))).toBe(true);
+      // QC-142: the on-device OCR helper ships beside the server on macOS.
+      if (process.platform === 'darwin') {
+        expect(() => {
+          fs.accessSync(path.join(installed, 'bin', 'qc-ocr'), fs.constants.X_OK);
+        }).not.toThrow();
+      }
       expect(fs.existsSync(path.join(installed, 'creatorhub.mjs'))).toBe(true);
 
       const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();

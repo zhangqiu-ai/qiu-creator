@@ -47,6 +47,8 @@ export async function startTestServer(options: StartOptions = {}): Promise<TestS
     ai: { secrets: new MemorySecretStore(), ...rest.ai },
     // QC-137: never the real Keychain for publishing secrets either.
     publishing: { secrets: new MemoryPublishSecretStore(), ...rest.publishing },
+    // QC-142: never the real Vision helper unless a test passes a recognizer; fast polls.
+    assetSearch: { ocr: null, pollMs: 20, ...rest.assetSearch },
     config: { home, token: TEST_TOKEN },
   });
   const address = await server.app.listen({ host: '127.0.0.1', port: 0 });

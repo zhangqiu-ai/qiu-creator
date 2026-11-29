@@ -850,6 +850,103 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE platform_variant_revisions ADD COLUMN ai_job_id TEXT;
     `,
   },
+  {
+    id: '0029',
+    name: 'asset_search_index',
+    sql: /* sql */ `
+      -- QC-142 素材庫搜尋: searchable text per asset, one column per source so a
+      -- hit can say where it was found. asset_search keeps the original text
+      -- (snippets) and the indexer's bookkeeping; assets_fts (rowid =
+      -- asset_search.rowid) holds the same text folded (search_fold), trigram
+      -- tokenized like works_fts. Triggers only bump \`dirty\`; the indexer in
+      -- src/assets/asset-search-index.ts rebuilds a row in the background and
+      -- clears it only if nothing changed meanwhile. EXIF capture time and
+      -- camera go on the asset itself; GPS is never read.
+      -- See ASSET_SEARCH_INDEX_ROLLBACK_SQL.
+      ALTER TABLE assets ADD COLUMN taken_at TEXT;
+      ALTER TABLE assets ADD COLUMN camera TEXT;
+      CREATE INDEX assets_taken_at ON assets (taken_at) WHERE taken_at IS NOT NULL;
+      -- Which works use an asset (used by the index, the referenced filter and asset_get).
+      CREATE INDEX IF NOT EXISTS work_assets_asset ON work_assets (asset_id);
+
+      CREATE TABLE asset_search (
+        asset_id      TEXT PRIMARY KEY REFERENCES assets (id) ON DELETE CASCADE,
+        name          TEXT NOT NULL DEFAULT '',
+        path          TEXT NOT NULL DEFAULT '',
+        tags          TEXT NOT NULL DEFAULT '',
+        note          TEXT NOT NULL DEFAULT '',
+        ai_prompt     TEXT NOT NULL DEFAULT '',
+        ai_meta       TEXT NOT NULL DEFAULT '',
+        -- JSON [{id, title}] of works using the asset.
+        works         TEXT NOT NULL DEFAULT '[]',
+        camera        TEXT NOT NULL DEFAULT '',
+        ocr           TEXT NOT NULL DEFAULT '',
+        video_summary TEXT NOT NULL DEFAULT '',
+        text          TEXT NOT NULL DEFAULT '',
+        ocr_status    TEXT NOT NULL DEFAULT 'pending'
+                      CHECK (ocr_status IN ('pending','ready','none','unavailable','failed')),
+        -- The file the OCR text and the EXIF fields were read from.
+        ocr_sha256    TEXT,
+        exif_sha256   TEXT,
+        -- 0 = indexed; bumped by every change that affects the text.
+        dirty         INTEGER NOT NULL DEFAULT 1,
+        indexed_at    TEXT
+      );
+      CREATE INDEX asset_search_dirty ON asset_search (dirty) WHERE dirty > 0;
+      CREATE INDEX asset_search_ocr ON asset_search (ocr_status) WHERE ocr_status = 'pending';
+      CREATE VIRTUAL TABLE assets_fts USING fts5 (
+        name, path, tags, note, ai_prompt, ai_meta, works, camera, ocr, video_summary, text,
+        tokenize = 'trigram'
+      );
+      CREATE TABLE asset_search_meta (
+        key   TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+      INSERT INTO asset_search (asset_id) SELECT id FROM assets;
+
+      CREATE TRIGGER asset_search_new AFTER INSERT ON assets BEGIN
+        INSERT OR IGNORE INTO asset_search (asset_id) VALUES (NEW.id);
+      END;
+      CREATE TRIGGER asset_search_asset AFTER UPDATE OF
+        display_name, original_name, path, tags, note, alt_text, sha256, mount_id, kind
+        ON assets BEGIN
+        UPDATE asset_search SET dirty = dirty + 1 WHERE asset_id = NEW.id;
+      END;
+      CREATE TRIGGER asset_search_drop AFTER DELETE ON assets BEGIN
+        DELETE FROM assets_fts WHERE rowid IN (SELECT rowid FROM asset_search WHERE asset_id = OLD.id);
+      END;
+      CREATE TRIGGER asset_search_ai_new AFTER INSERT ON asset_ai_sources BEGIN
+        UPDATE asset_search SET dirty = dirty + 1 WHERE asset_id = NEW.asset_id;
+      END;
+      CREATE TRIGGER asset_search_ai_edit AFTER UPDATE ON asset_ai_sources BEGIN
+        UPDATE asset_search SET dirty = dirty + 1 WHERE asset_id IN (OLD.asset_id, NEW.asset_id);
+      END;
+      CREATE TRIGGER asset_search_ai_gone AFTER DELETE ON asset_ai_sources BEGIN
+        UPDATE asset_search SET dirty = dirty + 1 WHERE asset_id = OLD.asset_id;
+      END;
+      CREATE TRIGGER asset_search_link_new AFTER INSERT ON work_assets BEGIN
+        UPDATE asset_search SET dirty = dirty + 1 WHERE asset_id = NEW.asset_id;
+      END;
+      CREATE TRIGGER asset_search_link_gone AFTER DELETE ON work_assets BEGIN
+        UPDATE asset_search SET dirty = dirty + 1 WHERE asset_id = OLD.asset_id;
+      END;
+      CREATE TRIGGER asset_search_work AFTER UPDATE OF title, media_index, deleted_at ON works BEGIN
+        UPDATE asset_search SET dirty = dirty + 1
+          WHERE asset_id IN (SELECT asset_id FROM work_assets WHERE work_id = NEW.id)
+             OR asset_id IN (SELECT value FROM json_each(NEW.media_index))
+             OR asset_id IN (SELECT value FROM json_each(OLD.media_index));
+      END;
+      CREATE TRIGGER asset_search_work_gone AFTER DELETE ON works BEGIN
+        UPDATE asset_search SET dirty = dirty + 1
+          WHERE asset_id IN (SELECT value FROM json_each(OLD.media_index));
+      END;
+      CREATE TRIGGER asset_search_video AFTER UPDATE OF status ON ai_jobs
+        WHEN NEW.status = 'succeeded' AND NEW.action = 'video_understanding' BEGIN
+        UPDATE asset_search SET dirty = dirty + 1
+          WHERE asset_id = json_extract(NEW.task, '$.asset_id');
+      END;
+    `,
+  },
 ];
 
 /**
@@ -1075,4 +1172,31 @@ export const VARIANT_SUMMARY_MARKS_ROLLBACK_SQL = /* sql */ `
   ALTER TABLE platform_variants DROP COLUMN field_marks;
   ALTER TABLE platform_variants DROP COLUMN summary_override;
   DELETE FROM schema_migrations WHERE id = '0028';
+`;
+
+/**
+ * Undoes `0029_asset_search_index` (QC-142): the index, its triggers and the
+ * EXIF columns go; assets and their files are untouched. Search falls back to
+ * names, as before.
+ */
+export const ASSET_SEARCH_INDEX_ROLLBACK_SQL = /* sql */ `
+  DROP TRIGGER asset_search_new;
+  DROP TRIGGER asset_search_asset;
+  DROP TRIGGER asset_search_drop;
+  DROP TRIGGER asset_search_ai_new;
+  DROP TRIGGER asset_search_ai_edit;
+  DROP TRIGGER asset_search_ai_gone;
+  DROP TRIGGER asset_search_link_new;
+  DROP TRIGGER asset_search_link_gone;
+  DROP TRIGGER asset_search_work;
+  DROP TRIGGER asset_search_work_gone;
+  DROP TRIGGER asset_search_video;
+  DROP TABLE asset_search_meta;
+  DROP TABLE assets_fts;
+  DROP TABLE asset_search;
+  DROP INDEX assets_taken_at;
+  DROP INDEX work_assets_asset;
+  ALTER TABLE assets DROP COLUMN camera;
+  ALTER TABLE assets DROP COLUMN taken_at;
+  DELETE FROM schema_migrations WHERE id = '0029';
 `;
