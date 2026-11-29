@@ -7,10 +7,12 @@ import { test } from '../fixtures/desktop.js';
 /*
  * QC-075 Prompt 庫 (approved prototype PT-20261122-003): built-ins are
  * read-only and can be copied; a custom prompt is written, saved and deleted
- * here; search marks the hits; AI drafts and rewrites a prompt as a candidate
- * that only 保留 writes; custom prompts export to JSON and import back, a
- * same name becoming a copy; with no custom prompts the page opens on the
+ * here; search marks the hits; custom prompts export to JSON and import back,
+ * a same name becoming a copy; with no custom prompts the page opens on the
  * first built-in one (QC-127).
+ * QC-144: there is one 內容 box. Long content scrolls and the row under it
+ * stays in sight; 「告訴 AI…」＋「生成」 writes straight into the box, 撤銷 takes
+ * it back, and 歷史 restores what a rewrite replaced.
  * Set QC075_SHOTS=<dir> to also save screenshots for the acceptance record.
  */
 
@@ -26,6 +28,13 @@ const list = (page: Page): Locator => page.getByRole('region', { name: '指令�
 const editor = (page: Page): Locator => page.getByRole('region', { name: '指令編輯' });
 const name = (page: Page): Locator => editor(page).getByRole('textbox', { name: '名稱' });
 const content = (page: Page): Locator => editor(page).getByRole('textbox', { name: '內容' });
+
+const askBox = (page: Page): Locator =>
+  editor(page).getByRole('textbox', { name: '告訴 AI 要怎麼寫或怎麼改' });
+const generate = (page: Page): Locator => editor(page).getByRole('button', { name: '生成' });
+/** What happened to the box last (AI 已改寫 · 撤銷). */
+const status = (page: Page): Locator => editor(page).locator('.pl__status');
+const undo = (page: Page): Locator => status(page).getByRole('button', { name: '撤銷' });
 
 /** A prompt draft the fake AI replies with (the service reads it as JSON). */
 const draft = (prompt: { name: string; scene: string; content: string }) =>
@@ -93,7 +102,7 @@ test('內建唯讀可複製、自訂指令的建立與儲存、搜尋高亮、�
     await expect(content(page)).toHaveJSProperty('readOnly', true);
     await expect(editor(page).getByText('內建', { exact: true })).toBeVisible();
     // Read-only: no AI suggestion box and no delete on a built-in.
-    await expect(editor(page).getByRole('textbox', { name: '請 AI 改寫這條指令' })).toHaveCount(0);
+    await expect(askBox(page)).toHaveCount(0);
     await expect(editor(page).getByRole('button', { name: '刪除' })).toHaveCount(0);
     await expect(editor(page).getByRole('button', { name: '插入 {選取}' })).toBeDisabled();
     await shot(page, '2-builtin');
@@ -186,84 +195,217 @@ test('內建唯讀可複製、自訂指令的建立與儲存、搜尋高亮、�
   });
 });
 
-test('AI 建議：候選以 diff 出現，捨棄不寫入、保留才寫入', async ({ desktop }) => {
-  test.setTimeout(90_000);
+test('AI 直接寫入內容框：空白時生成、有內容時修改、撤銷、歷史恢復', async ({ desktop }) => {
+  test.setTimeout(120_000);
   const { page, c, upstream } = await setUp(desktop);
+  const first = '把 {選取} 改寫成小紅書口吻：短句、每 2–3 句分段。';
+  const second = `${first}最後問讀者一句。`;
+  const third = `${second}不要用驚嘆號。`;
+  const reply = (text: string, delayMs?: number) => {
+    upstream.script('anthropic', {
+      ...draft({ name: '小紅書口吻', scene: 'selection', content: text }),
+      ...(delayMs === undefined ? {} : { delayMs }),
+    });
+  };
+  const custom = async () => (await c.ai.prompts.list()).items.filter((p) => !p.builtin);
+  const ask = async (words: string) => {
+    await askBox(page).fill(words);
+    await generate(page).click();
+  };
 
-  await test.step('依描述生成新指令：候選是 diff，捨棄什麼都不寫', async () => {
+  await test.step('只有一個框：空白提示、框底一列', async () => {
     await page
       .getByRole('main', { name: 'Prompt' })
       .getByRole('button', { name: '新建指令' })
       .click();
-    upstream.script(
-      'anthropic',
-      draft({
-        name: '小紅書口吻',
-        scene: 'selection',
-        content: '把 {選取} 改寫成小紅書口吻：短句、每 2–3 句分段。',
-      }),
+    await expect(content(page)).toHaveAttribute(
+      'placeholder',
+      '直接寫指令，或描述你想要的，讓 AI 幫你寫',
     );
-    await editor(page).getByRole('textbox', { name: '描述你要的指令' }).fill('改成小紅書口吻');
-    await editor(page).getByRole('button', { name: '生成' }).click();
-    const candidate = page.getByRole('group', { name: 'AI 候選' }).first();
-    await expect(candidate).toBeVisible();
-    await expect(candidate.locator('ins.ins')).toContainText('小紅書口吻');
-    await expect(editor(page).getByText('有候選未保留')).toBeVisible();
-    await shot(page, '6-candidate-new');
-
-    await editor(page).getByRole('button', { name: /捨棄/ }).click();
-    await expect(page.getByRole('group', { name: 'AI 候選' })).toHaveCount(0);
-    await expect(content(page)).toHaveValue('');
-    expect((await c.ai.prompts.list()).items.filter((p) => !p.builtin)).toHaveLength(0);
+    await expect(askBox(page)).toHaveAttribute('placeholder', '告訴 AI 要怎麼寫或怎麼改…');
+    await expect(generate(page)).toBeDisabled();
+    await expect(editor(page).getByText('描述你要的指令')).toHaveCount(0);
+    await shot(page, '6-empty');
   });
 
-  await test.step('重新生成後保留：才寫成自訂指令', async () => {
-    upstream.script(
-      'anthropic',
-      draft({
-        name: '小紅書口吻',
-        scene: 'selection',
-        content: '把 {選取} 改寫成小紅書口吻：短句、每 2–3 句分段。',
-      }),
-    );
-    await editor(page).getByRole('button', { name: '生成' }).click();
-    await expect(page.getByRole('group', { name: 'AI 候選' }).first()).toBeVisible();
-    await editor(page).getByRole('button', { name: /保留/ }).click();
+  await test.step('空白時生成：直接寫進框並存成指令，撤銷後連指令一起收回', async () => {
+    reply(first, 1500);
+    await ask('改成小紅書口吻');
+    // While it writes, the box cannot be typed over.
+    await expect(content(page)).toHaveJSProperty('readOnly', true);
+    await expect(editor(page).getByRole('button', { name: '生成中…' })).toBeDisabled();
+    await expect(content(page)).toHaveValue(first);
+    await expect(content(page)).toHaveJSProperty('readOnly', false);
     await expect(name(page)).toHaveValue('小紅書口吻');
-    await expect(content(page)).toHaveValue('把 {選取} 改寫成小紅書口吻：短句、每 2–3 句分段。');
-    await expect(page.locator('[data-toast]').filter({ hasText: '已保留' })).toHaveCount(0);
-    await expect
-      .poll(async () => (await c.ai.prompts.list()).items.filter((p) => !p.builtin).length)
-      .toBe(1);
+    await expect(status(page)).toContainText('AI 已寫好');
+    await expect(askBox(page)).toHaveValue('');
+    expect((await custom()).map((p) => p.content)).toEqual([first]);
+    await expect(page.getByText('有候選未保留')).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'AI 候選' })).toHaveCount(0);
+    await shot(page, '7-written-new');
+
+    await undo(page).click();
+    await expect(content(page)).toHaveValue('');
+    await expect(name(page)).toHaveValue('');
+    await expect.poll(async () => (await custom()).length).toBe(0);
+    await expect(status(page)).toHaveCount(0);
   });
 
-  await test.step('請 AI 改寫這條指令：diff 有刪除也有新增，保留後寫回', async () => {
-    upstream.script(
-      'anthropic',
-      draft({
-        name: '小紅書口吻',
-        scene: 'selection',
-        content: '把 {選取} 改寫成小紅書口吻：短句、每 2–3 句分段。最後問讀者一句。',
-      }),
-    );
-    await editor(page)
-      .getByRole('textbox', { name: '請 AI 改寫這條指令' })
-      .fill('最後加一句互動提問');
-    await editor(page).getByRole('button', { name: '改寫' }).click();
-    const candidate = page.getByRole('group', { name: 'AI 候選' }).first();
-    await expect(candidate).toBeVisible();
-    await expect(candidate.locator('ins.ins')).toContainText('最後問讀者一句。');
-    await shot(page, '7-candidate-rewrite');
-    await editor(page).getByRole('button', { name: /保留/ }).click();
-    await expect(content(page)).toHaveValue(
-      '把 {選取} 改寫成小紅書口吻：短句、每 2–3 句分段。最後問讀者一句。',
-    );
+  await test.step('有內容時依指示修改；撤銷回到改寫前', async () => {
+    reply(first);
+    await ask('改成小紅書口吻');
+    await expect(content(page)).toHaveValue(first);
+    reply(second);
+    await ask('最後加一句互動提問');
+    await expect(content(page)).toHaveValue(second);
+    await expect(status(page)).toContainText('AI 已改寫');
     await expect
-      .poll(async () => {
-        const saved = (await c.ai.prompts.list()).items.find((p) => p.name === '小紅書口吻');
-        return [saved?.content, saved?.revision];
-      })
-      .toEqual(['把 {選取} 改寫成小紅書口吻：短句、每 2–3 句分段。最後問讀者一句。', 2]);
+      .poll(async () => (await custom()).map((p) => [p.content, p.revision]))
+      .toEqual([[second, 2]]);
+    await shot(page, '8-rewritten');
+    await undo(page).click();
+    await expect(content(page)).toHaveValue(first);
+    await expect.poll(async () => (await custom())[0]?.content).toBe(first);
+    await expect(status(page)).toHaveCount(0);
+  });
+
+  await test.step('手動改過之後，用歷史恢復改寫前的內容', async () => {
+    reply(third);
+    await ask('不要驚嘆號');
+    await expect(content(page)).toHaveValue(third);
+    await content(page).click();
+    await page.keyboard.press('Meta+ArrowDown');
+    await page.keyboard.type('（手動）');
+    await expect(status(page)).toHaveCount(0);
+    await expect.poll(async () => (await custom())[0]?.content).toBe(`${third}（手動）`);
+
+    await editor(page).getByRole('button', { name: '歷史' }).click();
+    const history = page.getByRole('dialog', { name: 'AI 改寫紀錄' });
+    // Newest first: before 「不要驚嘆號」 and before 「最後加一句」 both held the first text.
+    await expect(history.getByRole('listitem')).toHaveCount(2);
+    // Which model wrote it (the fake service's name for what it served).
+    await expect(history.getByRole('listitem').first()).toContainText('served-model');
+    await shot(page, '9-history');
+    await history.getByRole('listitem').first().getByRole('button', { name: '恢復改寫前' }).click();
+    await expect(history).toHaveCount(0);
+    await expect(content(page)).toHaveValue(first);
+    await expect(status(page)).toContainText('已恢復改寫前的內容');
+    await expect.poll(async () => (await custom())[0]?.content).toBe(first);
+    // The restore itself can be taken back.
+    await undo(page).click();
+    await expect(content(page)).toHaveValue(`${third}（手動）`);
+  });
+
+  await test.step('生成期間指令在別處改過：不覆蓋，說明原因', async () => {
+    const before = (await custom())[0];
+    if (before === undefined) throw new Error('no prompt');
+    reply(second, 1500);
+    await ask('再改一次');
+    await expect(content(page)).toHaveJSProperty('readOnly', true);
+    await c.ai.prompts.patch(before.id, { base_revision: before.revision, content: '別處的版本' });
+    await expect(status(page)).toContainText('沒有寫入');
+    await expect(content(page)).toHaveValue('別處的版本');
+    expect((await custom())[0]?.content).toBe('別處的版本');
+    // The words are kept for another try.
+    await expect(askBox(page)).toHaveValue('再改一次');
+  });
+
+  await test.step('生成中離開頁面：照樣寫入，回來看得到', async () => {
+    reply(third, 1500);
+    await ask('離開頁面');
+    await expect(content(page)).toHaveJSProperty('readOnly', true);
+    await nav(page).getByRole('button', { name: '素材庫', exact: true }).click();
+    await expect.poll(async () => (await custom())[0]?.content).toBe(third);
+    await openPrompts(page);
+    await list(page)
+      .getByRole('button', { name: /小紅書口吻/ })
+      .click();
+    await expect(content(page)).toHaveValue(third);
+    await expect(status(page)).toContainText('AI 已改寫');
+  });
+
+  await test.step('失敗：框裡的內容不動，說明原因', async () => {
+    upstream.script('anthropic', ok('anthropic', '不是 JSON'));
+    await ask('壞掉的回覆');
+    await expect(status(page)).toContainText('生成失敗');
+    await expect(content(page)).toHaveValue(third);
+  });
+});
+
+/** Where the box, the caret's end and the row under the box lie in the window. */
+async function expectBottomInSight(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate<boolean>(`(() => {
+        const field = document.querySelector('.pl__textarea');
+        const pane = document.querySelector('.pl__editor').getBoundingClientRect();
+        const box = field.getBoundingClientRect();
+        // The caret scrolls the last line's letters into view: all but the space under them.
+        const style = getComputedStyle(field);
+        const under = parseFloat(style.paddingBottom) + (parseFloat(style.lineHeight) - parseFloat(style.fontSize)) / 2;
+        const atEnd = field.scrollTop + field.clientHeight >= field.scrollHeight - Math.ceil(under);
+        const row = document.querySelector('.pl__ask');
+        const rowIn = row === null || row.getBoundingClientRect().bottom <= window.innerHeight + 1;
+        return atEnd && box.bottom <= pane.bottom + 1 && pane.bottom <= window.innerHeight + 1 && rowIn;
+      })()`),
+    )
+    .toBe(true);
+}
+
+/** Wheel over the editor until its last field is in the window. */
+async function wheelToFoot(page: Page): Promise<void> {
+  const pane = editor(page);
+  const box = await pane.boundingBox();
+  if (box === null) throw new Error('no box');
+  // Over the editor's right margin, so the content field does not take the wheel.
+  await page.mouse.move(box.x + box.width - 8, Math.min(box.y + 40, box.y + box.height - 8));
+  await page.mouse.wheel(0, 4000);
+  await expect(pane.getByLabel('分組')).toBeInViewport({ ratio: 1 });
+}
+
+test('長內容：整頁捲得到底、游標所在行看得到、框底一列一直在', async ({ desktop }) => {
+  test.setTimeout(90_000);
+  const { page, c } = await setUp(desktop);
+  const long = Array.from({ length: 120 }, (_, i) => `第 ${String(i + 1)} 行：{選取}`).join('\n');
+
+  for (const size of [
+    { width: 1440, height: 760 },
+    { width: 860, height: 700 },
+  ]) {
+    await test.step(`新建指令貼上長內容（${String(size.width)} × ${String(size.height)}）`, async () => {
+      await page.setViewportSize(size);
+      await page
+        .getByRole('main', { name: 'Prompt' })
+        .getByRole('button', { name: '新建指令' })
+        .click();
+      await name(page).fill(`長指令 ${String(size.width)}`);
+      await content(page).fill(long);
+      await content(page).click();
+      await page.keyboard.press('Meta+ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('最後一行');
+      await expectBottomInSight(page);
+      await shot(page, `10-long-${String(size.width)}`);
+      await wheelToFoot(page);
+    });
+  }
+
+  await test.step('開啟已有的長指令，以及唯讀的內建指令', async () => {
+    await page.setViewportSize({ width: 1440, height: 760 });
+    await c.ai.prompts.create({ name: '很長的指令', content: `${long}\n最後一行` });
+    await list(page)
+      .getByRole('button', { name: /很長的指令/ })
+      .click();
+    await content(page).click();
+    await page.keyboard.press('Meta+ArrowDown');
+    await expectBottomInSight(page);
+    await wheelToFoot(page);
+    await page.setViewportSize({ width: 900, height: 420 });
+    await list(page).getByRole('button', { name: /潤色/ }).click();
+    await expect(content(page)).toHaveJSProperty('readOnly', true);
+    await expect(askBox(page)).toHaveCount(0);
+    await wheelToFoot(page);
+    await shot(page, '11-builtin-short-window');
   });
 });
 

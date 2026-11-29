@@ -1,12 +1,10 @@
-import { ApiError, promptSuggestionOf, type CreatorHubClient } from '@qiu-creator/api-client';
+import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
 import {
   PROMPT_CONTENT_MAX,
   PROMPT_NAME_MAX,
-  type AiJobRecord,
   type AiOutputLanguage,
   type Prompt,
   type PromptScene,
-  type PromptSuggestionResult,
 } from '@qiu-creator/contracts';
 import {
   useCallback,
@@ -15,14 +13,18 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEventHandler,
   type ReactNode,
   type RefObject,
 } from 'react';
 import { languageName, modelShort } from './AiChoices.js';
-import { currentModel, localizedPrompt, useAiLibrary } from './ai-library.js';
-import { AiProviders, JobWatch, messageOf, type AiBlock } from './ai-session.js';
+import { localizedPrompt, useAiLibrary } from './ai-library.js';
+import { messageOf, type AiBlock } from './ai-session.js';
+import { PromptHistory } from './PromptHistory.js';
+import { promptAiFor, type PromptAiState, type PromptWrite } from './prompt-ai.js';
+import { TechnicalDetails } from './TechnicalDetails.js';
 import { anchorOf, ContextMenu, type MenuAnchor, type MenuEntry } from './ContextMenu.js';
 import { Dialog } from './Dialog.js';
 import { useChangeEvents } from './events.js';
@@ -42,7 +44,6 @@ import { useNotice } from './project-actions.js';
 import { Highlighted, SCENE_ICON, SCENE_LABEL } from './PromptPicker.js';
 import {
   afterRemoval,
-  changeCount,
   customIds,
   draftChanged,
   draftOf,
@@ -64,7 +65,6 @@ import {
   VARIABLE_CHIPS,
   type PromptDraft,
 } from './prompts-page.js';
-import { diffSentences, type Segment } from './rewrite-diff.js';
 import './prompts.css';
 
 /**
@@ -77,8 +77,6 @@ import './prompts.css';
 
 /** How long after the last keystroke a change is saved. */
 const SAVE_AFTER_MS = 600;
-/** How often a running suggestion is asked about when no SSE nudge arrives. */
-const POLL_MS = 3000;
 /** How long an exported file's blob URL is kept, so the download can read it. */
 const REVOKE_AFTER_MS = 60_000;
 
@@ -108,14 +106,15 @@ function LockMark() {
 }
 
 /** What the editor is showing: a saved prompt, or a new one not yet created. */
-type Selection = { kind: 'prompt'; id: string } | { kind: 'draft' } | null;
+type Selection = { kind: 'prompt'; id: string } | { kind: 'draft'; key: string } | null;
 
-/** An AI candidate waiting to be kept, with the job it came from. */
-interface Candidate {
-  result: PromptSuggestionResult;
-  /** The content it was written against, for the diff. */
-  original: string;
-}
+let drafts = 0;
+/** Each new prompt gets its own name for the AI session, so one never takes another's text. */
+const newDraftKey = (): string => `draft:${String((drafts += 1))}`;
+
+const NO_SUBSCRIBE = () => () => undefined;
+const NO_AI_STATE: PromptAiState = { running: null, write: null, problem: null, editor: null };
+const NO_AI = () => NO_AI_STATE;
 
 export function PromptsPage({
   client,
@@ -141,8 +140,6 @@ export function PromptsPage({
   const [menu, setMenu] = useState<MenuAnchor | null>(null);
   const [confirming, setConfirming] = useState<Prompt | null>(null);
   const [description, setDescription] = useState('');
-  const [running, setRunning] = useState(false);
-  const [candidate, setCandidate] = useState<Candidate | null>(null);
   const [block, setBlock] = useState<AiBlock | null>(null);
   const [caret, setCaret] = useState<number | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -155,6 +152,19 @@ export function PromptsPage({
     [prompts, selection],
   );
   const editing = selection?.kind === 'draft' || (base !== null && !base.builtin);
+  /** The open editor, as the AI session names it. */
+  const target =
+    selection === null ? null : selection.kind === 'prompt' ? selection.id : selection.key;
+  const assistant = useMemo(
+    () => (client === null || library === null ? null : promptAiFor(client, library)),
+    [client, library],
+  );
+  const ai = useSyncExternalStore(
+    assistant?.subscribe ?? NO_SUBSCRIBE,
+    assistant?.getSnapshot ?? NO_AI,
+  );
+  /** AI is writing into the open editor: nothing is typed over it. */
+  const locked = target !== null && ai.running === target;
   const dirty =
     base === null ? selection?.kind === 'draft' && savable(draft) : draftChanged(draft, base);
 
@@ -168,17 +178,15 @@ export function PromptsPage({
     setSaving(false);
     setFailed(false);
     setConflict(null);
-    setCandidate(null);
     setDescription('');
   }, []);
 
   const newPrompt = useCallback(() => {
-    setSelection({ kind: 'draft' });
+    setSelection({ kind: 'draft', key: newDraftKey() });
     setDraft(emptyDraft());
     setSaving(false);
     setFailed(false);
     setConflict(null);
-    setCandidate(null);
     setDescription('');
   }, []);
 
@@ -190,11 +198,40 @@ export function PromptsPage({
     [open],
   );
 
+  const seen = useRef<Prompt | null>(null);
+
+  // What AI wrote (or 撤銷 brought back) into the open editor. Declared before the
+  // next effect, which must not read the same change as one from elsewhere.
+  const applied = useRef(ai.editor?.seq ?? 0);
+  const justApplied = useRef(false);
+  useEffect(() => {
+    const update = ai.editor;
+    if (update === null || update.seq === applied.current) return;
+    applied.current = update.seq;
+    if (update.from !== target) return;
+    justApplied.current = true;
+    if ('prompt' in update) {
+      seen.current = update.prompt;
+      setSelection({ kind: 'prompt', id: update.prompt.id });
+      setDraft(draftOf(update.prompt));
+      setDescription('');
+    } else {
+      seen.current = null;
+      setSelection({ kind: 'draft', key: update.target });
+      setDraft(update.draft);
+    }
+    setConflict(null);
+    setFailed(false);
+  }, [ai.editor, target]);
+
   // The open prompt follows changes made elsewhere (QC-140): taken over when there
   // is nothing unsaved, offered as a conflict when there is, left when deleted.
-  const seen = useRef<Prompt | null>(null);
   useEffect(() => {
-    if (saving || state.prompts === null || selection?.kind !== 'prompt') return;
+    if (justApplied.current) {
+      justApplied.current = false;
+      return;
+    }
+    if (saving || locked || state.prompts === null || selection?.kind !== 'prompt') return;
     const before = seen.current;
     if (base === null) {
       // A new one the list does not have yet is waited for.
@@ -206,7 +243,7 @@ export function PromptsPage({
     if (before.revision === base.revision && before.name === base.name) return;
     if (base.builtin || sameDraft(draft, draftOf(before))) setDraft(draftOf(base));
     else if (draftChanged(draft, base)) setConflict(base);
-  }, [base, draft, openFirst, saving, selection, state.prompts]);
+  }, [base, draft, locked, openFirst, saving, selection, state.prompts]);
 
   // The page opens on a prompt, unless a new one was already started.
   useEffect(() => {
@@ -223,20 +260,20 @@ export function PromptsPage({
   // ---- Saving ------------------------------------------------------------------------------
 
   const save = useCallback(
-    async (over?: Prompt): Promise<Prompt | null> => {
+    async (over?: Prompt, fields: PromptDraft = draft): Promise<Prompt | null> => {
       if (client === null || library === null) return null;
       const against = over ?? base;
-      if (!savable(draft)) return null;
-      const sent = draft;
+      if (!savable(fields)) return null;
+      const sent = fields;
       setSaving(true);
       try {
         const body = {
-          name: draft.name,
-          content: draft.content,
-          scene: draft.scene,
-          group: draft.group.trim() === '' ? null : draft.group.trim(),
-          model: draft.model,
-          language: draft.language,
+          name: fields.name,
+          content: fields.content,
+          scene: fields.scene,
+          group: fields.group.trim() === '' ? null : fields.group.trim(),
+          model: fields.model,
+          language: fields.language,
         };
         const saved =
           against === null
@@ -278,7 +315,7 @@ export function PromptsPage({
 
   // Autosave: a short while after the last keystroke, never while a conflict waits.
   useEffect(() => {
-    if (!editing || !dirty || saving || conflict !== null || failed) return;
+    if (!editing || locked || !dirty || saving || conflict !== null || failed) return;
     if (!savable(draft)) return;
     const timer = setTimeout(() => {
       void save();
@@ -286,10 +323,9 @@ export function PromptsPage({
     return () => {
       clearTimeout(timer);
     };
-  }, [conflict, dirty, draft, editing, failed, save, saving]);
+  }, [conflict, dirty, draft, editing, failed, locked, save, saving]);
 
   const saveChip = (): { label: string; tone: string } | null => {
-    if (candidate !== null) return { label: t('prompts.unkept'), tone: 'chip--warn' };
     if (conflict !== null) return { label: t('prompts.conflict'), tone: 'chip--warn' };
     if (failed) return { label: t('prompts.saveFailed'), tone: 'chip--bad' };
     if (saving) return { label: t('prompts.saving'), tone: '' };
@@ -386,170 +422,65 @@ export function PromptsPage({
     }
   };
 
-  // ---- AI suggestion -----------------------------------------------------------------------
+  // ---- AI (QC-144) ------------------------------------------------------------------------
 
-  const providers = useMemo(() => (client === null ? null : new AiProviders(client)), [client]);
-  const watch = useRef<JobWatch | null>(null);
-  useEffect(
-    () => () => {
-      watch.current?.stop();
-      watch.current = null;
-    },
-    [],
-  );
   useChangeEvents((event) => {
     if (event.entity !== 'job' || !event.action.startsWith('ai_job.')) return;
-    if (watch.current?.id === event.entity_id) void watch.current.check();
+    assistant?.jobChanged(event.entity_id);
   });
 
-  const onJob = useCallback(
-    (job: AiJobRecord, original: string): void => {
-      if (job.status === 'queued' || job.status === 'running') return;
-      setRunning(false);
-      if (job.status === 'cancelled') return;
-      const result = job.status === 'succeeded' ? promptSuggestionOf(job) : null;
-      if (result === null) {
-        notify({ message: t('ai.generateFailed'), tone: 'bad' });
-        return;
-      }
-      setCandidate({ result, original });
-    },
-    [notify],
-  );
-
-  const suggest = async (): Promise<void> => {
-    if (client === null || providers === null || description.trim() === '') return;
-    setCandidate(null);
+  const asking = useRef(false);
+  const generate = async (): Promise<void> => {
+    const words = description.trim();
+    if (assistant === null || target === null || words === '') return;
+    if (ai.running !== null || asking.current) return;
+    asking.current = true;
     setBlock(null);
-    setRunning(true);
-    // The AI reads the saved prompt, so anything typed is saved first.
-    let against = base;
-    if (dirty && savable(draft)) {
-      against = await save();
-      if (against === null) {
-        setRunning(false);
-        return;
+    try {
+      // The AI reads the saved prompt, so what is typed is saved first. A new one
+      // with text but no name gets one to be saved under, which the AI replaces.
+      const unnamed = base === null && draft.content.trim() !== '' && draft.name.trim() === '';
+      const fields = unnamed ? { ...draft, name: t('prompts.untitled') } : draft;
+      let against = base;
+      let from = target;
+      if (savable(fields) && (against === null || draftChanged(fields, against))) {
+        against = await save(undefined, fields);
+        if (against === null) return;
+        from = against.id;
+        if (unnamed) setDraft(draftOf(against));
       }
-    }
-    const remembered = currentModel(state, 'prompt');
-    let picked: Awaited<ReturnType<AiProviders['pick']>>;
-    try {
-      picked = await providers.pick(remembered?.provider ?? null);
-    } catch (err) {
-      setRunning(false);
-      notify({ message: messageOf(err), tone: 'bad' });
-      return;
-    }
-    if (picked.provider === null) {
-      setRunning(false);
-      setBlock(picked.block);
-      return;
-    }
-    const provider = picked.provider.provider;
-    const model = remembered?.provider === provider ? remembered.model : undefined;
-    const original = against?.content ?? '';
-    try {
-      const { job } = await client.ai.prompts.suggest({
-        provider,
-        ...(model === undefined ? {} : { model }),
-        description: description.trim(),
-        ...(against === null ? { scene: draft.scene } : { base_prompt_id: against.id }),
-      });
-      watch.current?.stop();
-      watch.current = new JobWatch(
-        client,
-        job.id,
-        (record) => {
-          onJob(record, original);
-        },
-        POLL_MS,
+      setBlock(
+        await assistant.ask({
+          target: from,
+          against,
+          draft: fields,
+          description: words,
+          placeholderName: unnamed,
+        }),
       );
     } catch (err) {
-      setRunning(false);
       notify({ message: messageOf(err), tone: 'bad' });
-    }
-  };
-
-  const keepCandidate = async (): Promise<void> => {
-    if (candidate === null || client === null || library === null) return;
-    const result = candidate.result;
-    const next: PromptDraft = {
-      ...draft,
-      name: draft.name.trim() === '' ? result.candidate.name : draft.name,
-      content: result.candidate.content,
-      scene: result.candidate.scene,
-    };
-    setCandidate(null);
-    setDraft(next);
-    if (base === null) {
-      setSaving(true);
-      try {
-        const created = await library.createPrompt({
-          name: next.name,
-          content: next.content,
-          scene: next.scene,
-          group: next.group.trim() === '' ? null : next.group.trim(),
-          model: next.model,
-          language: next.language,
-        });
-        setDraft(draftOf(created));
-        setSelection({ kind: 'prompt', id: created.id });
-      } catch (err) {
-        setFailed(true);
-        notify({ message: messageOf(err), tone: 'bad' });
-      } finally {
-        setSaving(false);
-      }
-      return;
-    }
-    setSaving(true);
-    try {
-      const saved = await client.ai.prompts.patch(base.id, {
-        base_revision: result.base_revision ?? base.revision,
-        name: next.name,
-        content: next.content,
-        scene: next.scene,
-      });
-      seen.current = saved;
-      await library.loadPrompts();
-      setDraft(draftOf(saved));
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
-        await library.loadPrompts();
-        const fresh = await client.ai.prompts.list().then(
-          (r) => r.items.find((p) => p.id === base.id) ?? null,
-          () => null,
-        );
-        setConflict(fresh);
-      } else {
-        setFailed(true);
-        notify({ message: messageOf(err), tone: 'bad' });
-      }
     } finally {
-      setSaving(false);
+      asking.current = false;
     }
   };
 
-  // ⌘↩ keeps the candidate, esc discards it (not while typing in a field or a dialog).
-  useEffect(() => {
-    if (candidate === null) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing) return;
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('[role="dialog"], [role="alertdialog"]') != null) return;
-      if (e.key === 'Enter' && e.metaKey) {
-        e.preventDefault();
-        void keepCandidate();
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        setCandidate(null);
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => {
-      window.removeEventListener('keydown', onKey, true);
-    };
-  });
+  const attempt = (work: Promise<void> | undefined): void => {
+    work?.catch((err: unknown) => {
+      notify({ message: messageOf(err), tone: 'bad' });
+    });
+  };
+
+  /** The bar's 撤銷 is offered while the editor still shows exactly what was written. */
+  const written =
+    ai.write !== null &&
+    base !== null &&
+    ai.write.after.id === base.id &&
+    ai.write.after.revision === base.revision &&
+    !draftChanged(draft, ai.write.after)
+      ? ai.write
+      : null;
+  const problem = ai.problem !== null && ai.problem.target === target ? ai.problem : null;
 
   // ---- List ---------------------------------------------------------------------------------
 
@@ -759,7 +690,7 @@ export function PromptsPage({
                   className="pl__name"
                   value={draft.name}
                   maxLength={PROMPT_NAME_MAX}
-                  readOnly={!editing}
+                  readOnly={!editing || locked}
                   aria-label={t('prompts.name')}
                   placeholder={t('prompts.namePlaceholder')}
                   onChange={(e) => {
@@ -830,73 +761,27 @@ export function PromptsPage({
                 </div>
               )}
 
-              {editing && (
-                <div className="pl__sug" aria-label={t('prompts.aiSuggest')}>
-                  <div className="pl__sug-head">
-                    <Icon name="spark" size={14} />
-                    {base === null ? t('prompts.describeNew') : t('prompts.describeEdit')}
-                  </div>
-                  {block === null ? (
-                    <div className="pl__sug-row">
-                      <input
-                        className="pl__text"
-                        data-prompt-description=""
-                        value={description}
-                        aria-label={
-                          base === null ? t('prompts.describeNew') : t('prompts.describeEdit')
-                        }
-                        placeholder={
-                          base === null
-                            ? t('prompts.describeHintNew')
-                            : t('prompts.describeHintEdit')
-                        }
-                        onChange={(e) => {
-                          setDescription(e.target.value);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                            e.preventDefault();
-                            void suggest();
-                          }
-                        }}
-                      />
-                      <button
-                        type="button"
-                        className="btn"
-                        disabled={running || description.trim() === ''}
-                        onClick={() => {
-                          void suggest();
-                        }}
-                      >
-                        {running && <span className="spin" aria-hidden="true" />}
-                        {running
-                          ? t('prompts.generating')
-                          : base === null
-                            ? t('prompts.generate')
-                            : t('prompts.rewrite')}
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="pl__sug-row">
-                      <span className="muted">{t('prompts.aiNoService')}</span>
-                      <button type="button" className="btn btn--small" onClick={onOpenAiServices}>
-                        {t('prompts.openAiServices')}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
               <div className="pl__field">
-                <span className="pl__label">
+                <div className="pl__label">
                   {t('prompts.content')}
+                  {editing && base !== null && assistant !== null && client !== null && (
+                    <PromptHistory
+                      key={base.id}
+                      client={client}
+                      promptId={base.id}
+                      disabled={ai.running !== null || dirty || saving}
+                      onRestore={(before) => {
+                        attempt(assistant.restore(base, before));
+                      }}
+                    />
+                  )}
                   <span className="pl__vars">
                     {VARIABLE_CHIPS.map((chipDef) => (
                       <button
                         key={chipDef.token}
                         type="button"
                         className="pl__var"
-                        disabled={!editing || candidate !== null}
+                        disabled={!editing || locked}
                         title={t(VARIABLE_HINT[chipDef.variable])}
                         aria-label={t('prompts.insertVariable', { name: chipDef.token })}
                         onClick={() => {
@@ -914,25 +799,13 @@ export function PromptsPage({
                       </button>
                     ))}
                   </span>
-                </span>
-                {candidate !== null ? (
-                  <CandidateView
-                    candidate={candidate}
-                    onRetry={() => {
-                      void suggest();
-                    }}
-                    onDiscard={() => {
-                      setCandidate(null);
-                    }}
-                    onKeep={() => {
-                      void keepCandidate();
-                    }}
-                  />
-                ) : (
+                </div>
+                <div className="pl__box">
                   <ContentField
                     ref={contentRef}
                     value={draft.content}
-                    readOnly={!editing}
+                    readOnly={!editing || locked}
+                    placeholder={editing ? t('prompts.contentPlaceholder') : ''}
                     caret={caret}
                     onCaretApplied={() => {
                       setCaret(null);
@@ -941,7 +814,63 @@ export function PromptsPage({
                       edit({ content });
                     }}
                   />
-                )}
+                  {editing && (
+                    <>
+                      <PromptStatus
+                        write={written}
+                        problem={problem}
+                        onUndo={() => {
+                          attempt(assistant?.undo());
+                        }}
+                      />
+                      {block === null ? (
+                        <div className="pl__ask">
+                          <Icon name="spark" size={14} />
+                          <input
+                            className="pl__ask-input"
+                            data-prompt-description=""
+                            value={description}
+                            maxLength={2000}
+                            readOnly={locked}
+                            aria-label={t('prompts.askLabel')}
+                            placeholder={t('prompts.askPlaceholder')}
+                            onChange={(e) => {
+                              setDescription(e.target.value);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                                e.preventDefault();
+                                void generate();
+                              }
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn--primary btn--small"
+                            disabled={ai.running !== null || description.trim() === ''}
+                            onClick={() => {
+                              void generate();
+                            }}
+                          >
+                            {locked && <span className="spin" aria-hidden="true" />}
+                            {locked ? t('prompts.generating') : t('prompts.generate')}
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="pl__ask">
+                          <span className="muted">{t('prompts.aiNoService')}</span>
+                          <button
+                            type="button"
+                            className="btn btn--small"
+                            onClick={onOpenAiServices}
+                          >
+                            {t('prompts.openAiServices')}
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
               </div>
 
               <div className="pl__field">
@@ -952,7 +881,7 @@ export function PromptsPage({
                       key={scene}
                       type="button"
                       aria-pressed={draft.scene === scene}
-                      disabled={!editing}
+                      disabled={!editing || locked}
                       onClick={() => {
                         edit({ scene });
                       }}
@@ -972,7 +901,7 @@ export function PromptsPage({
                   <select
                     id="pl-model"
                     className="pl__select"
-                    disabled={!editing}
+                    disabled={!editing || locked}
                     value={modelKey(draft.model)}
                     onChange={(e) => {
                       edit({ model: modelFromKey(e.target.value) });
@@ -998,7 +927,7 @@ export function PromptsPage({
                   <select
                     id="pl-lang"
                     className="pl__select"
-                    disabled={!editing}
+                    disabled={!editing || locked}
                     value={draft.language ?? ''}
                     onChange={(e) => {
                       const value = e.target.value;
@@ -1027,7 +956,7 @@ export function PromptsPage({
                     className="pl__text"
                     list="pl-groups"
                     value={draft.group}
-                    readOnly={!editing}
+                    readOnly={!editing || locked}
                     placeholder={t('prompts.groupPlaceholder')}
                     onChange={(e) => {
                       edit({ group: e.target.value });
@@ -1188,6 +1117,7 @@ function ContentField({
   ref,
   value,
   readOnly,
+  placeholder,
   caret,
   onCaretApplied,
   onChange,
@@ -1195,6 +1125,7 @@ function ContentField({
   ref: RefObject<HTMLTextAreaElement | null>;
   value: string;
   readOnly: boolean;
+  placeholder: string;
   /** Where the caret belongs after a chip was put in, or null. */
   caret: number | null;
   onCaretApplied: () => void;
@@ -1231,6 +1162,7 @@ function ContentField({
         className="pl__textarea"
         value={value}
         readOnly={readOnly}
+        placeholder={placeholder}
         maxLength={PROMPT_CONTENT_MAX}
         aria-label={t('prompts.content')}
         spellCheck={false}
@@ -1246,91 +1178,48 @@ function ContentField({
   );
 }
 
-/** The AI candidate: a diff against the prompt's content, with the shared bar. */
-function CandidateView({
-  candidate,
-  onRetry,
-  onDiscard,
-  onKeep,
+/** What AI last did to this editor, at the foot of the content box. */
+function PromptStatus({
+  write,
+  problem,
+  onUndo,
 }: {
-  candidate: Candidate;
-  onRetry: () => void;
-  onDiscard: () => void;
-  onKeep: () => void;
+  write: PromptWrite | null;
+  problem: PromptAiState['problem'];
+  onUndo: () => void;
 }) {
-  const segments = diffSentences(candidate.original, candidate.result.candidate.content);
+  if (problem !== null) {
+    return (
+      <div className="pl__status pl__status--bad" role="status">
+        <Icon name="alert" size={13} />
+        <span>{t(PROBLEM_TEXT[problem.kind])}</span>
+        <TechnicalDetails text={problem.detail} />
+      </div>
+    );
+  }
+  if (write === null) return null;
+  const label =
+    write.kind === 'restore'
+      ? 'prompts.restored'
+      : write.createdFrom !== null || write.before.content === ''
+        ? 'prompts.aiWrote'
+        : 'prompts.aiRewrote';
   return (
-    <>
-      <div className="pl__diff" role="group" aria-label={t('ai.candidate')}>
-        {segments.map((s: Segment, i) =>
-          s.kind === 'same' ? (
-            <span key={i}>
-              <Marked text={s.text} />
-            </span>
-          ) : (
-            <span key={i}>
-              {s.before !== '' && (
-                <del className="del">
-                  <Marked text={s.before} />
-                </del>
-              )}
-              {s.after !== '' && (
-                <ins className="ins">
-                  <Marked text={s.after} />
-                </ins>
-              )}
-            </span>
-          ),
-        )}
-      </div>
-      <div className="cand-bar" role="group" aria-label={t('ai.candidate')}>
-        <span className="cand-bar__m">
-          <Icon name="spark" size={13} />
-          {candidate.original === ''
-            ? t('prompts.candidateNew')
-            : t('prompts.candidateEdit', {
-                change: changeCount(candidate.original, candidate.result.candidate.content),
-              })}
-        </span>
-        <button type="button" className="btn btn--ghost btn--small" onClick={onRetry}>
-          {t('common.retry')}
-        </button>
-        <button
-          type="button"
-          className="btn btn--ghost btn--small"
-          aria-keyshortcuts="Escape"
-          onClick={onDiscard}
-        >
-          {t('ai.discard')}
-          <kbd>esc</kbd>
-        </button>
-        <button
-          type="button"
-          className="btn btn--primary btn--small"
-          aria-keyshortcuts="Meta+Enter"
-          onClick={onKeep}
-        >
-          {t('ai.keep')}
-          <kbd>⌘↩</kbd>
-        </button>
-      </div>
-    </>
+    <div className="pl__status" role="status">
+      <Icon name="check" size={13} />
+      <span>
+        {t(label)}
+        {write.model !== null && <span className="pl__status-model"> · {write.model}</span>}
+      </span>
+      <button type="button" className="btn btn--ghost btn--small" onClick={onUndo}>
+        {t('prompts.undoAi')}
+      </button>
+    </div>
   );
 }
 
-/** Text with this version's variables marked, as the content field marks them. */
-function Marked({ text }: { text: string }) {
-  return (
-    <>
-      {splitVariables(text).map((part, i) =>
-        part.variable ? (
-          <mark key={i} className="pl__mark">
-            {part.text}
-          </mark>
-        ) : (
-          <span key={i}>{part.text}</span>
-        ),
-      )}
-    </>
-  );
-}
+const PROBLEM_TEXT = {
+  failed: 'ai.generateFailed',
+  conflict: 'prompts.writeConflict',
+  undo_conflict: 'prompts.undoConflict',
+} as const;

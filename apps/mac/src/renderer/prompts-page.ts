@@ -1,5 +1,4 @@
 import {
-  charCount,
   PROMPT_VARIABLES,
   PromptExportSchema,
   type Prompt,
@@ -175,12 +174,6 @@ export function previewLine(content: string, max = 80): string {
   const line = content.replace(/\s+/gu, ' ').trim();
   const chars = Array.from(line);
   return chars.length <= max ? line : `${chars.slice(0, max).join('')}…`;
-}
-
-/** How much longer or shorter a candidate is, for the candidate bar. */
-export function changeCount(before: string, after: string): string {
-  const delta = charCount(after) - charCount(before);
-  return delta >= 0 ? `+${String(delta)}` : String(delta);
 }
 
 /** The groups already in use, for the 分組 field's suggestions. */

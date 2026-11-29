@@ -2,7 +2,6 @@ import type { Prompt } from '@qiu-creator/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   afterRemoval,
-  changeCount,
   customIds,
   draftChanged,
   draftOf,
@@ -214,12 +213,6 @@ describe('the editor draft', () => {
     expect(modelFromKey('')).toBeNull();
     expect(modelFromKey('nope:x')).toBeNull();
     expect(modelFromKey('anthropic:')).toBeNull();
-  });
-
-  it('says how much longer or shorter a candidate is', () => {
-    expect(changeCount('一二三', '一二三四五')).toBe('+2');
-    expect(changeCount('一二三', '一')).toBe('-2');
-    expect(changeCount('一二三', '一二三')).toBe('+0');
   });
 });
 
