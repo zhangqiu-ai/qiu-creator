@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createClient, type CreatorHubClient } from '@qiu-creator/api-client';
 import { MemorySecretStore } from '../src/ai/secret-store.js';
+import { fixedPower } from '../src/power/power-source.js';
 import { noWakeLocks } from '../src/power/sleep-guard.js';
 import { buildServer, type BuildServerOptions, type CreatorHubServer } from '../src/index.js';
 
@@ -49,6 +50,8 @@ export async function startTestServer(options: StartOptions = {}): Promise<TestS
     publishing: { secrets: new MemoryPublishSecretStore(), ...rest.publishing },
     // QC-142: never the real Vision helper unless a test passes a recognizer; fast polls.
     assetSearch: { ocr: null, pollMs: 20, ...rest.assetSearch },
+    // QC-143: no real model runtime, no pmset; tests pass a fake embedder when they need one.
+    semantic: { factory: null, power: fixedPower('unknown'), pollMs: 20, ...rest.semantic },
     config: { home, token: TEST_TOKEN },
   });
   const address = await server.app.listen({ host: '127.0.0.1', port: 0 });

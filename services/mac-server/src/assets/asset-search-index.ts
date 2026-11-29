@@ -5,6 +5,7 @@ import {
   type AssetRecord,
   type AssetSearchField,
   type AssetSearchIndexStatus,
+  type AssetSemanticIndexStatus,
   type AssetSearchMatch,
   type Platform,
 } from '@qiu-creator/contracts';
@@ -21,6 +22,7 @@ import sharp from 'sharp';
 import type { Db } from '../db/database.js';
 import type { ChangeFeed } from '../events/change-feed.js';
 import type { OcrRecognizer } from '../media/ocr.js';
+import { BATTERY_PAUSE_MS, type PowerMonitor } from '../power/power-source.js';
 
 /**
  * 素材庫搜尋索引 (QC-142). Migration 0029's triggers bump `asset_search.dirty`
@@ -159,7 +161,19 @@ export interface AssetSearchIndexOptions {
   ocr?: OcrRecognizer | null;
   /** Idle poll interval (dirty rows come from triggers, which cannot wake us). */
   pollMs?: number;
+  /** QC-143: the semantic layer, reported with the rest. */
+  semantic?: { status(): AssetSemanticIndexStatus };
+  /** QC-143: on battery, rest after each picture's text recognition (用電池時降速). */
+  power?: PowerMonitor;
+  batteryPauseMs?: number;
 }
+
+const NO_SEMANTIC: AssetSemanticIndexStatus = {
+  state: 'unavailable',
+  pending: 0,
+  indexed: 0,
+  total: 0,
+};
 
 /** A search over the index, as SQL to AND into an asset query (`assets` is the outer table). */
 export interface SearchSql {
@@ -174,6 +188,11 @@ const quote = (s: string) => `"${s.replaceAll('"', '""')}"`;
 
 export class AssetSearchIndex {
   private readonly ocr: OcrRecognizer | null;
+  private readonly semantic: { status(): AssetSemanticIndexStatus } | null;
+  private readonly power: PowerMonitor | null;
+  private readonly batteryPauseMs: number;
+  /** Whether the last step recognized a picture's text (the slow kind of work). */
+  private lastWasOcr = false;
   private readonly pollMs: number;
   private stopped = true;
   /** Set by stop(): finish nothing more. (`stopped` alone also means "drain by hand".) */
@@ -193,6 +212,9 @@ export class AssetSearchIndex {
   ) {
     this.ocr = options.ocr ?? null;
     this.pollMs = options.pollMs ?? 1000;
+    this.semantic = options.semantic ?? null;
+    this.power = options.power ?? null;
+    this.batteryPauseMs = options.batteryPauseMs ?? BATTERY_PAUSE_MS;
   }
 
   /** Not shutting down, and the database still open (both can change across an await). */
@@ -271,6 +293,8 @@ export class AssetSearchIndex {
       indexed: counts?.indexed ?? 0,
       total: counts?.total ?? 0,
       rebuilt_at: meta.rebuiltAt,
+      semantic: this.semantic?.status() ?? NO_SEMANTIC,
+      power: this.power?.current() ?? 'unknown',
     });
   }
 
@@ -420,7 +444,9 @@ export class AssetSearchIndex {
         );
       }
       if (did) {
-        await new Promise((resolve) => setImmediate(resolve));
+        const rest =
+          this.lastWasOcr && this.power?.current() === 'battery' ? this.batteryPauseMs : 0;
+        await new Promise((resolve) => setTimeout(resolve, rest));
         continue;
       }
       for (const resolve of this.idleWaiters.splice(0)) resolve();
@@ -455,6 +481,7 @@ export class AssetSearchIndex {
       )
       .all(BATCH);
     if (rows.length > 0) {
+      this.lastWasOcr = false;
       for (const row of rows) {
         if (!this.live()) return true;
         await this.indexOne(row);
@@ -467,6 +494,7 @@ export class AssetSearchIndex {
         this.setMeta('rebuilt_at', new Date().toISOString());
       })();
     }
+    this.lastWasOcr = true;
     return this.ocrOne();
   }
 

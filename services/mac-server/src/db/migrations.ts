@@ -947,6 +947,46 @@ export const migrations: readonly Migration[] = [
       END;
     `,
   },
+  {
+    id: '0030',
+    name: 'asset_semantic_vectors',
+    sql: /* sql */ `
+      -- QC-143 語意搜尋: image–text vectors from a local model, in the same
+      -- database. asset_vectors holds one L2-normalized float32 vector per
+      -- image (frame 0) or per video key frame (frame = its time in ms), tagged
+      -- with the model that made it; the service keeps them in memory and
+      -- compares them there (see src/assets/semantic/semantic-index.ts).
+      -- asset_semantic is the queue: triggers bump dirty when an asset is
+      -- added or its file changes. Deleting the model deletes the vectors.
+      -- See ASSET_SEMANTIC_VECTORS_ROLLBACK_SQL.
+      CREATE TABLE asset_semantic (
+        asset_id   TEXT PRIMARY KEY REFERENCES assets (id) ON DELETE CASCADE,
+        dirty      INTEGER NOT NULL DEFAULT 1,
+        status     TEXT NOT NULL DEFAULT 'pending'
+                   CHECK (status IN ('pending','ready','none','failed')),
+        model_id   TEXT,
+        -- The file the vectors were made from.
+        sha256     TEXT,
+        error      TEXT,
+        indexed_at TEXT
+      );
+      CREATE INDEX asset_semantic_dirty ON asset_semantic (dirty) WHERE dirty > 0;
+      CREATE TABLE asset_vectors (
+        asset_id TEXT NOT NULL REFERENCES assets (id) ON DELETE CASCADE,
+        frame    INTEGER NOT NULL,
+        model_id TEXT NOT NULL,
+        vector   BLOB NOT NULL,
+        PRIMARY KEY (asset_id, frame)
+      );
+      INSERT INTO asset_semantic (asset_id) SELECT id FROM assets;
+      CREATE TRIGGER asset_semantic_new AFTER INSERT ON assets BEGIN
+        INSERT OR IGNORE INTO asset_semantic (asset_id) VALUES (NEW.id);
+      END;
+      CREATE TRIGGER asset_semantic_file AFTER UPDATE OF sha256, kind, path, mount_id ON assets BEGIN
+        UPDATE asset_semantic SET dirty = dirty + 1 WHERE asset_id = NEW.id;
+      END;
+    `,
+  },
 ];
 
 /**
@@ -1199,4 +1239,16 @@ export const ASSET_SEARCH_INDEX_ROLLBACK_SQL = /* sql */ `
   ALTER TABLE assets DROP COLUMN camera;
   ALTER TABLE assets DROP COLUMN taken_at;
   DELETE FROM schema_migrations WHERE id = '0029';
+`;
+
+/**
+ * Undoes `0030_asset_semantic_vectors` (QC-143): the vectors and their queue
+ * go; the downloaded model stays on disk (delete it in 設定 › 素材搜尋).
+ */
+export const ASSET_SEMANTIC_VECTORS_ROLLBACK_SQL = /* sql */ `
+  DROP TRIGGER asset_semantic_new;
+  DROP TRIGGER asset_semantic_file;
+  DROP TABLE asset_vectors;
+  DROP TABLE asset_semantic;
+  DELETE FROM schema_migrations WHERE id = '0030';
 `;

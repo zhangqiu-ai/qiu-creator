@@ -70,6 +70,14 @@ export const MCP_EXCLUDED: Readonly<Record<string, string>> = {
     'assets_search returns the same index status (index) with every query',
   'POST /api/v1/assets/search-index/rebuild':
     'owner only: rebuilding the search index is maintenance the user starts in the app',
+  // QC-143: the semantic model is the user's to download and delete (about 413 MB, from the network).
+  'GET /api/v1/assets/semantic-model':
+    'assets_search and asset_find_similar return status unavailable when there is no model',
+  'POST /api/v1/assets/semantic-model/download':
+    "owner only: downloading the semantic model (about 413 MB) needs the user's consent in the app",
+  'POST /api/v1/assets/semantic-model/pause': 'owner only: part of the download the user started',
+  'DELETE /api/v1/assets/semantic-model':
+    "owner only: deleting the semantic model is the user's decision",
   'POST /api/v1/assets/uploads':
     'single-request upload for the app; asset_upload_file always uses the resumable tus path',
   // External folder mounts are the owner's (docs/mcp-plan.md §4).

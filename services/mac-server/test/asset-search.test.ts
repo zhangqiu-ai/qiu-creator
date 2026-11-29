@@ -134,9 +134,9 @@ describe('asset search index (QC-142)', () => {
     expect(ids((await search(s, 'ＥＯＳ')).items)).toEqual([shot.id]);
     // Short queries (1–2 characters) scan the folded columns instead of the trigram index.
     expect(ids((await search(s, '橘')).items)).toEqual([ai.id]);
-    // The search reports its index; QC-143's group is reserved.
+    // The search reports its index; QC-143's group says there is no model yet.
     expect(name.index).toMatchObject({ state: 'idle', pending: 0, ocr_available: false });
-    expect(name.semantic).toBeNull();
+    expect(name.semantic).toEqual({ items: [], status: 'unavailable' });
   });
 
   it('finds files in a mounted folder by their folder path', async () => {

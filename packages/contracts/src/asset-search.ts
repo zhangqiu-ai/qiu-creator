@@ -69,6 +69,23 @@ export type AssetOcrStatus = z.infer<typeof AssetOcrStatusSchema>;
  * background indexer is. Search works throughout; assets still waiting
  * match by name only.
  */
+/** The semantic layer of the index (QC-143): image and video-frame vectors. */
+export const AssetSemanticIndexStatusSchema = z.object({
+  /** `unavailable`: the model is not downloaded (or not loaded yet). */
+  state: z.enum(['unavailable', 'idle', 'indexing']),
+  /** Images and videos waiting for their vectors. */
+  pending: z.number().int().nonnegative(),
+  /** Assets that have vectors from the current model. */
+  indexed: z.number().int().nonnegative(),
+  /** Images and videos in the library (what can have vectors). */
+  total: z.number().int().nonnegative(),
+});
+export type AssetSemanticIndexStatus = z.infer<typeof AssetSemanticIndexStatusSchema>;
+
+/** Whether this Mac runs on battery: the indexer slows down then (never stops). */
+export const PowerSourceSchema = z.enum(['ac', 'battery', 'unknown']);
+export type PowerSource = z.infer<typeof PowerSourceSchema>;
+
 export const AssetSearchIndexStatusSchema = z.object({
   state: z.enum(['idle', 'indexing', 'rebuilding']),
   /** Assets whose text is waiting to be indexed. */
@@ -81,6 +98,10 @@ export const AssetSearchIndexStatusSchema = z.object({
   total: z.number().int().nonnegative(),
   /** When the last full rebuild finished; null if never. */
   rebuilt_at: TimestampSchema.nullable(),
+  /** QC-143: the third layer, 語意. */
+  semantic: AssetSemanticIndexStatusSchema,
+  /** QC-143: on battery, OCR and vectors run one at a time with pauses (用電池時降速). */
+  power: PowerSourceSchema,
 });
 export type AssetSearchIndexStatus = z.infer<typeof AssetSearchIndexStatusSchema>;
 
@@ -92,17 +113,67 @@ export const RebuildAssetSearchIndexRequestSchema = z.object({
 export type RebuildAssetSearchIndexRequest = z.input<typeof RebuildAssetSearchIndexRequestSchema>;
 
 /**
- * Reserved for QC-143 (「語意相近」, local embeddings): a second group of
- * results beside the exact matches. Always null until QC-143 ships.
+ * 「語意相近」 (QC-143): assets whose pictures are close to the query (or to
+ * another asset), from local image–text vectors. The asset itself is in
+ * `asset` (see `assets.ts`).
  */
 export const AssetSemanticHitSchema = z.object({
   asset_id: IdSchema,
-  /** Similarity, 0–1. */
+  /**
+   * Cosine similarity of the vectors, clamped to 0–1. For ordering and
+   * reference only: it is not a quality score, and its scale depends on the model.
+   */
   score: z.number().min(0).max(1),
 });
-export const AssetSemanticGroupSchema = z.object({
-  items: z.array(AssetSemanticHitSchema),
-  /** `unavailable`: no model downloaded; `indexing`: vectors are still being built. */
-  status: z.enum(['ready', 'indexing', 'unavailable']),
+export const AssetSemanticGroupStatusSchema = z.enum(['ready', 'indexing', 'unavailable']);
+
+// ---- The semantic model (QC-143) --------------------------------------------------
+
+/** One file of the model, as listed in the download manifest. */
+export const SemanticModelFileSchema = z.object({
+  name: z.string(),
+  bytes: z.number().int().positive(),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
-export type AssetSemanticGroup = z.infer<typeof AssetSemanticGroupSchema>;
+
+/** What the download consent sheet shows (模型、來源、大小、授權、存放). */
+export const SemanticModelInfoSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** Where the files come from (the configured base URL). */
+  source_url: z.string(),
+  license: z.string(),
+  license_url: z.string(),
+  bytes: z.number().int().positive(),
+  files: z.array(SemanticModelFileSchema),
+  /** Where it is stored on this Mac. */
+  directory: z.string(),
+  /** Vector length. */
+  dim: z.number().int().positive(),
+});
+export type SemanticModelInfo = z.infer<typeof SemanticModelInfoSchema>;
+
+/**
+ * `GET /api/v1/assets/semantic-model`. Downloading is the only time it uses
+ * the network, and only when the user starts it in the app.
+ */
+export const SemanticModelStatusSchema = z.object({
+  state: z.enum([
+    'not_downloaded',
+    'downloading',
+    /** Stopped by the user (or by a restart) with part of it on disk: download again to resume. */
+    'paused',
+    /** Checking the files' sha256. */
+    'verifying',
+    'ready',
+    'failed',
+  ]),
+  model: SemanticModelInfoSchema,
+  bytes_done: z.number().int().nonnegative(),
+  bytes_total: z.number().int().positive(),
+  /** `download_failed`, `checksum_mismatch`, `load_failed`, … with a message; null otherwise. */
+  error: z.object({ code: z.string(), message: z.string() }).nullable(),
+  /** Whether this build can run the model at all (the runtime is installed). */
+  runtime_available: z.boolean(),
+});
+export type SemanticModelStatus = z.infer<typeof SemanticModelStatusSchema>;

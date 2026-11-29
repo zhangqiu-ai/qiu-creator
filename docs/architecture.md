@@ -268,6 +268,10 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | GET | `/api/v1/assets` | 素材庫列表；`scope`（`active` 預設／`unreferenced`／`trash`）、`kind`、`q`（QC-142 起查搜尋索引，每筆帶 `matches` 命中原因，回應帶 `index` 進度與保留給 QC-143 的 `semantic`）、`tag`、`project_id`、`ai_generated`、`referenced`、`created_from`／`created_to`、`taken_from`／`taken_to`、`sort`、`limit`、`offset`；見「素材庫搜尋（QC-142）」 |
 | GET | `/api/v1/assets/search-index` | 搜尋索引進度：`state`、`pending`、`ocr_pending`、`ocr_available`、`indexed`、`total`、`rebuilt_at`（QC-142） |
 | POST | `/api/v1/assets/search-index/rebuild` | 主權杖：在背景重建索引；`ocr: true` 時所有圖片都重新辨識文字，回 202（QC-142） |
+| GET | `/api/v1/assets/:id/similar` | 找相似：圖片和影片依相似度排序，套用和列表相同的篩選，不含它自己和回收站（QC-143） |
+| GET | `/api/v1/assets/semantic-model` | 語意模型狀態：`state`、`model`（同意框要顯示的資料）、`bytes_done`／`bytes_total`、`error`、`runtime_available`（QC-143） |
+| POST | `/api/v1/assets/semantic-model/download`、`…/pause` | 主權杖：開始或續傳下載（回 202）、暫停（QC-143） |
+| DELETE | `/api/v1/assets/semantic-model` | 主權杖：刪除模型檔和所有向量（QC-143） |
 | GET | `/api/v1/assets/:id` | 素材詳情（含縮圖、元資料狀態）；`ETag` 為素材 revision |
 | PATCH | `/api/v1/assets/:id` | 改顯示名稱、標籤、替代文字、備註（QC-037）；必須帶 `base_revision` 或 `If-Match`，沒帶回 428，過期回 409；磁碟檔名不變 |
 | DELETE | `/api/v1/assets/:id` | 移到回收站（QC-037）；被引用時要 `confirm: true`，否則 409 `asset_in_use`；外部素材加 `move_original_to_trash: true` 才把原檔移到系統垃圾桶 |
@@ -428,8 +432,52 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
   - `taken_from`／`taken_to`：和相機寫下的當地時間字串直接比較。
   - 原有的 `kind`、`ai_generated`、`tag`、`project_id` 照舊可用。
 - **效能：** 5,000 個素材時最慢的 p95 是 42 ms，目標是 < 100 ms，見 [docs/evidence/qc142-asset-search-benchmark.md](evidence/qc142-asset-search-benchmark.md)。
-- **QC-143 預留：** 回應裡的 `semantic` 現在一律是 null。之後的形狀是 `{items: [{asset_id, score}], status: ready|indexing|unavailable}`，和「符合」並列成「語意相近」一組。
+- **語意相近：** 回應裡的 `semantic` 由 QC-143 填入，見下一節。
 - **MCP：** `assets_search` 的參數直接沿用 `ListAssetsQuerySchema`，所以新的篩選、`matches`、`index` 都已帶上。兩個索引路由列在排除清單：進度已經在每次搜尋的 `index` 裡；重建是使用者在 App 裡做的維護。
+
+## 語意搜尋與找相似（QC-143）
+
+原型 PT-20261129-005 已核准。「符合」和「語意相近」分兩組，符合在上。第一次搜尋時，在語意組的位置邀請使用者下載模型；用電池時降速；不搜回收站。
+
+- **模型：** SigLIP 2 B/16-256 的 int8 ONNX（Google 原模型，Apache-2.0；onnx-community 轉檔）。
+  - 一個模型同時處理中文和英文，圖片編碼器和文字編碼器分開。
+  - 三個檔共 412,538,967 bytes。版本固定在 `d1114256…`，每個檔的 sha256 寫在 `src/assets/semantic/model-manifest.ts`。
+  - 選型理由與比較見 [dependencies.md](dependencies.md) 的「語意搜尋模型（QC-143）」。
+  - 下載來源預設是 Hugging Face。`CREATORHUB_SEMANTIC_MODEL_URL` 可以改指向放有相同檔案的鏡像，sha256 仍要相符；來源只接受 https，本機回環位址除外（測試用）。
+- **下載**（`src/assets/semantic/model-store.ts`）：
+  - 只有使用者在 App 裡按下才開始，主權杖限定。
+  - 檔案存在 `<home>/models/<id>/`。下載中寫 `<檔名>.part`，暫停或重開機後用 HTTP Range 續傳；伺服器不支援 Range 時從頭下載。
+  - 位元組超過清單上的大小就中止。每個檔都驗 sha256，不符就刪掉並回 `checksum_mismatch`。全部通過後寫入 `ready.json`。
+  - 狀態有 `not_downloaded`、`downloading`、`paused`、`verifying`、`ready`、`failed`。事件 `semantic_model.changed` 在狀態改變時發出；`semantic_model.progress` 在下載中每秒最多發一次。
+  - 刪除會移除整個資料夾和所有向量，所有素材重新排隊，等下一個模型。
+  - 下載是語意搜尋唯一會連網的時候；搜尋和建索引都在本機。
+- **推論**（`onnx-embedder.ts`）：用 onnxruntime-node，只跑 CPU。
+  - 圖片：依 EXIF 轉正，縮放成 256×256，像素換算到 [-1, 1]，排成 CHW。
+  - 文字：先用 `foldForSearch` 摺疊（NFKC、小寫、繁轉簡；模型的中文訓練資料以簡體為主），再用模型自帶的 `tokenizer.json`（`@huggingface/tokenizers`，純 JS）編碼，補齊到 64 個 token。
+  - 向量取各自的 pooled output，再做 L2 正規化。
+  - **執行環境是選配的：** 程式在執行時才用名稱載入 `onnxruntime-node`。沒安裝時 `runtime_available: false`，其他功能照常。這套件約 300 MB，要不要裝等總監決定，見交付報告。
+  - **NOT_VERIFIED：** 開發時沒有下載真模型。輸入和輸出名稱、向量維度（768）、`textThreshold`（0.05）都依轉檔設定推算，第一次實機使用時要確認。
+- **向量存放（`0030_asset_semantic_vectors`）：**
+  - `asset_vectors`：每張圖 1 個、每支影片 3 個（取片長 10%、50%、90% 處的關鍵畫格，用 ffmpeg；長度不明時取第 1 秒）。每個向量是 L2 正規化的 float32 BLOB，附上 `model_id`。
+  - `asset_semantic`：佇列，含 `dirty`、`status`、`model_id`、`sha256`、`error`。觸發器在新增素材，或素材的 sha256、類型、路徑改變時把 `dirty` 加一。改名、改標籤、改備註不會重算。
+  - 換模型時，所有 `model_id` 不同的素材都會重新排隊。
+  - 回滾 SQL 是 `ASSET_SEMANTIC_VECTORS_ROLLBACK_SQL`，下載的模型檔留在磁碟。
+  - **為什麼沒用 sqlite-vec：** 個人素材庫約數千到數萬個向量，全部載入記憶體做全量點積就夠快：5,000 個素材、約 6,500 個 768 維向量，p95 15 ms，見 [基準](evidence/qc143-semantic-search-benchmark.md)。這樣不必載入 SQLite 擴充（better-sqlite3 的 `loadExtension`），也不多一個原生依賴；sqlite-vec 目前是 0.1.x。數量到 10 萬級時再改用 sqlite-vec 或近似索引。
+- **背景索引器**（`semantic-index.ts`）：做法和 QC-142 的文字索引相同，模型就緒後才開始，一次處理一個素材，從最新的開始。失敗的素材標成 `failed`，等檔案改了或換模型才會重試。
+- **電源：** launchd 服務沒有視窗，無法收到電源通知，所以每 60 秒執行一次 `/usr/bin/pmset -g ps`。輸出含 `'AC Power'` 判為接電源，`'Battery Power'` 判為用電池，其他情況（包括 pmset 失敗）判為 `unknown`；沒有電池的 Mac 一律是 AC。用電池時，OCR 和語意向量每做完一個素材休息 3 秒，速度變慢但不會停。索引狀態另外回傳 `power`。
+- **查詢：**
+  - **語意相近：** `GET /api/v1/assets?q=` 先照 QC-142 算出「符合」。接著把文字轉成向量，和所有素材比對，依相似度排序，再分批（每批 400 個）用 SQL 套上同樣的篩選，並排除文字已命中的素材，直到湊滿 `semantic_limit`（預設 12）。
+    - 相似度低於模型的 `textThreshold` 就不列。回收站不搜。
+    - 文字向量會快取，最多 200 個查詢。
+    - `score` 是限制在 0–1 的 cosine，只用來排序和參考。
+  - **找相似：** `GET /api/v1/assets/:id/similar` 用這個素材的向量去比對（影片取各畫格的平均），不含它自己，篩選和列表相同。
+  - **status：** `unavailable` 表示沒有模型、沒有執行環境，或模型還沒載入；`indexing` 表示還有素材沒建好向量；`ready` 表示已就緒。
+- **索引進度：** `index.semantic` 是第三層，含 `state`、`pending`、`indexed`、`total`，只計算圖片和影片。
+- **效能（假模型）：** 5,000 個素材時，最慢的 p95 是 14.9 ms。真模型產生文字向量的時間不在內，NOT_VERIFIED。
+- **MCP：**
+  - 語意相近跟著 `assets_search` 一起回傳。
+  - 找相似開成唯讀工具 `asset_find_similar`：只在本機運算、不花錢、不連網。
+  - 模型狀態、下載、暫停、刪除列入排除清單：搜尋已經會回 `status`；下載約 413 MB，要使用者在 App 裡同意。
 
 ## 素材編輯、刪除與回收站（QC-037）
 
@@ -1539,7 +1587,8 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 | `work_get` | `GET /api/v1/works/:id`、`…/assets` | read |
 | `work_revisions` | `GET /api/v1/works/:id/revisions[/:rid]` | read |
 | `work_diff` | 兩個版本的 Markdown，在 MCP 端算行級 unified diff | read |
-| `assets_search`、`asset_get` | `GET /api/v1/assets`、`…/:id`、`…/references`、`…/works`（QC-139：`ai_generated` 篩選、`ai_source`；QC-142：`q` 查索引並回 `matches`，新篩選 `referenced`、`created_*`、`taken_*`、`sort`） | read |
+| `assets_search`、`asset_get` | `GET /api/v1/assets`、`…/:id`、`…/references`、`…/works`（QC-139：`ai_generated` 篩選、`ai_source`；QC-142：`q` 查索引並回 `matches`，新篩選 `referenced`、`created_*`、`taken_*`、`sort`；QC-143：`semantic` 語意相近、`semantic_limit`） | read |
+| `asset_find_similar` | `GET /api/v1/assets/:id/similar`（QC-143 找相似，本機向量） | read |
 | `work_generated_images` | `GET /api/v1/works/:id/generated-images`（QC-139） | read |
 | `projects_list`、`project_get` | `GET /api/v1/projects`、`…/:id`（含分組，QC-113）、`…/summary` | read |
 | `variant_get` | `GET /api/v1/works/:id/variants…`（QC-084 的 `VariantView`：覆寫值、推導正文、`*_source`、超限位置；含覆寫歷史） | read |

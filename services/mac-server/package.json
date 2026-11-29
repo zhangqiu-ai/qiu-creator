@@ -32,6 +32,7 @@
     "@fastify/swagger": "^9.9.3",
     "@fastify/swagger-ui": "^6.1.4",
     "@google/genai": "^3.4.0",
+    "@huggingface/tokenizers": "^0.2.0",
     "@napi-rs/keyring": "^2.1.2",
     "@qiu-creator/contracts": "workspace:*",
     "@qiu-creator/domain": "workspace:*",

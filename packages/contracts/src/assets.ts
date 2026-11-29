@@ -2,7 +2,8 @@ import { z } from 'zod';
 import {
   AssetSearchIndexStatusSchema,
   AssetSearchMatchSchema,
-  AssetSemanticGroupSchema,
+  AssetSemanticGroupStatusSchema,
+  AssetSemanticHitSchema,
 } from './asset-search.js';
 import {
   AssetKindSchema,
@@ -154,6 +155,8 @@ export const ListAssetsQuerySchema = z.object({
   taken_from: z.iso.datetime({ local: true }).or(z.iso.date()).optional(),
   /** QC-142: EXIF capture time before (a date means the end of that day). */
   taken_to: z.iso.datetime({ local: true }).or(z.iso.date()).optional(),
+  /** QC-143: how many 「語意相近」 results to return with `q` (0 = none). */
+  semantic_limit: z.coerce.number().int().min(0).max(50).default(12),
   /** `relevance` (default with `q`): best match first; `newest` (default otherwise). */
   sort: z.enum(['relevance', 'newest']).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -179,6 +182,21 @@ export const WorkGeneratedImagesResponseSchema = z.object({
 });
 export type WorkGeneratedImagesResponse = z.infer<typeof WorkGeneratedImagesResponseSchema>;
 
+/** One 「語意相近」 result (QC-143): the asset and how close it is. */
+export const AssetSemanticItemSchema = AssetSemanticHitSchema.extend({ asset: AssetRecordSchema });
+export type AssetSemanticItem = z.infer<typeof AssetSemanticItemSchema>;
+
+/**
+ * 「語意相近」 beside 「符合」 (QC-143): assets the text did not match whose
+ * pictures are close to the query, best first, with the same filters.
+ */
+export const AssetSemanticGroupSchema = z.object({
+  items: z.array(AssetSemanticItemSchema),
+  /** `unavailable`: no model downloaded; `indexing`: vectors are still being built (results may be missing). */
+  status: AssetSemanticGroupStatusSchema,
+});
+export type AssetSemanticGroup = z.infer<typeof AssetSemanticGroupSchema>;
+
 /** A listed asset; with `q`, why it matched (QC-142). */
 export const AssetListItemSchema = AssetRecordSchema.extend({
   /** With `q`: the fields that matched, best first (at most 4). */
@@ -193,7 +211,7 @@ export const ListAssetsResponseSchema = z.object({
   offset: z.number().int(),
   /** With `q` (QC-142): how far indexing is, so the app can say results may be incomplete. */
   index: AssetSearchIndexStatusSchema.optional(),
-  /** Reserved for QC-143 「語意相近」: always null for now. */
+  /** With `q`: 「語意相近」 (QC-143), assets not already in `items`' matches. */
   semantic: AssetSemanticGroupSchema.nullable().optional(),
 });
 export type ListAssetsResponse = z.infer<typeof ListAssetsResponseSchema>;
@@ -373,3 +391,31 @@ export type BatchAssetsRequest = z.input<typeof BatchAssetsRequestSchema>;
 /** All or nothing: either every asset was changed or none was. */
 export const BatchAssetsResponseSchema = z.object({ items: z.array(AssetRecordSchema) });
 export type BatchAssetsResponse = z.infer<typeof BatchAssetsResponseSchema>;
+
+/**
+ * `GET /api/v1/assets/:id/similar` (QC-143 找相似): images and videos whose
+ * pictures are closest to this asset's, best first. The same filters as the
+ * list (kind, AI, time, use; 回收站 never); the asset itself is left out.
+ */
+export const SimilarAssetsQuerySchema = ListAssetsQuerySchema.pick({
+  kind: true,
+  tag: true,
+  project_id: true,
+  ai_generated: true,
+  referenced: true,
+  created_from: true,
+  created_to: true,
+  taken_from: true,
+  taken_to: true,
+}).extend({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type SimilarAssetsQuery = Partial<z.output<typeof SimilarAssetsQuerySchema>>;
+
+export const SimilarAssetsResponseSchema = z.object({
+  asset_id: IdSchema,
+  items: z.array(AssetSemanticItemSchema),
+  /** `unavailable`: no model; `indexing`: this asset or others have no vectors yet. */
+  status: AssetSemanticGroupStatusSchema,
+});
+export type SimilarAssetsResponse = z.infer<typeof SimilarAssetsResponseSchema>;
