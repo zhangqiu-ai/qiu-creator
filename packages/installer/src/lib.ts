@@ -152,6 +152,8 @@ export const SERVER_REQUIRED_FILES = [
   // QC-094: the agent CLI and its launcher.
   'creatorhub.mjs',
   CLI_LAUNCHER,
+  // QC-142: on-device text recognition; the service runs without it, silently skipping image text.
+  'bin/qc-ocr',
 ];
 
 /**
