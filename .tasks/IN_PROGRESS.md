@@ -1,3 +1,11 @@
+## QC-144: Prompt 頁編輯內容較多時被遮擋且無法捲動
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+使用者 2026-11-29 回報（截圖 images/63.webp）：「新建 Prompt 頁面有 BUG，當內容比較多的時候被遮擋了，並且還無法滾動。」Prompt 頁右側編輯區，「內容」欄位文字超過視窗高度時下半部被切掉，整個編輯區與欄位都無法捲動。排在 QC-140 之後（同一會話、相鄰區域）。
+
+**Started:** 2026-11-29
+
 ## QC-142: 素材庫搜尋升級（一）：中繼資料、全文索引、圖中文字
 
 **Priority:** P1 | **Assignee:** qc-backend ＋ qc-frontend（介面依 QC-142/143 共用原型 PT-20261129-005） | **Tags:** M3, backend, frontend
