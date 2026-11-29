@@ -190,7 +190,7 @@ export const READ_TOOLS: readonly McpToolDef[] = [
       'GET /api/v1/works/:id/variants/:platform/revisions',
       'GET /api/v1/works/:id/variants/:platform/revisions/:revision',
     ],
-    description: `How a work publishes on 小紅書 (xiaohongshu), 公眾號 (wechat_mp), 抖音 (douyin) and 視頻號 (wechat_channels). Title, cover, images and tags follow the work unless overridden (*_source: work or override); the body is always derived from the work (plain text, or Markdown for 公眾號) and is never truncated: warnings say where the platform would cut (body_too_long cut_at, source_offset). revision is the base_revision for variant_update (0 before the first override). Without platform, all four. With platform and history=true, the override history; with revision, one past revision. ${USER_DATA_NOTE}`,
+    description: `How a work publishes on 小紅書 (xiaohongshu), 公眾號 (wechat_mp), 抖音 (douyin) and 視頻號 (wechat_channels). Title, cover, images and tags follow the work unless overridden (*_source: work or override); the body is always derived from the work (plain text, or Markdown for 公眾號) and is never truncated: warnings say where the platform would cut (body_too_long cut_at, source_offset). revision is the base_revision for variant_update (0 before the first override). For 公眾號, layout_theme_effective is the layout theme the article renders with (layout_theme is its own, or null when it follows the user's last pick; layout_theme_source says which). Without platform, all four. With platform and history=true, the override history; with revision, one past revision. ${USER_DATA_NOTE}`,
     inputSchema: {
       id: id('work'),
       platform: PlatformSchema.optional(),

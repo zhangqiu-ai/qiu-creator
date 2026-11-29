@@ -388,7 +388,7 @@ export const WRITE_TOOLS: readonly McpToolDef[] = [
       'PATCH /api/v1/works/:id/variants/:platform',
       'DELETE /api/v1/works/:id/variants/:platform',
     ],
-    description: `Override how one platform shows a work: title, cover ({asset_id} or a video {time_seconds}), images (ids to show, in order; work images left out are hidden) and tags. null follows the work again; reset_all=true clears every override. The body cannot be set: it always follows the work (only body: null, to drop an old separate body). base_revision is the platform's revision from variant_get (0 before the first override); a stale one returns 409. ${SCRIPT_NOTE} ${USER_DATA_NOTE}`,
+    description: `Override how one platform shows a work: title, cover ({asset_id} or a video {time_seconds}), images (ids to show, in order; work images left out are hidden) and tags; for 公眾號 (wechat_mp) only, layout_theme (sujian 素箋, qingdan 清單, liubai 留白 or moxian 墨線; null follows the theme the user last picked; other platforms get 400). null follows the work again; reset_all=true clears every override. The body cannot be set: it always follows the work (only body: null, to drop an old separate body). base_revision is the platform's revision from variant_get (0 before the first override); a stale one returns 409. ${SCRIPT_NOTE} ${USER_DATA_NOTE}`,
     inputSchema: {
       id: id('work'),
       platform: PlatformSchema,
@@ -397,6 +397,7 @@ export const WRITE_TOOLS: readonly McpToolDef[] = [
       cover: PatchVariantOverridesRequestSchema.shape.cover,
       images: PatchVariantOverridesRequestSchema.shape.images,
       tags: PatchVariantOverridesRequestSchema.shape.tags,
+      layout_theme: PatchVariantOverridesRequestSchema.shape.layout_theme,
       body: z.null().optional().describe('null drops an old separate body; nothing else'),
       reset_all: z.boolean().default(false),
     },
