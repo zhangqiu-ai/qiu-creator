@@ -26,6 +26,8 @@ export interface ModelStoreOptions {
   factory: EmbedderFactory | null;
   /** Injected in tests; the global fetch otherwise. */
   fetch?: typeof fetch;
+  /** Pauses before retrying a dropped download (default 2 s, 10 s, 30 s). */
+  retryDelaysMs?: number[];
 }
 
 type State = SemanticModelStatus['state'];
@@ -45,6 +47,7 @@ export class SemanticModelStore {
   private readonly manifest: SemanticModelManifest;
   private readonly factory: EmbedderFactory | null;
   private readonly fetchImpl: typeof fetch;
+  private readonly retryDelaysMs: number[];
   private readonly dir: string;
   private state: State = 'not_downloaded';
   private error: SemanticModelStatus['error'] = null;
@@ -63,6 +66,7 @@ export class SemanticModelStore {
     this.manifest = options.manifest;
     this.factory = options.factory;
     this.fetchImpl = options.fetch ?? fetch;
+    this.retryDelaysMs = options.retryDelaysMs ?? [2000, 10_000, 30_000];
     this.dir = path.join(home, 'models', this.manifest.id);
     this.state = this.isVerified() ? 'ready' : this.bytesDone() > 0 ? 'paused' : 'not_downloaded';
   }
@@ -113,7 +117,7 @@ export class SemanticModelStore {
     this.setState('downloading');
     this.abort = new AbortController();
     const signal = this.abort.signal;
-    this.running = this.fetchAll(signal)
+    this.running = this.fetchWithRetries(signal)
       .catch((err: unknown) => {
         if (signal.aborted) return;
         if (err instanceof ChecksumError) this.fail('checksum_mismatch', err.message);
@@ -183,6 +187,32 @@ export class SemanticModelStore {
   }
 
   // ---- Download -------------------------------------------------------------------
+
+  /**
+   * A dropped connection is common on a 400 MB download (seen on the real
+   * model, 2026-11-29): try again from what is on disk, a few times with a
+   * growing pause, before reporting `download_failed`. A wrong checksum or
+   * the user's pause is not retried.
+   */
+  private async fetchWithRetries(signal: AbortSignal): Promise<void> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await this.fetchAll(signal);
+        return;
+      } catch (err) {
+        if (
+          signal.aborted ||
+          err instanceof ChecksumError ||
+          attempt >= this.retryDelaysMs.length
+        ) {
+          throw err;
+        }
+        await new Promise((resolve) => setTimeout(resolve, this.retryDelaysMs[attempt]));
+        // Paused while waiting: stop here (the check reads the signal again after the await).
+        if (isAborted(signal)) throw err;
+      }
+    }
+  }
 
   private async fetchAll(signal: AbortSignal): Promise<void> {
     fs.mkdirSync(this.dir, { recursive: true });
@@ -322,4 +352,9 @@ async function sha256Of(file: string): Promise<string> {
   const hash = createHash('sha256');
   await pipeline(fs.createReadStream(file), hash);
   return hash.digest('hex');
+}
+
+/** Read at call time (a direct check right after an await is narrowed away by the linter). */
+function isAborted(signal: AbortSignal): boolean {
+  return signal.aborted;
 }

@@ -307,10 +307,12 @@ QC-136 的大小與授權注意：
 | jina-clip-v2 | CC-BY-NC-4.0（不可商用） | 圖文合一 | 874 MB | 模型卡沒有中文數字 | 不採用：授權和大小 |
 
 - **推論：** 兩個中文候選的訓練資料都以簡體為主，所以查詢先轉成簡體（`foldForSearch`）。
-- **NOT_VERIFIED：** 中文準確度、CPU 速度。三個候選都沒有公開 Apple Silicon 的 CPU 延遲。上線前應該用使用者自己的少量照片，拿 SigLIP 2 和 Chinese-CLIP B/16 對照，各用簡中、繁中、英文查詢；這需要下載真模型，要先徵得使用者同意。
-- **推論執行環境：onnxruntime-node 1.31.1（MIT）**，未安裝，等總監決定。
-  - 套件解開約 307.6 MB，因為含各平台的二進位檔；其中 darwin-arm64 的 `libonnxruntime` 約 45 MB。postinstall 只為 Linux CUDA 下載檔案，macOS 不會。
-  - 這次開發不准下載大型檔案，所以沒有裝；程式在執行時才用名稱載入它（見架構文件）。
-  - 打包時要把它加進 `scripts/build.ts` 的 `EXTERNAL_PACKAGES`，只複製 darwin-arm64 的二進位檔。
+- **實測（2026-11-29，使用者同意下載，只測 SigLIP 2）：** 29 張測試圖，top-3 簡中、繁中都是 100%，英文 94%；圖片約 45–50 ms 一張、文字約 12–14 ms（Apple Silicon，CPU）。見 [實測記錄](evidence/qc143-real-model-eval.md)。結果足夠，沒有換模型。Chinese-CLIP 不在這次同意範圍內，沒有比較；在真實照片上的表現仍是 NOT_VERIFIED。
+- **推論執行環境：onnxruntime-node 1.31.1（MIT）**，2026-11-29 使用者同意後安裝（經總監）。
+  - npm 套件解開約 293–308 MB，因為含各平台的二進位檔；macOS 用的 darwin-arm64 是 `onnxruntime_binding.node` 加 `libonnxruntime.1.dylib`。
+  - postinstall 只為 Linux CUDA 下載檔案，macOS 不需要；pnpm 12 的 `allowBuilds` 預設也不執行它，沒有加進白名單。
+  - 它的 `dependencies`（adm-zip、global-agent、onnxruntime-common）中，只有 onnxruntime-common 在執行時會用到；建置時會照依賴閉包一起複製，都很小。
+  - **打包**（`scripts/build.ts`）：加進 `EXTERNAL_PACKAGES`，`pruneOnnxRuntime()` 只保留 `bin/napi-v6/darwin/arm64` 的 binding 和它連結的 `libonnxruntime.1.dylib`（帶版本號的 `libonnxruntime.1.31.1.dylib` 是重複的一份），約 45 MB。`build-artifact.test.ts` 會確認只剩這兩個檔，並且能用服務自帶的 Node 載入。
+  - 程式仍在執行時用名稱載入它（`onnx-embedder.ts`），所以將來的建置即使不帶它，其他功能也照常運作（`runtime_available: false`）。
   - 替代方案：`@huggingface/transformers`，內含 runtime，但固定綁 1.30.0；Core ML 轉檔加 Swift helper，比照 qc-ocr，原生速度較快，但要自己轉模型、維護也較多。
 - **向量存放：** 不用 sqlite-vec（0.1.9，MIT 或 Apache-2.0，darwin-arm64 版約 160 KB）。向量以 BLOB 存在同一個 SQLite，查詢時在記憶體裡做全量比對，5,000 個素材 p95 15 ms。sqlite-vec 要透過 `loadExtension` 載入原生擴充，而且還是 0.1.x；素材到 10 萬級時再評估。

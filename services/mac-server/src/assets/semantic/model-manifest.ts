@@ -22,7 +22,7 @@ export const SIGLIP2_MANIFEST: SemanticModelManifest = {
   baseUrl: SOURCE,
   license: 'Apache-2.0',
   licenseUrl: 'https://huggingface.co/google/siglip2-base-patch16-256',
-  // NOT_VERIFIED until the files are run: the base config's default width.
+  // Measured 2026-11-29 (docs/evidence/qc143-real-model-eval.md).
   dim: 768,
   runtime: 'onnx-siglip',
   files: [
@@ -42,8 +42,11 @@ export const SIGLIP2_MANIFEST: SemanticModelManifest = {
       sha256: 'cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322',
     },
   ],
-  // NOT_VERIFIED: SigLIP text–image cosines are small; tune on real photos.
-  textThreshold: 0.05,
+  // From the real-model check (docs/evidence/qc143-real-model-eval.md): correct
+  // matches scored 0.09–0.15 (p50 0.126), the best wrong one per query 0.04–0.11
+  // (p50 0.073). Keep ≥ 0.08 and within 0.04 of the query's best.
+  textThreshold: 0.08,
+  textMargin: 0.04,
 };
 
 export function defaultSemanticManifest(

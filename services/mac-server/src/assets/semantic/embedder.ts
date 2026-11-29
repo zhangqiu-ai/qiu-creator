@@ -34,6 +34,11 @@ export interface SemanticModelManifest {
   files: { name: string; bytes: number; sha256: string }[];
   /** Text queries below this cosine are not 「語意相近」 (model-specific). */
   textThreshold: number;
+  /**
+   * Also drop results more than this below the best one for the query
+   * (a weak query should not fill the group with noise). Absent: no cut.
+   */
+  textMargin?: number;
 }
 
 /** L2-normalize in place and return the same array. */
