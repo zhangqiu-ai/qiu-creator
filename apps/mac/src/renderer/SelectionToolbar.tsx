@@ -1,4 +1,4 @@
-import { Dialog, DialogContent } from '@ui-sdk/react/dialog';
+import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
 import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
 import type { Prompt, RewriteMode } from '@qiu-creator/contracts';
 import type {
@@ -15,6 +15,7 @@ import {
   useId,
   type CSSProperties,
   type KeyboardEvent,
+  type ReactNode,
   type RefObject,
 } from 'react';
 import { t } from './i18n.js';
@@ -36,25 +37,16 @@ type Button =
   | { id: 'polish' | 'expand' | 'shorten'; label: MessageKey; icon: IconName }
   | { id: 'tone' | 'prompt' | 'image'; label: MessageKey; icon: IconName };
 
+const TONE: Button = { id: 'tone', label: 'ai.presetTone', icon: 'tone' };
 const REWRITE: readonly Button[] = [
   { id: 'polish', label: 'ai.presetPolish', icon: 'spark' },
   { id: 'expand', label: 'ai.presetExpand', icon: 'expandText' },
   { id: 'shorten', label: 'ai.presetShorten', icon: 'shortenText' },
-  { id: 'tone', label: 'ai.presetTone', icon: 'tone' },
 ];
 const IMAGE: Button = { id: 'image', label: 'ai.actImage', icon: 'image' };
 /** 「更多」 became 「Prompt」 (QC-075): it is mostly a prompt picker now (⌘K). */
 const PROMPT: Button = { id: 'prompt', label: 'ai.promptButton', icon: 'prompt' };
 
-/** Room the toolbar with the prompt picker open needs above the selection (px). */
-const PICKER_ROOM = 440;
-
-/**
- * Where the toolbar stands for a selection's box. Source mode: upright inside
- * the text area's left padding, beside the line. Visual mode: above the
- * selection when there is room (with the prompt picker open, it needs much
- * more, since the picker opens inside the toolbar), else below it.
- */
 /** A selection's box on screen. */
 interface Box {
   top: number;
@@ -63,9 +55,15 @@ interface Box {
   height: number;
 }
 
-function placeFor(rect: Box, mode: EditorMode, picker: boolean): Place {
+/**
+ * Where the toolbar stands for a selection's box. Source mode: upright inside
+ * the text area's left padding, beside the line. Visual mode: above the
+ * selection when there is room, else below it. What opens from it (語氣,
+ * Prompt) is a popover of its own, so it never moves the toolbar (QC-140).
+ */
+function placeFor(rect: Box, mode: EditorMode): Place {
   if (mode === 'source') return { left: rect.left + 2, top: rect.top - 4, side: 'left' };
-  const above = rect.top > (picker ? PICKER_ROOM : 72);
+  const above = rect.top > 72;
   return {
     left: rect.left + rect.width / 2,
     top: above ? rect.top - 8 : rect.top + rect.height + 8,
@@ -137,10 +135,6 @@ export function SelectionToolbar({
   const hintId = useId();
   const openRef = useRef(open);
   openRef.current = open;
-  const pickerOpen = useRef(false);
-  /** The selection's box when the toolbar was last placed. */
-  const selRect = useRef<Box | null>(null);
-  pickerOpen.current = extra === 'prompt';
 
   const hide = useCallback(() => {
     if (timer.current !== null) clearTimeout(timer.current);
@@ -168,8 +162,7 @@ export function SelectionToolbar({
     if (used.current === key) return null;
     used.current = null;
     range.current = r;
-    selRect.current = rect;
-    return placeFor(rect, mode, pickerOpen.current);
+    return placeFor(rect, mode);
   }, [editor, mode]);
 
   const show = useCallback((): Place | null => {
@@ -248,14 +241,6 @@ export function SelectionToolbar({
     };
   }, [active, disabled, scroller, show, hide, measure]);
 
-  // Opening or closing the picker changes the room the toolbar needs: place it again
-  // for the selection it was shown for (focus may be in the picker by now).
-  useEffect(() => {
-    const rect = selRect.current;
-    if (!openRef.current || rect === null) return;
-    setPlace(placeFor(rect, mode, extra === 'prompt'));
-  }, [extra, mode]);
-
   // It follows the text while the document scrolls or the window resizes.
   useEffect(() => {
     if (!open) return;
@@ -324,13 +309,9 @@ export function SelectionToolbar({
     if (r !== null) onAction(action, r);
   };
 
+  /** The buttons that act at once; 語氣 and Prompt are popover triggers. */
   const pick = (b: Button) => {
-    if (b.id === 'tone' || b.id === 'prompt') {
-      const id = b.id;
-      setExtra((cur) => (cur === id ? null : id));
-      setText('');
-      return;
-    }
+    if (b.id === 'tone' || b.id === 'prompt') return;
     if (b.id === 'image') run({ kind: 'image' });
     else run({ kind: 'rewrite', mode: b.id });
   };
@@ -350,20 +331,12 @@ export function SelectionToolbar({
   };
   const onBarKey = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.nativeEvent.isComposing || composing) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      if (
-        extra !== null &&
-        e.target instanceof HTMLElement &&
-        e.target.closest('.ftb__more, .qpop') !== null
-      ) {
-        setExtra(null);
-        return;
-      }
-      backToText();
-      return;
-    }
+    if (e.key !== 'Escape') return;
+    // Inside a popover (語氣, Prompt, 語言, 模型) Esc closes that, not the toolbar.
+    if (e.target instanceof HTMLElement && e.target.closest('.qpop') !== null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    backToText();
   };
 
   const button = (b: Button) => {
@@ -372,8 +345,6 @@ export function SelectionToolbar({
       <ToolbarButton
         key={b.id}
         className="ftb__btn"
-        aria-expanded={b.id === 'tone' || b.id === 'prompt' ? extra === b.id : undefined}
-        aria-haspopup={b.id === 'prompt' ? 'dialog' : undefined}
         aria-keyshortcuts={b.id === 'prompt' ? 'Meta+K' : undefined}
         disabled={imageOff}
         aria-label={t(b.label)}
@@ -393,6 +364,103 @@ export function SelectionToolbar({
       </ToolbarButton>
     );
   };
+
+  const toneForm = () => (
+    <form
+      className="ftb__more"
+      onSubmit={(e) => {
+        e.preventDefault();
+        sendExtra();
+      }}
+    >
+      <input
+        type="text"
+        className="ftb__input"
+        aria-label={t('ai.presetTone')}
+        placeholder={t('ai.tonePlaceholderShort')}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+        }}
+        onCompositionStart={() => {
+          setComposing(true);
+        }}
+        onCompositionEnd={() => {
+          setComposing(false);
+        }}
+      />
+      <button type="submit" className="btn btn--primary btn--small" disabled={text.trim() === ''}>
+        {t('ai.send')}
+      </button>
+    </form>
+  );
+  const picker = () => (
+    <PromptPicker
+      scene="selection"
+      onApply={(prompt) => {
+        run({ kind: 'prompt', prompt });
+      }}
+      onSend={(instruction) => {
+        run({ kind: 'rewrite', mode: 'custom', instruction });
+      }}
+      onManage={() => {
+        hide();
+        onManagePrompts();
+      }}
+      onSaved={(name) => {
+        onNotice(t('ai.promptSaved', { name }));
+      }}
+      onClose={() => {
+        setExtra(null);
+        requestAnimationFrame(() => {
+          bar.current?.querySelector<HTMLButtonElement>('[aria-keyshortcuts="Meta+K"]')?.focus();
+        });
+      }}
+    />
+  );
+  /** A popover opens away from the selected text; it flips when there is no room. */
+  const popSide =
+    place?.side === 'left' ? 'right' : place?.side === 'above' ? 'top' : ('bottom' as const);
+  const popover = (
+    id: 'tone' | 'prompt',
+    trigger: Button,
+    label: string,
+    className: string,
+    children: () => ReactNode,
+  ) => (
+    <Popover
+      open={extra === id}
+      modal={false}
+      onOpenChange={(next) => {
+        setExtra((cur) => (next ? id : cur === id ? null : cur));
+        if (next) setText('');
+      }}
+    >
+      <PopoverTrigger render={button(trigger)} />
+      {extra === id && (
+        <PopoverContent
+          side={popSide}
+          align="start"
+          sideOffset={8}
+          collisionPadding={8}
+          initialFocus="input"
+          finalFocus="trigger"
+          aria-label={label}
+          render={
+            <Animated
+              preset={{
+                kind: 'popover',
+                origin: popSide === 'top' ? 'bottom left' : 'top left',
+              }}
+              className={className}
+            />
+          }
+        >
+          {children()}
+        </PopoverContent>
+      )}
+    </Popover>
+  );
 
   const anchor: CSSProperties | undefined =
     place === null
@@ -441,10 +509,11 @@ export function SelectionToolbar({
             </span>
             <div className="ftb__row">
               {REWRITE.map(button)}
+              {popover('tone', TONE, t('ai.presetTone'), 'qpop ftb__tone', toneForm)}
               <span className="ftb__sep" aria-hidden="true" />
               {button(IMAGE)}
               <span className="ftb__sep" aria-hidden="true" />
-              {button(PROMPT)}
+              {popover('prompt', PROMPT, t('ai.promptButton'), 'qpop ftb__picker', picker)}
               {!upright && (
                 <>
                   <span className="ftb__sep" aria-hidden="true" />
@@ -457,84 +526,6 @@ export function SelectionToolbar({
                 </>
               )}
             </div>
-            {extra === 'prompt' && (
-              // Inside the bar, beside the text (inline, not modal); UI SDK names it (QC-124).
-              <Dialog
-                open
-                modal={false}
-                onOpenChange={(open) => {
-                  if (!open) setExtra(null);
-                }}
-              >
-                <DialogContent
-                  inline
-                  className="ftb__picker qpop"
-                  aria-label={t('ai.promptButton')}
-                  initialFocus="input"
-                  finalFocus="none"
-                >
-                  <PromptPicker
-                    scene="selection"
-                    onApply={(prompt) => {
-                      run({ kind: 'prompt', prompt });
-                    }}
-                    onSend={(instruction) => {
-                      run({ kind: 'rewrite', mode: 'custom', instruction });
-                    }}
-                    onManage={() => {
-                      hide();
-                      onManagePrompts();
-                    }}
-                    onSaved={(name) => {
-                      onNotice(t('ai.promptSaved', { name }));
-                    }}
-                    onClose={() => {
-                      setExtra(null);
-                      requestAnimationFrame(() => {
-                        bar.current
-                          ?.querySelector<HTMLButtonElement>('[aria-keyshortcuts="Meta+K"]')
-                          ?.focus();
-                      });
-                    }}
-                  />
-                </DialogContent>
-              </Dialog>
-            )}
-            {extra === 'tone' && (
-              <form
-                className="ftb__more"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  sendExtra();
-                }}
-              >
-                <input
-                  // The field takes focus when it opens: it is what the button asked for.
-                  autoFocus
-                  type="text"
-                  className="ftb__input"
-                  aria-label={t('ai.presetTone')}
-                  placeholder={t('ai.tonePlaceholderShort')}
-                  value={text}
-                  onChange={(e) => {
-                    setText(e.target.value);
-                  }}
-                  onCompositionStart={() => {
-                    setComposing(true);
-                  }}
-                  onCompositionEnd={() => {
-                    setComposing(false);
-                  }}
-                />
-                <button
-                  type="submit"
-                  className="btn btn--primary btn--small"
-                  disabled={text.trim() === ''}
-                >
-                  {t('ai.send')}
-                </button>
-              </form>
-            )}
           </Toolbar>
         </div>
       )}

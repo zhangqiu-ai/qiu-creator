@@ -12,6 +12,7 @@ import {
   writeLastCategory,
   type SettingsCategory,
 } from './SettingsNav.js';
+import { focusHeading } from './page-focus.js';
 import { AgentsSettings } from './AgentsSettings.js';
 import { PublishSettings } from './draft/PublishSettings.js';
 import { BackupSection } from './BackupSection.js';
@@ -156,7 +157,8 @@ export function SettingsPage({
   useEffect(() => {
     if (!focusOnShow.current) return;
     focusOnShow.current = false;
-    document.getElementById(CATEGORY_HEADING[cat])?.focus();
+    const heading = document.getElementById(CATEGORY_HEADING[cat]);
+    if (heading !== null) focusHeading(heading);
   }, [cat]);
 
   // AI 服務 state lives here, so the category dot shows even on other pages.

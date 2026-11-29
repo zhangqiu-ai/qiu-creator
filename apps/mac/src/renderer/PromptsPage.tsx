@@ -21,12 +21,12 @@ import {
   type RefObject,
 } from 'react';
 import { languageName, modelShort } from './AiChoices.js';
-import { currentModel, useAiLibrary } from './ai-library.js';
+import { currentModel, localizedPrompt, useAiLibrary } from './ai-library.js';
 import { AiProviders, JobWatch, messageOf, type AiBlock } from './ai-session.js';
 import { anchorOf, ContextMenu, type MenuAnchor, type MenuEntry } from './ContextMenu.js';
 import { Dialog } from './Dialog.js';
 import { useChangeEvents } from './events.js';
-import { formatWhen, t } from './i18n.js';
+import { currentLocale, formatWhen, t } from './i18n.js';
 import { Icon } from './Icon.js';
 import { sortTransition } from './dnd-motion.js';
 import {
@@ -190,6 +190,24 @@ export function PromptsPage({
     [open],
   );
 
+  // The open prompt follows changes made elsewhere (QC-140): taken over when there
+  // is nothing unsaved, offered as a conflict when there is, left when deleted.
+  const seen = useRef<Prompt | null>(null);
+  useEffect(() => {
+    if (saving || state.prompts === null || selection?.kind !== 'prompt') return;
+    const before = seen.current;
+    if (base === null) {
+      // A new one the list does not have yet is waited for.
+      if (before?.id === selection.id) openFirst(state.prompts);
+      return;
+    }
+    seen.current = base;
+    if (before === null || before.id !== base.id) return;
+    if (before.revision === base.revision && before.name === base.name) return;
+    if (base.builtin || sameDraft(draft, draftOf(before))) setDraft(draftOf(base));
+    else if (draftChanged(draft, base)) setConflict(base);
+  }, [base, draft, openFirst, saving, selection, state.prompts]);
+
   // The page opens on a prompt, unless a new one was already started.
   useEffect(() => {
     if (started.current || state.prompts === null) return;
@@ -228,6 +246,8 @@ export function PromptsPage({
                 base_revision: against.revision,
               });
         if (against !== null) await library.loadPrompts();
+        // Our own save is not a change from elsewhere.
+        seen.current = saved;
         // Anything typed while the save was in flight stays; it is saved next.
         setDraft((current) => (sameDraft(current, sent) ? draftOf(saved) : current));
         setSelection({ kind: 'prompt', id: saved.id });
@@ -307,7 +327,9 @@ export function PromptsPage({
     try {
       await client.ai.prompts.remove(prompt.id);
       await library.loadPrompts();
-      const list = (await client.ai.prompts.list()).items;
+      const list = (await client.ai.prompts.list()).items.map((p) =>
+        localizedPrompt(p, currentLocale()),
+      );
       const pick = next === null ? null : (list.find((p) => p.id === next) ?? null);
       if (pick === null) openFirst(list);
       else open(pick);
@@ -488,6 +510,7 @@ export function PromptsPage({
         content: next.content,
         scene: next.scene,
       });
+      seen.current = saved;
       await library.loadPrompts();
       setDraft(draftOf(saved));
     } catch (err) {

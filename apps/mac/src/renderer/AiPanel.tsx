@@ -211,10 +211,21 @@ function RewriteTab({
 }: AiPanelProps) {
   const s = useStore(rewrite);
   const { state: choices } = useAiLibrary();
-  const [pick, setPick] = useState<Pick>({ kind: 'preset', mode: 'polish' });
+  const [chosen, setPick] = useState<Pick>({ kind: 'preset', mode: 'polish' });
+  // Custom rewrite prompts, in library order, next to the four built-in ways.
+  const custom = (choices.prompts ?? []).filter(
+    (p) => !p.builtin && (p.scene === 'selection' || p.scene === 'full'),
+  );
+  // A chosen prompt that has since been deleted leaves the first way chosen.
+  const pick: Pick =
+    chosen?.kind === 'prompt' && !custom.some((p) => p.id === chosen.prompt.id)
+      ? { kind: 'preset', mode: 'polish' }
+      : chosen;
+  // A 全文 prompt rewrites the whole article, whatever is selected (QC-140).
+  const wholeText =
+    pick?.kind === 'prompt' && custom.find((p) => p.id === pick.prompt.id)?.scene === 'full';
+  const range = wholeText ? null : selection.range;
   const preset = pick?.kind === 'preset' ? pick.mode : null;
-  // Custom prompts for selected text, in library order, next to the four built-in ways.
-  const custom = (choices.prompts ?? []).filter((p) => !p.builtin && p.scene === 'selection');
   const [prompt, setPrompt] = useState('');
   const [composing, setComposing] = useState(false);
   const extra = prompt.trim();
@@ -234,7 +245,7 @@ function RewriteTab({
         promptId: pick.prompt.id,
         ...(extra === '' ? {} : { instruction: extra }),
         model,
-        range: selection.range,
+        range,
       });
       return;
     }
@@ -302,7 +313,9 @@ function RewriteTab({
       </div>
       <div className="ai__sel">
         <Icon name="lines" size={13} />
-        {t('ai.selection', { label: selection.label, count: selection.words })}
+        {wholeText
+          ? t('ai.panelFullTarget')
+          : t('ai.selection', { label: selection.label, count: selection.words })}
       </div>
       <div className="ai__compose">
         <div className="ai__presets-head">
@@ -321,8 +334,8 @@ function RewriteTab({
               className="ai__preset"
               aria-pressed={preset === p.mode}
               onClick={() => {
-                setPick((cur) =>
-                  cur?.kind === 'preset' && cur.mode === p.mode
+                setPick(
+                  pick?.kind === 'preset' && pick.mode === p.mode
                     ? null
                     : { kind: 'preset', mode: p.mode },
                 );
@@ -339,14 +352,15 @@ function RewriteTab({
               aria-pressed={pick?.kind === 'prompt' && pick.prompt.id === p.id}
               title={p.content}
               onClick={() => {
-                setPick((cur) =>
-                  cur?.kind === 'prompt' && cur.prompt.id === p.id
+                setPick(
+                  pick?.kind === 'prompt' && pick.prompt.id === p.id
                     ? null
                     : { kind: 'prompt', prompt: p },
                 );
               }}
             >
               {p.name}
+              {p.scene === 'full' && <span className="ai__preset-scene">{t('ai.sceneFull')}</span>}
             </button>
           ))}
         </div>
@@ -535,7 +549,7 @@ function RewriteTab({
             onClick={send}
           >
             <Icon name="spark" />
-            {selection.range === null ? t('ai.rewriteAll') : t('ai.rewriteSelection')}
+            {range === null ? t('ai.rewriteAll') : t('ai.rewriteSelection')}
           </button>
         </div>
       )}
