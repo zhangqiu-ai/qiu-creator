@@ -3784,6 +3784,253 @@
       "approvedBy": "user",
       "approvedAt": "2026-11-27",
       "approval": "方案 A 分段標題；十一個問題全部照推薦（「A 分段標題」「全部照推薦」）"
+    },
+    {
+      "id": "PT-20261129-001",
+      "title": "公眾號排版主題與一鍵複製到後台（併入 QC-086）",
+      "date": "2026-11-29",
+      "status": "pending",
+      "model": "claude-opus-5-5",
+      "session": "qc-prototype",
+      "requestedBy": "使用者 via 開發總監",
+      "userRequest": "使用者 2026-11-29 看了 isjiamu/gzh-design-skill 的拆解後要求「開任務出原型」：公眾號預覽要等於貼進後台的實際結果，有排版主題，能一鍵複製到公眾號後台。",
+      "tasks": ["QC-136"],
+      "relatedTasks": [
+        "QC-086（併入）",
+        "QC-123（AI 直接寫入正文；本條 AI 加工不改原稿）",
+        "QC-124（UI SDK：主題選單、彈出層實作時沿用）"
+      ],
+      "canvas": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1",
+      "canvasVersion": "43（1795936433-e884）",
+      "screenshots": "docs/evidence/qc136-prototype/",
+      "boards": [
+        {
+          "file": "GzhPreview.dc.html",
+          "title": "v16 · 公眾號排版：主題與預覽",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-GzhPreview",
+          "states": [
+            "編輯頁右側邊欄 › 預覽 › 公眾號 › 正文；正文畫面上方新增「排版」列：主題選擇鈕（色票＋名稱）與「複製到公眾號」",
+            "主題選單打開：依用途分組（日常／教程／隨筆），每項有色票、說明、適合文章；預設「素箋」",
+            "手機預覽直接顯示套用主題後的正文，標「預覽＝貼進後台的樣子」"
+          ]
+        },
+        {
+          "file": "GzhThemes.dc.html",
+          "title": "v16 · 四套排版主題（同一篇文章）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-GzhThemes",
+          "states": [
+            "素箋（預設，克制編輯）",
+            "清單（教程，資訊密度高）",
+            "留白（隨筆，字大段距大）",
+            "墨線（評論，宋體標題）",
+            "每套涵蓋標題、作者列、章節編號、段落、加粗、高亮、下劃線、引用、清單、表格、圖片與圖說、程式碼區塊、行內程式碼、分隔線、文末署名"
+          ]
+        },
+        {
+          "file": "GzhRich.dc.html",
+          "title": "v16 · 程式碼、公式、圖表（QC-086）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-GzhRich",
+          "states": [
+            "App 內預覽：程式碼高亮、LaTeX 公式、Mermaid 圖表直接畫出",
+            "貼上後（圖片未補）：公式與圖表成為編號佔位",
+            "處理對照表：程式碼與行內程式碼直接貼上；公式與圖表轉成 PNG 列入待上傳清單"
+          ]
+        },
+        {
+          "file": "GzhCopy.dc.html",
+          "title": "v16 · 複製到公眾號：首次說明、成功、失敗",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-GzhCopy",
+          "states": [
+            "第一次使用：按鈕旁說明框，三步驟怎麼貼、圖片怎麼補，「下次不再顯示」",
+            "成功：按鈕原位變「已複製」2 秒，不跳 toast；下方「待上傳圖片」清單（逐張「複製圖 n」、全部匯出…）",
+            "失敗：原位紅框說原因，「再試一次」與「另存成 HTML 檔…」"
+          ]
+        },
+        {
+          "file": "GzhImages.dc.html",
+          "title": "v16 · 圖片：本機檔案怎麼進後台",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-GzhImages",
+          "states": [
+            "四步流程：複製 → 後台貼上 → 逐張補圖 → 佔位被取代",
+            "佔位框長相（純色淺底＋虛線框）",
+            "方案 A／B／C／D 對照與判斷，推薦 A"
+          ]
+        },
+        {
+          "file": "GzhAi.dc.html",
+          "title": "v16 · AI 加工（選用，預設關）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-GzhAi",
+          "states": [
+            "AI 加工面板：關鍵詞下劃線、章節英文標籤、引言卡三個開關，「產生」與「還原為未加工」",
+            "關閉（預設）與開啟後的對照",
+            "第一次使用：說明內容會送到雲端模型",
+            "標「建議第二批再做」"
+          ]
+        },
+        {
+          "file": "GzhStates.dc.html",
+          "title": "v16 · 狀態：空、長、只有圖、外部、離線、失敗",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-GzhStates",
+          "states": [
+            "空正文：複製停用並說明",
+            "超長正文：只提示不截斷",
+            "只有圖片：提示改用全部匯出",
+            "外部掛載：圖片檔遺失標示，原檔不動",
+            "網路離線不影響複製；本機服務未回應時停用",
+            "複製失敗"
+          ]
+        }
+      ],
+      "decisions": [
+        "位置：公眾號「正文」畫面上方加一列「排版」：左邊主題選擇鈕，右邊「複製到公眾號」（主要按鈕）；發布編輯、刷到時兩個畫面不顯示這列。快捷鍵 ⌘⇧C（預覽聚焦時）。",
+        "主題：起步 4 套，依用途分組——素箋（日常，預設）、清單（教程）、留白（隨筆）、墨線（隨筆／評論）。主題是一整套閱讀元件，不只換色；顏色全取自 packages/design-tokens 既有色。每件作品記住自己的主題，新作品沿用上次選的。",
+        "預覽＝貼上結果：預覽直接渲染將寫入剪貼簿的那份全內聯 HTML，而不是另一套 class 樣式；標「預覽＝貼進後台的樣子」取代「模擬」字樣，但仍不承諾像素級（後台字體與寬度由使用者手機決定）。",
+        "複製回饋：按鈕原位變「已複製」2 秒，不另跳 toast（符合 DESIGN.md「畫面上看得到就不跳」）；有圖片要補時出現常駐的「待上傳圖片」清單，直到關閉或重新複製。失敗時原位說原因，提供「再試一次」與「另存成 HTML 檔…」。",
+        "首次使用：按鈕旁說明框，說清楚三步（後台新建圖文 → 正文 ⌘V → 圖片按清單補），並寫明只寫入本機剪貼簿；可勾「下次不再顯示」。",
+        "圖片（推薦方案 A）：剪貼簿 HTML 裡每張圖換成編號佔位「【圖 n】在這裡插入 檔名」，App 出現待上傳清單，逐張「複製圖 n」或「全部匯出…」成 01-檔名.jpg 到資料夾。方案 B（剪貼簿夾帶圖片）實作時做實驗開關，使用者親測有效才轉預設；方案 C（公眾號官方 API）屬 M4 對外發布，不在本卡；方案 D（第三方圖床）違反資料邊界，不做。",
+        "QC-086：程式碼依語言高亮成內聯顏色 span，直接貼上；行內程式碼直接貼上；LaTeX 公式與 Mermaid 圖表在預覽直接畫出，複製時轉成 2 倍 PNG，標「公式 n／圖表 n」併入待上傳清單。依賴候選 Shiki、KaTeX、Mermaid（皆 MIT），實作時記入 docs/dependencies.md。",
+        "AI 加工：畫出設計但建議第二批再做（見 openQuestions）。設計原則：只影響排版產物、不改原稿；結果存成作品的「排版加工」；預設關；首次說明雲端傳送；可一鍵還原；原稿改動後標「可能過時」，不自動重跑。",
+        "狀態：空正文停用複製並說明；超長正文只提示不截斷；只有圖片提示改用全部匯出；外部掛載作品圖片遺失時那一格標「檔案遺失」、原檔不動；網路離線不影響排版與複製（只停 AI 加工）；本機服務未回應時停用複製。",
+        "平台限制（實作參考，作者說法）：全內聯樣式；不用 <style>、div、class／id、position、float、grid、CSS 變數、外部字體；文字包 <span leaf=\"\">；用純色不用漸層（漸層可能觸發暗色模式偵測）；正文用全形標點，程式碼除外；圖片 max-width:100%。原型中的佔位框、高亮都用純色。",
+        "授權：gzh-design-skill 為 AGPL-3.0，只參考做法（流程、平台限制、整套閱讀元件的思路）；主題名稱、配色、元件與文案全部重新設計，沒有複製其主題 HTML、元件、配色組合、提示詞或腳本。"
+      ],
+      "dataModel": {
+        "note": "原型提議，實作時由後端定案。",
+        "variant": "公眾號平台覆寫值新增「排版主題」（theme id），未設定時用使用者上次選的主題；不寫入原稿。",
+        "aiPolish": "（第二批）作品的「排版加工」：關鍵詞、英文標籤、引言卡與產生時的 revision；原稿 revision 變了即標可能過時。",
+        "clipboard": "剪貼簿同時寫 text/html（全內聯）與 text/plain；圖片另以「複製圖 n」單獨寫入。",
+        "mcp": "新增或修改 /api/v1 路由時同步 MCP（例如主題的讀寫）；複製本身是 App 內的剪貼簿動作，不經 API。"
+      },
+      "ipad": "第一期不做。第二期 iPad 預覽同樣用這份 HTML；iOS 剪貼簿寫入 HTML 的方式需另驗。",
+      "keyboard": [
+        "⌘⇧C：複製到公眾號（預覽聚焦時）",
+        "主題選單：↑↓ 選擇、↩ 套用、esc 關閉、字首跳選",
+        "待上傳清單：Tab 在列之間移動，↩ 觸發「複製圖 n」"
+      ],
+      "references": [
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/gzh-design-theme-components-mobile-reading/case.md",
+          "kind": "concept",
+          "borrowed": "主題是整套閱讀元件（標題、摘要、引文、程式碼、插圖），不只換主色；預覽頁與「複製到公眾號」；平台限制校驗。",
+          "adaptation": "只借思路。4 套主題的名稱、配色、元件與層級全部用本專案 design-tokens 重新設計；來源倉庫 AGPL-3.0，不引入其程式碼、主題 HTML、配色組合或提示詞。卡片 missing 註明未實際貼入後台驗證，本原型同樣標 NOT_VERIFIED。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/wechat-format-preview-before-publish/case.md",
+          "kind": "concept",
+          "borrowed": "生成與發布之間保留可視化預覽，主題分組選擇、預覽在旁、複製操作在底部。",
+          "adaptation": "主題選擇與複製收在既有右側邊欄的公眾號「正文」畫面，不另開頁；預覽寬度依手機模擬。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/one-click-post-source-destination-transfer/case.md",
+          "kind": "product",
+          "borrowed": "「填入」與「發布」拆成兩步，並列出已填項目作為檢查依據。",
+          "adaptation": "本專案只做「複製」，發布留給使用者在後台按；待上傳清單逐列標「已複製」，漏補的佔位在後台看得見。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kami-content-first-document-hierarchy/case.md",
+          "kind": "product",
+          "borrowed": "用字級、間距與淡分隔交代層級，少裝飾。",
+          "adaptation": "預設主題「素箋」用細分隔線與章節編號，不用豎條提示塊；表格淡線。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-007-typography/case.md",
+          "kind": "concept",
+          "borrowed": "中文段落與標題分開處理換行、標點與字距。",
+          "adaptation": "各主題分別設字級、行高、字距；正文用全形標點、程式碼除外。後台是否保留 text-wrap 之類屬性未驗證，不依賴。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-016-toast-vs-notification/case.md",
+          "kind": "concept",
+          "borrowed": "回應自己動作的回饋留在原位、短暫；需要後續處理的事項保留到處理完。",
+          "adaptation": "「已複製」在按鈕原位 2 秒；待上傳圖片做成常駐清單而不是 toast，符合 DESIGN.md toast 規則。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-022-empty-states/case.md",
+          "kind": "concept",
+          "borrowed": "依原因分空狀態；失敗只替換失敗區域並給下一步。",
+          "adaptation": "空正文、只有圖片、服務未回應、複製失敗各自說原因與下一步。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-020-choice-controls/case.md",
+          "kind": "concept",
+          "borrowed": "選值控制項把目前值顯示在欄位內；選項需要說明時用帶說明的單選列表。",
+          "adaptation": "主題選擇鈕顯示色票與目前主題名稱；選單每項帶說明與適合文章。"
+        }
+      ],
+      "libraryCheck": {
+        "commit": "c8e0f02",
+        "tags": ["content-editing", "data-display", "feedback", "ai-chat", "visual"],
+        "keywords": [
+          "排版",
+          "公眾號",
+          "公众号",
+          "主題",
+          "主题",
+          "複製",
+          "复制",
+          "預覽",
+          "预览",
+          "clipboard",
+          "剪貼簿"
+        ],
+        "note": "ai-chat 標籤下沒有針對「只改排版產物、不改原稿」的卡片，AI 加工的設計沿用本專案既有的雲端告知與可復原原則；已查，無更適用者。"
+      },
+      "verified": [
+        "7 張畫板以 headless Chrome 在 1440 寬渲染並截圖（docs/evidence/qc136-prototype/）；畫布第 43 版已發布。"
+      ],
+      "notVerified": [
+        "NOT_VERIFIED: 平台限制（全內聯樣式；不用 <style>、div、class／id、position、float、grid、CSS 變數、外部字體；<span leaf=\"\">；漸層可能觸發暗色模式偵測；全形標點；圖片 max-width:100%）全為作者說法，需使用者貼進真實公眾號後台親測。",
+        "NOT_VERIFIED: 「複製圖 n」寫入剪貼簿的圖片能否在後台編輯器直接貼成圖片；方案 B 的 data URI／檔案項是否被後台保留。",
+        "NOT_VERIFIED: 公眾號正文字數上限 20,000 字（狀態畫板用到）。",
+        "NOT_VERIFIED: 四套主題在後台與手機暗色模式下的實際呈現；宋體標題（墨線）在讀者手機上是否有對應字體。",
+        "NOT_VERIFIED: 公式與 Mermaid 轉 PNG 的解析度與檔案大小是否合乎後台限制。",
+        "原型為靜態畫板，未做可點擊互動；三語版面未畫（只有繁中介面）；深色 App 外框未畫。",
+        "示範文章與圖片為合成內容（色塊代替照片）。"
+      ],
+      "openQuestions": [
+        {
+          "q": "圖片處理用哪個方案？",
+          "options": [
+            "A 編號佔位＋逐張複製／全部匯出",
+            "B 剪貼簿夾帶圖片（實驗）",
+            "C 官方 API 建草稿（M4）",
+            "D 第三方圖床"
+          ],
+          "recommendation": "A 為第一版；B 做成實驗開關請使用者親測；C 等 M4 另議；D 不做。"
+        },
+        {
+          "q": "AI 加工第一版要不要做？",
+          "options": ["第二批再做", "第一版一起做"],
+          "recommendation": "第二批。理由：主題、複製與圖片流程要先經使用者在真實後台驗證；AI 加工需要新的「排版加工」資料、雲端告知與費用流程，會拖慢核心功能；關鍵詞下劃線容易過度裝飾，等使用者用過主題再決定要不要。"
+        },
+        {
+          "q": "起步主題要哪幾套、預設哪套？",
+          "options": ["素箋（預設）、清單、留白、墨線", "少於 4 套"],
+          "recommendation": "4 套，預設素箋。"
+        },
+        {
+          "q": "主題記在哪一層？",
+          "options": [
+            "每件作品記自己的主題，新作品沿用上次選的",
+            "每個項目一個預設主題",
+            "全域一個主題"
+          ],
+          "recommendation": "每件作品記自己的；之後如有需要再加項目預設。"
+        },
+        {
+          "q": "要不要讓使用者自訂主題顏色？",
+          "options": ["第一版不開放", "只開放主色", "完整自訂"],
+          "recommendation": "第一版不開放，避免出現對比不足的組合。"
+        },
+        {
+          "q": "程式碼區塊的深色底在讀者開啟手機暗色模式時是否要另外處理？",
+          "options": ["不處理", "改淺底"],
+          "recommendation": "先照四套主題各自的設定，請使用者親測後再定。"
+        }
+      ],
+      "approvedBy": null,
+      "approvedAt": null,
+      "approval": null
     }
   ]
 }
