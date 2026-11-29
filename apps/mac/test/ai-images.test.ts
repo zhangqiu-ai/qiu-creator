@@ -244,8 +244,14 @@ describe('ImageGenSession (QC-070)', () => {
     await session.discard(key, 1);
     expect(latest().candidates[1]?.fate).toBe('discarded');
     const job = await s.client.ai.job(latest().jobId ?? '');
-    expect(job.result?.json).toMatchObject({ candidates: [{ expired: true }, { expired: true }] });
-    // Neither can be kept again.
+    // QC-139: both stay in the library; the discarded one is in its 回收站.
+    expect(job.result?.json).toMatchObject({
+      candidates: [
+        { expired: false, discarded: false },
+        { expired: false, discarded: true },
+      ],
+    });
+    // The session does not offer the discarded one again.
     expect(await session.keep(key, 1, { type: 'library' })).toBe('blocked');
   });
 
@@ -287,6 +293,7 @@ describe('ImageGenSession (QC-070)', () => {
     await session.remove(key);
     expect(session.snapshot.jobs).toEqual([]);
     const job = await s.client.ai.job(jobId);
-    expect(job.result?.json).toMatchObject({ candidates: [{ expired: true }] });
+    // QC-139: removed from the panel = discarded into the library's 回收站, restorable.
+    expect(job.result?.json).toMatchObject({ candidates: [{ expired: false, discarded: true }] });
   });
 });

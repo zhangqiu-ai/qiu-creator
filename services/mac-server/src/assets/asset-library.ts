@@ -233,7 +233,7 @@ export class AssetLibrary {
   /** Back from 最近刪除 with its references. Restoring an active asset is a no-op. */
   restore(id: string): AssetRecord {
     const row = this.row(id);
-    if (row.deleted_at === null) return toRecord(row);
+    if (row.deleted_at === null) return this.assets.get(id);
     this.existingFile(row);
     this.db.transaction(() => {
       this.db

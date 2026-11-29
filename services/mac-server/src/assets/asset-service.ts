@@ -6,12 +6,16 @@ import { pipeline } from 'node:stream/promises';
 import {
   ASSET_TRASH_RETENTION_DAYS,
   AssetRecordSchema,
+  AiImageSourceSchema,
   ListAssetsQuerySchema,
+  WorkGeneratedImagesQuerySchema,
   type AssetKind,
   type AssetOrigin,
   type AssetRecord,
   type AssetWorkItem,
+  type AiImageSource,
   type ListAssetsQuery,
+  type WorkGeneratedImagesQuery,
   type ListAssetsResponse,
   type WorkAssetItem,
   type WorkAssetRole,
@@ -144,6 +148,35 @@ function parseTags(raw: string): string[] {
   } catch {
     return [];
   }
+}
+
+interface AiSourceRow {
+  asset_id: string;
+  job_id: string;
+  candidate_index: number;
+  work_id: string | null;
+  provider: string;
+  model: string;
+  prompt: string;
+  purpose: 'image' | 'cover';
+  platform: string | null;
+  aspect_ratio: string;
+  generated_at: string;
+}
+
+function aiSourceOf(r: AiSourceRow): AiImageSource {
+  return AiImageSourceSchema.parse({
+    job_id: r.job_id,
+    candidate_index: r.candidate_index,
+    work_id: r.work_id,
+    provider: r.provider,
+    model: r.model,
+    prompt: r.prompt,
+    purpose: r.purpose,
+    platform: r.platform,
+    aspect_ratio: r.aspect_ratio,
+    generated_at: r.generated_at,
+  });
 }
 
 export function toRecord(row: AssetRow): AssetRecord {
@@ -294,7 +327,7 @@ export class AssetService {
         })();
         return { asset: this.get(existing.id), deduplicated: true };
       }
-      return { asset: toRecord(existing), deduplicated: true };
+      return { asset: this.get(existing.id), deduplicated: true };
     }
 
     const id = randomUUID();
@@ -342,7 +375,97 @@ export class AssetService {
   get(id: string): AssetRecord {
     const row = this.db.prepare<[string], AssetRow>('SELECT * FROM assets WHERE id = ?').get(id);
     if (!row) throw notFound('asset');
-    return toRecord(row);
+    return this.withAiSources([toRecord(row)])[0] ?? toRecord(row);
+  }
+
+  /** QC-139: where AI-made images came from (`ai_source`, null for the rest). */
+  withAiSources(records: AssetRecord[]): AssetRecord[] {
+    if (records.length === 0) return records;
+    const rows = this.db
+      .prepare<[string], AiSourceRow>(
+        'SELECT * FROM asset_ai_sources WHERE asset_id IN (SELECT value FROM json_each(?))',
+      )
+      .all(JSON.stringify(records.map((r) => r.id)));
+    const by = new Map(rows.map((r) => [r.asset_id, aiSourceOf(r)]));
+    return records.map((r) => ({ ...r, ai_source: by.get(r.id) ?? null }));
+  }
+
+  /** QC-139: images AI made for a work, newest first. */
+  generatedFor(workId: string, query: WorkGeneratedImagesQuery = {}): AssetRecord[] {
+    const q = WorkGeneratedImagesQuerySchema.parse(query);
+    if (
+      this.db.prepare<[string], { id: string }>('SELECT id FROM works WHERE id = ?').get(workId) ===
+      undefined
+    ) {
+      throw notFound('work');
+    }
+    const where = ['s.work_id = ?'];
+    const params: (string | number)[] = [workId];
+    if (q.scope === 'active') where.push('a.deleted_at IS NULL');
+    if (q.scope === 'trash') where.push('a.deleted_at IS NOT NULL');
+    if (q.purpose !== undefined) {
+      where.push('s.purpose = ?');
+      params.push(q.purpose);
+    }
+    if (q.platform !== undefined) {
+      where.push('s.platform = ?');
+      params.push(q.platform);
+    }
+    const rows = this.db
+      .prepare<(string | number)[], AssetRow>(
+        `SELECT a.* FROM asset_ai_sources s JOIN assets a ON a.id = s.asset_id
+         WHERE ${where.join(' AND ')}
+         ORDER BY s.generated_at DESC, s.candidate_index LIMIT ?`,
+      )
+      .all(...params, q.limit);
+    return this.withAiSources(rows.map(toRecord));
+  }
+
+  /**
+   * QC-139: record where an AI image came from. The first source wins when
+   * the same picture (by content) was made again.
+   */
+  recordAiSource(assetId: string, source: AiImageSource): void {
+    this.db
+      .prepare(
+        `INSERT INTO asset_ai_sources (asset_id, job_id, candidate_index, work_id, provider, model,
+           prompt, purpose, platform, aspect_ratio, generated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (asset_id) DO NOTHING`,
+      )
+      .run(
+        assetId,
+        source.job_id,
+        source.candidate_index,
+        source.work_id,
+        source.provider,
+        source.model,
+        source.prompt,
+        source.purpose,
+        source.platform,
+        source.aspect_ratio,
+        source.generated_at,
+      );
+  }
+
+  /** QC-139: the asset an AI job's image became (also when deduplicated into an older one). */
+  aiCandidateAsset(jobId: string, index: number): string | null {
+    const row = this.db
+      .prepare<[string, number], { asset_id: string }>(
+        `SELECT asset_id FROM asset_ai_candidates WHERE job_id = ? AND candidate_index = ?`,
+      )
+      .get(jobId, index);
+    return row?.asset_id ?? null;
+  }
+
+  /** QC-139: remember which asset a job's image became. */
+  linkAiCandidate(jobId: string, index: number, assetId: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO asset_ai_candidates (job_id, candidate_index, asset_id) VALUES (?, ?, ?)
+         ON CONFLICT (job_id, candidate_index) DO UPDATE SET asset_id = excluded.asset_id`,
+      )
+      .run(jobId, index, assetId);
   }
 
   list(query: ListAssetsQuery = {}): ListAssetsResponse {
@@ -373,6 +496,11 @@ export class AssetService {
       where.push('kind = ?');
       params.push(q.kind);
     }
+    if (q.ai_generated !== undefined) {
+      where.push(
+        `${q.ai_generated === 'true' ? '' : 'NOT '}EXISTS (SELECT 1 FROM asset_ai_sources s WHERE s.asset_id = assets.id)`,
+      );
+    }
     // QC-068: match names the way search folds text (search_fold, registered per connection).
     const key = q.q === undefined ? '' : searchKey(q.q);
     if (key !== '') {
@@ -397,7 +525,12 @@ export class AssetService {
          ORDER BY ${q.scope === 'trash' ? 'deleted_at DESC,' : ''} created_at DESC, id LIMIT ? OFFSET ?`,
       )
       .all(...params, q.limit, q.offset);
-    return { items: rows.map(toRecord), total: total?.n ?? 0, limit: q.limit, offset: q.offset };
+    return {
+      items: this.withAiSources(rows.map(toRecord)),
+      total: total?.n ?? 0,
+      limit: q.limit,
+      offset: q.offset,
+    };
   }
 
   // ---- Work ↔ asset links -------------------------------------------------
@@ -428,10 +561,12 @@ export class AssetService {
          WHERE wa.work_id = ? AND a.deleted_at IS NULL ORDER BY wa.role, wa.position`,
       )
       .all(workId);
-    return rows.map(({ link_role, link_position, ...row }) => ({
-      role: link_role as WorkAssetRole,
-      position: link_position,
-      asset: toRecord(row),
+    // toRecord parses the row: the link columns are dropped.
+    const records = this.withAiSources(rows.map((row) => toRecord(row)));
+    return rows.map((row, i) => ({
+      role: row.link_role as WorkAssetRole,
+      position: row.link_position,
+      asset: records[i] ?? toRecord(row),
     }));
   }
 

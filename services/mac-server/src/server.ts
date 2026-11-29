@@ -388,6 +388,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     ai,
     works,
     assets,
+    assetLibrary,
     attacher,
     layout,
     new NewApiImageClient({

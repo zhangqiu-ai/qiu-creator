@@ -36,6 +36,31 @@ export type AssetThumbnailStatus = z.infer<typeof AssetThumbnailStatusSchema>;
 export const AssetRemovalSchema = z.enum(['trashed', 'unindexed', 'original_trashed']);
 export type AssetRemoval = z.infer<typeof AssetRemovalSchema>;
 
+/**
+ * Where an AI-generated image came from (QC-139): every image an AI image job
+ * makes goes into the library at once, with this record. Present on assets
+ * read one by one, listed, or listed as a work's generated images; null for
+ * everything else.
+ */
+export const AiImageSourceSchema = z.object({
+  /** The AI job and which of its images (0-based). */
+  job_id: IdSchema,
+  candidate_index: z.number().int().nonnegative(),
+  /** The work it was made for; null once that work is gone for good. */
+  work_id: IdSchema.nullable(),
+  provider: z.string(),
+  model: z.string(),
+  /** The prompt as sent (it may quote the work's own text). */
+  prompt: z.string(),
+  /** `image` (插圖) or `cover` (封面). */
+  purpose: z.enum(['image', 'cover']),
+  /** The platform a cover was made for; null for a work cover or an illustration. */
+  platform: PlatformSchema.nullable(),
+  aspect_ratio: z.string(),
+  generated_at: TimestampSchema,
+});
+export type AiImageSource = z.infer<typeof AiImageSourceSchema>;
+
 /** Asset as returned by the API: the section-3 entity plus upload/processing fields. */
 export const AssetRecordSchema = AssetSchema.extend({
   original_name: z.string().nullable(),
@@ -62,6 +87,8 @@ export const AssetRecordSchema = AssetSchema.extend({
   purge_at: TimestampSchema.nullable().optional(),
   /** How it was removed; null when active. See `AssetRemovalSchema`. */
   removal: AssetRemovalSchema.nullable().optional(),
+  /** Made by AI (QC-139): where it came from; null otherwise. Absent where not looked up. */
+  ai_source: AiImageSourceSchema.nullable().optional(),
 });
 export type AssetRecord = z.infer<typeof AssetRecordSchema>;
 
@@ -101,10 +128,30 @@ export const ListAssetsQuerySchema = z.object({
    * named in their front matter. Works in 回收站 do not count.
    */
   project_id: IdSchema.optional(),
+  /** QC-139: `true` only AI-generated images; `false` only the rest. */
+  ai_generated: z.enum(['true', 'false']).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
 export type ListAssetsQuery = Partial<z.output<typeof ListAssetsQuerySchema>>;
+
+/**
+ * `GET /api/v1/works/:id/generated-images` (QC-139): images AI made for this
+ * work, newest first, for looking back at earlier covers. `scope` as in the
+ * asset list (`active` by default; `trash` for discarded ones, `all`).
+ */
+export const WorkGeneratedImagesQuerySchema = z.object({
+  purpose: z.enum(['image', 'cover']).optional(),
+  platform: PlatformSchema.optional(),
+  scope: z.enum(['active', 'trash', 'all']).default('active'),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+export type WorkGeneratedImagesQuery = Partial<z.output<typeof WorkGeneratedImagesQuerySchema>>;
+
+export const WorkGeneratedImagesResponseSchema = z.object({
+  items: z.array(AssetRecordSchema),
+});
+export type WorkGeneratedImagesResponse = z.infer<typeof WorkGeneratedImagesResponseSchema>;
 
 export const ListAssetsResponseSchema = z.object({
   items: z.array(AssetRecordSchema),

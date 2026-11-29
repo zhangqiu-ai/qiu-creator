@@ -5,6 +5,7 @@ import {
   PLATFORM_LIMITS,
   PlatformSchema,
   type Platform,
+  WorkGeneratedImagesQuerySchema,
 } from '@qiu-creator/contracts';
 import { z } from 'zod';
 import { id, tool, ToolInputError, USER_DATA_NOTE, type McpToolDef } from './define.js';
@@ -132,7 +133,7 @@ export const READ_TOOLS: readonly McpToolDef[] = [
     group: 'assets',
     access: 'read',
     routes: ['GET /api/v1/assets'],
-    description: `Find assets (images, videos, audio, files) in the library by kind, name (q), tag or project; scope=trash for 回收站. Paged with limit and offset. ${USER_DATA_NOTE}`,
+    description: `Find assets (images, videos, audio, files) in the library by kind, name (q), tag or project; ai_generated=true for images AI made (each has ai_source: model, prompt, purpose, platform, work), false for the rest; scope=trash for 回收站. Paged with limit and offset. ${USER_DATA_NOTE}`,
     inputSchema: ListAssetsQuerySchema.shape,
     run: (client, args) => client.assets.list(args),
   }),
@@ -145,7 +146,7 @@ export const READ_TOOLS: readonly McpToolDef[] = [
       'GET /api/v1/assets/:id/references',
       'GET /api/v1/assets/:id/works',
     ],
-    description: `One asset: metadata (kind, size, dimensions, duration, tags, notes) and where it is used (works and platform versions). No file content. ${USER_DATA_NOTE}`,
+    description: `One asset: metadata (kind, size, dimensions, duration, tags, notes), where an AI-made image came from (ai_source), and where it is used (works and platform versions). No file content. ${USER_DATA_NOTE}`,
     inputSchema: { id: id('asset') },
     run: async (client, args) => {
       const [asset, references, works] = await Promise.all([
@@ -155,6 +156,15 @@ export const READ_TOOLS: readonly McpToolDef[] = [
       ]);
       return { asset, references, works: works.items };
     },
+  }),
+  tool({
+    name: 'work_generated_images',
+    group: 'assets',
+    access: 'read',
+    routes: ['GET /api/v1/works/:id/generated-images'],
+    description: `Images AI made for a work (illustrations and covers, per platform), newest first, each with ai_source (model, prompt, purpose, platform, time). Every AI image is kept in the library; scope=trash shows discarded ones. Filter by purpose (image, cover) and platform. ${USER_DATA_NOTE}`,
+    inputSchema: { id: id('work'), ...WorkGeneratedImagesQuerySchema.shape },
+    run: (client, { id: workId, ...query }) => client.works.generatedImages(workId, query),
   }),
   tool({
     name: 'projects_list',
