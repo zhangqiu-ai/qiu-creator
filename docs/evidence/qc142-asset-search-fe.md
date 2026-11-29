@@ -1,7 +1,7 @@
 # QC-142（前端）素材庫搜尋第一層：驗收記錄
 
 - 日期：2026-11-29
-- 分支：`qc142-search`，worktree `/Users/feature/code/qiu-creator-qc142-fe`，從 origin/main `698377a` 開出（後端已在 main，合併點 8304917）。之後合併了後端補件 `3488a87`（`feat/qc142-be-gaps`，尚未進 main；它的基底已含 QC-143 後端），所以合併時要先合後端補件，或直接合本分支。只提交、未推送。
+- 分支：`qc142-search`，worktree `/Users/feature/code/qiu-creator-qc142-fe`，從 origin/main `698377a` 開出（後端已在 main，合併點 8304917）。之後合併了後端補件 `3488a87` 和 origin/main `273908a`（補件已在 main），合併本分支不會帶入 main 以外的程式碼。只提交、未推送。
 - 原型：PT-20261129-005，使用者「照推薦核准」，畫布第 50 版的 6 張「v20」畫板，截圖在 `docs/evidence/qc142-prototype/`；帳本讀了 `approval`、`adjustmentsFromBrief`、`decisions`、`boards`、`notVerified`。
 - 資料：
   - e2e 一律用臨時 `CREATORHUB_HOME`，圖中文字用 e2e 夾具裡假的辨識器，不呼叫 Vision。
@@ -81,7 +81,39 @@
 
 ## 驗證
 
-RESULTS_PLACEHOLDER
+在 commit `07972cc` 上執行。之後只合併了 origin/main 的 `.tasks` 兩個檔案（`f899137`），沒有程式碼變動。全套 e2e 照 role-sessions 規則：開跑時負載低於 15，並持有 `qc-fullsuite.lock`。
+
+| 項目 | 結果 | 負載 |
+| --- | --- | --- |
+| `pnpm typecheck` | passed（全部套件加 `e2e/tsconfig.json`） | 約 8 |
+| `pnpm lint`（根目錄 `eslint .`，含 `e2e/`） | passed，0 個問題 | 約 8 |
+| `pnpm test`（12 個套件，一次一個） | 1651 passed／0 failed／1651 total | 8.3 → 7.8 |
+| 全套 e2e 一般模式（`pnpm test:e2e`） | 106 passed／0 failed／10 skipped／116 total，5.8 分鐘 | 開跑 7.8，結束 4.4 |
+| 全套 e2e `QC_E2E_MOTION=on` | 107 passed／0 failed／9 skipped／116 total，7.7 分鐘 | 開跑 4.4，結束 6.1 |
+
+- skipped 是既有的、依模式跳過的測試。
+- 單元測試的輸出裡有一行「text recognition failed … Vision failed」，那是後端測試故意製造的辨識失敗紀錄，不是失敗。
+- **新增的單元測試**：`apps/mac/test/asset-search.test.ts` 5 個，涵蓋：
+  - 時間範圍，以本機日期計算；
+  - 篩選轉成查詢參數（含 AI 模型、用途、平台、有圖中文字等；排序只在搜尋時帶）；
+  - 篩選計數；
+  - AI 選單的值和篩選互相轉換；
+  - 命中片段切段（標記重疊或超出範圍時不重複、不越界）；
+  - 命中欄位統計。
+- **新增的 e2e**：`e2e/specs/asset-search.spec.ts` 1 個，涵蓋：
+  - ⌘F、標籤和圖中文字的命中原因與標記；
+  - 兩排與顯示全部；
+  - 時間膠囊、AI 生成膠囊、沒有結果與「清除 2 個篩選」、× 只清一個；
+  - 有圖中文字和它的數量；
+  - 排序；
+  - 在回收站找；
+  - 索引彈出層；
+  - ⌘I 資訊欄：EXIF 與位置不讀、改備註、點別的結果就換、圖中文字與重新辨識；
+  - Esc 清空、三語、深色。
+- **更新的 e2e**：`ai-images-library.spec.ts`（QC-139）加了：
+  - 「全部 AI 生成」膠囊；
+  - 依模型篩選和它的數量；
+  - 搜模型名稱時，命中原因顯示「模型 · 封面 · 小紅書」。
 
 ## 截圖（`docs/evidence/qc142-shots/`）
 
