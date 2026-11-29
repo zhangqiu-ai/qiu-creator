@@ -92,8 +92,16 @@ export const AiImageCandidateSchema = z.object({
   mime: z.enum(['image/png', 'image/jpeg']),
   bytes: z.number().int().positive(),
   /**
-   * True once the candidate left the temporary cache (kept, discarded, or
-   * older than `AI_IMAGE_CANDIDATE_TTL_HOURS`); `url` is then null.
+   * QC-139: the library asset this image became when the job finished (every
+   * AI image is kept in 素材庫). Absent on older servers.
+   */
+  asset_id: IdSchema.nullable().optional(),
+  /** QC-139: discarded, i.e. in 素材庫's 回收站 (restorable there). */
+  discarded: z.boolean().optional(),
+  /**
+   * True when the image can no longer be shown: deleted for good from the
+   * library, or (before QC-139) never kept and older than the old cache TTL.
+   * `url` is then null.
    */
   expired: z.boolean(),
   /**
@@ -133,7 +141,8 @@ export const AiImagePlacementSchema = z.discriminatedUnion('type', [
 export type AiImagePlacement = z.infer<typeof AiImagePlacementSchema>;
 
 /**
- * Keep a candidate: it is added to the library, copied into the work's
+ * Keep a candidate: the library asset it already is (QC-139: no second copy;
+ * brought back from 回收站 if it was discarded) is copied into the work's
  * `assets/`, and (insert, cover) written as an `ai_accepted` revision on
  * `base_revision`; if the work changed since, 409 `revision_conflict` and
  * nothing is written. Several candidates of one job can be kept in turn.

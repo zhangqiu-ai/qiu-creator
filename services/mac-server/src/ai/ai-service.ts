@@ -1030,6 +1030,16 @@ export class AiService {
   }
 
   /** Record that a job's candidate became `revisionId` (QC-022). */
+  /** What a job was sent with (QC-139: an AI image's prompt, for its library record). */
+  inputOf(id: string): AiTextInput | null {
+    const row = this.db
+      .prepare<[string], { input: string | null }>('SELECT input FROM ai_jobs WHERE id = ?')
+      .get(id);
+    if (row?.input == null) return null;
+    const parsed = AiTextInputSchema.safeParse(JSON.parse(row.input));
+    return parsed.success ? parsed.data : null;
+  }
+
   markAccepted(id: string, revisionId: string): void {
     const now = this.now().toISOString();
     this.db

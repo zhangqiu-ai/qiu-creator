@@ -721,6 +721,36 @@ export const migrations: readonly Migration[] = [
         CHECK (layout_theme IS NULL OR layout_theme IN ('sujian','qingdan','liubai','moxian'));
     `,
   },
+  {
+    id: '0027',
+    name: 'ai_image_sources',
+    sql: /* sql */ `
+      -- QC-139: every AI-generated image goes into the library when its job
+      -- finishes. Where it came from, per asset (the first job wins when the
+      -- same picture was made again), and which asset each job image became.
+      -- 0026 is QC-137's (publishing). See AI_IMAGE_SOURCES_ROLLBACK_SQL.
+      CREATE TABLE asset_ai_sources (
+        asset_id        TEXT PRIMARY KEY REFERENCES assets (id) ON DELETE CASCADE,
+        job_id          TEXT NOT NULL,
+        candidate_index INTEGER NOT NULL,
+        work_id         TEXT,
+        provider        TEXT NOT NULL,
+        model           TEXT NOT NULL,
+        prompt          TEXT NOT NULL,
+        purpose         TEXT NOT NULL CHECK (purpose IN ('image','cover')),
+        platform        TEXT,
+        aspect_ratio    TEXT NOT NULL,
+        generated_at    TEXT NOT NULL
+      );
+      CREATE INDEX asset_ai_sources_work ON asset_ai_sources (work_id, generated_at DESC);
+      CREATE TABLE asset_ai_candidates (
+        job_id          TEXT NOT NULL,
+        candidate_index INTEGER NOT NULL,
+        asset_id        TEXT NOT NULL REFERENCES assets (id) ON DELETE CASCADE,
+        PRIMARY KEY (job_id, candidate_index)
+      );
+    `,
+  },
 ];
 
 /**
@@ -902,4 +932,16 @@ export const WECHAT_LAYOUT_THEME_ROLLBACK_SQL = /* sql */ `
   ALTER TABLE platform_variant_revisions DROP COLUMN layout_theme;
   ALTER TABLE platform_variants DROP COLUMN layout_theme;
   DELETE FROM schema_migrations WHERE id = '0025';
+`;
+
+/**
+ * Undoes `0027_ai_image_sources` so an older build can open the database
+ * again (QC-139): the AI source records go; the images stay in the library
+ * as ordinary assets, and nothing on disk changes.
+ */
+export const AI_IMAGE_SOURCES_ROLLBACK_SQL = /* sql */ `
+  DROP TABLE asset_ai_candidates;
+  DROP INDEX asset_ai_sources_work;
+  DROP TABLE asset_ai_sources;
+  DELETE FROM schema_migrations WHERE id = '0027';
 `;

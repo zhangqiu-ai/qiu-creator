@@ -277,6 +277,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | GET | `/api/v1/assets/:id/thumbnail` | WebP 縮圖；`cache/` 被刪時即時重建 |
 | GET | `/api/v1/assets/:id/works` | 反查使用此素材的作品：作品 id、標題、用途、位置，依作品更新時間新到舊；不含回收站中的作品（QC-053） |
 | GET | `/api/v1/works/:id/assets` | 作品的素材，依用途與順序 |
+| GET | `/api/v1/works/:id/generated-images` | AI 為這件作品生成過的圖，新到舊，每張帶 `ai_source`；可依 `purpose`（image、cover）、`platform`、`scope`（active、trash、all）篩選（QC-139） |
 | POST | `/api/v1/works/:id/assets` | 關聯素材（`cover`／`body`／`video`，可指定位置；重複關聯即移動）。貼圖與視頻作品寫進 front matter（QC-102） |
 | DELETE | `/api/v1/works/:id/assets/:assetId?role=` | 移除關聯，順序自動補齊；貼圖與視頻作品同時從 front matter 移除 |
 | PUT | `/api/v1/works/:id/assets/order` | 重排某個用途的全部素材；貼圖作品的 `body` 即 front matter 的圖片順序 |
@@ -1435,7 +1436,8 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 | `work_get` | `GET /api/v1/works/:id`、`…/assets` | read |
 | `work_revisions` | `GET /api/v1/works/:id/revisions[/:rid]` | read |
 | `work_diff` | 兩個版本的 Markdown，在 MCP 端算行級 unified diff | read |
-| `assets_search`、`asset_get` | `GET /api/v1/assets`、`…/:id`、`…/references`、`…/works` | read |
+| `assets_search`、`asset_get` | `GET /api/v1/assets`、`…/:id`、`…/references`、`…/works`（QC-139：`ai_generated` 篩選、`ai_source`） | read |
+| `work_generated_images` | `GET /api/v1/works/:id/generated-images`（QC-139） | read |
 | `projects_list`、`project_get` | `GET /api/v1/projects`、`…/:id`（含分組，QC-113）、`…/summary` | read |
 | `variant_get` | `GET /api/v1/works/:id/variants…`（QC-084 的 `VariantView`：覆寫值、推導正文、`*_source`、超限位置；含覆寫歷史） | read |
 | `platform_rules` | 不呼叫服務：contracts 的 `PLATFORM_LIMITS` | 任何權杖 |
@@ -1751,8 +1753,8 @@ New API 的 `POST {base_url}/images/generations`（OpenAI 相容）。只在使�
 | --- | --- | --- |
 | POST | `/api/v1/works/:id/ai/images/estimate` | 預估：`max_cost_usd` = 張數 × 價格覆寫的 `per_image_usd`；沒有單價時為 null（「無法預估」） |
 | POST | `/api/v1/works/:id/ai/images` | 排入生成作業（202），`purpose` 為 `image`（依 `prompt`）或 `cover`（依標題與內文）；有 in_progress 去重與 `Idempotency-Key` |
-| POST | `/api/v1/works/:id/ai/images/:jobId/keep` | 保留一張候選：`insert`（插入 `![alt](assets/…)` 段落）、`cover`（front matter `cover:`）或 `library`（只進素材庫） |
-| DELETE | `/api/v1/works/:id/ai/images/:jobId/candidates/:index` | 捨棄候選，刪掉暫存檔 |
+| POST | `/api/v1/works/:id/ai/images/:jobId/keep` | 保留一張候選：`insert`（插入 `![alt](assets/…)` 段落）、`cover`（front matter `cover:`）或 `library`（只在素材庫）；QC-139 起沿用它已經是的那筆素材，不再另建 |
+| DELETE | `/api/v1/works/:id/ai/images/:jobId/candidates/:index` | 捨棄候選：QC-139 起移到素材庫回收站，可以還原 |
 | GET | `/api/v1/works/:id/ai/images/:jobId/candidates/:index` | 以 Bearer 讀候選圖 |
 | GET | `/media/v1/image-candidates/:jobId/:index` | 簽名候選圖，網址在作業結果的 `candidates[].url` |
 
@@ -1770,15 +1772,23 @@ New API 的 `POST {base_url}/images/generations`（OpenAI 相容）。只在使�
   - 中轉站本身的 origin 視為使用者信任的來源，可以在區網；其他位址與往外的重定向一律做公網檢查。
   - 下載時不帶金鑰。
 - **驗證**：每張圖都用 sharp 解碼，再重新編碼：有透明的存 PNG，否則存 JPEG（品質 90）。解不開的回 `invalid_output`。
-- **候選暫存區**：`cache/ai-images/<job-id>/`。
-  - 作業的 `result.json` 只存尺寸與類型；簽名網址在每次讀取作業時重簽。
-  - 保留或捨棄後刪檔，超過 24 小時由每小時一次的清理移除。
-  - 檔案不在了，`expired` 就是 true。
+- **一律進素材庫（QC-139）**：使用者回報切頁後 AI 封面就不見了，所以改成每張生成的圖在作業拿到時就收進素材庫。
+  - 收進時檔名是 `ai-<image|cover>-<時間>-<n>.<ext>`，`origin: manual`，檔案落在磁碟，以內容雜湊去重（同樣的圖再生成一次，會沿用同一筆素材）。
+  - 來源存在 migration `0027_ai_image_sources`：
+    - `asset_ai_sources`：每筆素材一列，記 job、第幾張、作品、供應商、模型、送出的提示詞、用途、平台、比例、時間。同一張圖重複生成時，保留第一次的來源。
+    - `asset_ai_candidates`：記每個 job 的第 n 張對應到哪筆素材，去重時多個候選可能指向同一筆。
+    - 回滾 SQL 是 `AI_IMAGE_SOURCES_ROLLBACK_SQL`，只刪這兩張表，素材本身留著，變回一般素材。
+  - 素材的 `ai_source` 在單筆讀取、列表、作品生成過的圖裡都有；不是 AI 生成的是 null。列表可以帶 `ai_generated=true|false` 篩選。
+  - 作業結果的每張候選多了 `asset_id` 與 `discarded`；`expired` 只在素材被永久刪除時（或 QC-139 之前、已過期的舊候選）才是 true。
+- **暫存區只當中轉**：`cache/ai-images/<job-id>/` 只在作業處理時放檔案，收進素材庫後就刪掉；候選圖的網址改由素材檔提供。
+  - 升級時的補救：服務啟動時，把快取裡還在、QC-139 之前作業的候選圖一次收進素材庫，用作業存的提示詞補上來源。冪等（已記錄的跳過，內容相同的去重），不刪任何檔案。
+  - 舊的快取照原本的規則，超過 24 小時由每小時一次的清理移除；那時圖片已經在素材庫了。
 - **保留**：
   1. 先核對 `base_revision`，不符就回 409，什麼都不寫、不複製。
-  2. 收進素材庫（`origin: manual`）。
-  3. 用 `WorkMediaAttacher` 複製到作品的 `assets/`。
-  4. 以 `acceptAi` 寫成 `ai_accepted` 版本，可以從歷史還原。
+  2. 用它已經是的那筆素材，不再建第二份；如果被丟棄過，先從回收站還原。
+  3. 用 `WorkMediaAttacher` 複製到作品的 `assets/`（同一筆素材的連結）。
+  4. 以 `acceptAi` 寫成 `ai_accepted` 版本，可以從歷史還原。可以重複保留，不會多出素材。
+- **捨棄**：素材移到素材庫回收站（`AssetLibrary.trash`），可以在素材庫還原；被作品用到的素材要先在素材庫確認，這裡回 409。
 - **費用**：
   - `AiModelPrice` 新增選填 `per_image_usd`，在設定的價格覆寫裡填。
   - 實際費用：有單價時是單價 × 張數；中轉站回報 token 用量、而且有 token 單價時，用 token 算；兩者都沒有就是 null。

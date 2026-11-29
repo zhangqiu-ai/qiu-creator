@@ -122,13 +122,14 @@ export function registerAiImageRoutes(
     '/api/v1/works/:id/ai/images/:jobId/candidates/:index',
     {
       schema: {
-        description: 'Discard a candidate: its temporary file is deleted.',
+        description:
+          'Discard a candidate (QC-139): its library asset moves to 素材庫 回收站, where it can be restored; nothing is deleted.',
         params: AiImageCandidateParamsSchema,
         response: { 204: z.null(), ...errorResponses },
       },
     },
-    (req, reply) => {
-      images.discard(req.params.id, req.params.jobId, req.params.index);
+    async (req, reply) => {
+      await images.discard(req.params.id, req.params.jobId, req.params.index);
       reply.code(204);
       return null;
     },

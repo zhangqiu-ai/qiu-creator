@@ -20,6 +20,8 @@ import {
   WorkAssetParamsSchema,
   WorkAssetRoleQuerySchema,
   WorkIdParamsSchema,
+  WorkGeneratedImagesQuerySchema,
+  WorkGeneratedImagesResponseSchema,
 } from '@qiu-creator/contracts';
 import { FileStore } from '@tus/file-store';
 import { Server as TusServer } from '@tus/server';
@@ -279,6 +281,20 @@ export function registerAssetRoutes(
   );
 
   // ---- Work ↔ asset links --------------------------------------------------------
+  app.get(
+    '/api/v1/works/:id/generated-images',
+    {
+      schema: {
+        description:
+          'Images AI made for this work (QC-139), newest first, each with `ai_source` (job, model, prompt, purpose, platform, time). Every AI image is in the library from the moment it was made; `scope=trash` shows the discarded ones, `all` both. Filter by `purpose` (image, cover) and `platform`.',
+        params: WorkIdParamsSchema,
+        querystring: WorkGeneratedImagesQuerySchema,
+        response: { 200: WorkGeneratedImagesResponseSchema, ...errorResponses },
+      },
+    },
+    (req) => ({ items: assets.generatedFor(req.params.id, req.query) }),
+  );
+
   app.get(
     '/api/v1/works/:id/assets',
     {

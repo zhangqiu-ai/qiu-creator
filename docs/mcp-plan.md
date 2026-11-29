@@ -64,7 +64,8 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 | 作品 | `work_update_body`（直接改正文，QC-123 起所有 write 權杖；寫入前留快照、標明 Agent、409 不覆蓋） | write |
 | 作品 | `work_propose_edit`（正文修改成為提案，使用者確認後才生效；QC-123 起給只有 propose 的權杖） | propose（新增） |
 | 作品 | `work_trash`／`work_restore`／`works_batch` | write |
-| 素材 | `assets_search`、`asset_get` | read |
+| 素材 | `assets_search`（QC-139 可用 `ai_generated` 篩選 AI 生成的圖）、`asset_get`（帶 `ai_source`：模型、提示詞、用途、平台、作品） | read |
+| 素材 | `work_generated_images`（作品生成過的圖，可依用途、平台篩選，QC-139） | read |
 | 素材 | `asset_upload_file`（本機路徑）、`asset_import_url`、`job_get`／`job_wait` | import |
 | 素材 | `work_attach_asset`、`work_detach_asset`、`work_reorder_assets`（貼圖與視頻作品寫進 front matter，App 立即看得到；文章只記關聯，見[架構](architecture.md)「把素材掛到作品」，QC-102） | write |
 | 項目 | `projects_list`、`project_get`（含摘要與分組） | read |

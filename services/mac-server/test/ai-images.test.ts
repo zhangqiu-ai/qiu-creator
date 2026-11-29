@@ -235,7 +235,26 @@ describe('AI images (QC-070)', () => {
     expect(fs.readdirSync(path.join(s.layout.abs(s.layout.workDirRel(w.id)), 'assets'))).toEqual(
       [],
     );
-    expect((await s.client.assets.list()).total).toBe(0);
+    // QC-139: both images are in the library already, with where they came from.
+    const library = await s.client.assets.list({ ai_generated: 'true' });
+    expect(library.total).toBe(2);
+    expect((await s.client.assets.list({ ai_generated: 'false' })).total).toBe(0);
+    const ids = (result?.candidates ?? []).map((c) => c.asset_id);
+    expect(new Set(library.items.map((a) => a.id))).toEqual(new Set(ids));
+    const first = await s.client.assets.get(ids[0] ?? '');
+    expect(first.ai_source).toMatchObject({
+      job_id: job.id,
+      candidate_index: 0,
+      work_id: w.id,
+      provider: 'new-api',
+      model: MODEL,
+      purpose: 'image',
+      platform: null,
+      aspect_ratio: '3:4',
+    });
+    expect(first.ai_source?.prompt).toBe('紅葉下的寺廟\n風格：水彩');
+    // Only passing through: the temporary folder is gone.
+    expect(fs.existsSync(s.layout.aiImageJobDir(job.id))).toBe(false);
     // The key never reaches the logs or the job record.
     expect(logs.join('\n')).not.toContain(KEY);
     expect(JSON.stringify(job)).not.toContain(KEY);
@@ -264,14 +283,19 @@ describe('AI images (QC-070)', () => {
     );
     expect(stale.status).toBe(409);
     expect(stale.body?.error.code).toBe('revision_conflict');
-    expect((await s.client.assets.list()).total).toBe(0);
+    // QC-139: already in the library since the job ended; the stale keep adds nothing.
+    expect((await s.client.assets.list()).total).toBe(1);
+    const candidateAsset = imageResultOf(job)?.candidates[0]?.asset_id;
 
     const kept = await s.client.ai.images.keep(w.id, job.id, {
       index: 0,
       base_revision: w.current_revision_id,
       placement: { type: 'insert', offset, alt: '竹林' },
     });
-    expect(kept.src).toMatch(/^assets\/ai-\d{8}T\d{6}-1\.jpg$/);
+    expect(kept.src).toMatch(/^assets\/ai-image-\d{8}T\d{6}-1\.jpg$/);
+    // Keeping uses that asset: no second one.
+    expect(kept.asset_id).toBe(candidateAsset);
+    expect((await s.client.assets.list()).total).toBe(1);
     expect(kept.work.markdown).toBe(`# 京都散步\n\n第一段。\n\n![竹林](${kept.src})\n\n第二段。\n`);
     const file = path.join(s.layout.abs(s.layout.workDirRel(w.id)), kept.src);
     expect(fs.existsSync(file)).toBe(true);
@@ -282,18 +306,20 @@ describe('AI images (QC-070)', () => {
       kept.work.current_revision_id,
     );
 
-    // The candidate left the cache: shown as expired, and cannot be kept twice.
+    // Still shown after keeping, and keeping it again adds no asset.
     const again = imageResultOf(await s.client.ai.job(job.id));
-    expect(again?.candidates[0]).toMatchObject({ expired: true, url: null });
-    const twice = await apiError(
-      s.client.ai.images.keep(w.id, job.id, {
-        index: 0,
-        base_revision: kept.work.current_revision_id,
-        placement: { type: 'library' },
-      }),
-    );
-    expect(twice.status).toBe(409);
-    expect(twice.body?.error.code).toBe('ai_job_not_acceptable');
+    expect(again?.candidates[0]).toMatchObject({
+      expired: false,
+      discarded: false,
+      asset_id: candidateAsset,
+    });
+    const twice = await s.client.ai.images.keep(w.id, job.id, {
+      index: 0,
+      base_revision: kept.work.current_revision_id,
+      placement: { type: 'library' },
+    });
+    expect(twice.asset_id).toBe(candidateAsset);
+    expect((await s.client.assets.list()).total).toBe(1);
   });
 
   it('builds a cover from the title and text, and sets it as the front-matter cover', async () => {
@@ -602,8 +628,8 @@ describe('AI images (QC-070)', () => {
     expect((await s.client.ai.job(job.id)).status).toBe('cancelled');
   });
 
-  it('discards candidates and sweeps old ones', async () => {
-    const { s, relay } = await start({ images: { candidateTtlMs: 60_000 } });
+  it('discards into the library 回收站, restorable; keeping a discarded one brings it back', async () => {
+    const { s, relay } = await start();
     const w = await article(s);
     relay.replies.push({
       body: { data: [b64(await pngBytes(64, 64)), b64(await pngBytes(64, 64, '#00ff00'))] },
@@ -620,19 +646,145 @@ describe('AI images (QC-070)', () => {
         })
       ).job.id,
     );
+    const [c0, c1] = imageResultOf(job)?.candidates ?? [];
     await s.client.ai.images.discard(w.id, job.id, 0);
     const shown = imageResultOf(await s.client.ai.job(job.id));
-    expect(shown?.candidates.map((c) => c.expired)).toEqual([true, false]);
-    const gone = await fetch(`${s.baseUrl}/api/v1/works/${w.id}/ai/images/${job.id}/candidates/0`, {
-      headers: { authorization: `Bearer ${TEST_TOKEN}` },
+    expect(shown?.candidates.map((c) => [c.discarded, c.expired])).toEqual([
+      [true, false],
+      [false, false],
+    ]);
+    const trashed = await s.client.assets.get(c0?.asset_id ?? '');
+    expect(trashed.deleted_at).not.toBeNull();
+    expect((await s.client.assets.list({ scope: 'trash', ai_generated: 'true' })).total).toBe(1);
+    // Discarding twice is harmless; the file is still there.
+    await s.client.ai.images.discard(w.id, job.id, 0);
+    expect(fs.existsSync(s.layout.abs(trashed.path))).toBe(true);
+    // Restored in the library: no longer discarded.
+    await s.client.assets.restore(c0?.asset_id ?? '');
+    expect(imageResultOf(await s.client.ai.job(job.id))?.candidates[0]?.discarded).toBe(false);
+    // Keeping a discarded one brings it back from 回收站 first.
+    await s.client.ai.images.discard(w.id, job.id, 1);
+    const kept = await s.client.ai.images.keep(w.id, job.id, {
+      index: 1,
+      base_revision: w.current_revision_id,
+      placement: { type: 'library' },
     });
-    expect(gone.status).toBe(404);
+    expect(kept.asset_id).toBe(c1?.asset_id);
+    expect((await s.client.assets.get(kept.asset_id)).deleted_at).toBeNull();
+    expect((await s.client.assets.list()).total).toBe(2);
+  });
 
-    expect(s.images.sweep()).toBe(0);
+  it('dedupes by content, lists a work’s images by purpose and platform', async () => {
+    const { s, relay } = await start();
+    const w = await article(s);
+    const same = await pngBytes(80, 80, '#336699');
+    const make = async (body: Parameters<typeof s.client.ai.images.create>[1], data: Buffer) => {
+      relay.replies.push({ body: { data: [b64(data)] } });
+      return run(s, (await s.client.ai.images.create(w.id, body)).job.id);
+    };
+    const a = await make(
+      { provider: 'new-api', model: MODEL, purpose: 'image', prompt: 'a' },
+      same,
+    );
+    const b = await make(
+      { provider: 'new-api', model: MODEL, purpose: 'image', prompt: 'b' },
+      same,
+    );
+    const assetA = imageResultOf(a)?.candidates[0]?.asset_id;
+    expect(imageResultOf(b)?.candidates[0]?.asset_id).toBe(assetA);
+    // The first source stays.
+    expect((await s.client.assets.get(assetA ?? '')).ai_source?.job_id).toBe(a.id);
+    const cover = await make(
+      { provider: 'new-api', model: MODEL, purpose: 'cover', platform: 'xiaohongshu' },
+      await pngBytes(300, 400, '#aa0000'),
+    );
+    const workCover = await make(
+      { provider: 'new-api', model: MODEL, purpose: 'cover' },
+      await pngBytes(300, 300, '#00aa00'),
+    );
+    const all = await s.client.works.generatedImages(w.id);
+    expect(all.items.map((i) => i.ai_source?.job_id)).toEqual([workCover.id, cover.id, a.id]);
+    const covers = await s.client.works.generatedImages(w.id, { purpose: 'cover' });
+    expect(covers.items.map((i) => i.ai_source?.job_id)).toEqual([workCover.id, cover.id]);
+    const xhs = await s.client.works.generatedImages(w.id, {
+      purpose: 'cover',
+      platform: 'xiaohongshu',
+    });
+    expect(xhs.items.map((i) => i.ai_source?.platform)).toEqual(['xiaohongshu']);
+    await s.client.ai.images.discard(w.id, cover.id, 0);
+    expect((await s.client.works.generatedImages(w.id, { purpose: 'cover' })).items).toHaveLength(
+      1,
+    );
+    expect((await s.client.works.generatedImages(w.id, { scope: 'trash' })).items).toHaveLength(1);
+    expect((await s.client.works.generatedImages(w.id, { scope: 'all' })).items).toHaveLength(3);
+    const missing = await apiError(
+      s.client.works.generatedImages('00000000-0000-4000-8000-000000000000'),
+    );
+    expect(missing.status).toBe(404);
+  });
+
+  it('after the upgrade, brings earlier cached candidates into the library once, deleting nothing', async () => {
+    const { s, relay } = await start({ images: { candidateTtlMs: 60_000 } });
+    const w = await article(s);
+    relay.replies.push({ body: { data: [b64(await pngBytes(90, 90, '#445566'))] } });
+    const job = await run(
+      s,
+      (
+        await s.client.ai.images.create(w.id, {
+          provider: 'new-api',
+          model: MODEL,
+          purpose: 'image',
+          prompt: '舊',
+        })
+      ).job.id,
+    );
+    // As a job from before QC-139: no library record, the image only in the cache.
+    const assetId = imageResultOf(job)?.candidates[0]?.asset_id ?? '';
+    const libraryFile = s.layout.abs((await s.client.assets.get(assetId)).path);
+    s.db.prepare('DELETE FROM asset_ai_candidates').run();
+    s.db.prepare('DELETE FROM asset_ai_sources').run();
+    fs.mkdirSync(s.layout.aiImageJobDir(job.id), { recursive: true });
+    const cached = path.join(s.layout.aiImageJobDir(job.id), '0.jpg');
+    fs.copyFileSync(libraryFile, cached);
+    // A second, different picture of that job, never in the library.
+    const other = await sharp(await pngBytes(90, 90, '#998877'))
+      .jpeg()
+      .toBuffer();
+    fs.writeFileSync(path.join(s.layout.aiImageJobDir(job.id), '1.jpg'), other);
+    s.db
+      .prepare(
+        "UPDATE ai_jobs SET result = json_set(result, '$.json.candidates[1]', json(?)) WHERE id = ?",
+      )
+      .run(
+        JSON.stringify({
+          index: 1,
+          width: 90,
+          height: 90,
+          mime: 'image/jpeg',
+          bytes: other.length,
+          expired: false,
+          url: null,
+          expires_at: null,
+        }),
+        job.id,
+      );
+
+    expect(await s.images.backfill()).toBe(2);
+    expect(await s.images.backfill()).toBe(0);
+    expect(fs.existsSync(cached)).toBe(true);
+    const library = await s.client.assets.list({ ai_generated: 'true' });
+    expect(library.total).toBe(2);
+    expect(library.items.map((a) => a.ai_source?.prompt)).toEqual(['舊', '舊']);
+    const shown = imageResultOf(await s.client.ai.job(job.id));
+    expect(shown?.candidates.map((c) => c.asset_id)).toContain(assetId);
+    // The cache is still swept when it gets old; the library keeps the images.
     const old = new Date(Date.now() - 120_000);
     fs.utimesSync(s.layout.aiImageJobDir(job.id), old, old);
     expect(s.images.sweep()).toBe(1);
-    expect(imageResultOf(await s.client.ai.job(job.id))?.candidates[1]?.expired).toBe(true);
+    expect(imageResultOf(await s.client.ai.job(job.id))?.candidates.map((c) => c.expired)).toEqual([
+      false,
+      false,
+    ]);
   });
 });
 

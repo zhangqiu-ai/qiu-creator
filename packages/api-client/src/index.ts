@@ -18,6 +18,7 @@ import {
   WorkMediaResponseSchema,
   AttachWorkMediaRequestSchema,
   AttachWorkMediaResponseSchema,
+  WorkGeneratedImagesResponseSchema,
   BatchWorksRequestSchema,
   BatchWorksResponseSchema,
   DeleteWorkRequestSchema,
@@ -26,6 +27,8 @@ import {
   PurgedWorkSchema,
   RestoreWorkRequestSchema,
   type AttachWorkMediaResponse,
+  type WorkGeneratedImagesQuery,
+  type WorkGeneratedImagesResponse,
   type BatchWorksRequest,
   type BatchWorksResponse,
   type DeleteWorkRequest,
@@ -216,6 +219,11 @@ export interface CreatorHubClient {
      * `src` to insert. External works answer 409 `attach_external_unsupported`.
      */
     attachMedia(id: string, assetId: string): Promise<AttachWorkMediaResponse>;
+    /** QC-139: images AI made for this work, newest first (with `ai_source`). */
+    generatedImages(
+      id: string,
+      query?: WorkGeneratedImagesQuery,
+    ): Promise<WorkGeneratedImagesResponse>;
     /**
      * Move to 回收站 (QC-051). Pass `base_revision` or `options.ifMatch`.
      * External works are only unindexed unless `move_original_to_trash` (owner only).
@@ -387,6 +395,16 @@ export function createClient(options: CreatorHubClientOptions): CreatorHubClient
         ),
       media: (id) =>
         request(WorkMediaResponseSchema, 'GET', `/api/v1/works/${encodeURIComponent(id)}/media`),
+      generatedImages: (id, query = {}) => {
+        const params = new URLSearchParams();
+        for (const [k, v] of Object.entries(query)) params.set(k, String(v));
+        const qs = params.toString();
+        return request(
+          WorkGeneratedImagesResponseSchema,
+          'GET',
+          `/api/v1/works/${encodeURIComponent(id)}/generated-images${qs === '' ? '' : `?${qs}`}`,
+        );
+      },
       attachMedia: (id, assetId) =>
         request(
           AttachWorkMediaResponseSchema,

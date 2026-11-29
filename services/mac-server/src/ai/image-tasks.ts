@@ -9,6 +9,7 @@ import {
   AiImageRequestSchema,
   AiImageResultSchema,
   PLATFORM_COVER_RATIOS,
+  PlatformSchema,
   estimateTokens,
   type AiCostEstimate,
   type AiImageAspectRatio,
@@ -19,12 +20,14 @@ import {
   type AiImageResult,
   type AiJobRecord,
   type AiTask,
+  type AssetRecord,
   type Prompt,
   type WorkAiJobResponse,
   type WorkDetail,
 } from '@qiu-creator/contracts';
 import { parseWorkSource, writeWorkSource } from '@qiu-creator/domain';
 import sharp from 'sharp';
+import type { AssetLibrary } from '../assets/asset-library.js';
 import type { AssetService } from '../assets/asset-service.js';
 import { ServiceError } from '../errors.js';
 import type { Layout } from '../layout.js';
@@ -73,11 +76,16 @@ const COVER_TEXT_CHARS = 500;
  * AI image and cover generation through the New API relay (QC-070).
  *
  * - Sent only when the user asks, with the relay's first-use notice confirmed.
- * - Results are candidates in `cache/ai-images/` (cropped to the asked ratio,
- *   decoded and re-encoded, so only real images are kept); nothing touches the
- *   work until the user keeps one, which adds it to the library, copies it
- *   into the work's `assets/` and writes an `ai_accepted` revision.
- * - Unkept candidates are deleted after `AI_IMAGE_CANDIDATE_TTL_HOURS`.
+ * - QC-139: every image the job makes goes into the library as soon as the
+ *   job has it (cropped to the asked ratio, decoded and re-encoded, so only
+ *   real images are kept), with where it came from (`asset_ai_sources`).
+ *   `cache/ai-images/` is only where it passes through. Nothing touches the
+ *   work until the user keeps one, which copies that asset into the work's
+ *   `assets/` and writes an `ai_accepted` revision; discarding moves the
+ *   asset to the library's 回收站.
+ * - Candidates of jobs from before QC-139 still in the cache are brought into
+ *   the library when the service starts; the cache is swept after
+ *   `AI_IMAGE_CANDIDATE_TTL_HOURS` as before.
  */
 export class ImageAiService {
   private readonly ttlMs: number;
@@ -89,6 +97,7 @@ export class ImageAiService {
     private readonly ai: AiService,
     private readonly works: WorkService,
     private readonly assets: AssetService,
+    private readonly library: AssetLibrary,
     private readonly attacher: WorkMediaAttacher,
     private readonly layout: Layout,
     private readonly client: NewApiImageClient,
@@ -105,6 +114,7 @@ export class ImageAiService {
   }
 
   start(): void {
+    this.backfill().catch(() => undefined);
     this.sweep();
     this.timer = setInterval(() => this.sweep(), this.sweepMs);
     this.timer.unref();
@@ -255,7 +265,9 @@ export class ImageAiService {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const ratio = ratioOf(task.aspect_ratio as AiImageAspectRatio);
-    const meta: Omit<AiImageResult['candidates'][number], 'url' | 'expires_at' | 'expired'>[] = [];
+    const meta: (Omit<AiImageResult['candidates'][number], 'url' | 'expires_at' | 'expired'> & {
+      asset_id: string;
+    })[] = [];
     try {
       for (const [index, image] of result.images.entries()) {
         let bytes: Buffer;
@@ -264,11 +276,20 @@ export class ImageAiService {
         } else {
           bytes = await this.download(image.url, dir, this.client.base(ctx.baseUrl), ctx.signal);
         }
-        meta.push(await writeCandidate(bytes, ratio, dir, index));
+        const written = await writeCandidate(bytes, ratio, dir, index);
+        // QC-139: straight into the library, with where it came from.
+        const assetId = await this.toLibrary(
+          { id: ctx.job.id, model: ctx.job.model, work_id: ctx.job.work_id },
+          task,
+          ctx.input.prompt,
+          written.index,
+          written.mime,
+        );
+        meta.push({ ...written, asset_id: assetId });
       }
-    } catch (err) {
+    } finally {
+      // Only a stop on the way: everything kept is in the library now.
       fs.rmSync(dir, { recursive: true, force: true });
-      throw err;
     }
     const price = this.ai.price(ctx.job.model, 'new-api');
     // Per-image price when set; else tokens (when the relay reported them) at the token price.
@@ -356,11 +377,14 @@ export class ImageAiService {
     const parsed = AiImageResultSchema.safeParse(job.result.json);
     if (!parsed.success) return job;
     const candidates = parsed.data.candidates.map((c) => {
-      const there = this.candidatePath(job.id, c.index, c.mime) !== null;
-      if (!there) return { ...c, expired: true, url: null, expires_at: null };
+      const assetId = this.assets.aiCandidateAsset(job.id, c.index);
+      const asset = assetId === null ? null : this.libraryAsset(assetId);
+      const there = asset !== null || this.candidatePath(job.id, c.index, c.mime) !== null;
+      const known = { ...c, asset_id: asset?.id ?? null, discarded: asset?.deleted_at != null };
+      if (!there) return { ...known, expired: true, url: null, expires_at: null };
       const signed = sign?.(aiImageMediaPath(job.id, c.index));
       return {
-        ...c,
+        ...known,
         expired: false,
         url: signed?.url ?? null,
         expires_at: signed === undefined ? null : signed.expiresAt.toISOString(),
@@ -372,16 +396,26 @@ export class ImageAiService {
   /** The candidate's file and type; 404 when the job, the candidate or its file is gone. */
   candidateFile(jobId: string, index: number, workId?: string): { file: string; mime: string } {
     const { candidate } = this.candidate(jobId, index, workId);
+    const assetId = this.assets.aiCandidateAsset(jobId, index);
+    const asset = assetId === null ? null : this.libraryAsset(assetId);
+    if (asset !== null) {
+      try {
+        return { file: this.assets.filePath(asset), mime: asset.mime_type };
+      } catch {
+        // The library file is gone: fall through to the old cache.
+      }
+    }
     const file = this.candidatePath(jobId, index, candidate.mime);
     if (file === null) throw new ServiceError(404, 'not_found', 'the candidate is no longer kept');
     return { file, mime: candidate.mime };
   }
 
-  discard(workId: string, jobId: string, index: number): void {
-    const { candidate } = this.candidate(jobId, index, workId);
-    const file = this.candidatePath(jobId, index, candidate.mime);
-    if (file !== null) fs.rmSync(file, { force: true });
-    this.removeEmptyDir(jobId);
+  /** 捨棄 (QC-139): the image moves to the library's 回收站, where it can be restored. */
+  async discard(workId: string, jobId: string, index: number): Promise<void> {
+    const { job, candidate } = this.candidate(jobId, index, workId);
+    const assetId = await this.ensureAsset(job, candidate);
+    if (assetId === null) return;
+    if (this.assets.get(assetId).deleted_at == null) await this.library.trash(assetId, {});
   }
 
   async keep(
@@ -391,12 +425,6 @@ export class ImageAiService {
   ): Promise<AiImageKeepResponse> {
     const req = AiImageKeepRequestSchema.parse(body);
     const { job, candidate } = this.candidate(jobId, req.index, workId, true);
-    const file = this.candidatePath(jobId, req.index, candidate.mime);
-    if (file === null) {
-      throw new ServiceError(409, 'ai_job_not_acceptable', 'the candidate is no longer kept', {
-        expired: true,
-      });
-    }
     // Check the base before anything is copied, so a stale keep leaves no files behind.
     const current = this.works.get(workId);
     if (req.placement.type !== 'library' && current.current_revision_id !== req.base_revision) {
@@ -405,21 +433,14 @@ export class ImageAiService {
         base_revision: req.base_revision,
       });
     }
-    const ext = candidate.mime === 'image/png' ? 'png' : 'jpg';
-    const temp = path.join(this.layout.incomingDir, `${randomUUID()}.${ext}`);
-    fs.copyFileSync(file, temp);
-    const stamp = this.now().toISOString().replace(/[-:]/g, '').slice(0, 15);
-    let assetId: string;
-    try {
-      const { asset } = await this.assets.ingest(
-        temp,
-        `ai-${stamp}-${String(req.index + 1)}.${ext}`,
-        'manual',
-      );
-      assetId = asset.id;
-    } finally {
-      fs.rmSync(temp, { force: true });
+    // QC-139: the library asset it already is; never a second one.
+    const assetId = await this.ensureAsset(job, candidate);
+    if (assetId === null) {
+      throw new ServiceError(409, 'ai_job_not_acceptable', 'the candidate is no longer kept', {
+        expired: true,
+      });
     }
+    if (this.assets.get(assetId).deleted_at != null) this.library.restore(assetId);
     const attached = await this.attacher.attach(workId, assetId);
     let work: WorkDetail = current;
     if (req.placement.type !== 'library') {
@@ -430,9 +451,119 @@ export class ImageAiService {
       work = this.works.acceptAi(workId, req.base_revision, { markdown, aiJobId: job.id });
       this.ai.markAccepted(job.id, work.current_revision_id);
     }
-    fs.rmSync(file, { force: true });
-    this.removeEmptyDir(jobId);
     return { work, asset_id: assetId, src: attached.src };
+  }
+
+  // ---- Library (QC-139) -------------------------------------------------------------------
+
+  /** Put one image of a job into the library with where it came from; returns the asset id. */
+  private async toLibrary(
+    job: { id: string; model: string; work_id: string | null },
+    task: ImageTask,
+    prompt: string,
+    index: number,
+    mime: string,
+    file: string = this.candidatePath(job.id, index, mime) ?? '',
+  ): Promise<string> {
+    const ext = mime === 'image/png' ? 'png' : 'jpg';
+    const temp = path.join(this.layout.incomingDir, `${randomUUID()}.${ext}`);
+    fs.copyFileSync(file, temp);
+    const now = this.now();
+    const stamp = now.toISOString().replace(/[-:]/g, '').slice(0, 15);
+    const kind = task.purpose === 'cover' ? 'cover' : 'image';
+    let assetId: string;
+    try {
+      const { asset } = await this.assets.ingest(
+        temp,
+        `ai-${kind}-${stamp}-${String(index + 1)}.${ext}`,
+        'manual',
+      );
+      assetId = asset.id;
+    } finally {
+      fs.rmSync(temp, { force: true });
+    }
+    this.assets.recordAiSource(assetId, {
+      job_id: job.id,
+      candidate_index: index,
+      work_id: job.work_id,
+      provider: 'new-api',
+      model: job.model,
+      prompt,
+      purpose: task.purpose,
+      platform: PlatformSchema.nullable().parse(task.platform ?? null),
+      aspect_ratio: task.aspect_ratio,
+      generated_at: now.toISOString(),
+    });
+    this.assets.linkAiCandidate(job.id, index, assetId);
+    return assetId;
+  }
+
+  /**
+   * The asset a candidate is: recorded since QC-139, or (an older job) taken
+   * from the cache into the library now. Null when it is in neither.
+   */
+  private async ensureAsset(
+    job: AiJobRecord,
+    candidate: AiImageResult['candidates'][number],
+  ): Promise<string | null> {
+    const known = this.assets.aiCandidateAsset(job.id, candidate.index);
+    if (known !== null && this.libraryAsset(known) !== null) return known;
+    const file = this.candidatePath(job.id, candidate.index, candidate.mime);
+    if (file === null || job.task?.type !== 'image_generation') return null;
+    return this.toLibrary(
+      { id: job.id, model: job.model, work_id: job.work_id },
+      job.task,
+      this.ai.inputOf(job.id)?.prompt ?? '',
+      candidate.index,
+      candidate.mime,
+      file,
+    );
+  }
+
+  private libraryAsset(id: string): AssetRecord | null {
+    try {
+      return this.assets.get(id);
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * After the upgrade to QC-139: images of earlier jobs still in the cache go
+   * into the library once. Safe to run again (each is recorded, and the
+   * library deduplicates by content); no file is deleted here.
+   */
+  async backfill(): Promise<number> {
+    let added = 0;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(this.layout.aiImagesDir, { withFileTypes: true });
+    } catch {
+      return 0;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      let job: AiJobRecord;
+      try {
+        job = this.ai.get(entry.name);
+      } catch {
+        continue;
+      }
+      const result =
+        job.task?.type === 'image_generation' && job.status === 'succeeded'
+          ? AiImageResultSchema.safeParse(job.result?.json)
+          : null;
+      if (result?.success !== true) continue;
+      for (const c of result.data.candidates) {
+        if (this.assets.aiCandidateAsset(job.id, c.index) !== null) continue;
+        try {
+          if ((await this.ensureAsset(job, c)) !== null) added += 1;
+        } catch {
+          // Unreadable: left for the next start.
+        }
+      }
+    }
+    return added;
   }
 
   /** Delete candidates older than the TTL; returns how many job folders went. */
@@ -489,15 +620,6 @@ export class ImageAiService {
     const ext = mime === 'image/png' ? 'png' : 'jpg';
     const file = path.join(this.layout.aiImageJobDir(jobId), `${String(index)}.${ext}`);
     return fs.existsSync(file) ? file : null;
-  }
-
-  private removeEmptyDir(jobId: string): void {
-    const dir = this.layout.aiImageJobDir(jobId);
-    try {
-      if (fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
-    } catch {
-      // Already gone.
-    }
   }
 }
 
