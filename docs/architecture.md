@@ -283,10 +283,12 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | GET | `/api/v1/works/:id/variants` | 四個平台的解析結果（`VariantView`，依小紅書、公眾號、抖音、視頻號排序），沒有覆寫的平台也列出（QC-084） |
 | POST | `/api/v1/works/:id/variants` | **已棄用（QC-084）**：為沒有資料列的平台建立「全部跟隨」的列；已有的列在 `skipped` |
 | GET | `/api/v1/works/:id/variants/:platform` | 單一平台解析結果：各欄位與 `*_source`、推導出的正文、`warnings`、`revision`（還沒有覆寫時為 0），回 `ETag: "<revision>"` |
-| PATCH | `/api/v1/works/:id/variants/:platform` | 設定或清除覆寫值：`title`、`cover`、`images`、`tags`，以及只限公眾號的 `layout_theme`（QC-136；其他平台回 400），null 代表改回跟隨；`body` 只接受 null（清除舊資料的正文覆寫），字串回 400 `body_not_editable`；需要 `base_revision` 或 `If-Match`（第一次為 0），過期回 409 |
+| PATCH | `/api/v1/works/:id/variants/:platform` | 設定或清除覆寫值：`title`、`summary`（公眾號摘要、抖音／視頻號描述；小紅書回 400，QC-138）、`cover`（可帶裁切框 `crop`，公眾號另有 `crop_square`）、`images`、`tags`，以及只限公眾號的 `layout_theme`（QC-136；其他平台回 400），null 代表改回跟隨；`body` 只接受 null（清除舊資料的正文覆寫），字串回 400 `body_not_editable`；需要 `base_revision` 或 `If-Match`（第一次為 0），過期回 409 |
 | POST | `/api/v1/works/:id/variants/:platform/draft` | **已棄用（QC-084）**：全部改回跟隨原稿；沒有資料列時建立（201），有時需要 base |
 | DELETE | `/api/v1/works/:id/variants/:platform` | 清除該平台全部覆寫（留墓碑、保留歷史，版本號不回頭）；需要 `If-Match` |
 | GET | `/api/v1/works/:id/variants/:platform/revisions[/:revision]` | 覆寫值的歷史；QC-084 之前的版本在 `legacy` 帶完整內容 |
+| POST | `/api/v1/works/:id/variants/:platform/revert` | 把標題、摘要、標籤、封面（或只 `fields` 列的）改回 `to_revision` 當時的值，寫成新版本；`to_revision: 0` 是沒有任何覆寫；需要 base，過期 409（QC-138） |
+| POST | `/api/v1/works/:id/variants/apply` | 套用到其他平台：把 `from` 平台的 `fields` 依各目標的上限調整後寫入；每個目標各帶 base，過期的那個回 `error: revision_conflict`，其他照寫（QC-138） |
 | GET | `/api/v1/settings/wechat-layout-theme` | 使用者上次選的公眾號排版主題（`theme`，沒選過為 null）與沒有自己主題的作品實際用的（`effective`）（QC-136） |
 | GET | `/api/v1/events` | SSE 變更事件 |
 | GET | `/api/v1/changes` | 變更記錄的 JSON 分頁（`since`、`limit` 1–500，回 `next_since`、`has_more`、`latest_seq`），與 SSE 是同一份記錄；給輪詢的用戶端（MCP `changes_since`）（QC-087） |
@@ -318,6 +320,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | POST | `/api/v1/ai/jobs/:id/cancel`、`/retry` | 取消排隊或進行中的任務（中止供應商請求）；重跑失敗或已取消的任務 |
 | GET | `/api/v1/ai/usage?month=YYYY-MM` | 各供應商的 token 與估算費用、本月提醒狀態；`unpriced_jobs` 是有用量但沒有價格的任務數，費用不在 `cost_usd` 裡（QC-057） |
 | POST | `/api/v1/works/:id/ai/suggestions` | 四平台標題／簡介／標籤候選（202，AI 任務）；不寫入任何東西；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key` |
+| POST | `/api/v1/works/:id/ai/extract` | 從正文提取：一個平台的標題、摘要／描述、標籤（AI）與封面（從作品的圖挑），直接寫入但不碰使用者改過的欄位；202，AI 任務，進度逐欄回報；支援 `Idempotency-Key`（QC-138） |
 | POST | `/api/v1/works/:id/ai/rewrite` | 改寫候選：潤色、縮寫、擴寫、語氣、自訂指令；全文或選取範圍（202，AI 任務）；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key` |
 | POST | `/api/v1/assets/:id/ai/video-understanding/estimate` | 視頻送出前的上限檢查與費用估算，並告知有無可沿用的舊結果；不送出 |
 | POST | `/api/v1/assets/:id/ai/video-understanding` | Gemini 視頻理解；命中快取回 200 `cached: true`（不送出、不計費），同樣分析進行中回 `in_progress: true`，否則 202 |
@@ -781,6 +784,29 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
 - **生效主題由伺服器算好：** `VariantView` 的 `layout_theme`（自己的，或 null）、`layout_theme_effective`（自己的 → 上次選的 → 素箋）、`layout_theme_source`（`override`／`preference`／`default`）。其他平台三個欄位都是 null。所以「沒有自己主題」的作品會跟著使用者之後的選擇改變。
 - **資料表（`0025_wechat_layout_theme`）：** `platform_variants` 與 `platform_variant_revisions` 各加 `layout_theme`（CHECK 只收四個 id 或 NULL）。歷史的 `overrides.layout_theme` 在之前的版本為 null。回滾 SQL `WECHAT_LAYOUT_THEME_ROLLBACK_SQL` 只刪這兩欄；`app_settings` 裡的偏好留著（舊版本不讀）。只改了主題的平台版本保留資料列與版本號，回滾後等於沒有覆寫。
 - **MCP：** `variant_update` 收 `layout_theme`；`variant_get` 回生效主題。偏好端點列在排除清單（App 新作品的預設；作品實際主題已在 `variant_get`）。
+
+### 發布資料：摘要、欄位標記、從正文提取、套用到其他平台（QC-138）
+
+原型 PT-20261129-003。「發布編輯」改為「發布資料」面板，每個平台的標題、摘要／描述、標籤、封面。
+
+- **摘要／描述：** 平台版本的覆寫值 `summary`，**不跟隨作品**（作品的簡介只給作品庫用）。公眾號叫「摘要」，抖音、視頻號叫「描述」，小紅書沒有（PATCH 送 `summary` 回 400，`VariantView.summary` 為 null）。
+  - 規則和其他覆寫一樣：base、428、409、歷史、`work.variant_changed`；空字串視同 null。
+  - 上限在 `PLATFORM_LIMITS.summaryMaxChars`：公眾號 120、抖音 1000、視頻號 1000，都是 NOT_VERIFIED（沒有官方文件可核對）。超過時 `warnings` 有 `summary_too_long`，不擋寫入。
+  - Agent 寫入的摘要照字體規則轉換，`script_conversion` 裡報為 `description`。
+- **欄位標記 `field_marks`：** `{title?, summary?, tags?, cover?}`，值為 `ai` 或 `user`，存在覆寫列與每個歷史版本。使用者（或 Agent）PATCH 改了某欄就標 `user`，改回 null 就刪標記；提取寫入的標 `ai`。提取只填「空的、跟隨作品的、上次由 AI 寫的」欄位，標 `user` 的一律跳過。
+- **封面裁切框：** `cover.crop`（`{x, y, w, h}`，0–1 的比例，必須落在圖內），公眾號另存 1:1 的 `crop_square`（分享卡片用）。放在既有的封面 JSON 裡，沒有新欄位。視頻幀封面沒有裁切框。
+- **從正文提取（`POST /works/:id/ai/extract`）：** AI 任務 `platform_extract`，動作沿用 `platform_variant`（首次使用告知、金鑰、預算照舊）。
+  - 每個欄位一次小請求（標題、摘要、標籤各自的結構化輸出，提示裡寫明平台上限），**逐欄寫入**：每寫一欄就是一個新版本，歷史 `source: ai`、`ai_job_id` 是這次任務；`ai_job.progress` 的 `fields[]` 逐欄更新（`pending`→`running`→`written`／`skipped`／`unchanged`／`failed`）。
+  - 封面不用 AI 生圖：貼圖作品用第一張圖（`first_image`，本來就是封面，所以回 `unchanged`/`same`），視頻作品用影片畫格（`video_frame`，沿用已選的秒數，沒有就 1 秒），文章用正文最大的圖（`largest`），依平台比例置中裁切。沒有圖回 `unchanged`/`no_image`，`cover_choice` 為 null，App 提示改用 AI 生成。
+  - 部分失敗：失敗的欄位標 `failed` 與錯誤碼，已寫的保留，任務本身算成功；用 `fields: [那一欄]` 再提取一次即可單獨重試。取消時中止供應商請求，已寫的欄位保留。
+  - 寫入前重讀目前的值；任務執行期間使用者剛好改了那欄（標記變成 `user`），就跳過（`user_edited`），不覆蓋。
+  - 結果 `result.json`：`{type: 'platform_extract', platform, before_revision, fields, cover_choice}`。
+- **撤銷（`POST …/variants/:platform/revert`）：** `{base_revision, to_revision, fields?}`。整次撤銷 = `to_revision: before_revision`；單欄撤銷加 `fields: ['summary']`。寫成新版本（版本號不回頭），標記一併還原。目標版本不存在回 404。
+- **套用到其他平台（`POST …/variants/apply`）：** 放在後端，前端用 contracts 的同一個純函式 `adaptToPlatform` 在確認面板預覽。理由：一次寫多個平台時，每個平台各自核對 base、各自成一個版本，過期的那個單獨回 `revision_conflict`、其他照寫，這要在服務端才能做得一致；Agent 也用得到同一個行為。
+  - 調整規則：標題、摘要超過目標上限就跳過（`title_too_long`／`summary_too_long`，縮短需要 AI），目標沒有摘要回 `no_summary`；標籤只留前 N 個（`tags_trimmed`）；封面依目標比例、以來源裁切框的中心重新裁切（`cover_recropped`，公眾號另算 1:1）。值相同回 `skipped`/`same`，來源是空的回 `source_empty`。
+  - 寫入的欄位標 `user`（是使用者決定套用的），之後提取不會覆蓋。每個目標回 `before_revision`，可用 revert 撤銷那個平台的套用。
+- **資料表（`0028_variant_summary_marks`）：** `platform_variants` 加 `summary_override`、`field_marks`；`platform_variant_revisions` 加 `summary_override`、`field_marks`、`ai_job_id`。只加欄位。回滾 SQL `VARIANT_SUMMARY_MARKS_ROLLBACK_SQL` 刪這五欄與 `0028` 的遷移記錄。編號接在 QC-137 的 0026、QC-139 的 0027 之後。
+- **MCP：** `variant_update` 收 `summary` 與裁切框；新增 `variant_revert`、`variants_apply`（write）。提取在 `/works/:id/ai/` 下，照既有慣例只給主權杖、列在 MCP 排除範圍（AI 會花使用者的錢、把內容送第三方，需要使用者在 App 觸發）。
 
 ## AI 基礎（QC-021）
 
@@ -1461,6 +1487,7 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 | `projects_suggest` | `GET /api/v1/works/:id/project-suggestions` 或 `POST /api/v1/projects/suggestions`（QC-092） | read |
 | `project_rules_preview` | `POST /api/v1/projects/:id/rules/preview`（QC-092） | read |
 | `variant_update` | `PATCH /api/v1/works/:id/variants/:platform`；`reset_all` 時 `DELETE` 同一路由 | write |
+| `variant_revert`、`variants_apply` | `POST …/variants/:platform/revert`、`POST …/variants/apply`（QC-138） | write |
 
 - **正文（QC-089）：**
   - Agent 用 `work_propose_edit`（`propose`）提出修改，由使用者在 App 採用或捨棄。

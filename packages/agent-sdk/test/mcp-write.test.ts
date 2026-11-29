@@ -512,6 +512,61 @@ describe('MCP scenario: edits, conflicts and history', () => {
     expect(stale).toMatchObject({ status: 409, details: { current_revision: 1 } });
   });
 
+  it('sets a 摘要, undoes it with variant_revert, and copies to other platforms (QC-138)', async () => {
+    const c = await agent();
+    const work = await owner.works.create({
+      title: '發布資料',
+      markdown: '# 發布資料\n\n正文。\n',
+    });
+    const set = await ok<VariantView>(c, 'variant_update', {
+      id: work.id,
+      platform: 'wechat_mp',
+      base_revision: 0,
+      summary: '一段摘要',
+      tags: ['a', 'b', 'c', 'd', 'e', 'f'],
+    });
+    expect(set).toMatchObject({
+      revision: 1,
+      summary: '一段摘要',
+      field_marks: { summary: 'user', tags: 'user' },
+    });
+    const applied = await ok<{
+      items: { platform: string; fields: { field: string; result: string }[] }[];
+    }>(c, 'variants_apply', {
+      id: work.id,
+      from: 'wechat_mp',
+      fields: ['summary', 'tags'],
+      targets: [
+        { platform: 'douyin', base_revision: 0 },
+        { platform: 'xiaohongshu', base_revision: 0 },
+      ],
+    });
+    expect(applied.items.map((i) => i.fields.map((f) => f.result))).toEqual([
+      ['applied', 'adjusted'],
+      ['skipped', 'applied'],
+    ]);
+    expect((await owner.variants.get(work.id, 'douyin')).tags).toEqual(['a', 'b', 'c', 'd', 'e']);
+    const undone = await ok<VariantView>(c, 'variant_revert', {
+      id: work.id,
+      platform: 'wechat_mp',
+      base_revision: 1,
+      to_revision: 0,
+      fields: ['summary'],
+    });
+    expect(undone).toMatchObject({
+      revision: 2,
+      summary: null,
+      tags: ['a', 'b', 'c', 'd', 'e', 'f'],
+    });
+    const stale = await fails(c, 'variant_revert', {
+      id: work.id,
+      platform: 'wechat_mp',
+      base_revision: 1,
+      to_revision: 0,
+    });
+    expect(stale).toMatchObject({ status: 409, details: { current_revision: 2 } });
+  });
+
   it('renames, deletes and restores projects', async () => {
     const c = await agent();
     const p = await ok<Project>(c, 'project_create', { name: '旅行' });

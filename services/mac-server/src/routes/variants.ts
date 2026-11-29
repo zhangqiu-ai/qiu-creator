@@ -12,6 +12,9 @@ import {
   VariantViewSchema,
   WorkIdParamsSchema,
   type Platform,
+  ApplyVariantFieldsRequestSchema,
+  ApplyVariantFieldsResponseSchema,
+  RevertVariantRequestSchema,
 } from '@qiu-creator/contracts';
 import { resolveBaseRevision } from '@qiu-creator/domain';
 import { z } from 'zod';
@@ -118,15 +121,67 @@ export function registerVariantRoutes(
         () => textScripts.forWork(id),
         () => ({ title: shown?.title, tags: shown?.tags }),
       );
+      // QC-138: an agent's 摘要／描述 goes in the work's script too (reported as `description`).
+      const summary =
+        typeof value.summary === 'string'
+          ? textScripts.forAgent(
+              { description: value.summary },
+              () => textScripts.forWork(id),
+              () => ({ description: shown?.summary ?? null }),
+            )
+          : null;
       const v = await variants.patch(
         id,
         platform,
         base(id, platform, bodyBase, req.headers['if-match']),
-        value,
+        summary === null ? value : { ...value, summary: summary.value.description },
       );
       reply.header('etag', etag(v.revision));
-      return { ...v, ...withConversion(conversion) };
+      const fields = [...(conversion?.fields ?? []), ...(summary?.conversion?.fields ?? [])];
+      const merged =
+        fields.length === 0
+          ? undefined
+          : { script: (conversion ?? summary?.conversion)?.script ?? 'zh-Hans', fields };
+      return { ...v, ...withConversion(merged) };
     },
+  );
+
+  app.post(
+    '/api/v1/works/:id/variants/:platform/revert',
+    {
+      schema: {
+        description:
+          '撤銷 (QC-138): set fields (title, summary, tags, cover; all when `fields` is absent) back to what they were at `to_revision`, with their marks, as a new revision. Undo an extraction with its `before_revision`, one field of it with `fields`, or an apply to this platform. Requires `base_revision` or `If-Match`; 409 when stale.',
+        params: VariantParamsSchema,
+        body: RevertVariantRequestSchema,
+        response: { 200: VariantViewSchema, ...writeErrors },
+      },
+    },
+    async (req, reply) => {
+      const { id, platform } = req.params;
+      const v = await variants.revert(
+        id,
+        platform,
+        base(id, platform, req.body.base_revision, req.headers['if-match']),
+        req.body,
+      );
+      reply.header('etag', etag(v.revision));
+      return v;
+    },
+  );
+
+  app.post(
+    '/api/v1/works/:id/variants/apply',
+    {
+      schema: {
+        description:
+          '套用到其他平台 (QC-138): copy title, summary, tags or cover of `from` to each target, fitted to its limits with `adaptToPlatform`: tags beyond the limit are dropped, a cover is re-cut to the target ratio, a title or summary over the limit is not written (`reason`). Each target needs its own `base_revision`; a stale one is reported as `revision_conflict` and the others still go. One revision per target (undo with revert to `before_revision`).',
+        params: WorkIdParamsSchema,
+        body: ApplyVariantFieldsRequestSchema,
+        response: { 200: ApplyVariantFieldsResponseSchema, ...writeErrors },
+      },
+    },
+    (req) => variants.apply(req.params.id, req.body),
   );
 
   app.post(

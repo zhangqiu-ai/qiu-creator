@@ -1,17 +1,29 @@
 import { randomUUID } from 'node:crypto';
 import {
   DEFAULT_WECHAT_LAYOUT_THEME,
+  ApplyVariantFieldsRequestSchema,
   PLATFORM_LIMITS,
+  RevertVariantRequestSchema,
+  adaptToPlatform,
   PlatformSchema,
   VariantCoverSchema,
   VariantOverrideRevisionSchema,
+  VariantFieldMarksSchema,
   VariantViewSchema,
   WechatLayoutThemeSchema,
+  charCount,
+  type ApplyFieldOutcome,
+  type ApplySource,
+  type ApplyVariantFieldsRequest,
+  type ApplyVariantFieldsResponse,
   type PatchVariantOverridesRequest,
+  type RevertVariantRequest,
   type Platform,
   type VariantCover,
   type VariantOverrideRevision,
+  type VariantFieldMarks,
   type VariantView,
+  type VariantWarning,
   type WechatLayoutTheme,
   type WorkDetail,
 } from '@qiu-creator/contracts';
@@ -60,6 +72,9 @@ interface VariantRow {
   body_override: string | null;
   /** 公眾號 layout theme (QC-136); null = follow the last picked one. */
   layout_theme: string | null;
+  /** QC-138: 摘要／描述 and who set each field (JSON). */
+  summary_override: string | null;
+  field_marks: string | null;
   /** 0 until the old values were turned into overrides (`backfill`). */
   overrides_ready: number;
 }
@@ -82,6 +97,10 @@ interface VariantRevisionRow {
   tags_override: string | null;
   body_override: string | null;
   layout_theme: string | null;
+  summary_override: string | null;
+  field_marks: string | null;
+  /** QC-138: the extraction that wrote this revision. */
+  ai_job_id: string | null;
   overrides_format: number;
 }
 
@@ -100,9 +119,13 @@ interface Overrides {
   body: string | null;
   /** 公眾號 only (QC-136). */
   layout_theme: WechatLayoutTheme | null;
+  /** QC-138: 摘要 (公眾號) or 描述 (抖音, 視頻號); never follows the work. */
+  summary: string | null;
+  /** QC-138: who set each publish field (`ai` or `user`); absent while following or empty. */
+  marks: VariantFieldMarks;
 }
 
-type OverrideField = keyof Overrides;
+type OverrideField = Exclude<keyof Overrides, 'marks'>;
 const FIELDS: readonly OverrideField[] = [
   'title',
   'cover',
@@ -110,6 +133,7 @@ const FIELDS: readonly OverrideField[] = [
   'tags',
   'body',
   'layout_theme',
+  'summary',
 ];
 
 const NO_OVERRIDES: Overrides = {
@@ -119,7 +143,25 @@ const NO_OVERRIDES: Overrides = {
   tags: null,
   body: null,
   layout_theme: null,
+  summary: null,
+  marks: {},
 };
+
+/** `marks` with `field` set to `mark`, or without it when `mark` is undefined. */
+function setMark(
+  marks: VariantFieldMarks,
+  field: keyof VariantFieldMarks,
+  mark: VariantFieldMarks[keyof VariantFieldMarks],
+): VariantFieldMarks {
+  const rest = Object.fromEntries(Object.entries(marks).filter(([k]) => k !== field));
+  return mark === undefined ? rest : { ...rest, [field]: mark };
+}
+
+function parseMarks(raw: string | null): VariantFieldMarks {
+  if (raw === null) return {};
+  const parsed = VariantFieldMarksSchema.safeParse(JSON.parse(raw));
+  return parsed.success ? parsed.data : {};
+}
 
 function parseTheme(raw: string | null): WechatLayoutTheme | null {
   const parsed = WechatLayoutThemeSchema.safeParse(raw);
@@ -166,6 +208,8 @@ function readOverrides(r: {
   tags_override: string | null;
   body_override: string | null;
   layout_theme: string | null;
+  summary_override: string | null;
+  field_marks: string | null;
 }): Overrides {
   return {
     title: r.title_override,
@@ -174,6 +218,8 @@ function readOverrides(r: {
     tags: r.tags_override === null ? null : jsonArray(r.tags_override),
     body: r.body_override,
     layout_theme: parseTheme(r.layout_theme),
+    summary: r.summary_override,
+    marks: parseMarks(r.field_marks),
   };
 }
 
@@ -185,7 +231,19 @@ function columns(o: Overrides): (string | null)[] {
     o.tags === null ? null : JSON.stringify(o.tags),
     o.body,
     o.layout_theme,
+    o.summary,
+    JSON.stringify(o.marks),
   ];
+}
+
+/** Fields an extraction fills and marks (QC-138). */
+const PUBLISH_FIELDS = ['title', 'summary', 'tags', 'cover'] as const;
+type PublishFieldName = (typeof PUBLISH_FIELDS)[number];
+
+/** An extraction may fill a field that is empty or following the work, or that it wrote last. */
+function canFill(o: Overrides, field: PublishFieldName): boolean {
+  if (o.marks[field] === 'user') return false;
+  return o[field] === null || o.marks[field] === 'ai';
 }
 
 const coverFromColumns = (asset: string | null, time: number | null): VariantCover | null =>
@@ -239,6 +297,241 @@ export class VariantService {
     return this.view(src, platform, this.readyRow(src, platform));
   }
 
+  // ---- 發布資料 (QC-138) -------------------------------------------------------------
+
+  /**
+   * Which publish fields an extraction may fill now: empty, following the
+   * work, or last written by an extraction. A field the user set is never
+   * overwritten (one set before QC-138, with no mark, counts as theirs).
+   */
+  async fillable(workId: string, platform: Platform): Promise<Record<PublishFieldName, boolean>> {
+    const src = await this.source(workId);
+    const row = this.readyRow(src, platform);
+    const o = row === undefined || row.deleted_at !== null ? NO_OVERRIDES : readOverrides(row);
+    return {
+      title: canFill(o, 'title'),
+      summary: canFill(o, 'summary'),
+      tags: canFill(o, 'tags'),
+      cover: canFill(o, 'cover'),
+    };
+  }
+
+  /** The revision a platform is at (0 before its first override). */
+  async revisionOf(workId: string, platform: Platform): Promise<number> {
+    const src = await this.source(workId);
+    return this.readyRow(src, platform)?.revision ?? 0;
+  }
+
+  /**
+   * One field written by an extraction (QC-138): its own revision, marked
+   * `ai` with the job. Checked again right before writing, so a field the
+   * user changed while the job ran is left alone.
+   */
+  async writeAi(
+    workId: string,
+    platform: Platform,
+    field: PublishFieldName,
+    value: string | string[] | VariantCover,
+    jobId: string,
+  ): Promise<{
+    status: 'written' | 'skipped' | 'unchanged';
+    reason: 'user_edited' | 'same' | null;
+    revision: number | null;
+  }> {
+    const src = await this.source(workId);
+    const row = this.readyRow(src, platform);
+    const current =
+      row === undefined || row.deleted_at !== null ? NO_OVERRIDES : readOverrides(row);
+    if (!canFill(current, field))
+      return { status: 'skipped', reason: 'user_edited', revision: null };
+    const next: Overrides = { ...current, marks: { ...current.marks, [field]: 'ai' } };
+    if (field === 'title' && typeof value === 'string') next.title = value;
+    else if (field === 'summary' && typeof value === 'string') next.summary = value;
+    else if (field === 'tags' && Array.isArray(value)) next.tags = [...new Set(value)];
+    else if (field === 'cover' && typeof value === 'object' && !Array.isArray(value)) {
+      next.cover = this.checkCover(src, value);
+    } else {
+      throw new ServiceError(400, 'validation_error', `not a ${field} value`);
+    }
+    if (same(current[field], next[field]))
+      return { status: 'unchanged', reason: 'same', revision: null };
+    let written = 0;
+    this.write(
+      workId,
+      platform,
+      row,
+      next,
+      (revision) => {
+        written = revision;
+        this.feed?.record('work', workId, 'work.variant_changed', {
+          platform,
+          revision,
+          fields: [field],
+          ai_job_id: jobId,
+        });
+      },
+      jobId,
+    );
+    return { status: 'written', reason: null, revision: written };
+  }
+
+  /**
+   * 撤銷 (QC-138): fields back to what they were at `to_revision`, marks
+   * included, as a new revision. `to_revision` 0 is before any override.
+   */
+  async revert(
+    workId: string,
+    platform: Platform,
+    baseRevision: string | null,
+    input: RevertVariantRequest,
+  ): Promise<VariantView> {
+    const req = RevertVariantRequestSchema.parse(input);
+    const src = await this.source(workId);
+    const row = this.readyRow(src, platform);
+    this.checkBase(row, baseRevision);
+    const current =
+      row === undefined || row.deleted_at !== null ? NO_OVERRIDES : readOverrides(row);
+    let target = NO_OVERRIDES;
+    if (req.to_revision > 0) {
+      const r =
+        row === undefined
+          ? undefined
+          : this.db
+              .prepare<[string, number], VariantRevisionRow>(
+                'SELECT * FROM platform_variant_revisions WHERE variant_id = ? AND revision = ?',
+              )
+              .get(row.id, req.to_revision);
+      if (r === undefined) throw notFound('variant revision');
+      if (r.overrides_format !== 1) {
+        throw new ServiceError(400, 'validation_error', 'that revision predates field overrides');
+      }
+      target = readOverrides(r);
+    }
+    const fields = req.fields ?? [...PUBLISH_FIELDS];
+    const next: Overrides = { ...current, marks: { ...current.marks } };
+    for (const f of fields) {
+      if (f === 'title') next.title = target.title;
+      if (f === 'summary') next.summary = target.summary;
+      if (f === 'tags') next.tags = target.tags;
+      if (f === 'cover') next.cover = target.cover;
+      next.marks = setMark(next.marks, f, target.marks[f]);
+    }
+    const changed = FIELDS.filter((f) => !same(current[f], next[f]));
+    if (changed.length === 0 && same(current.marks, next.marks))
+      return this.view(src, platform, row);
+    this.write(workId, platform, row, next, (revision) => {
+      this.feed?.record('work', workId, 'work.variant_changed', {
+        platform,
+        revision,
+        fields: changed,
+        reverted_to: req.to_revision,
+      });
+    });
+    return this.get(workId, platform);
+  }
+
+  /**
+   * 套用到其他平台 (QC-138): fields of one platform onto others, fitted with
+   * `adaptToPlatform` (the same function the App previews with). One revision
+   * per target; a stale target base is reported, the others still go.
+   */
+  async apply(
+    workId: string,
+    input: ApplyVariantFieldsRequest,
+  ): Promise<ApplyVariantFieldsResponse> {
+    const req = ApplyVariantFieldsRequestSchema.parse(input);
+    const from = await this.get(workId, req.from);
+    let coverSize: { width: number; height: number } | null = null;
+    if (from.cover !== null && 'asset_id' in from.cover) {
+      try {
+        const a = this.assets.get(from.cover.asset_id);
+        if (a.width !== null && a.height !== null) coverSize = { width: a.width, height: a.height };
+      } catch {
+        coverSize = null;
+      }
+    }
+    const source: ApplySource = {
+      title: from.title,
+      summary: from.summary,
+      tags: from.tags,
+      cover: from.cover,
+      coverSize,
+    };
+    const items: ApplyVariantFieldsResponse['items'] = [];
+    for (const target of req.targets) {
+      if (target.platform === req.from) continue;
+      const src = await this.source(workId);
+      const row = this.readyRow(src, target.platform);
+      const before = row?.revision ?? 0;
+      const outcomes = req.fields.map((f) => adaptToPlatform(f, source, target.platform));
+      try {
+        this.checkBase(row, String(target.base_revision));
+      } catch (err) {
+        if (err instanceof ServiceError && err.statusCode === 409) {
+          items.push({
+            platform: target.platform,
+            before_revision: before,
+            fields: outcomes.map((o) => o.outcome),
+            variant: null,
+            error: 'revision_conflict',
+          });
+          continue;
+        }
+        throw err;
+      }
+      const current =
+        row === undefined || row.deleted_at !== null ? NO_OVERRIDES : readOverrides(row);
+      const next: Overrides = { ...current, marks: { ...current.marks } };
+      const fields: ApplyFieldOutcome[] = [];
+      for (const { value, outcome } of outcomes) {
+        if (outcome.result === 'skipped') {
+          fields.push(outcome);
+          continue;
+        }
+        const f = outcome.field;
+        const resolved =
+          f === 'title' ? (value as string) : f === 'summary' ? (value as string) : value;
+        const now =
+          f === 'title'
+            ? (current.title ?? src.work.title)
+            : f === 'summary'
+              ? current.summary
+              : f === 'tags'
+                ? (current.tags ?? [...src.work.tags])
+                : current.cover;
+        if (same(now, resolved)) {
+          fields.push({ field: f, result: 'skipped', reason: 'same' });
+          continue;
+        }
+        if (f === 'title') next.title = value as string;
+        if (f === 'summary') next.summary = value as string;
+        if (f === 'tags') next.tags = value as string[];
+        if (f === 'cover') next.cover = this.checkCover(src, value as VariantCover);
+        next.marks[f] = 'user';
+        fields.push(outcome);
+      }
+      const changed = FIELDS.filter((f) => !same(current[f], next[f]));
+      if (changed.length > 0) {
+        this.write(workId, target.platform, row, next, (revision) => {
+          this.feed?.record('work', workId, 'work.variant_changed', {
+            platform: target.platform,
+            revision,
+            fields: changed,
+            applied_from: req.from,
+          });
+        });
+      }
+      items.push({
+        platform: target.platform,
+        before_revision: before,
+        fields,
+        variant: await this.get(workId, target.platform),
+        error: null,
+      });
+    }
+    return { items };
+  }
+
   /** Current revision per platform that has a live row (for AI suggestions). */
   liveRevisions(workId: string): Map<Platform, number> {
     this.works.get(workId);
@@ -277,13 +570,21 @@ export class VariantService {
         { field: 'layout_theme' },
       );
     }
+    if (change.summary !== undefined && PLATFORM_LIMITS[platform].summaryMaxChars === null) {
+      throw new ServiceError(400, 'validation_error', `${platform} has no 摘要／描述`, {
+        field: 'summary',
+      });
+    }
     const src = await this.source(workId);
     const row = this.readyRow(src, platform);
     this.checkBase(row, baseRevision);
     const current =
       row === undefined || row.deleted_at !== null ? NO_OVERRIDES : readOverrides(row);
-    const next: Overrides = { ...current };
+    const next: Overrides = { ...current, marks: { ...current.marks } };
     if (change.title !== undefined) next.title = change.title;
+    if (change.summary !== undefined) {
+      next.summary = change.summary === null || change.summary === '' ? null : change.summary;
+    }
     if (change.tags !== undefined)
       next.tags = change.tags === null ? null : [...new Set(change.tags)];
     if (change.body !== undefined) next.body = null;
@@ -304,6 +605,11 @@ export class VariantService {
     if (fields.length === 0) {
       if (picked !== null) this.layoutThemes.remember(picked);
       return this.view(src, platform, row);
+    }
+    // QC-138: a field someone set is the user's; following the work again (or empty) clears it.
+    for (const f of PUBLISH_FIELDS) {
+      if (!fields.includes(f)) continue;
+      next.marks = setMark(next.marks, f, next[f] === null ? undefined : 'user');
     }
     this.write(workId, platform, row, next, (revision) => {
       if (picked !== null) this.layoutThemes.remember(picked);
@@ -328,7 +634,8 @@ export class VariantService {
         .prepare(
           `UPDATE platform_variants SET title_override = NULL, cover_override = NULL,
              image_order_override = NULL, tags_override = NULL, body_override = NULL,
-             layout_theme = NULL, revision = ?, deleted_at = ?, updated_at = ?
+             layout_theme = NULL, summary_override = NULL, field_marks = NULL,
+             revision = ?, deleted_at = ?, updated_at = ?
            WHERE id = ? AND revision = ? AND deleted_at IS NULL`,
         )
         .run(tombstone, now, now, row.id, row.revision);
@@ -498,11 +805,13 @@ export class VariantService {
       hidden_images: hidden,
       tags,
       tags_source: o.tags === null ? 'work' : 'override',
-      warnings: checkDerivedLimits(
-        platform,
-        { title, body, image_asset_ids: images, tags },
-        work.type,
-      ),
+      summary: PLATFORM_LIMITS[platform].summaryMaxChars === null ? null : o.summary,
+      summary_max_chars: PLATFORM_LIMITS[platform].summaryMaxChars,
+      field_marks: o.marks,
+      warnings: [
+        ...checkDerivedLimits(platform, { title, body, image_asset_ids: images, tags }, work.type),
+        ...summaryWarnings(platform, o.summary),
+      ],
       ...this.layoutTheme(platform, o.layout_theme),
       updated_at: live ? row.updated_at : null,
     });
@@ -593,13 +902,15 @@ export class VariantService {
             }
           : null,
         layout_theme: null,
+        summary: null,
+        marks: {},
       };
     }
     this.db
       .prepare(
         `UPDATE platform_variants SET title_override = ?, cover_override = ?,
            image_order_override = ?, tags_override = ?, body_override = ?, layout_theme = ?,
-           overrides_ready = 1
+           summary_override = ?, field_marks = ?, overrides_ready = 1
          WHERE id = ? AND overrides_ready = 0`,
       )
       .run(...columns(o), row.id);
@@ -614,6 +925,7 @@ export class VariantService {
     row: VariantRow | undefined,
     o: Overrides,
     record: (revision: number) => void,
+    aiJobId: string | null = null,
   ): void {
     const now = new Date().toISOString();
     this.db.transaction(() => {
@@ -624,8 +936,8 @@ export class VariantService {
             .prepare(
               `INSERT INTO platform_variants (id, work_id, platform, revision, created_at, updated_at,
                  title_override, cover_override, image_order_override, tags_override, body_override,
-                 layout_theme, overrides_ready)
-               VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+                 layout_theme, summary_override, field_marks, overrides_ready)
+               VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
             )
             .run(id, workId, platform, now, now, ...columns(o));
         } catch (err) {
@@ -643,7 +955,7 @@ export class VariantService {
           }
           throw err;
         }
-        this.insertRevision(id, 1, o, now);
+        this.insertRevision(id, 1, o, now, aiJobId);
         record(1);
         return;
       }
@@ -652,26 +964,34 @@ export class VariantService {
         .prepare(
           `UPDATE platform_variants SET title_override = ?, cover_override = ?,
              image_order_override = ?, tags_override = ?, body_override = ?, layout_theme = ?,
+             summary_override = ?, field_marks = ?,
              revision = ?, deleted_at = NULL, updated_at = ?
            WHERE id = ? AND revision = ?`,
         )
         .run(...columns(o), next, now, row.id, row.revision);
       if (updated.changes !== 1) throw this.conflict(row.id, String(row.revision));
-      this.insertRevision(row.id, next, o, now);
+      this.insertRevision(row.id, next, o, now, aiJobId);
       record(next);
     })();
   }
 
   /** History row in the QC-084 format; the old content columns are left empty. */
-  private insertRevision(variantId: string, revision: number, o: Overrides, at: string): void {
+  private insertRevision(
+    variantId: string,
+    revision: number,
+    o: Overrides,
+    at: string,
+    aiJobId: string | null = null,
+  ): void {
     this.db
       .prepare(
         `INSERT INTO platform_variant_revisions (variant_id, revision, source, title, body,
            cover_asset_id, image_asset_ids, tags, created_at, title_override, cover_override,
-           image_order_override, tags_override, body_override, layout_theme, overrides_format)
-         VALUES (?, ?, 'edit', '', '', NULL, '[]', '[]', ?, ?, ?, ?, ?, ?, ?, 1)`,
+           image_order_override, tags_override, body_override, layout_theme, summary_override,
+           field_marks, overrides_format, ai_job_id)
+         VALUES (?, ?, 'edit', '', '', NULL, '[]', '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
       )
-      .run(variantId, revision, at, ...columns(o));
+      .run(variantId, revision, at, ...columns(o), aiJobId);
   }
 
   /** A cover override must be an image asset, or a frame of a video work. */
@@ -787,13 +1107,31 @@ export class VariantService {
   }
 }
 
+/** QC-138: 摘要／描述 over the platform's reference limit (never blocks a save). */
+function summaryWarnings(platform: Platform, summary: string | null): VariantWarning[] {
+  const limit = PLATFORM_LIMITS[platform].summaryMaxChars;
+  if (limit === null || summary === null) return [];
+  const actual = charCount(summary);
+  if (actual <= limit) return [];
+  return [
+    {
+      code: 'summary_too_long',
+      field: 'summary',
+      limit,
+      actual,
+      message: `摘要共 ${String(actual)} 字，超過參考上限 ${String(limit)} 字`,
+    },
+  ];
+}
+
 function toRevision(r: VariantRevisionRow, platform: Platform): VariantOverrideRevision {
   const modern = r.overrides_format === 1;
   const o = readOverrides(r);
   return VariantOverrideRevisionSchema.parse({
     platform,
     revision: r.revision,
-    source: modern ? 'override' : r.source,
+    source: modern ? (r.ai_job_id === null ? 'override' : 'ai') : r.source,
+    ai_job_id: r.ai_job_id,
     overrides: modern
       ? {
           title: o.title,
@@ -803,6 +1141,8 @@ function toRevision(r: VariantRevisionRow, platform: Platform): VariantOverrideR
           tags: o.tags,
           body: o.body,
           layout_theme: o.layout_theme,
+          summary: o.summary,
+          field_marks: o.marks,
         }
       : null,
     legacy: modern

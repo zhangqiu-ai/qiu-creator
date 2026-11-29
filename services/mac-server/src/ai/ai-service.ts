@@ -137,6 +137,8 @@ export type AiJobProgress = NonNullable<AiJobRecord['progress']>;
 export type AiTaskExecutor = (ctx: {
   job: {
     id: string;
+    /** QC-138: which provider runs it (an executor making text calls of its own). */
+    provider: AiProvider;
     model: string;
     work_id: string | null;
     task: AiTask;
@@ -1030,6 +1032,19 @@ export class AiService {
   }
 
   /** Record that a job's candidate became `revisionId` (QC-022). */
+  /**
+   * One text call for an executor that makes several (QC-138 extraction),
+   * with the key and Base URL its context was given.
+   */
+  generateText(
+    provider: AiProvider,
+    request: Parameters<AIProvider['generateText']>[0],
+    apiKey: string,
+    baseUrl: string | undefined,
+  ): ReturnType<AIProvider['generateText']> {
+    return this.providers[provider].generateText(request, apiKey, baseUrl);
+  }
+
   markAccepted(id: string, revisionId: string): void {
     const now = this.now().toISOString();
     this.db
@@ -1202,6 +1217,7 @@ export class AiService {
           ? await execute({
               job: {
                 id: row.id,
+                provider,
                 model: row.model,
                 work_id: row.work_id,
                 task,

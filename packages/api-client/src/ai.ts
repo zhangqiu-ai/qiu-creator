@@ -83,6 +83,8 @@ import {
   type PatchAiProviderRequest,
   type PatchAiSettingsRequest,
   type SetAiKeyRequest,
+  ExtractPublishDataRequestSchema,
+  type ExtractPublishDataRequest,
 } from '@qiu-creator/contracts';
 import { call, idempotencyHeaders, type Ctx, type IdempotencyOptions } from './imports.js';
 
@@ -132,6 +134,15 @@ export interface CreatorHubAiApi {
   suggest(
     workId: string,
     input: PlatformSuggestionsRequest,
+    options?: IdempotencyOptions,
+  ): Promise<WorkAiJobResponse>;
+  /**
+   * QC-138 發布資料「從正文提取」for one platform: title, 摘要／描述 and tags
+   * written by AI field by field, the cover picked from the work's pictures.
+   */
+  extract(
+    workId: string,
+    input: ExtractPublishDataRequest,
     options?: IdempotencyOptions,
   ): Promise<WorkAiJobResponse>;
   /**
@@ -300,6 +311,15 @@ export function createAiApi(ctx: Ctx): CreatorHubAiApi {
         'POST',
         `/api/v1/works/${encodeURIComponent(workId)}/ai/suggestions`,
         PlatformSuggestionsRequestSchema.parse(input),
+        idempotencyHeaders(options),
+      ),
+    extract: (workId, input, options) =>
+      call(
+        ctx,
+        WorkAiJobResponseSchema,
+        'POST',
+        `/api/v1/works/${encodeURIComponent(workId)}/ai/extract`,
+        ExtractPublishDataRequestSchema.parse(input),
         idempotencyHeaders(options),
       ),
     rewrite: (workId, input, options) =>
