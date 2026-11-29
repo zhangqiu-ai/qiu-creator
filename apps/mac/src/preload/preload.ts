@@ -83,6 +83,8 @@ const bridge: CreatorHubBridge = {
   copyText: (text) => ipcRenderer.invoke(IPC.copyText, text) as Promise<void>,
   wechatCopy: (content) => ipcRenderer.invoke(IPC.wechatCopy, content) as Promise<void>,
   wechatCopyImage: (picture) => ipcRenderer.invoke(IPC.wechatCopyImage, picture) as Promise<void>,
+  copyImage: (picture) =>
+    ipcRenderer.invoke(IPC.copyImage, picture) as ReturnType<CreatorHubBridge['copyImage']>,
   wechatExportImages: (items) =>
     ipcRenderer.invoke(IPC.wechatExportImages, items) as Promise<{
       folder: string;

@@ -1,0 +1,32 @@
+/* 複製圖片 feedback (QC-145): placed on the picture by `ImageCopyLayer`. */
+.imgcopy {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  padding: 6px 12px;
+  max-width: min(360px, calc(100vw - 16px));
+  border-radius: 10px;
+  background: var(--qc-ink);
+  color: var(--qc-bg);
+  box-shadow: var(--qc-shadow-dialog);
+  font-size: 12px;
+  line-height: 1.5;
+  /* It only reports: clicks go through to the picture. */
+  pointer-events: none;
+}
+.imgcopy:popover-open {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.imgcopy .icon {
+  flex: none;
+  margin-top: 2px;
+}
+.imgcopy--bad .icon {
+  color: var(--qc-bad-soft);
+}
+.imgcopy__text {
+  display: grid;
+}

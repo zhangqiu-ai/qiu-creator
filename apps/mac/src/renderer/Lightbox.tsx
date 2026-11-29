@@ -11,6 +11,7 @@ import {
 import { Dialog as Root, DialogContent } from '@ui-sdk/react/dialog';
 import { Icon, type IconName } from './Icon.js';
 import { t } from './i18n.js';
+import { copyImage } from './image-copy.js';
 import {
   clampPan,
   expandFrom,
@@ -263,6 +264,21 @@ export function Lightbox({
           <span className="lightbox__pos" aria-live="polite">
             {position}
           </span>
+          {isImage && !failed && (
+            <button
+              type="button"
+              className="btn btn--ghost btn--icon lightbox__copy"
+              aria-label={t('assets.copyImage')}
+              title={`${t('assets.copyImage')} ⌘C`}
+              aria-keyshortcuts="Meta+C"
+              onClick={() => {
+                const img = figure.current?.querySelector('img');
+                if (img) void copyImage(img);
+              }}
+            >
+              <Icon name="copy" />
+            </button>
+          )}
           <button
             type="button"
             className="btn btn--ghost btn--icon lightbox__close"
@@ -308,6 +324,7 @@ export function Lightbox({
                   src={original ?? item.thumbSrc ?? undefined}
                   alt={item.name}
                   data-original={original !== null ? 'true' : 'false'}
+                  data-copy-main
                   draggable={false}
                 />
               </div>

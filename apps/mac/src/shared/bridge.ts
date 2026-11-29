@@ -129,6 +129,8 @@ export interface CreatorHubBridge {
   wechatCopy: (content: { html: string; text: string }) => Promise<void>;
   /** 複製圖 n: one picture into the clipboard. */
   wechatCopyImage: (picture: WechatPicture) => Promise<void>;
+  /** 複製圖片 (QC-145): any picture the App shows into the clipboard, or why not. */
+  copyImage: (picture: CopyPicture) => Promise<CopyImageResult>;
   /** 全部匯出…: asks for a folder and writes each picture; null when cancelled. */
   wechatExportImages: (
     items: readonly { picture: WechatPicture; fileName: string }[],
@@ -220,6 +222,19 @@ export interface LanguageState {
  */
 export type WechatPicture = { data: Uint8Array } | { url: string };
 
+/** What 複製圖片 copies (QC-145): a library asset's original, a service URL or bytes. */
+export type CopyPicture = WechatPicture | { assetId: string };
+
+/**
+ * `thumbnail`: only a small version could be copied; `still`: a moving picture
+ * lost its motion; `scaled`: the picture was made smaller.
+ */
+export type CopyImageNote = 'thumbnail' | 'still' | 'scaled';
+
+export type CopyImageResult =
+  | { ok: true; notes: CopyImageNote[] }
+  | { ok: false; reason: 'too_large' | 'unreadable' | 'unavailable' | 'clipboard' };
+
 /** What the main process allows (DESIGN.md 動效); Reduce Motion is the renderer's to read. */
 export type MotionPreference = 'auto' | 'lite' | 'off';
 
@@ -248,6 +263,7 @@ export const IPC = {
   copyText: 'creatorhub:copy-text',
   wechatCopy: 'creatorhub:wechat-copy',
   wechatCopyImage: 'creatorhub:wechat-copy-image',
+  copyImage: 'creatorhub:copy-image',
   wechatExportImages: 'creatorhub:wechat-export-images',
   wechatPictureDataUrl: 'creatorhub:wechat-picture-data-url',
   wechatSaveHtml: 'creatorhub:wechat-save-html',

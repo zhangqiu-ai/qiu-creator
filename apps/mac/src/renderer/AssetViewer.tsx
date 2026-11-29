@@ -45,6 +45,7 @@ import {
   tildePath,
 } from './format.js';
 import { formatDateTime, t } from './i18n.js';
+import { copyImage } from './image-copy.js';
 import { Icon } from './Icon.js';
 import { clampPan, expandFrom, toggledScale, zoomed, type Rect } from './lightbox-math.js';
 import { MarkdownReader } from './MarkdownReader.js';
@@ -279,6 +280,21 @@ export function AssetViewer(props: AssetViewerProps) {
             <span className="viewer__error" role="alert">
               {t('assets.revealFailed')}
             </span>
+          )}
+          {asset.kind === 'image' && (
+            <button
+              type="button"
+              className="btn btn--ghost btn--icon btn--small"
+              aria-label={t('assets.copyImage')}
+              title={`${t('assets.copyImage')} ⌘C`}
+              aria-keyshortcuts="Meta+C"
+              onClick={() => {
+                const img = root.current?.querySelector<HTMLImageElement>('img[data-copy-main]');
+                if (img) void copyImage(img);
+              }}
+            >
+              <Icon name="copy" size={15} />
+            </button>
           )}
           {mode === 'active' ? (
             <>
@@ -826,6 +842,7 @@ function ZoomImage({
             src={original ?? thumb ?? undefined}
             alt={asset.alt_text ?? displayName(asset)}
             data-original={original !== null ? 'true' : 'false'}
+            data-copy-main
             draggable={false}
             title={t('assets.fullPreview')}
             onKeyDown={(e) => {

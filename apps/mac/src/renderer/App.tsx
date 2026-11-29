@@ -35,6 +35,7 @@ import { serviceSummary } from './sidebar-prefs.js';
 import { t, useLocale } from './i18n.js';
 import { TabsModel } from './tabs.js';
 import type { EditorHandles } from './work-actions.js';
+import { ImageCopyLayer } from './ImageCopyLayer.js';
 import { ToastHost } from './toasts.js';
 import { TipHost } from './Tip.js';
 import { DraftStoreProvider } from './draft/context.js';
@@ -596,6 +597,7 @@ export function App() {
                       )}
                     </ShellMain>
                     <ToastHost />
+                    <ImageCopyLayer />
                     <TipHost />
                   </div>
                 </ProjectsDnd>

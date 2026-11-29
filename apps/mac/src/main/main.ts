@@ -35,6 +35,7 @@ import {
   type MotionPreference,
   type ProxyRequest,
   type RevealTarget,
+  type CopyPicture,
 } from '../shared/bridge.js';
 import { motionPreference } from './motion.js';
 import { parsePersistedTabs } from '../shared/tabs.js';
@@ -55,6 +56,7 @@ import {
 } from './assets.js';
 import { readConnection, resolveConfig } from './config.js';
 import { cardFrameRequest } from './card-frame.js';
+import { copyPicture, isCopyPicture, sipsToPng } from './copy-image.js';
 import { contentSecurityPolicy } from './csp.js';
 import { LanguageController } from './language.js';
 import { menuTemplate } from './menu.js';
@@ -453,9 +455,9 @@ function notifyPublication(event: ChangeEvent): void {
 
 /**
  * e2e runs in the background (QC-060/QC-064) and must not touch the person's
- * clipboard or open native dialogs: the 公眾號 copy (QC-136) then writes to
- * `qcE2e.clipboard`, fails when a spec sets `qcE2e.clipboardFails`, and saves
- * into `qcE2e.folder` instead of asking. Specs reach it with `app.evaluate`.
+ * clipboard or open native dialogs: copying (QC-136, QC-145) then writes to
+ * `qcE2e.clipboard`, fails when a spec sets `qcE2e.clipboardFails`, and saving
+ * goes into `qcE2e.folder` instead of asking. Specs reach it with `app.evaluate`.
  */
 interface WechatE2e {
   clipboard: { html?: string; text?: string; image?: { width: number; height: number } } | null;
@@ -499,20 +501,32 @@ function registerWechatCopy(
       new ClipboardItem({ 'text/html': content.html, 'text/plain': content.text }),
     ]);
   });
+  const copy = (picture: CopyPicture) =>
+    copyPicture(picture, {
+      service: connection(),
+      fetcher: fetch,
+      decode: (bytes) => nativeImage.createFromBuffer(Buffer.from(bytes)),
+      convert: sipsToPng,
+      write: async (image) => {
+        refuse();
+        const e2e = wechatE2e();
+        if (e2e !== null) {
+          e2e.clipboard = { image: image.getSize() };
+          return;
+        }
+        // Whatever the source format, PNG goes in, which every editor takes.
+        const png = new Blob([Uint8Array.from(image.toPNG())], { type: 'image/png' });
+        await clipboard.write([new ClipboardItem({ 'image/png': png })]);
+      },
+    });
+  handle(IPC.copyImage, (picture) => {
+    if (!isCopyPicture(picture)) throw new Error('invalid picture');
+    return copy(picture);
+  });
   handle(IPC.wechatCopyImage, async (picture) => {
     if (!isPicture(picture)) throw new Error('invalid picture');
-    refuse();
-    const bytes = await pictureBytes(picture, connection()?.baseUrl ?? null, fetch);
-    const image = nativeImage.createFromBuffer(Buffer.from(bytes));
-    if (image.isEmpty()) throw new Error('not a picture this Mac can copy');
-    const e2e = wechatE2e();
-    if (e2e !== null) {
-      e2e.clipboard = { image: image.getSize() };
-      return;
-    }
-    // Any format this Mac reads goes in as PNG, which every editor takes.
-    const png = new Blob([Uint8Array.from(image.toPNG())], { type: 'image/png' });
-    await clipboard.write([new ClipboardItem({ 'image/png': png })]);
+    const result = await copy(picture);
+    if (!result.ok) throw new Error(`not copied: ${result.reason}`);
   });
   handle(IPC.wechatPictureDataUrl, async (picture) => {
     if (!isPicture(picture)) throw new Error('invalid picture');
