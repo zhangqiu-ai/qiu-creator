@@ -455,12 +455,16 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
   - 狀態有 `not_downloaded`、`downloading`、`paused`、`verifying`、`ready`、`failed`。事件 `semantic_model.changed` 在狀態改變時發出；`semantic_model.progress` 在下載中每秒最多發一次。
   - 刪除會移除整個資料夾和所有向量，所有素材重新排隊，等下一個模型。
   - 下載是語意搜尋唯一會連網的時候；搜尋和建索引都在本機。
+  - **自動重試：** 連線中斷（實測時很常見）時，分別等 2、10、30 秒後從 `.part` 續傳；sha256 不符，或使用者按了暫停，就不重試。
+  - **網路（實測發現，待決定）：** 這台機器直連 Hugging Face 會被重設，要經過代理才下載得到。launchd 服務沒有讀代理設定，中國大陸的使用者也可能連不到 HF。目前可以用 `CREATORHUB_SEMANTIC_MODEL_URL` 改指鏡像；要不要讓服務讀系統代理（例如 `NODE_USE_ENV_PROXY`，或在 App 裡設定代理），由總監決定。
 - **推論**（`onnx-embedder.ts`）：用 onnxruntime-node，只跑 CPU。
   - 圖片：依 EXIF 轉正，縮放成 256×256，像素換算到 [-1, 1]，排成 CHW。
   - 文字：先用 `foldForSearch` 摺疊（NFKC、小寫、繁轉簡；模型的中文訓練資料以簡體為主），再用模型自帶的 `tokenizer.json`（`@huggingface/tokenizers`，純 JS）編碼，補齊到 64 個 token。
   - 向量取各自的 pooled output，再做 L2 正規化。
-  - **執行環境是選配的：** 程式在執行時才用名稱載入 `onnxruntime-node`。沒安裝時 `runtime_available: false`，其他功能照常。這套件約 300 MB，要不要裝等總監決定，見交付報告。
-  - **NOT_VERIFIED：** 開發時沒有下載真模型。輸入和輸出名稱、向量維度（768）、`textThreshold`（0.05）都依轉檔設定推算，第一次實機使用時要確認。
+  - 文字照 SigLIP 2 的 tokenizer 設定處理：開頭不加 `<bos>`，結尾加 `<eos>`，用 `<pad>` 補齊。
+  - **執行環境：** `onnxruntime-node` 1.31.1，使用者 2026-11-29 同意後安裝。程式仍在執行時才用名稱載入它，沒裝的建置照常運作（`runtime_available: false`）。打包時只帶 darwin-arm64 的檔案，見 dependencies.md。
+  - **延遲載入：** 兩個編碼器各自在第一次使用時才載入，閒置 5 分鐘後釋放（`Lazy`，使用中不會釋放）。背景建索引只會留著圖片編碼器（服務約 555 MB）；搜尋時再載入文字編碼器和 tokenizer，約 0.6 s，峰值約 1.5 GB，閒置後回到約 810 MB。
+  - **實測（2026-11-29）：** 圖片約 45–50 ms 一張，文字查詢約 12–14 ms，向量維度 768。29 張測試圖：top-3 在簡中、繁中都是 100%，英文 94%。見 [實測記錄](evidence/qc143-real-model-eval.md)。
 - **向量存放（`0030_asset_semantic_vectors`）：**
   - `asset_vectors`：每張圖 1 個、每支影片 3 個（取片長 10%、50%、90% 處的關鍵畫格，用 ffmpeg；長度不明時取第 1 秒）。每個向量是 L2 正規化的 float32 BLOB，附上 `model_id`。
   - `asset_semantic`：佇列，含 `dirty`、`status`、`model_id`、`sha256`、`error`。觸發器在新增素材，或素材的 sha256、類型、路徑改變時把 `dirty` 加一。改名、改標籤、改備註不會重算。
@@ -471,7 +475,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 - **電源：** launchd 服務沒有視窗，無法收到電源通知，所以每 60 秒執行一次 `/usr/bin/pmset -g ps`。輸出含 `'AC Power'` 判為接電源，`'Battery Power'` 判為用電池，其他情況（包括 pmset 失敗）判為 `unknown`；沒有電池的 Mac 一律是 AC。用電池時，OCR 和語意向量每做完一個素材休息 3 秒，速度變慢但不會停。索引狀態另外回傳 `power`。
 - **查詢：**
   - **語意相近：** `GET /api/v1/assets?q=` 先照 QC-142 算出「符合」。接著把文字轉成向量，和所有素材比對，依相似度排序，再分批（每批 400 個）用 SQL 套上同樣的篩選，並排除文字已命中的素材，直到湊滿 `semantic_limit`（預設 12）。
-    - 相似度低於模型的 `textThreshold` 就不列。回收站不搜。
+    - 分數低於模型的 `textThreshold`（SigLIP 2：0.08），或比這次查詢的最高分低超過 `textMargin`（0.04），就不列入。這兩個值是實測後定的，弱查詢不會把整組塞滿雜訊。回收站不搜。
     - 文字向量會快取，最多 200 個查詢。
     - `score` 是限制在 0–1 的 cosine，只用來排序和參考。
   - **找相似：** `GET /api/v1/assets/:id/similar` 用這個素材的向量去比對（影片取各畫格的平均），不含它自己，篩選和列表相同。

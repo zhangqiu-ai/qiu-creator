@@ -172,6 +172,7 @@ export interface BuildServerOptions {
     manifest?: SemanticModelManifest;
     factory?: EmbedderFactory | null;
     fetch?: typeof fetch;
+    retryDelaysMs?: number[];
     power?: PowerMonitor;
     pollMs?: number;
     batteryPauseMs?: number;
@@ -297,6 +298,8 @@ export interface CreatorHubServer {
   publishAccounts: PublishAccountService;
   /** 傳到草稿箱 sends (QC-137). */
   publications: PublicationService;
+  /** The local semantic model (QC-143). */
+  semanticModel: SemanticModelStore;
 }
 
 function isHttpError(err: unknown): err is Error & { statusCode: number } {
@@ -346,6 +349,9 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
           ? defaultEmbedderFactory()
           : options.semantic.factory,
       ...(options.semantic?.fetch === undefined ? {} : { fetch: options.semantic.fetch }),
+      ...(options.semantic?.retryDelaysMs === undefined
+        ? {}
+        : { retryDelaysMs: options.semantic.retryDelaysMs }),
     },
     feed,
   );
@@ -362,6 +368,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     semantic: {
       model: semanticModel,
       textThreshold: manifest.textThreshold,
+      ...(manifest.textMargin === undefined ? {} : { textMargin: manifest.textMargin }),
       power,
       ffmpeg:
         options.ffmpeg === undefined
@@ -933,6 +940,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
   if (aiOptions.start !== false) ai.start();
   if (publishOptions.start !== false) publications.start();
   return {
+    semanticModel,
     app,
     routes,
     db,

@@ -98,6 +98,14 @@ describe('standalone build artifact (QC-030)', () => {
       expect(modules).not.toContain('tsx');
       expect(modules).not.toContain('@qiu-creator');
       expect(fs.existsSync(path.join(installed, 'bin', 'node'))).toBe(true);
+      // QC-143: the ONNX runtime, darwin-arm64 only, and it loads with the bundled Node.
+      const ort = path.join(installed, 'node_modules', 'onnxruntime-node', 'bin', 'napi-v6');
+      expect(fs.readdirSync(ort)).toEqual(['darwin']);
+      expect(fs.readdirSync(path.join(ort, 'darwin'))).toEqual(['arm64']);
+      expect(fs.readdirSync(path.join(ort, 'darwin', 'arm64')).sort()).toEqual([
+        'libonnxruntime.1.dylib',
+        'onnxruntime_binding.node',
+      ]);
       // QC-142: the on-device OCR helper ships beside the server on macOS.
       if (process.platform === 'darwin') {
         expect(() => {
@@ -116,6 +124,16 @@ describe('standalone build artifact (QC-030)', () => {
         { cwd: installed, encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } },
       ).trim();
       expect(loaded).toBe('function');
+      // QC-143: so does the pruned ONNX runtime (no model is loaded).
+      const ortLoaded = execFileSync(
+        path.join(installed, 'bin', 'node'),
+        [
+          '-e',
+          "import('onnxruntime-node').then((m) => console.log(typeof m.InferenceSession.create))",
+        ],
+        { cwd: installed, encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } },
+      ).trim();
+      expect(ortLoaded).toBe('function');
 
       const home = makeTempHome();
       temps.push(home);

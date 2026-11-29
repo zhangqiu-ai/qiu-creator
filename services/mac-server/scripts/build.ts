@@ -59,7 +59,36 @@ export const EXTERNAL_PACKAGES = [
   'file-type',
   // QC-143: loaded by name at run time (onnx-embedder.ts), which a bundler cannot see.
   '@huggingface/tokenizers',
+  // QC-143: the ONNX runtime for semantic search; only its darwin-arm64 binaries are kept.
+  'onnxruntime-node',
 ] as const;
+
+/**
+ * onnxruntime-node ships binaries for every platform (~290 MB). Keep the
+ * darwin-arm64 binding and the one library it links (`@rpath/libonnxruntime.1.dylib`);
+ * the versioned copy of that library is a duplicate. About 45 MB remain.
+ */
+export function pruneOnnxRuntime(modules: string): void {
+  const bin = path.join(modules, 'onnxruntime-node', 'bin');
+  if (!fs.existsSync(bin)) return;
+  for (const napi of fs.readdirSync(bin)) {
+    for (const platform of fs.readdirSync(path.join(bin, napi))) {
+      const dir = path.join(bin, napi, platform);
+      if (platform !== 'darwin') {
+        fs.rmSync(dir, { recursive: true, force: true });
+        continue;
+      }
+      for (const arch of fs.readdirSync(dir)) {
+        if (arch !== 'arm64') fs.rmSync(path.join(dir, arch), { recursive: true, force: true });
+      }
+      for (const file of fs.readdirSync(path.join(dir, 'arm64'))) {
+        if (/^libonnxruntime\.\d+\.\d+\.\d+\.dylib$/.test(file)) {
+          fs.rmSync(path.join(dir, 'arm64', file), { force: true });
+        }
+      }
+    }
+  }
+}
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -165,6 +194,7 @@ export async function buildServerArtifact(
   const modules = path.join(out, 'node_modules');
   const done = new Set<string>();
   for (const name of EXTERNAL_PACKAGES) copyClosure(name, serverDir, modules, done);
+  pruneOnnxRuntime(modules);
 
   // QC-142: without it the service still runs, but images are indexed without their text.
   if (options.withOcr ?? process.platform === 'darwin') buildOcr(path.join(out, 'bin', 'qc-ocr'));

@@ -285,7 +285,11 @@ export interface AssetServiceOptions {
   /** QC-142 search index: on-device OCR (null: images are indexed without their text). */
   search?: AssetSearchIndexOptions;
   /** QC-143 semantic search: the model store and the indexer's settings; absent: no semantic search. */
-  semantic?: { model: SemanticModelStore; textThreshold: number } & SemanticIndexOptions;
+  semantic?: {
+    model: SemanticModelStore;
+    textThreshold: number;
+    textMargin?: number;
+  } & SemanticIndexOptions;
 }
 
 export interface IngestResult {
@@ -303,6 +307,7 @@ export class AssetService {
   /** QC-143: image and video-frame vectors; null when the service runs without semantic search. */
   readonly semantic: SemanticIndex | null;
   private readonly semanticThreshold: number;
+  private readonly semanticMargin: number;
 
   constructor(
     private readonly db: Db,
@@ -320,6 +325,7 @@ export class AssetService {
         ? null
         : new SemanticIndex(db, sem.model, (asset) => this.assetSourcePath(asset), sem);
     this.semanticThreshold = sem?.textThreshold ?? 0;
+    this.semanticMargin = sem?.textMargin ?? Number.POSITIVE_INFINITY;
     this.search = new AssetSearchIndex(db, (asset) => this.assetSourcePath(asset), feed, {
       ...options.search,
       ...(this.semantic === null ? {} : { semantic: this.semantic }),
@@ -651,8 +657,9 @@ export class AssetService {
     }
     const hits = await this.semantic.nearText(q.q);
     if (hits === null) return { ...res, semantic: { items: [], status: 'unavailable' } };
-    const threshold = this.semanticThreshold;
-    const near = hits.filter((h) => h.score >= threshold);
+    // An absolute floor, and nothing far below the query's best match.
+    const floor = Math.max(this.semanticThreshold, (hits[0]?.score ?? 0) - this.semanticMargin);
+    const near = hits.filter((h) => h.score >= floor);
     // Same filters, and not what the text already matched.
     const { where, params } = this.filterSql(q);
     const search = this.search.searchSql(q.q);

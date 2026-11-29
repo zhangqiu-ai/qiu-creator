@@ -77,7 +77,10 @@ class FakeEmbedder implements Embedder {
 }
 
 /** A tiny "model": two files served by a local server that supports Range. */
-async function modelServer(options: { slow?: boolean; corrupt?: boolean } = {}) {
+async function modelServer(
+  options: { slow?: boolean; corrupt?: boolean; dropFirst?: boolean } = {},
+) {
+  let dropped = false;
   const files: Record<string, Buffer> = {
     'onnx/model.bin': Buffer.alloc(64 * 1024, 7),
     'tokenizer.json': Buffer.from('{"fake":true}'),
@@ -96,6 +99,13 @@ async function modelServer(options: { slow?: boolean; corrupt?: boolean } = {}) 
     const from = m === null ? 0 : Number(m[1]);
     res.writeHead(m === null ? 200 : 206, { 'content-length': String(served.length - from) });
     const rest = served.subarray(from);
+    if (options.dropFirst === true && !dropped && name === 'onnx/model.bin') {
+      // The connection drops halfway through, as a long download over Wi-Fi can.
+      dropped = true;
+      res.write(rest.subarray(0, 8192));
+      setTimeout(() => res.destroy(), 20);
+      return;
+    }
     if (options.slow !== true) {
       res.end(rest);
       return;
@@ -146,8 +156,11 @@ async function modelServer(options: { slow?: boolean; corrupt?: boolean } = {}) 
 async function start(
   extra: StartOptions = {},
   serverOptions: Parameters<typeof modelServer>[0] = {},
+  patch: Partial<SemanticModelManifest> = {},
 ) {
-  const { manifest, requests } = await modelServer(serverOptions);
+  const served = await modelServer(serverOptions);
+  const manifest = { ...served.manifest, ...patch };
+  const requests = served.requests;
   const embedders: FakeEmbedder[] = [];
   const s = await startTestServer({
     ...extra,
@@ -249,6 +262,15 @@ describe('semantic model download (QC-143)', () => {
     expect(resumed[1]?.range).toMatch(/^bytes=\d+-$/);
   });
 
+  it('retries a dropped download from where it stopped', async () => {
+    const { s, requests } = await start({ semantic: { retryDelaysMs: [10] } }, { dropFirst: true });
+    await s.client.assets.semanticModel.download();
+    const done = await until(s, (st) => st.state === 'ready' || st.state === 'failed');
+    expect(done.state).toBe('ready');
+    const model = requests.filter((r) => r.url === 'onnx/model.bin');
+    expect(model.map((r) => r.range)).toEqual([undefined, 'bytes=8192-']);
+  });
+
   it('a wrong checksum fails, removes the file, and can be downloaded again', async () => {
     const { s } = await start({}, { corrupt: true });
     await s.client.assets.semanticModel.download();
@@ -311,6 +333,18 @@ describe('semantic search (QC-143)', () => {
     expect((await s.client.assets.list({ q: '紅色', scope: 'trash' })).semantic?.items).toEqual([]);
     // Without q nothing changes.
     expect((await s.client.assets.list({})).semantic).toBeUndefined();
+  });
+
+  it("leaves out results far below the query's best (textMargin)", async () => {
+    const { s } = await start({}, {}, { textThreshold: 0.1, textMargin: 0.05 });
+    const red = await upload(s, 'a.png', '#ff0000');
+    await upload(s, 'b.png', '#ff9900');
+    await ready(s);
+    await indexed(s);
+    // Orange is close to red but more than 0.05 below the best.
+    expect(
+      (await s.client.assets.list({ q: '紅' })).semantic?.items.map((i) => i.asset_id),
+    ).toEqual([red.id]);
   });
 
   it('finds similar pictures, best first, never the asset itself', async () => {
