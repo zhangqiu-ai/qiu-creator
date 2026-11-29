@@ -24,6 +24,13 @@ import { ScriptConversionSchema } from './text-script.js';
 export interface PlatformLimits {
   titleMaxChars: number | null;
   bodyMaxChars: number | null;
+  /**
+   * QC-138: 摘要 (公眾號) or 描述 (抖音, 視頻號), stored on the platform
+   * version; null where the platform has none (小紅書). NOT_VERIFIED against
+   * the platforms (公眾號 120 is the prototype's reference figure; 抖音 and
+   * 視頻號 reuse their body limit).
+   */
+  summaryMaxChars: number | null;
   imagesMax: number | null;
   tagsMax: number | null;
   /** Whether the body is shown as rendered Markdown (articles) or plain text (posts, captions). */
@@ -49,6 +56,7 @@ export const PLATFORM_LIMITS: Readonly<Record<Platform, PlatformLimits>> = {
   xiaohongshu: {
     titleMaxChars: 20,
     bodyMaxChars: 1000,
+    summaryMaxChars: null,
     imagesMax: 18,
     tagsMax: 10,
     bodyFormat: 'plain',
@@ -58,6 +66,7 @@ export const PLATFORM_LIMITS: Readonly<Record<Platform, PlatformLimits>> = {
   wechat_mp: {
     titleMaxChars: 64,
     bodyMaxChars: 20000,
+    summaryMaxChars: 120,
     imagesMax: null,
     imagePostImagesMax: 20,
     tagsMax: null,
@@ -67,6 +76,7 @@ export const PLATFORM_LIMITS: Readonly<Record<Platform, PlatformLimits>> = {
   douyin: {
     titleMaxChars: 30,
     bodyMaxChars: 1000,
+    summaryMaxChars: 1000,
     imagesMax: 35,
     tagsMax: 5,
     bodyFormat: 'plain',
@@ -75,6 +85,7 @@ export const PLATFORM_LIMITS: Readonly<Record<Platform, PlatformLimits>> = {
   wechat_channels: {
     titleMaxChars: 16,
     bodyMaxChars: 1000,
+    summaryMaxChars: 1000,
     imagesMax: 9,
     tagsMax: null,
     bodyFormat: 'plain',
@@ -82,6 +93,8 @@ export const PLATFORM_LIMITS: Readonly<Record<Platform, PlatformLimits>> = {
 };
 
 export const VariantWarningCodeSchema = z.enum([
+  /** QC-138: 摘要／描述 over `summaryMaxChars`. */
+  'summary_too_long',
   'title_too_long',
   'body_too_long',
   'too_many_images',
@@ -91,7 +104,7 @@ export type VariantWarningCode = z.infer<typeof VariantWarningCodeSchema>;
 
 export const VariantWarningSchema = z.object({
   code: VariantWarningCodeSchema,
-  field: z.enum(['title', 'body', 'image_asset_ids', 'tags']),
+  field: z.enum(['title', 'body', 'image_asset_ids', 'tags', 'summary']),
   limit: z.number().int().nonnegative(),
   actual: z.number().int().nonnegative(),
   message: z.string(),
@@ -177,14 +190,40 @@ const VariantFieldsShape = {
 };
 
 /** A variant's cover: an image asset, or a frame of the work's video (QC-046). */
+/**
+ * QC-138: a crop box in the picture, as fractions of its width and height
+ * (0–1), so it survives any resize. The file is never cropped.
+ */
+export const CoverCropSchema = z
+  .object({
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+    w: z.number().gt(0).max(1),
+    h: z.number().gt(0).max(1),
+  })
+  .strict()
+  .refine(
+    (c) => c.x + c.w <= 1.000001 && c.y + c.h <= 1.000001,
+    'crop must stay inside the picture',
+  );
+export type CoverCrop = z.infer<typeof CoverCropSchema>;
+
+const CoverCropFields = {
+  /** The platform's crop box (its cover ratio); absent: centred. */
+  crop: CoverCropSchema.optional(),
+  /** 公眾號 only: the 1:1 crop (shares and the feed). */
+  crop_square: CoverCropSchema.optional(),
+};
+
 export const VariantCoverSchema = z.union([
-  z.object({ asset_id: IdSchema }).strict(),
+  z.object({ asset_id: IdSchema, ...CoverCropFields }).strict(),
   z
     .object({
       time_seconds: z
         .number()
         .nonnegative()
         .max(24 * 60 * 60),
+      ...CoverCropFields,
     })
     .strict(),
 ]);
@@ -360,6 +399,86 @@ export type VariantBodySource = z.infer<typeof VariantBodySourceSchema>;
 
 export const VARIANT_TITLE_MAX_CHARS = 500;
 
+/** QC-138: most characters a 摘要／描述 may have when saved (limits only warn below this). */
+export const VARIANT_SUMMARY_MAX_CHARS = 5000;
+
+/** QC-138: the fields of a platform version an extraction fills. */
+export const PublishFieldSchema = z.enum(['title', 'summary', 'tags', 'cover']);
+export type PublishField = z.infer<typeof PublishFieldSchema>;
+
+export const VariantFieldMarksSchema = z.partialRecord(PublishFieldSchema, z.enum(['ai', 'user']));
+export type VariantFieldMarks = z.infer<typeof VariantFieldMarksSchema>;
+
+/**
+ * `POST /api/v1/works/:id/variants/:platform/revert` (QC-138): set fields back
+ * to what they were at `to_revision` (all of title, summary, tags and cover
+ * when `fields` is absent), as a new revision. Undoes an extraction (its
+ * `before_revision`), one field of it, or an apply to this platform. Needs
+ * `base_revision` or `If-Match`; 409 when stale.
+ */
+export const RevertVariantRequestSchema = z.object({
+  base_revision: z.number().int().nonnegative().optional(),
+  to_revision: z.number().int().nonnegative(),
+  fields: z.array(PublishFieldSchema).min(1).optional(),
+});
+export type RevertVariantRequest = z.input<typeof RevertVariantRequestSchema>;
+
+/**
+ * `POST /api/v1/works/:id/variants/apply` (QC-138 套用到其他平台): copy
+ * fields of one platform to others, each adapted to the target's limits
+ * (`adaptToPlatform`). Each target needs its own `base_revision`; one target's
+ * 409 does not stop the others. A field that does not fit is not written and
+ * comes back with a reason.
+ */
+export const ApplyVariantFieldsRequestSchema = z.object({
+  from: PlatformSchema,
+  fields: z.array(PublishFieldSchema).min(1),
+  targets: z
+    .array(z.object({ platform: PlatformSchema, base_revision: z.number().int().nonnegative() }))
+    .min(1),
+});
+export type ApplyVariantFieldsRequest = z.input<typeof ApplyVariantFieldsRequestSchema>;
+
+export const ApplyFieldOutcomeSchema = z.object({
+  field: PublishFieldSchema,
+  /** `applied` (as is), `adjusted` (fitted to the target), `skipped` (not written). */
+  result: z.enum(['applied', 'adjusted', 'skipped']),
+  /**
+   * `tags_trimmed` (only the first N kept), `title_too_long`, `summary_too_long`
+   * (not written: shorten it first), `no_summary` (the target has none),
+   * `cover_recropped` (cut to the target's ratio around the source crop),
+   * `same` (already that value), `source_empty`.
+   */
+  reason: z
+    .enum([
+      'tags_trimmed',
+      'title_too_long',
+      'summary_too_long',
+      'no_summary',
+      'cover_recropped',
+      'same',
+      'source_empty',
+    ])
+    .nullable(),
+});
+export type ApplyFieldOutcome = z.infer<typeof ApplyFieldOutcomeSchema>;
+
+export const ApplyVariantFieldsResponseSchema = z.object({
+  items: z.array(
+    z.object({
+      platform: PlatformSchema,
+      /** Revision before this apply (pass it as `to_revision` to revert). */
+      before_revision: z.number().int().nonnegative(),
+      fields: z.array(ApplyFieldOutcomeSchema),
+      /** The target after the apply, or null when its base was stale. */
+      variant: z.lazy(() => VariantViewSchema).nullable(),
+      /** `revision_conflict` when `base_revision` was stale; nothing was written then. */
+      error: z.enum(['revision_conflict']).nullable(),
+    }),
+  ),
+});
+export type ApplyVariantFieldsResponse = z.infer<typeof ApplyVariantFieldsResponseSchema>;
+
 /** A platform as it would publish: overrides applied to what the work gives. */
 export const VariantViewSchema = z.object({
   work_id: IdSchema,
@@ -387,6 +506,18 @@ export const VariantViewSchema = z.object({
   hidden_images: z.array(IdSchema),
   tags: TagsSchema,
   tags_source: VariantFieldSourceSchema,
+  /**
+   * QC-138: 摘要 (公眾號) or 描述 (抖音, 視頻號). Never follows the work:
+   * null until written. Always null on 小紅書 (`summary_max_chars` null).
+   */
+  summary: z.string().nullable(),
+  summary_max_chars: z.number().int().positive().nullable(),
+  /**
+   * QC-138: who last set each field of this platform: `ai` (an extraction),
+   * `user` (anyone else), or absent while it follows the work (or is empty).
+   * An extraction only fills fields that are not `user`.
+   */
+  field_marks: VariantFieldMarksSchema,
   /** Over-limit warnings on the resolved values; `body_too_long` has `cut_at`/`source_offset`. */
   warnings: z.array(VariantWarningSchema),
   /**
@@ -441,6 +572,11 @@ export const PatchVariantOverridesRequestSchema = z
     /** Only null (clear a legacy body override). Kept a string type so a string gets a clear 400. */
     body: z.string().max(VARIANT_BODY_MAX_CHARS).nullable().optional(),
     /**
+     * QC-138: 摘要／描述; null clears it. 400 `validation_error` on 小紅書.
+     * Longer than the platform's limit is saved, with a warning.
+     */
+    summary: z.string().max(VARIANT_SUMMARY_MAX_CHARS).nullable().optional(),
+    /**
      * 公眾號 only (QC-136): a layout theme, or null to follow the last picked
      * one. Other platforms get 400 `validation_error`. An owner write of a
      * theme also makes it the last picked one.
@@ -455,8 +591,12 @@ export const PatchVariantOverridesRequestSchema = z
       v.images !== undefined ||
       v.tags !== undefined ||
       v.body !== undefined ||
+      v.summary !== undefined ||
       v.layout_theme !== undefined,
-    { message: 'at least one of title, cover, images, tags, body or layout_theme is required' },
+    {
+      message:
+        'at least one of title, cover, images, tags, body, summary or layout_theme is required',
+    },
   );
 export type PatchVariantOverridesRequest = z.input<typeof PatchVariantOverridesRequestSchema>;
 
@@ -471,6 +611,10 @@ export const VariantOverridesSchema = z.object({
   body: z.string().nullable(),
   /** 公眾號 layout theme (QC-136); null when following, and in revisions written before it. */
   layout_theme: WechatLayoutThemeSchema.nullable(),
+  /** QC-138: 摘要／描述; null in revisions written before it. */
+  summary: z.string().nullable(),
+  /** QC-138: who set each field at this revision. */
+  field_marks: VariantFieldMarksSchema,
 });
 export type VariantOverrides = z.infer<typeof VariantOverridesSchema>;
 
@@ -481,8 +625,12 @@ export type VariantOverrides = z.infer<typeof VariantOverridesSchema>;
 export const VariantOverrideRevisionSchema = z.object({
   platform: PlatformSchema,
   revision: z.number().int().positive(),
-  /** `override` for QC-084 changes; `draft`/`edit` for older revisions. */
-  source: z.enum(['override', 'draft', 'edit']),
+  /**
+   * `override` for QC-084 changes, `ai` for a field an extraction wrote
+   * (QC-138; `ai_job_id` says which), `draft`/`edit` for older revisions.
+   */
+  source: z.enum(['override', 'ai', 'draft', 'edit']),
+  ai_job_id: IdSchema.nullable().optional(),
   overrides: VariantOverridesSchema.nullable(),
   legacy: z
     .object({

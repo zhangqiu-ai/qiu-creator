@@ -472,6 +472,13 @@ export const AiTaskSchema = z.discriminatedUnion('type', [
     language: AiConcreteLanguageSchema,
     language_source: AiLanguageSourceSchema,
   }),
+  z.object({
+    /** 發布資料「從正文提取」for one platform (QC-138). */
+    type: z.literal('platform_extract'),
+    platform: PlatformSchema,
+    fields: z.array(z.enum(['title', 'summary', 'tags', 'cover'])),
+    ...LanguageMarks,
+  }),
 ]);
 export type AiTask = z.infer<typeof AiTaskSchema>;
 
@@ -516,6 +523,21 @@ export const AiJobRecordSchema = z.object({
       phase: z.enum(['uploading', 'processing', 'analyzing']),
       uploaded_bytes: z.number().int().nonnegative(),
       total_bytes: z.number().int().nonnegative(),
+      /**
+       * QC-138 extraction: each field's state as it goes, so the panel shows
+       * a field the moment it is written (`ExtractFieldResult` per field).
+       */
+      fields: z
+        .array(
+          z.object({
+            field: z.enum(['title', 'summary', 'tags', 'cover']),
+            status: z.enum(['pending', 'running', 'written', 'skipped', 'unchanged', 'failed']),
+            reason: z.string().nullable(),
+            revision: z.number().int().positive().nullable(),
+            error_code: z.string().nullable(),
+          }),
+        )
+        .optional(),
     })
     .nullable()
     .optional(),

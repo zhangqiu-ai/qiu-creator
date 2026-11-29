@@ -1,11 +1,15 @@
 import {
+  ApplyVariantFieldsResponseSchema,
   GenerateVariantsRequestSchema,
   GenerateVariantViewsResponseSchema,
   VariantOverrideRevisionListResponseSchema,
   VariantOverrideRevisionSchema,
   VariantViewListResponseSchema,
   VariantViewSchema,
+  type ApplyVariantFieldsRequest,
+  type ApplyVariantFieldsResponse,
   type GenerateVariantsRequest,
+  type RevertVariantRequest,
   type GenerateVariantViewsResponse,
   type PatchVariantOverridesRequest,
   type Platform,
@@ -40,6 +44,15 @@ export interface CreatorHubVariantsApi {
     input: PatchVariantOverridesRequest,
     options?: VariantWriteOptions,
   ): Promise<VariantView>;
+  /** QC-138: fields back to `to_revision` (undo an extraction, one field, or an apply). */
+  revert(
+    workId: string,
+    platform: Platform,
+    input: RevertVariantRequest,
+    options?: VariantWriteOptions,
+  ): Promise<VariantView>;
+  /** QC-138 套用到其他平台: fields of one platform onto others, fitted to each. */
+  apply(workId: string, input: ApplyVariantFieldsRequest): Promise<ApplyVariantFieldsResponse>;
   /** Drop every override of a platform (history is kept); needs the current revision. */
   remove(workId: string, platform: Platform, revision: number): Promise<void>;
   revisions(workId: string, platform: Platform): Promise<VariantOverrideRevisionListResponse>;
@@ -62,6 +75,17 @@ export function createVariantsApi(ctx: Ctx): CreatorHubVariantsApi {
     get: (workId, platform) => call(ctx, VariantViewSchema, 'GET', one(workId, platform)),
     patch: (workId, platform, input, options = {}) =>
       call(ctx, VariantViewSchema, 'PATCH', one(workId, platform), input, ifMatch(options.ifMatch)),
+    revert: (workId, platform, input, options = {}) =>
+      call(
+        ctx,
+        VariantViewSchema,
+        'POST',
+        `${one(workId, platform)}/revert`,
+        input,
+        ifMatch(options.ifMatch),
+      ),
+    apply: (workId, input) =>
+      call(ctx, ApplyVariantFieldsResponseSchema, 'POST', `${all(workId)}/apply`, input),
     remove: async (workId, platform, revision) => {
       await call(ctx, z.null(), 'DELETE', one(workId, platform), undefined, ifMatch(revision));
     },

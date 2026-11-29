@@ -131,5 +131,7 @@ export function warningText(w: Pick<VariantWarning, 'code' | 'limit' | 'actual'>
       return t('library.warnImages', vars);
     case 'too_many_tags':
       return t('library.warnTags', vars);
+    case 'summary_too_long':
+      return t('library.warnSummary', vars);
   }
 }

@@ -10,10 +10,12 @@ import {
   WorkAiJobResponseSchema,
   WorkDetailSchema,
   WorkIdParamsSchema,
+  ExtractPublishDataRequestSchema,
 } from '@qiu-creator/contracts';
 import { revisionEtag } from '@qiu-creator/domain';
 import { z } from 'zod';
 import type { AiService } from '../ai/ai-service.js';
+import type { ExtractAiService } from '../ai/extract-tasks.js';
 import type { TextAiService } from '../ai/text-tasks.js';
 import { requirePrincipal, type Principal } from '../auth/token-service.js';
 import type { App } from '../http/app-type.js';
@@ -47,6 +49,7 @@ export function registerAiTextRoutes(
   text: TextAiService,
   ai: AiService,
   idempotency: IdempotencyService,
+  extract: ExtractAiService,
 ): void {
   /** Idempotency-Key handling; a replay returns the job as it is now. */
   const once = (
@@ -87,6 +90,31 @@ export function registerAiTextRoutes(
         req.headers[IDEMPOTENCY_KEY_HEADER],
         { work_id: req.params.id, body: req.body },
         () => text.suggest(req.params.id, req.body),
+        reply,
+      );
+    },
+  );
+
+  app.post(
+    '/api/v1/works/:id/ai/extract',
+    {
+      schema: {
+        description:
+          '發布資料「從正文提取」(QC-138): one job for one platform. Title, 摘要／描述 and tags are written by AI one at a time (each its own revision marked `ai`, `ai_job_id` set); the cover is picked from the work’s own pictures (no AI image). Only empty fields, fields following the work, or fields an extraction wrote are filled; fields the user changed are skipped. Progress per field in `progress.fields`; the result has `before_revision` (revert to it to undo all) and each field’s outcome. A failed field can be extracted again alone with `fields`.' +
+          DEDUPE_NOTE,
+        params: WorkIdParamsSchema,
+        body: ExtractPublishDataRequestSchema,
+        response: submitResponses,
+      },
+    },
+    (req, reply) => {
+      reply.code(202);
+      return once(
+        req.principal,
+        'POST /api/v1/works/:id/ai/extract',
+        req.headers[IDEMPOTENCY_KEY_HEADER],
+        { work_id: req.params.id, body: req.body },
+        () => extract.create(req.params.id, req.body),
         reply,
       );
     },

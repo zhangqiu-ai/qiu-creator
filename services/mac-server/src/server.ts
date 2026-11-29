@@ -71,6 +71,7 @@ import { WorkComposer } from './works/work-composer.js';
 import { registerMountRoutes } from './routes/mounts.js';
 import { registerAiRoutes } from './routes/ai.js';
 import { registerAiTextRoutes } from './routes/ai-text.js';
+import { ExtractAiService } from './ai/extract-tasks.js';
 import { TextAiService } from './ai/text-tasks.js';
 import { VideoAiService, type VideoOptions } from './ai/video-tasks.js';
 import { ImageAiService, type ImageTaskOptions } from './ai/image-tasks.js';
@@ -839,7 +840,13 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     }),
   );
   registerAiImageRoutes(app, images, ai, idempotency, signer, tokens);
-  registerAiTextRoutes(app, new TextAiService(ai, works, variants, prompts), ai, idempotency);
+  registerAiTextRoutes(
+    app,
+    new TextAiService(ai, works, variants, prompts),
+    ai,
+    idempotency,
+    new ExtractAiService(ai, works, variants, assets),
+  );
   registerAiPromptRoutes(app, prompts, ai, idempotency);
   registerAiVideoRoutes(
     app,

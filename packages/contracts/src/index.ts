@@ -21,3 +21,4 @@ export * from './project-rules.js';
 export * from './agent-activity.js';
 export * from './text-script.js';
 export * from './publishing.js';
+export * from './publish-data.js';

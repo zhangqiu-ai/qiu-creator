@@ -833,6 +833,23 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: '0028',
+    name: 'variant_summary_marks',
+    sql: /* sql */ `
+      -- QC-138 發布資料: 摘要 (公眾號) / 描述 (抖音, 視頻號) on the platform
+      -- version (never follows the work), who last set each field (JSON
+      -- {title?, summary?, tags?, cover?}: 'ai' or 'user'), and the extraction
+      -- that wrote a revision. Cover crop boxes live in the cover JSON, so they
+      -- need no column. 0026 is QC-137's, 0027 QC-139's.
+      -- See VARIANT_SUMMARY_MARKS_ROLLBACK_SQL.
+      ALTER TABLE platform_variants ADD COLUMN summary_override TEXT;
+      ALTER TABLE platform_variants ADD COLUMN field_marks TEXT;
+      ALTER TABLE platform_variant_revisions ADD COLUMN summary_override TEXT;
+      ALTER TABLE platform_variant_revisions ADD COLUMN field_marks TEXT;
+      ALTER TABLE platform_variant_revisions ADD COLUMN ai_job_id TEXT;
+    `,
+  },
 ];
 
 /**
@@ -1043,4 +1060,19 @@ export const AI_IMAGE_SOURCES_ROLLBACK_SQL = /* sql */ `
   DROP INDEX asset_ai_sources_work;
   DROP TABLE asset_ai_sources;
   DELETE FROM schema_migrations WHERE id = '0027';
+`;
+
+/**
+ * Undoes `0028_variant_summary_marks` so an older build can open the database
+ * again (QC-138): platform versions lose their 摘要／描述 and field marks, and
+ * revisions which extraction wrote them. Crop boxes stay inside the cover JSON,
+ * which older builds ignore. Titles, tags and covers are untouched.
+ */
+export const VARIANT_SUMMARY_MARKS_ROLLBACK_SQL = /* sql */ `
+  ALTER TABLE platform_variant_revisions DROP COLUMN ai_job_id;
+  ALTER TABLE platform_variant_revisions DROP COLUMN field_marks;
+  ALTER TABLE platform_variant_revisions DROP COLUMN summary_override;
+  ALTER TABLE platform_variants DROP COLUMN field_marks;
+  ALTER TABLE platform_variants DROP COLUMN summary_override;
+  DELETE FROM schema_migrations WHERE id = '0028';
 `;
