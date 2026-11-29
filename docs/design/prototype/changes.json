@@ -4031,6 +4031,295 @@
       "approvedBy": "user",
       "approvedAt": "2026-11-29",
       "approval": "使用者「照推薦核准」：圖片第一版用方案 A（編號佔位＋逐張複製／全部匯出），方案 B 做成實驗開關；起步 4 套主題、預設素箋；每件作品記自己的主題，新作品沿用上次選的；第一版不開放自訂顏色；AI 加工第二批；程式碼深色底暗色模式先照各主題設定。方案 C 另由 QC-137 處理。"
+    },
+    {
+      "id": "PT-20261129-002",
+      "title": "公眾號草稿箱直傳（Mac 排版 → 自己的 Cloudflare 轉送服務 → 微信官方 API，只建草稿不發表）",
+      "date": "2026-11-29",
+      "status": "pending",
+      "model": "claude-opus-5-5",
+      "session": "qc-prototype",
+      "requestedBy": "使用者 via 開發總監",
+      "userRequest": "使用者 2026-11-29 要「一鍵排版並傳到公眾號草稿箱」。QC-136 只做到複製貼上與手動補圖，QC-137 把傳圖、封面、建草稿自動化；只建草稿不發表，發表仍由使用者在後台按。 使用者 2026-11-29 更正路線：「發布感覺不對勁，應該是 Mac 連結 Cloudflare 部署的服務，➡️Cloudflare 來呼叫微信官方 API」；並要 App 能重新連接 Cloudflare、重新部署。",
+      "approvedBy": null,
+      "approvedAt": null,
+      "approval": null,
+      "tasks": ["QC-137"],
+      "relatedTasks": [
+        "QC-136（排版轉換器與主題沿用；PT-20261129-001 已核准）",
+        "M4（PublicationTask／PlatformAdapter 介面）",
+        "QC-124（UI SDK：確認單、選單、彈出層實作時沿用）"
+      ],
+      "canvas": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1",
+      "canvasVersion": "45（1795941573-cb23）；第 44 版為 Worker／直連二選一的初稿，已依更正重畫",
+      "screenshots": "docs/evidence/qc137-prototype/",
+      "scope": "Mac 第一期畫面：入口、設定 › 發布帳號（已連接）、連接與部署五步、送出前確認、進度、結果與再傳、傳送錯誤、紀錄。只做原型，不寫產品程式碼；第二期手機只說明可觸發，不畫。",
+      "tweaks": "本次畫板為靜態並排狀態（每張畫板把關鍵狀態並列），沒有 Tweaks 切換。",
+      "visualDirection": "沿用「暖白克制」與 PT-20261129-001 的右側邊欄、排版列與四套主題；新增元件（確認單、步驟列、錯誤卡、設定方式卡）顏色全取自 design-tokens 既有色。",
+      "adjustmentsFromBrief": [
+        "依總監第三則更正：唯一路線是 Mac → 使用者自己 Cloudflare 帳號上的本專案轉送服務 → 微信官方 API；Mac 直連從畫面拿掉，只在 openQuestions 提一句。",
+        "設定位置採「設定 › 發布帳號」，放在 AI 服務與 Agent 之間。第一次連接走五步；完成後是管理畫面（重新部署、更換 Token／權杖／AppSecret、測試連線、解除連接）。",
+        "入口主次：未設定時「複製」為主、「傳到草稿箱」為次；設定後對調。⌘⇧D 只打開確認單，不直接送出。",
+        "錯誤除總監列的項目，另加「今天的呼叫次數用完」（45009）、「轉送服務沒有回應」；每張卡標出錯在哪一段。",
+        "部署失敗放在連接與部署畫板；傳送錯誤放在錯誤畫板。",
+        "原創聲明：draft 接口不提供原創欄位（依文件說法，NOT_VERIFIED），確認單上標「傳完到後台勾選」。"
+      ],
+      "boards": [
+        {
+          "file": "DraftEntry.dc.html",
+          "title": "v17 · 傳到草稿箱：入口與主次",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-DraftEntry",
+          "states": [
+            "沒設定：「複製」為主，點「傳到草稿箱」出小卡引導連接 Cloudflare 並部署轉送服務，或「先用複製」",
+            "已設定：「傳到草稿箱」為主、「複製」為次，下方一行草稿箱狀態",
+            "傳送中：按鈕變進度並可取消",
+            "對照 QC-136 設定前後"
+          ]
+        },
+        {
+          "file": "DraftSettings.dc.html",
+          "title": "v17 · 設定 › 發布帳號（已連接）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-DraftSettings",
+          "states": [
+            "路線說明與金鑰位置",
+            "轉送服務版本落後提示，「重新部署…」",
+            "帳號卡：Cloudflare 帳號（更換 Token）、轉送服務（網址、版本、部署時間；重新部署、更換權杖）、AppID（AppSecret 只在 Worker secret；更換 AppSecret）、連線（測試）、IP 白名單",
+            "多帳號擴充說明",
+            "解除連接，另有預設不勾的「同時刪除 Cloudflare 上的轉送服務」"
+          ]
+        },
+        {
+          "file": "DraftSetup.dc.html",
+          "title": "v17 · 連接與部署：五步設定、重新部署、部署失敗",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-DraftSetup",
+          "states": [
+            "1 連接 Cloudflare：貼上 API Token（推薦）或瀏覽器授權（NOT_VERIFIED）",
+            "2 輸入 AppID 與 AppSecret（只交給這次部署）",
+            "3 部署前確認：帳號、要建的 Worker、secret、不會建立的東西、功能範圍、程式來源",
+            "部署進度與完成結果（網址、版本、時間）",
+            "4 測試連線分兩段（Mac → 轉送服務、轉送服務 → 微信），5 遇 40164 時顯示 Cloudflare 出口 IP、複製 IP、打開後台、已加好再試一次",
+            "重新部署確認（版本落後時；secret 沿用）",
+            "部署失敗：Token 權限不足或失效、同名 Worker 已存在、部署時網路錯誤"
+          ]
+        },
+        {
+          "file": "DraftConfirm.dc.html",
+          "title": "v17 · 送出前確認：首次告知、確認單、缺封面",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-DraftConfirm",
+          "states": [
+            "第一次：內容經你的轉送服務（只轉送不保存）送到微信；只建草稿不發表",
+            "確認單：帳號、標題、作者、摘要、封面、正文、留言、原創（後台勾選）、原文連結；已傳過時選更新或另建",
+            "缺封面：擋下並就地引導"
+          ]
+        },
+        {
+          "file": "DraftProgress.dc.html",
+          "title": "v17 · 傳送進度：上傳、取消、重試、背景執行",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-DraftProgress",
+          "states": [
+            "四步：在 Mac 排版、上傳正文圖片（Mac → 轉送服務 → 微信）n/m、上傳封面、建立草稿",
+            "部分圖片失敗：重試、略過留佔位、取消整次",
+            "關掉視窗之後：系統通知、匯入任務頁",
+            "取消確認"
+          ]
+        },
+        {
+          "file": "DraftResult.dc.html",
+          "title": "v17 · 結果：已建草稿、再傳、原草稿不在",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-DraftResult",
+          "states": [
+            "成功：原地顯示，到公眾號後台查看",
+            "再傳：更新原草稿（預設）或另建一份",
+            "原草稿已不在：可能已發表或已刪除，App 無法分辨"
+          ]
+        },
+        {
+          "file": "DraftErrors.dc.html",
+          "title": "v17 · 傳送錯誤：原因與下一步",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-DraftErrors",
+          "states": [
+            "轉送服務還沒部署",
+            "轉送服務版本落後",
+            "轉送權杖不對",
+            "轉送服務沒有回應",
+            "AppSecret 不對（40001／40125）",
+            "IP 不在白名單（40164，Cloudflare 出口 IP）",
+            "沒有接口權限（48001）",
+            "呼叫次數用完（45009）",
+            "圖片太大或格式不支援",
+            "封面比例不合",
+            "網路斷了",
+            "部分圖片失敗"
+          ]
+        },
+        {
+          "file": "DraftHistory.dc.html",
+          "title": "v17 · 紀錄：作品上的狀態與歷史",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-DraftHistory",
+          "states": [
+            "作品列表：草稿箱次數與最後結果、已修改未重傳",
+            "右側歷史：修訂與傳送同一條時間軸",
+            "傳送紀錄詳情：帳號、轉送服務版本、送出 revision、圖片沿用數、結果、media_id"
+          ]
+        }
+      ],
+      "decisions": [
+        "唯一路線：Mac 在本地排版產出 HTML，讀本機圖片以 multipart 交給轉送服務；轉送服務取權杖並呼叫 uploadimg、add_material、draft/add、draft/update；Mac 拿回微信圖片網址替換進 HTML，再把確認單欄位交給轉送服務建草稿。",
+        "轉送服務是本專案自己寫的精簡 Worker，放在 repo 裡、隨 App 版本走：只有上傳正文圖片、上傳封面、建立或更新草稿、測試；不回傳原始 access_token；不開放瀏覽器跨站呼叫；以 RELAY_TOKEN 驗證，可更換與撤銷。PopText（AGPL-3.0）只參考流程，不引入程式碼、介面或文案。",
+        "金鑰：AppID、AppSecret 存成 Worker secret，使用者在 App 輸入一次，App 只轉交、不保存。Mac Keychain 只存轉送網址與權杖、Cloudflare API Token。畫面永遠遮罩；不寫日誌、不經 API／MCP 回傳；Agent 拿不到。",
+        "設定流程五步：連接 Cloudflare → 輸入 AppID 與 AppSecret → 部署前確認並部署 → 測試連線 → 視需要加 IP 白名單。連接 Cloudflare 推薦貼上使用者自建、範圍限 Workers 編輯的 API Token。",
+        "每次部署、重新部署、更換 AppSecret／權杖、每次傳送都是對外動作：先出確認框，由使用者親自按下；Agent 與 MCP 不能觸發。",
+        "重新部署：App 更新後轉送服務版本落後時，在設定頁與相關錯誤處提示；secret 沿用。同名 Worker 若不是本 App 部署的，不自動覆蓋。",
+        "入口在 QC-136 的排版列，設定後「傳到草稿箱」為主按鈕；⌘⇧D 只打開確認單。",
+        "每次送出都出確認單，第一次另有傳送對象告知；缺封面擋下並就地引導；確認單上改的欄位寫回公眾號平台版本（帶 revision）。",
+        "圖片：正文圖片與公式、Mermaid 轉成的 PNG 自動上傳並替換 src；不支援的格式先在本機轉 JPG，超過上限先壓縮，原檔不動。Mac 記住「檔案雜湊 → 微信網址／media_id」，重試、更新、取消後再傳都不重傳。",
+        "傳送是本機服務的長任務：關掉視窗不中斷；斷網或睡眠暫停後續傳；App 開著時完成發系統通知。進度只用真實計數。",
+        "再傳：確認單上選「更新原草稿」（預設，寫明會覆蓋後台手改）或「另建一份」；原草稿已不在時說明無法分辨已發表或已刪除。",
+        "錯誤卡標出錯在哪一段（Mac → 轉送服務、轉送服務 → 微信、Mac 本機），寫原因、誰能修、下一步、技術詳情（只有錯誤碼與時間）。",
+        "紀錄：作品列表顯示草稿箱次數與最後結果；右側歷史把傳送與修訂放同一條時間軸，記送出 revision、帳號、轉送服務版本、主題、圖片數與結果。",
+        "對照 QC-136：沒設定時一切照 QC-136；設定後「待上傳圖片」清單只在使用者仍按「複製」時出現，不刪除。"
+      ],
+      "dataModel": {
+        "note": "原型提議，實作時由後端定案，接 M4 預留的 PublicationTask／PlatformAdapter。",
+        "connection": "Cloudflare 連接：帳號 id 與名稱、Keychain 中 API Token 的參照（不存值）、權限檢查結果。",
+        "relay": "轉送服務：Worker 名稱、網址、已部署版本、部署時間、本 App 的版本標記、Keychain 中 RELAY_TOKEN 的參照。",
+        "account": "發布帳號：id、顯示名稱、平台（wechat_mp）、AppID、對應的轉送服務、最後測試時間與結果。AppSecret 不在 Mac 任何地方。",
+        "task": "傳送任務（PublicationTask）：作品、帳號、送出 revision、平台版本 revision、主題、動作（create／update）、步驟與計數、每張圖片狀態、結果、錯誤碼、草稿 media_id、轉送服務版本。",
+        "imageCache": "每個帳號的圖片快取：檔案雜湊 → 微信網址（正文圖）或 media_id（封面）。",
+        "work": "作品上記最後一次草稿 media_id 與送出 revision。",
+        "mcp": "新增 /api/v1 路由（帳號與轉送服務狀態讀取、測試連線、傳送任務查詢）時同步 MCP；部署、更換金鑰與建立傳送任務列入 MCP 排除清單（對外動作，只由使用者在 App 內按）；密鑰欄位永不經 API 回傳。",
+        "repo": "轉送 Worker 原始碼放在 repo（例如 services/gzh-relay），版本號與 App 一起發行；測試用假微信服務。"
+      },
+      "ipad": "第一期不做。設定與金鑰都在 Mac 服務端與使用者的 Worker；第二期 iPhone／iPad 可觸發傳送與看結果，不能部署、看不到密鑰。",
+      "keyboard": [
+        "⌘⇧D：打開「傳到草稿箱」確認單（不直接送出）",
+        "⌘⇧C：複製（同 QC-136）",
+        "確認單：Tab 依序到各欄位，↩ 觸發主按鈕，esc 取消；「更新原草稿／另建一份」用 ↑↓ 選"
+      ],
+      "references": [
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/one-click-post-source-destination-transfer/case.md",
+          "kind": "product",
+          "borrowed": "來源與目的地分開標示，「填入」與「發布」拆成兩步，列出已填項目作為送出前的檢查依據。",
+          "adaptation": "確認單最上方標出目的帳號與連線方式，逐欄列出要帶過去的標題、摘要、封面、圖片數；本專案只建草稿，發布仍在後台按。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/codexsplit-provider-setup-method-groups/case.md",
+          "kind": "concept",
+          "borrowed": "依接入方式分組設定；把「已儲存」「待測試」「已連線」分開，不讓儲存看起來像生效。",
+          "adaptation": "把「已連接 Cloudflare」「已部署」「測試成功」拆成不同狀態與列；憑證不出現在摘要或錯誤訊息。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/nowdex-error-recovery-next-action/case.md",
+          "kind": "concept",
+          "borrowed": "錯誤在原地給原因與下一步，依責任區分重新授權、稍後重試與回報；技術詳情另放且去識別化。",
+          "adaptation": "9 種錯誤卡都標「誰能修」（你可以修／要到公眾號後台／等一下再試），技術詳情只有錯誤碼與時間。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-017-waiting-states/case.md",
+          "kind": "concept",
+          "borrowed": "上傳、匯入用 Progress，失敗時在原列保留 Retry；進度只用可信數據。",
+          "adaptation": "四步進度加逐張圖片列，失敗的那張在原列重試；不顯示估算百分比。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-016-toast-vs-notification/case.md",
+          "kind": "concept",
+          "borrowed": "使用者自己觸發的短回饋留在原位；長任務離開頁面後要靠通知；必須處理的失敗留在原地。",
+          "adaptation": "結果在送出處原地顯示，不用 toast；關掉視窗後完成發系統通知；失敗卡留到處理。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/beautifului-agent-approval-task-components/case.md",
+          "kind": "concept",
+          "borrowed": "任務拆成獨立列，完成、進行中、待辦各有標記。",
+          "adaptation": "進度的步驟列與圖片列；完成打勾、進行中編號著色、失敗紅點。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/andromeld-action-timeline/case.md",
+          "kind": "product",
+          "borrowed": "把動作歷史放在時間軸上，依序可回看。",
+          "adaptation": "右側歷史把傳送和修訂放在同一條時間軸，用不同圖示區分並可篩選。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/live-activity-stable-micro-status/case.md",
+          "kind": "concept",
+          "borrowed": "小區域狀態固定槽位，數值更新時版面不跳動。",
+          "adaptation": "作品列表的草稿箱膠囊位置固定，次數與狀態改變時不移動其他元素。"
+        }
+      ],
+      "libraryCheck": {
+        "commit": "c8e0f02",
+        "tags": ["feedback", "data-display", "navigation"],
+        "keywords": [
+          "發布",
+          "发布",
+          "草稿",
+          "帳號",
+          "账号",
+          "連線",
+          "连接",
+          "進度",
+          "进度",
+          "錯誤",
+          "错误",
+          "同步",
+          "publish",
+          "draft",
+          "credential",
+          "connection",
+          "upload"
+        ],
+        "note": "關鍵詞與標籤交集 112 張，逐一看標題後讀了 10 張，採用 8 張。參考庫沒有「替使用者部署自己的雲端轉送服務」的卡片；部署確認與重新部署依本專案「對外動作要使用者親自按下」的規則設計。"
+      },
+      "verified": [
+        "8 張畫板以 headless Chrome 在 1440 寬渲染並截圖（docs/evidence/qc137-prototype/）；畫布第 45 版已發布。"
+      ],
+      "notVerified": [
+        "NOT_VERIFIED: 真實部署與真實建草稿。部署與接口流程全部是設計，要使用者同意後才實測；測試一律用假 Cloudflare 與假微信服務。",
+        "NOT_VERIFIED: Cloudflare 出口 IP 是否需要、以及能否加進公眾號 IP 白名單（出口可能不只一個、可能變動）。使用者 2026-06 曾從 Cloudflare 成功取權杖並建草稿，部署後實測。",
+        "NOT_VERIFIED: Cloudflare 是否提供第三方 App 的瀏覽器授權；API Token 的最小權限組合；免費方案額度是否足夠。",
+        "NOT_VERIFIED: 錯誤碼對應（40001、40125、40164、48001、40005、40009、45009）與「40164 錯誤訊息含呼叫端 IP」。",
+        "NOT_VERIFIED: 正文圖片只收 JPG／PNG 且上限 1 MB、封面建議 2.35:1、標題與摘要字數上限；Worker 請求大小對多張大圖的影響。",
+        "NOT_VERIFIED: draft 接口不提供原創聲明欄位；更新時原草稿已發表或已刪除會回錯誤且無法分辨。",
+        "原型為靜態畫板，未做可點擊互動；三語版面與深色 App 外框未畫。",
+        "示範的 Cloudflare 帳號、Worker 網址（example.workers.dev）、AppID、IP（203.0.113.24，文件保留位址）與文章皆為合成資料。"
+      ],
+      "openQuestions": [
+        {
+          "q": "同一件作品再傳時，預設更新還是另建？",
+          "options": ["預設更新原草稿", "預設另建一份", "每次都不預選"],
+          "recommendation": "預設更新原草稿，確認單上每次都看得到並可改；選項下寫明會覆蓋後台手改。"
+        },
+        {
+          "q": "多帳號什麼時候做？",
+          "options": ["第一版只一個公眾號", "第一版就支援多個"],
+          "recommendation": "第一版一個；資料模型照多帳號設計，多個公眾號共用同一個轉送服務、各自一組 secret。"
+        },
+        {
+          "q": "連接 Cloudflare 用哪種方式？",
+          "options": ["使用者自建 API Token（Workers 編輯）", "瀏覽器授權", "兩者都做"],
+          "recommendation": "第一版只做 API Token：可撤銷、範圍小、不依賴 Cloudflare 對第三方開放授權（未確認）。"
+        },
+        {
+          "q": "帳號裡已有同名 Worker、但不是本 App 部署的（例如 PopText 的或另一台 Mac 的），怎麼處理？",
+          "options": ["改用新名稱部署", "確認後覆蓋"],
+          "recommendation": "預設改用新名稱，不覆蓋；使用者明確確認是自己的才覆蓋。使用者現有的 PopText Worker 不動。"
+        },
+        {
+          "q": "Mac 直連微信是否完全不做？",
+          "options": ["完全不做", "保留為日後選項"],
+          "recommendation": "第一版完全不做，畫面上不出現；資料模型的連線欄位保留擴充空間。"
+        },
+        {
+          "q": "要不要讓外部 Agent 透過 MCP 觸發傳送或部署？",
+          "options": ["不開放", "開放但每次要使用者在 App 確認"],
+          "recommendation": "不開放；兩者都是對外動作，只由使用者在 App 內按。"
+        },
+        {
+          "q": "圖片超過上限時自動壓縮，還是先問？",
+          "options": ["自動壓縮，畫質太差才停下來問", "每次都先問"],
+          "recommendation": "自動壓縮，原檔不動；壓到上限內畫質過差才停下來給選項。"
+        }
+      ]
     }
   ]
 }
