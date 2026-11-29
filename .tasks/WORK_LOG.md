@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-29 · QC-142 合併
+
+- 合併 QC-142 前端（素材搜尋第一層），解決與 QC-145 的 import 衝突；QC-142 完成。合併後 typecheck、lint、apps/mac 612／0、相關 e2e 5／5。
+
 ## 2026-11-29 · QC-145 合併
 
 - 合併 QC-145 圖片在任何地方都能複製到剪貼簿，QC-145 完成；縮圖限制記為 QC-147，兩個偶發測試記入 QC-135。合併後 typecheck、lint、apps/mac 607 passed／0 failed。

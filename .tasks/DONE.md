@@ -1,3 +1,11 @@
+## QC-142: 素材庫搜尋升級（一）：中繼資料、全文索引、圖中文字
+
+**Priority:** P1 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend
+
+**Completed:** 2026-11-29（後端 a4f6c19、3488a87，前端 3340ddc，merge aeacfab）
+
+依 PT-20261129-005（使用者照推薦核准）。後端：遷移 0029 assets_fts（trigram＋search_fold＋拼音）、背景索引器、Swift `qc-ocr`（Vision 本機 OCR）、EXIF 只取拍攝時間與相機（GPS 不讀）、命中原因 `matches`、篩選（引用、時間、AI 模型／用途／平台、有圖中文字／備註／標籤）、facets、單張重新辨識；5,000 素材最慢 p95 45.1 ms。前端：一個搜尋框（⌘F）、「符合」依相關度或最新、兩排加顯示全部、每張卡一行命中原因與高亮、篩選膠囊與數量、沒有結果時清除篩選或在回收站找、索引狀態彈出層與重建、素材資訊欄（⌘I；標籤備註可編輯、圖中文字可複製與重新辨識、EXIF、複製提示詞）。子會話：test 1651／0；e2e 一般 106 passed／10 skipped／0 failed，動效 107／9／0。合併時與 QC-145 在 AssetViewer.tsx 的 import 衝突，已解；合併後 typecheck、lint、apps/mac 612／0、asset-search／image-copy／ai-images-library e2e 5／5。未做：自訂時間範圍、「用這個提示詞再生成…」、右鍵「素材資訊」。NOT_VERIFIED：真實 Vision OCR、超大素材庫的打字回應速度。發版注意：建置機需 Xcode／CLT（`xcrun swiftc`），`bin/qc-ocr` 需在安裝位置可執行。證據 `docs/evidence/qc142-asset-search-fe.md`、`qc142-shots/`、`qc142-asset-search-benchmark.md`。
+
 ## QC-145: 圖片在任何地方都能複製到剪貼簿
 
 **Priority:** P0 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
