@@ -1,3 +1,11 @@
+## QC-143: 素材庫搜尋升級（二）：本機語意搜尋與找相似
+
+**Priority:** P2 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend
+
+**Completed:** 2026-11-29（後端 212bf35、c8802b2、83822ab、5bb2de2；前端 50bfbb3、d8a55f8；merge 500102f）
+
+依 PT-20261129-005。後端：遷移 0030，SigLIP 2 B/16-256 int8（Apache-2.0，約 413 MB）＋ onnxruntime-node 1.31.1（打包只留 darwin-arm64），向量 BLOB 同庫、記憶體點積；影片 10%／50%／90% 三格；編碼器延遲載入、閒置 5 分鐘釋放；門檻下限 0.08＋與最高分差 ≤0.04；模型下載 Range 續傳＋sha256、自動重試、驗證時刪掉所有不符的檔案；用電池時降速；MCP `asset_find_similar`。真模型實測（29 張測試圖，無使用者資料）：top-3 簡中／繁中 100%、英文 94%；圖片 p50 45–50 ms、文字查詢 12–14 ms。前端：「語意相近」組（相似度、顯示全部、符合 0 個時上移）、找相似（右鍵／檢視器／⌘⇧S，參考圖標記、回到原結果、連續找相似並接前進／後退）、模型邀請卡與同意框（資料全取自 API、同意前不發請求）、下載進度／暫停／續傳／失敗重新下載、索引彈出層「語意」層與降速提示、新設定分類「素材搜尋」。與原型差異：電源開關改為固定說明、圖中文字辨識開關記 QC-149、索引暫停沒做（後端無 API）、不顯示剩餘時間。測試：前端 test 1695／0；e2e 一般 115 passed／10 skipped／0 failed，動效 116／9／0；合併後 typecheck、lint、apps/mac 638／0。NOT_VERIFIED：真實網路下載、真機電池降速、真實照片準確度、三語截圖。待使用者決定：模型下載來源（鏡像／代理）。證據 `docs/evidence/qc143-semantic-search-fe.md`、`qc143-shots/`、`qc143-real-model-eval.md`、`qc143-semantic-search-benchmark.md`。
+
 ## QC-141: App 頂欄重新設計並加入前進／後退
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** M3, prototype, frontend
