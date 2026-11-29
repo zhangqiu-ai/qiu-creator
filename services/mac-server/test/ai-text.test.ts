@@ -143,6 +143,39 @@ describe('platform suggestions', () => {
     expect(applied).toMatchObject({ title: '京都紅葉', revision: 2 });
   });
 
+  it('leans the title candidates a chosen way, and only when asked (QC-138)', async () => {
+    const { s, fake, work } = await start();
+    fake.script(
+      'openai',
+      json({ douyin: { titles: ['京都紅葉 3 個看點'] } }),
+      json({ douyin: { titles: ['京都紅葉'] } }),
+    );
+    const { job } = await s.client.ai.suggest(work.id, {
+      provider: 'openai',
+      platforms: ['douyin'],
+      fields: ['title'],
+      direction: 'numbers',
+    });
+    expect(job.task).toMatchObject({ type: 'platform_suggestions', direction: 'numbers' });
+    await finished(s, job.id);
+    const plain = await s.client.ai.suggest(work.id, {
+      provider: 'openai',
+      platforms: ['douyin'],
+      fields: ['title'],
+    });
+    expect(plain.job.task).not.toHaveProperty('direction');
+    await finished(s, plain.job.id);
+    const [leaned, unleaned] = fake.for('openai').map((r) => String(r.body['input']));
+    expect(leaned).toContain('標題方向：帶具體數字');
+    expect(unleaned).not.toContain('標題方向');
+    const bad = await fetch(`${s.baseUrl}/api/v1/works/${work.id}/ai/suggestions`, {
+      method: 'POST',
+      headers: authHeaders({ 'content-type': 'application/json' }),
+      body: JSON.stringify({ provider: 'openai', direction: 'funny' }),
+    });
+    expect(bad.status).toBe(400);
+  });
+
   it('builds the schema for only the requested platforms and fields', async () => {
     const { s, fake, work } = await start();
     fake.script('openai', json({ douyin: { titles: ['甲', '乙'] } }));

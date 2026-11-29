@@ -330,7 +330,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | GET | `/api/v1/ai/jobs`、`/api/v1/ai/jobs/:id` | AI 任務列表與詳情（結果、用量、估算成本、失敗原因） |
 | POST | `/api/v1/ai/jobs/:id/cancel`、`/retry` | 取消排隊或進行中的任務（中止供應商請求）；重跑失敗或已取消的任務 |
 | GET | `/api/v1/ai/usage?month=YYYY-MM` | 各供應商的 token 與估算費用、本月提醒狀態；`unpriced_jobs` 是有用量但沒有價格的任務數，費用不在 `cost_usd` 裡（QC-057） |
-| POST | `/api/v1/works/:id/ai/suggestions` | 四平台標題／簡介／標籤候選（202，AI 任務）；不寫入任何東西；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key` |
+| POST | `/api/v1/works/:id/ai/suggestions` | 四平台標題／簡介／標籤候選（202，AI 任務）；可選 `direction`（`casual` 更口語、`numbers` 帶數字、`question` 提問式）讓標題候選偏向某個方向，沒帶照舊，「換一批」就是同一請求再送一次（QC-138）；不寫入任何東西；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key` |
 | POST | `/api/v1/works/:id/ai/extract` | 從正文提取：一個平台的標題、摘要／描述、標籤（AI）與封面（從作品的圖挑），直接寫入但不碰使用者改過的欄位；202，AI 任務，進度逐欄回報；支援 `Idempotency-Key`（QC-138） |
 | POST | `/api/v1/works/:id/ai/rewrite` | 改寫候選：潤色、縮寫、擴寫、語氣、自訂指令；全文或選取範圍（202，AI 任務）；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key` |
 | POST | `/api/v1/assets/:id/ai/video-understanding/estimate` | 視頻送出前的上限檢查與費用估算，並告知有無可沿用的舊結果；不送出 |

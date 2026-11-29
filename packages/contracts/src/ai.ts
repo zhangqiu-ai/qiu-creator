@@ -423,6 +423,8 @@ export const AiTaskSchema = z.discriminatedUnion('type', [
     platforms: z.array(PlatformSchema),
     fields: z.array(SuggestionFieldSchema),
     count: z.number().int(),
+    /** The title lean asked for (QC-138); absent when none. */
+    direction: z.enum(['casual', 'numbers', 'question']).optional(),
     /** Each platform variant's revision when the job was created (null = no variant yet). */
     variant_revisions: z.record(z.string(), z.number().int().positive().nullable()),
     ...LanguageMarks,
