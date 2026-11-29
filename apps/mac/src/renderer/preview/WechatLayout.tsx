@@ -21,6 +21,7 @@ import { formatNumber, t } from '../i18n.js';
 import { Icon } from '../Icon.js';
 import type { WechatArticle } from './wechat-article.js';
 import { ownName } from '../ui-sdk-fixes.js';
+import { useDraftSend, type DraftOptions } from '../draft/useDraftSend.js';
 import { embedImages, introSeen, setEmbedImages, setIntroSeen } from './wechat-theme-store.js';
 import './wechat-layout.css';
 
@@ -157,9 +158,11 @@ export interface WechatLayoutProps {
   external: boolean;
   /** The local service answers; copying needs the body it serves. */
   serviceUp: boolean;
+  /** 傳到草稿箱 (QC-137): the work and its 公眾號 version; absent hides it. */
+  draft?: DraftOptions;
 }
 
-export function WechatLayout({ article, title, external, serviceUp }: WechatLayoutProps) {
+export function WechatLayout({ article, title, external, serviceUp, draft }: WechatLayoutProps) {
   const rendered = article.preview;
   const [copy, setCopy] = useState<CopyState>({ phase: 'idle' });
   const [rows, setRows] = useState<UploadRow[] | null>(null);
@@ -206,6 +209,9 @@ export function WechatLayout({ article, title, external, serviceUp }: WechatLayo
     if (introSeen()) void run();
     else setIntroOpen(true);
   };
+
+  const draftUi = useDraftSend(draft, { article, title, startCopy: start });
+  const copyLeads = draftUi === null || draftUi.primary === 'copy';
 
   // ⌘⇧C while the preview has focus.
   useEffect(() => {
@@ -384,7 +390,9 @@ export function WechatLayout({ article, title, external, serviceUp }: WechatLayo
             className={
               copied
                 ? 'btn btn--small wx-copy wx-copy--done'
-                : 'btn btn--small btn--primary wx-copy'
+                : copyLeads
+                  ? 'btn btn--small btn--primary wx-copy'
+                  : 'btn btn--small btn--ghost wx-copy'
             }
             disabled={!canCopy}
             title={t('wechatLayout.copyShortcut')}
@@ -446,10 +454,13 @@ export function WechatLayout({ article, title, external, serviceUp }: WechatLayo
             </PopoverContent>
           )}
         </Popover>
+        {draftUi?.button}
         <span className="visually-hidden" role="status" aria-live="polite">
           {copied ? t('wechatLayout.copied') : ''}
         </span>
       </div>
+      {draftUi?.area}
+      {draftUi?.dialogs}
       {rendered.empty && serviceUp && <p className="wx-empty">{t('wechatLayout.emptyBody')}</p>}
       {banners}
       {rows !== null && (

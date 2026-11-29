@@ -1,3 +1,4 @@
+import { MemoryPublishSecretStore } from '../src/publishing/secrets.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -44,6 +45,8 @@ export async function startTestServer(options: StartOptions = {}): Promise<TestS
     // Never the real Keychain. Provider adapters only reach the network when a test stores
     // a key, and those tests point them at local fake servers.
     ai: { secrets: new MemorySecretStore(), ...rest.ai },
+    // QC-137: never the real Keychain for publishing secrets either.
+    publishing: { secrets: new MemoryPublishSecretStore(), ...rest.publishing },
     config: { home, token: TEST_TOKEN },
   });
   const address = await server.app.listen({ host: '127.0.0.1', port: 0 });

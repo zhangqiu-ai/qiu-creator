@@ -2,7 +2,12 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { AssetRecordSchema, MountSchema, WorkSchema } from '@qiu-creator/contracts';
+import {
+  AssetRecordSchema,
+  MountSchema,
+  WorkSchema,
+  type ChangeEvent,
+} from '@qiu-creator/contracts';
 import {
   app,
   BrowserWindow,
@@ -13,6 +18,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  Notification,
   powerMonitor,
   protocol,
   session,
@@ -64,6 +70,7 @@ import { permissionAllowed } from './permissions.js';
 import { performProxyRequest } from './proxy.js';
 import { readEventStream } from './sse.js';
 import { UploadManager, type UploadConnection } from './uploads.js';
+import { endedPublication, publicationNote, readPublication } from './publication-notify.js';
 import {
   exportPictures,
   freeName,
@@ -131,6 +138,7 @@ const relay = new EventRelay({
   },
   onEvent: (event) => {
     broadcast(IPC.event, event);
+    notifyPublication(event);
   },
   onStatus: (status) => {
     broadcast(IPC.eventStatus, status);
@@ -418,6 +426,32 @@ function registerIpc(): void {
 }
 
 /**
+ * A send to Drafts ended (QC-137): a system notification when no App window is
+ * in front (the result is already on screen otherwise). In e2e it is recorded.
+ */
+function notifyPublication(event: ChangeEvent): void {
+  const id = endedPublication(event);
+  const conn = connection();
+  if (id === null || conn === null) return;
+  const e2e = wechatE2e();
+  if (e2e === null && (BrowserWindow.getFocusedWindow() !== null || !Notification.isSupported()))
+    return;
+  void readPublication(conn, id)
+    .then((p) => {
+      const note = p === null ? null : publicationNote(p);
+      if (note === null) return;
+      const title = language().t(note.key);
+      const body = language().t('draft.notifyBody', { title: note.title, account: note.account });
+      if (e2e !== null) {
+        e2e.notifications.push({ title, body });
+        return;
+      }
+      new Notification({ title: title.slice(0, 200), body: body.slice(0, 500) }).show();
+    })
+    .catch(() => undefined);
+}
+
+/**
  * e2e runs in the background (QC-060/QC-064) and must not touch the person's
  * clipboard or open native dialogs: the 公眾號 copy (QC-136) then writes to
  * `qcE2e.clipboard`, fails when a spec sets `qcE2e.clipboardFails`, and saves
@@ -427,11 +461,21 @@ interface WechatE2e {
   clipboard: { html?: string; text?: string; image?: { width: number; height: number } } | null;
   clipboardFails: boolean;
   folder: string | null;
+  /** System notifications the App would have shown (QC-137). */
+  notifications: { title: string; body: string }[];
+  /** Links the App opened in the browser (QC-137). */
+  opened: string[];
 }
 function wechatE2e(): WechatE2e | null {
   if (!backgroundRun) return null;
   const g = globalThis as { qcE2e?: WechatE2e };
-  g.qcE2e ??= { clipboard: null, clipboardFails: false, folder: null };
+  g.qcE2e ??= {
+    clipboard: null,
+    clipboardFails: false,
+    folder: null,
+    notifications: [],
+    opened: [],
+  };
   return g.qcE2e;
 }
 
@@ -649,7 +693,11 @@ function createWindow(): void {
     event.preventDefault();
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://') && !backgroundRun) void shell.openExternal(url);
+    if (url.startsWith('https://')) {
+      const e2e = wechatE2e();
+      if (e2e !== null) e2e.opened.push(url);
+      else void shell.openExternal(url);
+    }
     return { action: 'deny' };
   });
 

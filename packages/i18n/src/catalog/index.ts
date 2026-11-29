@@ -4,6 +4,7 @@ import { ai } from './ai.js';
 import { aiServices } from './aiServices.js';
 import { assets } from './assets.js';
 import { common } from './common.js';
+import { draft } from './draft.js';
 import { editor } from './editor.js';
 import { editorSide } from './editorSide.js';
 import { errors } from './errors.js';
@@ -59,6 +60,7 @@ export const catalog = {
   agents,
   live,
   wechatLayout,
+  draft,
 } as const;
 
 type Areas = typeof catalog;

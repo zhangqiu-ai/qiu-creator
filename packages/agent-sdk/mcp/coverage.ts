@@ -87,6 +87,22 @@ export const MCP_EXCLUDED: Readonly<Record<string, string>> = {
 
 /** Whole areas agents do not get, by route prefix, and why. */
 export const MCP_EXCLUDED_AREAS: readonly { prefix: string; reason: string }[] = [
+  // QC-137: 公眾號草稿箱直傳 (PT-20261129-002, decision: agents cannot trigger it).
+  {
+    prefix: '/api/v1/publishing/',
+    reason:
+      '對外動作，只由使用者在 App 內按 (Cloudflare connect, relay deploy and secrets, connection tests)',
+  },
+  {
+    prefix: '/api/v1/works/:id/publications',
+    reason:
+      '對外動作，只由使用者在 App 內按 (sending to the 公眾號 draft box); its read-only records stay owner-only too: agents have no use for draft media_ids and accounts',
+  },
+  {
+    prefix: '/api/v1/publications',
+    reason:
+      '對外動作，只由使用者在 App 內按 (a send, its cancel and decisions); records are owner-only like the sends',
+  },
   {
     prefix: '/api/v1/ai',
     reason:

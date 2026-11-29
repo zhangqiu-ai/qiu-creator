@@ -288,6 +288,16 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | DELETE | `/api/v1/works/:id/variants/:platform` | 清除該平台全部覆寫（留墓碑、保留歷史，版本號不回頭）；需要 `If-Match` |
 | GET | `/api/v1/works/:id/variants/:platform/revisions[/:revision]` | 覆寫值的歷史；QC-084 之前的版本在 `legacy` 帶完整內容 |
 | GET | `/api/v1/settings/wechat-layout-theme` | 使用者上次選的公眾號排版主題（`theme`，沒選過為 null）與沒有自己主題的作品實際用的（`effective`）（QC-136） |
+| GET | `/api/v1/publishing/accounts` | 公眾號發布帳號、Cloudflare 連接、轉送服務版本與 `outdated`、最後一次測試；App 內附的轉送服務版本（QC-137，只限主權杖，全部遮罩） |
+| POST | `/api/v1/publishing/cloudflare/connect` | 第 1 步：以使用者的 Cloudflare API Token 連接（Token 存 Keychain）；多帳號時 409 `cloudflare_account_choice`（QC-137） |
+| PUT／DELETE | `/api/v1/publishing/cloudflare/:id[/token]` | 更換 Token；忘記這個連接（QC-137） |
+| GET | `/api/v1/publishing/cloudflare/:id/name-check?script_name=` | 要 AppSecret 之前，先看 Worker 名稱是 `free`、`ours` 還是 `foreign`，附 `suggested`（QC-137） |
+| POST | `/api/v1/publishing/accounts/deploy` | 第 2、3 步：部署轉送 Worker、寫入三個 secret、啟用 workers.dev、確認回應；同名非本 App 的 Worker 預設改名（QC-137） |
+| POST／PUT | `/api/v1/publishing/accounts/:id/{redeploy,app-secret,relay-token,test}` | 重新部署（secret 沿用）、更換 AppSecret、更換 RELAY_TOKEN、兩段式測試連線（QC-137） |
+| DELETE | `/api/v1/publishing/accounts/:id?delete_worker=` | 解除連接，可選擇同時刪除 Worker（QC-137） |
+| POST | `/api/v1/works/:id/publications` | 傳到草稿箱（202，長任務）；`base_revision` 過期 409（QC-137） |
+| GET | `/api/v1/works/:id/publications`、`/api/v1/publications?limit=`、`/api/v1/publications/summary`、`/api/v1/publications/:id` | 作品的傳送紀錄、所有作品最近的傳送（匯入任務頁）、作品列表摘要、單次傳送（QC-137） |
+| POST | `/api/v1/publications/:id/{cancel,resolve}` | 取消；有圖片失敗或畫質過低時重試、略過或接受（QC-137） |
 | GET | `/api/v1/events` | SSE 變更事件 |
 | GET | `/api/v1/changes` | 變更記錄的 JSON 分頁（`since`、`limit` 1–500，回 `next_since`、`has_more`、`latest_seq`），與 SSE 是同一份記錄；給輪詢的用戶端（MCP `changes_since`）（QC-087） |
 | GET | `/api/v1/agents/activity` | 主權杖：各（Agent, 作品）的即時狀態（非 idle），可用 `work_ids` 篩選，含側欄的全域與各項目計數（QC-096） |
@@ -1592,6 +1602,69 @@ Claude Desktop（`~/Library/Application Support/Claude/claude_desktop_config.jso
 下載完成後走與上傳相同的 `AssetService.ingest`：magic bytes、各類型大小上限、sha256 去重、縮圖或 ffprobe 任務。指定 `work_id` 時會自動關聯（`role` 預設依類型：視頻為 `video`，其他為 `body`）；貼圖與視頻作品照「把素材掛到作品」寫進 front matter，Agent 另需 `write`（QC-102）。
 
 **失敗與重試**：網路錯誤、逾時、5xx、408、429 視為暫時性錯誤，由佇列以指數退避自動重試（共 3 次）；SSRF 封鎖、4xx、類型或大小不符視為永久錯誤，立即標成 `failed`，並記錄 `error_code`（見 contracts 的 `ImportErrorCodeSchema`）。失敗的任務可用 `POST /api/v1/jobs/:id/retry` 手動重跑，`retry_count` 加 1。匯入任務的狀態變化以 `job.*` 事件（`data.type = "import"`）推送到 SSE。
+
+## 公眾號草稿箱直傳（QC-137）
+
+原型 PT-20261129-002（使用者核准）。路線只有一條：Mac 本地排版 → 使用者自己 Cloudflare 帳號上、本專案的轉送 Worker → 公眾號官方 API。只建草稿或更新草稿，不發表。不做 Mac 直連。PopText（AGPL-3.0）只參考流程，沒有引入它的程式碼。
+
+**轉送 Worker（`services/wechat-relay`）：**
+
+- `src/worker.ts`，不 import 任何東西。`scripts/bundle.ts` 用 esbuild 打成單一 ES module，寫進 `src/generated/script.ts`（`RELAY_SCRIPT`、`RELAY_VERSION`）。版本是 `<App 的 SOURCE_VERSION>+<腳本雜湊>`，App 更新、腳本變了就顯示版本落後。有測試確認產出檔跟原始碼同步。
+- 端點：
+  - `GET /v1/health`：不需權杖，只回 app 標記、版本與 protocol。
+  - `POST /v1/test`：取一次新的 access token，不回傳 token。
+  - `POST /v1/images`：multipart 轉 `media/uploadimg`，上限 1 MB。
+  - `POST /v1/covers`：轉 `material/add_material?type=image`。
+  - `POST /v1/drafts`：沒帶 `media_id` 走 `draft/add`，帶了走 `draft/update`，只放行文章欄位。
+- 規則：
+  - 除了 health，一律要 `Authorization: Bearer <RELAY_TOKEN>`（固定時間比對）。換 secret 後舊權杖立即失效。
+  - 帶 `Origin` 的請求（網頁）一律 403。永遠不送 `Access-Control-*` 標頭。
+  - 取權杖用 `cgi-bin/stable_token`（`force_refresh: false`），不會讓同一個公眾號其他工具（例如 PopText）手上的權杖失效。權杖在 isolate 內快取到過期前 5 分鐘；遇到 40001／40014／42001 重新取一次。
+  - 公眾號錯誤保留 `errcode`、`errmsg`；40164 從訊息解析出呼叫端 IP，回 `ip`。
+
+**帳號與金鑰（`src/publishing/accounts.ts`、`secrets.ts`）：**
+
+- 資料表在 migration `0026_publishing`：
+  - `publish_connections`：Cloudflare 帳號，加 Token 的遮罩提示。
+  - `publish_relays`：Worker 名稱、遮罩網址、版本、protocol。
+  - `publish_accounts`：AppID、最後一次測試。
+  - 第一版一個帳號，表的設計允許多個。
+- Keychain（service `com.qiu-creator.creatorhub.publishing`）只存三種：`cloudflare-token:<連接>`、`relay-url:<轉送>`、`relay-token:<轉送>`。AppSecret 只在部署或更換時隨請求經過記憶體，寫進 Worker secret，不落地、不寫日誌。
+- API 回應一律遮罩：Token 顯示 `••••1a2b`，AppID 顯示 `wx12••••cdef`，網址顯示 `https://<worker>.••••.workers.dev`。
+- 部署全部走 Cloudflare REST API（`CLOUDFLARE_API`，測試換成假服務）：
+  1. 確認 Token 能用 Workers，帳號有 workers.dev 子網域。
+  2. 確認名稱：用 settings 讀 `RELAY_APP` plain-text binding，判斷是不是本 App 部署的。不是的話預設改用 `-2`、`-3`…，除非 `overwrite_foreign`。
+  3. 上傳腳本：首次部署把 `WX_APPID`、`WX_APPSECRET`、`RELAY_TOKEN` 當 `secret_text` binding 一起寫入；重新部署用 `keep_bindings: ['secret_text']` 沿用 secret。
+  4. 啟用 workers.dev。
+  5. 輪詢 health，直到看到新版本。
+- 更換 AppSecret、更換 RELAY_TOKEN 用 `PUT …/secrets`。解除連接時，只有勾選才刪除 Worker。
+- 部署或重新部署失敗時，錯誤的 `details.step` 是停下來的那一步，`details.done` 是已完成的步驟。部署中途失敗不會留下帳號，重試要重新輸入 AppSecret（Mac 不保存它）。再部署時會認出同名、本 App 部署的 Worker，直接沿用那個名稱。
+- `name-check` 讓 App 在要 AppSecret 之前，就知道預設名稱是否被別人的 Worker 佔用，以及部署會改用哪個名稱。
+
+**傳送（`src/publishing/publications.ts`）：**
+
+- 長任務，在服務裡一次跑一件，狀態存在 `publications` 表，關視窗不中斷。重啟後 `running` 的回到 `queued` 繼續做，已上傳的圖片靠快取不會重傳。
+- 步驟：
+  1. render：用送出時的 revision 和公眾號主題排版。轉換器是 `@qiu-creator/platform-preview/wechat` 的 `renderWechatArticle`（純函式，Node 可跑）。圖片先換成佔位網址，HTML 存在 `cache/publishing/<id>/`。
+     - 引入方式：mac-server 經 `src/publishing/wechat-render.js`（兩行的 JS 轉出）加手寫的 `wechat-render.d.ts` 引入。原因是轉換器的程式碼高亮用 lowlight，而 highlight.js 的型別檔有 `/// <reference lib="dom" />`；直接 import 會把 DOM 型別帶進整個 server 的型別程式，既有測試的 `fetch` 型別就會出錯。執行（tsx）與打包（esbuild）都照常跟著 JS 檔走。
+     - 防止手寫宣告和真正的模組脫節：`packages/platform-preview/test/wechat-render-decl.typecheck.ts` 只做型別檢查，斷言兩者可以互相指派（它在 platform-preview 的型別程式裡，那裡本來就有 DOM）。轉換器的簽名一改，`pnpm typecheck` 就會失敗。
+     - 沒有改從根源拿掉 DOM：platform-preview 是以 TS 原始碼被引用的，只要模組圖裡有 lowlight，它的型別就會被載入，跟公開的型別有沒有引用 highlight.js 無關。要根治，得讓 platform-preview 自己也用同樣的 JS 轉出去包 lowlight，只是把同一招搬到別的地方，所以沒有這麼做。
+  2. images：讀本機圖片（不能讀的標 `image_missing`）。公式與 Mermaid 由 App 畫成 PNG 放在 `figures` 送來，沒附的標 `figure_missing`。
+  3. cover。
+  4. draft：把佔位網址換成公眾號回傳的網址；略過的圖片留下【圖 n】文字。
+- 圖片處理（`images.ts`，sharp）：JPG／PNG 且在上限內就原樣送出；其他格式轉 JPG；太大就降畫質再縮寬，原檔不動。只有把畫質壓到 60 以下、或寬度從 1080 以上縮到 1080 以下才放得進時，停下來等使用者決定（`needs: image_quality`）。
+- `figures` 的驗證（建立傳送時）：最多 100 張；每張解碼後要有 PNG 檔頭，大小不超過 2 MB，寬高 1–4000；同一個 kind＋source 只能一張。每張都要對得上這個 revision 排版出來的公式或圖表（kind＋source 一致），否則回 400，什麼都不送。所以 App 送來的 PNG 不可能蓋掉文章裡的其他圖片。
+- 每張圖記下 `original_bytes`（本機大小）與 `sent_bytes`（壓縮後實際送出的大小）。
+- 圖片快取：`publish_image_cache`，以「帳號＋用途＋原始內容 sha256」為鍵，存公眾號網址或 media_id；重試、更新、再傳都沿用。
+- 部分圖片失敗時停在 `needs_action`，可以重試、略過或取消。轉送服務層級或帳號層級的錯誤（權杖、IP 白名單、接口權限、呼叫次數等）直接讓整次失敗。
+- 更新：預設更新同帳號最後一次成功的草稿。原草稿不在（40007）時回 `wechat_draft_missing`，另建一份是新的一次傳送。
+- 每次傳送記下帳號名稱、轉送服務版本、送出 revision、主題、每張圖的狀態、沿用數、結果與 media_id。作品可查次數、最後結果、各帳號的草稿，以及 `changed_since`（已修改未重傳）。每次狀態變化發 `publication.changed`（entity `work`），帳號變化發 `publishing.changed`（entity `system`）。
+
+**錯誤：** contracts 的 `PUBLISH_ERROR_CODES` 共 26 個，同時列進 `ErrorCodeSchema`。`PUBLISH_ERROR_SEGMENT` 標出錯在哪一段（`mac`、`mac_cloudflare`、`mac_relay`、`relay_wechat`）。公眾號 errcode 的對應在 `errors.ts` 的 `wechatCode`。依據是文件和 PopText 的經驗，未經實測（NOT_VERIFIED）。
+
+**權限：** 全部只限主權杖（`auth/scopes.ts`）。MCP 也全部排除，見 [MCP 規劃](mcp-plan.md) 第 13 節。
+
+**未驗證（NOT_VERIFIED）：** 真實 Cloudflare 部署與真實建草稿、公眾號接口的大小與格式上限、各 errcode 的實際意義、40164 訊息裡的 IP 格式、workers.dev 上線需要的時間。測試一律用假 Cloudflare、假 workers.dev（跑真的 Worker 程式碼）和假公眾號。
 
 ## 背景任務
 

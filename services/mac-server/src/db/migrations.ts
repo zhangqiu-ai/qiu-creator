@@ -721,6 +721,88 @@ export const migrations: readonly Migration[] = [
         CHECK (layout_theme IS NULL OR layout_theme IN ('sujian','qingdan','liubai','moxian'));
     `,
   },
+  {
+    id: '0026',
+    name: 'publishing',
+    sql: /* sql */ `
+      -- QC-137: 公眾號草稿箱直傳 through the user's own relay Worker. No secret
+      -- is stored here: the Cloudflare API Token, relay URL and RELAY_TOKEN are
+      -- in the Keychain, the AppSecret only in the Worker. One account in the
+      -- first version; the tables allow several. See PUBLISHING_ROLLBACK_SQL.
+      CREATE TABLE publish_connections (
+        id           TEXT PRIMARY KEY,
+        provider     TEXT NOT NULL CHECK (provider = 'cloudflare'),
+        account_id   TEXT NOT NULL,
+        account_name TEXT NOT NULL,
+        token_hint   TEXT NOT NULL,
+        subdomain    TEXT,
+        created_at   TEXT NOT NULL,
+        updated_at   TEXT NOT NULL
+      );
+      CREATE TABLE publish_relays (
+        id            TEXT PRIMARY KEY,
+        connection_id TEXT NOT NULL REFERENCES publish_connections (id) ON DELETE CASCADE,
+        script_name   TEXT NOT NULL,
+        url_masked    TEXT NOT NULL,
+        version       TEXT NOT NULL,
+        protocol      INTEGER NOT NULL,
+        deployed_at   TEXT NOT NULL,
+        created_at    TEXT NOT NULL,
+        updated_at    TEXT NOT NULL,
+        UNIQUE (connection_id, script_name)
+      );
+      CREATE TABLE publish_accounts (
+        id            TEXT PRIMARY KEY,
+        platform      TEXT NOT NULL CHECK (platform = 'wechat_mp'),
+        name          TEXT NOT NULL,
+        app_id        TEXT NOT NULL,
+        connection_id TEXT NOT NULL REFERENCES publish_connections (id) ON DELETE CASCADE,
+        relay_id      TEXT REFERENCES publish_relays (id) ON DELETE SET NULL,
+        last_test     TEXT,
+        created_at    TEXT NOT NULL,
+        updated_at    TEXT NOT NULL
+      );
+      -- A send (PublicationTask). Kept when the account goes (account_name stays).
+      CREATE TABLE publications (
+        id               TEXT PRIMARY KEY,
+        work_id          TEXT NOT NULL,
+        account_id       TEXT NOT NULL,
+        account_name     TEXT NOT NULL,
+        work_revision_id TEXT NOT NULL,
+        theme            TEXT NOT NULL,
+        action           TEXT NOT NULL CHECK (action IN ('create','update')),
+        target_media_id  TEXT,
+        fields           TEXT NOT NULL,
+        cover_asset_id   TEXT NOT NULL,
+        status           TEXT NOT NULL
+          CHECK (status IN ('queued','running','needs_action','succeeded','failed','cancelled')),
+        step             TEXT NOT NULL CHECK (step IN ('render','images','cover','draft')),
+        images           TEXT NOT NULL DEFAULT '[]',
+        images_reused    INTEGER NOT NULL DEFAULT 0,
+        needs            TEXT,
+        decision         TEXT,
+        error            TEXT,
+        media_id         TEXT,
+        relay_version    TEXT,
+        created_at       TEXT NOT NULL,
+        updated_at       TEXT NOT NULL,
+        finished_at      TEXT
+      );
+      CREATE INDEX publications_work ON publications (work_id, created_at DESC);
+      CREATE INDEX publications_open ON publications (status)
+        WHERE status IN ('queued','running');
+      -- Content already on 公眾號 per account: sha256 of what was sent → URL or media_id.
+      CREATE TABLE publish_image_cache (
+        account_id TEXT NOT NULL,
+        kind       TEXT NOT NULL CHECK (kind IN ('content','cover')),
+        sha256     TEXT NOT NULL,
+        url        TEXT,
+        media_id   TEXT,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (account_id, kind, sha256)
+      );
+    `,
+  },
 ];
 
 /**
@@ -902,4 +984,21 @@ export const WECHAT_LAYOUT_THEME_ROLLBACK_SQL = /* sql */ `
   ALTER TABLE platform_variant_revisions DROP COLUMN layout_theme;
   ALTER TABLE platform_variants DROP COLUMN layout_theme;
   DELETE FROM schema_migrations WHERE id = '0025';
+`;
+
+/**
+ * Undoes `0026_publishing` so an older build can open the database again
+ * (QC-137): accounts, send records and the image cache are dropped. Nothing
+ * on Cloudflare or 公眾號 changes; the Keychain items stay until removed in
+ * the App (an older build never reads them).
+ */
+export const PUBLISHING_ROLLBACK_SQL = /* sql */ `
+  DROP TABLE publish_image_cache;
+  DROP INDEX publications_open;
+  DROP INDEX publications_work;
+  DROP TABLE publications;
+  DROP TABLE publish_accounts;
+  DROP TABLE publish_relays;
+  DROP TABLE publish_connections;
+  DELETE FROM schema_migrations WHERE id = '0026';
 `;

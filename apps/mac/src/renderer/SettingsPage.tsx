@@ -13,6 +13,7 @@ import {
   type SettingsCategory,
 } from './SettingsNav.js';
 import { AgentsSettings } from './AgentsSettings.js';
+import { PublishSettings } from './draft/PublishSettings.js';
 import { BackupSection } from './BackupSection.js';
 import { versionLabel, formatStamp, type BackupSession } from './backups.js';
 import { Dialog } from './Dialog.js';
@@ -135,7 +136,7 @@ export function SettingsPage({
   /** Changes when a restore replaced the database: refetch everything shown here. */
   dataEpoch?: number;
   /** Scroll to and focus a section, e.g. from 「前往設定」. */
-  focusSection?: 'ai' | 'agents';
+  focusSection?: 'ai' | 'agents' | 'publish';
 }) {
   const aiHeading = useRef<HTMLHeadingElement>(null);
   // One page per category (QC-057); 設定 reopens on the one shown last.
@@ -272,7 +273,11 @@ export function SettingsPage({
         <PageScroll className="set-body">
           <div
             key={cat}
-            className={cat === 'ai' || cat === 'agents' ? 'set-page set-page--wide' : 'set-page'}
+            className={
+              cat === 'ai' || cat === 'agents' || cat === 'publish'
+                ? 'set-page set-page--wide'
+                : 'set-page'
+            }
           >
             {cat === 'appearance' && <AppearanceSection />}
 
@@ -542,6 +547,8 @@ export function SettingsPage({
                 </section>
               </section>
             )}
+
+            {cat === 'publish' && <PublishSettings />}
 
             {cat === 'agents' && <AgentsSettings client={client} />}
 

@@ -110,6 +110,16 @@ export const ChangeActionSchema = z.enum([
   'job.running',
   'job.succeeded',
   'job.failed',
+  /**
+   * QC-137: a 公眾號 draft send changed (entity `work`): `data.publication_id`,
+   * `data.status`, `data.step`. Refetch the publication.
+   */
+  'publication.changed',
+  /**
+   * QC-137: publishing accounts changed (entity `system`, id `publishing`):
+   * connected, deployed, tested, secrets replaced or disconnected. No secrets.
+   */
+  'publishing.changed',
 ]);
 export type ChangeAction = z.infer<typeof ChangeActionSchema>;
 

@@ -38,6 +38,9 @@ import {
   type ByTypeStatus,
 } from './library-counts.js';
 import { LibraryFeed } from './library-feed.js';
+import { DraftChip } from './draft/DraftChip.js';
+import { useDraftStore } from './draft/context.js';
+import { useDraftSummaries } from './draft/draft-store.js';
 import { Highlight, HitLine, SearchHighlight } from './Highlight.js';
 import { ActiveFilters, FilterMenu, type StatusFilter, type TypeFilter } from './LibraryFilter.js';
 import { LoadMore } from './LoadMore.js';
@@ -517,6 +520,8 @@ export function LibraryPage({
         : shown.map((w) => w.id),
     [sectioned, sections, collapsed, shown],
   );
+  // 傳到草稿箱 (QC-137): the drafts of the works shown, read once for all cards.
+  useDraftSummaries(useDraftStore(), order);
   /**
    * ⌘A (QC-067): every work matching the filter, not only those loaded. The
    * service lists them all (`works.refs`); the selection holds their ids and
@@ -1323,6 +1328,7 @@ export function LibraryPage({
               )}
             </DragWorksButton>
           )}
+          <DraftChip workId={w.id} />
           {w.storage_mode === 'external' && (
             <span
               className="src-ext src-ext--small"
@@ -2283,6 +2289,7 @@ function WorkCard({
         </span>
       )}
       <span className="wcard__proj">{label}</span>
+      <DraftChip workId={work.id} />
       {live !== undefined && (live.state === 'needs_attention' || live.state === 'error') ? (
         <LiveAction
           v={live}

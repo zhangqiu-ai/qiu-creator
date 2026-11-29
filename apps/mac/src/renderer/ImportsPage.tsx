@@ -7,6 +7,7 @@ import { useUploads } from './events.js';
 import type { ImportJobs } from './import-jobs.js';
 import { progressStyle } from './motion.js';
 import { t } from './i18n.js';
+import { SendTaskRows } from './draft/SendTaskRows.js';
 import { Icon, type IconName } from './Icon.js';
 import { PageScroll } from './PageScroll.js';
 import { TechnicalDetails } from './TechnicalDetails.js';
@@ -143,6 +144,7 @@ export function ImportsPage({
             aria-label={t('library.tasks')}
             aria-busy={jobs === null && !failed}
           >
+            <SendTaskRows />
             {unavailable ? (
               <div className="imports__empty" role="alert">
                 <Icon name="offline" size={28} />

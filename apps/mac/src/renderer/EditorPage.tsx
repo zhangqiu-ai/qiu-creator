@@ -1317,6 +1317,16 @@ function SessionEditor({
               caret={selectionRange?.start ?? null}
               resolveImage={resolveImage}
               lookupImage={lookupImage}
+              revisionNumber={numbers.get(state.baseRevision) ?? 0}
+              revisionNumberOf={(id) => numbers.get(id) ?? null}
+              beforeSend={async () => {
+                // 傳到草稿箱 sends the saved revision (QC-137): what is typed goes in first.
+                await session.save();
+                return session.snapshot.baseRevision;
+              }}
+              onShowHistory={() => {
+                side.show('history');
+              }}
               onEditSource={(start, end) => {
                 editor.current?.restoreSelection({ start, end });
               }}
