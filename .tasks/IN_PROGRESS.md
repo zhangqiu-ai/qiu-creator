@@ -18,6 +18,8 @@
 
 **後端已合併（2026-11-29）:** 212bf35（merge b25f855），遷移 0030。推薦模型 SigLIP 2 B/16-256 int8（Apache-2.0，約 413 MB，HF onnx-community）；向量以 BLOB 存同庫、記憶體點積（假模型 5,000 素材 p95 14.9 ms）；影片取 10%／50%／90% 三格；模型下載 Range 續傳＋sha256、只限主權杖；用電池時每素材休 3 秒；MCP 新增 `asset_find_similar`。onnxruntime-node（npm 約 308 MB）尚未安裝，語意功能目前回 `unavailable`。使用者 2026-11-29「同意下載實測」：安裝 onnxruntime-node、下載 SigLIP 2 int8（約 413 MB）以少量測試圖片實測準確度與速度（不讀使用者素材庫），排在 QC-142 缺口之後；其他模型不在同意範圍。
 
+**真模型實測已合併（2026-11-29）:** c8802b2、83822ab（merge d73d7b3、cca21c1）。onnxruntime-node 1.31.1 已加入（打包只留 darwin-arm64，約 45 MB；allowBuilds 標 false）。29 張測試圖（無使用者資料）：top-1 簡中 88%／繁中 94%／英文 94%，top-3 簡中 100%／繁中 100%／英文 94%；圖片 p50 45–50 ms、文字查詢 12–14 ms；編碼器延遲載入、閒置 5 分鐘釋放（峰值約 1.5 GB）；門檻改為下限 0.08＋與最高分差 ≤0.04；下載自動重試續傳。模型與測試圖已刪除、未提交。待使用者決定：模型下載來源（鏡像／代理）。介面待 qc-frontend（QC-141 之後）。
+
 ## QC-141: App 頂欄重新設計並加入前進／後退
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** M3, prototype, frontend

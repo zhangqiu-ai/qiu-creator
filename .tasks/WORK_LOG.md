@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-29 · QC-143 真模型實測合併
+
+- 合併 QC-143 真模型實測（onnxruntime-node、延遲載入、門檻、下載重試）與安裝設定修正；合併後 frozen install、typecheck、lint、搜尋與打包測試通過。待使用者決定模型下載來源。
+
 ## 2026-11-29 · QC-142 合併
 
 - 合併 QC-142 前端（素材搜尋第一層），解決與 QC-145 的 import 衝突；QC-142 完成。合併後 typecheck、lint、apps/mac 612／0、相關 e2e 5／5。
