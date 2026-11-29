@@ -598,6 +598,7 @@ function TabPane({
           onHandle={onHandle}
           onBack={onBack}
           onOpenAgentActivity={onOpenAgentActivity}
+          onOpenSettings={onOpenSettings}
         />
       ) : loaded.state === 'ready' && loaded.work.type === 'video' ? (
         <VideoWorkEditor

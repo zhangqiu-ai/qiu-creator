@@ -558,6 +558,30 @@
   align-items: center;
   gap: 6px;
 }
+.pd-ai__past {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pd-new {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px dashed var(--qc-accent);
+  border-radius: var(--qc-radius-control);
+  background: none;
+  color: var(--qc-accent);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.pd-new:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .pd-ai__new {
   display: flex;
   flex-direction: column;

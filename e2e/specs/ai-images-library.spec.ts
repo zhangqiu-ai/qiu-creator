@@ -7,10 +7,10 @@ import { test } from '../fixtures/desktop.js';
 /*
  * QC-139 AI 生成的圖片一律存進素材庫, against the local fake relay (no request
  * leaves the machine; CREATORHUB_HOME is temporary):
- * - 選封面 generates four covers; the sheet says they are in 素材庫, and
- *   closing it leaves them there;
+ * - 發布資料's 封面 card (QC-138) generates four covers under AI 生成; it says
+ *   they are in 素材庫, and leaving the page leaves them there;
  * - opened again, 這件作品生成過的封面 lists them, filtered by platform and
- *   ratio, and one click (then 設為封面) puts an earlier one back;
+ *   ratio, and one click puts an earlier one back;
  * - 素材庫 marks AI images with 「AI」, filters 「AI 生成」, and the info card
  *   shows the model, the prompt, the work, platform, use and time.
  * QC139_SHOTS=<dir> saves screenshots.
@@ -29,8 +29,6 @@ async function shot(page: Page, name: string): Promise<void> {
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
 const split = (page: Page): Locator => pane(page).locator('#preview-panel');
-const shown = (page: Page, name: 'publish' | 'feed' | 'body'): Locator =>
-  split(page).locator(`.pv-page:not([inert]) [data-screen="${name}"]`);
 const content = (page: Page): Locator =>
   page.locator('.tab-pane:not([hidden]) .qc-md-editor__content');
 
@@ -71,31 +69,42 @@ test('AI 圖片一律進素材庫：封面回看與篩選、素材庫 AI 標記�
     .getByRole('button', { name: new RegExp(TITLE) })
     .click();
   await expect(content(page)).toContainText('三條大橋');
-  await expect(split(page)).toBeVisible();
-  await split(page).getByRole('tab', { name: '發布編輯' }).click();
-  const sheet = split(page).getByRole('dialog', { name: '選封面' });
+  // QC-138: covers are picked on 發布資料's 封面 card (AI 生成 is one of its sources).
+  const openCovers = async () => {
+    await expect(split(page)).toBeVisible();
+    await split(page).getByRole('tab', { name: '發布資料' }).click();
+    const card = split(page)
+      .getByRole('region', { name: '發布資料' })
+      .getByRole('region', { name: '封面', exact: true });
+    await card.getByRole('tab', { name: 'AI 生成' }).click();
+    return card;
+  };
+  const cover = await openCovers();
 
-  await test.step('生成 4 張封面：完成就說已存進素材庫；關掉選封面也不會丟', async () => {
+  await test.step('生成 4 張封面：完成就說已存進素材庫；換頁也不會丟', async () => {
     upstream.imageReplies.push(await covers('#9E4428', '#3E4A57', '#5E7A8A', '#B8862B'));
-    await shown(page, 'publish').getByRole('button', { name: '選封面' }).click();
-    await expect(sheet).toBeVisible();
-    await expect(sheet.getByRole('region', { name: '這件作品生成過的封面' })).toHaveCount(0);
-    await sheet.getByRole('button', { name: /生成 4 張/ }).click();
+    await expect(cover.getByRole('region', { name: '這件作品生成過的封面' })).toHaveCount(0);
+    await cover.getByRole('button', { name: '生成新的…' }).click();
+    await cover.getByRole('button', { name: /生成 4 張/ }).click();
     // No price for the fake model: asked once.
     await page
       .getByRole('dialog', { name: '這次生成的費用無法預估' })
       .getByRole('button', { name: '仍要生成' })
       .click();
-    await expect(sheet.getByRole('status').filter({ hasText: '4 張已存進素材庫' })).toBeVisible();
+    await expect(cover.getByRole('status').filter({ hasText: '4 張已存進素材庫' })).toBeVisible();
     await shot(page, '01-covers-saved');
-    await sheet.getByRole('button', { name: '取消' }).click();
-    await expect(sheet).toHaveCount(0);
     await expect.poll(async () => (await c.assets.list({ ai_generated: 'true' })).total).toBe(4);
   });
 
-  await test.step('再開選封面：這件作品生成過的封面可依平台、比例篩選，點一張換上', async () => {
-    await shown(page, 'publish').getByRole('button', { name: '選封面' }).click();
-    const past = sheet.getByRole('region', { name: '這件作品生成過的封面' });
+  await test.step('再開：這件作品生成過的封面可依平台、比例篩選，點一張換上', async () => {
+    await page.reload();
+    await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+    await page
+      .getByRole('region', { name: '作品', exact: true })
+      .getByRole('button', { name: new RegExp(TITLE) })
+      .click();
+    const again = await openCovers();
+    const past = again.getByRole('region', { name: '這件作品生成過的封面' });
     await expect(past.getByRole('list').getByRole('button')).toHaveCount(4);
     const platforms = past.getByRole('radiogroup', { name: '平台' });
     await expect(platforms.getByRole('radio')).toHaveText(['全部', '小紅書']);
@@ -106,17 +115,16 @@ test('AI 圖片一律進素材庫：封面回看與篩選、素材庫 AI 標記�
     await platforms.getByRole('radio', { name: '全部' }).click();
     await expect(past.getByRole('list').getByRole('button')).toHaveCount(4);
     await past.getByRole('list').getByRole('button').nth(2).click();
+    await expect
+      .poll(async () => (await c.variants.get(work.id, 'xiaohongshu')).cover_source)
+      .toBe('override');
     await expect(past.getByRole('list').getByRole('button').nth(2)).toHaveAttribute(
       'aria-pressed',
       'true',
     );
     await shot(page, '02-past-covers');
-    await sheet.getByRole('button', { name: '設為封面' }).click();
-    await expect
-      .poll(async () => (await c.variants.get(work.id, 'xiaohongshu')).cover_source)
-      .toBe('override');
-    const cover = (await c.variants.get(work.id, 'xiaohongshu')).cover;
-    const id = cover !== null && 'asset_id' in cover ? cover.asset_id : '';
+    const chosen = (await c.variants.get(work.id, 'xiaohongshu')).cover;
+    const id = chosen !== null && 'asset_id' in chosen ? chosen.asset_id : '';
     expect((await c.assets.get(id)).ai_source).toMatchObject({
       purpose: 'cover',
       platform: 'xiaohongshu',

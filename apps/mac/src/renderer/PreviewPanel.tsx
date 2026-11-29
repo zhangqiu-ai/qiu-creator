@@ -308,6 +308,7 @@ export function PreviewPanel({
   }, []);
   const [failed, setFailed] = useState(false);
   const [sessions, setSessions] = useState<ReadonlyMap<Platform, OverrideSession> | null>(null);
+  const [focus, setFocus] = useState<{ field: 'title' | 'cover' | 'tags'; n: number } | null>(null);
   const [followTick, setFollowTick] = useState(0);
 
   useEffect(() => {
@@ -502,8 +503,9 @@ export function PreviewPanel({
       onEditSource?.(start, end);
     };
     return {
-      goEdit: () => {
+      goEdit: (field) => {
         setPrefs({ screen: 'publish' });
+        setFocus((f) => ({ field, n: (f?.n ?? 0) + 1 }));
       },
       editSource: (offset) => {
         editSource(offset);
@@ -529,9 +531,9 @@ export function PreviewPanel({
     (p: Platform): PublishValues | null => {
       const s = states.get(p);
       if (s === undefined) return null;
-      return publishValues(s, source, workCoverAssetId);
+      return publishValues(s, source, workCoverAssetId, work.type === 'image');
     },
-    [states, source, workCoverAssetId],
+    [states, source, workCoverAssetId, work.type],
   );
   const offline = eventStatus === 'reconnecting';
   // The text without the title heading: nothing to fill from.
@@ -717,6 +719,7 @@ export function PreviewPanel({
                 onShowFeed={() => {
                   setPrefs({ screen: 'feed' });
                 }}
+                focus={focus}
                 onNotice={onNotice}
               />
             }
@@ -781,27 +784,25 @@ function publishValues(
   state: OverrideState,
   source: PreviewSource,
   workCover: string | null,
+  imageWork: boolean,
 ): PublishValues {
   const { view, pending } = state;
   const own = (f: OverrideField) => isOwn(state, f);
   const cover = 'cover' in pending ? (pending.cover ?? null) : view.cover;
   const ownCover = own('cover') ? cover : null;
-  const firstImage = view.images[0] ?? null;
+  // A 貼圖 without a cover of its own shows its first image (in the platform's order).
+  const images = 'images' in pending && pending.images != null ? pending.images : view.images;
+  const first = imageWork ? (images[0] ?? null) : null;
+  const shownCover = ownCover ?? view.cover;
+  const shown = coverUrl(shownCover, workCover);
   return {
     title: own('title') ? (pending.title ?? view.title) : source.title,
     summary: 'summary' in pending ? (pending.summary ?? null) : view.summary,
     tags: own('tags') ? (pending.tags ?? view.tags) : source.tags,
     cover: ownCover,
+    shown: shownCover,
     coverUrl:
-      ownCover !== null
-        ? coverUrl(ownCover, workCover)
-        : workCover !== null
-          ? thumbnailUrl(workCover)
-          : view.cover !== null
-            ? coverUrl(view.cover, workCover)
-            : firstImage === null
-              ? null
-              : thumbnailUrl(firstImage),
+      ownCover === null && first !== null && workCover === null ? thumbnailUrl(first) : shown,
   };
 }
 

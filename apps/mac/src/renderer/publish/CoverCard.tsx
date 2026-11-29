@@ -1,6 +1,7 @@
 import {
   cropAround,
   coverRatio,
+  imagesLimit,
   PLATFORM_COVER_RATIOS,
   type AssetRecord,
   type CoverCrop,
@@ -184,10 +185,15 @@ export function CoverCard(
   } = props;
   const [source, setSource] = useState<Source>('body');
   const own = values.cover;
-  // The picture the crop is drawn on: the platform's own, else the work's cover.
+  // The picture the crop is drawn on: the one the platform shows, else the work's cover.
+  const shown = values.shown;
   const assetId =
-    own !== null && 'asset_id' in own ? own.asset_id : own === null ? workCoverAssetId : null;
-  const frameAt = own !== null && 'time_seconds' in own ? own.time_seconds : null;
+    shown !== null && 'asset_id' in shown
+      ? shown.asset_id
+      : shown === null
+        ? workCoverAssetId
+        : null;
+  const frameAt = shown !== null && 'time_seconds' in shown ? shown.time_seconds : null;
   const picture = assetId === null ? null : thumbnailUrl(assetId);
   const ratio = coverRatio(platform);
   const imageWork = work.type === 'image';
@@ -200,7 +206,7 @@ export function CoverCard(
   };
   const commitCrop = (key: 'crop' | 'crop_square', crop: CoverCrop) => {
     const base: VariantCover =
-      own ?? (assetId !== null ? { asset_id: assetId } : { time_seconds: frameAt ?? 0 });
+      shown ?? (assetId !== null ? { asset_id: assetId } : { time_seconds: frameAt ?? 0 });
     setCover({ ...base, [key]: crop });
   };
   const pick = (id: string) => {
@@ -215,8 +221,11 @@ export function CoverCard(
   };
 
   const empty = picture === null && frameAt === null;
+  // A 貼圖's images count against the platform's limit (only a hint, QC-048).
+  const imageCap = imagesLimit(platform, work.type);
+  const imagesOver = imageCap !== null && images.length > imageCap;
   return (
-    <section className="pd-card pd-cover" aria-label={t('publish.cover')}>
+    <section className="pd-card pd-cover" data-field="cover" aria-label={t('publish.cover')}>
       <div className="pd-card__head">
         <h3 className="pd-card__title">{t('publish.cover')}</h3>
         {chip}
@@ -238,6 +247,13 @@ export function CoverCard(
           {ratioLabel(platform)}
           {imageWork && images.length > 0 ? ` · ${t('publish.firstImage')}` : ''}
         </span>
+        {imageWork && (
+          <span className={imagesOver ? 'pd-card__count pd-over num' : 'pd-card__count num'}>
+            {imageCap === null
+              ? t('publish.imagesNoLimit', { count: images.length })
+              : t('publish.imagesCount', { count: images.length, limit: imageCap })}
+          </span>
+        )}
       </div>
 
       {empty ? (
@@ -290,7 +306,7 @@ export function CoverCard(
               key={`${picture}-main`}
               src={picture}
               ratio={ratio}
-              crop={own?.crop}
+              crop={shown?.crop}
               label={t('publish.cropBox', { ratio: PLATFORM_COVER_RATIOS[platform] })}
               disabled={false}
               onCommit={(c) => {
@@ -309,7 +325,7 @@ export function CoverCard(
                 key={`${picture}-square`}
                 src={picture}
                 ratio={1}
-                crop={own?.crop_square}
+                crop={shown?.crop_square}
                 label={t('publish.cropBox', { ratio: '1:1' })}
                 disabled={false}
                 onCommit={(c) => {
@@ -552,118 +568,139 @@ function AiCovers({
     p === 'work' ? t('ai.pastWorkCover') : platformName(p);
   return (
     <div className="pd-ai">
+      {mine && (generating || s.candidates.length > 0) && (
+        <ul className="pd-grid" aria-label={t('publish.newCovers')}>
+          {generating
+            ? Array.from({ length: s.pending }, (_, i) => (
+                <li key={`sk-${String(i)}`}>
+                  <div
+                    className="pd-grid__cell pd-grid__cell--sk"
+                    role="status"
+                    aria-label={t('library.generatingCover')}
+                  >
+                    {i === 0 && <span className="spin" aria-hidden="true" />}
+                  </div>
+                </li>
+              ))
+            : s.candidates
+                .filter((c) => c.fate === 'new' || c.fate === 'kept')
+                .map((c) => (
+                  <li key={`new-${String(c.index)}`}>
+                    <button
+                      type="button"
+                      className="pd-grid__cell"
+                      aria-pressed={c.assetId !== null && c.assetId === current}
+                      aria-label={t('library.coverCandidate', { index: c.index + 1 })}
+                      onClick={() => {
+                        useCandidate(c.index, c.assetId);
+                      }}
+                    >
+                      {c.src !== null && <img src={c.src} alt="" draggable={false} />}
+                    </button>
+                    <span className="pd-grid__meta">{t('publish.justMade')}</span>
+                  </li>
+                ))}
+        </ul>
+      )}
+      {mine && s.phase === 'ready' && s.candidates.some((c) => c.assetId !== null) && (
+        <p className="pd-saved" role="status">
+          <Icon name="check" size={12} />
+          {t('ai.imageSaved', { count: s.candidates.filter((c) => c.assetId !== null).length })}
+        </p>
+      )}
+      {mine && s.phase === 'failed' && (
+        <div className="banner banner--bad" role="alert">
+          <Icon name="alert" />
+          <span className="banner__text">
+            {s.failure?.code == null
+              ? (s.failure?.message ?? t('ai.generateFailed'))
+              : FAILURE_LABEL[s.failure.code]}
+          </span>
+          <TechnicalDetails text={s.failure?.detail} />
+        </div>
+      )}
       {all.length > 0 && (
-        <div className="pd-ai__filters">
-          <span className="pd-sub">{t('ai.pastCovers')}</span>
-          <span className="pd-card__grow" />
-          {/* Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124). */}
-          <RadioGroup
-            className="seg"
-            aria-label={t('ai.pastPlatform')}
-            value={shown.platform}
-            loop
-            onValueChange={(next) => {
-              if (next !== null) setFilter({ ...shown, platform: next });
-            }}
-          >
-            <Radio value="all">{t('ai.pastAll')}</Radio>
-            {choices.platforms.map((p) => (
-              <Radio key={p} value={p}>
-                {platformLabel(p)}
-              </Radio>
-            ))}
-          </RadioGroup>
-          {choices.ratios.length > 1 && (
+        <section className="pd-ai__past" aria-label={t('ai.pastCovers')}>
+          <div className="pd-ai__filters">
+            <span className="pd-sub">{t('ai.pastCovers')}</span>
+            <span className="pd-card__grow" />
+            {/* Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124). */}
             <RadioGroup
               className="seg"
-              aria-label={t('ai.pastRatio')}
-              value={shown.ratio}
+              aria-label={t('ai.pastPlatform')}
+              value={shown.platform}
               loop
               onValueChange={(next) => {
-                if (next !== null) setFilter({ ...shown, ratio: next });
+                if (next !== null) setFilter({ ...shown, platform: next });
               }}
             >
               <Radio value="all">{t('ai.pastAll')}</Radio>
-              {choices.ratios.map((r) => (
-                <Radio key={r} value={r}>
-                  <span className="num">{r}</span>
+              {choices.platforms.map((p) => (
+                <Radio key={p} value={p}>
+                  {platformLabel(p)}
                 </Radio>
               ))}
             </RadioGroup>
+            {choices.ratios.length > 1 && (
+              <RadioGroup
+                className="seg"
+                aria-label={t('ai.pastRatio')}
+                value={shown.ratio}
+                loop
+                onValueChange={(next) => {
+                  if (next !== null) setFilter({ ...shown, ratio: next });
+                }}
+              >
+                <Radio value="all">{t('ai.pastAll')}</Radio>
+                {choices.ratios.map((r) => (
+                  <Radio key={r} value={r}>
+                    <span className="num">{r}</span>
+                  </Radio>
+                ))}
+              </RadioGroup>
+            )}
+          </div>
+          {list.length === 0 ? (
+            <p className="pd-hint">{t('ai.pastCoversEmpty')}</p>
+          ) : (
+            <ul className="pd-grid">
+              {list.map((a: AssetRecord, i) => (
+                <li key={a.id}>
+                  <button
+                    type="button"
+                    className="pd-grid__cell"
+                    aria-pressed={a.id === current}
+                    aria-label={t('library.coverCandidate', { index: i + 1 })}
+                    onClick={() => {
+                      onPick(a.id);
+                    }}
+                  >
+                    <img src={thumbnailUrl(a.id)} alt="" draggable={false} />
+                  </button>
+                  {a.ai_source != null && (
+                    <span className="pd-grid__meta">
+                      {`${formatDateTime(new Date(a.ai_source.generated_at))} · ${a.ai_source.model}`}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
           )}
-        </div>
+        </section>
       )}
       {s.pastFailed && <p className="pd-hint">{t('ai.pastCoversFailed')}</p>}
-      <ul className="pd-grid" aria-label={t('ai.pastCovers')}>
-        {mine &&
-          generating &&
-          Array.from({ length: s.pending }, (_, i) => (
-            <li key={`sk-${String(i)}`}>
-              <div
-                className="pd-grid__cell pd-grid__cell--sk"
-                role="status"
-                aria-label={t('library.generatingCover')}
-              >
-                {i === 0 && <span className="spin" aria-hidden="true" />}
-              </div>
-            </li>
-          ))}
-        {mine &&
-          !generating &&
-          s.candidates
-            .filter((c) => c.fate === 'new' || c.fate === 'kept')
-            .map((c) => (
-              <li key={`new-${String(c.index)}`}>
-                <button
-                  type="button"
-                  className="pd-grid__cell"
-                  aria-pressed={c.assetId !== null && c.assetId === current}
-                  aria-label={t('library.coverCandidate', { index: c.index + 1 })}
-                  onClick={() => {
-                    useCandidate(c.index, c.assetId);
-                  }}
-                >
-                  {c.src !== null && <img src={c.src} alt="" draggable={false} />}
-                </button>
-                <span className="pd-grid__meta">{t('publish.justMade')}</span>
-              </li>
-            ))}
-        {list.map((a: AssetRecord) => (
-          <li key={a.id}>
-            <button
-              type="button"
-              className="pd-grid__cell"
-              aria-pressed={a.id === current}
-              aria-label={t('library.coverCandidate', { index: list.indexOf(a) + 1 })}
-              onClick={() => {
-                onPick(a.id);
-              }}
-            >
-              <img src={thumbnailUrl(a.id)} alt="" draggable={false} />
-            </button>
-            {a.ai_source != null && (
-              <span className="pd-grid__meta">
-                {`${formatDateTime(new Date(a.ai_source.generated_at))} · ${a.ai_source.model}`}
-              </span>
-            )}
-          </li>
-        ))}
-        <li>
-          <button
-            type="button"
-            className="pd-grid__cell pd-grid__new"
-            aria-expanded={composing}
-            disabled={aiOff || generating}
-            onClick={() => {
-              setComposing((v) => !v);
-            }}
-          >
-            <Icon name="spark" size={13} />
-            {t('publish.generateNew')}
-          </button>
-        </li>
-      </ul>
-      {all.length > 0 && list.length === 0 && <p className="pd-hint">{t('ai.pastCoversEmpty')}</p>}
+      <button
+        type="button"
+        className="pd-new"
+        aria-expanded={composing}
+        disabled={aiOff || generating}
+        onClick={() => {
+          setComposing((v) => !v);
+        }}
+      >
+        <Icon name="spark" size={13} />
+        {t('publish.generateNew')}
+      </button>
       {composing && (
         <div className="pd-ai__new">
           {s.block !== null && (
@@ -703,23 +740,6 @@ function AiCovers({
               {generating ? t('ai.generating') : t('ai.generateCount', { count: 4 })}
             </button>
           </div>
-        </div>
-      )}
-      {mine && s.phase === 'ready' && s.candidates.some((c) => c.assetId !== null) && (
-        <p className="pd-saved" role="status">
-          <Icon name="check" size={12} />
-          {t('ai.imageSaved', { count: s.candidates.filter((c) => c.assetId !== null).length })}
-        </p>
-      )}
-      {mine && s.phase === 'failed' && (
-        <div className="banner banner--bad" role="alert">
-          <Icon name="alert" />
-          <span className="banner__text">
-            {s.failure?.code == null
-              ? (s.failure?.message ?? t('ai.generateFailed'))
-              : FAILURE_LABEL[s.failure.code]}
-          </span>
-          <TechnicalDetails text={s.failure?.detail} />
         </div>
       )}
       {cost.node}

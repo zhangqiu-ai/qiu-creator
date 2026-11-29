@@ -967,6 +967,8 @@ function VideoEditor({
                 tags: draft.tags,
               }}
               extraTitles={result?.title_suggestions ?? []}
+              videoAssetId={videoId}
+              onOpenSettings={onOpenSettings}
               onOverLimit={onOverLimit}
               onNotice={setNotice}
             />

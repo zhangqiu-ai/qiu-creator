@@ -1,5 +1,6 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { fail, ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
@@ -24,6 +25,7 @@ import { test } from '../fixtures/desktop.js';
  */
 
 const TITLE = '一人写作的周末流程：从选题到发布';
+const CLIP = fileURLToPath(new URL('../fixtures/media/portrait-8s.webm', import.meta.url));
 const PARAS = [
   '写了两年公众号，我最大的体会是：流程比灵感可靠。这篇把我每个周末的写作步骤整理出来。',
   '周五晚上翻一遍这周收藏的文章和笔记，挑出一个让我有话想说的题目。',
@@ -108,13 +110,14 @@ test('發布資料：卡片、AI 從正文提取與撤銷、手改不覆蓋、�
     await expect(card(page, '封面')).toBeVisible();
     // 小紅書 has no 摘要.
     await expect(card(page, '摘要')).toHaveCount(0);
-    // Title follows the work, the cover falls back to the first picture; no tags yet.
+    // The title follows the work and the cover is the first picture; no tags yet.
     await expect(tabs(page).getByRole('tab', { name: /小紅書/ })).toContainText('2/3');
     await tabs(page)
       .getByRole('tab', { name: /公眾號/ })
       .click();
     await expect(card(page, '摘要')).toBeVisible();
     await expect(tabs(page).getByRole('tab', { name: /公眾號/ })).toContainText('2/4');
+    await expect(card(page, '封面').getByRole('group', { name: '2.35:1 裁切框' })).toBeVisible();
     await expect(card(page, '標題').getByRole('radio', { name: '跟隨原稿' })).toHaveAttribute(
       'aria-checked',
       'true',
@@ -131,11 +134,13 @@ test('發布資料：卡片、AI 從正文提取與撤銷、手改不覆蓋、�
     );
     await split(page).getByRole('button', { name: 'AI 從正文提取' }).click();
     const intro = page.getByRole('dialog', { name: '第一次用 AI 從正文提取' });
-    await expect(intro).toContainText('anthropic');
+    await expect(intro).toContainText('Claude');
     await intro.getByLabel('之後不再說明').check();
     await shot(page, '02-intro');
     await intro.getByRole('button', { name: '同意並提取' }).click();
     await expect(split(page).getByRole('button', { name: '停止' })).toBeVisible();
+    // Field by field: the ones not reached yet wait in line.
+    await expect(card(page, '標籤').getByText('排隊中')).toBeVisible();
     await shot(page, '03-running');
     const note = panel(page).getByRole('status').filter({ hasText: '剛剛 AI 填入' });
     await expect(note).toContainText('AI 填入 4 欄');
@@ -312,4 +317,73 @@ test('發布資料：AI 未設定時按鈕停用並引導；正文為空時說�
     'aria-checked',
     'true',
   );
+});
+
+test('發布資料：貼圖的封面是第一張圖，視頻的封面是影片畫格', async ({ desktop }) => {
+  test.setTimeout(120_000);
+  const { page, backend } = desktop;
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const c = backend.client;
+  const open = async (title: string) => {
+    await page.reload();
+    await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+    await page
+      .getByRole('region', { name: '作品', exact: true })
+      .getByRole('button', { name: new RegExp(title) })
+      .click();
+    await expect(split(page)).toBeVisible();
+    await split(page).getByRole('tab', { name: '發布資料' }).click();
+    await expect(panel(page)).toBeVisible();
+  };
+
+  await test.step('貼圖：封面＝第一張；點另一張就把它排到第一', async () => {
+    const post = await c.works.create({
+      title: '京都秋天貼圖',
+      type: 'image',
+      description: '紅葉。',
+    });
+    const ids: string[] = [];
+    for (const [i, color] of ['#9E4428', '#3E4A57', '#C49A3A'].entries()) {
+      const a = (
+        await c.assets.upload({
+          data: await pngBytes(600, 800, color),
+          filename: `k${String(i)}.png`,
+        })
+      ).asset;
+      await c.workAssets.link(post.id, { asset_id: a.id, role: 'body' });
+      ids.push(a.id);
+    }
+    await open('京都秋天貼圖');
+    const cover = card(page, '封面');
+    await expect(cover).toContainText('第 1 張');
+    await expect(cover.getByRole('tab', { name: '貼圖' })).toHaveAttribute('aria-selected', 'true');
+    await expect(cover).toContainText('貼圖作品的封面就是第一張圖');
+    await shot(page, '12-image-post');
+    await cover.getByRole('button', { name: '第 2 張' }).click();
+    await expect
+      .poll(async () => (await c.variants.get(post.id, 'xiaohongshu')).images[0])
+      .toBe(ids[1]);
+  });
+
+  await test.step('視頻：影片畫格條，點一格當封面', async () => {
+    const film = await c.works.create({ title: '嵐山短片', type: 'video' });
+    const clip = (await c.assets.upload({ data: readFileSync(CLIP), filename: 'walk.webm' })).asset;
+    backend.db
+      .prepare('UPDATE assets SET duration = 8, width = 360, height = 640 WHERE id = ?')
+      .run(clip.id);
+    await c.workAssets.link(film.id, { asset_id: clip.id, role: 'video' });
+    await open('嵐山短片');
+    const cover = card(page, '封面');
+    await expect(cover.getByRole('tab', { name: '影片畫格' })).toBeVisible();
+    const frames = cover.getByRole('group', { name: '影片畫格' }).getByRole('button');
+    await expect(frames).toHaveCount(8);
+    await expect(frames.nth(2).locator('img')).toBeVisible({ timeout: 15_000 });
+    await frames.nth(2).click();
+    await expect(cover.getByText(/^畫格 /)).toBeVisible();
+    await expect
+      // Video works preview 抖音 and 視頻號; 抖音 is first.
+      .poll(async () => (await c.variants.get(film.id, 'douyin')).cover)
+      .toMatchObject({ time_seconds: expect.any(Number) });
+    await shot(page, '13-video');
+  });
 });

@@ -91,6 +91,8 @@ export interface ImagePostEditorProps {
   onBack: () => void;
   /** QC-097: 活動記錄 in the live agent bar (設定 › Agent 與 MCP). */
   onOpenAgentActivity?: () => void;
+  /** 前往 設定 › AI 服務 (發布資料 without an AI service, QC-138). */
+  onOpenSettings?: () => void;
   active?: boolean;
   initialView?: TabView;
   initialDraft?: Draft | null;
@@ -146,6 +148,7 @@ function PostEditor({
   userHome,
   onBack,
   onOpenAgentActivity,
+  onOpenSettings,
   session,
   active = true,
   initialView,
@@ -1099,6 +1102,7 @@ function PostEditor({
               }}
               open={previewAsk}
               workCoverAssetId={shownCover}
+              onOpenSettings={onOpenSettings}
               onOverLimit={onOverLimit}
               onNotice={setNotice}
             />

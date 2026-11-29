@@ -196,6 +196,8 @@ export interface PublishDataProps {
   offline: boolean;
   onOpenSettings: () => void;
   onShowFeed: () => void;
+  /** A tap on 刷到時 or 正文 brought this field here (`n` makes each ask new). */
+  focus?: { field: 'title' | 'cover' | 'tags'; n: number } | null;
   onNotice: (text: string) => void;
 }
 
@@ -230,6 +232,26 @@ export function PublishData(props: PublishDataProps) {
   useEffect(() => {
     suggest.show(platform);
   }, [suggest, platform]);
+
+  // Arriving from a tap on 刷到時 or 正文: bring that field into view and focus it.
+  const root = useRef<HTMLDivElement>(null);
+  const focusAsk = props.focus ?? null;
+  useEffect(() => {
+    if (focusAsk === null) return;
+    // After the screen switch has settled (the tabs keep focus while they change).
+    const id = requestAnimationFrame(() => {
+      const card = root.current?.querySelector(`[data-field="${focusAsk.field}"]`);
+      // The field itself: the title, the tag input, or the cover's source tab.
+      const el =
+        card?.querySelector<HTMLElement>('textarea, .pd-tags__input') ??
+        card?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      el?.focus({ preventScroll: true });
+      el?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => {
+      cancelAnimationFrame(id);
+    };
+  }, [focusAsk]);
 
   // Fields the person changed are left alone by a run: suggest instead (faint, never written).
   const skipped = useMemo(
@@ -293,7 +315,13 @@ export function PublishData(props: PublishDataProps) {
   if (values === null) return <div className="pd" aria-busy="true" />;
 
   return (
-    <div className="pd" data-screen="publish" aria-label={t('publish.panel')} role="region">
+    <div
+      ref={root}
+      className="pd"
+      data-screen="publish"
+      aria-label={t('publish.panel')}
+      role="region"
+    >
       <Notices
         {...props}
         run={run}
@@ -457,7 +485,7 @@ function Notices({
           <span className="spin" aria-hidden="true" />
           <span>
             {t('publish.running', {
-              provider: run.provider?.provider ?? '',
+              provider: run.provider?.name ?? '',
             })}
           </span>
         </div>
@@ -606,7 +634,7 @@ function TitleCard(
     suggest.used('title', text);
   };
   return (
-    <section className="pd-card" aria-label={fieldName('title', platform)}>
+    <section className="pd-card" data-field="title" aria-label={fieldName('title', platform)}>
       <div className="pd-card__head">
         <h3 className="pd-card__title">{fieldName('title', platform)}</h3>
         {chip}
@@ -852,7 +880,7 @@ function TagsCard(
     if (next.length !== tags.length) set(next);
   };
   return (
-    <section className="pd-card" aria-label={fieldName('tags', platform)}>
+    <section className="pd-card" data-field="tags" aria-label={fieldName('tags', platform)}>
       <div className="pd-card__head">
         <h3 className="pd-card__title">{fieldName('tags', platform)}</h3>
         {chip}
@@ -1079,7 +1107,7 @@ export function ExtractTools({
           <p>
             {t('publish.introBody', {
               chars: bodyChars,
-              provider: run.provider?.provider ?? t('publish.introProviderUnknown'),
+              provider: run.provider?.name ?? t('publish.introProviderUnknown'),
             })}
           </p>
           <label className="check">

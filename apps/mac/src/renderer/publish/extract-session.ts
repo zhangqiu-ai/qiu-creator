@@ -2,6 +2,7 @@ import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
 import {
   ExtractFieldResultSchema,
   ExtractPublishDataResultSchema,
+  platformFields,
   type AiJobRecord,
   type AiModelChoice,
   type AiProviderStatus,
@@ -136,7 +137,7 @@ export class ExtractSession {
       phase: 'running',
       platform,
       jobId: null,
-      fields: (fields ?? []).map((field) => ({
+      fields: (fields ?? platformFields(platform)).map((field) => ({
         field,
         status: 'pending',
         reason: null,

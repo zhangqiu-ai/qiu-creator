@@ -28,6 +28,8 @@ export interface PublishValues {
   tags: readonly string[];
   /** The platform's own cover, or null while it shows the work's. */
   cover: VariantCover | null;
+  /** The cover the platform shows (its own, else what the service gives it), or null. */
+  shown: VariantCover | null;
   /** What the cover card shows (own or the work's); null when there is none. */
   coverUrl: string | null;
 }
