@@ -432,3 +432,56 @@ exit 0。升級前備份 id：**`20261121T154449342Z-manual`**。
 - 偏好檔 `preferences.json`：升級前、冒煙測試後 sha256 相同（`68570543…6a0e`）。
 - 使用者 App 行程（pid 62115，11-28 05:46 啟動）一直開著，未開關、未結束，仍是舊版介面；除備份外未動 `~/CreatorHub` 內容，未刪任何使用者資料，未碰金鑰與 Keychain，未發 AI 請求，未建立真權杖。
 - NOT_VERIFIED：使用者自己的 App 重開成新版後連到正式服務（真實作品庫載入、真實資料上的對話框）、舊版 App 搭配新服務的行為、真實 AI 服務的直接寫入、真實安裝上帶權杖的 MCP 寫入。
+
+## 升級到 9dad637（2026-11-29，QC-134 浮層只淡出一次、QC-136 公眾號排版與複製，遷移 0025）：成功
+
+### Plan
+
+1. 從 `9dad637` 開乾淨 worktree 建置，確認新依賴有打包，記錄體積。
+2. 打包版冒煙測試（臨時資料）。
+3. 完整備份 `~/CreatorHub`，記錄資料雜湊，升級。
+4. 服務、資料、CLI 唯讀檢查。
+5. 開正式版 App 看公眾號排版，只看不改、不複製。
+
+### 建置與升級
+
+- 建置：commit `9dad637c4218df5d56d0dac950eed5c867c2813b`（無 `-dirty`），ad-hoc 簽名（沒有 Developer ID、未公證），`codesign --verify --deep --strict` 通過（建置產物與安裝後的 App）。
+- 依賴與體積：`app.asar` 內有 `mathjax`、`mermaid.core`、`katex` 等分塊，程式碼高亮併在主分塊。App 269,704 → 275,028 KB（+5,324 KB，約 5.2 MB）；`app.asar` 6,600 → 11,924 KB。
+- 打包版冒煙測試（升級前，01:06–01:08）：e2e desktop fixture（`CREATORHUB_E2E_APP` 指向本次建置，背景模式，臨時 `CREATORHUB_HOME`、profile、服務與埠，持 `qc-e2e.lock`）跑 `background-run`、`overlay-layers`、`overlay-close-flicker`、`wechat-layout`（含公式與 Mermaid）、`ui-sdk`、`library-actions`、`project-groups`，14 passed／0 failed／14 total。fixture 的服務是 worktree 原始碼（同一 commit），不是打包的服務產物。
+- 升級前（01:05）：7420 只有 launchd 服務（pid 32336）在監聽；`/health` 為 e45eea9；schema 最新 0024；使用者的 App 沒有在執行。另有一個開發用 mac-server 在 7421，資料目錄是臨時目錄，未碰。
+- 完整備份（01:08）：整個 `~/CreatorHub` 以 APFS clone 複製到 `~/CreatorHub-backups/20261129T090816Z-pre-9dad637`（236 MB，目錄權限 700）。`diff -rq` 無差異，`library/` 雜湊相同，副本資料庫 `integrity_check` ok、schema 0024。
+- 乾跑後 `upgrade --yes`（01:08:27–01:08:32）exit 0；installer 先做資料庫備份並確認完整性才停服務：`20261129T090827542Z-manual`（ok）。
+
+### 升級後檢查
+
+- `/health` commit 9dad637、built_at `2026-11-29T09:05:38.627Z`；launchd running（pid 25726）；schema 最新 `0025|wechat_layout_theme`，其次 0024（`/health` 本身不回 `schema_version`，schema 以唯讀查資料庫確認）；`integrity_check` ok；`server.prev`（e45eea9）與 `app.prev` 在；日誌 level-50、level-60 為 0 筆、err.log 0 位元組。
+- 既有資料：升級前、升級後、App 抽查後的筆數與內容雜湊相同（雜湊只含升級前就有的欄位）。作品 18（未刪除 10）、項目 6、分組 2、作品與項目關聯 13、修訂 162、素材 45、作品與素材關聯 48、平台版本 10、平台版本歷史 35、提案 0、app_settings 4、`library/` 檔案 270。沒有任何作品設了 `layout_theme`，也沒有全域主題設定。
+- CLI：安裝的 `creatorhub.mjs` 與本次建置逐位元相同，內含 `layout_theme`；`--help` exit 0；`printf '' | creatorhub mcp`（假權杖）exit 0，stdout、stderr 皆 0 位元組。
+- 唯讀抽查（本會話既有的 `creatorhub` MCP 連線，Agent 權杖，沒有讀取權杖內容）：`server_status` 回 9dad637；`works_search` 回 10 個作品；`variant_get`（公眾號）正常回應。這條 MCP 連線的行程是升級前啟動的舊版程式，回應裡沒有 `layout_theme_effective`。
+- `GET /api/v1/settings/wechat-layout-theme`：路由存在（不帶權杖回 401）。
+
+### 正式版 App 抽查（01:09–01:12）
+
+- 經使用者在本機核准電腦操作與全螢幕控制後進行。背景視窗截圖停在啟動瞬間（無障礙樹顯示已載入），所以改用全螢幕截圖。
+- 作品庫載入 10 個作品，服務狀態正常。開一篇既有文章，公眾號「正文」顯示排版列（主題「素箋」、「複製到公眾號」）、「預覽＝貼進後台的樣子」與該文章的預覽；主題選單分日常／教程／隨筆四套，素箋標「默认」（介面是簡體）並打勾。按 Esc 關閉，沒有選主題、沒有按複製、沒有寫剪貼簿。
+- 結束時把預覽面板收回、關掉本次開的分頁、回到全部作品並結束 App（抽查前它沒有在執行）。抽查期間服務只收到 GET 請求；資料雜湊不變。偏好檔 `preferences.json` 在升級前與抽查後 sha256 相同（`99322a17…b9e1`）。
+- 截圖（倉庫是公開的，只放不含作品內容的裁切；含真實作品的完整截圖放在本機筆記資料夾 `qc136-release-shots/`，不提交）：
+
+![排版列](qc136-release-shots/01-layout-row.png)
+
+![主題選單](qc136-release-shots/02-theme-menu.png)
+
+### 回滾方案（尚未執行；任何一步都要使用者同意）
+
+- 上一版：`~/Library/Application Support/qiu-creator/server.prev`（e45eea9）與 `app.prev/qiu-creator.app`。
+- e45eea9 遇到不認得的 0025 會拒絕啟動，所以不能只跑 `deploy/qc.sh rollback`。順序：
+  1. 先做一份備份，結束 App，停服務（`launchctl bootout gui/$(id -u)/com.qiu-creator.mac-server`）。
+  2. 對 `~/CreatorHub/data/creatorhub.sqlite` 執行 `WECHAT_LAYOUT_THEME_ROLLBACK_SQL`（`services/mac-server/src/db/migrations.ts`）：移除兩個 `layout_theme` 欄位與 0025 記錄。各作品自選的主題會消失，內容不受影響。
+  3. `deploy/qc.sh rollback --yes`，確認 `/health` 為 e45eea9。這個停服務後的順序沒有演練過。
+- 只有資料損壞時才還原升級前備份（`20261129T090827542Z-manual`，或完整副本）；還原會丟掉之後的修改。
+
+### 其他
+
+- 未碰金鑰與 Keychain，未發 AI 請求，未建立權杖，未 PATCH 任何使用者資料，未對外發布。
+- 升級前就開著的其他 `creatorhub mcp` 行程仍是舊版程式，要重開各自的 Agent 會話才換新。
+- NOT_VERIFIED：帶有效權杖呼叫主題設定端點的回應值；API 原始回應中的 `layout_theme_effective` 欄位（只看到介面顯示素箋）；真實作品上的複製到公眾號、換主題、公式與圖表；回滾步驟。
