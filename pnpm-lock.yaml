@@ -480,6 +480,9 @@ importers:
       '@qiu-creator/platform-preview':
         specifier: workspace:*
         version: link:../../packages/platform-preview
+      '@qiu-creator/wechat-relay':
+        specifier: workspace:*
+        version: link:../wechat-relay
       '@tus/file-store':
         specifier: ^2.1.2
         version: 2.1.2(@opentelemetry/api@1.10.0)(supports-color@7.2.0)
@@ -541,6 +544,12 @@ importers:
       '@types/mdast':
         specifier: ^4.0.4
         version: 4.0.4
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+
+  services/wechat-relay:
+    devDependencies:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2

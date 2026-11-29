@@ -78,6 +78,15 @@ const IMPORT_ROUTES = new Set([
 export function requiredAccess(method: string, routeUrl: string | undefined): RequiredAccess {
   if (routeUrl === undefined) return 'read'; // unmatched: authenticated 404
   if (routeUrl.startsWith('/api/v1/tokens')) return 'owner';
+  // QC-137: 公眾號 sends, Cloudflare deploys and their records are outward actions
+  // and the owner's alone (agents and MCP cannot), reads included.
+  if (
+    routeUrl.startsWith('/api/v1/publishing/') ||
+    routeUrl.startsWith('/api/v1/publications') ||
+    routeUrl.startsWith('/api/v1/works/:id/publications')
+  ) {
+    return 'owner';
+  }
   // Backups and restore (QC-030) replace the whole database: the owner's alone, reads included.
   if (routeUrl === '/api/v1/backups' || routeUrl.startsWith('/api/v1/backups/')) return 'owner';
   // AI: keys, consent and anything that spends money are the owner's alone, reads included.

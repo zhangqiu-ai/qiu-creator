@@ -88,6 +88,10 @@ import { NewApiProvider, OpenAIProvider } from './ai/providers/openai.js';
 import { KeychainSecretStore, type SecretStore } from './ai/secret-store.js';
 import type { AiProvider } from '@qiu-creator/contracts';
 import { registerVariantRoutes } from './routes/variants.js';
+import { registerPublishingRoutes } from './routes/publishing.js';
+import { PublishAccountService, type PublishingOptions } from './publishing/accounts.js';
+import { PublicationService } from './publishing/publications.js';
+import { KeychainPublishSecretStore } from './publishing/secrets.js';
 import { WechatLayoutThemePreference } from './variants/layout-theme.js';
 import { VariantService } from './variants/variant-service.js';
 import { sendRanged } from './http/ranged.js';
@@ -199,6 +203,12 @@ export interface BuildServerOptions {
   /** What `/health` reports; defaults to `build-info.json` next to the server. */
   buildInfo?: BuildInfo;
   /**
+   * 公眾號草稿箱直傳 (QC-137). `secrets` defaults to the macOS Keychain (refused
+   * under the test runner); tests point Cloudflare, the relay and 公眾號 at
+   * fakes with `fetch`/`cloudflareBase`. `start: false` leaves sends queued.
+   */
+  publishing?: Partial<PublishingOptions> & { start?: boolean; bodyImageMaxBytes?: number };
+  /**
    * Asset delete and 最近刪除 (QC-037): the macOS Trash (tests inject a fake),
    * the clock and the purge interval.
    */
@@ -254,6 +264,10 @@ export interface CreatorHubServer {
   images: ImageAiService;
   backups: BackupService;
   sleep: SleepGuard;
+  /** 公眾號 accounts and the relay Worker (QC-137). */
+  publishAccounts: PublishAccountService;
+  /** 傳到草稿箱 sends (QC-137). */
+  publications: PublicationService;
 }
 
 function isHttpError(err: unknown): err is Error & { statusCode: number } {
@@ -326,6 +340,23 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     options.download,
   );
   const textScripts = new TextScriptService(db);
+  const publishOptions = options.publishing ?? {};
+  const publishAccounts = new PublishAccountService(db, feed, {
+    ...publishOptions,
+    secrets: publishOptions.secrets ?? new KeychainPublishSecretStore(),
+  });
+  const publications = new PublicationService(db, feed, {
+    accounts: publishAccounts,
+    works,
+    variants,
+    media,
+    assets,
+    textScripts,
+    dir: layout.abs(path.join('cache', 'publishing')),
+    ...(publishOptions.bodyImageMaxBytes === undefined
+      ? {}
+      : { bodyImageMaxBytes: publishOptions.bodyImageMaxBytes }),
+  });
   const workTrash = new WorkTrash(db, layout, works, composer, feed, {
     ...options.workTrash,
     textScripts,
@@ -401,6 +432,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     unsubscribeSleep();
     sleep.stop();
     proposals.stop();
+    await publications.stop();
     agentActivity.close();
     assetLibrary.stop();
     workTrash.stop();
@@ -798,6 +830,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
   registerMountRoutes(app, mounts);
   registerMediaRoutes(app, media, assets, signer, tokens, workLinks, works);
   registerVariantRoutes(app, variants, textScripts);
+  registerPublishingRoutes(app, publishAccounts, publications);
   registerAiRoutes(app, ai, idempotency, (job, principalId) =>
     images.decorate(job, (pathname) => {
       const expiresAt = signer.expiry();
@@ -823,6 +856,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
   sleep.start();
   if (options.jobs?.start !== false) jobs.start();
   if (aiOptions.start !== false) ai.start();
+  if (publishOptions.start !== false) publications.start();
   return {
     app,
     routes,
@@ -849,5 +883,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     images,
     backups,
     sleep,
+    publishAccounts,
+    publications,
   };
 }

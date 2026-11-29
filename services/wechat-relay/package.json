@@ -1,0 +1,19 @@
+{
+  "name": "@qiu-creator/wechat-relay",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/worker.ts",
+    "./script": "./src/generated/script.ts"
+  },
+  "scripts": {
+    "bundle": "tsx scripts/bundle.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

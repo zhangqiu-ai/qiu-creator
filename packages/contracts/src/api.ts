@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AutoAssignmentSchema } from './project-rules.js';
+import { PUBLISH_ERROR_CODES } from './publishing.js';
 import { ScriptConversionSchema } from './text-script.js';
 import {
   IdSchema,
@@ -115,6 +116,8 @@ export const ErrorCodeSchema = z.enum([
   'ai_gateway_unreachable',
   /** The relay answered, but not with a model list: `details.reason` (502, QC-054). */
   'ai_gateway_bad_response',
+  /** 公眾號草稿箱直傳 (QC-137): see `PUBLISH_ERROR_CODES` and `PUBLISH_ERROR_SEGMENT`. */
+  ...PUBLISH_ERROR_CODES,
 ]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 

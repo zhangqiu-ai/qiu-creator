@@ -132,6 +132,41 @@ export class WorkMediaService {
     return fdStreamTarget(opened.file.fd, opened.file.size, opened.media.mime);
   }
 
+  /**
+   * A local image of the work's Markdown, read whole (QC-137: sending it to
+   * 公眾號). Same containment rules as streaming; null with the reason when
+   * it cannot be read. The file itself is never changed.
+   */
+  async readImage(
+    workId: string,
+    src: string,
+  ): Promise<{ bytes: Buffer; mime: string; name: string } | { status: string }> {
+    const ctx = this.works.mediaContext(workId);
+    const cls = classifyRef(src);
+    if (cls.type !== 'local') return { status: cls.type };
+    const rel = normalizeContainedPath(ctx.baseDir, cls.path);
+    if (rel === null || !allowedByPrefix(ctx, rel)) return { status: 'rejected' };
+    const opened = await this.open(ctx, rel);
+    if (!opened.ok) return { status: opened.status };
+    try {
+      if (opened.media.kind !== 'image') return { status: 'unsupported' };
+      const bytes = Buffer.alloc(opened.file.size);
+      let offset = 0;
+      while (offset < bytes.length) {
+        const n = fs.readSync(opened.file.fd, bytes, offset, bytes.length - offset, offset);
+        if (n === 0) break;
+        offset += n;
+      }
+      return {
+        bytes: bytes.subarray(0, offset),
+        mime: opened.media.mime,
+        name: path.posix.basename(rel),
+      };
+    } finally {
+      fs.closeSync(opened.file.fd);
+    }
+  }
+
   private async resolveOne(
     ctx: MediaContext,
     src: string,

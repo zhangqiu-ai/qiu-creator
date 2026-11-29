@@ -268,6 +268,7 @@ QC-136 的大小與授權注意：
 | @types/node | ^24.19.2 | MIT | Node 24 型別 | — |
 | @types/better-sqlite3 | ^9.6.0 | MIT | better-sqlite3 型別 | — |
 | esbuild（mac-server 開發依賴） | 0.28.2 | MIT | mac-server 建置產物打包（QC-030，見上） | pnpm deploy、tsc |
+| esbuild（wechat-relay 開發依賴） | 0.28.2 | MIT | QC-137：`services/wechat-relay/scripts/bundle.ts` 把轉送 Worker 打成單一 ES module，寫進 `src/generated/script.ts`，部署時原樣上傳到使用者的 Cloudflare。與 mac-server 同一版本，沒有新的第三方套件；Worker 本身不 import 任何套件 | wrangler（要額外帶進 Cloudflare 的 CLI 與其依賴，且要使用者在 Mac 登入；本專案改用 Cloudflare REST API 部署）；tsc 輸出（多檔案，Worker 上傳要單一模組） |
 
 ### 打包：electron-builder 26.18.0（QC-032）
 
