@@ -21,13 +21,15 @@ import { serviceErrorText } from '../restoring.js';
  * - A newer revision from elsewhere is adopted when nothing is pending.
  */
 
-export type OverrideField = 'title' | 'cover' | 'images' | 'tags';
+export type OverrideField = 'title' | 'cover' | 'images' | 'tags' | 'summary';
 
 export interface Pending {
   title?: string | null;
   cover?: VariantCover | null;
   images?: readonly string[] | null;
   tags?: readonly string[] | null;
+  /** QC-138 摘要／描述: never follows the work; null (or '') clears it. */
+  summary?: string | null;
 }
 
 export type OverrideStatus = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
@@ -45,10 +47,11 @@ export interface OverrideState {
   epoch: number;
 }
 
-const FIELDS: readonly OverrideField[] = ['title', 'cover', 'images', 'tags'];
+const FIELDS: readonly OverrideField[] = ['title', 'cover', 'images', 'tags', 'summary'];
 
 /** The override a view holds for a field (null while it follows the work). */
 export function overrideOf(view: VariantView, field: OverrideField): Pending[OverrideField] {
+  if (field === 'summary') return view.summary;
   if (field === 'title') return view.title_source === 'override' ? view.title : null;
   if (field === 'cover') return view.cover_source === 'override' ? view.cover : null;
   if (field === 'images') return view.images_source === 'override' ? view.images : null;
@@ -71,6 +74,10 @@ function patchOf(pending: Pending): PatchVariantOverridesRequest {
   if ('images' in pending)
     out.images = pending.images === null ? null : [...(pending.images ?? [])];
   if ('tags' in pending) out.tags = pending.tags === null ? null : [...(pending.tags ?? [])];
+  if ('summary' in pending) {
+    const text = pending.summary ?? null;
+    out.summary = text === null || text.trim() === '' ? null : text;
+  }
   return out;
 }
 

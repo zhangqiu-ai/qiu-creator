@@ -1,0 +1,750 @@
+/*
+ * 發布資料 (QC-138, PT-20261129-003): cards instead of the phone on the first
+ * screen of the preview split, the platform tabs' completeness, the cover's
+ * crop boxes and sources, and 套用到其他平台. App theme colours (the cards are
+ * part of the App, not a simulated platform).
+ */
+
+/* Platform tabs: n/total (amber dot while something is missing), ✓ when full, red when over. */
+.pv-split__head .pv-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.pv-split__head .pv-tab .pv-tab__warn,
+.pv-split__head .pv-tab .pv-tab__bad,
+.pv-split__head .pv-tab .pv-tab__todo {
+  position: static;
+  flex: none;
+}
+.pv-split__head .pv-tab .pv-tab__warn {
+  background: var(--qc-bad);
+}
+.pv-tab__todo {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--qc-warn);
+}
+.pv-tab__done {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--qc-ink3);
+}
+.pv-tab__full {
+  display: inline-flex;
+  color: var(--qc-ok);
+}
+.pv-conflict .banner__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pv-conflict__cmp {
+  font-size: 12px;
+  color: var(--qc-ink2);
+}
+
+/* On 發布資料 the phone and its zoom step aside (the stage keeps its size for 刷到時). */
+.pv-stage[hidden],
+.pv-zoom[hidden] {
+  display: none;
+}
+
+/* The screen bar's own button on 發布資料. */
+.pd-extract,
+.pd-stop {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pd {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 24px;
+  background: var(--qc-bg);
+}
+
+.pd-note {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--qc-line);
+  border-radius: var(--qc-radius-card);
+  background: var(--qc-surface);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--qc-ink2);
+}
+.pd-note > span:first-of-type:not(.spin) {
+  flex: 1;
+  min-width: 12em;
+}
+.pd-note > svg,
+.pd-note > .spin {
+  flex: none;
+  margin-top: 2px;
+}
+.pd-note--info {
+  border-color: transparent;
+  background: var(--qc-accent-soft);
+  color: var(--qc-ink);
+}
+.pd-note--ok > svg {
+  color: var(--qc-ok);
+}
+.pd-note--warn {
+  border-color: transparent;
+  background: var(--qc-warn-soft);
+  color: var(--qc-ink);
+}
+.pd-note--warn > svg {
+  color: var(--qc-warn);
+}
+.pd-note__act {
+  flex: none;
+  font-size: 12.5px;
+}
+
+.pd-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--qc-line);
+  border-radius: var(--qc-radius-card);
+  background: var(--qc-surface);
+}
+.pd-card__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 26px;
+}
+.pd-card__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--qc-ink);
+}
+.pd-card__hint,
+.pd-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--qc-ink3);
+}
+.pd-card__grow {
+  flex: 1;
+}
+.pd-card__count {
+  font-size: 12px;
+  color: var(--qc-ink3);
+}
+.pd-card__acts,
+.pd-card__foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pd-card__foot {
+  justify-content: flex-end;
+}
+.pd-apply {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.pd-over {
+  color: var(--qc-bad);
+}
+.pd-sub {
+  font-size: 12px;
+  color: var(--qc-ink3);
+}
+.pd-sim {
+  padding: 0 7px;
+  border: 1px solid var(--qc-line);
+  border-radius: var(--qc-radius-pill);
+  font-size: 11px;
+  color: var(--qc-ink3);
+}
+
+/* 「AI 填入 · 撤銷」 and the other states of a field. */
+.pd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--qc-radius-pill);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.pd-chip--ai {
+  background: var(--qc-accent-soft);
+  color: var(--qc-accent);
+}
+.pd-chip--muted {
+  background: var(--qc-sunken);
+  color: var(--qc-ink2);
+}
+.pd-chip--bad {
+  background: var(--qc-bad-soft);
+  color: var(--qc-bad);
+}
+.pd-chip__act {
+  height: 18px;
+  margin: 0 -4px 0 2px;
+  padding: 0 5px;
+  border: 0;
+  border-left: 1px solid currentColor;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.pd-chip__act:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pd-follow {
+  flex: none;
+}
+.pd-input {
+  width: 100%;
+  resize: none;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.pd-input--title {
+  min-height: 36px;
+}
+.pd-input--follow {
+  color: var(--qc-ink3);
+}
+.pd-input--ai {
+  border-color: var(--qc-accent);
+  background: var(--qc-accent-soft);
+}
+.pd-input--over {
+  border-color: var(--qc-bad);
+}
+
+.pd-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pd-meter__bar {
+  flex: 1;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--qc-sunken);
+}
+.pd-meter__bar i {
+  display: block;
+  height: 100%;
+  background: var(--qc-ok);
+}
+.pd-meter--over .pd-meter__bar i {
+  background: var(--qc-bad);
+}
+.pd-meter__n {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--qc-ink3);
+}
+.pd-meter--over .pd-meter__n {
+  color: var(--qc-bad);
+  font-weight: 600;
+}
+
+/* Title candidates: click to use. */
+.pd-cands {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pd-cands__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pd-cand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: var(--qc-radius-control);
+  font-size: 13px;
+  cursor: pointer;
+}
+.pd-cand[data-highlighted] {
+  background: var(--qc-sunken);
+}
+.pd-cand--sk {
+  background: var(--qc-sunken);
+  cursor: default;
+}
+.pd-cand__n {
+  width: 1.2em;
+  color: var(--qc-ink3);
+  font-size: 12px;
+}
+.pd-cand__text {
+  flex: 1;
+  min-width: 0;
+}
+.pd-cand__c {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--qc-ink3);
+}
+
+/* A faint suggestion for a field the person changed. */
+.pd-suggest {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px dashed var(--qc-line);
+  border-radius: var(--qc-radius-control);
+}
+.pd-suggest--sk {
+  min-height: 44px;
+  background: var(--qc-sunken);
+}
+.pd-suggest__text {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--qc-ink2);
+}
+
+/* Tags: chosen ones, then AI ideas (dashed) and the project's (solid). */
+.pd-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.pd-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--qc-radius-pill);
+  background: var(--qc-accent-soft);
+  color: var(--qc-accent);
+  font-size: 12.5px;
+}
+.pd-tag__x {
+  display: inline-flex;
+  padding: 3px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.pd-tags__input {
+  flex: 1;
+  min-width: 7em;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px dashed var(--qc-line);
+  border-radius: var(--qc-radius-pill);
+  background: none;
+  color: var(--qc-ink);
+  font: inherit;
+  font-size: 12.5px;
+}
+.pd-ideas {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pd-ideas__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pd-idea {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px dashed var(--qc-accent);
+  border-radius: var(--qc-radius-pill);
+  background: none;
+  color: var(--qc-accent);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.pd-idea--solid {
+  border: 0;
+  background: var(--qc-sunken);
+  color: var(--qc-ink2);
+}
+.pd-idea--sk {
+  width: 80px;
+  border-color: var(--qc-line);
+  background: var(--qc-sunken);
+}
+
+/* 封面: the crop boxes, the empty state and the sources. */
+.pd-crops {
+  display: flex;
+  gap: 10px;
+}
+.pd-crops figure {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  min-width: 0;
+}
+.pd-crops__main {
+  flex: 1;
+}
+.pd-crops--two .pd-crops__square {
+  flex: 0 0 34%;
+}
+.pd-crop {
+  width: 100%;
+}
+.pd-crop--loading {
+  aspect-ratio: 4 / 3;
+  border-radius: var(--qc-radius-control);
+  background: var(--qc-sunken);
+}
+.pd-crop__view {
+  width: 100%;
+  aspect-ratio: var(--image-cropper-aspect-ratio, 4 / 3);
+  max-height: 260px;
+  border-radius: var(--qc-radius-control);
+  background: #2b2a28;
+  touch-action: none;
+}
+.pd-crop__sel {
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 45%);
+  cursor: move;
+}
+.pd-crop__sel:focus-visible {
+  outline: 2px solid var(--qc-focus);
+  outline-offset: 2px;
+}
+.pd-crop__handle {
+  width: 12px;
+  height: 12px;
+  translate: -50% -50%;
+  border: 2px solid #fff;
+  border-radius: 2px;
+  background: var(--qc-accent);
+  cursor: nwse-resize;
+}
+.pd-cover__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 140px;
+  padding: 16px;
+  border-radius: var(--qc-radius-control);
+  background: var(--qc-sunken);
+  font-size: 12.5px;
+  color: var(--qc-ink3);
+  text-align: center;
+}
+.pd-cover__empty-acts {
+  display: flex;
+  gap: 8px;
+}
+.pd-cover__frame {
+  position: relative;
+  margin: 0;
+  overflow: hidden;
+  border-radius: var(--qc-radius-control);
+  background: #2b2a28;
+}
+.pd-cover__frame img {
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+}
+.pd-cover__badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--qc-radius-pill);
+  background: rgb(0 0 0 / 60%);
+  color: #fff;
+  font-size: 11.5px;
+}
+.pd-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pd-sources__tabs {
+  align-self: flex-start;
+}
+.pd-sources__tabs [role='tab'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.pd-sources__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pd-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pd-thumb {
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--qc-radius-small);
+  background: var(--qc-sunken);
+  cursor: pointer;
+}
+.pd-thumb img,
+.pd-grid__cell img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pd-thumb[aria-pressed='true'],
+.pd-grid__cell[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 2px var(--qc-surface),
+    0 0 0 4px var(--qc-accent);
+}
+.pd-ai {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pd-ai__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.pd-ai__new {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pd-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pd-grid--loading {
+  min-height: 60px;
+  background: var(--qc-sunken);
+}
+.pd-grid li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.pd-grid__cell {
+  aspect-ratio: 4 / 3;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--qc-radius-small);
+  background: var(--qc-sunken);
+  cursor: pointer;
+}
+.pd-grid__cell--sk {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: default;
+}
+.pd-grid__new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px dashed var(--qc-line);
+  background: none;
+  color: var(--qc-accent);
+  font: inherit;
+  font-size: 12px;
+}
+.pd-grid__meta {
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--qc-ink3);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pd-saved {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--qc-ok);
+}
+.pd-upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 刷到時 at the bottom: only whether the title and cover go together. */
+.pd-feed__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pd-feed__title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.pd-feed__thumb {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: var(--qc-radius-small);
+  object-fit: cover;
+}
+.pd-feed__thumb--empty {
+  background: var(--qc-sunken);
+}
+.pd-feed__link {
+  align-self: flex-start;
+  font-size: 12px;
+}
+
+/* 套用到其他平台. */
+.pd-apply__sub {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  color: var(--qc-ink2);
+}
+ul.pd-applylist {
+  align-self: stretch;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pd-apply__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--qc-line);
+  font-size: 13px;
+}
+.pd-apply__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 7em;
+}
+.pd-apply__check [data-slot='checkbox'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--qc-ink3);
+  border-radius: 4px;
+  background: var(--qc-surface);
+}
+.pd-apply__check [data-slot='checkbox'][data-checked] {
+  border-color: var(--qc-accent);
+  background: var(--qc-accent);
+  color: var(--qc-on-accent);
+}
+.pd-apply__check [data-slot='checkbox'][data-disabled] {
+  opacity: 0.4;
+}
+.pd-apply__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.pd-apply__row > .pd-apply__why {
+  flex: 1;
+}
+.pd-apply__v {
+  overflow-wrap: anywhere;
+}
+.pd-apply__why {
+  font-size: 12px;
+}
+.pd-apply__why--ok {
+  color: var(--qc-ok);
+}
+.pd-apply__why--warn {
+  color: var(--qc-warn);
+}
+.pd-apply__why--bad {
+  color: var(--qc-bad);
+}
+.pd-apply__why--muted {
+  color: var(--qc-ink3);
+}
+.pd-apply__cover {
+  position: relative;
+  display: inline-block;
+  width: 120px;
+  overflow: hidden;
+  border-radius: var(--qc-radius-small);
+}
+.pd-apply__cover img {
+  display: block;
+  width: 100%;
+}
+.pd-apply__frame {
+  position: absolute;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 999px rgb(0 0 0 / 40%);
+}

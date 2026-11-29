@@ -19,6 +19,7 @@ import { phone } from './phone.js';
 import { previewPanel } from './previewPanel.js';
 import { projects } from './projects.js';
 import { prompts } from './prompts.js';
+import { publish } from './publish.js';
 import { serviceSettings } from './serviceSettings.js';
 import { settings } from './settings.js';
 import { settingsPages } from './settingsPages.js';
@@ -61,6 +62,7 @@ export const catalog = {
   live,
   wechatLayout,
   draft,
+  publish,
 } as const;
 
 type Areas = typeof catalog;

@@ -8,7 +8,7 @@ import { defineMessages } from '../define.js';
 export const previewPanel = defineMessages({
   'zh-Hant': {
     screens: '畫面',
-    screenPublish: '發布編輯',
+    screenPublish: '發布資料',
     screenFeed: '刷到時',
     screenBody: '正文',
     simulated: '模擬',
@@ -43,7 +43,7 @@ export const previewPanel = defineMessages({
   },
   'zh-Hans': {
     screens: '画面',
-    screenPublish: '发布编辑',
+    screenPublish: '发布资料',
     screenFeed: '刷到时',
     screenBody: '正文',
     simulated: '模拟',
@@ -78,7 +78,7 @@ export const previewPanel = defineMessages({
   },
   en: {
     screens: 'Screens',
-    screenPublish: 'Publish',
+    screenPublish: 'Publish info',
     screenFeed: 'In feed',
     screenBody: 'Post',
     simulated: 'Simulated',

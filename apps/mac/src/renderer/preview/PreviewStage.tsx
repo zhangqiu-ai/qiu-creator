@@ -6,14 +6,14 @@ import { t } from '../i18n.js';
 import { Icon } from '../Icon.js';
 import { springOf, tween } from '../motion.js';
 import { moves, useMotionMode } from '../motion-mode.js';
+import { BodyScreen, FeedScreen, statusBarColor, screenTone } from './PhoneScreens.js';
 import {
-  BodyScreen,
-  FeedScreen,
-  PublishScreen,
-  statusBarColor,
-  screenTone,
-} from './PhoneScreens.js';
-import { SCREENS, type PhoneActions, type PhoneModel, type Screen } from './phone-model.js';
+  PHONE_SCREENS,
+  SCREENS,
+  type PhoneActions,
+  type PhoneModel,
+  type Screen,
+} from './phone-model.js';
 import {
   clampPan,
   restingPan,
@@ -69,10 +69,10 @@ export interface PreviewStageProps {
   onScreen: (screen: Screen) => void;
   zoom: ZoomChoice;
   onZoom: (zoom: ZoomChoice) => void;
-  /** Field to focus on the publish screen after a tap elsewhere; `n` makes each ask new. */
-  focus: { field: 'title' | 'cover' | 'tags'; n: number } | null;
-  /** A bottom sheet inside the phone (AI 標題, 選封面), or null. */
-  sheet: ReactNode;
+  /** 發布資料 (QC-138): the cards shown instead of the phone on the first screen. */
+  publish: ReactNode;
+  /** 發布資料's own buttons (AI 從正文提取), right of the screen tabs instead of the zoom. */
+  publishTools: ReactNode;
   /** Bumped when follow should scroll the body screen to the current block. */
   followTick: number;
   /** Follow scrolls smoothly unless reduced motion. */
@@ -84,9 +84,11 @@ export interface PreviewStageProps {
 }
 
 /**
- * The stage (QC-084, PT-20261123-001 v2): the screen tabs 發布編輯｜刷到時｜正文,
+ * The stage (QC-084, PT-20261123-001 v2): the screen tabs 發布資料｜刷到時｜正文,
  * the phone at a fixed device size scaled by the zoom choice, position dots and
- * the zoom pill. Only the current screen scrolls; the stage itself never does.
+ * the zoom pill. QC-138: 發布資料 is cards without the phone (PT-20261129-003);
+ * the phone shows 刷到時 and 正文. Only the current screen scrolls; the stage
+ * itself never does.
  * Two-finger horizontal swipes and ←／→ on the tabs switch screens; ⌘0,
  * ⌘＋／⌘－ and pinching zoom while the pointer or focus is in the stage; with
  * the phone larger than the stage, hold Space and drag to pan.
@@ -98,8 +100,8 @@ export function PreviewStage({
   onScreen,
   zoom,
   onZoom,
-  focus,
-  sheet,
+  publish,
+  publishTools,
   followTick,
   follow,
   bodyBar,
@@ -117,7 +119,9 @@ export function PreviewStage({
   const [menuOpen, setMenuOpen] = useState(false);
   const pinching = useRef(false);
   const hover = useRef(false);
-  const index = SCREENS.indexOf(screen);
+  const onPhone = screen !== 'publish';
+  // On 發布資料 the phone (hidden) stays on 刷到時.
+  const index = onPhone ? PHONE_SCREENS.indexOf(screen) : 0;
   const pagerX = useMotionValue(-index * PAGE_W);
   const phoneW = PHONE_W * scale;
   const phoneH = PHONE_H * scale;
@@ -164,6 +168,7 @@ export function PreviewStage({
       swipe += e.deltaX;
       if (Math.abs(swipe) < SWIPE_PX) return;
       const i = SCREENS.indexOf(live.current.screen) + (swipe > 0 ? 1 : -1);
+      // 發布資料 scrolls its cards; a sideways swipe there only moves on to 刷到時.
       const next = SCREENS[i];
       locked = true;
       swipe = 0;
@@ -270,7 +275,8 @@ export function PreviewStage({
             ))}
           </TabsList>
         </Tabs>
-        <div className="pv-zoom" role="group" aria-label={t('previewPanel.zoom')}>
+        {!onPhone && publishTools}
+        <div className="pv-zoom" role="group" aria-label={t('previewPanel.zoom')} hidden={!onPhone}>
           <button
             type="button"
             aria-label={t('previewPanel.zoomOut')}
@@ -316,8 +322,10 @@ export function PreviewStage({
         </div>
       </div>
       {screen === 'body' && bodyBar}
+      {!onPhone && publish}
       <div
         ref={stageRef}
+        hidden={!onPhone}
         className={`pv-stage${spaceDown ? ' pv-stage--pan' : ''}${dragging ? ' pv-stage--panning' : ''}`}
         onPointerDown={(e) => {
           if (!spaceDown) return;
@@ -373,7 +381,7 @@ export function PreviewStage({
               </span>
             </div>
             <motion.div className="pv-pager" style={{ x: pagerX }}>
-              {SCREENS.map((s) => (
+              {PHONE_SCREENS.map((s) => (
                 <div
                   key={s}
                   className="pv-page"
@@ -381,25 +389,16 @@ export function PreviewStage({
                   aria-hidden={s !== screen}
                   inert={s !== screen}
                 >
-                  {s === 'publish' && (
-                    <PublishScreen
-                      model={model}
-                      actions={actions}
-                      focus={screen === 'publish' && focus !== null ? focus.field : null}
-                      key={focus?.n ?? 0}
-                    />
-                  )}
                   {s === 'feed' && <FeedScreen model={model} actions={actions} />}
                   {s === 'body' && <BodyScreen model={model} actions={actions} />}
                 </div>
               ))}
             </motion.div>
-            {sheet}
           </motion.div>
         </motion.div>
 
         <div className="pv-dots" aria-hidden="true">
-          {SCREENS.map((s) => (
+          {PHONE_SCREENS.map((s) => (
             <i key={s} className={s === screen ? 'on' : undefined} />
           ))}
         </div>

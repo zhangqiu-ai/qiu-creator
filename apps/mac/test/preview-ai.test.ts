@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createClient, type CreatorHubClient } from '@qiu-creator/api-client';
 import {
   AI_NOTICE_VERSION,
+  PLATFORM_LIMITS,
   type AiJobRecord,
   type AiProvider,
   type WorkDetail,
@@ -27,11 +28,7 @@ import {
   pastChoices,
   ratioStyle,
 } from '../src/renderer/preview-cover.js';
-import {
-  candidatesFor,
-  PreviewTitleSession,
-  titleLimitOf,
-} from '../src/renderer/preview-titles.js';
+import { SuggestSession, suggestionsFor } from '../src/renderer/publish/suggest-session.js';
 
 /**
  * QC-076 預覽 inside the editor: AI 標題 for one platform and AI 封面 at that
@@ -189,7 +186,7 @@ describe('預覽的 AI 封面參數 (QC-076)', () => {
   });
 });
 
-describe('預覽的標題候選 (QC-076)', () => {
+describe('發布資料的標題候選 (QC-076, QC-138)', () => {
   const titleJob = (titles: string[]): AiJobRecord =>
     ({
       status: 'succeeded',
@@ -204,34 +201,39 @@ describe('預覽的標題候選 (QC-076)', () => {
     }) as unknown as AiJobRecord;
 
   it('reads the asked-for platform candidates, drops blanks and marks over-limit ones', () => {
-    const limit = titleLimitOf('wechat_channels') ?? 0;
+    const limit = PLATFORM_LIMITS.wechat_channels.titleMaxChars ?? 0;
     expect(limit).toBe(16);
-    const got = candidatesFor(
+    const got = suggestionsFor(
       titleJob(['書房改剪輯室', '  ', 'x'.repeat(limit + 2)]),
       'wechat_channels',
     );
-    expect(got?.map((c) => [c.text, c.over])).toEqual([
+    expect(got?.titles.map((c) => [c.text, c.over])).toEqual([
       ['書房改剪輯室', false],
       ['x'.repeat(limit + 2), true],
     ]);
     // Another platform was not asked for, so it has nothing.
-    expect(candidatesFor(titleJob(['書房改剪輯室']), 'douyin')).toEqual([]);
+    expect(suggestionsFor(titleJob(['書房改剪輯室']), 'douyin')).toEqual({
+      titles: [],
+      summaries: [],
+      tags: [],
+    });
   });
 
   it('asks for one platform only and never writes: a candidate is applied by the panel', async () => {
     await client.ai.setKey('anthropic', 'sk-ant-fake-0123456789abcdef');
     await client.ai.consent('anthropic', AI_NOTICE_VERSION);
-    const titles = new PreviewTitleSession(client, work.id, new AiProviders(client), 20);
+    const titles = new SuggestSession(client, work.id, new AiProviders(client), 20);
     disposers.push(() => {
       titles.dispose();
     });
     provider.replies.push(
       JSON.stringify({ douyin: { titles: ['書房改剪輯室半年：光比設備重要', '剪輯室改造復盤'] } }),
     );
-    await titles.generate('douyin', null);
-    await until(() => titles.snapshot.phase === 'ready', 'candidates');
+    await titles.generate('douyin', ['title'], null);
+    await until(() => titles.snapshot.titles.length > 0, 'candidates');
     expect(titles.snapshot.platform).toBe('douyin');
-    expect(titles.snapshot.candidates.map((c) => c.text)).toEqual([
+    expect(titles.snapshot.loading).toEqual([]);
+    expect(titles.snapshot.titles.map((c) => c.text)).toEqual([
       '書房改剪輯室半年：光比設備重要',
       '剪輯室改造復盤',
     ]);
@@ -246,22 +248,25 @@ describe('預覽的標題候選 (QC-076)', () => {
       false,
       false,
     ]);
-    // 捨棄 clears the list without writing either.
-    titles.clear();
-    expect(titles.snapshot.candidates).toEqual([]);
+    // A used candidate leaves the list; another platform starts with none.
+    titles.used('title', '剪輯室改造復盤');
+    expect(titles.snapshot.titles.map((c) => c.text)).toEqual(['書房改剪輯室半年：光比設備重要']);
+    titles.show('xiaohongshu');
+    expect(titles.snapshot.titles).toEqual([]);
   });
 
   it('reports a failure instead of candidates', async () => {
     await client.ai.setKey('anthropic', 'sk-ant-fake-0123456789abcdef');
     await client.ai.consent('anthropic', AI_NOTICE_VERSION);
-    const titles = new PreviewTitleSession(client, work.id, new AiProviders(client), 20);
+    const titles = new SuggestSession(client, work.id, new AiProviders(client), 20);
     disposers.push(() => {
       titles.dispose();
     });
     provider.replies.push('not json');
-    await titles.generate('xiaohongshu', null);
-    await until(() => titles.snapshot.phase === 'failed', 'failure');
+    await titles.generate('xiaohongshu', ['title'], null);
+    await until(() => titles.snapshot.failure !== null, 'failure');
     expect(titles.snapshot.failure?.code).toBe('invalid_output');
+    expect(titles.snapshot.loading).toEqual([]);
   });
 });
 

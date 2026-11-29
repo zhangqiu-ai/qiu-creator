@@ -11,6 +11,9 @@ import type { Platform } from '@qiu-creator/contracts';
 export const SCREENS = ['publish', 'feed', 'body'] as const;
 export type Screen = (typeof SCREENS)[number];
 
+/** The screens drawn in the phone (QC-138: 發布資料 is cards beside it, not in it). */
+export const PHONE_SCREENS = ['feed', 'body'] as const;
+
 /** A per-platform field: `own` is true when the platform overrides the source (「自訂」). */
 export interface PhoneField<T> {
   value: T;
@@ -70,21 +73,9 @@ export interface PhoneModel {
   wechatHtml?: string;
 }
 
-/** What the screens can ask for. All optional fields of the publish screen go through here. */
+/** What the 刷到時 and 正文 screens can ask for (QC-138: editing is on 發布資料, outside the phone). */
 export interface PhoneActions {
-  /** Typing in the title (the panel saves it as this platform's override). */
-  editTitle: (text: string) => void;
-  /** 「改回跟隨原稿」 for one field. */
-  follow: (field: 'title' | 'cover' | 'images' | 'tags') => void;
-  /** Dragged into a new order (ids); the first image is the cover unless one is set. */
-  reorderImages: (ids: readonly string[]) => void;
-  removeTag: (tag: string) => void;
-  addTags: (text: string) => void;
-  /** Opens the AI 標題 sheet inside the phone. */
-  openTitleAi: () => void;
-  /** Opens the 選封面 sheet (pick an image, AI 封面, upload) inside the phone. */
-  openCover: () => void;
-  /** Tapping title or cover on the feed or body screen: back to publish, focusing that field. */
+  /** Tapping title, cover or tags: back to 發布資料. */
   goEdit: (field: 'title' | 'cover' | 'tags') => void;
   /** 「在原稿編輯」: put the editor caret at a source offset. */
   editSource: (sourceOffset: number) => void;
@@ -92,6 +83,4 @@ export interface PhoneActions {
   markCut: () => void;
   /** 「用 AI 縮寫」: a shortened source as a candidate with diff in the editor. */
   shorten: () => void;
-  /** Input method composition (no autosave while composing). */
-  composing: (on: boolean) => void;
 }
