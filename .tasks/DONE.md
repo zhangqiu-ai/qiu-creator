@@ -1,3 +1,11 @@
+## QC-136: 公眾號排版主題與一鍵複製到後台
+
+**Priority:** P2 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, prototype, frontend
+
+**Completed:** 2026-11-29
+
+依 PT-20261129-001（使用者照推薦核准）。後端 33e5205：wechat_mp 平台版本加 `layout_theme`（sujian／qingdan／liubai／moxian），伺服器回 `layout_theme_effective`，使用者在 App 選的主題成為新作品預設（Agent 改的不影響），遷移 0025 可逆，MCP `variant_update` 涵蓋。前端 afb7f5b／aa4c3d0：`@qiu-creator/platform-preview/wechat` 純函式轉換器（全內聯樣式、`span leaf`、全形標點、design-tokens 色，規則有單元測試），公眾號正文預覽即貼上結果，「複製到公眾號」（首次說明、原位已複製、失敗另存 HTML），待上傳圖片清單（逐張複製、全部匯出，公式 MathJax、圖表 Mermaid 轉 PNG），剪貼簿夾帶圖片為實驗開關，各種狀態；QC-086 併入。新依賴 lowlight、mathjax-full、mermaid 11、micromark/mdast math，已記錄。測試：單元 1548 passed／0 failed；e2e 一般 89 passed／10 skipped／0 failed，動效 90／9／0；合併後 typecheck、lint、受影響測試通過。貼進真實公眾號後台、複製圖能否直接貼上、20,000 字上限 NOT_VERIFIED，待使用者親測。AI 加工第二批。證據 `docs/evidence/qc136-wechat-layout-fe.md`、`docs/evidence/qc136-shots/`。
+
 ## QC-134: 關閉對話框與浮層時畫面閃兩下
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
