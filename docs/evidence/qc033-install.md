@@ -485,3 +485,84 @@ exit 0。升級前備份 id：**`20261121T154449342Z-manual`**。
 - 未碰金鑰與 Keychain，未發 AI 請求，未建立權杖，未 PATCH 任何使用者資料，未對外發布。
 - 升級前就開著的其他 `creatorhub mcp` 行程仍是舊版程式，要重開各自的 Agent 會話才換新。
 - NOT_VERIFIED：帶有效權杖呼叫主題設定端點的回應值；API 原始回應中的 `layout_theme_effective` 欄位（只看到介面顯示素箋）；真實作品上的複製到公眾號、換主題、公式與圖表；回滾步驟。
+
+## 升級到 0fdf197（2026-11-29，QC-137～145，遷移 0026～0030）：服務升級成功；頂欄按鈕滑鼠點不動（待修）
+
+### Plan
+
+1. 從 `0fdf197` 開乾淨 worktree，跑 typecheck、lint、test。
+2. 建置，檢查 `qc-ocr` 與 onnxruntime；把 `bin/qc-ocr` 加進安裝程式必要檔案。
+3. 打包版測試（臨時資料）。
+4. 完整備份 `~/CreatorHub` 後升級。
+5. 實機服務、索引與 App 抽查。
+
+### 事故：升級前真實資料庫已被別的行程遷移
+
+- 時間：2026-11-29 15:21:58（`schema_migrations.applied_at` 為 `2026-11-29T23:21:58Z`）。本任務 15:10 查到的是 0025。
+- 原因：qc-backend 驗證 QC-150 打包時，沒有設 `CREATORHUB_HOME` 就 `import('./server.mjs')`。匯入即啟動服務，用了預設的 `~/CreatorHub`（行程命令與工作目錄是唯讀查得；沒讀環境變數。行程結束與原因由總監確認）。
+- 影響：
+  - 真實資料庫套用 0026～0030，並建了素材索引（圖中文字辨識 49 張有文字、6 張無，在本機完成）；語意向量 0。
+  - 已安裝的 9dad637 不認得這些遷移，15:21:58 到升級完成（15:24:55）之間若重啟會起不來。期間服務沒有重啟，日誌沒有 level-50。
+  - 本任務 15:22 的完整備份因此是遷移後的資料，不是遷移前備份。
+- 處理：發現後暫停，沒有動那個行程，回報總監；總監確認該行程已自行結束、要求停止碰 `~/CreatorHub`，指示繼續升級。升級前確認只有正式服務開著資料庫。
+- 資料核對（唯讀，沒有還原）：以今天 10:11 的每日備份（0025）逐表比對 works、projects、project_groups、work_projects、revisions、assets、work_assets、platform_variants、platform_variant_revisions、app_settings、ai_jobs、proposals，用備份的欄位比，兩邊互相沒有多出或缺少任何一列。筆數：作品 20、素材 55、修訂 172、平台版本 12。最近修改的作品時間與備份相同。沒有發現資料遺失。這只比資料庫，不含 `library/` 檔案。
+- 建議（未做）：打包出的 `server.mjs` 在沒有明確指定資料目錄時，不應能被匯入就啟動在真實資料上。
+
+### 檢查、建置與打包版測試
+
+- `pnpm typecheck`、`pnpm lint` 通過；`pnpm test`（一次一個套件）1695 passed／0 failed／1695 total（`0fdf197`）。
+- 本分支改動 `bin/qc-ocr` 必要檔案（commit `fc04fe3`）後：installer 43 passed／0 failed／43 total，typecheck、lint 通過。
+- `pnpm format:check` 失敗：`packages/i18n/src/catalog/assets.ts`（`0fdf197` 原有，未改）。
+- 建置：commit `0fdf197345a53dfcfbb32c780f56b5f214f191dc`（無 `-dirty`；安裝程式改動在建置之後提交），ad-hoc 簽名、未公證，App `codesign --verify --deep --strict` 通過。Swift 6.4.2。
+- `qc-ocr`：arm64、最低 macOS 14.0、ad-hoc（linker-signed）簽名驗證通過；安裝版與建置相同。
+- onnxruntime-node 1.31.1：只有 `darwin/arm64` 的 `libonnxruntime.1.dylib` 與 `onnxruntime_binding.node`，約 44 MB，兩者簽名驗證通過；用安裝版的 `bin/node` 載入成功。
+- 體積：App 275,028 → 275,544 KB；服務 216,952 → 267,112 KB。
+- 打包版服務（臨時資料與埠）：`/health` 正確、schema 30、自製圖片上傳後圖中中英文都搜得到（命中欄位 `ocr`）、語意模型 `not_downloaded`、日誌無錯誤。
+- 打包版整套 e2e（一般模式，背景，臨時資料）：115 passed／0 failed／10 skipped／125 total。動效模式沒有跑。
+
+### 備份與升級
+
+- 保留的備份（沒有覆蓋或刪除）：
+  - 遷移前（0025，僅資料庫）：`~/CreatorHub/backups/20261129T181110756Z-daily.sqlite`；另存一份到 `~/CreatorHub-backups/20261129T181110756Z-daily-schema0025/`（雜湊相同，避免被每日備份輪替清掉）。
+  - 遷移後（0030，完整副本）：`~/CreatorHub-backups/20261129T232243Z-pre-0fdf197`（248 MB，`diff -rq` 無差異，`integrity_check` ok）。
+  - installer 備份（0030）：`20261129T232450606Z-manual`（ok）。
+- `upgrade --yes`（15:24:50–15:24:55）exit 0。
+- 升級後：`/health` commit 0fdf197、built_at `2026-11-29T23:12:04.367Z`；launchd running（pid 43484，runs 1）；schema 30（最新 0030），0026～0030 的 `applied_at` 沒有改變，即沒有重跑；`integrity_check` ok；`server.prev`（9dad637）與 `app.prev` 在；err.log 0 位元組，level-50、level-60 為 0。
+- 資料筆數與雜湊（升級前一刻、升級後、App 抽查後）相同，含 `library/` 303 個檔案。
+- CLI：安裝的 `creatorhub.mjs` 與建置相同；`--help`、`mcp`（假權杖）exit 0。
+
+### 實機抽查
+
+- 搜尋索引：`asset_search` 55 列全部已索引、`assets_fts` 55 列；OCR ready 49、none 6、失敗 0；語意 55 待處理、向量 0（沒有模型）。沒有下載模型，`~/CreatorHub` 沒有 `.onnx`。
+- 鑑權 API：既有 `creatorhub` MCP 連線（Agent 權杖，沒讀權杖）`server_status` 回 0fdf197，`assets_search`「任务」16 筆。
+- 正式版 App（使用者核准電腦操作與全螢幕控制；只瀏覽、搜尋、拷貝一次圖片，沒有改內容）：
+  - 素材庫搜尋「任务」16 筆，命中原因顯示「图中文字」與「作品」，狀態「索引完成」。語意模型提示有出現，沒有點。
+  - 圖片右鍵「复制图片」出現「已复制」；剪貼簿類型含 PNG（只看類型）。剪貼簿因此被覆寫一次。沒有貼到其他 App。
+  - **缺陷：頂欄的側欄開關、後退、前進按鈕用滑鼠點沒有反應。** 後退啟用時點擊無效；從後退按鈕拖曳會移動整個視窗（拖回原位）。推論：`.chrome`（`no-drag`）在 DOM 中排在 `.sb__top`、分頁列等 `drag` 區域之前，Electron 依順序計算拖曳區，後面的 `drag` 蓋掉按鈕；e2e 從網頁內送事件，碰不到原生拖曳區。
+  - 選單「前往 › 后退」可以從素材庫回到編輯頁（第一次嘗試，之後「前进」可用）。**後續幾次前進／後退的結果不一致，沒有查明**：例如重開 App 後「全部作品 → 素材库 → 后退」停在編輯頁而不是全部作品，且「前进」反灰。需要前端重現確認。
+  - 抽查結束後已結束 App（抽查開始前它沒有在執行）。偏好檔會記錄分頁等介面狀態。
+- 倉庫公開，抽查截圖含真實內容，沒有提交。
+
+### 回滾方式（尚未執行、沒有演練；任何一步都要使用者同意）
+
+- 上一版：`~/Library/Application Support/qiu-creator/server.prev`（9dad637）與 `app.prev/qiu-creator.app`。資料庫已在 0030，9dad637 會拒絕啟動，不能只跑 `deploy/qc.sh rollback`。
+- 方式 A（用 10:11 備份）：結束 App、停服務；先另存目前資料庫；用 `20261129T181110756Z-daily.sqlite` 取代 `data/creatorhub.sqlite` 並移走 `-wal`、`-shm`；再 `deploy/qc.sh rollback --yes`。**10:11 之後的資料庫修改會遺失**（到 15:33 為止上列各表與備份一致；之後新增的才會遺失，磁碟上的檔案仍在）。
+- 方式 B（保留目前資料）：停服務後依序執行 `ASSET_SEMANTIC_VECTORS`、`ASSET_SEARCH_INDEX`、`VARIANT_SUMMARY_MARKS`、`AI_IMAGE_SOURCES`、`PUBLISHING` 的 `*_ROLLBACK_SQL`（`services/mac-server/src/db/migrations.ts`），再回滾。新功能的資料（索引、摘要、AI 來源、發送紀錄）會消失。
+
+### NOT_VERIFIED
+
+- 前進／後退的完整行為、⌘[ ⌘]（合成按鍵結果不明）、紅綠燈雙擊。
+- 語意搜尋與找相似（沒有模型）、公眾號草稿箱直傳、發布資料面板、AI 圖入庫、選取工具條、Prompt 頁在真實資料上的行為。
+- 圖片拷貝後貼到其他 App；動效模式 e2e；兩種回滾方式。
+
+### 事故補查：舊服務寫入與自訂 SQL 函式（15:35）
+
+qc-backend 提出：0029 的 trigger 呼叫 `search_fold`／`search_pinyin`，9dad637 沒有註冊，升級前寫入素材或作品可能報 `no such function`。查證結果：
+
+- 真實資料庫的 `sqlite_master` 沒有任何物件（trigger、view、index、table）呼叫這兩個函式。0029、0030 的 13 個 trigger 只更新 `dirty`、插入佇列列或清 `assets_fts`。
+- 9dad637 與 0fdf197 都在 `db/database.ts` 註冊這兩個函式（供查詢使用）。所以這個失敗情境不成立。
+- 服務日誌（`mac-server.log`、`.log.1`、`.err.log`）沒有任何 `no such function`；15:21 之後沒有 warn 以上紀錄。
+- 15:21:00 到升級完成（15:24:55），9dad637 只收到 2 次 `/health` 和 installer 的 `POST /api/v1/backups`（201）。沒有經它寫入素材或作品的請求。
+- 同一時段 `change_log` 只有 49 筆 `asset.updated`（15:21:59～15:22:18，遷移那個行程的索引）和 1 筆備份。升級後到查詢時沒有新的寫入。`background_jobs` 沒有失敗。**沒有發現寫入失敗，清單是空的。**
+- 升級後正式服務（唯讀）：`server_status` 回 0fdf197；`assets_search`「任务」16 筆；`works_search` 拼音 `renwu` 5 筆（拼音比對在 0fdf197 上正常）；索引 `dirty` 0、語意 failed 0。
+- NOT_VERIFIED：升級後在真實資料上的寫入（沒有寫入發生，也沒有為此製造寫入）。臨時資料的打包版服務上傳素材與整套 e2e 的寫入路徑正常。

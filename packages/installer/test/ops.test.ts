@@ -39,6 +39,7 @@ function makeBuild(name: string, version: string, opts: { broken?: boolean } = {
   fs.writeFileSync(path.join(dir, 'bin', 'node'), '#!/bin/sh');
   fs.writeFileSync(path.join(dir, 'bin', 'creatorhub'), `#!/bin/sh\n# cli ${version}\n`);
   fs.writeFileSync(path.join(dir, 'creatorhub.mjs'), `// cli ${version}`);
+  fs.writeFileSync(path.join(dir, 'bin', 'qc-ocr'), '#!/bin/sh');
   fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
   fs.writeFileSync(
     path.join(dir, 'build-info.json'),
@@ -228,6 +229,14 @@ describe('install', () => {
     fs.rmSync(path.join(dir, 'bin', 'creatorhub'));
     const o = options({ serverBuild: dir, appBundle: makeApp('a1', 'app1') });
     await expect(install(o, fake(o).deps)).rejects.toThrow(/creatorhub\.mjs, bin\/creatorhub/);
+    expect(fs.existsSync(computePaths(home, apps).server)).toBe(false);
+  });
+
+  it('rejects a build without the text recognition helper (QC-142)', async () => {
+    const dir = makeBuild('b1', '1.0.0');
+    fs.rmSync(path.join(dir, 'bin', 'qc-ocr'));
+    const o = options({ serverBuild: dir, appBundle: makeApp('a1', 'app1') });
+    await expect(install(o, fake(o).deps)).rejects.toThrow(/bin\/qc-ocr/);
     expect(fs.existsSync(computePaths(home, apps).server)).toBe(false);
   });
 
