@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-29 · QC-140 合併
+
+- 合併 QC-140（工具條反色、Prompt 清單 Popover、prompts.changed 同步、全文指令入口、內建名稱跟介面語言、換頁焦點框），QC-140 完成；範圍外發現記為 QC-146（Backlog）。
+
 ## 2026-11-29 · QC-138 合併
 
 - 合併 QC-138 前端（發布資料面板），QC-138 完成。合併後 typecheck、lint、全套單元 1633 passed／0 failed。

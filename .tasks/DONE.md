@@ -1,3 +1,11 @@
+## QC-140: 選取浮動工具條看不清、點 Prompt 後跑位被遮擋、自訂 Prompt 沒同步
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+**Completed:** 2026-11-29（9764f3b、證據 5428bfd，merge bd5d0ff）
+
+工具條改反色（ink 底、bg 字，只用既有 token）；「語氣」與 Prompt 清單改 UI SDK Popover，工具條不再跑位，清單朝遠離選取處展開、不夠就翻面並限高捲動；App 監聽 `prompts.changed`，新增／修改／刪除 prompt 即時更新（含其他視窗與 Agent）；「全文」指令原本無處可執行（缺陷），右側 AI 面板列出並可改寫整篇；內建指令名稱跟介面語言；滑鼠換頁後標題不再出現焦點框（鍵盤照常）。新 e2e：selection-toolbar 6 條、page-focus 1 條（舊版皆紅）。子會話：test 1610／0；e2e 一般 101 passed／10 skipped／0 failed，動效 102／9／0。合併後 typecheck、lint、apps/mac 592／0；與 QC-138、QC-142 自動合併的 DESIGN.md、styles.css 未另跑全套 e2e（由 QC-145 在新 main 上的全套涵蓋）。待使用者決定：「全文」指令會改寫整篇正文（摘要類會把文章換成摘要）。範圍外發現記為 QC-146。證據 `docs/evidence/qc140-delivery.md`、`qc140-shots/`。
+
 ## QC-138: 「發布編輯」改版為「發布資料」面板（標題、摘要、標籤、封面＋AI 提取）
 
 **Priority:** P1 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, prototype, frontend, backend
