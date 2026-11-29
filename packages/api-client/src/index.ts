@@ -77,10 +77,12 @@ import {
 
 import { createMountsApi, type CreatorHubMountsApi } from './mounts.js';
 import { createProjectsApi, type CreatorHubProjectsApi } from './projects.js';
+import { createPublishingApi, type CreatorHubPublishingApi } from './publishing.js';
 import { createProposalsApi, type CreatorHubProposalsApi } from './proposals.js';
 import { createAgentsApi, type CreatorHubAgentsApi } from './agents.js';
 import { createSettingsApi, type CreatorHubSettingsApi } from './settings.js';
 export type { CreatorHubProjectsApi } from './projects.js';
+export type { CreatorHubPublishingApi } from './publishing.js';
 import { createVariantsApi, type CreatorHubVariantsApi } from './variants.js';
 import { createAiApi, type CreatorHubAiApi } from './ai.js';
 import { createBackupsApi, type CreatorHubBackupsApi } from './backups.js';
@@ -266,6 +268,8 @@ export interface CreatorHubClient {
   mounts: CreatorHubMountsApi;
   /** Projects grouping works (QC-062). */
   projects: CreatorHubProjectsApi;
+  /** 公眾號草稿箱直傳 (QC-137, owner only). */
+  publishing: CreatorHubPublishingApi;
   /** Agent proposals (QC-089). */
   proposals: CreatorHubProposalsApi;
   /** Agent live status (QC-096). */
@@ -325,6 +329,7 @@ export function createClient(options: CreatorHubClientOptions): CreatorHubClient
     tokens: createTokensApi(ctx),
     mounts: createMountsApi(ctx),
     projects: createProjectsApi(ctx),
+    publishing: createPublishingApi(ctx),
     proposals: createProposalsApi(ctx),
     agents: createAgentsApi(ctx),
     settings: createSettingsApi(ctx),

@@ -3,6 +3,8 @@ dist
 dist-electron
 coverage
 pnpm-lock.yaml
+# QC-137: written by scripts/bundle.ts; a test compares it byte for byte.
+services/wechat-relay/src/generated
 .tasks
 # Markdown docs are hand-written (Traditional Chinese tables, plan text); don't reflow them.
 **/*.md
