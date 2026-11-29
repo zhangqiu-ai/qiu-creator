@@ -36,6 +36,7 @@ import { TabsModel } from './tabs.js';
 import type { EditorHandles } from './work-actions.js';
 import { ToastHost } from './toasts.js';
 import { TipHost } from './Tip.js';
+import { useSettingsRequests, type SettingsSection } from './navigation.js';
 
 type Connection = { state: 'connecting' } | ConnectResult;
 type Route =
@@ -52,7 +53,7 @@ type Route =
   | { page: 'prompts' }
   | { page: 'imports' }
   | { page: 'proposals' }
-  | { page: 'settings'; section?: 'ai' | 'agents' };
+  | { page: 'settings'; section?: 'ai' | 'agents' | 'publish' };
 
 /** `/health` for the sidebar's service dot: on connect, every 30 s, and on 重新檢查. */
 function useServiceHealth(client: CreatorHubClient | null) {
@@ -296,6 +297,12 @@ export function App() {
     restoring,
   });
   const address = 'state' in connection ? '' : connection.baseUrl.replace(/^https?:\/\//, '');
+
+  // 「前往 設定 › 發布帳號」 and the like from inside a screen (QC-137).
+  const openSettingsSection = useCallback((section: SettingsSection) => {
+    setRoute({ page: 'settings', section });
+  }, []);
+  useSettingsRequests(openSettingsSection);
 
   const showEditor = useCallback(() => {
     setRoute({ page: 'editor' });

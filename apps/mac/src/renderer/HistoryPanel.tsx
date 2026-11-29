@@ -7,6 +7,9 @@ import { useExitFade } from './motion.js';
 import { t } from './i18n.js';
 import { Icon } from './Icon.js';
 import type { RestoreResult } from './work-session.js';
+import { Tabs, TabsList, TabsTab } from '@ui-sdk/react/tabs';
+import type { SendRecord } from './draft/draft-model.js';
+import { SendItem, SendRecordDialog, useSendRecords } from './draft/SendRecords.js';
 
 function lines(text: readonly string[]): string {
   return text.join('\n');
@@ -46,6 +49,22 @@ export function HistoryPanel({
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
+  // 傳送紀錄 (QC-137): sends to Drafts on the same timeline, newest first.
+  const records = useSendRecords(workId);
+  const [filter, setFilter] = useState<'all' | 'revisions' | 'sends'>('all');
+  const [record, setRecord] = useState<SendRecord | null>(null);
+  const timeline = useMemo(() => {
+    type Item =
+      | { kind: 'revision'; at: number; revision: Revision }
+      | { kind: 'send'; at: number; record: SendRecord };
+    const items: Item[] = [];
+    if (filter !== 'sends')
+      for (const r of revisions)
+        items.push({ kind: 'revision', at: Date.parse(r.created_at), revision: r });
+    if (filter !== 'revisions')
+      for (const r of records) items.push({ kind: 'send', at: Date.parse(r.at), record: r });
+    return items.sort((x, y) => y.at - x.at);
+  }, [revisions, records, filter]);
 
   useEffect(() => {
     setDetail(null);
@@ -105,6 +124,54 @@ export function HistoryPanel({
       });
   };
 
+  /** One revision on the timeline (unchanged since QC-091). */
+  const renderRevision = (r: Revision) => (
+    <li key={r.revision_id}>
+      <button
+        type="button"
+        className="rev rev--button"
+        aria-pressed={selected === r.revision_id}
+        aria-current={r.revision_id === currentRevision ? 'true' : undefined}
+        onClick={() => {
+          setMessage(null);
+          setSelected(selected === r.revision_id ? null : r.revision_id);
+        }}
+      >
+        <span className="mono rev__n">r{numbers.get(r.revision_id)}</span>
+        <span className="rev__src">
+          {r.agent == null ? (
+            REVISION_SOURCE_LABEL[r.source]
+          ) : (
+            // QC-091: which agent made this version, and how.
+            <>
+              <span
+                className={
+                  r.agent.via === 'direct'
+                    ? 'rev__agent rev__agent--direct'
+                    : 'rev__agent rev__agent--proposal'
+                }
+              >
+                <Icon name={r.agent.via === 'direct' ? 'robot' : 'agentInbox'} size={11} />
+                {t(r.agent.via === 'direct' ? 'agents.histDirect' : 'agents.histProposal')}
+              </span>
+              <span className="rev__by">
+                {t(r.agent.via === 'direct' ? 'agents.histDirectBy' : 'agents.histProposalBy', {
+                  name: r.agent.name,
+                })}
+              </span>
+            </>
+          )}
+          {r.revision_id === currentRevision && (
+            <span className="rev__cur">{t('editor.revCurrent')}</span>
+          )}
+        </span>
+        <time className="rev__when" dateTime={r.created_at}>
+          {formatWhen(r.created_at)}
+        </time>
+      </button>
+    </li>
+  );
+
   return (
     <aside
       ref={panelRef}
@@ -119,58 +186,54 @@ export function HistoryPanel({
         <span className="panel__title">{t('editor.historyTitle')}</span>
         <span className="faint">{revisions.length}</span>
       </div>
+      {records.length > 0 && (
+        // 只看修訂／只看傳送 (QC-137): sends share the timeline with the revisions.
+        <Tabs
+          value={filter}
+          onValueChange={(next) => {
+            if (next !== null) setFilter(next);
+          }}
+        >
+          <TabsList className="seg revs__filter" aria-label={t('draft.filterLabel')}>
+            <TabsTab value="all">{t('draft.filterAll')}</TabsTab>
+            <TabsTab value="revisions">{t('draft.filterRevisions')}</TabsTab>
+            <TabsTab value="sends">{t('draft.filterSends')}</TabsTab>
+          </TabsList>
+        </Tabs>
+      )}
       <ol className="revs">
-        {revisions.map((r) => (
-          <li key={r.revision_id}>
-            <button
-              type="button"
-              className="rev rev--button"
-              aria-pressed={selected === r.revision_id}
-              aria-current={r.revision_id === currentRevision ? 'true' : undefined}
-              onClick={() => {
-                setMessage(null);
-                setSelected(selected === r.revision_id ? null : r.revision_id);
-              }}
-            >
-              <span className="mono rev__n">r{numbers.get(r.revision_id)}</span>
-              <span className="rev__src">
-                {r.agent == null ? (
-                  REVISION_SOURCE_LABEL[r.source]
-                ) : (
-                  // QC-091: which agent made this version, and how.
-                  <>
-                    <span
-                      className={
-                        r.agent.via === 'direct'
-                          ? 'rev__agent rev__agent--direct'
-                          : 'rev__agent rev__agent--proposal'
-                      }
-                    >
-                      <Icon name={r.agent.via === 'direct' ? 'robot' : 'agentInbox'} size={11} />
-                      {t(r.agent.via === 'direct' ? 'agents.histDirect' : 'agents.histProposal')}
-                    </span>
-                    <span className="rev__by">
-                      {t(
-                        r.agent.via === 'direct' ? 'agents.histDirectBy' : 'agents.histProposalBy',
-                        {
-                          name: r.agent.name,
-                        },
-                      )}
-                    </span>
-                  </>
-                )}
-                {r.revision_id === currentRevision && (
-                  <span className="rev__cur">{t('editor.revCurrent')}</span>
-                )}
-              </span>
-              <time className="rev__when" dateTime={r.created_at}>
-                {formatWhen(r.created_at)}
-              </time>
-            </button>
-          </li>
-        ))}
+        {timeline.map((item) =>
+          item.kind === 'send' ? (
+            <li key={`send-${item.record.id}`}>
+              <SendItem
+                record={item.record}
+                onOpen={() => {
+                  setRecord(item.record);
+                }}
+              />
+            </li>
+          ) : (
+            renderRevision(item.revision)
+          ),
+        )}
       </ol>
-
+      {record !== null && (
+        <SendRecordDialog
+          record={record}
+          currentRevision={numbers.get(currentRevision) ?? null}
+          onClose={() => {
+            setRecord(null);
+          }}
+          onViewRevision={(n) => {
+            const id = [...numbers.entries()].find(([, v]) => v === n)?.[0];
+            setRecord(null);
+            if (id !== undefined) {
+              setFilter('all');
+              setSelected(id);
+            }
+          }}
+        />
+      )}
       {message !== null && (
         <p className={`rev-msg rev-msg--${message.tone}`} role="status">
           {message.text}

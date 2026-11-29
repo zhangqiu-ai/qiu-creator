@@ -13,6 +13,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  Notification,
   powerMonitor,
   protocol,
   session,
@@ -415,6 +416,25 @@ function registerIpc(): void {
     await clipboard.writeText(text);
   });
   registerWechatCopy(handle);
+  handle(IPC.notify, (note) => {
+    if (
+      typeof note !== 'object' ||
+      note === null ||
+      !('title' in note) ||
+      !('body' in note) ||
+      typeof note.title !== 'string' ||
+      typeof note.body !== 'string'
+    )
+      throw new Error('invalid notification');
+    const e2e = wechatE2e();
+    if (e2e !== null) {
+      e2e.notifications.push({ title: note.title, body: note.body });
+      return;
+    }
+    // Only when the person is elsewhere: in front, the result is already on screen.
+    if (BrowserWindow.getFocusedWindow() !== null || !Notification.isSupported()) return;
+    new Notification({ title: note.title.slice(0, 200), body: note.body.slice(0, 500) }).show();
+  });
 }
 
 /**
@@ -427,11 +447,21 @@ interface WechatE2e {
   clipboard: { html?: string; text?: string; image?: { width: number; height: number } } | null;
   clipboardFails: boolean;
   folder: string | null;
+  /** System notifications the App would have shown (QC-137). */
+  notifications: { title: string; body: string }[];
+  /** Links the App opened in the browser (QC-137). */
+  opened: string[];
 }
 function wechatE2e(): WechatE2e | null {
   if (!backgroundRun) return null;
   const g = globalThis as { qcE2e?: WechatE2e };
-  g.qcE2e ??= { clipboard: null, clipboardFails: false, folder: null };
+  g.qcE2e ??= {
+    clipboard: null,
+    clipboardFails: false,
+    folder: null,
+    notifications: [],
+    opened: [],
+  };
   return g.qcE2e;
 }
 
@@ -649,7 +679,11 @@ function createWindow(): void {
     event.preventDefault();
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://') && !backgroundRun) void shell.openExternal(url);
+    if (url.startsWith('https://')) {
+      const e2e = wechatE2e();
+      if (e2e !== null) e2e.opened.push(url);
+      else void shell.openExternal(url);
+    }
     return { action: 'deny' };
   });
 

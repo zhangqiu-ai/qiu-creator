@@ -38,6 +38,7 @@ import {
   type ByTypeStatus,
 } from './library-counts.js';
 import { LibraryFeed } from './library-feed.js';
+import { DraftChip } from './draft/DraftChip.js';
 import { Highlight, HitLine, SearchHighlight } from './Highlight.js';
 import { ActiveFilters, FilterMenu, type StatusFilter, type TypeFilter } from './LibraryFilter.js';
 import { LoadMore } from './LoadMore.js';
@@ -1323,6 +1324,7 @@ export function LibraryPage({
               )}
             </DragWorksButton>
           )}
+          <DraftChip workId={w.id} />
           {w.storage_mode === 'external' && (
             <span
               className="src-ext src-ext--small"
@@ -2283,6 +2285,7 @@ function WorkCard({
         </span>
       )}
       <span className="wcard__proj">{label}</span>
+      <DraftChip workId={work.id} />
       {live !== undefined && (live.state === 'needs_attention' || live.state === 'error') ? (
         <LiveAction
           v={live}

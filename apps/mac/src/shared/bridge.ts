@@ -125,6 +125,11 @@ export interface CreatorHubBridge {
   pickFolder: () => Promise<string | null>;
   reveal: (target: RevealTarget) => Promise<boolean>;
   copyText: (text: string) => Promise<void>;
+  /**
+   * A system notification (QC-137: a send to Drafts ended). Shown only when no
+   * App window is in front; the renderer may not use web notifications.
+   */
+  notify: (note: { title: string; body: string }) => Promise<void>;
   /** 複製到公眾號 (QC-136): the article as HTML and plain text, both in the clipboard. */
   wechatCopy: (content: { html: string; text: string }) => Promise<void>;
   /** 複製圖 n: one picture into the clipboard. */
@@ -246,6 +251,7 @@ export const IPC = {
   pickFolder: 'creatorhub:pick-folder',
   reveal: 'creatorhub:reveal',
   copyText: 'creatorhub:copy-text',
+  notify: 'creatorhub:notify',
   wechatCopy: 'creatorhub:wechat-copy',
   wechatCopyImage: 'creatorhub:wechat-copy-image',
   wechatExportImages: 'creatorhub:wechat-export-images',

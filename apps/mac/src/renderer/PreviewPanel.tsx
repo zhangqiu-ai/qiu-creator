@@ -53,6 +53,7 @@ import { PreviewStage } from './preview/PreviewStage.js';
 import type { WechatThemeId } from '@qiu-creator/platform-preview/wechat';
 import { useWechatArticle, type ImageLookup } from './preview/wechat-article.js';
 import { WechatLayout } from './preview/WechatLayout.js';
+import type { DraftOptions } from './draft/useDraftSend.js';
 import type { PrefStorage } from './sidebar-prefs.js';
 import './preview.css';
 
@@ -92,6 +93,10 @@ export interface PreviewPanelProps {
   resolveImage?: (src: string) => Promise<string>;
   /** What an image target is (a URL, or why there is none): the 公眾號 copy marks missing files (QC-136). */
   lookupImage?: ImageLookup;
+  /** The work's current revision number, for 傳到草稿箱 (QC-137: 「已修改，未重傳」). */
+  revisionNumber?: number;
+  /** Opens the 歷史 tab (a send's record, QC-137). */
+  onShowHistory?: () => void;
   /** Some platform goes over a limit (the orange dot on the sidebar's 預覽, QC-085). */
   onOverLimit?: (over: boolean) => void;
   onNotice: (text: string) => void;
@@ -284,6 +289,8 @@ export function PreviewPanel({
   onShorten,
   resolveImage,
   lookupImage,
+  revisionNumber,
+  onShowHistory,
   onOverLimit,
   onNotice,
 }: PreviewPanelProps) {
@@ -418,6 +425,46 @@ export function PreviewPanel({
     saveTheme,
   });
   const eventStatus = useEventStatus();
+
+  // 傳到草稿箱 (QC-137): the 公眾號 version's title and cover; edits on the 確認單 go back to it.
+  const wechatState = states.get('wechat_mp');
+  const wechatModel = models.get('wechat_mp');
+  const draftOptions = useMemo((): DraftOptions | undefined => {
+    if (!layoutOn || wechatState === undefined || wechatSession === undefined) return undefined;
+    const cover = wechatState.view.cover;
+    const coverAssetId = cover != null && 'asset_id' in cover ? cover.asset_id : null;
+    return {
+      workId: work.id,
+      revision: revisionNumber ?? 0,
+      variant: {
+        title: wechatState.view.title,
+        coverAssetId,
+        coverUrl: coverAssetId === null ? null : thumbnailUrl(coverAssetId),
+      },
+      images: (wechatModel?.images.value ?? []).map((im) => ({ assetId: im.id, url: im.url })),
+      onSetCover: (assetId) => {
+        wechatSession.edit({ cover: { asset_id: assetId } });
+      },
+      onSaveTitle: (title) => {
+        wechatSession.edit({ title });
+      },
+      onGoPublish: () => {
+        setPrefs({ screen: 'publish' });
+      },
+      onShowRecord: () => {
+        onShowHistory?.();
+      },
+    };
+  }, [
+    layoutOn,
+    wechatState,
+    wechatSession,
+    wechatModel,
+    work.id,
+    revisionNumber,
+    setPrefs,
+    onShowHistory,
+  ]);
   const baseModel = models.get(platform) ?? null;
   const model = useMemo(
     () =>
@@ -647,6 +694,7 @@ export function PreviewPanel({
                   bodyBar: (
                     <WechatLayout
                       article={article}
+                      draft={draftOptions}
                       title={source.title}
                       external={work.storage_mode === 'external'}
                       serviceUp={eventStatus !== 'reconnecting'}

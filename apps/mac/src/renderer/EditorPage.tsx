@@ -1317,6 +1317,10 @@ function SessionEditor({
               caret={selectionRange?.start ?? null}
               resolveImage={resolveImage}
               lookupImage={lookupImage}
+              revisionNumber={numbers.get(state.baseRevision) ?? 0}
+              onShowHistory={() => {
+                side.show('history');
+              }}
               onEditSource={(start, end) => {
                 editor.current?.restoreSelection({ start, end });
               }}
