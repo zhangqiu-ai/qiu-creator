@@ -1,5 +1,12 @@
 # Backlog
 
+## QC-148: Prompt 完整版本歷史（含手動修改）
+
+**Priority:** P3 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend
+
+QC-144 限制：指令沒有版本表，「歷史」只靠 AI 任務紀錄提供「恢復改寫前」，手動修改不在歷史裡，恢復會蓋掉當下手動修改（只能立即撤銷）。需要服務加指令版本表與路由（含 MCP 同步），App 歷史改讀版本表；也讓第二期手機共用。
+
+
 ## QC-147: 作品卡封面與文章頂部封面條複製原圖
 
 **Priority:** P3 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend

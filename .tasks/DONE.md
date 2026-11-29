@@ -1,3 +1,11 @@
+## QC-144: Prompt 頁編輯內容較多時被遮擋且無法捲動；兩個框合併為一個
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+**Completed:** 2026-11-29（6784e43、證據 bc54dc8，merge 7438a2f）
+
+根因：左右兩欄放在會換行的 flex 列，欄高跟著內容長、超出視窗被裁掉。改為兩欄各自捲動，內容框長到可視高度後框內捲動，框底「告訴 AI…」＋「生成」固定可見。合併為單一「內容」框：空內容依描述寫完整指令、有內容依指示修改，AI 由 App 帶 base_revision 直接寫入（409 不覆蓋），框底「AI 已改寫 · 撤銷」，「歷史」用既有 AI 任務紀錄提供「恢復改寫前」；拿掉描述框、「有候選未保留」與候選對照。內建指令唯讀。未改服務／API／MCP。子會話：test 1671／0；e2e 一般 110 passed／10 skipped／0 failed，動效 111／9／0；合併後 typecheck、lint、apps/mac 617／0。限制：手動修改不在歷史裡（完整版本歷史記為 QC-148）。NOT_VERIFIED：實機中文輸入法、真實 AI。證據 `docs/evidence/qc144-delivery.md`、`qc144-shots/`。
+
 ## QC-142: 素材庫搜尋升級（一）：中繼資料、全文索引、圖中文字
 
 **Priority:** P1 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend

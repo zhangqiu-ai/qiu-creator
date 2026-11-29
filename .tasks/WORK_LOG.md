@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-29 · QC-144 合併
+
+- 合併 QC-144 Prompt 頁捲動與單一內容框，QC-144 完成；完整版本歷史記為 QC-148。合併後 typecheck、lint、apps/mac 617／0。
+
 ## 2026-11-29 · QC-143 真模型實測合併
 
 - 合併 QC-143 真模型實測（onnxruntime-node、延遲載入、門檻、下載重試）與安裝設定修正；合併後 frozen install、typecheck、lint、搜尋與打包測試通過。待使用者決定模型下載來源。
