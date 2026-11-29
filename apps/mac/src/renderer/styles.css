@@ -1670,6 +1670,22 @@ kbd {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
+/* QC-139: made by AI — a word, not only a colour. */
+.atile__ai {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 60%);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+}
 .atile__name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3977,6 +3993,11 @@ kbd {
   gap: 8px;
   /* Fixed with the header above the scrolling grid (QC-122). */
   padding: 0 28px 12px;
+}
+.asset-toolbar__ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 .asset-toolbar__hint {
   margin-left: auto;
@@ -7713,6 +7734,12 @@ mark.hit {
 .cand-bar--ok .cand-bar__m > svg {
   color: var(--qc-ok);
 }
+.cand-bar__saved {
+  flex: none;
+  font-size: 12px;
+  color: var(--qc-ok);
+  white-space: nowrap;
+}
 .cand-bar__m {
   display: flex;
   flex: 1;
@@ -7972,6 +7999,36 @@ mark.hit {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+/* QC-139: where a finished job's images went, and an image moved to 回收站 (還原 in place). */
+.ai-img__saved {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 18px;
+  margin: -4px 0 0;
+  font-size: 12px;
+  color: var(--qc-ok);
+}
+.ai-img__saved:empty {
+  display: none;
+}
+.ai-img__cell--trashed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px;
+  border-style: dashed;
+  background: var(--qc-surface);
+}
+.ai-img__trashed {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--qc-ink2);
 }
 .ai-img__grid {
   margin: 0;

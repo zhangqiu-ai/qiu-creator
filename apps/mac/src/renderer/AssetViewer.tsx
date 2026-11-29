@@ -1,5 +1,12 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
-import type { AssetRecord, AssetWorkItem, Mount, WorkAssetRole } from '@qiu-creator/contracts';
+import type {
+  AiImageSource,
+  AssetRecord,
+  AssetWorkItem,
+  Mount,
+  WorkAssetRole,
+} from '@qiu-creator/contracts';
+import { PLATFORM_SHORT_KEY } from '@qiu-creator/platform-preview';
 import { duration, easingCurve } from '@qiu-creator/design-tokens';
 import {
   useCallback,
@@ -881,6 +888,7 @@ function InfoCard({
   if (editor === null) return null;
   return (
     <InfoFields
+      client={client}
       editor={editor}
       asset={asset}
       refs={refs}
@@ -894,6 +902,7 @@ function InfoCard({
 }
 
 function InfoFields({
+  client,
   editor,
   asset,
   refs,
@@ -903,6 +912,7 @@ function InfoFields({
   onOpenWork,
   onClose,
 }: {
+  client: CreatorHubClient;
   editor: AssetEditor;
   asset: AssetRecord;
   refs: readonly AssetWorkItem[] | null;
@@ -923,6 +933,7 @@ function InfoFields({
   const save = SAVE_LABEL[state.status]();
   const external = isExternal(current);
   const timed = current.kind === 'video' || current.kind === 'audio';
+  const aiSource = current.ai_source ?? asset.ai_source ?? null;
 
   return (
     <div className="aview__card-body" role="group" aria-label={t('assets.infoCard')}>
@@ -1053,6 +1064,9 @@ function InfoFields({
           }}
         />
       </div>
+      {aiSource !== null && (
+        <AiSourceInfo client={client} source={aiSource} onOpenWork={onOpenWork} />
+      )}
       <div className="field-block">
         <span className="field-block__label">{t('assets.refsLabel')}</span>
         {refs === null ? (
@@ -1134,6 +1148,90 @@ function InfoFields({
         </dl>
       </details>
     </div>
+  );
+}
+
+/**
+ * AI 生成資訊 (QC-139): the model, the prompt as sent, the work and platform it
+ * was made for, what for, and when. The work's title is read when shown.
+ */
+function AiSourceInfo({
+  client,
+  source,
+  onOpenWork,
+}: {
+  client: CreatorHubClient;
+  source: AiImageSource;
+  onOpenWork: (workId: string) => void;
+}) {
+  const workId = source.work_id;
+  const [work, setWork] = useState<{ id: string; title: string } | 'gone' | null>(null);
+  useEffect(() => {
+    if (workId === null) return;
+    let alive = true;
+    setWork(null);
+    client.works
+      .get(workId)
+      .then((w) => {
+        if (alive) setWork({ id: w.id, title: w.title });
+      })
+      .catch(() => {
+        if (alive) setWork('gone');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [client, workId]);
+  return (
+    <section className="field-block aview__ai" aria-label={t('assets.aiSource')}>
+      <span className="field-block__label">
+        <Icon name="spark" size={13} />
+        {t('assets.aiSource')}
+      </span>
+      <dl className="kv">
+        <dt>{t('assets.aiModel')}</dt>
+        <dd className="mono">{source.model}</dd>
+        <dt>{t('assets.aiPurpose')}</dt>
+        <dd>
+          {source.purpose === 'cover' ? t('assets.aiPurposeCover') : t('assets.aiPurposeImage')}
+          {' · '}
+          <span className="num">{source.aspect_ratio}</span>
+        </dd>
+        {source.purpose === 'cover' && (
+          <>
+            <dt>{t('assets.aiPlatform')}</dt>
+            <dd>
+              {source.platform === null
+                ? t('assets.aiWorkCover')
+                : t(PLATFORM_SHORT_KEY[source.platform])}
+            </dd>
+          </>
+        )}
+        <dt>{t('assets.aiWork')}</dt>
+        <dd>
+          {workId === null || work === 'gone' ? (
+            <span className="muted">{t('assets.aiWorkGone')}</span>
+          ) : work === null ? (
+            <span className="skel skel--line" aria-busy="true" />
+          ) : (
+            <button
+              type="button"
+              className="ref"
+              onClick={() => {
+                onOpenWork(work.id);
+              }}
+            >
+              <Icon name="link" size={14} />
+              <span className="ref__title">{work.title}</span>
+            </button>
+          )}
+        </dd>
+        <dt>{t('assets.aiGeneratedAt')}</dt>
+        <dd>{formatDateTime(new Date(source.generated_at))}</dd>
+      </dl>
+      <span className="field-block__label">{t('assets.aiPrompt')}</span>
+      <p className="aview__prompt">{source.prompt}</p>
+    </section>
   );
 }
 

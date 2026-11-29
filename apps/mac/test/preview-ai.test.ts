@@ -23,6 +23,8 @@ import {
   CoverGenSession,
   coverPromptFrom,
   coverRatio,
+  filterPast,
+  pastChoices,
   ratioStyle,
 } from '../src/renderer/preview-cover.js';
 import {
@@ -333,7 +335,7 @@ describe('預覽的 AI 封面 (QC-076)', () => {
     expect(others.map((v) => v.cover_source)).toEqual(['work', 'work', 'work']);
   });
 
-  it('捨棄 takes the run off the screen and deletes the candidates', async () => {
+  it('closing takes the run off the screen; its covers stay in the library and come back (QC-139)', async () => {
     const covers = await ready();
     await relay.images('#9E4428', '#3E4A57', '#5E7A8A', '#B8862B');
     await covers.generate('xiaohongshu', IMAGE_MODEL, '書房改造');
@@ -341,9 +343,20 @@ describe('預覽的 AI 封面 (QC-076)', () => {
     await server.ai.drain();
     await covers.jobChanged(jobId);
     await until(() => covers.snapshot.phase === 'ready', 'candidates');
-    await covers.discardAll();
+    expect(covers.snapshot.candidates.every((c) => c.assetId !== null)).toBe(true);
+    covers.clear();
     expect(covers.snapshot).toMatchObject({ phase: 'idle', jobId: null, candidates: [] });
     const gone = await covers.keep(0, work.current_revision_id);
     expect(gone).toEqual({ ok: false, reason: 'failed' });
+
+    // The next time the sheet opens, they are the covers made before.
+    await covers.loadPast();
+    const past = covers.snapshot.past ?? [];
+    expect(past).toHaveLength(4);
+    expect(past.every((a) => a.ai_source?.platform === 'xiaohongshu')).toBe(true);
+    expect(filterPast(past, { platform: 'xiaohongshu', ratio: '3:4' })).toHaveLength(4);
+    expect(filterPast(past, { platform: 'douyin', ratio: 'all' })).toHaveLength(0);
+    expect(filterPast(past, { platform: 'all', ratio: 'all' }, jobId)).toHaveLength(0);
+    expect(pastChoices(past)).toEqual({ platforms: ['xiaohongshu'], ratios: ['3:4'] });
   });
 });

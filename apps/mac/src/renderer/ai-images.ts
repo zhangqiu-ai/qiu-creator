@@ -1,15 +1,18 @@
 import { imageResultOf, type CreatorHubClient } from '@qiu-creator/api-client';
-import type {
-  AiFailureCode,
-  AiImageAspectRatio,
-  AiImageCandidate,
-  AiImageEstimateResponse,
-  AiImagePlacement,
-  AiImageRequest,
-  AiJobRecord,
-  AiProviderStatus,
-  AiRelayModel,
+import {
+  AiImageAspectRatioSchema,
+  type AiFailureCode,
+  type AiImageAspectRatio,
+  type AiImageCandidate,
+  type AiImageEstimateResponse,
+  type AiImagePlacement,
+  type AiImageRequest,
+  type AiJobRecord,
+  type AiProviderStatus,
+  type AiRelayModel,
+  type AssetRecord,
 } from '@qiu-creator/contracts';
+import { thumbnailUrl } from '../shared/bridge.js';
 import { blockOf, JobWatch, messageOf, type AiBlock, type AiProviders } from './ai-session.js';
 import { t } from './i18n.js';
 import type { WorkSession } from './work-session.js';
@@ -17,11 +20,13 @@ import type { WorkSession } from './work-session.js';
 /**
  * AI 生成圖片與封面 (QC-070), the data layer under the editor's image panel.
  * New API only: the relay's image models, a cost estimate before sending, one
- * job at a time, and its candidates. Candidates live in the service's
- * temporary cache, never in the work; 保留 adds one to the library and (to
- * insert it or make it the cover) writes it into the work through
- * `WorkSession.keepAiImage`, so a stale base opens the usual conflict flow.
- * 捨棄 deletes the temporary file. The UI only renders this state.
+ * job at a time, and its images. Since QC-139 every image is in 素材庫 as soon
+ * as the job ends, never in the work until the person places it: 插入 or 設為
+ * 封面 writes it into the work through `WorkSession.keepAiImage`, so a stale
+ * base opens the usual conflict flow. 移到回收站 moves the library asset to
+ * 回收站 (還原 brings it back); taking a job off the screen leaves its images
+ * in the library. Images made for this work earlier come back as `past` jobs.
+ * The UI only renders this state.
  */
 
 export type ImagePurpose = 'image' | 'cover';
@@ -37,29 +42,38 @@ export interface ImageRequest {
   count: number;
 }
 
-/** What became of a candidate on this screen. */
+/**
+ * What became of an image on this screen: `new` is in the library and not
+ * placed here yet, `kept` was inserted or made the cover, `discarded` is in
+ * 回收站, `expired` is gone for good (or a pre-QC-139 candidate timed out).
+ */
 export type CandidateFate = 'new' | 'kept' | 'discarded' | 'expired';
 
 export interface ImageCandidateView {
   index: number;
   width: number;
   height: number;
-  /** Absolute URL for `<img src>`; null once the candidate left the cache. */
+  /** URL for `<img src>`; null once the image is gone for good. */
   src: string | null;
   fate: CandidateFate;
+  /** The library asset it is (QC-139); null from an older service. */
+  assetId: string | null;
   /** How it was kept (inserted, made the cover, or only put in the library). */
   keptAs: AiImagePlacement['type'] | null;
 }
 
 export type ImageJobPhase = 'generating' | 'ready' | 'failed' | 'cancelled';
 
-/** One generation: from the selection toolbar (in the text) or from the 圖片 panel. */
+/**
+ * One generation: from the selection toolbar (in the text), from the 圖片
+ * panel, or (`past`) one made for this work before this editor opened.
+ */
 export interface ImageJobView {
   /** Local key (the job id is only known once the service queued it). */
   key: string;
   jobId: string | null;
   request: ImageRequest;
-  origin: 'inline' | 'panel';
+  origin: 'inline' | 'panel' | 'past';
   /** Inline: the Markdown offset after which the placeholder stands (a block end). */
   anchor: number | null;
   phase: ImageJobPhase;
@@ -78,7 +92,7 @@ export interface ImageGenState {
   models: AiRelayModel[] | null;
   /** Cost of the request being composed; null until asked (or when it failed). */
   estimate: AiImageEstimateResponse | null;
-  /** This editor's generations, newest first (the panel's 生成記錄; App restarts start empty). */
+  /** Generations, newest first: this editor's, then (`past`) those read from the library. */
   jobs: ImageJobView[];
   /** The revision before the last keep that changed the work, for 復原. */
   undo: { revisionId: string; placement: 'insert' | 'cover' } | null;
@@ -116,11 +130,64 @@ export function canSend(r: ImageRequest): boolean {
   return r.model !== '' && (r.purpose === 'cover' || (r.prompt?.trim() ?? '') !== '');
 }
 
-/** Candidates not yet kept or discarded (「有候選未保留」, and what closing the work asks about). */
-export function pendingCandidates(s: ImageGenState): number {
-  let n = 0;
-  for (const j of s.jobs) for (const c of j.candidates) if (c.fate === 'new') n += 1;
-  return n;
+/** A ratio the panel can draw; images from elsewhere fall back to square. */
+function ratioOf(value: string): AiImageAspectRatio {
+  const parsed = AiImageAspectRatioSchema.safeParse(value);
+  return parsed.success ? parsed.data : '1:1';
+}
+
+/**
+ * Images made for this work earlier (`works.generatedImages`, newest first),
+ * one `past` job per AI job, its images in their original order. Assets
+ * without `ai_source` are left out.
+ */
+export function pastJobs(items: readonly AssetRecord[]): ImageJobView[] {
+  const byJob = new Map<string, ImageJobView>();
+  for (const asset of items) {
+    const src = asset.ai_source;
+    if (src == null) continue;
+    let job = byJob.get(src.job_id);
+    if (job === undefined) {
+      job = {
+        key: `past-${src.job_id}`,
+        jobId: src.job_id,
+        request: {
+          purpose: src.purpose,
+          model: src.model,
+          prompt: src.prompt,
+          aspectRatio: ratioOf(src.aspect_ratio),
+          count: 0,
+        },
+        origin: 'past',
+        anchor: null,
+        phase: 'ready',
+        candidates: [],
+        failure: null,
+        busy: null,
+      };
+      byJob.set(src.job_id, job);
+    }
+    job.candidates.push({
+      index: src.candidate_index,
+      width: asset.width ?? 1,
+      height: asset.height ?? 1,
+      src: thumbnailUrl(asset.id),
+      fate: 'new',
+      assetId: asset.id,
+      keptAs: null,
+    });
+  }
+  const jobs = [...byJob.values()];
+  for (const j of jobs) {
+    j.candidates.sort((a, b) => a.index - b.index);
+    j.request.count = j.candidates.length;
+  }
+  return jobs;
+}
+
+/** Images of finished jobs that went into the library (「n 張已存進素材庫」). */
+export function savedCount(job: ImageJobView): number {
+  return job.phase === 'ready' ? job.candidates.filter((c) => c.assetId !== null).length : 0;
 }
 
 let nextKey = 0;
@@ -131,6 +198,7 @@ export class ImageGenSession {
   private readonly watches = new Map<string, JobWatch>();
   private estimating = 0;
   private disposed = false;
+  private pastRead = false;
 
   constructor(
     private readonly client: CreatorHubClient,
@@ -168,6 +236,27 @@ export class ImageGenSession {
     this.patchJob(key, {
       candidates: j.candidates.map((c) => (c.index === index ? { ...c, ...change } : c)),
     });
+  }
+
+  /**
+   * Read the illustrations made for this work before (once per editor), so
+   * they show again after switching pages. Jobs already on screen win.
+   */
+  async loadPast(): Promise<void> {
+    if (this.pastRead) return;
+    this.pastRead = true;
+    let items: AssetRecord[];
+    try {
+      items = (
+        await this.client.works.generatedImages(this.work.snapshot.workId, { purpose: 'image' })
+      ).items;
+    } catch {
+      this.pastRead = false;
+      return;
+    }
+    const known = new Set(this.state.jobs.map((j) => j.jobId));
+    const past = pastJobs(items).filter((j) => !known.has(j.jobId));
+    if (past.length > 0) this.set({ jobs: [...this.state.jobs, ...past] });
   }
 
   /** Is New API ready, and which image models does it offer? */
@@ -327,7 +416,8 @@ export class ImageGenSession {
       width: c.width,
       height: c.height,
       src: c.expired || c.url === null ? null : this.client.media.absoluteUrl(c.url),
-      fate: c.expired ? 'expired' : 'new',
+      fate: c.expired ? 'expired' : c.discarded === true ? 'discarded' : 'new',
+      assetId: c.asset_id ?? null,
       keptAs: null,
     };
   }
@@ -365,9 +455,9 @@ export class ImageGenSession {
   }
 
   /**
-   * 保留 one candidate: insert it at `offset` in the saved Markdown, make it
-   * the cover, or only put it in the library. Several candidates of one job
-   * can be kept in turn.
+   * Place one image: insert it at `offset` in the saved Markdown or make it
+   * the cover (the service reuses its library asset, out of 回收站 if need
+   * be). Several images of one job can be placed in turn.
    */
   async keep(key: string, index: number, placement: AiImagePlacement): Promise<KeepResult> {
     const j = this.job(key);
@@ -398,34 +488,43 @@ export class ImageGenSession {
     }
   }
 
-  /** 捨棄 one candidate: its temporary file is deleted. */
-  async discard(key: string, index: number): Promise<void> {
+  /** 移到回收站: the image's library asset goes to 回收站 (還原 here or in 素材庫). */
+  async discard(key: string, index: number): Promise<boolean> {
     const j = this.job(key);
     const c = j?.candidates.find((x) => x.index === index);
-    if (j?.jobId == null || c?.fate !== 'new') return;
-    this.markCandidate(key, index, { fate: 'discarded', src: null });
-    await this.client.ai.images
-      .discard(this.work.snapshot.workId, j.jobId, index)
-      .catch(() => undefined);
+    if (j?.jobId == null || c?.fate !== 'new') return false;
+    this.markCandidate(key, index, { fate: 'discarded' });
+    try {
+      await this.client.ai.images.discard(this.work.snapshot.workId, j.jobId, index);
+      return true;
+    } catch {
+      this.markCandidate(key, index, { fate: 'new' });
+      return false;
+    }
   }
 
-  /** Take a job off the screen: a running one is stopped, candidates not kept are discarded. */
+  /** 還原 an image moved to 回收站 on this screen. */
+  async restore(key: string, index: number): Promise<boolean> {
+    const c = this.job(key)?.candidates.find((x) => x.index === index);
+    if (c?.fate !== 'discarded' || c.assetId === null) return false;
+    try {
+      await this.client.assets.restore(c.assetId);
+    } catch {
+      return false;
+    }
+    this.markCandidate(key, index, { fate: 'new' });
+    return true;
+  }
+
+  /** Take a job off the screen: a running one is stopped; its images stay in the library. */
   async remove(key: string): Promise<void> {
     const j = this.job(key);
     if (j === undefined) return;
     this.watches.get(key)?.stop();
     this.watches.delete(key);
     this.set({ jobs: this.state.jobs.filter((x) => x.key !== key) });
-    if (j.jobId === null) return;
-    if (j.phase === 'generating') {
+    if (j.jobId !== null && j.phase === 'generating')
       await this.client.ai.stop(j.jobId).catch(() => undefined);
-      return;
-    }
-    for (const c of j.candidates)
-      if (c.fate === 'new')
-        await this.client.ai.images
-          .discard(this.work.snapshot.workId, j.jobId, c.index)
-          .catch(() => undefined);
   }
 
   /** 復原 the last keep that changed the work: restore the revision before it. */

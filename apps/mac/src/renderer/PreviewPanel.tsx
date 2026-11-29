@@ -25,13 +25,21 @@ import { chooseModel, useCostConfirm } from './AiImageTab.js';
 import { CandidateTags } from './AiChoices.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
 import { useChangeEvents, useEventStatus } from './events.js';
-import { t, useLocale } from './i18n.js';
+import { formatDateTime, t, useLocale } from './i18n.js';
 import { Dialog, DialogContent } from '@ui-sdk/react/dialog';
 import { Listbox, ListboxGroup, ListboxGroupLabel, ListboxItem } from '@ui-sdk/react/listbox';
 import { Tabs, TabsList, TabsTab } from '@ui-sdk/react/tabs';
 import { Icon } from './Icon.js';
 import { AnimatedItem, Presence } from './motion.js';
-import { CoverGenSession, coverPromptFrom, ratioStyle } from './preview-cover.js';
+import { Radio, RadioGroup } from '@ui-sdk/react/radio';
+import {
+  CoverGenSession,
+  coverPromptFrom,
+  filterPast,
+  pastChoices,
+  ratioStyle,
+  type PastFilter,
+} from './preview-cover.js';
 import { PreviewTitleSession, titleLimitOf } from './preview-titles.js';
 import { addTags } from './TagEditor.js';
 import { TechnicalDetails } from './TechnicalDetails.js';
@@ -361,7 +369,7 @@ export function PreviewPanel({
     setAi({ titles, covers });
     void covers.load();
     return () => {
-      void covers.discardAll();
+      covers.clear();
       titles.dispose();
       covers.dispose();
     };
@@ -980,9 +988,13 @@ function TitleSheet({
   );
 }
 
-type CoverPick = { kind: 'image'; id: string } | { kind: 'ai'; index: number };
+type CoverPick =
+  { kind: 'image'; id: string } | { kind: 'ai'; index: number } | { kind: 'past'; id: string };
 
-/** 選封面: pick one of the images, or generate AI covers at this platform's ratio; 設為封面 applies. */
+/**
+ * 選封面: pick one of the images, generate AI covers at this platform's ratio,
+ * or (QC-139) put back a cover made for this work before; 設為封面 applies.
+ */
 function CoverSheet({
   work,
   platform,
@@ -1018,6 +1030,9 @@ function CoverSheet({
     if (model === '' || s.models?.some((m) => m.id === model) !== true)
       setModel(chooseModel(s.models));
   }, [s.models, model]);
+  useEffect(() => {
+    void covers.loadPast();
+  }, [covers]);
 
   const noModel = s.block === null && s.models !== null && s.models.length === 0;
   const unknownCost = s.estimate !== null && s.estimate.estimate.max_cost_usd === null;
@@ -1026,7 +1041,7 @@ function CoverSheet({
 
   const close = () => {
     if (generating) void covers.stop();
-    void covers.discardAll();
+    covers.clear();
     onClose();
   };
 
@@ -1041,7 +1056,7 @@ function CoverSheet({
 
   const apply = () => {
     if (pick === null) return;
-    if (pick.kind === 'image') {
+    if (pick.kind === 'image' || pick.kind === 'past') {
       onSet({ asset_id: pick.id });
       return;
     }
@@ -1050,7 +1065,7 @@ function CoverSheet({
         onNotice(r.reason === 'expired' ? t('ai.candidateExpired') : t('library.actionFailed'));
         return;
       }
-      void covers.discardAll();
+      covers.clear();
       onSet({ asset_id: r.assetId });
     });
   };
@@ -1179,7 +1194,26 @@ function CoverSheet({
               <TechnicalDetails text={s.failure?.detail} />
             </div>
           )}
+          {mine && s.phase === 'ready' && s.candidates.some((c) => c.assetId !== null) && (
+            <p className="pv-sheet__saved" role="status">
+              <Icon name="check" size={12} />
+              {t('ai.imageSaved', {
+                count: s.candidates.filter((c) => c.assetId !== null).length,
+              })}
+            </p>
+          )}
         </div>
+        <PastCovers
+          items={s.past}
+          failed={s.pastFailed}
+          platform={platform}
+          exceptJob={mine ? s.jobId : null}
+          current={current}
+          picked={pick?.kind === 'past' ? pick.id : null}
+          onPick={(id) => {
+            setPick({ kind: 'past', id });
+          }}
+        />
       </div>
       <div className="pv-sheet__foot">
         <button type="button" className="btn btn--ghost btn--small" onClick={close}>
@@ -1196,6 +1230,130 @@ function CoverSheet({
       </div>
       {cost.node}
     </Sheet>
+  );
+}
+
+/**
+ * 這件作品生成過的封面 (QC-139): every AI cover made for this work is in the
+ * library, so an earlier one can be put back. Filtered by platform (this one
+ * first, when it has any) and ratio; the run on screen is left out.
+ */
+function PastCovers({
+  items,
+  failed,
+  platform,
+  exceptJob,
+  current,
+  picked,
+  onPick,
+}: {
+  items: CoverGenSession['snapshot']['past'];
+  failed: boolean;
+  platform: Platform;
+  exceptJob: string | null;
+  /** The cover shown now (a thumbnail URL), marked in the grid. */
+  current: string | null;
+  picked: string | null;
+  onPick: (assetId: string) => void;
+}) {
+  const all = useMemo(
+    () => filterPast(items ?? [], { platform: 'all', ratio: 'all' }, exceptJob),
+    [items, exceptJob],
+  );
+  const choices = useMemo(() => pastChoices(all), [all]);
+  const [filter, setFilter] = useState<PastFilter | null>(null);
+  // Until the person picks, this platform's covers come first (all of them if it has none).
+  const shown: PastFilter = filter ?? {
+    platform: choices.platforms.includes(platform) ? platform : 'all',
+    ratio: 'all',
+  };
+  const list = filterPast(all, shown);
+  if (items === null || (all.length === 0 && !failed)) return null;
+  const platformLabel = (p: Platform | 'work') =>
+    p === 'work' ? t('ai.pastWorkCover') : shortName(p);
+  return (
+    <section className="pv-sheet__past" aria-label={t('ai.pastCovers')}>
+      <span className="pv-sheet__label">
+        <Icon name="history" size={13} />
+        {t('ai.pastCovers')}
+      </span>
+      {failed && (
+        <p className="pv-sheet__empty" role="alert">
+          {t('ai.pastCoversFailed')}
+        </p>
+      )}
+      {all.length > 0 && (
+        <div className="pv-sheet__filters">
+          {/* Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124). */}
+          <RadioGroup
+            className="seg"
+            aria-label={t('ai.pastPlatform')}
+            value={shown.platform}
+            loop
+            onValueChange={(next) => {
+              if (next !== null) setFilter({ ...shown, platform: next });
+            }}
+          >
+            <Radio value="all">{t('ai.pastAll')}</Radio>
+            {choices.platforms.map((p) => (
+              <Radio key={p} value={p}>
+                {platformLabel(p)}
+              </Radio>
+            ))}
+          </RadioGroup>
+          {choices.ratios.length > 1 && (
+            <RadioGroup
+              className="seg"
+              aria-label={t('ai.pastRatio')}
+              value={shown.ratio}
+              loop
+              onValueChange={(next) => {
+                if (next !== null) setFilter({ ...shown, ratio: next });
+              }}
+            >
+              <Radio value="all">{t('ai.pastAll')}</Radio>
+              {choices.ratios.map((r) => (
+                <Radio key={r} value={r}>
+                  <span className="num">{r}</span>
+                </Radio>
+              ))}
+            </RadioGroup>
+          )}
+        </div>
+      )}
+      {all.length > 0 && list.length === 0 ? (
+        <p className="pv-sheet__empty">{t('ai.pastCoversEmpty')}</p>
+      ) : (
+        <ul className="pv-sheet__grid" aria-label={t('ai.pastCovers')}>
+          {list.map((a) => {
+            const src = a.ai_source;
+            const url = thumbnailUrl(a.id);
+            return (
+              <li key={a.id}>
+                <button
+                  type="button"
+                  className="pv-sheet__cell"
+                  style={{ aspectRatio: (src?.aspect_ratio ?? '1:1').replace(':', ' / ') }}
+                  aria-pressed={picked === a.id}
+                  aria-label={t('library.coverCandidate', { index: list.indexOf(a) + 1 })}
+                  title={
+                    src == null
+                      ? undefined
+                      : `${platformLabel(src.platform ?? 'work')} · ${src.aspect_ratio} · ${formatDateTime(new Date(src.generated_at))}`
+                  }
+                  data-current={current === url || undefined}
+                  onClick={() => {
+                    onPick(a.id);
+                  }}
+                >
+                  <img src={url} alt="" draggable={false} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
 

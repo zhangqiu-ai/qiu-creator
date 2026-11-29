@@ -147,6 +147,8 @@ export function AssetsPage({
 }) {
   const [scope, setScope] = useState<Scope>('active');
   const [kind, setKind] = useState<KindFilter>('all');
+  /** QC-139: only images AI made. */
+  const [aiOnly, setAiOnly] = useState(false);
   const [query, setQuery] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
   const [listing, setListing] = useState<Listing | null>(null);
@@ -177,6 +179,7 @@ export function AssetsPage({
         scope,
         kind: kind === 'all' || scope === 'trash' ? undefined : kind,
         q: q === '' ? undefined : q,
+        ...(aiOnly && scope !== 'trash' ? { ai_generated: 'true' as const } : {}),
         limit: Math.min(limit.current, 200),
         ...(project === null || scope === 'trash' ? {} : { project_id: project.id }),
       })
@@ -197,7 +200,7 @@ export function AssetsPage({
         })
         .catch(() => undefined);
     }
-  }, [client, kind, appliedQuery, scope, project]);
+  }, [client, kind, aiOnly, appliedQuery, scope, project]);
 
   useEffect(() => {
     limit.current = PAGE_SIZE;
@@ -240,7 +243,8 @@ export function AssetsPage({
   }, [toast]);
 
   const items = listing?.items ?? [];
-  const filtering = kind !== 'all' || appliedQuery.trim() !== '' || scope === 'unreferenced';
+  const filtering =
+    kind !== 'all' || aiOnly || appliedQuery.trim() !== '' || scope === 'unreferenced';
 
   // ---- 大圖預覽 (QC-077) ----
   const [lightbox, setLightbox] = useState<{ id: string; origin: Rect | null } | null>(null);
@@ -598,6 +602,17 @@ export function AssetsPage({
                   </button>
                 ))}
               </div>
+              <button
+                type="button"
+                className="fchip asset-toolbar__ai"
+                aria-pressed={aiOnly}
+                onClick={() => {
+                  setAiOnly((v) => !v);
+                }}
+              >
+                <Icon name="spark" size={13} />
+                {t('assets.aiGenerated')}
+              </button>
               <span className="asset-toolbar__hint faint">{t('assets.multiHint')}</span>
             </div>
           )}
@@ -707,6 +722,7 @@ export function AssetsPage({
                         className="btn"
                         onClick={() => {
                           setKind('all');
+                          setAiOnly(false);
                           setQuery('');
                           setAppliedQuery('');
                           setScope('active');
@@ -1019,6 +1035,12 @@ function AssetTile({
           <AssetThumb asset={asset} size={28} />
           {asset.duration !== null && (asset.kind === 'video' || asset.kind === 'audio') && (
             <span className="atile__dur">{formatDuration(asset.duration)}</span>
+          )}
+          {asset.ai_source != null && (
+            <span className="atile__ai" title={t('assets.aiGenerated')}>
+              <Icon name="spark" size={10} />
+              {t('assets.aiBadge')}
+            </span>
           )}
         </span>
         <span className="atile__name">

@@ -28,7 +28,7 @@ import {
 import { codeText, t, useLocale } from './i18n.js';
 import { AiPanel, type AiSelection, type AiTab } from './AiPanel.js';
 import { AI_BLOCK_LABEL, AiProviders, RewriteSession } from './ai-session.js';
-import { ImageGenSession, pendingCandidates } from './ai-images.js';
+import { ImageGenSession } from './ai-images.js';
 import { chooseModel, useCostConfirm } from './AiImageTab.js';
 import { InlineAi } from './InlineAi.js';
 import { SelectionToolbar, type ToolbarAction } from './SelectionToolbar.js';
@@ -415,7 +415,6 @@ function SessionEditor({
     useCallback((cb: () => void) => ai?.images.subscribe(cb) ?? (() => undefined), [ai]),
     () => ai?.images.snapshot ?? null,
   );
-  const unkeptImages = imageState === null ? 0 : pendingCandidates(imageState);
   const imagesBusy = imageState?.jobs.some((j) => j.phase === 'generating') === true;
   const [selectionRange, setSelectionRange] = useState<MarkdownRange | null>(null);
   useEffect(() => {
@@ -640,10 +639,11 @@ function SessionEditor({
   );
   useEffect(() => {
     onTabStatus?.({
-      aiCandidate: rewriteState?.candidate != null || unkeptImages > 0,
+      // AI images are in 素材庫 as soon as they are made (QC-139): only a text candidate is unkept.
+      aiCandidate: rewriteState?.candidate != null,
       aiBusy: rewriteState?.phase === 'loading' || imagesBusy,
     });
-  }, [rewriteState, unkeptImages, imagesBusy, onTabStatus]);
+  }, [rewriteState, imagesBusy, onTabStatus]);
 
   /** Kept up to date while the tab is in front, read when it goes to the background or unloads. */
   const where = useRef<{
@@ -918,7 +918,7 @@ function SessionEditor({
                 else void session.save();
               }}
             />
-            {(unkeptImages > 0 || rewriteState?.candidate != null) && (
+            {rewriteState?.candidate != null && (
               <span className="chip chip--warn editor__unkept">{t('ai.unkept')}</span>
             )}
           </span>

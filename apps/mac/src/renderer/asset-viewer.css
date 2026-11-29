@@ -363,6 +363,21 @@
 .aview__name-row .input {
   flex: 1;
 }
+/* QC-139: AI 生成資訊; the prompt keeps its line breaks and wraps long words. */
+.aview__ai .field-block__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.aview__prompt {
+  margin: 0;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  color: var(--qc-ink2);
+}
 .aview__area {
   height: 64px;
   padding: 8px 10px;

@@ -225,7 +225,8 @@ test('動效錄影：配圖等待與淡入、擴寫讓位與縮寫收回（正�
   await page.getByRole('dialog').getByRole('button', { name: '仍要生成' }).click();
   await expect(page.locator('.imgslot img')).toBeVisible();
   await page.waitForTimeout(900); // pacing for the recording
-  await page.locator('.imgslot-wrap').getByRole('button', { name: '捨棄' }).click();
+  // QC-139: the image is in 素材庫 already; 移到回收站 takes it off the text.
+  await page.locator('.imgslot-wrap').getByRole('button', { name: '移到回收站' }).click();
   await expect(page.locator('.imgslot')).toHaveCount(0);
 
   upstream.script('anthropic', { ...ok('anthropic', EXPANDED), delayMs: 800 });

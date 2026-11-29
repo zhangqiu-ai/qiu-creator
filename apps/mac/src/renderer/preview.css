@@ -572,6 +572,37 @@
   margin: 0 16px;
   align-self: flex-start;
 }
+/* QC-139: a finished run's images are in 素材庫; covers made before, filtered by platform and ratio. */
+.pv-sheet__saved {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 16px;
+  color: #2e7d4f;
+  font-size: 12.5px;
+}
+.pv-sheet__past {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid #eee;
+  margin-top: 6px;
+}
+.pv-sheet__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 16px 4px;
+}
+.pv-sheet__past .pv-sheet__grid li {
+  list-style: none;
+}
+.pv-sheet__cell[data-current] {
+  box-shadow: 0 0 0 2px #9aa9e6;
+}
+.pv-sheet__cell[data-current][aria-pressed='true'],
+.pv-sheet__cell[aria-pressed='true'] {
+  box-shadow: 0 0 0 3px #2f4fcf;
+}
 .pv-sheet__prompt {
   margin: 0 16px;
   width: calc(100% - 32px);
