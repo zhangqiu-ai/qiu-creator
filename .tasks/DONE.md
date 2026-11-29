@@ -1,3 +1,11 @@
+## QC-141: App 頂欄重新設計並加入前進／後退
+
+**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** M3, prototype, frontend
+
+**Completed:** 2026-11-29（83e124d，merge aeca605）
+
+依 PT-20261129-004（使用者照推薦核准）。`hiddenInset`、紅綠燈 (16,16)，拿掉獨立標題列與側欄品牌列；側欄收合、‹、› 固定在 x=84（全螢幕 x=12）；側欄頂部、作品分頁列、右側邊欄分頁列與各頁頁首統一 44px 頂列，空白處可拖曳、分頁仍可拖曳排序；服務狀態移到側欄底部；移除作品頁標題左邊的 ‹ 返回。前進／後退：每視窗一條歷史（最多 50 筆、不寫磁碟）、⌘[ ⌘]（capture 階段，Lexical 與原始碼模式有效）、滑鼠側鍵、選單列「前往」、右鍵或長按歷史清單（10 筆）；記頁面、作品、素材檢視，不記篩選排序搜尋與右側邊欄；已關閉分頁放回原位、回收站作品說明頁、永久刪除略過、捲動位置恢復。新增 z-index `chrome: 13`。刪除 `sidebar-logo-toggle.spec.ts`（QC-063 行為已被取代，檢查移到 `window-chrome.spec.ts`）。子會話：test 1679／0；e2e 一般 111 passed／10 skipped／0 failed，動效 112／9／0。合併後 typecheck、lint、apps/mac 630／0，prompts-page／window-chrome／selection-toolbar／asset-search／image-copy e2e 18／18。NOT_VERIFIED：紅綠燈實際外觀、雙擊頂列空白放大／縮到 Dock（交給 macOS 原生拖曳區，需使用者試）、實體滑鼠側鍵、非作品庫頁的捲動恢復、三語版面截圖。證據 `docs/evidence/qc141-titlebar-fe.md`、`qc141-shots/`。
+
 ## QC-144: Prompt 頁編輯內容較多時被遮擋且無法捲動；兩個框合併為一個
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend

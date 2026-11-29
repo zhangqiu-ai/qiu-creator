@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-29 · QC-141 合併
+
+- 合併 QC-141 頂欄融合與前進／後退，QC-141 完成。合併後 typecheck、lint、apps/mac 630／0，相關 e2e 18／18。
+
 ## 2026-11-29 · QC-144 合併
 
 - 合併 QC-144 Prompt 頁捲動與單一內容框，QC-144 完成；完整版本歷史記為 QC-148。合併後 typecheck、lint、apps/mac 617／0。
