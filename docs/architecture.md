@@ -451,7 +451,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 - **下載**（`src/assets/semantic/model-store.ts`）：
   - 只有使用者在 App 裡按下才開始，主權杖限定。
   - 檔案存在 `<home>/models/<id>/`。下載中寫 `<檔名>.part`，暫停或重開機後用 HTTP Range 續傳；伺服器不支援 Range 時從頭下載。
-  - 位元組超過清單上的大小就中止。每個檔都驗 sha256，不符就刪掉並回 `checksum_mismatch`。全部通過後寫入 `ready.json`。
+  - 位元組超過清單上的大小就中止。每個檔都驗 sha256，全部驗完才回報：不符的檔案全部刪掉，在 `checksum_mismatch` 的訊息裡列出檔名，下次下載會從頭重抓（QC-143 修正：原本只刪第一個，要按好幾次才會成功）。已驗證的檔案只在大小仍正確時才沿用，否則重抓。全部通過後寫入 `ready.json`。
   - 狀態有 `not_downloaded`、`downloading`、`paused`、`verifying`、`ready`、`failed`。事件 `semantic_model.changed` 在狀態改變時發出；`semantic_model.progress` 在下載中每秒最多發一次。
   - 刪除會移除整個資料夾和所有向量，所有素材重新排隊，等下一個模型。
   - 下載是語意搜尋唯一會連網的時候；搜尋和建索引都在本機。

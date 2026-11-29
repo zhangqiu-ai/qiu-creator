@@ -1,5 +1,12 @@
 # Backlog
 
+## QC-149: 素材搜尋設定補「圖中文字辨識」開關
+
+**Priority:** P4 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend
+
+PT-20261129-005「設定 › 素材搜尋」畫了「圖中文字辨識 開／關」，QC-142／143 都沒做（後端沒有對應設定）。需要時：後端加設定（關閉時不排 OCR、保留既有結果或可清除），前端在設定頁加開關並說明影響。另：原型的「只在接電源時全速」開關改為固定行為說明（QC-143 前端，總監同意）。
+
+
 ## QC-148: Prompt 完整版本歷史（含手動修改）
 
 **Priority:** P3 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend

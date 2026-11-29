@@ -217,21 +217,29 @@ export class SemanticModelStore {
   private async fetchAll(signal: AbortSignal): Promise<void> {
     fs.mkdirSync(this.dir, { recursive: true });
     for (const file of this.manifest.files) {
-      if (fs.existsSync(this.final(file.name))) continue;
+      // A verified file is kept only while it still has its full size; otherwise fetch it again.
+      if (fs.existsSync(this.final(file.name))) {
+        if (fileSize(this.final(file.name)) === file.bytes) continue;
+        fs.rmSync(this.final(file.name), { force: true });
+      }
       await this.fetchFile(file, signal);
     }
     this.setState('verifying');
+    // Check every file before reporting, and remove each one that does not match, so the
+    // next download fetches them all again instead of trusting a complete but wrong part.
+    const bad: string[] = [];
     for (const file of this.manifest.files) {
       const part = this.part(file.name);
       if (!fs.existsSync(part)) continue;
-      const sha = await sha256Of(part);
-      if (sha !== file.sha256) {
+      if ((await sha256Of(part)) !== file.sha256) {
         fs.rmSync(part, { force: true });
-        throw new ChecksumError(
-          `${file.name}: sha256 does not match; it was removed, download again`,
-        );
+        bad.push(file.name);
+        continue;
       }
       fs.renameSync(part, this.final(file.name));
+    }
+    if (bad.length > 0) {
+      throw new ChecksumError(`sha256 does not match: ${bad.join(', ')}; removed, download again`);
     }
     fs.writeFileSync(
       path.join(this.dir, 'ready.json'),
