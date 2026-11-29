@@ -8206,8 +8206,12 @@ mark.hit {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.lightbox__copy,
 .lightbox__close {
   margin-left: auto;
+}
+.lightbox__copy + .lightbox__close {
+  margin-left: 0;
 }
 .lightbox__stage {
   position: relative;

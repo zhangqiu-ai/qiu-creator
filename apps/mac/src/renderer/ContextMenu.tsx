@@ -13,6 +13,8 @@ import {
 } from '@ui-sdk/react/menu';
 import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Icon } from './Icon.js';
+import { t } from './i18n.js';
+import { copyImage, imageFor } from './image-copy.js';
 import { useExitFade } from './motion.js';
 import { focusFirstItemSoon, mixedCheckbox } from './ui-sdk-fixes.js';
 
@@ -41,6 +43,8 @@ export type MenuEntry =
 export interface MenuAnchor {
   x: number;
   y: number;
+  /** The picture under the pointer or in the focused element: the menu offers to copy it. */
+  image?: HTMLImageElement;
 }
 
 /** Where a right-click (or the keyboard's menu key, which has no pointer) opens the menu. */
@@ -48,10 +52,41 @@ export function anchorOf(e: {
   clientX: number;
   clientY: number;
   currentTarget: Element;
+  target?: EventTarget;
 }): MenuAnchor {
-  if (e.clientX !== 0 || e.clientY !== 0) return { x: e.clientX, y: e.clientY };
+  const pointer = e.clientX !== 0 || e.clientY !== 0;
   const r = e.currentTarget.getBoundingClientRect();
-  return { x: r.left + 12, y: r.top + Math.min(r.height, 32) };
+  const at = pointer
+    ? { x: e.clientX, y: e.clientY }
+    : { x: r.left + 12, y: r.top + Math.min(r.height, 32) };
+  const image = pointer
+    ? imageFor(e.target ?? e.currentTarget, at)
+    : imageFor(e.currentTarget, null);
+  return image === null ? at : { ...at, image };
+}
+
+/** The menu with 複製圖片 for its picture (QC-145), kept above any destructive entries. */
+function withCopyImage(
+  items: readonly MenuEntry[],
+  image: HTMLImageElement | undefined,
+): readonly MenuEntry[] {
+  if (image === undefined) return items;
+  const copy: MenuEntry = {
+    kind: 'item',
+    id: 'copy-image',
+    label: t('assets.copyImage'),
+    hint: '⌘C',
+    onSelect: () => {
+      void copyImage(image);
+    },
+  };
+  if (items.length === 0) return [copy];
+  const tail = items.findLastIndex((entry) => entry.kind === 'sep');
+  const destructive =
+    tail >= 0 &&
+    items.slice(tail + 1).every((entry) => entry.kind === 'item' && entry.danger === true);
+  const at = destructive ? tail : items.length;
+  return [...items.slice(0, at), { kind: 'sep', id: 'copy-image-sep' }, copy, ...items.slice(at)];
 }
 
 /** What a menu was opened from: the focused control (a button), else what lies under its anchor. */
@@ -175,7 +210,8 @@ export function ContextMenu({
       open
       modal={false}
       delay={SUB_OPEN_MS}
-      container={document.body}
+      // Inside the dialog the picture is in, so that a modal one neither blocks nor closes it.
+      container={anchor.image?.closest<HTMLElement>('[aria-modal="true"]') ?? document.body}
       onOpenChange={(open, details) => {
         if (!open) close(RESTORES_FOCUS.has(details.reason));
       }}
@@ -194,7 +230,7 @@ export function ContextMenu({
           e.preventDefault();
         }}
       >
-        <Entries items={items} onPick={pick} />
+        <Entries items={withCopyImage(items, anchor.image)} onPick={pick} />
       </MenuContent>
     </Menu>
   );
