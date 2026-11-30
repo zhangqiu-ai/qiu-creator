@@ -1,3 +1,15 @@
+## QC-151: 「全文」指令的結果另外顯示、可複製，不改寫正文
+
+**Priority:** P3 | **Assignee:** qc-frontend | **Tags:** M3, frontend | **Completed:** 2026-11-29
+
+全文指令結果放在 AI 面板「全文結果」，可複製（Markdown）、重新生成、移除，不寫入正文、不產生版本；選取範圍改寫照舊直接寫入。沿用 `POST /ai/rewrite` 只排候選、不呼叫 accept，不需後端路由、MCP 不變。e2e 不碰真實剪貼簿（文字複製走 `qcE2e.clipboard`）。順修 QC-143 找相似快速 ⌘[ 後「前進」消失（76e2e1b）。參考庫 5fcdcda（kubai-ai-writing-panel 等）。驗證見 QC-150 前端合併組合。證據 `docs/evidence/qc151-fulltext-results.md`、`qc151-shots/`。
+
+## QC-150: 語意模型下載來源：鏡像優先、官方來源備援、跟隨系統代理
+
+**Priority:** P2 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend | **Completed:** 2026-11-29
+
+後端（已於稍早合併）：hf-mirror.com 優先、huggingface.co 備援，允許主機與逐跳重定向，跟隨 HTTPS_PROXY／scutil 系統代理（PAC、SOCKS 標 unsupported 直連），狀態 API 加 `sources`／`network`；實網實測通過（`qc150-real-download.md`）。前端：同意框與「設定 › 素材搜尋」顯示來源、連線方式、下載中來源，兩個來源都失敗時逐一說明原因並保留重新下載。QC-150 前端＋QC-151 組合（跟上 QC-154 後的 main）：test 1730／0；e2e 一般 125 passed／10 skipped／0 failed，動效 126／9／0（負載約 9–14）。合併後 typecheck、lint、e2e tsc、apps/mac 648／0、i18n 30／0。NOT_VERIFIED：PAC／SOCKS 實機、真實網路下的介面。證據 `docs/evidence/qc150-sources-fe.md`、`qc150-151-combo.md`、`qc150-shots/`。
+
 ## QC-154: 公眾號排版主題選單鍵盤套用偶發失敗
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend | **Completed:** 2026-11-29

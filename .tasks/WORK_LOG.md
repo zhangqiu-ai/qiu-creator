@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-29 · QC-150、QC-151 合併
+
+- 合併 QC-150 前端與 QC-151（組合分支驗證），兩者完成。合併後 typecheck、lint、e2e tsc、apps/mac 648／0。派 qc-release 發版。
+
 ## 2026-11-29 · QC-154 合併
 
 - 合併 QC-154 選單打開時吞掉第一個方向鍵（四個選單），QC-154 完成。合併後 typecheck、lint、e2e tsc、apps/mac 638／0。使用者要求 QC-150 前端、QC-151 合併後一起發版。
