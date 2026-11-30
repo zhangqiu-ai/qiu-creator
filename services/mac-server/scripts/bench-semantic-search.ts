@@ -43,7 +43,8 @@ const file = Buffer.from('fake');
 const manifest: SemanticModelManifest = {
   id: 'bench-fake-768',
   name: 'bench',
-  baseUrl: 'https://example.invalid',
+  sources: [{ id: 'official', name: 'bench', baseUrl: 'https://example.invalid' }],
+  allowedHosts: ['example.invalid'],
   license: 'MIT',
   licenseUrl: 'https://example.invalid',
   dim: DIM,

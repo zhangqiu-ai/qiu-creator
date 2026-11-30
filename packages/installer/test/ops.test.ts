@@ -39,6 +39,7 @@ function makeBuild(name: string, version: string, opts: { broken?: boolean } = {
   fs.writeFileSync(path.join(dir, 'bin', 'node'), '#!/bin/sh');
   fs.writeFileSync(path.join(dir, 'bin', 'creatorhub'), `#!/bin/sh\n# cli ${version}\n`);
   fs.writeFileSync(path.join(dir, 'creatorhub.mjs'), `// cli ${version}`);
+  fs.writeFileSync(path.join(dir, 'bin', 'qc-ocr'), '#!/bin/sh');
   fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
   fs.writeFileSync(
     path.join(dir, 'build-info.json'),
@@ -199,6 +200,8 @@ describe('install', () => {
     const plist = read(p.plist);
     expect(plist).toContain(`${home}/Library/Application Support/qiu-creator/server/bin/node`);
     expect(plist).not.toMatch(/__[A-Z_]+__/);
+    // QC-152: the service only opens ~/CreatorHub when launchd started it.
+    expect(plist).toMatch(/<key>CREATORHUB_LAUNCHED_BY<\/key>\s*<string>launchd<\/string>/);
     expect(f.calls).toContain(`bootstrap gui/501 ${p.plist}`);
     expect(f.state.loaded).toBe(true);
   });
@@ -228,6 +231,14 @@ describe('install', () => {
     fs.rmSync(path.join(dir, 'bin', 'creatorhub'));
     const o = options({ serverBuild: dir, appBundle: makeApp('a1', 'app1') });
     await expect(install(o, fake(o).deps)).rejects.toThrow(/creatorhub\.mjs, bin\/creatorhub/);
+    expect(fs.existsSync(computePaths(home, apps).server)).toBe(false);
+  });
+
+  it('rejects a build without the text recognition helper (QC-142)', async () => {
+    const dir = makeBuild('b1', '1.0.0');
+    fs.rmSync(path.join(dir, 'bin', 'qc-ocr'));
+    const o = options({ serverBuild: dir, appBundle: makeApp('a1', 'app1') });
+    await expect(install(o, fake(o).deps)).rejects.toThrow(/bin\/qc-ocr/);
     expect(fs.existsSync(computePaths(home, apps).server)).toBe(false);
   });
 
@@ -320,6 +331,28 @@ describe('upgrade', () => {
     expect(fs.existsSync(p.serverNext)).toBe(false);
     expect(fs.existsSync(p.appNext)).toBe(false);
     expect(f.state.loaded).toBe(true);
+  });
+
+  it('writes the new plist before it swaps the builds (QC-152)', async () => {
+    const { f } = await installed();
+    const p = computePaths(home, apps);
+    // An install from before QC-152: its plist has no CREATORHUB_LAUNCHED_BY.
+    fs.writeFileSync(
+      p.plist,
+      read(p.plist).replace(/\s*<key>CREATORHUB_LAUNCHED_BY[\s\S]*?<\/string>/, ''),
+    );
+    expect(read(p.plist)).not.toContain('CREATORHUB_LAUNCHED_BY');
+    // The swap stops after the service was swapped (as a crash would): the app's .prev
+    // folder cannot be created.
+    fs.writeFileSync(p.appPrevDir, 'not a folder');
+    const next = options({
+      serverBuild: makeBuild('b2', '2.0.0'),
+      appBundle: makeApp('a2', 'app2'),
+    });
+    await expect(upgrade(next, f.deps)).rejects.toThrow();
+    // The new build is in place, and launchd would start it with the new plist.
+    expect(read(path.join(p.server, 'build-info.json'))).toContain('2.0.0');
+    expect(read(p.plist)).toContain('CREATORHUB_LAUNCHED_BY');
   });
 
   it('aborts without any change when the backup fails', async () => {

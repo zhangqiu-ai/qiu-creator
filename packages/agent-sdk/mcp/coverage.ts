@@ -74,6 +74,7 @@ export const MCP_EXCLUDED: Readonly<Record<string, string>> = {
   'POST /api/v1/assets/:id/ocr':
     'owner only: 重新辨識 is a button in the app; asset_get returns the text agents need',
   // QC-143: the semantic model is the user's to download and delete (about 413 MB, from the network).
+  // QC-150: the status now says which source and proxy the download uses; still the app's consent sheet only.
   'GET /api/v1/assets/semantic-model':
     'assets_search and asset_find_similar return status unavailable when there is no model',
   'POST /api/v1/assets/semantic-model/download':

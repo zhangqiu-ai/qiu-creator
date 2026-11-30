@@ -447,7 +447,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
   - 一個模型同時處理中文和英文，圖片編碼器和文字編碼器分開。
   - 三個檔共 412,538,967 bytes。版本固定在 `d1114256…`，每個檔的 sha256 寫在 `src/assets/semantic/model-manifest.ts`。
   - 選型理由與比較見 [dependencies.md](dependencies.md) 的「語意搜尋模型（QC-143）」。
-  - 下載來源預設是 Hugging Face。`CREATORHUB_SEMANTIC_MODEL_URL` 可以改指向放有相同檔案的鏡像，sha256 仍要相符；來源只接受 https，本機回環位址除外（測試用）。
+  - **下載來源（QC-150，使用者 2026-11-29 決定）：** 先從 `hf-mirror.com`，失敗時改 `huggingface.co`，兩邊路徑和 revision 相同，sha256 清單也同一份。來源寫死在清單裡，請求和設定都不能指定網址（原本的 `CREATORHUB_SEMANTIC_MODEL_URL` 已移除）。
 - **下載**（`src/assets/semantic/model-store.ts`）：
   - 只有使用者在 App 裡按下才開始，主權杖限定。
   - 檔案存在 `<home>/models/<id>/`。下載中寫 `<檔名>.part`，暫停或重開機後用 HTTP Range 續傳；伺服器不支援 Range 時從頭下載。
@@ -456,7 +456,26 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
   - 刪除會移除整個資料夾和所有向量，所有素材重新排隊，等下一個模型。
   - 下載是語意搜尋唯一會連網的時候；搜尋和建索引都在本機。
   - **自動重試：** 連線中斷（實測時很常見）時，分別等 2、10、30 秒後從 `.part` 續傳；sha256 不符，或使用者按了暫停，就不重試。
-  - **網路（實測發現，待決定）：** 這台機器直連 Hugging Face 會被重設，要經過代理才下載得到。launchd 服務沒有讀代理設定，中國大陸的使用者也可能連不到 HF。目前可以用 `CREATORHUB_SEMANTIC_MODEL_URL` 改指鏡像；要不要讓服務讀系統代理（例如 `NODE_USE_ENV_PROXY`，或在 App 裡設定代理），由總監決定。
+  - **換來源（QC-150）：** 每個檔先問目前的來源。遇到下列情況，就把這個檔記一筆失敗，改用下一個來源，之後的檔也留在新來源：
+    - 連不上（`unreachable`）；
+    - 30 秒沒有回應，或下載中 60 秒沒有資料（`timeout`）；
+    - 不是 200／206（`http_status`）；
+    - 回的是網頁（`bad_content_type`，例如被攔截的登入頁）；
+    - `Content-Length`／`Content-Range` 與清單不符，或資料超過清單大小（`size_mismatch`，這時丟掉 `.part`）；
+    - 中途斷線（`interrupted`，保留 `.part`，下一個來源用 Range 接著下載）。
+    - 下載完整但 sha256 不符（`checksum_mismatch`）：刪掉，從下一個來源從頭重抓；最後一個來源也不符，就照原本的 `checksum_mismatch` 結束。
+    - 兩個來源都失敗：這一輪失敗，照「自動重試」的間隔再從鏡像開始；重試用完，回 `download_failed`，訊息列出每個來源最後的回答。
+  - **允許的主機：** `hf-mirror.com`、`*.hf-mirror.com`、`huggingface.co`、`*.huggingface.co`、`*.hf.co`，只接受 https。
+    - 重定向不讓 fetch 自動跟，而是逐跳檢查，最多 5 跳；跳到清單外的主機就記 `redirect_rejected`，改用下一個來源。網址帶帳密也一律拒絕。
+    - 理由：HF 的 `resolve/` 對大檔會轉到自家的儲存主機，目前是 `cas-bridge.xethub.hf.co`，以前是 `cdn-lfs.hf.co`、`cdn-lfs-us-1.hf.co`、`cdn-lfs.huggingface.co`，都在 HF 自己的網域下。鏡像用自己的網域，或轉到同一批 HF 主機。
+    - 鏡像實際會轉到哪些主機沒有實測（NOT_VERIFIED，避免未經同意連網）；轉到清單外的話只會退回官方來源，不會放行。
+  - **代理（`model-network.ts`）：**
+    - 設了 `HTTPS_PROXY`（或 `https_proxy`）就用它，並遵守 `NO_PROXY`；
+    - 否則讀 `scutil --proxy` 的 HTTPS 代理（每 5 秒最多讀一次，換網路不用重開），遵守例外清單和「不代理簡單主機名」；
+    - 本機回環位址一律直連。
+    - 用 undici 的 `ProxyAgent` 走 CONNECT。PAC 和只有 SOCKS 的設定無法跟隨：直連，狀態標 `unsupported`。
+    - 不存帳密、不寫死位址。錯誤訊息會先把代理的位址和帳密換成 `<proxy>`；狀態只說用不用代理、設定從哪來。
+  - **狀態 API：** `model.sources` 依序列出來源（`source_url` 仍是第一個來源）。`network` 包含三項：`proxy.mode`（`direct`／`system`／`environment`）與 `proxy.unsupported`；`source`（目前或最後使用的來源）；`attempts`（這次下載中每次失敗的來源、檔名、代碼、訊息，最多 10 筆）。讀狀態和開始下載前都會重讀代理設定。MCP 照舊排除這些路由，見 coverage.ts。
 - **推論**（`onnx-embedder.ts`）：用 onnxruntime-node，只跑 CPU。
   - 圖片：依 EXIF 轉正，縮放成 256×256，像素換算到 [-1, 1]，排成 CHW。
   - 文字：先用 `foldForSearch` 摺疊（NFKC、小寫、繁轉簡；模型的中文訓練資料以簡體為主），再用模型自帶的 `tokenizer.json`（`@huggingface/tokenizers`，純 JS）編碼，補齊到 64 個 token。
@@ -1912,7 +1931,8 @@ Claude Desktop（`~/Library/Application Support/Claude/claude_desktop_config.jso
 
 | 環境變數 | 預設 | 說明 |
 | --- | --- | --- |
-| `CREATORHUB_HOME` | `~/CreatorHub` | 資料根目錄。`pnpm dev` 沒設定就拒絕啟動 |
+| `CREATORHUB_HOME` | （必填） | 資料根目錄。服務（`main.ts`／`server.mjs`）沒設定就拒絕啟動（QC-152，結束碼 2）。若指到真實的 `~/CreatorHub`，比對前會先解開符號連結、不分大小寫，並同時比對 `$HOME` 與帳號的家目錄；這種情況還要 `CREATORHUB_LAUNCHED_BY=launchd`。`src/start-guard.ts` |
+| `CREATORHUB_LAUNCHED_BY` | — | `launchd`：由 launchd 範本設定，只有這時才能開真實的 `~/CreatorHub`。App 不會自己啟動服務，所以沒有對應的 App 標記 |
 | `CREATORHUB_HOST` | `127.0.0.1` | 監聽位址 |
 | `CREATORHUB_PORT` | `7420` | 監聽埠；測試用 `0` |
 | `CREATORHUB_TOKEN` | （自動產生） | 至少 16 字元；未設定時使用 `data/api-token` |

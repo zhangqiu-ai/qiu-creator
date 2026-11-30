@@ -20,7 +20,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatNumber, t } from '../i18n.js';
 import { Icon } from '../Icon.js';
 import type { WechatArticle } from './wechat-article.js';
-import { ownName } from '../ui-sdk-fixes.js';
+import { ownName, startOnChecked } from '../ui-sdk-fixes.js';
 import { useDraftSend, type DraftOptions } from '../draft/useDraftSend.js';
 import { embedImages, introSeen, setEmbedImages, setIntroSeen } from './wechat-theme-store.js';
 import './wechat-layout.css';
@@ -75,17 +75,6 @@ function Swatch({ theme }: { theme: WechatThemeId }) {
 
 function ThemeMenu({ article }: { article: WechatArticle }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  // Opens on the theme in use.
-  useEffect(() => {
-    if (!open) return;
-    const id = requestAnimationFrame(() => {
-      ref.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
-    });
-    return () => {
-      cancelAnimationFrame(id);
-    };
-  }, [open]);
   const name = t(NAME[article.theme]);
   return (
     <Menu open={open} modal={false} onOpenChange={setOpen}>
@@ -96,7 +85,8 @@ function ThemeMenu({ article }: { article: WechatArticle }) {
       </MenuTrigger>
       {open && (
         <MenuContent
-          ref={ref}
+          // Opens on the theme in use.
+          ref={startOnChecked}
           className="wx-tmenu"
           aria-label={t('wechatLayout.theme')}
           side="bottom"

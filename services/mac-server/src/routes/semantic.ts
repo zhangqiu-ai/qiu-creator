@@ -42,12 +42,17 @@ export function registerSemanticRoutes(
   app.get(
     '/api/v1/assets/semantic-model',
     { schema: { response: { 200: SemanticModelStatusSchema, ...errorResponses } } },
-    () => model.status(),
+    async () => {
+      // The consent sheet says whether the download will go through a proxy.
+      await model.refreshNetwork();
+      return model.status();
+    },
   );
   app.post(
     '/api/v1/assets/semantic-model/download',
     { schema: { response: { 202: SemanticModelStatusSchema, ...errorResponses } } },
-    (_req, reply) => {
+    async (_req, reply) => {
+      await model.refreshNetwork();
       reply.code(202);
       return model.download();
     },

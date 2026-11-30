@@ -16,16 +16,29 @@ export interface Embedder {
 /** Builds an embedder from a downloaded, verified model folder. */
 export type EmbedderFactory = (dir: string, manifest: SemanticModelManifest) => Promise<Embedder>;
 
+/** One place the files can be fetched from (QC-150). */
+export interface SemanticModelSource {
+  id: 'mirror' | 'official';
+  name: string;
+  /** Files are fetched from `${baseUrl}/${file.name}`. */
+  baseUrl: string;
+}
+
 /**
  * A model the service can download (QC-143). The defaults are in
- * `model-manifest.ts`; `CREATORHUB_SEMANTIC_MODEL_URL` points the download
- * at a mirror with the same files.
+ * `model-manifest.ts`; nothing from a request or a setting changes where it
+ * comes from (QC-150).
  */
 export interface SemanticModelManifest {
   id: string;
   name: string;
-  /** Files are fetched from `${baseUrl}/${file.name}`. */
-  baseUrl: string;
+  /** Tried in order: the next one when a source fails (QC-150). Same files, same sha256. */
+  sources: SemanticModelSource[];
+  /**
+   * Every request and every redirect must stay on these hosts (exact, or
+   * `*.example.com` for subdomains).
+   */
+  allowedHosts: string[];
   license: string;
   licenseUrl: string;
   dim: number;

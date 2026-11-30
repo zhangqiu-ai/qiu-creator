@@ -10,16 +10,40 @@ import { createOnnxSiglipEmbedder, ONNX_RUNTIME } from './onnx-embedder.js';
  * model, with separate image and text encoders. See docs/dependencies.md
  * 「語意搜尋模型（QC-143）」 for the comparison with Chinese-CLIP.
  *
- * `CREATORHUB_SEMANTIC_MODEL_URL` replaces the source with a mirror holding
- * the same files at the same paths (the sha256 still has to match).
+ * Sources (QC-150, decided 2026-11-29): hf-mirror.com first (Hugging Face is
+ * often unreachable from mainland China), huggingface.co when the mirror
+ * fails, the same path and revision on both. The sha256 list is the same
+ * whichever source a file came from. Nothing else can be set.
  */
 const REVISION = 'd1114256522a37ffa257a0a58017348ab0058db2';
-const SOURCE = `https://huggingface.co/onnx-community/siglip2-base-patch16-256-ONNX/resolve/${REVISION}`;
+const REPO_PATH = `onnx-community/siglip2-base-patch16-256-ONNX/resolve/${REVISION}`;
+
+/**
+ * Hosts a request or redirect may reach. Hugging Face answers `resolve/` for
+ * large (LFS / Xet) files with a redirect to its storage hosts: today
+ * `cas-bridge.xethub.hf.co`, before that `cdn-lfs.hf.co`,
+ * `cdn-lfs-us-1.hf.co`, `cdn-lfs.huggingface.co` — all under domains Hugging
+ * Face owns, hence `*.hf.co` and `*.huggingface.co`. The mirror serves from
+ * its own domain (`*.hf-mirror.com` covers a storage subdomain) or redirects
+ * to the same Hugging Face hosts. Any other host stops that source (the next
+ * one is tried) and is named in the error.
+ */
+export const SEMANTIC_MODEL_HOSTS = [
+  'hf-mirror.com',
+  '*.hf-mirror.com',
+  'huggingface.co',
+  '*.huggingface.co',
+  '*.hf.co',
+];
 
 export const SIGLIP2_MANIFEST: SemanticModelManifest = {
   id: 'siglip2-base-patch16-256-int8',
   name: 'SigLIP 2 B/16-256 (int8)',
-  baseUrl: SOURCE,
+  sources: [
+    { id: 'mirror', name: 'hf-mirror.com', baseUrl: `https://hf-mirror.com/${REPO_PATH}` },
+    { id: 'official', name: 'Hugging Face', baseUrl: `https://huggingface.co/${REPO_PATH}` },
+  ],
+  allowedHosts: SEMANTIC_MODEL_HOSTS,
   license: 'Apache-2.0',
   licenseUrl: 'https://huggingface.co/google/siglip2-base-patch16-256',
   // Measured 2026-11-29 (docs/evidence/qc143-real-model-eval.md).
@@ -49,13 +73,8 @@ export const SIGLIP2_MANIFEST: SemanticModelManifest = {
   textMargin: 0.04,
 };
 
-export function defaultSemanticManifest(
-  env: NodeJS.ProcessEnv = process.env,
-): SemanticModelManifest {
-  const mirror = env['CREATORHUB_SEMANTIC_MODEL_URL'];
-  return mirror === undefined || mirror === ''
-    ? SIGLIP2_MANIFEST
-    : { ...SIGLIP2_MANIFEST, baseUrl: mirror.replace(/\/+$/, '') };
+export function defaultSemanticManifest(): SemanticModelManifest {
+  return SIGLIP2_MANIFEST;
 }
 
 /**

@@ -12,6 +12,8 @@ QC-126、QC-133 發現：`image-post.spec.ts:217` 在動畫中途量 toast 位�
 
 **追加（2026-11-29，QC-145 發現）:** `work-media.test.ts`「refuses tampered…」以末兩字改 `AA` 當竄改，簽名本就以 `AA` 結尾時不變（約千分之一）；`publish-data.test.ts`「fills every field…」10 ms 輪詢時 `JobWatch.check()` 回傳舊查詢而偶發 `running`。
 
+**追加（2026-11-29，QC-153 發現）:** `wechat-layout.spec.ts`「公眾號排版：四套主題…」在「鍵盤 ↓ ↩ 套用」時主題選單沒收到按鍵，基底 331f820 重複 40 次失敗 3 次。
+
 ## QC-132: UI SDK 收尾（分頁列、卡片選取、release-age 例外）
 
 **Priority:** P3 | **Assignee:** qc-frontend | **Tags:** frontend

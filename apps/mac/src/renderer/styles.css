@@ -304,6 +304,8 @@ h1[data-quiet-focus]:focus-visible {
   /* The sidebar toggle, ‹ and ›: right of the traffic lights; at the left edge in full screen. */
   --qc-chrome-left: 84px;
   --qc-chrome-end: 174px;
+  /* Three 28 px buttons, 3 px apart. */
+  --qc-chrome-width: 90px;
 }
 :root[data-fullscreen] {
   --qc-chrome-left: 12px;
@@ -316,6 +318,16 @@ h1[data-quiet-focus]:focus-visible {
   left: var(--qc-chrome-left);
   display: flex;
   gap: 3px;
+  -webkit-app-region: no-drag;
+}
+/* Where the buttons are, cut out of the drag region after all that drags (QC-153). */
+.chrome-region {
+  position: fixed;
+  top: calc((var(--qc-toprow) - 28px) / 2);
+  left: var(--qc-chrome-left);
+  width: var(--qc-chrome-width);
+  height: 28px;
+  pointer-events: none;
   -webkit-app-region: no-drag;
 }
 .chrome__btn {
@@ -373,6 +385,19 @@ h1[data-quiet-focus]:focus-visible {
   -webkit-app-region: no-drag;
 }
 /*
+ * While something lies over the page (a dialog, the large preview, a menu or a
+ * popover), the top row stops dragging: the drag region ignores what is on top,
+ * so what covers the row could not be clicked (QC-153). Toasts, the copy
+ * feedback and tooltips cover nothing that is clicked there.
+ */
+:root:has(
+    [aria-modal='true'],
+    [popover]:popover-open:not(.toast-stack, [data-image-copy], [role='tooltip'])
+  )
+  :is(.sb__top, .tabs-area > .tabbar, .side__head, .page__header, .pr-page__head, .aview__bar) {
+  -webkit-app-region: no-drag;
+}
+/*
  * The sidebar collapsed to its icon rail (or a narrow window): the buttons stay
  * where they are, so the top row of the page starts right of them.
  */
@@ -380,6 +405,8 @@ h1[data-quiet-focus]:focus-visible {
   :is(
     .tabs-area > .tabbar,
     .shell__main > .page > .page__header,
+    /* 素材庫 holds its header beside the viewer (QC-153). */
+    .shell__main > .page > .page__main > .page__header,
     .shell__main > .page > .pr-page__head,
     .aview__bar
   ) {
@@ -8511,6 +8538,10 @@ mark.hit {
   color: var(--qc-ink);
   outline: none;
   animation: qc-fade-in var(--qc-dur-base) var(--qc-ease-out);
+}
+:root:not([data-fullscreen]) .lightbox__bar {
+  /* The preview covers the whole window: its name starts right of the traffic lights (QC-153). */
+  padding-left: var(--qc-chrome-left);
 }
 .lightbox__bar {
   display: flex;

@@ -1,4 +1,9 @@
-import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import {
+  execFileSync,
+  spawn,
+  spawnSync,
+  type ChildProcessWithoutNullStreams,
+} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -134,6 +139,20 @@ describe('standalone build artifact (QC-030)', () => {
         { cwd: installed, encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } },
       ).trim();
       expect(ortLoaded).toBe('function');
+
+      // QC-152: run without CREATORHUB_HOME (as an `import('./server.mjs')` check did on
+      // 2026-11-29), the artifact refuses and creates nothing. HOME is a temporary folder.
+      const bare = makeTempHome();
+      temps.push(bare);
+      const refused = spawnSync(path.join(installed, 'bin', 'node'), ['server.mjs'], {
+        cwd: installed,
+        env: { PATH: '/usr/bin:/bin', HOME: bare, CREATORHUB_PORT: '0' },
+        encoding: 'utf8',
+        timeout: 20_000,
+      });
+      expect(refused.status).toBe(2);
+      expect(refused.stderr).toContain('CREATORHUB_HOME is not set');
+      expect(fs.existsSync(path.join(bare, 'CreatorHub'))).toBe(false);
 
       const home = makeTempHome();
       temps.push(home);

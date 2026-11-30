@@ -11,6 +11,8 @@ import { test } from '../fixtures/desktop.js';
  * window. One history per window: pages, works, tabs and the asset viewer are
  * steps; filters, search, the right sidebar and dialogs are not. ⌘[ ⌘], the
  * 前往 menu, the mouse's side buttons, right-click or a long press for the list.
+ * QC-153: the buttons in the top row, and in anything lying over it, take the
+ * mouse; the history menu works the same with works open in tabs.
  * Set QC141_SHOTS=<dir> to also save screenshots for the acceptance record.
  */
 
@@ -492,5 +494,229 @@ test('前進／後退：已關閉的分頁放回原位、回收站的作品、�
     await page.keyboard.press('Meta+[');
     await expect(pageTitle(page)).toHaveText('全部作品');
     await expect.poll(() => scrollTop(page)).toBe(top);
+  });
+});
+
+/*
+ * QC-153: a synthetic event never meets the window's drag region, so the region
+ * is worked out here from the rules Electron and Chromium use. Blink lists the
+ * `app-region` boxes in layout tree order (pre-order, not z-index; the top
+ * layer's elements come after the page's), and Electron adds each drag box and
+ * cuts each no-drag box in that order, a later one winning
+ * (electron shell/browser/ui/drag_util.cc; blink local_frame_view.cc
+ * CollectDraggableRegions). pointer-events play no part.
+ */
+const DRAG_REGION = `(() => {
+  const marked = [];
+  const lifted = [];
+  for (const el of document.querySelectorAll('*')) {
+    const style = getComputedStyle(el);
+    const value = style.getPropertyValue('app-region') || style.getPropertyValue('-webkit-app-region');
+    if ((value !== 'drag' && value !== 'no-drag') || style.visibility !== 'visible') continue;
+    const list = el.closest(':popover-open, dialog:modal') ? lifted : marked;
+    for (const box of el.getClientRects()) list.push({ box, drag: value === 'drag' });
+  }
+  marked.push(...lifted);
+  const dragsAt = (x, y) => {
+    let drag = false;
+    for (const m of marked)
+      if (x >= m.box.left && x < m.box.right && y >= m.box.top && y < m.box.bottom) drag = m.drag;
+    return drag;
+  };
+  const CONTROLS = 'button, input, textarea, select, a[href], [role="tab"], [role="menuitem"], [role="radio"]';
+  const layer = document.querySelector('[aria-modal="true"], [role="menu"]');
+  const stuck = [];
+  let checked = 0;
+  for (const el of document.querySelectorAll(CONTROLS)) {
+    if (!el.checkVisibility({ visibilityProperty: true }) || el.closest('[inert]')) continue;
+    const r = el.getBoundingClientRect();
+    const x = r.left + r.width / 2;
+    const y = r.top + r.height / 2;
+    // Only what the person can really reach: not a control lying under something else.
+    const hit = document.elementFromPoint(x, y);
+    if (r.width === 0 || hit === null || !(el.contains(hit) || hit.contains(el))) continue;
+    if (y >= 44 && !(layer && layer.contains(el))) continue;
+    checked += 1;
+    if (dragsAt(x, y)) stuck.push((el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 40));
+  }
+  return { checked, stuck, probes: {
+    sidebarTop: dragsAt(200, 20),
+    pageTop: dragsAt(window.innerWidth / 2, 3),
+  } };
+})()`;
+
+interface Region {
+  checked: number;
+  /** Controls a click would not reach: the window would be dragged instead. */
+  stuck: string[];
+  probes: { sidebarTop: boolean; pageTop: boolean };
+}
+
+/** Every control in the top row (or an open layer) takes the mouse. */
+async function reachable(page: Page, atLeast: number): Promise<Region> {
+  let region: Region = { checked: 0, stuck: [], probes: { sidebarTop: false, pageTop: false } };
+  await expect
+    .poll(async () => {
+      region = await page.evaluate<Region>(DRAG_REGION);
+      return region.stuck;
+    })
+    .toEqual([]);
+  expect(region.checked).toBeGreaterThanOrEqual(atLeast);
+  return region;
+}
+
+test('拖曳區：頂欄與蓋在上面的對話框、大圖、選單裡的按鈕都點得到，空白處照樣拖視窗（QC-153）', async ({
+  desktop,
+}) => {
+  const { page, backend } = desktop;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await backend.client.works.create({
+    title: '一人寫作的周末流程',
+    markdown: '週五晚上翻一遍收藏。\n',
+  });
+  await backend.client.assets.upload({
+    data: await pngBytes(640, 480, '#5E4130'),
+    filename: 'desk.png',
+  });
+  await page.reload();
+  await expect(chrome(page)).toBeVisible();
+
+  await test.step('作品庫：側欄開關、後退、前進與頁首按鈕；空白處拖視窗', async () => {
+    const region = await reachable(page, 5);
+    expect(region.probes).toEqual({ sidebarTop: true, pageTop: true });
+  });
+
+  await test.step('編輯頁：分頁列與右側邊欄分頁', async () => {
+    await openFromLibrary(page, '一人寫作的周末流程');
+    await reachable(page, 6);
+  });
+
+  await test.step('側欄收成圖示列、窄視窗', async () => {
+    await chrome(page).getByRole('button', { name: /側欄/ }).click();
+    await reachable(page, 6);
+    await chrome(page).getByRole('button', { name: /側欄/ }).click();
+    await page.setViewportSize({ width: 860, height: 700 });
+    await reachable(page, 4);
+    await page.setViewportSize({ width: 1440, height: 900 });
+  });
+
+  await test.step('歷史選單打開時', async () => {
+    await backButton(page).click({ button: 'right' });
+    await expect(page.getByRole('menu')).toBeVisible();
+    await reachable(page, 1);
+    await page.keyboard.press('Escape');
+  });
+
+  await test.step('素材檢視器與蓋住整個視窗的大圖預覽', async () => {
+    await nav(page).getByRole('button', { name: '素材庫', exact: true }).click();
+    const tile = page.locator('button.atile', { hasText: 'desk.png' });
+    await tile.click();
+    await expect(page.getByRole('region', { name: /^素材檢視：/ })).toBeVisible();
+    await reachable(page, 6);
+    await page.keyboard.press('Escape');
+    await tile.focus();
+    await page.keyboard.press(' ');
+    const preview = page.getByRole('dialog', { name: /大圖預覽/ });
+    await expect(preview.getByRole('button', { name: '複製圖片' })).toBeVisible();
+    // Its bar lies over the page's own top row: close and copy must still be clicked.
+    const region = await reachable(page, 2);
+    expect(region.probes.pageTop).toBe(false);
+    await page.keyboard.press('Escape');
+    await expect(preview).toHaveCount(0);
+    // Closed: the top row drags again.
+    await expect
+      .poll(async () => (await page.evaluate<Region>(DRAG_REGION)).probes.pageTop)
+      .toBe(true);
+  });
+});
+
+test('前往選單的後退、前進：分頁開著、重開 App 之後也照歷史走（QC-153）', async ({ desktop }) => {
+  const { backend } = desktop;
+  for (const title of ['作品甲', '作品乙'])
+    await backend.client.works.create({ title, markdown: '內容\n' });
+  await desktop.page.reload();
+  await openFromLibrary(desktop.page, '作品甲');
+  await openFromLibrary(desktop.page, '作品乙');
+  // The tabs are written a moment after they change.
+  await expect
+    .poll(() =>
+      desktop.page.evaluate<number>(
+        'window.creatorhub.getTabs().then((t) => t?.items.length ?? 0)',
+      ),
+    )
+    .toBe(2);
+  const { page, app } = await desktop.relaunch();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(titleField(page)).toHaveValue('作品乙');
+  await expect(backButton(page)).toHaveAttribute('aria-disabled', 'true');
+
+  await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+  await nav(page).getByRole('button', { name: '素材庫', exact: true }).click();
+  await expect(pageTitle(page)).toHaveText('素材庫');
+  const go = async (id: 'tab-back' | 'tab-forward') => {
+    await expect.poll(() => menuEnabled(app, id)).toBe(true);
+    await clickMenu(app, id);
+  };
+  await go('tab-back');
+  await expect(pageTitle(page)).toHaveText('全部作品');
+  await expect(forwardButton(page)).not.toHaveAttribute('aria-disabled', 'true');
+  await go('tab-back');
+  await expect(titleField(page)).toHaveValue('作品乙');
+  await go('tab-forward');
+  await expect(pageTitle(page)).toHaveText('全部作品');
+  await go('tab-forward');
+  await expect(pageTitle(page)).toHaveText('素材庫');
+  await expect.poll(() => menuEnabled(app, 'tab-forward')).toBe(false);
+});
+
+test('頂列左邊的標題不被視窗按鈕蓋住：側欄收起的每一頁、大圖預覽（QC-153）', async ({
+  desktop,
+}) => {
+  const { page, app, backend } = desktop;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await backend.client.assets.upload({
+    data: await pngBytes(640, 480, '#5E4130'),
+    filename: 'desk.png',
+  });
+  await page.reload();
+  await chrome(page).getByRole('button', { name: /側欄/ }).click();
+  const buttonsEnd = async () => {
+    const b = await chrome(page).boundingBox();
+    if (b === null) throw new Error('no box');
+    return b.x + b.width;
+  };
+
+  await test.step('側欄收成圖示列：每一頁的標題都在按鈕右邊', async () => {
+    for (const name of [
+      '全部作品',
+      '未分類',
+      'Agent 提案',
+      '匯入任務',
+      'AI 工作台',
+      'Prompt',
+      '回收站',
+      '設定',
+      '素材庫',
+    ]) {
+      await nav(page)
+        .getByRole('button', { name: new RegExp(`^${name}`) })
+        .first()
+        .click();
+      await expect
+        .poll(async () => (await pageTitle(page).boundingBox())?.x ?? 0, { message: name })
+        .toBeGreaterThanOrEqual(await buttonsEnd());
+    }
+  });
+
+  await test.step('大圖預覽蓋住整個視窗：檔名在紅綠燈右邊；全螢幕時回到左緣', async () => {
+    await page.locator('button.atile', { hasText: 'desk.png' }).focus();
+    await page.keyboard.press(' ');
+    const preview = page.getByRole('dialog', { name: /大圖預覽/ });
+    const file = preview.locator('.lightbox__name');
+    await expect(file).toBeVisible();
+    await expect.poll(async () => (await file.boundingBox())?.x ?? 0).toBeGreaterThanOrEqual(84);
+    await sendFullscreen(app, true);
+    await expect.poll(async () => (await file.boundingBox())?.x ?? 0).toBeLessThan(40);
+    await sendFullscreen(app, false);
   });
 });

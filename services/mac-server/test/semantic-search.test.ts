@@ -12,11 +12,8 @@ import {
   type Embedder,
   type SemanticModelManifest,
 } from '../src/assets/semantic/embedder.js';
-import { allowedSource } from '../src/assets/semantic/model-store.js';
-import {
-  defaultSemanticManifest,
-  SIGLIP2_MANIFEST,
-} from '../src/assets/semantic/model-manifest.js';
+import { SIGLIP2_MANIFEST } from '../src/assets/semantic/model-manifest.js';
+import { urlAllowed } from '../src/assets/semantic/model-network.js';
 import { framesMs } from '../src/assets/semantic/semantic-index.js';
 import { openDatabase, runMigrations } from '../src/db/database.js';
 import { ASSET_SEMANTIC_VECTORS_ROLLBACK_SQL, migrations } from '../src/db/migrations.js';
@@ -97,7 +94,14 @@ async function modelServer(
     const served = options.corrupt === true ? Buffer.alloc(body.length, 1) : body;
     const m = /bytes=(\d+)-/.exec(req.headers.range ?? '');
     const from = m === null ? 0 : Number(m[1]);
-    res.writeHead(m === null ? 200 : 206, { 'content-length': String(served.length - from) });
+    res.writeHead(m === null ? 200 : 206, {
+      'content-length': String(served.length - from),
+      ...(m === null
+        ? {}
+        : {
+            'content-range': `bytes ${String(from)}-${String(served.length - 1)}/${String(served.length)}`,
+          }),
+    });
     const rest = served.subarray(from);
     if (options.dropFirst === true && !dropped && name === 'onnx/model.bin') {
       // The connection drops halfway through, as a long download over Wi-Fi can.
@@ -138,7 +142,8 @@ async function modelServer(
   const manifest: SemanticModelManifest = {
     id: `fake-model-${randomUUID().slice(0, 8)}`,
     name: 'Fake colour model',
-    baseUrl: `http://127.0.0.1:${String(port)}/m`,
+    sources: [{ id: 'mirror', name: 'Fake mirror', baseUrl: `http://127.0.0.1:${String(port)}/m` }],
+    allowedHosts: ['127.0.0.1'],
     license: 'MIT',
     licenseUrl: 'https://example.invalid/license',
     dim: 4,
@@ -216,7 +221,14 @@ describe('semantic model download (QC-143)', () => {
       bytes_done: 0,
       bytes_total: manifest.files.reduce((n, f) => n + f.bytes, 0),
       runtime_available: true,
-      model: { id: manifest.id, license: 'MIT', source_url: manifest.baseUrl, dim: 4 },
+      model: {
+        id: manifest.id,
+        license: 'MIT',
+        source_url: manifest.sources[0]?.baseUrl,
+        sources: [{ id: 'mirror', name: 'Fake mirror', url: manifest.sources[0]?.baseUrl }],
+        dim: 4,
+      },
+      network: { proxy: { mode: 'direct', unsupported: null }, source: null, attempts: [] },
     });
     expect(before.model.directory).toBe(path.join(s.home, 'models', manifest.id));
     // Agents cannot start it.
@@ -333,18 +345,17 @@ describe('semantic model download (QC-143)', () => {
   it('reports a build without the runtime, and only allows https sources', async () => {
     const { s } = await start({ semantic: { factory: null } });
     expect((await s.client.assets.semanticModel.status()).runtime_available).toBe(false);
-    expect(allowedSource('https://huggingface.co/x')).toBe(true);
-    expect(allowedSource('http://example.com/x')).toBe(false);
-    expect(allowedSource('http://127.0.0.1:9/x')).toBe(true);
-    expect(allowedSource('file:///etc/passwd')).toBe(false);
-    // The default model: pinned revision, sha256 per file, mirror only by setting.
-    expect(SIGLIP2_MANIFEST.baseUrl).toMatch(
+    const hosts = SIGLIP2_MANIFEST.allowedHosts;
+    expect(urlAllowed('https://huggingface.co/x', hosts)).toBe(true);
+    expect(urlAllowed('http://huggingface.co/x', hosts)).toBe(false);
+    expect(urlAllowed('https://example.com/x', hosts)).toBe(false);
+    expect(urlAllowed('file:///etc/passwd', hosts)).toBe(false);
+    // The default model: pinned revision, sha256 per file, the mirror first (QC-150).
+    expect(SIGLIP2_MANIFEST.sources.map((src) => src.id)).toEqual(['mirror', 'official']);
+    expect(SIGLIP2_MANIFEST.sources[1]?.baseUrl).toMatch(
       /^https:\/\/huggingface\.co\/onnx-community\/.+\/resolve\/[0-9a-f]{40}$/,
     );
     expect(SIGLIP2_MANIFEST.files.every((f) => /^[0-9a-f]{64}$/.test(f.sha256))).toBe(true);
-    expect(
-      defaultSemanticManifest({ CREATORHUB_SEMANTIC_MODEL_URL: 'https://mirror.test/m/' }).baseUrl,
-    ).toBe('https://mirror.test/m');
   });
 });
 

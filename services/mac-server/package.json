@@ -17,7 +17,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "dev": "CREATORHUB_REQUIRE_HOME=1 tsx watch src/main.ts",
+    "dev": "tsx watch src/main.ts",
     "start": "node --import tsx src/main.ts",
     "build": "tsx scripts/build.ts",
     "build:ocr": "tsx scripts/build-ocr.ts",
@@ -56,6 +56,7 @@
     "opencc-js": "^1.4.2",
     "sharp": "^0.35.5",
     "tsx": "^4.23.15",
+    "undici": "8.12.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {

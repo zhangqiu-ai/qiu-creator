@@ -19,6 +19,7 @@ const status = (patch: Partial<SemanticModelStatus>): SemanticModelStatus => ({
     id: 'm',
     name: 'Model',
     source_url: 'https://example.invalid/m',
+    sources: [{ id: 'mirror', name: 'Mirror', url: 'https://example.invalid/m' }],
     license: 'Apache-2.0',
     license_url: 'https://example.invalid/license',
     bytes: 412_538_967,
@@ -30,6 +31,7 @@ const status = (patch: Partial<SemanticModelStatus>): SemanticModelStatus => ({
   bytes_total: 412_538_967,
   error: null,
   runtime_available: true,
+  network: { proxy: { mode: 'direct', unsupported: null }, source: null, attempts: [] },
   ...patch,
 });
 

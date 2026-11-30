@@ -1,3 +1,21 @@
+## QC-154: 公眾號排版主題選單鍵盤套用偶發失敗
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend | **Completed:** 2026-11-29
+
+產品缺陷：選單打開時 UI SDK 已把焦點放到第一項，App 晚一幀才再移焦點，剛按的 ↓ 被拉回、↩ 選到原本那項。修公眾號主題、預覽縮放、作品庫「新建」（舊版可能建成「文章」）、編輯器「插入」四個選單（`ui-sdk-fixes.ts`）。新確定性 e2e `menu-open-keys.spec.ts` 舊版全紅、修正後 40／40。子會話：test 1720／0；e2e 一般 119 passed／10 skipped／0 failed，動效 120／9／0（另一輪一般模式「複製到公眾號 › 全部匯出」在負載 8→18 逾時 1 次，不計）。合併後 typecheck、lint、e2e tsc、apps/mac 638／0。參考庫 5fcdcda。NOT_VERIFIED：打包後 App、實機鍵盤。證據 `docs/evidence/qc154-delivery.md`。
+
+## QC-152: 服務誤啟動防護：沒有指定資料目錄時拒絕開真實資料
+
+**Priority:** P1 | **Assignee:** qc-backend ＋ qc-release | **Tags:** M3, backend | **Completed:** 2026-11-29
+
+新增 `start-guard.ts`：未設 CREATORHUB_HOME，或指向真實 ~/CreatorHub（解析符號連結、忽略大小寫、比對 $HOME 與帳號 home）卻沒有 `CREATORHUB_LAUNCHED_BY=launchd` 時 exit 2、不建立任何檔案。launchd 範本帶標記；installer 升級與手動回滾改為先寫 plist 再換 build，舊 plist 升級時一併更新（與 qc-release 對齊；打包 App 不啟動服務，不需標記）。新增 `scripts/smoke-artifact.ts`（臨時 HOME、port 0），build.ts 註明產物不可直接執行。子會話：test 1720／0；e2e 一般 115 passed／10 skipped／0 failed，動效 116／9／0。合併後 typecheck、lint、e2e tsc 通過，mac-server 705／0、installer 44／0；apps/mac 第一次 637／1（負載約 9，其他會話在跑 e2e，失敗項未記下），之後連兩次 638／0。下次發版生效（目前安裝的 0fdf197 尚無此防護）。
+
+## QC-153: 正式版頂欄按鈕滑鼠點不動、前進／後退結果不一致
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend | **Completed:** 2026-11-29
+
+根因一：Electron 依 `app-region` 元素在版面樹的先後算拖曳區，`.chrome`（no-drag）排最前，被後面的 `.sb__top`、分頁列、頁首的 drag 蓋掉；改為在拖曳區挖出按鈕位置，浮層打開時頂列暫停拖曳。根因二：分頁列也收到選單「前往 › 後退／前進」指令，當成跳到第 NaN 個分頁而叫出編輯頁並多記一步。另修左上兩處標題與紅綠燈重疊。新 e2e `window-chrome.spec.ts`（舊版紅）。開發版實機真實滑鼠驗證通過。子會話：test 1696／0；e2e 一般 118 passed／10 skipped／0 failed，動效 119／9／0。合併後 typecheck、lint、e2e tsc、apps/mac 638／0。參考庫 5fcdcda。NOT_VERIFIED：打包後 App、全螢幕、雙擊空白頂列、⌘[ ⌘]／手勢／側鍵實機。偶發 `wechat-layout` 鍵盤套用（基底也有）記入 QC-135。證據 `docs/evidence/qc153-delivery.md`。
+
 ## QC-143: 素材庫搜尋升級（二）：本機語意搜尋與找相似
 
 **Priority:** P2 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend
