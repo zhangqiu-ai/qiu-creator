@@ -1,8 +1,20 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { checkLayout, settle, shootViolations, type LayoutViolation } from '../fixtures/layout.js';
+
+/** The DOM members these checks read (the e2e project has no DOM types). */
+interface El {
+  scrollTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+  scrollWidth: number;
+  clientWidth: number;
+  getAttribute: (name: string) => string | null;
+  getBoundingClientRect: () => { top: number };
+}
 
 /*
  * QC-161 M2 width and pressure matrix (DESIGN.md 驗收): the v2 shell at
@@ -95,6 +107,36 @@ test(`M2 matrix ${batch}`, async ({ desktop }) => {
       .click();
   };
 
+  // 元件總覽 (M2-2 on): the gallery's sections at each width, checked by the
+  // QC-159 layout checker as well as shot.
+  const found: { shot: string; violations: LayoutViolation[] }[] = [];
+  const gallery = async (tag: string) => {
+    await about();
+    const open = page.getByRole('button', {
+      name: /^(開啟元件總覽|打开组件总览|Open components)$/,
+    });
+    if ((await open.count()) === 0) return;
+    await open.click();
+    const body = page.locator('.ui-sheet__body');
+    await expect(body).toBeVisible();
+    const height = await body.evaluate((n) => (n as unknown as El).scrollHeight);
+    const view = await body.evaluate((n) => (n as unknown as El).clientHeight);
+    for (let i = 0, top = 0; top < height; i += 1, top += view - 40) {
+      await body.evaluate((n, y) => {
+        (n as unknown as El).scrollTop = y;
+      }, top);
+      await settle(page);
+      const name = `${tag}-gallery-${String(i + 1)}`;
+      const violations = await checkLayout(page);
+      found.push({ shot: name, violations });
+      if (violations.length > 0)
+        await shootViolations(page, violations, path.join(OUT, `${name}-violations.png`));
+      await shoot(name);
+    }
+    await page.keyboard.press('Escape');
+    await expect(body).toBeHidden();
+  };
+
   for (const width of [760, 1024, 1280, 1440, 1728]) {
     await page.setViewportSize({ width, height: 900 });
     await library();
@@ -103,6 +145,7 @@ test(`M2 matrix ${batch}`, async ({ desktop }) => {
     await shoot(`${String(width)}-editor`);
     await about();
     await shoot(`${String(width)}-about`);
+    await gallery(String(width));
   }
 
   // Sidebar closed (where it can be: below 900 it is the icon rail anyway).
@@ -120,6 +163,7 @@ test(`M2 matrix ${batch}`, async ({ desktop }) => {
     await shoot(`${String(width)}-editor-dark`);
     await about();
     await shoot(`${String(width)}-about-dark`);
+    await gallery(`${String(width)}-dark`);
   }
   await page.emulateMedia({ colorScheme: 'light' });
 
@@ -132,8 +176,10 @@ test(`M2 matrix ${batch}`, async ({ desktop }) => {
       await shoot(`${String(width)}-library-${lang}`);
       await editor();
       await shoot(`${String(width)}-editor-${lang}`);
+      await gallery(`${String(width)}-${lang}`);
     }
   }
   await page.evaluate("window.creatorhub.setLanguage('zh-Hant')");
+  writeFileSync(path.join(OUT, 'layout-check.json'), `${JSON.stringify(found, null, 2)}\n`);
   expect(shots.length).toBeGreaterThan(20);
 });

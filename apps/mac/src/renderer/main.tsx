@@ -13,6 +13,7 @@ import { restoreTheme } from './theme.js';
 import { applyMotionPreference } from './motion-mode.js';
 import './styles.css';
 import './shell-v2.css';
+import './ui/ui.css';
 
 const tokens = document.createElement('style');
 tokens.textContent = buildCssVariables();
