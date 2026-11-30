@@ -222,8 +222,12 @@ export function EditorTabs(props: EditorTabsProps) {
         else side.toggleTab(command === 'side-preview' ? 'preview' : 'assets');
         return true;
       }
+      // Any other command (後退／前進) is the App's: showing the editor for it would
+      // undo the step it just took (QC-153).
+      const step = command === 'next' ? 1 : command === 'previous' ? -1 : null;
+      if (step === null && !command.startsWith('jump-')) return false;
       if (model.tabs.length === 0) return false;
-      if (command === 'next' || command === 'previous') model.step(command === 'next' ? 1 : -1);
+      if (step !== null) model.step(step);
       else model.jump(Number(command.slice('jump-'.length)));
       onFocusEditor();
       return true;
