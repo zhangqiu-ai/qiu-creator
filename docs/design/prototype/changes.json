@@ -5557,6 +5557,391 @@
         }
       ],
       "supersededBy": "docs/qiu-creator-UI-UX-optimization.md（使用者 2026-11-30 提供的重構方案）"
+    },
+    {
+      "id": "PT-20261130-003",
+      "title": "QC-161 M1 高保真原型：全域框架、創作／適配／發布三模式、檢查器、同步、V-01～V-10（淺色＋深色）",
+      "date": "2026-11-30",
+      "status": "pending",
+      "model": "claude-opus-5-5",
+      "session": "qc-prototype",
+      "requestedBy": "使用者 via 開發總監",
+      "userRequest": "使用者提供 docs/qiu-creator-UI-UX-optimization.md 作為 QC-161 權威依據；決策 2026-11-30「採用 UI／UX 重構方案」：AI 維持直接寫入可撤銷、不做 Windows、最小視窗 760。",
+      "approvedBy": null,
+      "approvedAt": null,
+      "approval": null,
+      "supersedes": ["PT-20261116-001（暖白克制視覺基線）"],
+      "tasks": ["QC-161"],
+      "relatedTasks": [
+        "PT-20261130-002（已被取代；借用「圖示先行」「收合順序」的做法）",
+        "PT-20261130-001（編輯稿紙；本次適配欄位組改為方案 10 節的輕量欄位組）",
+        "QC-136／QC-137（公眾號複製與草稿箱，交付動作來源）",
+        "QC-141（頂列按鈕群、⌘[ ⌘]）"
+      ],
+      "canvas": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1",
+      "canvasVersion": "55（1796049857-793c）",
+      "screenshots": "docs/evidence/qc161-m1-prototype/",
+      "scope": "方案 19.5、20 的 M1 與 21.3：全域框架（作品分頁列、模式列、側欄、底部狀態列）、三模式、檢查器五種、同步對話框（含衝突）、V-01～V-10 淺色與深色、每個工具列的收合順序、760／1024／1440 寬度與塞爆狀態、Token 與圖示。只做 Mac 原型，不改產品程式。",
+      "tweaks": "靜態畫板；V-01～V-10 各有淺色與深色兩張。",
+      "visualDirection": "方案第 14 節 token（Linear／Notion／macOS 原生的層級與留白），取代「暖白克制」；中性實心主按鈕、AI 紫只用於 AI 語義、狀態色只用於狀態。",
+      "adjustmentsFromBrief": [
+        "AI 直接寫入（決策 1）：方案 9.3、10.4、10.5、12.2、13.3 的「候選→確認」不畫。改為：AI 智能完善直接寫入空白與跟隨原稿的欄位，寫入的欄位原位標「AI 填入 · 撤銷」，頂部一條可整批撤銷；寫入前留快照（歷史可恢復）；你改過的欄位標「已手改」，批量 AI 不覆蓋。AI 檢查器的結果卡寫明「已寫入正文 · 第 2 段」並附撤銷與差異。",
+        "不做 Windows（決策 2）：窗口控制只畫 macOS 紅綠燈。",
+        "最小視窗 760（決策 3）：V-07 與寬度矩陣畫 760；760 時側欄隱藏（⌃⌘S 叫出抽屜），適配與發布在主工作區小於 860 時改單欄。",
+        "Token 對比度實測後調整四個值（WCAG 相對亮度公式）：text-muted 淺色 #74747F→#686873（selected 底 3.81→4.54）；status-success 淺色 #207C59→#1A6E4F（selected 底 4.24→5.12）；status-warning 淺色 #926119→#85580F（4.40→5.10）；border-control 淺色 #D9D9E0→#8C8C97（白底 1.40→3.33）、深色 #50505A→#6F6F7A（2.04→3.27）。border-subtle 只作裝飾分隔，不承擔辨識。",
+        "方案 4.1 的頂列與模式列都畫了主操作；為守「整個畫面只有一個主按鈕」，頂列只放儲存狀態，主按鈕只在模式列。",
+        "原本右側邊欄頂部的「跟隨」（跟隨編輯位置）移到發布模式預覽的「正文」視圖內，和欄位的「跟隨原稿」分開。",
+        "其他三個平台沒有交付動作：發布模式的主按鈕依平台而定，公眾號為「傳到草稿箱」（「複製到公眾號」在更多選單）。"
+      ],
+      "facts": {
+        "source": "依 origin/main 8e78086 程式碼核對；已向 qc-frontend（M0 盤點）詢問，交付時尚未回覆，回覆後再核一次。",
+        "follow": "右側邊欄的「跟隨」＝跟隨編輯位置（previewPanel.followHint）。",
+        "completion": "平台上的 n/m＝已填欄位數／欄位總數（小紅書 3 欄，其他 4 欄）；超限仍算已填；缺項琥珀點、超限紅點、全填勾（publish-model.completionOf）。",
+        "inherit": "「跟隨原稿／自訂」支援標題、封面、圖片順序、標籤；摘要沒有。",
+        "delivery": "只有公眾號有交付：傳到草稿箱（QC-137，需先連接轉送服務，只建草稿不發表）、複製到公眾號（QC-136）。小紅書、抖音、視頻號只有預覽。",
+        "statuses": "作品狀態：創作中、待審核、待發布、已發布。",
+        "editorTools": "復原、重做、段落樣式（內文、引用、標題 1–6）、粗體、斜體、底線、刪除線、行內程式碼、項目清單、編號清單、核取清單、連結、表格、插入、程式碼區塊、分隔線；視覺／源碼。"
+      },
+      "boards": [
+        {
+          "file": "M1V01.dc.html",
+          "title": "M1 · V-01 創作模式（1440×900，檢查器關閉）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V01"
+        },
+        {
+          "file": "M1V01D.dc.html",
+          "title": "M1 · V-01 創作模式（1440×900，檢查器關閉）（深色）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V01D"
+        },
+        {
+          "file": "M1V02.dc.html",
+          "title": "M1 · V-02 創作模式＋AI 檢查器（選取段落）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V02"
+        },
+        {
+          "file": "M1V02D.dc.html",
+          "title": "M1 · V-02 創作模式＋AI 檢查器（選取段落）（深色）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V02D"
+        },
+        {
+          "file": "M1V03.dc.html",
+          "title": "M1 · V-03 適配模式（公眾號，標題／摘要／封面／標籤都已填）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V03"
+        },
+        {
+          "file": "M1V03D.dc.html",
+          "title": "M1 · V-03 適配模式（公眾號，標題／摘要／封面／標籤都已填）（深色）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V03D"
+        },
+        {
+          "file": "M1V04.dc.html",
+          "title": "M1 · V-04 適配異常：摘要超出建議、AI 剛填入、手改受保護、缺封面",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V04"
+        },
+        {
+          "file": "M1V04D.dc.html",
+          "title": "M1 · V-04 適配異常：摘要超出建議、AI 剛填入、手改受保護、缺封面（深色）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V04D"
+        },
+        {
+          "file": "M1V05.dc.html",
+          "title": "M1 · V-05 同步到其他平台（含衝突）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V05"
+        },
+        {
+          "file": "M1V05D.dc.html",
+          "title": "M1 · V-05 同步到其他平台（含衝突）（深色）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V05D"
+        },
+        {
+          "file": "M1V06.dc.html",
+          "title": "M1 · V-06 發布模式（預覽＋集中檢查清單）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V06"
+        },
+        {
+          "file": "M1V06D.dc.html",
+          "title": "M1 · V-06 發布模式（預覽＋集中檢查清單）（深色）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V06D"
+        },
+        {
+          "file": "M1V07.dc.html",
+          "title": "M1 · V-07 窄視窗：1024×768 與 760×640",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V07"
+        },
+        {
+          "file": "M1V07D.dc.html",
+          "title": "M1 · V-07 窄視窗：1024×768 與 760×640（深色）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V07D"
+        },
+        {
+          "file": "M1V08.dc.html",
+          "title": "M1 · V-08 側欄收合＋檢查器抽屜（適配模式）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V08"
+        },
+        {
+          "file": "M1V08D.dc.html",
+          "title": "M1 · V-08 側欄收合＋檢查器抽屜（適配模式）（深色）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V08D"
+        },
+        {
+          "file": "M1V09.dc.html",
+          "title": "M1 · V-09 深色模式總覽（創作、適配、發布）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V09"
+        },
+        {
+          "file": "M1V09D.dc.html",
+          "title": "M1 · V-09 深色模式總覽（創作、適配、發布）（深色）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V09D"
+        },
+        {
+          "file": "M1V10.dc.html",
+          "title": "M1 · V-10 空態與失敗：空作品、AI 失敗、儲存失敗",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V10"
+        },
+        {
+          "file": "M1V10D.dc.html",
+          "title": "M1 · V-10 空態與失敗：空作品、AI 失敗、儲存失敗（深色）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1V10D"
+        },
+        {
+          "file": "M1Inspectors.dc.html",
+          "title": "M1 · 檢查器：AI、歷史、素材、屬性、發布快覽",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1Inspectors"
+        },
+        {
+          "file": "M1Sidebar.dc.html",
+          "title": "M1 · 側欄資訊架構：展開、收合、工作區選單",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1Sidebar"
+        },
+        {
+          "file": "M1Collapse.dc.html",
+          "title": "M1 · 每個工具列的收合順序",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1Collapse"
+        },
+        {
+          "file": "M1Widths.dc.html",
+          "title": "M1 · 寬度矩陣：760／1024／1440（創作、適配、發布）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1Widths"
+        },
+        {
+          "file": "M1Tokens.dc.html",
+          "title": "M1 · Token、對比度、字體、元件與圖示",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1Tokens"
+        },
+        {
+          "file": "M1Index.dc.html",
+          "title": "M1 · 索引、事實來源與決策差異",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-M1Index"
+        }
+      ],
+      "decisions": [
+        "全域框架：頂列（44）＝紅綠燈＋側欄收合＋‹ ›＋作品分頁＋儲存狀態；模式列（46）＝路徑與狀態｜創作・適配・發布｜檢查器圖示＋唯一主按鈕；底部狀態列（28）依模式顯示字數、儲存、視覺／源碼或平台狀態。",
+        "側欄（208，可收成 52）：工作區、搜尋 ⌘K、新建；作品（全部、未分類、Agent 提案）、項目（可折疊）、工具（素材庫、AI 工作台、更多工具）；底部工作區選單（回收站、設定、外觀）與服務狀態。計數只留未分類、Agent 提案、失敗的匯入。",
+        "創作模式：檢查器預設關；精簡工具列（復原、重做、段落、粗體、斜體、底線、清單、編號、連結、插入、更多），不出橫向捲軸；選取時浮動工具列（粗體、斜體、連結、問 AI、更多），不遮選區；視覺／源碼與全螢幕在狀態列。",
+        "適配模式：原稿參考（唯讀 45%）＋平台欄位組（55%），寬度 < 860 改單欄；欄位組用細線分隔：標題（跟隨原稿／自訂、計數在下、優化標題）、摘要（至少 4 行、隨內容長高、超出建議給「AI 縮短」）、封面（2.35:1 與 1:1 並排、緊湊工具列）、標籤（建議與常用收合）。",
+        "平台切換器：狀態圖示＋文字（n/m 已填、超限、未填），不只靠顏色。",
+        "發布模式：預覽（刷到時／正文，在預覽區內切換）＋集中檢查清單（點「去修改」跳回適配並聚焦）；主按鈕照平台實際交付命名。",
+        "檢查器：AI、歷史、素材、屬性、發布快覽，380 寬；創作模式固定分欄，適配與發布模式覆蓋抽屜。",
+        "同步到其他平台：統一入口，預設只填空白；有內容的欄位逐項比較保留或替換；不寫回原稿；同步前留快照。",
+        "每個工具列都定好收合順序（見收合畫板）；標題與路徑單行省略，不折行。"
+      ],
+      "dataModel": {
+        "note": "不新增資料或 API；介面只重組既有能力。",
+        "mcp": "不新增或修改 /api/v1 路由，不影響 MCP。"
+      },
+      "ipad": "第一期不做。",
+      "keyboard": [
+        "⌘K 搜尋",
+        "⌘N 新建作品",
+        "⌃⌘S 側欄",
+        "⌘[ ⌘] 後退前進",
+        "⇧⌘D 傳到草稿箱",
+        "⇧⌘C 複製到公眾號",
+        "⌥⌘E 從正文提取（沿用）",
+        "Esc 關閉浮層與抽屜",
+        "模式切換與檢查器快捷鍵待衝突檢查後再定（方案 18.2）"
+      ],
+      "icons": {
+        "reused": "apps/mac/src/renderer/Icon.tsx（62 個）",
+        "added": [
+          "bold",
+          "italic",
+          "underline",
+          "listBullet",
+          "listOrdered",
+          "redo",
+          "heading",
+          "lock",
+          "crop",
+          "eye",
+          "maximize",
+          "code",
+          "sync",
+          "checkCircle",
+          "alertCircle",
+          "xCircle",
+          "circleDashed",
+          "loader",
+          "sliders",
+          "chevronsUpDown",
+          "cloudOff"
+        ],
+        "note": "新增圖示為手繪，24×24、圓端圓角線條、描邊 1.75，Lucide 風格，未複製第三方路徑。"
+      },
+      "references": [
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/codex-project-chat-artifact-workspace/case.md",
+          "kind": "product",
+          "borrowed": "導覽、主內容、旁邊檢查面板的三欄工作區，可收合、可調寬。",
+          "adaptation": "檢查器按需打開；適配與發布模式改覆蓋抽屜，不切成三欄。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/app-shell-stable-sidebar-toggle/case.md",
+          "kind": "concept",
+          "borrowed": "側欄開關位置固定，內容讓位。",
+          "adaptation": "頂列左側按鈕群在側欄展開或收合時都不動。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-026-overlay-collision-avoidance/case.md",
+          "kind": "concept",
+          "borrowed": "浮層先避邊再限高，不遮內容與操作入口。",
+          "adaptation": "選取浮動工具列放在選區上方，不遮選區；選單貼近觸發處。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-ai-writing-panel/case.md",
+          "kind": "concept",
+          "borrowed": "建議放在原處附近，採用、重試主次清楚。",
+          "adaptation": "AI 結果卡就在檢查器頂部，寫明作用段落、差異與撤銷。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-hover-shortcut-teaching/case.md",
+          "kind": "concept",
+          "borrowed": "圖示工具列配合延遲出現的快捷鍵提示。",
+          "adaptation": "圖示按鈕一律有名稱與快捷鍵 Tip；選單項目右側顯示快捷鍵。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/captae-download-queue-stage-inspector/case.md",
+          "kind": "product",
+          "borrowed": "用檢查器呈現階段詳情，區分不同狀態。",
+          "adaptation": "發布快覽只看各平台狀態，修改導回適配。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/one-click-post-source-destination-transfer/case.md",
+          "kind": "product",
+          "borrowed": "來源、目的地與已填項目作為送出前的檢查依據。",
+          "adaptation": "同步對話框標來源、目標平台、欄位與預計影響；發布檢查清單逐項列出。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/nowdex-error-recovery-next-action/case.md",
+          "kind": "concept",
+          "borrowed": "錯誤在原地給原因與下一步。",
+          "adaptation": "AI 失敗、儲存失敗、服務異常都就地說明並給重試。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-016-toast-vs-notification/case.md",
+          "kind": "concept",
+          "borrowed": "短回饋與持久問題分開。",
+          "adaptation": "儲存失敗是持久提示（頂列與狀態列），AI 寫入是原位標記，不用 toast 傳達。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-022-empty-states/case.md",
+          "kind": "concept",
+          "borrowed": "依原因與區域決定空狀態與動作。",
+          "adaptation": "空作品只給一個起點與兩個動作。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-020-choice-controls/case.md",
+          "kind": "concept",
+          "borrowed": "短選項用分段，值放在控制項內。",
+          "adaptation": "模式切換、預覽視圖、視覺／源碼用分段；跟隨原稿／自訂用下拉顯示目前值。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/wechat-cover-multiple-crop-safe-area/case.md",
+          "kind": "concept",
+          "borrowed": "一張封面兼顧 2.35:1 與 1:1。",
+          "adaptation": "寬欄位組兩個比例並排，主封面較大。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/layout-before-helper-copy/case.md",
+          "kind": "concept",
+          "borrowed": "先改版面再補提示。",
+          "adaptation": "移除重複的「AI 填入｜撤銷」「套用到其他平台」文字按鈕，改成單一入口與原位標記。"
+        }
+      ],
+      "libraryCheck": {
+        "commit": "5fcdcda",
+        "tags": [
+          "navigation",
+          "content-editing",
+          "data-display",
+          "ai-chat",
+          "feedback",
+          "visual",
+          "empty-states"
+        ],
+        "keywords": [
+          "模式",
+          "檢查器",
+          "inspector",
+          "狀態列",
+          "status bar",
+          "工具列",
+          "toolbar",
+          "浮動",
+          "溢出",
+          "overflow",
+          "分頁",
+          "tab",
+          "同步",
+          "衝突",
+          "checklist",
+          "檢查清單"
+        ],
+        "note": "關鍵詞與標籤交集 117 張；參考庫自 5fcdcda 後沒有更新。讀了 16 張，採用 13 張。"
+      },
+      "verified": [
+        "26 張畫板以 headless Chrome 渲染並截圖（docs/evidence/qc161-m1-prototype/）；畫布第 55 版已發布。",
+        "Token 對比度以 WCAG 相對亮度公式逐對計算（見 Token 畫板）。",
+        "業務事實以程式碼核對（見 facts）。"
+      ],
+      "notVerified": [
+        "NOT_VERIFIED: qc-frontend 的 M0 盤點尚未回覆確認上列事實；若有出入，改畫板後再交。",
+        "NOT_VERIFIED: 「更多工具」的實際內容、Agent 提案生命週期、匯入任務失敗重試等方案 23.3 列的其他未知項。",
+        "NOT_VERIFIED: 平台字數與標籤規則（公眾號標題 64、摘要 120 為現有程式的參考值）。",
+        "NOT_VERIFIED: 原型是瀏覽器靜態 HTML，不代表 Electron 原生視窗、系統縮放與中文輸入法行為。",
+        "1280／1728、三語、側欄開關的完整壓力矩陣在實作驗收（QC-159）時補；本原型畫 760／1024／1440 與塞爆狀態。",
+        "示範作品、項目與文字皆為合成內容。"
+      ],
+      "openQuestions": [
+        {
+          "q": "Token 的四個對比度調整（text-muted、success、warning、border-control）可以接受嗎？",
+          "options": ["接受調整後的值", "維持方案原值"],
+          "recommendation": "接受；原值在選取底色上達不到 4.5:1，輸入框邊界達不到 3:1。"
+        },
+        {
+          "q": "「更多工具」放什麼？",
+          "options": ["Prompt 與匯入任務的直達入口", "拿掉，只從 AI 工作台、素材庫進入"],
+          "recommendation": "放 Prompt 與匯入任務直達入口，等 M0 盤點確認沒有其他工具。"
+        },
+        {
+          "q": "每件作品要記住上次的模式嗎？",
+          "options": ["記住", "每次打開都是創作"],
+          "recommendation": "記住（方案 5.2 留給實際需求決定）；切換作品時恢復。"
+        },
+        {
+          "q": "模式切換的快捷鍵？",
+          "options": ["⌘1／⌘2／⌘3", "⌥⌘1／2／3", "不設"],
+          "recommendation": "⌥⌘1–3，避開分頁切換常用的 ⌘1–9；衝突檢查後定案。"
+        },
+        {
+          "q": "沒有交付動作的平台（小紅書、抖音、視頻號），發布模式的主按鈕位置放什麼？",
+          "options": [
+            "「複製發布資料」（新功能，需另開任務）",
+            "不放主按鈕，只顯示「這個平台目前只有預覽」"
+          ],
+          "recommendation": "先不放主按鈕；複製發布資料是新功能，另開任務評估。"
+        }
+      ]
     }
   ]
 }
