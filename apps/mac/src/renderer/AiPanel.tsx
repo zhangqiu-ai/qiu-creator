@@ -16,6 +16,8 @@ import {
   type RewriteSession,
 } from './ai-session.js';
 import type { ImageGenSession } from './ai-images.js';
+import type { FullTextSession } from './ai-fulltext.js';
+import { FullTextResults } from './FullTextResults.js';
 import { AiImageTab } from './AiImageTab.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
 import { CandidateTags, LanguageModelSwitch } from './AiChoices.js';
@@ -48,6 +50,8 @@ const PRESETS: readonly { mode: Exclude<RewriteMode, 'custom'>; label: MessageKe
 export interface AiPanelProps {
   providers: AiProviders;
   rewrite: RewriteSession;
+  /** 全文 prompts (QC-151): their results are shown here and never written into the work. */
+  fullText: FullTextSession;
   selection: AiSelection;
   /** Read-only work (missing or unmounted external file): nothing can be generated or accepted. */
   readOnly: boolean;
@@ -201,6 +205,7 @@ type Pick =
 
 function RewriteTab({
   rewrite,
+  fullText,
   selection,
   selectionText,
   readOnly,
@@ -210,6 +215,7 @@ function RewriteTab({
   onNotice,
 }: AiPanelProps) {
   const s = useStore(rewrite);
+  const ft = useStore(fullText);
   const { state: choices } = useAiLibrary();
   const [chosen, setPick] = useState<Pick>({ kind: 'preset', mode: 'polish' });
   // Custom rewrite prompts, in library order, next to the four built-in ways.
@@ -221,31 +227,42 @@ function RewriteTab({
     chosen?.kind === 'prompt' && !custom.some((p) => p.id === chosen.prompt.id)
       ? { kind: 'preset', mode: 'polish' }
       : chosen;
-  // A 全文 prompt rewrites the whole article, whatever is selected (QC-140).
+  // A 全文 prompt reads the whole article, whatever is selected (QC-140); its
+  // result is shown apart and never written (QC-151).
   const wholeText =
     pick?.kind === 'prompt' && custom.find((p) => p.id === pick.prompt.id)?.scene === 'full';
-  const range = wholeText ? null : selection.range;
   const preset = pick?.kind === 'preset' ? pick.mode : null;
   const [prompt, setPrompt] = useState('');
   const [composing, setComposing] = useState(false);
   const extra = prompt.trim();
   const needsText = pick === null || preset === 'tone';
+  const block = wholeText ? ft.block : s.block;
   const sendDisabled =
     readOnly ||
-    s.block !== null ||
+    block !== null ||
     s.phase === 'loading' ||
     s.phase === 'busy' ||
+    ft.phase === 'loading' ||
     (needsText && extra === '');
 
   const send = () => {
     if (sendDisabled) return;
     const model = currentModel(choices, 'rewrite');
+    if (pick?.kind === 'prompt' && wholeText) {
+      void fullText.generate({
+        promptId: pick.prompt.id,
+        promptName: pick.prompt.name,
+        ...(extra === '' ? {} : { instruction: extra }),
+        model,
+      });
+      return;
+    }
     if (pick?.kind === 'prompt') {
       void rewrite.generate({
         promptId: pick.prompt.id,
         ...(extra === '' ? {} : { instruction: extra }),
         model,
-        range,
+        range: selection.range,
       });
       return;
     }
@@ -284,7 +301,7 @@ function RewriteTab({
 
   return (
     <div className="ai__body" onKeyDown={onKeyDown}>
-      {s.block !== null && <BlockNotice block={s.block} onOpenSettings={onOpenSettings} />}
+      {block !== null && <BlockNotice block={block} onOpenSettings={onOpenSettings} />}
       {s.done !== null && (
         <div className="ai__done" role="status">
           <Icon name="check" />
@@ -410,6 +427,24 @@ function RewriteTab({
         </label>
       </div>
 
+      {ft.phase === 'loading' && (
+        <Generating
+          onStop={() => {
+            void fullText.stop();
+          }}
+        />
+      )}
+      {ft.phase === 'failed' && ft.failure !== null && (
+        <Failed
+          failure={ft.failure}
+          onRetry={() => {
+            void fullText.retry();
+          }}
+          onClose={() => {
+            fullText.dismissFailure();
+          }}
+        />
+      )}
       {s.phase === 'loading' && (
         <Generating
           onStop={() => {
@@ -539,20 +574,31 @@ function RewriteTab({
           </div>
         </div>
       )}
-      {s.phase === 'idle' && (
+      {s.phase === 'idle' && ft.phase === 'idle' && !(wholeText && ft.results.length > 0) && (
         <div className="ai__empty">
-          <span>{s.notice ?? t('ai.noCandidates')}</span>
-          <button
-            type="button"
-            className="btn"
-            disabled={readOnly || s.block !== null || (needsText && extra === '')}
-            onClick={send}
-          >
+          <span>{wholeText ? t('ai.fullEmpty') : (s.notice ?? t('ai.noCandidates'))}</span>
+          <button type="button" className="btn" disabled={sendDisabled} onClick={send}>
             <Icon name="spark" />
-            {range === null ? t('ai.rewriteAll') : t('ai.rewriteSelection')}
+            {wholeText
+              ? t('ai.fullGenerate')
+              : selection.range === null
+                ? t('ai.rewriteAll')
+                : t('ai.rewriteSelection')}
           </button>
         </div>
       )}
+      <FullTextResults
+        results={ft.results}
+        busy={ft.phase === 'loading' || s.phase === 'loading' || s.phase === 'busy'}
+        readOnly={readOnly}
+        onRegenerate={(id) => {
+          void fullText.regenerate(id);
+        }}
+        onRemove={(id) => {
+          fullText.remove(id);
+        }}
+        onNotice={onNotice}
+      />
     </div>
   );
 }

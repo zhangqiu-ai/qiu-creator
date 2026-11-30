@@ -64,8 +64,13 @@ export interface FakeModelServer {
   mode: 'fast' | 'slow' | 'hold' | 'corrupt';
   /** With `hold`: how many bytes of the big file to send before waiting. */
   holdAt: number;
-  /** Requests seen, with their Range header. */
-  requests: { file: string; range: string | undefined }[];
+  /**
+   * QC-150: a source that fails every request: `http_status` answers 503,
+   * `html` sends a web page (as a captive portal would).
+   */
+  failing: Partial<Record<'mirror' | 'official', 'http_status' | 'html'>>;
+  /** Requests seen, with the source they went to and their Range header. */
+  requests: { source: 'mirror' | 'official'; file: string; range: string | undefined }[];
   close(): Promise<void>;
 }
 
@@ -80,12 +85,25 @@ export async function startFakeModelServer(): Promise<FakeModelServer> {
   const state: Omit<FakeModelServer, 'manifest' | 'close'> = {
     mode: 'fast',
     holdAt: 2.5 * 1024 * 1024,
+    failing: {},
     requests: [],
   };
+  // The mirror under /m/, the official source under /o/ (QC-150).
   const server = http.createServer((req, res) => {
-    const name = (req.url ?? '').replace(/^\/m\//, '');
+    const url = req.url ?? '';
+    const source = url.startsWith('/o/') ? 'official' : 'mirror';
+    const name = url.replace(/^\/[mo]\//, '');
     const body = files[name];
-    state.requests.push({ file: name, range: req.headers.range });
+    state.requests.push({ source, file: name, range: req.headers.range });
+    const failing = state.failing[source];
+    if (failing === 'http_status') {
+      res.writeHead(503).end();
+      return;
+    }
+    if (failing === 'html') {
+      res.writeHead(200, { 'content-type': 'text/html' }).end('<html>Sign in</html>');
+      return;
+    }
     if (body === undefined) {
       res.writeHead(404).end();
       return;
@@ -131,7 +149,10 @@ export async function startFakeModelServer(): Promise<FakeModelServer> {
   const manifest: SemanticModelManifest = {
     id: 'fake-colour-model',
     name: 'Fake colour model',
-    sources: [{ id: 'mirror', name: 'Fake mirror', baseUrl: `http://127.0.0.1:${String(port)}/m` }],
+    sources: [
+      { id: 'mirror', name: 'Fake mirror', baseUrl: `http://127.0.0.1:${String(port)}/m` },
+      { id: 'official', name: 'Fake official', baseUrl: `http://127.0.0.1:${String(port)}/o` },
+    ],
     allowedHosts: ['127.0.0.1'],
     license: 'MIT',
     licenseUrl: 'https://example.invalid/license',

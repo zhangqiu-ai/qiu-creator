@@ -14,6 +14,7 @@ import {
   FakeEmbedder,
   type FakeModelServer,
 } from '../../services/mac-server/test/fake-semantic.js';
+import type { ProxyStatus } from '../../services/mac-server/src/assets/semantic/model-network.js';
 import { fixedPower } from '../../services/mac-server/src/power/power-source.js';
 import {
   makeTempHome,
@@ -56,9 +57,16 @@ interface Desktop {
   /**
    * QC-143: the local semantic model is a fake colour model, downloaded from a
    * local server (`server.mode` sets how it serves); `power` is the Mac's power
-   * source as the indexer sees it.
+   * source as the indexer sees it. QC-150: `proxy` is what the service reports
+   * about the proxy (set it to show 系統代理 or an unsupported PAC); the fake
+   * sources are on loopback, so nothing goes through a proxy either way, and
+   * the real macOS setting is never read.
    */
-  semantic: { server: FakeModelServer; power: ReturnType<typeof fixedPower> };
+  semantic: {
+    server: FakeModelServer;
+    power: ReturnType<typeof fixedPower>;
+    proxy: ProxyStatus;
+  };
   /**
    * Quit the app and start it again on the same profile and service (QC-047:
    * tabs restored on the next launch). `page` and `app` above stay the first
@@ -105,6 +113,7 @@ export const test = base.extend<{ desktop: Desktop }>({
       const modelServer = await startFakeModelServer();
       resources.defer(() => modelServer.close());
       const power = fixedPower('ac');
+      const proxy: ProxyStatus = { mode: 'direct', unsupported: null };
       // Reuse the service test harness for MemorySecretStore and loopback ports.
       const backend = await startTestServer({
         publishing: publishing.options,
@@ -123,6 +132,7 @@ export const test = base.extend<{ desktop: Desktop }>({
           // Long enough that a few pictures on battery keep the index busy for a while.
           batteryPauseMs: 1500,
           retryDelaysMs: [20],
+          proxy: () => Promise.resolve({ ...proxy, url: null }),
         },
         assetSearch: {
           ocr: {
@@ -199,7 +209,7 @@ export const test = base.extend<{ desktop: Desktop }>({
         systemTrash,
         publishing,
         ocrText,
-        semantic: { server: modelServer, power },
+        semantic: { server: modelServer, power, proxy },
         relaunch,
       });
     } finally {

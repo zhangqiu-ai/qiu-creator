@@ -1,8 +1,12 @@
 import type { SemanticModelStatus } from '@qiu-creator/contracts';
 import { describe, expect, it } from 'vitest';
 import {
+  attemptReasonKey,
   canFindSimilar,
+  connectionKey,
   downloadPercent,
+  lastAttempts,
+  sourceName,
   failureKey,
   formatBytes,
   modelPhase,
@@ -92,5 +96,68 @@ describe('找相似', () => {
     const b: Place = { kind: 'similar', id: 'b1', name: 'b.png' };
     expect(placeKey(a)).not.toBe(placeKey(b));
     expect(placeKey(a)).not.toBe(placeKey({ kind: 'page', page: 'assets' }));
+  });
+});
+
+/* QC-150: where the model comes from, how the service connects, and why each source failed. */
+describe('sources and connection', () => {
+  const two = (patch: Partial<SemanticModelStatus['network']>): SemanticModelStatus => {
+    const base = status({});
+    return {
+      ...base,
+      model: {
+        ...base.model,
+        sources: [
+          { id: 'mirror', name: 'hf-mirror.com', url: 'https://hf-mirror.com/m' },
+          { id: 'official', name: 'Hugging Face', url: 'https://huggingface.co/m' },
+        ],
+      },
+      network: { ...base.network, ...patch },
+    };
+  };
+
+  it('says how it connects, and that a PAC or SOCKS setting falls back to direct', () => {
+    const net = (mode: 'direct' | 'system' | 'environment', unsupported: 'pac' | 'socks' | null) =>
+      two({ proxy: { mode, unsupported } }).network;
+    expect(connectionKey(net('direct', null))).toBe('assets.netDirect');
+    expect(connectionKey(net('system', null))).toBe('assets.netSystem');
+    expect(connectionKey(net('environment', null))).toBe('assets.netEnvironment');
+    expect(connectionKey(net('direct', 'pac'))).toBe('assets.netUnsupportedPac');
+    expect(connectionKey(net('direct', 'socks'))).toBe('assets.netUnsupportedSocks');
+  });
+
+  it('names a source by its id, from the service’s list', () => {
+    expect(sourceName(two({}), 'official')).toBe('Hugging Face');
+    expect(sourceName(status({}), 'official')).toBe('official');
+  });
+
+  it('keeps the last answer of each source, in the order they are tried', () => {
+    const s = two({
+      attempts: [
+        { source: 'official', file: 'a', code: 'timeout', message: 'slow' },
+        { source: 'mirror', file: 'a', code: 'unreachable', message: 'refused' },
+        { source: 'mirror', file: 'b', code: 'bad_content_type', message: 'html' },
+        { source: 'official', file: 'b', code: 'http_status', message: '503' },
+      ],
+    });
+    expect(lastAttempts(s).map((x) => [x.name, x.attempt.code, x.attempt.file])).toEqual([
+      ['hf-mirror.com', 'bad_content_type', 'b'],
+      ['Hugging Face', 'http_status', 'b'],
+    ]);
+    expect(lastAttempts(two({}))).toEqual([]);
+  });
+
+  it('has words for every failure code', () => {
+    const codes = [
+      'unreachable',
+      'timeout',
+      'http_status',
+      'bad_content_type',
+      'size_mismatch',
+      'redirect_rejected',
+      'interrupted',
+      'checksum_mismatch',
+    ] as const;
+    expect(new Set(codes.map(attemptReasonKey)).size).toBe(codes.length);
   });
 });

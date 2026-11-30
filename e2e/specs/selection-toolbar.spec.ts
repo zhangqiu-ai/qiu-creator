@@ -9,7 +9,8 @@ import { showSideTab } from '../fixtures/side.js';
  * 語氣 or Prompt never moves it, and the list stays inside the window (opening
  * where there is room, or scrolling); the library's prompts reach the toolbar's
  * list and the AI panel as soon as they change anywhere; a 全文 prompt says why
- * it cannot run on a selection and runs on the whole text; built-in names follow
+ * it cannot run on a selection and reads the whole text (its result is shown
+ * apart since QC-151, fulltext-results.spec.ts); built-in names follow
  * the interface language.
  * Set QC140_SHOTS=<dir> to also save screenshots for the acceptance record.
  */
@@ -284,7 +285,7 @@ test('自訂 prompt 在別處新增、改名、排序、刪除，面板和清單
   });
 });
 
-test('全文指令：清單說明去哪裡用，AI 面板選了就改寫整篇（QC-140）', async ({ desktop }) => {
+test('全文指令：清單說明去哪裡用，AI 面板選了就讀整篇（QC-140、QC-151）', async ({ desktop }) => {
   const { page, c } = await open(desktop);
   await showSideTab(page, 'AI');
   const made = await c.ai.prompts.create({
@@ -304,7 +305,7 @@ test('全文指令：清單說明去哪裡用，AI 面板選了就改寫整篇�
     'true',
   );
   await expect(
-    picker(page).getByText('「全文」指令改寫整篇文章：請在右側 AI 面板選用。'),
+    picker(page).getByText('「全文」指令讀整篇文章、結果另外顯示：請在右側 AI 面板選用。'),
   ).toBeVisible();
   await shot(page, 'full-picker');
   await page.keyboard.press('Escape');
@@ -312,8 +313,10 @@ test('全文指令：清單說明去哪裡用，AI 面板選了就改寫整篇�
   // Chosen in the panel it works on the whole article, though text stays selected.
   await chip.click();
   await expect(chip).toHaveAttribute('aria-pressed', 'true');
-  await expect(panel(page).getByText('全文指令：改寫整篇文章')).toBeVisible();
-  await expect(panel(page).getByRole('button', { name: '改寫全文' })).toBeVisible();
+  await expect(
+    panel(page).getByText('全文指令：讀整篇文章，結果顯示在下方，不改正文'),
+  ).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: '依全文生成' })).toBeVisible();
   await shot(page, 'full-panel');
   const before = desktop.upstream.seen.length;
   await panel(page).getByRole('button', { name: '生成', exact: true }).click();

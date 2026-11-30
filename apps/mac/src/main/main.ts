@@ -440,6 +440,13 @@ function registerIpc(): void {
     if (typeof text !== 'string' || text.length > ASSET_TEXT_MAX_BYTES) {
       throw new Error('invalid text');
     }
+    // e2e never touches the person's clipboard (QC-151, as QC-136 for pictures).
+    const e2e = wechatE2e();
+    if (e2e !== null) {
+      if (e2e.clipboardFails) throw new Error('clipboard refused');
+      e2e.clipboard = { text };
+      return;
+    }
     await clipboard.writeText(text);
   });
   registerWechatCopy(handle);
@@ -473,7 +480,7 @@ function notifyPublication(event: ChangeEvent): void {
 
 /**
  * e2e runs in the background (QC-060/QC-064) and must not touch the person's
- * clipboard or open native dialogs: copying (QC-136, QC-145) then writes to
+ * clipboard or open native dialogs: copying (QC-136, QC-145, text QC-151) then writes to
  * `qcE2e.clipboard`, fails when a spec sets `qcE2e.clipboardFails`, and saving
  * goes into `qcE2e.folder` instead of asking. Specs reach it with `app.evaluate`.
  */

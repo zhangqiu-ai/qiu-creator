@@ -6,12 +6,17 @@ import { useChangeEvents } from './events.js';
 import { Icon } from './Icon.js';
 import { t } from './i18n.js';
 import {
+  attemptReasonKey,
+  connectionKey,
   downloadPercent,
   failureKey,
   formatBytes,
+  lastAttempts,
   modelPhase,
+  sourceName,
   type ModelPhase,
 } from './semantic.js';
+import { TechnicalDetails } from './TechnicalDetails.js';
 
 /**
  * The local semantic model (QC-143): its status, kept fresh by the service's
@@ -90,6 +95,21 @@ export function useSemanticModel(client: CreatorHubClient): SemanticModel {
 }
 
 /**
+ * The sources in the order they are tried (QC-150): 「先從 hf-mirror.com 下載，
+ * 失敗時改用 Hugging Face。」 Names and order come from the service.
+ */
+export function sourceOrderText(status: SemanticModelStatus): string {
+  const [first, ...rest] = status.model.sources;
+  if (first === undefined) return '';
+  return rest.length === 0
+    ? t('assets.consentSourceOnly', { first: first.name })
+    : t('assets.consentSourceOrder', {
+        first: first.name,
+        second: rest.map((r) => r.name).join(' / '),
+      });
+}
+
+/**
  * 下載本機語意模型？ (PT-20261129-005 ③): everything the person needs to
  * decide, all from the service (the source in particular is configured
  * there), before a single byte is fetched.
@@ -131,7 +151,18 @@ export function ModelConsent({
         <dt>{t('assets.consentModel')}</dt>
         <dd>{m.name}</dd>
         <dt>{t('assets.consentSource')}</dt>
-        <dd className="mono sem-consent__url">{m.source_url}</dd>
+        <dd>
+          {sourceOrderText(status)}
+          <ul className="sem-consent__urls">
+            {m.sources.map((source) => (
+              <li key={source.id} className="mono sem-consent__url">
+                {source.url}
+              </li>
+            ))}
+          </ul>
+        </dd>
+        <dt>{t('assets.consentConnection')}</dt>
+        <dd>{t(connectionKey(status.network))}</dd>
         <dt>{t('assets.consentSize')}</dt>
         <dd>{formatBytes(m.bytes)}</dd>
         <dt>{t('assets.consentLicense')}</dt>
@@ -227,6 +258,14 @@ export function ModelProgress({
       >
         <i style={{ width: `${String(verifying ? 100 : pct)}%` }} />
       </div>
+      {s.network.source !== null && (
+        <p className="sem-card__via">
+          {t('assets.dlVia', {
+            source: sourceName(s, s.network.source),
+            connection: t(connectionKey(s.network)),
+          })}
+        </p>
+      )}
       {!verifying && (
         <div className="sem-card__acts">
           {paused ? (
@@ -264,6 +303,8 @@ export function ModelProgress({
 export function ModelFailed({ model }: { model: SemanticModel }) {
   const s = model.status;
   if (s === null) return null;
+  // QC-150: when both sources failed, what each one answered.
+  const answers = s.error?.code === 'download_failed' ? lastAttempts(s) : [];
   return (
     <div className="sem-card sem-card--failed" role="alert">
       <Icon name="alert" size={16} />
@@ -272,6 +313,23 @@ export function ModelFailed({ model }: { model: SemanticModel }) {
         <span>
           {t(failureKey(s.error?.code))} {t('assets.dlTextUnaffected')}
         </span>
+        {answers.length > 0 && (
+          <ul className="sem-card__attempts" aria-label={t('assets.dlAttempts')}>
+            {answers.map(({ name, attempt }) => (
+              <li key={attempt.source}>
+                {t('assets.dlAttempt', {
+                  source: name,
+                  reason: t(attemptReasonKey(attempt.code)),
+                  file: attempt.file,
+                })}
+              </li>
+            ))}
+          </ul>
+        )}
+        <span className="sem-card__via">{t(connectionKey(s.network))}</span>
+        <TechnicalDetails
+          text={answers.map(({ name, attempt }) => `${name}: ${attempt.message}`).join('\n')}
+        />
       </div>
       <button type="button" className="btn btn--small" onClick={model.download}>
         <Icon name="retry" size={13} />

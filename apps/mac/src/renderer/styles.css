@@ -3184,6 +3184,73 @@ h1[data-quiet-focus]:focus-visible {
   text-align: center;
 }
 
+/*
+ * QC-151 全文結果: apart from the rewrite flow, each result a card with the
+ * prompt, model and length, the text as written, and 複製／重新生成／移除.
+ */
+.ft {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--qc-line);
+}
+.ft__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.ft__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--qc-ink);
+}
+.ft__title:focus {
+  outline: none;
+}
+.ft__title:focus-visible {
+  outline: 2px solid var(--qc-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.ft__note {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--qc-ink3);
+}
+.ft__card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--qc-line);
+  border-radius: 8px;
+  background: var(--qc-surface);
+}
+.ft__card:focus-within {
+  border-color: var(--qc-accent);
+}
+.ft__name {
+  font-weight: 600;
+  color: var(--qc-ink2);
+}
+.ft__text {
+  max-height: 320px;
+  overflow: auto;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.ft__actions {
+  display: flex;
+  gap: 6px;
+}
+.ft__remove {
+  margin-left: auto;
+}
+
 /* ---- Settings: AI 服務 (QC-025) ---- */
 .settings__h:focus-visible {
   outline: 2px solid var(--qc-accent);
@@ -7351,6 +7418,7 @@ h1[data-quiet-focus]:focus-visible {
 .aiw__done,
 .aiw__failed,
 .ai__cand,
+.ft__card,
 .ai__failed {
   animation: qc-item-in var(--qc-dur-base) var(--qc-ease-out);
 }
@@ -9138,7 +9206,8 @@ mark.hit {
 }
 .sem-consent {
   display: grid;
-  grid-template-columns: 64px 1fr;
+  /* 連線方式 and the English labels are wider than the first ones. */
+  grid-template-columns: minmax(64px, max-content) 1fr;
   gap: 10px 12px;
   margin: 0;
   padding-top: 12px;
@@ -9155,6 +9224,25 @@ mark.hit {
 }
 .sem-consent__url {
   font-size: 12px;
+  color: var(--qc-ink3);
+}
+/* QC-150: every source in the order tried, under the sentence that says it. */
+.sem-consent__urls {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.sem-card__via {
+  margin: 0;
+  color: var(--qc-ink3);
+  font-size: 12px;
+}
+/* What each source answered when both failed. */
+.sem-card__attempts {
+  margin: 4px 0 2px;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--qc-ink2);
 }
 .aindex__battery {
   display: flex;
