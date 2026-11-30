@@ -1,12 +1,13 @@
 import { loadConfig, tokenFilePath } from './config.js';
 import { startHost } from './host.js';
 import { DEFAULT_LOG_MAX_BYTES, RotatingLogFile, trimFile } from './log-file.js';
+import { startRefusal } from './start-guard.js';
 
-// `pnpm dev` sets this so development never touches the real ~/CreatorHub by accident.
-if (process.env['CREATORHUB_REQUIRE_HOME'] === '1' && !process.env['CREATORHUB_HOME']) {
-  process.stderr.write(
-    'CREATORHUB_HOME is required in dev, e.g. CREATORHUB_HOME="$(mktemp -d)" pnpm dev\n',
-  );
+// QC-152: never open the real ~/CreatorHub by accident (an unset CREATORHUB_HOME, or the
+// real folder outside launchd). Checked before anything touches the disk.
+const refusal = startRefusal();
+if (refusal !== null) {
+  process.stderr.write(`${refusal}\n`);
   process.exit(2);
 }
 
@@ -59,6 +60,8 @@ process.on('unhandledRejection', fatal('unhandledRejection'));
 log().info(
   {
     home: config.home,
+    // The bound address (scripts/smoke-artifact.ts starts it on port 0 and reads it here).
+    address: host.address,
     token:
       config.tokenSource === 'env' ? 'from CREATORHUB_TOKEN' : `from ${tokenFilePath(config.home)}`,
   },

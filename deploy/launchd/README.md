@@ -25,6 +25,17 @@
 
 `/health` 會回 `version`、`commit`（工作目錄有未提交修改時，結尾是 `-dirty`）和 `built_at`。
 
+## 啟動標記（QC-152）
+
+範本設了 `CREATORHUB_LAUNCHED_BY=launchd`，服務靠它判斷可以開真實的 `~/CreatorHub`。
+
+- **規則：** 服務在兩種情況會拒絕啟動（結束碼 2，原因寫在 stderr）：沒有 `CREATORHUB_HOME`；或 `CREATORHUB_HOME` 是真實的 `~/CreatorHub`，卻沒有這個標記。
+  - 起因：2026-11-29 有人 `import('./server.mjs')`「檢查」建置產物，沒設 `CREATORHUB_HOME`，結果開了真實資料並遷移到 0030。
+- **upgrade 與 rollback 要用含標記的 checkout 執行**：plist 由執行 `qc.sh` 的那份 checkout 的範本渲染。從 QC-152 之前的舊 checkout 跑 rollback 換回新版，寫出的 plist 沒有標記，新版會被拒絕啟動，而手動 rollback 不會自動換回。
+- 為了這個標記，upgrade 和 rollback 都改成先重寫 plist，再交換 `server`。這樣交換途中當機或重開機，launchd 也會用新 plist 啟動新版；舊版不看這個變數，先寫入不影響舊版。
+- **建置產物不要直接執行**：`bin/node server.mjs` 或 `import('./server.mjs')` 都會啟動服務。要確認建置能啟動，用 `tsx services/mac-server/scripts/smoke-artifact.ts <產物資料夾>`：`HOME`、`CREATORHUB_HOME` 都用新的臨時資料夾，埠用 0，查 `/health` 後停掉並刪除臨時資料夾。
+  - 手動煙霧測試用 `HOME=$tmp CREATORHUB_HOME=$tmp bin/node server.mjs` 也可以（不是真實資料夾，不需要標記）。
+
 ## 佔位符
 
 | 佔位符 | 例子 | 說明 |
@@ -75,7 +86,7 @@ deploy/qc.sh rollback --yes
 
 1. 讀 `~/CreatorHub/data/api-token`，呼叫 `POST /api/v1/backups`，要 201 且 `integrity: ok`。**備份失敗就中止，什麼都不改**（服務沒在跑、沒有權杖、備份失敗都算）。
 2. 新版服務與新 .app 先複製到暫存位置（`server.next`、`.qiu-creator.app.next`）。
-3. 停服務（`launchctl bootout` 送出訊號就回傳，服務要等行程結束才從 launchd 移除，所以會輪詢 `launchctl print` 到服務消失，最多 10 秒；10 秒後還在就中止並說明「舊版仍在原位、可以重跑」，此時什麼都還沒換），把舊版改名為 `server.prev`（舊 .app 放在 `app.prev/`），新版換上，重寫 plist，`bootstrap`。
+3. 停服務（`launchctl bootout` 送出訊號就回傳，服務要等行程結束才從 launchd 移除，所以會輪詢 `launchctl print` 到服務消失，最多 10 秒；10 秒後還在就中止並說明「舊版仍在原位、可以重跑」，此時什麼都還沒換），先重寫 plist（QC-152），再把舊版改名為 `server.prev`（舊 .app 放在 `app.prev/`），換上新版，然後 `bootstrap`。
 4. 等 `/health` 回報新版。**沒有回報就自動回滾**：換回舊版、重新載入、確認舊版健康，然後報錯並印出升級前備份的 id。
 
 ### rollback

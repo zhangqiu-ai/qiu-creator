@@ -11,7 +11,7 @@ corepack pnpm install
 
 ### 啟動 Mac 服務
 
-開發一律使用臨時資料目錄，不碰真實的 `~/CreatorHub`（沒設定 `CREATORHUB_HOME` 時 `dev` 會拒絕啟動）：
+開發一律使用臨時資料目錄，不碰真實的 `~/CreatorHub`。沒設定 `CREATORHUB_HOME` 時服務會拒絕啟動；指到真實的 `~/CreatorHub` 時，只有 launchd 啟動的服務能開（QC-152）：
 
 ```sh
 export CREATORHUB_HOME="$(mktemp -d)"

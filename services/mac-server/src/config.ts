@@ -25,7 +25,8 @@ export function defaultHome(): string {
 
 /**
  * Build config from environment variables:
- * - `CREATORHUB_HOME` (default `~/CreatorHub`; dev and tests must point it at a temp dir)
+ * - `CREATORHUB_HOME` (default `~/CreatorHub` here; `main.ts` refuses to start without it,
+ *   and on the real folder outside launchd: see start-guard.ts, QC-152)
  * - `CREATORHUB_HOST` (default `127.0.0.1`), `CREATORHUB_PORT` (default 7420)
  * - `CREATORHUB_TOKEN`; when unset, a random token is created once in
  *   `<home>/data/api-token` with mode 0600 and reused afterwards.

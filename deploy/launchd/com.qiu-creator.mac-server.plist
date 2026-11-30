@@ -25,6 +25,9 @@
   <dict>
     <key>CREATORHUB_HOME</key>
     <string>__USER_HOME__/CreatorHub</string>
+    <!-- QC-152: the service refuses to open ~/CreatorHub unless launchd started it. -->
+    <key>CREATORHUB_LAUNCHED_BY</key>
+    <string>launchd</string>
     <key>CREATORHUB_HOST</key>
     <string>127.0.0.1</string>
     <key>CREATORHUB_PORT</key>

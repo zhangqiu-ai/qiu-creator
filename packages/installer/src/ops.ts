@@ -337,11 +337,14 @@ export async function upgrade(o: Options, d: Deps): Promise<void> {
   // 3. Swap, keeping the old ones as .prev.
   await run.act('stop service and swap in the new build', async () => {
     await run.bootout(STAYS_PUT);
+    // The plist first (QC-152): a crash or reboot mid-swap must not leave launchd starting the
+    // new build with an old plist that lacks CREATORHUB_LAUNCHED_BY (it would refuse to start).
+    // The old build ignores the variable, so writing it early is harmless.
+    run.writePlist();
     swapDirs(p.server, p.serverNext, p.serverPrev);
     fs.mkdirSync(p.appPrevDir, { recursive: true });
     if (run.exists(p.app)) swapDirs(p.app, p.appNext, p.appPrev);
     else mv(p.appNext, p.app);
-    run.writePlist();
   });
 
   // 4. Start it; on any failure go back to the previous build.
@@ -414,13 +417,14 @@ export async function rollback(o: Options, d: Deps): Promise<void> {
 
   await run.act(`stop service; exchange ${from.version} <-> ${target.version}`, async () => {
     await run.bootout(STAYS_PUT);
+    // Before the exchange, as in upgrade (QC-152).
+    run.writePlist();
     for (const step of exchangePlan({ current: p.server, prev: p.serverPrev })) {
       mv(step.from, step.to);
     }
     if (run.exists(p.appPrev) && run.exists(p.app)) {
       for (const step of exchangePlan({ current: p.app, prev: p.appPrev })) mv(step.from, step.to);
     }
-    run.writePlist();
   });
   await run.act('launchctl bootstrap', () => run.bootstrap());
   if (!(await run.waitHealthy(target))) {
