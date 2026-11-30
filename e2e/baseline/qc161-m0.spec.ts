@@ -2,16 +2,16 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { fail, ok } from '../../../../services/mac-server/test/fake-ai.js';
-import { pngBytes } from '../../../../services/mac-server/test/fixtures.js';
-import { test } from '../../../../e2e/fixtures/desktop.js';
-import { collapseSide, showSideTab } from '../../../../e2e/fixtures/side.js';
+import { fail, ok } from '../../services/mac-server/test/fake-ai.js';
+import { pngBytes } from '../../services/mac-server/test/fixtures.js';
+import { test } from '../fixtures/desktop.js';
+import { collapseSide, showSideTab } from '../fixtures/side.js';
 
 /*
  * QC-161 M0 baseline screenshots: the App as it is before the UI/UX overhaul,
  * at 1440×900 and 1024×768 (and the 760 minimum), for later before/after
  * comparison (plan 21.3 V-01–V-10 and the main pages). Not part of the e2e
- * suite: run with docs/qc161/m0/capture/playwright.config.ts. The App runs in
+ * suite (its testDir is e2e/specs): run with e2e/baseline/playwright.config.ts. The App runs in
  * the background with a temporary CREATORHUB_HOME and a fake AI (the e2e
  * desktop fixture); every text below is sample content written for this.
  * Each scene records its own failure and the run goes on, so a missing shot
@@ -19,7 +19,7 @@ import { collapseSide, showSideTab } from '../../../../e2e/fixtures/side.js';
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SHOTS = path.join(here, '..', 'shots');
+const SHOTS = path.join(here, '..', '..', 'docs', 'qc161', 'm0', 'shots');
 
 const TITLE = '阳台种番茄的第一个夏天';
 const BODY = [
@@ -83,7 +83,10 @@ async function seed(desktop: Desktop) {
 
 async function openWork(page: Page, title: RegExp): Promise<void> {
   await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
-  await page.getByRole('region', { name: '作品', exact: true }).getByRole('button', { name: title }).click();
+  await page
+    .getByRole('region', { name: '作品', exact: true })
+    .getByRole('button', { name: title })
+    .click();
   await expect(pane(page).locator('.qc-md-editor__content')).toBeVisible();
 }
 
@@ -109,7 +112,10 @@ for (const size of [
         await run();
         await shot(name);
       } catch (err) {
-        failures.push({ scene: name, error: err instanceof Error ? err.message.split('\n')[0] ?? '' : String(err) });
+        failures.push({
+          scene: name,
+          error: err instanceof Error ? (err.message.split('\n')[0] ?? '') : String(err),
+        });
       }
     };
 
@@ -122,12 +128,14 @@ for (const size of [
       await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
     });
 
-    const { c, work } = await seed(desktop);
+    await seed(desktop);
     await page.reload();
 
     await scene('P01-library', async () => {
       await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
-      await expect(page.getByRole('region', { name: '作品', exact: true })).toContainText('阳台种番茄');
+      await expect(page.getByRole('region', { name: '作品', exact: true })).toContainText(
+        '阳台种番茄',
+      );
     });
     await scene('V01-editor-side-closed', async () => {
       await openWork(page, /阳台种番茄/);
@@ -152,11 +160,17 @@ for (const size of [
     });
     await scene('V03-publish-wechat-filled', async () => {
       await showSideTab(page, '預覽');
-      await split(page).getByRole('tablist', { name: '平台' }).getByRole('tab', { name: /公眾號/ }).click();
+      await split(page)
+        .getByRole('tablist', { name: '平台' })
+        .getByRole('tab', { name: /公眾號/ })
+        .click();
       upstream.script(
         'anthropic',
         json({ title: '阳台种番茄的第一个夏天：从一粒种子到二十斤果实' }),
-        json({ summary: '六平米阳台种四棵番茄，一个夏天收了二十斤。从选种、育苗到搭架、授粉，记录每一步踩过的坑。' }),
+        json({
+          summary:
+            '六平米阳台种四棵番茄，一个夏天收了二十斤。从选种、育苗到搭架、授粉，记录每一步踩过的坑。',
+        }),
         json({ tags: ['阳台种菜', '番茄', '新手园艺'] }),
       );
       await split(page).getByRole('button', { name: 'AI 從正文提取' }).click();
@@ -165,22 +179,37 @@ for (const size of [
         await intro.getByLabel('之後不再說明').check();
         await intro.getByRole('button', { name: '同意並提取' }).click();
       }
-      await expect(split(page).getByRole('status').filter({ hasText: '剛剛 AI 填入' })).toBeVisible({ timeout: 20_000 });
+      await expect(split(page).getByRole('status').filter({ hasText: '剛剛 AI 填入' })).toBeVisible(
+        { timeout: 20_000 },
+      );
     });
     await scene('V04-publish-over-and-candidates', async () => {
       await showSideTab(page, '預覽');
-      await split(page).getByRole('tablist', { name: '平台' }).getByRole('tab', { name: /視頻號/ }).click();
-      await split(page).getByRole('region', { name: '發布資料' }).getByRole('textbox', { name: '標題' }).fill('六平米阳台种番茄的第一个夏天全记录');
+      await split(page)
+        .getByRole('tablist', { name: '平台' })
+        .getByRole('tab', { name: /視頻號/ })
+        .click();
+      await split(page)
+        .getByRole('region', { name: '發布資料' })
+        .getByRole('textbox', { name: '標題' })
+        .fill('六平米阳台种番茄的第一个夏天全记录');
       upstream.script(
         'anthropic',
-        json({ wechat_channels: { titles: ['阳台番茄一夏收二十斤', '新手种番茄的五个坑', '番茄为什么比市场甜？'] } }),
+        json({
+          wechat_channels: {
+            titles: ['阳台番茄一夏收二十斤', '新手种番茄的五个坑', '番茄为什么比市场甜？'],
+          },
+        }),
       );
       await split(page).getByRole('button', { name: 'AI 候選標題' }).click();
       await expect(split(page).getByRole('option')).not.toHaveCount(0, { timeout: 15_000 });
     });
     await scene('V05-apply-to-others', async () => {
       await showSideTab(page, '預覽');
-      await split(page).getByRole('tablist', { name: '平台' }).getByRole('tab', { name: /公眾號/ }).click();
+      await split(page)
+        .getByRole('tablist', { name: '平台' })
+        .getByRole('tab', { name: /公眾號/ })
+        .click();
       await split(page)
         .getByRole('region', { name: '發布資料' })
         .getByRole('region', { name: '標題', exact: true })
@@ -202,7 +231,11 @@ for (const size of [
       await page.getByRole('button', { name: '收起側欄' }).first().click();
     });
     await scene('V09a-dark-editor-preview', async () => {
-      await page.getByRole('button', { name: '展開側欄' }).first().click().catch(() => undefined);
+      await page
+        .getByRole('button', { name: '展開側欄' })
+        .first()
+        .click()
+        .catch(() => undefined);
       await page.emulateMedia({ colorScheme: 'dark' });
       await showSideTab(page, '預覽');
       await split(page).getByRole('tab', { name: '發布資料' }).click();
@@ -229,7 +262,8 @@ for (const size of [
       await page.waitForTimeout(800);
     });
     await app.evaluate(({ BrowserWindow }) => {
-      for (const w of BrowserWindow.getAllWindows()) w.webContents.send('creatorhub:event-status', 'open');
+      for (const w of BrowserWindow.getAllWindows())
+        w.webContents.send('creatorhub:event-status', 'open');
     });
 
     const pages: [string, string][] = [
@@ -248,12 +282,18 @@ for (const size of [
     await scene('P13-image-post', async () => {
       await openWork(page, /秋天的阳台改造/).catch(async () => {
         await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
-        await page.getByRole('region', { name: '作品', exact: true }).getByRole('button', { name: /秋天的阳台改造/ }).click();
+        await page
+          .getByRole('region', { name: '作品', exact: true })
+          .getByRole('button', { name: /秋天的阳台改造/ })
+          .click();
       });
     });
     await scene('P14-video-work', async () => {
       await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
-      await page.getByRole('region', { name: '作品', exact: true }).getByRole('button', { name: /十分钟凉拌黄瓜/ }).click();
+      await page
+        .getByRole('region', { name: '作品', exact: true })
+        .getByRole('button', { name: /十分钟凉拌黄瓜/ })
+        .click();
     });
 
     // V-07 at the App's minimum window (760 wide, decisions 2026-11-30).
@@ -267,8 +307,6 @@ for (const size of [
       });
     }
 
-    void c;
-    void work;
     writeFileSync(path.join(dir, 'failures.json'), JSON.stringify(failures, null, 2));
   });
 }

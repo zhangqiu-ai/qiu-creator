@@ -23,17 +23,17 @@
   - 功能映射表：[feature-map.md](feature-map.md)。
   - 23.3 核實：[verification.md](verification.md)。
   - 逐項盤點證據：[inventory/](inventory/)。
-  - 基線截圖：[shots/](shots/)，以及可重跑的截圖腳本 [capture/](capture/)。
+  - 基線截圖：[shots/](shots/)，以及可重跑的截圖腳本 [e2e/baseline/](../../../e2e/baseline/)。
 - 不包含的內容：產品程式的任何改動；平台最新規則的對外查證；方案 21.4 的效能量測。
 
 ### 已修改模組
 
-- 只新增 `docs/qc161/m0/` 下的文件、截圖與截圖腳本。產品程式、測試、`.tasks` 都沒有動。
-- 截圖腳本 `capture/baseline.spec.ts` 沿用 e2e 的 desktop fixture：App 在背景執行、用臨時資料目錄、用假 AI。它有自己的 Playwright 設定，不在 e2e 全套裡，不影響全套測試。重跑方式：
+- 只新增 `docs/qc161/m0/` 下的文件與截圖，以及 `e2e/baseline/` 的截圖腳本。產品程式、測試、`.tasks` 都沒有動。
+- 截圖腳本 `e2e/baseline/qc161-m0.spec.ts` 沿用 e2e 的 desktop fixture：App 在背景執行、用臨時資料目錄、用假 AI。它有自己的 Playwright 設定（e2e 全套的 testDir 是 `e2e/specs`），不在 e2e 全套裡；放在 `e2e/` 下是為了讓根目錄 lint 與型別檢查涵蓋它，不影響全套測試。重跑方式：
 
   ```sh
   pnpm --filter @qiu-creator/mac build
-  npx playwright test --config=docs/qc161/m0/capture/playwright.config.ts
+  npx playwright test --config=e2e/baseline/playwright.config.ts
   ```
 
 ### 功能保留與遷移
@@ -76,7 +76,7 @@
 
 | ID | 結果 | 環境／證據 | 說明 |
 |---|---|---|---|
-| M0-shots | 54 張已截，各尺寸缺 1 張（V10b） | `capture/baseline.spec.ts`，Electron 背景執行，臨時資料目錄，假 AI | 只截圖，不斷言產品行為 |
+| M0-shots | 54 張已截，各尺寸缺 1 張（V10b） | `e2e/baseline/qc161-m0.spec.ts`，Electron 背景執行，臨時資料目錄，假 AI | 只截圖，不斷言產品行為 |
 | 產品測試 | 未執行 | — | M0 不改產品程式。映射表列出的既有測試名稱都用 grep 對照過，沒有實際跑。 |
 
 ### 截圖清單（`shots/1440x900/` 與 `shots/1024x768/`，檔名相同）
@@ -106,7 +106,7 @@
 ### 風險與回退
 
 - 風險：映射表是 M0 當下（`8e78086`）的狀態；之後合進來的功能要補列。
-- 回退方式：只有文件，刪掉 `docs/qc161/m0/` 即可。
+- 回退方式：刪掉 `docs/qc161/m0/` 與 `e2e/baseline/` 即可。
 - 阻塞項：無。
 
 ### 結論
