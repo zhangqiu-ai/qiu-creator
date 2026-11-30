@@ -13,16 +13,16 @@ import { UiCard, UiListRow } from './Truncate.js';
 /*
  * 元件總覽 (QC-161 M2-2): every v2 shared component in the order of the
  * Token board's component area, for development runs in v2 only. The
- * toolbar demos run at fixed container widths so each collapse step shows.
+ * toolbar demos run at a range of container widths so each collapse step shows.
  */
 
-/** The editor toolbar's steps from board 04 ③: <700, <560, <440. */
+/** The editor toolbar; what goes into 更多 first follows board 04 ③. */
 function editorGroups(press: (label: string) => void): ToolGroup[] {
   const item = (
     id: string,
     label: string,
     icon: Parameters<typeof UiIconButton>[0]['icon'],
-    extra: { moreBelow?: number; iconOnly?: boolean } = {},
+    extra: { moreRank?: number; iconRank?: number; iconOnly?: boolean } = {},
   ) => ({
     id,
     label,
@@ -40,27 +40,27 @@ function editorGroups(press: (label: string) => void): ToolGroup[] {
         item('redo', t('ui.tbRedo'), 'redo', { iconOnly: true }),
       ],
     },
-    { id: 'block', items: [item('paragraph', t('ui.tbParagraph'), 'heading')] },
+    { id: 'block', items: [item('paragraph', t('ui.tbParagraph'), 'heading', { iconRank: 1 })] },
     {
       id: 'marks',
       items: [
-        item('bold', t('ui.tbBold'), 'bold', { iconOnly: true, moreBelow: 440 }),
-        item('italic', t('ui.tbItalic'), 'italic', { iconOnly: true, moreBelow: 440 }),
-        item('underline', t('ui.tbUnderline'), 'underline', { iconOnly: true, moreBelow: 700 }),
+        item('bold', t('ui.tbBold'), 'bold', { iconOnly: true, moreRank: 5 }),
+        item('italic', t('ui.tbItalic'), 'italic', { iconOnly: true, moreRank: 6 }),
+        item('underline', t('ui.tbUnderline'), 'underline', { iconOnly: true, moreRank: 1 }),
       ],
     },
     {
       id: 'lists',
       items: [
-        item('bullets', t('ui.tbBullets'), 'listBullet', { iconOnly: true, moreBelow: 560 }),
-        item('numbers', t('ui.tbNumbers'), 'listOrdered', { iconOnly: true, moreBelow: 700 }),
+        item('bullets', t('ui.tbBullets'), 'listBullet', { iconOnly: true, moreRank: 3 }),
+        item('numbers', t('ui.tbNumbers'), 'listOrdered', { iconOnly: true, moreRank: 2 }),
       ],
     },
     {
       id: 'insert',
       items: [
-        item('link', t('ui.tbLink'), 'link', { iconOnly: true, moreBelow: 560 }),
-        item('insert', t('ui.tbInsert'), 'plus'),
+        item('link', t('ui.tbLink'), 'link', { iconOnly: true, moreRank: 4 }),
+        item('insert', t('ui.tbInsert'), 'plus', { iconRank: 2 }),
       ],
     },
   ];
@@ -80,15 +80,15 @@ function actionGroups(press: (label: string) => void): ToolGroup[] {
           label: t('ui.tbAiImprove'),
           icon: 'spark',
           variant: 'ai',
-          iconOnlyBelow: 560,
+          iconRank: 2,
           onSelect: on(t('ui.tbAiImprove')),
         },
         {
           id: 'sync',
           label: t('ui.tbSync'),
           icon: 'sync',
-          iconOnlyBelow: 560,
-          moreBelow: 360,
+          iconRank: 1,
+          moreRank: 4,
           onSelect: on(t('ui.tbSync')),
         },
       ],
@@ -101,7 +101,7 @@ function actionGroups(press: (label: string) => void): ToolGroup[] {
           label: t('ui.tbHistory'),
           icon: 'history',
           iconOnly: true,
-          moreBelow: 420,
+          moreRank: 1,
           onSelect: on(t('ui.tbHistory')),
         },
         {
@@ -109,7 +109,7 @@ function actionGroups(press: (label: string) => void): ToolGroup[] {
           label: t('ui.tbAssets'),
           icon: 'image',
           iconOnly: true,
-          moreBelow: 420,
+          moreRank: 2,
           onSelect: on(t('ui.tbAssets')),
         },
         {
@@ -117,7 +117,7 @@ function actionGroups(press: (label: string) => void): ToolGroup[] {
           label: t('ui.tbProps'),
           icon: 'sliders',
           iconOnly: true,
-          moreBelow: 420,
+          moreRank: 3,
           onSelect: on(t('ui.tbProps')),
         },
         {
@@ -238,32 +238,41 @@ function ComponentGallery() {
 
       <Section title={t('ui.gStatus')}>
         <div className="ui-gallery__row">
-          <StatusLabel status="ready" />
-          <StatusLabel status="incomplete" />
-          <StatusLabel status="blocked" />
-          <StatusLabel status="unconfigured" />
-          <StatusLabel status="processing" />
+          {/* Sets wrap whole, so no label is left alone on a line. */}
+          <span className="ui-gallery__set">
+            <StatusLabel status="ready" />
+            <StatusLabel status="incomplete" />
+            <StatusLabel status="blocked" />
+          </span>
+          <span className="ui-gallery__set">
+            <StatusLabel status="unconfigured" />
+            <StatusLabel status="processing" />
+          </span>
         </div>
       </Section>
 
       <Section title={t('ui.gSave')}>
         <div className="ui-gallery__row">
-          <SaveState state="saved" />
-          <SaveState state="unsaved" />
-          <SaveState state="saving" />
-          <SaveState
-            state="failed"
-            onRetry={() => {
-              setLast(t('ui.retry'));
-            }}
-          />
-          <SaveState
-            state="conflict"
-            onCompare={() => {
-              setLast(t('ui.compare'));
-            }}
-          />
-          <SaveState state="readOnly" />
+          <span className="ui-gallery__set">
+            <SaveState state="saved" />
+            <SaveState state="unsaved" />
+            <SaveState state="saving" />
+          </span>
+          <span className="ui-gallery__set">
+            <SaveState
+              state="failed"
+              onRetry={() => {
+                setLast(t('ui.retry'));
+              }}
+            />
+            <SaveState
+              state="conflict"
+              onCompare={() => {
+                setLast(t('ui.compare'));
+              }}
+            />
+            <SaveState state="readOnly" />
+          </span>
         </div>
       </Section>
 
@@ -302,18 +311,18 @@ function ComponentGallery() {
       <Section title={t('ui.gToolbar')}>
         <div className="ui-gallery__frames" data-demo="editor">
           <DemoFrame resizable>
-            <AdaptiveToolbar label={t('ui.toolbarLabel')} groups={editor} tightBelow={760} />
+            <AdaptiveToolbar label={t('ui.toolbarLabel')} groups={editor} />
           </DemoFrame>
-          {[720, 640, 500, 400, 220].map((w) => (
+          {[480, 400, 340, 300, 260, 220, 180, 140].map((w) => (
             <DemoFrame key={w} width={w}>
-              <AdaptiveToolbar label={t('ui.toolbarLabel')} groups={editor} tightBelow={760} />
+              <AdaptiveToolbar label={t('ui.toolbarLabel')} groups={editor} />
             </DemoFrame>
           ))}
         </div>
         <div className="ui-gallery__frames" data-demo="actions">
-          {[640, 500, 400, 320].map((w) => (
+          {[420, 340, 300, 240, 200, 160].map((w) => (
             <DemoFrame key={w} width={w}>
-              <AdaptiveToolbar label={t('ui.actionsLabel')} groups={actions} tightBelow={640} />
+              <AdaptiveToolbar label={t('ui.actionsLabel')} groups={actions} />
             </DemoFrame>
           ))}
         </div>

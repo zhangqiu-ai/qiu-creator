@@ -4,14 +4,15 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon, type IconName } from '../Icon.js';
 import { t } from '../i18n.js';
 import { Tip } from '../Tip.js';
-import { collapseAt, type CollapseSpec, type CollapseState } from './collapse.js';
+import { collapseAt, type FitGroup, type FitMetrics } from './collapse.js';
 
 /*
- * The adaptive toolbar (QC-161 M2-2, DESIGN.md 「自適應收合」). It measures
- * its own width, which is its column's, and collapses in the fixed order of
- * collapse.ts: tighter gaps, then icons only, then 「更多」 (a UI SDK Menu),
- * then whole groups wrap. Arrow keys, the one tab stop and the menu are UI
- * SDK's Toolbar and Menu.
+ * The adaptive toolbar (QC-161 M2-2, DESIGN.md 「自適應收合」). It measures its
+ * own width, which is its column's, and each item once (with its label and as
+ * an icon) in a hidden ruler; it collapses only when its content does not fit,
+ * in the order of collapse.ts: tighter gaps, icons only, 「更多」 (a UI SDK
+ * Menu), then whole groups wrap. Arrow keys, the one tab stop and the menu are
+ * UI SDK's Toolbar and Menu.
  */
 
 export interface ToolItem {
@@ -20,8 +21,10 @@ export interface ToolItem {
   icon?: IconName;
   /** Always icon-only (its name is the tip), like 粗體 or 斜體. */
   iconOnly?: boolean;
-  iconOnlyBelow?: number;
-  moreBelow?: number;
+  /** Gives up its label at this rank (lower first); leave out to keep it. */
+  iconRank?: number;
+  /** Moves into 「更多」 at this rank (lower first); leave out to keep it in the bar. */
+  moreRank?: number;
   variant?: 'ghost' | 'ai';
   onSelect: () => void;
 }
@@ -40,7 +43,8 @@ export function useContainerWidth<T extends HTMLElement>(): [
   useLayoutEffect(() => {
     const el = ref.current;
     if (el === null) return;
-    setWidth(el.getBoundingClientRect().width);
+    const style = getComputedStyle(el);
+    setWidth(el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
     const observer = new ResizeObserver(([entry]) => {
       if (entry !== undefined) setWidth(entry.contentRect.width);
     });
@@ -52,35 +56,60 @@ export function useContainerWidth<T extends HTMLElement>(): [
   return [ref, width];
 }
 
-export function toolbarSpec(groups: readonly ToolGroup[], tightBelow?: number): CollapseSpec {
-  return {
-    ...(tightBelow === undefined ? {} : { tightBelow }),
-    items: groups.flatMap((g) =>
-      g.items.map((item) => ({
-        id: item.id,
-        hasIcon: item.icon !== undefined,
-        ...(item.iconOnlyBelow === undefined ? {} : { iconOnlyBelow: item.iconOnlyBelow }),
-        ...(item.moreBelow === undefined ? {} : { moreBelow: item.moreBelow }),
-      })),
-    ),
-  };
-}
+const GAPS = { itemGap: 2, groupGap: 8, tightGroupGap: 2, separator: 1 } as const;
 
-const NONE: CollapseState = { tight: false, iconOnly: new Set(), inMore: [] };
+type Measured = Readonly<Record<string, number>>;
+
+const sameWidths = (a: Measured, b: Measured): boolean => {
+  const keys = Object.keys(b);
+  return keys.length === Object.keys(a).length && keys.every((k) => a[k] === b[k]);
+};
+
+const itemClass = (item: ToolItem, iconOnly: boolean): string =>
+  `ui-btn ui-btn--${item.variant ?? 'ghost'} ui-btn--sm${iconOnly ? ' ui-btn--icon' : ''}`;
 
 export function AdaptiveToolbar({
   label,
   groups,
-  tightBelow,
 }: {
   label: string;
   groups: readonly ToolGroup[];
-  tightBelow?: number;
 }) {
   const [ref, width] = useContainerWidth<HTMLDivElement>();
-  const spec = useMemo(() => toolbarSpec(groups, tightBelow), [groups, tightBelow]);
-  const state = width === null ? NONE : collapseAt(width, spec);
-  const more = new Set(state.inMore);
+  const ruler = useRef<HTMLDivElement>(null);
+  const [measured, setMeasured] = useState<Measured>({});
+
+  // Measured after every render: the language, the font or a label may have changed.
+  useLayoutEffect(() => {
+    const next: Record<string, number> = {};
+    for (const el of ruler.current?.querySelectorAll<HTMLElement>('[data-measure]') ?? [])
+      next[el.dataset['measure'] ?? ''] = el.getBoundingClientRect().width;
+    if (!sameWidths(measured, next)) setMeasured(next);
+  });
+
+  const fit: FitGroup[] = useMemo(
+    () =>
+      groups.map((g) => ({
+        id: g.id,
+        items: g.items.map((item) => {
+          const full = measured[`${item.id}:full`] ?? 0;
+          const icon = measured[`${item.id}:icon`];
+          return {
+            id: item.id,
+            full,
+            ...(icon === undefined ? {} : { icon }),
+            ...(item.iconRank === undefined ? {} : { iconRank: item.iconRank }),
+            ...(item.moreRank === undefined ? {} : { moreRank: item.moreRank }),
+          };
+        }),
+      })),
+    [groups, measured],
+  );
+  const metrics: FitMetrics = { ...GAPS, more: measured['more'] ?? 28 };
+  const ready = width !== null && Object.keys(measured).length > 0;
+  const state = ready ? collapseAt(width, fit, metrics) : null;
+  const more = new Set(state?.inMore ?? []);
+  const iconOnlyNow = state?.iconOnly ?? new Set<string>();
   const byId = new Map(groups.flatMap((g) => g.items.map((i) => [i.id, i] as const)));
   const visible = groups
     .map((g) => ({ ...g, items: g.items.filter((i) => !more.has(i.id)) }))
@@ -101,9 +130,44 @@ export function AdaptiveToolbar({
     <div
       ref={ref}
       className="ui-tb-frame"
-      data-tight={state.tight ? '' : undefined}
-      data-more={state.inMore.length > 0 ? String(state.inMore.length) : undefined}
+      data-step={state === null ? undefined : String(state.step)}
+      data-tight={state?.tight === true ? '' : undefined}
+      data-wraps={state?.wraps === true ? '' : undefined}
+      data-content={state === null ? undefined : state.width.toFixed(2)}
+      data-previous={state?.previousWidth == null ? undefined : state.previousWidth.toFixed(2)}
     >
+      <div ref={ruler} className="ui-tb__ruler" aria-hidden="true" inert>
+        <span className="ui-tb__ruler-row">
+          {groups.flatMap((g) =>
+            g.items.flatMap((item) => {
+              const full = (
+                <span
+                  key={`${item.id}:full`}
+                  data-measure={`${item.id}:full`}
+                  className={itemClass(item, item.iconOnly === true)}
+                >
+                  {item.icon !== undefined && <Icon name={item.icon} size={16} />}
+                  {item.iconOnly !== true && <span className="ui-btn__label">{item.label}</span>}
+                </span>
+              );
+              if (item.icon === undefined || item.iconOnly === true) return [full];
+              return [
+                full,
+                <span
+                  key={`${item.id}:icon`}
+                  data-measure={`${item.id}:icon`}
+                  className={itemClass(item, true)}
+                >
+                  <Icon name={item.icon} size={16} />
+                </span>,
+              ];
+            }),
+          )}
+          <span data-measure="more" className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon">
+            <Icon name="more" size={16} />
+          </span>
+        </span>
+      </div>
       <Toolbar className="ui-tb" aria-label={label}>
         {visible.map((group, index) => (
           <Fragment key={group.id}>
@@ -112,14 +176,11 @@ export function AdaptiveToolbar({
             <span className="ui-tb__group" data-group={group.id}>
               {group.items.map((item) => {
                 const iconOnly =
-                  item.icon !== undefined &&
-                  (item.iconOnly === true || state.iconOnly.has(item.id));
+                  item.icon !== undefined && (item.iconOnly === true || iconOnlyNow.has(item.id));
                 const button = (
                   <ToolbarButton
                     key={item.id}
-                    className={`ui-btn ui-btn--${item.variant ?? 'ghost'} ui-btn--sm${
-                      iconOnly ? ' ui-btn--icon' : ''
-                    }`}
+                    className={itemClass(item, iconOnly)}
                     aria-label={iconOnly ? item.label : undefined}
                     data-item={item.id}
                     onClick={item.onSelect}
@@ -136,7 +197,7 @@ export function AdaptiveToolbar({
                   button
                 );
               })}
-              {index === last && state.inMore.length > 0 && (
+              {index === last && more.size > 0 && (
                 <Menu
                   onAction={(value) => {
                     byId.get(value)?.onSelect();
@@ -153,7 +214,7 @@ export function AdaptiveToolbar({
                     </ToolbarButton>
                   </Tip>
                   <MenuContent className="pop ui-menu" side="bottom" align="end" sideOffset={4}>
-                    {state.inMore.map((id) => {
+                    {(state?.inMore ?? []).map((id) => {
                       const item = byId.get(id);
                       if (item === undefined) return null;
                       return (

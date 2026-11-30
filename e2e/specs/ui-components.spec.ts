@@ -17,9 +17,9 @@ interface El {
 
 /*
  * QC-161 M2-2: the v2 shared components in 元件總覽 (設定 › 關於, development
- * runs in v2 only). The adaptive toolbar collapses by its container's width
- * in the order of DESIGN.md 「自適應收合」 (spacing, icons only, 更多, whole
- * groups wrap), 「更多」 works from the keyboard, and cut-off card and row
+ * runs in v2 only). The adaptive toolbar collapses only when its content
+ * does not fit its container, in the order of DESIGN.md 「自適應收合」
+ * (spacing, icons only, 更多, whole groups wrap), 「更多」 works from the keyboard, and cut-off card and row
  * text shows whole in a tip on hover and on keyboard focus.
  * QC161_SHOTS=<dir> saves the gallery for the side-by-side with the prototype.
  */
@@ -29,6 +29,131 @@ async function shot(target: Page | Locator, name: string): Promise<void> {
   if (dir === undefined || dir === '') return;
   mkdirSync(dir, { recursive: true });
   await target.screenshot({ path: path.join(dir, `m2-2-${name}.png`) });
+}
+
+/** What the sweep reads (the e2e project has no DOM types). */
+interface Node2 {
+  style: { width: string };
+  clientWidth: number;
+  scrollWidth: number;
+  textContent: string | null;
+  children: ArrayLike<Node2>;
+  getAttribute: (name: string) => string | null;
+  hasAttribute: (name: string) => boolean;
+  querySelector: (selector: string) => Node2 | null;
+  querySelectorAll: (selector: string) => ArrayLike<Node2>;
+  getBoundingClientRect: () => { left: number; right: number; top: number };
+}
+
+interface Snap {
+  available: number;
+  step: number;
+  tight: boolean;
+  wraps: boolean;
+  content: number;
+  previous: number | null;
+  actual: number;
+  rows: number[];
+  labelled: number;
+  more: boolean;
+  overflow: boolean;
+}
+
+/** Read one toolbar's state and its real layout. */
+const snap = (box: Locator): Promise<Snap> =>
+  box.evaluate((n) => {
+    const root = n as unknown as Node2;
+    const frame = root.querySelector('.ui-tb-frame');
+    const bar = root.querySelector('[data-slot="toolbar"]');
+    if (frame === null || bar === null) throw new Error('no toolbar');
+    const kids = Array.from(bar.children).map((k) => k.getBoundingClientRect());
+    const buttons = Array.from(bar.querySelectorAll('button')).map((b) =>
+      Math.round(b.getBoundingClientRect().top),
+    );
+    const counts = new Map<number, number>();
+    for (const top of buttons) counts.set(top, (counts.get(top) ?? 0) + 1);
+    const num = (name: string) => Number(frame.getAttribute(name) ?? 'NaN');
+    return {
+      available: frame.clientWidth,
+      step: num('data-step'),
+      tight: frame.hasAttribute('data-tight'),
+      wraps: frame.hasAttribute('data-wraps'),
+      content: num('data-content'),
+      previous: frame.hasAttribute('data-previous') ? num('data-previous') : null,
+      actual: Math.max(...kids.map((r) => r.right)) - Math.min(...kids.map((r) => r.left)),
+      rows: [...counts.values()],
+      labelled: bar.querySelectorAll('.ui-btn__label').length,
+      more: bar.querySelector('[data-item="more"]') !== null,
+      overflow: root.scrollWidth > root.clientWidth,
+    };
+  });
+
+/**
+ * Narrow a demo frame from `from` to `to`, checking the collapse at every width:
+ * steps only ever advance; a step is taken only when the one before did not fit
+ * (no early collapse); unwrapped, the toolbar is one line and its own estimate
+ * matches the real layout; wrapped, no line is left with a single button. The
+ * four stages appear in order. Screenshots just before and after each stage.
+ */
+async function sweep(page: Page, box: Locator, name: string, from: number, to: number) {
+  const setWidth = async (w: number) => {
+    await box.evaluate((n, px) => {
+      (n as unknown as Node2).style.width = `${String(px)}px`;
+    }, w);
+    await page.evaluate(
+      'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))',
+    );
+  };
+  const firstAt: Record<'tight' | 'icon' | 'more' | 'wrap', number | null> = {
+    tight: null,
+    icon: null,
+    more: null,
+    wrap: null,
+  };
+  let before: Snap | null = null;
+  let start: Snap | null = null;
+  await page.mouse.move(0, 0);
+  for (let w = from; w >= to; w -= 2) {
+    await setWidth(w);
+    const now = await snap(box);
+    const where = `${name} @ ${String(w)}`;
+    start ??= now;
+    expect(now.overflow, where).toBe(false);
+    if (before !== null) expect(now.step, where).toBeGreaterThanOrEqual(before.step);
+    if (now.step > 0) expect(now.previous ?? 0, where).toBeGreaterThan(now.available - 1);
+    if (now.wraps)
+      expect(
+        now.rows.every((count) => count >= 2),
+        where,
+      ).toBe(true);
+    else {
+      expect(now.rows, where).toHaveLength(1);
+      expect(Math.abs(now.content - now.actual), where).toBeLessThanOrEqual(2);
+      expect(now.actual, where).toBeLessThanOrEqual(now.available);
+    }
+    const stage =
+      firstAt.tight === null && now.tight
+        ? 'tight'
+        : firstAt.icon === null && now.labelled < start.labelled
+          ? 'icon'
+          : firstAt.more === null && now.more
+            ? 'more'
+            : firstAt.wrap === null && now.rows.length > 1
+              ? 'wrap'
+              : null;
+    if (stage !== null) {
+      firstAt[stage] = w;
+      await setWidth(w + 2);
+      await shot(box, `${name}-${stage}-before-${String(w + 2)}`);
+      await setWidth(w);
+      await shot(box, `${name}-${stage}-after-${String(w)}`);
+    }
+    before = now;
+  }
+  await box.evaluate((n) => {
+    (n as unknown as Node2).style.width = '';
+  });
+  return firstAt;
 }
 
 const nav = (page: Page) => page.getByRole('navigation', { name: '主導航' });
@@ -48,18 +173,6 @@ async function openGallery(page: Page): Promise<Locator> {
 /** The demo frame set `width` wide (its toolbar is 14px narrower: padding and border). */
 const frame = (gallery: Locator, demo: string, width: number) =>
   gallery.locator(`[data-demo="${demo}"] .ui-demo__box[data-frame="${String(width)}"]`);
-
-/** Tops of the visible toolbar buttons, grouped into rows. */
-async function rows(toolbar: Locator): Promise<number[]> {
-  const tops = await toolbar
-    .locator('button')
-    .evaluateAll((els) =>
-      els.map((n) => Math.round((n as unknown as El).getBoundingClientRect().top)),
-    );
-  const counts = new Map<number, number>();
-  for (const top of tops) counts.set(top, (counts.get(top) ?? 0) + 1);
-  return [...counts.values()];
-}
 
 test('v2 共用元件：自適應工具列依容器寬度收合、「更多」可用鍵盤、截斷文字有完整提示（QC-161 M2-2）', async ({
   desktop,
@@ -138,100 +251,58 @@ test('v2 共用元件：自適應工具列依容器寬度收合、「更多」�
     await expect(modes.getByRole('radio', { name: '適配' })).toBeChecked();
   });
 
-  await test.step('編輯器工具列：先縮間距，<700、<560、<440 依序收進「更多」，最窄整組換行', async () => {
-    const at = (w: number) => frame(gallery, 'editor', w).getByRole('toolbar', { name: '格式' });
-    const shown = (w: number) =>
-      at(w)
-        .locator('[data-item]')
-        .evaluateAll<string[], unknown>((els) =>
-          els.map((n) => (n as unknown as El).getAttribute('data-item') ?? ''),
-        );
-    await expect(frame(gallery, 'editor', 720)).toHaveCount(1);
-    await expect(gallery.locator('[data-demo="editor"] .ui-tb-frame[data-tight]')).not.toHaveCount(
-      0,
+  await test.step('編輯器工具列：放得下就不收；放不下才依序縮間距 → 只留圖示 → 「更多」 → 整組換行', async () => {
+    const box = gallery.locator('[data-demo="editor"] .ui-demo__box[data-frame="resizable"]');
+    await box.scrollIntoViewIfNeeded();
+    const at = await sweep(page, box, 'editor', 640, 100);
+    expect(at.tight).not.toBeNull();
+    expect(at.icon).not.toBeNull();
+    expect(at.more).not.toBeNull();
+    expect(at.wrap).not.toBeNull();
+    expect(at.tight ?? 0).toBeGreaterThan(at.icon ?? 0);
+    expect(at.icon ?? 0).toBeGreaterThan(at.more ?? 0);
+    expect(at.more ?? 0).toBeGreaterThan(at.wrap ?? 0);
+    // Wide enough for everything: nothing collapsed, labels shown.
+    const wide = await snap(frame(gallery, 'editor', 480));
+    expect(wide.step).toBe(0);
+    await expect(frame(gallery, 'editor', 480).getByRole('button', { name: '段落' })).toContainText(
+      '段落',
     );
-    expect(await shown(720)).toEqual([
-      'undo',
-      'redo',
-      'paragraph',
-      'bold',
-      'italic',
-      'underline',
-      'bullets',
-      'numbers',
-      'link',
-      'insert',
-    ]);
-    expect(await shown(640)).toEqual([
-      'undo',
-      'redo',
-      'paragraph',
-      'bold',
-      'italic',
-      'bullets',
-      'link',
-      'insert',
-      'more',
-    ]);
-    expect(await shown(500)).toEqual([
-      'undo',
-      'redo',
-      'paragraph',
-      'bold',
-      'italic',
-      'insert',
-      'more',
-    ]);
-    expect(await shown(400)).toEqual(['undo', 'redo', 'paragraph', 'insert', 'more']);
-    for (const w of [720, 640, 500, 400]) expect(await rows(at(w))).toHaveLength(1);
-    // Narrowest: whole groups wrap, never one button alone on a line, no sideways scroll.
-    const wrapped = await rows(at(220));
-    expect(wrapped.length).toBeGreaterThan(1);
-    expect(wrapped.every((n) => n >= 2)).toBe(true);
-    await expect(
-      at(220).locator('[data-slot="toolbar-separator"]:not([data-line-end])'),
-    ).toHaveCount(
-      (await at(220).locator('[data-slot="toolbar-separator"]').count()) - (wrapped.length - 1),
-    );
-    const box = frame(gallery, 'editor', 220);
-    expect(
-      await box.evaluate(
-        (n) => (n as unknown as El).scrollWidth <= (n as unknown as El).clientWidth,
-      ),
-    ).toBe(true);
   });
 
   await test.step('「更多」用鍵盤打開並執行收進去的項目', async () => {
-    const more = frame(gallery, 'editor', 400).getByRole('button', { name: '更多' });
+    const more = frame(gallery, 'editor', 140).getByRole('button', { name: '更多' });
     await more.focus();
     await page.keyboard.press('ArrowDown');
     const menu = page.getByRole('menu');
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole('menuitem')).toHaveText([
-      '粗體',
-      '斜體',
-      '底線',
-      '清單',
-      '編號清單',
-      '連結',
-    ]);
+    // 底線 and 編號清單 go first (board 04 ③); the menu lists them in toolbar order.
+    const items = await menu.getByRole('menuitem').allTextContents();
+    expect(items).toContain('底線');
+    expect(items).toContain('編號清單');
+    const order = ['粗體', '斜體', '底線', '清單', '編號清單', '連結'];
+    expect(items).toEqual(order.filter((x) => items.includes(x)));
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await expect(menu).toBeHidden();
-    await expect(gallery.locator('.ui-gallery__log')).toHaveText('已按「斜體」');
+    await expect(gallery.locator('.ui-gallery__log')).toHaveText(`已按「${items[1] ?? ''}」`);
     await expect(more).toBeFocused();
   });
 
-  await test.step('動作工具列：有名稱的先只留圖示（名稱進提示），再收進「更多」', async () => {
-    const at = (w: number) =>
-      frame(gallery, 'actions', w).getByRole('toolbar', { name: '作品動作' });
-    const improve = (w: number) => at(w).getByRole('button', { name: 'AI 智能完善' });
-    await expect(improve(640)).toContainText('AI 智能完善');
-    await expect(improve(500)).not.toContainText('AI 智能完善');
-    await expect(improve(500)).toHaveAttribute('data-tip', 'AI 智能完善');
-    await expect(at(400).getByRole('button', { name: '歷史' })).toHaveCount(0);
-    await expect(at(320).getByRole('button', { name: '同步到其他平台' })).toHaveCount(0);
-    await expect(at(320).getByRole('button', { name: '更多' })).toHaveCount(1);
+  await test.step('動作工具列：同樣的順序；只留圖示時名稱進提示', async () => {
+    const box = frame(gallery, 'actions', 420);
+    await box.scrollIntoViewIfNeeded();
+    // Down to just below where its last step stops fitting (91px of content):
+    // narrower than that, its lone ✦ group would sit on a line by itself.
+    const at = await sweep(page, box, 'actions', 420, 106);
+    expect(at.icon).not.toBeNull();
+    expect(at.more).not.toBeNull();
+    expect(at.tight ?? 0).toBeGreaterThan(at.icon ?? 0);
+    expect(at.icon ?? 0).toBeGreaterThan(at.more ?? 0);
+    const narrow = frame(gallery, 'actions', 160).getByRole('toolbar', { name: '作品動作' });
+    const improve = narrow.getByRole('button', { name: 'AI 智能完善' });
+    await expect(improve).not.toContainText('AI 智能完善');
+    await expect(improve).toHaveAttribute('data-tip', 'AI 智能完善');
   });
 
   await test.step('截斷的卡片與清單：滑過或鍵盤聚焦顯示完整標題，沒截斷的不顯示', async () => {
@@ -252,7 +323,10 @@ test('v2 共用元件：自適應工具列依容器寬度收合、「更多」�
     await page.keyboard.press('Tab');
     await expect(row).toBeFocused();
     await expect(tip).toBeVisible();
-    await expect(tip).toContainText(long);
+    // At this width the row's title fits and its details are cut: the tip has just those.
+    await expect(tip).toHaveText(
+      '阳台种菜与城市小空间园艺实验记录（二〇二六年春夏季） · 1,286 字 · 昨天 15:20',
+    );
     await page.keyboard.press('Escape');
     await expect(tip).toBeHidden();
     // Nothing cut off: no tip.

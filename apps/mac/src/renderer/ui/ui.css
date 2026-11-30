@@ -332,7 +332,7 @@
 }
 :root[data-shell='v2'] .ui-seg__indicator {
   position: absolute;
-  z-index: -1;
+  z-index: var(--qc-z-behind);
   top: var(--segmented-control-indicator-top);
   left: var(--segmented-control-indicator-left);
   width: var(--segmented-control-indicator-width);
@@ -353,8 +353,27 @@
 
 /* Adaptive toolbar: gaps first, then icons, then 更多, then whole groups wrap. */
 :root[data-shell='v2'] .ui-tb-frame {
+  position: relative;
   width: 100%;
   min-width: 0;
+}
+/* Measures every item once; zero-sized, so it never widens anything around it. */
+:root[data-shell='v2'] .ui-tb__ruler {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+:root[data-shell='v2'] .ui-tb__ruler-row {
+  display: flex;
+  width: max-content;
+}
+:root[data-shell='v2'] .ui-tb__ruler-row > * {
+  flex: none;
 }
 :root[data-shell='v2'] .ui-tb {
   display: flex;
@@ -419,7 +438,7 @@
 :root[data-shell='v2'] .ui-card__thumb {
   aspect-ratio: 4 / 3;
   border-radius: var(--ui-radius-sm);
-  background: var(--ui-bg-panel);
+  background: var(--ui-bg-hover);
 }
 :root[data-shell='v2'] .ui-card__title {
   display: -webkit-box;
@@ -465,8 +484,7 @@
   white-space: nowrap;
 }
 :root[data-shell='v2'] .ui-row__meta {
-  flex: 0 1 40%;
-  text-align: right;
+  flex: 0 0 min(240px, 40%);
 }
 :root[data-shell='v2'] .tip.ui-tip-full {
   max-width: 360px;
@@ -558,11 +576,16 @@
   grid-template-columns: repeat(auto-fill, minmax(180px, 220px));
   gap: 12px;
 }
+:root[data-shell='v2'] .ui-gallery__set {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 16px;
+}
 :root[data-shell='v2'] .ui-gallery__rows {
   margin: 0;
   padding: 0;
   list-style: none;
-  max-width: 520px;
 }
 
 :root[data-shell='v2'] .ui-sheet {

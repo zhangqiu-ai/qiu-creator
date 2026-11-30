@@ -7,7 +7,7 @@ import { defineMessages } from '../define.js';
  */
 export const ui = defineMessages({
   'zh-Hant': {
-    sampleMetaShort: '1,286 字 · 昨天 15:20',
+    sampleMetaShort: '廚房 · 1,286 字 · 昨天 15:20',
     actionsLabel: '作品動作',
     tbAiImprove: 'AI 智能完善',
     tbSync: '同步到其他平台',
@@ -84,7 +84,7 @@ export const ui = defineMessages({
     sampleList: '作品',
   },
   'zh-Hans': {
-    sampleMetaShort: '1,286 字 · 昨天 15:20',
+    sampleMetaShort: '厨房 · 1,286 字 · 昨天 15:20',
     actionsLabel: '作品操作',
     tbAiImprove: 'AI 智能完善',
     tbSync: '同步到其他平台',
@@ -161,7 +161,7 @@ export const ui = defineMessages({
     sampleList: '作品',
   },
   en: {
-    sampleMetaShort: '1,286 words · Yesterday 15:20',
+    sampleMetaShort: 'Kitchen · 1,286 words · 15:20',
     actionsLabel: 'Post actions',
     tbAiImprove: 'Improve with AI',
     tbSync: 'Sync to other platforms',
