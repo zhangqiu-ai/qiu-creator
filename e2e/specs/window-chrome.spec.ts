@@ -668,3 +668,55 @@ test('前往選單的後退、前進：分頁開著、重開 App 之後也照歷
   await expect(pageTitle(page)).toHaveText('素材庫');
   await expect.poll(() => menuEnabled(app, 'tab-forward')).toBe(false);
 });
+
+test('頂列左邊的標題不被視窗按鈕蓋住：側欄收起的每一頁、大圖預覽（QC-153）', async ({
+  desktop,
+}) => {
+  const { page, app, backend } = desktop;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await backend.client.assets.upload({
+    data: await pngBytes(640, 480, '#5E4130'),
+    filename: 'desk.png',
+  });
+  await page.reload();
+  await chrome(page).getByRole('button', { name: /側欄/ }).click();
+  const buttonsEnd = async () => {
+    const b = await chrome(page).boundingBox();
+    if (b === null) throw new Error('no box');
+    return b.x + b.width;
+  };
+
+  await test.step('側欄收成圖示列：每一頁的標題都在按鈕右邊', async () => {
+    for (const name of [
+      '全部作品',
+      '未分類',
+      'Agent 提案',
+      '匯入任務',
+      'AI 工作台',
+      'Prompt',
+      '回收站',
+      '設定',
+      '素材庫',
+    ]) {
+      await nav(page)
+        .getByRole('button', { name: new RegExp(`^${name}`) })
+        .first()
+        .click();
+      await expect
+        .poll(async () => (await pageTitle(page).boundingBox())?.x ?? 0, { message: name })
+        .toBeGreaterThanOrEqual(await buttonsEnd());
+    }
+  });
+
+  await test.step('大圖預覽蓋住整個視窗：檔名在紅綠燈右邊；全螢幕時回到左緣', async () => {
+    await page.locator('button.atile', { hasText: 'desk.png' }).focus();
+    await page.keyboard.press(' ');
+    const preview = page.getByRole('dialog', { name: /大圖預覽/ });
+    const file = preview.locator('.lightbox__name');
+    await expect(file).toBeVisible();
+    await expect.poll(async () => (await file.boundingBox())?.x ?? 0).toBeGreaterThanOrEqual(84);
+    await sendFullscreen(app, true);
+    await expect.poll(async () => (await file.boundingBox())?.x ?? 0).toBeLessThan(40);
+    await sendFullscreen(app, false);
+  });
+});

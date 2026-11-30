@@ -405,6 +405,8 @@ h1[data-quiet-focus]:focus-visible {
   :is(
     .tabs-area > .tabbar,
     .shell__main > .page > .page__header,
+    /* 素材庫 holds its header beside the viewer (QC-153). */
+    .shell__main > .page > .page__main > .page__header,
     .shell__main > .page > .pr-page__head,
     .aview__bar
   ) {
@@ -8468,6 +8470,10 @@ mark.hit {
   color: var(--qc-ink);
   outline: none;
   animation: qc-fade-in var(--qc-dur-base) var(--qc-ease-out);
+}
+:root:not([data-fullscreen]) .lightbox__bar {
+  /* The preview covers the whole window: its name starts right of the traffic lights (QC-153). */
+  padding-left: var(--qc-chrome-left);
 }
 .lightbox__bar {
   display: flex;
