@@ -1,5 +1,11 @@
 # Next
 
+## QC-155: start-guard 測試在整套跑時逾時
+
+**Priority:** P2 | **Assignee:** qc-backend | **Tags:** M3, backend
+
+發版 f3efcd2 時，`services/mac-server/test/start-guard.test.ts`「refuses the real folder … spelled differently」在整套 mac-server 測試中 6 次都超過 5 秒（單一 it 連開 4 個行程；負載 5.7～14）；單獨跑 6/6 通過（約 3.5 秒），沒有斷言失敗。改測試結構（例如拆成獨立的 it、或改成不開子行程就能驗證的單元測試＋少量行程測試），不加長逾時、不加重試、不放寬斷言；整套跑多次證明穩定。
+
 ## QC-135: 時序敏感 e2e 改寫
 
 **Priority:** P3 | **Assignee:** qc-test | **Tags:** test
