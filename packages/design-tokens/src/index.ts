@@ -283,6 +283,170 @@ function declarations(scheme: ColorScheme): string {
 
 const indent = (text: string) => text.replace(/^/gm, '  ');
 
+// ---- QC-161 M2: the v2 shell's tokens (PT-20261130-003, approved 2026-11-30) ----------------
+
+/**
+ * Semantic tokens of the UI/UX overhaul (plan §14, the prototype's Token
+ * board). They are new names (`--ui-*`), so the released v1 shell, which
+ * reads `--qc-*`, does not change. Four values were moved for contrast
+ * (WCAG relative luminance): `textMuted` (was #74747F), `statusSuccess`
+ * (#207C59), `statusWarning` (#926119) and `borderControl` (#D9D9E0 light,
+ * #50505A dark). `borderSubtle` only separates; it carries no meaning.
+ * `onActionPrimary` is the text on the one primary button.
+ */
+export const V2_COLOR_TOKENS = [
+  'bgApp',
+  'bgSurface',
+  'bgPanel',
+  'bgHover',
+  'bgSelected',
+  'borderSubtle',
+  'borderControl',
+  'textPrimary',
+  'textSecondary',
+  'textMuted',
+  'actionPrimary',
+  'onActionPrimary',
+  'accentAi',
+  'statusSuccess',
+  'statusWarning',
+  'statusError',
+  'focusRing',
+] as const;
+
+export type V2ColorToken = (typeof V2_COLOR_TOKENS)[number];
+export type V2Palette = Readonly<Record<V2ColorToken, string>>;
+
+export const v2Palettes: Readonly<Record<ColorScheme, V2Palette>> = {
+  light: {
+    bgApp: '#f7f7f8',
+    bgSurface: '#ffffff',
+    bgPanel: '#f5f5f6',
+    bgHover: '#f0f0f2',
+    bgSelected: '#e9e9ed',
+    borderSubtle: '#e5e5e9',
+    borderControl: '#8c8c97',
+    textPrimary: '#242429',
+    textSecondary: '#64646f',
+    textMuted: '#686873',
+    actionPrimary: '#242429',
+    onActionPrimary: '#ffffff',
+    accentAi: '#6c58a8',
+    statusSuccess: '#1a6e4f',
+    statusWarning: '#85580f',
+    statusError: '#b42323',
+    focusRing: '#526ac8',
+  },
+  dark: {
+    bgApp: '#1c1c20',
+    bgSurface: '#202024',
+    bgPanel: '#242429',
+    bgHover: '#2d2d34',
+    bgSelected: '#34343b',
+    borderSubtle: '#35353c',
+    borderControl: '#6f6f7a',
+    textPrimary: '#f0f0f3',
+    textSecondary: '#b4b4bf',
+    textMuted: '#a0a0ac',
+    actionPrimary: '#ececf0',
+    onActionPrimary: '#202024',
+    accentAi: '#b5a4ed',
+    statusSuccess: '#64c89b',
+    statusWarning: '#e5b66d',
+    statusError: '#f08a88',
+    focusRing: '#9baeff',
+  },
+};
+
+/** The v2 type scale (plan §14.3, Token board); sizes in px. */
+export const v2Type = {
+  ui: { size: 14, lineHeight: 21 / 14, weight: 400 },
+  nav: { size: 13, weight: 400 },
+  fieldLabel: { size: 13.5, weight: 600 },
+  panelTitle: { size: 15, weight: 600 },
+  docTitle: { size: 30, weight: 700 },
+  docBody: { size: 16.5, lineHeight: 1.8, weight: 400 },
+  caption: { size: 12, weight: 400 },
+} as const satisfies Record<string, TypeStyle>;
+
+/** v2 uses the system face (PingFang for Chinese); nothing is bundled for it. */
+export const v2FontFamily = {
+  ui: '-apple-system, BlinkMacSystemFont, "PingFang TC", "PingFang SC", sans-serif',
+  mono: fontFamily.mono,
+} as const;
+
+export const v2Space = [4, 8, 12, 16, 20, 24, 32, 48] as const;
+export const v2Radius = { xs: 4, sm: 6, md: 8, lg: 12 } as const;
+export const v2Control = { sm: 28, md: 36, lg: 40 } as const;
+export const v2Icon = { sm: 14, md: 16, lg: 20, stroke: 1.75 } as const;
+
+/** The v2 frame (plan §4.2, calibrated in the prototype). */
+export const v2Layout = {
+  topBar: 44,
+  modeBar: 46,
+  statusBar: 28,
+  sidebar: 208,
+  sidebarRail: 52,
+  inspector: 380,
+  /** Below this window width the sidebar is the icon rail (kept from v1). */
+  railBelow: 900,
+  /** Below this main-area width 適配 and 發布 use one column. */
+  singleColumnBelow: 860,
+} as const;
+
+/** `textMuted` -> `--ui-text-muted` */
+export function v2VarName(token: V2ColorToken): string {
+  return `--ui-${token.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+}
+
+/**
+ * Under the v2 shell the old pages, not yet rebuilt, read their `--qc-*`
+ * names from the v2 tokens, so a page looks of a piece with the new frame
+ * until its own batch replaces it. The soft status tints and the search
+ * highlight keep their v1 values: the Token board has no counterpart.
+ */
+export const V2_LEGACY_MAP: Readonly<Partial<Record<ColorToken, V2ColorToken>>> = {
+  bg: 'bgApp',
+  surface: 'bgSurface',
+  sunken: 'bgPanel',
+  ink: 'textPrimary',
+  ink2: 'textSecondary',
+  ink3: 'textMuted',
+  line: 'borderSubtle',
+  accent: 'actionPrimary',
+  accentSoft: 'bgSelected',
+  onAccent: 'onActionPrimary',
+  ok: 'statusSuccess',
+  warn: 'statusWarning',
+  bad: 'statusError',
+};
+
+function v2Declarations(scheme: ColorScheme): string {
+  return V2_COLOR_TOKENS.map((t) => `  ${v2VarName(t)}: ${v2Palettes[scheme][t]};`).join('\n');
+}
+
+/** v2 tokens for both schemes, and the v2 shell's reading of the old names. */
+function v2Css(): string {
+  const constants = [
+    `  --ui-font: ${v2FontFamily.ui};`,
+    ...Object.entries(v2Radius).map(([k, v]) => `  --ui-radius-${k}: ${String(v)}px;`),
+    ...Object.entries(v2Control).map(([k, v]) => `  --ui-control-${k}: ${String(v)}px;`),
+    ...Object.entries(v2Layout).map(
+      ([k, v]) => `  --ui-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}: ${String(v)}px;`,
+    ),
+    `  --ui-icon-stroke: ${String(v2Icon.stroke)};`,
+  ].join('\n');
+  const legacy = Object.entries(V2_LEGACY_MAP)
+    .map(([from, to]) => `  ${cssVarName(from as ColorToken)}: var(${v2VarName(to)});`)
+    .join('\n');
+  return [
+    `:root {\n${constants}\n${v2Declarations('light')}\n}`,
+    `@media (prefers-color-scheme: dark) {\n  :root:not([data-theme='light']) {\n${indent(v2Declarations('dark'))}\n  }\n}`,
+    `:root[data-theme='dark'] {\n${v2Declarations('dark')}\n}`,
+    `:root[data-shell='v2'] {\n${legacy}\n  --qc-focus: var(--ui-focus-ring);\n  --qc-font-ui: var(--ui-font);\n}`,
+  ].join('\n\n');
+}
+
 /**
  * Stylesheet that defines every token for light and dark appearance,
  * following `prefers-color-scheme` unless `data-theme` pins one.
@@ -312,5 +476,6 @@ export function buildCssVariables(): string {
     `:root {\n${constants}\n${declarations('light')}\n}`,
     `@media (prefers-color-scheme: dark) {\n  :root:not([data-theme='light']) {\n${indent(declarations('dark'))}\n  }\n}`,
     `:root[data-theme='dark'] {\n${declarations('dark')}\n}`,
+    v2Css(),
   ].join('\n\n');
 }

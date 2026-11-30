@@ -74,6 +74,15 @@ export type RevealTarget =
 /** 外觀: follow macOS, or pin light or dark (QC-038). */
 export type ThemeSource = 'system' | 'light' | 'dark';
 
+/** The released interface (v1) or the UI/UX overhaul being built behind a switch (v2, QC-161). */
+export type ShellVersion = 'v1' | 'v2';
+
+export interface ShellChoice {
+  shell: ShellVersion;
+  /** False in the packaged app: there is no way to switch there. */
+  switchable: boolean;
+}
+
 export interface CreatorHubBridge {
   /** Re-reads the token each call, so a service started after the app is picked up. */
   getConnection: () => Promise<ConnectionInfo>;
@@ -147,6 +156,10 @@ export interface CreatorHubBridge {
   assetText: (assetId: string) => Promise<AssetText | null>;
   /** The saved theme choice (applied by the main process before the window paints). */
   getTheme: () => Promise<ThemeSource>;
+  /** Which app shell this window uses (QC-161 M2); the packaged app is always v1. */
+  getShell: () => Promise<ShellChoice>;
+  /** Development runs only: save the shell and reload every window (refused when packaged). */
+  setShell: (shell: ShellVersion) => Promise<void>;
   /** Save and apply a theme choice to every window. */
   setTheme: (theme: ThemeSource) => Promise<void>;
   /** The language choice and the language in use (QC-042). */
@@ -291,6 +304,8 @@ export const IPC = {
   wechatSaveHtml: 'creatorhub:wechat-save-html',
   assetText: 'creatorhub:asset-text',
   getTheme: 'creatorhub:get-theme',
+  getShell: 'creatorhub:get-shell',
+  setShell: 'creatorhub:set-shell',
   setTheme: 'creatorhub:set-theme',
   getLanguage: 'creatorhub:get-language',
   setLanguage: 'creatorhub:set-language',

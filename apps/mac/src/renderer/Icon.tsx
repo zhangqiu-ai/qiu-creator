@@ -64,7 +64,28 @@ export type IconName =
   | 'inbox'
   | 'agentInbox'
   | 'robot'
-  | 'more';
+  | 'more'
+  | 'bold'
+  | 'italic'
+  | 'underline'
+  | 'listBullet'
+  | 'listOrdered'
+  | 'redo'
+  | 'heading'
+  | 'lock'
+  | 'crop'
+  | 'eye'
+  | 'maximize'
+  | 'code'
+  | 'sync'
+  | 'checkCircle'
+  | 'alertCircle'
+  | 'xCircle'
+  | 'circleDashed'
+  | 'loader'
+  | 'sliders'
+  | 'chevronsUpDown'
+  | 'cloudOff';
 
 const PATHS: Readonly<Record<IconName, readonly string[]>> = {
   library: ['M4 7.5 12 3l8 4.5-8 4.5Z', 'M4 12.5l8 4.5 8-4.5', 'M4 17l8 4 8-4'],
@@ -192,6 +213,58 @@ const PATHS: Readonly<Record<IconName, readonly string[]>> = {
     'M5 12.5a10 10 0 0 1 4-2.3',
     'M12 20h.01',
     'M15 10.3a10 10 0 0 1 4 2.2',
+  ],
+  // QC-161 M2: the 21 icons the v2 shell adds (PT-20261130-003 icon list), drawn here
+  // on the same grid; v2 draws every icon at a 1.75 stroke.
+  bold: ['M7 5h6a3.5 3.5 0 0 1 0 7H7z', 'M7 12h7a3.5 3.5 0 0 1 0 7H7z'],
+  italic: ['M10 5h8', 'M6 19h8', 'M14 5l-4 14'],
+  underline: ['M7 4v7a5 5 0 0 0 10 0V4', 'M5 20h14'],
+  listBullet: ['M9 6h11', 'M9 12h11', 'M9 18h11', 'M4.5 6h.01', 'M4.5 12h.01', 'M4.5 18h.01'],
+  listOrdered: [
+    'M10 6h10',
+    'M10 12h10',
+    'M10 18h10',
+    'M4 4.5l1.5-1V9',
+    'M4 9h3',
+    'M3.8 14.2a1.6 1.6 0 1 1 2.6 1.8L4 19h3',
+  ],
+  redo: ['M15 14l5-5-5-5', 'M20 9H9a5 5 0 0 0 0 10h3'],
+  heading: ['M6 4v16', 'M18 4v16', 'M6 12h12'],
+  lock: [
+    'M7 11h10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z',
+    'M8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+  ],
+  crop: ['M6 3v15h15', 'M3 6h15v15'],
+  eye: [
+    'M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z',
+    'M12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z',
+  ],
+  maximize: ['M4 9V4h5', 'M20 9V4h-5', 'M4 15v5h5', 'M20 15v5h-5'],
+  code: ['M9 7l-5 5 5 5', 'M15 7l5 5-5 5'],
+  sync: [
+    'M4.5 10a7.5 7.5 0 0 1 13.3-3.5L20 9',
+    'M20 4v5h-5',
+    'M19.5 14a7.5 7.5 0 0 1-13.3 3.5L4 15',
+    'M4 20v-5h5',
+  ],
+  checkCircle: ['M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18z', 'M8 12.5l2.5 2.5 5.5-5.5'],
+  alertCircle: ['M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18z', 'M12 7.5v5.5', 'M12 16.5h.01'],
+  xCircle: ['M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18z', 'M9 9l6 6', 'M15 9l-6 6'],
+  circleDashed: [
+    'M5.6 5.6a9 9 0 0 1 2.9-1.9',
+    'M15.5 3.7a9 9 0 0 1 2.9 1.9',
+    'M20.3 8.5a9 9 0 0 1 0 7',
+    'M18.4 18.4a9 9 0 0 1-2.9 1.9',
+    'M8.5 20.3a9 9 0 0 1-2.9-1.9',
+    'M3.7 15.5a9 9 0 0 1 0-7',
+  ],
+  loader: ['M12 3a9 9 0 1 0 9 9'],
+  sliders: ['M4 7h9', 'M17 7h3', 'M15 5v4', 'M4 17h3', 'M11 17h9', 'M9 15v4'],
+  chevronsUpDown: ['M8 9l4-4 4 4', 'M8 15l4 4 4-4'],
+  cloudOff: [
+    'M3 3l18 18',
+    'M8 7.2A5.5 5.5 0 0 1 17.2 10H18a3.5 3.5 0 0 1 2.2 6.2',
+    'M15.5 19H7a4.5 4.5 0 0 1-1.6-8.7',
   ],
 };
 
