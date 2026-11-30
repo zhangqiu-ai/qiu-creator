@@ -61,6 +61,7 @@ import {
   defaultEmbedderFactory,
   defaultSemanticManifest,
 } from './assets/semantic/model-manifest.js';
+import type { ProxyResolver } from './assets/semantic/model-network.js';
 import { SemanticModelStore } from './assets/semantic/model-store.js';
 import { PmsetPowerMonitor, type PowerMonitor } from './power/power-source.js';
 import { registerSemanticRoutes } from './routes/semantic.js';
@@ -164,15 +165,17 @@ export interface BuildServerOptions {
    */
   assetSearch?: { ocr?: OcrRecognizer | null; pollMs?: number; start?: boolean };
   /**
-   * QC-143 semantic search. `manifest` undefined: the default model
-   * (`CREATORHUB_SEMANTIC_MODEL_URL` overrides its source); `factory`
-   * undefined: the ONNX runtime when installed; `power` undefined: pmset.
+   * QC-143 semantic search. `manifest` undefined: the default model (its
+   * sources are fixed, QC-150); `factory` undefined: the ONNX runtime when
+   * installed; `power` undefined: pmset; `proxy` undefined: `HTTPS_PROXY`,
+   * else the macOS proxy setting.
    */
   semantic?: {
     manifest?: SemanticModelManifest;
     factory?: EmbedderFactory | null;
-    fetch?: typeof fetch;
     retryDelaysMs?: number[];
+    proxy?: ProxyResolver;
+    timeouts?: { responseMs?: number; idleMs?: number };
     power?: PowerMonitor;
     pollMs?: number;
     batteryPauseMs?: number;
@@ -348,7 +351,8 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
         options.semantic?.factory === undefined
           ? defaultEmbedderFactory()
           : options.semantic.factory,
-      ...(options.semantic?.fetch === undefined ? {} : { fetch: options.semantic.fetch }),
+      ...(options.semantic?.proxy === undefined ? {} : { proxy: options.semantic.proxy }),
+      ...(options.semantic?.timeouts === undefined ? {} : { timeouts: options.semantic.timeouts }),
       ...(options.semantic?.retryDelaysMs === undefined
         ? {}
         : { retryDelaysMs: options.semantic.retryDelaysMs }),
