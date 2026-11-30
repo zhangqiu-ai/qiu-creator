@@ -1,3 +1,11 @@
+## QC-157: 已上線介面與核准原型的並排截圖體檢
+
+**Priority:** P2 | **Assignee:** qc-test | **Tags:** M3, frontend
+
+使用者 2026-11-30：正式應用與原型差距大，要用截圖對比驗收（見 DESIGN.md「驗收」）；同意對已上線頁面做一次體檢。範圍：`docs/design/prototype/changes.json` 中 approved、且仍是現行設計的原型（被後來原型取代的部分略過並寫明；QC-138「發布資料」由 QC-156 重做，排除）。每個畫板或關鍵狀態交「左原型、右正式 App」並排圖（同示例內容、同寬、同主題，含深色）＋差異清單（字級、間距、高度、圖示、顏色、對齊、文案），依嚴重度分級。只截圖、不改產品程式；修正由總監依結果另開任務。只用臨時資料。
+
+**Started:** 2026-11-30
+
 ## QC-156: 「發布資料」面板重新設計（原型）
 
 **Priority:** P1 | **Assignee:** qc-prototype → qc-frontend | **Tags:** M3, prototype, frontend
