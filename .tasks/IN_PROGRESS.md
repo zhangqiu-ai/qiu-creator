@@ -1,3 +1,11 @@
+## QC-154: 公眾號排版主題選單鍵盤套用偶發失敗
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+`e2e/specs/wechat-layout.spec.ts`「公眾號排版：四套主題…」在「鍵盤 ↓ ↩ 套用」那步主題選單沒收到按鍵（仍開著、主題沒換）。QC-153 量到基底 331f820 重複 40 次失敗 3 次；QC-150／151 六輪全套中失敗 2 次，已擋住交付。從 QC-135 拆出。先查是測試時序還是產品缺陷（選單剛打開時按鍵被吞，真實使用者也可能遇到）；修根因，不放寬斷言、不加重試、不加長逾時；用重複執行證明穩定。
+
+**Started:** 2026-11-29
+
 ## QC-150: 語意模型下載來源：鏡像優先、官方來源備援、跟隨系統代理
 
 **Priority:** P2 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend
