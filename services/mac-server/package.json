@@ -17,7 +17,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "dev": "CREATORHUB_REQUIRE_HOME=1 tsx watch src/main.ts",
+    "dev": "tsx watch src/main.ts",
     "start": "node --import tsx src/main.ts",
     "build": "tsx scripts/build.ts",
     "build:ocr": "tsx scripts/build-ocr.ts",

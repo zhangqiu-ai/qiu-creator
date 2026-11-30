@@ -1,5 +1,21 @@
 # Work Log
 
+## 2026-11-29 · QC-154 合併
+
+- 合併 QC-154 選單打開時吞掉第一個方向鍵（四個選單），QC-154 完成。合併後 typecheck、lint、e2e tsc、apps/mac 638／0。使用者要求 QC-150 前端、QC-151 合併後一起發版。
+
+## 2026-11-29 · QC-152 合併
+
+- 合併 QC-152 服務誤啟動防護，QC-152 完成，下次發版生效。合併後 typecheck、lint、e2e tsc、mac-server 705／0、installer 44／0；apps/mac 高負載下一次 1 failed（未記下項目），重跑兩次 638／0。
+
+## 2026-11-29 · QC-150 實網實測
+
+- 使用者同意實測。HEAD 重定向全在允許清單（鏡像 308 回 huggingface.co 再到 us.aws.cdn.hf.co）；經系統代理從鏡像完整下載 393 MiB 約 0.3 MB/s，暫停續傳只補剩下部分；擋掉鏡像後改官方成功。來源順序維持鏡像優先：本網路下鏡像只多一跳，但在直連 HF 不通的網路仍可能可用，失敗時已會退回官方。證據 `docs/evidence/qc150-real-download.md`。
+
+## 2026-11-29 · QC-153 合併
+
+- 合併 QC-153 頂欄按鈕拖曳區與選單前進／後退修正，QC-153 完成。合併後 typecheck、lint、e2e tsc、apps/mac 638／0。`wechat-layout` 偶發記入 QC-135。
+
 ## 2026-11-29 · QC-150 後端合併
 
 - 合併 QC-150 後端（hf-mirror 優先、官方備援、跟隨 HTTPS_PROXY／系統代理，允許主機與逐跳重定向，狀態 API 加 sources／network；undici 8.12.4 只在走代理時載入）。合併後 typecheck、lint、e2e tsc 通過，mac-server 語意 31／0，apps/mac 638／0。e2e 待前端（同意框顯示來源與代理）一起跑。QC-152 開工。

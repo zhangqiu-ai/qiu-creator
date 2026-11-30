@@ -51,7 +51,7 @@ import { useSettingsRequests, type SettingsSection } from './navigation.js';
 import { NavHistory } from './nav-history.js';
 import { placeIcon, placeKey, placeLabel, placeTag, type Place } from './app-places.js';
 import { restorePageScroll, trackPageScroll } from './history-scroll.js';
-import { useFullscreenFlag, WindowChrome, type HistoryRow } from './WindowChrome.js';
+import { ChromeRegion, useFullscreenFlag, WindowChrome, type HistoryRow } from './WindowChrome.js';
 
 type Connection = { state: 'connecting' } | ConnectResult;
 type Route =
@@ -937,6 +937,8 @@ export function App() {
                     <ToastHost />
                     <ImageCopyLayer />
                     <TipHost />
+                    {/* Last: it must follow everything that drags the window. */}
+                    <ChromeRegion />
                   </div>
                 </ProjectsDnd>
               </ProjectsContext.Provider>

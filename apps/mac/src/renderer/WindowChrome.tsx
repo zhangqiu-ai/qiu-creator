@@ -62,6 +62,7 @@ const LONG_PRESS_MS = 500;
  * when the sidebar collapses to its icon rail or the window narrows (the top
  * row of the page makes room instead); in full screen there are no traffic
  * lights and they move to the left edge (CSS, `:root[data-fullscreen]`).
+ * What makes them take the mouse is `ChromeRegion`, not their own style.
  */
 export function WindowChrome({
   sidebar,
@@ -167,6 +168,16 @@ export function WindowChrome({
       )}
     </div>
   );
+}
+
+/**
+ * Cuts the buttons out of the window's drag region (QC-153). Electron builds the
+ * region from `app-region` elements in document order, a later one winning, so
+ * this has to come after every part of the top row that drags; the buttons
+ * themselves come first, for the Tab order. It draws nothing and no event meets it.
+ */
+export function ChromeRegion() {
+  return <div className="chrome-region" aria-hidden="true" />;
 }
 
 /**

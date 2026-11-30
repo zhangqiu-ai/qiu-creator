@@ -1,11 +1,5 @@
 # Next
 
-## QC-152: 服務誤啟動防護：沒有指定資料目錄時拒絕開真實資料
-
-**Priority:** P1 | **Assignee:** qc-backend ＋ qc-release | **Tags:** M3, backend
-
-2026-11-29 事故：QC-150 驗證打包時直接 import 產物 server.mjs，未設 CREATORHUB_HOME，服務開了真實 ~/CreatorHub 並遷移到 0030（已安裝的 9dad637 因此重啟會失敗，由發版 0fdf197 解除）。採 qc-backend 方案 A＋B：一、main.ts 在 CREATORHUB_HOME 未設且不是 launchd／打包 App 啟動（明確標記，如 CREATORHUB_LAUNCHED_BY）時拒絕執行並說明原因；二、launchd 範本與 App 啟動帶標記，升級時範本一起更新（與 qc-release 協調）；三、提供固定用 mkdtemp home、埠 0 的 smoke-artifact 腳本，文件與 build-artifact 測試註明產物不可直接執行。要有自動測試證明未設時拒絕、標記存在時照常啟動。
-
 ## QC-135: 時序敏感 e2e 改寫
 
 **Priority:** P3 | **Assignee:** qc-test | **Tags:** test
@@ -17,6 +11,8 @@ QC-126、QC-133 發現：`image-post.spec.ts:217` 在動畫中途量 toast 位�
 **追加（2026-11-29）:** QC-143 開發中 QC-142 的「rebuilds」測試偶發失敗一次，之後連跑 18 次通過，原因未查明。
 
 **追加（2026-11-29，QC-145 發現）:** `work-media.test.ts`「refuses tampered…」以末兩字改 `AA` 當竄改，簽名本就以 `AA` 結尾時不變（約千分之一）；`publish-data.test.ts`「fills every field…」10 ms 輪詢時 `JobWatch.check()` 回傳舊查詢而偶發 `running`。
+
+**追加（2026-11-29，QC-153 發現）:** `wechat-layout.spec.ts`「公眾號排版：四套主題…」在「鍵盤 ↓ ↩ 套用」時主題選單沒收到按鍵，基底 331f820 重複 40 次失敗 3 次。
 
 ## QC-132: UI SDK 收尾（分頁列、卡片選取、release-age 例外）
 
