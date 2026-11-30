@@ -48,7 +48,22 @@
 
 ## 驗證
 
-（填入結果）
+最終程式 `2cdcca8`（基底 `33a47ea`，交付時 `origin/main` 沒有新提交）：
+
+- 根目錄 `pnpm lint`、`pnpm -r typecheck`、e2e tsc：通過。
+- 根目錄 `pnpm format:check`：**失敗 1 檔**，`packages/i18n/src/catalog/assets.ts`，是 `origin/main` 原有的內容，本分支沒有改它。本分支改的檔案都已排版。
+- 根目錄 `pnpm test`：1720 passed／0 failed／1720（12 套件）。
+- e2e 一般模式全套：119 passed／0 failed／10 skipped／129（負載 7→9）。
+- e2e `QC_E2E_MOTION=on` 全套：120 passed／0 failed／9 skipped／129（負載 8→5）。
+
+第一輪（`a24d08c`）沒有全過：
+
+- `pnpm lint` 3 個錯誤，在本次新增的 spec（沒有 DOM 型別就呼叫 `setAttribute`）。已改成明確型別（`2cdcca8`），沒有用 disable。
+- 一般模式 1 failed／118 passed：`wechat-layout.spec.ts`「複製到公眾號」在「全部匯出」那步 5 秒內沒出現「已匯出 4 個檔案」，該輪負載 8→18。這步不經過本次改的選單。之後單獨重複 10 次全過（負載約 8），第二輪全套也通過。原因沒有再查。
+
+## 範圍外發現（未修）
+
+- 上面兩項：`assets.ts` 排版；公眾號匯出那步在高負載下可能超過 5 秒（只看到一次）。
 
 NOT_VERIFIED：打包後的 App；實機鍵盤手動操作（用 e2e 在頁面內送鍵盤事件）；右鍵選單的「已停在某一項」情況沒有單獨測試（同一個函式）。
 
