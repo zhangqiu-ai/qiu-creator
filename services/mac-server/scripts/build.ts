@@ -15,6 +15,11 @@
  * qiu-creator/server) and run with `bin/node server.mjs`; it needs neither
  * tsx nor this repository's node_modules.
  *
+ * Do not run or `import()` the output to check it: that starts the service.
+ * Use scripts/smoke-artifact.ts (temporary home, port 0). Without
+ * CREATORHUB_HOME, or on the real ~/CreatorHub outside launchd, the service
+ * refuses to start (QC-152, src/start-guard.ts).
+ *
  * Usage: tsx scripts/build.ts [--out <dir>] [--no-node]
  */
 import { execFileSync } from 'node:child_process';
