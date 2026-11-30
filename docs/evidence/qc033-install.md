@@ -566,3 +566,68 @@ qc-backend 提出：0029 的 trigger 呼叫 `search_fold`／`search_pinyin`，9d
 - 同一時段 `change_log` 只有 49 筆 `asset.updated`（15:21:59～15:22:18，遷移那個行程的索引）和 1 筆備份。升級後到查詢時沒有新的寫入。`background_jobs` 沒有失敗。**沒有發現寫入失敗，清單是空的。**
 - 升級後正式服務（唯讀）：`server_status` 回 0fdf197；`assets_search`「任务」16 筆；`works_search` 拼音 `renwu` 5 筆（拼音比對在 0fdf197 上正常）；索引 `dirty` 0、語意 failed 0。
 - NOT_VERIFIED：升級後在真實資料上的寫入（沒有寫入發生，也沒有為此製造寫入）。臨時資料的打包版服務上傳素材與整套 e2e 的寫入路徑正常。
+
+## 升級到 f3efcd2（2026-11-29～30，QC-150～154）：升級成功；實體滑鼠點擊未驗證
+
+### Plan
+
+1. 從 `f3efcd2` 開乾淨 worktree，建置、打包，檢查 undici 與啟動防護。
+2. typecheck、lint、test、打包版 e2e（臨時資料）。
+3. 完整備份後升級，核對 plist 標記、服務、資料與回滾對應。
+4. 正式版 App 唯讀抽查；不下載語意模型。
+
+### 建置與打包版冒煙（臨時資料夾、臨時埠）
+
+- commit `f3efcd2d2ab2da90358b45a2d46026e114bbd78c`（無 `-dirty`），built_at `2026-11-30T05:19:11.551Z`；ad-hoc 簽名、未公證，`codesign --verify --deep --strict` 通過。
+- undici 8.12.4 由 esbuild 打進 `server.mjs`（不在 `node_modules`）。onnxruntime-node 約 45 MB；`bin/qc-ocr` 在。
+- 啟動防護（`HOME` 也指向臨時資料夾）：沒有 `CREATORHUB_HOME`、`$HOME/CreatorHub` 而沒有標記，兩者都 exit 2，沒有建立任何檔案。
+- 帶標記啟動正常。`HTTPS_PROXY` 指向本機假代理（一律回 403，不對外連線）後觸發模型下載：undici 正常載入，代理依序收到 `hf-mirror.com`、`huggingface.co` 的 CONNECT；狀態顯示 `environment` 代理與各來源失敗原因；代理位址沒有出現在狀態與日誌；沒有 level-50 以上。
+
+### 檢查結果
+
+- `pnpm typecheck`、`pnpm lint`、`pnpm format:check` 通過。
+- 測試：**1729 passed／1 failed／1730 total**。mac-server 704／1，其餘 1025／0（`apps/mac` 648 與 `agent-sdk` 60 在 mac-server 失敗後另外補跑）。
+- 失敗：`services/mac-server/test/start-guard.test.ts`「refuses the real folder without the launchd marker, even spelled differently」，`Test timed out in 5000ms`，沒有斷言失敗。整套 mac-server 共 6 次都在這一項逾時，各次前後的 1 分鐘負載在 5.8～15 之間（另一個專案的 e2e 同時在跑）。
+- 單獨跑該檔（21:26，負載約 13～14）：預設逾時 6／6 通過；診斷用 30 秒逾時加 verbose 再跑一次，6／6 通過，該項 3.5 秒。沒有改測試或逾時設定。
+- 開發總監決定照常升級，測試另記 QC-155。
+- 打包版整套 e2e（一般模式，背景，臨時資料）：125 passed／0 failed／10 skipped／135 total，7.8 分鐘，負載 8.4 → 5.6。動效模式沒有跑。
+
+### 備份與升級（2026-11-30 03:58～03:59）
+
+- 完整副本：`~/CreatorHub-backups/20261130T115855Z-pre-f3efcd2`（245 MB，`diff -rq` 無差異，`integrity_check` ok，schema 0030）。
+- installer 備份：`20261130T115902298Z-manual`（ok）。
+- `upgrade --yes`（03:59:02–03:59:06）exit 0，沒有觸發自動回滾。
+
+### 升級後
+
+- `/health` commit f3efcd2；launchd running（pid 73919，runs 1）。
+- plist 有 `CREATORHUB_LAUNCHED_BY=launchd`（`plutil -lint` ok，launchd 環境也讀到）。
+- 安裝的服務與 App 和建置產物相同；App、`qc-ocr` 簽名驗證通過。`server.prev`（0fdf197）與 `app.prev` 在。
+- schema 30，沒有新遷移（0026～0030 的 `applied_at` 沒有改變），`integrity_check` ok。
+- 資料快照（各表筆數與雜湊、`library/` 303 個檔案）：升級前、升級後、App 抽查後相同；只有 `change_log` 因安裝器備份多 1 筆（875 → 876）。
+- 日誌：升級後只有 level-30，err.log 0 位元組。4xx 只有一次 `GET /api/v1/session` 401（03:59:16，CLI 假權杖檢查）。
+- CLI `--help`、`mcp`（假權杖）exit 0。既有 `creatorhub` MCP 連線（Agent 權杖，沒讀權杖）`server_status` 回 f3efcd2，`assets_search`「任务」16 筆。
+- 沒有下載語意模型：`~/CreatorHub` 沒有 `models/` 與 `.onnx`。
+
+### 正式版 App 抽查（使用者同意重開；只瀏覽）
+
+- 用選單「退出 qiu-creator」正常結束舊版（等同 ⌘Q），沒有跳出提示；開新版，抽查後保持開著，畫面退回開啟時的編輯頁。
+- 電腦操作：本次的存取申請逾時沒有回應，用的是本會話先前已核准的 App 存取；全螢幕控制申請也逾時，所以只用背景操作。
+- 選單「前往 › 后退／前进」：編輯頁 → 全部作品 → 素材库 之後，後退到全部作品、再後退到編輯頁、前進到全部作品、再前進到素材库，四步都正確。
+- 頂欄側欄開關（收起、展開）、後退、前進：背景點擊（輔助使用 `AXPress`）有反應。**這不經過 macOS 的拖曳區判定，不能證明實體滑鼠點得動。**
+- 「设置 › 素材搜索」：模型「未下载 · 约 413 MB」，來源顯示 hf-mirror.com 優先、Hugging Face 備援，連線為系統代理（macOS 網路設定）。沒有點「下载…」，沒有打開同意框。
+- 開啟 App 時影片編輯頁發了兩次 video-understanding `estimate`（200）；`ai_jobs` 沒有變化。
+- 抽查畫面含真實內容，沒有提交截圖。
+
+### 回滾方式（只跑過 dry run，沒有執行或演練；需使用者同意）
+
+- 本次沒有新遷移，0fdf197 讀得了目前的資料庫：結束 App 後執行 `deploy/qc.sh rollback --yes`。
+- plist 對應：升級、自動回滾、手動回滾都由執行 `qc.sh` 的 checkout 重寫 plist。用含 QC-152 的版本執行時 plist 帶標記，0fdf197 不讀這個變數。之後要再換回 f3efcd2，必須從含 QC-152 的 checkout 執行；從更舊的 checkout 寫出的 plist 沒有標記，新版會拒絕啟動，手動回滾不會自動換回。
+- 資料備份見上；先前各次備份沒有刪除。
+
+### NOT_VERIFIED
+
+- 頂欄按鈕與紅綠燈用實體滑鼠點擊；⌘[ ⌘]。
+- 下載同意框的內容；語意模型實際下載、語意搜尋與找相似。
+- QC-151 全文指令、QC-154 選單方向鍵在正式版與真實資料上的行為。
+- 動效模式 e2e；回滾實際執行；自動回滾在實機上的行為（只有安裝程式單元測試）。
