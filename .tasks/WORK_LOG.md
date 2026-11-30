@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-30 · 採用 UI／UX 重構方案
+
+- 使用者提供 `docs/qiu-creator-UI-UX-optimization.md` 作為 QC-161 依據；AI 維持直接寫入可撤銷、Windows 暫不做。取消 QC-156、QC-157、QC-158、QC-160（併入方案），QC-159 保留；PT-20261130-002 標為被取代。派 M0 功能盤點（qc-frontend）與 M1 原型（qc-prototype）。
+
 ## 2026-11-30 · 開 QC-161 UI／UX 重構
 
 - 使用者選「全面重做」，視覺方向無偏好；開 QC-161，第一階段由 qc-prototype 出 3 個方向探索。

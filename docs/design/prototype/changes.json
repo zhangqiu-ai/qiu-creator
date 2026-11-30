@@ -5229,13 +5229,14 @@
           "options": ["保留在底部", "拿掉，只留分頁"],
           "recommendation": "保留：只看標題與封面搭配，成本低；「完整模擬 ›」直達分頁。"
         }
-      ]
+      ],
+      "note": "已核准方向 B，但 QC-156 實作在 2026-11-30 取消，改由 UI／UX 重構方案第 10 節取代。"
     },
     {
       "id": "PT-20261130-002",
       "title": "全軟體 UI／UX 重構（第一階段）：三個方向 A 紙本 Folio、B 工作檯 Studio（推薦）、C 光譜 Spectrum",
       "date": "2026-11-30",
-      "status": "pending",
+      "status": "superseded",
       "model": "claude-opus-5-5",
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
@@ -5554,7 +5555,8 @@
           "options": ["做", "不做，維持單一強調色"],
           "recommendation": "做，但只點在作品頁頂列色點、選取與進度，不改大面積底色。"
         }
-      ]
+      ],
+      "supersededBy": "docs/qiu-creator-UI-UX-optimization.md（使用者 2026-11-30 提供的重構方案）"
     }
   ]
 }
