@@ -1,3 +1,9 @@
+## QC-154: 公眾號排版主題選單鍵盤套用偶發失敗
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend | **Completed:** 2026-11-29
+
+產品缺陷：選單打開時 UI SDK 已把焦點放到第一項，App 晚一幀才再移焦點，剛按的 ↓ 被拉回、↩ 選到原本那項。修公眾號主題、預覽縮放、作品庫「新建」（舊版可能建成「文章」）、編輯器「插入」四個選單（`ui-sdk-fixes.ts`）。新確定性 e2e `menu-open-keys.spec.ts` 舊版全紅、修正後 40／40。子會話：test 1720／0；e2e 一般 119 passed／10 skipped／0 failed，動效 120／9／0（另一輪一般模式「複製到公眾號 › 全部匯出」在負載 8→18 逾時 1 次，不計）。合併後 typecheck、lint、e2e tsc、apps/mac 638／0。參考庫 5fcdcda。NOT_VERIFIED：打包後 App、實機鍵盤。證據 `docs/evidence/qc154-delivery.md`。
+
 ## QC-152: 服務誤啟動防護：沒有指定資料目錄時拒絕開真實資料
 
 **Priority:** P1 | **Assignee:** qc-backend ＋ qc-release | **Tags:** M3, backend | **Completed:** 2026-11-29

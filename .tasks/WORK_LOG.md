@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-29 · QC-154 合併
+
+- 合併 QC-154 選單打開時吞掉第一個方向鍵（四個選單），QC-154 完成。合併後 typecheck、lint、e2e tsc、apps/mac 638／0。使用者要求 QC-150 前端、QC-151 合併後一起發版。
+
 ## 2026-11-29 · QC-152 合併
 
 - 合併 QC-152 服務誤啟動防護，QC-152 完成，下次發版生效。合併後 typecheck、lint、e2e tsc、mac-server 705／0、installer 44／0；apps/mac 高負載下一次 1 failed（未記下項目），重跑兩次 638／0。
