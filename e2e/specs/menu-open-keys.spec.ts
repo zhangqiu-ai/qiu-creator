@@ -42,6 +42,11 @@ const openThenDown = (page: Page, trigger: string): Promise<string> =>
     return document.activeElement.textContent;
   })()`);
 
+/** The e2e code has no DOM types. */
+interface Markable {
+  setAttribute: (name: string, value: string) => void;
+}
+
 /** The only open menu; some are named by their button. */
 const menu = (page: Page): Locator => page.getByRole('menu');
 
@@ -83,7 +88,10 @@ test('鍵盤打開選單就按 ↓：新建、插入、排版主題、縮放都�
     const second = (await items.nth(1).textContent()) ?? '';
     await page.keyboard.press('Escape');
     await closed(page);
-    await insert.evaluate((el) => el.setAttribute('data-qc-trigger', 'insert'));
+    // Marked so that the page script below can find it.
+    await insert.evaluate((el) => {
+      (el as unknown as Markable).setAttribute('data-qc-trigger', 'insert');
+    });
     expect(await openThenDown(page, '[data-qc-trigger="insert"]')).toBe(second);
     await page.keyboard.press('Escape');
     await closed(page);
