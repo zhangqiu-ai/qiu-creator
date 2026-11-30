@@ -14,7 +14,10 @@ const ENABLED_ITEM =
  * frame after opening, once UI SDK has shown the popup.
  */
 export function focusFirstItem(menu: HTMLElement | null): void {
-  menu?.querySelector<HTMLElement>(ENABLED_ITEM)?.focus();
+  // On an item already (UI SDK put it there, and the person may have pressed ↓
+  // since): taking it back to the first would change what ↩ picks (QC-154).
+  if (menu === null || menu.querySelector('[role^="menuitem"]:focus') !== null) return;
+  menu.querySelector<HTMLElement>(ENABLED_ITEM)?.focus();
 }
 
 /**
