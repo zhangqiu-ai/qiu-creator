@@ -482,7 +482,13 @@ export function AssetsPage({
    * what looks closest. From inside 找相似 it starts again from the new asset;
    * the way back always leads to the search it began from.
    */
+  /**
+   * Bumped by every step into or out of 找相似: a reference still loading for
+   * an earlier 前進／後退 step is dropped when a later step came first.
+   */
+  const similarSeq = useRef(0);
   const enterSimilar = (asset: AssetRecord) => {
+    similarSeq.current += 1;
     const top = scrollBox()?.scrollTop ?? 0;
     setView(null);
     setLightbox(null);
@@ -499,6 +505,7 @@ export function AssetsPage({
     if (box !== null) box.scrollTop = 0;
   };
   const exitSimilar = () => {
+    similarSeq.current += 1;
     if (similar === null) return;
     const top = similar.scrollTop;
     setSimilar(null);
@@ -577,10 +584,11 @@ export function AssetsPage({
         similarActions.current.exitSimilar();
         return;
       }
+      const step = (similarSeq.current += 1);
       client.assets
         .get(id)
         .then((asset) => {
-          similarActions.current.enterSimilar(asset);
+          if (step === similarSeq.current) similarActions.current.enterSimilar(asset);
         })
         .catch(() => undefined);
     },

@@ -441,10 +441,11 @@ export function App() {
     settingsSection,
   ]);
   /**
-   * A step into the asset viewer from another page: 素材庫 shows for a moment
-   * before its viewer opens, and that is not a new step. Only this case waits;
-   * every other step shows its place at once, so nothing the person does right
-   * after it is held back.
+   * A 前進／後退 step onto the asset page (素材庫, a viewer or a 找相似
+   * reference): the page may show other places on the way (素材庫 before its
+   * viewer opens, the reference an earlier step was still loading), and those
+   * are not new steps. Every other step shows its place at once, so nothing
+   * the person does right after it is held back.
    */
   const arriving = useRef<{ key: string; timer: ReturnType<typeof setTimeout> } | null>(null);
   const latestPlace = useRef<Place | null>(null);
@@ -554,10 +555,10 @@ export function App() {
     if (entry === null) return;
     const target = entry.place;
     if (target.kind !== 'work') {
-      if (
-        (target.kind === 'asset' || target.kind === 'similar') &&
-        !(route.page === 'assets' && route.projectId === target.projectId)
-      ) {
+      // The asset page shows a viewer or a 找相似 reference after loading it, and
+      // may still report the place an earlier step asked for: until the target
+      // shows, other places are not new steps (they would cut off 前進).
+      if (target.kind === 'asset' || target.kind === 'similar' || target.page === 'assets') {
         arrive(target);
       }
       history.go(index);

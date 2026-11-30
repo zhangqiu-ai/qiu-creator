@@ -260,6 +260,39 @@ test('語意相近與找相似：兩組結果、右鍵與 ⌘⇧S、檢視器、
     await expect(searchBox(page)).toHaveValue('poster');
   });
 
+  await test.step('連按兩次 ⌘[：還在載入的參考圖不會蓋掉後面那一步，前進仍在', async () => {
+    const similarTo = (name: string): Locator =>
+      page.getByRole('group', { name: `與「${name}」相似` });
+    await tile(page, 'poster-01.png').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /找相似/ }).click();
+    await expect(similarTo('poster-01.png')).toBeVisible();
+    await page
+      .getByRole('region', { name: '與「poster-01.png」相似' })
+      .locator('button.atile', { hasText: 'dusk.png' })
+      .click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /找相似/ }).click();
+    await expect(similarTo('dusk.png')).toBeVisible();
+    // ⌘[ does nothing over a menu, and goes from the step the history has recorded.
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(
+      page.getByRole('group', { name: '視窗控制' }).getByRole('button', { name: '後退' }),
+    ).toHaveAttribute('data-tip', '後退到「與「poster-01.png」相似」  ⌘[');
+    // The second press comes while the first step's reference is still loading.
+    await page.keyboard.press('Meta+[');
+    await page.keyboard.press('Meta+[');
+    await expect(searchBox(page)).toHaveValue('poster');
+    const forward = page
+      .getByRole('group', { name: '視窗控制' })
+      .getByRole('button', { name: '前進' });
+    await expect(forward).toHaveAttribute('data-tip', '前進到「與「poster-01.png」相似」  ⌘]');
+    await expect(similarTo('poster-01.png')).toHaveCount(0);
+    await page.keyboard.press('Meta+]');
+    await expect(similarTo('poster-01.png')).toBeVisible();
+    await expect(forward).toHaveAttribute('data-tip', '前進到「與「dusk.png」相似」  ⌘]');
+    await page.getByRole('button', { name: '回到「poster」的結果' }).click();
+    await expect(searchBox(page)).toHaveValue('poster');
+  });
+
   await test.step('檢視器裡 ⌘⇧S；檢視器右上的「找相似」', async () => {
     const viewer = page.getByRole('region', { name: /^素材檢視：/ });
     await tile(page, 'poster-02.png').click();
