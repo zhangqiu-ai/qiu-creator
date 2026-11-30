@@ -88,3 +88,55 @@ export function dismissInvite(): void {
     // a per-viewer convenience only
   }
 }
+
+// ---- Where the model comes from and how the service reaches it (QC-150) ----
+
+type Network = SemanticModelStatus['network'];
+type Attempt = Network['attempts'][number];
+
+/** How the download connects, in words; a setting it cannot follow says so. */
+export function connectionKey(network: Network): MessageKey {
+  if (network.proxy.unsupported === 'pac') return 'assets.netUnsupportedPac';
+  if (network.proxy.unsupported === 'socks') return 'assets.netUnsupportedSocks';
+  switch (network.proxy.mode) {
+    case 'system':
+      return 'assets.netSystem';
+    case 'environment':
+      return 'assets.netEnvironment';
+    case 'direct':
+      return 'assets.netDirect';
+  }
+}
+
+const ATTEMPT_REASONS: Readonly<Record<Attempt['code'], MessageKey>> = {
+  unreachable: 'assets.why_unreachable',
+  timeout: 'assets.why_timeout',
+  http_status: 'assets.why_http_status',
+  bad_content_type: 'assets.why_bad_content_type',
+  size_mismatch: 'assets.why_size_mismatch',
+  redirect_rejected: 'assets.why_redirect_rejected',
+  interrupted: 'assets.why_interrupted',
+  checksum_mismatch: 'assets.why_checksum_mismatch',
+};
+
+export function attemptReasonKey(code: Attempt['code']): MessageKey {
+  return ATTEMPT_REASONS[code];
+}
+
+/** The display name of a source by its id (the id itself if the list does not have it). */
+export function sourceName(status: SemanticModelStatus, id: Attempt['source']): string {
+  return status.model.sources.find((s) => s.id === id)?.name ?? id;
+}
+
+/**
+ * What each source answered last, in the order they are tried: with
+ * `download_failed` this says why each one failed.
+ */
+export function lastAttempts(status: SemanticModelStatus): { name: string; attempt: Attempt }[] {
+  const out: { name: string; attempt: Attempt }[] = [];
+  for (const source of status.model.sources) {
+    const attempt = status.network.attempts.filter((a) => a.source === source.id).at(-1);
+    if (attempt !== undefined) out.push({ name: source.name, attempt });
+  }
+  return out;
+}

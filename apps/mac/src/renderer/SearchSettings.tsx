@@ -3,8 +3,14 @@ import { useState } from 'react';
 import { Dialog } from './Dialog.js';
 import { Icon } from './Icon.js';
 import { t } from './i18n.js';
-import { formatBytes } from './semantic.js';
-import { ModelConsent, ModelFailed, ModelProgress, useSemanticModel } from './SemanticModel.js';
+import { connectionKey, formatBytes } from './semantic.js';
+import {
+  ModelConsent,
+  ModelFailed,
+  ModelProgress,
+  sourceOrderText,
+  useSemanticModel,
+} from './SemanticModel.js';
 
 /**
  * 設定 › 素材搜尋 (QC-143, PT-20261129-005 ⑤): the semantic model (download,
@@ -85,6 +91,15 @@ export function SearchSettings({ client }: { client: CreatorHubClient }) {
           {phase === 'failed' && (
             <div className="set-row set-row--block">
               <ModelFailed model={model} />
+            </div>
+          )}
+          {s !== null && phase !== 'unsupported' && (
+            <div className="set-row">
+              <div className="set-row__k">
+                <b>{t('assets.sourceRow')}</b>
+                <span>{sourceOrderText(s)}</span>
+                <span>{t(connectionKey(s.network))}</span>
+              </div>
             </div>
           )}
           <div className="set-row">
