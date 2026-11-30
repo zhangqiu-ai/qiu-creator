@@ -1,3 +1,9 @@
+## QC-153: 正式版頂欄按鈕滑鼠點不動、前進／後退結果不一致
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend | **Completed:** 2026-11-29
+
+根因一：Electron 依 `app-region` 元素在版面樹的先後算拖曳區，`.chrome`（no-drag）排最前，被後面的 `.sb__top`、分頁列、頁首的 drag 蓋掉；改為在拖曳區挖出按鈕位置，浮層打開時頂列暫停拖曳。根因二：分頁列也收到選單「前往 › 後退／前進」指令，當成跳到第 NaN 個分頁而叫出編輯頁並多記一步。另修左上兩處標題與紅綠燈重疊。新 e2e `window-chrome.spec.ts`（舊版紅）。開發版實機真實滑鼠驗證通過。子會話：test 1696／0；e2e 一般 118 passed／10 skipped／0 failed，動效 119／9／0。合併後 typecheck、lint、e2e tsc、apps/mac 638／0。參考庫 5fcdcda。NOT_VERIFIED：打包後 App、全螢幕、雙擊空白頂列、⌘[ ⌘]／手勢／側鍵實機。偶發 `wechat-layout` 鍵盤套用（基底也有）記入 QC-135。證據 `docs/evidence/qc153-delivery.md`。
+
 ## QC-143: 素材庫搜尋升級（二）：本機語意搜尋與找相似
 
 **Priority:** P2 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend

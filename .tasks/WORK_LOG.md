@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-29 · QC-153 合併
+
+- 合併 QC-153 頂欄按鈕拖曳區與選單前進／後退修正，QC-153 完成。合併後 typecheck、lint、e2e tsc、apps/mac 638／0。`wechat-layout` 偶發記入 QC-135。
+
 ## 2026-11-29 · QC-150 後端合併
 
 - 合併 QC-150 後端（hf-mirror 優先、官方備援、跟隨 HTTPS_PROXY／系統代理，允許主機與逐跳重定向，狀態 API 加 sources／network；undici 8.12.4 只在走代理時載入）。合併後 typecheck、lint、e2e tsc 通過，mac-server 語意 31／0，apps/mac 638／0。e2e 待前端（同意框顯示來源與代理）一起跑。QC-152 開工。
