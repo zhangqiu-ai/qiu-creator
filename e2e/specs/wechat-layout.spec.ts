@@ -466,3 +466,78 @@ test('狀態：空正文、超長正文、只有圖片、外部掛載圖片遺�
     rmSync(mount, { recursive: true, force: true });
   }
 });
+
+/**
+ * Open a menu from the keyboard and press ↓ at once, before the next frame, as
+ * quick fingers or a busy window do; then say what has the focus two frames later.
+ */
+const OPEN_THEN_DOWN = (trigger: string) => `(async () => {
+  const button = document.querySelector('.tab-pane:not([hidden]) ${trigger}');
+  button.focus();
+  const press = (el, key) =>
+    el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  const landed = new Promise((done) => {
+    const watch = (e) => {
+      if (!e.target.matches('[role="menuitemradio"]')) return;
+      document.removeEventListener('focusin', watch, true);
+      done();
+    };
+    document.addEventListener('focusin', watch, true);
+  });
+  // ↓ opens it, as ↩ does (a synthetic ↩ would make no click on a button).
+  press(button, 'ArrowDown');
+  await landed;
+  // What the App queued for this turn runs first: no key can arrive in between.
+  for (let i = 0; i < 20; i += 1) await null;
+  press(document.activeElement, 'ArrowDown');
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  return document.activeElement.textContent;
+})()`;
+
+test('選單一打開就按 ↓：不會被搶回原本的選項；打開時停在目前的選項（QC-154）', async ({
+  desktop,
+}) => {
+  const { page } = desktop;
+  await page.setViewportSize({ width: 1600, height: 960 });
+  await makeArticle(desktop);
+  await page.reload();
+  await openBody(page, /一人写作/);
+  await expect(themeButton(page)).toHaveAccessibleName('排版主題：素箋');
+  const themes = page.getByRole('menu', { name: '排版主題' });
+  const theme = (name: string) =>
+    themes.getByRole('menuitemradio', { name: new RegExp(`^${name}`) });
+
+  await test.step('排版主題：打開、↓、↩ 套用下一套', async () => {
+    expect(await page.evaluate<string>(OPEN_THEN_DOWN('.wx-theme'))).toMatch(/^清單/);
+    await expect(theme('清單')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(themes).toHaveCount(0);
+    await expect(themeButton(page)).toHaveAccessibleName('排版主題：清單');
+  });
+
+  await test.step('再打開（鍵盤與滑鼠）停在目前這一套', async () => {
+    await themeButton(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(theme('清單')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(themes).toHaveCount(0);
+    await themeButton(page).click();
+    await expect(theme('清單')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(themes).toHaveCount(0);
+  });
+
+  await test.step('縮放選單同樣', async () => {
+    // Only one menu is ever open (this one is named by its button).
+    const zooms = page.getByRole('menu');
+    const button = split(page).locator('.pv-zoom__val');
+    expect(await page.evaluate<string>(OPEN_THEN_DOWN('.pv-zoom__val'))).toMatch(/^適應寬度/);
+    await page.keyboard.press('Enter');
+    await expect(zooms).toHaveCount(0);
+    await expect(button).toContainText('適應寬度');
+    await button.click();
+    await expect(zooms.getByRole('menuitemradio', { name: /^適應寬度/ })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(zooms).toHaveCount(0);
+  });
+});

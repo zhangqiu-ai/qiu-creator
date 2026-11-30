@@ -31,6 +31,25 @@ export function focusFirstItemSoon(menu: { current: HTMLElement | null }): () =>
 }
 
 /**
+ * A ref for the content of a menu of choices: it opens on the one in use, not on
+ * the first. UI SDK focuses the first item (keys) or the popup (pointer) as it
+ * opens; move on from there in the same turn, before a key press can arrive.
+ * Moving a frame later took back a ↓ already pressed, and ↩ then picked the old
+ * choice (QC-154).
+ */
+export function startOnChecked(menu: HTMLElement | null): void {
+  menu?.addEventListener(
+    'focusin',
+    () => {
+      queueMicrotask(() => {
+        menu.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+      });
+    },
+    { once: true },
+  );
+}
+
+/**
  * A ref for a part whose name is its own, not the element UI SDK labels it by:
  * a menu by its trigger (「新建作品」, not 「新建」), a suggestion list by its
  * field's label (「中轉站提供的模型」). Runs on every render, so it outlasts
