@@ -1,3 +1,9 @@
+## QC-152: 服務誤啟動防護：沒有指定資料目錄時拒絕開真實資料
+
+**Priority:** P1 | **Assignee:** qc-backend ＋ qc-release | **Tags:** M3, backend | **Completed:** 2026-11-29
+
+新增 `start-guard.ts`：未設 CREATORHUB_HOME，或指向真實 ~/CreatorHub（解析符號連結、忽略大小寫、比對 $HOME 與帳號 home）卻沒有 `CREATORHUB_LAUNCHED_BY=launchd` 時 exit 2、不建立任何檔案。launchd 範本帶標記；installer 升級與手動回滾改為先寫 plist 再換 build，舊 plist 升級時一併更新（與 qc-release 對齊；打包 App 不啟動服務，不需標記）。新增 `scripts/smoke-artifact.ts`（臨時 HOME、port 0），build.ts 註明產物不可直接執行。子會話：test 1720／0；e2e 一般 115 passed／10 skipped／0 failed，動效 116／9／0。合併後 typecheck、lint、e2e tsc 通過，mac-server 705／0、installer 44／0；apps/mac 第一次 637／1（負載約 9，其他會話在跑 e2e，失敗項未記下），之後連兩次 638／0。下次發版生效（目前安裝的 0fdf197 尚無此防護）。
+
 ## QC-153: 正式版頂欄按鈕滑鼠點不動、前進／後退結果不一致
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend | **Completed:** 2026-11-29
