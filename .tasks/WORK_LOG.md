@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-29 · QC-150 後端合併
+
+- 合併 QC-150 後端（hf-mirror 優先、官方備援、跟隨 HTTPS_PROXY／系統代理，允許主機與逐跳重定向，狀態 API 加 sources／network；undici 8.12.4 只在走代理時載入）。合併後 typecheck、lint、e2e tsc 通過，mac-server 語意 31／0，apps/mac 638／0。e2e 待前端（同意框顯示來源與代理）一起跑。QC-152 開工。
+
 ## 2026-11-29 · 發版 0fdf197、開 QC-153
 
 - qc-release 升級正式版到 0fdf197（QC-137～145，遷移 0026～0030 在事故中已套用、未重跑）；資料與 10:11 備份逐表一致、library 檔案雜湊不變；打包版 e2e 一般 115／0／10；installer 必要檔案加 `bin/qc-ocr`。合併 release/qc145-upgrade，installer 43／0。實機發現頂欄按鈕滑鼠點不動與前進／後退不一致，記為 QC-153（P1）。
