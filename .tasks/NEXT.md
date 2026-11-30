@@ -1,5 +1,11 @@
 # Next
 
+## QC-160: 正文格式工具列在窄欄出現橫向捲軸
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+QC-158 發現：編輯欄約 560（1280 視窗、側欄展開、右側邊欄開）時，MDXEditor 格式工具列出現橫向捲軸，違反 DESIGN.md「自適應收合」。依同一規則定優先順序（常用格式留著、其餘收進「更多」），附寬度與壓力矩陣截圖。排在 QC-158 之後（同一區域）。
+
 ## QC-135: 時序敏感 e2e 改寫
 
 **Priority:** P3 | **Assignee:** qc-test | **Tags:** test
