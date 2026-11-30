@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-30 · QC-161 M1 原型核准
+
+- 使用者核准 PT-20261130-003（創作／適配／發布三模式、檢查器、同步、V-01～V-10 淺深色、寬度矩陣、token 對比度調整）。派 qc-frontend 做 M2。
+
 ## 2026-11-30 · 採用 UI／UX 重構方案
 
 - 使用者提供 `docs/qiu-creator-UI-UX-optimization.md` 作為 QC-161 依據；AI 維持直接寫入可撤銷、Windows 暫不做。取消 QC-156、QC-157、QC-158、QC-160（併入方案），QC-159 保留；PT-20261130-002 標為被取代。派 M0 功能盤點（qc-frontend）與 M1 原型（qc-prototype）。
