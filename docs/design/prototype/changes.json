@@ -5230,6 +5230,331 @@
           "recommendation": "保留：只看標題與封面搭配，成本低；「完整模擬 ›」直達分頁。"
         }
       ]
+    },
+    {
+      "id": "PT-20261130-002",
+      "title": "全軟體 UI／UX 重構（第一階段）：三個方向 A 紙本 Folio、B 工作檯 Studio（推薦）、C 光譜 Spectrum",
+      "date": "2026-11-30",
+      "status": "pending",
+      "model": "claude-opus-5-5",
+      "session": "qc-prototype",
+      "requestedBy": "使用者 via 開發總監",
+      "userRequest": "使用者 2026-11-30：「感覺整個軟件的UI、UX設計都不是很滿意要進行重構。」選全面重做（視覺語言、導航與資訊架構、每頁版面），取代 PT-20261116-001「暖白克制」；功能、API、資料不變；視覺方向沒有偏好。",
+      "approvedBy": null,
+      "approvedAt": null,
+      "approval": null,
+      "tasks": ["QC-161"],
+      "relatedTasks": [
+        "PT-20261116-001（將被取代的視覺基線）",
+        "PT-20261130-001（已核准的編輯稿紙，B 方向直接沿用）",
+        "QC-157／QC-159（體檢與版面自動檢查，結果回報後補進盤點）",
+        "QC-158（編輯頁頂部資訊列）"
+      ],
+      "canvas": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1",
+      "canvasVersion": "54（1796048132-5204）",
+      "screenshots": "docs/evidence/qc161-prototype/",
+      "scope": "只比較方向：每個方向畫作品庫、文章編輯頁＋右側邊欄、發布資料三張關鍵畫面，另加窄寬度 900px 與深色各一張；另有現況盤點、各方向規格、比較與推薦。不畫全頁，不改產品程式。",
+      "tweaks": "靜態畫板；三個方向用同一組合成內容比較。",
+      "visualDirection": "三個方向各自重定色彩、字體、密度、圓角、圖示描邊與動效（見各方向規格畫板）；圖示一律沿用 apps/mac/src/renderer/Icon.tsx 的路徑。",
+      "adjustmentsFromBrief": [
+        "現況盤點先用既有正式 App 截圖（QC-125 體檢、QC-138／141／142 交付截圖，皆為臨時假資料），沒有另外啟動開發版 App；QC-157／159 的結果回報後再補。",
+        "三個方向的「發布資料」都依各自視覺語言重畫；B 直接沿用已核准的編輯稿紙（PT-20261130-001）。",
+        "窄寬度畫面一律用 900px 的「發布資料」狀態，並寫出各方向的收合順序（照 2026-11-30 自適應決策）。"
+      ],
+      "boards": [
+        {
+          "file": "UxNow.dc.html",
+          "title": "v22 · 現況盤點：結構、視覺、互動問題",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxNow"
+        },
+        {
+          "file": "UxASpec.dc.html",
+          "title": "v22 · 方向 A「紙本 Folio」：規格與解法",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxASpec"
+        },
+        {
+          "file": "UxBSpec.dc.html",
+          "title": "v22 · 方向 B「工作檯 Studio」：規格與解法",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxBSpec"
+        },
+        {
+          "file": "UxCSpec.dc.html",
+          "title": "v22 · 方向 C「光譜 Spectrum」：規格與解法",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxCSpec"
+        },
+        {
+          "file": "UxA1Library.dc.html",
+          "title": "v22 · 方向 A「紙本 Folio」· 作品庫",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxA1Library"
+        },
+        {
+          "file": "UxA2Editor.dc.html",
+          "title": "v22 · 方向 A「紙本 Folio」· 文章編輯頁＋右側邊欄（AI）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxA2Editor"
+        },
+        {
+          "file": "UxA3Publish.dc.html",
+          "title": "v22 · 方向 A「紙本 Folio」· 發布資料",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxA3Publish"
+        },
+        {
+          "file": "UxA4Narrow.dc.html",
+          "title": "v22 · 方向 A「紙本 Folio」· 窄寬度 900px（發布資料）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxA4Narrow"
+        },
+        {
+          "file": "UxA5Dark.dc.html",
+          "title": "v22 · 方向 A「紙本 Folio」· 深色（發布資料）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxA5Dark"
+        },
+        {
+          "file": "UxB1Library.dc.html",
+          "title": "v22 · 方向 B「工作檯 Studio」· 作品庫",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxB1Library"
+        },
+        {
+          "file": "UxB2Editor.dc.html",
+          "title": "v22 · 方向 B「工作檯 Studio」· 文章編輯頁＋右側邊欄（AI）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxB2Editor"
+        },
+        {
+          "file": "UxB3Publish.dc.html",
+          "title": "v22 · 方向 B「工作檯 Studio」· 發布資料",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxB3Publish"
+        },
+        {
+          "file": "UxB4Narrow.dc.html",
+          "title": "v22 · 方向 B「工作檯 Studio」· 窄寬度 900px（發布資料）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxB4Narrow"
+        },
+        {
+          "file": "UxB5Dark.dc.html",
+          "title": "v22 · 方向 B「工作檯 Studio」· 深色（發布資料）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxB5Dark"
+        },
+        {
+          "file": "UxC1Library.dc.html",
+          "title": "v22 · 方向 C「光譜 Spectrum」· 作品庫",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxC1Library"
+        },
+        {
+          "file": "UxC2Editor.dc.html",
+          "title": "v22 · 方向 C「光譜 Spectrum」· 文章編輯頁＋右側邊欄（AI）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxC2Editor"
+        },
+        {
+          "file": "UxC3Publish.dc.html",
+          "title": "v22 · 方向 C「光譜 Spectrum」· 發布資料",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxC3Publish"
+        },
+        {
+          "file": "UxC4Narrow.dc.html",
+          "title": "v22 · 方向 C「光譜 Spectrum」· 窄寬度 900px（發布資料）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxC4Narrow"
+        },
+        {
+          "file": "UxC5Dark.dc.html",
+          "title": "v22 · 方向 C「光譜 Spectrum」· 深色（發布資料）",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxC5Dark"
+        },
+        {
+          "file": "UxCompare.dc.html",
+          "title": "v22 · 三個方向比較與推薦",
+          "link": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1#artboard-UxCompare"
+        }
+      ],
+      "directions": {
+        "A": {
+          "name": "紙本 Folio",
+          "concept": "像在一本雜誌的排版檯上工作：內容優先，介面退到紙邊。",
+          "color": "米白紙面 #F7F5F0、墨色 #1D1B18、朱砂紅強調 #B5432F；深色溫暖炭黑",
+          "type": "宋體（Songti SC）標題與欄位名＋Inter／蘋方介面；正文 17／1.95",
+          "density": "低",
+          "radius": "4px／2px",
+          "icons": "Icon.tsx 描邊 1.5，只在導航與工具列",
+          "motion": "淡入 200–260ms，不位移",
+          "nav": "保留左側欄重排分組；編輯頁資訊列收進文件；右側旁註欄文字分頁"
+        },
+        "B": {
+          "name": "工作檯 Studio",
+          "concept": "一張安靜、精準的專業工作檯：圖示先行、層次清楚，什麼寬度都不亂。",
+          "color": "中性灰白 #F6F6F5、近黑 #18181B、靛藍強調 #3B5BDB；招牌「作品色」取封面主色點綴；深色冷炭黑",
+          "type": "Inter＋蘋方，介面 13、標題 15／600、文件標題 28／700，等寬數字",
+          "density": "中高",
+          "radius": "8px 控制項／12px 卡片與面板",
+          "icons": "Icon.tsx 16–18px、描邊 1.8，圖示先行、名稱放 Tip",
+          "motion": "120–180ms，layout 過渡",
+          "nav": "56px 圖示導覽列＋248px 情境欄＋⌘K；右側檢視器直立圖示列取代三層分頁；格式工具選取時浮出"
+        },
+        "C": {
+          "name": "光譜 Spectrum",
+          "concept": "讓每件作品的顏色成為主角：圓潤、明亮、有一點驚喜。",
+          "color": "淡紫灰 #F3F2F9、白色浮起卡片、紫羅蘭強調 #6E56CF、四平台代表色；深色深紫黑",
+          "type": "Inter 700–800＋蘋方，頁面標題 28／800",
+          "density": "低",
+          "radius": "16–24px、膠囊 999px",
+          "icons": "Icon.tsx 描邊 2.0，放在淡色圓角底塊",
+          "motion": "彈性曲線、共享元素過渡",
+          "nav": "拿掉左側欄，頂部膠囊導覽；項目改彩色膠囊；浮動面板，窄時變底部抽屜"
+        }
+      },
+      "decisions": [
+        "推薦 B「工作檯 Studio」：圖示先行解決「全是文字、看了疲勞」；圖示導覽列＋直立檢視器把右側三層分頁壓成一層；元件最接近 macOS 專業工具與 UI SDK，原型與正式版最不容易走樣；收合順序最完整（情境欄 1200px → 檢視器 1000px → 頂列字數 → 狀態 → 標籤列），標題永遠單行省略、不折行；已核准的編輯稿紙原封不動放進檢視器；優雅與驚艷靠精準排版與「作品色」。",
+        "三個方向都不改功能、API 與資料；導航與資訊架構的調整只在前端。",
+        "使用者選定方向後，第二階段再畫全頁面（含寬度與壓力矩陣：760／1024／1280／1440／1728、側欄開關、長內容、三語、深色）。"
+      ],
+      "dataModel": {
+        "note": "不新增資料或 API。B 的「作品色」由前端從封面縮圖取主色，不寫入資料。",
+        "mcp": "不新增或修改 /api/v1 路由，不影響 MCP。"
+      },
+      "ipad": "第一期不做。B 的圖示導覽列與檢視器在第二期 iPad 可對應成側欄與檢視器分頁。",
+      "keyboard": [
+        "B：⌘K 指令面板（搜尋作品、執行動作）",
+        "B：⌥⌘1–5 切換檢視器分頁（提議）",
+        "沿用 ⌘[ ⌘]、⌃⌘S、⌥⌘E"
+      ],
+      "references": [
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/codex-project-chat-artifact-workspace/case.md",
+          "kind": "product",
+          "borrowed": "三欄工作區：導覽、主內容、旁邊的預覽與變更入口，可收合、可調寬。",
+          "adaptation": "B 的情境欄＋編輯區＋檢視器；檢視器左緣一條直立圖示列切換預覽、發布資料、AI、歷史、素材。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/raycast-command-primary-secondary/case.md",
+          "kind": "product",
+          "borrowed": "以 Enter 與 Command K 區分主動作與更多操作。",
+          "adaptation": "B 的 ⌘K 指令面板：搜尋作品與執行動作同一入口。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/baocut-agent-entry-and-project-context/case.md",
+          "kind": "concept",
+          "borrowed": "把 Agent 入口與專案工具串在同一側欄，清楚顯示作用中的專案。",
+          "adaptation": "B 圖示導覽列含 Agent 收件匣並帶提示點；作品頁頂列顯示所屬項目。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/shadcn-workflow-and-fleet-layouts/case.md",
+          "kind": "concept",
+          "borrowed": "同一元件語言容納列表、流程與右側設定。",
+          "adaptation": "B 的元件語言貼近 UI SDK 預設元件，減少原型與正式版的走樣。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/app-shell-stable-sidebar-toggle/case.md",
+          "kind": "concept",
+          "borrowed": "側欄開關位置固定，內容自行讓位。",
+          "adaptation": "B 的圖示導覽列永遠在，情境欄收合時開關不動（沿用 QC-141）。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-008-responsive-wiki/case.md",
+          "kind": "concept",
+          "borrowed": "桌面分區捲動、窄時保留入口並改成面板。",
+          "adaptation": "三個方向都寫出收合順序；A 旁註欄變覆蓋層、B 檢視器變抽屜、C 面板變底部抽屜。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/layout-before-helper-copy/case.md",
+          "kind": "concept",
+          "borrowed": "先改版面再補提示，把介面減法變成審稿規則。",
+          "adaptation": "三個方向都把重複文字按鈕改成圖示＋Tip，編輯頁從四條橫列減到兩條（B）或一條（A）。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kami-content-first-document-hierarchy/case.md",
+          "kind": "product",
+          "borrowed": "用字級、間距與淡分隔保留內容層級，刪掉裝飾。",
+          "adaptation": "A 的核心：雜誌式列表、文件內的中繼資料行、無框旁註欄位。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/gemini-alpine-essay-editorial-hierarchy/case.md",
+          "kind": "concept",
+          "borrowed": "大標題、細分隔線、留白建立層次，強調色只點少數元素。",
+          "adaptation": "A 的宋體大標題與朱砂強調只用在選中與狀態。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-fluid-glass-reference/case.md",
+          "kind": "concept",
+          "borrowed": "跨控件延伸同一材質語言，補齊選中與停用狀態數值。",
+          "adaptation": "C 的浮起卡片、膠囊導覽與雙色圖示塊；不採用玻璃模糊（對比與效能風險）。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/katya-icon-portfolio-appearance-detail/case.md",
+          "kind": "concept",
+          "borrowed": "網格探索與外觀切換，縮圖保留名稱與選中態。",
+          "adaptation": "C 的大封面卡片網格與平台代表色膠囊。"
+        },
+        {
+          "path": "/Users/feature/code/qiuge-design/cases/kubai-999-022-empty-states/case.md",
+          "kind": "concept",
+          "borrowed": "依原因與區域選空狀態尺寸與動作。",
+          "adaptation": "第二階段畫全頁時，三種空狀態（整頁、區塊、搜尋）沿用此規則；本階段未畫。"
+        }
+      ],
+      "libraryCheck": {
+        "commit": "5fcdcda",
+        "tags": [
+          "navigation",
+          "content-editing",
+          "data-display",
+          "ai-chat",
+          "visual",
+          "feedback",
+          "empty-states"
+        ],
+        "keywords": [
+          "導航",
+          "側欄",
+          "三欄",
+          "工作區",
+          "指令",
+          "Command K",
+          "收合",
+          "響應式",
+          "排版",
+          "層次",
+          "圖示",
+          "卡片",
+          "網格",
+          "玻璃",
+          "空狀態"
+        ],
+        "note": "各標籤卡片數：navigation 52、content-editing 70、data-display 87、ai-chat 51、visual 141、feedback 98、empty-states 4。逐一看 navigation 與 empty-states 全部標題，其餘依關鍵詞篩選；讀了 14 張，採用 12 張。"
+      },
+      "verified": [
+        "20 張畫板以 headless Chrome 在 1440 寬渲染並截圖（docs/evidence/qc161-prototype/）；畫布第 54 版已發布。",
+        "現況截圖取自 docs/evidence 既有的正式 App 截圖（臨時假資料）。"
+      ],
+      "notVerified": [
+        "NOT_VERIFIED: QC-157／QC-159 的體檢與版面檢查結果尚未納入盤點。",
+        "NOT_VERIFIED: A 方向的宋體（Songti SC）在 12px 以下的可讀性，以及 Inter 800 字重是否需要另外打包（C 方向）。",
+        "NOT_VERIFIED: B 方向「作品色」從封面取色的演算法與對比（深淺色都要達 4.5:1）。",
+        "原型為靜態畫板，未做互動與動效；三語版面、全頁面、壓力矩陣留到第二階段。",
+        "示範作品、項目與文字皆為自行編寫的合成內容。"
+      ],
+      "openQuestions": [
+        {
+          "q": "選哪個方向？",
+          "options": [
+            "B 工作檯 Studio（推薦）",
+            "A 紙本 Folio",
+            "C 光譜 Spectrum",
+            "混合（例如 B 的結構＋A 的字體）"
+          ],
+          "recommendation": "B。若想要更多雜誌感，可在 B 的結構上採用 A 的宋體文件標題，作為混合方案。"
+        },
+        {
+          "q": "導航改成兩層（圖示導覽列＋情境欄）可以接受嗎？",
+          "options": ["可以", "維持單一側欄"],
+          "recommendation": "可以；情境欄可收起，收起後就是一條 56px 圖示列，比現在的側欄更省空間。"
+        },
+        {
+          "q": "格式工具列改成選取時浮出，固定工具列要保留嗎？",
+          "options": ["只留浮出（推薦）", "兩者都留，固定列可在設定開啟"],
+          "recommendation": "只留浮出，空間給正文；插入類動作留在頂列圖示與 / 指令。"
+        },
+        {
+          "q": "「作品色」要做嗎？",
+          "options": ["做", "不做，維持單一強調色"],
+          "recommendation": "做，但只點在作品頁頂列色點、選取與進度，不改大面積底色。"
+        }
+      ]
     }
   ]
 }
