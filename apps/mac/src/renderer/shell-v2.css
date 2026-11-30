@@ -1,0 +1,88 @@
+/*
+ * QC-161 M2: styles of the v2 shell (PT-20261130-003). Every rule is under
+ * :root[data-shell='v2'], which only development runs set (see shell.ts), so
+ * the released v1 interface does not change. Colours are the --ui-* tokens.
+ */
+
+/* Icons draw at the v2 stroke (1.75); v1 keeps its own. */
+:root[data-shell='v2'] .icon {
+  stroke-width: var(--ui-icon-stroke);
+}
+
+:root[data-shell='v2'] body {
+  font-family: var(--ui-font);
+}
+
+/* 設計樣本 in 設定 › 關於 (development runs only). */
+:root[data-shell='v2'] .v2-specimen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-bg-surface);
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .v2-specimen__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+:root[data-shell='v2'] .v2-specimen__sub {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+:root[data-shell='v2'] .v2-specimen__colors {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+:root[data-shell='v2'] .v2-specimen__colors th,
+:root[data-shell='v2'] .v2-specimen__colors td {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  text-align: left;
+  font-weight: 400;
+}
+:root[data-shell='v2'] .v2-specimen__colors thead th {
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .v2-specimen__swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-radius-xs);
+  vertical-align: -2px;
+}
+:root[data-shell='v2'] .v2-specimen__type,
+:root[data-shell='v2'] .v2-specimen__icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:root[data-shell='v2'] .v2-specimen__type {
+  flex-direction: column;
+}
+:root[data-shell='v2'] .v2-specimen__type li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+:root[data-shell='v2'] .v2-specimen__meta,
+:root[data-shell='v2'] .v2-specimen__icons .mono {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .v2-specimen__icons li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ui-text-primary);
+}

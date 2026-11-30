@@ -56,6 +56,7 @@ import {
   resolveInsideHome,
 } from './assets.js';
 import { readConnection, resolveConfig } from './config.js';
+import { canSaveShell, resolveShell } from './shell.js';
 import { cardFrameRequest } from './card-frame.js';
 import { copyPicture, isCopyPicture, sipsToPng } from './copy-image.js';
 import { contentSecurityPolicy } from './csp.js';
@@ -393,6 +394,15 @@ function registerIpc(): void {
     return reveal(target);
   });
   handle(IPC.getTheme, () => readPreferences(preferencesFile()).theme);
+  // QC-161 M2: the packaged app is always v1 and refuses to save another shell.
+  handle(IPC.getShell, () =>
+    resolveShell(app.isPackaged, process.env, readPreferences(preferencesFile()).shell ?? null),
+  );
+  handle(IPC.setShell, (shell) => {
+    if (!canSaveShell(app.isPackaged, shell)) throw new Error('shell cannot be changed');
+    writePreferences(preferencesFile(), { ...readPreferences(preferencesFile()), shell });
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.reload();
+  });
   handle(IPC.setTheme, (theme) => {
     if (!isThemeSource(theme)) throw new Error('invalid theme');
     writePreferences(preferencesFile(), { ...readPreferences(preferencesFile()), theme });

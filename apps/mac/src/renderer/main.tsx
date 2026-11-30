@@ -8,9 +8,11 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
 import { installFullscreenEscape } from './fullscreen.js';
 import { restoreLanguage } from './i18n.js';
+import { restoreShell } from './shell.js';
 import { restoreTheme } from './theme.js';
 import { applyMotionPreference } from './motion-mode.js';
 import './styles.css';
+import './shell-v2.css';
 
 const tokens = document.createElement('style');
 tokens.textContent = buildCssVariables();
@@ -36,7 +38,8 @@ const motion = (window.creatorhub?.motionMode() ?? Promise.resolve('auto' as con
     window.creatorhub?.onMotionMode(applyMotionPreference);
   })
   .catch(() => undefined);
-void Promise.all([restoreLanguage().catch(() => undefined), motion]).then(() => {
+// The shell (QC-161 M2) is known before anything renders, so no frame shows the other one.
+void Promise.all([restoreLanguage().catch(() => undefined), motion, restoreShell()]).then(() => {
   createRoot(root).render(
     <StrictMode>
       <App />

@@ -15,6 +15,7 @@ import {
   type MotionPreference,
   type TabCommand,
   type WindowState,
+  type ShellChoice,
   type ThemeSource,
 } from '../shared/bridge.js';
 import type { PersistedTabs } from '../shared/tabs.js';
@@ -97,6 +98,8 @@ const bridge: CreatorHubBridge = {
     ipcRenderer.invoke(IPC.wechatSaveHtml, title, html) as Promise<string | null>,
   assetText: (assetId) => ipcRenderer.invoke(IPC.assetText, assetId) as Promise<AssetText | null>,
   getTheme: () => ipcRenderer.invoke(IPC.getTheme) as Promise<ThemeSource>,
+  getShell: () => ipcRenderer.invoke(IPC.getShell) as Promise<ShellChoice>,
+  setShell: (shell) => ipcRenderer.invoke(IPC.setShell, shell) as Promise<void>,
   setTheme: (theme) => ipcRenderer.invoke(IPC.setTheme, theme) as Promise<void>,
   getLanguage: () => ipcRenderer.invoke(IPC.getLanguage) as Promise<LanguageState>,
   setLanguage: (preference) =>

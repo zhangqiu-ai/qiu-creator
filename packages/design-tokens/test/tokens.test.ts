@@ -8,6 +8,11 @@ import {
   cssVarName,
   palettes,
   TRANSLUCENT_TOKENS,
+  V2_COLOR_TOKENS,
+  V2_LEGACY_MAP,
+  v2Layout,
+  v2Palettes,
+  v2VarName,
 } from '../src/index.js';
 
 /** WCAG relative luminance contrast for #rrggbb colors. */
@@ -93,5 +98,84 @@ describe('motion tokens (DESIGN.md 動效)', () => {
     expect(duration.fast).toBeLessThan(duration.base);
     expect(duration.base).toBeLessThan(duration.moderate);
     expect(duration.moderate).toBe(240);
+  });
+});
+
+describe('v2 tokens (QC-161 M2, PT-20261130-003)', () => {
+  const schemes = ['light', 'dark'] as const;
+
+  it('defines every v2 token as an opaque colour in both schemes, under --ui-* names', () => {
+    for (const scheme of schemes)
+      for (const token of V2_COLOR_TOKENS)
+        expect(v2Palettes[scheme][token]).toMatch(/^#[0-9a-f]{6}$/);
+    expect(v2VarName('textMuted')).toBe('--ui-text-muted');
+    expect(v2VarName('bgApp')).toBe('--ui-bg-app');
+  });
+
+  it('uses the Token board values, with the four moved for contrast', () => {
+    expect(v2Palettes.light).toMatchObject({
+      textMuted: '#686873',
+      statusSuccess: '#1a6e4f',
+      statusWarning: '#85580f',
+      borderControl: '#8c8c97',
+      actionPrimary: '#242429',
+      accentAi: '#6c58a8',
+    });
+    expect(v2Palettes.dark).toMatchObject({ borderControl: '#6f6f7a', textPrimary: '#f0f0f3' });
+  });
+
+  it('keeps text and status colours at 4.5:1 on every background they sit on', () => {
+    const backgrounds = ['bgApp', 'bgSurface', 'bgPanel', 'bgHover', 'bgSelected'] as const;
+    const text = [
+      'textPrimary',
+      'textSecondary',
+      'textMuted',
+      'accentAi',
+      'statusSuccess',
+      'statusWarning',
+      'statusError',
+    ] as const;
+    for (const scheme of schemes) {
+      const p = v2Palettes[scheme];
+      for (const fg of text)
+        for (const bg of backgrounds)
+          expect(contrast(p[fg], p[bg]), `${scheme} ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+      // The one primary button's label.
+      expect(contrast(p.onActionPrimary, p.actionPrimary)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('gives input borders and the focus ring 3:1 against the surface', () => {
+    for (const scheme of schemes) {
+      const p = v2Palettes[scheme];
+      expect(contrast(p.borderControl, p.bgSurface), scheme).toBeGreaterThanOrEqual(3);
+      expect(contrast(p.focusRing, p.bgSurface), scheme).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it('adds v2 tokens without touching v1: the old names change only under data-shell=v2', () => {
+    const css = buildCssVariables();
+    expect(css).toContain('--ui-bg-app: #f7f7f8;');
+    expect(css).toContain('--ui-bg-app: #1c1c20;');
+    // v1's own values are still emitted unchanged…
+    expect(css).toContain('--qc-bg: #f6f5f1;');
+    // …and the v2 reading of them sits only under the v2 shell.
+    const v2Block = css.slice(css.indexOf(":root[data-shell='v2']"));
+    expect(v2Block).toContain('--qc-bg: var(--ui-bg-app);');
+    expect(v2Block).toContain('--qc-accent: var(--ui-action-primary);');
+    const before = css.slice(0, css.indexOf(":root[data-shell='v2']"));
+    expect(before).not.toMatch(/--qc-[a-z-]+: var\(--ui-/);
+    for (const [from] of Object.entries(V2_LEGACY_MAP)) expect(COLOR_TOKENS).toContain(from);
+  });
+
+  it('has the frame sizes of the prototype', () => {
+    expect(v2Layout).toMatchObject({
+      topBar: 44,
+      modeBar: 46,
+      statusBar: 28,
+      sidebar: 208,
+      sidebarRail: 52,
+      inspector: 380,
+    });
   });
 });

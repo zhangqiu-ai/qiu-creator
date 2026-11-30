@@ -27,6 +27,7 @@ import { formatWhen, type ChipTone } from './format.js';
 import { t } from './i18n.js';
 import { Icon } from './Icon.js';
 import { PageScroll } from './PageScroll.js';
+import { ShellDevSection } from './ShellDevSection.js';
 
 const MOUNT_STATUS: Readonly<Record<MountStatus, { label: string; tone: ChipTone }>> = {
   active: {
@@ -618,6 +619,7 @@ export function SettingsPage({
                     </div>
                     <span className="set-row__v mono">{home ?? '—'}</span>
                   </div>
+                  <ShellDevSection />
                 </div>
               </section>
             )}

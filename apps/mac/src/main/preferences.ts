@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isLanguagePreference, type LanguagePreference } from '@qiu-creator/i18n';
-import type { ThemeSource } from '../shared/bridge.js';
+import type { ShellVersion, ThemeSource } from '../shared/bridge.js';
 import { parsePersistedTabs, type PersistedTabs } from '../shared/tabs.js';
 
 /**
@@ -15,6 +15,8 @@ export interface Preferences {
   language: LanguagePreference;
   /** Open editor tabs, restored on the next launch (QC-047); null when none were saved. */
   tabs: PersistedTabs | null;
+  /** Development runs only (QC-161 M2): the shell saved from 設定 › 關於; never read when packaged. */
+  shell?: ShellVersion;
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -27,6 +29,10 @@ export function isThemeSource(value: unknown): value is ThemeSource {
   return value === 'system' || value === 'light' || value === 'dark';
 }
 
+function isShell(value: unknown): value is ShellVersion {
+  return value === 'v1' || value === 'v2';
+}
+
 export function readPreferences(file: string): Preferences {
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -37,6 +43,9 @@ export function readPreferences(file: string): Preferences {
       theme: isThemeSource(theme) ? theme : DEFAULT_PREFERENCES.theme,
       language: isLanguagePreference(language) ? language : DEFAULT_PREFERENCES.language,
       tabs: parsePersistedTabs((parsed as Record<string, unknown>)['tabs']),
+      ...(isShell((parsed as Record<string, unknown>)['shell'])
+        ? { shell: (parsed as Record<string, unknown>)['shell'] as ShellVersion }
+        : {}),
     };
   } catch {
     return { ...DEFAULT_PREFERENCES };
