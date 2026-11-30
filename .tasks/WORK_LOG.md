@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-30 · 發版 f3efcd2
+
+- qc-release 升級正式版到 f3efcd2（QC-150～154，無新遷移）；plist 帶 `CREATORHUB_LAUNCHED_BY=launchd`，資料與 library 雜湊不變，備份 `~/CreatorHub-backups/20261130T115855Z-pre-f3efcd2`。test 1729／1（start-guard 高負載逾時，記 QC-155）；打包版 e2e 一般 125／0／10。實機：選單前進／後退正確、設定頁顯示來源與代理；頂欄按鈕只做了背景點擊，實體滑鼠未驗證。發現 LaunchServices 登記了建置目錄的 App 副本，以名稱開啟可能開錯，抽查改用完整路徑。
+
 ## 2026-11-29 · QC-150、QC-151 合併
 
 - 合併 QC-150 前端與 QC-151（組合分支驗證），兩者完成。合併後 typecheck、lint、e2e tsc、apps/mac 648／0。派 qc-release 發版。
