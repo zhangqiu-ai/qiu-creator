@@ -1,4 +1,0 @@
-{
-  "note": "QC-159: known layout violations, each with the task that fixes it. This list may only shrink: when a task fixes a page, remove its entries. Keys come from e2e/fixtures/layout.ts (rule + class path).",
-  "exceptions": []
-}

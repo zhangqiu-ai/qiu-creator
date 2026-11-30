@@ -1,0 +1,119 @@
+{
+  "note": "QC-159: shell v1 layout violations found in the first round (2026-11-30), accepted as the baseline. Each links the task that fixes it: QC-160 for the format toolbar; QC-161 for the rest, since the v2 shell replaces these v1 screens. This list may only shrink: remove an entry once its page passes. Shell v2 has no exception list.",
+  "exceptions": [
+    {
+      "page": "assets",
+      "key": "lone-wrap div.page__main > div.asset-toolbar > button.aindex",
+      "task": "QC-161",
+      "note": "button.aindex — 換行後單獨一行（共 2 行）"
+    },
+    {
+      "page": "assets",
+      "key": "lone-wrap div.page__main > header.page__header > button.btn",
+      "task": "QC-161",
+      "note": "button.btn — 換行後單獨一行（共 2 行）"
+    },
+    {
+      "page": "editor-article",
+      "key": "hscroll div.pv-split__head > div.pv-tabset > div.pv-tabs[role=tablist]",
+      "task": "QC-161",
+      "note": "div.pv-tabs[role=tablist] — 內容寬 334，可見 324"
+    },
+    {
+      "page": "editor-article",
+      "key": "hscroll div.qc-md-editor > div.mdxeditor > div.mdxeditor-toolbar[role=toolbar]",
+      "task": "QC-160",
+      "note": "div.mdxeditor-toolbar[role=toolbar] — 內容寬 632，可見 545"
+    },
+    {
+      "page": "editor-article",
+      "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+      "task": "QC-161",
+      "note": "input.tags__input — 高 24px（最低 32）"
+    },
+    {
+      "page": "editor-article",
+      "key": "input-short main.page > header.editor__bar > input.editor__title",
+      "task": "QC-161",
+      "note": "input.editor__title — 高 29px（最低 32）"
+    },
+    {
+      "page": "editor-article",
+      "key": "lone-wrap div.ai__compose > div.ai__presets[role=group] > button.ai__preset",
+      "task": "QC-161",
+      "note": "button.ai__preset — 換行後單獨一行（共 2 行）"
+    },
+    {
+      "page": "editor-article",
+      "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+      "task": "QC-161",
+      "note": "input.tags__input — 換行後單獨一行（共 3 行）"
+    },
+    {
+      "page": "editor-image",
+      "key": "hscroll div.pv-split__head > div.pv-tabset > div.pv-tabs[role=tablist]",
+      "task": "QC-161",
+      "note": "div.pv-tabs[role=tablist] — 內容寬 327，可見 324"
+    },
+    {
+      "page": "editor-image",
+      "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+      "task": "QC-161",
+      "note": "input.tags__input — 高 24px（最低 32）"
+    },
+    {
+      "page": "editor-image",
+      "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+      "task": "QC-161",
+      "note": "input.tags__input — 換行後單獨一行（共 3 行）"
+    },
+    {
+      "page": "editor-image",
+      "key": "lone-wrap div.post__head > div.post__chips > button.chip",
+      "task": "QC-161",
+      "note": "button.chip — 換行後單獨一行（共 2 行）"
+    },
+    {
+      "page": "editor-video",
+      "key": "hscroll div.tabs-area > div.tabbar > div.tabbar__strip[role=tablist]",
+      "task": "QC-161",
+      "note": "div.tabbar__strip[role=tablist] — 內容寬 552，可見 475"
+    },
+    {
+      "page": "editor-video",
+      "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+      "task": "QC-161",
+      "note": "input.tags__input — 高 24px（最低 32）"
+    },
+    {
+      "page": "editor-video",
+      "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+      "task": "QC-161",
+      "note": "input.tags__input — 換行後單獨一行（共 3 行）"
+    },
+    {
+      "page": "imports",
+      "key": "lone-wrap main.page > header.page__header > button.btn",
+      "task": "QC-161",
+      "note": "button.btn — 換行後單獨一行（共 2 行）"
+    },
+    {
+      "page": "prompts",
+      "key": "input-short div.pl__box > div.pl__ask > input.pl__ask-input",
+      "task": "QC-161",
+      "note": "input.pl__ask-input — 高 28px（最低 32）"
+    },
+    {
+      "page": "prompts",
+      "key": "input-short div.pl__row2 > div.pl__field > input.pl__text",
+      "task": "QC-161",
+      "note": "input.pl__text — 高 30px（最低 32）"
+    },
+    {
+      "page": "prompts",
+      "key": "input-short div.pl__top > label.search > input",
+      "task": "QC-161",
+      "note": "input — 高 30px（最低 32）"
+    }
+  ]
+}
