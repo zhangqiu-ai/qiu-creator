@@ -93,7 +93,9 @@ test('模型未下載：邀請、同意框（資料來自服務）、可關閉�
     const sheet = page.getByRole('dialog', { name: '下載本機語意模型？' });
     await expect(sheet).toBeVisible();
     await expect(sheet).toContainText('Fake colour model');
-    await expect(sheet).toContainText(semantic.server.manifest.baseUrl);
+    const source = semantic.server.manifest.sources[0];
+    if (source === undefined) throw new Error('the fake model has no source');
+    await expect(sheet).toContainText(source.baseUrl);
     await expect(sheet).toContainText('6.3 MB');
     await expect(sheet.getByRole('link', { name: '開啟授權條款（MIT）' })).toBeVisible();
     await expect(sheet).toContainText('只在下載時連網一次');

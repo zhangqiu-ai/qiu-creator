@@ -93,7 +93,14 @@ export async function startFakeModelServer(): Promise<FakeModelServer> {
     const served = state.mode === 'corrupt' ? Buffer.alloc(body.length, 1) : body;
     const m = /bytes=(\d+)-/.exec(req.headers.range ?? '');
     const from = m === null ? 0 : Number(m[1]);
-    res.writeHead(m === null ? 200 : 206, { 'content-length': String(served.length - from) });
+    res.writeHead(m === null ? 200 : 206, {
+      'content-length': String(served.length - from),
+      ...(m === null
+        ? {}
+        : {
+            'content-range': `bytes ${String(from)}-${String(served.length - 1)}/${String(served.length)}`,
+          }),
+    });
     const rest = served.subarray(from);
     if (state.mode === 'fast' || state.mode === 'corrupt' || name !== BIG) {
       res.end(rest);
@@ -124,7 +131,8 @@ export async function startFakeModelServer(): Promise<FakeModelServer> {
   const manifest: SemanticModelManifest = {
     id: 'fake-colour-model',
     name: 'Fake colour model',
-    baseUrl: `http://127.0.0.1:${String(port)}/m`,
+    sources: [{ id: 'mirror', name: 'Fake mirror', baseUrl: `http://127.0.0.1:${String(port)}/m` }],
+    allowedHosts: ['127.0.0.1'],
     license: 'MIT',
     licenseUrl: 'https://example.invalid/license',
     dim: 4,

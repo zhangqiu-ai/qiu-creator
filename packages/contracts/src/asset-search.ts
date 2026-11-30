@@ -136,12 +136,27 @@ export const SemanticModelFileSchema = z.object({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
 
+/** Where the model files come from (QC-150): the mirror first, Hugging Face when it fails. */
+export const SemanticModelSourceIdSchema = z.enum(['mirror', 'official']);
+export type SemanticModelSourceId = z.infer<typeof SemanticModelSourceIdSchema>;
+
+export const SemanticModelSourceSchema = z.object({
+  id: SemanticModelSourceIdSchema,
+  /** `hf-mirror.com`, `Hugging Face`. */
+  name: z.string(),
+  /** The base URL the files are fetched under. */
+  url: z.string(),
+});
+export type SemanticModelSource = z.infer<typeof SemanticModelSourceSchema>;
+
 /** What the download consent sheet shows (模型、來源、大小、授權、存放). */
 export const SemanticModelInfoSchema = z.object({
   id: z.string(),
   name: z.string(),
-  /** Where the files come from (the configured base URL). */
+  /** The first source tried (`sources[0].url`). */
   source_url: z.string(),
+  /** Every source, in the order they are tried (QC-150). */
+  sources: z.array(SemanticModelSourceSchema).min(1),
   license: z.string(),
   license_url: z.string(),
   bytes: z.number().int().positive(),
@@ -152,6 +167,52 @@ export const SemanticModelInfoSchema = z.object({
   dim: z.number().int().positive(),
 });
 export type SemanticModelInfo = z.infer<typeof SemanticModelInfoSchema>;
+
+/**
+ * Why one source failed for one file (QC-150): `unreachable` (no
+ * connection), `timeout`, `http_status` (not 200/206), `bad_content_type`
+ * (a web page instead of the file), `size_mismatch`, `redirect_rejected`
+ * (sent to a host outside the allowed list), `interrupted` (the connection
+ * dropped part way), `checksum_mismatch` (the whole file arrived but its
+ * sha256 is wrong; the next source is asked for it).
+ */
+export const SemanticModelAttemptSchema = z.object({
+  source: SemanticModelSourceIdSchema,
+  file: z.string(),
+  code: z.enum([
+    'unreachable',
+    'timeout',
+    'http_status',
+    'bad_content_type',
+    'size_mismatch',
+    'redirect_rejected',
+    'interrupted',
+    'checksum_mismatch',
+  ]),
+  message: z.string(),
+});
+export type SemanticModelAttempt = z.infer<typeof SemanticModelAttemptSchema>;
+
+/**
+ * How the download reaches the network (QC-150). Never holds the proxy's
+ * address or credentials.
+ */
+export const SemanticModelNetworkSchema = z.object({
+  proxy: z.object({
+    /** `system`: the macOS network settings; `environment`: `HTTPS_PROXY`; `direct`: none. */
+    mode: z.enum(['direct', 'system', 'environment']),
+    /** A system proxy setting the service cannot follow (it connects directly instead). */
+    unsupported: z.enum(['pac', 'socks']).nullable(),
+  }),
+  /** The source of the current or last download; null before the first one. */
+  source: SemanticModelSourceIdSchema.nullable(),
+  /**
+   * Failures in the current or last download, oldest first (at most 10).
+   * With `error.code` `download_failed` they say what each source answered.
+   */
+  attempts: z.array(SemanticModelAttemptSchema),
+});
+export type SemanticModelNetwork = z.infer<typeof SemanticModelNetworkSchema>;
 
 /**
  * `GET /api/v1/assets/semantic-model`. Downloading is the only time it uses
@@ -175,5 +236,6 @@ export const SemanticModelStatusSchema = z.object({
   error: z.object({ code: z.string(), message: z.string() }).nullable(),
   /** Whether this build can run the model at all (the runtime is installed). */
   runtime_available: z.boolean(),
+  network: SemanticModelNetworkSchema,
 });
 export type SemanticModelStatus = z.infer<typeof SemanticModelStatusSchema>;
