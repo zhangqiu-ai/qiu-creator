@@ -1,0 +1,6 @@
+[
+  {
+    "scene": "V10b-ai-failure",
+    "error": "locator.click: Timeout 30000ms exceeded."
+  }
+]
