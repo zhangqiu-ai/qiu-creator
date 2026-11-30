@@ -26,7 +26,8 @@ export function ShellDevSection() {
       <div className="set-row">
         <div className="set-row__k">
           <b>{t('settingsPages.shellTitle')}</b>
-          <span className="set-row__hint">{t('settingsPages.shellHint')}</span>
+          {/* The whole hint shows: it wraps instead of the row's one-line ellipsis. */}
+          <span style={{ whiteSpace: 'normal' }}>{t('settingsPages.shellHint')}</span>
         </div>
         {/* Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124). */}
         <RadioGroup
