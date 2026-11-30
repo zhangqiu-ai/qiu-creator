@@ -1,3 +1,9 @@
+## QC-155: start-guard 測試在整套跑時逾時
+
+**Priority:** P2 | **Assignee:** qc-backend | **Tags:** M3, backend | **Completed:** 2026-11-30
+
+路徑規則改為同行程內對 `startRefusal`／`comparable` 的單元測試（大小寫、結尾斜線、`..`、建立前後、符號連結含 home 本身、帳號 home 兩方向、標記只認 'launchd'、相鄰名稱放行），子行程只留 4 個端到端例子、每個 it 一個行程（含改大小寫的符號連結）。覆蓋由 6 個 it 增為 10 個；變異測試（拿掉 toLowerCase／realpath／帳號 home 各至少 1 個失敗）。沒有加長逾時、加重試或放寬斷言。子會話：整套 mac-server 連跑 5 次 709／0（負載 2.9→9.6），test 1734／0；未跑 e2e（只改測試檔）。合併後 lint、typecheck、mac-server 709／0。限制：沒在負載 15 下重現。
+
 ## QC-151: 「全文」指令的結果另外顯示、可複製，不改寫正文
 
 **Priority:** P3 | **Assignee:** qc-frontend | **Tags:** M3, frontend | **Completed:** 2026-11-29
