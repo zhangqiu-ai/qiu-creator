@@ -1,0 +1,3082 @@
+[
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 76,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 760,
+    "variant": "L關-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-article-zh-Hant-760-L關-Rpreview.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 389.203125,
+        "y": 204,
+        "w": 306.796875,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 760,
+    "variant": "L關-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-article-zh-Hant-760-L關-Rpreview.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 76,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 760,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 389.203125,
+        "y": 204,
+        "w": 306.796875,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 760,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 144,
+        "w": 582,
+        "h": 84
+      },
+      {
+        "x": 378,
+        "y": 204,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-article-zh-Hant-1024-L開-Rpreview.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-article-zh-Hant-1024-L開-Rpreview.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 204,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-article-zh-Hant-1024-L開-Rpreview.png"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 144,
+        "w": 582,
+        "h": 84
+      },
+      {
+        "x": 378,
+        "y": 204,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rai",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-article-zh-Hant-1024-L開-Rai.png"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.ai__compose > div.ai__presets[role=group] > button.ai__preset",
+    "detail": "button.ai__preset 「把整篇文章改寫成適合小紅書的口吻並保留所有段落標題與清單格式（超長名稱）」 換行後單獨一行（共 2 行）",
+    "boxes": [
+      {
+        "x": 621,
+        "y": 259,
+        "w": 387,
+        "h": 62
+      },
+      {
+        "x": 621,
+        "y": 293,
+        "w": 387,
+        "h": 28
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rai",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-article-zh-Hant-1024-L開-Rai.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rai",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-article-zh-Hant-1024-L開-Rai.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 204,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rai",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-article-zh-Hant-1024-L開-Rai.png"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 144,
+        "w": 582,
+        "h": 84
+      },
+      {
+        "x": 378,
+        "y": 204,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 204,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 144,
+        "w": 582,
+        "h": 84
+      },
+      {
+        "x": 378,
+        "y": 204,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 204,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "hscroll",
+    "key": "hscroll div.qc-md-editor > div.mdxeditor > div.mdxeditor-toolbar[role=toolbar]",
+    "detail": "div.mdxeditor-toolbar[role=toolbar] 「段落樣式」 內容寬 632，可見 545",
+    "boxes": [
+      {
+        "x": 56,
+        "y": 343,
+        "w": 545,
+        "h": 59
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-article-zh-Hant-1024-L關-Rpreview.png"
+  },
+  {
+    "rule": "hscroll",
+    "key": "hscroll div.pv-split__head > div.pv-tabset > div.pv-tabs[role=tablist]",
+    "detail": "div.pv-tabs[role=tablist] 「平台」 內容寬 334，可見 324",
+    "boxes": [
+      {
+        "x": 627,
+        "y": 50.5,
+        "w": 324,
+        "h": 32
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-article-zh-Hant-1024-L關-Rpreview.png"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 4 行）",
+    "boxes": [
+      {
+        "x": 202,
+        "y": 144,
+        "w": 394,
+        "h": 114
+      },
+      {
+        "x": 202,
+        "y": 234,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-article-zh-Hant-1024-L關-Rpreview.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 76,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-article-zh-Hant-1024-L關-Rpreview.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 202,
+        "y": 234,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-article-zh-Hant-1024-L關-Rpreview.png"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 144,
+        "w": 582,
+        "h": 84
+      },
+      {
+        "x": 378,
+        "y": 204,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 204,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 76,
+        "y": 55.5,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 588.40625,
+        "y": 135,
+        "w": 371.59375,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "hscroll",
+    "key": "hscroll div.qc-md-editor > div.mdxeditor > div.mdxeditor-toolbar[role=toolbar]",
+    "detail": "div.mdxeditor-toolbar[role=toolbar] 「段落樣式」 內容寬 632，可見 545",
+    "boxes": [
+      {
+        "x": 232,
+        "y": 343,
+        "w": 545,
+        "h": 59
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 4 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 144,
+        "w": 394,
+        "h": 114
+      },
+      {
+        "x": 378,
+        "y": 234,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 234,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "hscroll",
+    "key": "hscroll div.qc-md-editor > div.mdxeditor > div.mdxeditor-toolbar[role=toolbar]",
+    "detail": "div.mdxeditor-toolbar[role=toolbar] 「段落樣式」 內容寬 632，可見 545",
+    "boxes": [
+      {
+        "x": 232,
+        "y": 343,
+        "w": 545,
+        "h": 59
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 4 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 144,
+        "w": 394,
+        "h": 114
+      },
+      {
+        "x": 378,
+        "y": 234,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.ai__compose > div.ai__presets[role=group] > button.ai__preset",
+    "detail": "button.ai__preset 「把整篇文章改寫成適合小紅書的口吻並保留所有段落標題與清單格式（超長名稱）」 換行後單獨一行（共 2 行）",
+    "boxes": [
+      {
+        "x": 809,
+        "y": 259,
+        "w": 455,
+        "h": 62
+      },
+      {
+        "x": 809,
+        "y": 293,
+        "w": 455,
+        "h": 28
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 234,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "hscroll",
+    "key": "hscroll div.qc-md-editor > div.mdxeditor > div.mdxeditor-toolbar[role=toolbar]",
+    "detail": "div.mdxeditor-toolbar[role=toolbar] 「段落樣式」 內容寬 632，可見 545",
+    "boxes": [
+      {
+        "x": 232,
+        "y": 343,
+        "w": 545,
+        "h": 59
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 4 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 144,
+        "w": 394,
+        "h": 114
+      },
+      {
+        "x": 378,
+        "y": 234,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 234,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "hscroll",
+    "key": "hscroll div.qc-md-editor > div.mdxeditor > div.mdxeditor-toolbar[role=toolbar]",
+    "detail": "div.mdxeditor-toolbar[role=toolbar] 「段落樣式」 內容寬 632，可見 545",
+    "boxes": [
+      {
+        "x": 232,
+        "y": 343,
+        "w": 545,
+        "h": 59
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 4 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 144,
+        "w": 394,
+        "h": 114
+      },
+      {
+        "x": 378,
+        "y": 234,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 234,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 76,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L關-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 295.6015625,
+        "y": 204,
+        "w": 444.3984375,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L關-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 55.5,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 255,
+        "w": 173.375,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 76,
+        "y": 55.5,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 494.8046875,
+        "y": 165,
+        "w": 150.171875,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 204,
+        "w": 428.3984375,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.ai__compose > div.ai__presets[role=group] > button.ai__preset",
+    "detail": "button.ai__preset 「把整篇文章改寫成適合小紅書的口吻並保留所有段落標題與清單格式（超長名稱）」 換行後單獨一行（共 2 行）",
+    "boxes": [
+      {
+        "x": 937,
+        "y": 259,
+        "w": 487,
+        "h": 62
+      },
+      {
+        "x": 937,
+        "y": 293,
+        "w": 487,
+        "h": 28
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 204,
+        "w": 428.3984375,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 204,
+        "w": 428.3984375,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 54,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 204,
+        "w": 428.3984375,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 76,
+        "y": 55.5,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L關-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 694.0078125,
+        "y": 135,
+        "w": 205.9921875,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L關-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 55.5,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 670.8046875,
+        "y": 165,
+        "w": 134.171875,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 76,
+        "y": 55.5,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 694.0078125,
+        "y": 135,
+        "w": 110.96875,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 55.5,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 255,
+        "w": 145.375,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.ai__compose > div.ai__presets[role=group] > button.ai__preset",
+    "detail": "button.ai__preset 「把整篇文章改寫成適合小紅書的口吻並保留所有段落標題與清單格式（超長名稱）」 換行後單獨一行（共 2 行）",
+    "boxes": [
+      {
+        "x": 1225,
+        "y": 259,
+        "w": 487,
+        "h": 62
+      },
+      {
+        "x": 1225,
+        "y": 293,
+        "w": 487,
+        "h": 28
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 55.5,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 255,
+        "w": 145.375,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 55.5,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 255,
+        "w": 145.375,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 55.5,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 255,
+        "w": 145.375,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 76,
+        "y": 55.5,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L關-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 494.8046875,
+        "y": 165,
+        "w": 122.171875,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L關-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 252,
+        "y": 55.5,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 764.40625,
+        "y": 135,
+        "w": 328.5703125,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short main.page > header.editor__bar > input.editor__title",
+    "detail": "input.editor__title 「標題」 高 29px（最低 32）",
+    "boxes": [
+      {
+        "x": 76,
+        "y": 55.5,
+        "w": 320,
+        "h": 29
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 494.8046875,
+        "y": 135,
+        "w": 598.171875,
+        "h": 24
+      }
+    ],
+    "page": "editor-article",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 389.203125,
+        "y": 155,
+        "w": 306.796875,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 760,
+    "variant": "L關-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-image-zh-Hant-760-L關-Rpreview.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 389.203125,
+        "y": 155,
+        "w": 306.796875,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 760,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 95,
+        "w": 582,
+        "h": 84
+      },
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-image-zh-Hant-1024-L開-Rpreview.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-image-zh-Hant-1024-L開-Rpreview.png"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 95,
+        "w": 582,
+        "h": 84
+      },
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 95,
+        "w": 582,
+        "h": 84
+      },
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "hscroll",
+    "key": "hscroll div.pv-split__head > div.pv-tabset > div.pv-tabs[role=tablist]",
+    "detail": "div.pv-tabs[role=tablist] 「平台」 內容寬 327，可見 324",
+    "boxes": [
+      {
+        "x": 627,
+        "y": 50.5,
+        "w": 324,
+        "h": 32
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-image-zh-Hant-1024-L關-Rpreview.png"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 4 行）",
+    "boxes": [
+      {
+        "x": 202,
+        "y": 95,
+        "w": 394,
+        "h": 114
+      },
+      {
+        "x": 202,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-image-zh-Hant-1024-L關-Rpreview.png"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.post__head > div.post__chips > button.chip",
+    "detail": "button.chip 「視頻號 6/9」 換行後單獨一行（共 2 行）",
+    "boxes": [
+      {
+        "x": 137.78125,
+        "y": 302,
+        "w": 333.21875,
+        "h": 50
+      },
+      {
+        "x": 137.78125,
+        "y": 330,
+        "w": 79.2109375,
+        "h": 22
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-image-zh-Hant-1024-L關-Rpreview.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 202,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-image-zh-Hant-1024-L關-Rpreview.png"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 95,
+        "w": 582,
+        "h": 84
+      },
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 588.40625,
+        "y": 125,
+        "w": 371.59375,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 4 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 95,
+        "w": 394,
+        "h": 114
+      },
+      {
+        "x": 378,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.post__head > div.post__chips > button.chip",
+    "detail": "button.chip 「視頻號 6/9」 換行後單獨一行（共 2 行）",
+    "boxes": [
+      {
+        "x": 313.78125,
+        "y": 302,
+        "w": 333.21875,
+        "h": 50
+      },
+      {
+        "x": 313.78125,
+        "y": 330,
+        "w": 79.2109375,
+        "h": 22
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 4 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 95,
+        "w": 394,
+        "h": 114
+      },
+      {
+        "x": 378,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.post__head > div.post__chips > button.chip",
+    "detail": "button.chip 「視頻號 6/9」 換行後單獨一行（共 2 行）",
+    "boxes": [
+      {
+        "x": 313.78125,
+        "y": 302,
+        "w": 333.21875,
+        "h": 50
+      },
+      {
+        "x": 313.78125,
+        "y": 330,
+        "w": 79.2109375,
+        "h": 22
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 4 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 95,
+        "w": 394,
+        "h": 114
+      },
+      {
+        "x": 378,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.post__head > div.post__chips > button.chip",
+    "detail": "button.chip 「視頻號 6/9」 換行後單獨一行（共 2 行）",
+    "boxes": [
+      {
+        "x": 313.78125,
+        "y": 302,
+        "w": 333.21875,
+        "h": 50
+      },
+      {
+        "x": 313.78125,
+        "y": 330,
+        "w": 79.2109375,
+        "h": 22
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 295.6015625,
+        "y": 155,
+        "w": 444.3984375,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L關-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 245,
+        "w": 173.375,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 494.8046875,
+        "y": 155,
+        "w": 150.171875,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 155,
+        "w": 428.3984375,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 155,
+        "w": 428.3984375,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 155,
+        "w": 428.3984375,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 694.0078125,
+        "y": 125,
+        "w": 205.9921875,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L關-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 670.8046875,
+        "y": 155,
+        "w": 134.171875,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 694.0078125,
+        "y": 125,
+        "w": 110.96875,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 245,
+        "w": 145.375,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 245,
+        "w": 145.375,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 245,
+        "w": 145.375,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 494.8046875,
+        "y": 155,
+        "w": 122.171875,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L關-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 764.40625,
+        "y": 125,
+        "w": 328.5703125,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 494.8046875,
+        "y": 125,
+        "w": 598.171875,
+        "h": 24
+      }
+    ],
+    "page": "editor-image",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "hscroll",
+    "key": "hscroll div.tabs-area > div.tabbar > div.tabbar__strip[role=tablist]",
+    "detail": "div.tabbar__strip[role=tablist] 「已開啟的作品」 內容寬 552，可見 475",
+    "boxes": [
+      {
+        "x": 186,
+        "y": 0,
+        "w": 474.578125,
+        "h": 43
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 760,
+    "variant": "L關-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-video-zh-Hant-760-L關-Rpreview.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 389.203125,
+        "y": 155,
+        "w": 306.796875,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 760,
+    "variant": "L關-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-video-zh-Hant-760-L關-Rpreview.png"
+  },
+  {
+    "rule": "hscroll",
+    "key": "hscroll div.tabs-area > div.tabbar > div.tabbar__strip[role=tablist]",
+    "detail": "div.tabbar__strip[role=tablist] 「已開啟的作品」 內容寬 552，可見 475",
+    "boxes": [
+      {
+        "x": 186,
+        "y": 0,
+        "w": 474.578125,
+        "h": 43
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 760,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 389.203125,
+        "y": 155,
+        "w": 306.796875,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 760,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 95,
+        "w": 582,
+        "h": 84
+      },
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-video-zh-Hant-1024-L開-Rpreview.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rpreview",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/editor-video-zh-Hant-1024-L開-Rpreview.png"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 95,
+        "w": 582,
+        "h": 84
+      },
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 95,
+        "w": 582,
+        "h": 84
+      },
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 95,
+        "w": 582,
+        "h": 84
+      },
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "hscroll",
+    "key": "hscroll div.tabs-area > div.tabbar > div.tabbar__strip[role=tablist]",
+    "detail": "div.tabbar__strip[role=tablist] 「已開啟的作品」 內容寬 552，可見 375",
+    "boxes": [
+      {
+        "x": 186,
+        "y": 0,
+        "w": 374.578125,
+        "h": 43
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關-Rpreview"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 4 行）",
+    "boxes": [
+      {
+        "x": 202,
+        "y": 95,
+        "w": 394,
+        "h": 114
+      },
+      {
+        "x": 202,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 202,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關-Rpreview"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 95,
+        "w": 582,
+        "h": 84
+      },
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 155,
+        "w": 582,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 588.40625,
+        "y": 125,
+        "w": 371.59375,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "hscroll",
+    "key": "hscroll div.tabs-area > div.tabbar > div.tabbar__strip[role=tablist]",
+    "detail": "div.tabbar__strip[role=tablist] 「已開啟的作品」 內容寬 552，可見 505",
+    "boxes": [
+      {
+        "x": 232,
+        "y": 0,
+        "w": 504.578125,
+        "h": 43
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 4 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 95,
+        "w": 394,
+        "h": 114
+      },
+      {
+        "x": 378,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "hscroll",
+    "key": "hscroll div.tabs-area > div.tabbar > div.tabbar__strip[role=tablist]",
+    "detail": "div.tabbar__strip[role=tablist] 「已開啟的作品」 內容寬 552，可見 505",
+    "boxes": [
+      {
+        "x": 232,
+        "y": 0,
+        "w": 504.578125,
+        "h": 43
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 4 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 95,
+        "w": 394,
+        "h": 114
+      },
+      {
+        "x": 378,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "hscroll",
+    "key": "hscroll div.tabs-area > div.tabbar > div.tabbar__strip[role=tablist]",
+    "detail": "div.tabbar__strip[role=tablist] 「已開啟的作品」 內容寬 552，可見 505",
+    "boxes": [
+      {
+        "x": 232,
+        "y": 0,
+        "w": 504.578125,
+        "h": 43
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 4 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 95,
+        "w": 394,
+        "h": 114
+      },
+      {
+        "x": 378,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "hscroll",
+    "key": "hscroll div.tabs-area > div.tabbar > div.tabbar__strip[role=tablist]",
+    "detail": "div.tabbar__strip[role=tablist] 「已開啟的作品」 內容寬 552，可見 505",
+    "boxes": [
+      {
+        "x": 232,
+        "y": 0,
+        "w": 504.578125,
+        "h": 43
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 換行後單獨一行（共 4 行）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 95,
+        "w": 394,
+        "h": 114
+      },
+      {
+        "x": 378,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 378,
+        "y": 185,
+        "w": 394,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "hscroll",
+    "key": "hscroll div.tabs-area > div.tabbar > div.tabbar__strip[role=tablist]",
+    "detail": "div.tabbar__strip[role=tablist] 「已開啟的作品」 內容寬 552，可見 519",
+    "boxes": [
+      {
+        "x": 186,
+        "y": 0,
+        "w": 518.578125,
+        "h": 43
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L關-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 295.6015625,
+        "y": 155,
+        "w": 444.3984375,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L關-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 245,
+        "w": 173.375,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 389.203125,
+        "y": 215,
+        "w": 90.9453125,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 155,
+        "w": 428.3984375,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 155,
+        "w": 428.3984375,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 155,
+        "w": 428.3984375,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 155,
+        "w": 428.3984375,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 694.0078125,
+        "y": 125,
+        "w": 205.9921875,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L關-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 245,
+        "w": 168.546875,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 494.8046875,
+        "y": 155,
+        "w": 145.34375,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L關-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 245,
+        "w": 145.375,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 245,
+        "w": 145.375,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-Rai"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 245,
+        "w": 145.375,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-Rhistory"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 245,
+        "w": 145.375,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-Rassets"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 295.6015625,
+        "y": 245,
+        "w": 156.546875,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L關-Rpreview"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 471.6015625,
+        "y": 155,
+        "w": 456.546875,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開-R關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.editor__meta > div.tags[role=group] > input.tags__input",
+    "detail": "input.tags__input 「新增標籤」 高 24px（最低 32）",
+    "boxes": [
+      {
+        "x": 588.40625,
+        "y": 125,
+        "w": 339.7421875,
+        "h": 24
+      }
+    ],
+    "page": "editor-video",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L關-R關"
+  }
+]

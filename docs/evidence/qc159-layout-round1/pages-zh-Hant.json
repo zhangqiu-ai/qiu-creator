@@ -1,0 +1,497 @@
+[
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.page__main > header.page__header > button.btn",
+    "detail": "button.btn 「上傳」 換行後單獨一行（共 2 行）",
+    "boxes": [
+      {
+        "x": 56,
+        "y": 0,
+        "w": 704,
+        "h": 79
+      },
+      {
+        "x": 186,
+        "y": 42,
+        "w": 74,
+        "h": 32
+      }
+    ],
+    "page": "assets",
+    "lang": "zh-Hant",
+    "width": 760,
+    "variant": "L關",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/assets-zh-Hant-760-L關.png"
+  },
+  {
+    "rule": "lone-wrap",
+    "key": "lone-wrap div.page__main > div.asset-toolbar > button.aindex",
+    "detail": "button.aindex 「素材索引」 換行後單獨一行（共 2 行）",
+    "boxes": [
+      {
+        "x": 56,
+        "y": 79,
+        "w": 704,
+        "h": 78
+      },
+      {
+        "x": 84,
+        "y": 119,
+        "w": 82,
+        "h": 26
+      }
+    ],
+    "page": "assets",
+    "lang": "zh-Hant",
+    "width": 760,
+    "variant": "L關",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/assets-zh-Hant-760-L關.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__top > label.search > input",
+    "detail": "input 「搜尋指令」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 103,
+        "y": 60.25,
+        "w": 634,
+        "h": 21.5
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 760,
+    "variant": "L關",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/prompts-zh-Hant-760-L關.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__box > div.pl__ask > input.pl__ask-input",
+    "detail": "input.pl__ask-input 「告訴 AI 要怎麼寫或怎麼改」 高 28px（最低 32）",
+    "boxes": [
+      {
+        "x": 111,
+        "y": 617.59375,
+        "w": 553,
+        "h": 28
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 760,
+    "variant": "L關",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/prompts-zh-Hant-760-L關.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__top > label.search > input",
+    "detail": "input 「搜尋指令」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 279,
+        "y": 60.25,
+        "w": 229,
+        "h": 21.5
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/prompts-zh-Hant-1024-L開.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__box > div.pl__ask > input.pl__ask-input",
+    "detail": "input.pl__ask-input 「告訴 AI 要怎麼寫或怎麼改」 高 28px（最低 32）",
+    "boxes": [
+      {
+        "x": 603,
+        "y": 322,
+        "w": 324,
+        "h": 28
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/prompts-zh-Hant-1024-L開.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__row2 > div.pl__field > input.pl__text",
+    "detail": "input.pl__text 「不分組」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 568,
+        "y": 547,
+        "w": 204,
+        "h": 30
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L開",
+    "shot": "/private/tmp/claude-501/-Users-feature-code-qiu-creator/eeb69cc6-8729-436c-8f7d-6b57ca0e97cc/scratchpad/qc159/report-normal/prompts-zh-Hant-1024-L開.png"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__top > label.search > input",
+    "detail": "input 「搜尋指令」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 103,
+        "y": 60.25,
+        "w": 229,
+        "h": 21.5
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__box > div.pl__ask > input.pl__ask-input",
+    "detail": "input.pl__ask-input 「告訴 AI 要怎麼寫或怎麼改」 高 28px（最低 32）",
+    "boxes": [
+      {
+        "x": 427,
+        "y": 322,
+        "w": 500,
+        "h": 28
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__row2 > div.pl__field > input.pl__text",
+    "detail": "input.pl__text 「不分組」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 392,
+        "y": 547,
+        "w": 292,
+        "h": 30
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1024,
+    "variant": "L關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__top > label.search > input",
+    "detail": "input 「搜尋指令」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 279,
+        "y": 60.25,
+        "w": 229,
+        "h": 21.5
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__box > div.pl__ask > input.pl__ask-input",
+    "detail": "input.pl__ask-input 「告訴 AI 要怎麼寫或怎麼改」 高 28px（最低 32）",
+    "boxes": [
+      {
+        "x": 617,
+        "y": 322,
+        "w": 552,
+        "h": 28
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__row2 > div.pl__field > input.pl__text",
+    "detail": "input.pl__text 「不分組」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 582,
+        "y": 547,
+        "w": 318,
+        "h": 30
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L開"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__top > label.search > input",
+    "detail": "input 「搜尋指令」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 103,
+        "y": 60.25,
+        "w": 229,
+        "h": 21.5
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__box > div.pl__ask > input.pl__ask-input",
+    "detail": "input.pl__ask-input 「告訴 AI 要怎麼寫或怎麼改」 高 28px（最低 32）",
+    "boxes": [
+      {
+        "x": 529,
+        "y": 322,
+        "w": 552,
+        "h": 28
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__row2 > div.pl__field > input.pl__text",
+    "detail": "input.pl__text 「不分組」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 494,
+        "y": 547,
+        "w": 318,
+        "h": 30
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1280,
+    "variant": "L關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__top > label.search > input",
+    "detail": "input 「搜尋指令」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 279,
+        "y": 60.25,
+        "w": 229,
+        "h": 21.5
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__box > div.pl__ask > input.pl__ask-input",
+    "detail": "input.pl__ask-input 「告訴 AI 要怎麼寫或怎麼改」 高 28px（最低 32）",
+    "boxes": [
+      {
+        "x": 697,
+        "y": 322,
+        "w": 552,
+        "h": 28
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__row2 > div.pl__field > input.pl__text",
+    "detail": "input.pl__text 「不分組」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 662,
+        "y": 547,
+        "w": 318,
+        "h": 30
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L開"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__top > label.search > input",
+    "detail": "input 「搜尋指令」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 103,
+        "y": 60.25,
+        "w": 229,
+        "h": 21.5
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__box > div.pl__ask > input.pl__ask-input",
+    "detail": "input.pl__ask-input 「告訴 AI 要怎麼寫或怎麼改」 高 28px（最低 32）",
+    "boxes": [
+      {
+        "x": 609,
+        "y": 322,
+        "w": 552,
+        "h": 28
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__row2 > div.pl__field > input.pl__text",
+    "detail": "input.pl__text 「不分組」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 574,
+        "y": 547,
+        "w": 318,
+        "h": 30
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1440,
+    "variant": "L關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__top > label.search > input",
+    "detail": "input 「搜尋指令」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 279,
+        "y": 60.25,
+        "w": 229,
+        "h": 21.5
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__box > div.pl__ask > input.pl__ask-input",
+    "detail": "input.pl__ask-input 「告訴 AI 要怎麼寫或怎麼改」 高 28px（最低 32）",
+    "boxes": [
+      {
+        "x": 841,
+        "y": 322,
+        "w": 552,
+        "h": 28
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__row2 > div.pl__field > input.pl__text",
+    "detail": "input.pl__text 「不分組」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 806,
+        "y": 547,
+        "w": 318,
+        "h": 30
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L開"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__top > label.search > input",
+    "detail": "input 「搜尋指令」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 103,
+        "y": 60.25,
+        "w": 229,
+        "h": 21.5
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__box > div.pl__ask > input.pl__ask-input",
+    "detail": "input.pl__ask-input 「告訴 AI 要怎麼寫或怎麼改」 高 28px（最低 32）",
+    "boxes": [
+      {
+        "x": 753,
+        "y": 322,
+        "w": 552,
+        "h": 28
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L關"
+  },
+  {
+    "rule": "input-short",
+    "key": "input-short div.pl__row2 > div.pl__field > input.pl__text",
+    "detail": "input.pl__text 「不分組」 高 30px（最低 32）",
+    "boxes": [
+      {
+        "x": 718,
+        "y": 547,
+        "w": 318,
+        "h": 30
+      }
+    ],
+    "page": "prompts",
+    "lang": "zh-Hant",
+    "width": 1728,
+    "variant": "L關"
+  }
+]

@@ -1,0 +1,19 @@
+225 hits 18 unique (page,key)
+assets          lone-wrap div.page__main > div.asset-toolbar > button.aindex                          w=[760] zh-Hans,zh-Hant | button.aindex 「素材索引」 換行後單獨一行（共 2 行）
+assets          lone-wrap div.page__main > header.page__header > button.btn                           w=[760] zh-Hans,zh-Hant | button.btn 「上传」 換行後單獨一行（共 2 行）
+editor-article  hscroll div.pv-split__head > div.pv-tabset > div.pv-tabs[role=tablist]                w=[1024] zh-Hant | div.pv-tabs[role=tablist] 「平台」 內容寬 334，可見 324
+editor-article  hscroll div.qc-md-editor > div.mdxeditor > div.mdxeditor-toolbar[role=toolbar]        w=[1024, 1280] zh-Hant | div.mdxeditor-toolbar[role=toolbar] 「段落樣式」 內容寬 632，可見 545
+editor-article  input-short div.editor__meta > div.tags[role=group] > input.tags__input               w=[760, 1024, 1280, 1440, 1728] zh-Hant | input.tags__input 「新增標籤」 高 24px（最低 32）
+editor-article  input-short main.page > header.editor__bar > input.editor__title                      w=[760, 1024, 1280, 1440, 1728] zh-Hant | input.editor__title 「標題」 高 29px（最低 32）
+editor-article  lone-wrap div.ai__compose > div.ai__presets[role=group] > button.ai__preset           w=[1024, 1280, 1440, 1728] zh-Hant | button.ai__preset 「把整篇文章改寫成適合小紅書的口吻並保留所有段落標題與清單格式（超長名稱）」 換行後單獨一行（共 2 行
+editor-article  lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input                 w=[1024, 1280] zh-Hant | input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）
+editor-image    hscroll div.pv-split__head > div.pv-tabset > div.pv-tabs[role=tablist]                w=[1024] zh-Hant | div.pv-tabs[role=tablist] 「平台」 內容寬 327，可見 324
+editor-image    input-short div.editor__meta > div.tags[role=group] > input.tags__input               w=[760, 1024, 1280, 1440, 1728] zh-Hant | input.tags__input 「新增標籤」 高 24px（最低 32）
+editor-image    lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input                 w=[1024, 1280] zh-Hant | input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）
+editor-image    lone-wrap div.post__head > div.post__chips > button.chip                              w=[1024, 1280] zh-Hant | button.chip 「視頻號 6/9」 換行後單獨一行（共 2 行）
+editor-video    hscroll div.tabs-area > div.tabbar > div.tabbar__strip[role=tablist]                  w=[760, 1024, 1280] zh-Hant | div.tabbar__strip[role=tablist] 「已開啟的作品」 內容寬 552，可見 475
+editor-video    input-short div.editor__meta > div.tags[role=group] > input.tags__input               w=[760, 1024, 1280, 1440, 1728] zh-Hant | input.tags__input 「新增標籤」 高 24px（最低 32）
+editor-video    lone-wrap div.editor__meta > div.tags[role=group] > input.tags__input                 w=[1024, 1280] zh-Hant | input.tags__input 「新增標籤」 換行後單獨一行（共 3 行）
+prompts         input-short div.pl__box > div.pl__ask > input.pl__ask-input                           w=[760, 1024, 1280, 1440, 1728] zh-Hans,zh-Hant | input.pl__ask-input 「告诉 AI 要怎么写或怎么改」 高 28px（最低 32）
+prompts         input-short div.pl__row2 > div.pl__field > input.pl__text                             w=[1024, 1280, 1440, 1728] zh-Hans,zh-Hant | input.pl__text 「不分组」 高 30px（最低 32）
+prompts         input-short div.pl__top > label.search > input                                        w=[760, 1024, 1280, 1440, 1728] zh-Hans,zh-Hant | input 「搜索指令」 高 30px（最低 32）

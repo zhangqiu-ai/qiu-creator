@@ -33,7 +33,7 @@ export interface FakeSystemTrash {
   moveToTrash(absPath: string): Promise<void>;
 }
 
-interface Desktop {
+export interface Desktop {
   page: Page;
   /** The Electron app, for main-process checks such as the menu bar (QC-042). */
   app: ElectronApplication;
@@ -175,6 +175,8 @@ export const test = base.extend<{ desktop: Desktop }>({
             // QC-065: e2e runs with motion off; QC_E2E_MOTION=on keeps it, to record it
             // (see fixtures/screencast.ts; Playwright's recordVideo hangs the hidden window).
             ...(motionOn ? { CREATORHUB_MOTION: 'on' } : {}),
+            // QC-161 M2: QC_SHELL=v2 runs the specs on the new shell (QC-159 layout matrix).
+            ...(process.env['QC_SHELL'] ? { QC_SHELL: process.env['QC_SHELL'] } : {}),
           },
         });
       const app = await launch();
