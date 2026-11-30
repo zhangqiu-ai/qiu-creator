@@ -1,6 +1,6 @@
 # QC-153 交付（qc-bugfix，2026-11-29）
 
-分支 `fix/qc153-titlebar-hit`（基底 `331f820`）。只提交，未推送。
+分支 `fix/qc153-titlebar-hit`（基底 `331f820`）。只提交，未推送。交付時 `origin/main` 已到 `ea2d02f`（QC-150 後端）：`git merge-tree` 無衝突，兩邊改的檔案不重疊；合併後的樹沒有跑測試。
 
 ## Plan
 
@@ -69,7 +69,18 @@ NOT_VERIFIED：打包後的 App；全螢幕；雙擊空白頂列；⌘[ ⌘]、�
 
 ## 驗證
 
-（填入結果）
+最終程式 `41024dd`：
+
+- 根目錄 `pnpm lint`、`pnpm -r typecheck`、e2e tsc：通過。
+- 根目錄 `pnpm format:check`：**失敗 1 檔**，`packages/i18n/src/catalog/assets.ts`。這是 `331f820` 原有的內容（QC-143 帶進來），本分支沒有改它，沒有順手修。本分支改的檔案都已排版。
+- 根目錄 `pnpm test`：1696 passed／0 failed／1696（12 套件）。
+- e2e 一般模式全套：118 passed／0 failed／10 skipped／128（負載 2→3）。**同一程式第一次跑有 1 failed**（見下）。
+- e2e `QC_E2E_MOTION=on` 全套：119 passed／0 failed／9 skipped／128（負載 7→3）。
+
+## 範圍外發現（未修）
+
+1. **偶發失敗**：`wechat-layout.spec.ts`「公眾號排版：四套主題…」在「鍵盤 ↓ ↩ 套用」那步，主題選單沒有收到按鍵（仍開著、主題沒換）。本分支單獨重複 20 次失敗 1 次；**未改動的基底 `331f820`** 重複 40 次失敗 3 次，訊息相同。看起來是選單剛打開時 ↓／↩ 的時序，原因沒有查。
+2. 上面的 `assets.ts` 排版。
 
 ## 清理
 
