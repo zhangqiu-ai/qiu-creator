@@ -6,6 +6,7 @@ import { t } from '../i18n.js';
 import { Icon } from '../Icon.js';
 import { springOf, tween } from '../motion.js';
 import { moves, useMotionMode } from '../motion-mode.js';
+import { startOnChecked } from '../ui-sdk-fixes.js';
 import { BodyScreen, FeedScreen, statusBarColor, screenTone } from './PhoneScreens.js';
 import {
   PHONE_SCREENS,
@@ -417,16 +418,6 @@ function isInteractive(target: EventTarget | null): boolean {
 }
 
 function ZoomMenu({ zoom, onPick }: { zoom: ZoomChoice; onPick: (z: ZoomChoice) => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  // Opens on the zoom in use.
-  useEffect(() => {
-    const id = requestAnimationFrame(() => {
-      ref.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
-    });
-    return () => {
-      cancelAnimationFrame(id);
-    };
-  }, []);
   const items: { z: ZoomChoice; label: string; key?: string }[] = [
     { z: FIT_HEIGHT, label: t('previewPanel.fitHeight'), key: '⌘0' },
     { z: { kind: 'fit-width' }, label: t('previewPanel.fitWidth') },
@@ -438,7 +429,8 @@ function ZoomMenu({ zoom, onPick }: { zoom: ZoomChoice; onPick: (z: ZoomChoice) 
   const keyOf = (z: ZoomChoice) => (z.kind === 'percent' ? `p${String(z.percent)}` : z.kind);
   return (
     <MenuContent
-      ref={ref}
+      // Opens on the zoom in use.
+      ref={startOnChecked}
       className="pv-zmenu"
       aria-label={t('previewPanel.zoom')}
       side="bottom"
