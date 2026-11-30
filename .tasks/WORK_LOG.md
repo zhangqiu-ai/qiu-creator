@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-11-30 · 開 QC-156
+
+- 使用者要求重新設計「發布資料」面板，先出原型（qc-prototype）。
+
 ## 2026-11-30 · QC-155 合併
 
 - 合併 QC-155 start-guard 測試拆分，QC-155 完成。合併後 lint、typecheck、mac-server 709／0。
