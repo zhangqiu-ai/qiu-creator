@@ -611,12 +611,14 @@ qc-backend 提出：0029 的 trigger 呼叫 `search_fold`／`search_pinyin`，9d
 
 ### 正式版 App 抽查（使用者同意重開；只瀏覽）
 
-- 用選單「退出 qiu-creator」正常結束舊版（等同 ⌘Q），沒有跳出提示；開新版，抽查後保持開著，畫面退回開啟時的編輯頁。
+- 用選單「退出 qiu-creator」正常結束舊版（等同 ⌘Q），沒有跳出提示。
+- **第一次開錯副本：** 以 App 名稱開啟時，macOS 開到發版 worktree 的建置（`qiu-creator-release/apps/mac/release/…`，bundle id 相同），不是安裝版。發現時 worktree 已移除。正常結束它，改用完整路徑開 `/Applications/qiu-creator.app`（行程路徑已核對），下列抽查全部在安裝版重做，結果相同；抽查後保持開著，畫面退回開啟時的編輯頁。
+- LaunchServices 仍登記著建置目錄的舊副本（含 `qiu-creator-qc032`、本次 worktree 路徑）。沒有改系統登記。之後抽查要用完整路徑開啟並核對行程路徑；較早幾次升級的抽查沒有核對路徑。
 - 電腦操作：本次的存取申請逾時沒有回應，用的是本會話先前已核准的 App 存取；全螢幕控制申請也逾時，所以只用背景操作。
 - 選單「前往 › 后退／前进」：編輯頁 → 全部作品 → 素材库 之後，後退到全部作品、再後退到編輯頁、前進到全部作品、再前進到素材库，四步都正確。
 - 頂欄側欄開關（收起、展開）、後退、前進：背景點擊（輔助使用 `AXPress`）有反應。**這不經過 macOS 的拖曳區判定，不能證明實體滑鼠點得動。**
 - 「设置 › 素材搜索」：模型「未下载 · 约 413 MB」，來源顯示 hf-mirror.com 優先、Hugging Face 備援，連線為系統代理（macOS 網路設定）。沒有點「下载…」，沒有打開同意框。
-- 開啟 App 時影片編輯頁發了兩次 video-understanding `estimate`（200）；`ai_jobs` 沒有變化。
+- 每次開啟 App，影片編輯頁發兩次 video-understanding `estimate`（200）；`ai_jobs` 維持 32。
 - 抽查畫面含真實內容，沒有提交截圖。
 
 ### 回滾方式（只跑過 dry run，沒有執行或演練；需使用者同意）
