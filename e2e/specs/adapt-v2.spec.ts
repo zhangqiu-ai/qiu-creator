@@ -211,7 +211,7 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
     await title.getByRole('button', { name: '提問式' }).click();
     await expect(list.getByRole('option')).toHaveText([/二十斤番茄吗？/]);
 
-    upstream.script('anthropic', json({ wechat_mp: { tags: ['阳台', '种植日记'] } }));
+    upstream.script('anthropic', json({ wechat_mp: { tags: [['阳台', '种植日记']] } }));
     const tags = field(page, '標籤');
     await tags.getByRole('button', { name: /建議與常用/ }).click();
     await page.getByRole('menuitem', { name: 'AI 建議標籤' }).click();
