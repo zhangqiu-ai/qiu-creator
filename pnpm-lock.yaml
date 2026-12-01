@@ -349,6 +349,9 @@ importers:
       '@lexical/react':
         specifier: ^0.48.0
         version: 0.48.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)(yjs@13.6.33)
+      '@lexical/rich-text':
+        specifier: ^0.48.0
+        version: 0.48.0(typescript@5.9.3)
       '@lexical/utils':
         specifier: ^0.48.0
         version: 0.48.0(typescript@5.9.3)

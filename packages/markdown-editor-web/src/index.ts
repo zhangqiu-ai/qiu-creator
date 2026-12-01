@@ -25,3 +25,12 @@ export {
   insertBlockAt,
   type InsertResult,
 } from './insert.js';
+export {
+  BLOCK_STYLES,
+  NO_FORMATTING,
+  type BlockStyle,
+  type EditorFormatting,
+  type FormatCommand,
+  type FormatState,
+  type ListStyle,
+} from './formatting.js';

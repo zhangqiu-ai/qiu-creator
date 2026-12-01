@@ -422,27 +422,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The format toolbar: one line while its items fit (measured by the editor, `fitToolbar`), then two rows (history, block and marks | lists and inserts), then whole rows wrap. */
-:root[data-shell='v2'] .qc-md-editor[data-toolbar-wrap] .mdxeditor-toolbar {
-  flex-wrap: wrap;
-  overflow-x: visible;
-  height: auto;
-  row-gap: 2px;
-}
-:root[data-shell='v2'] .qc-md-editor[data-toolbar-wrap] .mdxeditor-toolbar > :nth-child(-n + 5) {
-  order: 1;
-}
-:root[data-shell='v2'] .qc-md-editor[data-toolbar-wrap] .mdxeditor-toolbar::after {
-  content: '';
-  order: 2;
-  flex-basis: 100%;
-}
-:root[data-shell='v2'] .qc-md-editor[data-toolbar-wrap] .mdxeditor-toolbar > :nth-child(n + 6) {
-  order: 3;
-}
-:root[data-shell='v2'] .qc-md-editor[data-toolbar-wrap] .mdxeditor-toolbar > :nth-child(6) {
-  display: none;
-}
 /* 預覽's platform tabs: the n/total counts go first (board 04 ④); the tab's tip still says them. */
 :root[data-shell='v2'] .pv-split__head {
   container: pv-head / inline-size;

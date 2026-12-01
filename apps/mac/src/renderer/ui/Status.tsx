@@ -33,10 +33,13 @@ export type SaveStateKind = 'saved' | 'unsaved' | 'saving' | 'failed' | 'conflic
 
 export function SaveState({
   state,
+  at,
   onRetry,
   onCompare,
 }: {
   state: SaveStateKind;
+  /** When it was saved (「已儲存 15:20」); a narrow status bar hides it. */
+  at?: string;
   onRetry?: () => void;
   onCompare?: () => void;
 }) {
@@ -46,6 +49,7 @@ export function SaveState({
         <>
           <Icon name="check" size={14} />
           {t('ui.saved')}
+          {at !== undefined && <span className="ui-save__at num">{at}</span>}
         </>
       )}
       {state === 'unsaved' && (

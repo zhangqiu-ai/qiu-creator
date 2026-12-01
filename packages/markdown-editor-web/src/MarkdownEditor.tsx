@@ -6,7 +6,6 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -29,6 +28,7 @@ import {
 } from './selection.js';
 import { editorTranslation } from './translation.js';
 import { textareaLineRect } from './caret.js';
+import { FormattingBridge, formattingBridgePlugin, type EditorFormatting } from './formatting.js';
 
 export type EditorMode = 'visual' | 'source';
 
@@ -38,11 +38,10 @@ export interface MarkdownEditorProps {
   /** The key that opens the link dialog: ⌘K (default) or ⌥⌘K. Read on mount. */
   linkShortcut?: LinkShortcut;
   /**
-   * Mark the root `data-toolbar-wrap` when the formatting toolbar's items do not
-   * fit on one line, measured from the items themselves (not a width
-   * breakpoint), so the host can lay it out in two rows.
+   * Draw MDXEditor's formatting toolbar (default). A host with its own toolbar
+   * (QC-161 M3, v2) turns it off and drives `formatting` on the handle.
    */
-  fitToolbar?: boolean;
+  toolbar?: boolean;
   /** Called with the new Markdown after a user edit. Never called while an IME composition is active. */
   onChange: (markdown: string) => void;
   /** Told when IME composition starts and ends so hosts can hold saves and shortcuts. */
@@ -120,6 +119,8 @@ export interface MarkdownEditorHandle {
    * it). Null in source mode or when the rendered blocks cannot be matched.
    */
   blockElements: (range: MarkdownRange) => HTMLElement[] | null;
+  /** The visual editor's formatting, for a host toolbar (see `toolbar`). */
+  formatting: EditorFormatting;
 }
 
 /**
@@ -163,6 +164,17 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     });
     const [sourceText, setSourceText] = useState(props.markdown);
     const [visualKey, setVisualKey] = useState(0);
+    const formatting = useMemo(() => new FormattingBridge(), []);
+    // The visual editor is gone in source mode: nothing to format until it comes back.
+    useEffect(() => {
+      if (mode !== 'visual') formatting.detach();
+    }, [mode, formatting]);
+    useEffect(
+      () => () => {
+        formatting.detach();
+      },
+      [formatting],
+    );
 
     /** Text as it will be saved. */
     const current = useRef(props.markdown);
@@ -472,8 +484,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         restoreSelection,
         selectionRect,
         blockElements,
+        formatting,
       }),
       [
+        formatting,
         mode,
         requestMode,
         selectionRange,
@@ -489,60 +503,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const resolveImageRef = useRef(props.resolveImage);
     resolveImageRef.current = props.resolveImage;
     const hasResolver = props.resolveImage !== undefined;
-    const fitToolbar = props.fitToolbar === true;
-    useLayoutEffect(() => {
-      const root = container.current;
-      if (!fitToolbar || root === null) return;
-      // An item's width while it was shown, for when the host hides it (a separator).
-      const seen = new WeakMap<Element, number>();
-      const observer = new ResizeObserver(() => {
-        update();
-      });
-      let watched: HTMLElement | null = null;
-      // MDXEditor mounts its toolbar after this effect, and may remount it.
-      const watch = (bar: HTMLElement) => {
-        if (bar === watched) return;
-        observer.disconnect();
-        watched = bar;
-        observer.observe(bar);
-        for (const item of Array.from(bar.children)) observer.observe(item);
-      };
-      function update(): void {
-        if (root === null) return;
-        const bar = root.querySelector<HTMLElement>('.mdxeditor-toolbar');
-        if (bar === null) return;
-        watch(bar);
-        const style = getComputedStyle(bar);
-        const gap = parseFloat(style.columnGap) || 0;
-        const pad = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
-        let need = pad;
-        let count = 0;
-        for (const item of Array.from(bar.children)) {
-          const box = item.getBoundingClientRect();
-          const own = getComputedStyle(item);
-          const margin = (parseFloat(own.marginLeft) || 0) + (parseFloat(own.marginRight) || 0);
-          const width = own.display === 'none' ? (seen.get(item) ?? 0) : box.width + margin;
-          if (own.display !== 'none') seen.set(item, width);
-          need += width;
-          count += 1;
-        }
-        need += gap * Math.max(0, count - 1);
-        // On one line, an overflow is also a miss (an item may have shrunk below its own width).
-        const wrapped = root.hasAttribute('data-toolbar-wrap');
-        const over = !wrapped && bar.scrollWidth > bar.clientWidth + 1;
-        root.toggleAttribute('data-toolbar-wrap', over || need > bar.clientWidth + 0.5);
-      }
-      update();
-      const mounts = new MutationObserver(() => {
-        const bar = root.querySelector<HTMLElement>('.mdxeditor-toolbar');
-        if (bar !== null && bar !== watched) update();
-      });
-      mounts.observe(root, { childList: true, subtree: true });
-      return () => {
-        observer.disconnect();
-        mounts.disconnect();
-      };
-    }, [fitToolbar, mode]);
+    const showToolbar = props.toolbar !== false;
     const linkShortcut = props.linkShortcut ?? 'mod-k';
     const translation = useMemo(
       () => editorTranslation(locale, linkShortcut),
@@ -551,6 +512,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const plugins = useMemo(
       () => [
         ...createEditorPlugins({
+          toolbar: showToolbar,
           locale,
           rawOriginals,
           linkShortcut,
@@ -563,8 +525,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         }),
         // A new language reaches an open editor through `update`, without a remount.
         liveTranslationPlugin({ translation }),
+        // Only a host toolbar reads the formatting (MDXEditor's own toolbar has its own).
+        ...(showToolbar ? [] : [formattingBridgePlugin({ bridge: formatting })]),
       ],
-      [hasResolver, locale, translation, linkShortcut],
+      [hasResolver, locale, translation, linkShortcut, showToolbar, formatting],
     );
     const label = props.label ?? translate(locale, 'editor.sourceLabel');
 
