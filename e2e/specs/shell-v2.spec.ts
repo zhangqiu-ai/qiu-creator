@@ -132,6 +132,25 @@ test('v2 外框：頂列分頁、側欄資訊架構、⌘K／⇧⌘K／⌘N、�
     await expect(page.getByRole('heading', { name: '外觀', level: 1 })).toBeVisible();
   });
 
+  await test.step('焦點框（QC-161 M2-4 總監第 1 點）：只用滑鼠時沒有；按 Esc 關選單，焦點回到按鈕時才有', async () => {
+    const menuButton = nav(page)
+      .locator('.v2-sb__foot')
+      .getByRole('button', { name: '工作區選單', exact: true });
+    const ring = () =>
+      menuButton.evaluate((n) =>
+        (n as unknown as { matches: (s: string) => boolean }).matches(':focus-visible'),
+      );
+    await menuButton.click();
+    await page.mouse.click(900, 600);
+    await expect(page.getByRole('menu', { name: '工作區選單' })).toHaveCount(0);
+    expect(await ring()).toBe(false);
+    await menuButton.click();
+    await page.keyboard.press('Escape');
+    await expect(menuButton).toBeFocused();
+    expect(await ring()).toBe(true);
+    await page.evaluate('document.activeElement && document.activeElement.blur()');
+  });
+
   await test.step('頂列：作品分頁在每一頁都看得到；從別頁點分頁回到編輯器；儲存狀態只在編輯器', async () => {
     await lib(page);
     await page.locator('.card-grid .wcard').filter({ hasText: '阳台种番茄' }).first().click();

@@ -51,6 +51,10 @@ import { Icon } from './Icon.js';
 import { useToast } from './toasts.js';
 import type { Draft } from './work-session.js';
 import { tabsInView, type Tab, type TabsModel, type TabStatusPatch, type TabView } from './tabs.js';
+import { isV2 } from './shell.js';
+import { PublishGlance } from './PublishGlance.js';
+import { ModeBar, StatusBar } from './WorkFrameV2.js';
+import { WORK_MODES, useWorkFrame, workFrame } from './work-v2.js';
 
 /** Tabs only slide sideways while dragged. */
 type Notice =
@@ -139,7 +143,7 @@ export function EditorTabs(props: EditorTabsProps) {
     } catch {
       storage = null;
     }
-    return new SideStore(storage);
+    return new SideStore(storage, isV2());
   });
   const sideAsk = props.sideAsk;
   useEffect(() => {
@@ -229,7 +233,11 @@ export function EditorTabs(props: EditorTabsProps) {
       if (command === 'side-toggle' || command === 'side-preview' || command === 'side-assets') {
         if (!visible || model.active === null) return false;
         if (command === 'side-toggle') side.toggle();
-        else side.toggleTab(command === 'side-preview' ? 'preview' : 'assets');
+        else if (command === 'side-preview' && isV2()) {
+          // v2 (QC-161 M2-4): 預覽 is the 發布 mode, not an inspector; ⇧⌘P goes there and back.
+          const id = model.active.id;
+          workFrame().setMode(id, workFrame().mode(id) === 'publish' ? 'create' : 'publish');
+        } else side.toggleTab(command === 'side-preview' ? 'preview' : 'assets');
         return true;
       }
       // Any other command (後退／前進) is the App's: showing the editor for it would
@@ -251,6 +259,22 @@ export function EditorTabs(props: EditorTabsProps) {
       // ⌥⌘0 (the key, whatever ⌥ makes of it).
       if (e.altKey) {
         if (!e.shiftKey && e.code === 'Digit0') command = 'side-toggle';
+        // v2 (QC-161 M2-4): ⌥⌘1–3 put the work in 創作, 適配 or 發布.
+        const mode = WORK_MODES[Number(e.code.slice(5)) - 1];
+        const front = model.getSnapshot().activeId;
+        if (
+          isV2() &&
+          visible &&
+          !hasOpenLayer() &&
+          !e.shiftKey &&
+          /^Digit[1-3]$/.test(e.code) &&
+          mode !== undefined &&
+          front !== null
+        ) {
+          e.preventDefault();
+          workFrame().setMode(front, mode);
+          return;
+        }
       } else if (e.shiftKey && e.code === 'KeyP') command = 'side-preview';
       else if (e.shiftKey && e.code === 'KeyI') command = 'side-assets';
       else if (!e.shiftKey && e.key.toLowerCase() === 'w') command = 'close';
@@ -542,6 +566,8 @@ function TabPane({
   reopenDrafts: Map<string, Draft>;
 }) {
   const id = tab.id;
+  const v2 = isV2();
+  const frame = useWorkFrame();
   const [loaded, setLoaded] = useState<Loaded>(() => {
     const work = preloaded.get(id);
     return work === undefined ? { state: 'loading' } : { state: 'ready', work };
@@ -606,7 +632,20 @@ function TabPane({
       role="tabpanel"
       aria-labelledby={`tab-${id}`}
       hidden={!shown}
+      data-mode={v2 ? frame.mode(id) : undefined}
     >
+      {/* v2 (QC-161 M2-4): the mode bar, the stage the preview moves into, 發布's checklist. */}
+      {v2 && loaded.state === 'ready' && (
+        <ModeBar
+          client={client}
+          workId={id}
+          kind={loaded.work.type}
+          title={tab.title}
+          projectIds={loaded.work.project_ids}
+        />
+      )}
+      {v2 && <div className="v2-stage" id={`v2-stage-${id}`} />}
+      {v2 && loaded.state === 'ready' && <PublishGlance workId={id} checklist />}
       {loaded.state === 'ready' && loaded.work.type === 'image' ? (
         <ImagePostEditor
           client={client}
@@ -676,6 +715,7 @@ function TabPane({
           </div>
         </main>
       )}
+      {v2 && loaded.state === 'ready' && <StatusBar workId={id} />}
     </div>
   );
 }

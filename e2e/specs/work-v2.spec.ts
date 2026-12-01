@@ -1,0 +1,209 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { test } from '../fixtures/desktop.js';
+
+/*
+ * QC-161 M2-4: the v2 work frame (PT-20261130-003 boards 06, V-01–V-09). Each
+ * work is in 創作, 適配 or 發布 (the switch, ⌥⌘1–3, the primary button; kept
+ * per work, across reloads); the inspectors come from the mode bar (AI, 歷史,
+ * 素材, 屬性, 發布快覽; no AI for 貼圖); 適配 shows 發布資料 beside the text and
+ * 發布 the preview beside its checklist; the status bar follows the mode.
+ * Also: ⌥⌘K for a link (⌘K is search), ⇧⌘P goes to 發布, the sidebar shows
+ * the work's project and its rail keeps 工具 in sight with many projects, and
+ * the M0 findings fixed in v2 (跟隨 governs the highlight, over a limit has its
+ * own icon). QC161_SHOTS=<dir> saves shots for the side-by-side.
+ */
+
+async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env['QC161_SHOTS'];
+  if (dir === undefined || dir === '') return;
+  mkdirSync(dir, { recursive: true });
+  await page.mouse.move(0, 450);
+  await page.evaluate('document.activeElement && document.activeElement.blur()');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(dir, `m2-4-${name}.png`) });
+}
+
+const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
+const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
+const bar = (page: Page): Locator => pane(page).getByRole('group', { name: '作品列' });
+const modes = (page: Page): Locator => bar(page).getByRole('radiogroup', { name: '模式' });
+const status = (page: Page): Locator => pane(page).getByRole('contentinfo', { name: '狀態列' });
+const inspector = (page: Page, name: string): Locator =>
+  bar(page).getByRole('toolbar', { name: '檢查器' }).getByRole('button', { name, exact: true });
+
+const LONG = '阳台种番茄的第一个夏天：从一粒种子到二十斤果实的完整记录';
+
+async function openWork(page: Page, title: string): Promise<void> {
+  await nav(page)
+    .getByRole('button', { name: /^全部作品/ })
+    .first()
+    .click();
+  await page.locator('.card-grid .wcard').filter({ hasText: title }).first().click();
+  await expect(bar(page)).toBeVisible();
+}
+
+test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項目（QC-161 M2-4）', async ({ desktop }) => {
+  test.setTimeout(240_000);
+  const { page, backend } = desktop;
+  const c = backend.client;
+  const project = await c.projects.create({ name: '阳台种菜', color: 3 });
+  await c.works.create({
+    title: LONG,
+    markdown: `# ${LONG}\n\n今年春天，我在六平米的阳台上种了四棵番茄。\n\n三月中旬播种，第七天出芽。\n`,
+    source: 'mac-app',
+    project_ids: [project.id],
+    tags: ['番茄'],
+  });
+  await c.works.create({ title: '周末拍的六张早餐', type: 'image', source: 'mac-app' });
+  for (let i = 0; i < 22; i += 1)
+    await c.projects.create({ name: `另一个项目 ${String(i + 1)}`, color: i % 8 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(nav(page)).toBeVisible();
+  await page.evaluate("window.creatorhub.setShell('v2')").catch(() => undefined);
+  await expect(page.locator('html')).toHaveAttribute('data-shell', 'v2', { timeout: 15_000 });
+  await expect(nav(page)).toBeVisible();
+
+  await test.step('創作：模式列（路徑、狀態、模式、檢查器、進入適配），狀態列，側欄選中所屬項目', async () => {
+    await openWork(page, LONG);
+    await expect(bar(page)).toContainText('阳台种菜');
+    await expect(bar(page)).toContainText('創作中');
+    await expect(modes(page).getByRole('radio', { name: '創作' })).toBeChecked();
+    await expect(bar(page).getByRole('button', { name: /^進入適配/ })).toBeVisible();
+    await expect(status(page)).toContainText('字');
+    await expect(status(page)).toContainText('已儲存');
+    await expect(status(page)).toContainText('原稿 r1');
+    await expect(nav(page).locator('.sb-proj__row--holds')).toHaveText(/阳台种菜/);
+    await shot(page, 'create-1440');
+  });
+
+  await test.step('檢查器：AI、屬性（狀態、標籤、項目）、發布快覽，一次一個，可關', async () => {
+    const side = pane(page).locator('section.side');
+    await inspector(page, 'AI').click();
+    await expect(inspector(page, 'AI')).toHaveAttribute('aria-pressed', 'true');
+    await expect(side.locator('.side__panel')).toBeVisible();
+    await shot(page, 'create-ai');
+    await inspector(page, '屬性').click();
+    const props = side.getByRole('complementary', { name: '屬性' });
+    await expect(props.getByRole('combobox')).toBeVisible();
+    await expect(props.getByRole('group', { name: '標籤' })).toContainText('番茄');
+    await expect(props).toContainText('阳台种菜');
+    // The text column no longer carries the status, tags and project row.
+    await expect(pane(page).locator('main .editor__meta')).toHaveCount(0);
+    await shot(page, 'create-props');
+    await inspector(page, '發布快覽').click();
+    const glance = side.getByRole('complementary', { name: '發布快覽' });
+    await expect(glance.getByRole('button', { name: /小紅書/ })).toBeVisible();
+    await expect(glance.getByRole('button', { name: /公眾號/ })).toBeVisible();
+    await shot(page, 'create-glance');
+    await inspector(page, '發布快覽').click();
+    await expect(side.locator('.side__panel')).toBeHidden();
+  });
+
+  await test.step('發布快覽 → 適配：發布資料在主區，原稿在左；over 有自己的圖示', async () => {
+    await inspector(page, '發布快覽').click();
+    await pane(page)
+      .getByRole('complementary', { name: '發布快覽' })
+      .getByRole('button', { name: /公眾號/ })
+      .click();
+    await expect(modes(page).getByRole('radio', { name: '適配' })).toBeChecked();
+    const stage = pane(page).locator('.v2-stage');
+    await expect(stage.getByRole('tab', { name: /公眾號/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(pane(page).locator('main')).toBeVisible();
+    // The title is over 小紅書's 20: its tab says so with an icon, not a coloured dot.
+    await expect(
+      stage.getByRole('tab', { name: /小紅書/ }).getByRole('img', { name: '超出上限' }),
+    ).toBeVisible();
+    await expect(status(page)).toContainText('小紅書');
+    await expect(bar(page).getByRole('button', { name: /^查看發布預覽/ })).toBeVisible();
+    await shot(page, 'adapt-1440');
+  });
+
+  await test.step('發布：預覽加發布檢查；跟隨只在正文，並且管高亮（M0）', async () => {
+    await bar(page)
+      .getByRole('button', { name: /^查看發布預覽/ })
+      .click();
+    await expect(modes(page).getByRole('radio', { name: '發布' })).toBeChecked();
+    await expect(pane(page).locator('main')).toBeHidden();
+    await expect(pane(page).getByRole('complementary', { name: '發布檢查' })).toBeVisible();
+    await expect(status(page)).toContainText('個平台就緒');
+    const stage = pane(page).locator('.v2-stage');
+    await expect(stage.locator('.pv-follow')).toHaveCount(0);
+    await stage.getByRole('tab', { name: '正文' }).click();
+    const follow = stage.locator('.pv-follow');
+    await expect(follow).toBeVisible();
+    await shot(page, 'publish-1440');
+    if ((await follow.getAttribute('aria-pressed')) === 'true') await follow.click();
+    await expect(stage.locator('.curp')).toHaveCount(0);
+  });
+
+  await test.step('⌥⌘1–3 切模式；每件作品記得自己的模式，重新載入後也是', async () => {
+    await page.keyboard.press('Alt+Meta+Digit1');
+    await expect(modes(page).getByRole('radio', { name: '創作' })).toBeChecked();
+    await openWork(page, '周末拍的六张早餐');
+    // 貼圖 has no AI inspector.
+    await expect(inspector(page, 'AI')).toHaveCount(0);
+    await expect(modes(page).getByRole('radio', { name: '創作' })).toBeChecked();
+    await page.keyboard.press('Alt+Meta+Digit3');
+    await expect(modes(page).getByRole('radio', { name: '發布' })).toBeChecked();
+    await page
+      .getByRole('tablist', { name: '已開啟的作品' })
+      .getByRole('tab', { name: /阳台种番茄/ })
+      .click();
+    await expect(modes(page).getByRole('radio', { name: '創作' })).toBeChecked();
+    await page.reload();
+    await expect(nav(page)).toBeVisible();
+    // Each work's mode is kept on this Mac, whichever tabs come back.
+    await openWork(page, '周末拍的六张早餐');
+    await expect(modes(page).getByRole('radio', { name: '發布' })).toBeChecked();
+    await openWork(page, LONG);
+    await expect(modes(page).getByRole('radio', { name: '創作' })).toBeChecked();
+  });
+
+  await test.step('⇧⌘P 到發布再回來；⌥⌘K 在選取文字時插入連結', async () => {
+    await page.keyboard.press('Meta+Shift+KeyP');
+    await expect(modes(page).getByRole('radio', { name: '發布' })).toBeChecked();
+    await page.keyboard.press('Meta+Shift+KeyP');
+    await expect(modes(page).getByRole('radio', { name: '創作' })).toBeChecked();
+    await expect(pane(page).getByRole('button', { name: '連結（⌥⌘K）' })).toBeVisible();
+    // A selection made with the keys, as a person would.
+    await pane(page).locator('.qc-md-editor__content p').first().click();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('Shift+ArrowRight');
+    await page.keyboard.press('Alt+Meta+KeyK');
+    await expect(page.locator('[class*="linkDialogEditForm"]')).toBeVisible();
+    await page.keyboard.press('Escape');
+  });
+
+  await test.step('側欄收成圖示列：項目一個按鈕，清單可捲動，工具仍在畫面內', async () => {
+    await page.keyboard.press('Control+Meta+s');
+    await expect
+      .poll(async () =>
+        Math.round((await page.locator('.v2-frame__side').boundingBox())?.width ?? 0),
+      )
+      .toBe(52);
+    await expect(nav(page).locator('.sb-proj__row')).toHaveCount(0);
+    const tools = nav(page).getByRole('button', { name: '素材庫', exact: true });
+    const box = await tools.boundingBox();
+    expect((box?.y ?? 9999) + (box?.height ?? 0)).toBeLessThan(900);
+    await nav(page).getByRole('button', { name: '項目', exact: true }).click();
+    const menu = page.getByRole('menu', { name: '項目' });
+    await expect(menu.getByRole('menuitem')).toHaveCount(23);
+    expect(
+      await menu.evaluate((n) => {
+        const el = n as unknown as { scrollHeight: number; clientHeight: number };
+        return el.scrollHeight > el.clientHeight;
+      }),
+    ).toBe(true);
+    await shot(page, 'rail-projects');
+    await menu.getByRole('menuitem', { name: '阳台种菜' }).click();
+    await expect(page.getByRole('heading', { name: '阳台种菜', level: 1 })).toBeVisible();
+    await page.keyboard.press('Control+Meta+s');
+  });
+});

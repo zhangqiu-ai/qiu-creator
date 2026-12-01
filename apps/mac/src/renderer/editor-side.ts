@@ -11,7 +11,16 @@ import type { PrefStorage } from './sidebar-prefs.js';
  * The sidebar's tabs, in bar order. New content gets a new entry here.
  * 提案 (QC-091) is offered only while the work has pending agent proposals.
  */
-export const SIDE_TABS = ['preview', 'ai', 'proposals', 'history', 'assets'] as const;
+export const SIDE_TABS = [
+  'preview',
+  'ai',
+  'proposals',
+  'history',
+  'assets',
+  // v2 (QC-161 M2-4) only: 屬性 and 發布快覽.
+  'props',
+  'glance',
+] as const;
 export type SideTab = (typeof SIDE_TABS)[number];
 
 export const SIDE_DEFAULT = 520;
@@ -31,6 +40,29 @@ export const SIDE_SNAP_BELOW = SIDE_MIN - 80;
 export const EDITOR_MIN = 560;
 
 export const SIDE_KEY = 'qc.editorSide.v1';
+
+/**
+ * v2's inspector (QC-161 M2-4, board 06): 380 wide, 320–480 by dragging,
+ * closed until asked for, AI first; kept under its own key so v1's sidebar
+ * keeps its width and tab.
+ */
+export const V2_SIDE = {
+  key: 'qc.v2.inspector',
+  default: 380,
+  min: 320,
+  max: 480,
+  editorMin: 480,
+  initial: { open: false, tab: 'ai', width: 380 } as SidePrefs,
+} as const;
+
+interface Bounds {
+  key: string;
+  default: number;
+  min: number;
+  max: number;
+  editorMin: number;
+  initial: SidePrefs;
+}
 
 export interface SidePrefs {
   open: boolean;
@@ -111,8 +143,16 @@ export class SideStore {
   private readonly listeners = new Set<() => void>();
   private areaWidth = 0;
 
-  constructor(private readonly storage: PrefStorage | null) {
-    const prefs = loadSidePrefs(storage);
+  private readonly bounds: Bounds | null;
+  /** v2's adapt and publish modes always show the inspector as a drawer. */
+  private forced = false;
+
+  constructor(
+    private readonly storage: PrefStorage | null,
+    v2 = false,
+  ) {
+    this.bounds = v2 ? V2_SIDE : null;
+    const prefs = this.bounds === null ? loadSidePrefs(storage) : loadBounded(storage, this.bounds);
     this.state = {
       prefs,
       drawer: false,
@@ -143,8 +183,37 @@ export class SideStore {
 
   private setPrefs(change: Partial<SidePrefs>): void {
     const prefs = { ...this.state.prefs, ...change };
-    saveSidePrefs(this.storage, prefs);
+    if (this.bounds === null) saveSidePrefs(this.storage, prefs);
+    else saveBounded(this.storage, this.bounds, prefs);
     this.set({ prefs });
+  }
+
+  private clamp(width: number): number {
+    const b = this.bounds;
+    if (b === null) return clampSide(width);
+    if (!Number.isFinite(width)) return b.default;
+    return Math.min(b.max, Math.max(b.min, Math.round(width)));
+  }
+
+  private drawerAt(areaWidth: number): boolean {
+    const b = this.bounds;
+    if (b === null) return isDrawer(areaWidth);
+    return this.forced || (areaWidth > 0 && areaWidth - b.min < b.editorMin);
+  }
+
+  private shownAt(areaWidth: number, width: number): number {
+    const b = this.bounds;
+    if (b === null) return shownWidth(areaWidth, width);
+    if (areaWidth <= 0) return width;
+    return Math.max(b.min, Math.min(width, areaWidth - b.editorMin));
+  }
+
+  /** v2: the inspector is a drawer in 適配 and 發布 (board V-08), docked in 創作. */
+  setForcedDrawer(on: boolean): void {
+    if (this.forced === on) return;
+    this.forced = on;
+    const drawer = this.drawerAt(this.areaWidth);
+    if (drawer !== this.state.drawer) this.set({ drawer, drawerOpen: false });
   }
 
   private setExpanded(on: boolean): void {
@@ -178,15 +247,15 @@ export class SideStore {
    * `from` (the width when the drag began) for the next time it opens.
    */
   resize(raw: number, from?: number): void {
-    if (raw < SIDE_SNAP_BELOW) {
+    if (raw < (this.bounds === null ? SIDE_SNAP_BELOW : this.bounds.min - 80)) {
       if (from !== undefined && from !== this.state.prefs.width) this.setPrefs({ width: from });
-      this.set({ shown: shownWidth(this.areaWidth, this.state.prefs.width) });
+      this.set({ shown: this.shownAt(this.areaWidth, this.state.prefs.width) });
       this.collapse();
       return;
     }
-    const width = clampSide(raw);
+    const width = this.clamp(raw);
     if (width !== this.state.prefs.width) this.setPrefs({ width });
-    this.set({ shown: shownWidth(this.areaWidth, width) });
+    this.set({ shown: this.shownAt(this.areaWidth, width) });
   }
 
   /**
@@ -197,8 +266,8 @@ export class SideStore {
   measure(areaWidth: number): void {
     if (areaWidth <= 0) return;
     this.areaWidth = areaWidth;
-    const drawer = isDrawer(areaWidth);
-    const shown = shownWidth(areaWidth, this.state.prefs.width);
+    const drawer = this.drawerAt(areaWidth);
+    const shown = this.shownAt(areaWidth, this.state.prefs.width);
     if (drawer !== this.state.drawer) this.set({ drawer, drawerOpen: false, shown });
     else if (shown !== this.state.shown) this.set({ shown });
   }
@@ -209,5 +278,32 @@ export class SideStore {
     if (over) next.add(workId);
     else next.delete(workId);
     this.set({ over: next });
+  }
+}
+
+function loadBounded(storage: PrefStorage | null, b: Bounds): SidePrefs {
+  try {
+    const raw = storage?.getItem(b.key) ?? null;
+    if (raw === null) return b.initial;
+    const v = JSON.parse(raw) as Partial<Record<keyof SidePrefs, unknown>>;
+    const width =
+      typeof v.width === 'number' && Number.isFinite(v.width)
+        ? Math.min(b.max, Math.max(b.min, Math.round(v.width)))
+        : b.default;
+    return {
+      open: typeof v.open === 'boolean' ? v.open : b.initial.open,
+      tab: isTab(v.tab) ? v.tab : b.initial.tab,
+      width,
+    };
+  } catch {
+    return b.initial;
+  }
+}
+
+function saveBounded(storage: PrefStorage | null, b: Bounds, prefs: SidePrefs): void {
+  try {
+    storage?.setItem(b.key, JSON.stringify(prefs));
+  } catch {
+    // A convenience only: the defaults apply next time.
   }
 }

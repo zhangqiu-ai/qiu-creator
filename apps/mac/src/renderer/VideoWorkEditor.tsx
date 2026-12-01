@@ -64,6 +64,8 @@ import {
   type CopyCount,
 } from './video-work.js';
 import { WorkSession, type Draft, type SaveError } from './work-session.js';
+import { isV2 } from './shell.js';
+import { workFrame } from './work-v2.js';
 
 const STATUS_ORDER: readonly WorkStatus[] = ['drafting', 'in_review', 'ready', 'published'];
 const EMPTY_INSERT: InsertState = { pending: [], notice: null };
@@ -503,6 +505,17 @@ function VideoEditor({
 
   // ---- Derived ---------------------------------------------------------------------------------
   const rev = numbers.get(state.baseRevision);
+  // v2 (QC-161 M2-4): what the mode bar and the status bar show for this work.
+  useEffect(() => {
+    if (!isV2()) return;
+    workFrame().setReport(work.id, {
+      ...{},
+      ...(rev === undefined ? {} : { revision: rev }),
+      save: state.status,
+      status: state.draft.status,
+      readOnly,
+    });
+  }, [work.id, rev, state.status, state.draft.status, readOnly]);
   const orientation = orientationOf(asset?.width ?? null, asset?.height ?? null);
   const moments = result?.key_moments ?? [];
   const onPlayerKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -519,6 +532,45 @@ function VideoEditor({
     );
   };
 
+  const meta = (
+    <div className="editor__meta">
+      <label className="meta-field">
+        <span className="faint">{t('editor.statusLabel')}</span>
+        <select
+          className="select"
+          value={draft.status}
+          disabled={readOnly}
+          onChange={(e) => {
+            session.edit({ status: e.target.value as WorkStatus });
+          }}
+        >
+          {STATUS_ORDER.map((s) => (
+            <option key={s} value={s}>
+              {WORK_STATUS[s].label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <TagEditor
+        tags={draft.tags}
+        disabled={readOnly}
+        onChange={(tags) => {
+          session.edit({ tags });
+        }}
+      />
+      <ProjectTags
+        client={client}
+        workId={work.id}
+        title={draft.title}
+        initial={work.project_ids}
+      />
+      <span className="vw__chips">
+        {videoTagCounts(draft.tags).map((c) => (
+          <CountChip key={c.platform} count={c} onOpen={openPreview} />
+        ))}
+      </span>
+    </div>
+  );
   return (
     <>
       <main
@@ -543,43 +595,8 @@ function VideoEditor({
           {rev !== undefined && <Chip>r{rev}</Chip>}
         </header>
 
-        <div className="editor__meta">
-          <label className="meta-field">
-            <span className="faint">{t('editor.statusLabel')}</span>
-            <select
-              className="select"
-              value={draft.status}
-              disabled={readOnly}
-              onChange={(e) => {
-                session.edit({ status: e.target.value as WorkStatus });
-              }}
-            >
-              {STATUS_ORDER.map((s) => (
-                <option key={s} value={s}>
-                  {WORK_STATUS[s].label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <TagEditor
-            tags={draft.tags}
-            disabled={readOnly}
-            onChange={(tags) => {
-              session.edit({ tags });
-            }}
-          />
-          <ProjectTags
-            client={client}
-            workId={work.id}
-            title={draft.title}
-            initial={work.project_ids}
-          />
-          <span className="vw__chips">
-            {videoTagCounts(draft.tags).map((c) => (
-              <CountChip key={c.platform} count={c} onOpen={openPreview} />
-            ))}
-          </span>
-        </div>
+        {/* v2 (QC-161 M2-4): status, tags and projects are the 屬性 inspector. */}
+        {!isV2() && meta}
 
         {/* QC-097: an agent working on this work right now. */}
         <LiveBanner
@@ -943,6 +960,15 @@ function VideoEditor({
         active={active}
         badges={{ proposals: pendingProposals }}
         panels={{
+          ...(isV2()
+            ? {
+                props: (
+                  <aside className="panel v2-props" aria-label={t('workV2.props')}>
+                    {meta}
+                  </aside>
+                ),
+              }
+            : {}),
           preview: (
             <PreviewPanel
               client={client}

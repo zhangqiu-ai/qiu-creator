@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { anchorOf } from './ContextMenu.js';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu';
 import { t } from './i18n.js';
 import { Icon } from './Icon.js';
 import { LivePill, useLive } from './AgentLive.js';
@@ -73,6 +74,8 @@ export function SidebarProjects({
   proposals,
   onOpenAgentActivity,
   heading = false,
+  railMenu = false,
+  holding = [],
 }: {
   store: ProjectsStore;
   s: ProjectsState;
@@ -87,6 +90,13 @@ export function SidebarProjects({
   onOpenAgentActivity?: () => void;
   /** v2 (QC-161 M2-3, board 03) titles the works' group 「作品」; v1 has no heading. */
   heading?: boolean;
+  /**
+   * v2 (QC-161 M2-4, board 03 ③): in the rail the projects are one 「項目」
+   * button with a list, however many there are, so 工具 below stays in sight.
+   */
+  railMenu?: boolean;
+  /** v2: the projects that hold the work being edited, shown selected (board V-01). */
+  holding?: readonly string[];
 }) {
   // QC-097: how many agents are working in all works and in each project.
   const agentsLive = useLive();
@@ -251,6 +261,7 @@ export function SidebarProjects({
             p.archived ? 'sb-proj__row--archived' : '',
             menu.openId === p.id ? 'sb-proj__row--menu' : '',
             lifted?.id === p.id ? 'sb-proj__row--lifted' : '',
+            holding.includes(p.id) ? 'sb-proj__row--holds' : '',
           ]
             .filter(Boolean)
             .join(' ')}
@@ -416,7 +427,52 @@ export function SidebarProjects({
           </div>
         )}
 
-        {(open || rail) && (
+        {rail && railMenu && live.length > 0 && (
+          <Menu
+            onAction={(value) => {
+              onOpen({ kind: 'project', id: value });
+            }}
+          >
+            <Tip side="right" text={t('projects.projects')}>
+              <MenuTrigger
+                className={
+                  live.some((p) => isCurrent(p.id) || holding.includes(p.id))
+                    ? 'sb__nav sb-proj__rail sb-proj__row--holds'
+                    : 'sb__nav sb-proj__rail'
+                }
+                aria-label={t('projects.projects')}
+              >
+                <Icon name="folder" />
+              </MenuTrigger>
+            </Tip>
+            <MenuContent
+              className="pop v2-menu sb-proj__railmenu"
+              side="right"
+              align="start"
+              sideOffset={8}
+            >
+              <div className="sb-proj__railmenu-h" aria-hidden="true">
+                {t('projects.projects')}
+              </div>
+              {live.map((p) => (
+                <MenuItem
+                  key={p.id}
+                  value={p.id}
+                  label={p.name}
+                  className={
+                    isCurrent(p.id) || holding.includes(p.id)
+                      ? 'pop__item sb-proj__railitem sb-proj__railitem--on'
+                      : 'pop__item sb-proj__railitem'
+                  }
+                >
+                  <span className="sb-proj__chip" style={{ background: projectColor(p.color) }} />
+                  <span className="sb-proj__railname">{p.name}</span>
+                </MenuItem>
+              ))}
+            </MenuContent>
+          </Menu>
+        )}
+        {(open || rail) && !(rail && railMenu) && (
           <div className="sb-proj__list">
             <SortableList items={live.map((p) => p.id)} strategy="vertical">
               {live.map((p) => (

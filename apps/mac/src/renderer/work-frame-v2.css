@@ -1,0 +1,394 @@
+/*
+ * QC-161 M2-4: the v2 work frame (WorkFrameV2.tsx, PublishGlance.tsx): the
+ * mode bar, the stage of 適配 and 發布, the checklist, the inspector and the
+ * status bar. Every rule is under :root[data-shell='v2'], so the released v1
+ * interface does not change.
+ */
+
+/* The tab pane's grid: the mode bar, the work (editor, stage, checklist, inspector), the status bar. */
+:root[data-shell='v2'] .tabs-area {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  container: work-area / inline-size;
+}
+:root[data-shell='v2'] .tab-pane > .v2-modebar {
+  grid-row: 1;
+  grid-column: 1 / -1;
+}
+:root[data-shell='v2'] .tab-pane > main {
+  grid-row: 2;
+  grid-column: 1;
+}
+:root[data-shell='v2'] .tab-pane > .side {
+  grid-row: 2 / span 2;
+  grid-column: -2;
+}
+:root[data-shell='v2'] .tab-pane > .v2-stage {
+  grid-row: 2;
+  grid-column: 1;
+  display: none;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+:root[data-shell='v2'] .tab-pane > .v2-stage > .panel {
+  flex: 1;
+  min-height: 0;
+  max-width: none;
+  border: 0;
+}
+:root[data-shell='v2'] .tab-pane > .v2-glance--checklist {
+  grid-row: 2;
+  display: none;
+}
+:root[data-shell='v2'] .tab-pane > .v2-status {
+  grid-row: 3;
+  grid-column: 1;
+}
+/* 適配 (V-03): the original on the left (45%), 發布資料 on the right (55%). */
+:root[data-shell='v2'] .tabs-area:has(> .tab-pane:not([hidden])[data-mode='adapt']) {
+  grid-template-columns: minmax(0, 45fr) minmax(0, 55fr) auto;
+}
+:root[data-shell='v2'] .tab-pane[data-mode='adapt'] > .v2-stage {
+  display: flex;
+  grid-column: 2;
+  border-left: 1px solid var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .tab-pane[data-mode='adapt'] > .v2-status {
+  grid-column: 1 / 3;
+}
+/* 發布 (V-06): the preview, then the checklist; the editor stays mounted out of sight. */
+:root[data-shell='v2'] .tabs-area:has(> .tab-pane:not([hidden])[data-mode='publish']) {
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 40%) auto;
+}
+:root[data-shell='v2'] .tab-pane[data-mode='publish'] > main {
+  display: none;
+}
+:root[data-shell='v2'] .tab-pane[data-mode='publish'] > .v2-stage {
+  display: flex;
+  grid-column: 1;
+}
+:root[data-shell='v2'] .tab-pane[data-mode='publish'] > .v2-glance--checklist {
+  display: flex;
+  grid-column: 2;
+  border-left: 1px solid var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .tab-pane[data-mode='publish'] > .v2-status {
+  grid-column: 1 / 3;
+}
+/* Under 860 the work is one column (board 05): 適配 keeps 發布資料, 發布 keeps the preview. */
+@container work-area (max-width: 860px) {
+  :root[data-shell='v2'] .tabs-area:has(> .tab-pane:not([hidden])[data-mode='adapt']),
+  :root[data-shell='v2'] .tabs-area:has(> .tab-pane:not([hidden])[data-mode='publish']) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+@container work-area (max-width: 860px) {
+  :root[data-shell='v2'] .tab-pane[data-mode='adapt'] > main,
+  :root[data-shell='v2'] .tab-pane[data-mode='publish'] > .v2-glance--checklist {
+    display: none;
+  }
+}
+@container work-area (max-width: 860px) {
+  :root[data-shell='v2'] .tab-pane[data-mode='adapt'] > .v2-stage {
+    grid-column: 1;
+    border-left: 0;
+  }
+}
+@container work-area (max-width: 860px) {
+  :root[data-shell='v2'] .tab-pane[data-mode='adapt'] > .v2-status,
+  :root[data-shell='v2'] .tab-pane[data-mode='publish'] > .v2-status {
+    grid-column: 1;
+  }
+}
+
+/* The mode bar (46): path and status | modes | inspectors and the one primary button. */
+:root[data-shell='v2'] .v2-modebar {
+  container: modebar / inline-size;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--ui-mode-bar);
+  padding: 0 12px 0 16px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--ui-bg-surface);
+  min-width: 0;
+}
+:root[data-shell='v2'] .v2-modebar__path {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ui-text-secondary);
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .v2-modebar__project {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-shell='v2'] .v2-modebar__title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ui-text-primary);
+  font-weight: 600;
+}
+:root[data-shell='v2'] .v2-modebar__status {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--ui-bg-selected);
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .v2-modebar .ui-seg {
+  flex: none;
+}
+:root[data-shell='v2'] .v2-modebar__inspectors {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+:root[data-shell='v2'] .v2-modebar__inspectors .ui-btn[aria-pressed='true'] {
+  background: var(--ui-bg-selected);
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .v2-modebar__inspectors .ui-btn {
+  position: relative;
+}
+:root[data-shell='v2'] .v2-modebar__badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border-radius: 7px;
+  background: var(--ui-action-primary);
+  color: var(--ui-on-action-primary);
+  font-size: 10px;
+  line-height: 14px;
+  text-align: center;
+}
+:root[data-shell='v2'] .v2-modebar__primary {
+  flex: none;
+}
+/* Board 04 ②: the status pill goes first, then the project in the path. */
+@container modebar (max-width: 1000px) {
+  :root[data-shell='v2'] .v2-modebar__status {
+    display: none;
+  }
+}
+@container modebar (max-width: 820px) {
+  :root[data-shell='v2'] .v2-modebar__project,
+  :root[data-shell='v2'] .v2-modebar__sep {
+    display: none;
+  }
+}
+
+/* The status bar (28). */
+:root[data-shell='v2'] .v2-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: var(--ui-status-bar);
+  padding: 0 16px;
+  box-sizing: border-box;
+  border-top: 1px solid var(--ui-border-subtle);
+  background: var(--ui-bg-surface);
+  font-size: 12px;
+  color: var(--ui-text-muted);
+  min-width: 0;
+}
+:root[data-shell='v2'] .v2-status__left,
+:root[data-shell='v2'] .v2-status__right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .v2-status__right {
+  flex: none;
+}
+:root[data-shell='v2'] .v2-status__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-shell='v2'] .v2-status .ui-save {
+  font-size: 12px;
+}
+
+/* The inspector (board 06): 380, 320–480; its tabs show the one in front by name, the others as icons. */
+:root[data-shell='v2'] .side--collapsed {
+  display: none;
+}
+:root[data-shell='v2'] .side {
+  border-left: 1px solid var(--ui-border-subtle);
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] .side--drawer {
+  width: 0;
+  border-left: 0;
+}
+:root[data-shell='v2'] .side--drawer .side__panel {
+  width: min(380px, calc(100% - 40px));
+  border-left: 1px solid var(--ui-border-subtle);
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] .side__tabs {
+  gap: 2px;
+}
+:root[data-shell='v2'] .side__tab:not([aria-selected='true']) {
+  font-size: 0;
+  gap: 0;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+:root[data-shell='v2'] .side__tab:not([aria-selected='true']) .side__badge {
+  font-size: 10px;
+}
+
+/* 屬性: status, tags and projects one above the other. */
+:root[data-shell='v2'] .v2-props {
+  padding: 12px 16px;
+  overflow-y: auto;
+}
+:root[data-shell='v2'] .v2-props .editor__meta {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  padding: 0;
+  border: 0;
+}
+
+/* 發布快覽 and 發布's checklist. */
+:root[data-shell='v2'] .v2-glance {
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px;
+  overflow-y: auto;
+  min-width: 0;
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] .v2-glance__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .v2-glance__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+:root[data-shell='v2'] .v2-glance__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: none;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  text-align: left;
+}
+:root[data-shell='v2'] .v2-glance__row:hover {
+  background: var(--ui-bg-hover);
+}
+:root[data-shell='v2'] .v2-glance__row:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: -2px;
+}
+:root[data-shell='v2'] .v2-glance__row > .icon:first-child {
+  margin-top: 2px;
+  flex: none;
+}
+:root[data-shell='v2'] .v2-glance__row > .icon:last-child {
+  margin-left: auto;
+  margin-top: 2px;
+  flex: none;
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .v2-glance__row[data-tone='done'] > .icon:first-child {
+  color: var(--ui-status-success);
+}
+:root[data-shell='v2'] .v2-glance__row[data-tone='partial'] > .icon:first-child,
+:root[data-shell='v2'] .v2-glance__row[data-tone='over'] > .icon:first-child {
+  color: var(--ui-status-warning);
+}
+:root[data-shell='v2'] .v2-glance__row[data-tone='conflict'] > .icon:first-child {
+  color: var(--ui-status-error);
+}
+:root[data-shell='v2'] .v2-glance__row[data-tone='empty'] > .icon:first-child {
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .v2-glance__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+:root[data-shell='v2'] .v2-glance__text b {
+  color: var(--ui-text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+:root[data-shell='v2'] .v2-glance__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+:root[data-shell='v2'] .v2-glance__note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+
+/* 預覽's platform tabs: over a limit and a conflict, each its own icon and colour (M0 finding). */
+:root[data-shell='v2'] .pv-tab__mark {
+  display: inline-flex;
+  margin-left: 2px;
+}
+:root[data-shell='v2'] .pv-tab__mark--over {
+  color: var(--ui-status-warning);
+}
+:root[data-shell='v2'] .pv-tab__mark--conflict {
+  color: var(--ui-status-error);
+}
+/* The stage's preview fills it: no panel border of its own. */
+:root[data-shell='v2'] .v2-stage .pv-split {
+  width: 100%;
+}
+/* 發布資料 in the stage (QC-159 v2 check): one-line fields 32 px; long text at least 5 lines, growing with its content. */
+:root[data-shell='v2'] .pd-tags__input {
+  min-height: 32px;
+  box-sizing: border-box;
+}
+:root[data-shell='v2'] .pd-card textarea.input {
+  field-sizing: content;
+  min-height: calc(5lh + 16px);
+  max-height: none;
+}

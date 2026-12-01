@@ -13,7 +13,12 @@ import {
 } from 'react';
 import { restoreFinalNewline } from './lossy.js';
 import { protectRawSyntax, restoreRawSyntax } from './raw.js';
-import { createEditorPlugins, liveTranslationPlugin, TO_MARKDOWN_OPTIONS } from './plugins.js';
+import {
+  createEditorPlugins,
+  liveTranslationPlugin,
+  TO_MARKDOWN_OPTIONS,
+  type LinkShortcut,
+} from './plugins.js';
 import { blockEndAt, boundaryBeforeBlock, insertBlockAt } from './insert.js';
 import {
   expandToBlocks,
@@ -29,6 +34,8 @@ export type EditorMode = 'visual' | 'source';
 export interface MarkdownEditorProps {
   /** Initial Markdown. Read on mount only; remount (change `key`) to load another document. */
   markdown: string;
+  /** The key that opens the link dialog: ⌘K (default) or ⌥⌘K. Read on mount. */
+  linkShortcut?: LinkShortcut;
   /** Called with the new Markdown after a user edit. Never called while an IME composition is active. */
   onChange: (markdown: string) => void;
   /** Told when IME composition starts and ends so hosts can hold saves and shortcuts. */
@@ -475,12 +482,17 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const resolveImageRef = useRef(props.resolveImage);
     resolveImageRef.current = props.resolveImage;
     const hasResolver = props.resolveImage !== undefined;
-    const translation = useMemo(() => editorTranslation(locale), [locale]);
+    const linkShortcut = props.linkShortcut ?? 'mod-k';
+    const translation = useMemo(
+      () => editorTranslation(locale, linkShortcut),
+      [locale, linkShortcut],
+    );
     const plugins = useMemo(
       () => [
         ...createEditorPlugins({
           locale,
           rawOriginals,
+          linkShortcut,
           ...(hasResolver
             ? {
                 resolveImage: (src: string) =>
@@ -491,7 +503,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         // A new language reaches an open editor through `update`, without a remount.
         liveTranslationPlugin({ translation }),
       ],
-      [hasResolver, locale, translation],
+      [hasResolver, locale, translation, linkShortcut],
     );
     const label = props.label ?? translate(locale, 'editor.sourceLabel');
 

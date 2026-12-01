@@ -734,6 +734,34 @@ export function App() {
       window.removeEventListener('keydown', onKey, true);
     };
   }, [v2]);
+  // v2 (QC-161 M2-4, board V-01): the projects holding the work being edited, shown selected.
+  const [holding, setHolding] = useState<readonly string[]>([]);
+  const [holdingSeq, setHoldingSeq] = useState(0);
+  useChangeEvents((event) => {
+    if (
+      (event.entity === 'work' &&
+        event.entity_id === tabId &&
+        event.action === 'work.projects_changed') ||
+      event.entity === 'project'
+    )
+      setHoldingSeq((n) => n + 1);
+  });
+  useEffect(() => {
+    if (!v2 || client === null || route.page !== 'editor' || tabId === null) {
+      setHolding([]);
+      return;
+    }
+    let alive = true;
+    client.works
+      .get(tabId)
+      .then((w) => {
+        if (alive) setHolding([...new Set(w.project_ids ?? [])]);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [v2, client, route.page, tabId, holdingSeq]);
   const topSave =
     route.page === 'editor' && activeTab !== null
       ? activeTab.conflict
@@ -1025,6 +1053,8 @@ export function App() {
                 s={projectsState}
                 rail={rail}
                 heading
+                railMenu
+                holding={holding}
                 scope={scope}
                 active={current === 'library' && route.page === 'library'}
                 onOpen={(next) => {
