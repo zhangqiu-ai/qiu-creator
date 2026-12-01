@@ -1,6 +1,15 @@
 import { z } from 'zod';
 import { IdSchema, TimestampSchema } from './entities.js';
-import { WechatLayoutThemeSchema } from './variants.js';
+import { DELIVERY_LIMITS, WechatLayoutThemeSchema, charCount } from './variants.js';
+
+const DRAFT = DELIVERY_LIMITS.wechat_draft;
+
+/** At most `max` characters, counted in code points like every limit (QC-161 G3). */
+const upTo = (max: number) =>
+  z
+    .string()
+    .trim()
+    .refine((s) => charCount(s) <= max, `at most ${String(max)} characters`);
 
 /**
  * 公眾號草稿箱直傳 (QC-137, PT-20261129-002). The Mac lays the article out
@@ -301,11 +310,14 @@ export const DisconnectQuerySchema = z.object({
 
 /** What the confirm sheet sends along with the article (PT-20261129-002 確認單). */
 export const DraftFieldsSchema = z.object({
-  /** 公眾號 title limit is 64 characters (reference value). */
-  title: z.string().trim().min(1).max(64),
-  author: z.string().trim().max(16).default(''),
-  /** 摘要; empty lets 公眾號 take the start of the body. */
-  digest: z.string().trim().max(120).default(''),
+  /**
+   * Limits from `DELIVERY_LIMITS.wechat_draft`, the same the 發布檢查 blocks
+   * on (QC-161 G3); counted in code points.
+   */
+  title: upTo(DRAFT.titleMaxChars).refine((s) => s !== '', 'a title is required'),
+  author: upTo(DRAFT.authorMaxChars).default(''),
+  /** 摘要; may be empty. */
+  digest: upTo(DRAFT.digestMaxChars).default(''),
   content_source_url: z
     .string()
     .trim()

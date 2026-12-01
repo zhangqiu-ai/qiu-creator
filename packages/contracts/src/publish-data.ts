@@ -29,14 +29,46 @@ import {
  * written by an extraction are filled; fields the user changed are skipped.
  * Each written field is its own revision marked `ai`.
  */
-export const ExtractPublishDataRequestSchema = z.object({
-  platform: PlatformSchema,
-  /** Omitted: every field the platform has (小紅書 has no 摘要). */
-  fields: z.array(PublishFieldSchema).min(1).optional(),
-  provider: AiProviderSchema,
-  model: z.string().trim().min(1).max(100).optional(),
-  ...AiLanguageRequestShape,
-});
+export const ExtractInstructionSchema = z.enum(['fill', 'optimize', 'shorten']);
+export type ExtractInstruction = z.infer<typeof ExtractInstructionSchema>;
+
+/**
+ * QC-161 G4: `instruction` `optimize` (優化標題) or `shorten` (AI 縮短) works
+ * on the field's current value instead of writing it afresh from the body,
+ * for one field (`title` or `summary`). `explicit`: the user pressed AI on
+ * this one field, so it is written even when the user or an agent set it
+ * (still a revision of its own, marked `ai`, undoable); `optimize` and
+ * `shorten` are always explicit. Without it (智能完善) such fields are
+ * skipped, as before. An explicit write is skipped (`user_edited`) only if
+ * the field changed after the request.
+ */
+export const ExtractPublishDataRequestSchema = z
+  .object({
+    platform: PlatformSchema,
+    /** Omitted: every field the platform has (小紅書 has no 摘要). */
+    fields: z.array(PublishFieldSchema).min(1).optional(),
+    provider: AiProviderSchema,
+    model: z.string().trim().min(1).max(100).optional(),
+    ...AiLanguageRequestShape,
+    instruction: ExtractInstructionSchema.optional(),
+    /** `shorten`: the most characters (default: the platform's limit for the field). */
+    target_chars: z.number().int().positive().max(5000).optional(),
+    explicit: z.boolean().optional(),
+  })
+  .refine(
+    (r) =>
+      (r.instruction ?? 'fill') === 'fill' ||
+      (r.fields?.length === 1 && (r.fields[0] === 'title' || r.fields[0] === 'summary')),
+    { message: 'optimize and shorten take one field: title or summary', path: ['fields'] },
+  )
+  .refine((r) => r.explicit !== true || r.fields?.length === 1, {
+    message: 'explicit takes one field',
+    path: ['fields'],
+  })
+  .refine((r) => r.target_chars === undefined || r.instruction === 'shorten', {
+    message: 'target_chars is for shorten',
+    path: ['target_chars'],
+  });
 export type ExtractPublishDataRequest = z.input<typeof ExtractPublishDataRequestSchema>;
 
 export const ExtractFieldStatusSchema = z.enum([
@@ -47,7 +79,7 @@ export const ExtractFieldStatusSchema = z.enum([
   'written',
   /** The user changed it: not touched (`reason: user_edited`). */
   'skipped',
-  /** Nothing to write (`reason`: `no_image`, `same`, `not_on_platform`). */
+  /** Nothing to write (`reason`: `no_image`, `same`, `not_on_platform`, `no_value`). */
   'unchanged',
   /** The AI call failed: retry this field alone with another extraction. */
   'failed',
@@ -57,7 +89,8 @@ export type ExtractFieldStatus = z.infer<typeof ExtractFieldStatusSchema>;
 export const ExtractFieldResultSchema = z.object({
   field: PublishFieldSchema,
   status: ExtractFieldStatusSchema,
-  reason: z.enum(['user_edited', 'no_image', 'same', 'not_on_platform']).nullable(),
+  /** `no_value` (QC-161 G4): nothing to optimize or shorten (the field is empty). */
+  reason: z.enum(['user_edited', 'no_image', 'same', 'not_on_platform', 'no_value']).nullable(),
   /** The revision this field's write made. */
   revision: z.number().int().positive().nullable(),
   /** AI failure code (`rate_limited`, `invalid_output`, …) when `failed`. */

@@ -906,7 +906,9 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
   registerProposalRoutes(app, proposals, idempotency, textScripts, works);
   registerMountRoutes(app, mounts);
   registerMediaRoutes(app, media, assets, signer, tokens, workLinks, works);
-  registerVariantRoutes(app, variants, textScripts);
+  registerVariantRoutes(app, variants, textScripts, () =>
+    publishAccounts.list().items.filter((a) => a.relay !== null),
+  );
   registerPublishingRoutes(app, publishAccounts, publications);
   registerAiRoutes(app, ai, idempotency, (job, principalId) =>
     images.decorate(job, (pathname) => {

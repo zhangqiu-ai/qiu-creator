@@ -100,7 +100,7 @@ export function registerAiTextRoutes(
     {
       schema: {
         description:
-          '發布資料「從正文提取」(QC-138): one job for one platform. Title, 摘要／描述 and tags are written by AI one at a time (each its own revision marked `ai`, `ai_job_id` set); the cover is picked from the work’s own pictures (no AI image). Only empty fields, fields following the work, or fields an extraction wrote are filled; fields the user changed are skipped. Progress per field in `progress.fields`; the result has `before_revision` (revert to it to undo all) and each field’s outcome. A failed field can be extracted again alone with `fields`.' +
+          "發布資料「從正文提取」(QC-138): one job for one platform. Title, 摘要／描述 and tags are written by AI one at a time (each its own revision marked `ai`, `ai_job_id` set); the cover is picked from the work’s own pictures (no AI image). Only empty fields, fields following the work, or fields an extraction wrote are filled; fields the user changed are skipped. Progress per field in `progress.fields`; the result has `before_revision` (revert to it to undo all) and each field’s outcome. A failed field can be extracted again alone with `fields`. QC-161 G4: `instruction` `optimize` (優化標題) or `shorten` (AI 縮短, `target_chars`) reworks one field's current value (title or summary; empty: `unchanged`/`no_value`); these, and `explicit: true` on one field, write even a field the user or an agent set (marked `ai`, undo with `POST …/variants/undo`), unless it changed after the request (`user_edited`)." +
           DEDUPE_NOTE,
         params: WorkIdParamsSchema,
         body: ExtractPublishDataRequestSchema,

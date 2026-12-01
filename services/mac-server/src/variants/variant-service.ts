@@ -15,7 +15,10 @@ import {
   VariantViewSchema,
   WechatLayoutThemeSchema,
   charCount,
+  platformCompletion,
+  publishChecklist,
   type ApplyFieldOutcome,
+  type PublishChecklist,
   type ApplySource,
   type ApplyVariantFieldsRequest,
   type ApplyVariantFieldsResponse,
@@ -292,6 +295,16 @@ function canFill(o: Overrides, field: PublishFieldName): boolean {
   return o[field] === null || o.marks[field] === 'ai';
 }
 
+/** An explicit AI write's field is no longer what it was when asked (QC-161 G4). */
+function changedSince(
+  o: Overrides,
+  field: PublishFieldName,
+  explicit: { expect: { value: PublishFieldValue | null; mark: string | null } | null },
+): boolean {
+  if (explicit.expect === null) return false;
+  return !same({ value: ownValue(o, field), mark: o.marks[field] ?? null }, explicit.expect);
+}
+
 /** A field's own value on a platform (null while it follows the work or is empty). */
 function ownValue(o: Overrides, field: PublishFieldName): PublishFieldValue | null {
   if (field === 'title') return o.title;
@@ -370,6 +383,21 @@ export class VariantService {
     };
   }
 
+  /**
+   * A field's own value and mark now (QC-161 G4), read without converting
+   * pre-QC-084 rows: null for such a row (the caller then cannot compare).
+   */
+  fieldState(
+    workId: string,
+    platform: Platform,
+    field: PublishFieldName,
+  ): { value: PublishFieldValue | null; mark: string | null } | null {
+    const row = this.findRow(workId, platform);
+    if (row !== undefined && row.overrides_ready !== 1) return null;
+    const o = row === undefined || row.deleted_at !== null ? NO_OVERRIDES : readOverrides(row);
+    return { value: ownValue(o, field), mark: o.marks[field] ?? null };
+  }
+
   /** The revision a platform is at (0 before its first override). */
   async revisionOf(workId: string, platform: Platform): Promise<number> {
     const src = await this.source(workId);
@@ -387,6 +415,11 @@ export class VariantService {
     field: PublishFieldName,
     value: string | string[] | VariantCover,
     jobId: string,
+    /**
+     * QC-161 G4: the user asked for this field. Written even when the user or
+     * an agent set it, unless it no longer is `expect` (changed since).
+     */
+    explicit?: { expect: { value: PublishFieldValue | null; mark: string | null } | null },
   ): Promise<{
     status: 'written' | 'skipped' | 'unchanged';
     reason: 'user_edited' | 'same' | null;
@@ -396,7 +429,7 @@ export class VariantService {
     const row = this.readyRow(src, platform);
     const current =
       row === undefined || row.deleted_at !== null ? NO_OVERRIDES : readOverrides(row);
-    if (!canFill(current, field))
+    if (explicit === undefined ? !canFill(current, field) : changedSince(current, field, explicit))
       return { status: 'skipped', reason: 'user_edited', revision: null };
     const next: Overrides = { ...current, marks: { ...current.marks, [field]: 'ai' } };
     if (field === 'title' && typeof value === 'string') next.title = value;
@@ -771,6 +804,32 @@ export class VariantService {
     }));
   }
 
+  /**
+   * 發布檢查 (QC-161 G3) for a platform as saved: the same `publishChecklist`
+   * the App runs on what is being typed. `accounts` are the 公眾號 accounts
+   * that can take a draft (null: not known, no account item).
+   */
+  async checklist(
+    workId: string,
+    platform: Platform,
+    accounts: readonly { name: string }[] | null,
+  ): Promise<PublishChecklist> {
+    const v = await this.get(workId, platform);
+    const work = this.works.get(workId);
+    return publishChecklist(
+      platform,
+      {
+        title: v.title,
+        summary: v.summary,
+        tags: v.tags,
+        cover: v.cover,
+        body: v.body,
+        images: v.images,
+      },
+      { workType: work.type, accounts },
+    );
+  }
+
   /** Current revision per platform that has a live row (for AI suggestions). */
   liveRevisions(workId: string): Map<Platform, number> {
     this.works.get(workId);
@@ -1029,6 +1088,8 @@ export class VariantService {
     const tags = o.tags ?? [...work.tags];
     const images = applyImages(src.images, o.images);
     const hidden = o.images === null ? [] : src.images.filter((id) => !images.includes(id));
+    const cover = o.cover ?? src.cover;
+    const summary = PLATFORM_LIMITS[platform].summaryMaxChars === null ? null : o.summary;
     return VariantViewSchema.parse({
       work_id: work.id,
       platform,
@@ -1039,20 +1100,21 @@ export class VariantService {
       body: body.text,
       body_source: o.body === null ? 'work' : 'legacy_override',
       body_format: body.format,
-      cover: o.cover ?? src.cover,
+      cover,
       cover_source: o.cover === null ? 'work' : 'override',
       images,
       images_source: o.images === null ? 'work' : 'override',
       hidden_images: hidden,
       tags,
       tags_source: o.tags === null ? 'work' : 'override',
-      summary: PLATFORM_LIMITS[platform].summaryMaxChars === null ? null : o.summary,
+      summary,
       summary_max_chars: PLATFORM_LIMITS[platform].summaryMaxChars,
       field_marks: o.marks,
       warnings: [
         ...checkDerivedLimits(platform, { title, body, image_asset_ids: images, tags }, work.type),
         ...summaryWarnings(platform, o.summary),
       ],
+      completion: platformCompletion(platform, { title, summary, tags, hasCover: cover !== null }),
       ...this.layoutTheme(platform, o.layout_theme),
       updated_at: live ? row.updated_at : null,
     });

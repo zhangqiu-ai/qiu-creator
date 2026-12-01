@@ -74,6 +74,7 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 | 項目 | `projects_suggest`（依內容建議歸屬，見第 5 節） | read |
 | 平台 | `variant_get`（四個平台的推導結果、字數、超限位置；公眾號的生效排版主題，QC-136）、`platform_rules` | read |
 | 平台 | `variant_update`（標題、摘要／描述、封面與裁切框、圖片順序、標籤；公眾號另有排版主題 `layout_theme`，QC-136、QC-138）、`variant_revert`、`variants_apply`（QC-138；`mode`／`dry_run` 是 QC-161）、`variants_undo`（QC-161） | write |
+| 平台（讀） | `variant_checklist`：發布檢查，每項的層級與被擋的交付動作（QC-161） | read |
 
 **MCP resources：** `creatorhub://works/{id}`（Markdown 原文）、`creatorhub://projects`、`creatorhub://platforms/{platform}/rules`。
 

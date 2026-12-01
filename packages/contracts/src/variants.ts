@@ -36,6 +36,12 @@ export interface PlatformLimits {
   /** Whether the body is shown as rendered Markdown (articles) or plain text (posts, captions). */
   bodyFormat: 'markdown' | 'plain';
   /**
+   * Limits with no source we could check (QC-161 G3): the 發布檢查 shows
+   * them as `unverified`, never as the platform's rule. The others are
+   * reference values (`suggestion`).
+   */
+  unverified?: readonly ('title' | 'body' | 'summary' | 'images' | 'tags')[];
+  /**
    * Images in an image post when it differs from `imagesMax` (QC-045): 公眾號
    * articles take any number, but its 貼圖 posts take 20. Reference value,
    * warnings only.
@@ -77,6 +83,7 @@ export const PLATFORM_LIMITS: Readonly<Record<Platform, PlatformLimits>> = {
     titleMaxChars: 30,
     bodyMaxChars: 1000,
     summaryMaxChars: 1000,
+    unverified: ['summary'],
     imagesMax: 35,
     tagsMax: 5,
     bodyFormat: 'plain',
@@ -86,11 +93,22 @@ export const PLATFORM_LIMITS: Readonly<Record<Platform, PlatformLimits>> = {
     titleMaxChars: 16,
     bodyMaxChars: 1000,
     summaryMaxChars: 1000,
+    unverified: ['summary'],
     imagesMax: 9,
     tagsMax: null,
     bodyFormat: 'plain',
   },
 };
+
+/**
+ * Limits a delivery enforces (its request is refused over them), unlike the
+ * reference values in `PLATFORM_LIMITS`, which only warn. 傳到草稿箱 checks
+ * these in `DraftFieldsSchema`; the checklist marks a field over them as
+ * blocking that action only (decision 2026-12-01: never cut on the server).
+ */
+export const DELIVERY_LIMITS = {
+  wechat_draft: { titleMaxChars: 64, digestMaxChars: 120, authorMaxChars: 16 },
+} as const;
 
 export const VariantWarningCodeSchema = z.enum([
   /** QC-138: 摘要／描述 over `summaryMaxChars`. */
@@ -546,6 +564,18 @@ export const ApplyVariantFieldsResponseSchema = z.object({
 });
 export type ApplyVariantFieldsResponse = z.infer<typeof ApplyVariantFieldsResponseSchema>;
 
+/** n/m 已填 of a platform (QC-161 G6); see `platformCompletion` in publish-check. */
+export const PlatformCompletionSchema = z.object({
+  /** Fields with something in them; over a limit still counts (PT-20261129-003). */
+  filled: z.number().int().nonnegative(),
+  /** Fields the platform has: 3 on 小紅書 (no 摘要), else 4. */
+  total: z.number().int().positive(),
+  missing: z.array(PublishFieldSchema),
+  /** Fields over the platform's reference limit (title, 摘要, tags). */
+  over: z.array(PublishFieldSchema),
+});
+export type PlatformCompletion = z.infer<typeof PlatformCompletionSchema>;
+
 /** A platform as it would publish: overrides applied to what the work gives. */
 export const VariantViewSchema = z.object({
   work_id: IdSchema,
@@ -587,6 +617,11 @@ export const VariantViewSchema = z.object({
   field_marks: VariantFieldMarksSchema,
   /** Over-limit warnings on the resolved values; `body_too_long` has `cut_at`/`source_offset`. */
   warnings: z.array(VariantWarningSchema),
+  /**
+   * QC-161 G6: n/m 已填 by `platformCompletion` (follows and the work's cover
+   * count as filled). Absent from older servers.
+   */
+  completion: PlatformCompletionSchema.optional(),
   /**
    * 公眾號 only (QC-136): this work's own layout theme, or null to follow the
    * last one the user picked. Always null on the other platforms.

@@ -1,6 +1,8 @@
 import {
   ApplyVariantFieldsResponseSchema,
   UndoVariantChangesResponseSchema,
+  PublishChecklistSchema,
+  type PublishChecklist,
   GenerateVariantsRequestSchema,
   GenerateVariantViewsResponseSchema,
   VariantOverrideRevisionListResponseSchema,
@@ -60,6 +62,8 @@ export interface CreatorHubVariantsApi {
    * `dry_run` only previews.
    */
   apply(workId: string, input: ApplyVariantFieldsRequest): Promise<ApplyVariantFieldsResponse>;
+  /** QC-161 G3: 發布檢查 for a platform as saved. */
+  checklist(workId: string, platform: Platform): Promise<PublishChecklist>;
   /** QC-161 G1: undo writes (an apply, an AI job) field by field, keeping later changes. */
   undo(workId: string, input: UndoVariantChangesRequest): Promise<UndoVariantChangesResponse>;
   /** Drop every override of a platform (history is kept); needs the current revision. */
@@ -95,6 +99,8 @@ export function createVariantsApi(ctx: Ctx): CreatorHubVariantsApi {
       ),
     apply: (workId, input) =>
       call(ctx, ApplyVariantFieldsResponseSchema, 'POST', `${all(workId)}/apply`, input),
+    checklist: (workId, platform) =>
+      call(ctx, PublishChecklistSchema, 'GET', `${one(workId, platform)}/checklist`),
     undo: (workId, input) =>
       call(ctx, UndoVariantChangesResponseSchema, 'POST', `${all(workId)}/undo`, input),
     remove: async (workId, platform, revision) => {
