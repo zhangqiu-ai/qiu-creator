@@ -1,3 +1,11 @@
+## QC-126: e2e 提速（覆蓋不變）
+
+**Priority:** P1 | **Assignee:** qc-test | **Tags:** M3
+
+完成摘要：新增 `pnpm gate`，一條指令跑 typecheck、lint、所有單元套件（每個都跑完再合計），以及兩種模式同時跑的 e2e（含 v1／v2 版面矩陣）。只在原始碼有變時才 build，矩陣從 6 拆成 18 支。交付閘門從約 41–46 分鐘降到 14–16 分鐘；連跑五輪，兩種模式每輪的 total 都相同。另有 `pnpm gate --app` 給打包版，v2 測試在打包版明確略過。AGENTS.md「驗證與交付」已更新。偶發：第 2 輪動效模式的 selection-toolbar.spec.ts:167 在負載 13.2 時失敗一次，之後各重跑都通過，先記錄。
+
+**Completed:** 2026-12-01
+
 ## QC-162: 小紅書預覽卡標題第三行被裁半
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** M3, frontend
