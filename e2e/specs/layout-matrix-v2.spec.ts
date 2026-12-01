@@ -6,6 +6,8 @@ import {
   HEIGHT,
   LANGS,
   SHELL,
+  SHORT_SIZES,
+  SIZES,
   reportDir,
   sweep,
   verdict,
@@ -16,8 +18,10 @@ import { seedStress, setLanguage } from '../fixtures/layout-stress.js';
 
 /*
  * QC-161 M2-3: the automatic layout check for shell v2 (QC-159's matrix).
- * Every page, at 760／1024／1280／1440／1728 wide, with the left sidebar open
- * and closed (and, in the editors, the right sidebar on each tab and closed),
+ * Every page, at 760／1024／1280／1440／1728 wide (900 high) and in the short
+ * windows 1024×768 and 760×640, with the left sidebar at 208,
+ * dragged to 180 and to 320, and folded to the 52 px rail (and, in the
+ * editors, the right sidebar on each tab and closed),
  * in 繁體中文, 简体中文 and English, filled with content that pushes the
  * layout: a very long title, 12 tags, a very long project and group name,
  * long file names and a long prompt name.
@@ -29,6 +33,13 @@ import { seedStress, setLanguage } from '../fixtures/layout-stress.js';
  */
 
 test.skip(SHELL !== 'v2', 'shell v2 layout matrix; run with QC_SHELL=v2');
+
+/** v2 sidebar widths (apps/mac/src/renderer/shell-v2-prefs.ts): default, and the drag bounds. */
+const SIDEBAR = 208;
+const SIDEBAR_MIN = 180;
+const SIDEBAR_MAX = 320;
+/** Every width at 900 high, and the short windows of V-07. */
+const V2_SIZES = [...SIZES, ...SHORT_SIZES];
 
 const t = (lang: Lang, key: MessageKey): string => translate(lang, key);
 const exact = (name: string) => ({ name, exact: true });
@@ -48,6 +59,8 @@ async function setLeft(page: Page, lang: Lang, open: boolean): Promise<boolean> 
     name: new RegExp(`^(${expand}|${collapse})$`),
   });
   await expect(button).toBeVisible();
+  // Right after a resize the frame may not have turned into (or out of) the rail yet.
+  await settle(page);
   const label = (await button.getAttribute('aria-label')) ?? (await button.innerText());
   const isOpen = label === collapse;
   if (isOpen === open) return true;
@@ -63,6 +76,32 @@ async function setLeft(page: Page, lang: Lang, open: boolean): Promise<boolean> 
     await button.click(); // put the remembered setting back
     return false;
   }
+  return true;
+}
+
+/**
+ * The v2 sidebar open at a given width (208 by default, dragged 180–320), by
+ * dragging its handle. False where the sidebar can only be a rail (a narrow
+ * window); a width it does not reach fails, so a broken drag is never skipped.
+ */
+async function setSidebar(page: Page, lang: Lang, width: number): Promise<boolean> {
+  if (!(await setLeft(page, lang, true))) return false;
+  const side = page.locator('.v2-frame__side');
+  const now = async () => (await side.boundingBox())?.width ?? 0;
+  await settle(page);
+  if (Math.abs((await now()) - width) > 1) {
+    const box = await page.locator('.v2-frame__handle').boundingBox();
+    if (box === null) throw new Error('v2 sidebar handle is not on screen');
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + width - (await now()), y, { steps: 5 });
+    await page.mouse.up();
+  }
+  await expect
+    .poll(async () => Math.abs((await now()) - width), { message: `sidebar ${String(width)}` })
+    .toBeLessThanOrEqual(1);
   return true;
 }
 
@@ -97,7 +136,9 @@ for (const lang of LANGS) {
     const out = reportDir();
     const found: Found[] = [];
     const leftOpenClosed = [
-      { name: 'L開', apply: () => setLeft(page, lang, true) },
+      { name: 'L開', apply: () => setSidebar(page, lang, SIDEBAR) },
+      { name: 'L窄', apply: () => setSidebar(page, lang, SIDEBAR_MIN) },
+      { name: 'L寬', apply: () => setSidebar(page, lang, SIDEBAR_MAX) },
       { name: 'L關', apply: () => setLeft(page, lang, false) },
     ];
     const nav = (key: MessageKey) =>
@@ -171,10 +212,10 @@ for (const lang of LANGS) {
 
     for (const p of pages) {
       await page.setViewportSize({ width: 1440, height: HEIGHT });
-      await setLeft(page, lang, true);
+      await setSidebar(page, lang, SIDEBAR);
       await p.open();
       await settle(page);
-      await sweep(page, { page: p.name, lang, out }, leftOpenClosed, found);
+      await sweep(page, { page: p.name, lang, out }, leftOpenClosed, found, V2_SIZES);
     }
     await verdict(found, `v2-pages-${lang}`, 'v2');
   });
@@ -195,8 +236,21 @@ for (const lang of LANGS) {
     const variants = [
       ...tabs.map((tab) => ({
         name: `L開-R${tab.split('.')[1] ?? ''}`,
-        apply: async () => (await setLeft(page, lang, true)) && (await setRight(page, tab, lang)),
+        apply: async () =>
+          (await setSidebar(page, lang, SIDEBAR)) && (await setRight(page, tab, lang)),
       })),
+      {
+        name: 'L寬-Rpreview',
+        apply: async () =>
+          (await setSidebar(page, lang, SIDEBAR_MAX)) &&
+          (await setRight(page, 'editorSide.preview', lang)),
+      },
+      {
+        name: 'L窄-Rpreview',
+        apply: async () =>
+          (await setSidebar(page, lang, SIDEBAR_MIN)) &&
+          (await setRight(page, 'editorSide.preview', lang)),
+      },
       {
         name: 'L關-Rpreview',
         apply: async () =>
@@ -204,7 +258,8 @@ for (const lang of LANGS) {
       },
       {
         name: 'L開-R關',
-        apply: async () => (await setLeft(page, lang, true)) && (await setRight(page, null, lang)),
+        apply: async () =>
+          (await setSidebar(page, lang, SIDEBAR)) && (await setRight(page, null, lang)),
       },
       {
         name: 'L關-R關',
@@ -217,7 +272,7 @@ for (const lang of LANGS) {
       ['editor-video', titles.video],
     ] as const) {
       await page.setViewportSize({ width: 1440, height: HEIGHT });
-      await setLeft(page, lang, true);
+      await setSidebar(page, lang, SIDEBAR);
       await mainNav(page, lang)
         .getByRole('button', { name: new RegExp(`^${t(lang, 'shell.navAllWorks')}`) })
         .first()
@@ -228,7 +283,7 @@ for (const lang of LANGS) {
         .first()
         .click();
       await settle(page);
-      await sweep(page, { page: name, lang, out }, variants, found);
+      await sweep(page, { page: name, lang, out }, variants, found, V2_SIZES);
     }
     await verdict(found, `v2-editors-${lang}`, 'v2');
   });
