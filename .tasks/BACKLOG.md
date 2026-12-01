@@ -1,5 +1,11 @@
 # Backlog
 
+## QC-162: 小紅書預覽卡標題第三行被裁半
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+小紅書「刷到時」預覽卡的作品標題超過兩行時，第三行只露出一半（v1 與 v2 都看得到，見 `docs/evidence/qc161-m2/matrix/m2-1/1440-editor-dark.png`）。違反 DESIGN.md「自適應收合」：截斷要用省略號並能看到全文。若 QC-161 M3（適配模式）重做預覽卡時一併修掉，就把這張併入 QC-161 並關閉。
+
 ## QC-149: 素材搜尋設定補「圖中文字辨識」開關
 
 **Priority:** P4 | **Assignee:** qc-backend ＋ qc-frontend | **Tags:** M3, backend, frontend
