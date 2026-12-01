@@ -430,6 +430,13 @@ function registerIpc(): void {
     const win = BrowserWindow.fromWebContents(event.sender);
     return { fullscreen: win?.isFullScreen() ?? false };
   });
+  ipcMain.on(IPC.toggleFullScreen, (event) => {
+    if (!isTrustedSender(event)) return;
+    // e2e windows are never on screen (QC-064): full screen would put one there.
+    if (backgroundRun) return;
+    const win = BrowserWindow.fromWebContents(event.sender);
+    win?.setFullScreen(!win.isFullScreen());
+  });
   ipcMain.on(IPC.navState, (event, state: unknown) => {
     if (!isTrustedSender(event) || !isNavState(state)) return;
     const id = event.sender.id;

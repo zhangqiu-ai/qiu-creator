@@ -27,7 +27,34 @@ export interface EditorReport {
   save: SaveStatus;
   status: WorkStatus;
   readOnly: boolean;
+  /** QC-161 M3: the article editor's mode (視覺／源碼), for the status bar's switch. */
+  view?: 'visual' | 'source';
+  /** Characters selected in the text (shown while there is a selection). */
+  selected?: number;
+  /** When the work was last saved, as the status bar shows it (「已儲存 15:20」). */
+  savedAt?: string;
+  /** An AI rewrite could not be written and waits as a candidate (v1's 「未保留」 chip). */
+  unkept?: boolean;
 }
+
+/** What the status bar can ask of a work's editor (QC-161 M3); not state, never emitted. */
+export interface EditorCommands {
+  setView?: (view: 'visual' | 'source') => void;
+  retrySave?: () => void;
+  openConflict?: () => void;
+}
+
+const REPORT_KEYS: readonly (keyof EditorReport)[] = [
+  'words',
+  'revision',
+  'save',
+  'status',
+  'readOnly',
+  'view',
+  'selected',
+  'savedAt',
+  'unkept',
+];
 
 export interface PlatformReport {
   platform: Platform;
@@ -44,6 +71,8 @@ export class WorkFrameStore {
   private reports = new Map<string, EditorReport>();
   private platforms = new Map<string, readonly PlatformReport[]>();
   private asks = new Map<string, { platform: Platform; seq: number }>();
+  private commands = new Map<string, EditorCommands>();
+  private extracts = new Map<string, number>();
   private seq = 0;
   private readonly listeners = new Set<() => void>();
   private version = 0;
@@ -105,15 +134,7 @@ export class WorkFrameStore {
 
   setReport(workId: string, report: EditorReport): void {
     const old = this.reports.get(workId);
-    if (
-      old !== undefined &&
-      old.words === report.words &&
-      old.revision === report.revision &&
-      old.save === report.save &&
-      old.status === report.status &&
-      old.readOnly === report.readOnly
-    )
-      return;
+    if (old !== undefined && REPORT_KEYS.every((k) => old[k] === report[k])) return;
     this.reports.set(workId, report);
     this.emit();
   }
@@ -140,7 +161,36 @@ export class WorkFrameStore {
     return this.asks.get(workId) ?? null;
   }
 
+  /** The AI inspector's 提取發布資料: 適配's extract button runs once when it is there (QC-161 M3). */
+  askExtract(workId: string): void {
+    this.seq += 1;
+    this.extracts.set(workId, this.seq);
+    this.emit();
+  }
+
+  /** The pending ask's number, or 0. */
+  extractAsk(workId: string): number {
+    return this.extracts.get(workId) ?? 0;
+  }
+
+  /** Take the ask: true once for each, so a remounted button does not run it again. */
+  takeExtract(workId: string): boolean {
+    if (!this.extracts.has(workId)) return false;
+    this.extracts.delete(workId);
+    return true;
+  }
+
+  setCommands(workId: string, commands: EditorCommands): void {
+    this.commands.set(workId, commands);
+  }
+
+  commandsOf(workId: string): EditorCommands {
+    return this.commands.get(workId) ?? {};
+  }
+
   forget(workId: string): void {
+    this.commands.delete(workId);
+    this.extracts.delete(workId);
     this.reports.delete(workId);
     this.platforms.delete(workId);
     this.asks.delete(workId);

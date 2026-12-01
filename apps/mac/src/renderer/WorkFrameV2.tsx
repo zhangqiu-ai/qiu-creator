@@ -1,5 +1,11 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type { WorkType } from '@qiu-creator/contracts';
+import { Button } from '@ui-sdk/react/button';
+import {
+  SegmentedControl,
+  SegmentedControlIndicator,
+  SegmentedControlItem,
+} from '@ui-sdk/react/segmented-control';
 import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
 import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import type { SideTab } from './editor-side.js';
@@ -212,10 +218,51 @@ function saveKind(report: EditorReport): SaveStateKind {
   }
 }
 
+/** 視覺／源碼 and full screen, at the status bar's right (V-01): the article editor only. */
+function ViewControls({ workId, view }: { workId: string; view: 'visual' | 'source' }) {
+  const frame = useWorkFrame();
+  return (
+    <>
+      <SegmentedControl
+        className="ui-seg ui-seg--sm v2-status__view"
+        aria-label={t('editor.modeGroup')}
+        value={view}
+        onValueChange={(next) => {
+          if (next === 'visual' || next === 'source') frame.commandsOf(workId).setView?.(next);
+        }}
+      >
+        <SegmentedControlIndicator className="ui-seg__indicator" />
+        {(['visual', 'source'] as const).map((m) => (
+          <SegmentedControlItem
+            key={m}
+            value={m}
+            className="ui-seg__item"
+            aria-keyshortcuts="Meta+/"
+          >
+            {t(m === 'visual' ? 'editor.modeVisual' : 'workV2.modeSource')}
+          </SegmentedControlItem>
+        ))}
+      </SegmentedControl>
+      <Tip text={t('workV2.fullScreen')}>
+        <Button
+          className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon v2-status__full"
+          aria-label={t('workV2.fullScreen')}
+          onClick={() => {
+            window.creatorhub?.toggleFullScreen();
+          }}
+        >
+          <Icon name="maximize" size={14} />
+        </Button>
+      </Tip>
+    </>
+  );
+}
+
 export function StatusBar({ workId }: { workId: string }) {
   const frame = useWorkFrame();
   const mode = frame.mode(workId);
   const report = frame.report(workId);
+  const commands = frame.commandsOf(workId);
   const list = frame.platformsOf(workId);
   const { done } = summary(list);
   const platforms = list
@@ -240,7 +287,13 @@ export function StatusBar({ workId }: { workId: string }) {
             {report.words !== undefined && (
               <span className="num">{t('workV2.words', { count: report.words })}</span>
             )}
-            <SaveState state={saveKind(report)} />
+            <SaveState
+              state={saveKind(report)}
+              {...(report.savedAt === undefined ? {} : { at: report.savedAt })}
+              {...(commands.retrySave === undefined ? {} : { onRetry: commands.retrySave })}
+              {...(commands.openConflict === undefined ? {} : { onCompare: commands.openConflict })}
+            />
+            {report.unkept === true && <span className="v2-status__warn">{t('ai.unkept')}</span>}
           </>
         )}
         {mode === 'adapt' && <span className="v2-status__text">{platforms}</span>}
@@ -251,13 +304,24 @@ export function StatusBar({ workId }: { workId: string }) {
       <span className="v2-status__right">
         {mode === 'publish' ? (
           <span className="v2-status__text">{t('workV2.checklistNote')}</span>
+        ) : mode === 'create' ? (
+          report !== null && (
+            <>
+              {report.selected !== undefined && report.selected > 0 && (
+                <span className="v2-status__sel num">
+                  {t('workV2.selected', { count: report.selected })}
+                </span>
+              )}
+              {report.view !== undefined && <ViewControls workId={workId} view={report.view} />}
+            </>
+          )
         ) : (
           report !== null && (
             <>
               {report.revision !== undefined && (
                 <span className="num">{t('workV2.revision', { n: report.revision })}</span>
               )}
-              {mode === 'adapt' && <SaveState state={saveKind(report)} />}
+              <SaveState state={saveKind(report)} />
             </>
           )
         )}

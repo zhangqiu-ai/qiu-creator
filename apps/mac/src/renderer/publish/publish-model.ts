@@ -1,9 +1,8 @@
 import {
   adaptToPlatform,
-  charCount,
   cropAround,
-  PLATFORM_LIMITS,
-  platformFields,
+  overLimitFields,
+  platformCompletion,
   type ApplyFieldOutcome,
   type ApplySource,
   type CoverCrop,
@@ -43,39 +42,19 @@ export interface Completion {
   over: boolean;
 }
 
-function filled(field: PublishField, v: PublishValues): boolean {
-  switch (field) {
-    case 'title':
-      return v.title.trim() !== '';
-    case 'summary':
-      return (v.summary ?? '').trim() !== '';
-    case 'tags':
-      return v.tags.length > 0;
-    case 'cover':
-      return v.coverUrl !== null;
-  }
+/** The values the shared rules look at (QC-161 G6: one rule set, in contracts). */
+function completionInput(v: PublishValues) {
+  return { title: v.title, summary: v.summary, tags: v.tags, hasCover: v.coverUrl !== null };
 }
 
 /** Over-limit checks of the four cards (titles, 摘要, tags). */
 export function overOf(platform: Platform, v: PublishValues): Partial<Record<PublishField, true>> {
-  const l = PLATFORM_LIMITS[platform];
-  const out: Partial<Record<PublishField, true>> = {};
-  if (l.titleMaxChars !== null && charCount(v.title) > l.titleMaxChars) out.title = true;
-  if (l.summaryMaxChars !== null && charCount(v.summary ?? '') > l.summaryMaxChars)
-    out.summary = true;
-  if (l.tagsMax !== null && v.tags.length > l.tagsMax) out.tags = true;
-  return out;
+  return Object.fromEntries(overLimitFields(platform, completionInput(v)).map((f) => [f, true]));
 }
 
 export function completionOf(platform: Platform, v: PublishValues): Completion {
-  const fields = platformFields(platform);
-  const missing = fields.filter((f) => !filled(f, v));
-  return {
-    filled: fields.length - missing.length,
-    total: fields.length,
-    missing,
-    over: Object.keys(overOf(platform, v)).length > 0,
-  };
+  const c = platformCompletion(platform, completionInput(v));
+  return { filled: c.filled, total: c.total, missing: c.missing, over: c.over.length > 0 };
 }
 
 /** A field's value in a revision's overrides, comparable with `===` (JSON for lists and covers). */

@@ -18,6 +18,7 @@ import { useFirstItemFocus } from './ui-sdk-fixes.js';
 import { drawerGrid } from './drawer-grid.js';
 import { createParts } from '@ui-sdk/react/primitive';
 import { Icon, type IconName } from './Icon.js';
+import { isV2 } from './shell.js';
 
 /**
  * Pieces of 「v2 · 編輯器：插入素材」 (QC-039): the 插入 menu, the `/` menu,
@@ -327,7 +328,8 @@ export function AssetDrawer({
       <DrawerGridRoot
         className="drawer__grid"
         aria-label={t('editor.assets')}
-        columns={2}
+        // v2 (QC-161 M3, 檢查器 board): three across; the arrows follow the columns shown.
+        columns={isV2() ? 3 : 2}
         onActivate={(id) => {
           const a = items?.find((x) => x.id === id);
           if (a !== undefined && disabledReason === null) onInsert(a);

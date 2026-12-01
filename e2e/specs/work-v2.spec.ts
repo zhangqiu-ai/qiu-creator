@@ -76,7 +76,8 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await expect(bar(page).getByRole('button', { name: /^進入適配/ })).toBeVisible();
     await expect(status(page)).toContainText('字');
     await expect(status(page)).toContainText('已儲存');
-    await expect(status(page)).toContainText('原稿 r1');
+    // QC-161 M3: 視覺／源碼 is at the status bar's right; the version is in 屬性.
+    await expect(status(page).getByRole('radio', { name: '視覺' })).toBeChecked();
     await expect(nav(page).locator('.sb-proj__row--holds')).toHaveText(/阳台种菜/);
     await shot(page, 'create-1440');
   });
@@ -89,7 +90,9 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await shot(page, 'create-ai');
     await inspector(page, '屬性').click();
     const props = side.getByRole('complementary', { name: '屬性' });
-    await expect(props.getByRole('combobox')).toBeVisible();
+    await expect(props.getByRole('combobox', { name: '狀態' })).toContainText('創作中');
+    await expect(props).toContainText('r1');
+    await expect(props.getByRole('button', { name: '在「歷史」查看' })).toBeVisible();
     await expect(props.getByRole('group', { name: '標籤' })).toContainText('番茄');
     await expect(props).toContainText('阳台种菜');
     // The text column no longer carries the status, tags and project row.
@@ -123,8 +126,8 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     ).toBeVisible();
     await expect(status(page)).toContainText('小紅書');
     await expect(bar(page).getByRole('button', { name: /^查看發布預覽/ })).toBeVisible();
-    // The text column is narrower here: its format toolbar goes to two rows, never a scrollbar.
-    const toolbar = pane(page).locator('main .mdxeditor-toolbar');
+    // The text column is narrower here: the toolbar folds into 「更多」 (under 560), never a scrollbar.
+    const toolbar = pane(page).locator('main .v2-edtb');
     await expect
       .poll(() =>
         toolbar.evaluate((n) => {
@@ -133,7 +136,17 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
         }),
       )
       .toBeLessThanOrEqual(0);
-    await expect(pane(page).locator('main .qc-md-editor')).toHaveAttribute('data-toolbar-wrap', '');
+    // What does not fit is in 「更多」 (measured), never cut: 「更多」 is whole inside the row.
+    const format = toolbar.getByRole('toolbar', { name: '格式' });
+    const more = format.getByRole('button', { name: '更多', exact: true });
+    const row = await toolbar.boundingBox();
+    const moreBox = await more.boundingBox();
+    expect((moreBox?.x ?? 0) + (moreBox?.width ?? 0)).toBeLessThanOrEqual(
+      (row?.x ?? 0) + (row?.width ?? 0),
+    );
+    await more.click();
+    await expect(page.getByRole('menuitem', { name: '分隔線' })).toBeVisible();
+    await page.keyboard.press('Escape');
     await shot(page, 'adapt-1440');
     // An inspector is a drawer over 適配, as wide as the docked one.
     await inspector(page, '發布快覽').click();
@@ -186,6 +199,40 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await expect(status(page)).toContainText('個平台就緒');
     const stage = pane(page).locator('.v2-stage');
     await expect(stage.locator('.pv-follow')).toHaveCount(0);
+    // QC-162: 小紅書's card shows two lines of the long title and an ellipsis, no half of a third;
+    // the whole title is its tip.
+    await stage.getByRole('tab', { name: /小紅書/ }).click();
+    const cardTitle = stage.locator('.ph-mine .ph-fcard__t');
+    await expect(cardTitle).toHaveAttribute('title', LONG);
+    // Layout sizes, not screen boxes: the phone is drawn scaled.
+    const cut = await cardTitle.evaluate((n) => {
+      const button = n as unknown as {
+        clientHeight: number;
+        firstElementChild: { offsetHeight: number };
+      };
+      const style = (
+        globalThis as unknown as {
+          getComputedStyle: (e: unknown) => {
+            lineHeight: string;
+            paddingTop: string;
+            paddingBottom: string;
+          };
+        }
+      ).getComputedStyle(n);
+      const text = button.firstElementChild.offsetHeight;
+      return {
+        lines: text / parseFloat(style.lineHeight),
+        // The button holds the text and its padding, nothing more.
+        gap:
+          button.clientHeight -
+          parseFloat(style.paddingTop) -
+          parseFloat(style.paddingBottom) -
+          text,
+      };
+    });
+    expect(cut.lines).toBeGreaterThan(1.95);
+    expect(cut.lines).toBeLessThan(2.05);
+    expect(Math.abs(cut.gap)).toBeLessThanOrEqual(1);
     await stage.getByRole('tab', { name: '正文' }).click();
     const follow = stage.locator('.pv-follow');
     await expect(follow).toBeVisible();
@@ -222,7 +269,9 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await expect(modes(page).getByRole('radio', { name: '發布' })).toBeChecked();
     await page.keyboard.press('Meta+Shift+KeyP');
     await expect(modes(page).getByRole('radio', { name: '創作' })).toBeChecked();
-    await expect(pane(page).getByRole('button', { name: '連結（⌥⌘K）' })).toBeVisible();
+    await expect(
+      pane(page).getByRole('toolbar', { name: '格式' }).getByRole('button', { name: '連結' }),
+    ).toHaveAttribute('aria-keyshortcuts', 'Alt+Meta+K');
     // A selection made with the keys, as a person would.
     await pane(page).locator('.qc-md-editor__content p').first().click();
     await page.keyboard.press('Home');

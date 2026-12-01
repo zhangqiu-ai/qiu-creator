@@ -177,16 +177,17 @@ test('v2 外框：頂列分頁、側欄資訊架構、⌘K／⇧⌘K／⌘N、�
 
   await test.step('⇧⌘K 在選取時打開 Prompt 快選；⌘K 改成全域搜尋作品', async () => {
     await selectText(page, '四棵番茄');
-    const ai = page.getByRole('toolbar', { name: 'AI 工具' });
-    await expect(ai).toBeVisible();
-    await expect(ai.getByRole('button', { name: /^Prompt/ })).toHaveAttribute(
-      'aria-keyshortcuts',
-      'Meta+Shift+K',
-    );
+    await expect(page.getByRole('toolbar', { name: 'AI 工具' })).toBeVisible();
+    // QC-161 M3: Prompt is in 問 AI, and ⇧⌘K opens it there.
     await page.keyboard.press('Meta+Shift+k');
-    await expect(ai.getByRole('combobox', { name: '搜尋 prompt，或直接輸入指令' })).toBeFocused();
+    const ask = page.getByRole('dialog', { name: '問 AI' });
+    await expect(ask.getByRole('combobox', { name: '搜尋 prompt，或直接輸入指令' })).toBeFocused();
     await page.keyboard.press('Escape');
+    await expect(
+      page.getByRole('toolbar', { name: '問 AI' }).getByRole('button', { name: /^Prompt/ }),
+    ).toHaveAttribute('aria-keyshortcuts', 'Meta+Shift+K');
     await page.keyboard.press('Escape');
+    await expect(ask).toHaveCount(0);
     await page.keyboard.press('Meta+k');
     const search = page.getByRole('searchbox').first();
     await expect(page.getByRole('heading', { name: '全部作品', level: 1 })).toBeVisible();

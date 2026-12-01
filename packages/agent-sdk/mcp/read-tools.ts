@@ -201,6 +201,15 @@ export const READ_TOOLS: readonly McpToolDef[] = [
     },
   }),
   tool({
+    name: 'variant_checklist',
+    group: 'platforms',
+    access: 'read',
+    routes: ['GET /api/v1/works/:id/variants/:platform/checklist'],
+    description: `發布檢查 for one platform of a work, as the user sees it before delivering: one item per field (title, summary, cover, tags, body, images) and, for 公眾號 articles, whether a draft account is connected. level is ok, suggestion (a reference value or an optional field: the user may go on), unverified (a limit with no known source: never present it as the platform's rule) or blocking (a delivery refuses it; blocks lists which, e.g. wechat_draft for 傳到草稿箱). actions lists the platform's deliveries and what blocks each; empty means the platform only has a preview. Fix a blocking item with variant_update before the user delivers. ${USER_DATA_NOTE}`,
+    inputSchema: { id: id('work'), platform: PlatformSchema },
+    run: (client, args) => client.variants.checklist(args.id, args.platform),
+  }),
+  tool({
     name: 'variant_get',
     group: 'platforms',
     access: 'read',
@@ -210,7 +219,7 @@ export const READ_TOOLS: readonly McpToolDef[] = [
       'GET /api/v1/works/:id/variants/:platform/revisions',
       'GET /api/v1/works/:id/variants/:platform/revisions/:revision',
     ],
-    description: `How a work publishes on 小紅書 (xiaohongshu), 公眾號 (wechat_mp), 抖音 (douyin) and 視頻號 (wechat_channels). Title, cover, images and tags follow the work unless overridden (*_source: work or override); the body is always derived from the work (plain text, or Markdown for 公眾號) and is never truncated: warnings say where the platform would cut (body_too_long cut_at, source_offset). revision is the base_revision for variant_update (0 before the first override). For 公眾號, layout_theme_effective is the layout theme the article renders with (layout_theme is its own, or null when it follows the user's last pick; layout_theme_source says which). Without platform, all four. With platform and history=true, the override history; with revision, one past revision. ${USER_DATA_NOTE}`,
+    description: `How a work publishes on 小紅書 (xiaohongshu), 公眾號 (wechat_mp), 抖音 (douyin) and 視頻號 (wechat_channels). Title, cover, images and tags follow the work unless overridden (*_source: work or override); the body is always derived from the work (plain text, or Markdown for 公眾號) and is never truncated: warnings say where the platform would cut (body_too_long cut_at, source_offset). revision is the base_revision for variant_update (0 before the first override). completion is n/m 已填 (a title following the work and the work's cover count as filled; over lists fields over the reference limit). field_marks says who set each field: ai, user or agent. For 公眾號, layout_theme_effective is the layout theme the article renders with (layout_theme is its own, or null when it follows the user's last pick; layout_theme_source says which). Without platform, all four. With platform and history=true, the override history; with revision, one past revision. ${USER_DATA_NOTE}`,
     inputSchema: {
       id: id('work'),
       platform: PlatformSchema.optional(),

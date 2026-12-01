@@ -50,7 +50,7 @@ export const draft = defineMessages({
     bodyCompress: '超過上限的圖片會先在本機壓縮再上傳，原檔不動。',
     commentsOn: '開啟留言',
     fansOnly: '只有關注者可以留言',
-    originalNote: '微信接口不提供原創聲明，傳完到後台勾選（NOT_VERIFIED）。',
+    originalNote: '微信接口不提供原創聲明，傳完到後台勾選（尚未實測）。',
     sentBefore: '已傳過',
     sentBeforeNote: '最後一次：{when} 建立草稿（r{rev}）。現在是 r{now}。',
     updateTitle: '更新原草稿',
@@ -202,7 +202,7 @@ export const draft = defineMessages({
     testing: '測試中…',
     rowIp: 'IP 白名單',
     rowIpBody:
-      '微信看到的是 Cloudflare 的出口 IP。測試連線若回「IP 不在白名單」，這裡會列出要加的 IP 與後台位置（NOT_VERIFIED）',
+      '微信看到的是 Cloudflare 的出口 IP。測試連線若回「IP 不在白名單」，這裡會列出要加的 IP 與後台位置（尚未實測）',
     rowIpBlocked: '要加進後台「設置與開發 › 基本配置 › IP 白名單」：{ip}',
     multiNote:
       '第一版只建一個公眾號。之後每個公眾號共用同一個轉送服務、各自一組 secret；確認單最上方加「帳號」選單。',
@@ -229,7 +229,7 @@ export const draft = defineMessages({
     stepOf: '第 {n} 步，共 5 步',
     s1Title: '連接你的 Cloudflare 帳號',
     s1Body:
-      '轉送服務會部署在你自己的 Cloudflare 帳號（免費方案即可，NOT_VERIFIED）。App 只用這個連接來部署與更新轉送服務。',
+      '轉送服務會部署在你自己的 Cloudflare 帳號（免費方案即可，尚未實測）。App 只用這個連接來部署與更新轉送服務。',
     s1Token: '貼上 API Token',
     s1TokenHelp:
       '在 Cloudflare「我的設定檔 › API Token」用「編輯 Cloudflare Workers」範本建立；可隨時在 Cloudflare 撤銷。',
@@ -280,7 +280,7 @@ export const draft = defineMessages({
     finish: '完成',
     ipTitle: '微信說 {ip} 不在 IP 白名單',
     ipBody:
-      '這是 Cloudflare 的出口 IP。到公眾號後台「設置與開發 › 基本配置 › IP 白名單」加進去，再回來重試。Cloudflare 的出口 IP 可能不只一個、也可能變動（NOT_VERIFIED，部署後實測）。',
+      '這是 Cloudflare 的出口 IP。到公眾號後台「設置與開發 › 基本配置 › IP 白名單」加進去，再回來重試。Cloudflare 的出口 IP 可能不只一個、也可能變動（尚未實測）。',
     openWechatBackstage: '打開公眾號後台',
     redeployTitle: '重新部署轉送服務？',
     redeployBody: 'App 更新後，轉送服務落後一版。',
@@ -429,7 +429,7 @@ export const draft = defineMessages({
     bodyCompress: '超过上限的图片会先在本机压缩再上传，原档不动。',
     commentsOn: '打开留言',
     fansOnly: '只有关注者可以留言',
-    originalNote: '微信接口不提供原创声明，传完到后台勾选（NOT_VERIFIED）。',
+    originalNote: '微信接口不提供原创声明，传完到后台勾选（尚未实测）。',
     sentBefore: '已传过',
     sentBeforeNote: '最后一次：{when} 创建草稿（r{rev}）。现在是 r{now}。',
     updateTitle: '更新原草稿',
@@ -581,7 +581,7 @@ export const draft = defineMessages({
     testing: '测试中…',
     rowIp: 'IP 白名单',
     rowIpBody:
-      '微信看到的是 Cloudflare 的出口 IP。测试连接若回「IP 不在白名单」，这里会列出要加的 IP 与后台位置（NOT_VERIFIED）',
+      '微信看到的是 Cloudflare 的出口 IP。测试连接若回「IP 不在白名单」，这里会列出要加的 IP 与后台位置（尚未实测）',
     rowIpBlocked: '要加进后台「设置与开发 › 基本配置 › IP 白名单」：{ip}',
     multiNote:
       '第一版只建一个公众号。之后每个公众号共用同一个转送服务、各自一组 secret；确认单最上方加「账号」菜单。',
@@ -608,7 +608,7 @@ export const draft = defineMessages({
     stepOf: '第 {n} 步，共 5 步',
     s1Title: '连接你的 Cloudflare 账号',
     s1Body:
-      '转送服务会部署在你自己的 Cloudflare 账号（免费方案即可，NOT_VERIFIED）。App 只用这个连接来部署与更新转送服务。',
+      '转送服务会部署在你自己的 Cloudflare 账号（免费方案即可，尚未实测）。App 只用这个连接来部署与更新转送服务。',
     s1Token: '粘贴 API Token',
     s1TokenHelp:
       '在 Cloudflare「我的个人资料 › API Token」用「编辑 Cloudflare Workers」模板创建；可随时在 Cloudflare 撤销。',
@@ -659,7 +659,7 @@ export const draft = defineMessages({
     finish: '完成',
     ipTitle: '微信说 {ip} 不在 IP 白名单',
     ipBody:
-      '这是 Cloudflare 的出口 IP。到公众号后台「设置与开发 › 基本配置 › IP 白名单」加进去，再回来重试。Cloudflare 的出口 IP 可能不只一个、也可能变动（NOT_VERIFIED，部署后实测）。',
+      '这是 Cloudflare 的出口 IP。到公众号后台「设置与开发 › 基本配置 › IP 白名单」加进去，再回来重试。Cloudflare 的出口 IP 可能不只一个、也可能变动（尚未实测）。',
     openWechatBackstage: '打开公众号后台',
     redeployTitle: '重新部署转送服务？',
     redeployBody: 'App 更新后，转送服务落后一版。',
@@ -815,7 +815,7 @@ export const draft = defineMessages({
     commentsOn: 'Allow comments',
     fansOnly: 'Followers only',
     originalNote:
-      'WeChat’s interface has no originality claim: tick it in the editor afterwards (NOT_VERIFIED).',
+      'WeChat’s interface has no originality claim: tick it in the editor afterwards (not yet tested).',
     sentBefore: 'Sent before',
     sentBeforeNote: 'Last time: a draft made {when} (r{rev}). Now it is r{now}.',
     updateTitle: 'Update the draft',
@@ -977,7 +977,7 @@ export const draft = defineMessages({
     testing: 'Testing…',
     rowIp: 'IP whitelist',
     rowIpBody:
-      'WeChat sees Cloudflare’s outgoing IP. If a test says the IP is not on the whitelist, the IP to add and where appear here (NOT_VERIFIED)',
+      'WeChat sees Cloudflare’s outgoing IP. If a test says the IP is not on the whitelist, the IP to add and where appear here (not yet tested)',
     rowIpBlocked: 'Add to Settings & Development › Basic Configuration › IP whitelist: {ip}',
     multiNote:
       'For now there is one Official Account. Later each account shares the same relay with its own secrets, and the confirmation gets an Account menu.',
@@ -1004,7 +1004,7 @@ export const draft = defineMessages({
     stepOf: 'Step {n} of 5',
     s1Title: 'Connect your Cloudflare account',
     s1Body:
-      'The relay is deployed on your own Cloudflare account (the free plan should do, NOT_VERIFIED). The App uses this connection only to deploy and update the relay.',
+      'The relay is deployed on your own Cloudflare account (the free plan should do; not yet tested). The App uses this connection only to deploy and update the relay.',
     s1Token: 'Paste an API Token',
     s1TokenHelp:
       'Create one in Cloudflare under My Profile › API Tokens with the 「Edit Cloudflare Workers」 template; you can revoke it there at any time.',
@@ -1057,7 +1057,7 @@ export const draft = defineMessages({
     finish: 'Done',
     ipTitle: 'WeChat says {ip} is not on the IP whitelist',
     ipBody:
-      'This is Cloudflare’s outgoing IP. Add it in the back office under Settings & Development › Basic Configuration › IP whitelist, then try again. Cloudflare may use more than one outgoing IP, and it may change (NOT_VERIFIED; to be checked after deploying).',
+      'This is Cloudflare’s outgoing IP. Add it in the back office under Settings & Development › Basic Configuration › IP whitelist, then try again. Cloudflare may use more than one outgoing IP, and it may change (not yet tested).',
     openWechatBackstage: 'Open the Back Office',
     redeployTitle: 'Redeploy the relay?',
     redeployBody: 'The App was updated and the relay is one version behind.',

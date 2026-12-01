@@ -583,6 +583,14 @@ export function PreviewPanel({
     );
   });
   const ask = v2 ? frame.ask(work.id) : null;
+  const extractN = v2 ? frame.extractAsk(work.id) : 0;
+  const extractAsk = useMemo(
+    () => ({
+      n: extractN,
+      take: () => frame.takeExtract(work.id),
+    }),
+    [extractN, frame, work.id],
+  );
   const answered = useRef(0);
   useEffect(() => {
     if (ask === null || ask.seq === answered.current) return;
@@ -788,6 +796,7 @@ export function PreviewPanel({
                 model={aiModel}
                 bodyChars={charCount(source.text)}
                 disabled={offline || bodyEmpty}
+                {...(v2 ? { asked: extractAsk } : {})}
               />
             }
             publish={

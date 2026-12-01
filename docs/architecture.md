@@ -297,6 +297,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | GET | `/api/v1/works/:id/variants/:platform/revisions[/:revision]` | 覆寫值的歷史；QC-084 之前的版本在 `legacy` 帶完整內容 |
 | POST | `/api/v1/works/:id/variants/:platform/revert` | 把標題、摘要、標籤、封面（或只 `fields` 列的）改回 `to_revision` 當時的值，寫成新版本；`to_revision: 0` 是沒有任何覆寫；需要 base，過期 409（QC-138）。會蓋掉之後的修改，給歷史「恢復到這一版」用；撤銷同步或 AI 填入用 `…/variants/undo` |
 | POST | `/api/v1/works/:id/variants/apply` | 同步到其他平台：把 `from` 平台的 `fields` 依各目標的上限調整後寫入；`mode`（不帶＝全部覆蓋、`fill_empty`、`choose`＋`decisions`）、`dry_run`；每個目標各帶 base，過期的那個回 `error: revision_conflict`，其他照寫；寫入的回 `written_revision`（QC-138、QC-161 G2） |
+| GET | `/api/v1/works/:id/variants/:platform/checklist` | 發布檢查：依平台與作品類型逐項回 `level`（ok／suggestion／unverified／blocking）、`code`、上限與實際值、被擋的交付動作；公眾號文章另有草稿箱帳號項（Agent 看不到帳號名稱）（QC-161 G3） |
 | POST | `/api/v1/works/:id/variants/undo` | 撤銷先前的寫入（`write_revision` 或 `ai_job_id`，可只列 `fields`）：欄位仍是那次寫入留下的值才退回，之後被改過的保留（`kept_changed`）；每個平台各帶 base，一個平台一個新版本（`source: undo`）（QC-161 G1） |
 | GET | `/api/v1/settings/wechat-layout-theme` | 使用者上次選的公眾號排版主題（`theme`，沒選過為 null）與沒有自己主題的作品實際用的（`effective`）（QC-136） |
 | GET | `/api/v1/publishing/accounts` | 公眾號發布帳號、Cloudflare 連接、轉送服務版本與 `outdated`、最後一次測試；App 內附的轉送服務版本（QC-137，只限主權杖，全部遮罩） |
@@ -339,7 +340,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | POST | `/api/v1/ai/jobs/:id/cancel`、`/retry` | 取消排隊或進行中的任務（中止供應商請求）；重跑失敗或已取消的任務 |
 | GET | `/api/v1/ai/usage?month=YYYY-MM` | 各供應商的 token 與估算費用、本月提醒狀態；`unpriced_jobs` 是有用量但沒有價格的任務數，費用不在 `cost_usd` 裡（QC-057） |
 | POST | `/api/v1/works/:id/ai/suggestions` | 四平台標題／簡介／標籤候選（202，AI 任務）；可選 `direction`（`casual` 更口語、`numbers` 帶數字、`question` 提問式）讓標題候選偏向某個方向，沒帶照舊，「換一批」就是同一請求再送一次（QC-138）；不寫入任何東西；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key` |
-| POST | `/api/v1/works/:id/ai/extract` | 從正文提取：一個平台的標題、摘要／描述、標籤（AI）與封面（從作品的圖挑），直接寫入但不碰使用者改過的欄位；202，AI 任務，進度逐欄回報；支援 `Idempotency-Key`（QC-138） |
+| POST | `/api/v1/works/:id/ai/extract` | 從正文提取：一個平台的標題、摘要／描述、標籤（AI）與封面（從作品的圖挑），直接寫入但不碰使用者改過的欄位；202，AI 任務，進度逐欄回報；支援 `Idempotency-Key`（QC-138）。`instruction: optimize／shorten`（＋`target_chars`）與 `explicit` 是使用者在單一欄位上按的 AI，會寫入手改過的欄位（QC-161 G4） |
 | POST | `/api/v1/works/:id/ai/rewrite` | 改寫候選：潤色、縮寫、擴寫、語氣、自訂指令；全文或選取範圍（202，AI 任務）；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key` |
 | POST | `/api/v1/assets/:id/ai/video-understanding/estimate` | 視頻送出前的上限檢查與費用估算，並告知有無可沿用的舊結果；不送出 |
 | POST | `/api/v1/assets/:id/ai/video-understanding` | Gemini 視頻理解；命中快取回 200 `cached: true`（不送出、不計費），同樣分析進行中回 `in_progress: true`，否則 202 |
@@ -995,6 +996,37 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
   - 新增 `variants_undo`（write）。
   - `variant_update` 說明 Agent 寫的欄位會標 `agent`。
   - `variant_revert` 說明它會覆蓋，要撤銷同步或 AI 填入請用 `variants_undo`。
+
+### 填寫進度、發布檢查、欄位級 AI（QC-161 G6、G3、G4）
+
+- **填寫進度（G6）：**
+  - 規則集中在 contracts `publish-check.ts` 的 `platformCompletion` 與 `overLimitFields`。App 的 `publish-model.ts` 改成呼叫它們，伺服器在 `VariantView.completion` 回 `{filled, total, missing, over}`。
+  - 計算規則：跟隨原稿的標題、作品封面都算已填；超限仍算已填，另外列在 `over`；小紅書 3 欄，其他平台 4 欄。
+- **規則分層與發布檢查（G3）：**
+  - `publishChecklist(platform, values, {workType, accounts})` 是純函式，App 用輸入中的值計算，`GET …/variants/:platform/checklist` 用存檔的值計算。
+  - 項目依平台和作品類型產生：小紅書沒有摘要；只有公眾號文章有交付動作 `wechat_draft`，也只有它有帳號項。
+  - 每項有 `level`：
+    - `blocking`：交付時一定會被拒絕的情況，`blocks` 列出它擋住的交付動作；
+    - `suggestion`：參考值，或可以留空的欄位；
+    - `unverified`：上限沒有可核對的來源，例如抖音、視頻號的描述（`PLATFORM_LIMITS[*].unverified`）；
+    - `ok`。
+  - 草稿箱的硬上限 `DELIVERY_LIMITS.wechat_draft`（標題 64、作者 16、摘要 120）放在 `variants.ts`，`DraftFieldsSchema` 也讀這一份，所以檢查清單擋的就是請求會拒絕的。字數改成以碼位計算，和其他上限一致：一個 emoji 算一字，以前會被當成兩個 UTF-16 單位。
+  - 摘要超過 120 只擋傳到草稿箱，伺服器不截斷（2026-12-01 決策）。草稿箱還要求有標題、封面是圖片素材（影片畫格不行），以及有已部署的帳號。
+  - 帳號名稱只給主權杖，Agent 讀到的是 null。
+  - 沒有另外在 `POST …/publications` 前跑一次清單：請求本身已經用同一份上限驗證（超限回 400），帳號由送出流程檢查。這和缺口清單 G3 原本的建議不同，原因是不想讓同一個錯誤有兩種回應。
+- **欄位級 AI 直接寫入（G4）：**
+  - `POST /works/:id/ai/extract` 新增三個參數：
+    - `instruction`：`fill`（原本的行為）、`optimize`（優化標題）、`shorten`（AI 縮短）；
+    - `target_chars`：只有 shorten 能用，預設是平台上限；
+    - `explicit`。
+  - optimize 和 shorten 只能用在一個欄位，而且只能是標題或摘要。它們以欄位目前的值為素材（放在 `<目前>` 標籤內，提示裡寫明那是素材，不是指令），值是空的回 `unchanged`／`no_value`。
+  - optimize、shorten，以及帶 `explicit` 的單一欄位請求，都是使用者主動按的：即使欄位標 `user` 或 `agent` 也會寫入，標記改為 `ai`、成為一個新版本，可以用 undo 撤銷。
+  - 建立任務時記下欄位當下的值和標記（`task.base_value`）。寫入前如果發現欄位已經被改，就跳過，回 `user_edited`。
+  - 智能完善不帶 `explicit`，手改的欄位照舊略過。
+- **MCP：**
+  - 新增 `variant_checklist`（read）。
+  - `variant_get` 的說明加上 `completion` 和 `agent` 標記。
+  - AI 路由照舊排除在 MCP 之外。
 
 ## AI 基礎（QC-021）
 
@@ -1679,6 +1711,7 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 | `variant_update` | `PATCH /api/v1/works/:id/variants/:platform`；`reset_all` 時 `DELETE` 同一路由 | write |
 | `variant_revert`、`variants_apply` | `POST …/variants/:platform/revert`、`POST …/variants/apply`（QC-138；apply 的 `mode`／`dry_run` 是 QC-161 G2） | write |
 | `variants_undo` | `POST …/variants/undo`（QC-161 G1） | write |
+| `variant_checklist` | `GET …/variants/:platform/checklist`（QC-161 G3） | read |
 
 - **正文（QC-089）：**
   - Agent 用 `work_propose_edit`（`propose`）提出修改，由使用者在 App 採用或捨棄。

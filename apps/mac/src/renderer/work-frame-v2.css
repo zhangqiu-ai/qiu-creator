@@ -265,15 +265,7 @@
 
 /* 屬性: status, tags and projects one above the other. */
 :root[data-shell='v2'] .v2-props {
-  padding: 12px 16px;
   overflow-y: auto;
-}
-:root[data-shell='v2'] .v2-props .editor__meta {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 14px;
-  padding: 0;
-  border: 0;
 }
 
 /* 發布快覽 and 發布's checklist. */

@@ -1,3 +1,35 @@
+## QC-162: 小紅書預覽卡標題第三行被裁半
+
+**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** M3, frontend
+
+完成摘要：併入 QC-161 M3 修掉。標題改成兩行加省略號，滑鼠移上去顯示完整標題，附前後對照截圖（docs/evidence/qc161-m3/shots/m3-qc162-before-after.png）。
+
+**Completed:** 2026-12-01
+
+## QC-166: publish-data.test.ts 偶發失敗
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, test
+
+完成摘要：根因在產品程式。`JobWatch.check()` 在查詢進行中又被呼叫時，直接回傳那次舊查詢，任務完成的通知因此被吃掉，畫面要等下一次輪詢（3 秒）才更新；所有 AI 功能都共用這段程式。改成查詢途中被呼叫的話，結束後再補查一次。修正前 5 次都失敗，修正後原測試連跑 30 次、8 行程並行 24 次都通過。新增 6 個固定順序的單元測試。單元 1810/0；e2e 一般 142/0/16、動效 143/0/15。
+
+**Completed:** 2026-12-01
+
+## QC-163: 介面文案殘留「NOT_VERIFIED」字樣
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：三種語言共 6 則文案的「NOT_VERIFIED」改成「尚未實測／尚未实测／not yet tested」，發布資料摘要的說明改成「以公眾號實際為準」。新增 i18n 測試：目錄裡只要出現開發標記或內部任務編號就失敗。單元 1805/0；e2e 一般 142/0/16、動效 143/0/15。
+
+**Completed:** 2026-12-01
+
+## QC-164: 重新載入後只恢復部分作品分頁
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：v1、v2 都能重現（快速開三篇後馬上重新載入，一個分頁都沒恢復）。根因是所有分頁變化共用一個 300 毫秒的延遲存檔，重新載入或結束 App 時直接丟掉。改成開啟、關閉、切換、排序都立刻寫檔，標題與編輯模式照舊延遲，資料格式不變。新增單元測試和 tab-restore e2e。單元 1792/0；e2e 一般 142/0/16，動效也是 0 failed。
+
+**Completed:** 2026-12-01
+
 ## QC-165: 編輯器同一分頁出現兩個內容區
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend

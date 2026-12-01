@@ -617,6 +617,13 @@ describe('MCP scenario: edits, conflicts and history', () => {
       },
     );
     expect(undone.items[0]?.fields).toEqual([{ field: 'tags', result: 'reverted' }]);
+    const check = await ok<{ items: { id: string; level: string }[]; actions: unknown[] }>(
+      c,
+      'variant_checklist',
+      { id: work.id, platform: 'wechat_mp' },
+    );
+    expect(check.actions).toEqual([{ action: 'wechat_draft', blocked_by: ['cover', 'account'] }]);
+    expect(check.items.find((i) => i.id === 'title')?.level).toBe('ok');
     expect(await owner.variants.get(work.id, 'douyin')).toMatchObject({
       title: '抖音自己的',
       tags_source: 'work',

@@ -1063,11 +1063,17 @@ export function ExtractTools({
   model,
   bodyChars,
   disabled,
+  asked,
 }: {
   extract: ExtractSession;
   platform: Platform;
   model: AiModelChoice | null;
   bodyChars: number;
+  /**
+   * v2 (QC-161 M3): the AI inspector asked for an extract. `n` changes with
+   * each ask and `take` is true once for it; then this button runs as if pressed.
+   */
+  asked?: { n: number; take: () => boolean };
   /** Why the button is off (offline, no AI, empty body), or null. */
   disabled: boolean;
 }) {
@@ -1091,6 +1097,12 @@ export function ExtractTools({
   const go = () => {
     void extract.start(platform, model);
   };
+  const askN = asked?.n ?? 0;
+  const take = asked?.take;
+  useEffect(() => {
+    if (askN === 0 || take === undefined || !take()) return;
+    button.current?.click();
+  }, [askN, take]);
   if (running)
     return (
       <button
