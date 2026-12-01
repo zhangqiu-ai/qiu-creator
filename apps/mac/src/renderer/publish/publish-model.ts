@@ -115,8 +115,11 @@ export function aiWriteOf(
   return null;
 }
 
-/** Who set a field, as the card says it: AI (undoable), the user, or nobody (follows／empty). */
-export function markOf(marks: VariantFieldMarks, field: PublishField): 'ai' | 'user' | null {
+/** Who set a field, as the card says it: AI (undoable), the user, an agent, or nobody (follows／empty). */
+export function markOf(
+  marks: VariantFieldMarks,
+  field: PublishField,
+): 'ai' | 'user' | 'agent' | null {
   return marks[field] ?? null;
 }
 
@@ -168,7 +171,8 @@ export function applyRows(
       value,
       outcome,
       checked: outcome.result !== 'skipped',
-      replacesUser: marks[field] === 'user' && outcome.result !== 'skipped',
+      replacesUser:
+        (marks[field] === 'user' || marks[field] === 'agent') && outcome.result !== 'skipped',
       edge,
     };
   });
