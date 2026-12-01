@@ -1,5 +1,10 @@
 # Work Log
 
+## 2026-12-01 · 合併 QC-161 後端第一批（G5、G1、G2）
+
+- 欄位標記多一種 agent，revision 記錄寫入者（actor）與來源（sync／undo）；新增 POST …/variants/undo，整批撤銷只退回之後沒被改過的欄位；apply 新增 mode（fill_empty／choose）、逐格 decisions、dry_run，沒帶 mode 時照舊覆蓋。migration 0031 只加欄位，可回滾。MCP 同步並通過覆蓋測試。單元 1785/0；e2e 一般 137/0/16、動效 138/0/15。
+- 前端待辦（M4）：PublishData 的受保護標記要包含 agent。這次發版固定用 8b95bfe，不含 0031。
+
 ## 2026-12-01 · 合併無限重繪修正，準備發版
 
 - 合併 fix/qc161-v2-render-loop（1ceb611）：CoverCard 的 useImageSize 在圖片沒變時回傳同一個物件。v1 正式版從 QC-138 起受影響。e2e fixture 加上「Maximum update depth」偵測和 React commit 計數（1 秒內超過 600 次就判定迴圈），新增 shell-v2-from-v1.spec，修正前失敗、修正後通過。v1 全套一般 138/0/16、動效 139/0/15；單元 1774/0；開發建置的 v2 矩陣 0 警告；迴圈期間沒有寫入。
