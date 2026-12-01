@@ -27,6 +27,7 @@ export const workV2 = defineMessages({
     revision: '原稿 r{n}',
     ready: '{done}／{total} 個平台就緒',
     statusBar: '狀態列',
+    summaryWechatNote: '留空時，公眾號通常會自動擷取正文開頭（以公眾號實際為準）。',
   },
   'zh-Hans': {
     modeBar: '作品栏',
@@ -50,6 +51,7 @@ export const workV2 = defineMessages({
     revision: '原稿 r{n}',
     ready: '{done}／{total} 个平台就绪',
     statusBar: '状态栏',
+    summaryWechatNote: '留空时，公众号通常会自动截取正文开头（以公众号实际为准）。',
   },
   en: {
     modeBar: 'Post bar',
@@ -73,5 +75,7 @@ export const workV2 = defineMessages({
     revision: 'Draft r{n}',
     ready: '{done} of {total} platforms ready',
     statusBar: 'Status bar',
+    summaryWechatNote:
+      'Left empty, WeChat OA usually takes the start of the text (it has the final say).',
   },
 });

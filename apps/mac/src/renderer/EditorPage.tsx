@@ -1265,6 +1265,7 @@ function SessionEditor({
               key={`${work.id}:${editorKey}:${state.epoch}`}
               // v2 (QC-161 M2-4): ⌘K is global search, so the link dialog moves to ⌥⌘K.
               linkShortcut={isV2() ? 'alt-mod-k' : undefined}
+              fitToolbar={isV2()}
               ref={editor}
               // A remount after an outside write (QC-123: AI rewrites land at once) keeps
               // the mode the user is in; visual stays the default otherwise.

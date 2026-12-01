@@ -155,6 +155,9 @@ export function EditorTabs(props: EditorTabsProps) {
     if (el === null) return;
     const observer = new ResizeObserver(() => {
       side.measure(el.clientWidth);
+      // v2 (QC-161 M2-4): 適配 and 發布 go to one column under 860. A container query
+      // cannot restyle the grid that is its own container, so the width is marked here.
+      if (isV2()) el.toggleAttribute('data-narrow', el.clientWidth > 0 && el.clientWidth < 860);
     });
     observer.observe(el);
     return () => {

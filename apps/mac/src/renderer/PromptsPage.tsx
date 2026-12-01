@@ -66,6 +66,8 @@ import {
   type PromptDraft,
 } from './prompts-page.js';
 import './prompts.css';
+import { isV2 } from './shell.js';
+import { useFitRow } from './ui/fit-row.js';
 
 /**
  * Prompt 庫 (QC-075, approved prototype PT-20261122-003): the prompts the
@@ -144,6 +146,7 @@ export function PromptsPage({
   const [caret, setCaret] = useState<number | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLTextAreaElement>(null);
+  const sceneRow = useFitRow(isV2());
   const started = useRef(false);
 
   const base = useMemo(
@@ -639,6 +642,28 @@ export function PromptsPage({
 
   const chip = saveChip();
 
+  const variableChip = (chipDef: (typeof VARIABLE_CHIPS)[number]) => (
+    <button
+      key={chipDef.token}
+      type="button"
+      className="pl__var"
+      disabled={!editing || locked}
+      title={t(VARIABLE_HINT[chipDef.variable])}
+      aria-label={t('prompts.insertVariable', { name: chipDef.token })}
+      onClick={() => {
+        const field = contentRef.current;
+        const at = field?.selectionStart ?? draft.content.length;
+        const to = field?.selectionEnd ?? at;
+        const next = insertVariable(draft.content, at, to, chipDef.token);
+        edit({ content: next.content });
+        // The caret is put back in the same commit as the text, so
+        // typing straight after a chip lands after it.
+        setCaret(next.caret);
+      }}
+    >
+      {chipDef.token}
+    </button>
+  );
   return (
     <main className="page page--prompts" aria-label={t('prompts.title')}>
       <header className="page__header">
@@ -776,28 +801,13 @@ export function PromptsPage({
                     />
                   )}
                   <span className="pl__vars">
-                    {VARIABLE_CHIPS.map((chipDef) => (
-                      <button
-                        key={chipDef.token}
-                        type="button"
-                        className="pl__var"
-                        disabled={!editing || locked}
-                        title={t(VARIABLE_HINT[chipDef.variable])}
-                        aria-label={t('prompts.insertVariable', { name: chipDef.token })}
-                        onClick={() => {
-                          const field = contentRef.current;
-                          const at = field?.selectionStart ?? draft.content.length;
-                          const to = field?.selectionEnd ?? at;
-                          const next = insertVariable(draft.content, at, to, chipDef.token);
-                          edit({ content: next.content });
-                          // The caret is put back in the same commit as the text, so
-                          // typing straight after a chip lands after it.
-                          setCaret(next.caret);
-                        }}
-                      >
-                        {chipDef.token}
-                      </button>
-                    ))}
+                    {(isV2() ? VARIABLE_CHIPS.slice(0, -2) : VARIABLE_CHIPS).map(variableChip)}
+                    {isV2() && (
+                      // v2 (QC-161 M2-4): the last two wrap as a pair, never one alone on a line.
+                      <span className="tags__tail">
+                        {VARIABLE_CHIPS.slice(-2).map(variableChip)}
+                      </span>
+                    )}
                   </span>
                 </div>
                 <div className="pl__box">
@@ -875,7 +885,7 @@ export function PromptsPage({
 
               <div className="pl__field">
                 <span className="pl__label">{t('prompts.scene')}</span>
-                <div className="seg" role="group" aria-label={t('prompts.scene')}>
+                <div ref={sceneRow} className="seg" role="group" aria-label={t('prompts.scene')}>
                   {SCENES.map((scene) => (
                     <button
                       key={scene}

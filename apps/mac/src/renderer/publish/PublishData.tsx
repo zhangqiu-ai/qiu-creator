@@ -815,7 +815,12 @@ function SummaryCard(
         }}
       />
       <Meter count={charCount(text)} limit={limit} reference={platform === 'wechat_mp'} />
-      {platform === 'wechat_mp' && <p className="pd-hint">{t('publish.summaryWechatNote')}</p>}
+      {platform === 'wechat_mp' && (
+        // v2 (QC-161 M2-4): the v1 wording carries an internal NOT_VERIFIED marker.
+        <p className="pd-hint">
+          {t(isV2() ? 'workV2.summaryWechatNote' : 'publish.summaryWechatNote')}
+        </p>
+      )}
       {props.loading && <div className="pd-suggest pd-suggest--sk" aria-hidden="true" />}
       {!props.loading && suggestion !== null && suggestion !== text && (
         <div className="pd-suggest" role="group" aria-label={t('publish.aiSuggestion')}>

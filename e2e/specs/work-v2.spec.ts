@@ -121,7 +121,51 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     ).toBeVisible();
     await expect(status(page)).toContainText('小紅書');
     await expect(bar(page).getByRole('button', { name: /^查看發布預覽/ })).toBeVisible();
+    // The text column is narrower here: its format toolbar goes to two rows, never a scrollbar.
+    const toolbar = pane(page).locator('main .mdxeditor-toolbar');
+    await expect
+      .poll(() =>
+        toolbar.evaluate((n) => {
+          const el = n as unknown as { scrollWidth: number; clientWidth: number };
+          return el.scrollWidth - el.clientWidth;
+        }),
+      )
+      .toBeLessThanOrEqual(0);
+    await expect(pane(page).locator('main .qc-md-editor')).toHaveAttribute('data-toolbar-wrap', '');
     await shot(page, 'adapt-1440');
+    // An inspector is a drawer over 適配, as wide as the docked one.
+    await inspector(page, '發布快覽').click();
+    const drawer = pane(page).locator('section.side--drawer .side__panel');
+    await expect(drawer).toBeVisible();
+    expect(Math.round((await drawer.boundingBox())?.width ?? 0)).toBe(380);
+    await shot(page, 'adapt-drawer');
+    await inspector(page, '發布快覽').click();
+    await expect(drawer).toBeHidden();
+  });
+
+  await test.step('窄視窗：適配與發布改成單欄，不留一片空白', async () => {
+    const stage = pane(page).locator('.v2-stage');
+    const area = page.locator('.tabs-area');
+    for (const [w, h] of [
+      [1024, 768],
+      [760, 640],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await expect(area).toHaveAttribute('data-narrow', '');
+      await expect(pane(page).locator('main')).toBeHidden();
+      // The one column is the stage, across the work area.
+      await expect
+        .poll(async () => {
+          const a = await area.boundingBox();
+          const s = await stage.boundingBox();
+          return Math.round((a?.width ?? 0) - (s?.width ?? 0));
+        })
+        .toBeLessThanOrEqual(1);
+    }
+    await shot(page, 'adapt-760');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(area).not.toHaveAttribute('data-narrow', '');
+    await expect(pane(page).locator('main')).toBeVisible();
   });
 
   await test.step('發布：預覽加發布檢查；跟隨只在正文，並且管高亮（M0）', async () => {
