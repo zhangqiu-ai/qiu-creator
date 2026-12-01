@@ -1,3 +1,11 @@
+## QC-162: 小紅書預覽卡標題第三行被裁半
+
+**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** M3, frontend
+
+完成摘要：併入 QC-161 M3 修掉。標題改成兩行加省略號，滑鼠移上去顯示完整標題，附前後對照截圖（docs/evidence/qc161-m3/shots/m3-qc162-before-after.png）。
+
+**Completed:** 2026-12-01
+
 ## QC-166: publish-data.test.ts 偶發失敗
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, test
