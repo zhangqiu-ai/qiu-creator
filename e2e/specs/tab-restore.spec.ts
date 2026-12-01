@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-164: after a reload or a quit only some of the open tabs came back. Every
@@ -50,8 +51,7 @@ for (const shell of ['v1', 'v2'] as const) {
     await page.emulateMedia({ colorScheme: 'light' });
     await expect(nav(page)).toBeVisible();
     if (shell === 'v2') {
-      await page.evaluate("window.creatorhub.setShell('v2')").catch(() => undefined);
-      await expect(page.locator('html')).toHaveAttribute('data-shell', 'v2', { timeout: 15_000 });
+      await switchToV2(page);
       await expect(nav(page)).toBeVisible();
     }
     await page.reload();
