@@ -140,7 +140,7 @@ export function RewriteTabV2({
             <div className="ai2__card-head">
               <span className="ai2__card-title">
                 <Icon name="spark" size={13} />
-                {t('workV2.aiWritten', { label: s.done.label })}
+                {s.done.label}
                 {doneN !== undefined && <span className="num"> · r{String(doneN)}</span>}
               </span>
               <button

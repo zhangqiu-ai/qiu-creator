@@ -470,6 +470,8 @@
 }
 :root[data-shell='v2'] .ai2__card-meta {
   display: inline-flex;
+  flex-wrap: wrap;
+  white-space: nowrap;
   align-items: center;
   gap: 6px;
   font-size: 12px;
@@ -820,5 +822,11 @@
   padding: 10px 16px;
   border-top: 1px solid var(--ui-border-subtle);
   color: var(--ui-text-muted);
+  background: var(--ui-bg-surface);
+}
+
+/* Every inspector sits on the surface colour, as the board draws them. */
+:root[data-shell='v2'] .side .side__panel,
+:root[data-shell='v2'] .side .side__pane > .panel {
   background: var(--ui-bg-surface);
 }

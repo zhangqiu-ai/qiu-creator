@@ -2,6 +2,8 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Page } from '@playwright/test';
+import { createClient } from '../../packages/api-client/src/index.js';
+import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
 
@@ -31,8 +33,10 @@ const nav = (page: Page) => page.getByRole('navigation', { name: '主導航' });
 
 test('M3 text and inspector shots', async ({ desktop }) => {
   test.setTimeout(300_000);
-  const { page, backend } = desktop;
+  const { page, backend, upstream } = desktop;
   const c = backend.client;
+  await c.ai.setKey('anthropic', 'fake-anthropic-key');
+  await c.ai.consent('anthropic', backend.ai.providerStatus('anthropic').notice.version);
   const ids: string[] = [];
   for (const [name, color] of PROJECTS) ids.push((await c.projects.create({ name, color })).id);
   const picture = (
@@ -114,6 +118,23 @@ test('M3 text and inspector shots', async ({ desktop }) => {
     await shot(`toolbar-${name}`, { x: box.x, y: box.y, width: box.width, height: box.height });
   };
   await strip('1440');
+  // With 屬性 open the row is narrower: about 690 at 1280 (<700), 510 at 1100 (<560), and 適配's column below.
+  await inspect('props');
+  for (const [w, h] of [
+    [1280, 820],
+    [1100, 800],
+  ] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await strip(`${String(w)}-inspector`);
+  }
+  await inspect(null);
+  // 適配's original column is 45 % of the work: about 400 at 1100 (<440; under 860 of work it is one column).
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.keyboard.press('Alt+Meta+Digit2');
+  await expect(pane()).toHaveAttribute('data-mode', 'adapt');
+  await strip('1100-adapt');
+  await page.keyboard.press('Alt+Meta+Digit1');
+  await expect(pane()).toHaveAttribute('data-mode', 'create');
   for (const [w, h] of [
     [1024, 768],
     [900, 700],
@@ -153,8 +174,94 @@ test('M3 text and inspector shots', async ({ desktop }) => {
     .getByRole('tab', { name: new RegExp(TABS[0] ?? '') })
     .first()
     .click();
+  // V-02: a paragraph rewritten by 問AI › 潤色, the AI inspector open on what it wrote, the paragraph selected again.
+  const selectText = async (text: string) => {
+    await page.evaluate(`(() => {
+      const root = document.querySelector('.tab-pane:not([hidden]) .qc-md-editor__content');
+      root.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      root.focus();
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = walker.nextNode())) {
+        const i = n.textContent.indexOf(${JSON.stringify(text)});
+        if (i < 0) continue;
+        const r = document.createRange();
+        r.setStart(n, i);
+        r.setEnd(n, i + ${String(text.length)});
+        getSelection().removeAllRanges();
+        getSelection().addRange(r);
+        window.dispatchEvent(new MouseEvent('mouseup'));
+        return;
+      }
+    })()`);
+  };
+  const askAi = () =>
+    page.getByRole('toolbar', { name: 'AI 工具' }).getByRole('button', { name: '問 AI' });
+  await selectText('这篇把选种、育苗、搭架和授粉的过程整理出来');
+  await askAi().click();
+  upstream.script(
+    'anthropic',
+    ok(
+      'anthropic',
+      '我把从选种到授粉的每一步都记下来了，每一步我都踩过坑。先说结论：光照比肥料重要，搭架要趁早。',
+    ),
+  );
+  await page.getByRole('toolbar', { name: '問 AI' }).getByRole('button', { name: '潤色' }).click();
+  await expect(pane().locator('.qc-md-editor__content')).toContainText('每一步都记下来了');
+  await inspect('ai');
+  await expect(pane().getByRole('status', { name: '已寫入正文' }).last()).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(OUT, 'm3-v02-1440-written.png') });
+  await shot('inspector-ai', { x: 1440 - 400, y: 44, width: 400, height: 856 });
+  // The written diff in the text closes as v1's does (a click in the text, esc); then a new selection.
+  await pane()
+    .locator('.qc-md-editor__content')
+    .click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('Escape');
+  await selectText('今年春天，我在六平米的阳台上种了四棵番茄');
+  await expect(askAi()).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(OUT, 'm3-v02-1440-bar.png') });
+  await askAi().click();
+  await expect(page.getByRole('toolbar', { name: '問 AI' })).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(OUT, 'm3-v02-1440.png') });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  for (const which of ['history', 'assets'] as const) {
+    await inspect(which);
+    await shot(`inspector-${which}`, { x: 1440 - 400, y: 44, width: 400, height: 856 });
+  }
+  // 提案 (only while an agent's proposal waits).
+  const agent = backend.tokens.create({ name: '寫作助手', scopes: ['read', 'propose'] });
+  const cc = createClient({ baseUrl: backend.baseUrl, token: agent.secret });
+  const first = (await c.works.list({ limit: 10 })).items.find((w) => w.title === TABS[0]);
+  if (first !== undefined) {
+    const full = await c.works.get(first.id);
+    await cc.proposals.create(
+      first.id,
+      {
+        base_revision: full.current_revision_id,
+        markdown: full.markdown.replace('第七天出芽', '第七天出芽，补上播种日期'),
+        note: '建議改寫第 3 段，補上播種日期。',
+      },
+      { idempotencyKey: 'm3-shot-proposal' },
+    );
+    await expect(pane().locator('[data-inspector="proposals"]')).toBeVisible({ timeout: 15_000 });
+    await inspect('proposals');
+    await shot('inspector-proposals', { x: 1440 - 400, y: 44, width: 400, height: 856 });
+  }
+  await inspect(null);
   // Dark.
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('v01-1440-dark');
+  await inspect('ai');
+  await selectText('今年春天，我在六平米的阳台上种了四棵番茄');
+  await askAi().click();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: path.join(OUT, 'm3-v02-1440-dark.png') });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await inspect(null);
   await page.emulateMedia({ colorScheme: 'light' });
 });

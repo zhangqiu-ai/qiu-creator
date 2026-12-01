@@ -202,7 +202,11 @@ export function EditorToolbarV2({
           >
             <Icon name="heading" size={16} />
             <span className="v2-edtb__block-name">
-              {state.block === null ? t('ui.tbParagraph') : <SelectValue />}
+              {state.block === null || state.block === 'paragraph' ? (
+                t('ui.tbParagraph')
+              ) : (
+                <SelectValue />
+              )}
             </span>
             <Icon name="chevronDown" size={14} />
           </ToolbarButton>
