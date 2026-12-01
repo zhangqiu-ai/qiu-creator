@@ -633,3 +633,57 @@ qc-backend 提出：0029 的 trigger 呼叫 `search_fold`／`search_pinyin`，9d
 - 下載同意框的內容；語意模型實際下載、語意搜尋與找相似。
 - QC-151 全文指令、QC-154 選單方向鍵在正式版與真實資料上的行為。
 - 動效模式 e2e；回滾實際執行；自動回滾在實機上的行為（只有安裝程式單元測試）。
+
+## 升級到 8b95bfe（2026-12-01，CoverCard 無限重繪修正、QC-155）：升級成功
+
+### 範圍
+
+- 使用者同意「修好合併後就發版」（決策記錄 2026-12-01）。固定用 `8b95bfe`，不含之後的 main（migration 0031 不在內）。
+- 出貨內容相對 f3efcd2：CoverCard 重繪修正、固定關閉的 v2 開發用介面、QC-155 測試整理；服務原始碼沒有變，沒有新遷移。
+
+### 建置與檢查
+
+- 安裝版 commit `8b95bfe6b03da43f5cf11391be2d8840d711f46a`（無 `-dirty`），built_at `2026-12-01T15:18:06.599Z`，**最高 migration id `0030`**；ad-hoc 簽名、未公證，`codesign --verify --deep --strict` 通過。
+- 沒有執行打包出的 `server.mjs`（升級由 launchd 啟動除外）。
+- `pnpm typecheck`、`pnpm lint`、`pnpm format:check` 通過；`pnpm test`（一次一個套件）**1774 passed／0 failed／1774 total**，結束時 1 分鐘負載 14。
+- 打包版整套 e2e（一般模式，臨時資料，等 qc-bugfix 釋放測試鎖後執行，08:07–08:19）：**131 passed／7 failed／16 skipped／154 total**。
+  - 7 個失敗都需要把外框切到 v2：`shell-switch`、`shell-v2-from-v1`、`shell-v2-sidebar-width`（2 個）、`shell-v2`、`ui-components` 的 v2 項、`work-v2`。打包版固定 v1、沒有開關，所以找不到開關或 `data-shell` 一直是空的。這是這些測試沒有在打包版略過，不是出貨行為錯誤。
+  - `shell-v2-from-v1` 的第一步（v1、發布資料有封面裁切框、含 React commit 次數偵測）通過，失敗在下一步切 v2；記錄中沒有 `Maximum update depth`。
+  - 開發版建置上的這些測試我沒有重跑。`apps`、`packages`、`services`、`e2e` 與修正 commit `1ceb611` 沒有差異；該 commit 的記錄（`qc161-m2/render-loop.md`）是 v1 全套一般 138／0／16、動效 139／0／15。
+  - 動效模式本次沒有跑。
+
+### 備份與升級
+
+- 完整副本：`~/CreatorHub-backups/20261201T162104Z-pre-8b95bfe`（250 MB，`diff -rq` 無差異，`integrity_check` ok，schema 0030）。
+- installer 備份：`20261201T162118950Z-manual`（ok）。
+- `upgrade --yes`（08:21:18–08:21:25）exit 0，先寫 plist 再換版，沒有觸發自動回滾。升級前正式版 App 沒有在執行。
+
+### 升級後
+
+- `/health` commit 8b95bfe；launchd running（pid 61897，runs 1）；plist 有 `CREATORHUB_LAUNCHED_BY=launchd`。
+- 安裝的服務與建置產物相同，App 的 `app.asar` 相同、簽名驗證通過。`server.prev`（f3efcd2）與 `app.prev` 在。
+- schema 0030（30 筆，`applied_at` 沒有改變），`integrity_check` ok。
+- 資料快照（各表筆數與雜湊、`library/` 303 個檔案）：升級前、升級後、App 抽查後相同；只有 `change_log` 因安裝器備份多 1 筆。
+- 日誌只有 level-30，err.log 0 位元組；唯一的 4xx 是假權杖 CLI 檢查的 `GET /api/v1/session` 401。
+- CLI `--help`、`mcp`（假權杖）exit 0；既有 `creatorhub` MCP 連線（Agent 權杖，沒讀權杖）回 8b95bfe，`assets_search`「任务」16 筆。
+
+### 正式版 App 抽查（只看，不改內容）
+
+- 以完整路徑開 `/Applications/qiu-creator.app`，行程路徑核對無誤。
+- v1 外觀；「设置 › 关于」只有版本、構建時間、資料目錄，沒有介面版本開關。
+- App 恢復的分頁停在發布資料，封面裁切框可見（捲動過右側面板）。渲染行程 CPU：
+  - 背景 16 秒：`%cpu` 每秒取樣都是 0.0，累計 CPU 時間 1.10 → 1.10 秒；
+  - 拉到前景後 15 秒：全為 0.0，1.13 → 1.13 秒；
+  - 看過設定頁再回到該畫面後 30 秒：1.35 → 1.38 秒。
+- 沒有在舊版上量對照值（升級前 App 沒有開；舊版的空轉情形見修正記錄）。
+- 5180 埠沒有監聽。仍在執行的開發版 Electron 屬於其他會話的測試（`qiu-creator-qc161-backend-m4`），沒有動。
+- 抽查後 App 保持開著。
+
+### 回滾方式（只跑過 dry run，需使用者同意）
+
+- 沒有新遷移：結束 App 後從含 QC-152 的 checkout 執行 `deploy/qc.sh rollback --yes`，回到 f3efcd2（會帶回 CoverCard 空轉問題）。
+
+### NOT_VERIFIED
+
+- 其他平台頁籤與其他作品的發布資料 CPU；拖曳裁切框（會寫入，沒有做）。
+- 回滾實際執行；動效模式 e2e；開發版建置上的 7 個 v2 測試（本次）。
