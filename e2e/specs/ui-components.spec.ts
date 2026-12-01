@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { switchToV2 } from '../fixtures/shell.js';
 import { checkLayout, settle } from '../fixtures/layout.js';
 
 /** The DOM members these checks read (the e2e project has no DOM types). */
@@ -192,9 +193,7 @@ test('v2 共用元件：自適應工具列依容器寬度收合、「更多」�
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(nav(page)).toBeVisible();
-  // Switching reloads the window, which ends this evaluation.
-  await page.evaluate("window.creatorhub.setShell('v2')").catch(() => undefined);
-  await expect(page.locator('html')).toHaveAttribute('data-shell', 'v2', { timeout: 15_000 });
+  await switchToV2(page);
   await expect(nav(page)).toBeVisible();
   const gallery = await openGallery(page);
 
