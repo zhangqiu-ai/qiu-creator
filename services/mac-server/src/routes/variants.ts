@@ -17,7 +17,9 @@ import {
   RevertVariantRequestSchema,
   UndoVariantChangesRequestSchema,
   UndoVariantChangesResponseSchema,
+  PublishChecklistSchema,
 } from '@qiu-creator/contracts';
+import { currentPrincipal } from '../auth/actor-context.js';
 import { resolveBaseRevision } from '@qiu-creator/domain';
 import { z } from 'zod';
 import type { App } from '../http/app-type.js';
@@ -42,6 +44,8 @@ export function registerVariantRoutes(
   app: App,
   variants: VariantService,
   textScripts: TextScriptService,
+  /** 公眾號 accounts that can take a draft (deployed relays), for 發布檢查 (QC-161 G3). */
+  draftAccounts: () => readonly { name: string }[] = () => [],
 ): void {
   /** Effective base from body and If-Match, compared as strings against the current revision. */
   const base = (
@@ -184,6 +188,26 @@ export function registerVariantRoutes(
       },
     },
     (req) => variants.apply(req.params.id, req.body),
+  );
+
+  app.get(
+    '/api/v1/works/:id/variants/:platform/checklist',
+    {
+      schema: {
+        description:
+          '發布檢查 (QC-161 G3): the platform as saved, checked with the same `publishChecklist` the App runs. Items depend on the platform and the work type; each has `level` (`ok`, `suggestion`, `unverified`, `blocking`), a `code`, the limit and value where it applies, and the deliveries it `blocks`. Only a delivery refuses a blocking item: 傳到草稿箱 (`wechat_draft`, 公眾號 articles) needs a title within 64 characters, a 摘要 within 120 and an image cover (decision 2026-12-01: never cut on the server), and a deployed account (`account`; its name is left out for agent tokens). Reference limits are suggestions; limits with no source are `unverified`.',
+        params: VariantParamsSchema,
+        response: { 200: PublishChecklistSchema, ...errorResponses },
+      },
+    },
+    async (req) => {
+      const agent = currentPrincipal()?.kind === 'agent';
+      const accounts = draftAccounts().map((a) => ({ name: agent ? '' : a.name }));
+      const list = await variants.checklist(req.params.id, req.params.platform, accounts);
+      return agent
+        ? { ...list, items: list.items.map((i) => (i.id === 'account' ? { ...i, name: null } : i)) }
+        : list;
+    },
   );
 
   app.post(
