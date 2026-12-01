@@ -123,9 +123,14 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
     await format(page).getByRole('button', { name: '撤銷' }).click();
     await expect.poll(async () => (await c.works.get(work.id)).markdown).not.toContain('**');
     await select(page, '这篇把选种');
-    await format(page).getByRole('combobox', { name: '段落' }).click();
+    const block = format(page).getByRole('combobox', { name: '段落' });
+    const plainWidth = (await block.boundingBox())?.width ?? 0;
+    await block.click();
     await page.getByRole('option', { name: '標題 2' }).click();
     await expect.poll(async () => (await c.works.get(work.id)).markdown).toContain('## 这篇把选种');
+    // In a heading the button names it, at the same width (folding measures this button).
+    await expect(block).toContainText('標題 2');
+    expect((await block.boundingBox())?.width ?? 0).toBeCloseTo(plainWidth, 0);
     await format(page).getByRole('button', { name: '撤銷' }).click();
     await select(page, '三月中旬播种');
     await format(page).getByRole('button', { name: '清單', exact: true }).click();

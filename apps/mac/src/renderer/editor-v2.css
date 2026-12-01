@@ -50,10 +50,20 @@
   gap: 4px;
 }
 :root[data-shell='v2'] .v2-edtb__block-name {
+  display: inline-grid;
   max-width: 6em;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: left;
+}
+/* Every name in the same cell: the cell is as wide as the longest; only the current one shows. */
+:root[data-shell='v2'] .v2-edtb__block-name > * {
+  grid-area: 1 / 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-shell='v2'] .v2-edtb__block-size {
+  visibility: hidden;
 }
 :root[data-shell='v2'] .v2-edtb__pop .pop__item {
   justify-content: flex-start;

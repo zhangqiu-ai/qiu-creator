@@ -245,12 +245,21 @@ export function EditorToolbarV2({
             disabled={off}
           >
             <Icon name="heading" size={16} />
+            {/* As wide as its longest name, whatever the caret is in: the fold level measures this
+                button, so moving the caret never moves buttons into 「更多」 and back. */}
             <span className="v2-edtb__block-name">
-              {state.block === null || state.block === 'paragraph' ? (
-                t('ui.tbParagraph')
-              ) : (
-                <SelectValue />
-              )}
+              <span className="v2-edtb__block-now">
+                {state.block === null || state.block === 'paragraph' ? (
+                  t('ui.tbParagraph')
+                ) : (
+                  <SelectValue />
+                )}
+              </span>
+              {[t('ui.tbParagraph'), ...BLOCK_STYLES.map(BLOCK_LABEL)].map((name) => (
+                <span key={name} className="v2-edtb__block-size" aria-hidden="true">
+                  {name}
+                </span>
+              ))}
             </span>
             <Icon name="chevronDown" size={14} />
           </ToolbarButton>
