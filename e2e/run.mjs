@@ -82,8 +82,19 @@ function defaultWorkers(cpus = os.availableParallelism()) {
   return Math.max(1, Math.min(6, Math.round(cpus * 0.6)));
 }
 const workers = Number(option('--workers') ?? process.env['QC_E2E_WORKERS'] ?? defaultWorkers());
-if (!Number.isInteger(workers) || workers < modes.length)
-  fail(`--workers must be an integer of at least ${String(modes.length)} (one per mode)`);
+/*
+ * Lanes side by side, each with its own workers, except that the v2 lane runs
+ * after the normal lane on the same workers: it is short (most of it is left
+ * out, e2e/v2-lane.json), and a third lane at the same time would take a
+ * worker from motion, the longest.
+ */
+const slots =
+  modes.includes('normal') && modes.includes('v2')
+    ? modes.filter((m) => m !== 'v2').map((m) => (m === 'normal' ? ['normal', 'v2'] : [m]))
+    : modes.map((m) => [m]);
+const slotName = (slot) => slot.join('+');
+if (!Number.isInteger(workers) || workers < slots.length)
+  fail(`--workers must be an integer of at least ${String(slots.length)}`);
 
 function fail(message) {
   console.error(`e2e/run: ${message}`);
@@ -212,7 +223,7 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
  */
 const timesFile = path.join(tmp, 'e2e-times.json');
 /** Worker-seconds each lane needs, roughly (QC-126, QC-161): motion about twice normal. */
-const DEFAULT_COST = { normal: 1, motion: 2, v2: 0.5 };
+const DEFAULT_COST = { normal: 1, motion: 2, v2: 0.2 };
 
 function readCosts() {
   try {
@@ -296,42 +307,57 @@ releaseLock = await takeLock(
   (m) => console.log(`e2e/run: ${m}`),
 );
 const costs = readCosts();
-const split = share(workers, modes, costs);
+const slotWorkers = share(
+  workers,
+  slots.map(slotName),
+  Object.fromEntries(slots.map((slot) => [slotName(slot), slot.reduce((n, m) => n + costs[m], 0)])),
+);
+const split = Object.fromEntries(
+  slots.flatMap((slot) => slot.map((m) => [m, slotWorkers[slotName(slot)]])),
+);
 console.log(
-  `e2e/run: ${modes.map((m) => `${m} ${String(split[m])} workers`).join(', ')}; load ${load()}`,
+  `e2e/run: ${slots.map((slot) => `${slot.join(' then ')} ${String(slotWorkers[slotName(slot)])} workers`).join(', ')}; load ${load()}`,
 );
 const reportDir = path.join(tmp, 'e2e-run');
 mkdirSync(reportDir, { recursive: true });
 const started = Date.now();
-const results = await Promise.all(
-  modes.map(async (m) => {
-    const begin = Date.now();
-    const json = path.join(reportDir, `${m}.json`);
-    rmSync(json, { force: true });
-    const env = { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: json, FORCE_COLOR: '0' };
-    if (m === 'motion') env['QC_E2E_MOTION'] = 'on';
-    else delete env['QC_E2E_MOTION'];
-    if (m === 'v2') {
-      env['QC_SHELL'] = 'v2';
-      env['QC_E2E_V2_LANE'] = 'on';
-    } else delete env['QC_E2E_V2_LANE'];
-    const code = await run(
-      process.execPath,
-      [
-        playwrightCli,
-        'test',
-        '--config=e2e/playwright.config.ts',
-        `--workers=${String(split[m])}`,
-        `--output=${path.join(tmp, m === 'normal' ? 'playwright' : `playwright-${m}`)}`,
-        '--reporter=line,json',
-        ...passthrough,
-      ],
-      { env, prefix: `[${m}]` },
-    );
-    const seconds = Math.round((Date.now() - begin) / 1000);
-    return { mode: m, code, seconds, workers: split[m], counts: summary(json) };
-  }),
-);
+/** One lane: a Playwright process for mode `m` (normal, motion or v2). */
+async function lane(m) {
+  const begin = Date.now();
+  const json = path.join(reportDir, `${m}.json`);
+  rmSync(json, { force: true });
+  const env = { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: json, FORCE_COLOR: '0' };
+  if (m === 'motion') env['QC_E2E_MOTION'] = 'on';
+  else delete env['QC_E2E_MOTION'];
+  if (m === 'v2') {
+    env['QC_SHELL'] = 'v2';
+    env['QC_E2E_V2_LANE'] = 'on';
+  } else delete env['QC_E2E_V2_LANE'];
+  const code = await run(
+    process.execPath,
+    [
+      playwrightCli,
+      'test',
+      '--config=e2e/playwright.config.ts',
+      `--workers=${String(split[m])}`,
+      `--output=${path.join(tmp, m === 'normal' ? 'playwright' : `playwright-${m}`)}`,
+      '--reporter=line,json',
+      ...passthrough,
+    ],
+    { env, prefix: `[${m}]` },
+  );
+  const seconds = Math.round((Date.now() - begin) / 1000);
+  return { mode: m, code, seconds, workers: split[m], counts: summary(json) };
+}
+const results = (
+  await Promise.all(
+    slots.map(async (slot) => {
+      const done = [];
+      for (const m of slot) done.push(await lane(m));
+      return done;
+    }),
+  )
+).flat();
 releaseLock();
 
 // Remember worker-seconds per mode for the next split: only from full runs where
