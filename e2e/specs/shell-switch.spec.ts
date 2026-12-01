@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { PACKAGED, expectSwitchRefused } from '../fixtures/shell.js';
 
 /*
  * QC-161 M2-1: the v1／v2 shell switch and the v2 tokens (PT-20261130-003).
@@ -10,6 +11,8 @@ import { test } from '../fixtures/desktop.js';
  * has none, see apps/mac/test/shell.test.ts). Switching reloads into v2: the
  * old --qc-* names read the v2 tokens, icons draw at 1.75, and the design
  * sample shows the Token board's values. Switching back restores v1 exactly.
+ * On the packaged app (CREATORHUB_E2E_APP) the v1 steps still run, then it
+ * checks there is no switch and a request for v2 is refused (QC-126).
  * QC161_SHOTS=<dir> saves the sample for the side-by-side with the prototype.
  */
 
@@ -61,6 +64,16 @@ test('介面版本：開發版預設 v1，切到 v2 換新 token，切回 v1 原
     expect(await rootVar(page, '--qc-accent')).toBe('#2f4fcf');
     await expect(page.locator('svg.icon').first()).toHaveCSS('stroke-width', '1.8px');
   });
+
+  if (PACKAGED) {
+    await test.step('打包版：設定 › 關於沒有介面版本開關，要求切到 v2 會被拒絕', async () => {
+      await about(page);
+      await expect(page.getByRole('radiogroup', { name: '介面版本（開發用）' })).toHaveCount(0);
+      await expect(page.getByRole('region', { name: '設計樣本 · v2 token' })).toHaveCount(0);
+      await expectSwitchRefused(page);
+    });
+    return;
+  }
 
   await test.step('設定 › 關於：開發版有介面版本開關，v1 不顯示設計樣本', async () => {
     await about(page);

@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M2-4: the v2 work frame (PT-20261130-003 boards 06, V-01–V-09). Each
@@ -14,6 +15,8 @@ import { test } from '../fixtures/desktop.js';
  * the M0 findings fixed in v2 (跟隨 governs the highlight, over a limit has its
  * own icon). QC161_SHOTS=<dir> saves shots for the side-by-side.
  */
+
+test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env['QC161_SHOTS'];
@@ -62,8 +65,7 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(nav(page)).toBeVisible();
-  await page.evaluate("window.creatorhub.setShell('v2')").catch(() => undefined);
-  await expect(page.locator('html')).toHaveAttribute('data-shell', 'v2', { timeout: 15_000 });
+  await switchToV2(page);
   await expect(nav(page)).toBeVisible();
 
   await test.step('創作：模式列（路徑、狀態、模式、檢查器、進入適配），狀態列，側欄選中所屬項目', async () => {
