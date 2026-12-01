@@ -113,6 +113,8 @@ export class JobWatch {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   private checking: Promise<void> | null = null;
+  /** A check is waiting for a read that starts after it was asked for. */
+  private asked = false;
 
   constructor(
     private readonly client: CreatorHubClient,
@@ -125,36 +127,58 @@ export class JobWatch {
 
   private schedule(): void {
     if (this.stopped) return;
-    if (this.timer !== null) clearTimeout(this.timer);
+    this.cancelPoll();
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.check();
     }, this.pollMs);
   }
 
+  /**
+   * Look at the job now. Resolves once a read that started after this call
+   * was handled (or the watch stopped): a read already on its way may predate
+   * the change being reported, so one more follows it (QC-166).
+   */
   check(): Promise<void> {
     if (this.stopped) return Promise.resolve();
-    this.checking ??= (async () => {
+    this.asked = true;
+    this.checking ??= this.read();
+    return this.checking;
+  }
+
+  /** One read at a time, until none was asked for during the last one. */
+  private async read(): Promise<void> {
+    // The poll waits again from the end of these reads.
+    this.cancelPoll();
+    while (this.asked && !this.isStopped()) {
+      this.asked = false;
       try {
         const job = await this.client.ai.job(this.id);
-        if (this.stopped) return;
+        if (this.isStopped()) break;
         await this.onUpdate(job);
         if (TERMINAL.has(job.status)) this.stop();
-        else this.schedule();
       } catch {
         // Offline: the poll tries again.
-        this.schedule();
-      } finally {
-        this.checking = null;
       }
-    })();
-    return this.checking;
+    }
+    // Cleared in the same turn as the last look at `asked`, so no check is lost.
+    this.checking = null;
+    this.schedule();
+  }
+
+  /** A method, so checks after an await are not narrowed away. */
+  private isStopped(): boolean {
+    return this.stopped;
+  }
+
+  private cancelPoll(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
   }
 
   stop(): void {
     this.stopped = true;
-    if (this.timer !== null) clearTimeout(this.timer);
-    this.timer = null;
+    this.cancelPoll();
   }
 }
 
