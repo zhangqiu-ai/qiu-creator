@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M3: the v2 text and inspectors (PT-20261130-003 V-01, V-02, the
@@ -14,6 +15,8 @@ import { test } from '../fixtures/desktop.js';
  * undoes it; 提取發布資料 goes to 適配 and presses its extract button; 歷史's
  * rows restore; 素材 is three across and the arrows follow.
  */
+
+test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 const BODY = [
   '今年春天，我在六平米的阳台上种了四棵番茄。',
@@ -86,8 +89,7 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(nav(page)).toBeVisible();
-  await page.evaluate("window.creatorhub.setShell('v2')").catch(() => undefined);
-  await expect(page.locator('html')).toHaveAttribute('data-shell', 'v2', { timeout: 15_000 });
+  await switchToV2(page);
   await nav(page)
     .getByRole('button', { name: /^全部作品/ })
     .first()

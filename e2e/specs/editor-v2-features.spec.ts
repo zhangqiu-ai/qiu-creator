@@ -3,6 +3,7 @@ import { createClient } from '../../packages/api-client/src/index.js';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M3: the rest of the M0 feature map's 編輯器 (C) and 右側邊欄 (D)
@@ -13,6 +14,8 @@ import { test } from '../fixtures/desktop.js';
  * (C11), 歷史's comparison (D5), 提案 (D4), a 全文 prompt (D3), and the image
  * post and video editors (C14, C15).
  */
+
+test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
@@ -56,8 +59,7 @@ async function select(page: Page, text: string): Promise<void> {
 async function toV2(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(nav(page)).toBeVisible();
-  await page.evaluate("window.creatorhub.setShell('v2')").catch(() => undefined);
-  await expect(page.locator('html')).toHaveAttribute('data-shell', 'v2', { timeout: 15_000 });
+  await switchToV2(page);
 }
 
 async function open(page: Page, title: string): Promise<void> {
