@@ -333,8 +333,18 @@ export function SelectionToolbar({
   /** Back to the text with the selection as it was. */
   const backToText = useCallback(() => {
     hide();
+    // Esc dismisses the toolbar for the selection it was shown for. Putting the
+    // selection back fires selectionchange, which must not bring it up again, so
+    // the selection is marked used as it stands once restored (the DOM selection
+    // can be empty until then, e.g. after a popover closed).
+    const markUsed = () => {
+      const at = editor.current?.getSelectionRange() ?? null;
+      if (at !== null)
+        used.current = `${String(at.start)}-${String(at.end)}:${window.getSelection()?.toString() ?? ''}`;
+    };
     if (mode === 'source') {
       document.querySelector<HTMLTextAreaElement>('.qc-md-editor__source')?.focus();
+      markUsed();
       return;
     }
     const r = saved.current;
@@ -345,7 +355,8 @@ export function SelectionToolbar({
       sel?.removeAllRanges();
       sel?.addRange(r);
     }
-  }, [hide, mode]);
+    markUsed();
+  }, [hide, mode, editor]);
 
   const run = (action: ToolbarAction) => {
     const r = range.current;

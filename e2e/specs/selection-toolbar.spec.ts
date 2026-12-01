@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
 import { showSideTab } from '../fixtures/side.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-140 選取浮動工具列: it stands out from the page in light and dark; opening
@@ -242,6 +243,32 @@ test('打開 Prompt 或語氣，工具列不移動，清單完整留在視窗裡
     await expect(toolbar(page)).toBeVisible();
   });
 });
+
+/*
+ * QC-167: Esc from inside the toolbar puts the selection back, and that must not
+ * bring the toolbar up again 200 ms later (with motion on the leaving toolbar
+ * hid the gap, so the check for "gone" saw it only some of the time).
+ */
+for (const shell of ['v1', 'v2'] as const) {
+  test(`在工具列裡按 Esc：工具列收起，選取留著，也不會再冒出來（QC-167，${shell}）`, async ({
+    desktop,
+  }) => {
+    if (shell === 'v2') await switchToV2(desktop.page);
+    const { page } = await open(desktop);
+    await selectAt(page, 3, 340);
+    // Into the toolbar (⌘J), then Esc.
+    await page.keyboard.press('Meta+j');
+    await expect(toolbar(page).locator('button:focus')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.ftb')).toHaveCount(0);
+    // Longer than the pause before a toolbar shows (TOOLBAR_DELAY_MS), and then some.
+    await page.waitForTimeout(600);
+    await expect(page.locator('.ftb')).toHaveCount(0);
+    expect(await page.evaluate<string>('getSelection().toString()')).toContain('第3段落');
+    // A new selection still brings it.
+    await select(page, 5);
+  });
+}
 
 test('自訂 prompt 在別處新增、改名、排序、刪除，面板和清單立刻跟上（QC-140）', async ({
   desktop,
