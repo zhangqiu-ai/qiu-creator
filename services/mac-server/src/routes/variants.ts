@@ -15,6 +15,8 @@ import {
   ApplyVariantFieldsRequestSchema,
   ApplyVariantFieldsResponseSchema,
   RevertVariantRequestSchema,
+  UndoVariantChangesRequestSchema,
+  UndoVariantChangesResponseSchema,
 } from '@qiu-creator/contracts';
 import { resolveBaseRevision } from '@qiu-creator/domain';
 import { z } from 'zod';
@@ -175,13 +177,27 @@ export function registerVariantRoutes(
     {
       schema: {
         description:
-          '套用到其他平台 (QC-138): copy title, summary, tags or cover of `from` to each target, fitted to its limits with `adaptToPlatform`: tags beyond the limit are dropped, a cover is re-cut to the target ratio, a title or summary over the limit is not written (`reason`). Each target needs its own `base_revision`; a stale one is reported as `revision_conflict` and the others still go. One revision per target (undo with revert to `before_revision`).',
+          '同步到其他平台 (QC-138, QC-161 G2): copy title, summary, tags or cover of `from` to each target, fitted to its limits with `adaptToPlatform`: tags beyond the limit are dropped, a cover is re-cut to the target ratio, a title or summary over the limit is not written (`reason`). `mode`: absent replaces whatever the target has (older clients); `fill_empty` writes only blank target fields (no value of their own) and keeps the rest (`kept_existing`); `choose` also replaces fields with a `replace` decision. `dry_run: true` writes nothing and returns, per field, `blank`, `mark`, `current` and `incoming`. Each target needs its own `base_revision`; a stale one is reported as `revision_conflict` and the others still go. One revision per target (`source: sync`, `written_revision`); undo it with `POST …/variants/undo`.',
         params: WorkIdParamsSchema,
         body: ApplyVariantFieldsRequestSchema,
         response: { 200: ApplyVariantFieldsResponseSchema, ...writeErrors },
       },
     },
     (req) => variants.apply(req.params.id, req.body),
+  );
+
+  app.post(
+    '/api/v1/works/:id/variants/undo',
+    {
+      schema: {
+        description:
+          "撤銷 (QC-161 G1): undo earlier writes per platform without losing later changes. Name the write by `write_revision` (an apply's `written_revision`, one field's revision) or `ai_job_id` (every field that AI job wrote there); `fields` narrows it. A field goes back to its value and mark from before the write only while it still holds what the write left; otherwise it is `kept_changed`. One new revision per platform (`source: undo`). Each change needs `base_revision`; a stale one is reported as `revision_conflict` and the others still go. 404 when the write is not found; 400 for revisions written before QC-084.",
+        params: WorkIdParamsSchema,
+        body: UndoVariantChangesRequestSchema,
+        response: { 200: UndoVariantChangesResponseSchema, ...writeErrors },
+      },
+    },
+    (req) => variants.undo(req.params.id, req.body),
   );
 
   app.post(

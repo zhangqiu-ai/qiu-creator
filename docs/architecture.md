@@ -295,8 +295,9 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | POST | `/api/v1/works/:id/variants/:platform/draft` | **已棄用（QC-084）**：全部改回跟隨原稿；沒有資料列時建立（201），有時需要 base |
 | DELETE | `/api/v1/works/:id/variants/:platform` | 清除該平台全部覆寫（留墓碑、保留歷史，版本號不回頭）；需要 `If-Match` |
 | GET | `/api/v1/works/:id/variants/:platform/revisions[/:revision]` | 覆寫值的歷史；QC-084 之前的版本在 `legacy` 帶完整內容 |
-| POST | `/api/v1/works/:id/variants/:platform/revert` | 把標題、摘要、標籤、封面（或只 `fields` 列的）改回 `to_revision` 當時的值，寫成新版本；`to_revision: 0` 是沒有任何覆寫；需要 base，過期 409（QC-138） |
-| POST | `/api/v1/works/:id/variants/apply` | 套用到其他平台：把 `from` 平台的 `fields` 依各目標的上限調整後寫入；每個目標各帶 base，過期的那個回 `error: revision_conflict`，其他照寫（QC-138） |
+| POST | `/api/v1/works/:id/variants/:platform/revert` | 把標題、摘要、標籤、封面（或只 `fields` 列的）改回 `to_revision` 當時的值，寫成新版本；`to_revision: 0` 是沒有任何覆寫；需要 base，過期 409（QC-138）。會蓋掉之後的修改，給歷史「恢復到這一版」用；撤銷同步或 AI 填入用 `…/variants/undo` |
+| POST | `/api/v1/works/:id/variants/apply` | 同步到其他平台：把 `from` 平台的 `fields` 依各目標的上限調整後寫入；`mode`（不帶＝全部覆蓋、`fill_empty`、`choose`＋`decisions`）、`dry_run`；每個目標各帶 base，過期的那個回 `error: revision_conflict`，其他照寫；寫入的回 `written_revision`（QC-138、QC-161 G2） |
+| POST | `/api/v1/works/:id/variants/undo` | 撤銷先前的寫入（`write_revision` 或 `ai_job_id`，可只列 `fields`）：欄位仍是那次寫入留下的值才退回，之後被改過的保留（`kept_changed`）；每個平台各帶 base，一個平台一個新版本（`source: undo`）（QC-161 G1） |
 | GET | `/api/v1/settings/wechat-layout-theme` | 使用者上次選的公眾號排版主題（`theme`，沒選過為 null）與沒有自己主題的作品實際用的（`effective`）（QC-136） |
 | GET | `/api/v1/publishing/accounts` | 公眾號發布帳號、Cloudflare 連接、轉送服務版本與 `outdated`、最後一次測試；App 內附的轉送服務版本（QC-137，只限主權杖，全部遮罩） |
 | POST | `/api/v1/publishing/cloudflare/connect` | 第 1 步：以使用者的 Cloudflare API Token 連接（Token 存 Keychain）；多帳號時 409 `cloudflare_account_choice`（QC-137） |
@@ -960,6 +961,40 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
   - 寫入的欄位標 `user`（是使用者決定套用的），之後提取不會覆蓋。每個目標回 `before_revision`，可用 revert 撤銷那個平台的套用。
 - **資料表（`0028_variant_summary_marks`）：** `platform_variants` 加 `summary_override`、`field_marks`；`platform_variant_revisions` 加 `summary_override`、`field_marks`、`ai_job_id`。只加欄位。回滾 SQL `VARIANT_SUMMARY_MARKS_ROLLBACK_SQL` 刪這五欄與 `0028` 的遷移記錄。編號接在 QC-137 的 0026、QC-139 的 0027 之後。
 - **MCP：** `variant_update` 收 `summary` 與裁切框；新增 `variant_revert`、`variants_apply`（write）。提取在 `/works/:id/ai/` 下，照既有慣例只給主權杖、列在 MCP 排除範圍（AI 會花使用者的錢、把內容送第三方，需要使用者在 App 觸發）。
+
+### 欄位標記、寫入者、撤銷與同步（QC-161 G5、G1、G2）
+
+依 `docs/qc161/m4-backend-gaps.md` 與 2026-12-01 決策。AI 維持直接寫入；以下讓「手改不被批量覆蓋」在撤銷與同步時也成立。
+
+- **欄位標記多一種 `agent`（G5）：** `field_marks` 的值是 `ai`、`user` 或 `agent`。主權杖 PATCH 或同步寫入的欄位標 `user`，Agent 權杖寫入的標 `agent`。`user` 和 `agent` 一樣受保護：提取、`fill_empty` 同步都不寫。App 顯示「Agent 已改」，不顯示「已手改」。
+- **歷史記錄寫入者與原因：**
+  - `VariantOverrideRevision.actor` 是 `{kind: 'owner'}` 或 `{kind: 'agent', token_id, name}`。0031 之前的版本，以及 AI 任務寫的版本（請求之外，看 `ai_job_id`）為 null。
+  - `source` 由存下的原因推得：`ai`（有 `ai_job_id`）、`sync`（有 `applied_from`）、`undo`（撤銷）、`override`（其他）。
+- **撤銷（`POST …/variants/undo`，G1）：**
+  - 請求：`{changes: [{platform, base_revision, write_revision | ai_job_id, fields?}]}`，一個平台一筆，最多四筆。
+  - 對每個那次寫入碰過的欄位，判斷方式：
+    - 目前的值與標記等於「寫入後」，就退回「寫入前」的值與標記（`reverted`）；
+    - 已經等於寫入前，回 `same`；
+    - 其他情況代表之後被改過，保留不動（`kept_changed`）。
+  - 用 `ai_job_id` 時，涵蓋該任務在這個平台寫過的所有版本。同一欄被寫過多次時，以第一次之前和最後一次之後為準。
+  - 每個平台寫一個新版本（`undo_of` 記下撤銷的是什麼），回 `written_revision`；沒有變化就不寫，回 null。
+  - base 過期只回報那個平台（`revision_conflict`），其他照做。找不到那次寫入回 404，QC-084 之前的版本回 400。
+  - 舊的 `revert` 保留，給歷史的「恢復到這一版」用。它會照指定版本覆蓋，不做保護。
+- **同步模式（`POST …/variants/apply`，G2）：**
+  - 「空白」的定義是 contracts 的 `isBlankField`：該平台沒有自己的值，也就是跟隨作品，或摘要是空的。AI 填入、手改、Agent 改過的欄位都不算空白。
+  - 三種模式：
+    - 不帶 `mode`：維持 QC-138 的全部覆蓋，給舊用戶端用；
+    - `fill_empty`：只寫空白欄位，其他回 `skipped`／`kept_existing`；
+    - `choose`：空白照填，有值的欄位要有 `decisions` 裡的 `replace` 才覆蓋。不是 `choose` 卻帶 `decisions`，回 400。
+  - 是否空白在寫入當下由服務端再判斷一次，不採信用戶端的預覽。
+  - `dry_run: true` 不寫入，但照樣核對 base。每個欄位多回 `blank`、`mark`、`current`（目標自己的值）與 `incoming`（調整後會寫的值），回應帶 `dry_run: true`。同步對話框的影響數字和衝突列表都用這份結果。
+  - 寫入的版本記 `applied_from`（`source: sync`），回 `written_revision`；撤銷這次同步用 `undo` 帶 `write_revision`。
+- **資料表（`0031_variant_revision_actor`）：** `platform_variant_revisions` 加 `actor`、`applied_from`、`undo_of`（都是 TEXT，只加欄位）。回滾 SQL `VARIANT_REVISION_ACTOR_ROLLBACK_SQL` 刪這三欄，並把 `agent` 標記改回 `user`，因為舊版遇到不認得的標記會丟掉整列的標記。
+- **MCP：**
+  - `variants_apply` 收 `mode`、`decisions`、`dry_run`，說明裡建議用 `fill_empty`。
+  - 新增 `variants_undo`（write）。
+  - `variant_update` 說明 Agent 寫的欄位會標 `agent`。
+  - `variant_revert` 說明它會覆蓋，要撤銷同步或 AI 填入請用 `variants_undo`。
 
 ## AI 基礎（QC-021）
 
@@ -1642,7 +1677,8 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 | `projects_suggest` | `GET /api/v1/works/:id/project-suggestions` 或 `POST /api/v1/projects/suggestions`（QC-092） | read |
 | `project_rules_preview` | `POST /api/v1/projects/:id/rules/preview`（QC-092） | read |
 | `variant_update` | `PATCH /api/v1/works/:id/variants/:platform`；`reset_all` 時 `DELETE` 同一路由 | write |
-| `variant_revert`、`variants_apply` | `POST …/variants/:platform/revert`、`POST …/variants/apply`（QC-138） | write |
+| `variant_revert`、`variants_apply` | `POST …/variants/:platform/revert`、`POST …/variants/apply`（QC-138；apply 的 `mode`／`dry_run` 是 QC-161 G2） | write |
+| `variants_undo` | `POST …/variants/undo`（QC-161 G1） | write |
 
 - **正文（QC-089）：**
   - Agent 用 `work_propose_edit`（`propose`）提出修改，由使用者在 App 採用或捨棄。

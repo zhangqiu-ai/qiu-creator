@@ -9,6 +9,9 @@ import {
   VariantCoverSchema,
   VariantOverrideRevisionSchema,
   VariantFieldMarksSchema,
+  VariantRevisionActorSchema,
+  UndoVariantChangesRequestSchema,
+  isBlankField,
   VariantViewSchema,
   WechatLayoutThemeSchema,
   charCount,
@@ -17,6 +20,12 @@ import {
   type ApplyVariantFieldsRequest,
   type ApplyVariantFieldsResponse,
   type PatchVariantOverridesRequest,
+  type PublishField,
+  type PublishFieldValue,
+  type UndoFieldOutcome,
+  type UndoVariantChangesRequest,
+  type UndoVariantChangesResponse,
+  type VariantRevisionActor,
   type RevertVariantRequest,
   type Platform,
   type VariantCover,
@@ -102,6 +111,37 @@ interface VariantRevisionRow {
   /** QC-138: the extraction that wrote this revision. */
   ai_job_id: string | null;
   overrides_format: number;
+  /** QC-161: JSON `VariantRevisionActor`, null before 0031 and for AI jobs. */
+  actor: string | null;
+  /** QC-161 G2: the platform a sync copied from. */
+  applied_from: string | null;
+  /** QC-161 G1: JSON naming what an undo undid. */
+  undo_of: string | null;
+}
+
+/** Why a revision was written, stored with it (QC-138, QC-161). */
+interface RevisionMeta {
+  aiJobId?: string;
+  appliedFrom?: Platform;
+  undoOf?: { write_revision: number } | { ai_job_id: string };
+}
+
+/** The current request's writer as stored on a revision; null outside a request. */
+function currentActor(): VariantRevisionActor | null {
+  const p = currentPrincipal();
+  if (p === null) return null;
+  return p.kind === 'agent' ? { kind: 'agent', token_id: p.id, name: p.name } : { kind: 'owner' };
+}
+
+/** The mark a field gets when the current request sets it (QC-161 G5). */
+function writerMark(): 'user' | 'agent' {
+  return currentPrincipal()?.kind === 'agent' ? 'agent' : 'user';
+}
+
+function parseActor(raw: string | null): VariantRevisionActor | null {
+  if (raw === null) return null;
+  const parsed = VariantRevisionActorSchema.safeParse(JSON.parse(raw));
+  return parsed.success ? parsed.data : null;
 }
 
 /** Stored image override: shown ids in order, work images hidden, ids not in the work. */
@@ -121,7 +161,7 @@ interface Overrides {
   layout_theme: WechatLayoutTheme | null;
   /** QC-138: 摘要 (公眾號) or 描述 (抖音, 視頻號); never follows the work. */
   summary: string | null;
-  /** QC-138: who set each publish field (`ai` or `user`); absent while following or empty. */
+  /** Who set each publish field (`ai`, `user` or `agent`); absent while following or empty. */
   marks: VariantFieldMarks;
 }
 
@@ -240,10 +280,24 @@ function columns(o: Overrides): (string | null)[] {
 const PUBLISH_FIELDS = ['title', 'summary', 'tags', 'cover'] as const;
 type PublishFieldName = (typeof PUBLISH_FIELDS)[number];
 
+/** A field the owner or an agent set (QC-161 G5): batch AI never writes it. */
+function protectedField(o: Overrides, field: PublishFieldName): boolean {
+  const mark = o.marks[field];
+  return mark === 'user' || mark === 'agent';
+}
+
 /** An extraction may fill a field that is empty or following the work, or that it wrote last. */
 function canFill(o: Overrides, field: PublishFieldName): boolean {
-  if (o.marks[field] === 'user') return false;
+  if (protectedField(o, field)) return false;
   return o[field] === null || o.marks[field] === 'ai';
+}
+
+/** A field's own value on a platform (null while it follows the work or is empty). */
+function ownValue(o: Overrides, field: PublishFieldName): PublishFieldValue | null {
+  if (field === 'title') return o.title;
+  if (field === 'summary') return o.summary === '' ? null : o.summary;
+  if (field === 'tags') return o.tags;
+  return o.cover;
 }
 
 const coverFromColumns = (asset: string | null, time: number | null): VariantCover | null =>
@@ -370,7 +424,7 @@ export class VariantService {
           ai_job_id: jobId,
         });
       },
-      jobId,
+      { aiJobId: jobId },
     );
     return { status: 'written', reason: null, revision: written };
   }
@@ -431,15 +485,23 @@ export class VariantService {
   }
 
   /**
-   * 套用到其他平台 (QC-138): fields of one platform onto others, fitted with
-   * `adaptToPlatform` (the same function the App previews with). One revision
-   * per target; a stale target base is reported, the others still go.
+   * 套用到其他平台 (QC-138) / 同步到其他平台 (QC-161 G2): fields of one
+   * platform onto others, fitted with `adaptToPlatform` (the same function
+   * the App previews with). One revision per target (`source: sync`); a
+   * stale target base is reported, the others still go. Without `mode` every
+   * adapted field replaces the target's (older clients); `fill_empty` writes
+   * only blank fields, `choose` also replaces the ones decided `replace`.
+   * Blank is checked again here, at write time. `dry_run` writes nothing.
    */
   async apply(
     workId: string,
     input: ApplyVariantFieldsRequest,
   ): Promise<ApplyVariantFieldsResponse> {
     const req = ApplyVariantFieldsRequestSchema.parse(input);
+    if (req.decisions !== undefined && req.mode !== 'choose') {
+      throw new ServiceError(400, 'validation_error', 'decisions need mode choose');
+    }
+    const dryRun = req.dry_run === true;
     const from = await this.get(workId, req.from);
     let coverSize: { width: number; height: number } | null = null;
     if (from.cover !== null && 'asset_id' in from.cover) {
@@ -457,6 +519,9 @@ export class VariantService {
       cover: from.cover,
       coverSize,
     };
+    const decided = (platform: Platform, field: PublishField): 'keep' | 'replace' | undefined =>
+      req.decisions?.find((d) => d.platform === platform && d.field === field)?.action;
+    const mark = writerMark();
     const items: ApplyVariantFieldsResponse['items'] = [];
     for (const target of req.targets) {
       if (target.platform === req.from) continue;
@@ -471,6 +536,7 @@ export class VariantService {
           items.push({
             platform: target.platform,
             before_revision: before,
+            written_revision: null,
             fields: outcomes.map((o) => o.outcome),
             variant: null,
             error: 'revision_conflict',
@@ -484,13 +550,21 @@ export class VariantService {
       const next: Overrides = { ...current, marks: { ...current.marks } };
       const fields: ApplyFieldOutcome[] = [];
       for (const { value, outcome } of outcomes) {
+        const f = outcome.field;
+        const own = ownValue(current, f);
+        const blank = isBlankField(own);
+        const preview = dryRun
+          ? {
+              blank,
+              mark: current.marks[f] ?? null,
+              current: own,
+              incoming: outcome.result === 'skipped' ? null : (value as PublishFieldValue),
+            }
+          : {};
         if (outcome.result === 'skipped') {
-          fields.push(outcome);
+          fields.push({ ...outcome, ...preview });
           continue;
         }
-        const f = outcome.field;
-        const resolved =
-          f === 'title' ? (value as string) : f === 'summary' ? (value as string) : value;
         const now =
           f === 'title'
             ? (current.title ?? src.work.title)
@@ -499,37 +573,202 @@ export class VariantService {
               : f === 'tags'
                 ? (current.tags ?? [...src.work.tags])
                 : current.cover;
-        if (same(now, resolved)) {
-          fields.push({ field: f, result: 'skipped', reason: 'same' });
+        if (same(now, value)) {
+          fields.push({ field: f, result: 'skipped', reason: 'same', ...preview });
+          continue;
+        }
+        const replace =
+          req.mode === undefined ||
+          blank ||
+          (req.mode === 'choose' && decided(target.platform, f) === 'replace');
+        if (!replace) {
+          fields.push({
+            field: f,
+            result: 'skipped',
+            reason: 'kept_existing',
+            ...preview,
+          });
           continue;
         }
         if (f === 'title') next.title = value as string;
         if (f === 'summary') next.summary = value as string;
         if (f === 'tags') next.tags = value as string[];
         if (f === 'cover') next.cover = this.checkCover(src, value as VariantCover);
-        next.marks[f] = 'user';
-        fields.push(outcome);
+        next.marks[f] = mark;
+        fields.push({ ...outcome, ...preview });
       }
       const changed = FIELDS.filter((f) => !same(current[f], next[f]));
-      if (changed.length > 0) {
-        this.write(workId, target.platform, row, next, (revision) => {
-          this.feed?.record('work', workId, 'work.variant_changed', {
-            platform: target.platform,
-            revision,
-            fields: changed,
-            applied_from: req.from,
-          });
-        });
+      let written: number | null = null;
+      if (!dryRun && changed.length > 0) {
+        this.write(
+          workId,
+          target.platform,
+          row,
+          next,
+          (revision) => {
+            written = revision;
+            this.feed?.record('work', workId, 'work.variant_changed', {
+              platform: target.platform,
+              revision,
+              fields: changed,
+              applied_from: req.from,
+            });
+          },
+          { appliedFrom: req.from },
+        );
       }
       items.push({
         platform: target.platform,
         before_revision: before,
-        fields,
+        written_revision: written,
+        fields: fields.map((o) => stripUndefined(o)),
         variant: await this.get(workId, target.platform),
         error: null,
       });
     }
+    return dryRun ? { items, dry_run: true } : { items };
+  }
+
+  /**
+   * 撤銷 (QC-161 G1): undo earlier writes field by field, keeping what
+   * changed since. A field goes back to its value and mark from before the
+   * write only while it still holds the value and mark the write left; else
+   * it is `kept_changed`. One revision per platform (`source: undo`).
+   */
+  async undo(
+    workId: string,
+    input: UndoVariantChangesRequest,
+  ): Promise<UndoVariantChangesResponse> {
+    const req = UndoVariantChangesRequestSchema.parse(input);
+    const items: UndoVariantChangesResponse['items'] = [];
+    for (const change of req.changes) {
+      const src = await this.source(workId);
+      const row = this.readyRow(src, change.platform);
+      if (row === undefined) throw notFound('platform variant');
+      // Which revisions wrote which field, and the state just before.
+      const writes = this.writesToUndo(row, change);
+      try {
+        this.checkBase(row, String(change.base_revision));
+      } catch (err) {
+        if (err instanceof ServiceError && err.statusCode === 409) {
+          items.push({
+            platform: change.platform,
+            written_revision: null,
+            fields: [],
+            variant: null,
+            error: 'revision_conflict',
+          });
+          continue;
+        }
+        throw err;
+      }
+      const current = row.deleted_at !== null ? NO_OVERRIDES : readOverrides(row);
+      const next: Overrides = { ...current, marks: { ...current.marks } };
+      const fields: UndoFieldOutcome[] = [];
+      for (const w of writes) {
+        const f = w.field;
+        const now = { value: ownValue(current, f), mark: current.marks[f] ?? null };
+        const left = { value: ownValue(w.after, f), mark: w.after.marks[f] ?? null };
+        const back = { value: ownValue(w.before, f), mark: w.before.marks[f] ?? null };
+        if (same(now, back)) {
+          fields.push({ field: f, result: 'same' });
+        } else if (!same(now, left)) {
+          fields.push({ field: f, result: 'kept_changed' });
+        } else {
+          if (f === 'title') next.title = w.before.title;
+          if (f === 'summary') next.summary = w.before.summary;
+          if (f === 'tags') next.tags = w.before.tags;
+          if (f === 'cover') next.cover = w.before.cover;
+          next.marks = setMark(next.marks, f, w.before.marks[f]);
+          fields.push({ field: f, result: 'reverted' });
+        }
+      }
+      const changed = FIELDS.filter((f) => !same(current[f], next[f]));
+      let written: number | null = null;
+      if (changed.length > 0 || !same(current.marks, next.marks)) {
+        const undoOf =
+          change.ai_job_id !== undefined
+            ? { ai_job_id: change.ai_job_id }
+            : { write_revision: change.write_revision ?? 0 };
+        this.write(
+          workId,
+          change.platform,
+          row,
+          next,
+          (revision) => {
+            written = revision;
+            this.feed?.record('work', workId, 'work.variant_changed', {
+              platform: change.platform,
+              revision,
+              fields: changed,
+              undo_of: undoOf,
+            });
+          },
+          { undoOf },
+        );
+      }
+      items.push({
+        platform: change.platform,
+        written_revision: written,
+        fields,
+        variant: await this.get(workId, change.platform),
+        error: null,
+      });
+    }
     return { items };
+  }
+
+  /**
+   * For an undo: each field the named write touched, with the overrides just
+   * before it and just after it. An AI job may have written a field more than
+   * once; then "before" is before its first write and "after" its last.
+   */
+  private writesToUndo(
+    row: VariantRow,
+    change: { write_revision?: number; ai_job_id?: string; fields?: PublishField[] },
+  ): { field: PublishFieldName; before: Overrides; after: Overrides }[] {
+    const at = (revision: number): Overrides => {
+      if (revision === 0) return NO_OVERRIDES;
+      const r = this.db
+        .prepare<[string, number], VariantRevisionRow>(
+          'SELECT * FROM platform_variant_revisions WHERE variant_id = ? AND revision = ?',
+        )
+        .get(row.id, revision);
+      if (r === undefined) throw notFound('variant revision');
+      if (r.overrides_format !== 1) {
+        throw new ServiceError(400, 'validation_error', 'that revision predates field overrides');
+      }
+      return readOverrides(r);
+    };
+    const touched = (a: Overrides, b: Overrides): PublishFieldName[] =>
+      PUBLISH_FIELDS.filter(
+        (f) => !same(ownValue(a, f), ownValue(b, f)) || a.marks[f] !== b.marks[f],
+      );
+    const revisions =
+      change.write_revision !== undefined
+        ? [change.write_revision]
+        : this.db
+            .prepare<[string, string], { revision: number }>(
+              `SELECT revision FROM platform_variant_revisions
+               WHERE variant_id = ? AND ai_job_id = ? ORDER BY revision`,
+            )
+            .all(row.id, change.ai_job_id ?? '')
+            .map((r) => r.revision);
+    if (revisions.length === 0) throw notFound('variant revision');
+    const first = new Map<PublishFieldName, number>();
+    const last = new Map<PublishFieldName, number>();
+    for (const revision of revisions) {
+      for (const f of touched(at(revision - 1), at(revision))) {
+        if (!first.has(f)) first.set(f, revision);
+        last.set(f, revision);
+      }
+    }
+    const wanted = change.fields ?? [...PUBLISH_FIELDS];
+    return PUBLISH_FIELDS.filter((f) => wanted.includes(f) && first.has(f)).map((f) => ({
+      field: f,
+      before: at((first.get(f) ?? 1) - 1),
+      after: at(last.get(f) ?? 1),
+    }));
   }
 
   /** Current revision per platform that has a live row (for AI suggestions). */
@@ -606,10 +845,12 @@ export class VariantService {
       if (picked !== null) this.layoutThemes.remember(picked);
       return this.view(src, platform, row);
     }
-    // QC-138: a field someone set is the user's; following the work again (or empty) clears it.
+    // QC-138: a field someone set is theirs (the user's, or an agent's: QC-161
+    // G5); following the work again (or empty) clears it.
+    const mark = writerMark();
     for (const f of PUBLISH_FIELDS) {
       if (!fields.includes(f)) continue;
-      next.marks = setMark(next.marks, f, next[f] === null ? undefined : 'user');
+      next.marks = setMark(next.marks, f, next[f] === null ? undefined : mark);
     }
     this.write(workId, platform, row, next, (revision) => {
       if (picked !== null) this.layoutThemes.remember(picked);
@@ -925,7 +1166,7 @@ export class VariantService {
     row: VariantRow | undefined,
     o: Overrides,
     record: (revision: number) => void,
-    aiJobId: string | null = null,
+    meta: RevisionMeta = {},
   ): void {
     const now = new Date().toISOString();
     this.db.transaction(() => {
@@ -955,7 +1196,7 @@ export class VariantService {
           }
           throw err;
         }
-        this.insertRevision(id, 1, o, now, aiJobId);
+        this.insertRevision(id, 1, o, now, meta);
         record(1);
         return;
       }
@@ -970,28 +1211,41 @@ export class VariantService {
         )
         .run(...columns(o), next, now, row.id, row.revision);
       if (updated.changes !== 1) throw this.conflict(row.id, String(row.revision));
-      this.insertRevision(row.id, next, o, now, aiJobId);
+      this.insertRevision(row.id, next, o, now, meta);
       record(next);
     })();
   }
 
-  /** History row in the QC-084 format; the old content columns are left empty. */
+  /**
+   * History row in the QC-084 format; the old content columns are left
+   * empty. Records who wrote it (QC-161 G5) and why (`meta`).
+   */
   private insertRevision(
     variantId: string,
     revision: number,
     o: Overrides,
     at: string,
-    aiJobId: string | null = null,
+    meta: RevisionMeta = {},
   ): void {
+    const actor = meta.aiJobId === undefined ? currentActor() : null;
     this.db
       .prepare(
         `INSERT INTO platform_variant_revisions (variant_id, revision, source, title, body,
            cover_asset_id, image_asset_ids, tags, created_at, title_override, cover_override,
            image_order_override, tags_override, body_override, layout_theme, summary_override,
-           field_marks, overrides_format, ai_job_id)
-         VALUES (?, ?, 'edit', '', '', NULL, '[]', '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+           field_marks, overrides_format, ai_job_id, actor, applied_from, undo_of)
+         VALUES (?, ?, 'edit', '', '', NULL, '[]', '[]', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
       )
-      .run(variantId, revision, at, ...columns(o), aiJobId);
+      .run(
+        variantId,
+        revision,
+        at,
+        ...columns(o),
+        meta.aiJobId ?? null,
+        actor === null ? null : JSON.stringify(actor),
+        meta.appliedFrom ?? null,
+        meta.undoOf === undefined ? null : JSON.stringify(meta.undoOf),
+      );
   }
 
   /** A cover override must be an image asset, or a frame of a video work. */
@@ -1130,8 +1384,10 @@ function toRevision(r: VariantRevisionRow, platform: Platform): VariantOverrideR
   return VariantOverrideRevisionSchema.parse({
     platform,
     revision: r.revision,
-    source: modern ? (r.ai_job_id === null ? 'override' : 'ai') : r.source,
+    source: modern ? revisionSource(r) : r.source,
     ai_job_id: r.ai_job_id,
+    actor: parseActor(r.actor),
+    applied_from: PlatformSchema.safeParse(r.applied_from).data ?? null,
     overrides: modern
       ? {
           title: o.title,
@@ -1157,4 +1413,17 @@ function toRevision(r: VariantRevisionRow, platform: Platform): VariantOverrideR
         },
     created_at: r.created_at,
   });
+}
+
+/** What kind of change a QC-084-format revision was (QC-138, QC-161). */
+function revisionSource(r: VariantRevisionRow): VariantOverrideRevision['source'] {
+  if (r.ai_job_id !== null) return 'ai';
+  if (r.applied_from !== null) return 'sync';
+  if (r.undo_of !== null) return 'undo';
+  return 'override';
+}
+
+/** Drops keys whose value is undefined (outcomes are compared and serialized). */
+function stripUndefined<T extends object>(o: T): T {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 }
