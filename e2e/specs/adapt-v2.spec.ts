@@ -193,6 +193,36 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
     );
     await expect(field(page, '摘要')).not.toContainText('超出');
   });
+
+  await test.step('E3、E5：AI 候選標題與方向照舊；AI 建議標籤在「建議與常用」', async () => {
+    upstream.script(
+      'anthropic',
+      json({ wechat_mp: { titles: ['阳台种番茄：二十斤的夏天', '六平米阳台的番茄笔记'] } }),
+    );
+    const title = field(page, '標題');
+    await title.getByRole('button', { name: 'AI 候選標題' }).click();
+    const list = title.getByRole('listbox', { name: 'AI 候選 · 點一下換上' });
+    await expect(list.getByRole('option')).toHaveCount(2);
+    await list.getByRole('option', { name: /二十斤的夏天/ }).click();
+    await expect(title.getByRole('textbox', { name: '標題' })).toHaveValue(
+      '阳台种番茄：二十斤的夏天',
+    );
+    upstream.script('anthropic', json({ wechat_mp: { titles: ['阳台能种出二十斤番茄吗？'] } }));
+    await title.getByRole('button', { name: '提問式' }).click();
+    await expect(list.getByRole('option')).toHaveText([/二十斤番茄吗？/]);
+
+    upstream.script('anthropic', json({ wechat_mp: { tags: ['阳台', '种植日记'] } }));
+    const tags = field(page, '標籤');
+    await tags.getByRole('button', { name: /建議與常用/ }).click();
+    await page.getByRole('menuitem', { name: 'AI 建議標籤' }).click();
+    await expect(tags.getByRole('button', { name: /建議與常用/ })).toContainText('2');
+    await tags.getByRole('button', { name: /建議與常用/ }).click();
+    await page.getByRole('menuitem', { name: '种植日记' }).click();
+    await expect(tags).toContainText('#种植日记');
+    await expect
+      .poll(async () => (await c.variants.get(work, 'wechat_mp')).tags)
+      .toContain('种植日记');
+  });
 });
 
 test('v2 同步到其他平台：先算影響、只填空白、逐項保留或替換、各平台各自撤銷（QC-161 M4：E8）', async ({

@@ -1207,7 +1207,7 @@ function TagsCard(
     <input
       className="pd-tags__input"
       aria-label={t('publish.addTag')}
-      placeholder={t('publish.addTag')}
+      placeholder={t(isV2() ? 'workV2.tagsAdd' : 'publish.addTag')}
       value={draft}
       onChange={(e) => {
         const v = e.target.value;

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Page } from '@playwright/test';
 import type { Platform } from '../../packages/contracts/src/index.js';
+import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
 import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
@@ -38,7 +39,7 @@ const nav = (page: Page) => page.getByRole('navigation', { name: '主導航' });
 
 test('M4 adapt shots', async ({ desktop }) => {
   test.setTimeout(300_000);
-  const { page, backend } = desktop;
+  const { page, backend, upstream } = desktop;
   const c = backend.client;
   await c.ai.setKey('anthropic', 'fake-anthropic-key');
   await c.ai.consent('anthropic', backend.ai.providerStatus('anthropic').notice.version);
@@ -119,10 +120,22 @@ test('M4 adapt shots', async ({ desktop }) => {
   await shot('v03-1440-dark');
   await page.emulateMedia({ colorScheme: 'light' });
 
-  // V-04: 摘要 past the suggestion, no cover of its own.
-  await patch('wechat_mp', { summary: LONG_SUMMARY, cover: null });
+  // V-04: AI 智能完善 fills 摘要 (past the suggestion) and the tags; the title was the person's.
+  await patch('wechat_mp', { summary: null, tags: null, cover: null });
+  upstream.script(
+    'anthropic',
+    ok('anthropic', JSON.stringify({ summary: LONG_SUMMARY })),
+    ok('anthropic', JSON.stringify({ tags: ['阳台种菜', '番茄', '新手园艺', '城市生活'] })),
+  );
+  await pane().getByRole('button', { name: 'AI 智能完善' }).click();
+  await page
+    .getByRole('dialog', { name: '第一次用 AI 智能完善' })
+    .getByRole('button', { name: '同意並填入' })
+    .click();
   await expect(stage().getByRole('textbox', { name: '摘要' })).toHaveValue(LONG_SUMMARY);
+  await expect(stage().getByRole('button', { name: '全部撤銷' })).toBeVisible();
   await shot('v04-1440');
+  await stage().getByRole('button', { name: '全部撤銷' }).click();
 
   // V-05: 同步到其他平台, then 逐項比較.
   await patch('wechat_mp', { summary: SUMMARY, cover: { asset_id: picture.id } });
