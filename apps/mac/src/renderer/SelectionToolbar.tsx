@@ -1,4 +1,5 @@
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
+import { isV2 } from './shell.js';
 import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
 import type { Prompt, RewriteMode } from '@qiu-creator/contracts';
 import type {
@@ -23,6 +24,13 @@ import { Icon, type IconName } from './Icon.js';
 import { LanguageModelSwitch } from './AiChoices.js';
 import { Animated, Presence } from './motion.js';
 import { PromptPicker } from './PromptPicker.js';
+
+/**
+ * The prompt picker's shortcut: ⌘K, or ⇧⌘K in v2, where ⌘K is global search
+ * (QC-161 M2-3). Read when used: the shell is known only once the window starts.
+ */
+const promptShift = (): boolean => isV2();
+const promptKeys = (): string => (isV2() ? 'Meta+Shift+K' : 'Meta+K');
 
 /** What a toolbar button asks for. */
 export type ToolbarAction =
@@ -262,13 +270,15 @@ export function SelectionToolbar({
   useEffect(() => {
     if (!active || disabled) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (!e.metaKey || e.shiftKey || e.altKey || e.isComposing) return;
+      if (!e.metaKey || e.altKey || e.isComposing) return;
       const key = e.key.toLowerCase();
-      if (key !== 'j' && key !== 'k') return;
+      // v2 (QC-161 M2-3): ⌘K is global search, so the prompt picker moves to ⇧⌘K.
+      const prompt = key === 'k' && e.shiftKey === promptShift();
+      if (key === 'j' ? e.shiftKey : !prompt) return;
       if (!openRef.current && show() === null) return;
       e.preventDefault();
-      // ⌘K: straight into the prompt picker.
-      if (key === 'k') {
+      // ⌘K (⇧⌘K in v2): straight into the prompt picker.
+      if (prompt) {
         e.stopPropagation();
         setExtra('prompt');
         return;
@@ -345,7 +355,7 @@ export function SelectionToolbar({
       <ToolbarButton
         key={b.id}
         className="ftb__btn"
-        aria-keyshortcuts={b.id === 'prompt' ? 'Meta+K' : undefined}
+        aria-keyshortcuts={b.id === 'prompt' ? promptKeys() : undefined}
         disabled={imageOff}
         aria-label={t(b.label)}
         title={imageOff ? imageDisabledReason : place?.side === 'left' ? t(b.label) : undefined}
@@ -413,7 +423,9 @@ export function SelectionToolbar({
       onClose={() => {
         setExtra(null);
         requestAnimationFrame(() => {
-          bar.current?.querySelector<HTMLButtonElement>('[aria-keyshortcuts="Meta+K"]')?.focus();
+          bar.current
+            ?.querySelector<HTMLButtonElement>(`[aria-keyshortcuts="${promptKeys()}"]`)
+            ?.focus();
         });
       }}
     />

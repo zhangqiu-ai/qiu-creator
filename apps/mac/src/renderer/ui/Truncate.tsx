@@ -45,25 +45,68 @@ function FullTextTip({
   );
 }
 
+/**
+ * A work's details: its project, which is cut off first when room runs out,
+ * then 「· 字數 · 時間」, which always shows whole (QC-161 M2-3).
+ */
+function Meta({
+  className,
+  project,
+  detail,
+  projectRef,
+  detailRef,
+}: {
+  className: string;
+  project?: string | undefined;
+  detail: string;
+  projectRef: RefObject<HTMLSpanElement | null>;
+  detailRef: RefObject<HTMLSpanElement | null>;
+}) {
+  return (
+    <span className={`${className} ui-meta`}>
+      {project !== undefined && project !== '' && (
+        <>
+          <span ref={projectRef} className="ui-meta__project">
+            {project}
+          </span>
+          <span className="ui-meta__sep" aria-hidden="true">
+            ·
+          </span>
+        </>
+      )}
+      <span ref={detailRef} className="ui-meta__detail">
+        {detail}
+      </span>
+    </span>
+  );
+}
+
+interface ItemProps {
+  title: string;
+  /** The project the work is in, if any. */
+  project?: string | undefined;
+  /** 「1,286 字 · 昨天 15:20」 */
+  detail: string;
+  onOpen: () => void;
+}
+
 /** A v2 card: a thumbnail, a title of up to two lines and one line of details. */
 export function UiCard({
   title,
-  meta,
+  project,
+  detail,
   thumb,
   onOpen,
-}: {
-  title: string;
-  meta: string;
-  thumb?: ReactNode;
-  onOpen: () => void;
-}) {
+}: ItemProps & { thumb?: ReactNode }) {
   const titleRef = useRef<HTMLSpanElement>(null);
-  const metaRef = useRef<HTMLSpanElement>(null);
+  const projectRef = useRef<HTMLSpanElement>(null);
+  const detailRef = useRef<HTMLSpanElement>(null);
   return (
     <FullTextTip
       parts={[
         { ref: titleRef, text: title },
-        { ref: metaRef, text: meta },
+        { ref: projectRef, text: project ?? '' },
+        { ref: detailRef, text: detail },
       ]}
       trigger={
         <Button className="ui-card" onClick={onOpen}>
@@ -73,41 +116,43 @@ export function UiCard({
           <span ref={titleRef} className="ui-card__title">
             {title}
           </span>
-          <span ref={metaRef} className="ui-card__meta">
-            {meta}
-          </span>
+          <Meta
+            className="ui-card__meta"
+            project={project}
+            detail={detail}
+            projectRef={projectRef}
+            detailRef={detailRef}
+          />
         </Button>
       }
     />
   );
 }
 
-/** A v2 list row: one line of title and its details at the end. */
-export function UiListRow({
-  title,
-  meta,
-  onOpen,
-}: {
-  title: string;
-  meta: string;
-  onOpen: () => void;
-}) {
+/** A v2 list row: one line of title, then its project and details at the end. */
+export function UiListRow({ title, project, detail, onOpen }: ItemProps) {
   const titleRef = useRef<HTMLSpanElement>(null);
-  const metaRef = useRef<HTMLSpanElement>(null);
+  const projectRef = useRef<HTMLSpanElement>(null);
+  const detailRef = useRef<HTMLSpanElement>(null);
   return (
     <FullTextTip
       parts={[
         { ref: titleRef, text: title },
-        { ref: metaRef, text: meta },
+        { ref: projectRef, text: project ?? '' },
+        { ref: detailRef, text: detail },
       ]}
       trigger={
         <Button className="ui-row" onClick={onOpen}>
           <span ref={titleRef} className="ui-row__title">
             {title}
           </span>
-          <span ref={metaRef} className="ui-row__meta">
-            {meta}
-          </span>
+          <Meta
+            className="ui-row__meta"
+            project={project}
+            detail={detail}
+            projectRef={projectRef}
+            detailRef={detailRef}
+          />
         </Button>
       }
     />

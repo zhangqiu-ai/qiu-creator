@@ -7,7 +7,8 @@ import { defineMessages } from '../define.js';
  */
 export const ui = defineMessages({
   'zh-Hant': {
-    sampleMetaShort: '廚房 · 1,286 字 · 昨天 15:20',
+    sampleProjectShort: '廚房',
+    sampleDetail: '1,286 字 · 昨天 15:20',
     actionsLabel: '作品動作',
     tbAiImprove: 'AI 智能完善',
     tbSync: '同步到其他平台',
@@ -18,7 +19,7 @@ export const ui = defineMessages({
     sampleTitleLong:
       '阳台种番茄的第一个夏天：从一粒种子到二十斤果实，选种、育苗、搭架、授粉与病虫害防治的完整记录',
     sampleTitleShort: '周末腌一坛泡菜',
-    sampleMeta: '阳台种菜与城市小空间园艺实验记录（二〇二六年春夏季） · 1,286 字 · 昨天 15:20',
+    sampleProject: '阳台种菜与城市小空间园艺实验记录（二〇二六年春夏季）',
     more: '更多',
     saved: '已儲存',
     unsaved: '未儲存',
@@ -84,7 +85,8 @@ export const ui = defineMessages({
     sampleList: '作品',
   },
   'zh-Hans': {
-    sampleMetaShort: '厨房 · 1,286 字 · 昨天 15:20',
+    sampleProjectShort: '厨房',
+    sampleDetail: '1,286 字 · 昨天 15:20',
     actionsLabel: '作品操作',
     tbAiImprove: 'AI 智能完善',
     tbSync: '同步到其他平台',
@@ -95,7 +97,7 @@ export const ui = defineMessages({
     sampleTitleLong:
       '阳台种番茄的第一个夏天：从一粒种子到二十斤果实，选种、育苗、搭架、授粉与病虫害防治的完整记录',
     sampleTitleShort: '周末腌一坛泡菜',
-    sampleMeta: '阳台种菜与城市小空间园艺实验记录（二〇二六年春夏季） · 1,286 字 · 昨天 15:20',
+    sampleProject: '阳台种菜与城市小空间园艺实验记录（二〇二六年春夏季）',
     more: '更多',
     saved: '已保存',
     unsaved: '未保存',
@@ -161,7 +163,8 @@ export const ui = defineMessages({
     sampleList: '作品',
   },
   en: {
-    sampleMetaShort: 'Kitchen · 1,286 words · 15:20',
+    sampleProjectShort: 'Kitchen',
+    sampleDetail: '1,286 words · Yesterday 15:20',
     actionsLabel: 'Post actions',
     tbAiImprove: 'Improve with AI',
     tbSync: 'Sync to other platforms',
@@ -172,8 +175,7 @@ export const ui = defineMessages({
     sampleTitleLong:
       'My first summer growing tomatoes on the balcony: from one seed to ten kilos of fruit, with seeds, seedlings, trellises, pollination and pests',
     sampleTitleShort: 'Pickling a jar of vegetables over the weekend',
-    sampleMeta:
-      'Balcony gardening and small-space growing experiments (spring and summer 2026) · 1,286 words · Yesterday 15:20',
+    sampleProject: 'Balcony gardening and small-space growing experiments (spring and summer 2026)',
     more: 'More',
     saved: 'Saved',
     unsaved: 'Unsaved',

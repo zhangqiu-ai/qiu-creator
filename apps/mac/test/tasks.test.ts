@@ -14,6 +14,7 @@ import {
   countRows,
   filterRows,
   jobRow,
+  failedTasks,
   runningTasks,
   taskRows,
   uploadRow,
@@ -123,6 +124,14 @@ describe('task rows', () => {
     expect(runningTasks(jobs, uploads)).toBe(2);
     // The list never loaded: no number rather than a partial one.
     expect(runningTasks(null, uploads)).toBeNull();
+  });
+
+  it('counts failed imports for v2 素材庫 entry (QC-161 M2-3), the page filter 失敗 count', () => {
+    const jobs = [job({ status: 'running' }), job({ id: 'b', status: 'failed' })];
+    const uploads = [upload({ id: 'u2', state: 'failed' })];
+    expect(failedTasks(jobs, uploads)).toBe(countRows(taskRows(jobs, uploads)).fail);
+    expect(failedTasks(jobs, uploads)).toBe(2);
+    expect(failedTasks(null, uploads)).toBeNull();
   });
 
   it('labels SSRF refusals as blocked with a reason', () => {

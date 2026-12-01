@@ -21,6 +21,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Chip } from './Chip.js';
+import { isV2 } from './shell.js';
 import { anchorOf, ContextMenu, type MenuAnchor, type MenuEntry } from './ContextMenu.js';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
 import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
@@ -448,7 +449,8 @@ export function LibraryPage({
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey || e.shiftKey || e.altKey || e.isComposing) return;
       const key = e.key.toLowerCase();
-      if (key === 'n') {
+      // v2 (QC-161 M2-3): ⌘N is global, the sidebar's 新建作品 menu takes it.
+      if (key === 'n' && !isV2()) {
         e.preventDefault();
         setMenuOpen(true);
       } else if (key === 'f') {
@@ -2437,7 +2439,11 @@ function NewMenu({
           onOpenChange(next);
         }}
       >
-        <MenuTrigger className="btn btn--primary" aria-keyshortcuts="Meta+N" disabled={busy}>
+        <MenuTrigger
+          className="btn btn--primary"
+          aria-keyshortcuts={isV2() ? undefined : 'Meta+N'}
+          disabled={busy}
+        >
           <Icon name="plus" />
           {t('library.new')}
           <Icon name="chevronDown" size={14} />

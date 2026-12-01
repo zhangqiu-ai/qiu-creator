@@ -484,7 +484,25 @@
   white-space: nowrap;
 }
 :root[data-shell='v2'] .ui-row__meta {
-  flex: 0 0 min(240px, 40%);
+  flex: 0 0 min(280px, 45%);
+}
+/* The project gives way first; 「· 字數 · 時間」 always shows whole. */
+:root[data-shell='v2'] .ui-meta {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+:root[data-shell='v2'] .ui-meta__project {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .ui-meta__sep,
+:root[data-shell='v2'] .ui-meta__detail {
+  flex: none;
+  white-space: nowrap;
 }
 :root[data-shell='v2'] .tip.ui-tip-full {
   max-width: 360px;

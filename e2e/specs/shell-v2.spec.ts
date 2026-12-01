@@ -1,0 +1,245 @@
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { test } from '../fixtures/desktop.js';
+
+/*
+ * QC-161 M2-3: the v2 frame (PT-20261130-003 boards 03, 04 ①, V-01). A 44 px
+ * top bar holds the work tabs on every page and the active work's save state;
+ * the sidebar is 作品, 項目 and 工具 with 搜尋 (⌘K) and 新建 (⌘N) above and the
+ * workspace menu below; 匯入任務 and Prompt are reached from 素材庫 and
+ * AI 工作台. ⌘K, ⇧⌘K and ⌘N change only in v2: switching back to v1 brings
+ * the old keys back. The width is dragged or keyed and kept under v2's own
+ * key. QC161_SHOTS=<dir> saves shots for the side-by-side with the prototype.
+ */
+
+async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env['QC161_SHOTS'];
+  if (dir === undefined || dir === '') return;
+  mkdirSync(dir, { recursive: true });
+  await page.mouse.move(0, 0);
+  await page.screenshot({ path: path.join(dir, `m2-3-${name}.png`) });
+}
+
+const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
+const top = (page: Page): Locator => page.getByRole('banner', { name: '頂列' });
+const tabs = (page: Page): Locator => top(page).getByRole('tablist', { name: '已開啟的作品' });
+const lib = (page: Page) =>
+  nav(page)
+    .getByRole('button', { name: /^全部作品/ })
+    .first()
+    .click();
+
+async function toV2(page: Page): Promise<void> {
+  await expect(nav(page)).toBeVisible();
+  // Switching reloads the window, which ends this evaluation.
+  await page.evaluate("window.creatorhub.setShell('v2')").catch(() => undefined);
+  await expect(page.locator('html')).toHaveAttribute('data-shell', 'v2', { timeout: 15_000 });
+  await expect(nav(page)).toBeVisible();
+}
+
+async function selectText(page: Page, text: string): Promise<void> {
+  const found = await page.evaluate<boolean>(`(() => {
+    const root = document.querySelector('.tab-pane:not([hidden]) .qc-md-editor__content');
+    root.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    root.focus();
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walker.nextNode())) {
+      const i = n.textContent.indexOf(${JSON.stringify(text)});
+      if (i < 0) continue;
+      const r = document.createRange();
+      r.setStart(n, i);
+      r.setEnd(n, i + ${String(text.length)});
+      const s = getSelection();
+      s.removeAllRanges();
+      s.addRange(r);
+      window.dispatchEvent(new MouseEvent('mouseup'));
+      return true;
+    }
+    return false;
+  })()`);
+  expect(found).toBe(true);
+}
+
+test('v2 外框：頂列分頁、側欄資訊架構、⌘K／⇧⌘K／⌘N、側欄寬度（QC-161 M2-3）', async ({
+  desktop,
+}) => {
+  test.setTimeout(180_000);
+  const { page, backend } = desktop;
+  const c = backend.client;
+  await c.ai.setKey('anthropic', 'fake-anthropic-key');
+  await c.ai.consent('anthropic', backend.ai.providerStatus('anthropic').notice.version);
+  const project = await c.projects.create({ name: '阳台种菜' });
+  await c.works.create({
+    title: '阳台种番茄的第一个夏天',
+    markdown: '# 阳台种番茄的第一个夏天\n\n今年春天，我在六平米的阳台上种了四棵番茄。\n',
+    source: 'mac-app',
+    project_ids: [project.id],
+  });
+  await c.works.create({
+    title: '周末腌一坛泡菜',
+    markdown: '# 周末腌一坛泡菜\n',
+    source: 'mac-app',
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await toV2(page);
+
+  await test.step('側欄：作品、項目、工具；匯入任務與 Prompt 不在側欄；計數只留未分類與 Agent 提案', async () => {
+    await expect(nav(page).getByRole('group', { name: '作品' })).toBeVisible();
+    await expect(nav(page).getByRole('group', { name: '工具' })).toBeVisible();
+    await expect(nav(page).getByRole('button', { name: '素材庫', exact: true })).toBeVisible();
+    await expect(nav(page).getByRole('button', { name: 'AI 工作台', exact: true })).toBeVisible();
+    await expect(nav(page).getByRole('button', { name: /^匯入任務/ })).toHaveCount(0);
+    await expect(nav(page).getByRole('button', { name: /^Prompt$/ })).toHaveCount(0);
+    await expect(nav(page).getByRole('button', { name: '搜尋作品' })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Meta+K',
+    );
+    // 全部作品's count is hidden; 未分類 keeps its own.
+    await expect(
+      nav(page)
+        .getByRole('button', { name: /^全部作品/ })
+        .locator('.sb__count'),
+    ).toBeHidden();
+    await expect(
+      nav(page)
+        .getByRole('button', { name: /^未分類/ })
+        .locator('.sb__count'),
+    ).toHaveText('1');
+    await shot(page, 'library-1440');
+  });
+
+  await test.step('匯入任務從素材庫進，Prompt 從 AI 工作台進', async () => {
+    await nav(page).getByRole('button', { name: '素材庫', exact: true }).click();
+    await page.getByRole('button', { name: '匯入任務', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '匯入任務', level: 1 })).toBeVisible();
+    await nav(page).getByRole('button', { name: 'AI 工作台', exact: true }).click();
+    await page.getByRole('button', { name: 'Prompt 庫', exact: true }).click();
+    await expect(page.getByRole('heading', { name: /Prompt/, level: 1 })).toBeVisible();
+  });
+
+  await test.step('工作區選單：回收站、設定、外觀', async () => {
+    const menuButton = nav(page)
+      .locator('.v2-sb__foot')
+      .getByRole('button', { name: '工作區選單', exact: true });
+    await menuButton.click();
+    const menu = page.getByRole('menu', { name: '工作區選單' });
+    await expect(menu.getByRole('menuitem')).toHaveText([/^回收站/, /^設定/, /^外觀/]);
+    await shot(page, 'workspace-menu');
+    await menu.getByRole('menuitem', { name: /^外觀/ }).click();
+    await expect(page.getByRole('heading', { name: '外觀', level: 1 })).toBeVisible();
+  });
+
+  await test.step('頂列：作品分頁在每一頁都看得到；從別頁點分頁回到編輯器；儲存狀態只在編輯器', async () => {
+    await lib(page);
+    await page.locator('.card-grid .wcard').filter({ hasText: '阳台种番茄' }).first().click();
+    await expect(tabs(page).getByRole('tab', { name: /阳台种番茄/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(top(page).getByRole('group', { name: '儲存狀態' })).toContainText('已儲存');
+    await shot(page, 'editor-1440');
+    await lib(page);
+    await expect(tabs(page).getByRole('tab', { name: /阳台种番茄/ })).toBeVisible();
+    await expect(top(page).getByRole('group', { name: '儲存狀態' })).toHaveCount(0);
+    await tabs(page)
+      .getByRole('tab', { name: /阳台种番茄/ })
+      .click();
+    await expect(page.locator('.tab-pane:not([hidden]) .qc-md-editor__content')).toBeVisible();
+  });
+
+  await test.step('⇧⌘K 在選取時打開 Prompt 快選；⌘K 改成全域搜尋作品', async () => {
+    await selectText(page, '四棵番茄');
+    const ai = page.getByRole('toolbar', { name: 'AI 工具' });
+    await expect(ai).toBeVisible();
+    await expect(ai.getByRole('button', { name: /^Prompt/ })).toHaveAttribute(
+      'aria-keyshortcuts',
+      'Meta+Shift+K',
+    );
+    await page.keyboard.press('Meta+Shift+k');
+    await expect(ai.getByRole('combobox', { name: '搜尋 prompt，或直接輸入指令' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Meta+k');
+    const search = page.getByRole('searchbox').first();
+    await expect(page.getByRole('heading', { name: '全部作品', level: 1 })).toBeVisible();
+    await expect(search).toBeFocused();
+  });
+
+  await test.step('⌘N 在任何頁打開新建作品選單；選文章就開新分頁', async () => {
+    await nav(page).getByRole('button', { name: '素材庫', exact: true }).click();
+    const before = await tabs(page).getByRole('tab').count();
+    await page.keyboard.press('Meta+n');
+    const menu = page.getByRole('menu', { name: '新建作品' });
+    await expect(menu).toBeVisible();
+    await shot(page, 'new-menu');
+    await menu.getByRole('menuitem', { name: '文章' }).click();
+    await expect(tabs(page).getByRole('tab')).toHaveCount(before + 1);
+    // The new tab's editor replaces the old one in front.
+    await expect(page.locator('.tab-pane:not([hidden])')).toHaveCount(1);
+    await expect(
+      page.locator('.tab-pane:not([hidden]) .qc-md-editor__content').first(),
+    ).toBeVisible();
+  });
+
+  await test.step('側欄寬度：方向鍵調整，記在 v2 自己的鍵；⌃⌘S 收成 52 的圖示列', async () => {
+    const side = page.locator('.v2-frame__side');
+    expect(Math.round((await side.boundingBox())?.width ?? 0)).toBe(208);
+    const handle = page.getByRole('separator', { name: '調整側欄寬度' });
+    await handle.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(async () => Math.round((await side.boundingBox())?.width ?? 0)).toBe(224);
+    await expect
+      .poll(() => page.evaluate("localStorage.getItem('qc.v2.sidebar.width')"))
+      .toBe('224');
+    expect(await page.evaluate("localStorage.getItem('qc.sidebar.width')")).toBeNull();
+    await page.keyboard.press('Control+Meta+s');
+    await expect.poll(async () => Math.round((await side.boundingBox())?.width ?? 0)).toBe(52);
+    await expect(handle).toHaveAttribute('aria-disabled', 'true');
+    await shot(page, 'rail-1440');
+    await page.keyboard.press('Control+Meta+s');
+    await expect.poll(async () => Math.round((await side.boundingBox())?.width ?? 0)).toBe(224);
+  });
+
+  await test.step('760：側欄固定為圖示列，分頁縮短但目前的分頁一直看得到', async () => {
+    for (let i = 0; i < 5; i += 1) {
+      await page.keyboard.press('Meta+n');
+      await page
+        .getByRole('menu', { name: '新建作品' })
+        .getByRole('menuitem', { name: '文章' })
+        .click();
+      await expect(tabs(page).getByRole('tab')).toHaveCount(3 + i);
+    }
+    await page.setViewportSize({ width: 760, height: 900 });
+    await expect
+      .poll(async () =>
+        Math.round((await page.locator('.v2-frame__side').boundingBox())?.width ?? 0),
+      )
+      .toBe(52);
+    const shown = tabs(page).getByRole('tab');
+    await expect.poll(() => shown.count()).toBeLessThan(7);
+    await expect(tabs(page).locator('[role="tab"][aria-selected="true"]')).toBeVisible();
+    expect(
+      await tabs(page).evaluate((n) => {
+        const el = n as unknown as { scrollWidth: number; clientWidth: number };
+        return el.scrollWidth <= el.clientWidth;
+      }),
+    ).toBe(true);
+    await shot(page, 'editor-760');
+    await page.setViewportSize({ width: 1440, height: 900 });
+  });
+
+  await test.step('切回 v1：沒有頂列；⌘N 回到作品庫自己的新建選單', async () => {
+    await page.evaluate("window.creatorhub.setShell('v1')").catch(() => undefined);
+    await expect(page.locator('html')).not.toHaveAttribute('data-shell', { timeout: 15_000 });
+    await expect(nav(page)).toBeVisible();
+    await expect(page.getByRole('banner', { name: '頂列' })).toHaveCount(0);
+    await lib(page);
+    await page.keyboard.press('Meta+n');
+    await expect(page.locator('.new-menu__pop')).toBeVisible();
+    await expect(page.locator('.v2-menu')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+  });
+});

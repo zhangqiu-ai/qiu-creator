@@ -6,7 +6,7 @@ import { useEffect } from 'react';
  * callback through every level in between.
  */
 
-export type SettingsSection = 'ai' | 'agents' | 'publish' | 'search';
+export type SettingsSection = 'ai' | 'agents' | 'publish' | 'search' | 'appearance';
 
 const EVENT = 'qc:open-settings';
 
