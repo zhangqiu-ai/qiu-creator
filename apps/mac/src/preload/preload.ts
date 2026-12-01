@@ -122,6 +122,9 @@ const bridge: CreatorHubBridge = {
   setNavState: (state) => {
     ipcRenderer.send(IPC.navState, state);
   },
+  toggleFullScreen: () => {
+    ipcRenderer.send(IPC.toggleFullScreen);
+  },
 };
 
 contextBridge.exposeInMainWorld('creatorhub', bridge);

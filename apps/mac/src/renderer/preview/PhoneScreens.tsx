@@ -117,11 +117,14 @@ function Tap({
   label,
   onTap,
   className,
+  full,
   children,
 }: {
   label: string;
   onTap: () => void;
   className?: string;
+  /** The whole text, as the tip of a cut one (QC-162). */
+  full?: string;
   children: ReactNode;
 }) {
   return (
@@ -129,6 +132,7 @@ function Tap({
       type="button"
       className={`ph-tap ${className ?? ''}`}
       aria-label={label}
+      title={full}
       onClick={onTap}
     >
       {children}
@@ -161,8 +165,14 @@ export function FeedScreen({ model, actions }: { model: PhoneModel; actions: Pho
     </Tap>
   );
   const titleTap = (className: string) => (
-    <Tap label={t('phone.editTitle')} onTap={goTitle} className={className}>
-      {model.title.value}
+    <Tap
+      label={t('phone.editTitle')}
+      onTap={goTitle}
+      className={className}
+      full={model.title.value}
+    >
+      {/* The lines are cut on this span: the button's padding then never shows part of the next one (QC-162). */}
+      <span className="ph-tap__text">{model.title.value}</span>
     </Tap>
   );
   const tabs = (

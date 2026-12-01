@@ -12,6 +12,7 @@ import {
   blockEndAt,
   blockNumbers,
   MarkdownEditor,
+  type EditorFormatting,
   type EditorMode,
   type MarkdownEditorHandle,
   type MarkdownRange,
@@ -26,6 +27,10 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { codeText, t, useLocale } from './i18n.js';
+import { DocTitle } from './DocTitle.js';
+import { PropsInspector, STATUS_ORDER } from './PropsInspector.js';
+import { EditorToolbarV2 } from './EditorToolbarV2.js';
+import { useSavedAt, useSelectedWords } from './editor-status.js';
 import { AiPanel, type AiSelection, type AiTab } from './AiPanel.js';
 import { AI_BLOCK_LABEL, AiProviders, RewriteSession } from './ai-session.js';
 import { FullTextSession } from './ai-fulltext.js';
@@ -77,7 +82,6 @@ import {
 import { isV2 } from './shell.js';
 import { workFrame } from './work-v2.js';
 
-const STATUS_ORDER: readonly WorkStatus[] = ['drafting', 'in_review', 'ready', 'published'];
 const EMPTY_INSERT: InsertState = { pending: [], notice: null };
 
 /** True when the caret sits in an empty block (where `/` opens the insert menu). */
@@ -273,6 +277,13 @@ function SessionEditor({
   /** Bumped when the draft is replaced from outside the editor, to remount it. */
   const [editorKey, setEditorKey] = useState(0);
   const [mode, setMode] = useState<EditorMode>('visual');
+  const v2 = isV2();
+  // The visual editor's formatting for the v2 toolbar; a new one with each editor mount.
+  const [formatting, setFormatting] = useState<EditorFormatting | null>(null);
+  useEffect(() => {
+    const next = editor.current?.formatting ?? null;
+    if (next !== formatting) setFormatting(next);
+  });
   // Only `source` is forced back: visual is the default, and a document it cannot take stays in source.
   const forcedMode = useRef<EditorMode | undefined>(
     initialView?.mode === 'source' ? 'source' : undefined,
@@ -837,6 +848,9 @@ function SessionEditor({
   const rev = numbers.get(state.baseRevision);
   const words = useMemo(() => countWords(state.draft.markdown), [state.draft.markdown]);
   // v2 (QC-161 M2-4): what the mode bar and the status bar show for this work.
+  const selectedWords = useSelectedWords(docRef, mode);
+  const savedAt = useSavedAt(state.status, work.updated_at);
+  const unkept = rewriteState?.candidate != null;
   useEffect(() => {
     if (!isV2()) return;
     workFrame().setReport(work.id, {
@@ -845,8 +859,38 @@ function SessionEditor({
       save: state.status,
       status: state.draft.status,
       readOnly,
+      view: mode,
+      selected: selectedWords,
+      savedAt,
+      unkept,
     });
-  }, [work.id, words, rev, state.status, state.draft.status, readOnly]);
+  }, [
+    work.id,
+    words,
+    rev,
+    state.status,
+    state.draft.status,
+    readOnly,
+    mode,
+    selectedWords,
+    savedAt,
+    unkept,
+  ]);
+  // The status bar's 視覺／源碼, 重試 and 比較 act on this editor (not state: nothing re-renders).
+  useEffect(() => {
+    if (!isV2()) return;
+    workFrame().setCommands(work.id, {
+      setView: (view) => {
+        editor.current?.requestMode(view);
+      },
+      retrySave: () => {
+        void session.save();
+      },
+      openConflict: () => {
+        setDialogOpen(true);
+      },
+    });
+  }, [work.id, session]);
   const conflict = state.status === 'conflict';
   // The dialog opens on a 409 and stays open after resolving, until 返回編輯.
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -923,89 +967,102 @@ function SessionEditor({
   return (
     <>
       <main className="page editor" aria-label={t('editor.pageLabel')} inert={dialogOpen}>
-        <header className="editor__bar">
-          <input
-            className="editor__title"
-            aria-label={t('editor.titleLabel')}
-            readOnly={readOnly}
-            value={state.draft.title}
-            onChange={(e) => {
-              session.edit({ title: e.target.value });
-            }}
-            onCompositionStart={() => {
-              session.setComposing(true);
-            }}
-            onCompositionEnd={() => {
-              session.setComposing(false);
+        {/* v2 (QC-161 M3, V-01): the title is the text's first line; words, saving and 視覺／源碼
+            are in the status bar; 狀態, tags and projects are the 屬性 inspector. */}
+        {v2 ? (
+          <EditorToolbarV2
+            formatting={formatting}
+            insert={{
+              blocked: insertBlocked,
+              onLibrary: openDrawer,
+              onUpload: () => {
+                fileInput.current?.click();
+              },
             }}
           />
-          {source !== null && (
-            <span className="src-ext" title={source.file ?? undefined}>
-              <Icon name="folder" size={12} />
-              {source.folder === null ? (
-                source.label
-              ) : (
-                <>
-                  {t('format.sourceExternal')} · <span className="mono">{source.folder}</span>
-                </>
+        ) : (
+          <header className="editor__bar">
+            <input
+              className="editor__title"
+              aria-label={t('editor.titleLabel')}
+              readOnly={readOnly}
+              value={state.draft.title}
+              onChange={(e) => {
+                session.edit({ title: e.target.value });
+              }}
+              onCompositionStart={() => {
+                session.setComposing(true);
+              }}
+              onCompositionEnd={() => {
+                session.setComposing(false);
+              }}
+            />
+            {source !== null && (
+              <span className="src-ext" title={source.file ?? undefined}>
+                <Icon name="folder" size={12} />
+                {source.folder === null ? (
+                  source.label
+                ) : (
+                  <>
+                    {t('format.sourceExternal')} · <span className="mono">{source.folder}</span>
+                  </>
+                )}
+              </span>
+            )}
+            <span className="save-status" role="status" aria-live="polite">
+              <SaveChip
+                status={state.status}
+                readOnly={readOnly}
+                onAct={() => {
+                  if (conflict) setDialogOpen(true);
+                  else void session.save();
+                }}
+              />
+              {rewriteState?.candidate != null && (
+                <span className="chip chip--warn editor__unkept">{t('ai.unkept')}</span>
               )}
             </span>
-          )}
-          <span className="save-status" role="status" aria-live="polite">
-            <SaveChip
-              status={state.status}
-              readOnly={readOnly}
-              onAct={() => {
-                if (conflict) setDialogOpen(true);
-                else void session.save();
-              }}
-            />
-            {rewriteState?.candidate != null && (
-              <span className="chip chip--warn editor__unkept">{t('ai.unkept')}</span>
+            {state.status === 'error' && (
+              <button
+                type="button"
+                className="btn btn--small"
+                onClick={() => {
+                  void session.save();
+                }}
+              >
+                {t('common.retry')}
+              </button>
             )}
-          </span>
-          {state.status === 'error' && (
-            <button
-              type="button"
-              className="btn btn--small"
-              onClick={() => {
-                void session.save();
-              }}
-            >
-              {t('common.retry')}
-            </button>
-          )}
-          {rev !== undefined && <Chip>r{rev}</Chip>}
-          <span className="editor__words">{t('editor.wordCount', { count: words })}</span>
-          <div className="editor__actions">
-            <div className="seg" role="group" aria-label={t('editor.modeGroup')}>
-              {(['visual', 'source'] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  aria-pressed={mode === m}
-                  aria-keyshortcuts="Meta+/"
-                  onClick={() => {
-                    editor.current?.requestMode(m);
-                  }}
-                >
-                  {t(m === 'visual' ? 'editor.modeVisual' : 'editor.modeSource')}
-                </button>
-              ))}
+            {rev !== undefined && <Chip>r{rev}</Chip>}
+            <span className="editor__words">{t('editor.wordCount', { count: words })}</span>
+            <div className="editor__actions">
+              <div className="seg" role="group" aria-label={t('editor.modeGroup')}>
+                {(['visual', 'source'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={mode === m}
+                    aria-keyshortcuts="Meta+/"
+                    onClick={() => {
+                      editor.current?.requestMode(m);
+                    }}
+                  >
+                    {t(m === 'visual' ? 'editor.modeVisual' : 'editor.modeSource')}
+                  </button>
+                ))}
+              </div>
+              <InsertMenu
+                disabled={insertBlocked !== null}
+                disabledReason={insertBlocked}
+                onLibrary={openDrawer}
+                onUpload={() => {
+                  fileInput.current?.click();
+                }}
+              />
             </div>
-            <InsertMenu
-              disabled={insertBlocked !== null}
-              disabledReason={insertBlocked}
-              onLibrary={openDrawer}
-              onUpload={() => {
-                fileInput.current?.click();
-              }}
-            />
-          </div>
-        </header>
-
-        {/* v2 (QC-161 M2-4): status, tags and projects are the 屬性 inspector. */}
-        {!isV2() && meta}
+          </header>
+        )}
+        {!v2 && meta}
 
         {/* QC-097: an agent working on this work right now. */}
         <LiveBanner
@@ -1245,6 +1302,22 @@ function SessionEditor({
                 onNotice={setNotice}
               />
             )}
+            {v2 && (
+              <DocTitle
+                title={state.draft.title}
+                readOnly={readOnly}
+                source={source}
+                onChange={(title) => {
+                  session.edit({ title });
+                }}
+                onComposing={(composing) => {
+                  session.setComposing(composing);
+                }}
+                onEnter={() => {
+                  editor.current?.focus();
+                }}
+              />
+            )}
             <CoverStrip
               client={client}
               workId={work.id}
@@ -1264,8 +1337,9 @@ function SessionEditor({
             <MarkdownEditor
               key={`${work.id}:${editorKey}:${state.epoch}`}
               // v2 (QC-161 M2-4): ⌘K is global search, so the link dialog moves to ⌥⌘K.
-              linkShortcut={isV2() ? 'alt-mod-k' : undefined}
-              fitToolbar={isV2()}
+              linkShortcut={v2 ? 'alt-mod-k' : undefined}
+              // v2 (QC-161 M3) draws its own toolbar above the text (EditorToolbarV2).
+              toolbar={!v2}
               ref={editor}
               // A remount after an outside write (QC-123: AI rewrites land at once) keeps
               // the mode the user is in; visual stays the default otherwise.
@@ -1322,9 +1396,37 @@ function SessionEditor({
           ...(isV2()
             ? {
                 props: (
-                  <aside className="panel v2-props" aria-label={t('workV2.props')}>
-                    {meta}
-                  </aside>
+                  <PropsInspector
+                    projects={
+                      <ProjectTags
+                        client={client}
+                        workId={work.id}
+                        title={state.draft.title}
+                        initial={work.project_ids}
+                      />
+                    }
+                    status={state.draft.status}
+                    onStatus={(status) => {
+                      session.edit({ status });
+                    }}
+                    tags={
+                      <TagEditor
+                        tags={state.draft.tags}
+                        disabled={readOnly}
+                        onChange={(tags) => {
+                          session.edit({ tags });
+                        }}
+                      />
+                    }
+                    readOnly={readOnly}
+                    revision={rev}
+                    savedAt={savedAt}
+                    onHistory={() => {
+                      side.show('history');
+                    }}
+                    kind={work.type}
+                    source={source}
+                  />
                 ),
               }
             : {}),

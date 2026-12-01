@@ -1,0 +1,343 @@
+/*
+ * QC-161 M3: the v2 article editor (PT-20261130-003 V-01, V-02 and the
+ * collapse board ③; 方案 8.1). The toolbar row under the mode bar, the
+ * reading column (780 wide, the title its first line), the status bar's
+ * 視覺／源碼 and the 屬性 inspector. Every rule is under
+ * :root[data-shell='v2']: the released v1 editor does not change.
+ */
+
+/* The toolbar row (V-01): its own row under the mode bar, items from the left, never a scrollbar. */
+:root[data-shell='v2'] .v2-edtb {
+  flex: none;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--ui-bg-surface);
+  overflow: hidden;
+}
+:root[data-shell='v2'] .v2-edtb__bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+:root[data-shell='v2'] .v2-edtb__sep {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background: var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .v2-edtb__bar .ui-btn {
+  flex: none;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .v2-edtb__bar .ui-btn[aria-pressed='true'],
+:root[data-shell='v2'] .v2-edtb__bar .ui-btn[data-pressed] {
+  background: var(--ui-bg-selected);
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .v2-edtb__bar .ui-btn:disabled {
+  color: var(--ui-text-muted);
+  opacity: 0.55;
+}
+:root[data-shell='v2'] .v2-edtb__block {
+  gap: 4px;
+}
+:root[data-shell='v2'] .v2-edtb__block-name {
+  max-width: 6em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .v2-edtb__pop .pop__item {
+  justify-content: flex-start;
+}
+:root[data-shell='v2'] .v2-edtb__pop kbd,
+:root[data-shell='v2'] .v2-edtb__pop [data-slot='menu-item-shortcut'] {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--ui-text-muted);
+  font: inherit;
+  font-size: 12px;
+}
+:root[data-shell='v2'] .v2-edtb__check {
+  margin-left: auto;
+  padding-left: 16px;
+  display: inline-flex;
+}
+/* 段落 menu: each style looks like itself. */
+:root[data-shell='v2'] .v2-edtb__style--h1 {
+  font-size: 18px;
+  font-weight: 700;
+}
+:root[data-shell='v2'] .v2-edtb__style--h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+:root[data-shell='v2'] .v2-edtb__style--h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+:root[data-shell='v2'] .v2-edtb__style--quote {
+  padding-left: 8px;
+  border-left: 2px solid var(--ui-border-control);
+  color: var(--ui-text-secondary);
+}
+
+/* The reading column (方案 8.1): 780 wide, 56 at the sides (24 when narrow), the title first. */
+:root[data-shell='v2'] .tab-pane > main.editor {
+  container: v2doc / inline-size;
+}
+:root[data-shell='v2'] .editor__doc {
+  display: flex;
+  flex-direction: column;
+  background: var(--ui-bg-surface);
+}
+/* The text fills what is left under the title (a click below the last line still lands in it). */
+:root[data-shell='v2'] .editor__doc > * {
+  flex: none;
+}
+:root[data-shell='v2'] .editor__doc > .qc-md-editor {
+  flex: 1 0 auto;
+  min-height: 0;
+}
+:root[data-shell='v2'] .v2-doc-head,
+:root[data-shell='v2'] .editor__doc .qc-md-editor__content,
+:root[data-shell='v2'] .editor__doc .qc-md-editor__source,
+:root[data-shell='v2'] .editor__doc .qc-md-editor__confirm {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(780px + 2 * 56px);
+  margin-left: auto;
+  margin-right: auto;
+  padding-left: 56px;
+  padding-right: 56px;
+}
+:root[data-shell='v2'] .v2-doc-head {
+  padding-top: 40px;
+}
+:root[data-shell='v2'] .v2-doc-title {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+  min-height: 1lh;
+  background: transparent;
+  color: var(--ui-text-primary);
+  font: inherit;
+  font-size: 30px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+:root[data-shell='v2'] .v2-doc-title::placeholder {
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .v2-doc-title:focus-visible {
+  border-radius: var(--ui-radius-sm);
+  box-shadow: 0 0 0 2px var(--ui-focus-ring);
+}
+:root[data-shell='v2'] .v2-doc-src {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--ui-text-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+:root[data-shell='v2'] .editor__doc .qc-md-editor__content {
+  padding-top: 20px;
+  padding-bottom: 96px;
+  font-size: 16.5px;
+  line-height: 1.8;
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .editor__doc .qc-md-editor__content > * {
+  margin-top: 0;
+  margin-bottom: 16px;
+}
+:root[data-shell='v2'] .editor__doc .qc-md-editor__content h1 {
+  margin-top: 32px;
+  font-size: 28px;
+  line-height: 1.4;
+  font-weight: 650;
+}
+:root[data-shell='v2'] .editor__doc .qc-md-editor__content h2 {
+  margin-top: 32px;
+  font-size: 23px;
+  line-height: 1.45;
+  font-weight: 600;
+}
+:root[data-shell='v2'] .editor__doc .qc-md-editor__content h3 {
+  margin-top: 24px;
+  font-size: 19px;
+  line-height: 1.5;
+  font-weight: 600;
+}
+:root[data-shell='v2'] .editor__doc .qc-md-editor__content h4,
+:root[data-shell='v2'] .editor__doc .qc-md-editor__content h5,
+:root[data-shell='v2'] .editor__doc .qc-md-editor__content h6 {
+  margin-top: 20px;
+  font-size: 16.5px;
+  font-weight: 600;
+}
+/* A table scrolls inside itself (方案 8.1), the page never sideways. */
+:root[data-shell='v2'] .editor__doc .qc-md-editor__content table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+:root[data-shell='v2'] .editor__doc .qc-md-editor__source {
+  max-width: calc(780px + 2 * 56px);
+  padding-top: 20px;
+  padding-bottom: 96px;
+  font-size: 14px;
+  line-height: 1.8;
+}
+@container v2doc (max-width: 720px) {
+  :root[data-shell='v2'] .v2-doc-head,
+  :root[data-shell='v2'] .editor__doc .qc-md-editor__content,
+  :root[data-shell='v2'] .editor__doc .qc-md-editor__source,
+  :root[data-shell='v2'] .editor__doc .qc-md-editor__confirm {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+  :root[data-shell='v2'] .v2-doc-head {
+    padding-top: 28px;
+  }
+  :root[data-shell='v2'] .v2-doc-title {
+    font-size: 26px;
+  }
+}
+
+/* The status bar's right (V-01): 已選取, 視覺／源碼, full screen. Narrow: the selection and the time go first (board ⑤). */
+:root[data-shell='v2'] .v2-status {
+  container: v2status / inline-size;
+}
+:root[data-shell='v2'] .ui-seg--sm {
+  height: 22px;
+  font-size: 12px;
+}
+:root[data-shell='v2'] .ui-seg--sm .ui-seg__item {
+  padding: 0 8px;
+}
+:root[data-shell='v2'] .v2-status__full {
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .v2-status__warn {
+  color: var(--ui-status-warning);
+}
+:root[data-shell='v2'] .ui-save__at {
+  margin-left: 4px;
+}
+@container v2status (max-width: 560px) {
+  :root[data-shell='v2'] .v2-status__sel,
+  :root[data-shell='v2'] .ui-save__at {
+    display: none;
+  }
+}
+
+/* 屬性 inspector (檢查器 board): label and value on one line each, thin rules, no cards. */
+:root[data-shell='v2'] .v2-props {
+  padding: 8px 16px 16px;
+}
+:root[data-shell='v2'] .v2-props__list {
+  margin: 0;
+}
+:root[data-shell='v2'] .v2-props__row {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .v2-props__label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  font-size: 13px;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .v2-props__value {
+  margin: 0;
+  min-width: 0;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .v2-props__status {
+  gap: 6px;
+}
+:root[data-shell='v2'] .v2-props__version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .v2-props__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-text-primary);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+:root[data-shell='v2'] .v2-props__source {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+:root[data-shell='v2'] .v2-props__source .mono {
+  overflow-wrap: anywhere;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .v2-props__note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ui-text-muted);
+}
+/* The tag and project editors keep their v1 parts; in the inspector they fill the value cell. */
+:root[data-shell='v2'] .v2-props__value > * {
+  max-width: 100%;
+}
+
+/* A picture's edit and delete buttons (MDXEditor's) show on hover or focus, not over every picture (V-01). */
+:root[data-shell='v2'] .editor__doc [data-editor-block-type='image'] > [class*='editImageToolbar'] {
+  opacity: 0;
+}
+:root[data-shell='v2']
+  .editor__doc
+  [data-editor-block-type='image']:is(:hover, :focus-within)
+  > [class*='editImageToolbar'] {
+  opacity: 1;
+}

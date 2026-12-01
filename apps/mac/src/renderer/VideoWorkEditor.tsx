@@ -44,6 +44,8 @@ import { LiveBanner } from './AgentLive.js';
 import { ProposalsSideTab, usePendingFor } from './ProposalsSideTab.js';
 import { TagEditor } from './TagEditor.js';
 import { ProjectTags } from './ProjectTags.js';
+import { PropsInspector, STATUS_ORDER } from './PropsInspector.js';
+import { useSavedAt } from './editor-status.js';
 import { TechnicalDetails } from './TechnicalDetails.js';
 import { useToast } from './toasts.js';
 import { uploadBlob, uploadFile } from './upload-wait.js';
@@ -67,7 +69,6 @@ import { WorkSession, type Draft, type SaveError } from './work-session.js';
 import { isV2 } from './shell.js';
 import { workFrame } from './work-v2.js';
 
-const STATUS_ORDER: readonly WorkStatus[] = ['drafting', 'in_review', 'ready', 'published'];
 const EMPTY_INSERT: InsertState = { pending: [], notice: null };
 
 export interface VideoWorkEditorProps {
@@ -506,6 +507,7 @@ function VideoEditor({
   // ---- Derived ---------------------------------------------------------------------------------
   const rev = numbers.get(state.baseRevision);
   // v2 (QC-161 M2-4): what the mode bar and the status bar show for this work.
+  const savedAt = useSavedAt(state.status, work.updated_at);
   useEffect(() => {
     if (!isV2()) return;
     workFrame().setReport(work.id, {
@@ -514,8 +516,17 @@ function VideoEditor({
       save: state.status,
       status: state.draft.status,
       readOnly,
+      savedAt,
     });
-  }, [work.id, rev, state.status, state.draft.status, readOnly]);
+  }, [work.id, rev, state.status, state.draft.status, readOnly, savedAt]);
+  useEffect(() => {
+    if (!isV2()) return;
+    workFrame().setCommands(work.id, {
+      retrySave: () => {
+        void session.save();
+      },
+    });
+  }, [work.id, session]);
   const orientation = orientationOf(asset?.width ?? null, asset?.height ?? null);
   const moments = result?.key_moments ?? [];
   const onPlayerKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -578,24 +589,25 @@ function VideoEditor({
         aria-label={t('videoWork.pageLabel')}
         inert={state.status === 'conflict'}
       >
-        <header className="editor__bar">
-          <span className="post__kind">
-            <Icon name="video" size={14} />
-            {t('format.typeVideo')}
-          </span>
-          <span className="save-status" role="status" aria-live="polite">
-            <SaveChip
-              status={state.status}
-              readOnly={readOnly}
-              onAct={() => {
-                void session.save();
-              }}
-            />
-          </span>
-          {rev !== undefined && <Chip>r{rev}</Chip>}
-        </header>
-
-        {/* v2 (QC-161 M2-4): status, tags and projects are the 屬性 inspector. */}
+        {!isV2() && (
+          <header className="editor__bar">
+            <span className="post__kind">
+              <Icon name="video" size={14} />
+              {t('format.typeVideo')}
+            </span>
+            <span className="save-status" role="status" aria-live="polite">
+              <SaveChip
+                status={state.status}
+                readOnly={readOnly}
+                onAct={() => {
+                  void session.save();
+                }}
+              />
+            </span>
+            {rev !== undefined && <Chip>r{rev}</Chip>}
+          </header>
+        )}
+        {/* v2 (QC-161 M3): kind, saving and r{n} are the mode bar, the status bar and 屬性. */}
         {!isV2() && meta}
 
         {/* QC-097: an agent working on this work right now. */}
@@ -963,9 +975,37 @@ function VideoEditor({
           ...(isV2()
             ? {
                 props: (
-                  <aside className="panel v2-props" aria-label={t('workV2.props')}>
-                    {meta}
-                  </aside>
+                  <PropsInspector
+                    projects={
+                      <ProjectTags
+                        client={client}
+                        workId={work.id}
+                        title={draft.title}
+                        initial={work.project_ids}
+                      />
+                    }
+                    status={draft.status}
+                    onStatus={(status) => {
+                      session.edit({ status });
+                    }}
+                    tags={
+                      <TagEditor
+                        tags={draft.tags}
+                        disabled={readOnly}
+                        onChange={(tags) => {
+                          session.edit({ tags });
+                        }}
+                      />
+                    }
+                    readOnly={readOnly}
+                    revision={rev}
+                    savedAt={savedAt}
+                    onHistory={() => {
+                      side.show('history');
+                    }}
+                    kind={work.type}
+                    source={null}
+                  />
                 ),
               }
             : {}),

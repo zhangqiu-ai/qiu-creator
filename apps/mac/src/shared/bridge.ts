@@ -178,6 +178,8 @@ export interface CreatorHubBridge {
   getWindowState: () => Promise<WindowState>;
   /** The window entered or left full screen. */
   onWindowState: (listener: (state: WindowState) => void) => () => void;
+  /** QC-161 M3: the status bar's full-screen button, the same as 顯示方式 › 進入全螢幕. */
+  toggleFullScreen: () => void;
   /** 前往 › 後退／前進 in the menu bar follow the window's history (QC-141). */
   setNavState: (state: NavState) => void;
 }
@@ -315,6 +317,7 @@ export const IPC = {
   tabCommand: 'creatorhub:tab-command',
   getWindowState: 'creatorhub:get-window-state',
   windowState: 'creatorhub:window-state',
+  toggleFullScreen: 'creatorhub:toggle-full-screen',
   navState: 'creatorhub:nav-state',
 } as const;
 

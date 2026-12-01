@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@lexical/react": "^0.48.0",
+    "@lexical/rich-text": "^0.48.0",
     "@lexical/utils": "^0.48.0",
     "@mdxeditor/editor": "^4.5.0",
     "@qiu-creator/i18n": "workspace:*",

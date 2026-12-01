@@ -73,11 +73,12 @@ import { LiveBanner } from './AgentLive.js';
 import { ProposalsSideTab, usePendingFor } from './ProposalsSideTab.js';
 import { TagEditor } from './TagEditor.js';
 import { ProjectTags } from './ProjectTags.js';
+import { PropsInspector, STATUS_ORDER } from './PropsInspector.js';
+import { useSavedAt } from './editor-status.js';
 import { WorkSession, type Draft, type DraftCover, type SaveError } from './work-session.js';
 import { isV2 } from './shell.js';
 import { workFrame } from './work-v2.js';
 
-const STATUS_ORDER: readonly WorkStatus[] = ['drafting', 'in_review', 'ready', 'published'];
 const EMPTY_INSERT: InsertState = { pending: [], notice: null };
 /** Crops shown when choosing a cover (PT-20261121-001): 3:4, 1:1, 2.35:1. */
 const COVER_CROPS = [
@@ -471,6 +472,7 @@ function PostEditor({
   // ---- Derived --------------------------------------------------------------------------------
   const rev = numbers.get(state.baseRevision);
   // v2 (QC-161 M2-4): what the mode bar and the status bar show for this work.
+  const savedAt = useSavedAt(state.status, work.updated_at);
   useEffect(() => {
     if (!isV2()) return;
     workFrame().setReport(work.id, {
@@ -479,8 +481,17 @@ function PostEditor({
       save: state.status,
       status: state.draft.status,
       readOnly,
+      savedAt,
     });
-  }, [work.id, rev, state.status, state.draft.status, readOnly]);
+  }, [work.id, rev, state.status, state.draft.status, readOnly, savedAt]);
+  useEffect(() => {
+    if (!isV2()) return;
+    workFrame().setCommands(work.id, {
+      retrySave: () => {
+        void session.save();
+      },
+    });
+  }, [work.id, session]);
   const shownCover = coverAssetId(ids, cover);
   const counts = imageCounts(ids.length);
   const titles = titleCounts(draft.title);
@@ -609,30 +620,31 @@ function PostEditor({
         aria-label={t('imagePost.pageLabel')}
         inert={state.status === 'conflict'}
       >
-        <header className="editor__bar">
-          <span className="post__kind">
-            <Icon name="image" size={14} />
-            {t('format.typeImage')}
-          </span>
-          {source !== null && (
-            <span className="src-ext" title={source.file ?? undefined}>
-              <Icon name="folder" size={12} />
-              {source.label}
+        {!isV2() && (
+          <header className="editor__bar">
+            <span className="post__kind">
+              <Icon name="image" size={14} />
+              {t('format.typeImage')}
             </span>
-          )}
-          <span className="save-status" role="status" aria-live="polite">
-            <SaveChip
-              status={state.status}
-              readOnly={readOnly}
-              onAct={() => {
-                void session.save();
-              }}
-            />
-          </span>
-          {rev !== undefined && <Chip>r{rev}</Chip>}
-        </header>
-
-        {/* v2 (QC-161 M2-4): status, tags and projects are the 屬性 inspector. */}
+            {source !== null && (
+              <span className="src-ext" title={source.file ?? undefined}>
+                <Icon name="folder" size={12} />
+                {source.label}
+              </span>
+            )}
+            <span className="save-status" role="status" aria-live="polite">
+              <SaveChip
+                status={state.status}
+                readOnly={readOnly}
+                onAct={() => {
+                  void session.save();
+                }}
+              />
+            </span>
+            {rev !== undefined && <Chip>r{rev}</Chip>}
+          </header>
+        )}
+        {/* v2 (QC-161 M3): kind, saving and r{n} are the mode bar, the status bar and 屬性. */}
         {!isV2() && meta}
 
         {/* QC-097: an agent working on this work right now. */}
@@ -1100,9 +1112,37 @@ function PostEditor({
           ...(isV2()
             ? {
                 props: (
-                  <aside className="panel v2-props" aria-label={t('workV2.props')}>
-                    {meta}
-                  </aside>
+                  <PropsInspector
+                    projects={
+                      <ProjectTags
+                        client={client}
+                        workId={work.id}
+                        title={draft.title}
+                        initial={work.project_ids}
+                      />
+                    }
+                    status={draft.status}
+                    onStatus={(status) => {
+                      session.edit({ status });
+                    }}
+                    tags={
+                      <TagEditor
+                        tags={draft.tags}
+                        disabled={readOnly}
+                        onChange={(tags) => {
+                          session.edit({ tags });
+                        }}
+                      />
+                    }
+                    readOnly={readOnly}
+                    revision={rev}
+                    savedAt={savedAt}
+                    onHistory={() => {
+                      side.show('history');
+                    }}
+                    kind={work.type}
+                    source={source}
+                  />
                 ),
               }
             : {}),
