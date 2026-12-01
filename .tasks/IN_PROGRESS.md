@@ -36,6 +36,8 @@
 
 **Started:** 2026-11-28
 
+**恢復（2026-12-01）:** 使用者問「都跑了一個小時了還在跑，每次發新版本都會跑這麼久嗎？」，同意恢復。現況一次 UI 交付要跑 v1／v2 矩陣與全套兩種模式加開發建置，總計超過一小時。沿用 test/qc126-e2e-speed（780b7d6、fae0b58）並跟上 main；量測要照 qc-fullsuite.lock 排隊。
+
 ## QC-033: Mac 生產可用實機驗收
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3
