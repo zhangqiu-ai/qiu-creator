@@ -1277,6 +1277,7 @@ function SessionEditor({
                   rewriteState?.phase === 'busy'
                 }
                 imageDisabledReason={imageDisabledReason}
+                formatting={v2 ? formatting : null}
                 onAction={onToolbar}
                 onManagePrompts={() => {
                   void session.save().finally(() => onOpenPrompts?.());
@@ -1481,6 +1482,15 @@ function SessionEditor({
                 insertOffset={insertOffset}
                 onNotice={setNotice}
                 {...(tabRequest === undefined ? {} : { tabRequest })}
+                {...(v2
+                  ? {
+                      onExtract: () => {
+                        const frame = workFrame();
+                        frame.askExtract(work.id);
+                        frame.setMode(work.id, 'adapt');
+                      },
+                    }
+                  : {})}
                 onOpenSettings={() => {
                   void session.save().finally(() => onOpenSettings?.());
                 }}

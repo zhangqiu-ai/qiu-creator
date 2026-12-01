@@ -1,20 +1,6 @@
 import type { Prompt, RewriteMode } from '@qiu-creator/contracts';
-import type { MessageKey } from '@qiu-creator/i18n';
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type KeyboardEvent,
-} from 'react';
-import {
-  AI_BLOCK_LABEL,
-  FAILURE_LABEL,
-  type AiBlock,
-  type AiProviders,
-  type RewriteSession,
-} from './ai-session.js';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import type { AiProviders, RewriteSession } from './ai-session.js';
 import type { ImageGenSession } from './ai-images.js';
 import type { FullTextSession } from './ai-fulltext.js';
 import { FullTextResults } from './FullTextResults.js';
@@ -25,7 +11,9 @@ import { Icon } from './Icon.js';
 import { useExitFade } from './motion.js';
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
 import { t } from './i18n.js';
-import { TechnicalDetails } from './TechnicalDetails.js';
+import { BlockNotice, Failed, Generating, PRESETS, useStore } from './ai-parts.js';
+import { RewriteTabV2 } from './AiRewriteV2.js';
+import { isV2 } from './shell.js';
 
 /** What the 改寫 tab would rewrite: a range of the saved Markdown and its label. */
 export interface AiSelection {
@@ -35,17 +23,6 @@ export interface AiSelection {
   /** Characters (字) of the selected text. */
   words: number;
 }
-
-/**
- * The rewrite styles. `mode` is what the service is sent, `label` only what
- * the button shows, so translating a label changes nothing that is sent.
- */
-const PRESETS: readonly { mode: Exclude<RewriteMode, 'custom'>; label: MessageKey }[] = [
-  { mode: 'polish', label: 'ai.presetPolish' },
-  { mode: 'shorten', label: 'ai.presetShorten' },
-  { mode: 'expand', label: 'ai.presetExpand' },
-  { mode: 'tone', label: 'ai.presetTone' },
-];
 
 export interface AiPanelProps {
   providers: AiProviders;
@@ -69,17 +46,12 @@ export interface AiPanelProps {
   onNotice: (text: string) => void;
   /** Bring a tab to the front (the source-mode toolbar shows its results here); `n` makes each ask new. */
   tabRequest?: { tab: AiTab; n: number };
+  /** v2 (QC-161 M3): 提取發布資料, which runs in 適配. */
+  onExtract?: () => void;
 }
 
 /** 標題 moved to the platform preview (QC-076): the editor keeps 改寫 and 圖片. */
 export type AiTab = 'rewrite' | 'image';
-
-function useStore<S>(store: { subscribe: (l: (s: S) => void) => () => void; snapshot: S }): S {
-  return useSyncExternalStore(
-    useCallback((cb) => store.subscribe(cb), [store]),
-    () => store.snapshot,
-  );
-}
 
 /**
  * Editor AI panel (QC-024) from the approved MacEditor board: 改寫 with a
@@ -122,7 +94,8 @@ export function AiPanel(props: AiPanelProps) {
           </TabsList>
         </div>
         <TabsPanel value="rewrite" className="ai__tabpanel">
-          <RewriteTab {...props} />
+          {/* v2 (QC-161 M3): the AI inspector of the 檢查器 board, on the same sessions. */}
+          {isV2() ? <RewriteTabV2 {...props} /> : <RewriteTab {...props} />}
         </TabsPanel>
         <TabsPanel value="image" className="ai__tabpanel">
           <AiImageTab
@@ -136,64 +109,6 @@ export function AiPanel(props: AiPanelProps) {
         </TabsPanel>
       </Tabs>
     </aside>
-  );
-}
-
-function BlockNotice({ block, onOpenSettings }: { block: AiBlock; onOpenSettings: () => void }) {
-  return (
-    <div className="ai__notice" role="alert">
-      <Icon name="key" />
-      <span className="ai__notice-text">{AI_BLOCK_LABEL[block]}</span>
-      <button type="button" className="btn btn--small" onClick={onOpenSettings}>
-        {t('ai.goToSettings')}
-      </button>
-    </div>
-  );
-}
-
-/** Waiting for candidates; when they come, this fades out (fast) over where they appear. */
-function Generating({ onStop }: { onStop: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useExitFade(ref);
-  return (
-    <div ref={ref} className="ai__box" role="status" aria-label={t('ai.generating')}>
-      <div className="skel ai__skel" style={{ width: '90%' }} />
-      <div className="skel ai__skel" style={{ width: '75%' }} />
-      <div className="skel ai__skel" style={{ width: '82%' }} />
-      <div className="skel ai__skel" style={{ width: '60%' }} />
-      <button type="button" className="btn btn--ghost btn--small ai__stop" onClick={onStop}>
-        {t('ai.stop')}
-      </button>
-    </div>
-  );
-}
-
-function Failed({
-  failure,
-  onRetry,
-  onClose,
-}: {
-  failure: { code: keyof typeof FAILURE_LABEL | null; message: string; detail?: string | null };
-  onRetry: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <div className="ai__failed" role="alert">
-      <span className="ai__failed-title">
-        {t('ai.generateFailedWith', {
-          reason: failure.code === null ? failure.message : FAILURE_LABEL[failure.code],
-        })}
-      </span>
-      <TechnicalDetails text={failure.detail} />
-      <div className="ai__row">
-        <button type="button" className="btn btn--small" onClick={onRetry}>
-          {t('common.retry')}
-        </button>
-        <button type="button" className="btn btn--ghost btn--small" onClick={onClose}>
-          {t('common.close')}
-        </button>
-      </div>
-    </div>
   );
 }
 

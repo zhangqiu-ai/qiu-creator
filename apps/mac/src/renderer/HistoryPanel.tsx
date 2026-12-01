@@ -7,6 +7,8 @@ import { useExitFade } from './motion.js';
 import { t } from './i18n.js';
 import { Icon } from './Icon.js';
 import type { RestoreResult } from './work-session.js';
+import { isV2 } from './shell.js';
+import { Tip } from './Tip.js';
 import { Tabs, TabsList, TabsTab } from '@ui-sdk/react/tabs';
 import type { SendRecord } from './draft/draft-model.js';
 import { SendItem, SendRecordDialog, useSendRecords } from './draft/SendRecords.js';
@@ -47,6 +49,8 @@ export function HistoryPanel({
   const [detail, setDetail] = useState<RevisionDetail | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // v2: a row's 恢復 button picks the revision and goes straight to the confirm step once it loads.
+  const confirmNext = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   // 傳送紀錄 (QC-137): sends to Drafts on the same timeline, newest first.
@@ -75,7 +79,10 @@ export function HistoryPanel({
     client.works
       .revision(workId, selected)
       .then((d) => {
-        if (alive) setDetail(d);
+        if (!alive) return;
+        setDetail(d);
+        if (confirmNext.current === selected) setConfirming(true);
+        confirmNext.current = null;
       })
       .catch(() => {
         if (alive) setLoadFailed(true);
@@ -169,6 +176,26 @@ export function HistoryPanel({
           {formatWhen(r.created_at)}
         </time>
       </button>
+      {isV2() && r.revision_id !== currentRevision && !readOnly && (
+        <Tip text={t('editor.restoreThis')}>
+          <button
+            type="button"
+            className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon rev__restore"
+            aria-label={t('workV2.restoreRev', { n: numbers.get(r.revision_id) ?? '' })}
+            onClick={() => {
+              setMessage(null);
+              if (selected === r.revision_id && detail !== null) {
+                setConfirming(true);
+                return;
+              }
+              confirmNext.current = r.revision_id;
+              setSelected(r.revision_id);
+            }}
+          >
+            <Icon name="undo" size={14} />
+          </button>
+        </Tip>
+      )}
     </li>
   );
 

@@ -341,3 +341,484 @@
   > [class*='editImageToolbar'] {
   opacity: 1;
 }
+
+/* AI inspector (檢查器 board, V-02): 作用範圍, what was written, the suggestions; the box at the foot. */
+:root[data-shell='v2'] .side__pane > .panel.ai {
+  overflow: hidden;
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] .ai__tabs {
+  height: 40px;
+  padding: 0 16px;
+  gap: 12px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] .ai__tab {
+  height: 40px;
+  color: var(--ui-text-secondary);
+  font-size: 13px;
+}
+:root[data-shell='v2'] .ai__tab[aria-selected='true'] {
+  color: var(--ui-text-primary);
+  border-bottom-color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .ai2 {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+:root[data-shell='v2'] .ai2__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 16px 16px;
+}
+:root[data-shell='v2'] .ai2__scope {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .ai2__scope-label {
+  flex: none;
+}
+:root[data-shell='v2'] .ai2__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 999px;
+  color: var(--ui-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-shell='v2'] .ai2__card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] .ai2__card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+:root[data-shell='v2'] .ai2__card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--ui-accent-ai);
+}
+:root[data-shell='v2'] .ai2__card:not(.ai2__card--done) .ai2__card-title {
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .ai2__undo {
+  flex: none;
+}
+:root[data-shell='v2'] .ai2__diff {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .ai2__hunk {
+  margin: 0;
+}
+:root[data-shell='v2'] .ai2__hunk--pick {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+:root[data-shell='v2'] .ai2__diff .del {
+  color: var(--ui-status-error);
+  text-decoration: line-through;
+}
+:root[data-shell='v2'] .ai2__diff .ins {
+  text-decoration: none;
+  color: var(--ui-status-success);
+  background: color-mix(in srgb, var(--ui-status-success) 12%, transparent);
+  border-radius: 2px;
+}
+:root[data-shell='v2'] .ai2__card-foot {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .ai2__card-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .ai2__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+:root[data-shell='v2'] .ai2__notice {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .ai2__suggest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+:root[data-shell='v2'] .ai2__suggest-head h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .ai2__manage {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+  cursor: pointer;
+}
+:root[data-shell='v2'] .ai2__manage:hover {
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .ai2__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:root[data-shell='v2'] .ai2__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: none;
+  color: var(--ui-text-primary);
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+:root[data-shell='v2'] .ai2__row:hover:not(:disabled),
+:root[data-shell='v2'] .ai2__row[aria-pressed='true'] {
+  background: var(--ui-bg-hover);
+}
+:root[data-shell='v2'] .ai2__row:disabled {
+  color: var(--ui-text-muted);
+  cursor: default;
+}
+:root[data-shell='v2'] .ai2__row > svg {
+  flex: none;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .ai2__row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .ai2__tag {
+  flex: none;
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .ai2__foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--ui-border-subtle);
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] .ai2__choices .ai-choices,
+:root[data-shell='v2'] .ai2__choices {
+  min-width: 0;
+}
+:root[data-shell='v2'] .ai2__ask {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 6px 0 12px;
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] .ai2__ask:focus-within {
+  border-color: var(--ui-focus-ring);
+  box-shadow: 0 0 0 3px var(--ui-focus-halo);
+}
+:root[data-shell='v2'] .ai2__ask input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ui-text-primary);
+  font: inherit;
+  font-size: 13.5px;
+}
+:root[data-shell='v2'] .ai2__send {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-ai-soft);
+  color: var(--ui-accent-ai);
+  cursor: pointer;
+}
+:root[data-shell='v2'] .ai2__send:disabled {
+  background: transparent;
+  color: var(--ui-text-muted);
+  cursor: default;
+}
+:root[data-shell='v2'] .ai2__note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ui-text-muted);
+}
+
+/* The selection bar (V-02): light, a thin edge and a shadow; 粗體 斜體 連結 | 問 AI | 更多. Above the selection, never over it. */
+:root[data-shell='v2'] .ftb:has(.ftb2) {
+  padding: 3px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-surface);
+  color: var(--ui-text-primary);
+  box-shadow:
+    0 6px 20px rgb(0 0 0 / 0.12),
+    0 1px 3px rgb(0 0 0 / 0.08);
+}
+:root[data-shell='v2'] .ftb2 .ftb__btn {
+  color: var(--ui-text-primary);
+  height: 28px;
+}
+:root[data-shell='v2'] .ftb2 .ftb__btn:hover:not(:disabled),
+:root[data-shell='v2'] .ftb2 .ftb__btn:focus-visible {
+  background: var(--ui-bg-hover);
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .ftb2 .ftb__btn:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: -2px;
+}
+:root[data-shell='v2'] .ftb2 .ftb__btn[aria-pressed='true'],
+:root[data-shell='v2'] .ftb2 .ftb__btn[aria-expanded='true'] {
+  background: var(--ui-bg-selected);
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .ftb2 .ftb__sep {
+  background: var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .ftb2__icon {
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+}
+:root[data-shell='v2'] .ftb2 .ftb2__ask {
+  color: var(--ui-accent-ai);
+}
+:root[data-shell='v2'] .ftb2 .ftb2__ask:hover:not(:disabled),
+:root[data-shell='v2'] .ftb2 .ftb2__ask[aria-expanded='true'] {
+  background: var(--ui-ai-soft);
+  color: var(--ui-accent-ai);
+}
+/* 問 AI's list. */
+:root[data-shell='v2'] .ftb2__pop {
+  width: 220px;
+  padding: 4px;
+  border-color: var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-surface);
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .ftb2__head {
+  margin: 0;
+  padding: 6px 8px 4px;
+  font-size: 11.5px;
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .ftb2__list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+:root[data-shell='v2'] .ftb2__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: none;
+  color: var(--ui-text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+:root[data-shell='v2'] .ftb2__item:hover:not(:disabled),
+:root[data-shell='v2'] .ftb2__item:focus-visible {
+  background: var(--ui-bg-hover);
+  outline: none;
+}
+:root[data-shell='v2'] .ftb2__item:disabled {
+  color: var(--ui-text-muted);
+  cursor: default;
+}
+:root[data-shell='v2'] .ftb2__item kbd {
+  margin-left: auto;
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .ftb2__sep {
+  height: 1px;
+  margin: 4px 4px;
+  background: var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .ftb2__lm {
+  padding: 6px 4px 2px;
+  border-top: 1px solid var(--ui-border-subtle);
+  margin-top: 4px;
+}
+
+/* 歷史 and 素材 inspectors (檢查器 board): the inspector's bar names them, so their own heads go; thin rules, no boxes. */
+:root[data-shell='v2'] .side__pane > #history-panel,
+:root[data-shell='v2'] .side__pane > #asset-drawer {
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] #history-panel > .panel__head,
+:root[data-shell='v2'] #asset-drawer > .drawer__head {
+  display: none;
+}
+:root[data-shell='v2'] #history-panel .revs__filter {
+  margin: 12px 16px 0;
+}
+:root[data-shell='v2'] #history-panel .revs {
+  padding: 6px 8px;
+  gap: 0;
+}
+:root[data-shell='v2'] #history-panel .revs > li {
+  position: relative;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+:root[data-shell='v2'] #history-panel .rev {
+  width: 100%;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  padding: 12px 40px 12px 8px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: none;
+  color: var(--ui-text-primary);
+  text-align: left;
+}
+:root[data-shell='v2'] #history-panel .rev[aria-current='true'],
+:root[data-shell='v2'] #history-panel .rev[aria-pressed='true'] {
+  background: var(--ui-bg-selected);
+  border-color: transparent;
+}
+:root[data-shell='v2'] #history-panel .rev:hover {
+  background: var(--ui-bg-hover);
+}
+:root[data-shell='v2'] #history-panel .rev__n {
+  color: var(--ui-text-secondary);
+  font-weight: 500;
+}
+:root[data-shell='v2'] #history-panel .rev__when {
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] #history-panel .rev__cur {
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+:root[data-shell='v2'] #history-panel .rev__restore {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] #history-panel .rev-detail {
+  border-top: 1px solid var(--ui-border-subtle);
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] #asset-drawer .drawer__controls {
+  padding: 12px 16px 8px;
+  gap: 10px;
+  border-bottom: 0;
+}
+:root[data-shell='v2'] #asset-drawer .drawer__controls .seg {
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+:root[data-shell='v2'] #asset-drawer .drawer__controls .seg > button {
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 999px;
+  background: var(--ui-bg-surface);
+  color: var(--ui-text-secondary);
+  font-size: 12.5px;
+}
+:root[data-shell='v2'] #asset-drawer .drawer__controls .seg > button[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--ui-bg-selected);
+  color: var(--ui-text-primary);
+  box-shadow: none;
+}
+:root[data-shell='v2'] #asset-drawer .drawer__grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 4px 16px 16px;
+}
+:root[data-shell='v2'] #asset-drawer .drawer__thumb {
+  border-radius: var(--ui-radius-sm);
+}
+:root[data-shell='v2'] #asset-drawer .drawer__foot {
+  padding: 10px 16px;
+  border-top: 1px solid var(--ui-border-subtle);
+  color: var(--ui-text-muted);
+  background: var(--ui-bg-surface);
+}

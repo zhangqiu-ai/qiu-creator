@@ -2,11 +2,17 @@ import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
 import { isV2 } from './shell.js';
 import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
 import type { Prompt, RewriteMode } from '@qiu-creator/contracts';
-import type {
-  EditorMode,
-  MarkdownEditorHandle,
-  MarkdownRange,
+import {
+  NO_FORMATTING,
+  type EditorFormatting,
+  type EditorMode,
+  type MarkdownEditorHandle,
+  type MarkdownRange,
 } from '@qiu-creator/markdown-editor-web';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu';
+import { Toggle } from '@ui-sdk/react/toggle';
+import { ToolbarSeparator } from '@ui-sdk/react/toolbar';
+import { countWords } from './format.js';
 import type { MessageKey } from '@qiu-creator/i18n';
 import {
   useCallback,
@@ -14,6 +20,7 @@ import {
   useRef,
   useState,
   useId,
+  useSyncExternalStore,
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
@@ -79,6 +86,13 @@ function placeFor(rect: Box, mode: EditorMode): Place {
   };
 }
 
+const noSubscribe = (): (() => void) => () => undefined;
+const noFormatting = () => NO_FORMATTING;
+/** A click on the bar must not take the selection away from the text. */
+const keepSelection = (e: { preventDefault: () => void }) => {
+  e.preventDefault();
+};
+
 /** How long a finished selection waits before the toolbar appears (PT-20261122-002). */
 export const TOOLBAR_DELAY_MS = 200;
 
@@ -110,6 +124,7 @@ export function SelectionToolbar({
   onOpenAiServices,
   onNotice,
   onError,
+  formatting = null,
 }: {
   editor: RefObject<MarkdownEditorHandle | null>;
   /** The scrolling document area: the toolbar follows its scroll. */
@@ -126,8 +141,20 @@ export function SelectionToolbar({
   onOpenAiServices: () => void;
   onNotice: (text: string) => void;
   onError: (text: string) => void;
+  /**
+   * v2 (QC-161 M3, V-02): the visual editor's formatting, for the bar's 粗體,
+   * 斜體 and 連結 in front of 「問 AI」, which holds the AI actions above.
+   */
+  formatting?: EditorFormatting | null;
 }) {
+  const v2 = isV2();
   const [place, setPlace] = useState<Place | null>(null);
+  // v2: 「問 AI」 is open (its list, or 語氣 or Prompt in its place).
+  const [ask, setAsk] = useState(false);
+  const fmt = useSyncExternalStore(
+    formatting?.subscribe ?? noSubscribe,
+    formatting?.getState ?? noFormatting,
+  );
   const [extra, setExtra] = useState<'tone' | 'prompt' | null>(null);
   const [text, setText] = useState('');
   const [composing, setComposing] = useState(false);
@@ -149,6 +176,7 @@ export function SelectionToolbar({
     timer.current = null;
     setPlace(null);
     setExtra(null);
+    setAsk(false);
     setText('');
   }, []);
 
@@ -281,6 +309,7 @@ export function SelectionToolbar({
       if (prompt) {
         e.stopPropagation();
         setExtra('prompt');
+        if (isV2()) setAsk(true);
         return;
       }
       requestAnimationFrame(() => {
@@ -422,6 +451,7 @@ export function SelectionToolbar({
       }}
       onClose={() => {
         setExtra(null);
+        if (v2) return;
         requestAnimationFrame(() => {
           bar.current
             ?.querySelector<HTMLButtonElement>(`[aria-keyshortcuts="${promptKeys()}"]`)
@@ -474,6 +504,178 @@ export function SelectionToolbar({
     </Popover>
   );
 
+  // v2 (V-02): 粗體 斜體 連結 | 問 AI (the actions above, in one list) | 更多.
+  const askList = () => (
+    <div className="ftb2__menu">
+      <p className="ftb2__head">{t('workV2.askScope', { count: countWords(selectedText()) })}</p>
+      {/* ↑↓ and the one tab stop are UI SDK's Toolbar, as in the bar itself. */}
+      <Toolbar orientation="vertical" loop aria-label={t('workV2.askAi')} className="ftb2__list">
+        {[...REWRITE, TONE, IMAGE].map((b) => {
+          const imageOff = b.id === 'image' && imageDisabledReason !== null;
+          return (
+            <ToolbarButton
+              key={b.id}
+              className="ftb2__item"
+              disabled={imageOff}
+              title={imageOff ? imageDisabledReason : undefined}
+              onMouseDown={keepSelection}
+              onClick={() => {
+                if (b.id === 'tone') {
+                  setText('');
+                  setExtra('tone');
+                } else pick(b);
+              }}
+            >
+              <Icon name={b.icon} size={14} />
+              {t(b.label)}
+            </ToolbarButton>
+          );
+        })}
+        <ToolbarSeparator className="ftb2__sep" />
+        <ToolbarButton
+          className="ftb2__item"
+          aria-keyshortcuts={promptKeys()}
+          onMouseDown={keepSelection}
+          onClick={() => {
+            setExtra('prompt');
+          }}
+        >
+          <Icon name="prompt" size={14} />
+          {t('workV2.askPrompt')}
+          <kbd>{promptShift() ? '⇧⌘K' : '⌘K'}</kbd>
+        </ToolbarButton>
+      </Toolbar>
+      <div className="ftb2__lm">
+        <LanguageModelSwitch
+          variant="panel"
+          sample={selectedText()}
+          onError={onError}
+          onOpenServices={onOpenAiServices}
+        />
+      </div>
+    </div>
+  );
+  const rowV2 = (
+    <div className="ftb__row ftb2">
+      {fmt.available && (
+        <>
+          {(['bold', 'italic'] as const).map((id) => (
+            <Toggle
+              key={id}
+              className="ftb__btn ftb2__icon"
+              aria-label={t(id === 'bold' ? 'ui.tbBold' : 'ui.tbItalic')}
+              aria-keyshortcuts={id === 'bold' ? 'Meta+B' : 'Meta+I'}
+              pressed={fmt[id]}
+              onMouseDown={keepSelection}
+              onPressedChange={() => {
+                formatting?.run(id);
+              }}
+            >
+              <Icon name={id} size={14} />
+            </Toggle>
+          ))}
+          <ToolbarButton
+            className="ftb__btn ftb2__icon"
+            aria-label={t('ui.tbLink')}
+            aria-keyshortcuts="Alt+Meta+K"
+            onMouseDown={keepSelection}
+            onClick={() => {
+              hide();
+              formatting?.run('link');
+            }}
+          >
+            <Icon name="link" size={14} />
+          </ToolbarButton>
+          <ToolbarSeparator className="ftb__sep" />
+        </>
+      )}
+      <Popover
+        open={ask}
+        modal={false}
+        onOpenChange={(next) => {
+          setAsk(next);
+          if (!next) {
+            setExtra(null);
+            setText('');
+          }
+        }}
+      >
+        <PopoverTrigger
+          render={
+            <ToolbarButton className="ftb__btn ftb2__ask" onMouseDown={keepSelection}>
+              <Icon name="spark" size={14} />
+              {t('workV2.askAi')}
+            </ToolbarButton>
+          }
+        />
+        {ask && (
+          <PopoverContent
+            side={popSide === 'right' ? 'bottom' : popSide}
+            align="start"
+            sideOffset={8}
+            collisionPadding={8}
+            finalFocus="trigger"
+            aria-label={t('workV2.askAi')}
+            render={
+              <Animated
+                preset={{
+                  kind: 'popover',
+                  origin: popSide === 'top' ? 'bottom left' : 'top left',
+                }}
+                className={
+                  extra === 'prompt'
+                    ? 'qpop ftb__picker'
+                    : extra === 'tone'
+                      ? 'qpop ftb__tone'
+                      : 'qpop ftb2__pop'
+                }
+              />
+            }
+          >
+            {extra === 'tone' ? toneForm() : extra === 'prompt' ? picker() : askList()}
+          </PopoverContent>
+        )}
+      </Popover>
+      {fmt.available && (
+        <Menu>
+          <ToolbarButton
+            render={<MenuTrigger />}
+            className="ftb__btn ftb2__icon"
+            aria-label={t('ui.more')}
+            onMouseDown={keepSelection}
+          >
+            <Icon name="more" size={14} />
+          </ToolbarButton>
+          <MenuContent className="pop" side="bottom" align="start" sideOffset={6}>
+            <MenuItem
+              value="underline"
+              label={t('ui.tbUnderline')}
+              className="pop__item"
+              onSelect={() => {
+                formatting?.run('underline');
+              }}
+            >
+              <Icon name="underline" size={16} />
+              {t('ui.tbUnderline')}
+              <kbd>⌘U</kbd>
+            </MenuItem>
+            <MenuItem
+              value="code"
+              label={t('ui.tbInlineCode')}
+              className="pop__item"
+              onSelect={() => {
+                formatting?.run('code');
+              }}
+            >
+              <Icon name="code" size={16} />
+              {t('ui.tbInlineCode')}
+            </MenuItem>
+          </MenuContent>
+        </Menu>
+      )}
+    </div>
+  );
+
   const anchor: CSSProperties | undefined =
     place === null
       ? undefined
@@ -519,25 +721,29 @@ export function SelectionToolbar({
             <span id={hintId} className="visually-hidden">
               {t('ai.toolbarHint')}
             </span>
-            <div className="ftb__row">
-              {REWRITE.map(button)}
-              {popover('tone', TONE, t('ai.presetTone'), 'qpop ftb__tone', toneForm)}
-              <span className="ftb__sep" aria-hidden="true" />
-              {button(IMAGE)}
-              <span className="ftb__sep" aria-hidden="true" />
-              {popover('prompt', PROMPT, t('ai.promptButton'), 'qpop ftb__picker', picker)}
-              {!upright && (
-                <>
-                  <span className="ftb__sep" aria-hidden="true" />
-                  <LanguageModelSwitch
-                    variant="toolbar"
-                    sample={selectedText()}
-                    onError={onError}
-                    onOpenServices={onOpenAiServices}
-                  />
-                </>
-              )}
-            </div>
+            {v2 && !upright ? (
+              rowV2
+            ) : (
+              <div className="ftb__row">
+                {REWRITE.map(button)}
+                {popover('tone', TONE, t('ai.presetTone'), 'qpop ftb__tone', toneForm)}
+                <span className="ftb__sep" aria-hidden="true" />
+                {button(IMAGE)}
+                <span className="ftb__sep" aria-hidden="true" />
+                {popover('prompt', PROMPT, t('ai.promptButton'), 'qpop ftb__picker', picker)}
+                {!upright && (
+                  <>
+                    <span className="ftb__sep" aria-hidden="true" />
+                    <LanguageModelSwitch
+                      variant="toolbar"
+                      sample={selectedText()}
+                      onError={onError}
+                      onOpenServices={onOpenAiServices}
+                    />
+                  </>
+                )}
+              </div>
+            )}
           </Toolbar>
         </div>
       )}

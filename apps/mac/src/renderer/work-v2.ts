@@ -72,6 +72,7 @@ export class WorkFrameStore {
   private platforms = new Map<string, readonly PlatformReport[]>();
   private asks = new Map<string, { platform: Platform; seq: number }>();
   private commands = new Map<string, EditorCommands>();
+  private extracts = new Map<string, number>();
   private seq = 0;
   private readonly listeners = new Set<() => void>();
   private version = 0;
@@ -160,6 +161,25 @@ export class WorkFrameStore {
     return this.asks.get(workId) ?? null;
   }
 
+  /** The AI inspector's 提取發布資料: 適配's extract button runs once when it is there (QC-161 M3). */
+  askExtract(workId: string): void {
+    this.seq += 1;
+    this.extracts.set(workId, this.seq);
+    this.emit();
+  }
+
+  /** The pending ask's number, or 0. */
+  extractAsk(workId: string): number {
+    return this.extracts.get(workId) ?? 0;
+  }
+
+  /** Take the ask: true once for each, so a remounted button does not run it again. */
+  takeExtract(workId: string): boolean {
+    if (!this.extracts.has(workId)) return false;
+    this.extracts.delete(workId);
+    return true;
+  }
+
   setCommands(workId: string, commands: EditorCommands): void {
     this.commands.set(workId, commands);
   }
@@ -170,6 +190,7 @@ export class WorkFrameStore {
 
   forget(workId: string): void {
     this.commands.delete(workId);
+    this.extracts.delete(workId);
     this.reports.delete(workId);
     this.platforms.delete(workId);
     this.asks.delete(workId);
