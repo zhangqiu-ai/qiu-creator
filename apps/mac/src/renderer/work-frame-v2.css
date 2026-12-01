@@ -5,25 +5,35 @@
  * interface does not change.
  */
 
-/* The tab pane's grid: the mode bar, the work (editor, stage, checklist, inspector), the status bar. */
+/*
+ * The tab pane's grid: the mode bar, 適配's platform tabs (QC-161 M4; no
+ * height in the other modes), the work (editor, stage, checklist,
+ * inspector), the status bar.
+ */
 :root[data-shell='v2'] .tabs-area {
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+:root[data-shell='v2'] .tab-pane > .v2-platbar {
+  grid-row: 2;
+  grid-column: 1;
+  display: none;
+  min-width: 0;
 }
 :root[data-shell='v2'] .tab-pane > .v2-modebar {
   grid-row: 1;
   grid-column: 1 / -1;
 }
 :root[data-shell='v2'] .tab-pane > main {
-  grid-row: 2;
+  grid-row: 3;
   grid-column: 1;
 }
 :root[data-shell='v2'] .tab-pane > .side {
-  grid-row: 2 / span 2;
+  grid-row: 2 / span 3;
   grid-column: -2;
 }
 :root[data-shell='v2'] .tab-pane > .v2-stage {
-  grid-row: 2;
+  grid-row: 3;
   grid-column: 1;
   display: none;
   min-width: 0;
@@ -37,11 +47,11 @@
   border: 0;
 }
 :root[data-shell='v2'] .tab-pane > .v2-glance--checklist {
-  grid-row: 2;
+  grid-row: 3;
   display: none;
 }
 :root[data-shell='v2'] .tab-pane > .v2-status {
-  grid-row: 3;
+  grid-row: 4;
   grid-column: 1;
 }
 /* 適配 (V-03): the original on the left (45%), 發布資料 on the right (55%). */
@@ -54,6 +64,10 @@
   border-left: 1px solid var(--ui-border-subtle);
 }
 :root[data-shell='v2'] .tab-pane[data-mode='adapt'] > .v2-status {
+  grid-column: 1 / 3;
+}
+:root[data-shell='v2'] .tab-pane[data-mode='adapt'] > .v2-platbar:not(:empty) {
+  display: block;
   grid-column: 1 / 3;
 }
 /* 發布 (V-06): the preview, then the checklist; the editor stays mounted out of sight. */
@@ -91,6 +105,7 @@
   grid-column: 1;
   border-left: 0;
 }
+:root[data-shell='v2'] .tabs-area[data-narrow] > .tab-pane[data-mode='adapt'] > .v2-platbar,
 :root[data-shell='v2'] .tabs-area[data-narrow] > .tab-pane[data-mode='adapt'] > .v2-status,
 :root[data-shell='v2'] .tabs-area[data-narrow] > .tab-pane[data-mode='publish'] > .v2-status {
   grid-column: 1;
@@ -240,9 +255,9 @@
   width: 0;
   border-left: 0;
 }
-/* The drawer covers the work, not the status bar (V-08). */
+/* The drawer covers the work (and 適配's platform tabs), not the status bar (V-08). */
 :root[data-shell='v2'] .tab-pane > .side--drawer {
-  grid-row: 2;
+  grid-row: 2 / span 2;
 }
 :root[data-shell='v2'] .side--drawer .side__panel {
   width: min(380px, calc(100vw - 120px));

@@ -7,8 +7,10 @@ import {
   type AiModelChoice,
   type AiProviderStatus,
   type ExtractFieldResult,
+  type ExtractInstruction,
   type Platform,
   type PublishField,
+  type UndoVariantChange,
 } from '@qiu-creator/contracts';
 import { interfaceLanguage } from '../ai-library.js';
 import { blockOf, JobWatch, messageOf, type AiBlock, type AiProviders } from '../ai-session.js';
@@ -80,7 +82,20 @@ const INITIAL: ExtractState = {
   undone: {},
 };
 
-export type RevertResult = 'done' | 'conflict' | 'failed';
+/**
+ * `kept`: nothing went back, every field was changed after the AI wrote it
+ * (QC-161 G1: an undo never takes later changes away).
+ */
+export type RevertResult = 'done' | 'kept' | 'conflict' | 'failed';
+
+/** What the person pressed (QC-161 M4): 智能完善 fills; the others work on one field. */
+export interface ExtractAsk {
+  instruction?: ExtractInstruction;
+  /** AI on this one field: it is written even when the person or an agent set it. */
+  explicit?: boolean;
+  /** `shorten`: at most this many characters (the platform's limit when absent). */
+  targetChars?: number;
+}
 
 export class ExtractSession {
   private state: ExtractState = INITIAL;
@@ -125,6 +140,7 @@ export class ExtractSession {
     platform: Platform,
     model: AiModelChoice | null,
     fields?: PublishField[],
+    ask: ExtractAsk = {},
   ): Promise<void> {
     if (this.state.phase === 'running') return;
     this.stopWatch();
@@ -170,6 +186,9 @@ export class ExtractSession {
         provider: picked.provider.provider,
         ...(chosen === null ? {} : { model: chosen }),
         ...(fields === undefined ? {} : { fields }),
+        ...(ask.instruction === undefined ? {} : { instruction: ask.instruction }),
+        ...(ask.explicit === true ? { explicit: true } : {}),
+        ...(ask.targetChars === undefined ? {} : { target_chars: ask.targetChars }),
         interface_language: interfaceLanguage(),
       });
       this.set({ jobId: job.id, provider: picked.provider, block: null });
@@ -288,12 +307,15 @@ export class ExtractSession {
     this.set({ phase: 'idle', fields: [], beforeRevision: null, failure: null, noImage: false });
   }
 
-  /** 全部撤銷: every field back to before the run, as a new revision. */
+  /**
+   * 全部撤銷 (QC-161 G1): every field the run wrote goes back, as one new
+   * revision, except those changed since (kept as they are).
+   */
   async undoAll(platform: Platform, base: number): Promise<RevertResult> {
-    const before = this.state.beforeRevision;
-    if (before === null || this.state.platform !== platform) return 'failed';
-    const r = await this.revert(platform, base, before);
-    if (r === 'done') {
+    const jobId = this.state.jobId;
+    if (jobId === null || this.state.platform !== platform) return 'failed';
+    const r = await this.undo({ platform, base_revision: base, ai_job_id: jobId });
+    if (r === 'done' || r === 'kept') {
       const written = this.state.fields.filter((f) => f.status === 'written');
       const mine: Partial<Record<PublishField, number>> = {};
       for (const f of written) if (f.revision !== null) mine[f.field] = f.revision;
@@ -308,8 +330,8 @@ export class ExtractSession {
   }
 
   /**
-   * 撤銷 one field an extraction wrote: back to the revision before its AI
-   * write (found in the history when this run is not the one on screen).
+   * 撤銷 one field an AI wrote: back to before that write (found in the
+   * history when this run is not the one on screen), unless it changed since.
    */
   async undoField(platform: Platform, field: PublishField, base: number): Promise<RevertResult> {
     const fromRun =
@@ -326,7 +348,12 @@ export class ExtractSession {
       }
     }
     if (aiRevision === null) return 'failed';
-    const r = await this.revert(platform, base, aiRevision - 1, field);
+    const r = await this.undo({
+      platform,
+      base_revision: base,
+      write_revision: aiRevision,
+      fields: [field],
+    });
     if (r === 'done') {
       this.set({
         undone: {
@@ -352,6 +379,20 @@ export class ExtractSession {
     const mine = this.state.undone[platform];
     if (mine?.[field] === undefined) return;
     this.set({ undone: { ...this.state.undone, [platform]: withoutFields(mine, [field]) } });
+  }
+
+  private async undo(change: UndoVariantChange): Promise<RevertResult> {
+    try {
+      const r = await this.client.variants.undo(this.workId, { changes: [change] });
+      const item = r.items[0];
+      if (item === undefined) return 'failed';
+      if (item.error === 'revision_conflict') return 'conflict';
+      return item.fields.length > 0 && item.fields.every((f) => f.result === 'kept_changed')
+        ? 'kept'
+        : 'done';
+    } catch (err) {
+      return err instanceof ApiError && err.status === 409 ? 'conflict' : 'failed';
+    }
   }
 
   private async revert(

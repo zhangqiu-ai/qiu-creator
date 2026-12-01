@@ -1,4 +1,4 @@
-import type { Platform, WorkStatus } from '@qiu-creator/contracts';
+import type { Platform, PublishField, WorkStatus } from '@qiu-creator/contracts';
 import { useSyncExternalStore } from 'react';
 import type { PrefStorage } from './sidebar-prefs.js';
 import type { SaveStatus } from './work-session.js';
@@ -64,12 +64,16 @@ export interface PlatformReport {
   over: boolean;
   /** Its version is in conflict with a newer one. */
   conflict: boolean;
+  /** QC-161 M4: empty fields, and fields past their (reference) limit, for 適配's status bar. */
+  missing?: readonly PublishField[];
+  overFields?: readonly PublishField[];
 }
 
 export class WorkFrameStore {
   private modes: Map<string, WorkMode>;
   private reports = new Map<string, EditorReport>();
   private platforms = new Map<string, readonly PlatformReport[]>();
+  private current = new Map<string, Platform>();
   private asks = new Map<string, { platform: Platform; seq: number }>();
   private commands = new Map<string, EditorCommands>();
   private extracts = new Map<string, number>();
@@ -150,6 +154,17 @@ export class WorkFrameStore {
     this.emit();
   }
 
+  /** The platform 適配 shows (QC-161 M4: the status bar names it first). */
+  currentPlatform(workId: string): Platform | null {
+    return this.current.get(workId) ?? null;
+  }
+
+  setCurrentPlatform(workId: string, platform: Platform): void {
+    if (this.current.get(workId) === platform) return;
+    this.current.set(workId, platform);
+    this.emit();
+  }
+
   /** 發布快覽 asks the preview to show a platform; the preview answers each new `seq` once. */
   askPlatform(workId: string, platform: Platform): void {
     this.seq += 1;
@@ -193,6 +208,7 @@ export class WorkFrameStore {
     this.extracts.delete(workId);
     this.reports.delete(workId);
     this.platforms.delete(workId);
+    this.current.delete(workId);
     this.asks.delete(workId);
   }
 }

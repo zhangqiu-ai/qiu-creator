@@ -37,6 +37,7 @@ export const publish = defineMessages({
     keptWritten: '{fields}已填入並保留。',
     retryFields: '重試這 {count} 欄',
     revertConflict: '這個平台剛在別處改過，沒有撤銷；請重新整理後再試',
+    undoKept: '這些欄位在 AI 寫入後你改過，保留你的版本',
     offline: '網路離線',
     offlineBody: 'AI 提取與 AI 生成封面暫停；手填、從正文挑圖、裁切、套用到其他平台都照常。',
     noAi: '還沒設定 AI 服務',
@@ -163,6 +164,7 @@ export const publish = defineMessages({
     keptWritten: '{fields}已填入并保留。',
     retryFields: '重试这 {count} 栏',
     revertConflict: '这个平台刚在别处改过，没有撤销；请刷新后再试',
+    undoKept: '这些字段在 AI 写入后你改过，保留你的版本',
     offline: '网络离线',
     offlineBody: 'AI 提取与 AI 生成封面暂停；手填、从正文挑图、裁切、套用到其他平台都照常。',
     noAi: '还没设置 AI 服务',
@@ -293,6 +295,7 @@ export const publish = defineMessages({
     keptWritten: '{fields} filled and kept.',
     retryFields: { one: 'Retry this field', other: 'Retry these {count} fields' },
     revertConflict: 'This platform just changed elsewhere and was not undone; try again',
+    undoKept: 'You changed these fields after the AI wrote them, so your version stays',
     offline: 'Offline',
     offlineBody:
       'AI filling and AI covers are paused; typing, picking pictures from the text, cropping and applying to other platforms still work.',

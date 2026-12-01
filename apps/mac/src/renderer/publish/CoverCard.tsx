@@ -29,6 +29,7 @@ import { coverPromptFrom, filterPast, pastChoices, type PastFilter } from '../pr
 import { TechnicalDetails } from '../TechnicalDetails.js';
 import { uploadFile } from '../upload-wait.js';
 import { frameTimes } from '../video-work.js';
+import { isV2 } from '../shell.js';
 import { platformName, useStore, type PublishDataProps } from './PublishData.js';
 import type { PublishValues } from './publish-model.js';
 
@@ -232,7 +233,10 @@ export function CoverCard(
   return (
     <section className="pd-card pd-cover" data-field="cover" aria-label={t('publish.cover')}>
       <div className="pd-card__head">
-        <h3 className="pd-card__title">{t('publish.cover')}</h3>
+        <h3 className="pd-card__title">
+          {isV2() && <Icon name="image" size={14} />}
+          {t('publish.cover')}
+        </h3>
         {chip}
         <span className="pd-card__grow" />
         {retry && (
@@ -452,9 +456,10 @@ export function CoverCard(
       </Tabs>
 
       <div className="pd-card__foot">
+        {/* v2 (QC-161 M4): the one 同步到其他平台 dialog, with the cover chosen. */}
         <button type="button" className="link-btn pd-apply" onClick={props.onApply}>
-          <Icon name="copy" size={13} />
-          {t('publish.applyOthers')}
+          <Icon name={isV2() ? 'sync' : 'copy'} size={13} />
+          {t(isV2() ? 'workV2.syncField' : 'publish.applyOthers')}
         </button>
       </div>
     </section>

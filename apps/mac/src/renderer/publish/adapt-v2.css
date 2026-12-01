@@ -1,0 +1,412 @@
+/*
+ * QC-161 M4: 適配 in v2 (PT-20261130-003 V-03, V-04, V-05): the platform tabs
+ * across the work, the fields as groups split by hairlines (no cards), the
+ * marks on a field (AI 填入, 已手改, Agent 已改), the counts under the
+ * fields, and 同步到其他平台. Every rule is under :root[data-shell='v2'].
+ */
+
+/* The platform tabs (V-03): status icon, name and how far its fields are, in words. */
+:root[data-shell='v2'] .v2-platbar {
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] .v2-platbar .pv-tabset {
+  min-width: 0;
+}
+:root[data-shell='v2'] .v2-platbar .pv-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 40px;
+  padding: 0 12px;
+  overflow: hidden;
+  border: 0;
+}
+:root[data-shell='v2'] .pv-tab2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: none;
+  color: var(--ui-text-secondary);
+  font-size: 13px;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .pv-tab2:hover {
+  background: var(--ui-bg-hover);
+}
+:root[data-shell='v2'] .pv-tab2[aria-selected='true'] {
+  background: var(--ui-bg-selected);
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .pv-tab2[aria-selected='true'] .pv-tab2__name {
+  font-weight: 600;
+}
+:root[data-shell='v2'] .pv-tab2 > svg {
+  flex: none;
+}
+:root[data-shell='v2'] .pv-tab2[data-state='full'] > svg {
+  color: var(--ui-status-success);
+}
+:root[data-shell='v2'] .pv-tab2[data-state='todo'] > svg,
+:root[data-shell='v2'] .pv-tab2[data-state='todo'] .pv-tab2__state {
+  color: var(--ui-status-warning);
+}
+:root[data-shell='v2'] .pv-tab2[data-state='empty'] > svg {
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .pv-tab2__state {
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+
+/* 適配's actions in the mode bar (V-03). */
+:root[data-shell='v2'] .v2-modebar__acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+:root[data-shell='v2'] .v2-modebar__acts[hidden] {
+  display: none;
+}
+:root[data-shell='v2'] .v2-modebar__acts .ui-btn {
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* The fields: groups split by hairlines, no cards (方案 10.3, 10.8). */
+:root[data-shell='v2'] .v2-stage .pd {
+  gap: 0;
+  padding: 0;
+}
+:root[data-shell='v2'] .v2-stage .pd-card {
+  margin: 0;
+  padding: 18px 24px 20px;
+  border: 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+:root[data-shell='v2'] .v2-stage .pd-card:last-child {
+  border-bottom: 0;
+}
+:root[data-shell='v2'] .v2-stage .pd-card__head {
+  min-height: 28px;
+  margin-bottom: 8px;
+  gap: 8px;
+}
+:root[data-shell='v2'] .v2-stage .pd-card__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .v2-stage .pd-card__title > svg {
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .v2-stage .pd-note {
+  margin: 12px 24px 0;
+}
+:root[data-shell='v2'] .v2-stage .pd-note + .pd-card,
+:root[data-shell='v2'] .v2-stage .pd-note + .pd-note {
+  margin-top: 4px;
+}
+
+/* A field's mark: who set it last (V-04). */
+:root[data-shell='v2'] .pd-chip--mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ui-text-secondary);
+  background: none;
+  font-size: 12px;
+}
+
+/* The row under a field: a fix or a note on the left, the count on the right. */
+:root[data-shell='v2'] .pd-foot2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 20px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+:root[data-shell='v2'] .pd-foot2 .pd-hint {
+  margin: 0;
+  min-width: 0;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .pd-foot2 .pd-hint--over {
+  color: var(--ui-status-warning);
+}
+:root[data-shell='v2'] .pd-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .pd-count--over {
+  color: var(--ui-status-warning);
+}
+:root[data-shell='v2'] .pd-ai-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--ui-accent-ai);
+  font-size: 12px;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .pd-ai-link:disabled {
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .pd-ai-icon {
+  color: var(--ui-accent-ai);
+}
+:root[data-shell='v2'] .pd-follow2,
+:root[data-shell='v2'] .pd-ideas2 {
+  gap: 4px;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .pd-ideas2__n {
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--ui-ai-soft);
+  color: var(--ui-accent-ai);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+:root[data-shell='v2'] .pd-ideas2__pop {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+/* The status bar's own platform first (V-04). */
+:root[data-shell='v2'] .v2-status__now {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+:root[data-shell='v2'] .v2-status__dot {
+  color: var(--ui-text-muted);
+}
+
+/* 同步到其他平台 (V-05). */
+:root[data-shell='v2'] .sync {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  font-size: 13px;
+}
+:root[data-shell='v2'] .sync p {
+  margin: 0;
+}
+:root[data-shell='v2'] .sync__from {
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .sync__from b {
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .sync__group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+:root[data-shell='v2'] .sync__group legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .sync__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+:root[data-shell='v2'] .sync__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+:root[data-shell='v2'] .sync__note {
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .sync__modes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+:root[data-shell='v2'] .sync__radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+:root[data-shell='v2'] .sync__warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--ui-radius-sm);
+  background: color-mix(in srgb, var(--ui-status-warning) 12%, var(--ui-bg-surface));
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .sync__warn > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ui-status-warning);
+}
+:root[data-shell='v2'] .sync__cannot {
+  color: var(--ui-status-warning);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .sync__impact,
+:root[data-shell='v2'] .sync__foot {
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .sync__list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:root[data-shell='v2'] .sync__item {
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  overflow: hidden;
+}
+:root[data-shell='v2'] .sync__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--ui-bg-hover);
+}
+:root[data-shell='v2'] .sync__grow {
+  flex: 1;
+}
+:root[data-shell='v2'] .sync__mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .sync__cmp {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+:root[data-shell='v2'] .sync__cmp > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+:root[data-shell='v2'] .sync__cmp > div + div {
+  border-left: 1px solid var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .sync__label {
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .sync__back {
+  margin-right: auto;
+}
+:root[data-shell='v2'] .pd-sync-note {
+  flex-wrap: wrap;
+}
+
+/* 適配's stage holds the fields only: the tabs went across the work, 智能完善 to the mode bar. */
+:root[data-shell='v2'] .pv-split[data-adapt] > .pv-split__head,
+:root[data-shell='v2'] .pv-split[data-adapt] .pv-stage__bar {
+  display: none;
+}
+
+/* The original beside the fields (V-03): read-only, with 編輯原稿 back to 創作. */
+:root[data-shell='v2'] .v2-srcbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px 0 20px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--ui-bg-surface);
+  color: var(--ui-text-secondary);
+  font-size: 12.5px;
+}
+:root[data-shell='v2'] .v2-srcbar__grow {
+  flex: 1;
+}
+:root[data-shell='v2'] .v2-srcbar__edit {
+  gap: 6px;
+}
+
+/* The dialog's checkboxes and radios (UI SDK Checkbox and RadioGroup): drawn here, 16 px. */
+:root[data-shell='v2'] .sync__check [data-slot='checkbox'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--ui-border-control);
+  border-radius: 4px;
+  background: var(--ui-bg-surface);
+  color: transparent;
+}
+:root[data-shell='v2'] .sync__check [data-slot='checkbox'][data-checked] {
+  border-color: var(--ui-action-primary);
+  background: var(--ui-action-primary);
+  color: var(--ui-on-action-primary);
+}
+:root[data-shell='v2'] .sync__check [data-slot='checkbox']:focus-visible,
+:root[data-shell='v2'] .sync__radio:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: 2px;
+}
+:root[data-shell='v2'] .sync__radio {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+:root[data-shell='v2'] .sync__radio::before {
+  content: '';
+  flex: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--ui-border-control);
+  border-radius: 50%;
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] .sync__radio[aria-checked='true']::before {
+  border: 5px solid var(--ui-action-primary);
+}

@@ -13,6 +13,23 @@ import {
 import type { MessageKey } from '@qiu-creator/i18n';
 import { PLATFORM_SHORT_KEY } from '@qiu-creator/platform-preview';
 import { Listbox, ListboxItem } from '@ui-sdk/react/listbox';
+import {
+  Menu,
+  MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+} from '@ui-sdk/react/menu';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectItemIndicator,
+  SelectTrigger,
+  SelectValue,
+} from '@ui-sdk/react/select';
 import { Radio, RadioGroup } from '@ui-sdk/react/radio';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AI_BLOCK_LABEL } from '../ai-session.js';
@@ -25,10 +42,11 @@ import type { PhoneImage } from '../preview/phone-model.js';
 import { addTags } from '../TagEditor.js';
 import { ApplyDialog } from './ApplyDialog.js';
 import { CoverCard } from './CoverCard.js';
-import type { ExtractSession, ExtractState } from './extract-session.js';
+import type { ExtractSession, ExtractState, RevertResult } from './extract-session.js';
 import { frequentTags, markOf, overOf, type PublishValues } from './publish-model.js';
 import type { SuggestSession } from './suggest-session.js';
 import './publish-data.css';
+import './adapt-v2.css';
 import { isV2 } from '../shell.js';
 
 /**
@@ -72,6 +90,9 @@ type Chip =
   | { kind: 'ai' }
   | { kind: 'undone' }
   | { kind: 'kept' }
+  /** v2 (QC-161 M4): set by the person or an agent; batch AI and 只填空白 leave it alone. */
+  | { kind: 'user' }
+  | { kind: 'agent' }
   | null;
 
 function chipOf(
@@ -89,6 +110,11 @@ function chipOf(
   if (run.undone[platform]?.[field] !== undefined) return { kind: 'undone' };
   if (markOf(marks, field) === 'ai') return { kind: 'ai' };
   if (mine?.status === 'skipped') return { kind: 'kept' };
+  if (isV2()) {
+    const mark = markOf(marks, field);
+    if (mark === 'user') return { kind: 'user' };
+    if (mark === 'agent') return { kind: 'agent' };
+  }
   return null;
 }
 
@@ -120,6 +146,14 @@ function FieldChip({
       return <span className="pd-chip pd-chip--bad">{t('publish.fieldFailed')}</span>;
     case 'kept':
       return <span className="pd-chip pd-chip--muted">{t('publish.keptYours')}</span>;
+    case 'user':
+    case 'agent':
+      return (
+        <span className="pd-chip pd-chip--mark" title={t('workV2.markProtected')}>
+          <Icon name="lock" size={11} />
+          {t(chip.kind === 'user' ? 'workV2.markUser' : 'workV2.markAgent')}
+        </span>
+      );
     case 'undone':
       return (
         <span className="pd-chip pd-chip--muted">
@@ -169,6 +203,118 @@ function Meter({
   );
 }
 
+/** v2 (QC-161 M4): the count under a field, right-aligned and light (方案 10.4). */
+function Count({
+  count,
+  limit,
+  reference = false,
+}: {
+  count: number;
+  limit: number | null;
+  reference?: boolean;
+}) {
+  const over = limit !== null && count > limit;
+  if (over && reference)
+    return (
+      <span className="pd-count pd-count--over num">
+        <Icon name="alertCircle" size={12} />
+        {t('workV2.overBy', { count: count - limit })}
+      </span>
+    );
+  return (
+    <span className={over ? 'pd-count pd-count--over num' : 'pd-count num'}>
+      {limit === null ? String(count) : `${String(count)} / ${String(limit)}`}
+      {reference && limit !== null ? t('publish.reference') : ''}
+    </span>
+  );
+}
+
+const FIELD_ICON = { title: 'doc', summary: 'lines', tags: 'tag', cover: 'image' } as const;
+
+/** v2: the field's name with its icon, as the field groups show it (V-03). */
+function FieldName({ field, platform }: { field: PublishField; platform: Platform }) {
+  return (
+    <h3 className="pd-card__title">
+      {isV2() && <Icon name={FIELD_ICON[field]} size={14} />}
+      {fieldName(field, platform)}
+    </h3>
+  );
+}
+
+/** v2: a field's 更多 menu: AI on this field, sync it, follow the original again. */
+function FieldMenu({
+  field,
+  platform,
+  aiOff,
+  onRewrite,
+  onSync,
+  onFollow,
+}: {
+  field: PublishField;
+  platform: Platform;
+  aiOff: boolean;
+  onRewrite?: () => void;
+  onSync?: () => void;
+  onFollow?: () => void;
+}) {
+  const name = fieldName(field, platform);
+  return (
+    <Menu>
+      <MenuTrigger
+        className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon pd-more"
+        aria-label={t('workV2.fieldMore', { field: name })}
+      >
+        <Icon name="more" size={15} />
+      </MenuTrigger>
+      <MenuContent
+        className="pop"
+        aria-label={t('workV2.fieldMore', { field: name })}
+        side="bottom"
+        align="end"
+        sideOffset={4}
+      >
+        {onRewrite !== undefined && (
+          <MenuItem
+            value="ai"
+            label={t('workV2.aiRewriteField')}
+            className="pop__item"
+            disabled={aiOff}
+            onSelect={onRewrite}
+          >
+            <Icon name="spark" size={15} />
+            {t('workV2.aiRewriteField')}
+          </MenuItem>
+        )}
+        {onSync !== undefined && (
+          <MenuItem
+            value="sync"
+            label={t('workV2.syncField')}
+            className="pop__item"
+            onSelect={onSync}
+          >
+            <Icon name="sync" size={15} />
+            {t('workV2.syncField')}
+          </MenuItem>
+        )}
+        {onFollow !== undefined && (
+          <>
+            <MenuSeparator className="pop__sep" />
+            <MenuItem
+              value="follow"
+              label={t('workV2.backToFollow')}
+              className="pop__item"
+              onSelect={onFollow}
+            >
+              <Icon name="undo" size={15} />
+              {t('workV2.backToFollow')}
+            </MenuItem>
+          </>
+        )}
+      </MenuContent>
+    </Menu>
+  );
+}
+
 export interface PublishDataProps {
   client: CreatorHubClient;
   work: WorkDetail;
@@ -201,6 +347,10 @@ export interface PublishDataProps {
   /** A tap on 刷到時 or 正文 brought this field here (`n` makes each ask new). */
   focus?: { field: 'title' | 'cover' | 'tags'; n: number } | null;
   onNotice: (text: string) => void;
+  /** v2 (QC-161 M4): 同步到其他平台 for one field, instead of v1's 套用 dialog. */
+  onSync?: (field: PublishField) => void;
+  /** v2: lines above the fields from the host (a sync's result with its undo). */
+  notices?: React.ReactNode;
 }
 
 export function PublishData(props: PublishDataProps) {
@@ -274,8 +424,9 @@ export function PublishData(props: PublishDataProps) {
     void suggest.generate(platform, skipped, model);
   }, [skipped, offline, run.jobId, suggest, platform, model]);
 
-  const report = (r: 'done' | 'conflict' | 'failed') => {
-    if (r === 'conflict') onNotice(t('publish.revertConflict'));
+  const report = (r: RevertResult) => {
+    if (r === 'kept') onNotice(t('publish.undoKept'));
+    else if (r === 'conflict') onNotice(t('publish.revertConflict'));
     else if (r === 'failed') onNotice(t('library.actionFailed'));
     void session.refresh();
   };
@@ -313,6 +464,11 @@ export function PublishData(props: PublishDataProps) {
   const retryField = (field: PublishField) =>
     run.platform === platform && run.fields.some((f) => f.field === field && f.status === 'failed');
   const aiOff = offline || run.block !== null || run.phase === 'running';
+  const onSync = props.onSync;
+  const openApply = (field: PublishField) => {
+    if (onSync === undefined) setApply(field);
+    else onSync(field);
+  };
 
   if (values === null) return <div className="pd" aria-busy="true" />;
 
@@ -339,6 +495,8 @@ export function PublishData(props: PublishDataProps) {
         }}
       />
 
+      {props.notices}
+
       <TitleCard
         {...props}
         values={values}
@@ -349,7 +507,7 @@ export function PublishData(props: PublishDataProps) {
         titles={sug.platform === platform ? sug.titles : []}
         loading={sug.platform === platform && sug.loading.includes('title')}
         onApply={() => {
-          setApply('title');
+          openApply('title');
         }}
       />
 
@@ -363,7 +521,7 @@ export function PublishData(props: PublishDataProps) {
           suggestion={sug.platform === platform ? (sug.summaries[0] ?? null) : null}
           loading={sug.platform === platform && sug.loading.includes('summary')}
           onApply={() => {
-            setApply('summary');
+            openApply('summary');
           }}
         />
       )}
@@ -378,7 +536,7 @@ export function PublishData(props: PublishDataProps) {
         suggested={sug.platform === platform ? sug.tags : []}
         loading={sug.platform === platform && sug.loading.includes('tags')}
         onApply={() => {
-          setApply('tags');
+          openApply('tags');
         }}
       />
 
@@ -390,29 +548,32 @@ export function PublishData(props: PublishDataProps) {
         aiOff={aiOff}
         noImage={run.platform === platform && run.noImage}
         onApply={() => {
-          setApply('cover');
+          openApply('cover');
         }}
       />
 
-      <section className="pd-card pd-feed" aria-label={t('publish.feedMini')}>
-        <div className="pd-card__head">
-          <h3 className="pd-card__title">{t('previewPanel.screenFeed')}</h3>
-          <span className="pd-card__hint">{t('publish.feedHint')}</span>
-          <span className="pd-card__grow" />
-          <span className="pd-sim">{t('previewPanel.simulated')}</span>
-        </div>
-        <div className="pd-feed__row">
-          <b className="pd-feed__title">{values.title === '' ? sourceTitle : values.title}</b>
-          {values.coverUrl === null ? (
-            <span className="pd-feed__thumb pd-feed__thumb--empty" aria-hidden="true" />
-          ) : (
-            <img className="pd-feed__thumb" src={values.coverUrl} alt="" draggable={false} />
-          )}
-        </div>
-        <button type="button" className="link-btn pd-feed__link" onClick={onShowFeed}>
-          {t('publish.feedOpen')}
-        </button>
-      </section>
+      {/* v2: 刷到時 is 發布's own screen (V-06); 適配 holds the fields only (V-03). */}
+      {!isV2() && (
+        <section className="pd-card pd-feed" aria-label={t('publish.feedMini')}>
+          <div className="pd-card__head">
+            <h3 className="pd-card__title">{t('previewPanel.screenFeed')}</h3>
+            <span className="pd-card__hint">{t('publish.feedHint')}</span>
+            <span className="pd-card__grow" />
+            <span className="pd-sim">{t('previewPanel.simulated')}</span>
+          </div>
+          <div className="pd-feed__row">
+            <b className="pd-feed__title">{values.title === '' ? sourceTitle : values.title}</b>
+            {values.coverUrl === null ? (
+              <span className="pd-feed__thumb pd-feed__thumb--empty" aria-hidden="true" />
+            ) : (
+              <img className="pd-feed__thumb" src={values.coverUrl} alt="" draggable={false} />
+            )}
+          </div>
+          <button type="button" className="link-btn pd-feed__link" onClick={onShowFeed}>
+            {t('publish.feedOpen')}
+          </button>
+        </section>
+      )}
 
       {apply !== null && (
         <ApplyDialog
@@ -625,6 +786,7 @@ function TitleCard(
     model,
     onApply,
   } = props;
+  const v2 = isV2();
   const limit = PLATFORM_LIMITS[platform].titleMaxChars;
   const own =
     'title' in state.pending
@@ -645,25 +807,71 @@ function TitleCard(
   return (
     <section className="pd-card" data-field="title" aria-label={fieldName('title', platform)}>
       <div className="pd-card__head">
-        <h3 className="pd-card__title">{fieldName('title', platform)}</h3>
+        <FieldName field="title" platform={platform} />
         {chip}
         <span className="pd-card__grow" />
         {retry && <RetryButton field="title" props={props} />}
-        {/* Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124). */}
-        <RadioGroup
-          className="seg pd-follow"
-          aria-label={t('publish.titleSource')}
-          value={own ? 'own' : 'follow'}
-          loop
-          onValueChange={(next) => {
-            if (next === null) return;
-            extract.forget(platform, 'title');
-            session.edit({ title: next === 'follow' ? null : values.title });
-          }}
-        >
-          <Radio value="follow">{t('publish.follow')}</Radio>
-          <Radio value="own">{t('publish.own')}</Radio>
-        </RadioGroup>
+        {v2 ? (
+          // v2 (V-03): a small 「自訂 ▾」; the list, keys and ARIA are UI SDK's Select.
+          <Select
+            value={own ? 'own' : 'follow'}
+            onValueChange={(next) => {
+              if (next !== 'own' && next !== 'follow') return;
+              extract.forget(platform, 'title');
+              session.edit({ title: next === 'follow' ? null : values.title });
+            }}
+          >
+            <SelectTrigger
+              className="ui-btn ui-btn--secondary ui-btn--sm pd-follow2"
+              aria-label={t('publish.titleSource')}
+            >
+              <SelectValue />
+              <Icon name="chevronDown" size={13} />
+            </SelectTrigger>
+            <SelectContent className="pop" side="bottom" align="end" sideOffset={4}>
+              {(['follow', 'own'] as const).map((v) => (
+                <SelectItem
+                  key={v}
+                  value={v}
+                  label={t(v === 'follow' ? 'publish.follow' : 'publish.own')}
+                  className="pop__item"
+                >
+                  {t(v === 'follow' ? 'publish.follow' : 'publish.own')}
+                  <SelectItemIndicator className="v2-edtb__check">
+                    <Icon name="check" size={14} />
+                  </SelectItemIndicator>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : (
+          // Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124).
+          <RadioGroup
+            className="seg pd-follow"
+            aria-label={t('publish.titleSource')}
+            value={own ? 'own' : 'follow'}
+            loop
+            onValueChange={(next) => {
+              if (next === null) return;
+              extract.forget(platform, 'title');
+              session.edit({ title: next === 'follow' ? null : values.title });
+            }}
+          >
+            <Radio value="follow">{t('publish.follow')}</Radio>
+            <Radio value="own">{t('publish.own')}</Radio>
+          </RadioGroup>
+        )}
+        {v2 && (
+          <FieldMenu
+            field="title"
+            platform={platform}
+            aiOff={aiOff}
+            onRewrite={() => {
+              void extract.start(platform, model, ['title'], { explicit: true });
+            }}
+            onSync={onApply}
+          />
+        )}
       </div>
       <textarea
         className={`input pd-input pd-input--title${own ? '' : ' pd-input--follow'}${props.over ? ' pd-input--over' : ''}${props.state.view.field_marks.title === 'ai' ? ' pd-input--ai' : ''}`}
@@ -682,7 +890,25 @@ function TitleCard(
           session.setComposing(false);
         }}
       />
-      <Meter count={charCount(values.title)} limit={limit} />
+      {v2 ? (
+        <div className="pd-foot2">
+          <button
+            type="button"
+            className="link-btn pd-ai-link"
+            disabled={aiOff || values.title.trim() === ''}
+            onClick={() => {
+              void extract.start(platform, model, ['title'], { instruction: 'optimize' });
+            }}
+          >
+            <Icon name="spark" size={12} />
+            {t('workV2.optimizeTitle')}
+          </button>
+          <span className="pd-card__grow" />
+          <Count count={charCount(values.title)} limit={limit} />
+        </div>
+      ) : (
+        <Meter count={charCount(values.title)} limit={limit} />
+      )}
       {(list.length > 0 || loading) && (
         <div className="pd-cands">
           <span className="pd-sub">{t('publish.candidates')}</span>
@@ -749,10 +975,12 @@ function TitleCard(
           {list.length > 0 ? t('publish.moreTitles') : t('publish.suggestTitles')}
         </button>
         <span className="pd-card__grow" />
-        <button type="button" className="link-btn pd-apply" onClick={onApply}>
-          <Icon name="copy" size={13} />
-          {t('publish.applyOthers')}
-        </button>
+        {!v2 && (
+          <button type="button" className="link-btn pd-apply" onClick={onApply}>
+            <Icon name="copy" size={13} />
+            {t('publish.applyOthers')}
+          </button>
+        )}
       </div>
     </section>
   );
@@ -775,27 +1003,49 @@ function SummaryCard(
   const text = values.summary ?? '';
   const userEdited = state.view.field_marks.summary === 'user';
   const name = fieldName('summary', platform);
+  const v2 = isV2();
+  const count = charCount(text);
+  const overLimit = limit !== null && count > limit ? limit : null;
   return (
-    <section className="pd-card" aria-label={name}>
+    <section className="pd-card" data-field="summary" aria-label={name}>
       <div className="pd-card__head">
-        <h3 className="pd-card__title">{name}</h3>
+        <FieldName field="summary" platform={platform} />
         {chip}
         <span className="pd-card__grow" />
         {retry && <RetryButton field="summary" props={props} />}
-        <button
-          type="button"
-          className="btn btn--ghost btn--small"
-          disabled={aiOff || props.loading}
-          title={userEdited ? t('publish.refineSuggests') : undefined}
-          onClick={() => {
-            // A 摘要 the person wrote is never overwritten: a suggestion comes instead.
-            if (userEdited) void suggest.generate(platform, ['summary'], props.model);
-            else void extract.start(platform, props.model, ['summary']);
-          }}
-        >
-          <Icon name="spark" size={13} />
-          {t('publish.refine')}
-        </button>
+        {v2 ? (
+          <>
+            {/* v2 (QC-161 G4): AI on this field writes it, even one you wrote, and can be undone. */}
+            <button
+              type="button"
+              className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon pd-ai-icon"
+              aria-label={t('workV2.aiRewriteField')}
+              title={t('workV2.aiRewriteField')}
+              disabled={aiOff}
+              onClick={() => {
+                void extract.start(platform, props.model, ['summary'], { explicit: true });
+              }}
+            >
+              <Icon name="spark" size={14} />
+            </button>
+            <FieldMenu field="summary" platform={platform} aiOff={aiOff} onSync={props.onApply} />
+          </>
+        ) : (
+          <button
+            type="button"
+            className="btn btn--ghost btn--small"
+            disabled={aiOff || props.loading}
+            title={userEdited ? t('publish.refineSuggests') : undefined}
+            onClick={() => {
+              // A 摘要 the person wrote is never overwritten: a suggestion comes instead.
+              if (userEdited) void suggest.generate(platform, ['summary'], props.model);
+              else void extract.start(platform, props.model, ['summary']);
+            }}
+          >
+            <Icon name="spark" size={13} />
+            {t('publish.refine')}
+          </button>
+        )}
       </div>
       <textarea
         className={`input pd-input${state.view.field_marks.summary === 'ai' ? ' pd-input--ai' : ''}${limit !== null && charCount(text) > limit ? ' pd-input--over' : ''}`}
@@ -814,12 +1064,41 @@ function SummaryCard(
           session.setComposing(false);
         }}
       />
-      <Meter count={charCount(text)} limit={limit} reference={platform === 'wechat_mp'} />
-      {platform === 'wechat_mp' && (
-        // v2 (QC-161 M2-4): the v1 wording carries an internal NOT_VERIFIED marker.
-        <p className="pd-hint">
-          {t(isV2() ? 'workV2.summaryWechatNote' : 'publish.summaryWechatNote')}
-        </p>
+      {v2 ? (
+        // v2 (V-03, V-04): the note or the fix on the left, the count on the right.
+        <div className="pd-foot2">
+          {overLimit !== null ? (
+            <>
+              <span className="pd-hint pd-hint--over">
+                {t('workV2.suggestWithin', { limit: overLimit })}
+              </span>
+              <button
+                type="button"
+                className="link-btn pd-ai-link"
+                disabled={aiOff}
+                onClick={() => {
+                  void extract.start(platform, props.model, ['summary'], {
+                    instruction: 'shorten',
+                  });
+                }}
+              >
+                <Icon name="shortenText" size={12} />
+                {t('workV2.aiShorten')}
+              </button>
+            </>
+          ) : (
+            platform === 'wechat_mp' && (
+              <span className="pd-hint">{t('workV2.summaryWechatNote')}</span>
+            )
+          )}
+          <span className="pd-card__grow" />
+          <Count count={count} limit={limit} reference={platform === 'wechat_mp'} />
+        </div>
+      ) : (
+        <>
+          <Meter count={count} limit={limit} reference={platform === 'wechat_mp'} />
+          {platform === 'wechat_mp' && <p className="pd-hint">{t('publish.summaryWechatNote')}</p>}
+        </>
       )}
       {props.loading && <div className="pd-suggest pd-suggest--sk" aria-hidden="true" />}
       {!props.loading && suggestion !== null && suggestion !== text && (
@@ -838,7 +1117,7 @@ function SummaryCard(
           </button>
         </div>
       )}
-      <CardFoot onApply={props.onApply} />
+      {!v2 && <CardFoot onApply={props.onApply} />}
     </section>
   );
 }
@@ -952,19 +1231,60 @@ function TagsCard(
       onBlur={commit}
     />
   );
-  const tagTail = isV2() && tags.length > 0;
+  const v2 = isV2();
+  const tagTail = v2 && tags.length > 0;
+  const own =
+    'tags' in props.state.pending
+      ? props.state.pending.tags !== null
+      : props.state.view.tags_source === 'override';
+  const generate = () => {
+    void suggest.generate(platform, ['tags'], props.model);
+  };
   return (
     <section className="pd-card" data-field="tags" aria-label={fieldName('tags', platform)}>
       <div className="pd-card__head">
-        <h3 className="pd-card__title">{fieldName('tags', platform)}</h3>
+        <FieldName field="tags" platform={platform} />
         {chip}
         <span className="pd-card__grow" />
         {retry && <RetryButton field="tags" props={props} />}
-        <span className={over ? 'pd-card__count pd-over num' : 'pd-card__count num'}>
-          {limit === null
-            ? t('publish.tagsNoLimit', { count: tags.length })
-            : `${String(tags.length)} / ${String(limit)}`}
-        </span>
+        {v2 ? (
+          <>
+            <TagIdeasMenu
+              ideas={ideas}
+              project={project === null ? null : { name: project.name, tags: fromProject }}
+              loading={props.loading}
+              aiOff={aiOff}
+              onAdd={(tag, fromAi) => {
+                set([...tags, tag]);
+                if (fromAi) suggest.used('tags', tag);
+              }}
+              onGenerate={generate}
+            />
+            <FieldMenu
+              field="tags"
+              platform={platform}
+              aiOff={aiOff}
+              onRewrite={() => {
+                void extract.start(platform, props.model, ['tags'], { explicit: true });
+              }}
+              onSync={props.onApply}
+              {...(own
+                ? {
+                    onFollow: () => {
+                      session.edit({ tags: null });
+                      extract.forget(platform, 'tags');
+                    },
+                  }
+                : {})}
+            />
+          </>
+        ) : (
+          <span className={over ? 'pd-card__count pd-over num' : 'pd-card__count num'}>
+            {limit === null
+              ? t('publish.tagsNoLimit', { count: tags.length })
+              : `${String(tags.length)} / ${String(limit)}`}
+          </span>
+        )}
       </div>
       <div className="pd-tags" role="group" aria-label={fieldName('tags', platform)}>
         {(tagTail ? tags.slice(0, -1) : tags).map(renderTag)}
@@ -978,7 +1298,13 @@ function TagsCard(
           tagField
         )}
       </div>
-      {(ideas.length > 0 || props.loading) && (
+      {v2 && limit !== null && (
+        <div className="pd-foot2">
+          <span className="pd-card__grow" />
+          <Count count={tags.length} limit={limit} />
+        </div>
+      )}
+      {!v2 && (ideas.length > 0 || props.loading) && (
         <div className="pd-ideas">
           <span className="pd-sub">{t('publish.aiTagIdeas')}</span>
           <div className="pd-ideas__row">
@@ -999,7 +1325,7 @@ function TagsCard(
           </div>
         </div>
       )}
-      {project !== null && fromProject.length > 0 && (
+      {!v2 && project !== null && fromProject.length > 0 && (
         <div className="pd-ideas">
           <span className="pd-sub">{t('publish.projectTags', { name: project.name })}</span>
           <div className="pd-ideas__row">
@@ -1018,27 +1344,119 @@ function TagsCard(
           </div>
         </div>
       )}
-      <div className="pd-card__acts">
-        {ideas.length === 0 && !props.loading && (
-          <button
-            type="button"
-            className="btn btn--ghost btn--small"
-            disabled={aiOff}
-            onClick={() => {
-              void suggest.generate(platform, ['tags'], props.model);
-            }}
-          >
-            <Icon name="spark" size={13} />
-            {t('publish.suggestTags')}
+      {!v2 && (
+        <div className="pd-card__acts">
+          {ideas.length === 0 && !props.loading && (
+            <button
+              type="button"
+              className="btn btn--ghost btn--small"
+              disabled={aiOff}
+              onClick={() => {
+                void suggest.generate(platform, ['tags'], props.model);
+              }}
+            >
+              <Icon name="spark" size={13} />
+              {t('publish.suggestTags')}
+            </button>
+          )}
+          <span className="pd-card__grow" />
+          <button type="button" className="link-btn pd-apply" onClick={props.onApply}>
+            <Icon name="copy" size={13} />
+            {t('publish.applyOthers')}
           </button>
-        )}
-        <span className="pd-card__grow" />
-        <button type="button" className="link-btn pd-apply" onClick={props.onApply}>
-          <Icon name="copy" size={13} />
-          {t('publish.applyOthers')}
-        </button>
-      </div>
+        </div>
+      )}
     </section>
+  );
+}
+
+/** v2 (V-03): AI tag ideas and the project's frequent tags behind one 「建議與常用」 menu. */
+function TagIdeasMenu({
+  ideas,
+  project,
+  loading,
+  aiOff,
+  onAdd,
+  onGenerate,
+}: {
+  ideas: readonly string[];
+  project: { name: string; tags: readonly string[] } | null;
+  loading: boolean;
+  aiOff: boolean;
+  onAdd: (tag: string, fromAi: boolean) => void;
+  onGenerate: () => void;
+}) {
+  const fresh = ideas.length;
+  return (
+    <Menu>
+      <MenuTrigger className="ui-btn ui-btn--secondary ui-btn--sm pd-ideas2">
+        <Icon name={loading ? 'loader' : 'spark'} size={13} />
+        {t('workV2.tagsMenu')}
+        {fresh > 0 && <span className="pd-ideas2__n num">{fresh}</span>}
+        <Icon name="chevronDown" size={13} />
+      </MenuTrigger>
+      <MenuContent
+        className="pop pd-ideas2__pop"
+        aria-label={t('workV2.tagsMenu')}
+        side="bottom"
+        align="end"
+        sideOffset={4}
+      >
+        {ideas.length > 0 && (
+          <MenuGroup>
+            <MenuGroupLabel className="pop__label">{t('publish.aiTagIdeas')}</MenuGroupLabel>
+            {ideas.map((tag) => (
+              <MenuItem
+                key={`ai:${tag}`}
+                value={`ai:${tag}`}
+                label={tag}
+                className="pop__item"
+                onSelect={() => {
+                  onAdd(tag, true);
+                }}
+              >
+                <Icon name="plus" size={14} />
+                {tag}
+              </MenuItem>
+            ))}
+          </MenuGroup>
+        )}
+        {project !== null && project.tags.length > 0 && (
+          <MenuGroup>
+            <MenuGroupLabel className="pop__label">
+              {t('publish.projectTags', { name: project.name })}
+            </MenuGroupLabel>
+            {project.tags.map((tag) => (
+              <MenuItem
+                key={`p:${tag}`}
+                value={`p:${tag}`}
+                label={tag}
+                className="pop__item"
+                onSelect={() => {
+                  onAdd(tag, false);
+                }}
+              >
+                <Icon name="plus" size={14} />
+                {tag}
+              </MenuItem>
+            ))}
+          </MenuGroup>
+        )}
+        {(ideas.length > 0 || (project?.tags.length ?? 0) > 0) && (
+          <MenuSeparator className="pop__sep" />
+        )}
+        <MenuItem
+          value="generate"
+          label={t('publish.suggestTags')}
+          className="pop__item"
+          disabled={aiOff || loading}
+          onSelect={onGenerate}
+        >
+          <Icon name="spark" size={14} />
+          {t('publish.suggestTags')}
+        </MenuItem>
+      </MenuContent>
+    </Menu>
   );
 }
 
@@ -1078,6 +1496,7 @@ export function ExtractTools({
   disabled: boolean;
 }) {
   const run = useStore(extract);
+  const v2 = isV2();
   const [ask, setAsk] = useState(false);
   const [dontAsk, setDontAsk] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -1107,7 +1526,7 @@ export function ExtractTools({
     return (
       <button
         type="button"
-        className="btn btn--small pd-stop"
+        className={v2 ? 'ui-btn ui-btn--secondary ui-btn--sm pd-stop' : 'btn btn--small pd-stop'}
         onClick={() => {
           void extract.stop();
         }}
@@ -1121,9 +1540,11 @@ export function ExtractTools({
       <button
         ref={button}
         type="button"
-        className="btn btn--primary btn--small pd-extract"
+        className={
+          v2 ? 'ui-btn ui-btn--ai ui-btn--sm pd-extract' : 'btn btn--primary btn--small pd-extract'
+        }
         disabled={disabled || run.block !== null || run.phase === 'running'}
-        title={`${t('publish.extractHint')} · ⌥⌘E`}
+        title={`${t(v2 ? 'workV2.adaptRefineHint' : 'publish.extractHint')} · ⌥⌘E`}
         aria-keyshortcuts="Alt+Meta+E"
         onClick={() => {
           if (introSeen()) go();
@@ -1134,7 +1555,7 @@ export function ExtractTools({
         }}
       >
         <Icon name="spark" size={13} />
-        {t('publish.extract')}
+        {t(v2 ? 'workV2.adaptRefine' : 'publish.extract')}
       </button>
       {ask && (
         <Dialog

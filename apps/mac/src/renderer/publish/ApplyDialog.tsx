@@ -97,7 +97,8 @@ function reasonText(row: ApplyRow, field: PublishField): { text: string; tone: s
   }
 }
 
-function Value({ field, value }: { field: PublishField; value: unknown }) {
+/** A field's value as the apply and sync dialogs show it (QC-161 M4 reuses it). */
+export function Value({ field, value }: { field: PublishField; value: unknown }) {
   if (value === null || value === undefined) return <span className="pd-apply__v faint">—</span>;
   if (field === 'tags' && Array.isArray(value))
     return <span className="pd-apply__v">{value.map((x) => `#${String(x)}`).join(' ')}</span>;
