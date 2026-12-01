@@ -314,9 +314,16 @@ export class ExtractSession {
   async undoAll(platform: Platform, base: number): Promise<RevertResult> {
     const jobId = this.state.jobId;
     if (jobId === null || this.state.platform !== platform) return 'failed';
-    const r = await this.undo({ platform, base_revision: base, ai_job_id: jobId });
+    const { result: r, reverted } = await this.undo({
+      platform,
+      base_revision: base,
+      ai_job_id: jobId,
+    });
     if (r === 'done' || r === 'kept') {
-      const written = this.state.fields.filter((f) => f.status === 'written');
+      // Only fields that went back can be redone: one changed since stays the person's.
+      const written = this.state.fields.filter(
+        (f) => f.status === 'written' && reverted.includes(f.field),
+      );
       const mine: Partial<Record<PublishField, number>> = {};
       for (const f of written) if (f.revision !== null) mine[f.field] = f.revision;
       this.set({
@@ -348,7 +355,7 @@ export class ExtractSession {
       }
     }
     if (aiRevision === null) return 'failed';
-    const r = await this.undo({
+    const { result: r } = await this.undo({
       platform,
       base_revision: base,
       write_revision: aiRevision,
@@ -381,17 +388,23 @@ export class ExtractSession {
     this.set({ undone: { ...this.state.undone, [platform]: withoutFields(mine, [field]) } });
   }
 
-  private async undo(change: UndoVariantChange): Promise<RevertResult> {
+  /** `reverted`: the fields that went back (not those changed since, nor already the same). */
+  private async undo(
+    change: UndoVariantChange,
+  ): Promise<{ result: RevertResult; reverted: PublishField[] }> {
     try {
       const r = await this.client.variants.undo(this.workId, { changes: [change] });
       const item = r.items[0];
-      if (item === undefined) return 'failed';
-      if (item.error === 'revision_conflict') return 'conflict';
-      return item.fields.length > 0 && item.fields.every((f) => f.result === 'kept_changed')
-        ? 'kept'
-        : 'done';
+      if (item === undefined) return { result: 'failed', reverted: [] };
+      if (item.error === 'revision_conflict') return { result: 'conflict', reverted: [] };
+      const reverted = item.fields.filter((f) => f.result === 'reverted').map((f) => f.field);
+      const kept = item.fields.length > 0 && item.fields.every((f) => f.result === 'kept_changed');
+      return { result: kept ? 'kept' : 'done', reverted };
     } catch (err) {
-      return err instanceof ApiError && err.status === 409 ? 'conflict' : 'failed';
+      return {
+        result: err instanceof ApiError && err.status === 409 ? 'conflict' : 'failed',
+        reverted: [],
+      };
     }
   }
 

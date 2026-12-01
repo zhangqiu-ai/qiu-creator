@@ -254,7 +254,10 @@ export function SyncDialog({
             }
           : {}),
       });
-      for (const item of res.items) void sessions.get(item.platform)?.refresh();
+      // Each target's view is fresh before the notice offers 撤銷: its base is the sync's revision.
+      await Promise.all(
+        res.items.map((item) => sessions.get(item.platform)?.refresh() ?? Promise.resolve()),
+      );
       onDone(res.items);
     } catch {
       setFailed(true);

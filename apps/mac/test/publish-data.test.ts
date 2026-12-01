@@ -309,6 +309,11 @@ describe('ExtractSession (QC-138)', () => {
     expect(after.summary).toBe('我自己寫的摘要。');
     expect(after.field_marks).toEqual({ summary: 'user' });
     expect(after.title_source).toBe('work');
+    // Only what went back offers 重做: the kept 摘要 stays the person's, never 「已撤銷」.
+    expect(extract.snapshot.undone.wechat_mp?.title).toBeTypeOf('number');
+    expect(extract.snapshot.undone.wechat_mp?.summary).toBeUndefined();
+    expect(await extract.redoField('wechat_mp', 'summary', after.revision)).toBe('failed');
+    expect((await view()).summary).toBe('我自己寫的摘要。');
   });
 
   it('sends optimize, shorten and one-field AI as the service expects (QC-161 G4)', async () => {
