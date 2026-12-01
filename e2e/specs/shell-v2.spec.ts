@@ -203,9 +203,7 @@ test('v2 外框：頂列分頁、側欄資訊架構、⌘K／⇧⌘K／⌘N、�
     await expect(tabs(page).getByRole('tab')).toHaveCount(before + 1);
     // The new tab's editor replaces the old one in front.
     await expect(page.locator('.tab-pane:not([hidden])')).toHaveCount(1);
-    await expect(
-      page.locator('.tab-pane:not([hidden]) .qc-md-editor__content').first(),
-    ).toBeVisible();
+    await expect(page.locator('.tab-pane:not([hidden]) .qc-md-editor__content')).toBeVisible();
   });
 
   await test.step('側欄寬度：方向鍵調整，記在 v2 自己的鍵；⌃⌘S 收成 52 的圖示列', async () => {

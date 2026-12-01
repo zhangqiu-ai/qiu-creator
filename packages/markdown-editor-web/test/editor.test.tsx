@@ -23,6 +23,30 @@ describe('MarkdownEditor', () => {
     m.unmount();
   });
 
+  it('has one content area, the editable one, empty or not (QC-165)', async () => {
+    const ref = createRef<MarkdownEditorHandle>();
+    const m = await mount(<MarkdownEditor ref={ref} markdown="" onChange={() => undefined} />);
+    const expectOneSurface = (): void => {
+      const areas = m.container.querySelectorAll('.qc-md-editor__content');
+      expect(areas).toHaveLength(1);
+      expect(areas[0]).toBe(m.container.querySelector('[data-lexical-editor]'));
+      expect(areas[0]?.getAttribute('contenteditable')).toBe('true');
+    };
+    // Empty: MDXEditor also renders its placeholder, which must not take the class.
+    expectOneSurface();
+    // A visual editor rebuilt from source mode marks its new surface the same way.
+    act(() => {
+      ref.current?.requestMode('source');
+    });
+    expect(m.container.querySelectorAll('.qc-md-editor__content')).toHaveLength(0);
+    await act(async () => {
+      ref.current?.requestMode('visual');
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expectOneSurface();
+    m.unmount();
+  });
+
   it('relabels its toolbar when the language changes, without reloading the document (QC-047)', async () => {
     const onChange = vi.fn();
     const ref = createRef<MarkdownEditorHandle>();
