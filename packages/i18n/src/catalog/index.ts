@@ -25,6 +25,7 @@ import { settings } from './settings.js';
 import { settingsPages } from './settingsPages.js';
 import { shell } from './shell.js';
 import { shellV2 } from './shellV2.js';
+import { workV2 } from './workV2.js';
 import { tabs } from './tabs.js';
 import { ui } from './ui.js';
 import { videoWork } from './videoWork.js';
@@ -67,6 +68,7 @@ export const catalog = {
   publish,
   ui,
   shellV2,
+  workV2,
 } as const;
 
 type Areas = typeof catalog;

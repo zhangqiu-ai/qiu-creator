@@ -12,9 +12,14 @@ export type EditorTranslation = (
   interpolations?: Record<string, unknown>,
 ) => string;
 
-export function editorTranslation(locale: Locale = SOURCE_LOCALE): EditorTranslation {
+export function editorTranslation(
+  locale: Locale = SOURCE_LOCALE,
+  linkShortcut: 'mod-k' | 'alt-mod-k' = 'mod-k',
+): EditorTranslation {
   return (key, defaultValue, interpolations = {}) => {
-    const full = `editor.mdx.${key}`;
+    // With ⌥⌘K the link button says so (QC-161 M2-4); ⌘K stays unsaid, as before.
+    const own = key === 'toolbar.link' && linkShortcut === 'alt-mod-k' ? 'toolbar.linkAltK' : key;
+    const full = `editor.mdx.${own}`;
     const message = lookup(locale, full);
     // `lookup` answers with the key itself when the catalog has no such message.
     let value = typeof message === 'string' && message !== full ? message : defaultValue;

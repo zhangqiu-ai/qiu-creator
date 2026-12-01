@@ -368,16 +368,20 @@ export function FrameV2({
         layout={[share, 100 - share]}
         step={percentOf(16, total)}
         largeStep={percentOf(64, total)}
-        onLayoutChange={(layout) => {
+        // Only the person's own drag or keys change the width; a layout the group adjusts by
+        // itself (the window narrowing, the rail coming and going) must not overwrite it.
+        onLayoutChange={(layout, details) => {
           const first = layout[0];
           if (state.rail || first === undefined) return;
+          if (details.reason !== 'drag' && details.reason !== 'step-key') return;
           setDragging(true);
           state.setPrefs((p) => ({ ...p, width: pxOf(first, total) }));
         }}
-        onLayoutCommit={(layout) => {
+        onLayoutCommit={(layout, details) => {
           setDragging(false);
           const first = layout[0];
           if (state.rail || first === undefined) return;
+          if (details.reason !== 'drag' && details.reason !== 'step-key') return;
           const width = pxOf(first, total);
           state.setPrefs((p) => {
             const next = { ...p, width };

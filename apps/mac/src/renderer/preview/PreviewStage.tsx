@@ -67,6 +67,8 @@ export interface PreviewStageProps {
   model: PhoneModel;
   actions: PhoneActions;
   screen: Screen;
+  /** v2 (QC-161 M2-4): the screens this mode offers (適配: 發布資料; 發布: 刷到時, 正文). */
+  screens?: readonly Screen[];
   onScreen: (screen: Screen) => void;
   zoom: ZoomChoice;
   onZoom: (zoom: ZoomChoice) => void;
@@ -98,6 +100,7 @@ export function PreviewStage({
   model,
   actions,
   screen,
+  screens = SCREENS,
   onScreen,
   zoom,
   onZoom,
@@ -128,8 +131,8 @@ export function PreviewStage({
   const phoneH = PHONE_H * scale;
   const shownPan = clampPan(pan, { w: phoneW, h: phoneH }, size);
   // Latest values for the native listeners below.
-  const live = useRef({ scale, size, screen, onScreen, onZoom });
-  live.current = { scale, size, screen, onScreen, onZoom };
+  const live = useRef({ scale, size, screen, screens, onScreen, onZoom });
+  live.current = { scale, size, screen, screens, onScreen, onZoom };
 
   // Screen switch: a horizontal slide (base), or a jump without full motion.
   useEffect(() => {
@@ -168,9 +171,9 @@ export function PreviewStage({
       if (locked) return;
       swipe += e.deltaX;
       if (Math.abs(swipe) < SWIPE_PX) return;
-      const i = SCREENS.indexOf(live.current.screen) + (swipe > 0 ? 1 : -1);
+      const i = live.current.screens.indexOf(live.current.screen) + (swipe > 0 ? 1 : -1);
       // 發布資料 scrolls its cards; a sideways swipe there only moves on to 刷到時.
-      const next = SCREENS[i];
+      const next = live.current.screens[i];
       locked = true;
       swipe = 0;
       if (next !== undefined) live.current.onScreen(next);
@@ -268,8 +271,12 @@ export function PreviewStage({
             if (next !== null) onScreen(next);
           }}
         >
-          <TabsList className="seg pv-stage__screens" aria-label={t('previewPanel.screens')}>
-            {SCREENS.map((s) => (
+          <TabsList
+            className="seg pv-stage__screens"
+            aria-label={t('previewPanel.screens')}
+            hidden={screens.length < 2}
+          >
+            {screens.map((s) => (
               <TabsTab key={s} value={s} data-screen-tab={s}>
                 {t(SCREEN_LABEL[s])}
               </TabsTab>

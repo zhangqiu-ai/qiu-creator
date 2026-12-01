@@ -85,6 +85,10 @@ test('M2-3 frame shots', async ({ desktop }) => {
     clip?: { x: number; y: number; width: number; height: number },
   ) => {
     await page.mouse.move(700, 600);
+    // A menu closed with Esc hands keyboard focus back to its button, ring and all
+    // (right for the keyboard); the comparison is of the resting state.
+    await page.evaluate('document.activeElement && document.activeElement.blur()');
+    await expect(page.locator(':focus-visible')).toHaveCount(0);
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(OUT, `m2-3-${name}.png`), ...(clip ? { clip } : {}) });
   };

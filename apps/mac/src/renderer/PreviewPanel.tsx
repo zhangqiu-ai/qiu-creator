@@ -6,6 +6,7 @@ import {
   type Platform,
   type VariantCover,
   type WorkDetail,
+  imagesLimit,
 } from '@qiu-creator/contracts';
 import { formatShortDate } from '@qiu-creator/i18n';
 import { getTemplate, PLATFORM_SHORT_KEY, PLATFORMS } from '@qiu-creator/platform-preview';
@@ -50,6 +51,8 @@ import { useWechatArticle, type ImageLookup } from './preview/wechat-article.js'
 import { WechatLayout } from './preview/WechatLayout.js';
 import type { DraftOptions } from './draft/useDraftSend.js';
 import type { PrefStorage } from './sidebar-prefs.js';
+import { isV2 } from './shell.js';
+import { useWorkFrame } from './work-v2.js';
 import './preview.css';
 
 function shortName(platform: Platform): string {
@@ -187,12 +190,12 @@ function useBodies(
 }
 
 /** Does the platform go over a limit with these values? (orange dot on the tab) */
-function overLimit(model: PhoneModel): boolean {
+function overLimit(model: PhoneModel, imagesMax: number | null = model.images.limit): boolean {
   const over = (n: number, l: number | null) => l !== null && n > l;
   return (
     over(model.title.length, model.title.limit) ||
     over(model.body.length, model.body.limit) ||
-    over(model.images.value.length, model.images.limit) ||
+    over(model.images.value.length, imagesMax) ||
     over(model.tags.value.length, model.tags.limit)
   );
 }
@@ -299,6 +302,14 @@ export function PreviewPanel({
   const list = useMemo(() => [...platforms], [platforms]);
   const [platform, setPlatform] = useState<Platform>(list[0] ?? 'xiaohongshu');
   const [prefs, setPrefsState] = useState<PreviewPrefs>(() => loadPreviewPrefs(storage()));
+  // v2 (QC-161 M2-4): the preview is the stage of 適配 (發布資料) and 發布 (刷到時, 正文).
+  const v2 = isV2();
+  const frame = useWorkFrame();
+  const mode = v2 ? frame.mode(work.id) : null;
+  const screens: readonly Screen[] | undefined =
+    mode === 'adapt' ? ['publish'] : mode === 'publish' ? ['feed', 'body'] : undefined;
+  const screen: Screen =
+    screens === undefined || screens.includes(prefs.screen) ? prefs.screen : (screens[0] ?? 'feed');
   const setPrefs = useCallback((change: Partial<PreviewPrefs>) => {
     setPrefsState((prev) => {
       const next = { ...prev, ...change };
@@ -405,11 +416,33 @@ export function PreviewPanel({
       if (s === undefined || b === undefined) continue;
       out.set(
         p,
-        phoneModel(p, s, source, b, work, workCoverAssetId, locale, p === platform ? caret : null),
+        phoneModel(
+          p,
+          s,
+          source,
+          b,
+          work,
+          workCoverAssetId,
+          locale,
+          // v2 (QC-161 M2-4, M0 finding): 跟隨 governs the highlight too, as its tip says.
+          p === platform && (!v2 || prefs.follow) ? caret : null,
+        ),
       );
     }
     return out;
-  }, [list, states, bodies, source, work, workCoverAssetId, locale, platform, caret]);
+  }, [
+    list,
+    states,
+    bodies,
+    source,
+    work,
+    workCoverAssetId,
+    locale,
+    platform,
+    caret,
+    v2,
+    prefs.follow,
+  ]);
   // 公眾號排版 (QC-136): articles only; the converter runs while 公眾號 is shown.
   const layoutOn = platform === 'wechat_mp' && source.format === 'markdown';
   const wechatSession = sessions?.get('wechat_mp');
@@ -521,10 +554,41 @@ export function PreviewPanel({
     };
   }, [session, model, body, onEditSource, onShorten, setPrefs]);
 
-  const anyOver = [...models.values()].some(overLimit);
+  // v2 (M0 finding): the image limit the editor uses for this kind of work (imagesLimit).
+  const overFor = useCallback(
+    (p: Platform, m: PhoneModel) => overLimit(m, v2 ? imagesLimit(p, work.type) : m.images.limit),
+    [v2, work.type],
+  );
+  const anyOver = [...models.entries()].some(([p, m]) => overFor(p, m));
   useEffect(() => {
     onOverLimit?.(anyOver);
   }, [anyOver, onOverLimit]);
+  // v2: each platform's state for 發布快覽 and 發布's checklist; and a platform it asks for.
+  useEffect(() => {
+    if (!v2) return;
+    frame.setPlatforms(
+      work.id,
+      list.map((p) => {
+        const v = valuesOf(p);
+        const done = v === null ? null : completionOf(p, v);
+        const m = models.get(p);
+        return {
+          platform: p,
+          filled: done?.filled ?? 0,
+          total: done?.total ?? 0,
+          over: m !== undefined && overFor(p, m),
+          conflict: states.get(p)?.status === 'conflict',
+        };
+      }),
+    );
+  });
+  const ask = v2 ? frame.ask(work.id) : null;
+  const answered = useRef(0);
+  useEffect(() => {
+    if (ask === null || ask.seq === answered.current) return;
+    answered.current = ask.seq;
+    if (list.includes(ask.platform)) setPlatform(ask.platform);
+  }, [ask, list]);
 
   // 發布資料: what each platform shows now (pending first), for its cards and 套用到其他平台.
   const valuesOf = useCallback(
@@ -555,7 +619,7 @@ export function PreviewPanel({
           <TabsList className="pv-tabs" aria-label={t('library.platform')}>
             {list.map((p) => {
               const m = models.get(p);
-              const warn = m !== undefined && overLimit(m);
+              const warn = m !== undefined && overFor(p, m);
               const bad = states.get(p)?.status === 'conflict';
               // 發布資料 completeness (QC-138): ✓ when full, n/total with an amber dot, red when over.
               const v = valuesOf(p);
@@ -584,37 +648,71 @@ export function PreviewPanel({
                         {`${String(done.filled)}/${String(done.total)}`}
                       </span>
                     ))}
-                  {warn ? (
-                    <span className="pv-tab__warn" aria-label={t('library.overLimit')} role="img" />
+                  {v2 ? (
+                    // v2 (M0 finding): over a limit and a version conflict are each an icon of their own.
+                    <>
+                      {warn && (
+                        <span
+                          className="pv-tab__mark pv-tab__mark--over"
+                          role="img"
+                          aria-label={t('library.overLimit')}
+                        >
+                          <Icon name="alertCircle" size={12} />
+                        </span>
+                      )}
+                      {bad && (
+                        <span
+                          className="pv-tab__mark pv-tab__mark--conflict"
+                          role="img"
+                          aria-label={t('library.versionConflict')}
+                        >
+                          <Icon name="xCircle" size={12} />
+                        </span>
+                      )}
+                    </>
                   ) : (
-                    done !== null && !full && <span className="pv-tab__todo" aria-hidden="true" />
-                  )}
-                  {bad && (
-                    <span
-                      className="pv-tab__bad"
-                      aria-label={t('library.versionConflict')}
-                      role="img"
-                    />
+                    <>
+                      {warn ? (
+                        <span
+                          className="pv-tab__warn"
+                          aria-label={t('library.overLimit')}
+                          role="img"
+                        />
+                      ) : (
+                        done !== null &&
+                        !full && <span className="pv-tab__todo" aria-hidden="true" />
+                      )}
+                      {bad && (
+                        <span
+                          className="pv-tab__bad"
+                          aria-label={t('library.versionConflict')}
+                          role="img"
+                        />
+                      )}
+                    </>
                   )}
                 </TabsTab>
               );
             })}
           </TabsList>
         </Tabs>
-        <div className="pv-split__tools">
-          <button
-            type="button"
-            className="pv-follow"
-            aria-pressed={prefs.follow}
-            title={t('previewPanel.followHint')}
-            onClick={() => {
-              setPrefs({ follow: !prefs.follow });
-            }}
-          >
-            <Icon name="follow" size={14} />
-            {t('previewPanel.follow')}
-          </button>
-        </div>
+        {/* v2: 跟隨 belongs to 正文 (board V-06), the only screen it acts on. */}
+        {(!v2 || screen === 'body') && (
+          <div className="pv-split__tools">
+            <button
+              type="button"
+              className="pv-follow"
+              aria-pressed={prefs.follow}
+              title={t('previewPanel.followHint')}
+              onClick={() => {
+                setPrefs({ follow: !prefs.follow });
+              }}
+            >
+              <Icon name="follow" size={14} />
+              {t('previewPanel.follow')}
+            </button>
+          </div>
+        )}
       </div>
       {failed ? (
         <div className="pv-split__body">
@@ -674,7 +772,8 @@ export function PreviewPanel({
             key={platform}
             model={model}
             actions={actions}
-            screen={prefs.screen}
+            screen={screen}
+            {...(screens === undefined ? {} : { screens })}
             onScreen={(s: Screen) => {
               setPrefs({ screen: s });
             }}

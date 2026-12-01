@@ -5,9 +5,8 @@ import { test } from '../fixtures/desktop.js';
  * QC-161: the v2 sidebar keeps its width when the window passes through the
  * narrow rail (under 900 px) and back. Found by the QC-159 v2 layout matrix:
  * after the sidebar is folded and opened again, a narrow window and a wide one
- * leave it at 180 (the drag minimum) instead of the width it had.
- *
- * Expected to fail until QC-161 M2-4 fixes it; then drop test.fail.
+ * leave it at 180 (the drag minimum) instead of the width it had. Fixed in
+ * QC-161 M2-4: only a drag or a step key writes the width.
  */
 
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
@@ -60,8 +59,6 @@ async function foldNarrowWiden(page: Page, px: number): Promise<void> {
 }
 
 test.describe('QC-161 v2 sidebar width through a narrow window', () => {
-  test.fail(true, 'QC-161 M2-4: the width falls to 180 after fold, narrow and widen');
-
   test('the default 208 comes back', async ({ desktop }) => {
     const { page } = desktop;
     await page.setViewportSize({ width: 1440, height: 900 });

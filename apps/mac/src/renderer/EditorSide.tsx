@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -15,8 +16,13 @@ import {
   SIDE_STEP,
   SIDE_TABS,
   SideStore,
+  V2_SIDE,
   type SideTab,
 } from './editor-side.js';
+import { createPortal } from 'react-dom';
+import { PublishGlance } from './PublishGlance.js';
+import { isV2 } from './shell.js';
+import { useWorkFrame } from './work-v2.js';
 import { t } from './i18n.js';
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
 import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
@@ -41,6 +47,8 @@ const ICON: Readonly<Record<SideTab, IconName>> = {
   proposals: 'agentInbox',
   history: 'history',
   assets: 'image',
+  props: 'sliders',
+  glance: 'eye',
 };
 
 const LABEL = {
@@ -49,6 +57,8 @@ const LABEL = {
   proposals: 'agents.sideTab',
   history: 'editorSide.history',
   assets: 'editorSide.assets',
+  props: 'workV2.props',
+  glance: 'workV2.glance',
 } as const;
 
 export interface EditorSideProps {
@@ -81,7 +91,22 @@ export function EditorSide({
 }: EditorSideProps) {
   const store = useSideStore();
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot);
-  const offered = SIDE_TABS.filter((k) => k in panels);
+  // v2 (QC-161 M2-4): the inspector. 預覽 moved to the 適配 and 發布 modes' stage;
+  // 發布快覽 is built in; 屬性 comes from the editor.
+  const v2 = isV2();
+  const frame = useWorkFrame();
+  const mode = frame.mode(workId);
+  const all: Partial<Record<SideTab, ReactNode>> = v2
+    ? { ...panels, glance: <PublishGlance workId={workId} /> }
+    : panels;
+  const offered = SIDE_TABS.filter((k) => k in all && !(v2 && k === 'preview'));
+  const [stage, setStage] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (v2) setStage(document.getElementById(`v2-stage-${workId}`));
+  }, [v2, workId]);
+  useEffect(() => {
+    if (v2 && active) store.setForcedDrawer(mode !== 'create');
+  }, [v2, active, mode, store]);
   const tab = shownTab(state.prefs.tab, offered);
   const expanded = state.drawer ? state.drawerOpen : state.prefs.open;
   // 預覽 is always mounted: its limits drive the orange dot even while collapsed.
@@ -151,7 +176,7 @@ export function EditorSide({
       inert={inert}
       style={docked && expanded ? { width: state.shown } : undefined}
     >
-      {(!expanded || state.drawer) && (
+      {!v2 && (!expanded || state.drawer) && (
         // ↑↓ and the one tab stop are UI SDK's Toolbar (QC-124).
         <Toolbar className="side__rail" aria-label={t('editorSide.tabs')} orientation="vertical">
           <Tip side="left" text={t(expanded ? 'editorSide.collapse' : 'editorSide.expand')}>
@@ -192,6 +217,7 @@ export function EditorSide({
       <div className="side__panel" hidden={!expanded}>
         {docked && (
           <ResizeHandle
+            {...(v2 ? { bounds: V2_SIDE } : {})}
             width={state.shown}
             onWidth={(w, from) => {
               store.resize(w, from);
@@ -238,12 +264,14 @@ export function EditorSide({
               .filter((k) => visited.has(k))
               .map((k) => (
                 <TabsPanel key={k} value={k} keepMounted id={paneId(k)} className="side__pane">
-                  {panels[k]}
+                  {all[k]}
                 </TabsPanel>
               ))}
           </div>
         </Tabs>
       </div>
+      {/* v2: the preview lives in the stage of 適配 and 發布, always mounted (it drives the limits). */}
+      {v2 && stage !== null && panels.preview !== undefined && createPortal(panels.preview, stage)}
     </section>
   );
 }
@@ -252,7 +280,10 @@ export function EditorSide({
 function ResizeHandle({
   width,
   onWidth,
+  bounds = { min: SIDE_MIN, max: SIDE_MAX, default: SIDE_DEFAULT },
 }: {
+  /** v2's inspector: 320–480, 380 by default. */
+  bounds?: { min: number; max: number; default: number };
   width: number;
   /** `from`: the width when a drag began (a snap shut keeps it). */
   onWidth: (w: number, from?: number) => void;
@@ -263,8 +294,8 @@ function ResizeHandle({
       role="separator"
       aria-orientation="vertical"
       aria-label={t('editorSide.resize')}
-      aria-valuemin={SIDE_MIN}
-      aria-valuemax={SIDE_MAX}
+      aria-valuemin={bounds.min}
+      aria-valuemax={bounds.max}
       aria-valuenow={width}
       tabIndex={0}
       onPointerDown={(e) => {
@@ -284,14 +315,14 @@ function ResizeHandle({
         window.addEventListener('pointerup', up);
       }}
       onDoubleClick={() => {
-        onWidth(SIDE_DEFAULT);
+        onWidth(bounds.default);
       }}
       onKeyDown={(e) => {
         // The handle is on the left: ← widens the sidebar.
-        if (e.key === 'ArrowLeft') onWidth(Math.min(SIDE_MAX, width + SIDE_STEP));
-        else if (e.key === 'ArrowRight') onWidth(Math.max(SIDE_MIN, width - SIDE_STEP));
-        else if (e.key === 'Home') onWidth(SIDE_MIN);
-        else if (e.key === 'End') onWidth(SIDE_MAX);
+        if (e.key === 'ArrowLeft') onWidth(Math.min(bounds.max, width + SIDE_STEP));
+        else if (e.key === 'ArrowRight') onWidth(Math.max(bounds.min, width - SIDE_STEP));
+        else if (e.key === 'Home') onWidth(bounds.min);
+        else if (e.key === 'End') onWidth(bounds.max);
         else return;
         e.preventDefault();
       }}

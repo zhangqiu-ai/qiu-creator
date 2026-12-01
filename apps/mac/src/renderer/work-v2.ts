@@ -1,0 +1,185 @@
+import type { Platform, WorkStatus } from '@qiu-creator/contracts';
+import { useSyncExternalStore } from 'react';
+import type { PrefStorage } from './sidebar-prefs.js';
+import type { SaveStatus } from './work-session.js';
+
+/*
+ * What the v2 work frame (QC-161 M2-4) knows about each open work, outside
+ * its editor: the mode it is in (創作／適配／發布, remembered per work), what
+ * its editor reports for the status bar, and what its preview reports about
+ * each platform for 發布快覽 and the publish checklist. Framework-free apart
+ * from the hooks at the end, so it is unit-tested.
+ */
+
+export type WorkMode = 'create' | 'adapt' | 'publish';
+export const WORK_MODES: readonly WorkMode[] = ['create', 'adapt', 'publish'];
+
+export const MODES_KEY = 'qc.v2.workModes';
+/** Works remembered, newest first; older ones fall back to 創作. */
+export const MODES_KEPT = 200;
+
+const isMode = (v: unknown): v is WorkMode => WORK_MODES.some((m) => m === v);
+
+export interface EditorReport {
+  /** Article word count; image and video works have none. */
+  words?: number;
+  revision?: number;
+  save: SaveStatus;
+  status: WorkStatus;
+  readOnly: boolean;
+}
+
+export interface PlatformReport {
+  platform: Platform;
+  filled: number;
+  total: number;
+  /** Past a limit of the platform (images, title, body…). */
+  over: boolean;
+  /** Its version is in conflict with a newer one. */
+  conflict: boolean;
+}
+
+export class WorkFrameStore {
+  private modes: Map<string, WorkMode>;
+  private reports = new Map<string, EditorReport>();
+  private platforms = new Map<string, readonly PlatformReport[]>();
+  private asks = new Map<string, { platform: Platform; seq: number }>();
+  private seq = 0;
+  private readonly listeners = new Set<() => void>();
+  private version = 0;
+
+  constructor(private readonly storage: PrefStorage | null) {
+    this.modes = new Map();
+    try {
+      const raw = storage?.getItem(MODES_KEY) ?? null;
+      const list = raw === null ? [] : (JSON.parse(raw) as unknown);
+      if (Array.isArray(list))
+        for (const entry of list as unknown[]) {
+          if (Array.isArray(entry) && typeof entry[0] === 'string' && isMode(entry[1]))
+            this.modes.set(entry[0], entry[1]);
+        }
+    } catch {
+      // A convenience only: works open in 創作.
+    }
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  /** Changes on every update, for useSyncExternalStore. */
+  readonly getVersion = (): number => this.version;
+
+  private emit(): void {
+    this.version += 1;
+    for (const l of this.listeners) l();
+  }
+
+  mode(workId: string): WorkMode {
+    return this.modes.get(workId) ?? 'create';
+  }
+
+  setMode(workId: string, mode: WorkMode): void {
+    if (this.mode(workId) === mode) return;
+    this.modes.delete(workId);
+    this.modes.set(workId, mode);
+    while (this.modes.size > MODES_KEPT) {
+      const oldest = this.modes.keys().next().value;
+      if (oldest === undefined) break;
+      this.modes.delete(oldest);
+    }
+    try {
+      this.storage?.setItem(MODES_KEY, JSON.stringify([...this.modes]));
+    } catch {
+      // Still in effect for this run.
+    }
+    this.emit();
+  }
+
+  report(workId: string): EditorReport | null {
+    return this.reports.get(workId) ?? null;
+  }
+
+  setReport(workId: string, report: EditorReport): void {
+    const old = this.reports.get(workId);
+    if (
+      old !== undefined &&
+      old.words === report.words &&
+      old.revision === report.revision &&
+      old.save === report.save &&
+      old.status === report.status &&
+      old.readOnly === report.readOnly
+    )
+      return;
+    this.reports.set(workId, report);
+    this.emit();
+  }
+
+  platformsOf(workId: string): readonly PlatformReport[] {
+    return this.platforms.get(workId) ?? [];
+  }
+
+  setPlatforms(workId: string, list: readonly PlatformReport[]): void {
+    const old = this.platforms.get(workId);
+    if (old !== undefined && JSON.stringify(old) === JSON.stringify(list)) return;
+    this.platforms.set(workId, list);
+    this.emit();
+  }
+
+  /** 發布快覽 asks the preview to show a platform; the preview answers each new `seq` once. */
+  askPlatform(workId: string, platform: Platform): void {
+    this.seq += 1;
+    this.asks.set(workId, { platform, seq: this.seq });
+    this.emit();
+  }
+
+  ask(workId: string): { platform: Platform; seq: number } | null {
+    return this.asks.get(workId) ?? null;
+  }
+
+  forget(workId: string): void {
+    this.reports.delete(workId);
+    this.platforms.delete(workId);
+    this.asks.delete(workId);
+  }
+}
+
+function storage(): PrefStorage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+let shared: WorkFrameStore | null = null;
+/** The window's store (one per renderer). */
+export function workFrame(): WorkFrameStore {
+  shared ??= new WorkFrameStore(storage());
+  return shared;
+}
+
+/** Re-render on any change to the store. */
+export function useWorkFrame(): WorkFrameStore {
+  const store = workFrame();
+  useSyncExternalStore(store.subscribe, store.getVersion);
+  return store;
+}
+
+/** Platforms in completion order for 發布快覽: needing work first, then done. */
+export function summary(list: readonly PlatformReport[]): {
+  done: number;
+  todo: number;
+  over: number;
+} {
+  let done = 0;
+  let over = 0;
+  for (const p of list) {
+    if (p.over) over += 1;
+    if (p.filled === p.total && !p.over && !p.conflict) done += 1;
+  }
+  return { done, todo: list.length - done, over };
+}

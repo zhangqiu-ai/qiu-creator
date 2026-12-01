@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -13,7 +14,12 @@ import {
 } from 'react';
 import { restoreFinalNewline } from './lossy.js';
 import { protectRawSyntax, restoreRawSyntax } from './raw.js';
-import { createEditorPlugins, liveTranslationPlugin, TO_MARKDOWN_OPTIONS } from './plugins.js';
+import {
+  createEditorPlugins,
+  liveTranslationPlugin,
+  TO_MARKDOWN_OPTIONS,
+  type LinkShortcut,
+} from './plugins.js';
 import { blockEndAt, boundaryBeforeBlock, insertBlockAt } from './insert.js';
 import {
   expandToBlocks,
@@ -29,6 +35,14 @@ export type EditorMode = 'visual' | 'source';
 export interface MarkdownEditorProps {
   /** Initial Markdown. Read on mount only; remount (change `key`) to load another document. */
   markdown: string;
+  /** The key that opens the link dialog: ⌘K (default) or ⌥⌘K. Read on mount. */
+  linkShortcut?: LinkShortcut;
+  /**
+   * Mark the root `data-toolbar-wrap` when the formatting toolbar's items do not
+   * fit on one line, measured from the items themselves (not a width
+   * breakpoint), so the host can lay it out in two rows.
+   */
+  fitToolbar?: boolean;
   /** Called with the new Markdown after a user edit. Never called while an IME composition is active. */
   onChange: (markdown: string) => void;
   /** Told when IME composition starts and ends so hosts can hold saves and shortcuts. */
@@ -475,12 +489,71 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const resolveImageRef = useRef(props.resolveImage);
     resolveImageRef.current = props.resolveImage;
     const hasResolver = props.resolveImage !== undefined;
-    const translation = useMemo(() => editorTranslation(locale), [locale]);
+    const fitToolbar = props.fitToolbar === true;
+    useLayoutEffect(() => {
+      const root = container.current;
+      if (!fitToolbar || root === null) return;
+      // An item's width while it was shown, for when the host hides it (a separator).
+      const seen = new WeakMap<Element, number>();
+      const observer = new ResizeObserver(() => {
+        update();
+      });
+      let watched: HTMLElement | null = null;
+      // MDXEditor mounts its toolbar after this effect, and may remount it.
+      const watch = (bar: HTMLElement) => {
+        if (bar === watched) return;
+        observer.disconnect();
+        watched = bar;
+        observer.observe(bar);
+        for (const item of Array.from(bar.children)) observer.observe(item);
+      };
+      function update(): void {
+        if (root === null) return;
+        const bar = root.querySelector<HTMLElement>('.mdxeditor-toolbar');
+        if (bar === null) return;
+        watch(bar);
+        const style = getComputedStyle(bar);
+        const gap = parseFloat(style.columnGap) || 0;
+        const pad = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+        let need = pad;
+        let count = 0;
+        for (const item of Array.from(bar.children)) {
+          const box = item.getBoundingClientRect();
+          const own = getComputedStyle(item);
+          const margin = (parseFloat(own.marginLeft) || 0) + (parseFloat(own.marginRight) || 0);
+          const width = own.display === 'none' ? (seen.get(item) ?? 0) : box.width + margin;
+          if (own.display !== 'none') seen.set(item, width);
+          need += width;
+          count += 1;
+        }
+        need += gap * Math.max(0, count - 1);
+        // On one line, an overflow is also a miss (an item may have shrunk below its own width).
+        const wrapped = root.hasAttribute('data-toolbar-wrap');
+        const over = !wrapped && bar.scrollWidth > bar.clientWidth + 1;
+        root.toggleAttribute('data-toolbar-wrap', over || need > bar.clientWidth + 0.5);
+      }
+      update();
+      const mounts = new MutationObserver(() => {
+        const bar = root.querySelector<HTMLElement>('.mdxeditor-toolbar');
+        if (bar !== null && bar !== watched) update();
+      });
+      mounts.observe(root, { childList: true, subtree: true });
+      return () => {
+        observer.disconnect();
+        mounts.disconnect();
+      };
+    }, [fitToolbar, mode]);
+    const linkShortcut = props.linkShortcut ?? 'mod-k';
+    const translation = useMemo(
+      () => editorTranslation(locale, linkShortcut),
+      [locale, linkShortcut],
+    );
     const plugins = useMemo(
       () => [
         ...createEditorPlugins({
           locale,
           rawOriginals,
+          linkShortcut,
           ...(hasResolver
             ? {
                 resolveImage: (src: string) =>
@@ -491,7 +564,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         // A new language reaches an open editor through `update`, without a remount.
         liveTranslationPlugin({ translation }),
       ],
-      [hasResolver, locale, translation],
+      [hasResolver, locale, translation, linkShortcut],
     );
     const label = props.label ?? translate(locale, 'editor.sourceLabel');
 

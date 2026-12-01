@@ -21,7 +21,7 @@ import { seedStress, setLanguage } from '../fixtures/layout-stress.js';
  * Every page, at 760／1024／1280／1440／1728 wide (900 high) and in the short
  * windows 1024×768 and 760×640, with the left sidebar at 208,
  * dragged to 180 and to 320, and folded to the 52 px rail (and, in the
- * editors, the right sidebar on each tab and closed),
+ * editors, each mode with its inspectors open or closed),
  * in 繁體中文, 简体中文 and English, filled with content that pushes the
  * layout: a very long title, 12 tags, a very long project and group name,
  * long file names and a long prompt name.
@@ -80,6 +80,31 @@ async function setLeft(page: Page, lang: Lang, open: boolean): Promise<boolean> 
 }
 
 /**
+ * QC-161 M2-4: two dozen more projects (v2 only, so v1's matrix keeps its
+ * data): the sidebar's project list scrolls on its own and the rail shows one
+ * 「項目」 button, so 工具 stays in sight however many there are.
+ */
+async function manyProjects(desktop: Parameters<typeof seedStress>[0]): Promise<void> {
+  for (let i = 0; i < 22; i += 1)
+    await desktop.backend.client.projects.create({
+      name: `壓力項目 ${String(i + 1).padStart(2, '0')}：一個名字很長的項目用來撐開側欄`,
+      color: i % 8,
+    });
+}
+
+type Mode = 'create' | 'adapt' | 'publish';
+type Inspector = 'ai' | 'history' | 'assets' | 'props' | 'glance';
+
+/** QC-161 M2-4: put the visible work in a mode with ⌥⌘1–3 (the mode bar's switch follows). */
+async function setMode(page: Page, mode: Mode): Promise<boolean> {
+  const n = mode === 'create' ? 1 : mode === 'adapt' ? 2 : 3;
+  await page.keyboard.press(`Alt+Meta+Digit${String(n)}`);
+  await expect(page.locator('.tab-pane:not([hidden])')).toHaveAttribute('data-mode', mode);
+  await settle(page);
+  return true;
+}
+
+/**
  * The v2 sidebar open at a given width (208 by default, dragged 180–320), by
  * dragging its handle. False where the sidebar can only be a rail (a narrow
  * window); a width it does not reach fails, so a broken drag is never skipped.
@@ -105,25 +130,47 @@ async function setSidebar(page: Page, lang: Lang, width: number): Promise<boolea
   return true;
 }
 
-/** Right sidebar of the visible editor: a tab open, or collapsed. False when the tab does not exist here. */
-async function setRight(page: Page, tab: MessageKey | null, lang: Lang): Promise<boolean> {
-  const side = page.locator('.tab-pane:not([hidden]) section.side');
-  await expect(side).toBeVisible();
-  // Toggling the left sidebar in a narrow window may fold this one by itself: read it once still.
-  await settle(page);
-  if (tab === null) {
-    const panel = side.locator('.side__panel');
-    if (await panel.isVisible()) await side.locator('.side__collapse:visible').first().click();
-    await expect(panel).toBeHidden();
+/**
+ * QC-161 M2-4 (qc-test review): in 適配 and 發布 every column the mode lays
+ * out is there, wider than nothing and not empty. Under 860 the work is one
+ * column (the stage); above it 適配 shows the original and 發布資料, 發布 the
+ * preview and the checklist.
+ */
+async function expectColumns(page: Page, mode: 'adapt' | 'publish'): Promise<void> {
+  const pane = page.locator('.tab-pane:not([hidden])');
+  const narrow =
+    (await page
+      .locator('.tabs-area:has(> .tab-pane:not([hidden]))')
+      .getAttribute('data-narrow')) !== null;
+  const columns = narrow
+    ? ['.v2-stage']
+    : mode === 'adapt'
+      ? ['main', '.v2-stage']
+      : ['.v2-stage', '.v2-glance--checklist'];
+  for (const sel of columns) {
+    const col = pane.locator(`> ${sel}`);
+    await expect(col, `${mode} ${sel}`).toBeVisible();
+    expect((await col.boundingBox())?.width ?? 0, `${mode} ${sel} width`).toBeGreaterThan(0);
+    expect((await col.innerText()).trim(), `${mode} ${sel} content`).not.toBe('');
+  }
+}
+
+/** An inspector open (or none), from the mode bar. False when this editor has no such one. */
+async function setInspector(page: Page, which: Inspector | null): Promise<boolean> {
+  const bar = page.locator('.tab-pane:not([hidden]) .v2-modebar');
+  await expect(bar).toBeVisible();
+  const open = bar.locator('[data-inspector][aria-pressed="true"]');
+  if (which === null) {
+    if ((await open.count()) > 0) await open.first().click();
+    await expect(open).toHaveCount(0);
+    await settle(page);
     return true;
   }
-  const name = new RegExp(`^${t(lang, tab)}`);
-  const rail = side.locator('.side__rail').getByRole('button', { name });
-  const tabEl = side.getByRole('tab', { name });
-  if ((await rail.count()) === 0 && (await tabEl.count()) === 0) return false;
-  if (!(await tabEl.isVisible())) await rail.click();
-  await tabEl.click();
-  await expect(tabEl).toHaveAttribute('aria-selected', 'true');
+  const button = bar.locator(`[data-inspector="${which}"]`);
+  if ((await button.count()) === 0) return false;
+  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await settle(page);
   return true;
 }
 
@@ -131,6 +178,7 @@ for (const lang of LANGS) {
   test(`版面檢查 v2：作品庫、素材、工具與設定頁（${lang}）`, async ({ desktop }) => {
     test.setTimeout(600_000);
     const titles = await seedStress(desktop);
+    await manyProjects(desktop);
     const page = await setLanguage(desktop, lang);
     await page.reload();
     const out = reportDir();
@@ -223,48 +271,70 @@ for (const lang of LANGS) {
   test(`版面檢查 v2：文章、貼圖、視頻編輯頁與右側邊欄（${lang}）`, async ({ desktop }) => {
     test.setTimeout(600_000);
     const titles = await seedStress(desktop);
+    await manyProjects(desktop);
     const page = await setLanguage(desktop, lang);
     await page.reload();
     const out = reportDir();
     const found: Found[] = [];
-    const tabs: MessageKey[] = [
-      'editorSide.preview',
-      'editorSide.ai',
-      'editorSide.history',
-      'editorSide.assets',
-    ];
+    const inspectors: Inspector[] = ['ai', 'history', 'assets', 'props', 'glance'];
     const variants = [
-      ...tabs.map((tab) => ({
-        name: `L開-R${tab.split('.')[1] ?? ''}`,
+      ...inspectors.map((which) => ({
+        name: `L開-創作-R${which}`,
         apply: async () =>
-          (await setSidebar(page, lang, SIDEBAR)) && (await setRight(page, tab, lang)),
+          (await setSidebar(page, lang, SIDEBAR)) &&
+          (await setMode(page, 'create')) &&
+          (await setInspector(page, which)),
       })),
       {
-        name: 'L寬-Rpreview',
-        apply: async () =>
-          (await setSidebar(page, lang, SIDEBAR_MAX)) &&
-          (await setRight(page, 'editorSide.preview', lang)),
-      },
-      {
-        name: 'L窄-Rpreview',
+        name: 'L窄-創作-Rai',
         apply: async () =>
           (await setSidebar(page, lang, SIDEBAR_MIN)) &&
-          (await setRight(page, 'editorSide.preview', lang)),
+          (await setMode(page, 'create')) &&
+          (await setInspector(page, 'ai')),
       },
       {
-        name: 'L關-Rpreview',
+        name: 'L寬-創作-Rai',
         apply: async () =>
-          (await setLeft(page, lang, false)) && (await setRight(page, 'editorSide.preview', lang)),
+          (await setSidebar(page, lang, SIDEBAR_MAX)) &&
+          (await setMode(page, 'create')) &&
+          (await setInspector(page, 'ai')),
       },
       {
-        name: 'L開-R關',
+        name: 'L開-創作-R關',
         apply: async () =>
-          (await setSidebar(page, lang, SIDEBAR)) && (await setRight(page, null, lang)),
+          (await setSidebar(page, lang, SIDEBAR)) &&
+          (await setMode(page, 'create')) &&
+          (await setInspector(page, null)),
       },
       {
-        name: 'L關-R關',
-        apply: async () => (await setLeft(page, lang, false)) && (await setRight(page, null, lang)),
+        name: 'L關-創作-Rai',
+        apply: async () =>
+          (await setLeft(page, lang, false)) &&
+          (await setMode(page, 'create')) &&
+          (await setInspector(page, 'ai')),
       },
+      ...(['adapt', 'publish'] as const).flatMap((mode) => [
+        {
+          name: `L開-${mode}`,
+          apply: async () => {
+            if (!(await setSidebar(page, lang, SIDEBAR))) return false;
+            await setMode(page, mode);
+            await setInspector(page, null);
+            await expectColumns(page, mode);
+            return true;
+          },
+        },
+        {
+          name: `L關-${mode}-Rglance`,
+          apply: async () => {
+            if (!(await setLeft(page, lang, false))) return false;
+            await setMode(page, mode);
+            await setInspector(page, 'glance');
+            await expectColumns(page, mode);
+            return true;
+          },
+        },
+      ]),
     ];
     for (const [name, title] of [
       ['editor-article', titles.article],

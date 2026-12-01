@@ -23,9 +23,13 @@ import {
   tablePlugin,
   thematicBreakPlugin,
   toolbarPlugin,
+  createActiveEditorSubscription$,
+  openLinkEditDialog$,
+  readOnly$,
   translation$,
   type RealmPlugin,
 } from '@mdxeditor/editor';
+import { $getSelection, $isRangeSelection, COMMAND_PRIORITY_HIGH, KEY_DOWN_COMMAND } from 'lexical';
 import { rawSyntaxPlugin } from './raw-nodes.js';
 import { SOURCE_LOCALE, translate, type Locale } from '@qiu-creator/i18n';
 
@@ -105,7 +109,36 @@ export interface EditorPluginOptions {
    * read when a document is imported. Omit for documents with no raw syntax.
    */
   rawOriginals?: { current: readonly string[] };
+  /** The key that opens the link dialog on a selection (default ⌘K). */
+  linkShortcut?: LinkShortcut;
 }
+
+/**
+ * ⌘K is MDXEditor's own; `alt-mod-k` adds ⌥⌘K for apps that give ⌘K to
+ * something else (QC-161 M2-4: the v2 shell's global search). ⌥ changes the
+ * typed character on macOS, so the physical key is matched.
+ */
+export type LinkShortcut = 'mod-k' | 'alt-mod-k';
+
+const altLinkShortcutPlugin = realmPlugin({
+  init(realm) {
+    realm.pub(createActiveEditorSubscription$, (editor) =>
+      editor.registerCommand(
+        KEY_DOWN_COMMAND,
+        (event) => {
+          if (event.code !== 'KeyK' || !event.metaKey || !event.altKey || event.shiftKey)
+            return false;
+          if (realm.getValue(readOnly$) || !$isRangeSelection($getSelection())) return false;
+          realm.pub(openLinkEditDialog$);
+          event.preventDefault();
+          event.stopPropagation();
+          return true;
+        },
+        COMMAND_PRIORITY_HIGH,
+      ),
+    );
+  },
+});
 
 /**
  * The syntax set the visual editor supports. Kept in one place so the round-trip
@@ -133,6 +166,7 @@ export function createEditorPlugins(options: EditorPluginOptions = {}): RealmPlu
       ...(options.resolveImage === undefined ? {} : { resolveImage: options.resolveImage }),
     }),
   ];
+  if (options.linkShortcut === 'alt-mod-k') plugins.push(altLinkShortcutPlugin());
   if (options.toolbar !== false) {
     plugins.push(toolbarPlugin({ toolbarContents: () => <Toolbar /> }));
   }

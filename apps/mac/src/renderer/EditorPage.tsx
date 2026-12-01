@@ -74,6 +74,8 @@ import {
   SlashMenu,
   type SlashCommand,
 } from './InsertUI.js';
+import { isV2 } from './shell.js';
+import { workFrame } from './work-v2.js';
 
 const STATUS_ORDER: readonly WorkStatus[] = ['drafting', 'in_review', 'ready', 'published'];
 const EMPTY_INSERT: InsertState = { pending: [], notice: null };
@@ -834,6 +836,17 @@ function SessionEditor({
     types.includes(ASSET_DRAG_TYPE) ? 'asset' : types.includes('Files') ? 'files' : null;
   const rev = numbers.get(state.baseRevision);
   const words = useMemo(() => countWords(state.draft.markdown), [state.draft.markdown]);
+  // v2 (QC-161 M2-4): what the mode bar and the status bar show for this work.
+  useEffect(() => {
+    if (!isV2()) return;
+    workFrame().setReport(work.id, {
+      ...{ words },
+      ...(rev === undefined ? {} : { revision: rev }),
+      save: state.status,
+      status: state.draft.status,
+      readOnly,
+    });
+  }, [work.id, words, rev, state.status, state.draft.status, readOnly]);
   const conflict = state.status === 'conflict';
   // The dialog opens on a 409 and stays open after resolving, until 返回編輯.
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -873,6 +886,40 @@ function SessionEditor({
         },
   );
 
+  const meta = (
+    <div className="editor__meta">
+      <label className="meta-field">
+        <span className="faint">{t('editor.statusLabel')}</span>
+        <select
+          className="select"
+          value={state.draft.status}
+          disabled={readOnly}
+          onChange={(e) => {
+            session.edit({ status: e.target.value as WorkStatus });
+          }}
+        >
+          {STATUS_ORDER.map((s) => (
+            <option key={s} value={s}>
+              {WORK_STATUS[s].label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <TagEditor
+        tags={state.draft.tags}
+        disabled={readOnly}
+        onChange={(tags) => {
+          session.edit({ tags });
+        }}
+      />
+      <ProjectTags
+        client={client}
+        workId={work.id}
+        title={state.draft.title}
+        initial={work.project_ids}
+      />
+    </div>
+  );
   return (
     <>
       <main className="page editor" aria-label={t('editor.pageLabel')} inert={dialogOpen}>
@@ -957,38 +1004,8 @@ function SessionEditor({
           </div>
         </header>
 
-        <div className="editor__meta">
-          <label className="meta-field">
-            <span className="faint">{t('editor.statusLabel')}</span>
-            <select
-              className="select"
-              value={state.draft.status}
-              disabled={readOnly}
-              onChange={(e) => {
-                session.edit({ status: e.target.value as WorkStatus });
-              }}
-            >
-              {STATUS_ORDER.map((s) => (
-                <option key={s} value={s}>
-                  {WORK_STATUS[s].label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <TagEditor
-            tags={state.draft.tags}
-            disabled={readOnly}
-            onChange={(tags) => {
-              session.edit({ tags });
-            }}
-          />
-          <ProjectTags
-            client={client}
-            workId={work.id}
-            title={state.draft.title}
-            initial={work.project_ids}
-          />
-        </div>
+        {/* v2 (QC-161 M2-4): status, tags and projects are the 屬性 inspector. */}
+        {!isV2() && meta}
 
         {/* QC-097: an agent working on this work right now. */}
         <LiveBanner
@@ -1246,6 +1263,9 @@ function SessionEditor({
             {drop !== null && <DropIndicator frame={drop.frame} y={drop.y} label={drop.label} />}
             <MarkdownEditor
               key={`${work.id}:${editorKey}:${state.epoch}`}
+              // v2 (QC-161 M2-4): ⌘K is global search, so the link dialog moves to ⌥⌘K.
+              linkShortcut={isV2() ? 'alt-mod-k' : undefined}
+              fitToolbar={isV2()}
               ref={editor}
               // A remount after an outside write (QC-123: AI rewrites land at once) keeps
               // the mode the user is in; visual stays the default otherwise.
@@ -1299,6 +1319,15 @@ function SessionEditor({
         badges={{ proposals: pendingProposals }}
         inert={dialogOpen}
         panels={{
+          ...(isV2()
+            ? {
+                props: (
+                  <aside className="panel v2-props" aria-label={t('workV2.props')}>
+                    {meta}
+                  </aside>
+                ),
+              }
+            : {}),
           preview: (
             <PreviewPanel
               client={client}

@@ -29,6 +29,7 @@ import type { ExtractSession, ExtractState } from './extract-session.js';
 import { frequentTags, markOf, overOf, type PublishValues } from './publish-model.js';
 import type { SuggestSession } from './suggest-session.js';
 import './publish-data.css';
+import { isV2 } from '../shell.js';
 
 /**
  * 發布資料 (QC-138, PT-20261129-003): the first screen of a platform in the
@@ -814,7 +815,12 @@ function SummaryCard(
         }}
       />
       <Meter count={charCount(text)} limit={limit} reference={platform === 'wechat_mp'} />
-      {platform === 'wechat_mp' && <p className="pd-hint">{t('publish.summaryWechatNote')}</p>}
+      {platform === 'wechat_mp' && (
+        // v2 (QC-161 M2-4): the v1 wording carries an internal NOT_VERIFIED marker.
+        <p className="pd-hint">
+          {t(isV2() ? 'workV2.summaryWechatNote' : 'publish.summaryWechatNote')}
+        </p>
+      )}
       {props.loading && <div className="pd-suggest pd-suggest--sk" aria-hidden="true" />}
       {!props.loading && suggestion !== null && suggestion !== text && (
         <div className="pd-suggest" role="group" aria-label={t('publish.aiSuggestion')}>
@@ -903,6 +909,50 @@ function TagsCard(
     setDraft('');
     if (next.length !== tags.length) set(next);
   };
+  const renderTag = (tag: string) => (
+    <span key={tag} className="pd-tag">
+      #{tag}
+      <button
+        type="button"
+        className="pd-tag__x"
+        aria-label={t('assets.removeTag', { tag })}
+        onClick={() => {
+          set(tags.filter((x) => x !== tag));
+        }}
+      >
+        <Icon name="close" size={10} />
+      </button>
+    </span>
+  );
+  const tagField = (
+    <input
+      className="pd-tags__input"
+      aria-label={t('publish.addTag')}
+      placeholder={t('publish.addTag')}
+      value={draft}
+      onChange={(e) => {
+        const v = e.target.value;
+        if (/[,，\n]/.test(v)) {
+          const next = addTags(tags, v);
+          setDraft('');
+          if (next.length !== tags.length) set(next);
+          return;
+        }
+        setDraft(v);
+      }}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commit();
+        } else if (e.key === 'Backspace' && draft === '' && tags.length > 0) {
+          set(tags.slice(0, -1));
+        }
+      }}
+      onBlur={commit}
+    />
+  );
+  const tagTail = isV2() && tags.length > 0;
   return (
     <section className="pd-card" data-field="tags" aria-label={fieldName('tags', platform)}>
       <div className="pd-card__head">
@@ -917,47 +967,16 @@ function TagsCard(
         </span>
       </div>
       <div className="pd-tags" role="group" aria-label={fieldName('tags', platform)}>
-        {tags.map((tag) => (
-          <span key={tag} className="pd-tag">
-            #{tag}
-            <button
-              type="button"
-              className="pd-tag__x"
-              aria-label={t('assets.removeTag', { tag })}
-              onClick={() => {
-                set(tags.filter((x) => x !== tag));
-              }}
-            >
-              <Icon name="close" size={10} />
-            </button>
+        {(tagTail ? tags.slice(0, -1) : tags).map(renderTag)}
+        {tagTail ? (
+          // v2 (QC-161 M2-4): the last tag and the field wrap together, never the field alone.
+          <span className="tags__tail">
+            {renderTag(tags[tags.length - 1] ?? '')}
+            {tagField}
           </span>
-        ))}
-        <input
-          className="pd-tags__input"
-          aria-label={t('publish.addTag')}
-          placeholder={t('publish.addTag')}
-          value={draft}
-          onChange={(e) => {
-            const v = e.target.value;
-            if (/[,，\n]/.test(v)) {
-              const next = addTags(tags, v);
-              setDraft('');
-              if (next.length !== tags.length) set(next);
-              return;
-            }
-            setDraft(v);
-          }}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              commit();
-            } else if (e.key === 'Backspace' && draft === '' && tags.length > 0) {
-              set(tags.slice(0, -1));
-            }
-          }}
-          onBlur={commit}
-        />
+        ) : (
+          tagField
+        )}
       </div>
       {(ideas.length > 0 || props.loading) && (
         <div className="pd-ideas">

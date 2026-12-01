@@ -15,6 +15,8 @@ type BaseProps = Omit<ComponentProps<typeof Button>, 'children' | 'className'> &
   variant?: ButtonVariant;
   size?: 'sm' | 'md';
   icon?: IconName;
+  /** After the label, like the › of 「進入適配」. */
+  iconEnd?: IconName;
   className?: string;
 };
 
@@ -32,6 +34,7 @@ export function UiButton({
   variant = 'secondary',
   size = 'md',
   icon,
+  iconEnd,
   className,
   children,
   ...rest
@@ -43,6 +46,7 @@ export function UiButton({
     >
       {icon !== undefined && <Icon name={icon} size={14} />}
       <span className="ui-btn__label">{children}</span>
+      {iconEnd !== undefined && <Icon name={iconEnd} size={14} />}
     </Button>
   );
 }
@@ -54,7 +58,7 @@ export function UiIconButton({
   label,
   className,
   ...rest
-}: BaseProps & { icon: IconName; label: string }) {
+}: Omit<BaseProps, 'iconEnd'> & { icon: IconName; label: string }) {
   return (
     <Tip text={label}>
       <Button

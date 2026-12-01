@@ -74,6 +74,8 @@ import { ProposalsSideTab, usePendingFor } from './ProposalsSideTab.js';
 import { TagEditor } from './TagEditor.js';
 import { ProjectTags } from './ProjectTags.js';
 import { WorkSession, type Draft, type DraftCover, type SaveError } from './work-session.js';
+import { isV2 } from './shell.js';
+import { workFrame } from './work-v2.js';
 
 const STATUS_ORDER: readonly WorkStatus[] = ['drafting', 'in_review', 'ready', 'published'];
 const EMPTY_INSERT: InsertState = { pending: [], notice: null };
@@ -468,6 +470,17 @@ function PostEditor({
 
   // ---- Derived --------------------------------------------------------------------------------
   const rev = numbers.get(state.baseRevision);
+  // v2 (QC-161 M2-4): what the mode bar and the status bar show for this work.
+  useEffect(() => {
+    if (!isV2()) return;
+    workFrame().setReport(work.id, {
+      ...{},
+      ...(rev === undefined ? {} : { revision: rev }),
+      save: state.status,
+      status: state.draft.status,
+      readOnly,
+    });
+  }, [work.id, rev, state.status, state.draft.status, readOnly]);
   const shownCover = coverAssetId(ids, cover);
   const counts = imageCounts(ids.length);
   const titles = titleCounts(draft.title);
@@ -555,6 +568,40 @@ function PostEditor({
     }
   };
 
+  const meta = (
+    <div className="editor__meta">
+      <label className="meta-field">
+        <span className="faint">{t('editor.statusLabel')}</span>
+        <select
+          className="select"
+          value={draft.status}
+          disabled={readOnly}
+          onChange={(e) => {
+            session.edit({ status: e.target.value as WorkStatus });
+          }}
+        >
+          {STATUS_ORDER.map((s) => (
+            <option key={s} value={s}>
+              {WORK_STATUS[s].label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <TagEditor
+        tags={draft.tags}
+        disabled={readOnly}
+        onChange={(tags) => {
+          session.edit({ tags });
+        }}
+      />
+      <ProjectTags
+        client={client}
+        workId={work.id}
+        title={draft.title}
+        initial={work.project_ids}
+      />
+    </div>
+  );
   return (
     <>
       <main
@@ -585,38 +632,8 @@ function PostEditor({
           {rev !== undefined && <Chip>r{rev}</Chip>}
         </header>
 
-        <div className="editor__meta">
-          <label className="meta-field">
-            <span className="faint">{t('editor.statusLabel')}</span>
-            <select
-              className="select"
-              value={draft.status}
-              disabled={readOnly}
-              onChange={(e) => {
-                session.edit({ status: e.target.value as WorkStatus });
-              }}
-            >
-              {STATUS_ORDER.map((s) => (
-                <option key={s} value={s}>
-                  {WORK_STATUS[s].label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <TagEditor
-            tags={draft.tags}
-            disabled={readOnly}
-            onChange={(tags) => {
-              session.edit({ tags });
-            }}
-          />
-          <ProjectTags
-            client={client}
-            workId={work.id}
-            title={draft.title}
-            initial={work.project_ids}
-          />
-        </div>
+        {/* v2 (QC-161 M2-4): status, tags and projects are the 屬性 inspector. */}
+        {!isV2() && meta}
 
         {/* QC-097: an agent working on this work right now. */}
         <LiveBanner
@@ -1080,6 +1097,15 @@ function PostEditor({
         badges={{ proposals: pendingProposals }}
         inert={state.status === 'conflict'}
         panels={{
+          ...(isV2()
+            ? {
+                props: (
+                  <aside className="panel v2-props" aria-label={t('workV2.props')}>
+                    {meta}
+                  </aside>
+                ),
+              }
+            : {}),
           preview: (
             <PreviewPanel
               client={client}

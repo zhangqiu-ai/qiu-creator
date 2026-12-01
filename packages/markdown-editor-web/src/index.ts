@@ -7,6 +7,7 @@ export {
   createEditorPlugins,
   TO_MARKDOWN_OPTIONS,
   type EditorPluginOptions,
+  type LinkShortcut,
 } from './plugins.js';
 export { editorTranslation, type EditorTranslation } from './translation.js';
 export {
