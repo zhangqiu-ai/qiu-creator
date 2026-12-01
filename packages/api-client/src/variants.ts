@@ -1,5 +1,8 @@
 import {
   ApplyVariantFieldsResponseSchema,
+  UndoVariantChangesResponseSchema,
+  PublishChecklistSchema,
+  type PublishChecklist,
   GenerateVariantsRequestSchema,
   GenerateVariantViewsResponseSchema,
   VariantOverrideRevisionListResponseSchema,
@@ -10,6 +13,8 @@ import {
   type ApplyVariantFieldsResponse,
   type GenerateVariantsRequest,
   type RevertVariantRequest,
+  type UndoVariantChangesRequest,
+  type UndoVariantChangesResponse,
   type GenerateVariantViewsResponse,
   type PatchVariantOverridesRequest,
   type Platform,
@@ -51,8 +56,16 @@ export interface CreatorHubVariantsApi {
     input: RevertVariantRequest,
     options?: VariantWriteOptions,
   ): Promise<VariantView>;
-  /** QC-138 套用到其他平台: fields of one platform onto others, fitted to each. */
+  /**
+   * 同步到其他平台 (QC-138, QC-161 G2): fields of one platform onto others,
+   * fitted to each; `mode` fill_empty／choose keeps what targets have,
+   * `dry_run` only previews.
+   */
   apply(workId: string, input: ApplyVariantFieldsRequest): Promise<ApplyVariantFieldsResponse>;
+  /** QC-161 G3: 發布檢查 for a platform as saved. */
+  checklist(workId: string, platform: Platform): Promise<PublishChecklist>;
+  /** QC-161 G1: undo writes (an apply, an AI job) field by field, keeping later changes. */
+  undo(workId: string, input: UndoVariantChangesRequest): Promise<UndoVariantChangesResponse>;
   /** Drop every override of a platform (history is kept); needs the current revision. */
   remove(workId: string, platform: Platform, revision: number): Promise<void>;
   revisions(workId: string, platform: Platform): Promise<VariantOverrideRevisionListResponse>;
@@ -86,6 +99,10 @@ export function createVariantsApi(ctx: Ctx): CreatorHubVariantsApi {
       ),
     apply: (workId, input) =>
       call(ctx, ApplyVariantFieldsResponseSchema, 'POST', `${all(workId)}/apply`, input),
+    checklist: (workId, platform) =>
+      call(ctx, PublishChecklistSchema, 'GET', `${one(workId, platform)}/checklist`),
+    undo: (workId, input) =>
+      call(ctx, UndoVariantChangesResponseSchema, 'POST', `${all(workId)}/undo`, input),
     remove: async (workId, platform, revision) => {
       await call(ctx, z.null(), 'DELETE', one(workId, platform), undefined, ifMatch(revision));
     },

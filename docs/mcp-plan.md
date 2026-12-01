@@ -73,7 +73,8 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 | 項目 | `project_group_create`／`project_group_update`（帶 `base_revision`）／`project_group_delete`、`works_assign_group`（QC-113，見第 11 節） | write |
 | 項目 | `projects_suggest`（依內容建議歸屬，見第 5 節） | read |
 | 平台 | `variant_get`（四個平台的推導結果、字數、超限位置；公眾號的生效排版主題，QC-136）、`platform_rules` | read |
-| 平台 | `variant_update`（標題、摘要／描述、封面與裁切框、圖片順序、標籤；公眾號另有排版主題 `layout_theme`，QC-136、QC-138）、`variant_revert`、`variants_apply`（QC-138） | write |
+| 平台 | `variant_update`（標題、摘要／描述、封面與裁切框、圖片順序、標籤；公眾號另有排版主題 `layout_theme`，QC-136、QC-138）、`variant_revert`、`variants_apply`（QC-138；`mode`／`dry_run` 是 QC-161）、`variants_undo`（QC-161） | write |
+| 平台（讀） | `variant_checklist`：發布檢查，每項的層級與被擋的交付動作（QC-161） | read |
 
 **MCP resources：** `creatorhub://works/{id}`（Markdown 原文）、`creatorhub://projects`、`creatorhub://platforms/{platform}/rules`。
 
@@ -171,7 +172,8 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 
 - `variant_update` 收 `summary`（公眾號摘要、抖音／視頻號描述；小紅書回 400），`cover` 可帶裁切框 `crop`，公眾號另有 1:1 的 `crop_square`。`variant_get` 回 `summary`、`summary_max_chars`、`field_marks`。
 - `variant_revert`：把標題、摘要、標籤、封面（或只列出的欄位）改回某個歷史版本，寫成新版本；要 `base_revision`，過期 409。
-- `variants_apply`：把一個平台的欄位依各目標的上限調整後寫到其他平台，每個目標各帶 base，過期的單獨回 `revision_conflict`。
+- `variants_apply`：把一個平台的欄位依各目標的上限調整後寫到其他平台，每個目標各帶 base，過期的單獨回 `revision_conflict`。`mode: fill_empty` 只填沒有自己值的欄位，`choose` 加 `decisions` 逐格決定，`dry_run` 只預覽（QC-161 G2）。
+- `variants_undo`：撤銷一次同步（`write_revision`）或一次 AI 填入（`ai_job_id`），之後被改過的欄位保留（QC-161 G1）。
 - Agent 寫的欄位標 `user`，App 的「從正文提取」不會覆蓋。
 - 「從正文提取」（`POST /api/v1/works/:id/ai/extract`）不做工具：照既有的 AI 路由慣例只給主權杖、在排除範圍內，因為它花使用者的錢、把內容送給第三方，需要使用者在 App 觸發。Agent 自己就能寫標題與摘要，用 `variant_update` 即可。
 

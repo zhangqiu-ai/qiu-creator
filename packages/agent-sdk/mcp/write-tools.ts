@@ -17,6 +17,7 @@ import {
   WorkAssetRoleSchema,
   WorkStatusSchema,
   ApplyVariantFieldsRequestSchema,
+  UndoVariantChangesRequestSchema,
   RevertVariantRequestSchema,
 } from '@qiu-creator/contracts';
 import { z } from 'zod';
@@ -390,7 +391,7 @@ export const WRITE_TOOLS: readonly McpToolDef[] = [
       'PATCH /api/v1/works/:id/variants/:platform',
       'DELETE /api/v1/works/:id/variants/:platform',
     ],
-    description: `Override how one platform shows a work: title, summary (摘要 for 公眾號, 描述 for 抖音 and 視頻號; not on 小紅書; never follows the work), cover ({asset_id} or a video {time_seconds}, each with an optional crop {x,y,w,h} as fractions of the picture, and crop_square for 公眾號's 1:1), images (ids to show, in order; work images left out are hidden) and tags; for 公眾號 (wechat_mp) only, layout_theme (sujian 素箋, qingdan 清單, liubai 留白 or moxian 墨線; null follows the theme the user last picked; other platforms get 400). null follows the work again; reset_all=true clears every override. The body cannot be set: it always follows the work (only body: null, to drop an old separate body). base_revision is the platform's revision from variant_get (0 before the first override); a stale one returns 409. ${SCRIPT_NOTE} ${USER_DATA_NOTE}`,
+    description: `Override how one platform shows a work: title, summary (摘要 for 公眾號, 描述 for 抖音 and 視頻號; not on 小紅書; never follows the work), cover ({asset_id} or a video {time_seconds}, each with an optional crop {x,y,w,h} as fractions of the picture, and crop_square for 公眾號's 1:1), images (ids to show, in order; work images left out are hidden) and tags; for 公眾號 (wechat_mp) only, layout_theme (sujian 素箋, qingdan 清單, liubai 留白 or moxian 墨線; null follows the theme the user last picked; other platforms get 400). null follows the work again; reset_all=true clears every override. Fields you set are marked as an agent's (field_marks: agent) and shown to the user as changed by you; AI fills and fill_empty syncs leave them alone. The body cannot be set: it always follows the work (only body: null, to drop an old separate body). base_revision is the platform's revision from variant_get (0 before the first override); a stale one returns 409. ${SCRIPT_NOTE} ${USER_DATA_NOTE}`,
     inputSchema: {
       id: id('work'),
       platform: PlatformSchema,
@@ -422,7 +423,7 @@ export const WRITE_TOOLS: readonly McpToolDef[] = [
     group: 'platforms',
     access: 'write',
     routes: ['POST /api/v1/works/:id/variants/:platform/revert'],
-    description: `Set a platform's title, summary, tags and cover (or only \`fields\`) back to what they were at to_revision (variant_get history), as a new revision. Undoes an extraction or one field of it. base_revision is the platform's current revision; a stale one returns 409.`,
+    description: `Set a platform's title, summary, tags and cover (or only \`fields\`) back to what they were at to_revision (variant_get history), as a new revision. Restores a history version as is, overwriting later changes to those fields; to undo a sync or an AI fill use variants_undo, which keeps later changes. base_revision is the platform's current revision; a stale one returns 409.`,
     inputSchema: {
       id: id('work'),
       platform: PlatformSchema,
@@ -437,8 +438,17 @@ export const WRITE_TOOLS: readonly McpToolDef[] = [
     group: 'platforms',
     access: 'write',
     routes: ['POST /api/v1/works/:id/variants/apply'],
-    description: `Copy title, summary, tags or cover from one platform to others, each fitted to the target's limits: extra tags are dropped, a cover is re-cut to the target's ratio, a title or summary over the limit is not written (reason given). Each target needs its own base_revision; a stale one is reported and the others still go.`,
+    description: `Copy title, summary, tags or cover from one platform to others (同步到其他平台), each fitted to the target's limits: extra tags are dropped, a cover is re-cut to the target's ratio, a title or summary over the limit is not written (reason given). mode: omit to replace whatever the targets have; fill_empty writes only fields the target has no value of its own for (following the work or empty) and keeps the rest (reason kept_existing); choose also replaces the fields you list in decisions [{platform, field, action: replace|keep}]. Prefer fill_empty: it never overwrites what the user or an AI already set. dry_run=true writes nothing and shows, per field, whether it is blank, who set it (mark), its current value and what would be written. Each target needs its own base_revision; a stale one is reported and the others still go. Each written target returns written_revision; undo it with variants_undo.`,
     inputSchema: { id: id('work'), ...ApplyVariantFieldsRequestSchema.shape },
     run: (client, { id: workId, ...input }) => client.variants.apply(workId, input),
+  }),
+  tool({
+    name: 'variants_undo',
+    group: 'platforms',
+    access: 'write',
+    routes: ['POST /api/v1/works/:id/variants/undo'],
+    description: `Undo earlier platform writes without losing later changes: per platform, name the write by write_revision (e.g. a variants_apply written_revision) or ai_job_id (every field that AI job wrote there), optionally only some fields. A field goes back to its value from before the write only while it still holds what the write left; a field changed since is kept (kept_changed). Each change needs the platform's current base_revision; a stale one is reported and the others still go. Use this rather than variant_revert to undo a sync or an AI fill.`,
+    inputSchema: { id: id('work'), changes: UndoVariantChangesRequestSchema.shape.changes },
+    run: (client, { id: workId, changes }) => client.variants.undo(workId, { changes }),
   }),
 ];

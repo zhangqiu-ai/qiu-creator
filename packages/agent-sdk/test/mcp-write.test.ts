@@ -528,7 +528,8 @@ describe('MCP scenario: edits, conflicts and history', () => {
     expect(set).toMatchObject({
       revision: 1,
       summary: '一段摘要',
-      field_marks: { summary: 'user', tags: 'user' },
+      // QC-161 G5: an agent's fields are marked as the agent's.
+      field_marks: { summary: 'agent', tags: 'agent' },
     });
     const applied = await ok<{
       items: { platform: string; fields: { field: string; result: string }[] }[];
@@ -565,6 +566,68 @@ describe('MCP scenario: edits, conflicts and history', () => {
       to_revision: 0,
     });
     expect(stale).toMatchObject({ status: 409, details: { current_revision: 2 } });
+  });
+
+  it('syncs only blank fields and undoes the sync, keeping a later change (QC-161 G1, G2)', async () => {
+    const c = await agent();
+    const work = await owner.works.create({ title: '同步', markdown: '# 同步\n' });
+    await ok(c, 'variant_update', {
+      id: work.id,
+      platform: 'wechat_mp',
+      base_revision: 0,
+      title: '来源标题',
+      tags: ['甲', '乙'],
+    });
+    await owner.variants.patch(work.id, 'douyin', { base_revision: 0, title: '抖音自己的' });
+    const preview = await ok<{
+      dry_run: boolean;
+      items: { fields: { field: string; result: string; blank: boolean }[] }[];
+    }>(c, 'variants_apply', {
+      id: work.id,
+      from: 'wechat_mp',
+      fields: ['title', 'tags'],
+      mode: 'fill_empty',
+      dry_run: true,
+      targets: [{ platform: 'douyin', base_revision: 1 }],
+    });
+    expect(preview.dry_run).toBe(true);
+    expect(preview.items[0]?.fields.map((f) => [f.field, f.result, f.blank])).toEqual([
+      ['title', 'skipped', false],
+      ['tags', 'applied', true],
+    ]);
+    const synced = await ok<{ items: { written_revision: number | null }[] }>(c, 'variants_apply', {
+      id: work.id,
+      from: 'wechat_mp',
+      fields: ['title', 'tags'],
+      mode: 'fill_empty',
+      targets: [{ platform: 'douyin', base_revision: 1 }],
+    });
+    expect(synced.items[0]?.written_revision).toBe(2);
+    expect(await owner.variants.get(work.id, 'douyin')).toMatchObject({
+      title: '抖音自己的',
+      tags: ['甲', '乙'],
+      field_marks: { title: 'user', tags: 'agent' },
+    });
+    const undone = await ok<{ items: { fields: { field: string; result: string }[] }[] }>(
+      c,
+      'variants_undo',
+      {
+        id: work.id,
+        changes: [{ platform: 'douyin', base_revision: 2, write_revision: 2 }],
+      },
+    );
+    expect(undone.items[0]?.fields).toEqual([{ field: 'tags', result: 'reverted' }]);
+    const check = await ok<{ items: { id: string; level: string }[]; actions: unknown[] }>(
+      c,
+      'variant_checklist',
+      { id: work.id, platform: 'wechat_mp' },
+    );
+    expect(check.actions).toEqual([{ action: 'wechat_draft', blocked_by: ['cover', 'account'] }]);
+    expect(check.items.find((i) => i.id === 'title')?.level).toBe('ok');
+    expect(await owner.variants.get(work.id, 'douyin')).toMatchObject({
+      title: '抖音自己的',
+      tags_source: 'work',
+    });
   });
 
   it('renames, deletes and restores projects', async () => {

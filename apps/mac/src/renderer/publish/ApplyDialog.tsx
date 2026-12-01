@@ -68,7 +68,9 @@ function reasonText(row: ApplyRow, field: PublishField): { text: string; tone: s
       return { text: t('publish.outNoSummary'), tone: 'bad' };
     case 'source_empty':
       return { text: t('publish.outSourceEmpty'), tone: 'bad' };
+    // `kept_existing` (QC-161 G2) only comes with `mode`, which this dialog does not send.
     case 'same':
+    case 'kept_existing':
       return { text: t('publish.outSame'), tone: 'muted' };
     case 'cover_recropped':
       return row.edge

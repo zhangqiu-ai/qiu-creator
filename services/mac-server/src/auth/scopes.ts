@@ -48,6 +48,8 @@ const WRITE_ROUTES = new Set([
   // QC-138: undo fields, and copy fields to other platforms.
   'POST /api/v1/works/:id/variants/:platform/revert',
   'POST /api/v1/works/:id/variants/apply',
+  // QC-161 G1: undo a sync or an AI fill, keeping later changes.
+  'POST /api/v1/works/:id/variants/undo',
   'POST /api/v1/works/:id/variants/:platform/draft',
   'DELETE /api/v1/works/:id/variants/:platform',
 ]);

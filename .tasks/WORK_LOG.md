@@ -1,5 +1,35 @@
 # Work Log
 
+## 2026-12-01 · 合併 QC-126 打包版略過、開 QC-166
+
+- 合併 a5b03ed：要切到 v2 的 e2e 在打包版明確略過，v1 的步驟照跑，並斷言打包版拒絕切換。開發版實跑 7 支，兩種模式都 0 failed。
+- 新 gate 第一次完整跑：約 16 分鐘（現行流程超過 1 小時），e2e 一般 170/0/10、動效 171/0/9。基準改用今天各次交付記錄的時間，不再另外佔鎖一小時。
+- 開 QC-166（publish-data.test.ts 偶發失敗）。
+
+## 2026-12-01 · 合併 QC-164
+
+- 分頁的開啟、關閉、切換、排序改成立刻存檔，重新載入不會再遺失分頁。已合併。
+
+## 2026-12-01 · 合併 QC-161 後端第二批（G6、G3、G4）
+
+- 填寫進度規則移到 contracts（App 和伺服器共用同一份）；publishChecklist() 讓 App、伺服器、MCP 共用，新增 GET …/variants/:platform/checklist 和 MCP 的 variant_checklist；摘要超長只擋傳到草稿箱。ai/extract 新增 instruction／target_chars／explicit：使用者主動按的優化或縮短直接寫入、標 ai、可撤銷。
+- 和缺口清單不同的兩處，總監接受：publications 不另加 422（已用同一份 DELIVERY_LIMITS 回 400）；草稿欄位改以碼位計數。單元 1797/0；e2e 一般 138/0/16、動效 139/0/15。
+- 給前端的 M4／M5 API 對照表放在 docs/qc161/m4-m5-api.md。後端缺口全部完成，G7 延後。
+
+## 2026-12-01 · 發版 8b95bfe
+
+- 使用者同意後由 qc-release 安裝 8b95bfe（最高 migration 0030）。先備份 `~/CreatorHub-backups/20261201T162104Z-pre-8b95bfe`。服務正常，資料升級前後一致；安裝版是 v1 外觀、沒有 v2 開關；有封面裁切框的發布資料，渲染程序 CPU 接近 0。
+- 打包版 e2e 一般模式 131/7/16：7 個失敗都是要切到 v2 的測試，打包版固定 v1 所以切不過去。併入 QC-126：這些測試在打包版要自動略過。
+
+## 2026-12-01 · 合併 QC-165
+
+- 空白文件的佔位元素誤套了內容區的 class，看起來像兩個內容區；沒有重複儲存。已合併。
+
+## 2026-12-01 · 合併 QC-161 後端第一批（G5、G1、G2）
+
+- 欄位標記多一種 agent，revision 記錄寫入者（actor）與來源（sync／undo）；新增 POST …/variants/undo，整批撤銷只退回之後沒被改過的欄位；apply 新增 mode（fill_empty／choose）、逐格 decisions、dry_run，沒帶 mode 時照舊覆蓋。migration 0031 只加欄位，可回滾。MCP 同步並通過覆蓋測試。單元 1785/0；e2e 一般 137/0/16、動效 138/0/15。
+- 前端待辦（M4）：PublishData 的受保護標記要包含 agent。這次發版固定用 8b95bfe，不含 0031。
+
 ## 2026-12-01 · 合併無限重繪修正，準備發版
 
 - 合併 fix/qc161-v2-render-loop（1ceb611）：CoverCard 的 useImageSize 在圖片沒變時回傳同一個物件。v1 正式版從 QC-138 起受影響。e2e fixture 加上「Maximum update depth」偵測和 React commit 計數（1 秒內超過 600 次就判定迴圈），新增 shell-v2-from-v1.spec，修正前失敗、修正後通過。v1 全套一般 138/0/16、動效 139/0/15；單元 1774/0；開發建置的 v2 矩陣 0 警告；迴圈期間沒有寫入。

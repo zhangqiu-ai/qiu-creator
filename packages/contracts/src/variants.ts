@@ -36,6 +36,12 @@ export interface PlatformLimits {
   /** Whether the body is shown as rendered Markdown (articles) or plain text (posts, captions). */
   bodyFormat: 'markdown' | 'plain';
   /**
+   * Limits with no source we could check (QC-161 G3): the 發布檢查 shows
+   * them as `unverified`, never as the platform's rule. The others are
+   * reference values (`suggestion`).
+   */
+  unverified?: readonly ('title' | 'body' | 'summary' | 'images' | 'tags')[];
+  /**
    * Images in an image post when it differs from `imagesMax` (QC-045): 公眾號
    * articles take any number, but its 貼圖 posts take 20. Reference value,
    * warnings only.
@@ -77,6 +83,7 @@ export const PLATFORM_LIMITS: Readonly<Record<Platform, PlatformLimits>> = {
     titleMaxChars: 30,
     bodyMaxChars: 1000,
     summaryMaxChars: 1000,
+    unverified: ['summary'],
     imagesMax: 35,
     tagsMax: 5,
     bodyFormat: 'plain',
@@ -86,11 +93,22 @@ export const PLATFORM_LIMITS: Readonly<Record<Platform, PlatformLimits>> = {
     titleMaxChars: 16,
     bodyMaxChars: 1000,
     summaryMaxChars: 1000,
+    unverified: ['summary'],
     imagesMax: 9,
     tagsMax: null,
     bodyFormat: 'plain',
   },
 };
+
+/**
+ * Limits a delivery enforces (its request is refused over them), unlike the
+ * reference values in `PLATFORM_LIMITS`, which only warn. 傳到草稿箱 checks
+ * these in `DraftFieldsSchema`; the checklist marks a field over them as
+ * blocking that action only (decision 2026-12-01: never cut on the server).
+ */
+export const DELIVERY_LIMITS = {
+  wechat_draft: { titleMaxChars: 64, digestMaxChars: 120, authorMaxChars: 16 },
+} as const;
 
 export const VariantWarningCodeSchema = z.enum([
   /** QC-138: 摘要／描述 over `summaryMaxChars`. */
@@ -406,8 +424,27 @@ export const VARIANT_SUMMARY_MAX_CHARS = 5000;
 export const PublishFieldSchema = z.enum(['title', 'summary', 'tags', 'cover']);
 export type PublishField = z.infer<typeof PublishFieldSchema>;
 
-export const VariantFieldMarksSchema = z.partialRecord(PublishFieldSchema, z.enum(['ai', 'user']));
+/**
+ * Who last set a publish field (QC-138): `ai` (an AI job), `user` (the owner),
+ * or `agent` (an agent token, QC-161 G5). `user` and `agent` fields are
+ * protected: batch AI and「只填空白」sync leave them alone.
+ */
+export const VariantFieldMarkSchema = z.enum(['ai', 'user', 'agent']);
+export type VariantFieldMark = z.infer<typeof VariantFieldMarkSchema>;
+
+export const VariantFieldMarksSchema = z.partialRecord(PublishFieldSchema, VariantFieldMarkSchema);
 export type VariantFieldMarks = z.infer<typeof VariantFieldMarksSchema>;
+
+/**
+ * Who wrote a platform revision (QC-161 G5): the owner, or an agent token
+ * (its id and name at the time). Null on revisions written before it, and
+ * on writes made outside a request (AI jobs: see `ai_job_id`).
+ */
+export const VariantRevisionActorSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('owner') }),
+  z.object({ kind: z.literal('agent'), token_id: IdSchema, name: z.string() }),
+]);
+export type VariantRevisionActor = z.infer<typeof VariantRevisionActorSchema>;
 
 /**
  * `POST /api/v1/works/:id/variants/:platform/revert` (QC-138): set fields back
@@ -424,18 +461,43 @@ export const RevertVariantRequestSchema = z.object({
 export type RevertVariantRequest = z.input<typeof RevertVariantRequestSchema>;
 
 /**
- * `POST /api/v1/works/:id/variants/apply` (QC-138 套用到其他平台): copy
- * fields of one platform to others, each adapted to the target's limits
- * (`adaptToPlatform`). Each target needs its own `base_revision`; one target's
- * 409 does not stop the others. A field that does not fit is not written and
- * comes back with a reason.
+ * `POST /api/v1/works/:id/variants/apply` (QC-138 套用到其他平台, QC-161 G2
+ * 同步到其他平台): copy fields of one platform to others, each adapted to the
+ * target's limits (`adaptToPlatform`). Each target needs its own
+ * `base_revision`; one target's 409 does not stop the others. A field that
+ * does not fit is not written and comes back with a reason.
+ *
+ * `mode` (QC-161 G2):
+ * - absent: every adapted field replaces what the target has (QC-138; older clients).
+ * - `fill_empty`: only blank target fields are written (`isBlankField`);
+ *   others come back `skipped` with `kept_existing`.
+ * - `choose`: blank fields are written; a field that has a value is
+ *   replaced only with a `replace` decision for it, else kept.
+ *
+ * `dry_run`: nothing is written; each field says what would happen, with the
+ * target's own value (`current`), the adapted one (`incoming`), whether the
+ * target field is blank and its mark. Bases are still checked.
  */
+export const ApplyModeSchema = z.enum(['fill_empty', 'choose']);
+export type ApplyMode = z.infer<typeof ApplyModeSchema>;
+
+export const ApplyDecisionSchema = z.object({
+  platform: PlatformSchema,
+  field: PublishFieldSchema,
+  action: z.enum(['keep', 'replace']),
+});
+export type ApplyDecision = z.infer<typeof ApplyDecisionSchema>;
+
 export const ApplyVariantFieldsRequestSchema = z.object({
   from: PlatformSchema,
   fields: z.array(PublishFieldSchema).min(1),
   targets: z
     .array(z.object({ platform: PlatformSchema, base_revision: z.number().int().nonnegative() }))
     .min(1),
+  mode: ApplyModeSchema.optional(),
+  /** `choose` only: per target field; a field with a value and no decision is kept. */
+  decisions: z.array(ApplyDecisionSchema).max(16).optional(),
+  dry_run: z.boolean().optional(),
 });
 export type ApplyVariantFieldsRequest = z.input<typeof ApplyVariantFieldsRequestSchema>;
 
@@ -447,7 +509,8 @@ export const ApplyFieldOutcomeSchema = z.object({
    * `tags_trimmed` (only the first N kept), `title_too_long`, `summary_too_long`
    * (not written: shorten it first), `no_summary` (the target has none),
    * `cover_recropped` (cut to the target's ratio around the source crop),
-   * `same` (already that value), `source_empty`.
+   * `same` (already that value), `source_empty`, `kept_existing` (the
+   * target has its own value and `mode` or the decision kept it, QC-161 G2).
    */
   reason: z
     .enum([
@@ -458,8 +521,23 @@ export const ApplyFieldOutcomeSchema = z.object({
       'cover_recropped',
       'same',
       'source_empty',
+      'kept_existing',
     ])
     .nullable(),
+  /** `dry_run` only (QC-161 G2): the target field has no value of its own. */
+  blank: z.boolean().optional(),
+  /** `dry_run` only: who set the target field, or null (blank). */
+  mark: VariantFieldMarkSchema.nullable().optional(),
+  /** `dry_run` only: the target's own value (null when blank). */
+  current: z
+    .lazy(() => PublishFieldValueSchema)
+    .nullable()
+    .optional(),
+  /** `dry_run` only: what would be written (null when nothing would). */
+  incoming: z
+    .lazy(() => PublishFieldValueSchema)
+    .nullable()
+    .optional(),
 });
 export type ApplyFieldOutcome = z.infer<typeof ApplyFieldOutcomeSchema>;
 
@@ -469,6 +547,11 @@ export const ApplyVariantFieldsResponseSchema = z.object({
       platform: PlatformSchema,
       /** Revision before this apply (pass it as `to_revision` to revert). */
       before_revision: z.number().int().nonnegative(),
+      /**
+       * The revision this apply wrote (QC-161 G2; undo it with
+       * `POST …/variants/undo`), or null when nothing was written or on a dry run.
+       */
+      written_revision: z.number().int().positive().nullable().optional(),
       fields: z.array(ApplyFieldOutcomeSchema),
       /** The target after the apply, or null when its base was stale. */
       variant: z.lazy(() => VariantViewSchema).nullable(),
@@ -476,8 +559,22 @@ export const ApplyVariantFieldsResponseSchema = z.object({
       error: z.enum(['revision_conflict']).nullable(),
     }),
   ),
+  /** QC-161 G2: true when nothing was written (`dry_run`). */
+  dry_run: z.boolean().optional(),
 });
 export type ApplyVariantFieldsResponse = z.infer<typeof ApplyVariantFieldsResponseSchema>;
+
+/** n/m 已填 of a platform (QC-161 G6); see `platformCompletion` in publish-check. */
+export const PlatformCompletionSchema = z.object({
+  /** Fields with something in them; over a limit still counts (PT-20261129-003). */
+  filled: z.number().int().nonnegative(),
+  /** Fields the platform has: 3 on 小紅書 (no 摘要), else 4. */
+  total: z.number().int().positive(),
+  missing: z.array(PublishFieldSchema),
+  /** Fields over the platform's reference limit (title, 摘要, tags). */
+  over: z.array(PublishFieldSchema),
+});
+export type PlatformCompletion = z.infer<typeof PlatformCompletionSchema>;
 
 /** A platform as it would publish: overrides applied to what the work gives. */
 export const VariantViewSchema = z.object({
@@ -520,6 +617,11 @@ export const VariantViewSchema = z.object({
   field_marks: VariantFieldMarksSchema,
   /** Over-limit warnings on the resolved values; `body_too_long` has `cut_at`/`source_offset`. */
   warnings: z.array(VariantWarningSchema),
+  /**
+   * QC-161 G6: n/m 已填 by `platformCompletion` (follows and the work's cover
+   * count as filled). Absent from older servers.
+   */
+  completion: PlatformCompletionSchema.optional(),
   /**
    * 公眾號 only (QC-136): this work's own layout theme, or null to follow the
    * last one the user picked. Always null on the other platforms.
@@ -627,10 +729,16 @@ export const VariantOverrideRevisionSchema = z.object({
   revision: z.number().int().positive(),
   /**
    * `override` for QC-084 changes, `ai` for a field an extraction wrote
-   * (QC-138; `ai_job_id` says which), `draft`/`edit` for older revisions.
+   * (QC-138; `ai_job_id` says which), `sync` for 同步到其他平台
+   * (`applied_from` says from where), `undo` for `POST …/variants/undo`
+   * (QC-161), `draft`/`edit` for older revisions.
    */
-  source: z.enum(['override', 'ai', 'draft', 'edit']),
+  source: z.enum(['override', 'ai', 'sync', 'undo', 'draft', 'edit']),
   ai_job_id: IdSchema.nullable().optional(),
+  /** QC-161 G5: who wrote it; null before QC-161 and for AI jobs. */
+  actor: VariantRevisionActorSchema.nullable().optional(),
+  /** QC-161 G2: the platform a `sync` revision copied from. */
+  applied_from: PlatformSchema.nullable().optional(),
   overrides: VariantOverridesSchema.nullable(),
   legacy: z
     .object({
@@ -659,3 +767,78 @@ export const GenerateVariantViewsResponseSchema = z.object({
   skipped: z.array(PlatformSchema),
 });
 export type GenerateVariantViewsResponse = z.infer<typeof GenerateVariantViewsResponseSchema>;
+
+// ---- 撤銷與同步的判斷 (QC-161 G1, G2) ---------------------------------------------------
+
+/** A publish field's own value: title or 摘要 text, tags, or a cover. */
+export const PublishFieldValueSchema = z.union([z.string(), TagsSchema, VariantCoverSchema]);
+export type PublishFieldValue = z.infer<typeof PublishFieldValueSchema>;
+
+/**
+ * A target field is blank for 同步「只填空白」 (QC-161 G2) when the platform
+ * has no value of its own for it: it follows the work (title, tags, cover) or
+ * is empty (摘要). A field with its own value is not blank, whoever set it.
+ */
+export function isBlankField(value: PublishFieldValue | null | undefined): boolean {
+  return value === null || value === undefined || value === '';
+}
+
+/**
+ * `POST /api/v1/works/:id/variants/undo` (QC-161 G1): undo earlier writes
+ * without losing what changed since. For each change, every field the write
+ * touched goes back to its value (and mark) from before the write, but only
+ * while it still holds what the write left; a field changed since is kept
+ * (`kept_changed`). One new revision per platform (`source: undo`).
+ *
+ * Name the write with `write_revision` (an apply's `written_revision`, a
+ * field's revision) or `ai_job_id` (every field that job wrote on that
+ * platform). `fields` narrows it. Each change needs `base_revision` (the
+ * platform's current revision); a stale one is reported, the others still go.
+ */
+export const UndoVariantChangeSchema = z
+  .object({
+    platform: PlatformSchema,
+    base_revision: z.number().int().nonnegative(),
+    write_revision: z.number().int().positive().optional(),
+    ai_job_id: IdSchema.optional(),
+    fields: z.array(PublishFieldSchema).min(1).optional(),
+  })
+  .refine((c) => (c.write_revision === undefined) !== (c.ai_job_id === undefined), {
+    message: 'send write_revision or ai_job_id, one of the two',
+  });
+export type UndoVariantChange = z.input<typeof UndoVariantChangeSchema>;
+
+export const UndoVariantChangesRequestSchema = z.object({
+  changes: z
+    .array(UndoVariantChangeSchema)
+    .min(1)
+    .max(4)
+    .refine((cs) => new Set(cs.map((c) => c.platform)).size === cs.length, {
+      message: 'one change per platform',
+    }),
+});
+export type UndoVariantChangesRequest = z.input<typeof UndoVariantChangesRequestSchema>;
+
+export const UndoFieldOutcomeSchema = z.object({
+  field: PublishFieldSchema,
+  /**
+   * `reverted` (back to before the write), `kept_changed` (changed since:
+   * left as is), `same` (already the value from before).
+   */
+  result: z.enum(['reverted', 'kept_changed', 'same']),
+});
+export type UndoFieldOutcome = z.infer<typeof UndoFieldOutcomeSchema>;
+
+export const UndoVariantChangesResponseSchema = z.object({
+  items: z.array(
+    z.object({
+      platform: PlatformSchema,
+      /** The undo's own revision, or null when nothing changed or the base was stale. */
+      written_revision: z.number().int().positive().nullable(),
+      fields: z.array(UndoFieldOutcomeSchema),
+      variant: z.lazy(() => VariantViewSchema).nullable(),
+      error: z.enum(['revision_conflict']).nullable(),
+    }),
+  ),
+});
+export type UndoVariantChangesResponse = z.infer<typeof UndoVariantChangesResponseSchema>;

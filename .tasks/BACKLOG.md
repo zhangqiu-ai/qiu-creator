@@ -1,5 +1,11 @@
 # Backlog
 
+## QC-166: publish-data.test.ts 偶發失敗
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, test
+
+`apps/mac` 的 publish-data.test.ts「fills every field, then 撤銷 one…」偶發失敗（:237，expected 'running' to be 'done'）。main 上本來就有：QC-161 M2-3 和 QC-126 gate 都各碰到一次，單獨重跑都通過。測試專員推測是 run() 把佇列跑完時，jobChanged 讀到的 jobId 還沒寫好。要找出根因修好（可能是產品程式的競態），不得放寬斷言或加重試；附上修正前能穩定重現的方法。
+
 ## QC-162: 小紅書預覽卡標題第三行被裁半
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend

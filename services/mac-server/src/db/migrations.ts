@@ -987,6 +987,21 @@ export const migrations: readonly Migration[] = [
       END;
     `,
   },
+  {
+    id: '0031',
+    name: 'variant_revision_actor',
+    sql: /* sql */ `
+      -- QC-161 G5, G1, G2: who wrote each platform revision and why. actor is
+      -- JSON ({"kind":"owner"} or {"kind":"agent","token_id":…,"name":…}),
+      -- null before this and for AI jobs; applied_from is the platform a
+      -- 同步 copied from; undo_of is JSON naming what POST …/variants/undo
+      -- undid. Field marks may now also be "agent". Columns only; see
+      -- VARIANT_REVISION_ACTOR_ROLLBACK_SQL.
+      ALTER TABLE platform_variant_revisions ADD COLUMN actor TEXT;
+      ALTER TABLE platform_variant_revisions ADD COLUMN applied_from TEXT;
+      ALTER TABLE platform_variant_revisions ADD COLUMN undo_of TEXT;
+    `,
+  },
 ];
 
 /**
@@ -1251,4 +1266,20 @@ export const ASSET_SEMANTIC_VECTORS_ROLLBACK_SQL = /* sql */ `
   DROP TABLE asset_vectors;
   DROP TABLE asset_semantic;
   DELETE FROM schema_migrations WHERE id = '0030';
+`;
+
+/**
+ * Undoes `0031_variant_revision_actor` (QC-161): the columns go, and fields
+ * an agent set are marked as the user's again (older builds know only `ai`
+ * and `user`, and would drop every mark of a row with an unknown one).
+ */
+export const VARIANT_REVISION_ACTOR_ROLLBACK_SQL = /* sql */ `
+  UPDATE platform_variants SET field_marks = replace(field_marks, '"agent"', '"user"')
+    WHERE field_marks LIKE '%"agent"%';
+  UPDATE platform_variant_revisions SET field_marks = replace(field_marks, '"agent"', '"user"')
+    WHERE field_marks LIKE '%"agent"%';
+  ALTER TABLE platform_variant_revisions DROP COLUMN undo_of;
+  ALTER TABLE platform_variant_revisions DROP COLUMN applied_from;
+  ALTER TABLE platform_variant_revisions DROP COLUMN actor;
+  DELETE FROM schema_migrations WHERE id = '0031';
 `;

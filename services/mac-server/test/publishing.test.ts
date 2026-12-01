@@ -717,6 +717,34 @@ describe('send to the 公眾號 draft box (QC-137)', () => {
   });
 });
 
+describe('發布檢查 sees the draft account (QC-161 G3)', () => {
+  it('names a deployed account for the owner, not for agents', async () => {
+    const s = await start();
+    const { work } = await article(s);
+    const before = await s.client.variants.checklist(work.id, 'wechat_mp');
+    expect(before.items.find((i) => i.id === 'account')).toMatchObject({
+      level: 'blocking',
+      code: 'no_account',
+    });
+    const account = await deployed(s);
+    const after = await s.client.variants.checklist(work.id, 'wechat_mp');
+    expect(after.items.find((i) => i.id === 'account')).toMatchObject({
+      level: 'ok',
+      code: 'account_ready',
+      name: account.name,
+    });
+    expect(after.actions[0]?.blocked_by).not.toContain('account');
+    const t = s.tokens.create({ name: 'reader', scopes: ['read'] });
+    const bot = createClient({ baseUrl: s.baseUrl, token: t.secret });
+    const seen = await bot.variants.checklist(work.id, 'wechat_mp');
+    expect(seen.items.find((i) => i.id === 'account')).toMatchObject({
+      code: 'account_ready',
+      name: null,
+    });
+    expect(JSON.stringify(seen)).not.toContain(account.name);
+  });
+});
+
 describe('image preparation (QC-137)', () => {
   it('keeps small JPG/PNG, converts other formats, and shrinks large ones', async () => {
     const png = await pngBytes(100, 100);

@@ -479,6 +479,12 @@ export const AiTaskSchema = z.discriminatedUnion('type', [
     type: z.literal('platform_extract'),
     platform: PlatformSchema,
     fields: z.array(z.enum(['title', 'summary', 'tags', 'cover'])),
+    /** QC-161 G4 (absent on older jobs: `fill`, not explicit). */
+    instruction: z.enum(['fill', 'optimize', 'shorten']).optional(),
+    target_chars: z.number().int().positive().optional(),
+    explicit: z.boolean().optional(),
+    /** Explicit jobs: the field's value when asked; a different value later means the user changed it. */
+    base_value: z.unknown().optional(),
     ...LanguageMarks,
   }),
 ]);

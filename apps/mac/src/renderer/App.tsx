@@ -43,6 +43,7 @@ import { AppMotion, hasOpenLayer, ShellMain } from './motion.js';
 import { installSegmentGlide } from './segment-glide.js';
 import { serviceSummary } from './sidebar-prefs.js';
 import { t, useLocale } from './i18n.js';
+import { persistTabs } from './tab-persist.js';
 import { TabsModel } from './tabs.js';
 import type { EditorHandles } from './work-actions.js';
 import { ImageCopyLayer } from './ImageCopyLayer.js';
@@ -180,22 +181,9 @@ function useTabs(client: CreatorHubClient | null, onRestored: () => void) {
   useEffect(() => {
     // Nothing is written before the saved tabs were read, so they are never overwritten by none.
     if (!ready) return;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let last = JSON.stringify(model.persisted());
-    const off = model.subscribe(() => {
-      if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(() => {
-        const next = model.persisted();
-        const text = JSON.stringify(next);
-        if (text === last) return;
-        last = text;
-        void window.creatorhub?.setTabs(next).catch(() => undefined);
-      }, 300);
+    return persistTabs(model, (next) => {
+      void window.creatorhub?.setTabs(next).catch(() => undefined);
     });
-    return () => {
-      off();
-      if (timer !== null) clearTimeout(timer);
-    };
   }, [ready, model]);
   return [model, ready] as const;
 }
