@@ -30,8 +30,8 @@ for (const shell of ['v1', 'v2'] as const) {
       await expect(content).toHaveCount(1);
       await expect(content).toHaveAttribute('contenteditable', 'true');
       await expect(content).toHaveAttribute('data-lexical-editor', 'true');
-      // The page's text styles are still on it.
-      await expect(content).toHaveCSS('max-width', '680px');
+      // The page's text styles are still on it: v2's reading column is 780 wide (QC-161 M3).
+      await expect(content).toHaveCSS('max-width', shell === 'v1' ? '680px' : '780px');
     };
     const newArticle = async (): Promise<void> => {
       // ⌘N is the library's own shortcut in v1.
