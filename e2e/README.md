@@ -1,0 +1,101 @@
+# e2e
+
+Playwright 端到端測試。每條測試都經 `fixtures/desktop.ts` 啟動自己的一套環境：
+
+- 一個 mac-server（埠 0，隨機分配）
+- 一個臨時的 `CREATORHUB_HOME`
+- 假的 AI 服務與 Gemini
+- 一個隱藏的 Electron 視窗：不出現在畫面、不搶焦點、不進 Dock（QC-060、QC-064）
+
+測試之間不共用任何狀態，所以可以平行跑（QC-126）。
+
+## 交付閘門：一條命令
+
+```sh
+pnpm gate                          # typecheck、lint、單元測試、兩種模式的 e2e，全部
+pnpm gate --skip-e2e               # 不跑 e2e
+pnpm gate -- --workers 4           # -- 之後的參數交給 e2e/run.mjs
+```
+
+`scripts/gate.mjs` 依序做三件事，某一步失敗也會跑完其餘步驟，最後印出每一步的結果、passed／failed／total、耗時和負載：
+
+1. **不拿鎖，同時跑：** `pnpm typecheck`、`pnpm lint`、e2e 用的 build（只在原始碼變了才 build）。
+2. **拿 `qc-fullsuite.lock`**（負載 ≥ 15 時也會等），跑單元測試 `pnpm test`，一次一個套件（QC-018）。
+3. **e2e：** `node e2e/run.mjs --no-build`，自己會拿 `qc-e2e.lock`。
+
+## 發版閘門：打包版
+
+```sh
+pnpm gate --app <路徑>/qiu-creator.app       # 同上，但 e2e 跑在打包好的 App 上
+node e2e/run.mjs --app <路徑>/qiu-creator.app   # 只跑 e2e
+```
+
+- `--app` 接受 `.app` 或它裡面的執行檔，等同設 `CREATORHUB_E2E_APP`；不會 build。
+- 打包版固定是 v1、不能切換。檢查 v2 的測試用明確條件略過（`e2e/fixtures/shell.ts` 的 `PACKAGED`），不會失敗：
+  - 整支都是 v2 的檔案（`shell-v2`、`shell-v2-sidebar-width`、`work-v2`、`layout-matrix-v2`）在檔案開頭略過；
+  - 中途切到 v2 的測試用 `switchToV2()`，打包版就在那裡略過；
+  - `shell-switch`、`shell-v2-from-v1` 照跑 v1 的步驟，再斷言打包版沒有切換開關，而且要求切到 v2 會被拒絕。
+- 新的 v2 spec 一律用 `switchToV2()`，或在檔案開頭 `test.skip(PACKAGED, V2_NOT_PACKAGED)`。
+
+## e2e：兩種模式同時跑
+
+```sh
+pnpm test:e2e                                        # 一般模式和 QC_E2E_MOTION=on 同時跑
+node e2e/run.mjs --mode motion                       # 只跑一種模式：normal 或 motion
+node e2e/run.mjs --workers 2 -- e2e/specs/sidebar.spec.ts   # -- 之後的參數原樣交給 Playwright
+node e2e/run.mjs --rebuild                           # 強制重新 build
+```
+
+`e2e/run.mjs` 做這幾件事：
+
+1. **只在需要時 build。**
+   - 把 `apps/mac`、`packages/`、`pnpm-lock.yaml`、根目錄 `package.json` 裡被 git 追蹤或新加的檔案（不含 `test/`）算成一個雜湊，存在 `tmp/e2e-build.hash`。
+   - 雜湊沒變、產物也還在，就跳過 `@qiu-creator/mac` 的 build。
+   - `--no-build` 直接用現有產物；設了 `CREATORHUB_E2E_APP` 時測的是打包好的 App，完全不 build。
+2. **拿 `qc-e2e.lock`**（規則見下方〈鎖〉）。
+3. **兩種模式各開一個 Playwright 行程，同時跑。**
+   - 很多 spec 在載入時就讀 `QC_E2E_MOTION`，所以一個行程只能是一種模式。
+   - worker 依上次各模式花的時間分配（`tmp/e2e-times.json`），讓兩邊差不多同時結束；第一次用 1 比 2。
+   - 兩種外殼都在同一次執行裡：v2 版面矩陣的每條測試自己以 v2 冷啟動，不需要 `QC_SHELL=v2`。
+   - 輸出分開放：一般模式 `tmp/playwright/`，motion 模式 `tmp/playwright-motion/`；JSON 報告在 `tmp/e2e-run/`。
+   - 結尾印出每種模式的 passed／failed／flaky／skipped／total、耗時、worker 數，以及失敗的測試。
+
+兩種模式都通過才算通過。
+
+直接執行 `npx playwright test --config=e2e/playwright.config.ts` 仍然可以用，預設 1 個 worker，也可以用 `QC_E2E_WORKERS` 指定。這樣不會拿鎖，所以交付閘門一律用 `pnpm gate` 或 `pnpm test:e2e`。
+
+## 版面矩陣
+
+`layout-matrix.spec.ts`（v1）和 `layout-matrix-v2.spec.ts`（v2）都拆成每種語言 6 條測試：作品庫、工具、設定三組頁面，加上三種編輯頁各一條。這樣矩陣可以分散到各個 worker。每組照原本的順序走它的頁面，檢查的頁面、尺寸、變體和語言都和拆開前一樣。
+
+- `QC_SHELL=v2` 會跳過 v1 矩陣；`QC_SHELL=v1` 會跳過 v2 矩陣。
+- 預設執行時兩個矩陣都會跑。
+
+## 平行數怎麼選
+
+- **預設 worker 數：** 兩種模式合計是核心數的 60%，介於 2 到 6。10 核的 Mac 是 6 個（一般模式 2 個、motion 模式 4 個）。
+- **調整方式：** 用 `--workers N` 或 `QC_E2E_WORKERS=N`。
+- **成本：** 每個 worker 是一個 Electron（main、renderer、GPU）加上服務，忙的時候大約吃掉一個核心。
+
+完整數據見 `docs/evidence/qc126-e2e-speed.md`。
+
+## 鎖
+
+照 role-sessions.md〈共用資源鎖〉的規則：
+
+- `mkdir` 成功才算拿到鎖，並寫入 `owner`，內容是 `QC_SESSION` 或 `gate`、任務、時間和 pid。
+- 拿不到就等，同時印出持有者；1 分鐘負載 ≥ 15 時也會等（可用 `QC_E2E_MAX_LOAD` 調整）。
+- 只刪自己的鎖：跑完、出錯或被中斷時，核對 `owner` 還是自己才刪。別人的鎖就算看起來失效也不動。
+- 程式在 `scripts/lock.mjs`。
+
+## 模式與截圖
+
+- `QC_E2E_MOTION=on`：開動效跑（App 的預設就是開動效，QC-073）。只在這個模式才有意義的測試，一般模式下會標成 skipped，反過來也一樣。
+- `QC_E2E_VIDEO=<目錄>`：以正常速度錄下動效（QC-065）。
+- 各 spec 的 `QC0xx_SHOTS=<目錄>`：另外存一份驗收用截圖。
+
+## 規則
+
+- 新的 spec 一律用 `desktop` fixture，不要自己 launch Electron，也不要讓視窗出現在畫面上。
+- 不准刪測試、跳過測試、放寬斷言、加長逾時或加重試來讓測試變綠。
+- 等待用真實條件，例如 `expect(...)`、`expect.poll`。`waitForTimeout` 只能用在兩種地方：要證明某件事在一段時間內**不會**發生，或是幫錄影控制節奏。

@@ -1,11 +1,11 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { translate, type MessageKey } from '../../packages/i18n/src/index.js';
-import { test } from '../fixtures/desktop.js';
+import { test, type Desktop } from '../fixtures/desktop.js';
+import { PACKAGED, V2_NOT_PACKAGED } from '../fixtures/shell.js';
 import { settle } from '../fixtures/layout.js';
 import {
   HEIGHT,
   LANGS,
-  SHELL,
   SHORT_SIZES,
   SIZES,
   reportDir,
@@ -26,13 +26,34 @@ import { seedStress, setLanguage } from '../fixtures/layout-stress.js';
  * layout: a very long title, 12 tags, a very long project and group name,
  * long file names and a long prompt name.
  *
- * Shell v2 has no exception list: every violation fails. Run it with
- * QC_SHELL=v2 (the fixture hands it to the App); in the default (v1) run it
- * is skipped. v2's sidebar has no 匯入任務 or Prompt: they are reached from
+ * Shell v2 has no exception list: every violation fails. Each test starts
+ * v2 itself from cold (the saved switch, as 設定 › 關於 does), so the matrix
+ * runs in the default e2e run beside shell v1's specs (QC-126); QC_SHELL=v1
+ * and the packaged app (always v1) skip it. v2's sidebar has no 匯入任務 or Prompt: they are reached from
  * 素材庫 and AI 工作台, and 回收站 and 設定 from the workspace menu.
+ *
+ * The pages come in three groups and the editors one by one, a test each,
+ * so the matrix spreads over the workers (QC-126); a group walks its pages
+ * in the order they had in one test.
  */
 
-test.skip(SHELL !== 'v2', 'shell v2 layout matrix; run with QC_SHELL=v2');
+test.skip(process.env['QC_SHELL'] === 'v1', 'shell v2 layout matrix; QC_SHELL=v1 forces shell v1');
+test.skip(PACKAGED, V2_NOT_PACKAGED);
+
+/** One test per group of pages (walked in this order) and per editor. */
+const PAGE_GROUPS: Record<string, readonly string[]> = {
+  library: ['library-grid', 'library-list', 'project', 'trash'],
+  tools: ['assets', 'imports', 'ai-workbench', 'prompts'],
+  settings: Array.from({ length: 9 }, (_, i) => `settings-${String(i + 1)}`),
+};
+const EDITORS = ['editor-article', 'editor-image', 'editor-video'] as const;
+
+/** The app in `lang`, started cold in shell v2. */
+async function startV2(desktop: Desktop, lang: Lang): Promise<Page> {
+  const page = await setLanguage(desktop, lang, 'v2');
+  await expect(page.locator('html')).toHaveAttribute('data-shell', 'v2');
+  return page;
+}
 
 /** v2 sidebar widths (apps/mac/src/renderer/shell-v2-prefs.ts): default, and the drag bounds. */
 const SIDEBAR = 208;
@@ -175,172 +196,176 @@ async function setInspector(page: Page, which: Inspector | null): Promise<boolea
 }
 
 for (const lang of LANGS) {
-  test(`版面檢查 v2：作品庫、素材、工具與設定頁（${lang}）`, async ({ desktop }) => {
-    test.setTimeout(600_000);
-    const titles = await seedStress(desktop);
-    await manyProjects(desktop);
-    const page = await setLanguage(desktop, lang);
-    await page.reload();
-    const out = reportDir();
-    const found: Found[] = [];
-    const leftOpenClosed = [
-      { name: 'L開', apply: () => setSidebar(page, lang, SIDEBAR) },
-      { name: 'L窄', apply: () => setSidebar(page, lang, SIDEBAR_MIN) },
-      { name: 'L寬', apply: () => setSidebar(page, lang, SIDEBAR_MAX) },
-      { name: 'L關', apply: () => setLeft(page, lang, false) },
-    ];
-    const nav = (key: MessageKey) =>
-      mainNav(page, lang)
-        .getByRole('button', { name: new RegExp(`^${t(lang, key)}`) })
-        .first();
-    /** The workspace menu at the sidebar's foot (回收站, 設定). */
-    const workspace = () =>
-      mainNav(page, lang)
-        .locator('.v2-sb__foot')
-        .getByRole('button', exact(t(lang, 'shellV2.workspaceMenu')))
-        .click();
+  for (const [group, names] of Object.entries(PAGE_GROUPS))
+    test(`版面檢查 v2：${group} 頁（${lang}）`, async ({ desktop }) => {
+      test.setTimeout(600_000);
+      const titles = await seedStress(desktop);
+      await manyProjects(desktop);
+      const page = await startV2(desktop, lang);
+      await page.reload();
+      const out = reportDir();
+      const found: Found[] = [];
+      const leftOpenClosed = [
+        { name: 'L開', apply: () => setSidebar(page, lang, SIDEBAR) },
+        { name: 'L窄', apply: () => setSidebar(page, lang, SIDEBAR_MIN) },
+        { name: 'L寬', apply: () => setSidebar(page, lang, SIDEBAR_MAX) },
+        { name: 'L關', apply: () => setLeft(page, lang, false) },
+      ];
+      const nav = (key: MessageKey) =>
+        mainNav(page, lang)
+          .getByRole('button', { name: new RegExp(`^${t(lang, key)}`) })
+          .first();
+      /** The workspace menu at the sidebar's foot (回收站, 設定). */
+      const workspace = () =>
+        mainNav(page, lang)
+          .locator('.v2-sb__foot')
+          .getByRole('button', exact(t(lang, 'shellV2.workspaceMenu')))
+          .click();
 
-    const pages: { name: string; open: () => Promise<void> }[] = [
-      { name: 'library-grid', open: () => nav('shell.navAllWorks').click() },
-      {
-        name: 'library-list',
-        open: async () => {
-          await nav('shell.navAllWorks').click();
-          await page.getByRole('button', exact(t(lang, 'library.viewList'))).click();
-        },
-      },
-      {
-        name: 'project',
-        open: async () => {
-          await page.getByRole('button', exact(t(lang, 'library.viewGrid'))).click();
-          await mainNav(page, lang)
-            .getByRole('button', { name: new RegExp(titles.project.slice(0, 12)) })
-            .first()
-            .click();
-        },
-      },
-      {
-        name: 'trash',
-        open: async () => {
-          await workspace();
-          await page
-            .getByRole('menuitem', { name: new RegExp(`^${t(lang, 'shell.navTrash')}`) })
-            .click();
-        },
-      },
-      { name: 'assets', open: () => nav('shell.navAssets').click() },
-      {
-        name: 'imports',
-        open: async () => {
-          await nav('shell.navAssets').click();
-          await page.getByRole('button', exact(t(lang, 'shellV2.openImports'))).click();
-        },
-      },
-      { name: 'ai-workbench', open: () => nav('shell.navAi').click() },
-      {
-        name: 'prompts',
-        open: async () => {
-          await nav('shell.navAi').click();
-          await page.getByRole('button', exact(t(lang, 'shellV2.openPrompts'))).click();
-        },
-      },
-    ];
-    const settingsCount = 9;
-    for (let i = 0; i < settingsCount; i += 1)
-      pages.push({
-        name: `settings-${String(i + 1)}`,
-        open: async () => {
-          await workspace();
-          await page
-            .getByRole('menuitem', { name: new RegExp(`^${t(lang, 'shell.navSettings')}`) })
-            .click();
-          await page.locator('.set-nav__item').nth(i).click();
-        },
-      });
-
-    for (const p of pages) {
-      await page.setViewportSize({ width: 1440, height: HEIGHT });
-      await setSidebar(page, lang, SIDEBAR);
-      await p.open();
-      await settle(page);
-      await sweep(page, { page: p.name, lang, out }, leftOpenClosed, found, V2_SIZES);
-    }
-    await verdict(found, `v2-pages-${lang}`, 'v2');
-  });
-
-  test(`版面檢查 v2：文章、貼圖、視頻編輯頁與右側邊欄（${lang}）`, async ({ desktop }) => {
-    test.setTimeout(600_000);
-    const titles = await seedStress(desktop);
-    await manyProjects(desktop);
-    const page = await setLanguage(desktop, lang);
-    await page.reload();
-    const out = reportDir();
-    const found: Found[] = [];
-    const inspectors: Inspector[] = ['ai', 'history', 'assets', 'props', 'glance'];
-    const variants = [
-      ...inspectors.map((which) => ({
-        name: `L開-創作-R${which}`,
-        apply: async () =>
-          (await setSidebar(page, lang, SIDEBAR)) &&
-          (await setMode(page, 'create')) &&
-          (await setInspector(page, which)),
-      })),
-      {
-        name: 'L窄-創作-Rai',
-        apply: async () =>
-          (await setSidebar(page, lang, SIDEBAR_MIN)) &&
-          (await setMode(page, 'create')) &&
-          (await setInspector(page, 'ai')),
-      },
-      {
-        name: 'L寬-創作-Rai',
-        apply: async () =>
-          (await setSidebar(page, lang, SIDEBAR_MAX)) &&
-          (await setMode(page, 'create')) &&
-          (await setInspector(page, 'ai')),
-      },
-      {
-        name: 'L開-創作-R關',
-        apply: async () =>
-          (await setSidebar(page, lang, SIDEBAR)) &&
-          (await setMode(page, 'create')) &&
-          (await setInspector(page, null)),
-      },
-      {
-        name: 'L關-創作-Rai',
-        apply: async () =>
-          (await setLeft(page, lang, false)) &&
-          (await setMode(page, 'create')) &&
-          (await setInspector(page, 'ai')),
-      },
-      ...(['adapt', 'publish'] as const).flatMap((mode) => [
+      const pages: { name: string; open: () => Promise<void> }[] = [
+        { name: 'library-grid', open: () => nav('shell.navAllWorks').click() },
         {
-          name: `L開-${mode}`,
-          apply: async () => {
-            if (!(await setSidebar(page, lang, SIDEBAR))) return false;
-            await setMode(page, mode);
-            await setInspector(page, null);
-            await expectColumns(page, mode);
-            return true;
+          name: 'library-list',
+          open: async () => {
+            await nav('shell.navAllWorks').click();
+            await page.getByRole('button', exact(t(lang, 'library.viewList'))).click();
           },
         },
         {
-          name: `L關-${mode}-Rglance`,
-          apply: async () => {
-            if (!(await setLeft(page, lang, false))) return false;
-            await setMode(page, mode);
-            await setInspector(page, 'glance');
-            await expectColumns(page, mode);
-            return true;
+          name: 'project',
+          open: async () => {
+            await page.getByRole('button', exact(t(lang, 'library.viewGrid'))).click();
+            await mainNav(page, lang)
+              .getByRole('button', { name: new RegExp(titles.project.slice(0, 12)) })
+              .first()
+              .click();
           },
         },
-      ]),
-    ];
-    for (const [name, title] of [
-      ['editor-article', titles.article],
-      ['editor-image', titles.imagePost],
-      ['editor-video', titles.video],
-    ] as const) {
+        {
+          name: 'trash',
+          open: async () => {
+            await workspace();
+            await page
+              .getByRole('menuitem', { name: new RegExp(`^${t(lang, 'shell.navTrash')}`) })
+              .click();
+          },
+        },
+        { name: 'assets', open: () => nav('shell.navAssets').click() },
+        {
+          name: 'imports',
+          open: async () => {
+            await nav('shell.navAssets').click();
+            await page.getByRole('button', exact(t(lang, 'shellV2.openImports'))).click();
+          },
+        },
+        { name: 'ai-workbench', open: () => nav('shell.navAi').click() },
+        {
+          name: 'prompts',
+          open: async () => {
+            await nav('shell.navAi').click();
+            await page.getByRole('button', exact(t(lang, 'shellV2.openPrompts'))).click();
+          },
+        },
+      ];
+      const settingsCount = 9;
+      for (let i = 0; i < settingsCount; i += 1)
+        pages.push({
+          name: `settings-${String(i + 1)}`,
+          open: async () => {
+            await workspace();
+            await page
+              .getByRole('menuitem', { name: new RegExp(`^${t(lang, 'shell.navSettings')}`) })
+              .click();
+            await page.locator('.set-nav__item').nth(i).click();
+          },
+        });
+
+      const mine = names.map((name) => pages.find((p) => p.name === name));
+      for (const p of mine) {
+        if (p === undefined) throw new Error(`no page in group ${group}`);
+        await page.setViewportSize({ width: 1440, height: HEIGHT });
+        await setSidebar(page, lang, SIDEBAR);
+        await p.open();
+        await settle(page);
+        await sweep(page, { page: p.name, lang, out }, leftOpenClosed, found, V2_SIZES);
+      }
+      await verdict(found, `v2-pages-${group}-${lang}`, 'v2');
+    });
+
+  for (const editor of EDITORS)
+    test(`版面檢查 v2：${editor} 與右側邊欄（${lang}）`, async ({ desktop }) => {
+      test.setTimeout(600_000);
+      const titles = await seedStress(desktop);
+      await manyProjects(desktop);
+      const page = await startV2(desktop, lang);
+      await page.reload();
+      const out = reportDir();
+      const found: Found[] = [];
+      const inspectors: Inspector[] = ['ai', 'history', 'assets', 'props', 'glance'];
+      const variants = [
+        ...inspectors.map((which) => ({
+          name: `L開-創作-R${which}`,
+          apply: async () =>
+            (await setSidebar(page, lang, SIDEBAR)) &&
+            (await setMode(page, 'create')) &&
+            (await setInspector(page, which)),
+        })),
+        {
+          name: 'L窄-創作-Rai',
+          apply: async () =>
+            (await setSidebar(page, lang, SIDEBAR_MIN)) &&
+            (await setMode(page, 'create')) &&
+            (await setInspector(page, 'ai')),
+        },
+        {
+          name: 'L寬-創作-Rai',
+          apply: async () =>
+            (await setSidebar(page, lang, SIDEBAR_MAX)) &&
+            (await setMode(page, 'create')) &&
+            (await setInspector(page, 'ai')),
+        },
+        {
+          name: 'L開-創作-R關',
+          apply: async () =>
+            (await setSidebar(page, lang, SIDEBAR)) &&
+            (await setMode(page, 'create')) &&
+            (await setInspector(page, null)),
+        },
+        {
+          name: 'L關-創作-Rai',
+          apply: async () =>
+            (await setLeft(page, lang, false)) &&
+            (await setMode(page, 'create')) &&
+            (await setInspector(page, 'ai')),
+        },
+        ...(['adapt', 'publish'] as const).flatMap((mode) => [
+          {
+            name: `L開-${mode}`,
+            apply: async () => {
+              if (!(await setSidebar(page, lang, SIDEBAR))) return false;
+              await setMode(page, mode);
+              await setInspector(page, null);
+              await expectColumns(page, mode);
+              return true;
+            },
+          },
+          {
+            name: `L關-${mode}-Rglance`,
+            apply: async () => {
+              if (!(await setLeft(page, lang, false))) return false;
+              await setMode(page, mode);
+              await setInspector(page, 'glance');
+              await expectColumns(page, mode);
+              return true;
+            },
+          },
+        ]),
+      ];
+      const title = {
+        'editor-article': titles.article,
+        'editor-image': titles.imagePost,
+        'editor-video': titles.video,
+      }[editor];
       await page.setViewportSize({ width: 1440, height: HEIGHT });
       await setSidebar(page, lang, SIDEBAR);
       await mainNav(page, lang)
@@ -353,8 +378,7 @@ for (const lang of LANGS) {
         .first()
         .click();
       await settle(page);
-      await sweep(page, { page: name, lang, out }, variants, found, V2_SIZES);
-    }
-    await verdict(found, `v2-editors-${lang}`, 'v2');
-  });
+      await sweep(page, { page: editor, lang, out }, variants, found, V2_SIZES);
+      await verdict(found, `v2-${editor}-${lang}`, 'v2');
+    });
 }
