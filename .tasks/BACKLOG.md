@@ -1,10 +1,30 @@
 # Backlog
 
+## QC-163: 介面文案殘留「NOT_VERIFIED」字樣
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+QC-161 M2-4 發現，使用者看得到的文案裡還有開發用的「NOT_VERIFIED」：`draft.ts` 4 則（三種語言各一份）、`publish.ts` 的摘要說明（v1）、`wechatLayout.ts`。M2-4 只改了 v2 發布資料裡的一則。改成使用者看得懂的說法（例如「尚未實測」），並加測試防止 i18n 目錄再出現這類開發標記。
+
+## QC-164: 重新載入後只恢復部分作品分頁
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+QC-161 M2-4 發現：重新載入後，有時只恢復部分分頁，原因還沒查。先確認 v1、v2 是否都會發生，找出重現步驟和根因再修，並加 e2e。
+
+## QC-165: 編輯器同一分頁出現兩個內容區
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+QC-161 M2-4 發現：同一個分頁可能同時掛著兩個編輯器內容區，原因還沒查。可能造成重複儲存或 409。先確認重現條件與影響範圍，查出根因再修，並加 e2e。
+
 ## QC-162: 小紅書預覽卡標題第三行被裁半
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
 
 小紅書「刷到時」預覽卡的作品標題超過兩行時，第三行只露出一半（v1 與 v2 都看得到，見 `docs/evidence/qc161-m2/matrix/m2-1/1440-editor-dark.png`）。違反 DESIGN.md「自適應收合」：截斷要用省略號並能看到全文。若 QC-161 M3（適配模式）重做預覽卡時一併修掉，就把這張併入 QC-161 並關閉。
+
+**決定（2026-12-01）:** 併入 QC-161 M3，M3 重做預覽卡時一起修，交付時要附這一項的前後截圖。
 
 ## QC-149: 素材搜尋設定補「圖中文字辨識」開關
 
