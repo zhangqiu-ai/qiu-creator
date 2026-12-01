@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-01 · 合併 QC-164
+
+- 分頁的開啟、關閉、切換、排序改成立刻存檔，重新載入不會再遺失分頁。已合併。
+
 ## 2026-12-01 · 合併 QC-161 後端第二批（G6、G3、G4）
 
 - 填寫進度規則移到 contracts（App 和伺服器共用同一份）；publishChecklist() 讓 App、伺服器、MCP 共用，新增 GET …/variants/:platform/checklist 和 MCP 的 variant_checklist；摘要超長只擋傳到草稿箱。ai/extract 新增 instruction／target_chars／explicit：使用者主動按的優化或縮短直接寫入、標 ai、可撤銷。
