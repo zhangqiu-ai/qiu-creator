@@ -143,6 +143,11 @@ test('v2 外框：頂列分頁、側欄資訊架構、⌘K／⇧⌘K／⌘N、�
     await shot(page, 'editor-1440');
     await lib(page);
     await expect(tabs(page).getByRole('tab', { name: /阳台种番茄/ })).toBeVisible();
+    // Off the editor no tab looks like the page in front (still the selected tab).
+    await expect(tabs(page).getByRole('tab', { name: /阳台种番茄/ })).toHaveCSS(
+      'background-color',
+      'rgba(0, 0, 0, 0)',
+    );
     await expect(top(page).getByRole('group', { name: '儲存狀態' })).toHaveCount(0);
     await tabs(page)
       .getByRole('tab', { name: /阳台种番茄/ })
@@ -203,7 +208,9 @@ test('v2 外框：頂列分頁、側欄資訊架構、⌘K／⇧⌘K／⌘N、�
     await expect.poll(async () => Math.round((await side.boundingBox())?.width ?? 0)).toBe(224);
   });
 
-  await test.step('760：側欄固定為圖示列，分頁縮短但目前的分頁一直看得到', async () => {
+  await test.step('分頁（畫板 04 ①）：放得下就 220、不顯示「⌄」；放不下才縮，「⌄ n」的 n＝看不到的分頁數', async () => {
+    // Before any extra tab: one or two tabs at full width, no 「⌄」.
+    await expect(top(page).locator('.tabbar__all')).toHaveCount(0);
     for (let i = 0; i < 5; i += 1) {
       await page.keyboard.press('Meta+n');
       await page
@@ -212,21 +219,60 @@ test('v2 外框：頂列分頁、側欄資訊架構、⌘K／⇧⌘K／⌘N、�
         .click();
       await expect(tabs(page).getByRole('tab')).toHaveCount(3 + i);
     }
-    await page.setViewportSize({ width: 760, height: 900 });
-    await expect
-      .poll(async () =>
-        Math.round((await page.locator('.v2-frame__side').boundingBox())?.width ?? 0),
-      )
-      .toBe(52);
-    const shown = tabs(page).getByRole('tab');
-    await expect.poll(() => shown.count()).toBeLessThan(7);
-    await expect(tabs(page).locator('[role="tab"][aria-selected="true"]')).toBeVisible();
+    const total = 7;
+    let narrowestFull: number | null = null;
+    for (let width = 1600; width >= 760; width -= 16) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(
+        'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))',
+      );
+      const state = await top(page).evaluate((n) => {
+        const el = n as unknown as {
+          querySelector: (s: string) => {
+            getBoundingClientRect: () => { width: number; right: number };
+            textContent: string | null;
+          } | null;
+          querySelectorAll: (
+            s: string,
+          ) => ArrayLike<{ getBoundingClientRect: () => { width: number; right: number } }>;
+        };
+        const slots = Array.from(el.querySelectorAll('.tab-slot')).map((t) =>
+          t.getBoundingClientRect(),
+        );
+        const area = el.querySelector('.v2-top__tabs')?.getBoundingClientRect();
+        const plus = el.querySelector('.v2-top__new')?.getBoundingClientRect();
+        const count = el.querySelector('.tabbar__all .tabbar__count');
+        return {
+          shown: slots.length,
+          widths: slots.map((r) => Math.round(r.width)),
+          free: (area?.right ?? 0) - (plus?.right ?? 0),
+          badge: count === null ? null : (count.textContent ?? ''),
+        };
+      });
+      const where = `${String(width)}: ${JSON.stringify(state)}`;
+      const hidden = total - state.shown;
+      // 「⌄ n」: only when some tab is out of sight, and n is how many.
+      if (hidden === 0) expect(state.badge, where).toBeNull();
+      else expect(state.badge, where).toBe(String(hidden));
+      // A tab narrower than 220 only when there is no room left beside 「＋」.
+      if (state.widths.some((w) => w < 219)) expect(state.free, where).toBeLessThan(4);
+      expect(Math.min(...state.widths), where).toBeGreaterThanOrEqual(119);
+      if (hidden === 0) narrowestFull = width;
+      await expect(tabs(page).locator('[role="tab"][aria-selected="true"]')).toBeVisible();
+    }
+    // Wide windows show all seven; 760 shows some, with the rest behind 「⌄ n」.
+    expect(narrowestFull).not.toBeNull();
     expect(
       await tabs(page).evaluate((n) => {
         const el = n as unknown as { scrollWidth: number; clientWidth: number };
         return el.scrollWidth <= el.clientWidth;
       }),
     ).toBe(true);
+    await expect
+      .poll(async () =>
+        Math.round((await page.locator('.v2-frame__side').boundingBox())?.width ?? 0),
+      )
+      .toBe(52);
     await shot(page, 'editor-760');
     await page.setViewportSize({ width: 1440, height: 900 });
   });

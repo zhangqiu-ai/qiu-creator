@@ -102,15 +102,22 @@ export function NewWorkMenu({
 export function TopBarV2({
   tabsHost,
   save,
+  editor,
   newWork,
 }: {
   /** Where EditorTabs puts its tab strip. */
   tabsHost: (el: HTMLDivElement | null) => void;
   save: SaveStateKind | null;
+  /** The editor is the page in front; elsewhere no tab looks selected. */
+  editor: boolean;
   newWork: ReactNode;
 }) {
   return (
-    <header className="v2-top" aria-label={t('shellV2.topBar')}>
+    <header
+      className="v2-top"
+      aria-label={t('shellV2.topBar')}
+      data-editor={editor ? '' : undefined}
+    >
       {/* Under the traffic lights and WindowChrome's buttons, which stay where they were. */}
       <div className="v2-top__lead" />
       {/* The tabs take what room there is; 「＋」 follows the last one. */}

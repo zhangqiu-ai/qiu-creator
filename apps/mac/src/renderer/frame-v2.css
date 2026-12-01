@@ -85,15 +85,20 @@
   background: transparent;
   -webkit-app-region: no-drag;
 }
+/* Sized by their tabs (v1's strip has a zero basis, which squeezed them with room to spare). */
 :root[data-shell='v2'] .v2-top .tabbar__strip {
+  flex: 0 1 auto;
   overflow: hidden;
 }
 :root[data-shell='v2'] .v2-top .tabbar__strip > * {
+  flex: 0 1 auto;
   display: flex;
   min-width: 0;
 }
+/* An explicit width, so the strip knows its tabs want 220 each (their titles have no width of their own). */
 :root[data-shell='v2'] .v2-top .tab-slot {
   flex: 0 1 220px;
+  width: 220px;
   min-width: 120px;
   display: flex;
 }
@@ -467,4 +472,25 @@
   height: 8px;
   margin: 0 4px;
   border-radius: 2px;
+}
+/* Off the editor (作品庫, 素材庫…) no tab looks like the page in front; the work stays the selected tab. */
+:root[data-shell='v2'] .v2-top:not([data-editor]) .tab--active,
+:root[data-shell='v2'] .v2-top:not([data-editor]) .tab--active:hover {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .v2-top:not([data-editor]) .tab--active::after {
+  display: none;
+}
+/* Agent 提案's pending count reads like the other counts (board 03), not v1's dark pill. */
+:root[data-shell='v2'] .v2-sb .sb__badge {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  font-weight: 400;
 }

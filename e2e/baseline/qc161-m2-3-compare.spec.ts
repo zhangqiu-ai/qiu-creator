@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Page } from '@playwright/test';
+import { createClient } from '../../packages/api-client/src/index.js';
 import { test } from '../fixtures/desktop.js';
 
 /*
@@ -41,6 +43,41 @@ test('M2-3 frame shots', async ({ desktop }) => {
     });
   for (let i = 0; i < 5; i += 1)
     await c.works.create({ title: `未分类草稿 ${String(i + 1)}`, markdown: '', source: 'mac-app' });
+  // Board 03's numbers: 2 Agent proposals, 1 failed import, 8 in 回收站.
+  const agent = backend.tokens.create({ name: 'Claude Code', scopes: ['read', 'propose'] });
+  const ac = createClient({ baseUrl: backend.baseUrl, token: agent.secret });
+  for (const [i, title] of ['周末腌一坛泡菜', '一人食：15 分钟番茄牛腩饭'].entries()) {
+    const w = await c.works.create({
+      title,
+      markdown: `# ${title}\n\n正文。\n`,
+      source: 'mac-app',
+    });
+    await ac.proposals.create(
+      w.id,
+      {
+        base_revision: w.current_revision_id,
+        markdown: `# ${title}\n\n正文，补一句。\n`,
+        note: '补一句',
+      },
+      { idempotencyKey: `m2-3-proposal-${String(i)}` },
+    );
+  }
+  const at = new Date().toISOString();
+  backend.db
+    .prepare(
+      `INSERT INTO import_jobs (id, method, status, progress, retry_count, created_at, updated_at,
+         url, error_code, error, created_by)
+       VALUES (?, 'url', 'failed', 0, 0, ?, ?, 'https://media.example.com/clip.mp4', 'timeout', 'timed out after 60 s', 'owner')`,
+    )
+    .run(randomUUID(), at, at);
+  for (let i = 0; i < 8; i += 1) {
+    const w = await c.works.create({
+      title: `旧稿 ${String(i + 1)}`,
+      markdown: '',
+      source: 'mac-app',
+    });
+    await c.works.trash(w.id, { base_revision: w.current_revision_id });
+  }
 
   mkdirSync(OUT, { recursive: true });
   const shot = async (
@@ -54,6 +91,8 @@ test('M2-3 frame shots', async ({ desktop }) => {
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: 'light' });
+  // The jobs written straight into the database: read them on a fresh load.
+  await page.reload();
   await expect(nav(page)).toBeVisible();
   await page.evaluate("window.creatorhub.setShell('v2')").catch(() => undefined);
   await expect(page.locator('html')).toHaveAttribute('data-shell', 'v2', { timeout: 15_000 });
@@ -102,4 +141,17 @@ test('M2-3 frame shots', async ({ desktop }) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('v01-1440-dark');
   await page.emulateMedia({ colorScheme: 'light' });
+
+  // 03 ④ with the service down: the menu's red 重新檢查 row and the red status at the foot.
+  await backend.close();
+  await expect(nav(page).locator('.sb__svc--bad')).toBeVisible({ timeout: 15_000 });
+  // A pointer press first, so the menu opens as if clicked (no keyboard focus ring).
+  await page.mouse.click(900, 600);
+  await nav(page).locator('.v2-sb__foot').getByRole('button', { name: '工作區選單' }).click();
+  await page.waitForTimeout(300);
+  await page.screenshot({
+    path: path.join(OUT, 'm2-3-sidebar-menu-down.png'),
+    clip: { x: 0, y: 0, width: 420, height: 900 },
+  });
+  await page.keyboard.press('Escape');
 });

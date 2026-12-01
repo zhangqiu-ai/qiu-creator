@@ -1083,6 +1083,7 @@ export function App() {
                         <TopBarV2
                           tabsHost={setTabsHost}
                           save={topSave}
+                          editor={route.page === 'editor'}
                           newWork={<NewWorkMenu kind="top" onCreate={createWork} />}
                         />
                         <FrameV2 state={sidebar} sidebar={sidebarV2}>
