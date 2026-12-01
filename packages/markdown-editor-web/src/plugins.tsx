@@ -24,6 +24,7 @@ import {
   thematicBreakPlugin,
   toolbarPlugin,
   createActiveEditorSubscription$,
+  createRootEditorSubscription$,
   openLinkEditDialog$,
   readOnly$,
   translation$,
@@ -141,6 +142,23 @@ const altLinkShortcutPlugin = realmPlugin({
 });
 
 /**
+ * Marks the editing surface, and only it, with `qc-md-editor__content`.
+ * MDXEditor's `contentEditableClassName` also lands on the placeholder it
+ * renders while a document is empty, so a blank work had two "content areas"
+ * (QC-165). The root listener runs as soon as Lexical's root is attached.
+ */
+const contentClassPlugin = realmPlugin({
+  init(realm) {
+    realm.pub(createRootEditorSubscription$, (editor) =>
+      editor.registerRootListener((root, previous) => {
+        previous?.classList.remove('qc-md-editor__content');
+        root?.classList.add('qc-md-editor__content');
+      }),
+    );
+  },
+});
+
+/**
  * The syntax set the visual editor supports. Kept in one place so the round-trip
  * tests exercise exactly what users get.
  */
@@ -165,6 +183,7 @@ export function createEditorPlugins(options: EditorPluginOptions = {}): RealmPlu
       originals: options.rawOriginals ?? { current: [] },
       ...(options.resolveImage === undefined ? {} : { resolveImage: options.resolveImage }),
     }),
+    contentClassPlugin(),
   ];
   if (options.linkShortcut === 'alt-mod-k') plugins.push(altLinkShortcutPlugin());
   if (options.toolbar !== false) {

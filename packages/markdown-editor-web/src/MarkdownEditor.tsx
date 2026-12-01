@@ -616,7 +616,6 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             key={visualKey}
             ref={mdx}
             className="qc-md-editor__visual"
-            contentEditableClassName="qc-md-editor__content"
             markdown={visualText.current}
             plugins={plugins}
             onChange={handleVisualChange}
