@@ -1,5 +1,11 @@
 # Work Log
 
+## 2026-12-01 · 合併 QC-161 後端第二批（G6、G3、G4）
+
+- 填寫進度規則移到 contracts（App 和伺服器共用同一份）；publishChecklist() 讓 App、伺服器、MCP 共用，新增 GET …/variants/:platform/checklist 和 MCP 的 variant_checklist；摘要超長只擋傳到草稿箱。ai/extract 新增 instruction／target_chars／explicit：使用者主動按的優化或縮短直接寫入、標 ai、可撤銷。
+- 和缺口清單不同的兩處，總監接受：publications 不另加 422（已用同一份 DELIVERY_LIMITS 回 400）；草稿欄位改以碼位計數。單元 1797/0；e2e 一般 138/0/16、動效 139/0/15。
+- 給前端的 M4／M5 API 對照表放在 docs/qc161/m4-m5-api.md。後端缺口全部完成，G7 延後。
+
 ## 2026-12-01 · 發版 8b95bfe
 
 - 使用者同意後由 qc-release 安裝 8b95bfe（最高 migration 0030）。先備份 `~/CreatorHub-backups/20261201T162104Z-pre-8b95bfe`。服務正常，資料升級前後一致；安裝版是 v1 外觀、沒有 v2 開關；有封面裁切框的發布資料，渲染程序 CPU 接近 0。
