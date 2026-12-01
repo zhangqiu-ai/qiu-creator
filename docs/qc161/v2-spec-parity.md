@@ -1,0 +1,107 @@
+# v1 spec 在 v2 下的對照清單（QC-161，給 M6 用）
+
+測試專員，2026-12-01。草稿，等總監看過再決定每一支怎麼處理。
+
+## 怎麼量的
+
+- 程式：main bdbd4ba（含 M3 與 QC-126），開發版建置。
+- 命令：`QC_SHELL=v2 node e2e/run.mjs --mode normal --workers 6 --no-build -- e2e/specs`，持 `qc-e2e.lock`，負載 2.7 → 5.4，427 s。`QC_SHELL=v2` 讓每個測試一啟動就是 v2，v1 spec 一行沒改。
+- 結果：186 個測試，**64 passed、93 failed（含 30 個逾時）、29 skipped**，失敗分散在 50 支 spec。
+- 只跑一般模式。動效模式只多跑幾支 `*-motion` 測試，那幾支的失敗原因和一般模式相同（側欄、頂列），沒有另外量。
+- 每個失敗我都看了第一個錯誤：卡在哪個定位器、哪一步。下面的原因是根據這些錯誤推斷的，不是逐支除錯；標「需確認」的是我判斷不了 v2 有沒有同等覆蓋。
+
+## 失敗原因的四大類
+
+| 類 | 原因 | 涉及測試數 | 修法 |
+| --- | --- | --- | --- |
+| A 入口搬家 | v1 側欄的「設定」「匯入任務」「Prompt」「回收站」按鈕，在 v2 改到工作區選單、素材庫、AI 工作台（shell-v2 的步驟就是這樣驗的） | 約 25 | 在 `e2e/fixtures` 加一個兩種殼層都能用的 `goTo(page, '設定' \| '匯入任務' \| 'Prompt' \| '回收站' \| …)`，spec 改呼叫它。功能本身和殼層無關，改完兩種殼層都跑 |
+| B 右側邊欄 | v1 的 `section.side`（預覽、AI、歷史、素材分頁）與 `#preview-panel`，在 v2 變成檢查器（AI、屬性、歷史、素材、提案）和「適配」「發布」模式 | 約 30 | 讓 `fixtures/side.ts` 依殼層走：`showSideTab(page, 'AI')` 在 v2 開 AI 檢查器，`預覽`／發布資料在 v2 切到適配或發布模式。19 支 spec 已經都經過 side.ts，改一處就能帶過大半 |
+| C 編輯器內的控制項 | 「原始碼」按鈕（v2 在狀態列與 ⌘/）、「插入」選單（v2 是斜線指令與素材檢查器）、`toolbar 'AI 工具'`（v2 是選取工具列的「問 AI」）、`.editor__words` 與儲存狀態的位置（v2 在狀態列）、視頻的 `main.vw` | 約 20 | 同樣抽成 fixture（`toggleSource`、`insertMenu`、`aiTools`、`saveChip`），逐支改 |
+| D 只有 v1 才有的外框 | v1 側欄（`.sb__top`、`.sb__foot`、分組、收起圖示列）、v1 分頁列（`tablist '已開啟的作品'`）、側邊欄拖曳把手、v1 頁首 | 約 18 | 看 v2 有沒有同等的 spec：有就移除，沒有就改寫成 v2 版 |
+
+## 逐支建議
+
+「改寫」= 改成兩種殼層都跑（或 v2 版）；「移除」= v2 已有同等覆蓋，M7 切預設後刪；「只跑 v1」= 本來就是驗 v1 或切換。
+
+### 已經在 v2 下通過（不用改）
+
+agent-attached-media、agent-live、ai-workbench、asset-lightbox、asset-search、asset-viewer、assets、background-run、image-lightbox、library-status-menu、library-thumbnails、project-groups（3）、search-highlight（2）、semantic-search（3）、tab-restore（兩種殼層都有）、editor-v2、editor-v2-features、work-v2、ui-components、shell-v2-sidebar-width、layout-matrix-v2，以及只在動效模式跑的 image-post-motion、library-motion、overlays-motion、sidebar-motion（一般模式下它們只有一支在跑，通過）。
+
+建議：M7 之前把這些加進一次 `QC_SHELL=v2` 的全套，避免之後的改動讓它們在 v2 壞掉（見最後一節）。
+
+### 部分通過或全部失敗
+
+| spec | v2 下 | 卡在 | 類 | 建議 |
+| --- | --- | --- | --- | --- |
+| agent-proposals | 2／3 | 設定 › Agent 與 MCP 那支：側欄「匯入任務」 | A | 改寫（goTo） |
+| ai-candidate-layout | 0／1 | `toolbar 'AI 工具'` 的「擴寫」 | C | 改寫：v2 從選取工具列「問 AI」 |
+| ai-image-editor | 0／2 | `section.side` | B | 改寫（side.ts） |
+| ai-images-library | 0／1 | `#preview-panel` | B | 改寫 |
+| ai-language-model-prompt | 0／2 | `section.side` | B | 改寫 |
+| ai-model-fallback | 0／1 | `section.side` | B | 改寫 |
+| ai-save-motion | 0／1 | `.save-status .save-chip` | C | 改寫：v2 儲存狀態在狀態列 |
+| audit-fixes | 1／5 | 側欄「匯入任務」「Prompt」 | A | 改寫（goTo） |
+| editor-blank | 1／2 | 「v1」那支在 v2 下量到 780 寬（M3 的閱讀欄） | — | 只跑 v1：它本來就兩種殼層各一支，v2 那支通過 |
+| editor-insert | 1／2 | 「插入」選單 › 從素材庫 | C | 改寫：v2 用斜線與素材檢查器；editor-v2-features 只驗了分隔線與 ↩ 插入，**Finder 拖入、⌘V 貼上上傳、貼上失敗卡片、刪除已插入素材沒有 v2 對應** |
+| editor-preview | 0／2 | `#preview-panel`、側邊欄「預覽」分頁 | B | 改寫：v2 是適配／發布模式；其中 **409「另一處改了標題」、超出上限的橘點與截斷線** work-v2 沒驗 |
+| editor-scroll | 0／1 | `section.side` | B | 改寫 |
+| editor-tabs | 1／6 | v1 分頁列、「原始碼」按鈕、側欄 | C、D | 改寫：v2 分頁在頂列，shell-v2 只驗了寬度與「⌄ n」；**切換保留草稿與游標、關閉未存分頁的詢問與重試儲存、最多 8 個編輯器、語言切換** 沒有 v2 對應 |
+| fixed-page-headers | 2／3 | 側欄「設定」 | A | 改寫（goTo） |
+| fulltext-results | 0／3 | `section.side` | B | 改寫；editor-v2-features 的 D3 只驗了一步，原本三支的情境要搬過去 |
+| i18n | 0／1 | 側欄「設定」 | A | 改寫（goTo） |
+| image-copy | 1／3 | `section.side` | B | 改寫 |
+| image-post | 0／2 | 新建選單「視頻」、側欄「預覽」 | B、C | 改寫：v2 新建在 ⌘N（shell-v2 驗了文章），貼圖編輯器 editor-v2-features 的 C14 只驗外觀 |
+| library-actions | 0／2 | v1 分頁列、`.sb__foot` 的回收站 | A、D | 改寫（goTo 回收站） |
+| library-ia | 0／1 | v1 側欄分組 | D | 移除（需確認）：shell-v2 第一步驗 v2 側欄資訊架構；但這支還驗「一行頁首、篩選彈出層、結果數一致、項目標籤」，這幾段要搬去 v2 版 |
+| library-paging | 0／1 | `.sb__foot` 回收站 | A | 改寫（goTo） |
+| library-projects | 0／1 | `.ptags` 項目標籤 | B、D | 改寫：v2 項目在屬性檢查器（work-v2 驗了加入）；**拖放加入項目、刪除與復原** 沒有 v2 對應 |
+| menu-open-keys | 0／1 | `section.side` | B | 改寫 |
+| model-picker | 0／1 | 側欄「設定」 | A | 改寫（goTo） |
+| new-api | 0／1 | 側欄「設定」 | A | 改寫（goTo） |
+| overlay-close-flicker | 0／1 | 量到的淡出次數不符（v1 元素） | D | 改寫：v2 的對話框、選單一樣要驗不閃 |
+| overlay-layers | 0／3 | 側欄、側邊欄拖曳把手 | D | 改寫：v2 側欄也有寬度把手（shell-v2-sidebar-width），對話框打開時碰不到這件事沒有 v2 對應 |
+| page-focus | 0／1 | 側欄「匯入任務」 | A | 改寫（goTo） |
+| projects-motion | 1／2 | v1 收起的側欄 | D | 移除（需確認）：work-v2 最後一步驗 v2 收起的側欄可捲動 |
+| prompts-page | 0／5 | 側欄「Prompt」 | A | 改寫（goTo Prompt，v2 從 AI 工作台進） |
+| publish-data | 0／4 | `#preview-panel` | B | 改寫：v2 在適配模式；work-v2 只驗了位置，**AI 提取與撤銷、手改不覆蓋、套用其他平台、裁切、部分失敗重試** 都要搬 |
+| raw-syntax | 0／1 | 「原始碼」按鈕 | C | 改寫（⌘/ 或狀態列切換） |
+| save-chip | 0／2 | `.editor__words` | C | 改寫：v2 狀態列；editor-v2-features 的 C3、C13 驗了衝突，**「已儲存」短暫出現再消失、字數不跳動** 沒有 v2 對應 |
+| selection-toolbar | 0／6 | `toolbar 'AI 工具'`、側欄「Prompt」、`section.side` | A、B、C | 改寫：v2 選取工具列是「粗體 斜體 連結 \| 問 AI \| 更多」，Prompt 在問 AI 裡（editor-v2、shell-v2 驗了入口）；**工具列不移動、清單留在視窗內、自訂 prompt 即時跟上、語言** 要搬 |
+| semantic-sources | 0／3 | 側欄「設定」 | A | 改寫（goTo） |
+| server-text | 0／1 | 側欄「設定」 | A | 改寫（goTo） |
+| settings-ai-motion | 0／1 | 側欄「設定」 | A | 改寫（goTo） |
+| settings-theme | 0／1 | 側欄「設定」 | A | 改寫（goTo） |
+| settings-v4 | 0／1 | 側欄「設定」 | A | 改寫（goTo） |
+| shell-motion | 0／1 | v1 側欄收合、分頁拖曳 | D | 改寫：v2 的換頁焦點、收合、分頁拖曳排序沒有動效 spec |
+| shell-switch | 0／1 | 驗「開發版預設 v1」 | — | 只跑 v1（本來就是驗切換） |
+| shell-v2 | 0／1 | 驗頂列從無到有 | — | 只跑 v1 起步（它自己切到 v2，已在預設 e2e 裡通過） |
+| shell-v2-from-v1 | 略過 | — | — | 只跑 v1（設計如此） |
+| sidebar | 0／1 | v1 側欄 | D | 移除（需確認）：shell-v2 驗了 v2 側欄與寬度；**服務狀態點、記住收合狀態** 要確認 v2 有沒有 |
+| layout-matrix | 18 略過 | — | — | 只跑 v1（v2 有 layout-matrix-v2） |
+| text-script | 0／1 | 側欄「設定」 | A | 改寫（goTo） |
+| ui-sdk | 0／1 | 側欄「設定」 | A | 改寫（goTo） |
+| video-fullscreen | 0／1 | `main.vw` 的「從素材庫選」 | C | 改寫：視頻編輯器在 v2 結構不同 |
+| video-work | 0／3 | `main.vw` | C | 改寫：editor-v2-features 的 C15 只驗打開；**選視頻、截封面、Gemini 理解、長視頻、2 GB、重試、金鑰後設** 都要搬 |
+| wechat-draft | 0／4 | `section.side`、側欄「設定」 | A、B | 改寫 |
+| wechat-layout | 0／3 | `section.side` | B | 改寫 |
+| window-chrome | 1／6 | `.sb__top`、v1 頂欄、「原始碼」、側欄「匯入任務」 | A、C、D | 改寫：前進／後退、拖曳區、紅綠燈不被蓋住，v2 都要有；v2 頂列本身沒有對應 spec |
+
+## 數字
+
+| 建議 | spec 數 |
+| --- | --- |
+| 已在 v2 通過 | 25 |
+| 改寫（兩種殼層或 v2 版） | 44 |
+| 移除（需確認 v2 同等覆蓋） | 3：library-ia、projects-motion、sidebar |
+| 只跑 v1 | 5（合計 77 支，就是 e2e/specs 全部）：editor-blank 的 v1 支、shell-switch、shell-v2（從 v1 起步）、shell-v2-from-v1、layout-matrix |
+
+## 建議的做法
+
+1. **先做 fixture，再改 spec**：`goTo`（A 類）與殼層感知的 `side.ts`（B 類）兩個 helper 就能救回大約 55 個測試，改動集中在 `e2e/fixtures`。C 類再加幾個小 helper。
+2. **spec 不複製一份 v2 版**：改成依殼層走 helper，同一支 spec 兩種殼層都跑。這樣 M7 切預設時只要把 v1 那輪拿掉，不會留兩套。
+3. **gate 加一條 v2 lane**（建議 M6 做）：`e2e/run.mjs` 現在有一般與動效兩條，可以再加 `QC_SHELL=v2` 一般模式一條。全部改寫完之前，用一份「已知在 v2 失敗」的清單略過，清單只能變短。這樣上面 25 支已經通過的不會再壞。
+4. 上表粗體的部分，是 v1 有、v2 目前**完全沒有** e2e 的行為，改寫時優先。
+
+## 和資料保護 e2e 的關係
+
+總監另外要的 v2 資料保護 spec（唯讀、儲存失敗重試、409、拖檔進正文、AI 快照恢復）會補上上表中 editor-insert（Finder 拖入）、editor-tabs（重試儲存）、editor-preview（409）的一部分，交付時我會標出對應哪幾段。
