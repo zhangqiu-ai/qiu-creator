@@ -24,6 +24,18 @@ export const LANGS: readonly Lang[] = ['zh-Hant', 'zh-Hans', 'en'];
 export const WIDTHS = [760, 1024, 1280, 1440, 1728] as const;
 export const HEIGHT = 900;
 
+export interface Size {
+  width: number;
+  height: number;
+}
+/** Every width at the standard height. */
+export const SIZES: readonly Size[] = WIDTHS.map((width) => ({ width, height: HEIGHT }));
+/** Short windows (DESIGN.md V-07): 1024×768 and 760×640. */
+export const SHORT_SIZES: readonly Size[] = [
+  { width: 1024, height: 768 },
+  { width: 760, height: 640 },
+];
+
 /** The shell the app runs with: QC_SHELL=v2 turns on the new shell (QC-161 M2). */
 export const SHELL: Shell = process.env['QC_SHELL'] === 'v2' ? 'v2' : 'v1';
 
@@ -51,32 +63,47 @@ export interface Found extends LayoutViolation {
   page: string;
   lang: Lang;
   width: number;
+  height: number;
   variant: string;
   shot?: string;
 }
 
-/** Walk the widths and variants for the page as it is now; collect what breaks. */
+/** Walk the window sizes and variants for the page as it is now; collect what breaks. */
 export async function sweep(
   page: Page,
   info: { page: string; lang: Lang; out: string },
   variants: readonly Variant[],
   found: Found[],
+  sizes: readonly Size[] = SIZES,
 ): Promise<void> {
-  for (const width of WIDTHS) {
-    await page.setViewportSize({ width, height: HEIGHT });
+  for (const { width, height } of sizes) {
+    await page.setViewportSize({ width, height });
+    const at = height === HEIGHT ? String(width) : `${String(width)}x${String(height)}`;
+    let checked = 0;
     for (const v of variants) {
       if (!(await v.apply())) continue;
+      checked += 1;
       await settle(page);
       const list = await checkLayout(page);
       const fresh = list.filter((x) => !found.some((f) => f.page === info.page && f.key === x.key));
       let shot: string | undefined;
       if (fresh.length > 0 && process.env['QC_LAYOUT_REPORT']) {
-        shot = path.join(info.out, `${info.page}-${info.lang}-${String(width)}-${v.name}.png`);
+        shot = path.join(info.out, `${info.page}-${info.lang}-${at}-${v.name}.png`);
         await shootViolations(page, fresh, shot);
       }
       for (const x of list)
-        found.push({ ...x, page: info.page, lang: info.lang, width, variant: v.name, shot });
+        found.push({
+          ...x,
+          page: info.page,
+          lang: info.lang,
+          width,
+          height,
+          variant: v.name,
+          shot,
+        });
     }
+    // A width where every variant was skipped would pass without being looked at.
+    expect(checked, `${info.page} @${at} ${info.lang}: no variant could be set`).toBeGreaterThan(0);
   }
 }
 
@@ -93,7 +120,8 @@ export async function verdict(found: readonly Found[], name: string, shell: Shel
   for (const f of found)
     if (!allowed(f) && !fresh.has(`${f.page} ${f.key}`)) fresh.set(`${f.page} ${f.key}`, f);
   const lines = [...fresh.values()].map(
-    (f) => `${f.page} @${String(f.width)} ${f.variant} ${f.lang}: ${f.detail}\n    key: ${f.key}`,
+    (f) =>
+      `${f.page} @${String(f.width)}${f.height === HEIGHT ? '' : `x${String(f.height)}`} ${f.variant} ${f.lang}: ${f.detail}\n    key: ${f.key}`,
   );
   expect(
     lines,

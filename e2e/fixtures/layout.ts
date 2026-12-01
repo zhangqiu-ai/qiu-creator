@@ -210,8 +210,25 @@ const CHECK = String.raw`(() => {
   return [...seen.values()];
 })()`;
 
+/** Where every visible control is, rounded to the pixel: equal twice in a row means nothing moves. */
+const POSITIONS = `(async () => {
+  const frame = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+  const read = () =>
+    [...document.querySelectorAll('button, a[href], input, select, textarea, [role="tab"], [role="button"]')]
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => [r.x, r.y, r.width, r.height].map((n) => Math.round(n)).join(','))
+      .join(';');
+  const a = read();
+  await frame();
+  await frame();
+  return a === read();
+})()`;
+
 /**
- * Wait for layout to settle: no running finite animation, then two frames.
+ * Wait for layout to settle: no running finite animation, then two frames,
+ * then the controls hold still for two frames (layout animations in motion
+ * mode are driven from script, so document.getAnimations() does not see them).
  * Polled from here: the app's CSP forbids the in-page eval waitForFunction uses.
  */
 export async function settle(page: Page): Promise<void> {
@@ -219,6 +236,7 @@ export async function settle(page: Page): Promise<void> {
     "document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity)";
   await expect.poll(() => page.evaluate<boolean>(idle), { timeout: 5_000 }).toBe(true);
   await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+  await expect.poll(() => page.evaluate<boolean>(POSITIONS), { timeout: 5_000 }).toBe(true);
 }
 
 export async function checkLayout(page: Page): Promise<LayoutViolation[]> {
