@@ -55,7 +55,7 @@ node e2e/run.mjs --rebuild                           # 強制重新 build
 2. **拿 `qc-e2e.lock`**（規則見下方〈鎖〉）。
 3. **兩種模式各開一個 Playwright 行程，同時跑。**
    - 很多 spec 在載入時就讀 `QC_E2E_MOTION`，所以一個行程只能是一種模式。
-   - worker 依上次各模式花的時間分配（`tmp/e2e-times.json`），讓兩邊差不多同時結束；第一次用 1 比 2。
+   - worker 依上次各模式花的時間分配（`tmp/e2e-times.json`），讓兩邊差不多同時結束。只有兩種模式都跑、都通過的完整執行才記時間；沒有記錄時用 1 比 2。
    - 兩種外殼都在同一次執行裡：v2 版面矩陣的每條測試自己以 v2 冷啟動，不需要 `QC_SHELL=v2`。
    - 輸出分開放：一般模式 `tmp/playwright/`，motion 模式 `tmp/playwright-motion/`；JSON 報告在 `tmp/e2e-run/`。
    - 結尾印出每種模式的 passed／failed／flaky／skipped／total、耗時、worker 數，以及失敗的測試。

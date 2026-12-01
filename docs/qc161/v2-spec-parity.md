@@ -102,6 +102,12 @@ agent-attached-media、agent-live、ai-workbench、asset-lightbox、asset-search
 3. **gate 加一條 v2 lane**（建議 M6 做）：`e2e/run.mjs` 現在有一般與動效兩條，可以再加 `QC_SHELL=v2` 一般模式一條。全部改寫完之前，用一份「已知在 v2 失敗」的清單略過，清單只能變短。這樣上面 25 支已經通過的不會再壞。
 4. 上表粗體的部分，是 v1 有、v2 目前**完全沒有** e2e 的行為，改寫時優先。
 
-## 和資料保護 e2e 的關係
+## 資料保護 e2e（e2e/specs/data-protection.spec.ts）補上的部分
 
-總監另外要的 v2 資料保護 spec（唯讀、儲存失敗重試、409、拖檔進正文、AI 快照恢復）會補上上表中 editor-insert（Finder 拖入）、editor-tabs（重試儲存）、editor-preview（409）的一部分，交付時我會標出對應哪幾段。
+| v2 測試 | 對應的 v1 | 說明 |
+| --- | --- | --- |
+| 唯讀：外部掛載插入停用、原檔不見、放回原處、資料夾卸載 | editor-insert「外部掛載的作品」 | v1 只驗插入停用；兩種唯讀的橫幅、保留修改、放回後自動恢復，v1 和 v2 原本都沒有 e2e |
+| 儲存失敗：狀態列「儲存失敗 · 重試」，輸入不遺失 | editor-tabs「關閉未存的分頁…重試儲存」的一部分 | 用服務端讓儲存失敗（App 經主程序連服務，page.route 攔不到） |
+| 版本衝突：對照雙方、服務端不被覆蓋、保留雙方 | editor-preview「409」、save-chip「衝突時持續顯示」的一部分 | editor-v2-features 的 C3 只驗對話框出現；這支驗兩邊都沒丟 |
+| Finder 拖入正文 | editor-insert「Finder 拖入」 | 插入位置、複製進作品、原檔不動；拖曳時捲動那段沒有搬 |
+| AI 與 Agent 直接寫入：歷史標明是誰、從歷史恢復 | agent-proposals「直接修改…恢復上一版」的編輯頁部分 | editor-v2 驗了 AI 撤銷；這支驗從歷史恢復與 Agent 的標示 |
