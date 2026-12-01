@@ -286,6 +286,60 @@ describe('ExtractSession (QC-138)', () => {
     expect((await view()).title_source).toBe('work');
   });
 
+  it('keeps a field changed after the AI wrote it (QC-161 M4: variants/undo)', async () => {
+    const { s, work, fake, extract, run, view } = await start();
+    fake.script(
+      'openai',
+      json({ title: '京都紅葉提早了' }),
+      json({ summary: '今年京都的紅葉比往年早一週。' }),
+      json({ tags: ['京都', '紅葉'] }),
+    );
+    await extract.start('wechat_mp', null);
+    await run();
+    // The person rewrites 摘要 after the AI did.
+    await s.client.variants.patch(work.id, 'wechat_mp', {
+      base_revision: (await view()).revision,
+      summary: '我自己寫的摘要。',
+    });
+    expect(await extract.undoField('wechat_mp', 'summary', (await view()).revision)).toBe('kept');
+    expect((await view()).summary).toBe('我自己寫的摘要。');
+    // 全部撤銷 takes the others back and still keeps it.
+    expect(await extract.undoAll('wechat_mp', (await view()).revision)).toBe('done');
+    const after = await view();
+    expect(after.summary).toBe('我自己寫的摘要。');
+    expect(after.field_marks).toEqual({ summary: 'user' });
+    expect(after.title_source).toBe('work');
+  });
+
+  it('sends optimize, shorten and one-field AI as the service expects (QC-161 G4)', async () => {
+    const { s, work, fake, extract, run, view } = await start();
+    await s.client.variants.patch(work.id, 'wechat_mp', {
+      base_revision: 0,
+      title: '我的標題',
+      summary: '一段很長的摘要。'.repeat(20),
+    });
+    fake.script('openai', json({ title: '京都紅葉，比往年早一週' }));
+    await extract.start('wechat_mp', null, ['title'], { instruction: 'optimize' });
+    await run();
+    expect((await view()).title).toBe('京都紅葉，比往年早一週');
+    expect((await view()).field_marks.title).toBe('ai');
+    fake.script('openai', json({ summary: '京都紅葉提早一週。' }));
+    await extract.start('wechat_mp', null, ['summary'], { instruction: 'shorten' });
+    await run();
+    expect((await view()).summary).toBe('京都紅葉提早一週。');
+    fake.script('openai', json({ tags: ['京都'] }));
+    await s.client.variants.patch(work.id, 'wechat_mp', {
+      base_revision: (await view()).revision,
+      tags: ['我的'],
+    });
+    await extract.start('wechat_mp', null, ['tags'], { explicit: true });
+    await run();
+    expect((await view()).tags).toEqual(['京都']);
+    // Undone, the person's own title comes back.
+    expect(await extract.undoField('wechat_mp', 'title', (await view()).revision)).toBe('done');
+    expect((await view()).title).toBe('我的標題');
+  });
+
   it('says why nothing can be extracted without an AI service', async () => {
     const { s, work } = await start();
     await s.client.ai.deleteKey('openai');
