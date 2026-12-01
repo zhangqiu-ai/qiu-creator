@@ -25,6 +25,7 @@ import { settings } from './settings.js';
 import { settingsPages } from './settingsPages.js';
 import { shell } from './shell.js';
 import { tabs } from './tabs.js';
+import { ui } from './ui.js';
 import { videoWork } from './videoWork.js';
 import { wechatLayout } from './wechatLayout.js';
 import { workActions } from './workActions.js';
@@ -63,6 +64,7 @@ export const catalog = {
   wechatLayout,
   draft,
   publish,
+  ui,
 } as const;
 
 type Areas = typeof catalog;

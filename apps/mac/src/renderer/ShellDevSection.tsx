@@ -10,6 +10,8 @@ import { useState } from 'react';
 import { Icon, type IconName } from './Icon.js';
 import { t } from './i18n.js';
 import { switchShell, useShell } from './shell.js';
+import { UiButton } from './ui/Button.js';
+import { ComponentGalleryDialog } from './ui/Gallery.js';
 
 /**
  * 設定 › 關於, development runs only (QC-161 M2): which shell the windows
@@ -20,13 +22,15 @@ import { switchShell, useShell } from './shell.js';
 export function ShellDevSection() {
   const choice = useShell();
   const [saving, setSaving] = useState(false);
+  const [gallery, setGallery] = useState(false);
   if (!choice.switchable) return null;
   return (
     <>
-      <div className="set-row">
-        <div className="set-row__k">
-          <b>{t('settingsPages.shellTitle')}</b>
-          {/* The whole hint shows: it wraps instead of the row's one-line ellipsis. */}
+      {/* Narrow and in English the switch goes below its title rather than squeeze it. */}
+      <div className="set-row" style={{ flexWrap: 'wrap' }}>
+        <div className="set-row__k" style={{ flexBasis: 220 }}>
+          {/* Title and hint show whole: they wrap instead of the row's one line. */}
+          <b style={{ whiteSpace: 'normal' }}>{t('settingsPages.shellTitle')}</b>
           <span style={{ whiteSpace: 'normal' }}>{t('settingsPages.shellHint')}</span>
         </div>
         {/* Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124). */}
@@ -47,7 +51,30 @@ export function ShellDevSection() {
           <Radio value="v2">{t('settingsPages.shellV2')}</Radio>
         </RadioGroup>
       </div>
-      {choice.shell === 'v2' && <DesignSpecimen />}
+      {choice.shell === 'v2' && (
+        <>
+          <div className="set-row">
+            <div className="set-row__k">
+              <b>{t('ui.galleryTitle')}</b>
+            </div>
+            <UiButton
+              onClick={() => {
+                setGallery(true);
+              }}
+            >
+              {t('ui.galleryOpen')}
+            </UiButton>
+          </div>
+          {gallery && (
+            <ComponentGalleryDialog
+              onClose={() => {
+                setGallery(false);
+              }}
+            />
+          )}
+          <DesignSpecimen />
+        </>
+      )}
     </>
   );
 }

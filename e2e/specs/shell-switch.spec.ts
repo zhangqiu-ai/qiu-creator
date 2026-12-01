@@ -86,6 +86,9 @@ test('介面版本：開發版預設 v1，切到 v2 換新 token，切回 v1 原
     await expect(sample.locator('.v2-specimen__icons li')).toHaveCount(21);
     await sample.scrollIntoViewIfNeeded();
     await shot(sample, 'specimen-light');
+    // The whole colour table on its own, every row in view (QC-161 M2-2 evidence).
+    await colors.scrollIntoViewIfNeeded();
+    await shot(colors, 'specimen-colors-light');
     await sample.locator('.v2-specimen__icons').scrollIntoViewIfNeeded();
     await shot(sample.locator('.v2-specimen__icons'), 'specimen-icons');
     await shot(sample.locator('.v2-specimen__type'), 'specimen-type');
@@ -93,6 +96,8 @@ test('介面版本：開發版預設 v1，切到 v2 換新 token，切回 v1 原
     expect(await rootVar(page, '--ui-bg-app')).toBe('#1c1c20');
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(28, 28, 32)');
     await shot(sample, 'specimen-dark');
+    await colors.scrollIntoViewIfNeeded();
+    await shot(colors, 'specimen-colors-dark');
     await shot(page, 'settings-about-dark');
     await page.emulateMedia({ colorScheme: 'light' });
     await shot(page, 'settings-about-light');
