@@ -1,3 +1,11 @@
+## QC-166: publish-data.test.ts 偶發失敗
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, test
+
+完成摘要：根因在產品程式。`JobWatch.check()` 在查詢進行中又被呼叫時，直接回傳那次舊查詢，任務完成的通知因此被吃掉，畫面要等下一次輪詢（3 秒）才更新；所有 AI 功能都共用這段程式。改成查詢途中被呼叫的話，結束後再補查一次。修正前 5 次都失敗，修正後原測試連跑 30 次、8 行程並行 24 次都通過。新增 6 個固定順序的單元測試。單元 1810/0；e2e 一般 142/0/16、動效 143/0/15。
+
+**Completed:** 2026-12-01
+
 ## QC-163: 介面文案殘留「NOT_VERIFIED」字樣
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
