@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-01 · 開 QC-167
+
+- 選取工具列的 e2e 在 gate 動效模式失敗第二次（負載 6.6），開 P1，派 qc-bugfix。
+
 ## 2026-12-01 · QC-161 v2 spec 對照清單
 
 - 用 QC_SHELL=v2 跑全部 spec：186 個測試，64 通過、93 失敗、29 略過，分布在 50 支 spec（docs/qc161/v2-spec-parity.md）。總監決定：
