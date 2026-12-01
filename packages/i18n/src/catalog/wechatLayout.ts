@@ -60,8 +60,7 @@ export const wechatLayout = defineMessages({
     emptyPhone: '寫點內容，這裡會照主題排好',
     charCount: '{n} 字',
     longTitle: '超過公眾號正文上限 {limit} 字',
-    longNote:
-      '只提示不截斷：可以照樣複製，貼上時後台可能拒絕。上限數字待使用者親測（NOT_VERIFIED）。',
+    longNote: '只提示不截斷：可以照樣複製，貼上時後台可能拒絕。上限數字尚未實測。',
     onlyImagesTitle: '{count} 張圖片都要另外上傳',
     onlyImagesNote:
       '複製後貼上的是 {count} 個編號佔位。圖多時建議用「全部匯出…」再到後台批次上傳。',
@@ -133,8 +132,7 @@ export const wechatLayout = defineMessages({
     emptyPhone: '写点内容，这里会照主题排好',
     charCount: '{n} 字',
     longTitle: '超过公众号正文上限 {limit} 字',
-    longNote:
-      '只提示不截断：可以照样复制，粘贴时后台可能拒绝。上限数字待用户亲测（NOT_VERIFIED）。',
+    longNote: '只提示不截断：可以照样复制，粘贴时后台可能拒绝。上限数字尚未实测。',
     onlyImagesTitle: '{count} 张图片都要另外上传',
     onlyImagesNote:
       '复制后粘贴的是 {count} 个编号占位。图多时建议用「全部导出…」再到后台批量上传。',
@@ -212,7 +210,7 @@ export const wechatLayout = defineMessages({
     charCount: '{n} characters',
     longTitle: 'Over the {limit}-character body limit',
     longNote:
-      'Only a warning, nothing is cut: you can still copy, but the editor may refuse it. The limit is still to be checked (NOT_VERIFIED).',
+      'Only a warning, nothing is cut: you can still copy, but the editor may refuse it. The limit has not been tested yet.',
     onlyImagesTitle: {
       one: 'The picture needs uploading',
       other: 'All {count} pictures need uploading',

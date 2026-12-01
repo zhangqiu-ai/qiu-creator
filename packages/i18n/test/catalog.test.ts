@@ -71,6 +71,19 @@ describe('message catalogs (QC-042)', () => {
     }
   });
 
+  it('no value carries a development marker or an internal task id (QC-163)', () => {
+    const markers =
+      /NOT[ _-]?VERIFIED|\b(?:UNVERIFIED|UNTESTED|TODO|FIXME|TBD|XXX)\b|\b(?:QC|PT)-\d|作者說法|作者说法|親測|亲测/i;
+    for (const [name, area] of areas) {
+      for (const locale of LOCALES) {
+        for (const [key, m] of Object.entries(area[locale] ?? {})) {
+          for (const text of texts(m))
+            expect(text, `${name}.${key} · ${locale}`).not.toMatch(markers);
+        }
+      }
+    }
+  });
+
   it('the trash is called 回收站 / Trash everywhere, never 最近刪除 (QC-078)', () => {
     const old = /最近刪除|最近删除|Recently Deleted/i;
     for (const [name, area] of areas) {
