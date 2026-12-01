@@ -240,10 +240,15 @@
   width: 0;
   border-left: 0;
 }
+/* The drawer covers the work, not the status bar (V-08). */
+:root[data-shell='v2'] .tab-pane > .side--drawer {
+  grid-row: 2;
+}
 :root[data-shell='v2'] .side--drawer .side__panel {
   width: min(380px, calc(100vw - 120px));
   border-left: 1px solid var(--ui-border-subtle);
   background: var(--ui-bg-surface);
+  box-shadow: -8px 0 24px rgb(0 0 0 / 0.1);
 }
 :root[data-shell='v2'] .side__tabs {
   gap: 2px;

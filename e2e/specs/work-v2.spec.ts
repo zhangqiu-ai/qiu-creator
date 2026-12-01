@@ -138,6 +138,12 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     const drawer = pane(page).locator('section.side--drawer .side__panel');
     await expect(drawer).toBeVisible();
     expect(Math.round((await drawer.boundingBox())?.width ?? 0)).toBe(380);
+    // It covers the work, not the status bar.
+    const drawerBox = await drawer.boundingBox();
+    const statusBox = await status(page).boundingBox();
+    expect((drawerBox?.y ?? 0) + (drawerBox?.height ?? 0)).toBeLessThanOrEqual(
+      Math.ceil(statusBox?.y ?? 0),
+    );
     await shot(page, 'adapt-drawer');
     await inspector(page, '發布快覽').click();
     await expect(drawer).toBeHidden();
