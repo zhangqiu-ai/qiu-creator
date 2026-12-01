@@ -204,7 +204,11 @@ const DEFAULT_COST = { normal: 1, motion: 2 };
 function readCosts() {
   try {
     const saved = JSON.parse(readFileSync(timesFile, 'utf8'));
-    return { ...DEFAULT_COST, ...saved };
+    // Both measured in the same run, or the split would mix seconds with the default ratio.
+    const measured = Object.keys(DEFAULT_COST).every(
+      (m) => typeof saved[m] === 'number' && saved[m] > 0,
+    );
+    return measured ? saved : DEFAULT_COST;
   } catch {
     return DEFAULT_COST;
   }
@@ -313,10 +317,16 @@ const results = await Promise.all(
 );
 releaseLock();
 
-// Remember worker-seconds per mode for the next split (only from full runs).
-if (passthrough.length === 0) {
-  const next = { ...costs };
-  for (const r of results) if (r.code === 0) next[r.mode] = r.seconds * r.workers;
+// Remember worker-seconds per mode for the next split: only from full runs where
+// every mode passed (a failed lane's time says little, and the modes must be
+// measured together, never one in seconds beside the other's default ratio).
+if (
+  passthrough.length === 0 &&
+  results.length === Object.keys(DEFAULT_COST).length &&
+  results.every((r) => r.code === 0)
+) {
+  const next = {};
+  for (const r of results) next[r.mode] = r.seconds * r.workers;
   mkdirSync(tmp, { recursive: true });
   writeFileSync(timesFile, `${JSON.stringify(next)}\n`);
 }

@@ -14,7 +14,7 @@ import { createClient } from '../../packages/api-client/src/index.js';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161: the data protections v1 has, in shell v2 (AGENTS.md「原稿保護」,
@@ -24,10 +24,12 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  * save keeps the text and 重試 saves it; a 409 opens the conflict dialog and
  * neither side is lost; a file dragged in from Finder is copied in, the
  * original left alone; an AI or Agent write is named in 歷史 and the version
- * before it comes back from there.
+ * before it comes back from there. The read-only cases run in shell v1 too
+ * (v1 had no e2e for them). The v2 tests switch with switchToV2, which skips
+ * them on a packaged app (always v1).
  */
 
-test.skip(PACKAGED, V2_NOT_PACKAGED);
+type Shell = 'v1' | 'v2';
 
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
@@ -59,6 +61,34 @@ async function open(page: Page, title: string): Promise<void> {
   await expect(bar(page)).toContainText(title);
 }
 
+async function openV1(page: Page, title: string): Promise<void> {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+  await page
+    .getByRole('region', { name: '作品', exact: true })
+    .getByRole('button', { name: new RegExp(title) })
+    .click();
+}
+
+/** Where the window says how saving went: v2's status bar, v1's save chip. */
+const saveState = (page: Page, shell: Shell): Locator =>
+  shell === 'v2' ? status(page) : pane(page).locator('.save-status');
+
+/** Try the failed save again: v2's 重試 in the status bar, v1's failure chip. */
+async function retrySave(page: Page, shell: Shell): Promise<void> {
+  await (
+    shell === 'v2'
+      ? status(page).getByRole('button', { name: '重試', exact: true })
+      : saveState(page, shell).getByRole('button', { name: /儲存失敗/ })
+  ).click();
+}
+
+const insertButton = (page: Page, shell: Shell): Locator =>
+  (shell === 'v2' ? pane(page).getByRole('toolbar', { name: '格式' }) : pane(page)).getByRole(
+    'button',
+    { name: '插入', exact: true },
+  );
+
 /** Type at the end of the paragraph that holds `text`. */
 async function typeAfter(page: Page, text: string, typed: string): Promise<void> {
   await content(page).locator('p').filter({ hasText: text }).first().click();
@@ -82,78 +112,80 @@ const PASTE_PNG = `(() => {
   target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
 })()`;
 
-test('v2 唯讀：原檔不見、資料夾卸載，修改留在視窗、外部資料夾不被寫入（資料保護）', async ({
-  desktop,
-}) => {
-  const { page, backend } = desktop;
-  const c = backend.client;
-  const folder = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'qc161-ro-')));
-  const file = path.join(folder, '外部筆記.md');
-  const original = '# 外部筆記\n\n外部的第一段。\n';
-  try {
-    writeFileSync(file, original);
-    const mount = await c.mounts.create({ path: folder, name: '寫作' });
-    await expect.poll(async () => (await c.works.list({ limit: 20 })).items.length).toBe(1);
-    await toV2(page);
-    await open(page, '外部筆記');
-    await expect(content(page)).toContainText('外部的第一段');
-
-    await test.step('外部掛載：插入停用並說明，貼上的圖片不寫進外部資料夾', async () => {
-      await content(page).locator('p').first().click();
-      const insert = pane(page)
-        .getByRole('toolbar', { name: '格式' })
-        .getByRole('button', { name: '插入', exact: true });
-      await expect(insert).toBeDisabled();
-      await expect(insert).toHaveAttribute('title', '外部掛載的作品請把圖片放進作品所在的資料夾');
-      // A pasted image is refused too; the next steps look in the folder again.
-      await page.evaluate(PASTE_PNG);
-    });
-
-    await test.step('原檔不見：唯讀，說明放回原處，這個視窗的修改保留', async () => {
-      // An edit that is not saved yet (saves fail for now), then the file goes.
-      const service = backend.works;
-      const patch = service.patch.bind(service);
-      service.patch = () => {
-        throw new Error('disk full');
-      };
-      await typeAfter(page, '外部的第一段', '原檔不見後打的字');
-      await expect(status(page)).toContainText('儲存失敗');
-      service.patch = patch;
-      rmSync(file);
-      await status(page).getByRole('button', { name: '重試', exact: true }).click();
-      await expect(pane(page).getByText('找不到原檔，唯讀')).toBeVisible();
-      await expect(
-        pane(page).getByText('放回原處後自動恢復；這個視窗的修改會保留，恢復後再儲存'),
-      ).toBeVisible();
-      await expect(status(page)).toContainText('唯讀');
-      await expect(content(page)).toContainText('原檔不見後打的字');
-      // Nothing was put back into the folder behind the user's back.
-      expect(readdirSync(folder)).toEqual([]);
-    });
-
-    await test.step('放回原處：恢復可編輯，留著的修改存回原檔', async () => {
+for (const shell of ['v1', 'v2'] as const) {
+  test(`唯讀：原檔不見、資料夾卸載，修改留在視窗、外部資料夾不被寫入（資料保護，${shell}）`, async ({
+    desktop,
+  }) => {
+    const { page, backend } = desktop;
+    const c = backend.client;
+    const folder = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'qc161-ro-')));
+    const file = path.join(folder, '外部筆記.md');
+    const original = '# 外部筆記\n\n外部的第一段。\n';
+    try {
       writeFileSync(file, original);
-      await expect(pane(page).getByText('找不到原檔，唯讀')).toHaveCount(0, { timeout: 15_000 });
-      await expect(content(page)).toContainText('原檔不見後打的字');
-      await expect.poll(() => readFileSync(file, 'utf8')).toContain('原檔不見後打的字');
-    });
+      const mount = await c.mounts.create({ path: folder, name: '寫作' });
+      await expect.poll(async () => (await c.works.list({ limit: 20 })).items.length).toBe(1);
+      if (shell === 'v2') {
+        await toV2(page);
+        await open(page, '外部筆記');
+      } else await openV1(page, '外部筆記');
+      await expect(content(page)).toContainText('外部的第一段');
 
-    await test.step('資料夾卸載：唯讀，說明重新掛載，外部檔案原樣不動', async () => {
-      const before = readFileSync(file, 'utf8');
-      await c.mounts.remove(mount.id);
-      // The window hears of it at once and stops taking input; what it had stays.
-      await expect(pane(page).getByText('資料夾已卸載，唯讀')).toBeVisible();
-      await expect(pane(page).getByText(/在設定重新掛載這個資料夾後恢復/)).toBeVisible();
-      await expect(status(page)).toContainText('唯讀');
-      await expect(content(page)).toHaveAttribute('contenteditable', 'false');
-      await expect(content(page)).toContainText('原檔不見後打的字');
-      expect(readdirSync(folder)).toEqual(['外部筆記.md']);
-      expect(readFileSync(file, 'utf8')).toBe(before);
-    });
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
-});
+      await test.step('外部掛載：插入停用並說明，貼上的圖片不寫進外部資料夾', async () => {
+        await content(page).locator('p').first().click();
+        const insert = insertButton(page, shell);
+        await expect(insert).toBeDisabled();
+        await expect(insert).toHaveAttribute('title', '外部掛載的作品請把圖片放進作品所在的資料夾');
+        // A pasted image is refused too; the next steps look in the folder again.
+        await page.evaluate(PASTE_PNG);
+      });
+
+      await test.step('原檔不見：唯讀，說明放回原處，這個視窗的修改保留', async () => {
+        // An edit that is not saved yet (saves fail for now), then the file goes.
+        const service = backend.works;
+        const patch = service.patch.bind(service);
+        service.patch = () => {
+          throw new Error('disk full');
+        };
+        await typeAfter(page, '外部的第一段', '原檔不見後打的字');
+        await expect(saveState(page, shell)).toContainText('儲存失敗');
+        service.patch = patch;
+        rmSync(file);
+        await retrySave(page, shell);
+        await expect(pane(page).getByText('找不到原檔，唯讀')).toBeVisible();
+        await expect(
+          pane(page).getByText('放回原處後自動恢復；這個視窗的修改會保留，恢復後再儲存'),
+        ).toBeVisible();
+        await expect(saveState(page, shell)).toContainText('唯讀');
+        await expect(content(page)).toContainText('原檔不見後打的字');
+        // Nothing was put back into the folder behind the user's back.
+        expect(readdirSync(folder)).toEqual([]);
+      });
+
+      await test.step('放回原處：恢復可編輯，留著的修改存回原檔', async () => {
+        writeFileSync(file, original);
+        await expect(pane(page).getByText('找不到原檔，唯讀')).toHaveCount(0);
+        await expect(content(page)).toContainText('原檔不見後打的字');
+        await expect.poll(() => readFileSync(file, 'utf8')).toContain('原檔不見後打的字');
+      });
+
+      await test.step('資料夾卸載：唯讀，說明重新掛載，外部檔案原樣不動', async () => {
+        const before = readFileSync(file, 'utf8');
+        await c.mounts.remove(mount.id);
+        // The window hears of it at once and stops taking input; what it had stays.
+        await expect(pane(page).getByText('資料夾已卸載，唯讀')).toBeVisible();
+        await expect(pane(page).getByText(/在設定重新掛載這個資料夾後恢復/)).toBeVisible();
+        await expect(saveState(page, shell)).toContainText('唯讀');
+        await expect(content(page)).toHaveAttribute('contenteditable', 'false');
+        await expect(content(page)).toContainText('原檔不見後打的字');
+        expect(readdirSync(folder)).toEqual(['外部筆記.md']);
+        expect(readFileSync(file, 'utf8')).toBe(before);
+      });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+}
 
 test('v2 儲存失敗：狀態列說儲存失敗，輸入不遺失，按重試存進去（資料保護）', async ({ desktop }) => {
   const { page, backend } = desktop;

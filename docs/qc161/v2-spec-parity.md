@@ -102,7 +102,7 @@ agent-attached-media、agent-live、ai-workbench、asset-lightbox、asset-search
 3. **gate 加一條 v2 lane**（建議 M6 做）：`e2e/run.mjs` 現在有一般與動效兩條，可以再加 `QC_SHELL=v2` 一般模式一條。全部改寫完之前，用一份「已知在 v2 失敗」的清單略過，清單只能變短。這樣上面 25 支已經通過的不會再壞。
 4. 上表粗體的部分，是 v1 有、v2 目前**完全沒有** e2e 的行為，改寫時優先。
 
-## 資料保護 e2e（e2e/specs/data-protection-v2.spec.ts）補上的部分
+## 資料保護 e2e（e2e/specs/data-protection.spec.ts）補上的部分
 
 | v2 測試 | 對應的 v1 | 說明 |
 | --- | --- | --- |
