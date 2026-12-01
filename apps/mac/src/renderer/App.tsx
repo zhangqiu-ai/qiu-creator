@@ -1,5 +1,5 @@
 import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
-import type { HealthResponse, WorkDetail } from '@qiu-creator/contracts';
+import type { HealthResponse, WorkDetail, WorkType } from '@qiu-creator/contracts';
 import {
   useCallback,
   useEffect,
@@ -17,7 +17,7 @@ import { EditorTabs } from './EditorTabs.js';
 import { useChangeEvents, useEventStatus, useRefreshOn, useUploads } from './events.js';
 import { useImportJobs } from './import-jobs.js';
 import { focusHeading } from './page-focus.js';
-import { runningTasks } from './tasks.js';
+import { failedTasks, runningTasks } from './tasks.js';
 import { Icon } from './Icon.js';
 import { ImportsPage } from './ImportsPage.js';
 import { LibraryPage } from './LibraryPage.js';
@@ -33,6 +33,8 @@ import { AiLibrary, AiLibraryContext } from './ai-library.js';
 import { AiWorkbenchPage } from './AiWorkbenchPage.js';
 import { SettingsPage } from './SettingsPage.js';
 import { Sidebar, useSidebarState, type NavPage } from './Sidebar.js';
+import { FrameV2, NewWorkMenu, SidebarV2, TopBarV2 } from './ShellV2.js';
+import { isV2 } from './shell.js';
 import { SidebarProjects, SidebarTrash, type LibraryScope } from './SidebarProjects.js';
 import { ProjectsStore } from './projects-store.js';
 import { ProjectsContext } from './ProjectTags.js';
@@ -44,7 +46,7 @@ import { t, useLocale } from './i18n.js';
 import { TabsModel } from './tabs.js';
 import type { EditorHandles } from './work-actions.js';
 import { ImageCopyLayer } from './ImageCopyLayer.js';
-import { ToastHost } from './toasts.js';
+import { ToastHost, toastQueue } from './toasts.js';
 import { TipHost } from './Tip.js';
 import { DraftStoreProvider } from './draft/context.js';
 import { useSettingsRequests, type SettingsSection } from './navigation.js';
@@ -306,6 +308,7 @@ export function App() {
   const importJobs = useImportJobs(client, dataEpoch);
   const uploads = useUploads();
   const activeTasks = runningTasks(importJobs.jobs, uploads) ?? 0;
+  const failedImports = failedTasks(importJobs.jobs, uploads) ?? 0;
   const events = useEventStatus();
   const { health, checkHealth } = useServiceHealth(client);
   // Live updates dropped: find out right away whether the service itself is gone.
@@ -377,7 +380,9 @@ export function App() {
   );
 
   // ---- 前進／後退 (QC-141, PT-20261129-004) ----
-  const sidebar = useSidebarState();
+  // QC-161 M2: the shell is read once before the first render and only changes by reloading.
+  const v2 = isV2();
+  const sidebar = useSidebarState(v2);
   useFullscreenFlag();
   const [history] = useState(() => new NavHistory<Place>(placeKey));
   const hist = useSyncExternalStore(history.subscribe, history.getSnapshot);
@@ -670,6 +675,379 @@ export function App() {
     setRoute({ page: 'library' });
   };
 
+  // ---- v2 frame (QC-161 M2-3): top bar, sidebar, ⌘K and ⌘N ----
+  const [tabsHost, setTabsHost] = useState<HTMLDivElement | null>(null);
+  const [newOpen, setNewOpen] = useState(false);
+  const createWork = (kind: WorkType) => {
+    if (client === null) return;
+    const projectId = route.page === 'library' && scope.kind === 'project' ? scope.id : null;
+    const inProject = projectId === null ? {} : { project_ids: [projectId] };
+    client.works
+      .create(
+        kind === 'article'
+          ? { title: t('library.untitledWork'), markdown: '', source: 'mac-app', ...inProject }
+          : { title: t('library.untitledWork'), type: kind, source: 'mac-app', ...inProject },
+      )
+      .then(openTab)
+      .catch(() => {
+        const id = `new-work-failed-${String(Date.now())}`;
+        toastQueue.set(id, {
+          message: t('library.actionFailed'),
+          tone: 'bad',
+          onClose: () => {
+            toastQueue.remove(id);
+          },
+        });
+      });
+  };
+  /** ⌘K: 全部作品 with its search field focused, wherever the window is. */
+  const searchWorks = () => {
+    openScope({ kind: 'all' });
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const field = document.querySelector<HTMLInputElement>(
+          '.shell__main > .page .page__tools .search input',
+        );
+        field?.focus();
+        field?.select();
+      });
+    });
+  };
+  const searchRef = useRef(searchWorks);
+  searchRef.current = searchWorks;
+  useEffect(() => {
+    if (!v2) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || e.isComposing) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'k' && key !== 'n') return;
+      // A dialog or menu keeps its own keys.
+      if (document.querySelector('[aria-modal="true"]') !== null) return;
+      e.preventDefault();
+      // Capture, so the editor's own ⌘K (insert link) does not take it first.
+      e.stopPropagation();
+      if (key === 'k') searchRef.current();
+      else setNewOpen(true);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [v2]);
+  const topSave =
+    route.page === 'editor' && activeTab !== null
+      ? activeTab.conflict
+        ? 'conflict'
+        : activeTab.unsaved
+          ? 'unsaved'
+          : 'saved'
+      : null;
+
+  const main = (
+    <ShellMain>
+      {'state' in connection ? (
+        <main className="page page--center" aria-busy="true" />
+      ) : !connection.ok ? (
+        <main className="page page--center">
+          <ServiceProblem
+            reason={connection.reason}
+            address={connection.baseUrl.replace(/^https?:\/\//, '')}
+            onRetry={tryConnect}
+          />
+        </main>
+      ) : route.page === 'library' ? (
+        <LibraryPage
+          key={`library:${String(dataEpoch)}`}
+          client={connection.client}
+          scope={scope}
+          projects={projects}
+          projectsState={projectsState}
+          onScope={openScope}
+          onOpenProposals={() => {
+            setRoute({ page: 'proposals' });
+          }}
+          onOpenImports={() => {
+            setRoute({ page: 'imports' });
+          }}
+          onOpenProjectAssets={(id) => {
+            setRoute({ page: 'assets', focusAssetId: null, projectId: id });
+          }}
+          userHome={userHome}
+          onOpen={openWork}
+          onCreated={openTab}
+          handles={editorHandles}
+          onOpenInBackground={(work) => {
+            tabs.openInBackground({
+              id: work.id,
+              kind: work.type,
+              title: work.title,
+            });
+          }}
+          onRenamed={(id, title) => {
+            if (tabs.find(id) !== null) tabs.update(id, { title });
+          }}
+          onTrashed={(ids) => {
+            // Saved before deleting, so nothing unsaved is lost; 復原 does not reopen them.
+            for (const id of ids) if (tabs.find(id) !== null) tabs.close(id);
+          }}
+        />
+      ) : route.page === 'editor' ? null : route.page === 'gone' ? (
+        <GonePage
+          key={route.work.id}
+          client={connection.client}
+          work={route.work}
+          direction={route.direction}
+          onRestored={(work) => {
+            if (tabs.find(work.id) === null) preloaded.set(work.id, work);
+            openTab(work);
+          }}
+          onContinue={() => {
+            step(route.direction);
+          }}
+        />
+      ) : route.page === 'assets' ? (
+        <AssetsPage
+          key={`${route.focusAssetId ?? 'assets'}:${String(route.startAt ?? '')}:${route.projectId ?? ''}:${route.similarId ?? ''}:${String(dataEpoch)}`}
+          client={connection.client}
+          project={
+            route.projectId === undefined
+              ? null
+              : (projectsState.projects?.find((p) => p.id === route.projectId) ?? null)
+          }
+          onClearProject={() => {
+            setRoute({ page: 'assets', focusAssetId: null });
+          }}
+          onBackToProject={(id) => {
+            openScope({ kind: 'project', id });
+          }}
+          home={home}
+          userHome={userHome}
+          focusAssetId={route.focusAssetId}
+          startAt={route.startAt ?? null}
+          onOpenWork={openWork}
+          onOpenImports={() => {
+            go('imports');
+          }}
+          onOpenSettings={() => {
+            go('settings');
+          }}
+          onViewerChange={setAssetView}
+          viewRequest={viewRequest}
+          onSimilarChange={setSimilarView}
+          similarRequest={similarRequest}
+          initialSimilarId={route.similarId}
+        />
+      ) : route.page === 'proposals' ? (
+        <ProposalsPage
+          key={`proposals:${String(dataEpoch)}`}
+          client={connection.client}
+          onOpenWork={(id) => {
+            setSideAsk((a) => ({ tab: 'proposals', n: (a?.n ?? 0) + 1 }));
+            openWork(id);
+          }}
+        />
+      ) : route.page === 'prompts' ? (
+        <PromptsPage
+          key={`prompts:${String(dataEpoch)}`}
+          client={connection.client}
+          onOpenAiServices={() => {
+            setRoute({ page: 'settings', section: 'ai' });
+          }}
+        />
+      ) : route.page === 'ai' ? (
+        <AiWorkbenchPage
+          key={`ai:${String(dataEpoch)}`}
+          client={connection.client}
+          onOpenSettings={() => {
+            setRoute({ page: 'settings', section: 'ai' });
+          }}
+          onOpenAssets={() => {
+            go('assets');
+          }}
+          onOpenPrompts={() => {
+            setRoute({ page: 'prompts' });
+          }}
+          onOpenAsset={(id, at) => {
+            setRoute({ page: 'assets', focusAssetId: id, startAt: at });
+          }}
+        />
+      ) : route.page === 'imports' ? (
+        <ImportsPage
+          key={`imports:${String(dataEpoch)}`}
+          client={connection.client}
+          imports={importJobs}
+          onOpenAsset={(id) => {
+            setRoute({ page: 'assets', focusAssetId: id });
+          }}
+          onOpenAgentSettings={() => {
+            setRoute({ page: 'settings', section: 'agents' });
+          }}
+        />
+      ) : (
+        <SettingsPage
+          key={route.section ?? 'settings'}
+          client={connection.client}
+          home={home}
+          userHome={userHome}
+          baseUrl={connection.baseUrl}
+          focusSection={route.section}
+          backups={backups.session}
+          dataEpoch={dataEpoch}
+          health={health}
+          eventStatus={events}
+          service={service}
+          checkHealth={checkHealth}
+        />
+      )}
+      {client !== null && (
+        <EditorTabs
+          stripHost={v2 ? tabsHost : undefined}
+          model={tabs}
+          handles={editorHandles}
+          client={client}
+          userHome={userHome}
+          visible={route.page === 'editor'}
+          preloaded={preloaded}
+          focusToken={focusToken}
+          onFocusEditor={focusEditor}
+          onOpenSettings={() => {
+            setRoute({ page: 'settings', section: 'ai' });
+          }}
+          onOpenPrompts={() => {
+            setRoute({ page: 'prompts' });
+          }}
+          onOpenAgentActivity={() => {
+            setRoute({ page: 'settings', section: 'agents' });
+          }}
+          sideAsk={sideAsk}
+        />
+      )}
+    </ShellMain>
+  );
+  const sidebarV1 = (
+    <Sidebar
+      state={sidebar}
+      current={current}
+      onNavigate={(page) => {
+        go(page);
+        focusPageTitle();
+      }}
+      importsCount={activeTasks}
+      service={service}
+      address={address}
+      onRecheck={() => {
+        if (client === null) tryConnect();
+        else checkHealth();
+      }}
+      projects={
+        projects === null || client === null
+          ? undefined
+          : (rail) => (
+              <SidebarProjects
+                store={projects}
+                s={projectsState}
+                rail={rail}
+                scope={scope}
+                active={current === 'library' && route.page === 'library'}
+                onOpen={(next) => {
+                  openScope(next);
+                  focusPageTitle();
+                }}
+                onOpenAgentActivity={() => {
+                  setRoute({ page: 'settings', section: 'agents' });
+                }}
+                proposals={{
+                  count: proposalState,
+                  current: route.page === 'proposals',
+                  onOpen: () => {
+                    setRoute({ page: 'proposals' });
+                    focusPageTitle();
+                  },
+                }}
+              />
+            )
+      }
+      foot={
+        projects === null || client === null
+          ? undefined
+          : (rail) => (
+              <SidebarTrash
+                rail={rail}
+                count={projectsState.trashCount}
+                current={route.page === 'library' && scope.kind === 'trash'}
+                onOpen={() => {
+                  openScope({ kind: 'trash' });
+                  focusPageTitle();
+                }}
+              />
+            )
+      }
+    />
+  );
+  const sidebarV2 = (
+    <SidebarV2
+      state={sidebar}
+      current={current}
+      onNavigate={(page) => {
+        go(page);
+        focusPageTitle();
+      }}
+      failedImports={failedImports}
+      trashCount={projectsState.trashCount}
+      service={service}
+      address={address}
+      onRecheck={() => {
+        if (client === null) tryConnect();
+        else checkHealth();
+      }}
+      onOpenTrash={() => {
+        openScope({ kind: 'trash' });
+        focusPageTitle();
+      }}
+      onOpenAppearance={() => {
+        setRoute({ page: 'settings', section: 'appearance' });
+      }}
+      onSearch={searchWorks}
+      newWork={(rail) => (
+        <NewWorkMenu
+          kind={rail ? 'rail' : 'row'}
+          open={newOpen}
+          onOpenChange={setNewOpen}
+          onCreate={createWork}
+        />
+      )}
+      projects={
+        projects === null || client === null
+          ? undefined
+          : (rail) => (
+              <SidebarProjects
+                store={projects}
+                s={projectsState}
+                rail={rail}
+                heading
+                scope={scope}
+                active={current === 'library' && route.page === 'library'}
+                onOpen={(next) => {
+                  openScope(next);
+                  focusPageTitle();
+                }}
+                onOpenAgentActivity={() => {
+                  setRoute({ page: 'settings', section: 'agents' });
+                }}
+                proposals={{
+                  count: proposalState,
+                  current: route.page === 'proposals',
+                  onOpen: () => {
+                    setRoute({ page: 'proposals' });
+                    focusPageTitle();
+                  },
+                }}
+              />
+            )
+      }
+    />
+  );
+
   return (
     <AppMotion>
       <DraftStoreProvider client={client}>
@@ -700,241 +1078,24 @@ export function App() {
                         travelRef.current(index, index < hist.index ? 'back' : 'forward');
                       }}
                     />
-                    <Sidebar
-                      state={sidebar}
-                      current={current}
-                      onNavigate={(page) => {
-                        go(page);
-                        focusPageTitle();
-                      }}
-                      importsCount={activeTasks}
-                      service={service}
-                      address={address}
-                      onRecheck={() => {
-                        if (client === null) tryConnect();
-                        else checkHealth();
-                      }}
-                      projects={
-                        projects === null || client === null
-                          ? undefined
-                          : (rail) => (
-                              <SidebarProjects
-                                store={projects}
-                                s={projectsState}
-                                rail={rail}
-                                scope={scope}
-                                active={current === 'library' && route.page === 'library'}
-                                onOpen={(next) => {
-                                  openScope(next);
-                                  focusPageTitle();
-                                }}
-                                onOpenAgentActivity={() => {
-                                  setRoute({ page: 'settings', section: 'agents' });
-                                }}
-                                proposals={{
-                                  count: proposalState,
-                                  current: route.page === 'proposals',
-                                  onOpen: () => {
-                                    setRoute({ page: 'proposals' });
-                                    focusPageTitle();
-                                  },
-                                }}
-                              />
-                            )
-                      }
-                      foot={
-                        projects === null || client === null
-                          ? undefined
-                          : (rail) => (
-                              <SidebarTrash
-                                rail={rail}
-                                count={projectsState.trashCount}
-                                current={route.page === 'library' && scope.kind === 'trash'}
-                                onOpen={() => {
-                                  openScope({ kind: 'trash' });
-                                  focusPageTitle();
-                                }}
-                              />
-                            )
-                      }
-                    />
-
-                    <ShellMain>
-                      {'state' in connection ? (
-                        <main className="page page--center" aria-busy="true" />
-                      ) : !connection.ok ? (
-                        <main className="page page--center">
-                          <ServiceProblem
-                            reason={connection.reason}
-                            address={connection.baseUrl.replace(/^https?:\/\//, '')}
-                            onRetry={tryConnect}
-                          />
-                        </main>
-                      ) : route.page === 'library' ? (
-                        <LibraryPage
-                          key={`library:${String(dataEpoch)}`}
-                          client={connection.client}
-                          scope={scope}
-                          projects={projects}
-                          projectsState={projectsState}
-                          onScope={openScope}
-                          onOpenProposals={() => {
-                            setRoute({ page: 'proposals' });
-                          }}
-                          onOpenImports={() => {
-                            setRoute({ page: 'imports' });
-                          }}
-                          onOpenProjectAssets={(id) => {
-                            setRoute({ page: 'assets', focusAssetId: null, projectId: id });
-                          }}
-                          userHome={userHome}
-                          onOpen={openWork}
-                          onCreated={openTab}
-                          handles={editorHandles}
-                          onOpenInBackground={(work) => {
-                            tabs.openInBackground({
-                              id: work.id,
-                              kind: work.type,
-                              title: work.title,
-                            });
-                          }}
-                          onRenamed={(id, title) => {
-                            if (tabs.find(id) !== null) tabs.update(id, { title });
-                          }}
-                          onTrashed={(ids) => {
-                            // Saved before deleting, so nothing unsaved is lost; 復原 does not reopen them.
-                            for (const id of ids) if (tabs.find(id) !== null) tabs.close(id);
-                          }}
+                    {v2 ? (
+                      <>
+                        <TopBarV2
+                          tabsHost={setTabsHost}
+                          save={topSave}
+                          editor={route.page === 'editor'}
+                          newWork={<NewWorkMenu kind="top" onCreate={createWork} />}
                         />
-                      ) : route.page === 'editor' ? null : route.page === 'gone' ? (
-                        <GonePage
-                          key={route.work.id}
-                          client={connection.client}
-                          work={route.work}
-                          direction={route.direction}
-                          onRestored={(work) => {
-                            if (tabs.find(work.id) === null) preloaded.set(work.id, work);
-                            openTab(work);
-                          }}
-                          onContinue={() => {
-                            step(route.direction);
-                          }}
-                        />
-                      ) : route.page === 'assets' ? (
-                        <AssetsPage
-                          key={`${route.focusAssetId ?? 'assets'}:${String(route.startAt ?? '')}:${route.projectId ?? ''}:${route.similarId ?? ''}:${String(dataEpoch)}`}
-                          client={connection.client}
-                          project={
-                            route.projectId === undefined
-                              ? null
-                              : (projectsState.projects?.find((p) => p.id === route.projectId) ??
-                                null)
-                          }
-                          onClearProject={() => {
-                            setRoute({ page: 'assets', focusAssetId: null });
-                          }}
-                          onBackToProject={(id) => {
-                            openScope({ kind: 'project', id });
-                          }}
-                          home={home}
-                          userHome={userHome}
-                          focusAssetId={route.focusAssetId}
-                          startAt={route.startAt ?? null}
-                          onOpenWork={openWork}
-                          onOpenImports={() => {
-                            go('imports');
-                          }}
-                          onOpenSettings={() => {
-                            go('settings');
-                          }}
-                          onViewerChange={setAssetView}
-                          viewRequest={viewRequest}
-                          onSimilarChange={setSimilarView}
-                          similarRequest={similarRequest}
-                          initialSimilarId={route.similarId}
-                        />
-                      ) : route.page === 'proposals' ? (
-                        <ProposalsPage
-                          key={`proposals:${String(dataEpoch)}`}
-                          client={connection.client}
-                          onOpenWork={(id) => {
-                            setSideAsk((a) => ({ tab: 'proposals', n: (a?.n ?? 0) + 1 }));
-                            openWork(id);
-                          }}
-                        />
-                      ) : route.page === 'prompts' ? (
-                        <PromptsPage
-                          key={`prompts:${String(dataEpoch)}`}
-                          client={connection.client}
-                          onOpenAiServices={() => {
-                            setRoute({ page: 'settings', section: 'ai' });
-                          }}
-                        />
-                      ) : route.page === 'ai' ? (
-                        <AiWorkbenchPage
-                          key={`ai:${String(dataEpoch)}`}
-                          client={connection.client}
-                          onOpenSettings={() => {
-                            setRoute({ page: 'settings', section: 'ai' });
-                          }}
-                          onOpenAssets={() => {
-                            go('assets');
-                          }}
-                          onOpenAsset={(id, at) => {
-                            setRoute({ page: 'assets', focusAssetId: id, startAt: at });
-                          }}
-                        />
-                      ) : route.page === 'imports' ? (
-                        <ImportsPage
-                          key={`imports:${String(dataEpoch)}`}
-                          client={connection.client}
-                          imports={importJobs}
-                          onOpenAsset={(id) => {
-                            setRoute({ page: 'assets', focusAssetId: id });
-                          }}
-                          onOpenAgentSettings={() => {
-                            setRoute({ page: 'settings', section: 'agents' });
-                          }}
-                        />
-                      ) : (
-                        <SettingsPage
-                          key={route.section ?? 'settings'}
-                          client={connection.client}
-                          home={home}
-                          userHome={userHome}
-                          baseUrl={connection.baseUrl}
-                          focusSection={route.section}
-                          backups={backups.session}
-                          dataEpoch={dataEpoch}
-                          health={health}
-                          eventStatus={events}
-                          service={service}
-                          checkHealth={checkHealth}
-                        />
-                      )}
-                      {client !== null && (
-                        <EditorTabs
-                          model={tabs}
-                          handles={editorHandles}
-                          client={client}
-                          userHome={userHome}
-                          visible={route.page === 'editor'}
-                          preloaded={preloaded}
-                          focusToken={focusToken}
-                          onFocusEditor={focusEditor}
-                          onOpenSettings={() => {
-                            setRoute({ page: 'settings', section: 'ai' });
-                          }}
-                          onOpenPrompts={() => {
-                            setRoute({ page: 'prompts' });
-                          }}
-                          onOpenAgentActivity={() => {
-                            setRoute({ page: 'settings', section: 'agents' });
-                          }}
-                          sideAsk={sideAsk}
-                        />
-                      )}
-                    </ShellMain>
+                        <FrameV2 state={sidebar} sidebar={sidebarV2}>
+                          {main}
+                        </FrameV2>
+                      </>
+                    ) : (
+                      <>
+                        {sidebarV1}
+                        {main}
+                      </>
+                    )}
                     <ToastHost />
                     <ImageCopyLayer />
                     <TipHost />

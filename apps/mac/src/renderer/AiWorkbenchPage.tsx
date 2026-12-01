@@ -37,6 +37,7 @@ import { formatBytes, formatNumber, formatWhen, t } from './i18n.js';
 import { budgetWarningText, noticeText } from './server-text.js';
 import { TechnicalDetails } from './TechnicalDetails.js';
 import { Icon } from './Icon.js';
+import { isV2 } from './shell.js';
 
 function useStore<S>(store: { subscribe: (l: (s: S) => void) => () => void; snapshot: S }): S {
   return useSyncExternalStore(
@@ -51,6 +52,8 @@ export interface AiWorkbenchPageProps {
   client: CreatorHubClient;
   onOpenSettings: () => void;
   onOpenAssets: () => void;
+  /** v2 (QC-161 M2-3): the Prompt library is entered from here, not the sidebar. */
+  onOpenPrompts?: () => void;
   /** Open the asset viewer and play from `at` seconds. */
   onOpenAsset: (assetId: string, at: number) => void;
 }
@@ -83,6 +86,7 @@ function Workbench({
   client,
   onOpenSettings,
   onOpenAssets,
+  onOpenPrompts,
   onOpenAsset,
   video,
 }: AiWorkbenchPageProps & { video: VideoSession }) {
@@ -119,6 +123,12 @@ function Workbench({
     <main className="page page--aiw" aria-label={t('ai.page')}>
       <header className="page__header">
         <h1 className="page__title">{t('ai.page')}</h1>
+        {isV2() && onOpenPrompts !== undefined && (
+          <button type="button" className="btn btn--ghost btn--small" onClick={onOpenPrompts}>
+            <Icon name="prompt" size={14} />
+            {t('shellV2.openPrompts')}
+          </button>
+        )}
       </header>
       {/* QC-056: two columns that scroll on their own; the left one holds setup, 最近任務 and 用量. */}
       <div className="aiw">

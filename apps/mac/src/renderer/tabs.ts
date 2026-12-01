@@ -369,3 +369,21 @@ export class TabsModel {
     if (active !== null) this.activate(active);
   }
 }
+
+/**
+ * v2's top bar (QC-161 M2-3, board 04 ①): the tabs that fit, in order. When
+ * the active tab would be past the edge, it takes the last place, so it is
+ * always in sight; the rest are in the all-tabs list.
+ */
+export function tabsInView<T extends { id: string }>(
+  tabs: readonly T[],
+  activeId: string | null,
+  capacity: number,
+): readonly T[] {
+  const room = Math.max(1, Math.floor(capacity));
+  if (tabs.length <= room) return tabs;
+  const first = tabs.slice(0, room);
+  if (activeId === null || first.some((tab) => tab.id === activeId)) return first;
+  const active = tabs.find((tab) => tab.id === activeId);
+  return active === undefined ? first : [...first.slice(0, room - 1), active];
+}

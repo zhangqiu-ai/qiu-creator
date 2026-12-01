@@ -334,7 +334,8 @@ function ComponentGallery() {
             <UiCard
               key={title}
               title={title}
-              meta={t('ui.sampleMeta')}
+              project={t('ui.sampleProject')}
+              detail={t('ui.sampleDetail')}
               onOpen={() => {
                 setLast(title);
               }}
@@ -343,13 +344,22 @@ function ComponentGallery() {
         </div>
         <ul className="ui-gallery__rows" aria-label={t('ui.sampleList')}>
           {[
-            { title: t('ui.sampleTitleLong'), meta: t('ui.sampleMeta') },
-            { title: t('ui.sampleTitleShort'), meta: t('ui.sampleMetaShort') },
-          ].map(({ title, meta }) => (
+            {
+              title: t('ui.sampleTitleLong'),
+              project: t('ui.sampleProject'),
+              detail: t('ui.sampleDetail'),
+            },
+            {
+              title: t('ui.sampleTitleShort'),
+              project: t('ui.sampleProjectShort'),
+              detail: t('ui.sampleDetail'),
+            },
+          ].map(({ title, project, detail }) => (
             <li key={title}>
               <UiListRow
                 title={title}
-                meta={meta}
+                project={project}
+                detail={detail}
                 onOpen={() => {
                   setLast(title);
                 }}

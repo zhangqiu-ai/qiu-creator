@@ -72,6 +72,7 @@ export function SidebarProjects({
   onOpen,
   proposals,
   onOpenAgentActivity,
+  heading = false,
 }: {
   store: ProjectsStore;
   s: ProjectsState;
@@ -84,6 +85,8 @@ export function SidebarProjects({
   proposals?: { count: number; current: boolean; onOpen: () => void };
   /** QC-097: 「Agent 活動記錄」 in the 「● N」 popover. */
   onOpenAgentActivity?: () => void;
+  /** v2 (QC-161 M2-3, board 03) titles the works' group 「作品」; v1 has no heading. */
+  heading?: boolean;
 }) {
   // QC-097: how many agents are working in all works and in each project.
   const agentsLive = useLive();
@@ -307,6 +310,11 @@ export function SidebarProjects({
   return (
     <>
       <div className="sb__grp sb-scopes" role="group" aria-label={t('shell.groupWorks')}>
+        {heading && (
+          <div className="sb__grp-h" aria-hidden="true">
+            {t('shell.groupWorks')}
+          </div>
+        )}
         <Tip side="right" when={rail} text={t('shell.navAllWorks')}>
           <button
             type="button"

@@ -87,6 +87,7 @@ import {
   snippetParts,
   type SearchFilters,
 } from './asset-search.js';
+import { isV2 } from './shell.js';
 
 type KindFilter = 'all' | AssetKind;
 const KIND_FILTERS: readonly KindFilter[] = ['all', 'image', 'video', 'audio', 'markdown', 'other'];
@@ -923,6 +924,18 @@ export function AssetsPage({
                 <span className="page__count">
                   {listing === null ? '' : formatNumber(listing.total)}
                 </span>
+                {/* v2 (QC-161 M2-3): 匯入任務 left the sidebar, so it is entered from here. */}
+                {isV2() && (
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--small v2-assets__imports"
+                    aria-label={t('shellV2.openImports')}
+                    onClick={onOpenImports}
+                  >
+                    <Icon name="imports" size={14} />
+                    <span className="v2-assets__imports-label">{t('shellV2.openImports')}</span>
+                  </button>
+                )}
               </>
             )}
             {picks.length > 0 ? (
@@ -1067,17 +1080,37 @@ export function AssetsPage({
                   </button>
                 ))}
               </div>
-              <AssetFilterChips
-                filters={filters}
-                facets={listing?.facets ?? null}
-                disabled={false}
-                onChange={setFilters}
-                onUnreferenced={() => {
-                  setScope('unreferenced');
-                }}
-              />
-              <span className="asset-toolbar__grow" />
-              <IndexStatus client={client} status={index} owner />
+              {isV2() ? (
+                // v2 (QC-161 M2-3): the filters and the index status wrap as one group,
+                // so the status is never left alone on a line (DESIGN.md 自適應收合).
+                <span className="asset-toolbar__rest">
+                  <AssetFilterChips
+                    filters={filters}
+                    facets={listing?.facets ?? null}
+                    disabled={false}
+                    onChange={setFilters}
+                    onUnreferenced={() => {
+                      setScope('unreferenced');
+                    }}
+                  />
+                  <span className="asset-toolbar__grow" />
+                  <IndexStatus client={client} status={index} owner />
+                </span>
+              ) : (
+                <>
+                  <AssetFilterChips
+                    filters={filters}
+                    facets={listing?.facets ?? null}
+                    disabled={false}
+                    onChange={setFilters}
+                    onUnreferenced={() => {
+                      setScope('unreferenced');
+                    }}
+                  />
+                  <span className="asset-toolbar__grow" />
+                  <IndexStatus client={client} status={index} owner />
+                </>
+              )}
             </div>
           )}
 

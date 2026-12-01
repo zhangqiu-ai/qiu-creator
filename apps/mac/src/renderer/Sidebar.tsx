@@ -31,6 +31,7 @@ import {
   type ServiceSummary,
 } from './sidebar-prefs.js';
 import type { MessageKey } from '@qiu-creator/i18n';
+import { loadV2Prefs, saveV2Prefs } from './shell-v2-prefs.js';
 import { t } from './i18n.js';
 import {
   morphSidebar,
@@ -78,7 +79,7 @@ const GROUPS: readonly { id: string; title: MessageKey; items: readonly NavItem[
 const ALL_WORKS: NavItem = nav('library', 'shell.navAllWorks', 'library');
 const SETTINGS: NavItem = nav('settings', 'shell.navSettings', 'settings');
 
-function storage(): PrefStorage | null {
+export function storage(): PrefStorage | null {
   try {
     return window.localStorage;
   } catch {
@@ -86,7 +87,7 @@ function storage(): PrefStorage | null {
   }
 }
 
-function useNarrowWindow(): boolean {
+export function useNarrowWindow(): boolean {
   const query = `(max-width: ${String(SIDEBAR_FORCE_RAIL_BELOW - 1)}px)`;
   const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches);
   useEffect(() => {
@@ -140,18 +141,19 @@ export interface SidebarState {
   beforeToggle: RefObject<(() => void) | null>;
 }
 
-export function useSidebarState(): SidebarState {
-  const [prefs, setPrefs] = useState(() => loadPrefs(storage()));
+export function useSidebarState(v2 = false): SidebarState {
+  // v2 (QC-161 M2-3) keeps its own width and collapsed state; v1's stay as they were.
+  const [prefs, setPrefs] = useState(() => (v2 ? loadV2Prefs : loadPrefs)(storage()));
   const narrow = useNarrowWindow();
   const beforeToggle = useRef<(() => void) | null>(null);
   const toggle = useCallback(() => {
     beforeToggle.current?.();
     setPrefs((p) => {
       const merged = { ...p, collapsed: !p.collapsed };
-      savePrefs(storage(), merged);
+      (v2 ? saveV2Prefs : savePrefs)(storage(), merged);
       return merged;
     });
-  }, []);
+  }, [v2]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!isToggleShortcut(e)) return;
@@ -371,7 +373,7 @@ export function Sidebar({
  * hover or keyboard focus after a moment, keeps it while the pointer crosses
  * into it, and Tab reaches its buttons (QC-128, DESIGN.md 工具提示).
  */
-function ServiceStatus({
+export function ServiceStatus({
   rail,
   service,
   address,

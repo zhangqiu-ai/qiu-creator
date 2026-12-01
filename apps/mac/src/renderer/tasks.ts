@@ -311,3 +311,11 @@ export function runningTasks(
 ): number | null {
   return jobs === null ? null : countRows(taskRows(jobs, uploads)).run;
 }
+
+/** Imports that failed, for v2's 素材庫 entry (QC-161 M2-3); null until the list loads. */
+export function failedTasks(
+  jobs: readonly ImportJobRecord[] | null,
+  uploads: readonly UploadItem[],
+): number | null {
+  return jobs === null ? null : countRows(taskRows(jobs, uploads)).fail;
+}

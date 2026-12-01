@@ -98,9 +98,16 @@ test(`M2 matrix ${batch}`, async ({ desktop }) => {
     await expect(page.locator('.tab-pane:not([hidden]) .qc-md-editor__content')).toBeVisible();
   };
   const about = async () => {
-    await nav(page)
-      .getByRole('button', { name: /^(設定|设置|Settings)$/ })
-      .click();
+    // M2-3 on: 設定 is in the workspace menu at the sidebar's foot.
+    const foot = nav(page).locator('.v2-sb__foot');
+    if ((await foot.count()) > 0) {
+      await foot.getByRole('button', { name: /^(工作區選單|工作区菜单|Workspace menu)$/ }).click();
+      await page.getByRole('menuitem', { name: /^(設定|设置|Settings)/ }).click();
+    } else {
+      await nav(page)
+        .getByRole('button', { name: /^(設定|设置|Settings)$/ })
+        .click();
+    }
     await page
       .getByRole('navigation', { name: /設定分類|设置分类|Settings/ })
       .getByRole('button', { name: /^(關於|关于|About)$/ })

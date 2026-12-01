@@ -159,7 +159,17 @@ async function sweep(page: Page, box: Locator, name: string, from: number, to: n
 const nav = (page: Page) => page.getByRole('navigation', { name: '主導航' });
 
 async function openGallery(page: Page): Promise<Locator> {
-  await nav(page).getByRole('button', { name: '設定', exact: true }).click();
+  // v2 (QC-161 M2-3) moved 設定 into the workspace menu at the sidebar's foot.
+  const foot = page.getByRole('navigation', { name: '主導航' }).locator('.v2-sb__foot');
+  if ((await foot.count()) > 0) {
+    await foot.getByRole('button', { name: '工作區選單', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^設定/ }).click();
+  } else {
+    await page
+      .getByRole('navigation', { name: '主導航' })
+      .getByRole('button', { name: '設定', exact: true })
+      .click();
+  }
   await page
     .getByRole('navigation', { name: '設定分類' })
     .getByRole('button', { name: '關於' })
@@ -323,10 +333,10 @@ test('v2 共用元件：自適應工具列依容器寬度收合、「更多」�
     await page.keyboard.press('Tab');
     await expect(row).toBeFocused();
     await expect(tip).toBeVisible();
-    // At this width the row's title fits and its details are cut: the tip has just those.
-    await expect(tip).toHaveText(
-      '阳台种菜与城市小空间园艺实验记录（二〇二六年春夏季） · 1,286 字 · 昨天 15:20',
-    );
+    // At this width the row's title fits and only its project is cut: the tip has just that,
+    // and 「1,286 字 · 昨天 15:20」 shows whole beside it (QC-161 M2-3).
+    await expect(tip).toHaveText('阳台种菜与城市小空间园艺实验记录（二〇二六年春夏季）');
+    await expect(row.locator('.ui-meta__detail')).toHaveText('1,286 字 · 昨天 15:20');
     await page.keyboard.press('Escape');
     await expect(tip).toBeHidden();
     // Nothing cut off: no tip.

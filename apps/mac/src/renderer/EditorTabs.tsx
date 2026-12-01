@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
 import type { WorkDetail } from '@qiu-creator/contracts';
 import {
@@ -49,7 +50,7 @@ import { t } from './i18n.js';
 import { Icon } from './Icon.js';
 import { useToast } from './toasts.js';
 import type { Draft } from './work-session.js';
-import type { Tab, TabsModel, TabStatusPatch, TabView } from './tabs.js';
+import { tabsInView, type Tab, type TabsModel, type TabStatusPatch, type TabView } from './tabs.js';
 
 /** Tabs only slide sideways while dragged. */
 type Notice =
@@ -58,6 +59,10 @@ type Notice =
   | { kind: 'renameFailed'; message: string };
 
 const NOTICE_MS = 8000;
+/** v2's narrowest tab (board 04 ①: 220 down to 120). */
+const TAB_MIN_WIDTH = 120;
+/** The room v2 keeps for the 「⌄ n」 list of the tabs that do not fit. */
+const ALL_TABS_WIDTH = 56;
 
 function tabTitle(tab: Pick<Tab, 'title'>): string {
   return tab.title.trim() === '' ? t('tabs.untitled') : tab.title;
@@ -82,6 +87,11 @@ function shortcutFor(index: number, count: number): string | null {
 }
 
 export interface EditorTabsProps {
+  /**
+   * v2 (QC-161 M2-3): the top bar's slot for the tab strip, so the tabs show
+   * on every page; null until it mounts. Left out (v1), the strip stays here.
+   */
+  stripHost?: HTMLElement | null | undefined;
   model: TabsModel;
   /** Shared with 作品庫 (QC-052); this component registers each mounted editor here. */
   handles: EditorHandles;
@@ -352,32 +362,42 @@ export function EditorTabs(props: EditorTabsProps) {
         },
   );
 
+  const strip = (
+    <TabBar
+      fit={props.stripHost !== undefined}
+      model={model}
+      tabs={state.tabs}
+      activeId={state.activeId}
+      flashId={state.flashId}
+      flashSeq={state.flashSeq}
+      onActivate={(id, focus) => {
+        model.activate(id);
+        // From another page (v2's tabs show everywhere), a tab opens its editor.
+        if (focus || !visible) onFocusEditor();
+      }}
+      onClose={(id) => {
+        void requestClose(id);
+      }}
+      onCloseOthers={(id) => {
+        // The bar shows what closed. 重新開啟 is gone with it, so its notice goes too.
+        if (model.closeOthers(id) > 0) {
+          setNotice((n) => (n?.kind === 'closed' ? null : n));
+        }
+        onFocusEditor();
+      }}
+      onRename={renameTab}
+      onOpenedOutOfView={sayAlreadyOpen}
+    />
+  );
+
   return (
     <SideContext.Provider value={side}>
       <div ref={area} className="tabs-area" hidden={!visible}>
-        <TabBar
-          model={model}
-          tabs={state.tabs}
-          activeId={state.activeId}
-          flashId={state.flashId}
-          flashSeq={state.flashSeq}
-          onActivate={(id, focus) => {
-            model.activate(id);
-            if (focus) onFocusEditor();
-          }}
-          onClose={(id) => {
-            void requestClose(id);
-          }}
-          onCloseOthers={(id) => {
-            // The bar shows what closed. 重新開啟 is gone with it, so its notice goes too.
-            if (model.closeOthers(id) > 0) {
-              setNotice((n) => (n?.kind === 'closed' ? null : n));
-            }
-            onFocusEditor();
-          }}
-          onRename={renameTab}
-          onOpenedOutOfView={sayAlreadyOpen}
-        />
+        {props.stripHost === undefined
+          ? strip
+          : props.stripHost === null
+            ? null
+            : createPortal(strip, props.stripHost)}
         {loaded.map((tab) => (
           <TabPane
             key={tab.id}
@@ -673,6 +693,7 @@ function TabBar({
   onCloseOthers,
   onRename,
   onOpenedOutOfView,
+  fit,
 }: {
   model: TabsModel;
   tabs: readonly Tab[];
@@ -685,8 +706,37 @@ function TabBar({
   onRename: (id: string, title: string) => void;
   /** An already open work was opened again while its tab was past the edge of the bar. */
   onOpenedOutOfView: (id: string) => void;
+  /**
+   * v2 (QC-161 M2-3): tabs shrink from 220 to 120 px instead of scrolling, and
+   * what does not fit is left to the all-tabs list; the active tab stays in sight.
+   */
+  fit?: boolean;
 }) {
   const strip = useRef<HTMLDivElement>(null);
+  const [capacity, setCapacity] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const area = fit === true ? strip.current?.closest<HTMLElement>('.v2-top__tabs') : null;
+    if (area === null || area === undefined) return;
+    const update = () => {
+      // The room left beside 「＋」 (and the all-tabs button, once some do not fit).
+      const plus = area.querySelector<HTMLElement>('.v2-top__new')?.offsetWidth ?? 0;
+      setCapacity((area.clientWidth - plus - 8) / TAB_MIN_WIDTH);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(area);
+    return () => {
+      observer.disconnect();
+    };
+  }, [fit]);
+  const room =
+    capacity === null
+      ? null
+      : capacity >= tabs.length
+        ? capacity
+        : capacity - ALL_TABS_WIDTH / TAB_MIN_WIDTH;
+  const shownTabs = fit === true && room !== null ? tabsInView(tabs, activeId, room) : tabs;
+  const hidden = tabs.length - shownTabs.length;
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ id: string; anchor: MenuAnchor } | null>(null);
   const menuTab = menu === null ? null : (tabs.find((tab) => tab.id === menu.id) ?? null);
@@ -815,8 +865,8 @@ function TabBar({
             setLanding('cancel');
           }}
         >
-          <SortableList items={tabs.map((tab) => tab.id)} strategy="horizontal">
-            {tabs.map((tab, i) => (
+          <SortableList items={shownTabs.map((tab) => tab.id)} strategy="horizontal">
+            {shownTabs.map((tab) => (
               // Opening or closing a tab: the others slide into place (`snappy`); a new tab fades in.
               // Only the count drives this, so a drag's new order is not animated twice.
               <motion.div
@@ -832,7 +882,7 @@ function TabBar({
                 <TabItem
                   key={tab.id}
                   tab={tab}
-                  index={i}
+                  index={tabs.indexOf(tab)}
                   count={tabs.length}
                   active={tab.id === activeId}
                   flash={tab.id === flashId ? flashSeq : null}
@@ -907,14 +957,18 @@ function TabBar({
           }}
         />
       )}
-      <AllTabsMenu
-        tabs={tabs}
-        activeId={activeId}
-        onActivate={(id) => {
-          onActivate(id, true);
-        }}
-        onCloseOthers={onCloseOthers}
-      />
+      {/* v2 (board 04 ①): 「⌄ n」 appears for the tabs that do not fit, n of them. */}
+      {(fit !== true || hidden > 0) && (
+        <AllTabsMenu
+          tabs={tabs}
+          {...(fit === true ? { badge: hidden } : {})}
+          activeId={activeId}
+          onActivate={(id) => {
+            onActivate(id, true);
+          }}
+          onCloseOthers={onCloseOthers}
+        />
+      )}
     </div>
   );
 }
@@ -1076,11 +1130,14 @@ function TabItem({
 
 function AllTabsMenu({
   tabs,
+  badge,
   activeId,
   onActivate,
   onCloseOthers,
 }: {
   tabs: readonly Tab[];
+  /** v2: the number shown is how many tabs are out of sight. */
+  badge?: number;
   activeId: string | null;
   onActivate: (id: string) => void;
   onCloseOthers: (id: string) => void;
@@ -1111,7 +1168,7 @@ function AllTabsMenu({
           aria-label={t('tabs.allTabsButton', { count: tabs.length })}
           title={t('tabs.allTabs')}
         >
-          <span className="tabbar__count">{tabs.length}</span>
+          <span className="tabbar__count">{badge ?? tabs.length}</span>
           <Icon name="chevronDown" size={14} />
         </PopoverTrigger>
         {open && (

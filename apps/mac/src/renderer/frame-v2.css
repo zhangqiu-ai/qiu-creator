@@ -1,0 +1,502 @@
+/*
+ * QC-161 M2-3: the v2 frame (ShellV2.tsx) — the top bar with the work tabs,
+ * the new sidebar and the resizable split — and the fixes the v2 layout
+ * check needs on pages placed in it as they are. Every rule is under
+ * :root[data-shell='v2'], so the released v1 interface does not change.
+ */
+
+/* The frame: the top bar over the sidebar and the page. */
+:root[data-shell='v2'] .shell {
+  flex-direction: column;
+  background: var(--ui-bg-app);
+}
+:root[data-shell='v2'] .v2-top {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  height: var(--ui-top-bar);
+  padding-right: 12px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--ui-bg-panel);
+  -webkit-app-region: drag;
+}
+:root[data-shell='v2'] .v2-top__lead {
+  flex: none;
+  width: calc(var(--qc-chrome-end) + 6px);
+}
+:root[data-shell='v2'] .v2-top__tabs {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+}
+:root[data-shell='v2'] .v2-top__strip {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+}
+:root[data-shell='v2'] .v2-top__new {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  -webkit-app-region: no-drag;
+}
+:root[data-shell='v2'] .v2-top__save {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding-left: 12px;
+  -webkit-app-region: no-drag;
+}
+:root[data-shell='v2']:has(
+    [aria-modal='true'],
+    [popover]:popover-open:not(.toast-stack, [data-image-copy], [role='tooltip'])
+  )
+  .v2-top {
+  -webkit-app-region: no-drag;
+}
+/* Nothing below the top bar drags the window any more. */
+:root[data-shell='v2']
+  :is(.sb__top, .tabs-area > .tabbar, .side__head, .page__header, .pr-page__head, .aview__bar) {
+  -webkit-app-region: no-drag;
+}
+/* The page's top row no longer makes room for the window's buttons: they sit in the top bar. */
+:root[data-shell='v2']
+  .shell:has(.sb--rail)
+  :is(.shell__main > .page > .page__header, .shell__main > .page > .page__main > .page__header) {
+  padding-left: 24px;
+}
+:root[data-shell='v2'] .shell:has(.sb--rail) .shell__main > .page > .pr-page__head {
+  padding-left: 24px;
+}
+:root[data-shell='v2'] .shell:has(.sb--rail) .aview__bar {
+  padding-left: 20px;
+}
+
+/* Work tabs in the top bar (board 04 ①): 220 px, shrinking to 120, never scrolling. */
+:root[data-shell='v2'] .v2-top .tabbar {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: auto;
+  border-bottom: 0;
+  background: transparent;
+  -webkit-app-region: no-drag;
+}
+/* Sized by their tabs (v1's strip has a zero basis, which squeezed them with room to spare). */
+:root[data-shell='v2'] .v2-top .tabbar__strip {
+  flex: 0 1 auto;
+  overflow: hidden;
+}
+:root[data-shell='v2'] .v2-top .tabbar__strip > * {
+  flex: 0 1 auto;
+  display: flex;
+  min-width: 0;
+}
+/* An explicit width, so the strip knows its tabs want 220 each (their titles have no width of their own). */
+:root[data-shell='v2'] .v2-top .tab-slot {
+  flex: 0 1 220px;
+  width: 220px;
+  min-width: 120px;
+  display: flex;
+}
+:root[data-shell='v2'] .v2-top .tab {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  margin-top: 6px;
+  padding: 0 6px 0 12px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--ui-radius-md) var(--ui-radius-md) 0 0;
+  color: var(--ui-text-secondary);
+  font-size: 13px;
+}
+:root[data-shell='v2'] .v2-top .tab:hover {
+  background: var(--ui-bg-hover);
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .v2-top .tab--active,
+:root[data-shell='v2'] .v2-top .tab--active:hover {
+  border-color: var(--ui-border-subtle);
+  background: var(--ui-bg-surface);
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .v2-top .tab--active::after {
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] .v2-top .tab--active::before {
+  display: none;
+}
+:root[data-shell='v2'] .v2-top .tabbar__all {
+  display: flex;
+  align-items: center;
+  -webkit-app-region: no-drag;
+}
+
+/* The editor's grid: its tab bar went up to the top bar. */
+:root[data-shell='v2'] .tabs-area {
+  grid-template-rows: minmax(0, 1fr);
+}
+:root[data-shell='v2'] .tab-pane > main {
+  grid-row: 1;
+}
+:root[data-shell='v2'] .tab-pane > .side {
+  grid-row: 1;
+}
+
+/* Sidebar and page, resizable between them (UI SDK Resizable). */
+:root[data-shell='v2'] .v2-frame {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+}
+:root[data-shell='v2'] .v2-frame__group {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+:root[data-shell='v2'] .v2-frame__side {
+  flex: none;
+  min-width: 0;
+  display: flex;
+}
+:root[data-shell='v2'] .v2-frame__main {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+}
+:root[data-shell='v2'] .v2-frame__main > .shell__main {
+  flex: 1;
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] .v2-frame__handle {
+  position: relative;
+  flex: none;
+  width: 1px;
+  background: var(--ui-border-subtle);
+  cursor: col-resize;
+  outline: none;
+}
+:root[data-shell='v2'] .v2-frame__handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 7px;
+}
+:root[data-shell='v2'] .v2-frame__handle[data-hovering],
+:root[data-shell='v2'] .v2-frame__handle[data-dragging] {
+  background: var(--ui-focus-ring);
+}
+:root[data-shell='v2'] .v2-frame__handle:focus-visible {
+  background: var(--ui-focus-ring);
+  box-shadow: 0 0 0 1px var(--ui-focus-ring);
+}
+:root[data-shell='v2'] .v2-frame__handle[data-disabled] {
+  cursor: default;
+  background: var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .v2-frame[data-dragging] {
+  cursor: col-resize;
+  user-select: none;
+}
+
+/* The v2 sidebar (board 03). */
+:root[data-shell='v2'] .v2-sb {
+  flex: 1;
+  width: auto;
+  border-right: 0;
+  background: var(--ui-bg-panel);
+}
+:root[data-shell='v2'] .v2-sb__head {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 8px 6px;
+}
+:root[data-shell='v2'] .v2-sb__ws {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: none;
+  color: var(--ui-text-primary);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-align: left;
+}
+:root[data-shell='v2'] .v2-sb__ws:hover,
+:root[data-shell='v2'] .v2-sb__ws[aria-expanded='true'] {
+  background: var(--ui-bg-hover);
+}
+:root[data-shell='v2'] .v2-sb__ws:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: -2px;
+}
+:root[data-shell='v2'] .v2-sb__ws > .icon {
+  margin-left: auto;
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .v2-sb__ws-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .v2-sb__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-action-primary);
+  color: var(--ui-on-action-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+:root[data-shell='v2'] .v2-sb__search {
+  border: 1px solid var(--ui-border-subtle) !important;
+  background: var(--ui-bg-surface) !important;
+  color: var(--ui-text-muted) !important;
+}
+:root[data-shell='v2'] .v2-sb__kbd {
+  margin-left: auto;
+  padding: 0 5px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-bg-surface);
+  color: var(--ui-text-muted);
+  font: inherit;
+  font-size: 11px;
+  line-height: 16px;
+}
+:root[data-shell='v2'] .v2-sb__fail {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-status-warning);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .v2-sb .sb__nav {
+  color: var(--ui-text-secondary);
+  font-size: 13px;
+}
+:root[data-shell='v2'] .v2-sb .sb__nav:hover {
+  background: var(--ui-bg-hover);
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .v2-sb .sb__nav[aria-current='page'] {
+  background: var(--ui-bg-selected);
+  color: var(--ui-text-primary);
+  font-weight: 600;
+}
+:root[data-shell='v2'] .v2-sb .sb__grp-h {
+  color: var(--ui-text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+/* Counts only where they help decide (board 03): 未分類 and Agent 提案. */
+:root[data-shell='v2'] .v2-sb .sb-scopes > :first-child:not(.sb__grp-h) .sb__count,
+:root[data-shell='v2'] .v2-sb .sb-scopes > .sb__grp-h + * .sb__count,
+:root[data-shell='v2'] .v2-sb .sb-proj__row .sb__count {
+  display: none;
+}
+:root[data-shell='v2'] .v2-sb__foot {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .v2-sb.sb--rail .v2-sb__foot {
+  flex-direction: column;
+  justify-content: flex-start;
+}
+:root[data-shell='v2'] .v2-sb.sb--rail .v2-sb__head {
+  align-items: center;
+  padding: 10px 0 6px;
+}
+:root[data-shell='v2'] .v2-sb.sb--rail .v2-sb__kbd {
+  display: none;
+}
+:root[data-shell='v2'] .v2-sb.sb--rail .v2-sb__search {
+  border-color: transparent !important;
+  background: none !important;
+}
+:root[data-shell='v2'] .v2-sb.sb--rail .v2-sb__fail {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+}
+:root[data-shell='v2'] .v2-menu {
+  min-width: 220px;
+}
+:root[data-shell='v2'] .v2-menu__bad {
+  color: var(--ui-status-error);
+}
+
+/* Pages placed in the v2 frame as they are: what DESIGN.md 自適應收合 forbids, fixed for v2 (QC-159 v2 check, no exceptions). */
+/* One-line inputs are at least 32 px. */
+:root[data-shell='v2']
+  :is(.search, .tags__input, .editor__title, .pl__ask-input, .pl__text, input.input) {
+  min-height: 32px;
+  box-sizing: border-box;
+}
+/* 標籤: the last tag and the new-tag field wrap as one. */
+:root[data-shell='v2'] .tags__tail {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: inherit;
+  min-width: 0;
+}
+/* AI 改寫方式 and the platform counts: a grid, so nothing is left alone on a line. */
+:root[data-shell='v2'] .ai__presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+}
+:root[data-shell='v2'] .ai__preset {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .post__chips {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+:root[data-shell='v2'] .post__chips > .chip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The format toolbar: one line while it fits, then exactly two (history, block and marks | lists and inserts). */
+:root[data-shell='v2'] .qc-md-editor {
+  container: qc-md / inline-size;
+}
+@container qc-md (max-width: 560px) {
+  :root[data-shell='v2'] .mdxeditor-toolbar {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    height: auto;
+    row-gap: 2px;
+  }
+}
+@container qc-md (max-width: 560px) {
+  :root[data-shell='v2'] .mdxeditor-toolbar > :nth-child(-n + 5) {
+    order: 1;
+  }
+}
+@container qc-md (max-width: 560px) {
+  :root[data-shell='v2'] .mdxeditor-toolbar::after {
+    content: '';
+    order: 2;
+    flex-basis: 100%;
+  }
+}
+@container qc-md (max-width: 560px) {
+  :root[data-shell='v2'] .mdxeditor-toolbar > :nth-child(n + 6) {
+    order: 3;
+  }
+}
+@container qc-md (max-width: 560px) {
+  :root[data-shell='v2'] .mdxeditor-toolbar > :nth-child(6) {
+    display: none;
+  }
+}
+/* 預覽's platform tabs: the n/total counts go first (board 04 ④); the tab's tip still says them. */
+:root[data-shell='v2'] .pv-split__head {
+  container: pv-head / inline-size;
+}
+@container pv-head (max-width: 420px) {
+  :root[data-shell='v2'] .pv-tab__done {
+    display: none;
+  }
+}
+/* Still too narrow (long platform names): each tab shortens with an ellipsis; its tip has the whole name. */
+:root[data-shell='v2'] .pv-tab {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 素材庫's header and toolbar: labels shorten before anything wraps. */
+:root[data-shell='v2'] .page--split > .page__main {
+  container: assets-main / inline-size;
+}
+@container assets-main (max-width: 760px) {
+  :root[data-shell='v2'] .v2-assets__imports-label {
+    display: none;
+  }
+}
+@container assets-main (max-width: 760px) {
+  :root[data-shell='v2'] .aindex > span:last-child {
+    display: none;
+  }
+}
+@container assets-main (max-width: 760px) {
+  :root[data-shell='v2'] .page__header .search {
+    flex: 1 1 120px;
+    min-width: 120px;
+  }
+}
+:root[data-shell='v2'] .asset-toolbar__rest {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: inherit;
+}
+/* Board 03's rhythm: 30 px rows, small square colour marks. */
+:root[data-shell='v2'] .v2-sb .sb__nav {
+  height: 30px;
+}
+:root[data-shell='v2'] .v2-sb .sb-proj__chip {
+  width: 8px;
+  height: 8px;
+  margin: 0 4px;
+  border-radius: 2px;
+}
+/* Off the editor (作品庫, 素材庫…) no tab looks like the page in front; the work stays the selected tab. */
+:root[data-shell='v2'] .v2-top:not([data-editor]) .tab--active,
+:root[data-shell='v2'] .v2-top:not([data-editor]) .tab--active:hover {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .v2-top:not([data-editor]) .tab--active::after {
+  display: none;
+}
+/* Agent 提案's pending count reads like the other counts (board 03), not v1's dark pill. */
+:root[data-shell='v2'] .v2-sb .sb__badge {
+  min-width: 0;
+  height: auto;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+/* Every count the same quiet grey (board 03); v1's accent count is for v1. */
+:root[data-shell='v2'] .v2-sb .sb__count {
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
