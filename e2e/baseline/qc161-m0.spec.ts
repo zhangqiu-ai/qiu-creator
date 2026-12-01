@@ -307,6 +307,6 @@ for (const size of [
       });
     }
 
-    writeFileSync(path.join(dir, 'failures.json'), JSON.stringify(failures, null, 2));
+    writeFileSync(path.join(dir, 'failures.json'), `${JSON.stringify(failures, null, 2)}\n`);
   });
 }
