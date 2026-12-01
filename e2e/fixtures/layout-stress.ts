@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import type { Desktop } from './desktop.js';
-import type { Lang } from './layout-matrix.js';
+import type { Lang, Shell } from './layout-matrix.js';
 
 /*
  * QC-159: content that pushes the layout, shared by the shell v1 and v2
@@ -145,10 +145,20 @@ export async function seedStress(desktop: Desktop): Promise<StressTitles> {
   };
 }
 
-export async function setLanguage(desktop: Desktop, lang: Lang): Promise<Page> {
-  if (lang === 'zh-Hant') return desktop.page;
+/**
+ * The app in `lang` (繁體中文 is the default), relaunched when that changes a
+ * preference. With `shell` it also starts that shell from cold, as the saved
+ * switch in 設定 › 關於 does (QC_SHELL, when set, still wins).
+ */
+export async function setLanguage(desktop: Desktop, lang: Lang, shell?: Shell): Promise<Page> {
+  if (lang === 'zh-Hant' && shell === undefined) return desktop.page;
   const file = path.join(desktop.profile, 'preferences.json');
   const prefs = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
-  await writeFile(file, `${JSON.stringify({ ...prefs, language: lang })}\n`);
+  const next = {
+    ...prefs,
+    ...(lang === 'zh-Hant' ? {} : { language: lang }),
+    ...(shell === undefined ? {} : { shell }),
+  };
+  await writeFile(file, `${JSON.stringify(next)}\n`);
   return (await desktop.relaunch()).page;
 }

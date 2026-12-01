@@ -1,3 +1,19 @@
+## QC-167: 動效模式下 Escape 偶爾收不掉選取工具列
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：根因在產品程式。在工具列裡按 Escape 時，`backToText()` 會把選取放回去，因而觸發 selectionchange，200 ms 後工具列又冒出來；動效模式的退場動畫把中間的空檔壓到約 90 ms，輪詢偶爾錯過。改成選取還原後標成「已用過」，和 run() 的做法相同。新增 v1、v2 各一條 e2e：修正前動效模式 6/6 失敗，修正後動效連跑 40/40、一般模式 24/24；pnpm gate 全綠。
+
+**Completed:** 2026-12-01
+
+## QC-126: e2e 提速（覆蓋不變）
+
+**Priority:** P1 | **Assignee:** qc-test | **Tags:** M3
+
+完成摘要：新增 `pnpm gate`，一條指令跑 typecheck、lint、所有單元套件（每個都跑完再合計），以及兩種模式同時跑的 e2e（含 v1／v2 版面矩陣）。只在原始碼有變時才 build，矩陣從 6 拆成 18 支。交付閘門從約 41–46 分鐘降到 14–16 分鐘；連跑五輪，兩種模式每輪的 total 都相同。另有 `pnpm gate --app` 給打包版，v2 測試在打包版明確略過。AGENTS.md「驗證與交付」已更新。偶發：第 2 輪動效模式的 selection-toolbar.spec.ts:167 在負載 13.2 時失敗一次，之後各重跑都通過，先記錄。
+
+**Completed:** 2026-12-01
+
 ## QC-162: 小紅書預覽卡標題第三行被裁半
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** M3, frontend

@@ -25,9 +25,21 @@ import { seedStress, setLanguage } from '../fixtures/layout-stress.js';
  * This file drives shell v1 (the shipped one); a violation fails unless
  * e2e/layout-exceptions-v1.json lists it (see fixtures/layout-matrix.ts).
  * The stress content is fixtures/layout-stress.ts, shared with shell v2.
+ *
+ * The pages come in three groups and the editors one by one, a test each,
+ * so the matrix spreads over the workers (QC-126); a group walks its pages
+ * in the order they had in one test.
  */
 
 test.skip(SHELL !== 'v1', 'shell v1 layout matrix; shell v2 has its own');
+
+/** One test per group of pages (walked in this order) and per editor. */
+const PAGE_GROUPS: Record<string, readonly string[]> = {
+  library: ['library-grid', 'library-list', 'project', 'trash'],
+  tools: ['assets', 'imports', 'ai-workbench', 'prompts'],
+  settings: Array.from({ length: 9 }, (_, i) => `settings-${String(i + 1)}`),
+};
+const EDITORS = ['editor-article', 'editor-image', 'editor-video'] as const;
 
 const t = (lang: Lang, key: MessageKey): string => translate(lang, key);
 const exact = (name: string) => ({ name, exact: true });
@@ -88,114 +100,121 @@ async function setRight(page: Page, tab: MessageKey | null, lang: Lang): Promise
 }
 
 for (const lang of LANGS) {
-  test(`版面檢查 v1：作品庫、素材、工具與設定頁（${lang}）`, async ({ desktop }) => {
-    test.setTimeout(600_000);
-    const titles = await seedStress(desktop);
-    const page = await setLanguage(desktop, lang);
-    await page.reload();
-    const out = reportDir();
-    const found: Found[] = [];
-    const leftOpenClosed = [
-      { name: 'L開', apply: () => setLeft(page, lang, true) },
-      { name: 'L關', apply: () => setLeft(page, lang, false) },
-    ];
-    const nav = (key: MessageKey) =>
-      mainNav(page, lang)
-        .getByRole('button', { name: new RegExp(`^${t(lang, key)}`) })
-        .first();
+  for (const [group, names] of Object.entries(PAGE_GROUPS))
+    test(`版面檢查 v1：${group} 頁（${lang}）`, async ({ desktop }) => {
+      test.setTimeout(600_000);
+      const titles = await seedStress(desktop);
+      const page = await setLanguage(desktop, lang);
+      await page.reload();
+      const out = reportDir();
+      const found: Found[] = [];
+      const leftOpenClosed = [
+        { name: 'L開', apply: () => setLeft(page, lang, true) },
+        { name: 'L關', apply: () => setLeft(page, lang, false) },
+      ];
+      const nav = (key: MessageKey) =>
+        mainNav(page, lang)
+          .getByRole('button', { name: new RegExp(`^${t(lang, key)}`) })
+          .first();
 
-    const pages: { name: string; open: () => Promise<void> }[] = [
-      { name: 'library-grid', open: () => nav('shell.navAllWorks').click() },
-      {
-        name: 'library-list',
-        open: async () => {
-          await nav('shell.navAllWorks').click();
-          await page.getByRole('button', exact(t(lang, 'library.viewList'))).click();
+      const pages: { name: string; open: () => Promise<void> }[] = [
+        { name: 'library-grid', open: () => nav('shell.navAllWorks').click() },
+        {
+          name: 'library-list',
+          open: async () => {
+            await nav('shell.navAllWorks').click();
+            await page.getByRole('button', exact(t(lang, 'library.viewList'))).click();
+          },
         },
-      },
-      {
-        name: 'project',
-        open: async () => {
-          await page.getByRole('button', exact(t(lang, 'library.viewGrid'))).click();
-          await mainNav(page, lang)
-            .getByRole('button', { name: new RegExp(titles.project.slice(0, 12)) })
-            .first()
-            .click();
+        {
+          name: 'project',
+          open: async () => {
+            await page.getByRole('button', exact(t(lang, 'library.viewGrid'))).click();
+            await mainNav(page, lang)
+              .getByRole('button', { name: new RegExp(titles.project.slice(0, 12)) })
+              .first()
+              .click();
+          },
         },
-      },
-      {
-        name: 'trash',
-        open: () =>
-          mainNav(page, lang)
-            .locator('.sb__foot')
-            .getByRole('button', { name: new RegExp(`^${t(lang, 'shell.navTrash')}`) })
-            .click(),
-      },
-      { name: 'assets', open: () => nav('shell.navAssets').click() },
-      { name: 'imports', open: () => nav('shell.navImports').click() },
-      { name: 'ai-workbench', open: () => nav('shell.navAi').click() },
-      { name: 'prompts', open: () => nav('shell.navPrompts').click() },
-    ];
-    const settingsCount = 9;
-    for (let i = 0; i < settingsCount; i += 1)
-      pages.push({
-        name: `settings-${String(i + 1)}`,
-        open: async () => {
-          await mainNav(page, lang)
-            .locator('.sb__foot')
-            .getByRole('button', { name: new RegExp(`^${t(lang, 'shell.navSettings')}`) })
-            .click();
-          await page.locator('.set-nav__item').nth(i).click();
+        {
+          name: 'trash',
+          open: () =>
+            mainNav(page, lang)
+              .locator('.sb__foot')
+              .getByRole('button', { name: new RegExp(`^${t(lang, 'shell.navTrash')}`) })
+              .click(),
         },
-      });
+        { name: 'assets', open: () => nav('shell.navAssets').click() },
+        { name: 'imports', open: () => nav('shell.navImports').click() },
+        { name: 'ai-workbench', open: () => nav('shell.navAi').click() },
+        { name: 'prompts', open: () => nav('shell.navPrompts').click() },
+      ];
+      const settingsCount = 9;
+      for (let i = 0; i < settingsCount; i += 1)
+        pages.push({
+          name: `settings-${String(i + 1)}`,
+          open: async () => {
+            await mainNav(page, lang)
+              .locator('.sb__foot')
+              .getByRole('button', { name: new RegExp(`^${t(lang, 'shell.navSettings')}`) })
+              .click();
+            await page.locator('.set-nav__item').nth(i).click();
+          },
+        });
 
-    for (const p of pages) {
-      await page.setViewportSize({ width: 1440, height: HEIGHT });
-      await setLeft(page, lang, true);
-      await p.open();
-      await settle(page);
-      await sweep(page, { page: p.name, lang, out }, leftOpenClosed, found);
-    }
-    await verdict(found, `v1-pages-${lang}`, 'v1');
-  });
+      const mine = names.map((name) => pages.find((p) => p.name === name));
+      for (const p of mine) {
+        if (p === undefined) throw new Error(`no page in group ${group}`);
+        await page.setViewportSize({ width: 1440, height: HEIGHT });
+        await setLeft(page, lang, true);
+        await p.open();
+        await settle(page);
+        await sweep(page, { page: p.name, lang, out }, leftOpenClosed, found);
+      }
+      await verdict(found, `v1-pages-${group}-${lang}`, 'v1');
+    });
 
-  test(`版面檢查 v1：文章、貼圖、視頻編輯頁與右側邊欄（${lang}）`, async ({ desktop }) => {
-    test.setTimeout(600_000);
-    const titles = await seedStress(desktop);
-    const page = await setLanguage(desktop, lang);
-    await page.reload();
-    const out = reportDir();
-    const found: Found[] = [];
-    const tabs: MessageKey[] = [
-      'editorSide.preview',
-      'editorSide.ai',
-      'editorSide.history',
-      'editorSide.assets',
-    ];
-    const variants = [
-      ...tabs.map((tab) => ({
-        name: `L開-R${tab.split('.')[1] ?? ''}`,
-        apply: async () => (await setLeft(page, lang, true)) && (await setRight(page, tab, lang)),
-      })),
-      {
-        name: 'L關-Rpreview',
-        apply: async () =>
-          (await setLeft(page, lang, false)) && (await setRight(page, 'editorSide.preview', lang)),
-      },
-      {
-        name: 'L開-R關',
-        apply: async () => (await setLeft(page, lang, true)) && (await setRight(page, null, lang)),
-      },
-      {
-        name: 'L關-R關',
-        apply: async () => (await setLeft(page, lang, false)) && (await setRight(page, null, lang)),
-      },
-    ];
-    for (const [name, title] of [
-      ['editor-article', titles.article],
-      ['editor-image', titles.imagePost],
-      ['editor-video', titles.video],
-    ] as const) {
+  for (const editor of EDITORS)
+    test(`版面檢查 v1：${editor} 與右側邊欄（${lang}）`, async ({ desktop }) => {
+      test.setTimeout(600_000);
+      const titles = await seedStress(desktop);
+      const page = await setLanguage(desktop, lang);
+      await page.reload();
+      const out = reportDir();
+      const found: Found[] = [];
+      const tabs: MessageKey[] = [
+        'editorSide.preview',
+        'editorSide.ai',
+        'editorSide.history',
+        'editorSide.assets',
+      ];
+      const variants = [
+        ...tabs.map((tab) => ({
+          name: `L開-R${tab.split('.')[1] ?? ''}`,
+          apply: async () => (await setLeft(page, lang, true)) && (await setRight(page, tab, lang)),
+        })),
+        {
+          name: 'L關-Rpreview',
+          apply: async () =>
+            (await setLeft(page, lang, false)) &&
+            (await setRight(page, 'editorSide.preview', lang)),
+        },
+        {
+          name: 'L開-R關',
+          apply: async () =>
+            (await setLeft(page, lang, true)) && (await setRight(page, null, lang)),
+        },
+        {
+          name: 'L關-R關',
+          apply: async () =>
+            (await setLeft(page, lang, false)) && (await setRight(page, null, lang)),
+        },
+      ];
+      const title = {
+        'editor-article': titles.article,
+        'editor-image': titles.imagePost,
+        'editor-video': titles.video,
+      }[editor];
       await page.setViewportSize({ width: 1440, height: HEIGHT });
       await setLeft(page, lang, true);
       await mainNav(page, lang)
@@ -208,8 +227,7 @@ for (const lang of LANGS) {
         .first()
         .click();
       await settle(page);
-      await sweep(page, { page: name, lang, out }, variants, found);
-    }
-    await verdict(found, `v1-editors-${lang}`, 'v1');
-  });
+      await sweep(page, { page: editor, lang, out }, variants, found);
+      await verdict(found, `v1-${editor}-${lang}`, 'v1');
+    });
 }
