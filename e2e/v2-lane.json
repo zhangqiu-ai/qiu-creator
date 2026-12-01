@@ -1,0 +1,543 @@
+{
+  "known": [
+    {
+      "file": "agent-proposals.spec.ts",
+      "title": "設定 › Agent 與 MCP：範圍、直接修改的確認、限定項目、活動與恢復上一版；匯入任務的連結",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "ai-candidate-layout.spec.ts",
+      "title": "擴寫變長時把下方圖片推下去、縮寫變短時收回；原始碼模式不蓋文字",
+      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
+    },
+    {
+      "file": "ai-image-editor.spec.ts",
+      "title": "選取浮動工具列：原位改寫候選、配圖佔位與插入、費用提示、封面、圖片都進素材庫",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "ai-image-editor.spec.ts",
+      "title": "沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少動態效果、三語與深色",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "ai-images-library.spec.ts",
+      "title": "AI 圖片一律進素材庫：封面回看與篩選、素材庫 AI 標記與篩選、資訊卡（QC-139）",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "ai-language-model-prompt.spec.ts",
+      "title": "語言與模型：工具列與面板同步、存在服務端；候選標示語言與模型",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "ai-language-model-prompt.spec.ts",
+      "title": "Prompt 快選：⌘K、最近使用置頂、其他場景停用、直接輸入與存成 prompt",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "ai-save-motion.spec.ts",
+      "title": "儲存狀態：只留一個標籤，最後是「已儲存」",
+      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
+    },
+    {
+      "file": "audit-fixes.spec.ts",
+      "title": "匯入任務載入失敗：只換掉列表區，沒有假的 0，側欄一致（QC-127）",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "audit-fixes.spec.ts",
+      "title": "被擋下的匯入不給「重試」，可改網址（QC-127）",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "audit-fixes.spec.ts",
+      "title": "按鈕按下有回饋；減少動態效果只變顏色（QC-127）",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "audit-fixes.spec.ts",
+      "title": "空狀態只放能用的操作；Prompt 頁打開就有選中的指令（QC-127）",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "editor-insert.spec.ts",
+      "title": "插入素材：選單、抽屜、斜線、貼上、Finder 拖入，視覺與原始碼",
+      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
+    },
+    {
+      "file": "editor-preview.spec.ts",
+      "title": "側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI 標題、縮放、分頁、收合與寬度",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "editor-preview.spec.ts",
+      "title": "側邊欄：超出正文上限的橘點、另一處改了標題（409）、窄視窗抽屜、深色與三語",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "editor-scroll.spec.ts",
+      "title": "捲動正文與 AI 面板時，工具列與分頁列不會蓋住內容",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "editor-tabs.spec.ts",
+      "title": "開多個作品、切換保留狀態、重複開啟、快捷鍵與選單",
+      "why": "C、D：v1 分頁列、「原始碼」按鈕、側欄"
+    },
+    {
+      "file": "editor-tabs.spec.ts",
+      "title": "最多同時載入 8 個編輯器；重開 App 恢復全部分頁，只載入作用中的分頁",
+      "why": "C、D：v1 分頁列、「原始碼」按鈕、側欄"
+    },
+    {
+      "file": "editor-tabs.spec.ts",
+      "title": "已開啟的分頁：看得到就只閃一下，收在分頁列外才提示（QC-115）",
+      "why": "C、D：v1 分頁列、「原始碼」按鈕、側欄"
+    },
+    {
+      "file": "editor-tabs.spec.ts",
+      "title": "切換語言：兩個分頁的編輯器工具列都換成新語言，草稿與游標不變",
+      "why": "C、D：v1 分頁列、「原始碼」按鈕、側欄"
+    },
+    {
+      "file": "editor-tabs.spec.ts",
+      "title": "截圖：三種語言與深色",
+      "why": "C、D：v1 分頁列、「原始碼」按鈕、側欄"
+    },
+    {
+      "file": "fixed-page-headers.spec.ts",
+      "title": "全部作品與設定：頁首固定，捲到底仍在原位，分隔線隨捲動出現",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "fulltext-results.spec.ts",
+      "title": "全文指令：結果另外顯示、可複製與重新生成，正文與版本都不變（QC-151）",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "fulltext-results.spec.ts",
+      "title": "全文結果：複製失敗會說明；選取範圍的改寫仍直接寫入（QC-151）",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "fulltext-results.spec.ts",
+      "title": "全文結果在深色模式（QC-151）",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "i18n.spec.ts",
+      "title": "語言：三種語言即時切換，側欄、設定頁、編輯器與原生選單一起變",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "image-copy.spec.ts",
+      "title": "貼圖：作品卡、圖片格、封面選擇、大圖、各平台模擬預覽",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "image-copy.spec.ts",
+      "title": "文章編輯：正文圖片的右鍵與 ⌘C、文字照常複製、封面、插入抽屜、AI 圖片、公眾號排版",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "image-post.spec.ts",
+      "title": "貼圖：新建選類型、加圖、上限提示、鍵盤排序、移除復原、標題字數、封面、預覽分欄",
+      "why": "B、C：新建選單「視頻」、側欄「預覽」"
+    },
+    {
+      "file": "image-post.spec.ts",
+      "title": "貼圖：檔案遺失後重新指定、作品庫類型篩選與縮圖、三語與深色",
+      "why": "B、C：新建選單「視頻」、側欄「預覽」"
+    },
+    {
+      "file": "library-actions.spec.ts",
+      "title": "作品庫：卡片縮小、原地改名、右鍵選單、改狀態復原、多選",
+      "why": "A、D：v1 分頁列與側欄底的回收站"
+    },
+    {
+      "file": "library-actions.spec.ts",
+      "title": "作品庫：刪除確認與復原、批量標籤、分頁關閉、回收站還原與永久刪除、外部作品原檔不動",
+      "why": "A、D：v1 分頁列與側欄底的回收站"
+    },
+    {
+      "file": "library-ia.spec.ts",
+      "title": "作品庫精簡：側欄分組、一行頁首、篩選彈出層、結果數一致、項目標籤",
+      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+    },
+    {
+      "file": "library-paging.spec.ts",
+      "title": "作品庫：超過一頁時捲到底載入全部、數量是全體、⌘A 選取篩選下的全部並批量修改",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "library-projects.spec.ts",
+      "title": "作品庫項目：側欄、拖放加入、勾選、項目頁、編輯器、刪除與復原",
+      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+    },
+    {
+      "file": "menu-open-keys.spec.ts",
+      "title": "鍵盤打開選單就按 ↓：新建、插入、排版主題、縮放都照按的走",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "model-picker.spec.ts",
+      "title": "New API 模型：打開才查詢、只列對話／顯示全部、搜尋與鍵盤選取、手動輸入、標記、錯誤、Base URL 建議",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "new-api.spec.ts",
+      "title": "設定 New API、獨立確認使用告知，並切換供應商改寫",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "overlay-close-flicker.spec.ts",
+      "title": "關閉對話框、大圖預覽、選單、popover、懸停卡片、工具提示、側欄收合：只淡出一次，不閃、不跳（QC-134）",
+      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+    },
+    {
+      "file": "overlay-layers.spec.ts",
+      "title": "對話框打開時，側欄拖曳把手在遮罩下面且不可互動（QC-130）",
+      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+    },
+    {
+      "file": "overlay-layers.spec.ts",
+      "title": "編輯頁：對話框與大圖預覽打開時，兩個拖曳把手都碰不到（QC-130）",
+      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+    },
+    {
+      "file": "overlay-layers.spec.ts",
+      "title": "視頻全螢幕時側欄把手不能聚焦（QC-130）",
+      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+    },
+    {
+      "file": "page-focus.spec.ts",
+      "title": "換頁後標題取得焦點但滑鼠看不到框；鍵盤看得到，Tab 照常顯示（QC-140）",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "project-groups.spec.ts",
+      "title": "分組「⋯」緊跟在段首資訊後面（QC-121）",
+      "why": "需確認：拖曳提示在 v2 下沒出現（早上的清單裡是通過的）"
+    },
+    {
+      "file": "projects-motion.spec.ts",
+      "title": "收起的側欄：項目很多時可以捲動，名稱浮在旁邊",
+      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+    },
+    {
+      "file": "prompts-page.spec.ts",
+      "title": "內建唯讀可複製、自訂指令的建立與儲存、搜尋高亮、刪除確認",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "prompts-page.spec.ts",
+      "title": "AI 直接寫入內容框：空白時生成、有內容時修改、撤銷、歷史恢復",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "prompts-page.spec.ts",
+      "title": "長內容：整頁捲得到底、游標所在行看得到、框底一列一直在",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "prompts-page.spec.ts",
+      "title": "匯出與匯入：同名另存副本，不覆蓋",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "prompts-page.spec.ts",
+      "title": "Prompt 頁：淺色、深色與 English 都排得下",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "publish-data.spec.ts",
+      "title": "發布資料：卡片、AI 從正文提取與撤銷、手改不覆蓋、套用到其他平台、裁切",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "publish-data.spec.ts",
+      "title": "發布資料：部分失敗就地重試、AI 未設定、正文為空",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "publish-data.spec.ts",
+      "title": "發布資料：AI 未設定時按鈕停用並引導；正文為空時說明",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "publish-data.spec.ts",
+      "title": "發布資料：貼圖的封面是第一張圖，視頻的封面是影片畫格",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "raw-syntax.spec.ts",
+      "title": "切換到視覺不再詢問；HTML、腳註、參照、數學原樣保留；img 顯示為圖片",
+      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
+    },
+    {
+      "file": "save-chip.spec.ts",
+      "title": "平常不顯示；存好後短暫「已儲存」再消失；字數不跳動",
+      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
+    },
+    {
+      "file": "save-chip.spec.ts",
+      "title": "衝突時持續顯示，點擊可開啟處理",
+      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
+    },
+    {
+      "file": "selection-toolbar.spec.ts",
+      "title": "工具列和頁面分得開：淺色與深色（QC-140）",
+      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
+    },
+    {
+      "file": "selection-toolbar.spec.ts",
+      "title": "打開 Prompt 或語氣，工具列不移動，清單完整留在視窗裡（QC-140）",
+      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
+    },
+    {
+      "file": "selection-toolbar.spec.ts",
+      "title": "自訂 prompt 在別處新增、改名、排序、刪除，面板和清單立刻跟上（QC-140）",
+      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
+    },
+    {
+      "file": "selection-toolbar.spec.ts",
+      "title": "全文指令：清單說明去哪裡用，AI 面板選了就讀整篇（QC-140、QC-151）",
+      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
+    },
+    {
+      "file": "selection-toolbar.spec.ts",
+      "title": "內建指令的名稱跟著介面語言（QC-140）",
+      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
+    },
+    {
+      "file": "selection-toolbar.spec.ts",
+      "title": "Prompt 頁開著時，別處的修改和刪除不會被蓋回去（QC-140）",
+      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
+    },
+    {
+      "file": "semantic-sources.spec.ts",
+      "title": "來源與連線方式：同意框與設定頁都寫明，資料來自服務（QC-150）",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "semantic-sources.spec.ts",
+      "title": "鏡像失敗時改用官方：下載中顯示正在用哪個來源（QC-150）",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "semantic-sources.spec.ts",
+      "title": "兩個來源都失敗：分別說明原因，保留重新下載（QC-150）",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "server-text.spec.ts",
+      "title": "服務端文字跟隨介面語言：English 的 AI 錯誤、简体的備份錯誤",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "settings-ai-motion.spec.ts",
+      "title": "設定與 AI：分段切換、設定分類、測試連線（測試模式不滑動）",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "settings-theme.spec.ts",
+      "title": "設定：分類導覽、主題即時套用並記住、備份預設 3 份",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "shell-motion.spec.ts",
+      "title": "殼層：換頁焦點到標題、側欄收合後內容到位、分頁拖曳排序與取消",
+      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+    },
+    {
+      "file": "sidebar.spec.ts",
+      "title": "側欄：分組、調寬上下限、收起圖示列、記住狀態與服務狀態點",
+      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+    },
+    {
+      "file": "text-script.spec.ts",
+      "title": "作品文字字體：全域設定與項目覆寫",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "ui-sdk.spec.ts",
+      "title": "UI SDK：選單、彈出層、對話框、大圖、分頁與單選都是 UI SDK 的部件",
+      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+    },
+    {
+      "file": "video-fullscreen.spec.ts",
+      "title": "視頻全屏：素材庫、大圖預覽、視頻作品；Esc 退出",
+      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
+    },
+    {
+      "file": "video-work.spec.ts",
+      "title": "視頻：選視頻、播放與 ←→、截取封面、共用與抖音文案、Gemini 理解與採用建議",
+      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
+    },
+    {
+      "file": "video-work.spec.ts",
+      "title": "視頻：長視頻預設低解析度、超過 2 GB 無法分析、分析失敗可重試、上傳中鎖住封面與分析",
+      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
+    },
+    {
+      "file": "video-work.spec.ts",
+      "title": "視頻：金鑰在開著的頁面之後才設定，AI 面板跟著更新（QC-055）",
+      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
+    },
+    {
+      "file": "wechat-draft.spec.ts",
+      "title": "入口與連接部署：未設定時引導、五步設定、40164 白名單、設定頁；AppSecret 不留在畫面",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "wechat-draft.spec.ts",
+      "title": "部署失敗與同名 Worker：權限不足、沒有子網域（再輸入 AppSecret）、別人的同名 Worker 先問再改名",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "wechat-draft.spec.ts",
+      "title": "傳送：首次告知、確認單、缺封面、進度與取消、圖片被拒後略過、成功與通知、再傳更新、原草稿不在、40164",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "wechat-draft.spec.ts",
+      "title": "紀錄：作品列表的草稿箱標記與已修改未重傳、歷史時間軸與傳送紀錄、匯入任務",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "wechat-layout.spec.ts",
+      "title": "公眾號排版：四套主題、預覽就是貼上的樣子、每件作品記住主題、新作品沿用上次選的",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "wechat-layout.spec.ts",
+      "title": "複製到公眾號：首次說明、已複製 2 秒、待上傳清單、複製圖 n、全部匯出、⌘⇧C、失敗時再試與另存 HTML",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "wechat-layout.spec.ts",
+      "title": "狀態：空正文、超長正文、只有圖片、外部掛載圖片遺失（原檔不動）、本機服務未回應",
+      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
+    },
+    {
+      "file": "window-chrome.spec.ts",
+      "title": "視窗外框：沒有標題列、紅綠燈與按鈕群、44px 頂列與拖曳區、收起與全螢幕、窄視窗",
+      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+    },
+    {
+      "file": "window-chrome.spec.ts",
+      "title": "前進／後退：記錄頁面與作品、⌘[ ⌘]、選單、滑鼠側鍵、歷史清單、不記篩選",
+      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+    },
+    {
+      "file": "window-chrome.spec.ts",
+      "title": "前進／後退：已關閉的分頁放回原位、回收站的作品、永久刪除略過、素材檢視、捲動位置",
+      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+    },
+    {
+      "file": "window-chrome.spec.ts",
+      "title": "拖曳區：頂欄與蓋在上面的對話框、大圖、選單裡的按鈕都點得到，空白處照樣拖視窗（QC-153）",
+      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+    },
+    {
+      "file": "window-chrome.spec.ts",
+      "title": "頂列左邊的標題不被視窗按鈕蓋住：側欄收起的每一頁、大圖預覽（QC-153）",
+      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+    }
+  ],
+  "v1Only": [
+    {
+      "file": "shell-switch.spec.ts",
+      "title": "*",
+      "why": "驗開發版預設 v1 與切換"
+    },
+    {
+      "file": "shell-v2.spec.ts",
+      "title": "*",
+      "why": "從 v1 起步，自己切到 v2（一般 lane 已跑）"
+    },
+    {
+      "file": "data-protection.spec.ts",
+      "title": "唯讀：原檔不見、資料夾卸載，修改留在視窗、外部資料夾不被寫入（資料保護，v1）",
+      "why": "v1 那一支；v2 那一支自己切到 v2"
+    },
+    {
+      "file": "editor-blank.spec.ts",
+      "title": "空白文章只有一個內容區，每次編輯只存一版（QC-165，v1）",
+      "why": "v1 那一支；v2 那一支自己切到 v2"
+    },
+    {
+      "file": "tab-restore.spec.ts",
+      "title": "剛開、剛切、剛關的分頁，重新載入和重開 App 後都在（QC-164，v1）",
+      "why": "v1 那一支；v2 那一支自己切到 v2"
+    }
+  ],
+  "alreadyV2": [
+    {
+      "file": "layout-matrix-v2.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "editor-v2.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "editor-v2-features.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "work-v2.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "shell-v2-sidebar-width.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "ui-components.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "data-protection.spec.ts",
+      "title": "唯讀：原檔不見、資料夾卸載，修改留在視窗、外部資料夾不被寫入（資料保護，v2）",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "data-protection.spec.ts",
+      "title": "v2 儲存失敗：狀態列說儲存失敗，輸入不遺失，按重試存進去（資料保護）",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "data-protection.spec.ts",
+      "title": "v2 版本衝突：對照雙方、不靜默覆蓋，保留雙方後兩邊都在（資料保護）",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "data-protection.spec.ts",
+      "title": "v2 從 Finder 拖檔案進正文：插在指的位置，複製進作品，原檔不動（資料保護）",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "data-protection.spec.ts",
+      "title": "v2 AI 與 Agent 直接寫入：歷史標明是誰，寫入前的版本能從歷史恢復（資料保護）",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "editor-blank.spec.ts",
+      "title": "空白文章只有一個內容區，每次編輯只存一版（QC-165，v2）",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "tab-restore.spec.ts",
+      "title": "剛開、剛切、剛關的分頁，重新載入和重開 App 後都在（QC-164，v2）",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    }
+  ]
+}

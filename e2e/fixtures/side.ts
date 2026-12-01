@@ -1,8 +1,12 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { shellOf } from './nav.js';
 
 /**
  * The work editor's right sidebar (QC-085): 預覽, AI, 歷史, 素材 are its
  * tabs. Specs that used the old 預覽 / 歷史 buttons bring a tab forward here.
+ * In shell v2 (QC-161) the same panels are inspectors opened from the 作品列;
+ * showSideTab() opens the one of that name there. v2 has no 預覽 tab: its
+ * preview is the stage of 適配 and 發布.
  */
 
 /** The visible work tab's sidebar. */
@@ -20,6 +24,10 @@ export function sidePane(page: Page): Locator {
  * `name` is the tab's label in the current language (預覽, AI, 歷史, 素材, …).
  */
 export async function showSideTab(page: Page, name: string): Promise<void> {
+  if ((await shellOf(page)) === 'v2') {
+    await showInspector(page, name);
+    return;
+  }
   const side = editorSide(page);
   await expect(side).toBeVisible();
   const label = new RegExp(`^${name}`);
@@ -38,4 +46,17 @@ export async function collapseSide(page: Page): Promise<void> {
   const button = side.locator('.side__collapse');
   if (await button.isVisible()) await button.click();
   await expect(side.locator('.side__panel')).toBeHidden();
+}
+
+/** v2: open the 作品列 inspector called `name` (AI, 屬性, 歷史, 素材, 提案, …). */
+async function showInspector(page: Page, name: string): Promise<void> {
+  if (/^預覽/.test(name))
+    throw new Error("shell v2 has no 預覽 tab: the preview is in 適配 and 發布 (QC-161 'B' rows)");
+  const button = page
+    .locator('.tab-pane:not([hidden])')
+    .getByRole('group', { name: '作品列' })
+    .getByRole('toolbar', { name: '檢查器' })
+    .getByRole('button', { name, exact: true });
+  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
 }
