@@ -494,3 +494,9 @@
   font-size: 12px;
   font-weight: 400;
 }
+/* Every count the same quiet grey (board 03); v1's accent count is for v1. */
+:root[data-shell='v2'] .v2-sb .sb__count {
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
