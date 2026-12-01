@@ -2,7 +2,7 @@ import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test as base, type ElectronApplication, type Page } from '@playwright/test';
+import { test as base, expect, type ElectronApplication, type Page } from '@playwright/test';
 import { FakeAiServer } from '../../services/mac-server/test/fake-ai.js';
 import { FakeGeminiVideo } from '../../services/mac-server/test/fake-gemini-video.js';
 import {
@@ -22,6 +22,74 @@ import {
   TEST_TOKEN,
   type TestServer,
 } from '../../services/mac-server/test/helpers.js';
+
+/**
+ * A render loop (QC-161): React's development build warns "Maximum update
+ * depth exceeded", but its production build (what e2e runs) says nothing for
+ * a loop through effects; it only spins. So before the app's scripts run, a
+ * stand-in for the React DevTools hook counts commits: a loop commits
+ * thousands of times a second, while typing, drags and animations stay near
+ * one a frame. Past COMMIT_STORM in one second it logs the same words.
+ */
+const COMMIT_STORM = 600;
+const RENDER_LOOP = /Maximum update depth exceeded/;
+const COMMIT_COUNTER = `(() => {
+  if (window.__REACT_DEVTOOLS_GLOBAL_HOOK__ !== undefined) return;
+  let start = 0;
+  let count = 0;
+  let told = false;
+  window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+    supportsFiber: true,
+    renderers: new Map(),
+    inject(renderer) { this.renderers.set(1, renderer); return 1; },
+    checkDCE() {},
+    onScheduleFiberRoot() {},
+    onCommitFiberUnmount() {},
+    onPostCommitFiberRoot() {},
+    onCommitFiberRoot() {
+      const now = performance.now();
+      if (now - start > 1000) { start = now; count = 0; told = false; }
+      count += 1;
+      if (count > ${String(COMMIT_STORM)} && !told) {
+        told = true;
+        console.error('Maximum update depth exceeded: ' + count + ' React commits within one second (e2e commit counter)');
+      }
+    },
+  };
+})()`;
+
+/**
+ * The app's first window, with the commit counter in place before React ran
+ * (the init script may come too late for a window already loading: then it
+ * is reloaded once, before the spec does anything).
+ */
+async function counted(app: ElectronApplication): Promise<Page> {
+  const page = await app.firstWindow();
+  await page.waitForLoadState('domcontentloaded');
+  const ready = () =>
+    page.evaluate<boolean>('(window.__REACT_DEVTOOLS_GLOBAL_HOOK__?.renderers?.size ?? 0) > 0');
+  if (!(await ready())) {
+    await page.reload();
+    await page.waitForLoadState('domcontentloaded');
+  }
+  await expect.poll(ready, { message: 'e2e commit counter in place' }).toBe(true);
+  return page;
+}
+
+/** Every window of the app, now and later: collect render-loop messages into `out`. */
+function watchRenderLoops(app: ElectronApplication, out: string[]): void {
+  void app.context().addInitScript(COMMIT_COUNTER);
+  const watch = (page: Page) => {
+    page.on('console', (m) => {
+      if (RENDER_LOOP.test(m.text())) out.push(m.text().slice(0, 500));
+    });
+    page.on('pageerror', (e) => {
+      if (RENDER_LOOP.test(e.message)) out.push(e.message.slice(0, 500));
+    });
+  };
+  for (const page of app.windows()) watch(page);
+  app.on('window', watch);
+}
 
 const requireMacDependency = createRequire(new URL('../../apps/mac/package.json', import.meta.url));
 const entry = fileURLToPath(new URL('./electron-entry.mjs', import.meta.url));
@@ -179,7 +247,9 @@ export const test = base.extend<{ desktop: Desktop }>({
             ...(process.env['QC_SHELL'] ? { QC_SHELL: process.env['QC_SHELL'] } : {}),
           },
         });
+      const loops: string[] = [];
       const app = await launch();
+      watchRenderLoops(app, loops);
       let current: ElectronApplication = app;
       resources.defer(() => current.close());
       // Playwright Test records the spec steps but leaves Electron context tracing to the fixture.
@@ -199,10 +269,11 @@ export const test = base.extend<{ desktop: Desktop }>({
       const relaunch = async () => {
         await current.close();
         current = await launch();
-        return { page: await current.firstWindow(), app: current };
+        watchRenderLoops(current, loops);
+        return { page: await counted(current), app: current };
       };
       await use({
-        page: await app.firstWindow(),
+        page: await counted(app),
         app,
         profile,
         backend,
@@ -214,6 +285,11 @@ export const test = base.extend<{ desktop: Desktop }>({
         semantic: { server: modelServer, power, proxy },
         relaunch,
       });
+      // Both shells: a render loop fails the spec even when every step passed.
+      if (loops.length > 0)
+        throw new Error(
+          `React render loop (${String(loops.length)} messages):\n${[...new Set(loops)].slice(0, 5).join('\n')}`,
+        );
     } finally {
       await resources.disposeAsync();
     }

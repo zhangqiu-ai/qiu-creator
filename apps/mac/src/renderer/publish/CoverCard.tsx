@@ -44,7 +44,12 @@ import type { PublishValues } from './publish-model.js';
 
 type Source = 'body' | 'ai' | 'upload' | 'library';
 
-/** Pixel size of a picture once it loads (null until then, or when it fails). */
+/**
+ * Pixel size of a picture once it loads (null until then, or when it fails).
+ * The same object on every render while the picture stays: CropBox derives
+ * its crop from it in a memo and an effect, and a new object each time would
+ * set that crop again on every render, for ever (QC-161).
+ */
 function useImageSize(src: string | null): { width: number; height: number } | null {
   const [size, setSize] = useState<{ src: string; width: number; height: number } | null>(null);
   useEffect(() => {
@@ -59,7 +64,7 @@ function useImageSize(src: string | null): { width: number; height: number } | n
       alive = false;
     };
   }, [src]);
-  return size !== null && size.src === src ? { width: size.width, height: size.height } : null;
+  return size !== null && size.src === src ? size : null;
 }
 
 const round = (n: number) => Math.round(n * 10_000) / 10_000;
