@@ -76,9 +76,11 @@ interface Box {
  * selection when there is room, else below it. What opens from it (語氣,
  * Prompt) is a popover of its own, so it never moves the toolbar (QC-140).
  */
-function placeFor(rect: Box, mode: EditorMode): Place {
+function placeFor(rect: Box, mode: EditorMode, ceiling = 0): Place {
   if (mode === 'source') return { left: rect.left + 2, top: rect.top - 4, side: 'left' };
-  const above = rect.top > 72;
+  // Above needs the bar's height (about 44 with the gap) clear of the window's top and of
+  // what must stay readable above the text (v2: the title, QC-161 M3).
+  const above = rect.top > Math.max(72, ceiling + 44);
   return {
     left: rect.left + rect.width / 2,
     top: above ? rect.top - 8 : rect.top + rect.height + 8,
@@ -125,6 +127,7 @@ export function SelectionToolbar({
   onNotice,
   onError,
   formatting = null,
+  scope = null,
 }: {
   editor: RefObject<MarkdownEditorHandle | null>;
   /** The scrolling document area: the toolbar follows its scroll. */
@@ -146,6 +149,8 @@ export function SelectionToolbar({
    * 斜體 and 連結 in front of 「問 AI」, which holds the AI actions above.
    */
   formatting?: EditorFormatting | null;
+  /** v2: what an AI action will act on, as the AI inspector says it (「第 1 段」, its 字). */
+  scope?: { label: string; words: number } | null;
 }) {
   const v2 = isV2();
   const [place, setPlace] = useState<Place | null>(null);
@@ -198,7 +203,9 @@ export function SelectionToolbar({
     if (used.current === key) return null;
     used.current = null;
     range.current = r;
-    return placeFor(rect, mode);
+    // v2: the bar does not sit over the work's title (V-02: never over text).
+    const head = isV2() ? document.querySelector('.tab-pane:not([hidden]) .v2-doc-head') : null;
+    return placeFor(rect, mode, head?.getBoundingClientRect().bottom ?? 0);
   }, [editor, mode]);
 
   const show = useCallback((): Place | null => {
@@ -404,6 +411,13 @@ export function SelectionToolbar({
     );
   };
 
+  /** v2: 語氣 or Prompt closes back to 問 AI's list, its first action focused. */
+  const backToList = () => {
+    setExtra(null);
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLButtonElement>('.ftb2__list button:not(:disabled)')?.focus();
+    });
+  };
   const toneForm = () => (
     <form
       className="ftb__more"
@@ -411,9 +425,18 @@ export function SelectionToolbar({
         e.preventDefault();
         sendExtra();
       }}
+      onKeyDownCapture={(e) => {
+        // v2: esc in 語氣 goes back to 問 AI's list, as Prompt's does.
+        if (!v2 || upright || e.key !== 'Escape' || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        e.stopPropagation();
+        backToList();
+      }}
     >
       <input
         type="text"
+        // v2: it replaces the button that opened it, so it takes the focus.
+        autoFocus={v2 && !upright}
         className="ftb__input"
         aria-label={t('ai.presetTone')}
         placeholder={t('ai.tonePlaceholderShort')}
@@ -450,8 +473,11 @@ export function SelectionToolbar({
         onNotice(t('ai.promptSaved', { name }));
       }}
       onClose={() => {
+        if (v2 && !upright) {
+          backToList();
+          return;
+        }
         setExtra(null);
-        if (v2) return;
         requestAnimationFrame(() => {
           bar.current
             ?.querySelector<HTMLButtonElement>(`[aria-keyshortcuts="${promptKeys()}"]`)
@@ -507,7 +533,12 @@ export function SelectionToolbar({
   // v2 (V-02): 粗體 斜體 連結 | 問 AI (the actions above, in one list) | 更多.
   const askList = () => (
     <div className="ftb2__menu">
-      <p className="ftb2__head">{t('workV2.askScope', { count: countWords(selectedText()) })}</p>
+      <p className="ftb2__head">
+        {t('workV2.askScope', {
+          label: scope?.label ?? '',
+          count: scope?.words ?? countWords(selectedText()),
+        })}
+      </p>
       {/* ↑↓ and the one tab stop are UI SDK's Toolbar, as in the bar itself. */}
       <Toolbar orientation="vertical" loop aria-label={t('workV2.askAi')} className="ftb2__list">
         {[...REWRITE, TONE, IMAGE].map((b) => {

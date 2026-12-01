@@ -5,7 +5,15 @@ import {
   type EditorFormatting,
   type FormatCommand,
 } from '@qiu-creator/markdown-editor-web';
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuContent,
+  MenuItem,
+  MenuItemIndicator,
+  MenuSeparator,
+  MenuTrigger,
+} from '@ui-sdk/react/menu';
 import {
   Select,
   SelectContent,
@@ -16,7 +24,7 @@ import {
 } from '@ui-sdk/react/select';
 import { Toggle } from '@ui-sdk/react/toggle';
 import { Toolbar, ToolbarButton, ToolbarSeparator } from '@ui-sdk/react/toolbar';
-import { Fragment, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Icon, type IconName } from './Icon.js';
 import { t } from './i18n.js';
 import { Tip } from './Tip.js';
@@ -25,9 +33,10 @@ import { useContainerWidth } from './ui/AdaptiveToolbar.js';
 /*
  * The v2 editor toolbar (QC-161 M3, PT-20261130-003 V-01 and the collapse
  * board ③): 撤銷 重做 | 段落 | 粗體 斜體 底線 | 清單 編號 | 連結 | 插入 ⋯.
- * By the width of its own row: under 700 底線 and 編號 go into 「⋯」, under 560
- * also 清單 and 連結, under 440 also 粗體 and 斜體 (selecting text still shows
- * the floating bar). 撤銷, 重做, 段落, 插入 and 「⋯」 always stay; 「⋯」 always
+ * When its row is too narrow for everything, measured with the labels as they
+ * are (the language changes them), 底線 and 編號 go into 「⋯」 first, then 清單
+ * and 連結, then 粗體 and 斜體 (selecting text still shows the floating bar);
+ * the board drew these at about 700, 560 and 440. 撤銷, 重做, 段落, 插入 and 「⋯」 always stay; 「⋯」 always
  * holds 行內程式碼, 待辦清單, 表格, 程式碼區塊 and 分隔線. It never scrolls
  * sideways. The commands are the visual editor's own (`formatting`); in source
  * mode they are off and only 插入 works. Keys, focus and menus are UI SDK's.
@@ -38,21 +47,21 @@ type Tool = {
   icon: IconName;
   label: Parameters<typeof t>[0];
   shortcut?: string;
-  /** Moves into 「⋯」 below this width of the toolbar row. */
-  below: number;
+  /** At this fold level (1 first) it moves into 「⋯」. */
+  fold: 1 | 2 | 3;
 };
 
 const TOOLS: readonly (readonly Tool[])[] = [
   [
-    { id: 'bold', icon: 'bold', label: 'ui.tbBold', shortcut: 'Meta+B', below: 440 },
-    { id: 'italic', icon: 'italic', label: 'ui.tbItalic', shortcut: 'Meta+I', below: 440 },
-    { id: 'underline', icon: 'underline', label: 'ui.tbUnderline', shortcut: 'Meta+U', below: 700 },
+    { id: 'bold', icon: 'bold', label: 'ui.tbBold', shortcut: 'Meta+B', fold: 3 },
+    { id: 'italic', icon: 'italic', label: 'ui.tbItalic', shortcut: 'Meta+I', fold: 3 },
+    { id: 'underline', icon: 'underline', label: 'ui.tbUnderline', shortcut: 'Meta+U', fold: 1 },
   ],
   [
-    { id: 'bullet', icon: 'listBullet', label: 'ui.tbBullets', below: 560 },
-    { id: 'number', icon: 'listOrdered', label: 'ui.tbNumbers', below: 700 },
+    { id: 'bullet', icon: 'listBullet', label: 'ui.tbBullets', fold: 2 },
+    { id: 'number', icon: 'listOrdered', label: 'ui.tbNumbers', fold: 1 },
   ],
-  [{ id: 'link', icon: 'link', label: 'ui.tbLink', shortcut: 'Alt+Meta+K', below: 560 }],
+  [{ id: 'link', icon: 'link', label: 'ui.tbLink', shortcut: 'Alt+Meta+K', fold: 2 }],
 ];
 
 const MORE: readonly {
@@ -114,11 +123,44 @@ export function EditorToolbarV2({
   const f = formatting ?? noFormatting;
   const state = useSyncExternalStore(f.subscribe, f.getState);
   const [ref, width] = useContainerWidth<HTMLDivElement>();
-  // Until it is measured, everything stays in the bar (the first frame, a test without layout).
-  const w = width ?? Infinity;
+  const [level, setLevel] = useState(0);
+  // The fold level that fits, from the widths of what is on the bar now (an icon button, a
+  // separator with its margins, 段落 and 插入, whose labels change with the language), not
+  // from fixed breakpoints. These do not change with the level, so this settles at once.
+  useLayoutEffect(() => {
+    const bar = ref.current?.querySelector<HTMLElement>('.v2-edtb__bar');
+    if (width === null || bar === null || bar === undefined) return;
+    const box = (sel: string): number => {
+      const el = bar.querySelector<HTMLElement>(sel);
+      if (el === null) return 0;
+      const style = getComputedStyle(el);
+      return (
+        el.getBoundingClientRect().width +
+        (parseFloat(style.marginLeft) || 0) +
+        (parseFloat(style.marginRight) || 0)
+      );
+    };
+    const icon = box('[data-tb="undo"]');
+    const sep = box('.v2-edtb__sep');
+    const fixed = box('[data-tb="block"]') + box('[data-tb="insert"]');
+    const gap = parseFloat(getComputedStyle(bar).columnGap) || 0;
+    const need = (l: number): number => {
+      const groups = TOOLS.map((g) => g.filter((tool) => tool.fold > l)).filter((g) => g.length);
+      const icons = 3 + groups.reduce((n, g) => n + g.length, 0);
+      const seps = 2 + groups.length;
+      return icons * icon + seps * sep + fixed + gap * (icons + seps + 1);
+    };
+    let next = 3;
+    for (let l = 0; l <= 3; l += 1)
+      if (need(l) <= width + 0.5) {
+        next = l;
+        break;
+      }
+    if (next !== level) setLevel(next);
+  });
   const off = !state.available;
-  const inBar = TOOLS.map((group) => group.filter((tool) => w >= tool.below));
-  const folded = TOOLS.flat().filter((tool) => w < tool.below);
+  const inBar = TOOLS.map((group) => group.filter((tool) => tool.fold > level));
+  const folded = TOOLS.flat().filter((tool) => tool.fold <= level);
   const pressed = (id: Tool['id']): boolean => {
     if (id === 'bullet' || id === 'number') return state.list === id;
     if (id === 'link') return false;
@@ -174,6 +216,7 @@ export function EditorToolbarV2({
             <Tip key={id} text={tipText(label, id)}>
               <ToolbarButton
                 className={`${BTN} ui-btn--icon`}
+                data-tb={id}
                 aria-label={label}
                 aria-keyshortcuts={id === 'undo' ? 'Meta+Z' : 'Shift+Meta+Z'}
                 disabled={off || !(id === 'undo' ? state.canUndo : state.canRedo)}
@@ -197,6 +240,7 @@ export function EditorToolbarV2({
           <ToolbarButton
             render={<SelectTrigger />}
             className={`${BTN} v2-edtb__block`}
+            data-tb="block"
             aria-label={t('ui.tbParagraph')}
             disabled={off}
           >
@@ -232,6 +276,7 @@ export function EditorToolbarV2({
           <ToolbarButton
             render={<MenuTrigger />}
             className={BTN}
+            data-tb="insert"
             disabled={insert.blocked !== null}
             title={insert.blocked ?? undefined}
           >
@@ -291,22 +336,44 @@ export function EditorToolbarV2({
             align="end"
             sideOffset={4}
           >
-            {folded.map((tool) => (
-              <MenuItem
-                key={tool.id}
-                value={tool.id}
-                label={t(tool.label)}
-                className="pop__item"
-                disabled={off}
-                onSelect={() => {
-                  run(tool.id);
-                }}
-              >
-                <Icon name={tool.icon} size={16} />
-                {t(tool.label)}
-                {KEYS[tool.id] !== undefined && <kbd>{KEYS[tool.id]}</kbd>}
-              </MenuItem>
-            ))}
+            {folded.map((tool) =>
+              tool.id === 'link' ? (
+                <MenuItem
+                  key={tool.id}
+                  value={tool.id}
+                  label={t(tool.label)}
+                  className="pop__item"
+                  disabled={off}
+                  onSelect={() => {
+                    run(tool.id);
+                  }}
+                >
+                  <Icon name={tool.icon} size={16} />
+                  {t(tool.label)}
+                  <kbd>{KEYS[tool.id]}</kbd>
+                </MenuItem>
+              ) : (
+                // A mark or a list in here still says whether it is on (a check, and the checkbox role).
+                <MenuCheckboxItem
+                  key={tool.id}
+                  value={tool.id}
+                  label={t(tool.label)}
+                  className="pop__item"
+                  disabled={off}
+                  checked={pressed(tool.id)}
+                  onCheckedChange={() => {
+                    run(tool.id);
+                  }}
+                >
+                  <Icon name={tool.icon} size={16} />
+                  {t(tool.label)}
+                  {KEYS[tool.id] !== undefined && <kbd>{KEYS[tool.id]}</kbd>}
+                  <MenuItemIndicator className="v2-edtb__check">
+                    <Icon name="check" size={14} />
+                  </MenuItemIndicator>
+                </MenuCheckboxItem>
+              ),
+            )}
             {folded.length > 0 && <MenuSeparator className="pop__sep" />}
             {MORE.map((item) => (
               <MenuItem

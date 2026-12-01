@@ -27,9 +27,12 @@ function selectedText(doc: HTMLElement, mode: 'visual' | 'source'): string {
 export function useSelectedWords(
   doc: RefObject<HTMLElement | null>,
   mode: 'visual' | 'source',
+  /** Only where it is shown (v2's status bar). */
+  enabled = true,
 ): number {
   const [count, setCount] = useState(0);
   useEffect(() => {
+    if (!enabled) return;
     const read = () => {
       const el = doc.current;
       const next = el === null ? 0 : countWords(selectedText(el, mode));
@@ -43,7 +46,7 @@ export function useSelectedWords(
       document.removeEventListener('selectionchange', read);
       document.removeEventListener('select', read, true);
     };
-  }, [doc, mode]);
+  }, [doc, mode, enabled]);
   return count;
 }
 

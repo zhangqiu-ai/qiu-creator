@@ -47,7 +47,7 @@ export const workV2 = defineMessages({
     aiAsk: '補充指令',
     aiNote: 'AI 直接寫入正文；每次寫入前留快照，可一鍵撤銷。',
     askAi: '問 AI',
-    askScope: '選取的段落 · {count} 字',
+    askScope: '作用於{label} · {count} 字',
     askPrompt: 'Prompt…',
     restoreRev: '恢復 r{n}',
     summaryWechatNote: '留空時，公眾號通常會自動擷取正文開頭（以公眾號實際為準）。',
@@ -94,7 +94,7 @@ export const workV2 = defineMessages({
     aiAsk: '补充指令',
     aiNote: 'AI 直接写入正文；每次写入前留快照，可一键撤销。',
     askAi: '问 AI',
-    askScope: '选取的段落 · {count} 字',
+    askScope: '作用于{label} · {count} 字',
     askPrompt: 'Prompt…',
     restoreRev: '恢复 r{n}',
     summaryWechatNote: '留空时，公众号通常会自动截取正文开头（以公众号实际为准）。',
@@ -142,7 +142,7 @@ export const workV2 = defineMessages({
     aiNote:
       'AI writes straight into the text; a snapshot is kept before each write, one click undoes it.',
     askAi: 'Ask AI',
-    askScope: 'Selected paragraphs · {count} chars',
+    askScope: 'Acts on {label} · {count} chars',
     askPrompt: 'Prompt…',
     restoreRev: 'Restore r{n}',
     summaryWechatNote:

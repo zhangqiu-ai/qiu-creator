@@ -281,6 +281,7 @@ function SessionEditor({
   // The visual editor's formatting for the v2 toolbar; a new one with each editor mount.
   const [formatting, setFormatting] = useState<EditorFormatting | null>(null);
   useEffect(() => {
+    if (!v2) return;
     const next = editor.current?.formatting ?? null;
     if (next !== formatting) setFormatting(next);
   });
@@ -848,7 +849,7 @@ function SessionEditor({
   const rev = numbers.get(state.baseRevision);
   const words = useMemo(() => countWords(state.draft.markdown), [state.draft.markdown]);
   // v2 (QC-161 M2-4): what the mode bar and the status bar show for this work.
-  const selectedWords = useSelectedWords(docRef, mode);
+  const selectedWords = useSelectedWords(docRef, mode, v2);
   const savedAt = useSavedAt(state.status, work.updated_at);
   const unkept = rewriteState?.candidate != null;
   useEffect(() => {
@@ -1278,6 +1279,7 @@ function SessionEditor({
                 }
                 imageDisabledReason={imageDisabledReason}
                 formatting={v2 ? formatting : null}
+                scope={v2 ? aiSelection : null}
                 onAction={onToolbar}
                 onManagePrompts={() => {
                   void session.save().finally(() => onOpenPrompts?.());

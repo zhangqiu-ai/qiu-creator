@@ -6,7 +6,9 @@ import { mount } from './helpers.js';
 /*
  * QC-161 M3: the formatting a host toolbar drives (v2 draws its own toolbar,
  * which collapses into 「更多」 by width). The commands are MDXEditor's own, so
- * the Markdown they produce is what its toolbar produced.
+ * the Markdown they produce is what its toolbar produced. Marks on a range
+ * of text (粗體, 斜體, 底線, 行內程式碼, 連結) need a browser's selection and
+ * are checked in e2e (editor-v2.spec).
  */
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -56,6 +58,12 @@ describe('host formatting (QC-161 M3)', () => {
   it('leaves MDXEditor’s own toolbar out when the host draws one', async () => {
     const { m } = await editor('段落\n');
     expect(m.container.querySelector('.mdxeditor-toolbar')).toBeNull();
+    m.unmount();
+  });
+
+  it('still draws MDXEditor’s toolbar by default (v1)', async () => {
+    const m = await mount(<MarkdownEditor markdown={'段落\n'} onChange={() => undefined} />);
+    expect(m.container.querySelector('.mdxeditor-toolbar')).not.toBeNull();
     m.unmount();
   });
 
@@ -113,7 +121,13 @@ describe('host formatting (QC-161 M3)', () => {
     await run('undo');
     expect(handle.getMarkdown()).not.toContain('---');
     await run('table');
-    expect(handle.getMarkdown()).toContain('|');
+    // A 3 × 3 table: a header row, the separator row and two more.
+    const rows = handle
+      .getMarkdown()
+      .split('\n')
+      .filter((line) => line.startsWith('|'));
+    expect(rows).toHaveLength(4);
+    expect(rows[1]).toMatch(/^\|\s*-+\s*\|\s*-+\s*\|\s*-+\s*\|$/);
     m.unmount();
   });
 

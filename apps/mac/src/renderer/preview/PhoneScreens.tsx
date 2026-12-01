@@ -193,7 +193,9 @@ export function FeedScreen({ model, actions }: { model: PhoneModel; actions: Pho
       return (
         <div className="ph-fcard" aria-hidden="true">
           <span className="ph-fcard__ph" style={{ aspectRatio: String(card.ratio) }} />
-          <div className="ph-fcard__t">{card.title}</div>
+          <div className="ph-fcard__t">
+            <span className="ph-tap__text">{card.title}</span>
+          </div>
           <div className="ph-fcard__u">
             <i />
             {ui.feedUser}

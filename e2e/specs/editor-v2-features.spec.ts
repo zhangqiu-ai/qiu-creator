@@ -143,10 +143,21 @@ test('v2 文章：衝突與儲存、屬性標籤與項目、⌘/、斜線與素�
     await select(page, '第二段寫竹林小徑');
     await expect(page.getByRole('toolbar', { name: 'AI 工具' })).toBeVisible();
     await page.keyboard.press('Meta+Shift+KeyK');
-    await expect(
-      page.getByRole('dialog', { name: '問 AI' }).getByRole('listbox', { name: 'Prompt' }),
-    ).toBeVisible();
+    const ask = page.getByRole('dialog', { name: '問 AI' });
+    await expect(ask.getByRole('listbox', { name: 'Prompt' })).toBeVisible();
+    // esc: Prompt goes back to 問 AI's list, its first action focused; esc again closes it.
     await page.keyboard.press('Escape');
+    const list = page.getByRole('toolbar', { name: '問 AI' });
+    await expect(list.getByRole('button', { name: '潤色' })).toBeFocused();
+    // 語氣 from the keys: its field takes the focus, and esc goes back to the list.
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowDown');
+    await expect(list.getByRole('button', { name: '語氣' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('textbox', { name: '語氣' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(list.getByRole('button', { name: '潤色' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(ask).toBeHidden();
     await content(page).getByText('第二段寫竹林小徑。').click({ clickCount: 3 });
     await page
       .getByRole('toolbar', { name: 'AI 工具' })
@@ -178,9 +189,11 @@ test('v2 文章：衝突與儲存、屬性標籤與項目、⌘/、斜線與素�
       markdown: `${now.markdown}別處的修改\n`,
     });
     await pane(page).getByRole('button', { name: '比對並合併' }).click();
+    // The conflict dialog opens on the 409 (it cannot be dismissed without a choice); the
+    // status bar says 衝突 and has 對照 to open it again.
+    await expect(page.getByRole('dialog', { name: '版本衝突' })).toBeVisible();
     await expect(status(page)).toContainText('衝突');
-    await expect(page.getByRole('dialog').first()).toBeVisible();
-    await page.keyboard.press('Escape');
+    await expect(status(page).getByRole('button', { name: '對照' })).toHaveCount(1);
   });
 });
 

@@ -525,7 +525,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         }),
         // A new language reaches an open editor through `update`, without a remount.
         liveTranslationPlugin({ translation }),
-        formattingBridgePlugin({ bridge: formatting }),
+        // Only a host toolbar reads the formatting (MDXEditor's own toolbar has its own).
+        ...(showToolbar ? [] : [formattingBridgePlugin({ bridge: formatting })]),
       ],
       [hasResolver, locale, translation, linkShortcut, showToolbar, formatting],
     );

@@ -51,6 +51,9 @@ export function HistoryPanel({
   const [confirming, setConfirming] = useState(false);
   // v2: a row's 恢復 button picks the revision and goes straight to the confirm step once it loads.
   const confirmNext = useRef<string | null>(null);
+  // Reached from that button, the confirm step appears once the version loads: its focus
+  // goes to 取消, so a second ↩ cannot restore before the person has read it.
+  const [fromRow, setFromRow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   // 傳送紀錄 (QC-137): sends to Drafts on the same timeline, newest first.
@@ -81,10 +84,14 @@ export function HistoryPanel({
       .then((d) => {
         if (!alive) return;
         setDetail(d);
-        if (confirmNext.current === selected) setConfirming(true);
+        if (confirmNext.current === selected) {
+          setFromRow(true);
+          setConfirming(true);
+        }
         confirmNext.current = null;
       })
       .catch(() => {
+        confirmNext.current = null;
         if (alive) setLoadFailed(true);
       });
     return () => {
@@ -185,6 +192,7 @@ export function HistoryPanel({
             onClick={() => {
               setMessage(null);
               if (selected === r.revision_id && detail !== null) {
+                setFromRow(true);
                 setConfirming(true);
                 return;
               }
@@ -319,7 +327,7 @@ export function HistoryPanel({
                   type="button"
                   className="btn btn--primary"
                   disabled={busy}
-                  autoFocus
+                  autoFocus={!fromRow}
                   onClick={restore}
                 >
                   {t('editor.confirmRestore')}
@@ -327,6 +335,7 @@ export function HistoryPanel({
                 <button
                   type="button"
                   className="btn btn--ghost"
+                  autoFocus={fromRow}
                   onClick={() => {
                     setConfirming(false);
                   }}
@@ -343,6 +352,7 @@ export function HistoryPanel({
                 disabled={isCurrent || readOnly || detail === null}
                 title={readOnly ? t('editor.restoreDisabled') : undefined}
                 onClick={() => {
+                  setFromRow(false);
                   setConfirming(true);
                 }}
               >

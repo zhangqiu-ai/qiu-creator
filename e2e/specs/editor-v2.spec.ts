@@ -94,6 +94,7 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
     .click();
   await page.locator('.card-grid .wcard').filter({ hasText: work.title }).first().click();
   await expect(content(page)).toContainText('四月搭架');
+  const md = async () => (await c.works.get(work.id)).markdown;
 
   await test.step('標題是正文第一行：改了就存，↩ 進正文；沒有頁首列', async () => {
     await expect(pane(page).locator('.editor__bar')).toHaveCount(0);
@@ -133,10 +134,26 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
     await expect
       .poll(async () => (await c.works.get(work.id)).markdown)
       .not.toContain('- 三月中旬');
-    // 「更多」 always has the rest of v1's toolbar.
+    // 斜體 and 底線 from the bar; 行內程式碼 from 「更多」, which has the rest of v1's toolbar.
+    await select(page, '第二十天移进大盆');
+    await format(page).getByRole('button', { name: '斜體', exact: true }).click();
+    await expect.poll(md).toContain('*第二十天移进大盆*');
+    await format(page).getByRole('button', { name: '斜體', exact: true }).click();
+    await format(page).getByRole('button', { name: '底線', exact: true }).click();
+    await expect.poll(md).toContain('<u>第二十天移进大盆</u>');
+    await format(page).getByRole('button', { name: '底線', exact: true }).click();
+    await expect.poll(md).not.toContain('<u>');
     await format(page).getByRole('button', { name: '更多', exact: true }).click();
     for (const name of ['行內程式碼', '待辦清單', '表格', '程式碼區塊', '分隔線'])
       await expect(page.getByRole('menuitem', { name })).toBeVisible();
+    await page.getByRole('menuitem', { name: '行內程式碼' }).click();
+    await expect.poll(md).toContain('`第二十天移进大盆`');
+    await format(page).getByRole('button', { name: '撤銷' }).click();
+    await expect.poll(md).not.toContain('`');
+    // 連結 opens MDXEditor's link dialog on the selection.
+    await select(page, '第七天出芽');
+    await format(page).getByRole('button', { name: '連結', exact: true }).click();
+    await expect(page.locator('[class*="linkDialogEditForm"]')).toBeVisible();
     await page.keyboard.press('Escape');
     // 插入: 從素材庫 and 上傳圖片, as v1's 插入 menu.
     await format(page).getByRole('button', { name: /^插入/ }).click();
@@ -170,7 +187,7 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
     await expect(inspector(page, '歷史')).toHaveAttribute('aria-pressed', 'true');
     const history = side(page).getByRole('complementary', { name: '版本歷史' });
     const before = (await c.works.revisions(work.id)).items.length;
-    await history.getByRole('button', { name: '恢復 r1' }).click();
+    await history.getByRole('button', { name: '恢復 r1', exact: true }).click();
     const confirm = history.getByRole('alertdialog', { name: '確認恢復' });
     await expect(confirm).toBeVisible();
     await confirm.getByRole('button', { name: '確認恢復' }).click();
@@ -180,6 +197,16 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
   });
 
   await test.step('選取工具列：粗體 斜體 連結 | 問 AI | 更多；問 AI 列出 AI 動作', async () => {
+    // On the first paragraph there is no room above without covering the title: it goes below.
+    await select(page, '今年春天');
+    await expect(selectionBar(page)).toBeVisible();
+    const titleBox = await pane(page)
+      .getByRole('textbox', { name: '標題', exact: true })
+      .boundingBox();
+    const barBox = await selectionBar(page).boundingBox();
+    const titleBottom = (titleBox?.y ?? 0) + (titleBox?.height ?? 0);
+    expect(barBox?.y ?? 0).toBeGreaterThanOrEqual(titleBottom - 1);
+    await page.keyboard.press('Escape');
     await select(page, '第七天出芽');
     await expect(selectionBar(page)).toBeVisible();
     for (const name of ['粗體', '斜體', '連結', '問 AI', '更多'])
@@ -237,7 +264,7 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
     await expect(pane(page)).toHaveAttribute('data-mode', 'create');
   });
 
-  await test.step('素材：三欄，方向鍵照著欄走，↩ 插入', async () => {
+  await test.step('素材：三欄，方向鍵照著欄走（↩ 插入在 editor-v2-features）', async () => {
     await inspector(page, '素材').click();
     const drawer = side(page).getByRole('complementary', { name: '素材抽屜' });
     const tiles = drawer.getByRole('option');
@@ -264,8 +291,15 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
       )
       .toBeLessThanOrEqual(0);
     await expect(format(page).getByRole('button', { name: '底線', exact: true })).toHaveCount(0);
+    // Folded, a mark still says whether it is on.
+    await select(page, '第七天');
     await format(page).getByRole('button', { name: '更多', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: /^底線/ })).toBeVisible();
+    const underline = page.getByRole('menuitemcheckbox', { name: /^底線/ });
+    await expect(underline).toHaveAttribute('aria-checked', 'false');
+    await underline.click();
+    await expect.poll(md).toContain('<u>第七天</u>');
+    // A checkbox item: the menu stays open and the item now says it is on.
+    await expect(underline).toHaveAttribute('aria-checked', 'true');
     await page.keyboard.press('Escape');
   });
 });

@@ -60,6 +60,8 @@ export function RewriteTabV2({
   const run = (pick: Pick | null) => {
     if (busy) return;
     const model = currentModel(choices, 'rewrite');
+    // A tone typed for 語氣 is not an instruction for another way.
+    const extra = tone && !(pick?.kind === 'preset' && pick.mode === 'tone') ? '' : text.trim();
     if (pick?.kind === 'prompt') {
       if (pick.prompt.scene === 'full') {
         if (ft.block !== null) return;
@@ -79,6 +81,7 @@ export function RewriteTabV2({
         });
       }
       setText('');
+      setTone(false);
       return;
     }
     if (s.block !== null) return;
@@ -354,7 +357,12 @@ export function RewriteTabV2({
             ))}
             {onExtract !== undefined && (
               <li>
-                <button type="button" className="ai2__row" onClick={onExtract}>
+                <button
+                  type="button"
+                  className="ai2__row"
+                  disabled={readOnly || s.block !== null}
+                  onClick={onExtract}
+                >
                   <Icon name="chevronRight" size={15} />
                   {t('workV2.aiExtract')}
                 </button>

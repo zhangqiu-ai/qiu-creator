@@ -90,7 +90,7 @@
   color: var(--ui-text-secondary);
 }
 
-/* The reading column (方案 8.1): 780 wide, 56 at the sides (24 when narrow), the title first. */
+/* The reading column (方案 8.1): 780 wide with its 56 sides (24 when narrow), so about 670 of text, as the board; the title first. */
 :root[data-shell='v2'] .tab-pane > main.editor {
   container: v2doc / inline-size;
 }
@@ -113,7 +113,7 @@
 :root[data-shell='v2'] .editor__doc .qc-md-editor__confirm {
   box-sizing: border-box;
   width: 100%;
-  max-width: calc(780px + 2 * 56px);
+  max-width: 780px;
   margin-left: auto;
   margin-right: auto;
   padding-left: 56px;
@@ -203,7 +203,7 @@
   overflow-x: auto;
 }
 :root[data-shell='v2'] .editor__doc .qc-md-editor__source {
-  max-width: calc(780px + 2 * 56px);
+  max-width: 780px;
   padding-top: 20px;
   padding-bottom: 96px;
   font-size: 14px;

@@ -134,11 +134,16 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
         }),
       )
       .toBeLessThanOrEqual(0);
+    // What does not fit is in 「更多」 (measured), never cut: 「更多」 is whole inside the row.
     const format = toolbar.getByRole('toolbar', { name: '格式' });
-    await expect(format.getByRole('button', { name: '連結', exact: true })).toHaveCount(0);
-    await format.getByRole('button', { name: '更多', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: /^連結/ })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: /^底線/ })).toBeVisible();
+    const more = format.getByRole('button', { name: '更多', exact: true });
+    const row = await toolbar.boundingBox();
+    const moreBox = await more.boundingBox();
+    expect((moreBox?.x ?? 0) + (moreBox?.width ?? 0)).toBeLessThanOrEqual(
+      (row?.x ?? 0) + (row?.width ?? 0),
+    );
+    await more.click();
+    await expect(page.getByRole('menuitem', { name: '分隔線' })).toBeVisible();
     await page.keyboard.press('Escape');
     await shot(page, 'adapt-1440');
     // An inspector is a drawer over 適配, as wide as the docked one.
@@ -223,7 +228,8 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
           text,
       };
     });
-    expect(Math.round(cut.lines)).toBe(2);
+    expect(cut.lines).toBeGreaterThan(1.95);
+    expect(cut.lines).toBeLessThan(2.05);
     expect(Math.abs(cut.gap)).toBeLessThanOrEqual(1);
     await stage.getByRole('tab', { name: '正文' }).click();
     const follow = stage.locator('.pv-follow');

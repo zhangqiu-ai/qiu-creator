@@ -127,7 +127,8 @@ export class FormattingBridge implements EditorFormatting {
     const watchHistory = (editor: LexicalEditor | null) => {
       historyOff?.();
       historyOff = null;
-      this.history = { canUndo: false, canRedo: false };
+      // A nested editor (a table cell, a code block) taking focus keeps the last state;
+      // the next CAN_UNDO／CAN_REDO from it corrects it.
       if (editor === null) return;
       historyOff = mergeRegister(
         editor.registerCommand(
