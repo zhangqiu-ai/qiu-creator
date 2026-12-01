@@ -1,11 +1,4 @@
 
-## QC-163: 介面文案殘留「NOT_VERIFIED」字樣
-
-**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
-
-QC-161 M2-4 發現，使用者看得到的文案裡還有開發用的「NOT_VERIFIED」：`draft.ts` 4 則（三種語言各一份）、`publish.ts` 的摘要說明（v1）、`wechatLayout.ts`。M2-4 只改了 v2 發布資料裡的一則。改成使用者看得懂的說法（例如「尚未實測」），並加測試防止 i18n 目錄再出現這類開發標記。
-
-**Started:** 2026-12-01
 
 ## QC-161: 全軟體 UI／UX 重構
 

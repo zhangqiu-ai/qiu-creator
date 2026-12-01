@@ -1,3 +1,11 @@
+## QC-163: 介面文案殘留「NOT_VERIFIED」字樣
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：三種語言共 6 則文案的「NOT_VERIFIED」改成「尚未實測／尚未实测／not yet tested」，發布資料摘要的說明改成「以公眾號實際為準」。新增 i18n 測試：目錄裡只要出現開發標記或內部任務編號就失敗。單元 1805/0；e2e 一般 142/0/16、動效 143/0/15。
+
+**Completed:** 2026-12-01
+
 ## QC-164: 重新載入後只恢復部分作品分頁
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
