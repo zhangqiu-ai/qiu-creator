@@ -878,7 +878,7 @@ function TitleCard(
         aria-label={fieldName('title', platform)}
         rows={1}
         value={values.title}
-        placeholder={t('publish.titleEmpty')}
+        placeholder={t(v2 ? 'workV2.titleEmpty' : 'publish.titleEmpty')}
         onChange={(e) => {
           session.edit({ title: e.target.value.replace(/\n/g, '') }, false);
           extract.forget(platform, 'title');
@@ -1559,7 +1559,7 @@ export function ExtractTools({
       </button>
       {ask && (
         <Dialog
-          title={t('publish.introTitle')}
+          title={t(v2 ? 'workV2.introTitle' : 'publish.introTitle')}
           onClose={() => {
             setAsk(false);
           }}
@@ -1590,7 +1590,7 @@ export function ExtractTools({
                   go();
                 }}
               >
-                {t('publish.introGo')}
+                {t(v2 ? 'workV2.introGo' : 'publish.introGo')}
               </button>
             </>
           }

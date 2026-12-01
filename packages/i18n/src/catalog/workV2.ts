@@ -111,6 +111,9 @@ export const workV2 = defineMessages({
     fullConfirm: '改寫全文（{count} 字）？',
     fullConfirmGo: '改寫全文',
     fullConfirmNote: '全文會送到雲端 AI；寫入前留快照，可以撤銷。',
+    titleEmpty: '還沒填 · 可按上方「AI 智能完善」',
+    introTitle: '第一次用 AI 智能完善',
+    introGo: '同意並填入',
     summaryWechatNote: '留空時，公眾號通常會自動擷取正文開頭（以公眾號實際為準）。',
   },
   'zh-Hans': {
@@ -219,6 +222,9 @@ export const workV2 = defineMessages({
     fullConfirm: '改写全文（{count} 字）？',
     fullConfirmGo: '改写全文',
     fullConfirmNote: '全文会送到云端 AI；写入前留快照，可以撤销。',
+    titleEmpty: '还没填 · 可按上方“AI 智能完善”',
+    introTitle: '第一次用 AI 智能完善',
+    introGo: '同意并填入',
     summaryWechatNote: '留空时，公众号通常会自动截取正文开头（以公众号实际为准）。',
   },
   en: {
@@ -328,6 +334,9 @@ export const workV2 = defineMessages({
     fullConfirm: 'Rewrite the whole text ({count} characters)?',
     fullConfirmGo: 'Rewrite all',
     fullConfirmNote: 'The whole text goes to the cloud AI; a snapshot is kept first and it can be undone.',
+    titleEmpty: 'Empty · try AI fill-in above',
+    introTitle: 'Using AI fill-in for the first time',
+    introGo: 'Agree and fill in',
     summaryWechatNote:
       'Left empty, WeChat OA usually takes the start of the text (it has the final say).',
   },
