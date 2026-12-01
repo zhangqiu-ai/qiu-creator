@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-01 · 合併 QC-165
+
+- 空白文件的佔位元素誤套了內容區的 class，看起來像兩個內容區；沒有重複儲存。已合併。
+
 ## 2026-12-01 · 合併 QC-161 後端第一批（G5、G1、G2）
 
 - 欄位標記多一種 agent，revision 記錄寫入者（actor）與來源（sync／undo）；新增 POST …/variants/undo，整批撤銷只退回之後沒被改過的欄位；apply 新增 mode（fill_empty／choose）、逐格 decisions、dry_run，沒帶 mode 時照舊覆蓋。migration 0031 只加欄位，可回滾。MCP 同步並通過覆蓋測試。單元 1785/0；e2e 一般 137/0/16、動效 138/0/15。

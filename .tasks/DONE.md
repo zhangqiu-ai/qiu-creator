@@ -1,3 +1,11 @@
+## QC-165: 編輯器同一分頁出現兩個內容區
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：不是真的掛了兩個編輯器。MDXEditor 把內容區的 class 也套在空白文件的佔位元素上（v1、v2 都一樣），沒有重複儲存，也沒有 409。改成只在真正可編輯的元素上掛 class，並加上單元測試和 v1／v2 e2e（修正前失敗）。單元 1775/0；e2e 一般 139/0/16、動效 140/0/15。
+
+**Completed:** 2026-12-01
+
 ## QC-155: start-guard 測試在整套跑時逾時
 
 **Priority:** P2 | **Assignee:** qc-backend | **Tags:** M3, backend | **Completed:** 2026-11-30
