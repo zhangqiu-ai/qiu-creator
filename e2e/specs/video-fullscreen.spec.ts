@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 
 /*
  * QC-104 視頻全屏: the native `<video controls>` fullscreen button did nothing
@@ -74,10 +75,7 @@ test('視頻全屏：素材庫、大圖預覽、視頻作品；Esc 退出', asyn
   });
 
   await test.step('視頻作品編輯頁的播放器可全屏，Esc 退出', async () => {
-    await page
-      .getByRole('navigation', { name: '主導航' })
-      .getByRole('button', { name: '全部作品', exact: true })
-      .click();
+    await goTo(page, '全部作品');
     await page.keyboard.press('Meta+n');
     await page.getByRole('menu', { name: '新建作品' }).getByRole('menuitem').first().focus();
     await page.keyboard.press('3');
