@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 
 /*
  * QC-150 語意模型的下載來源與連線方式 (decisions 2026-11-29): the consent
@@ -28,10 +29,7 @@ const settings = (page: Page): Locator => page.getByRole('region', { name: '素�
 async function openSearchSettings(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: 'light' });
-  await page
-    .getByRole('navigation', { name: '主導航' })
-    .getByRole('button', { name: '設定', exact: true })
-    .click();
+  await goTo(page, '設定');
   await page
     .getByRole('navigation', { name: '設定分類' })
     .getByRole('button', { name: '素材搜尋' })

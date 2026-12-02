@@ -7,10 +7,10 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm --filter @qiu-creator/mac-server dev",
-    "typecheck": "pnpm -r typecheck && tsc -p e2e/tsconfig.json",
+    "dev": "node scripts/pnpm.mjs --filter @qiu-creator/mac-server dev",
+    "typecheck": "node scripts/pnpm.mjs -r typecheck && tsc -p e2e/tsconfig.json",
     "lint": "eslint .",
-    "test": "pnpm -r --workspace-concurrency=1 test",
+    "test": "node scripts/pnpm.mjs -r --workspace-concurrency=1 test",
     "test:e2e": "node e2e/run.mjs",
     "gate": "node scripts/gate.mjs",
     "format": "prettier --write .",
