@@ -265,7 +265,8 @@ const LAYERS: readonly Layer[] = [
         .first()
         .click();
       await page.locator('.card-grid .wcard').filter({ hasText: '甜椒' }).first().click();
-      await expect(content(page)).toContainText('第二段');
+      // Its own text, so this waits for the second work and not the first still in front.
+      await expect(content(page)).toContainText('甜椒專屬');
       await content(page).focus();
       await page.keyboard.press('Meta+w');
       const toast = page.locator('[data-toast]').first();
@@ -284,7 +285,11 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.emulateMedia({ colorScheme: scheme });
       await backend.client.works.create({ title: '番茄', markdown: BODY, source: 'mac-app' });
-      await backend.client.works.create({ title: '甜椒', markdown: BODY, source: 'mac-app' });
+      await backend.client.works.create({
+        title: '甜椒',
+        markdown: `${BODY}\n甜椒專屬的一段。\n`,
+        source: 'mac-app',
+      });
       await switchToV2(page);
       await page.emulateMedia({ colorScheme: scheme });
       await nav(page)
