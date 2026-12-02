@@ -217,3 +217,55 @@ test('v2 發布的交付：傳到草稿箱在模式列（狀態和 v1 同一個�
     await expect(deliver).toContainText('這個平台目前只有預覽');
   });
 });
+
+test('v2 貼圖與視頻的發布：預覽兩個畫面、發布檢查、平台只有預覽（QC-161 M5）', async ({
+  desktop,
+}) => {
+  test.setTimeout(120_000);
+  const { page, backend } = desktop;
+  const c = backend.client;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const images: string[] = [];
+  for (const color of ['#9E4428', '#3E4A57'])
+    images.push(
+      (await c.assets.upload({ data: await pngBytes(800, 1000, color), filename: `${color}.png` }))
+        .asset.id,
+    );
+  const post = await c.works.create({ title: '周末拍的早餐', type: 'image', source: 'mac-app' });
+  await c.works.patch(post.id, {
+    base_revision: post.current_revision_id,
+    description: '三片吐司，一杯咖啡。',
+    images,
+    cover: { asset_id: images[0] ?? '' },
+  });
+  await c.works.create({ title: '厨房一镜到底', type: 'video', source: 'mac-app' });
+  await expect(nav(page)).toBeVisible();
+  await switchToV2(page);
+  for (const [title, count] of [
+    ['周末拍的早餐', 4],
+    ['厨房一镜到底', 2],
+  ] as const) {
+    await nav(page)
+      .getByRole('button', { name: /^全部作品/ })
+      .first()
+      .click();
+    await page.locator('.card-grid .wcard').filter({ hasText: title }).first().click();
+    await expect(pane(page).locator('main.editor')).toBeVisible();
+    await pane(page).locator('.v2-modebar').getByRole('radio', { name: '發布' }).click();
+    await expect(pane(page)).toHaveAttribute('data-mode', 'publish');
+    await expect(platforms(page).getByRole('tab')).toHaveCount(count);
+    await platforms(page).getByRole('tab').first().click();
+    await expect(check(page)).toContainText('這個平台目前只有預覽');
+    await expect(row(page, 'title')).toBeVisible();
+    await expect(pane(page).locator('.v2-modebar__deliver')).toContainText('這個平台目前只有預覽');
+    const stage = pane(page).locator('.v2-stage');
+    for (const screen of ['刷到時', '正文']) {
+      await stage.getByRole('tab', { name: screen }).click();
+      await expect(stage.getByRole('tab', { name: screen })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      await expect(stage.locator('.pv-phone')).toBeVisible();
+    }
+  }
+});

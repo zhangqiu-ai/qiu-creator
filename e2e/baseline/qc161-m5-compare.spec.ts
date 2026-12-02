@@ -130,6 +130,10 @@ test('M5 publish shots', async ({ desktop }) => {
   await patch('wechat_mp', { summary: LONG_SUMMARY });
   await expect(pane().getByRole('region', { name: '發布檢查' })).toContainText('會擋住');
   await shot('v06-1440-blocking');
+  // The deliveries' 更多 (V-06's second window).
+  await pane().getByRole('button', { name: '更多交付動作' }).click();
+  await shot('v06-1440-menu');
+  await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 1024, height: 768 });
   await shot('v06-1024');
   await page.setViewportSize({ width: 760, height: 640 });
