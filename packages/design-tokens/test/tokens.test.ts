@@ -145,6 +145,19 @@ describe('v2 tokens (QC-161 M2, PT-20261130-003)', () => {
     }
   });
 
+  it('keeps each status colour at 4.5:1 on its own subtle tint (QC-161 M6)', () => {
+    for (const scheme of schemes) {
+      const p = v2Palettes[scheme];
+      expect(contrast(p.statusSuccess, p.statusSuccessSubtle), scheme).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(p.statusWarning, p.statusWarningSubtle), scheme).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(p.statusError, p.statusErrorSubtle), scheme).toBeGreaterThanOrEqual(4.5);
+    }
+    const v2Block = buildCssVariables().slice(
+      buildCssVariables().indexOf(":root[data-shell='v2']"),
+    );
+    expect(v2Block).toContain('--qc-ok-soft: var(--ui-status-success-subtle);');
+  });
+
   it('gives input borders and the focus ring 3:1 against the surface', () => {
     for (const scheme of schemes) {
       const p = v2Palettes[scheme];

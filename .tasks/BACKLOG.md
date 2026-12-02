@@ -1,5 +1,17 @@
 # Backlog
 
+## QC-179: v2 預覽裡的「回原稿編輯」入口沒反應
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+v2 在「發布 › 正文」按「在原稿標出第 1,000 字」沒有任何反應。PreviewPanel.tsx:578 的 markCut 會呼叫 onEditSource(at, at)，但 EditorPage.tsx:1660 只做了 restoreSelection。v2 在發布、適配模式時正文編輯器是隱藏的，又沒有切回創作。v1 正常。預覽裡用到 onEditSource 的其他入口可能有同樣的問題。測試專員補充第二個入口：「發布 › 刷到時」點標題上的「編輯標題」（PreviewPanel.tsx:571 的 goEdit）只做了 v1 的 setPrefs 和 setFocus，沒有切到適配。三個入口一起處理：goEdit 切到適配並聚焦那一欄；markCut、editSource 切到創作，等編輯器出現後再設定選取並 focus。要求：v2 先切到創作，等編輯器顯示後再設選取並 focus；把所有 onEditSource 入口都列出來逐一驗證；editor-preview 的那一則修好後從 known 拿掉。屬於 M7 切換條件（known 必須是 0）。
+
+## QC-178: 大作品打字每字約 60 ms
+
+**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** M3, frontend
+
+QC-161 M6 的效能量測：53,967 字加 50 張圖的作品，打字每個字約 60 ms，v1 和 v2 一樣，是編輯器（MDXEditor／Lexical）本身的成本，不是 v2 造成的退步。M7 之後再處理：用 profile 找出熱點（例如每次按鍵都重算整份 Markdown、字數或預覽），訂出目標（例如 16 ms 以內）並驗證。
+
 
 ## QC-149: 素材搜尋設定補「圖中文字辨識」開關
 

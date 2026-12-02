@@ -1,5 +1,5 @@
 import type { Platform, PublishField, WorkStatus } from '@qiu-creator/contracts';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { PrefStorage } from './sidebar-prefs.js';
 import type { SaveStatus } from './work-session.js';
 
@@ -125,7 +125,9 @@ export class WorkFrameStore {
   }
 
   setOpening(workId: string | null): void {
+    if (this.openingId === workId) return;
     this.openingId = workId;
+    this.emit();
   }
 
   mode(workId: string): WorkMode {
@@ -278,4 +280,32 @@ export function summary(list: readonly PlatformReport[]): {
     if (p.filled === p.total && !p.over && !p.conflict) done += 1;
   }
   return { done, todo: list.length - done, over };
+}
+
+/** How long a work may take to open before its card says so: a quick open shows nothing. */
+export const OPENING_SHOWN_AFTER_MS = 150;
+
+/**
+ * v2 (QC-161 M6 batch 3): whether the work with `id` is being fetched to open
+ * (`busy`, at once, for aria-busy) and whether that has gone on long enough to
+ * show (`shown`, after OPENING_SHOWN_AFTER_MS; a timer, so it also shows when
+ * motion is reduced and CSS animations are off).
+ */
+export function useOpening(id: string): { busy: boolean; shown: boolean } {
+  const store = workFrame();
+  const busy = useSyncExternalStore(store.subscribe, () => store.opening === id);
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!busy) {
+      setLate(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      setLate(true);
+    }, OPENING_SHOWN_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [busy]);
+  return { busy, shown: busy && late };
 }

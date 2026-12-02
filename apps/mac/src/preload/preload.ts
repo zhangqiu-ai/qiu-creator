@@ -20,13 +20,40 @@ import {
 } from '../shared/bridge.js';
 import type { PersistedTabs } from '../shared/tabs.js';
 
+/*
+ * One ipcRenderer listener per channel, fanned out here (QC-161 M6): every
+ * open editor, page and panel subscribes to change events, which in shell v2
+ * passed Node's 11-listener warning although each one unsubscribes.
+ */
+const subscribers = new Map<string, Set<(payload: unknown) => void>>();
+const relays = new Map<string, (event: IpcRendererEvent, payload: unknown) => void>();
+
 function listen(channel: string, listener: (payload: unknown) => void): () => void {
-  const wrapped = (_event: IpcRendererEvent, payload: unknown): void => {
+  let set = subscribers.get(channel);
+  if (set === undefined) {
+    const mine = new Set<(payload: unknown) => void>();
+    set = mine;
+    subscribers.set(channel, mine);
+    const relay = (_event: IpcRendererEvent, payload: unknown): void => {
+      for (const l of [...mine]) l(payload);
+    };
+    relays.set(channel, relay);
+    ipcRenderer.on(channel, relay);
+  }
+  // Each subscription is its own entry, even for the same function.
+  const entry = (payload: unknown): void => {
     listener(payload);
   };
-  ipcRenderer.on(channel, wrapped);
+  set.add(entry);
   return () => {
-    ipcRenderer.removeListener(channel, wrapped);
+    const current = subscribers.get(channel);
+    if (current === undefined) return;
+    current.delete(entry);
+    if (current.size > 0) return;
+    subscribers.delete(channel);
+    const relay = relays.get(channel);
+    relays.delete(channel);
+    if (relay !== undefined) ipcRenderer.removeListener(channel, relay);
   };
 }
 

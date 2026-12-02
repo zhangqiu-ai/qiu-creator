@@ -99,7 +99,11 @@ test('介面版本：開發版預設 v1，切到 v2 換新 token，切回 v1 原
     const sample = page.getByRole('region', { name: '設計樣本 · v2 token' });
     await expect(sample).toBeVisible();
     const colors = sample.getByRole('table', { name: '顏色' });
-    await expect(colors.getByRole('row')).toHaveCount(1 + 17);
+    // 17 on the Token board, and the three subtle status tints (QC-161 M6).
+    await expect(colors.getByRole('row')).toHaveCount(1 + 20);
+    await expect(colors.getByRole('row', { name: /--status-success-subtle/ })).toContainText(
+      '#E3F1E8',
+    );
     await expect(colors.getByRole('row', { name: /--text-muted/ })).toContainText('#686873');
     await expect(colors.getByRole('row', { name: /--text-muted/ })).toContainText('#A0A0AC');
     await expect(colors.getByRole('row', { name: /--border-control/ })).toContainText('#8C8C97');
