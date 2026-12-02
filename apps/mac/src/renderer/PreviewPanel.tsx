@@ -5,7 +5,9 @@ import {
   type AiModelChoice,
   type Platform,
   type PublishField,
+  type PublishChecklist,
   type VariantCover,
+  publishChecklist,
   type WorkDetail,
   imagesLimit,
 } from '@qiu-creator/contracts';
@@ -33,6 +35,7 @@ import { completionOf, overOf, type PublishValues } from './publish/publish-mode
 import { ExtractTools, PublishData, useExtract } from './publish/PublishData.js';
 import { AdaptiveToolbar } from './ui/AdaptiveToolbar.js';
 import { SyncDialog, SyncNotice, type SyncResult } from './publish/SyncDialog.js';
+import { PublishCheck } from './publish/PublishCheck.js';
 import { SuggestSession } from './publish/suggest-session.js';
 import { cutSourceOffset, liveBody, type LiveBody } from './preview/derive.js';
 import {
@@ -323,7 +326,10 @@ export function PreviewPanel({
   }, []);
   const [failed, setFailed] = useState(false);
   const [sessions, setSessions] = useState<ReadonlyMap<Platform, OverrideSession> | null>(null);
-  const [focus, setFocus] = useState<{ field: 'title' | 'cover' | 'tags'; n: number } | null>(null);
+  const [focus, setFocus] = useState<{
+    field: 'title' | 'summary' | 'cover' | 'tags';
+    n: number;
+  } | null>(null);
   const [followTick, setFollowTick] = useState(0);
   // v2 (QC-161 M4): 同步到其他平台 (open, and the field it was opened from) and its last result.
   const [sync, setSync] = useState<{ field?: PublishField } | null>(null);
@@ -331,18 +337,23 @@ export function PreviewPanel({
     null,
   );
   // v2 適配: the platform tabs go across the work (V-03) and its actions into the mode bar.
-  const [slots, setSlots] = useState<{ tabs: HTMLElement | null; acts: HTMLElement | null }>({
-    tabs: null,
-    acts: null,
-  });
+  const [slots, setSlots] = useState<{
+    tabs: HTMLElement | null;
+    acts: HTMLElement | null;
+    check: HTMLElement | null;
+  }>({ tabs: null, acts: null, check: null });
   useEffect(() => {
     if (!v2) return;
     setSlots({
       tabs: document.getElementById(`v2-platbar-${work.id}`),
       acts: document.getElementById(`v2-adapt-acts-${work.id}`),
+      check: document.getElementById(`v2-checklist-${work.id}`),
     });
   }, [v2, work.id, mode]);
   const adapt = v2 && mode === 'adapt';
+  // v2 發布 (QC-161 M5, V-06): the same platform tabs across the work, and 發布檢查 beside the preview.
+  const publishing = v2 && mode === 'publish';
+  const across = adapt || publishing;
 
   useEffect(() => {
     if (open === undefined || !list.includes(open.platform)) return;
@@ -601,6 +612,14 @@ export function PreviewPanel({
           over: m !== undefined && overFor(p, m),
           conflict: states.get(p)?.status === 'conflict',
           missing: done?.missing ?? [],
+          ...(p === platform && checklist !== null
+            ? {
+                check: {
+                  suggestion: checklist.counts.suggestion,
+                  blocking: checklist.counts.blocking,
+                },
+              }
+            : {}),
           overFields: v === null ? [] : FIELD_ORDER.filter((f) => overOf(p, v)[f] === true),
         };
       }),
@@ -633,6 +652,44 @@ export function PreviewPanel({
     [states, source, workCoverAssetId, work.type],
   );
   const offline = eventStatus === 'reconnecting';
+
+  // 發布檢查 (v2 發布, V-06): the service's word on 公眾號's draft accounts, the rest live.
+  const [accounts, setAccounts] = useState<readonly { name: string }[] | null>(null);
+  useEffect(() => {
+    if (!publishing || platform !== 'wechat_mp') return;
+    let alive = true;
+    client.variants
+      .checklist(work.id, platform)
+      .then((c) => {
+        if (!alive) return;
+        const a = c.items.find((i) => i.id === 'account');
+        setAccounts(
+          a === undefined ? null : a.code === 'account_ready' ? [{ name: a.name ?? '' }] : [],
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [client, work.id, publishing, platform]);
+  const checklist = useMemo((): PublishChecklist | null => {
+    if (!publishing) return null;
+    const v = valuesOf(platform);
+    const b = bodies.get(platform);
+    if (v === null || b === undefined) return null;
+    return publishChecklist(
+      platform,
+      {
+        title: v.title,
+        summary: v.summary,
+        tags: v.tags,
+        cover: v.shown,
+        body: b.derived.text,
+        images: (models.get(platform)?.images.value ?? []).map((i) => i.id),
+      },
+      { workType: work.type, accounts: platform === 'wechat_mp' ? accounts : null },
+    );
+  }, [publishing, valuesOf, platform, bodies, models, work.type, accounts]);
   // The text without the title heading: nothing to fill from.
   const bodyEmpty = body !== undefined && body.phone.length === 0;
 
@@ -658,8 +715,8 @@ export function PreviewPanel({
           const full = done !== null && done.filled === done.total;
           const label =
             done === null ? '' : t('publish.tabDone', { filled: done.filled, total: done.total });
-          if (adapt) {
-            // v2 適配 (V-03): each platform says how far its fields are, in words.
+          if (across) {
+            // v2 適配 and 發布 (V-03, V-06): each platform says how far its fields are, in words.
             const empty = done !== null && done.filled === 0;
             const state =
               done === null
@@ -774,9 +831,10 @@ export function PreviewPanel({
       aria-label={t('library.preview')}
       id="preview-panel"
       data-adapt={adapt && slots.tabs !== null ? '' : undefined}
+      data-across={across && slots.tabs !== null ? '' : undefined}
     >
       <div className="pv-split__head">
-        {adapt && slots.tabs !== null ? createPortal(tabSet, slots.tabs) : tabSet}
+        {across && slots.tabs !== null ? createPortal(tabSet, slots.tabs) : tabSet}
         {/* v2: 跟隨 belongs to 正文 (board V-06), the only screen it acts on. */}
         {(!v2 || screen === 'body') && (
           <div className="pv-split__tools">
@@ -965,6 +1023,32 @@ export function PreviewPanel({
             }}
           />,
           slots.acts,
+        )}
+      {publishing &&
+        slots.check !== null &&
+        checklist !== null &&
+        ai !== null &&
+        createPortal(
+          <PublishCheck
+            platform={platform}
+            check={checklist}
+            extract={ai.extract}
+            offline={offline}
+            onGoFix={(item) => {
+              const f = item.field;
+              if (f === 'title' || f === 'summary' || f === 'cover' || f === 'tags') {
+                frame.setMode(work.id, 'adapt');
+                setFocus((old) => ({ field: f, n: (old?.n ?? 0) + 1 }));
+              } else frame.setMode(work.id, 'create');
+            }}
+            onShorten={(limit) => {
+              void ai.extract.start(platform, aiModel, ['summary'], {
+                instruction: 'shorten',
+                targetChars: limit,
+              });
+            }}
+          />,
+          slots.check,
         )}
       {sync !== null && sessions !== null && (
         <SyncDialog

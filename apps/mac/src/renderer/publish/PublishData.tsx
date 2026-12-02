@@ -353,7 +353,7 @@ export interface PublishDataProps {
   onOpenSettings: () => void;
   onShowFeed: () => void;
   /** A tap on 刷到時 or 正文 brought this field here (`n` makes each ask new). */
-  focus?: { field: 'title' | 'cover' | 'tags'; n: number } | null;
+  focus?: { field: 'title' | 'summary' | 'cover' | 'tags'; n: number } | null;
   onNotice: (text: string) => void;
   /** v2 (QC-161 M4): 同步到其他平台 for one field, instead of v1's 套用 dialog. */
   onSync?: (field: PublishField) => void;

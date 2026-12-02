@@ -418,7 +418,26 @@ export function StatusBar({ workId }: { workId: string }) {
             <span className="v2-status__text">{platforms}</span>
           </>
         )}
-        {mode === 'publish' && list.length > 0 && (
+        {mode === 'publish' && shown?.check !== undefined && (
+          <span className="v2-status__text v2-status__now">
+            <Icon
+              name={
+                shown.check.blocking > 0
+                  ? 'xCircle'
+                  : shown.check.suggestion > 0
+                    ? 'alertCircle'
+                    : 'checkCircle'
+              }
+              size={13}
+            />
+            {t('workV2.publishCounts', {
+              platform: shortPlatform(shown.platform),
+              suggestion: shown.check.suggestion,
+              blocking: shown.check.blocking,
+            })}
+          </span>
+        )}
+        {mode === 'publish' && shown?.check === undefined && list.length > 0 && (
           <span className="v2-status__text">{t('workV2.ready', { done, total: list.length })}</span>
         )}
       </span>
