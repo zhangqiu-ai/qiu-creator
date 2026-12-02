@@ -684,6 +684,15 @@ export const PatchVariantOverridesRequestSchema = z
      * theme also makes it the last picked one.
      */
     layout_theme: WechatLayoutThemeSchema.nullable().optional(),
+    /**
+     * QC-161 G8: the AI job the value came from (a succeeded
+     * `video_understanding` job of this work, e.g. its title suggestion).
+     * Fields written are marked `ai`, the revision is `source: ai` with this
+     * id, and `POST …/variants/undo` with it reverts them. Owner only
+     * (agents get 403: their writes stay theirs); another job is 400
+     * `ai_job_not_acceptable`, an unknown one 404.
+     */
+    ai_job_id: IdSchema.optional(),
   })
   .strict()
   .refine(

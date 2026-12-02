@@ -1,5 +1,14 @@
 # Work Log
 
+## 2026-12-01 · 合併 QC-161 後端 G8
+
+- PATCH variants 可帶 ai_job_id（限成功的 video_understanding 任務，包含同一支影片的快取任務）：寫入的欄位標 ai，可以用 variants/undo 撤銷。Agent 帶這個參數會回 403，不合格的任務回 400 ai_job_not_acceptable（不用 409，免得和版本衝突混淆）。gate：單元 1823/0；e2e 一般 187/0/10、動效 188/0/9、v2 41/0/29。
+
+## 2026-12-01 · 合併 workV2 格式修正、QC-168；開 QC-169
+
+- main 的 format:check 恢復通過。QC-168 結案：選單警告歸零。
+- 動效模式下 editor-v2:66 約一半失敗，是既有問題，開 QC-169（P1）。
+
 ## 2026-12-01 · 開 QC-168
 
 - 既有的 [ui-sdk] 警告共 85 則：選單 group-label key 重複，開 QC-168 交給 qc-bugfix；Resizable 的警告已由 M4 修好。合併順序：先合 QC-168，再合測試專員的 578c4e7（打開 dev 檢查）。
