@@ -1,10 +1,5 @@
 # Backlog
 
-## QC-170: v2 按 End 後打字，字被插在點擊的位置
-
-**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
-
-raw-syntax.spec.ts:43 在 QC_SHELL=v2 下 3/3 失敗：先點尾段，按 End，再打字，預期「尾段。新增」，實際是「尾新增段。」。也就是 End 沒有把游標移到行尾，或是 End 之後游標又被拉回點擊的位置。v1 通過。測試專員做了 4 支最小重現都沒出問題，所以根因只在那支 spec 的完整步驟裡才會出現：等圖片載入（naturalWidth）、截圖、檢查沒有對話框、比對服務端的 Markdown。重現：`QC_SHELL=v2 node e2e/run.mjs --mode normal -- e2e/specs/raw-syntax.spec.ts`，失敗時會留 trace。影響：使用者在 v2 按 End 之後打字，字會跑進句子中間。要從根因修好，修好後把這支從 v2 lane 的 known 拿掉。
 
 ## QC-149: 素材搜尋設定補「圖中文字辨識」開關
 
