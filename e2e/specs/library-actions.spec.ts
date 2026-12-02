@@ -1,9 +1,12 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
 import { trashRow } from '../fixtures/library.js';
+import { goTo } from '../fixtures/nav.js';
+
+const V2 = process.env['QC_SHELL'] === 'v2';
 
 /*
  * QC-052 作品庫: compact cards (six to a row at 1440), in-place rename on a
@@ -21,9 +24,6 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 const shooting = () => (process.env['QC052_SHOTS'] ?? '') !== '';
 
-function nav(page: Page): Locator {
-  return page.getByRole('navigation', { name: '主導航' });
-}
 const works = (page: Page) => page.getByRole('region', { name: '作品', exact: true });
 const card = (page: Page, title: string) =>
   works(page).locator('.wcard', { has: page.locator('.wcard__title', { hasText: title }) });
@@ -71,7 +71,7 @@ test('作品庫：卡片縮小、原地改名、右鍵選單、改狀態復原�
     return w;
   };
 
-  await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+  await goTo(page, '全部作品');
   await expect(works(page).locator('.wcard')).toHaveCount(TITLES.length);
 
   await test.step('1440 寬時一列至少 6 張卡片', async () => {
@@ -95,8 +95,10 @@ test('作品庫：卡片縮小、原地改名、右鍵選單、改狀態復原�
     await card(page, '京都散步路線').locator('.wcard__title').dblclick();
     const field = works(page).getByRole('textbox', { name: '重新命名「京都散步路線」' });
     await expect(field).toBeFocused();
-    // Double-clicking never opened the work.
-    await expect(tabBar(page)).toHaveCount(0);
+    // Double-clicking never opened the work. Shell v1 shows the tab bar only once a work is
+    // open; shell v2 keeps it in the top bar, with no tab.
+    if (V2) await expect(tabBar(page).getByRole('tab')).toHaveCount(0);
+    else await expect(tabBar(page)).toHaveCount(0);
     await field.fill('京都散步');
     await page.evaluate(COMPOSING_ENTER);
     await expect(field).toBeVisible();
@@ -284,7 +286,7 @@ test('作品庫：卡片縮小、原地改名、右鍵選單、改狀態復原�
 
   if (shooting()) {
     await test.step('截圖：簡中、English、深色', async () => {
-      await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+      await goTo(page, '全部作品');
       await expect(works(page)).toBeVisible();
       for (const lang of ['zh-Hans', 'en'] as const) {
         await page.evaluate(`window.creatorhub.setLanguage('${lang}')`);
@@ -332,7 +334,7 @@ test('作品庫：刪除確認與復原、批量標籤、分頁關閉、回收�
     };
     const trashChip = () => trashRow(page);
 
-    await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+    await goTo(page, '全部作品');
     await expect(works(page).locator('.wcard')).toHaveCount(5);
     await expect(trashChip()).toHaveText('回收站');
 
@@ -436,7 +438,12 @@ test('作品庫：刪除確認與復原、批量標籤、分頁關閉、回收�
       await page.keyboard.press('Escape');
       await card(page, '冬至食譜').click({ button: 'right' });
       await page.getByRole('menuitem', { name: '在新分頁開啟' }).click();
-      await expect(page.getByRole('tablist', { name: '已開啟的作品' })).toHaveCount(0);
+      if (V2) {
+        // Shell v2 keeps the tab bar in the top bar: the work's tab is added there and the
+        // library stays in front.
+        await expect(tabBar(page).getByRole('tab', { name: /^冬至食譜/ })).toBeVisible();
+        await expect(works(page)).toBeVisible();
+      } else await expect(page.getByRole('tablist', { name: '已開啟的作品' })).toHaveCount(0);
       await card(page, '夏日清單').click({ modifiers: ['Meta'] });
       await card(page, '冬至食譜').click({ modifiers: ['Meta'] });
       await expect(page.getByRole('toolbar').getByRole('button', { name: '刪除…' })).toBeVisible();
@@ -462,7 +469,7 @@ test('作品庫：刪除確認與復原、批量標籤、分頁關閉、回收�
       // The background tab of 冬至食譜 closed with it.
       await card(page, '秋天散步').locator('.wcard__cover').click();
       await expect(tabBar(page).getByRole('tab')).toHaveCount(1);
-      await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+      await goTo(page, '全部作品');
     });
 
     await test.step('外部作品：只從作品庫移除，原檔不動', async () => {
@@ -517,7 +524,7 @@ test('作品庫：刪除確認與復原、批量標籤、分頁關閉、回收�
       // Purging an unindexed external work never touches its file.
       expect(existsSync(externalFile)).toBe(true);
 
-      await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+      await goTo(page, '全部作品');
       await expect(trashChip()).toHaveText('回收站');
       await expect(works(page).locator('.wcard')).toHaveCount(3);
     });

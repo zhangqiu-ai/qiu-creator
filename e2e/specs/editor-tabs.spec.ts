@@ -3,7 +3,8 @@ import path from 'node:path';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
-import { toLineEnd } from '../fixtures/editor.js';
+import { editMode, toLineEnd } from '../fixtures/editor.js';
+import { goTo } from '../fixtures/nav.js';
 import { editorSide, showSideTab } from '../fixtures/side.js';
 import { settleAfterDrop } from '../fixtures/dnd.js';
 
@@ -22,9 +23,7 @@ const LONG = Array.from(
   (_, i) => `## 第 ${String(i + 1)} 節\n\n${PARAGRAPH}\n`,
 ).join('\n');
 
-function nav(page: Page): Locator {
-  return page.getByRole('navigation', { name: '主導航' });
-}
+const V2 = process.env['QC_SHELL'] === 'v2';
 
 function tabBar(page: Page, name = '已開啟的作品'): Locator {
   return page.getByRole('tablist', { name });
@@ -35,12 +34,47 @@ function tab(page: Page, title: string, bar = '已開啟的作品'): Locator {
 }
 
 async function openFromLibrary(page: Page, title: string): Promise<void> {
-  await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+  await goTo(page, '全部作品');
   await page
     .getByRole('region', { name: '作品', exact: true })
     .getByRole('button', { name: new RegExp(title) })
     .click();
   await expect(page.getByRole('textbox', { name: '標題' })).toHaveValue(title);
+}
+
+/**
+ * How many works are open. v1 shows every tab (scrolling the bar); v2 (board 04 ①) shows
+ * those that fit and counts the rest on 「⌄ n」.
+ */
+async function expectOpenTabs(page: Page, count: number): Promise<void> {
+  if (!V2) {
+    await expect(tabBar(page).getByRole('tab')).toHaveCount(count);
+    return;
+  }
+  await expect
+    .poll(async () => {
+      const shown = await tabBar(page).getByRole('tab').count();
+      const all = page.locator('.tabbar__all .tabbar__count');
+      const hidden = (await all.count()) === 0 ? 0 : Number(await all.textContent());
+      return shown + hidden;
+    })
+    .toBe(count);
+}
+
+/** The visible tab's editor is in 視覺 mode: v1's toolbar button, v2's 狀態列 switch (QC-161). */
+async function expectVisualMode(page: Page): Promise<void> {
+  if (V2)
+    await expect(
+      page
+        .locator('.tab-pane:not([hidden])')
+        .getByRole('contentinfo', { name: '狀態列' })
+        .getByRole('radio', { name: '視覺' }),
+    ).toHaveAttribute('aria-checked', 'true');
+  else
+    await expect(page.getByRole('button', { name: '視覺', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
 }
 
 async function selectedTitles(page: Page): Promise<string[]> {
@@ -83,7 +117,7 @@ test('開多個作品、切換保留狀態、重複開啟、快捷鍵與選單',
   await test.step('切換時保留模式、草稿、游標與捲動', async () => {
     await page.keyboard.press('Meta+1');
     expect(await selectedTitles(page)).toEqual(['甲篇長文']);
-    await page.getByRole('button', { name: '原始碼', exact: true }).click();
+    await editMode(page, 'source');
     const source = page.getByRole('textbox', { name: '內文' });
     await expect(source).toBeVisible();
     await source.evaluate((el) => {
@@ -190,10 +224,7 @@ test('開多個作品、切換保留狀態、重複開啟、快捷鍵與選單',
       'aria-selected',
       'true',
     );
-    await expect(page.getByRole('button', { name: '視覺', exact: true })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await expectVisualMode(page);
   });
 
   await test.step('⌘9 跳到最後一個；原生選單有分頁項目且可以用', async () => {
@@ -250,20 +281,36 @@ test('開多個作品、切換保留狀態、重複開啟、快捷鍵與選單',
   });
 
   await test.step('全部分頁選單：搜尋、狀態、⌘ 編號、關閉其他', async () => {
-    await page.getByRole('button', { name: '全部分頁（3）' }).click();
-    const menu = page.getByRole('dialog', { name: '全部分頁' });
-    await expect(menu.getByRole('option')).toHaveCount(3);
-    await expect(menu.getByRole('option').first()).toContainText('⌘1');
-    await page.keyboard.type('乙篇');
-    await expect(menu.getByRole('option')).toHaveCount(1);
-    await page.keyboard.press('Enter');
-    await expect(menu).toBeHidden();
+    if (V2) {
+      // v2 (board 04 ①): the list is there only for tabs that do not fit; three fit at 1440.
+      test.info().annotations.push({
+        type: 'covered in v2 by',
+        description:
+          'editor-tabs.spec.ts「全部分頁選單（v2：放不下的分頁在「⌄ n」裡）」：搜尋、⌘ 編號、↩ 選取；這裡三個分頁放得下，沒有「⌄」，關閉其他用分頁的右鍵選單',
+      });
+      await expect(page.locator('.tabbar__all')).toHaveCount(0);
+      await tab(page, '乙篇草稿').click();
+    } else {
+      await page.getByRole('button', { name: '全部分頁（3）' }).click();
+      const menu = page.getByRole('dialog', { name: '全部分頁' });
+      await expect(menu.getByRole('option')).toHaveCount(3);
+      await expect(menu.getByRole('option').first()).toContainText('⌘1');
+      await page.keyboard.type('乙篇');
+      await expect(menu.getByRole('option')).toHaveCount(1);
+      await page.keyboard.press('Enter');
+      await expect(menu).toBeHidden();
+    }
     expect(await selectedTitles(page)).toEqual(['乙篇草稿']);
 
     // 甲's edit is autosaved by now, so nothing is left unsaved.
     await expect(tabBar(page).locator('.tab--unsaved')).toHaveCount(0);
-    await page.getByRole('button', { name: '全部分頁（3）' }).click();
-    await page.getByRole('button', { name: /關閉其他分頁/ }).click();
+    if (V2) {
+      await tab(page, '乙篇草稿').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: /關閉其他分頁/ }).click();
+    } else {
+      await page.getByRole('button', { name: '全部分頁（3）' }).click();
+      await page.getByRole('button', { name: /關閉其他分頁/ }).click();
+    }
     // 甲's edit was autosaved, so 關閉其他 closes it as well.
     await expect(tabBar(page).getByRole('tab')).toHaveCount(1);
     expect(await order(page)).toEqual(['乙篇草稿']);
@@ -329,7 +376,7 @@ test('最多同時載入 8 個編輯器；重開 App 恢復全部分頁，只載
   for (const t of titles)
     await backend.client.works.create({ title: t, markdown: `${PARAGRAPH}\n` });
   for (const t of titles) await openFromLibrary(page, t);
-  await expect(tabBar(page).getByRole('tab')).toHaveCount(9);
+  await expectOpenTabs(page, 9);
   await expect(page.locator('.tab-pane')).toHaveCount(8);
   // The least recently used (第1篇) was unloaded and shows in italics.
   await expect(tabBar(page).locator('.tab--unloaded .tab__title')).toHaveText(['第1篇']);
@@ -337,7 +384,7 @@ test('最多同時載入 8 個編輯器；重開 App 恢復全部分頁，只載
   await expect(page.getByRole('textbox', { name: '標題' })).toHaveValue('第1篇');
   await expect(tabBar(page).locator('.tab--unloaded .tab__title')).toHaveText(['第2篇']);
   // Switch to source mode in 第1篇: the mode is restored after the restart.
-  await page.getByRole('button', { name: '原始碼', exact: true }).click();
+  await editMode(page, 'source');
 
   // Saved to the app preferences (debounced).
   await expect
@@ -351,9 +398,14 @@ test('最多同時載入 8 個編輯器；重開 App 恢復全部分頁，只載
 
   const again = await relaunch();
   const p2 = again.page;
-  await expect(tabBar(p2).getByRole('tab')).toHaveCount(9);
+  await expectOpenTabs(p2, 9);
   await expect(p2.locator('.tab-pane')).toHaveCount(1);
-  await expect(tabBar(p2).locator('.tab--unloaded')).toHaveCount(8);
+  // Every tab but the active one is unloaded: all eight in v1; in v2 those of them shown.
+  if (V2)
+    await expect(tabBar(p2).locator('.tab--unloaded')).toHaveCount(
+      (await tabBar(p2).getByRole('tab').count()) - 1,
+    );
+  else await expect(tabBar(p2).locator('.tab--unloaded')).toHaveCount(8);
   await expect(p2.getByRole('textbox', { name: '標題' })).toHaveValue('第1篇');
   await expect(p2.getByRole('textbox', { name: '內文' })).toBeVisible();
   // The tabs are there to see: restoring them says nothing (QC-115).
@@ -376,15 +428,27 @@ async function onScreen(page: Page, title: string): Promise<boolean> {
 
 test('已開啟的分頁：看得到就只閃一下，收在分頁列外才提示（QC-115）', async ({ desktop }) => {
   const { page, backend } = desktop;
-  await page.setViewportSize({ width: 1200, height: 800 });
+  // v2's tabs shrink to 120 before any is left out (board 04 ①): a narrower window, so seven
+  // (and later six) do not fit there either.
+  await page.setViewportSize({ width: V2 ? 960 : 1200, height: 800 });
   const titles = Array.from({ length: 7 }, (_, i) => `第${String(i + 1)}篇`);
   for (const t of titles)
     await backend.client.works.create({ title: t, markdown: `${PARAGRAPH}\n` });
   for (const t of titles) await openFromLibrary(page, t);
   const already = page.locator('[data-toast]').filter({ hasText: '已經開啟' });
-  // Seven tabs do not fit: the last one is in view, the first is past the edge.
+  // Seven tabs do not fit: the last one is in view, the first is past the edge. In v2 the bar
+  // does not scroll: the first tabs and the active one are shown, the rest are in 「⌄ n」.
   await expect.poll(() => onScreen(page, '第7篇')).toBe(true);
-  expect(await onScreen(page, '第1篇')).toBe(false);
+  let pastEdge = '第1篇';
+  if (V2) {
+    await expect(page.locator('.tabbar__all')).toBeVisible();
+    const shown = await order(page);
+    pastEdge = titles.find((t) => !shown.includes(t)) ?? '';
+    expect(pastEdge, `shown: ${shown.join(' ')}`).not.toBe('');
+    await expect(tab(page, pastEdge)).toHaveCount(0);
+  } else {
+    expect(await onScreen(page, pastEdge)).toBe(false);
+  }
 
   await test.step('作用中、看得到的分頁：不提示', async () => {
     await openFromLibrary(page, '第7篇');
@@ -394,16 +458,65 @@ test('已開啟的分頁：看得到就只閃一下，收在分頁列外才提�
   });
 
   await test.step('收在分頁列外的分頁：捲進來並提示', async () => {
-    await openFromLibrary(page, '第1篇');
-    await expect(already).toHaveText(/「第1篇」已經開啟/);
-    await expect(tab(page, '第1篇')).toHaveClass(/tab--flash/);
-    await expect.poll(() => onScreen(page, '第1篇')).toBe(true);
+    await openFromLibrary(page, pastEdge);
+    if (V2) {
+      // v2 has no edge to scroll past: the active tab is always one of those shown, so the
+      // work opened again takes a place in the bar and flashes there, where the eye already is.
+      test.info().annotations.push({
+        type: 'not in v2',
+        description:
+          '「已經開啟」提示：v2 分頁列不捲動，看不到的分頁重開時換進分頁列並閃一下（畫板 04 ①、tabsInView），不在列外；v2 不出提示是總監 2026-12-02 的決定',
+      });
+    } else {
+      await expect(already).toHaveText(/「第1篇」已經開啟/);
+    }
+    await expect(tab(page, pastEdge)).toHaveClass(/tab--flash/);
+    await expect.poll(() => onScreen(page, pastEdge)).toBe(true);
     await shot(page, 'qc115-past-the-edge-toast');
-    await already.getByRole('button').click();
+    if (!V2) {
+      await already.getByRole('button').click();
+      await expect(already).toHaveCount(0);
+    }
+  });
+
+  await test.step('全部分頁選單（v2：放不下的分頁在「⌄ n」裡）：搜尋、⌘ 編號、↩ 選取', async () => {
+    if (!V2) return; // v1: the first test's 全部分頁選單 step.
+    const hidden = titles.filter((t) => t !== pastEdge);
+    const shown = await order(page);
+    const behind = hidden.find((t) => !shown.includes(t)) ?? '';
+    expect(behind, `shown: ${shown.join(' ')}`).not.toBe('');
+    const button = page.getByRole('button', { name: '全部分頁（7）' });
+    await expect(button.locator('.tabbar__count')).toHaveText(String(titles.length - shown.length));
+    await button.click();
+    const menu = page.getByRole('dialog', { name: '全部分頁' });
+    await expect(menu.getByRole('option')).toHaveCount(7);
+    await expect(menu.getByRole('option').first()).toContainText('⌘1');
+    await page.keyboard.type(behind);
+    await expect(menu.getByRole('option')).toHaveCount(1);
+    await page.keyboard.press('Enter');
+    await expect(menu).toBeHidden();
+    expect(await selectedTitles(page)).toEqual([behind]);
+    await expect.poll(() => onScreen(page, behind)).toBe(true);
     await expect(already).toHaveCount(0);
   });
 
   await test.step('作用中的分頁被捲出畫面：一樣捲回來並提示', async () => {
+    if (V2) {
+      test.info().annotations.push({
+        type: 'not in v2',
+        description:
+          '分頁列在 v2 不捲動（畫板 04 ①）：作用中的分頁一定在列上，不會被捲出畫面；上一步驗了看不到的分頁從「⌄ n」回到列上',
+      });
+      await expect
+        .poll(() =>
+          tabBar(page).evaluate((el) => {
+            const strip = el as unknown as { scrollWidth: number; clientWidth: number };
+            return strip.scrollWidth <= strip.clientWidth;
+          }),
+        )
+        .toBe(true);
+      return;
+    }
     await tabBar(page).evaluate((el) => {
       const strip = el as unknown as { scrollLeft: number; scrollWidth: number };
       strip.scrollLeft = strip.scrollWidth;
@@ -457,12 +570,21 @@ test('切換語言：兩個分頁的編輯器工具列都換成新語言，草�
   const b = await backend.client.works.create({ title: '語言乙', markdown: `${PARAGRAPH}\n` });
   await openFromLibrary(page, '語言甲');
   await openFromLibrary(page, '語言乙');
-  const pane = (title: string) => page.locator(`.tab-pane:has(input[value="${title}"])`);
+  const pane = (title: string) => page.locator(`#tab-pane-${title === '語言甲' ? a.id : b.id}`);
+  // The block type menu: v1's toolbar names a paragraph 內文; v2's own toolbar (QC-161 M3) 段落.
+  const blockType = (title: string) =>
+    V2
+      ? pane(title).locator('.v2-edtb__bar .v2-edtb__block-now')
+      : pane(title).locator('.editor__doc [role="toolbar"]');
+  const paragraph = V2 ? '段落' : '內文';
   // A draft in each tab: typed at the end of the visual text.
   for (const title of ['語言甲', '語言乙']) {
     await tab(page, title).click();
     await pane(title).locator('.qc-md-editor__content p').last().click();
-    await toLineEnd(page);
+    // v2's text column is narrower and the paragraph wraps: the end of the text (⌘↓) is the
+    // end of its only paragraph, where ⌘→ would stop at the end of the first line.
+    if (V2) await page.keyboard.press('Meta+ArrowDown');
+    else await toLineEnd(page);
     await page.keyboard.type(title === '語言甲' ? 'AAA' : 'BBB');
   }
   for (const title of ['語言甲', '語言乙']) {
@@ -470,16 +592,16 @@ test('切換語言：兩個分頁的編輯器工具列都換成新語言，草�
       title === '語言甲' ? 'AAA' : 'BBB',
     );
     // The block type menu names the caret's block: 內文 (paragraph).
-    await expect(pane(title).locator('.editor__doc [role="toolbar"]')).toContainText('內文');
+    await expect(blockType(title)).toContainText(paragraph);
   }
 
   await page.evaluate("window.creatorhub.setLanguage('en')");
   await expect(tabBar(page, 'Open works')).toBeVisible();
   // Both editors, the one in front and the one in the background, are relabelled in place.
   for (const title of ['語言甲', '語言乙']) {
-    const toolbar = pane(title).locator('.editor__doc [role="toolbar"]');
+    const toolbar = blockType(title);
     await expect(toolbar).toContainText('Paragraph');
-    await expect(toolbar).not.toContainText('內文');
+    await expect(toolbar).not.toContainText(paragraph);
     await expect(pane(title).locator('.qc-md-editor__content')).toContainText(
       title === '語言甲' ? 'AAA' : 'BBB',
     );
@@ -525,9 +647,15 @@ test('截圖：三種語言與深色', async ({ desktop }) => {
   // title that cannot be saved (dot).
   await tab(page, titles[1] ?? '').click();
   await showSideTab(page, 'AI');
-  const panel = page.getByRole('complementary', { name: 'AI 改寫' });
+  const panel = page.getByRole('complementary', { name: V2 ? 'AI' : 'AI 改寫' });
+  // The whole text: v1's 改寫全文; v2's 潤色 with nothing selected and its 改寫全文 confirm.
+  if (V2) await panel.getByRole('button', { name: '潤色', exact: true }).click();
   await panel.getByRole('button', { name: '改寫全文', exact: true }).click();
-  await expect(panel.locator('.ai__hunk--written').first()).toBeVisible();
+  await expect(
+    V2
+      ? panel.getByRole('status', { name: '已寫入正文' }).locator('ins').first()
+      : panel.locator('.ai__hunk--written').first(),
+  ).toBeVisible();
   await expect(tabBar(page).locator('.tab__ai')).toHaveCount(0);
   await tab(page, titles[3] ?? '').click();
   await page.getByRole('textbox', { name: '標題' }).fill('');

@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { trashRow } from '../fixtures/library.js';
 
 /*
  * QC-069 作品庫與項目頁精簡、側欄重新分組 (PT-20261122-001):
@@ -17,6 +18,13 @@ import { test } from '../fixtures/desktop.js';
  *   viewed); the list has a 項目 column; new projects take the colours in turn.
  * Set QC069_SHOTS=<dir> to save screenshots.
  */
+
+/*
+ * QC-161: in shell v2 (QC-180) the sidebar is 作品 (回收站 its last row), 項目, 工具, and 設定 is
+ * the foot's icon; 匯入任務 and Prompt left the sidebar for 素材庫 and AI 工作台. The page steps
+ * are the same in both shells.
+ */
+const V2 = process.env['QC_SHELL'] === 'v2';
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env['QC069_SHOTS'];
@@ -76,8 +84,25 @@ test('作品庫精簡：側欄分組、一行頁首、篩選彈出層、結果�
   await make('2026 年最順手的寫作工具', { markdown: '# 寫作工具\n\n打開就能寫。' }, []);
   await page.reload();
 
-  await test.step('側欄：全部作品、未分類 → 項目 → 素材 → 工具；底部是回收站與設定', async () => {
+  await test.step('側欄：全部作品、未分類 → 項目 → 素材 → 工具；底部是回收站與設定（v2：作品 → 項目 → 工具）', async () => {
     const groups = nav(page).getByRole('group');
+    if (V2) {
+      await expect(groups).toHaveText([
+        /全部作品.*6.*未分類.*1.*回收站/,
+        /項目/,
+        /素材庫.*AI 工作台/,
+      ]);
+      const foot = nav(page).locator('.v2-sb__foot').getByRole('button');
+      await expect(foot).toHaveCount(2);
+      await expect(foot.nth(0)).toHaveAccessibleName('設定');
+      await expect(foot.nth(1)).toHaveAccessibleName('本機服務正常');
+      await expect(nav(page).getByRole('button', { name: '全部作品' })).toHaveAttribute(
+        'aria-current',
+        'page',
+      );
+      await expect(nav(page).locator('.sb__grp-h', { hasText: /^(創作|AI)$/ })).toHaveCount(0);
+      return;
+    }
     await expect(groups).toHaveText([
       /全部作品.*6.*未分類.*1/,
       /項目/,
@@ -186,14 +211,14 @@ test('作品庫精簡：側欄分組、一行頁首、篩選彈出層、結果�
     await search.fill('');
   });
 
-  await test.step('回收站在側欄底部，打開後頁首是標題與 30 天說明', async () => {
+  await test.step('回收站在側欄底部（v2：作品的最後一列），打開後頁首是標題與 30 天說明', async () => {
     const gone = (await c.works.list({ q: '寫作工具', limit: 1 })).items[0];
     if (gone === undefined) throw new Error('no work to delete');
     await c.works.batch({
       action: 'trash',
       items: [{ id: gone.id, base_revision: gone.current_revision_id }],
     });
-    const trash = nav(page).locator('.sb__foot').getByRole('button', { name: '回收站' });
+    const trash = trashRow(page);
     await expect(trash).toContainText('1');
     await trash.click();
     await expect(page.locator('main h1')).toHaveText('回收站');
