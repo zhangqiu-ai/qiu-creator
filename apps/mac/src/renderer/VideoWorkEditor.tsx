@@ -1163,6 +1163,9 @@ function VideoEditor({
               forPost
               kind="video"
               disabledReason={external ? t('videoWork.externalLocked') : null}
+              onUpload={() => {
+                videoInput.current?.click();
+              }}
               onInsert={(a) => {
                 session.edit({ video: a.id });
                 side.show('ai');

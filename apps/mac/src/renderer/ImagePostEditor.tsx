@@ -1209,6 +1209,9 @@ function PostEditor({
               workId={work.id}
               forPost
               disabledReason={imagesLocked}
+              onUpload={() => {
+                upload();
+              }}
               onInsert={(asset) => {
                 void insert?.insertAsset(asset, 'end');
               }}

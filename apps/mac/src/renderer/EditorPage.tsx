@@ -1583,6 +1583,9 @@ function SessionEditor({
               client={client}
               workId={work.id}
               disabledReason={insertBlocked}
+              onUpload={() => {
+                fileInput.current?.click();
+              }}
               onInsert={(asset) => {
                 void insert?.insertAsset(asset, takeWhere());
               }}

@@ -51,7 +51,12 @@ import { ImageCopyLayer } from './ImageCopyLayer.js';
 import { ToastHost, toastQueue } from './toasts.js';
 import { TipHost } from './Tip.js';
 import { DraftStoreProvider } from './draft/context.js';
-import { useSettingsRequests, type SettingsSection } from './navigation.js';
+import {
+  usePageRequests,
+  useSettingsRequests,
+  type PageRequest,
+  type SettingsSection,
+} from './navigation.js';
 import { NavHistory } from './nav-history.js';
 import { placeIcon, placeKey, placeLabel, placeTag, type Place } from './app-places.js';
 import { restorePageScroll, trackPageScroll } from './history-scroll.js';
@@ -317,6 +322,10 @@ export function App() {
     setRoute({ page: 'settings', section });
   }, []);
   useSettingsRequests(openSettingsSection);
+  const openPage = useCallback((page: PageRequest) => {
+    setRoute({ page });
+  }, []);
+  usePageRequests(openPage);
 
   const showEditor = useCallback(() => {
     setRoute({ page: 'editor' });

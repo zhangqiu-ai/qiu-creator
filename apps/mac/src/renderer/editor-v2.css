@@ -905,3 +905,57 @@
   margin-top: 4px;
   pointer-events: auto;
 }
+
+/* The assets inspector (QC-161 M6, 檢查器 board): filter chips, a hint and its foot. */
+:root[data-shell='v2'] .drawer__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+:root[data-shell='v2'] .ui-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 999px;
+  background: var(--ui-bg-surface);
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+:root[data-shell='v2'] .ui-chip:hover {
+  background: var(--ui-bg-hover);
+}
+:root[data-shell='v2'] .ui-chip[data-pressed] {
+  border-color: transparent;
+  background: var(--ui-bg-selected);
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .ui-chip:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: 2px;
+}
+:root[data-shell='v2'] .drawer__hint {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .drawer__foot--v2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .drawer__grow {
+  flex: 1;
+}
+:root[data-shell='v2'] .drawer__tile[aria-selected='true'] {
+  outline: 2px solid var(--ui-action-primary);
+  outline-offset: 1px;
+}

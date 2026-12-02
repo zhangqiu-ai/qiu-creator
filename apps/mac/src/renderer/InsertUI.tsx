@@ -1,3 +1,5 @@
+import { requestPage } from './navigation.js';
+import { Toggle } from '@ui-sdk/react/toggle';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type { AssetRecord } from '@qiu-creator/contracts';
 import {
@@ -210,6 +212,7 @@ export function AssetDrawer({
   onDragAsset,
   forPost = false,
   kind = 'image',
+  onUpload,
 }: {
   client: CreatorHubClient;
   workId: string;
@@ -220,7 +223,10 @@ export function AssetDrawer({
   forPost?: boolean;
   /** Videos for a video work (QC-046); images otherwise. */
   kind?: 'image' | 'video';
+  /** v2 (QC-161 M6, 檢查器 board): 匯入 at the foot, choosing files to bring in. */
+  onUpload?: () => void;
 }) {
+  const v2 = isV2();
   const panelRef = useRef<HTMLElement>(null);
   useExitFade(panelRef, 'panel');
   const [scope, setScope] = useState<DrawerScope>('images');
@@ -228,10 +234,18 @@ export function AssetDrawer({
   const [applied, setApplied] = useState('');
   const [items, setItems] = useState<AssetRecord[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // v2 (QC-161 M6, 檢查器 board): 圖片／影片 and AI 生成 filters; what can be inserted is the editor's own kind.
+  const [shown, setShown] = useState<'image' | 'video'>(kind);
+  const [aiOnly, setAiOnly] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const listKind = v2 ? shown : kind;
+  const insertable = listKind === kind;
+  const blocked = disabledReason ?? (insertable ? null : t('workV2.assetsOtherKind'));
 
   const load = useCallback(() => {
     setFailed(false);
     const q = applied.trim();
+    const ai = v2 && aiOnly;
     const req =
       scope === 'work'
         ? client.workAssets
@@ -239,9 +253,21 @@ export function AssetDrawer({
             .then((r) =>
               r.items
                 .map((i) => i.asset)
-                .filter((a) => a.kind === kind && (q === '' || nameOf(a).includes(q))),
+                .filter(
+                  (a) =>
+                    a.kind === listKind &&
+                    (!ai || a.ai_source != null) &&
+                    (q === '' || nameOf(a).includes(q)),
+                ),
             )
-        : client.assets.list({ kind, q: q === '' ? undefined : q, limit: 60 }).then((r) => r.items);
+        : client.assets
+            .list({
+              kind: listKind,
+              q: q === '' ? undefined : q,
+              limit: 60,
+              ...(ai ? { ai_generated: 'true' as const } : {}),
+            })
+            .then((r) => r.items);
     req
       .then((list) => {
         setItems(list);
@@ -249,7 +275,7 @@ export function AssetDrawer({
       .catch(() => {
         setFailed(true);
       });
-  }, [client, workId, scope, applied, kind]);
+  }, [client, workId, scope, applied, listKind, aiOnly, v2]);
   useEffect(load, [load]);
 
   return (
@@ -291,7 +317,7 @@ export function AssetDrawer({
                 tile.focus();
               } else if (e.key === 'Enter') {
                 const first = items?.[0];
-                if (first === undefined || disabledReason !== null) return;
+                if (first === undefined || blocked !== null) return;
                 e.preventDefault();
                 onInsert(first);
               }
@@ -299,28 +325,59 @@ export function AssetDrawer({
           />
           <kbd>⌘⇧I</kbd>
         </label>
-        <div className="seg" role="group" aria-label={t('editor.scopeLabel')}>
-          {(
-            [
-              ['images', kind === 'video' ? 'videoWork.scopeAllVideos' : 'editor.scopeAllImages'],
-              ['work', 'editor.scopeThisWork'],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              aria-pressed={scope === k}
-              onClick={() => {
-                setScope(k);
+        {v2 ? (
+          <div className="drawer__chips" role="group" aria-label={t('editor.scopeLabel')}>
+            <Toggle
+              className="ui-chip"
+              pressed={scope === 'work'}
+              onPressedChange={(on) => {
+                setScope(on ? 'work' : 'images');
               }}
             >
-              {t(label)}
-            </button>
-          ))}
-        </div>
-        {disabledReason !== null && (
+              {t('editor.scopeThisWork')}
+            </Toggle>
+            {(['image', 'video'] as const).map((k) => (
+              <Toggle
+                key={k}
+                className="ui-chip"
+                pressed={shown === k}
+                onPressedChange={(on) => {
+                  if (on) setShown(k);
+                }}
+              >
+                <Icon name={k === 'image' ? 'image' : 'video'} size={13} />
+                {t(k === 'image' ? 'workV2.assetsImages' : 'workV2.assetsVideos')}
+              </Toggle>
+            ))}
+            <Toggle className="ui-chip" pressed={aiOnly} onPressedChange={setAiOnly}>
+              <Icon name="spark" size={13} />
+              {t('workV2.assetsAi')}
+            </Toggle>
+          </div>
+        ) : (
+          <div className="seg" role="group" aria-label={t('editor.scopeLabel')}>
+            {(
+              [
+                ['images', kind === 'video' ? 'videoWork.scopeAllVideos' : 'editor.scopeAllImages'],
+                ['work', 'editor.scopeThisWork'],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={scope === k}
+                onClick={() => {
+                  setScope(k);
+                }}
+              >
+                {t(label)}
+              </button>
+            ))}
+          </div>
+        )}
+        {blocked !== null && (
           <p className="drawer__note" role="status">
-            {disabledReason}
+            {blocked}
           </p>
         )}
       </div>
@@ -332,7 +389,7 @@ export function AssetDrawer({
         columns={isV2() ? 3 : 2}
         onActivate={(id) => {
           const a = items?.find((x) => x.id === id);
-          if (a !== undefined && disabledReason === null) onInsert(a);
+          if (a !== undefined && blocked === null) onInsert(a);
         }}
       >
         {failed ? (
@@ -358,8 +415,12 @@ export function AssetDrawer({
               type="button"
               className="drawer__tile"
               aria-label={t('editor.insertAsset', { name: nameOf(a) })}
-              disabled={disabledReason !== null}
-              draggable={disabledReason === null}
+              disabled={blocked !== null}
+              draggable={blocked === null}
+              aria-selected={v2 ? selected === a.id : undefined}
+              onFocus={() => {
+                setSelected(a.id);
+              }}
               onDragStart={(e) => {
                 e.dataTransfer.setData(ASSET_DRAG_TYPE, a.id);
                 e.dataTransfer.setData('text/plain', nameOf(a));
@@ -382,11 +443,53 @@ export function AssetDrawer({
           ))
         )}
       </DrawerGridRoot>
-      <div className="drawer__foot">
-        <span>{t(forPost ? 'imagePost.footClick' : 'editor.footClickInsert')}</span>
-        <span>{t(forPost ? 'imagePost.footDrag' : 'editor.footDrag')}</span>
-        <span>{t('editor.footKeys')}</span>
-      </div>
+      {v2 ? (
+        // v2 (檢查器 board): a hint, then 匯入, 匯入任務 and 插入 the tile chosen.
+        <>
+          <p className="drawer__hint">{t('workV2.assetsHint')}</p>
+          <div className="drawer__foot drawer__foot--v2">
+            {onUpload !== undefined && (
+              <button
+                type="button"
+                className="ui-btn ui-btn--ghost ui-btn--sm"
+                disabled={disabledReason !== null}
+                onClick={onUpload}
+              >
+                <Icon name="upload" size={14} />
+                {t('workV2.assetsImport')}
+              </button>
+            )}
+            <button
+              type="button"
+              className="ui-btn ui-btn--ghost ui-btn--sm"
+              onClick={() => {
+                requestPage('imports');
+              }}
+            >
+              <Icon name="imports" size={14} />
+              {t('workV2.assetsJobs')}
+            </button>
+            <span className="drawer__grow" />
+            <button
+              type="button"
+              className="ui-btn ui-btn--primary ui-btn--sm"
+              disabled={blocked !== null || items?.some((a) => a.id === selected) !== true}
+              onClick={() => {
+                const a = items?.find((x) => x.id === selected);
+                if (a !== undefined) onInsert(a);
+              }}
+            >
+              {t('workV2.assetsInsert')}
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="drawer__foot">
+          <span>{t(forPost ? 'imagePost.footClick' : 'editor.footClickInsert')}</span>
+          <span>{t(forPost ? 'imagePost.footDrag' : 'editor.footDrag')}</span>
+          <span>{t('editor.footKeys')}</span>
+        </div>
+      )}
     </aside>
   );
 }
