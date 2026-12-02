@@ -6,8 +6,9 @@
 // 2. Takes qc-fullsuite.lock (and waits for the load to be under 15), then
 //    the unit tests, one package at a time (QC-018), every package even after
 //    one fails, with passed／failed／total added up.
-// 3. The e2e gate, both modes at once (`node e2e/run.mjs --no-build`, which
-//    takes qc-e2e.lock itself).
+// 3. The e2e gate, every lane at once: motion off, QC_E2E_MOTION=on and the
+//    QC_SHELL=v2 lane (`node e2e/run.mjs --no-build`, which takes qc-e2e.lock
+//    itself and waits for a lower load).
 //
 // It goes on after a failed step, so one run reports everything; the exit
 // code is 1 when any step failed. `--skip-e2e` stops after step 2; arguments
@@ -169,9 +170,15 @@ if (built !== undefined) {
       ...e2eArgs,
     ]);
     e2e.counts = e2e.lines
-      .filter((l) => /^e2e\/run: (normal|motion) (passed|FAILED):/.test(l))
+      .filter((l) => /^e2e\/run: (normal|motion|v2) (passed|FAILED):/.test(l))
       .map((l) => l.replace(/^e2e\/run: /, ''))
       .join('; ');
+    // The load when the lanes started (e2e/run.mjs waits for the lock and a lower load first).
+    const began = e2e.lines
+      .map((l) => /^e2e\/run: .* workers; load (\S+)/.exec(l)?.[1])
+      .find((v) => v !== undefined);
+    if (began !== undefined)
+      e2e.load = `${began} (when the lanes started) → ${e2e.load.split(' → ')[1] ?? ''}`;
     results.push(e2e);
   } else say('e2e skipped: the build failed');
 }
