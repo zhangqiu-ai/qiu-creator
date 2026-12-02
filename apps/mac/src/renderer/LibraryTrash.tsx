@@ -36,6 +36,8 @@ import { LoadMore } from './LoadMore.js';
 import { useToast } from './toasts.js';
 import { purgeWorks, restoreWorks } from './work-actions.js';
 import { CardCover } from './WorkCover.js';
+import { isV2 } from './shell.js';
+import { cutTipIf } from './ui/Truncate.js';
 import {
   Animated,
   AnimatedItem,
@@ -384,64 +386,68 @@ export function TrashView({
                 const isSelected = selection.ids.has(w.id);
                 return (
                   <AnimatedItem key={w.id} layout={works.length <= LAYOUT_LIMIT}>
-                    <button
-                      type="button"
-                      className={[
-                        'wcard',
-                        'wcard--trashed',
-                        isSelected ? 'wcard--selected' : '',
-                        menu?.ids.includes(w.id) === true ? 'wcard--menu' : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                      data-work-id={w.id}
-                      aria-pressed={isSelected}
-                      title={w.title}
-                      onClick={(e) => {
-                        onCardClick(e, w);
-                      }}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        setMenu({
-                          anchor: anchorOf(e),
-                          ids:
-                            allRefs !== null && selection.ids.has(w.id)
-                              ? allRefs.filter((r) => selection.ids.has(r.id)).map((r) => r.id)
-                              : contextTargets(selection, w.id, orderRef.current),
-                        });
-                      }}
-                    >
-                      <CardCover work={w} imageUrl={(rel) => client.media.absoluteUrl(rel)} />
-                      <span className="wcard__body">
-                        <span className="wcard__title">
-                          <Highlight text={w.title} />
-                        </span>
-                        <span className="wcard__meta">
-                          <span className="chip chip--warn">
-                            {days === null || days === 0
-                              ? t('workActions.purgeToday')
-                              : t('workActions.daysLeft', { count: days })}
+                    {cutTipIf(
+                      isV2(),
+                      [{ selector: '.wcard__title', text: w.title }],
+                      <button
+                        type="button"
+                        className={[
+                          'wcard',
+                          'wcard--trashed',
+                          isSelected ? 'wcard--selected' : '',
+                          menu?.ids.includes(w.id) === true ? 'wcard--menu' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        data-work-id={w.id}
+                        aria-pressed={isSelected}
+                        title={isV2() ? undefined : w.title}
+                        onClick={(e) => {
+                          onCardClick(e, w);
+                        }}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setMenu({
+                            anchor: anchorOf(e),
+                            ids:
+                              allRefs !== null && selection.ids.has(w.id)
+                                ? allRefs.filter((r) => selection.ids.has(r.id)).map((r) => r.id)
+                                : contextTargets(selection, w.id, orderRef.current),
+                          });
+                        }}
+                      >
+                        <CardCover work={w} imageUrl={(rel) => client.media.absoluteUrl(rel)} />
+                        <span className="wcard__body">
+                          <span className="wcard__title">
+                            <Highlight text={w.title} />
                           </span>
-                          <span className="wcard__type">{WORK_TYPE[w.type].label}</span>
-                        </span>
-                        <TrashFrom projectIds={w.project_ids} projects={projects} />
-                        {w.removal === 'unindexed' || w.removal === 'original_trashed' ? (
-                          <span className="wcard__meta wcard__meta--muted">
-                            <Icon name="folder" size={11} />
-                            {t(
-                              w.removal === 'unindexed'
-                                ? 'workActions.removalUnindexed'
-                                : 'workActions.removalOriginalTrashed',
-                            )}
+                          <span className="wcard__meta">
+                            <span className="chip chip--warn">
+                              {days === null || days === 0
+                                ? t('workActions.purgeToday')
+                                : t('workActions.daysLeft', { count: days })}
+                            </span>
+                            <span className="wcard__type">{WORK_TYPE[w.type].label}</span>
                           </span>
-                        ) : null}
-                      </span>
-                      {isSelected && (
-                        <SettleIn className="wcard__check">
-                          <Icon name="check" size={12} />
-                        </SettleIn>
-                      )}
-                    </button>
+                          <TrashFrom projectIds={w.project_ids} projects={projects} />
+                          {w.removal === 'unindexed' || w.removal === 'original_trashed' ? (
+                            <span className="wcard__meta wcard__meta--muted">
+                              <Icon name="folder" size={11} />
+                              {t(
+                                w.removal === 'unindexed'
+                                  ? 'workActions.removalUnindexed'
+                                  : 'workActions.removalOriginalTrashed',
+                              )}
+                            </span>
+                          ) : null}
+                        </span>
+                        {isSelected && (
+                          <SettleIn className="wcard__check">
+                            <Icon name="check" size={12} />
+                          </SettleIn>
+                        )}
+                      </button>,
+                    )}
                   </AnimatedItem>
                 );
               })}

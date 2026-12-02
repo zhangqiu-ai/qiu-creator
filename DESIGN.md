@@ -509,6 +509,8 @@
   - 欄位來源（`FieldOrigin`）：「AI 填入」旁邊帶「撤銷」，或「已手改」。
 - **模式切換**（`ModeSwitch`）：創作／適配／發布。軌道 `bg-selected`，選中的一段是 `bg-surface` 加淡陰影，方向鍵切換。
 - **卡片與清單**（`UiCard`、`UiListRow`）：標題或說明被截斷時，滑過或鍵盤聚焦就顯示完整文字的提示；沒有截斷就不出提示。v2 的卡片與清單一律用它們，不要自己寫截斷。
+  - 作品庫、回收站、素材庫、Prompt 庫、Agent 提案原有的卡片、縮圖與列（選取、拖放、右鍵、Agent 狀態都還在）在 v2 套同一條規則：`CutTip`／`FullTextTip`（`ui/Truncate.tsx`）包住原本的按鈕，只有真的截斷時才出提示；v2 不再用原生 `title` 提示。作品庫的列表檢視不截斷（欄位不換行，表格可以橫向捲動），所以沒有提示（QC-161 M6 第二批）。
+- **v2 的其他頁面（QC-161 M6 第二批，`pages-v2.css`）**：舊頁面的顏色與圓角在 v2 一律讀 v2 token（`V2_LEGACY_MAP`、`V2_LEGACY_RADIUS`：卡片 10→8、面板 14→12、控制項 7→6）。分段控制照 ModeSwitch（軌道 `bg-selected`，選中項白底、600 字重）；卡片照 UiCard（細框，滑過換底色，不浮起陰影）；列照 UiListRow（滑過換底色）；頁面裡的輸入框、選單與搜尋框用 `border-control`（對比 3:1）。class、role 與名稱都和 v1 相同。
 - **自適應工具列**（`AdaptiveToolbar`）：見「自適應收合」。
 
 ### v1 沿用值（被取代；正式版在切換前沿用）

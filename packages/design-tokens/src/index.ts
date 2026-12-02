@@ -421,6 +421,21 @@ export const V2_LEGACY_MAP: Readonly<Partial<Record<ColorToken, V2ColorToken>>> 
   bad: 'statusError',
 };
 
+/**
+ * The old corner radii read the v2 scale under the v2 shell too (QC-161 M6):
+ * 10 and 14 become 8 and 12, a control's 7 becomes 6, as on the Token board.
+ */
+export const V2_LEGACY_RADIUS: Readonly<
+  Partial<Record<keyof typeof radius, keyof typeof v2Radius>>
+> = {
+  small: 'xs',
+  control: 'sm',
+  card: 'md',
+  panel: 'lg',
+  segment: 'md',
+  segmentItem: 'sm',
+};
+
 function v2Declarations(scheme: ColorScheme): string {
   return V2_COLOR_TOKENS.map((t) => `  ${v2VarName(t)}: ${v2Palettes[scheme][t]};`).join('\n');
 }
@@ -436,9 +451,15 @@ function v2Css(): string {
     ),
     `  --ui-icon-stroke: ${String(v2Icon.stroke)};`,
   ].join('\n');
-  const legacy = Object.entries(V2_LEGACY_MAP)
-    .map(([from, to]) => `  ${cssVarName(from as ColorToken)}: var(${v2VarName(to)});`)
-    .join('\n');
+  const legacy = [
+    ...Object.entries(V2_LEGACY_MAP).map(
+      ([from, to]) => `  ${cssVarName(from as ColorToken)}: var(${v2VarName(to)});`,
+    ),
+    ...Object.entries(V2_LEGACY_RADIUS).map(
+      ([from, to]) =>
+        `  --qc-radius-${from.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}: var(--ui-radius-${to});`,
+    ),
+  ].join('\n');
   return [
     `:root {\n${constants}\n${v2Declarations('light')}\n}`,
     `@media (prefers-color-scheme: dark) {\n  :root:not([data-theme='light']) {\n${indent(v2Declarations('dark'))}\n  }\n}`,

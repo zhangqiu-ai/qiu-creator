@@ -88,6 +88,7 @@ import {
   type SearchFilters,
 } from './asset-search.js';
 import { isV2 } from './shell.js';
+import { cutTipIf } from './ui/Truncate.js';
 
 type KindFilter = 'all' | AssetKind;
 const KIND_FILTERS: readonly KindFilter[] = ['all', 'image', 'video', 'audio', 'markdown', 'other'];
@@ -1697,50 +1698,54 @@ function AssetTile({
       className={`atile-wrap${multi ? ' atile-wrap--multi' : ''}${picked ? ' atile-wrap--picked' : ''}${variant === undefined ? '' : ` atile-wrap--${variant}`}`}
       onContextMenu={onMenu}
     >
-      <button
-        type="button"
-        className="atile"
-        data-asset-id={asset.id}
-        aria-pressed={selected}
-        aria-label={t('assets.tileLabel', { name, kind: ASSET_KIND[asset.kind].label })}
-        onClick={(e) => {
-          onSelect(e);
-        }}
-        onKeyDown={(e) => {
-          // Space opens the large preview (Quick Look); the button's own click is held back.
-          if (e.key === ' ' && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            onQuickLook();
-          }
-        }}
-        onKeyUp={(e) => {
-          if (e.key === ' ') e.preventDefault();
-        }}
-      >
-        <span className="atile__thumb">
-          <AssetThumb asset={asset} size={28} />
-          {asset.duration !== null && (asset.kind === 'video' || asset.kind === 'audio') && (
-            <span className="atile__dur">{formatDuration(asset.duration)}</span>
-          )}
-          {asset.ai_source != null && (
-            <span className="atile__ai" title={t('assets.aiGenerated')}>
-              <Icon name="spark" size={10} />
-              {t('assets.aiBadge')}
+      {cutTipIf(
+        isV2() && variant !== 'small',
+        [{ selector: '.atile__name', text: name }],
+        <button
+          type="button"
+          className="atile"
+          data-asset-id={asset.id}
+          aria-pressed={selected}
+          aria-label={t('assets.tileLabel', { name, kind: ASSET_KIND[asset.kind].label })}
+          onClick={(e) => {
+            onSelect(e);
+          }}
+          onKeyDown={(e) => {
+            // Space opens the large preview (Quick Look); the button's own click is held back.
+            if (e.key === ' ' && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              onQuickLook();
+            }
+          }}
+          onKeyUp={(e) => {
+            if (e.key === ' ') e.preventDefault();
+          }}
+        >
+          <span className="atile__thumb">
+            <AssetThumb asset={asset} size={28} />
+            {asset.duration !== null && (asset.kind === 'video' || asset.kind === 'audio') && (
+              <span className="atile__dur">{formatDuration(asset.duration)}</span>
+            )}
+            {asset.ai_source != null && (
+              <span className="atile__ai" title={t('assets.aiGenerated')}>
+                <Icon name="spark" size={10} />
+                {t('assets.aiBadge')}
+              </span>
+            )}
+          </span>
+          {variant !== 'small' && (
+            <span className="atile__name">
+              <Highlight text={name} />
             </span>
           )}
-        </span>
-        {variant !== 'small' && (
-          <span className="atile__name">
-            <Highlight text={name} />
-          </span>
-        )}
-        {foot !== undefined
-          ? foot
-          : asset.matches !== undefined &&
-            asset.matches.length > 0 && (
-              <MatchLine matches={asset.matches} ai={asset.ai_source ?? null} />
-            )}
-      </button>
+          {foot !== undefined
+            ? foot
+            : asset.matches !== undefined &&
+              asset.matches.length > 0 && (
+                <MatchLine matches={asset.matches} ai={asset.ai_source ?? null} />
+              )}
+        </button>,
+      )}
       <input
         type="checkbox"
         className="atile__check"

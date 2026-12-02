@@ -166,6 +166,10 @@ describe('v2 tokens (QC-161 M2, PT-20261130-003)', () => {
     const before = css.slice(0, css.indexOf(":root[data-shell='v2']"));
     expect(before).not.toMatch(/--qc-[a-z-]+: var\(--ui-/);
     for (const [from] of Object.entries(V2_LEGACY_MAP)) expect(COLOR_TOKENS).toContain(from);
+    // Corners too (QC-161 M6): v1 keeps 10 for a card, v2 reads 8.
+    expect(before).toContain('--qc-radius-card: 10px;');
+    expect(v2Block).toContain('--qc-radius-card: var(--ui-radius-md);');
+    expect(v2Block).toContain('--qc-radius-panel: var(--ui-radius-lg);');
   });
 
   it('has the frame sizes of the prototype', () => {

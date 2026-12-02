@@ -68,6 +68,7 @@ import {
 import './prompts.css';
 import { isV2 } from './shell.js';
 import { useFitRow } from './ui/fit-row.js';
+import { cutTipIf } from './ui/Truncate.js';
 
 /**
  * Prompt 庫 (QC-075, approved prototype PT-20261122-003): the prompts the
@@ -522,43 +523,46 @@ export function PromptsPage({
     });
   };
 
-  const row = (prompt: Prompt, drag: RowDrag | null): ReactNode => (
-    <button
-      ref={drag?.ref}
-      type="button"
-      data-prompt-row={prompt.id}
-      className={[
-        'pl__row',
-        drag?.dragging === true ? 'pl__row--dragging' : '',
-        !prompt.builtin ? 'pl__row--sortable' : '',
-      ]
-        .filter((c) => c !== '')
-        .join(' ')}
-      style={drag?.style}
-      aria-current={selection?.kind === 'prompt' && selection.id === prompt.id}
-      {...(prompt.builtin ? {} : { 'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown' })}
-      onPointerDown={drag?.onPointerDown}
-      onKeyDown={(e) => {
-        onRowKey(e, prompt);
-      }}
-      onClick={() => {
-        open(prompt);
-      }}
-    >
-      <span className="pl__icon">
-        <Icon name={SCENE_ICON[prompt.scene]} size={14} />
-      </span>
-      <span className="pl__tx">
-        <b>
-          <Highlighted text={prompt.name} query={hits} />
-        </b>
-        <span>
-          <Highlighted text={previewLine(prompt.content)} query={hits} />
+  const row = (prompt: Prompt, drag: RowDrag | null): ReactNode =>
+    cutTipIf(
+      isV2(),
+      [{ selector: '.pl__tx > b', text: prompt.name }],
+      <button
+        ref={drag?.ref}
+        type="button"
+        data-prompt-row={prompt.id}
+        className={[
+          'pl__row',
+          drag?.dragging === true ? 'pl__row--dragging' : '',
+          !prompt.builtin ? 'pl__row--sortable' : '',
+        ]
+          .filter((c) => c !== '')
+          .join(' ')}
+        style={drag?.style}
+        aria-current={selection?.kind === 'prompt' && selection.id === prompt.id}
+        {...(prompt.builtin ? {} : { 'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown' })}
+        onPointerDown={drag?.onPointerDown}
+        onKeyDown={(e) => {
+          onRowKey(e, prompt);
+        }}
+        onClick={() => {
+          open(prompt);
+        }}
+      >
+        <span className="pl__icon">
+          <Icon name={SCENE_ICON[prompt.scene]} size={14} />
         </span>
-      </span>
-      {prompt.builtin && <LockMark />}
-    </button>
-  );
+        <span className="pl__tx">
+          <b>
+            <Highlighted text={prompt.name} query={hits} />
+          </b>
+          <span>
+            <Highlighted text={previewLine(prompt.content)} query={hits} />
+          </span>
+        </span>
+        {prompt.builtin && <LockMark />}
+      </button>,
+    );
 
   const list = (
     <section className="pl__list" aria-label={t('prompts.listLabel')}>

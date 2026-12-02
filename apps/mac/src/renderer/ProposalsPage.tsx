@@ -9,6 +9,8 @@ import { isProposalEvent, statusLabel } from './proposals.js';
 import { Avatar, ProposalView } from './ProposalView.js';
 import { useToast } from './toasts.js';
 import './proposals.css';
+import { isV2 } from './shell.js';
+import { cutTipIf } from './ui/Truncate.js';
 
 type Tab = 'pending' | 'done';
 
@@ -190,38 +192,48 @@ export function ProposalsPage({
             <ul className="pr-list__items">
               {shown.map((p) => (
                 <li key={p.id}>
-                  <button
-                    type="button"
-                    className="pr-row"
-                    aria-current={p.id === selected ? 'true' : undefined}
-                    onClick={() => {
-                      setSelected(p.id);
-                    }}
-                  >
-                    <Avatar name={p.token_name} size={28} />
-                    <span className="pr-row__main">
-                      <span className="pr-row__title">{p.work_title}</span>
-                      <span className="pr-row__note">
-                        {p.token_name}
-                        {p.note !== null && p.note.trim() !== '' ? ` · ${p.note}` : ''}
-                      </span>
-                      <span className="pr-row__foot">
-                        <span className="faint">
-                          {t('agents.changes', { count: p.hunk_count })}
+                  {cutTipIf(
+                    isV2(),
+                    [
+                      { selector: '.pr-row__title', text: p.work_title },
+                      {
+                        selector: '.pr-row__note',
+                        text: `${p.token_name}${p.note !== null && p.note.trim() !== '' ? ` · ${p.note}` : ''}`,
+                      },
+                    ],
+                    <button
+                      type="button"
+                      className="pr-row"
+                      aria-current={p.id === selected ? 'true' : undefined}
+                      onClick={() => {
+                        setSelected(p.id);
+                      }}
+                    >
+                      <Avatar name={p.token_name} size={28} />
+                      <span className="pr-row__main">
+                        <span className="pr-row__title">{p.work_title}</span>
+                        <span className="pr-row__note">
+                          {p.token_name}
+                          {p.note !== null && p.note.trim() !== '' ? ` · ${p.note}` : ''}
                         </span>
-                        {p.status === 'pending' && p.overlap === 'conflict' && (
-                          <span className="chip chip--bad">{t('agents.overlapTag')}</span>
-                        )}
-                        {p.status === 'pending' && p.overlap === 'stale' && (
-                          <span className="chip">{t('agents.staleTag')}</span>
-                        )}
-                        {p.status !== 'pending' && (
-                          <span className="chip">{statusLabel(p.status)}</span>
-                        )}
-                        <span className="faint pr-row__when">{formatWhen(p.created_at)}</span>
+                        <span className="pr-row__foot">
+                          <span className="faint">
+                            {t('agents.changes', { count: p.hunk_count })}
+                          </span>
+                          {p.status === 'pending' && p.overlap === 'conflict' && (
+                            <span className="chip chip--bad">{t('agents.overlapTag')}</span>
+                          )}
+                          {p.status === 'pending' && p.overlap === 'stale' && (
+                            <span className="chip">{t('agents.staleTag')}</span>
+                          )}
+                          {p.status !== 'pending' && (
+                            <span className="chip">{statusLabel(p.status)}</span>
+                          )}
+                          <span className="faint pr-row__when">{formatWhen(p.created_at)}</span>
+                        </span>
                       </span>
-                    </span>
-                  </button>
+                    </button>,
+                  )}
                 </li>
               ))}
             </ul>

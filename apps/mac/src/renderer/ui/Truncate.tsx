@@ -15,7 +15,7 @@ function cutOff(el: HTMLElement | null): boolean {
   return el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
 }
 
-function FullTextTip({
+export function FullTextTip({
   parts,
   trigger,
 }: {
@@ -43,6 +43,50 @@ function FullTextTip({
       </TooltipContent>
     </Tooltip>
   );
+}
+
+/**
+ * The same tip for an existing row or tile, rendered in a list: `parts` name
+ * the cut-off-able text inside it by selector, so no ref per row is needed.
+ */
+export function CutTip({
+  parts,
+  children,
+}: {
+  parts: readonly { selector: string; text: string }[];
+  children: ReactElement;
+}) {
+  // Every row and tile it wraps is a button.
+  const trigger = useRef<HTMLButtonElement>(null);
+  const full = () =>
+    parts
+      .filter((p) => cutOff(trigger.current?.querySelector<HTMLElement>(p.selector) ?? null))
+      .map((p) => p.text)
+      .join('\n');
+  return (
+    <Tooltip
+      type="description"
+      delay={tooltip.delayMs}
+      closeDelay={tooltip.closeDelayMs}
+      onOpenChange={(open, details) => {
+        if (open && full() === '') details.cancel();
+      }}
+    >
+      <TooltipTrigger ref={trigger} render={children} />
+      <TooltipContent className="tip ui-tip-full" side="bottom" align="start" sideOffset={6}>
+        {() => full()}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** `CutTip` in shell v2 only; v1 keeps its own `title` tips. */
+export function cutTipIf(
+  on: boolean,
+  parts: readonly { selector: string; text: string }[],
+  element: ReactElement,
+): ReactElement {
+  return on ? <CutTip parts={parts}>{element}</CutTip> : element;
 }
 
 /**
