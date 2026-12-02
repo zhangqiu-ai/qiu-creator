@@ -1,7 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { createClient } from '../../packages/api-client/src/index.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
-import { translate } from '../../packages/i18n/src/index.js';
 import { test } from '../fixtures/desktop.js';
 import { goTo } from '../fixtures/nav.js';
 import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
@@ -17,7 +16,6 @@ test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 const LONG =
   '阳台种番茄的第一个夏天：从一粒种子到二十斤果实，选种、育苗、搭架、授粉与病虫害防治的完整记录';
-const WORKSPACE = translate('zh-Hant', 'shellV2.workspaceMenu');
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const tip = (page: Page): Locator => page.locator('.tip.ui-tip-full:popover-open');
 
@@ -82,11 +80,7 @@ test('v2 頁面：截斷的標題與名稱滑過或聚焦顯示全文，沒截�
   });
 
   await test.step('回收站卡片', async () => {
-    await nav(page)
-      .locator('.v2-sb__foot')
-      .getByRole('button', { name: WORKSPACE, exact: true })
-      .click();
-    await page.getByRole('menuitem', { name: /^回收站/ }).click();
+    await goTo(page, '回收站');
     const card = page.locator('.wcard--trashed').filter({ hasText: '阳台种番茄' });
     await card.hover();
     await expect(tip(page)).toHaveText(`${LONG}（旧稿）`);

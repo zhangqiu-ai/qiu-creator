@@ -1,7 +1,8 @@
 import type { WorkType } from '@qiu-creator/contracts';
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu';
 import { Resizable, ResizableHandle, ResizablePanel } from '@ui-sdk/react/resizable';
-import { useState, type ReactNode } from 'react';
+import { duration } from '@qiu-creator/design-tokens';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { WORK_TYPE } from './format.js';
 import { Icon } from './Icon.js';
 import { t } from './i18n.js';
@@ -134,67 +135,6 @@ export function TopBarV2({
   );
 }
 
-type WorkspaceAction = 'trash' | 'settings' | 'appearance' | 'recheck';
-const isWorkspaceAction = (value: string): value is WorkspaceAction =>
-  value === 'trash' || value === 'settings' || value === 'appearance' || value === 'recheck';
-
-/** 回收站, 設定, 外觀 and, when the service is not answering, 重新檢查 (board 03 ④). */
-function WorkspaceMenu({
-  trigger,
-  trashCount,
-  service,
-  onAction,
-}: {
-  trigger: ReactNode;
-  trashCount: number | null;
-  service: ServiceSummary;
-  onAction: (action: WorkspaceAction) => void;
-}) {
-  return (
-    <Menu
-      onAction={(value) => {
-        if (isWorkspaceAction(value)) onAction(value);
-      }}
-    >
-      {trigger}
-      <MenuContent className="pop v2-menu" side="top" align="start" sideOffset={6}>
-        <MenuItem value="trash" label={t('shell.navTrash')} className="pop__item">
-          <Icon name="trash" size={16} />
-          {t('shell.navTrash')}
-          {trashCount !== null && trashCount > 0 && (
-            <span className="pop__item-hint num">{trashCount}</span>
-          )}
-        </MenuItem>
-        <MenuItem value="settings" label={t('shell.navSettings')} className="pop__item">
-          <Icon name="settings" size={16} />
-          {t('shell.navSettings')}
-          <kbd className="pop__item-hint" aria-hidden="true">
-            ⌘,
-          </kbd>
-        </MenuItem>
-        <MenuItem value="appearance" label={t('settings.catAppearance')} className="pop__item">
-          <Icon name="appearance" size={16} />
-          {t('settings.catAppearance')}
-        </MenuItem>
-        {service.tone === 'bad' && (
-          <>
-            <MenuSeparator className="pop__sep" />
-            <MenuItem
-              value="recheck"
-              label={`${service.title} · ${t('common.recheck')}`}
-              className="pop__item v2-menu__bad"
-            >
-              <Icon name="alertCircle" size={16} />
-              {service.title}
-              <span className="pop__item-hint">{t('common.recheck')}</span>
-            </MenuItem>
-          </>
-        )}
-      </MenuContent>
-    </Menu>
-  );
-}
-
 export interface SidebarV2Props {
   state: SidebarState;
   current: NavPage;
@@ -202,12 +142,9 @@ export interface SidebarV2Props {
   /** 全部作品, 未分類, Agent 提案 and 項目 (SidebarProjects). */
   projects?: (rail: boolean) => ReactNode;
   failedImports: number;
-  trashCount: number | null;
   service: ServiceSummary;
   address: string;
   onRecheck: () => void;
-  onOpenTrash: () => void;
-  onOpenAppearance: () => void;
   onSearch: () => void;
   newWork: (rail: boolean) => ReactNode;
 }
@@ -218,12 +155,9 @@ export function SidebarV2({
   onNavigate,
   projects,
   failedImports,
-  trashCount,
   service,
   address,
   onRecheck,
-  onOpenTrash,
-  onOpenAppearance,
   onSearch,
   newWork,
 }: SidebarV2Props) {
@@ -257,41 +191,24 @@ export function SidebarV2({
       </button>
     </Tip>
   );
-  const onWorkspace = (action: WorkspaceAction) => {
-    if (action === 'trash') onOpenTrash();
-    else if (action === 'settings') onNavigate('settings');
-    else if (action === 'appearance') onOpenAppearance();
-    else onRecheck();
-  };
   return (
     <nav className={rail ? 'sb v2-sb sb--rail' : 'sb v2-sb'} aria-label={t('shell.mainNav')}>
+      {/* QC-180: one column from the window's top: its first row is under the traffic lights,
+          the sidebar toggle and ‹ › (WindowChrome), and drags the window like the top bar. */}
+      <div className="v2-sb__chrome" aria-hidden="true" />
       <div className="v2-sb__head">
-        {!rail && (
-          <WorkspaceMenu
-            trashCount={trashCount}
-            service={service}
-            onAction={onWorkspace}
-            trigger={
-              <MenuTrigger className="v2-sb__ws">
-                <span className="v2-sb__mark" aria-hidden="true">
-                  q
-                </span>
-                <span className="v2-sb__ws-name">{t('shellV2.workspace')}</span>
-                <Icon name="chevronsUpDown" size={14} />
-              </MenuTrigger>
-            }
-          />
-        )}
-        <Tip side="right" when={rail} text={t('shellV2.searchWorks')}>
+        {/* QC-180: the one search (works, projects, assets, prompts, 設定, commands). */}
+        <Tip side="right" when={rail} text={t('shellV2.paletteTitle')}>
           <button
             type="button"
             className="sb__nav v2-sb__search"
-            aria-label={t('shellV2.searchWorks')}
+            aria-label={t('shellV2.paletteTitle')}
             aria-keyshortcuts="Meta+K"
+            aria-haspopup="dialog"
             onClick={onSearch}
           >
             <Icon name="search" />
-            <span className="sb__label">{t('shellV2.searchWorks')}</span>
+            <span className="sb__label">{t('shellV2.paletteTitle')}</span>
             <kbd className="v2-sb__kbd" aria-hidden="true">
               ⌘K
             </kbd>
@@ -313,21 +230,20 @@ export function SidebarV2({
 
       <TipLayer side="right" className="sb__railtip" />
       <div className="sb__foot v2-sb__foot">
-        <WorkspaceMenu
-          trashCount={trashCount}
-          service={service}
-          onAction={onWorkspace}
-          trigger={
-            <Tip text={t('shellV2.workspaceMenu')} side={rail ? 'right' : 'bottom'}>
-              <MenuTrigger
-                className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon"
-                aria-label={t('shellV2.workspaceMenu')}
-              >
-                <Icon name="sliders" size={16} />
-              </MenuTrigger>
-            </Tip>
-          }
-        />
+        <Tip text={t('shell.navSettings')} side={rail ? 'right' : 'bottom'}>
+          <button
+            type="button"
+            className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon v2-sb__settings"
+            aria-label={t('shell.navSettings')}
+            aria-keyshortcuts="Meta+Comma"
+            aria-current={current === 'settings' ? 'page' : undefined}
+            onClick={() => {
+              onNavigate('settings');
+            }}
+          >
+            <Icon name="settings" size={16} />
+          </button>
+        </Tip>
         <ServiceStatus
           rail={rail}
           service={service}
@@ -358,11 +274,32 @@ export function FrameV2({
 }) {
   const [ref, measured] = useContainerWidth<HTMLDivElement>();
   const [dragging, setDragging] = useState(false);
+  // Collapsing to the rail or opening again slides (moderate, inOut; DESIGN.md 動效); a window
+  // resize or a drag never does, so the slide is on only just after the rail changes.
+  const [sliding, setSliding] = useState(false);
+  const wasRail = useRef(state.rail);
+  useEffect(() => {
+    if (wasRail.current === state.rail) return;
+    wasRail.current = state.rail;
+    setSliding(true);
+    const timer = setTimeout(() => {
+      setSliding(false);
+    }, duration.moderate + 50);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [state.rail]);
   const total = measured ?? window.innerWidth;
   const px = state.rail ? V2_SIDEBAR_RAIL : state.prefs.width;
   const share = percentOf(px, total);
   return (
-    <div ref={ref} className="v2-frame" data-dragging={dragging ? '' : undefined}>
+    <div
+      ref={ref}
+      className="v2-frame"
+      data-dragging={dragging ? '' : undefined}
+      data-rail={state.rail ? '' : undefined}
+      data-sliding={sliding && !dragging ? '' : undefined}
+    >
       <Resizable
         className="v2-frame__group"
         layout={[share, 100 - share]}

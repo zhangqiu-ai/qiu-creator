@@ -5,12 +5,14 @@ import { test } from '../fixtures/desktop.js';
 import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
 
 /*
- * QC-161 M2-3: the v2 frame (PT-20261130-003 boards 03, 04 ①, V-01). A 44 px
- * top bar holds the work tabs on every page and the active work's save state;
- * the sidebar is 作品, 項目 and 工具 with 搜尋 (⌘K) and 新建 (⌘N) above and the
- * workspace menu below; 匯入任務 and Prompt are reached from 素材庫 and
- * AI 工作台. ⌘K, ⇧⌘K and ⌘N change only in v2: switching back to v1 brings
- * the old keys back. The width is dragged or keyed and kept under v2's own
+ * QC-161 M2-3, QC-180: the v2 frame (PT-20261130-003 boards 03, 04 ①, V-01).
+ * The sidebar is one column from the window's top to its foot (its first row
+ * under the traffic lights, ‹ › and the toggle); the 44 px top bar beside it
+ * holds the work tabs on every page and the active work's save state. The
+ * sidebar is 搜尋 (⌘K, the one search) and 新建 (⌘N), then 作品 (回收站 last,
+ * with its count), 項目 and 工具, and 設定 at its foot; 匯入任務 and Prompt
+ * are reached from 素材庫 and AI 工作台. ⌘K, ⇧⌘K and ⌘N change only in v2:
+ * switching back to v1 brings the old keys back. The width is dragged or keyed and kept under v2's own
  * key. QC161_SHOTS=<dir> saves shots for the side-by-side with the prototype.
  */
 
@@ -63,7 +65,7 @@ async function selectText(page: Page, text: string): Promise<void> {
   expect(found).toBe(true);
 }
 
-test('v2 外框：頂列分頁、側欄資訊架構、⌘K／⇧⌘K／⌘N、側欄寬度（QC-161 M2-3）', async ({
+test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 全域搜尋／⇧⌘K／⌘N、側欄寬度（QC-161 M2-3、QC-180）', async ({
   desktop,
 }) => {
   test.setTimeout(180_000);
@@ -94,10 +96,17 @@ test('v2 外框：頂列分頁、側欄資訊架構、⌘K／⇧⌘K／⌘N、�
     await expect(nav(page).getByRole('button', { name: 'AI 工作台', exact: true })).toBeVisible();
     await expect(nav(page).getByRole('button', { name: /^匯入任務/ })).toHaveCount(0);
     await expect(nav(page).getByRole('button', { name: /^Prompt$/ })).toHaveCount(0);
-    await expect(nav(page).getByRole('button', { name: '搜尋作品' })).toHaveAttribute(
+    await expect(nav(page).getByRole('button', { name: '搜尋', exact: true })).toHaveAttribute(
       'aria-keyshortcuts',
       'Meta+K',
     );
+    // QC-180: no workspace header; 回收站 is 作品's last row; 設定 is the foot's button.
+    await expect(nav(page)).not.toContainText('我的工作區');
+    const works = nav(page).getByRole('group', { name: '作品' });
+    await expect(works.getByRole('button').last()).toHaveAccessibleName('回收站');
+    await expect(
+      nav(page).locator('.v2-sb__foot').getByRole('button', { name: '設定' }),
+    ).toHaveAttribute('aria-keyshortcuts', 'Meta+Comma');
     // 全部作品's count is hidden; 未分類 keeps its own.
     await expect(
       nav(page)
@@ -121,33 +130,37 @@ test('v2 外框：頂列分頁、側欄資訊架構、⌘K／⇧⌘K／⌘N、�
     await expect(page.getByRole('heading', { name: /Prompt/, level: 1 })).toBeVisible();
   });
 
-  await test.step('工作區選單：回收站、設定、外觀', async () => {
-    const menuButton = nav(page)
-      .locator('.v2-sb__foot')
-      .getByRole('button', { name: '工作區選單', exact: true });
-    await menuButton.click();
-    const menu = page.getByRole('menu', { name: '工作區選單' });
-    await expect(menu.getByRole('menuitem')).toHaveText([/^回收站/, /^設定/, /^外觀/]);
-    await shot(page, 'workspace-menu');
-    await menu.getByRole('menuitem', { name: /^外觀/ }).click();
+  await test.step('一整欄（QC-180）：側欄從視窗頂端到底；頂列與頁面從側欄右邊開始，沒有橫線穿過側欄', async () => {
+    const side = await page.locator('.v2-frame__side').boundingBox();
+    const bar = await top(page).boundingBox();
+    expect(side?.y).toBe(0);
+    expect(Math.round((side?.y ?? 0) + (side?.height ?? 0))).toBe(900);
+    expect(Math.round(bar?.x ?? 0)).toBeGreaterThanOrEqual(
+      Math.round((side?.x ?? 0) + (side?.width ?? 0)),
+    );
+  });
+
+  await test.step('設定在側欄底部；外觀是設定的分類', async () => {
+    await nav(page).locator('.v2-sb__foot').getByRole('button', { name: '設定' }).click();
+    await page
+      .getByRole('navigation', { name: '設定分類' })
+      .getByRole('button', { name: '外觀' })
+      .click();
     await expect(page.getByRole('heading', { name: '外觀', level: 1 })).toBeVisible();
   });
 
-  await test.step('焦點框（QC-161 M2-4 總監第 1 點）：只用滑鼠時沒有；按 Esc 關選單，焦點回到按鈕時才有', async () => {
-    const menuButton = nav(page)
-      .locator('.v2-sb__foot')
-      .getByRole('button', { name: '工作區選單', exact: true });
+  await test.step('焦點框（QC-161 M2-4 總監第 1 點）：只用滑鼠時沒有；用鍵盤 Esc 關掉搜尋，焦點回到按鈕時才有', async () => {
+    const opener = nav(page).getByRole('button', { name: '搜尋', exact: true });
     const ring = () =>
-      menuButton.evaluate((n) =>
+      opener.evaluate((n) =>
         (n as unknown as { matches: (s: string) => boolean }).matches(':focus-visible'),
       );
-    await menuButton.click();
-    await page.mouse.click(900, 600);
-    await expect(page.getByRole('menu', { name: '工作區選單' })).toHaveCount(0);
-    expect(await ring()).toBe(false);
-    await menuButton.click();
+    await opener.click();
+    const palette = page.getByRole('dialog', { name: '搜尋' });
+    await expect(palette).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(menuButton).toBeFocused();
+    await expect(palette).toHaveCount(0);
+    await expect(opener).toBeFocused();
     expect(await ring()).toBe(true);
     await page.evaluate('document.activeElement && document.activeElement.blur()');
   });
@@ -188,10 +201,20 @@ test('v2 外框：頂列分頁、側欄資訊架構、⌘K／⇧⌘K／⌘N、�
     ).toHaveAttribute('aria-keyshortcuts', 'Meta+Shift+K');
     await page.keyboard.press('Escape');
     await expect(ask).toHaveCount(0);
+    // QC-180: ⌘K is the one search: works, projects, assets, prompts, 設定 and commands.
     await page.keyboard.press('Meta+k');
-    const search = page.getByRole('searchbox').first();
-    await expect(page.getByRole('heading', { name: '全部作品', level: 1 })).toBeVisible();
-    await expect(search).toBeFocused();
+    const palette = page.getByRole('dialog', { name: '搜尋' });
+    const field = palette.getByRole('combobox', { name: '搜尋' });
+    await expect(field).toBeFocused();
+    await page.keyboard.type('泡菜');
+    const works = palette.getByRole('group', { name: '作品' });
+    await expect(works.getByRole('option', { name: '周末腌一坛泡菜' })).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(palette).toHaveCount(0);
+    await expect(tabs(page).getByRole('tab', { name: /周末腌一坛泡菜/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
   });
 
   await test.step('⌘N 在任何頁打開新建作品選單；選文章就開新分頁', async () => {
@@ -228,17 +251,18 @@ test('v2 外框：頂列分頁、側欄資訊架構、⌘K／⇧⌘K／⌘N、�
   });
 
   await test.step('分頁（畫板 04 ①）：放得下就 220、不顯示「⌄」；放不下才縮，「⌄ n」的 n＝看不到的分頁數', async () => {
-    // Before any extra tab: one or two tabs at full width, no 「⌄」.
+    // Before any extra tab: a few tabs at full width, no 「⌄」.
     await expect(top(page).locator('.tabbar__all')).toHaveCount(0);
+    const start = await tabs(page).getByRole('tab').count();
     for (let i = 0; i < 5; i += 1) {
       await page.keyboard.press('Meta+n');
       await page
         .getByRole('menu', { name: '新建作品' })
         .getByRole('menuitem', { name: '文章' })
         .click();
-      await expect(tabs(page).getByRole('tab')).toHaveCount(3 + i);
+      await expect(tabs(page).getByRole('tab')).toHaveCount(start + 1 + i);
     }
-    const total = 7;
+    const total = start + 5;
     let narrowestFull: number | null = null;
     for (let width = 1600; width >= 760; width -= 16) {
       await page.setViewportSize({ width, height: 900 });

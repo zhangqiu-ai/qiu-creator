@@ -72,6 +72,7 @@ export function SidebarProjects({
   active,
   onOpen,
   proposals,
+  trash,
   onOpenAgentActivity,
   heading = false,
   railMenu = false,
@@ -86,6 +87,8 @@ export function SidebarProjects({
   onOpen: (scope: LibraryScope) => void;
   /** Agent 提案 (QC-091), under 未分類: pending count, and whether its page is in front. */
   proposals?: { count: number; current: boolean; onOpen: () => void };
+  /** v2 (QC-180): 回收站 as the group's last row, with its count (the sidebar has no foot menu). */
+  trash?: { count: number | null; current: boolean; onOpen: () => void };
   /** QC-097: 「Agent 活動記錄」 in the 「● N」 popover. */
   onOpenAgentActivity?: () => void;
   /** v2 (QC-161 M2-3, board 03) titles the works' group 「作品」; v1 has no heading. */
@@ -387,6 +390,14 @@ export function SidebarProjects({
               )}
             </button>
           </Tip>
+        )}
+        {trash !== undefined && (
+          <SidebarTrash
+            rail={rail}
+            count={trash.count}
+            current={trash.current}
+            onOpen={trash.onOpen}
+          />
         )}
       </div>
       <div className="sb__grp sb-proj" role="group" aria-label={t('projects.projects')}>

@@ -2,10 +2,11 @@ import { expect, type Locator, type Page } from '@playwright/test';
 
 /*
  * QC-161 (v2 spec parity, A rows): going to a page the way each shell offers
- * it. In shell v1 設定, 匯入任務, Prompt and 回收站 are buttons in the sidebar;
- * in shell v2 回收站, 設定 and 外觀 are in the sidebar's 工作區選單, 匯入任務 is
- * reached from 素材庫 and Prompt from AI 工作台 (shell-v2.spec checks those
- * entry points themselves). A spec calls goTo() and runs in both shells.
+ * it. In shell v1 設定, 匯入任務, Prompt and 回收站 are buttons in the sidebar.
+ * In shell v2 (QC-180) 回收站 is the last row of 作品, 設定 is the button at
+ * the sidebar's foot and 外觀 a category of 設定; 匯入任務 is reached from
+ * 素材庫 and Prompt from AI 工作台 (shell-v2.spec checks those entry points
+ * themselves). A spec calls goTo() and runs in both shells.
  */
 
 export type Place =
@@ -18,16 +19,13 @@ export async function shellOf(page: Page): Promise<'v1' | 'v2'> {
 
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 
-/** v2: an item of the 工作區選單 at the foot of the sidebar. */
-async function workspaceMenu(page: Page, item: '回收站' | '設定' | '外觀'): Promise<void> {
+/** v2: 設定, the button at the sidebar's foot. */
+async function settingsV2(page: Page): Promise<void> {
   await nav(page)
     .locator('.v2-sb__foot')
-    .getByRole('button', { name: '工作區選單', exact: true })
+    .getByRole('button', { name: '設定', exact: true })
     .click();
-  await page
-    .getByRole('menu', { name: '工作區選單' })
-    .getByRole('menuitem', { name: new RegExp(`^${item}`) })
-    .click();
+  await expect(page.getByRole('navigation', { name: '設定分類' })).toBeVisible();
 }
 
 /** Go to `place` in the current shell (zh-Hant names, as the specs use). */
@@ -64,10 +62,18 @@ export async function goTo(page: Page, place: Place): Promise<void> {
       await page.getByRole('button', { name: 'Prompt 庫', exact: true }).click();
       await expect(page.getByRole('heading', { name: /Prompt/, level: 1 })).toBeVisible();
       return;
-    case '設定':
     case '回收站':
+      await nav(page).getByRole('button', { name: '回收站', exact: true }).click();
+      return;
+    case '設定':
+      await settingsV2(page);
+      return;
     case '外觀':
-      await workspaceMenu(page, place);
+      await settingsV2(page);
+      await page
+        .getByRole('navigation', { name: '設定分類' })
+        .getByRole('button', { name: '外觀' })
+        .click();
       return;
   }
 }
