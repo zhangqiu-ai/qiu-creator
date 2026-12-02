@@ -449,7 +449,8 @@
 }
 :root[data-shell='v2'] .pcheck__row {
   display: grid;
-  grid-template-columns: 16px 4.5em minmax(0, 1fr) auto;
+  /* The name column is as wide as its longest name (English is longer than Chinese). */
+  grid-template-columns: 16px max-content minmax(0, 1fr) auto;
   align-items: baseline;
   gap: 8px;
   padding: 9px 0;
