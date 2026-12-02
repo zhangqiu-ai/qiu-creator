@@ -37,10 +37,27 @@ return;
 
 ## gate 結果
 
-第一次 gate：動效模式 wechat-layout:282（複製到公眾號）失敗一次，與這張無關；單獨動效連跑 wechat-layout 加新 spec
-×4 共 20/20。合入 origin/main（897bcbc 之後）後的最終 gate：
+合入 origin/main（897bcbc）之後：
 
-見下。
+```
+gate:   ok   typecheck    120 s
+gate:   ok   lint         194 s
+gate:   ok   format        72 s
+gate:   ok   e2e build      0 s
+gate:   ok   unit          40 s  1842 passed / 0 failed / 1842 total, 12 packages
+gate:   ok   e2e         1193 s
+        normal: 233 passed, 0 failed, 0 flaky, 10 skipped, 243 total
+        v2:     111 passed, 0 failed, 0 flaky, 29 skipped, 140 total（known 32）
+        motion: 234 passed, 0 failed, 0 flaky,  9 skipped, 243 total
+gate:   2533 s in all
+```
+
+前兩次 gate 的失敗不是這張的改動：
+
+- 第一次：動效模式 wechat-layout:282 失敗一次；合併後單獨動效連跑 ×4 共 20/20。
+- 第二次：v2 lane 的 `overlay-contrast-v2`（QC-184 我的測試）toast 深色失敗一次。原因是我那條測試開兩個作品、內文一樣，
+  「等內文出現」被還在前面的第一個作品滿足，還沒切到第二個就按 ⌘W，關閉提示來得太早。第二個作品給專屬內文並等它出現，
+  連跑 20/20。這個修正在 `e2e/specs/overlay-contrast-v2.spec.ts`（QC-184 已合併的檔案），一併提交。
 
 ## 設計參考庫
 
