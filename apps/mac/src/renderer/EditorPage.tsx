@@ -1148,7 +1148,8 @@ function SessionEditor({
           </div>
         )}
 
-        {state.status === 'error' && (
+        {/* v2 (V-10): the status bar and the top bar say it, with 重試; no banner over the text. */}
+        {!v2 && state.status === 'error' && (
           <div className="banner banner--bad" role="alert">
             <Icon name="alert" />
             <span className="banner__text">{saveErrorText(state.error)}</span>
@@ -1382,6 +1383,31 @@ function SessionEditor({
               onSelectionChange={setSelectionRange}
               locale={locale}
             />
+            {/* v2 (V-10 ①): an empty work gets one place to start, never over a word typed. */}
+            {v2 &&
+              !textOff &&
+              // A new work is made with the 未命名 title: that is no title yet.
+              (state.draft.title.trim() === '' ||
+                state.draft.title === t('library.untitledWork')) &&
+              state.draft.markdown.trim() === '' && (
+                <div className="v2-start" role="group" aria-label={t('workV2.startTitle')}>
+                  <Icon name="doc" size={22} />
+                  <b className="v2-start__title">{t('workV2.startTitle')}</b>
+                  <p className="v2-start__text">{t('workV2.startText')}</p>
+                  <div className="v2-start__acts">
+                    <button
+                      type="button"
+                      className="ui-btn ui-btn--secondary ui-btn--sm"
+                      disabled={insertBlocked !== null}
+                      title={insertBlocked ?? undefined}
+                      onClick={openDrawer}
+                    >
+                      <Icon name="image" size={14} />
+                      {t('workV2.startInsert')}
+                    </button>
+                  </div>
+                </div>
+              )}
           </section>
         </div>
         {slashAt !== null && (

@@ -871,3 +871,37 @@
 :root[data-shell='v2'] .ai2__foot > .ai2__confirm {
   margin: 0 0 8px;
 }
+
+/* An empty work (QC-161 M6, V-10 ①): one place to start, centred under the title. */
+:root[data-shell='v2'] .editor__doc {
+  position: relative;
+}
+:root[data-shell='v2'] .v2-start {
+  position: absolute;
+  top: 180px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(420px, calc(100% - 48px));
+  color: var(--ui-text-secondary);
+  text-align: center;
+  pointer-events: none;
+}
+:root[data-shell='v2'] .v2-start__title {
+  color: var(--ui-text-primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+:root[data-shell='v2'] .v2-start__text {
+  margin: 0;
+  font-size: 13px;
+}
+:root[data-shell='v2'] .v2-start__acts {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+  pointer-events: auto;
+}

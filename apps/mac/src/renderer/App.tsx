@@ -1,3 +1,4 @@
+import { workFrame } from './work-v2.js';
 import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
 import type { HealthResponse, WorkDetail, WorkType } from '@qiu-creator/contracts';
 import {
@@ -387,6 +388,11 @@ export function App() {
   // The tab's own fields, not the tab object: its badges change while typing.
   const activeTab = tabsState.tabs.find((tab) => tab.id === tabsState.activeId) ?? null;
   const tabId = activeTab?.id ?? null;
+  // v2 (QC-161 M6, V-10): a save that failed says so in the top bar too, not just 未儲存.
+  const saveFailed = useSyncExternalStore(
+    workFrame().subscribe,
+    () => tabId !== null && workFrame().report(tabId)?.save === 'error',
+  );
   const tabKind = activeTab?.kind ?? 'article';
   const tabTitle = activeTab?.title ?? '';
   const tabIndex = activeTab === null ? -1 : tabsState.tabs.indexOf(activeTab);
@@ -754,9 +760,11 @@ export function App() {
     route.page === 'editor' && activeTab !== null
       ? activeTab.conflict
         ? 'conflict'
-        : activeTab.unsaved
-          ? 'unsaved'
-          : 'saved'
+        : saveFailed
+          ? 'failed'
+          : activeTab.unsaved
+            ? 'unsaved'
+            : 'saved'
       : null;
 
   const main = (

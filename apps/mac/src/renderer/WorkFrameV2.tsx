@@ -396,6 +396,9 @@ export function StatusBar({ workId }: { workId: string }) {
               {...(commands.retrySave === undefined ? {} : { onRetry: commands.retrySave })}
               {...(commands.openConflict === undefined ? {} : { onCompare: commands.openConflict })}
             />
+            {report.save === 'error' && (
+              <span className="v2-status__fail">{t('workV2.saveFailedKept')}</span>
+            )}
             {report.unkept === true && <span className="v2-status__warn">{t('ai.unkept')}</span>}
           </>
         )}

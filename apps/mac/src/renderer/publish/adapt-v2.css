@@ -604,3 +604,20 @@
 :root[data-shell='v2'] .pcheck:focus {
   outline: none;
 }
+
+/* V-10: failures say what was kept. */
+:root[data-shell='v2'] .v2-status__fail {
+  color: var(--ui-status-error);
+}
+:root[data-shell='v2'] .ai__failed-kept {
+  display: block;
+  margin-top: 2px;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .pd-note--warn[role='alert'] {
+  background: color-mix(in srgb, var(--ui-status-error) 10%, var(--ui-bg-surface));
+}
+:root[data-shell='v2'] .pd-note--warn[role='alert'] > svg {
+  color: var(--ui-status-error);
+}

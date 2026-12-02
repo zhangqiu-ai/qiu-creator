@@ -694,7 +694,8 @@ function VideoEditor({
           }}
         />
 
-        {state.status === 'error' && (
+        {/* v2 (V-10): the status bar and the top bar say it, with 重試. */}
+        {!isV2() && state.status === 'error' && (
           <div className="banner banner--bad" role="alert">
             <Icon name="alert" />
             <span className="banner__text">{saveErrorText(state.error)}</span>
