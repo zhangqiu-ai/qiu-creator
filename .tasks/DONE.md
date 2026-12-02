@@ -1,3 +1,19 @@
+## QC-170: v2 按 End 後打字，字被插在點擊的位置
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：不是產品問題。macOS 的 End 鍵是「捲到文件尾」，不會移動游標。v1 的段落撐滿整欄，點元素中心時游標本來就落在行尾；v2 的段落只有文字寬，點中心就落在字中間。改成用 Meta+ArrowRight 移到行尾，斷言不動。這支從 known 移除，known 剩 70。另有 7 支 spec 也是點元素中心再按 End，交給測試專員統一修正。
+
+**Completed:** 2026-12-01
+
+## QC-169: editor-v2.spec.ts:66 在動效模式約一半失敗
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：產品的版面跳動，v1、v2 都有。UI SDK Tabs 會讓離開中的分頁面板留在頁面上直到退場動畫結束，兩個 flex:1 的面板各分一半高度，約 150 ms 後新的才變整高。改成離開中的面板脫離版面（position:absolute），疊在原處淡出。e2e 新增逐 frame 量測，確認抽屜高度不跳動；修正前 4/6 失敗，修正後 24/24 通過。
+
+**Completed:** 2026-12-01
+
 ## QC-168: 選單的 group-label key 重複（UI SDK 警告）
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
