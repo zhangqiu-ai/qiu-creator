@@ -128,6 +128,17 @@ test('M6 dark and failure shots', async ({ desktop }) => {
   await shot('v09-publish');
   await page.emulateMedia({ colorScheme: 'light' });
 
+  // 檢查器 board: the assets inspector with its chips and foot (M3 design call 5).
+  await page.keyboard.press('Alt+Meta+Digit1');
+  await pane().locator('.v2-modebar [data-inspector="assets"]').click();
+  await expect(pane().getByRole('complementary', { name: '素材抽屜' })).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.screenshot({
+    path: path.join(OUT, 'm6-inspector-assets.png'),
+    clip: { x: 1440 - 400, y: 44, width: 400, height: 856 },
+  });
+  await pane().locator('.v2-modebar [data-inspector="assets"]').click();
+
   // V-10 ④: AI 智能完善 fails; nothing changed, 重試 in place.
   await page.keyboard.press('Alt+Meta+Digit2');
   upstream.script(
