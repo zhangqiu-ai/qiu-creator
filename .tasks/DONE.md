@@ -1,3 +1,11 @@
+## QC-179: v2 預覽裡的「回原稿編輯」入口沒反應
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：7 個按鈕、3 個動作（goEdit 標題／封面／標籤、editSource、markCut）。v2 的 goEdit 先切到適配；onEditSource 先切到創作，等編輯器上了畫面再設選取並聚焦。另修第二個根因：PublishData 原本聚焦第一個 textarea，結果抓到 Select 的隱藏代理，改成找 textarea.pd-input／.pd-tags__input，並逐 frame 重試直到真的聚焦。新增 preview-edit-entries.spec.ts，修正前 v2 會失敗。known 44→42。gate：單元 1841/0；e2e 一般 217/0、v2 93/0、動效 218/0；合併 main 之後 v2 lane 97/0。
+
+**Completed:** 2026-12-02
+
 ## QC-176: AI 寫入正文後，按 ⌘Z 不能復原這次寫入
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend

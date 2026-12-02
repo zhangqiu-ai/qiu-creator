@@ -1,3 +1,11 @@
+## QC-183: AI 配圖插入正文後，按 ⌘Z 不能撤回
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+QC-179 查證：AI 配圖插入正文（或設為封面）後，焦點在正文時按 ⌘Z 完全沒有反應：圖還在，伺服器的 Markdown 也還有圖，修訂來源仍是 ai_accepted。原因是 ⌘Z 只接了改寫（QC-176），配圖的復原 ImageGenSession.undo() 只能從 AI 面板按鈕觸發，和 QC-176 不一致。要求：照 QC-176 的規則處理：⌘Z 整批撤回，伺服器也要退回；寫入後使用者打了字，就先撤使用者的字；⇧⌘Z 放回。v1、v2 都要做。設封面要不要也接 ⌘Z，請判斷並寫明理由。屬於 M7 前置條件。
+
+**Started:** 2026-12-02
+
 ## QC-182: v2 動效補齊（使用者回饋）
 
 **Priority:** P0 | **Assignee:** qc-prototype（動效清單與示範）→ qc-frontend（實作） | **Tags:** M3, frontend, prototype

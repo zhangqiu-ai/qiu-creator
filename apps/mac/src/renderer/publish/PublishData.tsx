@@ -398,15 +398,32 @@ export function PublishData(props: PublishDataProps) {
   const focusAsk = props.focus ?? null;
   useEffect(() => {
     if (focusAsk === null) return;
-    // After the screen switch has settled (the tabs keep focus while they change).
-    const id = requestAnimationFrame(() => {
+    // After the screen switch has settled (the tabs keep focus while they change). From another
+    // v2 mode the fields are not on screen yet: try again on the next frames until they are
+    // (QC-179).
+    let id = 0;
+    const tryFocus = (left: number) => {
       const card = root.current?.querySelector(`[data-field="${focusAsk.field}"]`);
       // The field itself: the title, the tag input, or the cover's source tab.
       const el =
-        card?.querySelector<HTMLElement>('textarea, .pd-tags__input') ??
+        // Not the first textarea: v2's 標題來源 Select has a hidden one that hands the focus
+        // back to its button.
+        card?.querySelector<HTMLElement>('textarea.pd-input, .pd-tags__input') ??
         card?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-      el?.focus({ preventScroll: true });
-      el?.scrollIntoView({ block: 'nearest' });
+      if (el !== undefined && el !== null && el.getClientRects().length > 0) {
+        el.focus({ preventScroll: true });
+        el.scrollIntoView({ block: 'nearest' });
+      }
+      // Done once it took the focus; a stage still coming in (inert, not on screen) does not.
+      if (el !== undefined && el !== null && document.activeElement === el) return;
+      if (left > 0) {
+        id = requestAnimationFrame(() => {
+          tryFocus(left - 1);
+        });
+      }
+    };
+    id = requestAnimationFrame(() => {
+      tryFocus(60);
     });
     return () => {
       cancelAnimationFrame(id);
