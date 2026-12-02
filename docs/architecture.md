@@ -341,7 +341,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | GET | `/api/v1/ai/usage?month=YYYY-MM` | 各供應商的 token 與估算費用、本月提醒狀態；`unpriced_jobs` 是有用量但沒有價格的任務數，費用不在 `cost_usd` 裡（QC-057） |
 | POST | `/api/v1/works/:id/ai/suggestions` | 四平台標題／簡介／標籤候選（202，AI 任務）；可選 `direction`（`casual` 更口語、`numbers` 帶數字、`question` 提問式）讓標題候選偏向某個方向，沒帶照舊，「換一批」就是同一請求再送一次（QC-138）；不寫入任何東西；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key` |
 | POST | `/api/v1/works/:id/ai/extract` | 從正文提取：一個平台的標題、摘要／描述、標籤（AI）與封面（從作品的圖挑），直接寫入但不碰使用者改過的欄位；202，AI 任務，進度逐欄回報；支援 `Idempotency-Key`（QC-138）。`instruction: optimize／shorten`（＋`target_chars`）與 `explicit` 是使用者在單一欄位上按的 AI，會寫入手改過的欄位（QC-161 G4） |
-| POST | `/api/v1/works/:id/ai/rewrite` | 改寫候選：潤色、縮寫、擴寫、語氣、自訂指令；全文或選取範圍（202，AI 任務）；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key` |
+| POST | `/api/v1/works/:id/ai/rewrite` | 改寫候選：潤色、縮寫、擴寫、語氣、自訂指令；全文或選取範圍（202，AI 任務）；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key`。`mode: draft`：空白文章用 AI 起草，任務成功時由伺服器直接寫入（QC-161 G9） |
 | POST | `/api/v1/assets/:id/ai/video-understanding/estimate` | 視頻送出前的上限檢查與費用估算，並告知有無可沿用的舊結果；不送出 |
 | POST | `/api/v1/assets/:id/ai/video-understanding` | Gemini 視頻理解；命中快取回 200 `cached: true`（不送出、不計費），同樣分析進行中回 `in_progress: true`，否則 202 |
 | POST | `/api/v1/works/:id/ai/jobs/:jobId/accept` | 採用改寫：送出前端組好的全文，以 `base_revision = source_revision` 寫成 `ai_accepted` 版本；原稿已變回 409 |
@@ -996,6 +996,25 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
   - 新增 `variants_undo`（write）。
   - `variant_update` 說明 Agent 寫的欄位會標 `agent`。
   - `variant_revert` 說明它會覆蓋，要撤銷同步或 AI 填入請用 `variants_undo`。
+
+### 用 AI 起草（QC-161 G9）
+
+- **用途：** 空白的文章用 AI 起草第一版。請求是 `POST …/ai/rewrite`，帶 `mode: 'draft'`，可選 `instruction` 與 `base_revision`。
+- **為什麼另成一種模式：** `draft` 是 `RewriteJobModeSchema` 多出來的值，選單用的 `RewriteModeSchema` 不變，App 的改寫選單不會出現它。
+- **輸入：** 作品標題加上補充指令。提示裡沒有 `<原文>`，語言依標題和指令判斷。
+- **限制：**
+  - 只限文章，而且 Markdown 只有空白字元時才接受。
+  - 不接受 `selection`、`tone`、`prompt_id`；`base_revision` 只給 draft 用，其他改寫帶它回 400。
+- **錯誤：**
+  - 已經有內容：400 `draft_needs_empty_work`，一律不覆蓋。
+  - 標題空白、又沒有指令：400 `draft_needs_title`。透過 API 建立的作品標題至少一個字，這條是給外部或舊資料的防護。
+  - 貼圖或影片作品：400 `draft_needs_article`。
+  - `base_revision` 不是目前的版本：409 `revision_conflict`。
+  - 以上都不會建立任務。
+- **雲端 AI：** 金鑰、首次使用告知與同意、預算都沿用既有的 AI 任務機制，沒有同意回 `ai_consent_required`。
+- **寫入：** 和其他改寫不同，不走 accept。任務成功時，finalizer（`writeDraft`）用 `works.acceptAi` 寫成 `ai_accepted` 版本，帶 `ai_job_id`，以建立任務時的版本為 base。空白的上一版留在歷史，可以一鍵恢復。
+- **使用者先打了字：** 寫入前發現作品版本已經變了，或正文已經不是空白，就不寫。結果的 `draft` 是 `{status: 'skipped', reason: 'user_edited', revision_id: null}`，草稿只留在 `text` 裡，做法和 G4 相同。寫入成功時是 `{status: 'written', revision_id}`。
+- **MCP：** `/works/:id/ai/` 照舊整段排除，理由補上「這條也會寫入作品，只能由使用者在 App 觸發」。
 
 ### AI 值採用到平台欄位（QC-161 G8）
 
