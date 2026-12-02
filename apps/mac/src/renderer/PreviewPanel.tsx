@@ -30,7 +30,8 @@ import { Icon } from './Icon.js';
 import { CoverGenSession } from './preview-cover.js';
 import { ExtractSession } from './publish/extract-session.js';
 import { completionOf, overOf, type PublishValues } from './publish/publish-model.js';
-import { ExtractTools, PublishData } from './publish/PublishData.js';
+import { ExtractTools, PublishData, useExtract } from './publish/PublishData.js';
+import { AdaptiveToolbar } from './ui/AdaptiveToolbar.js';
 import { SyncDialog, SyncNotice, type SyncResult } from './publish/SyncDialog.js';
 import { SuggestSession } from './publish/suggest-session.js';
 import { cutSourceOffset, liveBody, type LiveBody } from './preview/derive.js';
@@ -951,28 +952,18 @@ export function PreviewPanel({
         slots.acts !== null &&
         ai !== null &&
         createPortal(
-          <>
-            <ExtractTools
-              extract={ai.extract}
-              platform={platform}
-              model={aiModel}
-              bodyChars={charCount(source.text)}
-              disabled={offline || bodyEmpty}
-              asked={extractAsk}
-            />
-            <button
-              type="button"
-              className="ui-btn ui-btn--secondary ui-btn--sm v2-adapt-sync"
-              title={t('workV2.adaptSync')}
-              disabled={sessions === null || offline}
-              onClick={() => {
-                setSync({});
-              }}
-            >
-              <Icon name="sync" size={14} />
-              <span className="v2-act__label">{t('workV2.adaptSync')}</span>
-            </button>
-          </>,
+          <AdaptActions
+            extract={ai.extract}
+            platform={platform}
+            model={aiModel}
+            bodyChars={charCount(source.text)}
+            disabled={offline || bodyEmpty}
+            asked={extractAsk}
+            syncOff={sessions === null || offline}
+            onSync={() => {
+              setSync({});
+            }}
+          />,
           slots.acts,
         )}
       {sync !== null && sessions !== null && (
@@ -1110,5 +1101,68 @@ function ConflictBanner({
         {t('previewPanel.keepMine')}
       </button>
     </div>
+  );
+}
+
+/**
+ * 適配's actions in the mode bar (V-03): AI 智能完善 and 同步到其他平台, an
+ * adaptive toolbar (DESIGN.md 「自適應收合」): nothing folds while they fit;
+ * then 同步 gives up its name, then AI 智能完善, then 同步 and then AI move
+ * into 「更多」. The primary button beside them never moves.
+ */
+function AdaptActions({
+  syncOff,
+  onSync,
+  ...props
+}: Parameters<typeof useExtract>[0] & { syncOff: boolean; onSync: () => void }) {
+  const x = useExtract(props);
+  return (
+    <>
+      <AdaptiveToolbar
+        natural
+        className="v2-adapt-acts"
+        label={t('workV2.adaptActions')}
+        groups={[
+          {
+            id: 'adapt',
+            items: [
+              x.running
+                ? {
+                    id: 'stop',
+                    label: t('publish.stop'),
+                    icon: 'close',
+                    variant: 'secondary',
+                    iconRank: 2,
+                    moreRank: 2,
+                    onSelect: x.stop,
+                  }
+                : {
+                    id: 'refine',
+                    label: t('workV2.adaptRefine'),
+                    icon: 'spark',
+                    variant: 'ai',
+                    title: `${t('workV2.adaptRefineHint')} · ⌥⌘E`,
+                    keyshortcuts: 'Alt+Meta+E',
+                    disabled: x.off,
+                    iconRank: 2,
+                    moreRank: 2,
+                    onSelect: x.press,
+                  },
+              {
+                id: 'sync',
+                label: t('workV2.adaptSync'),
+                icon: 'sync',
+                variant: 'secondary',
+                disabled: syncOff,
+                iconRank: 1,
+                moreRank: 1,
+                onSelect: onSync,
+              },
+            ],
+          },
+        ]}
+      />
+      {x.dialog}
+    </>
   );
 }

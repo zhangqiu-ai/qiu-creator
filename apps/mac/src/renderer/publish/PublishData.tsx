@@ -31,7 +31,15 @@ import {
   SelectValue,
 } from '@ui-sdk/react/select';
 import { Radio, RadioGroup } from '@ui-sdk/react/radio';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { AI_BLOCK_LABEL } from '../ai-session.js';
 import type { CoverGenSession } from '../preview-cover.js';
 import { Dialog } from '../Dialog.js';
@@ -1470,154 +1478,170 @@ function introSeen(): boolean {
   }
 }
 
-/**
- * 「AI 從正文提取」 (or 停止 while it runs), right of the screen tabs. The first
- * time, a note says what is sent (the text and its pictures' thumbnails) and to
- * which model; 「之後不再說明」 keeps it from asking again.
- */
-export function ExtractTools({
-  extract,
-  platform,
-  model,
-  bodyChars,
-  disabled,
-  asked,
-}: {
+interface ExtractToolsProps {
   extract: ExtractSession;
   platform: Platform;
   model: AiModelChoice | null;
   bodyChars: number;
   /**
    * v2 (QC-161 M3): the AI inspector asked for an extract. `n` changes with
-   * each ask and `take` is true once for it; then this button runs as if pressed.
+   * each ask and `take` is true once for it; then it runs as if pressed.
    */
   asked?: { n: number; take: () => boolean };
   /** Why the button is off (offline, no AI, empty body), or null. */
   disabled: boolean;
-}) {
+}
+
+/**
+ * 「AI 從正文提取」 (v2: 「AI 智能完善」): what its button does, for v1's
+ * button below and v2's mode bar (QC-161 M4). The first time, a note says
+ * what is sent (the text and its pictures' thumbnails) and to which model;
+ * 「之後不再說明」 keeps it from asking again. ⌥⌘E presses it while it is shown.
+ */
+export function useExtract({
+  extract,
+  platform,
+  model,
+  bodyChars,
+  asked,
+  disabled,
+}: ExtractToolsProps): {
+  running: boolean;
+  off: boolean;
+  press: () => void;
+  stop: () => void;
+  dialog: ReactNode;
+} {
   const run = useStore(extract);
   const v2 = isV2();
   const [ask, setAsk] = useState(false);
   const [dontAsk, setDontAsk] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
   const running = run.phase === 'running' && run.platform === platform;
-  // ⌥⌘E while 發布資料 is shown (this button exists only then).
+  const off = disabled || run.block !== null || run.phase === 'running';
+  const go = () => {
+    void extract.start(platform, model);
+  };
+  const press = () => {
+    if (off) return;
+    if (introSeen()) go();
+    else {
+      setDontAsk(false);
+      setAsk(true);
+    }
+  };
+  // The keys and an ask from the AI inspector use the press of the latest render.
+  const latest = useRef(press);
+  useEffect(() => {
+    latest.current = press;
+  });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || !e.metaKey || !e.altKey || e.code !== 'KeyE') return;
       e.preventDefault();
-      button.current?.click();
+      latest.current();
     };
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
     };
   }, []);
-  const go = () => {
-    void extract.start(platform, model);
-  };
   const askN = asked?.n ?? 0;
   const take = asked?.take;
   useEffect(() => {
     if (askN === 0 || take === undefined || !take()) return;
-    button.current?.click();
+    latest.current();
   }, [askN, take]);
-  if (running)
+  const dialog = ask && (
+    <Dialog
+      title={t(v2 ? 'workV2.introTitle' : 'publish.introTitle')}
+      onClose={() => {
+        setAsk(false);
+      }}
+      footer={
+        <>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setAsk(false);
+            }}
+          >
+            {t('common.cancel')}
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary"
+            data-autofocus
+            onClick={() => {
+              if (dontAsk) {
+                try {
+                  localStorage.setItem(INTRO_KEY, '1');
+                } catch {
+                  // only a convenience
+                }
+              }
+              setAsk(false);
+              go();
+            }}
+          >
+            {t(v2 ? 'workV2.introGo' : 'publish.introGo')}
+          </button>
+        </>
+      }
+    >
+      <p>
+        {t('publish.introBody', {
+          chars: bodyChars,
+          provider: run.provider?.name ?? t('publish.introProviderUnknown'),
+        })}
+      </p>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={dontAsk}
+          onChange={(e) => {
+            setDontAsk(e.target.checked);
+          }}
+        />
+        {t('publish.introDontAsk')}
+      </label>
+    </Dialog>
+  );
+  return {
+    running,
+    off,
+    press,
+    stop: () => {
+      void extract.stop();
+    },
+    dialog,
+  };
+}
+
+/** v1's 「AI 從正文提取」 (or 停止 while it runs), right of the screen tabs. */
+export function ExtractTools(props: ExtractToolsProps) {
+  const x = useExtract(props);
+  if (x.running)
     return (
-      <button
-        type="button"
-        className={v2 ? 'ui-btn ui-btn--secondary ui-btn--sm pd-stop' : 'btn btn--small pd-stop'}
-        onClick={() => {
-          void extract.stop();
-        }}
-      >
+      <button type="button" className="btn btn--small pd-stop" onClick={x.stop}>
         <Icon name="close" size={12} />
-        {v2 ? <span className="v2-act__label">{t('publish.stop')}</span> : t('publish.stop')}
+        {t('publish.stop')}
       </button>
     );
   return (
     <>
       <button
-        ref={button}
         type="button"
-        className={
-          v2 ? 'ui-btn ui-btn--ai ui-btn--sm pd-extract' : 'btn btn--primary btn--small pd-extract'
-        }
-        disabled={disabled || run.block !== null || run.phase === 'running'}
-        title={`${t(v2 ? 'workV2.adaptRefineHint' : 'publish.extractHint')} · ⌥⌘E`}
+        className="btn btn--primary btn--small pd-extract"
+        disabled={x.off}
+        title={`${t('publish.extractHint')} · ⌥⌘E`}
         aria-keyshortcuts="Alt+Meta+E"
-        onClick={() => {
-          if (introSeen()) go();
-          else {
-            setDontAsk(false);
-            setAsk(true);
-          }
-        }}
+        onClick={x.press}
       >
         <Icon name="spark" size={13} />
-        {v2 ? (
-          // A narrow mode bar shows the icon only; the name stays for screen readers.
-          <span className="v2-act__label">{t('workV2.adaptRefine')}</span>
-        ) : (
-          t('publish.extract')
-        )}
+        {t('publish.extract')}
       </button>
-      {ask && (
-        <Dialog
-          title={t(v2 ? 'workV2.introTitle' : 'publish.introTitle')}
-          onClose={() => {
-            setAsk(false);
-          }}
-          footer={
-            <>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  setAsk(false);
-                }}
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn--primary"
-                data-autofocus
-                onClick={() => {
-                  if (dontAsk) {
-                    try {
-                      localStorage.setItem(INTRO_KEY, '1');
-                    } catch {
-                      // only a convenience
-                    }
-                  }
-                  setAsk(false);
-                  go();
-                }}
-              >
-                {t(v2 ? 'workV2.introGo' : 'publish.introGo')}
-              </button>
-            </>
-          }
-        >
-          <p>
-            {t('publish.introBody', {
-              chars: bodyChars,
-              provider: run.provider?.name ?? t('publish.introProviderUnknown'),
-            })}
-          </p>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={dontAsk}
-              onChange={(e) => {
-                setDontAsk(e.target.checked);
-              }}
-            />
-            {t('publish.introDontAsk')}
-          </label>
-        </Dialog>
-      )}
+      {x.dialog}
     </>
   );
 }

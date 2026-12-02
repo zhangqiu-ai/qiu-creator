@@ -25,7 +25,11 @@ export interface ToolItem {
   iconRank?: number;
   /** Moves into 「更多」 at this rank (lower first); leave out to keep it in the bar. */
   moreRank?: number;
-  variant?: 'ghost' | 'ai';
+  variant?: 'ghost' | 'ai' | 'secondary';
+  /** Off, with `title` saying why (QC-161 M4). */
+  disabled?: boolean;
+  title?: string;
+  keyshortcuts?: string;
   onSelect: () => void;
 }
 
@@ -71,9 +75,17 @@ const itemClass = (item: ToolItem, iconOnly: boolean): string =>
 export function AdaptiveToolbar({
   label,
   groups,
+  natural = false,
+  className,
 }: {
   label: string;
   groups: readonly ToolGroup[];
+  /**
+   * QC-161 M4: in a row with other things (the mode bar), take the width the
+   * uncollapsed content needs and shrink from there, instead of filling the column.
+   */
+  natural?: boolean;
+  className?: string;
 }) {
   const [ref, width] = useContainerWidth<HTMLDivElement>();
   const ruler = useRef<HTMLDivElement>(null);
@@ -108,6 +120,8 @@ export function AdaptiveToolbar({
   const metrics: FitMetrics = { ...GAPS, more: measured['more'] ?? 28 };
   const ready = width !== null && Object.keys(measured).length > 0;
   const state = ready ? collapseAt(width, fit, metrics) : null;
+  // What it needs with nothing collapsed, and the pixel `fits` keeps spare: its basis in a row.
+  const full = ready ? collapseAt(Number.POSITIVE_INFINITY, fit, metrics).width : null;
   const more = new Set(state?.inMore ?? []);
   const iconOnlyNow = state?.iconOnly ?? new Set<string>();
   const byId = new Map(groups.flatMap((g) => g.items.map((i) => [i.id, i] as const)));
@@ -129,7 +143,11 @@ export function AdaptiveToolbar({
   return (
     <div
       ref={ref}
-      className="ui-tb-frame"
+      className={`ui-tb-frame${natural ? ' ui-tb-frame--natural' : ''}${className === undefined ? '' : ` ${className}`}`}
+      // A measured size, not a state: the room it asks for in the row.
+      style={
+        natural && full !== null ? { flexBasis: `${String(Math.ceil(full) + 1)}px` } : undefined
+      }
       data-step={state === null ? undefined : String(state.step)}
       data-tight={state?.tight === true ? '' : undefined}
       data-wraps={state?.wraps === true ? '' : undefined}
@@ -182,6 +200,9 @@ export function AdaptiveToolbar({
                     key={item.id}
                     className={itemClass(item, iconOnly)}
                     aria-label={iconOnly ? item.label : undefined}
+                    aria-keyshortcuts={item.keyshortcuts}
+                    disabled={item.disabled}
+                    title={iconOnly ? undefined : item.title}
                     data-item={item.id}
                     onClick={item.onSelect}
                   >
@@ -190,7 +211,7 @@ export function AdaptiveToolbar({
                   </ToolbarButton>
                 );
                 return iconOnly ? (
-                  <Tip key={item.id} text={item.label}>
+                  <Tip key={item.id} text={item.title ?? item.label}>
                     {button}
                   </Tip>
                 ) : (
@@ -223,6 +244,7 @@ export function AdaptiveToolbar({
                           value={id}
                           label={item.label}
                           className="pop__item ui-menu__item"
+                          disabled={item.disabled}
                         >
                           {item.icon !== undefined && <Icon name={item.icon} size={16} />}
                           {item.label}

@@ -88,7 +88,9 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
 
   await test.step('E1：平台橫跨工作區，各自說填到哪裡；原稿唯讀，編輯原稿回創作', async () => {
     await expect(platforms(page).getByRole('tab')).toHaveCount(4);
-    await platforms(page).getByRole('tab', { name: /公眾號/ }).click();
+    await platforms(page)
+      .getByRole('tab', { name: /公眾號/ })
+      .click();
     await expect(platforms(page).getByRole('tab', { name: /公眾號/ })).toContainText(/\d\/4 已填/);
     const source = pane(page).getByRole('group', { name: '原稿參考 · 唯讀' });
     await expect(source).toBeVisible();
@@ -116,9 +118,7 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
     await expect(field(page, '標題')).toContainText('Agent 已改');
     await field(page, '標題').getByRole('combobox', { name: '標題來源' }).click();
     await page.getByRole('option', { name: '跟隨原稿' }).click();
-    await expect
-      .poll(async () => (await c.variants.get(work, 'douyin')).title_source)
-      .toBe('work');
+    await expect.poll(async () => (await c.variants.get(work, 'douyin')).title_source).toBe('work');
     await expect(field(page, '標題').getByRole('textbox', { name: '標題' })).toHaveValue(
       '阳台种番茄的第一个夏天',
     );
@@ -130,10 +130,10 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
       .toBe('override');
     await field(page, '標籤').getByRole('button', { name: '標籤的更多動作' }).click();
     await page.getByRole('menuitem', { name: '改回跟隨原稿' }).click();
-    await expect
-      .poll(async () => (await c.variants.get(work, 'douyin')).tags_source)
-      .toBe('work');
-    await platforms(page).getByRole('tab', { name: /公眾號/ }).click();
+    await expect.poll(async () => (await c.variants.get(work, 'douyin')).tags_source).toBe('work');
+    await platforms(page)
+      .getByRole('tab', { name: /公眾號/ })
+      .click();
   });
 
   await test.step('E7：AI 智能完善只填空白與跟隨原稿的欄位；全部撤銷保留之後改過的欄位', async () => {
@@ -237,7 +237,9 @@ test('v2 同步到其他平台：先算影響、只填空白、逐項保留或�
     tags: ['阳台种菜', '番茄', '新手园艺'],
   });
   await patch('xiaohongshu', { title: '番茄大丰收' });
-  await platforms(page).getByRole('tab', { name: /公眾號/ }).click();
+  await platforms(page)
+    .getByRole('tab', { name: /公眾號/ })
+    .click();
   await expect(field(page, '標題').getByRole('textbox', { name: '標題' })).toHaveValue(MY_TITLE);
 
   const dialog = page.getByRole('dialog', { name: '同步到其他平台' });
@@ -276,4 +278,74 @@ test('v2 同步到其他平台：先算影響、只填空白、逐項保留或�
     await expect(dialog).toHaveCount(0);
     await expect.poll(async () => (await c.variants.get(work, 'xiaohongshu')).title).toBe(MY_TITLE);
   });
+});
+
+test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永遠在列上、沒有溢出（QC-161 M4）', async ({
+  desktop,
+}) => {
+  test.setTimeout(150_000);
+  const { page } = desktop;
+  await open(desktop);
+  const modebar = pane(page).locator('.v2-modebar');
+  const primary = modebar.getByRole('button', { name: /^查看發布預覽/ });
+  const frame = modebar.locator('.v2-adapt-acts');
+  interface Snap {
+    step: number;
+    previous: number | null;
+    available: number;
+    path: number;
+    overflow: boolean;
+    inside: boolean;
+  }
+  const read = () =>
+    page.evaluate<Snap>(`(() => {
+      const bar = document.querySelector('.tab-pane:not([hidden]) .v2-modebar');
+      const acts = bar.querySelector('.v2-adapt-acts');
+      const path = bar.querySelector('.v2-modebar__path');
+      const main = [...bar.querySelectorAll('button')].find((b) =>
+        (b.textContent || '').startsWith('查看發布預覽'),
+      );
+      const b = bar.getBoundingClientRect();
+      const m = main.getBoundingClientRect();
+      const num = (name) => Number(acts.getAttribute(name));
+      return {
+        step: num('data-step'),
+        previous: acts.hasAttribute('data-previous') ? num('data-previous') : null,
+        available: acts.clientWidth,
+        path: path.getBoundingClientRect().width,
+        overflow: bar.scrollWidth > bar.clientWidth,
+        inside: m.left >= b.left - 0.5 && m.right <= b.right + 0.5 && m.width > 0,
+      };
+    })()`);
+  await expect(frame).toHaveAttribute('data-step', '0');
+  // Steps may go back as it narrows: the bar's status and project fold by their own rules (M2-4)
+  // and give the room back. What must hold at every width is below.
+  let folded = false;
+  for (let w = 1440; w >= 760; w -= 20) {
+    await page.setViewportSize({ width: w, height: 800 });
+    await page.evaluate(
+      'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))',
+    );
+    const now = await read();
+    const where = `@${String(w)}`;
+    expect(now.overflow, where).toBe(false);
+    expect(now.inside, where).toBe(true);
+    if (now.step > 0) {
+      folded = true;
+      // Not early: the step before did not fit, and the path had already given way.
+      expect(now.previous ?? 0, where).toBeGreaterThan(now.available - 1);
+      expect(now.path, where).toBeLessThanOrEqual(97);
+    }
+  }
+  await expect(primary).toBeVisible();
+  // At 760 the actions are folded and still reachable.
+  expect(folded).toBe(true);
+  const more = frame.getByRole('button', { name: '更多' });
+  if ((await more.count()) > 0) {
+    await more.click();
+    await expect(page.getByRole('menuitem', { name: '同步到其他平台' })).toBeVisible();
+    await page.keyboard.press('Escape');
+  } else {
+    await expect(frame.getByRole('button', { name: '同步到其他平台' })).toBeVisible();
+  }
 });
