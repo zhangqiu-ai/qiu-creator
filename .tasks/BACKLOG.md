@@ -1,13 +1,5 @@
 # Backlog
 
-
-## QC-186: v2 貼圖／視頻的平台字數膠囊點了沒反應
-
-**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
-
-ImagePostEditor.tsx:194 和 VideoWorkEditor.tsx:188 還在呼叫 side.show('preview')，但 v2 已經沒有預覽分頁（EditorSide.tsx:102），所以「視頻號 18/16」這類膠囊點下去沒有任何反應。照 PublishGlance 的做法：先 askPlatform，再 setMode('adapt')，進入適配並選中那個平台。v1 的行為不變。加 e2e，修好後把對應的 known 拿掉。M7 前置。
-
-
 ## QC-178: 大作品打字每字約 60 ms
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** M3, frontend
