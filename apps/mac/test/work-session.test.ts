@@ -243,6 +243,28 @@ describe('WorkSession against mac-server', () => {
     service.dispose();
   });
 
+  it('autosaves what was typed meanwhile when fetching the written body fails (QC-161 M6)', async () => {
+    const work = await client.works.create({ title: '起草', markdown: '' });
+    const mine = new WorkSession(client, work, { autosaveMs: 5 });
+    let fail = () => {};
+    mine.fetchServerVersion = () =>
+      new Promise((_resolve, reject) => {
+        fail = () => {
+          reject(new Error('offline'));
+        };
+      });
+    const adopting = mine.adoptWrittenBody();
+    await new Promise((r) => setTimeout(r, 0));
+    mine.edit({ title: '起草：新标题' });
+    fail();
+    await expect(adopting).rejects.toThrow('offline');
+    await vi.waitFor(() => {
+      expect(mine.snapshot.status).toBe('saved');
+    });
+    expect((await client.works.get(work.id)).title).toBe('起草：新标题');
+    mine.dispose();
+  });
+
   it('puts the latest title on the written body, not the one from before the fetch (QC-161 M6)', async () => {
     const work = await client.works.create({ title: '起草', markdown: '' });
     const mine = new WorkSession(client, work, { autosaveMs: 60_000 });

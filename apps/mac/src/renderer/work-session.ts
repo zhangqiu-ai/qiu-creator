@@ -694,6 +694,11 @@ export class WorkSession {
     let work: WorkDetail;
     try {
       work = await this.fetchServerVersion();
+    } catch (err) {
+      // Offline, say: what was typed meanwhile saves as usual.
+      this.adopting = false;
+      this.schedule();
+      throw err;
     } finally {
       this.adopting = false;
     }
