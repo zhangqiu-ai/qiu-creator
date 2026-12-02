@@ -677,6 +677,15 @@ export function App() {
     if (page === 'assets') setRoute({ page, focusAssetId: null });
     else setRoute({ page });
   };
+  /**
+   * A page change from inside a page or the editor, not from the sidebar (QC-187): the new page's
+   * title takes focus as it does after the sidebar, so the keyboard and a screen reader start there
+   * and not on a button of the page that is gone.
+   */
+  const goFrom = (next: Route) => {
+    setRoute(next);
+    focusPageTitle();
+  };
   const current: NavPage =
     route.page === 'editor' || route.page === 'proposals' || route.page === 'gone'
       ? 'library'
@@ -721,15 +730,16 @@ export function App() {
         return;
       case 'project':
         openScope({ kind: 'project', id: target.id });
+        focusPageTitle();
         return;
       case 'asset':
         setRoute({ page: 'assets', focusAssetId: target.id });
         return;
       case 'prompts':
-        setRoute({ page: 'prompts' });
+        goFrom({ page: 'prompts' });
         return;
       case 'settings':
-        setRoute(
+        goFrom(
           target.section === null
             ? { page: 'settings' }
             : { page: 'settings', section: target.section },
@@ -826,13 +836,13 @@ export function App() {
           projectsState={projectsState}
           onScope={openScope}
           onOpenProposals={() => {
-            setRoute({ page: 'proposals' });
+            goFrom({ page: 'proposals' });
           }}
           onOpenImports={() => {
-            setRoute({ page: 'imports' });
+            goFrom({ page: 'imports' });
           }}
           onOpenProjectAssets={(id) => {
-            setRoute({ page: 'assets', focusAssetId: null, projectId: id });
+            goFrom({ page: 'assets', focusAssetId: null, projectId: id });
           }}
           userHome={userHome}
           onOpen={openWork}
@@ -881,6 +891,7 @@ export function App() {
           }}
           onBackToProject={(id) => {
             openScope({ kind: 'project', id });
+            focusPageTitle();
           }}
           home={home}
           userHome={userHome}
@@ -888,10 +899,10 @@ export function App() {
           startAt={route.startAt ?? null}
           onOpenWork={openWork}
           onOpenImports={() => {
-            go('imports');
+            goFrom({ page: 'imports' });
           }}
           onOpenSettings={() => {
-            go('settings');
+            goFrom({ page: 'settings' });
           }}
           onViewerChange={setAssetView}
           viewRequest={viewRequest}
@@ -913,7 +924,7 @@ export function App() {
           key={`prompts:${String(dataEpoch)}`}
           client={connection.client}
           onOpenAiServices={() => {
-            setRoute({ page: 'settings', section: 'ai' });
+            goFrom({ page: 'settings', section: 'ai' });
           }}
         />
       ) : route.page === 'ai' ? (
@@ -921,13 +932,13 @@ export function App() {
           key={`ai:${String(dataEpoch)}`}
           client={connection.client}
           onOpenSettings={() => {
-            setRoute({ page: 'settings', section: 'ai' });
+            goFrom({ page: 'settings', section: 'ai' });
           }}
           onOpenAssets={() => {
-            go('assets');
+            goFrom({ page: 'assets', focusAssetId: null });
           }}
           onOpenPrompts={() => {
-            setRoute({ page: 'prompts' });
+            goFrom({ page: 'prompts' });
           }}
           onOpenAsset={(id, at) => {
             setRoute({ page: 'assets', focusAssetId: id, startAt: at });
@@ -942,7 +953,7 @@ export function App() {
             setRoute({ page: 'assets', focusAssetId: id });
           }}
           onOpenAgentSettings={() => {
-            setRoute({ page: 'settings', section: 'agents' });
+            goFrom({ page: 'settings', section: 'agents' });
           }}
         />
       ) : (
@@ -973,13 +984,13 @@ export function App() {
           focusToken={focusToken}
           onFocusEditor={focusEditor}
           onOpenSettings={() => {
-            setRoute({ page: 'settings', section: 'ai' });
+            goFrom({ page: 'settings', section: 'ai' });
           }}
           onOpenPrompts={() => {
-            setRoute({ page: 'prompts' });
+            goFrom({ page: 'prompts' });
           }}
           onOpenAgentActivity={() => {
-            setRoute({ page: 'settings', section: 'agents' });
+            goFrom({ page: 'settings', section: 'agents' });
           }}
           sideAsk={sideAsk}
         />
