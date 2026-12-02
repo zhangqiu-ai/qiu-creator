@@ -133,32 +133,7 @@
     {
       "file": "selection-toolbar.spec.ts",
       "title": "工具列和頁面分得開：淺色與深色（QC-140）",
-      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
-    },
-    {
-      "file": "selection-toolbar.spec.ts",
-      "title": "打開 Prompt 或語氣，工具列不移動，清單完整留在視窗裡（QC-140）",
-      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
-    },
-    {
-      "file": "selection-toolbar.spec.ts",
-      "title": "自訂 prompt 在別處新增、改名、排序、刪除，面板和清單立刻跟上（QC-140）",
-      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
-    },
-    {
-      "file": "selection-toolbar.spec.ts",
-      "title": "全文指令：清單說明去哪裡用，AI 面板選了就讀整篇（QC-140、QC-151）",
-      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
-    },
-    {
-      "file": "selection-toolbar.spec.ts",
-      "title": "內建指令的名稱跟著介面語言（QC-140）",
-      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
-    },
-    {
-      "file": "selection-toolbar.spec.ts",
-      "title": "Prompt 頁開著時，別處的修改和刪除不會被蓋回去（QC-140）",
-      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
+      "why": "QC-184：已依外殼走；v2 的浮動層分界要改用 border-control（≥3:1），目前選取工具列邊框對頁面只有 1.26:1，修好後拿掉"
     },
     {
       "file": "server-text.spec.ts",
@@ -348,6 +323,21 @@
       "file": "assets-v2.spec.ts",
       "title": "*",
       "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "shortcuts-v2.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "zoom-v2.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "ai-undo-shortcut.spec.ts",
+      "title": "*",
+      "why": "v1、v2 各一份（v2 那份自己切到 v2），一般 lane 已經在兩種外殼跑過；QC-176 的 ⌘Z 回歸"
     }
   ]
 }
