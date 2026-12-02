@@ -90,6 +90,10 @@
 }
 
 /* The one search (QC-180, SearchPalette.tsx): a field over grouped results, in the modal layer. */
+:root[data-shell='v2'] .scrim:has(> .dialog.palette) {
+  /* Floats on the page with no dimming, as Spotlight does (QC-180); a press beside it closes it. */
+  background: transparent;
+}
 :root[data-shell='v2'] .palette__away {
   position: absolute;
   inset: 0;
@@ -102,6 +106,8 @@
   max-height: min(560px, calc(100vh - 144px));
   padding: 0;
   overflow: hidden;
+  /* A floating layer's edge, 3:1 or more in light and dark (QC-184). */
+  border-color: var(--ui-border-overlay);
   /* In at base (out), as the director's motion note asks; the modal layer fades it out at fast. */
   animation-duration: var(--qc-dur-base);
 }
