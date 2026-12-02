@@ -2,7 +2,7 @@ import { z } from 'zod';
 import {
   AiProviderSchema,
   CreateAiJobResponseSchema,
-  RewriteModeSchema,
+  RewriteJobModeSchema,
   SuggestionFieldSchema,
 } from './ai.js';
 import {
@@ -116,8 +116,11 @@ export type PlatformSuggestionsResult = z.infer<typeof PlatformSuggestionsResult
 export const RewriteRequestSchema = z
   .object({
     ...AiRunSchema,
-    /** Optional with `prompt_id` (then `custom`, or the built-in's own mode). */
-    mode: RewriteModeSchema.optional(),
+    /**
+     * Optional with `prompt_id` (then `custom`, or the built-in's own mode).
+     * `draft` (QC-161 G9): see `RewriteRequestSchema`.
+     */
+    mode: RewriteJobModeSchema.optional(),
     /** Target tone for `tone`, e.g. 「輕鬆口語」. */
     tone: z.string().trim().min(1).max(100).optional(),
     /** Extra instruction; required for `custom`, optional otherwise. */
@@ -130,6 +133,11 @@ export const RewriteRequestSchema = z
       .object({ start: z.number().int().nonnegative(), end: z.number().int().positive() })
       .refine((s) => s.end > s.start, 'selection.end must be after selection.start')
       .optional(),
+    /**
+     * QC-161 G9, `draft` only: the work revision the user saw empty; another
+     * current revision is 409 `revision_conflict` and nothing is queued.
+     */
+    base_revision: IdSchema.optional(),
   })
   .refine((r) => r.mode !== undefined || r.prompt_id !== undefined, {
     message: 'send a mode or a prompt_id',
@@ -145,8 +153,37 @@ export const RewriteRequestSchema = z
   .refine((r) => r.mode !== 'tone' || r.tone !== undefined, {
     message: 'tone rewrites need a tone',
     path: ['tone'],
+  })
+  .refine(
+    (r) =>
+      r.mode !== 'draft' ||
+      (r.selection === undefined && r.tone === undefined && r.prompt_id === undefined),
+    { message: 'a draft takes only an instruction', path: ['mode'] },
+  )
+  .refine((r) => r.base_revision === undefined || r.mode === 'draft', {
+    message: 'base_revision is for draft (rewrites are accepted against their source)',
+    path: ['base_revision'],
   });
 export type RewriteRequest = z.input<typeof RewriteRequestSchema>;
+
+/**
+ * QC-161 G9 「用 AI 起草」: `POST …/ai/rewrite` with `mode: 'draft'` writes a
+ * first draft into an empty article (its Markdown only whitespace) from its
+ * title and the optional `instruction`. Unlike other rewrites it is written
+ * by the server when the job succeeds: an `ai_accepted` revision with the job
+ * id, the empty revision kept in history. If the work changed after the
+ * request (the user typed), nothing is written: `draft.status` `skipped`,
+ * `reason` `user_edited`. Errors (400): `draft_needs_empty_work` (there is
+ * text), `draft_needs_title` (no title and no instruction),
+ * `draft_needs_article` (image and video works).
+ */
+export const DraftOutcomeSchema = z.object({
+  status: z.enum(['written', 'skipped']),
+  reason: z.enum(['user_edited']).nullable(),
+  /** The revision the draft was written as; null when skipped. */
+  revision_id: IdSchema.nullable(),
+});
+export type DraftOutcome = z.infer<typeof DraftOutcomeSchema>;
 
 /** `result.json` of a succeeded rewrite job. */
 export const RewriteResultSchema = z.object({
@@ -159,6 +196,8 @@ export const RewriteResultSchema = z.object({
   range: z.object({ start: z.number().int().nonnegative(), end: z.number().int().nonnegative() }),
   /** Full document with `text` spliced in, for "accept all". */
   full_markdown: z.string(),
+  /** `draft` jobs only (QC-161 G9): whether the server wrote it. */
+  draft: z.lazy(() => DraftOutcomeSchema).optional(),
   ...CandidateMarks,
 });
 export type RewriteResult = z.infer<typeof RewriteResultSchema>;

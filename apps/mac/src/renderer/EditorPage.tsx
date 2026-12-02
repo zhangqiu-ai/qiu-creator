@@ -81,6 +81,7 @@ import {
 } from './InsertUI.js';
 import { isV2 } from './shell.js';
 import { workFrame } from './work-v2.js';
+import { ReferenceBar, useReference } from './adapt-reference.js';
 
 const EMPTY_INSERT: InsertState = { pending: [], notice: null };
 
@@ -293,10 +294,7 @@ function SessionEditor({
   const side = useSideStore();
   const sideState = useSyncExternalStore(side.subscribe, side.getSnapshot);
   // v2 適配 (QC-161 M4, V-03): the text is the original to read beside the fields; 編輯原稿 goes back.
-  const reference = useSyncExternalStore(
-    workFrame().subscribe,
-    () => isV2() && workFrame().mode(work.id) === 'adapt',
-  );
+  const reference = useReference(work.id);
   // QC-091: the 提案 tab while the work has pending agent proposals; its changes light up in the text.
   const pendingProposals = usePendingFor(work.id);
   const proposalsShown =
@@ -978,24 +976,12 @@ function SessionEditor({
         {/* v2 (QC-161 M3, V-01): the title is the text's first line; words, saving and 視覺／源碼
             are in the status bar; 狀態, tags and projects are the 屬性 inspector. */}
         {v2 && reference ? (
-          <div className="v2-srcbar" role="group" aria-label={t('workV2.adaptSource')}>
-            <Icon name="lock" size={13} />
-            <span className="v2-srcbar__label">{t('workV2.adaptSource')}</span>
-            <span className="v2-srcbar__grow" />
-            <button
-              type="button"
-              className="ui-btn ui-btn--ghost ui-btn--sm v2-srcbar__edit"
-              onClick={() => {
-                workFrame().setMode(work.id, 'create');
-                requestAnimationFrame(() => {
-                  editor.current?.focus();
-                });
-              }}
-            >
-              <Icon name="doc" size={14} />
-              {t('workV2.adaptEditSource')}
-            </button>
-          </div>
+          <ReferenceBar
+            workId={work.id}
+            onEdit={() => {
+              editor.current?.focus();
+            }}
+          />
         ) : v2 ? (
           <EditorToolbarV2
             formatting={formatting}

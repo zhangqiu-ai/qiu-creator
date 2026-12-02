@@ -194,22 +194,24 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
     await expect(field(page, '摘要')).not.toContainText('超出');
   });
 
-  await test.step('E3、E5：AI 候選標題與方向照舊；AI 建議標籤在「建議與常用」', async () => {
-    upstream.script(
-      'anthropic',
-      json({ wechat_mp: { titles: ['阳台种番茄：二十斤的夏天', '六平米阳台的番茄笔记'] } }),
-    );
+  await test.step('E3、E5：v2 沒有 AI 候選標題（只有優化標題）；AI 建議標籤在「建議與常用」', async () => {
+    // Decision 2026-12-01 (M4 item 5): AI writes and can be undone, so no candidates in v2.
     const title = field(page, '標題');
-    await title.getByRole('button', { name: 'AI 候選標題' }).click();
-    const list = title.getByRole('listbox', { name: 'AI 候選 · 點一下換上' });
-    await expect(list.getByRole('option')).toHaveCount(2);
-    await list.getByRole('option', { name: /二十斤的夏天/ }).click();
-    await expect(title.getByRole('textbox', { name: '標題' })).toHaveValue(
-      '阳台种番茄：二十斤的夏天',
-    );
-    upstream.script('anthropic', json({ wechat_mp: { titles: ['阳台能种出二十斤番茄吗？'] } }));
-    await title.getByRole('button', { name: '提問式' }).click();
-    await expect(list.getByRole('option')).toHaveText([/二十斤番茄吗？/]);
+    await expect(title.getByRole('button', { name: 'AI 候選標題' })).toHaveCount(0);
+    await expect(title.getByRole('listbox')).toHaveCount(0);
+    await expect(title.getByRole('button', { name: '優化標題' })).toBeVisible();
+    // One line, growing with its text to three (decision 2026-12-01, M4 item 1).
+    const box = title.getByRole('textbox', { name: '標題' });
+    const height = async () => Math.round((await box.boundingBox())?.height ?? 0);
+    const one = await height();
+    expect(one).toBeGreaterThanOrEqual(32);
+    expect(one).toBeLessThan(44);
+    const before = await box.inputValue();
+    await box.fill(`${'阳台种番茄的第一个夏天，'.repeat(6)}从一粒种子到二十斤果实`);
+    await expect.poll(height).toBeGreaterThan(one + 10);
+    expect(await height()).toBeLessThanOrEqual(Math.round(one * 3));
+    await box.fill(before);
+    await expect.poll(height).toBe(one);
 
     upstream.script('anthropic', json({ wechat_mp: { tags: [['阳台', '种植日记']] } }));
     const tags = field(page, '標籤');
@@ -296,6 +298,9 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
     path: number;
     overflow: boolean;
     inside: boolean;
+    fold: number;
+    need: number;
+    needNoStatus: number;
   }
   const read = () =>
     page.evaluate<Snap>(`(() => {
@@ -315,6 +320,16 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
         path: path.getBoundingClientRect().width,
         overflow: bar.scrollWidth > bar.clientWidth,
         inside: m.left >= b.left - 0.5 && m.right <= b.right + 0.5 && m.width > 0,
+        fold: Number(path.getAttribute('data-fold')),
+        ...(() => {
+          const r = path.querySelector('.v2-modebar__ruler');
+          const w = (name) => (r.querySelector('[data-measure="' + name + '"]') || { getBoundingClientRect: () => ({ width: 0 }) }).getBoundingClientRect().width;
+          const gap = parseFloat(getComputedStyle(path).columnGap) || 0;
+          const title = path.querySelector('.v2-modebar__title').scrollWidth;
+          const project = w('project') > 0 ? w('project') + gap : 0;
+          const status = w('status') > 0 ? w('status') + gap : 0;
+          return { need: title + project + status, needNoStatus: title + project };
+        })(),
       };
     })()`);
   await expect(frame).toHaveAttribute('data-step', '0');
@@ -330,6 +345,10 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
     const where = `@${String(w)}`;
     expect(now.overflow, where).toBe(false);
     expect(now.inside, where).toBe(true);
+    // The path: the status pill folds first, then the project, and only when they do not fit.
+    if (now.fold >= 1) expect(now.need, where).toBeGreaterThan(now.path);
+    if (now.fold >= 2) expect(now.needNoStatus, where).toBeGreaterThan(now.path);
+    if (now.fold === 0) expect(now.need, where).toBeLessThanOrEqual(now.path + 0.5);
     if (now.step > 0) {
       folded = true;
       // Not early: the step before did not fit, and the path had already given way.
@@ -347,5 +366,48 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
     await page.keyboard.press('Escape');
   } else {
     await expect(frame.getByRole('button', { name: '同步到其他平台' })).toBeVisible();
+  }
+});
+
+test('v2 貼圖與視頻的適配：原稿是唯讀參考，編輯原稿回創作（QC-161 M5）', async ({ desktop }) => {
+  test.setTimeout(120_000);
+  const { page, backend } = desktop;
+  const c = backend.client;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const post = await c.works.create({ title: '周末拍的早餐', type: 'image', source: 'mac-app' });
+  await c.works.patch(post.id, {
+    base_revision: post.current_revision_id,
+    markdown: '三片吐司，一杯咖啡。',
+  });
+  await c.works.create({
+    title: '厨房一镜到底',
+    type: 'video',
+    source: 'mac-app',
+    markdown: '一镜到底拍完早餐。',
+  });
+  await expect(nav(page)).toBeVisible();
+  await switchToV2(page);
+  for (const [title, desc] of [
+    ['周末拍的早餐', '.post__desc'],
+    ['厨房一镜到底', '.post__desc'],
+  ] as const) {
+    await nav(page)
+      .getByRole('button', { name: /^全部作品/ })
+      .first()
+      .click();
+    await page.locator('.card-grid .wcard').filter({ hasText: title }).first().click();
+    const text = pane(page).locator(`main ${desc}`);
+    await expect(text).toBeVisible();
+    await expect(text).not.toHaveAttribute('readonly', /.*/);
+    await page.keyboard.press('Alt+Meta+Digit2');
+    await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
+    const bar = pane(page).getByRole('group', { name: '原稿參考 · 唯讀' });
+    await expect(bar).toBeVisible();
+    await expect(text).toHaveAttribute('readonly', '');
+    // Read-only here is not the work's state: the status bar does not say 唯讀.
+    await expect(status(page)).not.toContainText('唯讀');
+    await bar.getByRole('button', { name: '編輯原稿' }).click();
+    await expect(pane(page)).toHaveAttribute('data-mode', 'create');
+    await expect(text).not.toHaveAttribute('readonly', /.*/);
   }
 });

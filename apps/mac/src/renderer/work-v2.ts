@@ -67,6 +67,8 @@ export interface PlatformReport {
   /** QC-161 M4: empty fields, and fields past their (reference) limit, for 適配's status bar. */
   missing?: readonly PublishField[];
   overFields?: readonly PublishField[];
+  /** QC-161 M5: 發布檢查's counts, for the platform 發布 shows. */
+  check?: { suggestion: number; blocking: number };
 }
 
 export class WorkFrameStore {

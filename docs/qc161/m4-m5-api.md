@@ -17,6 +17,7 @@ qc-backend，2026-12-01。所有路由都在 `/api/v1` 下，契約在 `@qiu-cre
 | 用途 | 路由 | 備註 |
 | --- | --- | --- |
 | 改欄位，或改回跟隨原稿 | `PATCH …/variants/:platform` | 欄位設為 null 就改回跟隨原稿，標題、標籤、封面都支援（原型待決第 6 題「改回跟隨」不需要新 API）。主權杖寫入標 `user`，Agent 權杖寫入標 `agent` |
+| 採用影片理解的標題建議（M5，QC-161 G8） | `PATCH …/variants/:platform`，帶 `ai_job_id` | `{base_revision, title: 建議, ai_job_id: 影片理解任務 id}`。欄位標 `ai`，版本 `source: 'ai'`，和其他 AI 寫入一樣可以用 undo 撤銷（用 `ai_job_id` 或 `write_revision`）。任務必須是本作品、或本作品影片的成功 `video_understanding`，結果按影片快取，所以別的作品分析同一支影片產生的任務也可以。找不到任務回 404，其他任務回 400 `ai_job_not_acceptable`，Agent 權杖回 403 `forbidden`。base 過期照常回 409 |
 | 歷史「恢復到這一版」 | `POST …/variants/:platform/revert` | 照指定版本覆蓋，**不保護之後的修改**。撤銷同步或 AI 寫入請用 undo |
 
 ## 3. AI 寫入與撤銷
@@ -32,6 +33,13 @@ qc-backend，2026-12-01。所有路由都在 `/api/v1` 下，契約在 `@qiu-cre
 | 「AI 填入 · 撤銷」單一欄位、頂部「全部撤銷」（V-04） | `POST /works/:id/variants/undo`（新）、`client.variants.undo()` | `{changes:[{platform, base_revision, ai_job_id, fields?}]}`。只退回仍保持 AI 寫入值的欄位，之後被改過的回 `kept_changed` |
 | 撤銷一次同步（V-05「每個平台各自可撤銷」） | 同上 | `{changes:[{platform, base_revision, write_revision}]}`，`write_revision` 用 apply 回傳的 `written_revision`。一次最多 4 個平台 |
 | undo 的回應 | | `items[]: {platform, written_revision（沒變化時為 null）, fields:[{field, result: reverted / kept_changed / same}], variant, error: revision_conflict / null}`。某個平台 base 過期只標那一筆，其他照做。找不到寫入記錄或平台沒有資料回 404，QC-084 以前的版本回 400，`write_revision` 和 `ai_job_id` 同時帶或都不帶回 400 |
+
+### 用 AI 起草（M6，QC-161 G9）
+
+| 用途 | 路由 | 請求 → 結果 |
+| --- | --- | --- |
+| 空白文章的「用 AI 起草」 | `POST /works/:id/ai/rewrite`（202，AI 任務）、`client.ai.rewrite()` | `{provider, mode:'draft', instruction?, base_revision?, model?, language?}`。任務成功時伺服器直接寫進正文：`ai_accepted` 版本，帶 `ai_job_id`，上一版（空白）留在歷史，可以一鍵恢復。用 `rewriteOf(job).draft` 讀結果：寫入成功是 `{status:'written', revision_id}`；任務期間使用者先打了字，就是 `{status:'skipped', reason:'user_edited', revision_id: null}`，草稿只在 `text` 裡，正文不動 |
+| 錯誤（都不會建立任務） | | 已經有內容：400 `draft_needs_empty_work`。沒有標題又沒有指令：400 `draft_needs_title`。貼圖或影片作品：400 `draft_needs_article`。base 過期：409 `revision_conflict`。沒有同意或金鑰：照既有 AI 規則（例如 `ai_consent_required`）。帶 `selection`、`tone` 或 `prompt_id`：400。錯誤訊息已加進 i18n 的 `errors.*`（繁、簡、英） |
 
 ## 4. 同步到其他平台（V-05）
 

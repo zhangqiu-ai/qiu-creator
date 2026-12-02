@@ -66,15 +66,11 @@
 
 /*
  * 適配's actions in the mode bar (V-03): an adaptive toolbar of its own
- * width that shrinks only once the path has given way (to 96), folding as
+ * width that shrinks only once the path has given way (to 96, its basis is 0), folding as
  * measured; the primary button and the inspectors never move.
  */
 :root[data-shell='v2'] .v2-modebar__acts:not([hidden]) {
   display: contents;
-}
-:root[data-shell='v2'] .v2-modebar:has(.v2-adapt-acts) .v2-modebar__path {
-  flex-shrink: 50;
-  min-width: 96px;
 }
 :root[data-shell='v2'] .v2-adapt-acts {
   min-width: 28px;
@@ -342,7 +338,7 @@
 }
 
 /* 適配's stage holds the fields only: the tabs went across the work, 智能完善 to the mode bar. */
-:root[data-shell='v2'] .pv-split[data-adapt] > .pv-split__head,
+:root[data-shell='v2'] .pv-split[data-across] > .pv-split__head,
 :root[data-shell='v2'] .pv-split[data-adapt] .pv-stage__bar {
   display: none;
 }
@@ -414,4 +410,171 @@
 }
 :root[data-shell='v2'] .sync__radio[aria-checked='true']::before {
   border: 5px solid var(--ui-action-primary);
+}
+
+/* 發布 (QC-161 M5, V-06): the tabs went across the work; 發布檢查 is its own column. */
+:root[data-shell='v2'] .v2-glance--checklist {
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] .pcheck {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px 20px;
+}
+:root[data-shell='v2'] .pcheck__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+:root[data-shell='v2'] .pcheck__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .pcheck__platform {
+  margin-left: auto;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .pcheck__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:root[data-shell='v2'] .pcheck__row {
+  display: grid;
+  /* The name column is as wide as its longest name (English is longer than Chinese). */
+  grid-template-columns: 16px max-content minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  font-size: 13px;
+}
+:root[data-shell='v2'] .pcheck__row > svg {
+  align-self: center;
+}
+:root[data-shell='v2'] .pcheck__row[data-level='ok'] > svg {
+  color: var(--ui-status-success);
+}
+:root[data-shell='v2'] .pcheck__row[data-level='suggestion'] > svg,
+:root[data-shell='v2'] .pcheck__row[data-level='suggestion'] .pcheck__detail {
+  color: var(--ui-status-warning);
+}
+:root[data-shell='v2'] .pcheck__row[data-level='unverified'] > svg {
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .pcheck__row[data-level='blocking'] > svg,
+:root[data-shell='v2'] .pcheck__row[data-level='blocking'] .pcheck__detail {
+  color: var(--ui-status-error);
+}
+:root[data-shell='v2'] .pcheck__name {
+  font-weight: 600;
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .pcheck__detail {
+  min-width: 0;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+:root[data-shell='v2'] .pcheck__acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .pcheck__fix {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+}
+:root[data-shell='v2'] .pcheck__counts {
+  margin: 0;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .pcheck__deliver {
+  padding: 12px 14px;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-hover);
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .pcheck__deliver h3 {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .pcheck__deliver ul {
+  margin: 0;
+  padding-left: 16px;
+}
+:root[data-shell='v2'] .pcheck__deliver p {
+  margin: 0;
+}
+
+/* 發布's deliveries in the mode bar (V-06): v1's 傳到草稿箱 button, drawn as the bar's primary. */
+:root[data-shell='v2'] .v2-modebar__deliver:not([hidden]) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+:root[data-shell='v2'] .v2-modebar__deliver .wx-draft {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--ui-radius-sm);
+  font-size: 13px;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .v2-modebar__deliver .wx-draft.btn--primary {
+  border-color: var(--ui-action-primary);
+  background: var(--ui-action-primary);
+  color: var(--ui-on-action-primary);
+}
+:root[data-shell='v2'] .v2-deliver__done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-status-success);
+  font-size: 12px;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .v2-deliver__none {
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .pop__kbd {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 12px;
+}
+/* 排版 in 正文's bar, and the deliveries' state above 發布檢查. */
+:root[data-shell='v2'] .wx-row--v2 {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+:root[data-shell='v2'] .v2-deliver__status:empty {
+  display: none;
+}
+:root[data-shell='v2'] .v2-deliver__status {
+  padding: 12px 20px 0;
+}
+:root[data-shell='v2'] .wx-layout--v2 {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }

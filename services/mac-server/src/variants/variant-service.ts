@@ -125,6 +125,8 @@ interface VariantRevisionRow {
 /** Why a revision was written, stored with it (QC-138, QC-161). */
 interface RevisionMeta {
   aiJobId?: string;
+  /** QC-161 G8: the AI value was applied in a request: keep who applied it. */
+  keepActor?: boolean;
   appliedFrom?: Platform;
   undoOf?: { write_revision: number } | { ai_job_id: string };
 }
@@ -851,7 +853,9 @@ export class VariantService {
     workId: string,
     platform: Platform,
     baseRevision: string | null,
-    change: Omit<PatchVariantOverridesRequest, 'base_revision'>,
+    change: Omit<PatchVariantOverridesRequest, 'base_revision' | 'ai_job_id'>,
+    /** QC-161 G8: a value from this (checked) AI job: fields marked `ai`, revision `source: ai`. */
+    options: { aiJobId?: string } = {},
   ): Promise<VariantView> {
     if (typeof change.body === 'string') {
       throw new ServiceError(
@@ -906,15 +910,27 @@ export class VariantService {
     }
     // QC-138: a field someone set is theirs (the user's, or an agent's: QC-161
     // G5); following the work again (or empty) clears it.
-    const mark = writerMark();
+    const mark = options.aiJobId === undefined ? writerMark() : 'ai';
     for (const f of PUBLISH_FIELDS) {
       if (!fields.includes(f)) continue;
       next.marks = setMark(next.marks, f, next[f] === null ? undefined : mark);
     }
-    this.write(workId, platform, row, next, (revision) => {
-      if (picked !== null) this.layoutThemes.remember(picked);
-      this.feed?.record('work', workId, 'work.variant_changed', { platform, revision, fields });
-    });
+    this.write(
+      workId,
+      platform,
+      row,
+      next,
+      (revision) => {
+        if (picked !== null) this.layoutThemes.remember(picked);
+        this.feed?.record('work', workId, 'work.variant_changed', {
+          platform,
+          revision,
+          fields,
+          ...(options.aiJobId === undefined ? {} : { ai_job_id: options.aiJobId }),
+        });
+      },
+      options.aiJobId === undefined ? {} : { aiJobId: options.aiJobId, keepActor: true },
+    );
     return this.get(workId, platform);
   }
 
@@ -1289,7 +1305,9 @@ export class VariantService {
     at: string,
     meta: RevisionMeta = {},
   ): void {
-    const actor = meta.aiJobId === undefined ? currentActor() : null;
+    // An AI job's own writes run outside the request (no actor); a value from
+    // a job applied in a request (QC-161 G8) keeps who applied it.
+    const actor = meta.aiJobId === undefined || meta.keepActor === true ? currentActor() : null;
     this.db
       .prepare(
         `INSERT INTO platform_variant_revisions (variant_id, revision, source, title, body,

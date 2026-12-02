@@ -291,7 +291,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | GET | `/api/v1/works/:id/variants` | 四個平台的解析結果（`VariantView`，依小紅書、公眾號、抖音、視頻號排序），沒有覆寫的平台也列出（QC-084） |
 | POST | `/api/v1/works/:id/variants` | **已棄用（QC-084）**：為沒有資料列的平台建立「全部跟隨」的列；已有的列在 `skipped` |
 | GET | `/api/v1/works/:id/variants/:platform` | 單一平台解析結果：各欄位與 `*_source`、推導出的正文、`warnings`、`revision`（還沒有覆寫時為 0），回 `ETag: "<revision>"` |
-| PATCH | `/api/v1/works/:id/variants/:platform` | 設定或清除覆寫值：`title`、`summary`（公眾號摘要、抖音／視頻號描述；小紅書回 400，QC-138）、`cover`（可帶裁切框 `crop`，公眾號另有 `crop_square`）、`images`、`tags`，以及只限公眾號的 `layout_theme`（QC-136；其他平台回 400），null 代表改回跟隨；`body` 只接受 null（清除舊資料的正文覆寫），字串回 400 `body_not_editable`；需要 `base_revision` 或 `If-Match`（第一次為 0），過期回 409 |
+| PATCH | `/api/v1/works/:id/variants/:platform` | 設定或清除覆寫值：`title`、`summary`（公眾號摘要、抖音／視頻號描述；小紅書回 400，QC-138）、`cover`（可帶裁切框 `crop`，公眾號另有 `crop_square`）、`images`、`tags`，以及只限公眾號的 `layout_theme`（QC-136；其他平台回 400），null 代表改回跟隨；`body` 只接受 null（清除舊資料的正文覆寫），字串回 400 `body_not_editable`；需要 `base_revision` 或 `If-Match`（第一次為 0），過期回 409；可帶 `ai_job_id`（本作品或其影片的成功 `video_understanding` 任務，只限主權杖）：欄位標 `ai`、版本 `source: ai`，可用 undo 撤銷（QC-161 G8） |
 | POST | `/api/v1/works/:id/variants/:platform/draft` | **已棄用（QC-084）**：全部改回跟隨原稿；沒有資料列時建立（201），有時需要 base |
 | DELETE | `/api/v1/works/:id/variants/:platform` | 清除該平台全部覆寫（留墓碑、保留歷史，版本號不回頭）；需要 `If-Match` |
 | GET | `/api/v1/works/:id/variants/:platform/revisions[/:revision]` | 覆寫值的歷史；QC-084 之前的版本在 `legacy` 帶完整內容 |
@@ -341,7 +341,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | GET | `/api/v1/ai/usage?month=YYYY-MM` | 各供應商的 token 與估算費用、本月提醒狀態；`unpriced_jobs` 是有用量但沒有價格的任務數，費用不在 `cost_usd` 裡（QC-057） |
 | POST | `/api/v1/works/:id/ai/suggestions` | 四平台標題／簡介／標籤候選（202，AI 任務）；可選 `direction`（`casual` 更口語、`numbers` 帶數字、`question` 提問式）讓標題候選偏向某個方向，沒帶照舊，「換一批」就是同一請求再送一次（QC-138）；不寫入任何東西；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key` |
 | POST | `/api/v1/works/:id/ai/extract` | 從正文提取：一個平台的標題、摘要／描述、標籤（AI）與封面（從作品的圖挑），直接寫入但不碰使用者改過的欄位；202，AI 任務，進度逐欄回報；支援 `Idempotency-Key`（QC-138）。`instruction: optimize／shorten`（＋`target_chars`）與 `explicit` 是使用者在單一欄位上按的 AI，會寫入手改過的欄位（QC-161 G4） |
-| POST | `/api/v1/works/:id/ai/rewrite` | 改寫候選：潤色、縮寫、擴寫、語氣、自訂指令；全文或選取範圍（202，AI 任務）；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key` |
+| POST | `/api/v1/works/:id/ai/rewrite` | 改寫候選：潤色、縮寫、擴寫、語氣、自訂指令；全文或選取範圍（202，AI 任務）；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key`。`mode: draft`：空白文章用 AI 起草，任務成功時由伺服器直接寫入（QC-161 G9） |
 | POST | `/api/v1/assets/:id/ai/video-understanding/estimate` | 視頻送出前的上限檢查與費用估算，並告知有無可沿用的舊結果；不送出 |
 | POST | `/api/v1/assets/:id/ai/video-understanding` | Gemini 視頻理解；命中快取回 200 `cached: true`（不送出、不計費），同樣分析進行中回 `in_progress: true`，否則 202 |
 | POST | `/api/v1/works/:id/ai/jobs/:jobId/accept` | 採用改寫：送出前端組好的全文，以 `base_revision = source_revision` 寫成 `ai_accepted` 版本；原稿已變回 409 |
@@ -996,6 +996,40 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
   - 新增 `variants_undo`（write）。
   - `variant_update` 說明 Agent 寫的欄位會標 `agent`。
   - `variant_revert` 說明它會覆蓋，要撤銷同步或 AI 填入請用 `variants_undo`。
+
+### 用 AI 起草（QC-161 G9）
+
+- **用途：** 空白的文章用 AI 起草第一版。請求是 `POST …/ai/rewrite`，帶 `mode: 'draft'`，可選 `instruction` 與 `base_revision`。
+- **為什麼另成一種模式：** `draft` 是 `RewriteJobModeSchema` 多出來的值，選單用的 `RewriteModeSchema` 不變，App 的改寫選單不會出現它。
+- **輸入：** 作品標題加上補充指令。提示裡沒有 `<原文>`，語言依標題和指令判斷。
+- **限制：**
+  - 只限文章，而且 Markdown 只有空白字元時才接受。
+  - 不接受 `selection`、`tone`、`prompt_id`；`base_revision` 只給 draft 用，其他改寫帶它回 400。
+- **錯誤：**
+  - 已經有內容：400 `draft_needs_empty_work`，一律不覆蓋。
+  - 標題空白、又沒有指令：400 `draft_needs_title`。透過 API 建立的作品標題至少一個字，這條是給外部或舊資料的防護。
+  - 貼圖或影片作品：400 `draft_needs_article`。
+  - `base_revision` 不是目前的版本：409 `revision_conflict`。
+  - 以上都不會建立任務。
+- **雲端 AI：** 金鑰、首次使用告知與同意、預算都沿用既有的 AI 任務機制，沒有同意回 `ai_consent_required`。
+- **寫入：** 和其他改寫不同，不走 accept。任務成功時，finalizer（`writeDraft`）用 `works.acceptAi` 寫成 `ai_accepted` 版本，帶 `ai_job_id`，以建立任務時的版本為 base。空白的上一版留在歷史，可以一鍵恢復。
+- **使用者先打了字：** 寫入前發現作品版本已經變了，或正文已經不是空白，就不寫。結果的 `draft` 是 `{status: 'skipped', reason: 'user_edited', revision_id: null}`，草稿只留在 `text` 裡，做法和 G4 相同。寫入成功時是 `{status: 'written', revision_id}`。
+- **MCP：** `/works/:id/ai/` 照舊整段排除，理由補上「這條也會寫入作品，只能由使用者在 App 觸發」。
+
+### AI 值採用到平台欄位（QC-161 G8）
+
+- **用途：** 把影片理解（Gemini）的標題建議採用到某個平台的標題。這個值要標成「AI 填入」，也要能撤銷。
+- **請求：** `PATCH …/variants/:platform` 帶 `ai_job_id`。
+- **驗證：**
+  - 只接受成功的 `video_understanding` 任務，而且必須屬於這個作品。影片理解的結果按影片快取，所以以下兩種都算：任務的 `work_id` 就是這個作品；或任務分析的 `task.asset_id` 就是作品目前的影片（`media.video.asset_id`）。
+  - 找不到任務回 404。其他任務、失敗或還沒完成的任務回 400 `ai_job_not_acceptable`。這裡不沿用 AI 路由的 409，因為 PATCH 的 409 專門表示版本衝突。
+  - Agent 權杖帶這個參數回 403 `forbidden`：Agent 的寫入必須維持標 `agent`，使用者才分得出 Agent 改的和自己採用的 AI 值。MCP 的 `variant_update` 不提供這個參數，原因寫在工具說明裡。
+- **寫入：**
+  - 改到的發布欄位標 `ai`。
+  - 版本存 `ai_job_id`，所以 `source` 是 `ai`；`actor` 照樣記主權杖（`keepActor`），代表是使用者採用的。
+  - `work.variant_changed` 事件帶 `ai_job_id`。
+  - base 規則、409、留快照都和一般 PATCH 相同。
+- **撤銷：** `POST …/variants/undo` 用 `ai_job_id` 或 `write_revision` 都可以，規則照 G1：只退回之後沒被改過的欄位。
 
 ### 填寫進度、發布檢查、欄位級 AI（QC-161 G6、G3、G4）
 

@@ -52,7 +52,6 @@ import { useToast } from './toasts.js';
 import type { Draft } from './work-session.js';
 import { tabsInView, type Tab, type TabsModel, type TabStatusPatch, type TabView } from './tabs.js';
 import { isV2 } from './shell.js';
-import { PublishGlance } from './PublishGlance.js';
 import { ModeBar, StatusBar } from './WorkFrameV2.js';
 import { WORK_MODES, useWorkFrame, workFrame } from './work-v2.js';
 
@@ -650,7 +649,8 @@ function TabPane({
       {v2 && <div className="v2-stage" id={`v2-stage-${id}`} />}
       {/* 適配's platform tabs go across the work (V-03); the preview draws them here. */}
       {v2 && <div className="v2-platbar" id={`v2-platbar-${id}`} />}
-      {v2 && loaded.state === 'ready' && <PublishGlance workId={id} checklist />}
+      {/* 發布檢查 (QC-161 M5, V-06): the preview draws it here for the platform it shows. */}
+      {v2 && <div className="v2-glance--checklist" id={`v2-checklist-${id}`} />}
       {loaded.state === 'ready' && loaded.work.type === 'image' ? (
         <ImagePostEditor
           client={client}
