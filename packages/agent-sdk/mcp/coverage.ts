@@ -128,7 +128,7 @@ export const MCP_EXCLUDED_AREAS: readonly { prefix: string; reason: string }[] =
   {
     prefix: '/api/v1/works/:id/ai/',
     reason:
-      'cloud AI on a work spends money and sends content to a third party (decision 2026-11-24 #2)',
+      'cloud AI on a work spends money and sends content to a third party (decision 2026-11-24 #2); this includes 用 AI 起草 (rewrite mode draft, QC-161 G9), which also writes the work: only the user starts it in the app',
   },
   {
     prefix: '/api/v1/assets/:id/ai/',

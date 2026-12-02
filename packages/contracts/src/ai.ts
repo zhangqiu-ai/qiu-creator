@@ -417,6 +417,13 @@ export type SuggestionField = z.infer<typeof SuggestionFieldSchema>;
 export const RewriteModeSchema = z.enum(['polish', 'shorten', 'expand', 'tone', 'custom']);
 export type RewriteMode = z.infer<typeof RewriteModeSchema>;
 
+/**
+ * A rewrite job's mode: the menu's modes, or `draft` (QC-161 G9: write a
+ * first draft into an empty article from its title; not a menu mode).
+ */
+export const RewriteJobModeSchema = z.enum([...RewriteModeSchema.options, 'draft']);
+export type RewriteJobMode = z.infer<typeof RewriteJobModeSchema>;
+
 export const AiTaskSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('platform_suggestions'),
@@ -445,7 +452,7 @@ export const AiTaskSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('rewrite'),
-    mode: RewriteModeSchema,
+    mode: RewriteJobModeSchema,
     tone: z.string().nullable(),
     instruction: z.string().nullable(),
     range: z.object({ start: z.number().int(), end: z.number().int() }),
