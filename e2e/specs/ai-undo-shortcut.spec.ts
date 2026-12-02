@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
+import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
 import { aiAction, editMode, toLineEnd } from '../fixtures/editor.js';
 import { shellOf } from '../fixtures/nav.js';
@@ -244,5 +245,112 @@ for (const shell of ['v1', 'v2'] as const) {
     await page.keyboard.press('Meta+Shift+z');
     await expect.poll(server).toContain(REWRITTEN);
     await expect(source).toHaveValue(new RegExp(REWRITTEN));
+  });
+}
+
+/*
+ * QC-183: an AI image put in the text is taken back by ⌘Z as a rewrite is (QC-176), the latest of the
+ * AI writes first; ⇧⌘Z puts it back. A cover is not in the text: 復原 is its way, not the keys.
+ */
+const IMAGE_MODEL = 'gpt-image-1';
+const IMAGE_ALT = '清晨的竹林';
+
+for (const shell of ['v1', 'v2'] as const) {
+  test(`AI 配圖插入正文後：⌘Z 整批撤回，⇧⌘Z 放回；寫入後打字先撤打的字；最近的 AI 寫入先撤（QC-183，${shell}）`, async ({
+    desktop,
+  }) => {
+    const { page, backend, upstream } = desktop;
+    const c = backend.client;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await c.ai.setKey('anthropic', 'fake-anthropic-key');
+    await c.ai.consent('anthropic', backend.ai.providerStatus('anthropic').notice.version);
+    const relay = await c.ai.setKey(
+      'new-api',
+      'sk-relay-fake-0123456789',
+      'https://relay.invalid/v1',
+    );
+    await c.ai.consent('new-api', relay.notice.version, relay.notice.credential_id ?? '');
+    upstream.modelsReply = { body: { data: [{ id: IMAGE_MODEL }] } };
+    const work = await c.works.create({ title: '番茄', markdown: BODY, source: 'mac-app' });
+    if (shell === 'v2') await switchToV2(page);
+    await nav(page)
+      .getByRole('button', { name: /^全部作品/ })
+      .first()
+      .click();
+    await page.locator('.card-grid .wcard').filter({ hasText: '番茄' }).first().click();
+    await expect(content(page)).toContainText('第七天出芽');
+    const server = async () => (await c.works.get(work.id)).markdown;
+    const hasImage = async () => new RegExp(`!\\[${IMAGE_ALT}\\]\\(assets/`).test(await server());
+
+    let costAsked = false;
+    /** 配圖 on the paragraph, the first image, 插入正文 with a caption. */
+    const putImageIn = async (text: string) => {
+      upstream.imageReplies.push({
+        body: {
+          created: 1,
+          data: [{ b64_json: (await pngBytes(320, 180, '#9E4428')).toString('base64') }],
+        },
+      });
+      await select(page, text);
+      await (await aiAction(page, '配圖')).click();
+      if (!costAsked) {
+        // The relay has no price for the model: the first time asks (and is told not to again).
+        const ask = page.getByRole('dialog', { name: '這次生成的費用無法預估' });
+        await expect(ask).toBeVisible();
+        await ask.getByLabel('這個模型不再提示').check();
+        await ask.getByRole('button', { name: '仍要生成' }).click();
+        costAsked = true;
+      }
+      const slot = page.locator('.imgslot-wrap');
+      await expect(slot.locator('img')).toBeVisible();
+      await page.getByRole('textbox', { name: '圖說' }).fill(IMAGE_ALT);
+      await slot.getByRole('button', { name: '插入正文' }).click();
+      await expect.poll(hasImage).toBe(true);
+      await expect(content(page).locator('img')).toBeVisible();
+    };
+
+    await putImageIn('第七天出芽');
+    const written = await server();
+    await content(page).click();
+
+    await test.step('⌘Z：圖從正文和伺服器版本一起拿掉', async () => {
+      await page.keyboard.press('Meta+z');
+      await expect.poll(server).toBe(BODY);
+      await expect(content(page).locator('img')).toHaveCount(0);
+    });
+
+    await test.step('⇧⌘Z：圖放回來', async () => {
+      await page.keyboard.press('Meta+Shift+z');
+      await expect.poll(server).toBe(written);
+      await expect(content(page).locator('img')).toBeVisible();
+    });
+
+    await test.step('寫入後在第一段尾打一個字：⌘Z 先撤那個字，圖還在；再按 ⌘Z 才撤圖', async () => {
+      await content(page).getByText('今年春天').click();
+      await toLineEnd(page);
+      await page.keyboard.type('Z');
+      await expect.poll(server).toContain('番茄。Z');
+      await page.keyboard.press('Meta+z');
+      await expect.poll(server).not.toContain('番茄。Z');
+      expect(await hasImage()).toBe(true);
+      await page.keyboard.press('Meta+z');
+      await expect.poll(server).toBe(BODY);
+      await expect(content(page).locator('img')).toHaveCount(0);
+    });
+
+    await test.step('先配圖、再潤色另一段：⌘Z 先撤最近的潤色，再按一次撤配圖', async () => {
+      await putImageIn('第七天出芽');
+      const withImage = await server();
+      upstream.script('anthropic', ok('anthropic', '今年春天，阳台上种了四棵番茄。'));
+      await select(page, '今年春天，我在六平米的阳台上种了四棵番茄。');
+      await (await aiAction(page, '潤色')).click();
+      await expect.poll(server).toContain('今年春天，阳台上种了四棵番茄。');
+      // The caret back in the text (a click would land on what the write put over it).
+      await content(page).focus();
+      await page.keyboard.press('Meta+z');
+      await expect.poll(server).toBe(withImage);
+      await page.keyboard.press('Meta+z');
+      await expect.poll(server).toBe(BODY);
+    });
   });
 }

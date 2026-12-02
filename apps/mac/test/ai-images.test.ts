@@ -213,6 +213,57 @@ describe('ImageGenSession (QC-070)', () => {
     expect(ws.snapshot.draft.markdown).toBe(MD);
   });
 
+  it('⌘Z takes an insert back only while the text is what it left; ⇧⌘Z puts it back; a cover is not on the keys (QC-183)', async () => {
+    const { s, relay, ws, session, work, run } = await start();
+    await relay.images('#cc3300', '#0033cc', '#339900');
+    const key = await session.generate(request({ count: 3 }));
+    await run();
+    expect(session.canUndoByKey()).toBe(false);
+
+    const offset = MD.indexOf('第一段。') + '第一段。'.length;
+    expect(await session.keep(key, 0, { type: 'insert', offset, alt: '紅葉' })).toBe('kept');
+    const written = ws.snapshot.draft.markdown;
+    expect(session.snapshot.undo).toMatchObject({
+      placement: 'insert',
+      written,
+      writtenRevisionId: ws.snapshot.baseRevision,
+    });
+    expect(session.canUndoByKey()).toBe(true);
+    expect(session.canRedo()).toBe(false);
+
+    // Typed in: the editor's own undo goes first; back to what the insert left, ⌘Z reaches it.
+    ws.edit({ markdown: `${written}尾巴` });
+    expect(session.canUndoByKey()).toBe(false);
+    ws.edit({ markdown: written });
+    expect(session.canUndoByKey()).toBe(true);
+
+    expect(await session.undo()).toBe('restored');
+    expect((await s.client.works.get(work.id)).markdown).toBe(MD);
+    expect(session.canUndoByKey()).toBe(false);
+    expect(session.canRedo()).toBe(true);
+
+    expect(await session.redo()).toBe('restored');
+    expect((await s.client.works.get(work.id)).markdown).toBe(written);
+    expect(
+      (await s.client.works.revisions(work.id)).items.map((r) => r.source).slice(0, 3),
+    ).toEqual(['restore', 'restore', 'ai_accepted']);
+    expect(session.snapshot.redo).toBeNull();
+    expect(session.canUndoByKey()).toBe(true);
+
+    // Anything typed or saved after the undo, and ⇧⌘Z puts nothing back.
+    expect(await session.undo()).toBe('restored');
+    ws.edit({ markdown: `${MD}又寫了一句。\n` });
+    expect(session.canRedo()).toBe(false);
+    expect(await session.redo()).toBe('blocked');
+
+    // A cover is not in the text: 復原 undoes it, the keys do not, and nothing comes back.
+    expect(await session.keep(key, 1, { type: 'cover' })).toBe('kept');
+    expect(session.snapshot.undo?.placement).toBe('cover');
+    expect(session.canUndoByKey()).toBe(false);
+    expect(await session.undo()).toBe('restored');
+    expect(session.snapshot.redo).toBeNull();
+  });
+
   it('an inline placeholder stands after its block; a new one replaces it and the panel keeps its own', async () => {
     const { relay, session, run } = await start();
     const end = MD.indexOf('第一段。') + '第一段。'.length;
