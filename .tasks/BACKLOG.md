@@ -1,5 +1,11 @@
 # Backlog
 
+## QC-178: 大作品打字每字約 60 ms
+
+**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** M3, frontend
+
+QC-161 M6 的效能量測：53,967 字加 50 張圖的作品，打字每個字約 60 ms，v1 和 v2 一樣，是編輯器（MDXEditor／Lexical）本身的成本，不是 v2 造成的退步。M7 之後再處理：用 profile 找出熱點（例如每次按鍵都重算整份 Markdown、字數或預覽），訂出目標（例如 16 ms 以內）並驗證。
+
 
 ## QC-149: 素材搜尋設定補「圖中文字辨識」開關
 

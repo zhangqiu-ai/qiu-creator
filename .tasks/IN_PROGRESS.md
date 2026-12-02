@@ -1,3 +1,11 @@
+## QC-177: v2 搜尋比 v1 慢約 100 ms
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** M3, frontend
+
+QC-161 M6 第三批的效能量測（e2e/perf/v2.perf.ts，500 件作品）發現 v2 的搜尋比 v1 慢約 100 ms，原因還沒找到。v2 不能比 v1 慢，所以 M7 切換預設之前要修好：找出根因、修正，並在 perf 報告裡附上 v1／v2 的前後數字。
+
+**Started:** 2026-12-02
+
 ## QC-176: AI 寫入正文後，按 ⌘Z 不能復原這次寫入
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
