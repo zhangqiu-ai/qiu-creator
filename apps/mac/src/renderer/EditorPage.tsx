@@ -685,22 +685,43 @@ function SessionEditor({
     };
   }, [session, active]);
 
-  // ⌘Z in the text takes the last AI write back, ⇧⌘Z puts it back (QC-176). Before the editor
-  // sees the key: its own undo knows nothing of the write, which the service made.
+  // ⌘Z in the text takes the last AI write back, ⇧⌘Z puts it back (QC-176, QC-183). Before the
+  // editor sees the key: its own undo knows nothing of the write, which the service made. The
+  // latest of the writes that can be taken back goes first: a rewrite, or an image put in the text.
   useEffect(() => {
     if (!active || ai === null) return;
-    const { rewrite } = ai;
+    const { rewrite, images } = ai;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || session.isComposing()) return;
       if (!e.metaKey || e.altKey || e.ctrlKey || e.key.toLowerCase() !== 'z') return;
       const target = e.target;
       if (!(target instanceof HTMLElement) || target.closest('input') !== null) return;
       if (docRef.current?.contains(target) !== true) return;
-      if (e.shiftKey ? !rewrite.canRedo() : !rewrite.canUndoByKey()) return;
+      const writes: { seq: number; run: () => Promise<'restored' | 'conflict' | 'blocked'> }[] = [];
+      if (e.shiftKey) {
+        const rewriteRedo = rewrite.snapshot.redo;
+        if (rewriteRedo !== null && rewrite.canRedo())
+          writes.push({ seq: rewriteRedo.done.seq, run: () => rewrite.redo() });
+        const imageRedo = images.snapshot.redo;
+        if (imageRedo !== null && images.canRedo())
+          writes.push({ seq: imageRedo.undo.seq, run: () => images.redo() });
+      } else {
+        const rewriteDone = rewrite.snapshot.done;
+        if (rewriteDone !== null && rewrite.canUndoByKey())
+          writes.push({ seq: rewriteDone.seq, run: () => rewrite.undo() });
+        const imageUndo = images.snapshot.undo;
+        if (imageUndo !== null && images.canUndoByKey())
+          writes.push({ seq: imageUndo.seq, run: () => images.undo() });
+      }
+      const latest = writes.reduce<(typeof writes)[number] | null>(
+        (best, w) => (best === null || w.seq > best.seq ? w : best),
+        null,
+      );
+      if (latest === null) return;
       e.preventDefault();
       e.stopPropagation();
       // The text is read in again: the caret goes back into it for the next key.
-      void (e.shiftKey ? rewrite.redo() : rewrite.undo()).then((result) => {
+      void latest.run().then((result) => {
         if (result === 'restored') editor.current?.focus();
       });
     };
