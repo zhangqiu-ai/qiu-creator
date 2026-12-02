@@ -950,6 +950,42 @@
   - 主要流程都能只用鍵盤完成，焦點清楚可見。
   - 常用動作有快捷鍵：新建、儲存、搜尋、切換預覽。
   - 剛打開的選單不丟按鍵（QC-154）：選項型選單（排版主題、縮放）停在目前的選項，焦點在打開的同一輪移好，不延後一幀；已經停在某一項時，不再拉回第一項。
+- **快捷鍵對照表（v2 定稿，QC-161 M6 第三批）**：組字期間一律不觸發。有對話框或選單時，⌘W 與 Esc 只關那一層；對話框打開時 ⌘[ ⌘] 不動作。「測試」欄是在 v2 驗證這個鍵的 spec。
+
+  | 範圍 | 按鍵 | 動作 | 和 v1 的差別 | 測試 |
+  | --- | --- | --- | --- | --- |
+  | 全域 | ⌘K | 搜尋作品：到全部作品，游標進搜尋框 | v1 的 ⌘K 是 Prompt 快選，搜尋是作品庫的 ⌘F | shell-v2 |
+  | 全域 | ⌘N | 新建作品選單（文章／貼圖／視頻）；在項目頁新建放進該項目 | v1 只在作品庫有效 | shell-v2、states-v2 |
+  | 全域 | ⌘, | 設定 | 同 v1 | （選單列，選單測試） |
+  | 全域 | ⌃⌘S | 側欄收起／展開 | 同 v1 | shell-v2 |
+  | 全域 | ⌘[ ⌘] | 後退、前進 | 同 v1 | window-chrome（v1） |
+  | 全域 | ⌘W、⇧⌘W | 關分頁（先存檔）；關視窗 | 同 v1 | editor-tabs（v1）、tab-restore |
+  | 全域 | ⌘1–8、⌘9、⇧⌘[ ⇧⌘] | 跳到第 N 個、最後一個分頁；上一個、下一個分頁 | 同 v1 | editor-tabs（v1） |
+  | 全域 | ⌘＋ ⌘－ ⌘0 | 視窗縮放；游標或焦點在預覽舞台時是舞台縮放 | 同 v1 | zoom-v2、editor-preview（v1） |
+  | 全域 | Esc | 關最上層的對話框、彈出層、全螢幕預覽；永遠不後退 | 同 v1 | overlay-layers（v1） |
+  | 作品 | ⌥⌘1／⌥⌘2／⌥⌘3 | 創作／適配／發布；作品還在載入時按也算數 | v2 才有 | mode-early-v2、work-v2 |
+  | 作品 | ⇧⌘P | 到發布；在發布時回創作 | v1 是打開側欄的預覽 | work-v2 |
+  | 作品 | ⌥⌘0 | 檢查器開關 | v1 是右側邊欄 | shortcuts-v2 |
+  | 作品 | ⇧⌘I | 素材檢查器，游標進搜尋 | v1 是右側邊欄的素材 | shortcuts-v2 |
+  | 作品 | ⌘S | 立即儲存 | 同 v1 | NOT_VERIFIED（v2 沒有自動測試：和 800ms 的自動儲存分不出來） |
+  | 文章 | ⌘/ | 視覺／源碼 | 同 v1，按鈕移到狀態列 | shortcuts-v2 |
+  | 文章 | ⌥⌘K | 連結（選取時） | v1 是 ⌘K | work-v2 |
+  | 文章 | ⌘J | 進入選取工具列（←→ 移動，Esc 收起並保留選取） | 同 v1 | selection-toolbar（v1） |
+  | 文章 | ⇧⌘K | Prompt 快選 | v1 是 ⌘K | editor-v2、editor-v2-features |
+  | 文章 | `/`（空行） | 插入選單 | 同 v1 | editor-v2-features |
+  | 文章 | ⌘Z、Esc | AI 寫入後：復原；完成（收起標示）。焦點在 AI 檢查器裡時有效 | 同 v1 | shortcuts-v2（⌘Z）；Esc NOT_VERIFIED |
+  | 文章 | ⌘↩、Esc | AI 寫不進去時的候選：保留；捨棄 | 同 v1 | ai-candidate-layout（v1）；v2 NOT_VERIFIED |
+  | 貼圖 | ⇧⌘U | 加入圖片（選檔） | 同 v1 | shortcuts-v2 |
+  | 適配 | ⌥⌘E | AI 智能完善（第一次先說明） | v1 是「AI 從正文提取」 | shortcuts-v2、adapt-v2 |
+  | 發布 | ⇧⌘C | 複製到公眾號 | 同 v1，在作品的整個窗格有效 | wechat-layout（v1） |
+  | 發布 | ⇧⌘D | 傳到草稿箱（先開確認單，不會直接送出） | 同 v1，在作品的整個窗格有效 | publish-v2 |
+  | 作品庫、素材庫 | ⌘F | 頁內搜尋；Esc 清空 | 同 v1 | asset-search（v1）、fixed-page-headers（v1） |
+  | 作品庫、素材庫 | ⌘A、⌘⌫ | 全選；移到回收站（可復原） | 同 v1 | audit-fixes（v1）、assets（v1） |
+  | 素材庫 | Space、⌘I、⇧⌘S | 快速查看；素材資訊；找相似 | 同 v1 | asset-viewer（v1）、semantic-search（v1） |
+  | 側欄項目 | F2、⌥↑ ⌥↓ | 改名；排序 | 同 v1 | library-projects（v1） |
+  | Prompt 列 | ⌥↑ ⌥↓ | 排序（自訂的） | 同 v1 | prompts-page（v1） |
+
+  - 已知差異：沒有接上公眾號帳號時，⇧⌘D 沒有反應；點按鈕則會出引導（v1 起就是這樣，列在 M6 已知問題）。
 - **iOS**：
   - 觸控區至少 44×44pt。
   - 支援動態字體、VoiceOver 標籤、Reduce Motion（見「動效」）、Reduce Transparency。
