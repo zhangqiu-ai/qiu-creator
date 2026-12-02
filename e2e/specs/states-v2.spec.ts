@@ -107,6 +107,13 @@ test('v2 儲存失敗：頂列與狀態列都說、內容留在畫面、沒有�
   failing = false;
   await status(page).getByRole('button', { name: '重試', exact: true }).click();
   await expect(status(page)).not.toContainText('儲存失敗');
+
+  // The reason is said where the failure is: a blank title cannot be saved, and the status bar says so.
+  const title = pane(page).getByRole('textbox', { name: '標題' });
+  await title.fill('');
+  await expect(status(page).getByRole('alert')).toContainText('標題不可空白');
+  await title.fill('阳台番茄');
+  await expect(status(page)).not.toContainText('儲存失敗');
 });
 
 test('v2 適配的 AI 智能完善失敗：欄位都沒動，就地重試（QC-161 M6：V-10 ④）', async ({

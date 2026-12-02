@@ -587,8 +587,9 @@ function VideoEditor({
       status: state.draft.status,
       readOnly: lockedReadOnly,
       savedAt,
+      ...(state.status === 'error' ? { saveError: saveErrorText(state.error) } : {}),
     });
-  }, [work.id, rev, state.status, state.draft.status, lockedReadOnly, savedAt]);
+  }, [work.id, rev, state.status, state.draft.status, lockedReadOnly, savedAt, state.error]);
   useEffect(() => {
     if (!isV2()) return;
     workFrame().setCommands(work.id, {

@@ -397,7 +397,12 @@ export function StatusBar({ workId }: { workId: string }) {
               {...(commands.openConflict === undefined ? {} : { onCompare: commands.openConflict })}
             />
             {report.save === 'error' && (
-              <span className="v2-status__fail">{t('workV2.saveFailedKept')}</span>
+              // Why, read out too (QC-161 M6): with no banner over the text, this is where it is said.
+              <span className="v2-status__fail" role="alert">
+                {report.saveError === undefined
+                  ? t('workV2.saveFailedKept')
+                  : t('workV2.saveFailedWhy', { why: report.saveError })}
+              </span>
             )}
             {report.unkept === true && <span className="v2-status__warn">{t('ai.unkept')}</span>}
           </>

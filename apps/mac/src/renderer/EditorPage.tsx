@@ -1,3 +1,4 @@
+import { translate } from '@qiu-creator/i18n';
 import { sessionHandle, type EditorTabHandle } from './tab-handle.js';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type {
@@ -175,6 +176,12 @@ function readOnlyHint(reason: ReadOnlyReason, session: WorkSession): string {
 }
 
 /** Why the last save failed, in the user's words (never the service's own message). */
+/** The title a new work is made with, in any of the languages it may have been made in. */
+const UNTITLED = new Set(
+  (['zh-Hant', 'zh-Hans', 'en'] as const).map((l) => translate(l, 'library.untitledWork')),
+);
+const isUntitled = (title: string): boolean => UNTITLED.has(title.trim());
+
 function saveErrorText(error: SaveError | null): string {
   if (error === null) return t('editor.saveFailed');
   if (error.kind === 'title_blank') return t('editor.titleRequired');
@@ -869,6 +876,7 @@ function SessionEditor({
       selected: selectedWords,
       savedAt,
       unkept,
+      ...(state.status === 'error' ? { saveError: saveErrorText(state.error) } : {}),
     });
   }, [
     work.id,
@@ -881,6 +889,7 @@ function SessionEditor({
     selectedWords,
     savedAt,
     unkept,
+    state.error,
   ]);
   // The status bar's 視覺／源碼, 重試 and 比較 act on this editor (not state: nothing re-renders).
   useEffect(() => {
@@ -1387,8 +1396,7 @@ function SessionEditor({
             {v2 &&
               !textOff &&
               // A new work is made with the 未命名 title: that is no title yet.
-              (state.draft.title.trim() === '' ||
-                state.draft.title === t('library.untitledWork')) &&
+              (state.draft.title.trim() === '' || isUntitled(state.draft.title)) &&
               state.draft.markdown.trim() === '' && (
                 <div className="v2-start" role="group" aria-label={t('workV2.startTitle')}>
                   <Icon name="doc" size={22} />

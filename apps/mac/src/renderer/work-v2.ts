@@ -35,6 +35,8 @@ export interface EditorReport {
   savedAt?: string;
   /** An AI rewrite could not be written and waits as a candidate (v1's 「未保留」 chip). */
   unkept?: boolean;
+  /** QC-161 M6: why the last save failed (標題不可空白, the service is down…), while it has. */
+  saveError?: string;
 }
 
 /** What the status bar can ask of a work's editor (QC-161 M3); not state, never emitted. */
@@ -54,6 +56,7 @@ const REPORT_KEYS: readonly (keyof EditorReport)[] = [
   'selected',
   'savedAt',
   'unkept',
+  'saveError',
 ];
 
 export interface PlatformReport {
