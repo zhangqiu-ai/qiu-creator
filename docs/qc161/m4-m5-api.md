@@ -17,6 +17,7 @@ qc-backend，2026-12-01。所有路由都在 `/api/v1` 下，契約在 `@qiu-cre
 | 用途 | 路由 | 備註 |
 | --- | --- | --- |
 | 改欄位，或改回跟隨原稿 | `PATCH …/variants/:platform` | 欄位設為 null 就改回跟隨原稿，標題、標籤、封面都支援（原型待決第 6 題「改回跟隨」不需要新 API）。主權杖寫入標 `user`，Agent 權杖寫入標 `agent` |
+| 採用影片理解的標題建議（M5，QC-161 G8） | `PATCH …/variants/:platform`，帶 `ai_job_id` | `{base_revision, title: 建議, ai_job_id: 影片理解任務 id}`。欄位標 `ai`，版本 `source: 'ai'`，和其他 AI 寫入一樣可以用 undo 撤銷（用 `ai_job_id` 或 `write_revision`）。任務必須是本作品、或本作品影片的成功 `video_understanding`，結果按影片快取，所以別的作品分析同一支影片產生的任務也可以。找不到任務回 404，其他任務回 400 `ai_job_not_acceptable`，Agent 權杖回 403 `forbidden`。base 過期照常回 409 |
 | 歷史「恢復到這一版」 | `POST …/variants/:platform/revert` | 照指定版本覆蓋，**不保護之後的修改**。撤銷同步或 AI 寫入請用 undo |
 
 ## 3. AI 寫入與撤銷

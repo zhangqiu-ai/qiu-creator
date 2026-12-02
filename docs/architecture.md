@@ -291,7 +291,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | GET | `/api/v1/works/:id/variants` | 四個平台的解析結果（`VariantView`，依小紅書、公眾號、抖音、視頻號排序），沒有覆寫的平台也列出（QC-084） |
 | POST | `/api/v1/works/:id/variants` | **已棄用（QC-084）**：為沒有資料列的平台建立「全部跟隨」的列；已有的列在 `skipped` |
 | GET | `/api/v1/works/:id/variants/:platform` | 單一平台解析結果：各欄位與 `*_source`、推導出的正文、`warnings`、`revision`（還沒有覆寫時為 0），回 `ETag: "<revision>"` |
-| PATCH | `/api/v1/works/:id/variants/:platform` | 設定或清除覆寫值：`title`、`summary`（公眾號摘要、抖音／視頻號描述；小紅書回 400，QC-138）、`cover`（可帶裁切框 `crop`，公眾號另有 `crop_square`）、`images`、`tags`，以及只限公眾號的 `layout_theme`（QC-136；其他平台回 400），null 代表改回跟隨；`body` 只接受 null（清除舊資料的正文覆寫），字串回 400 `body_not_editable`；需要 `base_revision` 或 `If-Match`（第一次為 0），過期回 409 |
+| PATCH | `/api/v1/works/:id/variants/:platform` | 設定或清除覆寫值：`title`、`summary`（公眾號摘要、抖音／視頻號描述；小紅書回 400，QC-138）、`cover`（可帶裁切框 `crop`，公眾號另有 `crop_square`）、`images`、`tags`，以及只限公眾號的 `layout_theme`（QC-136；其他平台回 400），null 代表改回跟隨；`body` 只接受 null（清除舊資料的正文覆寫），字串回 400 `body_not_editable`；需要 `base_revision` 或 `If-Match`（第一次為 0），過期回 409；可帶 `ai_job_id`（本作品或其影片的成功 `video_understanding` 任務，只限主權杖）：欄位標 `ai`、版本 `source: ai`，可用 undo 撤銷（QC-161 G8） |
 | POST | `/api/v1/works/:id/variants/:platform/draft` | **已棄用（QC-084）**：全部改回跟隨原稿；沒有資料列時建立（201），有時需要 base |
 | DELETE | `/api/v1/works/:id/variants/:platform` | 清除該平台全部覆寫（留墓碑、保留歷史，版本號不回頭）；需要 `If-Match` |
 | GET | `/api/v1/works/:id/variants/:platform/revisions[/:revision]` | 覆寫值的歷史；QC-084 之前的版本在 `legacy` 帶完整內容 |
@@ -996,6 +996,21 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
   - 新增 `variants_undo`（write）。
   - `variant_update` 說明 Agent 寫的欄位會標 `agent`。
   - `variant_revert` 說明它會覆蓋，要撤銷同步或 AI 填入請用 `variants_undo`。
+
+### AI 值採用到平台欄位（QC-161 G8）
+
+- **用途：** 把影片理解（Gemini）的標題建議採用到某個平台的標題。這個值要標成「AI 填入」，也要能撤銷。
+- **請求：** `PATCH …/variants/:platform` 帶 `ai_job_id`。
+- **驗證：**
+  - 只接受成功的 `video_understanding` 任務，而且必須屬於這個作品。影片理解的結果按影片快取，所以以下兩種都算：任務的 `work_id` 就是這個作品；或任務分析的 `task.asset_id` 就是作品目前的影片（`media.video.asset_id`）。
+  - 找不到任務回 404。其他任務、失敗或還沒完成的任務回 400 `ai_job_not_acceptable`。這裡不沿用 AI 路由的 409，因為 PATCH 的 409 專門表示版本衝突。
+  - Agent 權杖帶這個參數回 403 `forbidden`：Agent 的寫入必須維持標 `agent`，使用者才分得出 Agent 改的和自己採用的 AI 值。MCP 的 `variant_update` 不提供這個參數，原因寫在工具說明裡。
+- **寫入：**
+  - 改到的發布欄位標 `ai`。
+  - 版本存 `ai_job_id`，所以 `source` 是 `ai`；`actor` 照樣記主權杖（`keepActor`），代表是使用者採用的。
+  - `work.variant_changed` 事件帶 `ai_job_id`。
+  - base 規則、409、留快照都和一般 PATCH 相同。
+- **撤銷：** `POST …/variants/undo` 用 `ai_job_id` 或 `write_revision` 都可以，規則照 G1：只退回之後沒被改過的欄位。
 
 ### 填寫進度、發布檢查、欄位級 AI（QC-161 G6、G3、G4）
 
