@@ -1,16 +1,16 @@
 import type { WorkType } from '@qiu-creator/contracts';
-import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu';
+import { Menu, MenuContent, MenuTrigger } from '@ui-sdk/react/menu';
 import { Resizable, ResizableHandle, ResizablePanel } from '@ui-sdk/react/resizable';
 import { duration } from '@qiu-creator/design-tokens';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { WORK_TYPE } from './format.js';
 import { Icon } from './Icon.js';
 import { t } from './i18n.js';
-import { NEW_TYPES } from './LibraryPage.js';
+import { NEW_TYPES, NewTypeItems, pickByNumber } from './LibraryPage.js';
 import { ServiceStatus, storage, type NavPage, type SidebarState } from './Sidebar.js';
 import type { ServiceSummary } from './sidebar-prefs.js';
 import { percentOf, pxOf, saveV2Prefs, V2_SIDEBAR_RAIL } from './shell-v2-prefs.js';
 import { Tip, TipLayer } from './Tip.js';
+import { ownName, useFirstItemFocus } from './ui-sdk-fixes.js';
 import { useContainerWidth } from './ui/AdaptiveToolbar.js';
 import { SaveState, type SaveStateKind } from './ui/Status.js';
 
@@ -24,22 +24,6 @@ import { SaveState, type SaveStateKind } from './ui/Status.js';
  */
 
 const RAIL_SIZE: `${number}px` = `${V2_SIDEBAR_RAIL}px`;
-
-/** 文章／貼圖／視頻, as 作品庫's 新建 offers them. */
-function NewWorkItems() {
-  return NEW_TYPES.map((item) => (
-    <MenuItem
-      key={item.type}
-      value={item.type}
-      label={WORK_TYPE[item.type].label}
-      disabled={!item.enabled}
-      className="pop__item"
-    >
-      <Icon name={WORK_TYPE[item.type].icon} size={16} />
-      {WORK_TYPE[item.type].label}
-    </MenuItem>
-  ));
-}
 
 const isWorkType = (value: string): value is WorkType =>
   NEW_TYPES.some((item) => item.type === value);
@@ -79,22 +63,45 @@ export function NewWorkMenu({
         </MenuTrigger>
       </Tip>
     );
+  // The top bar's 「＋」 holds its own open state; the sidebar's comes from App (⌘N).
+  const [ownOpen, setOwnOpen] = useState(false);
+  const isOpen = open ?? ownOpen;
+  const setOpen = (next: boolean) => {
+    if (open === undefined) setOwnOpen(next);
+    onOpenChange?.(next);
+  };
+  // Like 作品庫's 新建 (QC-185): opens on 文章, each type says what it is for, 1–3 pick one.
+  const content = useFirstItemFocus(isOpen);
+  const named = ownName(label);
+  const pick = (index: number) => {
+    const item = NEW_TYPES[index];
+    if (item?.enabled !== true) return;
+    setOpen(false);
+    onCreate(item.type);
+  };
   return (
     <Menu
-      {...(open === undefined ? {} : { open })}
-      {...(onOpenChange === undefined ? {} : { onOpenChange })}
+      open={isOpen}
+      onOpenChange={setOpen}
       onAction={(value) => {
         if (isWorkType(value)) onCreate(value);
       }}
     >
       {trigger}
       <MenuContent
-        className="pop v2-menu"
+        ref={(el) => {
+          content.current = el;
+          named(el);
+        }}
+        className="pop v2-menu new-menu__pop"
         side={kind === 'rail' ? 'right' : 'bottom'}
         align="start"
         sideOffset={4}
+        onKeyDown={(e) => {
+          pickByNumber(e, pick);
+        }}
       >
-        <NewWorkItems />
+        <NewTypeItems />
       </MenuContent>
     </Menu>
   );

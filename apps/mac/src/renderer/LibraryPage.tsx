@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
@@ -2499,43 +2500,65 @@ function NewMenu({
               align="end"
               sideOffset={4}
               onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing || !/^[1-3]$/.test(e.key)) return;
-                e.preventDefault();
-                pick(Number(e.key) - 1);
+                pickByNumber(e, pick);
               }}
             >
-              {NEW_TYPES.map((item, i) => (
-                <MenuItem
-                  key={item.type}
-                  value={item.type}
-                  label={WORK_TYPE[item.type].label}
-                  disabled={!item.enabled}
-                  // Enabled items said so before QC-124; UI SDK only marks disabled ones.
-                  {...(item.enabled ? { 'aria-disabled': false } : {})}
-                  className="pop__item new-menu__item"
-                  onSelect={(e) => {
-                    e.preventDefault();
-                    pick(i);
-                  }}
-                >
-                  <Icon name={WORK_TYPE[item.type].icon} size={16} />
-                  <span className="new-menu__text">
-                    <span>{WORK_TYPE[item.type].label}</span>
-                    <span className="new-menu__hint">{t(TYPE_HINT_KEY[item.type])}</span>
-                  </span>
-                  <kbd>{i + 1}</kbd>
-                </MenuItem>
-              ))}
-              <MenuSeparator className="pop__sep" />
-              <div className="pop__keys">
-                <span>{t('library.newKeysMove')}</span>
-                <span>{t('library.newKeysPick')}</span>
-              </div>
+              <NewTypeItems
+                onPick={(type) => {
+                  pick(NEW_TYPES.findIndex((n) => n.type === type));
+                }}
+              />
             </MenuContent>
           </ExitFade>
         )}
       </Menu>
     </div>
+  );
+}
+
+/** 1–3 in a 新建 menu: create that type (v1 作品庫 and v2 新建作品, QC-185). */
+export function pickByNumber(e: ReactKeyboardEvent, pick: (index: number) => void): void {
+  if (e.nativeEvent.isComposing || !/^[1-3]$/.test(e.key)) return;
+  e.preventDefault();
+  pick(Number(e.key) - 1);
+}
+
+/** 文章／貼圖／視頻 with what each is for and its number, then the keys (v1 and v2, QC-185). */
+export function NewTypeItems({ onPick }: { onPick?: (type: WorkType) => void }) {
+  return (
+    <>
+      {NEW_TYPES.map((item, i) => (
+        <MenuItem
+          key={item.type}
+          value={item.type}
+          label={WORK_TYPE[item.type].label}
+          disabled={!item.enabled}
+          // Enabled items said so before QC-124; UI SDK only marks disabled ones.
+          {...(item.enabled ? { 'aria-disabled': false } : {})}
+          className="pop__item new-menu__item"
+          {...(onPick === undefined
+            ? {}
+            : {
+                onSelect: (e: Event) => {
+                  e.preventDefault();
+                  onPick(item.type);
+                },
+              })}
+        >
+          <Icon name={WORK_TYPE[item.type].icon} size={16} />
+          <span className="new-menu__text">
+            <span>{WORK_TYPE[item.type].label}</span>
+            <span className="new-menu__hint">{t(TYPE_HINT_KEY[item.type])}</span>
+          </span>
+          <kbd>{i + 1}</kbd>
+        </MenuItem>
+      ))}
+      <MenuSeparator className="pop__sep" />
+      <div className="pop__keys">
+        <span>{t('library.newKeysMove')}</span>
+        <span>{t('library.newKeysPick')}</span>
+      </div>
+    </>
   );
 }
 
