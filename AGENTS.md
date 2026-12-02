@@ -68,8 +68,9 @@
 ## 驗證與交付
 
 - 交付前在 worktree 根目錄跑 `pnpm gate`（QC-126），附上它最後的摘要：
-  - 摘要包含：typecheck、lint、單元測試（每個套件都跑完，合計 passed／failed／total）、e2e 一般與 `QC_E2E_MOTION=on` 兩種模式（同時跑，各報 passed／failed／skipped／total），以及每一步的秒數和負載。
+  - 摘要包含：typecheck、lint、format:check（prettier）、單元測試（每個套件都跑完，合計 passed／failed／total）、e2e 一般與 `QC_E2E_MOTION=on` 兩種模式（同時跑，各報 passed／failed／skipped／total），以及每一步的秒數和負載。
   - 兩種模式的 total 必須相同，且都要 0 failed。v1、v2 版面矩陣都包在全套裡，不再另跑 `QC_SHELL=v2`，也不再另跑開發模式建置（React commit 計數器在正式建置上就能抓到渲染迴圈）。
+  - 格式不符也會讓 gate 變紅，提交前可跑 `pnpm format`。gate 的 e2e 建置會開 UI SDK 的開發檢查，console 出現 `[ui-sdk]` 開頭的警告，該 spec 就失敗；不准用白名單蓋掉。
   - 閘門自己會取 `qc-fullsuite.lock` 和 `qc-e2e.lock`，負載 ≥ 15 時會等；不要另外手動持鎖重跑同樣的東西。只想重跑 e2e 用 `pnpm test:e2e`（可加 `--mode normal|motion`、`-- <spec>`）。
   - 只跑受影響的套件或部分 spec 時，要寫清範圍，不能當成閘門結果。
 - `pnpm lint` 是根目錄 `eslint .`，涵蓋 `e2e/`。`pnpm -r lint` 不含 `e2e/`，不能代替（QC-066）。不准放寬斷言、加長逾時或加重試來讓測試變綠。開始時負載 ≥ 15 的結果不算數，記下負載，等負載降低後重跑。
