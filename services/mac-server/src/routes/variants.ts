@@ -20,6 +20,7 @@ import {
   PublishChecklistSchema,
 } from '@qiu-creator/contracts';
 import { currentPrincipal } from '../auth/actor-context.js';
+import { ServiceError } from '../errors.js';
 import { resolveBaseRevision } from '@qiu-creator/domain';
 import { z } from 'zod';
 import type { App } from '../http/app-type.js';
@@ -44,9 +45,17 @@ export function registerVariantRoutes(
   app: App,
   variants: VariantService,
   textScripts: TextScriptService,
-  /** 公眾號 accounts that can take a draft (deployed relays), for 發布檢查 (QC-161 G3). */
-  draftAccounts: () => readonly { name: string }[] = () => [],
+  options: {
+    /** 公眾號 accounts that can take a draft (deployed relays), for 發布檢查 (QC-161 G3). */
+    draftAccounts?: () => readonly { name: string }[];
+    /**
+     * QC-161 G8: throws unless `jobId` is a succeeded video_understanding job
+     * of `workId` (404 unknown, 400 `ai_job_not_acceptable` otherwise).
+     */
+    checkAiJob?: (workId: string, jobId: string) => void;
+  } = {},
 ): void {
+  const draftAccounts = options.draftAccounts ?? (() => []);
   /** Effective base from body and If-Match, compared as strings against the current revision. */
   const base = (
     workId: string,
@@ -109,7 +118,7 @@ export function registerVariantRoutes(
     {
       schema: {
         description:
-          'Change overrides of one platform: `title`, `cover`, `images` (shown ids in order), `tags`, each a value or null to follow the work again. Requires `base_revision` or `If-Match: "<revision>"` (0 before the first override); a stale base returns 409 with `details.current_revision` and nothing is written. `body` only takes null (drops a legacy body override); a string returns 400 `body_not_editable`. A patch that changes nothing keeps the revision. Other platforms are never touched.',
+          'Change overrides of one platform: `title`, `cover`, `images` (shown ids in order), `tags`, each a value or null to follow the work again. Requires `base_revision` or `If-Match: "<revision>"` (0 before the first override); a stale base returns 409 with `details.current_revision` and nothing is written. `body` only takes null (drops a legacy body override); a string returns 400 `body_not_editable`. A patch that changes nothing keeps the revision. Other platforms are never touched. Fields set are marked `user` (an agent token: `agent`). QC-161 G8: `ai_job_id` (owner only; agents 403) names the succeeded `video_understanding` job of this work the value came from (another job: 400 `ai_job_not_acceptable`, unknown: 404): fields are then marked `ai`, the revision is `source: ai` with that id, and `POST …/variants/undo` with it reverts them.',
         params: VariantParamsSchema,
         body: PatchVariantOverridesRequestSchema,
         response: { 200: VariantViewSchema, ...writeErrors },
@@ -117,7 +126,17 @@ export function registerVariantRoutes(
     },
     async (req, reply) => {
       const { id, platform } = req.params;
-      const { base_revision: bodyBase, ...change } = req.body;
+      const { base_revision: bodyBase, ai_job_id: aiJobId, ...change } = req.body;
+      if (aiJobId !== undefined) {
+        // QC-161 G8: only the owner applies an AI value; an agent's writes stay marked as its own.
+        if (req.principal?.kind === 'agent') {
+          throw new ServiceError(403, 'forbidden', 'agents cannot mark a write as AI (ai_job_id)');
+        }
+        if (options.checkAiJob === undefined) {
+          throw new ServiceError(400, 'ai_job_not_acceptable', 'AI values cannot be applied here');
+        }
+        options.checkAiJob(id, aiJobId);
+      }
       // QC-103: an agent's platform title and tags go in the work's script;
       // QC-111: only a new title and new tags, compared with what the
       // platform shows now.
@@ -141,6 +160,7 @@ export function registerVariantRoutes(
         platform,
         base(id, platform, bodyBase, req.headers['if-match']),
         summary === null ? value : { ...value, summary: summary.value.description },
+        aiJobId === undefined ? {} : { aiJobId },
       );
       reply.header('etag', etag(v.revision));
       const fields = [...(conversion?.fields ?? []), ...(summary?.conversion?.fields ?? [])];

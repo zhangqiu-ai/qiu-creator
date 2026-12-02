@@ -906,9 +906,26 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
   registerProposalRoutes(app, proposals, idempotency, textScripts, works);
   registerMountRoutes(app, mounts);
   registerMediaRoutes(app, media, assets, signer, tokens, workLinks, works);
-  registerVariantRoutes(app, variants, textScripts, () =>
-    publishAccounts.list().items.filter((a) => a.relay !== null),
-  );
+  registerVariantRoutes(app, variants, textScripts, {
+    draftAccounts: () => publishAccounts.list().items.filter((a) => a.relay !== null),
+    checkAiJob: (workId, jobId) => {
+      const job = ai.get(jobId);
+      // Results are cached per video, so a job may have been made for another
+      // work (or none): it counts when it analysed this work's video.
+      const forWork =
+        job.work_id === workId ||
+        (job.task?.type === 'video_understanding' &&
+          works.get(workId).media?.video?.asset_id === job.task.asset_id);
+      if (!forWork || job.task?.type !== 'video_understanding' || job.status !== 'succeeded') {
+        throw new ServiceError(
+          400,
+          'ai_job_not_acceptable',
+          'only a succeeded video understanding job of this work (or its video) can be applied',
+          { status: job.status, task: job.task?.type ?? null },
+        );
+      }
+    },
+  });
   registerPublishingRoutes(app, publishAccounts, publications);
   registerAiRoutes(app, ai, idempotency, (job, principalId) =>
     images.decorate(job, (pathname) => {
