@@ -10,7 +10,16 @@ import { test } from '../fixtures/desktop.js';
  * never move. QC071_SHOTS=<dir> saves the screenshots.
  */
 
+/*
+ * QC-161: in shell v2 (QC_SHELL=v2) saving is said in the status bar (and the top
+ * bar): a conflict there stays and offers 對照 (QC-161 M3, C3).
+ */
+const V2 = process.env['QC_SHELL'] === 'v2';
+
 const pane = (page: Page) => page.locator('.tab-pane:not([hidden])');
+/** v2: the status bar's saving state. */
+const statusSave = (page: Page) =>
+  pane(page).getByRole('contentinfo', { name: '狀態列' }).locator('.ui-save');
 const chip = (page: Page) => pane(page).locator('.save-status .save-chip');
 const words = (page: Page) => pane(page).locator('.editor__words');
 
@@ -54,7 +63,7 @@ test('衝突時持續顯示，點擊可開啟處理', async ({ desktop }) => {
   });
   await page.reload();
   await page.locator('.card-grid .wcard', { hasText: '衝突作品' }).click();
-  await expect(words(page)).toBeVisible();
+  await expect(V2 ? statusSave(page) : words(page)).toBeVisible();
   // Another writer changes the work while unsaved edits are waiting, so the autosave gets a 409.
   await pane(page).locator('[contenteditable="true"]').first().click();
   await page.keyboard.type('我的修改');
@@ -64,6 +73,16 @@ test('衝突時持續顯示，點擊可開啟處理', async ({ desktop }) => {
   });
   // Unsaved edits plus a newer revision: autosave pauses; 比對並合併 starts the conflict flow.
   await pane(page).getByRole('button', { name: '比對並合併' }).click();
+  if (V2) {
+    await expect(statusSave(page)).toHaveAttribute('data-state', 'conflict');
+    await expect(statusSave(page)).toContainText('衝突');
+    await shot(page, '04-conflict');
+    // It does not go away by itself, and 對照 beside it is a button the user can press.
+    await page.waitForTimeout(2_500);
+    await expect(statusSave(page)).toHaveAttribute('data-state', 'conflict');
+    await expect(statusSave(page).getByRole('button', { name: '對照' })).toBeVisible();
+    return;
+  }
   await expect(chip(page)).toHaveText('衝突');
   await expect(chip(page)).toHaveClass(/save-chip--alert/);
   await shot(page, '04-conflict');

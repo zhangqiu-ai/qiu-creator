@@ -119,6 +119,18 @@ test('貼圖：新建選類型、加圖、上限提示、鍵盤排序、移除�
           'false',
         );
       await expect(menu.getByRole('menuitem', { name: /文章/ })).toBeFocused();
+      // Each type says what it is, with its key; the keys are listed at the foot (QC-185 in v2).
+      for (const [i, hint] of [
+        'Markdown 長文，可插入圖片',
+        '一組圖片加標題與短描述',
+        '圍繞一支視頻組稿：封面、文案、AI 理解',
+      ].entries()) {
+        const item = menu.getByRole('menuitem').nth(i);
+        await expect(item.getByText(hint)).toBeVisible();
+        await expect(item.getByText(String(i + 1), { exact: true })).toBeVisible();
+      }
+      await expect(menu.getByText('↑↓ 選擇 · ↩ 建立')).toBeVisible();
+      await expect(menu.getByText('1–3 直接選 · esc 關閉')).toBeVisible();
       await shot(page, 'zh-Hant-1-new-menu');
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('Enter');
