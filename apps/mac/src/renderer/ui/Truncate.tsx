@@ -1,7 +1,7 @@
 import { tooltip } from '@qiu-creator/design-tokens';
 import { Button } from '@ui-sdk/react/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/react/tooltip';
-import { useRef, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 
 /*
  * Text cut off with an ellipsis always offers the whole of it (DESIGN.md
@@ -23,6 +23,9 @@ export function FullTextTip({
   parts: readonly { ref: RefObject<HTMLElement | null>; text: string }[];
   trigger: ReactElement;
 }) {
+  // Measured when the tip opens, never while rendering: the content renders while closed
+  // too, and a layout read per card on every render slowed long lists down (QC-177).
+  const [shown, setShown] = useState('');
   const full = () =>
     parts
       .filter((p) => cutOff(p.ref.current))
@@ -34,12 +37,15 @@ export function FullTextTip({
       delay={tooltip.delayMs}
       closeDelay={tooltip.closeDelayMs}
       onOpenChange={(open, details) => {
-        if (open && full() === '') details.cancel();
+        if (!open) return;
+        const text = full();
+        if (text === '') details.cancel();
+        else setShown(text);
       }}
     >
       <TooltipTrigger render={trigger} />
       <TooltipContent className="tip ui-tip-full" side="bottom" align="start" sideOffset={6}>
-        {() => full()}
+        {shown}
       </TooltipContent>
     </Tooltip>
   );
@@ -58,6 +64,7 @@ export function CutTip({
 }) {
   // Every row and tile it wraps is a button.
   const trigger = useRef<HTMLButtonElement>(null);
+  const [shown, setShown] = useState('');
   const full = () =>
     parts
       .filter((p) => cutOff(trigger.current?.querySelector<HTMLElement>(p.selector) ?? null))
@@ -69,12 +76,15 @@ export function CutTip({
       delay={tooltip.delayMs}
       closeDelay={tooltip.closeDelayMs}
       onOpenChange={(open, details) => {
-        if (open && full() === '') details.cancel();
+        if (!open) return;
+        const text = full();
+        if (text === '') details.cancel();
+        else setShown(text);
       }}
     >
       <TooltipTrigger ref={trigger} render={children} />
       <TooltipContent className="tip ui-tip-full" side="bottom" align="start" sideOffset={6}>
-        {() => full()}
+        {shown}
       </TooltipContent>
     </Tooltip>
   );

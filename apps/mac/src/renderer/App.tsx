@@ -712,15 +712,22 @@ export function App() {
   };
   /** ⌘K: 全部作品 with its search field focused, wherever the window is. */
   const searchWorks = () => {
+    const focusField = () => {
+      const field = document.querySelector<HTMLInputElement>(
+        '.shell__main > .page .page__tools .search input',
+      );
+      field?.focus();
+      field?.select();
+    };
+    // Already there: only the caret moves, at once. Going through openScope re-rendered
+    // the library and waited two frames first (QC-177).
+    if (route.page === 'library' && scope.kind === 'all') {
+      focusField();
+      return;
+    }
     openScope({ kind: 'all' });
     requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        const field = document.querySelector<HTMLInputElement>(
-          '.shell__main > .page .page__tools .search input',
-        );
-        field?.focus();
-        field?.select();
-      });
+      requestAnimationFrame(focusField);
     });
   };
   const searchRef = useRef(searchWorks);
