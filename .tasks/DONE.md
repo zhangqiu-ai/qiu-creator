@@ -1,3 +1,11 @@
+## QC-186: v2 貼圖／視頻的平台字數膠囊點了沒反應
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：ImagePostEditor、VideoWorkEditor 的 openPreview 在 v2 改成先 askPlatform 再 setMode(adapt)（和 PublishGlance 相同），v1 不變。新增 count-chip-platform.spec，貼圖、視頻在兩種外殼各跑一次，修正前 v2 會失敗。另外修好 overlay-contrast-v2 toast 那一則的競態（第二個作品用專屬內文），連跑 20/20。gate：單元 1842/0；e2e 一般 233/0、v2 111/0、動效 234/0。
+
+**Completed:** 2026-12-02
+
 ## QC-180: v2 側欄與頂列合為一體、全域搜尋、拿掉工作區標頭（使用者試用回饋）
 
 **Priority:** P0 | **Assignee:** qc-frontend | **Tags:** M3, frontend

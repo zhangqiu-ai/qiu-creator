@@ -190,6 +190,13 @@ function PostEditor({
     undefined,
   );
   const openPreview = (platform: Platform) => {
+    if (isV2()) {
+      // v2 has no 預覽 tab (QC-186): the platform is 適配's, as 發布快覽 asks for it (QC-161).
+      const frame = workFrame();
+      frame.askPlatform(work.id, platform);
+      frame.setMode(work.id, 'adapt');
+      return;
+    }
     setPreviewAsk((r) => ({ platform, n: (r?.n ?? 0) + 1 }));
     side.show('preview');
   };
