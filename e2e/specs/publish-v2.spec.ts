@@ -207,16 +207,14 @@ test('v2 發布的交付：傳到草稿箱在模式列（狀態和 v1 同一個�
     // With an account, v1's line says where drafts go and what was sent (the empty band is test 1's).
     await expect(pane(page).locator('.v2-deliver__status')).toContainText('草稿箱：還沒傳過');
     // The mode bar's primary, as dark as 查看發布預覽 in 適配 (M6).
-    const primary = await deliver
-      .getByRole('button', { name: '傳到草稿箱' })
-      .evaluate(
-        (n) =>
-          (
-            globalThis as unknown as {
-              getComputedStyle: (e: unknown) => { backgroundColor: string };
-            }
-          ).getComputedStyle(n).backgroundColor,
-      );
+    const primary = await deliver.getByRole('button', { name: '傳到草稿箱' }).evaluate(
+      (n) =>
+        (
+          globalThis as unknown as {
+            getComputedStyle: (e: unknown) => { backgroundColor: string };
+          }
+        ).getComputedStyle(n).backgroundColor,
+    );
     expect(primary).not.toBe('rgba(0, 0, 0, 0)');
     expect(primary).not.toBe('rgb(255, 255, 255)');
     await deliver.getByRole('button', { name: '傳到草稿箱' }).click();
