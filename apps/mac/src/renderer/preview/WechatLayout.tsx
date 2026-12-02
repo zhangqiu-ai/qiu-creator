@@ -9,7 +9,6 @@ import {
 import {
   Menu,
   MenuContent,
-  MenuGroup,
   MenuGroupLabel,
   MenuRadioGroup,
   MenuRadioItem,
@@ -75,6 +74,15 @@ function Swatch({ theme }: { theme: WechatThemeId }) {
 
 function ThemeMenu({ article }: { article: WechatArticle }) {
   const [open, setOpen] = useState(false);
+  // One theme across the groups: each group is a radio group of its own (its label names it).
+  const radio = {
+    value: article.theme,
+    onValueChange: (value: string) => {
+      const next = WECHAT_THEME_ORDER.find((id) => id === value);
+      if (next !== undefined) article.setTheme(next);
+      setOpen(false);
+    },
+  };
   const name = t(NAME[article.theme]);
   return (
     <Menu open={open} modal={false} onOpenChange={setOpen}>
@@ -93,38 +101,29 @@ function ThemeMenu({ article }: { article: WechatArticle }) {
           align="start"
           sideOffset={6}
         >
-          <MenuRadioGroup
-            value={article.theme}
-            onValueChange={(value) => {
-              const next = WECHAT_THEME_ORDER.find((id) => id === value);
-              if (next !== undefined) article.setTheme(next);
-              setOpen(false);
-            }}
-          >
-            {GROUPS.map(({ group, label }) => (
-              <MenuGroup key={group} className="wx-tmenu__group">
-                <MenuGroupLabel className="wx-tmenu__label">{t(label)}</MenuGroupLabel>
-                {WECHAT_THEME_ORDER.filter((id) => WECHAT_THEMES[id].group === group).map((id) => (
-                  <MenuRadioItem key={id} value={id} label={t(NAME[id])} className="wx-tmenu__item">
-                    <Swatch theme={id} />
-                    <span className="wx-tmenu__text">
-                      <span className="wx-tmenu__name">
-                        {t(NAME[id])}
-                        {id === 'sujian' && (
-                          <span className="wx-tmenu__default">{t('wechatLayout.default')}</span>
-                        )}
-                      </span>
-                      <span className="wx-tmenu__desc">{t(DESC[id])}</span>
-                      <span className="wx-tmenu__desc">{t(FOR[id])}</span>
+          {GROUPS.map(({ group, label }) => (
+            <MenuRadioGroup key={group} className="wx-tmenu__group" {...radio}>
+              <MenuGroupLabel className="wx-tmenu__label">{t(label)}</MenuGroupLabel>
+              {WECHAT_THEME_ORDER.filter((id) => WECHAT_THEMES[id].group === group).map((id) => (
+                <MenuRadioItem key={id} value={id} label={t(NAME[id])} className="wx-tmenu__item">
+                  <Swatch theme={id} />
+                  <span className="wx-tmenu__text">
+                    <span className="wx-tmenu__name">
+                      {t(NAME[id])}
+                      {id === 'sujian' && (
+                        <span className="wx-tmenu__default">{t('wechatLayout.default')}</span>
+                      )}
                     </span>
-                    <span className="wx-tmenu__check" aria-hidden="true">
-                      {id === article.theme && <Icon name="check" size={14} />}
-                    </span>
-                  </MenuRadioItem>
-                ))}
-              </MenuGroup>
-            ))}
-          </MenuRadioGroup>
+                    <span className="wx-tmenu__desc">{t(DESC[id])}</span>
+                    <span className="wx-tmenu__desc">{t(FOR[id])}</span>
+                  </span>
+                  <span className="wx-tmenu__check" aria-hidden="true">
+                    {id === article.theme && <Icon name="check" size={14} />}
+                  </span>
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          ))}
           <p className="wx-tmenu__note">{t('wechatLayout.themeNote')}</p>
         </MenuContent>
       )}
