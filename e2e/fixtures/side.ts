@@ -6,7 +6,8 @@ import { shellOf } from './nav.js';
  * tabs. Specs that used the old 預覽 / 歷史 buttons bring a tab forward here.
  * In shell v2 (QC-161) the same panels are inspectors opened from the 作品列;
  * showSideTab() opens the one of that name there. v2 has no 預覽 tab: its
- * preview is the stage of 適配 and 發布.
+ * preview is the stage of 適配 and 發布: showSideTab(page, '預覽') goes to
+ * 適配 there (showStage() for 發布).
  */
 
 /** The visible work tab's sidebar. */
@@ -50,8 +51,10 @@ export async function collapseSide(page: Page): Promise<void> {
 
 /** v2: open the 作品列 inspector called `name` (AI, 屬性, 歷史, 素材, 提案, …). */
 async function showInspector(page: Page, name: string): Promise<void> {
-  if (/^預覽/.test(name))
-    throw new Error("shell v2 has no 預覽 tab: the preview is in 適配 and 發布 (QC-161 'B' rows)");
+  if (/^預覽/.test(name)) {
+    await showStage(page, 'adapt');
+    return;
+  }
   const button = page
     .locator('.tab-pane:not([hidden])')
     .getByRole('group', { name: '作品列' })
@@ -59,4 +62,18 @@ async function showInspector(page: Page, name: string): Promise<void> {
     .getByRole('button', { name, exact: true });
   if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
   await expect(button).toHaveAttribute('aria-pressed', 'true');
+}
+
+/**
+ * v2: the work in front to 適配 or 發布 (⌥⌘2, ⌥⌘3), where the preview is
+ * (#preview-panel in the stage). Back to 創作 with 'create' (⌥⌘1).
+ */
+export async function showStage(page: Page, mode: 'create' | 'adapt' | 'publish'): Promise<void> {
+  const pane = page.locator('.tab-pane:not([hidden])');
+  if ((await pane.getAttribute('data-mode')) !== mode) {
+    const digit = { create: 1, adapt: 2, publish: 3 }[mode];
+    await page.keyboard.press(`Alt+Meta+Digit${String(digit)}`);
+  }
+  await expect(pane).toHaveAttribute('data-mode', mode);
+  if (mode !== 'create') await expect(pane.locator('#preview-panel')).toBeVisible();
 }

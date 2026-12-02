@@ -4,6 +4,8 @@ import { expect, type ElectronApplication, type Locator, type Page } from '@play
 import { APP_ID, APP_SECRET, CF_TOKEN } from '../../services/mac-server/test/fake-publishing.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { goTo, shellOf } from '../fixtures/nav.js';
+import { openPlatformScreen } from '../fixtures/preview.js';
 import { showSideTab } from '../fixtures/side.js';
 
 /*
@@ -27,11 +29,44 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(dir, `qc137-${name}.png`) });
 }
 
-const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const split = (page: Page): Locator => page.locator('.tab-pane:not([hidden]) #preview-panel');
 const row = (page: Page): Locator => split(page).getByRole('group', { name: '排版' });
+const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
+/**
+ * 傳到草稿箱: in v1's 排版 row, in v2's mode bar (QC-161 M5). Only one of the
+ * two places exists in a shell.
+ */
 const sendButton = (page: Page): Locator =>
-  row(page).getByRole('button', { name: /^傳到草稿箱|上傳圖片|傳送中/ });
+  pane(page)
+    .locator('.v2-modebar__deliver, #preview-panel [role="group"][aria-label="排版"]')
+    .getByRole('button', { name: /^傳到草稿箱|上傳圖片|傳送中/ });
+
+/**
+ * Which delivery leads. v1: 複製到公眾號 until an account is set up, then 傳到草稿箱.
+ * v2 (QC-161 M5): 傳到草稿箱 is the mode bar's button in every state, 複製到公眾號 is
+ * under 更多 (its colour is publish-v2's).
+ */
+async function expectLead(page: Page, lead: 'copy' | 'send'): Promise<void> {
+  if ((await shellOf(page)) === 'v2') {
+    await expect(sendButton(page)).toBeVisible();
+    await expect(row(page).getByRole('button', { name: '複製到公眾號' })).toHaveCount(0);
+    await pane(page)
+      .locator('.v2-modebar__deliver')
+      .getByRole('button', { name: '更多交付動作' })
+      .click();
+    await expect(page.getByRole('menuitem', { name: /複製到公眾號/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+    return;
+  }
+  const copy = row(page).getByRole('button', { name: '複製到公眾號' });
+  if (lead === 'copy') {
+    await expect(copy).toHaveClass(/btn--primary/);
+    await expect(sendButton(page)).not.toHaveClass(/btn--primary/);
+  } else {
+    await expect(sendButton(page)).toHaveClass(/btn--primary/);
+    await expect(copy).not.toHaveClass(/btn--primary/);
+  }
+}
 const setupDialog = (page: Page): Locator => page.getByRole('dialog', { name: '連接與部署' });
 
 async function e2eState(
@@ -76,16 +111,12 @@ async function makeArticle(desktop: Desktop, title = TITLE, pictures = 2) {
 }
 
 async function openBody(page: Page, title: RegExp): Promise<void> {
-  await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+  await goTo(page, '全部作品');
   await page
     .getByRole('region', { name: '作品', exact: true })
     .getByRole('button', { name: title })
     .click();
-  await showSideTab(page, '預覽');
-  await split(page)
-    .getByRole('tab', { name: /公眾號/ })
-    .click();
-  await split(page).locator('.pv-stage__screens').getByRole('tab', { name: '正文' }).click();
+  await openPlatformScreen(page, /公眾號/, '正文');
   await expect(row(page)).toBeVisible();
 }
 
@@ -108,10 +139,7 @@ test('入口與連接部署：未設定時引導、五步設定、40164 白名�
   await openBody(page, /一人写作/);
 
   await test.step('未設定：複製為主，傳到草稿箱出引導小卡', async () => {
-    await expect(row(page).getByRole('button', { name: '複製到公眾號' })).toHaveClass(
-      /btn--primary/,
-    );
-    await expect(sendButton(page)).not.toHaveClass(/btn--primary/);
+    await expectLead(page, 'copy');
     await sendButton(page).click();
     const guide = page.getByRole('dialog', { name: '還沒有設定公眾號帳號' });
     await expect(guide).toBeVisible();
@@ -192,12 +220,9 @@ test('入口與連接部署：未設定時引導、五步設定、40164 白名�
 
   await test.step('設定後：傳到草稿箱為主、複製為次，下方一行草稿箱狀態', async () => {
     await openBody(page, /一人写作/);
-    await expect(sendButton(page)).toHaveClass(/btn--primary/);
-    await expect(row(page).getByRole('button', { name: '複製到公眾號' })).not.toHaveClass(
-      /btn--primary/,
-    );
+    await expectLead(page, 'send');
     await expect(
-      split(page).getByRole('status').filter({ hasText: '草稿箱：還沒傳過' }),
+      pane(page).getByRole('status').filter({ hasText: '草稿箱：還沒傳過' }),
     ).toBeVisible();
     await shot(page, '11-entry-connected');
   });
@@ -211,7 +236,7 @@ test('部署失敗與同名 Worker：權限不足、沒有子網域（再輸入 
   await page.setViewportSize({ width: 1600, height: 960 });
   await page.emulateMedia({ colorScheme: 'light' });
   await page.reload();
-  await nav(page).getByRole('button', { name: '設定', exact: true }).click();
+  await goTo(page, '設定');
   await page
     .getByRole('navigation', { name: '設定分類' })
     .getByRole('button', { name: '發布帳號' })
@@ -316,7 +341,7 @@ test('傳送：首次告知、確認單、缺封面、進度與取消、圖片�
     });
     await sheet.getByRole('button', { name: '傳到草稿箱' }).click();
     await expect(sendButton(page)).toHaveText(/上傳圖片|傳送中/);
-    await expect(split(page).getByRole('list', { name: '傳送進度' })).toBeVisible();
+    await expect(pane(page).getByRole('list', { name: '傳送進度' })).toBeVisible();
     await shot(page, '17-progress');
     await sendButton(page).click();
     const ask = page.getByRole('dialog', { name: '取消這次傳送？' });
@@ -333,12 +358,12 @@ test('傳送：首次告知、確認單、缺封面、進度與取消、圖片�
     publishing.wx.fail.set('/cgi-bin/media/uploadimg', [40005]);
     await sendButton(page).click();
     await sheet.getByRole('button', { name: '傳到草稿箱' }).click();
-    const card = split(page).getByRole('alert').filter({ hasText: '沒有上傳成功' });
+    const card = pane(page).getByRole('alert').filter({ hasText: '沒有上傳成功' });
     await expect(card).toBeVisible();
     await expect(card).toContainText('轉送服務 → 微信');
     await shot(page, '19-partial-failed');
     await card.getByRole('button', { name: '略過，留佔位建草稿' }).click();
-    const ok = split(page).getByRole('status', { name: '已建草稿' });
+    const ok = pane(page).getByRole('status', { name: '已建草稿' });
     await expect(ok).toBeVisible();
     await shot(page, '20-done');
     expect(publishing.wx.drafts).toHaveLength(1);
@@ -358,13 +383,13 @@ test('傳送：首次告知、確認單、缺封面、進度與取消、圖片�
     await shot(page, '21-confirm-resend');
     publishing.wx.fail.set('/cgi-bin/draft/update', [40007]);
     await sheet.getByRole('button', { name: '更新草稿' }).click();
-    const gone = split(page).getByRole('alert', { name: '原草稿已不在草稿箱' });
+    const gone = pane(page).getByRole('alert', { name: '原草稿已不在草稿箱' });
     await expect(gone).toBeVisible();
     await shot(page, '22-draft-missing');
     await gone.getByRole('button', { name: '另建一份' }).click();
     await expect(sheet.getByRole('radio', { name: /更新原草稿/ })).toHaveCount(0);
     await sheet.getByRole('button', { name: '傳到草稿箱' }).click();
-    await expect(split(page).getByRole('status', { name: '已建草稿' })).toBeVisible();
+    await expect(pane(page).getByRole('status', { name: '已建草稿' })).toBeVisible();
     expect(publishing.wx.drafts.filter((d) => d.op === 'add')).toHaveLength(2);
   });
 
@@ -373,7 +398,7 @@ test('傳送：首次告知、確認單、缺封面、進度與取消、圖片�
     publishing.wx.fail.set('/cgi-bin/draft/update', [40164]);
     await sendButton(page).click();
     await sheet.getByRole('button', { name: '更新草稿' }).click();
-    const card = split(page).getByRole('alert').filter({ hasText: 'IP 不在白名單' });
+    const card = pane(page).getByRole('alert').filter({ hasText: 'IP 不在白名單' });
     await expect(card).toBeVisible();
     await expect(card).toContainText('要到公眾號後台');
     await shot(page, '23-error-ip');
@@ -403,7 +428,7 @@ test('紀錄：作品列表的草稿箱標記與已修改未重傳、歷史時�
     .getByRole('dialog', { name: '傳到草稿箱', exact: true })
     .getByRole('button', { name: '傳到草稿箱' })
     .click();
-  await expect(split(page).getByRole('status', { name: '已建草稿' })).toBeVisible();
+  await expect(pane(page).getByRole('status', { name: '已建草稿' })).toBeVisible();
 
   // The work changes after the send.
   const fresh = await c.works.get(workId);
@@ -428,7 +453,7 @@ test('紀錄：作品列表的草稿箱標記與已修改未重傳、歷史時�
   });
 
   await test.step('作品列表：草稿箱次數與最後結果，已修改未重傳', async () => {
-    await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+    await goTo(page, '全部作品');
     const chip = page.locator('[data-draft-chip="ok"]');
     await expect(chip).toContainText('草稿箱 · 1 次');
     await expect(page.locator('.dr-chip__mod')).toHaveText('已修改，未重傳');
@@ -436,7 +461,7 @@ test('紀錄：作品列表的草稿箱標記與已修改未重傳、歷史時�
   });
 
   await test.step('匯入任務：列出傳到草稿箱', async () => {
-    await nav(page).getByRole('button', { name: '匯入任務', exact: true }).click();
+    await goTo(page, '匯入任務');
     await expect(page.getByRole('list', { name: '傳到草稿箱' }).getByRole('listitem')).toHaveCount(
       1,
     );
