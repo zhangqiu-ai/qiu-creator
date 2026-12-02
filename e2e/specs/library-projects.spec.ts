@@ -4,6 +4,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
 import { trashRow } from '../fixtures/library.js';
+import { showSideTab } from '../fixtures/side.js';
 
 /*
  * QC-062 作品庫的項目 (PT-20261121-003): 未分類 and 項目 in the sidebar,
@@ -22,6 +23,9 @@ async function shot(page: Page, name: string): Promise<void> {
   mkdirSync(dir, { recursive: true });
   await page.screenshot({ path: path.join(dir, `qc062-${name}.png`) });
 }
+
+/** QC-161: in shell v2 a work's projects are in the 屬性 inspector, not the editor's header. */
+const V2 = process.env['QC_SHELL'] === 'v2';
 
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const works = (page: Page) => page.getByRole('region', { name: '作品', exact: true });
@@ -134,6 +138,7 @@ test('作品庫項目：側欄、拖放加入、勾選、項目頁、編輯器�
   });
 
   await test.step('編輯器：所屬項目標籤，× 移出，項目 搜尋後新建', async () => {
+    if (V2) await showSideTab(page, '屬性');
     const tags = page.locator('.ptags');
     await expect(tags.locator('.ptags__tag', { hasText: '秋季' })).toBeVisible();
     await tags.getByRole('button', { name: '項目', exact: true }).click();

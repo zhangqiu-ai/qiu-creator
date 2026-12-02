@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
 import { settleAfterDrop } from '../fixtures/dnd.js';
+import { goTo } from '../fixtures/nav.js';
 import { startScreencast } from '../fixtures/screencast.js';
 
 /*
@@ -16,7 +17,20 @@ import { startScreencast } from '../fixtures/screencast.js';
  */
 
 const motionOn = process.env['QC_E2E_MOTION'] === 'on';
-const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
+const V2 = process.env['QC_SHELL'] === 'v2';
+/**
+ * Where the content starts with the sidebar collapsed and open: v1's sidebar is
+ * 232 wide and 56 as icons. v2's (QC-161 M2-2) is 208 and its rail 52, then the
+ * 1 px resize handle; its panels are sized in percent, so the edge lands on a
+ * fraction of a pixel and is compared rounded.
+ */
+const MAIN_LEFT = V2 ? { rail: 53, open: 209 } : { rail: 56, open: 232 };
+const mainLeft = (page: Page) =>
+  page.evaluate<number>(
+    V2
+      ? "Math.round(document.querySelector('.shell__main').getBoundingClientRect().left)"
+      : "document.querySelector('.shell__main').getBoundingClientRect().left",
+  );
 const tabs = (page: Page) => page.getByRole('tablist', { name: '已開啟的作品' }).getByRole('tab');
 const tab = (page: Page, title: string) =>
   page.getByRole('tablist', { name: '已開啟的作品' }).getByRole('tab', { name: new RegExp(title) });
@@ -42,7 +56,7 @@ async function pickUp(page: Page, from: Locator, toX: number, steps: number): Pr
 
 async function openWorks(page: Page, titles: readonly string[]): Promise<void> {
   for (const title of titles) {
-    await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+    await goTo(page, '全部作品');
     await page.locator('.card-grid .wcard', { hasText: title }).click();
     await expect(tab(page, title)).toBeVisible();
   }
@@ -57,19 +71,18 @@ test('殼層：換頁焦點到標題、側欄收合後內容到位、分頁拖�
   await page.reload();
 
   await test.step('從側欄換頁：焦點到新頁標題', async () => {
-    await nav(page).getByRole('button', { name: '素材庫', exact: true }).click();
+    await goTo(page, '素材庫');
     await expect(page.getByRole('heading', { level: 1, name: '素材庫' })).toBeFocused();
-    await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+    await goTo(page, '全部作品');
     await expect(page.getByRole('heading', { level: 1, name: '全部作品' })).toBeFocused();
   });
 
   await test.step('收起與展開側欄：內容直接到最終位置', async () => {
-    const left = () =>
-      page.evaluate<number>("document.querySelector('.shell__main').getBoundingClientRect().left");
+    const left = () => mainLeft(page);
     await page.keyboard.press('Control+Meta+s');
-    await expect.poll(left).toBe(56);
+    await expect.poll(left).toBe(MAIN_LEFT.rail);
     await page.keyboard.press('Control+Meta+s');
-    await expect.poll(left).toBe(232);
+    await expect.poll(left).toBe(MAIN_LEFT.open);
   });
 
   await test.step('分頁：拖曳排序，Esc 取消不變', async () => {
@@ -106,17 +119,16 @@ test('殼層動效錄影（正常速度）與減少動態效果', async ({ deskt
   const stop = videoDir === '' ? null : await startScreencast(page, videoDir, 'qc065-area1-shell');
 
   // Page switches: the new page fades in, nothing slides.
-  for (const name of ['素材庫', 'AI 工作台', '全部作品']) {
-    await nav(page).getByRole('button', { name, exact: true }).click();
+  for (const name of ['素材庫', 'AI 工作台', '全部作品'] as const) {
+    await goTo(page, name);
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   }
   // The sidebar collapses and expands; the content slides to its new place.
-  const left = () =>
-    page.evaluate<number>("document.querySelector('.shell__main').getBoundingClientRect().left");
+  const left = () => mainLeft(page);
   await page.keyboard.press('Control+Meta+s');
-  await expect.poll(left).toBe(56);
+  await expect.poll(left).toBe(MAIN_LEFT.rail);
   await page.keyboard.press('Control+Meta+s');
-  await expect.poll(left).toBe(232);
+  await expect.poll(left).toBe(MAIN_LEFT.open);
 
   // Tabs open (the others slide), reorder (they move aside), cancel, close (they fill in).
   await openWorks(page, ['甲篇長文', '乙篇草稿', '丙篇筆記']);
