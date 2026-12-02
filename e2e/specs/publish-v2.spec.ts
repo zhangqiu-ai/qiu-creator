@@ -156,6 +156,17 @@ test('v2 發布的交付：傳到草稿箱在模式列（狀態和 v1 同一個�
     base_revision: v.revision,
     cover: { asset_id: picture.id },
   });
+  // A second article, also left in 發布: ⇧⌘D must answer for the work in front only.
+  const other = await c.works.create({
+    title: '京都红叶季',
+    markdown: '红叶季的五日散步路线。',
+    source: 'mac-app',
+  });
+  const ov = await c.variants.get(other.id, 'wechat_mp');
+  await c.variants.patch(other.id, 'wechat_mp', {
+    base_revision: ov.revision,
+    cover: { asset_id: picture.id },
+  });
   const folder = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'qc161-m5-out-')));
   await e2eSet(app, { folder, clipboard: null, clipboardFails: false });
 
@@ -215,6 +226,30 @@ test('v2 發布的交付：傳到草稿箱在模式列（狀態和 v1 同一個�
     await page.keyboard.press('Alt+Meta+Digit3');
     await platforms(page).getByRole('tab', { name: /抖音/ }).click();
     await expect(deliver).toContainText('這個平台目前只有預覽');
+  });
+
+  await test.step('兩件作品都在發布：⇧⌘D 只打開前面那件的確認單', async () => {
+    await nav(page)
+      .getByRole('button', { name: /^全部作品/ })
+      .first()
+      .click();
+    await page.locator('.card-grid .wcard').filter({ hasText: '京都红叶季' }).first().click();
+    await expect(pane(page).locator('main.editor')).toBeVisible();
+    await pane(page).locator('.v2-modebar').getByRole('radio', { name: '發布' }).click();
+    await platforms(page)
+      .getByRole('tab', { name: /公眾號/ })
+      .click();
+    await expect(pane(page).locator('.v2-modebar__deliver')).toContainText('傳到草稿箱');
+    // The first work is still in 發布, in a tab behind this one.
+    await expect(page.locator('.tab-pane[hidden][data-mode="publish"]')).toHaveCount(1);
+    await platforms(page)
+      .getByRole('tab', { name: /公眾號/ })
+      .focus();
+    await page.keyboard.press('Meta+Shift+KeyD');
+    const sheets = page.getByRole('dialog', { name: '傳到草稿箱', exact: true });
+    await expect(sheets).toHaveCount(1);
+    await expect(sheets.getByRole('textbox', { name: '標題' })).toHaveValue('京都红叶季');
+    await sheets.getByRole('button', { name: '取消' }).click();
   });
 });
 

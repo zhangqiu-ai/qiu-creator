@@ -224,7 +224,12 @@ export function WechatLayout({
     else setIntroOpen(true);
   };
 
-  const draftUi = useDraftSend(draft, { article, title, startCopy: start });
+  // ⇧⌘D and ⇧⌘C answer only in this work: v2's deliveries are in the mode bar, so its pane.
+  const scope = () =>
+    slots !== undefined
+      ? (rowRef.current?.closest('.tab-pane') ?? null)
+      : (rowRef.current?.closest('#preview-panel') ?? null);
+  const draftUi = useDraftSend(draft, { article, title, startCopy: start, scope });
   const copyLeads = draftUi === null || draftUi.primary === 'copy';
 
   // ⌘⇧C while the preview has focus.
@@ -232,11 +237,7 @@ export function WechatLayout({
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey || !e.shiftKey || e.altKey || e.ctrlKey || e.isComposing) return;
       if (e.code !== 'KeyC') return;
-      // v2: the deliveries are in the mode bar, so anywhere in the work's pane.
-      const panel =
-        slots !== undefined
-          ? rowRef.current?.closest('.tab-pane')
-          : rowRef.current?.closest('#preview-panel');
+      const panel = scope();
       if (panel == null || !panel.contains(document.activeElement)) return;
       e.preventDefault();
       start();

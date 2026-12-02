@@ -1,6 +1,5 @@
-import { isV2 } from '../shell.js';
 import { PUBLISH_ERROR_SEGMENT, type CreatePublicationRequest } from '@qiu-creator/contracts';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useRef, useEffect, useState, type ReactNode } from 'react';
 import { errorText, t } from '../i18n.js';
 import { requestSettings } from '../navigation.js';
 import type { WechatArticle } from '../preview/wechat-article.js';
@@ -83,7 +82,16 @@ function requestError(err: unknown): SendFailure {
 
 export function useDraftSend(
   options: DraftOptions | undefined,
-  ctx: { article: WechatArticle; title: string; startCopy: () => void },
+  ctx: {
+    article: WechatArticle;
+    title: string;
+    startCopy: () => void;
+    /**
+     * The part of the window ⇧⌘D answers in: this work's preview (v1) or pane (v2),
+     * found from this layout's own element, so another work's open tab never answers.
+     */
+    scope: () => Element | null;
+  },
 ): DraftUi | null {
   const store = useDraftStore();
   const publish = usePublishState(store);
@@ -102,16 +110,18 @@ export function useDraftSend(
     setStage(draftIntroSeen() ? 'confirm' : 'intro');
   }, [publish.status]);
 
+  // The latest scope for the key handler below (a new function each render).
+  const scope = useRef(ctx.scope);
+  useEffect(() => {
+    scope.current = ctx.scope;
+  });
   // ⌘⇧D while the preview has focus: opens the sheet, never sends.
   useEffect(() => {
     if (options === undefined) return;
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey || !e.shiftKey || e.altKey || e.ctrlKey || e.isComposing || e.code !== 'KeyD')
         return;
-      // v2 發布 (QC-161 M5): 傳到草稿箱 is in the mode bar, so anywhere in the work's pane.
-      const panel = isV2()
-        ? document.querySelector('.tab-pane:not([hidden])')
-        : document.getElementById('preview-panel');
+      const panel = scope.current();
       if (panel === null || !panel.contains(document.activeElement)) return;
       e.preventDefault();
       open();
