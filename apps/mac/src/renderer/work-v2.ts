@@ -267,6 +267,16 @@ export function useWorkFrame(): WorkFrameStore {
   return store;
 }
 
+/**
+ * Re-render only when what `watch` reads changes (QC-177): the editor reports its word
+ * count on every key, and only the status bar shows it. `watch` returns plain data.
+ */
+export function useWorkFrameOf(watch: (store: WorkFrameStore) => unknown): WorkFrameStore {
+  const store = workFrame();
+  useSyncExternalStore(store.subscribe, () => JSON.stringify(watch(store)));
+  return store;
+}
+
 /** Platforms in completion order for 發布快覽: needing work first, then done. */
 export function summary(list: readonly PlatformReport[]): {
   done: number;

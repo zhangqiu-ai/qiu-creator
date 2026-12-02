@@ -53,7 +53,7 @@ import type { Draft } from './work-session.js';
 import { tabsInView, type Tab, type TabsModel, type TabStatusPatch, type TabView } from './tabs.js';
 import { isV2 } from './shell.js';
 import { ModeBar, StatusBar } from './WorkFrameV2.js';
-import { WORK_MODES, useWorkFrame, workFrame } from './work-v2.js';
+import { WORK_MODES, useWorkFrameOf, workFrame } from './work-v2.js';
 
 /** Tabs only slide sideways while dragged. */
 type Notice =
@@ -570,7 +570,7 @@ function TabPane({
 }) {
   const id = tab.id;
   const v2 = isV2();
-  const frame = useWorkFrame();
+  const frame = useWorkFrameOf((f) => f.mode(id));
   const [loaded, setLoaded] = useState<Loaded>(() => {
     const work = preloaded.get(id);
     return work === undefined ? { state: 'loading' } : { state: 'ready', work };

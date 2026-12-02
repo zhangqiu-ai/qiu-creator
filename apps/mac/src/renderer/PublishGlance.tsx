@@ -2,7 +2,7 @@ import { Button } from '@ui-sdk/react/button';
 import { Icon, type IconName } from './Icon.js';
 import { t } from './i18n.js';
 import { shortPlatform } from './image-post.js';
-import { useWorkFrame, type PlatformReport } from './work-v2.js';
+import { useWorkFrameOf, type PlatformReport } from './work-v2.js';
 
 /*
  * 發布快覽 (QC-161 M2-4, board 06): each platform's state for this work, as
@@ -45,7 +45,7 @@ export function PublishGlance({
   /** 發布's column: titled 發布檢查, without the mode buttons. */
   checklist?: boolean;
 }) {
-  const frame = useWorkFrame();
+  const frame = useWorkFrameOf((f) => f.platformsOf(workId));
   const list = frame.platformsOf(workId);
   const toAdapt = (platform?: PlatformReport['platform']) => {
     if (platform !== undefined) frame.askPlatform(workId, platform);

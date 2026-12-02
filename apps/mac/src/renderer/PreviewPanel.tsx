@@ -59,7 +59,7 @@ import { WechatLayout } from './preview/WechatLayout.js';
 import type { DraftOptions } from './draft/useDraftSend.js';
 import type { PrefStorage } from './sidebar-prefs.js';
 import { isV2 } from './shell.js';
-import { useWorkFrame } from './work-v2.js';
+import { useWorkFrameOf } from './work-v2.js';
 import { createPortal } from 'react-dom';
 import { useSlot } from './slots.js';
 import './preview.css';
@@ -130,6 +130,25 @@ function useSession(session: OverrideSession | undefined): OverrideState | null 
     useCallback((cb: () => void) => session?.subscribe(cb) ?? (() => undefined), [session]),
     () => session?.snapshot ?? null,
   );
+}
+
+/** How long typing pauses before a hidden preview catches up with the text. */
+const HIDDEN_SETTLE_MS = 600;
+
+/** `source` as it is while `live`; otherwise as it was when typing last paused. */
+function useSettledSource(source: PreviewSource, live: boolean): PreviewSource {
+  const [settled, setSettled] = useState(source);
+  const { title, text, format, tags } = source;
+  useEffect(() => {
+    if (live) return;
+    const id = setTimeout(() => {
+      setSettled({ title, text, format, tags });
+    }, HIDDEN_SETTLE_MS);
+    return () => {
+      clearTimeout(id);
+    };
+  }, [live, title, text, format, tags]);
+  return live ? source : settled;
 }
 
 /** Image targets of the article resolved to URLs, filled in as they resolve. */
@@ -288,7 +307,7 @@ function phoneModel(
 export function PreviewPanel({
   client,
   work,
-  source,
+  source: typed,
   platforms = PLATFORMS,
   open,
   workCoverAssetId = null,
@@ -313,8 +332,15 @@ export function PreviewPanel({
   const [prefs, setPrefsState] = useState<PreviewPrefs>(() => loadPreviewPrefs(storage()));
   // v2 (QC-161 M2-4): the preview is the stage of 適配 (發布資料) and 發布 (刷到時, 正文).
   const v2 = isV2();
-  const frame = useWorkFrame();
+  const frame = useWorkFrameOf((f) => [
+    f.mode(work.id),
+    f.ask(work.id),
+    f.extractAsk(work.id),
+    f.checklistOpen(work.id),
+  ]);
   const mode = v2 ? frame.mode(work.id) : null;
+  // In 創作 the stage is hidden: derive the platforms once typing pauses, not per key (QC-177).
+  const source = useSettledSource(typed, mode !== 'create');
   const screens: readonly Screen[] | undefined =
     mode === 'adapt' ? ['publish'] : mode === 'publish' ? ['feed', 'body'] : undefined;
   const screen: Screen =
