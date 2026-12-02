@@ -84,6 +84,8 @@ import { isV2 } from './shell.js';
 import { workFrame } from './work-v2.js';
 import { ReferenceBar, useReference } from './adapt-reference.js';
 import { DraftSession } from './draft-session.js';
+import { requestSettings } from './navigation.js';
+import { UiButton } from './ui/Button.js';
 
 const EMPTY_INSERT: InsertState = { pending: [], notice: null };
 
@@ -416,8 +418,8 @@ function SessionEditor({
     const fullText = new FullTextSession(client, session, providers);
     const images = new ImageGenSession(client, session, providers);
     const draft = new DraftSession(client, work.id, providers, () => {
-      // The service wrote it: read the work again (nothing typed since, or it would have skipped).
-      if (!session.hasUnsavedChanges()) void session.reloadFromServer().catch(() => undefined);
+      // The service wrote it: take the new body, keeping a title typed meanwhile (no 409).
+      void session.adoptWrittenBody().catch(() => undefined);
     });
     setAi({ providers, rewrite, fullText, images, draft });
     void rewrite.loadProvider();
@@ -824,6 +826,16 @@ function SessionEditor({
   const readOnly = state.readOnly !== null;
   // A new work's 未命名, or nothing: no title to write a draft from (V-10 ①).
   const untitled = state.draft.title.trim() === '' || isUntitled(state.draft.title);
+  // 用 AI 起草 stays in sight; when it cannot run, it says why (AI first: a title will not help).
+  const draftBlock = rewriteState?.block ?? null;
+  const draftWhy =
+    draftBlock === 'key'
+      ? t('workV2.startNeedsKey')
+      : draftBlock === 'consent'
+        ? t('workV2.startNeedsConsent')
+        : untitled
+          ? t('workV2.startNeedsTitle')
+          : null;
   // What can change the text here: nothing while read-only, or while it is 適配's reference.
   const textOff = readOnly || reference;
   // External works keep their images in their own folder; nothing is copied into it (QC-039).
@@ -1417,23 +1429,23 @@ function SessionEditor({
                   <b className="v2-start__title">{t('workV2.startTitle')}</b>
                   <p className="v2-start__text">{t('workV2.startText')}</p>
                   <div className="v2-start__acts">
-                    <button
-                      type="button"
-                      className="ui-btn ui-btn--secondary ui-btn--sm"
+                    <UiButton
+                      size="sm"
+                      icon="image"
                       disabled={insertBlocked !== null}
                       title={insertBlocked ?? undefined}
                       onClick={openDrawer}
                     >
-                      <Icon name="image" size={14} />
                       {t('workV2.startInsert')}
-                    </button>
+                    </UiButton>
                     {ai !== null && (
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn--ai ui-btn--sm"
+                      <UiButton
+                        variant="ai"
+                        size="sm"
+                        icon={draftState?.phase === 'running' ? 'loader' : 'spark'}
                         // A draft is written from the title: without one there is nothing to start from.
-                        disabled={untitled || draftState?.phase === 'running'}
-                        title={untitled ? t('workV2.startNeedsTitle') : undefined}
+                        disabled={draftWhy !== null || draftState?.phase === 'running'}
+                        title={draftWhy ?? undefined}
                         onClick={() => {
                           void session.save().then(() => {
                             void ai.draft.start(
@@ -1443,17 +1455,28 @@ function SessionEditor({
                           });
                         }}
                       >
-                        <Icon
-                          name={draftState?.phase === 'running' ? 'loader' : 'spark'}
-                          size={14}
-                        />
                         {draftState?.phase === 'running'
                           ? t('workV2.startDrafting')
                           : t('workV2.startDraft')}
-                      </button>
+                      </UiButton>
                     )}
                   </div>
-                  {untitled && <p className="v2-start__note">{t('workV2.startNeedsTitle')}</p>}
+                  {draftWhy !== null && (
+                    <p className="v2-start__note">
+                      {draftWhy}
+                      {draftBlock !== null && (
+                        <button
+                          type="button"
+                          className="ui-btn ui-btn--ghost ui-btn--sm v2-start__go"
+                          onClick={() => {
+                            requestSettings('ai');
+                          }}
+                        >
+                          {t('ai.goToSettings')}
+                        </button>
+                      )}
+                    </p>
+                  )}
                   {draftState?.phase === 'failed' && (
                     <p className="v2-start__fail" role="alert">
                       {draftState.error}

@@ -23,16 +23,23 @@ const json = (value: unknown) => ok('anthropic', JSON.stringify(value));
 
 type Desktop = Parameters<Parameters<typeof test>[2]>[0]['desktop'];
 
-async function setUp(desktop: Desktop) {
+async function setUp(desktop: Desktop, { ai = true }: { ai?: boolean } = {}) {
   const { page, backend } = desktop;
   const c = backend.client;
   await page.setViewportSize({ width: 1440, height: 900 });
-  await c.ai.setKey('anthropic', 'fake-anthropic-key');
-  await c.ai.consent('anthropic', backend.ai.providerStatus('anthropic').notice.version);
+  if (ai) await connectAi(desktop);
   const work = await c.works.create({ title: '阳台番茄', markdown: BODY, source: 'mac-app' });
   await expect(nav(page)).toBeVisible();
   await switchToV2(page);
   return { c, work };
+}
+
+async function connectAi({ backend }: Desktop): Promise<void> {
+  await backend.client.ai.setKey('anthropic', 'fake-anthropic-key');
+  await backend.client.ai.consent(
+    'anthropic',
+    backend.ai.providerStatus('anthropic').notice.version,
+  );
 }
 
 async function open(page: Page, title: string): Promise<void> {
@@ -83,6 +90,61 @@ test('v2 空作品：從標題開始、插入素材、用 AI 起草（先要標�
   await expect(start).toHaveCount(0);
   const work = (await c.works.list({ limit: 10 })).items.find((w) => w.title === '阳台番茄的夏天');
   expect((await c.works.revisions(work?.id ?? '')).items[0]?.source).toBe('ai_accepted');
+});
+
+test('v2 沒有設定 AI：「用 AI 起草」看得到、停用並說原因，連上之後就能按（QC-161 M6：G9）', async ({
+  desktop,
+}) => {
+  const { page } = desktop;
+  await setUp(desktop, { ai: false });
+  await newArticle(page);
+  const start = pane(page).getByRole('group', { name: '從標題開始' });
+  const draft = start.getByRole('button', { name: '用 AI 起草' });
+  await pane(page).getByRole('textbox', { name: '標題' }).fill('阳台番茄的夏天');
+  // A title is there; AI is not, and that is what it says.
+  await expect(draft).toBeVisible();
+  await expect(draft).toBeDisabled();
+  await expect(start).toContainText('先在「設定 › AI 服務」連接 AI');
+  await start.getByRole('button', { name: '前往設定' }).click();
+  await expect(page.getByRole('tablist', { name: 'AI 服務' })).toBeVisible();
+  await connectAi(desktop);
+  await page
+    .getByRole('tablist', { name: '已開啟的作品' })
+    .getByRole('tab', { name: /^阳台番茄的夏天/ })
+    .click();
+  await expect(draft).toBeEnabled();
+  await expect(start).not.toContainText('設定 › AI 服務');
+});
+
+test('v2 AI 起草時改了標題：草稿寫進正文、標題留著，不跳版本衝突（QC-161 M6：G9）', async ({
+  desktop,
+}) => {
+  const { page, upstream } = desktop;
+  const { c } = await setUp(desktop);
+  await newArticle(page);
+  const title = pane(page).getByRole('textbox', { name: '標題' });
+  await title.fill('京都散步');
+  upstream.script('anthropic', { ...ok('anthropic', '第一天从岚山开始。'), delayMs: 2000 });
+  await pane(page)
+    .getByRole('group', { name: '從標題開始' })
+    .getByRole('button', { name: '用 AI 起草' })
+    .click();
+  // Still typing the title when the draft lands: that edit is not saved yet.
+  await title.click();
+  await page.keyboard.press('End');
+  await title.pressSequentially('：岚山与嵯峨野的一天', { delay: 300 });
+  await expect(content(page)).toContainText('第一天从岚山开始', { timeout: 15_000 });
+  await expect(title).toHaveValue('京都散步：岚山与嵯峨野的一天');
+  await expect(page.getByRole('dialog', { name: '版本衝突' })).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const w = (await c.works.list({ limit: 10 })).items.find((x) =>
+        x.title.startsWith('京都散步'),
+      );
+      return w === undefined ? null : (await c.works.get(w.id)).title;
+    })
+    .toBe('京都散步：岚山与嵯峨野的一天');
+  await expect(page.getByRole('dialog', { name: '版本衝突' })).toHaveCount(0);
 });
 
 test('v2 AI 起草時先打了字：正文不被覆蓋，草稿可以另存（QC-161 M6：G9）', async ({ desktop }) => {

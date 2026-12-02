@@ -192,5 +192,11 @@ test('M6 dark and failure shots', async ({ desktop }) => {
     .getByRole('menuitem', { name: '文章' })
     .click();
   await expect(pane().locator('[data-lexical-editor]')).toBeVisible();
+  // 未命名: 用 AI 起草 is there, disabled, with the reason under it.
+  const start = pane().getByRole('group', { name: '從標題開始' });
+  await expect(start.getByRole('button', { name: '用 AI 起草' })).toBeDisabled();
   await shot('v10-empty');
+  await pane().getByRole('textbox', { name: '標題' }).fill('阳台种番茄的第一个夏天');
+  await expect(start.getByRole('button', { name: '用 AI 起草' })).toBeEnabled();
+  await shot('v10-empty-titled');
 });

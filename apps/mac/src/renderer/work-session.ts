@@ -676,6 +676,29 @@ export class WorkSession {
   }
 
   /**
+   * The service wrote the body (用 AI 起草, QC-161 M6): adopt it, and keep what
+   * the person changed meanwhile apart from the body (a title typed while the
+   * draft was being written) on top of the new revision, so that save is not
+   * a conflict. Left alone when the body was edited here: the usual flows
+   * (skipped draft, 409) decide then.
+   */
+  async adoptWrittenBody(): Promise<'adopted' | 'kept'> {
+    while (this.inFlight !== null) await this.inFlight.catch(() => undefined);
+    const { draft, saved } = this.state;
+    if (draft.markdown !== saved.markdown) return 'kept';
+    this.clearTimer();
+    const work = await this.fetchServerVersion();
+    if (this.disposed) return 'kept';
+    const meta: Partial<Draft> = {};
+    if (draft.title !== saved.title) meta.title = draft.title;
+    if (draft.status !== saved.status) meta.status = draft.status;
+    if (!sameTags(draft.tags, saved.tags)) meta.tags = draft.tags;
+    this.adopt(work, true);
+    if (Object.keys(meta).length > 0) this.edit(meta);
+    return 'adopted';
+  }
+
+  /**
    * 保留雙方: store my draft as a new work, then let this work show the
    * server version. Returns the copy.
    */
