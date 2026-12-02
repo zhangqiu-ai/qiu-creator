@@ -52,6 +52,34 @@ export function startRefusal(
   return null;
 }
 
+/** Where a refusal goes: stderr and the exit code (tests pass fakes). */
+export interface GuardIo {
+  write(text: string): void;
+  exit(code: number): never;
+}
+
+const PROCESS_IO: GuardIo = {
+  write: (text) => {
+    process.stderr.write(text);
+  },
+  exit: (code) => process.exit(code),
+};
+
+/**
+ * main.ts's first step (QC-172): return when the service may start; otherwise
+ * write why and exit 2, before anything is loaded or opened.
+ */
+export function enforceStartGuard(
+  env: NodeJS.ProcessEnv = process.env,
+  io: GuardIo = PROCESS_IO,
+  context: GuardContext = {},
+): void {
+  const refusal = startRefusal(env, context);
+  if (refusal === null) return;
+  io.write(`${refusal}\n`);
+  io.exit(2);
+}
+
 /** `~/CreatorHub` under every home this process could mean. */
 export function realDataFolders(context: GuardContext = {}): string[] {
   const homes = new Set<string>();

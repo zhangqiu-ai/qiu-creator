@@ -1958,7 +1958,7 @@ Claude Desktop（`~/Library/Application Support/Claude/claude_desktop_config.jso
 ## 建置產物、日誌與睡眠（QC-030）
 
 - **建置產物**：`corepack pnpm --filter @qiu-creator/mac-server build` 產出 `services/mac-server/dist/`，內容是 `server.mjs`、`node_modules/`（原生模組等）、`bin/node`、`build-info.json`，以及 `creatorhub.mjs` 與啟動器 `bin/creatorhub`（Agent CLI，QC-094）。整個資料夾複製到任何位置都能用 `bin/node server.mjs` 啟動，安裝位置是 `~/Library/Application Support/qiu-creator/server`。做法與理由見 `docs/dependencies.md`，安裝見 `deploy/launchd/README.md`。
-- **主程式與行程內重載**：`src/main.ts` 用 `startHost`（`src/host.ts`）啟動服務。還原時，服務在同一個行程裡關閉並重建，`/health` 與 API 只會中斷片刻。重建失敗就結束行程，交給 launchd 重啟；重啟時會再套用一次待還原的備份。
+- **主程式與行程內重載**：`src/main.ts` 只做兩件事：先跑啟動前檢查（`enforceStartGuard`，QC-152），通過後才動態載入 `src/service-main.ts` 的 `runService`。這樣被拒絕時不會載入服務的任何程式（QC-172）。`runService` 用 `startHost`（`src/host.ts`）啟動服務。還原時，服務在同一個行程裡關閉並重建，`/health` 與 API 只會中斷片刻。重建失敗就結束行程，交給 launchd 重啟；重啟時會再套用一次待還原的備份。
 - **日誌**：設了 `CREATORHUB_LOG_FILE`（launchd 範本有設）時，服務自己寫日誌檔：每檔 10 MB，保留 5 份舊檔（`src/log-file.ts`）。沒設時寫到 stdout。launchd 的 stderr 檔只收日誌系統以外的輸出，啟動時超過上限就清空。
 - **防閒置睡眠**（`src/power/sleep-guard.ts`）：
   - 以下任一情況成立時，持有一個 `caffeinate -i -w <pid>`：

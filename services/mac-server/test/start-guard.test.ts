@@ -4,7 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { comparable, realDataFolders, startRefusal } from '../src/start-guard.js';
+import { runService } from '../src/service-main.js';
+import {
+  comparable,
+  enforceStartGuard,
+  realDataFolders,
+  startRefusal,
+  type GuardIo,
+} from '../src/start-guard.js';
 import { makeTempHome, TEST_TOKEN } from './helpers.js';
 
 /**
@@ -14,9 +21,11 @@ import { makeTempHome, TEST_TOKEN } from './helpers.js';
  * never touched.
  *
  * The path rules (spelling, symlinks, which homes count, the marker) are
- * checked in-process against `startRefusal`; only a few cases start
- * `src/main.ts` to show the guard is wired in before anything is opened
- * (QC-155: four processes in one test ran past 5 s under load).
+ * checked in-process against `startRefusal`, main.ts's guard step
+ * (`enforceStartGuard`) and the service it then starts (`runService`) too
+ * (QC-172). One case starts `src/main.ts` itself, the refusal: main.ts loads
+ * only the guard before checking it, so that process is short even under
+ * load (QC-155, QC-172: processes that loaded the whole server timed out).
  */
 
 const serverDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -160,54 +169,107 @@ describe('start guard rules (QC-152)', () => {
   });
 });
 
-describe('start guard in main.ts (QC-152)', () => {
-  it('refuses without CREATORHUB_HOME and creates nothing', async () => {
+/** Records what a refusal would do, without exiting this process. */
+function fakeIo() {
+  const calls = { written: '', exit: null as number | null };
+  const io: GuardIo = {
+    write: (text) => {
+      calls.written += text;
+    },
+    exit: (code) => {
+      calls.exit = code;
+      throw new Error(`exit ${String(code)}`);
+    },
+  };
+  return { io, calls };
+}
+
+describe('start guard step of main.ts, in this process (QC-172)', () => {
+  it('refuses without CREATORHUB_HOME: says why, exits 2', () => {
+    const home = tempHome();
+    const { io, calls } = fakeIo();
+    expect(() => {
+      enforceStartGuard({}, io, { home, accountHome: home });
+    }).toThrow('exit 2');
+    expect(calls.exit).toBe(2);
+    expect(calls.written).toContain('CREATORHUB_HOME is not set');
+    expect(fs.readdirSync(home)).toEqual([]);
+  });
+
+  it('refuses the real folder, reached through a symlink in another case, and leaves it untouched', () => {
+    const home = tempHome();
+    fs.mkdirSync(path.join(home, 'CreatorHub'));
+    fs.symlinkSync(path.join(home, 'creatorhub'), path.join(home, 'link'));
+    const { io, calls } = fakeIo();
+    expect(() => {
+      enforceStartGuard({ CREATORHUB_HOME: path.join(home, 'link') }, io, {
+        home,
+        accountHome: home,
+      });
+    }).toThrow('exit 2');
+    expect(calls.exit).toBe(2);
+    expect(calls.written).toContain('real data folder');
+    expect(fs.readdirSync(path.join(home, 'CreatorHub'))).toEqual([]);
+  });
+
+  it('lets launchd open the real folder, and anyone open another folder', () => {
+    const home = tempHome();
+    const context = { home, accountHome: home };
+    const { io, calls } = fakeIo();
+    enforceStartGuard(
+      { CREATORHUB_HOME: path.join(home, 'CreatorHub'), CREATORHUB_LAUNCHED_BY: 'launchd' },
+      io,
+      context,
+    );
+    enforceStartGuard({ CREATORHUB_HOME: home }, io, context);
+    expect(calls).toEqual({ written: '', exit: null });
+  });
+});
+
+describe('the service main.ts starts once the guard lets it through (QC-172)', () => {
+  it('starts on the folder, logs ready with the bound address, and serves', async () => {
+    const home = tempHome();
+    const data = path.join(home, 'CreatorHub');
+    const lines: string[] = [];
+    const host = await runService(
+      {
+        CREATORHUB_HOME: data,
+        CREATORHUB_LAUNCHED_BY: 'launchd',
+        CREATORHUB_PORT: '0',
+        CREATORHUB_TOKEN: TEST_TOKEN,
+        CREATORHUB_LOG_LEVEL: 'info',
+      },
+      { logStream: { write: (line: string) => lines.push(line) } },
+    );
+    try {
+      expect(host.address).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+      const ready = lines.find((l) => l.includes('creatorhub mac-server ready'));
+      // scripts/smoke-artifact.ts reads this line.
+      expect(ready).toContain(`"address":"${host.address}"`);
+      expect(fs.existsSync(path.join(data, 'data'))).toBe(true);
+      const res = await fetch(`${host.address}/health`);
+      expect(res.ok).toBe(true);
+    } finally {
+      await host.close();
+    }
+  });
+
+  it('main.ts loads nothing but the guard before checking it', () => {
+    const main = fs.readFileSync(path.join(serverDir, 'src/main.ts'), 'utf8');
+    const statics = [...main.matchAll(/^import\s[^;]*?from\s+'([^']+)'/gm)].map((m) => m[1]);
+    expect(statics).toEqual(['./start-guard.js']);
+    expect(main.indexOf('enforceStartGuard()')).toBeLessThan(
+      main.indexOf("import('./service-main.js')"),
+    );
+  });
+});
+
+describe('start guard end to end (QC-152)', () => {
+  it('node src/main.ts without CREATORHUB_HOME exits 2 and creates nothing', async () => {
     const home = tempHome();
     const r = await runMain({ HOME: home, CREATORHUB_PORT: '0', CREATORHUB_TOKEN: TEST_TOKEN });
     expect(r).toMatchObject({ code: 2, ready: false });
     expect(r.output).toContain('CREATORHUB_HOME is not set');
-    expect(fs.existsSync(path.join(home, 'CreatorHub'))).toBe(false);
-  });
-
-  it('refuses the real folder without the marker and leaves it untouched', async () => {
-    const home = tempHome();
-    // Reached through a symlink and spelled in another case, in the real process.
-    fs.mkdirSync(path.join(home, 'CreatorHub'));
-    fs.symlinkSync(path.join(home, 'creatorhub'), path.join(home, 'link'));
-    const r = await runMain({
-      HOME: home,
-      CREATORHUB_HOME: path.join(home, 'link'),
-      CREATORHUB_PORT: '0',
-      CREATORHUB_TOKEN: TEST_TOKEN,
-    });
-    expect(r).toMatchObject({ code: 2, ready: false });
-    expect(r.output).toContain('real data folder');
-    expect(fs.readdirSync(path.join(home, 'CreatorHub'))).toEqual([]);
-  });
-
-  it('starts on the real folder when launchd started it', async () => {
-    const home = tempHome();
-    const r = await runMain({
-      HOME: home,
-      CREATORHUB_HOME: path.join(home, 'CreatorHub'),
-      CREATORHUB_LAUNCHED_BY: 'launchd',
-      CREATORHUB_PORT: '0',
-      CREATORHUB_TOKEN: TEST_TOKEN,
-    });
-    expect(r.ready).toBe(true);
-    expect(fs.existsSync(path.join(home, 'CreatorHub', 'data'))).toBe(true);
-  });
-
-  it('starts on any other folder (tests, smoke checks) without the marker', async () => {
-    const home = tempHome();
-    // qc-release's smoke check: HOME and CREATORHUB_HOME both the temporary folder.
-    const r = await runMain({
-      HOME: home,
-      CREATORHUB_HOME: home,
-      CREATORHUB_PORT: '0',
-      CREATORHUB_TOKEN: TEST_TOKEN,
-    });
-    expect(r.ready).toBe(true);
-    expect(r.output).toMatch(/"address":"http:\/\/127\.0\.0\.1:\d+"/);
+    expect(fs.readdirSync(home)).toEqual([]);
   });
 });
