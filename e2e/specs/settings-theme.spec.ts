@@ -2,6 +2,8 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { goTo, shellOf } from '../fixtures/nav.js';
+import { v2Palettes } from '../../packages/design-tokens/src/index.js';
 
 /*
  * QC-038 設定 v2 (PT-20261119-001 「v2 · 設定」): category list with in-page
@@ -22,8 +24,13 @@ const pinnedTheme = (page: Page) =>
   page.evaluate<string | null>('document.documentElement.dataset.theme ?? null');
 const pageBackground = (page: Page) =>
   page.evaluate<string>('getComputedStyle(document.body).backgroundColor');
-const LIGHT_BG = 'rgb(246, 245, 241)';
-const DARK_BG = 'rgb(22, 22, 21)';
+/** The page background of each theme: v1's, or v2's bgApp token (QC-161). */
+const V1_BG = { light: 'rgb(246, 245, 241)', dark: 'rgb(22, 22, 21)' } as const;
+const rgb = (hex: string): string =>
+  `rgb(${[1, 3, 5].map((i) => String(parseInt(hex.slice(i, i + 2), 16))).join(', ')})`;
+async function background(page: Page, scheme: 'light' | 'dark'): Promise<string> {
+  return (await shellOf(page)) === 'v2' ? rgb(v2Palettes[scheme].bgApp) : V1_BG[scheme];
+}
 
 test('設定：分類導覽、主題即時套用並記住、備份預設 3 份', async ({ desktop }) => {
   const { page, backend } = desktop;
@@ -32,10 +39,7 @@ test('設定：分類導覽、主題即時套用並記住、備份預設 3 份',
   await page.emulateMedia({ colorScheme: 'light' });
 
   const openSettings = async () => {
-    await page
-      .getByRole('navigation', { name: '主導航' })
-      .getByRole('button', { name: '設定', exact: true })
-      .click();
+    await goTo(page, '設定');
     await expect(page.getByRole('radiogroup', { name: '主題' })).toBeVisible();
   };
   await openSettings();
@@ -69,14 +73,14 @@ test('設定：分類導覽、主題即時套用並記住、備份預設 3 份',
       'true',
     );
     expect(await pinnedTheme(page)).toBeNull();
-    expect(await pageBackground(page)).toBe(LIGHT_BG);
+    expect(await pageBackground(page)).toBe(await background(page, 'light'));
     await shot(page, '01-settings-light');
   });
 
   await test.step('選深色：整頁立即變深，重新開啟後仍是深色', async () => {
     await themes.getByRole('radio', { name: '深色' }).click();
     expect(await pinnedTheme(page)).toBe('dark');
-    await expect.poll(() => pageBackground(page)).toBe(DARK_BG);
+    await expect.poll(() => pageBackground(page)).toBe(await background(page, 'dark'));
     await shot(page, '02-settings-dark');
     await page.reload();
     await openSettings();
@@ -85,7 +89,7 @@ test('設定：分類導覽、主題即時套用並記住、備份預設 3 份',
       'true',
     );
     expect(await pinnedTheme(page)).toBe('dark');
-    expect(await pageBackground(page)).toBe(DARK_BG);
+    expect(await pageBackground(page)).toBe(await background(page, 'dark'));
   });
 
   await test.step('方向鍵切換主題；跟隨系統顯示目前的外觀', async () => {
@@ -102,7 +106,7 @@ test('設定：分類導覽、主題即時套用並記住、備份預設 3 份',
       'aria-checked',
       'true',
     );
-    await expect.poll(() => pageBackground(page)).toBe(LIGHT_BG);
+    await expect.poll(() => pageBackground(page)).toBe(await background(page, 'light'));
   });
 
   await test.step('分類各自一頁：切換只換右側、焦點到頁標題、分類欄不動（QC-057）', async () => {

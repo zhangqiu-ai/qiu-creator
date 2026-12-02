@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 
 /*
  * QC-054 New API 模型下拉: the list is asked from the relay only when opened
@@ -56,10 +57,7 @@ test('New API 模型：打開才查詢、只列對話／顯示全部、搜尋與
   const savedModel = async () =>
     (await backend.client.ai.providers()).items.find((p) => p.provider === 'new-api')?.text_model;
 
-  await page
-    .getByRole('navigation', { name: '主導航' })
-    .getByRole('button', { name: '設定', exact: true })
-    .click();
+  await goTo(page, '設定');
   await page
     .getByRole('navigation', { name: '設定分類' })
     // The name gains the status dot's label (「AI 服務 AI 服務有待處理的項目」) once the

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { createClient, type CreatorHubClient } from '../../packages/api-client/src/index.js';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 import { editorSide, showSideTab } from '../fixtures/side.js';
 
 /*
@@ -238,7 +239,7 @@ test('設定 › Agent 與 MCP：範圍、直接修改的確認、限定項目�
 
   const detail = page.locator('.ag__detail');
   await test.step('匯入任務頁留一個連結到設定', async () => {
-    await nav(page).getByRole('button', { name: '匯入任務', exact: true }).click();
+    await goTo(page, '匯入任務');
     await page.getByRole('button', { name: '前往設定' }).click();
     await expect(page.getByRole('heading', { name: 'Agent 與 MCP', level: 1 })).toBeFocused();
     await expect(page.locator('.ag-token')).toHaveCount(1);

@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 import { showSideTab } from '../fixtures/side.js';
 import { startScreencast } from '../fixtures/screencast.js';
 
@@ -56,7 +57,7 @@ test('設定與 AI：分段切換、設定分類、測試連線（測試模式�
   await expect(page.locator('.seg-glide')).toHaveCount(0);
   await expect(page.locator('[data-gliding]')).toHaveCount(0);
 
-  await ui.nav.getByRole('button', { name: '設定', exact: true }).click();
+  await goTo(page, '設定');
   await ui.cat(/^本機服務/).click();
   await expect(ui.cat(/^本機服務/)).toHaveAttribute('aria-current', 'page');
   await ui.cat(/^AI 服務/).click();
@@ -105,7 +106,7 @@ test('設定與 AI 動效錄影（正常速度）與減少動態效果', async (
   await expect(page.locator('.seg-glide')).toHaveCount(0);
 
   // Settings: each category fades in; the test card grows to its result.
-  await ui.nav.getByRole('button', { name: '設定', exact: true }).click();
+  await goTo(page, '設定');
   for (const name of [/^本機服務/, /^外觀/, /^AI 服務/]) {
     await ui.cat(name).click();
     await expect(ui.cat(name)).toHaveAttribute('aria-current', 'page');
@@ -125,7 +126,7 @@ test('設定與 AI 動效錄影（正常速度）與減少動態效果', async (
 
   // Reduce Motion: segments switch without gliding.
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await ui.nav.getByRole('button', { name: '全部作品', exact: true }).click();
+  await goTo(page, '全部作品');
   await ui.view.getByRole('button', { name: '列表' }).click();
   expect(await page.locator('.seg-glide').count()).toBe(0);
   await shot(page, 'area5-reduced-segment');

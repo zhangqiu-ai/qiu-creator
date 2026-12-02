@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 
 /*
  * QC-127, fixes from the QC-125 interface audit: a failed 匯入任務 list shows
@@ -23,9 +24,6 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
-const goTo = async (page: Page, name: string) => {
-  await nav(page).getByRole('button', { name, exact: true }).click();
-};
 
 /** An import job written straight into the temporary database, in any state. */
 function insertJob(

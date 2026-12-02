@@ -1,11 +1,6 @@
 {
   "known": [
     {
-      "file": "agent-proposals.spec.ts",
-      "title": "設定 › Agent 與 MCP：範圍、直接修改的確認、限定項目、活動與恢復上一版；匯入任務的連結",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
       "file": "ai-candidate-layout.spec.ts",
       "title": "擴寫變長時把下方圖片推下去、縮寫變短時收回；原始碼模式不蓋文字",
       "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
@@ -43,22 +38,7 @@
     {
       "file": "audit-fixes.spec.ts",
       "title": "匯入任務載入失敗：只換掉列表區，沒有假的 0，側欄一致（QC-127）",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
-      "file": "audit-fixes.spec.ts",
-      "title": "被擋下的匯入不給「重試」，可改網址（QC-127）",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
-      "file": "audit-fixes.spec.ts",
-      "title": "按鈕按下有回饋；減少動態效果只變顏色（QC-127）",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
-      "file": "audit-fixes.spec.ts",
-      "title": "空狀態只放能用的操作；Prompt 頁打開就有選中的指令（QC-127）",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+      "why": "A＋：匯入任務的計數在 v1 側欄；v2 側欄沒有匯入任務，計數要在 v2 的對應位置驗（需確認位置）"
     },
     {
       "file": "editor-insert.spec.ts",
@@ -104,11 +84,6 @@
       "file": "editor-tabs.spec.ts",
       "title": "截圖：三種語言與深色",
       "why": "C、D：v1 分頁列、「原始碼」按鈕、側欄"
-    },
-    {
-      "file": "fixed-page-headers.spec.ts",
-      "title": "全部作品與設定：頁首固定，捲到底仍在原位，分隔線隨捲動出現",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
     },
     {
       "file": "fulltext-results.spec.ts",
@@ -181,14 +156,9 @@
       "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
     },
     {
-      "file": "model-picker.spec.ts",
-      "title": "New API 模型：打開才查詢、只列對話／顯示全部、搜尋與鍵盤選取、手動輸入、標記、錯誤、Base URL 建議",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
       "file": "new-api.spec.ts",
       "title": "設定 New API、獨立確認使用告知，並切換供應商改寫",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+      "why": "B：入口已改用 goTo；接著用 v1 的「AI 改寫」側邊面板，v2 是 AI 檢查器（M4／M5 後改）"
     },
     {
       "file": "overlay-close-flicker.spec.ts",
@@ -227,28 +197,8 @@
     },
     {
       "file": "prompts-page.spec.ts",
-      "title": "內建唯讀可複製、自訂指令的建立與儲存、搜尋高亮、刪除確認",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
-      "file": "prompts-page.spec.ts",
-      "title": "AI 直接寫入內容框：空白時生成、有內容時修改、撤銷、歷史恢復",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
-      "file": "prompts-page.spec.ts",
-      "title": "長內容：整頁捲得到底、游標所在行看得到、框底一列一直在",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
-      "file": "prompts-page.spec.ts",
-      "title": "匯出與匯入：同名另存副本，不覆蓋",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
-      "file": "prompts-page.spec.ts",
       "title": "Prompt 頁：淺色、深色與 English 都排得下",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
+      "why": "A＋：入口已改用 goTo；English 那一步驗 v1 英文側欄的 Prompts 按鈕，v2 沒有"
     },
     {
       "file": "publish-data.spec.ts",
@@ -316,33 +266,8 @@
       "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
     },
     {
-      "file": "semantic-sources.spec.ts",
-      "title": "來源與連線方式：同意框與設定頁都寫明，資料來自服務（QC-150）",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
-      "file": "semantic-sources.spec.ts",
-      "title": "鏡像失敗時改用官方：下載中顯示正在用哪個來源（QC-150）",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
-      "file": "semantic-sources.spec.ts",
-      "title": "兩個來源都失敗：分別說明原因，保留重新下載（QC-150）",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
       "file": "server-text.spec.ts",
       "title": "服務端文字跟隨介面語言：English 的 AI 錯誤、简体的備份錯誤",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
-      "file": "settings-ai-motion.spec.ts",
-      "title": "設定與 AI：分段切換、設定分類、測試連線（測試模式不滑動）",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
-      "file": "settings-theme.spec.ts",
-      "title": "設定：分類導覽、主題即時套用並記住、備份預設 3 份",
       "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
     },
     {
@@ -354,16 +279,6 @@
       "file": "sidebar.spec.ts",
       "title": "側欄：分組、調寬上下限、收起圖示列、記住狀態與服務狀態點",
       "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
-    },
-    {
-      "file": "text-script.spec.ts",
-      "title": "作品文字字體：全域設定與項目覆寫",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
-      "file": "ui-sdk.spec.ts",
-      "title": "UI SDK：選單、彈出層、對話框、大圖、分頁與單選都是 UI SDK 的部件",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
     },
     {
       "file": "video-fullscreen.spec.ts",
