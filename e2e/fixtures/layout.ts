@@ -15,7 +15,8 @@ import { expect, type Page } from '@playwright/test';
  * - text-spill:   text runs out of its box into its neighbours
  * - lone-wrap:    a wrapped row of controls leaves one button (or a "+") alone on its line
  * - input-short:  a one-line input under 32 px high
- * - textarea-rows: a multi-line input showing fewer than 3 lines
+ * - textarea-rows: a multi-line input showing fewer than 3 lines (one marked
+ *   data-autogrow is a one-line field that grows: checked as an input)
  * - textarea-scroll: a multi-line input whose text needs scrolling inside it
  *
  * Each violation has a `key` that does not depend on the language or the
@@ -195,6 +196,13 @@ const CHECK = String.raw`(() => {
       if (!framed(el)) for (let a = el.parentElement, i = 0; a && i < 2; a = a.parentElement, i++) if (framed(a) && a.getBoundingClientRect().height < 120) { frame = a; break; }
       const h = frame.getBoundingClientRect().height;
       if (h < 31.5) add('input-short', el, '高 ' + Math.round(h) + 'px（最低 32）');
+    } else if (el.hasAttribute('data-autogrow') && !(parseFloat(s.maxHeight) > 0)) {
+      // A growing field must stop somewhere: without a max-height the scroll rule would never apply.
+      add('textarea-rows', el, 'data-autogrow 沒有 max-height');
+    } else if (el.hasAttribute('data-autogrow')) {
+      // A one-line field that grows with its text (the v2 title, decision 2026-12-01): a one-line input's rule.
+      if (r.height < 31.5) add('input-short', el, '高 ' + Math.round(r.height) + 'px（最低 32）');
+      if (el.scrollHeight > el.clientHeight + 2 && el.clientHeight < parseFloat(s.maxHeight || '0') - 2) add('textarea-scroll', el, '內容要捲動才看得到（' + el.scrollHeight + '/' + el.clientHeight + '）');
     } else {
       const lh = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2;
       const pad = parseFloat(s.paddingTop) + parseFloat(s.paddingBottom);

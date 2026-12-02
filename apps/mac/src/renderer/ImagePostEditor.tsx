@@ -78,6 +78,7 @@ import { useSavedAt } from './editor-status.js';
 import { WorkSession, type Draft, type DraftCover, type SaveError } from './work-session.js';
 import { isV2 } from './shell.js';
 import { workFrame } from './work-v2.js';
+import { ReferenceBar, useReference } from './adapt-reference.js';
 
 const EMPTY_INSERT: InsertState = { pending: [], notice: null };
 /** Crops shown when choosing a cover (PT-20261121-001): 3:4, 1:1, 2.35:1. */
@@ -163,7 +164,11 @@ function PostEditor({
   const draft = state.draft;
   const ids = useMemo(() => draft.images ?? [], [draft.images]);
   const cover = draft.cover ?? null;
-  const readOnly = state.readOnly !== null;
+  // v2 適配 (QC-161 M5): the work is a read-only reference there; the status bar still says
+  // whether it is really read-only.
+  const reference = useReference(work.id);
+  const lockedReadOnly = state.readOnly !== null;
+  const readOnly = lockedReadOnly || reference;
   const mounts = useMounts(client);
   const source = externalSource(work, mounts, userHome);
   // External works keep their files in their own folder: nothing is copied in (QC-045/046 backend).
@@ -480,10 +485,10 @@ function PostEditor({
       ...(rev === undefined ? {} : { revision: rev }),
       save: state.status,
       status: state.draft.status,
-      readOnly,
+      readOnly: lockedReadOnly,
       savedAt,
     });
-  }, [work.id, rev, state.status, state.draft.status, readOnly, savedAt]);
+  }, [work.id, rev, state.status, state.draft.status, lockedReadOnly, savedAt]);
   useEffect(() => {
     if (!isV2()) return;
     workFrame().setCommands(work.id, {
@@ -620,6 +625,7 @@ function PostEditor({
         aria-label={t('imagePost.pageLabel')}
         inert={state.status === 'conflict'}
       >
+        {reference && <ReferenceBar workId={work.id} />}
         {!isV2() && (
           <header className="editor__bar">
             <span className="post__kind">

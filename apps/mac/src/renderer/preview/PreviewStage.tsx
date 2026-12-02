@@ -76,6 +76,8 @@ export interface PreviewStageProps {
   publish: ReactNode;
   /** 發布資料's own buttons (AI 從正文提取), right of the screen tabs instead of the zoom. */
   publishTools: ReactNode;
+  /** v2 (QC-161 M5): tools beside the zoom on the phone screens (跟隨 on 正文). */
+  phoneTools?: ReactNode;
   /** Bumped when follow should scroll the body screen to the current block. */
   followTick: number;
   /** Follow scrolls smoothly unless reduced motion. */
@@ -106,6 +108,7 @@ export function PreviewStage({
   onZoom,
   publish,
   publishTools,
+  phoneTools,
   followTick,
   follow,
   bodyBar,
@@ -284,6 +287,7 @@ export function PreviewStage({
           </TabsList>
         </Tabs>
         {!onPhone && publishTools}
+        {onPhone && phoneTools}
         <div className="pv-zoom" role="group" aria-label={t('previewPanel.zoom')} hidden={!onPhone}>
           <button
             type="button"
