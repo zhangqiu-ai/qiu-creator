@@ -108,8 +108,19 @@
   overflow: hidden;
   /* A floating layer's edge, 3:1 or more in light and dark (QC-184). */
   border-color: var(--ui-border-overlay);
-  /* In at base (out), as the director's motion note asks; the modal layer fades it out at fast. */
+  /* QC-182 F2: in at base (out) from the top centre, 0.97; the modal layer fades it out at fast (F3). */
+  transform-origin: top center;
   animation-duration: var(--qc-dur-base);
+}
+/* F1: from the sidebar's 搜尋 it grows from the field (0.96, the origin set where it opens). */
+:root[data-shell='v2'] .scrim > .dialog.palette[data-from='field'] {
+  animation-name: qc-palette-grow;
+}
+@keyframes qc-palette-grow {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
 }
 :root[data-shell='v2'] .palette__field {
   flex: none;

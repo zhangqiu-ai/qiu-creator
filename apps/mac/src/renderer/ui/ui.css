@@ -38,9 +38,9 @@
   white-space: nowrap;
   cursor: default;
   transition:
-    background-color 120ms,
-    border-color 120ms,
-    color 120ms;
+    background-color var(--qc-motion-hover),
+    border-color var(--qc-motion-hover),
+    color var(--qc-motion-hover);
 }
 :root[data-shell='v2'] .ui-btn--sm {
   height: 28px;
@@ -321,6 +321,7 @@
   font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
+  transition: color var(--qc-dur-fast) var(--qc-ease-out);
 }
 :root[data-shell='v2'] .ui-seg__item[data-checked] {
   color: var(--ui-text-primary);
@@ -333,16 +334,19 @@
 :root[data-shell='v2'] .ui-seg__indicator {
   position: absolute;
   z-index: var(--qc-z-behind);
-  top: var(--segmented-control-indicator-top);
-  left: var(--segmented-control-indicator-left);
+  top: 0;
+  left: 0;
+  /* QC-182 A1, G12, H3: it slides (translate) to the new item, `snappy` drawn as base/out;
+     its own width follows (absolutely placed: nothing around it is laid out again). */
+  translate: var(--segmented-control-indicator-left) var(--segmented-control-indicator-top);
   width: var(--segmented-control-indicator-width);
   height: var(--segmented-control-indicator-height);
   border-radius: var(--ui-radius-sm);
   background: var(--ui-bg-surface);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
   transition:
-    left 180ms,
-    width 180ms;
+    translate var(--qc-dur-base) var(--qc-ease-out),
+    width var(--qc-dur-base) var(--qc-ease-out);
 }
 :root[data-shell='v2'] .ui-seg__indicator:not([data-visible]) {
   visibility: hidden;

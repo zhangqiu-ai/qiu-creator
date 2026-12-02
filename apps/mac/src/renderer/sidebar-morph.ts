@@ -71,7 +71,11 @@ export function snapshotSidebar(nav: HTMLElement | null): SidebarSnapshot | null
 }
 
 /** Animate from the snapshot to the sidebar as it is now (call after the change is in the DOM). */
-export function morphSidebar(nav: HTMLElement | null, snap: SidebarSnapshot | null): void {
+export function morphSidebar(
+  nav: HTMLElement | null,
+  snap: SidebarSnapshot | null,
+  content?: HTMLElement | null,
+): void {
   if (nav === null || snap === null) return;
   const { ghost, rect } = snap;
   const mode = currentMotionMode();
@@ -83,7 +87,9 @@ export function morphSidebar(nav: HTMLElement | null, snap: SidebarSnapshot | nu
   const fast = { duration: duration.fast, easing: easing.out };
   const animations: Animation[] = [];
   // The content beside it starts where it was and slides to its new place.
-  const main = nav.parentElement?.querySelector<HTMLElement>(':scope > .shell__main') ?? null;
+  // v2 (QC-182 C1–C3) passes its main column (top bar and page); v1's is the sidebar's sibling.
+  const main =
+    content ?? nav.parentElement?.querySelector<HTMLElement>(':scope > .shell__main') ?? null;
   if (main !== null && moves(mode) && shift !== 0)
     animations.push(
       main.animate(

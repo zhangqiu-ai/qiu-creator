@@ -1,0 +1,261 @@
+/*
+ * v2's small state changes (QC-182, docs/qc161/motion-v2.md I5, I6, I12, F10).
+ * Colours ease, nothing scales or rises. Reduce Motion, lite and test mode
+ * are handled once in styles.css (`*` rules marked !important).
+ */
+
+/* I5 hover: background, edge and text colour ease in `fast` (--qc-motion-hover). :where keeps
+   these at the specificity of :root[data-shell], so a part's own transition still wins. */
+:root[data-shell='v2']
+  :where(
+    .ui-save__action,
+    .ui-tag__remove,
+    .ui-suggest,
+    .ui-origin__undo,
+    .ui-card,
+    .ui-row,
+    .v2-top .tab,
+    .v2-sb .sb__nav,
+    .v2-sb__settings,
+    .ai__preset,
+    .ai__manage,
+    .v2-glance__row,
+    .ai2__manage,
+    .ai2__row,
+    .ftb2 .ftb__btn,
+    .ftb2 .ftb2__ask,
+    .ftb2__item,
+    #history-panel .rev,
+    .ui-chip,
+    .seg button,
+    .tbl tbody td,
+    .trow,
+    .pr-row,
+    .side__tab
+  ) {
+  transition:
+    background-color var(--qc-motion-hover),
+    border-color var(--qc-motion-hover),
+    color var(--qc-motion-hover),
+    box-shadow var(--qc-motion-hover),
+    text-decoration-color var(--qc-motion-hover);
+}
+
+/* I6 press: 1 px down at once (`instant`); disabled buttons give nothing back (QC-127). */
+:root[data-shell='v2'] .ui-btn {
+  transition:
+    background-color var(--qc-motion-hover),
+    border-color var(--qc-motion-hover),
+    color var(--qc-motion-hover),
+    translate var(--qc-dur-instant) var(--qc-ease-out);
+}
+:root[data-shell='v2'] .ui-btn:active:not([data-disabled], :disabled) {
+  translate: 0 1px;
+}
+:root[data-shell='v2'] .ui-btn--secondary:active:not([data-disabled], :disabled),
+:root[data-shell='v2'] .ui-btn--ghost:active:not([data-disabled], :disabled) {
+  background: var(--ui-bg-selected);
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-shell='v2'] .ui-btn:active {
+    translate: none;
+  }
+}
+:root[data-motion='lite'][data-shell='v2'] .ui-btn:active {
+  translate: none;
+}
+
+/* I12 save state: what it says comes in with a `fast` fade in the same place; nothing flashes. */
+:root[data-shell='v2'] .ui-save > * {
+  animation: qc-fade-in var(--qc-dur-fast) var(--qc-ease-out);
+}
+
+/* F10 a search hit: its mark fades in (`fast`); weight and line height stay, so no card grows. */
+@keyframes qc-hit-in {
+  from {
+    background-color: transparent;
+    box-shadow: 0 0 0 1px transparent;
+  }
+}
+:root[data-shell='v2'] mark.hit {
+  animation: qc-hit-in var(--qc-dur-fast) var(--qc-ease-out);
+}
+
+/* F4, F5 the one search's results: a row that comes in fades in from 0.98 (`base`, out); rows
+   that stay keep their node (stable keys) and so never play it again. ↑↓ is instant (F6). */
+@keyframes qc-row-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+:root[data-shell='v2'] .palette__item,
+:root[data-shell='v2'] .palette__group-h {
+  animation: qc-row-in var(--qc-dur-base) var(--qc-ease-out);
+}
+
+/* C6 項目 opening: the arrow turns (`fast`) and the list is revealed from the top (`base`, out),
+   drawn with clip and opacity, so nothing below it is laid out frame by frame. Closing is at once. */
+:root[data-shell='v2'] .sb-proj__toggle > .icon {
+  transition: rotate var(--qc-dur-fast) var(--qc-ease-out);
+}
+@keyframes qc-fold-open {
+  from {
+    opacity: 0;
+    clip-path: inset(0 0 100% 0);
+  }
+}
+:root[data-shell='v2'] .v2-sb:not(.sb--rail) .sb-proj__list {
+  animation: qc-fold-open var(--qc-dur-base) var(--qc-ease-out);
+}
+
+/* I1, F8 an empty state (shown only once a request has come back empty): fades in and rises
+   `rise` (8 px), `base`, out. Reduce Motion: the fade only. */
+@keyframes qc-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+:root[data-shell='v2'] main.page .state-card {
+  animation: qc-rise-in var(--qc-dur-base) var(--qc-ease-out);
+}
+
+/* G3, G5, G6 a field's mark (AI 填入 · 撤銷, 已撤銷 · 重做, 已手改): a new mark is a new element
+   (keyed by its kind) and comes in at its place: AI's from 0.96 (`base`), the others fade (`fast`). */
+@keyframes qc-mark-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+:root[data-shell='v2'] .pd-chip {
+  animation: qc-mark-in var(--qc-dur-base) var(--qc-ease-out);
+}
+:root[data-shell='v2'] .pd-chip:not(.pd-chip--ai) {
+  animation: qc-fade-in var(--qc-dur-fast) var(--qc-ease-out);
+}
+/* G3 what AI just wrote has the AI tint for 1.2 s, which then fades (`slow`). */
+@keyframes qc-ai-written {
+  0%,
+  79% {
+    background-color: var(--ui-ai-soft);
+  }
+}
+:root[data-shell='v2'] .pd-card:has(.pd-chip--ai[data-fresh]) :is(input, textarea) {
+  animation: qc-ai-written calc(1200ms + var(--qc-dur-slow)) linear;
+}
+
+/* B3 the inspector's tabs: the chosen tab's background is UI SDK's indicator and slides
+   (translate, `base`) to the next tab; the content changes with a `fast` fade, no slide. */
+:root[data-shell='v2'] :is(.side__tabs, .pv-tabs) {
+  position: relative;
+  isolation: isolate;
+}
+:root[data-shell='v2'] :is(.side__tab, .pv-tab)[aria-selected='true'] {
+  border-color: transparent;
+  background: transparent;
+}
+/* G1 the platforms in 適配 and 發布: the same sliding background. */
+:root[data-shell='v2'] :is(.side__ind, .pv-ind) {
+  position: absolute;
+  z-index: var(--qc-z-behind);
+  top: 0;
+  left: 0;
+  translate: var(--active-tab-left) var(--active-tab-top);
+  width: var(--active-tab-width);
+  height: var(--active-tab-height);
+  box-sizing: border-box;
+  border: 1px solid var(--qc-line);
+  border-radius: 7px;
+  background: var(--qc-surface);
+  transition:
+    translate var(--qc-dur-base) var(--qc-ease-out),
+    width var(--qc-dur-base) var(--qc-ease-out);
+}
+:root[data-shell='v2'] :is(.side__ind, .pv-ind):not([data-visible]) {
+  visibility: hidden;
+}
+:root[data-shell='v2'] :is(.side__ind, .pv-ind)[data-activation-direction='none'] {
+  transition: none;
+}
+:root[data-shell='v2'] .side__pane:not([hidden]) {
+  animation: qc-fade-in var(--qc-dur-fast) var(--qc-ease-out);
+}
+
+:root[data-shell='v2'] .pv-ind {
+  border-radius: 8px;
+}
+
+/* G9, H1 a platform's state and a 發布檢查 row: a new icon comes in from 0.9 (`base`, out, no
+   bounce), its words and numbers fade in (`fast`); the row itself never moves. */
+@keyframes qc-icon-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+:root[data-shell='v2'] :is(.pcheck__row, .pv-tab2) > .icon {
+  animation: qc-icon-in var(--qc-dur-base) var(--qc-ease-out);
+}
+:root[data-shell='v2'] :is(.pcheck__detail, .pv-tab2__state) {
+  animation: qc-fade-in var(--qc-dur-fast) var(--qc-ease-out);
+}
+
+/* A4 the mode bar's primary button: its words change with a `fast` fade in place. */
+:root[data-shell='v2'] .v2-modebar__next {
+  animation: qc-fade-in var(--qc-dur-fast) var(--qc-ease-out);
+}
+
+/* G2, G4, I13 the AI run's line and the other notes above the fields: each state is its own note,
+   which fades in where the last one was (`fast`); a warning that stays comes in at `base`. */
+:root[data-shell='v2'] .pd-note {
+  animation: qc-fade-in var(--qc-dur-fast) var(--qc-ease-out);
+}
+:root[data-shell='v2'] .pd-note--warn {
+  animation-duration: var(--qc-dur-base);
+}
+
+/* G11 同步: after a step change the new step fades in and comes `rise` (8 px) from its side;
+   the dialog takes its new height at once. */
+@keyframes qc-from-right {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+@keyframes qc-from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+:root[data-shell='v2'] .sync[data-moved][data-step='2'] {
+  animation: qc-from-right var(--qc-dur-base) var(--qc-ease-out);
+}
+:root[data-shell='v2'] .sync[data-moved][data-step='1'] {
+  animation: qc-from-left var(--qc-dur-base) var(--qc-ease-out);
+}
+
+/* F7 a slow search's spinner fades in (`fast`) and keeps turning; the old results stay. */
+:root[data-shell='v2'] :is(.search__busy, .palette__busy) {
+  animation:
+    spin var(--qc-dur-spinner) linear infinite,
+    qc-fade-in var(--qc-dur-fast) var(--qc-ease-out);
+}
+
+/* G8 over the suggested length: the count turns to the warning colour (`fast`); nothing shakes. */
+:root[data-shell='v2'] .pd-count {
+  transition: color var(--qc-dur-fast) var(--qc-ease-out);
+}
+
+/* B4 the inspector's 提案 icon (only while proposals wait) comes in from 0.96 (`base`, out). */
+@keyframes qc-pop-scale {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+:root[data-shell='v2'] .v2-modebar__inspectors [data-inspector='proposals'] {
+  animation: qc-pop-scale var(--qc-dur-base) var(--qc-ease-out);
+}

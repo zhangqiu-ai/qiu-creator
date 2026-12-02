@@ -9,7 +9,7 @@ import {
   CommandList,
 } from '@ui-sdk/react/command';
 import { DialogTitle } from '@ui-sdk/react/dialog';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ModalShell } from './Dialog.js';
 import { ASSET_KIND, WORK_TYPE } from './format.js';
 import { Icon, type IconName } from './Icon.js';
@@ -102,6 +102,17 @@ export function SearchPalette({
   // picking a result leaves focus to the page it opens.
   const opener = useRef(document.activeElement);
   const picked = useRef(false);
+  // QC-182 F1: opened from the sidebar's 搜尋, it grows from there (its top left); from ⌘K (F2),
+  // from the top centre, as dialogs do.
+  useLayoutEffect(() => {
+    const from = opener.current;
+    const box = panel.current;
+    if (!(from instanceof HTMLElement) || box === null || !from.matches('.v2-sb__search')) return;
+    const a = from.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    box.style.transformOrigin = `${String(Math.round(a.left - b.left))}px ${String(Math.round(a.top - b.top))}px`;
+    box.dataset['from'] = 'field';
+  }, []);
   useEffect(() => {
     const back = opener.current;
     return () => {
