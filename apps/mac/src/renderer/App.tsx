@@ -34,6 +34,7 @@ import { AiWorkbenchPage } from './AiWorkbenchPage.js';
 import { SettingsPage } from './SettingsPage.js';
 import { Sidebar, useSidebarState, type NavPage } from './Sidebar.js';
 import { FrameV2, NewWorkMenu, SidebarV2, TopBarV2 } from './ShellV2.js';
+import { SearchPalette, type PaletteTarget } from './SearchPalette.js';
 import { isV2 } from './shell.js';
 import { SidebarProjects, SidebarTrash, type LibraryScope } from './SidebarProjects.js';
 import { ProjectsStore } from './projects-store.js';
@@ -710,28 +711,42 @@ export function App() {
         });
       });
   };
-  /** ⌘K: 全部作品 with its search field focused, wherever the window is. */
-  const searchWorks = () => {
-    const focusField = () => {
-      const field = document.querySelector<HTMLInputElement>(
-        '.shell__main > .page .page__tools .search input',
-      );
-      field?.focus();
-      field?.select();
-    };
-    // Already there: only the caret moves, at once. Going through openScope re-rendered
-    // the library and waited two frames first (QC-177).
-    if (route.page === 'library' && scope.kind === 'all') {
-      focusField();
-      return;
+  // QC-180: ⌘K and the sidebar's search open the one search (SearchPalette).
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const pickFromPalette = (target: PaletteTarget) => {
+    setPaletteOpen(false);
+    switch (target.kind) {
+      case 'work':
+        openWork(target.id);
+        return;
+      case 'project':
+        openScope({ kind: 'project', id: target.id });
+        return;
+      case 'asset':
+        setRoute({ page: 'assets', focusAssetId: target.id });
+        return;
+      case 'prompts':
+        setRoute({ page: 'prompts' });
+        return;
+      case 'settings':
+        setRoute(
+          target.section === null
+            ? { page: 'settings' }
+            : { page: 'settings', section: target.section },
+        );
+        return;
+      case 'new':
+        createWork(target.type);
+        return;
+      case 'page':
+        if (target.page === 'library') openScope({ kind: 'all' });
+        else if (target.page === 'trash') openScope({ kind: 'trash' });
+        else if (target.page === 'assets') go('assets');
+        else setRoute({ page: target.page });
+        focusPageTitle();
+        return;
     }
-    openScope({ kind: 'all' });
-    requestAnimationFrame(() => {
-      requestAnimationFrame(focusField);
-    });
   };
-  const searchRef = useRef(searchWorks);
-  searchRef.current = searchWorks;
   useEffect(() => {
     if (!v2) return;
     const onKey = (e: KeyboardEvent) => {
@@ -743,7 +758,7 @@ export function App() {
       e.preventDefault();
       // Capture, so the editor's own ⌘K (insert link) does not take it first.
       e.stopPropagation();
-      if (key === 'k') searchRef.current();
+      if (key === 'k') setPaletteOpen(true);
       else setNewOpen(true);
     };
     window.addEventListener('keydown', onKey, true);
@@ -1040,21 +1055,15 @@ export function App() {
         focusPageTitle();
       }}
       failedImports={failedImports}
-      trashCount={projectsState.trashCount}
       service={service}
       address={address}
       onRecheck={() => {
         if (client === null) tryConnect();
         else checkHealth();
       }}
-      onOpenTrash={() => {
-        openScope({ kind: 'trash' });
-        focusPageTitle();
+      onSearch={() => {
+        setPaletteOpen(true);
       }}
-      onOpenAppearance={() => {
-        setRoute({ page: 'settings', section: 'appearance' });
-      }}
-      onSearch={searchWorks}
       newWork={(rail) => (
         <NewWorkMenu
           kind={rail ? 'rail' : 'row'}
@@ -1088,6 +1097,14 @@ export function App() {
                   current: route.page === 'proposals',
                   onOpen: () => {
                     setRoute({ page: 'proposals' });
+                    focusPageTitle();
+                  },
+                }}
+                trash={{
+                  count: projectsState.trashCount,
+                  current: route.page === 'library' && scope.kind === 'trash',
+                  onOpen: () => {
+                    openScope({ kind: 'trash' });
                     focusPageTitle();
                   },
                 }}
@@ -1129,13 +1146,15 @@ export function App() {
                     />
                     {v2 ? (
                       <>
-                        <TopBarV2
-                          tabsHost={setTabsHost}
-                          save={topSave}
-                          editor={route.page === 'editor'}
-                          newWork={<NewWorkMenu kind="top" onCreate={createWork} />}
-                        />
+                        {/* QC-180: the sidebar is one column from the window's top; the top
+                            bar (tabs, save state) and the page are the column beside it. */}
                         <FrameV2 state={sidebar} sidebar={sidebarV2}>
+                          <TopBarV2
+                            tabsHost={setTabsHost}
+                            save={topSave}
+                            editor={route.page === 'editor'}
+                            newWork={<NewWorkMenu kind="top" onCreate={createWork} />}
+                          />
                           {main}
                         </FrameV2>
                       </>
@@ -1144,6 +1163,16 @@ export function App() {
                         {sidebarV1}
                         {main}
                       </>
+                    )}
+                    {v2 && paletteOpen && client !== null && (
+                      <SearchPalette
+                        client={client}
+                        projects={projectsState.projects ?? []}
+                        onPick={pickFromPalette}
+                        onClose={() => {
+                          setPaletteOpen(false);
+                        }}
+                      />
                     )}
                     <ToastHost />
                     <ImageCopyLayer />

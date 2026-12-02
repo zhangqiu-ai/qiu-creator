@@ -88,3 +88,94 @@
   gap: 6px;
   color: var(--ui-text-primary);
 }
+
+/* The one search (QC-180, SearchPalette.tsx): a field over grouped results, in the modal layer. */
+:root[data-shell='v2'] .palette__away {
+  position: absolute;
+  inset: 0;
+}
+:root[data-shell='v2'] .scrim > .dialog.palette {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(640px, 100%);
+  max-height: min(560px, calc(100vh - 144px));
+  padding: 0;
+  overflow: hidden;
+  /* In at base (out), as the director's motion note asks; the modal layer fades it out at fast. */
+  animation-duration: var(--qc-dur-base);
+}
+:root[data-shell='v2'] .palette__field {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .palette__input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ui-text-primary);
+  font: inherit;
+  font-size: 15px;
+}
+:root[data-shell='v2'] .palette__input::placeholder {
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .palette__list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px;
+}
+:root[data-shell='v2'] .palette__group + .palette__group {
+  margin-top: 4px;
+}
+:root[data-shell='v2'] .palette__group-h {
+  padding: 8px 10px 4px;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+:root[data-shell='v2'] .palette__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-primary);
+  cursor: pointer;
+}
+:root[data-shell='v2'] .palette__item > .icon {
+  flex: none;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .palette__item[data-highlighted] {
+  background: var(--ui-bg-selected);
+}
+:root[data-shell='v2'] .palette__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .palette__detail {
+  flex: none;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .palette__empty {
+  margin: 0;
+  padding: 16px;
+  color: var(--ui-text-muted);
+}

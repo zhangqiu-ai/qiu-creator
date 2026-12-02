@@ -31,7 +31,7 @@ import { seedStress, setLanguage } from '../fixtures/layout-stress.js';
  * v2 itself from cold (the saved switch, as 設定 › 關於 does), so the matrix
  * runs in the default e2e run beside shell v1's specs (QC-126); QC_SHELL=v1
  * and the packaged app (always v1) skip it. v2's sidebar has no 匯入任務 or Prompt: they are reached from
- * 素材庫 and AI 工作台, and 回收站 and 設定 from the workspace menu.
+ * 素材庫 and AI 工作台, 回收站 from 作品 and 設定 from the sidebar's foot (QC-180).
  *
  * The pages come in three groups and the editors one by one, a test each,
  * so the matrix spreads over the workers (QC-126); a group walks its pages
@@ -247,11 +247,11 @@ for (const lang of LANGS) {
         mainNav(page, lang)
           .getByRole('button', { name: new RegExp(`^${t(lang, key)}`) })
           .first();
-      /** The workspace menu at the sidebar's foot (回收站, 設定). */
-      const workspace = () =>
+      /** QC-180: 設定 is the button at the sidebar's foot. */
+      const settings = () =>
         mainNav(page, lang)
           .locator('.v2-sb__foot')
-          .getByRole('button', exact(t(lang, 'shellV2.workspaceMenu')))
+          .getByRole('button', exact(t(lang, 'shell.navSettings')))
           .click();
 
       const pages: { name: string; open: () => Promise<void> }[] = [
@@ -275,12 +275,8 @@ for (const lang of LANGS) {
         },
         {
           name: 'trash',
-          open: async () => {
-            await workspace();
-            await page
-              .getByRole('menuitem', { name: new RegExp(`^${t(lang, 'shell.navTrash')}`) })
-              .click();
-          },
+          // QC-180: 回收站 is the last row of 作品.
+          open: () => nav('shell.navTrash').click(),
         },
         { name: 'assets', open: () => nav('shell.navAssets').click() },
         {
@@ -305,10 +301,7 @@ for (const lang of LANGS) {
         pages.push({
           name: `settings-${String(i + 1)}`,
           open: async () => {
-            await workspace();
-            await page
-              .getByRole('menuitem', { name: new RegExp(`^${t(lang, 'shell.navSettings')}`) })
-              .click();
+            await settings();
             await page.locator('.set-nav__item').nth(i).click();
           },
         });
