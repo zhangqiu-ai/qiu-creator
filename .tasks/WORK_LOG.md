@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-01 · 合併 G9b，開 QC-171、QC-172
+
+- AI 起草只看正文是否仍空白，期間改標題不會擋（G9b）。三次 gate 的失敗都和 G9b 無關，總監決定合併：image-post:217 動效重疊（開 QC-171，給 qc-bugfix）、start-guard 高負載逾時（開 QC-172，給 qc-backend）。pnpm.mjs 確認有效。
+
 ## 2026-12-01 · 合併 QC-169、QC-170
 
 - 切換檢查器分頁時不再有半高跳動（v1、v2 都受惠）。raw-syntax 的 End 失敗是測試寫法的問題（macOS 的 End 不移動游標），改用 ⌘→。known 剩 70。
