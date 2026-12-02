@@ -5,9 +5,10 @@
  * :root[data-shell='v2'], so the released v1 interface does not change.
  */
 
-/* The frame: the top bar over the sidebar and the page. */
+/* The frame (QC-180): the sidebar is one column from the window's top to its foot; the top
+   bar (tabs, save state) and the page are the column beside it, so no line runs across it. */
 :root[data-shell='v2'] .shell {
-  flex-direction: column;
+  flex-direction: row;
   background: var(--ui-bg-app);
 }
 :root[data-shell='v2'] .v2-top {
@@ -24,7 +25,12 @@
 }
 :root[data-shell='v2'] .v2-top__lead {
   flex: none;
-  width: calc(var(--qc-chrome-end) + 6px);
+  width: 8px;
+}
+/* The traffic lights, the sidebar toggle and ‹ › sit in the sidebar's first row; in the
+   52 px rail they run on into this bar, which starts after them. */
+:root[data-shell='v2'] .v2-frame[data-rail] .v2-top__lead {
+  width: calc(var(--qc-chrome-end) + 6px - var(--ui-sidebar-rail));
 }
 :root[data-shell='v2'] .v2-top__tabs {
   flex: 1 1 0;
@@ -150,6 +156,8 @@
 /* Sidebar and page, resizable between them (UI SDK Resizable). */
 :root[data-shell='v2'] .v2-frame {
   flex: 1 1 0;
+  /* In the shell's row (QC-180) a wide page must not widen the frame past the window. */
+  min-width: 0;
   min-height: 0;
   display: flex;
 }
@@ -167,9 +175,12 @@
   flex: 1 1 0;
   min-width: 0;
   display: flex;
+  flex-direction: column;
 }
 :root[data-shell='v2'] .v2-frame__main > .shell__main {
-  flex: 1;
+  flex: 1 1 0;
+  /* In the column (QC-180) the page keeps the window's height and scrolls inside. */
+  min-height: 0;
   background: var(--ui-bg-surface);
 }
 :root[data-shell='v2'] .v2-frame__handle {
@@ -212,58 +223,17 @@
   border-right: 0;
   background: var(--ui-bg-panel);
 }
+:root[data-shell='v2'] .v2-sb__chrome {
+  flex: none;
+  height: var(--ui-top-bar);
+  -webkit-app-region: drag;
+}
 :root[data-shell='v2'] .v2-sb__head {
   flex: none;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 10px 8px 6px;
-}
-:root[data-shell='v2'] .v2-sb__ws {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--ui-radius-sm);
-  background: none;
-  color: var(--ui-text-primary);
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 600;
-  text-align: left;
-}
-:root[data-shell='v2'] .v2-sb__ws:hover,
-:root[data-shell='v2'] .v2-sb__ws[aria-expanded='true'] {
-  background: var(--ui-bg-hover);
-}
-:root[data-shell='v2'] .v2-sb__ws:focus-visible {
-  outline: 2px solid var(--ui-focus-ring);
-  outline-offset: -2px;
-}
-:root[data-shell='v2'] .v2-sb__ws > .icon {
-  margin-left: auto;
-  color: var(--ui-text-muted);
-}
-:root[data-shell='v2'] .v2-sb__ws-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-:root[data-shell='v2'] .v2-sb__mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--ui-radius-xs);
-  background: var(--ui-action-primary);
-  color: var(--ui-on-action-primary);
-  font-size: 12px;
-  font-weight: 700;
+  padding: 2px 8px 6px;
 }
 :root[data-shell='v2'] .v2-sb__search {
   border: 1px solid var(--ui-border-subtle) !important;
@@ -327,7 +297,7 @@
 }
 :root[data-shell='v2'] .v2-sb.sb--rail .v2-sb__head {
   align-items: center;
-  padding: 10px 0 6px;
+  padding: 2px 0 6px;
 }
 :root[data-shell='v2'] .v2-sb.sb--rail .v2-sb__kbd {
   display: none;
@@ -537,4 +507,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* QC-180: the sidebar slides to the rail and back (moderate, inOut); a drag or a window
+   resize does not (data-sliding is on only just after the rail changes). */
+:root[data-shell='v2'] .v2-frame[data-sliding] .v2-frame__side,
+:root[data-shell='v2'] .v2-frame[data-sliding] .v2-frame__main {
+  transition: flex-basis var(--qc-dur-moderate) var(--qc-ease-in-out);
 }

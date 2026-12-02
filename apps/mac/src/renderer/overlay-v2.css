@@ -12,3 +12,21 @@
 :root[data-shell='v2'] :is(.pop, .ctx-menu, .ftb:has(.ftb2), .ftb2__pop) {
   border-color: var(--ui-border-overlay);
 }
+
+/*
+ * Modal dialogs (sync, conflict, confirmations) stand on a dimmed page. Their panel is told
+ * from it by its fill in light (white on the page dimmed to about rgb(140), 3:1 or more) and by
+ * this edge in dark, where a dark fill cannot stand out from a darker page (QC-180). Light
+ * dims at 0.5 instead of 0.32 for that; dark keeps its 0.55. The one search floats undimmed.
+ */
+:root[data-shell='v2'] .scrim > .dialog {
+  border-color: var(--ui-border-overlay);
+}
+@media (prefers-color-scheme: light) {
+  :root[data-shell='v2']:not([data-theme='dark']) {
+    --qc-scrim: rgba(28, 27, 25, 0.5);
+  }
+}
+:root[data-shell='v2'][data-theme='light'] {
+  --qc-scrim: rgba(28, 27, 25, 0.5);
+}

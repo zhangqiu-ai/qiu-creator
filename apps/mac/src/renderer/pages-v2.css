@@ -40,10 +40,9 @@
 :root[data-shell='v2'] .page .search {
   height: var(--ui-control-md);
 }
-/* Field borders. */
+/* Field borders. Search fields are quiet instead (below). */
 :root[data-shell='v2'] .page .input,
-:root[data-shell='v2'] .page .select,
-:root[data-shell='v2'] .page .search {
+:root[data-shell='v2'] .page .select {
   border-color: var(--ui-border-control);
 }
 :root[data-shell='v2'] .page .input:focus-visible {
@@ -140,4 +139,30 @@
   flex: none;
   margin-left: 8px;
   color: var(--ui-text-secondary);
+}
+
+/* Search fields (QC-180): quiet at rest, clear when in use. At rest a filled background and a
+   hairline, not the dark control border (which read as always focused); the magnifier and the
+   placeholder in text-muted mark it as a field (4.5:1 or more on the fill, both themes).
+   Hover deepens the fill; focus brings the control border and the focus ring. Every v2
+   search: page headers, 素材庫, the 素材 inspector, Prompt 庫. Other fields keep their border. */
+:root[data-shell='v2'] .search {
+  border-color: var(--ui-border-subtle);
+  background: var(--ui-bg-hover);
+  color: var(--ui-text-muted);
+  transition:
+    background-color var(--qc-dur-fast) var(--qc-ease-out),
+    border-color var(--qc-dur-fast) var(--qc-ease-out),
+    box-shadow var(--qc-dur-fast) var(--qc-ease-out);
+}
+:root[data-shell='v2'] .search input::placeholder {
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .search:hover {
+  background: var(--ui-bg-selected);
+}
+:root[data-shell='v2'] .search:focus-within {
+  border-color: var(--ui-border-control);
+  background: var(--ui-bg-surface);
+  box-shadow: 0 0 0 2px var(--ui-focus-ring);
 }

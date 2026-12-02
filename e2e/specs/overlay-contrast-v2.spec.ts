@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 import { showStage } from '../fixtures/side.js';
 import { switchToV2 } from '../fixtures/shell.js';
 
@@ -61,15 +62,24 @@ function measure(el: unknown): Boundary {
   };
   const cs = w.getComputedStyle(el);
   const r = box.getBoundingClientRect();
-  const opaque = (c: string) => c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent';
-  let behind = 'rgb(255, 255, 255)';
+  // What is seen just outside it: every background there, translucent ones (a dialog's
+  // dimming) laid over what is under them, down to the first opaque one.
+  const rgba = (c: string) => {
+    const [r0 = 0, g = 0, b = 0, a = 1] = (c.match(/[\d.]+/g) ?? []).map(Number);
+    return [r0, g, b, c.startsWith('rgba') ? a : 1] as const;
+  };
+  const layers: (readonly [number, number, number, number])[] = [];
   for (const e of w.document.elementsFromPoint(Math.max(1, r.left - 3), r.top + r.height / 2)) {
-    const c = w.getComputedStyle(e).backgroundColor;
-    if (opaque(c) && !box.contains(e)) {
-      behind = c;
-      break;
-    }
+    if (box.contains(e)) continue;
+    const c = rgba(w.getComputedStyle(e).backgroundColor);
+    if (c[3] === 0) continue;
+    layers.push(c);
+    if (c[3] === 1) break;
   }
+  let seen: readonly number[] = [255, 255, 255];
+  for (const [lr, lg, lb, la] of layers.reverse())
+    seen = [lr, lg, lb].map((v, i) => v * la + (seen[i] ?? 255) * (1 - la));
+  const behind = `rgb(${seen.map((v) => Math.round(v)).join(', ')})`;
   return {
     edge: cs.borderTopColor,
     edgeWidth: parseFloat(cs.borderTopWidth),
@@ -162,12 +172,25 @@ const LAYERS: readonly Layer[] = [
     close: escape,
   },
   {
-    name: '工作區選單',
+    // QC-180: the sidebar has no workspace menu; 新建作品 is its menu now.
+    name: '新建作品選單',
     open: async (page) => {
-      await nav(page).getByRole('button', { name: '工作區選單', exact: true }).click();
-      const menu = page.getByRole('menu').last();
+      await page.keyboard.press('Meta+n');
+      const menu = page.getByRole('menu', { name: '新建作品' });
       await expect(menu).toBeVisible();
       return menu;
+    },
+    close: escape,
+  },
+  {
+    name: '全域搜尋',
+    open: async (page) => {
+      await page.keyboard.press('Meta+k');
+      await expect(page.getByRole('dialog', { name: '搜尋' })).toBeVisible();
+      // The panel itself, not the dimmed layer round it.
+      const panel = page.locator('.dialog.palette');
+      await expect(panel).toBeVisible();
+      return panel;
     },
     close: escape,
   },
@@ -197,6 +220,41 @@ const LAYERS: readonly Layer[] = [
       await escape(page);
       await showStage(page, 'create');
     },
+  },
+  {
+    // Modal dialogs stand on the dimmed page: their panel against the page as dimmed (QC-180).
+    name: '對話框（同步到其他平台）',
+    open: async (page) => {
+      await showStage(page, 'adapt');
+      await pane(page).getByRole('button', { name: '同步到其他平台' }).click();
+      await expect(page.getByRole('dialog', { name: '同步到其他平台' })).toBeVisible();
+      const panel = page.locator('.scrim > .dialog').last();
+      await expect(panel).toBeVisible();
+      return panel;
+    },
+    close: async (page) => {
+      await escape(page);
+      await showStage(page, 'create');
+    },
+  },
+  {
+    name: '對話框（清空回收站）',
+    open: async (page) => {
+      await goTo(page, '全部作品');
+      await page
+        .locator('.card-grid .wcard')
+        .filter({ hasText: '甜椒' })
+        .first()
+        .click({ button: 'right' });
+      await page.getByRole('menuitem', { name: /^刪除(?!…)/ }).click();
+      await goTo(page, '回收站');
+      await page.getByRole('button', { name: '清空回收站' }).click();
+      await expect(page.getByRole('dialog', { name: '清空回收站？' })).toBeVisible();
+      const panel = page.locator('.scrim > .dialog').last();
+      await expect(panel).toBeVisible();
+      return panel;
+    },
+    close: escape,
   },
   {
     name: '提示（toast）',
