@@ -185,6 +185,7 @@
 }
 
 .side__body {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -199,6 +200,16 @@
 }
 .side__pane[hidden] {
   display: none;
+}
+/*
+ * The tab being left stays in the page until its exit finishes (UI SDK Tabs). In the
+ * flow it shared the height with the tab being opened, which then jumped to the full
+ * height a moment later (QC-169): it leaves the flow and lies under the new one.
+ */
+.side__pane[data-ending-style] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 /* The panels that used to sit beside the text fill the sidebar instead. */
 .side__pane > .panel {

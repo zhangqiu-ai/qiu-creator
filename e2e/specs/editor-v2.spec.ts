@@ -288,6 +288,22 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
   });
 
   await test.step('素材：三欄，方向鍵照著欄走（↩ 插入在 editor-v2-features）', async () => {
+    // QC-169: the tab being left must not share the height with the one opening, which
+    // then jumped to the full height: the drawer's box is the same from its first frame.
+    await page.evaluate(`(() => {
+      window.__drawerBoxes = [];
+      const t0 = performance.now();
+      const frame = () => {
+        const d = document.querySelector('#asset-drawer');
+        if (d !== null) {
+          const b = d.getBoundingClientRect();
+          window.__drawerBoxes.push(Math.round(b.y) + ',' + Math.round(b.height));
+        }
+        if (performance.now() - t0 < 800) requestAnimationFrame(frame);
+        else window.__drawerBoxesDone = true;
+      };
+      requestAnimationFrame(frame);
+    })()`);
     await inspector(page, '素材').click();
     const drawer = side(page).getByRole('complementary', { name: '素材抽屜' });
     const tiles = drawer.getByRole('option');
@@ -296,6 +312,10 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
     expect(await top(1)).toBe(await top(0));
     expect(await top(2)).toBe(await top(0));
     expect(await top(3)).toBeGreaterThan(await top(0));
+    await expect.poll(() => page.evaluate<boolean>('window.__drawerBoxesDone === true')).toBe(true);
+    const boxes = await page.evaluate<string[]>('window.__drawerBoxes');
+    expect(boxes.length).toBeGreaterThan(3);
+    expect([...new Set(boxes)], 'the drawer never moves or resizes while it opens').toHaveLength(1);
     await tiles.first().focus();
     await page.keyboard.press('ArrowDown');
     await expect(tiles.nth(3)).toBeFocused();
