@@ -114,39 +114,26 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
       .getByRole('button', { name: /公眾號/ })
       .click();
     await expect(modes(page).getByRole('radio', { name: '適配' })).toBeChecked();
-    const stage = pane(page).locator('.v2-stage');
-    await expect(stage.getByRole('tab', { name: /公眾號/ })).toHaveAttribute(
+    // M4 (V-03): the platform tabs go across the work, above the original and the fields.
+    const platbar = pane(page).locator('.v2-platbar');
+    await expect(platbar.getByRole('tab', { name: /公眾號/ })).toHaveAttribute(
       'aria-selected',
       'true',
     );
     await expect(pane(page).locator('main')).toBeVisible();
     // The title is over 小紅書's 20: its tab says so with an icon, not a coloured dot.
     await expect(
-      stage.getByRole('tab', { name: /小紅書/ }).getByRole('img', { name: '超出上限' }),
+      platbar.getByRole('tab', { name: /小紅書/ }).getByRole('img', { name: '超出上限' }),
     ).toBeVisible();
     await expect(status(page)).toContainText('小紅書');
     await expect(bar(page).getByRole('button', { name: /^查看發布預覽/ })).toBeVisible();
-    // The text column is narrower here: the toolbar folds into 「更多」 (under 560), never a scrollbar.
-    const toolbar = pane(page).locator('main .v2-edtb');
-    await expect
-      .poll(() =>
-        toolbar.evaluate((n) => {
-          const el = n as unknown as { scrollWidth: number; clientWidth: number };
-          return el.scrollWidth - el.clientWidth;
-        }),
-      )
-      .toBeLessThanOrEqual(0);
-    // What does not fit is in 「更多」 (measured), never cut: 「更多」 is whole inside the row.
-    const format = toolbar.getByRole('toolbar', { name: '格式' });
-    const more = format.getByRole('button', { name: '更多', exact: true });
-    const row = await toolbar.boundingBox();
-    const moreBox = await more.boundingBox();
-    expect((moreBox?.x ?? 0) + (moreBox?.width ?? 0)).toBeLessThanOrEqual(
-      (row?.x ?? 0) + (row?.width ?? 0),
-    );
-    await more.click();
-    await expect(page.getByRole('menuitem', { name: '分隔線' })).toBeVisible();
-    await page.keyboard.press('Escape');
+    // The original is a read-only reference here (M4): no format toolbar, 編輯原稿 instead.
+    await expect(pane(page).locator('main .v2-edtb')).toHaveCount(0);
+    await expect(
+      pane(page)
+        .getByRole('group', { name: '原稿參考 · 唯讀' })
+        .getByRole('button', { name: '編輯原稿' }),
+    ).toBeVisible();
     await shot(page, 'adapt-1440');
     // An inspector is a drawer over 適配, as wide as the docked one.
     await inspector(page, '發布快覽').click();

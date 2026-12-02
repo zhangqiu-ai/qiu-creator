@@ -648,6 +648,8 @@ function TabPane({
         />
       )}
       {v2 && <div className="v2-stage" id={`v2-stage-${id}`} />}
+      {/* 適配's platform tabs go across the work (V-03); the preview draws them here. */}
+      {v2 && <div className="v2-platbar" id={`v2-platbar-${id}`} />}
       {v2 && loaded.state === 'ready' && <PublishGlance workId={id} checklist />}
       {loaded.state === 'ready' && loaded.work.type === 'image' ? (
         <ImagePostEditor

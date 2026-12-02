@@ -33,6 +33,12 @@ import {
  */
 const COMMIT_STORM = 600;
 const RENDER_LOOP = /Maximum update depth exceeded/;
+/**
+ * A UI SDK contract warning (QC-161 M4), e.g. a controlled value left
+ * standing after its change callback: `[ui-sdk] resizable#…: asked for …`.
+ * Development builds print these; any one fails the spec.
+ */
+const UI_SDK_WARNING = /^\[ui-sdk\]/;
 const COMMIT_COUNTER = `(() => {
   if (window.__REACT_DEVTOOLS_GLOBAL_HOOK__ !== undefined) return;
   let start = 0;
@@ -76,12 +82,16 @@ async function counted(app: ElectronApplication): Promise<Page> {
   return page;
 }
 
-/** Every window of the app, now and later: collect render-loop messages into `out`. */
-function watchRenderLoops(app: ElectronApplication, out: string[]): void {
+/**
+ * Every window of the app, now and later: collect render-loop messages into
+ * `out`, and UI SDK warnings into `sdk`.
+ */
+function watchRenderLoops(app: ElectronApplication, out: string[], sdk: string[] = []): void {
   void app.context().addInitScript(COMMIT_COUNTER);
   const watch = (page: Page) => {
     page.on('console', (m) => {
       if (RENDER_LOOP.test(m.text())) out.push(m.text().slice(0, 500));
+      else if (UI_SDK_WARNING.test(m.text())) sdk.push(m.text().slice(0, 500));
     });
     page.on('pageerror', (e) => {
       if (RENDER_LOOP.test(e.message)) out.push(e.message.slice(0, 500));
@@ -248,8 +258,9 @@ export const test = base.extend<{ desktop: Desktop }>({
           },
         });
       const loops: string[] = [];
+      const sdkWarnings: string[] = [];
       const app = await launch();
-      watchRenderLoops(app, loops);
+      watchRenderLoops(app, loops, sdkWarnings);
       let current: ElectronApplication = app;
       resources.defer(() => current.close());
       // Playwright Test records the spec steps but leaves Electron context tracing to the fixture.
@@ -269,7 +280,7 @@ export const test = base.extend<{ desktop: Desktop }>({
       const relaunch = async () => {
         await current.close();
         current = await launch();
-        watchRenderLoops(current, loops);
+        watchRenderLoops(current, loops, sdkWarnings);
         return { page: await counted(current), app: current };
       };
       await use({
@@ -289,6 +300,11 @@ export const test = base.extend<{ desktop: Desktop }>({
       if (loops.length > 0)
         throw new Error(
           `React render loop (${String(loops.length)} messages):\n${[...new Set(loops)].slice(0, 5).join('\n')}`,
+        );
+      // And a UI SDK contract warning (development builds print them).
+      if (sdkWarnings.length > 0)
+        throw new Error(
+          `UI SDK warnings (${String(sdkWarnings.length)}):\n${[...new Set(sdkWarnings)].slice(0, 5).join('\n')}`,
         );
     } finally {
       await resources.disposeAsync();

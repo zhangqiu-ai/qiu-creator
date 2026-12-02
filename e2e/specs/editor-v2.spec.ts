@@ -245,9 +245,9 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
     await written.getByRole('button', { name: /撤銷|復原/ }).click();
     await expect.poll(async () => (await c.works.get(work.id)).markdown).not.toContain('两片子叶');
     expect((await c.works.revisions(work.id)).items[0]?.source).toBe('restore');
-    // Nothing selected: 作用範圍 is the whole text, and 縮寫 runs on it at once.
-    await content(page).click({ position: { x: 4, y: 4 } });
-    await expect(ai).toContainText('作用範圍');
+    // No caret in the text (the undo above reloaded it): 作用範圍 is the whole text, and 縮寫
+    // asks 「改寫全文？」 first (M4). A caret alone would make it the paragraph it is in.
+    await expect(ai).toContainText(/作用範圍\s*全文/);
     upstream.script(
       'anthropic',
       ok(
@@ -255,7 +255,23 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
         '春天在阳台种了四棵番茄。\n\n选种、育苗、搭架、授粉。\n\n三月播种，二十天移盆。',
       ),
     );
-    await ai.getByRole('button', { name: '縮寫', exact: true }).click();
+    const before = (await c.works.get(work.id)).markdown;
+    const callsBefore = upstream.for('anthropic').length;
+    const shorten = ai.getByRole('button', { name: '縮寫', exact: true });
+    await shorten.click();
+    const ask = ai.getByRole('group', { name: /^改寫全文（\d+ 字）？$/ });
+    await expect(ask).toBeVisible();
+    await expect(ask.getByRole('button', { name: '改寫全文' })).toBeFocused();
+    // Esc: nothing goes out, the press is back where it was.
+    await page.keyboard.press('Escape');
+    await expect(ask).toHaveCount(0);
+    await expect(shorten).toBeFocused();
+    expect(upstream.for('anthropic')).toHaveLength(callsBefore);
+    expect((await c.works.get(work.id)).markdown).toBe(before);
+    // ↩ on 改寫全文 sends it.
+    await shorten.click();
+    await expect(ask.getByRole('button', { name: '改寫全文' })).toBeFocused();
+    await page.keyboard.press('Enter');
     await expect.poll(async () => (await c.works.get(work.id)).markdown).toContain('二十天移盆');
     await expect(ai.getByRole('status', { name: '已寫入正文' })).toBeVisible();
   });
@@ -265,7 +281,7 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
     await ai.getByRole('button', { name: '提取發布資料（到適配）' }).click();
     await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
     // The first time, the extract button explains what it sends before anything goes out.
-    await expect(page.getByRole('dialog', { name: '第一次用 AI 從正文提取' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: '第一次用 AI 智能完善' })).toBeVisible();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Alt+Meta+Digit1');
     await expect(pane(page)).toHaveAttribute('data-mode', 'create');
@@ -299,12 +315,13 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
       .toBeLessThanOrEqual(0);
     await expect(format(page).getByRole('button', { name: '底線', exact: true })).toHaveCount(0);
     // Folded, a mark still says whether it is on.
-    await select(page, '第七天');
+    // The whole text was shortened above: 二十天 is in what 縮寫 wrote.
+    await select(page, '二十天');
     await format(page).getByRole('button', { name: '更多', exact: true }).click();
     const underline = page.getByRole('menuitemcheckbox', { name: /^底線/ });
     await expect(underline).toHaveAttribute('aria-checked', 'false');
     await underline.click();
-    await expect.poll(md).toContain('<u>第七天</u>');
+    await expect.poll(md).toContain('<u>二十天</u>');
     // A checkbox item: the menu stays open and the item now says it is on.
     await expect(underline).toHaveAttribute('aria-checked', 'true');
     await page.keyboard.press('Escape');
