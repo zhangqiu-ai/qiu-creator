@@ -3,6 +3,8 @@ import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
+import { showStage } from '../fixtures/side.js';
 
 /*
  * QC-139 AI 生成的圖片一律存進素材庫, against the local fake relay (no request
@@ -63,19 +65,26 @@ test('AI 圖片一律進素材庫：封面回看與篩選、素材庫 AI 標記�
   await c.assets.upload({ data: await pngBytes(600, 400, '#888888'), filename: 'photo.png' });
 
   await page.reload();
-  await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+  await goTo(page, '全部作品');
   await page
     .getByRole('region', { name: '作品', exact: true })
     .getByRole('button', { name: new RegExp(TITLE) })
     .click();
   await expect(content(page)).toContainText('三條大橋');
   // QC-138: covers are picked on 發布資料's 封面 card (AI 生成 is one of its sources).
+  // v1: the preview's 發布資料 tab; v2: 適配's fields (QC-161 M4). These specs stay in the
+  // shell they start in (QC_SHELL=v2 is the v2 lane).
   const openCovers = async () => {
-    await expect(split(page)).toBeVisible();
-    await split(page).getByRole('tab', { name: '發布資料' }).click();
-    const card = split(page)
-      .getByRole('region', { name: '發布資料' })
-      .getByRole('region', { name: '封面', exact: true });
+    let fields: Locator;
+    if (process.env['QC_SHELL'] === 'v2') {
+      await showStage(page, 'adapt');
+      fields = pane(page).locator('.v2-stage');
+    } else {
+      await expect(split(page)).toBeVisible();
+      await split(page).getByRole('tab', { name: '發布資料' }).click();
+      fields = split(page).getByRole('region', { name: '發布資料' });
+    }
+    const card = fields.getByRole('region', { name: '封面', exact: true });
     await card.getByRole('tab', { name: 'AI 生成' }).click();
     return card;
   };
@@ -98,7 +107,7 @@ test('AI 圖片一律進素材庫：封面回看與篩選、素材庫 AI 標記�
 
   await test.step('再開：這件作品生成過的封面可依平台、比例篩選，點一張換上', async () => {
     await page.reload();
-    await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+    await goTo(page, '全部作品');
     await page
       .getByRole('region', { name: '作品', exact: true })
       .getByRole('button', { name: new RegExp(TITLE) })

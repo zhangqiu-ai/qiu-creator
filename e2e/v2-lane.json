@@ -1,26 +1,6 @@
 {
   "known": [
     {
-      "file": "ai-candidate-layout.spec.ts",
-      "title": "擴寫變長時把下方圖片推下去、縮寫變短時收回；原始碼模式不蓋文字",
-      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
-    },
-    {
-      "file": "ai-image-editor.spec.ts",
-      "title": "選取浮動工具列：原位改寫候選、配圖佔位與插入、費用提示、封面、圖片都進素材庫",
-      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
-    },
-    {
-      "file": "ai-image-editor.spec.ts",
-      "title": "沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少動態效果、三語與深色",
-      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
-    },
-    {
-      "file": "ai-images-library.spec.ts",
-      "title": "AI 圖片一律進素材庫：封面回看與篩選、素材庫 AI 標記與篩選、資訊卡（QC-139）",
-      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
-    },
-    {
       "file": "ai-language-model-prompt.spec.ts",
       "title": "語言與模型：工具列與面板同步、存在服務端；候選標示語言與模型",
       "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
@@ -301,19 +281,19 @@
       "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
     },
     {
-      "file": "wechat-draft.spec.ts",
-      "title": "傳送：首次告知、確認單、缺封面、進度與取消、圖片被拒後略過、成功與通知、再傳更新、原草稿不在、40164",
-      "why": "B：已改用 openPlatformScreen 與 v2 交付位置；重開作品後預覽 slot 晚到或被換掉、#preview-panel 停在隱藏，是產品問題 QC-173（前端已修，合併後拿掉）"
-    },
-    {
       "file": "wechat-layout.spec.ts",
       "title": "公眾號排版：四套主題、預覽就是貼上的樣子、每件作品記住主題、新作品沿用上次選的",
-      "why": "B：已改用 openPlatformScreen 與 v2 交付位置；重開作品後預覽 slot 晚到或被換掉、#preview-panel 停在隱藏，是產品問題 QC-173（前端已修，合併後拿掉）"
+      "why": "B：已依外殼走；重開作品後點「發布」，作品載入完成時模式被改回「創作」，預覽停在隱藏（QC-173 之後的殘留，已回報總監），修好後拿掉"
+    },
+    {
+      "file": "wechat-draft.spec.ts",
+      "title": "傳送：首次告知、確認單、缺封面、進度與取消、圖片被拒後略過、成功與通知、再傳更新、原草稿不在、40164",
+      "why": "B：已依外殼走；重開作品後點「發布」，作品載入完成時模式被改回「創作」，預覽停在隱藏（QC-173 之後的殘留，已回報總監），修好後拿掉"
     },
     {
       "file": "wechat-layout.spec.ts",
       "title": "狀態：空正文、超長正文、只有圖片、外部掛載圖片遺失（原檔不動）、本機服務未回應",
-      "why": "B：已改用 openPlatformScreen 與 v2 交付位置；重開作品後預覽 slot 晚到或被換掉、#preview-panel 停在隱藏，是產品問題 QC-173（前端已修，合併後拿掉）"
+      "why": "B：已依外殼走；重開作品後點「發布」，作品載入完成時模式被改回「創作」，預覽停在隱藏（QC-173 之後的殘留，已回報總監），修好後拿掉"
     }
   ],
   "v1Only": [
@@ -421,6 +401,26 @@
     },
     {
       "file": "video-v2.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "pages-v2.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "mode-early-v2.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "states-v2.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "assets-v2.spec.ts",
       "title": "*",
       "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
     }
