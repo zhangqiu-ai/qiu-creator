@@ -1003,3 +1003,7 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+:root[data-shell='v2'] .v2-start__go {
+  margin-left: 6px;
+  pointer-events: auto;
+}

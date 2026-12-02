@@ -1,0 +1,111 @@
+/*
+ * QC-161 M6 batch 2: the pages outside the editor (作品庫, 素材庫, 匯入任務,
+ * AI 工作台, Prompt 庫, 設定, 回收站, Agent 提案) in the v2 shell. Their colours
+ * and corners already read the v2 tokens (design-tokens V2_LEGACY_MAP and
+ * V2_LEGACY_RADIUS); this file gives the shared parts the v2 component shapes
+ * of the Token board: segmented controls like ModeSwitch, cards like UiCard,
+ * rows like UiListRow, fields with the 3:1 control border. Class names, roles
+ * and names stay as in v1. Every rule is under :root[data-shell='v2'].
+ */
+
+/* Segmented controls: ModeSwitch's track and selected item. */
+:root[data-shell='v2'] .seg {
+  padding: 2px;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-selected);
+}
+:root[data-shell='v2'] .seg button {
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .seg button:hover {
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .seg button[aria-pressed='true'],
+:root[data-shell='v2'] .seg [role='radio'][aria-checked='true'] {
+  background: var(--ui-bg-surface);
+  color: var(--ui-text-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+
+/* Neutral chips sit on the panel grey; status chips keep their tints. */
+:root[data-shell='v2'] .chip {
+  border-radius: var(--ui-radius-sm);
+}
+
+/* Fields: the control border (3:1 against the surface), 6 corners. */
+:root[data-shell='v2'] .page .input,
+:root[data-shell='v2'] .page .select,
+:root[data-shell='v2'] .page .search {
+  border-color: var(--ui-border-control);
+}
+:root[data-shell='v2'] .page .input:focus-visible {
+  outline-color: var(--ui-focus-ring);
+  border-color: var(--ui-focus-ring);
+}
+
+/* Cards: UiCard's flat card; the hover is a background, not a lifted shadow. */
+:root[data-shell='v2'] .wcard {
+  border-color: var(--ui-border-subtle);
+  transition:
+    background-color var(--qc-dur-fast) var(--qc-ease-out),
+    border-color var(--qc-dur-fast) var(--qc-ease-out);
+}
+:root[data-shell='v2'] .wcard:hover {
+  border-color: var(--ui-border-subtle);
+  background: var(--ui-bg-hover);
+}
+:root[data-shell='v2'] .card-grid > li::after {
+  content: none;
+}
+:root[data-shell='v2'] .wcard__title {
+  font-size: 14px;
+}
+:root[data-shell='v2'] .wcard__meta {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .wcard--selected,
+:root[data-shell='v2'] .wcard--selected:hover {
+  border-color: var(--ui-text-primary);
+  box-shadow: 0 0 0 1px var(--ui-text-primary);
+}
+:root[data-shell='v2'] .wcard--selected .wcard__body {
+  background: var(--ui-bg-selected);
+}
+:root[data-shell='v2'] .wcard:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: 1px;
+}
+
+/* Panels and empty states: one hairline, no tint. */
+:root[data-shell='v2'] .card,
+:root[data-shell='v2'] .state-card {
+  border-color: var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .state-card {
+  border-radius: var(--ui-radius-lg);
+}
+:root[data-shell='v2'] .state-card__title {
+  font-size: 15px;
+}
+
+/* Rows (UiListRow): hover on the row, a hairline between. */
+:root[data-shell='v2'] .tbl th {
+  color: var(--ui-text-muted);
+  font-weight: 500;
+}
+:root[data-shell='v2'] .tbl tbody tr:hover td {
+  background: var(--ui-bg-hover);
+}
+:root[data-shell='v2'] .trow:hover {
+  background: var(--ui-bg-hover);
+}
+:root[data-shell='v2'] .pr-row:hover {
+  background: var(--ui-bg-hover);
+}
+:root[data-shell='v2'] .pr-row[aria-current='true'] {
+  border-color: transparent;
+  background: var(--ui-bg-selected);
+}

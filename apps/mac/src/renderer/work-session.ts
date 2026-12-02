@@ -147,6 +147,8 @@ export class WorkSession {
   private readonly listeners = new Set<(s: WorkSessionState) => void>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private composing = false;
+  /** Fetching a body the service wrote: autosave waits, so it does not send an old base. */
+  private adopting = false;
   private inFlight: Promise<unknown> | null = null;
   private disposed = false;
   private readonly autosaveMs: number;
@@ -264,7 +266,7 @@ export class WorkSession {
 
   private schedule(delay: number = this.autosaveMs): void {
     this.clearTimer();
-    if (this.blocked() || !this.hasUnsavedChanges()) return;
+    if (this.adopting || this.blocked() || !this.hasUnsavedChanges()) return;
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.save();
@@ -673,6 +675,47 @@ export class WorkSession {
     this.clearTimer();
     const work = await this.fetchServerVersion();
     this.adopt(work, true);
+  }
+
+  /**
+   * The service wrote the body (用 AI 起草, QC-161 M6): adopt it, and keep what
+   * the person changed meanwhile apart from the body (a title typed while the
+   * draft was being written) on top of the new revision, so that save is not
+   * a conflict. Left alone when the body was edited here: the usual flows
+   * (skipped draft, 409) decide then.
+   */
+  async adoptWrittenBody(): Promise<'adopted' | 'kept'> {
+    while (this.inFlight !== null) await this.inFlight.catch(() => undefined);
+    if (this.state.draft.markdown !== this.state.saved.markdown) return 'kept';
+    // No autosave while fetching (it would send the old base and meet a 409); an explicit
+    // save, as on close, still goes.
+    this.clearTimer();
+    this.adopting = true;
+    let work: WorkDetail;
+    try {
+      work = await this.fetchServerVersion();
+    } catch (err) {
+      // Offline, say: what was typed meanwhile saves as usual.
+      this.adopting = false;
+      this.schedule();
+      throw err;
+    } finally {
+      this.adopting = false;
+    }
+    // Read again after the fetch: what was typed meanwhile counts (QC-161 M6 review).
+    const { draft, saved } = this.state;
+    if (this.disposed) return 'kept';
+    if (draft.markdown !== saved.markdown) {
+      this.schedule();
+      return 'kept';
+    }
+    const meta: Partial<Draft> = {};
+    if (draft.title !== saved.title) meta.title = draft.title;
+    if (draft.status !== saved.status) meta.status = draft.status;
+    if (!sameTags(draft.tags, saved.tags)) meta.tags = draft.tags;
+    this.adopt(work, true);
+    if (Object.keys(meta).length > 0) this.edit(meta);
+    return 'adopted';
   }
 
   /**

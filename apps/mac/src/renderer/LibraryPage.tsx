@@ -22,6 +22,7 @@ import {
 } from 'react';
 import { Chip } from './Chip.js';
 import { isV2 } from './shell.js';
+import { cutTipIf, FullTextTip } from './ui/Truncate.js';
 import { anchorOf, ContextMenu, type MenuAnchor, type MenuEntry } from './ContextMenu.js';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
 import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
@@ -1290,45 +1291,49 @@ export function LibraryPage({
               />
             </span>
           ) : (
-            <DragWorksButton
-              dragId={w.id}
-              works={dragWorks(w)}
-              disabled={store === null}
-              className="tbl__open"
-              data-work-id={w.id}
-              onClick={(e) => {
-                onItemClick(e, w, false);
-              }}
-            >
-              {sectioned && (
-                <span className="tbl__grip" aria-hidden="true">
-                  <Icon name="grip" size={14} />
-                </span>
-              )}
-              <RowThumb work={w} />
-              <span
-                className="tbl__name"
-                title={isMissing(w) ? undefined : t('workActions.renameTip')}
+            cutTipIf(
+              isV2(),
+              [{ selector: '.tbl__name', text: w.title }],
+              <DragWorksButton
+                dragId={w.id}
+                works={dragWorks(w)}
+                disabled={store === null}
+                className="tbl__open"
+                data-work-id={w.id}
                 onClick={(e) => {
-                  e.stopPropagation();
-                  onItemClick(e, w, true);
-                }}
-                onDoubleClick={(e) => {
-                  onTitleDoubleClick(e, w);
+                  onItemClick(e, w, false);
                 }}
               >
-                <Highlight text={w.title} />
-              </span>
-              <HitLine
-                title={w.title}
-                tags={w.tags}
-                excerpt={w.match_excerpt}
-                className="hitline hitline--row"
-              />
-              {selection.ids.has(w.id) && (
-                <span className="visually-hidden">{t('workActions.isSelected')}</span>
-              )}
-            </DragWorksButton>
+                {sectioned && (
+                  <span className="tbl__grip" aria-hidden="true">
+                    <Icon name="grip" size={14} />
+                  </span>
+                )}
+                <RowThumb work={w} />
+                <span
+                  className="tbl__name"
+                  title={isMissing(w) ? undefined : t('workActions.renameTip')}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onItemClick(e, w, true);
+                  }}
+                  onDoubleClick={(e) => {
+                    onTitleDoubleClick(e, w);
+                  }}
+                >
+                  <Highlight text={w.title} />
+                </span>
+                <HitLine
+                  title={w.title}
+                  tags={w.tags}
+                  excerpt={w.match_excerpt}
+                  className="hitline hitline--row"
+                />
+                {selection.ids.has(w.id) && (
+                  <span className="visually-hidden">{t('workActions.isSelected')}</span>
+                )}
+              </DragWorksButton>,
+            )
           )}
           <DraftChip workId={w.id} />
           {w.storage_mode === 'external' && (
@@ -2268,6 +2273,8 @@ function WorkCard({
 }) {
   // QC-097: an agent at work on it (ring, tag, skeleton; 審閱提案／重試 when it needs you).
   const live = useWorkLive(work.id);
+  const v2 = isV2();
+  const titleRef = useRef<HTMLSpanElement>(null);
   const className = [
     'wcard',
     live === undefined ? '' : `wcard--live-${live.state}`,
@@ -2330,14 +2337,15 @@ function WorkCard({
       </div>
     );
   }
-  return (
+  const card = (
     <DragWorksButton
       dragId={work.id}
       works={dragWorks ?? []}
       disabled={dragWorks === undefined}
       className={className}
       data-work-id={work.id}
-      title={tooltip}
+      // v2: the whole title in a tip, only when it is cut off (UiCard's rule).
+      title={v2 ? undefined : tooltip}
       onClick={(e) => {
         onClick(e, false);
       }}
@@ -2352,6 +2360,7 @@ function WorkCard({
       )}
       <span className="wcard__body">
         <span
+          ref={titleRef}
           className="wcard__title"
           onClick={(e) => {
             e.stopPropagation();
@@ -2377,6 +2386,7 @@ function WorkCard({
       )}
     </DragWorksButton>
   );
+  return v2 ? <FullTextTip parts={[{ ref: titleRef, text: work.title }]} trigger={card} /> : card;
 }
 
 function MissingChip() {

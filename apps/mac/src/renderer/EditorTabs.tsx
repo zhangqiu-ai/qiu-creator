@@ -261,12 +261,13 @@ export function EditorTabs(props: EditorTabsProps) {
       // ⌥⌘0 (the key, whatever ⌥ makes of it).
       if (e.altKey) {
         if (!e.shiftKey && e.code === 'Digit0') command = 'side-toggle';
-        // v2 (QC-161 M2-4): ⌥⌘1–3 put the work in 創作, 適配 or 發布.
+        // v2 (QC-161 M2-4): ⌥⌘1–3 put the work in 創作, 適配 or 發布. A work still being
+        // fetched to open is the one meant (QC-173): its mode is set now, its editor opens in it.
         const mode = WORK_MODES[Number(e.code.slice(5)) - 1];
-        const front = model.getSnapshot().activeId;
+        const opening = workFrame().opening;
+        const front = opening ?? (visible ? model.getSnapshot().activeId : null);
         if (
           isV2() &&
-          visible &&
           !hasOpenLayer() &&
           !e.shiftKey &&
           /^Digit[1-3]$/.test(e.code) &&

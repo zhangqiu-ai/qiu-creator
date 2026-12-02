@@ -7,6 +7,7 @@ import {
   useState,
   type ButtonHTMLAttributes,
   type ReactNode,
+  type Ref,
 } from 'react';
 import { dropAnimationFor, type Landing } from './dnd-motion.js';
 import {
@@ -288,11 +289,15 @@ export function DragWorksButton({
   disabled,
   className,
   children,
+  ref,
+  onPointerDown,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   dragId: string;
   works: readonly Member[];
   disabled: boolean;
+  /** A tooltip that wraps the card (v2 full-text tip) reaches the button too. */
+  ref?: Ref<HTMLButtonElement>;
 }) {
   const { setNodeRef, listeners, isDragging } = useDraggable({
     id: `works:${dragId}`,
@@ -303,10 +308,17 @@ export function DragWorksButton({
     <button
       type="button"
       {...rest}
-      ref={setNodeRef}
+      ref={(node) => {
+        setNodeRef(node);
+        if (typeof ref === 'function') ref(node);
+        else if (ref != null) ref.current = node;
+      }}
       className={isDragging ? `${className ?? ''} is-dragging`.trim() : className}
       // Pointer only: Space and ↩ keep opening the work; 項目 ▸ is the keyboard route.
-      onPointerDown={listeners.onPointerDown}
+      onPointerDown={(e) => {
+        onPointerDown?.(e);
+        listeners.onPointerDown(e);
+      }}
     >
       {children}
     </button>

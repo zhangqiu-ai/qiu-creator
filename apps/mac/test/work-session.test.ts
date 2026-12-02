@@ -160,6 +160,145 @@ describe('WorkSession against mac-server', () => {
     theirs.dispose();
   });
 
+  it('takes a body the service wrote and keeps a title typed meanwhile, without a conflict (QC-161 M6)', async () => {
+    const work = await client.works.create({ title: '起草', markdown: '' });
+    const mine = new WorkSession(client, work, { autosaveMs: 60_000 });
+    const service = new WorkSession(client, work);
+    // The draft lands while a title change here is still unsaved, or already refused.
+    service.edit({ markdown: 'AI 写的草稿\n' });
+    await service.save();
+    mine.edit({ title: '起草：新标题' });
+    await mine.save();
+    expect(mine.snapshot.status).toBe('conflict');
+    expect(await mine.adoptWrittenBody()).toBe('adopted');
+    expect(mine.snapshot).toMatchObject({
+      conflictRevision: null,
+      baseRevision: service.snapshot.baseRevision,
+      draft: { title: '起草：新标题', markdown: 'AI 写的草稿\n' },
+    });
+    await mine.save();
+    expect(mine.snapshot.status).toBe('saved');
+    const after = await client.works.get(work.id);
+    expect(after).toMatchObject({ title: '起草：新标题', markdown: 'AI 写的草稿\n' });
+    mine.dispose();
+    service.dispose();
+  });
+
+  it('keeps what was typed while the written body was being fetched (QC-161 M6)', async () => {
+    const work = await client.works.create({ title: '起草', markdown: '' });
+    const mine = new WorkSession(client, work, { autosaveMs: 60_000 });
+    const service = new WorkSession(client, work);
+    service.edit({ markdown: 'AI 写的草稿\n' });
+    await service.save();
+    // The fetch is held while the person types a title and then a first line.
+    let release = () => {};
+    const fetched = mine.fetchServerVersion();
+    mine.fetchServerVersion = () =>
+      new Promise((resolve) => {
+        release = () => {
+          resolve(fetched);
+        };
+      });
+    const adopting = mine.adoptWrittenBody();
+    await new Promise((r) => setTimeout(r, 0));
+    mine.edit({ title: '起草：新标题' });
+    mine.edit({ markdown: '我先写的\n' });
+    release();
+    expect(await adopting).toBe('kept');
+    expect(mine.snapshot.draft).toMatchObject({ title: '起草：新标题', markdown: '我先写的\n' });
+    mine.dispose();
+    service.dispose();
+  });
+
+  it('sends no autosave while fetching the written body, and saves after (QC-161 M6)', async () => {
+    const work = await client.works.create({ title: '起草', markdown: '' });
+    const mine = new WorkSession(client, work, { autosaveMs: 5 });
+    const service = new WorkSession(client, work);
+    service.edit({ markdown: 'AI 写的草稿\n' });
+    await service.save();
+    let release = () => {};
+    const fetched = mine.fetchServerVersion();
+    mine.fetchServerVersion = () =>
+      new Promise((resolve) => {
+        release = () => {
+          resolve(fetched);
+        };
+      });
+    const adopting = mine.adoptWrittenBody();
+    await new Promise((r) => setTimeout(r, 0));
+    mine.edit({ title: '起草：新标题' });
+    // Longer than the autosave delay: nothing was sent with the old base, so no conflict.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mine.snapshot.status).not.toBe('conflict');
+    release();
+    expect(await adopting).toBe('adopted');
+    await vi.waitFor(() => {
+      expect(mine.snapshot.status).toBe('saved');
+    });
+    expect(await client.works.get(work.id)).toMatchObject({
+      title: '起草：新标题',
+      markdown: 'AI 写的草稿\n',
+    });
+    mine.dispose();
+    service.dispose();
+  });
+
+  it('autosaves what was typed meanwhile when fetching the written body fails (QC-161 M6)', async () => {
+    const work = await client.works.create({ title: '起草', markdown: '' });
+    const mine = new WorkSession(client, work, { autosaveMs: 5 });
+    let fail = () => {};
+    mine.fetchServerVersion = () =>
+      new Promise((_resolve, reject) => {
+        fail = () => {
+          reject(new Error('offline'));
+        };
+      });
+    const adopting = mine.adoptWrittenBody();
+    await new Promise((r) => setTimeout(r, 0));
+    mine.edit({ title: '起草：新标题' });
+    fail();
+    await expect(adopting).rejects.toThrow('offline');
+    await vi.waitFor(() => {
+      expect(mine.snapshot.status).toBe('saved');
+    });
+    expect((await client.works.get(work.id)).title).toBe('起草：新标题');
+    mine.dispose();
+  });
+
+  it('puts the latest title on the written body, not the one from before the fetch (QC-161 M6)', async () => {
+    const work = await client.works.create({ title: '起草', markdown: '' });
+    const mine = new WorkSession(client, work, { autosaveMs: 60_000 });
+    const service = new WorkSession(client, work);
+    service.edit({ markdown: 'AI 写的草稿\n' });
+    await service.save();
+    mine.edit({ title: '起草：新' });
+    let release = () => {};
+    const fetched = mine.fetchServerVersion();
+    mine.fetchServerVersion = () =>
+      new Promise((resolve) => {
+        release = () => {
+          resolve(fetched);
+        };
+      });
+    const adopting = mine.adoptWrittenBody();
+    await new Promise((r) => setTimeout(r, 0));
+    mine.edit({ title: '起草：新标题' });
+    release();
+    expect(await adopting).toBe('adopted');
+    expect(mine.snapshot.draft).toMatchObject({ title: '起草：新标题', markdown: 'AI 写的草稿\n' });
+    mine.dispose();
+    service.dispose();
+  });
+
+  it('leaves a body typed here alone when the service wrote one (QC-161 M6)', async () => {
+    const work = await client.works.create({ title: '起草', markdown: '' });
+    const mine = new WorkSession(client, work, { autosaveMs: 60_000 });
+    mine.edit({ markdown: '我先写的\n' });
+    expect(await mine.adoptWrittenBody()).toBe('kept');
+    expect(mine.snapshot.draft.markdown).toBe('我先写的\n');
+    mine.dispose();
+  });
+
   it('手動合併 saves the merged text on top of the compared server revision', async () => {
     const work = await client.works.create({ title: '合併', markdown: 'a\nb\n' });
     const mine = new WorkSession(client, work);
