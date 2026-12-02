@@ -453,6 +453,16 @@
       "file": "adapt-v2.spec.ts",
       "title": "*",
       "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "publish-v2.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "video-v2.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
     }
   ]
 }
