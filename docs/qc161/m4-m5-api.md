@@ -34,6 +34,13 @@ qc-backend，2026-12-01。所有路由都在 `/api/v1` 下，契約在 `@qiu-cre
 | 撤銷一次同步（V-05「每個平台各自可撤銷」） | 同上 | `{changes:[{platform, base_revision, write_revision}]}`，`write_revision` 用 apply 回傳的 `written_revision`。一次最多 4 個平台 |
 | undo 的回應 | | `items[]: {platform, written_revision（沒變化時為 null）, fields:[{field, result: reverted / kept_changed / same}], variant, error: revision_conflict / null}`。某個平台 base 過期只標那一筆，其他照做。找不到寫入記錄或平台沒有資料回 404，QC-084 以前的版本回 400，`write_revision` 和 `ai_job_id` 同時帶或都不帶回 400 |
 
+### 用 AI 起草（M6，QC-161 G9）
+
+| 用途 | 路由 | 請求 → 結果 |
+| --- | --- | --- |
+| 空白文章的「用 AI 起草」 | `POST /works/:id/ai/rewrite`（202，AI 任務）、`client.ai.rewrite()` | `{provider, mode:'draft', instruction?, base_revision?, model?, language?}`。任務成功時伺服器直接寫進正文：`ai_accepted` 版本，帶 `ai_job_id`，上一版（空白）留在歷史，可以一鍵恢復。用 `rewriteOf(job).draft` 讀結果：寫入成功是 `{status:'written', revision_id}`；任務期間使用者先打了字，就是 `{status:'skipped', reason:'user_edited', revision_id: null}`，草稿只在 `text` 裡，正文不動 |
+| 錯誤（都不會建立任務） | | 已經有內容：400 `draft_needs_empty_work`。沒有標題又沒有指令：400 `draft_needs_title`。貼圖或影片作品：400 `draft_needs_article`。base 過期：409 `revision_conflict`。沒有同意或金鑰：照既有 AI 規則（例如 `ai_consent_required`）。帶 `selection`、`tone` 或 `prompt_id`：400。錯誤訊息已加進 i18n 的 `errors.*`（繁、簡、英） |
+
 ## 4. 同步到其他平台（V-05）
 
 `POST /works/:id/variants/apply`、`client.variants.apply()`。

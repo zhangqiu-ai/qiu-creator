@@ -1,5 +1,10 @@
 # Work Log
 
+## 2026-12-01 · 合併 QC-161 後端 G9
+
+- rewrite 新增 mode: draft：只能用在空白文章，依標題和補充指令起草，直接寫成 ai_accepted 版本（帶 ai_job_id），可以從歷史恢復；任務進行中使用者先打了字就 skipped／user_edited。另外新增 draft_needs_empty_work、draft_needs_title、draft_needs_article 三個錯誤碼。gate：單元 1829/0；e2e 一般 192/0/10、動效 193/0/9、v2 59/0/29。
+- 總監決定：只有文章能用 AI 起草；貼圖和影片的空白狀態提供上傳和插入素材，不顯示「用 AI 起草」（v1 本來就沒有這個功能，所以不算少了功能）。
+
 ## 2026-12-01 · 合併 [ui-sdk] 檢查與 A 類改寫
 
 - gate 的 e2e 建置開啟 UI SDK 開發檢查，[ui-sdk] 警告會讓 spec 失敗；format:check 也加進 gate。A 類 11 支 spec 改用 goTo()，v2 lane 的 known 從 89 降到 72。gate：e2e 一般 187/0/10、v2 55/0/29、動效 188/0/9；單元測試在負載 17.2 時有 1 次逾時（不算數），重跑 1820/0。AGENTS.md 同步更新。

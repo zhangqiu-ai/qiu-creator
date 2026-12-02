@@ -39,6 +39,12 @@ export const ErrorCodeSchema = z.enum([
   'job_not_cancellable',
   /** The AI job is not a succeeded rewrite of this work, so there is nothing to accept. */
   'ai_job_not_acceptable',
+  /** QC-161 G9 用 AI 起草: the work already has text (a draft never replaces it). */
+  'draft_needs_empty_work',
+  /** QC-161 G9: no title and no instruction to draft from. */
+  'draft_needs_title',
+  /** QC-161 G9: only articles are drafted. */
+  'draft_needs_article',
   /** The backup failed its integrity check or comes from a newer version (QC-030). */
   'backup_not_restorable',
   /** A restore was already accepted; the service is about to reload (QC-030). */
