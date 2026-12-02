@@ -612,9 +612,10 @@ export class TextAiService {
   }
 
   /**
-   * QC-161 G9: write a draft into the work, unless it changed after the
-   * request (the user typed, or the text is no longer blank): then the draft
-   * is kept in the result only (`skipped`, `user_edited`).
+   * QC-161 G9: write a draft into the work while its text is still blank, on
+   * the latest revision (a title, status or tags changed meanwhile are kept,
+   * G9b). Once the user wrote text, the draft is kept in the result only
+   * (`skipped`, `user_edited`).
    */
   private writeDraft(
     output: string,
@@ -625,11 +626,14 @@ export class TextAiService {
   ): RewriteResult {
     const text = `${stripFence(output).trim()}\n`;
     if (text.trim() === '') throw providerError('invalid_output', 'empty draft');
+    // QC-161 G9b: only text the user wrote stops a draft. A title, status or
+    // tags changed meanwhile moved the revision on, but the text is still
+    // blank: write on the latest revision, keeping that title.
     const work = this.works.get(workId);
-    const untouched = work.current_revision_id === sourceRevision && work.markdown.trim() === '';
-    const written = untouched
-      ? this.works.acceptAi(workId, sourceRevision, { markdown: text, aiJobId: jobId })
-      : null;
+    const written =
+      work.markdown.trim() === ''
+        ? this.works.acceptAi(workId, work.current_revision_id, { markdown: text, aiJobId: jobId })
+        : null;
     return {
       type: 'rewrite',
       source_revision: sourceRevision,
