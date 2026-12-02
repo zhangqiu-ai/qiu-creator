@@ -122,11 +122,6 @@
     },
     {
       "file": "selection-toolbar.spec.ts",
-      "title": "工具列和頁面分得開：淺色與深色（QC-140）",
-      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
-    },
-    {
-      "file": "selection-toolbar.spec.ts",
       "title": "打開 Prompt 或語氣，工具列不移動，清單完整留在視窗裡（QC-140）",
       "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
     },

@@ -446,6 +446,7 @@
 - **對比**（WCAG 相對亮度公式，`packages/design-tokens/test/tokens.test.ts` 逐對把關）：
   - 文字、AI 與狀態色在 `bg-app`、`bg-surface`、`bg-panel`、`bg-hover`、`bg-selected` 上都至少 4.5:1；主按鈕文字也至少 4.5:1。
   - `border-control` 與 `focus-ring` 對 `bg-surface` 至少 3:1。
+  - v2 的浮動層（選單、下拉清單、右鍵選單、選取工具列與「問 AI」清單）用 `border-control` 當邊界（`--ui-border-overlay`，`overlay-v2.css`），淺色與深色都至少 3:1（WCAG 1.4.11），陰影保留；`border-subtle` 只用在分隔線。提示（toast）與 tooltip 是文字色的反相實心底，靠填色分界，不加邊框。常駐元件（頁首搜尋框）不受影響（QC-184）。
   - 標「原」的四個值，是為了過這兩條門檻而從方案原值調整的。
 - **用色**：
   - 整個畫面只有一個主按鈕（`action-primary`）。

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
 import { showSideTab } from '../fixtures/side.js';
+import { shellOf } from '../fixtures/nav.js';
 import { switchToV2 } from '../fixtures/shell.js';
 
 /*
@@ -143,25 +144,32 @@ test('工具列和頁面分得開：淺色與深色（QC-140）', async ({ deskt
     await selectAt(page, 5, 420);
     const colors = await page.evaluate<{
       bar: string;
+      edge: string;
+      edgeWidth: number;
       paper: string;
       button: string;
-      chip: string;
+      chip: string | null;
     }>(`(() => {
       const css = (selector, prop) => getComputedStyle(document.querySelector(selector))[prop];
       let el = document.querySelector('.qc-md-editor__content');
       while (getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)') el = el.parentElement;
       return {
         bar: css('.ftb', 'backgroundColor'),
+        edge: css('.ftb', 'borderTopColor'),
+        edgeWidth: parseFloat(css('.ftb', 'borderTopWidth')),
         paper: getComputedStyle(el).backgroundColor,
         button: css('.ftb__btn', 'color'),
-        chip: css('.ftb .tchip', 'color'),
+        chip: document.querySelector('.ftb .tchip') ? css('.ftb .tchip', 'color') : null,
       };
     })()`);
     await shot(page, `toolbar-${scheme}`);
-    // The bar against the page (a non-text boundary), and its words against the bar.
-    expect(contrast(colors.bar, colors.paper)).toBeGreaterThanOrEqual(3);
+    // The bar against the page (a non-text boundary): v1's bar is filled in the ink colour, v2's is
+    // light and set apart by its edge (QC-184); and its words against the bar.
+    const boundary = (await shellOf(page)) === 'v2' ? colors.edge : colors.bar;
+    if ((await shellOf(page)) === 'v2') expect(colors.edgeWidth).toBeGreaterThan(0);
+    expect(contrast(boundary, colors.paper)).toBeGreaterThanOrEqual(3);
     expect(contrast(colors.button, colors.bar)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(colors.chip, colors.bar)).toBeGreaterThanOrEqual(4.5);
+    if (colors.chip !== null) expect(contrast(colors.chip, colors.bar)).toBeGreaterThanOrEqual(4.5);
   }
 });
 
