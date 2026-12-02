@@ -670,6 +670,22 @@ test('分組名稱原地改名與段首右鍵選單（QC-118）', async ({ deskt
   });
 });
 
+/**
+ * Wait until `target` stops moving: after a resize v2 re-lays the sidebar and
+ * the headers (QC-161), so a measure taken at once can catch them mid-move.
+ */
+async function settledBox(target: Locator): Promise<void> {
+  let was = '';
+  await expect
+    .poll(async () => {
+      const now = JSON.stringify(await target.boundingBox());
+      const still = now === was;
+      was = now;
+      return still;
+    })
+    .toBe(true);
+}
+
 /** The horizontal room between `left` and `right`, which must sit on one line. */
 async function gapBetween(left: Locator, right: Locator): Promise<number> {
   const a = await left.boundingBox();
@@ -738,6 +754,8 @@ test('分組「⋯」緊跟在段首資訊後面（QC-121）', async ({ desktop 
   ];
 
   const adjacent = async () => {
+    // Measured once the headers stand still after a resize (v2 re-lays the page).
+    for (const [id] of last) await settledBox(head(id));
     for (const [id, before] of last) {
       await expect(more(id)).toBeVisible();
       await expect(more(id)).toHaveCSS('opacity', '1');
@@ -757,17 +775,7 @@ test('分組「⋯」緊跟在段首資訊後面（QC-121）', async ({ desktop 
   /** The drop hint rides at the right end of the header, clear of the ⋯. */
   const dragOver = async (id: string, shotName: string) => {
     const from = body(page).locator('[data-group-section="ungrouped"]').getByText('雨天練習');
-    // After a resize the page settles first (v2 re-lays the sidebar and header): aim at
-    // where the header is, not where it was a moment ago.
-    let was = '';
-    await expect
-      .poll(async () => {
-        const now = JSON.stringify(await box(head(id)));
-        const still = now === was;
-        was = now;
-        return still;
-      })
-      .toBe(true);
+    await settledBox(head(id));
     await pickUpAndHover(page, from, await center(head(id)));
     await expect(hint(id)).toContainText('放開以移到');
     expect(await gapBetween(more(id), hint(id))).toBeGreaterThanOrEqual(8);

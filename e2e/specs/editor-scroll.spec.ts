@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
+import { editMode } from '../fixtures/editor.js';
 import { showSideTab } from '../fixtures/side.js';
 
 /*
@@ -36,6 +37,11 @@ async function box(page: Page, selector: string): Promise<Box> {
 }
 
 /** The checks that failed before QC-040, for the current mode and window size. */
+/** This spec stays in the shell it starts in (QC_SHELL=v2 is the v2 lane, QC-161). */
+const V2 = process.env['QC_SHELL'] === 'v2';
+/** What scrolls in the AI panel: v1's sidebar panel, v2's AI inspector (QC-161 M3). */
+const PANEL = V2 ? '.tab-pane:not([hidden]) .ai2__scroll' : '.panel.ai';
+
 async function expectNothingCovered(page: Page, label: string): Promise<void> {
   const viewport = page.viewportSize() ?? { width: 0, height: 0 };
   // The body never scrolls: only the text and the panel do.
@@ -45,6 +51,27 @@ async function expectNothingCovered(page: Page, label: string): Promise<void> {
   );
   expect(bodyScrollTop, label).toBe(0);
 
+  if (V2) {
+    // v2: the 格式 toolbar sits above the text column; nothing is drawn over the text.
+    const doc = await box(page, '.tab-pane:not([hidden]) .editor__doc');
+    const bar = await box(page, '.tab-pane:not([hidden]) [role="toolbar"][aria-label="格式"]');
+    expect(doc.top, `${label}: text below the toolbar`).toBeGreaterThanOrEqual(bar.bottom - 1);
+    expect(doc.bottom, label).toBeLessThanOrEqual(viewport.height + 1);
+    const x = (doc.left + doc.right) / 2;
+    const under = await page.evaluate<boolean>(
+      `document.elementFromPoint(${String(x)}, ${String(doc.top + 24)})?.closest('.editor__doc') != null`,
+    );
+    expect(under, `${label}: the top of the text column is the text`).toBe(true);
+    if (await page.locator(PANEL).isVisible()) {
+      const p = await box(page, PANEL);
+      const side = await box(page, '.tab-pane:not([hidden]) section.side');
+      expect(p.top, `${label}: inspector inside the sidebar`).toBeGreaterThanOrEqual(side.top - 1);
+      expect(p.bottom, `${label}: inspector inside the window`).toBeLessThanOrEqual(
+        viewport.height + 1,
+      );
+    }
+    return;
+  }
   const body = await box(page, '.editor__body');
   const doc = await box(page, '.editor__doc');
   const meta = await box(page, '.editor__meta');
@@ -113,34 +140,47 @@ test('捲動正文與 AI 面板時，工具列與分頁列不會蓋住內容', a
     .click();
   // QC-085: the AI panel is a tab of the editor sidebar, which opens on 預覽.
   await showSideTab(page, 'AI');
-  const panel = page.getByRole('complementary', { name: 'AI 改寫' });
+  const panel = page.getByRole('complementary', { name: V2 ? 'AI' : 'AI 改寫' });
+  // The whole text: v1's 改寫全文; v2's 潤色 with nothing selected and its 改寫全文 confirm.
+  if (V2) await panel.getByRole('button', { name: '潤色', exact: true }).click();
   await panel.getByRole('button', { name: '改寫全文', exact: true }).click();
   // QC-123: written at once; the panel lists what changed.
-  await expect(panel.locator('.ai__hunk--written').first()).toBeVisible();
+  await expect(
+    V2
+      ? panel.getByRole('status', { name: '已寫入正文' }).locator('ins').first()
+      : panel.locator('.ai__hunk--written').first(),
+  ).toBeVisible();
 
   await test.step('視覺模式：捲動正文與面板', async () => {
     await wheel(page, '.editor__doc', 1800);
-    await wheel(page, '.panel.ai', 1500);
+    await wheel(page, PANEL, 1500);
     await shot(page, 'visual-scrolled');
     await expectNothingCovered(page, 'visual');
     // The panel scrolls far enough to show the last change it lists.
-    await wheel(page, '.panel.ai', 20_000);
-    const p = await box(page, '.panel.ai');
-    const last = await box(page, '.ai__hunk--written >> nth=-1');
+    await wheel(page, PANEL, 20_000);
+    const p = await box(page, PANEL);
+    const last = await box(page, V2 ? `${PANEL} > :last-child` : '.ai__hunk--written >> nth=-1');
     expect(last.bottom).toBeLessThanOrEqual(p.bottom + 1);
     await expectNothingCovered(page, 'visual, panel at the end');
   });
 
   await test.step('原始碼模式', async () => {
-    await page.getByRole('button', { name: '原始碼', exact: true }).click();
-    await expect(page.locator('.qc-md-editor__source')).toBeVisible();
+    await editMode(page, 'source');
     await wheel(page, '.editor__doc', 1800);
     await shot(page, 'source-scrolled');
     await expectNothingCovered(page, 'source');
-    await page.getByRole('button', { name: '視覺', exact: true }).click();
+    await editMode(page, 'visual');
   });
 
   await test.step('窄視窗：邊欄成為抽屜（QC-085），正文與 AI 面板各自捲動', async () => {
+    if (V2) {
+      test.info().annotations.push({
+        type: 'covered in v2 by',
+        description:
+          'work-v2.spec.ts:154「窄視窗：適配與發布改成單欄」與 layout-matrix-v2.spec.ts:329「editor-* 與右側邊欄」（各寬度，不重疊、不截斷）；v2 沒有側邊欄抽屜',
+      });
+      return;
+    }
     for (const size of [
       { width: 1000, height: 800 },
       { width: 760, height: 800 },
