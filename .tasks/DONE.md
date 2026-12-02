@@ -1,3 +1,11 @@
+## QC-174: ai-workbench.spec.ts 動效模式下跳轉後偏差 3px
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, test
+
+完成摘要：測試量得太早，產品程式不改。失敗的那一行是 :157，結果欄裡 sticky 工具列離欄頂的距離。.aiw__done 有 qc-item-in 進場動畫（scale 0.98→1），框高約 1900px，縮放中心在正中，scale 0.9968 時頂端就會偏 3px。改成先等 .aiw__done 的 transform 變成 none、opacity 變成 1 再量；容差、斷言、逾時都沒動。v2 用同一頁，也一併涵蓋。動效 24/24、一般 8/8；gate 全綠。
+
+**Completed:** 2026-12-02
+
 ## QC-173: v2 剛打開作品就切模式不可靠（快捷鍵被吃、預覽一直隱藏）
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** M3, frontend
