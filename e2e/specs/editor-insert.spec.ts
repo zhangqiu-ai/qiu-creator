@@ -12,6 +12,8 @@ import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { editMode, insertButton } from '../fixtures/editor.js';
+import { goTo, shellOf } from '../fixtures/nav.js';
 
 /*
  * QC-039 插入素材 (PT-20261119-001 「v2 · 編輯器：插入素材」): 插入 menu, the
@@ -126,26 +128,32 @@ test('插入素材：選單、抽屜、斜線、貼上、Finder 拖入，視覺�
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: 'light' });
-  await page
-    .getByRole('navigation', { name: '主導航' })
-    .getByRole('button', { name: '全部作品', exact: true })
-    .click();
+  await goTo(page, '全部作品');
   await page
     .getByRole('region', { name: '作品', exact: true })
     .getByRole('button', { name: /書房改造/ })
     .click();
-  const content = page.locator('.qc-md-editor__content');
+  const content = page.locator('.tab-pane:not([hidden]) .qc-md-editor__content');
   await expect(content).toBeVisible();
 
   try {
     await test.step('插入選單', async () => {
-      await page.getByRole('button', { name: '插入', exact: true }).click();
+      const trigger = await insertButton(page);
+      await trigger.click();
       const menu = page.getByRole('menu', { name: '插入' });
-      await expect(menu.getByRole('menuitem', { name: /從素材庫/ })).toBeFocused();
+      const first = menu.getByRole('menuitem', { name: /從素材庫/ });
+      if ((await shellOf(page)) === 'v2') {
+        // v2 (decision 2026-12-01): opened with the pointer, the keyboard is ready at once:
+        // one ↓ is the first item (not swallowed), and Esc gives the focus back to 插入.
+        await expect(menu).toBeVisible();
+        await page.keyboard.press('ArrowDown');
+      }
+      await expect(first).toBeFocused();
       await expect(menu).toContainText('⌘V 貼上剪貼簿圖片');
       await shot(page, '01-insert-menu');
       await page.keyboard.press('Escape');
       await expect(menu).toHaveCount(0);
+      await expect(trigger).toBeFocused();
     });
 
     await test.step('素材抽屜（⌘⇧I）：點選插入到游標所在段落之後', async () => {
@@ -248,9 +256,8 @@ test('插入素材：選單、抽屜、斜線、貼上、Finder 拖入，視覺�
     });
 
     await test.step('原始碼模式：貼上與斜線也能用', async () => {
-      await page.getByRole('button', { name: '原始碼', exact: true }).click();
-      const source = page.locator('textarea.qc-md-editor__source');
-      await expect(source).toBeVisible();
+      await editMode(page, 'source');
+      const source = page.locator('.tab-pane:not([hidden]) textarea.qc-md-editor__source');
       await source.click();
       await page.keyboard.press('Meta+ArrowDown');
       await page.keyboard.press('Enter');
@@ -267,27 +274,24 @@ test('插入素材：選單、抽屜、斜線、貼上、Finder 拖入，視覺�
         .poll(async () => ((await md()).match(/assets\/貼上的圖片/g) ?? []).length)
         .toBe(before + 1);
       await shot(page, '06-source-mode');
-      await page.getByRole('button', { name: '視覺', exact: true }).click();
+      await editMode(page, 'visual');
     });
 
     await test.step('深色截圖', async () => {
       await page.emulateMedia({ colorScheme: 'dark' });
-      await page.getByRole('button', { name: '插入', exact: true }).click();
+      await (await insertButton(page)).click();
       await page.getByRole('menuitem', { name: /從素材庫/ }).click();
       await expect(page.getByRole('complementary', { name: '素材抽屜' })).toBeVisible();
       await imagesShown(page, 4);
       await shot(page, '07-drawer-dark');
-      await page.getByRole('button', { name: '插入', exact: true }).click();
+      await (await insertButton(page)).click();
       await shot(page, '08-insert-menu-dark');
       await page.keyboard.press('Escape');
     });
 
     await test.step('刪除已插入的素材：文章裡是複本，文案說明不受影響', async () => {
       await page.emulateMedia({ colorScheme: 'light' });
-      await page
-        .getByRole('navigation', { name: '主導航' })
-        .getByRole('button', { name: '素材庫', exact: true })
-        .click();
+      await goTo(page, '素材庫');
       await page.getByRole('button', { name: 'kyoto.png，圖片' }).click();
       await page
         .getByRole('region', { name: /^素材檢視：/ })
