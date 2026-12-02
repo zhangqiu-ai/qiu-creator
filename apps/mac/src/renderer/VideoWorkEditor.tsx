@@ -68,6 +68,7 @@ import {
 import { WorkSession, type Draft, type SaveError } from './work-session.js';
 import { isV2 } from './shell.js';
 import { workFrame } from './work-v2.js';
+import { ReferenceBar, useReference } from './adapt-reference.js';
 
 const EMPTY_INSERT: InsertState = { pending: [], notice: null };
 
@@ -158,7 +159,11 @@ function VideoEditor({
   const videoId = draft.video ?? null;
   const cover = draft.cover ?? null;
   const coverAsset = cover !== null && 'asset_id' in cover ? cover.asset_id : null;
-  const readOnly = state.readOnly !== null;
+  // v2 適配 (QC-161 M5): the work is a read-only reference there; the status bar still says
+  // whether it is really read-only.
+  const reference = useReference(work.id);
+  const lockedReadOnly = state.readOnly !== null;
+  const readOnly = lockedReadOnly || reference;
   const external = work.storage_mode === 'external';
   const bridge = window.creatorhub ?? null;
 
@@ -515,10 +520,10 @@ function VideoEditor({
       ...(rev === undefined ? {} : { revision: rev }),
       save: state.status,
       status: state.draft.status,
-      readOnly,
+      readOnly: lockedReadOnly,
       savedAt,
     });
-  }, [work.id, rev, state.status, state.draft.status, readOnly, savedAt]);
+  }, [work.id, rev, state.status, state.draft.status, lockedReadOnly, savedAt]);
   useEffect(() => {
     if (!isV2()) return;
     workFrame().setCommands(work.id, {
@@ -589,6 +594,7 @@ function VideoEditor({
         aria-label={t('videoWork.pageLabel')}
         inert={state.status === 'conflict'}
       >
+        {reference && <ReferenceBar workId={work.id} />}
         {!isV2() && (
           <header className="editor__bar">
             <span className="post__kind">

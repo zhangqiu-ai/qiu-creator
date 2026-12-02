@@ -368,3 +368,46 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
     await expect(frame.getByRole('button', { name: '同步到其他平台' })).toBeVisible();
   }
 });
+
+test('v2 貼圖與視頻的適配：原稿是唯讀參考，編輯原稿回創作（QC-161 M5）', async ({ desktop }) => {
+  test.setTimeout(120_000);
+  const { page, backend } = desktop;
+  const c = backend.client;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const post = await c.works.create({ title: '周末拍的早餐', type: 'image', source: 'mac-app' });
+  await c.works.patch(post.id, {
+    base_revision: post.current_revision_id,
+    markdown: '三片吐司，一杯咖啡。',
+  });
+  await c.works.create({
+    title: '厨房一镜到底',
+    type: 'video',
+    source: 'mac-app',
+    markdown: '一镜到底拍完早餐。',
+  });
+  await expect(nav(page)).toBeVisible();
+  await switchToV2(page);
+  for (const [title, desc] of [
+    ['周末拍的早餐', '.post__desc'],
+    ['厨房一镜到底', '.post__desc'],
+  ] as const) {
+    await nav(page)
+      .getByRole('button', { name: /^全部作品/ })
+      .first()
+      .click();
+    await page.locator('.card-grid .wcard').filter({ hasText: title }).first().click();
+    const text = pane(page).locator(`main ${desc}`);
+    await expect(text).toBeVisible();
+    await expect(text).not.toHaveAttribute('readonly', /.*/);
+    await page.keyboard.press('Alt+Meta+Digit2');
+    await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
+    const bar = pane(page).getByRole('group', { name: '原稿參考 · 唯讀' });
+    await expect(bar).toBeVisible();
+    await expect(text).toHaveAttribute('readonly', '');
+    // Read-only here is not the work's state: the status bar does not say 唯讀.
+    await expect(status(page)).not.toContainText('唯讀');
+    await bar.getByRole('button', { name: '編輯原稿' }).click();
+    await expect(pane(page)).toHaveAttribute('data-mode', 'create');
+    await expect(text).not.toHaveAttribute('readonly', /.*/);
+  }
+});
