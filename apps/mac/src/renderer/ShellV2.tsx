@@ -369,11 +369,19 @@ export function FrameV2({
         step={percentOf(16, total)}
         largeStep={percentOf(64, total)}
         // Only the person's own drag or keys change the width; a layout the group adjusts by
-        // itself (the window narrowing, the rail coming and going) must not overwrite it.
+        // itself (the window narrowing, the rail coming and going) is refused: the layout is
+        // derived from the width in pixels, which the next render passes back (UI SDK's contract:
+        // a controlled change is applied or canceled, never left standing).
         onLayoutChange={(layout, details) => {
           const first = layout[0];
-          if (state.rail || first === undefined) return;
-          if (details.reason !== 'drag' && details.reason !== 'step-key') return;
+          if (
+            state.rail ||
+            first === undefined ||
+            (details.reason !== 'drag' && details.reason !== 'step-key')
+          ) {
+            details.cancel();
+            return;
+          }
           setDragging(true);
           state.setPrefs((p) => ({ ...p, width: pxOf(first, total) }));
         }}

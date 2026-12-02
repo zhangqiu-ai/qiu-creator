@@ -52,13 +52,26 @@ export function RewriteTabV2({
   const [composing, setComposing] = useState(false);
   // 換語氣 waits for the tone typed in the box; anything else runs at once.
   const [tone, setTone] = useState(false);
+  // QC-161 M4 (M3 design call 10): a rewrite of the whole text waits for 「改寫全文？」 first.
+  const [confirm, setConfirm] = useState<{ at: string; pick: Pick | null } | null>(null);
   const box = useRef<HTMLInputElement>(null);
+  const confirmFrom = useRef<HTMLElement | null>(null);
   const extra = text.trim();
   const block = s.block ?? ft.block;
   const busy = readOnly || s.phase === 'loading' || s.phase === 'busy' || ft.phase === 'loading';
 
-  const run = (pick: Pick | null) => {
+  /** The whole text is rewritten (no selection) by anything but a 全文 prompt, which only answers. */
+  const wholeText = (pick: Pick | null) =>
+    selection.range === null && !(pick?.kind === 'prompt' && pick.prompt.scene === 'full');
+  const run = (pick: Pick | null, at = 'ask', confirmed = false) => {
     if (busy) return;
+    if (!confirmed && wholeText(pick)) {
+      confirmFrom.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setConfirm({ at, pick });
+      return;
+    }
+    setConfirm(null);
     const model = currentModel(choices, 'rewrite');
     // A tone typed for 語氣 is not an instruction for another way.
     const extra = tone && !(pick?.kind === 'preset' && pick.mode === 'tone') ? '' : text.trim();
@@ -99,6 +112,23 @@ export function RewriteTabV2({
   const send = () => {
     run(tone ? { kind: 'preset', mode: 'tone' } : null);
   };
+  const confirmRow = (at: string) =>
+    confirm?.at === at ? (
+      <FullConfirm
+        words={selection.words}
+        onGo={() => {
+          run(confirm.pick, at, true);
+        }}
+        onCancel={() => {
+          setConfirm(null);
+          // Back to what was pressed, as a closed popover does.
+          const from = confirmFrom.current;
+          requestAnimationFrame(() => {
+            from?.focus();
+          });
+        }}
+      />
+    ) : null;
 
   const pending = s.phase === 'pending' || s.phase === 'busy';
   const c = s.candidate;
@@ -330,12 +360,13 @@ export function RewriteTabV2({
                       box.current?.focus();
                       return;
                     }
-                    run({ kind: 'preset', mode: p.mode });
+                    run({ kind: 'preset', mode: p.mode }, `preset:${p.mode}`);
                   }}
                 >
                   <Icon name={ICON[p.mode]} size={15} />
                   {t(p.label)}
                 </button>
+                {confirmRow(`preset:${p.mode}`)}
               </li>
             ))}
             {custom.map((p) => (
@@ -346,13 +377,14 @@ export function RewriteTabV2({
                   disabled={busy || (p.scene === 'full' ? ft.block !== null : s.block !== null)}
                   title={p.content}
                   onClick={() => {
-                    run({ kind: 'prompt', prompt: p });
+                    run({ kind: 'prompt', prompt: p }, `prompt:${p.id}`);
                   }}
                 >
                   <Icon name="prompt" size={15} />
                   <span className="ai2__row-name">{p.name}</span>
                   {p.scene === 'full' && <span className="ai2__tag">{t('ai.sceneFull')}</span>}
                 </button>
+                {confirmRow(`prompt:${p.id}`)}
               </li>
             ))}
             {onExtract !== undefined && (
@@ -386,6 +418,7 @@ export function RewriteTabV2({
       </div>
 
       <div className="ai2__foot">
+        {confirmRow('ask')}
         <div className="ai2__choices">
           <LanguageModelSwitch
             variant="panel"
@@ -428,6 +461,49 @@ export function RewriteTabV2({
           </button>
         </label>
         <p className="ai2__note">{t('workV2.aiNote')}</p>
+      </div>
+    </div>
+  );
+}
+
+/** 「改寫全文（N 字）？」 in place of the row pressed: ↩ on 改寫全文 sends, Esc or 取消 does not. */
+function FullConfirm({
+  words,
+  onGo,
+  onCancel,
+}: {
+  words: number;
+  onGo: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div
+      className="ai2__confirm"
+      role="group"
+      aria-label={t('workV2.fullConfirm', { count: words })}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          e.stopPropagation();
+          onCancel();
+        }
+      }}
+    >
+      <p className="ai2__confirm-q">{t('workV2.fullConfirm', { count: words })}</p>
+      <p className="ai2__confirm-note">{t('workV2.fullConfirmNote')}</p>
+      <div className="ai2__confirm-acts">
+        <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={onCancel}>
+          {t('common.cancel')}
+        </button>
+        {/* Focused when it appears, so ↩ confirms (the decision of 2026-12-01). */}
+        <button
+          type="button"
+          className="ui-btn ui-btn--primary ui-btn--sm"
+          autoFocus
+          onClick={onGo}
+        >
+          {t('workV2.fullConfirmGo')}
+        </button>
       </div>
     </div>
   );

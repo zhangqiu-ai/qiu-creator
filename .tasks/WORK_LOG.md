@@ -1,5 +1,13 @@
 # Work Log
 
+## 2026-12-01 · 開 QC-168
+
+- 既有的 [ui-sdk] 警告共 85 則：選單 group-label key 重複，開 QC-168 交給 qc-bugfix；Resizable 的警告已由 M4 修好。合併順序：先合 QC-168，再合測試專員的 578c4e7（打開 dev 檢查）。
+
+## 2026-12-01 · 合併 QC-161 M4
+
+- 看過 V-03、V-04、V-05（兩步）、V-08 的並排圖，和原型一致。gate：e2e 一般 187/0/10、動效 188/0/9、v2 lane 41/0/29；單元測試在 gate 內遇到負載 19，start-guard 逾時 2 次（不算數），重跑 1820/1820。總監代決 7 項，見 decisions。
+
 ## 2026-12-01 · 合併 v2 lane
 
 - gate 新增 v2 lane：一般模式加上 QC_SHELL=v2，接在一般 lane 後面跑，名單分 known 89／v1Only 5／alreadyV2 13，名單外的失敗會讓 gate 變紅；known 清單要在 M7 前清空。另外新增 goTo() 與依外殼切換的 side.ts。gate：單元 1818/0；e2e 一般 184/0/10、v2 lane 38/0/29、動效 185/0/9。ai-image-editor 的失敗確認是 QC-167 同一根因，已修好（動效 10/10）。

@@ -21,7 +21,14 @@ import { Tip } from './Tip.js';
 import { UiButton } from './ui/Button.js';
 import { ModeSwitch } from './ui/ModeSwitch.js';
 import { SaveState, type SaveStateKind } from './ui/Status.js';
-import { summary, useWorkFrame, type EditorReport, type WorkMode } from './work-v2.js';
+import { fieldName } from './publish/PublishData.js';
+import {
+  summary,
+  useWorkFrame,
+  type EditorReport,
+  type PlatformReport,
+  type WorkMode,
+} from './work-v2.js';
 
 /*
  * The v2 work frame around each editor (QC-161 M2-4, PT-20261130-003 V-01 to
@@ -160,6 +167,8 @@ export function ModeBar({
           frame.setMode(workId, m);
         }}
       />
+      {/* 適配's actions (V-03): AI 智能完善 and 同步到其他平台, drawn here by the preview. */}
+      <div className="v2-modebar__acts" id={`v2-adapt-acts-${workId}`} hidden={mode !== 'adapt'} />
       {/* ←→ and the one tab stop are UI SDK's Toolbar. */}
       <Toolbar className="v2-modebar__inspectors" aria-label={t('workV2.inspectors')}>
         {tabs.map((k: SideTab & keyof typeof INSPECTOR) => {
@@ -258,6 +267,22 @@ function ViewControls({ workId, view }: { workId: string; view: 'visual' | 'sour
   );
 }
 
+/** 適配's own platform, as V-04 says it: 「公眾號：3/4 已填 · 缺封面 · 摘要超出建議」. */
+function adaptNow(p: PlatformReport): string {
+  const parts: string[] = [
+    p.conflict
+      ? t('workV2.conflict')
+      : p.filled >= p.total
+        ? t('workV2.allFilled')
+        : t('workV2.adaptFilled', { filled: p.filled, total: p.total }),
+  ];
+  for (const f of p.missing ?? [])
+    parts.push(t('workV2.adaptMissing', { field: fieldName(f, p.platform) }));
+  for (const f of p.overFields ?? [])
+    parts.push(t('workV2.adaptOver', { field: fieldName(f, p.platform) }));
+  return t('workV2.adaptState', { platform: shortPlatform(p.platform), state: parts.join(' · ') });
+}
+
 export function StatusBar({ workId }: { workId: string }) {
   const frame = useWorkFrame();
   const mode = frame.mode(workId);
@@ -265,7 +290,10 @@ export function StatusBar({ workId }: { workId: string }) {
   const commands = frame.commandsOf(workId);
   const list = frame.platformsOf(workId);
   const { done } = summary(list);
+  const current = frame.currentPlatform(workId);
+  const shown = list.find((p) => p.platform === current) ?? null;
   const platforms = list
+    .filter((p) => p !== shown)
     .map((p) => {
       const state = p.conflict
         ? t('workV2.conflict')
@@ -296,7 +324,31 @@ export function StatusBar({ workId }: { workId: string }) {
             {report.unkept === true && <span className="v2-status__warn">{t('ai.unkept')}</span>}
           </>
         )}
-        {mode === 'adapt' && <span className="v2-status__text">{platforms}</span>}
+        {mode === 'adapt' && (
+          <>
+            {shown !== null && (
+              <span className="v2-status__text v2-status__now">
+                <Icon
+                  name={
+                    shown.conflict
+                      ? 'xCircle'
+                      : shown.filled >= shown.total && !shown.over
+                        ? 'checkCircle'
+                        : 'alertCircle'
+                  }
+                  size={13}
+                />
+                {adaptNow(shown)}
+              </span>
+            )}
+            {shown !== null && platforms !== '' && (
+              <span className="v2-status__dot" aria-hidden="true">
+                ·
+              </span>
+            )}
+            <span className="v2-status__text">{platforms}</span>
+          </>
+        )}
         {mode === 'publish' && list.length > 0 && (
           <span className="v2-status__text">{t('workV2.ready', { done, total: list.length })}</span>
         )}

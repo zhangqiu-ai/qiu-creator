@@ -633,3 +633,12 @@
   overflow: auto;
   padding: 0 20px 20px;
 }
+/* In a row with other things (QC-161 M4, the mode bar): its uncollapsed width, shrinking from there. */
+:root[data-shell='v2'] .ui-tb-frame--natural {
+  flex: 0 1 auto;
+  width: auto;
+}
+:root[data-shell='v2'] .ui-tb-frame--natural .ui-tb {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}

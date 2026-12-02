@@ -292,6 +292,11 @@ function SessionEditor({
   // QC-085: 預覽, AI, 歷史 and 素材 are tabs of the window's right sidebar (⌘⇧P, ⌘⇧I, ⌥⌘0).
   const side = useSideStore();
   const sideState = useSyncExternalStore(side.subscribe, side.getSnapshot);
+  // v2 適配 (QC-161 M4, V-03): the text is the original to read beside the fields; 編輯原稿 goes back.
+  const reference = useSyncExternalStore(
+    workFrame().subscribe,
+    () => isV2() && workFrame().mode(work.id) === 'adapt',
+  );
   // QC-091: the 提案 tab while the work has pending agent proposals; its changes light up in the text.
   const pendingProposals = usePendingFor(work.id);
   const proposalsShown =
@@ -799,8 +804,10 @@ function SessionEditor({
   }, [proposalsShown, mode, proposalHits, editorKey, state.epoch, state.draft.markdown]);
 
   const readOnly = state.readOnly !== null;
+  // What can change the text here: nothing while read-only, or while it is 適配's reference.
+  const textOff = readOnly || reference;
   // External works keep their images in their own folder; nothing is copied into it (QC-039).
-  const insertBlocked: string | null = readOnly
+  const insertBlocked: string | null = textOff
     ? t('editor.insertBlockedReadOnly')
     : work.storage_mode === 'external'
       ? t('editor.insertBlockedExternal')
@@ -970,7 +977,26 @@ function SessionEditor({
       <main className="page editor" aria-label={t('editor.pageLabel')} inert={dialogOpen}>
         {/* v2 (QC-161 M3, V-01): the title is the text's first line; words, saving and 視覺／源碼
             are in the status bar; 狀態, tags and projects are the 屬性 inspector. */}
-        {v2 ? (
+        {v2 && reference ? (
+          <div className="v2-srcbar" role="group" aria-label={t('workV2.adaptSource')}>
+            <Icon name="lock" size={13} />
+            <span className="v2-srcbar__label">{t('workV2.adaptSource')}</span>
+            <span className="v2-srcbar__grow" />
+            <button
+              type="button"
+              className="ui-btn ui-btn--ghost ui-btn--sm v2-srcbar__edit"
+              onClick={() => {
+                workFrame().setMode(work.id, 'create');
+                requestAnimationFrame(() => {
+                  editor.current?.focus();
+                });
+              }}
+            >
+              <Icon name="doc" size={14} />
+              {t('workV2.adaptEditSource')}
+            </button>
+          </div>
+        ) : v2 ? (
           <EditorToolbarV2
             formatting={formatting}
             insert={{
@@ -1155,7 +1181,13 @@ function SessionEditor({
         <div className="editor__body">
           <section
             ref={docRef}
-            className={readOnly ? 'editor__doc editor__doc--readonly' : 'editor__doc'}
+            className={
+              readOnly
+                ? 'editor__doc editor__doc--readonly'
+                : reference
+                  ? 'editor__doc editor__doc--reference'
+                  : 'editor__doc'
+            }
             aria-label={t('editor.docLabel')}
             onDoubleClick={(e) => {
               openBodyImage(e.target);
@@ -1272,7 +1304,7 @@ function SessionEditor({
                 mode={mode}
                 active={active}
                 disabled={
-                  readOnly ||
+                  textOff ||
                   rewriteTarget !== null ||
                   rewriteState?.phase === 'loading' ||
                   rewriteState?.phase === 'busy'
@@ -1300,7 +1332,7 @@ function SessionEditor({
                 images={ai.images}
                 layoutKey={`${state.draft.markdown.length}:${String(editorKey)}:${String(state.epoch)}`}
                 active={active}
-                readOnly={readOnly}
+                readOnly={textOff}
                 onRewriteClosed={closeRewriteTarget}
                 onNotice={setNotice}
               />
@@ -1308,7 +1340,7 @@ function SessionEditor({
             {v2 && (
               <DocTitle
                 title={state.draft.title}
-                readOnly={readOnly}
+                readOnly={textOff}
                 source={source}
                 onChange={(title) => {
                   session.edit({ title });
@@ -1348,7 +1380,7 @@ function SessionEditor({
               // the mode the user is in; visual stays the default otherwise.
               initialMode={mode === 'source' ? 'source' : forcedMode.current}
               markdown={state.draft.markdown}
-              readOnly={readOnly}
+              readOnly={textOff}
               resolveImage={resolveImage}
               showModeSwitch={false}
               onModeChange={setMode}

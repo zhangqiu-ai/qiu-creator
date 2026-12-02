@@ -1,3 +1,11 @@
+## QC-168: 選單的 group-label key 重複（UI SDK 警告）
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+UI SDK 在 development 檢查下警告：`menu: two "group-label" parts share the key "_r_xx_". Give each an id or a unique value.`。v1 有 3 支 e2e 會觸發（menu-open-keys:57、wechat-layout:153、ai-images-library:42），兩種模式都會。用到 MenuGroup 加 MenuGroupLabel、而且沒給 id 的地方：preview/WechatLayout.tsx:105–106（排版主題選單）、AssetFilters.tsx:212–243 與 340–341（素材庫 AI 篩選）。M4 已經加上規則：console 只要出現 [ui-sdk] 警告就判失敗；測試專員的 578c4e7 打開 dev 檢查之後，這 3 支會讓所有人的 gate 變紅，所以要先修。照 UI SDK 契約給每個 label id 或唯一的 value，並確認 v2 也沒有同類問題。不准加白名單。
+
+**Started:** 2026-12-01
+
 
 ## QC-161: 全軟體 UI／UX 重構
 
@@ -16,6 +24,8 @@
 **進度（2026-12-01）:** M2-4 合併：v2 模式列與創作／適配／發布三模式骨架、檢查器（窄寬改抽屜，不蓋狀態列）、狀態列；修好 A（工具列依實測換行）、B（Prompt 變數鈕）、C（側欄寬度記憶）。v2 版面矩陣兩種模式 6/6、0 違規。各模式裡的內容（AI 面板、適配表單、預覽）仍是舊元件，M3～M5 重做。QC-162 併入 M3。使用者要求 M2-4 合併後用開發版試用 v2。
 
 **進度（2026-12-01）:** M3 合併：v2 正文欄、依實測寬度收合的工具列、AI／歷史／素材／屬性／提案檢查器、問 AI 浮動選單；QC-162 修掉。總監代決 10 項設計判斷（見 decisions）。M4 開工。M6 待辦：素材檢查器的新篩選與匯入入口、v1 spec 改寫成 v2 對應版。
+
+**進度（2026-12-01）:** M4 合併：平台分頁與 n/m 進度、欄位標記（已手改／Agent 已改／AI 填入 · 撤銷）、跟隨原稿與自訂、AI 智能完善與選擇性撤銷、欄位級的優化與縮短、同步對話框（dry_run、逐格保留或取代、各平台各自撤銷）、全文改寫前先確認、模式列依實測收合。M5 先做：標題框自動長高、拿掉 AI 候選標題、狀態膠囊與項目名改成實測收合、貼圖與視頻的原稿欄改唯讀。
 
 **Started:** 2026-11-30
 

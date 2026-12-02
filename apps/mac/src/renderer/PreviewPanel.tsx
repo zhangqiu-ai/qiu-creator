@@ -4,6 +4,7 @@ import {
   PLATFORM_LIMITS,
   type AiModelChoice,
   type Platform,
+  type PublishField,
   type VariantCover,
   type WorkDetail,
   imagesLimit,
@@ -28,8 +29,10 @@ import { Tabs, TabsList, TabsTab } from '@ui-sdk/react/tabs';
 import { Icon } from './Icon.js';
 import { CoverGenSession } from './preview-cover.js';
 import { ExtractSession } from './publish/extract-session.js';
-import { completionOf, type PublishValues } from './publish/publish-model.js';
-import { ExtractTools, PublishData } from './publish/PublishData.js';
+import { completionOf, overOf, type PublishValues } from './publish/publish-model.js';
+import { ExtractTools, PublishData, useExtract } from './publish/PublishData.js';
+import { AdaptiveToolbar } from './ui/AdaptiveToolbar.js';
+import { SyncDialog, SyncNotice, type SyncResult } from './publish/SyncDialog.js';
 import { SuggestSession } from './publish/suggest-session.js';
 import { cutSourceOffset, liveBody, type LiveBody } from './preview/derive.js';
 import {
@@ -53,6 +56,7 @@ import type { DraftOptions } from './draft/useDraftSend.js';
 import type { PrefStorage } from './sidebar-prefs.js';
 import { isV2 } from './shell.js';
 import { useWorkFrame } from './work-v2.js';
+import { createPortal } from 'react-dom';
 import './preview.css';
 
 function shortName(platform: Platform): string {
@@ -321,6 +325,24 @@ export function PreviewPanel({
   const [sessions, setSessions] = useState<ReadonlyMap<Platform, OverrideSession> | null>(null);
   const [focus, setFocus] = useState<{ field: 'title' | 'cover' | 'tags'; n: number } | null>(null);
   const [followTick, setFollowTick] = useState(0);
+  // v2 (QC-161 M4): 同步到其他平台 (open, and the field it was opened from) and its last result.
+  const [sync, setSync] = useState<{ field?: PublishField } | null>(null);
+  const [synced, setSynced] = useState<{ from: Platform; results: readonly SyncResult[] } | null>(
+    null,
+  );
+  // v2 適配: the platform tabs go across the work (V-03) and its actions into the mode bar.
+  const [slots, setSlots] = useState<{ tabs: HTMLElement | null; acts: HTMLElement | null }>({
+    tabs: null,
+    acts: null,
+  });
+  useEffect(() => {
+    if (!v2) return;
+    setSlots({
+      tabs: document.getElementById(`v2-platbar-${work.id}`),
+      acts: document.getElementById(`v2-adapt-acts-${work.id}`),
+    });
+  }, [v2, work.id, mode]);
+  const adapt = v2 && mode === 'adapt';
 
   useEffect(() => {
     if (open === undefined || !list.includes(open.platform)) return;
@@ -578,9 +600,12 @@ export function PreviewPanel({
           total: done?.total ?? 0,
           over: m !== undefined && overFor(p, m),
           conflict: states.get(p)?.status === 'conflict',
+          missing: done?.missing ?? [],
+          overFields: v === null ? [] : FIELD_ORDER.filter((f) => overOf(p, v)[f] === true),
         };
       }),
     );
+    frame.setCurrentPlatform(work.id, platform);
   });
   const ask = v2 ? frame.ask(work.id) : null;
   const extractN = v2 ? frame.extractAsk(work.id) : 0;
@@ -611,99 +636,147 @@ export function PreviewPanel({
   // The text without the title heading: nothing to fill from.
   const bodyEmpty = body !== undefined && body.phone.length === 0;
 
-  return (
-    <aside className="panel pv-split" aria-label={t('library.preview')} id="preview-panel">
-      <div className="pv-split__head">
-        {/* Tab keys and ARIA are UI SDK's Tabs (QC-124); the phone below shows the chosen platform. */}
-        <Tabs
-          className="pv-tabset"
-          value={platform}
-          loop
-          onValueChange={(next) => {
-            if (next === null) return;
-            setPlatform(next);
-          }}
-        >
-          <TabsList className="pv-tabs" aria-label={t('library.platform')}>
-            {list.map((p) => {
-              const m = models.get(p);
-              const warn = m !== undefined && overFor(p, m);
-              const bad = states.get(p)?.status === 'conflict';
-              // 發布資料 completeness (QC-138): ✓ when full, n/total with an amber dot, red when over.
-              const v = valuesOf(p);
-              const done = v === null ? null : completionOf(p, v);
-              const full = done !== null && done.filled === done.total;
-              const label =
-                done === null
-                  ? ''
-                  : t('publish.tabDone', { filled: done.filled, total: done.total });
-              return (
-                <TabsTab
-                  key={p}
-                  value={p}
-                  id={`pv-tab-${work.id}-${p}`}
-                  className="pv-tab"
-                  title={`${shortName(p)} · ${label}${warn ? ` · ${t('library.overLimit')}` : ''}`}
-                >
-                  {shortName(p)}
-                  {done !== null &&
-                    (full ? (
-                      <span className="pv-tab__full" role="img" aria-label={label}>
-                        <Icon name="check" size={11} />
-                      </span>
-                    ) : (
-                      <span className="pv-tab__done num" aria-label={label}>
-                        {`${String(done.filled)}/${String(done.total)}`}
-                      </span>
-                    ))}
-                  {v2 ? (
-                    // v2 (M0 finding): over a limit and a version conflict are each an icon of their own.
-                    <>
-                      {warn && (
-                        <span
-                          className="pv-tab__mark pv-tab__mark--over"
-                          role="img"
-                          aria-label={t('library.overLimit')}
-                        >
-                          <Icon name="alertCircle" size={12} />
-                        </span>
-                      )}
-                      {bad && (
-                        <span
-                          className="pv-tab__mark pv-tab__mark--conflict"
-                          role="img"
-                          aria-label={t('library.versionConflict')}
-                        >
-                          <Icon name="xCircle" size={12} />
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      {warn ? (
-                        <span
-                          className="pv-tab__warn"
-                          aria-label={t('library.overLimit')}
-                          role="img"
-                        />
-                      ) : (
-                        done !== null &&
-                        !full && <span className="pv-tab__todo" aria-hidden="true" />
-                      )}
-                      {bad && (
-                        <span
-                          className="pv-tab__bad"
-                          aria-label={t('library.versionConflict')}
-                          role="img"
-                        />
-                      )}
-                    </>
+  // Tab keys and ARIA are UI SDK's Tabs (QC-124); the phone below shows the chosen platform.
+  const tabSet = (
+    <Tabs
+      className="pv-tabset"
+      value={platform}
+      loop
+      onValueChange={(next) => {
+        if (next === null) return;
+        setPlatform(next);
+      }}
+    >
+      <TabsList className="pv-tabs" aria-label={t('library.platform')}>
+        {list.map((p) => {
+          const m = models.get(p);
+          const warn = m !== undefined && overFor(p, m);
+          const bad = states.get(p)?.status === 'conflict';
+          // 發布資料 completeness (QC-138): ✓ when full, n/total with an amber dot, red when over.
+          const v = valuesOf(p);
+          const done = v === null ? null : completionOf(p, v);
+          const full = done !== null && done.filled === done.total;
+          const label =
+            done === null ? '' : t('publish.tabDone', { filled: done.filled, total: done.total });
+          if (adapt) {
+            // v2 適配 (V-03): each platform says how far its fields are, in words.
+            const empty = done !== null && done.filled === 0;
+            const state =
+              done === null
+                ? ''
+                : full
+                  ? t('workV2.allFilled')
+                  : empty
+                    ? t('workV2.notFilled')
+                    : t('workV2.adaptFilled', { filled: done.filled, total: done.total });
+            return (
+              <TabsTab
+                key={p}
+                value={p}
+                id={`pv-tab-${work.id}-${p}`}
+                className="pv-tab pv-tab2"
+                data-state={full ? 'full' : empty ? 'empty' : 'todo'}
+              >
+                <Icon
+                  name={full ? 'checkCircle' : empty ? 'circleDashed' : 'alertCircle'}
+                  size={14}
+                />
+                <span className="pv-tab2__name">{shortName(p)}</span>
+                <span className="pv-tab2__state num">{state}</span>
+                {warn && (
+                  <span
+                    className="pv-tab__mark pv-tab__mark--over"
+                    role="img"
+                    aria-label={t('library.overLimit')}
+                  >
+                    <Icon name="alertCircle" size={12} />
+                  </span>
+                )}
+                {bad && (
+                  <span
+                    className="pv-tab__mark pv-tab__mark--conflict"
+                    role="img"
+                    aria-label={t('library.versionConflict')}
+                  >
+                    <Icon name="xCircle" size={12} />
+                  </span>
+                )}
+              </TabsTab>
+            );
+          }
+          return (
+            <TabsTab
+              key={p}
+              value={p}
+              id={`pv-tab-${work.id}-${p}`}
+              className="pv-tab"
+              title={`${shortName(p)} · ${label}${warn ? ` · ${t('library.overLimit')}` : ''}`}
+            >
+              {shortName(p)}
+              {done !== null &&
+                (full ? (
+                  <span className="pv-tab__full" role="img" aria-label={label}>
+                    <Icon name="check" size={11} />
+                  </span>
+                ) : (
+                  <span className="pv-tab__done num" aria-label={label}>
+                    {`${String(done.filled)}/${String(done.total)}`}
+                  </span>
+                ))}
+              {v2 ? (
+                // v2 (M0 finding): over a limit and a version conflict are each an icon of their own.
+                <>
+                  {warn && (
+                    <span
+                      className="pv-tab__mark pv-tab__mark--over"
+                      role="img"
+                      aria-label={t('library.overLimit')}
+                    >
+                      <Icon name="alertCircle" size={12} />
+                    </span>
                   )}
-                </TabsTab>
-              );
-            })}
-          </TabsList>
-        </Tabs>
+                  {bad && (
+                    <span
+                      className="pv-tab__mark pv-tab__mark--conflict"
+                      role="img"
+                      aria-label={t('library.versionConflict')}
+                    >
+                      <Icon name="xCircle" size={12} />
+                    </span>
+                  )}
+                </>
+              ) : (
+                <>
+                  {warn ? (
+                    <span className="pv-tab__warn" aria-label={t('library.overLimit')} role="img" />
+                  ) : (
+                    done !== null && !full && <span className="pv-tab__todo" aria-hidden="true" />
+                  )}
+                  {bad && (
+                    <span
+                      className="pv-tab__bad"
+                      aria-label={t('library.versionConflict')}
+                      role="img"
+                    />
+                  )}
+                </>
+              )}
+            </TabsTab>
+          );
+        })}
+      </TabsList>
+    </Tabs>
+  );
+
+  return (
+    <aside
+      className="panel pv-split"
+      aria-label={t('library.preview')}
+      id="preview-panel"
+      data-adapt={adapt && slots.tabs !== null ? '' : undefined}
+    >
+      <div className="pv-split__head">
+        {adapt && slots.tabs !== null ? createPortal(tabSet, slots.tabs) : tabSet}
         {/* v2: 跟隨 belongs to 正文 (board V-06), the only screen it acts on. */}
         {(!v2 || screen === 'body') && (
           <div className="pv-split__tools">
@@ -790,14 +863,17 @@ export function PreviewPanel({
               setPrefs({ zoom: z });
             }}
             publishTools={
-              <ExtractTools
-                extract={ai.extract}
-                platform={platform}
-                model={aiModel}
-                bodyChars={charCount(source.text)}
-                disabled={offline || bodyEmpty}
-                {...(v2 ? { asked: extractAsk } : {})}
-              />
+              // v2 適配: 智能完善 is in the mode bar (V-03), with 同步到其他平台.
+              adapt ? null : (
+                <ExtractTools
+                  extract={ai.extract}
+                  platform={platform}
+                  model={aiModel}
+                  bodyChars={charCount(source.text)}
+                  disabled={offline || bodyEmpty}
+                  {...(v2 ? { asked: extractAsk } : {})}
+                />
+              )
             }
             publish={
               <PublishData
@@ -829,6 +905,28 @@ export function PreviewPanel({
                 }}
                 focus={focus}
                 onNotice={onNotice}
+                {...(v2
+                  ? {
+                      onSync: (field: PublishField) => {
+                        setSync({ field });
+                      },
+                      notices:
+                        synced !== null && synced.from === platform ? (
+                          <SyncNotice
+                            key={synced.results.map((r) => r.written_revision ?? 0).join(',')}
+                            client={client}
+                            workId={work.id}
+                            results={synced.results}
+                            states={states}
+                            sessions={sessions}
+                            onNotice={onNotice}
+                            onClose={() => {
+                              setSynced(null);
+                            }}
+                          />
+                        ) : null,
+                    }
+                  : {})}
               />
             }
             followTick={followTick}
@@ -849,6 +947,43 @@ export function PreviewPanel({
               : {})}
           />
         </div>
+      )}
+      {adapt &&
+        slots.acts !== null &&
+        ai !== null &&
+        createPortal(
+          <AdaptActions
+            extract={ai.extract}
+            platform={platform}
+            model={aiModel}
+            bodyChars={charCount(source.text)}
+            disabled={offline || bodyEmpty}
+            asked={extractAsk}
+            syncOff={sessions === null || offline}
+            onSync={() => {
+              setSync({});
+            }}
+          />,
+          slots.acts,
+        )}
+      {sync !== null && sessions !== null && (
+        <SyncDialog
+          client={client}
+          workId={work.id}
+          from={platform}
+          platforms={list}
+          states={states}
+          sessions={sessions}
+          valuesOf={valuesOf}
+          {...(sync.field === undefined ? {} : { field: sync.field })}
+          onDone={(results) => {
+            setSync(null);
+            setSynced({ from: platform, results });
+          }}
+          onClose={() => {
+            setSync(null);
+          }}
+        />
       )}
     </aside>
   );
@@ -914,6 +1049,8 @@ function publishValues(
   };
 }
 
+const FIELD_ORDER: readonly PublishField[] = ['title', 'summary', 'tags', 'cover'];
+
 const FIELD_KEY = {
   title: 'previewPanel.fieldTitle',
   cover: 'previewPanel.fieldCover',
@@ -964,5 +1101,68 @@ function ConflictBanner({
         {t('previewPanel.keepMine')}
       </button>
     </div>
+  );
+}
+
+/**
+ * 適配's actions in the mode bar (V-03): AI 智能完善 and 同步到其他平台, an
+ * adaptive toolbar (DESIGN.md 「自適應收合」): nothing folds while they fit;
+ * then 同步 gives up its name, then AI 智能完善, then 同步 and then AI move
+ * into 「更多」. The primary button beside them never moves.
+ */
+function AdaptActions({
+  syncOff,
+  onSync,
+  ...props
+}: Parameters<typeof useExtract>[0] & { syncOff: boolean; onSync: () => void }) {
+  const x = useExtract(props);
+  return (
+    <>
+      <AdaptiveToolbar
+        natural
+        className="v2-adapt-acts"
+        label={t('workV2.adaptActions')}
+        groups={[
+          {
+            id: 'adapt',
+            items: [
+              x.running
+                ? {
+                    id: 'stop',
+                    label: t('publish.stop'),
+                    icon: 'close',
+                    variant: 'secondary',
+                    iconRank: 2,
+                    moreRank: 2,
+                    onSelect: x.stop,
+                  }
+                : {
+                    id: 'refine',
+                    label: t('workV2.adaptRefine'),
+                    icon: 'spark',
+                    variant: 'ai',
+                    title: `${t('workV2.adaptRefineHint')} · ⌥⌘E`,
+                    keyshortcuts: 'Alt+Meta+E',
+                    disabled: x.off,
+                    iconRank: 2,
+                    moreRank: 2,
+                    onSelect: x.press,
+                  },
+              {
+                id: 'sync',
+                label: t('workV2.adaptSync'),
+                icon: 'sync',
+                variant: 'secondary',
+                disabled: syncOff,
+                iconRank: 1,
+                moreRank: 1,
+                onSelect: onSync,
+              },
+            ],
+          },
+        ]}
+      />
+      {x.dialog}
+    </>
   );
 }
