@@ -26,6 +26,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type RefObject,
 } from 'react';
 import { codeText, t, useLocale } from './i18n.js';
 import { DocTitle } from './DocTitle.js';
@@ -232,6 +233,23 @@ export type { EditorTabHandle } from './tab-handle.js';
  * label, status and tags, Markdown images, history with restore, and the AI
  * panel (QC-024), which history replaces while open.
  */
+/** Calls `then` once `ref`'s element is on screen (not `display: none`), within about a second. */
+function whenShown(ref: RefObject<HTMLElement | null>, then: () => void, frames = 60): void {
+  const check = (left: number) => {
+    const el = ref.current;
+    if (el !== null && el.getClientRects().length > 0) {
+      then();
+    } else if (left > 0) {
+      requestAnimationFrame(() => {
+        check(left - 1);
+      });
+    }
+  };
+  requestAnimationFrame(() => {
+    check(frames);
+  });
+}
+
 export function EditorPage(props: EditorPageProps) {
   const { client, work, onHandle } = props;
   const [session, setSession] = useState<WorkSession | null>(null);
@@ -1683,7 +1701,18 @@ function SessionEditor({
                 side.show('history');
               }}
               onEditSource={(start, end) => {
-                editor.current?.restoreSelection({ start, end });
+                const place = () => {
+                  editor.current?.restoreSelection({ start, end });
+                };
+                const frame = workFrame();
+                if (!v2 || frame.mode(work.id) === 'create') {
+                  place();
+                  return;
+                }
+                // v2: the text is 創作's, hidden in 適配 and 發布: show it, then set the selection
+                // and focus once it is on screen (QC-179).
+                frame.setMode(work.id, 'create');
+                whenShown(docRef, place);
               }}
               onShorten={ai === null || readOnly ? undefined : shortenAll}
               onOverLimit={onOverLimit}
