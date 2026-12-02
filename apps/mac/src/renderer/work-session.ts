@@ -684,11 +684,12 @@ export class WorkSession {
    */
   async adoptWrittenBody(): Promise<'adopted' | 'kept'> {
     while (this.inFlight !== null) await this.inFlight.catch(() => undefined);
-    const { draft, saved } = this.state;
-    if (draft.markdown !== saved.markdown) return 'kept';
-    this.clearTimer();
+    if (this.state.draft.markdown !== this.state.saved.markdown) return 'kept';
     const work = await this.fetchServerVersion();
-    if (this.disposed) return 'kept';
+    // Read again after the fetch: what was typed meanwhile counts (QC-161 M6 review).
+    const { draft, saved } = this.state;
+    if (this.disposed || draft.markdown !== saved.markdown) return 'kept';
+    this.clearTimer();
     const meta: Partial<Draft> = {};
     if (draft.title !== saved.title) meta.title = draft.title;
     if (draft.status !== saved.status) meta.status = draft.status;

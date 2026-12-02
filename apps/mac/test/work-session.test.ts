@@ -184,6 +184,57 @@ describe('WorkSession against mac-server', () => {
     service.dispose();
   });
 
+  it('keeps what was typed while the written body was being fetched (QC-161 M6)', async () => {
+    const work = await client.works.create({ title: '起草', markdown: '' });
+    const mine = new WorkSession(client, work, { autosaveMs: 60_000 });
+    const service = new WorkSession(client, work);
+    service.edit({ markdown: 'AI 写的草稿\n' });
+    await service.save();
+    // The fetch is held while the person types a title and then a first line.
+    let release = () => {};
+    const fetched = mine.fetchServerVersion();
+    mine.fetchServerVersion = () =>
+      new Promise((resolve) => {
+        release = () => {
+          resolve(fetched);
+        };
+      });
+    const adopting = mine.adoptWrittenBody();
+    await new Promise((r) => setTimeout(r, 0));
+    mine.edit({ title: '起草：新标题' });
+    mine.edit({ markdown: '我先写的\n' });
+    release();
+    expect(await adopting).toBe('kept');
+    expect(mine.snapshot.draft).toMatchObject({ title: '起草：新标题', markdown: '我先写的\n' });
+    mine.dispose();
+    service.dispose();
+  });
+
+  it('puts the latest title on the written body, not the one from before the fetch (QC-161 M6)', async () => {
+    const work = await client.works.create({ title: '起草', markdown: '' });
+    const mine = new WorkSession(client, work, { autosaveMs: 60_000 });
+    const service = new WorkSession(client, work);
+    service.edit({ markdown: 'AI 写的草稿\n' });
+    await service.save();
+    mine.edit({ title: '起草：新' });
+    let release = () => {};
+    const fetched = mine.fetchServerVersion();
+    mine.fetchServerVersion = () =>
+      new Promise((resolve) => {
+        release = () => {
+          resolve(fetched);
+        };
+      });
+    const adopting = mine.adoptWrittenBody();
+    await new Promise((r) => setTimeout(r, 0));
+    mine.edit({ title: '起草：新标题' });
+    release();
+    expect(await adopting).toBe('adopted');
+    expect(mine.snapshot.draft).toMatchObject({ title: '起草：新标题', markdown: 'AI 写的草稿\n' });
+    mine.dispose();
+    service.dispose();
+  });
+
   it('leaves a body typed here alone when the service wrote one (QC-161 M6)', async () => {
     const work = await client.works.create({ title: '起草', markdown: '' });
     const mine = new WorkSession(client, work, { autosaveMs: 60_000 });
