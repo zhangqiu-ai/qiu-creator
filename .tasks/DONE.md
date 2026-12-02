@@ -1,3 +1,11 @@
+## QC-171: 動效模式下兩則提示進場時重疊（image-post.spec.ts:217）
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：提示堆疊是測試問題，產品沒有改。正常負載下間距 17→8px，一路遞減、不重疊；把 CPU 節流 8 倍時，進場那幾個 frame 會短暫重疊，但那時新的提示 opacity 是 0，看不到。測試改成等兩則都 transform none、opacity 1 才量，斷言不動。editor-tabs 的 tab--flash 被洗掉是產品問題，M6 第一批的 a649d84 已經修了；這張卡補上不受時間影響的回歸測試，在修正前的程式會失敗。gate：單元 1832/0；e2e 一般 200/0/10、v2 65/0/29、動效 201/0/9。
+
+**Completed:** 2026-12-02
+
 ## QC-172: start-guard 子行程測試在高負載下逾時
 
 **Priority:** P2 | **Assignee:** qc-backend | **Tags:** M3, test
