@@ -22,6 +22,7 @@ import {
 } from 'react';
 import { Chip } from './Chip.js';
 import { isV2 } from './shell.js';
+import { useOpening } from './work-v2.js';
 import { cutTipIf, FullTextTip } from './ui/Truncate.js';
 import { anchorOf, ContextMenu, type MenuAnchor, type MenuEntry } from './ContextMenu.js';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
@@ -1332,6 +1333,7 @@ export function LibraryPage({
                 {selection.ids.has(w.id) && (
                   <span className="visually-hidden">{t('workActions.isSelected')}</span>
                 )}
+                {isV2() && <OpeningMark id={w.id} />}
               </DragWorksButton>,
             )
           )}
@@ -2275,12 +2277,15 @@ function WorkCard({
   const live = useWorkLive(work.id);
   const v2 = isV2();
   const titleRef = useRef<HTMLSpanElement>(null);
+  // v2: being fetched to open (QC-161 M6 batch 3): busy at once, shown after 150 ms.
+  const opening = useOpening(work.id);
   const className = [
     'wcard',
     live === undefined ? '' : `wcard--live-${live.state}`,
     isMissing(work) ? 'wcard--missing' : '',
     selected ? 'wcard--selected' : '',
     menuTarget ? 'wcard--menu' : '',
+    v2 && opening.shown ? 'wcard--opening' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -2344,6 +2349,7 @@ function WorkCard({
       disabled={dragWorks === undefined}
       className={className}
       data-work-id={work.id}
+      aria-busy={v2 && opening.busy ? true : undefined}
       // v2: the whole title in a tip, only when it is cut off (UiCard's rule).
       title={v2 ? undefined : tooltip}
       onClick={(e) => {
@@ -2384,9 +2390,16 @@ function WorkCard({
           <Icon name="check" size={12} />
         </SettleIn>
       )}
+      {v2 && opening.shown && <span className="spin wcard__opening" aria-hidden="true" />}
     </DragWorksButton>
   );
   return v2 ? <FullTextTip parts={[{ ref: titleRef, text: work.title }]} trigger={card} /> : card;
+}
+
+/** v2: a list row's spinner while its work is being fetched to open, after 150 ms. */
+function OpeningMark({ id }: { id: string }) {
+  const { shown } = useOpening(id);
+  return shown ? <span className="spin tbl__opening" aria-hidden="true" /> : null;
 }
 
 function MissingChip() {

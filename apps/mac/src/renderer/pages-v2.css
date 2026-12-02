@@ -34,7 +34,13 @@
   border-radius: var(--ui-radius-sm);
 }
 
-/* Fields: the control border (3:1 against the surface), 6 corners. */
+/* Fields: the control border (3:1 against the surface), 6 corners; one-line fields and
+   search boxes are the M2-2 field's 36 high (decision 2026-12-02 ③). */
+:root[data-shell='v2'] .page input.input,
+:root[data-shell='v2'] .page .search {
+  height: var(--ui-control-md);
+}
+/* Field borders. */
 :root[data-shell='v2'] .page .input,
 :root[data-shell='v2'] .page .select,
 :root[data-shell='v2'] .page .search {
@@ -108,4 +114,30 @@
 :root[data-shell='v2'] .pr-row[aria-current='true'] {
   border-color: transparent;
   background: var(--ui-bg-selected);
+}
+
+/* Agent 提案's header wraps like .page__header: at 760 in English the tools go to a
+   second line together instead of being cut off by the page (QC-161 M6 batch 3). */
+:root[data-shell='v2'] .pr-page__head {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+/* A work being fetched to open (QC-161 M6 batch 3): after 150 ms, a still tint and one
+   spinner on its card or row, so the click is seen; a quick open shows nothing. */
+:root[data-shell='v2'] .wcard--opening,
+:root[data-shell='v2'] .wcard--opening:hover {
+  background: var(--ui-bg-selected);
+}
+:root[data-shell='v2'] .wcard__opening {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: var(--qc-z-mark);
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .tbl__opening {
+  flex: none;
+  margin-left: 8px;
+  color: var(--ui-text-secondary);
 }

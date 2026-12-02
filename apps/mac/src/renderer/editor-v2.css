@@ -140,9 +140,10 @@
   border: 0;
   outline: none;
   resize: none;
-  overflow: hidden;
+  overflow: auto;
   field-sizing: content;
   min-height: 1lh;
+  max-height: 4lh;
   background: transparent;
   color: var(--ui-text-primary);
   font: inherit;
@@ -876,11 +877,17 @@
 :root[data-shell='v2'] .editor__doc {
   position: relative;
 }
+/* In the flow under the (empty) text, not over it: the text stops filling the column while it
+   shows, so neither covers the other at any width or zoom (QC-161 M6 batch 3). */
+:root[data-shell='v2'] .editor__doc:has(> .v2-start) > .qc-md-editor {
+  flex: 0 0 auto;
+}
+:root[data-shell='v2'] .editor__doc:has(> .v2-start) .qc-md-editor__content {
+  padding-bottom: 24px;
+}
 :root[data-shell='v2'] .v2-start {
-  position: absolute;
-  top: 180px;
-  left: 50%;
-  transform: translateX(-50%);
+  box-sizing: border-box;
+  margin: 24px auto 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -982,17 +989,16 @@
   pointer-events: auto;
 }
 /* A draft the person wrote over (G9 skipped): kept, with 複製 and 另存. */
+/* Above the title, in the flow: it never covers the text being typed. */
 :root[data-shell='v2'] .v2-draft-kept {
-  position: absolute;
-  top: 12px;
-  right: 16px;
-  z-index: var(--qc-z-mark);
-  max-width: 360px;
+  order: -1;
+  box-sizing: border-box;
+  width: min(668px, calc(100% - 48px));
+  margin: 16px auto 0;
   padding: 12px 14px;
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-md);
   background: var(--ui-bg-surface);
-  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
   font-size: 13px;
 }
 :root[data-shell='v2'] .v2-draft-kept p {

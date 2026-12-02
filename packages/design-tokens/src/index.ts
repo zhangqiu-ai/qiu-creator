@@ -311,6 +311,10 @@ export const V2_COLOR_TOKENS = [
   'statusSuccess',
   'statusWarning',
   'statusError',
+  /** Tints behind a status label (創作中, 30 天後刪除…; QC-161 M6): v1's soft colours. */
+  'statusSuccessSubtle',
+  'statusWarningSubtle',
+  'statusErrorSubtle',
   'focusRing',
 ] as const;
 
@@ -335,6 +339,9 @@ export const v2Palettes: Readonly<Record<ColorScheme, V2Palette>> = {
     statusSuccess: '#1a6e4f',
     statusWarning: '#85580f',
     statusError: '#b42323',
+    statusSuccessSubtle: '#e3f1e8',
+    statusWarningSubtle: '#fbefd9',
+    statusErrorSubtle: '#fbe7e4',
     focusRing: '#526ac8',
   },
   dark: {
@@ -354,6 +361,9 @@ export const v2Palettes: Readonly<Record<ColorScheme, V2Palette>> = {
     statusSuccess: '#64c89b',
     statusWarning: '#e5b66d',
     statusError: '#f08a88',
+    statusSuccessSubtle: '#183223',
+    statusWarningSubtle: '#3a2b12',
+    statusErrorSubtle: '#3d1c18',
     focusRing: '#9baeff',
   },
 };
@@ -402,8 +412,9 @@ export function v2VarName(token: V2ColorToken): string {
 /**
  * Under the v2 shell the old pages, not yet rebuilt, read their `--qc-*`
  * names from the v2 tokens, so a page looks of a piece with the new frame
- * until its own batch replaces it. The soft status tints and the search
- * highlight keep their v1 values: the Token board has no counterpart.
+ * until its own batch replaces it. The soft status tints read the v2 subtle
+ * status tokens (same values as v1, QC-161 M6); the search highlight keeps
+ * its v1 value: the Token board has no counterpart.
  */
 export const V2_LEGACY_MAP: Readonly<Partial<Record<ColorToken, V2ColorToken>>> = {
   bg: 'bgApp',
@@ -419,6 +430,9 @@ export const V2_LEGACY_MAP: Readonly<Partial<Record<ColorToken, V2ColorToken>>> 
   ok: 'statusSuccess',
   warn: 'statusWarning',
   bad: 'statusError',
+  okSoft: 'statusSuccessSubtle',
+  warnSoft: 'statusWarningSubtle',
+  badSoft: 'statusErrorSubtle',
 };
 
 /**
