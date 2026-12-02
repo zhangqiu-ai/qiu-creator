@@ -433,6 +433,24 @@ test('已開啟的分頁：看得到就只閃一下，收在分頁列外才提�
   });
 });
 
+test('重複開啟後分頁的閃動不被之後的狀態變化洗掉（QC-171）', async ({ desktop }) => {
+  const { page, backend } = desktop;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const title of ['閃甲', '閃乙'])
+    await backend.client.works.create({ title, markdown: `${PARAGRAPH}\n` });
+  await openFromLibrary(page, '閃甲');
+  await openFromLibrary(page, '閃乙');
+  await openFromLibrary(page, '閃甲');
+  await expect(tab(page, '閃甲')).toHaveClass(/tab--flash/);
+  // Anything that changes the tab's own classes (here its menu opening and closing; in use,
+  // 未儲存 clearing or the work loading) used to drop the flash class by hand.
+  await tab(page, '閃甲').click({ button: 'right' });
+  await expect(tab(page, '閃甲')).toHaveClass(/tab--menu/);
+  await page.keyboard.press('Escape');
+  await expect(tab(page, '閃甲')).not.toHaveClass(/tab--menu/);
+  await expect(tab(page, '閃甲')).toHaveClass(/tab--flash/);
+});
+
 test('切換語言：兩個分頁的編輯器工具列都換成新語言，草稿與游標不變', async ({ desktop }) => {
   const { page, backend } = desktop;
   await page.setViewportSize({ width: 1440, height: 900 });

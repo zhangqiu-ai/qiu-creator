@@ -282,6 +282,13 @@ test('貼圖：檔案遺失後重新指定、作品庫類型篩選與縮圖、�
     await expect(toasts).toHaveCount(2);
     await expect(toasts.nth(0)).toContainText('已移除第 1 張');
     await expect(toasts.nth(1)).toContainText('已關閉「一篇文章」');
+    // They rise on a spring (the second joins the stack as the first moves up): at rest, with
+    // nothing left of the transform, the boxes are where they stay. Mid-way a frame late on a
+    // busy machine, the two may share a few pixels while the new one is still see-through.
+    for (const i of [0, 1]) {
+      await expect(toasts.nth(i)).toHaveCSS('transform', 'none');
+      await expect(toasts.nth(i)).toHaveCSS('opacity', '1');
+    }
     const upper = await toasts.nth(0).boundingBox();
     const lower = await toasts.nth(1).boundingBox();
     if (upper === null || lower === null) throw new Error('toasts not rendered');
