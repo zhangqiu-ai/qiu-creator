@@ -83,6 +83,7 @@ import {
 import { isV2 } from './shell.js';
 import { workFrame } from './work-v2.js';
 import { ReferenceBar, useReference } from './adapt-reference.js';
+import { DraftSession } from './draft-session.js';
 
 const EMPTY_INSERT: InsertState = { pending: [], notice: null };
 
@@ -406,21 +407,32 @@ function SessionEditor({
     rewrite: RewriteSession;
     fullText: FullTextSession;
     images: ImageGenSession;
+    /** v2 (QC-161 M6, G9): 用 AI 起草 for an empty article. */
+    draft: DraftSession;
   } | null>(null);
   useEffect(() => {
     const providers = new AiProviders(client);
     const rewrite = new RewriteSession(client, session, providers);
     const fullText = new FullTextSession(client, session, providers);
     const images = new ImageGenSession(client, session, providers);
-    setAi({ providers, rewrite, fullText, images });
+    const draft = new DraftSession(client, work.id, providers, () => {
+      // The service wrote it: read the work again (nothing typed since, or it would have skipped).
+      if (!session.hasUnsavedChanges()) void session.reloadFromServer().catch(() => undefined);
+    });
+    setAi({ providers, rewrite, fullText, images, draft });
     void rewrite.loadProvider();
     void images.load();
     return () => {
       rewrite.dispose();
       fullText.dispose();
       images.dispose();
+      draft.dispose();
     };
   }, [client, session, work.id]);
+  const draftState = useSyncExternalStore(
+    useCallback((cb: () => void) => ai?.draft.subscribe(cb) ?? (() => undefined), [ai]),
+    () => ai?.draft.snapshot ?? null,
+  );
   /** A rewrite asked for from the selection toolbar in the visual editor: shown in place (QC-070). */
   const [rewriteTarget, setRewriteTarget] = useState<{
     range: MarkdownRange;
@@ -572,6 +584,7 @@ function SessionEditor({
       void ai?.rewrite.jobChanged(event.entity_id);
       void ai?.fullText.jobChanged(event.entity_id);
       void ai?.images.jobChanged(event.entity_id);
+      void ai?.draft.jobChanged(event.entity_id);
       return;
     }
     if (event.entity !== 'work' || event.entity_id !== work.id) return;
@@ -809,6 +822,8 @@ function SessionEditor({
   }, [proposalsShown, mode, proposalHits, editorKey, state.epoch, state.draft.markdown]);
 
   const readOnly = state.readOnly !== null;
+  // A new work's 未命名, or nothing: no title to write a draft from (V-10 ①).
+  const untitled = state.draft.title.trim() === '' || isUntitled(state.draft.title);
   // What can change the text here: nothing while read-only, or while it is 適配's reference.
   const textOff = readOnly || reference;
   // External works keep their images in their own folder; nothing is copied into it (QC-039).
@@ -1395,8 +1410,7 @@ function SessionEditor({
             {/* v2 (V-10 ①): an empty work gets one place to start, never over a word typed. */}
             {v2 &&
               !textOff &&
-              // A new work is made with the 未命名 title: that is no title yet.
-              (state.draft.title.trim() === '' || isUntitled(state.draft.title)) &&
+              // An empty body: from a title (用 AI 起草, once there is one) or from assets.
               state.draft.markdown.trim() === '' && (
                 <div className="v2-start" role="group" aria-label={t('workV2.startTitle')}>
                   <Icon name="doc" size={22} />
@@ -1413,9 +1427,94 @@ function SessionEditor({
                       <Icon name="image" size={14} />
                       {t('workV2.startInsert')}
                     </button>
+                    {ai !== null && (
+                      <button
+                        type="button"
+                        className="ui-btn ui-btn--ai ui-btn--sm"
+                        // A draft is written from the title: without one there is nothing to start from.
+                        disabled={untitled || draftState?.phase === 'running'}
+                        title={untitled ? t('workV2.startNeedsTitle') : undefined}
+                        onClick={() => {
+                          void session.save().then(() => {
+                            void ai.draft.start(
+                              session.snapshot.baseRevision,
+                              currentModel(aiChoices, 'rewrite'),
+                            );
+                          });
+                        }}
+                      >
+                        <Icon
+                          name={draftState?.phase === 'running' ? 'loader' : 'spark'}
+                          size={14}
+                        />
+                        {draftState?.phase === 'running'
+                          ? t('workV2.startDrafting')
+                          : t('workV2.startDraft')}
+                      </button>
+                    )}
                   </div>
+                  {untitled && <p className="v2-start__note">{t('workV2.startNeedsTitle')}</p>}
+                  {draftState?.phase === 'failed' && (
+                    <p className="v2-start__fail" role="alert">
+                      {draftState.error}
+                    </p>
+                  )}
                 </div>
               )}
+            {/* The person typed while the draft was written: it is kept here, never written over. */}
+            {v2 && draftState?.phase === 'skipped' && draftState.text !== null && (
+              <div className="v2-draft-kept" role="status">
+                <p>{t('workV2.draftKept')}</p>
+                <div className="v2-draft-kept__acts">
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn--secondary ui-btn--sm"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(draftState.text ?? '').then(() => {
+                        setOkNotice(t('workV2.draftCopied'));
+                      });
+                    }}
+                  >
+                    <Icon name="copy" size={14} />
+                    {t('workV2.draftCopy')}
+                  </button>
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn--secondary ui-btn--sm"
+                    onClick={() => {
+                      void client.works
+                        .create({
+                          title:
+                            state.draft.title.trim() === ''
+                              ? t('library.untitledWork')
+                              : state.draft.title,
+                          markdown: draftState.text ?? '',
+                          source: 'mac-app',
+                        })
+                        .then(() => {
+                          setOkNotice(t('workV2.draftSavedAs'));
+                          ai?.draft.dismiss();
+                        })
+                        .catch(() => {
+                          setNotice(t('library.actionFailed'));
+                        });
+                    }}
+                  >
+                    <Icon name="doc" size={14} />
+                    {t('workV2.draftSaveAs')}
+                  </button>
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn--ghost ui-btn--sm"
+                    onClick={() => {
+                      ai?.draft.dismiss();
+                    }}
+                  >
+                    {t('common.close')}
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
         </div>
         {slashAt !== null && (

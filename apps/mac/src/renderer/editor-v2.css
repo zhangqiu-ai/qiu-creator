@@ -959,3 +959,36 @@
   outline: 2px solid var(--ui-action-primary);
   outline-offset: 1px;
 }
+:root[data-shell='v2'] .v2-start__note {
+  margin: 0;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .v2-start__fail {
+  margin: 0;
+  color: var(--ui-status-error);
+  font-size: 12px;
+  pointer-events: auto;
+}
+/* A draft the person wrote over (G9 skipped): kept, with 複製 and 另存. */
+:root[data-shell='v2'] .v2-draft-kept {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  z-index: 2;
+  max-width: 360px;
+  padding: 12px 14px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-surface);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+  font-size: 13px;
+}
+:root[data-shell='v2'] .v2-draft-kept p {
+  margin: 0 0 10px;
+}
+:root[data-shell='v2'] .v2-draft-kept__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

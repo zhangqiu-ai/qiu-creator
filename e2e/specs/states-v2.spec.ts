@@ -44,9 +44,7 @@ async function open(page: Page, title: string): Promise<void> {
   await expect(content(page)).toBeVisible();
 }
 
-test('v2 空作品：從標題開始、插入素材，一打字就讓開（QC-161 M6：V-10 ①）', async ({ desktop }) => {
-  const { page } = desktop;
-  await setUp(desktop);
+async function newArticle(page: Page): Promise<void> {
   await nav(page)
     .getByRole('button', { name: /^全部作品/ })
     .first()
@@ -56,13 +54,62 @@ test('v2 空作品：從標題開始、插入素材，一打字就讓開（QC-16
     .getByRole('menu', { name: '新建作品' })
     .getByRole('menuitem', { name: '文章' })
     .click();
+  await expect(content(page)).toBeVisible();
+}
+
+test('v2 空作品：從標題開始、插入素材、用 AI 起草（先要標題），一打字就讓開（QC-161 M6：V-10 ①、G9）', async ({
+  desktop,
+}) => {
+  const { page, upstream } = desktop;
+  const { c } = await setUp(desktop);
+  await newArticle(page);
   const start = pane(page).getByRole('group', { name: '從標題開始' });
   await expect(start).toBeVisible();
+  // 未命名 is no title: nothing to draft from yet, and it says so.
+  const draft = start.getByRole('button', { name: '用 AI 起草' });
+  await expect(draft).toBeDisabled();
+  await expect(start).toContainText('先輸入標題');
   await start.getByRole('button', { name: '插入素材' }).click();
   await expect(pane(page).getByRole('complementary', { name: '素材抽屜' })).toBeVisible();
-  await content(page).click();
-  await page.keyboard.type('第一句。');
+  // With a title, the draft is written into the body.
+  await pane(page).getByRole('textbox', { name: '標題' }).fill('阳台番茄的夏天');
+  await expect(draft).toBeEnabled();
+  upstream.script(
+    'anthropic',
+    ok('anthropic', '今年春天在阳台种了四棵番茄。\n\n一个夏天收了二十斤。'),
+  );
+  await draft.click();
+  await expect(content(page)).toContainText('一个夏天收了二十斤', { timeout: 15_000 });
   await expect(start).toHaveCount(0);
+  const work = (await c.works.list({ limit: 10 })).items.find((w) => w.title === '阳台番茄的夏天');
+  expect((await c.works.revisions(work?.id ?? '')).items[0]?.source).toBe('ai_accepted');
+});
+
+test('v2 AI 起草時先打了字：正文不被覆蓋，草稿可以另存（QC-161 M6：G9）', async ({ desktop }) => {
+  const { page, upstream } = desktop;
+  const { c } = await setUp(desktop);
+  await newArticle(page);
+  await pane(page).getByRole('textbox', { name: '標題' }).fill('京都散步');
+  const start = pane(page).getByRole('group', { name: '從標題開始' });
+  upstream.script('anthropic', {
+    ...ok('anthropic', '第一天从岚山开始。'),
+    delayMs: 2500,
+  });
+  await start.getByRole('button', { name: '用 AI 起草' }).click();
+  await expect(start.getByRole('button', { name: 'AI 起草中…' })).toBeVisible();
+  await content(page).click();
+  await page.keyboard.type('我自己先写一句。');
+  const kept = pane(page).locator('.v2-draft-kept');
+  await expect(kept).toContainText('沒有覆蓋你的正文', { timeout: 15_000 });
+  await expect(content(page)).toContainText('我自己先写一句');
+  await expect(content(page)).not.toContainText('岚山');
+  await kept.getByRole('button', { name: '另存為新作品' }).click();
+  await expect
+    .poll(
+      async () =>
+        (await c.works.list({ limit: 20 })).items.filter((w) => w.title === '京都散步').length,
+    )
+    .toBe(2);
 });
 
 test('v2 AI 失敗：原稿不動、就地重試（QC-161 M6：V-10 ②）', async ({ desktop }) => {
