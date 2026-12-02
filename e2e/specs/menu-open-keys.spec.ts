@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
-import { showSideTab } from '../fixtures/side.js';
+import { openPlatformScreen } from '../fixtures/preview.js';
 
 /*
  * QC-154: a menu opened from the keyboard keeps a ↓ pressed at once. The App
@@ -97,10 +97,8 @@ test('鍵盤打開選單就按 ↓：新建、插入、排版主題、縮放都�
     await closed(page);
   });
 
-  await showSideTab(page, '預覽');
+  await openPlatformScreen(page, /公眾號/, '正文');
   const split = pane(page).locator('#preview-panel');
-  await split.getByRole('tab', { name: /公眾號/ }).click();
-  await split.locator('.pv-stage__screens').getByRole('tab', { name: '正文' }).click();
   const themeButton = split.getByRole('button', { name: /^排版主題：/ });
   await expect(themeButton).toHaveAccessibleName('排版主題：素箋');
   const choice = (name: string) =>

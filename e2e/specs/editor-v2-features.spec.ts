@@ -3,6 +3,7 @@ import { createClient } from '../../packages/api-client/src/index.js';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { toLineEnd } from '../fixtures/editor.js';
 import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
 
 /*
@@ -183,7 +184,7 @@ test('v2 文章：衝突與儲存、屬性標籤與項目、⌘/、斜線與素�
     await page.keyboard.press('Escape');
     await expect(pane(page).locator('.inline-ai__diff')).toHaveCount(0);
     await content(page).locator('p').first().click();
-    await page.keyboard.press('End');
+    await toLineEnd(page);
     await page.keyboard.type('我的修改');
     const now = await c.works.get(work.id);
     await c.works.patch(work.id, {

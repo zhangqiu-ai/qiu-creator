@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-02 · 合併 B 類第一批
+
+- wechat-draft、wechat-layout、image-copy、menu-open-keys 改成依外殼走，新增 preview.ts 與 showStage()；8 支改用 toLineEnd()（⌘→）。known 從 70 降到 63。gate（負載 14.95）：單元 1829/0；e2e 一般 192/0/10、v2 64/0/29、動效 193/0/9。
+
 ## 2026-12-02 · 開 QC-173
 
 - v2 剛打開作品就切模式時，快捷鍵會被吃掉，或預覽一直隱藏。開 P1，交給 qc-frontend（M6 期間處理）。

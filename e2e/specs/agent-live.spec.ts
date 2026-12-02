@@ -4,6 +4,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { createClient } from '../../packages/api-client/src/index.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { toLineEnd } from '../fixtures/editor.js';
 import { editorSide } from '../fixtures/side.js';
 
 /*
@@ -303,7 +304,7 @@ test('Agent 工作中：作品卡、列表、側欄、頁首、編輯頁', async
       .locator('.tab-pane:not([hidden]) .qc-md-editor__content')
       .getByText('第二段。')
       .click();
-    await page.keyboard.press('End');
+    await toLineEnd(page);
     await page.keyboard.type('補一句。');
     await expect(banner).toHaveClass(/lv-banner--typing/);
     await expect(banner).toContainText('你的修改先留在這個視窗');

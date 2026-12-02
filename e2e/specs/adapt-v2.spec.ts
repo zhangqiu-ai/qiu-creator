@@ -3,6 +3,7 @@ import { createClient } from '../../packages/api-client/src/index.js';
 import type { Platform } from '../../packages/contracts/src/index.js';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
+import { toLineEnd } from '../fixtures/editor.js';
 import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
 
 /*
@@ -155,7 +156,7 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
     // The person changes 摘要 after the AI: 全部撤銷 keeps it and takes the tags back.
     const summary = field(page, '摘要').getByRole('textbox', { name: '摘要' });
     await summary.click();
-    await page.keyboard.press('End');
+    await toLineEnd(page);
     await page.keyboard.type('附工具清单。');
     await expect
       .poll(async () => (await c.variants.get(work, 'wechat_mp')).summary)
