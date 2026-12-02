@@ -569,6 +569,8 @@ export function PreviewPanel({
     };
     return {
       goEdit: (field) => {
+        // v2: the fields are 適配's, and 發布 does not show them (QC-179).
+        if (v2) frame.setMode(work.id, 'adapt');
         setPrefs({ screen: 'publish' });
         setFocus((f) => ({ field, n: (f?.n ?? 0) + 1 }));
       },
@@ -584,7 +586,7 @@ export function PreviewPanel({
         if (model.body.limit !== null) onShorten?.(model.body.limit);
       },
     };
-  }, [session, model, body, onEditSource, onShorten, setPrefs]);
+  }, [session, model, body, onEditSource, onShorten, setPrefs, v2, frame, work.id]);
 
   // v2 (M0 finding): the image limit the editor uses for this kind of work (imagesLimit).
   const overFor = useCallback(
