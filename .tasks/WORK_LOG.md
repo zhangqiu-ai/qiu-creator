@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-02 · 合併 QC-174
+
+- AI 工作台的 3px 偏差是測試在進場動畫期間就量了；改成等動畫結束再量，產品不改。
+
 ## 2026-12-02 · 合併 AI 工具列改寫，開 QC-175
 
 - ai-image-editor、ai-candidate-layout、ai-images-library 改成依外殼走；known 從 63 降到 59，剩下 30 支 spec，估計還要 5～6 批。開 QC-175（載入中點發布被還原），交給前端。
