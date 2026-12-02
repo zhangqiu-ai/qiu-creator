@@ -1,3 +1,4 @@
+import { createClient } from '../../packages/api-client/src/index.js';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { translate, type MessageKey } from '../../packages/i18n/src/index.js';
 import { test, type Desktop } from '../fixtures/desktop.js';
@@ -43,7 +44,7 @@ test.skip(PACKAGED, V2_NOT_PACKAGED);
 /** One test per group of pages (walked in this order) and per editor. */
 const PAGE_GROUPS: Record<string, readonly string[]> = {
   library: ['library-grid', 'library-list', 'project', 'trash'],
-  tools: ['assets', 'imports', 'ai-workbench', 'prompts'],
+  tools: ['assets', 'imports', 'ai-workbench', 'prompts', 'proposals'],
   settings: Array.from({ length: 9 }, (_, i) => `settings-${String(i + 1)}`),
 };
 const EDITORS = ['editor-article', 'editor-image', 'editor-video'] as const;
@@ -111,6 +112,36 @@ async function manyProjects(desktop: Parameters<typeof seedStress>[0]): Promise<
       name: `壓力項目 ${String(i + 1).padStart(2, '0')}：一個名字很長的項目用來撐開側欄`,
       color: i % 8,
     });
+}
+
+/**
+ * QC-161 M6 batch 3: a waiting Agent proposal with a long agent name and note,
+ * so Agent 提案 is checked with something in it.
+ */
+async function stressProposal(
+  desktop: Parameters<typeof seedStress>[0],
+  title: string,
+): Promise<void> {
+  const { backend } = desktop;
+  const agent = createClient({
+    baseUrl: backend.baseUrl,
+    token: backend.tokens.create({
+      name: '一個名字很長的寫作助手（負責京都系列的路線與交通查核）',
+      scopes: ['read', 'propose'],
+    }).secret,
+  });
+  const work = (await agent.works.list({ limit: 50 })).items.find((w) => w.title === title);
+  if (work === undefined) throw new Error('no stress work');
+  const full = await agent.works.get(work.id);
+  await agent.proposals.create(
+    full.id,
+    {
+      base_revision: full.current_revision_id,
+      markdown: `${full.markdown}\n\n补一段：渡月桥的傍晚，从岚山站走到中之岛公园大约十二分钟。`,
+      note: '补上第三天傍晚的路线，顺便把渡月桥、竹林小径和常寂光寺的开放时间与门票价格都查清楚',
+    },
+    { idempotencyKey: 'layout-matrix-v2-proposal' },
+  );
 }
 
 type Mode = 'create' | 'adapt' | 'publish';
@@ -201,6 +232,7 @@ for (const lang of LANGS) {
       test.setTimeout(600_000);
       const titles = await seedStress(desktop);
       await manyProjects(desktop);
+      if (group === 'tools') await stressProposal(desktop, titles.article);
       const page = await startV2(desktop, lang);
       await page.reload();
       const out = reportDir();
@@ -259,6 +291,7 @@ for (const lang of LANGS) {
           },
         },
         { name: 'ai-workbench', open: () => nav('shell.navAi').click() },
+        { name: 'proposals', open: () => nav('agents.nav').click() },
         {
           name: 'prompts',
           open: async () => {

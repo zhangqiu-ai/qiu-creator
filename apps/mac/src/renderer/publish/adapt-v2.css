@@ -264,7 +264,7 @@
   gap: 6px;
   padding: 10px 12px;
   border-radius: var(--ui-radius-sm);
-  background: color-mix(in srgb, var(--ui-status-warning) 12%, var(--ui-bg-surface));
+  background: var(--ui-status-warning-subtle);
   color: var(--ui-text-primary);
 }
 :root[data-shell='v2'] .sync__warn > svg {
@@ -616,7 +616,7 @@
   font-size: 12px;
 }
 :root[data-shell='v2'] .pd-note--warn[role='alert'] {
-  background: color-mix(in srgb, var(--ui-status-error) 10%, var(--ui-bg-surface));
+  background: var(--ui-status-error-subtle);
 }
 :root[data-shell='v2'] .pd-note--warn[role='alert'] > svg {
   color: var(--ui-status-error);
