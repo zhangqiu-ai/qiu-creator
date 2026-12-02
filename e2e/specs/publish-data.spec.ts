@@ -5,6 +5,8 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { fail, ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
+import { showStage } from '../fixtures/side.js';
 
 /*
  * QC-138 發布資料 (PT-20261129-003), against a fake Claude and a fake New API
@@ -39,13 +41,17 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(dir, `qc138-${name}.png`) });
 }
 
-const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
 const split = (page: Page): Locator => pane(page).locator('#preview-panel');
-const panel = (page: Page): Locator => split(page).getByRole('region', { name: '發布資料' });
+/** These specs stay in the shell they start in: QC_SHELL=v2 is the v2 lane (QC-161). */
+const V2 = process.env['QC_SHELL'] === 'v2';
+/** v1: the preview's 發布資料 tab; v2: 適配's fields in the stage (QC-161 M4). */
+const panel = (page: Page): Locator =>
+  V2 ? pane(page).locator('.v2-stage') : split(page).getByRole('region', { name: '發布資料' });
 const card = (page: Page, name: string): Locator =>
   panel(page).getByRole('region', { name, exact: true });
-const tabs = (page: Page): Locator => split(page).getByRole('tablist', { name: '平台' });
+const tabs = (page: Page): Locator =>
+  (V2 ? pane(page).locator('.v2-platbar') : split(page)).getByRole('tablist', { name: '平台' });
 const json = (value: unknown) => ok('anthropic', JSON.stringify(value));
 
 type Desktop = Parameters<Parameters<typeof test>[2]>[0]['desktop'];
@@ -86,13 +92,16 @@ async function setUp(desktop: Desktop, options: { ai?: boolean; markdown?: strin
     });
   }
   await page.reload();
-  await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+  await goTo(page, '全部作品');
   await page
     .getByRole('region', { name: '作品', exact: true })
     .getByRole('button', { name: /一人写作的周末流程/ })
     .click();
-  await expect(split(page)).toBeVisible();
-  await split(page).getByRole('tab', { name: '發布資料' }).click();
+  if (V2) await showStage(page, 'adapt');
+  else {
+    await expect(split(page)).toBeVisible();
+    await split(page).getByRole('tab', { name: '發布資料' }).click();
+  }
   await expect(panel(page)).toBeVisible();
   return { page, c, upstream, work };
 }
@@ -354,7 +363,7 @@ test('發布資料：貼圖的封面是第一張圖，視頻的封面是影片�
   const c = backend.client;
   const open = async (title: string) => {
     await page.reload();
-    await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+    await goTo(page, '全部作品');
     await page
       .getByRole('region', { name: '作品', exact: true })
       .getByRole('button', { name: new RegExp(title) })

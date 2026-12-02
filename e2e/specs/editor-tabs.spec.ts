@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
+import { toLineEnd } from '../fixtures/editor.js';
 import { editorSide, showSideTab } from '../fixtures/side.js';
 import { settleAfterDrop } from '../fixtures/dnd.js';
 
@@ -445,7 +446,7 @@ test('切換語言：兩個分頁的編輯器工具列都換成新語言，草�
   for (const title of ['語言甲', '語言乙']) {
     await tab(page, title).click();
     await pane(title).locator('.qc-md-editor__content p').last().click();
-    await page.keyboard.press('End');
+    await toLineEnd(page);
     await page.keyboard.type(title === '語言甲' ? 'AAA' : 'BBB');
   }
   for (const title of ['語言甲', '語言乙']) {

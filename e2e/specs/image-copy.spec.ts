@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
-import { showSideTab } from '../fixtures/side.js';
+import { shellOf } from '../fixtures/nav.js';
+import { openPlatformScreen, platformTabs, screens } from '../fixtures/preview.js';
+import { showSideTab, showStage } from '../fixtures/side.js';
 
 /*
  * QC-145 複製圖片: wherever a picture shows, a right-click offers 複製圖片 and
@@ -293,9 +295,11 @@ test('貼圖：作品卡、圖片格、封面選擇、大圖、各平台模擬�
   });
 
   await test.step('四個平台的模擬預覽', async () => {
-    await showSideTab(page, '預覽');
+    // v2: 刷到時 · 正文 are 發布's screens (QC-161 M5).
+    if ((await shellOf(page)) === 'v2') await showStage(page, 'publish');
+    else await showSideTab(page, '預覽');
     const split = pane(page).locator('#preview-panel');
-    const platforms = split.getByRole('tablist', { name: /平台/ }).getByRole('tab');
+    const platforms = (await platformTabs(page)).getByRole('tab');
     await expect(platforms).toHaveCount(4);
     for (let i = 0; i < 4; i += 1) {
       await platforms.nth(i).click();
@@ -303,7 +307,7 @@ test('貼圖：作品卡、圖片格、封面選擇、大圖、各平台模擬�
       // For a 貼圖 only 小紅書's 正文 shows pictures (the others show text); the
       // article spec covers the pictures in the 公眾號 body.
       for (const name of i === 0 ? ['刷到時', '正文'] : ['刷到時']) {
-        const screen = split.locator('.pv-stage__screens').getByRole('tab', { name });
+        const screen = (await screens(page)).getByRole('tab', { name });
         await screen.click();
         await expect(screen).toHaveAttribute('aria-selected', 'true');
         const picture = split.locator('.pv-page:not([inert]) [data-screen] img:visible').first();
@@ -318,9 +322,10 @@ test('貼圖：作品卡、圖片格、封面選擇、大圖、各平台模擬�
   });
 
   await test.step('發布資料面板：裁切框裡的封面與可選的圖片', async () => {
-    const split = pane(page).locator('#preview-panel');
-    await split.getByRole('tab', { name: '發布資料' }).click();
-    const cover = split.getByRole('region', { name: '封面', exact: true });
+    // v1: the preview's 發布資料 tab; v2: 適配's own fields (QC-161 M4).
+    if ((await shellOf(page)) === 'v2') await showStage(page, 'adapt');
+    else await pane(page).locator('#preview-panel').getByRole('tab', { name: '發布資料' }).click();
+    const cover = pane(page).getByRole('region', { name: '封面', exact: true });
     const frame = cover.locator('.pd-crops__main img').first();
     await expect(frame).toBeVisible();
     // The crop selection lies over the picture.
@@ -439,13 +444,8 @@ test('文章編輯：正文圖片的右鍵與 ⌘C、文字照常複製、封面
   });
 
   await test.step('公眾號排版預覽裡的圖片', async () => {
-    await showSideTab(page, '預覽');
+    await openPlatformScreen(page, /公眾號/, '正文');
     const split = pane(page).locator('#preview-panel');
-    await split
-      .getByRole('tablist', { name: /平台/ })
-      .getByRole('tab', { name: /公眾號/ })
-      .click();
-    await split.locator('.pv-stage__screens').getByRole('tab', { name: '正文' }).click();
     const picture = split.locator('.pv-page:not([inert]) .ph-wxart img[alt="紅葉"]');
     await expect(picture).toBeVisible({ timeout: 20_000 });
     await copies(app, page, inlineSize, byMenu(page, picture));
@@ -461,6 +461,8 @@ test('文章編輯：正文圖片的右鍵與 ⌘C、文字照常複製、封面
 
   await test.step('插入素材抽屜：右鍵與聚焦後 ⌘C，不會插入', async () => {
     const before = (await c.works.get(work.id)).markdown;
+    // v2: back from 發布 to 創作, where the text takes the caret.
+    if ((await shellOf(page)) === 'v2') await showStage(page, 'create');
     await content(page).getByText('第一段寫紅葉。').click();
     await page.keyboard.press('Meta+Shift+I');
     const drawer = page.getByRole('complementary', { name: '素材抽屜' });

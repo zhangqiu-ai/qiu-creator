@@ -14,6 +14,7 @@ import { createClient } from '../../packages/api-client/src/index.js';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { toLineEnd } from '../fixtures/editor.js';
 import { switchToV2 } from '../fixtures/shell.js';
 
 /*
@@ -92,7 +93,7 @@ const insertButton = (page: Page, shell: Shell): Locator =>
 /** Type at the end of the paragraph that holds `text`. */
 async function typeAfter(page: Page, text: string, typed: string): Promise<void> {
   await content(page).locator('p').filter({ hasText: text }).first().click();
-  await page.keyboard.press('End');
+  await toLineEnd(page);
   await page.keyboard.type(typed);
 }
 

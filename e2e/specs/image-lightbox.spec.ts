@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { toLineEnd } from '../fixtures/editor.js';
 
 /*
  * QC-117: a double-click on a picture in the editors opens the library's large
@@ -110,7 +111,7 @@ test('貼圖編輯：雙擊與空白鍵開大圖，← → 切換，Esc 關閉�
 
     const title = post(page).getByRole('textbox', { name: '標題' });
     await title.click();
-    await title.press('End');
+    await toLineEnd(title);
     await title.press(' ');
     await expect(viewer(page)).toHaveCount(0);
     await expect(title).toHaveValue('週末咖啡館 ');

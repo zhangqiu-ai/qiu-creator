@@ -4,6 +4,7 @@ import { expect, type ElectronApplication, type Locator, type Page } from '@play
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { toLineEnd } from '../fixtures/editor.js';
 
 /*
  * QC-085 作品編輯頁右側邊欄 (PT-20261123-002 A) around QC-084 平台預覽 v2
@@ -188,7 +189,7 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
     await screens(page).getByRole('tab', { name: '正文' }).click();
     await expect(shown(page, 'body')).toContainText('改動最多的反而是光');
     await content(page).getByText('吸音其實不錯').click();
-    await page.keyboard.press('End');
+    await toLineEnd(page);
     await page.keyboard.type('後來補了兩塊吸音板。');
     await expect(shown(page, 'body')).toContainText('後來補了兩塊吸音板。');
     // The caret's paragraph is highlighted (跟隨).
