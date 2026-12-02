@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-01 · 合併 v2 lane
+
+- gate 新增 v2 lane：一般模式加上 QC_SHELL=v2，接在一般 lane 後面跑，名單分 known 89／v1Only 5／alreadyV2 13，名單外的失敗會讓 gate 變紅；known 清單要在 M7 前清空。另外新增 goTo() 與依外殼切換的 side.ts。gate：單元 1818/0；e2e 一般 184/0/10、v2 lane 38/0/29、動效 185/0/9。ai-image-editor 的失敗確認是 QC-167 同一根因，已修好（動效 10/10）。
+
 ## 2026-12-01 · 合併 QC-167；開發版重開
 
 - 按 Escape 後選取工具列不再自己冒回來，已合併。
