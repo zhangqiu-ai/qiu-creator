@@ -962,7 +962,7 @@
   | 全域 | ⌘[ ⌘] | 後退、前進 | 同 v1 | window-chrome（v1） |
   | 全域 | ⌘W、⇧⌘W | 關分頁（先存檔）；關視窗 | 同 v1 | editor-tabs（v1）、tab-restore |
   | 全域 | ⌘1–8、⌘9、⇧⌘[ ⇧⌘] | 跳到第 N 個、最後一個分頁；上一個、下一個分頁 | 同 v1 | editor-tabs（v1） |
-  | 全域 | ⌘＋ ⌘－ ⌘0 | 視窗縮放；游標或焦點在預覽舞台時是舞台縮放 | 同 v1 | zoom-v2、editor-preview（v1） |
+  | 全域 | ⌘＋ ⌘－ ⌘0 | 視窗縮放（顯示方式選單的放大、縮小、實際大小）；游標或焦點在預覽舞台時是舞台縮放 | 同 v1 | zoom-v2（點選單項目，各縮放下版面 0 違規）；按鍵本身是 macOS 選單快捷鍵，NOT_VERIFIED；舞台縮放 editor-preview（v1） |
   | 全域 | Esc | 關最上層的對話框、彈出層、全螢幕預覽；永遠不後退 | 同 v1 | overlay-layers（v1） |
   | 作品 | ⌥⌘1／⌥⌘2／⌥⌘3 | 創作／適配／發布；作品還在載入時按也算數 | v2 才有 | mode-early-v2、work-v2 |
   | 作品 | ⇧⌘P | 到發布；在發布時回創作 | v1 是打開側欄的預覽 | work-v2 |
@@ -974,7 +974,7 @@
   | 文章 | ⌘J | 進入選取工具列（←→ 移動，Esc 收起並保留選取） | 同 v1 | selection-toolbar（v1） |
   | 文章 | ⇧⌘K | Prompt 快選 | v1 是 ⌘K | editor-v2、editor-v2-features |
   | 文章 | `/`（空行） | 插入選單 | 同 v1 | editor-v2-features |
-  | 文章 | ⌘Z、Esc | AI 寫入後：復原；完成（收起標示）。焦點在 AI 檢查器裡時有效 | 同 v1 | shortcuts-v2（⌘Z）；Esc NOT_VERIFIED |
+  | 文章 | ⌘Z、Esc | AI 寫入後：復原；完成（收起標示）。只在焦點在 AI 檢查器裡時有效；焦點在正文時 ⌘Z 是編輯器自己的復原，不會復原 AI 寫入（已知問題） | 同 v1 | shortcuts-v2（⌘Z，焦點在檢查器）；Esc NOT_VERIFIED |
   | 文章 | ⌘↩、Esc | AI 寫不進去時的候選：保留；捨棄 | 同 v1 | ai-candidate-layout（v1）；v2 NOT_VERIFIED |
   | 貼圖 | ⇧⌘U | 加入圖片（選檔） | 同 v1 | shortcuts-v2 |
   | 適配 | ⌥⌘E | AI 智能完善（第一次先說明） | v1 是「AI 從正文提取」 | shortcuts-v2、adapt-v2 |

@@ -5,10 +5,11 @@ import { seedStress } from '../fixtures/layout-stress.js';
 import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
 
 /*
- * QC-161 M6 batch 3: the app's own zoom (⌘＋／⌘－／⌘0, the 顯示方式 menu's
- * zoomIn, zoomOut and resetZoom roles) in shell v2. At 90%, 120% and 144%
- * (Electron zoom levels −0.5, 1, 2) in a 1440×900 window, the pages and the
- * three modes of a work, and an empty article's 從標題開始, pass the same layout check as the matrix: nothing
+ * QC-161 M6 batch 3: the window's zoom in shell v2, reached with the 顯示方式
+ * menu's own items (放大、縮小、實際大小; their ⌘＋／⌘－／⌘0 are macOS menu
+ * keys, not pressed here). At 90%, 120% and 144% (Electron zoom levels −0.5,
+ * 1, 2) in a 1440×900 window, the pages, the three modes of a work and an
+ * empty article's 從標題開始 pass the same layout check as the matrix: nothing
  * clipped, spilled, cut without a tip or left alone on a line. ⌘0 inside the
  * preview stage is the stage's own zoom (editor-preview's); this is the
  * window's.
@@ -29,10 +30,42 @@ test('v2 視窗縮放：90%、120%、144% 下各頁與作品三種模式都沒�
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(nav(page)).toBeVisible();
   await switchToV2(page);
-  const zoom = (level: number) =>
-    app.evaluate(({ BrowserWindow }, l) => {
-      BrowserWindow.getAllWindows()[0]?.webContents.setZoomLevel(l);
-    }, level);
+  // The 顯示方式 menu's own items (role resetZoom, zoomIn, zoomOut), clicked in the main
+  // process: each step is half a level. The keystrokes behind them are macOS's menu
+  // equivalents, which synthetic key presses do not reach (NOT_VERIFIED in DESIGN.md).
+  const menu = (role: 'resetzoom' | 'zoomin' | 'zoomout') =>
+    app.evaluate(({ Menu, BrowserWindow }, r) => {
+      const all: Electron.MenuItem[] = [];
+      const walk = (m: Electron.Menu | null | undefined): void => {
+        for (const i of m?.items ?? []) {
+          all.push(i);
+          walk(i.submenu);
+        }
+      };
+      walk(Menu.getApplicationMenu());
+      const item = all.find((i) => String(i.role).toLowerCase() === r);
+      const win = BrowserWindow.getAllWindows()[0];
+      if (item === undefined || win === undefined) throw new Error(`no ${r} in the menu`);
+      // A role item acts on the window it is given (the e2e window is never focused);
+      // Electron types `click` as a bare Function, so its signature is spelled out.
+      const click = item.click as (
+        this: Electron.MenuItem,
+        event: undefined,
+        window: Electron.BrowserWindow,
+        contents: Electron.WebContents,
+      ) => void;
+      click.call(item, undefined, win, win.webContents);
+    }, role);
+  const zoomLevel = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]?.webContents.getZoomLevel(),
+    );
+  const zoom = async (level: number) => {
+    await menu('resetzoom');
+    for (let l = 0; l < level; l += 0.5) await menu('zoomin');
+    for (let l = 0; l > level; l -= 0.5) await menu('zoomout');
+    expect(await zoomLevel()).toBe(level);
+  };
 
   const places: { name: string; open: () => Promise<void> }[] = [
     {
@@ -120,6 +153,7 @@ test('v2 視窗縮放：90%、120%、144% 下各頁與作品三種模式都沒�
     // Back to the library for the next level's walk.
     await page.keyboard.press('Alt+Meta+1');
   }
-  await zoom(0);
+  await menu('resetzoom');
+  expect(await zoomLevel()).toBe(0);
   expect(found, '縮放下的版面違規').toEqual([]);
 });
