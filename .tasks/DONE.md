@@ -1,3 +1,11 @@
+## QC-175: v2 作品載入中點「發布」，載入完又被還原成「創作」
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** M3, frontend
+
+完成摘要：不是產品缺陷，是測試輔助程式的問題。新作品還在抓取時，`.tab-pane:not([hidden])` 仍然指向上一件作品，showStage 把「發布」點在上一件作品上。測試改成先等該作品的分頁變成 selected 再切模式，3 支 wechat 在 v2 各跑 4 次，28/28 通過。產品方面，模式列要等作品載入後才出現；載入中的快捷鍵已由 QC-173 處理。另外依總監要求，點作品卡時立即給回饋（v2，c30a4be，隨 M6 第三批合併）。
+
+**Completed:** 2026-12-02
+
 ## QC-174: ai-workbench.spec.ts 動效模式下跳轉後偏差 3px
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** M3, test
