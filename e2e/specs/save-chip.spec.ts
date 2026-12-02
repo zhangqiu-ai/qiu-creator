@@ -12,7 +12,8 @@ import { test } from '../fixtures/desktop.js';
 
 /*
  * QC-161: in shell v2 (QC_SHELL=v2) saving is said in the status bar (and the top
- * bar): a conflict there stays and offers 對照 (QC-161 M3, C3).
+ * bar), and it stays (decision 2026-12-02: the approved prototype replaces QC-071's
+ * rule there; v1 keeps it); a conflict there offers 對照 (QC-161 M3, C3).
  */
 const V2 = process.env['QC_SHELL'] === 'v2';
 
@@ -30,12 +31,50 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(dir, `qc071-${name}.png`) });
 }
 
+/**
+ * v2 (decision 2026-12-02, prototype PT-20261130-003 V-01): 已儲存 stays in the top
+ * bar and the status bar. Opening a saved work says 已儲存; typing leaves it and it
+ * comes back with the time; the word count beside it never moves.
+ */
+async function savedStaysInV2(page: Page): Promise<void> {
+  const top = page.getByRole('group', { name: '儲存狀態' }).locator('.ui-save');
+  const count = pane(page)
+    .getByRole('contentinfo', { name: '狀態列' })
+    .locator('.num')
+    .filter({ hasText: /字/ });
+  await expect(statusSave(page)).toHaveAttribute('data-state', 'saved');
+  await expect(statusSave(page)).toContainText('已儲存');
+  await expect(top).toHaveAttribute('data-state', 'saved');
+  await expect(count).toBeVisible();
+  const before = await count.boundingBox();
+  await shot(page, '01-idle');
+
+  const editor = pane(page).locator('[contenteditable="true"]').first();
+  await editor.click();
+  await page.keyboard.type('早晨的竹林。');
+  await expect(editor).toContainText('早晨的竹林。');
+  await expect(statusSave(page)).not.toHaveAttribute('data-state', 'saved');
+  await expect(statusSave(page)).toHaveAttribute('data-state', 'saved', { timeout: 10_000 });
+  await expect(statusSave(page).locator('.ui-save__at')).toHaveText(/^\d{1,2}:\d{2}$/);
+  await expect(top).toHaveAttribute('data-state', 'saved');
+  await shot(page, '02-saved');
+  // A while later it is still there, and the word count has not moved.
+  await page.waitForTimeout(2_500);
+  await expect(statusSave(page)).toHaveAttribute('data-state', 'saved');
+  await shot(page, '03-stays');
+  expect((await count.boundingBox())?.x).toBe(before?.x);
+}
+
 test('平常不顯示；存好後短暫「已儲存」再消失；字數不跳動', async ({ desktop }) => {
   const { page, backend } = desktop;
   await page.setViewportSize({ width: 1440, height: 900 });
   await backend.client.works.create({ title: '京都散步', markdown: '# 京都\n', source: 'mac-app' });
   await page.reload();
   await page.locator('.card-grid .wcard', { hasText: '京都散步' }).click();
+  if (V2) {
+    await savedStaysInV2(page);
+    return;
+  }
   await expect(words(page)).toBeVisible();
   // Opening a saved work: nothing about saving.
   await expect(chip(page)).toHaveCount(0);

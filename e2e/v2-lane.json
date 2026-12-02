@@ -101,11 +101,6 @@
       "why": "A＋：入口已改用 goTo；English 那一步驗 v1 英文側欄的 Prompts 按鈕，v2 沒有"
     },
     {
-      "file": "save-chip.spec.ts",
-      "title": "平常不顯示；存好後短暫「已儲存」再消失；字數不跳動",
-      "why": "待總監決定：v2 的儲存狀態一直顯示「已儲存 hh:mm」（M3 C3），M0 功能對照 B6 卻寫 SaveChip 的顯示規則原樣搬（已存不顯示、閃 2 秒）；決定後照那個寫 v2 分支"
-    },
-    {
       "file": "selection-toolbar.spec.ts",
       "title": "工具列和頁面分得開：淺色與深色（QC-140）",
       "why": "QC-184：已依外殼走；v2 的浮動層分界要改用 border-control（≥3:1），目前選取工具列邊框對頁面只有 1.26:1，修好後拿掉"
