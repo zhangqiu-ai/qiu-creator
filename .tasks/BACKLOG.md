@@ -1,5 +1,16 @@
 # Backlog
 
+## QC-187: v2 頁面焦點、對話框下的側欄把手、雙擊重設
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+測試專員回報 v2 的三個缺口，都是 M7 前置：
+1. **page-focus（QC-140）**：從素材庫頁首點「匯入任務」、從 AI 工作台點「Prompt 庫」後，焦點停在 BODY。App.tsx 約 831 行的 onOpenImports 和約 891 行的 Prompt 庫只呼叫 setRoute／go，沒有呼叫 focusPageTitle()。要找出所有不經過側欄的換頁入口，一律補上。
+2. **overlay-layers（QC-130 同類）**：對話框打開時，v2 側欄把手 .v2-frame__handle 仍然亮著、仍可聚焦。styles.css:644 的 modal 規則只涵蓋 .sb__handle 和 .side__resize。要讓 v2 所有可聚焦的外框元件在 modal 開啟時 inert。
+3. **側欄把手雙擊重設寬度**：v1 有，v2 只有 ← 鍵（總監決定要補）。「最小／最大」的文字標籤不必加，aria-valuetext 有讀出寬度即可。
+
+每一項都要加 e2e；修好後通知測試專員把對應的 4 則從 known 拿掉。
+
 ## QC-178: 大作品打字每字約 60 ms
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** M3, frontend
