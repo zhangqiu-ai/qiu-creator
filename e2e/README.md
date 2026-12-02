@@ -52,6 +52,7 @@ node e2e/run.mjs --rebuild                           # 強制重新 build
 1. **只在需要時 build。**
    - 把 `apps/mac`、`packages/`、`pnpm-lock.yaml`、根目錄 `package.json` 裡被 git 追蹤或新加的檔案（不含 `test/`）算成一個雜湊，存在 `tmp/e2e-build.hash`。
    - 雜湊沒變、產物也還在，就跳過 `@qiu-creator/mac` 的 build。
+   - e2e 的 build 設 `QC_E2E_UI_SDK_DEV=on`（`apps/mac/vite.config.ts`）：只把 `@ui-sdk` 套件自己的 `#dev`、`#name-check` 換成 development 版本，`[ui-sdk]` 警告才會印出來，e2e 才能據此判失敗。打包版不設，照舊是 stub。
    - `--no-build` 直接用現有產物；設了 `CREATORHUB_E2E_APP` 時測的是打包好的 App，完全不 build。
 2. **拿 `qc-e2e.lock`**（規則見下方〈鎖〉）。
 3. **每條 lane 各開一個 Playwright 行程，同時跑。**

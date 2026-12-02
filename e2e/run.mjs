@@ -118,6 +118,9 @@ function buildHash() {
     .filter((f) => f !== '' && !/(^|\/)test\//.test(f))
     .sort();
   const hash = createHash('sha256');
+  // The e2e build has UI SDK's checks in it (QC_E2E_UI_SDK_DEV, apps/mac/vite.config.ts):
+  // a build from before that is not the same build.
+  hash.update('ui-sdk-checks\0');
   for (const file of files) {
     const abs = path.join(root, file);
     hash.update(file).update('\0');
@@ -195,6 +198,8 @@ async function buildIfChanged() {
     return;
   }
   rmSync(stampFile, { force: true });
+  // UI SDK's own checks stay in this build, so a `[ui-sdk]` warning fails the spec (QC-161).
+  process.env['QC_E2E_UI_SDK_DEV'] = 'on';
   const code = await pnpm(['--filter', '@qiu-creator/mac', 'build']);
   if (code !== 0) process.exit(code);
   mkdirSync(path.dirname(stampFile), { recursive: true });
