@@ -20,7 +20,27 @@ const CLIP = fileURLToPath(new URL('../fixtures/media/portrait-8s.webm', import.
 const GEMINI_KEY = 'AIzaFakeQc065E2eKey0123456789';
 const RESULT = videoResult({});
 const nav = (page: Page) => page.getByRole('navigation', { name: '主導航' });
-const saveChip = (page: Page) => page.locator('.tab-pane:not([hidden]) .save-status .save-chip');
+/*
+ * QC-161: in shell v2 (QC_SHELL=v2) the label is the status bar's (and the top
+ * bar's) saving state, which stays on screen (QC-161 M3, C3); each is one label.
+ */
+const V2 = process.env['QC_SHELL'] === 'v2';
+const saveChip = (page: Page) =>
+  V2
+    ? page
+        .locator('.tab-pane:not([hidden])')
+        .getByRole('contentinfo', { name: '狀態列' })
+        .locator('.ui-save')
+    : page.locator('.tab-pane:not([hidden]) .save-status .save-chip');
+/** Only one label: v1 the chip's one inner text; v2 one state each in the status and top bars. */
+async function expectOneLabel(page: Page): Promise<void> {
+  if (!V2) {
+    await expect(saveChip(page).locator('.save-chip__in')).toHaveCount(1);
+    return;
+  }
+  await expect(saveChip(page)).toHaveCount(1);
+  await expect(page.getByRole('group', { name: '儲存狀態' }).locator('.ui-save')).toHaveCount(1);
+}
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env['QC065_SHOTS'];
@@ -30,9 +50,17 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 async function typeAndSave(page: Page, text: string): Promise<void> {
-  await page.locator('.tab-pane:not([hidden]) [contenteditable="true"]').first().click();
+  const editor = page.locator('.tab-pane:not([hidden]) [contenteditable="true"]').first();
+  await editor.click();
   await page.keyboard.type(text);
-  await expect(saveChip(page)).toHaveText('已儲存', { timeout: 10_000 });
+  // v2 says 已儲存 before typing too: first the text is in and the state has left 已儲存.
+  if (V2) {
+    await expect(editor).toContainText(text);
+    await expect(saveChip(page)).not.toHaveAttribute('data-state', 'saved');
+  }
+  // (v2 adds the time: 「已儲存 15:20」.)
+  if (V2) await expect(saveChip(page)).toContainText('已儲存', { timeout: 10_000 });
+  else await expect(saveChip(page)).toHaveText('已儲存', { timeout: 10_000 });
 }
 
 test('儲存狀態：只留一個標籤，最後是「已儲存」', async ({ desktop }) => {
@@ -48,7 +76,7 @@ test('儲存狀態：只留一個標籤，最後是「已儲存」', async ({ de
   await page.locator('.card-grid .wcard', { hasText: '京都散步路線' }).click();
   await typeAndSave(page, '早晨的竹林。');
   // Test mode: the old label is gone at once, never two side by side.
-  await expect(saveChip(page).locator('.save-chip__in')).toHaveCount(1);
+  await expectOneLabel(page);
 });
 
 test('儲存狀態與 AI 完成的動效錄影（正常速度）與減少動態效果', async ({ desktop }) => {
@@ -79,7 +107,7 @@ test('儲存狀態與 AI 完成的動效錄影（正常速度）與減少動態�
   await page.locator('.card-grid .wcard', { hasText: '京都散步路線' }).click();
   await typeAndSave(page, '早晨的竹林，');
   await typeAndSave(page, '光從葉間落下。');
-  await expect(saveChip(page).locator('.save-chip__in')).toHaveCount(1);
+  await expectOneLabel(page);
 
   // An AI analysis: the progress card fades out and the result comes in.
   await nav(page).getByRole('button', { name: 'AI 工作台', exact: true }).click();
