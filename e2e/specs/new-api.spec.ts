@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 import { showSideTab } from '../fixtures/side.js';
 
 const BASE_URL = 'https://relay.example.test/v1';
@@ -19,13 +20,11 @@ test('設定 New API、獨立確認使用告知，並切換供應商改寫', asy
   expect(gpt).toMatchObject({ consent: { version: notice.version }, ready: false });
   upstream.script('new-api', ok('new-api', CANDIDATE, DEFAULT_MODEL));
 
-  const nav = page.getByRole('navigation', { name: '主導航' });
-  const settingsButton = nav.getByRole('button', { name: '設定', exact: true });
   // 設定 v4 (QC-057): AI 服務 is its own page; providers are a list and a detail.
   const pv = (name: string) => page.locator('.set-pv', { hasText: name });
   const detail = page.locator('.set-md__detail');
   const openAiSettings = async (provider: string) => {
-    await settingsButton.click();
+    await goTo(page, '設定');
     await page
       .getByRole('navigation', { name: '設定分類' })
       // The name gains the status dot's label (「AI 服務 AI 服務有待處理的項目」) once the
@@ -35,7 +34,7 @@ test('設定 New API、獨立確認使用告知，並切換供應商改寫', asy
     await pv(provider).click();
   };
   const openWork = async () => {
-    await nav.getByRole('button', { name: '全部作品', exact: true }).click();
+    await goTo(page, '全部作品');
     await page
       .getByRole('region', { name: '作品', exact: true })
       .getByRole('button', { name: new RegExp(WORK_TITLE) })

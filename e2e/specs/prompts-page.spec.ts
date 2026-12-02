@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 
 /*
  * QC-075 Prompt 庫 (approved prototype PT-20261122-003): built-ins are
@@ -69,7 +70,7 @@ const LAST_DOWNLOAD = `(async () => {
 })()`;
 
 async function openPrompts(page: Page): Promise<void> {
-  await nav(page).getByRole('button', { name: 'Prompt', exact: true }).click();
+  await goTo(page, 'Prompt');
   await expect(page.getByRole('heading', { name: 'Prompt' })).toBeVisible();
   await expect(list(page).getByRole('button', { name: /潤色/ })).toBeVisible();
 }
@@ -480,11 +481,8 @@ test('Prompt 頁：淺色、深色與 English 都排得下', async ({ desktop })
   await expect(page.getByText('6 個內建 · 2 個自訂')).toBeVisible();
   await shot(page, '10-light');
 
-  const openSettings = async () => {
-    await nav(page)
-      .getByRole('button', { name: /設定|Settings/ })
-      .click();
-  };
+  // Both times the interface is still 繁體中文 (English is chosen there).
+  const openSettings = () => goTo(page, '設定');
 
   await test.step('深色', async () => {
     await openSettings();

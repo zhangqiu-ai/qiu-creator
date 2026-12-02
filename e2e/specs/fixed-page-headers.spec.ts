@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 
 /*
  * QC-122: page headers stay put; only the content under them scrolls, and the
@@ -90,7 +91,7 @@ test('全部作品與設定：頁首固定，捲到底仍在原位，分隔線�
   await seedWorks(page, backend.client, 30);
 
   await test.step('全部作品', async () => {
-    await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+    await goTo(page, '全部作品');
     const header = page.locator('main.page > header.page__header');
     await expect(page.locator('.wcard')).toHaveCount(30);
     await expectPinned(page, header, 'library');
@@ -103,7 +104,7 @@ test('全部作品與設定：頁首固定，捲到底仍在原位，分隔線�
   await test.step('設定', async () => {
     // A short window, so the AI 服務 page is longer than the space under the header.
     await page.setViewportSize({ width: 1200, height: 460 });
-    await nav(page).getByRole('button', { name: '設定', exact: true }).click();
+    await goTo(page, '設定');
     const header = page.locator('main.page > header.page__header');
     await expect(header).toContainText('設定');
     await page
@@ -115,7 +116,7 @@ test('全部作品與設定：頁首固定，捲到底仍在原位，分隔線�
 
   await test.step('窄視窗：頁首換行也不蓋住內容', async () => {
     await page.setViewportSize({ width: 720, height: 700 });
-    await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+    await goTo(page, '全部作品');
     const header = page.locator('main.page > header.page__header');
     const first = page.locator('.wcard').first();
     await expect(first).toBeVisible();

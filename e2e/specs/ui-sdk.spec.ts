@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 
 /*
  * QC-124: the App's menus, popovers, dialogs, the large preview, tabs, choices
@@ -49,7 +50,7 @@ test('UI SDK：選單、彈出層、對話框、大圖、分頁與單選都是 U
   await page.reload();
 
   await test.step('右鍵選單與子選單', async () => {
-    await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+    await goTo(page, '全部作品');
     await page.locator('.wcard').first().click({ button: 'right' });
     const menu = page.getByRole('menu', { name: /散步筆記/ });
     await expect(menu).toHaveAttribute('data-slot', 'menu-content');
@@ -110,7 +111,7 @@ test('UI SDK：選單、彈出層、對話框、大圖、分頁與單選都是 U
   });
 
   await test.step('設定：分頁與單選', async () => {
-    await nav(page).getByRole('button', { name: '設定', exact: true }).click();
+    await goTo(page, '設定');
     const cats = page.getByRole('navigation', { name: '設定分類' });
     await cats.getByRole('button', { name: /^外觀/ }).click();
     await expect(page.getByRole('radiogroup', { name: '主題' })).toHaveAttribute(

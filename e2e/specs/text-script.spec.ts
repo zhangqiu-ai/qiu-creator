@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 
 /*
  * QC-109 作品文字字體 (on the QC-103 API): 設定 › Agent 與 MCP picks 簡體 or 繁體
@@ -27,10 +28,9 @@ test('作品文字字體：全域設定與項目覆寫', async ({ desktop }) => 
   await page.emulateMedia({ colorScheme: 'light' });
   const kyoto = await c.projects.create({ name: '京都旅行' });
   await page.reload();
-  const nav = page.getByRole('navigation', { name: '主導航' });
 
   await test.step('設定 › Agent 與 MCP：預設簡體，選繁體立即儲存', async () => {
-    await nav.getByRole('button', { name: '設定', exact: true }).click();
+    await goTo(page, '設定');
     await page
       .getByRole('navigation', { name: '設定分類' })
       .getByRole('button', { name: /Agent 與 MCP/ })
@@ -73,7 +73,7 @@ test('作品文字字體：全域設定與項目覆寫', async ({ desktop }) => 
 
     // It is read back from the service, not remembered by the page.
     await page.reload();
-    await nav.getByRole('button', { name: '設定', exact: true }).click();
+    await goTo(page, '設定');
     await expect(
       page.getByRole('radiogroup', { name: '作品文字字體' }).getByRole('radio', { name: '繁體' }),
     ).toBeChecked();
@@ -132,7 +132,7 @@ test('作品文字字體：全域設定與項目覆寫', async ({ desktop }) => 
 
   await test.step('深色截圖', async () => {
     await page.emulateMedia({ colorScheme: 'dark' });
-    await nav.getByRole('button', { name: '設定', exact: true }).click();
+    await goTo(page, '設定');
     await expect(page.getByRole('radiogroup', { name: '作品文字字體' })).toBeVisible();
     await shot(page, '4-settings-dark');
   });

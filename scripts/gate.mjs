@@ -2,7 +2,8 @@
 // The whole delivery gate in one command (QC-126): `pnpm gate`.
 //
 // 1. Static checks and the e2e build, side by side, without any lock:
-//    `pnpm typecheck`, `pnpm lint` and `node e2e/run.mjs --build-only`.
+//    `pnpm typecheck`, `pnpm lint`, `pnpm format:check` (prettier) and
+//    `node e2e/run.mjs --build-only`.
 // 2. Takes qc-fullsuite.lock (and waits for the load to be under 15), then
 //    the unit tests, one package at a time (QC-018), every package even after
 //    one fails, with passed／failed／total added up.
@@ -24,6 +25,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { lockPath, takeLock } from './lock.mjs';
+import { requirePnpm } from './pnpm.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const argv = process.argv.slice(2);
@@ -36,16 +38,8 @@ const e2eArgs = [...app, ...(dashdash === -1 ? [] : argv.slice(dashdash + 1))];
 const load = () => (os.loadavg()[0] ?? 0).toFixed(2);
 const say = (m) => console.log(`gate: ${m}`);
 
-/** pnpm as this gate was started with, else from PATH, else through corepack. */
-function pnpmCommand() {
-  const execpath = process.env['npm_execpath'] ?? '';
-  if (/pnpm/.test(path.basename(execpath)))
-    return /\.[cm]?js$/.test(execpath) ? [process.execPath, execpath] : [execpath];
-  return spawnSync('pnpm', ['--version'], { stdio: 'ignore' }).status === 0
-    ? ['pnpm']
-    : ['corepack', 'pnpm'];
-}
-const pnpm = pnpmCommand();
+// pnpm as this gate was started with, else from PATH, else through corepack (scripts/pnpm.mjs).
+const pnpm = requirePnpm();
 
 const children = new Set();
 let releaseFullsuite = () => undefined;
@@ -130,6 +124,7 @@ results.push(
   ...(await Promise.all([
     step('typecheck', pnpm[0], [...pnpm.slice(1), 'typecheck']),
     step('lint', pnpm[0], [...pnpm.slice(1), 'lint']),
+    step('format', pnpm[0], [...pnpm.slice(1), 'format:check']),
     ...(own.includes('--skip-e2e')
       ? []
       : [step('e2e build', process.execPath, ['e2e/run.mjs', '--build-only', ...app])]),

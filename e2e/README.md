@@ -12,14 +12,16 @@ Playwright 端到端測試。每條測試都經 `fixtures/desktop.ts` 啟動自�
 ## 交付閘門：一條命令
 
 ```sh
-pnpm gate                          # typecheck、lint、單元測試、e2e 三條 lane（一般、動效、v2），全部
+pnpm gate                          # typecheck、lint、format:check、單元測試、e2e 三條 lane（一般、動效、v2），全部
 pnpm gate --skip-e2e               # 不跑 e2e
 pnpm gate -- --workers 4           # -- 之後的參數交給 e2e/run.mjs
 ```
 
+不需要 PATH 裡有 `pnpm`：gate、`e2e/run.mjs` 和根目錄的 `dev`、`typecheck`、`test` 都經過 `scripts/pnpm.mjs`，依序用執行中的 pnpm、PATH 上的 pnpm、node 旁邊或 PATH 上的 corepack；都沒有時會說明怎麼處理，不會直接以 127 結束。
+
 `scripts/gate.mjs` 依序做三件事，某一步失敗也會跑完其餘步驟，最後印出每一步的結果、passed／failed／total、耗時和負載：
 
-1. **不拿鎖，同時跑：** `pnpm typecheck`、`pnpm lint`、e2e 用的 build（只在原始碼變了才 build）。
+1. **不拿鎖，同時跑：** `pnpm typecheck`、`pnpm lint`、`pnpm format:check`（prettier）、e2e 用的 build（只在原始碼變了才 build）。
 2. **拿 `qc-fullsuite.lock`**（負載 ≥ 15 時也會等），跑單元測試 `pnpm test`，一次一個套件（QC-018）。
 3. **e2e：** `node e2e/run.mjs --no-build`，自己會拿 `qc-e2e.lock`，也會等負載降下來；摘要裡 e2e 的負載是三條 lane 開始時的值。
 
@@ -52,6 +54,7 @@ node e2e/run.mjs --rebuild                           # 強制重新 build
 1. **只在需要時 build。**
    - 把 `apps/mac`、`packages/`、`pnpm-lock.yaml`、根目錄 `package.json` 裡被 git 追蹤或新加的檔案（不含 `test/`）算成一個雜湊，存在 `tmp/e2e-build.hash`。
    - 雜湊沒變、產物也還在，就跳過 `@qiu-creator/mac` 的 build。
+   - e2e 的 build 設 `QC_E2E_UI_SDK_DEV=on`（`apps/mac/vite.config.ts`）：只把 `@ui-sdk` 套件自己的 `#dev`、`#name-check` 換成 development 版本，`[ui-sdk]` 警告才會印出來，e2e 才能據此判失敗。打包版不設，照舊是 stub。
    - `--no-build` 直接用現有產物；設了 `CREATORHUB_E2E_APP` 時測的是打包好的 App，完全不 build。
 2. **拿 `qc-e2e.lock`**（規則見下方〈鎖〉）。
 3. **每條 lane 各開一個 Playwright 行程，同時跑。**
