@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
-import { editMode } from '../fixtures/editor.js';
+import { editMode, toLineEnd } from '../fixtures/editor.js';
 
 /*
  * QC-072: switching to 視覺 never asks. HTML, footnotes, reference links and
@@ -77,7 +77,7 @@ test('切換到視覺不再詢問；HTML、腳註、參照、數學原樣保留�
   await content.getByText('尾段。').click();
   // To the end of the line. macOS has no End-moves-the-caret: End scrolls to the end of the
   // document (the caret stays where the click put it); ⌘→ is the Mac key (QC-170).
-  await page.keyboard.press('Meta+ArrowRight');
+  await toLineEnd(page);
   await page.keyboard.type('新增');
   await expect.poll(async () => (await c.works.get(work.id)).markdown).toContain('尾段。新增');
   const saved = (await c.works.get(work.id)).markdown;

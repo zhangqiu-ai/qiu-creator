@@ -34,3 +34,13 @@ export async function editMode(page: Page, mode: 'source' | 'visual'): Promise<v
     ),
   ).toBeVisible();
 }
+
+/**
+ * The caret to the end of its line (QC-170): ⌘→, as a person on a Mac does.
+ * macOS's End scrolls instead, so a spec that clicked a line and pressed End
+ * only passed when the click happened to land at the end.
+ */
+export async function toLineEnd(target: Page | Locator): Promise<void> {
+  if ('keyboard' in target) await target.keyboard.press('Meta+ArrowRight');
+  else await target.press('Meta+ArrowRight');
+}
