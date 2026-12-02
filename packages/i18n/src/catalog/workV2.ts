@@ -96,7 +96,8 @@ export const workV2 = defineMessages({
     syncCompareBtn: '逐項比較…',
     syncGo: '同步 {count} 個欄位',
     syncBack: '上一步',
-    syncStep2: '{conflicts} 個欄位已有內容，逐項選擇保留或替換。其他 {blank} 個空白欄位會直接填入。',
+    syncStep2:
+      '{conflicts} 個欄位已有內容，逐項選擇保留或替換。其他 {blank} 個空白欄位會直接填入。',
     syncKeep: '保留',
     syncReplace: '替換',
     syncChoice: '{target}：保留或替換',
@@ -208,7 +209,8 @@ export const workV2 = defineMessages({
     syncCompareBtn: '逐项比较…',
     syncGo: '同步 {count} 个字段',
     syncBack: '上一步',
-    syncStep2: '{conflicts} 个字段已有内容，逐项选择保留或替换。其他 {blank} 个空白字段会直接填入。',
+    syncStep2:
+      '{conflicts} 个字段已有内容，逐项选择保留或替换。其他 {blank} 个空白字段会直接填入。',
     syncKeep: '保留',
     syncReplace: '替换',
     syncChoice: '{target}：保留或替换',
@@ -281,7 +283,8 @@ export const workV2 = defineMessages({
     adaptOver: '{field} over the suggested length',
     adaptPlatforms: 'Platforms',
     adaptRefine: 'AI fill-in',
-    adaptRefineHint: 'Fills only blank fields and fields that follow the original; fields you or an agent changed stay as they are',
+    adaptRefineHint:
+      'Fills only blank fields and fields that follow the original; fields you or an agent changed stay as they are',
     adaptSync: 'Sync to other platforms',
     adaptActions: 'Adapt actions',
     adaptSource: 'Original · read-only',
@@ -311,7 +314,8 @@ export const workV2 = defineMessages({
     syncKeptNote: '{list} already have content; “Fill blank fields only” keeps it.',
     syncKeptItem: '{platform} {field}',
     syncKeptItemMark: '{platform} {field} ({mark})',
-    syncImpact: 'Impact: {platforms} platforms · {kinds} kinds of field · {count} blank fields filled',
+    syncImpact:
+      'Impact: {platforms} platforms · {kinds} kinds of field · {count} blank fields filled',
     syncWorking: 'Working out the impact…',
     syncCantWrite: 'Can’t be written: {list}',
     syncWhyTitleLong: '{platform} title too long',
@@ -321,13 +325,15 @@ export const workV2 = defineMessages({
     syncCompareBtn: 'Compare…',
     syncGo: 'Sync {count} fields',
     syncBack: 'Back',
-    syncStep2: '{conflicts} fields already have content: keep or replace each. The other {blank} blank fields are filled.',
+    syncStep2:
+      '{conflicts} fields already have content: keep or replace each. The other {blank} blank fields are filled.',
     syncKeep: 'Keep',
     syncReplace: 'Replace',
     syncChoice: '{target}: keep or replace',
     syncCurrent: 'Now',
     syncIncoming: 'From {platform}',
-    syncFoot: 'A snapshot is kept first; each platform can be undone on its own. The original is not changed.',
+    syncFoot:
+      'A snapshot is kept first; each platform can be undone on its own. The original is not changed.',
     syncNothing: 'Nothing to write',
     syncFailed: 'Couldn’t work out the impact; try again',
     syncDone: 'Synced to {platforms}.',
@@ -336,7 +342,8 @@ export const workV2 = defineMessages({
     syncUndone: 'Undid the sync to {platform}.',
     fullConfirm: 'Rewrite the whole text ({count} characters)?',
     fullConfirmGo: 'Rewrite all',
-    fullConfirmNote: 'The whole text goes to the cloud AI; a snapshot is kept first and it can be undone.',
+    fullConfirmNote:
+      'The whole text goes to the cloud AI; a snapshot is kept first and it can be undone.',
     titleEmpty: 'Empty · try AI fill-in above',
     introTitle: 'Using AI fill-in for the first time',
     introGo: 'Agree and fill in',
