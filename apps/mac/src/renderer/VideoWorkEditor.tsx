@@ -145,6 +145,8 @@ export function VideoWorkEditor(props: VideoWorkEditorProps) {
 type Adopt =
   | { kind: 'description'; text: string }
   | { kind: 'title'; text: string }
+  /** v2 (QC-161 G8): into a platform's own title, marked AI there. */
+  | { kind: 'platformTitle'; text: string; platform: Platform }
   | { kind: 'cover'; time: number };
 
 function VideoEditor({
@@ -193,7 +195,17 @@ function VideoEditor({
   );
   /** Why something did not work. */
   const [notice, setNotice] = useState<string | null>(null);
-  const [undo, setUndo] = useState<{ label: string; revision: string } | null>(null);
+  /** 復原 in the toast: the work back to a revision, or a platform's AI write undone. */
+  const [undo, setUndo] = useState<
+    | { label: string; revision: string }
+    | { label: string; platform: Platform; write: number }
+    | null
+  >(null);
+  // The platform 適配 shows (else 抖音): where 「用作…標題」 writes.
+  const titlePlatform = useSyncExternalStore(workFrame().subscribe, () => {
+    const p = workFrame().currentPlatform(work.id);
+    return p === 'douyin' || p === 'wechat_channels' ? p : 'douyin';
+  });
   const [adopt, setAdopt] = useState<Adopt | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => {
@@ -461,6 +473,20 @@ function VideoEditor({
     if (resultJob === null) return;
     setBusy('adopt');
     try {
+      if (a.kind === 'platformTitle') {
+        const now = await client.variants.get(work.id, a.platform);
+        const written = await client.variants.patch(work.id, a.platform, {
+          base_revision: now.revision,
+          title: a.text,
+          ai_job_id: resultJob.id,
+        });
+        setUndo({
+          label: t('workV2.platformTitleWritten', { platform: shortPlatform(a.platform) }),
+          platform: a.platform,
+          write: written.revision,
+        });
+        return;
+      }
       let change: { title?: string; description?: string; cover?: { asset_id: string } };
       if (a.kind === 'cover') {
         const asset2 = await grabCover(a.time);
@@ -510,9 +536,33 @@ function VideoEditor({
                   {
                     label: t('imagePost.undo'),
                     onClick: () => {
-                      const rid = undo.revision;
+                      const u = undo;
                       setUndo(null);
-                      void session.restore(rid);
+                      if ('revision' in u) {
+                        void session.restore(u.revision);
+                        return;
+                      }
+                      // Only the AI's write goes back; a change made since is kept.
+                      void client.variants
+                        .get(work.id, u.platform)
+                        .then((v) =>
+                          client.variants.undo(work.id, {
+                            changes: [
+                              {
+                                platform: u.platform,
+                                base_revision: v.revision,
+                                write_revision: u.write,
+                              },
+                            ],
+                          }),
+                        )
+                        .then((r) => {
+                          if (r.items[0]?.fields.every((f) => f.result === 'kept_changed') === true)
+                            setNotice(t('publish.undoKept'));
+                        })
+                        .catch(() => {
+                          setNotice(t('library.actionFailed'));
+                        });
                     },
                   },
                 ],
@@ -1061,11 +1111,12 @@ function VideoEditor({
                 // An adoption is written through the service: 適配's reference view does not stop it.
                 readOnly={lockedReadOnly}
                 onSeek={seek}
+                titlePlatform={titlePlatform}
                 onAdopt={(a) => {
                   // QC-123: a description (v2: or a title) is written at once (復原 in the
                   // toast); a cover still shows the frame it would use first.
-                  if (a.kind === 'description' || a.kind === 'title') void doAdopt(a);
-                  else setAdopt(a);
+                  if (a.kind === 'cover') setAdopt(a);
+                  else void doAdopt(a);
                 }}
                 onOpenSettings={onOpenSettings}
               />
@@ -1215,10 +1266,12 @@ function Understanding({
   block,
   hasVideo,
   readOnly,
+  titlePlatform,
   onSeek,
   onAdopt,
   onOpenSettings,
 }: {
+  titlePlatform: Platform;
   s: VideoState | null;
   video: VideoSession | null;
   asset: AssetRecord | null;
@@ -1365,6 +1418,7 @@ function Understanding({
         <Results
           result={s.result}
           readOnly={readOnly}
+          titlePlatform={titlePlatform}
           onSeek={onSeek}
           onAdopt={onAdopt}
           onReanalyze={() => {
@@ -1379,10 +1433,12 @@ function Understanding({
 function Results({
   result,
   readOnly,
+  titlePlatform,
   onSeek,
   onAdopt,
   onReanalyze,
 }: {
+  titlePlatform: Platform;
   result: VideoUnderstandingResult;
   readOnly: boolean;
   onSeek: (at: number) => void;
@@ -1436,6 +1492,12 @@ function Results({
               disabled={readOnly}
               onAdopt={() => {
                 onAdopt({ kind: 'title', text: x });
+              }}
+              also={{
+                label: t('workV2.usePlatformTitle', { platform: shortPlatform(titlePlatform) }),
+                onAdopt: () => {
+                  onAdopt({ kind: 'platformTitle', text: x, platform: titlePlatform });
+                },
               }}
             />
           ))}
@@ -1496,10 +1558,13 @@ function Suggestion({
   text,
   disabled,
   onAdopt,
+  also,
 }: {
   text: string;
   disabled: boolean;
   onAdopt: () => void;
+  /** v2 (QC-161 M5): a second place to write it (a platform's title). */
+  also?: { label: string; onAdopt: () => void };
 }) {
   return (
     <div className="vw__sugg">
@@ -1507,6 +1572,16 @@ function Suggestion({
       <button type="button" className="btn btn--small" disabled={disabled} onClick={onAdopt}>
         {t('videoWork.adopt')}
       </button>
+      {also !== undefined && (
+        <button
+          type="button"
+          className="btn btn--small btn--ghost"
+          disabled={disabled}
+          onClick={also.onAdopt}
+        >
+          {also.label}
+        </button>
+      )}
     </div>
   );
 }

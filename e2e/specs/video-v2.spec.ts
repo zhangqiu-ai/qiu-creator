@@ -8,8 +8,9 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
 /*
  * QC-161 M5: Gemini's suggestions for a 視頻 work in v2 (decision 2026-12-01:
  * v2 has no title candidates in 適配, so the AI inspector's understanding
- * lists 標題建議 beside 描述建議). Pressing 採用 writes it at once into the
- * work (an `ai_accepted` revision), the toast's 復原 takes it back. v1's
+ * lists 標題建議 beside 簡介建議). 採用 writes a title at once into the work
+ * (an `ai_accepted` revision), 用作抖音標題 into 抖音's own title (marked AI,
+ * QC-161 G8); the toast's 復原 takes either back. v1's
  * video-work.spec adopts the description the same way. Gemini is a local fake.
  */
 
@@ -78,6 +79,25 @@ test('v2 視頻：AI 檢查器的理解結果有標題建議與簡介建議，�
     expect((await c.works.revisions(created.id)).items[0]?.source).toBe('ai_accepted');
     await toast(page, '已把 AI 建議寫入標題').getByRole('button', { name: '復原' }).click();
     await expect.poll(async () => (await c.works.get(created.id)).title).toBe('嵐山散步');
+  });
+
+  await test.step('用作抖音標題（G8）：寫進抖音自己的標題、標 AI 填入，toast 復原只退回 AI 寫的', async () => {
+    await ai(page)
+      .locator('.vw__sugg')
+      .filter({ hasText: '京都人少的時段' })
+      .getByRole('button', { name: '用作抖音標題' })
+      .click();
+    await expect(toast(page, '已把 AI 建議寫入抖音標題')).toBeVisible();
+    await expect
+      .poll(async () => (await c.variants.get(created.id, 'douyin')).title)
+      .toBe('京都人少的時段');
+    const v = await c.variants.get(created.id, 'douyin');
+    expect(v.field_marks.title).toBe('ai');
+    expect((await c.works.get(created.id)).title).toBe('嵐山散步');
+    await toast(page, '已把 AI 建議寫入抖音標題').getByRole('button', { name: '復原' }).click();
+    await expect
+      .poll(async () => (await c.variants.get(created.id, 'douyin')).title_source)
+      .toBe('work');
   });
 
   await test.step('採用簡介建議（v1 video-work 的同一步）：直接寫入描述，可復原', async () => {
