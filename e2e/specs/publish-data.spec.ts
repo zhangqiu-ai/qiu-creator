@@ -54,6 +54,47 @@ const tabs = (page: Page): Locator =>
   (V2 ? pane(page).locator('.v2-platbar') : split(page)).getByRole('tablist', { name: '平台' });
 const json = (value: unknown) => ok('anthropic', JSON.stringify(value));
 
+/** 「AI 從正文提取」 (v1, in the preview) or 「AI 智能完善」 (v2, the mode bar, QC-161 M4). */
+const extractButton = (page: Page): Locator =>
+  V2
+    ? pane(page).getByRole('button', { name: 'AI 智能完善' })
+    : split(page).getByRole('button', { name: 'AI 從正文提取' });
+/** The first-use note before anything goes out, and its button. */
+const INTRO = V2
+  ? { name: '第一次用 AI 智能完善', agree: '同意並填入' }
+  : { name: '第一次用 AI 從正文提取', agree: '同意並提取' };
+
+/** Where the title comes from: v1's radios, v2's 標題來源 menu (QC-161 M4). */
+async function expectTitleSource(page: Page, source: '跟隨原稿' | '自訂'): Promise<void> {
+  if (V2)
+    await expect(card(page, '標題').getByRole('combobox', { name: '標題來源' })).toContainText(
+      source,
+    );
+  else
+    await expect(card(page, '標題').getByRole('radio', { name: source })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+}
+
+/**
+ * Steps of v1's 發布資料 flow that v2 does with its own design, and the v2 test
+ * that checks it (decision 2026-12-02, option A; docs/qc161/v2-spec-parity.md).
+ */
+const IN_ADAPT_V2 = {
+  extract:
+    'adapt-v2.spec.ts:140「E7：AI 智能完善只填空白與跟隨原稿的欄位；全部撤銷保留之後改過的欄位」',
+  undo: 'adapt-v2.spec.ts:172「E3：優化標題直接寫入…可撤銷」（單欄撤銷、重做）與 :140（全部撤銷）',
+  kept: 'adapt-v2.spec.ts:115「E3、E5：已手改、Agent 已改…」與 :140（手改的欄位 AI 不填）',
+  apply: 'adapt-v2.spec.ts:231「v2 同步到其他平台…」:249 只填空白、:262 各平台撤銷、:269 逐項替換',
+};
+/** In v2, a step another spec covers is recorded here instead of run. */
+function coveredInV2(where: string): boolean {
+  if (!V2) return false;
+  test.info().annotations.push({ type: 'covered in v2 by', description: where });
+  return true;
+}
+
 type Desktop = Parameters<Parameters<typeof test>[2]>[0]['desktop'];
 
 async function setUp(desktop: Desktop, options: { ai?: boolean; markdown?: string } = {}) {
@@ -97,6 +138,7 @@ async function setUp(desktop: Desktop, options: { ai?: boolean; markdown?: strin
     .getByRole('region', { name: '作品', exact: true })
     .getByRole('button', { name: /一人写作的周末流程/ })
     .click();
+  await expect(page.getByRole('tab', { name: /一人写作的周末流程/, selected: true })).toBeVisible();
   if (V2) await showStage(page, 'adapt');
   else {
     await expect(split(page)).toBeVisible();
@@ -127,14 +169,12 @@ test('發布資料：卡片、AI 從正文提取與撤銷、手改不覆蓋、�
     await expect(card(page, '摘要')).toBeVisible();
     await expect(tabs(page).getByRole('tab', { name: /公眾號/ })).toContainText('2/4');
     await expect(card(page, '封面').getByRole('group', { name: '2.35:1 裁切框' })).toBeVisible();
-    await expect(card(page, '標題').getByRole('radio', { name: '跟隨原稿' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
+    await expectTitleSource(page, '跟隨原稿');
     await shot(page, '01-cards');
   });
 
   await test.step('AI 從正文提取：先說明送出什麼；逐欄填入，每欄「AI 填入 · 撤銷」', async () => {
+    if (coveredInV2(IN_ADAPT_V2.extract)) return;
     upstream.script(
       'anthropic',
       { ...json({ title: '周末 6 小时，一个人写一篇公众号' }), delayMs: 400 },
@@ -175,6 +215,7 @@ test('發布資料：卡片、AI 從正文提取與撤銷、手改不覆蓋、�
   });
 
   await test.step('單欄撤銷變「已撤銷 · 重做」，重做回來；全部撤銷回到提取前', async () => {
+    if (coveredInV2(IN_ADAPT_V2.undo)) return;
     await card(page, '摘要').getByRole('button', { name: '撤銷' }).click();
     await expect(card(page, '摘要').getByText('已撤銷')).toBeVisible();
     await expect.poll(async () => (await c.variants.get(work.id, 'wechat_mp')).summary).toBeNull();
@@ -197,6 +238,7 @@ test('發布資料：卡片、AI 從正文提取與撤銷、手改不覆蓋、�
   });
 
   await test.step('手改過的標籤不覆蓋：提取跳過它，改給淡色建議', async () => {
+    if (coveredInV2(IN_ADAPT_V2.kept)) return;
     const input = card(page, '標籤').getByRole('textbox', { name: '輸入標籤' });
     await input.fill('写作');
     await input.press('Enter');
@@ -226,6 +268,7 @@ test('發布資料：卡片、AI 從正文提取與撤銷、手改不覆蓋、�
   });
 
   await test.step('套用標題到其他平台：放得下的預先勾選，視頻號超過 16 字不勾並標紅', async () => {
+    if (coveredInV2(IN_ADAPT_V2.apply)) return;
     await card(page, '標題').getByRole('button', { name: '套用到其他平台' }).click();
     const sheet = page.getByRole('dialog', { name: '套用標題到其他平台' });
     await expect(sheet.getByRole('checkbox', { name: '小紅書' })).toBeChecked();
@@ -269,16 +312,36 @@ test('發布資料：卡片、AI 從正文提取與撤銷、手改不覆蓋、�
       .not.toBe(JSON.stringify(before));
     await shot(page, '09-crop');
     // The same picture for the other platforms, re-cut to each one's ratio around this crop.
-    await cover.getByRole('button', { name: '套用到其他平台' }).click();
-    const sheet = page.getByRole('dialog', { name: '套用封面到其他平台' });
-    await expect(sheet.getByRole('checkbox')).toHaveCount(3);
-    await expect(sheet.locator('.pd-apply__frame')).toHaveCount(3);
-    await shot(page, '09b-apply-cover');
-    await sheet.getByRole('button', { name: '套用到 3 個平台' }).click();
-    await expect(sheet.getByRole('list', { name: '套用結果' })).toContainText('已調整後套用');
-    const douyin = (await c.variants.get(work.id, 'douyin')).cover;
-    expect(douyin).toMatchObject({ crop: expect.any(Object) });
-    await sheet.getByRole('button', { name: '關閉' }).click();
+    if (V2) {
+      // v2 (QC-161 M4): the cover reaches the platforms with no cover of their own, re-cut to
+      // their ratio around this crop.
+      // The cover has no field menu: 同步到其他平台 on the mode bar, 封面 ticked (it is not by
+      // default, decision 2026-12-01 M4 item 3), the text fields left out.
+      await pane(page).getByRole('button', { name: '同步到其他平台' }).click();
+      const sync = page.getByRole('dialog', { name: '同步到其他平台' });
+      await sync.getByRole('checkbox', { name: '封面' }).check();
+      for (const name of ['標題', '摘要'])
+        if (await sync.getByRole('checkbox', { name }).isChecked())
+          await sync.getByRole('checkbox', { name }).uncheck();
+      await expect(sync.getByRole('status')).toContainText('預計影響');
+      await shot(page, '09b-apply-cover');
+      await sync.getByRole('button', { name: /^同步 \d+ 個欄位$/ }).click();
+      await expect(sync).toHaveCount(0);
+      await expect
+        .poll(async () => (await c.variants.get(work.id, 'douyin')).cover)
+        .toMatchObject({ crop: expect.any(Object) });
+    } else {
+      await cover.getByRole('button', { name: '套用到其他平台' }).click();
+      const sheet = page.getByRole('dialog', { name: '套用封面到其他平台' });
+      await expect(sheet.getByRole('checkbox')).toHaveCount(3);
+      await expect(sheet.locator('.pd-apply__frame')).toHaveCount(3);
+      await shot(page, '09b-apply-cover');
+      await sheet.getByRole('button', { name: '套用到 3 個平台' }).click();
+      await expect(sheet.getByRole('list', { name: '套用結果' })).toContainText('已調整後套用');
+      const douyin = (await c.variants.get(work.id, 'douyin')).cover;
+      expect(douyin).toMatchObject({ crop: expect.any(Object) });
+      await sheet.getByRole('button', { name: '關閉' }).click();
+    }
     // Picking another body picture puts it in, centred.
     await cover.getByRole('tab', { name: '正文圖片' }).click();
     await cover.getByRole('button', { name: '第 1 張' }).click();
@@ -302,10 +365,10 @@ test('發布資料：部分失敗就地重試、AI 未設定、正文為空', as
       fail('anthropic', 400, 'bad'),
       json({ tags: ['写作'] }),
     );
-    await split(page).getByRole('button', { name: 'AI 從正文提取' }).click();
+    await extractButton(page).click();
     await page
-      .getByRole('dialog', { name: '第一次用 AI 從正文提取' })
-      .getByRole('button', { name: '同意並提取' })
+      .getByRole('dialog', { name: INTRO.name })
+      .getByRole('button', { name: INTRO.agree })
       .click();
     const warn = panel(page).getByRole('alert').filter({ hasText: '摘要沒有產生' });
     await expect(warn).toBeVisible();
@@ -329,24 +392,27 @@ test('發布資料：AI 未設定時按鈕停用並引導；正文為空時說�
   const { page } = await setUp(desktop, { ai: false, markdown: `# ${TITLE}\n` });
   await expect(panel(page).getByText('還沒設定 AI 服務')).toBeVisible();
   await expect(panel(page).getByText('正文是空的')).toBeVisible();
-  await expect(split(page).getByRole('button', { name: 'AI 從正文提取' })).toBeDisabled();
+  await expect(extractButton(page)).toBeDisabled();
   await expect(card(page, '封面')).toContainText('正文沒有圖片');
   await shot(page, '11-no-ai-empty');
   // Typing still works.
   await card(page, '標題').getByRole('textbox').fill('手寫的標題');
-  await expect(card(page, '標題').getByRole('radio', { name: '自訂' })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
+  await expectTitleSource(page, '自訂');
 
   // The other languages and dark.
-  for (const [lang, name, button] of [
-    ['en', 'Publish info', 'Fill from text with AI'],
-    ['zh-Hans', '发布资料', 'AI 从正文提取'],
+  for (const [lang, name, button, v2Button] of [
+    ['en', 'Publish info', 'Fill from text with AI', 'AI fill-in'],
+    ['zh-Hans', '发布资料', 'AI 从正文提取', 'AI 智能完善'],
   ] as const) {
     await page.evaluate(`window.creatorhub.setLanguage('${lang}')`);
-    await expect(split(page).getByRole('region', { name })).toBeVisible();
-    await expect(split(page).getByRole('button', { name: button })).toBeDisabled();
+    if (V2) {
+      // v2: 適配's fields are the stage itself; 智能完善 is on the mode bar (QC-161 M4).
+      await expect(panel(page)).toBeVisible();
+      await expect(pane(page).getByRole('button', { name: v2Button })).toBeDisabled();
+    } else {
+      await expect(split(page).getByRole('region', { name })).toBeVisible();
+      await expect(split(page).getByRole('button', { name: button })).toBeDisabled();
+    }
     await shot(page, `11-${lang}`);
   }
   await page.evaluate("window.creatorhub.setLanguage('zh-Hant')");
@@ -368,8 +434,12 @@ test('發布資料：貼圖的封面是第一張圖，視頻的封面是影片�
       .getByRole('region', { name: '作品', exact: true })
       .getByRole('button', { name: new RegExp(title) })
       .click();
-    await expect(split(page)).toBeVisible();
-    await split(page).getByRole('tab', { name: '發布資料' }).click();
+    await expect(page.getByRole('tab', { name: new RegExp(title), selected: true })).toBeVisible();
+    if (V2) await showStage(page, 'adapt');
+    else {
+      await expect(split(page)).toBeVisible();
+      await split(page).getByRole('tab', { name: '發布資料' }).click();
+    }
     await expect(panel(page)).toBeVisible();
   };
 

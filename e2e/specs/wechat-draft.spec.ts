@@ -116,6 +116,9 @@ async function openBody(page: Page, title: RegExp): Promise<void> {
     .getByRole('region', { name: '作品', exact: true })
     .getByRole('button', { name: title })
     .click();
+  // The work in front is this one (its tab selected) before the mode is switched: right
+  // after the click the visible pane can still be the previous work's.
+  await expect(page.getByRole('tab', { name: title, selected: true })).toBeVisible();
   await openPlatformScreen(page, /公眾號/, '正文');
   await expect(row(page)).toBeVisible();
 }

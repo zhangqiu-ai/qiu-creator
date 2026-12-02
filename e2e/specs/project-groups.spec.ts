@@ -757,6 +757,17 @@ test('分組「⋯」緊跟在段首資訊後面（QC-121）', async ({ desktop 
   /** The drop hint rides at the right end of the header, clear of the ⋯. */
   const dragOver = async (id: string, shotName: string) => {
     const from = body(page).locator('[data-group-section="ungrouped"]').getByText('雨天練習');
+    // After a resize the page settles first (v2 re-lays the sidebar and header): aim at
+    // where the header is, not where it was a moment ago.
+    let was = '';
+    await expect
+      .poll(async () => {
+        const now = JSON.stringify(await box(head(id)));
+        const still = now === was;
+        was = now;
+        return still;
+      })
+      .toBe(true);
     await pickUpAndHover(page, from, await center(head(id)));
     await expect(hint(id)).toContainText('放開以移到');
     expect(await gapBetween(more(id), hint(id))).toBeGreaterThanOrEqual(8);
