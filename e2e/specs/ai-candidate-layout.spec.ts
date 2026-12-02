@@ -4,6 +4,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { aiAction, editMode, expectWrittenListed } from '../fixtures/editor.js';
 import { startScreencast } from '../fixtures/screencast.js';
 
 /*
@@ -15,6 +16,12 @@ import { startScreencast } from '../fixtures/screencast.js';
  * QC_E2E_MOTION=on QC_E2E_VIDEO=<dir> records it; QC074_SHOTS=<dir> saves screenshots.
  */
 
+/**
+ * The in-place 「已寫入正文」 bar under the rewritten text. v2 also shows it in the AI
+ * inspector's card (QC-161 M3); this is the one beside the text, in both shells.
+ */
+const writtenBar = (page: Page): Locator =>
+  page.locator('.cand-bar').and(page.getByRole('status', { name: '已寫入正文' }));
 const motionOn = process.env['QC_E2E_MOTION'] === 'on';
 const LONG = '第一段寫紅葉與寺廟，清晨的光很好。'.repeat(1);
 const EXPANDED =
@@ -29,8 +36,6 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 const content = (page: Page): Locator => page.locator('.qc-md-editor__content');
-const toolbar = (page: Page): Locator => page.getByRole('toolbar', { name: 'AI 工具' });
-const panel = (page: Page): Locator => page.getByRole('complementary', { name: 'AI' });
 
 async function selectInVisual(page: Page, text: string): Promise<void> {
   const found = await page.evaluate<boolean>(`(() => {
@@ -98,10 +103,7 @@ async function noOverlap(page: Page): Promise<{ candidateBottom: number; imageTo
 
 /** 復原 the written rewrite (QC-123): the original text is back. */
 async function undoWrite(page: Page): Promise<void> {
-  await page
-    .getByRole('status', { name: '已寫入正文' })
-    .getByRole('button', { name: /復原/ })
-    .click();
+  await writtenBar(page).getByRole('button', { name: /復原/ }).click();
   await expect(page.locator('.inline-ai__diff')).toHaveCount(0);
 }
 
@@ -160,7 +162,7 @@ test('擴寫變長時把下方圖片推下去、縮寫變短時收回；原始�
   await test.step('擴寫：候選比原文長，下方的圖片往下讓，不重疊', async () => {
     upstream.script('anthropic', ok('anthropic', EXPANDED));
     await selectInVisual(page, '紅葉與寺廟');
-    await toolbar(page).getByRole('button', { name: '擴寫' }).click();
+    await (await aiAction(page, '擴寫')).click();
     await expect(page.locator('.inline-ai__diff')).toBeVisible();
     await expect
       .poll(async () => {
@@ -181,7 +183,7 @@ test('擴寫變長時把下方圖片推下去、縮寫變短時收回；原始�
   await test.step('縮寫：候選比原文短，圖片跟著收回，仍不重疊', async () => {
     upstream.script('anthropic', ok('anthropic', SHORTENED));
     await selectInVisual(page, '紅葉與寺廟');
-    await toolbar(page).getByRole('button', { name: '縮寫' }).click();
+    await (await aiAction(page, '縮寫')).click();
     await expect(page.locator('.inline-ai__diff')).toBeVisible();
     const m = await noOverlap(page);
     expect(m.imageTop - m.candidateBottom).toBeGreaterThanOrEqual(0);
@@ -191,7 +193,7 @@ test('擴寫變長時把下方圖片推下去、縮寫變短時收回；原始�
 
   await test.step('原始碼模式：候選在面板，文字不被蓋住', async () => {
     upstream.script('anthropic', ok('anthropic', EXPANDED));
-    await page.getByRole('button', { name: '原始碼', exact: true }).click();
+    await editMode(page, 'source');
     await page.evaluate(`(() => {
       const t = document.querySelector('.qc-md-editor__source');
       t.focus();
@@ -199,8 +201,8 @@ test('擴寫變長時把下方圖片推下去、縮寫變短時收回；原始�
       t.setSelectionRange(i, i + 5);
       window.dispatchEvent(new MouseEvent('mouseup'));
     })()`);
-    await toolbar(page).getByRole('button', { name: '擴寫' }).click();
-    await expect(panel(page).locator('.ai__hunk--written').first()).toBeVisible();
+    await (await aiAction(page, '擴寫')).click();
+    await expectWrittenListed(page);
     await expect(page.locator('.inline-ai__text')).toHaveCount(0);
     await shot(page, '3-source');
   });
@@ -221,7 +223,7 @@ test('動效錄影：配圖等待與淡入、擴寫讓位與縮寫收回（正�
     delayMs: 2500,
   });
   await selectInVisual(page, '第二段寫竹林');
-  await toolbar(page).getByRole('button', { name: '配圖' }).click();
+  await (await aiAction(page, '配圖')).click();
   await page.getByRole('dialog').getByRole('button', { name: '仍要生成' }).click();
   await expect(page.locator('.imgslot img')).toBeVisible();
   await page.waitForTimeout(900); // pacing for the recording
@@ -233,7 +235,7 @@ test('動效錄影：配圖等待與淡入、擴寫讓位與縮寫收回（正�
   await selectInVisual(page, '紅葉與寺廟');
   // Every frame while the candidate comes in: the image is never under it.
   const growing = minGapOverFrames(page, 2000);
-  await toolbar(page).getByRole('button', { name: '擴寫' }).click();
+  await (await aiAction(page, '擴寫')).click();
   await expect(page.locator('.inline-ai__diff')).toBeVisible();
   expect(await growing).toBeGreaterThanOrEqual(0);
   const m = await noOverlap(page);
@@ -244,7 +246,7 @@ test('動效錄影：配圖等待與淡入、擴寫讓位與縮寫收回（正�
   upstream.script('anthropic', { ...ok('anthropic', SHORTENED), delayMs: 600 });
   await selectInVisual(page, '紅葉與寺廟');
   const shrinking = minGapOverFrames(page, 1800);
-  await toolbar(page).getByRole('button', { name: '縮寫' }).click();
+  await (await aiAction(page, '縮寫')).click();
   await expect(page.locator('.inline-ai__diff')).toBeVisible();
   expect(await shrinking).toBeGreaterThanOrEqual(0);
   await page.waitForTimeout(600); // pacing for the recording
