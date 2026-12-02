@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M3: the v2 text and inspectors (PT-20261130-003 V-01, V-02, the
@@ -15,8 +15,6 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  * undoes it; 提取發布資料 goes to 適配 and presses its extract button; 歷史's
  * rows restore; 素材 is three across and the arrows follow.
  */
-
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 const BODY = [
   '今年春天，我在六平米的阳台上种了四棵番茄。',

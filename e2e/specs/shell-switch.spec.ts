@@ -2,18 +2,17 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
-import { PACKAGED, expectSwitchRefused } from '../fixtures/shell.js';
+import { PACKAGED } from '../fixtures/shell.js';
 
 /*
- * QC-161 M2-1: the v1／v2 shell switch and the v2 tokens (PT-20261130-003).
- * A development run starts in v1 with no data-shell attribute and the v1
- * tokens; 設定 › 關於 offers the switch (development only — the packaged app
- * has none, see apps/mac/test/shell.test.ts). Switching reloads into v2: the
- * old --qc-* names read the v2 tokens, icons draw at 1.75, and the design
- * sample shows the Token board's values. Switching back restores v1 exactly.
- * On the packaged app (CREATORHUB_E2E_APP) the v1 steps still run, then it
- * checks there is no switch and a request for v2 is refused (QC-126).
- * QC161_SHOTS=<dir> saves the sample for the side-by-side with the prototype.
+ * QC-161 M2-1, M7: the shell switch and the v2 tokens (PT-20261130-003). v2
+ * is the default since M7; this runs in the v1 lane (QC_SHELL=v1, nothing
+ * saved), so it starts in v1 with no data-shell attribute and the v1 tokens,
+ * and 設定 › 關於 「使用舊版介面」 is on. Turning it off saves v2 and reloads:
+ * the old --qc-* names read the v2 tokens, icons draw at 1.75, and in a
+ * development run the design sample shows the Token board's values (the
+ * packaged app has the switch, not the sample). Turning it on again restores
+ * v1 exactly. QC161_SHOTS=<dir> saves the sample for the side-by-side.
  */
 
 async function shot(target: Page | Locator, name: string): Promise<void> {
@@ -49,7 +48,7 @@ const rootVar = async (page: Page, name: string): Promise<string> =>
     ),
   );
 
-test('介面版本：開發版預設 v1，切到 v2 換新 token，切回 v1 原樣（QC-161 M2-1）', async ({
+test('介面版本：v1 lane 從 v1 開始，關掉「使用舊版介面」換成 v2 token，再打開回到 v1 原樣（QC-161 M2-1、M7）', async ({
   desktop,
 }) => {
   test.setTimeout(120_000);
@@ -65,38 +64,29 @@ test('介面版本：開發版預設 v1，切到 v2 換新 token，切回 v1 原
     await expect(page.locator('svg.icon').first()).toHaveCSS('stroke-width', '1.8px');
   });
 
-  if (PACKAGED) {
-    await test.step('打包版：設定 › 關於沒有介面版本開關，要求切到 v2 會被拒絕', async () => {
-      await about(page);
-      await expect(page.getByRole('radiogroup', { name: '介面版本（開發用）' })).toHaveCount(0);
-      await expect(page.getByRole('region', { name: '設計樣本 · v2 token' })).toHaveCount(0);
-      await expectSwitchRefused(page);
-    });
-    return;
-  }
+  const legacy = () => page.getByRole('switch', { name: '使用舊版介面' });
 
-  await test.step('設定 › 關於：開發版有介面版本開關，v1 不顯示設計樣本', async () => {
+  await test.step('設定 › 關於：「使用舊版介面」開著（v1），v1 不顯示設計樣本', async () => {
     await about(page);
-    const group = page.getByRole('radiogroup', { name: '介面版本（開發用）' });
-    await expect(group.getByRole('radio', { name: '目前介面（v1）' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
+    await expect(legacy()).toBeChecked();
     await expect(page.getByRole('region', { name: '設計樣本 · v2 token' })).toHaveCount(0);
   });
 
-  await test.step('切到 v2：重新載入，舊名稱讀 v2 token，圖示 1.75，設計樣本照 Token 畫板', async () => {
-    await page
-      .getByRole('radiogroup', { name: '介面版本（開發用）' })
-      .getByRole('radio', { name: '新介面（v2，開發中）' })
-      .click();
+  await test.step('關掉「使用舊版介面」：重新載入成 v2，舊名稱讀 v2 token，圖示 1.75，設計樣本照 Token 畫板', async () => {
+    await legacy().click();
     await expect(page.locator('html')).toHaveAttribute('data-shell', 'v2', { timeout: 15_000 });
     expect(await rootVar(page, '--ui-bg-app')).toBe('#f7f7f8');
     expect(await rootVar(page, '--ui-text-muted')).toBe('#686873');
     await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(247, 247, 248)');
     await expect(page.locator('svg.icon').first()).toHaveCSS('stroke-width', '1.75px');
     await about(page);
+    await expect(legacy()).not.toBeChecked();
     const sample = page.getByRole('region', { name: '設計樣本 · v2 token' });
+    // The design sample is for development runs; the packaged app has only the switch.
+    if (PACKAGED) {
+      await expect(sample).toHaveCount(0);
+      return;
+    }
     await expect(sample).toBeVisible();
     const colors = sample.getByRole('table', { name: '顏色' });
     // 17 on the Token board, and the three subtle status tints (QC-161 M6).
@@ -127,11 +117,9 @@ test('介面版本：開發版預設 v1，切到 v2 換新 token，切回 v1 原
     await shot(page, 'settings-about-light');
   });
 
-  await test.step('切回 v1：屬性拿掉，舊 token 與圖示原樣', async () => {
-    await page
-      .getByRole('radiogroup', { name: '介面版本（開發用）' })
-      .getByRole('radio', { name: '目前介面（v1）' })
-      .click();
+  await test.step('打開「使用舊版介面」：回到 v1，屬性拿掉，舊 token 與圖示原樣', async () => {
+    await about(page);
+    await legacy().click();
     await expect(page.locator('html')).not.toHaveAttribute('data-shell', { timeout: 15_000 });
     // The reloaded window is ready once its navigation is back.
     await expect(page.getByRole('navigation', { name: '主導航' })).toBeVisible();

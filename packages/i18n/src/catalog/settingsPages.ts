@@ -31,11 +31,9 @@ export const settingsPages = defineMessages({
     mountsEmpty: '還沒有外部資料夾。把現有的寫作資料夾加進作品庫，原檔留在原處，不會被移動。',
     built: '建置時間',
     fromSource: '從原始碼執行',
-    // QC-161 M2: the shell switch, in development runs only.
-    shellTitle: '介面版本（開發用）',
-    shellHint: '只在開發版出現，正式版固定目前介面。切換後所有視窗重新載入。',
-    shellV1: '目前介面（v1）',
-    shellV2: '新介面（v2，開發中）',
+    // QC-161 M7: 設定 › 關於, both shells, for the one release v1 stays.
+    legacyTitle: '使用舊版介面',
+    legacyHint: '只保留這一個版本，下一版會移除。切換後所有視窗重新載入，作品不受影響。',
     specimenTitle: '設計樣本 · v2 token',
     specimenColors: '顏色',
     specimenLight: '淺色',
@@ -73,10 +71,9 @@ export const settingsPages = defineMessages({
     mountsEmpty: '还没有外部文件夹。把现有的写作文件夹加进作品库，原文件留在原处，不会被移动。',
     built: '构建时间',
     fromSource: '从源代码运行',
-    shellTitle: '界面版本（开发用）',
-    shellHint: '只在开发版出现，正式版固定当前界面。切换后所有窗口重新加载。',
-    shellV1: '当前界面（v1）',
-    shellV2: '新界面（v2，开发中）',
+    // QC-161 M7: 設定 › 關於, both shells, for the one release v1 stays.
+    legacyTitle: '使用旧版界面',
+    legacyHint: '只保留这一个版本，下一版会移除。切换后所有窗口重新加载，作品不受影响。',
     specimenTitle: '设计样本 · v2 token',
     specimenColors: '颜色',
     specimenLight: '浅色',
@@ -116,11 +113,9 @@ export const settingsPages = defineMessages({
       'No external folders yet. Add an existing writing folder to the library; its files stay where they are and are never moved.',
     built: 'Built',
     fromSource: 'Running from source',
-    shellTitle: 'Interface version (development)',
-    shellHint:
-      'Only in development builds; the released app keeps the current interface. Switching reloads every window.',
-    shellV1: 'Current interface (v1)',
-    shellV2: 'New interface (v2, in progress)',
+    legacyTitle: 'Use the previous interface',
+    legacyHint:
+      'Kept for this release only; the next one removes it. Every window reloads when you switch; your works are not affected.',
     specimenTitle: 'Design sample · v2 tokens',
     specimenColors: 'Colours',
     specimenLight: 'Light',

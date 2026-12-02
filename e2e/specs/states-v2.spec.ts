@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { fail, ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
 import { checkLayout, settle } from '../fixtures/layout.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M6: V-10 in v2, against a fake Claude (CREATORHUB_HOME is temporary):
@@ -12,8 +12,6 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  * no banner over the text; AI 智能完善 that writes nothing says so, with
  * 重試.
  */
-
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 const BODY = '今年春天，我在六平米的阳台上种了四棵番茄。\n\n三月中旬播种，第七天出芽。\n';
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });

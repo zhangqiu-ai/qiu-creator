@@ -6,7 +6,7 @@ import { createClient } from '../../packages/api-client/src/index.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
 import { goTo, type Place } from '../fixtures/nav.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M6 batch 2: the pages outside the editor (作品庫, 素材庫, 匯入任務,
@@ -14,8 +14,6 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  * v2 also at 760 and dark, with long names. Not part of the suite: run with
  * e2e/baseline/playwright.config.ts. QC161_M6_PAGES picks the folder.
  */
-
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT =

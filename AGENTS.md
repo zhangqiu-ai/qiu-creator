@@ -74,7 +74,7 @@
   - 閘門自己會取 `qc-fullsuite.lock` 和 `qc-e2e.lock`，負載 ≥ 15 時會等；不要另外手動持鎖重跑同樣的東西。只想重跑 e2e 用 `pnpm test:e2e`（可加 `--mode normal|motion`、`-- <spec>`）。
   - 只跑受影響的套件或部分 spec 時，要寫清範圍，不能當成閘門結果。
 - `pnpm lint` 是根目錄 `eslint .`，涵蓋 `e2e/`。`pnpm -r lint` 不含 `e2e/`，不能代替（QC-066）。不准放寬斷言、加長逾時或加重試來讓測試變綠。開始時負載 ≥ 15 的結果不算數，記下負載，等負載降低後重跑。
-- 發版：「項目發版」會話對打包好的 App 跑 `pnpm gate --app <路徑>/qiu-creator.app`，e2e 改跑打包版（打包版永遠是 shell v1，v2 測試以 `PACKAGED` 條件略過）。新的 v2 spec 一律用 `switchToV2()` 切換，或在檔案開頭 `test.skip(PACKAGED, V2_NOT_PACKAGED)`。
+- 發版：「項目發版」會話對打包好的 App 跑 `pnpm gate --app <路徑>/qiu-creator.app`，e2e 改跑打包版，三條 lane 都跑（QC-161 M7 起打包版預設 v2，lane 用 `QC_SHELL` 指定從哪個 shell 開始）。v1 spec 要用 v2 時呼叫 `switchToV2()`。
 - 新功能和修正要補持久的自動測試。介面變更依 [DESIGN.md](DESIGN.md#驗收) 做相稱的驗收。未驗證的項目明確標 `NOT_VERIFIED`。
 - 每個里程碑要交付：可啟動的程式、自動測試、操作說明、截圖或錄屏、驗收記錄（放在 `docs/evidence/`）。
 - 收尾：關掉自己開的伺服器、Metro、Electron、Simulator、預覽，釋放埠，刪掉臨時目錄和用完的 worktree。

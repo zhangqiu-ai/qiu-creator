@@ -1,7 +1,7 @@
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-173: ⌥⌘1–3 pressed right after a work card is clicked, while the work is
@@ -11,8 +11,6 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  * the key is always pressed before the editor mounts; nothing here waits for
  * main.editor first.
  */
-
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => void;
 

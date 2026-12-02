@@ -7,7 +7,7 @@ import type { Platform } from '../../packages/contracts/src/index.js';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M5: 發布 in v2 (PT-20261130-003 V-06; M0 feature map E9 to E13),
@@ -17,8 +17,6 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  * that delivery and AI 縮短 beside it fixes it; a platform without a
  * delivery says it is preview only; the status bar gives the counts.
  */
-
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 const json = (value: unknown) => ok('anthropic', JSON.stringify(value));
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });

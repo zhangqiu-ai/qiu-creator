@@ -2,16 +2,15 @@ import { useSyncExternalStore } from 'react';
 import type { ShellChoice, ShellVersion } from '../shared/bridge.js';
 
 /**
- * The app shell of this window (QC-161 M2). `v1` is the released interface,
- * unchanged; `v2` is the UI/UX overhaul (PT-20261130-003), on only in
- * development runs (`QC_SHELL=v2`, or the switch in 設定 › 關於). The
- * packaged app always answers `v1` with no switch (see main/shell.ts). The
- * choice is read once before the first render and marks <html> with
- * `data-shell="v2"`, which is all the v2 styles key on; v1 never gets the
- * attribute, so nothing about it changes.
+ * The app shell of this window. `v2` (PT-20261130-003) is the default since
+ * QC-161 M7; `v1`, the interface before it, is the fallback 設定 › 關於
+ * 「使用舊版介面」 keeps for one release (see main/shell.ts). The choice is
+ * read once before the first render and marks <html> with `data-shell="v2"`,
+ * which is all the v2 styles key on; v1 never gets the attribute.
  */
 
-const V1: ShellChoice = { shell: 'v1', switchable: false };
+/** Before the choice is read, and when the bridge fails: v1, the interface that needs nothing. */
+const V1: ShellChoice = { shell: 'v1', development: false };
 let choice: ShellChoice = V1;
 
 export function applyShell(root: { dataset: DOMStringMap }, next: ShellChoice): void {
@@ -47,9 +46,9 @@ export function useShell(): ShellChoice {
   );
 }
 
-/** Development runs only: save the other shell; every window reloads into it. */
+/** Save the other shell; every window reloads into it. */
 export function switchShell(next: ShellVersion): Promise<void> {
   const bridge = window.creatorhub;
-  if (bridge === undefined || !choice.switchable) return Promise.resolve();
+  if (bridge === undefined) return Promise.resolve();
   return bridge.setShell(next);
 }

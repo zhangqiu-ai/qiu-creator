@@ -2,7 +2,6 @@ import { createClient } from '../../packages/api-client/src/index.js';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { translate, type MessageKey } from '../../packages/i18n/src/index.js';
 import { test, type Desktop } from '../fixtures/desktop.js';
-import { PACKAGED, V2_NOT_PACKAGED } from '../fixtures/shell.js';
 import { settle } from '../fixtures/layout.js';
 import {
   HEIGHT,
@@ -29,17 +28,14 @@ import { seedStress, setLanguage } from '../fixtures/layout-stress.js';
  *
  * Shell v2 has no exception list: every violation fails. Each test starts
  * v2 itself from cold (the saved switch, as 設定 › 關於 does), so the matrix
- * runs in the default e2e run beside shell v1's specs (QC-126); QC_SHELL=v1
- * and the packaged app (always v1) skip it. v2's sidebar has no 匯入任務 or Prompt: they are reached from
+ * runs in the v1 lanes beside shell v1's specs (QC-126), the packaged app
+ * included (QC-161 M7). v2's sidebar has no 匯入任務 or Prompt: they are reached from
  * 素材庫 and AI 工作台, 回收站 from 作品 and 設定 from the sidebar's foot (QC-180).
  *
  * The pages come in three groups and the editors one by one, a test each,
  * so the matrix spreads over the workers (QC-126); a group walks its pages
  * in the order they had in one test.
  */
-
-test.skip(process.env['QC_SHELL'] === 'v1', 'shell v2 layout matrix; QC_SHELL=v1 forces shell v1');
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 /** One test per group of pages (walked in this order) and per editor. */
 const PAGE_GROUPS: Record<string, readonly string[]> = {

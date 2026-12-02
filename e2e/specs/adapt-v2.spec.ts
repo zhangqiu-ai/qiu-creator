@@ -4,7 +4,7 @@ import type { Platform } from '../../packages/contracts/src/index.js';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
 import { toLineEnd } from '../fixtures/editor.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M4: 適配 in v2 (PT-20261130-003 V-03, V-04, V-05; M0 feature map E1,
@@ -22,8 +22,6 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  *   keeps or replaces the others one by one, and each platform is undone on
  *   its own.
  */
-
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 const BODY = [
   '今年春天，我在六平米的阳台上种了四棵番茄。最开始只是想试试，没想到一个夏天收了二十斤。',

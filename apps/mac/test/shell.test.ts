@@ -2,39 +2,33 @@ import { describe, expect, it } from 'vitest';
 import { canSaveShell, isShellVersion, resolveShell } from '../src/main/shell.js';
 
 /**
- * QC-161 M2: the v1／v2 shell switch. The packaged app is always v1 and has
- * no switch at all — not through QC_SHELL, not through a saved preference,
- * and the main process refuses to save one — until the 開發總監 makes v2 the
- * default. Development runs read QC_SHELL, then the saved switch, then v1.
+ * QC-161 M7: v2 is the default, packaged or not; the saved choice
+ * (設定 › 關於 「使用舊版介面」) wins, then QC_SHELL, then v2.
  */
-describe('shell switch (QC-161 M2)', () => {
-  it('is always v1, with no switch, in the packaged app', () => {
-    for (const env of [{}, { QC_SHELL: 'v2' }, { QC_SHELL: 'v1' }])
-      for (const saved of [null, 'v1', 'v2'] as const)
-        expect(resolveShell(true, env, saved)).toEqual({ shell: 'v1', switchable: false });
+describe('shell choice (QC-161 M7)', () => {
+  it('starts in v2, packaged or not', () => {
+    expect(resolveShell(true, {}, null)).toEqual({ shell: 'v2', development: false });
+    expect(resolveShell(false, {}, null)).toEqual({ shell: 'v2', development: true });
   });
 
-  it('refuses to save a shell in the packaged app', () => {
-    expect(canSaveShell(true, 'v2')).toBe(false);
-    expect(canSaveShell(true, 'v1')).toBe(false);
-    expect(canSaveShell(false, 'v2')).toBe(true);
-    expect(canSaveShell(false, 'v3')).toBe(false);
-    expect(canSaveShell(false, null)).toBe(false);
+  it('keeps the saved choice over QC_SHELL, in the packaged app too', () => {
+    expect(resolveShell(true, {}, 'v1').shell).toBe('v1');
+    expect(resolveShell(true, { QC_SHELL: 'v2' }, 'v1').shell).toBe('v1');
+    expect(resolveShell(false, { QC_SHELL: 'v1' }, 'v2').shell).toBe('v2');
   });
 
-  it('starts development runs in v1, then follows QC_SHELL over the saved switch', () => {
-    expect(resolveShell(false, {}, null)).toEqual({ shell: 'v1', switchable: true });
-    expect(resolveShell(false, {}, 'v2')).toEqual({ shell: 'v2', switchable: true });
-    expect(resolveShell(false, { QC_SHELL: 'v2' }, null)).toEqual({
-      shell: 'v2',
-      switchable: true,
-    });
-    expect(resolveShell(false, { QC_SHELL: ' v1 ' }, 'v2')).toEqual({
-      shell: 'v1',
-      switchable: true,
-    });
+  it('starts where QC_SHELL says when nothing is saved (the e2e lanes)', () => {
+    expect(resolveShell(true, { QC_SHELL: 'v1' }, null).shell).toBe('v1');
+    expect(resolveShell(false, { QC_SHELL: ' v1 ' }, null).shell).toBe('v1');
     // Anything else in QC_SHELL is ignored.
-    expect(resolveShell(false, { QC_SHELL: 'new' }, null).shell).toBe('v1');
+    expect(resolveShell(false, { QC_SHELL: 'new' }, null).shell).toBe('v2');
+  });
+
+  it('saves only v1 and v2', () => {
+    expect(canSaveShell('v1')).toBe(true);
+    expect(canSaveShell('v2')).toBe(true);
+    expect(canSaveShell('v3')).toBe(false);
+    expect(canSaveShell(null)).toBe(false);
   });
 
   it('only knows v1 and v2', () => {

@@ -5,7 +5,7 @@ import {
   v2VarName,
   type V2ColorToken,
 } from '@qiu-creator/design-tokens';
-import { Radio, RadioGroup } from '@ui-sdk/react/radio';
+import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import { useState } from 'react';
 import { Icon, type IconName } from './Icon.js';
 import { t } from './i18n.js';
@@ -14,44 +14,41 @@ import { UiButton } from './ui/Button.js';
 import { ComponentGalleryDialog } from './ui/Gallery.js';
 
 /**
- * 設定 › 關於, development runs only (QC-161 M2): which shell the windows
- * use, and in v2 the design sample of the v2 tokens and icons, laid out like
- * the prototype's Token board for side-by-side comparison. The packaged app
- * reports `switchable: false`, so none of this renders there.
+ * 設定 › 關於 (QC-161 M7): 「使用舊版介面」, in both shells, for the one release
+ * v1 stays as the fallback; turning it on or off saves the choice and reloads
+ * every window. Development runs in v2 also get the component gallery and the
+ * design sample of the v2 tokens and icons (the prototype's Token board).
  */
 export function ShellDevSection() {
   const choice = useShell();
   const [saving, setSaving] = useState(false);
   const [gallery, setGallery] = useState(false);
-  if (!choice.switchable) return null;
   return (
     <>
       {/* Narrow and in English the switch goes below its title rather than squeeze it. */}
       <div className="set-row" style={{ flexWrap: 'wrap' }}>
-        <div className="set-row__k" style={{ flexBasis: 220 }}>
+        <label className="set-row__k" htmlFor="legacy-shell" style={{ flexBasis: 220 }}>
           {/* Title and hint show whole: they wrap instead of the row's one line. */}
-          <b style={{ whiteSpace: 'normal' }}>{t('settingsPages.shellTitle')}</b>
-          <span style={{ whiteSpace: 'normal' }}>{t('settingsPages.shellHint')}</span>
-        </div>
-        {/* Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124). */}
-        <RadioGroup
-          className="seg"
-          aria-label={t('settingsPages.shellTitle')}
-          value={choice.shell}
+          <b style={{ whiteSpace: 'normal' }}>{t('settingsPages.legacyTitle')}</b>
+          <span style={{ whiteSpace: 'normal' }}>{t('settingsPages.legacyHint')}</span>
+        </label>
+        {/* Space, focus and role=switch are UI SDK's Switch (QC-124). */}
+        <Switch
+          id="legacy-shell"
+          className="legacy-switch"
+          checked={choice.shell === 'v1'}
           disabled={saving}
-          onValueChange={(next) => {
-            if (next === null || next === choice.shell) return;
+          onCheckedChange={(on) => {
             setSaving(true);
-            void switchShell(next).finally(() => {
+            void switchShell(on ? 'v1' : 'v2').finally(() => {
               setSaving(false);
             });
           }}
         >
-          <Radio value="v1">{t('settingsPages.shellV1')}</Radio>
-          <Radio value="v2">{t('settingsPages.shellV2')}</Radio>
-        </RadioGroup>
+          <SwitchThumb className="legacy-switch__thumb" />
+        </Switch>
       </div>
-      {choice.shell === 'v2' && (
+      {choice.development && choice.shell === 'v2' && (
         <>
           <div className="set-row">
             <div className="set-row__k">
