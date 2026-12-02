@@ -160,6 +160,40 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
     await expect(page.locator('.sb--ghost')).toHaveCount(0);
   });
 
+  await test.step('C1、C2 先後：收合時文字先淡出再移動；展開時先到位、文字再淡入', async () => {
+    const main = '.v2-frame__main';
+    const ghostLabels = '.sb--ghost > *';
+    const labels = 'nav.v2-sb:not(.sb--ghost) > *';
+    const start = (t: string | undefined) =>
+      /matrix\(1, 0, 0, 1, (-?[\d.]+), 0\)/.exec(t ?? '')?.[1];
+
+    await sample(page, [main, ghostLabels], 500);
+    await page.keyboard.press('Control+Meta+s');
+    let f = await frames(page);
+    // The labels (on the leaving copy) are part way out while the content has not moved yet.
+    const first = f.find((x) => x[ghostLabels] !== null);
+    const held = f.filter(
+      (x) =>
+        x[ghostLabels] !== null && start(x[main]?.transform) === start(first?.[main]?.transform),
+    );
+    expect(held.some((x) => (x[ghostLabels]?.opacity ?? 1) < 0.9)).toBe(true);
+    await expect(page.locator('.sb--ghost')).toHaveCount(0);
+
+    await sample(page, [labels, 'nav.v2-sb:not(.sb--ghost)'], 600);
+    await page.keyboard.press('Control+Meta+s');
+    f = await frames(page);
+    const sliding = f.filter((x) => moving(x['nav.v2-sb:not(.sb--ghost)']?.transform));
+    expect(sliding.length).toBeGreaterThan(3);
+    // While the sidebar slides in, its labels are still hidden; they fade in after.
+    expect(sliding.every((x) => (x[labels]?.opacity ?? 0) === 0)).toBe(true);
+    const arrived = f.filter((x) => !moving(x['nav.v2-sb:not(.sb--ghost)']?.transform));
+    expect(
+      arrived.some((x) => (x[labels]?.opacity ?? 0) > 0 && (x[labels]?.opacity ?? 0) < 1),
+    ).toBe(true);
+    await expect(nav(page)).not.toHaveClass(/sb--rail/);
+    await expect(page.locator('.sb--ghost')).toHaveCount(0);
+  });
+
   await test.step('B1、B2 檢查器：正文欄寬度第一幀就到位、只平移；面板從右邊淡入；關閉留下淡出的副本', async () => {
     const work = '.tab-pane:not([hidden]) > main';
     const panel = '.tab-pane:not([hidden]) > .side > .side__panel';

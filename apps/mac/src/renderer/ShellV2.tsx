@@ -311,6 +311,7 @@ export function FrameV2({
         sideNav(ref.current),
         snap,
         ref.current?.querySelector<HTMLElement>('.v2-frame__main'),
+        true,
       );
   }, [rail, ref]);
   const total = measured ?? window.innerWidth;
