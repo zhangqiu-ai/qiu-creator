@@ -1,4 +1,3 @@
-import { workFrame } from './work-v2.js';
 import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
 import type { HealthResponse, WorkDetail, WorkType } from '@qiu-creator/contracts';
 import {
@@ -58,6 +57,7 @@ import {
   type SettingsSection,
 } from './navigation.js';
 import { NavHistory } from './nav-history.js';
+import { workFrame } from './work-v2.js';
 import { placeIcon, placeKey, placeLabel, placeTag, type Place } from './app-places.js';
 import { restorePageScroll, trackPageScroll } from './history-scroll.js';
 import { ChromeRegion, useFullscreenFlag, WindowChrome, type HistoryRow } from './WindowChrome.js';
