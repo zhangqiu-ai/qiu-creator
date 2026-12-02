@@ -196,6 +196,9 @@ const CHECK = String.raw`(() => {
       if (!framed(el)) for (let a = el.parentElement, i = 0; a && i < 2; a = a.parentElement, i++) if (framed(a) && a.getBoundingClientRect().height < 120) { frame = a; break; }
       const h = frame.getBoundingClientRect().height;
       if (h < 31.5) add('input-short', el, '高 ' + Math.round(h) + 'px（最低 32）');
+    } else if (el.hasAttribute('data-autogrow') && !(parseFloat(s.maxHeight) > 0)) {
+      // A growing field must stop somewhere: without a max-height the scroll rule would never apply.
+      add('textarea-rows', el, 'data-autogrow 沒有 max-height');
     } else if (el.hasAttribute('data-autogrow')) {
       // A one-line field that grows with its text (the v2 title, decision 2026-12-01): a one-line input's rule.
       if (r.height < 31.5) add('input-short', el, '高 ' + Math.round(r.height) + 'px（最低 32）');

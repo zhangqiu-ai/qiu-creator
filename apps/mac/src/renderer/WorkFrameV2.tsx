@@ -264,6 +264,12 @@ export function ModeBar({
           );
         })}
       </Toolbar>
+      {/* 發布's deliveries (V-06): 傳到草稿箱 and its 更多, drawn here by the preview. */}
+      <div
+        className="v2-modebar__deliver"
+        id={`v2-publish-acts-${workId}`}
+        hidden={mode !== 'publish'}
+      />
       {next !== null && (
         <UiButton
           variant="primary"

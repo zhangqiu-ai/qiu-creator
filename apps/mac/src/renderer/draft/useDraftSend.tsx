@@ -1,3 +1,4 @@
+import { isV2 } from '../shell.js';
 import { PUBLISH_ERROR_SEGMENT, type CreatePublicationRequest } from '@qiu-creator/contracts';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { errorText, t } from '../i18n.js';
@@ -107,7 +108,10 @@ export function useDraftSend(
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey || !e.shiftKey || e.altKey || e.ctrlKey || e.isComposing || e.code !== 'KeyD')
         return;
-      const panel = document.getElementById('preview-panel');
+      // v2 發布 (QC-161 M5): 傳到草稿箱 is in the mode bar, so anywhere in the work's pane.
+      const panel = isV2()
+        ? document.querySelector('.tab-pane:not([hidden])')
+        : document.getElementById('preview-panel');
       if (panel === null || !panel.contains(document.activeElement)) return;
       e.preventDefault();
       open();

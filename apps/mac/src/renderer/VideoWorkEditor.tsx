@@ -137,8 +137,15 @@ export function VideoWorkEditor(props: VideoWorkEditorProps) {
   return <VideoEditor {...props} session={session} />;
 }
 
-/** 標題建議 moved to the 預覽 split (QC-076): only 簡介 and 封面 are adopted here. */
-type Adopt = { kind: 'description'; text: string } | { kind: 'cover'; time: number };
+/**
+ * v1: 標題建議 are in the 預覽 split (QC-076), only 簡介 and 封面 are adopted here.
+ * v2 (QC-161 M5, decision 2026-12-01): 適配 has no title candidates, so a title is
+ * adopted here, written at once like 簡介.
+ */
+type Adopt =
+  | { kind: 'description'; text: string }
+  | { kind: 'title'; text: string }
+  | { kind: 'cover'; time: number };
 
 function VideoEditor({
   client,
@@ -454,11 +461,13 @@ function VideoEditor({
     if (resultJob === null) return;
     setBusy('adopt');
     try {
-      let change: { description?: string; cover?: { asset_id: string } };
+      let change: { title?: string; description?: string; cover?: { asset_id: string } };
       if (a.kind === 'cover') {
         const asset2 = await grabCover(a.time);
         if (asset2 === null) return;
         change = { cover: { asset_id: asset2.id } };
+      } else if (a.kind === 'title') {
+        change = { title: a.text };
       } else {
         change = { description: a.text };
       }
@@ -466,7 +475,13 @@ function VideoEditor({
       if (res.result === 'accepted' && res.previousRevision !== null) {
         setAdopt(null);
         setUndo({
-          label: t(a.kind === 'description' ? 'videoWork.descriptionWritten' : 'videoWork.adopted'),
+          label: t(
+            a.kind === 'description'
+              ? 'videoWork.descriptionWritten'
+              : a.kind === 'title'
+                ? 'workV2.titleWritten'
+                : 'videoWork.adopted',
+          ),
           revision: res.previousRevision,
         });
       } else {
@@ -1043,12 +1058,13 @@ function VideoEditor({
                 asset={asset}
                 block={block}
                 hasVideo={videoId !== null}
-                readOnly={readOnly}
+                // An adoption is written through the service: 適配's reference view does not stop it.
+                readOnly={lockedReadOnly}
                 onSeek={seek}
                 onAdopt={(a) => {
-                  // QC-123: a description is written at once (復原 in the toast);
-                  // a cover still shows the frame it would use first.
-                  if (a.kind === 'description') void doAdopt(a);
+                  // QC-123: a description (v2: or a title) is written at once (復原 in the
+                  // toast); a cover still shows the frame it would use first.
+                  if (a.kind === 'description' || a.kind === 'title') void doAdopt(a);
                   else setAdopt(a);
                 }}
                 onOpenSettings={onOpenSettings}
@@ -1376,6 +1392,9 @@ function Results({
   const descs = [
     ...new Set(result.description_suggestions.map((x) => x.trim()).filter((x) => x !== '')),
   ];
+  const titles = isV2()
+    ? [...new Set(result.title_suggestions.map((x) => x.trim()).filter((x) => x !== ''))]
+    : [];
   return (
     <div className="vw__results">
       <section className="vw__res">
@@ -1407,6 +1426,21 @@ function Results({
             ))}
         </ul>
       </section>
+      {titles.length > 0 && (
+        <section className="vw__res">
+          <h3 className="vw__res-h">{t('workV2.titleSuggestions')}</h3>
+          {titles.map((x) => (
+            <Suggestion
+              key={x}
+              text={x}
+              disabled={readOnly}
+              onAdopt={() => {
+                onAdopt({ kind: 'title', text: x });
+              }}
+            />
+          ))}
+        </section>
+      )}
       <section className="vw__res">
         <h3 className="vw__res-h">{t('videoWork.descriptionSuggestions')}</h3>
         {descs.map((x) => (

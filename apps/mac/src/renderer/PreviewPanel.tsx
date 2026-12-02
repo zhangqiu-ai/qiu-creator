@@ -341,13 +341,18 @@ export function PreviewPanel({
     tabs: HTMLElement | null;
     acts: HTMLElement | null;
     check: HTMLElement | null;
-  }>({ tabs: null, acts: null, check: null });
+    deliver: HTMLElement | null;
+  }>({ tabs: null, acts: null, check: null, deliver: null });
+  // 發布's 排版 (in 正文's bar) and the deliveries' state (above 發布檢查): elements this draws.
+  const [themeSlot, setThemeSlot] = useState<HTMLElement | null>(null);
+  const [deliverStatus, setDeliverStatus] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!v2) return;
     setSlots({
       tabs: document.getElementById(`v2-platbar-${work.id}`),
       acts: document.getElementById(`v2-adapt-acts-${work.id}`),
       check: document.getElementById(`v2-checklist-${work.id}`),
+      deliver: document.getElementById(`v2-publish-acts-${work.id}`),
     });
   }, [v2, work.id, mode]);
   const adapt = v2 && mode === 'adapt';
@@ -1010,7 +1015,10 @@ export function PreviewPanel({
             follow={prefs.follow}
             {...(layoutOn
               ? {
-                  bodyBar: (
+                  bodyBar: publishing ? (
+                    // v2: only 排版 is here; the layout's other parts are elsewhere (below).
+                    <div ref={setThemeSlot} className="wx-theme-slot" />
+                  ) : (
                     <WechatLayout
                       article={article}
                       draft={draftOptions}
@@ -1043,30 +1051,55 @@ export function PreviewPanel({
           />,
           slots.acts,
         )}
+      {/* v2 發布 (V-06): the 公眾號 layout stays mounted across 刷到時 and 正文, so its
+          deliveries and their state live as long as 發布 does. */}
+      {publishing && layoutOn && (
+        <WechatLayout
+          article={article}
+          draft={draftOptions}
+          title={source.title}
+          external={work.storage_mode === 'external'}
+          serviceUp={eventStatus !== 'reconnecting'}
+          slots={{ theme: themeSlot, actions: slots.deliver, status: deliverStatus }}
+          onBackToAdapt={() => {
+            frame.setMode(work.id, 'adapt');
+          }}
+        />
+      )}
+      {publishing &&
+        !layoutOn &&
+        slots.deliver !== null &&
+        createPortal(
+          <span className="v2-deliver__none">{t('workV2.deliverPreviewOnly')}</span>,
+          slots.deliver,
+        )}
       {publishing &&
         slots.check !== null &&
         checklist !== null &&
         ai !== null &&
         createPortal(
-          <PublishCheck
-            platform={platform}
-            check={checklist}
-            extract={ai.extract}
-            offline={offline}
-            onGoFix={(item) => {
-              const f = item.field;
-              if (f === 'title' || f === 'summary' || f === 'cover' || f === 'tags') {
-                frame.setMode(work.id, 'adapt');
-                setFocus((old) => ({ field: f, n: (old?.n ?? 0) + 1 }));
-              } else frame.setMode(work.id, 'create');
-            }}
-            onShorten={(limit) => {
-              void ai.extract.start(platform, aiModel, ['summary'], {
-                instruction: 'shorten',
-                targetChars: limit,
-              });
-            }}
-          />,
+          <>
+            <div ref={setDeliverStatus} className="v2-deliver__status" />
+            <PublishCheck
+              platform={platform}
+              check={checklist}
+              extract={ai.extract}
+              offline={offline}
+              onGoFix={(item) => {
+                const f = item.field;
+                if (f === 'title' || f === 'summary' || f === 'cover' || f === 'tags') {
+                  frame.setMode(work.id, 'adapt');
+                  setFocus((old) => ({ field: f, n: (old?.n ?? 0) + 1 }));
+                } else frame.setMode(work.id, 'create');
+              }}
+              onShorten={(limit) => {
+                void ai.extract.start(platform, aiModel, ['summary'], {
+                  instruction: 'shorten',
+                  targetChars: limit,
+                });
+              }}
+            />
+          </>,
           slots.check,
         )}
       {sync !== null && sessions !== null && (

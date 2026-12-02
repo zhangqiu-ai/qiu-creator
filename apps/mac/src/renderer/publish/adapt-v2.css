@@ -520,3 +520,60 @@
 :root[data-shell='v2'] .pcheck__deliver p {
   margin: 0;
 }
+
+/* 發布's deliveries in the mode bar (V-06): v1's 傳到草稿箱 button, drawn as the bar's primary. */
+:root[data-shell='v2'] .v2-modebar__deliver:not([hidden]) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+:root[data-shell='v2'] .v2-modebar__deliver .wx-draft {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--ui-radius-sm);
+  font-size: 13px;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .v2-modebar__deliver .wx-draft.btn--primary {
+  border-color: var(--ui-action-primary);
+  background: var(--ui-action-primary);
+  color: var(--ui-on-action-primary);
+}
+:root[data-shell='v2'] .v2-deliver__done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-status-success);
+  font-size: 12px;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .v2-deliver__none {
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .pop__kbd {
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 12px;
+}
+/* 排版 in 正文's bar, and the deliveries' state above 發布檢查. */
+:root[data-shell='v2'] .wx-row--v2 {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+:root[data-shell='v2'] .v2-deliver__status:empty {
+  display: none;
+}
+:root[data-shell='v2'] .v2-deliver__status {
+  padding: 12px 20px 0;
+}
+:root[data-shell='v2'] .wx-layout--v2 {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

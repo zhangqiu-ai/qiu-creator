@@ -11,12 +11,17 @@ import {
   MenuContent,
   MenuGroup,
   MenuGroupLabel,
+  MenuItem,
   MenuRadioGroup,
   MenuRadioItem,
+  MenuSeparator,
   MenuTrigger,
 } from '@ui-sdk/react/menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Dialog } from '../Dialog.js';
+import { isV2 } from '../shell.js';
 import { formatNumber, t } from '../i18n.js';
 import { Icon } from '../Icon.js';
 import type { WechatArticle } from './wechat-article.js';
@@ -150,9 +155,28 @@ export interface WechatLayoutProps {
   serviceUp: boolean;
   /** 傳到草稿箱 (QC-137): the work and its 公眾號 version; absent hides it. */
   draft?: DraftOptions;
+  /**
+   * v2 發布 (QC-161 M5, V-06): where its parts go instead of one row: 排版 in
+   * 正文's bar, the deliveries in the mode bar, their state above 發布檢查.
+   */
+  slots?: {
+    theme: HTMLElement | null;
+    actions: HTMLElement | null;
+    status: HTMLElement | null;
+  };
+  /** v2: 「返回適配」 in the deliveries' 更多. */
+  onBackToAdapt?: () => void;
 }
 
-export function WechatLayout({ article, title, external, serviceUp, draft }: WechatLayoutProps) {
+export function WechatLayout({
+  article,
+  title,
+  external,
+  serviceUp,
+  draft,
+  slots,
+  onBackToAdapt,
+}: WechatLayoutProps) {
   const rendered = article.preview;
   const [copy, setCopy] = useState<CopyState>({ phase: 'idle' });
   const [rows, setRows] = useState<UploadRow[] | null>(null);
@@ -208,7 +232,11 @@ export function WechatLayout({ article, title, external, serviceUp, draft }: Wec
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey || !e.shiftKey || e.altKey || e.ctrlKey || e.isComposing) return;
       if (e.code !== 'KeyC') return;
-      const panel = rowRef.current?.closest('#preview-panel');
+      // v2: the deliveries are in the mode bar, so anywhere in the work's pane.
+      const panel =
+        slots !== undefined
+          ? rowRef.current?.closest('.tab-pane')
+          : rowRef.current?.closest('#preview-panel');
       if (panel == null || !panel.contains(document.activeElement)) return;
       e.preventDefault();
       start();
@@ -356,17 +384,276 @@ export function WechatLayout({ article, title, external, serviceUp, draft }: Wec
     );
   }
 
+  const uploads = rows !== null && (
+    <section
+      className="wx-uploads"
+      aria-label={t('wechatLayout.uploadsTitle', { count: rows.length })}
+    >
+      <div className="wx-uploads__head">
+        <b>{t('wechatLayout.uploadsTitle', { count: rows.length })}</b>
+        <button
+          type="button"
+          className="btn btn--small btn--ghost"
+          onClick={() => void exportAll(rows.map((r) => r.upload))}
+        >
+          <Icon name="folder" size={13} />
+          {t('wechatLayout.exportAll')}
+        </button>
+        <button
+          type="button"
+          className="btn btn--small btn--ghost btn--icon"
+          aria-label={t('wechatLayout.closeUploads')}
+          onClick={() => {
+            setRows(null);
+            setNote(null);
+          }}
+        >
+          <Icon name="close" size={13} />
+        </button>
+      </div>
+      <ul className="wx-uploads__list">
+        {rows.map(({ upload, copied: done, failed }) => {
+          const thumb = article.thumb(upload);
+          return (
+            <li key={upload.n} className="wx-uploads__row" data-upload={upload.n}>
+              <span className="wx-uploads__thumb" aria-hidden="true">
+                {thumb !== null && !upload.missing && <img src={thumb} alt="" />}
+              </span>
+              <span className="wx-uploads__name">
+                <b>{t('wechatLayout.uploadsItem', { n: String(upload.n) })}</b> {upload.label}
+              </span>
+              {upload.missing ? (
+                <span className="chip chip--warn">{t('wechatLayout.imageMissing')}</span>
+              ) : (
+                <button
+                  type="button"
+                  className={
+                    done
+                      ? 'btn btn--small wx-uploads__btn wx-uploads__btn--done'
+                      : 'btn btn--small wx-uploads__btn'
+                  }
+                  aria-label={t('wechatLayout.copyImage', { n: String(upload.n) })}
+                  data-failed={failed ? '' : undefined}
+                  onClick={() => void copyOne(upload.n)}
+                >
+                  <Icon name={done ? 'check' : 'copy'} size={13} />
+                  {done
+                    ? t('wechatLayout.imageCopied')
+                    : t('wechatLayout.copyImage', { n: String(upload.n) })}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="wx-uploads__note">{t('wechatLayout.uploadsNote')}</p>
+      <label className="wx-uploads__exp">
+        <input
+          type="checkbox"
+          checked={embed}
+          onChange={(e) => {
+            setEmbed(e.target.checked);
+            setEmbedImages(e.target.checked);
+          }}
+        />
+        {t('wechatLayout.experimentEmbed')}
+      </label>
+    </section>
+  );
+  const noteLine = note !== null && (
+    <p className="wx-note" role="status">
+      {note}
+    </p>
+  );
+  const themeRow = (
+    <>
+      <span className="wx-row__label">{t('wechatLayout.row')}</span>
+      <ThemeMenu article={article} />
+      {external && <span className="chip wx-row__chip">{t('wechatLayout.external')}</span>}
+      {long && (
+        <span className="chip chip--warn wx-row__chip">
+          {t('wechatLayout.charCount', { n: formatNumber(rendered.chars) })}
+        </span>
+      )}
+    </>
+  );
+
+  if (slots !== undefined && isV2()) {
+    // v2 發布 (V-06): 傳到草稿箱 leads in the mode bar (v1's button, states and all); the
+    // others are in its 更多; what a delivery did shows above 發布檢查.
+    const more = (
+      <Menu>
+        <MenuTrigger
+          className="ui-btn ui-btn--secondary ui-btn--sm ui-btn--icon"
+          aria-label={t('workV2.deliverMore')}
+        >
+          <Icon name="more" size={16} />
+        </MenuTrigger>
+        <MenuContent
+          className="pop"
+          aria-label={t('workV2.deliverMore')}
+          side="bottom"
+          align="end"
+          sideOffset={4}
+        >
+          <MenuItem
+            value="copy"
+            label={t('wechatLayout.copy')}
+            className="pop__item"
+            disabled={!canCopy}
+            onSelect={start}
+          >
+            <Icon name="copy" size={15} />
+            {t('wechatLayout.copy')}
+            <kbd className="pop__kbd">⇧⌘C</kbd>
+          </MenuItem>
+          <MenuItem
+            value="images"
+            label={t('workV2.deliverImages')}
+            className="pop__item"
+            disabled={rendered.uploads.length === 0}
+            onSelect={() => {
+              setRows(rendered.uploads.map((upload) => ({ upload, copied: false, failed: false })));
+            }}
+          >
+            <Icon name="image" size={15} />
+            {t('workV2.deliverImages')}
+          </MenuItem>
+          <MenuItem
+            value="export"
+            label={t('workV2.deliverExport')}
+            className="pop__item"
+            disabled={rendered.uploads.length === 0}
+            onSelect={() => {
+              void exportAll(rendered.uploads);
+            }}
+          >
+            <Icon name="folder" size={15} />
+            {t('workV2.deliverExport')}
+          </MenuItem>
+          {onBackToAdapt !== undefined && (
+            <>
+              <MenuSeparator className="pop__sep" />
+              <MenuItem
+                value="adapt"
+                label={t('workV2.deliverBack')}
+                className="pop__item"
+                onSelect={onBackToAdapt}
+              >
+                <Icon name="chevronLeft" size={15} />
+                {t('workV2.deliverBack')}
+              </MenuItem>
+            </>
+          )}
+        </MenuContent>
+      </Menu>
+    );
+    return (
+      <>
+        {slots.theme !== null &&
+          createPortal(
+            <div className="wx-row wx-row--v2" role="group" aria-label={t('wechatLayout.row')}>
+              {themeRow}
+            </div>,
+            slots.theme,
+          )}
+        {slots.actions !== null &&
+          createPortal(
+            <>
+              {copied && (
+                <span className="v2-deliver__done" role="status">
+                  <Icon name="check" size={13} />
+                  {t('wechatLayout.copied')}
+                </span>
+              )}
+              {draftUi?.button ?? (
+                <button
+                  type="button"
+                  className="ui-btn ui-btn--primary ui-btn--sm"
+                  disabled={!canCopy}
+                  aria-keyshortcuts="Meta+Shift+C"
+                  onClick={start}
+                >
+                  <Icon name="copy" size={13} />
+                  {t('wechatLayout.copy')}
+                </button>
+              )}
+              {more}
+            </>,
+            slots.actions,
+          )}
+        {slots.status !== null &&
+          createPortal(
+            <div className="wx-layout wx-layout--v2" ref={rowRef}>
+              {draftUi?.area}
+              {rendered.empty && serviceUp && (
+                <p className="wx-empty">{t('wechatLayout.emptyBody')}</p>
+              )}
+              {banners}
+              {uploads}
+              {noteLine}
+            </div>,
+            slots.status,
+          )}
+        {draftUi?.dialogs}
+        {introOpen && (
+          <Dialog
+            title={t('wechatLayout.introTitle')}
+            onClose={() => {
+              setIntroOpen(false);
+            }}
+            footer={
+              <>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setIntroOpen(false);
+                  }}
+                >
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  data-autofocus
+                  onClick={() => {
+                    if (dontShow) setIntroSeen();
+                    setIntroOpen(false);
+                    void run();
+                  }}
+                >
+                  {t('wechatLayout.introCopy')}
+                </button>
+              </>
+            }
+          >
+            <ol className="wx-intro__steps">
+              <li>{t('wechatLayout.introStep1')}</li>
+              <li>{t('wechatLayout.introStep2')}</li>
+              <li>{t('wechatLayout.introStep3')}</li>
+            </ol>
+            <p className="wx-intro__local">{t('wechatLayout.introLocal')}</p>
+            <label className="wx-intro__again">
+              <input
+                type="checkbox"
+                checked={dontShow}
+                onChange={(e) => {
+                  setDontShow(e.target.checked);
+                }}
+              />
+              {t('wechatLayout.introDontShow')}
+            </label>
+          </Dialog>
+        )}
+      </>
+    );
+  }
+
   return (
     <div className="wx-layout" ref={rowRef}>
       <div className="wx-row" role="group" aria-label={t('wechatLayout.row')}>
-        <span className="wx-row__label">{t('wechatLayout.row')}</span>
-        <ThemeMenu article={article} />
-        {external && <span className="chip wx-row__chip">{t('wechatLayout.external')}</span>}
-        {long && (
-          <span className="chip chip--warn wx-row__chip">
-            {t('wechatLayout.charCount', { n: formatNumber(rendered.chars) })}
-          </span>
-        )}
+        {themeRow}
         <span className="wx-row__gap" />
         <Popover
           open={introOpen}
@@ -453,87 +740,8 @@ export function WechatLayout({ article, title, external, serviceUp, draft }: Wec
       {draftUi?.dialogs}
       {rendered.empty && serviceUp && <p className="wx-empty">{t('wechatLayout.emptyBody')}</p>}
       {banners}
-      {rows !== null && (
-        <section
-          className="wx-uploads"
-          aria-label={t('wechatLayout.uploadsTitle', { count: rows.length })}
-        >
-          <div className="wx-uploads__head">
-            <b>{t('wechatLayout.uploadsTitle', { count: rows.length })}</b>
-            <button
-              type="button"
-              className="btn btn--small btn--ghost"
-              onClick={() => void exportAll(rows.map((r) => r.upload))}
-            >
-              <Icon name="folder" size={13} />
-              {t('wechatLayout.exportAll')}
-            </button>
-            <button
-              type="button"
-              className="btn btn--small btn--ghost btn--icon"
-              aria-label={t('wechatLayout.closeUploads')}
-              onClick={() => {
-                setRows(null);
-                setNote(null);
-              }}
-            >
-              <Icon name="close" size={13} />
-            </button>
-          </div>
-          <ul className="wx-uploads__list">
-            {rows.map(({ upload, copied: done, failed }) => {
-              const thumb = article.thumb(upload);
-              return (
-                <li key={upload.n} className="wx-uploads__row" data-upload={upload.n}>
-                  <span className="wx-uploads__thumb" aria-hidden="true">
-                    {thumb !== null && !upload.missing && <img src={thumb} alt="" />}
-                  </span>
-                  <span className="wx-uploads__name">
-                    <b>{t('wechatLayout.uploadsItem', { n: String(upload.n) })}</b> {upload.label}
-                  </span>
-                  {upload.missing ? (
-                    <span className="chip chip--warn">{t('wechatLayout.imageMissing')}</span>
-                  ) : (
-                    <button
-                      type="button"
-                      className={
-                        done
-                          ? 'btn btn--small wx-uploads__btn wx-uploads__btn--done'
-                          : 'btn btn--small wx-uploads__btn'
-                      }
-                      aria-label={t('wechatLayout.copyImage', { n: String(upload.n) })}
-                      data-failed={failed ? '' : undefined}
-                      onClick={() => void copyOne(upload.n)}
-                    >
-                      <Icon name={done ? 'check' : 'copy'} size={13} />
-                      {done
-                        ? t('wechatLayout.imageCopied')
-                        : t('wechatLayout.copyImage', { n: String(upload.n) })}
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-          <p className="wx-uploads__note">{t('wechatLayout.uploadsNote')}</p>
-          <label className="wx-uploads__exp">
-            <input
-              type="checkbox"
-              checked={embed}
-              onChange={(e) => {
-                setEmbed(e.target.checked);
-                setEmbedImages(e.target.checked);
-              }}
-            />
-            {t('wechatLayout.experimentEmbed')}
-          </label>
-        </section>
-      )}
-      {note !== null && (
-        <p className="wx-note" role="status">
-          {note}
-        </p>
-      )}
+      {uploads}
+      {noteLine}
     </div>
   );
 }
