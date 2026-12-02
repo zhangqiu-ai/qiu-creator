@@ -1,3 +1,11 @@
+## QC-173: v2 剛打開作品就切模式不可靠（快捷鍵被吃、預覽一直隱藏）
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** M3, frontend
+
+完成摘要：作品還在抓取時按 ⌥⌘1–3，會記住並套用到正在打開的作品；useSlot 會跟著 slot 變化，slot 晚出現或被換掉時，預覽會重新掛上。mode-early-v2 新增兩則 e2e，修正前都會失敗：一則由測試伺服器扣住作品的 GET，一則把 slot 拿掉再放回。和 M6 第二批一起合併。
+
+**Completed:** 2026-12-02
+
 ## QC-171: 動效模式下兩則提示進場時重疊（image-post.spec.ts:217）
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
