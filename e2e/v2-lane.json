@@ -538,6 +538,11 @@
       "file": "tab-restore.spec.ts",
       "title": "剛開、剛切、剛關的分頁，重新載入和重開 App 後都在（QC-164，v2）",
       "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "adapt-v2.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
     }
   ]
 }

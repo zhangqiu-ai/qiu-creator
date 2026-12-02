@@ -2,7 +2,8 @@
 // The whole delivery gate in one command (QC-126): `pnpm gate`.
 //
 // 1. Static checks and the e2e build, side by side, without any lock:
-//    `pnpm typecheck`, `pnpm lint` and `node e2e/run.mjs --build-only`.
+//    `pnpm typecheck`, `pnpm lint`, `pnpm format:check` (prettier) and
+//    `node e2e/run.mjs --build-only`.
 // 2. Takes qc-fullsuite.lock (and waits for the load to be under 15), then
 //    the unit tests, one package at a time (QC-018), every package even after
 //    one fails, with passed／failed／total added up.
@@ -130,6 +131,7 @@ results.push(
   ...(await Promise.all([
     step('typecheck', pnpm[0], [...pnpm.slice(1), 'typecheck']),
     step('lint', pnpm[0], [...pnpm.slice(1), 'lint']),
+    step('format', pnpm[0], [...pnpm.slice(1), 'format:check']),
     ...(own.includes('--skip-e2e')
       ? []
       : [step('e2e build', process.execPath, ['e2e/run.mjs', '--build-only', ...app])]),

@@ -12,14 +12,14 @@ Playwright 端到端測試。每條測試都經 `fixtures/desktop.ts` 啟動自�
 ## 交付閘門：一條命令
 
 ```sh
-pnpm gate                          # typecheck、lint、單元測試、e2e 三條 lane（一般、動效、v2），全部
+pnpm gate                          # typecheck、lint、format:check、單元測試、e2e 三條 lane（一般、動效、v2），全部
 pnpm gate --skip-e2e               # 不跑 e2e
 pnpm gate -- --workers 4           # -- 之後的參數交給 e2e/run.mjs
 ```
 
 `scripts/gate.mjs` 依序做三件事，某一步失敗也會跑完其餘步驟，最後印出每一步的結果、passed／failed／total、耗時和負載：
 
-1. **不拿鎖，同時跑：** `pnpm typecheck`、`pnpm lint`、e2e 用的 build（只在原始碼變了才 build）。
+1. **不拿鎖，同時跑：** `pnpm typecheck`、`pnpm lint`、`pnpm format:check`（prettier）、e2e 用的 build（只在原始碼變了才 build）。
 2. **拿 `qc-fullsuite.lock`**（負載 ≥ 15 時也會等），跑單元測試 `pnpm test`，一次一個套件（QC-018）。
 3. **e2e：** `node e2e/run.mjs --no-build`，自己會拿 `qc-e2e.lock`，也會等負載降下來；摘要裡 e2e 的負載是三條 lane 開始時的值。
 
