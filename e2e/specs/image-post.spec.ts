@@ -4,7 +4,8 @@ import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
-import { collapseSide, sidePane, showSideTab } from '../fixtures/side.js';
+import { goTo } from '../fixtures/nav.js';
+import { collapseSide, sidePane, showSideTab, showStage } from '../fixtures/side.js';
 import { chooseFilter, filterCount, filterOption } from '../fixtures/library.js';
 
 /*
@@ -43,8 +44,20 @@ async function expectPreviewFits(page: Page): Promise<void> {
     .toEqual({ scrollsSideways: false, phoneClipped: false });
 }
 
-function nav(page: Page): Locator {
-  return page.getByRole('navigation', { name: '主導航' });
+/*
+ * QC-161: the same spec in shell v2 (QC_SHELL=v2): 新建 is ⌘N's menu, saving is
+ * said in the top bar, and the platforms are 適配 (a count chip goes there, on
+ * that platform) instead of the sidebar's 預覽.
+ */
+const V2 = process.env['QC_SHELL'] === 'v2';
+const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
+/** v2: 適配's platform tabs. */
+const platformTabs = (page: Page): Locator =>
+  pane(page).locator('.v2-platbar').getByRole('tablist', { name: '平台' });
+/** Hide what is beside the editor: v1 the sidebar, v2 back to 創作. */
+async function besideOff(page: Page): Promise<void> {
+  if (V2) await showStage(page, 'create');
+  else await collapseSide(page);
 }
 
 const editor = (page: Page) => page.locator('.tab-pane:not([hidden]) main.post');
@@ -93,16 +106,31 @@ test('貼圖：新建選類型、加圖、上限提示、鍵盤排序、移除�
 
   try {
     await test.step('新建選單：⌘N 開啟，視頻先停用，↓↩ 建立貼圖', async () => {
-      await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+      await goTo(page, '全部作品');
       await page.keyboard.press('Meta+n');
       const menu = page.getByRole('menu', { name: '新建作品' });
       await expect(menu.getByRole('menuitem')).toHaveCount(3);
       // QC-046 enabled video works.
-      await expect(menu.getByRole('menuitem', { name: /視頻/ })).toHaveAttribute(
-        'aria-disabled',
-        'false',
-      );
+      // (v2's menu marks only what is off, as UI SDK does.)
+      if (V2) await expect(menu.getByRole('menuitem', { name: /視頻/ })).toBeEnabled();
+      else
+        await expect(menu.getByRole('menuitem', { name: /視頻/ })).toHaveAttribute(
+          'aria-disabled',
+          'false',
+        );
       await expect(menu.getByRole('menuitem', { name: /文章/ })).toBeFocused();
+      // Each type says what it is, with its key; the keys are listed at the foot (QC-185 in v2).
+      for (const [i, hint] of [
+        'Markdown 長文，可插入圖片',
+        '一組圖片加標題與短描述',
+        '圍繞一支視頻組稿：封面、文案、AI 理解',
+      ].entries()) {
+        const item = menu.getByRole('menuitem').nth(i);
+        await expect(item.getByText(hint)).toBeVisible();
+        await expect(item.getByText(String(i + 1), { exact: true })).toBeVisible();
+      }
+      await expect(menu.getByText('↑↓ 選擇 · ↩ 建立')).toBeVisible();
+      await expect(menu.getByText('1–3 直接選 · esc 關閉')).toBeVisible();
       await shot(page, 'zh-Hant-1-new-menu');
       await page.keyboard.press('ArrowDown');
       await page.keyboard.press('Enter');
@@ -121,7 +149,12 @@ test('貼圖：新建選類型、加圖、上限提示、鍵盤排序、移除�
       await expect(tiles(page)).toHaveCount(11, { timeout: 15_000 });
       await page.evaluate(PASTE_PNG);
       await expect(tiles(page)).toHaveCount(12, { timeout: 15_000 });
-      await expect(editor(page).getByRole('status').filter({ hasText: '已儲存' })).toBeVisible();
+      // Saved: v1 in the editor's bar, v2 in the top bar (QC-161 M3).
+      await expect(
+        (V2 ? page.getByRole('group', { name: '儲存狀態' }) : editor(page))
+          .getByRole('status')
+          .filter({ hasText: '已儲存' }),
+      ).toBeVisible();
     });
 
     await test.step('上限只提示：第 10 張起標示視頻號，儲存照常', async () => {
@@ -192,6 +225,30 @@ test('貼圖：新建選類型、加圖、上限提示、鍵盤排序、移除�
       await editor(page)
         .getByRole('button', { name: /^視頻號 12\/9$/ })
         .click();
+      if (V2) {
+        // v2: 適配, on that platform; its layout at this size is layout-matrix-v2's.
+        await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
+        await expect(platformTabs(page).getByRole('tab', { name: /視頻號/ })).toHaveAttribute(
+          'aria-selected',
+          'true',
+        );
+        test.info().annotations.push({
+          type: 'covered in v2 by',
+          description:
+            'layout-matrix-v2.spec.ts:329「版面檢查 v2：editor-image 與右側邊欄」的 L開-adapt、L關-adapt-Rglance（v1 的預覽分欄放得下手機）',
+        });
+        await shot(page, 'zh-Hant-2-editor');
+        await platformTabs(page)
+          .getByRole('tab', { name: /小紅書/ })
+          .click();
+        await expect(platformTabs(page).getByRole('tab', { name: /小紅書/ })).toHaveAttribute(
+          'aria-selected',
+          'true',
+        );
+        await besideOff(page);
+        await expect(pane(page)).toHaveAttribute('data-mode', 'create');
+        return;
+      }
       const side = sidePane(page).getByRole('complementary', { name: '平台預覽' });
       await expect(side.getByRole('tab', { name: /視頻號/ })).toHaveAttribute(
         'aria-selected',
@@ -245,7 +302,7 @@ test('貼圖：檔案遺失後重新指定、作品庫類型篩選與縮圖、�
     const lost = detail.media?.images[4];
     if (lost === undefined) throw new Error('no fifth image');
     unlinkSync(path.join(backend.home, 'library', 'works', work.id, lost.path));
-    await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+    await goTo(page, '全部作品');
     await page
       .getByRole('region', { name: '作品', exact: true })
       .getByRole('button', { name: /週末咖啡館/ })
@@ -265,7 +322,7 @@ test('貼圖：檔案遺失後重新指定、作品庫類型篩選與縮圖、�
   });
 
   await test.step('兩則提示同時出現時上下堆疊，不重疊', async () => {
-    await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+    await goTo(page, '全部作品');
     await page
       .getByRole('region', { name: '作品', exact: true })
       .getByRole('button', { name: /一篇文章/ })
@@ -301,32 +358,38 @@ test('貼圖：檔案遺失後重新指定、作品庫類型篩選與縮圖、�
 
   await test.step('預覽分欄：超出張數上限在平台分頁加橘點、張數變橘（QC-048、QC-084）', async () => {
     await showSideTab(page, '預覽');
-    const tab = page.getByRole('tablist', { name: '平台' }).getByRole('tab', { name: /視頻號/ });
+    const tab = (V2 ? platformTabs(page) : page.getByRole('tablist', { name: '平台' })).getByRole(
+      'tab',
+      { name: /視頻號/ },
+    );
     await tab.click();
     // The platform follows the post (images and cover from its front matter).
     await expect(tab.getByRole('img', { name: '超出上限' })).toBeVisible();
-    await page
-      .getByRole('tablist', { name: '畫面' })
-      .getByRole('tab', { name: '發布資料' })
-      .click();
-    // QC-138: 發布資料's cover card counts a 貼圖's images against the limit.
+    // QC-138: 發布資料's cover card counts a 貼圖's images against the limit (v2: 適配's 封面).
+    if (!V2)
+      await page
+        .getByRole('tablist', { name: '畫面' })
+        .getByRole('tab', { name: '發布資料' })
+        .click();
     await expect(
-      page
-        .getByRole('region', { name: '發布資料' })
+      (V2 ? pane(page).locator('.v2-stage') : page.getByRole('region', { name: '發布資料' }))
         .getByRole('region', { name: '封面', exact: true })
         .getByText(/10 \/ 9/)
         .first(),
     ).toBeVisible();
     await page.evaluate("window.creatorhub.setLanguage('en')");
     await expect(
-      page.locator('.pv-tab[aria-selected="true"]').getByRole('img', { name: 'Over the limit' }),
+      (V2
+        ? pane(page).locator('.v2-platbar [role="tab"][aria-selected="true"]')
+        : page.locator('.pv-tab[aria-selected="true"]')
+      ).getByRole('img', { name: 'Over the limit' }),
     ).toBeVisible();
     await shot(page, 'en-7-preview-warnings');
     await page.evaluate("window.creatorhub.setLanguage('zh-Hant')");
   });
 
   await test.step('作品庫：類型篩選帶數量，卡片顯示第一張圖與張數', async () => {
-    await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+    await goTo(page, '全部作品');
     expect(await filterCount(page, '類型', /^貼圖/)).toBe('1');
     await chooseFilter(page, '類型', /^貼圖/);
     const card = page.getByRole('region', { name: '作品', exact: true }).getByRole('button', {
@@ -360,7 +423,7 @@ test('貼圖：檔案遺失後重新指定、作品庫類型篩選與縮圖、�
       .click();
     await expect(editor(page)).toBeVisible();
     // The sidebar from the step above is still open: hide it for the editor screenshots.
-    await collapseSide(page);
+    await besideOff(page);
     for (const lang of ['zh-Hans', 'en'] as const) {
       await page.evaluate(`window.creatorhub.setLanguage('${lang}')`);
       await expect(editor(page)).toHaveAttribute(
