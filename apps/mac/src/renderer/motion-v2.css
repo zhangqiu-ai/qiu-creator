@@ -259,3 +259,22 @@
 :root[data-shell='v2'] .v2-modebar__inspectors [data-inspector='proposals'] {
   animation: qc-pop-scale var(--qc-dur-base) var(--qc-ease-out);
 }
+
+/*
+ * E1, E2: a new page fades in (`fast`), but not its header, which only changes its words, so
+ * the row at the top does not flash. In every motion setting but off (which stops everything).
+ */
+:root[data-shell='v2'] .shell__main > .page {
+  animation: none !important;
+}
+:root[data-shell='v2']:not([data-motion='off'])
+  .shell__main
+  > .page
+  > :not(.page__header, .pr-page__head, .page__main),
+:root[data-shell='v2']:not([data-motion='off'])
+  .shell__main
+  > .page
+  > .page__main
+  > :not(.page__header) {
+  animation: qc-fade-in var(--qc-dur-fast) var(--qc-ease-out) !important;
+}

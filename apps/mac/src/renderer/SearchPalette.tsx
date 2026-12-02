@@ -81,11 +81,14 @@ const fold = (s: string): string => s.normalize('NFKC').toLowerCase();
 
 export function SearchPalette({
   client,
+  from,
   projects,
   onPick,
   onClose,
 }: {
   client: CreatorHubClient;
+  /** How it was opened: the sidebar's 搜尋 field, or ⌘K. */
+  from: 'field' | 'key';
   projects: readonly Project[];
   onPick: (target: PaletteTarget) => void;
   onClose: () => void;
@@ -105,14 +108,14 @@ export function SearchPalette({
   // QC-182 F1: opened from the sidebar's 搜尋, it grows from there (its top left); from ⌘K (F2),
   // from the top centre, as dialogs do.
   useLayoutEffect(() => {
-    const from = opener.current;
+    const field = from === 'field' ? document.querySelector('.v2-sb__search') : null;
     const box = panel.current;
-    if (!(from instanceof HTMLElement) || box === null || !from.matches('.v2-sb__search')) return;
-    const a = from.getBoundingClientRect();
+    if (!(field instanceof HTMLElement) || box === null) return;
+    const a = field.getBoundingClientRect();
     const b = box.getBoundingClientRect();
     box.style.transformOrigin = `${String(Math.round(a.left - b.left))}px ${String(Math.round(a.top - b.top))}px`;
     box.dataset['from'] = 'field';
-  }, []);
+  }, [from]);
   useEffect(() => {
     const back = opener.current;
     return () => {

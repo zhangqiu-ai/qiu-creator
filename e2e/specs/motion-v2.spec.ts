@@ -38,9 +38,10 @@ function sample(page: Page, selectors: string[], ms: number): Promise<void> {
       for (const s of ${JSON.stringify(selectors)}) {
         const el = document.querySelector(s);
         if (el === null) { f[s] = null; continue; }
+        // Rounded to 0.1 px: a box under a transform reads back with float noise (851.14 vs 851.1406).
         const r = el.getBoundingClientRect();
         const cs = getComputedStyle(el);
-        f[s] = { width: r.width, left: r.left, transform: cs.transform, opacity: Number(cs.opacity) };
+        f[s] = { width: Math.round(r.width * 10) / 10, left: Math.round(r.left * 10) / 10, transform: cs.transform, opacity: Number(cs.opacity) };
       }
       frames.push(f);
       if (performance.now() - start < ${String(ms)}) requestAnimationFrame(tick);
@@ -51,7 +52,7 @@ function sample(page: Page, selectors: string[], ms: number): Promise<void> {
 }
 
 async function frames(page: Page): Promise<Frame[]> {
-  await page.waitForFunction('window.__qcFrames !== null');
+  await expect.poll(() => page.evaluate<boolean>('window.__qcFrames !== null')).toBe(true);
   return page.evaluate<Frame[]>('window.__qcFrames');
 }
 
@@ -181,7 +182,10 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
     await sample(page, [work, '[data-leaving]'], 400);
     await inspector(page, 'AI').click();
     f = await frames(page);
-    open = f.filter((x) => (x[work]?.width ?? 0) > 0);
+    // From the first frame with its new width on, it keeps that width.
+    const before = f[0]?.[work]?.width;
+    open = f.slice(f.findIndex((x) => x[work]?.width !== before));
+    expect(open.length).toBeGreaterThan(5);
     expect(new Set(open.map((x) => x[work]?.width)).size).toBe(1);
     expect(f.some((x) => x['[data-leaving]'] !== null)).toBe(true);
     expect(f.some((x) => moving(x[work]?.transform))).toBe(true);
@@ -189,9 +193,6 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
   });
 
   await test.step('A1、A2 模式：內容從右邊 8px 淡入；選中底用 translate 滑動', async () => {
-    expect(
-      await look(page, '.tab-pane:not([hidden]) .ui-seg__indicator', 's.transitionProperty'),
-    ).toContain('translate');
     const stage = '.tab-pane:not([hidden]) > .v2-stage';
     await sample(page, [stage], 300);
     await modes(page).getByRole('radio', { name: '適配' }).click();
@@ -205,6 +206,10 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
         return m !== null && Number(m[1]) > 0;
       }),
     ).toBe(true);
+    // Once a mode was picked (not on the first draw, data-activation-direction="none") it slides.
+    expect(
+      await look(page, '.tab-pane:not([hidden]) .ui-seg__indicator', 's.transitionProperty'),
+    ).toContain('translate');
     await modes(page).getByRole('radio', { name: '創作' }).click();
   });
 
@@ -225,6 +230,30 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
     );
     expect(top).toEqual([null, 'qc-dialog-in', '0.18s']);
     await page.keyboard.press('Escape');
+  });
+
+  await test.step('E1、E2 換頁：內容淡入，頁首不淡入', async () => {
+    await nav(page).getByRole('button', { name: '素材庫', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: '素材庫' })).toBeVisible();
+    expect(
+      await look(
+        page,
+        '.shell__main > .page > .page__header, .shell__main > .page > .page__main > .page__header',
+        's.animationName',
+      ),
+    ).toBe('none');
+    expect(await look(page, '.shell__main > .page', 's.animationName')).toBe('none');
+    expect(
+      await look(
+        page,
+        '.shell__main > .page > :not(.page__header):not(.pr-page__head):not(.page__main), .shell__main > .page > .page__main > :not(.page__header)',
+        's.animationName',
+      ),
+    ).toBe('qc-fade-in');
+    await nav(page)
+      .getByRole('button', { name: /^全部作品/ })
+      .first()
+      .click();
   });
 
   await test.step('I5 懸停：側欄項目的顏色用 fast 過渡', async () => {

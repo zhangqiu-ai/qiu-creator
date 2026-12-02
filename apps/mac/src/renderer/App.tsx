@@ -712,9 +712,11 @@ export function App() {
       });
   };
   // QC-180: ⌘K and the sidebar's search open the one search (SearchPalette).
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  // Which way it was opened (QC-182): from the sidebar's 搜尋 it grows from that field, from ⌘K
+  // from the top centre.
+  const [paletteFrom, setPaletteFrom] = useState<'field' | 'key' | null>(null);
   const pickFromPalette = (target: PaletteTarget) => {
-    setPaletteOpen(false);
+    setPaletteFrom(null);
     switch (target.kind) {
       case 'work':
         openWork(target.id);
@@ -758,7 +760,7 @@ export function App() {
       e.preventDefault();
       // Capture, so the editor's own ⌘K (insert link) does not take it first.
       e.stopPropagation();
-      if (key === 'k') setPaletteOpen(true);
+      if (key === 'k') setPaletteFrom('key');
       else setNewOpen(true);
     };
     window.addEventListener('keydown', onKey, true);
@@ -1062,7 +1064,7 @@ export function App() {
         else checkHealth();
       }}
       onSearch={() => {
-        setPaletteOpen(true);
+        setPaletteFrom('field');
       }}
       newWork={(rail) => (
         <NewWorkMenu
@@ -1164,13 +1166,14 @@ export function App() {
                         {main}
                       </>
                     )}
-                    {v2 && paletteOpen && client !== null && (
+                    {v2 && paletteFrom !== null && client !== null && (
                       <SearchPalette
                         client={client}
+                        from={paletteFrom}
                         projects={projectsState.projects ?? []}
                         onPick={pickFromPalette}
                         onClose={() => {
-                          setPaletteOpen(false);
+                          setPaletteFrom(null);
                         }}
                       />
                     )}
