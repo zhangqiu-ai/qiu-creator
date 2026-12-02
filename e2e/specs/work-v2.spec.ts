@@ -182,13 +182,17 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
       .click();
     await expect(modes(page).getByRole('radio', { name: '發布' })).toBeChecked();
     await expect(pane(page).locator('main')).toBeHidden();
-    await expect(pane(page).getByRole('complementary', { name: '發布檢查' })).toBeVisible();
-    await expect(status(page)).toContainText('個平台就緒');
+    // M5 (V-06): 發布檢查 is the chosen platform's items; the status bar gives their counts.
+    await expect(pane(page).getByRole('region', { name: '發布檢查' })).toBeVisible();
+    await expect(status(page)).toContainText(/項建議 · \d+ 項阻塞/);
     const stage = pane(page).locator('.v2-stage');
     await expect(stage.locator('.pv-follow')).toHaveCount(0);
     // QC-162: 小紅書's card shows two lines of the long title and an ellipsis, no half of a third;
     // the whole title is its tip.
-    await stage.getByRole('tab', { name: /小紅書/ }).click();
+    await pane(page)
+      .locator('.v2-platbar')
+      .getByRole('tab', { name: /小紅書/ })
+      .click();
     const cardTitle = stage.locator('.ph-mine .ph-fcard__t');
     await expect(cardTitle).toHaveAttribute('title', LONG);
     // Layout sizes, not screen boxes: the phone is drawn scaled.

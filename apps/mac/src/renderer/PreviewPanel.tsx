@@ -835,8 +835,9 @@ export function PreviewPanel({
     >
       <div className="pv-split__head">
         {across && slots.tabs !== null ? createPortal(tabSet, slots.tabs) : tabSet}
-        {/* v2: 跟隨 belongs to 正文 (board V-06), the only screen it acts on. */}
-        {(!v2 || screen === 'body') && (
+        {/* v2: 跟隨 belongs to 正文 (board V-06), the only screen it acts on; across the work it
+            sits in the screen bar instead (QC-161 M5), so this row is not drawn. */}
+        {(!v2 || (screen === 'body' && !across)) && (
           <div className="pv-split__tools">
             <button
               type="button"
@@ -987,6 +988,24 @@ export function PreviewPanel({
                   : {})}
               />
             }
+            {...(across && screen === 'body'
+              ? {
+                  phoneTools: (
+                    <button
+                      type="button"
+                      className="pv-follow"
+                      aria-pressed={prefs.follow}
+                      title={t('previewPanel.followHint')}
+                      onClick={() => {
+                        setPrefs({ follow: !prefs.follow });
+                      }}
+                    >
+                      <Icon name="follow" size={14} />
+                      {t('previewPanel.follow')}
+                    </button>
+                  ),
+                }
+              : {})}
             followTick={followTick}
             follow={prefs.follow}
             {...(layoutOn

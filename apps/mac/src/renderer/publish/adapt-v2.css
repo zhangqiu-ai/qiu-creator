@@ -338,7 +338,7 @@
 }
 
 /* 適配's stage holds the fields only: the tabs went across the work, 智能完善 to the mode bar. */
-:root[data-shell='v2'] .pv-split[data-adapt] > .pv-split__head,
+:root[data-shell='v2'] .pv-split[data-across] > .pv-split__head,
 :root[data-shell='v2'] .pv-split[data-adapt] .pv-stage__bar {
   display: none;
 }
