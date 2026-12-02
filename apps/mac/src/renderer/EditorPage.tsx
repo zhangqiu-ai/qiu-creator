@@ -1461,6 +1461,32 @@ function SessionEditor({
                   )}
                 </div>
               )}
+            {/* Typing hides the start block: a draft still under way, or one that failed, says so here. */}
+            {v2 &&
+              state.draft.markdown.trim() !== '' &&
+              (draftState?.phase === 'running' || draftState?.phase === 'failed') && (
+                <div
+                  className="v2-draft-kept"
+                  role={draftState.phase === 'failed' ? 'alert' : 'status'}
+                >
+                  <p className={draftState.phase === 'failed' ? 'v2-start__fail' : undefined}>
+                    {draftState.phase === 'failed' ? draftState.error : t('workV2.startDrafting')}
+                  </p>
+                  {draftState.phase === 'failed' && (
+                    <div className="v2-draft-kept__acts">
+                      <button
+                        type="button"
+                        className="ui-btn ui-btn--ghost ui-btn--sm"
+                        onClick={() => {
+                          ai?.draft.dismiss();
+                        }}
+                      >
+                        {t('common.close')}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             {/* The person typed while the draft was written: it is kept here, never written over. */}
             {v2 && draftState?.phase === 'skipped' && draftState.text !== null && (
               <div className="v2-draft-kept" role="status">

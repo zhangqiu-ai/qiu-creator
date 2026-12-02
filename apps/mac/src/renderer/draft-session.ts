@@ -1,7 +1,14 @@
 import { rewriteOf, type CreatorHubClient } from '@qiu-creator/api-client';
 import type { AiJobRecord, AiModelChoice } from '@qiu-creator/contracts';
 import { interfaceLanguage } from './ai-library.js';
-import { AI_BLOCK_LABEL, blockOf, JobWatch, messageOf, type AiProviders } from './ai-session.js';
+import {
+  AI_BLOCK_LABEL,
+  blockOf,
+  FAILURE_LABEL,
+  JobWatch,
+  messageOf,
+  type AiProviders,
+} from './ai-session.js';
 import { t } from './i18n.js';
 
 /*
@@ -114,7 +121,11 @@ export class DraftSession {
       case 'failed':
       case 'cancelled':
         this.watch?.stop();
-        this.set({ phase: 'failed', text: null, error: t('ai.generateFailed') });
+        this.set({
+          phase: 'failed',
+          text: null,
+          error: job.error_code === null ? t('ai.generateFailed') : FAILURE_LABEL[job.error_code],
+        });
         return;
       case 'succeeded':
         break;

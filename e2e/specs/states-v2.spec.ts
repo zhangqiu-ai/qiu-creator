@@ -112,6 +112,25 @@ test('v2 AI 起草時先打了字：正文不被覆蓋，草稿可以另存（QC
     .toBe(2);
 });
 
+test('v2 AI 起草失敗而正文已經有字：原因照樣看得到（QC-161 M6：G9）', async ({ desktop }) => {
+  const { page, upstream } = desktop;
+  await setUp(desktop);
+  await newArticle(page);
+  await pane(page).getByRole('textbox', { name: '標題' }).fill('京都散步');
+  const start = pane(page).getByRole('group', { name: '從標題開始' });
+  upstream.script('anthropic', { ...fail('anthropic', 401, 'invalid x-api-key'), delayMs: 2500 });
+  await start.getByRole('button', { name: '用 AI 起草' }).click();
+  await content(page).click();
+  await page.keyboard.type('我自己先写一句。');
+  await expect(start).toHaveCount(0);
+  await expect(pane(page).locator('.v2-draft-kept')).toContainText('AI 起草中');
+  const failed = pane(page).getByRole('alert').filter({ hasText: '金鑰無效' });
+  await expect(failed).toBeVisible({ timeout: 15_000 });
+  await expect(content(page)).toContainText('我自己先写一句');
+  await failed.getByRole('button', { name: '關閉' }).click();
+  await expect(failed).toHaveCount(0);
+});
+
 test('v2 AI 失敗：原稿不動、就地重試（QC-161 M6：V-10 ②）', async ({ desktop }) => {
   const { page, upstream } = desktop;
   const { c, work } = await setUp(desktop);
