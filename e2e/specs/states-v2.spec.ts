@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { fail, ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
+import { checkLayout, settle } from '../fixtures/layout.js';
 import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
 
 /*
@@ -76,6 +77,9 @@ test('v2 空作品：從標題開始、插入素材、用 AI 起草（先要標�
   const draft = start.getByRole('button', { name: '用 AI 起草' });
   await expect(draft).toBeDisabled();
   await expect(start).toContainText('先輸入標題');
+  // In the flow under the empty text, not over it (QC-161 M6 batch 3).
+  await settle(page);
+  expect(await checkLayout(page)).toEqual([]);
   await start.getByRole('button', { name: '插入素材' }).click();
   await expect(pane(page).getByRole('complementary', { name: '素材抽屜' })).toBeVisible();
   // With a title, the draft is written into the body.
@@ -165,6 +169,8 @@ test('v2 AI 起草時先打了字：正文不被覆蓋，草稿可以另存（QC
   await expect(kept).toContainText('沒有覆蓋你的正文', { timeout: 15_000 });
   await expect(content(page)).toContainText('我自己先写一句');
   await expect(content(page)).not.toContainText('岚山');
+  await settle(page);
+  expect(await checkLayout(page)).toEqual([]);
   await kept.getByRole('button', { name: '另存為新作品' }).click();
   await expect
     .poll(

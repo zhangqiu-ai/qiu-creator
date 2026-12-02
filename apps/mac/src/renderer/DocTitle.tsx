@@ -31,6 +31,8 @@ export function DocTitle({
       <textarea
         className="v2-doc-title"
         rows={1}
+        // One line that grows with the title, up to four (editor-v2.css), like the adapt title.
+        data-autogrow
         aria-label={t('editor.titleLabel')}
         placeholder={t('tabs.untitled')}
         readOnly={readOnly}
