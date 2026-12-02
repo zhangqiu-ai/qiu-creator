@@ -12,12 +12,6 @@ ShellV2.tsx 的 NewWorkMenu／NewWorkItems 和 v1 的作品庫選單有落差：
 
 ImagePostEditor.tsx:194 和 VideoWorkEditor.tsx:188 還在呼叫 side.show('preview')，但 v2 已經沒有預覽分頁（EditorSide.tsx:102），所以「視頻號 18/16」這類膠囊點下去沒有任何反應。照 PublishGlance 的做法：先 askPlatform，再 setMode('adapt')，進入適配並選中那個平台。v1 的行為不變。加 e2e，修好後把對應的 known 拿掉。M7 前置。
 
-## QC-184: v2 浮動層的邊界對比不足（選取工具列 1.26:1）
-
-**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
-
-測試專員量到：v2 選取工具列是白底，邊框用 --ui-border-subtle，在淺色頁面上只有 1.26:1，不符合 QC-140「工具列和頁面分得開」的規則（非文字對比 ≥3:1，WCAG 1.4.11）。總監決定：保留 3:1，改產品。v2 的浮動層（選取工具列、選單、彈出層、全域搜尋面板、提示）分界一律用 --ui-border-control，淺色和深色都要 ≥3:1，陰影保留。頁首搜尋框這類常駐元件不受影響（QC-180 的「靜止時安靜」照舊）。把所有 v2 浮動層列出來逐一量測，加上單元或 e2e 對比檢查；修好後 selection-toolbar 那一則從 known 拿掉。附淺色和深色的並排圖。屬於 M7 前置條件。
-
 
 ## QC-178: 大作品打字每字約 60 ms
 

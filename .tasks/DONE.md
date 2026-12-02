@@ -1,3 +1,11 @@
+## QC-184: v2 浮動層的邊界對比不足（選取工具列 1.26:1）
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：根因是 v2 浮動層的邊框讀 --qc-line，而它被映到 --ui-border-subtle。新增 overlay-v2.css，以 --ui-border-overlay 指向 border-control，套用在選取工具列、問 AI 清單、右鍵選單、下拉選單、工作區選單。對比從修正前的 1.15–1.33 提高到淺色 3.33／3.05、深色 3.27／3.11。toast 和 tooltip 是反相實心底，不需要邊框。新增 overlay-contrast-v2.spec（12 條），selection-toolbar 加上「v2 邊框寬度 > 0」。附 6 張並排圖。known 降到 32。
+
+**Completed:** 2026-12-02
+
 ## QC-183: AI 配圖插入正文後，按 ⌘Z 不能撤回
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend

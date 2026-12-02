@@ -182,6 +182,7 @@ test('工具列和頁面分得開：淺色與深色（QC-140）', async ({ deskt
     // v1: an action and the 語言／模型 chip on the bar; v2: 粗體 and 問 AI on the bar.
     const colors = await page.evaluate<{
       bar: string;
+      edgeWidth: number;
       fill: string;
       paper: string;
       button: string;
@@ -193,6 +194,7 @@ test('工具列和頁面分得開：淺色與深色（QC-140）', async ({ deskt
       return {
         // v2 (V-02) is a light bar: its edge is the boundary, as v1's dark fill is.
         bar: css('.ftb', ${JSON.stringify(V2 ? 'borderTopColor' : 'backgroundColor')}),
+        edgeWidth: parseFloat(css('.ftb', 'borderTopWidth')),
         fill: css('.ftb', 'backgroundColor'),
         paper: getComputedStyle(el).backgroundColor,
         button: css('.ftb__btn', 'color'),
@@ -201,6 +203,8 @@ test('工具列和頁面分得開：淺色與深色（QC-140）', async ({ deskt
     })()`);
     await shot(page, `toolbar-${scheme}`);
     // The bar against the page (a non-text boundary), and its words against the bar.
+    // v2's bar is set apart by its edge (QC-184): one that is drawn, and at least 3:1.
+    if (V2) expect(colors.edgeWidth).toBeGreaterThan(0);
     expect(contrast(colors.bar, colors.paper)).toBeGreaterThanOrEqual(3);
     expect(contrast(colors.button, colors.fill)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(colors.chip, colors.fill)).toBeGreaterThanOrEqual(4.5);

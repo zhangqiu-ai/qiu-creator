@@ -1,5 +1,10 @@
 # Work Log
 
+## 2026-12-02 · 合併 QC-184；QC-177 量測通過
+
+- v2 浮動層的邊框對比提高到 ≥3:1，known 32。
+- QC-177 修正在 qc161-m7（df02081）：低負載 8 輪的量測，作品庫搜尋 v2 60 ms、v1 61.5 ms；打 40 字 v2 2511 ms、v1 3261 ms；捲動 v2 比 v1 快。M7 條件 3 達成（隨 M7 合併）。取捨：創作模式下的發布快覽在停止輸入 600 ms 後才更新，總監接受。
+
 ## 2026-12-02 · 合併 known 33
 
 - selection-toolbar、video-work、video-fullscreen、image-post、save-chip、ai-save-motion 改成依外殼走。known 從 37 降到 33；剩下的等 QC-180、184、185、186。gate（負載 6.51）全綠：單元 1842/0；e2e 一般 219/0/10、v2 96/0/29、動效 220/0/9。

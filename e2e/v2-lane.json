@@ -101,11 +101,6 @@
       "why": "A＋：入口已改用 goTo；English 那一步驗 v1 英文側欄的 Prompts 按鈕，v2 沒有"
     },
     {
-      "file": "selection-toolbar.spec.ts",
-      "title": "工具列和頁面分得開：淺色與深色（QC-140）",
-      "why": "QC-184：已依外殼走；v2 的浮動層分界要改用 border-control（≥3:1），目前選取工具列邊框對頁面只有 1.26:1，修好後拿掉"
-    },
-    {
       "file": "server-text.spec.ts",
       "title": "服務端文字跟隨介面語言：English 的 AI 錯誤、简体的備份錯誤",
       "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
