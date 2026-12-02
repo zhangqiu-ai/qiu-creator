@@ -75,7 +75,9 @@ test('切換到視覺不再詢問；HTML、腳註、參照、數學原樣保留�
 
   // An edit elsewhere saves; every raw piece comes back unchanged.
   await content.getByText('尾段。').click();
-  await page.keyboard.press('End');
+  // To the end of the line. macOS has no End-moves-the-caret: End scrolls to the end of the
+  // document (the caret stays where the click put it); ⌘→ is the Mac key (QC-170).
+  await page.keyboard.press('Meta+ArrowRight');
   await page.keyboard.type('新增');
   await expect.poll(async () => (await c.works.get(work.id)).markdown).toContain('尾段。新增');
   const saved = (await c.works.get(work.id)).markdown;
