@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 
 /*
  * QC-057 設定 v4 (PT-20261121-002): one page per category (remembered, ⌘,
@@ -29,13 +30,12 @@ const models = (ids: string[]) => ({
 test('設定 v4：每個分類一頁並記住、⌘,、AI 服務四分頁與測試連線', async ({ desktop }) => {
   const { page, app, backend, upstream } = desktop;
   await page.setViewportSize({ width: 1440, height: 900 });
-  const nav = page.getByRole('navigation', { name: '主導航' });
   const cats = page.getByRole('navigation', { name: '設定分類' });
   const cat = (name: string): Locator => cats.getByRole('button', { name });
   const h1 = (name: string): Locator => page.getByRole('heading', { level: 1, name });
 
   await test.step('每個分類一頁：切換只換右側，焦點到頁標題，重新開啟時回到上次的分類', async () => {
-    await nav.getByRole('button', { name: '設定', exact: true }).click();
+    await goTo(page, '設定');
     await expect(h1('外觀')).toBeVisible();
     await expect(cat('外觀')).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('.set-page h1')).toHaveCount(1);
@@ -45,8 +45,8 @@ test('設定 v4：每個分類一頁並記住、⌘,、AI 服務四分頁與測�
     await expect(page.locator('.set-page h1')).toHaveCount(1);
     await expect(page.getByRole('button', { name: '立即備份' })).toBeVisible();
     await shot(page, 'zh-Hant-1-backup');
-    await nav.getByRole('button', { name: '全部作品', exact: true }).click();
-    await nav.getByRole('button', { name: '設定', exact: true }).click();
+    await goTo(page, '全部作品');
+    await goTo(page, '設定');
     await expect(h1('備份與還原')).toBeVisible();
   });
 
@@ -95,7 +95,7 @@ test('設定 v4：每個分類一頁並記住、⌘,、AI 服務四分頁與測�
   });
 
   await test.step('⌘,（App 選單「設定…」）打開設定', async () => {
-    await nav.getByRole('button', { name: '全部作品', exact: true }).click();
+    await goTo(page, '全部作品');
     await app.evaluate(({ Menu }) => {
       const item = Menu.getApplicationMenu()?.getMenuItemById('tab-settings');
       if (item?.accelerator !== 'CommandOrControl+,') throw new Error('no ⌘, item');
