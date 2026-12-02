@@ -178,7 +178,9 @@
   flex-direction: column;
 }
 :root[data-shell='v2'] .v2-frame__main > .shell__main {
-  flex: 1;
+  flex: 1 1 0;
+  /* In the column (QC-180) the page keeps the window's height and scrolls inside. */
+  min-height: 0;
   background: var(--ui-bg-surface);
 }
 :root[data-shell='v2'] .v2-frame__handle {
