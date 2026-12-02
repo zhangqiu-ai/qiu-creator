@@ -125,8 +125,10 @@
   min-width: 0;
 }
 :root[data-shell='v2'] .v2-modebar__path {
-  flex: 1 1 auto;
-  min-width: 0;
+  /* Its width is the room left, never its content's: what it shows folds by measuring (usePathFold). */
+  position: relative;
+  flex: 1 1 0;
+  min-width: 96px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -195,17 +197,24 @@
 :root[data-shell='v2'] .v2-modebar__primary {
   flex: none;
 }
-/* Board 04 ②: the status pill goes first, then the project in the path. */
-@container modebar (max-width: 1000px) {
-  :root[data-shell='v2'] .v2-modebar__status {
-    display: none;
-  }
+/* Board 04 ②: the status pill goes first, then the project; measured in a ruler that is never seen. */
+:root[data-shell='v2'] .v2-modebar__ruler {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  gap: inherit;
+  width: max-content;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
 }
-@container modebar (max-width: 820px) {
-  :root[data-shell='v2'] .v2-modebar__project,
-  :root[data-shell='v2'] .v2-modebar__sep {
-    display: none;
-  }
+:root[data-shell='v2'] .v2-modebar__project-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* The status bar (28). */
@@ -397,6 +406,14 @@
   field-sizing: content;
   min-height: calc(3lh + 16px);
   max-height: none;
+}
+/* The title (decision 2026-12-01, M4 item 1): one line, growing with its text to three. */
+:root[data-shell='v2'] .pd-card textarea.input[data-autogrow] {
+  height: auto;
+  min-height: max(32px, calc(1lh + 12px));
+  max-height: calc(3lh + 12px);
+  padding-block: 6px;
+  overflow-y: auto;
 }
 :root[data-shell='v2'] .pd-card[data-field='summary'] textarea.input,
 :root[data-shell='v2'] .pd-card[data-field='description'] textarea.input {

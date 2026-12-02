@@ -194,22 +194,24 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
     await expect(field(page, '摘要')).not.toContainText('超出');
   });
 
-  await test.step('E3、E5：AI 候選標題與方向照舊；AI 建議標籤在「建議與常用」', async () => {
-    upstream.script(
-      'anthropic',
-      json({ wechat_mp: { titles: ['阳台种番茄：二十斤的夏天', '六平米阳台的番茄笔记'] } }),
-    );
+  await test.step('E3、E5：v2 沒有 AI 候選標題（只有優化標題）；AI 建議標籤在「建議與常用」', async () => {
+    // Decision 2026-12-01 (M4 item 5): AI writes and can be undone, so no candidates in v2.
     const title = field(page, '標題');
-    await title.getByRole('button', { name: 'AI 候選標題' }).click();
-    const list = title.getByRole('listbox', { name: 'AI 候選 · 點一下換上' });
-    await expect(list.getByRole('option')).toHaveCount(2);
-    await list.getByRole('option', { name: /二十斤的夏天/ }).click();
-    await expect(title.getByRole('textbox', { name: '標題' })).toHaveValue(
-      '阳台种番茄：二十斤的夏天',
-    );
-    upstream.script('anthropic', json({ wechat_mp: { titles: ['阳台能种出二十斤番茄吗？'] } }));
-    await title.getByRole('button', { name: '提問式' }).click();
-    await expect(list.getByRole('option')).toHaveText([/二十斤番茄吗？/]);
+    await expect(title.getByRole('button', { name: 'AI 候選標題' })).toHaveCount(0);
+    await expect(title.getByRole('listbox')).toHaveCount(0);
+    await expect(title.getByRole('button', { name: '優化標題' })).toBeVisible();
+    // One line, growing with its text to three (decision 2026-12-01, M4 item 1).
+    const box = title.getByRole('textbox', { name: '標題' });
+    const height = async () => Math.round((await box.boundingBox())?.height ?? 0);
+    const one = await height();
+    expect(one).toBeGreaterThanOrEqual(32);
+    expect(one).toBeLessThan(44);
+    const before = await box.inputValue();
+    await box.fill(`${'阳台种番茄的第一个夏天，'.repeat(6)}从一粒种子到二十斤果实`);
+    await expect.poll(height).toBeGreaterThan(one + 10);
+    expect(await height()).toBeLessThanOrEqual(Math.round(one * 3));
+    await box.fill(before);
+    await expect.poll(height).toBe(one);
 
     upstream.script('anthropic', json({ wechat_mp: { tags: [['阳台', '种植日记']] } }));
     const tags = field(page, '標籤');
@@ -296,6 +298,9 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
     path: number;
     overflow: boolean;
     inside: boolean;
+    fold: number;
+    need: number;
+    needNoStatus: number;
   }
   const read = () =>
     page.evaluate<Snap>(`(() => {
@@ -315,6 +320,16 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
         path: path.getBoundingClientRect().width,
         overflow: bar.scrollWidth > bar.clientWidth,
         inside: m.left >= b.left - 0.5 && m.right <= b.right + 0.5 && m.width > 0,
+        fold: Number(path.getAttribute('data-fold')),
+        ...(() => {
+          const r = path.querySelector('.v2-modebar__ruler');
+          const w = (name) => (r.querySelector('[data-measure="' + name + '"]') || { getBoundingClientRect: () => ({ width: 0 }) }).getBoundingClientRect().width;
+          const gap = parseFloat(getComputedStyle(path).columnGap) || 0;
+          const title = path.querySelector('.v2-modebar__title').scrollWidth;
+          const project = w('project') > 0 ? w('project') + gap : 0;
+          const status = w('status') > 0 ? w('status') + gap : 0;
+          return { need: title + project + status, needNoStatus: title + project };
+        })(),
       };
     })()`);
   await expect(frame).toHaveAttribute('data-step', '0');
@@ -330,6 +345,10 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
     const where = `@${String(w)}`;
     expect(now.overflow, where).toBe(false);
     expect(now.inside, where).toBe(true);
+    // The path: the status pill folds first, then the project, and only when they do not fit.
+    if (now.fold >= 1) expect(now.need, where).toBeGreaterThan(now.path);
+    if (now.fold >= 2) expect(now.needNoStatus, where).toBeGreaterThan(now.path);
+    if (now.fold === 0) expect(now.need, where).toBeLessThanOrEqual(now.path + 0.5);
     if (now.step > 0) {
       folded = true;
       // Not early: the step before did not fit, and the path had already given way.

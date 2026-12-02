@@ -882,6 +882,7 @@ function TitleCard(
         )}
       </div>
       <textarea
+        data-autogrow={v2 ? '' : undefined}
         className={`input pd-input pd-input--title${own ? '' : ' pd-input--follow'}${props.over ? ' pd-input--over' : ''}${props.state.view.field_marks.title === 'ai' ? ' pd-input--ai' : ''}`}
         aria-label={fieldName('title', platform)}
         rows={1}
@@ -917,7 +918,8 @@ function TitleCard(
       ) : (
         <Meter count={charCount(values.title)} limit={limit} />
       )}
-      {(list.length > 0 || loading) && (
+      {/* v2 (decision 2026-12-01, M4 item 5): no candidates; 優化標題 writes, and can be undone. */}
+      {!v2 && (list.length > 0 || loading) && (
         <div className="pd-cands">
           <span className="pd-sub">{t('publish.candidates')}</span>
           {loading &&
@@ -954,42 +956,42 @@ function TitleCard(
           )}
         </div>
       )}
-      <div className="pd-card__acts">
-        {list.length > 0 &&
-          DIRECTIONS.map(([direction, label]) => (
-            // Only the candidates are redone, in that direction; the title stays.
-            <button
-              key={direction}
-              type="button"
-              className="pd-dir"
-              disabled={aiOff || loading}
-              onClick={() => {
-                void suggest.generate(platform, ['title'], model, direction);
-              }}
-            >
-              <Icon name="retry" size={12} />
-              {t(label)}
-            </button>
-          ))}
-        <button
-          type="button"
-          className={list.length > 0 ? 'pd-dir' : 'btn btn--ghost btn--small'}
-          disabled={aiOff || loading}
-          onClick={() => {
-            void suggest.generate(platform, ['title'], model);
-          }}
-        >
-          <Icon name={list.length > 0 ? 'retry' : 'spark'} size={list.length > 0 ? 12 : 13} />
-          {list.length > 0 ? t('publish.moreTitles') : t('publish.suggestTitles')}
-        </button>
-        <span className="pd-card__grow" />
-        {!v2 && (
+      {!v2 && (
+        <div className="pd-card__acts">
+          {list.length > 0 &&
+            DIRECTIONS.map(([direction, label]) => (
+              // Only the candidates are redone, in that direction; the title stays.
+              <button
+                key={direction}
+                type="button"
+                className="pd-dir"
+                disabled={aiOff || loading}
+                onClick={() => {
+                  void suggest.generate(platform, ['title'], model, direction);
+                }}
+              >
+                <Icon name="retry" size={12} />
+                {t(label)}
+              </button>
+            ))}
+          <button
+            type="button"
+            className={list.length > 0 ? 'pd-dir' : 'btn btn--ghost btn--small'}
+            disabled={aiOff || loading}
+            onClick={() => {
+              void suggest.generate(platform, ['title'], model);
+            }}
+          >
+            <Icon name={list.length > 0 ? 'retry' : 'spark'} size={list.length > 0 ? 12 : 13} />
+            {list.length > 0 ? t('publish.moreTitles') : t('publish.suggestTitles')}
+          </button>
+          <span className="pd-card__grow" />
           <button type="button" className="link-btn pd-apply" onClick={onApply}>
             <Icon name="copy" size={13} />
             {t('publish.applyOthers')}
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </section>
   );
 }

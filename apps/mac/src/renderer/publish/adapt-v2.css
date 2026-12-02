@@ -66,15 +66,11 @@
 
 /*
  * 適配's actions in the mode bar (V-03): an adaptive toolbar of its own
- * width that shrinks only once the path has given way (to 96), folding as
+ * width that shrinks only once the path has given way (to 96, its basis is 0), folding as
  * measured; the primary button and the inspectors never move.
  */
 :root[data-shell='v2'] .v2-modebar__acts:not([hidden]) {
   display: contents;
-}
-:root[data-shell='v2'] .v2-modebar:has(.v2-adapt-acts) .v2-modebar__path {
-  flex-shrink: 50;
-  min-width: 96px;
 }
 :root[data-shell='v2'] .v2-adapt-acts {
   min-width: 28px;

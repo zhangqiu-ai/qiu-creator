@@ -7,7 +7,15 @@ import {
   SegmentedControlItem,
 } from '@ui-sdk/react/segmented-control';
 import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
-import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
 import type { SideTab } from './editor-side.js';
 import { useSideStore } from './EditorSide.js';
 import { useChangeEvents } from './events.js';
@@ -104,6 +112,50 @@ const NEXT: Record<WorkMode, { mode: WorkMode; label: Parameters<typeof t>[0] } 
   publish: null,
 };
 
+/**
+ * The path's folding (board 04 ②, DESIGN.md 「自適應收合」): the status pill
+ * goes first, then the project, and only when the title, project and status
+ * do not fit the path's width. The path's width does not depend on what it
+ * shows (flex-basis 0), so folding cannot change the room it is measured in.
+ */
+function usePathFold(deps: readonly string[]): {
+  path: RefObject<HTMLDivElement | null>;
+  ruler: RefObject<HTMLSpanElement | null>;
+  level: 0 | 1 | 2;
+} {
+  const path = useRef<HTMLDivElement>(null);
+  const ruler = useRef<HTMLSpanElement>(null);
+  const [level, setLevel] = useState<0 | 1 | 2>(0);
+  const [room, setRoom] = useState(0);
+  useLayoutEffect(() => {
+    const el = path.current;
+    if (el === null) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry !== undefined) setRoom(entry.contentRect.width);
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+  const key = deps.join('\u0000');
+  useLayoutEffect(() => {
+    const el = path.current;
+    const r = ruler.current;
+    if (el === null || r === null || room === 0) return;
+    const width = (name: string) =>
+      r.querySelector<HTMLElement>(`[data-measure="${name}"]`)?.getBoundingClientRect().width ?? 0;
+    const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
+    const title = el.querySelector<HTMLElement>('.v2-modebar__title')?.scrollWidth ?? 0;
+    const project = width('project');
+    const status = width('status');
+    const all = title + (project > 0 ? project + gap : 0) + (status > 0 ? status + gap : 0);
+    const next = all <= room ? 0 : all - (status > 0 ? status + gap : 0) <= room ? 1 : 2;
+    setLevel((old) => (old === next ? old : next));
+  }, [room, key]);
+  return { path, ruler, level };
+}
+
 export function ModeBar({
   client,
   workId,
@@ -138,10 +190,27 @@ export function ModeBar({
   ).filter((k) => k !== null);
   const next = NEXT[mode];
   const shownTitle = title.trim() === '' ? t('tabs.untitled') : title;
+  const statusLabel = report === null ? null : WORK_STATUS[report.status].label;
+  const fold = usePathFold([names.join('、'), statusLabel ?? '', shownTitle]);
   return (
     <div className="v2-modebar" role="group" aria-label={t('workV2.modeBar')}>
-      <div className="v2-modebar__path">
-        {names.length > 0 && (
+      <div ref={fold.path} className="v2-modebar__path" data-fold={fold.level}>
+        {/* What the path holds unfolded, measured each render (DESIGN.md 「自適應收合」). */}
+        <span ref={fold.ruler} className="v2-modebar__ruler" aria-hidden="true" inert>
+          {names.length > 0 && (
+            <span data-measure="project" className="v2-modebar__project-group">
+              <span className="v2-modebar__project">{names.join('、')}</span>
+              <span className="v2-modebar__sep">/</span>
+            </span>
+          )}
+          {statusLabel !== null && (
+            <span data-measure="status" className="v2-modebar__status">
+              <Icon name="circleDashed" size={12} />
+              {statusLabel}
+            </span>
+          )}
+        </span>
+        {names.length > 0 && fold.level < 2 && (
           <>
             <span className="v2-modebar__project" title={names.join('、')}>
               {names.join('、')}
@@ -154,10 +223,10 @@ export function ModeBar({
         <span className="v2-modebar__title" title={shownTitle}>
           {shownTitle}
         </span>
-        {report !== null && (
+        {statusLabel !== null && fold.level < 1 && (
           <span className="v2-modebar__status">
             <Icon name="circleDashed" size={12} />
-            {WORK_STATUS[report.status].label}
+            {statusLabel}
           </span>
         )}
       </div>
