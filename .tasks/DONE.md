@@ -1,3 +1,11 @@
+## QC-168: 選單的 group-label key 重複（UI SDK 警告）
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：MenuGroupLabel 放在 MenuRadioGroup 裡時，key 取的是外層的 radio group；同一個 radio group 裡有好幾個帶標題的 MenuGroup，key 就撞在一起，加 id 也沒用。改成每個帶標題的區塊各自一個 MenuRadioGroup，共用同一個 value 和處理函式，跨區塊單選的行為不變（公眾號排版主題、素材庫 AI 篩選）。開啟 dev 檢查後，修正前 3 支有 10 則警告，修正後 0。gate：單元 1820/0，e2e 一般 187/0/10、v2 41/0/29，動效 187/1/9（失敗的是既有的 editor-v2:66，另開卡）。
+
+**Completed:** 2026-12-01
+
 ## QC-167: 動效模式下 Escape 偶爾收不掉選取工具列
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend

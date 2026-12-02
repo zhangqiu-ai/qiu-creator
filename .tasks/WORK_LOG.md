@@ -1,5 +1,10 @@
 # Work Log
 
+## 2026-12-01 · 合併 workV2 格式修正、QC-168；開 QC-169
+
+- main 的 format:check 恢復通過。QC-168 結案：選單警告歸零。
+- 動效模式下 editor-v2:66 約一半失敗，是既有問題，開 QC-169（P1）。
+
 ## 2026-12-01 · 開 QC-168
 
 - 既有的 [ui-sdk] 警告共 85 則：選單 group-label key 重複，開 QC-168 交給 qc-bugfix；Resizable 的警告已由 M4 修好。合併順序：先合 QC-168，再合測試專員的 578c4e7（打開 dev 檢查）。
