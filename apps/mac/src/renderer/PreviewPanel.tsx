@@ -963,13 +963,14 @@ export function PreviewPanel({
             <button
               type="button"
               className="ui-btn ui-btn--secondary ui-btn--sm v2-adapt-sync"
+              title={t('workV2.adaptSync')}
               disabled={sessions === null || offline}
               onClick={() => {
                 setSync({});
               }}
             >
               <Icon name="sync" size={14} />
-              {t('workV2.adaptSync')}
+              <span className="v2-act__label">{t('workV2.adaptSync')}</span>
             </button>
           </>,
           slots.acts,

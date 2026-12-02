@@ -410,3 +410,20 @@
 :root[data-shell='v2'] .sync__radio[aria-checked='true']::before {
   border: 5px solid var(--ui-action-primary);
 }
+
+/* A narrow mode bar (V-07 widths): 適配's two actions keep their icons; the names stay for screen readers and tips. */
+@container modebar (max-width: 1100px) {
+  :root[data-shell='v2'] .v2-modebar__acts .ui-btn {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+  }
+  :root[data-shell='v2'] .v2-modebar__acts .v2-act__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}

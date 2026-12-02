@@ -1532,7 +1532,7 @@ export function ExtractTools({
         }}
       >
         <Icon name="close" size={12} />
-        {t('publish.stop')}
+        {v2 ? <span className="v2-act__label">{t('publish.stop')}</span> : t('publish.stop')}
       </button>
     );
   return (
@@ -1555,7 +1555,12 @@ export function ExtractTools({
         }}
       >
         <Icon name="spark" size={13} />
-        {t(v2 ? 'workV2.adaptRefine' : 'publish.extract')}
+        {v2 ? (
+          // A narrow mode bar shows the icon only; the name stays for screen readers.
+          <span className="v2-act__label">{t('workV2.adaptRefine')}</span>
+        ) : (
+          t('publish.extract')
+        )}
       </button>
       {ask && (
         <Dialog
