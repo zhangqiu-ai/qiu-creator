@@ -1,3 +1,11 @@
+## QC-168: 選單的 group-label key 重複（UI SDK 警告）
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+UI SDK 在 development 檢查下警告：`menu: two "group-label" parts share the key "_r_xx_". Give each an id or a unique value.`。v1 有 3 支 e2e 會觸發（menu-open-keys:57、wechat-layout:153、ai-images-library:42），兩種模式都會。用到 MenuGroup 加 MenuGroupLabel、而且沒給 id 的地方：preview/WechatLayout.tsx:105–106（排版主題選單）、AssetFilters.tsx:212–243 與 340–341（素材庫 AI 篩選）。M4 已經加上規則：console 只要出現 [ui-sdk] 警告就判失敗；測試專員的 578c4e7 打開 dev 檢查之後，這 3 支會讓所有人的 gate 變紅，所以要先修。照 UI SDK 契約給每個 label id 或唯一的 value，並確認 v2 也沒有同類問題。不准加白名單。
+
+**Started:** 2026-12-01
+
 
 ## QC-161: 全軟體 UI／UX 重構
 
