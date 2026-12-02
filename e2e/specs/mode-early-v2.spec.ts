@@ -126,3 +126,54 @@ test('v2 預覽的 slot 晚出現或換了一個：預覽跟著掛上（QC-173�
   await expect(pane(page).locator(`#v2-platbar-${work.id} [role='tablist']`)).toBeVisible();
   await expect(preview).toBeVisible();
 });
+
+test('v2 點作品卡之後抓取較久：卡片馬上標成忙碌，150 ms 後出現轉圈；很快打開時不閃（QC-161 M6 第三批）', async ({
+  desktop,
+}) => {
+  const { page, backend } = desktop;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const slow = await backend.client.works.create({
+    title: '慢慢打開的作品',
+    markdown: '慢慢打開的作品\n\n第一段。\n',
+    source: 'mac-app',
+  });
+  await backend.client.works.create({
+    title: '很快打開的作品',
+    markdown: '很快打開的作品\n\n第一段。\n',
+    source: 'mac-app',
+  });
+  await expect(nav(page)).toBeVisible();
+  await switchToV2(page);
+  const library = () =>
+    nav(page)
+      .getByRole('button', { name: /^全部作品/ })
+      .first()
+      .click();
+  await library();
+
+  // Quick: the spinner never appears, not even for a frame.
+  await page.evaluate(`{
+    window.qcOpeningSeen = false;
+    new MutationObserver(() => {
+      if (document.querySelector('.wcard__opening, .tbl__opening')) window.qcOpeningSeen = true;
+    }).observe(document.body, { childList: true, subtree: true });
+  }`);
+  await page.locator('.card-grid .wcard').filter({ hasText: '很快打開的作品' }).click();
+  await expect(pane(page).locator('main.editor')).toBeVisible();
+  expect(await page.evaluate<boolean>('window.qcOpeningSeen')).toBe(false);
+
+  // Slow: busy at once, the spinner after 150 ms, both gone once the work is open.
+  await library();
+  const card = page.locator('.card-grid .wcard').filter({ hasText: '慢慢打開的作品' });
+  const hold = holdWorkFetch(backend.app.server, slow.id);
+  await card.click();
+  await expect.poll(() => hold.seen()).toBe(1);
+  await expect(card).toHaveAttribute('aria-busy', 'true');
+  await expect(card.locator('.wcard__opening')).toBeVisible();
+  await expect(card).toHaveClass(/wcard--opening/);
+  hold.release();
+  await expect(pane(page).locator('main.editor')).toBeVisible();
+  await library();
+  await expect(card).not.toHaveAttribute('aria-busy');
+  await expect(card.locator('.wcard__opening')).toHaveCount(0);
+});

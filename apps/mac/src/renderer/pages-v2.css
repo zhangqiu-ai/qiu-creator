@@ -122,3 +122,22 @@
   flex-wrap: wrap;
   row-gap: 6px;
 }
+
+/* A work being fetched to open (QC-161 M6 batch 3): after 150 ms, a still tint and one
+   spinner on its card or row, so the click is seen; a quick open shows nothing. */
+:root[data-shell='v2'] .wcard--opening,
+:root[data-shell='v2'] .wcard--opening:hover {
+  background: var(--ui-bg-selected);
+}
+:root[data-shell='v2'] .wcard__opening {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: var(--qc-z-mark);
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .tbl__opening {
+  flex: none;
+  margin-left: 8px;
+  color: var(--ui-text-secondary);
+}
