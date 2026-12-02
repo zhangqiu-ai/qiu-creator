@@ -1,8 +1,16 @@
-## QC-169: editor-v2.spec.ts:66 在動效模式約一半失敗
+## QC-171: 動效模式下兩則提示進場時重疊（image-post.spec.ts:217）
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
 
-`e2e/specs/editor-v2.spec.ts:66`（QC-161 M3）在動效模式下，素材欄磁磚的位置對不上（第 296 行，226 對 609）。用 `--repeat-each=6` 跑有 3 次失敗；不論有沒有 QC-168 的改動結果都一樣，所以是 main 上本來就有的問題，會讓所有人的 gate 有一半機率變紅。推測是測試在磁磚還在進場動畫時就量位置，但也可能是產品的版面跳動。要從根因修好，分清楚是產品還是測試；不得放寬斷言、加長逾時或加重試。
+「兩則提示同時出現時上下堆疊，不重疊」在 gate 的動效模式反覆失敗（G9b 的兩次全套都失敗）：上面那則的底是 842.37，下面那則的頂是 841.63，重疊 0.75px；單獨跑時會過。要分清楚：是測試在進場動畫期間就量位置，還是產品在進場時真的會重疊（人看得到的話就是產品問題）。從根因修好，不准放寬斷言、加長逾時或加重試。editor-tabs.spec.ts:65（tab--flash 5 秒沒出現）在一般模式失敗過一次，一併觀察。
+
+**Started:** 2026-12-01
+
+## QC-172: start-guard 子行程測試在高負載下逾時
+
+**Priority:** P2 | **Assignee:** qc-backend | **Tags:** M3, test
+
+services/mac-server/test/start-guard.test.ts「refuses without CREATORHUB_HOME」是 QC-155 留下的子行程測試，在 G8、G9b、測試專員的 gate 裡，負載 14–23 時各逾時過一次（5 秒）。不准加長逾時。改成在同一個行程內測 main 的啟動前檢查（把判斷和 process.exit 拆開），子行程測試只留最少的一支做端到端確認；保證覆蓋不變。
 
 **Started:** 2026-12-01
 

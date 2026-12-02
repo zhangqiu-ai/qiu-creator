@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { editMode } from '../fixtures/editor.js';
 
 /*
  * QC-072: switching to 視覺 never asks. HTML, footnotes, reference links and
@@ -63,9 +64,9 @@ test('切換到視覺不再詢問；HTML、腳註、參照、數學原樣保留�
   await shot(page, '01-visual-img');
 
   // 原始碼 → 視覺 in one click each, no confirmation, nothing rewritten.
-  await pane.getByRole('button', { name: '原始碼', exact: true }).click();
+  await editMode(page, 'source');
   await expect(pane.locator('textarea.qc-md-editor__source')).toHaveValue(DOC);
-  await pane.getByRole('button', { name: '視覺', exact: true }).click();
+  await editMode(page, 'visual');
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(content).toBeVisible();
@@ -74,7 +75,9 @@ test('切換到視覺不再詢問；HTML、腳註、參照、數學原樣保留�
 
   // An edit elsewhere saves; every raw piece comes back unchanged.
   await content.getByText('尾段。').click();
-  await page.keyboard.press('End');
+  // To the end of the line. macOS has no End-moves-the-caret: End scrolls to the end of the
+  // document (the caret stays where the click put it); ⌘→ is the Mac key (QC-170).
+  await page.keyboard.press('Meta+ArrowRight');
   await page.keyboard.type('新增');
   await expect.poll(async () => (await c.works.get(work.id)).markdown).toContain('尾段。新增');
   const saved = (await c.works.get(work.id)).markdown;

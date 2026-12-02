@@ -1013,7 +1013,11 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
   - 以上都不會建立任務。
 - **雲端 AI：** 金鑰、首次使用告知與同意、預算都沿用既有的 AI 任務機制，沒有同意回 `ai_consent_required`。
 - **寫入：** 和其他改寫不同，不走 accept。任務成功時，finalizer（`writeDraft`）用 `works.acceptAi` 寫成 `ai_accepted` 版本，帶 `ai_job_id`，以建立任務時的版本為 base。空白的上一版留在歷史，可以一鍵恢復。
-- **使用者先打了字：** 寫入前發現作品版本已經變了，或正文已經不是空白，就不寫。結果的 `draft` 是 `{status: 'skipped', reason: 'user_edited', revision_id: null}`，草稿只留在 `text` 裡，做法和 G4 相同。寫入成功時是 `{status: 'written', revision_id}`。
+- **任務期間作品有變動（G9b）：**
+  - 只看正文。寫入前正文仍是空白（包括只有空白字元），就照樣寫入，而且以**最新的版本**為 base：使用者在這段期間改的標題、狀態、標籤都會保留，不算衝突。
+  - 正文已經有內容（使用者先打了字），就不寫。結果的 `draft` 是 `{status: 'skipped', reason: 'user_edited', revision_id: null}`，草稿只留在 `text` 裡。
+  - 寫入成功時是 `{status: 'written', revision_id}`。
+  - 這和 G4 不同。G4 只要欄位被改過就跳過；起草要保護的只有使用者寫的正文。
 - **MCP：** `/works/:id/ai/` 照舊整段排除，理由補上「這條也會寫入作品，只能由使用者在 App 觸發」。
 
 ### AI 值採用到平台欄位（QC-161 G8）

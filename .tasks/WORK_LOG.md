@@ -1,5 +1,17 @@
 # Work Log
 
+## 2026-12-01 · 合併 G9b，開 QC-171、QC-172
+
+- AI 起草只看正文是否仍空白，期間改標題不會擋（G9b）。三次 gate 的失敗都和 G9b 無關，總監決定合併：image-post:217 動效重疊（開 QC-171，給 qc-bugfix）、start-guard 高負載逾時（開 QC-172，給 qc-backend）。pnpm.mjs 確認有效。
+
+## 2026-12-01 · 合併 QC-169、QC-170
+
+- 切換檢查器分頁時不再有半高跳動（v1、v2 都受惠）。raw-syntax 的 End 失敗是測試寫法的問題（macOS 的 End 不移動游標），改用 ⌘→。known 剩 70。
+
+## 2026-12-01 · 合併 C 類 editor-insert，開 QC-170
+
+- editor-insert 改成兩種外殼都跑；known 從 72 降到 71。gate 全綠（單元 1829/0；e2e 一般 192/0/10、v2 56/0/29、動效 193/0/9）。開 QC-170（v2 按 End 後打字位置錯）。
+
 ## 2026-12-01 · 合併 QC-161 後端 G9
 
 - rewrite 新增 mode: draft：只能用在空白文章，依標題和補充指令起草，直接寫成 ai_accepted 版本（帶 ai_job_id），可以從歷史恢復；任務進行中使用者先打了字就 skipped／user_edited。另外新增 draft_needs_empty_work、draft_needs_title、draft_needs_article 三個錯誤碼。gate：單元 1829/0；e2e 一般 192/0/10、動效 193/0/9、v2 59/0/29。

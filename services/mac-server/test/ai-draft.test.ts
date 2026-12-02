@@ -116,6 +116,34 @@ describe('用 AI 起草 (QC-161 G9)', () => {
     expect((await s.client.works.get(work.id)).markdown).toBe('我自己先寫了。\n');
   });
 
+  it('still writes when only the title changed meanwhile, keeping the new title (G9b)', async () => {
+    const { s, fake } = await start();
+    const work = await s.client.works.create({ title: '京都秋天' });
+    fake.script('openai', { ...ok('openai', DRAFT, 'gpt-5.5'), delayMs: 1500 });
+    const { job } = await s.client.ai.rewrite(work.id, { provider: 'openai', mode: 'draft' });
+    for (let i = 0; fake.for('openai').length < 1; i += 1) {
+      if (i > 500) throw new Error('the job never asked the AI');
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const renamed = await s.client.works.patch(work.id, {
+      base_revision: work.current_revision_id,
+      title: '京都的秋天',
+    });
+    expect(renamed.current_revision_id).not.toBe(work.current_revision_id);
+    const done = await finished(s, job.id);
+    const draft = rewriteOf(done)?.draft;
+    expect(draft).toMatchObject({ status: 'written', reason: null });
+    const now = await s.client.works.get(work.id);
+    expect(now).toMatchObject({ title: '京都的秋天', markdown: DRAFT });
+    expect(now.current_revision_id).toBe(draft?.revision_id);
+    const [latest] = (await s.client.works.revisions(work.id)).items;
+    expect(latest).toMatchObject({
+      source: 'ai_accepted',
+      ai_job_id: job.id,
+      parent_revision_id: renamed.current_revision_id,
+    });
+  });
+
   it('refuses a work with text, a stale base, a work with no title or instruction, and non-articles', async () => {
     const { s } = await start();
     const full = await s.client.works.create({ title: '有內容', markdown: '已經寫了。\n' });
