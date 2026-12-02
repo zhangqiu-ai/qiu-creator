@@ -210,6 +210,39 @@ describe('WorkSession against mac-server', () => {
     service.dispose();
   });
 
+  it('sends no autosave while fetching the written body, and saves after (QC-161 M6)', async () => {
+    const work = await client.works.create({ title: '起草', markdown: '' });
+    const mine = new WorkSession(client, work, { autosaveMs: 5 });
+    const service = new WorkSession(client, work);
+    service.edit({ markdown: 'AI 写的草稿\n' });
+    await service.save();
+    let release = () => {};
+    const fetched = mine.fetchServerVersion();
+    mine.fetchServerVersion = () =>
+      new Promise((resolve) => {
+        release = () => {
+          resolve(fetched);
+        };
+      });
+    const adopting = mine.adoptWrittenBody();
+    await new Promise((r) => setTimeout(r, 0));
+    mine.edit({ title: '起草：新标题' });
+    // Longer than the autosave delay: nothing was sent with the old base, so no conflict.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(mine.snapshot.status).not.toBe('conflict');
+    release();
+    expect(await adopting).toBe('adopted');
+    await vi.waitFor(() => {
+      expect(mine.snapshot.status).toBe('saved');
+    });
+    expect(await client.works.get(work.id)).toMatchObject({
+      title: '起草：新标题',
+      markdown: 'AI 写的草稿\n',
+    });
+    mine.dispose();
+    service.dispose();
+  });
+
   it('puts the latest title on the written body, not the one from before the fetch (QC-161 M6)', async () => {
     const work = await client.works.create({ title: '起草', markdown: '' });
     const mine = new WorkSession(client, work, { autosaveMs: 60_000 });
