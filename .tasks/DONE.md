@@ -1,3 +1,11 @@
+## QC-167: 動效模式下 Escape 偶爾收不掉選取工具列
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：根因在產品程式。在工具列裡按 Escape 時，`backToText()` 會把選取放回去，因而觸發 selectionchange，200 ms 後工具列又冒出來；動效模式的退場動畫把中間的空檔壓到約 90 ms，輪詢偶爾錯過。改成選取還原後標成「已用過」，和 run() 的做法相同。新增 v1、v2 各一條 e2e：修正前動效模式 6/6 失敗，修正後動效連跑 40/40、一般模式 24/24；pnpm gate 全綠。
+
+**Completed:** 2026-12-01
+
 ## QC-126: e2e 提速（覆蓋不變）
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3

@@ -1,12 +1,3 @@
-## QC-167: 動效模式下 Escape 偶爾收不掉選取工具列
-
-**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
-
-`e2e/specs/selection-toolbar.spec.ts:167`（QC-140）在 `pnpm gate` 的動效模式失敗兩次：一次負載 13.2，一次只有 6.6。都卡在步驟「選取在下方：清單往有空間的方向開」：打開過 Prompt 清單後，`selectAt()` 先按 Escape，第 67 行 `.ftb` 在 5 秒內一直還有 1 個。可能是第一下 Escape 只關了清單，或者工具列的退場動畫沒有完成。trace 在 parity worktree 的 tmp/playwright-motion/selection-toolbar-打開-Prompt-…。要用 trace 分清楚是產品時序還是測試少等一步，從根因修好；不得放寬斷言、加長逾時或加重試。v1、v2 都要確認。
-
-**Started:** 2026-12-01
-
-
 
 ## QC-161: 全軟體 UI／UX 重構
 

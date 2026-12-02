@@ -1,5 +1,10 @@
 # Work Log
 
+## 2026-12-01 · 合併 QC-167；開發版重開
+
+- 按 Escape 後選取工具列不再自己冒回來，已合併。
+- 使用者回報開發版打開時出現 vite「Failed to resolve import @lexical/rich-text」。原因：M3 合併進主 checkout 時新增了依賴，正在跑的開發版用的還是舊的 vite 依賴快取。已清掉 apps/mac/node_modules/.vite，執行 pnpm install --offline 後重開，沒有錯誤。之後合併到 main，只要改了依賴，就要重開開發版。
+
 ## 2026-12-01 · 合併資料保護 e2e
 
 - 新增 data-protection.spec（6 個測試）：唯讀的三種情況（外部掛載、原檔不見、資料夾卸載）v1 和 v2 各一支；另外還有儲存失敗重試不丟字、409 保留雙方、Finder 拖入、AI／Agent 直接寫入可從歷史恢復。單獨在兩種模式各跑 3 次，18/18；gate 單元 1818/0，e2e 一般 182/0/10、動效 183/0/9，開始時負載 10.2。順帶修了 gate 在某條 lane 失敗後分錯 worker 的問題。
