@@ -22,6 +22,7 @@ import {
 } from 'react';
 import { Chip } from './Chip.js';
 import { isV2 } from './shell.js';
+import { useLate } from './late.js';
 import { useOpening } from './work-v2.js';
 import { cutTipIf, FullTextTip } from './ui/Truncate.js';
 import { anchorOf, ContextMenu, type MenuAnchor, type MenuEntry } from './ContextMenu.js';
@@ -334,18 +335,25 @@ export function LibraryPage({
         .catch(() => undefined);
   }, [client, appliedQuery, projectId, unassigned]);
 
-  /** A new filter: start again from its first page. */
+  /**
+   * A new filter: start again from its first page. Only the search changed (QC-181): the
+   * works on screen stay until the new results are in, so typing never blanks the grid.
+   */
+  const lastScope = useRef<string | null>(null);
   const load = useCallback(() => {
     ++request.current;
     setFailed(false);
     setAllRefs(null);
-    void feed.reset((cursor, limit) =>
+    const scopeKey = JSON.stringify([projectId, unassigned, type, status]);
+    const sameScope = lastScope.current === scopeKey;
+    lastScope.current = scopeKey;
+    const fetchPage = (cursor: string | null, limit: number) =>
       client.works
         .list({ ...listQuery, limit, ...(cursor === null ? {} : { cursor }) })
-        .then((res) => ({ items: res.items, next_cursor: res.next_cursor, total: res.total })),
-    );
+        .then((res) => ({ items: res.items, next_cursor: res.next_cursor, total: res.total }));
+    void (sameScope ? feed.replace(fetchPage) : feed.reset(fetchPage));
     loadCounts();
-  }, [client, feed, listQuery, loadCounts]);
+  }, [client, feed, listQuery, loadCounts, projectId, unassigned, type, status]);
 
   /** Something changed (here, elsewhere, on another device): read again as far as loaded. */
   const refresh = useCallback(() => {
@@ -410,14 +418,15 @@ export function LibraryPage({
 
   // Search is debounced and never runs while the IME is still composing.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // QC-181: sent once typing pauses (180 ms); the highlight follows the search it belongs to.
   const onQuery = (value: string, composing: boolean) => {
     setQuery(value);
     if (timer.current !== null) clearTimeout(timer.current);
     if (composing) return;
-    setHighlight(value);
     timer.current = setTimeout(() => {
       setAppliedQuery(value);
-    }, 250);
+      setHighlight(value);
+    }, 180);
   };
 
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1438,7 +1447,9 @@ export function LibraryPage({
   // turning Reduce Motion on or off never redraws it.
   const fewCards = shown.length <= LAYOUT_LIMIT;
   const animateCards = moves(motionMode) && fewCards;
-  const gridKey = `${type}|${status}|${appliedQuery}|${libraryScope.kind}|${projectId ?? ''}`;
+  // Not the search (QC-181): cards that stay in the results keep their place and never remount.
+  const gridKey = `${type}|${status}|${libraryScope.kind}|${projectId ?? ''}`;
+  const searching = useLate(feedState.loading && works !== null && appliedQuery.trim() !== '', 300);
   const loadView = useSkeletonGate(works === null && !failed);
 
   return (
@@ -1558,7 +1569,12 @@ export function LibraryPage({
                       onQuery(e.currentTarget.value, false);
                     }}
                   />
-                  <kbd>⌘F</kbd>
+                  {/* A slow search says so here after 300 ms; the results stay meanwhile. */}
+                  {searching ? (
+                    <span className="spin search__busy" aria-hidden="true" />
+                  ) : (
+                    <kbd>⌘F</kbd>
+                  )}
                 </label>
                 <FilterMenu
                   type={type}

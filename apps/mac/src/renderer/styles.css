@@ -9259,3 +9259,11 @@ mark.hit {
 .set-row--block .sem-card {
   margin-top: 0;
 }
+
+/* QC-181: a slow search's busy sign in the field, where ⌘F was. */
+.search__busy {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--qc-ink3);
+}

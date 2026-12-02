@@ -88,6 +88,7 @@ import {
   type SearchFilters,
 } from './asset-search.js';
 import { isV2 } from './shell.js';
+import { useLate } from './late.js';
 import { cutTipIf } from './ui/Truncate.js';
 
 type KindFilter = 'all' | AssetKind;
@@ -293,11 +294,35 @@ export function AssetsPage({
     }
   }, [client, kind, filters, appliedQuery, scope, project]);
 
+  // QC-181: only the search changed? The tiles on screen stay until the new results are in.
+  const lastScope = useRef<string | null>(null);
+  const [loadingSearch, setLoadingSearch] = useState(false);
   useEffect(() => {
     limit.current = PAGE_SIZE;
-    setListing(null);
+    const scopeKey = JSON.stringify([scope, kind, filters, project?.id ?? null]);
+    if (lastScope.current !== scopeKey) setListing(null);
+    else setLoadingSearch(true);
+    lastScope.current = scopeKey;
     load();
-  }, [load]);
+  }, [load, scope, kind, filters, project]);
+  useEffect(() => {
+    setLoadingSearch(false);
+  }, [listing]);
+  const busy = useLate(loadingSearch && appliedQuery.trim() !== '', 300);
+  // Sent once typing pauses (180 ms), never in the middle of an input-method composition.
+  const queryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const applySoon = (value: string) => {
+    if (queryTimer.current !== null) clearTimeout(queryTimer.current);
+    queryTimer.current = setTimeout(() => {
+      setAppliedQuery(value);
+    }, 180);
+  };
+  useEffect(
+    () => () => {
+      if (queryTimer.current !== null) clearTimeout(queryTimer.current);
+    },
+    [],
+  );
 
   useRefreshOn(['asset'], load);
   const mounts = useMounts(client);
@@ -1027,13 +1052,13 @@ export function AssetsPage({
                       }}
                       onChange={(e) => {
                         setQuery(e.target.value);
-                        if (!(e.nativeEvent as InputEvent).isComposing)
-                          setAppliedQuery(e.target.value);
+                        if (!(e.nativeEvent as InputEvent).isComposing) applySoon(e.target.value);
                       }}
                       onCompositionEnd={(e) => {
-                        setAppliedQuery(e.currentTarget.value);
+                        applySoon(e.currentTarget.value);
                       }}
                     />
+                    {busy && <span className="spin search__busy" aria-hidden="true" />}
                   </label>
                 )}
                 <div className="seg" role="group" aria-label={t('assets.scopeGroup')}>

@@ -121,8 +121,9 @@ test('v2 效能：五萬字五十張圖的作品、五百件作品的作品庫',
   );
   const search = page.getByRole('searchbox', { name: /搜尋作品/ });
   await time(
-    '作品庫：⌘K（v1 是 ⌘F）到搜尋框',
-    () => page.keyboard.press(v1 ? 'Meta+f' : 'Meta+k'),
+    // ⌘F in both: v2's ⌘K is the one search since QC-180.
+    '作品庫：⌘F 到搜尋框',
+    () => page.keyboard.press('Meta+f'),
     () => expect(search).toBeFocused(),
   );
   await time(
