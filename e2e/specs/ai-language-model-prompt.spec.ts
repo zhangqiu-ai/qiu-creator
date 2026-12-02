@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
+import { aiAction } from '../fixtures/editor.js';
 import { showSideTab } from '../fixtures/side.js';
 
 /*
@@ -35,6 +36,13 @@ const content = (page: Page): Locator => page.locator('.qc-md-editor__content');
 const toolbar = (page: Page): Locator => page.getByRole('toolbar', { name: 'AI 工具' });
 const panel = (page: Page): Locator => page.getByRole('complementary', { name: 'AI' });
 
+/** These specs stay in the shell they start in (QC_SHELL=v2 is the v2 lane, QC-161). */
+const V2 = process.env['QC_SHELL'] === 'v2';
+/**
+ * Where 輸出語言 and 模型 are switched: v1's floating toolbar (and the panel, in step),
+ * v2's AI inspector only (QC-161 M3: the bar is 粗體 斜體 連結 | 問 AI | 更多).
+ */
+const picker = (page: Page): Locator => (V2 ? panel(page) : toolbar(page));
 async function selectInVisual(page: Page, text: string): Promise<void> {
   const found = await page.evaluate<boolean>(`(() => {
     const root = document.querySelector('.qc-md-editor__content');
@@ -105,8 +113,9 @@ test('語言與模型：工具列與面板同步、存在服務端；候選標�
   await test.step('工具列的語言選單：跟隨原文寫出偵測結果；改成简体中文後全域保存', async () => {
     await selectInVisual(page, '紅葉與寺廟');
     await expect(toolbar(page)).toBeVisible();
-    await toolbar(page).getByRole('button', { name: '輸出語言' }).click();
-    const list = toolbar(page).getByRole('listbox', { name: '輸出語言' });
+    if (V2) await showSideTab(page, 'AI');
+    await picker(page).getByRole('button', { name: '輸出語言' }).click();
+    const list = picker(page).getByRole('listbox', { name: '輸出語言' });
     await expect(list.getByRole('option', { name: /跟隨原文/ })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -115,18 +124,19 @@ test('語言與模型：工具列與面板同步、存在服務端；候選標�
     await shot(page, '1-language');
     await list.getByRole('option', { name: '簡體中文' }).click();
     await expect.poll(async () => (await c.ai.preferences()).output_language).toBe('zh-Hans');
-    await expect(toolbar(page).getByRole('button', { name: '輸出語言' })).toHaveText('簡中');
-    // The panel shows the same choice.
+    if (!V2)
+      await expect(toolbar(page).getByRole('button', { name: '輸出語言' })).toHaveText('簡中');
+    // The panel shows the same choice (in v2 it is where it was chosen).
     await expect(panel(page).getByRole('button', { name: '輸出語言' })).toHaveText('簡體中文');
   });
 
   await test.step('模型選單：只列就緒的供應商，選 New API 的模型後改寫送到它', async () => {
     await selectInVisual(page, '紅葉與寺廟');
-    await toolbar(page).getByRole('button', { name: '模型' }).click();
-    const list = toolbar(page).getByRole('listbox', { name: '模型' });
+    await picker(page).getByRole('button', { name: '模型' }).click();
+    const list = picker(page).getByRole('listbox', { name: '模型' });
     await expect(list.getByRole('group', { name: 'Claude' })).toBeVisible();
     await expect(list.getByRole('group', { name: 'New API' })).toBeVisible();
-    await toolbar(page).getByRole('searchbox', { name: '搜尋模型' }).fill('kimi');
+    await picker(page).getByRole('searchbox', { name: '搜尋模型' }).fill('kimi');
     await expect(list.getByRole('option')).toHaveCount(1);
     await shot(page, '2-model');
     await list.getByRole('option', { name: 'kimi-k3' }).click();
@@ -140,7 +150,7 @@ test('語言與模型：工具列與面板同步、存在服務端；候選標�
 
     upstream.script('new-api', ok('new-api', '第一段寫紅葉與古寺，清晨的光線柔和。', 'kimi-k3'));
     await selectInVisual(page, '紅葉與寺廟');
-    await toolbar(page).getByRole('button', { name: '潤色' }).click();
+    await (await aiAction(page, '潤色')).click();
     await expect(page.locator('.inline-ai__diff')).toBeVisible();
     const sent = JSON.stringify(upstream.for('new-api').at(-1)?.body ?? {});
     expect(sent).toContain('kimi-k3');
@@ -164,10 +174,11 @@ test('Prompt 快選：⌘K、最近使用置頂、其他場景停用、直接輸
   await test.step('⌘K 打開；圖片用的指令看得到但停用；搜尋可用拼音', async () => {
     await selectInVisual(page, '紅葉與寺廟');
     await expect(toolbar(page)).toBeVisible();
-    await page.keyboard.press('Meta+k');
-    const search = toolbar(page).getByRole('combobox', { name: '搜尋 prompt，或直接輸入指令' });
+    // ⇧⌘K in v2, where ⌘K is the global search (QC-161 M2-3).
+    await page.keyboard.press(V2 ? 'Meta+Shift+k' : 'Meta+k');
+    const search = page.getByRole('combobox', { name: '搜尋 prompt，或直接輸入指令' });
     await expect(search).toBeFocused();
-    const list = toolbar(page).getByRole('listbox', { name: 'Prompt' });
+    const list = page.getByRole('listbox', { name: 'Prompt' });
     await expect(list.getByRole('option', { name: /小紅書口吻/ })).toBeVisible();
     await expect(list.getByRole('option', { name: /水彩插畫/ })).toHaveAttribute(
       'aria-disabled',
@@ -187,7 +198,7 @@ test('Prompt 快選：⌘K、最近使用置頂、其他場景停用、直接輸
   await test.step('套用 prompt：送出指令內容；候選標「prompt 指定」與它的語言', async () => {
     upstream.script('anthropic', ok('anthropic', '第一段寫紅葉與寺廟✨清晨的光超好～'));
     // Typed text comes first (↩ would send it as an instruction); the prompt is picked from the list.
-    await toolbar(page)
+    await page
       .getByRole('listbox', { name: 'Prompt' })
       .getByRole('option', { name: /小紅書口吻/ })
       .click();
@@ -205,23 +216,23 @@ test('Prompt 快選：⌘K、最近使用置頂、其他場景停用、直接輸
 
   await test.step('用過的 prompt 置頂在「最近使用」', async () => {
     await selectInVisual(page, '竹林小徑');
-    await toolbar(page).getByRole('button', { name: 'Prompt' }).click();
-    const list = toolbar(page).getByRole('listbox', { name: 'Prompt' });
+    await (await aiAction(page, 'Prompt')).click();
+    const list = page.getByRole('listbox', { name: 'Prompt' });
     await expect(list.locator('.qpop__hd').first()).toHaveText('最近使用');
     await expect(list.getByRole('option').first()).toContainText('小紅書口吻');
   });
 
   await test.step('直接輸入：第一項以「…」送出，第二項存成 prompt', async () => {
-    const search = toolbar(page).getByRole('combobox', { name: '搜尋 prompt，或直接輸入指令' });
+    const search = page.getByRole('combobox', { name: '搜尋 prompt，或直接輸入指令' });
     await search.fill('改成第一人稱，語氣輕鬆');
-    const list = toolbar(page).getByRole('listbox', { name: 'Prompt' });
+    const list = page.getByRole('listbox', { name: 'Prompt' });
     await expect(list.getByRole('option').nth(0)).toContainText('以「改成第一人稱，語氣輕鬆」送出');
     await list.getByRole('option', { name: '存成 prompt…' }).click();
-    const name = toolbar(page).getByRole('textbox', { name: '名稱' });
+    const name = page.getByRole('textbox', { name: '名稱' });
     await expect(name).toBeFocused();
     await name.fill('第一人稱輕鬆語氣');
     await shot(page, '5-save');
-    await toolbar(page).getByRole('button', { name: '儲存' }).click();
+    await page.getByRole('button', { name: '儲存', exact: true }).click();
     await expect(page.getByText('已存成 prompt「第一人稱輕鬆語氣」')).toBeVisible();
     await expect
       .poll(async () => (await c.ai.prompts.list()).items.map((p) => p.name))

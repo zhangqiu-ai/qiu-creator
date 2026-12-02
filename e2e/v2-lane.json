@@ -1,16 +1,6 @@
 {
   "known": [
     {
-      "file": "ai-language-model-prompt.spec.ts",
-      "title": "語言與模型：工具列與面板同步、存在服務端；候選標示語言與模型",
-      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
-    },
-    {
-      "file": "ai-language-model-prompt.spec.ts",
-      "title": "Prompt 快選：⌘K、最近使用置頂、其他場景停用、直接輸入與存成 prompt",
-      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
-    },
-    {
       "file": "ai-save-motion.spec.ts",
       "title": "儲存狀態：只留一個標籤，最後是「已儲存」",
       "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
@@ -29,11 +19,6 @@
       "file": "editor-preview.spec.ts",
       "title": "側邊欄：超出正文上限的橘點、另一處改了標題（409）、窄視窗抽屜、深色與三語",
       "why": "B：已依外殼走，v1 專有的步驟寫明 v2 對應；只剩 QC-179：v2 從預覽回去編輯（在原稿標出第 N 字、刷到時的編輯標題）沒有切換模式，修好後拿掉"
-    },
-    {
-      "file": "editor-scroll.spec.ts",
-      "title": "捲動正文與 AI 面板時，工具列與分頁列不會蓋住內容",
-      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
     },
     {
       "file": "editor-tabs.spec.ts",
@@ -99,11 +84,6 @@
       "file": "library-projects.spec.ts",
       "title": "作品庫項目：側欄、拖放加入、勾選、項目頁、編輯器、刪除與復原",
       "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
-    },
-    {
-      "file": "new-api.spec.ts",
-      "title": "設定 New API、獨立確認使用告知，並切換供應商改寫",
-      "why": "B：入口已改用 goTo；接著用 v1 的「AI 改寫」側邊面板，v2 是 AI 檢查器（M4／M5 後改）"
     },
     {
       "file": "overlay-close-flicker.spec.ts",
