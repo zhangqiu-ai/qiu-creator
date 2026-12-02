@@ -667,6 +667,31 @@ function SessionEditor({
     };
   }, [session, active]);
 
+  // ⌘Z in the text takes the last AI write back, ⇧⌘Z puts it back (QC-176). Before the editor
+  // sees the key: its own undo knows nothing of the write, which the service made.
+  useEffect(() => {
+    if (!active || ai === null) return;
+    const { rewrite } = ai;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || session.isComposing()) return;
+      if (!e.metaKey || e.altKey || e.ctrlKey || e.key.toLowerCase() !== 'z') return;
+      const target = e.target;
+      if (!(target instanceof HTMLElement) || target.closest('input') !== null) return;
+      if (docRef.current?.contains(target) !== true) return;
+      if (e.shiftKey ? !rewrite.canRedo() : !rewrite.canUndoByKey()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      // The text is read in again: the caret goes back into it for the next key.
+      void (e.shiftKey ? rewrite.redo() : rewrite.undo()).then((result) => {
+        if (result === 'restored') editor.current?.focus();
+      });
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [ai, session, active]);
+
   // ---- QC-047: tab badges and where the user was ----------------------------------------------
   useEffect(() => {
     onTabStatus?.({

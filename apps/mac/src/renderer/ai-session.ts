@@ -266,6 +266,11 @@ export interface RewriteState {
   failure: { code: AiFailureCode | null; message: string; detail?: string | null } | null;
   /** Shown after the rewrite was written (or 採用／插入), with 復原. */
   done: RewriteDone | null;
+  /**
+   * What ⇧⌘Z puts back (QC-176): the write just undone with ⌘Z or 復原, and the
+   * revision the undo made. It stands only while the work is still on that one.
+   */
+  redo: { done: RewriteDone; afterRevisionId: string } | null;
   /** One-line note in the idle state (no changes, could not accept, …). */
   notice: string | null;
 }
@@ -283,6 +288,11 @@ export interface RewriteDone {
   lengths: { before: number; after: number };
   /** Where the rewritten text is in the work's Markdown now. */
   range: { start: number; end: number };
+  /**
+   * The work's text right after the write (QC-176): ⌘Z in the text takes the write back
+   * while the text is still exactly this, and leaves it to the editor once it was typed in.
+   */
+  written: string;
 }
 
 export type ApplyResult = 'accepted' | 'conflict' | 'blocked';
@@ -306,6 +316,7 @@ export class RewriteSession {
     picks: [],
     failure: null,
     done: null,
+    redo: null,
     notice: null,
   };
   private readonly listeners = new Set<(s: RewriteState) => void>();
@@ -348,7 +359,14 @@ export class RewriteSession {
   async generate(input: RewriteInput): Promise<void> {
     this.stopWatch();
     this.lastInput = input;
-    this.set({ phase: 'loading', candidate: null, failure: null, done: null, notice: null });
+    this.set({
+      phase: 'loading',
+      candidate: null,
+      failure: null,
+      done: null,
+      redo: null,
+      notice: null,
+    });
     // The candidate is based on the saved revision: save pending edits first.
     await this.work.save();
     let picked: Awaited<ReturnType<AiProviders['pick']>>;
@@ -595,7 +613,9 @@ export class RewriteSession {
           result: c.result,
           lengths: this.lengths() ?? { before: 0, after: 0 },
           range,
+          written: this.work.snapshot.draft.markdown,
         },
+        redo: null,
       });
     } else if (result === 'conflict') {
       // The conflict dialog takes over with the composed text as this window's draft.
@@ -606,15 +626,71 @@ export class RewriteSession {
     return result;
   }
 
-  /** 復原: restore the revision before 採用 as a new revision. */
+  /** 復原 (the card's button, ⌘Z in the text): restore the revision before 採用 as a new revision. */
   async undo(): Promise<'restored' | 'conflict' | 'blocked'> {
     const done = this.state.done;
     if (done === null) return 'blocked';
     const r = await this.work.restore(done.previousRevisionId);
     // The candidate was based on the text before 採用; it is stale now.
-    if (r === 'restored') this.set({ done: null, notice: t('ai.undoneStale') });
-    else if (r === 'conflict') this.set({ done: null, notice: t('ai.undoConflict') });
+    if (r === 'restored') {
+      this.set({
+        done: null,
+        redo: { done, afterRevisionId: this.work.snapshot.baseRevision },
+        notice: t('ai.undoneStale'),
+      });
+    } else if (r === 'conflict') this.set({ done: null, notice: t('ai.undoConflict') });
     return r;
+  }
+
+  /**
+   * Whether ⇧⌘Z has something to put back (QC-176): the undo is the last thing that
+   * happened to the work (nothing typed or saved since), so the write can come back.
+   */
+  canRedo(): boolean {
+    const redo = this.state.redo;
+    return (
+      redo !== null &&
+      this.work.snapshot.baseRevision === redo.afterRevisionId &&
+      !this.work.hasUnsavedChanges()
+    );
+  }
+
+  /**
+   * ⇧⌘Z after ⌘Z or 復原: restore the revision the write made, as a new one, and show the
+   * write again with its 復原. Not when anything was typed or saved since the undo.
+   */
+  async redo(): Promise<'restored' | 'conflict' | 'blocked'> {
+    const redo = this.state.redo;
+    if (redo === null || !this.canRedo()) return 'blocked';
+    const r = await this.work.restore(redo.done.revisionId);
+    if (r === 'restored') {
+      this.set({
+        done: {
+          ...redo.done,
+          revisionId: this.work.snapshot.baseRevision,
+          previousRevisionId: redo.afterRevisionId,
+          written: this.work.snapshot.draft.markdown,
+        },
+        redo: null,
+        notice: null,
+      });
+    } else if (r === 'conflict') this.set({ redo: null, notice: t('ai.undoConflict') });
+    return r;
+  }
+
+  /**
+   * ⌘Z in the text (QC-176): whether it takes the last write back. Only while the text is
+   * still exactly what the write left; once typed in, the editor's own undo goes first,
+   * and when that brings the text back to this the next ⌘Z reaches the write.
+   */
+  canUndoByKey(): boolean {
+    const done = this.state.done;
+    return (
+      done !== null &&
+      this.state.phase === 'idle' &&
+      this.work.snapshot.status !== 'conflict' &&
+      this.work.snapshot.draft.markdown === done.written
+    );
   }
 
   dispose(): void {
