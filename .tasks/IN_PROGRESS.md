@@ -1,3 +1,14 @@
+## QC-173: v2 剛打開作品就切模式不可靠（快捷鍵被吃、預覽一直隱藏）
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** M3, frontend
+
+測試專員回報（QC-161 v2）：
+1. 點作品卡後立刻按 ⌥⌘3：5/5 沒反應，data-mode 一直是 create；等 main.editor 出現再按就正常。
+2. gate 負載 12–20 時，v2 lane 的 wechat-draft:297、wechat-layout:189／390 都是已經 data-mode="publish"，但 #preview-panel 一直 hidden。推測作品還沒掛好就切到發布，PreviewPanel 取 v2-platbar-*／v2-stage-* slot 時拿到 null，畫在退回的位置之後也沒有重取。
+影響：大作品或機器忙時，使用者可能「切到發布卻沒有預覽」，或快捷鍵沒反應。要求：作品載入中按模式快捷鍵要能生效（排隊到可用時再執行，或者立刻切換），slot 晚出現時 portal 要重新掛上；從根因修好，並加 e2e 刻意在作品掛好之前就切模式（不得放寬、不得加重試）。
+
+**Started:** 2026-12-02
+
 ## QC-171: 動效模式下兩則提示進場時重疊（image-post.spec.ts:217）
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
