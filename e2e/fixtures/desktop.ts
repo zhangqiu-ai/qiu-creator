@@ -253,8 +253,9 @@ export const test = base.extend<{ desktop: Desktop }>({
             // QC-065: e2e runs with motion off; QC_E2E_MOTION=on keeps it, to record it
             // (see fixtures/screencast.ts; Playwright's recordVideo hangs the hidden window).
             ...(motionOn ? { CREATORHUB_MOTION: 'on' } : {}),
-            // QC-161: the shell the app starts in. v2 is the app's default since M7; the
-            // specs start in v1 unless the run says QC_SHELL=v2 (the v2 lane).
+            // QC-161: the shell the app starts in. e2e/run.mjs says it for each lane (v2 for
+            // normal and motion, v1 for the fallback lane); a plain Playwright run starts in v1
+            // unless QC_SHELL=v2, as the specs read QC_SHELL the same way.
             QC_SHELL: process.env['QC_SHELL'] === 'v2' ? 'v2' : 'v1',
           },
         });

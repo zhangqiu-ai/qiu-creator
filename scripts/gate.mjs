@@ -7,9 +7,9 @@
 // 2. Takes qc-fullsuite.lock (and waits for the load to be under 15), then
 //    the unit tests, one package at a time (QC-018), every package even after
 //    one fails, with passed／failed／total added up.
-// 3. The e2e gate, every lane at once: motion off, QC_E2E_MOTION=on and the
-//    QC_SHELL=v2 lane (`node e2e/run.mjs --no-build`, which takes qc-e2e.lock
-//    itself and waits for a lower load).
+// 3. The e2e gate, every lane at once: v2 with motion off, v2 with
+//    QC_E2E_MOTION=on, and the v1 fallback lane (QC-161 M7; `node e2e/run.mjs
+//    --no-build`, which takes qc-e2e.lock itself and waits for a lower load).
 //
 // It goes on after a failed step, so one run reports everything; the exit
 // code is 1 when any step failed. `--skip-e2e` stops after step 2; arguments
@@ -17,7 +17,7 @@
 //
 // The release gate: `pnpm gate --app <path>/qiu-creator.app` runs the same
 // steps with e2e on that packaged build instead of a development build (no
-// e2e build; the v2 checks skip themselves, the packaged app is always v1).
+// e2e build; all three lanes, the packaged app starts in the shell QC_SHELL names).
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
@@ -165,7 +165,7 @@ if (built !== undefined) {
       ...e2eArgs,
     ]);
     e2e.counts = e2e.lines
-      .filter((l) => /^e2e\/run: (normal|motion|v2) (passed|FAILED):/.test(l))
+      .filter((l) => /^e2e\/run: (normal|motion|v1) (passed|FAILED):/.test(l))
       .map((l) => l.replace(/^e2e\/run: /, ''))
       .join('; ');
     // The load when the lanes started (e2e/run.mjs waits for the lock and a lower load first).
