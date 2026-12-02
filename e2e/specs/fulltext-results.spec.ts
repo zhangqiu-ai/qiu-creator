@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 import { showSideTab } from '../fixtures/side.js';
 
 /*
@@ -22,9 +23,23 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(dir, `qc151-${name}.png`) });
 }
 
-const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const panel = (page: Page): Locator => page.getByRole('complementary', { name: 'AI' });
 const chips = (page: Page): Locator => panel(page).locator('.ai__preset');
+/** These specs stay in the shell they start in (QC_SHELL=v2 is the v2 lane, QC-161). */
+const V2 = process.env['QC_SHELL'] === 'v2';
+/** An AI action or prompt in the AI panel: v1's chips, v2's inspector buttons (QC-161 M3). */
+const aiPreset = (page: Page, name: string): Locator =>
+  V2
+    ? panel(page).getByRole('button', { name: new RegExp(`^${name}`) })
+    : chips(page).filter({ hasText: name });
+/**
+ * Run a 全文 prompt: v1 picks it, then 依全文生成; v2 runs it when pressed (M3:
+ * suggestions run at once).
+ */
+async function runFullPrompt(page: Page, name: string): Promise<void> {
+  await aiPreset(page, name).click();
+  if (!V2) await panel(page).getByRole('button', { name: '依全文生成' }).click();
+}
 const results = (page: Page): Locator => panel(page).getByRole('region', { name: '全文結果' });
 const cards = (page: Page): Locator => results(page).getByRole('article');
 const editorText = (page: Page): Locator =>
@@ -60,7 +75,7 @@ async function e2eSet(
 }
 
 async function openWork(page: Page, title: string): Promise<void> {
-  await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+  await goTo(page, '全部作品');
   await page
     .getByRole('region', { name: '作品', exact: true })
     .getByRole('button', { name: new RegExp(title) })
@@ -95,9 +110,17 @@ test('全文指令：結果另外顯示、可複製與重新生成，正文與�
   const { c, work } = await setUp(desktop);
   const before = await c.works.get(work.id);
   const versions = (await c.works.revisions(work.id)).items.length;
-  const chip = chips(page).filter({ hasText: '文章摘要提取' });
+  const chip = aiPreset(page, '文章摘要提取');
 
   await test.step('選了全文指令：說明結果另外顯示、不改正文', async () => {
+    if (V2) {
+      test.info().annotations.push({
+        type: 'covered in v2 by',
+        description:
+          'editor-v2-features.spec.ts:231「D3：全文指令的結果另外顯示，正文不變」（v2 按下就執行，沒有「選了」的說明狀態）',
+      });
+      return;
+    }
     await chip.click();
     await expect(chip).toHaveAttribute('aria-pressed', 'true');
     await expect(
@@ -111,7 +134,8 @@ test('全文指令：結果另外顯示、可複製與重新生成，正文與�
   await test.step('生成：結果在「全文結果」，正文、revision、歷史都沒變', async () => {
     upstream.script('anthropic', ok('anthropic', SUMMARY));
     const seen = upstream.seen.length;
-    await panel(page).getByRole('button', { name: '依全文生成' }).click();
+    if (V2) await chip.click();
+    else await panel(page).getByRole('button', { name: '依全文生成' }).click();
     await expect(cards(page)).toHaveCount(1);
     const card = cards(page).first();
     await expect(card).toHaveAccessibleName('文章摘要提取');
@@ -199,9 +223,8 @@ test('全文指令：結果另外顯示、可複製與重新生成，正文與�
 test('全文結果：複製失敗會說明；選取範圍的改寫仍直接寫入（QC-151）', async ({ desktop }) => {
   const { page, app, upstream } = desktop;
   const { c, work } = await setUp(desktop);
-  await chips(page).filter({ hasText: '文章摘要提取' }).click();
   upstream.script('anthropic', ok('anthropic', SUMMARY));
-  await panel(page).getByRole('button', { name: '依全文生成' }).click();
+  await runFullPrompt(page, '文章摘要提取');
   await expect(cards(page)).toHaveCount(1);
 
   await e2eSet(app, { clipboardFails: true, clipboard: null });
@@ -211,7 +234,7 @@ test('全文結果：複製失敗會說明；選取範圍的改寫仍直接寫�
   await e2eSet(app, { clipboardFails: false });
 
   // 潤色 with nothing selected rewrites the whole article and writes it, as before.
-  await chips(page).filter({ hasText: '潤色' }).click();
+  await aiPreset(page, '潤色').click();
   upstream.script('anthropic', ok('anthropic', MD.replace('人還不多', '人很少')));
   await panel(page).getByRole('button', { name: '改寫全文' }).click();
   await expect(panel(page).getByRole('status').filter({ hasText: '已寫入正文' })).toBeVisible();
@@ -224,9 +247,8 @@ test('全文結果在深色模式（QC-151）', async ({ desktop }) => {
   const { page, upstream } = desktop;
   await setUp(desktop);
   await page.emulateMedia({ colorScheme: 'dark' });
-  await chips(page).filter({ hasText: '文章摘要提取' }).click();
   upstream.script('anthropic', ok('anthropic', SUMMARY));
-  await panel(page).getByRole('button', { name: '依全文生成' }).click();
+  await runFullPrompt(page, '文章摘要提取');
   await expect(cards(page)).toHaveCount(1);
   await shot(page, 'result-dark');
 });
