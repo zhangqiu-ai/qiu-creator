@@ -115,3 +115,10 @@
   border-color: transparent;
   background: var(--ui-bg-selected);
 }
+
+/* Agent 提案's header wraps like .page__header: at 760 in English the tools go to a
+   second line together instead of being cut off by the page (QC-161 M6 batch 3). */
+:root[data-shell='v2'] .pr-page__head {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
