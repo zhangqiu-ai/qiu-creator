@@ -1,10 +1,5 @@
 # Backlog
 
-## QC-185: v2「新建作品」選單缺鍵盤功能和說明（⌘N）
-
-**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** M3, frontend
-
-ShellV2.tsx 的 NewWorkMenu／NewWorkItems 和 v1 的作品庫選單有落差：(1) 用 ⌘N 打開後，焦點沒有落在第一項「文章」；(2) 按 1～3 不能直接建立對應類型；(3) 少了每一項的類型說明、數字標記，以及底部的按鍵說明。總監決定：三項都要和 v1 一樣（v2 不能少功能），照 UI SDK 的選單契約做，鍵盤導覽和焦點要對。修好後，video-work 3 則、video-fullscreen 1 則、image-post 第一則從 known 拿掉。M7 前置。
 
 ## QC-186: v2 貼圖／視頻的平台字數膠囊點了沒反應
 
