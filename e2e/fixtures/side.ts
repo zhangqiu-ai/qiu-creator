@@ -65,14 +65,18 @@ async function showInspector(page: Page, name: string): Promise<void> {
 }
 
 /**
- * v2: the work in front to 適配 or 發布 (⌥⌘2, ⌥⌘3), where the preview is
- * (#preview-panel in the stage). Back to 創作 with 'create' (⌥⌘1).
+ * v2: the work in front to 適配 or 發布 (the mode bar), where the preview is
+ * (#preview-panel in the stage). Back to 創作 with 'create'.
  */
 export async function showStage(page: Page, mode: 'create' | 'adapt' | 'publish'): Promise<void> {
   const pane = page.locator('.tab-pane:not([hidden])');
+  // The work is loaded first (its editor mounted; hidden in 適配 and 發布), as a person
+  // sees it open before switching. Switching sooner is QC-161's open card on early switches.
+  await expect(pane.locator('main.editor')).toBeAttached();
   if ((await pane.getAttribute('data-mode')) !== mode) {
-    const digit = { create: 1, adapt: 2, publish: 3 }[mode];
-    await page.keyboard.press(`Alt+Meta+Digit${String(digit)}`);
+    // The mode bar's own switch (⌥⌘1–3 need the focus in the work: reported, QC-161).
+    const name = { create: '創作', adapt: '適配', publish: '發布' }[mode];
+    await pane.locator('.v2-modebar').getByRole('radio', { name }).click();
   }
   await expect(pane).toHaveAttribute('data-mode', mode);
   if (mode !== 'create') await expect(pane.locator('#preview-panel')).toBeVisible();

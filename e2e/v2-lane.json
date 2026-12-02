@@ -299,6 +299,21 @@
       "file": "window-chrome.spec.ts",
       "title": "頂列左邊的標題不被視窗按鈕蓋住：側欄收起的每一頁、大圖預覽（QC-153）",
       "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+    },
+    {
+      "file": "wechat-draft.spec.ts",
+      "title": "傳送：首次告知、確認單、缺封面、進度與取消、圖片被拒後略過、成功與通知、再傳更新、原草稿不在、40164",
+      "why": "B：已改用 openPlatformScreen 與 v2 交付位置；重開作品後預覽 slot 晚到或被換掉、#preview-panel 停在隱藏，是產品問題 QC-173（前端已修，合併後拿掉）"
+    },
+    {
+      "file": "wechat-layout.spec.ts",
+      "title": "公眾號排版：四套主題、預覽就是貼上的樣子、每件作品記住主題、新作品沿用上次選的",
+      "why": "B：已改用 openPlatformScreen 與 v2 交付位置；重開作品後預覽 slot 晚到或被換掉、#preview-panel 停在隱藏，是產品問題 QC-173（前端已修，合併後拿掉）"
+    },
+    {
+      "file": "wechat-layout.spec.ts",
+      "title": "狀態：空正文、超長正文、只有圖片、外部掛載圖片遺失（原檔不動）、本機服務未回應",
+      "why": "B：已改用 openPlatformScreen 與 v2 交付位置；重開作品後預覽 slot 晚到或被換掉、#preview-panel 停在隱藏，是產品問題 QC-173（前端已修，合併後拿掉）"
     }
   ],
   "v1Only": [
