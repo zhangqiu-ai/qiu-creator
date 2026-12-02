@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-02 · 合併 known 44
+
+- new-api、ai-language-model-prompt、editor-scroll 改成依外殼走；project-groups 抽出 settledBox()。完整 gate（負載 10.8）全綠：單元 1839/0；e2e 一般 208/0/10、v2 86/0/29、動效 209/0/9。image-copy:343 沒有再出現。
+
 ## 2026-12-02 · 合併 QC-176
 
 - 焦點在正文時按 ⌘Z 可以撤回 AI 寫入（伺服器端也一起退回）；⇧⌘Z 可以放回。M7 條件 2 已達成。
