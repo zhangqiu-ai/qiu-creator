@@ -17,6 +17,8 @@ pnpm gate --skip-e2e               # 不跑 e2e
 pnpm gate -- --workers 4           # -- 之後的參數交給 e2e/run.mjs
 ```
 
+不需要 PATH 裡有 `pnpm`：gate、`e2e/run.mjs` 和根目錄的 `dev`、`typecheck`、`test` 都經過 `scripts/pnpm.mjs`，依序用執行中的 pnpm、PATH 上的 pnpm、node 旁邊或 PATH 上的 corepack；都沒有時會說明怎麼處理，不會直接以 127 結束。
+
 `scripts/gate.mjs` 依序做三件事，某一步失敗也會跑完其餘步驟，最後印出每一步的結果、passed／failed／total、耗時和負載：
 
 1. **不拿鎖，同時跑：** `pnpm typecheck`、`pnpm lint`、`pnpm format:check`（prettier）、e2e 用的 build（只在原始碼變了才 build）。

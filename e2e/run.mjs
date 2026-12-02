@@ -20,7 +20,7 @@
 // 4. The v2 lane (QC-161) runs the specs again with QC_SHELL=v2, motion off,
 //    leaving out what e2e/v2-lane.json lists (e2e/v2-lane.ts says why). Not
 //    on a packaged app, which is always v1.
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -29,6 +29,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { lockPath, takeLock } from '../scripts/lock.mjs';
+import { requirePnpm } from '../scripts/pnpm.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const mac = path.join(root, 'apps/mac');
@@ -165,15 +166,9 @@ function run(cmd, args, { env = process.env, prefix } = {}) {
 
 /** pnpm as this run was started with (pnpm test:e2e), else from PATH, else through corepack. */
 function pnpm(args) {
-  const execpath = process.env['npm_execpath'] ?? '';
-  if (/pnpm/.test(path.basename(execpath))) {
-    // pnpm ships as a JS entry or, since v11, a native binary.
-    return /\.[cm]?js$/.test(execpath)
-      ? run(process.execPath, [execpath, ...args])
-      : run(execpath, args);
-  }
-  const onPath = spawnSync('pnpm', ['--version'], { stdio: 'ignore' }).status === 0;
-  return onPath ? run('pnpm', args) : run('corepack', ['pnpm', ...args]);
+  // pnpm as this run was started with, else from PATH, else through corepack (scripts/pnpm.mjs).
+  const [cmd, ...lead] = requirePnpm();
+  return run(cmd, [...lead, ...args]);
 }
 
 const playwrightCli = createRequire(path.join(root, 'package.json')).resolve(

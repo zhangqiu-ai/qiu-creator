@@ -25,6 +25,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { lockPath, takeLock } from './lock.mjs';
+import { requirePnpm } from './pnpm.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const argv = process.argv.slice(2);
@@ -37,16 +38,8 @@ const e2eArgs = [...app, ...(dashdash === -1 ? [] : argv.slice(dashdash + 1))];
 const load = () => (os.loadavg()[0] ?? 0).toFixed(2);
 const say = (m) => console.log(`gate: ${m}`);
 
-/** pnpm as this gate was started with, else from PATH, else through corepack. */
-function pnpmCommand() {
-  const execpath = process.env['npm_execpath'] ?? '';
-  if (/pnpm/.test(path.basename(execpath)))
-    return /\.[cm]?js$/.test(execpath) ? [process.execPath, execpath] : [execpath];
-  return spawnSync('pnpm', ['--version'], { stdio: 'ignore' }).status === 0
-    ? ['pnpm']
-    : ['corepack', 'pnpm'];
-}
-const pnpm = pnpmCommand();
+// pnpm as this gate was started with, else from PATH, else through corepack (scripts/pnpm.mjs).
+const pnpm = requirePnpm();
 
 const children = new Set();
 let releaseFullsuite = () => undefined;
