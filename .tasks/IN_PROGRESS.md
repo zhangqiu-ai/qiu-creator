@@ -6,14 +6,6 @@
 
 **Started:** 2026-12-01
 
-## QC-172: start-guard 子行程測試在高負載下逾時
-
-**Priority:** P2 | **Assignee:** qc-backend | **Tags:** M3, test
-
-services/mac-server/test/start-guard.test.ts「refuses without CREATORHUB_HOME」是 QC-155 留下的子行程測試，在 G8、G9b、測試專員的 gate 裡，負載 14–23 時各逾時過一次（5 秒）。不准加長逾時。改成在同一個行程內測 main 的啟動前檢查（把判斷和 process.exit 拆開），子行程測試只留最少的一支做端到端確認；保證覆蓋不變。
-
-**Started:** 2026-12-01
-
 
 ## QC-161: 全軟體 UI／UX 重構
 
