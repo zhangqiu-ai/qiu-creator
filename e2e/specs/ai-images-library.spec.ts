@@ -77,6 +77,10 @@ test('AI 圖片一律進素材庫：封面回看與篩選、素材庫 AI 標記�
   const openCovers = async () => {
     let fields: Locator;
     if (process.env['QC_SHELL'] === 'v2') {
+      // This work in front first (right after the click the pane can be the previous one's).
+      await expect(
+        page.getByRole('tab', { name: new RegExp(TITLE), selected: true }),
+      ).toBeVisible();
       await showStage(page, 'adapt');
       fields = pane(page).locator('.v2-stage');
     } else {
