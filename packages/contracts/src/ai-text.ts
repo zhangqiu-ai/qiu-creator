@@ -171,9 +171,10 @@ export type RewriteRequest = z.input<typeof RewriteRequestSchema>;
  * first draft into an empty article (its Markdown only whitespace) from its
  * title and the optional `instruction`. Unlike other rewrites it is written
  * by the server when the job succeeds: an `ai_accepted` revision with the job
- * id, the empty revision kept in history. If the work changed after the
- * request (the user typed), nothing is written: `draft.status` `skipped`,
- * `reason` `user_edited`. Errors (400): `draft_needs_empty_work` (there is
+ * id, the empty revision kept in history. It is written on the latest
+ * revision while the text is still blank: a title, status or tags changed
+ * meanwhile are kept (G9b). If the user wrote text meanwhile, nothing is
+ * written: `draft.status` `skipped`, `reason` `user_edited`. Errors (400): `draft_needs_empty_work` (there is
  * text), `draft_needs_title` (no title and no instruction),
  * `draft_needs_article` (image and video works).
  */
