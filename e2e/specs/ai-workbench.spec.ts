@@ -125,6 +125,11 @@ test('AI 工作台：左欄固定、結果獨立捲動、段落跳轉、最近�
   });
 
   await test.step('捲動結果：頁面本身不捲，左欄的按鈕與用量都不動', async () => {
+    // The result comes in like a list item (scale 0.98 to 1 on .aiw__done, a tall box whose
+    // centre is far below its top): its section bar is a few px off the column's top until
+    // that is over, so measure once the entrance has finished (QC-174).
+    await expect(page.locator('.aiw__done')).toHaveCSS('transform', 'none');
+    await expect(page.locator('.aiw__done')).toHaveCSS('opacity', '1');
     const before = await layout(page);
     expect(before.pageScrolls).toBe(false);
     expect(before.resultScrollable).toBe(true);
