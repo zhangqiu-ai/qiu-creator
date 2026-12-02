@@ -36,6 +36,7 @@ import { ExtractTools, PublishData, useExtract } from './publish/PublishData.js'
 import { AdaptiveToolbar } from './ui/AdaptiveToolbar.js';
 import { SyncDialog, SyncNotice, type SyncResult } from './publish/SyncDialog.js';
 import { PublishCheck } from './publish/PublishCheck.js';
+import { Dialog } from './Dialog.js';
 import { SuggestSession } from './publish/suggest-session.js';
 import { cutSourceOffset, liveBody, type LiveBody } from './preview/derive.js';
 import {
@@ -1102,6 +1103,37 @@ export function PreviewPanel({
           </>,
           slots.check,
         )}
+      {/* Narrow: 發布檢查 from the status bar's counts, as a dialog (decision 2026-12-01, M5 item 2). */}
+      {publishing && checklist !== null && ai !== null && frame.checklistOpen(work.id) && (
+        <Dialog
+          title={t('workV2.checkTitle')}
+          width={440}
+          onClose={() => {
+            frame.setChecklistOpen(work.id, false);
+          }}
+        >
+          <PublishCheck
+            platform={platform}
+            check={checklist}
+            extract={ai.extract}
+            offline={offline}
+            onGoFix={(item) => {
+              frame.setChecklistOpen(work.id, false);
+              const f = item.field;
+              if (f === 'title' || f === 'summary' || f === 'cover' || f === 'tags') {
+                frame.setMode(work.id, 'adapt');
+                setFocus((old) => ({ field: f, n: (old?.n ?? 0) + 1 }));
+              } else frame.setMode(work.id, 'create');
+            }}
+            onShorten={(limit) => {
+              void ai.extract.start(platform, aiModel, ['summary'], {
+                instruction: 'shorten',
+                targetChars: limit,
+              });
+            }}
+          />
+        </Dialog>
+      )}
       {sync !== null && sessions !== null && (
         <SyncDialog
           client={client}

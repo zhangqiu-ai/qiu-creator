@@ -29,3 +29,27 @@ export function useSettingsRequests(open: (section: SettingsSection) => void): v
     };
   }, [open]);
 }
+
+/** QC-161 M6: pages a screen can ask for (the assets inspector's 匯入任務). */
+export type PageRequest = 'imports';
+
+const PAGE_EVENT = 'qc:open-page';
+
+export function requestPage(page: PageRequest): void {
+  window.dispatchEvent(new CustomEvent<PageRequest>(PAGE_EVENT, { detail: page }));
+}
+
+/** The App listens and routes there. */
+export function usePageRequests(open: (page: PageRequest) => void): void {
+  useEffect(() => {
+    const on = (e: Event) => {
+      if (!(e instanceof CustomEvent)) return;
+      const page: unknown = e.detail;
+      if (page === 'imports') open(page);
+    };
+    window.addEventListener(PAGE_EVENT, on);
+    return () => {
+      window.removeEventListener(PAGE_EVENT, on);
+    };
+  }, [open]);
+}

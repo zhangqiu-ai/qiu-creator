@@ -1068,6 +1068,10 @@ function TabItem({
     },
     [setNodeRef],
   );
+  // The flash is also in the class list React writes: a change to the tab's other
+  // classes (saved, loaded) mid-flash would otherwise drop it.
+  const [flashEnded, setFlashEnded] = useState<number | null>(null);
+  const flashing = flash !== null && flash !== flashEnded;
   useEffect(() => {
     const el = ref.current;
     if (flash === null || el === null) return;
@@ -1090,6 +1094,9 @@ function TabItem({
         transition: sortable.transition,
       }}
       onPointerDown={sortable.listeners.onPointerDown}
+      onAnimationEnd={(e) => {
+        if (e.target === e.currentTarget && e.animationName === 'tab-flash') setFlashEnded(flash);
+      }}
       className={[
         'tab',
         active ? 'tab--active' : '',
@@ -1099,6 +1106,7 @@ function TabItem({
         dragging ? 'tab--dragging' : '',
         renaming ? 'tab--renaming' : '',
         menuOpen ? 'tab--menu' : '',
+        flashing ? 'tab--flash' : '',
       ]
         .filter(Boolean)
         .join(' ')}
