@@ -28,29 +28,31 @@
 editor-tabs 那步重新開啟的「甲篇長文」正好有未存的草稿，存好的時機一到就洗掉；test 的 5 秒輪詢就偶爾看不到。
 這是人看得到的 bug：動畫跑一半被打斷。
 
-修正（`apps/mac/src/renderer/EditorTabs.tsx`）：`TabItem` 加 `flashed` 狀態，effect 觸發 flash 時重啟動畫並
-`setFlashed(true)`，`tab--flash` 進 React 渲染的 class 列表。
+修正：前端在 M6 第一批（a649d84）用同樣的方式修過（`flashing` 進 React 的 class 列表，`animationend` 才結束），
+合併時衝突，**EditorTabs.tsx 以 main 的版本為準**，我的版本不保留。main 的版本涵蓋我發現的情況（class 被
+洗掉、動畫被截斷），不需要補。
 
 ## 測試
 
-- `editor-tabs.spec.ts` 新增「重複開啟後分頁的閃動不被之後的狀態變化洗掉（QC-171）」：重新開啟後開關該分頁
-  的右鍵選單（`tab--menu` 出現又消失），flash 還在。無修正：失敗（`tab tab--active`，flash 被洗掉）；修正後通過。
+- `editor-tabs.spec.ts` 新增「重複開啟後分頁的閃動不被之後的狀態變化洗掉（QC-171）」：重新開啟後右鍵開該分頁的
+  選單，`tab--menu` 與 `tab--flash` 同時在（動效下 flash 0.9 s 後合法結束，所以不等到之後）。在 main 修正之前的
+  程式上失敗（`tab tab--active`，flash 被洗掉）；在 main 的實作上通過。
 - `image-post.spec.ts`：量位置前等兩則提示靜止。
-- 修正後，image-post＋editor-tabs 動效模式 `--repeat-each=10 --workers=4`：90/90；一般模式同樣 90/90。
+- 合併 main 之後，image-post＋editor-tabs 動效模式 `--repeat-each=12 --workers=4`：108/108；一般模式 `--repeat-each=8`：72/72。
 
-## gate 結果
+## gate 結果（合併 origin/main 之後）
 
 ```
-gate:   ok   typecheck    158 s
-gate:   ok   lint         237 s
-gate:   ok   format        96 s
-gate:   ok   e2e build     13 s
-gate:   ok   unit          71 s  1830 passed / 0 failed / 1830 total, 12 packages
-gate:   ok   e2e         1123 s
-        normal: 193 passed, 0 failed, 0 flaky, 10 skipped, 203 total
-        v2:      58 passed, 0 failed, 0 flaky, 29 skipped,  87 total
-        motion: 194 passed, 0 failed, 0 flaky,  9 skipped, 203 total
-gate:   4652 s in all（含等負載 < 15）
+gate:   ok   typecheck     60 s
+gate:   ok   lint          79 s
+gate:   ok   format        36 s
+gate:   ok   e2e build      5 s
+gate:   ok   unit          43 s  1832 passed / 0 failed / 1832 total, 12 packages
+gate:   ok   e2e         1087 s
+        normal: 200 passed, 0 failed, 0 flaky, 10 skipped, 210 total
+        v2:      65 passed, 0 failed, 0 flaky, 29 skipped,  94 total
+        motion: 201 passed, 0 failed, 0 flaky,  9 skipped, 210 total
+gate:   2259 s in all
 ```
 
 ## NOT_VERIFIED
