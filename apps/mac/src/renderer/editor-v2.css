@@ -907,10 +907,21 @@
 }
 
 /* The assets inspector (QC-161 M6, 檢查器 board): filter chips, a hint and its foot. */
+/* One row of chips, or two by two when the drawer is narrow: never one chip alone on a line. */
+:root[data-shell='v2'] #asset-drawer .drawer__controls {
+  container-type: inline-size;
+}
 :root[data-shell='v2'] .drawer__chips {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-auto-flow: column;
+  justify-content: start;
   gap: 6px;
+}
+@container (width < 340px) {
+  :root[data-shell='v2'] .drawer__chips {
+    grid-template-columns: repeat(2, max-content);
+    grid-auto-flow: row;
+  }
 }
 :root[data-shell='v2'] .ui-chip {
   display: inline-flex;
@@ -975,7 +986,7 @@
   position: absolute;
   top: 12px;
   right: 16px;
-  z-index: 2;
+  z-index: var(--qc-z-mark);
   max-width: 360px;
   padding: 12px 14px;
   border: 1px solid var(--ui-border-subtle);

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Page } from '@playwright/test';
 import type { Platform } from '../../packages/contracts/src/index.js';
-import { fail, ok } from '../../services/mac-server/test/fake-ai.js';
+import { fail } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
 import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
@@ -33,8 +33,6 @@ const PROJECTS: readonly [string, number][] = [
 const TABS = ['阳台种番茄的第一个夏天', '京都红叶季五日散步路线', '手冲咖啡入门：五个变量'];
 const SUMMARY =
   '六平米阳台、四棵番茄、一个夏天收了二十斤。从选种、育苗到搭架、授粉，每一步的坑和解法都在这里，附一张时间表和工具清单。';
-const LONG_SUMMARY =
-  '六平米阳台、四棵番茄、一个夏天收了二十斤。从选种、育苗到搭架、授粉，每一步的坑和解法都在这里。最后附一张完整的时间表，还有我用过的十二样工具，哪些值得买、哪些可以用家里的旧东西代替，一次说清楚，照着做就能复制我的阳台，也欢迎在评论区晒出你家阳台的收成。';
 
 const nav = (page: Page) => page.getByRole('navigation', { name: '主導航' });
 
