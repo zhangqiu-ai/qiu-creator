@@ -186,6 +186,17 @@ export function AssetFilterChips({
   const set = (patch: Partial<SearchFilters>) => {
     onChange({ ...filters, ...patch });
   };
+  /**
+   * One choice across 生成模型, 用途 and 平台: each section is a radio group of its own
+   * (its label names it), all on the same value.
+   */
+  const aiRadio = (close: () => void) => ({
+    value: aiValue(filters.ai),
+    onValueChange: (value: string) => {
+      set({ ai: aiFilterOf(value, PLATFORMS) });
+      close();
+    },
+  });
   const timeLabel = TIMES.find((x) => x.value === filters.time)?.label ?? 'assets.timeAny';
   return (
     <div className="asf" role="group" aria-label={t('assets.filters')} aria-disabled={disabled}>
@@ -199,25 +210,21 @@ export function AssetFilterChips({
         }}
       >
         {(close) => (
-          <MenuRadioGroup
-            value={aiValue(filters.ai)}
-            onValueChange={(value) => {
-              set({ ai: aiFilterOf(value, PLATFORMS) });
-              close();
-            }}
-          >
-            <Opt value="any" label={t('assets.aiAny')} />
-            <Opt value="all" label={t('assets.aiAll')} count={facets?.ai_generated} />
+          <>
+            <MenuRadioGroup {...aiRadio(close)}>
+              <Opt value="any" label={t('assets.aiAny')} />
+              <Opt value="all" label={t('assets.aiAll')} count={facets?.ai_generated} />
+            </MenuRadioGroup>
             {(facets?.ai_model.length ?? 0) > 0 && (
-              <MenuGroup>
+              <MenuRadioGroup {...aiRadio(close)}>
                 <MenuGroupLabel className="fmenu__head">{t('assets.aiModel')}</MenuGroupLabel>
                 {facets?.ai_model.map((f) => (
                   <Opt key={f.value} value={`model:${f.value}`} label={f.value} count={f.count} />
                 ))}
-              </MenuGroup>
+              </MenuRadioGroup>
             )}
             {(facets?.ai_purpose.length ?? 0) > 0 && (
-              <MenuGroup>
+              <MenuRadioGroup {...aiRadio(close)}>
                 <MenuGroupLabel className="fmenu__head">{t('assets.aiPurpose')}</MenuGroupLabel>
                 {facets?.ai_purpose.map((f) => (
                   <Opt
@@ -227,10 +234,10 @@ export function AssetFilterChips({
                     count={f.count}
                   />
                 ))}
-              </MenuGroup>
+              </MenuRadioGroup>
             )}
             {(facets?.ai_platform.length ?? 0) > 0 && (
-              <MenuGroup>
+              <MenuRadioGroup {...aiRadio(close)}>
                 <MenuGroupLabel className="fmenu__head">{t('assets.aiPlatform')}</MenuGroupLabel>
                 {facets?.ai_platform.map((f) => (
                   <Opt
@@ -240,9 +247,9 @@ export function AssetFilterChips({
                     count={f.count}
                   />
                 ))}
-              </MenuGroup>
+              </MenuRadioGroup>
             )}
-          </MenuRadioGroup>
+          </>
         )}
       </Chip>
       <Chip
