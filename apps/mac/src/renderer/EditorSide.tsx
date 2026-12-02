@@ -2,7 +2,6 @@ import {
   createContext,
   useContext,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -20,6 +19,7 @@ import {
   type SideTab,
 } from './editor-side.js';
 import { createPortal } from 'react-dom';
+import { useSlot } from './slots.js';
 import { PublishGlance } from './PublishGlance.js';
 import { isV2 } from './shell.js';
 import { useWorkFrame } from './work-v2.js';
@@ -100,10 +100,8 @@ export function EditorSide({
     ? { ...panels, glance: <PublishGlance workId={workId} /> }
     : panels;
   const offered = SIDE_TABS.filter((k) => k in all && !(v2 && k === 'preview'));
-  const [stage, setStage] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    if (v2) setStage(document.getElementById(`v2-stage-${workId}`));
-  }, [v2, workId]);
+  // Followed, not read once: the stage may mount after this, or again (QC-173).
+  const stage = useSlot(v2 ? `v2-stage-${workId}` : null);
   useEffect(() => {
     if (v2 && active) store.setForcedDrawer(mode !== 'create');
   }, [v2, active, mode, store]);

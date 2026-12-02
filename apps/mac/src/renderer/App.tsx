@@ -359,7 +359,14 @@ export function App() {
         focusEditor();
         return;
       }
-      void client.works.get(id).then(openTab);
+      // Fetching: ⌥⌘1–3 pressed meanwhile set this work's mode (QC-173).
+      workFrame().setOpening(id);
+      void client.works
+        .get(id)
+        .then(openTab)
+        .finally(() => {
+          if (workFrame().opening === id) workFrame().setOpening(null);
+        });
     },
     [client, tabs, openTab, focusEditor],
   );

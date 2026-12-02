@@ -117,6 +117,17 @@ export class WorkFrameStore {
     for (const l of this.listeners) l();
   }
 
+  /** The work being fetched to open in a tab (QC-173): ⌥⌘1–3 before it mounts set its mode. */
+  private openingId: string | null = null;
+
+  get opening(): string | null {
+    return this.openingId;
+  }
+
+  setOpening(workId: string | null): void {
+    this.openingId = workId;
+  }
+
   mode(workId: string): WorkMode {
     return this.modes.get(workId) ?? 'create';
   }

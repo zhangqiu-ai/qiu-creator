@@ -61,6 +61,7 @@ import type { PrefStorage } from './sidebar-prefs.js';
 import { isV2 } from './shell.js';
 import { useWorkFrame } from './work-v2.js';
 import { createPortal } from 'react-dom';
+import { useSlot } from './slots.js';
 import './preview.css';
 
 function shortName(platform: Platform): string {
@@ -338,24 +339,16 @@ export function PreviewPanel({
     null,
   );
   // v2 適配: the platform tabs go across the work (V-03) and its actions into the mode bar.
-  const [slots, setSlots] = useState<{
-    tabs: HTMLElement | null;
-    acts: HTMLElement | null;
-    check: HTMLElement | null;
-    deliver: HTMLElement | null;
-  }>({ tabs: null, acts: null, check: null, deliver: null });
+  // Followed, not read once: the mode bar's slots mount with the loaded work, maybe after this (QC-173).
+  const slots = {
+    tabs: useSlot(v2 ? `v2-platbar-${work.id}` : null),
+    acts: useSlot(v2 ? `v2-adapt-acts-${work.id}` : null),
+    check: useSlot(v2 ? `v2-checklist-${work.id}` : null),
+    deliver: useSlot(v2 ? `v2-publish-acts-${work.id}` : null),
+  };
   // 發布's 排版 (in 正文's bar) and the deliveries' state (above 發布檢查): elements this draws.
   const [themeSlot, setThemeSlot] = useState<HTMLElement | null>(null);
   const [deliverStatus, setDeliverStatus] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    if (!v2) return;
-    setSlots({
-      tabs: document.getElementById(`v2-platbar-${work.id}`),
-      acts: document.getElementById(`v2-adapt-acts-${work.id}`),
-      check: document.getElementById(`v2-checklist-${work.id}`),
-      deliver: document.getElementById(`v2-publish-acts-${work.id}`),
-    });
-  }, [v2, work.id, mode]);
   const adapt = v2 && mode === 'adapt';
   // v2 發布 (QC-161 M5, V-06): the same platform tabs across the work, and 發布檢查 beside the preview.
   const publishing = v2 && mode === 'publish';
