@@ -275,6 +275,16 @@ export interface RewriteState {
   notice: string | null;
 }
 
+let writeCounter = 0;
+/**
+ * The order AI writes into the work happened in (QC-183): ⌘Z takes back the latest one, whichever
+ * session (a rewrite, an image put in the text) made it.
+ */
+export function nextWriteSeq(): number {
+  writeCounter += 1;
+  return writeCounter;
+}
+
 /** A rewrite that is in the work now (QC-123: written without asking first). */
 export interface RewriteDone {
   label: string;
@@ -293,6 +303,8 @@ export interface RewriteDone {
    * while the text is still exactly this, and leaves it to the editor once it was typed in.
    */
   written: string;
+  /** Where this write stands among the AI writes of the page (`nextWriteSeq`). */
+  seq: number;
 }
 
 export type ApplyResult = 'accepted' | 'conflict' | 'blocked';
@@ -614,6 +626,7 @@ export class RewriteSession {
           lengths: this.lengths() ?? { before: 0, after: 0 },
           range,
           written: this.work.snapshot.draft.markdown,
+          seq: nextWriteSeq(),
         },
         redo: null,
       });
@@ -670,6 +683,7 @@ export class RewriteSession {
           revisionId: this.work.snapshot.baseRevision,
           previousRevisionId: redo.afterRevisionId,
           written: this.work.snapshot.draft.markdown,
+          seq: nextWriteSeq(),
         },
         redo: null,
         notice: null,
