@@ -1,3 +1,4 @@
+import { isV2 } from './shell.js';
 import type { RewriteMode } from '@qiu-creator/contracts';
 import type { MessageKey } from '@qiu-creator/i18n';
 import { useCallback, useRef, useSyncExternalStore } from 'react';
@@ -81,6 +82,8 @@ export function Failed({
           reason: failure.code === null ? failure.message : FAILURE_LABEL[failure.code],
         })}
       </span>
+      {/* v2 (V-10): say that nothing was changed. */}
+      {isV2() && <span className="ai__failed-kept">{t('workV2.aiFailedKept')}</span>}
       <TechnicalDetails text={failure.detail} />
       <div className="ai__row">
         <button type="button" className="btn btn--small" onClick={onRetry}>

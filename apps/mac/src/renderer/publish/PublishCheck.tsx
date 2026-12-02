@@ -89,7 +89,7 @@ export function PublishCheck({
   const draft = check.actions.length > 0;
   const platformName = t(PLATFORM_NAME_KEY[platform]);
   return (
-    <section className="pcheck" aria-label={t('workV2.checkTitle')}>
+    <section className="pcheck" aria-label={t('workV2.checkTitle')} tabIndex={-1}>
       <header className="pcheck__head">
         <h2 className="pcheck__title">{t('workV2.checkTitle')}</h2>
         <span className="pcheck__platform">{platformName}</span>

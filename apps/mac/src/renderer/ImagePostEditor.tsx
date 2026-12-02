@@ -487,8 +487,9 @@ function PostEditor({
       status: state.draft.status,
       readOnly: lockedReadOnly,
       savedAt,
+      ...(state.status === 'error' ? { saveError: saveErrorText(state.error) } : {}),
     });
-  }, [work.id, rev, state.status, state.draft.status, lockedReadOnly, savedAt]);
+  }, [work.id, rev, state.status, state.draft.status, lockedReadOnly, savedAt, state.error]);
   useEffect(() => {
     if (!isV2()) return;
     workFrame().setCommands(work.id, {
@@ -666,7 +667,8 @@ function PostEditor({
           }}
         />
 
-        {state.status === 'error' && (
+        {/* v2 (V-10): the status bar and the top bar say it, with 重試. */}
+        {!isV2() && state.status === 'error' && (
           <div className="banner banner--bad" role="alert">
             <Icon name="alert" />
             <span className="banner__text">{saveErrorText(state.error)}</span>
@@ -1208,6 +1210,9 @@ function PostEditor({
               workId={work.id}
               forPost
               disabledReason={imagesLocked}
+              onUpload={() => {
+                upload();
+              }}
               onInsert={(asset) => {
                 void insert?.insertAsset(asset, 'end');
               }}

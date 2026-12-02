@@ -871,3 +871,135 @@
 :root[data-shell='v2'] .ai2__foot > .ai2__confirm {
   margin: 0 0 8px;
 }
+
+/* An empty work (QC-161 M6, V-10 ①): one place to start, centred under the title. */
+:root[data-shell='v2'] .editor__doc {
+  position: relative;
+}
+:root[data-shell='v2'] .v2-start {
+  position: absolute;
+  top: 180px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(420px, calc(100% - 48px));
+  color: var(--ui-text-secondary);
+  text-align: center;
+  pointer-events: none;
+}
+:root[data-shell='v2'] .v2-start__title {
+  color: var(--ui-text-primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+:root[data-shell='v2'] .v2-start__text {
+  margin: 0;
+  font-size: 13px;
+}
+:root[data-shell='v2'] .v2-start__acts {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+  pointer-events: auto;
+}
+
+/* The assets inspector (QC-161 M6, 檢查器 board): filter chips, a hint and its foot. */
+/* One row of chips, or two by two when the drawer is narrow: never one chip alone on a line. */
+:root[data-shell='v2'] #asset-drawer .drawer__controls {
+  container-type: inline-size;
+}
+:root[data-shell='v2'] .drawer__chips {
+  display: grid;
+  grid-auto-flow: column;
+  justify-content: start;
+  gap: 6px;
+}
+@container (width < 340px) {
+  :root[data-shell='v2'] .drawer__chips {
+    grid-template-columns: repeat(2, max-content);
+    grid-auto-flow: row;
+  }
+}
+:root[data-shell='v2'] .ui-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 999px;
+  background: var(--ui-bg-surface);
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+:root[data-shell='v2'] .ui-chip:hover {
+  background: var(--ui-bg-hover);
+}
+:root[data-shell='v2'] .ui-chip[data-pressed] {
+  border-color: transparent;
+  background: var(--ui-bg-selected);
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .ui-chip:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: 2px;
+}
+:root[data-shell='v2'] .drawer__hint {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .drawer__foot--v2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .drawer__grow {
+  flex: 1;
+}
+:root[data-shell='v2'] .drawer__tile[aria-selected='true'] {
+  outline: 2px solid var(--ui-action-primary);
+  outline-offset: 1px;
+}
+:root[data-shell='v2'] .v2-start__note {
+  margin: 0;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .v2-start__fail {
+  margin: 0;
+  color: var(--ui-status-error);
+  font-size: 12px;
+  pointer-events: auto;
+}
+/* A draft the person wrote over (G9 skipped): kept, with 複製 and 另存. */
+:root[data-shell='v2'] .v2-draft-kept {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  z-index: var(--qc-z-mark);
+  max-width: 360px;
+  padding: 12px 14px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-surface);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+  font-size: 13px;
+}
+:root[data-shell='v2'] .v2-draft-kept p {
+  margin: 0 0 10px;
+}
+:root[data-shell='v2'] .v2-draft-kept__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

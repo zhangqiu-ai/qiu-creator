@@ -1068,10 +1068,10 @@ function TabItem({
     },
     [setNodeRef],
   );
-  // The flash is part of the class list React renders (QC-171): a class added by hand was
-  // dropped, and its animation cut short, the next time the tab's state changed (saved,
-  // loaded, a menu opened on it).
-  const [flashed, setFlashed] = useState(false);
+  // The flash is also in the class list React writes: a change to the tab's other
+  // classes (saved, loaded) mid-flash would otherwise drop it.
+  const [flashEnded, setFlashEnded] = useState<number | null>(null);
+  const flashing = flash !== null && flash !== flashEnded;
   useEffect(() => {
     const el = ref.current;
     if (flash === null || el === null) return;
@@ -1079,7 +1079,6 @@ function TabItem({
     // Restart the animation: force a layout between removing and adding the class.
     el.getBoundingClientRect();
     el.classList.add('tab--flash');
-    setFlashed(true);
   }, [flash]);
   const title = tabTitle(tab);
   const states = tabStates(tab);
@@ -1095,6 +1094,9 @@ function TabItem({
         transition: sortable.transition,
       }}
       onPointerDown={sortable.listeners.onPointerDown}
+      onAnimationEnd={(e) => {
+        if (e.target === e.currentTarget && e.animationName === 'tab-flash') setFlashEnded(flash);
+      }}
       className={[
         'tab',
         active ? 'tab--active' : '',
@@ -1104,7 +1106,7 @@ function TabItem({
         dragging ? 'tab--dragging' : '',
         renaming ? 'tab--renaming' : '',
         menuOpen ? 'tab--menu' : '',
-        flashed ? 'tab--flash' : '',
+        flashing ? 'tab--flash' : '',
       ]
         .filter(Boolean)
         .join(' ')}

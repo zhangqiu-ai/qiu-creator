@@ -1,3 +1,4 @@
+import { translate } from '@qiu-creator/i18n';
 import { sessionHandle, type EditorTabHandle } from './tab-handle.js';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type {
@@ -82,6 +83,7 @@ import {
 import { isV2 } from './shell.js';
 import { workFrame } from './work-v2.js';
 import { ReferenceBar, useReference } from './adapt-reference.js';
+import { DraftSession } from './draft-session.js';
 
 const EMPTY_INSERT: InsertState = { pending: [], notice: null };
 
@@ -175,6 +177,12 @@ function readOnlyHint(reason: ReadOnlyReason, session: WorkSession): string {
 }
 
 /** Why the last save failed, in the user's words (never the service's own message). */
+/** The title a new work is made with, in any of the languages it may have been made in. */
+const UNTITLED = new Set(
+  (['zh-Hant', 'zh-Hans', 'en'] as const).map((l) => translate(l, 'library.untitledWork')),
+);
+const isUntitled = (title: string): boolean => UNTITLED.has(title.trim());
+
 function saveErrorText(error: SaveError | null): string {
   if (error === null) return t('editor.saveFailed');
   if (error.kind === 'title_blank') return t('editor.titleRequired');
@@ -399,21 +407,32 @@ function SessionEditor({
     rewrite: RewriteSession;
     fullText: FullTextSession;
     images: ImageGenSession;
+    /** v2 (QC-161 M6, G9): 用 AI 起草 for an empty article. */
+    draft: DraftSession;
   } | null>(null);
   useEffect(() => {
     const providers = new AiProviders(client);
     const rewrite = new RewriteSession(client, session, providers);
     const fullText = new FullTextSession(client, session, providers);
     const images = new ImageGenSession(client, session, providers);
-    setAi({ providers, rewrite, fullText, images });
+    const draft = new DraftSession(client, work.id, providers, () => {
+      // The service wrote it: read the work again (nothing typed since, or it would have skipped).
+      if (!session.hasUnsavedChanges()) void session.reloadFromServer().catch(() => undefined);
+    });
+    setAi({ providers, rewrite, fullText, images, draft });
     void rewrite.loadProvider();
     void images.load();
     return () => {
       rewrite.dispose();
       fullText.dispose();
       images.dispose();
+      draft.dispose();
     };
   }, [client, session, work.id]);
+  const draftState = useSyncExternalStore(
+    useCallback((cb: () => void) => ai?.draft.subscribe(cb) ?? (() => undefined), [ai]),
+    () => ai?.draft.snapshot ?? null,
+  );
   /** A rewrite asked for from the selection toolbar in the visual editor: shown in place (QC-070). */
   const [rewriteTarget, setRewriteTarget] = useState<{
     range: MarkdownRange;
@@ -565,6 +584,7 @@ function SessionEditor({
       void ai?.rewrite.jobChanged(event.entity_id);
       void ai?.fullText.jobChanged(event.entity_id);
       void ai?.images.jobChanged(event.entity_id);
+      void ai?.draft.jobChanged(event.entity_id);
       return;
     }
     if (event.entity !== 'work' || event.entity_id !== work.id) return;
@@ -802,6 +822,8 @@ function SessionEditor({
   }, [proposalsShown, mode, proposalHits, editorKey, state.epoch, state.draft.markdown]);
 
   const readOnly = state.readOnly !== null;
+  // A new work's 未命名, or nothing: no title to write a draft from (V-10 ①).
+  const untitled = state.draft.title.trim() === '' || isUntitled(state.draft.title);
   // What can change the text here: nothing while read-only, or while it is 適配's reference.
   const textOff = readOnly || reference;
   // External works keep their images in their own folder; nothing is copied into it (QC-039).
@@ -869,6 +891,7 @@ function SessionEditor({
       selected: selectedWords,
       savedAt,
       unkept,
+      ...(state.status === 'error' ? { saveError: saveErrorText(state.error) } : {}),
     });
   }, [
     work.id,
@@ -881,6 +904,7 @@ function SessionEditor({
     selectedWords,
     savedAt,
     unkept,
+    state.error,
   ]);
   // The status bar's 視覺／源碼, 重試 and 比較 act on this editor (not state: nothing re-renders).
   useEffect(() => {
@@ -1148,7 +1172,8 @@ function SessionEditor({
           </div>
         )}
 
-        {state.status === 'error' && (
+        {/* v2 (V-10): the status bar and the top bar say it, with 重試; no banner over the text. */}
+        {!v2 && state.status === 'error' && (
           <div className="banner banner--bad" role="alert">
             <Icon name="alert" />
             <span className="banner__text">{saveErrorText(state.error)}</span>
@@ -1382,6 +1407,140 @@ function SessionEditor({
               onSelectionChange={setSelectionRange}
               locale={locale}
             />
+            {/* v2 (V-10 ①): an empty work gets one place to start, never over a word typed. */}
+            {v2 &&
+              !textOff &&
+              // An empty body: from a title (用 AI 起草, once there is one) or from assets.
+              state.draft.markdown.trim() === '' && (
+                <div className="v2-start" role="group" aria-label={t('workV2.startTitle')}>
+                  <Icon name="doc" size={22} />
+                  <b className="v2-start__title">{t('workV2.startTitle')}</b>
+                  <p className="v2-start__text">{t('workV2.startText')}</p>
+                  <div className="v2-start__acts">
+                    <button
+                      type="button"
+                      className="ui-btn ui-btn--secondary ui-btn--sm"
+                      disabled={insertBlocked !== null}
+                      title={insertBlocked ?? undefined}
+                      onClick={openDrawer}
+                    >
+                      <Icon name="image" size={14} />
+                      {t('workV2.startInsert')}
+                    </button>
+                    {ai !== null && (
+                      <button
+                        type="button"
+                        className="ui-btn ui-btn--ai ui-btn--sm"
+                        // A draft is written from the title: without one there is nothing to start from.
+                        disabled={untitled || draftState?.phase === 'running'}
+                        title={untitled ? t('workV2.startNeedsTitle') : undefined}
+                        onClick={() => {
+                          void session.save().then(() => {
+                            void ai.draft.start(
+                              session.snapshot.baseRevision,
+                              currentModel(aiChoices, 'rewrite'),
+                            );
+                          });
+                        }}
+                      >
+                        <Icon
+                          name={draftState?.phase === 'running' ? 'loader' : 'spark'}
+                          size={14}
+                        />
+                        {draftState?.phase === 'running'
+                          ? t('workV2.startDrafting')
+                          : t('workV2.startDraft')}
+                      </button>
+                    )}
+                  </div>
+                  {untitled && <p className="v2-start__note">{t('workV2.startNeedsTitle')}</p>}
+                  {draftState?.phase === 'failed' && (
+                    <p className="v2-start__fail" role="alert">
+                      {draftState.error}
+                    </p>
+                  )}
+                </div>
+              )}
+            {/* Typing hides the start block: a draft still under way, or one that failed, says so here. */}
+            {v2 &&
+              state.draft.markdown.trim() !== '' &&
+              (draftState?.phase === 'running' || draftState?.phase === 'failed') && (
+                <div
+                  className="v2-draft-kept"
+                  role={draftState.phase === 'failed' ? 'alert' : 'status'}
+                >
+                  <p className={draftState.phase === 'failed' ? 'v2-start__fail' : undefined}>
+                    {draftState.phase === 'failed' ? draftState.error : t('workV2.startDrafting')}
+                  </p>
+                  {draftState.phase === 'failed' && (
+                    <div className="v2-draft-kept__acts">
+                      <button
+                        type="button"
+                        className="ui-btn ui-btn--ghost ui-btn--sm"
+                        onClick={() => {
+                          ai?.draft.dismiss();
+                        }}
+                      >
+                        {t('common.close')}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            {/* The person typed while the draft was written: it is kept here, never written over. */}
+            {v2 && draftState?.phase === 'skipped' && draftState.text !== null && (
+              <div className="v2-draft-kept" role="status">
+                <p>{t('workV2.draftKept')}</p>
+                <div className="v2-draft-kept__acts">
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn--secondary ui-btn--sm"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(draftState.text ?? '').then(() => {
+                        setOkNotice(t('workV2.draftCopied'));
+                      });
+                    }}
+                  >
+                    <Icon name="copy" size={14} />
+                    {t('workV2.draftCopy')}
+                  </button>
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn--secondary ui-btn--sm"
+                    onClick={() => {
+                      void client.works
+                        .create({
+                          title:
+                            state.draft.title.trim() === ''
+                              ? t('library.untitledWork')
+                              : state.draft.title,
+                          markdown: draftState.text ?? '',
+                          source: 'mac-app',
+                        })
+                        .then(() => {
+                          setOkNotice(t('workV2.draftSavedAs'));
+                          ai?.draft.dismiss();
+                        })
+                        .catch(() => {
+                          setNotice(t('library.actionFailed'));
+                        });
+                    }}
+                  >
+                    <Icon name="doc" size={14} />
+                    {t('workV2.draftSaveAs')}
+                  </button>
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn--ghost ui-btn--sm"
+                    onClick={() => {
+                      ai?.draft.dismiss();
+                    }}
+                  >
+                    {t('common.close')}
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
         </div>
         {slashAt !== null && (
@@ -1557,6 +1716,9 @@ function SessionEditor({
               client={client}
               workId={work.id}
               disabledReason={insertBlocked}
+              onUpload={() => {
+                fileInput.current?.click();
+              }}
               onInsert={(asset) => {
                 void insert?.insertAsset(asset, takeWhere());
               }}

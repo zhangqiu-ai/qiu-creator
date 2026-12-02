@@ -1,3 +1,11 @@
+## QC-172: start-guard 子行程測試在高負載下逾時
+
+**Priority:** P2 | **Assignee:** qc-backend | **Tags:** M3, test
+
+完成摘要：根因是 main.ts 先靜態載入整個伺服器才做檢查，連拒絕啟動都要付完整的載入成本。改成 main.ts 只靜態 import start-guard，通過檢查後才動態 import service-main。拒絕啟動的時間在負載 14.6 下從 1.78 秒降到 0.14 秒，被拒絕時伺服器程式完全不會載入。測試改在同一行程內執行，全部用臨時資料夾，覆蓋不變；子行程測試只留一支端到端，另加一支靜態檢查確認 import 順序。打包後的產物（esbuild 單一檔案）照樣會拒絕。gate 全綠：單元 1832/0；e2e 一般 192/0/10、v2 57/0/29、動效 193/0/9。
+
+**Completed:** 2026-12-02
+
 ## QC-170: v2 按 End 後打字，字被插在點擊的位置
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend

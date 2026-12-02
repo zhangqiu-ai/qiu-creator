@@ -35,6 +35,8 @@ export interface EditorReport {
   savedAt?: string;
   /** An AI rewrite could not be written and waits as a candidate (v1's 「未保留」 chip). */
   unkept?: boolean;
+  /** QC-161 M6: why the last save failed (標題不可空白, the service is down…), while it has. */
+  saveError?: string;
 }
 
 /** What the status bar can ask of a work's editor (QC-161 M3); not state, never emitted. */
@@ -54,6 +56,7 @@ const REPORT_KEYS: readonly (keyof EditorReport)[] = [
   'selected',
   'savedAt',
   'unkept',
+  'saveError',
 ];
 
 export interface PlatformReport {
@@ -76,6 +79,7 @@ export class WorkFrameStore {
   private reports = new Map<string, EditorReport>();
   private platforms = new Map<string, readonly PlatformReport[]>();
   private current = new Map<string, Platform>();
+  private checkOpen = new Set<string>();
   private asks = new Map<string, { platform: Platform; seq: number }>();
   private commands = new Map<string, EditorCommands>();
   private extracts = new Map<string, number>();
@@ -167,6 +171,18 @@ export class WorkFrameStore {
     this.emit();
   }
 
+  /** 發布檢查 as a dialog, when the work is too narrow for its column (QC-161 M6). */
+  checklistOpen(workId: string): boolean {
+    return this.checkOpen.has(workId);
+  }
+
+  setChecklistOpen(workId: string, open: boolean): void {
+    if (this.checkOpen.has(workId) === open) return;
+    if (open) this.checkOpen.add(workId);
+    else this.checkOpen.delete(workId);
+    this.emit();
+  }
+
   /** 發布快覽 asks the preview to show a platform; the preview answers each new `seq` once. */
   askPlatform(workId: string, platform: Platform): void {
     this.seq += 1;
@@ -211,6 +227,7 @@ export class WorkFrameStore {
     this.reports.delete(workId);
     this.platforms.delete(workId);
     this.current.delete(workId);
+    this.checkOpen.delete(workId);
     this.asks.delete(workId);
   }
 }

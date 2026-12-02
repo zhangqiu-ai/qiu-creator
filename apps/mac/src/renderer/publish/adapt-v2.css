@@ -536,10 +536,14 @@
   font-size: 13px;
   white-space: nowrap;
 }
-:root[data-shell='v2'] .v2-modebar__deliver .wx-draft.btn--primary {
+:root[data-shell='v2'] .v2-modebar__deliver .wx-draft {
+  /* The mode bar's one primary action (decision 2026-12-01, M5 item 8), in every state of v1's button. */
   border-color: var(--ui-action-primary);
   background: var(--ui-action-primary);
   color: var(--ui-on-action-primary);
+}
+:root[data-shell='v2'] .v2-modebar__deliver .wx-draft:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ui-action-primary) 88%, var(--ui-bg-surface));
 }
 :root[data-shell='v2'] .v2-deliver__done {
   display: inline-flex;
@@ -567,7 +571,9 @@
   padding: 0;
   background: none;
 }
-:root[data-shell='v2'] .v2-deliver__status:empty {
+:root[data-shell='v2'] .v2-deliver__status:empty,
+:root[data-shell='v2'] .v2-deliver__status:not(:has(.wx-layout--v2 > *)) {
+  /* Nothing sent, copied or wrong: no band above 發布檢查 (decision 2026-12-01, M5 item 8). */
   display: none;
 }
 :root[data-shell='v2'] .v2-deliver__status {
@@ -577,4 +583,41 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* The status bar's counts are a button (they open 發布檢查). */
+:root[data-shell='v2'] .v2-status__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+:root[data-shell='v2'] .v2-status__link:hover {
+  color: var(--ui-text-primary);
+  text-decoration: underline;
+}
+:root[data-shell='v2'] .v2-status__link:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: 2px;
+}
+:root[data-shell='v2'] .pcheck:focus {
+  outline: none;
+}
+
+/* V-10: failures say what was kept. */
+:root[data-shell='v2'] .v2-status__fail {
+  color: var(--ui-status-error);
+}
+:root[data-shell='v2'] .ai__failed-kept {
+  display: block;
+  margin-top: 2px;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .pd-note--warn[role='alert'] {
+  background: color-mix(in srgb, var(--ui-status-error) 10%, var(--ui-bg-surface));
+}
+:root[data-shell='v2'] .pd-note--warn[role='alert'] > svg {
+  color: var(--ui-status-error);
 }
