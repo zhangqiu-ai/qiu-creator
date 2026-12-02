@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-02 · 合併 known 33
+
+- selection-toolbar、video-work、video-fullscreen、image-post、save-chip、ai-save-motion 改成依外殼走。known 從 37 降到 33；剩下的等 QC-180、184、185、186。gate（負載 6.51）全綠：單元 1842/0；e2e 一般 219/0/10、v2 96/0/29、動效 220/0/9。
+
 ## 2026-12-02 · 開 QC-185、QC-186
 
 - v2 新建作品選單少了 v1 的鍵盤功能和說明（QC-185，給前端）；貼圖／視頻的平台膠囊點了沒反應（QC-186，給修 BUG）。都是 M7 前置。
