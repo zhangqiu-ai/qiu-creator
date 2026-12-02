@@ -4,6 +4,8 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { shellOf } from '../fixtures/nav.js';
+import { aiAction, editMode, expectWrittenListed } from '../fixtures/editor.js';
 import { showSideTab } from '../fixtures/side.js';
 import { startScreencast } from '../fixtures/screencast.js';
 
@@ -24,6 +26,12 @@ import { startScreencast } from '../fixtures/screencast.js';
  * QC070_SHOTS=<dir> saves screenshots.
  */
 
+/**
+ * The in-place 「已寫入正文」 bar under the rewritten text. v2 also shows it in the AI
+ * inspector's card (QC-161 M3); this is the one beside the text, in both shells.
+ */
+const writtenBar = (page: Page): Locator =>
+  page.locator('.cand-bar').and(page.getByRole('status', { name: '已寫入正文' }));
 const IMAGE_MODEL = 'gpt-image-1';
 const motionOn = process.env['QC_E2E_MOTION'] === 'on';
 const MD = [
@@ -123,26 +131,35 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與插入、費�
   await test.step('選取後出現工具列，焦點留在文字；⌘J 進入、←→ 移動、esc 收起並保留選取', async () => {
     await selectInVisual(page, '紅葉與寺廟');
     await expect(toolbar(page)).toBeVisible();
-    await expect(toolbar(page).locator('.ftb__btn')).toHaveText([
-      '潤色',
-      '擴寫',
-      '縮寫',
-      '語氣',
-      '配圖',
-      'Prompt',
-    ]);
-    // QC-075: the output language and the model switch at the end of the row.
-    await expect(toolbar(page).getByRole('button', { name: '輸出語言' })).toBeVisible();
-    await expect(toolbar(page).getByRole('button', { name: '模型' })).toBeVisible();
+    // v1: the AI actions on the bar, then 輸出語言 and 模型 (QC-075). v2 (QC-161 M3, V-02):
+    // 粗體 斜體 連結 | 問 AI | 更多, the AI actions under 問 AI (editor-v2 opens it).
+    const v2 = (await shellOf(page)) === 'v2';
+    const first = v2 ? '粗體' : '潤色';
+    const second = v2 ? '斜體' : '擴寫';
+    if (v2) {
+      for (const name of ['粗體', '斜體', '連結', '問 AI', '更多'])
+        await expect(toolbar(page).getByRole('button', { name, exact: true })).toBeVisible();
+    } else {
+      await expect(toolbar(page).locator('.ftb__btn')).toHaveText([
+        '潤色',
+        '擴寫',
+        '縮寫',
+        '語氣',
+        '配圖',
+        'Prompt',
+      ]);
+      await expect(toolbar(page).getByRole('button', { name: '輸出語言' })).toBeVisible();
+      await expect(toolbar(page).getByRole('button', { name: '模型' })).toBeVisible();
+    }
     // It did not take focus: typing would still go into the text.
     expect(await page.evaluate<boolean>("document.activeElement?.closest('.ftb') == null")).toBe(
       true,
     );
     await shot(page, '1-toolbar');
     await page.keyboard.press('Meta+j');
-    await expect(toolbar(page).getByRole('button', { name: '潤色' })).toBeFocused();
+    await expect(toolbar(page).getByRole('button', { name: first, exact: true })).toBeFocused();
     await page.keyboard.press('ArrowRight');
-    await expect(toolbar(page).getByRole('button', { name: '擴寫' })).toBeFocused();
+    await expect(toolbar(page).getByRole('button', { name: second, exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(toolbar(page)).toHaveCount(0);
     expect(await page.evaluate<string>('getSelection().toString()')).toBe('紅葉與寺廟');
@@ -154,7 +171,7 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與插入、費�
       delayMs: 600,
     });
     await selectInVisual(page, '紅葉與寺廟');
-    await toolbar(page).getByRole('button', { name: '潤色' }).click();
+    await (await aiAction(page, '潤色')).click();
     await expect(page.locator('.inline-ai__lock')).toBeVisible();
     // QC-075: the pill says the action, the language and the model it was sent with.
     await expect(page.locator('.gen-pill')).toContainText(/潤色 · 繁中 · Claude · .+…/);
@@ -168,7 +185,7 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與插入、費�
     await expect(diff).toBeVisible();
     await expect(diff.locator('ins')).not.toHaveCount(0);
     await expect(diff.locator('del')).not.toHaveCount(0);
-    const bar = page.getByRole('status', { name: '已寫入正文' });
+    const bar = writtenBar(page);
     await expect(bar).toContainText('已寫入正文 · 潤色 · 改了');
     await expect(bar.getByRole('button', { name: /復原/ })).toBeVisible();
     await expect(page.locator('.editor__unkept')).toHaveCount(0);
@@ -182,15 +199,12 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與插入、費�
   await test.step('擴寫寫入後按復原：原文回來，成為新的恢復版本', async () => {
     upstream.script('anthropic', ok('anthropic', '第二段寫竹林小徑、清晨的霧與漸多的人潮。'));
     await selectInVisual(page, '竹林小徑');
-    await toolbar(page).getByRole('button', { name: '擴寫' }).click();
+    await (await aiAction(page, '擴寫')).click();
     await expect(page.locator('.inline-ai__diff--written')).toBeVisible();
     await expect
       .poll(async () => (await c.works.get(work.id)).markdown)
       .toContain('清晨的霧與漸多的人潮');
-    await page
-      .getByRole('status', { name: '已寫入正文' })
-      .getByRole('button', { name: /復原/ })
-      .click();
+    await writtenBar(page).getByRole('button', { name: /復原/ }).click();
     await expect(page.locator('.inline-ai__diff')).toHaveCount(0);
     await expect(content(page)).toContainText('第二段寫竹林小徑與人潮。');
     await expect
@@ -204,7 +218,7 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與插入、費�
     const third = content(page).getByText('第三段寫晚上的鴨川。');
     const before = (await third.boundingBox())?.y ?? 0;
     await selectInVisual(page, '竹林小徑');
-    await toolbar(page).getByRole('button', { name: '配圖' }).click();
+    await (await aiAction(page, '配圖')).click();
     const ask = page.getByRole('dialog', { name: '這次生成的費用無法預估' });
     await expect(ask).toContainText(IMAGE_MODEL);
     await ask.getByLabel('這個模型不再提示').check();
@@ -240,7 +254,7 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與插入、費�
   await test.step('配圖失敗：錯誤留在佔位框內，移除後版面收回、原文不動', async () => {
     upstream.imageReplies.push({ status: 500, body: { error: { message: 'relay down' } } });
     await selectInVisual(page, '晚上的鴨川');
-    await toolbar(page).getByRole('button', { name: '配圖' }).click();
+    await (await aiAction(page, '配圖')).click();
     // Acknowledged for this model: no question this time.
     const failed = page.locator('.imgslot__err');
     await expect(failed).toContainText('生成失敗');
@@ -254,7 +268,7 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與插入、費�
     await page.emulateMedia({ reducedMotion: 'reduce' });
     upstream.imageReplies.push({ ...(await images('#9E4428')), delayMs: 3000 });
     await selectInVisual(page, '晚上的鴨川');
-    await toolbar(page).getByRole('button', { name: '配圖' }).click();
+    await (await aiAction(page, '配圖')).click();
     await expect(page.locator('.imgslot__sk')).toBeVisible();
     expect(
       await page.evaluate<string>(
@@ -359,7 +373,7 @@ test('沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少�
   await test.step('沒有圖片模型：配圖停用並說明；圖片分頁寫出原因與「前往 AI 服務」', async () => {
     await selectInVisual(page, '竹林小徑');
     await expect(toolbar(page)).toBeVisible();
-    const image = toolbar(page).getByRole('button', { name: '配圖' });
+    const image = await aiAction(page, '配圖');
     await expect(image).toBeDisabled();
     await expect(image).toHaveAttribute('title', '沒有可用的圖片模型');
     await panel(page).getByRole('tab', { name: '圖片' }).click();
@@ -372,8 +386,8 @@ test('沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少�
   await test.step('Prompt：搜尋框也收直接輸入的指令，↩ 送出，結果在原位', async () => {
     upstream.script('anthropic', ok('anthropic', '第二段寫竹林小徑，人潮洶湧。'));
     await selectInVisual(page, '竹林小徑');
-    await toolbar(page).getByRole('button', { name: 'Prompt' }).click();
-    const field = toolbar(page).getByRole('combobox', { name: '搜尋 prompt，或直接輸入指令' });
+    await (await aiAction(page, 'Prompt')).click();
+    const field = page.getByRole('combobox', { name: '搜尋 prompt，或直接輸入指令' });
     await expect(field).toBeFocused();
     await shot(page, '11-more');
     await field.fill('寫得更緊湊');
@@ -388,7 +402,7 @@ test('沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少�
 
   await test.step('原始碼模式：工具列直立在選取行左側、不蓋住文字；結果在右側面板', async () => {
     upstream.script('anthropic', ok('anthropic', '第三段寫夜晚的鴨川。'));
-    await page.getByRole('button', { name: '原始碼', exact: true }).click();
+    await editMode(page, 'source');
     const source = page.locator('.qc-md-editor__source');
     await expect(source).toBeVisible();
     await page.evaluate(`(() => {
@@ -407,28 +421,30 @@ test('沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少�
     );
     expect(bar !== null && area !== null && bar.x + bar.width <= area.x + padding).toBe(true);
     await shot(page, '12-source-toolbar');
-    await toolbar(page).getByRole('button', { name: '潤色' }).click();
+    await (await aiAction(page, '潤色')).click();
     // No diff over the Markdown: what the write changed is listed in the panel (QC-123).
-    await expect(panel(page).getByRole('tab', { name: '改寫' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    await expect(panel(page).locator('.ai__hunk--written').first()).toBeVisible();
+    const listed = await expectWrittenListed(page);
     await expect(page.locator('.inline-ai__diff')).toHaveCount(0);
     await expect(source).toHaveValue(/第三段寫夜晚的鴨川。/);
     await shot(page, '13-source-panel');
-    await panel(page).getByRole('button', { name: /復原/ }).click();
+    await listed.getByRole('button', { name: /復原/ }).click();
     await expect(source).toHaveValue(/第三段寫晚上的鴨川。/);
-    await page.getByRole('button', { name: '視覺', exact: true }).click();
+    await editMode(page, 'visual');
   });
 
   await test.step('English、简体與深色：工具列與圖片分頁', async () => {
     for (const [lang, names] of [
-      ['en', { polish: 'Polish', images: 'Images' }],
-      ['zh-Hans', { polish: '润色', images: '图片' }],
+      ['en', { polish: 'Polish', images: 'Images', ask: 'Ask AI' }],
+      ['zh-Hans', { polish: '润色', images: '图片', ask: '问 AI' }],
     ] as const) {
       await page.evaluate(`window.creatorhub.setLanguage('${lang}')`);
       await selectInVisual(page, '竹林小徑');
+      // v2: the AI actions are under 問 AI (QC-161 M3, V-02).
+      if ((await shellOf(page)) === 'v2')
+        await page
+          .getByRole('toolbar')
+          .getByRole('button', { name: names.ask, exact: true })
+          .click();
       await expect(
         page.getByRole('toolbar').getByRole('button', { name: names.polish }),
       ).toBeVisible();
@@ -460,7 +476,7 @@ test('動效錄影（正常速度）：工具列、改寫寫入後標出改動�
   await selectInVisual(page, '紅葉與寺廟');
   await expect(toolbar(page)).toBeVisible();
   await page.waitForTimeout(500); // pacing for the recording
-  await toolbar(page).getByRole('button', { name: '潤色' }).click();
+  await (await aiAction(page, '潤色')).click();
   // QC-123: written at once; what changed is shown over the new text until 完成.
   await expect(page.locator('.inline-ai__diff--written')).toBeVisible();
   await page.waitForTimeout(900);
@@ -471,7 +487,7 @@ test('動效錄影（正常速度）：工具列、改寫寫入後標出改動�
 
   upstream.imageReplies.push({ ...(await images('#9E4428', '#2F4FCF')), delayMs: 2500 });
   await selectInVisual(page, '竹林小徑');
-  await toolbar(page).getByRole('button', { name: '配圖' }).click();
+  await (await aiAction(page, '配圖')).click();
   await page.getByRole('dialog').getByRole('button', { name: '仍要生成' }).click();
   await expect(page.locator('.imgslot img')).toBeVisible();
   await page.waitForTimeout(700);
