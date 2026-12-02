@@ -425,7 +425,19 @@ export function StatusBar({ workId }: { workId: string }) {
           </>
         )}
         {mode === 'publish' && shown?.check !== undefined && (
-          <span className="v2-status__text v2-status__now">
+          // The counts open 發布檢查 (decision 2026-12-01, M5 item 2): as a dialog when the work is
+          // one column and the checklist is out of sight, else they bring its column into focus.
+          <button
+            type="button"
+            className="v2-status__text v2-status__now v2-status__link"
+            title={t('workV2.checkOpen')}
+            onClick={(e) => {
+              const pane = e.currentTarget.closest('.tab-pane');
+              const narrow = pane?.parentElement?.hasAttribute('data-narrow') === true;
+              if (narrow) frame.setChecklistOpen(workId, true);
+              else pane?.querySelector<HTMLElement>('.v2-glance--checklist .pcheck')?.focus();
+            }}
+          >
             <Icon
               name={
                 shown.check.blocking > 0
@@ -441,7 +453,7 @@ export function StatusBar({ workId }: { workId: string }) {
               suggestion: shown.check.suggestion,
               blocking: shown.check.blocking,
             })}
-          </span>
+          </button>
         )}
         {mode === 'publish' && shown?.check === undefined && list.length > 0 && (
           <span className="v2-status__text">{t('workV2.ready', { done, total: list.length })}</span>

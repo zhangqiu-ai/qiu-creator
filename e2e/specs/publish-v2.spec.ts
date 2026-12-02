@@ -79,6 +79,8 @@ test('v2 發布：平台列、發布檢查、去修改、摘要超長只擋草�
     await expect(row(page, 'summary')).toContainText('超出 11 字');
     await expect(row(page, 'summary')).toContainText('會擋住傳到草稿箱');
     await expect(check(page).getByRole('status')).toContainText('項阻塞');
+    // No account, nothing sent or copied: no empty band above 發布檢查 (M6).
+    await expect(pane(page).locator('.v2-deliver__status')).toBeHidden();
     await expect(check(page)).toContainText('傳到草稿箱：建立或更新一份公眾號草稿，不發表');
     await expect(status(page)).toContainText(/公眾號：\d+ 項建議 · [1-9] 項阻塞/);
   });
@@ -110,6 +112,22 @@ test('v2 發布：平台列、發布檢查、去修改、摘要超長只擋草�
     await expect(check(page)).toContainText('小紅書');
     await expect(check(page)).toContainText('這個平台目前只有預覽');
     await expect(row(page, 'summary')).toHaveCount(0);
+  });
+
+  await test.step('窄寬看不到清單時，點狀態列的計數打開發布檢查（M6）', async () => {
+    await platforms(page)
+      .getByRole('tab', { name: /公眾號/ })
+      .click();
+    await page.setViewportSize({ width: 760, height: 640 });
+    await expect(pane(page).locator('.v2-glance--checklist')).toBeHidden();
+    await status(page)
+      .getByRole('button', { name: /公眾號：/ })
+      .click();
+    const dialog = page.getByRole('dialog', { name: '發布檢查' });
+    await expect(dialog.locator('[data-item="title"]')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await page.setViewportSize({ width: 1440, height: 900 });
   });
 });
 
@@ -186,6 +204,21 @@ test('v2 發布的交付：傳到草稿箱在模式列（狀態和 v1 同一個�
 
   await test.step('草稿箱帳號在清單裡；傳到草稿箱是模式列的主按鈕，先說明再開確認單；⇧⌘D 也開', async () => {
     await expect(row(page, 'account')).toHaveAttribute('data-level', 'ok');
+    // With an account, v1's line says where drafts go and what was sent (the empty band is test 1's).
+    await expect(pane(page).locator('.v2-deliver__status')).toContainText('草稿箱：還沒傳過');
+    // The mode bar's primary, as dark as 查看發布預覽 in 適配 (M6).
+    const primary = await deliver
+      .getByRole('button', { name: '傳到草稿箱' })
+      .evaluate(
+        (n) =>
+          (
+            globalThis as unknown as {
+              getComputedStyle: (e: unknown) => { backgroundColor: string };
+            }
+          ).getComputedStyle(n).backgroundColor,
+      );
+    expect(primary).not.toBe('rgba(0, 0, 0, 0)');
+    expect(primary).not.toBe('rgb(255, 255, 255)');
     await deliver.getByRole('button', { name: '傳到草稿箱' }).click();
     const intro = page.getByRole('dialog', { name: '第一次傳到草稿箱' });
     await intro.getByRole('checkbox', { name: '我知道了，之後不再說明' }).check();
