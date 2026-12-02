@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 
 /*
  * QC-141 頂欄融合與前進／後退 (PT-20261129-004): no title bar of its own, the
@@ -23,6 +24,7 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(dir, `qc141-${name}.png`) });
 }
 
+const V2 = process.env['QC_SHELL'] === 'v2';
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const chrome = (page: Page): Locator => page.getByRole('group', { name: '視窗控制' });
 const backButton = (page: Page): Locator => chrome(page).getByRole('button', { name: '後退' });
@@ -33,9 +35,15 @@ const tab = (page: Page, title: string): Locator =>
 const titleField = (page: Page): Locator =>
   page.locator('.tab-pane:not([hidden])').getByRole('textbox', { name: '標題' });
 const pageTitle = (page: Page): Locator => page.locator('.shell__main > .page h1').first();
+/**
+ * v2 (QC-180, PT-20261130-003 board 03): the 44 px row is the sidebar's first row (under
+ * the traffic lights and the buttons) and the top bar beside it (the work tabs on every
+ * page, 「＋」, the save state). Pages and the editor start below it.
+ */
+const topBar = (page: Page): Locator => page.getByRole('banner', { name: '頂列' });
 
 async function openFromLibrary(page: Page, title: string): Promise<void> {
-  await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+  await goTo(page, '全部作品');
   await page
     .getByRole('region', { name: '作品', exact: true })
     .getByRole('button', { name: new RegExp(title) })
@@ -135,6 +143,24 @@ test('視窗外框：沒有標題列、紅綠燈與按鈕群、44px 頂列與拖
   });
 
   await test.step('非作品頁：頁面標題列就是頂列，44px，空白處拖曳、控制項不拖曳', async () => {
+    if (V2) {
+      // v2: the top bar and the sidebar's first row are the 44 px row; the page's own title
+      // row lies under it and no longer drags.
+      const bar = topBar(page);
+      const chromeRow = nav(page).locator('.v2-sb__chrome');
+      expect((await box(bar)).y).toBe(0);
+      expect((await box(bar)).h).toBe(44);
+      expect((await box(chromeRow)).h).toBe(44);
+      expect(await region(bar)).toBe('drag');
+      expect(await region(chromeRow)).toBe('drag');
+      const header = page.locator('.shell__main > .page > .page__header');
+      expect((await box(header)).y).toBe(44);
+      expect(await region(header)).toBe('no-drag');
+      expect(await region(bar.getByRole('button', { name: '新建作品' }))).toBe('no-drag');
+      expect(await region(backButton(page))).toBe('no-drag');
+      await shot(page, '01-library');
+      return;
+    }
     const header = page.locator('.shell__main > .page > .page__header');
     expect((await box(header)).h).toBe(44);
     expect((await box(page.locator('.sb__top'))).h).toBe(44);
@@ -149,6 +175,26 @@ test('視窗外框：沒有標題列、紅綠燈與按鈕群、44px 頂列與拖
   await test.step('作品頁：分頁列與右側邊欄分頁列同在 44px 頂列，一條底線；標題左邊沒有 ‹', async () => {
     await openFromLibrary(page, '一人寫作的周末流程');
     await openFromLibrary(page, '京都秋季七日行程');
+    if (V2) {
+      // v2: the tabs are in the top bar; the inspectors moved to the work's mode bar under it
+      // (not in the row). Each tab is a folder tab: 6 px down, standing on the bar's hairline.
+      const bar = topBar(page);
+      const strip = bar.getByRole('tablist', { name: '已開啟的作品' });
+      expect((await box(bar)).y).toBe(0);
+      expect((await box(bar)).h).toBe(44);
+      expect(await region(bar)).toBe('drag');
+      expect(await region(strip)).toBe('no-drag');
+      expect(await region(tab(page, '京都秋季七日行程'))).toBe('no-drag');
+      const t = await box(tab(page, '京都秋季七日行程'));
+      expect(t.y).toBe(6);
+      expect(t.y + t.h).toBe(43);
+      const modeBar = page
+        .locator('.tab-pane:not([hidden])')
+        .getByRole('group', { name: '作品列' });
+      expect((await box(modeBar)).y).toBe(44);
+      await shot(page, '02-editor-light');
+      return;
+    }
     const bar = page.locator('.tabs-area > .tabbar');
     const side = page.locator('.tab-pane:not([hidden]) .side__head');
     const b = await box(bar);
@@ -190,8 +236,10 @@ test('視窗外框：沒有標題列、紅綠燈與按鈕群、44px 頂列與拖
     await expect(toggle).toHaveAttribute('data-tip', '展開側欄（⌃⌘S）');
     expect((await box(toggle)).x).toBe(84);
     // The row starts 12 px right of the buttons (174), once the collapse has settled.
+    // v2: the top bar starts after the 52 px rail and its 1 px handle and leads the tabs to
+    // 6 px past the buttons (frame-v2.css .v2-top__lead): 53 + 128.
     const firstTab = () => box(tabBar(page).getByRole('tab').first());
-    await expect.poll(async () => (await firstTab()).x).toBe(186);
+    await expect.poll(async () => (await firstTab()).x).toBe(V2 ? 181 : 186);
     await shot(page, '03-rail');
     await page.keyboard.press('Control+Meta+s');
     await expect(chrome(page).getByRole('button', { name: '收起側欄' })).toBeVisible();
@@ -204,8 +252,10 @@ test('視窗外框：沒有標題列、紅綠燈與按鈕群、44px 頂列與拖
     await shot(page, '04-fullscreen');
     await page.keyboard.press('Control+Meta+s');
     await expect(page.locator('nav.sb.sb--rail:not(.sb--ghost)')).toHaveCount(1);
-    // Full screen: 12 px right of the buttons there (102).
-    await expect.poll(async () => (await box(tabBar(page).getByRole('tab').first())).x).toBe(114);
+    // Full screen: 12 px right of the buttons there (102); v2: 6 px, after the handle (109).
+    await expect
+      .poll(async () => (await box(tabBar(page).getByRole('tab').first())).x)
+      .toBe(V2 ? 109 : 114);
     await shot(page, '05-fullscreen-rail');
     await page.keyboard.press('Control+Meta+s');
     await sendFullscreen(app, false);
@@ -225,6 +275,23 @@ test('視窗外框：沒有標題列、紅綠燈與按鈕群、44px 頂列與拖
   });
 
   await test.step('深色：頂列跟主題換色，和下方的頁面同色', async () => {
+    if (V2) {
+      // v2: the top bar is in the sidebar's panel colour (one column of chrome), the page white.
+      const v2Colours = () =>
+        page.evaluate<{ row: string; side: string }>(`({
+          row: getComputedStyle(document.querySelector('.v2-top')).backgroundColor,
+          side: getComputedStyle(document.querySelector('.v2-sb')).backgroundColor,
+        })`);
+      const light = await v2Colours();
+      expect(light.row).toBe(light.side);
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect.poll(async () => (await v2Colours()).row).not.toBe(light.row);
+      const dark = await v2Colours();
+      expect(dark.row).toBe(dark.side);
+      await shot(page, '07-editor-dark');
+      await page.emulateMedia({ colorScheme: 'light' });
+      return;
+    }
     const colours = () =>
       page.evaluate<{ row: string; page: string }>(`({
         row: getComputedStyle(document.querySelector('.tabs-area > .tabbar')).backgroundColor,
@@ -286,10 +353,18 @@ test('前進／後退：記錄頁面與作品、⌘[ ⌘]、選單、滑鼠側�
     await body.click();
     await page.keyboard.press('Meta+[');
     await expect(titleField(page)).toHaveValue('乙篇草稿');
-    await page
-      .locator('.tab-pane:not([hidden])')
-      .getByRole('button', { name: '原始碼', exact: true })
-      .click();
+    // v2: the status bar's 視覺／源碼 switch (editor-v2.spec); v1: the bar's 原始碼 button.
+    if (V2)
+      await page
+        .locator('.tab-pane:not([hidden])')
+        .getByRole('contentinfo', { name: '狀態列' })
+        .getByRole('radio', { name: '源碼' })
+        .click();
+    else
+      await page
+        .locator('.tab-pane:not([hidden])')
+        .getByRole('button', { name: '原始碼', exact: true })
+        .click();
     const source = page
       .locator('.tab-pane:not([hidden])')
       .getByRole('textbox', { name: '內文', exact: true });
@@ -318,16 +393,26 @@ test('前進／後退：記錄頁面與作品、⌘[ ⌘]、選單、滑鼠側�
   });
 
   await test.step('右側邊欄、對話框、Esc 都不是一步；Esc 不後退', async () => {
-    const side = page.locator('.tab-pane:not([hidden]) .side__head');
-    await side.getByRole('tab', { name: /歷史/ }).click();
-    await side.getByRole('tab', { name: /預覽/ }).click();
+    if (V2) {
+      // v2: the inspectors in the work's mode bar (歷史, then 屬性; 預覽 moved to 適配).
+      const inspectors = page
+        .locator('.tab-pane:not([hidden])')
+        .getByRole('group', { name: '作品列' })
+        .getByRole('toolbar', { name: '檢查器' });
+      await inspectors.getByRole('button', { name: '歷史', exact: true }).click();
+      await inspectors.getByRole('button', { name: '屬性', exact: true }).click();
+    } else {
+      const side = page.locator('.tab-pane:not([hidden]) .side__head');
+      await side.getByRole('tab', { name: /歷史/ }).click();
+      await side.getByRole('tab', { name: /預覽/ }).click();
+    }
     await page.keyboard.press('Escape');
     await expect(titleField(page)).toHaveValue('甲篇長文');
     await expect(backButton(page)).toHaveAttribute('data-tip', '後退到「乙篇草稿」  ⌘[');
   });
 
   await test.step('篩選與搜尋字不記進歷史', async () => {
-    await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+    await goTo(page, '全部作品');
     await page.locator('.shell__main > .page > .page__header .search input').fill('丙');
     await expect(
       page
@@ -480,7 +565,7 @@ test('前進／後退：已關閉的分頁放回原位、回收站的作品、�
   });
 
   await test.step('後退回作品庫：恢復離開時的捲動位置', async () => {
-    await nav(page).getByRole('button', { name: '全部作品', exact: true }).click();
+    await goTo(page, '全部作品');
     await expect(
       page
         .getByRole('region', { name: '作品', exact: true })
@@ -489,8 +574,11 @@ test('前進／後退：已關閉的分頁放回原位、回收站的作品、�
     await page.evaluate(`document.querySelector('${SCROLLER}').scrollTop = 400`);
     await expect.poll(() => scrollTop(page)).toBeGreaterThan(300);
     const top = await scrollTop(page);
-    await nav(page).getByRole('button', { name: '匯入任務', exact: true }).click();
-    await expect(pageTitle(page)).toHaveText('匯入任務');
+    // One step away and back. v2 reaches 匯入任務 through 素材庫 (two steps), so it leaves
+    // for 素材庫 itself, a sidebar row in both shells.
+    const away = V2 ? '素材庫' : '匯入任務';
+    await nav(page).getByRole('button', { name: away, exact: true }).click();
+    await expect(pageTitle(page)).toHaveText(away);
     await page.keyboard.press('Meta+[');
     await expect(pageTitle(page)).toHaveText('全部作品');
     await expect.poll(() => scrollTop(page)).toBe(top);
@@ -582,7 +670,8 @@ test('拖曳區：頂欄與蓋在上面的對話框、大圖、選單裡的按�
   await expect(chrome(page)).toBeVisible();
 
   await test.step('作品庫：側欄開關、後退、前進與頁首按鈕；空白處拖視窗', async () => {
-    const region = await reachable(page, 5);
+    // v2: the row holds the toggle, ‹ ›, and 「＋」; the page's own buttons are below it.
+    const region = await reachable(page, V2 ? 4 : 5);
     expect(region.probes).toEqual({ sidebarTop: true, pageTop: true });
   });
 
@@ -687,6 +776,26 @@ test('頂列左邊的標題不被視窗按鈕蓋住：側欄收起的每一頁�
   };
 
   await test.step('側欄收成圖示列：每一頁的標題都在按鈕右邊', async () => {
+    if (V2) {
+      // v2: the buttons sit in the 44 px top bar and every page starts below it, so a title
+      // is clear of them by being under the bar (its row is no longer the top row).
+      for (const name of ['全部作品', '未分類', 'Agent 提案'] as const) {
+        await nav(page)
+          .getByRole('button', { name: new RegExp(`^${name}`) })
+          .first()
+          .click();
+        await expect
+          .poll(async () => (await pageTitle(page).boundingBox())?.y ?? 0, { message: name })
+          .toBeGreaterThanOrEqual(44);
+      }
+      for (const name of ['匯入任務', 'AI 工作台', 'Prompt', '回收站', '設定', '素材庫'] as const) {
+        await goTo(page, name);
+        await expect
+          .poll(async () => (await pageTitle(page).boundingBox())?.y ?? 0, { message: name })
+          .toBeGreaterThanOrEqual(44);
+      }
+      return;
+    }
     for (const name of [
       '全部作品',
       '未分類',

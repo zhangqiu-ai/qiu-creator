@@ -5,6 +5,8 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
 import { goTo } from '../fixtures/nav.js';
 
+const V2 = process.env['QC_SHELL'] === 'v2';
+
 /*
  * QC-127, fixes from the QC-125 interface audit: a failed 匯入任務 list shows
  * only the failure (no 「無任務」, no fake zeros, the sidebar agreeing),
@@ -61,9 +63,22 @@ test('匯入任務載入失敗：只換掉列表區，沒有假的 0，側欄一
   await page.setViewportSize({ width: 1440, height: 900 });
   const main = page.getByRole('main', { name: '匯入任務' });
   const tabs = main.getByRole('group', { name: '狀態' }).locator('.seg__n');
-  const badge = nav(page)
-    .getByRole('button', { name: '匯入任務', exact: true })
-    .locator('.sb__count');
+  // Shell v1 counts queued and running imports beside 匯入任務 in the sidebar. Shell v2 (QC-180)
+  // has no 匯入任務 row: the sidebar marks only failed imports, on 素材庫.
+  const badge = V2
+    ? nav(page).getByRole('button', { name: '素材庫', exact: true }).locator('.v2-sb__fail')
+    : nav(page).getByRole('button', { name: '匯入任務', exact: true }).locator('.sb__count');
+  /** The sidebar after the list loaded: v1 counts the one running import; v2 marks no failure. */
+  const expectBadgeAgrees = async () => {
+    if (V2) await expect(badge).toHaveCount(0);
+    else await expect(badge).toHaveText(/1$/);
+  };
+  if (V2)
+    test.info().annotations.push({
+      type: 'not in v2',
+      description:
+        'the running count beside 匯入任務: the v2 sidebar has no 匯入任務 row and marks only failed imports on 素材庫 (QC-180); v2 checks that no failure mark shows',
+    });
   const rows = main.locator('.trow__name');
 
   insertJob(desktop, { status: 'running', file: 'running.mp4' });
@@ -94,7 +109,7 @@ test('匯入任務載入失敗：只換掉列表區，沒有假的 0，側欄一
     await main.getByRole('alert').getByRole('button', { name: '重試' }).click();
     await expect(rows).toHaveText(['running.mp4']);
     await expect(tabs).toHaveText(['1', '1', '0', '0']);
-    await expect(badge).toHaveText(/1$/);
+    await expectBadgeAgrees();
     await expect(main.getByRole('alert')).toHaveCount(0);
   });
 
@@ -105,7 +120,7 @@ test('匯入任務載入失敗：只換掉列表區，沒有假的 0，側欄一
     await expect(main.getByRole('alert')).toContainText('無法載入服務端的匯入任務');
     await expect(rows).toHaveText(['running.mp4']);
     await expect(tabs).toHaveText(['1', '1', '0', '0']);
-    await expect(badge).toHaveText(/1$/);
+    await expectBadgeAgrees();
   });
 });
 
