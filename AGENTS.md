@@ -68,13 +68,18 @@
 ## 驗證與交付
 
 - 交付前在 worktree 根目錄跑 `pnpm gate`（QC-126），附上它最後的摘要：
-  - 摘要包含：typecheck、lint、format:check（prettier）、單元測試（每個套件都跑完，合計 passed／failed／total）、e2e 一般與 `QC_E2E_MOTION=on` 兩種模式（同時跑，各報 passed／failed／skipped／total），以及每一步的秒數和負載。
-  - 兩種模式的 total 必須相同，且都要 0 failed。v1、v2 版面矩陣都包在全套裡，不再另跑 `QC_SHELL=v2`，也不再另跑開發模式建置（React commit 計數器在正式建置上就能抓到渲染迴圈）。
+  - 摘要包含：typecheck、lint、format:check（prettier）、單元測試（每個套件都跑完，合計 passed／failed／total）、e2e 三條 lane（各報 passed／failed／skipped／total），以及每一步的秒數和負載。
+  - e2e 三條 lane（QC-161 M7 起）：一般與 `QC_E2E_MOTION=on` 兩條跑 v2（預設介面），v1 退路 lane 用一般模式跑 v1（「使用舊版介面」）。
+  - 一般與動效兩條的 total 必須相同；三條都要 0 failed。v1、v2 版面矩陣都包在全套裡，不再另跑開發模式建置（React commit 計數器在正式建置上就能抓到渲染迴圈）。
   - 格式不符也會讓 gate 變紅，提交前可跑 `pnpm format`。gate 的 e2e 建置會開 UI SDK 的開發檢查，console 出現 `[ui-sdk]` 開頭的警告，該 spec 就失敗；不准用白名單蓋掉。
-  - 閘門自己會取 `qc-fullsuite.lock` 和 `qc-e2e.lock`，負載 ≥ 15 時會等；不要另外手動持鎖重跑同樣的東西。只想重跑 e2e 用 `pnpm test:e2e`（可加 `--mode normal|motion`、`-- <spec>`）。
+  - 閘門自己會取 `qc-fullsuite.lock` 和 `qc-e2e.lock`，負載 ≥ 15 時會等；不要另外手動持鎖重跑同樣的東西。只想重跑 e2e 用 `pnpm test:e2e`（可加 `--mode normal|motion|v1`、`-- <spec>`）。
   - 只跑受影響的套件或部分 spec 時，要寫清範圍，不能當成閘門結果。
 - `pnpm lint` 是根目錄 `eslint .`，涵蓋 `e2e/`。`pnpm -r lint` 不含 `e2e/`，不能代替（QC-066）。不准放寬斷言、加長逾時或加重試來讓測試變綠。開始時負載 ≥ 15 的結果不算數，記下負載，等負載降低後重跑。
-- 發版：「項目發版」會話對打包好的 App 跑 `pnpm gate --app <路徑>/qiu-creator.app`，e2e 改跑打包版，三條 lane 都跑（QC-161 M7 起打包版預設 v2，lane 用 `QC_SHELL` 指定從哪個 shell 開始）。v1 spec 要用 v2 時呼叫 `switchToV2()`。
+- 發版：「項目發版」會話對打包好的 App 跑 `pnpm gate --app <路徑>/qiu-creator.app`，e2e 改跑打包版，三條 lane 都跑（打包版預設 v2，lane 用 `QC_SHELL` 指定從哪個 shell 開始）。
+- 新 spec 照 v2 寫，同一支要在 v1 退路 lane 也能跑（需要分開的地方讀 `QC_SHELL`）。`e2e/v1-lane.json` 列出例外，每項寫原因：
+  - `v2Only`：驗 v2 本身的測試，v1 退路 lane 不跑。
+  - `v1Only`：v1／v2 成對的 v1 那支，或必須從 v1 起步的測試，只在 v1 退路 lane 跑。
+  - `known`：v1 退路已知不支援的，原則上是 0，加項目要總監同意。
 - 新功能和修正要補持久的自動測試。介面變更依 [DESIGN.md](DESIGN.md#驗收) 做相稱的驗收。未驗證的項目明確標 `NOT_VERIFIED`。
 - 每個里程碑要交付：可啟動的程式、自動測試、操作說明、截圖或錄屏、驗收記錄（放在 `docs/evidence/`）。
 - 收尾：關掉自己開的伺服器、Metro、Electron、Simulator、預覽，釋放埠，刪掉臨時目錄和用完的 worktree。

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // One command for the e2e gate (QC-126):
 //
-//   node e2e/run.mjs                      # every lane at once: motion off, QC_E2E_MOTION=on, and v2
-//   node e2e/run.mjs --mode both          # the two motion modes only
-//   node e2e/run.mjs --mode motion        # one lane (normal, motion or v2)
+//   node e2e/run.mjs                      # every lane: v2 motion off, v2 QC_E2E_MOTION=on, and the v1 fallback
+//   node e2e/run.mjs --mode both          # the two motion modes only (v2)
+//   node e2e/run.mjs --mode motion        # one lane (normal, motion or v1)
 //   node e2e/run.mjs --workers 4 -- e2e/specs/sidebar.spec.ts   # extra args go to Playwright
 //   node e2e/run.mjs --app <path>/qiu-creator.app   # the packaged build (release gate)
 //
@@ -13,13 +13,14 @@
 // 2. Takes the machine's e2e lock (qc-e2e.lock, the shared rule in
 //    role-sessions.md) and waits while the 1-minute load is 15 or more.
 // 3. Runs one Playwright process per mode, both at once, sharing the workers
-//    between them by how long each took last time. Both shells are in each
-//    run: the v2 layout matrix starts shell v2 itself. Every test still has
+//    between them by how long each took last time. Every test still has
 //    its own service, temp CREATORHUB_HOME, ports and hidden Electron
 //    (e2e/fixtures/desktop.ts), so tests in parallel never share state.
-// 4. The v2 lane (QC-161) runs the specs again with QC_SHELL=v2, motion off,
-//    leaving out what e2e/v2-lane.json lists (e2e/v2-lane.ts says why). Not
-//    on a packaged app, which is always v1.
+// 4. Shells (QC-161 M7): v2 is the default, so the normal and motion lanes
+//    run with QC_SHELL=v2; the v1 fallback lane (「使用舊版介面」) runs the
+//    specs again with QC_SHELL=v1, motion off. Each leaves out what
+//    e2e/v1-lane.json lists for its shell (e2e/v1-lane.ts says why). The
+//    packaged app gets all three.
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -48,8 +49,10 @@ const option = (name) => {
 };
 
 const mode = option('--mode') ?? 'all';
-if (!['all', 'both', 'normal', 'motion', 'v2'].includes(mode))
-  fail('--mode must be all, both, normal, motion or v2');
+if (mode === 'v2')
+  fail('--mode v2: the normal and motion lanes are v2 now; the old shell is --mode v1');
+if (!['all', 'both', 'normal', 'motion', 'v1'].includes(mode))
+  fail('--mode must be all, both, normal, motion or v1');
 
 // --app <qiu-creator.app or its executable>: run the specs on a packaged build
 // (CREATORHUB_E2E_APP, the release gate). The packaged app starts in the shell
@@ -65,7 +68,7 @@ if (appOption !== undefined) {
 }
 
 const modes =
-  mode === 'all' ? ['normal', 'motion', 'v2'] : mode === 'both' ? ['normal', 'motion'] : [mode];
+  mode === 'all' ? ['normal', 'motion', 'v1'] : mode === 'both' ? ['normal', 'motion'] : [mode];
 
 /*
  * Each worker runs a hidden Electron (main, renderer, GPU) plus a service and
@@ -78,14 +81,13 @@ function defaultWorkers(cpus = os.availableParallelism()) {
 }
 const workers = Number(option('--workers') ?? process.env['QC_E2E_WORKERS'] ?? defaultWorkers());
 /*
- * Lanes side by side, each with its own workers, except that the v2 lane runs
- * after the normal lane on the same workers: it is short (most of it is left
- * out, e2e/v2-lane.json), and a third lane at the same time would take a
- * worker from motion, the longest.
+ * Lanes side by side, each with its own workers, except that the v1 lane runs
+ * after the normal lane on the same workers: a third lane at the same time
+ * would take a worker from motion, the longest.
  */
 const slots =
-  modes.includes('normal') && modes.includes('v2')
-    ? modes.filter((m) => m !== 'v2').map((m) => (m === 'normal' ? ['normal', 'v2'] : [m]))
+  modes.includes('normal') && modes.includes('v1')
+    ? modes.filter((m) => m !== 'v1').map((m) => (m === 'normal' ? ['normal', 'v1'] : [m]))
     : modes.map((m) => [m]);
 const slotName = (slot) => slot.join('+');
 if (!Number.isInteger(workers) || workers < slots.length)
@@ -217,7 +219,7 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
  */
 const timesFile = path.join(tmp, 'e2e-times.json');
 /** Worker-seconds each lane needs, roughly (QC-126, QC-161): motion about twice normal. */
-const DEFAULT_COST = { normal: 1, motion: 2, v2: 0.2 };
+const DEFAULT_COST = { normal: 1, motion: 2, v1: 1 };
 
 function readCosts() {
   try {
@@ -315,7 +317,7 @@ console.log(
 const reportDir = path.join(tmp, 'e2e-run');
 mkdirSync(reportDir, { recursive: true });
 const started = Date.now();
-/** One lane: a Playwright process for mode `m` (normal, motion or v2). */
+/** One lane: a Playwright process for mode `m` (normal, motion or v1). */
 async function lane(m) {
   const begin = Date.now();
   const json = path.join(reportDir, `${m}.json`);
@@ -323,14 +325,10 @@ async function lane(m) {
   const env = { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: json, FORCE_COLOR: '0' };
   if (m === 'motion') env['QC_E2E_MOTION'] = 'on';
   else delete env['QC_E2E_MOTION'];
-  // Each lane says its shell: v2 is the app's default since QC-161 M7.
-  if (m === 'v2') {
-    env['QC_SHELL'] = 'v2';
-    env['QC_E2E_V2_LANE'] = 'on';
-  } else {
-    env['QC_SHELL'] = 'v1';
-    delete env['QC_E2E_V2_LANE'];
-  }
+  // Each lane says its shell: v2, the app's default since QC-161 M7, or the v1 fallback.
+  const shell = m === 'v1' ? 'v1' : 'v2';
+  env['QC_SHELL'] = shell;
+  env['QC_E2E_LANE'] = shell;
   const code = await run(
     process.execPath,
     [
@@ -382,10 +380,10 @@ for (const r of results) {
     `e2e/run: ${r.mode} ${r.code === 0 ? 'passed' : 'FAILED'}: ${counts}; ${String(r.seconds)} s on ${String(r.workers)} workers`,
   );
   for (const t of c?.failedTests ?? []) console.log(`e2e/run:   ✘ ${t}`);
-  if (r.mode === 'v2') {
-    const list = JSON.parse(readFileSync(path.join(root, 'e2e/v2-lane.json'), 'utf8'));
+  if (r.mode === 'v1') {
+    const list = JSON.parse(readFileSync(path.join(root, 'e2e/v1-lane.json'), 'utf8'));
     console.log(
-      `e2e/run:   v2 lane leaves out (e2e/v2-lane.json): ${String(list.known.length)} known, ${String(list.v1Only.length)} v1 only, ${String(list.alreadyV2.length)} already v2; known must be empty before M7`,
+      `e2e/run:   v1 lane leaves out (e2e/v1-lane.json): ${String(list.v2Only.length)} v2 only, ${String(list.known.length)} known (the v1 fallback does not support them; 0 in principle); normal and motion leave out ${String(list.v1Only.length)} v1 only`,
     );
   }
 }

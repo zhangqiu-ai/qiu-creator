@@ -26,8 +26,8 @@ import { switchToV2 } from '../fixtures/shell.js';
  * neither side is lost; a file dragged in from Finder is copied in, the
  * original left alone; an AI or Agent write is named in 歷史 and the version
  * before it comes back from there. The read-only cases run in shell v1 too
- * (v1 had no e2e for them). The v2 tests switch with switchToV2, which skips
- * them on a packaged app (always v1).
+ * (v1 had no e2e for them), in the v1 fallback lane (e2e/v1-lane.json); the
+ * v2 tests switch with switchToV2.
  */
 
 type Shell = 'v1' | 'v2';

@@ -110,5 +110,5 @@
 ## 結論
 
 - 65 列在 v2 都有對應，沒有比 v1 少的功能。
-- 51 列 ✅；14 列標 ✅＊：v2 有部分自動測試，完整的回歸還靠 v1 spec。這些 v1 spec 在 `v2-lane.json` 的 `known`，M7 前由測試專員搬到 v2（「known must be empty before M7」）；其中 5 列在測試專員 b116924 合併後就是 ✅。
-- 依測試專員複審（第三批）逐列對過 `known`（以 b116924 的 51 則為準）。建議 M7 前改成從 `v2-lane.json` 自動產生這一欄，不再手抄。
+- 65 列都是 ✅，沒有 ✅＊。M6 時標 ✅＊ 的 14 列靠 v1 spec，那些 spec 當時在 `v2-lane.json` 的 `known`；2026-12-02 known 清到 0（main 8d67e02），這 14 列改成 ✅，測試欄寫的是 v2 上跑的 spec:行號（cde9a54）。
+- M7 之後 gate 翻轉：一般與動效兩條 lane 都跑 v2，所以這張表引用的 spec 現在是在主 lane 跑。`v2-lane.json` 改成 `e2e/v1-lane.json`，列出 v1 退路 lane 的例外。

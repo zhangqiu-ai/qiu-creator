@@ -16,6 +16,7 @@ import { startScreencast } from '../fixtures/screencast.js';
  */
 
 const motionOn = process.env['QC_E2E_MOTION'] === 'on';
+const V2 = process.env['QC_SHELL'] === 'v2';
 const nav = (page: Page) => page.getByRole('navigation', { name: '主導航' });
 
 interface Frame {
@@ -86,6 +87,14 @@ test('側欄收合與展開：寬度一次到位，只用 transform 與透明度
   desktop,
 }) => {
   test.skip(!motionOn, 'runs the transition only with QC_E2E_MOTION=on');
+  // v2 draws the sidebar with its own copy and widths (QC-182): motion-v2 checks the same rules.
+  if (V2)
+    test.info().annotations.push({
+      type: 'covered in v2 by',
+      description:
+        'motion-v2.spec.ts:136「v2 動效：只動 transform 與 opacity…」的 C1–C3、C1 C2 兩步（寬度第一幀就到位、副本滑走、主欄平移）',
+    });
+  test.skip(V2, 'v1 sidebar (nav.sb, 56／232 px); v2: motion-v2.spec.ts:136');
   const { page, backend } = desktop;
   await page.setViewportSize({ width: 1440, height: 900 });
   for (const title of ['京都散步路線', '秋天的咖啡店', '相機入門筆記'])

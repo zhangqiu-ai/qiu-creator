@@ -40,9 +40,9 @@ node e2e/run.mjs --app <路徑>/qiu-creator.app   # 只跑 e2e
 ## e2e：三條 lane 同時跑
 
 ```sh
-pnpm test:e2e                                        # 一般、QC_E2E_MOTION=on、v2 三條 lane 同時跑
+pnpm test:e2e                                        # 一般、QC_E2E_MOTION=on（都是 v2）、v1 退路三條 lane
 node e2e/run.mjs --mode both                         # 只跑一般與動效兩條
-node e2e/run.mjs --mode motion                       # 只跑一條：normal、motion 或 v2
+node e2e/run.mjs --mode motion                       # 只跑一條：normal、motion 或 v1
 node e2e/run.mjs --workers 2 -- e2e/specs/sidebar.spec.ts   # -- 之後的參數原樣交給 Playwright
 node e2e/run.mjs --rebuild                           # 強制重新 build
 ```
@@ -57,24 +57,26 @@ node e2e/run.mjs --rebuild                           # 強制重新 build
 2. **拿 `qc-e2e.lock`**（規則見下方〈鎖〉）。
 3. **每條 lane 各開一個 Playwright 行程，同時跑。**
    - 很多 spec 在載入時就讀 `QC_E2E_MOTION`，所以一個行程只能是一種模式。
-   - worker 依上次各模式花的時間分配（`tmp/e2e-times.json`），讓兩邊差不多同時結束。只有每條 lane 都跑、都通過的完整執行才記時間；沒有記錄時用 1 比 2 比 0.2（一般、動效、v2）。v2 lane 在一般 lane 跑完後接著用同一批 worker，不另外搶 worker。
-   - 兩種外殼都在同一次執行裡：v2 版面矩陣的每條測試自己以 v2 冷啟動，不需要 `QC_SHELL=v2`。
-   - 輸出分開放：一般 `tmp/playwright/`，動效 `tmp/playwright-motion/`，v2 `tmp/playwright-v2/`；JSON 報告在 `tmp/e2e-run/`。
+   - worker 依上次各模式花的時間分配（`tmp/e2e-times.json`），讓兩邊差不多同時結束。只有每條 lane 都跑、都通過的完整執行才記時間；沒有記錄時用 1 比 2 比 1（一般、動效、v1）。v1 lane 在一般 lane 跑完後接著用同一批 worker，不另外搶 worker。
+   - 每條 lane 用 `QC_SHELL` 指定外殼：一般與動效是 v2，v1 退路 lane 是 v1。
+   - 輸出分開放：一般 `tmp/playwright/`，動效 `tmp/playwright-motion/`，v1 `tmp/playwright-v1/`；JSON 報告在 `tmp/e2e-run/`。
    - 結尾印出每種模式的 passed／failed／flaky／skipped／total、耗時、worker 數，以及失敗的測試。
 
 每條 lane 都通過才算通過。
 
-## v2 lane（QC-161）
+## 外殼與 v1 退路 lane（QC-161 M7）
 
-- 第三條 lane：一般模式加 `QC_SHELL=v2`，把每支 spec 在 v2 外殼再跑一次。打包版也跑這條（QC-161 M7 起）。
-- `e2e/v2-lane.json` 列出這條 lane 不跑的測試，每項寫明原因（`e2e/v2-lane.ts`）：
-  - `known`：還沒改寫成 v2 的 v1 測試（見 [docs/qc161/v2-spec-parity.md](../docs/qc161/v2-spec-parity.md)）。只准變短：改寫一支，就在同一次改動把它的項目刪掉。M7 把預設切到 v2 之前必須清空。
-  - `v1Only`：驗 v1 本身或切換的測試。
-  - `alreadyV2`：自己會切到 v2 的測試，一般 lane 已經在 v2 跑過。
-- 名單外的測試在 v2 lane 失敗，閘門就是紅的。項目用 spec 檔名加 Playwright 報告裡的測試標題；`"*"` 表示整個檔案。
-- 切頁面用 `e2e/fixtures/nav.ts` 的 `goTo()`，開右側面板用 `e2e/fixtures/side.ts` 的 `showSideTab()`：兩者都看當下的外殼，同一支 spec 兩種外殼都能跑。
+- v2 是預設介面，所以一般與動效兩條 lane 都用 `QC_SHELL=v2` 跑全套。
+- 第三條是 v1 退路 lane：一般模式加 `QC_SHELL=v1`，驗「設定 › 關於 › 使用舊版介面」打開後的 v1。打包版也跑這三條。
+- `e2e/v1-lane.json` 列出例外，每項寫明原因（`e2e/v1-lane.ts`）：
+  - `v2Only`：驗 v2 本身的測試（自己切到 v2，或 v1／v2 成對的 v2 那支），v1 lane 不跑。
+  - `v1Only`：v1／v2 成對的 v1 那支，或必須從 v1 起步的測試，一般與動效兩條不跑，只在 v1 lane 跑。
+  - `known`：v1 退路已知不支援的測試，v1 lane 不跑。原則上是 0，加項目要總監同意。
+- 名單外的測試在任何一條 lane 失敗，閘門就是紅的。項目用 spec 檔名加 Playwright 報告裡的測試標題；`"*"` 表示整個檔案。
+- 同一支 spec 兩種外殼都要能跑：切頁面用 `e2e/fixtures/nav.ts` 的 `goTo()`，開右側面板用 `e2e/fixtures/side.ts` 的 `showSideTab()`，兩者都看當下的外殼；其他分開的地方讀 `QC_SHELL`。
+- `shell-switch.spec.ts` 從各 lane 的外殼起步，用「使用舊版介面」切到另一個再切回來。
 
-直接執行 `npx playwright test --config=e2e/playwright.config.ts` 仍然可以用，預設 1 個 worker，也可以用 `QC_E2E_WORKERS` 指定。這樣不會拿鎖，所以交付閘門一律用 `pnpm gate` 或 `pnpm test:e2e`。
+直接執行 `npx playwright test --config=e2e/playwright.config.ts` 仍然可以用，預設 1 個 worker，也可以用 `QC_E2E_WORKERS` 指定。這樣不會拿鎖，也不帶 lane 的例外清單，而且沒設 `QC_SHELL=v2` 時從 v1 起步，所以交付閘門一律用 `pnpm gate` 或 `pnpm test:e2e`。
 
 ## 版面矩陣
 

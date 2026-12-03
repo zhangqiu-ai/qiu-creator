@@ -1,0 +1,257 @@
+{
+  "v1Only": [
+    {
+      "file": "ai-undo-shortcut.spec.ts",
+      "title": "AI 寫入後在正文按 ⌘Z 整批撤回，⇧⌘Z 放回；之後自己打的字先撤（QC-176，v1）",
+      "why": "v1／v2 成對的 v1 那一支：只在 v1 退路 lane 跑"
+    },
+    {
+      "file": "ai-undo-shortcut.spec.ts",
+      "title": "從 AI 面板改寫之後，焦點回到正文按 ⌘Z 也整批撤回（QC-176，v1）",
+      "why": "v1／v2 成對的 v1 那一支：只在 v1 退路 lane 跑"
+    },
+    {
+      "file": "ai-undo-shortcut.spec.ts",
+      "title": "寫入後自己打了字：⌘Z 先撤打的字，再撤 AI 寫入；撤回後再打字，⇧⌘Z 不放回（QC-176，v1）",
+      "why": "v1／v2 成對的 v1 那一支：只在 v1 退路 lane 跑"
+    },
+    {
+      "file": "ai-undo-shortcut.spec.ts",
+      "title": "原始碼模式：AI 寫入後 ⌘Z 整批撤回，⇧⌘Z 放回（QC-176，v1）",
+      "why": "v1／v2 成對的 v1 那一支：只在 v1 退路 lane 跑"
+    },
+    {
+      "file": "ai-undo-shortcut.spec.ts",
+      "title": "AI 配圖插入正文後：⌘Z 整批撤回，⇧⌘Z 放回；寫入後打字先撤打的字；最近的 AI 寫入先撤（QC-183，v1）",
+      "why": "v1／v2 成對的 v1 那一支：只在 v1 退路 lane 跑"
+    },
+    {
+      "file": "ai-undo-shortcut.spec.ts",
+      "title": "⌘Z 連按兩下：先撤最近的潤色，再撤配圖，不重複撤同一次（QC-188，v1）",
+      "why": "v1／v2 成對的 v1 那一支：只在 v1 退路 lane 跑"
+    },
+    {
+      "file": "selection-toolbar.spec.ts",
+      "title": "在工具列裡按 Esc：工具列收起，選取留著，也不會再冒出來（QC-167，v1）",
+      "why": "v1／v2 成對的 v1 那一支：只在 v1 退路 lane 跑"
+    },
+    {
+      "file": "search-steady.spec.ts",
+      "title": "搜尋無感刷新（v1）：留下的卡片不重新掛載、不出現空狀態、組字時不搜（QC-181）",
+      "why": "v1／v2 成對的 v1 那一支：只在 v1 退路 lane 跑"
+    },
+    {
+      "file": "data-protection.spec.ts",
+      "title": "唯讀：原檔不見、資料夾卸載，修改留在視窗、外部資料夾不被寫入（資料保護，v1）",
+      "why": "v1／v2 成對的 v1 那一支：只在 v1 退路 lane 跑"
+    },
+    {
+      "file": "editor-blank.spec.ts",
+      "title": "空白文章只有一個內容區，每次編輯只存一版（QC-165，v1）",
+      "why": "v1／v2 成對的 v1 那一支：只在 v1 退路 lane 跑"
+    },
+    {
+      "file": "tab-restore.spec.ts",
+      "title": "剛開、剛切、剛關的分頁，重新載入和重開 App 後都在（QC-164，v1）",
+      "why": "v1／v2 成對的 v1 那一支：只在 v1 退路 lane 跑"
+    },
+    {
+      "file": "shell-v2-from-v1.spec.ts",
+      "title": "*",
+      "why": "從 v1 用過的狀態起步再切到 v2，只能從 v1 開始"
+    },
+    {
+      "file": "layout-matrix.spec.ts",
+      "title": "*",
+      "why": "v1 版面矩陣（QC_SHELL=v2 時自己會略過）"
+    }
+  ],
+  "v2Only": [
+    {
+      "file": "ai-undo-shortcut.spec.ts",
+      "title": "AI 寫入後在正文按 ⌘Z 整批撤回，⇧⌘Z 放回；之後自己打的字先撤（QC-176，v2）",
+      "why": "v1／v2 成對的 v2 那一支（自己切到 v2）：一般 lane 已跑"
+    },
+    {
+      "file": "ai-undo-shortcut.spec.ts",
+      "title": "從 AI 面板改寫之後，焦點回到正文按 ⌘Z 也整批撤回（QC-176，v2）",
+      "why": "v1／v2 成對的 v2 那一支（自己切到 v2）：一般 lane 已跑"
+    },
+    {
+      "file": "ai-undo-shortcut.spec.ts",
+      "title": "寫入後自己打了字：⌘Z 先撤打的字，再撤 AI 寫入；撤回後再打字，⇧⌘Z 不放回（QC-176，v2）",
+      "why": "v1／v2 成對的 v2 那一支（自己切到 v2）：一般 lane 已跑"
+    },
+    {
+      "file": "ai-undo-shortcut.spec.ts",
+      "title": "原始碼模式：AI 寫入後 ⌘Z 整批撤回，⇧⌘Z 放回（QC-176，v2）",
+      "why": "v1／v2 成對的 v2 那一支（自己切到 v2）：一般 lane 已跑"
+    },
+    {
+      "file": "ai-undo-shortcut.spec.ts",
+      "title": "AI 配圖插入正文後：⌘Z 整批撤回，⇧⌘Z 放回；寫入後打字先撤打的字；最近的 AI 寫入先撤（QC-183，v2）",
+      "why": "v1／v2 成對的 v2 那一支（自己切到 v2）：一般 lane 已跑"
+    },
+    {
+      "file": "ai-undo-shortcut.spec.ts",
+      "title": "⌘Z 連按兩下：先撤最近的潤色，再撤配圖，不重複撤同一次（QC-188，v2）",
+      "why": "v1／v2 成對的 v2 那一支（自己切到 v2）：一般 lane 已跑"
+    },
+    {
+      "file": "selection-toolbar.spec.ts",
+      "title": "在工具列裡按 Esc：工具列收起，選取留著，也不會再冒出來（QC-167，v2）",
+      "why": "v1／v2 成對的 v2 那一支（自己切到 v2）：一般 lane 已跑"
+    },
+    {
+      "file": "search-steady.spec.ts",
+      "title": "搜尋無感刷新（v2）：留下的卡片不重新掛載、不出現空狀態、組字時不搜（QC-181）",
+      "why": "v1／v2 成對的 v2 那一支（自己切到 v2）：一般 lane 已跑"
+    },
+    {
+      "file": "data-protection.spec.ts",
+      "title": "唯讀：原檔不見、資料夾卸載，修改留在視窗、外部資料夾不被寫入（資料保護，v2）",
+      "why": "v1／v2 成對的 v2 那一支（自己切到 v2）：一般 lane 已跑"
+    },
+    {
+      "file": "editor-blank.spec.ts",
+      "title": "空白文章只有一個內容區，每次編輯只存一版（QC-165，v2）",
+      "why": "v1／v2 成對的 v2 那一支（自己切到 v2）：一般 lane 已跑"
+    },
+    {
+      "file": "tab-restore.spec.ts",
+      "title": "剛開、剛切、剛關的分頁，重新載入和重開 App 後都在（QC-164，v2）",
+      "why": "v1／v2 成對的 v2 那一支（自己切到 v2）：一般 lane 已跑"
+    },
+    {
+      "file": "layout-matrix-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "editor-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "editor-v2-features.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "work-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "shell-v2-sidebar-width.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "ui-components.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "adapt-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "publish-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "video-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "pages-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "mode-early-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "states-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "assets-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "shortcuts-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "zoom-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "shell-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "palette-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "v2-page-scroll.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "frame-a11y-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "motion-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "new-work-menu-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "overlay-contrast-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "data-protection.spec.ts",
+      "title": "v2 儲存失敗：狀態列說儲存失敗，輸入不遺失，按重試存進去（資料保護）",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "data-protection.spec.ts",
+      "title": "v2 版本衝突：對照雙方、不靜默覆蓋，保留雙方後兩邊都在（資料保護）",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "data-protection.spec.ts",
+      "title": "v2 從 Finder 拖檔案進正文：插在指的位置，複製進作品，原檔不動（資料保護）",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "data-protection.spec.ts",
+      "title": "v2 AI 與 Agent 直接寫入：歷史標明是誰，寫入前的版本能從歷史恢復（資料保護）",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    }
+  ],
+  "known": []
+}

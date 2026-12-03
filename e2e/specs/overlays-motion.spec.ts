@@ -17,6 +17,7 @@ import { showSideTab } from '../fixtures/side.js';
  */
 
 const motionOn = process.env['QC_E2E_MOTION'] === 'on';
+const V2 = process.env['QC_SHELL'] === 'v2';
 const nav = (page: Page) => page.getByRole('navigation', { name: '主導航' });
 const card = (page: Page, title: string) =>
   page.locator('.card-grid .wcard', { has: page.locator('.wcard__title', { hasText: title }) });
@@ -122,20 +123,29 @@ test('浮層動效錄影（正常速度）與減少動態效果', async ({ deskt
   await expect(page.locator('[data-toast]')).toHaveCount(3);
 
   // The editor sidebar (QC-085): its tabs fade in; it slides in from the right when shown.
-  await card(page, '京都散步路線').click();
-  await showSideTab(page, '歷史');
-  await expect(page.locator('.tab-pane:not([hidden]) #history-panel')).toBeVisible();
-  await showSideTab(page, '預覽');
-  await expect(page.locator('.tab-pane:not([hidden]) #history-panel')).toBeHidden();
-  await page.getByRole('button', { name: '插入', exact: true }).click();
-  await page.getByRole('menuitem', { name: /從素材庫/ }).click();
-  const drawer = page.getByRole('complementary', { name: '素材抽屜' });
-  await expect(drawer).toBeVisible();
-  await page.keyboard.press('Meta+Shift+i');
-  await expect(drawer).toBeHidden();
-  await page.keyboard.press('Alt+Meta+0');
-  await expect(drawer).toBeVisible();
-  await page.locator('.editor').first().hover();
+  if (V2)
+    // v2 has the inspector instead of the side panel and the asset drawer (QC-161).
+    test.info().annotations.push({
+      type: 'covered in v2 by',
+      description:
+        'motion-v2.spec.ts:136「v2 動效：只動 transform 與 opacity…」的 B1、B2 檢查器（面板從右邊淡入、關閉留下淡出的副本）',
+    });
+  else {
+    await card(page, '京都散步路線').click();
+    await showSideTab(page, '歷史');
+    await expect(page.locator('.tab-pane:not([hidden]) #history-panel')).toBeVisible();
+    await showSideTab(page, '預覽');
+    await expect(page.locator('.tab-pane:not([hidden]) #history-panel')).toBeHidden();
+    await page.getByRole('button', { name: '插入', exact: true }).click();
+    await page.getByRole('menuitem', { name: /從素材庫/ }).click();
+    const drawer = page.getByRole('complementary', { name: '素材抽屜' });
+    await expect(drawer).toBeVisible();
+    await page.keyboard.press('Meta+Shift+i');
+    await expect(drawer).toBeHidden();
+    await page.keyboard.press('Alt+Meta+0');
+    await expect(drawer).toBeVisible();
+    await page.locator('.editor').first().hover();
+  }
   if (stop !== null) test.info().annotations.push({ type: 'video', description: await stop() });
 
   // Reduce Motion: overlays only fade (no scale, no slide).
