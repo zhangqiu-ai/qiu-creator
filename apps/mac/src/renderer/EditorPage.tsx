@@ -691,14 +691,10 @@ function SessionEditor({
   useEffect(() => {
     if (!active || ai === null) return;
     const { rewrite, images } = ai;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || session.isComposing()) return;
-      if (!e.metaKey || e.altKey || e.ctrlKey || e.key.toLowerCase() !== 'z') return;
-      const target = e.target;
-      if (!(target instanceof HTMLElement) || target.closest('input') !== null) return;
-      if (docRef.current?.contains(target) !== true) return;
+    /** What a key press would take back or put back right now, or null when there is nothing. */
+    const pick = (redo: boolean): (() => Promise<'restored' | 'conflict' | 'blocked'>) | null => {
       const writes: { seq: number; run: () => Promise<'restored' | 'conflict' | 'blocked'> }[] = [];
-      if (e.shiftKey) {
+      if (redo) {
         const rewriteRedo = rewrite.snapshot.redo;
         if (rewriteRedo !== null && rewrite.canRedo())
           writes.push({ seq: rewriteRedo.done.seq, run: () => rewrite.redo() });
@@ -717,13 +713,37 @@ function SessionEditor({
         (best, w) => (best === null || w.seq > best.seq ? w : best),
         null,
       );
-      if (latest === null) return;
+      return latest?.run ?? null;
+    };
+    /**
+     * The press that is running (a restore is a round trip to the service). A press that comes
+     * before it is done waits for it and then looks again: the state it would act on (which write is
+     * the latest, whether the text is still what the write left) is only settled when the first
+     * restore has been read back, and acting on the old state would take the same write back twice.
+     */
+    let running: Promise<unknown> | null = null;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || session.isComposing()) return;
+      if (!e.metaKey || e.altKey || e.ctrlKey || e.key.toLowerCase() !== 'z') return;
+      const target = e.target;
+      if (!(target instanceof HTMLElement) || target.closest('input') !== null) return;
+      if (docRef.current?.contains(target) !== true) return;
+      const redo = e.shiftKey;
+      if (running === null && pick(redo) === null) return;
       e.preventDefault();
       e.stopPropagation();
-      // The text is read in again: the caret goes back into it for the next key.
-      void latest.run().then((result) => {
-        if (result === 'restored') editor.current?.focus();
-      });
+      const go = async (): Promise<void> => {
+        const run = pick(redo);
+        if (run === null) return;
+        // The text is read in again: the caret goes back into it for the next key.
+        if ((await run()) === 'restored') editor.current?.focus();
+      };
+      const turn: Promise<unknown> = (running ?? Promise.resolve()).catch(() => undefined).then(go);
+      running = turn;
+      const done = (): void => {
+        if (running === turn) running = null;
+      };
+      turn.then(done, done);
     };
     window.addEventListener('keydown', onKey, true);
     return () => {
