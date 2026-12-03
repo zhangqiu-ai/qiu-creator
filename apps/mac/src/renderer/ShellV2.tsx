@@ -8,7 +8,13 @@ import { t } from './i18n.js';
 import { NEW_TYPES, NewTypeItems, pickByNumber } from './LibraryPage.js';
 import { ServiceStatus, storage, type NavPage, type SidebarState } from './Sidebar.js';
 import type { ServiceSummary } from './sidebar-prefs.js';
-import { percentOf, pxOf, saveV2Prefs, V2_SIDEBAR_RAIL } from './shell-v2-prefs.js';
+import {
+  percentOf,
+  pxOf,
+  saveV2Prefs,
+  V2_SIDEBAR_DEFAULT,
+  V2_SIDEBAR_RAIL,
+} from './shell-v2-prefs.js';
 import { Tip, TipLayer } from './Tip.js';
 import { ownName, useFirstItemFocus } from './ui-sdk-fixes.js';
 import { useContainerWidth } from './ui/AdaptiveToolbar.js';
@@ -353,7 +359,18 @@ export function FrameV2({
         <ResizableHandle
           className="v2-frame__handle"
           aria-label={t('shell.resizeSidebar')}
+          // The width in pixels is what is read out; aria-valuenow is the group's share of the window.
+          aria-valuetext={`${String(state.rail ? V2_SIDEBAR_RAIL : state.prefs.width)} px`}
           disabled={state.rail}
+          // Back to the default width, as v1's handle does (QC-187).
+          onDoubleClick={() => {
+            if (state.rail) return;
+            state.setPrefs((p) => {
+              const next = { ...p, width: V2_SIDEBAR_DEFAULT };
+              saveV2Prefs(storage(), next);
+              return next;
+            });
+          }}
         />
         <ResizablePanel id="v2-main" className="v2-frame__main">
           {children}
