@@ -697,6 +697,7 @@ export function App() {
 
   // ---- v2 frame (QC-161 M2-3): top bar, sidebar, ⌘K and ⌘N ----
   const [tabsHost, setTabsHost] = useState<HTMLDivElement | null>(null);
+  const [stageHost, setStageHost] = useState<HTMLDivElement | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const createWork = (kind: WorkType) => {
     if (client === null) return;
@@ -977,6 +978,10 @@ export function App() {
       {client !== null && (
         <EditorTabs
           stripHost={v2 ? tabsHost : undefined}
+          stageHost={v2 ? stageHost : undefined}
+          onNewWork={() => {
+            setNewOpen(true);
+          }}
           model={tabs}
           handles={editorHandles}
           client={client}
@@ -1192,6 +1197,9 @@ export function App() {
                     <ToastHost />
                     <ImageCopyLayer />
                     <TipHost />
+                    {/* QC-191: the stage pill, centred on the window (not the page column, which
+                        the sidebar moves). After the bars that drag, so its no-drag wins. */}
+                    {v2 && <div ref={setStageHost} className="v2-pill-host" />}
                     {/* Last: it must follow everything that drags the window. */}
                     <ChromeRegion />
                   </div>

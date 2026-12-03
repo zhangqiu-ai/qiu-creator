@@ -50,11 +50,13 @@ import { t } from './i18n.js';
 import { Icon } from './Icon.js';
 import { useToast } from './toasts.js';
 import type { Draft } from './work-session.js';
-import { tabsInView, type Tab, type TabsModel, type TabStatusPatch, type TabView } from './tabs.js';
+import { type Tab, type TabsModel, type TabStatusPatch, type TabView } from './tabs.js';
 import { isV2 } from './shell.js';
 import { modeEntered } from './v2-motion.js';
 import { ModeBar, StatusBar } from './WorkFrameV2.js';
 import { WORK_MODES, useWorkFrameOf, workFrame } from './work-v2.js';
+import { pulseStagePill, StagePill } from './StagePill.js';
+import { stageKey } from './work-keys.js';
 
 /** Tabs only slide sideways while dragged. */
 type Notice =
@@ -65,8 +67,10 @@ type Notice =
 const NOTICE_MS = 8000;
 /** v2's narrowest tab (board 04 ①: 220 down to 120). */
 const TAB_MIN_WIDTH = 120;
-/** The room v2 keeps for the 「⌄ n」 list of the tabs that do not fit. */
-const ALL_TABS_WIDTH = 56;
+/** The room v2 keeps for the 「⌄」 list once the tabs scroll. */
+const ALL_TABS_WIDTH = 40;
+/** v2's 「＋」 beside the tabs (a 28 px button and its padding). */
+const PLUS_WIDTH = 40;
 
 function tabTitle(tab: Pick<Tab, 'title'>): string {
   return tab.title.trim() === '' ? t('tabs.untitled') : tab.title;
@@ -96,6 +100,10 @@ export interface EditorTabsProps {
    * on every page; null until it mounts. Left out (v1), the strip stays here.
    */
   stripHost?: HTMLElement | null | undefined;
+  /** v2 (QC-191): the window-centred slot for the stage pill; null until it mounts. */
+  stageHost?: HTMLElement | null | undefined;
+  /** v2 (QC-191): 新建作品 from the tabs' ⌄ menu when the bar is too narrow for its ＋. */
+  onNewWork?: (() => void) | undefined;
   model: TabsModel;
   /** Shared with 作品庫 (QC-052); this component registers each mounted editor here. */
   handles: EditorHandles;
@@ -267,19 +275,15 @@ export function EditorTabs(props: EditorTabsProps) {
         if (!e.shiftKey && e.code === 'Digit0') command = 'side-toggle';
         // v2 (QC-161 M2-4): ⌥⌘1–3 put the work in 創作, 適配 or 發布. A work still being
         // fetched to open is the one meant (QC-173): its mode is set now, its editor opens in it.
-        const mode = WORK_MODES[Number(e.code.slice(5)) - 1];
+        // QC-191: the stage pill opens a moment to show where it went.
+        const key = stageKey(e);
+        const mode = key === null ? undefined : WORK_MODES[key];
         const opening = workFrame().opening;
         const front = opening ?? (visible ? model.getSnapshot().activeId : null);
-        if (
-          isV2() &&
-          !hasOpenLayer() &&
-          !e.shiftKey &&
-          /^Digit[1-3]$/.test(e.code) &&
-          mode !== undefined &&
-          front !== null
-        ) {
+        if (isV2() && !hasOpenLayer() && mode !== undefined && front !== null) {
           e.preventDefault();
           workFrame().setMode(front, mode);
+          if (visible) pulseStagePill();
           return;
         }
       } else if (e.shiftKey && e.code === 'KeyP') command = 'side-preview';
@@ -418,6 +422,7 @@ export function EditorTabs(props: EditorTabsProps) {
       }}
       onRename={renameTab}
       onOpenedOutOfView={sayAlreadyOpen}
+      onNewWork={props.onNewWork}
     />
   );
 
@@ -429,6 +434,9 @@ export function EditorTabs(props: EditorTabsProps) {
           : props.stripHost === null
             ? null
             : createPortal(strip, props.stripHost)}
+        {props.stageHost != null &&
+          state.activeId !== null &&
+          createPortal(<StagePill workId={state.activeId} away={!visible} />, props.stageHost)}
         {loaded.map((tab) => (
           <TabPane
             key={tab.id}
@@ -756,6 +764,7 @@ function TabBar({
   onRename,
   onOpenedOutOfView,
   fit,
+  onNewWork,
 }: {
   model: TabsModel;
   tabs: readonly Tab[];
@@ -769,20 +778,34 @@ function TabBar({
   /** An already open work was opened again while its tab was past the edge of the bar. */
   onOpenedOutOfView: (id: string) => void;
   /**
-   * v2 (QC-161 M2-3): tabs shrink from 220 to 120 px instead of scrolling, and
-   * what does not fit is left to the all-tabs list; the active tab stays in sight.
+   * v2 (QC-191): tabs shrink from 220 to 120 px, then the strip scrolls; the all-tabs list
+   * shows only then. The tabs end left of the stage pill, at the window's middle.
    */
   fit?: boolean;
+  /** v2 (QC-191): with no room for 「＋」, 新建作品 is the all-tabs list's first item. */
+  onNewWork?: (() => void) | undefined;
 }) {
   const strip = useRef<HTMLDivElement>(null);
-  const [capacity, setCapacity] = useState<number | null>(null);
+  // v2: from the tab area's width alone (not the strip's, which these change), so it never flips.
+  const [room, setRoom] = useState<{ over: boolean; plusInMenu: boolean }>({
+    over: false,
+    plusInMenu: false,
+  });
   useLayoutEffect(() => {
     const area = fit === true ? strip.current?.closest<HTMLElement>('.v2-top__tabs') : null;
     if (area === null || area === undefined) return;
     const update = () => {
-      // The room left beside 「＋」 (and the all-tabs button, once some do not fit).
-      const plus = area.querySelector<HTMLElement>('.v2-top__new')?.offsetWidth ?? 0;
-      setCapacity((area.clientWidth - plus - 8) / TAB_MIN_WIDTH);
+      // Its width while shown: hidden it measures 0, which must not change the answer.
+      const plus = Math.max(
+        area.querySelector<HTMLElement>('.v2-top__new')?.offsetWidth ?? 0,
+        PLUS_WIDTH,
+      );
+      const width = area.clientWidth;
+      const over = tabs.length * TAB_MIN_WIDTH + plus > width;
+      const plusInMenu = over && width - plus - ALL_TABS_WIDTH < TAB_MIN_WIDTH;
+      setRoom((r) => (r.over === over && r.plusInMenu === plusInMenu ? r : { over, plusInMenu }));
+      if (plusInMenu) area.dataset['plusInMenu'] = '';
+      else delete area.dataset['plusInMenu'];
     };
     update();
     const observer = new ResizeObserver(update);
@@ -790,15 +813,8 @@ function TabBar({
     return () => {
       observer.disconnect();
     };
-  }, [fit]);
-  const room =
-    capacity === null
-      ? null
-      : capacity >= tabs.length
-        ? capacity
-        : capacity - ALL_TABS_WIDTH / TAB_MIN_WIDTH;
-  const shownTabs = fit === true && room !== null ? tabsInView(tabs, activeId, room) : tabs;
-  const hidden = tabs.length - shownTabs.length;
+  }, [fit, tabs.length]);
+  const shownTabs = tabs;
   const [renaming, setRenaming] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ id: string; anchor: MenuAnchor } | null>(null);
   const menuTab = menu === null ? null : (tabs.find((tab) => tab.id === menu.id) ?? null);
@@ -1019,11 +1035,12 @@ function TabBar({
           }}
         />
       )}
-      {/* v2 (board 04 ①): 「⌄ n」 appears for the tabs that do not fit, n of them. */}
-      {(fit !== true || hidden > 0) && (
+      {/* v2 (QC-191): 「⌄」 only once the tabs scroll; with 「＋」 inside when it has no room. */}
+      {(fit !== true || room.over) && (
         <AllTabsMenu
           tabs={tabs}
-          {...(fit === true ? { badge: hidden } : {})}
+          compact={fit === true}
+          onNewWork={fit === true && room.plusInMenu ? onNewWork : undefined}
           activeId={activeId}
           onActivate={(id) => {
             onActivate(id, true);
@@ -1200,14 +1217,17 @@ function TabItem({
 
 function AllTabsMenu({
   tabs,
-  badge,
   activeId,
   onActivate,
   onCloseOthers,
+  compact,
+  onNewWork,
 }: {
   tabs: readonly Tab[];
-  /** v2: the number shown is how many tabs are out of sight. */
-  badge?: number;
+  /** v2 (QC-191): only 「⌄」 on the button (the count stays in its name). */
+  compact: boolean;
+  /** v2 (QC-191): 新建作品 as the first item, when the top bar has no room for its 「＋」. */
+  onNewWork: (() => void) | undefined;
   activeId: string | null;
   onActivate: (id: string) => void;
   onCloseOthers: (id: string) => void;
@@ -1238,7 +1258,7 @@ function AllTabsMenu({
           aria-label={t('tabs.allTabsButton', { count: tabs.length })}
           title={t('tabs.allTabs')}
         >
-          <span className="tabbar__count">{badge ?? tabs.length}</span>
+          {!compact && <span className="tabbar__count">{tabs.length}</span>}
           <Icon name="chevronDown" size={14} />
         </PopoverTrigger>
         {open && (
@@ -1260,6 +1280,23 @@ function AllTabsMenu({
                 close();
               }}
             >
+              {onNewWork !== undefined && (
+                <>
+                  <button
+                    type="button"
+                    className="pop__item tabbar__new"
+                    onClick={() => {
+                      close();
+                      onNewWork();
+                    }}
+                  >
+                    <Icon name="plus" size={14} />
+                    {t('shellV2.newWork')}
+                    <span className="pop__item-hint">⌘N</span>
+                  </button>
+                  <div className="pop__sep" />
+                </>
+              )}
               <Command
                 query={query}
                 defaultValue={activeId}

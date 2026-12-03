@@ -23,20 +23,29 @@
   background: var(--ui-bg-panel);
   -webkit-app-region: drag;
 }
+:root[data-shell='v2'] .v2-top {
+  --v2-lead: 8px;
+}
 :root[data-shell='v2'] .v2-top__lead {
   flex: none;
-  width: 8px;
+  width: var(--v2-lead);
 }
 /* The traffic lights, the sidebar toggle and ‹ › sit in the sidebar's first row; in the
    52 px rail they run on into this bar, which starts after them. */
-:root[data-shell='v2'] .v2-frame[data-rail] .v2-top__lead {
-  width: calc(var(--qc-chrome-end) + 6px - var(--ui-sidebar-rail));
+:root[data-shell='v2'] .v2-frame[data-rail] .v2-top {
+  --v2-lead: calc(var(--qc-chrome-end) + 6px - var(--ui-sidebar-rail));
 }
+/* QC-191: the tabs end 12 px left of the closed stage pill (68 wide, at the window's middle),
+   on every page, so they never move when the pill comes and goes. */
 :root[data-shell='v2'] .v2-top__tabs {
-  flex: 1 1 0;
+  flex: none;
+  width: max(0px, calc(50vw - 34px - 12px - var(--v2-side, 0px) - var(--v2-lead)));
   min-width: 0;
   display: flex;
   align-items: stretch;
+}
+:root[data-shell='v2'] .v2-top__tabs[data-plus-in-menu] .v2-top__new {
+  display: none;
 }
 :root[data-shell='v2'] .v2-top__strip {
   flex: 0 1 auto;
@@ -52,6 +61,7 @@
 }
 :root[data-shell='v2'] .v2-top__save {
   flex: none;
+  margin-left: auto;
   display: flex;
   align-items: center;
   padding-left: 12px;
@@ -82,7 +92,7 @@
   padding-left: 20px;
 }
 
-/* Work tabs in the top bar (board 04 ①): 220 px, shrinking to 120, never scrolling. */
+/* Work tabs in the top bar (board 04 ①, QC-191): 220 px, shrinking to 120, then scrolling. */
 :root[data-shell='v2'] .v2-top .tabbar {
   flex: 0 1 auto;
   min-width: 0;
@@ -91,10 +101,25 @@
   background: transparent;
   -webkit-app-region: no-drag;
 }
-/* Sized by their tabs (v1's strip has a zero basis, which squeezed them with room to spare). */
+/* Sized by their tabs (v1's strip has a zero basis, which squeezed them with room to spare).
+   It scrolls (v1's rule) once they are all 120; the fades are 18 px (QC-191). */
 :root[data-shell='v2'] .v2-top .tabbar__strip {
   flex: 0 1 auto;
-  overflow: hidden;
+}
+:root[data-shell='v2'] .v2-top .tabbar__strip--fade-right {
+  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+}
+:root[data-shell='v2'] .v2-top .tabbar__strip--fade-left {
+  mask-image: linear-gradient(to left, #000 calc(100% - 18px), transparent);
+}
+:root[data-shell='v2'] .v2-top .tabbar__strip--fade-left.tabbar__strip--fade-right {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 18px,
+    #000 calc(100% - 18px),
+    transparent
+  );
 }
 :root[data-shell='v2'] .v2-top .tabbar__strip > * {
   flex: 0 1 auto;
@@ -139,6 +164,8 @@
 :root[data-shell='v2'] .v2-top .tabbar__all {
   display: flex;
   align-items: center;
+  padding: 0 0 0 4px;
+  border-left: 0;
   -webkit-app-region: no-drag;
 }
 

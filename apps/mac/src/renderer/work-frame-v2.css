@@ -116,7 +116,7 @@
   grid-column: 1;
 }
 
-/* The mode bar (46): path and status | modes | inspectors and the one primary button. */
+/* The mode bar (46): path and status | 適配's tools, the sidebar toggle and the one primary button. */
 :root[data-shell='v2'] .v2-modebar {
   container: modebar / inline-size;
   display: flex;
@@ -168,21 +168,21 @@
   font-size: 12px;
   color: var(--ui-text-secondary);
 }
-:root[data-shell='v2'] .v2-modebar .ui-seg {
+/* QC-191: the stage moved to the window's top bar; here, after 適配's tools and a rule, the
+   sidebar's toggle and the primary button, which stay put in every stage. */
+:root[data-shell='v2'] .v2-modebar__rule {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  background: var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .v2-modebar__side {
+  position: relative;
   flex: none;
 }
-:root[data-shell='v2'] .v2-modebar__inspectors {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-:root[data-shell='v2'] .v2-modebar__inspectors .ui-btn[aria-pressed='true'] {
+:root[data-shell='v2'] .v2-modebar__side[aria-expanded='true'] {
   background: var(--ui-bg-selected);
   color: var(--ui-text-primary);
-}
-:root[data-shell='v2'] .v2-modebar__inspectors .ui-btn {
-  position: relative;
 }
 :root[data-shell='v2'] .v2-modebar__badge {
   position: absolute;
@@ -201,6 +201,7 @@
 }
 :root[data-shell='v2'] .v2-modebar__primary {
   flex: none;
+  min-width: 132px;
 }
 /* Board 04 ②: the status pill goes first, then the project; measured in a ruler that is never seen. */
 :root[data-shell='v2'] .v2-modebar__ruler {

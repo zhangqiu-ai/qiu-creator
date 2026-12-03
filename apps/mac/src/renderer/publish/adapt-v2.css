@@ -67,7 +67,7 @@
 /*
  * 適配's actions in the mode bar (V-03): an adaptive toolbar of its own
  * width that shrinks only once the path has given way (to 96, its basis is 0), folding as
- * measured; the primary button and the inspectors never move.
+ * measured; the sidebar toggle and the primary button never move.
  */
 :root[data-shell='v2'] .v2-modebar__acts:not([hidden]) {
   display: contents;
@@ -523,13 +523,18 @@
 }
 
 /* 發布's deliveries in the mode bar (V-06): v1's 傳到草稿箱 button, drawn as the bar's primary. */
+/* QC-191: in the primary button's place, at its width, so the sidebar toggle never moves. */
 :root[data-shell='v2'] .v2-modebar__deliver:not([hidden]) {
   display: flex;
   flex: none;
+  justify-content: flex-end;
   align-items: center;
   gap: 6px;
+  min-width: 132px;
 }
 :root[data-shell='v2'] .v2-modebar__deliver .wx-draft {
+  min-width: 132px;
+  justify-content: center;
   height: 28px;
   padding: 0 10px;
   border-radius: var(--ui-radius-sm);

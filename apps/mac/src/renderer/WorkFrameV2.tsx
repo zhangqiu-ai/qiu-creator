@@ -6,7 +6,6 @@ import {
   SegmentedControlIndicator,
   SegmentedControlItem,
 } from '@ui-sdk/react/segmented-control';
-import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
 import {
   useContext,
   useEffect,
@@ -16,7 +15,6 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from 'react';
-import type { SideTab } from './editor-side.js';
 import { useSideStore } from './EditorSide.js';
 import { useChangeEvents } from './events.js';
 import { WORK_STATUS } from './format.js';
@@ -27,7 +25,7 @@ import { ProjectsContext } from './ProjectTags.js';
 import { usePendingFor } from './ProposalsSideTab.js';
 import { Tip } from './Tip.js';
 import { UiButton } from './ui/Button.js';
-import { ModeSwitch } from './ui/ModeSwitch.js';
+import { SIDE_TOGGLE_ARIA, SIDE_TOGGLE_LABEL, sideTabKeyLabel } from './work-keys.js';
 import { SaveState, type SaveStateKind } from './ui/Status.js';
 import { fieldName } from './publish/PublishData.js';
 import {
@@ -42,9 +40,9 @@ import {
 
 /*
  * The v2 work frame around each editor (QC-161 M2-4, PT-20261130-003 V-01 to
- * V-09): a 46 px mode bar (path and status | 創作・適配・發布 | the inspectors
- * and one primary button) and a 28 px status bar whose content follows the
- * mode. Both read the window's work store (work-v2.ts) and the inspector's
+ * V-09): a 46 px mode bar (path and status | 適配's tools, the sidebar toggle
+ * and one primary button; the stage moved to the top bar, QC-191) and a 28 px
+ * status bar whose content follows the mode. Both read the window's work store (work-v2.ts) and the inspector's
  * store; neither holds state of its own.
  */
 
@@ -191,6 +189,11 @@ export function ModeBar({
       pending > 0 ? 'proposals' : null,
     ] as const
   ).filter((k) => k !== null);
+  const lastTab = tabs.find((k) => k === sideState.prefs.tab) ?? tabs[0];
+  const keyList = tabs.map((k) => `${t(INSPECTOR[k].label)} ${sideTabKeyLabel(k)}`).join(' · ');
+  const toggleTip = expanded
+    ? `${t('workV2.sideClose')}  ${SIDE_TOGGLE_LABEL}`
+    : `${t('workV2.sideOpen', { tab: lastTab === undefined ? '' : t(INSPECTOR[lastTab].label) })}  ${SIDE_TOGGLE_LABEL}\n${keyList}`;
   const next = NEXT[mode];
   const shownTitle = title.trim() === '' ? t('tabs.untitled') : title;
   const statusLabel = report === null ? null : WORK_STATUS[report.status].label;
@@ -233,40 +236,29 @@ export function ModeBar({
           </span>
         )}
       </div>
-      <ModeSwitch
-        value={mode}
-        onChange={(m) => {
-          frame.setMode(workId, m);
-        }}
-      />
       {/* 適配's actions (V-03): AI 智能完善 and 同步到其他平台, drawn here by the preview. */}
       <div className="v2-modebar__acts" id={`v2-adapt-acts-${workId}`} hidden={mode !== 'adapt'} />
-      {/* ←→ and the one tab stop are UI SDK's Toolbar. */}
-      <Toolbar className="v2-modebar__inspectors" aria-label={t('workV2.inspectors')}>
-        {tabs.map((k: SideTab & keyof typeof INSPECTOR) => {
-          const label = t(INSPECTOR[k].label);
-          return (
-            <Tip key={k} text={label}>
-              <ToolbarButton
-                className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon"
-                aria-label={label}
-                aria-pressed={expanded && sideState.prefs.tab === k}
-                data-inspector={k}
-                onClick={() => {
-                  side.toggleTab(k);
-                }}
-              >
-                <Icon name={INSPECTOR[k].icon} size={16} />
-                {k === 'proposals' && (
-                  <span className="v2-modebar__badge num" aria-hidden="true">
-                    {pending}
-                  </span>
-                )}
-              </ToolbarButton>
-            </Tip>
-          );
-        })}
-      </Toolbar>
+      {mode === 'adapt' && <span className="v2-modebar__rule" aria-hidden="true" />}
+      {/* QC-191: the sidebar's one entry here; its tabs are only in its own head. */}
+      <Tip text={toggleTip}>
+        <button
+          type="button"
+          className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon v2-modebar__side"
+          aria-label={t('workV2.sideToggle')}
+          aria-expanded={expanded}
+          aria-keyshortcuts={SIDE_TOGGLE_ARIA}
+          onClick={() => {
+            side.toggle();
+          }}
+        >
+          <Icon name="sideRight" size={16} />
+          {pending > 0 && !expanded && (
+            <span className="v2-modebar__badge num" aria-hidden="true">
+              {pending}
+            </span>
+          )}
+        </button>
+      </Tip>
       {/* 發布's deliveries (V-06): 傳到草稿箱 and its 更多, drawn here by the preview. */}
       <div
         className="v2-modebar__deliver"
