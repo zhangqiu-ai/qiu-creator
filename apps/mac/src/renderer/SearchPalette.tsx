@@ -9,7 +9,7 @@ import {
   CommandList,
 } from '@ui-sdk/react/command';
 import { DialogTitle } from '@ui-sdk/react/dialog';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ModalShell } from './Dialog.js';
 import { ASSET_KIND, WORK_TYPE } from './format.js';
 import { Icon, type IconName } from './Icon.js';
@@ -81,11 +81,14 @@ const fold = (s: string): string => s.normalize('NFKC').toLowerCase();
 
 export function SearchPalette({
   client,
+  from,
   projects,
   onPick,
   onClose,
 }: {
   client: CreatorHubClient;
+  /** How it was opened: the sidebar's 搜尋 field, or ⌘K. */
+  from: 'field' | 'key';
   projects: readonly Project[];
   onPick: (target: PaletteTarget) => void;
   onClose: () => void;
@@ -102,6 +105,17 @@ export function SearchPalette({
   // picking a result leaves focus to the page it opens.
   const opener = useRef(document.activeElement);
   const picked = useRef(false);
+  // QC-182 F1: opened from the sidebar's 搜尋, it grows from there (its top left); from ⌘K (F2),
+  // from the top centre, as dialogs do.
+  useLayoutEffect(() => {
+    const field = from === 'field' ? document.querySelector('.v2-sb__search') : null;
+    const box = panel.current;
+    if (!(field instanceof HTMLElement) || box === null) return;
+    const a = field.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    box.style.transformOrigin = `${String(Math.round(a.left - b.left))}px ${String(Math.round(a.top - b.top))}px`;
+    box.dataset['from'] = 'field';
+  }, [from]);
   useEffect(() => {
     const back = opener.current;
     return () => {

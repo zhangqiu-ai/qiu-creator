@@ -216,7 +216,14 @@ export class SideStore {
     if (drawer !== this.state.drawer) this.set({ drawer, drawerOpen: false });
   }
 
+  /**
+   * Called just before the inspector opens or closes (QC-182 B2, B6), while it still looks as it
+   * did: the window's one editor in front sets it to leave a copy of its panel fading out.
+   */
+  beforeExpand: ((on: boolean) => void) | null = null;
+
   private setExpanded(on: boolean): void {
+    this.beforeExpand?.(on);
     if (this.state.drawer) this.set({ drawerOpen: on });
     else this.setPrefs({ open: on });
   }

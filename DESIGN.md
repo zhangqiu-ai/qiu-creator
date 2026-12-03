@@ -605,6 +605,13 @@
 
 見下方「動效」一節（QC-065）。v2 的時長沿用同一組 token：懸停 120ms（`fast`）、面板 180ms（`base`），減少動態效果時只淡入。
 
+v2 每一處狀態變化的逐項規格是 [v2 動效清單](docs/qc161/motion-v2.md)（QC-182）。實作在三個地方：
+- `apps/mac/src/renderer/motion-v2.css`：顏色、標記、圖示、提示這類小變化，以及指示器。
+- `v2-motion.ts`：模式切換的內容、檢查器開關與寬度恢復。都是「立即取得最終尺寸，再用 transform 畫出過程」，從當前值接續，可中斷。
+- `sidebar-morph.ts`：側欄收合，v1 與 v2 共用。
+
+正文欄與側欄在動畫中不逐幀改寬度，`e2e/specs/motion-v2.spec.ts` 逐幀檢查。
+
 ### 層級（QC-130）
 
 堆疊順序只有一張表：`packages/design-tokens` 的 `layer`，樣式讀 `--qc-z-*`，任何地方都不寫數字（`apps/mac/test/layers.test.ts` 把關）。要新層級就改表和這裡。

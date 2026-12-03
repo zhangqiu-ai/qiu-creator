@@ -71,7 +71,17 @@ export function snapshotSidebar(nav: HTMLElement | null): SidebarSnapshot | null
 }
 
 /** Animate from the snapshot to the sidebar as it is now (call after the change is in the DOM). */
-export function morphSidebar(nav: HTMLElement | null, snap: SidebarSnapshot | null): void {
+export function morphSidebar(
+  nav: HTMLElement | null,
+  snap: SidebarSnapshot | null,
+  content?: HTMLElement | null,
+  /**
+   * v2 (QC-182 C1, C2): one after the other, never at once. Collapsing, the labels fade
+   * out first (`fast`, in) and only then does the width move; expanding, the width
+   * arrives first and then the labels fade in. Reduced motion fades both ways.
+   */
+  inTurn = false,
+): void {
   if (nav === null || snap === null) return;
   const { ghost, rect } = snap;
   const mode = currentMotionMode();
@@ -82,19 +92,56 @@ export function morphSidebar(nav: HTMLElement | null, snap: SidebarSnapshot | nu
   const moderate = { duration: duration.moderate, easing: easing.inOut };
   const fast = { duration: duration.fast, easing: easing.out };
   const animations: Animation[] = [];
+  // In turn (v2): what comes second waits, held at its start, for what comes first.
+  const after = (ms: number) => (inTurn ? { delay: ms, fill: 'backwards' as const } : {});
+  const collapsing = shift > 0;
   // The content beside it starts where it was and slides to its new place.
-  const main = nav.parentElement?.querySelector<HTMLElement>(':scope > .shell__main') ?? null;
+  // v2 (QC-182 C1–C3) passes its main column (top bar and page); v1's is the sidebar's sibling.
+  const main =
+    content ?? nav.parentElement?.querySelector<HTMLElement>(':scope > .shell__main') ?? null;
   if (main !== null && moves(mode) && shift !== 0)
     animations.push(
       main.animate(
         [{ transform: `translateX(${String(shift)}px)` }, { transform: 'translateX(0)' }],
-        moderate,
+        { ...moderate, ...after(collapsing ? duration.fast : 0) },
       ),
     );
   // The copy fades for good: it stays hidden until it is removed.
   const fadeOut = { ...fast, fill: 'forwards' } as const;
   if (!moves(mode) || shift === 0) {
     animations.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], fadeOut));
+    // Reduced motion, v2: expanding, the labels fade in too, not only the rail away.
+    if (inTurn && shift < 0)
+      for (const part of nav.children)
+        animations.push(part.animate([{ opacity: 0 }, { opacity: 1 }], fast));
+  } else if (inTurn && collapsing) {
+    // The labels go first (`fast`, in); then the panel slides away and fades.
+    const fadeIn = { duration: duration.fast, easing: easing.in, fill: 'forwards' as const };
+    for (const part of ghost.children)
+      animations.push(part.animate([{ opacity: 1 }, { opacity: 0 }], fadeIn));
+    animations.push(
+      ghost.animate(
+        [
+          { transform: 'translateX(0)', opacity: 1 },
+          { opacity: 1, offset: 0.4 },
+          { transform: `translateX(${String(-shift)}px)`, opacity: 0 },
+        ],
+        { ...moderate, delay: duration.fast, fill: 'both' },
+      ),
+    );
+  } else if (inTurn) {
+    // The panel slides in empty over the rail; its labels fade in once it is there.
+    animations.push(
+      nav.animate(
+        [{ transform: `translateX(${String(shift)}px)` }, { transform: 'translateX(0)' }],
+        moderate,
+      ),
+      ghost.animate([{ opacity: 1 }, { opacity: 0 }], fadeOut),
+    );
+    for (const part of nav.children)
+      animations.push(
+        part.animate([{ opacity: 0 }, { opacity: 1 }], { ...fast, ...after(duration.moderate) }),
+      );
   } else if (shift > 0) {
     // Collapsing: the labels fade at once, the panel slides away and, in its
     // second half, lets the rail beneath show through.

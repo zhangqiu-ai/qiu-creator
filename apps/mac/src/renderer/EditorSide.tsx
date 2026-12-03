@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -24,11 +25,12 @@ import { PublishGlance } from './PublishGlance.js';
 import { isV2 } from './shell.js';
 import { useWorkFrame } from './work-v2.js';
 import { t } from './i18n.js';
-import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
+import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
 import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
 import { Tip } from './Tip.js';
 import { Icon, type IconName } from './Icon.js';
-import { hasOpenLayer } from './motion.js';
+import { hasOpenLayer, leaveAsCopy } from './motion.js';
+import { inspectorClosed, inspectorOpened, inspectorResized } from './v2-motion.js';
 import './editor-side.css';
 
 /** One store per window, given by the tab area to every editor. */
@@ -155,6 +157,56 @@ export function EditorSide({
     };
   }, [shownKey, workId]);
 
+  // QC-182 B1, B2, B5, B6: the inspector comes and goes drawn with transform and opacity. Only
+  // when it is opened or closed (not when a mode change turns it into a drawer).
+  const sectionRef = useRef<HTMLElement>(null);
+  const change = useRef<{ width: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!v2 || !active) return;
+    const before = (on: boolean) => {
+      const section = sectionRef.current;
+      const docked = !store.getSnapshot().drawer;
+      change.current = {
+        width: section !== null && docked ? section.getBoundingClientRect().width : 0,
+      };
+      const panel = section?.querySelector<HTMLElement>(':scope > .side__panel') ?? null;
+      if (!on && panel !== null) leaveAsCopy(panel, 'panel');
+    };
+    store.beforeExpand = before;
+    return () => {
+      if (store.beforeExpand === before) store.beforeExpand = null;
+    };
+  }, [v2, active, store]);
+  useLayoutEffect(() => {
+    const was = change.current;
+    change.current = null;
+    const section = sectionRef.current;
+    if (was === null || section === null) return;
+    const docked = !state.drawer;
+    const work = docked ? section.parentElement?.querySelector<HTMLElement>(':scope > main') : null;
+    if (expanded)
+      inspectorOpened(
+        section.querySelector<HTMLElement>(':scope > .side__panel'),
+        work ?? null,
+        docked ? section.getBoundingClientRect().width : 0,
+      );
+    else inspectorClosed(work ?? null, was.width);
+  }, [expanded, state.drawer]);
+
+  // QC-182 B8: back to the default width by a double-click, drawn as a slide.
+  const resetFrom = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const from = resetFrom.current;
+    resetFrom.current = null;
+    const section = sectionRef.current;
+    if (from === null || section === null || !v2) return;
+    inspectorResized(
+      section.querySelector<HTMLElement>(':scope > .side__panel'),
+      section.parentElement?.querySelector<HTMLElement>(':scope > main') ?? null,
+      state.shown - from,
+    );
+  }, [state.shown, v2]);
+
   const over = state.over.has(workId);
   const tabId = (k: SideTab) => `side-tab-${workId}-${k}`;
   const paneId = (k: SideTab) => `side-pane-${workId}-${k}`;
@@ -169,6 +221,7 @@ export function EditorSide({
 
   return (
     <section
+      ref={sectionRef}
       className={cls}
       aria-label={t('editorSide.label')}
       inert={inert}
@@ -220,6 +273,10 @@ export function EditorSide({
             onWidth={(w, from) => {
               store.resize(w, from);
             }}
+            onReset={(w) => {
+              resetFrom.current = state.shown;
+              store.resize(w);
+            }}
           />
         )}
         {/* Tab keys, ARIA and the panels' hiding are UI SDK's Tabs (QC-124). */}
@@ -233,6 +290,8 @@ export function EditorSide({
         >
           <div className="side__head">
             <TabsList className="side__tabs" aria-label={t('editorSide.tabs')}>
+              {/* v2 (QC-182 B3): the chosen tab's background slides to the next one. */}
+              {v2 && <TabsIndicator className="side__ind" />}
               {offered.map((k) => (
                 <TabsTab key={k} value={k} id={tabId(k)} className="side__tab">
                   <Icon name={ICON[k]} size={14} />
@@ -278,6 +337,7 @@ export function EditorSide({
 function ResizeHandle({
   width,
   onWidth,
+  onReset,
   bounds = { min: SIDE_MIN, max: SIDE_MAX, default: SIDE_DEFAULT },
 }: {
   /** v2's inspector: 320–480, 380 by default. */
@@ -285,6 +345,8 @@ function ResizeHandle({
   width: number;
   /** `from`: the width when a drag began (a snap shut keeps it). */
   onWidth: (w: number, from?: number) => void;
+  /** A double-click: back to the default width (animated in v2). */
+  onReset?: (w: number) => void;
 }) {
   return (
     <div
@@ -313,7 +375,8 @@ function ResizeHandle({
         window.addEventListener('pointerup', up);
       }}
       onDoubleClick={() => {
-        onWidth(bounds.default);
+        if (onReset !== undefined) onReset(bounds.default);
+        else onWidth(bounds.default);
       }}
       onKeyDown={(e) => {
         // The handle is on the left: ← widens the sidebar.
