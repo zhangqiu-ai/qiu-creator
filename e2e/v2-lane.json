@@ -1,31 +1,5 @@
 {
-  "known": [
-    {
-      "file": "overlay-close-flicker.spec.ts",
-      "title": "關閉對話框、大圖預覽、選單、popover、懸停卡片、工具提示、側欄收合：只淡出一次，不閃、不跳（QC-134）",
-      "why": "QC-182：v2 側欄收合時標籤一幀內消失，沒有淡出"
-    },
-    {
-      "file": "overlay-layers.spec.ts",
-      "title": "對話框打開時，側欄拖曳把手在遮罩下面且不可互動（QC-130）",
-      "why": "QC-187：v2 側欄把手 .v2-frame__handle 在對話框下仍亮著、可聚焦（styles.css 的 modal 規則沒蓋到）"
-    },
-    {
-      "file": "overlay-layers.spec.ts",
-      "title": "編輯頁：對話框與大圖預覽打開時，兩個拖曳把手都碰不到（QC-130）",
-      "why": "QC-187：v2 側欄把手 .v2-frame__handle 在對話框下仍亮著、可聚焦（styles.css 的 modal 規則沒蓋到）"
-    },
-    {
-      "file": "page-focus.spec.ts",
-      "title": "換頁後標題取得焦點但滑鼠看不到框；鍵盤看得到，Tab 照常顯示（QC-140）",
-      "why": "QC-187：v2 從素材庫頁首開匯入任務、從 AI 工作台開 Prompt 庫，焦點停在 BODY，沒到頁標題（App.tsx 沒呼叫 focusPageTitle）"
-    },
-    {
-      "file": "sidebar.spec.ts",
-      "title": "側欄：分組、調寬上下限、收起圖示列、記住狀態與服務狀態點",
-      "why": "QC-187：v2 側欄把手雙擊重設寬度（總監 2026-12-02 決定要做）"
-    }
-  ],
+  "known": [],
   "v1Only": [
     {
       "file": "shell-switch.spec.ts",

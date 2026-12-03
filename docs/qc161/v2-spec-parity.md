@@ -130,3 +130,7 @@ agent-attached-media、agent-live、ai-workbench、asset-lightbox、asset-search
 | :475 視頻：影片畫格當封面 | 實跑 | v2 在適配 |
 
 總監要先實跑確認的 5 項缺口（裁切的方向鍵與 1:1 框、部分失敗就地重試、AI 未設定的引導、正文為空的說明、貼圖與視頻封面），加上封面依比例重裁，在 v2 都實際通過，沒有發現產品問題。
+
+## v2 分頁在編輯器以外的「選取」（2026-12-02）
+
+- library-actions 的「在新分頁開啟」：v2 的分頁列在每一頁都看得到。離開編輯器時，作品仍是 `aria-selected` 的分頁，但頂列沒有 `data-editor`，所以沒有分頁看起來在前景（frame-v2.css「Off the editor…」）。這是 v2 的設計，不是和 v1 不一致：作品庫確實留在前景。spec 在 v2 斷言作品庫可見、分頁存在、頂列沒有 `data-editor`。
