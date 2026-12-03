@@ -1077,6 +1077,7 @@ export function App() {
       onSearch={() => {
         setPaletteFrom('field');
       }}
+      searchOpen={paletteFrom !== null && client !== null}
       newWork={(rail) => (
         <NewWorkMenu
           kind={rail ? 'rail' : 'row'}

@@ -164,6 +164,8 @@ export interface SidebarV2Props {
   address: string;
   onRecheck: () => void;
   onSearch: () => void;
+  /** The search palette is open (from here or ⌘K). */
+  searchOpen: boolean;
   newWork: (rail: boolean) => ReactNode;
 }
 
@@ -177,6 +179,7 @@ export function SidebarV2({
   address,
   onRecheck,
   onSearch,
+  searchOpen,
   newWork,
 }: SidebarV2Props) {
   const { rail } = state;
@@ -223,6 +226,7 @@ export function SidebarV2({
             aria-label={t('shellV2.paletteTitle')}
             aria-keyshortcuts="Meta+K"
             aria-haspopup="dialog"
+            aria-expanded={searchOpen}
             onClick={onSearch}
           >
             <Icon name="search" />

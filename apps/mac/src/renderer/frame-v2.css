@@ -235,17 +235,17 @@
   gap: 2px;
   padding: 2px 8px 6px;
 }
-:root[data-shell='v2'] .v2-sb__search {
-  border: 1px solid var(--ui-border-subtle) !important;
-  background: var(--ui-bg-surface) !important;
-  color: var(--ui-text-muted) !important;
+/* QC-189: 搜尋 is a row of the sidebar, not a field: no fill or edge at rest, so it never reads
+   as selected; the icon, 「搜尋」 and ⌘K say what it is. Hover, focus, open and press follow. */
+:root[data-shell='v2'] .v2-sb .sb__nav.v2-sb__search {
+  color: var(--ui-text-muted);
 }
 :root[data-shell='v2'] .v2-sb__kbd {
   margin-left: auto;
   padding: 0 5px;
   border: 1px solid var(--ui-border-subtle);
   border-radius: var(--ui-radius-xs);
-  background: var(--ui-bg-surface);
+  background: transparent;
   color: var(--ui-text-muted);
   font: inherit;
   font-size: 11px;
@@ -271,6 +271,15 @@
   background: var(--ui-bg-selected);
   color: var(--ui-text-primary);
   font-weight: 600;
+}
+:root[data-shell='v2'] .v2-sb .sb__nav.v2-sb__search:focus-visible {
+  background: var(--ui-bg-hover);
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .v2-sb .sb__nav.v2-sb__search[aria-expanded='true'],
+:root[data-shell='v2'] .v2-sb .sb__nav.v2-sb__search:active {
+  background: var(--ui-bg-selected);
+  color: var(--ui-text-primary);
 }
 :root[data-shell='v2'] .v2-sb .sb__grp-h {
   color: var(--ui-text-primary);
@@ -301,10 +310,6 @@
 }
 :root[data-shell='v2'] .v2-sb.sb--rail .v2-sb__kbd {
   display: none;
-}
-:root[data-shell='v2'] .v2-sb.sb--rail .v2-sb__search {
-  border-color: transparent !important;
-  background: none !important;
 }
 :root[data-shell='v2'] .v2-sb.sb--rail .v2-sb__fail {
   position: absolute;
