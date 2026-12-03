@@ -103,8 +103,57 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await expect(glance.getByRole('button', { name: /小紅書/ })).toBeVisible();
     await expect(glance.getByRole('button', { name: /公眾號/ })).toBeVisible();
     await shot(page, 'create-glance');
+    // Every leaving copy, as it is put in (it may be gone before a later look).
+    await page.evaluate(`{
+      window.qcCopies = [];
+      new MutationObserver((list) => {
+        for (const m of list)
+          for (const n of m.addedNodes)
+            if (n instanceof HTMLElement && n.hasAttribute('data-leaving'))
+              window.qcCopies.push({ inert: n.inert, hidden: n.getAttribute('aria-hidden'), pointer: getComputedStyle(n).pointerEvents });
+      }).observe(document.body, { childList: true, subtree: true });
+    }`);
     await inspector(page, '發布快覽').click();
-    await expect(side.locator('.side__panel')).toBeHidden();
+    // The panel, not its leaving copy that fades out beside it (QC-182 B2, motion on).
+    await expect(side.locator('.side__panel:not([data-leaving])')).toBeHidden();
+    // While the copy is there it is only a picture: inert, hidden from assistive technology,
+    // not hit by the pointer, and Tab never lands in it. It goes once its fade ends.
+    const copy = page.locator('[data-leaving]');
+    const leaving = await page.evaluate<
+      { inert: boolean; hidden: string | null; pointer: string; hit: boolean; focused: boolean }[]
+    >(`[...document.querySelectorAll('[data-leaving]')].map((el) => {
+      const r = el.getBoundingClientRect();
+      const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return {
+        inert: el.inert,
+        hidden: el.getAttribute('aria-hidden'),
+        pointer: getComputedStyle(el).pointerEvents,
+        hit: at !== null && el.contains(at),
+        focused: el.contains(document.activeElement),
+      };
+    })`);
+    for (const c of leaving)
+      expect(c).toEqual({
+        inert: true,
+        hidden: 'true',
+        pointer: 'none',
+        hit: false,
+        focused: false,
+      });
+    await page.keyboard.press('Tab');
+    expect(
+      await page.evaluate<boolean>(
+        "[...document.querySelectorAll('[data-leaving]')].some((el) => el.contains(document.activeElement))",
+      ),
+    ).toBe(false);
+    await expect(copy).toHaveCount(0);
+    const made =
+      await page.evaluate<{ inert: boolean; hidden: string | null; pointer: string }[]>(
+        'window.qcCopies',
+      );
+    // With motion on the panel leaves a copy (QC-182 B2); in test mode none is made.
+    expect(made.length > 0).toBe(process.env['QC_E2E_MOTION'] === 'on');
+    for (const c of made) expect(c).toEqual({ inert: true, hidden: 'true', pointer: 'none' });
   });
 
   await test.step('發布快覽 → 適配：發布資料在主區，原稿在左；over 有自己的圖示', async () => {
@@ -137,7 +186,7 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await shot(page, 'adapt-1440');
     // An inspector is a drawer over 適配, as wide as the docked one.
     await inspector(page, '發布快覽').click();
-    const drawer = pane(page).locator('section.side--drawer .side__panel');
+    const drawer = pane(page).locator('section.side--drawer .side__panel:not([data-leaving])');
     await expect(drawer).toBeVisible();
     expect(Math.round((await drawer.boundingBox())?.width ?? 0)).toBe(380);
     // It covers the work, not the status bar.
@@ -149,6 +198,7 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await shot(page, 'adapt-drawer');
     await inspector(page, '發布快覽').click();
     await expect(drawer).toBeHidden();
+    await expect(page.locator('[data-leaving]')).toHaveCount(0);
   });
 
   await test.step('窄視窗：適配與發布改成單欄，不留一片空白', async () => {
