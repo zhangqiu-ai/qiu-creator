@@ -338,9 +338,10 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
 type Desktop = Parameters<Parameters<typeof test>[2]>[0]['desktop'];
 
 /** A failed URL import written straight into the temporary database. */
-function insertFailedImport(desktop: Desktop, file: string): string {
+function insertFailedImport(desktop: Desktop, file: string, secondsAgo: number): string {
   const id = randomUUID();
-  const at = new Date().toISOString();
+  // Distinct times: the list is newest first, and two inserts can share a millisecond.
+  const at = new Date(Date.now() - secondsAgo * 1000).toISOString();
   desktop.backend.db
     .prepare(
       `INSERT INTO import_jobs (id, method, status, progress, retry_count, created_at, updated_at,
@@ -366,8 +367,8 @@ test('v2 側欄：匯入失敗標在素材庫，數字跟匯入任務的「失�
     await expect(mark).toHaveCount(0);
   });
 
-  const first = insertFailedImport(desktop, 'one.mp4');
-  insertFailedImport(desktop, 'two.mp4');
+  const first = insertFailedImport(desktop, 'one.mp4', 2);
+  insertFailedImport(desktop, 'two.mp4', 1);
 
   await test.step('兩個失敗：素材庫標「2 失敗」，匯入任務的「失敗」也是 2', async () => {
     await page.reload();
