@@ -179,6 +179,19 @@ test('搜尋：卡片標題、列表列、摘要、素材名稱即時標出關�
   });
 });
 
+/**
+ * The first title hit's colours once it has settled: in v2 a hit's mark fades in (QC-182 F10,
+ * `qc-hit-in`, motion on), so its colours are read after that animation, not during it.
+ */
+async function hitStyle(page: Page): Promise<{ bg: string; fg: string }> {
+  return page.evaluate<{ bg: string; fg: string }>(`(async () => {
+    const mark = document.querySelector('.wcard__title mark.hit');
+    await Promise.all(mark.getAnimations().map((a) => a.finished));
+    const s = getComputedStyle(mark);
+    return { bg: s.backgroundColor, fg: s.color };
+  })()`);
+}
+
 test('拼音搜尋（QC-079）：首字母與全拼標出對應的中文字；高亮是醒目的黃色，淺深色都清楚', async ({
   desktop,
 }) => {
@@ -216,10 +229,7 @@ test('拼音搜尋（QC-079）：首字母與全拼標出對應的中文字；�
   });
 
   await test.step('黃色高亮、深色字（淺色）', async () => {
-    const style = await page.evaluate<{ bg: string; fg: string }>(`(() => {
-      const s = getComputedStyle(document.querySelector('.wcard__title mark.hit'));
-      return { bg: s.backgroundColor, fg: s.color };
-    })()`);
+    const style = await hitStyle(page);
     expect(style).toEqual({ bg: 'rgb(255, 224, 61)', fg: 'rgb(28, 27, 25)' });
   });
 
@@ -237,10 +247,7 @@ test('拼音搜尋（QC-079）：首字母與全拼標出對應的中文字；�
     await page.emulateMedia({ colorScheme: 'dark' });
     await search(page).fill('cy');
     await expect(grid(page).locator('.wcard__title mark.hit')).toHaveText(['常用', '常用']);
-    const style = await page.evaluate<{ bg: string; fg: string }>(`(() => {
-      const s = getComputedStyle(document.querySelector('.wcard__title mark.hit'));
-      return { bg: s.backgroundColor, fg: s.color };
-    })()`);
+    const style = await hitStyle(page);
     expect(style).toEqual({ bg: 'rgb(242, 201, 76)', fg: 'rgb(22, 22, 21)' });
     await shot79('2-initials-dark');
     await page.emulateMedia({ colorScheme: 'light' });
