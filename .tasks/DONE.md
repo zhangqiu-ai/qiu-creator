@@ -1,3 +1,9 @@
+## QC-189: 側欄搜尋常駐高亮
+
+**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
+
+**Done:** 2026-12-03。側欄搜尋靜止時無底色、無邊框，與側欄同底；hover／焦點用 bg-hover，面板開啟（側欄或 ⌘K）與按下用 bg-selected，按鈕加 aria-expanded；移除全部 !important，只用既有 v2 token，QC-182 展開起點不變。新 e2e sidebar-search-v2.spec.ts（淺深色＋rail，反向驗證會紅）。gate 負載 2.72：unit 1846/0；一般 222/0/11、動效 222/0/11、v1 161/0/10。證據 docs/evidence/qc189/。NOT_VERIFIED：打包版。
+
 ## QC-161: 全軟體 UI／UX 重構
 
 **Priority:** P0 | **Assignee:** qc-frontend（M0）＋ qc-prototype（M1） | **Tags:** M3, prototype, frontend

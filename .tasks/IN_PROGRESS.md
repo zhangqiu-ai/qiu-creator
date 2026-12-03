@@ -1,13 +1,5 @@
 
 
-## QC-189: 側欄搜尋常駐高亮
-
-**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
-
-使用者 2026-12-03 回報：v2 側欄左上角「搜尋 ⌘K」看起來一直是高亮狀態。原因：`frame-v2.css` 的 `.v2-sb__search` 用 `!important` 固定白底（`--ui-bg-surface`）加邊框，在灰色側欄上像被選中，也蓋掉了 hover。要求：靜止時不再像選中或高亮，和側欄融為一體但仍看得出是搜尋入口；hover、鍵盤焦點、搜尋面板開啟時有對應回饋；淺色與深色、收合成窄欄（rail）都要對；QC-182 從側欄搜尋展開的動效起點不受影響。
-
-**Started:** 2026-12-03
-
 ## QC-159: e2e 自動版面檢查（多寬度）
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3, test
