@@ -929,6 +929,8 @@ function TabBar({
           .join(' ')}
         role="tablist"
         aria-label={t('tabs.barLabel')}
+        // v2 (QC-191): scrolling sideways past 120 px tabs is the design, not an overflow.
+        data-layout-scroll-x={fit === true ? '' : undefined}
         onScroll={measure}
         onKeyDown={onKeyDown}
       >
