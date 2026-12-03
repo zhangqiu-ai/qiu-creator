@@ -224,22 +224,29 @@ test('v2 階段小標籤：視窗正中、不擋分頁、懸停／鍵盤／⌥�
   await test.step('⌥⌘1–3 換階段並展開 900ms 再收；⌘1–3 照舊跳分頁', async () => {
     await pane(page).locator('main.editor .qc-md-editor__content').click();
     // When it opens and closes, noted as it happens (the first 適配 may take longer to draw
-    // than the 900 ms it stays open).
+    // than the 900 ms it stays open); focus and presses beside them, to tell why if it fails.
     await page.evaluate(`{
-      window.qcPill = [];
+      const log = (window.qcPill = []);
       const el = document.querySelector('.v2-pill:not([data-away])');
-      new MutationObserver(() => window.qcPill.push([el.hasAttribute('data-open'), performance.now()]))
+      new MutationObserver(() => log.push([el.hasAttribute('data-open'), performance.now()]))
         .observe(el, { attributes: true, attributeFilter: ['data-open'] });
+      for (const type of ['focusin', 'focusout', 'pointerdown'])
+        document.addEventListener(type, (e) => log.push([type, performance.now(), String(e.target.className)]), true);
       addEventListener('keydown', () => { window.qcKey = performance.now(); }, { capture: true, once: true });
     }`);
     await page.keyboard.press('Alt+Meta+Digit2');
     await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
     await expect(pill).not.toHaveAttribute('data-open', '');
-    const changes = await page.evaluate<[boolean, number][]>('window.qcPill');
-    expect(changes.map(([open]) => open)).toEqual([true, false]);
-    // Closed 900 ms after the key at the earliest.
+    const log = await page.evaluate<[boolean | string, number][]>('window.qcPill');
     const pressed = await page.evaluate<number>('window.qcKey');
-    expect((changes[1]?.[1] ?? 0) - pressed).toBeGreaterThanOrEqual(900);
+    const record = `key at ${String(pressed)}: ${JSON.stringify(log)}`;
+    const changes = log.filter(([what]) => typeof what === 'boolean');
+    expect(
+      changes.map(([open]) => open),
+      record,
+    ).toEqual([true, false]);
+    // Closed 900 ms after the key at the earliest.
+    expect((changes[1]?.[1] ?? 0) - pressed, record).toBeGreaterThanOrEqual(900);
     await page.keyboard.press('Alt+Meta+Digit3');
     await expect(pane(page)).toHaveAttribute('data-mode', 'publish');
     await expect(stages(page).getByRole('radio', { name: '發布' })).toBeChecked();

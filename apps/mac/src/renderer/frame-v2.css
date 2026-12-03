@@ -127,11 +127,13 @@
   display: flex;
   min-width: 0;
 }
-/* An explicit width, so the strip knows its tabs want 220 each (their titles have no width of their own). */
+/* An explicit width, so the strip knows its tabs want 220 each (their titles have no width of their own).
+   Never under 120, unless the strip itself is narrower (a wide sidebar beside a narrow window): then a
+   tab is the strip's width, not cut by its edge. */
 :root[data-shell='v2'] .v2-top .tab-slot {
   flex: 0 1 220px;
   width: 220px;
-  min-width: 120px;
+  min-width: min(120px, 100%);
   display: flex;
 }
 :root[data-shell='v2'] .v2-top .tab {
