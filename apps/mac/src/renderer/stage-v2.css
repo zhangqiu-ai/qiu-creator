@@ -53,20 +53,22 @@
     opacity var(--qc-dur-fast) var(--qc-ease-in),
     visibility 0s var(--qc-dur-fast);
 }
-/* Not the window's drag region: just the pill as it is (68, or 174 open), so the bar beside it drags. */
-:root[data-shell='v2'] .v2-pill__hit {
+/* Not the window's drag region: just the pill as it is (68, or 174 open), so the bar beside it
+   drags. A box of the top bar (ShellV2), which comes after the pill in the page: of the boxes
+   that say drag or no-drag, a later one wins. The bar starts after the sidebar (--v2-side). */
+:root[data-shell='v2'] .v2-top__pill-hit {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: var(--stage-cut);
-  right: var(--stage-cut);
+  top: calc((var(--ui-top-bar) - 28px) / 2);
+  left: calc(50vw - var(--v2-side, 0px) - 34px);
+  width: 68px;
+  height: 28px;
   -webkit-app-region: no-drag;
 }
-:root[data-shell='v2'] .v2-pill[data-open] .v2-pill__hit {
-  left: 0;
-  right: 0;
+:root[data-shell='v2']:has(.v2-pill[data-open]:not([data-away])) .v2-top__pill-hit {
+  left: calc(50vw - var(--v2-side, 0px) - 87px);
+  width: 174px;
 }
-:root[data-shell='v2'] .v2-pill[data-away] .v2-pill__hit {
+:root[data-shell='v2']:not(:has(.v2-pill:not([data-away]))) .v2-top__pill-hit {
   display: none;
 }
 :root[data-shell='v2'] .v2-pill__clip {

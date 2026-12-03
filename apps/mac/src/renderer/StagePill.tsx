@@ -143,8 +143,6 @@ export function StagePill({ workId, away }: { workId: string; away: boolean }) {
         setOpen(false);
       }}
     >
-      {/* What is not the window's drag region: the pill as it is now (68 or 174 wide). */}
-      <div className="v2-pill__hit" aria-hidden="true" />
       <div className="v2-pill__clip">
         <span className="v2-pill__track" aria-hidden="true" />
         <span className="v2-pill__ind" aria-hidden="true" />

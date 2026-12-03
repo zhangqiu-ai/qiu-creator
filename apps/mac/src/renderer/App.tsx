@@ -1165,6 +1165,10 @@ export function App() {
                     />
                     {v2 ? (
                       <>
+                        {/* QC-191: the stage pill, fixed to the window's middle (the top bar moves
+                            while the sidebar folds). Here for Tab: after the window's buttons,
+                            the top row's next control. Its no-drag box is the top bar's. */}
+                        <div ref={setStageHost} className="v2-pill-host" />
                         {/* QC-180: the sidebar is one column from the window's top; the top
                             bar (tabs, save state) and the page are the column beside it. */}
                         <FrameV2 state={sidebar} sidebar={sidebarV2}>
@@ -1197,9 +1201,6 @@ export function App() {
                     <ToastHost />
                     <ImageCopyLayer />
                     <TipHost />
-                    {/* QC-191: the stage pill, centred on the window (not the page column, which
-                        the sidebar moves). After the bars that drag, so its no-drag wins. */}
-                    {v2 && <div ref={setStageHost} className="v2-pill-host" />}
                     {/* Last: it must follow everything that drags the window. */}
                     <ChromeRegion />
                   </div>

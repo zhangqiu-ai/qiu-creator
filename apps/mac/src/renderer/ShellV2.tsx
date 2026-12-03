@@ -144,11 +144,15 @@ export function TopBarV2({
         <div className="v2-top__strip" ref={tabsHost} />
         <div className="v2-top__new">{newWork}</div>
       </div>
+
       {save !== null && (
         <div className="v2-top__save" aria-label={t('shellV2.saveStatus')} role="group">
           <SaveState state={save} />
         </div>
       )}
+      {/* QC-191: where the stage pill floats (fixed, App.tsx) this bar does not drag. The pill
+          comes before this bar in the page, so its own no-drag would lose (a later box wins). */}
+      <div className="v2-top__pill-hit" aria-hidden="true" />
     </header>
   );
 }

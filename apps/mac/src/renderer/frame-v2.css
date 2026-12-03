@@ -56,7 +56,8 @@
   flex: none;
   display: flex;
   align-items: center;
-  padding: 0 6px;
+  /* QC-191: 28 wide, as the prototype's, so one 120 tab and 「＋」 fit beside the pill at 760. */
+  padding: 0;
   -webkit-app-region: no-drag;
 }
 :root[data-shell='v2'] .v2-top__save {
@@ -164,9 +165,15 @@
 :root[data-shell='v2'] .v2-top .tabbar__all {
   display: flex;
   align-items: center;
-  padding: 0 0 0 4px;
+  padding: 0;
   border-left: 0;
   -webkit-app-region: no-drag;
+}
+/* QC-191: only 「⌄」, 28 wide like 「＋」. */
+:root[data-shell='v2'] .v2-top .tabbar__all-btn {
+  justify-content: center;
+  width: 28px;
+  padding: 0;
 }
 
 /* The editor's grid: its tab bar went up to the top bar. */

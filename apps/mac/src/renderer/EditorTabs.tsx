@@ -68,9 +68,9 @@ const NOTICE_MS = 8000;
 /** v2's narrowest tab (board 04 ①: 220 down to 120). */
 const TAB_MIN_WIDTH = 120;
 /** The room v2 keeps for the 「⌄」 list once the tabs scroll. */
-const ALL_TABS_WIDTH = 40;
-/** v2's 「＋」 beside the tabs (a 28 px button and its padding). */
-const PLUS_WIDTH = 40;
+const ALL_TABS_WIDTH = 28;
+/** v2's 「＋」 beside the tabs. */
+const PLUS_WIDTH = 28;
 
 function tabTitle(tab: Pick<Tab, 'title'>): string {
   return tab.title.trim() === '' ? t('tabs.untitled') : tab.title;
