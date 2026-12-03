@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
 
 /*
@@ -330,5 +332,76 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
     await expect(page.locator('.new-menu__pop')).toBeVisible();
     await expect(page.locator('.v2-menu')).toHaveCount(0);
     await page.keyboard.press('Escape');
+  });
+});
+
+type Desktop = Parameters<Parameters<typeof test>[2]>[0]['desktop'];
+
+/** A failed URL import written straight into the temporary database. */
+function insertFailedImport(desktop: Desktop, file: string): string {
+  const id = randomUUID();
+  const at = new Date().toISOString();
+  desktop.backend.db
+    .prepare(
+      `INSERT INTO import_jobs (id, method, status, progress, retry_count, created_at, updated_at,
+       url, error_code, error, created_by)
+     VALUES (?, 'url', 'failed', 0, 0, ?, ?, ?, 'timeout', 'detail', 'owner')`,
+    )
+    .run(id, at, at, `https://media.example.com/${file}`);
+  return id;
+}
+
+test('v2 側欄：匯入失敗標在素材庫，數字跟匯入任務的「失敗」一致，收起時在提示裡（QC-161 M2-3、QC-180）', async ({
+  desktop,
+}) => {
+  test.setTimeout(90_000);
+  const { page, backend } = desktop;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await toV2(page);
+  const assets = nav(page).getByRole('button', { name: '素材庫', exact: true });
+  const mark = assets.locator('.v2-sb__fail');
+
+  await test.step('沒有失敗的匯入：素材庫沒有標記', async () => {
+    await expect(assets).toBeVisible();
+    await expect(mark).toHaveCount(0);
+  });
+
+  const first = insertFailedImport(desktop, 'one.mp4');
+  insertFailedImport(desktop, 'two.mp4');
+
+  await test.step('兩個失敗：素材庫標「2 失敗」，匯入任務的「失敗」也是 2', async () => {
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-shell', 'v2');
+    await expect(mark).toHaveText('2 失敗');
+    await goTo(page, '匯入任務');
+    const main = page.getByRole('main', { name: '匯入任務' });
+    await expect(main.locator('.trow__name')).toHaveText(['two.mp4', 'one.mp4']);
+    await expect(main.getByRole('group', { name: '狀態' }).locator('.seg__n')).toHaveText([
+      '2',
+      '0',
+      '2',
+      '0',
+    ]);
+    await shot(page, 'failed-imports');
+  });
+
+  await test.step('收起成圖示列：標記仍在，提示說幾個匯入失敗', async () => {
+    await page.keyboard.press('Control+Meta+s');
+    await expect(mark).toBeVisible();
+    await assets.hover();
+    await expect(page.getByRole('tooltip')).toHaveText('素材庫 · 2 個匯入失敗');
+    await page.keyboard.press('Control+Meta+s');
+  });
+
+  await test.step('少一個失敗就少一，沒有失敗時標記消失', async () => {
+    backend.db.prepare('DELETE FROM import_jobs WHERE id = ?').run(first);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-shell', 'v2');
+    await expect(mark).toHaveText('1 失敗');
+    backend.db.prepare('DELETE FROM import_jobs').run();
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-shell', 'v2');
+    await expect(assets).toBeVisible();
+    await expect(mark).toHaveCount(0);
   });
 });
