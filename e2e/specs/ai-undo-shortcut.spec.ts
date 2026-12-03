@@ -354,3 +354,67 @@ for (const shell of ['v1', 'v2'] as const) {
     });
   });
 }
+
+/*
+ * QC-188: ⌘Z pressed again before the first one is done (a restore is a round trip to the service)
+ * takes the next write back, not the same one twice.
+ */
+for (const shell of ['v1', 'v2'] as const) {
+  test(`⌘Z 連按兩下：先撤最近的潤色，再撤配圖，不重複撤同一次（QC-188，${shell}）`, async ({
+    desktop,
+  }) => {
+    const { page, backend, upstream } = desktop;
+    const c = backend.client;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await c.ai.setKey('anthropic', 'fake-anthropic-key');
+    await c.ai.consent('anthropic', backend.ai.providerStatus('anthropic').notice.version);
+    const relay = await c.ai.setKey(
+      'new-api',
+      'sk-relay-fake-0123456789',
+      'https://relay.invalid/v1',
+    );
+    await c.ai.consent('new-api', relay.notice.version, relay.notice.credential_id ?? '');
+    upstream.modelsReply = { body: { data: [{ id: IMAGE_MODEL }] } };
+    const work = await c.works.create({ title: '番茄', markdown: BODY, source: 'mac-app' });
+    if (shell === 'v2') await switchToV2(page);
+    await nav(page)
+      .getByRole('button', { name: /^全部作品/ })
+      .first()
+      .click();
+    await page.locator('.card-grid .wcard').filter({ hasText: '番茄' }).first().click();
+    await expect(content(page)).toContainText('第七天出芽');
+    const server = async () => (await c.works.get(work.id)).markdown;
+
+    upstream.imageReplies.push({
+      body: {
+        created: 1,
+        data: [{ b64_json: (await pngBytes(320, 180, '#9E4428')).toString('base64') }],
+      },
+    });
+    await select(page, '第七天出芽');
+    await (await aiAction(page, '配圖')).click();
+    const ask = page.getByRole('dialog', { name: '這次生成的費用無法預估' });
+    await expect(ask).toBeVisible();
+    await ask.getByRole('button', { name: '仍要生成' }).click();
+    const slot = page.locator('.imgslot-wrap');
+    await expect(slot.locator('img')).toBeVisible();
+    await page.getByRole('textbox', { name: '圖說' }).fill(IMAGE_ALT);
+    await slot.getByRole('button', { name: '插入正文' }).click();
+    await expect.poll(async () => (await server()).includes('assets/')).toBe(true);
+    await expect(content(page).locator('img')).toBeVisible();
+    const withImage = await server();
+
+    upstream.script('anthropic', ok('anthropic', '今年春天，阳台上种了四棵番茄。'));
+    await select(page, '今年春天，我在六平米的阳台上种了四棵番茄。');
+    await (await aiAction(page, '潤色')).click();
+    await expect.poll(server).toContain('今年春天，阳台上种了四棵番茄。');
+    await content(page).focus();
+
+    // Both keys at once: the second comes before the first restore is read back.
+    await page.keyboard.press('Meta+z');
+    await page.keyboard.press('Meta+z');
+    await expect.poll(server).toBe(BODY);
+    await expect(content(page).locator('img')).toHaveCount(0);
+    expect(withImage).not.toBe(BODY);
+  });
+}

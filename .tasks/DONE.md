@@ -1,3 +1,11 @@
+## QC-188: ai-undo-shortcut（⌘Z）間歇失敗
+
+**Priority:** P0 | **Assignee:** qc-bugfix | **Tags:** M7, e2e
+
+完成摘要：根因是產品競態——還原要走服務，第二次 ⌘Z 在第一次還原讀回前到達，看到舊狀態，重複撤同一次潤色。EditorPage 的 ⌘Z／⇧⌘Z 改成把後到的按鍵排在進行中的還原之後，再重新判斷最近的 AI 寫入。新增「⌘Z 連按兩下」spec（v1／v2，修前必敗）。連跑 ×30：修前 main motion 4/100 失敗；修後 main normal、motion 各 360/360；合上 qc161-m7 亦各 360/360。gate：unit 1842/0；e2e normal 249/0（260）、motion 250/0（260）、v2 156/0（186）。
+
+**Completed:** 2026-12-02
+
 ## QC-182: v2 動效補齊（使用者回饋）
 
 **Priority:** P0 | **Assignee:** qc-prototype（動效清單與示範）→ qc-frontend（實作） | **Tags:** M3, frontend, prototype
