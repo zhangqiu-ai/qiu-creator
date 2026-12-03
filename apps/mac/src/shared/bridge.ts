@@ -156,7 +156,7 @@ export interface CreatorHubBridge {
   assetText: (assetId: string) => Promise<AssetText | null>;
   /** The saved theme choice (applied by the main process before the window paints). */
   getTheme: () => Promise<ThemeSource>;
-  /** Which app shell this window uses (QC-161 M2); the packaged app is always v1. */
+  /** Which app shell this window uses: v2 unless 「使用舊版介面」 saved v1 (QC-161 M7). */
   getShell: () => Promise<ShellChoice>;
   /** Save the shell (設定 › 關於 「使用舊版介面」) and reload every window. */
   setShell: (shell: ShellVersion) => Promise<void>;
