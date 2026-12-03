@@ -1,3 +1,9 @@
+## QC-190: 側欄底欄與編輯器狀態列底部對齊
+
+**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
+
+**Done:** 2026-12-03。側欄底欄改用 --ui-status-bar 高度（含邊框），與作品框架狀態列同一條線、同高、文字中線一致（原差 17px，rail 差 51px）；rail 改成一列置中。只改 frame-v2.css，無新 token。新 e2e sidebar-foot-v2.spec.ts（淺深色 × 創作／適配／發布／rail，容差 ≤1px，反向驗證會紅）。gate 負載 4.75：unit 1846/0；一般 223/0/11、動效 223/0/11、v1 162/0/10。證據 docs/evidence/qc190/。NOT_VERIFIED：打包版、1440×900 以外尺寸。
+
 ## QC-189: 側欄搜尋常駐高亮
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend

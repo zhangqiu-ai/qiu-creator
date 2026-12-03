@@ -1,11 +1,5 @@
 # Next
 
-## QC-190: 側欄底欄與編輯器狀態列底部對齊
-
-**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
-
-使用者 2026-12-03 回報：v2 側欄底部（設定圖示／「本機服務正常」）那條分隔線與高度，和編輯器底部狀態列（字數／已儲存／視覺·源碼）不在同一水平線上，要對齊。各頁有底欄時都要一致；淺深色、rail 都要對。接在 QC-189 之後做。
-
 ## QC-191: 創作／適配／發佈切換移到頂部置中、hover 顯示
 
 **Priority:** P1 | **Assignee:** qc-prototype → qc-frontend | **Tags:** frontend, prototype
