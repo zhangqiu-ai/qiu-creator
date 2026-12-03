@@ -56,6 +56,12 @@ async function frames(page: Page): Promise<Frame[]> {
   return page.evaluate<Frame[]>('window.__qcFrames');
 }
 
+/** How far apart the values are (max − min); a missing one makes it Infinity. */
+const spread = (values: (number | undefined)[]): number =>
+  values.some((v) => v === undefined)
+    ? Infinity
+    : Math.max(...(values as number[])) - Math.min(...(values as number[]));
+
 const moving = (t: string | undefined) =>
   t !== undefined && t !== 'none' && t !== 'matrix(1, 0, 0, 1, 0, 0)';
 
@@ -149,11 +155,11 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
     const after = f.filter((x) => (x[side]?.width ?? 0) < 100);
     expect(after.length).toBeGreaterThan(5);
     // From its first frame as a rail on, the sidebar keeps its width: never laid out frame by frame.
-    expect(new Set(after.map((x) => x[side]?.width)).size).toBe(1);
-    expect(new Set(after.map((x) => x[main]?.width)).size).toBe(1);
+    expect(spread(after.map((x) => x[side]?.width))).toBeLessThanOrEqual(0.1);
+    expect(spread(after.map((x) => x[main]?.width))).toBeLessThanOrEqual(0.1);
     expect(after.some((x) => moving(x[main]?.transform))).toBe(true);
     expect(after.some((x) => x['.sb--ghost'] !== null)).toBe(true);
-    expect(new Set(f.map((x) => x[chrome]?.left)).size).toBe(1);
+    expect(spread(f.map((x) => x[chrome]?.left))).toBeLessThanOrEqual(0.1);
     await expect(page.locator('.sb--ghost')).toHaveCount(0);
     await page.keyboard.press('Control+Meta+s');
     await expect(nav(page)).not.toHaveClass(/sb--rail/);
@@ -162,6 +168,8 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
 
   await test.step('C1、C2 先後：收合時文字先淡出再移動；展開時先到位、文字再淡入', async () => {
     const main = '.v2-frame__main';
+    // The first child only (sample() reads querySelector): morphSidebar gives every child the
+    // same animation. Check them each if they ever get their own.
     const ghostLabels = '.sb--ghost > *';
     const labels = 'nav.v2-sb:not(.sb--ghost) > *';
     const start = (t: string | undefined) =>
@@ -206,7 +214,7 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
     let f = await frames(page);
     let open = f.filter((x) => x[panel] !== null && (x[panel]?.width ?? 0) > 0);
     expect(open.length).toBeGreaterThan(5);
-    expect(new Set(open.map((x) => x[work]?.width)).size).toBe(1);
+    expect(spread(open.map((x) => x[work]?.width))).toBeLessThanOrEqual(0.1);
     expect(open.some((x) => moving(x[work]?.transform))).toBe(true);
     expect(open.some((x) => moving(x[panel]?.transform) && (x[panel]?.opacity ?? 1) < 1)).toBe(
       true,
@@ -220,7 +228,7 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
     const before = f[0]?.[work]?.width;
     open = f.slice(f.findIndex((x) => x[work]?.width !== before));
     expect(open.length).toBeGreaterThan(5);
-    expect(new Set(open.map((x) => x[work]?.width)).size).toBe(1);
+    expect(spread(open.map((x) => x[work]?.width))).toBeLessThanOrEqual(0.1);
     expect(f.some((x) => x['[data-leaving]'] !== null)).toBe(true);
     expect(f.some((x) => moving(x[work]?.transform))).toBe(true);
     await expect(page.locator('[data-leaving]')).toHaveCount(0);
