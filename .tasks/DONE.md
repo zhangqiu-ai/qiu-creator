@@ -1,3 +1,11 @@
+## QC-187: v2 頁面焦點、對話框下的側欄把手、雙擊重設
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：App.tsx 新增 goFrom(route)（換頁＋focusPageTitle），所有不經側欄的換頁入口改走它（作品庫、素材庫、AI 工作台、Prompt、匯入、編輯頁、⌘K）；素材檢視與上一頁／下一頁不在範圍。styles.css 的 QC-130 modal／fullscreen 規則加上 .v2-frame__handle。ShellV2 的 ResizableHandle 雙擊回 208px 並存檔，補 aria-valuetext。新增 frame-a11y-v2.spec 三條（修前皆紅）。gate：unit 1842/0；e2e normal 245/0、v2 123/0、motion 246/0；合併 main 後 v2 lane 150/0/29。NOT_VERIFIED：全螢幕下 v2 把手隱藏無 e2e；各入口未逐一讀屏驗證。
+
+**Completed:** 2026-12-02
+
 ## QC-186: v2 貼圖／視頻的平台字數膠囊點了沒反應
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend

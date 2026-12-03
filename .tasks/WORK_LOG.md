@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-02 · 合併 QC-187
+
+- v2 換頁焦點、對話框下隱藏側欄把手、把手雙擊重設 208px。原本 known 中的 page-focus、overlay-layers 由此修正撐起，在 v2 lane 已通過。
+
 ## 2026-12-02 · 合併 QC-161 v2 對照第二批
 
 - 27 條 known spec 改成兩種殼都跑，v2-lane known 32 → 5（剩 QC-187 四條、QC-182 一條）。gate：unit 1842 過；normal 242／0／10（252）、motion 243／0／9（252）、v2 147／0／29（176）。
