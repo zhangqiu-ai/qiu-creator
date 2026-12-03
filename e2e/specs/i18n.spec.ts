@@ -68,6 +68,13 @@ async function menuLabels(app: ElectronApplication): Promise<string[]> {
   return app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items.map((i) => i.label) ?? []);
 }
 
+/**
+ * The work's card in the library (any language). Only the card: in shell v2 the top bar's tab
+ * strip stays on every page, and its close button carries the work's title too.
+ */
+const workCard = (page: Page) =>
+  page.locator('.card-grid').getByRole('button', { name: /京都紅葉季七日慢遊/ });
+
 function nav(page: Page, lang: Lang) {
   return page.getByRole('navigation', {
     name: lang === 'en' ? 'Main navigation' : /主導航|主导航/,
@@ -107,7 +114,7 @@ test('語言：三種語言即時切換，側欄、設定頁、編輯器與原�
 
     // 1. Sidebar and the library.
     await n.getByRole('button', { name: L[lang].library, exact: true }).click();
-    await expect(page.getByRole('button', { name: /京都紅葉季七日慢遊/ })).toBeVisible();
+    await expect(workCard(page)).toBeVisible();
     await shot(page, `${lang}-1-library`);
 
     // 2. 設定 → 外觀 with the language cards.
@@ -121,7 +128,7 @@ test('語言：三種語言即時切換，側欄、設定頁、編輯器與原�
 
     // 3. The editor with the insert menu open.
     await n.getByRole('button', { name: L[lang].library, exact: true }).click();
-    await page.getByRole('button', { name: /京都紅葉季七日慢遊/ }).click();
+    await workCard(page).click();
     await page.getByRole('button', { name: L[lang].insert, exact: true }).click();
     await expect(page.getByRole('menu')).toBeVisible();
     await shot(page, `${lang}-3-editor-insert`);

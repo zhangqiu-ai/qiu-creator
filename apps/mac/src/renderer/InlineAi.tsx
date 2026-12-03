@@ -356,8 +356,8 @@ export function InlineAi({
     if (!textOn && inline === null) spacers.current.clear();
   }, [textOn, inline]);
 
-  // ⌘↩ keeps, esc discards a text candidate; once written, ⌘Z undoes and esc
-  // closes what it changed (not while typing in a field or the side panel).
+  // ⌘↩ keeps, esc discards a text candidate; once written, esc closes what it
+  // changed (not while typing in a field or the side panel).
   useEffect(() => {
     if (!active || !textOn || (rw.phase !== 'pending' && !written)) return;
     const onKey = (e: KeyboardEvent) => {
@@ -365,12 +365,8 @@ export function InlineAi({
       const target = e.target as HTMLElement | null;
       if (target?.closest('.ai, input, textarea, [role="dialog"], .ftb') != null) return;
       if (written) {
-        // Before the editor sees the key: its own undo knows nothing of this write.
-        if (e.key.toLowerCase() === 'z' && e.metaKey && !e.shiftKey) {
-          e.preventDefault();
-          e.stopPropagation();
-          void rewrite.undo();
-        } else if (e.key === 'Escape') {
+        // ⌘Z is the editor page's, for any write (QC-176); esc closes what this one changed.
+        if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
           rewrite.dismiss();

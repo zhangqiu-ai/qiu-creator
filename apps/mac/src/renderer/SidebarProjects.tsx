@@ -420,7 +420,7 @@ export function SidebarProjects({
                 writeOpen(SECTION_KEY, !open);
               }}
             >
-              <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} />
+              <Icon name="chevronRight" size={12} />
               {t('projects.projects')}
             </button>
             <button
@@ -534,7 +534,7 @@ export function SidebarProjects({
                     setArchivedOpen(!archivedOpen);
                   }}
                 >
-                  <Icon name={archivedOpen ? 'chevronDown' : 'chevronRight'} size={12} />
+                  <Icon name="chevronRight" size={12} />
                   {t('projects.archivedCount', { count: archived.length })}
                 </button>
                 {archivedOpen && archived.map((p) => row(p, null))}

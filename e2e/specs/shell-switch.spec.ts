@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 import { PACKAGED } from '../fixtures/shell.js';
 
 /*
@@ -23,17 +24,7 @@ async function shot(target: Page | Locator, name: string): Promise<void> {
 }
 
 const about = async (page: Page) => {
-  // v2 (QC-161 M2-3) moved 設定 into the workspace menu at the sidebar's foot.
-  const foot = page.getByRole('navigation', { name: '主導航' }).locator('.v2-sb__foot');
-  if ((await foot.count()) > 0) {
-    await foot.getByRole('button', { name: '工作區選單', exact: true }).click();
-    await page.getByRole('menuitem', { name: /^設定/ }).click();
-  } else {
-    await page
-      .getByRole('navigation', { name: '主導航' })
-      .getByRole('button', { name: '設定', exact: true })
-      .click();
-  }
+  await goTo(page, '設定');
   await page
     .getByRole('navigation', { name: '設定分類' })
     .getByRole('button', { name: '關於' })

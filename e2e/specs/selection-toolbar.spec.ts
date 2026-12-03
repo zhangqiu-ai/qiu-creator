@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
 import { showSideTab } from '../fixtures/side.js';
 import { switchToV2 } from '../fixtures/shell.js';
 
@@ -23,12 +24,35 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(dir, `qc140-${name}.png`) });
 }
 
+/*
+ * QC-161: the same checks in shell v2 (QC_SHELL=v2), where the bar is 粗體 斜體
+ * 連結 ｜ 問 AI ｜ 更多 and 語氣, Prompt, 語言 and 模型 are in 問 AI's popover
+ * (V-02); the AI inspector lists the ways under 建議 and runs one when pressed (M3).
+ */
+const V2 = process.env['QC_SHELL'] === 'v2';
+
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const toolbar = (page: Page): Locator => page.getByRole('toolbar', { name: 'AI 工具' });
 const row = (page: Page): Locator => page.locator('.ftb__row');
-const picker = (page: Page): Locator => page.getByRole('dialog', { name: 'Prompt' });
+/** The popover with the prompt list: v1 its own, v2 問 AI's (the list in its place). */
+const picker = (page: Page): Locator => page.getByRole('dialog', { name: V2 ? '問 AI' : 'Prompt' });
+/** The bar's button that opens it: v1 Prompt, v2 問 AI. */
+const opener = (page: Page, ask = '問 AI'): Locator =>
+  toolbar(page).getByRole('button', { name: V2 ? ask : 'Prompt', exact: true });
+/** Open the prompt list from the bar (v2: 問 AI, then its 「Prompt…」). */
+async function openPicker(page: Page, ask = '問 AI'): Promise<void> {
+  await opener(page, ask).click();
+  if (V2)
+    await picker(page)
+      .getByRole('button', { name: /^Prompt…/ })
+      .click();
+  await expect(picker(page).locator('.qpop__scroll')).toBeVisible();
+}
 const panel = (page: Page): Locator => page.getByRole('complementary', { name: 'AI' });
-const chips = (page: Page): Locator => panel(page).locator('.ai__preset');
+/** The panel's ways: v1 its chips, v2 the rows under 建議. */
+const chips = (page: Page): Locator => panel(page).locator(V2 ? '.ai2__row' : '.ai__preset');
+/** The prompts of one's own among them (v2 shows only their names in `.ai2__row-name`). */
+const own = (page: Page): Locator => panel(page).locator('.ai2__row-name');
 
 const PARAGRAPHS = Array.from(
   { length: 14 },
@@ -93,6 +117,20 @@ async function settledRow(page: Page) {
   return box(row(page));
 }
 
+/**
+ * Close the prompt list with Esc: v1 closes it; v2 goes back to 問 AI's list
+ * first (Esc in Prompt returns there), and a second Esc closes 問 AI.
+ */
+async function closePicker(page: Page): Promise<void> {
+  await page.keyboard.press('Escape');
+  if (V2) {
+    await expect(picker(page).locator('.qpop__scroll')).toHaveCount(0);
+    await expect(picker(page).getByRole('toolbar', { name: '問 AI' })).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
+  await expect(picker(page)).toHaveCount(0);
+}
+
 /** The popup lies wholly inside the window. */
 async function expectInside(page: Page, target: Locator): Promise<void> {
   const view = page.viewportSize();
@@ -141,8 +179,11 @@ test('工具列和頁面分得開：淺色與深色（QC-140）', async ({ deskt
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await selectAt(page, 5, 420);
+    // v1: an action and the 語言／模型 chip on the bar; v2: 粗體 and 問 AI on the bar.
     const colors = await page.evaluate<{
       bar: string;
+      edgeWidth: number;
+      fill: string;
       paper: string;
       button: string;
       chip: string;
@@ -151,17 +192,40 @@ test('工具列和頁面分得開：淺色與深色（QC-140）', async ({ deskt
       let el = document.querySelector('.qc-md-editor__content');
       while (getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)') el = el.parentElement;
       return {
-        bar: css('.ftb', 'backgroundColor'),
+        // v2 (V-02) is a light bar: its edge is the boundary, as v1's dark fill is.
+        bar: css('.ftb', ${JSON.stringify(V2 ? 'borderTopColor' : 'backgroundColor')}),
+        edgeWidth: parseFloat(css('.ftb', 'borderTopWidth')),
+        fill: css('.ftb', 'backgroundColor'),
         paper: getComputedStyle(el).backgroundColor,
         button: css('.ftb__btn', 'color'),
-        chip: css('.ftb .tchip', 'color'),
+        chip: css(${JSON.stringify(V2 ? '.ftb2__ask' : '.ftb .tchip')}, 'color'),
       };
     })()`);
     await shot(page, `toolbar-${scheme}`);
     // The bar against the page (a non-text boundary), and its words against the bar.
+    // v2's bar is set apart by its edge (QC-184): one that is drawn, and at least 3:1.
+    if (V2) expect(colors.edgeWidth).toBeGreaterThan(0);
     expect(contrast(colors.bar, colors.paper)).toBeGreaterThanOrEqual(3);
-    expect(contrast(colors.button, colors.bar)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(colors.chip, colors.bar)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(colors.button, colors.fill)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(colors.chip, colors.fill)).toBeGreaterThanOrEqual(4.5);
+    if (V2) {
+      // 問 AI's list: its ways and the 語言／模型 chips against the popover.
+      await opener(page).click();
+      await expect(picker(page)).toBeVisible();
+      const pop = await page.evaluate<{ pop: string; item: string; chip: string }>(`(() => {
+        const css = (selector, prop) => getComputedStyle(document.querySelector(selector))[prop];
+        return {
+          pop: css('.ftb2__pop', 'backgroundColor'),
+          item: css('.ftb2__item', 'color'),
+          chip: css('.ftb2__lm .chipsel', 'color'),
+        };
+      })()`);
+      await shot(page, `ask-${scheme}`);
+      expect(contrast(pop.item, pop.pop)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(pop.chip, pop.pop)).toBeGreaterThanOrEqual(4.5);
+      await page.keyboard.press('Escape');
+      await expect(picker(page)).toHaveCount(0);
+    }
   }
 });
 
@@ -173,21 +237,33 @@ test('打開 Prompt 或語氣，工具列不移動，清單完整留在視窗裡
       content: '改 {選取}',
       scene: 'selection',
     });
-  const prompt = toolbar(page).getByRole('button', { name: 'Prompt', exact: true });
+  const prompt = opener(page);
   const footer = picker(page).getByRole('button', { name: /管理 Prompt/ });
+  /** How the open button looks: v1 the page's own colour, v2 問 AI's AI tint (as under the pointer). */
+  const openBackground = async () =>
+    String(
+      await page.evaluate(
+        V2
+          ? `(() => {
+              const probe = document.createElement('i');
+              probe.style.background = 'var(--ui-ai-soft)';
+              document.body.append(probe);
+              const c = getComputedStyle(probe).backgroundColor;
+              probe.remove();
+              return c;
+            })()`
+          : 'getComputedStyle(document.body).backgroundColor',
+      ),
+    );
 
   const openedWithoutMoving = async (name: string) => {
     const before = await settledRow(page);
-    await prompt.click();
-    await expect(picker(page)).toBeVisible();
+    await openPicker(page);
     await expectInside(page, picker(page));
     await expectInside(page, footer);
     // The open button reads as open, under the pointer too.
     await expect(prompt).toHaveAttribute('aria-expanded', 'true');
-    await expect(prompt).toHaveCSS(
-      'background-color',
-      String(await page.evaluate('getComputedStyle(document.body).backgroundColor')),
-    );
+    await expect(prompt).toHaveCSS('background-color', await openBackground());
     await shot(page, name);
     const after = await settledRow(page);
     expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
@@ -195,8 +271,7 @@ test('打開 Prompt 或語氣，工具列不移動，清單完整留在視窗裡
     // The list never covers the toolbar's own row.
     const list = await box(picker(page));
     expect(list.y >= after.y + after.height || list.y + list.height <= after.y).toBe(true);
-    await page.keyboard.press('Escape');
-    await expect(picker(page)).toHaveCount(0);
+    await closePicker(page);
     await expect(prompt).toBeFocused();
     expect(Math.abs((await settledRow(page)).y - before.y)).toBeLessThanOrEqual(1);
   };
@@ -215,7 +290,7 @@ test('打開 Prompt 或語氣，工具列不移動，清單完整留在視窗裡
     await page.setViewportSize({ width: 1440, height: 520 });
     await selectAt(page, 6, 300);
     const before = await settledRow(page);
-    await prompt.click();
+    await openPicker(page);
     await expectInside(page, picker(page));
     await expectInside(page, footer);
     await shot(page, 'picker-short');
@@ -225,14 +300,17 @@ test('打開 Prompt 或語氣，工具列不移動，清單完整留在視窗裡
       ),
     ).toBe(true);
     expect(Math.abs((await settledRow(page)).y - before.y)).toBeLessThanOrEqual(1);
-    await page.keyboard.press('Escape');
+    await closePicker(page);
     await page.setViewportSize({ width: 1440, height: 900 });
   });
 
   await test.step('語氣欄位同樣不推動工具列', async () => {
     await selectAt(page, 8, 460);
     const before = await settledRow(page);
-    await toolbar(page).getByRole('button', { name: '語氣', exact: true }).click();
+    if (V2) await opener(page).click();
+    await (V2 ? picker(page) : toolbar(page))
+      .getByRole('button', { name: '語氣', exact: true })
+      .click();
     const field = page.getByRole('textbox', { name: '語氣' });
     await expect(field).toBeFocused();
     await expectInside(page, field);
@@ -276,8 +354,13 @@ test('自訂 prompt 在別處新增、改名、排序、刪除，面板和清單
   const { page, c } = await open(desktop);
   await showSideTab(page, 'AI');
   const presets = ['潤色', '縮寫', '擴寫', '語氣'];
+  /** The panel lists the built-in ways, then `names` (v2: the names of one's own rows). */
+  const listed = async (names: string[]) => {
+    if (V2) await expect(own(page)).toHaveText(names);
+    else await expect(chips(page)).toHaveText([...presets, ...names]);
+  };
   await select(page, 1);
-  await expect(chips(page)).toHaveText(presets);
+  await listed([]);
 
   // Another client (another window, or an agent) works on the library.
   const first = await c.ai.prompts.create({
@@ -285,26 +368,36 @@ test('自訂 prompt 在別處新增、改名、排序、刪除，面板和清單
     content: '改寫 {選取}',
     scene: 'selection',
   });
-  await expect(chips(page)).toHaveText([...presets, '改成口語']);
+  await listed(['改成口語']);
   const second = await c.ai.prompts.create({
     name: '加小標',
     content: '改寫 {選取}',
     scene: 'selection',
   });
-  await expect(chips(page)).toHaveText([...presets, '改成口語', '加小標']);
+  await listed(['改成口語', '加小標']);
   await c.ai.prompts.patch(first.id, { base_revision: first.revision, name: '改成對話' });
-  await expect(chips(page)).toHaveText([...presets, '改成對話', '加小標']);
+  await listed(['改成對話', '加小標']);
   await c.ai.prompts.reorder([second.id, first.id]);
-  await expect(chips(page)).toHaveText([...presets, '加小標', '改成對話']);
-  await chips(page).filter({ hasText: '改成對話' }).click();
-  await c.ai.prompts.remove(first.id);
-  await expect(chips(page)).toHaveText([...presets, '加小標']);
-  // The deleted one was picked: the panel goes back to its first way.
-  await expect(chips(page).first()).toHaveAttribute('aria-pressed', 'true');
+  await listed(['加小標', '改成對話']);
+  if (V2) {
+    // v2 runs a way when it is pressed (M3), so none is left picked to fall back from.
+    test.info().annotations.push({
+      type: 'not in v2',
+      description: '刪掉「選中的」指令後回到第一個：v2 的建議按下就執行（M3），沒有選中狀態',
+    });
+    await c.ai.prompts.remove(first.id);
+    await listed(['加小標']);
+  } else {
+    await chips(page).filter({ hasText: '改成對話' }).click();
+    await c.ai.prompts.remove(first.id);
+    await listed(['加小標']);
+    // The deleted one was picked: the panel goes back to its first way.
+    await expect(chips(page).first()).toHaveAttribute('aria-pressed', 'true');
+  }
 
   await test.step('開著的清單也跟上', async () => {
     await select(page, 2);
-    await toolbar(page).getByRole('button', { name: 'Prompt', exact: true }).click();
+    await openPicker(page);
     await expect(picker(page).getByRole('option', { name: /加小標/ })).toBeVisible();
     await c.ai.prompts.create({ name: '清單裡新增', content: '改 {選取}', scene: 'selection' });
     await expect(picker(page).getByRole('option', { name: /清單裡新增/ })).toBeVisible();
@@ -321,12 +414,17 @@ test('全文指令：清單說明去哪裡用，AI 面板選了就讀整篇（QC
     scene: 'full',
   });
   const chip = chips(page).filter({ hasText: '文章摘要提取' });
+  /** What the panel says it acts on: v1 「選取：第 N 段…」, v2 作用範圍 「選取的第 N 段…」. */
+  const onSelection = (): Locator =>
+    V2
+      ? panel(page).locator('.ai2__chip', { hasText: /^選取的/ })
+      : panel(page).getByText(/選取：第 /);
 
   await select(page, 1);
   await expect(chip).toBeVisible();
   await expect(chip).toContainText('全文');
-  await expect(panel(page).getByText(/選取：第 /)).toBeVisible();
-  await toolbar(page).getByRole('button', { name: 'Prompt', exact: true }).click();
+  await expect(onSelection()).toBeVisible();
+  await openPicker(page);
   await expect(picker(page).getByRole('option', { name: /文章摘要提取/ })).toHaveAttribute(
     'aria-disabled',
     'true',
@@ -335,39 +433,57 @@ test('全文指令：清單說明去哪裡用，AI 面板選了就讀整篇（QC
     picker(page).getByText('「全文」指令讀整篇文章、結果另外顯示：請在右側 AI 面板選用。'),
   ).toBeVisible();
   await shot(page, 'full-picker');
-  await page.keyboard.press('Escape');
+  await closePicker(page);
 
-  // Chosen in the panel it works on the whole article, though text stays selected.
-  await chip.click();
-  await expect(chip).toHaveAttribute('aria-pressed', 'true');
-  await expect(
-    panel(page).getByText('全文指令：讀整篇文章，結果顯示在下方，不改正文'),
-  ).toBeVisible();
-  await expect(panel(page).getByRole('button', { name: '依全文生成' })).toBeVisible();
-  await shot(page, 'full-panel');
+  // Chosen in the panel it works on the whole article, though text stays selected
+  // (v2 runs it when pressed, M3: its result card is fulltext-results.spec's).
   const before = desktop.upstream.seen.length;
-  await panel(page).getByRole('button', { name: '生成', exact: true }).click();
+  if (V2) await chip.click();
+  else {
+    await chip.click();
+    await expect(chip).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      panel(page).getByText('全文指令：讀整篇文章，結果顯示在下方，不改正文'),
+    ).toBeVisible();
+    await expect(panel(page).getByRole('button', { name: '依全文生成' })).toBeVisible();
+    await shot(page, 'full-panel');
+    await panel(page).getByRole('button', { name: '生成', exact: true }).click();
+  }
   await expect
     .poll(() => JSON.stringify(desktop.upstream.seen.slice(before)))
     .toContain('第14段落');
   expect((await c.ai.prompts.list()).items.find((p) => p.id === made.id)?.use_count).toBe(1);
 
-  // Another way goes back to the selected text.
-  await chips(page).first().click();
-  await expect(panel(page).getByText(/選取：/)).toBeVisible();
+  // Another way goes back to the selected text (v2: it never left it; 作用範圍 still says so).
+  if (!V2) await chips(page).first().click();
+  await expect(V2 ? onSelection() : panel(page).getByText(/選取：/)).toBeVisible();
 });
 
 test('內建指令的名稱跟著介面語言（QC-140）', async ({ desktop }) => {
   const { page } = await open(desktop);
   await page.evaluate("window.creatorhub.setLanguage('zh-Hans')");
   await select(page, 2);
-  await page.getByRole('toolbar').getByRole('button', { name: 'Prompt', exact: true }).click();
-  const names = page.getByRole('dialog', { name: 'Prompt' }).locator('.qpop__name');
+  // In 简体 (v2: 问 AI, then its 「Prompt…」).
+  const list = page.getByRole('dialog', { name: V2 ? '问 AI' : 'Prompt' });
+  await page
+    .getByRole('toolbar')
+    .getByRole('button', { name: V2 ? '问 AI' : 'Prompt', exact: true })
+    .click();
+  if (V2) await list.getByRole('button', { name: /^Prompt…/ }).click();
+  const names = list.locator('.qpop__name');
   await expect(names).toHaveText(['润色', '扩写', '缩写', '语气', '标题', '封面']);
   await shot(page, 'builtin-zh-Hans');
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
-  await page.getByRole('navigation').getByRole('button', { name: 'Prompt', exact: true }).click();
+  // Esc closes the list (v2: back to 问 AI's, then that), then the toolbar.
+  for (let i = V2 ? 3 : 2; i > 0; i -= 1) await page.keyboard.press('Escape');
+  await expect(page.locator('.ftb')).toHaveCount(0);
+  if (V2) {
+    await page
+      .getByRole('navigation')
+      .getByRole('button', { name: 'AI 工作台', exact: true })
+      .click();
+    await page.getByRole('button', { name: 'Prompt 库', exact: true }).click();
+  } else
+    await page.getByRole('navigation').getByRole('button', { name: 'Prompt', exact: true }).click();
   await expect(page.locator('.pl__row b')).toHaveText([
     '润色',
     '扩写',
@@ -390,7 +506,7 @@ test('Prompt 頁開著時，別處的修改和刪除不會被蓋回去（QC-140�
   });
   await c.ai.prompts.create({ name: '乙指令', content: '乙 {選取}', scene: 'selection' });
   await page.reload();
-  await nav(page).getByRole('button', { name: 'Prompt', exact: true }).click();
+  await goTo(page, 'Prompt');
   const editor = page.getByRole('region', { name: '指令編輯' });
   const name = editor.getByRole('textbox', { name: '名稱' });
   const content = editor.getByRole('textbox', { name: '內容' });

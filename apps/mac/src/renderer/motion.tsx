@@ -321,14 +321,35 @@ export function exitFadeRef(kind: ExitKind = 'fade'): (node: HTMLElement | null)
 
 /** Puts a still copy of `node`, which is about to go, where it was and fades it away. */
 function leaveWithCopy(node: HTMLElement, kind: ExitKind): void {
-  const anim = exitAnimation(kind, currentMotionMode());
   const parent = node.parentElement;
-  if (anim === null || parent === null || !node.isConnected) return;
+  if (parent === null || !node.isConnected) return;
   // An <ExitFade> wrapper has no box of its own: the overlay is its child.
   const target = getComputedStyle(node).display === 'contents' ? node.firstElementChild : node;
   if (!(target instanceof HTMLElement)) return;
+  const copy = stillCopy(target);
+  if (copy === null) return;
+  // StrictMode's rehearsal unmount (development only) leaves the node in place: no copy then.
+  queueMicrotask(() => {
+    if (node.isConnected) return;
+    playCopy(copy, parent, kind);
+  });
+}
+
+/**
+ * The same leaving copy for something that is about to be hidden rather than removed
+ * (QC-182: the v2 inspector closing): call it just before the change.
+ */
+export function leaveAsCopy(target: HTMLElement, kind: ExitKind): void {
+  const parent = target.parentElement;
+  if (parent === null || exitAnimation(kind, currentMotionMode()) === null) return;
+  const copy = stillCopy(target);
+  if (copy !== null) playCopy(copy, parent, kind);
+}
+
+function stillCopy(target: HTMLElement): HTMLElement | null {
+  if (exitAnimation('fade', currentMotionMode()) === null) return null;
   const box = target.getBoundingClientRect();
-  if (box.width === 0 && box.height === 0) return;
+  if (box.width === 0 && box.height === 0) return null;
   const clone = target.cloneNode(true) as HTMLElement;
   clone.removeAttribute('id');
   for (const el of clone.querySelectorAll('[id]')) el.removeAttribute('id');
@@ -351,18 +372,20 @@ function leaveWithCopy(node: HTMLElement, kind: ExitKind): void {
     margin: '0',
     pointerEvents: 'none',
   });
-  // StrictMode's rehearsal unmount (development only) leaves the node in place: no copy then.
-  queueMicrotask(() => {
-    if (node.isConnected) return;
-    parent.append(clone);
-    const run = clone.animate(anim.keyframes, anim.options);
-    run.onfinish = () => {
-      clone.remove();
-    };
-    run.oncancel = () => {
-      clone.remove();
-    };
-  });
+  return clone;
+}
+
+function playCopy(clone: HTMLElement, parent: HTMLElement, kind: ExitKind): void {
+  const anim = exitAnimation(kind, currentMotionMode());
+  if (anim === null) return;
+  parent.append(clone);
+  const run = clone.animate(anim.keyframes, anim.options);
+  run.onfinish = () => {
+    clone.remove();
+  };
+  run.oncancel = () => {
+    clone.remove();
+  };
 }
 
 /**

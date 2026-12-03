@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { videoResult } from '../../services/mac-server/test/fake-gemini-video.js';
 import { test } from '../fixtures/desktop.js';
-import { sidePane, showSideTab } from '../fixtures/side.js';
+import { goTo } from '../fixtures/nav.js';
+import { sidePane, showSideTab, showStage } from '../fixtures/side.js';
 
 /*
  * QC-046 視頻作品 (PT-20261121-001 「v3 · 視頻作品」): pick a video, play it
@@ -28,6 +29,14 @@ import { sidePane, showSideTab } from '../fixtures/side.js';
  * `ffmpeg -f lavfi -i testsrc2=size=360x640:rate=15:duration=8 -vf hue=h=t*40
  *  -c:v libvpx-vp9 -b:v 120k -an`; tests read the file and never run ffmpeg.
  */
+
+/*
+ * QC-161: the same spec in shell v2 (QC_SHELL=v2). There the platforms' copy is
+ * 適配 (a count chip goes there, on that platform) instead of the sidebar's 預覽,
+ * and the understanding is the AI inspector, which also lists 標題建議 (decision
+ * 2026-12-01; video-v2.spec adopts those).
+ */
+const V2 = process.env['QC_SHELL'] === 'v2';
 
 const CLIP = fileURLToPath(new URL('../fixtures/media/portrait-8s.webm', import.meta.url));
 const GEMINI_KEY = 'AIzaFakeQc046E2eKey0123456789';
@@ -68,10 +77,7 @@ const preview = (page: Page): Locator =>
   sidePane(page).getByRole('complementary', { name: '平台預覽' });
 
 async function newVideoWork(page: Page): Promise<void> {
-  await page
-    .getByRole('navigation', { name: '主導航' })
-    .getByRole('button', { name: '全部作品', exact: true })
-    .click();
+  await goTo(page, '全部作品');
   await page.keyboard.press('Meta+n');
   await page.getByRole('menu', { name: '新建作品' }).getByRole('menuitem').first().focus();
   await page.keyboard.press('3');
@@ -85,6 +91,53 @@ async function pickClip(page: Page, name: string): Promise<void> {
     .getByRole('option', { name: `插入 ${name}` })
     .click();
   await expect(editor(page).locator('video.vw__video')).toBeVisible();
+}
+
+/**
+ * v2: a count chip goes to 適配 on that platform, where only 抖音 and 視頻號 are
+ * offered; 抖音's title follows the shared copy until changed there (QC-076, QC-084).
+ */
+async function copyInAdapt(
+  page: Page,
+  backend: Parameters<Parameters<typeof test>[2]>[0]['desktop']['backend'],
+  workId: string,
+): Promise<void> {
+  const pane = page.locator('.tab-pane:not([hidden])');
+  const shared = '嵐山竹林：清晨人最少的時段與散步路線';
+  await editor(page)
+    .locator('#vw-title-' + workId)
+    .fill(shared);
+  await expect(editor(page).getByRole('tablist', { name: '文案' })).toHaveCount(0);
+  await editor(page).getByRole('button', { name: '視頻號 18/16' }).click();
+  await expect(pane).toHaveAttribute('data-mode', 'adapt');
+  const platforms = pane.locator('.v2-platbar').getByRole('tablist', { name: '平台' });
+  await expect(platforms.getByRole('tab', { name: /視頻號/ })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(platforms.getByRole('tab')).toHaveText([/抖音/, /視頻號/]);
+  await platforms.getByRole('tab', { name: /抖音/ }).click();
+  const field = pane.locator('.v2-stage').getByRole('region', { name: '標題', exact: true });
+  const title = field.getByRole('textbox', { name: '標題' });
+  const source = field.getByRole('combobox', { name: '標題來源' });
+  await expect(title).toHaveValue(shared);
+  await expect(source).toContainText('跟隨原稿');
+  await title.fill('清晨嵐山竹林散步');
+  await expect
+    .poll(async () => (await backend.client.variants.get(workId, 'douyin')).title)
+    .toBe('清晨嵐山竹林散步');
+  expect((await backend.client.variants.get(workId, 'douyin')).title_source).toBe('override');
+  await expect(source).toContainText('自訂');
+  // 適配's columns at this size: layout-matrix-v2.spec.ts:329 (editor-video, L開-adapt).
+  test.info().annotations.push({
+    type: 'covered in v2 by',
+    description:
+      'layout-matrix-v2.spec.ts:329「版面檢查 v2：editor-video 與右側邊欄」的 L開-adapt、L關-adapt-Rglance（v1 的預覽分欄放得下）',
+  });
+  await shot(page, 'zh-Hant-10-preview');
+  await showStage(page, 'create');
+  await expect(editor(page).locator('#vw-title-' + workId)).toHaveValue(shared);
+  await showSideTab(page, 'AI');
 }
 
 const playerTime = (page: Page) =>
@@ -146,53 +199,55 @@ test('視頻：選視頻、播放與 ←→、截取封面、共用與抖音文�
   });
 
   await test.step('文案：編輯頁只有共用文案；抖音版本在預覽分欄裡改寫（QC-076）', async () => {
-    await editor(page)
-      .locator('#vw-title-' + work.id)
-      .fill('嵐山竹林：清晨人最少的時段與散步路線');
-    // The editor has no platform copy tabs any more, only the shared copy.
-    await expect(editor(page).getByRole('tablist', { name: '文案' })).toHaveCount(0);
-    // A count chip is an indicator; clicking it opens that platform in the preview.
-    await editor(page).getByRole('button', { name: '視頻號 18/16' }).click();
-    await expect(preview(page).getByRole('tab', { name: /視頻號/ })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    // Only the two video platforms are offered.
-    await expect(preview(page).getByRole('tablist', { name: '平台' }).getByRole('tab')).toHaveText([
-      /抖音/,
-      /視頻號/,
-    ]);
-    await preview(page).getByRole('tab', { name: /抖音/ }).click();
-    await preview(page)
-      .getByRole('tablist', { name: '畫面' })
-      .getByRole('tab', { name: '發布資料' })
-      .click();
-    // QC-138: 發布資料 is cards beside the phone, not a screen inside it.
-    const publish = preview(page).getByRole('region', { name: '發布資料' });
-    const title = publish.getByRole('textbox', { name: '標題' });
-    // QC-084: the platform follows the shared copy until its title is changed here.
-    await expect(title).toHaveValue('嵐山竹林：清晨人最少的時段與散步路線');
-    await expect(publish.getByRole('radio', { name: '跟隨原稿' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await title.fill('清晨嵐山竹林散步');
-    await expect
-      .poll(async () => (await backend.client.variants.get(work.id, 'douyin')).title)
-      .toBe('清晨嵐山竹林散步');
-    expect((await backend.client.variants.get(work.id, 'douyin')).title_source).toBe('override');
-    await expect(publish.getByRole('radio', { name: '自訂' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await expect(preview(page).locator('.pv-phone')).toBeHidden();
-    await expectSideFits(page, '.pv-split__body');
-    await shot(page, 'zh-Hant-10-preview');
-    await expect(editor(page).locator('#vw-title-' + work.id)).toHaveValue(
-      '嵐山竹林：清晨人最少的時段與散步路線',
-    );
-    await showSideTab(page, 'AI');
-    await expect(preview(page)).toBeHidden();
+    if (V2) await copyInAdapt(page, backend, work.id);
+    else {
+      await editor(page)
+        .locator('#vw-title-' + work.id)
+        .fill('嵐山竹林：清晨人最少的時段與散步路線');
+      // The editor has no platform copy tabs any more, only the shared copy.
+      await expect(editor(page).getByRole('tablist', { name: '文案' })).toHaveCount(0);
+      // A count chip is an indicator; clicking it opens that platform in the preview.
+      await editor(page).getByRole('button', { name: '視頻號 18/16' }).click();
+      await expect(preview(page).getByRole('tab', { name: /視頻號/ })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      // Only the two video platforms are offered.
+      await expect(
+        preview(page).getByRole('tablist', { name: '平台' }).getByRole('tab'),
+      ).toHaveText([/抖音/, /視頻號/]);
+      await preview(page).getByRole('tab', { name: /抖音/ }).click();
+      await preview(page)
+        .getByRole('tablist', { name: '畫面' })
+        .getByRole('tab', { name: '發布資料' })
+        .click();
+      // QC-138: 發布資料 is cards beside the phone, not a screen inside it.
+      const publish = preview(page).getByRole('region', { name: '發布資料' });
+      const title = publish.getByRole('textbox', { name: '標題' });
+      // QC-084: the platform follows the shared copy until its title is changed here.
+      await expect(title).toHaveValue('嵐山竹林：清晨人最少的時段與散步路線');
+      await expect(publish.getByRole('radio', { name: '跟隨原稿' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      await title.fill('清晨嵐山竹林散步');
+      await expect
+        .poll(async () => (await backend.client.variants.get(work.id, 'douyin')).title)
+        .toBe('清晨嵐山竹林散步');
+      expect((await backend.client.variants.get(work.id, 'douyin')).title_source).toBe('override');
+      await expect(publish.getByRole('radio', { name: '自訂' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      await expect(preview(page).locator('.pv-phone')).toBeHidden();
+      await expectSideFits(page, '.pv-split__body');
+      await shot(page, 'zh-Hant-10-preview');
+      await expect(editor(page).locator('#vw-title-' + work.id)).toHaveValue(
+        '嵐山竹林：清晨人最少的時段與散步路線',
+      );
+      await showSideTab(page, 'AI');
+      await expect(preview(page)).toBeHidden();
+    }
   });
 
   await test.step('Gemini：先看預估、勾選同意才送出，分析後出現摘要與待核驗的時間點', async () => {
@@ -236,8 +291,9 @@ test('視頻：選視頻、播放與 ←→、截取封面、共用與抖音文�
     // The AI results fit the side panel.
     await expectSideFits(page);
     await shot(page, 'zh-Hant-2-editor');
-    // QC-076: the understanding panel no longer has title suggestions or a 預覽 tab.
-    await expect(side(page).getByRole('heading', { name: '標題建議' })).toHaveCount(0);
+    // QC-076: the understanding panel no longer has title suggestions or a 預覽 tab
+    // (v2 lists 標題建議 again, decision 2026-12-01: video-v2.spec.ts:58 and :71).
+    if (!V2) await expect(side(page).getByRole('heading', { name: '標題建議' })).toHaveCount(0);
     await expect(side(page).getByRole('tab')).toHaveCount(0);
     await page
       .locator('[data-toast]')
@@ -369,10 +425,7 @@ test('視頻：金鑰在開著的頁面之後才設定，AI 面板跟著更新�
   });
 
   await test.step('離開再回到這個分頁：金鑰與同意在別處完成後，面板讀到新狀態', async () => {
-    await page
-      .getByRole('navigation', { name: '主導航' })
-      .getByRole('button', { name: '全部作品', exact: true })
-      .click();
+    await goTo(page, '全部作品');
     await backend.client.ai.setKey('gemini', GEMINI_KEY);
     const gemini = (await backend.client.ai.providers()).items.find((p) => p.provider === 'gemini');
     if (gemini === undefined) throw new Error('no gemini provider');

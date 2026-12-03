@@ -5,6 +5,7 @@ import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
 import { toLineEnd } from '../fixtures/editor.js';
+import { showSideTab, showStage } from '../fixtures/side.js';
 
 /*
  * QC-085 作品編輯頁右側邊欄 (PT-20261123-002 A) around QC-084 平台預覽 v2
@@ -57,6 +58,26 @@ const publishData = (page: Page): Locator => split(page).getByRole('region', { n
 const pdCard = (page: Page, name: string): Locator =>
   publishData(page).getByRole('region', { name, exact: true });
 const aiPanel = (page: Page): Locator => pane(page).getByRole('complementary', { name: 'AI' });
+
+/**
+ * These specs stay in the shell they start in (QC_SHELL=v2 is the v2 lane, QC-161). v2 has
+ * the preview in the stage of 適配 and 發布, the platforms across the work, 發布資料 as
+ * 適配's own fields, and inspectors instead of the sidebar's tabs.
+ */
+const V2 = process.env['QC_SHELL'] === 'v2';
+const platformBar = (page: Page): Locator =>
+  (V2 ? pane(page).locator('.v2-platbar') : split(page)).getByRole('tablist', { name: '平台' });
+const screenTabs = (page: Page): Locator => (V2 ? pane(page).locator('.v2-stage') : screens(page));
+const fieldCard = (page: Page, name: string): Locator =>
+  V2
+    ? pane(page).locator('.v2-stage').getByRole('region', { name, exact: true })
+    : pdCard(page, name);
+/** In v2, a step another spec covers is recorded here instead of run (decision 2026-12-02). */
+function coveredInV2(where: string): boolean {
+  if (!V2) return false;
+  test.info().annotations.push({ type: 'covered in v2 by', description: where });
+  return true;
+}
 const content = (page: Page): Locator =>
   page.locator('.tab-pane:not([hidden]) .qc-md-editor__content');
 
@@ -133,6 +154,12 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
   const { page, c, upstream, work, app } = await setUp(desktop);
 
   await test.step('邊欄預設開在「預覽」：520 寬、從視窗頂端到底、分頁列和作品分頁列同高', async () => {
+    if (
+      coveredInV2(
+        'work-v2.spec.ts:110「發布快覽 → 適配：發布資料在主區，原稿在左」（v2 沒有側邊欄；預覽在適配與發布的舞台）',
+      )
+    )
+      return;
     await expect(split(page)).toBeVisible();
     await expect(sideTab(page, '預覽')).toHaveAttribute('aria-selected', 'true');
     await expect(sideTab(page, '預覽').locator('..').getByRole('tab')).toHaveText([
@@ -186,18 +213,37 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
   });
 
   await test.step('正文跟隨左邊未儲存的草稿，即時', async () => {
-    await screens(page).getByRole('tab', { name: '正文' }).click();
-    await expect(shown(page, 'body')).toContainText('改動最多的反而是光');
-    await content(page).getByText('吸音其實不錯').click();
-    await toLineEnd(page);
-    await page.keyboard.type('後來補了兩塊吸音板。');
-    await expect(shown(page, 'body')).toContainText('後來補了兩塊吸音板。');
+    if (V2) {
+      // v2: the text and the preview are not side by side; what was typed and not yet
+      // saved is in 發布's 正文 the moment it opens.
+      await showStage(page, 'create');
+      await content(page).getByText('吸音其實不錯').click();
+      await toLineEnd(page);
+      await page.keyboard.type('後來補了兩塊吸音板。');
+      await showStage(page, 'publish');
+      await screenTabs(page).getByRole('tab', { name: '正文' }).click();
+      await expect(shown(page, 'body')).toContainText('改動最多的反而是光');
+      await expect(shown(page, 'body')).toContainText('後來補了兩塊吸音板。');
+    } else {
+      await screens(page).getByRole('tab', { name: '正文' }).click();
+      await expect(shown(page, 'body')).toContainText('改動最多的反而是光');
+      await content(page).getByText('吸音其實不錯').click();
+      await toLineEnd(page);
+      await page.keyboard.type('後來補了兩塊吸音板。');
+      await expect(shown(page, 'body')).toContainText('後來補了兩塊吸音板。');
+    }
     // The caret's paragraph is highlighted (跟隨).
     await expect(shown(page, 'body').locator('.curp')).toContainText('吸音其實不錯');
     await shot(page, '2-body-follow');
   });
 
   await test.step('發布資料：標題原位改成自訂，再改回跟隨原稿', async () => {
+    if (
+      coveredInV2(
+        'adapt-v2.spec.ts:115「E3、E5：已手改、Agent 已改；跟隨原稿／自訂；改回跟隨原稿」',
+      )
+    )
+      return;
     await screens(page).getByRole('tab', { name: '發布資料' }).click();
     const publish = pdCard(page, '標題');
     const title = publish.getByRole('textbox', { name: '標題' });
@@ -226,7 +272,8 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
   });
 
   await test.step('標籤：新增與移除只改這個平台', async () => {
-    const publish = pdCard(page, '標籤');
+    if (V2) await showStage(page, 'adapt');
+    const publish = fieldCard(page, '標籤');
     await publish.getByRole('textbox', { name: '輸入標籤' }).fill('剪輯室');
     await page.keyboard.press('Enter');
     await expect
@@ -238,6 +285,12 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
   });
 
   await test.step('AI 候選標題在標題卡裡；點一個即換上，跟隨原稿可改回', async () => {
+    if (
+      coveredInV2(
+        'adapt-v2.spec.ts:198「v2 沒有 AI 候選標題（只有優化標題）」（決策 2026-12-01 M4 第 5 項）',
+      )
+    )
+      return;
     upstream.script(
       'anthropic',
       ok(
@@ -280,6 +333,10 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
   });
 
   await test.step('封面：從正文圖片選，只改這個平台', async () => {
+    if (
+      coveredInV2('publish-data.spec.ts:300 封面步驟（v2 實跑：正文圖片、裁切、同步時依比例重裁）')
+    )
+      return;
     const card = pdCard(page, '封面');
     await expect(card).toContainText('3:4');
     await card.getByRole('tab', { name: '正文圖片' }).click();
@@ -292,27 +349,34 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
   });
 
   await test.step('刷到時點標題：回到發布資料並聚焦標題', async () => {
-    await screens(page).getByRole('tab', { name: '刷到時' }).click();
+    if (V2) await showStage(page, 'publish');
+    await screenTabs(page).getByRole('tab', { name: '刷到時' }).click();
     await shown(page, 'feed').getByRole('button', { name: '編輯標題' }).click();
-    await expect(screens(page).getByRole('tab', { name: '發布資料' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    await expect(pdCard(page, '標題').getByRole('textbox', { name: '標題' })).toBeFocused();
+    // v1: the preview's 發布資料 screen; v2: 適配, where the fields are (QC-161 M4).
+    if (V2) await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
+    else
+      await expect(screens(page).getByRole('tab', { name: '發布資料' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+    await expect(fieldCard(page, '標題').getByRole('textbox', { name: '標題' })).toBeFocused();
   });
 
   await test.step('←／→ 與兩指左右滑切換畫面', async () => {
-    await screens(page).getByRole('tab', { name: '發布資料' }).focus();
+    // v1: 發布資料 → 刷到時 → 正文; v2 (發布): 刷到時 → 正文.
+    if (V2) await showStage(page, 'publish');
+    const [from, to, swiped] = V2 ? ['刷到時', '正文', '刷到時'] : ['發布資料', '刷到時', '正文'];
+    await screenTabs(page).getByRole('tab', { name: from }).focus();
     await page.keyboard.press('ArrowRight');
-    await expect(screens(page).getByRole('tab', { name: '刷到時' })).toHaveAttribute(
+    await expect(screenTabs(page).getByRole('tab', { name: to })).toHaveAttribute(
       'aria-selected',
       'true',
     );
     const box = await stage(page).boundingBox();
     if (box === null) throw new Error('no stage');
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.wheel(120, 0);
-    await expect(screens(page).getByRole('tab', { name: '正文' })).toHaveAttribute(
+    await page.mouse.wheel(V2 ? -120 : 120, 0);
+    await expect(screenTabs(page).getByRole('tab', { name: swiped })).toHaveAttribute(
       'aria-selected',
       'true',
     );
@@ -341,19 +405,31 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
     await page.keyboard.press('Meta+=');
     await expect(zoom).not.toContainText('適應高度');
     const kept = await zoom.textContent();
-    // Hiding and showing the sidebar (⌥⌘0) keeps the choice and the screen.
-    await page.keyboard.press('Alt+Meta+0');
-    await expect(split(page)).toBeHidden();
-    await page.keyboard.press('Alt+Meta+0');
+    // Hiding and showing the preview keeps the choice and the screen: v1's sidebar (⌥⌘0);
+    // v2's stage, by going to 創作 and back to 發布.
+    if (V2) {
+      await showStage(page, 'create');
+      await showStage(page, 'publish');
+    } else {
+      await page.keyboard.press('Alt+Meta+0');
+      await expect(split(page)).toBeHidden();
+      await page.keyboard.press('Alt+Meta+0');
+    }
     await expect(split(page).getByRole('group', { name: '縮放' })).toHaveText(kept ?? '');
-    await expect(screens(page).getByRole('tab', { name: '正文' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
+    // The screen the swipe above left it on: 正文 in v1, 刷到時 in v2 (two screens).
+    await expect(
+      screenTabs(page).getByRole('tab', { name: V2 ? '刷到時' : '正文' }),
+    ).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Meta+0');
   });
 
   await test.step('分頁：AI、歷史、素材在同一個邊欄，切回預覽狀態還在；⌘⇧P、⌘⇧I', async () => {
+    if (
+      coveredInV2(
+        'work-v2.spec.ts:85「檢查器：AI、屬性…一次一個，可關」與 :258「⇧⌘P 到發布再回來」',
+      )
+    )
+      return;
     await sideTab(page, 'AI').click();
     await expect(aiPanel(page)).toBeVisible();
     await expect(split(page)).toBeHidden();
@@ -391,6 +467,23 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
   });
 
   await test.step('收合成 44px 圖示欄，點圖示展開到該分頁；拖曳寬度 400–760、雙擊 520、拖過頭收合', async () => {
+    if (V2) {
+      // v2 has no 預覽 tab to fold into a rail: the inspector beside the work is
+      // 320–480 wide, 380 by default (EditorSide's v2 bounds).
+      await showStage(page, 'create');
+      await showSideTab(page, 'AI');
+      const grip = side(page).getByRole('separator', { name: '調整側邊欄寬度' });
+      await grip.focus();
+      await page.keyboard.press('End');
+      await expect.poll(() => width(page)).toBeCloseTo(480, -1);
+      await page.keyboard.press('ArrowRight');
+      await expect.poll(() => width(page)).toBeCloseTo(464, -1);
+      await page.keyboard.press('Home');
+      await expect.poll(() => width(page)).toBeCloseTo(320, -1);
+      await grip.dblclick();
+      await expect.poll(() => width(page)).toBeCloseTo(380, -1);
+      return;
+    }
     await side(page).getByRole('button', { name: '收合側邊欄' }).click();
     expect(await width(page)).toBeCloseTo(44, -1);
     const rail = side(page).getByRole('toolbar', { name: '側邊欄分頁' });
@@ -435,14 +528,18 @@ test('側邊欄：超出正文上限的橘點、另一處改了標題（409）�
   const { page, c, work } = await setUp(desktop, { long: true });
 
   await test.step('超出上限：平台分頁與邊欄「預覽」橘點、截斷線、在原稿標出第 1000 字', async () => {
-    await expect(sideTab(page, '預覽').getByRole('img', { name: '有平台超出上限' })).toBeVisible();
-    const tabs = split(page).getByRole('tablist', { name: '平台' });
+    if (V2) await showStage(page, 'publish');
+    else
+      await expect(
+        sideTab(page, '預覽').getByRole('img', { name: '有平台超出上限' }),
+      ).toBeVisible();
+    const tabs = platformBar(page);
     await expect(
       tabs.getByRole('tab', { name: /小紅書/ }).getByRole('img', { name: '超出上限' }),
     ).toBeVisible();
     // 公眾號 allows 20 000 characters: no dot.
     await expect(tabs.getByRole('tab', { name: /公眾號/ }).getByRole('img')).toHaveCount(0);
-    await screens(page).getByRole('tab', { name: '正文' }).click();
+    await screenTabs(page).getByRole('tab', { name: '正文' }).click();
     const cut = shown(page, 'body').locator('.pv-cutline');
     // The limit is formatted for the language (1,000).
     await expect(cut).toContainText(/第 1,?000 字/);
@@ -452,6 +549,9 @@ test('側邊欄：超出正文上限的橘點、另一處改了標題（409）�
       .getByRole('button', { name: /在原稿標出第 1,?000 字/ })
       .click();
     await expect(content(page)).toBeFocused();
+    // v2 has no sidebar rail (its inspectors are on the 作品列): the dot on the platform
+    // tab above is the one.
+    if (V2) return;
     // Collapsed, the rail's 預覽 keeps the dot.
     await page.keyboard.press('Alt+Meta+0');
     const rail = side(page).getByRole('toolbar', { name: '側邊欄分頁' });
@@ -461,14 +561,15 @@ test('側邊欄：超出正文上限的橘點、另一處改了標題（409）�
   });
 
   await test.step('409：另一處改了標題，在預覽上方選保留我的', async () => {
-    await screens(page).getByRole('tab', { name: '發布資料' }).click();
-    const title = pdCard(page, '標題').getByRole('textbox', { name: '標題' });
+    if (V2) await showStage(page, 'adapt');
+    else await screens(page).getByRole('tab', { name: '發布資料' }).click();
+    const title = fieldCard(page, '標題').getByRole('textbox', { name: '標題' });
     await title.fill('我的小紅書標題');
     await expect.poll(async () => (await c.variants.get(work.id, 'xiaohongshu')).revision).toBe(1);
     // Another device writes revision 2 while my next title is still waiting to be saved.
     await title.fill('我的小紅書標題 2');
     await c.variants.patch(work.id, 'xiaohongshu', { base_revision: 1, title: '別處的標題' });
-    const sheet = split(page)
+    const sheet = (V2 ? pane(page) : split(page))
       .getByRole('alert')
       .filter({ hasText: /另一處改了小紅書的標題/ });
     await expect(sheet).toBeVisible();
@@ -481,6 +582,12 @@ test('側邊欄：超出正文上限的橘點、另一處改了標題（409）�
   });
 
   await test.step('窄視窗：先縮到 400；編輯欄仍不到 560 才是抽屜；去設定再回來不閃、不收；Esc 或點正文收起', async () => {
+    if (
+      coveredInV2(
+        'work-v2.spec.ts:154「窄視窗：適配與發布改成單欄，不留一片空白」（v2 沒有側邊欄抽屜）',
+      )
+    )
+      return;
     // 1280 wide: the sidebar shrinks (never below 400) so the text keeps 560, and stays docked.
     await page.setViewportSize({ width: 1280, height: 900 });
     await expect.poll(async () => Math.round((await rect(page, 'main.editor')).width)).toBe(560);
@@ -535,7 +642,8 @@ test('側邊欄：超出正文上限的橘點、另一處改了標題（409）�
 
   await test.step('深色與三語', async () => {
     await page.emulateMedia({ colorScheme: 'dark' });
-    await screens(page).getByRole('tab', { name: '刷到時' }).click();
+    if (V2) await showStage(page, 'publish');
+    await screenTabs(page).getByRole('tab', { name: '刷到時' }).click();
     await shot(page, 'side-dark-feed');
     await page.emulateMedia({ colorScheme: 'light' });
     for (const lang of ['zh-Hans', 'en'] as const) {
@@ -544,11 +652,20 @@ test('側邊欄：超出正文上限的橘點、另一處改了標題（409）�
         'aria-label',
         lang === 'en' ? 'Platform preview' : '平台预览',
       );
-      await expect(side(page).locator('.side__tab')).toHaveText(
-        lang === 'en' ? ['Preview', 'AI', 'History', 'Assets'] : ['预览', 'AI', '历史', '素材'],
-      );
-      for (const tab of lang === 'en' ? ['Publish info', 'Post'] : ['发布资料', '正文']) {
-        await screens(page).getByRole('tab', { name: tab }).click();
+      // v1's sidebar tabs and its 發布資料 screen; v2 has inspectors and 發布's two screens.
+      if (!V2)
+        await expect(side(page).locator('.side__tab')).toHaveText(
+          lang === 'en' ? ['Preview', 'AI', 'History', 'Assets'] : ['预览', 'AI', '历史', '素材'],
+        );
+      const tabs = V2
+        ? lang === 'en'
+          ? ['Post']
+          : ['正文']
+        : lang === 'en'
+          ? ['Publish info', 'Post']
+          : ['发布资料', '正文'];
+      for (const tab of tabs) {
+        await screenTabs(page).getByRole('tab', { name: tab }).click();
         await shot(page, `side-${lang}-${tab === 'Post' || tab === '正文' ? 'body' : 'publish'}`);
       }
       // Nothing in the phone runs past its screen.

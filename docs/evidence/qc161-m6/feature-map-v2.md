@@ -40,7 +40,7 @@
 | B3 | 全部分頁選單 | 頂列分頁右側 | ✅＊ | v1：editor-tabs（known） |
 | B4 | 關閉分頁的資料保護 | 同 v1 | ✅ | tab-restore、data-protection（alreadyV2） |
 | B5 | 全螢幕 | 同 v1 | ✅＊ | v1：window-chrome（known） |
-| B6 | 全域保存狀態 | 頂列右側；失敗寫「儲存失敗」（M6） | ✅ | work-v2、states-v2 |
+| B6 | 全域保存狀態 | 頂列右側，常駐顯示「已儲存」（不照 QC-071 的「已存不顯示、存完閃 2 秒」，依[決策 2026-12-02 · v2 儲存狀態常駐顯示](../../decisions.md)；v1 照舊）；失敗寫「儲存失敗」（M6） | ✅ | work-v2、states-v2、save-chip、ai-save-motion |
 
 ## C. 編輯器
 
@@ -48,7 +48,7 @@
 |---|---|---|---|---|
 | C1 | 標題 | 正文第一行（800ms 存、組字不存、↩ 進正文；M6 起最多長到 4 行） | ✅ | editor-v2、states-v2 |
 | C2 | 版本 r{n}、字數 | 字數在狀態列；r{n} 在屬性檢查器 | ✅ | editor-v2 |
-| C3 | 儲存狀態 | 頂列與狀態列；衝突可點 | ✅ | editor-v2、states-v2、work-v2 |
+| C3 | 儲存狀態 | 頂列與狀態列常駐（狀態列「已儲存 hh:mm」，打字後離開再回來，字數位置不動；依[決策 2026-12-02 · v2 儲存狀態常駐顯示](../../decisions.md)）；衝突常駐，旁邊有「對照」 | ✅ | editor-v2、states-v2、work-v2、save-chip、ai-save-motion |
 | C4 | 狀態下拉 | 屬性檢查器 | ✅ | editor-v2 |
 | C5 | 作品標籤 | 屬性檢查器 | ✅ | editor-v2 |
 | C6 | 項目歸屬 | 屬性檢查器；模式列路徑 | ✅ | editor-v2 |

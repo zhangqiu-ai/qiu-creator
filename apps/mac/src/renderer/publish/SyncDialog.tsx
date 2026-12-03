@@ -173,6 +173,12 @@ export function SyncDialog({
   );
   const [mode, setMode] = useState<'fill_empty' | 'compare'>('fill_empty');
   const [step, setStep] = useState<1 | 2>(1);
+  const [moved, setMoved] = useState(false);
+  const [lastStep, setLastStep] = useState(step);
+  if (lastStep !== step) {
+    setLastStep(step);
+    setMoved(true);
+  }
   const [impact, setImpact] = useState<Impact | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -347,7 +353,9 @@ export function SyncDialog({
 
   return (
     <Dialog title={t('workV2.syncTitle')} onClose={onClose} footer={footer} width={600}>
-      <div className="sync" data-step={step}>
+      {/* QC-182 G11: each step is its own element; after a step change it comes in from the
+          side it lies on (motion-v2.css), 第 2 步 from the right, 上一步 from the left. */}
+      <div key={step} className="sync" data-step={step} data-moved={moved ? '' : undefined}>
         {step === 1 ? (
           <>
             <p className="sync__from">

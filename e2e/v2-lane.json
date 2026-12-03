@@ -1,259 +1,29 @@
 {
   "known": [
     {
-      "file": "ai-language-model-prompt.spec.ts",
-      "title": "語言與模型：工具列與面板同步、存在服務端；候選標示語言與模型",
-      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
-    },
-    {
-      "file": "ai-language-model-prompt.spec.ts",
-      "title": "Prompt 快選：⌘K、最近使用置頂、其他場景停用、直接輸入與存成 prompt",
-      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
-    },
-    {
-      "file": "ai-save-motion.spec.ts",
-      "title": "儲存狀態：只留一個標籤，最後是「已儲存」",
-      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
-    },
-    {
-      "file": "audit-fixes.spec.ts",
-      "title": "匯入任務載入失敗：只換掉列表區，沒有假的 0，側欄一致（QC-127）",
-      "why": "A＋：匯入任務的計數在 v1 側欄；v2 側欄沒有匯入任務，計數要在 v2 的對應位置驗（需確認位置）"
-    },
-    {
-      "file": "editor-preview.spec.ts",
-      "title": "側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI 標題、縮放、分頁、收合與寬度",
-      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
-    },
-    {
-      "file": "editor-preview.spec.ts",
-      "title": "側邊欄：超出正文上限的橘點、另一處改了標題（409）、窄視窗抽屜、深色與三語",
-      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
-    },
-    {
-      "file": "editor-scroll.spec.ts",
-      "title": "捲動正文與 AI 面板時，工具列與分頁列不會蓋住內容",
-      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
-    },
-    {
-      "file": "editor-tabs.spec.ts",
-      "title": "開多個作品、切換保留狀態、重複開啟、快捷鍵與選單",
-      "why": "C、D：v1 分頁列、「原始碼」按鈕、側欄"
-    },
-    {
-      "file": "editor-tabs.spec.ts",
-      "title": "最多同時載入 8 個編輯器；重開 App 恢復全部分頁，只載入作用中的分頁",
-      "why": "C、D：v1 分頁列、「原始碼」按鈕、側欄"
-    },
-    {
-      "file": "editor-tabs.spec.ts",
-      "title": "已開啟的分頁：看得到就只閃一下，收在分頁列外才提示（QC-115）",
-      "why": "C、D：v1 分頁列、「原始碼」按鈕、側欄"
-    },
-    {
-      "file": "editor-tabs.spec.ts",
-      "title": "切換語言：兩個分頁的編輯器工具列都換成新語言，草稿與游標不變",
-      "why": "C、D：v1 分頁列、「原始碼」按鈕、側欄"
-    },
-    {
-      "file": "editor-tabs.spec.ts",
-      "title": "截圖：三種語言與深色",
-      "why": "C、D：v1 分頁列、「原始碼」按鈕、側欄"
-    },
-    {
-      "file": "fulltext-results.spec.ts",
-      "title": "全文指令：結果另外顯示、可複製與重新生成，正文與版本都不變（QC-151）",
-      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
-    },
-    {
-      "file": "fulltext-results.spec.ts",
-      "title": "全文結果：複製失敗會說明；選取範圍的改寫仍直接寫入（QC-151）",
-      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
-    },
-    {
-      "file": "fulltext-results.spec.ts",
-      "title": "全文結果在深色模式（QC-151）",
-      "why": "B 右側邊欄：v2 是檢查器與適配／發布模式（前端 M4／M5 合併後改）"
-    },
-    {
-      "file": "i18n.spec.ts",
-      "title": "語言：三種語言即時切換，側欄、設定頁、編輯器與原生選單一起變",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
-      "file": "image-post.spec.ts",
-      "title": "貼圖：新建選類型、加圖、上限提示、鍵盤排序、移除復原、標題字數、封面、預覽分欄",
-      "why": "B、C：新建選單「視頻」、側欄「預覽」"
-    },
-    {
-      "file": "image-post.spec.ts",
-      "title": "貼圖：檔案遺失後重新指定、作品庫類型篩選與縮圖、三語與深色",
-      "why": "B、C：新建選單「視頻」、側欄「預覽」"
-    },
-    {
-      "file": "library-actions.spec.ts",
-      "title": "作品庫：卡片縮小、原地改名、右鍵選單、改狀態復原、多選",
-      "why": "A、D：v1 分頁列與側欄底的回收站"
-    },
-    {
-      "file": "library-actions.spec.ts",
-      "title": "作品庫：刪除確認與復原、批量標籤、分頁關閉、回收站還原與永久刪除、外部作品原檔不動",
-      "why": "A、D：v1 分頁列與側欄底的回收站"
-    },
-    {
-      "file": "library-ia.spec.ts",
-      "title": "作品庫精簡：側欄分組、一行頁首、篩選彈出層、結果數一致、項目標籤",
-      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
-    },
-    {
-      "file": "library-paging.spec.ts",
-      "title": "作品庫：超過一頁時捲到底載入全部、數量是全體、⌘A 選取篩選下的全部並批量修改",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
-      "file": "library-projects.spec.ts",
-      "title": "作品庫項目：側欄、拖放加入、勾選、項目頁、編輯器、刪除與復原",
-      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
-    },
-    {
-      "file": "new-api.spec.ts",
-      "title": "設定 New API、獨立確認使用告知，並切換供應商改寫",
-      "why": "B：入口已改用 goTo；接著用 v1 的「AI 改寫」側邊面板，v2 是 AI 檢查器（M4／M5 後改）"
-    },
-    {
       "file": "overlay-close-flicker.spec.ts",
       "title": "關閉對話框、大圖預覽、選單、popover、懸停卡片、工具提示、側欄收合：只淡出一次，不閃、不跳（QC-134）",
-      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+      "why": "QC-182：v2 側欄收合時標籤一幀內消失，沒有淡出"
     },
     {
       "file": "overlay-layers.spec.ts",
       "title": "對話框打開時，側欄拖曳把手在遮罩下面且不可互動（QC-130）",
-      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+      "why": "QC-187：v2 側欄把手 .v2-frame__handle 在對話框下仍亮著、可聚焦（styles.css 的 modal 規則沒蓋到）"
     },
     {
       "file": "overlay-layers.spec.ts",
       "title": "編輯頁：對話框與大圖預覽打開時，兩個拖曳把手都碰不到（QC-130）",
-      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
-    },
-    {
-      "file": "overlay-layers.spec.ts",
-      "title": "視頻全螢幕時側欄把手不能聚焦（QC-130）",
-      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+      "why": "QC-187：v2 側欄把手 .v2-frame__handle 在對話框下仍亮著、可聚焦（styles.css 的 modal 規則沒蓋到）"
     },
     {
       "file": "page-focus.spec.ts",
       "title": "換頁後標題取得焦點但滑鼠看不到框；鍵盤看得到，Tab 照常顯示（QC-140）",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
-      "file": "projects-motion.spec.ts",
-      "title": "收起的側欄：項目很多時可以捲動，名稱浮在旁邊",
-      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
-    },
-    {
-      "file": "prompts-page.spec.ts",
-      "title": "Prompt 頁：淺色、深色與 English 都排得下",
-      "why": "A＋：入口已改用 goTo；English 那一步驗 v1 英文側欄的 Prompts 按鈕，v2 沒有"
-    },
-    {
-      "file": "save-chip.spec.ts",
-      "title": "平常不顯示；存好後短暫「已儲存」再消失；字數不跳動",
-      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
-    },
-    {
-      "file": "save-chip.spec.ts",
-      "title": "衝突時持續顯示，點擊可開啟處理",
-      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
-    },
-    {
-      "file": "selection-toolbar.spec.ts",
-      "title": "工具列和頁面分得開：淺色與深色（QC-140）",
-      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
-    },
-    {
-      "file": "selection-toolbar.spec.ts",
-      "title": "打開 Prompt 或語氣，工具列不移動，清單完整留在視窗裡（QC-140）",
-      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
-    },
-    {
-      "file": "selection-toolbar.spec.ts",
-      "title": "自訂 prompt 在別處新增、改名、排序、刪除，面板和清單立刻跟上（QC-140）",
-      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
-    },
-    {
-      "file": "selection-toolbar.spec.ts",
-      "title": "全文指令：清單說明去哪裡用，AI 面板選了就讀整篇（QC-140、QC-151）",
-      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
-    },
-    {
-      "file": "selection-toolbar.spec.ts",
-      "title": "內建指令的名稱跟著介面語言（QC-140）",
-      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
-    },
-    {
-      "file": "selection-toolbar.spec.ts",
-      "title": "Prompt 頁開著時，別處的修改和刪除不會被蓋回去（QC-140）",
-      "why": "A、B、C：側欄 Prompt、右側邊欄、選取工具列在 v2 改成「問 AI」"
-    },
-    {
-      "file": "server-text.spec.ts",
-      "title": "服務端文字跟隨介面語言：English 的 AI 錯誤、简体的備份錯誤",
-      "why": "A 入口搬家：設定、匯入任務、Prompt、回收站改從工作區選單、素材庫、AI 工作台進（改用 goTo）"
-    },
-    {
-      "file": "shell-motion.spec.ts",
-      "title": "殼層：換頁焦點到標題、側欄收合後內容到位、分頁拖曳排序與取消",
-      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+      "why": "QC-187：v2 從素材庫頁首開匯入任務、從 AI 工作台開 Prompt 庫，焦點停在 BODY，沒到頁標題（App.tsx 沒呼叫 focusPageTitle）"
     },
     {
       "file": "sidebar.spec.ts",
       "title": "側欄：分組、調寬上下限、收起圖示列、記住狀態與服務狀態點",
-      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
-    },
-    {
-      "file": "video-fullscreen.spec.ts",
-      "title": "視頻全屏：素材庫、大圖預覽、視頻作品；Esc 退出",
-      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
-    },
-    {
-      "file": "video-work.spec.ts",
-      "title": "視頻：選視頻、播放與 ←→、截取封面、共用與抖音文案、Gemini 理解與採用建議",
-      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
-    },
-    {
-      "file": "video-work.spec.ts",
-      "title": "視頻：長視頻預設低解析度、超過 2 GB 無法分析、分析失敗可重試、上傳中鎖住封面與分析",
-      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
-    },
-    {
-      "file": "video-work.spec.ts",
-      "title": "視頻：金鑰在開著的頁面之後才設定，AI 面板跟著更新（QC-055）",
-      "why": "C 編輯器控制項：原始碼、插入、AI 工具列、儲存狀態、視頻編輯器在 v2 換了位置"
-    },
-    {
-      "file": "window-chrome.spec.ts",
-      "title": "視窗外框：沒有標題列、紅綠燈與按鈕群、44px 頂列與拖曳區、收起與全螢幕、窄視窗",
-      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
-    },
-    {
-      "file": "window-chrome.spec.ts",
-      "title": "前進／後退：記錄頁面與作品、⌘[ ⌘]、選單、滑鼠側鍵、歷史清單、不記篩選",
-      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
-    },
-    {
-      "file": "window-chrome.spec.ts",
-      "title": "前進／後退：已關閉的分頁放回原位、回收站的作品、永久刪除略過、素材檢視、捲動位置",
-      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
-    },
-    {
-      "file": "window-chrome.spec.ts",
-      "title": "拖曳區：頂欄與蓋在上面的對話框、大圖、選單裡的按鈕都點得到，空白處照樣拖視窗（QC-153）",
-      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
-    },
-    {
-      "file": "window-chrome.spec.ts",
-      "title": "頂列左邊的標題不被視窗按鈕蓋住：側欄收起的每一頁、大圖預覽（QC-153）",
-      "why": "D 只有 v1 的外框：v1 側欄、分頁列、頂欄或拖曳把手"
+      "why": "QC-187：v2 側欄把手雙擊重設寬度（總監 2026-12-02 決定要做）"
     }
   ],
   "v1Only": [
@@ -383,6 +153,21 @@
       "file": "assets-v2.spec.ts",
       "title": "*",
       "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "shortcuts-v2.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "zoom-v2.spec.ts",
+      "title": "*",
+      "why": "自己切到 v2，一般 lane 已經在 v2 跑過"
+    },
+    {
+      "file": "ai-undo-shortcut.spec.ts",
+      "title": "*",
+      "why": "v1、v2 各一份（v2 那份自己切到 v2），一般 lane 已經在兩種外殼跑過；QC-176 的 ⌘Z 回歸"
     }
   ]
 }

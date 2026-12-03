@@ -1,14 +1,25 @@
 import type { WorkType } from '@qiu-creator/contracts';
 import { Menu, MenuContent, MenuTrigger } from '@ui-sdk/react/menu';
 import { Resizable, ResizableHandle, ResizablePanel } from '@ui-sdk/react/resizable';
-import { duration } from '@qiu-creator/design-tokens';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon.js';
 import { t } from './i18n.js';
 import { NEW_TYPES, NewTypeItems, pickByNumber } from './LibraryPage.js';
 import { ServiceStatus, storage, type NavPage, type SidebarState } from './Sidebar.js';
+import {
+  morphSidebar,
+  snapshotSidebar,
+  stopSidebarMorph,
+  type SidebarSnapshot,
+} from './sidebar-morph.js';
 import type { ServiceSummary } from './sidebar-prefs.js';
-import { percentOf, pxOf, saveV2Prefs, V2_SIDEBAR_RAIL } from './shell-v2-prefs.js';
+import {
+  percentOf,
+  pxOf,
+  saveV2Prefs,
+  V2_SIDEBAR_DEFAULT,
+  V2_SIDEBAR_RAIL,
+} from './shell-v2-prefs.js';
 import { Tip, TipLayer } from './Tip.js';
 import { ownName, useFirstItemFocus } from './ui-sdk-fixes.js';
 import { useContainerWidth } from './ui/AdaptiveToolbar.js';
@@ -265,6 +276,9 @@ export function SidebarV2({
   );
 }
 
+const sideNav = (frame: HTMLElement | null) =>
+  frame?.querySelector<HTMLElement>('nav.v2-sb') ?? null;
+
 /**
  * The sidebar beside the page, sized by dragging the handle between them or
  * with ← → on it (UI SDK Resizable). Its width is kept in pixels, so it does
@@ -281,21 +295,31 @@ export function FrameV2({
 }) {
   const [ref, measured] = useContainerWidth<HTMLDivElement>();
   const [dragging, setDragging] = useState(false);
-  // Collapsing to the rail or opening again slides (moderate, inOut; DESIGN.md 動效); a window
-  // resize or a drag never does, so the slide is on only just after the rail changes.
-  const [sliding, setSliding] = useState(false);
-  const wasRail = useRef(state.rail);
-  useEffect(() => {
-    if (wasRail.current === state.rail) return;
-    wasRail.current = state.rail;
-    setSliding(true);
-    const timer = setTimeout(() => {
-      setSliding(false);
-    }, duration.moderate + 50);
-    return () => {
-      clearTimeout(timer);
+  // Collapsing to the rail or opening again (QC-182 C1–C3, DESIGN.md 動效 · 側欄收合): the
+  // sidebar and the main column take their new widths at once; v1's sidebar-morph draws the
+  // change with transform and opacity only, so nothing is re-laid out frame by frame.
+  const { beforeToggle, rail } = state;
+  const morph = useRef<SidebarSnapshot | null>(null);
+  useLayoutEffect(() => {
+    beforeToggle.current = () => {
+      morph.current = snapshotSidebar(sideNav(ref.current));
     };
-  }, [state.rail]);
+    return () => {
+      beforeToggle.current = null;
+    };
+  }, [beforeToggle, ref]);
+  useLayoutEffect(() => {
+    const snap = morph.current;
+    morph.current = null;
+    if (snap === null) stopSidebarMorph();
+    else
+      morphSidebar(
+        sideNav(ref.current),
+        snap,
+        ref.current?.querySelector<HTMLElement>('.v2-frame__main'),
+        true,
+      );
+  }, [rail, ref]);
   const total = measured ?? window.innerWidth;
   const px = state.rail ? V2_SIDEBAR_RAIL : state.prefs.width;
   const share = percentOf(px, total);
@@ -305,7 +329,6 @@ export function FrameV2({
       className="v2-frame"
       data-dragging={dragging ? '' : undefined}
       data-rail={state.rail ? '' : undefined}
-      data-sliding={sliding && !dragging ? '' : undefined}
     >
       <Resizable
         className="v2-frame__group"
@@ -353,7 +376,18 @@ export function FrameV2({
         <ResizableHandle
           className="v2-frame__handle"
           aria-label={t('shell.resizeSidebar')}
+          // The width in pixels is what is read out; aria-valuenow is the group's share of the window.
+          aria-valuetext={`${String(state.rail ? V2_SIDEBAR_RAIL : state.prefs.width)} px`}
           disabled={state.rail}
+          // Back to the default width, as v1's handle does (QC-187).
+          onDoubleClick={() => {
+            if (state.rail) return;
+            state.setPrefs((p) => {
+              const next = { ...p, width: V2_SIDEBAR_DEFAULT };
+              saveV2Prefs(storage(), next);
+              return next;
+            });
+          }}
         />
         <ResizablePanel id="v2-main" className="v2-frame__main">
           {children}

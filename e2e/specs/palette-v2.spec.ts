@@ -125,4 +125,22 @@ test('v2 全域搜尋：作品、項目、素材、Prompt、設定、指令分�
     await expect(palette(page)).toHaveCount(0);
     await expect(nav(page).getByRole('button', { name: '搜尋', exact: true })).toBeFocused();
   });
+
+  await test.step('同一時間只有一列反白：滑鼠停在第 3 項，按 ↓ 之後只有第 4 項（QC-182）', async () => {
+    await page.keyboard.press('Meta+k');
+    await expect(field(page)).toBeFocused();
+    const rows = palette(page).getByRole('option');
+    await expect(rows.nth(3)).toBeVisible();
+    await rows.nth(2).hover();
+    await expect(rows.nth(2)).toHaveAttribute('data-highlighted');
+    await page.keyboard.press('ArrowDown');
+    await expect(rows.nth(3)).toHaveAttribute('data-highlighted');
+    await expect(palette(page).locator('[role="option"][data-highlighted]')).toHaveCount(1);
+    // Lit is what is drawn: only the fourth row has a background, the hovered third does not.
+    const lit = await page.evaluate<number[]>(
+      `[...document.querySelectorAll('.dialog.palette [role="option"]')].map((o, i) => [i, getComputedStyle(o).backgroundColor]).filter(([, c]) => c !== 'rgba(0, 0, 0, 0)').map(([i]) => i)`,
+    );
+    expect(lit).toEqual([3]);
+    await page.keyboard.press('Escape');
+  });
 });

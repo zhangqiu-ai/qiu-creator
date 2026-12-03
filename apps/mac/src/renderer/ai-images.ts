@@ -13,7 +13,14 @@ import {
   type AssetRecord,
 } from '@qiu-creator/contracts';
 import { thumbnailUrl } from '../shared/bridge.js';
-import { blockOf, JobWatch, messageOf, type AiBlock, type AiProviders } from './ai-session.js';
+import {
+  blockOf,
+  JobWatch,
+  messageOf,
+  nextWriteSeq,
+  type AiBlock,
+  type AiProviders,
+} from './ai-session.js';
 import { t } from './i18n.js';
 import type { WorkSession } from './work-session.js';
 
@@ -94,8 +101,25 @@ export interface ImageGenState {
   estimate: AiImageEstimateResponse | null;
   /** Generations, newest first: this editor's, then (`past`) those read from the library. */
   jobs: ImageJobView[];
-  /** The revision before the last keep that changed the work, for 復原. */
-  undo: { revisionId: string; placement: 'insert' | 'cover' } | null;
+  /** The revision before the last keep that changed the work, for 復原 (and ⌘Z for an insert). */
+  undo: ImageUndo | null;
+  /** What ⇧⌘Z puts back (QC-183): an insert just undone, while nothing came after the undo. */
+  redo: ImageRedo | null;
+}
+
+export interface ImageUndo {
+  /** The revision before the keep. */
+  revisionId: string;
+  placement: 'insert' | 'cover';
+  /** An insert only: the revision the keep made, and the text right after it (for ⌘Z in the text). */
+  writtenRevisionId: string;
+  written: string;
+  seq: number;
+}
+
+export interface ImageRedo {
+  undo: ImageUndo;
+  afterRevisionId: string;
 }
 
 export type KeepResult = 'kept' | 'conflict' | 'expired' | 'blocked';
@@ -107,6 +131,7 @@ const INITIAL: ImageGenState = {
   estimate: null,
   jobs: [],
   undo: null,
+  redo: null,
 };
 
 /** The service's request body for an editor request. */
@@ -476,7 +501,16 @@ export class ImageGenSession {
       case 'accepted':
         this.markCandidate(key, index, { fate: 'kept', keptAs: placement.type });
         if (placement.type !== 'library' && outcome.previousRevision !== null)
-          this.set({ undo: { revisionId: outcome.previousRevision, placement: placement.type } });
+          this.set({
+            undo: {
+              revisionId: outcome.previousRevision,
+              placement: placement.type,
+              writtenRevisionId: this.work.snapshot.baseRevision,
+              written: this.work.snapshot.draft.markdown,
+              seq: nextWriteSeq(),
+            },
+            redo: null,
+          });
         return 'kept';
       case 'expired':
         this.markCandidate(key, index, { fate: 'expired', src: null });
@@ -527,12 +561,66 @@ export class ImageGenSession {
       await this.client.ai.stop(j.jobId).catch(() => undefined);
   }
 
-  /** 復原 the last keep that changed the work: restore the revision before it. */
+  /** 復原 (the button, ⌘Z in the text for an insert): restore the revision before the last keep. */
   async undo(): Promise<'restored' | 'conflict' | 'blocked'> {
     const u = this.state.undo;
     if (u === null) return 'blocked';
     const r = await this.work.restore(u.revisionId);
-    if (r !== 'blocked') this.set({ undo: null });
+    if (r === 'restored') {
+      this.set({
+        undo: null,
+        // Only an insert comes back with ⇧⌘Z: the cover is not in the text.
+        redo:
+          u.placement === 'insert'
+            ? { undo: u, afterRevisionId: this.work.snapshot.baseRevision }
+            : null,
+      });
+    } else if (r !== 'blocked') this.set({ undo: null });
+    return r;
+  }
+
+  /**
+   * ⌘Z in the text (QC-183): whether it takes the last insert back, as for a rewrite
+   * (QC-176): only while the text is what the insert left. A cover is not in the text, so a
+   * ⌘Z there would take it back at a moment that has nothing to do with it: 復原 is its way.
+   */
+  canUndoByKey(): boolean {
+    const u = this.state.undo;
+    return (
+      u !== null &&
+      u.placement === 'insert' &&
+      this.work.snapshot.status !== 'conflict' &&
+      this.work.snapshot.draft.markdown === u.written
+    );
+  }
+
+  /** Whether ⇧⌘Z has an insert to put back: nothing was typed or saved since the undo. */
+  canRedo(): boolean {
+    const redo = this.state.redo;
+    return (
+      redo !== null &&
+      this.work.snapshot.baseRevision === redo.afterRevisionId &&
+      !this.work.hasUnsavedChanges()
+    );
+  }
+
+  /** ⇧⌘Z: restore the revision the insert made as a new one; its 復原 and ⌘Z are back. */
+  async redo(): Promise<'restored' | 'conflict' | 'blocked'> {
+    const redo = this.state.redo;
+    if (redo === null || !this.canRedo()) return 'blocked';
+    const r = await this.work.restore(redo.undo.writtenRevisionId);
+    if (r === 'restored') {
+      this.set({
+        undo: {
+          revisionId: redo.afterRevisionId,
+          placement: 'insert',
+          writtenRevisionId: this.work.snapshot.baseRevision,
+          written: this.work.snapshot.draft.markdown,
+          seq: nextWriteSeq(),
+        },
+        redo: null,
+      });
+    } else if (r === 'conflict') this.set({ redo: null });
     return r;
   }
 

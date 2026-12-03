@@ -638,13 +638,13 @@ h1[data-quiet-focus]:focus-visible {
 }
 /*
  * While something modal or full screen is up, the column resize handles are out
- * of reach: not seen, not hovered, not focused (QC-130). A dialog that is
+ * of reach: not seen, not hovered, not focused (QC-130; v2's sidebar handle too, QC-187). A dialog that is
  * fading out has no `aria-modal`, so they are back as soon as it is closed.
  */
-:root:has([aria-modal='true']) :is(.sb__handle, .side__resize) {
+:root:has([aria-modal='true']) :is(.sb__handle, .side__resize, .v2-frame__handle) {
   visibility: hidden;
 }
-:root:has(:fullscreen) :is(.sb__handle, .side__resize) {
+:root:has(:fullscreen) :is(.sb__handle, .side__resize, .v2-frame__handle) {
   visibility: hidden;
 }
 .sb__handle-tip {
@@ -7069,6 +7069,10 @@ h1[data-quiet-focus]:focus-visible {
   font-weight: 600;
   letter-spacing: 0.04em;
   cursor: pointer;
+}
+/* Its arrow turns to point down when the list is open (QC-182 C6: one icon, so it can turn). */
+.sb-proj__toggle[aria-expanded='true'] > .icon {
+  rotate: 90deg;
 }
 .sb-proj__toggle:hover {
   color: var(--qc-ink);

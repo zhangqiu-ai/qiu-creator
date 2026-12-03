@@ -42,10 +42,14 @@ test('設定 New API、獨立確認使用告知，並切換供應商改寫', asy
     // QC-085: the AI panel is a tab of the editor sidebar.
     await showSideTab(page, 'AI');
   };
-  const panel = page.getByRole('complementary', { name: 'AI 改寫' });
+  // v1's AI 改寫 panel, v2's AI inspector (QC-161 M3; same language and model switch). This
+  // spec stays in the shell it starts in (QC_SHELL=v2 is the v2 lane).
+  const v2 = process.env['QC_SHELL'] === 'v2';
+  const panel = page.getByRole('complementary', { name: v2 ? 'AI' : 'AI 改寫' });
   // QC-075: the panel switches the model (grouped by ready provider), not the provider.
   const modelButton = panel.getByRole('button', { name: '模型', exact: true });
-  const rewrite = panel.getByRole('button', { name: '改寫全文', exact: true });
+  // The whole text: v1's 改寫全文; v2's 潤色 with nothing selected, then 改寫全文 to confirm.
+  const rewrite = panel.getByRole('button', { name: v2 ? '潤色' : '改寫全文', exact: true });
 
   await test.step('儲存 New API 設定後仍需獨立確認使用告知', async () => {
     await openAiSettings('New API');
@@ -101,8 +105,13 @@ test('設定 New API、獨立確認使用告知，並切換供應商改寫', asy
       .click();
     await expect(modelButton).toContainText(`New API · ${DEFAULT_MODEL}`);
     await rewrite.click();
+    if (v2) await panel.getByRole('button', { name: '改寫全文', exact: true }).click();
     // QC-123: written into the text at once; the panel shows what changed.
-    await expect(panel.locator('.ai__written .ins')).toContainText(CANDIDATE);
+    await expect(
+      v2
+        ? panel.getByRole('status', { name: '已寫入正文' }).locator('ins').first()
+        : panel.locator('.ai__written .ins'),
+    ).toContainText(CANDIDATE);
     expect(upstream.seen).toHaveLength(1);
     expect(upstream.for('new-api')).toMatchObject([{ body: { model: DEFAULT_MODEL } }]);
     await expect

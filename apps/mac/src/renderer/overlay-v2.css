@@ -1,0 +1,32 @@
+/*
+ * The edge of every floating layer in shell v2 (QC-184, QC-140): menus, dropdown lists, the
+ * 右鍵 menu, the selection bar and its 問 AI list. The hairline `--ui-border-subtle` they read
+ * through the old `--qc-line` is for rules, not for telling a layer from the page behind it
+ * (1.15–1.33:1); the layer's edge is `border-control`, at least 3:1 on the surface in light
+ * and dark (WCAG 1.4.11). The shadow stays. A toast and a tooltip are filled in the text
+ * colour and need no edge; a dialog stands on its dimmed backdrop.
+ */
+:root[data-shell='v2'] {
+  --ui-border-overlay: var(--ui-border-control);
+}
+:root[data-shell='v2'] :is(.pop, .ctx-menu, .ftb:has(.ftb2), .ftb2__pop) {
+  border-color: var(--ui-border-overlay);
+}
+
+/*
+ * Modal dialogs (sync, conflict, confirmations) stand on a dimmed page. Their panel is told
+ * from it by its fill in light (white on the page dimmed to about rgb(140), 3:1 or more) and by
+ * this edge in dark, where a dark fill cannot stand out from a darker page (QC-180). Light
+ * dims at 0.5 instead of 0.32 for that; dark keeps its 0.55. The one search floats undimmed.
+ */
+:root[data-shell='v2'] .scrim > .dialog {
+  border-color: var(--ui-border-overlay);
+}
+@media (prefers-color-scheme: light) {
+  :root[data-shell='v2']:not([data-theme='dark']) {
+    --qc-scrim: rgba(28, 27, 25, 0.5);
+  }
+}
+:root[data-shell='v2'][data-theme='light'] {
+  --qc-scrim: rgba(28, 27, 25, 0.5);
+}

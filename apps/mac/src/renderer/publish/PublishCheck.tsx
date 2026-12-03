@@ -102,9 +102,12 @@ export function PublishCheck({
             item.id === 'summary' && item.level === 'blocking' && item.code === 'too_long';
           return (
             <li key={item.id} className="pcheck__row" data-level={item.level} data-item={item.id}>
-              <Icon name={LEVEL_ICON[item.level]} size={15} />
+              {/* QC-182 H1: a changed level or text is a new element and comes in where it was. */}
+              <Icon key={item.level} name={LEVEL_ICON[item.level]} size={15} />
               <span className="pcheck__name">{name}</span>
-              <span className="pcheck__detail">{detail(item)}</span>
+              <span key={`${item.level}-${item.code}`} className="pcheck__detail">
+                {detail(item)}
+              </span>
               <span className="pcheck__acts">
                 {shorten && item.limit !== null && (
                   <button

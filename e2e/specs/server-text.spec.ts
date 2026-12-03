@@ -1,9 +1,11 @@
 import { chmodSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { fail } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
 import { showSideTab } from '../fixtures/side.js';
+
+const V2 = process.env['QC_SHELL'] === 'v2';
 
 /**
  * QC-043: text the service used to send in 繁體中文 (AI failure details,
@@ -79,9 +81,20 @@ test('服務端文字跟隨介面語言：English 的 AI 錯誤、简体的備�
     const nav = page.getByRole('navigation', { name: 'Main navigation' });
     await nav.getByRole('button', { name: 'All posts', exact: true }).click();
     await page.getByRole('button', { name: new RegExp(TITLE) }).click();
-    await showSideTab(page, 'AI');
-    const panel = page.getByRole('complementary', { name: 'AI rewrite' });
-    await panel.getByRole('button', { name: 'Rewrite all', exact: true }).click();
+    let panel: Locator;
+    if (V2) {
+      // Shell v2: the AI inspector of the 作品列 (showSideTab names it in 繁體中文 only). A way
+      // is picked, then 改寫全文 asks once for the whole text.
+      const pane = page.locator('.tab-pane:not([hidden])');
+      await pane.locator('.v2-modebar [data-inspector="ai"]').click();
+      panel = pane.locator('section.side').getByRole('complementary', { name: 'AI' });
+      await panel.getByRole('button', { name: 'Polish', exact: true }).click();
+      await panel.getByRole('button', { name: 'Rewrite all', exact: true }).click();
+    } else {
+      await showSideTab(page, 'AI');
+      panel = page.getByRole('complementary', { name: 'AI rewrite' });
+      await panel.getByRole('button', { name: 'Rewrite all', exact: true }).click();
+    }
     const alert = panel.getByRole('alert');
     await expect(alert).toContainText('Generation failed · The API key is invalid');
     await expect(alert).not.toContainText(/金鑰|密钥|已撤銷/);

@@ -282,7 +282,10 @@ export function ModeBar({
             frame.setMode(workId, next.mode);
           }}
         >
-          {t(next.label)}
+          {/* QC-182 A4: the new words come in where the old ones were (motion-v2.css). */}
+          <span key={next.label} className="v2-modebar__next">
+            {t(next.label)}
+          </span>
         </UiButton>
       )}
     </div>

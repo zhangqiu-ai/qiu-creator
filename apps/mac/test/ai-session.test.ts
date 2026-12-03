@@ -202,6 +202,63 @@ describe('RewriteSession', () => {
     expect(rewrite.snapshot).toMatchObject({ done: null, phase: 'idle' });
   });
 
+  it('⌘Z takes the write back only while the text is what it left; ⇧⌘Z puts it back (QC-176)', async () => {
+    await ready();
+    const { ws, rewrite } = open();
+    expect(rewrite.canUndoByKey()).toBe(false);
+    provider.replies.push('第一句改好了。第二句。第三句也改了。');
+    await rewrite.generate({ mode: 'polish', range: paraRange });
+    await until(() => rewrite.snapshot.done !== null, 'written');
+    const NEW = `# 書房改造\n\n第一句改好了。第二句。第三句也改了。\n\n第二段。\n`;
+    expect(ws.snapshot.draft.markdown).toBe(NEW);
+    expect(rewrite.snapshot.done?.written).toBe(NEW);
+    expect(rewrite.canUndoByKey()).toBe(true);
+    expect(rewrite.canRedo()).toBe(false);
+
+    // Typed in: the editor's own undo goes first.
+    ws.edit({ markdown: `${NEW}尾巴` });
+    expect(rewrite.canUndoByKey()).toBe(false);
+    // Undone back to what the write left: the next ⌘Z reaches the write.
+    ws.edit({ markdown: NEW });
+    expect(rewrite.canUndoByKey()).toBe(true);
+
+    expect(await rewrite.undo()).toBe('restored');
+    expect((await client.works.get(work.id)).markdown).toBe(MD);
+    expect(rewrite.canUndoByKey()).toBe(false);
+    expect(rewrite.canRedo()).toBe(true);
+
+    // ⇧⌘Z: the written text is back as a new revision, with its 復原 again.
+    expect(await rewrite.redo()).toBe('restored');
+    expect((await client.works.get(work.id)).markdown).toBe(NEW);
+    expect((await client.works.revisions(work.id)).items.map((r) => r.source).slice(0, 3)).toEqual([
+      'restore',
+      'restore',
+      'ai_accepted',
+    ]);
+    expect(rewrite.snapshot.redo).toBeNull();
+    expect(rewrite.canUndoByKey()).toBe(true);
+    expect(await rewrite.undo()).toBe('restored');
+    expect((await client.works.get(work.id)).markdown).toBe(MD);
+  });
+
+  it('⇧⌘Z puts nothing back once the text was typed in or saved after the undo (QC-176)', async () => {
+    await ready();
+    const { ws, rewrite } = open();
+    provider.replies.push('第一句改好了。第二句。第三句也改了。');
+    await rewrite.generate({ mode: 'polish', range: paraRange });
+    await until(() => rewrite.snapshot.done !== null, 'written');
+    expect(await rewrite.undo()).toBe('restored');
+    expect(rewrite.canRedo()).toBe(true);
+
+    ws.edit({ markdown: `${MD}又寫了一句。\n` });
+    expect(rewrite.canRedo()).toBe(false);
+    expect(await rewrite.redo()).toBe('blocked');
+    await ws.save();
+    expect(rewrite.canRedo()).toBe(false);
+    expect(await rewrite.redo()).toBe('blocked');
+    expect((await client.works.get(work.id)).markdown).toBe(`${MD}又寫了一句。\n`);
+  });
+
   it('完成 closes what the write changed and keeps the text', async () => {
     await ready();
     const { rewrite } = open();

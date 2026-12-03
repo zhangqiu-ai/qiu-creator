@@ -1,3 +1,75 @@
+## QC-182: v2 動效補齊（使用者回饋）
+
+**Priority:** P0 | **Assignee:** qc-prototype（動效清單與示範）→ qc-frontend（實作） | **Tags:** M3, frontend, prototype
+
+完成摘要：v2 動效照 docs/qc161/motion-v2.md 補齊：只動 transform／opacity（motion-v2.spec 逐格取樣驗證）；側欄收合先淡出文字再移動、展開先到位再淡入，減少動態只淡入淡出；inspector／適配抽屜的離場副本 inert、aria-hidden、不吃指標並會移除；全域搜尋一次只亮一列、⌘K 一律從上方正中出現；換頁內容淡入、頁首不動。錄影（完整、減少動態、規則一 1/4 速）在 docs/evidence/qc182/。gate：unit 1842/0；e2e normal 243/0（254）、motion 244/0（254）、v2 148/0（178）。qc-test 審查無阻擋。未做（各有理由見 evidence）：C8 選中項跨群組滑動、C4 拖到極限提示、E3 列表交錯進場、H4 流程不變；C5 雙擊重設由 QC-187 完成。NOT_VERIFIED：打包版動效、紅綠燈位置（M7 打包 gate 時驗）。
+
+**Completed:** 2026-12-02
+
+## QC-187: v2 頁面焦點、對話框下的側欄把手、雙擊重設
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：App.tsx 新增 goFrom(route)（換頁＋focusPageTitle），所有不經側欄的換頁入口改走它（作品庫、素材庫、AI 工作台、Prompt、匯入、編輯頁、⌘K）；素材檢視與上一頁／下一頁不在範圍。styles.css 的 QC-130 modal／fullscreen 規則加上 .v2-frame__handle。ShellV2 的 ResizableHandle 雙擊回 208px 並存檔，補 aria-valuetext。新增 frame-a11y-v2.spec 三條（修前皆紅）。gate：unit 1842/0；e2e normal 245/0、v2 123/0、motion 246/0；合併 main 後 v2 lane 150/0/29。NOT_VERIFIED：全螢幕下 v2 把手隱藏無 e2e；各入口未逐一讀屏驗證。
+
+**Completed:** 2026-12-02
+
+## QC-186: v2 貼圖／視頻的平台字數膠囊點了沒反應
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：ImagePostEditor、VideoWorkEditor 的 openPreview 在 v2 改成先 askPlatform 再 setMode(adapt)（和 PublishGlance 相同），v1 不變。新增 count-chip-platform.spec，貼圖、視頻在兩種外殼各跑一次，修正前 v2 會失敗。另外修好 overlay-contrast-v2 toast 那一則的競態（第二個作品用專屬內文），連跑 20/20。gate：單元 1842/0；e2e 一般 233/0、v2 111/0、動效 234/0。
+
+**Completed:** 2026-12-02
+
+## QC-180: v2 側欄與頂列合為一體、全域搜尋、拿掉工作區標頭（使用者試用回饋）
+
+**Priority:** P0 | **Assignee:** qc-frontend | **Tags:** M3, frontend
+
+完成摘要：側欄改成從頂到底的一整欄，紅綠燈、開關、‹ › 都在側欄頂列，收成 52 的圖示列時也是一整欄。工作區標頭和選單拿掉：回收站移進「作品」組，設定改用底部按鈕和 ⌘,，外觀放在「設定 › 外觀」。⌘K 和側欄搜尋開啟全域搜尋面板（作品、項目、素材、Prompt、設定、指令），面板沒有遮罩，邊框用 overlay。搜尋框靜止時是填色底，hover 時加深，聚焦時才出現外框。模態對話框的淺色遮罩加深，對比 ≥3:1。附 Codex 對照、搜尋框三種狀態、矩陣圖。gate 全綠（負載 8.8）。
+
+**Completed:** 2026-12-02
+
+## QC-185: v2「新建作品」選單缺鍵盤功能和說明（⌘N）
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** M3, frontend
+
+完成摘要：v1 和 v2 共用 NewTypeItems，包含類型說明、數字標記、底部按鍵說明。⌘N 打開後焦點在第一項，按 1～3 直接建立。附 v1 對 v2 並排圖。
+
+**Completed:** 2026-12-02
+
+## QC-184: v2 浮動層的邊界對比不足（選取工具列 1.26:1）
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：根因是 v2 浮動層的邊框讀 --qc-line，而它被映到 --ui-border-subtle。新增 overlay-v2.css，以 --ui-border-overlay 指向 border-control，套用在選取工具列、問 AI 清單、右鍵選單、下拉選單、工作區選單。對比從修正前的 1.15–1.33 提高到淺色 3.33／3.05、深色 3.27／3.11。toast 和 tooltip 是反相實心底，不需要邊框。新增 overlay-contrast-v2.spec（12 條），selection-toolbar 加上「v2 邊框寬度 > 0」。附 6 張並排圖。known 降到 32。
+
+**Completed:** 2026-12-02
+
+## QC-183: AI 配圖插入正文後，按 ⌘Z 不能撤回
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：規則和 QC-176 相同。AI 配圖插入正文後，焦點在正文時按 ⌘Z 會整批撤回：產生 restore 版本、伺服器端也退回。插入之後如果自己打了字，先撤打的字，再按一次才撤圖。⇧⌘Z 可以放回。改寫和配圖都做過時，依共同的寫入序號從最近一次開始撤。設為封面不接 ⌘Z：封面不在正文裡，接了會在不相干的時候被拿掉；封面照舊用「復原」按鈕，有單元測試保證。v1、v2 都有 e2e。gate：單元 1842/0；e2e 一般 219/0、v2 99/0、動效 220/0。
+
+**Completed:** 2026-12-02
+
+## QC-179: v2 預覽裡的「回原稿編輯」入口沒反應
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：7 個按鈕、3 個動作（goEdit 標題／封面／標籤、editSource、markCut）。v2 的 goEdit 先切到適配；onEditSource 先切到創作，等編輯器上了畫面再設選取並聚焦。另修第二個根因：PublishData 原本聚焦第一個 textarea，結果抓到 Select 的隱藏代理，改成找 textarea.pd-input／.pd-tags__input，並逐 frame 重試直到真的聚焦。新增 preview-edit-entries.spec.ts，修正前 v2 會失敗。known 44→42。gate：單元 1841/0；e2e 一般 217/0、v2 93/0、動效 218/0；合併 main 之後 v2 lane 97/0。
+
+**Completed:** 2026-12-02
+
+## QC-176: AI 寫入正文後，按 ⌘Z 不能復原這次寫入
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
+
+完成摘要：焦點在正文時（視覺或原始碼模式），只要正文還是 AI 寫入後的樣子，⌘Z 就整批撤回這次寫入，效果和結果卡上的「復原」相同：會產生 restore 版本、伺服器端退回、先存檔、409 照舊。AI 寫入後使用者又打了字，⌘Z 先撤自己的輸入，退回到寫入後的樣子再按一次，才撤 AI 寫入。⇧⌘Z 只在剛撤回、之後沒有打字也沒有存檔時，把這次寫入放回來。InlineAi 自己的 ⌘Z 拿掉，統一走同一條路。v1、v2 都有 e2e，修正前都會失敗。gate：單元 1841/0；e2e 一般 216/0、v2 87/0、動效 217/0。NOT_VERIFIED：AI 配圖插入的復原另有流程，這次沒動。
+
+**Completed:** 2026-12-02
+
 ## QC-175: v2 作品載入中點「發布」，載入完又被還原成「創作」
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** M3, frontend

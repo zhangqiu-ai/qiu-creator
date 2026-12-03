@@ -26,6 +26,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type RefObject,
 } from 'react';
 import { codeText, t, useLocale } from './i18n.js';
 import { DocTitle } from './DocTitle.js';
@@ -232,6 +233,23 @@ export type { EditorTabHandle } from './tab-handle.js';
  * label, status and tags, Markdown images, history with restore, and the AI
  * panel (QC-024), which history replaces while open.
  */
+/** Calls `then` once `ref`'s element is on screen (not `display: none`), within about a second. */
+function whenShown(ref: RefObject<HTMLElement | null>, then: () => void, frames = 60): void {
+  const check = (left: number) => {
+    const el = ref.current;
+    if (el !== null && el.getClientRects().length > 0) {
+      then();
+    } else if (left > 0) {
+      requestAnimationFrame(() => {
+        check(left - 1);
+      });
+    }
+  };
+  requestAnimationFrame(() => {
+    check(frames);
+  });
+}
+
 export function EditorPage(props: EditorPageProps) {
   const { client, work, onHandle } = props;
   const [session, setSession] = useState<WorkSession | null>(null);
@@ -666,6 +684,52 @@ function SessionEditor({
       window.removeEventListener('keydown', onKey);
     };
   }, [session, active]);
+
+  // ⌘Z in the text takes the last AI write back, ⇧⌘Z puts it back (QC-176, QC-183). Before the
+  // editor sees the key: its own undo knows nothing of the write, which the service made. The
+  // latest of the writes that can be taken back goes first: a rewrite, or an image put in the text.
+  useEffect(() => {
+    if (!active || ai === null) return;
+    const { rewrite, images } = ai;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || session.isComposing()) return;
+      if (!e.metaKey || e.altKey || e.ctrlKey || e.key.toLowerCase() !== 'z') return;
+      const target = e.target;
+      if (!(target instanceof HTMLElement) || target.closest('input') !== null) return;
+      if (docRef.current?.contains(target) !== true) return;
+      const writes: { seq: number; run: () => Promise<'restored' | 'conflict' | 'blocked'> }[] = [];
+      if (e.shiftKey) {
+        const rewriteRedo = rewrite.snapshot.redo;
+        if (rewriteRedo !== null && rewrite.canRedo())
+          writes.push({ seq: rewriteRedo.done.seq, run: () => rewrite.redo() });
+        const imageRedo = images.snapshot.redo;
+        if (imageRedo !== null && images.canRedo())
+          writes.push({ seq: imageRedo.undo.seq, run: () => images.redo() });
+      } else {
+        const rewriteDone = rewrite.snapshot.done;
+        if (rewriteDone !== null && rewrite.canUndoByKey())
+          writes.push({ seq: rewriteDone.seq, run: () => rewrite.undo() });
+        const imageUndo = images.snapshot.undo;
+        if (imageUndo !== null && images.canUndoByKey())
+          writes.push({ seq: imageUndo.seq, run: () => images.undo() });
+      }
+      const latest = writes.reduce<(typeof writes)[number] | null>(
+        (best, w) => (best === null || w.seq > best.seq ? w : best),
+        null,
+      );
+      if (latest === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      // The text is read in again: the caret goes back into it for the next key.
+      void latest.run().then((result) => {
+        if (result === 'restored') editor.current?.focus();
+      });
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [ai, session, active]);
 
   // ---- QC-047: tab badges and where the user was ----------------------------------------------
   useEffect(() => {
@@ -1658,7 +1722,18 @@ function SessionEditor({
                 side.show('history');
               }}
               onEditSource={(start, end) => {
-                editor.current?.restoreSelection({ start, end });
+                const place = () => {
+                  editor.current?.restoreSelection({ start, end });
+                };
+                const frame = workFrame();
+                if (!v2 || frame.mode(work.id) === 'create') {
+                  place();
+                  return;
+                }
+                // v2: the text is 創作's, hidden in 適配 and 發布: show it, then set the selection
+                // and focus once it is on screen (QC-179).
+                frame.setMode(work.id, 'create');
+                whenShown(docRef, place);
               }}
               onShorten={ai === null || readOnly ? undefined : shortenAll}
               onOverLimit={onOverLimit}

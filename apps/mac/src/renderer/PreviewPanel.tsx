@@ -27,7 +27,7 @@ import { AiProviders } from './ai-session.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
 import { useChangeEvents, useEventStatus } from './events.js';
 import { t, useLocale } from './i18n.js';
-import { Tabs, TabsList, TabsTab } from '@ui-sdk/react/tabs';
+import { Tabs, TabsIndicator, TabsList, TabsTab } from '@ui-sdk/react/tabs';
 import { Icon } from './Icon.js';
 import { CoverGenSession } from './preview-cover.js';
 import { ExtractSession } from './publish/extract-session.js';
@@ -595,6 +595,8 @@ export function PreviewPanel({
     };
     return {
       goEdit: (field) => {
+        // v2: the fields are 適配's, and 發布 does not show them (QC-179).
+        if (v2) frame.setMode(work.id, 'adapt');
         setPrefs({ screen: 'publish' });
         setFocus((f) => ({ field, n: (f?.n ?? 0) + 1 }));
       },
@@ -610,7 +612,7 @@ export function PreviewPanel({
         if (model.body.limit !== null) onShorten?.(model.body.limit);
       },
     };
-  }, [session, model, body, onEditSource, onShorten, setPrefs]);
+  }, [session, model, body, onEditSource, onShorten, setPrefs, v2, frame, work.id]);
 
   // v2 (M0 finding): the image limit the editor uses for this kind of work (imagesLimit).
   const overFor = useCallback(
@@ -730,6 +732,8 @@ export function PreviewPanel({
       }}
     >
       <TabsList className="pv-tabs" aria-label={t('library.platform')}>
+        {/* v2 (QC-182 G1): the chosen platform's background slides to the next one. */}
+        {v2 && <TabsIndicator className="pv-ind" />}
         {list.map((p) => {
           const m = models.get(p);
           const warn = m !== undefined && overFor(p, m);
@@ -759,12 +763,16 @@ export function PreviewPanel({
                 className="pv-tab pv-tab2"
                 data-state={full ? 'full' : empty ? 'empty' : 'todo'}
               >
+                {/* QC-182 G9: a new state is a new element and comes in where it was. */}
                 <Icon
+                  key={full ? 'full' : empty ? 'empty' : 'part'}
                   name={full ? 'checkCircle' : empty ? 'circleDashed' : 'alertCircle'}
                   size={14}
                 />
                 <span className="pv-tab2__name">{shortName(p)}</span>
-                <span className="pv-tab2__state num">{state}</span>
+                <span key={state} className="pv-tab2__state num">
+                  {state}
+                </span>
                 {warn && (
                   <span
                     className="pv-tab__mark pv-tab__mark--over"

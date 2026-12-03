@@ -95,7 +95,8 @@ type Chip =
   | { kind: 'queued' }
   | { kind: 'writing' }
   | { kind: 'failed' }
-  | { kind: 'ai' }
+  /** `fresh`: written by this platform's last run, so it is shown with a short tint (QC-182 G3). */
+  | { kind: 'ai'; fresh?: boolean }
   | { kind: 'undone' }
   | { kind: 'kept' }
   /** v2 (QC-161 M4): set by the person or an agent; batch AI and 只填空白 leave it alone. */
@@ -116,7 +117,7 @@ function chipOf(
   }
   if (mine?.status === 'failed') return { kind: 'failed' };
   if (run.undone[platform]?.[field] !== undefined) return { kind: 'undone' };
-  if (markOf(marks, field) === 'ai') return { kind: 'ai' };
+  if (markOf(marks, field) === 'ai') return { kind: 'ai', fresh: mine?.status === 'written' };
   if (mine?.status === 'skipped') return { kind: 'kept' };
   if (isV2()) {
     const mark = markOf(marks, field);
@@ -173,7 +174,7 @@ function FieldChip({
       );
     case 'ai':
       return (
-        <span className="pd-chip pd-chip--ai">
+        <span className="pd-chip pd-chip--ai" data-fresh={chip.fresh === true ? '' : undefined}>
           <Icon name="spark" size={11} />
           {field === 'cover' ? t('publish.aiPicked') : t('publish.aiFilled')}
           <button type="button" className="pd-chip__act" disabled={busy} onClick={onUndo}>
@@ -398,15 +399,32 @@ export function PublishData(props: PublishDataProps) {
   const focusAsk = props.focus ?? null;
   useEffect(() => {
     if (focusAsk === null) return;
-    // After the screen switch has settled (the tabs keep focus while they change).
-    const id = requestAnimationFrame(() => {
+    // After the screen switch has settled (the tabs keep focus while they change). From another
+    // v2 mode the fields are not on screen yet: try again on the next frames until they are
+    // (QC-179).
+    let id = 0;
+    const tryFocus = (left: number) => {
       const card = root.current?.querySelector(`[data-field="${focusAsk.field}"]`);
       // The field itself: the title, the tag input, or the cover's source tab.
       const el =
-        card?.querySelector<HTMLElement>('textarea, .pd-tags__input') ??
+        // Not the first textarea: v2's 標題來源 Select has a hidden one that hands the focus
+        // back to its button.
+        card?.querySelector<HTMLElement>('textarea.pd-input, .pd-tags__input') ??
         card?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-      el?.focus({ preventScroll: true });
-      el?.scrollIntoView({ block: 'nearest' });
+      if (el !== undefined && el !== null && el.getClientRects().length > 0) {
+        el.focus({ preventScroll: true });
+        el.scrollIntoView({ block: 'nearest' });
+      }
+      // Done once it took the focus; a stage still coming in (inert, not on screen) does not.
+      if (el !== undefined && el !== null && document.activeElement === el) return;
+      if (left > 0) {
+        id = requestAnimationFrame(() => {
+          tryFocus(left - 1);
+        });
+      }
+    };
+    id = requestAnimationFrame(() => {
+      tryFocus(60);
     });
     return () => {
       cancelAnimationFrame(id);
@@ -456,19 +474,24 @@ export function PublishData(props: PublishDataProps) {
         setBusy(false);
       });
   };
-  const chip = (field: PublishField) => (
-    <FieldChip
-      chip={chipOf(field, platform, run, marks)}
-      field={field}
-      busy={busy || offline}
-      onUndo={() => {
-        undo(field);
-      }}
-      onRedo={() => {
-        redo(field);
-      }}
-    />
-  );
+  const chip = (field: PublishField) => {
+    const c = chipOf(field, platform, run, marks);
+    // QC-182 G3, G5, G6: a new kind of mark is a new element, so it comes in (motion-v2.css).
+    return (
+      <FieldChip
+        key={c?.kind ?? 'none'}
+        chip={c}
+        field={field}
+        busy={busy || offline}
+        onUndo={() => {
+          undo(field);
+        }}
+        onRedo={() => {
+          redo(field);
+        }}
+      />
+    );
+  };
   const retryField = (field: PublishField) =>
     run.platform === platform && run.fields.some((f) => f.field === field && f.status === 'failed');
   const aiOff = offline || run.block !== null || run.phase === 'running';
