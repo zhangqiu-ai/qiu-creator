@@ -52,8 +52,8 @@ if (!['all', 'both', 'normal', 'motion', 'v2'].includes(mode))
   fail('--mode must be all, both, normal, motion or v2');
 
 // --app <qiu-creator.app or its executable>: run the specs on a packaged build
-// (CREATORHUB_E2E_APP, the release gate). It is always shell v1: the v2 checks
-// skip themselves (e2e/fixtures/shell.ts).
+// (CREATORHUB_E2E_APP, the release gate). The packaged app starts in the shell
+// QC_SHELL names like a development run (QC-161 M7), so it gets all three lanes.
 const appOption = option('--app');
 if (appOption !== undefined) {
   const abs = path.resolve(appOption);
@@ -64,14 +64,8 @@ if (appOption !== undefined) {
   process.env['CREATORHUB_E2E_APP'] = exe;
 }
 
-const packagedApp = (process.env['CREATORHUB_E2E_APP'] ?? '') !== '';
-if (packagedApp && mode === 'v2') fail('--mode v2: a packaged app is always shell v1');
 const modes =
-  mode === 'all'
-    ? ['normal', 'motion', ...(packagedApp ? [] : ['v2'])]
-    : mode === 'both'
-      ? ['normal', 'motion']
-      : [mode];
+  mode === 'all' ? ['normal', 'motion', 'v2'] : mode === 'both' ? ['normal', 'motion'] : [mode];
 
 /*
  * Each worker runs a hidden Electron (main, renderer, GPU) plus a service and
@@ -329,10 +323,14 @@ async function lane(m) {
   const env = { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: json, FORCE_COLOR: '0' };
   if (m === 'motion') env['QC_E2E_MOTION'] = 'on';
   else delete env['QC_E2E_MOTION'];
+  // Each lane says its shell: v2 is the app's default since QC-161 M7.
   if (m === 'v2') {
     env['QC_SHELL'] = 'v2';
     env['QC_E2E_V2_LANE'] = 'on';
-  } else delete env['QC_E2E_V2_LANE'];
+  } else {
+    env['QC_SHELL'] = 'v1';
+    delete env['QC_E2E_V2_LANE'];
+  }
   const code = await run(
     process.execPath,
     [

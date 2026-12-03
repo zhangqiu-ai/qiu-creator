@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161: the v2 sidebar keeps its width when the window passes through the
@@ -9,8 +9,6 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  * leave it at 180 (the drag minimum) instead of the width it had. Fixed in
  * QC-161 M2-4: only a drag or a step key writes the width.
  */
-
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const toggle = (page: Page): Locator =>

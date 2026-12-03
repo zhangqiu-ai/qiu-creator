@@ -5,7 +5,7 @@ import { expect, type Page } from '@playwright/test';
 import type { Platform } from '../../packages/contracts/src/index.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M5: screenshots of v2 發布 (V-06) and the M4 follow-ups (V-03), for
@@ -13,8 +13,6 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  * the suite: run with e2e/baseline/playwright.config.ts. The App runs in the
  * background with a temporary CREATORHUB_HOME. QC161_M5_SHOTS picks the folder.
  */
-
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT =

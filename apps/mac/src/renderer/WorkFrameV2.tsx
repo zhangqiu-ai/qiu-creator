@@ -33,6 +33,8 @@ import { fieldName } from './publish/PublishData.js';
 import {
   summary,
   useWorkFrame,
+  useWorkFrameOf,
+  workFrame,
   type EditorReport,
   type PlatformReport,
   type WorkMode,
@@ -169,7 +171,8 @@ export function ModeBar({
   title: string;
   projectIds: readonly string[] | undefined;
 }) {
-  const frame = useWorkFrame();
+  // Not the word count or save state, which change as one types (QC-177).
+  const frame = useWorkFrameOf((f) => [f.mode(workId), f.report(workId)?.status ?? null]);
   const side = useSideStore();
   const sideState = useSyncExternalStore(side.subscribe, side.getSnapshot);
   const mode = frame.mode(workId);
@@ -307,7 +310,7 @@ function saveKind(report: EditorReport): SaveStateKind {
 
 /** 視覺／源碼 and full screen, at the status bar's right (V-01): the article editor only. */
 function ViewControls({ workId, view }: { workId: string; view: 'visual' | 'source' }) {
-  const frame = useWorkFrame();
+  const frame = workFrame();
   return (
     <>
       <SegmentedControl

@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M2-4: the v2 work frame (PT-20261130-003 boards 06, V-01–V-09). Each
@@ -15,8 +15,6 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  * the M0 findings fixed in v2 (跟隨 governs the highlight, over a limit has its
  * own icon). QC161_SHOTS=<dir> saves shots for the side-by-side.
  */
-
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env['QC161_SHOTS'];

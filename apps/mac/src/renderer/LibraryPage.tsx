@@ -20,9 +20,11 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { Chip } from './Chip.js';
 import { isV2 } from './shell.js';
+import { useLate } from './late.js';
 import { useOpening } from './work-v2.js';
 import { cutTipIf, FullTextTip } from './ui/Truncate.js';
 import { anchorOf, ContextMenu, type MenuAnchor, type MenuEntry } from './ContextMenu.js';
@@ -276,7 +278,8 @@ export function LibraryPage({
   const [facets, setFacets] = useState<ByTypeStatus>({});
   const [createFailed, setFailed] = useState(false);
   const failed = createFailed || (feedState.failed && works === null);
-  const [query, setQuery] = useState('');
+  /** Bumped to empty the search field (it keeps what is typed itself, QC-177). */
+  const [searchEpoch, setSearchEpoch] = useState(0);
   const [appliedQuery, setAppliedQuery] = useState('');
   /** What the loaded works mark as hits: every keystroke, never mid-composition (QC-068). */
   const [highlight, setHighlight] = useState('');
@@ -335,18 +338,25 @@ export function LibraryPage({
         .catch(() => undefined);
   }, [client, appliedQuery, projectId, unassigned]);
 
-  /** A new filter: start again from its first page. */
+  /**
+   * A new filter: start again from its first page. Only the search changed (QC-181): the
+   * works on screen stay until the new results are in, so typing never blanks the grid.
+   */
+  const lastScope = useRef<string | null>(null);
   const load = useCallback(() => {
     ++request.current;
     setFailed(false);
     setAllRefs(null);
-    void feed.reset((cursor, limit) =>
+    const scopeKey = JSON.stringify([projectId, unassigned, type, status]);
+    const sameScope = lastScope.current === scopeKey;
+    lastScope.current = scopeKey;
+    const fetchPage = (cursor: string | null, limit: number) =>
       client.works
         .list({ ...listQuery, limit, ...(cursor === null ? {} : { cursor }) })
-        .then((res) => ({ items: res.items, next_cursor: res.next_cursor, total: res.total })),
-    );
+        .then((res) => ({ items: res.items, next_cursor: res.next_cursor, total: res.total }));
+    void (sameScope ? feed.replace(fetchPage) : feed.reset(fetchPage));
     loadCounts();
-  }, [client, feed, listQuery, loadCounts]);
+  }, [client, feed, listQuery, loadCounts, projectId, unassigned, type, status]);
 
   /** Something changed (here, elsewhere, on another device): read again as far as loaded. */
   const refresh = useCallback(() => {
@@ -409,17 +419,11 @@ export function LibraryPage({
   );
   const mounts = useMounts(client);
 
-  // Search is debounced and never runs while the IME is still composing.
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const onQuery = (value: string, composing: boolean) => {
-    setQuery(value);
-    if (timer.current !== null) clearTimeout(timer.current);
-    if (composing) return;
+  // QC-181: the highlight follows the search it belongs to.
+  const onSearch = useCallback((value: string) => {
+    setAppliedQuery(value);
     setHighlight(value);
-    timer.current = setTimeout(() => {
-      setAppliedQuery(value);
-    }, 250);
-  };
+  }, []);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const create = useCallback(
@@ -1205,7 +1209,7 @@ export function LibraryPage({
     selection.ids.has(w.id) ? selectedInOrder : [w];
 
   const clearFilters = () => {
-    setQuery('');
+    setSearchEpoch((n) => n + 1);
     setAppliedQuery('');
     setType('all');
     setStatus('all');
@@ -1439,7 +1443,9 @@ export function LibraryPage({
   // turning Reduce Motion on or off never redraws it.
   const fewCards = shown.length <= LAYOUT_LIMIT;
   const animateCards = moves(motionMode) && fewCards;
-  const gridKey = `${type}|${status}|${appliedQuery}|${libraryScope.kind}|${projectId ?? ''}`;
+  // Not the search (QC-181): cards that stay in the results keep their place and never remount.
+  const gridKey = `${type}|${status}|${libraryScope.kind}|${projectId ?? ''}`;
+  const searching = useLate(feedState.loading && works !== null && appliedQuery.trim() !== '', 300);
   const loadView = useSkeletonGate(works === null && !failed);
 
   return (
@@ -1543,24 +1549,12 @@ export function LibraryPage({
             {inTrash && <div className="page__tools" ref={setTrashTools} />}
             {!inTrash && (
               <div className="page__tools">
-                <label className="search">
-                  <Icon name="search" />
-                  <span className="visually-hidden">{t('library.searchWorks')}</span>
-                  <input
-                    ref={searchRef}
-                    type="search"
-                    placeholder={t('common.search')}
-                    value={query}
-                    aria-keyshortcuts="Meta+F"
-                    onChange={(e) => {
-                      onQuery(e.target.value, (e.nativeEvent as InputEvent).isComposing);
-                    }}
-                    onCompositionEnd={(e) => {
-                      onQuery(e.currentTarget.value, false);
-                    }}
-                  />
-                  <kbd>⌘F</kbd>
-                </label>
+                <WorksSearch
+                  key={searchEpoch}
+                  inputRef={searchRef}
+                  busy={searching}
+                  onSearch={onSearch}
+                />
                 <FilterMenu
                   type={type}
                   status={status}
@@ -2543,6 +2537,59 @@ export function NewTypeItems({ onPick }: { onPick?: (type: WorkType) => void }) 
         <span>{t('library.newKeysPick')}</span>
       </div>
     </>
+  );
+}
+
+/**
+ * 作品庫's search field. What is typed stays here, so a key re-renders the field
+ * alone, not every card (QC-177); the page searches once typing pauses (180 ms,
+ * QC-181) and never while an input method is composing.
+ */
+function WorksSearch({
+  inputRef,
+  busy,
+  onSearch,
+}: {
+  inputRef: RefObject<HTMLInputElement | null>;
+  /** A slow search: a spinner in place of ⌘F after 300 ms; the results stay meanwhile. */
+  busy: boolean;
+  onSearch: (value: string) => void;
+}) {
+  const [value, setValue] = useState('');
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+    },
+    [],
+  );
+  const change = (next: string, composing: boolean) => {
+    setValue(next);
+    if (timer.current !== null) clearTimeout(timer.current);
+    if (composing) return;
+    timer.current = setTimeout(() => {
+      onSearch(next);
+    }, 180);
+  };
+  return (
+    <label className="search">
+      <Icon name="search" />
+      <span className="visually-hidden">{t('library.searchWorks')}</span>
+      <input
+        ref={inputRef}
+        type="search"
+        placeholder={t('common.search')}
+        value={value}
+        aria-keyshortcuts="Meta+F"
+        onChange={(e) => {
+          change(e.target.value, (e.nativeEvent as InputEvent).isComposing);
+        }}
+        onCompositionEnd={(e) => {
+          change(e.currentTarget.value, false);
+        }}
+      />
+      {busy ? <span className="spin search__busy" aria-hidden="true" /> : <kbd>⌘F</kbd>}
+    </label>
   );
 }
 

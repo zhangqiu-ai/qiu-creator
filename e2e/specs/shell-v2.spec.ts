@@ -4,7 +4,7 @@ import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
 import { goTo } from '../fixtures/nav.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M2-3, QC-180: the v2 frame (PT-20261130-003 boards 03, 04 ①, V-01).
@@ -17,8 +17,6 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  * switching back to v1 brings the old keys back. The width is dragged or keyed and kept under v2's own
  * key. QC161_SHOTS=<dir> saves shots for the side-by-side with the prototype.
  */
-
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env['QC161_SHOTS'];

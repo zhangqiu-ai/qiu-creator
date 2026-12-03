@@ -91,14 +91,22 @@ test('搜尋：卡片標題、列表列、摘要、素材名稱即時標出關�
 
   await test.step('大小寫一致：輸入 markdown，標出 Markdown', async () => {
     await search(page).fill('markdown');
-    await expect(grid(page).locator('.wcard')).toHaveCount(1);
+    await expect(
+      grid(page).locator('.wcard:not([data-leaving])').filter({ hasText: '常用 Markdown 模板' }),
+    ).toHaveCount(1);
+    await expect(grid(page).locator('.wcard:not([data-leaving])')).toHaveCount(1);
     await expect(grid(page).locator('.wcard__title mark.hit')).toHaveText('Markdown');
   });
 
   await test.step('簡體搜尋找得到繁體內文：卡片顯示命中的那段', async () => {
     await search(page).fill('郁金香');
-    await expect(grid(page).locator('.wcard')).toHaveCount(1);
-    const passage = grid(page).locator('.wcard__text-body');
+    // The last results stay until these arrive (QC-181), and with motion on a card that
+    // goes leaves a fading copy: wait for this search's card, and only that one, on screen.
+    const live = grid(page).locator('.wcard:not([data-leaving])');
+    const card = live.filter({ hasText: '春季選題筆記' });
+    await expect(card).toHaveCount(1);
+    await expect(live).toHaveCount(1);
+    const passage = card.locator('.wcard__text-body');
     await expect(passage).toContainText('鬱金香花田');
     await expect(passage.locator('mark.hit')).toHaveText('鬱金香');
     // The hit is inside the clamped cover, not cut off below it.

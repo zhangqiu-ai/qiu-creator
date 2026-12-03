@@ -394,12 +394,12 @@ function registerIpc(): void {
     return reveal(target);
   });
   handle(IPC.getTheme, () => readPreferences(preferencesFile()).theme);
-  // QC-161 M2: the packaged app is always v1 and refuses to save another shell.
+  // QC-161 M7: v2 by default; 「使用舊版介面」 saves v1 for this release.
   handle(IPC.getShell, () =>
     resolveShell(app.isPackaged, process.env, readPreferences(preferencesFile()).shell ?? null),
   );
   handle(IPC.setShell, (shell) => {
-    if (!canSaveShell(app.isPackaged, shell)) throw new Error('shell cannot be changed');
+    if (!canSaveShell(shell)) throw new Error('invalid shell');
     writePreferences(preferencesFile(), { ...readPreferences(preferencesFile()), shell });
     for (const win of BrowserWindow.getAllWindows()) win.webContents.reload();
   });

@@ -6,7 +6,7 @@ import type { Platform } from '../../packages/contracts/src/index.js';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M4: screenshots of v2 適配 with the content of PT-20261130-003
@@ -14,8 +14,6 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  * the suite: run with e2e/baseline/playwright.config.ts. The App runs in the
  * background with a temporary CREATORHUB_HOME. QC161_M4_SHOTS picks the folder.
  */
-
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT =

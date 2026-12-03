@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { videoResult } from '../../services/mac-server/test/fake-gemini-video.js';
 import { test } from '../fixtures/desktop.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M5: Gemini's suggestions for a 視頻 work in v2 (decision 2026-12-01:
@@ -13,8 +13,6 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  * QC-161 G8); the toast's 復原 takes either back. v1's
  * video-work.spec adopts the description the same way. Gemini is a local fake.
  */
-
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 const CLIP = fileURLToPath(new URL('../fixtures/media/portrait-8s.webm', import.meta.url));
 const GEMINI_KEY = 'AIzaFakeQc161M5E2eKey0123456789';

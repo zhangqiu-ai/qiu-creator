@@ -508,3 +508,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* QC-180: the sidebar slides to the rail and back (moderate, inOut); a drag or a window
+   resize does not (data-sliding is on only just after the rail changes). */
+:root[data-shell='v2'] .v2-frame[data-sliding] .v2-frame__side,
+:root[data-shell='v2'] .v2-frame[data-sliding] .v2-frame__main {
+  transition: flex-basis var(--qc-dur-moderate) var(--qc-ease-in-out);
+}

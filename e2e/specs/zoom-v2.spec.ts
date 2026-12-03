@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
 import { checkLayout, settle } from '../fixtures/layout.js';
 import { seedStress } from '../fixtures/layout-stress.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M6 batch 3: the window's zoom in shell v2, reached with the 顯示方式
@@ -14,8 +14,6 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  * preview stage is the stage's own zoom (editor-preview's); this is the
  * window's.
  */
-
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 const LEVELS = [-0.5, 1, 2] as const;
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });

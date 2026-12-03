@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M6 batch 3: the v2 shortcuts in DESIGN.md's table that no other spec
@@ -10,8 +10,6 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  * in 適配) and ⇧⌘U (貼圖's 加入圖片); ⇧⌘D is publish-v2's. Each is pressed with the keyboard and its effect
  * checked; nothing is clicked for it.
  */
-
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');

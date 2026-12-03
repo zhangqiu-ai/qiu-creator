@@ -3,7 +3,7 @@ import { createClient } from '../../packages/api-client/src/index.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
 import { goTo } from '../fixtures/nav.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M6 batch 2: the pages outside the editor in shell v2. A title or name
@@ -11,8 +11,6 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  * keyboard focus (UiCard's rule, DESIGN.md 「自適應收合」); nothing cut off,
  * no tip; v1 keeps its own `title` tips.
  */
-
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 const LONG =
   '阳台种番茄的第一个夏天：从一粒种子到二十斤果实，选种、育苗、搭架、授粉与病虫害防治的完整记录';

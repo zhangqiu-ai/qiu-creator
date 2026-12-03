@@ -242,7 +242,10 @@ export function AssetDrawer({
   const insertable = listKind === kind;
   const blocked = disabledReason ?? (insertable ? null : t('workV2.assetsOtherKind'));
 
+  // QC-181: an older search answering late never replaces a newer one.
+  const request = useRef(0);
   const load = useCallback(() => {
+    const id = ++request.current;
     setFailed(false);
     const q = applied.trim();
     const ai = v2 && aiOnly;
@@ -270,12 +273,26 @@ export function AssetDrawer({
             .then((r) => r.items);
     req
       .then((list) => {
-        setItems(list);
+        if (id === request.current) setItems(list);
       })
       .catch(() => {
-        setFailed(true);
+        if (id === request.current) setFailed(true);
       });
   }, [client, workId, scope, applied, listKind, aiOnly, v2]);
+  // Sent once typing pauses (180 ms), never in the middle of a composition (QC-181).
+  const applyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const applySoon = (value: string) => {
+    if (applyTimer.current !== null) clearTimeout(applyTimer.current);
+    applyTimer.current = setTimeout(() => {
+      setApplied(value);
+    }, 180);
+  };
+  useEffect(
+    () => () => {
+      if (applyTimer.current !== null) clearTimeout(applyTimer.current);
+    },
+    [],
+  );
   useEffect(load, [load]);
 
   return (
@@ -300,10 +317,10 @@ export function AssetDrawer({
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              if (!(e.nativeEvent as InputEvent).isComposing) setApplied(e.target.value);
+              if (!(e.nativeEvent as InputEvent).isComposing) applySoon(e.target.value);
             }}
             onCompositionEnd={(e) => {
-              setApplied(e.currentTarget.value);
+              applySoon(e.currentTarget.value);
             }}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
@@ -316,6 +333,8 @@ export function AssetDrawer({
                 e.preventDefault();
                 tile.focus();
               } else if (e.key === 'Enter') {
+                // Typed faster than the search: the first tile is an older search's; not that one.
+                if (query !== applied) return;
                 const first = items?.[0];
                 if (first === undefined || blocked !== null) return;
                 e.preventDefault();

@@ -4,7 +4,7 @@ import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
 import { toLineEnd } from '../fixtures/editor.js';
-import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
+import { switchToV2 } from '../fixtures/shell.js';
 
 /*
  * QC-161 M3: the rest of the M0 feature map's 編輯器 (C) and 右側邊欄 (D)
@@ -15,8 +15,6 @@ import { PACKAGED, V2_NOT_PACKAGED, switchToV2 } from '../fixtures/shell.js';
  * (C11), 歷史's comparison (D5), 提案 (D4), a 全文 prompt (D3), and the image
  * post and video editors (C14, C15).
  */
-
-test.skip(PACKAGED, V2_NOT_PACKAGED);
 
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');

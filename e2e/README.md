@@ -33,11 +33,9 @@ node e2e/run.mjs --app <路徑>/qiu-creator.app   # 只跑 e2e
 ```
 
 - `--app` 接受 `.app` 或它裡面的執行檔，等同設 `CREATORHUB_E2E_APP`；不會 build。
-- 打包版固定是 v1、不能切換。檢查 v2 的測試用明確條件略過（`e2e/fixtures/shell.ts` 的 `PACKAGED`），不會失敗：
-  - 整支都是 v2 的檔案（`shell-v2`、`shell-v2-sidebar-width`、`work-v2`、`layout-matrix-v2`）在檔案開頭略過；
-  - 中途切到 v2 的測試用 `switchToV2()`，打包版就在那裡略過；
-  - `shell-switch`、`shell-v2-from-v1` 照跑 v1 的步驟，再斷言打包版沒有切換開關，而且要求切到 v2 會被拒絕。
-- 新的 v2 spec 一律用 `switchToV2()`，或在檔案開頭 `test.skip(PACKAGED, V2_NOT_PACKAGED)`。
+- 打包版和開發版一樣（QC-161 M7）：預設 v2，「設定 › 關於 › 使用舊版介面」可以切回 v1；沒存過選擇時照 `QC_SHELL` 開始。`run.mjs` 讓一般、動效兩條 lane 用 `QC_SHELL=v1`、v2 lane 用 `QC_SHELL=v2`，打包版也跑這三條。
+- 所以打包版也會讀 `QC_SHELL`：沒存過選擇時，設了這個環境變數就從指定的外殼開始。使用者不會設它，但這是另一個切換外殼的方法，排查時要記得。
+- 直接跑 Playwright 沒有設 `QC_SHELL` 時，fixture 讓 App 從 v1 開始（`e2e/fixtures/desktop.ts`）；v1 spec 要切到 v2 用 `switchToV2()`。
 
 ## e2e：三條 lane 同時跑
 
@@ -68,7 +66,7 @@ node e2e/run.mjs --rebuild                           # 強制重新 build
 
 ## v2 lane（QC-161）
 
-- 第三條 lane：一般模式加 `QC_SHELL=v2`，把每支 spec 在 v2 外殼再跑一次。打包版不跑這條（打包版固定 v1）。
+- 第三條 lane：一般模式加 `QC_SHELL=v2`，把每支 spec 在 v2 外殼再跑一次。打包版也跑這條（QC-161 M7 起）。
 - `e2e/v2-lane.json` 列出這條 lane 不跑的測試，每項寫明原因（`e2e/v2-lane.ts`）：
   - `known`：還沒改寫成 v2 的 v1 測試（見 [docs/qc161/v2-spec-parity.md](../docs/qc161/v2-spec-parity.md)）。只准變短：改寫一支，就在同一次改動把它的項目刪掉。M7 把預設切到 v2 之前必須清空。
   - `v1Only`：驗 v1 本身或切換的測試。

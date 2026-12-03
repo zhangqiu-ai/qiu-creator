@@ -23,7 +23,7 @@ import { createPortal } from 'react-dom';
 import { useSlot } from './slots.js';
 import { PublishGlance } from './PublishGlance.js';
 import { isV2 } from './shell.js';
-import { useWorkFrame } from './work-v2.js';
+import { useWorkFrameOf } from './work-v2.js';
 import { t } from './i18n.js';
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
 import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
@@ -96,7 +96,7 @@ export function EditorSide({
   // v2 (QC-161 M2-4): the inspector. 預覽 moved to the 適配 and 發布 modes' stage;
   // 發布快覽 is built in; 屬性 comes from the editor.
   const v2 = isV2();
-  const frame = useWorkFrame();
+  const frame = useWorkFrameOf((f) => f.mode(workId));
   const mode = frame.mode(workId);
   const all: Partial<Record<SideTab, ReactNode>> = v2
     ? { ...panels, glance: <PublishGlance workId={workId} /> }

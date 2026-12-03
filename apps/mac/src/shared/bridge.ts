@@ -79,8 +79,8 @@ export type ShellVersion = 'v1' | 'v2';
 
 export interface ShellChoice {
   shell: ShellVersion;
-  /** False in the packaged app: there is no way to switch there. */
-  switchable: boolean;
+  /** A development run (not the packaged app): 關於 also shows v2's design sample. */
+  development: boolean;
 }
 
 export interface CreatorHubBridge {
@@ -156,9 +156,9 @@ export interface CreatorHubBridge {
   assetText: (assetId: string) => Promise<AssetText | null>;
   /** The saved theme choice (applied by the main process before the window paints). */
   getTheme: () => Promise<ThemeSource>;
-  /** Which app shell this window uses (QC-161 M2); the packaged app is always v1. */
+  /** Which app shell this window uses: v2 unless 「使用舊版介面」 saved v1 (QC-161 M7). */
   getShell: () => Promise<ShellChoice>;
-  /** Development runs only: save the shell and reload every window (refused when packaged). */
+  /** Save the shell (設定 › 關於 「使用舊版介面」) and reload every window. */
   setShell: (shell: ShellVersion) => Promise<void>;
   /** Save and apply a theme choice to every window. */
   setTheme: (theme: ThemeSource) => Promise<void>;

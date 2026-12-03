@@ -130,6 +130,45 @@ describe('作品庫分頁 (QC-067)', () => {
   });
 });
 
+describe('搜尋不閃 (QC-181)', () => {
+  it('replace keeps the works on screen until the new first page is in', async () => {
+    const feed = new LibraryFeed(service(works(10)), 60);
+    await feed.reset(service(works(10)));
+    let release = () => {};
+    const slow: FetchPage<W> = (cursor, limit) =>
+      new Promise((resolve) => {
+        release = () => {
+          void service(works(3, 5))(cursor, limit).then(resolve);
+        };
+      });
+    const replacing = feed.replace(slow);
+    // Meanwhile: the old works stay, marked as loading; nothing blank.
+    expect(feed.getSnapshot()).toMatchObject({ loading: true, total: 10 });
+    expect(feed.getSnapshot().items).toHaveLength(10);
+    release();
+    await replacing;
+    expect(feed.getSnapshot().items?.map((w) => w.id)).toEqual(['w5', 'w6', 'w7']);
+    expect(feed.getSnapshot()).toMatchObject({ loading: false, total: 3, hasMore: false });
+  });
+
+  it('an older search answering late never replaces a newer one', async () => {
+    const feed = new LibraryFeed(service(works(10)), 60);
+    await feed.reset(service(works(10)));
+    let releaseOld = () => {};
+    const old: FetchPage<W> = (cursor, limit) =>
+      new Promise((resolve) => {
+        releaseOld = () => {
+          void service(works(2, 100))(cursor, limit).then(resolve);
+        };
+      });
+    const first = feed.replace(old);
+    await feed.replace(service(works(1, 7)));
+    releaseOld();
+    await first;
+    expect(feed.getSnapshot().items?.map((w) => w.id)).toEqual(['w7']);
+  });
+});
+
 describe('篩選數量來自服務的總數 (QC-067)', () => {
   it('sums the (type, status) counts; missing pairs are zero', () => {
     const by = {

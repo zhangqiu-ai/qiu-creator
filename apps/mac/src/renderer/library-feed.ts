@@ -69,6 +69,33 @@ export class LibraryFeed<T extends { id: string }> {
     return this.loadMore();
   }
 
+  /**
+   * A new search over the same scope (QC-181): fetch its first page while the
+   * works on screen stay, and swap them in when it arrives; a newer call or a
+   * reset drops an older answer. Nothing goes blank in between.
+   */
+  async replace(fetchPage: FetchPage<T>): Promise<void> {
+    this.fetchPage = fetchPage;
+    this.cursor = null;
+    const gen = ++this.generation;
+    this.set({ loading: true, failed: false });
+    try {
+      const page = await fetchPage(null, this.pageSize);
+      if (gen !== this.generation) return;
+      this.cursor = page.next_cursor;
+      const seen = new Set<string>();
+      const items: T[] = [];
+      for (const w of page.items) {
+        if (seen.has(w.id)) continue;
+        seen.add(w.id);
+        items.push(w);
+      }
+      this.set({ items, total: page.total, hasMore: page.next_cursor !== null, loading: false });
+    } catch {
+      if (gen === this.generation) this.set({ loading: false, failed: true });
+    }
+  }
+
   /** The next page, when there is one and none is on its way. */
   async loadMore(): Promise<void> {
     const { items, hasMore, loading } = this.state;

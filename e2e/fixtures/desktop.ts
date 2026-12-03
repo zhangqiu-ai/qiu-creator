@@ -253,8 +253,9 @@ export const test = base.extend<{ desktop: Desktop }>({
             // QC-065: e2e runs with motion off; QC_E2E_MOTION=on keeps it, to record it
             // (see fixtures/screencast.ts; Playwright's recordVideo hangs the hidden window).
             ...(motionOn ? { CREATORHUB_MOTION: 'on' } : {}),
-            // QC-161 M2: QC_SHELL=v2 runs the specs on the new shell (QC-159 layout matrix).
-            ...(process.env['QC_SHELL'] ? { QC_SHELL: process.env['QC_SHELL'] } : {}),
+            // QC-161: the shell the app starts in. v2 is the app's default since M7; the
+            // specs start in v1 unless the run says QC_SHELL=v2 (the v2 lane).
+            QC_SHELL: process.env['QC_SHELL'] === 'v2' ? 'v2' : 'v1',
           },
         });
       const loops: string[] = [];
