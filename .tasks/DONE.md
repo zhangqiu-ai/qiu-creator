@@ -1,3 +1,9 @@
+## QC-192: 發布頁「已送到草稿箱」結果卡在小捲動框裡
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+**Done:** 2026-12-03。根因：v1 `.wx-layout`（max-height 45%＋自身捲動＋框線底色）被 v2 右欄的傳送狀態沿用，自動高度下解成約 70px 小窗。adapt-v2.css 讓 `.wx-layout--v2` 取消上限、捲動與框，跟整欄一起捲；按 × 後發布檢查以 transform 滑上補位（v2-motion followGap，減少動態效果直接到位）；DESIGN.md 補規則。新 e2e draft-result-area.spec.ts（假服務；淺／深／窄 × 進度、取消確認、失敗、完成、×、原草稿不在）。gate 第四次（負載 3.6）：unit 1846/0；一般 226/0/11、動效 226/0/11、v1 165/0/10；前兩次紅為負載 17–22 下他 spec 失敗，單獨重跑皆過。證據 docs/evidence/qc192-*。NOT_VERIFIED：打包版。
+
 ## QC-190: 側欄底欄與編輯器狀態列底部對齊
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
