@@ -687,3 +687,67 @@ qc-backend 提出：0029 的 trigger 呼叫 `search_fold`／`search_pinyin`，9d
 
 - 其他平台頁籤與其他作品的發布資料 CPU；拖曳裁切框（會寫入，沒有做）。
 - 回滾實際執行；動效模式 e2e；開發版建置上的 7 個 v2 測試（本次）。
+
+## 升級到 433d757（2026-12-02，QC-161 M7：v2 成為預設）：升級成功
+
+### Plan
+
+1. 從 `433d757` 開乾淨 worktree，建置、打包。
+2. 打包版 `pnpm gate --app`；紅燈先回報總監。
+3. 全綠後完整備份、升級，核對 0031、plist、資料。
+4. 正式版 App 抽查（只看）；寫發布說明。
+
+### 版本
+
+- 安裝版服務 commit `433d75788d1ceab5ceb096af3e67169eba1addee`（無 `-dirty`），built_at `2026-12-03T05:40:48.281Z`，版本 0.1.0（App 檔案的 CFBundleShortVersionString 是 0.0.0；「設定 › 關於」顯示服務版本）。**最高 migration id `0031`**（`variant_revision_actor`，三個可為空的欄位）。
+- 打包用 `433d757`；之後 main 前進到 `9ec6919`，只多了 `e2e/specs/ui-components.spec.ts`（產品程式沒變），所以 gate 第二次在 `9ec6919` 上跑，App 與服務建置沿用。
+- 簽名：ad-hoc、未公證，`codesign --verify --deep --strict` 通過；`qc-ocr` 簽名通過；安裝的服務與建置產物相同，`app.asar` 相同。
+- 發布說明：[release-notes.md](../qc161/release-notes.md)（含 0031 回滾說明）。
+
+### 發版 gate（`pnpm gate --app`，打包版，一般／動效／v1 三條 lane）
+
+- 第一次（`433d757`，開始負載 3.2，共 1083 秒）：typecheck、lint、format 通過；unit 1846／0／1846（12 個套件）；e2e 一般 220 passed／1 failed／11 skipped／232，動效 220／1／11／232，v1 160／0／10／170。唯一紅燈 `ui-components.spec.ts:179`：點不到「開啟元件總覽」，因為打包版依決定不顯示元件總覽（error-context 顯示已在「設定 › 關於」頁、沒有該按鈕）。已回報總監，不放寬測試。
+- 測試專員修 spec（打包版改為斷言按鈕不存在），合併為 `9ec6919`。
+- 第二次（`9ec6919`，開始負載 1.9，共 1057 秒）：全綠。
+  - typecheck 16 秒、lint 33 秒、format 11 秒：ok。
+  - unit 33 秒：1846 passed／0 failed／1846 total，12 個套件。
+  - e2e：一般 221 passed／0 failed／0 flaky／11 skipped／232；動效 221／0／0／11／232（991 秒）；v1 退路 160／0／0／10／170（334 秒）。v1 lane 排除 37 個 v2 only，known 0。啟動 e2e 時負載 7.2，結束時 8.8（均 < 15）。
+  - 這包含打包版動效 lane 與 shell-switch（切回舊版再切回）。
+
+### 備份與升級（2026-12-02 22:20，UTC 12-03 06:20）
+
+- 升級前正式版 App 沒有在執行。
+- 完整副本：`~/CreatorHub-backups/20261203T062041Z-pre-9ec6919`（654 MB，`diff -rq` 無差異，`integrity_check` ok，schema 0030）。這份含使用者已下載的語意模型（`models/` 2 個 `.onnx`），沒有動。
+- installer 備份：`20261203T062049200Z-manual`（ok）。
+- `upgrade --yes`（22:20:49–22:20:57）exit 0，沒有自動回滾。
+
+### 升級後
+
+- `/health` commit 433d757；launchd running（pid 65461，runs 1）；plist 有 `CREATORHUB_LAUNCHED_BY=launchd`，`plutil -lint` ok。
+- `server.prev` 是 8b95bfe，`app.prev` 在。
+- schema：`0031 variant_revision_actor`（`applied_at` 2026-12-03T06:20:55Z），`0030` 沒有重跑；`integrity_check` ok；`platform_variant_revisions` 多了 `actor`、`applied_from`、`undo_of` 三欄。
+- 資料快照（各表筆數與雜湊用升級前固定的欄位，含 `library/` 316 個檔案、模型目錄）：升級前、升級後、App 抽查後相同；只有 `schema_migrations`（30 → 31 筆）與 `change_log`（安裝器備份）按預期變化。
+- 日誌升級後只有 level-30，err.log 0 位元組；唯一的 4xx 是假權杖 CLI 檢查的 `GET /api/v1/session` 401。
+- CLI `--help`、`mcp`（假權杖）exit 0。
+
+### 正式版 App 抽查（只看，不改內容）
+
+- 以完整路徑開 `/Applications/qiu-creator.app`（行程路徑核對無誤，沒有發版 worktree 的行程）。偏好檔沒有存過 `shell`，第一次啟動就是 **v2**：頂列分頁、創作／適配／發布模式列、檢查器按鈕、狀態列的「已儲存」；紅綠燈在左上角，側欄開關緊接在右邊，沒有被蓋住。
+- 「設定 › 關於」：有「使用舊版介面」開關（目前關）；**沒有**「元件總覽 · v2」和「設計樣本 · v2 token」。我沒有切換開關（會改使用者的介面偏好）；切回舊版與切回 v2 靠打包版 gate 的 shell-switch。
+- 渲染行程 15 秒 CPU 0.0%（0.33 → 0.33 秒）。
+- 抽查畫面含真實內容，沒有提交截圖。
+
+### 回滾方式（只有說明，沒有執行；需使用者同意）
+
+- 0031 是加法，但 8b95bfe 不認得它：回滾要先對資料庫執行 `VARIANT_REVISION_ACTOR_ROLLBACK_SQL`（`services/mac-server/src/db/migrations.ts`），再結束 App，從含 QC-152 的 checkout 執行 `deploy/qc.sh rollback --yes`。
+- 或用升級前備份 `20261203T062041Z-pre-9ec6919` 還原（備份之後的修改會遺失）。
+
+### 其他發現
+
+- 5180 埠有人在用：`node scripts/dev.mjs`（pid 45299，cwd 為主 checkout `apps/mac`，20:55 啟動），是總監的開發版，不是這次發版留下的，沒有動。
+
+### NOT_VERIFIED
+
+- 打包版動效的實際觀感（只有 gate 的動效 lane）；v1 退路在真實資料上的樣子（沒有切換）；紅綠燈雙擊與實體滑鼠點擊。
+- 回滾（0031 rollback SQL 與 `qc.sh rollback`）實際執行。
+- 語意搜尋在真實資料上的行為（本次沒有觸發）。
