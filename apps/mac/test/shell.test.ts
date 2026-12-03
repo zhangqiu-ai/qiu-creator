@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canSaveShell, isShellVersion, resolveShell } from '../src/main/shell.js';
+import { devToolsShown } from '../src/renderer/shell.js';
 
 /**
  * QC-161 M7: v2 is the default, packaged or not; the saved choice
@@ -36,5 +37,12 @@ describe('shell choice (QC-161 M7)', () => {
     expect(isShellVersion('v2')).toBe(true);
     expect(isShellVersion('V2')).toBe(false);
     expect(isShellVersion(2)).toBe(false);
+  });
+
+  it('shows 元件總覽 and the token sample in development v2 only, never in the packaged app', () => {
+    expect(devToolsShown(resolveShell(false, {}, null))).toBe(true);
+    expect(devToolsShown(resolveShell(true, {}, null))).toBe(false);
+    expect(devToolsShown(resolveShell(true, { QC_SHELL: 'v2' }, 'v2'))).toBe(false);
+    expect(devToolsShown(resolveShell(false, {}, 'v1'))).toBe(false);
   });
 });

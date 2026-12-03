@@ -9,7 +9,7 @@ import { Switch, SwitchThumb } from '@ui-sdk/react/switch';
 import { useState } from 'react';
 import { Icon, type IconName } from './Icon.js';
 import { t } from './i18n.js';
-import { switchShell, useShell } from './shell.js';
+import { devToolsShown, switchShell, useShell } from './shell.js';
 import { UiButton } from './ui/Button.js';
 import { ComponentGalleryDialog } from './ui/Gallery.js';
 
@@ -48,7 +48,7 @@ export function ShellDevSection() {
           <SwitchThumb className="legacy-switch__thumb" />
         </Switch>
       </div>
-      {choice.development && choice.shell === 'v2' && (
+      {devToolsShown(choice) && (
         <>
           <div className="set-row">
             <div className="set-row__k">

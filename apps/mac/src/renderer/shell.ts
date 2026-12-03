@@ -34,6 +34,14 @@ export function currentShell(): ShellChoice {
   return choice;
 }
 
+/**
+ * 設定 › 關於's developer tools (元件總覽 and the v2 token sample): development runs in v2
+ * only. The packaged app shows people the 「使用舊版介面」 switch alone.
+ */
+export function devToolsShown(choice: ShellChoice): boolean {
+  return choice.development && choice.shell === 'v2';
+}
+
 export function isV2(): boolean {
   return choice.shell === 'v2';
 }

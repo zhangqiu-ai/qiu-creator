@@ -34,6 +34,23 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(OUT, `${name}.png`) });
 }
 
+/**
+ * 設定 › 關於 down to 「使用舊版介面」: what the packaged app shows. A development run (every
+ * e2e build) also has 元件總覽 and the token sample below it, which the packaged app hides
+ * (devToolsShown, apps/mac/test/shell.test.ts).
+ */
+async function shotAbout(page: Page, name: string): Promise<void> {
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(400);
+  const row = await page.locator('.set-row:has(#legacy-shell)').boundingBox();
+  const view = page.viewportSize();
+  if (row === null || view === null) throw new Error('no 使用舊版介面 row');
+  await page.screenshot({
+    path: path.join(OUT, `${name}.png`),
+    clip: { x: 0, y: 0, width: view.width, height: Math.min(view.height, row.y + row.height + 1) },
+  });
+}
+
 async function about(page: Page): Promise<void> {
   await goTo(page, '設定');
   await page
@@ -82,7 +99,7 @@ test('QC-161 M7 shots', async ({ desktop }) => {
   await showStage(page, 'create');
   await about(page);
   await expect(legacy(page)).not.toBeChecked();
-  await shot(page, 'v2-about');
+  await shotAbout(page, 'v2-about');
 
   // 「使用舊版介面」: v1, as it was.
   await legacy(page).click();
@@ -94,7 +111,7 @@ test('QC-161 M7 shots', async ({ desktop }) => {
   await shot(page, 'v1-editor');
   await about(page);
   await expect(legacy(page)).toBeChecked();
-  await shot(page, 'v1-about');
+  await shotAbout(page, 'v1-about');
 
   // And back: off again is v2.
   await legacy(page).click();
