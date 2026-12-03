@@ -28,6 +28,7 @@ import { t } from './i18n.js';
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
 import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
 import { Tip } from './Tip.js';
+import { SIDE_KEY_TABS, sideTabKey, sideTabKeyAria, sideTabKeyLabel } from './work-keys.js';
 import { Icon, type IconName } from './Icon.js';
 import { hasOpenLayer, leaveAsCopy } from './motion.js';
 import { inspectorClosed, inspectorOpened, inspectorResized } from './v2-motion.js';
@@ -101,7 +102,8 @@ export function EditorSide({
   const all: Partial<Record<SideTab, ReactNode>> = v2
     ? { ...panels, glance: <PublishGlance workId={workId} /> }
     : panels;
-  const offered = SIDE_TABS.filter((k) => k in all && !(v2 && k === 'preview'));
+  // v2 (QC-191): in the order of their keys, ⌃⌘1–6 left to right, so 提案 comes last.
+  const offered = v2 ? SIDE_KEY_TABS.filter((k) => k in all) : SIDE_TABS.filter((k) => k in all);
   // Followed, not read once: the stage may mount after this, or again (QC-173).
   const stage = useSlot(v2 ? `v2-stage-${workId}` : null);
   useEffect(() => {
@@ -135,6 +137,23 @@ export function EditorSide({
       window.removeEventListener('pointerdown', onDown);
     };
   }, [drawerOut, store]);
+
+  // v2 (QC-191): ⌃⌘1–6 open the sidebar on that tab, or close it when that tab is already in
+  // front (as a click on it did in the mode bar). Only the editor in front, only its tabs.
+  useEffect(() => {
+    if (!v2 || !active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.defaultPrevented || hasOpenLayer()) return;
+      const k = sideTabKey(e);
+      if (k === null) return;
+      e.preventDefault();
+      if (offered.some((o) => o === k)) store.toggleTab(k);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [v2, active, offered.join(' '), store]);
 
   // A tab brought forward (⌘⇧I, 插入 → 從素材庫, a click) puts the caret in its search field,
   // if it has one. Switching work tabs is not bringing it forward.
@@ -292,29 +311,52 @@ export function EditorSide({
             <TabsList className="side__tabs" aria-label={t('editorSide.tabs')}>
               {/* v2 (QC-182 B3): the chosen tab's background slides to the next one. */}
               {v2 && <TabsIndicator className="side__ind" />}
-              {offered.map((k) => (
-                <TabsTab key={k} value={k} id={tabId(k)} className="side__tab">
-                  <Icon name={ICON[k]} size={14} />
-                  {t(LABEL[k])}
-                  {k === 'preview' && over && (
-                    <span className="side__dot" role="img" aria-label={t('editorSide.overLimit')} />
-                  )}
-                  {(badges[k] ?? 0) > 0 && <span className="side__badge num">{badges[k]}</span>}
-                </TabsTab>
-              ))}
+              {offered.map((k) => {
+                const tabEl = (
+                  <TabsTab
+                    key={k}
+                    value={k}
+                    id={tabId(k)}
+                    className="side__tab"
+                    aria-keyshortcuts={v2 && k !== 'preview' ? sideTabKeyAria(k) : undefined}
+                  >
+                    <Icon name={ICON[k]} size={14} />
+                    {t(LABEL[k])}
+                    {k === 'preview' && over && (
+                      <span
+                        className="side__dot"
+                        role="img"
+                        aria-label={t('editorSide.overLimit')}
+                      />
+                    )}
+                    {(badges[k] ?? 0) > 0 && <span className="side__badge num">{badges[k]}</span>}
+                  </TabsTab>
+                );
+                // v2: the name and its key, e.g. 「歷史 ⌃⌘2」 (QC-191: the only entry to each tab).
+                return v2 && k !== 'preview' ? (
+                  <Tip key={k} side="bottom" text={`${t(LABEL[k])}  ${sideTabKeyLabel(k)}`}>
+                    {tabEl}
+                  </Tip>
+                ) : (
+                  tabEl
+                );
+              })}
             </TabsList>
-            <button
-              type="button"
-              className="btn btn--ghost btn--icon btn--small side__collapse"
-              aria-label={t('editorSide.collapse')}
-              title={`${t('editorSide.collapse')} ⌥⌘0`}
-              aria-keyshortcuts="Alt+Meta+0"
-              onClick={() => {
-                store.collapse();
-              }}
-            >
-              <Icon name="sideRight" size={16} />
-            </button>
+            {/* v2 (QC-191): the mode bar's one 側邊欄 toggle, right above, is how it closes. */}
+            {!v2 && (
+              <button
+                type="button"
+                className="btn btn--ghost btn--icon btn--small side__collapse"
+                aria-label={t('editorSide.collapse')}
+                title={`${t('editorSide.collapse')} ⌥⌘0`}
+                aria-keyshortcuts="Alt+Meta+0"
+                onClick={() => {
+                  store.collapse();
+                }}
+              >
+                <Icon name="sideRight" size={16} />
+              </button>
+            )}
           </div>
           <div className="side__body">
             {offered

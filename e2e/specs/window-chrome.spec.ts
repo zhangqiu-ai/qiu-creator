@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { showSideTab } from '../fixtures/side.js';
 import { goTo } from '../fixtures/nav.js';
 
 /*
@@ -394,13 +395,10 @@ test('前進／後退：記錄頁面與作品、⌘[ ⌘]、選單、滑鼠側�
 
   await test.step('右側邊欄、對話框、Esc 都不是一步；Esc 不後退', async () => {
     if (V2) {
-      // v2: the inspectors in the work's mode bar (歷史, then 屬性; 預覽 moved to 適配).
-      const inspectors = page
-        .locator('.tab-pane:not([hidden])')
-        .getByRole('group', { name: '作品列' })
-        .getByRole('toolbar', { name: '檢查器' });
-      await inspectors.getByRole('button', { name: '歷史', exact: true }).click();
-      await inspectors.getByRole('button', { name: '屬性', exact: true }).click();
+      // v2: the inspectors in the sidebar's head, opened by the mode bar's toggle (QC-191;
+      // 歷史, then 屬性; 預覽 moved to 適配).
+      await showSideTab(page, '歷史');
+      await showSideTab(page, '屬性');
     } else {
       const side = page.locator('.tab-pane:not([hidden]) .side__head');
       await side.getByRole('tab', { name: /歷史/ }).click();

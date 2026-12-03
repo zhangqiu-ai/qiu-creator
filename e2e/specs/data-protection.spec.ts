@@ -14,6 +14,7 @@ import { createClient } from '../../packages/api-client/src/index.js';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { showSideTab } from '../fixtures/side.js';
 import { toLineEnd } from '../fixtures/editor.js';
 import { switchToV2 } from '../fixtures/shell.js';
 
@@ -37,8 +38,6 @@ const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
 const content = (page: Page): Locator => pane(page).locator('.qc-md-editor__content');
 const status = (page: Page): Locator => pane(page).getByRole('contentinfo', { name: '狀態列' });
 const bar = (page: Page): Locator => pane(page).getByRole('group', { name: '作品列' });
-const inspector = (page: Page, name: string): Locator =>
-  bar(page).getByRole('toolbar', { name: '檢查器' }).getByRole('button', { name, exact: true });
 const side = (page: Page): Locator => pane(page).locator('section.side');
 const history = (page: Page): Locator =>
   side(page).getByRole('complementary', { name: '版本歷史' });
@@ -98,9 +97,7 @@ async function typeAfter(page: Page, text: string, typed: string): Promise<void>
 }
 
 async function showInspector(page: Page, name: string): Promise<void> {
-  const button = inspector(page, name);
-  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
-  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await showSideTab(page, name);
 }
 
 /** Paste a PNG into the focused editor, as ⌘V from the clipboard would. */

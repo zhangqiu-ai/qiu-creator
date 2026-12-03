@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { CreatorHubClient } from '../../packages/api-client/src/index.js';
 import { test } from '../fixtures/desktop.js';
+import { isSideOn, stagePill, stages, toggleSideTab } from '../fixtures/side.js';
 import { switchToV2 } from '../fixtures/shell.js';
 
 /*
@@ -19,9 +20,11 @@ const motionOn = process.env['QC_E2E_MOTION'] === 'on';
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
 const bar = (page: Page): Locator => pane(page).getByRole('group', { name: '作品列' });
-const modes = (page: Page): Locator => bar(page).getByRole('radiogroup', { name: '模式' });
-const inspector = (page: Page, name: string): Locator =>
-  bar(page).getByRole('toolbar', { name: '檢查器' }).getByRole('button', { name, exact: true });
+// QC-191: the stage is the top bar's pill (opened by a click, then a stage is picked).
+const pick = async (page: Page, name: string): Promise<void> => {
+  await stagePill(page).click();
+  await stages(page).getByRole('radio', { name }).click();
+};
 
 interface Frame {
   [selector: string]: { width: number; left: number; transform: string; opacity: number } | null;
@@ -111,19 +114,16 @@ test('v2 動效（測試模式）：側欄、檢查器、模式、全域搜尋�
   await page.keyboard.press('Control+Meta+s');
   await expect(nav(page)).not.toHaveClass(/sb--rail/);
 
-  const open = await inspector(page, 'AI').getAttribute('aria-pressed');
-  await inspector(page, 'AI').click();
-  await expect(inspector(page, 'AI')).toHaveAttribute(
-    'aria-pressed',
-    open === 'true' ? 'false' : 'true',
-  );
+  const open = await isSideOn(page, 'AI');
+  await toggleSideTab(page, 'AI');
+  await expect.poll(() => isSideOn(page, 'AI')).toBe(!open);
   expect(await running(page)).toBe(0);
   await expect(page.locator('[data-leaving]')).toHaveCount(0);
 
-  await modes(page).getByRole('radio', { name: '適配' }).click();
+  await pick(page, '適配');
   await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
   expect(await running(page)).toBe(0);
-  await modes(page).getByRole('radio', { name: '創作' }).click();
+  await pick(page, '創作');
 
   await page.keyboard.press('Meta+k');
   await expect(page.getByRole('dialog', { name: '搜尋' })).toBeVisible();
@@ -205,12 +205,12 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
   await test.step('B1、B2 檢查器：正文欄寬度第一幀就到位、只平移；面板從右邊淡入；關閉留下淡出的副本', async () => {
     const work = '.tab-pane:not([hidden]) > main';
     const panel = '.tab-pane:not([hidden]) > .side > .side__panel';
-    if ((await inspector(page, 'AI').getAttribute('aria-pressed')) === 'true') {
-      await inspector(page, 'AI').click();
+    if (await isSideOn(page, 'AI')) {
+      await toggleSideTab(page, 'AI');
       await expect(page.locator('[data-leaving]')).toHaveCount(0);
     }
     await sample(page, [work, panel], 400);
-    await inspector(page, 'AI').click();
+    await toggleSideTab(page, 'AI');
     let f = await frames(page);
     let open = f.filter((x) => x[panel] !== null && (x[panel]?.width ?? 0) > 0);
     expect(open.length).toBeGreaterThan(5);
@@ -222,7 +222,7 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
     expect(moving(open.at(-1)?.[work]?.transform)).toBe(false);
 
     await sample(page, [work, '[data-leaving]'], 400);
-    await inspector(page, 'AI').click();
+    await toggleSideTab(page, 'AI');
     f = await frames(page);
     // From the first frame with its new width on, it keeps that width.
     const before = f[0]?.[work]?.width;
@@ -237,7 +237,7 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
   await test.step('A1、A2 模式：內容從右邊 8px 淡入；選中底用 translate 滑動', async () => {
     const stage = '.tab-pane:not([hidden]) > .v2-stage';
     await sample(page, [stage], 300);
-    await modes(page).getByRole('radio', { name: '適配' }).click();
+    await pick(page, '適配');
     const f = await frames(page);
     const shown = f.filter((x) => (x[stage]?.width ?? 0) > 0);
     expect(shown.some((x) => (x[stage]?.opacity ?? 1) < 1)).toBe(true);
@@ -248,11 +248,11 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
         return m !== null && Number(m[1]) > 0;
       }),
     ).toBe(true);
-    // Once a mode was picked (not on the first draw, data-activation-direction="none") it slides.
+    // The chosen stage's background slides (QC-191: the pill's own indicator, by transform).
     expect(
-      await look(page, '.tab-pane:not([hidden]) .ui-seg__indicator', 's.transitionProperty'),
-    ).toContain('translate');
-    await modes(page).getByRole('radio', { name: '創作' }).click();
+      await look(page, '.v2-pill:not([data-away]) .v2-pill__ind', 's.transitionProperty'),
+    ).toContain('transform');
+    await pick(page, '創作');
   });
 
   await test.step('F1、F2 全域搜尋：側欄搜尋框打開時從它長出；⌘K 從上方中央', async () => {

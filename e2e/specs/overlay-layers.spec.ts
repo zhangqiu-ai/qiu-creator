@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { showSideTab } from '../fixtures/side.js';
 
 /*
  * QC-130: the column resize handles stay under dialogs and the full-window
@@ -233,14 +234,9 @@ test('編輯頁：對話框與大圖預覽打開時，兩個拖曳把手都碰�
   await page.reload();
   await restOf(page);
   await page.locator('.wcard', { hasText: '嵐山篇' }).dblclick();
-  // v2: the inspector (and its handle) opens from the mode bar; v1's side panel is open.
-  if (V2)
-    await page
-      .locator('.tab-pane:not([hidden])')
-      .getByRole('group', { name: '作品列' })
-      .getByRole('toolbar', { name: '檢查器' })
-      .getByRole('button', { name: '屬性', exact: true })
-      .click();
+  // v2: the inspector (and its handle) opens from the mode bar's toggle (QC-191); v1's side
+  // panel is open.
+  if (V2) await showSideTab(page, '屬性');
   const editorHandle = page.getByRole('separator', { name: '調整側邊欄寬度' });
   await expect(editorHandle).toBeVisible();
 

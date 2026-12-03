@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { shellOf } from './nav.js';
+import { expectSideOn } from './side.js';
 
 /*
  * QC-161 (v2 spec parity, C rows): the editor's own controls, in the shell
@@ -80,13 +81,7 @@ export async function expectWrittenListed(page: Page): Promise<Locator> {
     await expect(panel.locator('.ai__hunk--written').first()).toBeVisible();
     return panel;
   }
-  await expect(
-    page
-      .locator('.tab-pane:not([hidden])')
-      .getByRole('group', { name: '作品列' })
-      .getByRole('toolbar', { name: '檢查器' })
-      .getByRole('button', { name: 'AI', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'true');
+  await expectSideOn(page, 'AI');
   const card = panel.getByRole('status', { name: '已寫入正文' });
   await expect(card.locator('ins').first()).toBeVisible();
   return card;

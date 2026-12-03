@@ -7,6 +7,7 @@ import type { Platform } from '../../packages/contracts/src/index.js';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { showStage } from '../fixtures/side.js';
 import { switchToV2 } from '../fixtures/shell.js';
 
 /*
@@ -264,7 +265,7 @@ test('v2 發布的交付：傳到草稿箱在模式列（狀態和 v1 同一個�
       .click();
     await page.locator('.card-grid .wcard').filter({ hasText: '京都红叶季' }).first().click();
     await expect(pane(page).locator('main.editor')).toBeVisible();
-    await pane(page).locator('.v2-modebar').getByRole('radio', { name: '發布' }).click();
+    await showStage(page, 'publish');
     await platforms(page)
       .getByRole('tab', { name: /公眾號/ })
       .click();
@@ -315,7 +316,7 @@ test('v2 貼圖與視頻的發布：預覽兩個畫面、發布檢查、平台�
       .click();
     await page.locator('.card-grid .wcard').filter({ hasText: title }).first().click();
     await expect(pane(page).locator('main.editor')).toBeVisible();
-    await pane(page).locator('.v2-modebar').getByRole('radio', { name: '發布' }).click();
+    await showStage(page, 'publish');
     await expect(pane(page)).toHaveAttribute('data-mode', 'publish');
     await expect(platforms(page).getByRole('tab')).toHaveCount(count);
     await platforms(page).getByRole('tab').first().click();

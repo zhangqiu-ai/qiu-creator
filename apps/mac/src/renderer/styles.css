@@ -724,6 +724,8 @@ h1[data-quiet-focus]:focus-visible {
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
+  /* A tip's text may hold line breaks (QC-191: the side toggle lists the tabs' keys). */
+  white-space-collapse: preserve-breaks;
   pointer-events: none;
   animation: qc-fade-in var(--qc-dur-fast) var(--qc-ease-out);
   /*

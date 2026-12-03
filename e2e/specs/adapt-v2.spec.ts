@@ -334,29 +334,42 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
   await expect(frame).toHaveAttribute('data-step', '0');
   // Steps may go back as it narrows: the bar's status and project fold by their own rules (M2-4)
   // and give the room back. What must hold at every width is below.
-  let folded = false;
-  for (let w = 1440; w >= 760; w -= 20) {
-    await page.setViewportSize({ width: w, height: 800 });
-    await page.evaluate(
-      'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))',
-    );
-    const now = await read();
-    const where = `@${String(w)}`;
-    expect(now.overflow, where).toBe(false);
-    expect(now.inside, where).toBe(true);
-    // The path: the status pill folds first, then the project, and only when they do not fit.
-    if (now.fold >= 1) expect(now.need, where).toBeGreaterThan(now.path);
-    if (now.fold >= 2) expect(now.needNoStatus, where).toBeGreaterThan(now.path);
-    if (now.fold === 0) expect(now.need, where).toBeLessThanOrEqual(now.path + 0.5);
-    if (now.step > 0) {
-      folded = true;
-      // Not early: the step before did not fit, and the path had already given way.
-      expect(now.previous ?? 0, where).toBeGreaterThan(now.available - 1);
-      expect(now.path, where).toBeLessThanOrEqual(97);
+  const sweep = async (zoom: string): Promise<boolean> => {
+    let folded = false;
+    for (let w = 1440; w >= 760; w -= 20) {
+      await page.setViewportSize({ width: w, height: 800 });
+      await page.evaluate(
+        'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))',
+      );
+      const now = await read();
+      const where = `@${String(w)} ${zoom}`;
+      expect(now.overflow, where).toBe(false);
+      expect(now.inside, where).toBe(true);
+      // The path: the status pill folds first, then the project, and only when they do not fit.
+      if (now.fold >= 1) expect(now.need, where).toBeGreaterThan(now.path);
+      if (now.fold >= 2) expect(now.needNoStatus, where).toBeGreaterThan(now.path);
+      if (now.fold === 0) expect(now.need, where).toBeLessThanOrEqual(now.path + 0.5);
+      if (now.step > 0) {
+        folded = true;
+        // Not early: the step before did not fit, and the path had already given way.
+        expect(now.previous ?? 0, where).toBeGreaterThan(now.available - 1);
+        expect(now.path, where).toBeLessThanOrEqual(97);
+      }
     }
-  }
+    return folded;
+  };
+  // At 100% the bar (QC-191: no mode switch or inspector icons on it) holds them all down to
+  // 760; at 144% (Electron zoom level 2, as zoom-v2) the bar is ~530 px and they must fold.
+  await sweep('100%');
+  const zoomTo = (level: number) =>
+    desktop.app.evaluate(({ BrowserWindow }, l) => {
+      BrowserWindow.getAllWindows()[0]?.webContents.setZoomLevel(l);
+    }, level);
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await zoomTo(2);
+  const folded = await sweep('144%');
   await expect(primary).toBeVisible();
-  // At 760 the actions are folded and still reachable.
+  // At 760 (144%) the actions are folded and still reachable.
   expect(folded).toBe(true);
   const more = frame.getByRole('button', { name: '更多' });
   if ((await more.count()) > 0) {
@@ -366,6 +379,7 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
   } else {
     await expect(frame.getByRole('button', { name: '同步到其他平台' })).toBeVisible();
   }
+  await zoomTo(0);
 });
 
 test('v2 貼圖與視頻的適配：原稿是唯讀參考，編輯原稿回創作（QC-161 M5）', async ({ desktop }) => {

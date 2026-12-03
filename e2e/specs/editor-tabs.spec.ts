@@ -43,22 +43,11 @@ async function openFromLibrary(page: Page, title: string): Promise<void> {
 }
 
 /**
- * How many works are open. v1 shows every tab (scrolling the bar); v2 (board 04 ①) shows
- * those that fit and counts the rest on 「⌄ n」.
+ * How many works are open: every tab is in the bar, which scrolls (v1; v2 too since QC-191,
+ * where they first shrink from 220 to 120).
  */
 async function expectOpenTabs(page: Page, count: number): Promise<void> {
-  if (!V2) {
-    await expect(tabBar(page).getByRole('tab')).toHaveCount(count);
-    return;
-  }
-  await expect
-    .poll(async () => {
-      const shown = await tabBar(page).getByRole('tab').count();
-      const all = page.locator('.tabbar__all .tabbar__count');
-      const hidden = (await all.count()) === 0 ? 0 : Number(await all.textContent());
-      return shown + hidden;
-    })
-    .toBe(count);
+  await expect(tabBar(page).getByRole('tab')).toHaveCount(count);
 }
 
 /** The visible tab's editor is in 視覺 mode: v1's toolbar button, v2's 狀態列 switch (QC-161). */
@@ -428,27 +417,20 @@ async function onScreen(page: Page, title: string): Promise<boolean> {
 
 test('已開啟的分頁：看得到就只閃一下，收在分頁列外才提示（QC-115）', async ({ desktop }) => {
   const { page, backend } = desktop;
-  // v2's tabs shrink to 120 before any is left out (board 04 ①): a narrower window, so seven
-  // (and later six) do not fit there either.
+  // v2's tabs shrink to 120 before the bar scrolls (board 04 ①, QC-191): a narrower window, so
+  // seven (and later six) do not fit there either.
   await page.setViewportSize({ width: V2 ? 960 : 1200, height: 800 });
   const titles = Array.from({ length: 7 }, (_, i) => `第${String(i + 1)}篇`);
   for (const t of titles)
     await backend.client.works.create({ title: t, markdown: `${PARAGRAPH}\n` });
   for (const t of titles) await openFromLibrary(page, t);
   const already = page.locator('[data-toast]').filter({ hasText: '已經開啟' });
-  // Seven tabs do not fit: the last one is in view, the first is past the edge. In v2 the bar
-  // does not scroll: the first tabs and the active one are shown, the rest are in 「⌄ n」.
+  // Seven tabs do not fit: the last one is in view, the first is past the edge (v2 too since
+  // QC-191: its bar scrolls, and 「⌄」 shows once it does).
   await expect.poll(() => onScreen(page, '第7篇')).toBe(true);
-  let pastEdge = '第1篇';
-  if (V2) {
-    await expect(page.locator('.tabbar__all')).toBeVisible();
-    const shown = await order(page);
-    pastEdge = titles.find((t) => !shown.includes(t)) ?? '';
-    expect(pastEdge, `shown: ${shown.join(' ')}`).not.toBe('');
-    await expect(tab(page, pastEdge)).toHaveCount(0);
-  } else {
-    expect(await onScreen(page, pastEdge)).toBe(false);
-  }
+  const pastEdge = '第1篇';
+  expect(await onScreen(page, pastEdge)).toBe(false);
+  if (V2) await expect(page.locator('.tabbar__all')).toBeVisible();
 
   await test.step('作用中、看得到的分頁：不提示', async () => {
     await openFromLibrary(page, '第7篇');
@@ -459,34 +441,24 @@ test('已開啟的分頁：看得到就只閃一下，收在分頁列外才提�
 
   await test.step('收在分頁列外的分頁：捲進來並提示', async () => {
     await openFromLibrary(page, pastEdge);
-    if (V2) {
-      // v2 has no edge to scroll past: the active tab is always one of those shown, so the
-      // work opened again takes a place in the bar and flashes there, where the eye already is.
-      test.info().annotations.push({
-        type: 'not in v2',
-        description:
-          '「已經開啟」提示：v2 分頁列不捲動，看不到的分頁重開時換進分頁列並閃一下（畫板 04 ①、tabsInView），不在列外；v2 不出提示是總監 2026-12-02 的決定',
-      });
-    } else {
-      await expect(already).toHaveText(/「第1篇」已經開啟/);
-    }
+    await expect(already).toHaveText(/「第1篇」已經開啟/);
     await expect(tab(page, pastEdge)).toHaveClass(/tab--flash/);
     await expect.poll(() => onScreen(page, pastEdge)).toBe(true);
     await shot(page, 'qc115-past-the-edge-toast');
-    if (!V2) {
-      await already.getByRole('button').click();
-      await expect(already).toHaveCount(0);
-    }
+    await already.getByRole('button').click();
+    await expect(already).toHaveCount(0);
   });
 
-  await test.step('全部分頁選單（v2：放不下的分頁在「⌄ n」裡）：搜尋、⌘ 編號、↩ 選取', async () => {
+  await test.step('全部分頁選單（v2：分頁列捲動時才有「⌄」）：搜尋、⌘ 編號、↩ 選取', async () => {
     if (!V2) return; // v1: the first test's 全部分頁選單 step.
-    const hidden = titles.filter((t) => t !== pastEdge);
-    const shown = await order(page);
-    const behind = hidden.find((t) => !shown.includes(t)) ?? '';
-    expect(behind, `shown: ${shown.join(' ')}`).not.toBe('');
+    const offScreen = await Promise.all(
+      titles.map(async (t) => ((await onScreen(page, t)) ? '' : t)),
+    );
+    const behind = offScreen.find((t) => t !== '' && t !== pastEdge) ?? '';
+    expect(behind, `on screen: ${(await order(page)).join(' ')}`).not.toBe('');
     const button = page.getByRole('button', { name: '全部分頁（7）' });
-    await expect(button.locator('.tabbar__count')).toHaveText(String(titles.length - shown.length));
+    // QC-191 (prototype): only 「⌄」 on the button; the count is in its name.
+    await expect(button.locator('.tabbar__count')).toHaveCount(0);
     await button.click();
     const menu = page.getByRole('dialog', { name: '全部分頁' });
     await expect(menu.getByRole('option')).toHaveCount(7);
@@ -501,22 +473,6 @@ test('已開啟的分頁：看得到就只閃一下，收在分頁列外才提�
   });
 
   await test.step('作用中的分頁被捲出畫面：一樣捲回來並提示', async () => {
-    if (V2) {
-      test.info().annotations.push({
-        type: 'not in v2',
-        description:
-          '分頁列在 v2 不捲動（畫板 04 ①）：作用中的分頁一定在列上，不會被捲出畫面；上一步驗了看不到的分頁從「⌄ n」回到列上',
-      });
-      await expect
-        .poll(() =>
-          tabBar(page).evaluate((el) => {
-            const strip = el as unknown as { scrollWidth: number; clientWidth: number };
-            return strip.scrollWidth <= strip.clientWidth;
-          }),
-        )
-        .toBe(true);
-      return;
-    }
     await tabBar(page).evaluate((el) => {
       const strip = el as unknown as { scrollLeft: number; scrollWidth: number };
       strip.scrollLeft = strip.scrollWidth;

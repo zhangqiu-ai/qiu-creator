@@ -1,0 +1,199 @@
+/*
+ * QC-191 (PT-20261203-001, docs/evidence/qc191/qc191.md): the stage pill in the middle of the
+ * window's top bar (StagePill.tsx). It is centred on the window, not on the page column, so no
+ * sidebar width, tab count or stage moves it. Closed it is 68×28 and shows the stage; open it is
+ * 174×28, a surface floating over the tabs (never pushing them). Motion: the surface opens from
+ * the middle (clip-path), the stage slides to its place, the other two fade in after; closing is
+ * quicker. CSS transitions, so a change of mind picks up from wherever it is.
+ */
+:root[data-shell='v2'] .v2-pill-host {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  width: 0;
+  height: var(--ui-top-bar);
+  z-index: var(--qc-z-chrome);
+}
+:root[data-shell='v2'] .v2-pill {
+  --stage-w: 174px;
+  --stage-closed: 68px;
+  --stage-cut: calc((var(--stage-w) - var(--stage-closed)) / 2);
+  position: absolute;
+  top: calc((var(--ui-top-bar) - 28px) / 2);
+  left: calc(var(--stage-w) / -2);
+  width: var(--stage-w);
+  height: 28px;
+  pointer-events: none;
+  filter: drop-shadow(0 0 0 transparent);
+  transition:
+    filter var(--qc-dur-base) var(--qc-ease-in),
+    opacity var(--qc-dur-fast) var(--qc-ease-out),
+    visibility 0s;
+}
+:root[data-shell='v2'] .v2-pill[data-open] {
+  filter: drop-shadow(0 4px 10px rgb(20 20 30 / 0.14));
+  transition:
+    filter var(--qc-dur-moderate) var(--qc-ease-out),
+    opacity var(--qc-dur-fast) var(--qc-ease-out),
+    visibility 0s;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-shell='v2']:not([data-theme='light']) .v2-pill[data-open] {
+    filter: drop-shadow(0 4px 10px rgb(0 0 0 / 0.5));
+  }
+}
+:root[data-shell='v2'][data-theme='dark'] .v2-pill[data-open] {
+  filter: drop-shadow(0 4px 10px rgb(0 0 0 / 0.5));
+}
+/* Off the work pages it fades out and takes no clicks. */
+:root[data-shell='v2'] .v2-pill[data-away] {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--qc-dur-fast) var(--qc-ease-in),
+    visibility 0s var(--qc-dur-fast);
+}
+/* Not the window's drag region: just the pill as it is (68, or 174 open), so the bar beside it
+   drags. A box of the top bar (ShellV2), which comes after the pill in the page: of the boxes
+   that say drag or no-drag, a later one wins. The bar starts after the sidebar (--v2-side). */
+:root[data-shell='v2'] .v2-top__pill-hit {
+  position: absolute;
+  top: calc((var(--ui-top-bar) - 28px) / 2);
+  left: calc(50vw - var(--v2-side, 0px) - 34px);
+  width: 68px;
+  height: 28px;
+  -webkit-app-region: no-drag;
+}
+:root[data-shell='v2']:has(.v2-pill[data-open]:not([data-away])) .v2-top__pill-hit {
+  left: calc(50vw - var(--v2-side, 0px) - 87px);
+  width: 174px;
+}
+:root[data-shell='v2']:not(:has(.v2-pill:not([data-away]))) .v2-top__pill-hit {
+  display: none;
+}
+:root[data-shell='v2'] .v2-pill__clip {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  clip-path: inset(0 var(--stage-cut) 0 var(--stage-cut) round var(--ui-radius-md));
+  transition: clip-path var(--qc-dur-base) var(--qc-ease-in);
+}
+:root[data-shell='v2'] .v2-pill[data-open] .v2-pill__clip {
+  clip-path: inset(0 0 0 0 round var(--ui-radius-md));
+  transition: clip-path var(--qc-dur-moderate) var(--qc-ease-out);
+}
+:root[data-shell='v2'] .v2-pill__track {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-selected);
+}
+:root[data-shell='v2'] .v2-pill[data-open] .v2-pill__track {
+  background: color-mix(in srgb, var(--ui-bg-selected) 70%, var(--ui-bg-surface));
+}
+/* The chosen stage's own background, under the three (closed: hidden). */
+:root[data-shell='v2'] .v2-pill__ind {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 56px;
+  height: 24px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-surface);
+  box-shadow:
+    0 1px 2px rgb(20 20 30 / 0.1),
+    0 0 0 0.5px rgb(20 20 30 / 0.06);
+  opacity: 0;
+  transform: translateX(calc(var(--stage-i) * 57px));
+  transition:
+    transform var(--qc-dur-base) var(--qc-ease-out),
+    opacity var(--qc-dur-fast) var(--qc-ease-in);
+}
+:root[data-shell='v2'] .v2-pill[data-open] .v2-pill__ind {
+  opacity: 1;
+  transition:
+    transform var(--qc-dur-base) var(--qc-ease-out),
+    opacity var(--qc-dur-base) var(--qc-ease-out) 40ms;
+}
+:root[data-shell='v2'] .v2-pill__seg {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 1px;
+  padding: 2px;
+}
+:root[data-shell='v2'] .v2-pill__item {
+  flex: none;
+  width: 56px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: none;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--qc-dur-fast) var(--qc-ease-in),
+    transform var(--qc-dur-base) var(--qc-ease-in-out),
+    color var(--qc-dur-fast);
+}
+/* Closed: only the chosen stage shows, in the middle (left of the ⌄). */
+:root[data-shell='v2'] .v2-pill__item[data-checked] {
+  color: var(--ui-text-primary);
+  font-weight: 600;
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(calc(50px - var(--stage-i) * 57px));
+}
+:root[data-shell='v2'] .v2-pill[data-open] .v2-pill__item {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  transition:
+    opacity var(--qc-dur-base) var(--qc-ease-out) 60ms,
+    transform var(--qc-dur-moderate) var(--qc-ease-out),
+    color var(--qc-dur-fast);
+}
+:root[data-shell='v2'] .v2-pill[data-open] .v2-pill__item[data-checked] {
+  transition:
+    transform var(--qc-dur-moderate) var(--qc-ease-out),
+    color var(--qc-dur-fast);
+}
+:root[data-shell='v2'] .v2-pill[data-open] .v2-pill__item[data-unchecked]:hover {
+  color: var(--ui-text-primary);
+  background: color-mix(in srgb, var(--ui-bg-surface) 55%, transparent);
+}
+:root[data-shell='v2'] .v2-pill__item:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: -2px;
+}
+:root[data-shell='v2'] .v2-pill__chev {
+  position: absolute;
+  top: 8px;
+  left: calc(50% + 15px);
+  display: flex;
+  color: var(--ui-text-muted);
+  pointer-events: none;
+  transition: opacity var(--qc-dur-base) var(--qc-ease-out) 60ms;
+}
+:root[data-shell='v2'] .v2-pill[data-open] .v2-pill__chev {
+  opacity: 0;
+  transition: opacity var(--qc-dur-instant) linear;
+}
+/* Reduce Motion, lite and test mode: no transition at all, it simply opens, closes and switches
+   (qc191.md 動效). The `*` rules in styles.css keep a `fast` fade with !important, so this must
+   be !important too to take it away. */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-shell='v2'] :is(.v2-pill, .v2-pill *) {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+  }
+}
+:root[data-shell='v2']:is([data-motion='lite'], [data-motion='off']) :is(.v2-pill, .v2-pill *) {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}

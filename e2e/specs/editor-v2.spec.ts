@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { expectSideOn, toggleSideTab } from '../fixtures/side.js';
 import { switchToV2 } from '../fixtures/shell.js';
 
 /*
@@ -31,8 +32,6 @@ const content = (page: Page): Locator => pane(page).locator('.qc-md-editor__cont
 const format = (page: Page): Locator => pane(page).getByRole('toolbar', { name: '格式' });
 const status = (page: Page): Locator => pane(page).getByRole('contentinfo', { name: '狀態列' });
 const bar = (page: Page): Locator => pane(page).getByRole('group', { name: '作品列' });
-const inspector = (page: Page, name: string): Locator =>
-  bar(page).getByRole('toolbar', { name: '檢查器' }).getByRole('button', { name, exact: true });
 const side = (page: Page): Locator => pane(page).locator('section.side');
 const selectionBar = (page: Page): Locator => page.getByRole('toolbar', { name: 'AI 工具' });
 
@@ -182,14 +181,14 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
   });
 
   await test.step('屬性：狀態立即存；版本連到歷史；歷史的列可直接恢復（先確認）', async () => {
-    await inspector(page, '屬性').click();
+    await toggleSideTab(page, '屬性');
     const props = side(page).getByRole('complementary', { name: '屬性' });
     await props.getByRole('combobox', { name: '狀態' }).click();
     await page.getByRole('option', { name: '待審核' }).click();
     await expect.poll(async () => (await c.works.get(work.id)).status).toBe('in_review');
     await expect(bar(page)).toContainText('待審核');
     await props.getByRole('button', { name: '在「歷史」查看' }).click();
-    await expect(inspector(page, '歷史')).toHaveAttribute('aria-pressed', 'true');
+    await expectSideOn(page, '歷史');
     const history = side(page).getByRole('complementary', { name: '版本歷史' });
     const before = (await c.works.revisions(work.id)).items.length;
     await history.getByRole('button', { name: '恢復 r1', exact: true }).click();
@@ -235,7 +234,7 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
   });
 
   await test.step('AI 檢查器：作用範圍、已寫入正文（差異、撤銷、快照在歷史）、建議直接執行', async () => {
-    await inspector(page, 'AI').click();
+    await toggleSideTab(page, 'AI');
     const ai = side(page).getByRole('complementary', { name: 'AI' });
     const written = ai.getByRole('status', { name: '已寫入正文' });
     await expect(written).toContainText('寫入前已留快照');
@@ -302,7 +301,7 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
       };
       requestAnimationFrame(frame);
     })()`);
-    await inspector(page, '素材').click();
+    await toggleSideTab(page, '素材');
     const drawer = side(page).getByRole('complementary', { name: '素材抽屜' });
     const tiles = drawer.getByRole('option');
     await expect(tiles).toHaveCount(5);
@@ -321,7 +320,7 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
 
   await test.step('窄：檢查器開著時工具列收進「更多」，沒有橫向捲軸', async () => {
     await page.setViewportSize({ width: 1024, height: 768 });
-    await inspector(page, '屬性').click();
+    await toggleSideTab(page, '屬性');
     const strip = pane(page).locator('.v2-edtb');
     await expect
       .poll(() =>

@@ -83,10 +83,10 @@ test('服務端文字跟隨介面語言：English 的 AI 錯誤、简体的備�
     await page.getByRole('button', { name: new RegExp(TITLE) }).click();
     let panel: Locator;
     if (V2) {
-      // Shell v2: the AI inspector of the 作品列 (showSideTab names it in 繁體中文 only). A way
-      // is picked, then 改寫全文 asks once for the whole text.
+      // Shell v2: the sidebar's AI tab, through the 作品列's toggle (QC-191; 「AI」 in every
+      // language). A way is picked, then 改寫全文 asks once for the whole text.
       const pane = page.locator('.tab-pane:not([hidden])');
-      await pane.locator('.v2-modebar [data-inspector="ai"]').click();
+      await showSideTab(page, 'AI');
       panel = pane.locator('section.side').getByRole('complementary', { name: 'AI' });
       await panel.getByRole('button', { name: 'Polish', exact: true }).click();
       await panel.getByRole('button', { name: 'Rewrite all', exact: true }).click();

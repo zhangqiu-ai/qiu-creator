@@ -3,6 +3,7 @@ import { fail, ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
 import { checkLayout, settle } from '../fixtures/layout.js';
 import { switchToV2 } from '../fixtures/shell.js';
+import { showSideTab } from '../fixtures/side.js';
 
 /*
  * QC-161 M6: V-10 in v2, against a fake Claude (CREATORHUB_HOME is temporary):
@@ -201,7 +202,7 @@ test('v2 AI 失敗：原稿不動、就地重試（QC-161 M6：V-10 ②）', asy
   const { page, upstream } = desktop;
   const { c, work } = await setUp(desktop);
   await open(page, '阳台番茄');
-  await pane(page).locator('.v2-modebar [data-inspector="ai"]').click();
+  await showSideTab(page, 'AI');
   const ai = pane(page).locator('section.side').getByRole('complementary', { name: 'AI' });
   await expect(ai).toContainText(/作用範圍\s*全文/);
   upstream.script('anthropic', fail('anthropic', 400, 'bad request'));

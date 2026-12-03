@@ -23,20 +23,29 @@
   background: var(--ui-bg-panel);
   -webkit-app-region: drag;
 }
+:root[data-shell='v2'] .v2-top {
+  --v2-lead: 8px;
+}
 :root[data-shell='v2'] .v2-top__lead {
   flex: none;
-  width: 8px;
+  width: var(--v2-lead);
 }
 /* The traffic lights, the sidebar toggle and ‹ › sit in the sidebar's first row; in the
    52 px rail they run on into this bar, which starts after them. */
-:root[data-shell='v2'] .v2-frame[data-rail] .v2-top__lead {
-  width: calc(var(--qc-chrome-end) + 6px - var(--ui-sidebar-rail));
+:root[data-shell='v2'] .v2-frame[data-rail] .v2-top {
+  --v2-lead: calc(var(--qc-chrome-end) + 6px - var(--ui-sidebar-rail));
 }
+/* QC-191: the tabs end 12 px left of the closed stage pill (68 wide, at the window's middle),
+   on every page, so they never move when the pill comes and goes. */
 :root[data-shell='v2'] .v2-top__tabs {
-  flex: 1 1 0;
+  flex: none;
+  width: max(0px, calc(50vw - 34px - 12px - var(--v2-side, 0px) - var(--v2-lead)));
   min-width: 0;
   display: flex;
   align-items: stretch;
+}
+:root[data-shell='v2'] .v2-top__tabs[data-plus-in-menu] .v2-top__new {
+  display: none;
 }
 :root[data-shell='v2'] .v2-top__strip {
   flex: 0 1 auto;
@@ -47,11 +56,13 @@
   flex: none;
   display: flex;
   align-items: center;
-  padding: 0 6px;
+  /* QC-191: 28 wide, as the prototype's, so one 120 tab and 「＋」 fit beside the pill at 760. */
+  padding: 0;
   -webkit-app-region: no-drag;
 }
 :root[data-shell='v2'] .v2-top__save {
   flex: none;
+  margin-left: auto;
   display: flex;
   align-items: center;
   padding-left: 12px;
@@ -82,7 +93,7 @@
   padding-left: 20px;
 }
 
-/* Work tabs in the top bar (board 04 ①): 220 px, shrinking to 120, never scrolling. */
+/* Work tabs in the top bar (board 04 ①, QC-191): 220 px, shrinking to 120, then scrolling. */
 :root[data-shell='v2'] .v2-top .tabbar {
   flex: 0 1 auto;
   min-width: 0;
@@ -91,21 +102,38 @@
   background: transparent;
   -webkit-app-region: no-drag;
 }
-/* Sized by their tabs (v1's strip has a zero basis, which squeezed them with room to spare). */
+/* Sized by their tabs (v1's strip has a zero basis, which squeezed them with room to spare).
+   It scrolls (v1's rule) once they are all 120; the fades are 18 px (QC-191). */
 :root[data-shell='v2'] .v2-top .tabbar__strip {
   flex: 0 1 auto;
-  overflow: hidden;
+}
+:root[data-shell='v2'] .v2-top .tabbar__strip--fade-right {
+  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent);
+}
+:root[data-shell='v2'] .v2-top .tabbar__strip--fade-left {
+  mask-image: linear-gradient(to left, #000 calc(100% - 18px), transparent);
+}
+:root[data-shell='v2'] .v2-top .tabbar__strip--fade-left.tabbar__strip--fade-right {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 18px,
+    #000 calc(100% - 18px),
+    transparent
+  );
 }
 :root[data-shell='v2'] .v2-top .tabbar__strip > * {
   flex: 0 1 auto;
   display: flex;
   min-width: 0;
 }
-/* An explicit width, so the strip knows its tabs want 220 each (their titles have no width of their own). */
+/* An explicit width, so the strip knows its tabs want 220 each (their titles have no width of their own).
+   Never under 120, unless the strip itself is narrower (a wide sidebar beside a narrow window): then a
+   tab is the strip's width, not cut by its edge. */
 :root[data-shell='v2'] .v2-top .tab-slot {
   flex: 0 1 220px;
   width: 220px;
-  min-width: 120px;
+  min-width: min(120px, 100%);
   display: flex;
 }
 :root[data-shell='v2'] .v2-top .tab {
@@ -139,7 +167,15 @@
 :root[data-shell='v2'] .v2-top .tabbar__all {
   display: flex;
   align-items: center;
+  padding: 0;
+  border-left: 0;
   -webkit-app-region: no-drag;
+}
+/* QC-191: only 「⌄」, 28 wide like 「＋」. */
+:root[data-shell='v2'] .v2-top .tabbar__all-btn {
+  justify-content: center;
+  width: 28px;
+  padding: 0;
 }
 
 /* The editor's grid: its tab bar went up to the top bar. */
