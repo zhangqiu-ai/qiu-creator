@@ -1,13 +1,5 @@
 
 
-## QC-191: 創作／適配／發佈切換移到頂部置中、hover 顯示
-
-**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend, prototype
-
-使用者 2026-12-03 回報：作品頁的「創作／適配／發佈」切換放在內容列右側，切換後右側工具不同導致它跟著移位。要求移到視窗頂部（分頁列那一行）置中，滑鼠 hover 時以順滑動效顯示、離開後隱藏，位置固定不再亂跑，且不能影響分頁列。新互動，先出原型由使用者核准再實作。使用者已選「常駐小標籤、hover 展開」。併入：工具列與右側面板分頁重複，只留面板分頁，工具列改一顆面板開關加快捷鍵（使用者已核准方向，見 docs/decisions.md）。
-
-**Started:** 2026-12-03。原型 PT-20261203-001 使用者核准（docs/evidence/qc191/qc191.md、docs/design/prototype/qc191/stage-pill.html）。
-
 ## QC-159: e2e 自動版面檢查（多寬度）
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3, test
