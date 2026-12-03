@@ -8,7 +8,7 @@
 
 - **狀態**：
   - ✅：v2 有，且行為和 v1 相同或依決策改過。
-  - ✅＊：v2 有，但這一列在 v2 只有部分自動測試，其餘靠 v1 spec。v1 spec 還在 `e2e/v2-lane.json` 的 `known`（測試專員在 M7 前搬完）。
+  - ✅＊：v2 有，但這一列在 v2 只有部分自動測試，其餘靠 v1 spec。v1 spec 還在 `e2e/v2-lane.json` 的 `known`。2026-12-02 known 清到 0（main 8d67e02），全表已沒有 ✅＊；行號以 8d67e02 為準。
 - **測試欄**：列出在 v2 跑的 spec。v1 spec 只在沒有 v2 spec 時才列，並標「v1」。
 - 這份表的根據是程式碼與 spec；沒有逐列手動重點。手動走過的部分見各批 m*.md。
 
@@ -19,8 +19,8 @@
 | A1 | 全部作品（計數、Agent 工作中） | 側欄「作品 › 全部作品」，計數中性，Agent 工作中有點 | ✅ | shell-v2、layout-matrix-v2 |
 | A2 | 未分類 | 側欄「作品 › 未分類」 | ✅ | shell-v2 |
 | A3 | Agent 提案（徽章） | 側欄「作品 › Agent 提案」，徽章照舊；提案頁 v2 外形（M6 第二批） | ✅ | shell-v2、pages-v2、layout-matrix-v2（M6 第三批加入） |
-| A4 | 項目區（折疊、新增、F2、⌥↑↓、拖曳、拖作品＝加入、右鍵、封存群組） | 側欄「項目 ＋」，元件沿用 | ✅＊ | shell-v2、shell-v2-sidebar-width；v1：library-projects、projects-motion（known） |
-| A5 | 項目分組、系列 | 項目頁內 | ✅＊ | layout-matrix-v2（project 頁）；project-groups 在測試專員 b116924 移出 known，合併後是 ✅ |
+| A4 | 項目區（折疊、新增、F2、⌥↑↓、拖曳、拖作品＝加入、右鍵、封存群組） | 側欄「項目 ＋」，元件沿用 | ✅ | shell-v2、shell-v2-sidebar-width；library-projects:52（拖放加入、F2、勾選、右鍵刪除與復原）、projects-motion:52（收起時的「項目」選單）、overlays-motion（封存）在 v2 lane（2026-12-02 known 清空）。⌥↑↓ 排序只有 projects.test（unit）；兩種外殼都沒有按鍵路徑的 e2e，和 M0 時相同 |
+| A5 | 項目分組、系列 | 項目頁內 | ✅ | layout-matrix-v2（project 頁）；project-groups:76、:444、:713 在 v2 lane |
 | A6 | 素材庫 | 側欄「工具 › 素材庫」 | ✅ | shell-v2、assets-v2、pages-v2 |
 | A7 | 匯入任務 | 素材庫頁首入口；素材檢查器底部「匯入任務」（M6） | ✅ | shell-v2、assets-v2、layout-matrix-v2 |
 | A8 | AI 工作台 | 側欄「工具 › AI 工作台」 | ✅ | shell-v2、layout-matrix-v2 |
@@ -35,11 +35,11 @@
 
 | # | 項目 | v2 位置 | 狀態 | v2 測試 |
 |---|---|---|---|---|
-| B1 | 側欄切換、‹ ›、⌘[ ⌘]、歷史清單 | 頂列左側 | ✅＊ | shell-v2；v1：window-chrome（known） |
-| B2 | 作品分頁（閃一下、背景開、拖曳、改名、⌘1–9、⇧⌘[ ]） | 頂列分頁 | ✅＊ | work-v2；v1：editor-tabs（known） |
-| B3 | 全部分頁選單 | 頂列分頁右側 | ✅＊ | v1：editor-tabs（known） |
+| B1 | 側欄切換、‹ ›、⌘[ ⌘]、歷史清單 | 頂列左側 | ✅ | shell-v2；window-chrome:311、:458、:722（‹ ›、⌘[ ⌘]、歷史清單、側鍵）在 v2 lane |
+| B2 | 作品分頁（閃一下、背景開、拖曳、改名、⌘1–9、⇧⌘[ ]） | 頂列分頁 | ✅ | work-v2；editor-tabs:100、:373、:429、:566 在 v2 lane。v2 分頁列不捲動，重開看不到的分頁時換回列上並閃一下，不出「已經開啟」提示（總監 2026-12-02 決定） |
+| B3 | 全部分頁選單 | 頂列分頁右側 | ✅ | editor-tabs:429 的 v2 步驟（「⌄ n」清單：搜尋、⌘1、↩）在 v2 lane |
 | B4 | 關閉分頁的資料保護 | 同 v1 | ✅ | tab-restore、data-protection（alreadyV2） |
-| B5 | 全螢幕 | 同 v1 | ✅＊ | v1：window-chrome（known） |
+| B5 | 全螢幕 | 同 v1 | ✅ | window-chrome:100（收起與全螢幕、窄視窗）在 v2 lane |
 | B6 | 全域保存狀態 | 頂列右側，常駐顯示「已儲存」（不照 QC-071 的「已存不顯示、存完閃 2 秒」，依[決策 2026-12-02 · v2 儲存狀態常駐顯示](../../decisions.md)；v1 照舊）；失敗寫「儲存失敗」（M6） | ✅ | work-v2、states-v2、save-chip、ai-save-motion |
 
 ## C. 編輯器
@@ -59,7 +59,7 @@
 | C11 | 選取工具列（AI 直接寫入可復原；⌘J；Prompt ⇧⌘K） | 浮動工具列＋「問 AI」 | ✅ | editor-v2、editor-v2-features |
 | C12 | 配圖 | 「問 AI › 配圖」 | ✅ | editor-v2-features、ai-image-editor（已在 v2 lane，171a46a 起） |
 | C13 | 409、外部修改、唯讀、Agent 工作中 | 同 v1；v2 儲存失敗不放橫幅（M6） | ✅ | data-protection、states-v2、editor-v2 |
-| C14 | 貼圖編輯器 | 創作模式；空白狀態只有上傳與插入（決策） | ✅＊ | shortcuts-v2（⇧⌘U）、layout-matrix-v2；v1：image-post（known） |
+| C14 | 貼圖編輯器 | 創作模式；空白狀態只有上傳與插入（決策） | ✅ | shortcuts-v2（⇧⌘U）、layout-matrix-v2；image-post:91、:274 在 v2 lane（QC-185 新建選單、QC-186 張數膠囊合併後） |
 | C15 | 視頻編輯器 | 創作模式 | ✅ | video-v2 |
 
 ## D. 右側邊欄 → v2 檢查器與模式
@@ -83,26 +83,26 @@
 | E3 | 標題（跟隨、字數、優化標題） | 適配欄位組；AI 候選改成「優化標題」直接寫入（決策 M4-5） | ✅ | adapt-v2 |
 | E4 | 摘要／描述 | 適配欄位組 | ✅ | adapt-v2、publish-v2（超長擋草稿箱） |
 | E5 | 平台標籤 | 適配欄位組 | ✅ | adapt-v2 |
-| E6 | 封面 | 適配欄位組 | ✅＊ | adapt-v2；publish-data 在測試專員 b116924 移出 known（對照表在 v2-spec-parity.md），合併後是 ✅ |
+| E6 | 封面 | 適配欄位組 | ✅ | adapt-v2；publish-data:151、:425 在 v2 lane（對照表在 v2-spec-parity.md） |
 | E7 | AI 從正文提取（⌥⌘E） | 模式列「AI 智能完善」；一欄都沒寫入時就地重試（M6） | ✅ | adapt-v2、states-v2、shortcuts-v2 |
 | E8 | 套用到其他平台 | 模式列「同步到其他平台」（多欄位） | ✅ | adapt-v2 |
 | E9 | 刷到時 | 發布 › 刷到時 | ✅ | publish-v2 |
-| E10 | 正文（縮放、截斷線、AI 縮寫） | 發布 › 正文 | ✅＊ | publish-v2；v1：editor-preview（known） |
-| E11 | 公眾號排版 | 發布 › 正文畫面列「排版」 | ✅＊ | publish-v2；wechat-layout 在測試專員 b116924 移出 known（QC-175 的 helper 修好），合併後是 ✅ |
-| E12 | 複製到公眾號（⇧⌘C）等 | 模式列「⋯ 更多交付動作」 | ✅＊ | publish-v2；wechat-layout 在測試專員 b116924 移出 known，合併後是 ✅ |
+| E10 | 正文（縮放、截斷線、AI 縮寫） | 發布 › 正文 | ✅ | publish-v2；editor-preview:150、:524 在 v2 lane |
+| E11 | 公眾號排版 | 發布 › 正文畫面列「排版」 | ✅ | publish-v2；wechat-layout:192、:393 在 v2 lane |
+| E12 | 複製到公眾號（⇧⌘C）等 | 模式列「⋯ 更多交付動作」 | ✅ | publish-v2；wechat-layout:282 在 v2 lane |
 | E13 | 傳到草稿箱（⇧⌘D） | 模式列主按鈕（v2 主按鈕樣式，M6） | ✅ | publish-v2 |
-| E14 | 409、舊正文覆蓋橫幅 | 同 v1，在發布資料 | ✅＊ | adapt-v2；publish-data 在測試專員 b116924 移出 known，合併後是 ✅ |
+| E14 | 409、舊正文覆蓋橫幅 | 同 v1，在發布資料 | ✅ | adapt-v2；publish-data:151 與 editor-preview:524（409）在 v2 lane |
 
 ## F. 其他頁面與服務
 
 | # | 項目 | v2 位置 | 狀態 | v2 測試 |
 |---|---|---|---|---|
 | F1 | AI 工作台 | v2 外形（M6 第二批） | ✅ | layout-matrix-v2、ai-workbench（不在 known，v2 lane 會跑） |
-| F2 | Prompt 頁 | v2 外形；截斷提示 | ✅＊ | pages-v2、layout-matrix-v2、prompts-page 的 4 則（v2 lane）；known 只剩 prompts-page 的英文側欄那一則 |
+| F2 | Prompt 頁 | v2 外形；截斷提示 | ✅ | pages-v2、layout-matrix-v2；prompts-page 5 則都在 v2 lane（:467 的 English 從 AI Studio › Prompt library 進） |
 | F3 | 素材庫 | v2 外形；截斷提示 | ✅ | pages-v2、layout-matrix-v2、assets、asset-search（不在 known，v2 lane 會跑） |
 | F4 | 匯入任務 | v2 外形 | ✅ | layout-matrix-v2、assets-v2 |
 | F5 | 回收站 | v2 外形；截斷提示 | ✅ | pages-v2、layout-matrix-v2 |
-| F6 | 作品庫頁 | v2 外形；截斷提示；⌘N 全域 | ✅＊ | pages-v2、layout-matrix-v2、zoom-v2；v1：library-*（known） |
+| F6 | 作品庫頁 | v2 外形；截斷提示；⌘N 全域 | ✅ | pages-v2、layout-matrix-v2、zoom-v2；library-actions:55、:314、library-ia:45、library-paging:61 在 v2 lane |
 | F7 | 設定（含關於的設計樣本；M7 加回退開關） | 工作區選單 › 設定；欄位 36 高（M6） | ✅ | layout-matrix-v2（9 個分頁）、shell-switch |
 | F8 | Agent 提案、直接寫入、即時狀態 | 提案頁、檢查器、卡片狀態 | ✅ | pages-v2、editor-v2、agent-proposals、agent-live（不在 known，v2 lane 會跑） |
 | F9 | 快捷鍵 | 見 DESIGN.md「快捷鍵對照表（v2）」 | ✅ | shortcuts-v2 與表中各 spec |
