@@ -5959,6 +5959,66 @@
         "--on-action-primary（主按鈕文字色，淺 #FFFFFF／深 #202024）：畫板色票只列 16 行，QC-161 M2-1 依畫板對比度說明的「主按鈕文字」補成 token；總監 2026-11-30 驗收 M2-2 時補記，屬原型已畫出的顏色，不需重新核准。",
         "建議膠囊虛線改用 --border-control（畫板用 #A1A1AA，不在 token 內）；錯誤輸入框下方加一行原因文字（不只靠紅框）。QC-161 M2-2。"
       ]
+    },
+    {
+      "id": "PT-20261203-001",
+      "title": "QC-191 階段切換小標籤：「創作／適配／發布」移到視窗頂列正中央，hover 展開",
+      "date": "2026-12-03",
+      "status": "pending",
+      "model": "claude-opus-5-5",
+      "session": "qc-prototype",
+      "requestedBy": "使用者 via 開發總監",
+      "userRequest": "使用者 2026-12-03：模式切換在麵包屑行右側，三個階段工具數不同，切換後位置跑掉；改為視窗頂部分頁列正中間常駐小標籤，只顯示目前階段，hover 順滑展開成三段，移開縮回；固定在視窗中央，不影響分頁列。",
+      "tasks": ["QC-191"],
+      "relatedTasks": [
+        "QC-161（v2 外框、ModeSwitch）",
+        "QC-180（側欄與頂列合一）",
+        "QC-182（v2 動效清單，docs/qc161/motion-v2.md）"
+      ],
+      "prototype": "https://claude.ai/artifact/A5r4uDKbN5MBMQfdzhyzMJ",
+      "source": "docs/design/prototype/qc191/stage-pill.html",
+      "screenshots": "docs/evidence/qc191/shots/、docs/evidence/qc191/compare/",
+      "notes": "docs/evidence/qc191/qc191.md",
+      "scope": "只做 Mac 原型（互動 HTML），不改產品程式。頂列小標籤的位置、與分頁列共處、hover 意圖延遲與展開動效、鍵盤與 ⌘1–3、視窗拖曳區、只在作品頁顯示、麵包屑行右側重排；iPad 只寫說明。",
+      "decisions": [
+        "小標籤中心＝視窗中心（不是主區域中心），收合 68×28、展開 174×28。",
+        "分頁區右界固定在視窗中心 −46px，每一頁都一樣（作品庫等沒有小標籤也不放寬）；分頁 220→120 壓縮後橫向捲動，兩端淡出，溢出出現「全部分頁 ⌄」；760 寬時 ＋ 收進 ⌄ 選單（新分頁 ⌘T）。",
+        "展開是浮層（drop-shadow），不重排分頁；分頁塞滿時展開那一刻左側會蓋住最後一個分頁約 41px。預留展開寬度在 760 只剩約 105px，放不下一個分頁，所以不採用。",
+        "動效：進入 140ms、離開 280ms；展開 moderate·out（clip-path 從中心打開，目前那段滑到位置）、其他兩段 base·out 延後 60ms、收合 base·in、換段 snappy；減少動態效果直接切換。",
+        "鍵盤：UI SDK SegmentedControl，aria-label「工作階段」；Tab 聚焦即展開，←/→ 換段，Esc 收合；⌘1/2/3 直接換段並展開 900ms 回饋（只在作品頁）。",
+        "頂列為拖曳區；小標籤 no-drag 範圍收合時 68×28、展開時 174×28。",
+        "麵包屑行拿掉切換：本階段工具 → 分隔線 → 固定五個圖示 → 主按鈕（最小寬 132px），三個階段的圖示位置相同。",
+        "iPad（第二期）：點按展開、再點切換，點外面或 3 秒無動作收合。"
+      ],
+      "adjustmentsFromBrief": [
+        "階段名稱沿用 App 現有文案「發布」（派工寫「發佈」）。",
+        "意圖延遲取使用者給的範圍內：進入 140ms、離開 280ms。"
+      ],
+      "libraryCheck": {
+        "commit": "e60c1a6",
+        "keywords": "segmented、tab bar、tabbar、toolbar、hover reveal、hover intent、dynamic island、懸停、分段、pill、mode switch、模式切換、browser tab、分頁列",
+        "used": [
+          "cases/kubai-999-025-hover-timing",
+          "cases/kubai-999-027-refined-entrances",
+          "cases/app-shell-stable-sidebar-toggle",
+          "patterns/motion-spatial-continuity",
+          "cases/fluid-scrollbar-overflow-signifier",
+          "cases/kubai-hover-shortcut-teaching"
+        ],
+        "notAdopted": [
+          "cases/splash-icon-rail-hover（液滴裝飾無關）",
+          "cases/kubai-999-002-menu-safe-triangle（沒有子選單）"
+        ]
+      },
+      "verified": [
+        "headless Chromium 截圖：1440／1024／760、側欄展開／圖示列、1／3／8／14 分頁、淺色／深色",
+        "App 內建瀏覽器取樣 computed style，確認 clip-path、位移、透明度平滑過渡且可中斷"
+      ],
+      "notVerified": [
+        "真實 Electron 的 -webkit-app-region 命中範圍",
+        "VoiceOver 實際朗讀",
+        "中文輸入法候選窗與頂列（頂列無輸入框，預期無影響）"
+      ]
     }
   ]
 }
