@@ -1,11 +1,5 @@
 {
-  "known": [
-    {
-      "file": "overlay-close-flicker.spec.ts",
-      "title": "關閉對話框、大圖預覽、選單、popover、懸停卡片、工具提示、側欄收合：只淡出一次，不閃、不跳（QC-134）",
-      "why": "QC-182：v2 側欄收合時標籤一幀內消失，沒有淡出"
-    }
-  ],
+  "known": [],
   "v1Only": [
     {
       "file": "shell-switch.spec.ts",
