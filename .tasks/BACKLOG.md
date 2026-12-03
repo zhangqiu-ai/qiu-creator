@@ -1,5 +1,11 @@
 # Backlog
 
+## QC-188: ai-undo-shortcut（⌘Z）間歇失敗
+
+**Priority:** P0 | **Assignee:** qc-bugfix | **Tags:** M7, e2e
+
+QC-183 的 ai-undo-shortcut spec 間歇失敗，擋 M7 gate。前端量測：origin/main normal 50/50、motion 3/50 失敗；qc161-m7 normal 1/5、motion 1/5 失敗；每次都卡在同一條斷言，v1、v2 都會。要找出根因（產品競態或測試時序），修根因；不准放寬斷言、加長逾時或重試。修好後在 main 與 qc161-m7 各連跑至少 30 次、兩種模式 0 失敗。M7 分支失敗率較高，要確認 M7 是否加劇。
+
 ## QC-178: 大作品打字每字約 60 ms
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** M3, frontend
