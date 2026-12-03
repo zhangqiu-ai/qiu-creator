@@ -123,3 +123,52 @@ export function inspectorResized(
   if (panel !== null) play(panel, { from: { x: grewBy }, duration: 'moderate', curve: 'inOut' });
   if (work !== null) play(work, { from: { x: grewBy / 2 }, duration: 'moderate', curve: 'inOut' });
 }
+
+const closing = new WeakMap<Element, Animation>();
+
+/**
+ * QC-192: what lay below a block that went (the delivery's result in 發布, closed with ×) slides
+ * up into its place: it already is there, and is drawn from `by` px lower (`moderate`, inOut,
+ * transform only), from where it is now if it is interrupted. Reduced motion and test mode: straight there.
+ */
+export function gapClosed(below: Element, by: number): void {
+  const mode = currentMotionMode();
+  const before = closing.get(below);
+  let from = by;
+  if (before !== undefined) {
+    const m = new DOMMatrixReadOnly(
+      getComputedStyle(below).transform === 'none' ? undefined : getComputedStyle(below).transform,
+    );
+    from += m.m42;
+    before.cancel();
+    closing.delete(below);
+  }
+  if (!moves(mode) || from <= 0) return;
+  const run = below.animate(
+    [{ transform: `translateY(${String(from)}px)` }, { transform: 'translateY(0)' }],
+    { duration: duration.moderate, easing: easing.inOut },
+  );
+  closing.set(below, run);
+  run.onfinish = () => {
+    if (closing.get(below) === run) closing.delete(below);
+  };
+}
+
+/**
+ * Calls {@link gapClosed} for the element after `block` each time `block` gets shorter
+ * (a result closed, a progress list ended); stops with the returned function.
+ */
+export function followGap(block: HTMLElement): () => void {
+  let height = block.getBoundingClientRect().height;
+  const watch = new ResizeObserver(() => {
+    const now = block.getBoundingClientRect().height;
+    const by = height - now;
+    height = now;
+    const below = block.nextElementSibling;
+    if (by > 0 && below !== null) gapClosed(below, by);
+  });
+  watch.observe(block);
+  return () => {
+    watch.disconnect();
+  };
+}

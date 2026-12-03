@@ -583,6 +583,16 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  /*
+   * Part of the column, not a window of its own (QC-192). v1's .wx-layout is a band in the
+   * preview panel, capped at 45% of it with a scrollbar of its own; here it sits in the right
+   * column, whose own scroll carries it, so no cap, no scrollbar, no band of v1's.
+   */
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  background: none;
 }
 
 /* The status bar's counts are a button (they open 發布檢查). */
