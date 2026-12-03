@@ -458,8 +458,10 @@ test('紀錄：作品列表的草稿箱標記與已修改未重傳、歷史時�
   await test.step('作品列表：草稿箱次數與最後結果，已修改未重傳', async () => {
     await goTo(page, '全部作品');
     const chip = page.locator('[data-draft-chip="ok"]');
-    await expect(chip).toContainText('草稿箱 · 1 次');
-    await expect(page.locator('.dr-chip__mod')).toHaveText('已修改，未重傳');
+    // A short mark; the count, the time and 「已修改，未重傳」 are in its tooltip (QC-193).
+    await expect(chip).toHaveText('已送草稿');
+    await expect(chip).toHaveAttribute('data-tip', /草稿箱 · 1 次 · .+ 成功 · 已修改，未重傳/);
+    await expect(chip).toHaveAttribute('data-modified', 'true');
     await shot(page, '26-library');
   });
 

@@ -765,16 +765,15 @@
   background: var(--qc-warn-soft);
   color: var(--qc-warn);
 }
-.dr-chip__mod {
-  display: block;
-  font-size: 11px;
-  color: var(--qc-ink3);
+.dr-chip {
+  flex: none;
 }
-.dr-chip-wrap {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 1px;
+/* A draft the work has moved on from (「已修改，未重傳」 is in the tooltip): a dot, no extra line. */
+.dr-chip__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--qc-warn);
 }
 
 /* ── 歷史 timeline ── */

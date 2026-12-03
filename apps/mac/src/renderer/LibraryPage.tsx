@@ -2284,34 +2284,40 @@ function WorkCard({
   ]
     .filter(Boolean)
     .join(' ');
+  // Two lines in every card, drawn the same whatever is on them (QC-193): the status, type and date
+  // on the first (one line, the date at the right edge), the project and the draft mark on the second.
   const meta = (
-    <span className="wcard__meta">
-      <Chip tone={WORK_STATUS[work.status].tone}>{WORK_STATUS[work.status].label}</Chip>
-      {isMissing(work) ? (
-        <MissingChip />
-      ) : (
-        <span className="wcard__type">{WORK_TYPE[work.type].label}</span>
-      )}
-      {work.storage_mode === 'external' && (
-        <span className="wcard__ext" title={source?.label ?? undefined}>
-          <Icon name="folder" size={11} />
-        </span>
-      )}
-      <span className="wcard__proj">{label}</span>
-      <DraftChip workId={work.id} />
-      {live !== undefined && (live.state === 'needs_attention' || live.state === 'error') ? (
-        <LiveAction
-          v={live}
-          onReview={() => {
-            onReview?.();
-          }}
-          onRetry={() => {
-            onRetry?.();
-          }}
-        />
-      ) : (
-        <span className="wcard__when">{formatWhen(work.updated_at)}</span>
-      )}
+    <span className="wcard__meta wcard__meta--rows">
+      <span className="wcard__line">
+        <Chip tone={WORK_STATUS[work.status].tone}>{WORK_STATUS[work.status].label}</Chip>
+        {isMissing(work) ? (
+          <MissingChip />
+        ) : (
+          <span className="wcard__type">{WORK_TYPE[work.type].label}</span>
+        )}
+        {work.storage_mode === 'external' && (
+          <span className="wcard__ext" title={source?.label ?? undefined}>
+            <Icon name="folder" size={11} />
+          </span>
+        )}
+        {live !== undefined && (live.state === 'needs_attention' || live.state === 'error') ? (
+          <LiveAction
+            v={live}
+            onReview={() => {
+              onReview?.();
+            }}
+            onRetry={() => {
+              onRetry?.();
+            }}
+          />
+        ) : (
+          <span className="wcard__when">{formatWhen(work.updated_at)}</span>
+        )}
+      </span>
+      <span className="wcard__sub">
+        <span className="wcard__proj">{label}</span>
+        <DraftChip workId={work.id} />
+      </span>
     </span>
   );
   const tooltip = [work.title, source?.file ?? source?.label ?? sourceLabel(work)].join('\n');
