@@ -1,0 +1,1694 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>階段切換小標籤</title>
+    <meta name="claude:viewport-fit-sides" content="cover" />
+    <style>
+      /* Layout: control strip on top, then a scaled Mac window mock (true px inside), a live measurement line, then the spec notes. */
+      :root {
+        --page: #ededf0;
+        --sheet: #ffffff;
+        --app: #ffffff;
+        --side: #f5f5f6;
+        --sel: #ebebef;
+        --hover: #f0f0f3;
+        --line: #e5e5e9;
+        --ctrl: #8c8c97;
+        --ink: #242429;
+        --ink2: #64646f;
+        --ink3: #686873;
+        --primary: #242429;
+        --on-primary: #ffffff;
+        --ai: #6c58a8;
+        --ai-soft: #f1eef9;
+        --ok: #1a6e4f;
+        --warn: #85580f;
+        --focus: #526ac8;
+        --pill-drop: drop-shadow(0 4px 10px rgba(20, 20, 30, 0.14))
+          drop-shadow(0 1px 1px rgba(20, 20, 30, 0.08));
+        --seg-shadow: 0 1px 2px rgba(20, 20, 30, 0.1), 0 0 0 0.5px rgba(20, 20, 30, 0.06);
+        --hatch: rgba(82, 106, 200, 0.16);
+        --hatch-line: rgba(82, 106, 200, 0.55);
+        --ui:
+          -apple-system, BlinkMacSystemFont, 'PingFang TC', 'PingFang SC', 'Noto Sans TC',
+          sans-serif;
+        --mono: ui-monospace, 'SF Mono', Menlo, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --page: #111114;
+          --sheet: #1b1b1f;
+          --app: #1c1c20;
+          --side: #232328;
+          --sel: #34343b;
+          --hover: #2a2a30;
+          --line: #35353c;
+          --ctrl: #6f6f7a;
+          --ink: #f0f0f3;
+          --ink2: #b4b4bf;
+          --ink3: #a0a0ac;
+          --primary: #ececf0;
+          --on-primary: #242429;
+          --ai: #b5a4ed;
+          --ai-soft: #2e2a42;
+          --ok: #64c89b;
+          --warn: #e5b66d;
+          --focus: #9baeff;
+          --pill-drop: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.5))
+            drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4));
+          --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+          --hatch: rgba(155, 174, 255, 0.16);
+          --hatch-line: rgba(155, 174, 255, 0.55);
+          color-scheme: dark;
+        }
+      }
+      :root[data-theme='dark'] {
+        --page: #111114;
+        --sheet: #1b1b1f;
+        --app: #1c1c20;
+        --side: #232328;
+        --sel: #34343b;
+        --hover: #2a2a30;
+        --line: #35353c;
+        --ctrl: #6f6f7a;
+        --ink: #f0f0f3;
+        --ink2: #b4b4bf;
+        --ink3: #a0a0ac;
+        --primary: #ececf0;
+        --on-primary: #242429;
+        --ai: #b5a4ed;
+        --ai-soft: #2e2a42;
+        --ok: #64c89b;
+        --warn: #e5b66d;
+        --focus: #9baeff;
+        --pill-drop: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.5))
+          drop-shadow(0 1px 1px rgba(0, 0, 0, 0.4));
+        --seg-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+        --hatch: rgba(155, 174, 255, 0.16);
+        --hatch-line: rgba(155, 174, 255, 0.55);
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        background: var(--page);
+        color: var(--ink);
+        font-family: var(--ui);
+        font-size: 14px;
+        line-height: 1.55;
+        margin: 0;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+      }
+      .wrap {
+        max-width: 1480px;
+        margin: 0 auto;
+        padding-block: 28px 64px;
+        padding-left: max(16px, env(safe-area-inset-left, 0px));
+        padding-right: max(16px, env(safe-area-inset-right, 0px));
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+      h1 {
+        font-size: 24px;
+        line-height: 1.3;
+        margin: 0;
+        font-weight: 700;
+      }
+      .lede {
+        margin: 4px 0 0;
+        color: var(--ink2);
+        max-width: 70ch;
+      }
+      .ctl {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 14px;
+        align-items: center;
+        font-size: 13px;
+      }
+      .ctl .grp {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .ctl .grp > span {
+        color: var(--ink3);
+      }
+      .opt {
+        display: inline-flex;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--sheet);
+        overflow: hidden;
+      }
+      .opt button {
+        border: 0;
+        background: none;
+        padding: 5px 10px;
+        cursor: pointer;
+        font-size: 12.5px;
+        color: var(--ink2);
+      }
+      .opt button[aria-pressed='true'] {
+        background: var(--sel);
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .opt button + button {
+        border-left: 1px solid var(--line);
+      }
+      .sw {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--sheet);
+        cursor: pointer;
+        font-size: 12.5px;
+      }
+      .sw input {
+        margin: 0;
+        accent-color: var(--primary);
+      }
+      .opt button:focus-visible,
+      .sw:focus-within,
+      .tbtn:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
+      }
+      .stagebox {
+        position: relative;
+        overflow: hidden;
+        border-radius: 12px;
+      }
+      .meter {
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--ink3);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+      }
+      .meter b {
+        color: var(--ok);
+        font-weight: 600;
+      }
+      .meter b.bad {
+        color: #b42323;
+      }
+
+      /* ---------- the window mock (true px; scaled to fit) ---------- */
+      .win {
+        position: relative;
+        height: 430px;
+        background: var(--app);
+        border-radius: 11px;
+        overflow: hidden;
+        box-shadow:
+          0 0 0 0.5px rgba(0, 0, 0, 0.25),
+          0 18px 50px rgba(20, 20, 30, 0.18);
+        transform-origin: top left;
+      }
+      .side {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        background: var(--side);
+        border-right: 1px solid var(--line);
+      }
+      .side .nav {
+        position: absolute;
+        top: 52px;
+        left: 8px;
+        right: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        font-size: 13px;
+        color: var(--ink2);
+      }
+      .side .nav div {
+        height: 30px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 10px;
+        border-radius: 6px;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .side .nav div.on {
+        background: var(--sel);
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .side .nav i {
+        width: 14px;
+        height: 14px;
+        border-radius: 4px;
+        border: 1.6px solid currentColor;
+        flex: none;
+        opacity: 0.75;
+      }
+      .side.rail .nav .lbl {
+        display: none;
+      }
+      .side.rail .nav div {
+        justify-content: center;
+        padding: 0;
+      }
+      .chrome {
+        position: absolute;
+        top: 0;
+        left: 0;
+        height: 44px;
+        display: flex;
+        align-items: center;
+        z-index: 6;
+      }
+      .lights {
+        position: absolute;
+        left: 20px;
+        top: 16px;
+        display: flex;
+        gap: 8px;
+      }
+      .lights i {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        display: block;
+      }
+      .cbtn {
+        position: absolute;
+        top: 8px;
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--ink2);
+      }
+      svg.i {
+        width: 16px;
+        height: 16px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .top {
+        position: absolute;
+        top: 0;
+        right: 0;
+        height: 44px;
+        border-bottom: 1px solid var(--line);
+        background: var(--side);
+      }
+      .zone {
+        position: absolute;
+        top: 0;
+        height: 44px;
+        display: flex;
+        align-items: stretch;
+      }
+      .strip {
+        position: relative;
+        display: flex;
+        min-width: 0;
+        flex: 0 1 auto;
+        overflow-x: auto;
+        scrollbar-width: none;
+        scroll-behavior: smooth;
+      }
+      .strip::-webkit-scrollbar {
+        display: none;
+      }
+      .strip.fl {
+        mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 100%);
+      }
+      .strip.fr {
+        mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 18px), transparent 100%);
+      }
+      .strip.fl.fr {
+        mask-image: linear-gradient(
+          to right,
+          transparent 0,
+          #000 18px,
+          #000 calc(100% - 18px),
+          transparent 100%
+        );
+      }
+      .tab {
+        flex: 0 1 220px;
+        width: 220px;
+        min-width: 120px;
+        margin-top: 6px;
+        height: 38px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 6px 0 12px;
+        border-radius: 8px 8px 0 0;
+        border: 1px solid transparent;
+        border-bottom: 0;
+        font-size: 12.5px;
+        color: var(--ink2);
+        white-space: nowrap;
+        cursor: default;
+        position: relative;
+      }
+      .tab:hover {
+        background: var(--hover);
+        color: var(--ink);
+      }
+      .tab.on {
+        background: var(--app);
+        color: var(--ink);
+        border-color: var(--line);
+        margin-bottom: -1px;
+        height: 39px;
+        z-index: 1;
+      }
+      .tab .t {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        flex: 1;
+        min-width: 0;
+      }
+      .tab .x {
+        opacity: 0.55;
+        display: flex;
+      }
+      .tbtn {
+        width: 28px;
+        height: 28px;
+        align-self: center;
+        border-radius: 6px;
+        border: 0;
+        background: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--ink2);
+        flex: none;
+        cursor: pointer;
+      }
+      .tbtn:hover {
+        background: var(--hover);
+      }
+      .save {
+        position: absolute;
+        right: 12px;
+        top: 0;
+        height: 44px;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 12.5px;
+        color: var(--ink2);
+        white-space: nowrap;
+      }
+      .drag {
+        position: absolute;
+        top: 0;
+        height: 44px;
+        pointer-events: none;
+        z-index: 8;
+        background: repeating-linear-gradient(135deg, var(--hatch) 0 6px, transparent 6px 12px);
+        border-left: 1px dashed var(--hatch-line);
+        border-right: 1px dashed var(--hatch-line);
+      }
+      .main {
+        position: absolute;
+        top: 44px;
+        right: 0;
+        bottom: 0;
+        background: var(--app);
+      }
+      .crumb {
+        height: 46px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 12px 0 16px;
+        border-bottom: 1px solid var(--line);
+        white-space: nowrap;
+        position: relative;
+        z-index: 5;
+      }
+      .crumb .path {
+        font-size: 12.5px;
+        color: var(--ink3);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+        flex: 0 1 auto;
+      }
+      .crumb .path b {
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .crumb .st {
+        font-size: 11.5px;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: var(--sel);
+        color: var(--ink2);
+        flex: none;
+      }
+      .crumb .sp {
+        flex: 1 1 0;
+        min-width: 8px;
+      }
+      .crumb .acts {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: none;
+      }
+      .ibtn {
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--ink2);
+      }
+      .tbx {
+        height: 28px;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 0 10px;
+        border-radius: 6px;
+        border: 1px solid var(--line);
+        background: var(--sheet);
+        font-size: 12.5px;
+        color: var(--ink);
+      }
+      .tbx.ai {
+        color: var(--ai);
+        border-color: transparent;
+        background: var(--ai-soft);
+      }
+      .pbtn {
+        height: 30px;
+        min-width: 132px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 0 12px;
+        border-radius: 7px;
+        background: var(--primary);
+        color: var(--on-primary);
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+      .pbtn.ghost {
+        background: none;
+        color: var(--ink3);
+        font-weight: 400;
+        justify-content: flex-end;
+        padding: 0;
+      }
+      .sep {
+        width: 1px;
+        height: 18px;
+        background: var(--line);
+        margin: 0 2px;
+      }
+      .body {
+        position: absolute;
+        top: 47px;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        display: flex;
+        justify-content: center;
+        padding: 34px 24px;
+        overflow: hidden;
+      }
+      .panel {
+        position: absolute;
+        top: 47px;
+        right: 0;
+        bottom: 0;
+        background: var(--app);
+        border-left: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+        z-index: 3;
+      }
+      .panel.drawer {
+        box-shadow: -12px 0 32px rgba(20, 20, 30, 0.16);
+      }
+      .phead {
+        height: 44px;
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        padding: 0 10px;
+        border-bottom: 1px solid var(--line);
+      }
+      .ptab {
+        position: relative;
+        height: 28px;
+        min-width: 28px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 0 7px;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        color: var(--ink2);
+        font-size: 12.5px;
+        cursor: pointer;
+      }
+      .ptab:hover {
+        background: var(--hover);
+        color: var(--ink);
+      }
+      .ptab[aria-selected='true'] {
+        background: var(--sel);
+        color: var(--ink);
+        font-weight: 600;
+        padding: 0 9px 0 7px;
+      }
+      .ptab:focus-visible,
+      .ptog:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 1px;
+      }
+      .pbody {
+        flex: 1;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        font-size: 12.5px;
+        color: var(--ink2);
+        overflow: hidden;
+      }
+      .pbody b {
+        color: var(--ink);
+        font-size: 13px;
+      }
+      .ptog {
+        width: 30px;
+        height: 30px;
+        border-radius: 7px;
+        border: 0;
+        background: none;
+        color: var(--ink2);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        position: relative;
+        flex: none;
+      }
+      .ptog:hover {
+        background: var(--hover);
+        color: var(--ink);
+      }
+      .ptog[aria-expanded='true'] {
+        background: var(--sel);
+        color: var(--ink);
+      }
+      [data-tip]::after {
+        content: attr(data-tip);
+        position: absolute;
+        top: calc(100% + 6px);
+        right: 0;
+        z-index: 20;
+        white-space: pre;
+        text-align: left;
+        font-size: 12px;
+        font-weight: 400;
+        line-height: 1.5;
+        padding: 5px 8px;
+        border-radius: 6px;
+        background: var(--ink);
+        color: var(--app);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 120ms ease-in 0ms;
+      }
+      .phead [data-tip]::after {
+        right: auto;
+        left: 0;
+      }
+      [data-tip]:hover::after,
+      [data-tip].tip::after {
+        opacity: 1;
+        transition: opacity 120ms ease-out 500ms;
+      }
+      [data-tip].tip::after {
+        transition: none;
+      }
+      .lines {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        width: 100%;
+        max-width: 560px;
+      }
+      .ln {
+        height: 10px;
+        border-radius: 5px;
+        background: var(--sel);
+      }
+      .ln.t {
+        height: 20px;
+        width: 55%;
+        background: var(--ink);
+        opacity: 0.82;
+        margin-bottom: 8px;
+      }
+      .libgrid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: 12px;
+        width: 100%;
+        align-content: start;
+      }
+      .libgrid div {
+        height: 150px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: linear-gradient(var(--sheet) 0 70%, var(--side) 70%);
+      }
+
+      /* ---------- the stage pill ---------- */
+      .pill {
+        position: absolute;
+        top: 8px;
+        height: 28px;
+        width: 174px;
+        margin-left: -87px;
+        z-index: 9;
+        --d-open: 240ms;
+        --d-close: 180ms;
+        --d-fade-in: 180ms;
+        --d-fade-out: 120ms;
+        --d-slide: 200ms;
+        --e-out: cubic-bezier(0.22, 1, 0.36, 1);
+        --e-in: cubic-bezier(0.4, 0, 1, 1);
+        --e-io: cubic-bezier(0.45, 0, 0.25, 1);
+        --wc: 68px;
+        --cut: calc((174px - var(--wc)) / 2);
+      }
+      .pill {
+        filter: drop-shadow(0 0 0 transparent);
+        transition: filter var(--d-close) var(--e-in);
+      }
+      .pill.open {
+        filter: var(--pill-drop);
+        transition: filter var(--d-open) var(--e-out);
+      }
+      .pill .clip {
+        position: absolute;
+        inset: 0;
+        clip-path: inset(0 var(--cut) 0 var(--cut) round 8px);
+        transition: clip-path var(--d-close) var(--e-in);
+      }
+      .pill.open .clip {
+        clip-path: inset(0 0 0 0 round 8px);
+        transition: clip-path var(--d-open) var(--e-out);
+      }
+      .pill .track {
+        position: absolute;
+        inset: 0;
+        border-radius: 8px;
+        background: var(--sel);
+      }
+      .pill.open .track {
+        background: color-mix(in srgb, var(--sel) 70%, var(--sheet));
+      }
+      .pill .ind {
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 56px;
+        height: 24px;
+        border-radius: 6px;
+        background: var(--sheet);
+        box-shadow: var(--seg-shadow);
+        opacity: 0;
+        transform: translateX(calc(var(--sel-i) * 57px));
+        transition:
+          transform var(--d-slide) var(--e-out),
+          opacity var(--d-fade-out) var(--e-in);
+      }
+      .pill.open .ind {
+        opacity: 1;
+        transition:
+          transform var(--d-slide) var(--e-out),
+          opacity var(--d-fade-in) var(--e-out) 40ms;
+      }
+      .pill [role='radiogroup'] {
+        position: absolute;
+        inset: 0;
+      }
+      .seg {
+        position: absolute;
+        top: 2px;
+        width: 56px;
+        height: 24px;
+        border: 0;
+        background: none;
+        padding: 0;
+        border-radius: 6px;
+        font-size: 12.5px;
+        color: var(--ink2);
+        cursor: pointer;
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          opacity var(--d-fade-out) var(--e-in),
+          transform var(--d-close) var(--e-io),
+          color 120ms;
+      }
+      .seg[aria-checked='true'] {
+        color: var(--ink);
+        font-weight: 600;
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateX(var(--to-center));
+      }
+      .pill.open .seg {
+        opacity: 1;
+        pointer-events: auto;
+        transform: none;
+        transition:
+          opacity var(--d-fade-in) var(--e-out) 60ms,
+          transform var(--d-open) var(--e-out),
+          color 120ms;
+      }
+      .pill.open .seg[aria-checked='true'] {
+        transition:
+          transform var(--d-open) var(--e-out),
+          color 120ms;
+      }
+      .pill.open .seg:not([aria-checked='true']):hover {
+        color: var(--ink);
+        background: color-mix(in srgb, var(--sheet) 55%, transparent);
+      }
+      .seg:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: -2px;
+      }
+      .chev {
+        position: absolute;
+        top: 9px;
+        left: calc(50% + 15px);
+        width: 10px;
+        height: 10px;
+        color: var(--ink3);
+        pointer-events: none;
+        transition: opacity var(--d-fade-in) var(--e-out) 60ms;
+      }
+      .pill.open .chev {
+        opacity: 0;
+        transition: opacity 80ms linear;
+      }
+      .kbd {
+        position: absolute;
+        left: 50%;
+        top: 34px;
+        transform: translateX(-50%);
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--ink3);
+        white-space: nowrap;
+        opacity: 0;
+        transition: opacity 120ms;
+        pointer-events: none;
+      }
+      .pill.open .kbd {
+        opacity: 0;
+      }
+      .pill.reduced,
+      .pill.reduced * {
+        transition: none !important;
+      }
+
+      .notes {
+        background: var(--sheet);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 20px 22px;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px 36px;
+      }
+      @media (max-width: 900px) {
+        .notes {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      .notes h2 {
+        font-size: 15px;
+        margin: 14px 0 4px;
+        grid-column: auto;
+      }
+      .notes section > h2:first-child {
+        margin-top: 0;
+      }
+      .notes p,
+      .notes li {
+        font-size: 13px;
+        color: var(--ink2);
+        margin: 4px 0;
+      }
+      .notes ul {
+        padding-left: 18px;
+        margin: 4px 0;
+      }
+      .notes code {
+        font-family: var(--mono);
+        font-size: 12px;
+        background: var(--side);
+        padding: 0 4px;
+        border-radius: 4px;
+        color: var(--ink);
+      }
+      .tokrow {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin: 6px 0;
+      }
+      .tokrow span {
+        font-family: var(--mono);
+        font-size: 11.5px;
+        padding: 2px 7px;
+        border-radius: 6px;
+        background: var(--side);
+        color: var(--ink2);
+      }
+      body.shot .wrap {
+        padding: 0;
+        max-width: none;
+        gap: 0;
+      }
+      body.shot .hide-shot {
+        display: none !important;
+      }
+      body.shot .win {
+        border-radius: 0;
+        box-shadow: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="hide-shot">
+        <h1>QC-191 階段切換小標籤</h1>
+        <p class="lede">
+          「創作／適配／發布」移到視窗頂列正中央，平時只露出目前階段，滑鼠停留或鍵盤聚焦時展開成三段。視窗內是實際像素，按寬度等比縮放。⌘1／⌘2／⌘3
+          可以直接切換（先點一下視窗）。
+        </p>
+      </header>
+      <div class="ctl hide-shot" role="group" aria-label="原型控制">
+        <span class="grp"
+          ><span>寬度</span
+          ><span class="opt" id="optW"
+            ><button data-v="1440">1440</button><button data-v="1024">1024</button
+            ><button data-v="760">760</button></span
+          ></span
+        >
+        <span class="grp"
+          ><span>側欄</span
+          ><span class="opt" id="optRail"
+            ><button data-v="0">展開</button><button data-v="1">圖示列</button></span
+          ></span
+        >
+        <span class="grp"
+          ><span>分頁</span
+          ><span class="opt" id="optTabs"
+            ><button data-v="1">1</button><button data-v="3">3</button><button data-v="8">8</button
+            ><button data-v="14">14</button></span
+          ></span
+        >
+        <span class="grp"
+          ><span>頁面</span
+          ><span class="opt" id="optPage"
+            ><button data-v="work">作品</button><button data-v="lib">作品庫</button></span
+          ></span
+        >
+        <span class="grp"
+          ><span>側邊欄</span
+          ><span class="opt" id="optPanel"
+            ><button data-v="0">收起</button><button data-v="1">打開</button></span
+          ></span
+        >
+        <label class="sw"><input type="checkbox" id="drag" /> 顯示拖曳區</label>
+        <label class="sw"><input type="checkbox" id="slow" /> 慢動作 ×4</label>
+        <label class="sw"><input type="checkbox" id="reduce" /> 減少動態效果</label>
+      </div>
+      <div class="stagebox" id="stagebox">
+        <div class="win" id="win" tabindex="-1" aria-label="視窗示意">
+          <div class="side" id="side"><div class="nav" id="nav"></div></div>
+          <div class="top" id="top">
+            <div class="zone" id="zone">
+              <div class="strip" id="strip"></div>
+              <button class="tbtn" id="newTab" aria-label="新分頁">
+                <svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button
+              ><button class="tbtn" id="allTabs" aria-label="全部分頁" hidden>
+                <svg class="i" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" /></svg>
+              </button>
+            </div>
+            <div class="save" id="save">
+              <svg class="i" viewBox="0 0 24 24" style="width: 13px; height: 13px">
+                <path d="m5 12 5 5 9-10" /></svg
+              >已儲存
+            </div>
+          </div>
+          <div class="chrome" id="chrome">
+            <span class="lights"
+              ><i style="background: #ff5f57"></i><i style="background: #febc2e"></i
+              ><i style="background: #28c840"></i
+            ></span>
+            <span class="cbtn" style="left: 84px"
+              ><svg class="i" viewBox="0 0 24 24">
+                <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                <path d="M9 4v16" /></svg
+            ></span>
+            <span class="cbtn" style="left: 115px"
+              ><svg class="i" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" /></svg
+            ></span>
+            <span class="cbtn" style="left: 146px; opacity: 0.4"
+              ><svg class="i" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></svg
+            ></span>
+          </div>
+          <div class="pill" id="pill">
+            <div class="clip">
+              <div class="track"></div>
+              <div class="ind"></div>
+              <div role="radiogroup" aria-label="工作階段" id="rg">
+                <button
+                  class="seg"
+                  role="radio"
+                  data-i="0"
+                  aria-keyshortcuts="Meta+1"
+                  style="left: 2px"
+                >
+                  創作
+                </button>
+                <button
+                  class="seg"
+                  role="radio"
+                  data-i="1"
+                  aria-keyshortcuts="Meta+2"
+                  style="left: 59px"
+                >
+                  適配
+                </button>
+                <button
+                  class="seg"
+                  role="radio"
+                  data-i="2"
+                  aria-keyshortcuts="Meta+3"
+                  style="left: 116px"
+                >
+                  發布
+                </button>
+              </div>
+              <svg
+                class="chev"
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                style="
+                  fill: none;
+                  stroke: currentColor;
+                  stroke-width: 2.4;
+                  stroke-linecap: round;
+                  stroke-linejoin: round;
+                "
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </div>
+          </div>
+          <div id="drags"></div>
+          <div class="main" id="main">
+            <div class="crumb" id="crumb"></div>
+            <div class="body" id="body"></div>
+            <aside class="panel" id="panel" aria-label="側邊欄" hidden></aside>
+          </div>
+        </div>
+      </div>
+      <div class="meter hide-shot" id="meter" aria-live="polite"></div>
+
+      <div class="notes hide-shot">
+        <section>
+          <h2>位置與分頁列</h2>
+          <ul>
+            <li>
+              小標籤的中心永遠在<strong>視窗</strong>正中央（<code>left: 50%</code
+              >，不是主區域中央），不跟側欄寬度、分頁數或右側工具移動。
+            </li>
+            <li>
+              分頁區右界固定在「中心 − 收合寬度一半 − 12px」。分頁先從 220px 壓到
+              120px，再橫向捲動：兩端有 18px 淡出邊緣，選中分頁捲進可見範圍，捲動時出現「全部分頁
+              ⌄」選單。＋ 跟在最後一個分頁後，溢出時固定在分頁區右端；窄到放不下一個 120px 分頁加 ＋
+              和 ⌄ 時（760 寬），＋ 收進 ⌄ 選單第一項「新分頁 ⌘T」。
+            </li>
+            <li>
+              分頁區右界在<strong>每一頁都一樣</strong>，作品庫等頁面沒有小標籤也不放寬，換頁時分頁不跳動。
+            </li>
+            <li>
+              展開時寬
+              174px，蓋在兩側上方（不推擠、不重排分頁），帶陰影表示是浮在上面的一層。分頁區只預留收合寬度，所以分頁塞滿時，展開的那一刻左側會蓋住最後一個分頁右端約
+              41px（含關閉 ×）；收合後恢復。若改成預留展開寬度，760 寬只剩約 105px 給分頁，連一個
+              120px 的分頁都放不下，所以不採用。
+            </li>
+            <li>
+              右側「已儲存」釘在右端，小標籤到它之間是空白拖曳區；寬度最窄 760 時兩者仍隔 230px
+              以上。
+            </li>
+          </ul>
+          <h2>動效（沿用 v2-motion token）</h2>
+          <div class="tokrow">
+            <span>進入延遲 140ms</span><span>離開延遲 280ms</span
+            ><span>展開 moderate 240 · out</span><span>收合 base 180 · in</span
+            ><span>其他兩段淡入 base 180 · 延後 60</span><span>淡出 fast 120 · in</span
+            ><span>選中底滑動 snappy ≈ 200</span>
+          </div>
+          <ul>
+            <li>
+              展開以中心為原點，表面（clip-path 從兩側打開）先動、文字延後 60ms
+              跟上；目前那一段從中央滑到它在三段裡的位置，選中底同時淡入，所以看起來是「原本那顆變成其中一段」。
+            </li>
+            <li>收合反向而且更快：其他兩段先淡出，表面向中心收，目前那段滑回中央。</li>
+            <li>
+              途中改變主意會從當下的樣子接著動（CSS transition 天然可中斷）。滑鼠在 280ms
+              內回來就不收。
+            </li>
+            <li>減少動態效果：沒有過渡，直接展開、直接收合、直接換段。</li>
+          </ul>
+        </section>
+        <section>
+          <h2>鍵盤與輔助功能</h2>
+          <ul>
+            <li>
+              結構是 UI SDK 的 <code>SegmentedControl</code>（radiogroup、roving tabindex），外層加
+              <code>aria-label="工作階段"</code>；每段 <code>aria-keyshortcuts="Meta+1/2/3"</code>。
+            </li>
+            <li>
+              Tab 進來落在目前那段，<code>:focus-within</code> 立即展開（不等 140ms）；←／→
+              直接換階段（segmented 的選即生效）；Tab 離開或 Esc 收合，Esc 不移走焦點。
+            </li>
+            <li>
+              ⌘1／⌘2／⌘3：任何焦點下都直接換階段，小標籤展開 900ms
+              當回饋再收合；滑鼠正停在上面就不收。在作品頁以外的頁面不攔截。
+            </li>
+            <li>朗讀：收合時讀「工作階段，創作，已選取，1／3」；展開不改變朗讀內容。</li>
+          </ul>
+          <h2>視窗拖曳</h2>
+          <ul>
+            <li>
+              頂列整列 <code>-webkit-app-region: drag</code>；分頁、＋、全部分頁、小標籤、已儲存設
+              <code>no-drag</code>。打開「顯示拖曳區」可以看到斜線區都能拖動視窗。
+            </li>
+            <li>
+              小標籤的 no-drag 範圍只有收合時那顆（68×28）；展開後的三段在 hover 期間才是
+              no-drag（用 <code>.open</code> 切換），收合後兩側又回到拖曳區。
+            </li>
+          </ul>
+          <h2>只在作品頁出現</h2>
+          <ul>
+            <li>
+              編輯、適配、發布才有；作品庫、素材庫、AI 工作台、設定不顯示，也不留空框。換頁時淡出
+              fast，不佔位置。
+            </li>
+          </ul>
+          <h2>麵包屑那一行（最終排版）</h2>
+          <ul>
+            <li>
+              左邊：路徑與狀態。右邊依序：<strong>本階段工具</strong>（只有適配有：AI
+              智能完善、同步到其他平台，後接分隔線）→ <strong>側邊欄開關</strong> →
+              <strong>主按鈕</strong>。
+            </li>
+            <li>
+              主按鈕貼右、最小寬
+              132px，開關緊貼在它左邊，所以這兩顆在三個階段都在同一個位置；本階段工具只往左長，不推動它們。沒有交付動作的平台在主按鈕那一格放「這個平台目前只有預覽」。
+            </li>
+          </ul>
+          <h2>側邊欄只留一套入口</h2>
+          <ul>
+            <li>
+              五個分頁（AI、歷史、素材、屬性、發布快覽）只在側邊欄頂部；選中的那個顯示文字，其他只顯示圖示，tooltip
+              寫名稱和快捷鍵。有待處理提案時第六個「提案」照舊出現。
+            </li>
+            <li>
+              麵包屑行的五個圖示換成一顆開關（側邊欄圖示），按下回到上次的分頁；打開時呈按下狀態。側邊欄頂部原本的「收合」按鈕拿掉，避免又多一個開關。
+            </li>
+            <li>
+              快捷鍵：<code>⌥⌘0</code> 開關（App 現有）；<code>⌥⌘1</code>–<code>⌥⌘5</code>
+              依畫面順序對應五個分頁，提案是
+              <code>⌥⌘6</code>。收起時按下直接打開到該分頁；已在該分頁再按一次就收起。不和階段切換的
+              ⌘1–3 衝突。
+            </li>
+            <li>
+              收起時一步開到指定分頁：只靠快捷鍵，不加下拉選單。下拉要「點開選單、再點一項」兩下，和「點開關、再點分頁」一樣多，還在開關旁多一個控制項；開關的
+              tooltip 列出全部快捷鍵，讓人學得到。
+            </li>
+            <li>
+              鍵盤：分頁列是 UI SDK 的 Tabs（←／→ 切換）；開關是 <code>aria-expanded</code> ＋
+              <code>aria-controls</code>。
+            </li>
+          </ul>
+          <h2>第二期（iPad）</h2>
+          <ul>
+            <li>
+              沒有 hover：點一下小標籤展開，再點一段切換；點外面或 3
+              秒沒動作收合。指標裝置（觸控板）照桌面規則。
+            </li>
+          </ul>
+        </section>
+      </div>
+    </div>
+
+    <script>
+      (() => {
+        const $ = (s) => document.querySelector(s);
+        const params = new URLSearchParams(location.search);
+        const S = {
+          w: +(params.get('w') || 1440),
+          rail: params.get('rail') === '1',
+          tabs: +(params.get('tabs') || 3),
+          page: params.get('page') || 'work',
+          panel: params.get('panel') === '1',
+          ptab: params.get('ptab') || 'ai',
+          stage: +(params.get('stage') || 0),
+          drag: params.get('drag') === '1',
+        };
+        if (params.get('shot') === '1') document.body.classList.add('shot');
+        if (params.get('theme')) document.documentElement.dataset.theme = params.get('theme');
+        const TITLES = [
+          '阳台种番茄的第一个夏天',
+          '京都红叶季五日散步路线',
+          '手冲咖啡入门：五个变量',
+          '旧相机修复记',
+          '冬日书单十本',
+          '一人食：十五分钟牛腩饭',
+          '城市散步：沿河的早晨',
+          '周末市集采买清单',
+          '秋冬通勤穿搭五套',
+          '阳台花架改造',
+          '番茄病害笔记',
+          '小户型收纳',
+          '胶片冲洗入门',
+          '露营装备清单',
+        ];
+        const STAGES = ['創作', '適配', '發布'];
+        const win = $('#win'),
+          side = $('#side'),
+          top = $('#top'),
+          zone = $('#zone'),
+          strip = $('#strip'),
+          pill = $('#pill'),
+          rg = $('#rg'),
+          crumb = $('#crumb'),
+          body = $('#body'),
+          main = $('#main');
+        const segs = [...pill.querySelectorAll('.seg')];
+        const slowEl = $('#slow'),
+          redEl = $('#reduce'),
+          dragEl = $('#drag');
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) redEl.checked = true;
+        dragEl.checked = S.drag;
+        const WC = 68,
+          WE = 174,
+          GAP = 12,
+          CHROME_END = 174;
+
+        function setOpt(id, v) {
+          document
+            .querySelectorAll(`#${id} button`)
+            .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === String(v))));
+        }
+        function sync() {
+          setOpt('optW', S.w);
+          setOpt('optRail', S.rail || S.w < 900 ? 1 : 0);
+          setOpt('optTabs', S.tabs);
+          setOpt('optPage', S.page);
+          setOpt('optPanel', S.panel ? 1 : 0);
+        }
+
+        function timing() {
+          const k = slowEl.checked ? 4 : 1;
+          const set = (n, v) => pill.style.setProperty(n, v * k + 'ms');
+          set('--d-open', 240);
+          set('--d-close', 180);
+          set('--d-fade-in', 180);
+          set('--d-fade-out', 120);
+          set('--d-slide', 200);
+          pill.classList.toggle('reduced', redEl.checked);
+        }
+
+        function layout() {
+          const W = S.w,
+            rail = S.rail || W < 900,
+            SB = rail ? 52 : 208;
+          win.style.width = W + 'px';
+          if (params.get('h')) win.style.height = params.get('h') + 'px';
+          side.style.width = SB + 'px';
+          side.classList.toggle('rail', rail);
+          $('#nav').innerHTML = [
+            ['全部作品', 0],
+            ['未分類', 0],
+            ['阳台种菜', 1],
+            ['城市散步', 0],
+            ['素材庫', 0],
+            ['AI 工作台', 0],
+          ]
+            .map(
+              ([n, on], i) =>
+                `<div class="${(S.page === 'lib' ? i === 0 : on) ? 'on' : ''}"><i></i><span class="lbl">${n}</span></div>`,
+            )
+            .join('');
+          top.style.left = SB + 'px';
+          main.style.left = SB + 'px';
+          const C = W / 2;
+          const zoneL = rail ? CHROME_END + 6 : SB + 8,
+            zoneR = C - WC / 2 - GAP;
+          zone.style.width = Math.max(0, zoneR - zoneL) + 'px';
+          zone.style.left = zoneL - SB + 'px';
+          pill.style.left = C + 'px';
+          pill.hidden = S.page !== 'work';
+          // tabs
+          strip.innerHTML = '';
+          for (let i = 0; i < S.tabs; i++) {
+            const t = document.createElement('div');
+            t.className =
+              'tab' +
+              (i === Math.min(S.tabs - 1, 0 + (S.tabs > 3 ? 4 : 0)) && S.page === 'work'
+                ? ' on'
+                : '');
+            t.innerHTML = `<svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px;flex:none"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/></svg><span class="t">${TITLES[i % TITLES.length]}</span><span class="x"><svg class="i" viewBox="0 0 24 24" style="width:12px;height:12px"><path d="M6 6l12 12M18 6 6 18"/></svg></span>`;
+            strip.appendChild(t);
+          }
+          requestAnimationFrame(() => {
+            $('#newTab').hidden = false;
+            $('#allTabs').hidden = true;
+            let over = strip.scrollWidth > strip.clientWidth + 1;
+            // Too tight for one 120 px tab beside ＋ and ⌄: ＋ moves into the ⌄ menu (first item 新分頁 ⌘T).
+            if (over) {
+              $('#allTabs').hidden = false;
+              if (strip.clientWidth < 120) $('#newTab').hidden = true;
+              over = strip.scrollWidth > strip.clientWidth + 1;
+            }
+            const on = strip.querySelector('.tab.on');
+            if (on && over)
+              strip.scrollTo({
+                left: on.offsetLeft - strip.clientWidth / 2 + on.offsetWidth / 2,
+                behavior: 'instant',
+              });
+            fades();
+            dragZones();
+            measure();
+          });
+          renderStage(false);
+          fit();
+        }
+        function fades() {
+          strip.classList.toggle('fl', strip.scrollLeft > 1);
+          strip.classList.toggle(
+            'fr',
+            strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1,
+          );
+        }
+        strip.addEventListener('scroll', () => {
+          fades();
+        });
+
+        function fit() {
+          const box = $('#stagebox');
+          if (document.body.classList.contains('shot')) {
+            win.style.transform = '';
+            box.style.height = '';
+            return;
+          }
+          const s = Math.min(1, box.clientWidth / S.w);
+          win.style.transform = s < 1 ? `scale(${s})` : '';
+          box.style.height = 430 * s + 'px';
+        }
+        addEventListener('resize', fit);
+
+        // ---- stage content ----
+        const ICONS = {
+          ai: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+          hist: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/>',
+          img: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-9 8"/>',
+          props:
+            '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+          eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+        };
+        ICONS.side = '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M15 4v16"/>';
+        const PTABS = [
+          ['ai', 'AI', 'ai'],
+          ['hist', '歷史', 'hist'],
+          ['assets', '素材', 'img'],
+          ['props', '屬性', 'props'],
+          ['glance', '發布快覽', 'eye'],
+        ];
+        const KEY = (i) => '⌥⌘' + (i + 1);
+        const svg = (k, sz = 15) =>
+          `<svg class="i" viewBox="0 0 24 24" style="width:${sz}px;height:${sz}px" aria-hidden="true">${ICONS[k]}</svg>`;
+        function renderPanel() {
+          const pn = $('#panel');
+          const show = S.page === 'work' && S.panel;
+          pn.hidden = !show;
+          const W = S.w,
+            drawer = W < 900,
+            PW = W >= 1300 ? 380 : W >= 1000 ? 320 : 300;
+          pn.style.width = PW + 'px';
+          pn.classList.toggle('drawer', drawer);
+          body.style.right = show && !drawer ? PW + 'px' : '0';
+          if (!show) return;
+          const tip = params.get('tip');
+          const cur = PTABS.findIndex((t) => t[0] === S.ptab);
+          pn.innerHTML =
+            `<div class="phead" role="tablist" aria-label="側邊欄分頁">` +
+            PTABS.map(
+              ([k, label, ic], i) =>
+                `<button class="ptab${tip === k ? ' tip' : ''}" role="tab" data-k="${k}" aria-selected="${k === S.ptab}" tabindex="${k === S.ptab ? 0 : -1}" aria-keyshortcuts="Alt+Meta+${i + 1}" aria-label="${label}" data-tip="${label}  ${KEY(i)}">${svg(ic, 14)}${k === S.ptab ? `<span>${label}</span>` : ''}</button>`,
+            ).join('') +
+            `</div><div class="pbody"><b>${PTABS[cur][1]}</b>` +
+            '<div class="ln" style="width:80%"></div><div class="ln" style="width:92%"></div><div class="ln" style="width:64%"></div><div class="ln" style="width:86%"></div>' +
+            '</div>';
+          pn.querySelectorAll('.ptab').forEach((b) =>
+            b.addEventListener('click', () => {
+              S.ptab = b.dataset.k;
+              renderStage(false);
+              pn.querySelector('.ptab[aria-selected="true"]').focus();
+            }),
+          );
+        }
+        $('#panel').addEventListener('keydown', (e) => {
+          if (!e.target.classList.contains('ptab')) return;
+          const i = PTABS.findIndex((t) => t[0] === S.ptab);
+          const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+          if (!d) return;
+          e.preventDefault();
+          S.ptab = PTABS[(i + d + PTABS.length) % PTABS.length][0];
+          renderStage(false);
+          $('#panel .ptab[aria-selected="true"]').focus();
+        });
+        function setPanel(open, tab) {
+          if (tab) S.ptab = tab;
+          S.panel = open;
+          sync();
+          renderStage(false);
+        }
+        const ib = (k) =>
+          `<span class="ibtn"><svg class="i" viewBox="0 0 24 24">${ICONS[k]}</svg></span>`;
+        function renderStage(animate) {
+          if (S.page !== 'work') {
+            crumb.innerHTML = `<span class="path"><b>全部作品</b>　<span style="color:var(--ink3)">14 個作品</span></span><span class="sp"></span><span class="tbx">篩選</span><span class="pbtn" style="min-width:0">＋ 新建</span>`;
+            body.innerHTML = `<div class="libgrid">${'<div></div>'.repeat(10)}</div>`;
+          } else {
+            const narrow = S.w < 1100;
+            const stageTools =
+              S.stage === 1
+                ? (narrow
+                    ? `<span class="tbx ai" title="AI 智能完善"><svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px">${ICONS.ai}</svg></span><span class="tbx" title="同步到其他平台">⟳</span>`
+                    : `<span class="tbx ai">✦ AI 智能完善</span><span class="tbx">⟳ 同步到其他平台</span>`) +
+                  '<span class="sep"></span>'
+                : '';
+            const primary = ['進入適配 ›', '查看發布預覽 ›', '傳到草稿箱'][S.stage];
+            const last = PTABS.find((t) => t[0] === S.ptab)[1];
+            const togTip = S.panel
+              ? '收起側邊欄  ⌥⌘0'
+              : `打開側邊欄（上次：${last}）  ⌥⌘0\nAI ⌥⌘1 · 歷史 ⌥⌘2 · 素材 ⌥⌘3\n屬性 ⌥⌘4 · 發布快覽 ⌥⌘5`;
+            const tog = `<button class="ptog${params.get('tip') === 'tog' ? ' tip' : ''}" id="ptog" aria-label="側邊欄" aria-expanded="${S.panel}" aria-controls="panel" aria-keyshortcuts="Alt+Meta+0" data-tip="${togTip}">${svg('side', 16)}</button>`;
+            crumb.innerHTML = `<span class="path">${narrow ? '' : '阳台种菜 / '}<b>阳台种番茄的第一个夏天</b></span><span class="st">創作中</span><span class="sp"></span><span class="acts">${stageTools}${tog}<span class="pbtn">${primary}</span></span>`;
+            body.innerHTML = [
+              '<div class="lines"><div class="ln t"></div><div class="ln"></div><div class="ln" style="width:94%"></div><div class="ln" style="width:97%"></div><div class="ln" style="width:62%"></div></div>',
+              '<div style="display:flex;gap:24px;width:100%;max-width:980px"><div class="lines" style="flex:45;opacity:.75"><div class="ln t"></div><div class="ln"></div><div class="ln" style="width:80%"></div></div><div style="flex:55;display:flex;flex-direction:column;gap:10px"><div style="height:34px;border:1px solid var(--ctrl);border-radius:6px"></div><div style="height:70px;border:1px solid var(--ctrl);border-radius:6px"></div><div style="display:flex;gap:8px"><div style="width:90px;height:120px;border-radius:6px;background:#b5452f"></div><div style="width:90px;height:120px;border-radius:6px;background:var(--sel)"></div></div></div></div>',
+              '<div style="display:flex;gap:28px;width:100%;max-width:980px;justify-content:center"><div style="width:150px;height:300px;border-radius:24px;background:#111;padding:6px"><div style="height:100%;border-radius:19px;background:#fff;padding:36px 8px"><div style="height:80px;border-radius:5px;background:#b5452f"></div></div></div><div style="flex:0 1 320px;font-size:13px;display:flex;flex-direction:column;gap:10px"><b>發布檢查</b><span style="color:var(--ok)">✓ 標題 已填寫</span><span style="color:var(--warn)">! 封面 還沒填</span><span style="color:var(--ok)">✓ 正文 已填寫</span></div></div>',
+            ][S.stage];
+            if (animate && !redEl.checked) {
+              const dir = animate;
+              body.firstElementChild.animate(
+                [
+                  { opacity: 0, transform: `translateX(${8 * dir}px)` },
+                  { opacity: 1, transform: 'none' },
+                ],
+                { duration: 180 * (slowEl.checked ? 4 : 1), easing: 'cubic-bezier(0.22,1,0.36,1)' },
+              );
+            }
+          }
+          renderPanel();
+          const tg = $('#ptog');
+          if (tg) tg.addEventListener('click', () => setPanel(!S.panel));
+          segs.forEach((b, i) => {
+            const on = i === S.stage;
+            b.setAttribute('aria-checked', String(on));
+            b.tabIndex = on ? 0 : -1;
+            b.style.setProperty('--to-center', 87 - (2 + i * 57 + 28) - 7 + 'px');
+          });
+          pill.style.setProperty('--sel-i', S.stage);
+          measure();
+        }
+
+        // ---- hover intent / focus / shortcuts ----
+        let enterT = 0,
+          leaveT = 0,
+          pulseT = 0,
+          hovering = false;
+        const isOpen = () => pill.classList.contains('open');
+        function open() {
+          clearTimeout(leaveT);
+          pill.classList.add('open');
+          dragZones();
+        }
+        function close() {
+          if (hovering || pill.contains(document.activeElement)) return;
+          pill.classList.remove('open');
+          dragZones();
+        }
+        // Hit area: the collapsed pill (68×28) while closed; the whole 176 while open. clip-path already limits hit testing on the track.
+        pill.addEventListener('pointerenter', () => {
+          hovering = true;
+          clearTimeout(leaveT);
+          if (!isOpen()) enterT = setTimeout(open, redEl.checked ? 0 : 140);
+        });
+        pill.addEventListener('pointerleave', () => {
+          hovering = false;
+          clearTimeout(enterT);
+          leaveT = setTimeout(close, 280);
+        });
+        pill.addEventListener('focusin', open);
+        pill.addEventListener('focusout', () =>
+          setTimeout(() => {
+            if (!pill.contains(document.activeElement)) close();
+          }, 0),
+        );
+        function choose(i, focus) {
+          if (i === S.stage) return;
+          const dir = i > S.stage ? 1 : -1;
+          S.stage = i;
+          renderStage(dir);
+          if (focus) segs[i].focus();
+        }
+        segs.forEach((b, i) => b.addEventListener('click', () => choose(i, true)));
+        rg.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            choose((S.stage + 1) % 3, true);
+          } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            choose((S.stage + 2) % 3, true);
+          } else if (e.key === 'Home') {
+            e.preventDefault();
+            choose(0, true);
+          } else if (e.key === 'End') {
+            e.preventDefault();
+            choose(2, true);
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            pill.classList.remove('open');
+            dragZones();
+          }
+        });
+        document.addEventListener('keydown', (e) => {
+          // ⌥⌘0 側邊欄開關；⌥⌘1–5 打開並切到該分頁，已在該分頁時收起（Option changes e.key on macOS: read e.code).
+          if (
+            (e.metaKey || e.ctrlKey) &&
+            e.altKey &&
+            /^Digit[0-5]$/.test(e.code) &&
+            S.page === 'work'
+          ) {
+            e.preventDefault();
+            const n = +e.code.slice(5);
+            if (n === 0) setPanel(!S.panel);
+            else {
+              const k = PTABS[n - 1][0];
+              setPanel(!(S.panel && S.ptab === k), k);
+            }
+            return;
+          }
+          if (
+            !(e.metaKey || e.ctrlKey) ||
+            e.altKey ||
+            !['1', '2', '3'].includes(e.key) ||
+            S.page !== 'work'
+          )
+            return;
+          e.preventDefault();
+          choose(+e.key - 1, false);
+          open();
+          clearTimeout(pulseT);
+          pulseT = setTimeout(close, 900 * (slowEl.checked ? 4 : 1));
+        });
+
+        // ---- drag zones overlay ----
+        function dragZones() {
+          const host = $('#drags');
+          host.innerHTML = '';
+          if (!dragEl.checked) return;
+          const wr = win.getBoundingClientRect(),
+            s = wr.width / S.w;
+          const holes = [];
+          const add = (el) => {
+            if (!el || el.hidden || !el.getClientRects().length) return;
+            const r = el.getBoundingClientRect();
+            holes.push([(r.left - wr.left) / s, (r.right - wr.left) / s]);
+          };
+          document.querySelectorAll('#chrome .cbtn').forEach(add);
+          strip.querySelectorAll('.tab').forEach((t) => {
+            const r = t.getBoundingClientRect(),
+              sr = strip.getBoundingClientRect();
+            const l = Math.max(r.left, sr.left),
+              rr = Math.min(r.right, sr.right);
+            if (rr > l) holes.push([(l - wr.left) / s, (rr - wr.left) / s]);
+          });
+          add($('#newTab'));
+          add($('#allTabs'));
+          add($('#save'));
+          if (!pill.hidden) {
+            const C = S.w / 2,
+              half = (isOpen() ? WE : WC) / 2;
+            holes.push([C - half, C + half]);
+          }
+          holes.sort((a, b) => a[0] - b[0]);
+          let x = 0;
+          for (const [l, r] of holes) {
+            if (l > x + 1) seg(x, l);
+            x = Math.max(x, r);
+          }
+          if (S.w > x + 1) seg(x, S.w);
+          function seg(a, b) {
+            const d = document.createElement('div');
+            d.className = 'drag';
+            d.style.left = a + 'px';
+            d.style.width = b - a + 'px';
+            host.appendChild(d);
+          }
+        }
+        dragEl.addEventListener('change', dragZones);
+
+        // ---- live measurement ----
+        function measure() {
+          const m = $('#meter');
+          if (!m) return;
+          const wr = win.getBoundingClientRect(),
+            s = wr.width / S.w;
+          if (pill.hidden) {
+            m.innerHTML = `<span>這一頁沒有小標籤</span><span>分頁區右界 ${Math.round(S.w / 2 - WC / 2 - GAP)}px（和作品頁一樣）</span>`;
+            return;
+          }
+          const pr = pill.getBoundingClientRect();
+          const pc = ((pr.left + pr.right) / 2 - wr.left) / s;
+          const zr = zone.getBoundingClientRect();
+          const zoneRight = (zr.right - wr.left) / s;
+          const sv = $('#save').getBoundingClientRect();
+          const saveLeft = (sv.left - wr.left) / s;
+          const off = Math.round(pc - S.w / 2);
+          m.innerHTML = `<span>小標籤中心偏離視窗中心 <b class="${off ? 'bad' : ''}">${off} px</b></span><span>分頁區右端 ${Math.round(zoneRight)} · 小標籤左緣 ${Math.round(S.w / 2 - WC / 2)} → 間距 <b>${Math.round(S.w / 2 - WC / 2 - zoneRight)} px</b></span><span>小標籤右緣到「已儲存」 <b>${Math.round(saveLeft - (S.w / 2 + WC / 2))} px</b></span><span>分頁 ${S.tabs} 個${strip.scrollWidth > strip.clientWidth + 1 ? '（已捲動）' : ''}</span>`;
+        }
+
+        // ---- controls ----
+        const bind = (id, fn) =>
+          document.querySelectorAll(`#${id} button`).forEach((b) =>
+            b.addEventListener('click', () => {
+              fn(b.dataset.v);
+              sync();
+              layout();
+            }),
+          );
+        bind('optW', (v) => {
+          S.w = +v;
+        });
+        bind('optRail', (v) => {
+          S.rail = v === '1';
+        });
+        bind('optTabs', (v) => {
+          S.tabs = +v;
+        });
+        bind('optPage', (v) => {
+          S.page = v;
+        });
+        bind('optPanel', (v) => {
+          S.panel = v === '1';
+        });
+        slowEl.addEventListener('change', timing);
+        redEl.addEventListener('change', timing);
+        sync();
+        timing();
+        layout();
+        if (params.get('slow') === '1') {
+          slowEl.checked = true;
+          timing();
+        }
+        if (params.get('animopen'))
+          setTimeout(() => {
+            hovering = true;
+            open();
+          }, +params.get('animopen'));
+        if (params.get('frame')) {
+          const ms = +params.get('frame');
+          hovering = true;
+          open();
+          requestAnimationFrame(() =>
+            pill.getAnimations({ subtree: true }).forEach((an) => {
+              an.pause();
+              an.currentTime = ms;
+            }),
+          );
+        }
+        if (params.get('open') === '1') {
+          pill.classList.add('open');
+          hovering = true;
+          requestAnimationFrame(dragZones);
+        }
+        window.__qc191 = { S, layout, open, choose };
+      })();
+    </script>
+  </body>
+</html>
