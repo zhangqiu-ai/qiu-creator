@@ -1,3 +1,19 @@
+## QC-181: 搜尋時每打一個字就閃一次（使用者回饋）
+
+**Priority:** P0 | **Assignee:** qc-frontend | **Tags:** M3, frontend
+
+完成摘要：搜尋改為無感刷新——新結果到達前保留上一次結果，不再每打一字閃一次；新增 search-steady.spec。隨 M7 合併（main，2026-12-02）。
+
+**Completed:** 2026-12-02
+
+## QC-177: v2 搜尋比 v1 慢約 100 ms
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** M3, frontend
+
+完成摘要：v2 搜尋與打字不慢於 v1（搜尋 60 vs 61.5 ms；打 40 字 2511 vs 3261 ms）。取捨：創作模式下發布快覽在打字停頓 600 ms 後才更新。隨 M7 合併（main，2026-12-02）。
+
+**Completed:** 2026-12-02
+
 ## QC-188: ai-undo-shortcut（⌘Z）間歇失敗
 
 **Priority:** P0 | **Assignee:** qc-bugfix | **Tags:** M7, e2e
