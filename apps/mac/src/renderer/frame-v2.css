@@ -292,17 +292,37 @@
 :root[data-shell='v2'] .v2-sb .sb-proj__row .sb__count {
   display: none;
 }
+/* QC-190: the foot is as tall as the page's status bar (--ui-status-bar, border included), so
+   their top lines and their text run level across the window, open or as the rail. */
 :root[data-shell='v2'] .v2-sb__foot {
+  flex: none;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px;
+  box-sizing: border-box;
+  height: var(--ui-status-bar);
+  padding: 0 8px;
   border-top: 1px solid var(--ui-border-subtle);
 }
+:root[data-shell='v2'] .v2-sb__foot .v2-sb__settings {
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+}
+:root[data-shell='v2'] .v2-sb__foot .sb__svc {
+  padding: 0;
+}
+:root[data-shell='v2'] .v2-sb__foot .sb__dot {
+  font-size: 12px;
+}
 :root[data-shell='v2'] .v2-sb.sb--rail .v2-sb__foot {
-  flex-direction: column;
-  justify-content: flex-start;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 2px;
+}
+:root[data-shell='v2'] .v2-sb.sb--rail .v2-sb__foot .sb__dot {
+  width: 20px;
 }
 :root[data-shell='v2'] .v2-sb.sb--rail .v2-sb__head {
   align-items: center;

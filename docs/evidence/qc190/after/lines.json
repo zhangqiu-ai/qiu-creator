@@ -1,0 +1,50 @@
+{
+  "light-create": {
+    "foot": 872,
+    "footH": 28,
+    "status": 872,
+    "statusH": 28
+  },
+  "light-adapt": {
+    "foot": 872,
+    "footH": 28,
+    "status": 872,
+    "statusH": 28
+  },
+  "light-publish": {
+    "foot": 872,
+    "footH": 28,
+    "status": 872,
+    "statusH": 28
+  },
+  "light-rail": {
+    "foot": 872,
+    "footH": 28,
+    "status": 872,
+    "statusH": 28
+  },
+  "dark-create": {
+    "foot": 872,
+    "footH": 28,
+    "status": 872,
+    "statusH": 28
+  },
+  "dark-adapt": {
+    "foot": 872,
+    "footH": 28,
+    "status": 872,
+    "statusH": 28
+  },
+  "dark-publish": {
+    "foot": 872,
+    "footH": 28,
+    "status": 872,
+    "statusH": 28
+  },
+  "dark-rail": {
+    "foot": 872,
+    "footH": 28,
+    "status": 872,
+    "statusH": 28
+  }
+}
