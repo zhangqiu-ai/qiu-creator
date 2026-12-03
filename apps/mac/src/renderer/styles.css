@@ -1013,7 +1013,8 @@ h1[data-quiet-focus]:focus-visible {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: 36px;
+  /* Two lines of the title's own size (QC-193): a one-line title leaves the same room, so a row aligns. */
+  min-height: 2.8em;
   font-size: 13px;
   font-weight: 600;
   line-height: 1.4;
@@ -9309,4 +9310,52 @@ mark.hit {
   width: 12px;
   height: 12px;
   color: var(--qc-ink3);
+}
+
+/*
+ * A card's middle is two lines whatever is on them (QC-193): the status, type and date on the first
+ * (one line, the date at the right edge, the type gives way first), the project and the draft
+ * mark on the second (the project label gives way first). Every card has both lines, so a row of
+ * cards is as tall as its tallest title and the lines meet across it.
+ */
+.wcard__meta--rows {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  align-content: normal;
+  gap: 4px;
+  row-gap: 4px;
+  min-height: 0;
+  white-space: nowrap;
+}
+.wcard__meta--rows .wcard__line,
+.wcard__meta--rows .wcard__sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.wcard__meta--rows .wcard__line {
+  height: 22px;
+}
+.wcard__meta--rows .wcard__sub {
+  height: 18px;
+}
+.wcard__meta--rows .wcard__line > * {
+  flex: none;
+}
+.wcard__meta--rows .wcard__line > .wcard__type {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.wcard__meta--rows .wcard__when {
+  margin-left: auto;
+}
+.wcard__meta--rows .wcard__proj {
+  flex: 0 1 auto;
+  order: 0;
+  min-width: 0;
+}
+.wcard__meta--rows .wcard__sub > .dr-chip {
+  margin-left: auto;
 }
