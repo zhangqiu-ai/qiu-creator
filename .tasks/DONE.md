@@ -1,3 +1,11 @@
+## QC-161: 全軟體 UI／UX 重構
+
+**Priority:** P0 | **Assignee:** qc-frontend（M0）＋ qc-prototype（M1） | **Tags:** M3, prototype, frontend
+
+完成摘要：M0～M7 全部完成。v2 外殼（創作／適配／發布三模式、inspector、量測式自適應工具列、UI SDK、v2 動效）成為預設，設定 › 關於 保留「使用舊版介面」一個版本。M7 六條件：v2-lane known 0、QC-176、QC-177、打包 gate --app 全綠、M0 feature-map 65 列 ✅、gate 翻轉（一般／動效跑 v2，v1 退路跑一般）。2026-12-03 發版安裝 433d757（gate --app 在 9ec6919：unit 1846/0；一般 221/0（232）、動效 221/0（232）、v1 退路 160/0（170）），migration 0031，備份 ~/CreatorHub-backups/20261203T062041Z-pre-9ec6919；發布說明 docs/qc161/release-notes.md。NOT_VERIFIED：動效實際觀感、真實資料上切回 v1、回滾實際執行。後續：QC-178（大作品打字）、下一版移除 v1 程式碼。
+
+**Completed:** 2026-12-03
+
 ## QC-181: 搜尋時每打一個字就閃一次（使用者回饋）
 
 **Priority:** P0 | **Assignee:** qc-frontend | **Tags:** M3, frontend
