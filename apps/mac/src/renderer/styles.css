@@ -7070,6 +7070,10 @@ h1[data-quiet-focus]:focus-visible {
   letter-spacing: 0.04em;
   cursor: pointer;
 }
+/* Its arrow turns to point down when the list is open (QC-182 C6: one icon, so it can turn). */
+.sb-proj__toggle[aria-expanded='true'] > .icon {
+  rotate: 90deg;
+}
 .sb-proj__toggle:hover {
   color: var(--qc-ink);
 }

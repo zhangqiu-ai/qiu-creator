@@ -23,7 +23,7 @@ import {
   useSortable,
   type DragEvent,
 } from './drag.js';
-import { springOf, tween, ExitFade, hasOpenLayer } from './motion.js';
+import { springOf, tween, ExitFade, hasOpenLayer, leaveAsCopy } from './motion.js';
 import { closeTopLayer } from './ui-sdk-fixes.js';
 import { moves, useMotionMode } from './motion-mode.js';
 import { anchorOf, ContextMenu, type MenuAnchor } from './ContextMenu.js';
@@ -52,6 +52,7 @@ import { useToast } from './toasts.js';
 import type { Draft } from './work-session.js';
 import { tabsInView, type Tab, type TabsModel, type TabStatusPatch, type TabView } from './tabs.js';
 import { isV2 } from './shell.js';
+import { modeEntered } from './v2-motion.js';
 import { ModeBar, StatusBar } from './WorkFrameV2.js';
 import { WORK_MODES, useWorkFrame, workFrame } from './work-v2.js';
 
@@ -189,6 +190,9 @@ export function EditorTabs(props: EditorTabsProps) {
     (id: string, draft: Draft | null) => {
       const tab = model.find(id);
       if (tab === null) return;
+      // QC-182 D2 (v2): the closed tab fades where it was while the others close the gap.
+      const slot = isV2() ? document.getElementById(`tab-${id}`)?.closest('.tab-slot') : null;
+      if (slot instanceof HTMLElement) leaveAsCopy(slot, 'fade');
       model.close(id, draft);
       setNotice({ kind: 'closed', title: tabTitle(tab) });
       if (model.active !== null) onFocusEditor();
@@ -628,14 +632,26 @@ function TabPane({
     [handles, id],
   );
 
+  // QC-182 A2, A3: the content comes in after a mode change (only in the tab in front).
+  const paneRef = useRef<HTMLDivElement>(null);
+  const mode = v2 ? frame.mode(id) : undefined;
+  const modeWas = useRef(mode);
+  useLayoutEffect(() => {
+    const from = modeWas.current;
+    modeWas.current = mode;
+    if (from === undefined || mode === undefined || from === mode || !shown) return;
+    if (paneRef.current !== null) modeEntered(paneRef.current, from, mode);
+  }, [mode, shown]);
+
   return (
     <div
+      ref={paneRef}
       className="tab-pane"
       id={`tab-pane-${id}`}
       role="tabpanel"
       aria-labelledby={`tab-${id}`}
       hidden={!shown}
-      data-mode={v2 ? frame.mode(id) : undefined}
+      data-mode={mode}
     >
       {/* v2 (QC-161 M2-4): the mode bar, the stage the preview moves into, 發布's checklist. */}
       {v2 && loaded.state === 'ready' && (
