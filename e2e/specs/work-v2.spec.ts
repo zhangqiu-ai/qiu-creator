@@ -3,11 +3,13 @@ import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
 import { switchToV2 } from '../fixtures/shell.js';
+import { editorSide, expectSideOn, stages, toggleSideTab } from '../fixtures/side.js';
 
 /*
  * QC-161 M2-4: the v2 work frame (PT-20261130-003 boards 06, V-01–V-09). Each
  * work is in 創作, 適配 or 發布 (the switch, ⌥⌘1–3, the primary button; kept
- * per work, across reloads); the inspectors come from the mode bar (AI, 歷史,
+ * per work, across reloads; QC-191: the switch is the top bar's pill); the
+ * inspectors are the sidebar's tabs, opened by the mode bar's toggle (AI, 歷史,
  * 素材, 屬性, 發布快覽; no AI for 貼圖); 適配 shows 發布資料 beside the text and
  * 發布 the preview beside its checklist; the status bar follows the mode.
  * Also: ⌥⌘K for a link (⌘K is search), ⇧⌘P goes to 發布, the sidebar shows
@@ -29,10 +31,9 @@ async function shot(page: Page, name: string): Promise<void> {
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
 const bar = (page: Page): Locator => pane(page).getByRole('group', { name: '作品列' });
-const modes = (page: Page): Locator => bar(page).getByRole('radiogroup', { name: '模式' });
+// QC-191: the stage is the top bar's pill; the inspectors are the sidebar's own tabs.
+const modes = (page: Page): Locator => stages(page);
 const status = (page: Page): Locator => pane(page).getByRole('contentinfo', { name: '狀態列' });
-const inspector = (page: Page, name: string): Locator =>
-  bar(page).getByRole('toolbar', { name: '檢查器' }).getByRole('button', { name, exact: true });
 
 const LONG = '阳台种番茄的第一个夏天：从一粒种子到二十斤果实的完整记录';
 
@@ -82,11 +83,11 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
 
   await test.step('檢查器：AI、屬性（狀態、標籤、項目）、發布快覽，一次一個，可關', async () => {
     const side = pane(page).locator('section.side');
-    await inspector(page, 'AI').click();
-    await expect(inspector(page, 'AI')).toHaveAttribute('aria-pressed', 'true');
+    await toggleSideTab(page, 'AI');
+    await expectSideOn(page, 'AI');
     await expect(side.locator('.side__panel')).toBeVisible();
     await shot(page, 'create-ai');
-    await inspector(page, '屬性').click();
+    await toggleSideTab(page, '屬性');
     const props = side.getByRole('complementary', { name: '屬性' });
     await expect(props.getByRole('combobox', { name: '狀態' })).toContainText('創作中');
     await expect(props).toContainText('r1');
@@ -96,7 +97,7 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     // The text column no longer carries the status, tags and project row.
     await expect(pane(page).locator('main .editor__meta')).toHaveCount(0);
     await shot(page, 'create-props');
-    await inspector(page, '發布快覽').click();
+    await toggleSideTab(page, '發布快覽');
     const glance = side.getByRole('complementary', { name: '發布快覽' });
     await expect(glance.getByRole('button', { name: /小紅書/ })).toBeVisible();
     await expect(glance.getByRole('button', { name: /公眾號/ })).toBeVisible();
@@ -111,7 +112,7 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
               window.qcCopies.push({ inert: n.inert, hidden: n.getAttribute('aria-hidden'), pointer: getComputedStyle(n).pointerEvents });
       }).observe(document.body, { childList: true, subtree: true });
     }`);
-    await inspector(page, '發布快覽').click();
+    await toggleSideTab(page, '發布快覽');
     // The panel, not its leaving copy that fades out beside it (QC-182 B2, motion on).
     await expect(side.locator('.side__panel:not([data-leaving])')).toBeHidden();
     // While the copy is there it is only a picture: inert, hidden from assistive technology,
@@ -155,7 +156,7 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
   });
 
   await test.step('發布快覽 → 適配：發布資料在主區，原稿在左；over 有自己的圖示', async () => {
-    await inspector(page, '發布快覽').click();
+    await toggleSideTab(page, '發布快覽');
     await pane(page)
       .getByRole('complementary', { name: '發布快覽' })
       .getByRole('button', { name: /公眾號/ })
@@ -183,7 +184,7 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     ).toBeVisible();
     await shot(page, 'adapt-1440');
     // An inspector is a drawer over 適配, as wide as the docked one.
-    await inspector(page, '發布快覽').click();
+    await toggleSideTab(page, '發布快覽');
     const drawer = pane(page).locator('section.side--drawer .side__panel:not([data-leaving])');
     await expect(drawer).toBeVisible();
     expect(Math.round((await drawer.boundingBox())?.width ?? 0)).toBe(380);
@@ -194,7 +195,7 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
       Math.ceil(statusBox?.y ?? 0),
     );
     await shot(page, 'adapt-drawer');
-    await inspector(page, '發布快覽').click();
+    await toggleSideTab(page, '發布快覽');
     await expect(drawer).toBeHidden();
     await expect(page.locator('[data-leaving]')).toHaveCount(0);
   });
@@ -285,7 +286,8 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await expect(modes(page).getByRole('radio', { name: '創作' })).toBeChecked();
     await openWork(page, '周末拍的六张早餐');
     // 貼圖 has no AI inspector.
-    await expect(inspector(page, 'AI')).toHaveCount(0);
+    await expect(editorSide(page).locator('.side__tab').filter({ hasText: 'AI' })).toHaveCount(0);
+    await expect(editorSide(page).locator('.side__tab').filter({ hasText: '歷史' })).toHaveCount(1);
     await expect(modes(page).getByRole('radio', { name: '創作' })).toBeChecked();
     await page.keyboard.press('Alt+Meta+Digit3');
     await expect(modes(page).getByRole('radio', { name: '發布' })).toBeChecked();

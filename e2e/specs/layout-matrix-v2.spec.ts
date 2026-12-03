@@ -203,21 +203,26 @@ async function expectColumns(page: Page, mode: 'adapt' | 'publish'): Promise<voi
   }
 }
 
-/** An inspector open (or none), from the mode bar. False when this editor has no such one. */
+/**
+ * An inspector open (or none): QC-191's one 側邊欄 toggle in the mode bar, then the tab in the
+ * sidebar's head (found by its id, whatever the language). False when this editor has no such one.
+ */
 async function setInspector(page: Page, which: Inspector | null): Promise<boolean> {
-  const bar = page.locator('.tab-pane:not([hidden]) .v2-modebar');
-  await expect(bar).toBeVisible();
-  const open = bar.locator('[data-inspector][aria-pressed="true"]');
+  const pane = page.locator('.tab-pane:not([hidden])');
+  const toggle = pane.locator('.v2-modebar .v2-modebar__side');
+  await expect(toggle).toBeVisible();
   if (which === null) {
-    if ((await open.count()) > 0) await open.first().click();
-    await expect(open).toHaveCount(0);
+    if ((await toggle.getAttribute('aria-expanded')) === 'true') await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await settle(page);
     return true;
   }
-  const button = bar.locator(`[data-inspector="${which}"]`);
-  if ((await button.count()) === 0) return false;
-  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
-  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  const tab = pane.locator(`section.side .side__tab[id$="-${which}"]`);
+  if ((await tab.count()) === 0) return false;
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
   await settle(page);
   return true;
 }

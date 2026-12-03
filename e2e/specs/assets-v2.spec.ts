@@ -3,6 +3,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
 import { switchToV2 } from '../fixtures/shell.js';
+import { showSideTab } from '../fixtures/side.js';
 
 /*
  * QC-161 M6 (M3 design call 5, 檢查器 board): the assets inspector in v2 has
@@ -46,7 +47,7 @@ test('v2 素材檢查器：篩選圖片、影片、AI 生成，插入選中的�
     .click();
   await page.locator('.card-grid .wcard').filter({ hasText: '阳台番茄' }).first().click();
   await expect(pane(page).locator('.qc-md-editor__content')).toBeVisible();
-  await pane(page).locator('.v2-modebar [data-inspector="assets"]').click();
+  await showSideTab(page, '素材');
   const drawer = pane(page).getByRole('complementary', { name: '素材抽屜' });
   const tiles = drawer.getByRole('option');
   await expect(tiles).toHaveCount(2);

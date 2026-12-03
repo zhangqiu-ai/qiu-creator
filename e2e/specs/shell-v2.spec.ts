@@ -250,8 +250,8 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
     await expect.poll(async () => Math.round((await side.boundingBox())?.width ?? 0)).toBe(224);
   });
 
-  await test.step('分頁（畫板 04 ①）：放得下就 220、不顯示「⌄」；放不下才縮，「⌄ n」的 n＝看不到的分頁數', async () => {
-    // Before any extra tab: a few tabs at full width, no 「⌄」.
+  await test.step('分頁（畫板 04 ①、QC-191）：右界在視窗中線左 46；先從 220 縮到 120 再捲動，捲動才有「⌄」；窄到放不下「＋」就收進「⌄」', async () => {
+    // Before any extra tab: the tabs fit, no 「⌄」, nothing scrolls.
     await expect(top(page).locator('.tabbar__all')).toHaveCount(0);
     const start = await tabs(page).getByRole('tab').count();
     for (let i = 0; i < 5; i += 1) {
@@ -263,60 +263,83 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
       await expect(tabs(page).getByRole('tab')).toHaveCount(start + 1 + i);
     }
     const total = start + 5;
-    let narrowestFull: number | null = null;
+    const seen = { shrunk: false, plusInMenu: false };
     for (let width = 1600; width >= 760; width -= 16) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(
         'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))',
       );
-      const state = await top(page).evaluate((n) => {
-        const el = n as unknown as {
-          querySelector: (s: string) => {
-            getBoundingClientRect: () => { width: number; right: number };
-            textContent: string | null;
-          } | null;
-          querySelectorAll: (
-            s: string,
-          ) => ArrayLike<{ getBoundingClientRect: () => { width: number; right: number } }>;
-        };
-        const slots = Array.from(el.querySelectorAll('.tab-slot')).map((t) =>
-          t.getBoundingClientRect(),
-        );
-        const area = el.querySelector('.v2-top__tabs')?.getBoundingClientRect();
-        const plus = el.querySelector('.v2-top__new')?.getBoundingClientRect();
-        const count = el.querySelector('.tabbar__all .tabbar__count');
+      const state = await page.evaluate<{
+        shown: number;
+        widths: number[];
+        areaRight: number;
+        middle: number;
+        free: number | null;
+        all: boolean;
+        scrolls: boolean;
+        active: { left: number; right: number } | null;
+        strip: { left: number; right: number };
+      }>(`(() => {
+        const top = document.querySelector('.v2-top');
+        const rect = (e) => e.getBoundingClientRect();
+        const slots = [...top.querySelectorAll('.tab-slot')].map(rect);
+        const area = rect(top.querySelector('.v2-top__tabs'));
+        const plusEl = top.querySelector('.v2-top__new');
+        const plus = plusEl.offsetWidth > 0 ? rect(plusEl) : null;
+        const strip = top.querySelector('.tabbar__strip');
+        const active = top.querySelector('[role="tab"][aria-selected="true"]');
+        const s = rect(strip);
         return {
           shown: slots.length,
           widths: slots.map((r) => Math.round(r.width)),
-          free: (area?.right ?? 0) - (plus?.right ?? 0),
-          badge: count === null ? null : (count.textContent ?? ''),
+          areaRight: area.right,
+          middle: innerWidth / 2,
+          free: plus === null ? null : area.right - plus.right,
+          all: top.querySelector('.tabbar__all') !== null,
+          scrolls: strip.scrollWidth > strip.clientWidth + 1,
+          active: active === null ? null : { left: rect(active).left, right: rect(active).right },
+          strip: { left: s.left, right: s.right },
         };
-      });
+      })()`);
       const where = `${String(width)}: ${JSON.stringify(state)}`;
-      const hidden = total - state.shown;
-      // 「⌄ n」: only when some tab is out of sight, and n is how many.
-      if (hidden === 0) expect(state.badge, where).toBeNull();
-      else expect(state.badge, where).toBe(String(hidden));
-      // A tab narrower than 220 only when there is no room left beside 「＋」.
-      if (state.widths.some((w) => w < 219)) expect(state.free, where).toBeLessThan(4);
+      // Every tab is in the bar (none left out); it scrolls once they are all 120.
+      expect(state.shown, where).toBe(total);
       expect(Math.min(...state.widths), where).toBeGreaterThanOrEqual(119);
-      if (hidden === 0) narrowestFull = width;
-      await expect(tabs(page).locator('[role="tab"][aria-selected="true"]')).toBeVisible();
+      expect(Math.max(...state.widths), where).toBeLessThanOrEqual(221);
+      if (state.scrolls) expect(Math.max(...state.widths), where).toBeLessThanOrEqual(121);
+      // The tabs' right edge: 12 px left of the closed pill (68) at the window's middle.
+      expect(Math.abs(state.areaRight - (state.middle - 46)), where).toBeLessThanOrEqual(1);
+      // 「⌄」 only when they scroll (here, seven never fit at 120 beside 「＋」).
+      expect(state.all, where).toBe(state.scrolls);
+      // A tab narrower than 220 only when there is no room left beside 「＋」.
+      if (state.widths.some((w) => w < 219)) {
+        seen.shrunk = true;
+        if (state.free !== null) expect(state.free, where).toBeLessThan(4);
+      }
+      if (state.free === null) seen.plusInMenu = true;
+      // The active tab is scrolled into sight.
+      expect(state.active, where).not.toBeNull();
+      expect(state.active?.left ?? 0, where).toBeGreaterThanOrEqual(state.strip.left - 1);
+      expect(state.active?.right ?? 0, where).toBeLessThanOrEqual(state.strip.right + 1);
     }
-    // Wide windows show all seven; 760 shows some, with the rest behind 「⌄ n」.
-    expect(narrowestFull).not.toBeNull();
-    expect(
-      await tabs(page).evaluate((n) => {
-        const el = n as unknown as { scrollWidth: number; clientWidth: number };
-        return el.scrollWidth <= el.clientWidth;
-      }),
-    ).toBe(true);
+    expect(seen).toEqual({ shrunk: true, plusInMenu: true });
+    // 760: 「＋」 is the first item of 「⌄」 (新建作品 ⌘N).
     await expect
       .poll(async () =>
         Math.round((await page.locator('.v2-frame__side').boundingBox())?.width ?? 0),
       )
       .toBe(52);
+    await expect(top(page).locator('.v2-top__new')).toBeHidden();
+    await top(page).locator('.tabbar__all-btn').click();
+    const menu = page.getByRole('dialog', { name: '全部分頁' });
+    const item = menu.locator('.tabbar__new');
+    await expect(item).toContainText('新建作品');
+    await expect(item).toContainText('⌘N');
     await shot(page, 'editor-760');
+    await item.click();
+    await expect(page.getByRole('menu', { name: '新建作品' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu', { name: '新建作品' })).toHaveCount(0);
     await page.setViewportSize({ width: 1440, height: 900 });
   });
 

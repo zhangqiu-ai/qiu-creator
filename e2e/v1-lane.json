@@ -251,6 +251,11 @@
       "file": "data-protection.spec.ts",
       "title": "v2 AI 與 Agent 直接寫入：歷史標明是誰，寫入前的版本能從歷史恢復（資料保護）",
       "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "stage-pill-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身（QC-191 階段小標籤與側邊欄入口，v1 沒有），自己切到 v2：一般 lane 已跑"
     }
   ],
   "known": []

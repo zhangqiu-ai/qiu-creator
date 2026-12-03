@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
 import { switchToV2 } from '../fixtures/shell.js';
+import { expectSideOn, sideToggle, toggleSideTab } from '../fixtures/side.js';
 
 /*
  * QC-161 M6 batch 3: the v2 shortcuts in DESIGN.md's table that no other spec
@@ -37,11 +38,9 @@ test('v2 快捷鍵：⌘/、⌥⌘0、⇧⌘I、⌘Z、⌥⌘E、⇧⌘U（QC-16
   await page.locator('.card-grid .wcard').filter({ hasText: '京都红叶季' }).click();
   await expect(pane(page).locator('.qc-md-editor__content')).toBeVisible();
 
-  const inspectorOn = () => pane(page).locator('.v2-modebar__inspectors [aria-pressed="true"]');
-
   await test.step('⌘Z：AI 寫入後，焦點在 AI 檢查器裡就復原', async () => {
     // First of all, nothing clicked in the text yet: 作用範圍 is the whole text.
-    await pane(page).locator('[data-inspector="ai"]').click();
+    await toggleSideTab(page, 'AI');
     const ai = pane(page).locator('section.side').getByRole('complementary', { name: 'AI' });
     await expect(ai).toContainText(/作用範圍\s*全文/);
     upstream.script('anthropic', ok('anthropic', '京都红叶季五日散步路线\n\n第一天从岚山出发。\n'));
@@ -67,16 +66,15 @@ test('v2 快捷鍵：⌘/、⌥⌘0、⇧⌘I、⌘Z、⌥⌘E、⇧⌘U（QC-16
 
   await test.step('⌥⌘0：檢查器開關；⇧⌘I：素材檢查器，游標進搜尋', async () => {
     // Open (the AI inspector, from the step before) or not: ⌥⌘0 flips it, twice back.
-    const open = await inspectorOn().count();
+    // QC-191: the inspector's state is the 作品列's one toggle.
+    const open = await sideToggle(page).getAttribute('aria-expanded');
+    const flipped = open === 'true' ? 'false' : 'true';
     await page.keyboard.press('Alt+Meta+0');
-    await expect(inspectorOn()).toHaveCount(1 - open);
+    await expect(sideToggle(page)).toHaveAttribute('aria-expanded', flipped);
     await page.keyboard.press('Alt+Meta+0');
-    await expect(inspectorOn()).toHaveCount(open);
+    await expect(sideToggle(page)).toHaveAttribute('aria-expanded', open ?? '');
     await page.keyboard.press('Meta+Shift+I');
-    await expect(pane(page).locator('[data-inspector="assets"]')).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await expectSideOn(page, '素材');
     await expect(pane(page).locator('.drawer__search input')).toBeFocused();
   });
 

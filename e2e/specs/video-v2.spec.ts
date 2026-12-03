@@ -4,6 +4,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { videoResult } from '../../services/mac-server/test/fake-gemini-video.js';
 import { test } from '../fixtures/desktop.js';
 import { switchToV2 } from '../fixtures/shell.js';
+import { showSideTab } from '../fixtures/side.js';
 
 /*
  * QC-161 M5: Gemini's suggestions for a 視頻 work in v2 (decision 2026-12-01:
@@ -51,7 +52,7 @@ test('v2 視頻：AI 檢查器的理解結果有標題建議與簡介建議，�
     .click();
   await page.locator('.card-grid .wcard').filter({ hasText: '嵐山散步' }).first().click();
   await expect(pane(page).locator('main.vw video.vw__video')).toBeVisible();
-  await pane(page).locator('.v2-modebar [data-inspector="ai"]').click();
+  await showSideTab(page, 'AI');
 
   await test.step('分析（先同意才送出），結果有標題建議與簡介建議', async () => {
     await ai(page).getByRole('button', { name: '分析視頻' }).click();

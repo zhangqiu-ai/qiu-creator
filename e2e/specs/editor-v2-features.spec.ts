@@ -3,6 +3,7 @@ import { createClient } from '../../packages/api-client/src/index.js';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
+import { showSideTab, sideTabEl, toggleSideTab } from '../fixtures/side.js';
 import { toLineEnd } from '../fixtures/editor.js';
 import { switchToV2 } from '../fixtures/shell.js';
 
@@ -21,14 +22,10 @@ const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
 const content = (page: Page): Locator => pane(page).locator('.qc-md-editor__content');
 const status = (page: Page): Locator => pane(page).getByRole('contentinfo', { name: '狀態列' });
 const bar = (page: Page): Locator => pane(page).getByRole('group', { name: '作品列' });
-const inspector = (page: Page, name: string): Locator =>
-  bar(page).getByRole('toolbar', { name: '檢查器' }).getByRole('button', { name, exact: true });
 const side = (page: Page): Locator => pane(page).locator('section.side');
 /** An inspector open: the inspector is the window's, so it may be open already. */
 async function show(page: Page, name: string): Promise<void> {
-  const button = inspector(page, name);
-  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
-  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await showSideTab(page, name);
 }
 
 /** Select `text` in the visual editor as a person would (then the mouse comes up). */
@@ -95,7 +92,7 @@ test('v2 文章：衝突與儲存、屬性標籤與項目、⌘/、斜線與素�
   const md = async () => (await c.works.get(work.id)).markdown;
 
   await test.step('C5、C6：屬性裡加作品標籤與項目', async () => {
-    await inspector(page, '屬性').click();
+    await toggleSideTab(page, '屬性');
     const props = side(page).getByRole('complementary', { name: '屬性' });
     const tags = props.getByRole('group', { name: '標籤' });
     await tags.getByRole('textbox').fill('紅葉');
@@ -106,7 +103,7 @@ test('v2 文章：衝突與儲存、屬性標籤與項目、⌘/、斜線與素�
     await expect.poll(async () => (await c.works.get(work.id)).project_ids?.length ?? 0).toBe(1);
     await page.keyboard.press('Escape');
     await expect(props).toContainText('城市散步');
-    await inspector(page, '屬性').click();
+    await toggleSideTab(page, '屬性');
   });
 
   await test.step('C7：⌘/ 切換視覺與源碼，狀態列跟著', async () => {
@@ -132,12 +129,12 @@ test('v2 文章：衝突與儲存、屬性標籤與項目、⌘/、斜線與素�
 
   await test.step('C9、D6：素材檢查器 ↩ 把圖片插到游標處', async () => {
     await content(page).getByText('第一段寫紅葉與寺廟。').click();
-    await inspector(page, '素材').click();
+    await toggleSideTab(page, '素材');
     const drawer = side(page).getByRole('complementary', { name: '素材抽屜' });
     await drawer.getByRole('option').first().focus();
     await page.keyboard.press('Enter');
     await expect.poll(md).toMatch(/!\[[^\]]*\]\(assets\/kyoto\.png\)/);
-    await inspector(page, '素材').click();
+    await toggleSideTab(page, '素材');
   });
 
   await test.step('C11：⇧⌘K 從選取直接打開 Prompt；語氣在問 AI 裡輸入', async () => {
@@ -218,7 +215,7 @@ test('v2 歷史比較、提案、全文指令（QC-161 M3：D3、D4、D5）', as
   await open(page, '京都散步');
 
   await test.step('D5：歷史點一列，和目前版本逐行比較', async () => {
-    await inspector(page, '歷史').click();
+    await toggleSideTab(page, '歷史');
     const history = side(page).getByRole('complementary', { name: '版本歷史' });
     await history.getByRole('button', { name: /^r1/ }).click();
     const diff = history.getByLabel('與目前版本的差異');
@@ -227,7 +224,7 @@ test('v2 歷史比較、提案、全文指令（QC-161 M3：D3、D4、D5）', as
   });
 
   await test.step('D3：全文指令的結果另外顯示，正文不變', async () => {
-    await inspector(page, 'AI').click();
+    await toggleSideTab(page, 'AI');
     const ai = side(page).getByRole('complementary', { name: 'AI' });
     const before = await c.works.get(work.id);
     upstream.script('anthropic', ok('anthropic', '一句話：京都的紅葉與竹林。'));
@@ -251,14 +248,15 @@ test('v2 歷史比較、提案、全文指令（QC-161 M3：D3、D4、D5）', as
       },
       { idempotencyKey: 'm3-v2-proposal' },
     );
-    await expect(inspector(page, '提案')).toBeVisible({ timeout: 15_000 });
-    await inspector(page, '提案').click();
+    // QC-191: 提案 is a tab of the sidebar's head while proposals wait.
+    await expect(sideTabEl(page, '提案')).toHaveCount(1, { timeout: 15_000 });
+    await toggleSideTab(page, '提案');
     await side(page).getByRole('button', { name: '採用', exact: true }).click();
     // An agent's text is converted to the default script (Simplified) by the service.
     await expect
       .poll(async () => (await c.works.get(work.id)).markdown)
       .toMatch(/竹林再往[裡里]走/);
-    await expect(inspector(page, '提案')).toHaveCount(0);
+    await expect(sideTabEl(page, '提案')).toHaveCount(0);
   });
 });
 
@@ -294,7 +292,7 @@ test('v2 貼圖與視頻編輯器：沒有頁首列，屬性、狀態列與作�
     await expect(props).toContainText('貼圖');
     await expect(props).toContainText('r2');
     // 貼圖 has no AI inspector (QC-085).
-    await expect(inspector(page, 'AI')).toHaveCount(0);
+    await expect(sideTabEl(page, 'AI')).toHaveCount(0);
   });
 
   await test.step('C15：視頻作品打開，沒有頁首列；屬性說是視頻', async () => {
