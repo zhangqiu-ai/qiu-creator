@@ -36,6 +36,7 @@ import { ExtractTools, PublishData, useExtract } from './publish/PublishData.js'
 import { AdaptiveToolbar } from './ui/AdaptiveToolbar.js';
 import { SyncDialog, SyncNotice, type SyncResult } from './publish/SyncDialog.js';
 import { PublishCheck } from './publish/PublishCheck.js';
+import { followGap } from './v2-motion.js';
 import { Dialog } from './Dialog.js';
 import { SuggestSession } from './publish/suggest-session.js';
 import { cutSourceOffset, liveBody, type LiveBody } from './preview/derive.js';
@@ -375,6 +376,8 @@ export function PreviewPanel({
   // 發布's 排版 (in 正文's bar) and the deliveries' state (above 發布檢查): elements this draws.
   const [themeSlot, setThemeSlot] = useState<HTMLElement | null>(null);
   const [deliverStatus, setDeliverStatus] = useState<HTMLElement | null>(null);
+  // 發布 (QC-192): when the delivery's result above 發布檢查 is closed, 發布檢查 slides up into its place.
+  useEffect(() => (deliverStatus === null ? undefined : followGap(deliverStatus)), [deliverStatus]);
   const adapt = v2 && mode === 'adapt';
   // v2 發布 (QC-161 M5, V-06): the same platform tabs across the work, and 發布檢查 beside the preview.
   const publishing = v2 && mode === 'publish';
