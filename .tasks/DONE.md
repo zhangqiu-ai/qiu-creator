@@ -1,3 +1,9 @@
+## QC-193: 作品庫卡片的草稿箱標記擠歪版面
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+**Done:** 2026-12-03。卡片中段固定兩行（狀態／類型／日期單行、日期靠右；項目＋草稿標記，項目先截斷），每張卡都有；標記精簡成「已送草稿」「草稿失敗」「傳送中 n/m」，完整資訊在 tooltip 與 aria-label，已修改未重傳以小圓點示意；標題最小高度改 2.8em 讓一行／兩行標題卡對齊；列表檢視同步。新 e2e library-draft-chip.spec.ts。gate（負載 4.0）：unit 1846/0；一般 230/0/11、動效 230/0/11、v1 169/0/10。證據 docs/evidence/qc193-*。NOT_VERIFIED：Agent 審閱鈕與標記同卡、打包版。
+
 ## QC-192: 發布頁「已送到草稿箱」結果卡在小捲動框裡
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
