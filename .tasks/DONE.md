@@ -1,3 +1,11 @@
+## QC-182: v2 動效補齊（使用者回饋）
+
+**Priority:** P0 | **Assignee:** qc-prototype（動效清單與示範）→ qc-frontend（實作） | **Tags:** M3, frontend, prototype
+
+完成摘要：v2 動效照 docs/qc161/motion-v2.md 補齊：只動 transform／opacity（motion-v2.spec 逐格取樣驗證）；側欄收合先淡出文字再移動、展開先到位再淡入，減少動態只淡入淡出；inspector／適配抽屜的離場副本 inert、aria-hidden、不吃指標並會移除；全域搜尋一次只亮一列、⌘K 一律從上方正中出現；換頁內容淡入、頁首不動。錄影（完整、減少動態、規則一 1/4 速）在 docs/evidence/qc182/。gate：unit 1842/0；e2e normal 243/0（254）、motion 244/0（254）、v2 148/0（178）。qc-test 審查無阻擋。未做（各有理由見 evidence）：C8 選中項跨群組滑動、C4 拖到極限提示、E3 列表交錯進場、H4 流程不變；C5 雙擊重設由 QC-187 完成。NOT_VERIFIED：打包版動效、紅綠燈位置（M7 打包 gate 時驗）。
+
+**Completed:** 2026-12-02
+
 ## QC-187: v2 頁面焦點、對話框下的側欄把手、雙擊重設
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** M3, frontend
