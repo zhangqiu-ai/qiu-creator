@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
 import { goTo } from '../fixtures/nav.js';
-import { switchToV2 } from '../fixtures/shell.js';
+import { PACKAGED, switchToV2 } from '../fixtures/shell.js';
 import { checkLayout, settle } from '../fixtures/layout.js';
 
 /** The DOM members these checks read (the e2e project has no DOM types). */
@@ -24,6 +24,9 @@ interface El {
  * (spacing, icons only, 更多, whole groups wrap), 「更多」 works from the keyboard, and cut-off card and row
  * text shows whole in a tip on hover and on keyboard focus.
  * QC161_SHOTS=<dir> saves the gallery for the side-by-side with the prototype.
+ * The packaged app has no 元件總覽 (devToolsShown, QC-161 M7): there the test
+ * checks that 關於 shows neither it nor the design sample, and says which specs
+ * cover the same components in the app itself.
  */
 
 async function shot(target: Page | Locator, name: string): Promise<void> {
@@ -186,6 +189,27 @@ test('v2 共用元件：自適應工具列依容器寬度收合、「更多」�
   await expect(nav(page)).toBeVisible();
   await switchToV2(page);
   await expect(nav(page)).toBeVisible();
+
+  if (PACKAGED) {
+    await test.step('打包版：設定 › 關於只有「使用舊版介面」，沒有「開啟元件總覽」和設計樣本', async () => {
+      await goTo(page, '設定');
+      await page
+        .getByRole('navigation', { name: '設定分類' })
+        .getByRole('button', { name: '關於' })
+        .click();
+      await expect(page.getByRole('switch', { name: '使用舊版介面' })).toBeVisible();
+      await expect(page.getByRole('button', { name: '開啟元件總覽' })).toHaveCount(0);
+      await expect(page.getByRole('dialog', { name: '元件總覽 · v2' })).toHaveCount(0);
+      await expect(page.getByRole('region', { name: '設計樣本 · v2 token' })).toHaveCount(0);
+    });
+    test.info().annotations.push({
+      type: 'covered in the packaged app by',
+      description:
+        'adapt-v2.spec.ts:284（適配模式列的自適應工具列：從寬到窄、放得下不收、收進「更多」）、editor-v2.spec.ts:322（窄時編輯器工具列收進「更多」）、pages-v2.spec.ts:29（截斷的標題滑過或聚焦顯示全文）。用鍵盤打開「更多」和逐段收合的順序只在元件總覽裡測（開發版）',
+    });
+    return;
+  }
+
   const gallery = await openGallery(page);
 
   await test.step('截圖：元件總覽淺色與深色', async () => {
