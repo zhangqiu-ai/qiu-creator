@@ -22,6 +22,13 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 const motionOn = process.env['QC_E2E_MOTION'] === 'on';
+/*
+ * QC-161: in shell v2 the 52 px rail holds no project rows: one 項目 button opens a menu of
+ * every project (PT-20261130-003 board 03), so the rail never scrolls through them. The test
+ * checks that menu instead: every project is in it and the last one can be reached.
+ */
+const V2 = process.env['QC_SHELL'] === 'v2';
+const RAIL = V2 ? 52 : 56;
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: /主導航|主导航|Main/ });
 const rows = (page: Page) => page.locator('[data-project-row]');
 const row = (page: Page, name: string) => page.locator('[data-project-row]', { hasText: name });
@@ -60,9 +67,28 @@ test('收起的側欄：項目很多時可以捲動，名稱浮在旁邊', async
   // Page-side code as strings: the e2e project has no DOM types.
   await expect
     .poll(() =>
-      page.evaluate<number>("document.querySelector('.sb').getBoundingClientRect().width"),
+      // v2's rail measures 51.95 px; v1 stays exact.
+      page.evaluate<number>(
+        V2
+          ? "Math.round(document.querySelector('.sb').getBoundingClientRect().width)"
+          : "document.querySelector('.sb').getBoundingClientRect().width",
+      ),
     )
-    .toBe(56);
+    .toBe(RAIL);
+  if (V2) await railMenuV2(page);
+  else await railScrollsV1(page);
+
+  // Test mode: a deleted project's row goes at once, with no fading copy left behind.
+  await page.keyboard.press('Control+Meta+s');
+  await page.locator('[data-tip="項目 30"]').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '刪除項目…' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '刪除項目' }).click();
+  await expect(rows(page)).toHaveCount(29);
+  await expect(page.locator('[aria-hidden="true"][inert]')).toHaveCount(0);
+});
+
+/** v1: the rail lists every project; it scrolls, 設定 stays pinned, the name floats beside. */
+async function railScrollsV1(page: Page): Promise<void> {
   const last = page.locator('[data-tip="項目 30"]');
   // The last project is below the fold until the rail scrolls; 設定 stays pinned below.
   expect(
@@ -76,17 +102,35 @@ test('收起的側欄：項目很多時可以捲動，名稱浮在旁邊', async
   await last.hover();
   await expect(nav(page).locator('.sb__railtip')).toHaveText('項目 30');
   const tip = await nav(page).locator('.sb__railtip').boundingBox();
-  expect(tip?.x ?? 0).toBeGreaterThan(56);
+  expect(tip?.x ?? 0).toBeGreaterThan(RAIL);
   await shot(page, 'rail-scrolled');
+}
 
-  // Test mode: a deleted project's row goes at once, with no fading copy left behind.
-  await page.keyboard.press('Control+Meta+s');
-  await page.locator('[data-tip="項目 30"]').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: '刪除項目…' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: '刪除項目' }).click();
-  await expect(rows(page)).toHaveCount(29);
-  await expect(page.locator('[aria-hidden="true"][inert]')).toHaveCount(0);
-});
+/** v2: one 項目 button in the rail, named beside it; its menu holds every project, the last reachable. */
+async function railMenuV2(page: Page): Promise<void> {
+  test.info().annotations.push({
+    type: 'not in v2',
+    description:
+      "project rows in the rail that scroll (v1, QC-065): v2's rail has one 項目 button with a menu of every project (PT-20261130-003 board 03), checked here",
+  });
+  await expect(rows(page)).toHaveCount(0);
+  const button = nav(page).getByRole('button', { name: '項目', exact: true });
+  await expect(nav(page).getByRole('button', { name: '設定', exact: true })).toBeInViewport();
+  await button.hover();
+  await expect(nav(page).locator('.sb__railtip')).toHaveText('項目');
+  const tip = await nav(page).locator('.sb__railtip').boundingBox();
+  expect(tip?.x ?? 0).toBeGreaterThan(RAIL);
+  await button.click();
+  const menu = page.getByRole('menu');
+  const items = menu.getByRole('menuitem');
+  await expect(items).toHaveCount(30);
+  const last = items.filter({ hasText: '項目 30' });
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await shot(page, 'rail-menu');
+  await last.click();
+  await expect(page.locator('main h1')).toHaveText('項目 30');
+}
 
 test('項目頁：深色、English、简体', async ({ desktop }) => {
   test.skip(motionOn, 'covered by the normal run');

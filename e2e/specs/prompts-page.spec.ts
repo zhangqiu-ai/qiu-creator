@@ -5,6 +5,8 @@ import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
 import { goTo } from '../fixtures/nav.js';
 
+const V2 = process.env['QC_SHELL'] === 'v2';
+
 /*
  * QC-075 Prompt 庫 (approved prototype PT-20261122-003): built-ins are
  * read-only and can be copied; a custom prompt is written, saved and deleted
@@ -507,15 +509,16 @@ test('Prompt 頁：淺色、深色與 English 都排得下', async ({ desktop })
       .getByRole('radiogroup', { name: '語言' })
       .getByRole('radio', { name: 'English' })
       .click();
-    await expect(
-      page
-        .getByRole('navigation', { name: 'Main navigation' })
-        .getByRole('button', { name: 'Prompts' }),
-    ).toBeVisible();
-    await page
-      .getByRole('navigation', { name: 'Main navigation' })
-      .getByRole('button', { name: 'Prompts', exact: true })
-      .click();
+    const mainNav = page.getByRole('navigation', { name: 'Main navigation' });
+    if (V2) {
+      // Shell v2 (QC-180): Prompt is reached from AI Studio's header, both in English.
+      await expect(mainNav.getByRole('button', { name: 'AI Studio', exact: true })).toBeVisible();
+      await mainNav.getByRole('button', { name: 'AI Studio', exact: true }).click();
+      await page.getByRole('button', { name: 'Prompt library', exact: true }).click();
+    } else {
+      await expect(mainNav.getByRole('button', { name: 'Prompts' })).toBeVisible();
+      await mainNav.getByRole('button', { name: 'Prompts', exact: true }).click();
+    }
     await expect(page.getByText('6 built-in · 2 custom')).toBeVisible();
     await expect(page.getByRole('region', { name: 'Prompts' })).toBeVisible();
     await page

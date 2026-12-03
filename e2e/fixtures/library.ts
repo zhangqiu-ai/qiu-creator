@@ -38,9 +38,16 @@ export async function filterCount(
   return (await filterOption(page, group, name).locator('.fmenu__n').textContent()) ?? '';
 }
 
-/** 回收站 at the foot of the sidebar; its text ends with how many works it holds. */
+/**
+ * 回收站 in the sidebar; its text ends with how many works it holds. Shell v1 has it at the
+ * sidebar's foot; shell v2 (QC-180) as the last row of 作品.
+ */
 export const trashRow = (page: Page): Locator =>
-  page
-    .getByRole('navigation', { name: '主導航' })
-    .locator('.sb__foot')
-    .getByRole('button', { name: '回收站' });
+  process.env['QC_SHELL'] === 'v2'
+    ? page
+        .getByRole('navigation', { name: '主導航' })
+        .getByRole('button', { name: '回收站', exact: true })
+    : page
+        .getByRole('navigation', { name: '主導航' })
+        .locator('.sb__foot')
+        .getByRole('button', { name: '回收站' });
