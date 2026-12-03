@@ -449,7 +449,8 @@
         padding: 0 12px 0 16px;
         border-bottom: 1px solid var(--line);
         white-space: nowrap;
-        overflow: hidden;
+        position: relative;
+        z-index: 5;
       }
       .crumb .path {
         font-size: 12.5px;
@@ -544,6 +545,127 @@
         justify-content: center;
         padding: 34px 24px;
         overflow: hidden;
+      }
+      .panel {
+        position: absolute;
+        top: 47px;
+        right: 0;
+        bottom: 0;
+        background: var(--app);
+        border-left: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+        z-index: 3;
+      }
+      .panel.drawer {
+        box-shadow: -12px 0 32px rgba(20, 20, 30, 0.16);
+      }
+      .phead {
+        height: 44px;
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        padding: 0 10px;
+        border-bottom: 1px solid var(--line);
+      }
+      .ptab {
+        position: relative;
+        height: 28px;
+        min-width: 28px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 0 7px;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        color: var(--ink2);
+        font-size: 12.5px;
+        cursor: pointer;
+      }
+      .ptab:hover {
+        background: var(--hover);
+        color: var(--ink);
+      }
+      .ptab[aria-selected='true'] {
+        background: var(--sel);
+        color: var(--ink);
+        font-weight: 600;
+        padding: 0 9px 0 7px;
+      }
+      .ptab:focus-visible,
+      .ptog:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 1px;
+      }
+      .pbody {
+        flex: 1;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        font-size: 12.5px;
+        color: var(--ink2);
+        overflow: hidden;
+      }
+      .pbody b {
+        color: var(--ink);
+        font-size: 13px;
+      }
+      .ptog {
+        width: 30px;
+        height: 30px;
+        border-radius: 7px;
+        border: 0;
+        background: none;
+        color: var(--ink2);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        position: relative;
+        flex: none;
+      }
+      .ptog:hover {
+        background: var(--hover);
+        color: var(--ink);
+      }
+      .ptog[aria-expanded='true'] {
+        background: var(--sel);
+        color: var(--ink);
+      }
+      [data-tip]::after {
+        content: attr(data-tip);
+        position: absolute;
+        top: calc(100% + 6px);
+        right: 0;
+        z-index: 20;
+        white-space: pre;
+        text-align: left;
+        font-size: 12px;
+        font-weight: 400;
+        line-height: 1.5;
+        padding: 5px 8px;
+        border-radius: 6px;
+        background: var(--ink);
+        color: var(--app);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 120ms ease-in 0ms;
+      }
+      .phead [data-tip]::after {
+        right: auto;
+        left: 0;
+      }
+      [data-tip]:hover::after,
+      [data-tip].tip::after {
+        opacity: 1;
+        transition: opacity 120ms ease-out 500ms;
+      }
+      [data-tip].tip::after {
+        transition: none;
       }
       .lines {
         display: flex;
@@ -836,6 +958,12 @@
             ><button data-v="work">作品</button><button data-v="lib">作品庫</button></span
           ></span
         >
+        <span class="grp"
+          ><span>側邊欄</span
+          ><span class="opt" id="optPanel"
+            ><button data-v="0">收起</button><button data-v="1">打開</button></span
+          ></span
+        >
         <label class="sw"><input type="checkbox" id="drag" /> 顯示拖曳區</label>
         <label class="sw"><input type="checkbox" id="slow" /> 慢動作 ×4</label>
         <label class="sw"><input type="checkbox" id="reduce" /> 減少動態效果</label>
@@ -928,6 +1056,7 @@
           <div class="main" id="main">
             <div class="crumb" id="crumb"></div>
             <div class="body" id="body"></div>
+            <aside class="panel" id="panel" aria-label="側邊欄" hidden></aside>
           </div>
         </div>
       </div>
@@ -1016,16 +1145,40 @@
               fast，不佔位置。
             </li>
           </ul>
-          <h2>麵包屑那一行</h2>
+          <h2>麵包屑那一行（最終排版）</h2>
           <ul>
             <li>
-              拿掉原本的三段切換。左邊路徑與狀態不變；右邊依序是：<strong>本階段工具</strong>（適配：AI
-              智能完善、同步到其他平台）→ 分隔線 →
-              <strong>固定五個圖示</strong>（AI、歷史、圖片、屬性、預覽）→ <strong>主按鈕</strong>。
+              左邊：路徑與狀態。右邊依序：<strong>本階段工具</strong>（只有適配有：AI
+              智能完善、同步到其他平台，後接分隔線）→ <strong>側邊欄開關</strong> →
+              <strong>主按鈕</strong>。
             </li>
             <li>
-              主按鈕最小寬 132px，「進入適配 ›」「查看發布預覽
-              ›」「傳到草稿箱」寬度一樣，所以五個圖示在三個階段都在同一個位置。沒有交付動作的平台在同一格放「這個平台目前只有預覽」。
+              主按鈕貼右、最小寬
+              132px，開關緊貼在它左邊，所以這兩顆在三個階段都在同一個位置；本階段工具只往左長，不推動它們。沒有交付動作的平台在主按鈕那一格放「這個平台目前只有預覽」。
+            </li>
+          </ul>
+          <h2>側邊欄只留一套入口</h2>
+          <ul>
+            <li>
+              五個分頁（AI、歷史、素材、屬性、發布快覽）只在側邊欄頂部；選中的那個顯示文字，其他只顯示圖示，tooltip
+              寫名稱和快捷鍵。有待處理提案時第六個「提案」照舊出現。
+            </li>
+            <li>
+              麵包屑行的五個圖示換成一顆開關（側邊欄圖示），按下回到上次的分頁；打開時呈按下狀態。側邊欄頂部原本的「收合」按鈕拿掉，避免又多一個開關。
+            </li>
+            <li>
+              快捷鍵：<code>⌥⌘0</code> 開關（App 現有）；<code>⌥⌘1</code>–<code>⌥⌘5</code>
+              依畫面順序對應五個分頁，提案是
+              <code>⌥⌘6</code>。收起時按下直接打開到該分頁；已在該分頁再按一次就收起。不和階段切換的
+              ⌘1–3 衝突。
+            </li>
+            <li>
+              收起時一步開到指定分頁：只靠快捷鍵，不加下拉選單。下拉要「點開選單、再點一項」兩下，和「點開關、再點分頁」一樣多，還在開關旁多一個控制項；開關的
+              tooltip 列出全部快捷鍵，讓人學得到。
+            </li>
+            <li>
+              鍵盤：分頁列是 UI SDK 的 Tabs（←／→ 切換）；開關是 <code>aria-expanded</code> ＋
+              <code>aria-controls</code>。
             </li>
           </ul>
           <h2>第二期（iPad）</h2>
@@ -1048,6 +1201,8 @@
           rail: params.get('rail') === '1',
           tabs: +(params.get('tabs') || 3),
           page: params.get('page') || 'work',
+          panel: params.get('panel') === '1',
+          ptab: params.get('ptab') || 'ai',
           stage: +(params.get('stage') || 0),
           drag: params.get('drag') === '1',
         };
@@ -1101,6 +1256,7 @@
           setOpt('optRail', S.rail || S.w < 900 ? 1 : 0);
           setOpt('optTabs', S.tabs);
           setOpt('optPage', S.page);
+          setOpt('optPanel', S.panel ? 1 : 0);
         }
 
         function timing() {
@@ -1119,6 +1275,7 @@
             rail = S.rail || W < 900,
             SB = rail ? 52 : 208;
           win.style.width = W + 'px';
+          if (params.get('h')) win.style.height = params.get('h') + 'px';
           side.style.width = SB + 'px';
           side.classList.toggle('rail', rail);
           $('#nav').innerHTML = [
@@ -1211,6 +1368,63 @@
             '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
           eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
         };
+        ICONS.side = '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M15 4v16"/>';
+        const PTABS = [
+          ['ai', 'AI', 'ai'],
+          ['hist', '歷史', 'hist'],
+          ['assets', '素材', 'img'],
+          ['props', '屬性', 'props'],
+          ['glance', '發布快覽', 'eye'],
+        ];
+        const KEY = (i) => '⌥⌘' + (i + 1);
+        const svg = (k, sz = 15) =>
+          `<svg class="i" viewBox="0 0 24 24" style="width:${sz}px;height:${sz}px" aria-hidden="true">${ICONS[k]}</svg>`;
+        function renderPanel() {
+          const pn = $('#panel');
+          const show = S.page === 'work' && S.panel;
+          pn.hidden = !show;
+          const W = S.w,
+            drawer = W < 900,
+            PW = W >= 1300 ? 380 : W >= 1000 ? 320 : 300;
+          pn.style.width = PW + 'px';
+          pn.classList.toggle('drawer', drawer);
+          body.style.right = show && !drawer ? PW + 'px' : '0';
+          if (!show) return;
+          const tip = params.get('tip');
+          const cur = PTABS.findIndex((t) => t[0] === S.ptab);
+          pn.innerHTML =
+            `<div class="phead" role="tablist" aria-label="側邊欄分頁">` +
+            PTABS.map(
+              ([k, label, ic], i) =>
+                `<button class="ptab${tip === k ? ' tip' : ''}" role="tab" data-k="${k}" aria-selected="${k === S.ptab}" tabindex="${k === S.ptab ? 0 : -1}" aria-keyshortcuts="Alt+Meta+${i + 1}" aria-label="${label}" data-tip="${label}  ${KEY(i)}">${svg(ic, 14)}${k === S.ptab ? `<span>${label}</span>` : ''}</button>`,
+            ).join('') +
+            `</div><div class="pbody"><b>${PTABS[cur][1]}</b>` +
+            '<div class="ln" style="width:80%"></div><div class="ln" style="width:92%"></div><div class="ln" style="width:64%"></div><div class="ln" style="width:86%"></div>' +
+            '</div>';
+          pn.querySelectorAll('.ptab').forEach((b) =>
+            b.addEventListener('click', () => {
+              S.ptab = b.dataset.k;
+              renderStage(false);
+              pn.querySelector('.ptab[aria-selected="true"]').focus();
+            }),
+          );
+        }
+        $('#panel').addEventListener('keydown', (e) => {
+          if (!e.target.classList.contains('ptab')) return;
+          const i = PTABS.findIndex((t) => t[0] === S.ptab);
+          const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+          if (!d) return;
+          e.preventDefault();
+          S.ptab = PTABS[(i + d + PTABS.length) % PTABS.length][0];
+          renderStage(false);
+          $('#panel .ptab[aria-selected="true"]').focus();
+        });
+        function setPanel(open, tab) {
+          if (tab) S.ptab = tab;
+          S.panel = open;
+          sync();
+          renderStage(false);
+        }
         const ib = (k) =>
           `<span class="ibtn"><svg class="i" viewBox="0 0 24 24">${ICONS[k]}</svg></span>`;
         function renderStage(animate) {
@@ -1227,7 +1441,12 @@
                   '<span class="sep"></span>'
                 : '';
             const primary = ['進入適配 ›', '查看發布預覽 ›', '傳到草稿箱'][S.stage];
-            crumb.innerHTML = `<span class="path">${narrow ? '' : '阳台种菜 / '}<b>阳台种番茄的第一个夏天</b></span><span class="st">創作中</span><span class="sp"></span><span class="acts">${stageTools}${narrow ? ib('ai') + ib('eye') : ib('ai') + ib('hist') + ib('img') + ib('props') + ib('eye')}<span class="pbtn">${primary}</span></span>`;
+            const last = PTABS.find((t) => t[0] === S.ptab)[1];
+            const togTip = S.panel
+              ? '收起側邊欄  ⌥⌘0'
+              : `打開側邊欄（上次：${last}）  ⌥⌘0\nAI ⌥⌘1 · 歷史 ⌥⌘2 · 素材 ⌥⌘3\n屬性 ⌥⌘4 · 發布快覽 ⌥⌘5`;
+            const tog = `<button class="ptog${params.get('tip') === 'tog' ? ' tip' : ''}" id="ptog" aria-label="側邊欄" aria-expanded="${S.panel}" aria-controls="panel" aria-keyshortcuts="Alt+Meta+0" data-tip="${togTip}">${svg('side', 16)}</button>`;
+            crumb.innerHTML = `<span class="path">${narrow ? '' : '阳台种菜 / '}<b>阳台种番茄的第一个夏天</b></span><span class="st">創作中</span><span class="sp"></span><span class="acts">${stageTools}${tog}<span class="pbtn">${primary}</span></span>`;
             body.innerHTML = [
               '<div class="lines"><div class="ln t"></div><div class="ln"></div><div class="ln" style="width:94%"></div><div class="ln" style="width:97%"></div><div class="ln" style="width:62%"></div></div>',
               '<div style="display:flex;gap:24px;width:100%;max-width:980px"><div class="lines" style="flex:45;opacity:.75"><div class="ln t"></div><div class="ln"></div><div class="ln" style="width:80%"></div></div><div style="flex:55;display:flex;flex-direction:column;gap:10px"><div style="height:34px;border:1px solid var(--ctrl);border-radius:6px"></div><div style="height:70px;border:1px solid var(--ctrl);border-radius:6px"></div><div style="display:flex;gap:8px"><div style="width:90px;height:120px;border-radius:6px;background:#b5452f"></div><div style="width:90px;height:120px;border-radius:6px;background:var(--sel)"></div></div></div></div>',
@@ -1244,6 +1463,9 @@
               );
             }
           }
+          renderPanel();
+          const tg = $('#ptog');
+          if (tg) tg.addEventListener('click', () => setPanel(!S.panel));
           segs.forEach((b, i) => {
             const on = i === S.stage;
             b.setAttribute('aria-checked', String(on));
@@ -1315,7 +1537,28 @@
           }
         });
         document.addEventListener('keydown', (e) => {
-          if (!(e.metaKey || e.ctrlKey) || !['1', '2', '3'].includes(e.key) || S.page !== 'work')
+          // ⌥⌘0 側邊欄開關；⌥⌘1–5 打開並切到該分頁，已在該分頁時收起（Option changes e.key on macOS: read e.code).
+          if (
+            (e.metaKey || e.ctrlKey) &&
+            e.altKey &&
+            /^Digit[0-5]$/.test(e.code) &&
+            S.page === 'work'
+          ) {
+            e.preventDefault();
+            const n = +e.code.slice(5);
+            if (n === 0) setPanel(!S.panel);
+            else {
+              const k = PTABS[n - 1][0];
+              setPanel(!(S.panel && S.ptab === k), k);
+            }
+            return;
+          }
+          if (
+            !(e.metaKey || e.ctrlKey) ||
+            e.altKey ||
+            !['1', '2', '3'].includes(e.key) ||
+            S.page !== 'work'
+          )
             return;
           e.preventDefault();
           choose(+e.key - 1, false);
@@ -1410,6 +1653,9 @@
         });
         bind('optPage', (v) => {
           S.page = v;
+        });
+        bind('optPanel', (v) => {
+          S.panel = v === '1';
         });
         slowEl.addEventListener('change', timing);
         redEl.addEventListener('change', timing);

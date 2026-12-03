@@ -5962,13 +5962,13 @@
     },
     {
       "id": "PT-20261203-001",
-      "title": "QC-191 階段切換小標籤：「創作／適配／發布」移到視窗頂列正中央，hover 展開",
+      "title": "QC-191 階段切換小標籤移到頂列正中央（hover 展開）＋ 側邊欄只留一套入口",
       "date": "2026-12-03",
       "status": "pending",
       "model": "claude-opus-5-5",
       "session": "qc-prototype",
       "requestedBy": "使用者 via 開發總監",
-      "userRequest": "使用者 2026-12-03：模式切換在麵包屑行右側，三個階段工具數不同，切換後位置跑掉；改為視窗頂部分頁列正中間常駐小標籤，只顯示目前階段，hover 順滑展開成三段，移開縮回；固定在視窗中央，不影響分頁列。",
+      "userRequest": "使用者 2026-12-03：模式切換在麵包屑行右側，三個階段工具數不同，切換後位置跑掉；改為視窗頂部分頁列正中間常駐小標籤，只顯示目前階段，hover 順滑展開成三段，移開縮回；固定在視窗中央，不影響分頁列。 追加（2026-12-03）：麵包屑行工具列與右側面板頂部是同一組五個入口，重複了；使用者核准「好，就照這個建議做」：只留面板頂部的分頁，工具列換成一顆面板開關（回到上次分頁），每個分頁配快捷鍵。",
       "tasks": ["QC-191"],
       "relatedTasks": [
         "QC-161（v2 外框、ModeSwitch）",
@@ -5979,7 +5979,7 @@
       "source": "docs/design/prototype/qc191/stage-pill.html",
       "screenshots": "docs/evidence/qc191/shots/、docs/evidence/qc191/compare/",
       "notes": "docs/evidence/qc191/qc191.md",
-      "scope": "只做 Mac 原型（互動 HTML），不改產品程式。頂列小標籤的位置、與分頁列共處、hover 意圖延遲與展開動效、鍵盤與 ⌘1–3、視窗拖曳區、只在作品頁顯示、麵包屑行右側重排；iPad 只寫說明。",
+      "scope": "只做 Mac 原型（互動 HTML），不改產品程式。頂列小標籤的位置、與分頁列共處、hover 意圖延遲與展開動效、鍵盤與 ⌘1–3、視窗拖曳區、只在作品頁顯示、麵包屑行最終排版、側邊欄入口整併（開關、分頁 tooltip、快捷鍵）；iPad 只寫說明。",
       "decisions": [
         "小標籤中心＝視窗中心（不是主區域中心），收合 68×28、展開 174×28。",
         "分頁區右界固定在視窗中心 −46px，每一頁都一樣（作品庫等沒有小標籤也不放寬）；分頁 220→120 壓縮後橫向捲動，兩端淡出，溢出出現「全部分頁 ⌄」；760 寬時 ＋ 收進 ⌄ 選單（新分頁 ⌘T）。",
@@ -5987,16 +5987,21 @@
         "動效：進入 140ms、離開 280ms；展開 moderate·out（clip-path 從中心打開，目前那段滑到位置）、其他兩段 base·out 延後 60ms、收合 base·in、換段 snappy；減少動態效果直接切換。",
         "鍵盤：UI SDK SegmentedControl，aria-label「工作階段」；Tab 聚焦即展開，←/→ 換段，Esc 收合；⌘1/2/3 直接換段並展開 900ms 回饋（只在作品頁）。",
         "頂列為拖曳區；小標籤 no-drag 範圍收合時 68×28、展開時 174×28。",
-        "麵包屑行拿掉切換：本階段工具 → 分隔線 → 固定五個圖示 → 主按鈕（最小寬 132px），三個階段的圖示位置相同。",
-        "iPad（第二期）：點按展開、再點切換，點外面或 3 秒無動作收合。"
+        "iPad（第二期）：點按展開、再點切換，點外面或 3 秒無動作收合。",
+        "麵包屑行最終排版：左邊路徑與狀態；右邊本階段工具（只有適配）→ 側邊欄開關 → 主按鈕（貼右、最小寬 132px）。開關與主按鈕在三個階段位置固定。",
+        "側邊欄只留一套入口：五個分頁（AI、歷史、素材、屬性、發布快覽）只在面板頂部，選中顯示文字、其他只有圖示，tooltip「名稱＋⌥⌘n」；有待處理提案時第六個「提案」照舊。麵包屑行換成一顆開關，按下回到上次分頁（沿用 prefs.tab）；面板頂部的收合按鈕拿掉。",
+        "快捷鍵：⌥⌘0 開關（App 現有）；⌥⌘1–5 依畫面順序對應五個分頁，⌥⌘6 提案；收起時打開到該分頁、已在該分頁再按收起。不和 ⌘1–3 撞鍵；與 Xcode 檢查器慣例一致；讀 e.code。",
+        "收起時一步開到指定分頁：只靠快捷鍵，不加下拉（下拉也要點兩下，還多一顆按鈕）；開關 tooltip 列出全部快捷鍵。"
       ],
       "adjustmentsFromBrief": [
         "階段名稱沿用 App 現有文案「發布」（派工寫「發佈」）。",
-        "意圖延遲取使用者給的範圍內：進入 140ms、離開 280ms。"
+        "意圖延遲取使用者給的範圍內：進入 140ms、離開 280ms。",
+        "派工的「圖片」「預覽」沿用 App 現有名稱「素材」「發布快覽」。",
+        "面板頂部的收合按鈕一併拿掉，否則開關仍是兩處。"
       ],
       "libraryCheck": {
         "commit": "e60c1a6",
-        "keywords": "segmented、tab bar、tabbar、toolbar、hover reveal、hover intent、dynamic island、懸停、分段、pill、mode switch、模式切換、browser tab、分頁列",
+        "keywords": "segmented、tab bar、tabbar、toolbar、hover reveal、hover intent、dynamic island、懸停、分段、pill、mode switch、模式切換、browser tab、分頁列；側邊欄入口：inspector、檢查器、side panel、側邊面板、右側面板、panel toggle、keyboard shortcut、快捷鍵、xcode、重複入口",
         "used": [
           "cases/kubai-999-025-hover-timing",
           "cases/kubai-999-027-refined-entrances",
@@ -6007,18 +6012,21 @@
         ],
         "notAdopted": [
           "cases/splash-icon-rail-hover（液滴裝飾無關）",
-          "cases/kubai-999-002-menu-safe-triangle（沒有子選單）"
+          "cases/kubai-999-002-menu-safe-triangle（沒有子選單）",
+          "cases/captae-download-queue-stage-inspector、cases/kubai-ai-writing-panel（談面板內容，不是入口整併）；重複入口：已查，無適用"
         ]
       },
       "verified": [
         "headless Chromium 截圖：1440／1024／760、側欄展開／圖示列、1／3／8／14 分頁、淺色／深色",
-        "App 內建瀏覽器取樣 computed style，確認 clip-path、位移、透明度平滑過渡且可中斷"
+        "App 內建瀏覽器取樣 computed style，確認 clip-path、位移、透明度平滑過渡且可中斷",
+        "目前 App 的三階段 × 側邊欄開／收截圖：e2e 環境（臨時 CREATORHUB_HOME、隱藏視窗）從 origin/main 現場截取"
       ],
       "notVerified": [
         "真實 Electron 的 -webkit-app-region 命中範圍",
         "VoiceOver 實際朗讀",
         "中文輸入法候選窗與頂列（頂列無輸入框，預期無影響）"
-      ]
+      ],
+      "userSummary": "docs/evidence/qc191/qc191.md 最前面「給使用者：這次改了什麼、要取捨什麼」"
     }
   ]
 }
