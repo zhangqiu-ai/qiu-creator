@@ -1,5 +1,12 @@
 # Work Log
 
+## 2026-12-02 · 合併 gate 翻轉（M7 第六條件）
+
+- gate 的一般與動效 lane 改跑 v2，v1 退路 lane 跑一般模式（v1-lane.json：v1Only 13、v2Only 37、known 0）。這也是 M7 進 main 後第一次全套：unit 1846/0；一般 v2 221/0（232）、動效 v2 221/0（232）、v1 退路 160/0（170），起始負載 5.38。
+- 首次動效 lane 紅 3 則（search-highlight 讀到淡入途中、sidebar-motion／overlays-motion 是 v1 專屬段落），皆測試端問題，已修或標 covered in v2 by motion-v2.spec。
+- 總監決定：v1 專屬動效測試（v1 lane 10 則 skipped）不再有 lane 會跑，接受——v1 只再保留一個版本，下一版移除。
+- M7 六個條件只剩打包 gate --app，交給項目發版。
+
 ## 2026-12-02 · 合併 M7：v2 成為預設
 
 - qc161-m7 合入 main：v2 預設（已存選擇 > QC_SHELL > v2），設定 › 關於 有「使用舊版介面」；含 QC-177、QC-181；元件總覽與 token 樣本只在開發版顯示。M7 全套 gate（3c84edf）：unit 1846/0；normal 249/0（260）、motion 250/0（260）、v2 158/0（188）；合 QC-188 後重跑 ai-undo-shortcut 兩模式 12/12。測試專員審查無程式阻擋。
