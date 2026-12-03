@@ -751,3 +751,56 @@ qc-backend 提出：0029 的 trigger 呼叫 `search_fold`／`search_pinyin`，9d
 - 打包版動效的實際觀感（只有 gate 的動效 lane）；v1 退路在真實資料上的樣子（沒有切換）；紅綠燈雙擊與實體滑鼠點擊。
 - 回滾（0031 rollback SQL 與 `qc.sh rollback`）實際執行。
 - 語意搜尋在真實資料上的行為（本次沒有觸發）。
+
+## 升級到 b3e0cfc（2026-12-03，QC-189～193：介面調整）：升級成功
+
+### 範圍
+
+- 使用者 2026-12-03「現在發版」。固定用 `b3e0cfc57d200ccf154e931f17b77c3b2c785523`（從 433d757 起只有 `apps/mac`、`e2e`、`packages/i18n` 與文件；`services/`、`packages/contracts`、`packages/installer`、`deploy/`、鎖檔、各 `package.json` 都沒有變，沒有新遷移）。
+- 內容：QC-189（側欄搜尋靜止不像被選中）、QC-190（側欄底欄對齊狀態列）、QC-191（階段小標籤在頂列正中、側邊欄入口一套、⌥⌘0／⌃⌘1–6、分頁列可捲動並恢復「已經開啟」提示）、QC-192（發布傳送結果不再是小捲動框）、QC-193（作品卡草稿標記）。發布說明見 [release-notes.md](../qc161/release-notes.md)。
+
+### 版本
+
+- 安裝版服務 commit `b3e0cfc57d200ccf154e931f17b77c3b2c785523`（無 `-dirty`），built_at `2026-12-03T23:07:29.744Z`，版本 0.1.0；**最高 migration id `0031`**。
+- ad-hoc 簽名、未公證，`codesign --verify --deep --strict` 通過；`qc-ocr` 簽名通過；安裝的服務與建置產物相同，`app.asar` 相同。
+
+### 發版 gate（`pnpm gate --app`，打包版，一般／動效／v1 三條 lane）
+
+- 15:07–15:29，共 1303 秒，開始負載 4.8；全綠，第一次就過：
+  - typecheck 21 秒、lint 40 秒、format 15 秒：ok。
+  - unit 46 秒：1846 passed／0 failed／1846 total，12 個套件。
+  - e2e 一般 231 passed／0 failed／0 flaky／11 skipped／242（634 秒）；動效 231／0／0／11／242（1217 秒）；v1 退路 169／0／0／10／179（485 秒，排除 38 個 v2 only，known 0）。三條 lane 啟動時負載 10.6（< 15），結束時 14.95。
+- 本次沒有紅燈，沒有放寬或重跑任何測試。
+
+### 備份與升級（15:29–15:30）
+
+- 升級前正式版 App 沒有在執行。
+- 完整副本：`~/CreatorHub-backups/20261203T232957Z-pre-b3e0cfc5`（658 MB，`diff -rq` 無差異，`integrity_check` ok，schema 0031）。
+- installer 備份：`20261203T233002688Z-manual`（ok）。
+- `upgrade --yes`（15:30:02–15:30:10）exit 0，沒有自動回滾。
+
+### 升級後（只用唯讀方式；沒有對真實資料跑測試或自動操作，沒有執行打包出的 `server.mjs`）
+
+- `/health` commit b3e0cfc；launchd running（pid 27359，runs 1）；plist 有 `CREATORHUB_LAUNCHED_BY=launchd`，`plutil -lint` ok。
+- `server.prev` 是 433d757，`app.prev` 在。
+- **migration 仍是 0031**（31 筆，沒有新增或重跑）；`integrity_check` ok。
+- 資料快照（各表筆數與雜湊用安裝前固定的欄位，含 `library/` 320 個檔案、模型目錄 2 個 `.onnx`）：安裝前、安裝後、App 開啟後完全相同；只有 `change_log` 因安裝器備份多 1 筆（3568 → 3569）。
+- 日誌升級後只有 level-30，err.log 0 位元組；唯一的 4xx 是假權杖 CLI 檢查的 `GET /api/v1/session` 401。CLI `--help`、`mcp`（假權杖）exit 0。
+
+### 正式版 App 抽查（只看，不改內容）
+
+- 以 `open -g /Applications/qiu-creator.app` 開啟，行程路徑核對無誤（沒有發版 worktree 的行程）。偏好檔沒有存過 `shell`，第一次啟動就是 **v2**。
+- 頂列正中有階段小標籤（目前階段「創作」）；側欄的搜尋靜止時沒有被選中的底色；側欄底欄（設定圖示與「本機服務正常」）和作品底部的狀態列同一水平；作品右側只有一顆側邊欄開關。
+- 渲染行程空閒 15 秒 CPU 0.0%（0.22 → 0.22 秒）。
+- 我沒有展開小標籤、沒有按快捷鍵（會改畫面狀態；手動按鍵由使用者試）。抽查畫面含真實內容，沒有提交截圖。
+
+### 回滾方式（只有說明，沒有執行；需使用者同意）
+
+- 回到 433d757：結束 App 後從含 QC-152 的 checkout 執行 `deploy/qc.sh rollback --yes`。兩版都是 0031，不用動資料庫。
+- 或用升級前備份 `20261203T232957Z-pre-b3e0cfc5` 還原（備份之後的修改會遺失）。
+
+### NOT_VERIFIED
+
+- ⌃⌘1–6、⌥⌘0／⌥⌘1–3 在真實 macOS 與輸入法下會不會被攔截。
+- 階段小標籤滑過展開、分頁列捲動、「已經開啟」提示在正式版上的實際觀感（只有 gate 的 e2e）。
+- 回滾實際執行。
