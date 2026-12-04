@@ -1,3 +1,11 @@
+## QC-196: 「已儲存」頂列與狀態列重複
+
+**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
+
+使用者 2026-12-04：作品頁頂列右上角「✓ 已儲存」和底部狀態列「✓ 已儲存 15:27」重複。決定：拿掉頂列那個，只留狀態列（字數旁、帶時間、衝突時附「對照」）。取代 2026-12-02「v2 儲存狀態常駐顯示」中頂列的部分（見 docs/decisions.md）。接在 QC-194 之後。
+
+**Done:** 2026-12-04。頂列「已儲存」拿掉（右側不留空洞、分頁不動）；原本發布的狀態列沒有儲存狀態、失敗／衝突只靠頂列，改為三個階段的狀態列都顯示，適配、發布也接上「重試」「對照」。新 e2e save-state-v2.spec（v2Only，三支，舊程式反向檢查都失敗）；shell-v2、save-chip、ai-save-motion、image-post、states-v2 的頂列斷言改到狀態列，沒有放寬。gate（開跑負載 5.53）：unit 1846/0；一般 239/0/11、動效 239/0/11、v1 173/0/10。證據 docs/evidence/qc196/。NOT_VERIFIED：實際斷線、窄狀態列、打包版。
+
 ## QC-194: 側欄收成圖示列時，分隔豎線穿過頂列
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend

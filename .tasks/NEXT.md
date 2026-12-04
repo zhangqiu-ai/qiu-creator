@@ -14,6 +14,8 @@ QC-126、QC-133 發現：`image-post.spec.ts:217` 在動畫中途量 toast 位�
 
 **追加（2026-11-29，QC-153 發現）:** `wechat-layout.spec.ts`「公眾號排版：四套主題…」在「鍵盤 ↓ ↩ 套用」時主題選單沒收到按鍵，基底 331f820 重複 40 次失敗 3 次。
 
+**追加（2026-12-04）:** QC-196 首跑（負載 24–28）：layout-matrix-v2 兩支在 ⌥⌘ 換階段後碰上 QC-191 小標籤 900ms 計時器收合的過渡——settle() 只等進行中的動畫、不知道計時器還排著；QC-197 拿掉小標籤時 setMode 的等待條件要跟著換。QC-198 第二次 gate（負載 2.9）`prompts-page` 失敗一次，單跑 40/40 通過，原因未查。
+
 ## QC-132: UI SDK 收尾（分頁列、卡片選取、release-age 例外）
 
 **Priority:** P3 | **Assignee:** qc-frontend | **Tags:** frontend
