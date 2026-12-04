@@ -1,5 +1,12 @@
 # Backlog
 
+
+## QC-200: 視頻號換上官方圖標
+
+**Priority:** P3 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+使用者 2026-12-04：視頻號「先用暫代」（QC-198 的 data-stand-in：公眾號字形放 #FA9D3B 底）。使用者提供官方圖標後：只換 packages/platform-icons/src/channels.ts、拿掉 data-stand-in、補 docs/dependencies.md 來源與授權，重拍對照圖。
+
 ## QC-178: 大作品打字每字約 60 ms
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** M3, frontend
