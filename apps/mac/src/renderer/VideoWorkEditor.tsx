@@ -1,4 +1,5 @@
 import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
+import { PlatformIcon } from '@qiu-creator/platform-icons';
 import { watchAiStatus } from './ai-status.js';
 import type {
   AssetRecord,
@@ -947,6 +948,7 @@ function VideoEditor({
                       )}
                     </span>
                     <figcaption>
+                      <PlatformIcon platform={p} size={13} />
                       {shortPlatform(p)} {COVER_CROPS[p].replace(' / ', ':')}
                     </figcaption>
                   </figure>
@@ -1265,6 +1267,7 @@ function CountChip({ count, onOpen }: { count: CopyCount; onOpen: (platform: Pla
         onOpen(count.platform);
       }}
     >
+      <PlatformIcon platform={count.platform} size={13} />
       {text}
     </button>
   );

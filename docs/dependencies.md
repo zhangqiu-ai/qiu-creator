@@ -317,3 +317,12 @@ QC-136 的大小與授權注意：
   - 程式仍在執行時用名稱載入它（`onnx-embedder.ts`），所以將來的建置即使不帶它，其他功能也照常運作（`runtime_available: false`）。
   - 替代方案：`@huggingface/transformers`，內含 runtime，但固定綁 1.30.0；Core ML 轉檔加 Swift helper，比照 qc-ocr，原生速度較快，但要自己轉模型、維護也較多。
 - **向量存放：** 不用 sqlite-vec（0.1.9，MIT 或 Apache-2.0，darwin-arm64 版約 160 KB）。向量以 BLOB 存在同一個 SQLite，查詢時在記憶體裡做全量比對，5,000 個素材 p95 15 ms。sqlite-vec 要透過 `loadExtension` 載入原生擴充，而且還是 0.1.x；素材到 10 萬級時再評估。
+
+## 平台圖標（QC-198）
+
+- **Simple Icons 16.39.0**（CC0 1.0，公眾領域，不需署名），只取三個字形：`xiaohongshu`、`wechat`、`tiktok`。不是 npm 依賴：2026-12-04 使用者同意，從 `https://cdn.jsdelivr.net/npm/simple-icons@16.39.0/icons/<slug>.svg` 下載一次，原始檔收進倉庫 `packages/platform-icons/src/svg/`，執行時不從網路抓。版本與 QC-197 原型對齊（見 `docs/evidence/qc197/qc197.md` 第 11 節）。
+  - SHA-256：`xiaohongshu.svg` `847cacc807f5c236031a7477381daa67fd829d89f3f80c16a547ff2efe050794`、`wechat.svg` `74b48b3d315337ce79cb644933b5f975e19996f564fcc4138ed67d45674c43ca`、`tiktok.svg` `6f54ac8d325faacea8935bdc44cbed60206a6b408641799e5fea1cba7c1a0af7`；單元測試確認檔案沒被改、`glyphs.ts` 的路徑與檔案相同。
+  - 抖音：Simple Icons 沒有，用 TikTok 同一個音符字形換抖音配色（總監轉達的決定）。
+  - 視頻號：沒有開源圖標。目前是暫代（公眾號字形放在視頻號橘底）；使用者會提供官方圖標，換上時在這裡補官方來源與使用條件，只改 `src/channels.ts`。
+  - 商標：品牌圖形歸各自公司所有，CC0 只涵蓋 Simple Icons 的圖形檔；我們只用來指認平台（指示性使用），不暗示合作或背書。
+  - 替代方案：`simple-icons` npm 套件（整套 3000+ 個圖標、安裝要多一個依賴，只用三個不划算）；自繪（有商標與準確度的疑慮）；從平台官網抓 PNG（授權不明，不採用）。

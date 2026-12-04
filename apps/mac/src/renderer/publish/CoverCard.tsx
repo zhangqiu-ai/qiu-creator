@@ -30,6 +30,7 @@ import { TechnicalDetails } from '../TechnicalDetails.js';
 import { uploadFile } from '../upload-wait.js';
 import { frameTimes } from '../video-work.js';
 import { isV2 } from '../shell.js';
+import { PlatformIcon } from '@qiu-creator/platform-icons';
 import { platformName, useStore, type PublishDataProps } from './PublishData.js';
 import type { PublishValues } from './publish-model.js';
 
@@ -650,6 +651,7 @@ function AiCovers({
               <Radio value="all">{t('ai.pastAll')}</Radio>
               {choices.platforms.map((p) => (
                 <Radio key={p} value={p}>
+                  {p !== 'work' && <PlatformIcon platform={p} size={14} />}
                   {platformLabel(p)}
                 </Radio>
               ))}

@@ -1,5 +1,5 @@
 import { formatWhen, t } from '../i18n.js';
-import { Icon } from '../Icon.js';
+import { PlatformIcon } from '@qiu-creator/platform-icons';
 import { Tip } from '../Tip.js';
 import { isActive, taskCounts } from './draft-model.js';
 import { useDraftStore } from './context.js';
@@ -28,7 +28,7 @@ export function DraftChip({ workId }: { workId: string }) {
           role="img"
           aria-label={text}
         >
-          <Icon name="send" size={11} />
+          <PlatformIcon platform="wechat_mp" size={12} />
           <span className="dr-chip__text">{text}</span>
         </span>
       </Tip>
@@ -42,7 +42,7 @@ export function DraftChip({ workId }: { workId: string }) {
     return (
       <Tip text={tip}>
         <span className="dr-chip dr-chip--bad" data-draft-chip="failed" role="img" aria-label={tip}>
-          <Icon name="alert" size={11} />
+          <PlatformIcon platform="wechat_mp" size={12} status="warn" />
           <span className="dr-chip__text">{t('draft.chipMarkFailed')}</span>
         </span>
       </Tip>
@@ -63,7 +63,7 @@ export function DraftChip({ workId }: { workId: string }) {
         role="img"
         aria-label={tip}
       >
-        <Icon name="send" size={11} />
+        <PlatformIcon platform="wechat_mp" size={12} />
         <span className="dr-chip__text">{t('draft.chipMark')}</span>
         {s.modified && <span className="dr-chip__dot" aria-hidden="true" />}
       </span>

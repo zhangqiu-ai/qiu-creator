@@ -1,5 +1,6 @@
 import { translate, type Locale } from '@qiu-creator/i18n';
 import type { ReactNode } from 'react';
+import { PlatformIcon } from '@qiu-creator/platform-icons';
 import { PLATFORM_NAME_KEY, type PreviewModel } from '../model.js';
 
 /**
@@ -169,7 +170,16 @@ export function PlatformPreview({
       }
     >
       <div className="pp-screen">
-        <span className="pp-sim">{translate(locale, 'library.simulated')}</span>
+        <span className="pp-sim">
+          {model !== null && (
+            <PlatformIcon
+              platform={model.platform}
+              size={12}
+              label={translate(locale, PLATFORM_NAME_KEY[model.platform])}
+            />
+          )}
+          {translate(locale, 'library.simulated')}
+        </span>
         {model === null ? (
           <div className="pp-empty">{emptyText}</div>
         ) : model.platform === 'xiaohongshu' ? (

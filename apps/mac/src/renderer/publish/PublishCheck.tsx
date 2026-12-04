@@ -1,4 +1,5 @@
 import type { PublishCheckItem, PublishChecklist, Platform } from '@qiu-creator/contracts';
+import { PlatformIcon } from '@qiu-creator/platform-icons';
 import { PLATFORM_NAME_KEY } from '@qiu-creator/platform-preview';
 import { t } from '../i18n.js';
 import { Icon, type IconName } from '../Icon.js';
@@ -92,7 +93,10 @@ export function PublishCheck({
     <section className="pcheck" aria-label={t('workV2.checkTitle')} tabIndex={-1}>
       <header className="pcheck__head">
         <h2 className="pcheck__title">{t('workV2.checkTitle')}</h2>
-        <span className="pcheck__platform">{platformName}</span>
+        <span className="pcheck__platform">
+          <PlatformIcon platform={platform} size={14} />
+          {platformName}
+        </span>
       </header>
       <ul className="pcheck__list">
         {check.items.map((item) => {

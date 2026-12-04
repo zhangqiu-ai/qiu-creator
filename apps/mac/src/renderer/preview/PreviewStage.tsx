@@ -1,7 +1,9 @@
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '@ui-sdk/react/menu';
+import { PlatformIcon } from '@qiu-creator/platform-icons';
 import { Tabs, TabsList, TabsTab } from '@ui-sdk/react/tabs';
 import { animate, motion, useMotionValue } from 'motion/react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { PLATFORM_NAME_KEY } from '@qiu-creator/platform-preview';
 import { t } from '../i18n.js';
 import { Icon } from '../Icon.js';
 import { springOf, tween } from '../motion.js';
@@ -357,6 +359,11 @@ export function PreviewStage({
         }}
       >
         <span className="pv-stage__sim" title={t('library.simulationNote')}>
+          <PlatformIcon
+            platform={model.platform}
+            size={12}
+            label={t(PLATFORM_NAME_KEY[model.platform])}
+          />
           {screen === 'body' && bodyNote !== undefined ? bodyNote : t('previewPanel.simulated')}
         </span>
 

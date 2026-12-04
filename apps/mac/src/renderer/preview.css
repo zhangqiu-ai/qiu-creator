@@ -153,6 +153,9 @@
   z-index: var(--qc-z-float);
   top: 12px;
   right: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 1px 8px;
   border: 1px solid var(--qc-line);
   border-radius: 999px;

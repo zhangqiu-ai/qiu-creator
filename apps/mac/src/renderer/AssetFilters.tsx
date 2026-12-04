@@ -1,4 +1,5 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
+import { PlatformIcon } from '@qiu-creator/platform-icons';
 import type { AssetFacets, AssetSearchIndexStatus } from '@qiu-creator/contracts';
 import { PLATFORM_SHORT_KEY, PLATFORMS } from '@qiu-creator/platform-preview';
 import type { MessageKey } from '@qiu-creator/i18n';
@@ -96,15 +97,20 @@ function Opt({
   value,
   label,
   count,
+  icon,
 }: {
   value: string;
   label: string;
+  icon?: ReactNode;
   count?: number | undefined;
 }) {
   return (
     <MenuRadioItem value={value} label={label} className="fmenu__opt">
       <span className="fmenu__radio" aria-hidden="true" />
-      <span className="fmenu__label">{label}</span>
+      <span className="fmenu__label pi-name">
+        {icon}
+        {label}
+      </span>
       {count !== undefined && <span className="fmenu__n num">{formatNumber(count)}</span>}
     </MenuRadioItem>
   );
@@ -204,7 +210,13 @@ export function AssetFilterChips({
         label={t('assets.aiGenerated')}
         value={aiLabel(filters.ai)}
         on={filters.ai.kind !== 'any'}
-        icon={<Icon name="spark" size={13} />}
+        icon={
+          filters.ai.kind === 'platform' ? (
+            <PlatformIcon platform={filters.ai.value} size={13} />
+          ) : (
+            <Icon name="spark" size={13} />
+          )
+        }
         onClear={() => {
           set({ ai: NO_FILTERS.ai });
         }}
@@ -244,6 +256,7 @@ export function AssetFilterChips({
                     key={f.value}
                     value={`platform:${f.value}`}
                     label={t(PLATFORM_SHORT_KEY[f.value])}
+                    icon={<PlatformIcon platform={f.value} size={14} />}
                     count={f.count}
                   />
                 ))}

@@ -195,7 +195,7 @@
     transform: scale(0.9);
   }
 }
-:root[data-shell='v2'] :is(.pcheck__row, .pv-tab2) > .icon {
+:root[data-shell='v2'] :is(.pcheck__row > .icon, .pv-tab2 > .pi) {
   animation: qc-icon-in var(--qc-dur-base) var(--qc-ease-out);
 }
 :root[data-shell='v2'] :is(.pcheck__detail, .pv-tab2__state) {

@@ -254,6 +254,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+:root[data-shell='v2'] .v2-status__pfs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* The other platforms in 適配's status bar (QC-198): a platform's own icon, its name and its state. */
+:root[data-shell='v2'] .v2-status__pf {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 0;
+}
 :root[data-shell='v2'] .v2-status .ui-save {
   font-size: 12px;
 }

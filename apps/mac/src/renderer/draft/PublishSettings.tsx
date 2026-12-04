@@ -1,4 +1,5 @@
 import type { PublishTestResult } from '@qiu-creator/contracts';
+import { PlatformIcon } from '@qiu-creator/platform-icons';
 import { useState, type ReactNode } from 'react';
 import { Dialog } from '../Dialog.js';
 import { errorText, formatWhen, t } from '../i18n.js';
@@ -129,7 +130,10 @@ export function PublishSettings() {
         <p className="ps-intro">{t('draft.pageIntro')}</p>
         {publish.status === 'none' && (
           <div className="ps-empty">
-            <b>{t('draft.noneTitle')}</b>
+            <b className="pi-name">
+              <PlatformIcon platform="wechat_mp" size={16} />
+              {t('draft.noneTitle')}
+            </b>
             <p>{t('draft.noneBody')}</p>
             <button
               type="button"
@@ -405,7 +409,11 @@ export function PublishSettings() {
             <Icon name="robot" size={14} />
           </span>
           <div>
-            <b>{account.name}</b> <span className="chip">{t('draft.platform')}</span>{' '}
+            <b>{account.name}</b>{' '}
+            <span className="chip pi-name">
+              <PlatformIcon platform="wechat_mp" size={13} />
+              {t('draft.platform')}
+            </span>{' '}
             <span className="chip chip--ok">{t('draft.connected')}</span>
           </div>
         </div>

@@ -1,5 +1,6 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type { WorkType } from '@qiu-creator/contracts';
+import { PlatformIcon } from '@qiu-creator/platform-icons';
 import { Button } from '@ui-sdk/react/button';
 import {
   SegmentedControl,
@@ -7,6 +8,7 @@ import {
   SegmentedControlItem,
 } from '@ui-sdk/react/segmented-control';
 import {
+  Fragment,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -377,9 +379,14 @@ export function StatusBar({ workId }: { workId: string }) {
             : p.filled >= p.total
               ? t('workV2.allFilled')
               : `${String(p.filled)}/${String(p.total)}`;
-      return `${shortPlatform(p.platform)} ${state}`;
-    })
-    .join(' · ');
+      const ok = !p.conflict && !p.over && p.filled >= p.total;
+      return (
+        <span key={p.platform} className="v2-status__pf">
+          <PlatformIcon platform={p.platform} size={13} status={ok ? 'ok' : 'warn'} />
+          {`${shortPlatform(p.platform)} ${state}`}
+        </span>
+      );
+    });
   // 重試 and 對照 wherever it is shown: in 適配 and 發布 it is the only save state there is.
   const actions = {
     ...(commands.retrySave === undefined ? {} : { onRetry: commands.retrySave }),
@@ -414,25 +421,29 @@ export function StatusBar({ workId }: { workId: string }) {
           <>
             {shown !== null && (
               <span className="v2-status__text v2-status__now">
-                <Icon
-                  name={
-                    shown.conflict
-                      ? 'xCircle'
-                      : shown.filled >= shown.total && !shown.over
-                        ? 'checkCircle'
-                        : 'alertCircle'
-                  }
+                <PlatformIcon
+                  platform={shown.platform}
                   size={13}
+                  status={
+                    !shown.conflict && shown.filled >= shown.total && !shown.over ? 'ok' : 'warn'
+                  }
                 />
                 {adaptNow(shown)}
               </span>
             )}
-            {shown !== null && platforms !== '' && (
+            {shown !== null && platforms.length > 0 && (
               <span className="v2-status__dot" aria-hidden="true">
                 ·
               </span>
             )}
-            <span className="v2-status__text">{platforms}</span>
+            <span className="v2-status__text v2-status__pfs">
+              {platforms.map((node, i) => (
+                <Fragment key={node.key}>
+                  {i > 0 && ' · '}
+                  {node}
+                </Fragment>
+              ))}
+            </span>
           </>
         )}
         {mode === 'publish' && shown?.check !== undefined && (
@@ -449,15 +460,10 @@ export function StatusBar({ workId }: { workId: string }) {
               else pane?.querySelector<HTMLElement>('.v2-glance--checklist .pcheck')?.focus();
             }}
           >
-            <Icon
-              name={
-                shown.check.blocking > 0
-                  ? 'xCircle'
-                  : shown.check.suggestion > 0
-                    ? 'alertCircle'
-                    : 'checkCircle'
-              }
+            <PlatformIcon
+              platform={shown.platform}
               size={13}
+              status={shown.check.blocking > 0 || shown.check.suggestion > 0 ? 'warn' : 'ok'}
             />
             {t('workV2.publishCounts', {
               platform: shortPlatform(shown.platform),

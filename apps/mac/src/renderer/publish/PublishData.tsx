@@ -11,6 +11,7 @@ import {
   type WorkDetail,
 } from '@qiu-creator/contracts';
 import type { MessageKey } from '@qiu-creator/i18n';
+import { PlatformIcon } from '@qiu-creator/platform-icons';
 import { PLATFORM_SHORT_KEY } from '@qiu-creator/platform-preview';
 import { Listbox, ListboxItem } from '@ui-sdk/react/listbox';
 import {
@@ -76,6 +77,16 @@ export function useStore<S>(store: { subscribe: (l: () => void) => () => void; s
 
 export function platformName(platform: Platform): string {
   return t(PLATFORM_SHORT_KEY[platform]);
+}
+
+/** A platform's own icon and its short name side by side (QC-198). */
+export function PlatformName({ platform, size = 14 }: { platform: Platform; size?: number }) {
+  return (
+    <span className="pi-name">
+      <PlatformIcon platform={platform} size={size} />
+      {platformName(platform)}
+    </span>
+  );
 }
 
 /** The field's name on this platform (摘要 on 公眾號, 描述 on 抖音 and 視頻號). */
