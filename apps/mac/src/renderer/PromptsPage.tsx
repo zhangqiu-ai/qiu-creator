@@ -518,6 +518,12 @@ export function PromptsPage({
     if (order.join() === ids.join()) return;
     void reorder(order).then(() => {
       requestAnimationFrame(() => {
+        // Only give focus back if moving the row lost it. By the time the
+        // order is saved and reloaded the user may be typing in the search box
+        // or elsewhere; pulling focus back to the row would eat their keys
+        // (QC-199).
+        const active = document.activeElement;
+        if (active !== null && active !== document.body) return;
         document.querySelector<HTMLElement>(`[data-prompt-row="${prompt.id}"]`)?.focus();
       });
     });
