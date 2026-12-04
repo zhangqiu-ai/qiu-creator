@@ -296,26 +296,33 @@
  * name keeps its room; the group's name gives way first, the episode stays.
  */
 .plabel__group {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 3px;
-  min-width: 0;
-  color: var(--qc-ink3);
-  font-weight: 400;
+  /* Its three parts are the label's own flex items (QC-195), so the label shrinks them directly. */
+  display: contents;
 }
+/*
+ * Squeezed, the project's name gives way first (down to a couple of characters and an ellipsis),
+ * then the group's name; 「›」 and the episode never shrink. The label itself clips what is left
+ * (overflow), so nothing of it ever reaches past its own edge, onto what sits beside it.
+ */
 .plabel:has(.plabel__group) > .plabel__name {
-  flex: 0 0 auto;
-  max-width: 60%;
+  flex: 0 100 auto;
+  min-width: 2.6em;
+  max-width: 100%;
 }
 .plabel__gname {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--qc-ink3);
+  font-weight: 400;
 }
-.plabel__sep {
+.plabel__sep,
+.plabel__ep {
   flex: none;
+  color: var(--qc-ink3);
+  font-weight: 400;
 }
 
 /* The label riding with dragged works: 「移到 X · 第 N 集」. */

@@ -29,7 +29,7 @@ export function DraftChip({ workId }: { workId: string }) {
           aria-label={text}
         >
           <Icon name="send" size={11} />
-          {text}
+          <span className="dr-chip__text">{text}</span>
         </span>
       </Tip>
     );
@@ -43,7 +43,7 @@ export function DraftChip({ workId }: { workId: string }) {
       <Tip text={tip}>
         <span className="dr-chip dr-chip--bad" data-draft-chip="failed" role="img" aria-label={tip}>
           <Icon name="alert" size={11} />
-          {t('draft.chipMarkFailed')}
+          <span className="dr-chip__text">{t('draft.chipMarkFailed')}</span>
         </span>
       </Tip>
     );
@@ -64,7 +64,7 @@ export function DraftChip({ workId }: { workId: string }) {
         aria-label={tip}
       >
         <Icon name="send" size={11} />
-        {t('draft.chipMark')}
+        <span className="dr-chip__text">{t('draft.chipMark')}</span>
         {s.modified && <span className="dr-chip__dot" aria-hidden="true" />}
       </span>
     </Tip>
