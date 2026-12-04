@@ -1,3 +1,11 @@
+## QC-198: 四平台用真實圖標標示
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+使用者 2026-12-04 截圖（適配／發布的平台分頁「小紅書／公眾號／抖音／視頻號」）：「對應平台的真實圖標要做上，這樣才能一眼看出是哪個平台」。要求：平台名稱前加各平台真實品牌圖標（小紅書、微信公眾號、抖音、微信視頻號），出現平台名稱作為辨識的地方一致使用（平台分頁、狀態列、發布檢查、篩選、設定等）；完成度狀態（✓／!）仍要看得出來。使用者追加：「平台的真實圖標要善用啊，我看你都很少用！」——先盤點全 App 所有提到平台的地方（分頁、預覽、發布檢查標題、狀態列、作品卡草稿標記、篩選、同步對話框、設定帳號、匯入任務、歷史紀錄等），凡是用來辨識平台的位置都用真實圖標，並把規則寫進 DESIGN.md。圖標來源要可合法使用並記錄在 docs/dependencies.md；個人工具、不上架，作為辨識用途。接在 QC-195 之後。
+
+**Done:** 2026-12-04。新套件 packages/platform-icons：`<PlatformIcon platform size status? label?>`，Simple Icons 16.39.0（CC0）三個 SVG 收進倉庫、雜湊與 QC-197 原型相同。16 處換上（適配／發布分頁含狀態點、狀態列、發布檢查標題、預覽角標、同步與套用對話框、封面候選、素材篩選與檢視、字數晶片、作品卡草稿標記、草稿設定等），盤點表含「不適用」原因在 docs/evidence/qc198-delivery.md。DESIGN.md 新增「平台圖標」規則（手機模擬畫面內仍不放官方標誌）；dependencies.md 記授權。和 QC-196 在狀態列衝突，rebase 後圖標在左、儲存狀態在右。新單元 7、e2e platform-icons.spec。gate 第 7 次（開跑負載 4.1）：unit 1853/0；一般 241/0/11、動效 241/0/11、v1 175/0/10；前幾次失敗為 prompts-page（→QC-199）、asset-viewer／data-protection 逾時。NOT_VERIFIED：視頻號為暫代圖標（data-stand-in，等使用者給官方圖標，只改 channels.ts）；抖音用 TikTok 字形加抖音配色待使用者看；打包版。
+
 ## QC-196: 「已儲存」頂列與狀態列重複
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
