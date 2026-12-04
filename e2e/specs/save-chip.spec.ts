@@ -32,19 +32,19 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 /**
- * v2 (decision 2026-12-02, prototype PT-20261130-003 V-01): 已儲存 stays in the top
- * bar and the status bar. Opening a saved work says 已儲存; typing leaves it and it
- * comes back with the time; the word count beside it never moves.
+ * v2 (decision 2026-12-02, prototype PT-20261130-003 V-01): 已儲存 stays in the status bar
+ * (QC-196, decision 2026-12-04: only there, not in the top bar). Opening a saved work says
+ * 已儲存; typing leaves it and it comes back with the time; the word count beside it never moves.
  */
 async function savedStaysInV2(page: Page): Promise<void> {
-  const top = page.getByRole('group', { name: '儲存狀態' }).locator('.ui-save');
+  const top = page.locator('header.v2-top .ui-save');
   const count = pane(page)
     .getByRole('contentinfo', { name: '狀態列' })
     .locator('.num')
     .filter({ hasText: /字/ });
   await expect(statusSave(page)).toHaveAttribute('data-state', 'saved');
   await expect(statusSave(page)).toContainText('已儲存');
-  await expect(top).toHaveAttribute('data-state', 'saved');
+  await expect(top).toHaveCount(0);
   await expect(count).toBeVisible();
   const before = await count.boundingBox();
   await shot(page, '01-idle');
@@ -56,7 +56,7 @@ async function savedStaysInV2(page: Page): Promise<void> {
   await expect(statusSave(page)).not.toHaveAttribute('data-state', 'saved');
   await expect(statusSave(page)).toHaveAttribute('data-state', 'saved', { timeout: 10_000 });
   await expect(statusSave(page).locator('.ui-save__at')).toHaveText(/^\d{1,2}:\d{2}$/);
-  await expect(top).toHaveAttribute('data-state', 'saved');
+  await expect(top).toHaveCount(0);
   await shot(page, '02-saved');
   // A while later it is still there, and the word count has not moved.
   await page.waitForTimeout(2_500);

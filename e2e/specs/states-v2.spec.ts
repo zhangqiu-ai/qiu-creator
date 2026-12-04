@@ -216,7 +216,7 @@ test('v2 AI 失敗：原稿不動、就地重試（QC-161 M6：V-10 ②）', asy
   await expect.poll(async () => (await c.works.get(work.id)).markdown).toContain('七天出芽');
 });
 
-test('v2 儲存失敗：頂列與狀態列都說、內容留在畫面、沒有蓋住正文的橫幅（QC-161 M6：V-10 ③）', async ({
+test('v2 儲存失敗：狀態列在三個階段都說、內容留在畫面、沒有蓋住正文的橫幅（QC-161 M6：V-10 ③；QC-196）', async ({
   desktop,
 }) => {
   const { page, backend } = desktop;
@@ -234,7 +234,18 @@ test('v2 儲存失敗：頂列與狀態列都說、內容留在畫面、沒有�
   await page.keyboard.type('存不進去的句子。');
   await expect(status(page)).toContainText('儲存失敗');
   await expect(status(page)).toContainText('內容還在這裡');
-  await expect(page.getByRole('group', { name: '儲存狀態' })).toContainText('儲存失敗');
+  // QC-196: the top bar no longer says it; the status bar does in 適配 and 發布 too.
+  await expect(page.locator('header.v2-top .ui-save')).toHaveCount(0);
+  for (const [key, mode] of [
+    ['Alt+Meta+Digit2', 'adapt'],
+    ['Alt+Meta+Digit3', 'publish'],
+    ['Alt+Meta+Digit1', 'create'],
+  ] as const) {
+    await status(page).click();
+    await page.keyboard.press(key);
+    await expect(pane(page)).toHaveAttribute('data-mode', mode);
+    await expect(status(page).locator('.ui-save')).toContainText('儲存失敗');
+  }
   await expect(pane(page).locator('main .banner--bad')).toHaveCount(0);
   await expect(content(page)).toContainText('存不進去的句子');
   failing = false;

@@ -405,11 +405,6 @@ export function App() {
   // The tab's own fields, not the tab object: its badges change while typing.
   const activeTab = tabsState.tabs.find((tab) => tab.id === tabsState.activeId) ?? null;
   const tabId = activeTab?.id ?? null;
-  // v2 (QC-161 M6, V-10): a save that failed says so in the top bar too, not just 未儲存.
-  const saveFailed = useSyncExternalStore(
-    workFrame().subscribe,
-    () => tabId !== null && workFrame().report(tabId)?.save === 'error',
-  );
   const tabKind = activeTab?.kind ?? 'article';
   const tabTitle = activeTab?.title ?? '';
   const tabIndex = activeTab === null ? -1 : tabsState.tabs.indexOf(activeTab);
@@ -807,16 +802,6 @@ export function App() {
       alive = false;
     };
   }, [v2, client, route.page, tabId, holdingSeq]);
-  const topSave =
-    route.page === 'editor' && activeTab !== null
-      ? activeTab.conflict
-        ? 'conflict'
-        : saveFailed
-          ? 'failed'
-          : activeTab.unsaved
-            ? 'unsaved'
-            : 'saved'
-      : null;
 
   const main = (
     <ShellMain>
@@ -1170,11 +1155,11 @@ export function App() {
                             the top row's next control. Its no-drag box is the top bar's. */}
                         <div ref={setStageHost} className="v2-pill-host" />
                         {/* QC-180: the sidebar is one column from the window's top; the top
-                            bar (tabs, save state) and the page are the column beside it. */}
+                            bar (tabs) and the page are the column beside it; the save state is
+                            the status bar's alone (QC-196). */}
                         <FrameV2 state={sidebar} sidebar={sidebarV2}>
                           <TopBarV2
                             tabsHost={setTabsHost}
-                            save={topSave}
                             editor={route.page === 'editor'}
                             newWork={<NewWorkMenu kind="top" onCreate={createWork} />}
                           />

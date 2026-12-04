@@ -6,7 +6,7 @@
  */
 
 /* The frame (QC-180): the sidebar is one column from the window's top to its foot; the top
-   bar (tabs, save state) and the page are the column beside it, so no line runs across it. */
+   bar (tabs) and the page are the column beside it, so no line runs across it. */
 :root[data-shell='v2'] .shell {
   flex-direction: row;
   background: var(--ui-bg-app);
@@ -58,14 +58,6 @@
   align-items: center;
   /* QC-191: 28 wide, as the prototype's, so one 120 tab and 「＋」 fit beside the pill at 760. */
   padding: 0;
-  -webkit-app-region: no-drag;
-}
-:root[data-shell='v2'] .v2-top__save {
-  flex: none;
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  padding-left: 12px;
   -webkit-app-region: no-drag;
 }
 :root[data-shell='v2']:has(

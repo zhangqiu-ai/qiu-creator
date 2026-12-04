@@ -261,6 +261,11 @@
       "file": "rail-top-bar-v2.spec.ts",
       "title": "*",
       "why": "驗 v2 本身（QC-194 圖示列時頂列連成一片，v1 沒有這個外框），自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "save-state-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身（QC-196 儲存狀態只在 v2 的狀態列，v1 沒有這個外框），自己切到 v2：一般 lane 已跑"
     }
   ],
   "known": []

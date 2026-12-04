@@ -149,9 +149,12 @@ test('貼圖：新建選類型、加圖、上限提示、鍵盤排序、移除�
       await expect(tiles(page)).toHaveCount(11, { timeout: 15_000 });
       await page.evaluate(PASTE_PNG);
       await expect(tiles(page)).toHaveCount(12, { timeout: 15_000 });
-      // Saved: v1 in the editor's bar, v2 in the top bar (QC-161 M3).
+      // Saved: v1 in the editor's bar, v2 in the work's status bar (QC-196; the top bar until then).
       await expect(
-        (V2 ? page.getByRole('group', { name: '儲存狀態' }) : editor(page))
+        (V2
+          ? page.locator('.tab-pane:not([hidden])').getByRole('contentinfo', { name: '狀態列' })
+          : editor(page)
+        )
           .getByRole('status')
           .filter({ hasText: '已儲存' }),
       ).toBeVisible();

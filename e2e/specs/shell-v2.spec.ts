@@ -165,14 +165,21 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
     await page.evaluate('document.activeElement && document.activeElement.blur()');
   });
 
-  await test.step('頂列：作品分頁在每一頁都看得到；從別頁點分頁回到編輯器；儲存狀態只在編輯器', async () => {
+  await test.step('頂列：作品分頁在每一頁都看得到；從別頁點分頁回到編輯器；頂列沒有儲存狀態（QC-196：只在狀態列）', async () => {
     await lib(page);
     await page.locator('.card-grid .wcard').filter({ hasText: '阳台种番茄' }).first().click();
     await expect(tabs(page).getByRole('tab', { name: /阳台种番茄/ })).toHaveAttribute(
       'aria-selected',
       'true',
     );
-    await expect(top(page).getByRole('group', { name: '儲存狀態' })).toContainText('已儲存');
+    // QC-196: the save state is the work's status bar's, not the top bar's.
+    await expect(
+      page
+        .locator('.tab-pane:not([hidden])')
+        .getByRole('contentinfo', { name: '狀態列' })
+        .locator('.ui-save'),
+    ).toContainText('已儲存');
+    await expect(top(page).locator('.ui-save')).toHaveCount(0);
     await shot(page, 'editor-1440');
     await lib(page);
     await expect(tabs(page).getByRole('tab', { name: /阳台种番茄/ })).toBeVisible();
@@ -181,7 +188,7 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
       'background-color',
       'rgba(0, 0, 0, 0)',
     );
-    await expect(top(page).getByRole('group', { name: '儲存狀態' })).toHaveCount(0);
+    await expect(top(page).locator('.ui-save')).toHaveCount(0);
     await tabs(page)
       .getByRole('tab', { name: /阳台种番茄/ })
       .click();
