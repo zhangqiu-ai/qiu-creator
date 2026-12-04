@@ -84,3 +84,16 @@
 | 3 | e2e normal 1 failed（同上，同一步驟） | e2e 開跑 8.8，結束 10.3 | 同上 | 另在 3 workers＋10 個 CPU 吃滿程式下再跑 30 次全過 |
 
 - 這個改動沒有碰 Prompt 頁（`PromptsPage.tsx` 的搜尋框是同步的受控輸入，沒有計時器），也沒有 `.pi` 之類會撞名的 CSS（已搜尋）。`prompts-page` 在單跑共 70 次全過；只在整套 gate 裡偶發，第 1、4 次 gate 都過。我判斷是既有的偶發問題，**不是本次改動造成**，沒有改它；只是沒有證據排除，列為 NOT_VERIFIED，建議開張任務查。
+
+## 合併 QC-196 後的重跑（2026-12-04，rebase 到 5cf3400a）
+
+- 衝突：`WorkFrameV2.tsx` 的 `StatusBar`。兩邊都保留：左邊是各平台的圖標（`.v2-status__left`），右邊是儲存狀態含重試、對照（`.v2-status__right`，QC-196）。e2e 新增兩條斷言：適配時右邊有「已儲存」、左邊有四個平台圖標；發布時右邊有「已儲存」。
+- 補拍：`docs/evidence/qc198-shots/{light,dark}-3-adapt-status`、`-5-publish`（及其餘三組，全部換成合併後的版本）；圖標在左、「已儲存」在右。對照圖的 before 是 QC-196 與 QC-198 之前的 main。
+- 最終 `pnpm gate`（第 7 次，exit 0，全綠，開跑負載 4.1）：
+  - typecheck ok（25 s）；lint ok（42 s）；format ok（18 s）
+  - unit：1853 passed / 0 failed / 1853 total，13 個套件
+  - e2e normal：241 passed / 0 failed / 0 flaky / 11 skipped / 252 total
+  - e2e motion：241 passed / 0 failed / 0 flaky / 11 skipped / 252 total（與 normal 總數相同）
+  - e2e v1：175 passed / 0 failed / 0 flaky / 10 skipped / 185 total
+  - 負載：e2e 開跑 9.6，結束 8.5；全程 1265 s。
+- 這次之前的兩次 gate 各失敗一支，都和本次改動無關，單跑都通過：第 5 次 normal `prompts-page.spec.ts:91`（e2e 開跑負載 2.6；QC-135 已記為偶發），第 6 次 motion `data-protection.spec.ts:114`（30 s 逾時，e2e 開跑負載 14；單跑 normal＋motion 各 25/25 通過）。
