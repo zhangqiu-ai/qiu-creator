@@ -1,0 +1,2482 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>階段扇形</title>
+    <meta name="claude:viewport-fit-sides" content="cover" />
+    <style>
+      /*
+       * QC-197 prototype. Controls on top, a scaled Mac window mock (true px inside), a live
+       * measurement line, then the short spec. Colours are the v2 tokens (--ui-*); the fan's
+       * glass values are new proposals built from them (marked "proposed").
+       */
+      :root {
+        --page: #ededf0;
+        --sheet: #ffffff;
+        --ui-bg-app: #f7f7f8;
+        --ui-bg-surface: #ffffff;
+        --ui-bg-panel: #f5f5f6;
+        --ui-bg-hover: #f0f0f2;
+        --ui-bg-selected: #e9e9ed;
+        --ui-border-subtle: #e5e5e9;
+        --ui-border-control: #8c8c97;
+        --ui-text-primary: #242429;
+        --ui-text-secondary: #64646f;
+        --ui-text-muted: #686873;
+        --ui-action-primary: #242429;
+        --ui-on-action-primary: #ffffff;
+        --ui-accent-ai: #6c58a8;
+        --ui-focus-ring: #526ac8;
+        --ok: #1a6e4f;
+        --warn: #85580f;
+        --bad: #b42323;
+        --ok-dot: #1f8a5f;
+        --warn-dot: #d38a12;
+        /* proposed: the fan's glass (QC-197) */
+        --fan-glass: rgb(255 255 255 / 0.62);
+        --fan-glass-rest: rgb(255 255 255 / 0.5);
+        --fan-blur: blur(18px) saturate(180%);
+        --fan-edge: rgb(36 36 41 / 0.13);
+        --fan-shadow: 0 10px 30px rgb(28 27 25 / 0.14), 0 1px 3px rgb(28 27 25 / 0.1);
+        --fan-shadow-rest: 0 2px 8px rgb(28 27 25 / 0.1), 0 0 1px rgb(28 27 25 / 0.2);
+        --fan-sel: #2c2c31;
+        --fan-on-sel: #ffffff;
+        --fan-hover: rgb(36 36 41 / 0.06);
+        --fan-track: rgb(104 104 115 / 0.28);
+        --fan-rim: rgb(255 255 255 / 0.55);
+        --ui:
+          -apple-system, BlinkMacSystemFont, 'PingFang TC', 'PingFang SC', 'Noto Sans TC',
+          sans-serif;
+        --mono: ui-monospace, 'SF Mono', Menlo, monospace;
+        /* v2 motion tokens; --k is the slow-motion factor */
+        --k: 1;
+        --fast: calc(120ms * var(--k));
+        --base: calc(180ms * var(--k));
+        --moderate: calc(240ms * var(--k));
+        --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+        --ease-in: cubic-bezier(0.4, 0, 1, 1);
+        --ease-inout: cubic-bezier(0.45, 0, 0.25, 1);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          --page: #111114;
+          --sheet: #1b1b1f;
+          --ui-bg-app: #1c1c20;
+          --ui-bg-surface: #202024;
+          --ui-bg-panel: #242429;
+          --ui-bg-hover: #2d2d34;
+          --ui-bg-selected: #34343b;
+          --ui-border-subtle: #35353c;
+          --ui-border-control: #6f6f7a;
+          --ui-text-primary: #f0f0f3;
+          --ui-text-secondary: #b4b4bf;
+          --ui-text-muted: #a0a0ac;
+          --ui-action-primary: #ececf0;
+          --ui-on-action-primary: #202024;
+          --ui-accent-ai: #b5a4ed;
+          --ui-focus-ring: #9baeff;
+          --ok: #64c89b;
+          --warn: #e5b66d;
+          --bad: #f08a88;
+          --ok-dot: #3fae7c;
+          --warn-dot: #e0a03a;
+          --fan-glass: rgb(40 40 46 / 0.6);
+          --fan-glass-rest: rgb(40 40 46 / 0.5);
+          --fan-blur: blur(18px) saturate(160%);
+          --fan-edge: rgb(255 255 255 / 0.12);
+          --fan-shadow: 0 10px 30px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.4);
+          --fan-shadow-rest: 0 2px 8px rgb(0 0 0 / 0.4), 0 0 1px rgb(0 0 0 / 0.5);
+          --fan-sel: #e6e6ea;
+          --fan-on-sel: #202024;
+          --fan-hover: rgb(255 255 255 / 0.07);
+          --fan-track: rgb(160 160 172 / 0.3);
+          --fan-rim: rgb(255 255 255 / 0.06);
+          color-scheme: dark;
+        }
+      }
+      :root[data-theme='dark'] {
+        --page: #111114;
+        --sheet: #1b1b1f;
+        --ui-bg-app: #1c1c20;
+        --ui-bg-surface: #202024;
+        --ui-bg-panel: #242429;
+        --ui-bg-hover: #2d2d34;
+        --ui-bg-selected: #34343b;
+        --ui-border-subtle: #35353c;
+        --ui-border-control: #6f6f7a;
+        --ui-text-primary: #f0f0f3;
+        --ui-text-secondary: #b4b4bf;
+        --ui-text-muted: #a0a0ac;
+        --ui-action-primary: #ececf0;
+        --ui-on-action-primary: #202024;
+        --ui-accent-ai: #b5a4ed;
+        --ui-focus-ring: #9baeff;
+        --ok: #64c89b;
+        --warn: #e5b66d;
+        --bad: #f08a88;
+        --ok-dot: #3fae7c;
+        --warn-dot: #e0a03a;
+        --fan-glass: rgb(40 40 46 / 0.6);
+        --fan-glass-rest: rgb(40 40 46 / 0.5);
+        --fan-blur: blur(18px) saturate(160%);
+        --fan-edge: rgb(255 255 255 / 0.12);
+        --fan-shadow: 0 10px 30px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.4);
+        --fan-shadow-rest: 0 2px 8px rgb(0 0 0 / 0.4), 0 0 1px rgb(0 0 0 / 0.5);
+        --fan-sel: #e6e6ea;
+        --fan-on-sel: #202024;
+        --fan-hover: rgb(255 255 255 / 0.07);
+        --fan-track: rgb(160 160 172 / 0.3);
+        --fan-rim: rgb(255 255 255 / 0.06);
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        background: var(--page);
+        color: var(--ui-text-primary);
+        font-family: var(--ui);
+        font-size: 14px;
+        line-height: 1.55;
+        margin: 0;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+      }
+      .wrap {
+        max-width: 1480px;
+        margin: 0 auto;
+        padding-block: 28px 64px;
+        padding-left: max(16px, env(safe-area-inset-left, 0px));
+        padding-right: max(16px, env(safe-area-inset-right, 0px));
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      h1 {
+        font-size: 24px;
+        line-height: 1.3;
+        margin: 0;
+        font-weight: 700;
+      }
+      h2 {
+        font-size: 18px;
+        margin: 28px 0 8px;
+      }
+      h3 {
+        font-size: 15px;
+        margin: 18px 0 6px;
+      }
+      .lede {
+        margin: 4px 0 0;
+        color: var(--ui-text-secondary);
+        max-width: 72ch;
+      }
+      .ctl {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 14px;
+        align-items: center;
+        font-size: 13px;
+      }
+      .ctl .grp {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .ctl .grp > span {
+        color: var(--ui-text-muted);
+      }
+      .opt {
+        display: inline-flex;
+        border: 1px solid var(--ui-border-subtle);
+        border-radius: 8px;
+        background: var(--sheet);
+        overflow: hidden;
+      }
+      .opt button {
+        border: 0;
+        background: none;
+        padding: 5px 10px;
+        cursor: pointer;
+        font-size: 12.5px;
+        color: var(--ui-text-secondary);
+      }
+      .opt button[aria-pressed='true'] {
+        background: var(--ui-bg-selected);
+        color: var(--ui-text-primary);
+        font-weight: 600;
+      }
+      .opt button + button {
+        border-left: 1px solid var(--ui-border-subtle);
+      }
+      .sw {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 10px;
+        border: 1px solid var(--ui-border-subtle);
+        border-radius: 8px;
+        background: var(--sheet);
+        cursor: pointer;
+        font-size: 12.5px;
+      }
+      .sw input {
+        margin: 0;
+        accent-color: var(--ui-action-primary);
+      }
+      .opt button:focus-visible,
+      .sw:focus-within {
+        outline: 2px solid var(--ui-focus-ring);
+        outline-offset: 2px;
+      }
+      .stagebox {
+        position: relative;
+        overflow: hidden;
+        border-radius: 12px;
+      }
+      .meter {
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--ui-text-muted);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+      }
+      .meter b {
+        color: var(--ok);
+        font-weight: 600;
+      }
+      .meter b.bad {
+        color: var(--bad);
+      }
+
+      /* ---------- window mock (true px; scaled to fit) ---------- */
+      .win {
+        position: relative;
+        width: 1440px;
+        height: 820px;
+        background: var(--ui-bg-app);
+        border-radius: 11px;
+        overflow: hidden;
+        box-shadow:
+          0 0 0 0.5px rgb(0 0 0 / 0.25),
+          0 18px 50px rgb(20 20 30 / 0.18);
+        transform-origin: top left;
+        font-size: 13px;
+        user-select: text;
+      }
+      svg.i {
+        width: 16px;
+        height: 16px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex: none;
+      }
+      .side {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        background: var(--ui-bg-panel);
+        border-right: 1px solid var(--ui-border-subtle);
+        overflow: hidden;
+      }
+      .side .nav {
+        position: absolute;
+        left: 8px;
+        right: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        color: var(--ui-text-secondary);
+      }
+      .side .nav div {
+        height: 30px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 10px;
+        border-radius: 6px;
+        white-space: nowrap;
+      }
+      .side .nav div.on {
+        background: var(--ui-bg-selected);
+        color: var(--ui-text-primary);
+        font-weight: 600;
+      }
+      .side .nav .h {
+        height: 26px;
+        margin-top: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--ui-text-muted);
+      }
+      .side.rail .nav .lbl,
+      .side.rail .nav .h {
+        display: none;
+      }
+      .side.rail .nav div {
+        justify-content: center;
+        padding: 0;
+      }
+      .side .foot {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 28px;
+        border-top: 1px solid var(--ui-border-subtle);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 12px;
+        font-size: 12px;
+        color: var(--ui-text-muted);
+        white-space: nowrap;
+      }
+      .side .foot .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--ok);
+      }
+      .side.rail .foot .lbl {
+        display: none;
+      }
+      .lights {
+        position: absolute;
+        left: 20px;
+        top: 16px;
+        display: flex;
+        gap: 8px;
+        z-index: 9;
+      }
+      .lights i {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        display: block;
+      }
+      .cbtns {
+        position: absolute;
+        top: 8px;
+        display: flex;
+        gap: 4px;
+        z-index: 9;
+        color: var(--ui-text-secondary);
+      }
+      .cbtns span {
+        width: 28px;
+        height: 28px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 6px;
+      }
+
+      /* top bar */
+      .top {
+        position: absolute;
+        top: 0;
+        right: 0;
+        height: 44px;
+        background: var(--ui-bg-panel);
+        border-bottom: 1px solid var(--ui-border-subtle);
+        display: flex;
+        align-items: stretch;
+        padding-right: 12px;
+        z-index: 8;
+      }
+      .tabsbox {
+        position: relative;
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: stretch;
+      }
+      .strip {
+        display: flex;
+        align-items: stretch;
+        min-width: 0;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .strip::-webkit-scrollbar {
+        display: none;
+      }
+      .tab {
+        flex: 0 1 220px;
+        min-width: 120px;
+        margin-top: 6px;
+        height: 38px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 10px 0 12px;
+        border-radius: 8px 8px 0 0;
+        color: var(--ui-text-secondary);
+        white-space: nowrap;
+        position: relative;
+        transition:
+          transform var(--moderate) var(--ease-out),
+          opacity var(--base) var(--ease-out);
+      }
+      .tab .t {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        flex: 1;
+      }
+      .tab .x {
+        opacity: 0;
+        font-size: 12px;
+      }
+      .tab.on {
+        background: var(--ui-bg-surface);
+        color: var(--ui-text-primary);
+        box-shadow:
+          0 0 0 1px var(--ui-border-subtle),
+          0 2px 0 var(--ui-bg-surface);
+      }
+      .tab.on .x {
+        opacity: 0.7;
+      }
+      .tbtn {
+        width: 28px;
+        height: 28px;
+        align-self: center;
+        margin-left: 4px;
+        border-radius: 6px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--ui-text-secondary);
+        flex: none;
+        transition: opacity var(--base) var(--ease-out);
+      }
+      .chip {
+        position: absolute;
+        left: 0;
+        top: 8px;
+        height: 28px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 8px 0 10px;
+        border-radius: 8px;
+        border: 0;
+        background: none;
+        color: var(--ui-text-secondary);
+        cursor: pointer;
+        white-space: nowrap;
+        transition:
+          opacity var(--base) var(--ease-out),
+          transform var(--base) var(--ease-out);
+      }
+      .chip:hover,
+      .chip[aria-expanded='true'] {
+        background: var(--ui-bg-hover);
+        color: var(--ui-text-primary);
+      }
+      .chip .stack {
+        position: relative;
+        width: 16px;
+        height: 14px;
+      }
+      .chip .stack i {
+        position: absolute;
+        inset: 0;
+        border: 1.5px solid currentColor;
+        border-radius: 3px;
+        background: var(--ui-bg-panel);
+      }
+      .chip .stack i:nth-child(1) {
+        transform: translate(3px, -2px);
+        opacity: 0.45;
+      }
+      .chip .stack i:nth-child(2) {
+        transform: translate(1.5px, -1px);
+        opacity: 0.7;
+      }
+      .chip kbd,
+      .menu kbd {
+        font-family: var(--ui);
+        font-size: 11.5px;
+        color: var(--ui-text-muted);
+      }
+      /* away: the tabs fold into the chip (left), the chip comes up */
+      .top[data-away] .tab {
+        opacity: 0;
+        transform: translateX(calc(var(--n) * -60px)) scale(0.96);
+        pointer-events: none;
+        transition:
+          transform var(--base) var(--ease-in) calc(var(--rn) * 18ms * var(--k)),
+          opacity var(--fast) var(--ease-in) calc(var(--rn) * 18ms * var(--k));
+      }
+      .top:not([data-away]) .tab {
+        transition-delay: calc(var(--n) * 22ms * var(--k));
+      }
+      .top[data-away] .tbtn {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .top:not([data-away]) .chip {
+        opacity: 0;
+        transform: translateX(-6px);
+        pointer-events: none;
+      }
+      .top[data-away] .chip {
+        transition-delay: calc(60ms * var(--k));
+      }
+      .menu {
+        position: absolute;
+        top: 40px;
+        min-width: 300px;
+        background: var(--ui-bg-surface);
+        border: 1px solid var(--ui-border-control);
+        border-radius: 8px;
+        box-shadow: 0 12px 40px rgb(0 0 0 / 0.18);
+        padding: 6px;
+        z-index: 20;
+        font-size: 13px;
+      }
+      .menu div {
+        height: 30px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 10px;
+        border-radius: 6px;
+      }
+      .menu div:first-child {
+        background: var(--ui-bg-hover);
+      }
+      .menu .t {
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .menu .sep {
+        height: 1px;
+        padding: 0;
+        margin: 4px 6px;
+        background: var(--ui-border-subtle);
+      }
+
+      /* work area */
+      .area {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        background: var(--ui-bg-surface);
+      }
+      .modebar {
+        position: absolute;
+        left: 0;
+        top: 0;
+        height: 46px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 12px 0 16px;
+        border-bottom: 1px solid var(--ui-border-subtle);
+        white-space: nowrap;
+        color: var(--ui-text-secondary);
+      }
+      .modebar .path {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .modebar .path b {
+        color: var(--ui-text-primary);
+        font-weight: 600;
+      }
+      .modebar .stat {
+        font-size: 12px;
+        border-radius: 6px;
+        background: var(--ui-bg-selected);
+        padding: 2px 8px;
+        margin-left: 8px;
+      }
+      .ibtn {
+        width: 28px;
+        height: 28px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 6px;
+      }
+      .ibtn.on {
+        background: var(--ui-bg-selected);
+        color: var(--ui-text-primary);
+      }
+      .pbtn {
+        min-width: 132px;
+        height: 30px;
+        border-radius: 8px;
+        background: var(--ui-action-primary);
+        color: var(--ui-on-action-primary);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 600;
+        font-size: 13px;
+        padding: 0 14px;
+      }
+      .tool {
+        font-size: 12.5px;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .tool.ai {
+        color: var(--ui-accent-ai);
+      }
+      .rule {
+        width: 1px;
+        height: 18px;
+        background: var(--ui-border-subtle);
+      }
+      .platbar {
+        position: absolute;
+        left: 0;
+        height: 40px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--ui-border-subtle);
+        white-space: nowrap;
+        font-size: 12.5px;
+        overflow: hidden;
+        --ring: var(--ui-bg-surface);
+      }
+      .ptab {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        height: 28px;
+        padding: 0 10px 0 7px;
+        border-radius: 8px;
+        border: 1px solid transparent;
+        color: var(--ui-text-secondary);
+      }
+      .ptab b {
+        font-weight: 600;
+        color: var(--ui-text-primary);
+      }
+      .ptab.on {
+        border-color: var(--ui-border-subtle);
+        background: var(--ui-bg-surface);
+        box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+      }
+      .ptab .st {
+        font-size: 12px;
+      }
+      .st.ok {
+        color: var(--ok);
+      }
+      .st.warn {
+        color: var(--warn);
+      }
+      /* platform mark: brand tile + glyph (Simple Icons, CC0), status dot on its corner */
+      .picon {
+        --s: 16px;
+        position: relative;
+        display: inline-flex;
+        flex: none;
+        width: var(--s);
+        height: var(--s);
+        border-radius: calc(var(--s) * 0.27);
+        background: var(--c);
+        color: #fff;
+        align-items: center;
+        justify-content: center;
+        font-size: calc(var(--s) * 0.56);
+        font-weight: 700;
+        line-height: 1;
+        vertical-align: -0.2em;
+      }
+      .picon > svg {
+        width: 70%;
+        height: 70%;
+        fill: currentColor;
+        overflow: visible;
+      }
+      /* the 小紅書 mark is a wordmark: give it the tile's full width */
+      .picon.xhs > svg {
+        width: 90%;
+        height: 90%;
+      }
+      .picon.dy > svg .c {
+        fill: #25f4ee;
+      }
+      .picon.dy > svg .m {
+        fill: #fe2c55;
+      }
+      /* the black 抖音 tile gets a hairline on dark grounds */
+      :root[data-theme='dark'] .picon.dy {
+        box-shadow: 0 0 0 1px rgb(255 255 255 / 0.22);
+      }
+      .picon .dot {
+        --d: clamp(8px, calc(var(--s) * 0.56), 10px);
+        position: absolute;
+        right: calc(var(--d) * -0.35);
+        bottom: calc(var(--d) * -0.35);
+        width: var(--d);
+        height: var(--d);
+        border-radius: 50%;
+        box-shadow: 0 0 0 1.5px var(--ring, var(--ui-bg-surface));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .picon .dot svg {
+        width: 70%;
+        height: 70%;
+        fill: none;
+        stroke: #fff;
+        stroke-width: 3;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .dot.ok {
+        background: var(--ok-dot);
+      }
+      .dot.warn {
+        background: var(--warn-dot);
+      }
+      .plab {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .work {
+        position: absolute;
+        left: 0;
+        overflow: hidden;
+      }
+      .status {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        height: 28px;
+        border-top: 1px solid var(--ui-border-subtle);
+        background: var(--ui-bg-surface);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 16px;
+        font-size: 12px;
+        color: var(--ui-text-muted);
+        white-space: nowrap;
+        z-index: 2;
+      }
+      .status .l,
+      .status .r {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+      .status .ok {
+        color: var(--ok);
+      }
+      .insp {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        border-left: 1px solid var(--ui-border-subtle);
+        background: var(--ui-bg-surface);
+        z-index: 3;
+      }
+      .insp.drawer {
+        box-shadow: -8px 0 24px rgb(0 0 0 / 0.1);
+        z-index: 6;
+      }
+      .insp .ph {
+        height: 40px;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 0 8px;
+        border-bottom: 1px solid var(--ui-border-subtle);
+        color: var(--ui-text-secondary);
+      }
+      .insp .ph .on {
+        background: var(--ui-bg-selected);
+        color: var(--ui-text-primary);
+        border-radius: 6px;
+        padding: 3px 8px;
+        display: inline-flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .ghost {
+        display: block;
+        height: 10px;
+        border-radius: 5px;
+        background: var(--ui-bg-selected);
+        margin: 10px 0;
+      }
+
+      /* 創作: the editor */
+      .edtb {
+        height: 40px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 0 16px;
+        color: var(--ui-text-muted);
+        font-size: 12.5px;
+        border-bottom: 1px solid var(--ui-border-subtle);
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .doc {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 40px;
+        bottom: 0;
+        overflow: auto;
+        scroll-padding-bottom: 72px;
+      }
+      .doc .col {
+        max-width: 780px;
+        margin: 0 auto;
+        padding: 40px 56px 96px;
+      }
+      .doc.narrow .col {
+        padding: 28px 24px 96px;
+      }
+      .doc h1 {
+        font-size: 30px;
+        line-height: 1.3;
+        margin: 0 0 20px;
+      }
+      .doc.narrow h1 {
+        font-size: 26px;
+      }
+      .doc p {
+        font-size: 16.5px;
+        line-height: 1.8;
+        margin: 0 0 14px;
+      }
+      /* 適配 */
+      .adapt {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+      }
+      .adapt.narrow {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .adapt.narrow .ref {
+        display: none;
+      }
+      .ref {
+        position: relative;
+        overflow: hidden;
+      }
+      .refbar {
+        height: 40px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 12px 0 20px;
+        border-bottom: 1px solid var(--ui-border-subtle);
+        color: var(--ui-text-muted);
+        font-size: 12.5px;
+      }
+      .refbar .ed {
+        margin-left: auto;
+        color: var(--ui-text-secondary);
+      }
+      .ref .doc .col {
+        padding: 28px 28px 96px;
+      }
+      .ref .doc p {
+        font-size: 15px;
+      }
+      .ref .doc h1 {
+        font-size: 22px;
+      }
+      .fields {
+        border-left: 1px solid var(--ui-border-subtle);
+        background: var(--ui-bg-panel);
+        overflow: auto;
+        padding: 16px 20px 88px;
+      }
+      .adapt.narrow .fields {
+        border-left: 0;
+      }
+      .fbox {
+        background: var(--ui-bg-surface);
+        border: 1px solid var(--ui-border-subtle);
+        border-radius: 10px;
+        padding: 12px 14px;
+        margin-bottom: 12px;
+      }
+      .fbox h4 {
+        margin: 0 0 8px;
+        font-size: 13px;
+      }
+      .fbox .in {
+        border: 1px solid var(--ui-border-subtle);
+        border-radius: 6px;
+        padding: 6px 10px;
+        color: var(--ui-text-secondary);
+      }
+      .covers {
+        display: flex;
+        gap: 8px;
+      }
+      .covers i {
+        width: 64px;
+        height: 84px;
+        border-radius: 6px;
+        background: #c2462e;
+      }
+      .covers i + i {
+        background: var(--ui-bg-selected);
+      }
+      .fmeta {
+        display: flex;
+        justify-content: space-between;
+        font-size: 12px;
+        color: var(--ui-text-muted);
+        margin-top: 6px;
+      }
+      /* 發布 */
+      .pub {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        grid-template-columns: 1fr minmax(300px, 40%);
+      }
+      .pub.narrow {
+        grid-template-columns: 1fr;
+      }
+      .pub.narrow .check {
+        display: none;
+      }
+      .pvs {
+        position: relative;
+        background: var(--ui-bg-panel);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+      .pvs .mode {
+        position: absolute;
+        left: 16px;
+        top: 12px;
+        display: flex;
+        border-radius: 8px;
+        background: var(--ui-bg-selected);
+        padding: 2px;
+        font-size: 12.5px;
+      }
+      .pvs .mode span {
+        padding: 3px 10px;
+        border-radius: 6px;
+      }
+      .pvs .mode span:first-child {
+        background: var(--ui-bg-surface);
+        font-weight: 600;
+      }
+      .pvs .zoom {
+        position: absolute;
+        right: 16px;
+        top: 14px;
+        font-size: 12.5px;
+        color: var(--ui-text-secondary);
+      }
+      .pvs .badge {
+        position: absolute;
+        right: 14px;
+        top: 44px;
+        font-size: 11px;
+        border: 1px solid var(--ui-border-subtle);
+        border-radius: 6px;
+        padding: 2px 7px;
+        color: var(--ui-text-secondary);
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        background: var(--ui-bg-surface);
+      }
+      .phone {
+        width: 250px;
+        height: 520px;
+        border: 9px solid #18181b;
+        border-radius: 38px;
+        background: #fff;
+        padding: 30px 10px 10px;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        grid-auto-rows: 150px;
+        gap: 8px;
+      }
+      .phone i {
+        border-radius: 6px;
+        background: #e9e3da;
+      }
+      .phone i:first-child {
+        background: linear-gradient(#c2462e 62%, #fff 62%);
+        outline: 1.5px solid #526ac8;
+      }
+      .phone i:nth-child(2) {
+        background: #c9d0d8;
+      }
+      .check {
+        border-left: 1px solid var(--ui-border-subtle);
+        padding: 16px 22px;
+        overflow: hidden;
+      }
+      .check h4 {
+        margin: 0 0 12px;
+        font-size: 15px;
+      }
+      .check .row {
+        display: flex;
+        gap: 10px;
+        padding: 10px 0;
+        border-bottom: 1px solid var(--ui-border-subtle);
+        font-size: 13px;
+      }
+      .check .w {
+        color: var(--warn);
+      }
+      .check .g {
+        color: var(--ok);
+      }
+      /* library page */
+      .lib {
+        position: absolute;
+        inset: 0;
+        padding: 0 24px;
+        overflow: hidden;
+      }
+      .lib .hd {
+        height: 58px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        border-bottom: 1px solid var(--ui-border-subtle);
+        margin: 0 -24px 18px;
+        padding: 0 24px;
+      }
+      .lib .hd b {
+        font-size: 16px;
+      }
+      .lib .hd .search {
+        margin-left: auto;
+        width: 300px;
+        height: 32px;
+        border-radius: 8px;
+        background: var(--ui-bg-panel);
+        border: 1px solid var(--ui-border-subtle);
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+        gap: 16px;
+      }
+      .card {
+        border: 1px solid var(--ui-border-subtle);
+        border-radius: 10px;
+        overflow: hidden;
+        background: var(--ui-bg-surface);
+      }
+      .card i {
+        display: block;
+        height: 120px;
+        background: var(--ui-bg-selected);
+      }
+      .card div {
+        padding: 10px 12px 12px;
+        font-weight: 600;
+        font-size: 13.5px;
+      }
+      .card small {
+        display: block;
+        font-weight: 400;
+        color: var(--ui-text-muted);
+        margin-top: 6px;
+      }
+      .stagefade {
+        position: absolute;
+        inset: 0;
+        transition:
+          opacity var(--base) var(--ease-out),
+          transform var(--base) var(--ease-out);
+      }
+      .stagefade.enter {
+        opacity: 0;
+        transform: translateX(8px);
+      }
+
+      /* ---------- the fan ---------- */
+      .fan {
+        --r: 48px;
+        position: absolute;
+        width: 180px;
+        height: 180px;
+        overflow: hidden;
+        pointer-events: none;
+        z-index: 13;
+      }
+      .fan .q {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        width: var(--r);
+        height: var(--r);
+        border-top-right-radius: 100%;
+        transition:
+          width var(--moderate) var(--ease-out),
+          height var(--moderate) var(--ease-out),
+          box-shadow var(--moderate) var(--ease-out),
+          background-color var(--moderate) var(--ease-out);
+      }
+      .fan .shadow {
+        box-shadow: var(--fan-shadow-rest);
+      }
+      .fan .glass {
+        background-color: var(--fan-glass-rest);
+        -webkit-backdrop-filter: var(--fan-blur);
+        backdrop-filter: var(--fan-blur);
+        border-top: 0.5px solid var(--fan-edge);
+        border-right: 0.5px solid var(--fan-edge);
+      }
+      .fan[data-open] .shadow {
+        box-shadow: var(--fan-shadow);
+      }
+      .fan[data-open] .glass {
+        background-color: var(--fan-glass);
+      }
+      /* edge light along the arc (proposed) */
+      .fan .glass {
+        background-image: radial-gradient(
+          circle at 0 100%,
+          transparent calc(100% - 14px),
+          var(--fan-rim) 100%
+        );
+      }
+      .fan:not([data-open]) .q {
+        transition-duration: var(--base);
+        transition-timing-function: var(--ease-inout);
+      }
+      .fan svg.art {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 180px;
+        height: 180px;
+        overflow: visible;
+      }
+      .fan .hl {
+        fill: var(--fan-sel);
+        stroke: var(--fan-sel);
+        stroke-width: 3;
+        stroke-linejoin: round;
+        transition: d var(--moderate) var(--ease-out);
+      }
+      .fan:not([data-open]) .hl {
+        transition: d var(--base) var(--ease-inout);
+      }
+      .fan .track {
+        fill: var(--fan-track);
+        transition: opacity var(--fast) linear;
+      }
+      .fan[data-open] .track {
+        opacity: 0;
+      }
+      .fan .sepline {
+        stroke: var(--fan-edge);
+        stroke-width: 1;
+        opacity: 0;
+        transition: opacity var(--fast) linear;
+      }
+      .fan[data-open] .sepline {
+        opacity: 1;
+        transition-delay: calc(80ms * var(--k));
+      }
+      .fan .ring {
+        fill: none;
+        stroke: var(--ui-focus-ring);
+        stroke-width: 2;
+        opacity: 0;
+      }
+      .fan[data-focus] .ring {
+        opacity: 1;
+      }
+      .fan .face {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        width: 40px;
+        height: 40px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1px;
+        color: var(--ui-text-primary);
+        font-size: 10.5px;
+        font-weight: 600;
+        line-height: 1;
+        padding: 2px 4px 0 0;
+        transition:
+          opacity var(--fast) var(--ease-in),
+          transform var(--fast) var(--ease-in);
+        transition-delay: calc(60ms * var(--k));
+      }
+      .fan[data-open] .face {
+        opacity: 0;
+        transform: scale(0.88);
+        transition-delay: 0s;
+      }
+      .fan .hit {
+        position: absolute;
+        inset: 0;
+        pointer-events: auto;
+        clip-path: circle(48px at 0 100%);
+        cursor: default;
+      }
+      .fan[data-open] .hit {
+        clip-path: circle(var(--R) at 0 100%);
+      }
+      .fan .it {
+        position: absolute;
+        inset: 0;
+        border: 0;
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        cursor: pointer;
+        pointer-events: none;
+        outline: none;
+        transition: background-color var(--fast) linear;
+      }
+      .fan[data-open] .it {
+        pointer-events: auto;
+      }
+      .fan .it .lab {
+        position: absolute;
+        display: flex;
+        align-items: center;
+        color: var(--ui-text-primary);
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+        opacity: 0;
+        transform: translate(var(--fx), var(--fy)) scale(0.9);
+        transition:
+          opacity var(--fast) var(--ease-in),
+          transform var(--fast) var(--ease-in),
+          color var(--base) var(--ease-out);
+      }
+      .fan[data-open] .it .lab {
+        opacity: 1;
+        transform: none;
+        transition:
+          opacity var(--base) var(--ease-out),
+          transform var(--base) var(--ease-out),
+          color var(--base) var(--ease-out);
+        transition-delay: calc((50ms + var(--i) * 40ms) * var(--k));
+      }
+      .fan .it[aria-checked='true'] .lab {
+        color: var(--fan-on-sel);
+      }
+      .fan .lab kbd {
+        font-family: var(--ui);
+        font-weight: 400;
+        font-size: 10px;
+        opacity: 0.6;
+      }
+      /* A: radial wedges; the button is clipped to its wedge (hit = shape) */
+      .fan[data-v='a'] .it .lab {
+        flex-direction: column;
+        gap: 3px;
+        width: 44px;
+        margin: -19px 0 0 -22px;
+      }
+      .fan[data-v='a'] .it:hover:not([aria-checked='true']) {
+        background: var(--fan-hover);
+      }
+      /* B: glass disc, capsules on the arc */
+      .fan[data-v='b'] .it {
+        inset: auto;
+        width: 66px;
+        height: 30px;
+        border-radius: 15px;
+        transition:
+          background-color var(--fast) linear,
+          opacity var(--base) var(--ease-out);
+      }
+      .fan[data-v='b'] .it .lab {
+        position: static;
+        width: 100%;
+        height: 100%;
+        justify-content: center;
+        gap: 5px;
+      }
+      .fan[data-v='b'] .it:hover:not([aria-checked='true']) {
+        background: var(--fan-hover);
+      }
+      .fan[data-v='b'] .it:focus-visible {
+        outline: 2px solid var(--ui-focus-ring);
+        outline-offset: 1px;
+      }
+      .fan .pillhl {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 66px;
+        height: 30px;
+        offset-rotate: 0deg;
+        offset-anchor: center;
+        transition: offset-distance var(--base) var(--ease-inout);
+      }
+      .fan .pillhl i {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border-radius: 15px;
+        background: var(--fan-sel);
+        opacity: 0;
+        transform: translate(var(--fx), var(--fy)) scale(0.4);
+        transition:
+          opacity var(--fast) var(--ease-in),
+          transform var(--base) var(--ease-inout);
+      }
+      .fan[data-open] .pillhl i {
+        opacity: 1;
+        transform: none;
+        transition:
+          opacity var(--fast) var(--ease-out),
+          transform var(--moderate) var(--ease-out);
+      }
+      .fan.noanim,
+      .fan.noanim * {
+        transition: none !important;
+      }
+      /* debug: show what the fan's hit shape is, and what passes through */
+      .fan[data-debug] .hit {
+        background: repeating-linear-gradient(
+          45deg,
+          rgb(82 106 200 / 0.16) 0 6px,
+          transparent 6px 12px
+        );
+      }
+      .fan[data-debug] {
+        outline: 1px dashed rgb(180 35 35 / 0.6);
+        outline-offset: -1px;
+      }
+      /* reduced motion: no growing, no travelling; fade only */
+      .reduce .fan .q,
+      .reduce .fan .hl,
+      .reduce .fan .pillhl,
+      .reduce .fan .pillhl i {
+        transition: none !important;
+      }
+      .reduce .fan .it .lab,
+      .reduce .fan .face {
+        transform: none !important;
+        transition: opacity var(--fast) linear !important;
+      }
+      .reduce .top .tab,
+      .reduce .top .chip,
+      .reduce .stagefade {
+        transform: none !important;
+        transition: opacity var(--fast) linear !important;
+      }
+
+      /* collisions shown on demand */
+      .toast {
+        position: absolute;
+        bottom: 24px;
+        transform: translateX(-50%);
+        height: 44px;
+        border-radius: 10px;
+        background: #2b2b30;
+        color: #fff;
+        display: flex;
+        align-items: center;
+        padding: 0 16px;
+        gap: 12px;
+        font-size: 13px;
+        z-index: 40;
+        white-space: nowrap;
+        overflow: hidden;
+        box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+      }
+      .toast u {
+        text-decoration: none;
+        margin-left: auto;
+        font-weight: 600;
+      }
+      .slash {
+        position: absolute;
+        width: 300px;
+        background: var(--ui-bg-surface);
+        border: 1px solid var(--ui-border-control);
+        border-radius: 8px;
+        box-shadow: 0 12px 40px rgb(0 0 0 / 0.18);
+        padding: 6px;
+        z-index: 20;
+      }
+      .slash div {
+        height: 30px;
+        display: flex;
+        align-items: center;
+        padding: 0 10px;
+        border-radius: 6px;
+      }
+      .slash div:first-child {
+        background: var(--ui-bg-hover);
+      }
+      .drop {
+        position: absolute;
+        border: 2px dashed var(--ui-border-control);
+        border-radius: 12px;
+        background: color-mix(in srgb, var(--ui-bg-surface) 70%, transparent);
+        z-index: 5;
+        display: flex;
+        justify-content: center;
+        padding-top: 14px;
+        color: var(--ui-text-secondary);
+        font-weight: 600;
+      }
+      .cursor {
+        position: absolute;
+        width: 16px;
+        height: 22px;
+        z-index: 60;
+        pointer-events: none;
+        transition:
+          left 0.45s var(--ease-inout),
+          top 0.45s var(--ease-inout);
+      }
+
+      .notes {
+        background: var(--sheet);
+        border-radius: 12px;
+        padding: 8px 24px 24px;
+        max-width: 980px;
+      }
+      .notes p,
+      .notes li {
+        color: var(--ui-text-secondary);
+      }
+      .notes b {
+        color: var(--ui-text-primary);
+      }
+      .notes table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 13px;
+        margin: 8px 0;
+      }
+      .notes th,
+      .notes td {
+        border-bottom: 1px solid var(--ui-border-subtle);
+        text-align: left;
+        padding: 6px 8px;
+        vertical-align: top;
+      }
+      .notes code {
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      /* screenshot mode: just the window */
+      .shot .wrap > :not(.stagebox) {
+        display: none;
+      }
+      .shot .wrap {
+        padding: 0;
+        max-width: none;
+      }
+      .shot body,
+      body.shot {
+        background: var(--page);
+      }
+      .shot .stagebox {
+        border-radius: 0;
+      }
+      .shot .win {
+        border-radius: 0;
+        box-shadow: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <h1>階段扇形：創作／適配／發布放在正文左下角</h1>
+        <p class="lede">
+          收合時是正文左下角一個小小的半透明扇形，看得出現在在哪個階段；滑鼠停一下就展開成三段，移開就收回。把滑鼠移到左下角，或按
+          Tab 聚焦、⌥⌘1–3 試試。頂列的作品分頁只在作品頁顯示，離開時收成「已開 N 個作品」。
+        </p>
+      </header>
+      <div class="ctl" role="group" aria-label="原型設定">
+        <div class="grp">
+          <span>階段</span>
+          <div class="opt" id="optStage">
+            <button data-v="0">創作</button><button data-v="1">適配</button
+            ><button data-v="2">發布</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span>變體</span>
+          <div class="opt" id="optVar">
+            <button data-v="a">A 放射楔形（推薦）</button><button data-v="b">B 弧上膠囊</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span>頁面</span>
+          <div class="opt" id="optPage">
+            <button data-v="work">作品</button><button data-v="lib">作品庫</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span>寬度</span>
+          <div class="opt" id="optW">
+            <button data-v="1440">1440</button><button data-v="1024">1024</button
+            ><button data-v="760">760</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span>左側欄</span>
+          <div class="opt" id="optSide">
+            <button data-v="full">展開</button><button data-v="rail">圖示列</button
+            ><button data-v="none">隱藏</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span>右側面板</span>
+          <div class="opt" id="optPanel">
+            <button data-v="0">收起</button><button data-v="1">打開</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span>主題</span>
+          <div class="opt" id="optTheme">
+            <button data-v="light">淺色</button><button data-v="dark">深色</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span>碰撞示範</span>
+          <div class="opt" id="optCol">
+            <button data-v="none">無</button><button data-v="toast">Toast</button
+            ><button data-v="slash">斜線選單</button><button data-v="drop">拖放提示</button>
+          </div>
+        </div>
+        <label class="sw"><input type="checkbox" id="optLong" />適配長內容</label>
+        <label class="sw"><input type="checkbox" id="optReduce" />減少動態效果</label>
+        <label class="sw"><input type="checkbox" id="optSlow" />慢動作 ×4</label>
+        <label class="sw"><input type="checkbox" id="optDebug" />顯示命中範圍</label>
+      </div>
+      <div class="stagebox" id="box">
+        <div class="win" id="win"></div>
+      </div>
+      <div class="meter" id="meter"></div>
+
+      <section class="notes" aria-label="規格摘要">
+        <h2>規格摘要（完整版見 docs/evidence/qc197/qc197.md）</h2>
+        <h3>扇形</h3>
+        <ul>
+          <li>
+            圓心是主欄左下角（主欄左緣 ×
+            狀態列上緣），跟著主欄左緣走：左側欄展開、圖示列、隱藏都一樣，右側面板開不開都不動。
+          </li>
+          <li>
+            收合半徑
+            48，玻璃材質；中間是目前階段的圖示加一個字（創／適／發），外緣一圈分三段，目前那段實心，看得出是第幾個。
+          </li>
+          <li>
+            A 展開半徑 140，三個 30°
+            楔形，順時針依序是創作、適配、發布；收合時外緣那一小段實心，就是展開後選中的楔形（共享元素：同一個形狀長出去）。
+          </li>
+          <li>B 展開半徑 154，玻璃底盤上沿弧線排三顆膠囊；選中的實心膠囊沿著弧線滑動。</li>
+          <li>
+            只有扇形本身接收滑鼠；角落其他地方的正文照常點、照常選字（勾「顯示命中範圍」看）。
+          </li>
+        </ul>
+        <h3>動效（v2-motion token）</h3>
+        <table>
+          <tr>
+            <th>時機</th>
+            <th>做法</th>
+          </tr>
+          <tr>
+            <td>滑入</td>
+            <td>停 140ms 才展開；按著滑鼠（選字、拖檔案）時不展開</td>
+          </tr>
+          <tr>
+            <td>展開</td>
+            <td>
+              底盤半徑 48→140，moderate 240 + out；選中段同步長出；三段文字依序 50／90／130ms
+              淡入、從圓心方向移出，base 180 + out
+            </td>
+          </tr>
+          <tr>
+            <td>移出</td>
+            <td>
+              離開扇形 280ms 才收；文字 fast 120 + in 一起淡出，底盤 base 180 + in-out 沿原路縮回
+            </td>
+          </tr>
+          <tr>
+            <td>換階段</td>
+            <td>選中段繞圓心轉到新的一段（A）／沿弧線滑過去（B），base 180 + in-out</td>
+          </tr>
+          <tr>
+            <td>中途打斷</td>
+            <td>都是 CSS transition，從當下的位置反向，不跳回起點</td>
+          </tr>
+          <tr>
+            <td>減少動態效果</td>
+            <td>不長大、不移動，底盤直接切換，文字 fast 120 淡入淡出</td>
+          </tr>
+        </table>
+        <h3>鍵盤與輔助功能</h3>
+        <ul>
+          <li>
+            <code>role="radiogroup"</code>、<code>aria-label="工作階段"</code>；三段是
+            radio，只有選中的那段在 Tab 順序裡。
+          </li>
+          <li>
+            聚焦就展開；←↑ 往創作、→↓ 往發布（只移焦點，焦點環沿楔形畫）；Enter／Space
+            換到焦點那段；Esc 收合、焦點留在扇形上。
+          </li>
+          <li>⌥⌘1–3 換階段時扇形展開 900ms 當回饋，再自己收回（滑鼠停在上面或有焦點時不收）。</li>
+        </ul>
+      </section>
+    </div>
+
+    <script>
+      (() => {
+        const $ = (s, el = document) => el.querySelector(s);
+        const params = new URLSearchParams(location.search);
+        const S = {
+          stage: +(params.get('stage') ?? 0),
+          v: params.get('v') ?? 'a',
+          page: params.get('page') ?? 'work',
+          w: +(params.get('w') ?? 1440),
+          h: +(params.get('h') ?? 820),
+          side: params.get('side') ?? 'full',
+          panel: params.get('panel') ?? '0',
+          theme:
+            params.get('theme') ??
+            (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'),
+          col: params.get('col') ?? 'none',
+          long: params.get('long') === '1',
+          reduce: params.get('reduce') === '1',
+          slow: params.get('slow') === '1',
+          debug: params.get('debug') === '1',
+        };
+        if (params.get('shot')) document.documentElement.classList.add('shot');
+        const win = $('#win');
+        const box = $('#box');
+
+        const ICONS = {
+          create: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+          adapt:
+            '<rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="6" rx="1.5"/>',
+          publish: '<path d="M21 3 10 14"/><path d="m21 3-7 18-4-7-7-4z"/>',
+          side: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M15 4v16"/>',
+          sidebar: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/>',
+          back: '<path d="m15 6-6 6 6 6"/>',
+          fwd: '<path d="m9 6 6 6-6 6"/>',
+          doc: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+          plus: '<path d="M12 5v14M5 12h14"/>',
+          chev: '<path d="m6 9 6 6 6-6"/>',
+          ai: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+          search: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>',
+          lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+        };
+        const svg = (k, sz = 16) =>
+          `<svg class="i" viewBox="0 0 24 24" style="width:${sz}px;height:${sz}px" aria-hidden="true">${ICONS[k]}</svg>`;
+
+        // The four platforms. Glyphs: Simple Icons 16.39.0 (CC0 1.0), pinned; see docs/evidence/qc197/qc197.md.
+        // 抖音 reuses the TikTok glyph in Douyin colours; 視頻號 is a stand-in (WeChat glyph) until the user supplies the official mark.
+        const SI = {
+          xhs: 'M22.405 9.879c.002.016.01.02.07.019h.725a.797.797 0 0 0 .78-.972.794.794 0 0 0-.884-.618.795.795 0 0 0-.692.794c0 .101-.002.666.001.777zm-11.509 4.808c-.203.001-1.353.004-1.685.003a2.528 2.528 0 0 1-.766-.126.025.025 0 0 0-.03.014L7.7 16.127a.025.025 0 0 0 .01.032c.111.06.336.124.495.124.66.01 1.32.002 1.981 0 .01 0 .02-.006.023-.015l.712-1.545a.025.025 0 0 0-.024-.036zM.477 9.91c-.071 0-.076.002-.076.01a.834.834 0 0 0-.01.08c-.027.397-.038.495-.234 3.06-.012.24-.034.389-.135.607-.026.057-.033.042.003.112.046.092.681 1.523.787 1.74.008.015.011.02.017.02.008 0 .033-.026.047-.044.147-.187.268-.391.371-.606.306-.635.44-1.325.486-1.706.014-.11.021-.22.03-.33l.204-2.616.022-.293c.003-.029 0-.033-.03-.034zm7.203 3.757a1.427 1.427 0 0 1-.135-.607c-.004-.084-.031-.39-.235-3.06a.443.443 0 0 0-.01-.082c-.004-.011-.052-.008-.076-.008h-1.48c-.03.001-.034.005-.03.034l.021.293c.076.982.153 1.964.233 2.946.05.4.186 1.085.487 1.706.103.215.223.419.37.606.015.018.037.051.048.049.02-.003.742-1.642.804-1.765.036-.07.03-.055.003-.112zm3.861-.913h-.872a.126.126 0 0 1-.116-.178l1.178-2.625a.025.025 0 0 0-.023-.035l-1.318-.003a.148.148 0 0 1-.135-.21l.876-1.954a.025.025 0 0 0-.023-.035h-1.56c-.01 0-.02.006-.024.015l-.926 2.068c-.085.169-.314.634-.399.938a.534.534 0 0 0-.02.191.46.46 0 0 0 .23.378.981.981 0 0 0 .46.119h.59c.041 0-.688 1.482-.834 1.972a.53.53 0 0 0-.023.172.465.465 0 0 0 .23.398c.15.092.342.12.475.12l1.66-.001c.01 0 .02-.006.023-.015l.575-1.28a.025.025 0 0 0-.024-.035zm-6.93-4.937H3.1a.032.032 0 0 0-.034.033c0 1.048-.01 2.795-.01 6.829 0 .288-.269.262-.28.262h-.74c-.04.001-.044.004-.04.047.001.037.465 1.064.555 1.263.01.02.03.033.051.033.157.003.767.009.938-.014.153-.02.3-.06.438-.132.3-.156.49-.419.595-.765.052-.172.075-.353.075-.533.002-2.33 0-4.66-.007-6.991a.032.032 0 0 0-.032-.032zm11.784 6.896c0-.014-.01-.021-.024-.022h-1.465c-.048-.001-.049-.002-.05-.049v-4.66c0-.072-.005-.07.07-.07h.863c.08 0 .075.004.075-.074V8.393c0-.082.006-.076-.08-.076h-3.5c-.064 0-.075-.006-.075.073v1.445c0 .083-.006.077.08.077h.854c.075 0 .07-.004.07.07v4.624c0 .095.008.084-.085.084-.37 0-1.11-.002-1.304 0-.048.001-.06.03-.06.03l-.697 1.519s-.014.025-.008.036c.006.01.013.008.058.008 1.748.003 3.495.002 5.243.002.03-.001.034-.006.035-.033v-1.539zm4.177-3.43c0 .013-.007.023-.02.024-.346.006-.692.004-1.037.004-.014-.002-.022-.01-.022-.024-.005-.434-.007-.869-.01-1.303 0-.072-.006-.071.07-.07l.733-.003c.041 0 .081.002.12.015.093.025.16.107.165.204.006.431.002 1.153.001 1.153zm2.67.244a1.953 1.953 0 0 0-.883-.222h-.18c-.04-.001-.04-.003-.042-.04V10.21c0-.132-.007-.263-.025-.394a1.823 1.823 0 0 0-.153-.53 1.533 1.533 0 0 0-.677-.71 2.167 2.167 0 0 0-1-.258c-.153-.003-.567 0-.72 0-.07 0-.068.004-.068-.065V7.76c0-.031-.01-.041-.046-.039H17.93s-.016 0-.023.007c-.006.006-.008.012-.008.023v.546c-.008.036-.057.015-.082.022h-.95c-.022.002-.028.008-.03.032v1.481c0 .09-.004.082.082.082h.913c.082 0 .072.128.072.128V11.19s.003.117-.06.117h-1.482c-.068 0-.06.082-.06.082v1.445s-.01.068.064.068h1.457c.082 0 .076-.006.076.079v3.225c0 .088-.007.081.082.081h1.43c.09 0 .082.007.082-.08v-3.27c0-.029.006-.035.033-.035l2.323-.003c.098 0 .191.02.28.061a.46.46 0 0 1 .274.407c.008.395.003.79.003 1.185 0 .259-.107.367-.33.367h-1.218c-.023.002-.029.008-.028.033.184.437.374.871.57 1.303a.045.045 0 0 0 .04.026c.17.005.34.002.51.003.15-.002.517.004.666-.01a2.03 2.03 0 0 0 .408-.075c.59-.18.975-.698.976-1.313v-1.981c0-.128-.01-.254-.034-.38 0 .078-.029-.641-.724-.998z',
+          wx: 'M8.691 2.188C3.891 2.188 0 5.476 0 9.53c0 2.212 1.17 4.203 3.002 5.55a.59.59 0 0 1 .213.665l-.39 1.48c-.019.07-.048.141-.048.213 0 .163.13.295.29.295a.326.326 0 0 0 .167-.054l1.903-1.114a.864.864 0 0 1 .717-.098 10.16 10.16 0 0 0 2.837.403c.276 0 .543-.027.811-.05-.857-2.578.157-4.972 1.932-6.446 1.703-1.415 3.882-1.98 5.853-1.838-.576-3.583-4.196-6.348-8.596-6.348zM5.785 5.991c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178A1.17 1.17 0 0 1 4.623 7.17c0-.651.52-1.18 1.162-1.18zm5.813 0c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178 1.17 1.17 0 0 1-1.162-1.178c0-.651.52-1.18 1.162-1.18zm5.34 2.867c-1.797-.052-3.746.512-5.28 1.786-1.72 1.428-2.687 3.72-1.78 6.22.942 2.453 3.666 4.229 6.884 4.229.826 0 1.622-.12 2.361-.336a.722.722 0 0 1 .598.082l1.584.926a.272.272 0 0 0 .14.047c.134 0 .24-.111.24-.247 0-.06-.023-.12-.038-.177l-.327-1.233a.582.582 0 0 1-.023-.156.49.49 0 0 1 .201-.398C23.024 18.48 24 16.82 24 14.98c0-3.21-2.931-5.837-6.656-6.088V8.89c-.135-.01-.27-.027-.407-.03zm-2.53 3.274c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983.976.976 0 0 1-.969-.983c0-.542.434-.982.97-.982zm4.844 0c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983.976.976 0 0 1-.969-.983c0-.542.434-.982.969-.982z',
+          tt: 'M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z',
+        };
+        const siSvg = (inner) => `<svg viewBox="0 0 24 24">${inner}</svg>`;
+        const PLATS = [
+          { k: 'xhs', name: '小紅書', c: '#FF2442', glyph: siSvg(`<path d="${SI.xhs}"/>`) },
+          { k: 'wx', name: '公眾號', c: '#07C160', glyph: siSvg(`<path d="${SI.wx}"/>`) },
+          {
+            k: 'dy',
+            name: '抖音',
+            c: '#000000',
+            glyph: siSvg(
+              `<path class="c" transform="translate(-.9 -.9)" d="${SI.tt}"/><path class="m" transform="translate(.9 .9)" d="${SI.tt}"/><path d="${SI.tt}"/>`,
+            ),
+          },
+          {
+            k: 'sph',
+            name: '視頻號',
+            c: '#FA9D3B',
+            stand: true,
+            glyph: siSvg(`<path d="${SI.wx}"/>`),
+          },
+        ];
+        const DOT = {
+          ok: '<svg viewBox="0 0 8 8"><path d="M1.6 4.2 3.3 5.8 6.4 2.3"/></svg>',
+          warn: '<svg viewBox="0 0 8 8"><path d="M4 1.6v2.6M4 6.3v.1"/></svg>',
+        };
+        const picon = (k, size = 16, st = '') => {
+          const p = PLATS.find((x) => x.k === k);
+          return `<span class="picon ${p.k}" style="--s:${size}px;--c:${p.c}" aria-hidden="true"${p.stand ? ' data-stand-in="待使用者提供官方圖標"' : ''}>${p.glyph}${st ? `<span class="dot ${st}">${DOT[st]}</span>` : ''}</span>`;
+        };
+        const plab = (k, size = 14) =>
+          `<span class="plab">${picon(k, size)}${PLATS.find((x) => x.k === k).name}</span>`;
+        const PSTATE = [
+          ['xhs', 'ok', '全部已填'],
+          ['wx', 'warn', '3/4 已填'],
+          ['dy', 'warn', '3/4 已填'],
+          ['sph', 'warn', '3/4 已填'],
+        ];
+        const STAGES = [
+          { name: '創作', ch: '創', icon: 'create' },
+          { name: '適配', ch: '適', icon: 'adapt' },
+          { name: '發布', ch: '發', icon: 'publish' },
+        ];
+        const TABS = ['阳台种番茄的第一个夏天', '京都红叶季五日散步路线', '手冲咖啡入门：五个变量'];
+        const PARAS = [
+          '今年春天，我在六平米的阳台上种了四棵番茄。三月中旬播种，第七天出芽，第二十天移进大盆。',
+          '阳台朝南，每天能晒到六个小时，浇水在早上七点前。土用的是园艺店的营养土，混了三分之一的珍珠岩。',
+          '五月第一次开花，我用棉签给每朵花授粉，第一批果子在六月底转红。那天早上我在阳台站了很久。',
+          '最难的是七月的连续高温，叶子卷边，我把遮阳网拉到一半，傍晚再喷一次水，总算撑过去了。',
+          '八月收了第一篮，一共三十七颗，最大的一颗一百二十克，切开是沙瓤的。',
+          '明年想试试樱桃番茄和罗勒混种，听说能驱虫，也方便做意面。',
+          '如果你也想在阳台种番茄，我的建议是：先挑抗病的品种，盆要够深，支架一开始就插好。',
+          '最后附上我这一季的记录表，从播种到收获一共一百四十二天。',
+        ];
+
+        // ---- geometry: angles in degrees, 0 = along the status bar, 90 = up the left edge
+        const BOX = 180;
+        const R0 = 48;
+        const RA = 140;
+        const RB = 154;
+        const pt = (r, a) => {
+          const t = (a * Math.PI) / 180;
+          return [+(r * Math.cos(t)).toFixed(2), +(BOX - r * Math.sin(t)).toFixed(2)];
+        };
+        // annular sector, always the same commands (so CSS can tween `d`)
+        const sector = (r0, r1, a0, a1) => {
+          const [x1, y1] = pt(r1, a1);
+          const [x2, y2] = pt(r1, a0);
+          const [x3, y3] = pt(r0, a0);
+          const [x4, y4] = pt(r0, a1);
+          const [x0, y0] = pt(r0, a1);
+          return `M${x0} ${y0} L${x1} ${y1} A${r1} ${r1} 0 0 1 ${x2} ${y2} L${x3} ${y3} A${r0} ${r0} 0 0 0 ${x4} ${y4} Z`;
+        };
+        const span = (i) => [90 - 30 * (i + 1), 90 - 30 * i]; // 創作 60–90, 適配 30–60, 發布 0–30
+        const tick = (i) => {
+          const [a0, a1] = span(i);
+          return sector(R0 - 4.5, R0 - 1.5, a0 + 2, a1 - 2);
+        };
+        const wedge = (i, inset = 2) => {
+          const [a0, a1] = span(i);
+          return sector(0, RA - 5, a0 + inset, a1 - inset);
+        };
+        // B: capsules on an arc of radius 112, at 66° / 40° / 14°
+        const RC = 112;
+        const BANG = [66, 40, 14];
+        const ARC0 = 76;
+        const ARC1 = 4;
+        const arcPath = () => {
+          const [x0, y0] = pt(RC, ARC0);
+          const [x1, y1] = pt(RC, ARC1);
+          return `M${x0} ${y0} A${RC} ${RC} 0 0 1 ${x1} ${y1}`;
+        };
+        const arcPct = (a) => ((ARC0 - a) / (ARC0 - ARC1)) * 100;
+
+        // ---- state
+        let fanOpen = false;
+        let focusI = -1; // keyboard focus within the fan, -1 = none
+        let pulseT = 0;
+        let enterT = 0;
+        let leaveT = 0;
+        let hovering = false;
+        let swapping = false;
+
+        function setOpt(id, v) {
+          for (const b of document.querySelectorAll(`#${id} button`))
+            b.setAttribute('aria-pressed', String(b.dataset.v === String(v)));
+        }
+        function sync() {
+          setOpt('optStage', S.stage);
+          setOpt('optVar', S.v);
+          setOpt('optPage', S.page);
+          setOpt('optW', S.w);
+          setOpt('optSide', S.side);
+          setOpt('optPanel', S.panel);
+          setOpt('optTheme', S.theme);
+          setOpt('optCol', S.col);
+          $('#optLong').checked = S.long;
+          $('#optReduce').checked = S.reduce;
+          $('#optSlow').checked = S.slow;
+          $('#optDebug').checked = S.debug;
+          document.documentElement.dataset.theme = S.theme;
+          document.documentElement.style.setProperty('--k', S.slow ? '4' : '1');
+          win.classList.toggle('reduce', S.reduce);
+        }
+
+        // ---- layout numbers (true px), as the App computes them
+        function geo() {
+          const W = S.w;
+          const H = S.h;
+          const forcedRail = W < 900;
+          const side = S.side === 'none' ? 'none' : forcedRail ? 'rail' : S.side;
+          const sideW = side === 'full' ? 209 : side === 'rail' ? 53 : 0;
+          const topLeft = side === 'full' ? sideW : 0;
+          const areaX = sideW;
+          const areaW = W - areaX;
+          const panelOn = S.panel === '1' && S.page === 'work';
+          // 適配／發布 force the drawer; 創作 is a drawer when the area minus 320 is under 480
+          const drawer = panelOn && (S.stage !== 0 || areaW - 320 < 480);
+          const panelW = !panelOn ? 0 : drawer ? Math.min(380, W - 120) : areaW >= 1180 ? 380 : 320;
+          const mainW = areaW - (drawer ? 0 : panelW);
+          return { W, H, side, sideW, topLeft, areaX, areaW, panelOn, drawer, panelW, mainW };
+        }
+
+        // ---- render the window
+        function render() {
+          const g = geo();
+          win.style.width = g.W + 'px';
+          win.style.height = g.H + 'px';
+          const rail = g.side === 'rail';
+          const sideTop = g.side === 'full' ? 0 : 44;
+          const navTop = g.side === 'full' ? 52 : 10;
+          const nav = [
+            ['search', '搜尋', 0],
+            ['plus', '新建作品', 0],
+            ['h', '作品'],
+            ['doc', '全部作品', S.page === 'lib'],
+            ['doc', '未分類', 0],
+            ['doc', 'Agent 提案', 0],
+            ['h', '工具'],
+            ['doc', '素材庫', 0],
+            ['ai', 'AI 工作台', 0],
+          ];
+          const side =
+            g.side === 'none'
+              ? ''
+              : `<aside class="side ${rail ? 'rail' : ''}" style="top:${sideTop}px;width:${g.sideW}px">
+                  <div class="nav" style="top:${navTop}px">${nav
+                    .map((n) =>
+                      n[0] === 'h'
+                        ? `<div class="h">${n[1]}</div>`
+                        : `<div class="${n[2] ? 'on' : ''}">${svg(n[0], 15)}<span class="lbl">${n[1]}</span></div>`,
+                    )
+                    .join('')}</div>
+                  <div class="foot">${svg('side', 14)}<span class="dot"></span><span class="lbl">本機服務正常</span></div>
+                </aside>`;
+          const topLeft = g.topLeft;
+          const tabs = TABS.map(
+            (t, i) =>
+              `<div class="tab ${i === 0 ? 'on' : ''}" style="--n:${i + 1};--rn:${TABS.length - i}">${svg('doc', 14)}<span class="t">${t}</span><span class="x">✕</span></div>`,
+          ).join('');
+          const topbar = `<div class="top" ${S.page === 'work' ? '' : 'data-away'} style="left:${topLeft}px">
+              <div style="width:${g.side === 'full' ? 8 : 174 + 6}px;flex:none"></div>
+              <div class="tabsbox">
+                <div class="strip" id="strip">${tabs}</div>
+                <span class="tbtn" title="新建作品 ⌘N">${svg('plus', 15)}</span>
+                <button class="chip" id="chip" aria-haspopup="menu" aria-expanded="false" title="已開的作品 ⌘1–9" ${S.page === 'work' ? 'inert' : ''}>
+                  <span class="stack" aria-hidden="true"><i></i><i></i><i></i></span>已開 ${TABS.length} 個作品${svg('chev', 13)}
+                </button>
+              </div>
+            </div>`;
+          const chrome = `<div class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></div>
+            <div class="cbtns" style="left:80px"><span>${svg('sidebar', 16)}</span><span>${svg('back', 16)}</span><span style="opacity:.45">${svg('fwd', 16)}</span></div>`;
+          win.innerHTML =
+            side +
+            topbar +
+            chrome +
+            `<section class="area" id="area" style="left:${g.areaX}px;top:44px"></section>`;
+          renderArea(g);
+          renderFan(g);
+          renderCollision(g);
+          fit();
+          measure();
+        }
+
+        function renderArea(g) {
+          const area = $('#area');
+          if (S.page === 'lib') {
+            area.innerHTML = `<div class="lib"><div class="hd"><b>全部作品</b><span style="color:var(--ui-text-muted)">12 個作品</span><span class="search"></span></div>
+              <div class="cards">${TABS.concat([
+                '秋冬通勤穿搭 5 套',
+                '一人食：15 分钟番茄牛腩饭',
+                '周末市集采买清单',
+              ])
+                .map(
+                  (t) =>
+                    `<div class="card"><i></i><div>${t}<small>創作中 · 文章</small></div></div>`,
+                )
+                .join('')}</div></div>`;
+            return;
+          }
+          const st = S.stage;
+          const top = 46 + (st === 0 ? 0 : 40);
+          const modeTools =
+            st === 1
+              ? `<span class="tool ai">${svg('ai', 13)}AI 智能完善</span><span class="tool">⟳ 同步到其他平台</span><span class="rule"></span>`
+              : '';
+          const primary = ['進入適配 ›', '查看發布預覽 ›', '複製並前往平台'][st];
+          const panelBtn = `<span class="ibtn ${g.panelOn ? 'on' : ''}" title="側邊欄 ⌥⌘0">${svg('side', 16)}</span>`;
+          const modebar = `<div class="modebar" style="width:${g.areaW}px"><span class="path">秋哥助手 / <b>${TABS[0]}</b><span class="stat">創作中</span></span>${modeTools}${panelBtn}<span class="pbtn">${primary}</span></div>`;
+          const platbar =
+            st === 0
+              ? ''
+              : `<div class="platbar" role="tablist" aria-label="平台" style="top:46px;width:${g.areaW}px">${PSTATE.map(
+                  ([k, st, t], i) =>
+                    `<span class="ptab ${i === 0 ? 'on' : ''}" role="tab" aria-selected="${i === 0}">${picon(k, 18, st)}<b>${PLATS.find((x) => x.k === k).name}</b><span class="st ${st}">${t}</span></span>`,
+                ).join('')}</div>`;
+          const workW = st === 0 ? g.mainW : g.areaW;
+          const workH = g.H - 44 - top - 28;
+          let inner = '';
+          const narrowDoc = g.mainW < 720;
+          if (st === 0) {
+            inner = `<div class="edtb">↶ ↷ <span>H 段落 ⌄</span><b>B</b><i>I</i><u>U</u><span>☰</span><span>🔗</span><span>＋ 插入 ⌄</span></div>
+              <div class="doc ${narrowDoc ? 'narrow' : ''}" id="doc"><div class="col"><h1>${TABS[0]}</h1>${PARAS.concat(
+                PARAS.slice(0, 4),
+              )
+                .map((p) => `<p>${p}</p>`)
+                .join('')}</div></div>`;
+          } else if (st === 1) {
+            const paras = S.long ? PARAS.concat(PARAS, PARAS) : PARAS.slice(0, 3);
+            inner = `<div class="adapt ${g.areaW < 860 ? 'narrow' : ''}">
+                <div class="ref"><div class="refbar">${svg('lock', 13)}原稿參考 · 唯讀<span class="ed">編輯原稿</span></div>
+                  <div class="doc" id="doc"><div class="col"><h1>${TABS[0]}</h1>${paras.map((p) => `<p>${p}</p>`).join('')}${S.long ? '<p><b>（原稿最後一行：記錄表附在文末）</b></p>' : ''}</div></div></div>
+                <div class="fields">
+                  <div class="fbox"><h4>標題</h4><div class="in">阳台种番茄的第一个夏天</div><div class="fmeta"><span>＋ 優化標題</span><span>11 / 20</span></div></div>
+                  <div class="fbox"><h4>標籤</h4><div class="in">#阳台种菜 #番茄</div><div class="fmeta"><span>建議常用 ⌄</span><span>2 / 10</span></div></div>
+                  <div class="fbox"><h4>封面</h4><div class="covers"><i></i><i></i></div><div class="fmeta"><span>正文圖片 · AI 生成 · 上傳</span><span>1 / 4</span></div></div>
+                  <div class="fmeta" style="justify-content:flex-start;gap:8px">⟳ 同步這一欄到其他平台…</div>
+                </div></div>`;
+          } else {
+            inner = `<div class="pub ${g.areaW < 860 ? 'narrow' : ''}">
+                <div class="pvs"><div class="mode"><span>刷到時</span><span>正文</span></div><span class="zoom">－ 適應高度 67% ＋</span><span class="badge">${plab('xhs', 12)} · 模擬</span>
+                  <div class="phone"><i></i><i></i><i></i><i></i></div></div>
+                <div class="check"><h4>發布檢查 <span style="float:right;font-weight:400;font-size:12px;color:var(--ui-text-secondary)">${plab('xhs', 14)}</span></h4>
+                  <div class="row"><span class="w">ⓘ</span><b>標題</b><span class="w">超出建議 3 字（建議，不阻擋）</span></div>
+                  <div class="row"><span class="g">✓</span><b>封面</b><span>已填寫</span></div>
+                  <div class="row"><span class="g">✓</span><b>標籤</b><span>2 個</span></div>
+                  <div class="row"><span class="g">✓</span><b>正文</b><span>已填寫</span></div>
+                  <p style="font-size:12.5px;color:var(--ui-text-muted)">1 項建議 · 0 項阻塞</p></div></div>`;
+          }
+          const status = [
+            `<span class="l"><span>1,284 字</span><span class="ok">✓ 已儲存 14:02</span></span><span class="r"><span>視覺</span><span>源碼</span><span>⤢</span></span>`,
+            `<span class="l">${PSTATE.map(([k, st, t]) => `<span class="plab">${picon(k, 13, st)}${PLATS.find((x) => x.k === k).name} <span class="st ${st}">${st === 'ok' ? '已填' : t.replace(' 已填', '')}</span></span>`).join('<span>·</span>')}</span><span class="r"><span>版本 3</span><span class="ok">✓ 已儲存 14:02</span></span>`,
+            `<span class="l"><span class="plab">${picon('xhs', 13, 'warn')}小紅書：1 項建議 · 0 項阻塞</span></span><span class="r"><span>模擬預覽，實際以平台為準。</span></span>`,
+          ][st];
+          const panel = g.panelOn
+            ? `<aside class="insp ${g.drawer ? 'drawer' : ''}" style="width:${g.panelW}px;top:${g.drawer ? top : 46}px;${g.drawer ? 'bottom:28px' : ''}">
+                <div class="ph"><span class="on">${svg('ai', 14)}AI</span><span class="ibtn">↺</span><span class="ibtn">▣</span><span class="ibtn">≡</span><span class="ibtn">◉</span></div>
+                <div style="padding:14px 16px"><span class="ghost" style="width:40%"></span><span class="ghost"></span><span class="ghost" style="width:80%"></span></div></aside>`
+            : '';
+          area.style.width = g.areaW + 'px';
+          area.style.height = g.H - 44 + 'px';
+          area.innerHTML =
+            modebar +
+            platbar +
+            `<div class="work" style="top:${top}px;width:${workW}px;height:${workH}px"><div class="stagefade" id="stagefade">${inner}</div></div>` +
+            `<div class="status" style="width:${st === 0 ? g.mainW : g.areaW}px">${status}</div>` +
+            panel;
+          const doc = $('#doc');
+          if (doc && st === 0) doc.scrollTop = 9999;
+          if (doc && st === 1 && S.long) doc.scrollTop = 9999;
+        }
+
+        // ---- the fan
+        function renderFan(g) {
+          if (S.page !== 'work') return;
+          const area = $('#area');
+          const fan = document.createElement('div');
+          fan.className = 'fan';
+          fan.id = 'fan';
+          fan.dataset.v = S.v;
+          fan.style.left = '0px';
+          fan.style.bottom = '28px';
+          fan.style.setProperty('--R', (S.v === 'a' ? RA : RB) + 'px');
+          if (S.debug) fan.dataset.debug = '';
+          const st = S.stage;
+          const R = S.v === 'a' ? RA : RB;
+          const tracks = [0, 1, 2]
+            .map(
+              (i) => `<path class="track" d="${tick(i)}" style="${i === st ? 'opacity:0' : ''}"/>`,
+            )
+            .join('');
+          const seps =
+            S.v === 'a'
+              ? [30, 60]
+                  .map((a) => {
+                    const [x0, y0] = pt(10, a);
+                    const [x1, y1] = pt(RA - 6, a);
+                    return `<line class="sepline" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>`;
+                  })
+                  .join('')
+              : '';
+          const hl =
+            S.v === 'a'
+              ? `<path class="hl" id="hl" style="d:path('${tick(st)}')"/>`
+              : `<path class="hl" id="hl" style="d:path('${tick(st)}')"/>`;
+          const items = STAGES.map((s, i) => {
+            const k = `⌥⌘${i + 1}`;
+            const checked = i === st;
+            const inner = `<span class="lab" style="--i:${i}">${svg(s.icon, S.v === 'a' ? 16 : 14)}<span>${s.name}</span></span>`;
+            return `<button class="it" role="radio" aria-checked="${checked}" tabindex="${checked ? 0 : -1}" data-i="${i}" aria-keyshortcuts="Alt+Meta+${i + 1}" title="${s.name}  ${k}">${inner}</button>`;
+          }).join('');
+          fan.innerHTML = `
+            <div class="q shadow"></div>
+            <div class="q glass"></div>
+            <svg class="art" viewBox="0 0 ${BOX} ${BOX}" aria-hidden="true">${tracks}${seps}${hl}<path class="ring" id="ring" d=""/></svg>
+            ${S.v === 'b' ? `<div class="pillhl" id="pillhl" style="offset-path:path('${arcPath()}');offset-distance:${arcPct(BANG[st])}%"><i></i></div>` : ''}
+            <div class="face" aria-hidden="true">${svg(STAGES[st].icon, 15)}<span>${STAGES[st].ch}</span></div>
+            <div class="hit" id="hit" role="radiogroup" aria-label="工作階段">${items}</div>`;
+          area.appendChild(fan);
+          // place the labels
+          for (const b of fan.querySelectorAll('.it')) {
+            const i = +b.dataset.i;
+            const lab = b.querySelector('.lab');
+            if (S.v === 'a') {
+              b.style.clipPath = `path('${wedge(i, 0.6)}')`;
+              const [a0, a1] = span(i);
+              const [x, y] = pt(96, (a0 + a1) / 2);
+              lab.style.left = x + 'px';
+              lab.style.top = y + 'px';
+              // travel out from the centre
+              const [ox, oy] = pt(40, (a0 + a1) / 2);
+              lab.style.setProperty('--fx', (ox - x).toFixed(1) + 'px');
+              lab.style.setProperty('--fy', (oy - y).toFixed(1) + 'px');
+            } else {
+              const [x, y] = pt(RC, BANG[i]);
+              b.style.left = x - 33 + 'px';
+              b.style.top = y - 15 + 'px';
+              const [ox, oy] = pt(30, BANG[i]);
+              lab.style.setProperty('--fx', (ox - x).toFixed(1) + 'px');
+              lab.style.setProperty('--fy', (oy - y).toFixed(1) + 'px');
+            }
+          }
+          if (S.v === 'b') {
+            const [x, y] = pt(RC, BANG[st]);
+            const [ox, oy] = pt(30, BANG[st]);
+            const i = $('#pillhl i');
+            i.style.setProperty('--fx', (ox - x).toFixed(1) + 'px');
+            i.style.setProperty('--fy', (oy - y).toFixed(1) + 'px');
+          }
+          wireFan(fan);
+          paintFan(false);
+        }
+
+        function paintFan(animateHl = true) {
+          const fan = $('#fan');
+          if (!fan) return;
+          const st = S.stage;
+          if (fanOpen) fan.dataset.open = '';
+          else delete fan.dataset.open;
+          const R = S.v === 'a' ? RA : RB;
+          for (const q of fan.querySelectorAll('.q')) {
+            q.style.width = (fanOpen ? R : R0) + 'px';
+            q.style.height = (fanOpen ? R : R0) + 'px';
+          }
+          const hl = $('#hl');
+          if (S.v === 'a') hl.style.d = `path('${fanOpen ? wedge(st) : tick(st)}')`;
+          else {
+            hl.style.d = `path('${tick(st)}')`;
+            hl.style.opacity = fanOpen ? '0' : '1';
+            hl.style.transition = 'opacity var(--fast) linear';
+            const ph = $('#pillhl');
+            ph.style.offsetDistance = arcPct(BANG[st]) + '%';
+          }
+          for (const [i, t] of fan.querySelectorAll('.track').entries())
+            t.style.opacity = fanOpen ? '0' : i === st ? '0' : '1';
+          for (const b of fan.querySelectorAll('.it')) {
+            const i = +b.dataset.i;
+            b.setAttribute('aria-checked', String(i === st));
+            b.tabIndex = i === (focusI >= 0 ? focusI : st) ? 0 : -1;
+          }
+          const face = fan.querySelector('.face');
+          face.innerHTML = `${svg(STAGES[st].icon, 15)}<span>${STAGES[st].ch}</span>`;
+          // focus ring follows the fan's shape (A: the wedge; collapsed: the quarter)
+          const ring = $('#ring');
+          if (focusI >= 0 && kbFocus()) {
+            fan.dataset.focus = '';
+            if (S.v === 'a')
+              ring.setAttribute(
+                'd',
+                fanOpen
+                  ? sector(0, RA - 4, ...span(focusI).map((a, k) => a + (k ? -1.5 : 1.5)))
+                  : sector(0, R0 + 2, 0.01, 89.99),
+              );
+            else ring.setAttribute('d', fanOpen ? '' : sector(0, R0 + 2, 0.01, 89.99));
+          } else delete fan.dataset.focus;
+          measure();
+        }
+
+        // keyboard focus only (a click focuses the wedge too, but is not :focus-visible)
+        const kbFocus = () => !!document.querySelector('#fan .it:focus-visible');
+        function open(why) {
+          clearTimeout(leaveT);
+          if (!fanOpen) {
+            fanOpen = true;
+            paintFan();
+          }
+        }
+        function close() {
+          clearTimeout(enterT);
+          if (fanOpen) {
+            fanOpen = false;
+            paintFan();
+          }
+        }
+        function choose(i) {
+          if (i === S.stage) return;
+          S.stage = i;
+          setOpt('optStage', S.stage);
+          // keep the fan; swap the work's content under it
+          const g = geo();
+          const fanEl = $('#fan');
+          const hadFocus = fanEl.contains(document.activeElement);
+          swapping = true;
+          fanEl.remove();
+          renderArea(g);
+          $('#area').appendChild(fanEl);
+          if (hadFocus) {
+            focusI = i;
+            fanEl.querySelector(`.it[data-i="${i}"]`).focus({ preventScroll: true });
+          }
+          swapping = false;
+          const sf = $('#stagefade');
+          if (sf && !S.reduce) {
+            sf.classList.add('enter');
+            requestAnimationFrame(() => requestAnimationFrame(() => sf.classList.remove('enter')));
+          }
+          renderCollision(g);
+          paintFan();
+        }
+
+        function wireFan(fan) {
+          const hit = fan.querySelector('#hit');
+          hit.addEventListener('pointerenter', (e) => {
+            hovering = true;
+            clearTimeout(leaveT);
+            if (e.buttons) return; // selecting text or dragging a file: stay closed
+            clearTimeout(enterT);
+            enterT = setTimeout(() => open('hover'), 140);
+          });
+          hit.addEventListener('pointerleave', () => {
+            hovering = false;
+            clearTimeout(enterT);
+            if (kbFocus()) return;
+            clearTimeout(leaveT);
+            leaveT = setTimeout(close, 280);
+          });
+          hit.addEventListener('click', (e) => {
+            const b = e.target.closest('.it');
+            if (!fanOpen) {
+              open('click');
+              return;
+            }
+            if (b) choose(+b.dataset.i);
+          });
+          hit.addEventListener('focusin', (e) => {
+            if (swapping) return;
+            const b = e.target.closest('.it');
+            focusI = b ? +b.dataset.i : S.stage;
+            open('focus');
+            paintFan();
+          });
+          hit.addEventListener('focusout', (e) => {
+            if (swapping || hit.contains(e.relatedTarget)) return;
+            focusI = -1;
+            paintFan();
+            if (!hovering) leaveT = setTimeout(close, 280);
+          });
+          hit.addEventListener('keydown', (e) => {
+            const prev = ['ArrowLeft', 'ArrowUp'].includes(e.key);
+            const next = ['ArrowRight', 'ArrowDown'].includes(e.key);
+            if (prev || next) {
+              e.preventDefault();
+              if (!fanOpen) open('key');
+              focusI = Math.max(0, Math.min(2, (focusI < 0 ? S.stage : focusI) + (next ? 1 : -1)));
+              paintFan();
+              fan.querySelector(`.it[data-i="${focusI}"]`).focus();
+            } else if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              if (!fanOpen) open('key');
+              else choose(focusI < 0 ? S.stage : focusI);
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              close();
+              paintFan();
+            }
+          });
+        }
+
+        // ⌥⌘1–3 (and the buttons below the window, for touch pads that eat them)
+        function stageKey(i) {
+          if (S.page !== 'work') return;
+          clearTimeout(pulseT);
+          open('key');
+          choose(i);
+          pulseT = setTimeout(() => {
+            if (!hovering && !kbFocus()) close();
+          }, 900);
+        }
+        addEventListener('keydown', (e) => {
+          const m = /^Digit([0-9])$/.exec(e.code);
+          if (!m || !e.metaKey) return;
+          const n = +m[1];
+          if (e.altKey && !e.ctrlKey && n >= 1 && n <= 3) {
+            e.preventDefault();
+            stageKey(n - 1);
+          } else if (!e.altKey && !e.ctrlKey && n >= 1 && n <= 9 && S.page === 'lib') {
+            // ⌘1–9 on another page: go to that work (the tabs come back)
+            e.preventDefault();
+            S.page = 'work';
+            sync();
+            swapPage();
+          }
+        });
+
+        // ---- page change: tabs fold into / unfold from the chip
+        function swapPage() {
+          const top = $('.top');
+          if (S.page === 'work') top.removeAttribute('data-away');
+          else top.setAttribute('data-away', '');
+          $('#chip').inert = S.page === 'work';
+          $('#strip').inert = S.page !== 'work';
+          const g = geo();
+          const fanEl = $('#fan');
+          if (fanEl) fanEl.remove();
+          fanOpen = false;
+          focusI = -1;
+          renderArea(g);
+          renderFan(g);
+          renderCollision(g);
+          for (const nav of document.querySelectorAll('.side .nav div'))
+            if (nav.textContent.trim() === '全部作品') nav.classList.toggle('on', S.page === 'lib');
+          measure();
+        }
+
+        // ---- collisions on demand
+        function renderCollision(g) {
+          for (const el of win.querySelectorAll('.toast,.slash,.drop,.menu')) el.remove();
+          if (S.page !== 'work') return;
+          if (S.col === 'toast') {
+            // centred on the window, but never closer than 12 to the fan's rest edge
+            const fanRight = g.areaX + R0 + 12;
+            const maxW = Math.min(640, g.W - 48);
+            let w = Math.min(maxW, 420);
+            let cx = g.W / 2;
+            if (cx - w / 2 < fanRight) {
+              w = Math.min(w, g.W - 24 - fanRight);
+              cx = fanRight + w / 2;
+            }
+            const t = document.createElement('div');
+            t.className = 'toast';
+            t.style.left = cx + 'px';
+            t.style.width = w + 'px';
+            t.style.bottom = '24px';
+            t.innerHTML = '已恢復到 14:02 的版本<u>復原</u>';
+            win.appendChild(t);
+          } else if (S.col === 'slash') {
+            const s = document.createElement('div');
+            s.className = 'slash';
+            const x = g.areaX + (g.mainW < 720 ? 24 : Math.max(56, (g.mainW - 780) / 2 + 56));
+            s.style.left = x + 'px';
+            s.style.bottom = 28 + 40 + 'px';
+            s.innerHTML =
+              '<div>標題 1</div><div>標題 2</div><div>清單</div><div>引用</div><div>圖片</div><div>分隔線</div>';
+            win.appendChild(s);
+          } else if (S.col === 'drop') {
+            const d = document.createElement('div');
+            d.className = 'drop';
+            const top = 44 + 46 + (S.stage === 0 ? 40 : 40);
+            d.style.left = g.areaX + 12 + 'px';
+            d.style.top = top + 12 + 'px';
+            d.style.width = (S.stage === 0 ? g.mainW : g.areaW) - 24 + 'px';
+            d.style.height = g.H - top - 28 - 24 + 'px';
+            d.textContent = '放開以插入圖片';
+            win.appendChild(d);
+            const fan = $('#fan');
+            if (fan) fan.style.opacity = '0.35';
+          }
+          if (S.col !== 'drop') {
+            const fan = $('#fan');
+            if (fan) fan.style.opacity = '';
+          }
+        }
+
+        // ---- chip menu (non-work page)
+        win.addEventListener('click', (e) => {
+          const chip = e.target.closest('#chip');
+          const old = win.querySelector('.menu');
+          if (old && !chip) old.remove();
+          if (!chip) return;
+          if (old) {
+            old.remove();
+            chip.setAttribute('aria-expanded', 'false');
+            return;
+          }
+          chip.setAttribute('aria-expanded', 'true');
+          const m = document.createElement('div');
+          m.className = 'menu';
+          m.setAttribute('role', 'menu');
+          const r = chip.getBoundingClientRect();
+          const wr = win.getBoundingClientRect();
+          const s = wr.width / win.offsetWidth;
+          m.style.left = (r.left - wr.left) / s + 'px';
+          m.innerHTML =
+            TABS.map(
+              (t, i) =>
+                `<div role="menuitem">${svg('doc', 14)}<span class="t">${t}</span><kbd>⌘${i + 1}</kbd></div>`,
+            ).join('') +
+            '<div class="sep"></div><div role="menuitem"><span class="t">關閉全部作品分頁</span></div>';
+          win.appendChild(m);
+          m.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            m.remove();
+            S.page = 'work';
+            sync();
+            swapPage();
+          });
+        });
+
+        // ---- fit and measure
+        function fit() {
+          const s = Math.min(1, box.clientWidth / S.w);
+          win.style.transform = s < 1 ? `scale(${s})` : '';
+          box.style.height = S.h * s + 'px';
+        }
+        addEventListener('resize', fit);
+
+        function measure() {
+          const g = geo();
+          const el = $('#meter');
+          if (S.page !== 'work') {
+            el.innerHTML = `<span>作品庫：頂列分頁收成「已開 ${TABS.length} 個作品」，⌘1–9 直接回到那個作品</span>`;
+            return;
+          }
+          const fan = $('#fan');
+          const fr = fan.getBoundingClientRect();
+          const ar = $('#area').getBoundingClientRect();
+          const sb = $('.status').getBoundingClientRect();
+          const s = ar.width / g.areaW;
+          const dx = Math.round((fr.left - ar.left) / s);
+          const dy = Math.round((sb.top - fr.bottom) / s);
+          const doc = $('#doc');
+          let text = '';
+          if (doc && S.stage === 0) {
+            const col = doc.querySelector('.col');
+            const left = Math.round(
+              (col.getBoundingClientRect().left - ar.left) / s + (g.mainW < 720 ? 24 : 56),
+            );
+            text = `正文起點距主欄左緣 <b class="${left < R0 + 8 ? 'bad' : ''}">${left}</b>（收合扇形 ${R0}）；正文底部留白 96 ≥ ${R0 + 16} <b>可捲過</b>`;
+          }
+          el.innerHTML = `<span>扇形圓心距主欄左緣 <b>${dx}</b>、距狀態列上緣 <b>${dy}</b></span><span>${fanOpen ? '展開' : '收合'}半徑 ${fanOpen ? (S.v === 'a' ? RA : RB) : R0}</span><span>${text}</span>`;
+        }
+
+        // ---- controls
+        const bind = (id, key, num) =>
+          $('#' + id).addEventListener('click', (e) => {
+            const b = e.target.closest('button');
+            if (!b) return;
+            S[key] = num ? +b.dataset.v : b.dataset.v;
+            sync();
+            if (key === 'stage') {
+              if (S.page === 'work') choose(S.stage);
+              return;
+            }
+            if (key === 'page') {
+              swapPage();
+              return;
+            }
+            fanOpen = false;
+            focusI = -1;
+            render();
+          });
+        bind('optStage', 'stage', true);
+        bind('optVar', 'v');
+        bind('optPage', 'page');
+        bind('optW', 'w', true);
+        bind('optSide', 'side');
+        bind('optPanel', 'panel');
+        bind('optTheme', 'theme');
+        bind('optCol', 'col');
+        for (const [id, key] of [
+          ['optLong', 'long'],
+          ['optReduce', 'reduce'],
+          ['optSlow', 'slow'],
+          ['optDebug', 'debug'],
+        ])
+          $('#' + id).addEventListener('change', (e) => {
+            S[key] = e.target.checked;
+            sync();
+            if (key !== 'slow' && key !== 'reduce') render();
+          });
+
+        // ---- hooks for screenshots and recordings
+        window.qc = {
+          open: () => {
+            fanOpen = true;
+            paintFan();
+          },
+          close: () => {
+            fanOpen = false;
+            paintFan();
+          },
+          choose: (i) => choose(i),
+          stageKey,
+          page: (p) => {
+            S.page = p;
+            sync();
+            swapPage();
+          },
+          focus: (i) => $(`#fan .it[data-i="${i}"]`)?.focus(),
+          set: (k, v) => {
+            S[k] = v;
+            sync();
+          },
+          state: () => ({ fanOpen, focusI, ...S }),
+        };
+        sync();
+        render();
+        if (params.get('open') === '1') {
+          // open without the transition (for still shots)
+          const fan = $('#fan');
+          fan.classList.add('noanim');
+          fanOpen = true;
+          paintFan();
+          requestAnimationFrame(() => requestAnimationFrame(() => fan.classList.remove('noanim')));
+        }
+        if (params.get('focus')) {
+          const i = +params.get('focus');
+          $(`#fan .it[data-i="${i}"]`)?.focus();
+        }
+      })();
+    </script>
+  </body>
+</html>

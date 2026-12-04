@@ -6030,6 +6030,87 @@
         "中文輸入法候選窗與頂列（頂列無輸入框，預期無影響）"
       ],
       "userSummary": "docs/evidence/qc191/qc191.md 最前面「給使用者：這次改了什麼、要取捨什麼」"
+    },
+    {
+      "id": "PT-20261204-001",
+      "title": "QC-197 階段切換改為正文左下角的半透明扇形（hover 展開）＋ 作品分頁只在編輯時顯示",
+      "date": "2026-12-04",
+      "status": "pending",
+      "model": "claude-opus-5-5",
+      "session": "qc-prototype",
+      "requestedBy": "使用者 via 開發總監",
+      "userRequest": "使用者 2026-12-04（正式版 b3e0cfc5）：「創作、發佈、適配」放在頂部真不是很合適，會影響很多東西。改放到正文的左下角，做成半透明扇形，滑鼠移上去時用動效展開、移開時收起；要優雅美觀、眼前一亮，UI 和 UX 都要極致亮眼又舒適。頂部的作品分頁不能一直顯示，只有編輯的時候才顯示。",
+      "supersedes": "PT-20261203-001 的頂列正中小標籤（側邊欄入口整併與快捷鍵保留）",
+      "tasks": ["QC-197"],
+      "relatedTasks": [
+        "QC-191（頂列小標籤、快捷鍵）",
+        "QC-194（圖示列豎線不穿過頂列）",
+        "QC-196（「已儲存」只留狀態列）",
+        "QC-182（v2 動效清單）"
+      ],
+      "prototype": "https://claude.ai/artifact/XnSe6bR9XcUTX64m8cKkXd",
+      "source": "docs/design/prototype/qc197/stage-fan.html",
+      "screenshots": "docs/evidence/qc197/shots/、docs/evidence/qc197/compare/",
+      "videos": "docs/evidence/qc197/video/",
+      "notes": "docs/evidence/qc197/qc197.md",
+      "userSummary": "docs/evidence/qc197/qc197.md 最前面「給使用者：這次改了什麼、要取捨什麼」",
+      "scope": "只做 Mac 原型（互動 HTML），不改產品程式。扇形的形狀、材質、兩個變體、動效、命中範圍、避讓內容與碰撞、鍵盤與輔助功能、只在作品頁；作品分頁在非作品頁收成「已開 N 個作品」、回到作品頁的動效、⌘1–9；頂列最終版面。iPad 只寫說明。",
+      "decisions": [
+        "圓心在主欄左下角（主欄左緣 × 狀態列上緣），三個階段同一點；跟著主欄左緣走（側欄 209／圖示列 53／隱藏 0），右側面板不影響。",
+        "收合半徑 48：目前階段圖示＋一個字，外緣三段弧標出第幾個階段。",
+        "推薦 A 放射楔形：展開半徑 140，三個 30° 楔形順時針創作→適配→發布；收合時亮著的外緣小段以同一條路徑長成選中楔形（共享元素）。B 弧上膠囊（半徑 154）留作對照。",
+        "材質是新提案 token（--fan-glass、--fan-blur 18px、--fan-edge、--fan-rim、--fan-shadow、--fan-sel 等），由 v2 --ui-* 推出；需要「減少透明度」時的不透明退路。",
+        "動效：進 140ms／出 280ms；底盤 moderate 240 out 長出、base 180 in-out 縮回；三段文字 50／90／130ms 錯開 base 180 out；換階段楔形繞圓心轉；可中途反轉；減少動態效果只淡入淡出。",
+        "命中範圍只有扇形本身（clip-path circle／path），展開時命中半徑立即設成終點；按著滑鼠鍵時不展開。",
+        "避讓：正文底部留白 96 已足夠；.editor__doc 加 scroll-padding-bottom 72；適配窄版發布資料底部留白 ≥ 72；toast 在作品頁讓開扇形；選單畫在扇形上面；拖放時扇形淡到 35%。",
+        "鍵盤：radiogroup「工作階段」，聚焦即展開，方向鍵移焦點、Enter／Space 確認（手動確認，待確認 UI SDK 支援），Esc 收合；⌥⌘1–3 展開 900ms 當回饋；焦點環沿楔形。",
+        "作品分頁：非作品頁收成「已開 N 個作品 ⌄」（推薦，對比「完全不留」與「繼續最近一個」）；回到作品頁時分頁從按鈕位置展開；⌘1–9 在非作品頁照舊直接回到第 n 個作品。",
+        "頂列：拿掉 QC-191 的中線右界、小標籤命中區與「760 時 ＋ 收進選單」；作品頁只有分頁、⌄、＋；不放「已儲存」（QC-196）；圖示列時頂列橫跨全寬（QC-194）。",
+        "平台圖標（補充，使用者 2026-12-04「平台的真實圖標要善用」）：凡出現四個平台一律品牌色圖塊＋名字；字形取 Simple Icons 16.39.0（CC0 1.0，釘死），小紅書 xiaohongshu、公眾號 wechat、抖音 tiktok 字形加抖音青紅錯位；視頻號暫代（wechat 字形＋#FA9D3B），等使用者提供官方圖標。完成狀態是圖塊右下角的狀態點（綠勾全部已填／橙驚嘆號未填完）加文字；深色時黑色抖音圖塊加 1px 淺色細邊。QC-198 PlatformIcon 照此。"
+      ],
+      "adjustmentsFromBrief": [
+        "階段名稱沿用 App 現有文案「發布」（使用者寫「發佈」）。",
+        "方向鍵只移焦點、Enter／Space 才換階段（照派工「Enter、Space 確認」）；QC-191 是方向鍵直接換。",
+        "收合半徑取派工範圍上限 48，放得下圖示加一個字和三段外緣弧。"
+      ],
+      "libraryCheck": {
+        "commit": "02d0377",
+        "keywords": "radial、pie menu、fan、floating action、mode switch、hover reveal、glass、blur、segmented、tab bar、navigation、扇形、懸浮、悬浮、tab、分頁、側欄、返回",
+        "used": [
+          "patterns/motion-spatial-continuity.md",
+          "cases/kubai-999-025-hover-timing（concept）",
+          "cases/emil-dropdown-trigger-transform-origin（concept）",
+          "cases/kubai-999-027-refined-entrances（concept）",
+          "cases/kubai-999-010-liquid-glass（concept）",
+          "cases/kubai-999-026-overlay-collision-avoidance（concept）",
+          "cases/liquid-gooey-detached-control-motion（concept）",
+          "cases/app-shell-stable-sidebar-toggle（concept）"
+        ],
+        "notAdopted": [
+          "cases/kubai-999-021-ring-cards（展示用大動效）",
+          "cases/splash-icon-rail-hover（液滴裝飾）",
+          "cases/kubai-lumno-tab-switcher（對 3–9 個分頁太重）"
+        ],
+        "gap": "沒有放射／扇形選單的上線產品卡片；扇形依據是使用者手繪與 pie menu 一般知識。"
+      },
+      "verified": [
+        "headless Chromium 2x 截圖：1440／1024／760、側欄展開／圖示列／隱藏、淺色／深色、三階段、A／B、適配長內容、作品庫、碰撞示範",
+        "App 內建瀏覽器實際滑鼠：停留展開、點適配換階段、移開收合",
+        "腳本鍵盤：聚焦、方向鍵、Enter 換階段後焦點留在扇形、Esc、⌥⌘1–3",
+        "CDP screencast 實時錄影（一般、慢動作 ×4、減少動態效果）：中途打斷時從當下半徑反轉",
+        "目前 App 截圖：臨時 e2e spec、臨時 CREATORHUB_HOME、隱藏視窗、合成資料，spec 未提交",
+        "平台圖標淺色／深色、1440／760 的平台分頁、狀態列、發布檢查標題、預覽角標截圖檢查；狀態點 13／18 兩種尺寸可辨。"
+      ],
+      "notVerified": [
+        "真實 Electron 的 backdrop-filter 效能（lite 模式可能要關模糊）",
+        "macOS「減少透明度」的不透明退路",
+        "VoiceOver 朗讀",
+        "UI SDK SegmentedControl 是否支援 manual activation",
+        "中文輸入法候選窗與扇形",
+        "iPad 觸控（第二期）",
+        "視頻號官方圖標（目前暫代，等使用者提供）",
+        "平台圖標在真實 Retina 螢幕 13px 的清晰度（只看過 headless 2x）"
+      ]
     }
   ]
 }
