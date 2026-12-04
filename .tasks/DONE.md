@@ -1,3 +1,9 @@
+## QC-194: 側欄收成圖示列時，分隔豎線穿過頂列
+
+**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
+
+**Done:** 2026-12-04。只改 frame-v2.css、只在 rail 生效：把手在頂列高度內畫成頂列底色＋末 1px 頂列底線色，圖示列第一列補同一條底線，頂列從左到右連成一片；展開不變，懸停／拖曳／焦點改經 --v2-handle 變數（數值不變）。新 e2e rail-top-bar-v2.spec（capturePage 讀實際像素，淺深 × rail／展開 × 作品庫／作品頁，列 v2Only，反向檢查會失敗）。gate（開跑負載 14.71）：一般 232/0/11、動效 232/0/11、v1 169/0/10；首跑高負載三個無關逾時，重跑全綠。證據 docs/evidence/qc194/。NOT_VERIFIED：e2e 視窗無紅綠燈、過場中間格、打包版。
+
 ## QC-195: 作品卡草稿標記仍會遮住項目標籤
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend

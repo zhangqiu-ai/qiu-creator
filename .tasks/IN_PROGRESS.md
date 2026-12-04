@@ -1,5 +1,13 @@
 
 
+## QC-196: 「已儲存」頂列與狀態列重複
+
+**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
+
+使用者 2026-12-04：作品頁頂列右上角「✓ 已儲存」和底部狀態列「✓ 已儲存 15:27」重複。決定：拿掉頂列那個，只留狀態列（字數旁、帶時間、衝突時附「對照」）。取代 2026-12-02「v2 儲存狀態常駐顯示」中頂列的部分（見 docs/decisions.md）。接在 QC-194 之後。
+
+**Started:** 2026-12-04
+
 ## QC-198: 四平台用真實圖標標示
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
