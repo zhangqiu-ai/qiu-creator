@@ -60,7 +60,7 @@ export function GroupSuffix({ group }: { group: { name: string; episode: number 
     <span className="plabel__group" aria-hidden="true">
       <span className="plabel__sep">›</span>
       <span className="plabel__gname">{group.name}</span>
-      {group.episode !== null && <span className="num">#{group.episode}</span>}
+      {group.episode !== null && <span className="num plabel__ep">#{group.episode}</span>}
     </span>
   );
 }

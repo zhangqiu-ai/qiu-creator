@@ -7800,6 +7800,7 @@ mark.hit {
 /* The project label on a card or row (QC-069): colour, first name, +N. */
 .plabel {
   display: inline-flex;
+  overflow: hidden;
   flex: 0 1 auto;
   align-items: center;
   gap: 5px;
@@ -7812,6 +7813,9 @@ mark.hit {
   color: var(--qc-ink2);
   font-size: 11px;
   font-weight: 500;
+}
+.plabel > .icon {
+  flex: none;
 }
 .plabel__dot {
   width: 7px;
@@ -9360,4 +9364,19 @@ mark.hit {
 }
 .wcard__meta--rows .wcard__sub > .dr-chip {
   margin-left: auto;
+}
+
+/*
+ * The draft mark is shown whole (QC-195), beside a label that may shrink: a plain project label
+ * gives way down to its colour dot and an ellipsis, so the mark's words always fit. A label with
+ * 「› 系列 #集數」 keeps its 「›」 and the episode, so in a card too narrow to hold both it is the
+ * icon alone (its tooltip and accessible name have the words); it never presses on the label.
+ */
+@container (max-width: 184px) {
+  .wcard__meta--rows .wcard__sub:has(.plabel__group) .dr-chip__text {
+    display: none;
+  }
+  .wcard__meta--rows .wcard__sub:has(.plabel__group) > .dr-chip {
+    padding: 1px 5px;
+  }
 }
