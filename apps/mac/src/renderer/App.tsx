@@ -692,7 +692,6 @@ export function App() {
 
   // ---- v2 frame (QC-161 M2-3): top bar, sidebar, ⌘K and ⌘N ----
   const [tabsHost, setTabsHost] = useState<HTMLDivElement | null>(null);
-  const [stageHost, setStageHost] = useState<HTMLDivElement | null>(null);
   const [newOpen, setNewOpen] = useState(false);
   const createWork = (kind: WorkType) => {
     if (client === null) return;
@@ -963,10 +962,6 @@ export function App() {
       {client !== null && (
         <EditorTabs
           stripHost={v2 ? tabsHost : undefined}
-          stageHost={v2 ? stageHost : undefined}
-          onNewWork={() => {
-            setNewOpen(true);
-          }}
           model={tabs}
           handles={editorHandles}
           client={client}
@@ -1150,10 +1145,6 @@ export function App() {
                     />
                     {v2 ? (
                       <>
-                        {/* QC-191: the stage pill, fixed to the window's middle (the top bar moves
-                            while the sidebar folds). Here for Tab: after the window's buttons,
-                            the top row's next control. Its no-drag box is the top bar's. */}
-                        <div ref={setStageHost} className="v2-pill-host" />
                         {/* QC-180: the sidebar is one column from the window's top; the top
                             bar (tabs) and the page are the column beside it; the save state is
                             the status bar's alone (QC-196). */}

@@ -1,7 +1,7 @@
 import type { WorkType } from '@qiu-creator/contracts';
 import { Menu, MenuContent, MenuTrigger } from '@ui-sdk/react/menu';
 import { Resizable, ResizableHandle, ResizablePanel } from '@ui-sdk/react/resizable';
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon.js';
 import { t } from './i18n.js';
 import { NEW_TYPES, NewTypeItems, pickByNumber } from './LibraryPage.js';
@@ -136,15 +136,14 @@ export function TopBarV2({
     >
       {/* Under the traffic lights and WindowChrome's buttons, which stay where they were. */}
       <div className="v2-top__lead" />
-      {/* The tabs take what room there is; 「＋」 follows the last one. */}
+      {/* The tabs take what room there is; 「＋」 follows the last one. Off the work pages the
+          tabs fold into 「已開 N 個作品 ⌄」 and 「＋」 goes (QC-197). */}
       <div className="v2-top__tabs">
         <div className="v2-top__strip" ref={tabsHost} />
-        <div className="v2-top__new">{newWork}</div>
+        <div className="v2-top__new" inert={!editor}>
+          {newWork}
+        </div>
       </div>
-
-      {/* QC-191: where the stage pill floats (fixed, App.tsx) this bar does not drag. The pill
-          comes before this bar in the page, so its own no-drag would lose (a later box wins). */}
-      <div className="v2-top__pill-hit" aria-hidden="true" />
     </header>
   );
 }
@@ -329,9 +328,6 @@ export function FrameV2({
       className="v2-frame"
       data-dragging={dragging ? '' : undefined}
       data-rail={state.rail ? '' : undefined}
-      // QC-191: where the top bar starts (sidebar and its 1 px handle), so the tabs can end
-      // left of the stage pill at the window's middle.
-      style={{ '--v2-side': `${String(px + 1)}px` } as CSSProperties}
     >
       <Resizable
         className="v2-frame__group"
