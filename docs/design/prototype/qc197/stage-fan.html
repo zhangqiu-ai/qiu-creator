@@ -31,6 +31,8 @@
         --ok: #1a6e4f;
         --warn: #85580f;
         --bad: #b42323;
+        --ok-dot: #1f8a5f;
+        --warn-dot: #d38a12;
         /* proposed: the fan's glass (QC-197) */
         --fan-glass: rgb(255 255 255 / 0.62);
         --fan-glass-rest: rgb(255 255 255 / 0.5);
@@ -77,6 +79,8 @@
           --ok: #64c89b;
           --warn: #e5b66d;
           --bad: #f08a88;
+          --ok-dot: #3fae7c;
+          --warn-dot: #e0a03a;
           --fan-glass: rgb(40 40 46 / 0.6);
           --fan-glass-rest: rgb(40 40 46 / 0.5);
           --fan-blur: blur(18px) saturate(160%);
@@ -111,6 +115,8 @@
         --ok: #64c89b;
         --warn: #e5b66d;
         --bad: #f08a88;
+        --ok-dot: #3fae7c;
+        --warn-dot: #e0a03a;
         --fan-glass: rgb(40 40 46 / 0.6);
         --fan-glass-rest: rgb(40 40 46 / 0.5);
         --fan-blur: blur(18px) saturate(160%);
@@ -647,20 +653,113 @@
         height: 40px;
         display: flex;
         align-items: center;
-        gap: 18px;
+        gap: 6px;
         padding: 0 16px;
         border-bottom: 1px solid var(--ui-border-subtle);
         white-space: nowrap;
         font-size: 12.5px;
-        color: var(--warn);
         overflow: hidden;
+        --ring: var(--ui-bg-surface);
       }
-      .platbar .p0 {
-        color: var(--ok);
-        border: 1px solid var(--ui-border-subtle);
+      .ptab {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        height: 28px;
+        padding: 0 10px 0 7px;
         border-radius: 8px;
-        padding: 3px 10px;
+        border: 1px solid transparent;
+        color: var(--ui-text-secondary);
+      }
+      .ptab b {
         font-weight: 600;
+        color: var(--ui-text-primary);
+      }
+      .ptab.on {
+        border-color: var(--ui-border-subtle);
+        background: var(--ui-bg-surface);
+        box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+      }
+      .ptab .st {
+        font-size: 12px;
+      }
+      .st.ok {
+        color: var(--ok);
+      }
+      .st.warn {
+        color: var(--warn);
+      }
+      /* platform mark: brand tile + glyph (Simple Icons, CC0), status dot on its corner */
+      .picon {
+        --s: 16px;
+        position: relative;
+        display: inline-flex;
+        flex: none;
+        width: var(--s);
+        height: var(--s);
+        border-radius: calc(var(--s) * 0.27);
+        background: var(--c);
+        color: #fff;
+        align-items: center;
+        justify-content: center;
+        font-size: calc(var(--s) * 0.56);
+        font-weight: 700;
+        line-height: 1;
+        vertical-align: -0.2em;
+      }
+      .picon > svg {
+        width: 70%;
+        height: 70%;
+        fill: currentColor;
+        overflow: visible;
+      }
+      /* the 小紅書 mark is a wordmark: give it the tile's full width */
+      .picon.xhs > svg {
+        width: 90%;
+        height: 90%;
+      }
+      .picon.dy > svg .c {
+        fill: #25f4ee;
+      }
+      .picon.dy > svg .m {
+        fill: #fe2c55;
+      }
+      /* the black 抖音 tile gets a hairline on dark grounds */
+      :root[data-theme='dark'] .picon.dy {
+        box-shadow: 0 0 0 1px rgb(255 255 255 / 0.22);
+      }
+      .picon .dot {
+        --d: clamp(8px, calc(var(--s) * 0.56), 10px);
+        position: absolute;
+        right: calc(var(--d) * -0.35);
+        bottom: calc(var(--d) * -0.35);
+        width: var(--d);
+        height: var(--d);
+        border-radius: 50%;
+        box-shadow: 0 0 0 1.5px var(--ring, var(--ui-bg-surface));
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .picon .dot svg {
+        width: 70%;
+        height: 70%;
+        fill: none;
+        stroke: #fff;
+        stroke-width: 3;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .dot.ok {
+        background: var(--ok-dot);
+      }
+      .dot.warn {
+        background: var(--warn-dot);
+      }
+      .plab {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
       }
       .work {
         position: absolute;
@@ -912,8 +1011,12 @@
         font-size: 11px;
         border: 1px solid var(--ui-border-subtle);
         border-radius: 6px;
-        padding: 1px 6px;
-        color: var(--ui-text-muted);
+        padding: 2px 7px;
+        color: var(--ui-text-secondary);
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        background: var(--ui-bg-surface);
       }
       .phone {
         width: 250px;
@@ -1609,6 +1712,49 @@
         const svg = (k, sz = 16) =>
           `<svg class="i" viewBox="0 0 24 24" style="width:${sz}px;height:${sz}px" aria-hidden="true">${ICONS[k]}</svg>`;
 
+        // The four platforms. Glyphs: Simple Icons 16.39.0 (CC0 1.0), pinned; see docs/evidence/qc197/qc197.md.
+        // 抖音 reuses the TikTok glyph in Douyin colours; 視頻號 is a stand-in (WeChat glyph) until the user supplies the official mark.
+        const SI = {
+          xhs: 'M22.405 9.879c.002.016.01.02.07.019h.725a.797.797 0 0 0 .78-.972.794.794 0 0 0-.884-.618.795.795 0 0 0-.692.794c0 .101-.002.666.001.777zm-11.509 4.808c-.203.001-1.353.004-1.685.003a2.528 2.528 0 0 1-.766-.126.025.025 0 0 0-.03.014L7.7 16.127a.025.025 0 0 0 .01.032c.111.06.336.124.495.124.66.01 1.32.002 1.981 0 .01 0 .02-.006.023-.015l.712-1.545a.025.025 0 0 0-.024-.036zM.477 9.91c-.071 0-.076.002-.076.01a.834.834 0 0 0-.01.08c-.027.397-.038.495-.234 3.06-.012.24-.034.389-.135.607-.026.057-.033.042.003.112.046.092.681 1.523.787 1.74.008.015.011.02.017.02.008 0 .033-.026.047-.044.147-.187.268-.391.371-.606.306-.635.44-1.325.486-1.706.014-.11.021-.22.03-.33l.204-2.616.022-.293c.003-.029 0-.033-.03-.034zm7.203 3.757a1.427 1.427 0 0 1-.135-.607c-.004-.084-.031-.39-.235-3.06a.443.443 0 0 0-.01-.082c-.004-.011-.052-.008-.076-.008h-1.48c-.03.001-.034.005-.03.034l.021.293c.076.982.153 1.964.233 2.946.05.4.186 1.085.487 1.706.103.215.223.419.37.606.015.018.037.051.048.049.02-.003.742-1.642.804-1.765.036-.07.03-.055.003-.112zm3.861-.913h-.872a.126.126 0 0 1-.116-.178l1.178-2.625a.025.025 0 0 0-.023-.035l-1.318-.003a.148.148 0 0 1-.135-.21l.876-1.954a.025.025 0 0 0-.023-.035h-1.56c-.01 0-.02.006-.024.015l-.926 2.068c-.085.169-.314.634-.399.938a.534.534 0 0 0-.02.191.46.46 0 0 0 .23.378.981.981 0 0 0 .46.119h.59c.041 0-.688 1.482-.834 1.972a.53.53 0 0 0-.023.172.465.465 0 0 0 .23.398c.15.092.342.12.475.12l1.66-.001c.01 0 .02-.006.023-.015l.575-1.28a.025.025 0 0 0-.024-.035zm-6.93-4.937H3.1a.032.032 0 0 0-.034.033c0 1.048-.01 2.795-.01 6.829 0 .288-.269.262-.28.262h-.74c-.04.001-.044.004-.04.047.001.037.465 1.064.555 1.263.01.02.03.033.051.033.157.003.767.009.938-.014.153-.02.3-.06.438-.132.3-.156.49-.419.595-.765.052-.172.075-.353.075-.533.002-2.33 0-4.66-.007-6.991a.032.032 0 0 0-.032-.032zm11.784 6.896c0-.014-.01-.021-.024-.022h-1.465c-.048-.001-.049-.002-.05-.049v-4.66c0-.072-.005-.07.07-.07h.863c.08 0 .075.004.075-.074V8.393c0-.082.006-.076-.08-.076h-3.5c-.064 0-.075-.006-.075.073v1.445c0 .083-.006.077.08.077h.854c.075 0 .07-.004.07.07v4.624c0 .095.008.084-.085.084-.37 0-1.11-.002-1.304 0-.048.001-.06.03-.06.03l-.697 1.519s-.014.025-.008.036c.006.01.013.008.058.008 1.748.003 3.495.002 5.243.002.03-.001.034-.006.035-.033v-1.539zm4.177-3.43c0 .013-.007.023-.02.024-.346.006-.692.004-1.037.004-.014-.002-.022-.01-.022-.024-.005-.434-.007-.869-.01-1.303 0-.072-.006-.071.07-.07l.733-.003c.041 0 .081.002.12.015.093.025.16.107.165.204.006.431.002 1.153.001 1.153zm2.67.244a1.953 1.953 0 0 0-.883-.222h-.18c-.04-.001-.04-.003-.042-.04V10.21c0-.132-.007-.263-.025-.394a1.823 1.823 0 0 0-.153-.53 1.533 1.533 0 0 0-.677-.71 2.167 2.167 0 0 0-1-.258c-.153-.003-.567 0-.72 0-.07 0-.068.004-.068-.065V7.76c0-.031-.01-.041-.046-.039H17.93s-.016 0-.023.007c-.006.006-.008.012-.008.023v.546c-.008.036-.057.015-.082.022h-.95c-.022.002-.028.008-.03.032v1.481c0 .09-.004.082.082.082h.913c.082 0 .072.128.072.128V11.19s.003.117-.06.117h-1.482c-.068 0-.06.082-.06.082v1.445s-.01.068.064.068h1.457c.082 0 .076-.006.076.079v3.225c0 .088-.007.081.082.081h1.43c.09 0 .082.007.082-.08v-3.27c0-.029.006-.035.033-.035l2.323-.003c.098 0 .191.02.28.061a.46.46 0 0 1 .274.407c.008.395.003.79.003 1.185 0 .259-.107.367-.33.367h-1.218c-.023.002-.029.008-.028.033.184.437.374.871.57 1.303a.045.045 0 0 0 .04.026c.17.005.34.002.51.003.15-.002.517.004.666-.01a2.03 2.03 0 0 0 .408-.075c.59-.18.975-.698.976-1.313v-1.981c0-.128-.01-.254-.034-.38 0 .078-.029-.641-.724-.998z',
+          wx: 'M8.691 2.188C3.891 2.188 0 5.476 0 9.53c0 2.212 1.17 4.203 3.002 5.55a.59.59 0 0 1 .213.665l-.39 1.48c-.019.07-.048.141-.048.213 0 .163.13.295.29.295a.326.326 0 0 0 .167-.054l1.903-1.114a.864.864 0 0 1 .717-.098 10.16 10.16 0 0 0 2.837.403c.276 0 .543-.027.811-.05-.857-2.578.157-4.972 1.932-6.446 1.703-1.415 3.882-1.98 5.853-1.838-.576-3.583-4.196-6.348-8.596-6.348zM5.785 5.991c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178A1.17 1.17 0 0 1 4.623 7.17c0-.651.52-1.18 1.162-1.18zm5.813 0c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178 1.17 1.17 0 0 1-1.162-1.178c0-.651.52-1.18 1.162-1.18zm5.34 2.867c-1.797-.052-3.746.512-5.28 1.786-1.72 1.428-2.687 3.72-1.78 6.22.942 2.453 3.666 4.229 6.884 4.229.826 0 1.622-.12 2.361-.336a.722.722 0 0 1 .598.082l1.584.926a.272.272 0 0 0 .14.047c.134 0 .24-.111.24-.247 0-.06-.023-.12-.038-.177l-.327-1.233a.582.582 0 0 1-.023-.156.49.49 0 0 1 .201-.398C23.024 18.48 24 16.82 24 14.98c0-3.21-2.931-5.837-6.656-6.088V8.89c-.135-.01-.27-.027-.407-.03zm-2.53 3.274c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983.976.976 0 0 1-.969-.983c0-.542.434-.982.97-.982zm4.844 0c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983.976.976 0 0 1-.969-.983c0-.542.434-.982.969-.982z',
+          tt: 'M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z',
+        };
+        const siSvg = (inner) => `<svg viewBox="0 0 24 24">${inner}</svg>`;
+        const PLATS = [
+          { k: 'xhs', name: '小紅書', c: '#FF2442', glyph: siSvg(`<path d="${SI.xhs}"/>`) },
+          { k: 'wx', name: '公眾號', c: '#07C160', glyph: siSvg(`<path d="${SI.wx}"/>`) },
+          {
+            k: 'dy',
+            name: '抖音',
+            c: '#000000',
+            glyph: siSvg(
+              `<path class="c" transform="translate(-.9 -.9)" d="${SI.tt}"/><path class="m" transform="translate(.9 .9)" d="${SI.tt}"/><path d="${SI.tt}"/>`,
+            ),
+          },
+          {
+            k: 'sph',
+            name: '視頻號',
+            c: '#FA9D3B',
+            stand: true,
+            glyph: siSvg(`<path d="${SI.wx}"/>`),
+          },
+        ];
+        const DOT = {
+          ok: '<svg viewBox="0 0 8 8"><path d="M1.6 4.2 3.3 5.8 6.4 2.3"/></svg>',
+          warn: '<svg viewBox="0 0 8 8"><path d="M4 1.6v2.6M4 6.3v.1"/></svg>',
+        };
+        const picon = (k, size = 16, st = '') => {
+          const p = PLATS.find((x) => x.k === k);
+          return `<span class="picon ${p.k}" style="--s:${size}px;--c:${p.c}" aria-hidden="true"${p.stand ? ' data-stand-in="待使用者提供官方圖標"' : ''}>${p.glyph}${st ? `<span class="dot ${st}">${DOT[st]}</span>` : ''}</span>`;
+        };
+        const plab = (k, size = 14) =>
+          `<span class="plab">${picon(k, size)}${PLATS.find((x) => x.k === k).name}</span>`;
+        const PSTATE = [
+          ['xhs', 'ok', '全部已填'],
+          ['wx', 'warn', '3/4 已填'],
+          ['dy', 'warn', '3/4 已填'],
+          ['sph', 'warn', '3/4 已填'],
+        ];
         const STAGES = [
           { name: '創作', ch: '創', icon: 'create' },
           { name: '適配', ch: '適', icon: 'adapt' },
@@ -1803,7 +1949,10 @@
           const platbar =
             st === 0
               ? ''
-              : `<div class="platbar" style="top:46px;width:${g.areaW}px"><span class="p0">✓ 小红书 全部已填</span><span>ⓘ 公众号 3/4 已填</span><span>ⓘ 抖音 3/4 已填</span><span>ⓘ 视频号 3/4 已填</span></div>`;
+              : `<div class="platbar" role="tablist" aria-label="平台" style="top:46px;width:${g.areaW}px">${PSTATE.map(
+                  ([k, st, t], i) =>
+                    `<span class="ptab ${i === 0 ? 'on' : ''}" role="tab" aria-selected="${i === 0}">${picon(k, 18, st)}<b>${PLATS.find((x) => x.k === k).name}</b><span class="st ${st}">${t}</span></span>`,
+                ).join('')}</div>`;
           const workW = st === 0 ? g.mainW : g.areaW;
           const workH = g.H - 44 - top - 28;
           let inner = '';
@@ -1828,9 +1977,9 @@
                 </div></div>`;
           } else {
             inner = `<div class="pub ${g.areaW < 860 ? 'narrow' : ''}">
-                <div class="pvs"><div class="mode"><span>刷到時</span><span>正文</span></div><span class="zoom">－ 適應高度 67% ＋</span><span class="badge">模擬</span>
+                <div class="pvs"><div class="mode"><span>刷到時</span><span>正文</span></div><span class="zoom">－ 適應高度 67% ＋</span><span class="badge">${plab('xhs', 12)} · 模擬</span>
                   <div class="phone"><i></i><i></i><i></i><i></i></div></div>
-                <div class="check"><h4>發布檢查 <span style="float:right;font-weight:400;font-size:12px;color:var(--ui-text-muted)">小紅書</span></h4>
+                <div class="check"><h4>發布檢查 <span style="float:right;font-weight:400;font-size:12px;color:var(--ui-text-secondary)">${plab('xhs', 14)}</span></h4>
                   <div class="row"><span class="w">ⓘ</span><b>標題</b><span class="w">超出建議 3 字（建議，不阻擋）</span></div>
                   <div class="row"><span class="g">✓</span><b>封面</b><span>已填寫</span></div>
                   <div class="row"><span class="g">✓</span><b>標籤</b><span>2 個</span></div>
@@ -1839,8 +1988,8 @@
           }
           const status = [
             `<span class="l"><span>1,284 字</span><span class="ok">✓ 已儲存 14:02</span></span><span class="r"><span>視覺</span><span>源碼</span><span>⤢</span></span>`,
-            `<span class="l"><span>● 小紅書 已填</span><span>·</span><span>公眾號 3/4 · 抖音 3/4 · 視頻號 3/4</span></span><span class="r"><span>版本 3</span><span class="ok">✓ 已儲存 14:02</span></span>`,
-            `<span class="l"><span>ⓘ 小紅書：1 項建議 · 0 項阻塞</span></span><span class="r"><span>模擬預覽，實際以平台為準。</span></span>`,
+            `<span class="l">${PSTATE.map(([k, st, t]) => `<span class="plab">${picon(k, 13, st)}${PLATS.find((x) => x.k === k).name} <span class="st ${st}">${st === 'ok' ? '已填' : t.replace(' 已填', '')}</span></span>`).join('<span>·</span>')}</span><span class="r"><span>版本 3</span><span class="ok">✓ 已儲存 14:02</span></span>`,
+            `<span class="l"><span class="plab">${picon('xhs', 13, 'warn')}小紅書：1 項建議 · 0 項阻塞</span></span><span class="r"><span>模擬預覽，實際以平台為準。</span></span>`,
           ][st];
           const panel = g.panelOn
             ? `<aside class="insp ${g.drawer ? 'drawer' : ''}" style="width:${g.panelW}px;top:${g.drawer ? top : 46}px;${g.drawer ? 'bottom:28px' : ''}">
