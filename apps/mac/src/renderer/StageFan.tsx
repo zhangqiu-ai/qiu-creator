@@ -72,6 +72,26 @@ const LABEL_AT = WORK_MODES.map((_, i) => {
 
 const PULSE = 'qc-stage-pulse';
 
+/** A wheel line in pixels (Chromium's), for wheels that count lines. */
+const LINE_PX = 40;
+
+const scrolls = (el: Element): boolean => {
+  const s = getComputedStyle(el);
+  const y = /(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight;
+  const x = /(auto|scroll)/.test(s.overflowX) && el.scrollWidth > el.clientWidth;
+  return x || y;
+};
+
+/** The nearest scroller under a point, looking through the fan. */
+function scrollerUnder(fan: Element, x: number, y: number): HTMLElement | null {
+  const under = document.elementsFromPoint(x, y).find((el) => !fan.contains(el));
+  for (let el = under ?? null; el !== null; el = el.parentElement) {
+    if (el instanceof HTMLElement && scrolls(el)) return el;
+    if (el.classList.contains('tab-pane')) break;
+  }
+  return null;
+}
+
 /** A dialog, menu, popover or the selection bar is open (frame-v2.css reads the same). */
 const layerOpen = (): boolean =>
   document.querySelector(
@@ -142,6 +162,28 @@ export function StageFan({ workId, away }: { workId: string; away: boolean }) {
       setOpen(false);
       setRing(null);
     }
+  }, [away]);
+
+  // The fan is not inside the text's scroller, so a wheel over it would scroll nothing: it goes
+  // to the scroller under that point. Passive, so momentum and trackpad scrolling stay smooth.
+  useEffect(() => {
+    const el = root.current;
+    if (away || el === null) return;
+    const onWheel = (e: WheelEvent) => {
+      const target = scrollerUnder(el, e.clientX, e.clientY);
+      if (target === null) return;
+      const unit =
+        e.deltaMode === WheelEvent.DOM_DELTA_LINE
+          ? LINE_PX
+          : e.deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? target.clientHeight
+            : 1;
+      target.scrollBy({ left: e.deltaX * unit, top: e.deltaY * unit, behavior: 'instant' });
+    };
+    el.addEventListener('wheel', onWheel, { passive: true });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+    };
   }, [away]);
 
   // Toasts keep clear of the fan at rest (qc197.md §4): its right edge, for .toast-stack.

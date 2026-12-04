@@ -137,7 +137,7 @@ test('QC-197 shots', async ({ desktop }) => {
   await showStage(page, 'adapt');
   await away(page);
   await page.evaluate(
-    `{ const p = document.querySelector('.tab-pane:not([hidden]) > .v2-stage > .panel'); p.scrollTop = p.scrollHeight; }`,
+    `{ const p = document.querySelector('.tab-pane:not([hidden]) > .v2-stage > .panel .pd'); p.scrollTop = p.scrollHeight; }`,
   );
   await shot(page, '07b-760-適配-發布資料-捲到底');
   await showStage(page, 'create');

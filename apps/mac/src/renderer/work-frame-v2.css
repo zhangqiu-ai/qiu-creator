@@ -110,7 +110,12 @@
   border-left: 0;
 }
 /* QC-197: 發布資料 is the main column here, so its end scrolls clear of the stage fan. */
-:root[data-shell='v2'] .tabs-area[data-narrow] > .tab-pane[data-mode='adapt'] > .v2-stage > .panel {
+:root[data-shell='v2']
+  .tabs-area[data-narrow]
+  > .tab-pane[data-mode='adapt']
+  > .v2-stage
+  > .panel
+  .pd {
   padding-bottom: 88px;
   scroll-padding-bottom: 72px;
 }

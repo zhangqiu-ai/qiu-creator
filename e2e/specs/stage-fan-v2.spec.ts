@@ -498,7 +498,7 @@ test('v2 階段扇形：主欄左下角、只有扇形接收滑鼠、懸停／�
     await expect(page.locator('.tabs-area')).toHaveAttribute('data-narrow', '');
     await waitForRest(page);
     const m = await page.evaluate<{ pad: number; last: number; fanTop: number }>(`(() => {
-      const p = document.querySelector('.tab-pane:not([hidden]) > .v2-stage > .panel');
+      const p = document.querySelector('.tab-pane:not([hidden]) > .v2-stage > .panel .pd');
       p.scrollTop = p.scrollHeight;
       const kids = [...p.children].filter((c) => c.getClientRects().length > 0);
       const f = document.querySelector('.v2-fan:not([data-away])').getBoundingClientRect();
@@ -514,6 +514,118 @@ test('v2 階段扇形：主欄左下角、只有扇形接收滑鼠、懸停／�
     await expect(pane(page)).toHaveAttribute('data-mode', 'create');
     await page.setViewportSize({ width: 1440, height: 900 });
     await waitForRest(page);
+  });
+
+  await test.step('滾輪：滑鼠在扇形上（收合 48 內、展開 140 內）照樣捲動底下的正文', async () => {
+    const DOC = '.tab-pane:not([hidden]) > main .editor__doc';
+    const PANEL = '.tab-pane:not([hidden]) > .v2-stage > .panel .pd';
+    const top = async (sel: string): Promise<number> =>
+      Math.round(await page.evaluate<number>(`document.querySelector('${sel}').scrollTop`));
+    const reset = (sel: string): Promise<unknown> =>
+      page.evaluate(`document.querySelector('${sel}').scrollTop = 0`);
+    // At rest: moving the pointer there would open the fan, so the wheel is sent to what is
+    // under that point (the fan, checked first), as the pointer's wheel would be.
+    const atRest = async (sel: string, where: string): Promise<void> => {
+      await page.mouse.move(900, 300);
+      await expect(fan).not.toHaveAttribute('data-open', '');
+      await waitForRest(page);
+      await reset(sel);
+      const { fan: o } = await corner(page);
+      const x = o.x + 20;
+      const y = o.y - 20;
+      expect(await fanAt(page, x, y), where).toBe(true);
+      await page.evaluate(`document.elementFromPoint(${String(x)}, ${String(y)}).dispatchEvent(
+        new WheelEvent('wheel', { deltaY: 200, clientX: ${String(x)}, clientY: ${String(y)}, bubbles: true }))`);
+      await expect.poll(() => top(sel), where).toBe(200);
+      await expect(fan).not.toHaveAttribute('data-open', '');
+    };
+    // Open: the pointer's own wheel, 113 px from the centre (outside 48, inside 140). The text
+    // moves by the event's own pixel delta (what the event says; Chromium's synthetic wheel
+    // reports another number than the 300 asked for), all of it and once.
+    const whenOpen = async (sel: string, where: string): Promise<void> => {
+      await reset(sel);
+      const { fan: o } = await corner(page);
+      await page.mouse.move(o.x + 20, o.y - 20);
+      await expect(fan).toHaveAttribute('data-open', '');
+      await page.mouse.move(o.x + 80, o.y - 80);
+      expect(await fanAt(page, o.x + 80, o.y - 80), where).toBe(true);
+      await page.evaluate(`window.qcWheel = 0; if (!window.qcWheelOn) {
+        window.qcWheelOn = true;
+        document.addEventListener('wheel', (e) => {
+          if (e.deltaMode === 0) window.qcWheel += e.deltaY;
+        }, { capture: true, passive: true });
+      }`);
+      await page.mouse.wheel(0, 300);
+      await expect.poll(() => page.evaluate<number>('window.qcWheel'), where).toBeGreaterThan(0);
+      const delta = Math.round(await page.evaluate<number>('window.qcWheel'));
+      await expect.poll(() => top(sel), where).toBe(delta);
+      await page.mouse.move(900, 300);
+      await expect(fan).not.toHaveAttribute('data-open', '');
+    };
+    await atRest(DOC, '創作 收合');
+    await whenOpen(DOC, '創作 展開');
+    await showStage(page, 'adapt');
+    await atRest(DOC, '適配左欄 收合');
+    await whenOpen(DOC, '適配左欄 展開');
+    // Short enough that 發布資料 scrolls.
+    await page.setViewportSize({ width: 760, height: 700 });
+    await expect(page.locator('.tabs-area')).toHaveAttribute('data-narrow', '');
+    expect(
+      await page.evaluate<number>(
+        `(() => { const p = document.querySelector('${PANEL}'); return p.scrollHeight - p.clientHeight; })()`,
+      ),
+    ).toBeGreaterThan(200);
+    await atRest(PANEL, '適配窄版 發布資料 收合');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await showStage(page, 'create');
+    await page.mouse.move(900, 300);
+  });
+
+  await test.step('適配左欄：任何一行的字都不碰收合的扇形（1440、1100：左欄還在的最窄，從頭捲到尾）', async () => {
+    await showStage(page, 'adapt');
+    for (const width of [1440, 1100]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.mouse.move(width - 100, 300);
+      await expect(page.locator('.tabs-area')).not.toHaveAttribute('data-narrow', '');
+      await expect(fan).not.toHaveAttribute('data-open', '');
+      await waitForRest(page);
+      const m = await page.evaluate<{
+        hits: string[];
+        lines: number;
+        minLeft: number;
+        fanRight: number;
+      }>(`(() => {
+        const doc = document.querySelector('.tab-pane:not([hidden]) > main .editor__doc');
+        const content = doc.querySelector('.qc-md-editor__content');
+        const f = document.querySelector('.v2-fan:not([data-away])').getBoundingClientRect();
+        const box = { left: f.left, right: f.left + ${String(48)}, top: f.bottom - ${String(48)}, bottom: f.bottom };
+        const hits = []; let lines = 0; let minLeft = Infinity;
+        for (let at = 0; at <= doc.scrollHeight; at += 40) {
+          doc.scrollTop = at;
+          const walk = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+          for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+            if (n.textContent.trim() === '') continue;
+            const range = document.createRange();
+            range.selectNodeContents(n);
+            for (const r of range.getClientRects()) {
+              lines += 1;
+              minLeft = Math.min(minLeft, r.left);
+              if (r.right > box.left && r.left < box.right && r.bottom > box.top && r.top < box.bottom)
+                hits.push(at + ': ' + n.textContent.slice(0, 12));
+            }
+          }
+        }
+        doc.scrollTop = 0;
+        return { hits, lines, minLeft, fanRight: box.right };
+      })()`);
+      const where = `${String(width)}: ${JSON.stringify({ ...m, hits: m.hits.slice(0, 5) })}`;
+      expect(m.lines, where).toBeGreaterThan(40);
+      expect(m.hits, where).toEqual([]);
+      expect(m.minLeft, where).toBeGreaterThanOrEqual(m.fanRight + 8 - 0.5);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await showStage(page, 'create');
+    await page.mouse.move(900, 300);
   });
 
   await test.step('頂列：分頁一路排到右邊，「＋」永遠在列上（760 也是），拖曳區照常', async () => {
