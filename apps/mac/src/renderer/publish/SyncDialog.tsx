@@ -461,13 +461,14 @@ export function SyncDialog({
             </p>
             <ul className="sync__list">
               {conflicts.map((c) => {
-                const target = fieldName(c.field, c.platform);
+                const field = fieldName(c.field, c.platform);
+                const target = `${platformName(c.platform)} · ${field}`;
                 const mark = c.mark === 'user' || c.mark === 'agent' ? markName(c.mark) : null;
                 return (
                   <li key={id(c)} className="sync__item">
                     <div className="sync__head">
                       <b>
-                        <PlatformName platform={c.platform} /> · {target}
+                        <PlatformName platform={c.platform} /> · {field}
                       </b>
                       {mark !== null && (
                         <span className="sync__mark">
