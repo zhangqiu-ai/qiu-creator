@@ -133,6 +133,9 @@ for (const v of VARIANTS) {
     await test.step('適配的狀態列：現在的平台與其他三個都帶圖標，加起來四個各一', async () => {
       const bar = pane(page).getByRole('contentinfo', { name: '狀態列' });
       expect((await drawn(bar)).sort()).toEqual([...IDS].sort());
+      // QC-196: the save state is on the bar's right, beside the platforms on its left.
+      await expect(bar.locator('.v2-status__right')).toContainText('已儲存');
+      await expect(bar.locator('.v2-status__left [data-platform-icon]')).toHaveCount(4);
       await shot(page, `${v.name}-3-adapt-status`);
     });
 
@@ -159,6 +162,7 @@ for (const v of VARIANTS) {
       );
       const bar = pane(page).getByRole('contentinfo', { name: '狀態列' });
       await expect(icons(bar)).toHaveAttribute('data-platform-icon', 'wechat_mp');
+      await expect(bar.locator('.v2-status__right')).toContainText('已儲存');
       await openPlatformScreen(page, /公眾號/, '刷到時');
       // The corner mark is on the phone screens (刷到時, 正文) and has no name beside it, so the icon is an image named for the platform.
       const badge = pane(page).locator('.pv-stage__sim [data-platform-icon]');
