@@ -1,5 +1,13 @@
 
 
+## QC-197: 階段切換改成正文左下角半透明扇形；分頁只在編輯時顯示
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend, prototype
+
+使用者 2026-12-04：QC-191 把「創作／適配／發布」放在頂列正中「真不是很合適，會影響很多東西」。改為放在正文區左下角，半透明扇形，滑鼠移上去以動效展開、移開收起；要優雅、讓人眼前一亮，UI／UX 都要做到極致。同時：頂列的作品分頁不要一直顯示，只有在編輯作品時才顯示。新互動，先出原型由使用者核准再實作。
+
+**Started:** 2026-12-04。原型 PT-20261204-001 使用者核准變體 A（docs/evidence/qc197/qc197.md、docs/design/prototype/qc197/stage-fan.html）。接在 QC-196 之後。
+
 ## QC-159: e2e 自動版面檢查（多寬度）
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3, test
