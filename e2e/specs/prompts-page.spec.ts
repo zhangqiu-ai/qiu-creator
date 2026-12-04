@@ -1,4 +1,5 @@
 import { mkdirSync } from 'node:fs';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
@@ -196,6 +197,93 @@ test('內建唯讀可複製、自訂指令的建立與儲存、搜尋高亮、�
     // It left the list: no notice (QC-115).
     await expect(page.locator('[data-toast]').filter({ hasText: '已刪除' })).toHaveCount(0);
   });
+});
+
+type Handler = (req: IncomingMessage, res: ServerResponse) => void;
+
+/**
+ * Hold the service's answer to the first GET /api/v1/ai/prompts after a PUT …/order (the
+ * page's reload once a new order is saved) until released. Held in the test server, not the
+ * app, so the reload always lands after the next step has started.
+ */
+function holdReloadAfterReorder(server: Server) {
+  const handlers = server.listeners('request') as Handler[];
+  const held: [IncomingMessage, ServerResponse][] = [];
+  const pass = (req: IncomingMessage, res: ServerResponse) => {
+    for (const h of handlers) h.call(server, req, res);
+  };
+  let ordered = false;
+  server.removeAllListeners('request');
+  server.on('request', (req: IncomingMessage, res: ServerResponse) => {
+    if (req.method === 'PUT' && req.url === '/api/v1/ai/prompts/order') ordered = true;
+    else if (
+      ordered &&
+      held.length === 0 &&
+      req.method === 'GET' &&
+      req.url === '/api/v1/ai/prompts'
+    ) {
+      held.push([req, res]);
+      return;
+    }
+    pass(req, res);
+  });
+  return {
+    held: () => held.length,
+    release: () => {
+      server.removeAllListeners('request');
+      for (const h of handlers) server.on('request', h);
+      for (const [req, res] of held.splice(0)) pass(req, res);
+    },
+  };
+}
+
+/*
+ * QC-199: ⌥↑ saves the order, reloads the list, then gives the row its focus back. Someone who
+ * has moved on to the search box meanwhile keeps the focus there: what they type is not eaten by
+ * the row (it was, and the search stayed on its hits — the gate's flake on the test above).
+ */
+test('⌥↑ 之後馬上搜尋：清單重新載入時焦點留在搜尋框（QC-199）', async ({ desktop }) => {
+  const { page, backend } = desktop;
+  const c = backend.client;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await c.ai.prompts.create({ name: '週報', content: '用輕鬆的口吻把這週的事寫成週報。' });
+  await c.ai.prompts.create({ name: '小紅書口吻', content: '把 {選取} 改寫成小紅書口吻。' });
+  await page.reload();
+  await openPrompts(page);
+  const box = list(page).getByRole('searchbox', { name: '搜尋指令' });
+  const rows = list(page).locator('[data-prompt-row]');
+  const hold = holdReloadAfterReorder(backend.app.server);
+  try {
+    await list(page)
+      .getByRole('button', { name: /^小紅書口吻/ })
+      .click();
+    await page.keyboard.press('Alt+ArrowUp');
+    // The order is saved and the page asks for the list again: that answer is held.
+    await expect.poll(() => hold.held()).toBe(1);
+    expect((await c.ai.prompts.list()).items.filter((p) => !p.builtin).map((p) => p.name)).toEqual([
+      '小紅書口吻',
+      '週報',
+    ]);
+    // Both match: the moved row is there to take the focus back, and the order shows when the
+    // reload lands (the page does not reorder before it).
+    await box.fill('口吻');
+    await expect(list(page).getByRole('button', { name: /潤色/ })).toHaveCount(0);
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText('週報');
+  } finally {
+    hold.release();
+  }
+  // The reload lands: the list is in the new order; then the frame after it passes.
+  await expect(rows.first()).toContainText('小紅書口吻');
+  await page.evaluate(
+    'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))',
+  );
+  await expect(box).toBeFocused();
+  // Typing goes on in the search box.
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await expect(box).toHaveValue('');
+  await expect(list(page).getByRole('button', { name: /潤色/ }).first()).toBeVisible();
 });
 
 test('AI 直接寫入內容框：空白時生成、有內容時修改、撤銷、歷史恢復', async ({ desktop }) => {
