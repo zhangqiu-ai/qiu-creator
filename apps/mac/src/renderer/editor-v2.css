@@ -239,6 +239,7 @@
 }
 /* QC-197: 適配's original sits on the stage fan's corner at every width; its lines start right
    of the fan at rest (48 + 8), so none of them pass under it. */
+:root[data-shell='v2'] .editor__doc--reference .v2-doc-head,
 :root[data-shell='v2'] .editor__doc--reference .qc-md-editor__content,
 :root[data-shell='v2'] .editor__doc--reference .qc-md-editor__source {
   padding-left: 56px;

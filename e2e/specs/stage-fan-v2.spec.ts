@@ -602,6 +602,15 @@ test('v2 階段扇形：主欄左下角、只有扇形接收滑鼠、懸停／�
         const hits = []; let lines = 0; let minLeft = Infinity;
         for (let at = 0; at <= doc.scrollHeight; at += 40) {
           doc.scrollTop = at;
+          // The title is a field (its text is no text node): its box counts as its line.
+          for (const r of doc.querySelectorAll('.v2-doc-title')) {
+            const b = r.getBoundingClientRect();
+            if (b.height === 0) continue;
+            lines += 1;
+            minLeft = Math.min(minLeft, b.left);
+            if (b.right > box.left && b.left < box.right && b.bottom > box.top && b.top < box.bottom)
+              hits.push(at + ': title');
+          }
           const walk = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
           for (let n = walk.nextNode(); n; n = walk.nextNode()) {
             if (n.textContent.trim() === '') continue;
