@@ -380,6 +380,12 @@ export function StatusBar({ workId }: { workId: string }) {
       return `${shortPlatform(p.platform)} ${state}`;
     })
     .join(' · ');
+  // 重試 and 對照 wherever it is shown: in 適配 and 發布 it is the only save state there is.
+  const actions = {
+    ...(commands.retrySave === undefined ? {} : { onRetry: commands.retrySave }),
+    ...(commands.openConflict === undefined ? {} : { onCompare: commands.openConflict }),
+  };
+  const save = report === null ? null : <SaveState state={saveKind(report)} {...actions} />;
   return (
     <footer className="v2-status" aria-label={t('workV2.statusBar')}>
       <span className="v2-status__left">
@@ -391,8 +397,7 @@ export function StatusBar({ workId }: { workId: string }) {
             <SaveState
               state={saveKind(report)}
               {...(report.savedAt === undefined ? {} : { at: report.savedAt })}
-              {...(commands.retrySave === undefined ? {} : { onRetry: commands.retrySave })}
-              {...(commands.openConflict === undefined ? {} : { onCompare: commands.openConflict })}
+              {...actions}
             />
             {report.save === 'error' && (
               // Why, read out too (QC-161 M6): with no banner over the text, this is where it is said.
@@ -467,7 +472,12 @@ export function StatusBar({ workId }: { workId: string }) {
       </span>
       <span className="v2-status__right">
         {mode === 'publish' ? (
-          <span className="v2-status__text">{t('workV2.checklistNote')}</span>
+          <>
+            <span className="v2-status__text">{t('workV2.checklistNote')}</span>
+            {/* QC-196: the save state is the status bar's alone (no longer in the top bar), so
+                發布 says it too: a save that failed or a conflict is seen in every stage. */}
+            {report !== null && save}
+          </>
         ) : mode === 'create' ? (
           report !== null && (
             <>
@@ -485,7 +495,7 @@ export function StatusBar({ workId }: { workId: string }) {
               {report.revision !== undefined && (
                 <span className="num">{t('workV2.revision', { n: report.revision })}</span>
               )}
-              <SaveState state={saveKind(report)} />
+              {save}
             </>
           )
         )}

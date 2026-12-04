@@ -23,7 +23,6 @@ import {
 import { Tip, TipLayer } from './Tip.js';
 import { ownName, useFirstItemFocus } from './ui-sdk-fixes.js';
 import { useContainerWidth } from './ui/AdaptiveToolbar.js';
-import { SaveState, type SaveStateKind } from './ui/Status.js';
 
 /*
  * The v2 app frame (QC-161 M2-3, PT-20261130-003 boards 03, 05 and V-01).
@@ -120,13 +119,11 @@ export function NewWorkMenu({
 
 export function TopBarV2({
   tabsHost,
-  save,
   editor,
   newWork,
 }: {
   /** Where EditorTabs puts its tab strip. */
   tabsHost: (el: HTMLDivElement | null) => void;
-  save: SaveStateKind | null;
   /** The editor is the page in front; elsewhere no tab looks selected. */
   editor: boolean;
   newWork: ReactNode;
@@ -145,11 +142,6 @@ export function TopBarV2({
         <div className="v2-top__new">{newWork}</div>
       </div>
 
-      {save !== null && (
-        <div className="v2-top__save" aria-label={t('shellV2.saveStatus')} role="group">
-          <SaveState state={save} />
-        </div>
-      )}
       {/* QC-191: where the stage pill floats (fixed, App.tsx) this bar does not drag. The pill
           comes before this bar in the page, so its own no-drag would lose (a later box wins). */}
       <div className="v2-top__pill-hit" aria-hidden="true" />

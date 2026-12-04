@@ -19,7 +19,6 @@ export const shellV2 = defineMessages({
     failedImportsTip: '素材庫 · {count} 個匯入失敗',
     openImports: '匯入任務',
     openPrompts: 'Prompt 庫',
-    saveStatus: '儲存狀態',
   },
   'zh-Hans': {
     topBar: '顶栏',
@@ -34,7 +33,6 @@ export const shellV2 = defineMessages({
     failedImportsTip: '素材库 · {count} 个导入失败',
     openImports: '导入任务',
     openPrompts: 'Prompt 库',
-    saveStatus: '保存状态',
   },
   en: {
     topBar: 'Top bar',
@@ -49,6 +47,5 @@ export const shellV2 = defineMessages({
     failedImportsTip: 'Assets · {count} imports failed',
     openImports: 'Imports',
     openPrompts: 'Prompt library',
-    saveStatus: 'Save status',
   },
 });
