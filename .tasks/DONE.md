@@ -1,3 +1,11 @@
+## QC-199: prompts-page 搜尋高亮 e2e 偶發失敗
+
+**Priority:** P2 | **Assignee:** qc-test | **Tags:** test
+
+從 QC-135 拆出、提高優先級：`e2e/specs/prompts-page.spec.ts:91`「搜尋：命中的字標出來」在一般 lane 偶發失敗（清空搜尋框後列表仍停在篩選結果）。QC-198 六次 gate 失敗三次，其中兩次開跑負載僅 2.9／8.8；單跑 70 次全過（含 3 workers＋CPU 滿載 30 次）。已經在拖慢各任務交付。要做：找出根因（產品的搜尋清空競態，還是測試的觀測時機），修正並補能穩定重現的證據；不放寬斷言、不加重試、不加長逾時。產品 bug 就修產品並寫明。
+
+**Done:** 2026-12-04。產品 bug：PromptsPage 的 ⌥↑／⌥↓ 存好順序、重新載入後，在下一格無條件 focus() 被移動的列，使用者已在搜尋框打字時焦點被搶、按鍵被吃，搜尋停在命中結果。修法：只在焦點已掉到 body 時才還給該列。新 e2e 在測試伺服器攔住重新載入的 GET，穩定重現：修前 10/10 失敗、修後通過。gate（開跑負載 2.73）全綠。證據 docs/evidence/qc199-delivery.md。
+
 ## QC-198: 四平台用真實圖標標示
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
