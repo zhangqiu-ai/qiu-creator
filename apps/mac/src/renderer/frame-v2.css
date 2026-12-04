@@ -220,12 +220,27 @@
   background: var(--ui-bg-surface);
 }
 :root[data-shell='v2'] .v2-frame__handle {
+  --v2-handle: var(--ui-border-subtle);
   position: relative;
   flex: none;
   width: 1px;
-  background: var(--ui-border-subtle);
+  background: var(--v2-handle);
   cursor: col-resize;
   outline: none;
+}
+/* QC-194: as the rail, the top bar runs from the traffic lights to the window's edge: no line
+   down through it, its bottom line under the rail's first row too. The handle's top is the bar's
+   colour and line; below it, the handle as it is (hover, drag, focus). */
+:root[data-shell='v2'] .v2-frame[data-rail] .v2-frame__handle {
+  background: linear-gradient(
+    to bottom,
+    var(--ui-bg-panel) calc(var(--ui-top-bar) - 1px),
+    var(--ui-border-subtle) calc(var(--ui-top-bar) - 1px) var(--ui-top-bar),
+    var(--v2-handle) var(--ui-top-bar)
+  );
+}
+:root[data-shell='v2'] .v2-frame[data-rail] .v2-sb__chrome {
+  box-shadow: inset 0 -1px 0 var(--ui-border-subtle);
 }
 :root[data-shell='v2'] .v2-frame__handle::after {
   content: '';
@@ -237,15 +252,15 @@
 }
 :root[data-shell='v2'] .v2-frame__handle[data-hovering],
 :root[data-shell='v2'] .v2-frame__handle[data-dragging] {
-  background: var(--ui-focus-ring);
+  --v2-handle: var(--ui-focus-ring);
 }
 :root[data-shell='v2'] .v2-frame__handle:focus-visible {
-  background: var(--ui-focus-ring);
+  --v2-handle: var(--ui-focus-ring);
   box-shadow: 0 0 0 1px var(--ui-focus-ring);
 }
 :root[data-shell='v2'] .v2-frame__handle[data-disabled] {
+  --v2-handle: var(--ui-border-subtle);
   cursor: default;
-  background: var(--ui-border-subtle);
 }
 :root[data-shell='v2'] .v2-frame[data-dragging] {
   cursor: col-resize;
