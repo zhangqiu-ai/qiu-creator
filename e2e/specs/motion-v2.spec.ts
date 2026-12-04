@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { CreatorHubClient } from '../../packages/api-client/src/index.js';
 import { test } from '../fixtures/desktop.js';
-import { isSideOn, stagePill, stages, toggleSideTab } from '../fixtures/side.js';
+import { isSideOn, openFan, pickStage, toggleSideTab } from '../fixtures/side.js';
 import { switchToV2 } from '../fixtures/shell.js';
 
 /*
@@ -20,10 +20,10 @@ const motionOn = process.env['QC_E2E_MOTION'] === 'on';
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
 const bar = (page: Page): Locator => pane(page).getByRole('group', { name: '作品列' });
-// QC-191: the stage is the top bar's pill (opened by a click, then a stage is picked).
-const pick = async (page: Page, name: string): Promise<void> => {
-  await stagePill(page).click();
-  await stages(page).getByRole('radio', { name }).click();
+// QC-197: the stage is the fan in the main column's corner (opened by a click, then picked).
+const pick = async (page: Page, name: '創作' | '適配' | '發布'): Promise<void> => {
+  await openFan(page);
+  await pickStage(page, name);
 };
 
 interface Frame {
@@ -248,9 +248,9 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
         return m !== null && Number(m[1]) > 0;
       }),
     ).toBe(true);
-    // The chosen stage's background slides (QC-191: the pill's own indicator, by transform).
+    // The stage fan (QC-197) grows from its corner by transform, not by its size.
     expect(
-      await look(page, '.v2-pill:not([data-away]) .v2-pill__ind', 's.transitionProperty'),
+      await look(page, '.v2-fan:not([data-away]) .v2-fan__plate', 's.transitionProperty'),
     ).toContain('transform');
     await pick(page, '創作');
   });

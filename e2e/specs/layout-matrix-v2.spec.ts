@@ -143,11 +143,18 @@ async function stressProposal(
 type Mode = 'create' | 'adapt' | 'publish';
 type Inspector = 'ai' | 'history' | 'assets' | 'props' | 'glance';
 
-/** QC-161 M2-4: put the visible work in a mode with ⌥⌘1–3 (the mode bar's switch follows). */
+/**
+ * QC-161 M2-4: put the visible work in a mode with ⌥⌘1–3 (the mode bar's switch follows).
+ * QC-197: the key opens the stage fan for 900 ms (a timer, not an animation settle() can see):
+ * the page is checked once the fan has opened and closed again.
+ */
 async function setMode(page: Page, mode: Mode): Promise<boolean> {
   const n = mode === 'create' ? 1 : mode === 'adapt' ? 2 : 3;
+  const fan = page.locator('.v2-fan:not([data-away])');
   await page.keyboard.press(`Alt+Meta+Digit${String(n)}`);
   await expect(page.locator('.tab-pane:not([hidden])')).toHaveAttribute('data-mode', mode);
+  await expect(fan).toHaveAttribute('data-open', '');
+  await expect(fan).not.toHaveAttribute('data-open', '');
   await settle(page);
   return true;
 }

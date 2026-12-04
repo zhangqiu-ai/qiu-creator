@@ -85,7 +85,14 @@ test('v2 側欄收成圖示列：頂列整條連成一片，分隔線不穿過�
       else await expect(frame).not.toHaveAttribute('data-rail', '');
       for (const where of ['作品庫', '作品'] as const) {
         if (where === '作品庫') await goTo(page, '全部作品');
-        else await page.locator('.v2-top .tab').first().click();
+        // Off the work pages the tabs are folded away (QC-197): ⌘1 goes back from anywhere.
+        else {
+          await page.keyboard.press('Meta+Digit1');
+          await expect(page.getByRole('banner', { name: '頂列' })).toHaveAttribute(
+            'data-editor',
+            '',
+          );
+        }
         await settle(page);
         const h = await handle.boundingBox();
         const b = await bar.boundingBox();

@@ -5,35 +5,58 @@ import { switchToV2 } from '../fixtures/shell.js';
 import {
   editorSide,
   expectSideOn,
+  openFan,
+  pickStage,
   showStage,
   sideTabEl,
   sideToggle,
-  stagePill,
+  stageFan,
   stages,
 } from '../fixtures/side.js';
 
 /*
- * QC-191 (PT-20261203-001, docs/evidence/qc191/qc191.md): the work's stage is a pill in the
- * middle of the window's top bar, and the right sidebar has one entry in the mode bar.
- * - The pill's centre is the window's (±1 px) in every stage, sidebar full or rail, right panel
- *   open or not; a stage change does not move it; the closed pill covers no tab.
- * - Hover (140 ms in, 280 ms out), a click, or keyboard focus opens it; ←→ change the stage;
- *   Esc closes it and keeps the focus; ⌥⌘1–3 change the stage and open it for 900 ms.
- * - Not on other pages. Reduce Motion: no transition, it simply opens and switches.
- * - Not the window's drag region: the pill as it is (68 closed, 174 open); the bar beside drags.
- * - The mode bar keeps no mode switch or inspector icons: one 側邊欄 toggle (⌥⌘0), with the
- *   last tab and every tab's key in its tip; the sidebar's tabs take ⌃⌘1–6 (decision
- *   2026-12-03) and close when theirs is in front.
+ * QC-197 (PT-20261204-001, docs/evidence/qc197/qc197.md, variant A): the work's stage is a fan in
+ * the main column's lower-left corner, and the work tabs show only while a work is in front.
+ * - The fan's centre is the main column's left edge on the status bar's top edge (±1 px), in
+ *   every stage, sidebar at 208, dragged wider or a rail, right panel open or not.
+ * - Only the fan takes the pointer (a quarter of 48 at rest, 140 open): the text beside it in
+ *   the corner is clicked as before. Hover (140 ms in, 280 ms out) or a click opens it; at rest a
+ *   click only opens.
+ * - Keys: Tab in opens it; arrows move the focus only, Enter or Space switch (manual activation,
+ *   UI SDK cancels the arrows' change); Esc closes and keeps the focus; ⌥⌘1–3 switch and open it
+ *   for 900 ms.
+ * - Not on other pages; there the tabs fold into 「已開 N 個作品 ⌄」, whose menu opens or closes
+ *   them; ⌘1–9 open a work from any page. The top bar has no stage, and 「＋」 stays at 760.
+ * - Toasts keep clear of it; a file dragged in fades it; the caret line stays above it.
+ * - Reduce Motion: no growing, no travelling, it simply opens and switches.
+ * - QC-191's single sidebar entry, ⌥⌘0 and ⌃⌘1–6 are unchanged (their steps are kept here).
  */
 
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
 const bar = (page: Page): Locator => pane(page).getByRole('group', { name: '作品列' });
+const tablist = (page: Page): Locator => page.getByRole('tablist', { name: '已開啟的作品' });
+const chip = (page: Page): Locator => page.locator('.v2-top__open-btn');
 
-async function centre(page: Page): Promise<{ pill: number; window: number; top: number }> {
-  return page.evaluate<{ pill: number; window: number; top: number }>(`(() => {
-    const r = document.querySelector('.v2-pill:not([data-away])').getBoundingClientRect();
-    return { pill: r.left + r.width / 2, window: innerWidth / 2, top: r.top };
+interface Corner {
+  /** The fan's centre: its box's lower-left corner. */
+  fan: { x: number; y: number };
+  /** The main column's left edge and the status bar's top edge. */
+  column: { x: number; y: number };
+}
+
+async function corner(page: Page): Promise<Corner> {
+  return page.evaluate<Corner>(`(() => {
+    const f = document.querySelector('.v2-fan:not([data-away])').getBoundingClientRect();
+    const s = document.querySelector('.tab-pane:not([hidden]) > .v2-status').getBoundingClientRect();
+    return { fan: { x: f.left, y: f.bottom }, column: { x: s.left, y: s.top } };
   })()`);
+}
+
+/** The topmost element at a point is inside the fan (it would take a click there). */
+function fanAt(page: Page, x: number, y: number): Promise<boolean> {
+  return page.evaluate<boolean>(
+    `document.elementFromPoint(${String(x)}, ${String(y)})?.closest('.v2-fan') != null`,
+  );
 }
 
 /** The window's drag region at a point (see window-chrome.spec.ts: a later box wins). */
@@ -59,23 +82,37 @@ async function openWork(page: Page, title: string): Promise<void> {
   await expect(bar(page)).toBeVisible();
 }
 
-const TITLES = ['阳台种番茄的第一个夏天', '京都红叶季五日散步路线', '手冲咖啡入门：五个变量'];
+async function waitForRest(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate<number>(
+        "document.getAnimations().filter((a) => a.playState === 'running').length",
+      ),
+    )
+    .toBe(0);
+}
 
-test('v2 階段小標籤：視窗正中、不擋分頁、懸停／鍵盤／⌥⌘1–3、側邊欄一個入口與 ⌃⌘1–6（QC-191）', async ({
+const TITLES = ['阳台种番茄的第一个夏天', '京都红叶季五日散步路线', '手冲咖啡入门：五个变量'];
+const BODY = Array.from(
+  { length: 40 },
+  (_, i) => `第 ${String(i + 1)} 段：今年春天，我在六平米的阳台上种了四棵番茄。`,
+).join('\n\n');
+
+test('v2 階段扇形：主欄左下角、只有扇形接收滑鼠、懸停／鍵盤／⌥⌘1–3、分頁只在編輯時顯示、側邊欄一個入口與 ⌃⌘1–6（QC-197）', async ({
   desktop,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   const { page, backend } = desktop;
   for (const title of TITLES)
     await backend.client.works.create({
       title,
-      markdown: `# ${title}\n\n今年春天，我在六平米的阳台上种了四棵番茄。\n`,
+      markdown: `# ${title}\n\n${BODY}\n`,
       source: 'mac-app',
     });
   await page.setViewportSize({ width: 1440, height: 900 });
   await switchToV2(page);
   for (const title of TITLES) await openWork(page, title);
-  const pill = stagePill(page);
+  const fan = stageFan(page);
 
   await test.step('作品列：沒有模式切換和五顆檢查器圖示，只有「側邊欄」開關與主按鈕', async () => {
     await expect(bar(page).getByRole('radiogroup')).toHaveCount(0);
@@ -86,138 +123,182 @@ test('v2 階段小標籤：視窗正中、不擋分頁、懸停／鍵盤／⌥�
     // The sidebar's own head has no collapse button: the toggle is its one way to close.
     await expect(editorSide(page).locator('.side__collapse')).toHaveCount(0);
     await expect(stages(page).getByRole('radio', { name: '創作' })).toBeChecked();
+    // QC-197: nothing of the stage is in the top bar any more.
+    await expect(page.locator('.v2-top').getByRole('radiogroup')).toHaveCount(0);
+    await expect(page.locator('.v2-pill, .v2-top__pill-hit')).toHaveCount(0);
   });
 
-  await test.step('小標籤在視窗正中（±1）：三個階段 × 側欄完整／圖示列 × 右側面板開／關', async () => {
-    const toggleX: number[] = [];
-    for (const rail of [false, true]) {
-      if (rail) {
+  await test.step('扇形的圓心在主欄左下角（±1）：三個階段 × 側欄 208／拖寬／圖示列 × 右側面板開／關', async () => {
+    const handle = page.locator('.v2-frame__handle');
+    for (const sidebar of ['208', 'wide', 'rail'] as const) {
+      if (sidebar === 'wide') {
+        // The handle's keys (UI SDK Resizable): five steps of 16 px.
+        await handle.focus();
+        for (let i = 0; i < 5; i += 1) await page.keyboard.press('ArrowRight');
+        await expect
+          .poll(async () =>
+            Math.round((await page.locator('.v2-frame__side').boundingBox())?.width ?? 0),
+          )
+          .toBeGreaterThan(260);
+      }
+      if (sidebar === 'rail') {
         await page.keyboard.press('Control+Meta+s');
         await expect
           .poll(async () =>
             Math.round((await page.locator('.v2-frame__side').boundingBox())?.width ?? 0),
           )
           .toBe(52);
-        // With motion on, the main column slides into place: measure where it comes to rest.
-        await expect
-          .poll(() =>
-            page.evaluate<number>(
-              "document.getAnimations().filter((a) => a.playState === 'running').length",
-            ),
-          )
-          .toBe(0);
       }
+      await waitForRest(page);
       for (const panel of [false, true]) {
         if ((await sideToggle(page).getAttribute('aria-expanded')) !== String(panel))
           await sideToggle(page).click();
         await expect(sideToggle(page)).toHaveAttribute('aria-expanded', String(panel));
-        let first: number | null = null;
         for (const stage of ['create', 'adapt', 'publish'] as const) {
           await showStage(page, stage);
-          await page.mouse.move(700, 600);
-          await expect(pill).not.toHaveAttribute('data-open', '');
-          const c = await centre(page);
-          const where = `rail ${String(rail)} panel ${String(panel)} ${stage}: ${JSON.stringify(c)}`;
-          expect(Math.abs(c.pill - c.window), where).toBeLessThanOrEqual(1);
-          // A stage change does not move it.
-          if (first === null) first = c.pill;
-          else expect(Math.abs(c.pill - first), where).toBeLessThanOrEqual(0.5);
-          const box = await sideToggle(page).boundingBox();
-          toggleX.push(Math.round(box?.x ?? 0));
+          await page.mouse.move(900, 300);
+          await expect(fan).not.toHaveAttribute('data-open', '');
+          await expect(fan).toBeVisible();
+          await waitForRest(page);
+          const c = await corner(page);
+          const where = `sidebar ${sidebar} panel ${String(panel)} ${stage}: ${JSON.stringify(c)}`;
+          expect(Math.abs(c.fan.x - c.column.x), where).toBeLessThanOrEqual(1);
+          expect(Math.abs(c.fan.y - c.column.y), where).toBeLessThanOrEqual(1);
         }
         await showStage(page, 'create');
+        await page.mouse.move(900, 300);
       }
-      if (rail) await page.keyboard.press('Control+Meta+s');
+      if (sidebar === 'rail') await page.keyboard.press('Control+Meta+s');
     }
-    // The toggle stays put in every stage (the primary button keeps one width), panel shut or open.
-    expect(new Set(toggleX).size, JSON.stringify(toggleX)).toBe(1);
-    await page.mouse.move(700, 600);
     if ((await sideToggle(page).getAttribute('aria-expanded')) === 'true')
       await sideToggle(page).click();
+    // Back to 208 (double-click on the handle, QC-187).
+    await handle.dblclick();
+    await expect
+      .poll(async () =>
+        Math.round((await page.locator('.v2-frame__side').boundingBox())?.width ?? 0),
+      )
+      .toBe(208);
+    await page.mouse.move(900, 300);
   });
 
-  await test.step('收合的小標籤不擋分頁：分頁區在它左邊 12px 以外，開很多分頁也是', async () => {
-    for (let i = 0; i < 5; i += 1) {
-      await page.keyboard.press('Meta+n');
-      await page
-        .getByRole('menu', { name: '新建作品' })
-        .getByRole('menuitem', { name: '文章' })
-        .click();
-    }
-    await expect(bar(page)).toBeVisible();
-    for (const width of [1440, 1100, 760]) {
-      await page.setViewportSize({ width, height: 900 });
-      await page.mouse.move(width / 2, 600);
-      await expect(pill).not.toHaveAttribute('data-open', '');
-      const gap = await page.evaluate<{ tabs: number; pill: number; covered: string[] }>(`(() => {
-        const p = document.querySelector('.v2-top__pill-hit').getBoundingClientRect();
-        const covered = [...document.querySelectorAll('.v2-top [role="tab"], .v2-top .tabbar__all-btn, .v2-top__new button')]
-          .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > p.left && r.left < p.right; })
-          .map((el) => el.textContent);
-        return { tabs: document.querySelector('.v2-top__tabs').getBoundingClientRect().right, pill: p.left, covered };
-      })()`);
-      const where = `${String(width)}: ${JSON.stringify(gap)}`;
-      expect(gap.pill - gap.tabs, where).toBeGreaterThanOrEqual(11.5);
-      expect(gap.covered, where).toEqual([]);
-      expect(Math.abs((await centre(page)).pill - width / 2), where).toBeLessThanOrEqual(1);
-    }
+  await test.step('命中範圍：只有扇形本身；角落裡扇形外的正文照樣能點', async () => {
+    await page.setViewportSize({ width: 760, height: 900 });
+    await expect
+      .poll(async () =>
+        Math.round((await page.locator('.v2-frame__side').boundingBox())?.width ?? 0),
+      )
+      .toBe(52);
+    await page.mouse.move(500, 300);
+    await expect(fan).not.toHaveAttribute('data-open', '');
+    await waitForRest(page);
+    const { fan: o } = await corner(page);
+    // At rest: within 48 it is the fan, beyond it (still in the fan's square box) the text.
+    expect(await fanAt(page, o.x + 20, o.y - 20)).toBe(true);
+    expect(await fanAt(page, o.x + 60, o.y - 60)).toBe(false);
+    expect(await fanAt(page, o.x + 150, o.y - 150)).toBe(false);
+    const text = await page.evaluate<boolean>(
+      `document.elementFromPoint(${String(o.x + 60)}, ${String(o.y - 60)})?.closest('.editor__doc') != null`,
+    );
+    expect(text).toBe(true);
+    // A click there puts the caret in the text, in the line under the pointer.
+    const line = pane(page).locator('.qc-md-editor__content p').filter({ hasText: '第 1 段' });
+    await line.scrollIntoViewIfNeeded();
+    await page.evaluate(
+      `{ const el = document.querySelector('.tab-pane:not([hidden]) .editor__doc'); el.scrollTop = el.scrollHeight; }`,
+    );
+    await page.mouse.click(o.x + 60, o.y - 60);
+    await expect
+      .poll(() =>
+        page.evaluate<boolean>("document.activeElement?.closest('.qc-md-editor__content') != null"),
+      )
+      .toBe(true);
+    await expect(fan).not.toHaveAttribute('data-open', '');
+    // Open, the hit area is the whole 140, at once.
+    await openFan(page);
+    expect(await fanAt(page, o.x + 60, o.y - 60)).toBe(true);
+    expect(await fanAt(page, o.x + 120, o.y - 60)).toBe(true);
+    expect(await fanAt(page, o.x + 130, o.y - 100)).toBe(false);
+    await page.mouse.move(500, 300);
+    await expect(fan).not.toHaveAttribute('data-open', '');
     await page.setViewportSize({ width: 1440, height: 900 });
   });
 
-  await test.step('拖曳區：小標籤只在自己身上不拖（收合 68、展開 174），旁邊的頂列照樣拖', async () => {
-    await page.mouse.move(700, 600);
-    await expect(pill).not.toHaveAttribute('data-open', '');
-    const c = await centre(page);
-    const y = c.top + 14;
-    expect(await dragsAt(page, c.window, y)).toBe(false);
-    expect(await dragsAt(page, c.window - 33, y)).toBe(false);
-    expect(await dragsAt(page, c.window + 33, y)).toBe(false);
-    expect(await dragsAt(page, c.window + 40, y)).toBe(true);
-    expect(await dragsAt(page, c.window + 86, y)).toBe(true);
-    await pill.hover();
-    await expect(pill).toHaveAttribute('data-open', '');
-    expect(await dragsAt(page, c.window - 86, y)).toBe(false);
-    expect(await dragsAt(page, c.window + 86, y)).toBe(false);
-    expect(await dragsAt(page, c.window + 95, y)).toBe(true);
-    // The top of the bar above it drags as before.
-    expect(await dragsAt(page, c.window, 3)).toBe(true);
-  });
-
-  await test.step('懸停意圖：停一下才開，離開稍等才收；點一下也開（iPad 之後也能用）', async () => {
-    await page.mouse.move(700, 600);
-    await expect(pill).not.toHaveAttribute('data-open', '');
-    const c = await centre(page);
-    await page.mouse.move(c.window, c.top + 14);
-    await expect(pill).toHaveAttribute('data-open', '');
-    await page.mouse.move(c.window, 600);
-    await expect(pill).not.toHaveAttribute('data-open', '');
-    await pill.click();
-    await expect(pill).toHaveAttribute('data-open', '');
-    await stages(page).getByRole('radio', { name: '適配' }).click();
+  await test.step('懸停意圖：停一下才開，離開稍等才收；收合時點一下只展開、不換階段', async () => {
+    await page.mouse.move(900, 300);
+    await expect(fan).not.toHaveAttribute('data-open', '');
+    const { fan: o } = await corner(page);
+    await page.mouse.move(o.x + 20, o.y - 20);
+    await expect(fan).toHaveAttribute('data-open', '');
+    // Moving between the wedges is still inside.
+    await page.mouse.move(o.x + 90, o.y - 30);
+    await page.mouse.move(o.x + 30, o.y - 100);
+    await expect(fan).toHaveAttribute('data-open', '');
+    await page.mouse.move(900, 300);
+    await expect(fan).not.toHaveAttribute('data-open', '');
+    await page.mouse.move(o.x + 20, o.y - 20, { steps: 1 });
+    await page.mouse.click(o.x + 20, o.y - 20);
+    await expect(fan).toHaveAttribute('data-open', '');
+    await expect(pane(page)).toHaveAttribute('data-mode', 'create');
+    await pickStage(page, '適配');
     await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
     // A pick with the pointer leaves no focus that holds it open.
-    await page.mouse.move(c.window, 600);
-    await expect(pill).not.toHaveAttribute('data-open', '');
+    await page.mouse.move(900, 300);
+    await expect(fan).not.toHaveAttribute('data-open', '');
     await showStage(page, 'create');
-    await page.mouse.move(700, 600);
+    await page.mouse.move(900, 300);
+    await expect(fan).not.toHaveAttribute('data-open', '');
   });
 
-  await test.step('鍵盤：Tab 進來就展開，←→ 換階段，Esc 收合、焦點留著', async () => {
-    // In the order of Tab it follows the window's own buttons (‹ ›), the top row's first.
-    await page.locator('.chrome__btn').last().focus();
-    await page.keyboard.press('Tab');
+  await test.step('鍵盤：Tab 進來就展開；方向鍵只移焦點，Enter／空白鍵才換；Esc 收合、焦點留著', async () => {
     const create = stages(page).getByRole('radio', { name: '創作' });
+    const adapt = stages(page).getByRole('radio', { name: '適配' });
+    const publish = stages(page).getByRole('radio', { name: '發布' });
+    // Into it with Tab (after the work in the order of Tab).
+    await create.focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(create).not.toBeFocused();
+    await page.keyboard.press('Tab');
     await expect(create).toBeFocused();
-    await expect(pill).toHaveAttribute('data-open', '');
+    await expect(fan).toHaveAttribute('data-open', '');
+    // The ring follows the focus, drawn on the fan.
+    await expect(fan.locator('.v2-fan__ring')).toHaveCount(1);
     await page.keyboard.press('ArrowRight');
-    await expect(stages(page).getByRole('radio', { name: '適配' })).toBeChecked();
-    await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
-    await page.keyboard.press('ArrowLeft');
+    await expect(adapt).toBeFocused();
     await expect(create).toBeChecked();
     await expect(pane(page)).toHaveAttribute('data-mode', 'create');
-    await page.keyboard.press('Escape');
-    await expect(pill).not.toHaveAttribute('data-open', '');
+    await page.keyboard.press('Enter');
+    await expect(adapt).toBeChecked();
+    await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
+    await expect(adapt).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(publish).toBeFocused();
+    // At the end it stops (no wrapping).
+    await page.keyboard.press('ArrowDown');
+    await expect(publish).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(pane(page)).toHaveAttribute('data-mode', 'publish');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowUp');
     await expect(create).toBeFocused();
+    await expect(pane(page)).toHaveAttribute('data-mode', 'publish');
+    await page.keyboard.press('Enter');
+    await expect(pane(page)).toHaveAttribute('data-mode', 'create');
+    // The pointer leaving does not close it while it has the keys.
+    await page.mouse.move(900, 300);
+    await expect(fan).toHaveAttribute('data-open', '');
+    await page.keyboard.press('Escape');
+    await expect(fan).not.toHaveAttribute('data-open', '');
+    await expect(create).toBeFocused();
+    await expect(fan.locator('.v2-fan__ring')).toHaveCount(1);
+    // An arrow opens it again.
+    await page.keyboard.press('ArrowRight');
+    await expect(fan).toHaveAttribute('data-open', '');
+    await expect(adapt).toBeFocused();
+    // Focus leaving closes it.
+    await pane(page).locator('main.editor .qc-md-editor__content').click();
+    await expect(fan).not.toHaveAttribute('data-open', '');
+    await expect(fan.locator('.v2-fan__ring')).toHaveCount(0);
     await expect(pane(page)).toHaveAttribute('data-mode', 'create');
   });
 
@@ -226,8 +307,8 @@ test('v2 階段小標籤：視窗正中、不擋分頁、懸停／鍵盤／⌥�
     // When it opens and closes, noted as it happens (the first 適配 may take longer to draw
     // than the 900 ms it stays open); focus and presses beside them, to tell why if it fails.
     await page.evaluate(`{
-      const log = (window.qcPill = []);
-      const el = document.querySelector('.v2-pill:not([data-away])');
+      const log = (window.qcFan = []);
+      const el = document.querySelector('.v2-fan:not([data-away])');
       new MutationObserver(() => log.push([el.hasAttribute('data-open'), performance.now()]))
         .observe(el, { attributes: true, attributeFilter: ['data-open'] });
       for (const type of ['focusin', 'focusout', 'pointerdown'])
@@ -236,8 +317,9 @@ test('v2 階段小標籤：視窗正中、不擋分頁、懸停／鍵盤／⌥�
     }`);
     await page.keyboard.press('Alt+Meta+Digit2');
     await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
-    await expect(pill).not.toHaveAttribute('data-open', '');
-    const log = await page.evaluate<[boolean | string, number][]>('window.qcPill');
+    await expect(fan).toHaveAttribute('data-open', '');
+    await expect(fan).not.toHaveAttribute('data-open', '');
+    const log = await page.evaluate<[boolean | string, number][]>('window.qcFan');
     const pressed = await page.evaluate<number>('window.qcKey');
     const record = `key at ${String(pressed)}: ${JSON.stringify(log)}`;
     const changes = log.filter(([what]) => typeof what === 'boolean');
@@ -252,16 +334,16 @@ test('v2 階段小標籤：視窗正中、不擋分頁、懸停／鍵盤／⌥�
     await expect(stages(page).getByRole('radio', { name: '發布' })).toBeChecked();
     await page.keyboard.press('Alt+Meta+Digit1');
     await expect(pane(page)).toHaveAttribute('data-mode', 'create');
-    for (const radio of ['創作', '適配', '發布'])
+    for (const [i, radio] of ['創作', '適配', '發布'].entries())
       await expect(stages(page).getByRole('radio', { name: radio })).toHaveAttribute(
         'aria-keyshortcuts',
-        `Alt+Meta+${String(['創作', '適配', '發布'].indexOf(radio) + 1)}`,
+        `Alt+Meta+${String(i + 1)}`,
       );
-    const tablist = page.getByRole('tablist', { name: '已開啟的作品' });
+    await expect(fan).not.toHaveAttribute('data-open', '');
     await page.keyboard.press('Meta+1');
-    await expect(tablist.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
+    await expect(tablist(page).getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('Meta+2');
-    await expect(tablist.getByRole('tab').nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect(tablist(page).getByRole('tab').nth(1)).toHaveAttribute('aria-selected', 'true');
   });
 
   await test.step('⌥⌘0 開關側邊欄回到上次的分頁；⌃⌘1–5 開到該分頁，再按一次收起', async () => {
@@ -312,50 +394,234 @@ test('v2 階段小標籤：視窗正中、不擋分頁、懸停／鍵盤／⌥�
     await page.mouse.move(700, 600);
   });
 
-  await test.step('作品庫等頁面沒有小標籤，分頁區的右界不變', async () => {
-    const right = async (): Promise<number> =>
-      page.evaluate<number>(
-        "document.querySelector('.v2-top__tabs').getBoundingClientRect().right",
-      );
-    const before = await right();
-    await goTo(page, '全部作品');
-    await expect(page.locator('.v2-pill:not([data-away])')).toHaveCount(0);
-    await expect(page.locator('.v2-pill')).toBeHidden();
-    expect(Math.abs((await right()) - before)).toBeLessThanOrEqual(0.5);
-    // Not reachable with Tab either.
-    await expect(page.locator('.v2-pill')).toHaveAttribute('inert', '');
-    await goTo(page, '素材庫');
-    await expect(page.locator('.v2-pill')).toBeHidden();
-    await page.locator('.v2-top .tab').first().click();
-    await expect(stagePill(page)).toBeVisible();
-  });
-
-  await test.step('760：「＋」收進「⌄」選單第一項', async () => {
-    await page.setViewportSize({ width: 760, height: 900 });
-    await expect(page.locator('.v2-top__new')).toBeHidden();
-    await page.locator('.v2-top .tabbar__all-btn').click();
-    const first = page.getByRole('dialog', { name: '全部分頁' }).locator('.pop__item').first();
-    await expect(first).toContainText('新建作品');
-    await page.keyboard.press('Escape');
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await expect(page.locator('.v2-top__new')).toBeVisible();
-  });
-
-  await test.step('減少動態效果：沒有過場，直接開、直接換', async () => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    const durations = await page.evaluate<string[]>(
-      `[...document.querySelectorAll('.v2-pill:not([data-away]), .v2-pill:not([data-away]) *')].map((e) => getComputedStyle(e).transitionDuration)`,
+  await test.step('避讓：正文捲動留 72；檔案拖進來時扇形淡到 35%；選單打開時懸停不展開', async () => {
+    await pane(page).locator('main.editor .qc-md-editor__content').click();
+    expect(
+      await page.evaluate<string>(
+        `getComputedStyle(document.querySelector('.tab-pane:not([hidden]) .editor__doc')).scrollPaddingBottom`,
+      ),
+    ).toBe('72px');
+    // Typing on the last line: the line stays above the fan (Lexical follows the caret itself).
+    await page.evaluate(
+      `{ const el = document.querySelector('.tab-pane:not([hidden]) .editor__doc'); el.scrollTop = el.scrollHeight; }`,
     );
-    for (const d of durations)
-      expect(
-        d.split(', ').every((x) => x === '0s'),
-        d,
-      ).toBe(true);
-    const c = await centre(page);
-    await page.mouse.move(c.window, c.top + 14);
-    await expect(pill).toHaveAttribute('data-open', '');
-    await stages(page).getByRole('radio', { name: '適配' }).click();
+    await pane(page).locator('.qc-md-editor__content p').last().click();
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('新的一行');
+    const gap = await page.evaluate<{ caret: number; fanTop: number }>(`(() => {
+      const s = getSelection();
+      const r = s.getRangeAt(0).getBoundingClientRect();
+      const block = s.focusNode instanceof Element ? s.focusNode : s.focusNode.parentElement;
+      const b = r.height > 0 ? r : block.getBoundingClientRect();
+      const f = document.querySelector('.v2-fan:not([data-away])').getBoundingClientRect();
+      return { caret: b.bottom, fanTop: f.bottom - 48 };
+    })()`);
+    expect(gap.caret, JSON.stringify(gap)).toBeLessThanOrEqual(gap.fanTop + 1);
+    await page.keyboard.press('Meta+z');
+    // A file dragged over the text: the drop frame leads, the fan steps back.
+    await page.evaluate(`{
+      const el = document.querySelector('.tab-pane:not([hidden]) .editor__doc');
+      const dt = new DataTransfer();
+      dt.items.add(new File(['x'], 'a.png', { type: 'image/png' }));
+      const r = el.getBoundingClientRect();
+      const at = { clientX: r.left + r.width / 2, clientY: r.top + 200, dataTransfer: dt, bubbles: true, cancelable: true };
+      el.dispatchEvent(new DragEvent('dragenter', at));
+      el.dispatchEvent(new DragEvent('dragover', at));
+    }`);
+    await expect(pane(page).locator('.drop')).toBeVisible();
+    const opacity = (): Promise<number> =>
+      page.evaluate<number>(
+        `Number(getComputedStyle(document.querySelector('.v2-fan:not([data-away])')).opacity)`,
+      );
+    await expect.poll(opacity).toBeCloseTo(0.35, 2);
+    await page.evaluate(
+      `document.querySelector('.tab-pane:not([hidden]) .editor__doc').dispatchEvent(new DragEvent('dragleave', { bubbles: true, relatedTarget: document.body }))`,
+    );
+    await expect(pane(page).locator('.drop')).toHaveCount(0);
+    await expect.poll(opacity).toBe(1);
+    // A menu open (here 「＋」's): the pointer on the fan does not open it, the menu is above it.
+    await page.locator('.v2-top__new button').click();
+    await expect(page.getByRole('menu', { name: '新建作品' })).toBeVisible();
+    const { fan: o } = await corner(page);
+    await page.mouse.move(o.x + 20, o.y - 20);
+    await page.waitForTimeout(400);
+    await expect(fan).not.toHaveAttribute('data-open', '');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu', { name: '新建作品' })).toHaveCount(0);
+    await page.mouse.move(900, 300);
+  });
+
+  await test.step('提示讓位：760 時 toast 的左緣離收合扇形右緣至少 12；1440 照常置中', async () => {
+    for (const width of [760, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.mouse.move(width - 100, 300);
+      // Closing a tab says so in a toast (重新開啟).
+      await page.keyboard.press('Meta+n');
+      await page
+        .getByRole('menu', { name: '新建作品' })
+        .getByRole('menuitem', { name: '文章' })
+        .click();
+      await expect(bar(page)).toBeVisible();
+      await pane(page).locator('main.editor .qc-md-editor__content').click();
+      await page.keyboard.press('Meta+w');
+      const toast = page.locator('.toast-stack .toast').first();
+      await expect(toast).toBeVisible();
+      await waitForRest(page);
+      const m = await page.evaluate<{
+        toast: number;
+        toastRight: number;
+        fan: number;
+        mid: number;
+      }>(`(() => {
+        const t = document.querySelector('.toast-stack .toast').getBoundingClientRect();
+        const f = document.querySelector('.v2-fan:not([data-away])').getBoundingClientRect();
+        return { toast: t.left, toastRight: t.right, fan: f.left + 48, mid: innerWidth / 2 };
+      })()`);
+      const where = `${String(width)}: ${JSON.stringify(m)}`;
+      expect(m.toast - m.fan, where).toBeGreaterThanOrEqual(11.5);
+      expect(m.toastRight, where).toBeLessThanOrEqual(width - 11.5);
+      if (width === 1440)
+        expect(Math.abs((m.toast + m.toastRight) / 2 - m.mid), where).toBeLessThanOrEqual(1);
+      await toast
+        .getByRole('button', { name: '關閉' })
+        .click()
+        .catch(() => undefined);
+    }
+  });
+
+  await test.step('適配窄於 860：發布資料是主欄，捲到底時最後一行在收合扇形上方', async () => {
+    await page.setViewportSize({ width: 760, height: 900 });
+    await page.mouse.move(660, 300);
+    await page.keyboard.press('Alt+Meta+Digit2');
     await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
+    await expect(page.locator('.tabs-area')).toHaveAttribute('data-narrow', '');
+    await waitForRest(page);
+    const m = await page.evaluate<{ pad: number; last: number; fanTop: number }>(`(() => {
+      const p = document.querySelector('.tab-pane:not([hidden]) > .v2-stage > .panel');
+      p.scrollTop = p.scrollHeight;
+      const kids = [...p.children].filter((c) => c.getClientRects().length > 0);
+      const f = document.querySelector('.v2-fan:not([data-away])').getBoundingClientRect();
+      return {
+        pad: parseFloat(getComputedStyle(p).paddingBottom),
+        last: kids[kids.length - 1].getBoundingClientRect().bottom,
+        fanTop: f.bottom - 48,
+      };
+    })()`);
+    expect(m.pad, JSON.stringify(m)).toBeGreaterThanOrEqual(72);
+    expect(m.last, JSON.stringify(m)).toBeLessThanOrEqual(m.fanTop);
+    await page.keyboard.press('Alt+Meta+Digit1');
+    await expect(pane(page)).toHaveAttribute('data-mode', 'create');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await waitForRest(page);
+  });
+
+  await test.step('頂列：分頁一路排到右邊，「＋」永遠在列上（760 也是），拖曳區照常', async () => {
+    // With a few tabs: 「＋」 does not drag, the bar after it does.
+    const plus = await page.locator('.v2-top__new button').boundingBox();
+    if (plus === null) throw new Error('no 「＋」');
+    expect(await dragsAt(page, plus.x + plus.width / 2, plus.y + plus.height / 2)).toBe(false);
+    expect(await dragsAt(page, plus.x + plus.width + 40, plus.y + plus.height / 2)).toBe(true);
+    for (let i = 0; i < 5; i += 1) {
+      await page.keyboard.press('Meta+n');
+      await page
+        .getByRole('menu', { name: '新建作品' })
+        .getByRole('menuitem', { name: '文章' })
+        .click();
+    }
+    await expect(bar(page)).toBeVisible();
+    for (const width of [1440, 1100, 760]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.mouse.move(width - 100, 400);
+      await expect(page.locator('.v2-top__new button')).toBeVisible();
+      const m = await page.evaluate<{ tabs: number; plus: number; bar: number }>(`(() => {
+        const r = (s) => document.querySelector(s).getBoundingClientRect();
+        return { tabs: r('.v2-top .tabbar').right, plus: r('.v2-top__new').right, bar: r('.v2-top').right };
+      })()`);
+      const where = `${String(width)}: ${JSON.stringify(m)}`;
+      // Eight tabs do not fit: they run past the window's middle up to 「＋」, which ends at the
+      // bar's 12 px padding (no stage in the middle any more).
+      expect(m.tabs, where).toBeGreaterThan(width / 2);
+      expect(Math.abs(m.plus - (m.bar - 12)), where).toBeLessThanOrEqual(1);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+  });
+
+  await test.step('離開作品頁：沒有分頁、沒有扇形，只有「已開 N 個作品 ⌄」；選單回到作品；⌘1 開第一個', async () => {
+    const count = await tablist(page).getByRole('tab').count();
+    await goTo(page, '全部作品');
+    await expect(fan).toHaveCount(0);
+    await expect(page.locator('.v2-fan')).toBeHidden();
+    await expect(page.locator('.v2-fan')).toHaveAttribute('inert', '');
+    await expect(tablist(page)).toBeHidden();
+    await expect(page.locator('.v2-tabs__strip')).toHaveAttribute('inert', '');
+    await expect(page.locator('.v2-top__new')).toBeHidden();
+    await expect(chip(page)).toBeVisible();
+    await expect(chip(page)).toHaveAccessibleName(`已開 ${String(count)} 個作品`);
+    await expect(chip(page)).toHaveAttribute('aria-haspopup', 'menu');
+    // Where the tabs were, the bar drags; the button does not.
+    const box = await chip(page).boundingBox();
+    if (box === null) throw new Error('no 「已開 N 個作品」');
+    expect(await dragsAt(page, box.x + box.width / 2, box.y + box.height / 2)).toBe(false);
+    expect(await dragsAt(page, box.x + box.width + 60, box.y + box.height / 2)).toBe(true);
+    await chip(page).click();
+    const menu = page.getByRole('menu', { name: '已開的作品' });
+    await expect(menu).toBeVisible();
+    const items = menu.getByRole('menuitem');
+    await expect(items).toHaveCount(count + 1);
+    await expect(items.first()).toContainText(TITLES[0] ?? '');
+    await expect(items.first()).toContainText('⌘1');
+    await expect(items.nth(1)).toContainText('⌘2');
+    await expect(items.last()).toHaveText('關閉全部作品分頁');
+    await items.nth(1).click();
+    await expect(bar(page)).toBeVisible();
+    await expect(tablist(page)).toBeVisible();
+    await expect(tablist(page).getByRole('tab').nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect(chip(page)).toBeHidden();
+    await expect(fan).toBeVisible();
+    // ⌘1 from another page: to the first work, its tabs back.
+    await goTo(page, '素材庫');
+    await expect(tablist(page)).toBeHidden();
+    await page.keyboard.press('Meta+1');
+    await expect(bar(page)).toBeVisible();
+    await expect(tablist(page).getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
+    await expect(fan).toBeVisible();
+  });
+
+  await test.step('減少動態效果：沒有長大、沒有位移，直接開、直接換', async () => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const moves = await page.evaluate<string[]>(
+      `[...document.querySelectorAll('.v2-fan:not([data-away]), .v2-fan:not([data-away]) *, .v2-top .tab, .v2-top__open')].map((e) => getComputedStyle(e).transitionProperty + ' | ' + getComputedStyle(e).transitionDelay)`,
+    );
+    for (const m of moves) {
+      const [props = '', delays = ''] = m.split(' | ');
+      expect(props, m).not.toMatch(/transform|(^|, )d(,|$)|all/);
+      expect(
+        delays.split(', ').every((x) => x === '0s'),
+        m,
+      ).toBe(true);
+    }
+    await page.mouse.move(900, 300);
+    const { fan: o } = await corner(page);
+    await page.mouse.move(o.x + 20, o.y - 20);
+    await expect(fan).toHaveAttribute('data-open', '');
+    await pickStage(page, '適配');
+    await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
+    await page.mouse.move(900, 300);
+    await expect(fan).not.toHaveAttribute('data-open', '');
     await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await showStage(page, 'create');
+  });
+
+  await test.step('關閉全部作品分頁：都關掉，「已開 N 個作品」跟著不見', async () => {
+    await goTo(page, '全部作品');
+    await chip(page).click();
+    await page
+      .getByRole('menu', { name: '已開的作品' })
+      .getByRole('menuitem', { name: '關閉全部作品分頁' })
+      .click();
+    await expect(chip(page)).toHaveCount(0);
+    await expect(tablist(page).getByRole('tab')).toHaveCount(0);
+    await expect(page.locator('.v2-fan')).toHaveCount(0);
   });
 });
