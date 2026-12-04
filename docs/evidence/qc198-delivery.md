@@ -65,3 +65,22 @@
 
 ## Gate 摘要
 
+
+最終 `pnpm gate`（第 4 次，worktree 根目錄，exit 0，全綠）：
+
+- typecheck ok（23 s）；lint ok（45 s）；format ok（17 s）
+- unit：1853 passed / 0 failed / 1853 total，13 個套件
+- e2e normal：238 passed / 0 failed / 0 flaky / 11 skipped / 249 total
+- e2e motion：238 passed / 0 failed / 0 flaky / 11 skipped / 249 total（與 normal 總數相同）
+- e2e v1：175 passed / 0 failed / 0 flaky / 10 skipped / 185 total
+- 負載：開始 15.32（typecheck），e2e 開跑 10.92，結束 11.71；全程 1296 s。
+
+### 前三次 gate 的失敗（都與圖標無關）
+
+| 次 | 結果 | 負載 | 失敗項目 | 單跑結果 |
+| --- | --- | --- | --- | --- |
+| 1 | e2e motion 1 failed（normal 238／v1 175 皆綠） | 峰值 26（單元測試步驟）；e2e 開跑 5.8 | `asset-viewer.spec.ts:81` 逾時 30 s | 重跑 normal＋motion 都通過；QC-192 的 gate 也曾在高負載下失敗過同一支 |
+| 2 | e2e normal 1 failed（motion 238／v1 175 綠） | e2e 開跑 2.9，結束 7.9 | `prompts-page.spec.ts:91` 的「搜尋：命中的字標出來」：清空搜尋框後，列表還停在「口吻」的篩選 | `--repeat-each 8` 40/40 通過 |
+| 3 | e2e normal 1 failed（同上，同一步驟） | e2e 開跑 8.8，結束 10.3 | 同上 | 另在 3 workers＋10 個 CPU 吃滿程式下再跑 30 次全過 |
+
+- 這個改動沒有碰 Prompt 頁（`PromptsPage.tsx` 的搜尋框是同步的受控輸入，沒有計時器），也沒有 `.pi` 之類會撞名的 CSS（已搜尋）。`prompts-page` 在單跑共 70 次全過；只在整套 gate 裡偶發，第 1、4 次 gate 都過。我判斷是既有的偶發問題，**不是本次改動造成**，沒有改它；只是沒有證據排除，列為 NOT_VERIFIED，建議開張任務查。
