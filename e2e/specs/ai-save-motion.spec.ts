@@ -32,14 +32,15 @@ const saveChip = (page: Page) =>
         .getByRole('contentinfo', { name: '狀態列' })
         .locator('.ui-save')
     : page.locator('.tab-pane:not([hidden]) .save-status .save-chip');
-/** Only one label: v1 the chip's one inner text; v2 one state each in the status and top bars. */
+/** Only one label: v1 the chip's one inner text; v2 one state in the window, the status bar's (QC-196). */
 async function expectOneLabel(page: Page): Promise<void> {
   if (!V2) {
     await expect(saveChip(page).locator('.save-chip__in')).toHaveCount(1);
     return;
   }
   await expect(saveChip(page)).toHaveCount(1);
-  await expect(page.getByRole('group', { name: '儲存狀態' }).locator('.ui-save')).toHaveCount(1);
+  await expect(page.locator('.ui-save:visible')).toHaveCount(1);
+  await expect(page.locator('header.v2-top .ui-save')).toHaveCount(0);
 }
 
 async function shot(page: Page, name: string): Promise<void> {
