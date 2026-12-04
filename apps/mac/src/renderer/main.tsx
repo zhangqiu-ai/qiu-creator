@@ -3,6 +3,7 @@ import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/inter/wght-italic.css';
 import { buildCssVariables } from '@qiu-creator/design-tokens';
 import '@qiu-creator/markdown-editor-web/style.css';
+import '@qiu-creator/platform-icons/style.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';

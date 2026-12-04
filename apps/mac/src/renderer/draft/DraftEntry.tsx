@@ -1,3 +1,4 @@
+import { PlatformIcon } from '@qiu-creator/platform-icons';
 import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
 import { useState } from 'react';
 import { Dialog } from '../Dialog.js';
@@ -88,7 +89,10 @@ export function DraftButton({
           align="end"
           sideOffset={6}
         >
-          <b className="dr-guide__title">{t('draft.guideTitle')}</b>
+          <b className="dr-guide__title pi-name">
+            <PlatformIcon platform="wechat_mp" size={16} />
+            {t('draft.guideTitle')}
+          </b>
           <p>{t('draft.guideBody')}</p>
           <div className="dr-guide__actions">
             <button

@@ -1,4 +1,5 @@
 import { Radio, RadioGroup } from '@ui-sdk/react/radio';
+import { PlatformIcon } from '@qiu-creator/platform-icons';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import {
   charCount,
@@ -1341,6 +1342,7 @@ function LimitChip({
         onOpen(count.platform);
       }}
     >
+      <PlatformIcon platform={count.platform} size={13} />
       {text}
     </button>
   );

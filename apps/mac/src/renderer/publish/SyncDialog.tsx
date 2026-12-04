@@ -1,4 +1,5 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
+import { PlatformIcon } from '@qiu-creator/platform-icons';
 import {
   platformFields,
   type ApplyFieldOutcome,
@@ -20,7 +21,7 @@ import { t } from '../i18n.js';
 import { Icon } from '../Icon.js';
 import type { OverrideSession, OverrideState } from '../preview/override-session.js';
 import { Value as SyncValue } from './ApplyDialog.js';
-import { fieldName, platformName } from './PublishData.js';
+import { fieldName, PlatformName, platformName } from './PublishData.js';
 import { completionOf, type PublishValues } from './publish-model.js';
 
 /*
@@ -111,12 +112,15 @@ function CheckRow({
   checked,
   disabled = false,
   label,
+  platform,
   note,
   onChange,
 }: {
   checked: boolean;
   disabled?: boolean;
   label: string;
+  /** Draws that platform's icon before the label. */
+  platform?: Platform;
   note?: string;
   onChange: (next: boolean) => void;
 }) {
@@ -134,7 +138,10 @@ function CheckRow({
           <Icon name="check" size={11} />
         </CheckboxIndicator>
       </Checkbox>
-      <span>{label}</span>
+      <span className="pi-name">
+        {platform !== undefined && <PlatformIcon platform={platform} size={14} />}
+        {label}
+      </span>
       {note !== undefined && note !== '' && <span className="sync__note">{note}</span>}
     </label>
   );
@@ -360,7 +367,9 @@ export function SyncDialog({
           <>
             <p className="sync__from">
               {t('workV2.syncFrom')}
-              <b>{platformName(from)}</b>
+              <b>
+                <PlatformName platform={from} />
+              </b>
             </p>
             <fieldset className="sync__group">
               <legend>{t('workV2.syncTargets')}</legend>
@@ -369,6 +378,7 @@ export function SyncDialog({
                   <CheckRow
                     key={p}
                     label={platformName(p)}
+                    platform={p}
                     note={targetState(p, valuesOf(p))}
                     checked={targets.has(p)}
                     onChange={(next) => {
@@ -451,12 +461,14 @@ export function SyncDialog({
             </p>
             <ul className="sync__list">
               {conflicts.map((c) => {
-                const target = `${platformName(c.platform)} · ${fieldName(c.field, c.platform)}`;
+                const target = fieldName(c.field, c.platform);
                 const mark = c.mark === 'user' || c.mark === 'agent' ? markName(c.mark) : null;
                 return (
                   <li key={id(c)} className="sync__item">
                     <div className="sync__head">
-                      <b>{target}</b>
+                      <b>
+                        <PlatformName platform={c.platform} /> · {target}
+                      </b>
                       {mark !== null && (
                         <span className="sync__mark">
                           <Icon name="lock" size={11} />

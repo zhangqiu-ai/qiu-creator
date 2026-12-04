@@ -46,18 +46,11 @@
 :root[data-shell='v2'] .pv-tab2[aria-selected='true'] .pv-tab2__name {
   font-weight: 600;
 }
-:root[data-shell='v2'] .pv-tab2 > svg {
-  flex: none;
+:root[data-shell='v2'] .pv-tab2 > .pi {
+  margin-right: 3px;
 }
-:root[data-shell='v2'] .pv-tab2[data-state='full'] > svg {
-  color: var(--ui-status-success);
-}
-:root[data-shell='v2'] .pv-tab2[data-state='todo'] > svg,
 :root[data-shell='v2'] .pv-tab2[data-state='todo'] .pv-tab2__state {
   color: var(--ui-status-warning);
-}
-:root[data-shell='v2'] .pv-tab2[data-state='empty'] > svg {
-  color: var(--ui-text-muted);
 }
 :root[data-shell='v2'] .pv-tab2__state {
   color: var(--ui-text-secondary);
@@ -438,6 +431,9 @@
   color: var(--ui-text-primary);
 }
 :root[data-shell='v2'] .pcheck__platform {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   margin-left: auto;
   color: var(--ui-text-secondary);
   font-size: 12px;
@@ -635,4 +631,12 @@
 }
 :root[data-shell='v2'] .pd-note--warn[role='alert'] > svg {
   color: var(--ui-status-error);
+}
+
+/* A platform's icon beside its name wherever a list or a dialog names it (QC-198). */
+.pi-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
 }

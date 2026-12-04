@@ -1,4 +1,5 @@
 import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
+import { PlatformIcon } from '@qiu-creator/platform-icons';
 import type {
   AiImageSource,
   AssetRecord,
@@ -1241,9 +1242,14 @@ function AiSourceInfo({
           <>
             <dt>{t('assets.aiPlatform')}</dt>
             <dd>
-              {source.platform === null
-                ? t('assets.aiWorkCover')
-                : t(PLATFORM_SHORT_KEY[source.platform])}
+              {source.platform === null ? (
+                t('assets.aiWorkCover')
+              ) : (
+                <span className="pi-name">
+                  <PlatformIcon platform={source.platform} size={14} />
+                  {t(PLATFORM_SHORT_KEY[source.platform])}
+                </span>
+              )}
             </dd>
           </>
         )}

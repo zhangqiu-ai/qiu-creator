@@ -1,0 +1,30 @@
+/* PlatformIcon (QC-198): tile, status dot. Colours of the tile itself live in the SVG. */
+.pi {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  line-height: 0;
+  vertical-align: -0.15em;
+}
+.pi > svg {
+  display: block;
+}
+.pi__dot {
+  position: absolute;
+  right: -35%;
+  bottom: -35%;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--qc-surface, #fff);
+}
+.pi__dot[data-status='ok'] {
+  background: #1f8a5f;
+}
+.pi__dot[data-status='warn'] {
+  background: #d38a12;
+}
+html[data-theme='dark'] .pi__dot[data-status='ok'] {
+  background: #3fae7c;
+}
+html[data-theme='dark'] .pi__dot[data-status='warn'] {
+  background: #e0a03a;
+}

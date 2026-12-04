@@ -1,5 +1,6 @@
 import { Button } from '@ui-sdk/react/button';
-import { Icon, type IconName } from './Icon.js';
+import { PlatformIcon } from '@qiu-creator/platform-icons';
+import { Icon } from './Icon.js';
 import { t } from './i18n.js';
 import { shortPlatform } from './image-post.js';
 import { useWorkFrameOf, type PlatformReport } from './work-v2.js';
@@ -20,14 +21,6 @@ function toneOf(p: PlatformReport): Tone {
   if (p.filled === 0) return 'empty';
   return p.filled >= p.total ? 'done' : 'partial';
 }
-
-const ICON: Record<Tone, IconName> = {
-  done: 'checkCircle',
-  partial: 'alertCircle',
-  empty: 'circleDashed',
-  over: 'alertCircle',
-  conflict: 'xCircle',
-};
 
 function stateText(p: PlatformReport, tone: Tone): string {
   if (tone === 'conflict') return t('workV2.conflict');
@@ -72,7 +65,11 @@ export function PublishGlance({
                     toAdapt(p.platform);
                   }}
                 >
-                  <Icon name={ICON[tone]} size={16} />
+                  <PlatformIcon
+                    platform={p.platform}
+                    size={16}
+                    status={tone === 'done' ? 'ok' : 'warn'}
+                  />
                   <span className="v2-glance__text">
                     <b>{shortPlatform(p.platform)}</b>
                     <span className="v2-glance__state">{stateText(p, tone)}</span>

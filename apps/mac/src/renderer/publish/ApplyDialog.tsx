@@ -17,7 +17,7 @@ import { Dialog } from '../Dialog.js';
 import { t } from '../i18n.js';
 import { Icon } from '../Icon.js';
 import type { OverrideSession, OverrideState } from '../preview/override-session.js';
-import { fieldName, platformName } from './PublishData.js';
+import { fieldName, PlatformName, platformName } from './PublishData.js';
 import { applyRows, type ApplyRow, type PublishValues } from './publish-model.js';
 
 /**
@@ -304,7 +304,9 @@ export function ApplyDialog({
                       <Icon name="check" size={11} />
                     </CheckboxIndicator>
                   </Checkbox>
-                  <b>{platformName(row.platform)}</b>
+                  <b>
+                    <PlatformName platform={row.platform} />
+                  </b>
                 </label>
                 <span className="pd-apply__body">
                   <Value field={field} value={skipped ? valueOfSource(field, source) : row.value} />
@@ -371,11 +373,12 @@ function ResultRow({
   onUndo: () => void;
 }) {
   const outcome = item.fields.find((f) => f.field === field);
-  const name = platformName(item.platform);
   if (item.error === 'revision_conflict')
     return (
       <li className="pd-apply__row" role="alert">
-        <b>{name}</b>
+        <b>
+          <PlatformName platform={item.platform} />
+        </b>
         <span className="pd-apply__why pd-apply__why--bad">{t('publish.resConflict')}</span>
         <button type="button" className="btn btn--small" disabled={busy} onClick={onRetry}>
           {t('common.retry')}
@@ -385,7 +388,9 @@ function ResultRow({
   const written = outcome !== undefined && outcome.result !== 'skipped';
   return (
     <li className="pd-apply__row">
-      <b>{name}</b>
+      <b>
+        <PlatformName platform={item.platform} />
+      </b>
       <span className={`pd-apply__why pd-apply__why--${written ? 'ok' : 'muted'}`}>
         {undone ? t('publish.undone') : outcome === undefined ? '' : outcomeLine(outcome)}
       </span>

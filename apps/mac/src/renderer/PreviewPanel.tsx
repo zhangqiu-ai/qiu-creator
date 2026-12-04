@@ -12,6 +12,7 @@ import {
   imagesLimit,
 } from '@qiu-creator/contracts';
 import { formatShortDate } from '@qiu-creator/i18n';
+import { PlatformIcon } from '@qiu-creator/platform-icons';
 import { getTemplate, PLATFORM_SHORT_KEY, PLATFORMS } from '@qiu-creator/platform-preview';
 import {
   useCallback,
@@ -767,10 +768,11 @@ export function PreviewPanel({
                 data-state={full ? 'full' : empty ? 'empty' : 'todo'}
               >
                 {/* QC-182 G9: a new state is a new element and comes in where it was. */}
-                <Icon
+                <PlatformIcon
                   key={full ? 'full' : empty ? 'empty' : 'part'}
-                  name={full ? 'checkCircle' : empty ? 'circleDashed' : 'alertCircle'}
-                  size={14}
+                  platform={p}
+                  size={18}
+                  status={full ? 'ok' : 'warn'}
                 />
                 <span className="pv-tab2__name">{shortName(p)}</span>
                 <span key={state} className="pv-tab2__state num">
@@ -805,6 +807,7 @@ export function PreviewPanel({
               className="pv-tab"
               title={`${shortName(p)} · ${label}${warn ? ` · ${t('library.overLimit')}` : ''}`}
             >
+              <PlatformIcon platform={p} size={14} />
               {shortName(p)}
               {done !== null &&
                 (full ? (
