@@ -1,3 +1,9 @@
+## QC-195: 作品卡草稿標記仍會遮住項目標籤
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+**Done:** 2026-12-04。根因：.plabel__group 不能收縮、標籤膠囊不裁切，窄卡片裡「#n」溢出膠囊畫到草稿標記底下；QC-193 的測試只量膠囊自身盒子。修法：group 改 display:contents、標籤 overflow:hidden，收縮順序專案名→系列名，「›」「#n」不縮；草稿標記完整，卡片 ≤184px 且有系列時退成純圖示（tooltip／aria 不變）。新 e2e library-draft-overlap.spec（4 寬度 × 格狀／列表，bounding box 不相交、#n 在膠囊內）。gate（開跑負載 13）：unit 1846/0；一般 235/0/11、動效 235/0/11、v1 173/0/10。證據 docs/evidence/qc195-*。NOT_VERIFIED：打包版。
+
 ## QC-191: 創作／適配／發佈切換移到頂部置中、hover 顯示
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend, prototype
