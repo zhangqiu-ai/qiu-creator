@@ -8,14 +8,6 @@
 
 **Started:** 2026-12-05
 
-## QC-208: 頁間後端：作品對話、串流、改寫工具、MCP
-
-**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
-
-依 PT-20261205-001 與決策 2026-12-05「頁間」。作品對話持久化（migration，只存文字）、`/api/v1/works/:id/conversation` 讀取／送出／停止、對話回覆串流經 SSE、模型可呼叫只改標明目標的改寫工具（原稿走既有改寫寫入，平台欄走 variants），檢查發布沿用現有規則；MCP 同步。整套 gate。先交 contracts 讓前端開工。
-
-**Started:** 2026-12-05
-
 ## QC-210: 頁間正文揭示動效（筆尖與橡皮）
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend

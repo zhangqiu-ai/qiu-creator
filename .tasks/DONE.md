@@ -1,3 +1,9 @@
+## QC-208: 頁間後端：作品對話、串流、改寫工具、MCP
+
+**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
+
+**Done:** 2026-12-05。Migration 0032 `work_conversation_messages`（附回滾）；GET／POST／DELETE conversation，停止沿用 job cancel；Anthropic（作品塊 prompt caching）、OpenAI Responses、New API、Gemini 串流，`conversation.stream` SSE、約 400 ms 落庫可補齊；`rewrite_target` 只改本輪目標（正文 acceptAi 快照、平台欄 variants 帶 aiJobId、衝突留候選）；檢查發布走既有規則；歷史 16k 截斷；MCP `work_conversation_get`，送出與清空列排除。順修：跑過 AI 的作品無法永久刪除（ai_jobs.source_revision FK）。gate：typecheck／lint／format／單元 1883/0 通過；e2e 高負載下一般 245/0、v1 176/1、動效 241/4，失敗皆為負載症狀，低負載單跑全過（總監採納）。真實供應商串流 NOT_VERIFIED。
+
 ## QC-213: 游標在正文時，雙擊分頁改名失效
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
