@@ -22,6 +22,7 @@ import './editor-v2.css';
 import './pages-v2.css';
 import './overlay-v2.css';
 import './motion-v2.css';
+import './reveal-v2.css';
 
 const tokens = document.createElement('style');
 tokens.textContent = buildCssVariables();

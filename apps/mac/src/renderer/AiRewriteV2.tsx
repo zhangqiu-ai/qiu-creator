@@ -7,6 +7,7 @@ import { currentModel, useAiLibrary } from './ai-library.js';
 import { FullTextResults } from './FullTextResults.js';
 import { Icon, type IconName } from './Icon.js';
 import { t } from './i18n.js';
+import { revealFor, useReveal } from './RevealLayer.js';
 
 /*
  * v2's AI inspector, 改寫 (QC-161 M3, PT-20261130-003 檢查器 board and V-02):
@@ -44,6 +45,7 @@ export function RewriteTabV2({
 }: AiPanelProps) {
   const s = useStore(rewrite);
   const ft = useStore(fullText);
+  const reveal = useReveal(rewrite);
   const { state: choices } = useAiLibrary();
   const custom = (choices.prompts ?? []).filter(
     (p) => !p.builtin && (p.scene === 'selection' || p.scene === 'full'),
@@ -176,6 +178,18 @@ export function RewriteTabV2({
                 {s.done.label}
                 {doneN !== undefined && <span className="num"> · r{String(doneN)}</span>}
               </span>
+              {reveal.playing !== null && (
+                // QC-210: ends the playback only; 停止 (while generating) is what cancels.
+                <button
+                  type="button"
+                  className="ui-btn ui-btn--ghost ui-btn--sm ai2__reveal-now"
+                  onClick={() => {
+                    revealFor(rewrite).skip();
+                  }}
+                >
+                  {t('workV2.revealNow')}
+                </button>
+              )}
               <button
                 type="button"
                 className="ui-btn ui-btn--ghost ui-btn--sm ai2__undo"
@@ -198,6 +212,20 @@ export function RewriteTabV2({
                     </p>
                   ),
                 )}
+              </div>
+            )}
+            {reveal.summarySeq === s.done.seq && (
+              <div className="ai2__sum">
+                <div className="ai2__sum-part">
+                  <p className="ai2__sum-label">{t('workV2.revealBefore')}</p>
+                  <p className="ai2__sum-text">{s.done.original}</p>
+                </div>
+                <div className="ai2__sum-part">
+                  <p className="ai2__sum-label">{t('workV2.revealAfter')}</p>
+                  <p className="ai2__sum-text">
+                    {s.done.written.slice(s.done.range.start, s.done.range.end)}
+                  </p>
+                </div>
               </div>
             )}
             <p className="ai2__card-foot">
