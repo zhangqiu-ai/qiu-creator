@@ -187,6 +187,8 @@ export const AIActionSchema = z.enum([
   'image_generation',
   /** Write or rewrite a prompt-library entry (QC-075). */
   'prompt_suggestion',
+  /** A 頁間 conversation reply (QC-208). */
+  'conversation',
 ]);
 export type AIAction = z.infer<typeof AIActionSchema>;
 

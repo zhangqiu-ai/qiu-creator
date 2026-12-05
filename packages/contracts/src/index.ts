@@ -24,3 +24,4 @@ export * from './text-script.js';
 export * from './publishing.js';
 export * from './publish-data.js';
 export * from './publish-check.js';
+export * from './conversation.js';
