@@ -209,4 +209,12 @@ test('QC-212 capture the v2 app for the local prototype', async ({ desktop }) =>
   await page.waitForTimeout(600);
   await shoot(page, 'publish');
   await snapshot(page, 'publish');
+  // 公眾號 in front: the one platform with a delivery (傳到草稿箱) and blocking checks
+  await page
+    .locator('.tab-pane:not([hidden]) .v2-platbar')
+    .getByRole('tab', { name: /公眾號/ })
+    .click();
+  await page.waitForTimeout(600);
+  await shoot(page, 'publish-wx');
+  await snapshot(page, 'publish-wx');
 });

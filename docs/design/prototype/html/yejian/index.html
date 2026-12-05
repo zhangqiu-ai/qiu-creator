@@ -46,6 +46,31 @@
     </div>
     <div class="sr" id="live" aria-live="polite"></div>
 
+    <!-- 方向說明: not part of the app; ?clean=1 hides it -->
+    <aside class="yjdir" id="yjDir" data-open="true" aria-label="方向說明">
+      <div class="yjdir__h">
+        <b>方向說明 · 適配與發布（QC-212）</b><span class="sp"></span
+        ><button class="ui-btn ui-btn--ghost ui-btn--sm" id="yjDirBtn" aria-expanded="true">
+          收起
+        </button>
+      </div>
+      <ol>
+        <li>
+          適配、發布都是兩欄：中央工作區，右邊停靠頁間；寬度 960 以上不蓋住任何欄位，更窄沿用抽屜。
+        </li>
+        <li>
+          適配中央直接改這個平台的標題、摘要、標籤、封面；原稿收成「查看原稿」，格式列換成平台欄位工具。
+        </li>
+        <li>
+          欄位的 AI 動作都搬進頁間：點哪一欄，頁間的目標和快捷指令就跟到哪一欄；欄位只留「AI 填入 ·
+          撤銷」。
+        </li>
+        <li>
+          發布中央只放平台預覽；檢查是頁間的「檢查發布」卡片，有阻塞時主按鈕旁一直顯示「N 項阻塞」。
+        </li>
+      </ol>
+    </aside>
+
     <!-- prototype controls: not part of the app; ?clean=1 hides them -->
     <div class="pctl" id="ctl">
       <button class="pctl__toggle" id="ctlToggle" aria-expanded="false" aria-controls="ctlBody">
@@ -64,6 +89,18 @@
           <span>外觀</span>
           <div class="seg" id="c-theme">
             <button data-v="light">淺色</button><button data-v="dark">深色</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span>平台</span>
+          <div class="seg" id="c-plat">
+            <button data-v="xhs">小紅書</button><button data-v="wx">公眾號</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span>公眾號帳號</span>
+          <div class="seg" id="c-account">
+            <button data-v="0">未連接（阻塞）</button><button data-v="1">已連接</button>
           </div>
         </div>
         <div class="grp">
@@ -98,7 +135,9 @@
           <button class="cbtn" id="d-short">短句：/縮寫 開場末句</button>
           <button class="cbtn" id="d-long">跨行：把開場縮成兩句</button>
           <button class="cbtn" id="d-xhs">適配：縮短小紅書標題</button>
+          <button class="cbtn" id="d-tags">適配：補小紅書標籤</button>
           <button class="cbtn" id="d-check">發布：檢查發布</button>
+          <button class="cbtn" id="d-block">發布：公眾號阻塞</button>
           <button class="cbtn" id="d-reset">重設</button>
         </div>
         <p class="pctl__hint">
@@ -115,6 +154,7 @@
     <script src="../app-snapshots/adapt.js"></script>
     <script src="../app-snapshots/adapt-wx.js"></script>
     <script src="../app-snapshots/publish.js"></script>
+    <script src="../app-snapshots/publish-wx.js"></script>
     <script src="page.js"></script>
   </body>
 </html>
