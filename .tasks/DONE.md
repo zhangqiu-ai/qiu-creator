@@ -1,3 +1,11 @@
+## QC-205: 改名時同步正文首個相同的 H1
+
+**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
+
+使用者 2026-12-05 決定「相同時一起改」：改作品標題時，若正文第一個區塊是 H1 且文字和舊標題完全相同，H1 一起改成新標題；不同就不動。適用所有改名入口（頂列雙擊、分頁雙擊、作品庫重新命名），放在共用改名路徑。寫正文照既有規則：帶 base_revision、寫入前快照、歷史可一鍵恢復；編輯器開著且有未存內容時，以編輯器當下內容與版本為準，不能蓋掉使用者剛打的字。優先一個請求同時更新標題與正文（同一 revision）；API 不支援時說明方案，改 API 要同步 MCP 與 docs/architecture.md。針對性驗證；補 e2e（相同→同步、不同→不動、有未存編輯、409）。
+
+**Done:** 2026-12-05。@qiu-creator/domain 新增 renameLeadingHeading（略過 front matter 與空行，只認 ATX `#` 且文字與舊標題完全相同）；WorkSession.rename 對開著的作品改草稿（未存的字一起存、同一 revision、編輯器重載），作品庫等未開作品走同一 PATCH（title＋markdown＋base_revision，讀到的 revision 不同就只改標題、讓 409 照常）。architecture.md 改名一節更新；服務端 PATCH 與 MCP 不變。驗證（針對性）：domain 65、mac 713 單元；e2e 一般 12/12、動效 12/12、v1 10/10；typecheck／eslint／prettier 乾淨（負載 <6.2）。派工 05:09 → 合併 05:29（中途改用新規則並移除證據檔）。
+
 ## QC-204: 作品頁頂列標題雙擊原地改名
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
