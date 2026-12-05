@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-Hant" data-shell="v2">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>qiu-creator 本地原型</title>
+    <link rel="stylesheet" href="assets/tokens.css" />
+    <link rel="stylesheet" href="assets/app.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--ui-bg-app);
+        color: var(--ui-text-primary);
+        font-size: 14px;
+        line-height: 22px;
+      }
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 40px 32px 80px;
+      }
+      h1 {
+        font-size: 24px;
+        line-height: 32px;
+        margin: 0 0 6px;
+      }
+      h2 {
+        font-size: 17px;
+        margin: 36px 0 12px;
+      }
+      .lead {
+        color: var(--ui-text-secondary);
+        margin: 0 0 4px;
+      }
+      .meta {
+        font-size: 12.5px;
+        color: var(--ui-text-muted);
+      }
+      .meta code {
+        font-size: 12px;
+      }
+      .theme {
+        float: right;
+        display: inline-flex;
+        gap: 4px;
+      }
+      .theme button {
+        height: 28px;
+        padding: 0 10px;
+        border-radius: var(--ui-radius-sm);
+        border: 1px solid var(--ui-border-subtle);
+        background: var(--ui-bg-surface);
+        color: var(--ui-text-primary);
+        font: inherit;
+        font-size: 12.5px;
+      }
+      .theme button[aria-pressed='true'] {
+        background: var(--ui-action-primary);
+        color: var(--ui-on-action-primary);
+      }
+      .page {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 16px;
+      }
+      .shot {
+        display: block;
+        border: 1px solid var(--ui-border-subtle);
+        border-radius: var(--ui-radius-md);
+        overflow: hidden;
+        background: var(--ui-bg-surface);
+        color: inherit;
+        text-decoration: none;
+      }
+      .shot img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16 / 10;
+        object-fit: cover;
+        border-bottom: 1px solid var(--ui-border-subtle);
+      }
+      .shot span {
+        display: block;
+        padding: 8px 12px;
+        font-weight: 600;
+      }
+      .shot:hover {
+        border-color: var(--ui-border-control);
+      }
+      .states {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 14px;
+      }
+      .states a {
+        display: inline-flex;
+        align-items: center;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 14px;
+        border: 1px solid var(--ui-border-subtle);
+        background: var(--ui-bg-surface);
+        color: var(--ui-text-primary);
+        text-decoration: none;
+        font-size: 12.5px;
+      }
+      .states a:hover {
+        background: var(--ui-bg-hover);
+      }
+      .todo {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 10px;
+      }
+      .todo div {
+        border: 1px dashed var(--ui-border-subtle);
+        border-radius: var(--ui-radius-md);
+        padding: 12px;
+        color: var(--ui-text-muted);
+      }
+      .todo b {
+        display: block;
+        color: var(--ui-text-secondary);
+      }
+      ul {
+        padding-left: 20px;
+        margin: 6px 0;
+      }
+      li {
+        margin: 2px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="theme" role="group" aria-label="外觀">
+        <button data-theme-v="light">淺色</button><button data-theme-v="dark">深色</button>
+      </div>
+      <h1>qiu-creator 本地原型</h1>
+      <p class="lead">
+        直接用瀏覽器打開，不連網、不連任何服務；內容全是合成資料，可以直接截圖做宣傳素材。
+      </p>
+      <p class="meta">
+        外觀與正式 v2 App 同源：token 由 <code>tools/sync.mjs</code> 從
+        <code>packages/design-tokens</code> 產生；樣式是 App 建置出的
+        <code>index-C4T8Ewgb.css</code>；圖示是 App 的 Icon 與 PlatformIcon；畫面是 App
+        對同一篇作品的實際 DOM（<code>tools/app-capture.spec.ts</code>，2026-12-05，main
+        <code>3750b788</code>）。頁面加 <code>?clean=1</code> 隱藏原型控制，加
+        <code>&amp;theme=dark</code> 看深色。
+      </p>
+
+      <h2>頁間：作品 AI 助手（QC-207 定案，QC-212 對齊正式 App）</h2>
+      <div class="page">
+        <a class="shot" href="yejian/index.html?stage=create"
+          ><img data-src="assets/thumbs/yejian-create" alt="頁間在創作階段" /><span>創作</span></a
+        >
+        <a class="shot" href="yejian/index.html?stage=adapt"
+          ><img data-src="assets/thumbs/yejian-adapt" alt="頁間在適配階段" /><span>適配</span></a
+        >
+        <a class="shot" href="yejian/index.html?stage=publish"
+          ><img data-src="assets/thumbs/yejian-publish" alt="頁間在發布階段" /><span>發布</span></a
+        >
+      </div>
+      <div class="states" aria-label="頁間的狀態">
+        <a href="yejian/index.html?preset=discuss">回評論</a>
+        <a href="yejian/index.html?preset=rewritten">已改寫（差異展開）</a>
+        <a href="yejian/index.html?preset=backtolatest">回到最新</a>
+        <a href="yejian/index.html?preset=slash">「/」指令</a>
+        <a href="yejian/index.html?preset=slashq">「/縮」篩選</a>
+        <a href="yejian/index.html?preset=scope">本輪目標</a>
+        <a href="yejian/index.html?preset=full">改寫全文確認</a>
+        <a href="yejian/index.html?preset=lm">語言與模型</a>
+        <a href="yejian/index.html?preset=fullprompt">全文 Prompt（只回答）</a>
+        <a href="yejian/index.html?preset=candidate">衝突：先留候選</a>
+        <a href="yejian/index.html?preset=stopped">已停止</a>
+        <a href="yejian/index.html?preset=failed">失敗</a>
+        <a href="yejian/index.html?preset=adapt">適配：縮短標題</a>
+        <a href="yejian/index.html?preset=adaptSwitched">適配：切到別的平台</a>
+        <a href="yejian/index.html?preset=extract">提取發布資料</a>
+        <a href="yejian/index.html?preset=publish">發布：檢查</a>
+        <a href="yejian/index.html?preset=empty&amp;reduce=1">減少動態效果</a>
+      </div>
+      <p class="meta">
+        改寫動效（A／B）、名稱、假延遲、下一次寫入的結果（成功、失敗、衝突）和四個示範都在頁面右上角的「原型控制」。
+      </p>
+
+      <h2>第二段（第一段驗收後才做）</h2>
+      <div class="todo">
+        <div><b>作品庫</b>未做</div>
+        <div><b>編輯：創作、適配、發布</b>未做</div>
+        <div><b>素材庫</b>未做</div>
+        <div><b>AI 工作台與 Prompt 庫</b>未做</div>
+        <div><b>設定</b>未做</div>
+        <div><b>⌘K 搜尋</b>未做</div>
+        <div><b>空狀態</b>未做</div>
+      </div>
+    </div>
+    <script>
+      // thumbnails and the pages follow the chosen theme
+      const Q = new URLSearchParams(location.search);
+      let theme = Q.get('theme') === 'dark' ? 'dark' : 'light';
+      function apply() {
+        document.documentElement.dataset.theme = theme;
+        document
+          .querySelectorAll('[data-theme-v]')
+          .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeV === theme)));
+        document
+          .querySelectorAll('img[data-src]')
+          .forEach((i) => (i.src = `${i.dataset.src}-${theme}.jpg`));
+        document.querySelectorAll('a[href^="yejian/"]').forEach((a) => {
+          const u = new URL(a.getAttribute('href'), location.href);
+          u.searchParams.set('theme', theme);
+          a.href = u.href;
+        });
+      }
+      document.querySelectorAll('[data-theme-v]').forEach((b) =>
+        b.addEventListener('click', () => {
+          theme = b.dataset.themeV;
+          apply();
+        }),
+      );
+      apply();
+    </script>
+  </body>
+</html>

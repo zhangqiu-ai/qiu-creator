@@ -1,0 +1,13 @@
+import { defineConfig } from '@playwright/test';
+
+/*
+ * QC-212: runs only the prototype's app capture (app-capture.spec.ts) on the built apps/mac,
+ * through the e2e desktop fixture (hidden window, temp CREATORHUB_HOME, fake AI).
+ */
+export default defineConfig({
+  testDir: '.',
+  testMatch: 'app-capture.spec.ts',
+  outputDir: '../../../../../tmp/playwright-qc212',
+  workers: 1,
+  use: { trace: 'off' },
+});
