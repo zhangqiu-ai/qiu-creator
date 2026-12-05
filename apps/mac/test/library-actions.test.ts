@@ -264,6 +264,39 @@ describe('changeWork: rename and status from 作品庫 and the tab bar', () => {
     expect(now.markdown).toContain('別處的修改');
   });
 
+  it('a work not open renames its first # heading reading the old title, in the same revision (QC-205)', async () => {
+    const same = await client.works.create({
+      title: '原名',
+      markdown: '# 原名\n\n正文\n',
+      source: 'mac-app',
+    });
+    const other = await client.works.create({
+      title: '原名',
+      markdown: '# 另一個\n',
+      source: 'mac-app',
+    });
+    expect((await changeWork(client, same, { title: '新名' }, new Map())).outcome).toBe('saved');
+    expect((await changeWork(client, other, { title: '新名' }, new Map())).outcome).toBe('saved');
+    const a = await client.works.get(same.id);
+    expect(a.markdown).toBe('# 新名\n\n正文\n');
+    expect((await client.works.revisions(same.id)).items).toHaveLength(2);
+    expect((await client.works.get(other.id)).markdown).toBe('# 另一個\n');
+  });
+
+  it('a work open in a tab renames its heading from the editor draft, unsaved typing kept (QC-205)', async () => {
+    const work = await client.works.create({
+      title: '原名',
+      markdown: '# 原名\n',
+      source: 'mac-app',
+    });
+    const session = new WorkSession(client, work, { autosaveMs: 60_000 });
+    const handles: EditorHandles = new Map([[work.id, sessionHandle(session, () => undefined)]]);
+    session.edit({ markdown: '# 原名\n\n剛打的字\n' });
+    expect((await changeWork(client, work, { title: '新名' }, handles)).outcome).toBe('saved');
+    expect((await client.works.get(work.id)).markdown).toBe('# 新名\n\n剛打的字\n');
+    session.dispose();
+  });
+
   it('a work open in a tab changes through its editor session, keeping its unsaved edits', async () => {
     const work = await client.works.create({ title: '開著的', markdown: '一', source: 'mac-app' });
     const session = new WorkSession(client, work);

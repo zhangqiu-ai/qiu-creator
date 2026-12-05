@@ -1,5 +1,6 @@
 import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
 import type { AiImagePlacement, WorkDetail, WorkMedia, WorkStatus } from '@qiu-creator/contracts';
+import { renameLeadingHeading } from '@qiu-creator/domain/title-heading';
 import { t } from './i18n.js';
 
 export type SaveStatus = 'saved' | 'dirty' | 'saving' | 'error' | 'conflict';
@@ -237,6 +238,25 @@ export class WorkSession {
       change.cover !== undefined ||
       change.video !== undefined;
     this.schedule(immediate ? 0 : this.autosaveMs);
+  }
+
+  /**
+   * Rename (QC-052), and since QC-205 also rename the article's first `#`
+   * heading when it reads the current title. Works on the draft as it is now,
+   * unsaved typing included, and saves both in one revision. A changed body
+   * bumps `epoch` so the editor reloads it, as an accepted AI write does.
+   */
+  rename(title: string): void {
+    if (this.state.readOnly !== null || this.disposed) return;
+    const { draft } = this.state;
+    const markdown =
+      this.kind === 'article' ? renameLeadingHeading(draft.markdown, draft.title, title) : null;
+    if (markdown === null) {
+      this.edit({ title });
+      return;
+    }
+    this.edit({ title, markdown });
+    this.set({ epoch: this.state.epoch + 1 });
   }
 
   setComposing(composing: boolean): void {

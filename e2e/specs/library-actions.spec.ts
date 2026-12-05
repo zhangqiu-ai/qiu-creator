@@ -70,6 +70,9 @@ test('作品庫：卡片縮小、原地改名、右鍵選單、改狀態復原�
     if (w === undefined) throw new Error(`no work ${title}`);
     return w;
   };
+  /** For polls after a rename: the card shows the name before it is saved, so it may not be found yet. */
+  const savedTitle = async (title: string) =>
+    (await c.works.list({ limit: 50 })).items.find((x) => x.title === title)?.title ?? null;
 
   await goTo(page, '全部作品');
   await expect(works(page).locator('.wcard')).toHaveCount(TITLES.length);
@@ -112,7 +115,7 @@ test('作品庫：卡片縮小、原地改名、右鍵選單、改狀態復原�
     await field.fill('京都散步・秋');
     await page.keyboard.press('Enter');
     await expect(card(page, '京都散步・秋')).toBeVisible();
-    await expect.poll(async () => (await byTitle('京都散步・秋')).title).toBe('京都散步・秋');
+    await expect.poll(() => savedTitle('京都散步・秋')).toBe('京都散步・秋');
   });
 
   await test.step('改名失焦即儲存；清空名稱不送出', async () => {
@@ -124,7 +127,8 @@ test('作品庫：卡片縮小、原地改名、右鍵選單、改狀態復原�
     await card(page, '秋天的咖啡店').locator('.wcard__title').dblclick();
     await field.fill('秋天的咖啡店 二訪');
     await page.locator('.page__title').click();
-    await expect.poll(async () => (await byTitle('秋天的咖啡店 二訪')).status).toBe('drafting');
+    await expect.poll(() => savedTitle('秋天的咖啡店 二訪')).toBe('秋天的咖啡店 二訪');
+    expect((await byTitle('秋天的咖啡店 二訪')).status).toBe('drafting');
   });
 
   await test.step('右鍵選單：改狀態子選單，鍵盤可操作，給復原', async () => {
@@ -242,7 +246,7 @@ test('作品庫：卡片縮小、原地改名、右鍵選單、改狀態復原�
     await shot(page, 'zh-Hant-6-rename-row');
     await page.keyboard.press('Enter');
     await expect(works(page).getByRole('row', { name: /晨間寫作/ })).toBeVisible();
-    await expect.poll(async () => (await byTitle('晨間寫作')).title).toBe('晨間寫作');
+    await expect.poll(() => savedTitle('晨間寫作')).toBe('晨間寫作');
     await works(page)
       .getByRole('row', { name: /晨間寫作/ })
       .click({ button: 'right' });
@@ -264,14 +268,14 @@ test('作品庫：卡片縮小、原地改名、右鍵選單、改狀態復原�
     await page.keyboard.press('Enter');
     await expect(active.locator('.tab__title')).toHaveText('打包清單');
     await expect(page.getByRole('textbox', { name: '標題' })).toHaveValue('打包清單');
-    await expect.poll(async () => (await byTitle('打包清單')).title).toBe('打包清單');
+    await expect.poll(() => savedTitle('打包清單')).toBe('打包清單');
 
     // The background tab from 在新分頁開啟 is there; rename it without loading it.
     const background = tabBar(page).getByRole('tab', { name: /^相機入門筆記/ });
     await background.locator('.tab__title').dblclick();
     await tabBar(page).getByRole('textbox').fill('相機筆記');
     await page.keyboard.press('Enter');
-    await expect.poll(async () => (await byTitle('相機筆記')).title).toBe('相機筆記');
+    await expect.poll(() => savedTitle('相機筆記')).toBe('相機筆記');
 
     await tabBar(page)
       .getByRole('tab', { name: /^打包清單/ })

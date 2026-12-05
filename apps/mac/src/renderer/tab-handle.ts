@@ -42,7 +42,9 @@ export function sessionHandle(s: WorkSession, onDiscard: () => void): EditorTabH
     },
     change: async (patch) => {
       if (s.snapshot.readOnly !== null) return 'failed';
-      s.edit(patch);
+      const { title, ...rest } = patch;
+      if (title !== undefined) s.rename(title);
+      if (Object.keys(rest).length > 0) s.edit(rest);
       await s.save();
       const { status } = s.snapshot;
       if (status === 'conflict') return 'conflict';

@@ -693,7 +693,11 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
   - 改狀態、加減標籤走與 PATCH 相同的寫入（貼圖與視頻作品的標籤寫進 front matter），產生新 revision；結果沒變的項目不寫入、revision 不變。
   - 批量刪除對外部作品一律只取消索引。
   - 冪等鍵：見「冪等鍵」一節。
-- **改名**：沿用 `PATCH /works/:id` 的 `title`，不另設端點。貼圖與視頻作品同時寫進 front matter 的 `title`；文章只改作品標題（資料庫與 revision 的標題），Markdown 內的 H1 與檔名都不動，外部檔案也不會被改名。重新掃描保留改過的標題。
+- **改名**：沿用 `PATCH /works/:id` 的 `title`，不另設端點。貼圖與視頻作品同時寫進 front matter 的 `title`；文章只改作品標題（資料庫與 revision 的標題），檔名不動，外部檔案也不會被改名。重新掃描保留改過的標題。
+  - **開頭同字的 H1（QC-205）：** App 的改名入口（作品列雙擊、分頁、作品庫）在正文第一個區塊是 `#` 標題、文字和舊標題完全相同時，把它一起改成新標題。比對時略過 front matter 與空行，前後空白不計。標題和正文用同一個 `PATCH`（`title`＋`markdown`、帶 `base_revision`）寫成同一個 revision。
+    - 作品開著時改的是編輯器當下的草稿，未存的字一起存，編輯器重新載入正文，和採用 AI 寫入時一樣。
+    - 其他情況都不動：不同的標題、Setext 標題、帶格式的標題、第二層以下的標題，以及貼圖與視頻作品。
+    - 服務端的 `PATCH` 與 MCP `work_update_meta` 只改標題，不碰正文；這條規則是 App 端的（`@qiu-creator/domain/title-heading`）。
 - **事件**：`work.trashed`（`data.removal`）、`work.restored`、`work.deleted`（`data.removal`、`data.reason`：`manual`／`empty`／`expired`）。
 - **權限**：刪除、恢復、批量需要 `write`（回收站保留 30 天，可以挽回）；永久刪除、清空、移到系統垃圾桶只限主權杖。
 
