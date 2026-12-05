@@ -170,6 +170,8 @@ export function StageFan({ workId, away }: { workId: string; away: boolean }) {
     const el = root.current;
     if (away || el === null) return;
     const onWheel = (e: WheelEvent) => {
+      // A trackpad pinch is a wheel with ctrlKey: it zooms, it does not scroll (QC-201).
+      if (e.ctrlKey) return;
       const target = scrollerUnder(el, e.clientX, e.clientY);
       if (target === null) return;
       const unit =

@@ -516,7 +516,7 @@ test('v2 階段扇形：主欄左下角、只有扇形接收滑鼠、懸停／�
     await waitForRest(page);
   });
 
-  await test.step('滾輪：滑鼠在扇形上（收合 48 內、展開 140 內）照樣捲動底下的正文', async () => {
+  await test.step('滾輪：滑鼠在扇形上（收合 48 內、展開 140 內）照樣捲動底下的正文；雙指縮放不捲（QC-201）', async () => {
     const DOC = '.tab-pane:not([hidden]) > main .editor__doc';
     const PANEL = '.tab-pane:not([hidden]) > .v2-stage > .panel .pd';
     const top = async (sel: string): Promise<number> =>
@@ -534,6 +534,11 @@ test('v2 階段扇形：主欄左下角、只有扇形接收滑鼠、懸停／�
       const x = o.x + 20;
       const y = o.y - 20;
       expect(await fanAt(page, x, y), where).toBe(true);
+      // QC-201: a trackpad pinch (a wheel with ctrlKey) zooms; over the fan it scrolls nothing,
+      // as beside it. The fan's handler runs as the event is sent, so the text would move now.
+      await page.evaluate(`document.elementFromPoint(${String(x)}, ${String(y)}).dispatchEvent(
+        new WheelEvent('wheel', { deltaY: 200, ctrlKey: true, clientX: ${String(x)}, clientY: ${String(y)}, bubbles: true }))`);
+      expect(await top(sel), `${where} pinch`).toBe(0);
       await page.evaluate(`document.elementFromPoint(${String(x)}, ${String(y)}).dispatchEvent(
         new WheelEvent('wheel', { deltaY: 200, clientX: ${String(x)}, clientY: ${String(y)}, bubbles: true }))`);
       await expect.poll(() => top(sel), where).toBe(200);
