@@ -4,8 +4,9 @@
 
 ## 位置
 
-- 唯一原型是 Design 畫布 <https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1>（私有，需分享後才能開啟）。原型不匯出到 repo。
-- 本資料夾只放帳本 [changes.json](changes.json) 和這份說明。每批改動一個條目，條目寫明畫布網址和版本。
+- 原型是本地 HTML：`html/`，入口 `html/index.html`（使用者 2026-12-05 決定）。用 `file://` 直接打開，不連網；與正式軟體對齊的規則見 DESIGN.md「原型流程」。
+- 舊的 Design 畫布 <https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1> 只留作歷史，不再更新。
+- 帳本 [changes.json](changes.json) 每批改動一個條目，寫明改了哪些頁面檔案。
 
 ## 流程
 

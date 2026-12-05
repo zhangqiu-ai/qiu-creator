@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-05 · 原型改為 repo 內本地 HTML（使用者決定），開 QC-212
+
+- DESIGN.md「原型流程」、prototype README、決策記錄、role-sessions 已改；Design 畫布只留歷史。
+
 ## 2026-12-05 · 核准 QC-207 頁間原型，開 QC-208–211 施工
 
 - 原型兩輪修正後使用者核准（頁間、動效 B）。先並行派 QC-208 後端與 QC-210 正文動效，QC-209 等 contracts。

@@ -1,5 +1,13 @@
 
 
+## QC-212: 本地 HTML 原型：頁間對齊正式軟體並搬進 repo，補齊 v2 主要畫面
+
+**Priority:** P1 | **Assignee:** qc-prototype | **Tags:** prototype
+
+使用者 2026-12-05：原型改用 repo 內本地 HTML（`docs/design/prototype/html/`，file:// 可開、不連網），要和正式軟體對齊，之後也作宣傳素材。第一段：頁間原型對齊 v2（token 從程式同步、外框／側欄／分頁／扇形／狀態列／文案照現況），搬進 repo，取代畫布上的版本。第二段：補齊 v2 主要畫面（作品庫、編輯三階段、素材庫、AI 工作台、設定、全域搜尋）的本地原型，作為之後原型與宣傳的基底。
+
+**Started:** 2026-12-05
+
 ## QC-208: 頁間後端：作品對話、串流、改寫工具、MCP
 
 **Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend

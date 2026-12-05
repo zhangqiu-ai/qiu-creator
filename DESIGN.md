@@ -1043,7 +1043,10 @@ v2 每一處狀態變化的逐項規格是 [v2 動效清單](docs/qc161/motion-v
 
 > 需求與重要狀態 → 唯一的高保真互動原型 → 使用者核准 → 用共用元件實作 → 視覺與互動驗收
 
-- **路徑**：唯一原型是 Claude Design 畫布 https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1（總監 2026-11-16 決定，取代原本指定的 `qiu-creator-prototype.html`）。repo 內只放帳本 `docs/design/prototype/changes.json` 與流程說明 `docs/design/prototype/README.md`，帳本條目記錄畫布網址與版本。不要另開第二張畫布或把可編輯的設計分散到 repo 的 HTML 檔，也不要把正式程式碼當成第一份設計提案。
+- **路徑**（使用者 2026-12-05 決定，取代 2026-11-16 的 Design 畫布）：原型是 repo 內的本地 HTML，放在 `docs/design/prototype/html/`，入口 `index.html` 連到各頁。每頁用 `file://` 直接打開就能看、能點：不連網、不依賴 claude.ai，字型、圖示、圖片都放在資料夾內（只用授權允許的檔案）。
+  - 原型要和正式軟體對齊：顏色、字級、間距與圓角用正式程式碼的 `--ui-*` 語義 token（從程式同步，不手抄）；外框、側欄、分頁、工具列、狀態列、文案與圖示照 v2 現況。正式軟體改了外框或共用元件，原型在同一輪補上。
+  - 這份原型也是對外宣傳素材的來源，所以內容一律是合成資料，不得放使用者真實作品或個人資訊；說明、標註、假設放在原型的控制列或註解裡，不混進介面本身。
+  - 帳本 `docs/design/prototype/changes.json` 照舊，每個條目記錄頁面檔案與提交。Design 畫布 https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1 保留為歷史，不再更新。
 - **條目**：
   - 每批改動在帳本登記一個條目：`PT-YYYYMMDD-NNN`，由總監配號。
   - 條目記錄頁面與狀態、實際執行的模型、狀態（pending、approved、superseded）、核准者與日期。
