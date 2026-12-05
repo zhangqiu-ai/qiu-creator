@@ -6114,6 +6114,157 @@
         "視頻號官方圖標（目前暫代，等使用者提供）",
         "平台圖標在真實 Retina 螢幕 13px 的清晰度（只看過 headless 2x）"
       ]
+    },
+    {
+      "id": "PT-20261205-001",
+      "title": "QC-207 頁間：右欄作品 AI 助手與正文改寫動效 A／B",
+      "date": "2026-12-05",
+      "status": "pending",
+      "model": "claude-opus-5-5",
+      "session": "qc-prototype",
+      "requestedBy": "開發總監（docs/design/prototype/qc207/brief.md）",
+      "userRequest": "依 brief：右欄改為跟著作品走的 AI 助手「頁間」，跨創作、適配、發布共用一段對話；問就回評論，說改、/ 指令、快捷動作才直接寫入正文並可復原；畫出 v2 AI 檢查器每項能力的新位置；正文改寫動效 A（靜態範圍＋完成差異）與 B（草擬筆尖＋局部擦寫＋逐字揭示）並列可切換；名稱頁間對照同席。",
+      "tasks": ["QC-207"],
+      "relatedTasks": [
+        "QC-161（v2 AI 檢查器 AiRewriteV2）",
+        "QC-151（全文 prompt 結果另列）",
+        "QC-197（平台圖標 Simple Icons 16.39.0）",
+        "QC-182（v2 動效清單）"
+      ],
+      "canvas": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1（版本 1796480650-faa5，畫布最下方 PT-20261205-001 一節）",
+      "prototype": "https://claude.ai/artifact/LBT7PYcp9kekwSELdcG68a（版本 1796480095-feae）",
+      "scope": "只做 v2 Mac 畫面的原型（互動 HTML＋畫布截圖畫板），不改產品程式、不跑 e2e。貼圖沒有 AI；影片理解維持現狀；字型不改。示範內容為合成，回覆是假延遲。",
+      "boards": [
+        {
+          "file": "project/YjIndex.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjEmpty.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjDiscuss.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjRewritten.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjAdapt.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjPublish.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjLatest.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjComposer.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjScope.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjFullConfirm.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjModel.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjFullPrompt.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjCandidate.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjExtract.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjName.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjTiming.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjMotionB.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjMotionA.dc.html",
+          "status": "pending"
+        },
+        {
+          "file": "project/YjMotionStates.dc.html",
+          "status": "pending"
+        }
+      ],
+      "decisions": [
+        "右欄 380 px，名稱＋線條筆尖；「…」收語言與模型、管理 Prompt、清除對話。讀屏名稱「頁間，作品 AI 助手」。",
+        "一篇作品一段對話，三階段共用；助手回覆直接排在紙色上，作者訊息靠右淡灰底。",
+        "自由輸入由模型判斷是否要改；/ 指令與快捷動作一定改寫；全文 Prompt 只回答（「只回答，不寫入」卡）。",
+        "完成卡：做了什麼＋字數變化，定位／復原／差異；較早的收成一行。短句逐字差異，跨行或整段給摘要，展開是原文／改後兩塊。",
+        "輸入區：目標標籤（含字數，跟隨游標／選取／目前平台欄位）、快捷動作最多兩個且依階段換、/ 指令搜尋四組、右下語言與模型。全文目標先確認「改寫全文（N 字）？」。",
+        "往上讀時新回覆不拉動畫面，出現「回到最新」（離底 > 40 px）。",
+        "寫不進去（409 或其他失敗）：保留作者版本，AI 結果放候選卡，可套用到目前版本、複製、捨棄。",
+        "正文改寫是服務確認寫入後才揭示；只有右欄討論回覆真串流。B 動效：300 ms 後才出草擬筆（極快完成不畫），擦寫 160 ms，揭示 25 ms／字夾 200–400 ms，完成淡綠停 1.2 s 退 0.6 s；跨行、多段、清單、圖片降級為區塊標記＋240 ms 淡入；減少動態效果用靜態範圍線＋文字。",
+        "「停止」只在等待時、「立即顯示」只在揭示時；讀屏只播報開始、完成、失敗。"
+      ],
+      "adjustmentsFromBrief": [
+        "示範短句獨立成段：原本它在段落中間會換行，B 的擦寫遮罩會蓋到整段；實作時只要會換行（getClientRects 多於 1）就自動降級為區塊模式。",
+        "長段落的差異改成原文／改後兩塊，逐字標記對長段不可讀。",
+        "等待時切平台：結果卡保留發起時的平台圖示，輸入區目標標籤跟著目前分頁。"
+      ],
+      "keyboard": "/ 開指令、方向鍵選、↩ 執行、Esc 關閉；中文輸入法選字（isComposing／keyCode 229）時 Enter 不送出；全文確認 ↩／Esc。",
+      "libraryCheck": {
+        "commit": "6e474ab",
+        "keywords": "ai-chat、串流、改寫、筆、streaming、diff、復原",
+        "used": [
+          "patterns/waiting-feedback.md",
+          "cases/handwritten-streaming-ai-explanation（concept）",
+          "cases/fuwang-chat-growing-response-scroll",
+          "cases/beam-orbs-labeled-ai-waiting-feedback",
+          "cases/kubai-ai-writing-panel",
+          "cases/amark-agent-editor-selection-context",
+          "cases/kubai-999-017-waiting-states（300 ms 內不顯示等待）",
+          "cases/opengame-template-gallery-persistent-composer",
+          "cases/bridge-background-agent-separate-cursor"
+        ],
+        "gap": "沒有「正文局部擦寫＋逐字揭示」的上線產品卡片；B 的依據是 concept 卡與 brief。"
+      },
+      "verified": [
+        "headless Chromium 1440×900 逐幀截圖：B 短句、A、跨行降級、減少動態效果、極快、立即顯示、停止、失敗、409、等待時切平台；各 preset 靜態畫面。"
+      ],
+      "notVerified": [
+        "NOT_VERIFIED 深色模式",
+        "NOT_VERIFIED VoiceOver 實際播報",
+        "NOT_VERIFIED 真實中文輸入法選字（只做 isComposing 判斷）",
+        "NOT_VERIFIED Electron 效能與長文件",
+        "NOT_VERIFIED 760／1024 寬度與窄右欄",
+        "NOT_VERIFIED 真實 409 路徑與 revision",
+        "NOT_VERIFIED UI SDK primitives（原型手刻彈出層與焦點）"
+      ],
+      "openQuestions": [
+        "名稱：頁間或同席？",
+        "右欄回覆的語言：介面繁中，正文簡中，評論用哪種？",
+        "目標就是目前分頁時，結果卡要不要也顯示平台圖示？",
+        "目標標籤的預設：游標所在句、所在段，還是全文？",
+        "採 A 或 B？B 的筆與橡皮是否符合品牌氣質？",
+        "畫布畫板是互動頁截圖而非可編輯的 markup，是否足夠？"
+      ]
     }
   ]
 }
