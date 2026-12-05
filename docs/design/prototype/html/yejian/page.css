@@ -772,3 +772,420 @@ body.clean .pctl {
   white-space: pre-wrap;
   position: relative;
 }
+
+/* ---------- 適配 and 發布: two columns, the workspace and 頁間 (QC-212 direction) ---------- */
+/* 頁間 docked at 960 and wider, so nothing in the workspace is covered (QC-214); narrower, the app's drawer */
+.tab-pane > .side.yj-docked {
+  border-left: 1px solid var(--ui-border-subtle);
+}
+.v2-stage:has(> .yj-ad) {
+  border-left: 0;
+}
+.yj-ad {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+/* 平台欄位工具: what 原稿's format toolbar was, for the field in focus */
+.yj-ftool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  flex: none;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  font-size: 12.5px;
+  color: var(--ui-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.yj-ftool .sp,
+.yj-sub .sp,
+.yj-ref__h .sp {
+  flex: 1;
+}
+.yj-ftool__ttl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ui-text-primary);
+  font-weight: 600;
+}
+.yj-ftool__rule {
+  width: 1px;
+  height: 16px;
+  background: var(--ui-border-subtle);
+}
+.yj-ftool__note {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+.yj-ftool__cnt,
+.yj-sub__cnt {
+  font-variant-numeric: tabular-nums;
+}
+.yj-over {
+  color: var(--ui-status-warning);
+}
+.yj-ftool .ui-btn svg,
+.yj-ad__h .ui-btn svg {
+  margin-right: 4px;
+}
+.yj-src svg {
+  margin: 0 0 0 4px !important;
+}
+.yj-ad__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+}
+.yj-ad__in {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 20px 28px 56px;
+}
+.yj-ad__h {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.yj-ad__h h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ui-text-primary);
+}
+/* left label, then the field and its line: AI 填入 · 撤銷 / 已手改 / 跟隨原稿 on the left, the count on the right */
+.yj-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 16px;
+  padding: 14px 8px;
+  margin: 0 -8px;
+  border-radius: var(--ui-radius-md);
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+.yj-row:last-child {
+  border-bottom: 0;
+}
+.yj-lab {
+  padding-top: 7px;
+  font-size: 13px;
+  color: var(--ui-text-secondary);
+}
+.yj-row--on .yj-lab {
+  color: var(--ui-text-primary);
+  font-weight: 600;
+}
+.yj-row--quiet .yj-lab {
+  padding-top: 0;
+}
+.yj-cell {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.yj-in {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-surface);
+  color: var(--ui-text-primary);
+  font-size: 14px;
+  line-height: 20px;
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.yj-in--summary {
+  min-height: 62px;
+}
+.yj-in:focus {
+  border-color: var(--ui-action-primary);
+  box-shadow: 0 0 0 3px var(--ui-focus-ring);
+}
+.yj-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 18px;
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+.yj-sub__mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.yj-fm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.yj-fm--ai {
+  color: var(--ui-accent-ai);
+}
+.yj-fm__undo {
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.yj-tags {
+  min-height: 34px;
+}
+.yj-tag--new {
+  animation: yj-tagin 1200ms var(--qc-ease-in-out, ease-in-out);
+}
+@keyframes yj-tagin {
+  0%,
+  50% {
+    box-shadow: 0 0 0 2px var(--ui-accent-ai);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+.yj-cover {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+}
+.yj-cover__img {
+  display: block;
+  object-fit: cover;
+  border-radius: var(--ui-radius-md);
+  border: 1px solid var(--ui-border-subtle);
+}
+.yj-cover__img--xhs {
+  width: 132px;
+  aspect-ratio: 3 / 4;
+}
+.yj-cover__img--wx {
+  width: 282px;
+  aspect-ratio: 2.35 / 1;
+}
+.yj-cover__acts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.yj-cover__hint {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+/* 原稿參考: read-only, opened from 查看原稿 */
+.yj-ref {
+  margin: 4px 0 12px;
+  padding: 12px 16px;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-bg-panel);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ui-text-secondary);
+}
+.yj-ref[hidden] {
+  display: none;
+}
+.yj-ref__h {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  position: sticky;
+  top: -12px;
+  margin: -12px -16px 6px;
+  padding: 10px 16px;
+  background: var(--ui-bg-panel);
+  color: var(--ui-text-primary);
+}
+.yj-ref h4 {
+  margin: 10px 0 2px;
+  font-size: 13px;
+  color: var(--ui-text-primary);
+}
+.yj-ref p {
+  margin: 0 0 6px;
+}
+.yj-fpop {
+  position: fixed;
+  z-index: 50;
+  min-width: 220px;
+  padding: 6px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-bg-surface);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 14%);
+  font-size: 13px;
+  color: var(--ui-text-primary);
+}
+.yj-fpop > button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--ui-radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.yj-fpop > button:hover,
+.yj-fpop > button:focus-visible,
+.yj-fpop > button[aria-checked='true'] {
+  background: var(--ui-bg-hover);
+  outline: none;
+}
+.yj-fpop > button span {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+.yj-fpop--sync {
+  width: 280px;
+  padding: 10px 12px;
+}
+.yj-fpop__h {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.yj-fpop label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+}
+.yj-fpop__note {
+  margin: 6px 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-text-muted);
+}
+.yj-fpop__acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+/* 發布: the check as a chip in the preview toolbar, the cover the prototype draws */
+.yj-chkchip i {
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--ui-status-success);
+}
+.yj-chkchip--sug i {
+  background: var(--ui-status-warning);
+}
+.yj-chkchip--block i {
+  background: var(--ui-status-error);
+}
+.yj-phcover {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.yj-loc {
+  animation: yj-loc 1400ms var(--qc-ease-in-out, ease-in-out);
+}
+@keyframes yj-loc {
+  0%,
+  60% {
+    box-shadow: 0 0 0 3px var(--ui-status-warning);
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+/* 「N 項阻塞」 next to the primary button: always in sight while something blocks */
+.yj-block {
+  color: var(--ui-status-error);
+  border-color: color-mix(in srgb, var(--ui-status-error) 40%, transparent);
+}
+.yj-block svg {
+  margin-right: 6px;
+}
+.yj-prim--blocked {
+  opacity: 0.5;
+}
+/* the check card in 頁間 */
+.yj-ck {
+  align-items: flex-start;
+}
+.yj-ck__t {
+  flex: 1;
+  min-width: 0;
+}
+.yj-ck__a {
+  display: inline-flex;
+  gap: 4px;
+  flex: none;
+}
+.yj-ck__a svg {
+  margin-right: 2px;
+}
+html.reduce .yj-loc,
+html.reduce .yj-tag--new {
+  animation: none;
+}
+
+/* 方向說明: what this prototype decides, on top of the page (not the app; ?clean=1 hides it) */
+.yjdir {
+  position: fixed;
+  z-index: 60;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(720px, calc(100vw - 32px));
+  padding: 10px 14px 10px 16px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-bg-surface);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 14%);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ui-text-secondary);
+}
+.yjdir b {
+  color: var(--ui-text-primary);
+}
+.yjdir ol {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.yjdir__h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.yjdir__h .sp {
+  flex: 1;
+}
+.yjdir[data-open='false'] {
+  width: auto;
+  padding: 4px 6px 4px 12px;
+}
+.yjdir[data-open='false'] ol {
+  display: none;
+}
+body.clean .yjdir {
+  display: none;
+}

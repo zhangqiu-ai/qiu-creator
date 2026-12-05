@@ -36,6 +36,9 @@ const ICON = {
   down: icon('chevronDown', 14),
   more: icon('more'),
   send: icon('send'),
+  x: icon('close', 12),
+  img: icon('image', 14),
+  sync: icon('sync', 14),
 };
 
 // ---------------- document model ----------------
@@ -84,13 +87,33 @@ const DOC0 = () => ({
   ],
 });
 const FIELDS0 = () => ({
-  xhs: { title: '阳台种番茄的第一个夏天，从播种到第一批红果子', tags: ['阳台种菜', '番茄'] },
-  wx: { title: '阳台种番茄的第一个夏天', tags: ['阳台种菜', '番茄', '城市园艺'] },
+  xhs: {
+    title: '阳台种番茄的第一个夏天，从播种到第一批红果子',
+    tags: ['阳台种菜', '番茄'],
+    cover: true,
+  },
+  wx: {
+    title: '阳台种番茄的第一个夏天',
+    summary: '三月播种，六月底收获第一批番茄：一份朝南阳台的种植记录。',
+    tags: ['阳台种菜', '番茄', '城市园艺'],
+    cover: true,
+  },
 });
+/** Platform names, field names and the fields each platform has (adapt's form, 頁間's targets, the check). */
+const PLN = { xhs: '小紅書', wx: '公眾號' };
+const FLN = { title: '標題', summary: '摘要', tags: '標籤', cover: '封面' };
+const FIELDS_OF = { xhs: ['title', 'tags', 'cover'], wx: ['title', 'summary', 'tags', 'cover'] };
+/** The app's counts: 小紅書 title 20 and 公眾號 64 / 摘要 120 are reference limits (建議), tags up to 10. */
+const LIMIT = { xhs: { title: 20, tags: 10 }, wx: { title: 64, summary: 120, tags: 10 } };
+const fkey = (plat, f) => plat + f[0].toUpperCase() + f.slice(1);
+const ACCOUNT = '阳台小记';
 const REWRITE = {
   s3: '照着做，夏天就能吃到番茄。',
   p1: ['今年春天，我在六平米的阳台上种了四棵番茄。', '到六月底，第一批果子红了。'],
   xhsTitle: '阳台种番茄的第一个夏天：从播种到红果',
+  wxTitle: '阳台番茄的第一个夏天',
+  wxSummary: '三月播种，六月底收获：朝南阳台的番茄记录。',
+  xhsTags: ['城市园艺', '新手种菜'],
 };
 const BODY_LEN = 192; // the app's count for this body; follows edits via bodyLen()
 let DOC0_LEN = 0;
@@ -111,7 +134,15 @@ const S = {
   side: true,
   lat: Q.get('lat') || 'normal',
   out: 'ok',
-  plat: 'xhs',
+  plat: Q.get('plat') === 'wx' ? 'wx' : 'xhs',
+  /** adapt: the field in focus on each platform; 頁間's target follows it */
+  field: { xhs: Q.get('field') || 'title', wx: 'title' },
+  /** per field: who wrote it last ('ai' with the result card's id, 'user', 'follow') */
+  marks: { xhsTitle: { by: 'user' }, xhsTags: { by: 'user' } },
+  /** adapt: 原稿參考 open */
+  ref: false,
+  /** 公眾號 account connected (傳到草稿箱 needs one; the app's only blocking check here) */
+  account: Q.get('account') === '1',
   doc: DOC0(),
   fields: FIELDS0(),
   thread: [],
@@ -137,21 +168,23 @@ function targets() {
     ];
   if (st === 'adapt')
     return [
-      { k: 'xhsTitle', label: '小紅書 · 標題', n: len(S.fields.xhs.title), plat: 'xhs' },
-      {
-        k: 'xhsTags',
-        label: '小紅書 · 標籤',
-        n: S.fields.xhs.tags.length,
-        unit: '個',
-        plat: 'xhs',
-      },
-      { k: 'wxTitle', label: '公眾號 · 標題', n: len(S.fields.wx.title), plat: 'wx' },
+      ...FIELDS_OF[S.plat].map((f) => fieldTarget(S.plat, f)),
       { k: 'all', label: '四個平台 · 發布資料', n: null },
     ];
   return [
-    { k: 'pubAll', label: '發布 · 四個平台', n: null },
-    { k: 'xhsPub', label: '發布 · 小紅書', n: null, plat: 'xhs' },
+    { k: `${S.plat}Pub`, label: `${PLN[S.plat]} · 當前版本`, n: null, plat: S.plat },
+    { k: 'pubAll', label: '四個平台 · 當前版本', n: null },
   ];
+}
+function fieldTarget(plat, f) {
+  const v = S.fields[plat][f];
+  return {
+    k: fkey(plat, f),
+    label: `${PLN[plat]} · ${FLN[f]}`,
+    n: f === 'cover' ? null : Array.isArray(v) ? v.length : len(v),
+    unit: f === 'tags' ? ' 個' : undefined,
+    plat,
+  };
 }
 function curTarget() {
   const ts = targets();
@@ -160,8 +193,8 @@ function curTarget() {
     if (t) return t;
   }
   if (S.stage === 'create') return ts[1];
-  if (S.stage === 'adapt') return ts.find((t) => t.plat === S.plat) || ts[0];
-  return ts[1];
+  if (S.stage === 'adapt') return fieldTarget(S.plat, S.field[S.plat]);
+  return ts[0];
 }
 function lastS() {
   const b = S.doc.blocks.find((x) => x.id === 'p1b');
@@ -184,7 +217,9 @@ const PUB_BODY0 = 227; // the publish check's body count for this work, as the a
 const STAGES = ['create', 'adapt', 'publish'];
 const NEXT = { create: 'adapt', adapt: 'publish', publish: 'publish' };
 function snapName() {
-  return S.stage === 'adapt' ? (S.plat === 'wx' ? 'adapt-wx' : 'adapt') : S.stage;
+  if (S.stage === 'create') return 'create';
+  const wx = `${S.stage}-wx`;
+  return S.plat === 'wx' && window.QC_SNAP[wx] ? wx : S.stage;
 }
 function pane() {
   return document.querySelector('#root .tab-pane:not([hidden])');
@@ -225,68 +260,37 @@ function renderStage() {
       })
       .join('');
   });
-  const host =
-    S.stage === 'create'
-      ? p.querySelector('section.editor__doc')
-      : S.stage === 'adapt'
-        ? p.querySelector('.pd')
-        : p.querySelector('.v2-glance--checklist');
-  if (host) host.id = 'edScroll';
-  if (S.stage === 'adapt') renderFields(p);
-  if (S.stage === 'publish') renderCheck(p);
+  if (S.stage === 'create') {
+    const host = p.querySelector('section.editor__doc');
+    if (host) host.id = 'edScroll';
+  }
+  if (S.stage === 'adapt') renderAdaptCenter(p);
+  if (S.stage === 'publish') renderPublishCenter(p);
   // the xiaohongshu title wherever the app shows it (platform bar, phone preview)
   if (S.fields.xhs.title !== XHS_TITLE0)
     textNodes(p).forEach((n) => {
       if (n.nodeValue.includes(XHS_TITLE0))
         n.nodeValue = n.nodeValue.replace(XHS_TITLE0, S.fields.xhs.title);
     });
-  const over = len(S.fields.xhs.title) > 20;
-  p.querySelectorAll('.v2-platbar .pv-tab')[0]
-    ?.querySelector('.pv-tab__mark--over')
-    ?.toggleAttribute('hidden', !over);
+  renderTabs(p);
   const side = p.querySelector('section.side');
   if (side && !S.side) side.remove();
+  // QC-212 direction: 適配 and 發布 are two columns, the workspace and a docked 頁間; nothing is covered.
+  // Narrower than 960 the app's drawer rule stays.
+  if (
+    side &&
+    S.side &&
+    S.stage !== 'create' &&
+    docks() &&
+    side.classList.contains('side--drawer')
+  ) {
+    side.classList.remove('side--drawer');
+    side.classList.add('yj-docked');
+    side.style.width = '380px';
+  }
   p.querySelector('.v2-modebar__side')?.setAttribute('aria-pressed', String(S.side));
   wireApp(p);
   renderStatus();
-}
-function renderFields(p) {
-  const k = S.plat === 'wx' ? 'wx' : 'xhs';
-  const ta = p.querySelector('textarea.pd-input--title');
-  if (!ta) return;
-  const card = ta.closest('.pd-card');
-  const cnt = card.querySelector('.pd-count');
-  const lim = Number((cnt?.textContent.match(/\/\s*(\d+)/) || [])[1]) || (k === 'xhs' ? 20 : 64);
-  const n = len(S.fields[k].title);
-  const box = document.createElement('div');
-  box.className = ta.className;
-  box.setAttribute('role', 'textbox');
-  box.setAttribute('aria-label', '標題');
-  box.setAttribute('aria-readonly', 'true');
-  box.innerHTML = `<span class="tgt" data-s="${k}Title">${esc(S.fields[k].title)}</span>`;
-  box.classList.toggle('pd-input--over', n > lim);
-  ta.replaceWith(box);
-  if (cnt) {
-    cnt.textContent = `${n} / ${lim}`;
-    cnt.classList.toggle('pd-count--over', n > lim);
-  }
-}
-function renderCheck(p) {
-  const n = len(S.fields.xhs.title);
-  const rows = [...p.querySelectorAll('.pcheck__row')];
-  const title = rows.find((r) => r.querySelector('.pcheck__name')?.textContent === '標題');
-  if (title) {
-    title.id = 'ckTitle';
-    title.querySelector('.pcheck__detail').textContent =
-      n > 20 ? `超出建議 ${n - 20} 字（建議，不阻擋）` : `${n} 字`;
-    if (n <= 20) title.querySelector('.pcheck__fix')?.remove();
-  }
-  const body = rows.find((r) => r.querySelector('.pcheck__name')?.textContent === '正文');
-  if (body)
-    body.querySelector('.pcheck__detail').textContent =
-      `已填寫 · ${PUB_BODY0 + docLen() - DOC0_LEN} 字`;
-  const counts = p.querySelector('.pcheck__counts');
-  if (counts) counts.textContent = `${(n > 20 ? 1 : 0) + 1} 項建議 · 0 項阻塞 · 建議不會擋住交付`;
 }
 function mountPanel(p) {
   const sidePane = p.querySelector('section.side .side__pane');
@@ -355,6 +359,502 @@ function renderStatus() {
   bar.querySelector('.v2-status__now')?.remove();
 }
 
+// ---------------- adapt and publish: two columns (center + 頁間) ----------------
+// QC-212 direction (評估稿「一篇作品怎麼用」, 2026-12-05): 適配 edits this platform's publish data in the center, the
+// original is a reference you open; 發布 is the platform preview, and its check is 頁間's 「檢查發布」 card.
+
+/** The app's publish check for a platform (packages/contracts/src/publish-check.ts), on the prototype's fields. */
+function checkFor(plat) {
+  const f = S.fields[plat];
+  const L = LIMIT[plat];
+  const items = [];
+  const tn = len(f.title);
+  items.push(
+    tn > L.title
+      ? { f: 'title', lv: 'sug', name: '標題', d: `超出建議 ${tn - L.title} 字（建議，不阻擋）` }
+      : { f: 'title', lv: 'ok', name: '標題', d: `${tn} 字` },
+  );
+  if (plat === 'wx') {
+    const sn = len(f.summary);
+    items.push(
+      sn > L.summary
+        ? {
+            f: 'summary',
+            lv: 'sug',
+            name: '摘要',
+            d: `超出建議 ${sn - L.summary} 字（建議，不阻擋）`,
+          }
+        : { f: 'summary', lv: 'ok', name: '摘要', d: `${sn} 字` },
+    );
+  }
+  items.push(
+    f.cover
+      ? { f: 'cover', lv: 'ok', name: '封面', d: '已填寫' }
+      : { f: 'cover', lv: plat === 'wx' ? 'block' : 'sug', name: '封面', d: '還沒填' },
+  );
+  items.push(
+    f.tags.length > L.tags
+      ? {
+          f: 'tags',
+          lv: 'sug',
+          name: '標籤',
+          d: `${f.tags.length} 個，超出建議 ${f.tags.length - L.tags} 個`,
+        }
+      : { f: 'tags', lv: 'ok', name: '標籤', d: `${f.tags.length} 個` },
+  );
+  items.push({
+    f: 'body',
+    lv: 'ok',
+    name: '正文',
+    d: `已填寫 · ${PUB_BODY0 + docLen() - DOC0_LEN} 字`,
+  });
+  if (plat === 'wx')
+    items.push(
+      S.account
+        ? { f: 'account', lv: 'ok', name: '帳號', d: `已連接「${ACCOUNT}」` }
+        : { f: 'account', lv: 'block', name: '帳號', d: '還沒連接公眾號（傳到草稿箱要先連接）' },
+    );
+  return {
+    items,
+    sug: items.filter((x) => x.lv === 'sug').length,
+    block: items.filter((x) => x.lv === 'block').length,
+  };
+}
+/** 「n/m 已填」 as the app counts it (全部已填 when every field is filled). */
+function fillState(plat) {
+  const fs = FIELDS_OF[plat];
+  const n = fs.filter((f) => {
+    const v = S.fields[plat][f];
+    return Array.isArray(v) ? v.length > 0 : typeof v === 'string' ? v.trim() !== '' : !!v;
+  }).length;
+  return n === fs.length ? '全部已填' : `${n}/${fs.length} 已填`;
+}
+const COVER = 'media/cover-tomato.jpg';
+/** Docked side panel at 960 and wider (QC-214: nothing is covered); narrower, the drawer rule. */
+const docks = () => window.innerWidth >= 960;
+
+function markHTML(plat, f) {
+  const k = fkey(plat, f);
+  const m = S.marks[k];
+  if (m?.by === 'ai')
+    return `<span class="yj-fm yj-fm--ai">${ICON.spark}AI 填入</span><span class="yj-fm__dot">·</span><button class="link-btn yj-fm__undo" data-act="undo" data-id="${m.id}">撤銷</button>`;
+  if (m?.by === 'user') return `<span class="yj-fm">${ICON.pen}已手改</span>`;
+  if (m?.by === 'follow') return `<span class="yj-fm">跟隨原稿</span>`;
+  return '';
+}
+function countHTML(plat, f) {
+  const v = S.fields[plat][f];
+  const L = LIMIT[plat][f];
+  if (f === 'cover') return plat === 'wx' ? '2.35:1' : '3:4';
+  const n = Array.isArray(v) ? v.length : len(v);
+  return `<span class="num ${L && n > L ? 'yj-over' : ''}">${n} / ${L}</span>`;
+}
+function fieldHTML(plat, f) {
+  const k = fkey(plat, f);
+  const v = S.fields[plat][f];
+  const on = S.field[plat] === f;
+  let cell = '';
+  if (f === 'title' || f === 'summary')
+    cell = `<div class="input yj-in yj-in--${f}" contenteditable="plaintext-only" role="textbox" aria-multiline="${f === 'summary'}" aria-label="${PLN[plat]}${FLN[f]}" data-k="${k}" spellcheck="false"><span class="tgt" data-s="${k}">${esc(v)}</span></div>`;
+  if (f === 'tags')
+    cell = `<div class="pd-tags yj-tags" role="group" aria-label="${PLN[plat]}標籤" data-s="${k}">${v
+      .map(
+        (t, i) =>
+          `<span class="pd-tag ${S.newTags?.includes(t) ? 'yj-tag--new' : ''}">#${esc(t)}<button class="pd-tag__x" aria-label="移除標籤 ${esc(t)}" data-tag="${i}">${ICON.x}</button></span>`,
+      )
+      .join(
+        '',
+      )}<input class="pd-tags__input yj-tags__in" aria-label="新增標籤" placeholder="新增" data-k="${k}" /></div>`;
+  if (f === 'cover')
+    cell = `<div class="yj-cover" data-s="${k}"><img class="yj-cover__img yj-cover__img--${plat}" src="${COVER}" alt="封面：阳台上的四颗番茄" /><div class="yj-cover__acts"><button class="ui-btn ui-btn--secondary ui-btn--sm" data-cover="change">${ICON.img}更換封面</button><span class="yj-cover__hint">從正文圖片、素材庫或上傳</span></div></div>`;
+  return `<div class="yj-row ${on ? 'yj-row--on' : ''}" data-f="${f}"><div class="yj-lab">${FLN[f]}</div><div class="yj-cell">${cell}<div class="yj-sub"><span class="yj-sub__mark">${markHTML(plat, f)}</span><span class="sp"></span><span class="yj-sub__cnt">${countHTML(plat, f)}</span></div></div></div>`;
+}
+/** 平台欄位工具: what the 原稿 format toolbar was, for the field in focus. */
+function toolsHTML(plat) {
+  const f = S.field[plat];
+  const k = fkey(plat, f);
+  const src =
+    f === 'summary'
+      ? '<span class="yj-ftool__note">摘要不跟隨原稿</span>'
+      : `<button class="ui-btn ui-btn--secondary ui-btn--sm yj-src" aria-haspopup="menu" data-src="${k}">${S.marks[k]?.by === 'follow' ? '跟隨原稿' : '自訂'}${ICON.chev}</button>`;
+  const v = S.fields[plat][f];
+  const L = LIMIT[plat][f];
+  const n = Array.isArray(v) ? v.length : typeof v === 'string' ? len(v) : null;
+  const cnt =
+    n === null
+      ? `<span class="yj-ftool__note">${plat === 'wx' ? '2.35:1' : '3:4'} · 已裁切</span>`
+      : `<span class="yj-ftool__cnt num ${n > L ? 'yj-over' : ''}">${n} / ${L}${f === 'tags' ? ' 個' : ' 字'}${n > L ? ` · 超出建議 ${n - L}` : ''}</span>`;
+  return `<span class="yj-ftool__ttl">${picon(plat, 14)}${PLN[plat]} · ${FLN[f]}</span><span class="yj-ftool__rule"></span><span class="yj-ftool__lab">來源</span>${src}<span class="yj-ftool__rule"></span>${cnt}<span class="sp"></span><button class="ui-btn ui-btn--ghost ui-btn--sm yj-sync" data-sync="${k}">${ICON.sync}同步到其他平台</button>`;
+}
+function refHTML() {
+  return `<div class="yj-ref" id="yjRef" ${S.ref ? '' : 'hidden'}><div class="yj-ref__h"><b>${esc(S.doc.title)}</b><span class="sp"></span><span class="yj-ftool__note">唯讀 · ${bodyLen().toLocaleString()} 字</span><button class="link-btn" data-act="editSrc">在創作編輯原稿</button></div>${S.doc.blocks
+    .map((b) =>
+      b.k === 'h2' ? `<h4>${esc(b.s[0].t)}</h4>` : `<p>${esc(b.s.map((x) => x.t).join(''))}</p>`,
+    )
+    .join('')}</div>`;
+}
+function renderAdaptCenter(p) {
+  const stage = p.querySelector(':scope > .v2-stage');
+  if (!stage) return;
+  p.querySelector(':scope > main.page')?.remove();
+  stage.style.gridColumn = '1 / 3';
+  // the app's 適配動作 (AI 智能完善, 同步到其他平台): AI moves into 頁間, sync into the field tools
+  p.querySelector('.v2-adapt-acts')?.remove();
+  const plat = S.plat;
+  stage.innerHTML = `<div class="yj-ad">
+    <div class="yj-ftool" role="toolbar" aria-label="平台欄位工具" id="yjTools">${toolsHTML(plat)}</div>
+    <div class="yj-ad__scroll" id="edScroll"><div class="yj-ad__in">
+      <div class="yj-ad__h"><h2>發布資料</h2><button class="ui-btn ui-btn--secondary ui-btn--sm" id="refBtn" aria-expanded="${S.ref}" aria-controls="yjRef">${ICON.doc}${S.ref ? '收起原稿' : '查看原稿'}</button></div>
+      ${refHTML()}
+      ${FIELDS_OF[plat].map((f) => fieldHTML(plat, f)).join('')}
+      <div class="yj-row yj-row--quiet"><div class="yj-lab">正文</div><div class="yj-cell"><span class="yj-ftool__note">跟隨原稿 · ${bodyLen().toLocaleString()} 字，在創作階段改</span></div></div>
+    </div></div></div>`;
+  wireAdapt(stage, plat);
+}
+function setField(plat, f, render = true) {
+  if (S.field[plat] === f && !render) return;
+  S.field[plat] = f;
+  S.target = 'auto';
+  const tools = $('#yjTools');
+  if (tools) tools.innerHTML = toolsHTML(plat);
+  document
+    .querySelectorAll('.yj-row[data-f]')
+    .forEach((r) => r.classList.toggle('yj-row--on', r.dataset.f === f));
+  wireTools(plat);
+  renderComposer();
+}
+function wireTools(plat) {
+  const t = $('#yjTools');
+  if (!t) return;
+  t.querySelector('.yj-src')?.addEventListener('click', (e) => openSrcMenu(e.currentTarget, plat));
+  t.querySelector('.yj-sync')?.addEventListener('click', (e) => openSyncPop(e.currentTarget, plat));
+}
+function refreshField(plat, f) {
+  const row = document.querySelector(`.yj-row[data-f="${f}"]`);
+  if (!row) return;
+  row.querySelector('.yj-sub__mark').innerHTML = markHTML(plat, f);
+  row.querySelector('.yj-sub__cnt').innerHTML = countHTML(plat, f);
+  $('#yjTools').innerHTML = toolsHTML(plat);
+  wireTools(plat);
+  renderComposer();
+  renderTabs(pane());
+}
+function wireAdapt(stage, plat) {
+  stage
+    .querySelectorAll('.yj-row[data-f]')
+    .forEach((r) => r.addEventListener('focusin', () => setField(plat, r.dataset.f, false)));
+  stage
+    .querySelectorAll('.yj-row[data-f]')
+    .forEach((r) => r.addEventListener('pointerdown', () => setField(plat, r.dataset.f, false)));
+  // typing writes the field (no AI): it is now 已手改
+  stage.querySelectorAll('.yj-in').forEach((el) =>
+    el.addEventListener('input', () => {
+      if (S.job) return;
+      const fk = fieldOf(el.dataset.k);
+      S.fields[fk.plat][fk.f] = el.textContent.replace(/\n/g, ' ');
+      S.marks[el.dataset.k] = { by: 'user' };
+      refreshField(fk.plat, fk.f);
+    }),
+  );
+  stage.querySelectorAll('.yj-in').forEach((el) =>
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing && el.classList.contains('yj-in--title'))
+        e.preventDefault();
+    }),
+  );
+  stage.querySelectorAll('.pd-tag__x').forEach((b) =>
+    b.addEventListener('click', () => {
+      S.fields[plat].tags.splice(Number(b.dataset.tag), 1);
+      S.marks[fkey(plat, 'tags')] = { by: 'user' };
+      renderStageKeep();
+      setField(plat, 'tags');
+    }),
+  );
+  stage.querySelector('.yj-tags__in')?.addEventListener('keydown', (e) => {
+    const v = e.currentTarget.value.trim().replace(/^#/, '');
+    if (e.key === 'Enter' && !e.isComposing && v) {
+      e.preventDefault();
+      if (!S.fields[plat].tags.includes(v)) S.fields[plat].tags.push(v);
+      S.marks[fkey(plat, 'tags')] = { by: 'user' };
+      renderStageKeep();
+      setField(plat, 'tags');
+      document.querySelector('.yj-tags__in')?.focus();
+    }
+  });
+  stage
+    .querySelector('[data-cover="change"]')
+    ?.addEventListener('click', () =>
+      announce('原型：更換封面沿用 App 的封面來源（正文圖片、AI 生成、上傳、素材庫）'),
+    );
+  stage.querySelector('#refBtn')?.addEventListener('click', () => {
+    S.ref = !S.ref;
+    renderStageKeep();
+  });
+  stage.querySelector('[data-act="editSrc"]')?.addEventListener('click', () => setStage('create'));
+  // 「AI 填入 · 撤銷」 next to the field is the same undo as the result card's 復原
+  stage
+    .querySelectorAll('.yj-fm__undo')
+    .forEach((b) => b.addEventListener('click', () => act('undo', b.dataset)));
+  wireTools(plat);
+}
+function openSrcMenu(btn, plat) {
+  closeFieldPop();
+  const k = btn.dataset.src;
+  const fk = fieldOf(k);
+  const follow = S.marks[k]?.by === 'follow';
+  const pop = document.createElement('div');
+  pop.className = 'yj-fpop';
+  pop.setAttribute('role', 'menu');
+  pop.innerHTML = `<button role="menuitemradio" aria-checked="${follow}" data-v="follow">跟隨原稿<span>${fk.f === 'title' ? esc(S.doc.title) : '作品的' + FLN[fk.f]}</span></button><button role="menuitemradio" aria-checked="${!follow}" data-v="own">自訂<span>這個平台自己的${FLN[fk.f]}</span></button>`;
+  placePop(pop, btn);
+  pop.querySelectorAll('button').forEach((b) =>
+    b.addEventListener('click', () => {
+      if (b.dataset.v === 'follow') {
+        if (fk.f === 'title') S.fields[plat].title = S.doc.title;
+        if (fk.f === 'tags') S.fields[plat].tags = ['阳台种菜', '番茄'];
+        S.marks[k] = { by: 'follow' };
+      } else if (S.marks[k]?.by === 'follow') S.marks[k] = { by: 'user' };
+      closeFieldPop();
+      renderStageKeep();
+      setField(plat, fk.f);
+    }),
+  );
+  pop.querySelector('button')?.focus();
+}
+function openSyncPop(btn, plat) {
+  closeFieldPop();
+  const fk = fieldOf(btn.dataset.sync);
+  const others = ['xhs', 'wx', 'dy', 'sph'].filter((x) => x !== plat);
+  const name = { xhs: '小紅書', wx: '公眾號', dy: '抖音', sph: '視頻號' };
+  const pop = document.createElement('div');
+  pop.className = 'yj-fpop yj-fpop--sync';
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', '同步到其他平台');
+  pop.innerHTML = `<div class="yj-fpop__h">把${PLN[plat]}的${FLN[fk.f]}同步到</div>${others
+    .map(
+      (o) =>
+        `<label><input type="checkbox" ${o === 'dy' || o === 'sph' ? 'checked' : ''} />${picon(o, 14)}${name[o]}</label>`,
+    )
+    .join(
+      '',
+    )}<div class="yj-fpop__note">預設只填空白欄位；已有內容的逐項比較，你選保留或替換。同步前留快照。</div><div class="yj-fpop__acts"><button class="ui-btn ui-btn--secondary ui-btn--sm" data-x="no">取消</button><button class="ui-btn ui-btn--primary ui-btn--sm" data-x="ok">同步</button></div>`;
+  placePop(pop, btn, true);
+  pop.querySelector('[data-x="no"]').addEventListener('click', closeFieldPop);
+  pop.querySelector('[data-x="ok"]').addEventListener('click', () => {
+    closeFieldPop();
+    announce(`已把${PLN[plat]}的${FLN[fk.f]}同步到其他平台的空白欄位（原型示意）`);
+  });
+}
+function placePop(pop, btn, right = false) {
+  const r = btn.getBoundingClientRect();
+  pop.style.top = `${r.bottom + 6}px`;
+  if (right) pop.style.right = `${window.innerWidth - r.right}px`;
+  else pop.style.left = `${r.left}px`;
+  document.body.appendChild(pop);
+  setTimeout(() => document.addEventListener('pointerdown', outsideFieldPop), 0);
+}
+function outsideFieldPop(e) {
+  if (!e.target.closest('.yj-fpop')) closeFieldPop();
+}
+function closeFieldPop() {
+  document.querySelectorAll('.yj-fpop').forEach((e) => e.remove());
+  document.removeEventListener('pointerdown', outsideFieldPop);
+}
+/** Go to a field of a platform in 適配, focus it and flash it. */
+function goField(plat, f) {
+  closeFieldPop();
+  const moved = S.stage !== 'adapt' || S.plat !== plat;
+  S.stage = 'adapt';
+  S.plat = plat;
+  S.field[plat] = f;
+  S.target = 'auto';
+  syncCtl();
+  if (moved) renderStage();
+  else renderStageKeep();
+  renderComposer();
+  const row = document.querySelector(`.yj-row[data-f="${f}"]`);
+  if (!row) return;
+  row.scrollIntoView({ block: 'center' });
+  row.classList.remove('flash');
+  void row.offsetWidth;
+  row.classList.add('flash');
+  const focusable = row.querySelector('.yj-in, .yj-tags__in, button');
+  focusable?.focus({ preventScroll: true });
+}
+/** 發布: 定位 shows the item in the preview; items the preview does not show go to their field. */
+function locItem(plat, f) {
+  if (S.stage !== 'publish' || S.plat !== plat || f === 'body' || f === 'summary') {
+    if (f === 'body') return goTo('p1');
+    return goField(plat, f);
+  }
+  const p = pane();
+  const el =
+    f === 'title'
+      ? [...p.querySelectorAll('.pv-phone *')].find(
+          (e) =>
+            e.children.length === 0 && e.textContent.includes(S.fields[plat].title.slice(0, 8)),
+        )
+      : f === 'cover'
+        ? p.querySelector('.pv-phone .yj-phcover, .pv-phone .ph-img')
+        : p.querySelector('.pv-phone');
+  const box = el?.closest('.ph-card, .ph-note, [class*="ph-"]') || el;
+  if (!box) return goField(plat, f);
+  box.scrollIntoView({ block: 'center' });
+  box.classList.remove('yj-loc');
+  void box.offsetWidth;
+  box.classList.add('yj-loc');
+}
+async function fieldJob(plat, f, cmd) {
+  const k = fkey(plat, f);
+  if (S.stage !== 'adapt' || S.plat !== plat) goField(plat, f);
+  else setField(plat, f);
+  return runBodyJob({ t: k, cmd, label: `${PLN[plat]} · ${FLN[f]}`, newText: REWRITE[k], plat });
+}
+/** 補標籤: two tags added to the field (AI 填入 · 撤銷 next to it, 復原 on the card). */
+async function tagsJob(plat) {
+  const k = fkey(plat, 'tags');
+  if (S.stage !== 'adapt' || S.plat !== plat) goField(plat, 'tags');
+  else setField(plat, 'tags');
+  const stRow = {
+    k: 'st',
+    id: nid(),
+    t: '正在補標籤',
+    tg: `${PLN[plat]} · 標籤`,
+    btn: ['停止', 'stop'],
+  };
+  S.thread.push(stRow);
+  S.forceBottom = true;
+  renderThread();
+  S.job = { id: stRow.id, stopped: false };
+  const t0 = performance.now();
+  while (performance.now() - t0 < LAT[S.lat]) {
+    await sleep(40);
+    if (S.job.stopped) break;
+  }
+  const stopped = S.job.stopped;
+  S.job = null;
+  S.thread.splice(S.thread.indexOf(stRow), 1);
+  if (stopped) {
+    S.thread.push({ k: 'st', id: nid(), t: '已停止，標籤沒有改動', tg: `${PLN[plat]} · 標籤` });
+    renderThread();
+    return;
+  }
+  const from = [...S.fields[plat].tags];
+  const add = REWRITE.xhsTags.filter((t) => !from.includes(t));
+  const to = [...from, ...add];
+  S.fields[plat].tags = to;
+  const res = {
+    k: 'res',
+    id: nid(),
+    t: k,
+    plat,
+    ttl: `已補${PLN[plat]}標籤`,
+    meta: `${from.length} → ${to.length} 個`,
+    from: from.map((x) => '#' + x).join(' '),
+    to: to.map((x) => '#' + x).join(' '),
+    fromRaw: from,
+    toRaw: to,
+    prevMark: S.marks[k] ?? null,
+  };
+  S.marks[k] = { by: 'ai', id: res.id };
+  S.newTags = add;
+  S.thread.push(res);
+  S.forceBottom = true;
+  renderStageKeep();
+  renderThread();
+  announce(`${res.ttl}，${res.meta}`);
+  setTimeout(() => {
+    S.newTags = null;
+  }, 1600);
+}
+
+function renderPublishCenter(p) {
+  const stage = p.querySelector(':scope > .v2-stage');
+  if (!stage) return;
+  // no separate check column: the check is 頁間's card; the preview gets the whole center
+  p.querySelector(':scope > .v2-glance--checklist')?.remove();
+  p.querySelector(':scope > main.page')?.remove();
+  stage.style.gridColumn = '1 / 3';
+  const c = checkFor(S.plat);
+  const bar = stage.querySelector('.pv-stage__bar');
+  if (bar) {
+    const chip = document.createElement('button');
+    chip.className = `ui-btn ui-btn--secondary ui-btn--sm yj-chkchip ${c.block ? 'yj-chkchip--block' : c.sug ? 'yj-chkchip--sug' : ''}`;
+    chip.innerHTML = `<i aria-hidden="true"></i>${c.sug} 項建議 · ${c.block} 項阻塞`;
+    chip.setAttribute('aria-label', `發布檢查：${c.sug} 項建議，${c.block} 項阻塞，在頁間打開`);
+    chip.addEventListener('click', openCheck);
+    const zoom = bar.querySelector('.pv-zoom');
+    if (zoom) zoom.after(chip);
+    else bar.appendChild(chip);
+  }
+  // the user's own note in the phone shows the cover (the prototype's work has one)
+  p.querySelectorAll('.pv-phone .ph-tap .ph-noimg').forEach((e) => {
+    const img = document.createElement('img');
+    img.className = 'yj-phcover';
+    img.src = COVER;
+    img.alt = '';
+    e.replaceWith(img);
+  });
+  // 點預覽裡的標題、封面、話題：回到適配的那一欄
+  p.querySelectorAll('.pv-phone .ph-tap').forEach((b) => {
+    const n = b.getAttribute('aria-label') || b.textContent;
+    const f = /封面/.test(n)
+      ? 'cover'
+      : /標題/.test(n)
+        ? 'title'
+        : /話題|標籤/.test(n)
+          ? 'tags'
+          : null;
+    if (f)
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        goField(S.plat, f);
+      });
+  });
+  // the one action that should always be in sight: a block, next to the primary button
+  const bar2 = p.querySelector('.v2-modebar');
+  if (bar2 && c.block) {
+    const badge = document.createElement('button');
+    badge.className = 'ui-btn ui-btn--secondary ui-btn--sm yj-block';
+    badge.innerHTML = `${ICON.err}${c.block} 項阻塞`;
+    badge.setAttribute('aria-label', `${c.block} 項阻塞，打開發布檢查`);
+    badge.addEventListener('click', openCheck);
+    const at = bar2.querySelector('.v2-modebar__deliver, .v2-modebar__primary');
+    if (at) at.before(badge);
+  }
+  const prim = bar2?.querySelector('.v2-modebar__primary');
+  if (prim && S.plat === 'wx') {
+    prim.toggleAttribute('aria-disabled', c.block > 0);
+    prim.classList.toggle('yj-prim--blocked', c.block > 0);
+    prim.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (c.block) openCheck();
+      else announce('原型：傳到草稿箱不會真的送出');
+    });
+  }
+}
+/** The check card in 頁間: the latest one for this platform, or a new check. */
+function openCheck() {
+  const m = [...S.thread].reverse().find((x) => x.k === 'chk' && x.plat === S.plat);
+  if (!m) return quick('check');
+  const el = $(`#chk-${m.id}`);
+  if (!el) return;
+  el.scrollIntoView({ block: 'nearest' });
+  el.classList.remove('flash');
+  void el.offsetWidth;
+  el.classList.add('flash');
+}
+/** Platform tabs: fill state from the prototype's fields, the over mark only while a title is over. */
+function renderTabs(p) {
+  const tabs = [...(p?.querySelectorAll('.v2-platbar .pv-tab') ?? [])];
+  ['xhs', 'wx'].forEach((k, i) => {
+    const st = tabs[i]?.querySelector('.pv-tab2__state');
+    if (st) st.textContent = fillState(k);
+    const over = len(S.fields[k].title) > LIMIT[k].title;
+    tabs[i]?.querySelector('.pv-tab__mark--over')?.toggleAttribute('hidden', !over);
+  });
+}
+
 // ---------------- render: panel ----------------
 function renderName() {
   $('#yj').setAttribute('aria-label', `${S.name}，作品 AI 助手`);
@@ -372,11 +872,28 @@ const QA = {
   ],
   publish: [
     ['/檢查發布', 'check'],
-    ['/提取發布資料', 'extract'],
+    ['/定位正文', 'locBody'],
   ],
 };
+/** adapt: the two quick actions for the field in focus */
+const QA_FIELD = {
+  title: [
+    ['/縮短標題', 'shortTitle'],
+    ['/提取發布資料', 'extract'],
+  ],
+  summary: [
+    ['/縮短摘要', 'shortSummary'],
+    ['/提取發布資料', 'extract'],
+  ],
+  tags: [
+    ['/補標籤', 'addTags'],
+    ['/提取發布資料', 'extract'],
+  ],
+  cover: [['/提取發布資料', 'extract']],
+};
 function renderComposer() {
-  $('#qa').innerHTML = QA[S.stage].map(([l, k]) => `<button data-q="${k}">${l}</button>`).join('');
+  const qa = S.stage === 'adapt' ? QA_FIELD[S.field[S.plat]] : QA[S.stage];
+  $('#qa').innerHTML = qa.map(([l, k]) => `<button data-q="${k}">${l}</button>`).join('');
   $('#qa')
     .querySelectorAll('button')
     .forEach((b) => b.addEventListener('click', () => quick(b.dataset.q)));
@@ -416,13 +933,16 @@ function itemHTML(m, isLast) {
     case 'res':
       return resHTML(m, isLast);
     case 'chk': {
-      // the same rows and wording as the app's publish check (標題, 封面), so the two never disagree
-      const over = m.n > 20;
-      return `<div class="yj-card"><div class="top"><span class="wn">${ICON.info}</span><span class="ttl">${picon('xhs', 14)} 小紅書：${over ? 2 : 1} 項建議 · 0 項阻塞</span></div>
-      <div class="chkl">${over ? `<div class="r"><span class="wn">•</span><span><b>標題</b> 超出建議 ${m.n - 20} 字（${m.n} 字，建議 20 字內）。小紅書會截斷顯示，不阻擋發布。</span></div>` : ''}
-        <div class="r"><span class="wn">•</span><span><b>封面</b> 還沒填。正文沒有圖片，可以上傳或用 AI 生成。</span></div></div>
-      <div class="acts"><button class="ui-btn ui-btn--secondary ui-btn--sm" data-act="locTitle">${ICON.loc}定位</button>${over ? '<button class="ui-btn ui-btn--secondary ui-btn--sm" data-act="askShort">幫我縮到 20 字內</button>' : ''}</div>
-      <div class="note">用的是發布檢查同一套規則；其他平台切到各自分頁看。</div></div>`;
+      // the app's publish-check rules (packages/contracts publish-check): the same rows, levels and wording
+      const c = checkFor(m.plat);
+      const bad = c.items.filter((x) => x.lv !== 'ok');
+      const ok = c.items.filter((x) => x.lv === 'ok').map((x) => x.name);
+      const row = (x) =>
+        `<div class="r yj-ck yj-ck--${x.lv}"><span class="${x.lv === 'block' ? 'err' : 'wn'}">${x.lv === 'block' ? ICON.err : ICON.warn}</span><span class="yj-ck__t"><b>${x.name}</b> ${esc(x.d)}</span><span class="yj-ck__a">${x.f === 'account' ? '' : `<button class="ui-btn ui-btn--ghost ui-btn--sm" data-act="locItem" data-p="${m.plat}" data-f="${x.f}">${ICON.loc}定位</button>`}<button class="ui-btn ui-btn--secondary ui-btn--sm" data-act="fixItem" data-p="${m.plat}" data-f="${x.f}">${x.f === 'account' ? '連接帳號' : '去修改'}</button></span></div>`;
+      return `<div class="yj-card yj-chk" id="chk-${m.id}" data-plat="${m.plat}"><div class="top"><span class="${c.block ? 'err' : c.sug ? 'wn' : 'ok'}">${c.block ? ICON.err : c.sug ? ICON.info : ICON.check}</span><span class="ttl">${picon(m.plat, 14)} ${PLN[m.plat]}發布檢查</span><span class="sp"></span><span class="meta">${c.sug} 項建議 · ${c.block} 項阻塞</span></div>
+      <div class="chkl">${bad.map(row).join('')}${ok.length ? `<div class="r yj-ck yj-ck--ok"><span class="ok">${ICON.check}</span><span class="yj-ck__t">${ok.join('、')}符合</span></div>` : ''}</div>
+      <div class="acts">${m.plat === 'xhs' && len(S.fields.xhs.title) > 20 ? '<button class="ui-btn ui-btn--secondary ui-btn--sm" data-act="askShort">幫我縮到 20 字內</button>' : ''}<button class="ui-btn ui-btn--secondary ui-btn--sm" data-act="discuss" data-p="${m.plat}">接著討論</button></div>
+      <div class="note">用的是發布檢查同一套規則；改了欄位會跟著重算。</div></div>`;
     }
     case 'fp':
       return `<div class="yj-card"><div class="top"><span class="ai">${ICON.spark}</span><span class="ttl">全文 Prompt · 找錯字與重複</span><span class="sp"></span><span class="meta">只回答，不寫入</span></div>
@@ -681,6 +1201,11 @@ async function runBodyJob({ t, cmd, label, newText, plat }) {
     diffOpen: false,
   };
   S.thread.push(res);
+  if (fieldOf(t)) {
+    res.prevMark = S.marks[t] ?? null;
+    S.marks[t] = { by: 'ai', id: res.id };
+    if (visible) renderStageKeep();
+  }
   S.forceBottom = true;
   if (isAway()) S.unread = true;
   renderThread();
@@ -694,9 +1219,14 @@ function isAway() {
 }
 function currentText(t) {
   if (t === 'p1') return S.doc.blocks.find((b) => b.id === 'p1').s.map((s) => s.t);
-  if (t === 'xhsTitle') return S.fields.xhs.title;
-  if (t === 'wxTitle') return S.fields.wx.title;
+  const fk = fieldOf(t);
+  if (fk) return S.fields[fk.plat][fk.f];
   return sentText(t);
+}
+/** 'xhsTitle' → { plat: 'xhs', f: 'title' }; null for the body's sentences and blocks */
+function fieldOf(t) {
+  const m = /^(xhs|wx)(Title|Summary|Tags|Cover)$/.exec(t);
+  return m ? { plat: m[1], f: m[2].toLowerCase() } : null;
 }
 function applyText(t, v) {
   if (t === 'p1') {
@@ -704,12 +1234,9 @@ function applyText(t, v) {
     b.s = v.map((x, i) => ({ id: 's1' + 'abc'[i], t: x }));
     return;
   }
-  if (t === 'xhsTitle') {
-    S.fields.xhs.title = v;
-    return;
-  }
-  if (t === 'wxTitle') {
-    S.fields.wx.title = v;
+  const fk = fieldOf(t);
+  if (fk) {
+    S.fields[fk.plat][fk.f] = v;
     return;
   }
   for (const b of S.doc.blocks) for (const s of b.s) if (s.id === t) s.t = v;
@@ -1353,14 +1880,10 @@ async function send(text, cmd) {
     return streamReply(
       '第 2 段的「土用的是……珍珠岩」是材料清單，放在育苗段中間會打斷時間線。<span class="loc">第 2 段</span>可以移到「浇水与日照」一節，或縮成半句。',
     );
-  if (S.stage === 'adapt' && !cmd && /標題|标题/.test(text) && /(縮|缩|短)/.test(text))
-    return runBodyJob({
-      t: 'xhsTitle',
-      cmd: '縮短',
-      label: '小紅書 · 標題',
-      newText: REWRITE.xhsTitle,
-      plat: 'xhs',
-    }).then(() => {});
+  if (S.stage === 'adapt' && !cmd && /標題|标题/.test(text) && /(縮|缩|短)/.test(text)) {
+    const plat = /公眾號|公众号/.test(text) ? 'wx' : /小紅書|小红书/.test(text) ? 'xhs' : S.plat;
+    return fieldJob(plat, 'title', '縮短').then(() => {});
+  }
   if (cmd || isRewrite(text)) {
     if (S.stage === 'create') {
       if (tgt.k === 'full') {
@@ -1378,15 +1901,15 @@ async function send(text, cmd) {
         newText: ls === 's3' ? REWRITE.s3 : '六月底，果子红了。',
       });
     }
-    if (S.stage === 'adapt')
-      return runBodyJob({
-        t: 'xhsTitle',
-        cmd: '縮短',
-        label: '小紅書 · 標題',
-        newText: REWRITE.xhsTitle,
-        plat: 'xhs',
-      });
+    if (S.stage === 'adapt') {
+      const t = curTarget();
+      const fk = fieldOf(t.k);
+      if (fk && fk.f === 'tags') return tagsJob(fk.plat);
+      if (fk && (fk.f === 'title' || fk.f === 'summary')) return fieldJob(fk.plat, fk.f, '縮短');
+      return quick('extract');
+    }
   }
+  if (S.stage === 'publish' && /檢查|检查/.test(text)) return quick('check');
   return streamReply(
     S.stage === 'publish'
       ? '可以。小紅書標題留下「第一个夏天」，其餘縮短；要我直接改，按「幫我縮到 20 字內」或說「改」。'
@@ -1429,16 +1952,27 @@ async function quick(k) {
     }
     return send('', cmd);
   }
-  if (k === 'shortTitle') {
-    S.thread.push({ k: 'u', id: nid(), t: '', cmd: '/縮短標題' });
-    renderThread();
-    return runBodyJob({
-      t: 'xhsTitle',
-      cmd: '縮短',
-      label: '小紅書 · 標題',
-      newText: REWRITE.xhsTitle,
-      plat: 'xhs',
+  if (k === 'shortTitle' || k === 'shortSummary') {
+    const f = k === 'shortTitle' ? 'title' : 'summary';
+    S.thread.push({
+      k: 'u',
+      id: nid(),
+      t: '',
+      cmd: k === 'shortTitle' ? '/縮短標題' : '/縮短摘要',
     });
+    renderThread();
+    return fieldJob(S.plat, f, '縮短');
+  }
+  if (k === 'addTags') {
+    S.thread.push({ k: 'u', id: nid(), t: '', cmd: '/補標籤' });
+    renderThread();
+    return tagsJob(S.plat);
+  }
+  if (k === 'locBody') {
+    S.thread.push({ k: 'u', id: nid(), t: '', cmd: '/定位正文' });
+    renderThread();
+    goTo('p1');
+    return;
   }
   if (k === 'extract') {
     S.thread.push({ k: 'u', id: nid(), t: '', cmd: '/提取發布資料' });
@@ -1459,14 +1993,15 @@ async function quick(k) {
   }
   if (k === 'check') {
     S.thread.push({ k: 'u', id: nid(), t: '', cmd: '/檢查發布' });
-    S.thread.push({ k: 'st', id: nid(), t: '正在檢查發布', tg: '四個平台' });
+    S.thread.push({ k: 'st', id: nid(), t: '正在檢查發布', tg: PLN[S.plat] });
     renderThread();
     await sleep(Math.min(LAT[S.lat], 900));
     S.thread.pop();
-    S.thread.push({ k: 'chk', id: nid(), n: len(S.fields.xhs.title) });
+    const c = checkFor(S.plat);
+    S.thread.push({ k: 'chk', id: nid(), plat: S.plat });
     S.forceBottom = true;
     renderThread();
-    announce(`檢查完成：${len(S.fields.xhs.title) > 20 ? 2 : 1} 項建議，0 項阻塞`);
+    announce(`檢查完成：${c.sug} 項建議，${c.block} 項阻塞`);
   }
 }
 function act(a, d) {
@@ -1497,6 +2032,10 @@ function act(a, d) {
   }
   if (a === 'undo' && m) {
     applyText(m.t, m.fromRaw);
+    if (fieldOf(m.t)) {
+      if (m.prevMark) S.marks[m.t] = m.prevMark;
+      else S.marks[m.t] = null;
+    }
     m.undone = true;
     goTo(m.t);
     renderThread(false);
@@ -1504,6 +2043,7 @@ function act(a, d) {
   }
   if (a === 'redo' && m) {
     applyText(m.t, m.toRaw);
+    if (fieldOf(m.t)) S.marks[m.t] = { by: 'ai', id: m.id };
     m.undone = false;
     goTo(m.t);
     renderThread(false);
@@ -1512,17 +2052,29 @@ function act(a, d) {
     const t = d.t;
     goTo(t === 's1' || t === 's2' ? (sentText(t) ? t : 'p1') : t);
   }
-  if (a === 'locTitle') {
-    const e = $('#ckTitle');
-    if (e) {
-      e.scrollIntoView({ block: 'center' });
-      e.classList.remove('flash');
-      void e.offsetWidth;
-      e.classList.add('flash');
+  if (a === 'locItem') locItem(d.p, d.f);
+  if (a === 'fixItem') {
+    if (d.f === 'account') {
+      // the prototype has no 設定 page here: connecting is simulated, so the block clears
+      S.account = true;
+      announce(`已連接公眾號「${ACCOUNT}」（原型模擬，實際在 設定 · 發布帳號）`);
+      renderStageKeep();
+      renderThread(false);
+      return;
     }
+    goField(d.p, d.f);
+  }
+  if (a === 'discuss') {
+    const c = checkFor(d.p);
+    const it = c.items.find((x) => x.lv !== 'ok');
+    inp.value = it
+      ? `${it.name}${it.d.replace(/（.*）/, '')}，要改嗎？`
+      : '還有什麼會影響這篇發布？';
+    updSend();
+    inp.focus();
   }
   if (a === 'askShort') {
-    setStage('adapt');
+    goField('xhs', 'title');
     send('只縮短小紅書標題，保留「第一個夏天」');
   }
   if (a === 'applyCand' && m) {
@@ -1548,16 +2100,10 @@ function act(a, d) {
   if (a === 'goAdapt') setStage('adapt');
 }
 function goTo(t) {
-  if (t === 'xhsTitle' || t === 'wxTitle') {
-    const p = t === 'xhsTitle' ? 'xhs' : 'wx';
-    if (S.stage !== 'adapt' || S.plat !== p) {
-      S.stage = 'adapt';
-      S.plat = p;
-      S.target = 'auto';
-      syncCtl();
-      renderStage();
-      renderComposer();
-    }
+  const fk = fieldOf(t);
+  if (fk) {
+    goField(fk.plat, fk.f);
+    return;
   } else if (S.stage !== 'create') {
     S.stage = 'create';
     S.target = 'auto';
@@ -1779,6 +2325,15 @@ $('#c-reduce').onchange = (e) => {
   applyTheme();
 };
 seg2('c-theme', 'theme', applyTheme);
+seg2('c-plat', 'plat', () => renderStageKeep());
+document.querySelectorAll('#c-account button').forEach((b) =>
+  b.addEventListener('click', () => {
+    S.account = b.dataset.v === '1';
+    syncCtl();
+    renderStageKeep();
+    renderThread(false);
+  }),
+);
 $('#ctlToggle').onclick = () => {
   const open = $('#ctlBody').hidden;
   $('#ctlBody').hidden = !open;
@@ -1792,12 +2347,16 @@ function syncCtl() {
     ['c-out', 'out'],
     ['c-name', 'name'],
     ['c-theme', 'theme'],
+    ['c-plat', 'plat'],
   ].forEach(([id, k]) =>
     document
       .querySelectorAll(`#${id} button`)
       .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === S[k]))),
   );
   $('#c-reduce').checked = S.reduce;
+  document
+    .querySelectorAll('#c-account button')
+    .forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.v === '1') === S.account)));
 }
 $('#d-short').onclick = () => {
   setStage('create');
@@ -1812,11 +2371,25 @@ $('#d-long').onclick = () => {
   send('把開場縮成兩句');
 };
 $('#d-xhs').onclick = () => {
-  setStage('adapt');
-  S.plat = 'xhs';
-  renderStage();
-  renderComposer();
+  goField('xhs', 'title');
   send('只縮短小紅書標題，保留「第一個夏天」');
+};
+$('#d-tags').onclick = () => {
+  goField('xhs', 'tags');
+  quick('addTags');
+};
+$('#d-block').onclick = () => {
+  S.plat = 'wx';
+  S.account = false;
+  setStage('publish');
+  quick('check');
+};
+$('#yjDirBtn').onclick = () => {
+  const d = $('#yjDir');
+  const open = d.dataset.open !== 'true';
+  d.dataset.open = String(open);
+  $('#yjDirBtn').setAttribute('aria-expanded', String(open));
+  $('#yjDirBtn').textContent = open ? '收起' : '方向說明';
 };
 $('#d-check').onclick = () => {
   setStage('publish');
@@ -1831,6 +2404,11 @@ $('#d-reset').onclick = () => {
     target: 'auto',
     confirm: null,
     out: 'ok',
+    plat: 'xhs',
+    field: { xhs: 'title', wx: 'title' },
+    marks: { xhsTitle: { by: 'user' }, xhsTags: { by: 'user' } },
+    ref: false,
+    account: false,
   });
   setStage('create');
   renderThread();
@@ -1897,26 +2475,46 @@ async function preset(p) {
     }
     return;
   }
+  if (p === 'adaptField') {
+    S.stage = 'adapt';
+    return;
+  }
   if (p === 'adapt') {
     S.stage = 'adapt';
     S.thread.push(U('只縮短小紅書標題，保留「第一個夏天」'));
-    S.thread.push(
-      presetRes('xhsTitle', '縮短', '標題', REWRITE.xhsTitle, { plat: 'xhs', diffOpen: true }),
-    );
+    const r = presetRes('xhsTitle', '縮短', '標題', REWRITE.xhsTitle, {
+      plat: 'xhs',
+      diffOpen: true,
+      prevMark: S.marks.xhsTitle,
+    });
+    S.marks.xhsTitle = { by: 'ai', id: r.id };
+    S.thread.push(r);
     return;
   }
   if (p === 'adaptSwitched') {
     S.stage = 'adapt';
     S.plat = 'wx';
     S.thread.push(U('只縮短小紅書標題，保留「第一個夏天」'));
-    S.thread.push(presetRes('xhsTitle', '縮短', '標題', REWRITE.xhsTitle, { plat: 'xhs' }));
+    const r = presetRes('xhsTitle', '縮短', '標題', REWRITE.xhsTitle, {
+      plat: 'xhs',
+      prevMark: S.marks.xhsTitle,
+    });
+    S.marks.xhsTitle = { by: 'ai', id: r.id };
+    S.thread.push(r);
+    return;
+  }
+  if (p === 'blocked') {
+    S.stage = 'publish';
+    S.plat = 'wx';
+    S.account = false;
+    S.thread.push(U('', '/檢查發布'), { k: 'chk', id: nid(), plat: 'wx' });
     return;
   }
   if (p === 'publish') {
     S.stage = 'publish';
     S.thread.push(
       U('', '/檢查發布'),
-      { k: 'chk', id: nid(), n: len(S.fields.xhs.title) },
+      { k: 'chk', id: nid(), plat: 'xhs' },
       U('這個建議一定要改嗎？'),
       A(
         '不一定。小紅書在動態裡大約顯示前 20 字，超出的部分會被截斷；你的標題重點「第一个夏天」在前面，被截掉的是「第一批红果子」。想保留完整意思，可以讓我縮到 20 字內。',
@@ -2007,6 +2605,13 @@ async function afterPreset(p) {
     renderLatest();
   }
 }
+let wasDocked = docks();
+window.addEventListener('resize', () => {
+  if (docks() !== wasDocked) {
+    wasDocked = docks();
+    renderStageKeep();
+  }
+});
 (async function init() {
   $('#moreBtn').innerHTML = ICON.more;
   $('#lmBtn').innerHTML = `跟隨原文 · opus-5-5${ICON.chev}`;
@@ -2015,6 +2620,7 @@ async function afterPreset(p) {
   if (Q.get('clean') === '1' || Q.get('shot')) document.body.classList.add('clean');
   const p = Q.get('preset');
   if (p) await preset(p === 'slashq' ? 'slash' : p);
+  if (Q.get('dir') === '0') $('#yjDir')?.setAttribute('hidden', '');
   syncCtl();
   renderName();
   renderStage();

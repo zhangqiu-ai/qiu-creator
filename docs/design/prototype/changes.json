@@ -6297,7 +6297,7 @@
     },
     {
       "id": "PT-20261205-002",
-      "title": "QC-212 本地 HTML 原型（第一段）：頁間對齊正式 v2 App 並搬進 repo",
+      "title": "QC-212 本地 HTML 原型（第一段）：頁間對齊正式 v2 App 並搬進 repo；適配與發布依新方向重設計",
       "date": "2026-12-05",
       "status": "pending",
       "model": "claude-opus-5-5",
@@ -6392,8 +6392,51 @@
         "NOT_VERIFIED 視頻號圖示仍是 App 的佔位圖"
       ],
       "openQuestions": [
-        "適配階段 App 的側邊欄蓋在欄位卡右半上（App 現況）：頁間改寫小紅書標題時，標題尾端被面板蓋住看不到。建議適配時側邊欄打開就把欄位欄縮窄而不是蓋住；要不要開 App 端任務由總監決定。"
-      ]
+        "（已由重設計處理）適配側邊欄蓋住欄位：新方向在 ≥ 960 停靠，App 端要改的部分見 QC-214。"
+      ],
+      "redesign": {
+        "date": "2026-12-05",
+        "requestedBy": "開發總監轉述使用者：html/yejian 的適配和發布「沒有按照新的方向來設計」",
+        "basis": [
+          "docs/design/prototype/qc207/evaluation/設計評估報告.md",
+          "docs/design/prototype/qc207/evaluation/screens/02-adapt.png",
+          "docs/design/prototype/qc207/evaluation/screens/03-preview.png",
+          "docs/qiu-creator-UI-UX-optimization.md §10–11",
+          "PT-20261130-003"
+        ],
+        "doc": "docs/evidence/qc212/yejian-redesign.md（對照表：搬進頁間／留在中央／拿掉；和效果圖的取捨）",
+        "decisions": [
+          "適配、發布兩欄：中央工作區＋停靠的頁間；寬度 ≥ 960 停靠不蓋欄位，更窄沿用抽屜；檢查器頂部分頁保留。",
+          "適配中央直接改目前平台的標題、摘要（公眾號）、標籤、封面（左標籤表單）；原稿收成「查看原稿」打開的唯讀原稿參考。",
+          "原稿格式列換成平台欄位工具：平台 · 欄位、來源（跟隨原稿／自訂）、字數與上限、同步到其他平台。",
+          "欄位的 AI 按鈕全部搬進頁間：聚焦欄位切換目標（例「小紅書 · 標題」）與快捷指令（/縮短標題、/補標籤、/提取發布資料）；欄位只留「AI 填入 · 撤銷」。",
+          "發布中央只放平台預覽；點預覽的標題、封面、話題跳回適配那一欄；工具列加檢查晶片。",
+          "發布檢查改成頁間的「檢查發布」卡片（publish-check.ts 同一套規則與字），每項可定位、去修改、接著討論。",
+          "有阻塞時模式列主按鈕旁一直顯示「N 項阻塞」，點了打開檢查卡；公眾號主按鈕「傳到草稿箱」，其他平台「這個平台目前只有預覽」。",
+          "原型作品有封面（yejian/media/cover-tomato.jpg，自繪）：小紅書檢查是 1 項建議；公眾號預設未連接帳號，是 1 項阻塞（可在原型控制切換）。"
+        ],
+        "libraryCheck": {
+          "commit": "1daa68c",
+          "keywords": "ai-chat、forms、欄位、目標、檢查、預覽",
+          "used": [
+            "cases/llm-wiki-file-skill-chat-context（concept；輸入框旁可見的範圍晶片 → 目標跟著聚焦欄位）",
+            "cases/kubai-999-009-overlay-selection（concept；可逆操作先做後撤銷 → AI 填入 · 撤銷；參考資料放可收合面板 → 原稿參考）",
+            "cases/visual-style-inspector-prompt-handoff（選取驅動目標，適配度弱）"
+          ]
+        },
+        "screenshots": "docs/evidence/qc212/redesign/（adapt、publish、publish-wx-blocked × 1280／1440 × 淺／深，direction-note，frame-spotcheck-adapt-1440-light）",
+        "appCapture": "tools/app-capture.spec.ts 加公眾號發布（publish-wx），開始負載 12.34（1 分鐘平均），通過",
+        "verified": [
+          "1280、1440 兩欄不重疊；900 寬回到抽屜",
+          "流程：示範縮短小紅書標題（B）、聚焦標籤換目標與快捷指令、/補標籤、欄位旁撤銷、打字變已手改、來源選單、同步彈層、檢查晶片、預覽點標題回適配、公眾號阻塞徽章、連接帳號後阻塞消失、接著討論；0 個錯誤、0 個網路請求"
+        ],
+        "notVerified": [
+          "NOT_VERIFIED 960–1279 之間的中間寬度只在 900 與 1280 驗過",
+          "NOT_VERIFIED 發布「正文」預覽頁（快照只有刷到時），定位正文改跳創作第 1 段",
+          "NOT_VERIFIED 抖音、視頻號的適配表單（原型只做小紅書、公眾號）",
+          "NOT_VERIFIED 來源選單與同步彈層的鍵盤完整流程（只驗了滑鼠）"
+        ]
+      }
     }
   ]
 }
