@@ -28,6 +28,10 @@
 .qc-reveal__old {
   white-space: pre;
 }
+.qc-reveal__trail {
+  white-space: pre;
+  will-change: transform;
+}
 /* Each old grapheme masks on its own box (a mask on an inline box does not paint). */
 .qc-reveal__old > span {
   display: inline-block;

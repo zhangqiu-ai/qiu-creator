@@ -12,6 +12,8 @@ import { graphemes, isPunct, type PenPlan } from './reveal-plan.js';
  */
 
 const HIDE = 'qc-reveal-hide';
+/** A rubbed spot still shows a trace of ink until it is this far erased. */
+const SEEN_W = 0.9;
 
 type Rgb = readonly [number, number, number];
 
@@ -129,6 +131,16 @@ export interface PenTarget {
   glyphs: DOMRect[];
   /** Graphemes of the same line outside the new words. */
   others: number;
+  /** The rest of the line after the new words: redrawn so it follows the pen instead of leaving a gap. */
+  trail: TrailGlyph[];
+  trailRange: Range | null;
+}
+
+export interface TrailGlyph {
+  text: string;
+  rect: DOMRect;
+  /** The element whose font and colour it is drawn in. */
+  host: Element;
 }
 
 function textNodes(el: HTMLElement): Text[] {
@@ -194,18 +206,31 @@ export function findPenTarget(el: HTMLElement, plan: PenPlan): PenTarget | null 
     glyphs.push(gr.getBoundingClientRect());
     at += g.length;
   }
+  const end = start + plan.to.length;
   let others = 0;
   let pos = 0;
+  const trail: TrailGlyph[] = [];
+  let trailEnd = end;
+  let trailing = true;
   for (const g of graphemes(text)) {
-    const inside = pos >= start && pos < start + plan.to.length;
-    if (!inside && g.trim() !== '') {
+    const inside = pos >= start && pos < end;
+    if (!inside) {
       const gr = rangeAt(nodes, pos, pos + g.length);
       const r = gr?.getBoundingClientRect();
-      if (r !== undefined && Math.abs(r.top - top) <= 3) others++;
+      const sameLine = r !== undefined && r.width > 0 && Math.abs(r.top - top) <= 3;
+      if (sameLine && g.trim() !== '') others++;
+      if (pos >= end && trailing) {
+        const host = gr?.startContainer.parentElement;
+        if (sameLine && host != null) {
+          trail.push({ text: g, rect: r, host });
+          trailEnd = pos + g.length;
+        } else trailing = false;
+      }
     }
     pos += g.length;
   }
-  return { el, range, glyphs, others };
+  const trailRange = trail.length > 0 ? rangeAt(nodes, end, trailEnd) : null;
+  return { el, range, glyphs, others, trail, trailRange };
 }
 
 /** Runs the drawings of one rewrite over the text; `finish()` ends any of them at once. */
@@ -429,7 +454,8 @@ export class RevealRun {
     const first = nR[0];
     if (first === undefined) return;
     const lineY = first.y + first.h / 2;
-    CSS.highlights.set(HIDE, new Highlight(target.range));
+    const hidden = target.trailRange === null ? [target.range] : [target.range, target.trailRange];
+    CSS.highlights.set(HIDE, new Highlight(...hidden));
 
     // The new words, redrawn in their own boxes, uncovered as the pen passes.
     const ns = ng.map((g, i) => {
@@ -465,6 +491,25 @@ export class RevealRun {
     );
     const oldL = oR[0]?.x ?? first.x;
     const oldR = oR[oR.length - 1]?.r ?? first.x;
+    const newR = nR[nR.length - 1]?.r ?? first.x;
+    // The rest of the line starts right after the old words and is pushed (or pulled) by the pen.
+    const tR = target.trail.map((g) => this.box(g.rect));
+    const ts = target.trail.map((g, i) => {
+      const r = tR[i] ?? first;
+      const hs = getComputedStyle(g.host);
+      const n = this.add('', 'qc-reveal__trail');
+      n.textContent = g.text;
+      n.style.left = `${String(r.x)}px`;
+      n.style.top = `${String(r.y)}px`;
+      n.style.height = `${String(r.h)}px`;
+      n.style.font = hs.font;
+      n.style.lineHeight = `${String(r.h)}px`;
+      n.style.letterSpacing = hs.letterSpacing;
+      n.style.color = hs.color;
+      return n;
+    });
+    const shift0 = (oR.length > 0 ? oldR : first.x) - newR;
+    let shift = shift0;
     const T = Math.max(E.minMs, Math.min(E.maxMs, (oldR - oldL) * E.msPerPx));
     const rnd = lcg(0x5eed + og.length * 31 + ng.length);
 
@@ -496,10 +541,30 @@ export class RevealRun {
     let gi = 0;
     let gStart: number | null = null;
     let penDoneAt: number | null = null;
+    const inkRight = () => {
+      let x = first.x;
+      nR.forEach((r, i) => {
+        const f = reveal[i] ?? 0;
+        if (f > 0) x = Math.max(x, r.x + r.w * f);
+      });
+      return x;
+    };
     const ready = (i: number) =>
       samp.every((ss) => ss.every((s) => s.x > (nR[i]?.r ?? 0) + 1 || s.w >= 0.85));
-    const scrubX = (t: number) => {
-      const base = oldL + (oldR - oldL) * clamp01(t / T);
+    // How far along the old words the eraser has got. While the pen still has
+    // words to write, it stays about one character ahead of the ink, so the
+    // paper it clears is never a hole wider than that.
+    let swept = oldL;
+    let rubbing = true;
+    const scrubX = (t: number, dt: number, ink: number) => {
+      const cap = gi < ns.length ? ink + fs : oldR;
+      swept = Math.min(
+        oldR,
+        Math.max(swept, Math.min(cap, swept + ((oldR - oldL) * dt * 1000) / T)),
+      );
+      // It lifts off only once the pen has caught up, so what it leaves is never a hole.
+      if (swept >= oldR && t >= T && (gi >= ns.length || ink >= oldR - fs / 2)) rubbing = false;
+      const base = swept;
       const ph = (t / E.periodMs) % 1;
       const h = E.hold;
       let tri: number;
@@ -519,16 +584,16 @@ export class RevealRun {
       const force = t > PHYS.budgetMs - PHYS.liftMs;
       if (scribble !== null) scribble.style.opacity = String(clamp01(1 - t / 140));
       // ---- eraser
-      if (t < T && !force) {
+      if (rubbing && !force) {
         const prev = er.x.t;
-        er.x.t = scrubX(t);
+        er.x.t = scrubX(t, dt, inkRight());
         const d = Math.sign(er.x.t - prev);
         if (d !== 0 && d !== er.dir) {
           // Reversal: friction catches, a crumb or two falls off.
           er.dir = d;
           er.y.t = lineY + fs * 0.42 + (rnd() - 0.5) * 1.6;
           const n = rnd() < 0.55 ? 1 : 2;
-          for (let i = 0; i < n && crumbN < E.crumbs && t < T - 300; i++, crumbN++) {
+          for (let i = 0; i < n && crumbN < E.crumbs && swept < oldR - 8; i++, crumbN++) {
             const s = 1.6 + rnd() * 1.6;
             const c = this.add('', 'qc-reveal__crumb');
             c.style.width = `${String(s)}px`;
@@ -559,7 +624,7 @@ export class RevealRun {
         for (const s of ss) {
           if (s.w >= 1) continue;
           if (er.z.p < 2 && Math.abs(s.x - er.x.p) < E.w / 2) s.w += dx / (E.w * E.strokesToClear);
-          else if (s.x < er.x.p - E.w / 2 - E.amp / 2 || t >= T || force)
+          else if (s.x < er.x.p - E.w / 2 - E.amp / 2 || !rubbing || force)
             s.w += (dt * 1000) / E.tailMs;
           if (s.w >= 1) {
             s.w = 1;
@@ -664,6 +729,36 @@ export class RevealRun {
         }
         if (f >= 0.5 && (ng[i] ?? '').trim() !== '') newReadable++;
       });
+      // ---- the rest of the line follows what is on the paper: old words still there, or the pen's ink
+      let front = first.x;
+      oR.forEach((g, i) => {
+        for (const q of samp[i] ?? []) if (q.w < SEEN_W) front = Math.max(front, q.x + g.w / 8);
+      });
+      nR.forEach((r, i) => {
+        const f = reveal[i] ?? 0;
+        if (f > 0) front = Math.max(front, r.x + r.w * f);
+      });
+      const want = front - newR;
+      // It only ever moves toward where it ends: pushed right at once by the
+      // pen (longer words), or drawn left smoothly as the old words go (shorter).
+      if (shift0 < 0) shift = Math.min(0, Math.max(shift, want));
+      else if (want < shift) shift = Math.max(0, shift + (want - shift) * Math.min(1, dt * 60));
+      const tx = `translateX(${shift.toFixed(2)}px)`;
+      for (const n of ts) n.style.transform = tx;
+      this.layer.dataset['gap'] = String(
+        Math.round(
+          this.gapOf(
+            first.x,
+            oR,
+            samp,
+            nR,
+            reveal,
+            tR,
+            shift,
+            er.op > 0.5 ? [er.x.p - E.w / 2, er.x.p + E.w / 2] : null,
+          ),
+        ),
+      );
       // ---- crumbs fall a little and fade
       for (const c of crumbs) {
         const age = t - c.born;
@@ -684,6 +779,43 @@ export class RevealRun {
       );
     });
     this.finish();
+  }
+
+  /**
+   * The widest blank on the changed stretch of the line, from where the new
+   * words start to where the rest of the line is drawn now: rubbed-out old
+   * words, unwritten new ones and the pushed tail all count; paper under
+   * the eraser is covered, not blank. Read by the e2e frame log.
+   */
+  private gapOf(
+    x0: number,
+    oR: Box[],
+    samp: { x: number; w: number }[][],
+    nR: Box[],
+    reveal: number[],
+    tR: Box[],
+    shift: number,
+    eraser: [number, number] | null,
+  ): number {
+    const spans: [number, number][] = eraser === null ? [] : [eraser];
+    oR.forEach((g, i) => {
+      for (const q of samp[i] ?? []) if (q.w < SEEN_W) spans.push([q.x - g.w / 8, q.x + g.w / 8]);
+    });
+    nR.forEach((r, i) => {
+      const f = reveal[i] ?? 0;
+      if (f > 0.05) spans.push([r.x, r.x + r.w * f]);
+    });
+    const t0 = tR[0];
+    const stop = t0 !== undefined ? t0.x + shift : Math.max(x0, ...spans.map((q) => q[1]));
+    spans.sort((a, b) => a[0] - b[0]);
+    let at = x0;
+    let gap = 0;
+    for (const [l, r] of spans) {
+      if (l >= stop) break;
+      gap = Math.max(gap, l - at);
+      at = Math.max(at, r);
+    }
+    return Math.max(gap, stop - at);
   }
 
   /** The fallback: a mark beside the changed blocks and one fade of their text. */
@@ -720,5 +852,6 @@ export class RevealRun {
     this.scribble = null;
     this.line = null;
     delete this.layer.dataset['readable'];
+    delete this.layer.dataset['gap'];
   }
 }

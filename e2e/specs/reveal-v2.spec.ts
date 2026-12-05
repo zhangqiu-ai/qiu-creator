@@ -59,7 +59,7 @@ async function select(page: Page, text: string): Promise<void> {
   expect(done).toBe(true);
 }
 
-/** Every animation frame from now: the layer's readable count, its drawings and the paragraph's top. */
+/** Every animation frame from now: the layer's readable count and widest blank, its drawings and the paragraph's top. */
 const RECORD = (paragraph: string) => `(() => {
   const log = [];
   window.__qc210 = log;
@@ -72,6 +72,8 @@ const RECORD = (paragraph: string) => `(() => {
       t: Math.round(now - t0),
       drawn: layer ? layer.childElementCount : 0,
       readable: layer && layer.dataset.readable !== undefined ? Number(layer.dataset.readable) : null,
+      gap: layer && layer.dataset.gap !== undefined ? Number(layer.dataset.gap) : null,
+      em: p ? parseFloat(getComputedStyle(p).fontSize) : null,
       top: p ? Math.round(p.getBoundingClientRect().top * 10) / 10 : null,
       pen: layer ? layer.querySelector('.qc-reveal__pen') !== null : false,
       eraser: layer ? layer.querySelector('.qc-reveal__eraser') !== null : false,
@@ -85,6 +87,10 @@ interface Frame {
   t: number;
   drawn: number;
   readable: number | null;
+  /** Widest blank on the changed stretch of the line, in px. */
+  gap: number | null;
+  /** One character's width (the paragraph's font size). */
+  em: number | null;
   top: number | null;
   pen: boolean;
   eraser: boolean;
@@ -107,52 +113,64 @@ async function open(page: Page, desktop: Desktop) {
   return { work, ai: page.getByRole('complementary', { name: 'AI' }) };
 }
 
-test('頁間揭示：短句用筆尖和橡皮，每一格那一行都有字、段落不動；測試模式直接到位（QC-210）', async ({
-  desktop,
-}) => {
-  const { page, backend, upstream } = desktop;
-  const { work, ai } = await open(page, desktop);
-  const server = async () => (await backend.client.works.get(work.id)).markdown;
+const SHORT_CASES = [
+  // Longer new words push the rest of the line right as the pen writes.
+  { name: '新字較長', to: SHORT_TO, para: SHORT_PARA },
+  // Shorter ones pull it back left.
+  { name: '新字較短', to: '一周发芽', para: '三月中旬播种，一周发芽，第二十天移进大盆。' },
+];
 
-  await select(page, SHORT_FROM);
-  // Long enough that the drafting nib shows (> 300 ms) before the write.
-  upstream.script('anthropic', { ...ok('anthropic', SHORT_PARA), delayMs: 700 });
-  await page.evaluate(RECORD('二十天'));
-  await ai.getByRole('button', { name: '潤色', exact: true }).click();
-  await expect.poll(server).toContain(SHORT_TO);
-  await expect(content(page)).toContainText(SHORT_TO);
-  if (MOTION) await expect(layer(page).locator('.qc-reveal__eraser')).toHaveCount(1);
-  await expect(layer(page).locator('*')).toHaveCount(0, { timeout: 5000 });
-  await expect.poll(() => page.evaluate<number>('window.__qc210.length')).toBeGreaterThan(0);
-  const frames = await page.evaluate<Frame[]>('window.__qc210');
-  const dir = process.env['QC210_FRAMES'];
-  if (dir !== undefined && dir !== '') {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(
-      path.join(dir, `frames-${MOTION ? 'motion' : 'normal'}.json`),
-      JSON.stringify(frames, null, 1),
-    );
-  }
-  const playing = frames.filter((f) => f.readable !== null);
-  if (MOTION) {
-    // The drafting nib came while waiting, the pen and eraser after the write.
-    expect(frames.some((f) => f.pen && !f.eraser)).toBe(true);
-    expect(playing.length).toBeGreaterThan(10);
-    expect(Math.min(...playing.map((f) => f.readable ?? 0))).toBeGreaterThan(0);
-    // Short: the pen and eraser are done within about 1.2 s.
-    const span = (playing[playing.length - 1]?.t ?? 0) - (playing[0]?.t ?? 0);
-    expect(span).toBeLessThanOrEqual(1300);
-  } else {
-    // Test mode: nothing is drawn, the text is final at once.
-    expect(frames.every((f) => f.drawn === 0)).toBe(true);
-  }
-  // The paragraph never moves while it plays.
-  const tops = frames.filter((f) => f.readable !== null && f.top !== null).map((f) => f.top);
-  expect(new Set(tops).size).toBeLessThanOrEqual(1);
-  // The text underneath is exactly what was written.
-  expect(await server()).toBe(BODY.replace(SHORT_FROM, SHORT_TO));
-  await expect(content(page).locator('p').nth(1)).toHaveText(SHORT_PARA);
-});
+for (const c of SHORT_CASES)
+  test(`頁間揭示：短句用筆尖和橡皮，每一格那一行都有字、沒有大於一字的空白、段落不動；測試模式直接到位（${c.name}，QC-210）`, async ({
+    desktop,
+  }) => {
+    const { page, backend, upstream } = desktop;
+    const { work, ai } = await open(page, desktop);
+    const server = async () => (await backend.client.works.get(work.id)).markdown;
+
+    await select(page, SHORT_FROM);
+    // Long enough that the drafting nib shows (> 300 ms) before the write.
+    upstream.script('anthropic', { ...ok('anthropic', c.para), delayMs: 700 });
+    await page.evaluate(RECORD('二十天'));
+    await ai.getByRole('button', { name: '潤色', exact: true }).click();
+    await expect.poll(server).toContain(c.to);
+    await expect(content(page)).toContainText(c.to);
+    if (MOTION) await expect(layer(page).locator('.qc-reveal__eraser')).toHaveCount(1);
+    await expect(layer(page).locator('*')).toHaveCount(0, { timeout: 5000 });
+    await expect.poll(() => page.evaluate<number>('window.__qc210.length')).toBeGreaterThan(0);
+    const frames = await page.evaluate<Frame[]>('window.__qc210');
+    const dir = process.env['QC210_FRAMES'];
+    if (dir !== undefined && dir !== '') {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        path.join(dir, `frames-${MOTION ? 'motion' : 'normal'}-${c.name}.json`),
+        JSON.stringify(frames, null, 1),
+      );
+    }
+    const playing = frames.filter((f) => f.readable !== null);
+    if (MOTION) {
+      // The drafting nib came while waiting, the pen and eraser after the write.
+      expect(frames.some((f) => f.pen && !f.eraser)).toBe(true);
+      expect(playing.length).toBeGreaterThan(10);
+      expect(Math.min(...playing.map((f) => f.readable ?? 0))).toBeGreaterThan(0);
+      // No hole in the line: the rest of it follows the pen, never more than one character of blank.
+      const em = playing.find((f) => f.em !== null)?.em ?? 0;
+      expect(em).toBeGreaterThan(0);
+      expect(Math.max(...playing.map((f) => f.gap ?? Infinity))).toBeLessThanOrEqual(em);
+      // Short: the pen and eraser are done within about 1.2 s.
+      const span = (playing[playing.length - 1]?.t ?? 0) - (playing[0]?.t ?? 0);
+      expect(span).toBeLessThanOrEqual(1300);
+    } else {
+      // Test mode: nothing is drawn, the text is final at once.
+      expect(frames.every((f) => f.drawn === 0)).toBe(true);
+    }
+    // The paragraph never moves while it plays.
+    const tops = frames.filter((f) => f.readable !== null && f.top !== null).map((f) => f.top);
+    expect(new Set(tops).size).toBeLessThanOrEqual(1);
+    // The text underneath is exactly what was written.
+    expect(await server()).toBe(BODY.replace(SHORT_PARA.replace(SHORT_TO, SHORT_FROM), c.para));
+    await expect(content(page).locator('p').nth(1)).toHaveText(c.para);
+  });
 
 test('頁間揭示：跨段的改寫改用區塊標記，面板列出原文與改後；立即顯示只結束播放（QC-210）', async ({
   desktop,
