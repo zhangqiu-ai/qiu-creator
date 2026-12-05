@@ -804,3 +804,50 @@ qc-backend 提出：0029 的 trigger 呼叫 `search_fold`／`search_pinyin`，9d
 - ⌃⌘1–6、⌥⌘0／⌥⌘1–3 在真實 macOS 與輸入法下會不會被攔截。
 - 階段小標籤滑過展開、分頁列捲動、「已經開啟」提示在正式版上的實際觀感（只有 gate 的 e2e）。
 - 回滾實際執行。
+
+## 升級到 ff22c332（2026-12-04，QC-194～199、201、202：介面調整）：服務升級成功；App 端抽查待使用者重開後做
+
+### 範圍
+
+- 使用者 2026-12-04「現在發版」。固定用 `ff22c332edcf919034b5740fdb62013904305f5e`。相對 b3e0cfc5：`apps/mac`、`e2e`、`packages/i18n`、`packages/platform-preview`、新的內部套件 `packages/platform-icons`（QC-198，Simple Icons 的三個 CC0 字形，記在 `docs/dependencies.md`；不是 npm 依賴）和文件。`services/`、`packages/contracts`、`packages/installer`、`deploy/` 沒有變；鎖檔只多了這個工作區套件，沒有新的外部依賴；沒有新遷移。
+- 內容：QC-197（階段扇形、作品分頁只在作品頁）、QC-196（「已儲存」只留狀態列）、QC-198（平台真實圖標，視頻號暫代）、QC-194、QC-195、QC-199、QC-201；QC-202 只改測試。發布說明見 [release-notes.md](../qc161/release-notes.md)。
+
+### 版本
+
+- 安裝版服務 commit `ff22c332edcf919034b5740fdb62013904305f5e`（無 `-dirty`），built_at `2026-12-05T07:16:23.138Z`，版本 0.1.0；**最高 migration id `0031`**。
+- ad-hoc 簽名、未公證，`codesign --verify --deep --strict` 通過；`qc-ocr` 簽名通過；安裝的服務與建置產物相同，`app.asar` 相同。沒有執行打包出的 `server.mjs`。
+
+### 發版 gate（`pnpm gate --app`，打包版，一般／動效／v1 三條 lane）
+
+- 23:16–23:40，共 1411 秒，開始負載 4.8；全綠，第一次就過：
+  - typecheck 19 秒、lint 37 秒、format 14 秒：ok。
+  - unit 44 秒：1853 passed／0 failed／1853 total，13 個套件。
+  - e2e 一般 242 passed／0 failed／0 flaky／11 skipped／253（855 秒）；動效 242／0／0／11／253（1330 秒）；v1 退路 176／0／0／10／186（433 秒，排除 40 個 v2 only，known 0）。三條 lane 啟動時負載 8.0（< 15），結束時 11.8。
+- 沒有紅燈，沒有放寬或重跑任何測試。
+
+### 備份與升級（23:40）
+
+- 完整副本：`~/CreatorHub-backups/20261205T074032Z-pre-ff22c332`（660 MB，`diff -rq` 無差異，`integrity_check` ok，schema 0031）。
+- installer 備份：`20261205T074041112Z-manual`（ok）。
+- `upgrade --yes`（23:40:40–23:40:47）exit 0，沒有自動回滾。
+- 升級時使用者的 App（12-03 15:30 啟動，pid 28537）開著，沒有動它；它仍是舊版畫面，要使用者自己 ⌘Q 再重開（總監指示：可能有未存內容）。
+
+### 升級後（只用唯讀方式；沒有對真實資料跑測試或自動操作）
+
+- `/health` commit ff22c332；launchd running（pid 10600，runs 1）；plist 有 `CREATORHUB_LAUNCHED_BY=launchd`，`plutil -lint` ok。
+- `server.prev` 是 b3e0cfc5（回滾目標），`app.prev` 在。
+- **migration 仍是 0031**（31 筆，沒有新增或重跑）；`integrity_check` ok。
+- 資料快照（各表筆數與雜湊用安裝前固定的欄位，含 `library/` 320 個檔案、模型目錄 2 個 `.onnx`）：安裝前與安裝後完全相同；只有 `change_log` 因安裝器備份多 1 筆（3570 → 3571）。
+- 日誌升級後只有 level-30，err.log 0 位元組。CLI `--help`、`mcp`（假權杖）exit 0。
+- 偏好檔沒有存過 `shell`（重開後會是 v2）。
+
+### 回滾方式（只有說明，沒有執行；需使用者同意）
+
+- 回到 b3e0cfc5：結束 App 後從含 QC-152 的 checkout 執行 `deploy/qc.sh rollback --yes`。兩版都是 0031，不用動資料庫。
+- 或用升級前備份 `20261205T074032Z-pre-ff22c332` 還原（備份之後的修改會遺失）。
+
+### NOT_VERIFIED
+
+- **App 端抽查全部未做**：首次啟動是 v2、階段扇形（左下角、滑過展開）、作品分頁在其他頁收成「已開 N 個作品」、狀態列的「已儲存」、平台真實圖標與視頻號暫代圖標、圖示列的頂列。等使用者自己重開 App 後，由總監另行通知再做。
+- 扇形在真實滑鼠與觸控板上的手感（展開時機、雙指縮放）。
+- 回滾實際執行。
