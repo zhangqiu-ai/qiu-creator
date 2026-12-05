@@ -1,5 +1,11 @@
 # Next
 
+## QC-201: 扇形上雙指縮放會捲動正文
+
+**Priority:** P3 | **Assignee:** qc-frontend | **Tags:** frontend
+
+QC-197 測試專員複驗發現：觸控板雙指縮放（帶 ctrlKey 的 wheel）在扇形上會被轉送去捲正文，扇形外不會。StageFan 的 onWheel 開頭略過 ctrlKey，補 e2e（扇形上 ctrlKey wheel 不捲動）。
+
 ## QC-135: 時序敏感 e2e 改寫
 
 **Priority:** P3 | **Assignee:** qc-test | **Tags:** test
