@@ -67,13 +67,17 @@
 
 ## 驗證與交付
 
-- 交付前在 worktree 根目錄跑 `pnpm gate`（QC-126），附上它最後的摘要：
+- **驗證分兩級**（使用者 2026-12-05 決定，見[決策記錄](docs/decisions.md)）。總監派工時寫明等級，子會話不得自行降級；拿不準就照完整級。
+  - **輕量級**：只動介面樣式、文案或單一元件，不碰服務／API、資料或 migration、儲存與衝突、共用套件、外框版面、測試基礎設施。交付跑 `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、受影響套件的單元測試，以及相關 e2e spec 的一般與動效兩條（用到 v1 時加 v1），寫清跑了哪些、結果與負載。斷言、測試補充、看圖驗收的要求不變。
+  - **完整級**：其他所有任務，照下列跑 `pnpm gate`。
+  - 輕量任務合併後，每累積兩到三張或發版前，由測試專員在 main 上跑一次整套 `pnpm gate`；紅了依合併順序找出肇事任務，回給原負責會話修。發版的 `pnpm gate --app` 不變。
+- 完整級交付前在 worktree 根目錄跑 `pnpm gate`（QC-126），附上它最後的摘要：
   - 摘要包含：typecheck、lint、format:check（prettier）、單元測試（每個套件都跑完，合計 passed／failed／total）、e2e 三條 lane（各報 passed／failed／skipped／total），以及每一步的秒數和負載。
   - e2e 三條 lane（QC-161 M7 起）：一般與 `QC_E2E_MOTION=on` 兩條跑 v2（預設介面），v1 退路 lane 用一般模式跑 v1（「使用舊版介面」）。
   - 一般與動效兩條的 total 必須相同；三條都要 0 failed。v1、v2 版面矩陣都包在全套裡，不再另跑開發模式建置（React commit 計數器在正式建置上就能抓到渲染迴圈）。
   - 格式不符也會讓 gate 變紅，提交前可跑 `pnpm format`。gate 的 e2e 建置會開 UI SDK 的開發檢查，console 出現 `[ui-sdk]` 開頭的警告，該 spec 就失敗；不准用白名單蓋掉。
   - 閘門自己會取 `qc-fullsuite.lock` 和 `qc-e2e.lock`，負載 ≥ 15 時會等；不要另外手動持鎖重跑同樣的東西。只想重跑 e2e 用 `pnpm test:e2e`（可加 `--mode normal|motion|v1`、`-- <spec>`）。
-  - 只跑受影響的套件或部分 spec 時，要寫清範圍，不能當成閘門結果。
+  - 只跑受影響的套件或部分 spec 時，要寫清範圍，不能當成完整級的閘門結果。
 - `pnpm lint` 是根目錄 `eslint .`，涵蓋 `e2e/`。`pnpm -r lint` 不含 `e2e/`，不能代替（QC-066）。不准放寬斷言、加長逾時或加重試來讓測試變綠。開始時負載 ≥ 15 的結果不算數，記下負載，等負載降低後重跑。
 - 發版：「項目發版」會話對打包好的 App 跑 `pnpm gate --app <路徑>/qiu-creator.app`，e2e 改跑打包版，三條 lane 都跑（打包版預設 v2，lane 用 `QC_SHELL` 指定從哪個 shell 開始）。
 - 新 spec 照 v2 寫，同一支要在 v1 退路 lane 也能跑（需要分開的地方讀 `QC_SHELL`）。`e2e/v1-lane.json` 列出例外，每項寫原因：
