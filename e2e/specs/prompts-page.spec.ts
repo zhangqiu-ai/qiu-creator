@@ -202,11 +202,12 @@ test('內建唯讀可複製、自訂指令的建立與儲存、搜尋高亮、�
 type Handler = (req: IncomingMessage, res: ServerResponse) => void;
 
 /**
- * Hold the service's answer to the first GET /api/v1/ai/prompts after a PUT …/order (the
- * page's reload once a new order is saved) until released. Held in the test server, not the
- * app, so the reload always lands after the next step has started.
+ * Once the custom order is saved (PUT …/order), hold every GET /api/v1/ai/prompts until
+ * released, in the order they came. Two come: the page's own reload right after the order is
+ * saved, and the reload of the change event (prompts.changed, debounced 200 ms, QC-140), which
+ * would otherwise show the new order early (QC-202). Held in the test server, not the app.
  */
-function holdReloadAfterReorder(server: Server) {
+function holdReloadsAfterReorder(server: Server) {
   const handlers = server.listeners('request') as Handler[];
   const held: [IncomingMessage, ServerResponse][] = [];
   const pass = (req: IncomingMessage, res: ServerResponse) => {
@@ -216,12 +217,7 @@ function holdReloadAfterReorder(server: Server) {
   server.removeAllListeners('request');
   server.on('request', (req: IncomingMessage, res: ServerResponse) => {
     if (req.method === 'PUT' && req.url === '/api/v1/ai/prompts/order') ordered = true;
-    else if (
-      ordered &&
-      held.length === 0 &&
-      req.method === 'GET' &&
-      req.url === '/api/v1/ai/prompts'
-    ) {
+    else if (ordered && req.method === 'GET' && req.url === '/api/v1/ai/prompts') {
       held.push([req, res]);
       return;
     }
@@ -229,7 +225,17 @@ function holdReloadAfterReorder(server: Server) {
   });
   return {
     held: () => held.length,
-    release: () => {
+    /** Let the oldest held one through; resolves once the service has answered it. */
+    next: () => {
+      const first = held.shift();
+      if (first === undefined) return Promise.reject(new Error('nothing held'));
+      const [req, res] = first;
+      const done = new Promise<void>((resolve) => res.once('finish', resolve));
+      pass(req, res);
+      return done;
+    },
+    /** Stop holding; whatever is still held goes through. */
+    stop: () => {
       server.removeAllListeners('request');
       for (const h of handlers) server.on('request', h);
       for (const [req, res] of held.splice(0)) pass(req, res);
@@ -252,33 +258,36 @@ test('⌥↑ 之後馬上搜尋：清單重新載入時焦點留在搜尋框（Q
   await openPrompts(page);
   const box = list(page).getByRole('searchbox', { name: '搜尋指令' });
   const rows = list(page).locator('[data-prompt-row]');
-  const hold = holdReloadAfterReorder(backend.app.server);
+  const hold = holdReloadsAfterReorder(backend.app.server);
   try {
     await list(page)
       .getByRole('button', { name: /^小紅書口吻/ })
       .click();
     await page.keyboard.press('Alt+ArrowUp');
-    // The order is saved and the page asks for the list again: that answer is held.
-    await expect.poll(() => hold.held()).toBe(1);
-    expect((await c.ai.prompts.list()).items.filter((p) => !p.builtin).map((p) => p.name)).toEqual([
-      '小紅書口吻',
-      '週報',
-    ]);
-    // Both match: the moved row is there to take the focus back, and the order shows when the
-    // reload lands (the page does not reorder before it).
+    // The order is saved; both reloads (the page's own, then the change event's) are held.
+    await expect.poll(() => hold.held()).toBe(2);
+    // Both match: the moved row is there to take the focus back, and the list still shows the
+    // old order (nothing that reloads it has been answered).
     await box.fill('口吻');
     await expect(list(page).getByRole('button', { name: /潤色/ })).toHaveCount(0);
     await expect(rows).toHaveCount(2);
     await expect(rows.first()).toContainText('週報');
+    // The page's own reload first (its answer is what gives the row its focus back), then the
+    // change event's, which shows the new order: by then the first has been handled.
+    await hold.next();
+    await hold.next();
   } finally {
-    hold.release();
+    hold.stop();
   }
-  // The reload lands: the list is in the new order; then the frame after it passes.
   await expect(rows.first()).toContainText('小紅書口吻');
   await page.evaluate(
     'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))',
   );
   await expect(box).toBeFocused();
+  expect((await c.ai.prompts.list()).items.filter((p) => !p.builtin).map((p) => p.name)).toEqual([
+    '小紅書口吻',
+    '週報',
+  ]);
   // Typing goes on in the search box.
   await page.keyboard.press('Backspace');
   await page.keyboard.press('Backspace');
