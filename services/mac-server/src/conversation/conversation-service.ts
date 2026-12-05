@@ -1,0 +1,994 @@
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import {
+  AiConcreteLanguageSchema,
+  AiFailureCodeSchema,
+  AiProviderSchema,
+  charCount,
+  ConversationCommandSchema,
+  ConversationConflictSchema,
+  ConversationQuerySchema,
+  ConversationTargetSchema,
+  ConversationWriteResultSchema,
+  estimateTokens,
+  ExtractPublishDataResultSchema,
+  PLATFORM_LIMITS,
+  PlatformSchema,
+  PublishChecklistSchema,
+  SendConversationMessageRequestSchema,
+  TagSchema,
+  type AiConcreteLanguage,
+  type AiFailureCode,
+  type AiProvider,
+  type AiTask,
+  type ChangeEvent,
+  type ClearConversationResponse,
+  type ConversationCommand,
+  type ConversationConflict,
+  type ConversationMessage,
+  type ConversationPage,
+  type ConversationQuery,
+  type ConversationStatus,
+  type ConversationStreamEvent,
+  type ConversationTarget,
+  type ConversationWriteResult,
+  type Platform,
+  type Prompt,
+  type PublishChecklist,
+  type SendConversationMessageRequest,
+  type SendConversationMessageResponse,
+} from '@qiu-creator/contracts';
+import { z } from 'zod';
+import type { AiService, AiTaskExecutor } from '../ai/ai-service.js';
+import type { ExtractAiService } from '../ai/extract-tasks.js';
+import { LANGUAGE_NAMES, resolveLanguage } from '../ai/language.js';
+import { builtinRewriteMode, expandPrompt, type PromptService } from '../ai/prompt-service.js';
+import { providerError, type AiChatRequest, type AiTextResult } from '../ai/provider.js';
+import type { Principal } from '../auth/token-service.js';
+import type { Db } from '../db/database.js';
+import { notFound, ServiceError } from '../errors.js';
+import type { ChangeFeed } from '../events/change-feed.js';
+import type { IdempotencyService } from '../idempotency/idempotency-service.js';
+import type { VariantService } from '../variants/variant-service.js';
+import type { WorkService } from '../works/work-service.js';
+import {
+  chatSystem,
+  checklistLine,
+  commandLine,
+  commandSystem,
+  conflictLine,
+  extractedLine,
+  rewriteTool,
+  rewroteLine,
+  targetBlock,
+  targetLabel,
+  workContext,
+} from './conversation-prompts.js';
+
+/** Earlier messages sent with a turn, newest kept first, by estimated tokens. */
+export const HISTORY_TOKEN_BUDGET = 16_000;
+/** How often streamed text is saved while a reply streams (a reconnect reads it live anyway). */
+const SAVE_EVERY_MS = 400;
+const SEND_ENDPOINT = 'POST /api/v1/works/:id/conversation/messages';
+
+interface MessageRow {
+  seq: number;
+  id: string;
+  work_id: string;
+  role: string;
+  text: string;
+  target: string;
+  command: string | null;
+  status: string;
+  reply_to: string | null;
+  ai_job_id: string | null;
+  provider: string | null;
+  model: string | null;
+  base_revision: string | null;
+  variant_revision: number | null;
+  language: string | null;
+  result: string | null;
+  conflict: string | null;
+  checklists: string | null;
+  error_code: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+const TextInputSchema = z.object({ text: z.string() });
+const TagsInputSchema = z.object({ tags: z.array(z.string()) });
+
+function json<T>(schema: z.ZodType<T>, raw: string | null): T | null {
+  return raw === null ? null : schema.parse(JSON.parse(raw));
+}
+
+function stripFence(text: string): string {
+  const m = /^\s*```[a-zA-Z]*\n([\s\S]*?)\n```\s*$/.exec(text);
+  return m?.[1] ?? text;
+}
+
+/** Tags the model wrote: no `#`, no blanks, no repeats, each a valid tag. */
+function cleanTags(raw: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const t of raw) {
+    const tag = t.replace(/^#+/, '').trim();
+    if (TagSchema.safeParse(tag).success && !out.includes(tag)) out.push(tag);
+  }
+  return out;
+}
+
+function clamp(n: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+/**
+ * 頁間 (QC-208): the conversation of a work, its replies (AI jobs of type
+ * `conversation` streaming into the assistant message), the rewrite they
+ * may make, and the commands that run existing rules (`check_publish`) or
+ * jobs (`extract`).
+ *
+ * Writes go through the same paths as the rest of the app: the body as an
+ * `ai_accepted` revision on the request's `base_revision` (the previous
+ * revision stays in history, restorable in one click), a platform field
+ * through `VariantService.patch` with the job id (marked `ai`, undoable with
+ * `variants/undo`). A 409 there leaves the author's change alone: the reply
+ * ends `conflict` with the AI text kept. Nothing is logged.
+ */
+export class ConversationService {
+  private readonly emitter = new EventEmitter();
+  /** Text of replies streaming in this process, ahead of what is saved. */
+  private readonly live = new Map<string, string>();
+  private readonly saveTimers = new Map<string, NodeJS.Timeout>();
+
+  constructor(
+    private readonly db: Db,
+    private readonly feed: ChangeFeed,
+    private readonly ai: AiService,
+    private readonly works: WorkService,
+    private readonly variants: VariantService,
+    private readonly prompts: PromptService,
+    private readonly extract: ExtractAiService,
+    private readonly idempotency: IdempotencyService,
+    /** 公眾號 accounts that can take a draft, for the checklist (as the checklist route). */
+    private readonly draftAccounts: () => readonly { name: string }[],
+  ) {
+    this.emitter.setMaxListeners(0);
+    ai.registerExecutor('conversation', (ctx) => this.execute(ctx));
+    feed.subscribe((event) => {
+      this.onChange(event);
+    });
+  }
+
+  /** Live reply events for the SSE stream (`conversation.stream`). */
+  subscribe(listener: (event: ConversationStreamEvent) => void): () => void {
+    this.emitter.on('stream', listener);
+    return () => this.emitter.off('stream', listener);
+  }
+
+  // ---- Reading ----------------------------------------------------------------------
+
+  list(workId: string, query: ConversationQuery = {}): ConversationPage {
+    const q = ConversationQuerySchema.parse(query);
+    this.works.get(workId);
+    const rows = this.db
+      .prepare<[string, number, number], MessageRow>(
+        `SELECT * FROM work_conversation_messages WHERE work_id = ? AND seq < ?
+         ORDER BY seq DESC LIMIT ?`,
+      )
+      .all(workId, q.before ?? Number.MAX_SAFE_INTEGER, q.limit + 1);
+    const has_more = rows.length > q.limit;
+    const current = this.works.get(workId).current_revision_id;
+    return {
+      items: rows
+        .slice(0, q.limit)
+        .reverse()
+        .map((r) => this.toMessage(r, current)),
+      has_more,
+    };
+  }
+
+  private message(id: string): ConversationMessage {
+    const row = this.row(id);
+    if (row === undefined) throw notFound('conversation message');
+    return this.toMessage(row, this.works.get(row.work_id).current_revision_id);
+  }
+
+  private row(id: string): MessageRow | undefined {
+    return this.db
+      .prepare<[string], MessageRow>('SELECT * FROM work_conversation_messages WHERE id = ?')
+      .get(id);
+  }
+
+  private toMessage(row: MessageRow, currentRevision: string): ConversationMessage {
+    const result = json(ConversationWriteResultSchema, row.result);
+    return {
+      id: row.id,
+      work_id: row.work_id,
+      seq: row.seq,
+      role: row.role === 'author' ? 'author' : 'assistant',
+      text: row.status === 'streaming' ? (this.live.get(row.id) ?? row.text) : row.text,
+      target: ConversationTargetSchema.parse(JSON.parse(row.target)),
+      command: json(ConversationCommandSchema, row.command),
+      status: row.status as ConversationStatus,
+      reply_to: row.reply_to,
+      ai_job_id: row.ai_job_id,
+      provider: row.provider === null ? null : AiProviderSchema.parse(row.provider),
+      model: row.model,
+      // A body rewrite restores in one click while it is still the current text.
+      result:
+        result?.kind === 'body'
+          ? { ...result, restorable: result.revision_id === currentRevision }
+          : result,
+      conflict: json(ConversationConflictSchema, row.conflict),
+      checklists: json(z.array(PublishChecklistSchema), row.checklists),
+      error_code:
+        row.error_code === null ? null : AiFailureCodeSchema.catch('unknown').parse(row.error_code),
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    };
+  }
+
+  // ---- Sending ---------------------------------------------------------------------
+
+  /**
+   * Store the author's message and its reply, and start the reply. The same
+   * `idempotency_key` with the same body returns the same messages as they
+   * are now; with another body, 422.
+   */
+  async send(
+    workId: string,
+    body: SendConversationMessageRequest,
+    principal: Principal,
+  ): Promise<{ response: SendConversationMessageResponse; replayed: boolean }> {
+    const req = SendConversationMessageRequestSchema.parse(body);
+    const result = await this.idempotency.runAsync(
+      principal,
+      SEND_ENDPOINT,
+      req.idempotency_key,
+      { work_id: workId, body: req },
+      async () => {
+        const checklists =
+          req.command?.name === 'check_publish' ? await this.checklists(workId, req.target) : null;
+        return { statusCode: 202, body: this.create(workId, req, checklists) };
+      },
+    );
+    const stored = result.body as SendConversationMessageResponse;
+    if (!result.replayed) return { response: stored, replayed: false };
+    return {
+      response: {
+        author: this.message(stored.author.id),
+        assistant: this.message(stored.assistant.id),
+        job: stored.job === null ? null : this.ai.get(stored.job.id),
+        budget: stored.budget,
+      },
+      replayed: true,
+    };
+  }
+
+  private create(
+    workId: string,
+    req: z.output<typeof SendConversationMessageRequestSchema>,
+    checklists: PublishChecklist[] | null,
+  ): SendConversationMessageResponse {
+    const work = this.works.get(workId);
+    if (work.deleted_at != null) {
+      throw new ServiceError(409, 'work_in_trash', 'the work is in 最近刪除; restore it first');
+    }
+    // Throws 404 when the revision is not this work's.
+    const base = this.works.revisionMarkdown(workId, req.base_revision);
+    const target = req.target;
+    const command = req.command ?? null;
+    if (target.kind === 'body' && target.scope !== 'full' && target.range.end > base.length) {
+      throw new ServiceError(400, 'validation_error', 'the target is outside the text', {
+        field: 'target',
+        length: base.length,
+      });
+    }
+    if (
+      target.kind === 'variant' &&
+      target.field === 'summary' &&
+      PLATFORM_LIMITS[target.platform].summaryMaxChars === null
+    ) {
+      throw new ServiceError(400, 'validation_error', `${target.platform} has no 摘要／描述`, {
+        field: 'target',
+      });
+    }
+    if (
+      command !== null &&
+      command.name !== 'check_publish' &&
+      command.name !== 'extract' &&
+      target.kind === 'body' &&
+      this.bodyTargetText(base, target).trim() === ''
+    ) {
+      throw new ServiceError(400, 'validation_error', 'there is no text to rewrite', {
+        field: 'target',
+      });
+    }
+    const { language } = resolveLanguage({
+      request: req.language ?? 'follow',
+      preference: 'follow',
+      source: req.text,
+      interfaceLanguage: req.interface_language,
+    });
+    const now = new Date().toISOString();
+    const authorId = randomUUID();
+    const replyId = randomUUID();
+    return this.db.transaction((): SendConversationMessageResponse => {
+      this.insert({
+        id: authorId,
+        workId,
+        role: 'author',
+        text: req.text,
+        target,
+        command,
+        status: 'done',
+        replyTo: null,
+        job: null,
+        base: req.base_revision,
+        variantRevision: req.variant_revision ?? null,
+        language,
+        now,
+      });
+      if (checklists !== null) {
+        const suggestions = checklists.reduce((n, c) => n + c.counts.suggestion, 0);
+        const blocking = checklists.reduce((n, c) => n + c.counts.blocking, 0);
+        this.insert({
+          id: replyId,
+          workId,
+          role: 'assistant',
+          text: checklistLine(suggestions, blocking, language),
+          target,
+          command,
+          status: 'done',
+          replyTo: authorId,
+          job: null,
+          base: req.base_revision,
+          variantRevision: req.variant_revision ?? null,
+          language,
+          now,
+        });
+        this.db
+          .prepare('UPDATE work_conversation_messages SET checklists = ? WHERE id = ?')
+          .run(JSON.stringify(checklists), replyId);
+        return {
+          author: this.message(authorId),
+          assistant: this.message(replyId),
+          job: null,
+          budget: null,
+        };
+      }
+      const provider = req.provider ?? this.defaultProvider(target);
+      const submitted =
+        command?.name === 'extract' && target.kind === 'variant'
+          ? this.extract.create(workId, {
+              platform: target.platform,
+              provider,
+              ...(req.model === undefined ? {} : { model: req.model }),
+              ...(command.fields === undefined ? {} : { fields: command.fields }),
+              ...(command.instruction === undefined ? {} : { instruction: command.instruction }),
+              ...(req.interface_language === undefined
+                ? {}
+                : { interface_language: req.interface_language }),
+            })
+          : this.submitReply(workId, req, provider, base, {
+              replyId,
+              authorId,
+              language,
+            });
+      this.insert({
+        id: replyId,
+        workId,
+        role: 'assistant',
+        text: '',
+        target,
+        command,
+        status: 'streaming',
+        replyTo: authorId,
+        job: { id: submitted.job.id, provider: submitted.job.provider, model: submitted.job.model },
+        base: req.base_revision,
+        variantRevision: req.variant_revision ?? null,
+        language,
+        now,
+      });
+      return {
+        author: this.message(authorId),
+        assistant: this.message(replyId),
+        job: submitted.job,
+        budget: submitted.budget,
+      };
+    })();
+  }
+
+  /** The default chat provider: AI settings' default, else the first one ready. */
+  private defaultProvider(target: ConversationTarget): AiProvider {
+    const defaults = this.ai.defaults();
+    const chosen = target.kind === 'variant' ? defaults.title : defaults.rewrite;
+    if (chosen !== null) return chosen;
+    const ready = this.ai.listProviders().find((p) => p.ready);
+    // None ready: submitting refuses with `ai_key_missing` / `ai_consent_required`.
+    return ready?.provider ?? 'anthropic';
+  }
+
+  private submitReply(
+    workId: string,
+    req: z.output<typeof SendConversationMessageRequestSchema>,
+    provider: AiProvider,
+    base: string,
+    ids: { replyId: string; authorId: string; language: AiConcreteLanguage },
+  ): ReturnType<AiService['submit']> {
+    const command = req.command ?? null;
+    const library =
+      command?.name === 'prompt' && command.prompt_id !== undefined
+        ? this.prompts.resolve(
+            command.prompt_id,
+            req.target.kind === 'body' ? ['selection', 'full'] : ['title', 'selection', 'full'],
+          )
+        : null;
+    const model =
+      library?.model != null
+        ? {
+            provider: library.model.provider,
+            model: library.model.model,
+            source: 'prompt' as const,
+          }
+        : {
+            provider,
+            model: req.model,
+            source: req.model === undefined ? ('default' as const) : ('request' as const),
+          };
+    if (library !== null) this.prompts.markUsed(library.id);
+    const current =
+      req.target.kind === 'body' ? this.bodyTargetText(base, req.target) : base.slice(0, 2000);
+    const task: AiTask = {
+      type: 'conversation',
+      message_id: ids.replyId,
+      reply_to: ids.authorId,
+      language: ids.language,
+      language_source: req.language === undefined ? 'detected' : 'request',
+      model_source: model.source,
+      prompt_id: library?.id ?? null,
+    };
+    const outputBudget = clamp(estimateTokens(current) * 2.5 + 512, 2048, 32_000);
+    return this.ai.submit(
+      {
+        provider: model.provider,
+        ...(model.model === undefined ? {} : { model: model.model }),
+        action: 'conversation',
+        work_id: workId,
+        source_revision: req.base_revision,
+        // For the estimate and the record: the work and the message. The
+        // executor builds the turn itself (history, target, tool).
+        input: {
+          system: command === null ? chatSystem(ids.language) : commandSystem(),
+          prompt: `${workContext(this.works.get(workId).title, base)}\n\n${req.text || '（指令）'}`,
+          max_output_tokens: outputBudget,
+        },
+      },
+      // Streamed text is already on screen: never run a reply twice.
+      { task, maxAttempts: 1 },
+    );
+  }
+
+  private insert(m: {
+    id: string;
+    workId: string;
+    role: 'author' | 'assistant';
+    text: string;
+    target: ConversationTarget;
+    command: ConversationCommand | null;
+    status: ConversationStatus;
+    replyTo: string | null;
+    job: { id: string; provider: AiProvider; model: string } | null;
+    base: string;
+    variantRevision: number | null;
+    language: AiConcreteLanguage;
+    now: string;
+  }): void {
+    this.db
+      .prepare(
+        `INSERT INTO work_conversation_messages (id, work_id, role, text, target, command, status,
+           reply_to, ai_job_id, provider, model, base_revision, variant_revision, language,
+           created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        m.id,
+        m.workId,
+        m.role,
+        m.text,
+        JSON.stringify(m.target),
+        m.command === null ? null : JSON.stringify(m.command),
+        m.status,
+        m.replyTo,
+        m.job?.id ?? null,
+        m.job?.provider ?? null,
+        m.job?.model ?? null,
+        m.base,
+        m.variantRevision,
+        m.language,
+        m.now,
+        m.now,
+      );
+    this.feed.record('work', m.workId, 'conversation.message', {
+      message_id: m.id,
+      role: m.role,
+      status: m.status,
+    });
+  }
+
+  /** 檢查發布: the existing checklist rules on the platforms as saved; no model. */
+  private async checklists(
+    workId: string,
+    target: ConversationTarget,
+  ): Promise<PublishChecklist[]> {
+    const platforms: Platform[] =
+      target.kind === 'variant' ? [target.platform] : [...PlatformSchema.options];
+    const accounts = this.draftAccounts();
+    return Promise.all(platforms.map((p) => this.variants.checklist(workId, p, accounts)));
+  }
+
+  private bodyTargetText(markdown: string, target: Extract<ConversationTarget, { kind: 'body' }>) {
+    return target.scope === 'full'
+      ? markdown
+      : markdown.slice(target.range.start, target.range.end);
+  }
+
+  // ---- Clearing --------------------------------------------------------------------
+
+  /** Remove the conversation (the work is untouched); replies still streaming are stopped. */
+  clear(workId: string): ClearConversationResponse {
+    this.works.get(workId);
+    const streaming = this.db
+      .prepare<[string], { id: string; ai_job_id: string | null }>(
+        `SELECT id, ai_job_id FROM work_conversation_messages
+         WHERE work_id = ? AND status = 'streaming'`,
+      )
+      .all(workId);
+    for (const s of streaming) {
+      this.live.delete(s.id);
+      this.cancelSave(s.id);
+      if (s.ai_job_id !== null) this.cancelJob(s.ai_job_id);
+    }
+    const cleared = this.db.transaction(() => {
+      const n = this.db
+        .prepare('DELETE FROM work_conversation_messages WHERE work_id = ?')
+        .run(workId).changes;
+      this.feed.record('work', workId, 'conversation.cleared', { cleared: n });
+      return n;
+    })();
+    return { cleared };
+  }
+
+  private cancelJob(jobId: string): void {
+    try {
+      this.ai.cancel(jobId);
+    } catch (err) {
+      // Already finished: nothing to stop.
+      if (!(err instanceof ServiceError) || err.statusCode !== 409) throw err;
+    }
+  }
+
+  // ---- Running a reply ---------------------------------------------------------------
+
+  private readonly execute: AiTaskExecutor = async (ctx) => {
+    const task = ctx.job.task;
+    if (task.type !== 'conversation') throw providerError('invalid_output');
+    const reply = this.row(task.message_id);
+    const author = this.row(task.reply_to);
+    // Cleared while queued: nothing to answer.
+    if (reply === undefined || author === undefined || reply.base_revision === null) {
+      return {
+        text: '',
+        usage: { input_tokens: 0, output_tokens: 0 },
+        model: ctx.job.model,
+        finish: 'stop',
+      };
+    }
+    const workId = reply.work_id;
+    const target = ConversationTargetSchema.parse(JSON.parse(reply.target));
+    const command = json(ConversationCommandSchema, reply.command);
+    const language = AiConcreteLanguageSchema.catch('zh-Hant').parse(reply.language);
+    const base = this.works.revisionMarkdown(workId, reply.base_revision);
+    const current =
+      target.kind === 'body'
+        ? this.bodyTargetText(base, target)
+        : await this.variantText(workId, target.platform, target.field);
+    // A restarted run starts the text over.
+    this.live.set(reply.id, '');
+    this.saveText(reply.id, '');
+
+    const library =
+      task.prompt_id == null || command?.name !== 'prompt'
+        ? null
+        : this.prompts.get(task.prompt_id);
+    const request: AiChatRequest = {
+      model: ctx.job.model,
+      system: command === null ? chatSystem(language) : commandSystem(),
+      context: workContext(this.works.get(workId).title, base),
+      messages: [
+        ...this.history(workId, author.seq),
+        { role: 'user', text: this.turnText(author.text, target, current, command, library, base) },
+      ],
+      ...(command === null ? { tool: rewriteTool(target) } : {}),
+      maxOutputTokens: ctx.input.max_output_tokens,
+      signal: ctx.signal,
+    };
+    const result = await this.ai.streamChat(ctx.job.provider, request, ctx.apiKey, ctx.baseUrl, {
+      text: (delta) => {
+        // Commands stream the new text into the body, not the conversation.
+        if (command !== null) return;
+        this.appendText(workId, reply.id, delta);
+      },
+      toolStarted: () => {
+        this.emit({ type: 'tool_started', work_id: workId, message_id: reply.id, target });
+      },
+    });
+    if (ctx.signal.aborted) return result;
+
+    // What to write: a command's whole output, or the tool's input.
+    let rewrite: string | string[] | null = null;
+    if (command !== null) {
+      const out = stripFence(result.text).trim();
+      if (out === '') throw providerError('invalid_output', 'empty rewrite');
+      rewrite =
+        target.kind === 'variant' && target.field === 'tags'
+          ? cleanTags(out.split(/[\n,，、]+/))
+          : out;
+    } else if (result.toolInput !== null) {
+      if (target.kind === 'variant' && target.field === 'tags') {
+        const parsed = TagsInputSchema.safeParse(result.toolInput);
+        if (!parsed.success) throw providerError('invalid_output', 'tool input does not match');
+        rewrite = cleanTags(parsed.data.tags);
+      } else {
+        const parsed = TextInputSchema.safeParse(result.toolInput);
+        if (!parsed.success) throw providerError('invalid_output', 'tool input does not match');
+        rewrite = stripFence(parsed.data.text).trim();
+      }
+      if (rewrite.length === 0) throw providerError('invalid_output', 'empty rewrite');
+    }
+
+    const said = command === null ? (this.live.get(reply.id) ?? result.text).trim() : '';
+    const label = targetLabel(target, language);
+    if (rewrite === null) {
+      this.finishReply(reply, { status: 'done', text: said });
+      return result;
+    }
+    const outcome =
+      target.kind === 'body'
+        ? this.writeBody(workId, reply, target, base, rewrite, ctx.job.id)
+        : await this.writeVariant(workId, reply, target, current, rewrite, ctx.job.id);
+    if (outcome.kind === 'written') {
+      this.finishReply(reply, {
+        status: 'done',
+        text: said === '' ? rewroteLine(label, language) : said,
+        result: outcome.result,
+      });
+    } else {
+      this.finishReply(reply, {
+        status: 'conflict',
+        text: conflictLine(label, language),
+        conflict: outcome.conflict,
+      });
+    }
+    return result satisfies AiTextResult;
+  };
+
+  /** Earlier messages for the turn: finished ones, newest kept first within the budget. */
+  private history(
+    workId: string,
+    beforeSeq: number,
+  ): { role: 'user' | 'assistant'; text: string }[] {
+    const rows = this.db
+      .prepare<[string, number], Pick<MessageRow, 'role' | 'text' | 'status'>>(
+        `SELECT role, text, status FROM work_conversation_messages
+         WHERE work_id = ? AND seq < ? ORDER BY seq DESC`,
+      )
+      .all(workId, beforeSeq);
+    const kept: { role: 'user' | 'assistant'; text: string }[] = [];
+    let used = 0;
+    for (const r of rows) {
+      if (r.status === 'streaming' || r.text.trim() === '') continue;
+      const cost = estimateTokens(r.text);
+      // The oldest go first.
+      if (used + cost > HISTORY_TOKEN_BUDGET) break;
+      used += cost;
+      kept.push({ role: r.role === 'author' ? 'user' : 'assistant', text: r.text });
+    }
+    kept.reverse();
+    // Every provider wants the conversation to start with the author.
+    while (kept[0]?.role === 'assistant') kept.shift();
+    return kept;
+  }
+
+  /** The author's turn as the model sees it: the target with its text, then the message. */
+  private turnText(
+    text: string,
+    target: ConversationTarget,
+    current: string,
+    command: ConversationCommand | null,
+    library: Prompt | null,
+    base: string,
+  ): string {
+    const block = targetBlock(target, current);
+    if (command === null) return `${block}\n\n作者：${text}`;
+    const builtin = library?.builtin === true ? builtinRewriteMode(library.id) : undefined;
+    const instruction =
+      library === null || builtin !== undefined
+        ? null
+        : expandPrompt(library.content, {
+            selection: current,
+            title: '',
+            text: base,
+            language: LANGUAGE_NAMES['zh-Hant'],
+          });
+    const effective: ConversationCommand =
+      builtin === undefined ? command : { name: builtin === 'tone' ? 'polish' : builtin };
+    return [
+      commandLine(effective, instruction),
+      ...(text.trim() === '' ? [] : [`補充指令：${text}`]),
+      ...(target.kind === 'variant' && target.field === 'tags'
+        ? ['輸出新的一組標籤，每行一個。']
+        : []),
+      '',
+      block,
+    ].join('\n');
+  }
+
+  private async variantText(
+    workId: string,
+    platform: Platform,
+    field: 'title' | 'summary' | 'tags',
+  ): Promise<string> {
+    const view = await this.variants.get(workId, platform);
+    if (field === 'tags') return view.tags.join('\n');
+    return field === 'title' ? view.title : (view.summary ?? '');
+  }
+
+  private writeBody(
+    workId: string,
+    reply: MessageRow,
+    target: Extract<ConversationTarget, { kind: 'body' }>,
+    base: string,
+    rewrite: string | string[],
+    jobId: string,
+  ):
+    | { kind: 'written'; result: ConversationWriteResult }
+    | { kind: 'conflict'; conflict: ConversationConflict } {
+    const text = Array.isArray(rewrite) ? rewrite.join('\n') : rewrite;
+    const range = target.scope === 'full' ? { start: 0, end: base.length } : target.range;
+    const original = base.slice(range.start, range.end);
+    // Keep the target's own leading and trailing whitespace so lines do not glue.
+    const lead = /^\s*/.exec(original)?.[0] ?? '';
+    const trail = /\s*$/.exec(original)?.[0] ?? '';
+    const segment = original.trim() === '' ? `${text}\n` : `${lead}${text}${trail}`;
+    const markdown = base.slice(0, range.start) + segment + base.slice(range.end);
+    const before = reply.base_revision ?? '';
+    try {
+      const work = this.works.acceptAi(workId, before, { markdown, aiJobId: jobId });
+      this.ai.markAccepted(jobId, work.current_revision_id);
+      return {
+        kind: 'written',
+        result: {
+          kind: 'body',
+          ai_job_id: jobId,
+          revision_id: work.current_revision_id,
+          before_revision: before,
+          range: { start: range.start, end: range.start + segment.length },
+          before_chars: charCount(original.trim()),
+          after_chars: charCount(text),
+          restorable: true,
+        },
+      };
+    } catch (err) {
+      if (!(err instanceof ServiceError) || err.statusCode !== 409) throw err;
+      return {
+        kind: 'conflict',
+        conflict: { candidate: text, current_revision: this.works.get(workId).current_revision_id },
+      };
+    }
+  }
+
+  private async writeVariant(
+    workId: string,
+    reply: MessageRow,
+    target: Extract<ConversationTarget, { kind: 'variant' }>,
+    current: string,
+    rewrite: string | string[],
+    jobId: string,
+  ): Promise<
+    | { kind: 'written'; result: ConversationWriteResult }
+    | { kind: 'conflict'; conflict: ConversationConflict }
+  > {
+    const before = reply.variant_revision ?? 0;
+    const value =
+      target.field === 'tags'
+        ? Array.isArray(rewrite)
+          ? rewrite
+          : cleanTags(rewrite.split('\n'))
+        : Array.isArray(rewrite)
+          ? rewrite.join('')
+          : rewrite;
+    const candidate = Array.isArray(value) ? value.join('\n') : value;
+    try {
+      const view = await this.variants.patch(
+        workId,
+        target.platform,
+        String(before),
+        target.field === 'title'
+          ? { title: candidate }
+          : target.field === 'summary'
+            ? { summary: candidate }
+            : { tags: Array.isArray(value) ? value : [value] },
+        { aiJobId: jobId },
+      );
+      return {
+        kind: 'written',
+        result: {
+          kind: 'variant',
+          ai_job_id: jobId,
+          platform: target.platform,
+          field: target.field,
+          revision: Math.max(1, view.revision),
+          before_revision: before,
+          before_chars: charCount(current.replace(/\n/g, '')),
+          after_chars: charCount(candidate.replace(/\n/g, '')),
+          restorable: true,
+        },
+      };
+    } catch (err) {
+      if (!(err instanceof ServiceError) || err.statusCode !== 409) throw err;
+      return {
+        kind: 'conflict',
+        conflict: {
+          candidate,
+          current_revision: this.variants.currentRevision(workId, target.platform),
+        },
+      };
+    }
+  }
+
+  // ---- Live text and endings --------------------------------------------------------
+
+  private appendText(workId: string, messageId: string, delta: string): void {
+    if (delta === '') return;
+    const before = this.live.get(messageId) ?? '';
+    this.live.set(messageId, before + delta);
+    this.emit({
+      type: 'delta',
+      work_id: workId,
+      message_id: messageId,
+      offset: before.length,
+      text: delta,
+    });
+    if (this.saveTimers.has(messageId)) return;
+    const timer = setTimeout(() => {
+      this.saveTimers.delete(messageId);
+      const text = this.live.get(messageId);
+      if (text !== undefined) this.saveText(messageId, text);
+    }, SAVE_EVERY_MS);
+    timer.unref();
+    this.saveTimers.set(messageId, timer);
+  }
+
+  private saveText(messageId: string, text: string): void {
+    if (!this.db.open) return;
+    this.db
+      .prepare(
+        "UPDATE work_conversation_messages SET text = ?, updated_at = ? WHERE id = ? AND status = 'streaming'",
+      )
+      .run(text, new Date().toISOString(), messageId);
+  }
+
+  private cancelSave(messageId: string): void {
+    const timer = this.saveTimers.get(messageId);
+    if (timer !== undefined) clearTimeout(timer);
+    this.saveTimers.delete(messageId);
+  }
+
+  /** End a streaming reply once; later endings (a cancel racing a write) are ignored. */
+  private finishReply(
+    reply: Pick<MessageRow, 'id' | 'work_id'>,
+    end: {
+      status: Exclude<ConversationStatus, 'streaming'>;
+      text?: string;
+      result?: ConversationWriteResult;
+      conflict?: ConversationConflict;
+      errorCode?: AiFailureCode;
+    },
+  ): void {
+    if (!this.db.open) return;
+    this.cancelSave(reply.id);
+    const text = end.text ?? this.live.get(reply.id) ?? null;
+    this.live.delete(reply.id);
+    const changed = this.db.transaction(() => {
+      const n = this.db
+        .prepare(
+          `UPDATE work_conversation_messages SET status = ?, text = coalesce(?, text), result = ?,
+             conflict = ?, error_code = ?, updated_at = ?
+           WHERE id = ? AND status = 'streaming'`,
+        )
+        .run(
+          end.status,
+          text,
+          end.result === undefined ? null : JSON.stringify(end.result),
+          end.conflict === undefined ? null : JSON.stringify(end.conflict),
+          end.errorCode ?? null,
+          new Date().toISOString(),
+          reply.id,
+        ).changes;
+      if (n === 1) {
+        this.feed.record('work', reply.work_id, 'conversation.message', {
+          message_id: reply.id,
+          role: 'assistant',
+          status: end.status,
+        });
+      }
+      return n === 1;
+    })();
+    if (!changed) return;
+    const base = { work_id: reply.work_id, message_id: reply.id };
+    if (end.result !== undefined) this.emit({ type: 'written', ...base, result: end.result });
+    if (end.conflict !== undefined)
+      this.emit({ type: 'conflict', ...base, conflict: end.conflict });
+    if (end.status === 'failed') {
+      this.emit({ type: 'failed', ...base, error_code: end.errorCode ?? 'unknown' });
+    } else if (end.status === 'done' || end.status === 'stopped') {
+      this.emit({ type: 'finished', ...base, status: end.status });
+    }
+  }
+
+  private emit(event: ConversationStreamEvent): void {
+    this.emitter.emit('stream', event);
+  }
+
+  /**
+   * Job endings the executor does not see itself: a stop (cancel), a failure,
+   * and extraction jobs (`extract` commands) finishing.
+   */
+  private onChange(event: ChangeEvent): void {
+    if (event.entity !== 'job') return;
+    if (
+      event.action !== 'ai_job.cancelled' &&
+      event.action !== 'ai_job.failed' &&
+      event.action !== 'ai_job.succeeded'
+    ) {
+      return;
+    }
+    if (!this.db.open) return;
+    const reply = this.db
+      .prepare<[string], MessageRow>(
+        `SELECT * FROM work_conversation_messages WHERE ai_job_id = ? AND status = 'streaming'`,
+      )
+      .get(event.entity_id);
+    if (reply === undefined) return;
+    if (event.action === 'ai_job.cancelled') {
+      this.finishReply(reply, { status: 'stopped' });
+      return;
+    }
+    const job = this.ai.get(event.entity_id);
+    if (event.action === 'ai_job.failed') {
+      this.finishReply(reply, { status: 'failed', errorCode: job.error_code ?? 'unknown' });
+      return;
+    }
+    // Succeeded: only extraction jobs end here (replies end in their executor).
+    if (job.task?.type !== 'platform_extract') return;
+    const outcome = ExtractPublishDataResultSchema.safeParse(job.result?.json);
+    if (!outcome.success) {
+      this.finishReply(reply, { status: 'failed', errorCode: 'invalid_output' });
+      return;
+    }
+    const language = AiConcreteLanguageSchema.catch('zh-Hant').parse(reply.language);
+    this.finishReply(reply, {
+      status: 'done',
+      text: extractedLine(outcome.data.platform, language),
+      result: {
+        kind: 'extract',
+        ai_job_id: job.id,
+        platform: outcome.data.platform,
+        before_revision: outcome.data.before_revision,
+        fields: outcome.data.fields,
+        restorable: outcome.data.fields.some((f) => f.status === 'written'),
+      },
+    });
+  }
+}

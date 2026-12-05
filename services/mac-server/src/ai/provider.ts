@@ -25,6 +25,47 @@ export interface AiTextResult {
   costUsd?: number | null;
 }
 
+/**
+ * A streamed chat turn (QC-208 頁間): the conversation so far, oldest first,
+ * ending with the author's message. `context` is the work (its Markdown and
+ * the target): long and the same for every turn of a conversation, so
+ * Anthropic caches it (`cache_control`); the other providers get it appended
+ * to the system prompt.
+ */
+export interface AiChatRequest {
+  model: string;
+  system: string;
+  context: string;
+  messages: readonly { role: 'user' | 'assistant'; text: string }[];
+  /**
+   * The one tool the model may call (rewrite the target), or none. The model
+   * decides whether to call it (`auto`): forced tool use is refused by some
+   * models, and commands that must rewrite are sent without a tool instead.
+   */
+  tool?: AiChatTool | undefined;
+  maxOutputTokens: number;
+  signal: AbortSignal;
+}
+
+export interface AiChatTool {
+  name: string;
+  description: string;
+  /** JSON Schema of the input: an object, every property required, no others. */
+  schema: Record<string, unknown>;
+}
+
+export interface AiChatEvents {
+  /** More reply text. */
+  text: (delta: string) => void;
+  /** The model started calling the tool (its input is still being written). */
+  toolStarted: () => void;
+}
+
+export interface AiChatResult extends AiTextResult {
+  /** The tool's input as the model wrote it (parsed JSON, not yet validated); null without a call. */
+  toolInput: unknown;
+}
+
 /** A file handed to a provider for later prompts (Gemini video, QC-023). */
 export interface AiFileUpload {
   path: string;
@@ -46,6 +87,13 @@ export interface AiUploadedFile {
 export interface AIProvider {
   readonly id: AiProvider;
   generateText(request: AiTextRequest, apiKey: string, baseUrl?: string): Promise<AiTextResult>;
+  /** A streamed chat turn with an optional tool (QC-208 頁間). */
+  streamChat?(
+    request: AiChatRequest,
+    apiKey: string,
+    baseUrl: string | undefined,
+    events: AiChatEvents,
+  ): Promise<AiChatResult>;
   /** File upload for multimodal prompts. Only Gemini needs it (QC-023 implements it). */
   uploadFile?(file: AiFileUpload, apiKey: string): Promise<AiUploadedFile>;
   /**

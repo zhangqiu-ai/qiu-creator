@@ -7,6 +7,7 @@ import {
 } from './ai.js';
 import { AiLanguageRequestShape, PromptIdSchema } from './ai-prompts.js';
 import { IdSchema, PlatformSchema, TimestampSchema } from './entities.js';
+import { IdempotencyKeySchema } from './imports.js';
 import { PublishChecklistSchema } from './publish-check.js';
 import { ExtractFieldResultSchema, ExtractInstructionSchema } from './publish-data.js';
 import { PublishFieldSchema } from './variants.js';
@@ -295,7 +296,7 @@ export const SendConversationMessageRequestSchema = z
      */
     variant_revision: z.number().int().nonnegative().optional(),
     /** Same key and body = the same messages back; another body = 422. */
-    idempotency_key: z.string().min(1).max(200),
+    idempotency_key: IdempotencyKeySchema,
     /**
      * Reply language. Omitted: the interface language, unless the author
      * writes in another language, then that one.

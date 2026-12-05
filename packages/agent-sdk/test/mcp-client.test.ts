@@ -257,6 +257,12 @@ describe('creatorhub mcp: reading the library', () => {
     });
     expect(same.text).toContain('No differences');
 
+    // QC-208: agents read the 頁間 conversation, never drive it.
+    const talk = await json<{ items: unknown[]; has_more: boolean }>(c, 'work_conversation_get', {
+      id: work.id,
+    });
+    expect(talk).toEqual({ items: [], has_more: false });
+
     const changes = await json<{ items: { action: string; entity_id: string }[] }>(
       c,
       'changes_since',
@@ -383,6 +389,7 @@ describe('creatorhub mcp over stdio', () => {
       'proposal_get',
       'proposals_list',
       'server_status',
+      'work_conversation_get',
       'work_create',
       'work_diff',
       'work_get',

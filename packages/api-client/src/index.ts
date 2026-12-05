@@ -87,6 +87,7 @@ import { createSettingsApi, type CreatorHubSettingsApi } from './settings.js';
 export type { CreatorHubProjectsApi } from './projects.js';
 export type { CreatorHubPublishingApi } from './publishing.js';
 import { createVariantsApi, type CreatorHubVariantsApi } from './variants.js';
+import { createConversationApi, type CreatorHubConversationApi } from './conversation.js';
 import { createAiApi, type CreatorHubAiApi } from './ai.js';
 import { createBackupsApi, type CreatorHubBackupsApi } from './backups.js';
 export type { CreatorHubBackupsApi } from './backups.js';
@@ -99,6 +100,7 @@ export {
   type CreatorHubAiApi,
 } from './ai.js';
 export type { CreatorHubVariantsApi, VariantWriteOptions } from './variants.js';
+export type { CreatorHubConversationApi } from './conversation.js';
 export type { CreatorHubProposalsApi } from './proposals.js';
 export type { CreatorHubAgentsApi } from './agents.js';
 export type { CreatorHubSettingsApi } from './settings.js';
@@ -286,6 +288,8 @@ export interface CreatorHubClient {
   settings: CreatorHubSettingsApi;
   /** Platform variants: 小紅書, 公眾號, 抖音, 視頻號 (QC-009). */
   variants: CreatorHubVariantsApi;
+  /** 頁間, the work assistant's conversation (QC-208). */
+  conversation: CreatorHubConversationApi;
   /** AI providers, Keychain keys, consent, jobs and usage (QC-021). Owner token only. */
   ai: CreatorHubAiApi;
   /** SQLite backups: list, back up now, restore (QC-030). Owner token only. */
@@ -342,6 +346,7 @@ export function createClient(options: CreatorHubClientOptions): CreatorHubClient
     agents: createAgentsApi(ctx),
     settings: createSettingsApi(ctx),
     variants: createVariantsApi(ctx),
+    conversation: createConversationApi(ctx),
     ai: createAiApi(ctx),
     backups: createBackupsApi(ctx),
     trash: createTrashApi(ctx),

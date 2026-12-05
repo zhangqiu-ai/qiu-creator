@@ -1021,6 +1021,14 @@ export class WorkService {
    */
   deleteRecords(target: WorkTrashTarget): void {
     this.db.prepare('DELETE FROM works_fts WHERE work_id = ?').run(target.id);
+    // AI jobs stay (usage records) but no longer point at the deleted revisions:
+    // `source_revision` has no ON DELETE action, so it would block the delete (QC-208).
+    this.db
+      .prepare(
+        `UPDATE ai_jobs SET source_revision = NULL
+         WHERE source_revision IN (SELECT revision_id FROM revisions WHERE work_id = ?)`,
+      )
+      .run(target.id);
     this.db.prepare('DELETE FROM works WHERE id = ?').run(target.id);
     if (target.storageMode === 'external' && target.mountId !== null) {
       this.db

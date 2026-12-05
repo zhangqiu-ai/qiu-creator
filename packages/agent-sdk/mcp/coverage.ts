@@ -100,6 +100,11 @@ export const MCP_EXCLUDED: Readonly<Record<string, string>> = {
   'DELETE /api/v1/trash/:id': 'owner only: permanent deletion of an asset',
   'DELETE /api/v1/trash/works': 'owner only: permanent deletion (empty work 回收站)',
   'DELETE /api/v1/trash/works/:id': 'owner only: permanent deletion of a work',
+  // QC-208: 頁間. Agents read the conversation with work_conversation_get.
+  'POST /api/v1/works/:id/conversation/messages':
+    'owner only: Agent 不代替作者驅動 App 內助手，改正文走 `work_update_body`',
+  'DELETE /api/v1/works/:id/conversation':
+    "owner only: clearing the 頁間 conversation is the author's decision in the app",
 };
 
 /** Whole areas agents do not get, by route prefix, and why. */

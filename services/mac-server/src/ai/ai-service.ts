@@ -67,6 +67,9 @@ import {
   ProviderError,
   providerError,
   type AIProvider,
+  type AiChatEvents,
+  type AiChatRequest,
+  type AiChatResult,
   type AiTextResult,
 } from './provider.js';
 import type { SecretStore } from './secret-store.js';
@@ -1053,6 +1056,25 @@ export class AiService {
     baseUrl: string | undefined,
   ): ReturnType<AIProvider['generateText']> {
     return this.providers[provider].generateText(request, apiKey, baseUrl);
+  }
+
+  /**
+   * One streamed chat turn for an executor (QC-208 頁間), with the key and
+   * Base URL its context was given. A provider without streaming chat is a
+   * `bad_request`, never a silent fallback.
+   */
+  streamChat(
+    provider: AiProvider,
+    request: AiChatRequest,
+    apiKey: string,
+    baseUrl: string | undefined,
+    events: AiChatEvents,
+  ): Promise<AiChatResult> {
+    const adapter = this.providers[provider];
+    if (adapter.streamChat === undefined) {
+      return Promise.reject(providerError('bad_request', 'this provider cannot stream a reply'));
+    }
+    return adapter.streamChat(request, apiKey, baseUrl, events);
   }
 
   markAccepted(id: string, revisionId: string): void {

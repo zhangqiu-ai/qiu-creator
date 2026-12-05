@@ -1002,6 +1002,44 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE platform_variant_revisions ADD COLUMN undo_of TEXT;
     `,
   },
+  {
+    id: '0032',
+    name: 'work_conversations',
+    sql: /* sql */ `
+      -- QC-208 頁間: one conversation per work, text only (no files or BLOBs).
+      -- seq orders the messages and is never reused, also after a clear.
+      -- target, command, result, conflict and checklists are JSON. The rows go
+      -- to 回收站 with the work (nothing changes) and are deleted with it for
+      -- good (ON DELETE CASCADE). See WORK_CONVERSATIONS_ROLLBACK_SQL.
+      CREATE TABLE work_conversation_messages (
+        seq              INTEGER PRIMARY KEY AUTOINCREMENT,
+        id               TEXT NOT NULL UNIQUE,
+        work_id          TEXT NOT NULL REFERENCES works (id) ON DELETE CASCADE,
+        role             TEXT NOT NULL CHECK (role IN ('author','assistant')),
+        text             TEXT NOT NULL,
+        target           TEXT NOT NULL,
+        command          TEXT,
+        status           TEXT NOT NULL
+                           CHECK (status IN ('streaming','done','stopped','failed','conflict')),
+        reply_to         TEXT,
+        ai_job_id        TEXT,
+        provider         TEXT,
+        model            TEXT,
+        base_revision    TEXT,
+        variant_revision INTEGER,
+        -- The reply language (zh-Hans, zh-Hant, en) for status lines.
+        language         TEXT,
+        result           TEXT,
+        conflict         TEXT,
+        checklists       TEXT,
+        error_code       TEXT,
+        created_at       TEXT NOT NULL,
+        updated_at       TEXT NOT NULL
+      );
+      CREATE INDEX work_conversation_work ON work_conversation_messages (work_id, seq);
+      CREATE INDEX work_conversation_job ON work_conversation_messages (ai_job_id);
+    `,
+  },
 ];
 
 /**
@@ -1282,4 +1320,19 @@ export const VARIANT_REVISION_ACTOR_ROLLBACK_SQL = /* sql */ `
   ALTER TABLE platform_variant_revisions DROP COLUMN applied_from;
   ALTER TABLE platform_variant_revisions DROP COLUMN actor;
   DELETE FROM schema_migrations WHERE id = '0031';
+`;
+
+/**
+ * Undoes `0032_work_conversations` (QC-208): the 頁間 conversations go; works,
+ * their revisions and platform versions (including what replies wrote) stay.
+ * Conversation AI jobs stay (their usage still counts toward the month) as
+ * plain rewrite jobs without a task: older builds do not know the
+ * `conversation` action or task and would fail to list them.
+ */
+export const WORK_CONVERSATIONS_ROLLBACK_SQL = /* sql */ `
+  UPDATE ai_jobs SET task = NULL, action = 'rewrite' WHERE action = 'conversation';
+  DROP INDEX work_conversation_job;
+  DROP INDEX work_conversation_work;
+  DROP TABLE work_conversation_messages;
+  DELETE FROM schema_migrations WHERE id = '0032';
 `;
