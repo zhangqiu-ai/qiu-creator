@@ -1,3 +1,9 @@
+## QC-207: 「頁間」作品助手原型
+
+**Priority:** P1 | **Assignee:** qc-prototype | **Tags:** prototype
+
+**Done:** 2026-12-05。PT-20261205-001 核准：互動頁加 19 張畫板；兩輪修正（擦寫不留空行、狀態列無平台標籤、目標字數更新、去技術碼；物理筆尖與橡皮，短句 1.07 秒）。使用者定名「頁間」、動效 B。
+
 ## QC-206: AI 面板「簡體中文」與模型晶片高度不齊
 
 **Priority:** P3 | **Assignee:** qc-bugfix | **Tags:** frontend

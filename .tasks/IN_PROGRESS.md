@@ -1,10 +1,18 @@
 
 
-## QC-207: 「頁間」作品助手原型
+## QC-208: 頁間後端：作品對話、串流、改寫工具、MCP
 
-**Priority:** P1 | **Assignee:** qc-prototype | **Tags:** prototype
+**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
 
-在 Design 畫布做 v2 右欄「頁間」的可互動原型：每篇作品一段對話，跨創作、適配、發布；正文改寫的筆尖與擦寫動效，A（靜態範圍＋差異）與 B（範圍＋筆尖＋局部擦寫）可切換；涵蓋短句、長段降級、等待時切平台、停止、409、減少動態效果。需求與總監判斷見 `docs/design/prototype/qc207/brief.md`。帳本條目 PT-20261205-001。使用者核准後才開後端（對話、串流、MCP）與前端施工任務。
+依 PT-20261205-001 與決策 2026-12-05「頁間」。作品對話持久化（migration，只存文字）、`/api/v1/works/:id/conversation` 讀取／送出／停止、對話回覆串流經 SSE、模型可呼叫只改標明目標的改寫工具（原稿走既有改寫寫入，平台欄走 variants），檢查發布沿用現有規則；MCP 同步。整套 gate。先交 contracts 讓前端開工。
+
+**Started:** 2026-12-05
+
+## QC-210: 頁間正文揭示動效（筆尖與橡皮）
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
+
+依 PT-20261205-001 動效 B 與時序表 `PHYS`。正文寫入成功後的視覺揭示層：草擬筆尖、橡皮來回擦、新字從筆尖長出、立即顯示、停止、長段／減少動態效果／lite／讀屏降級。不改寫入路徑；接現有 AI 改寫完成事件即可先上線。
 
 **Started:** 2026-12-05
 

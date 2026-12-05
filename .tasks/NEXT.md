@@ -1,5 +1,17 @@
 # Next
 
+## QC-209: 頁間右欄（v2 AI 檢查器改為作品對話）
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
+
+依 PT-20261205-001。對話串、目標標籤、兩個快捷動作與 `/` 指令、結果卡（定位／復原／差異，舊卡收合）、回到最新、中文選字 Enter；現有 v2 AI 檢查器能力全部搬入（YjIndex 對照表）；適配與發布目標。等 QC-208 contracts 合併後開工。整套 gate。
+
+## QC-211: 頁間 e2e
+
+**Priority:** P1 | **Assignee:** qc-test | **Tags:** test
+
+快回覆、慢回覆、取消、409、切平台、一次寫入、一次復原；逐幀確認原文不空、段落不跳；一般／動效／v1。QC-209、QC-210 合併後。
+
 ## QC-135: 時序敏感 e2e 改寫
 
 **Priority:** P3 | **Assignee:** qc-test | **Tags:** test
