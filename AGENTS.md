@@ -22,7 +22,7 @@
 - 任務看板在 `.tasks/`：`BACKLOG.md`、`NEXT.md`、`IN_PROGRESS.md`、`DONE.md`、`REJECTED.md`，加上 `WORK_LOG.md`；設定在 `.tasks/config.json`。
   - ID 前綴 `QC`，優先級 P0–P4。只有總監配號、改看板。
   - 動工前在任務裡寫簡短 `### Plan`；完成後把 Plan 濃縮成完成摘要，移到 Done，並在 `WORK_LOG.md` 頂端加一筆。
-- 每張任務一個 git worktree，從 `origin/main` 開，放在 `/Users/feature/code/qiu-creator-<task>`。不在主 checkout 實作。
+- 每個子會話固定一個 git worktree，放在 `/Users/feature/code/qiu-creator-<角色>`（例如 `qiu-creator-frontend`），保留依賴與建置快取；每張任務開始時從最新 `origin/main` 開新分支（`git switch -c <分支> origin/main`），上一張的分支合併後刪掉。不在主 checkout 實作（使用者 2026-12-05 決定）。
 - 禁止 `git stash`（所有 worktree 共用）、強推、reset 別人的提交、跳過 commit hook。
 - 子會話只提交不推送；總監驗收後合併到 `main` 並推送 `origin`。
 
@@ -68,7 +68,8 @@
 ## 驗證與交付
 
 - **驗證分兩級**（使用者 2026-12-05 決定，見[決策記錄](docs/decisions.md)）。預設是針對性驗證；整套 `pnpm gate` 只在「非常大的改動」和發版前跑。總監派工時寫明等級。
-  - **針對性（預設）**：交付跑 `pnpm typecheck`、`pnpm lint`、`pnpm format:check`、受影響套件的單元測試，以及相關 e2e spec 的一般與動效兩條（用到 v1 時加 v1），寫清跑了哪些、結果與負載。斷言、測試補充、看圖驗收的要求不變。
+  - **針對性（預設）**：只檢查改到的部分——受影響套件的 typecheck 與單元測試、改到檔案的 eslint 與 prettier，以及相關 e2e spec 的一般與動效兩條（用到 v1 時加 v1）；全倉庫檢查留給發版前的整套。交付訊息一行寫清跑了哪些、結果與負載。斷言與測試補充的要求不變。
+  - **小改動輕交付**：不寫 `docs/evidence/` 證據檔，不做改前對照；交付訊息附一張改後截圖（介面有明顯變化時才做前後並排）和一行驗證結果即可。新頁面、新流程或依原型的介面仍照原規則交並排圖。
   - **整套**：只有總監判定為非常大的改動（例如資料庫 migration、跨多個頁面或服務的架構改動、外框重做）才在交付時跑，照下列跑 `pnpm gate`。
   - 發版前由項目發版會話對打包版跑 `pnpm gate --app`，這是每次都必跑的整套關卡；紅了依合併順序找出肇事任務，回給原負責會話修。
 - 整套級交付前在 worktree 根目錄跑 `pnpm gate`（QC-126），附上它最後的摘要：
@@ -86,7 +87,7 @@
   - `known`：v1 退路已知不支援的，原則上是 0，加項目要總監同意。
 - 新功能和修正要補持久的自動測試。介面變更依 [DESIGN.md](DESIGN.md#驗收) 做相稱的驗收。未驗證的項目明確標 `NOT_VERIFIED`。
 - 每個里程碑要交付：可啟動的程式、自動測試、操作說明、截圖或錄屏、驗收記錄（放在 `docs/evidence/`）。
-- 收尾：關掉自己開的伺服器、Metro、Electron、Simulator、預覽，釋放埠，刪掉臨時目錄和用完的 worktree。
+- 收尾：關掉自己開的伺服器、Metro、Electron、Simulator、預覽，釋放埠，刪掉臨時目錄和合併完的分支；固定的角色 worktree 保留。
 
 ## 發版邊界
 
@@ -96,7 +97,7 @@
 
 本機設計參考庫 `/Users/feature/code/qiuge-design` 收錄優秀 App 與軟體的設計卡片（`cases/<name>/case.md`，含截圖），以及歸納出的模式（`patterns/`）。
 
-- **何時查**：做原型、新頁面、互動流程、版面或視覺方案，以及與設計相關的實作或審查之前。純後端、型別、測試或文案小修不用查。
+- **何時查**：做原型、新頁面、互動流程、版面或視覺方案，以及與設計相關的實作或審查之前。純後端、純邏輯（畫面不變）、型別、測試或文案小修不用查。
 - **每次重新查，不靠舊印象**：參考庫隨時在更新。凡是碰到介面的任務（含小修、bug 修正裡的版面或互動改動），動工前都要重新搜尋一次，看有沒有新卡片或更新過的卡片，不要沿用以前查過的結果，也不要等使用者或總監提醒。交付時寫明查過的關鍵字、參考庫當時的 commit（`git -C /Users/feature/code/qiuge-design log -1 --format=%h`）和採用的卡片；查了沒有合適的，也要寫「已查，無適用」。
 - **怎麼查**：先讀 [查找規則](/Users/feature/code/qiuge-design/AGENTS.md) 的「查找與借鑑」一節，再從參考庫根目錄搜尋，只讀命中的卡片和必要的圖片：
   ```sh
