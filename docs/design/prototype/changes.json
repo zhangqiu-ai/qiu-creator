@@ -6131,8 +6131,8 @@
         "QC-197（平台圖標 Simple Icons 16.39.0）",
         "QC-182（v2 動效清單）"
       ],
-      "canvas": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1（版本 1796481404-f020，畫布最下方 PT-20261205-001 一節）",
-      "prototype": "https://claude.ai/artifact/LBT7PYcp9kekwSELdcG68a（版本 1796481431-ddea）",
+      "canvas": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1（版本 1796501115-7ff7，畫布最下方 PT-20261205-001 一節）",
+      "prototype": "https://claude.ai/artifact/LBT7PYcp9kekwSELdcG68a（版本 1796501131-e9a8）",
       "scope": "只做 v2 Mac 畫面的原型（互動 HTML＋畫布截圖畫板），不改產品程式、不跑 e2e。貼圖沒有 AI；影片理解維持現狀；字型不改。示範內容為合成，回覆是假延遲。",
       "boards": [
         {
@@ -6243,7 +6243,18 @@
           "cases/opengame-template-gallery-persistent-composer",
           "cases/bridge-background-agent-separate-cursor"
         ],
-        "gap": "沒有「正文局部擦寫＋逐字揭示」的上線產品卡片；B 的依據是 concept 卡與 brief。"
+        "gap": "沒有「正文局部擦寫＋逐字揭示」的上線產品卡片；B 的依據是 concept 卡與 brief。",
+        "round2": {
+          "commit": "1daa68c",
+          "keywords": "手寫、手写、筆跡、笔迹、筆尖、橡皮、擦除、擦拭、handwriting、handwritten、pen、eraser、ink、spring、彈簧、慣性",
+          "used": [
+            "cases/kubai-999-011-animation-easing（彈簧與 overshoot 只用在小元素；畫面內移動用 ease-in-out）",
+            "cases/gesture-sheet-momentum-rubberband（concept；同一次動作用同一套物理感）",
+            "patterns/motion-spatial-continuity.md",
+            "cases/handwritten-streaming-ai-explanation（concept；保留可選取的文字與靜態完整版本）"
+          ],
+          "gap": "沒有手寫筆跡或橡皮擦除的新卡片；筆與橡皮的物理參數是自行調校。"
+        }
       },
       "verified": [
         "headless Chromium 1440×900 逐幀截圖：B 短句、A、跨行降級、減少動態效果、極快、立即顯示、停止、失敗、409、等待時切平台；各 preset 靜態畫面。"
@@ -6257,22 +6268,27 @@
         "NOT_VERIFIED 真實 409 路徑與 revision",
         "NOT_VERIFIED UI SDK primitives（原型手刻彈出層與焦點）"
       ],
-      "openQuestions": [
-        "名稱：頁間或同席？（留給使用者）",
-        "採 A 或 B？B 的筆與橡皮是否符合品牌氣質？（留給使用者）"
-      ],
+      "openQuestions": [],
       "tweaks": [
         "2026-12-05 總監驗收第 1 點：B 短句的擦寫與揭示改為重疊交接——橡皮先擦 2 個字元（60 ms），之後每揭一個新字（25 ms，總長夾在 200–400 ms），橡皮按比例往前擦舊字，被擦的字淡到 .3。那一行永遠是「新字＋未擦的舊字」，任何一格都有可讀的字；移除整句遮罩（舊版約 1.9 s 只剩「茄。」）。以假時鐘逐幀（20 ms）截圖驗證。",
         "2026-12-05 總監驗收第 2 點：適配階段狀態列拿掉「小紅書 3/4 · 公眾號 4/4…」平台摘要，只留儲存狀態（QC-203）。",
         "2026-12-05 總監驗收第 3 點：輸入框旁目標標籤的字數跟著每次寫入、復原、重新套用更新（小紅書標題 22 → 18 字）；原稿目標（句、段、全文）與狀態列、全文確認的字數同一規則。",
         "2026-12-05 總監驗收第 4 點：候選卡文案拿掉「（409）」，只寫「這句在送出後被你改過，為了不蓋掉你的修改，沒有寫入。」",
-        "受影響畫板重新截圖：YjRewritten、YjAdapt、YjLatest、YjCandidate、YjExtract、YjName（同席完成卡）、YjMotionB（改成六格）、YjMotionA、YjMotionStates、YjTiming（交接兩列取代擦寫、揭示兩列）。"
+        "受影響畫板重新截圖：YjRewritten、YjAdapt、YjLatest、YjCandidate、YjExtract、YjName（同席完成卡）、YjMotionB（改成六格）、YjMotionA、YjMotionStates、YjTiming（交接兩列取代擦寫、揭示兩列）。",
+        "2026-12-05 第二輪（使用者回饋）：狀態列三個階段都拿掉平台標籤與平台摘要，renderStatus 是 #statusBar 唯一的寫入點；創作階段保留字數與視覺／原碼，適配、發布只留「✓ 已儲存」（發布階段原本的「小紅書：1 項建議 · 0 項阻塞」「模擬預覽…」一併拿掉）。使用者看到的 3/4 標籤來自第一版 feae，ddea 已無。",
+        "2026-12-05 第二輪（使用者回饋）：B 的筆與橡皮改成物理感，只用 CSS／SVG 與 requestAnimationFrame 加簡單阻尼彈簧，參數集中在 PHYS。筆：傾角 30°＋隨速度前傾 ≤9°，位置彈簧 k 420／c 34，高度彈簧帶落筆下壓與提筆，陰影隨高度變化；筆尖沿每字 3 種筆順之一小幅來回；新字遮罩跟筆尖推進，墨色由深到正常 380 ms。橡皮：往返 84 ms、幅度 30 px、折返停頓 18%，每字 4 個取樣點跟著實際掃過的位置磨損（透明度、≤1.5 px 模糊、灰度），約 1.9 次往返擦淨，留 8% 淡痕 260 ms，橡皮屑 ≤10 顆受重力落下 520 ms 淡出。舊句是獨立一層，擦的時候不重排；那一段擦淨了筆才寫。短句全程實測 1.07 s，上限 1.2 s。",
+        "逐幀驗證：Playwright 假時鐘，每 16 ms 一格共 78 格，逐格記錄可讀字數，最少 11 字（從沒有空行）；另出實時與 4 倍慢速錄影、連續幀合成圖。立即顯示、停止、失敗、409、極快、等待時切平台、小紅書標題欄重跑確認。",
+        "第二輪受影響畫板：YjPublish（狀態列）、YjName（標記已定）、YjTiming（物理參數表，加高到 1520）、YjMotionB（八格分鏡＋實時 GIF，加高到 2300）、YjMotionA、YjMotionStates。"
       ],
       "directorDecisions": [
         "2026-12-05 總監代決：評論回覆用介面語言；作者用別的語言提問時，跟著提問的語言回答。",
         "2026-12-05 總監代決：平台目標的結果卡一律帶平台圖示。",
         "2026-12-05 總監代決：目標預設沿用現行規則——有選取用選取，有游標用所在段落，都沒有就是全文（先確認）。原型的示範段落只有一句，標籤仍寫「開場末句」，實作照此規則。",
         "2026-12-05 總監代決：畫布用截圖畫板即可。"
+      ],
+      "userDecisions": [
+        "使用者 2026-12-05：名稱定「頁間」。",
+        "使用者 2026-12-05：正文改寫動效定 B（A 不採用）。"
       ]
     }
   ]
