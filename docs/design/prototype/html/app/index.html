@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-Hant" data-shell="v2">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1440" />
+    <title>qiu-creator 原型</title>
+    <!-- the app's own tokens and styles (tools/sync.mjs) and its runtime styles (tools/app-capture.spec.ts) -->
+    <link rel="stylesheet" href="../assets/tokens.css" />
+    <link rel="stylesheet" href="../assets/app.css" />
+    <link rel="stylesheet" href="../assets/app-runtime.css" />
+    <link rel="stylesheet" href="../shared/proto.css" />
+    <link rel="stylesheet" href="page.css" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <div id="portals"></div>
+
+    <!-- prototype controls: not part of the app; ?clean=1 hides them -->
+    <div class="pctl" id="ctl">
+      <button class="pctl__toggle" id="ctlToggle" aria-expanded="false" aria-controls="ctlBody">
+        原型控制
+      </button>
+      <div class="pctl__body" id="ctlBody" hidden>
+        <div class="pctl__head"><b>qiu-creator · 原型</b><a href="../index.html">全部頁面</a></div>
+        <div class="grp">
+          <span>頁面</span>
+          <div class="seg" id="c-view">
+            <button data-v="library">作品庫</button><button data-v="project">項目</button
+            ><button data-v="edit">編輯</button><button data-v="assets">素材庫</button
+            ><button data-v="ai">AI 工作台</button><button data-v="prompts">Prompt</button
+            ><button data-v="settings">設定</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span>階段</span>
+          <div class="seg" id="c-stage">
+            <button data-v="create">創作</button><button data-v="adapt">適配</button
+            ><button data-v="publish">發布</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span>側邊欄</span>
+          <div class="seg" id="c-side">
+            <button data-v="none">收起</button><button data-v="AI">AI（頁間）</button
+            ><button data-v="歷史">歷史</button><button data-v="素材">素材</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span>外觀</span>
+          <div class="seg" id="c-theme">
+            <button data-v="light">淺色</button><button data-v="dark">深色</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span>資料</span>
+          <div class="seg" id="c-empty">
+            <button data-v="0">有作品</button><button data-v="1">全新（空狀態）</button>
+          </div>
+        </div>
+        <div class="grp demos">
+          <span>⌘K</span>
+          <button class="cbtn" id="d-palette">打開搜尋</button>
+          <button class="cbtn" id="d-query">搜「番茄」</button>
+        </div>
+        <p class="pctl__hint">
+          合成資料，不連任何服務。畫面是正式 v2 App 的實際
+          DOM（tools/app-capture.spec.ts）；側欄、作品卡「阳台种番茄的第一个夏天」、設定分類、⌘K
+          和編輯頁的階段扇形、作品列都能點。適配與發布的側邊欄照 QC-214
+          的目標：工作區縮窄，不再蓋住欄位。側邊欄的 AI 分頁是頁間，會換到頁間原型。
+        </p>
+      </div>
+    </div>
+
+    <script src="../shared/proto.js"></script>
+    <script src="../assets/icons.js"></script>
+    <script src="../app-snapshots/library.js"></script>
+    <script src="../app-snapshots/library-project.js"></script>
+    <script src="../app-snapshots/empty-library.js"></script>
+    <script src="../app-snapshots/assets.js"></script>
+    <script src="../app-snapshots/empty-assets.js"></script>
+    <script src="../app-snapshots/ai.js"></script>
+    <script src="../app-snapshots/prompts.js"></script>
+    <script src="../app-snapshots/settings.js"></script>
+    <script src="../app-snapshots/settings-ai.js"></script>
+    <script src="../app-snapshots/settings-accounts.js"></script>
+    <script src="../app-snapshots/palette.js"></script>
+    <script src="../app-snapshots/palette-query.js"></script>
+    <script src="page.js"></script>
+  </body>
+</html>

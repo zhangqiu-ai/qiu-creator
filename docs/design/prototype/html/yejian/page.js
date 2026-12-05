@@ -124,6 +124,9 @@ function bodyLen() {
   return BODY_LEN + docLen() - DOC0_LEN;
 }
 
+/** 頁間 itself: moved into the side panel on every render, kept out of the DOM when another tab is in front */
+const YJ = document.getElementById('yj');
+
 // ---------------- state ----------------
 const S = {
   stage: Q.get('stage') || 'create',
@@ -131,7 +134,9 @@ const S = {
   name: Q.get('name') || '頁間',
   reduce: Q.get('reduce') === '1',
   theme: Q.get('theme') === 'dark' ? 'dark' : 'light',
-  side: true,
+  /** the side panel: open or closed (⌥⌘0), and which tab is in front (頁間 is the AI tab) */
+  side: Q.get('side') !== 'none',
+  sideTab: Q.get('side') === '歷史' || Q.get('side') === '素材' ? Q.get('side') : 'AI',
   lat: Q.get('lat') || 'normal',
   out: 'ok',
   plat: Q.get('plat') === 'wx' ? 'wx' : 'xhs',
@@ -217,7 +222,8 @@ const PUB_BODY0 = 227; // the publish check's body count for this work, as the a
 const STAGES = ['create', 'adapt', 'publish'];
 const NEXT = { create: 'adapt', adapt: 'publish', publish: 'publish' };
 function snapName() {
-  if (S.stage === 'create') return 'create';
+  if (S.stage === 'create')
+    return !S.side && window.QC_SNAP['edit-create'] ? 'edit-create' : 'create';
   const wx = `${S.stage}-wx`;
   return S.plat === 'wx' && window.QC_SNAP[wx] ? wx : S.stage;
 }
@@ -227,6 +233,7 @@ function pane() {
 function applyTheme() {
   const de = document.documentElement;
   de.dataset.theme = S.theme;
+  window.QCP.theme = S.theme; // links to the other pages keep it
   de.dataset.motion = reduce() ? 'off' : 'on';
   de.classList.toggle('reduce', reduce());
 }
@@ -242,7 +249,7 @@ function renderStage() {
   for (const [k, v] of Object.entries(snap.html))
     if (k !== 'data-theme' && k !== 'data-motion' && k !== 'class') de.setAttribute(k, v);
   applyTheme();
-  $('#yjHome').appendChild($('#yj')); // keep the panel (and its conversation) out of the DOM being replaced
+  $('#yjHome').appendChild(YJ); // keep the panel (and its conversation) out of the DOM being replaced
   $('#root').innerHTML = snap.root;
   const p = pane();
   // a picture of the app: its own fields do not take input (the 頁間 composer does)
@@ -250,7 +257,9 @@ function renderStage() {
     e.readOnly = true;
     e.tabIndex = -1;
   });
-  mountPanel(p);
+  // 頁間 stays in #yjHome while the panel is closed or another tab is in front
+  if (S.side && S.sideTab === 'AI') mountPanel(p);
+  else if (S.side) joinSide(p);
   // body: the same paragraphs the app renders, one span per sentence so 頁間 can mark and rewrite a sentence
   p.querySelectorAll('.qc-md-editor__content').forEach((ed) => {
     ed.innerHTML = S.doc.blocks
@@ -278,7 +287,7 @@ function renderStage() {
   // QC-212 direction: 適配 and 發布 are two columns, the workspace and a docked 頁間; nothing is covered.
   // Narrower than 960 the app's drawer rule stays.
   if (
-    side &&
+    side?.isConnected &&
     S.side &&
     S.stage !== 'create' &&
     docks() &&
@@ -288,6 +297,7 @@ function renderStage() {
     side.classList.add('yj-docked');
     side.style.width = '380px';
   }
+  window.QCP.recentreCroppers(p);
   p.querySelector('.v2-modebar__side')?.setAttribute('aria-pressed', String(S.side));
   wireApp(p);
   renderStatus();
@@ -295,7 +305,7 @@ function renderStage() {
 function mountPanel(p) {
   const sidePane = p.querySelector('section.side .side__pane');
   if (!sidePane) return;
-  sidePane.replaceChildren($('#yj'));
+  sidePane.replaceChildren(YJ);
   // the AI tab is 頁間 now: same tab, its name instead of "AI"
   const tab = p.querySelector('section.side .side__tab');
   if (tab) {
@@ -308,6 +318,23 @@ function mountPanel(p) {
       for (const prop of [...ind.style])
         if (prop.includes('width')) ind.style.setProperty(prop, `${tab.offsetWidth}px`);
   }
+}
+/** 歷史 and 素材: the panel the app draws for that tab (captured on 創作), in this stage's side slot. */
+function joinSide(p) {
+  const side = p.querySelector(':scope > section.side');
+  const snap = window.QC_SNAP[S.sideTab === '歷史' ? 'edit-history' : 'edit-media'];
+  if (!side || !snap) return;
+  const t = document.createElement('template');
+  t.innerHTML = snap.root;
+  const src = t.content.querySelector('.tab-pane:not([hidden]) > section.side');
+  if (!src) return;
+  src.className = side.className.includes('side--drawer') ? side.className : 'side side--open';
+  side.replaceWith(src);
+  const tab = src.querySelector('.side__tab');
+  if (tab)
+    textNodes(tab).forEach((n) => {
+      if (n.nodeValue.trim() === 'AI') n.nodeValue = S.name;
+    });
 }
 function wireApp(p) {
   // stage fan: the sector under the pointer (創作 on top, 發布 at the bottom), the face itself goes to the next stage
@@ -324,6 +351,30 @@ function wireApp(p) {
       setStage(a > 60 ? 'create' : a > 30 ? 'adapt' : 'publish');
     });
   p.querySelector('.v2-modebar__primary')?.addEventListener('click', () => setStage(NEXT[S.stage]));
+  // the rest of the app is the other prototype page (app/): the sidebar and the side panel's other tabs
+  document.querySelectorAll('#root nav[aria-label="主導航"] button').forEach((b) =>
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      const t = window.QCP.navTarget(window.QCP.nameOf(b));
+      if (!t) return window.QCP.toast(`原型沒有畫「${window.QCP.nameOf(b).replace(/⌘N$/, '')}」`);
+      location.href = window.QCP.href(
+        'app/index.html',
+        t.palette ? { palette: '1' } : { view: t.view },
+      );
+    }),
+  );
+  p.querySelectorAll('section.side .side__tab').forEach((t) => {
+    const name = window.QCP.nameOf(t).replace(/\s.*$/, '');
+    const to = name === 'AI' || name === S.name ? 'AI' : name;
+    t.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (to !== 'AI' && to !== '歷史' && to !== '素材')
+        return window.QCP.toast(`原型沒有畫「${name}」`);
+      if (to === S.sideTab) return;
+      S.sideTab = to;
+      renderStageKeep();
+    });
+  });
   p.querySelector('.v2-modebar__side')?.addEventListener('click', () => {
     S.side = !S.side;
     renderStageKeep();
@@ -835,6 +886,7 @@ function renderPublishCenter(p) {
 }
 /** The check card in 頁間: the latest one for this platform, or a new check. */
 function openCheck() {
+  showYJ();
   const m = [...S.thread].reverse().find((x) => x.k === 'chk' && x.plat === S.plat);
   if (!m) return quick('check');
   const el = $(`#chk-${m.id}`);
@@ -857,9 +909,16 @@ function renderTabs(p) {
 
 // ---------------- render: panel ----------------
 function renderName() {
-  $('#yj').setAttribute('aria-label', `${S.name}，作品 AI 助手`);
+  YJ.setAttribute('aria-label', `${S.name}，作品 AI 助手`);
   const p = pane();
-  if (p) mountPanel(p);
+  if (p && S.side && S.sideTab === 'AI') mountPanel(p);
+}
+/** Anything said to 頁間 brings it to the front (side panel open, its tab in front). */
+function showYJ() {
+  if (S.side && S.sideTab === 'AI') return;
+  S.side = true;
+  S.sideTab = 'AI';
+  renderStageKeep();
 }
 const QA = {
   create: [
@@ -1862,6 +1921,7 @@ async function streamReply(html) {
 const isRewrite = (s) =>
   /(改|縮|缩|寫成|写成|潤|润|擴|扩|換成|换成|刪|删)/.test(s) && !/[？?]$/.test(s.trim());
 async function send(text, cmd) {
+  showYJ();
   text = text.trim();
   if (!text && !cmd) return;
   closePop();
@@ -1940,6 +2000,7 @@ async function runFull() {
   renderThread();
 }
 async function quick(k) {
+  showYJ();
   if (k === 'polish' || k === 'shorten') {
     const tgt = curTarget();
     const cmd = k === 'polish' ? '/潤色' : '/縮寫';
@@ -2288,6 +2349,12 @@ $('#thread').addEventListener('scroll', renderLatest);
 // ⌥⌘1–3: the app's stage shortcuts
 document.addEventListener('keydown', (e) => {
   if (!e.altKey || !e.metaKey) return;
+  if (e.code === 'Digit0') {
+    e.preventDefault();
+    S.side = !S.side;
+    renderStageKeep();
+    return;
+  }
   const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
   if (i >= 0) {
     e.preventDefault();

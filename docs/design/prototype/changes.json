@@ -6343,7 +6343,7 @@
       "decisions": [
         "頁間放進正式側邊欄的 AI 分頁（分頁名稱改成「頁間」），下面 40 px 一列說明「對話跟著這篇作品，三個階段共用」與「…」；其他分頁（歷史、素材、屬性、預覽）照 App。",
         "作品列旁的狀態膠囊是作品狀態「創作中」（App 現況），不是階段名稱；階段看左下扇形、作品列主按鈕與 ⌥⌘1–3。",
-        "發布檢查卡與 App 的發布檢查同一套行與字（標題、封面兩項建議）；縮短標題後兩邊一起變成 1 項。",
+        "發布檢查卡與 App 的發布檢查同一套行與字；第二段起這篇作品有封面（番茄插圖），只剩標題一項建議，縮短標題後兩邊一起變成 0 項。",
         "計數用 App 對這篇的數字：正文 192 字（狀態列）、發布檢查正文 227 字、小紅書標題 22／20。",
         "語言與模型的膠囊照 App 的設定寫「跟隨原文 · opus-5-5」。",
         "B 動效沿用 PHYS；墨色與被擦的舊字改成跟著主題的文字色（深色模式可讀）。"
@@ -6355,15 +6355,16 @@
       ],
       "comparison": {
         "boards": [
-          "docs/evidence/qc212/create-light.png",
-          "docs/evidence/qc212/create-dark.png",
-          "docs/evidence/qc212/adapt-light.png",
-          "docs/evidence/qc212/adapt-dark.png",
-          "docs/evidence/qc212/publish-light.png",
-          "docs/evidence/qc212/publish-dark.png"
+          "docs/evidence/qc212/create-light.jpg",
+          "docs/evidence/qc212/create-dark.jpg",
+          "docs/evidence/qc212/adapt-light.jpg",
+          "docs/evidence/qc212/adapt-dark.jpg",
+          "docs/evidence/qc212/publish-light.jpg",
+          "docs/evidence/qc212/publish-dark.jpg"
         ],
         "method": "左原型 ?clean=1、右 App（同一篇合成作品、1440×900、同色彩模式）；右欄頁間以外逐像素比較，模糊 1.5 px 後只剩字形邊緣（headless Chromium 與 Electron 的點陣差異），版面、顏色、圖示、文字內容沒有差異。",
-        "motionFrames": "docs/evidence/qc212/b-frames.png、b-frames.tsv：假時鐘每 16 ms 一格，動畫 1168 ms（上限 1.2 s），每一格那一行都有可讀的字。"
+        "motionFrames": "docs/evidence/qc212/b-frames.png、b-frames.tsv：假時鐘每 16 ms 一格，動畫 1168 ms（上限 1.2 s），每一格那一行都有可讀的字。",
+        "boardsNote": "2026-12-05 第二段重拍：並排圖改成 JPEG，App 擷取改用有封面的合成工作區（PT-20261205-003）。"
       },
       "keyboard": "⌥⌘1–3 切階段；頁間輸入框沿用 PT-20261205-001（/ 指令、方向鍵、↩、Esc，選字中 Enter 不送出）。",
       "libraryCheck": {
@@ -6437,6 +6438,156 @@
           "NOT_VERIFIED 來源選單與同步彈層的鍵盤完整流程（只驗了滑鼠）"
         ]
       }
+    },
+    {
+      "id": "PT-20261205-003",
+      "title": "QC-212 本地 HTML 原型（第二段）：作品庫、編輯三階段、素材庫、AI 工作台與 Prompt 庫、設定、⌘K、空狀態",
+      "date": "2026-12-05",
+      "status": "pending",
+      "model": "claude-opus-5-5",
+      "session": "qc-prototype",
+      "requestedBy": "開發總監（QC-212 第二段派工）",
+      "userRequest": "第二段照派工做：作品庫、編輯三階段、素材庫、AI 工作台與 Prompt 庫、設定、⌘K、空狀態，附左原型、右 App 的並排圖和差異清單；側邊欄照 QC-214 的目標不蓋住適配與發布的欄位，發布狀態列三個階段都不放平台標記。",
+      "tasks": ["QC-212"],
+      "relatedTasks": [
+        "QC-214（適配／發布側邊欄改成工作區縮窄；狀態列拿掉平台標記）",
+        "PT-20261205-002（第一段，頁間）"
+      ],
+      "pages": [
+        {
+          "file": "docs/design/prototype/html/app/index.html",
+          "title": "正式 App 的各頁：作品庫、項目、素材庫、AI 工作台、Prompt 庫、設定（外觀／AI 服務／發布帳號）、⌘K、空狀態",
+          "status": "pending"
+        },
+        {
+          "file": "docs/design/prototype/html/app/page.js",
+          "title": "換頁、⌘K、點擊與原型控制；編輯頁交給頁間那一頁（三個階段、側邊欄頁間／歷史／素材／收起）",
+          "status": "pending"
+        },
+        {
+          "file": "docs/design/prototype/html/app/page.css",
+          "title": "原型自己加的樣式（⌘K 無結果）",
+          "status": "pending"
+        },
+        {
+          "file": "docs/design/prototype/html/shared/proto.js",
+          "title": "各頁共用：側欄導覽對應、主題、提示、封面裁切框置中",
+          "status": "pending"
+        },
+        {
+          "file": "docs/design/prototype/html/shared/proto.css",
+          "title": "原型控制與提示（從 yejian/page.css 搬出共用）",
+          "status": "pending"
+        },
+        {
+          "file": "docs/design/prototype/html/index.html",
+          "title": "目錄：第二段的頁面與狀態連結",
+          "status": "pending"
+        },
+        {
+          "file": "docs/design/prototype/html/yejian/page.js",
+          "title": "頁間：就是編輯頁（適配／發布照 PT-20261205-002 新方向），側邊欄分頁歷史／素材／收起在同一頁切換，側欄連到 app/",
+          "status": "pending"
+        },
+        {
+          "file": "docs/design/prototype/html/yejian/page.css",
+          "title": "頁間：原型控制樣式搬到 shared/proto.css",
+          "status": "pending"
+        },
+        {
+          "file": "docs/design/prototype/html/yejian/index.html",
+          "title": "頁間：多載入 edit-create／edit-history／edit-media 快照（收起與兩個分頁）",
+          "status": "pending"
+        }
+      ],
+      "generated": [
+        "docs/design/prototype/html/app-snapshots/*.js 與 app-snapshots/media/（tools/app-capture.spec.ts；圖片以內容雜湊命名，同一張只存一份）",
+        "docs/design/prototype/html/tools/seed-media/*.jpg（合成工作區的六張插圖，原型自己用 PIL 畫的幾何圖，無第三方素材）",
+        "docs/design/prototype/html/assets/thumbs/*.jpg（目錄縮圖，取自原型截圖）"
+      ],
+      "scope": "只動原型、擷取工具與證據，不改產品程式。App 擷取先拍全新工作區（空狀態），再建合成工作區：三個項目、六篇作品（四種狀態、貼圖與文章、有圖與純文字）、六張插圖、三個自訂 Prompt，主作品沿用第一段那篇（多掛一張番茄插圖當封面）。",
+      "decisions": [
+        "第二段是一個可一路點下去的頁面（app/index.html），用 view／cat／empty／palette／q 參數直達任一狀態；作品的編輯頁是頁間那一頁（yejian/index.html，stage／side 參數），兩頁互通。",
+        "編輯三個階段用新版適配與發布（PT-20261205-002），不照 App 現況：app/ 的「編輯」一律轉到頁間那一頁；側邊欄可開在頁間、歷史、素材或收起，適配與發布在 960 以上停靠，不蓋住欄位。（總監 2026-12-05：第二段的編輯畫面要用新版適配和發布）",
+        "狀態列三個階段都不放平台標記（發布階段拿掉「小紅書 · N 項建議 · 0 項阻塞」）。",
+        "Prompt 庫一定有內建指令，所以沒有「空的 Prompt 庫」；空狀態做作品庫與素材庫，AI 工作台本身是「未設 Gemini 金鑰」的空狀態。",
+        "設定預設開在外觀，另做 AI 服務與發布帳號兩個分類；外觀卡的淺色／深色會真的切換原型外觀。",
+        "⌘K 可打字：含「番茄」「阳台」回 App 的搜尋結果，其他字篩選指令；方向鍵、Enter、Esc 照 App。",
+        "原型沒畫的按鈕不靜默：下方提示「原型沒有畫「…」」。欄位不能輸入（輸入會還原並提示），但不設唯讀，避免 App 的唯讀樣式讓字變灰。"
+      ],
+      "deviationsFromApp": [
+        "適配與發布照新方向（PT-20261205-002）：中央是平台欄位表單／平台預覽，檢查在頁間；不和 App 對照。",
+        "發布階段狀態列沒有平台標記（QC-214；App 現況仍顯示）。",
+        "側邊欄 AI 分頁是頁間（PT-20261205-002）。",
+        "側邊欄「素材」打開時 App 會把焦點放進搜尋框（藍框），原型不搶焦點。"
+      ],
+      "comparison": {
+        "boards": [
+          "docs/evidence/qc212/library-light.jpg",
+          "docs/evidence/qc212/library-dark.jpg",
+          "docs/evidence/qc212/library-project-light.jpg",
+          "docs/evidence/qc212/library-project-dark.jpg",
+          "docs/evidence/qc212/empty-library-light.jpg",
+          "docs/evidence/qc212/empty-library-dark.jpg",
+          "docs/evidence/qc212/assets-light.jpg",
+          "docs/evidence/qc212/assets-dark.jpg",
+          "docs/evidence/qc212/empty-assets-light.jpg",
+          "docs/evidence/qc212/empty-assets-dark.jpg",
+          "docs/evidence/qc212/ai-light.jpg",
+          "docs/evidence/qc212/ai-dark.jpg",
+          "docs/evidence/qc212/prompts-light.jpg",
+          "docs/evidence/qc212/prompts-dark.jpg",
+          "docs/evidence/qc212/settings-light.jpg",
+          "docs/evidence/qc212/settings-dark.jpg",
+          "docs/evidence/qc212/settings-ai-light.jpg",
+          "docs/evidence/qc212/settings-ai-dark.jpg",
+          "docs/evidence/qc212/settings-accounts-light.jpg",
+          "docs/evidence/qc212/settings-accounts-dark.jpg",
+          "docs/evidence/qc212/palette-light.jpg",
+          "docs/evidence/qc212/palette-dark.jpg",
+          "docs/evidence/qc212/palette-query-light.jpg",
+          "docs/evidence/qc212/palette-query-dark.jpg",
+          "docs/evidence/qc212/edit-create-light.jpg",
+          "docs/evidence/qc212/edit-create-dark.jpg",
+          "docs/evidence/qc212/edit-history-light.jpg",
+          "docs/evidence/qc212/edit-history-dark.jpg",
+          "docs/evidence/qc212/edit-media-light.jpg",
+          "docs/evidence/qc212/edit-media-dark.jpg",
+          "docs/evidence/qc212/create-light.jpg",
+          "docs/evidence/qc212/create-dark.jpg"
+        ],
+        "method": "左原型 ?clean=1、右 App（同一個合成工作區、1440×900、同色彩模式）。兩邊各模糊 1.2 px 後逐像素比較：作品庫、項目、空狀態、素材庫、AI 工作台、Prompt 庫、設定三類、⌘K 兩種、編輯創作與側邊欄歷史都在 25–380 px，只剩字形邊緣與 1 px 基線差；側邊欄素材較大（App 搜尋框焦點，刻意）。適配與發布是新方向，不做並排，截圖在 docs/evidence/qc212/redesign/。",
+        "diffList": "docs/evidence/qc212/part2-diff.md",
+        "appCapture": "2026-12-05 rebase 到 f6c80b41 後重跑 tools/app-capture.spec.ts（含公眾號發布）：開始負載 2.69（1 分鐘平均），1 passed（1.1 分鐘）。"
+      },
+      "keyboard": "⌘K 開關搜尋（↑↓、Enter、Esc，選字中 Enter 不送出）；編輯頁 ⌥⌘1–3 切階段、⌥⌘0 開關側邊欄。",
+      "libraryCheck": {
+        "commit": "1daa68c",
+        "keywords": "data-display、empty-states、search、settings；元件目錄、空狀態、搜尋對話框、明暗樣本",
+        "used": [
+          "cases/component-gallery-named-component-index（concept；目錄頁每個畫面一張縮圖＋名稱，名稱用 App 裡的頁名）",
+          "cases/heroui-theme-shared-specimen-light-dark（concept；同一組畫面切明暗對照：目錄與每頁都能切淺深色，並排圖兩種都出）",
+          "cases/kubai-empty-state-svg（空狀態先定義狀態與可執行動作：空狀態照 App，保留「新建」「上傳」「掛載資料夾」等動作）",
+          "cases/easycolab-model-import-search-dialog（concept；搜尋對話框疊在原畫面上、分類結果卡：⌘K 從任一頁打開，疊在當頁上）"
+        ],
+        "gap": "沒有「從正式 App DOM 擷取做本地原型」的卡片；擷取與同步做法是自訂。"
+      },
+      "verified": [
+        "44 張並排圖（22 個畫面 × 淺深色）與逐像素比較",
+        "點擊流程（file://、擋掉所有網路）：作品卡→編輯、主按鈕→適配、⌥⌘0／⌥⌘3、側邊欄分頁、⌘K 打字＋Enter、設定分類、外觀卡切深色、AI 工作台→Prompt 庫、項目、素材庫、搜尋「番茄」→作品、AI 分頁→頁間、頁間側欄→素材庫、空狀態：0 個錯誤、0 個網路請求",
+        "第一段頁間流程重跑（短句 B、跨行、衝突、失敗、發布檢查、適配縮標題切公眾號、/ 指令）",
+        "目錄頁 39 個連結以 file:// 逐一打開：0 個錯誤、0 個網路請求",
+        "rebase 後：目錄 39 個連結以 file:// 逐一打開，0 個錯誤、0 個網路請求；作品卡→編輯頁（頁間那一頁）、⌥⌘2 到適配新表單、側邊欄切素材、示範把頁間叫回前面、⌥⌘0 收起、側欄回 app/ 素材庫、舊網址 app/?view=edit 轉到頁間那一頁",
+        "適配／發布新方向流程重跑（縮標題 B、補標籤、欄位撤銷、檢查晶片、公眾號阻塞、連接帳號）：0 個錯誤、0 個網路請求"
+      ],
+      "notVerified": [
+        "NOT_VERIFIED 在非 macOS 機器上的中文字型",
+        "NOT_VERIFIED Safari 與 Firefox 以 file:// 打開（只用 Chromium 驗過）",
+        "NOT_VERIFIED VoiceOver 實際播報",
+        "NOT_VERIFIED 760／1024 寬度（快照是 1440×900）",
+        "NOT_VERIFIED 側邊欄「屬性」「發布快覽」、其他設定分類、匯入任務、回收站、Agent 提案、其他作品的編輯頁（沒畫，點了會提示）",
+        "NOT_VERIFIED 新方向的適配／發布在 App 端的實作（原型只示意，App 端另開任務）"
+      ]
     }
   ]
 }
