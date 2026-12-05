@@ -1,3 +1,9 @@
+## QC-212: 本地 HTML 原型：頁間對齊正式軟體並搬進 repo，補齊 v2 主要畫面
+
+**Priority:** P1 | **Assignee:** qc-prototype | **Tags:** prototype
+
+**Done:** 2026-12-05。`docs/design/prototype/html/`（file:// 可開、不連網，token／Icon／字型由 tools/sync.mjs 從程式同步，App 擷取經 e2e fixture）。頁間與 v2 對齊；適配／發布依評估稿重做為兩欄（PT-20261205-002）；作品庫、項目、素材庫、AI 工作台、Prompt、設定三頁、⌘K、空狀態（PT-20261205-003），與 App 只差字形邊緣。使用者核准 002、003。
+
 ## QC-210: 頁間正文揭示動效（筆尖與橡皮）
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
