@@ -1,0 +1,18 @@
+{
+  "//": "QC-212: types for the prototype's tools (lint and editors); react comes from apps/mac, as in sync.mjs.",
+  "extends": "../../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["node"],
+    "paths": {
+      "react": ["../../../../../apps/mac/node_modules/@types/react"],
+      "react/jsx-runtime": ["../../../../../apps/mac/node_modules/@types/react/jsx-runtime"],
+      "react-dom/server": ["../../../../../apps/mac/node_modules/@types/react-dom/server"]
+    }
+  },
+  "include": ["*.ts", "*.tsx"]
+}

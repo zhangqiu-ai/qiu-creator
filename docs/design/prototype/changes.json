@@ -6136,6 +6136,7 @@
       ],
       "canvas": "https://claude.ai/artifact/GdTFo6sWag1CLMaGhTJqD1（版本 1796501115-7ff7，畫布最下方 PT-20261205-001 一節）",
       "prototype": "https://claude.ai/artifact/LBT7PYcp9kekwSELdcG68a（版本 1796501131-e9a8）",
+      "movedTo": "已搬到 html/yejian/（本地 HTML，對齊正式 v2 App；PT-20261205-002，QC-212）",
       "scope": "只做 v2 Mac 畫面的原型（互動 HTML＋畫布截圖畫板），不改產品程式、不跑 e2e。貼圖沒有 AI；影片理解維持現狀；字型不改。示範內容為合成，回覆是假延遲。",
       "boards": [
         {
@@ -6292,6 +6293,106 @@
       "userDecisions": [
         "使用者 2026-12-05：名稱定「頁間」。",
         "使用者 2026-12-05：正文改寫動效定 B（A 不採用）。"
+      ]
+    },
+    {
+      "id": "PT-20261205-002",
+      "title": "QC-212 本地 HTML 原型（第一段）：頁間對齊正式 v2 App 並搬進 repo",
+      "date": "2026-12-05",
+      "status": "pending",
+      "model": "claude-opus-5-5",
+      "session": "qc-prototype",
+      "requestedBy": "開發總監（QC-212 派工）",
+      "userRequest": "原型改成 repo 內的本地 HTML（docs/design/prototype/html/，file:// 可開、不連網、合成資料、可做宣傳素材），以正式 v2 現況為準逐項對齊；第一段先把頁間搬進來，保留第二輪定案的 B 動效、三個階段、所有示範與狀況切換。",
+      "tasks": ["QC-212"],
+      "relatedTasks": [
+        "QC-207（PT-20261205-001 頁間，已核准）",
+        "QC-203（狀態列不放平台摘要）",
+        "QC-198（PlatformIcon）"
+      ],
+      "pages": [
+        {
+          "file": "docs/design/prototype/html/index.html",
+          "title": "本地原型目錄（入口）",
+          "status": "pending"
+        },
+        {
+          "file": "docs/design/prototype/html/yejian/index.html",
+          "title": "頁間：創作／適配／發布，淺色／深色，全部示範與狀況",
+          "status": "pending"
+        },
+        {
+          "file": "docs/design/prototype/html/yejian/page.js",
+          "title": "頁間的互動與 B 動效（PHYS 沿用第二輪定案）",
+          "status": "pending"
+        },
+        {
+          "file": "docs/design/prototype/html/yejian/page.css",
+          "title": "頁間面板、改寫標記與動效樣式（只用 --ui-* token）",
+          "status": "pending"
+        }
+      ],
+      "generated": [
+        "docs/design/prototype/html/assets/tokens.css（tools/sync.mjs ← packages/design-tokens buildCssVariables）",
+        "docs/design/prototype/html/assets/app.css 與 assets/fonts/（tools/sync.mjs ← apps/mac 建置的 index-C4T8Ewgb.css，Inter OFL-1.1，授權檔同放）",
+        "docs/design/prototype/html/assets/icons.js（tools/sync.mjs＋tools/render-icons.tsx ← apps/mac Icon、packages/platform-icons PlatformIcon）",
+        "docs/design/prototype/html/assets/app-runtime.css 與 app-snapshots/*.js（tools/app-capture.spec.ts ← 正式 v2 App，e2e desktop fixture：隱藏視窗、臨時 CREATORHUB_HOME、假 AI）",
+        "docs/design/prototype/html/assets/thumbs/*.jpg（目錄縮圖，取自原型截圖）"
+      ],
+      "scope": "只動原型與證據，不改產品程式。畫面是 App 對同一篇合成作品的實際 DOM；原型只換掉側邊欄 AI 分頁的內容（頁間）、把正文與適配標題拆成可標記的句子、接上階段切換。第二段（作品庫、編輯、素材庫、AI 工作台與 Prompt 庫、設定、⌘K、空狀態）等第一段驗收後才做。",
+      "decisions": [
+        "頁間放進正式側邊欄的 AI 分頁（分頁名稱改成「頁間」），下面 40 px 一列說明「對話跟著這篇作品，三個階段共用」與「…」；其他分頁（歷史、素材、屬性、預覽）照 App。",
+        "作品列旁的狀態膠囊是作品狀態「創作中」（App 現況），不是階段名稱；階段看左下扇形、作品列主按鈕與 ⌥⌘1–3。",
+        "發布檢查卡與 App 的發布檢查同一套行與字（標題、封面兩項建議）；縮短標題後兩邊一起變成 1 項。",
+        "計數用 App 對這篇的數字：正文 192 字（狀態列）、發布檢查正文 227 字、小紅書標題 22／20。",
+        "語言與模型的膠囊照 App 的設定寫「跟隨原文 · opus-5-5」。",
+        "B 動效沿用 PHYS；墨色與被擦的舊字改成跟著主題的文字色（深色模式可讀）。"
+      ],
+      "deviationsFromApp": [
+        "發布階段狀態列左側的「小紅書 · N 項建議 · 0 項阻塞」拿掉：使用者第二輪定案三個階段的狀態列都不放平台標記（App 目前仍顯示，屬 App 端待辦）。",
+        "側邊欄 AI 分頁的內容換成頁間（新設計，不對照）。",
+        "原型裡 App 的欄位唯讀；打字走頁間輸入框。"
+      ],
+      "comparison": {
+        "boards": [
+          "docs/evidence/qc212/create-light.png",
+          "docs/evidence/qc212/create-dark.png",
+          "docs/evidence/qc212/adapt-light.png",
+          "docs/evidence/qc212/adapt-dark.png",
+          "docs/evidence/qc212/publish-light.png",
+          "docs/evidence/qc212/publish-dark.png"
+        ],
+        "method": "左原型 ?clean=1、右 App（同一篇合成作品、1440×900、同色彩模式）；右欄頁間以外逐像素比較，模糊 1.5 px 後只剩字形邊緣（headless Chromium 與 Electron 的點陣差異），版面、顏色、圖示、文字內容沒有差異。",
+        "motionFrames": "docs/evidence/qc212/b-frames.png、b-frames.tsv：假時鐘每 16 ms 一格，動畫 1168 ms（上限 1.2 s），每一格那一行都有可讀的字。"
+      },
+      "keyboard": "⌥⌘1–3 切階段；頁間輸入框沿用 PT-20261205-001（/ 指令、方向鍵、↩、Esc，選字中 Enter 不送出）。",
+      "libraryCheck": {
+        "commit": "1daa68c",
+        "keywords": "原型、prototype、catalog、目錄、local preview、本地預覽",
+        "used": [
+          "cases/baoyu-design-imported-system-local-preview（concept；目錄頁寫明匯入的系統來源與版本：token、App CSS 檔名、擷取日期與 commit）",
+          "cases/studio-vibe-design-comparison-workflow（concept；差異清單固定欄位：畫面、差異、原因、處理）",
+          "cases/chunui-component-demo-catalog（目錄頁把頁面與狀態並排成可點的示例）",
+          "cases/reference-ui-structure-asset-calibration（concept；參考畫布與視窗分開，用實際渲染截圖校準）"
+        ],
+        "gap": "沒有「從正式 App DOM 擷取做本地原型」的卡片；擷取與同步做法是自訂。"
+      },
+      "verified": [
+        "六張並排圖（三階段 × 淺深色）與右欄以外的像素比較",
+        "B 動效逐幀（16 ms）可讀與總長 1168 ms",
+        "流程：短句 B、跨行 A 降級、適配縮短標題、等待中切到公眾號、衝突留候選、失敗重試、發布檢查、深色 B、/ 指令、原型控制",
+        "目錄頁 20 個連結以 file:// 逐一打開：0 個錯誤、0 個網路請求"
+      ],
+      "notVerified": [
+        "NOT_VERIFIED 在非 macOS 機器上的中文字型（CJK 用系統 PingFang，授權不明不放進資料夾）",
+        "NOT_VERIFIED Safari 與 Firefox 以 file:// 打開（只用 Chromium 驗過）",
+        "NOT_VERIFIED VoiceOver 實際播報",
+        "NOT_VERIFIED 真實中文輸入法選字",
+        "NOT_VERIFIED 760／1024 寬度（快照是 1440×900）",
+        "NOT_VERIFIED 視頻號圖示仍是 App 的佔位圖"
+      ],
+      "openQuestions": [
+        "適配階段 App 的側邊欄蓋在欄位卡右半上（App 現況）：頁間改寫小紅書標題時，標題尾端被面板蓋住看不到。建議適配時側邊欄打開就把欄位欄縮窄而不是蓋住；要不要開 App 端任務由總監決定。"
       ]
     }
   ]
