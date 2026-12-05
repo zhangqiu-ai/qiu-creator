@@ -227,6 +227,7 @@ function pane() {
 function applyTheme() {
   const de = document.documentElement;
   de.dataset.theme = S.theme;
+  window.QCP.theme = S.theme; // links to the other pages keep it
   de.dataset.motion = reduce() ? 'off' : 'on';
   de.classList.toggle('reduce', reduce());
 }
@@ -288,6 +289,7 @@ function renderStage() {
     side.classList.add('yj-docked');
     side.style.width = '380px';
   }
+  window.QCP.recentreCroppers(p);
   p.querySelector('.v2-modebar__side')?.setAttribute('aria-pressed', String(S.side));
   wireApp(p);
   renderStatus();
@@ -324,6 +326,31 @@ function wireApp(p) {
       setStage(a > 60 ? 'create' : a > 30 ? 'adapt' : 'publish');
     });
   p.querySelector('.v2-modebar__primary')?.addEventListener('click', () => setStage(NEXT[S.stage]));
+  // the rest of the app is the other prototype page (app/): the sidebar and the side panel's other tabs
+  document.querySelectorAll('#root nav[aria-label="主導航"] button').forEach((b) =>
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      const t = window.QCP.navTarget(window.QCP.nameOf(b));
+      if (!t) return window.QCP.toast(`原型沒有畫「${window.QCP.nameOf(b).replace(/⌘N$/, '')}」`);
+      location.href = window.QCP.href(
+        'app/index.html',
+        t.palette ? { palette: '1' } : { view: t.view },
+      );
+    }),
+  );
+  p.querySelectorAll('section.side .side__tab').forEach((t) => {
+    const name = window.QCP.nameOf(t).replace(/\s.*$/, '');
+    if (name === 'AI' || name === S.name) return;
+    t.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (name !== '歷史' && name !== '素材') return window.QCP.toast(`原型沒有畫「${name}」`);
+      location.href = window.QCP.href('app/index.html', {
+        view: 'edit',
+        stage: S.stage,
+        side: name,
+      });
+    });
+  });
   p.querySelector('.v2-modebar__side')?.addEventListener('click', () => {
     S.side = !S.side;
     renderStageKeep();

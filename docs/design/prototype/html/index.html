@@ -108,21 +108,6 @@
       .states a:hover {
         background: var(--ui-bg-hover);
       }
-      .todo {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 10px;
-      }
-      .todo div {
-        border: 1px dashed var(--ui-border-subtle);
-        border-radius: var(--ui-radius-md);
-        padding: 12px;
-        color: var(--ui-text-muted);
-      }
-      .todo b {
-        display: block;
-        color: var(--ui-text-secondary);
-      }
       ul {
         padding-left: 20px;
         margin: 6px 0;
@@ -145,8 +130,8 @@
         外觀與正式 v2 App 同源：token 由 <code>tools/sync.mjs</code> 從
         <code>packages/design-tokens</code> 產生；樣式是 App 建置出的
         <code>index-C4T8Ewgb.css</code>；圖示是 App 的 Icon 與 PlatformIcon；畫面是 App
-        對同一篇作品的實際 DOM（<code>tools/app-capture.spec.ts</code>，2026-12-05，main
-        <code>3750b788</code>）。頁面加 <code>?clean=1</code> 隱藏原型控制，加
+        在合成工作區上的實際 DOM（<code>tools/app-capture.spec.ts</code>，2026-12-05，main
+        <code>e6ef1d45</code>）。頁面加 <code>?clean=1</code> 隱藏原型控制，加
         <code>&amp;theme=dark</code> 看深色。
       </p>
 
@@ -185,16 +170,69 @@
         改寫動效（A／B）、名稱、假延遲、下一次寫入的結果（成功、失敗、衝突）和四個示範都在頁面右上角的「原型控制」。
       </p>
 
-      <h2>第二段（第一段驗收後才做）</h2>
-      <div class="todo">
-        <div><b>作品庫</b>未做</div>
-        <div><b>編輯：創作、適配、發布</b>未做</div>
-        <div><b>素材庫</b>未做</div>
-        <div><b>AI 工作台與 Prompt 庫</b>未做</div>
-        <div><b>設定</b>未做</div>
-        <div><b>⌘K 搜尋</b>未做</div>
-        <div><b>空狀態</b>未做</div>
+      <h2>正式 App 的各頁（QC-212 第二段）</h2>
+      <div class="page">
+        <a class="shot" href="app/index.html?view=library"
+          ><img data-src="assets/thumbs/library" alt="作品庫" /><span>作品庫</span></a
+        >
+        <a class="shot" href="app/index.html?view=project"
+          ><img data-src="assets/thumbs/library-project" alt="項目「京都旅行」" /><span
+            >項目</span
+          ></a
+        >
+        <a class="shot" href="app/index.html?view=edit&amp;stage=create"
+          ><img data-src="assets/thumbs/edit-create" alt="編輯：創作" /><span>編輯 · 創作</span></a
+        >
+        <a class="shot" href="app/index.html?view=edit&amp;stage=adapt&amp;side=素材"
+          ><img data-src="assets/thumbs/edit-adapt" alt="編輯：適配，側邊欄不蓋住欄位" /><span
+            >編輯 · 適配（QC-214）</span
+          ></a
+        >
+        <a class="shot" href="app/index.html?view=edit&amp;stage=publish&amp;side=歷史"
+          ><img data-src="assets/thumbs/edit-publish" alt="編輯：發布，側邊欄不蓋住欄位" /><span
+            >編輯 · 發布（QC-214）</span
+          ></a
+        >
+        <a class="shot" href="app/index.html?view=assets"
+          ><img data-src="assets/thumbs/assets" alt="素材庫" /><span>素材庫</span></a
+        >
+        <a class="shot" href="app/index.html?view=ai"
+          ><img data-src="assets/thumbs/ai" alt="AI 工作台" /><span>AI 工作台</span></a
+        >
+        <a class="shot" href="app/index.html?view=prompts"
+          ><img data-src="assets/thumbs/prompts" alt="Prompt 庫" /><span>Prompt 庫</span></a
+        >
+        <a class="shot" href="app/index.html?view=settings"
+          ><img data-src="assets/thumbs/settings" alt="設定：外觀" /><span>設定</span></a
+        >
+        <a class="shot" href="app/index.html?view=library&amp;palette=1&amp;q=番茄"
+          ><img data-src="assets/thumbs/palette" alt="⌘K 搜尋「番茄」" /><span>⌘K 搜尋</span></a
+        >
+        <a class="shot" href="app/index.html?view=library&amp;empty=1"
+          ><img data-src="assets/thumbs/empty-library" alt="空的作品庫" /><span
+            >空狀態 · 作品庫</span
+          ></a
+        >
+        <a class="shot" href="app/index.html?view=assets&amp;empty=1"
+          ><img data-src="assets/thumbs/empty-assets" alt="空的素材庫" /><span
+            >空狀態 · 素材庫</span
+          ></a
+        >
       </div>
+      <div class="states" aria-label="其他狀態">
+        <a href="app/index.html?view=edit&amp;stage=create&amp;side=歷史">側邊欄「歷史」</a>
+        <a href="app/index.html?view=edit&amp;stage=create&amp;side=素材">側邊欄「素材」</a>
+        <a href="app/index.html?view=edit&amp;stage=adapt">適配（側邊欄收起）</a>
+        <a href="app/index.html?view=edit&amp;stage=publish">發布（側邊欄收起）</a>
+        <a href="app/index.html?view=settings&amp;cat=AI 服務">設定 · AI 服務</a>
+        <a href="app/index.html?view=settings&amp;cat=發布帳號">設定 · 發布帳號</a>
+        <a href="app/index.html?view=library&amp;palette=1">⌘K（未輸入）</a>
+      </div>
+      <p class="meta">
+        同一頁可以一路點下去：側欄、作品卡「阳台种番茄的第一个夏天」、⌘K（可打字、方向鍵、Enter）、設定分類與外觀卡、編輯頁的階段扇形與作品列、側邊欄分頁（AI
+        分頁是頁間）。原型沒畫的按鈕會在下方提示。適配與發布照 QC-214
+        的目標：側邊欄打開時工作區縮窄，不蓋住欄位。「原型控制」可切頁面、階段、側邊欄、外觀和全新工作區（空狀態）。
+      </p>
     </div>
     <script>
       // thumbnails and the pages follow the chosen theme
@@ -208,7 +246,7 @@
         document
           .querySelectorAll('img[data-src]')
           .forEach((i) => (i.src = `${i.dataset.src}-${theme}.jpg`));
-        document.querySelectorAll('a[href^="yejian/"]').forEach((a) => {
+        document.querySelectorAll('a[href^="yejian/"], a[href^="app/"]').forEach((a) => {
           const u = new URL(a.getAttribute('href'), location.href);
           u.searchParams.set('theme', theme);
           a.href = u.href;

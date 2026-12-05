@@ -1,0 +1,12 @@
+/*
+ * QC-212 part 2: the v2 app's own styles do the work (assets/app.css, app-runtime.css); only what the prototype adds
+ * itself is here, on the app's --ui-* tokens.
+ */
+body {
+  margin: 0;
+}
+.palette__empty {
+  padding: 18px 16px;
+  color: var(--ui-text-muted);
+  font-size: 13px;
+}
