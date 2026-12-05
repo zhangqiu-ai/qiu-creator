@@ -871,6 +871,8 @@ function SessionEditor({
       const scroller = (): HTMLElement => sourceArea() ?? doc;
       scroller().scrollTop = where.current.scrollTop;
       if (!wantFocus) return;
+      // A rename started in the meantime (a tab's double-click, QC-213) keeps its focus.
+      if (document.activeElement?.closest('.rename')) return;
       const range = where.current.domRange;
       const content = doc.querySelector<HTMLElement>('.qc-md-editor__content');
       if (range !== null && content !== null && content.contains(range.startContainer)) {
