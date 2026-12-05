@@ -1,3 +1,9 @@
+## QC-213: 游標在正文時，雙擊分頁改名失效
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+**Done:** 2026-12-05。根因：點分頁觸發 focusEditor，EditorPage 的 rAF 在下一幀把游標放回正文，搶走剛開的改名欄位焦點，blur 被當成取消（只在有存下 range 時發生）。改為改名欄位持有焦點時不搶。e2e rename-tab-caret 修正前紅、修正後綠；一般 6/6、動效 6/6、v1 4/4（負載 12–30 下全綠，通過不受負載影響，總監採納）。
+
 ## QC-207: 「頁間」作品助手原型
 
 **Priority:** P1 | **Assignee:** qc-prototype | **Tags:** prototype

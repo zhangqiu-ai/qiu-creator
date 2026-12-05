@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-05 · 合併 QC-213 分頁改名搶焦點；存入頁間評估報告
+
+- 子會話約 29 分（大半在等 e2e 鎖與高負載）。評估稿與效果圖存於 docs/design/prototype/qc207/evaluation/，作為適配、發布重新設計依據。
+
 ## 2026-12-05 · 合併 QC-212 第一段（頁間原型搬進 repo、與 v2 對齊）、QC-208 contracts；開 QC-213、QC-214
 
 - 原型在 `docs/design/prototype/html/`，並排圖 `docs/evidence/qc212/`。對照發現 App 側邊欄蓋住適配欄位（QC-214）。
