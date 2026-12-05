@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-05 · 合併 QC-212 第一段（頁間原型搬進 repo、與 v2 對齊）、QC-208 contracts；開 QC-213、QC-214
+
+- 原型在 `docs/design/prototype/html/`，並排圖 `docs/evidence/qc212/`。對照發現 App 側邊欄蓋住適配欄位（QC-214）。
+
 ## 2026-12-05 · 原型改為 repo 內本地 HTML（使用者決定），開 QC-212
 
 - DESIGN.md「原型流程」、prototype README、決策記錄、role-sessions 已改；Design 畫布只留歷史。
