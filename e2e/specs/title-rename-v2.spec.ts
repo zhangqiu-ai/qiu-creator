@@ -82,7 +82,7 @@ test('作品列標題雙擊原地改名：↩ 與失焦儲存，esc 取消，空
   await openWork(page, '共享盘里的老 Excel 不用重写');
   const revisionOf = async () => (await c.works.get(work.id)).current_revision_id;
 
-  await test.step('雙擊：變成輸入框，全選原標題；↩ 儲存，分頁、正文標題與服務端一起改', async () => {
+  await test.step('雙擊：變成輸入框，全選原標題；↩ 儲存，分頁、正文標題、同字的 H1 與服務端一起改', async () => {
     await modeTitle(page).dblclick();
     await expect(field(page)).toBeFocused();
     await expect(field(page)).toHaveValue('共享盘里的老 Excel 不用重写');
@@ -100,8 +100,11 @@ test('作品列標題雙擊原地改名：↩ 與失焦儲存，esc 取消，空
       '老 Excel 接上就能用',
     );
     await expect.poll(async () => (await c.works.get(work.id)).title).toBe('老 Excel 接上就能用');
-    // The rename does not touch the text: its first heading stays as it was.
-    expect((await c.works.get(work.id)).markdown).toContain('# 共享盘里的老 Excel 不用重写');
+    // QC-205: the first heading read the old title, so it was renamed with it.
+    expect((await c.works.get(work.id)).markdown).toBe(
+      '# 老 Excel 接上就能用\n\n先把表格接上来。\n',
+    );
+    await expect(pane(page).locator('.qc-md-editor__content h1')).toHaveText('老 Excel 接上就能用');
   });
 
   await test.step('esc 取消：標題與 revision 都不變', async () => {

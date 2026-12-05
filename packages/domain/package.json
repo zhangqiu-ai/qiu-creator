@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./search": "./src/search.ts",
-    "./project-rules": "./src/project-rules.ts"
+    "./project-rules": "./src/project-rules.ts",
+    "./title-heading": "./src/title-heading.ts"
   },
   "imports": {
     "#opencc/ts-characters": {

@@ -94,6 +94,33 @@ describe('WorkSession against mac-server', () => {
     session.dispose();
   });
 
+  it('rename also renames a first # heading reading the title, with unsaved typing, in one revision (QC-205)', async () => {
+    const work = await client.works.create({ title: '老标题', markdown: '# 老标题\n\n正文\n' });
+    const session = new WorkSession(client, work, { autosaveMs: 60_000 });
+    session.edit({ markdown: '# 老标题\n\n正文，刚打的字\n' });
+    const epoch = session.snapshot.epoch;
+    session.rename('新标题');
+    expect(session.snapshot.epoch).toBe(epoch + 1);
+    await session.save();
+    expect(sourceFile(work.id)).toBe('# 新标题\n\n正文，刚打的字\n');
+    expect((await client.works.get(work.id)).title).toBe('新标题');
+    const revs = await client.works.revisions(work.id);
+    expect(revs.items.map((r) => r.source)).toEqual(['edit', 'create']);
+    session.dispose();
+  });
+
+  it('rename leaves a different first heading alone and keeps the editor (QC-205)', async () => {
+    const work = await client.works.create({ title: '老标题', markdown: '# 别的标题\n\n正文\n' });
+    const session = new WorkSession(client, work);
+    const epoch = session.snapshot.epoch;
+    session.rename('新标题');
+    expect(session.snapshot.epoch).toBe(epoch);
+    await session.save();
+    expect(sourceFile(work.id)).toBe('# 别的标题\n\n正文\n');
+    expect((await client.works.get(work.id)).title).toBe('新标题');
+    session.dispose();
+  });
+
   it('autosaves after edits but never during IME composition', async () => {
     const work = await client.works.create({ title: '輸入法', markdown: '' });
     const session = new WorkSession(client, work, { autosaveMs: 10 });

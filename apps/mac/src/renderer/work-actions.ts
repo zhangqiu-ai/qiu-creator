@@ -5,6 +5,7 @@ import {
   type WorkDetail,
   type WorkStatus,
 } from '@qiu-creator/contracts';
+import { renameLeadingHeading } from '@qiu-creator/domain/title-heading';
 import { batchKey, summarize } from './library-trash.js';
 import type { ChangeOutcome, EditorTabHandle, WorkPatch } from './tab-handle.js';
 
@@ -31,8 +32,11 @@ export async function changeWork(
   const handle = handles.get(work.id);
   if (handle !== undefined) return { outcome: await handle.change(patch), work: null };
   try {
+    const markdown =
+      patch.title === undefined ? null : await renamedBody(client, work, patch.title);
     const next = await client.works.patch(work.id, {
       ...patch,
+      ...(markdown === null ? {} : { markdown }),
       base_revision: work.current_revision_id,
     });
     return { outcome: 'saved', work: next };
@@ -42,6 +46,21 @@ export async function changeWork(
       work: null,
     };
   }
+}
+
+/**
+ * QC-205: the article's first `#` heading, renamed along with the work when it
+ * reads the old title; null to leave the text alone. Read at the revision the
+ * caller holds, so a newer one still answers 409 rather than being overwritten.
+ */
+async function renamedBody(
+  client: CreatorHubClient,
+  work: WorkRef,
+  title: string,
+): Promise<string | null> {
+  const full = await client.works.get(work.id);
+  if (full.type !== 'article' || full.current_revision_id !== work.current_revision_id) return null;
+  return renameLeadingHeading(full.markdown, full.title, title);
 }
 
 // ---- 刪除、還原、批量 (QC-052 on the QC-051 API) ----
