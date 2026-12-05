@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type CSSProperties,
 } from 'react';
 import { motion } from 'motion/react';
 import type { TabCommand } from '../shared/bridge.js';
@@ -55,7 +56,8 @@ import { isV2 } from './shell.js';
 import { modeEntered } from './v2-motion.js';
 import { ModeBar, StatusBar } from './WorkFrameV2.js';
 import { WORK_MODES, useWorkFrameOf, workFrame } from './work-v2.js';
-import { pulseStagePill, StagePill } from './StagePill.js';
+import { pulseStageFan, StageFan } from './StageFan.js';
+import { OpenWorksMenu, shortcutFor } from './OpenWorksMenu.js';
 import { stageKey } from './work-keys.js';
 
 /** Tabs only slide sideways while dragged. */
@@ -67,8 +69,6 @@ type Notice =
 const NOTICE_MS = 8000;
 /** v2's narrowest tab (board 04 ①: 220 down to 120). */
 const TAB_MIN_WIDTH = 120;
-/** The room v2 keeps for the 「⌄」 list once the tabs scroll. */
-const ALL_TABS_WIDTH = 28;
 /** v2's 「＋」 beside the tabs. */
 const PLUS_WIDTH = 28;
 
@@ -87,23 +87,12 @@ function tabStates(tab: Tab): string[] {
   return states;
 }
 
-/** ⌘1–⌘8 for the first eight tabs, ⌘9 for the last one. */
-function shortcutFor(index: number, count: number): string | null {
-  if (index < 8) return `⌘${String(index + 1)}`;
-  if (index === count - 1) return '⌘9';
-  return null;
-}
-
 export interface EditorTabsProps {
   /**
    * v2 (QC-161 M2-3): the top bar's slot for the tab strip, so the tabs show
    * on every page; null until it mounts. Left out (v1), the strip stays here.
    */
   stripHost?: HTMLElement | null | undefined;
-  /** v2 (QC-191): the window-centred slot for the stage pill; null until it mounts. */
-  stageHost?: HTMLElement | null | undefined;
-  /** v2 (QC-191): 新建作品 from the tabs' ⌄ menu when the bar is too narrow for its ＋. */
-  onNewWork?: (() => void) | undefined;
   model: TabsModel;
   /** Shared with 作品庫 (QC-052); this component registers each mounted editor here. */
   handles: EditorHandles;
@@ -232,6 +221,26 @@ export function EditorTabs(props: EditorTabsProps) {
     [model, finishClose],
   );
 
+  /**
+   * 關閉全部作品分頁 (QC-197, from 「已開 N 個作品」 off the work pages): saved tabs close at once;
+   * the first one that cannot (its save failed, AI candidates not kept) is shown and asked about.
+   */
+  const closeAll = useCallback(async () => {
+    for (const tab of [...model.tabs]) {
+      const handle = handles.current.get(tab.id);
+      const clean =
+        handle === undefined || !(tab.unsaved || tab.conflict) ? true : await handle.flush();
+      if (!clean || tab.aiCandidate) {
+        onFocusEditor();
+        await requestClose(tab.id);
+        return;
+      }
+      model.close(tab.id, null);
+    }
+    model.dismissClosed();
+    setNotice(null);
+  }, [model, onFocusEditor, requestClose]);
+
   // ⌘1–9, ⌘⇧[ ], ⌘W from the keyboard and from the menu bar.
   const run = useCallback(
     (command: TabCommand): boolean => {
@@ -275,7 +284,7 @@ export function EditorTabs(props: EditorTabsProps) {
         if (!e.shiftKey && e.code === 'Digit0') command = 'side-toggle';
         // v2 (QC-161 M2-4): ⌥⌘1–3 put the work in 創作, 適配 or 發布. A work still being
         // fetched to open is the one meant (QC-173): its mode is set now, its editor opens in it.
-        // QC-191: the stage pill opens a moment to show where it went.
+        // QC-197: the stage fan opens a moment to show where it went.
         const key = stageKey(e);
         const mode = key === null ? undefined : WORK_MODES[key];
         const opening = workFrame().opening;
@@ -283,7 +292,7 @@ export function EditorTabs(props: EditorTabsProps) {
         if (isV2() && !hasOpenLayer() && mode !== undefined && front !== null) {
           e.preventDefault();
           workFrame().setMode(front, mode);
-          if (visible) pulseStagePill();
+          if (visible) pulseStageFan();
           return;
         }
       } else if (e.shiftKey && e.code === 'KeyP') command = 'side-preview';
@@ -422,8 +431,29 @@ export function EditorTabs(props: EditorTabsProps) {
       }}
       onRename={renameTab}
       onOpenedOutOfView={sayAlreadyOpen}
-      onNewWork={props.onNewWork}
     />
+  );
+  // v2 (QC-197): off the work pages the tabs fold into 「已開 N 個作品 ⌄」; they are kept, not closed.
+  const topStrip = (
+    <>
+      <div className="v2-tabs__strip" inert={!visible}>
+        {strip}
+      </div>
+      {state.tabs.length > 0 && (
+        <OpenWorksMenu
+          tabs={state.tabs}
+          activeId={state.activeId}
+          away={!visible}
+          onOpen={(id) => {
+            model.activate(id);
+            onFocusEditor();
+          }}
+          onCloseAll={() => {
+            void closeAll();
+          }}
+        />
+      )}
+    </>
   );
 
   return (
@@ -433,10 +463,7 @@ export function EditorTabs(props: EditorTabsProps) {
           ? strip
           : props.stripHost === null
             ? null
-            : createPortal(strip, props.stripHost)}
-        {props.stageHost != null &&
-          state.activeId !== null &&
-          createPortal(<StagePill workId={state.activeId} away={!visible} />, props.stageHost)}
+            : createPortal(topStrip, props.stripHost)}
         {loaded.map((tab) => (
           <TabPane
             key={tab.id}
@@ -448,6 +475,10 @@ export function EditorTabs(props: EditorTabsProps) {
             reopenDrafts={reopenDrafts.current}
           />
         ))}
+        {/* v2 (QC-197): after the work in the order of Tab, as it is in the corner. */}
+        {props.stripHost !== undefined && state.activeId !== null && (
+          <StageFan workId={state.activeId} away={!visible} />
+        )}
 
         {confirmCandidates !== null && (
           <Dialog
@@ -764,7 +795,6 @@ function TabBar({
   onRename,
   onOpenedOutOfView,
   fit,
-  onNewWork,
 }: {
   model: TabsModel;
   tabs: readonly Tab[];
@@ -778,19 +808,14 @@ function TabBar({
   /** An already open work was opened again while its tab was past the edge of the bar. */
   onOpenedOutOfView: (id: string) => void;
   /**
-   * v2 (QC-191): tabs shrink from 220 to 120 px, then the strip scrolls; the all-tabs list
-   * shows only then. The tabs end left of the stage pill, at the window's middle.
+   * v2 (QC-191, QC-197): tabs shrink from 220 to 120 px, then the strip scrolls; the all-tabs
+   * list shows only then. They run up to the bar's right padding; 「＋」 always follows them.
    */
   fit?: boolean;
-  /** v2 (QC-191): with no room for 「＋」, 新建作品 is the all-tabs list's first item. */
-  onNewWork?: (() => void) | undefined;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   // v2: from the tab area's width alone (not the strip's, which these change), so it never flips.
-  const [room, setRoom] = useState<{ over: boolean; plusInMenu: boolean }>({
-    over: false,
-    plusInMenu: false,
-  });
+  const [over, setOver] = useState(false);
   useLayoutEffect(() => {
     const area = fit === true ? strip.current?.closest<HTMLElement>('.v2-top__tabs') : null;
     if (area === null || area === undefined) return;
@@ -801,11 +826,8 @@ function TabBar({
         PLUS_WIDTH,
       );
       const width = area.clientWidth;
-      const over = tabs.length * TAB_MIN_WIDTH + plus > width;
-      const plusInMenu = over && width - plus - ALL_TABS_WIDTH < TAB_MIN_WIDTH;
-      setRoom((r) => (r.over === over && r.plusInMenu === plusInMenu ? r : { over, plusInMenu }));
-      if (plusInMenu) area.dataset['plusInMenu'] = '';
-      else delete area.dataset['plusInMenu'];
+      // Hidden (another page) it measures 0, which must not change the answer.
+      if (width > 0) setOver(tabs.length * TAB_MIN_WIDTH + plus > width);
     };
     update();
     const observer = new ResizeObserver(update);
@@ -953,6 +975,13 @@ function TabBar({
                 key={tab.id}
                 role="presentation"
                 className="tab-slot"
+                // QC-197: the order the tabs fold into 「已開 N 個作品」 and come back out of it.
+                style={
+                  {
+                    '--n': String(tabs.indexOf(tab) + 1),
+                    '--rn': String(tabs.length - tabs.indexOf(tab)),
+                  } as CSSProperties
+                }
                 layout={moves(mode) ? 'position' : false}
                 layoutDependency={tabs.length}
                 transition={springOf('snappy')}
@@ -1037,12 +1066,11 @@ function TabBar({
           }}
         />
       )}
-      {/* v2 (QC-191): 「⌄」 only once the tabs scroll; with 「＋」 inside when it has no room. */}
-      {(fit !== true || room.over) && (
+      {/* v2 (QC-191): 「⌄」 only once the tabs scroll. */}
+      {(fit !== true || over) && (
         <AllTabsMenu
           tabs={tabs}
           compact={fit === true}
-          onNewWork={fit === true && room.plusInMenu ? onNewWork : undefined}
           activeId={activeId}
           onActivate={(id) => {
             onActivate(id, true);
@@ -1223,13 +1251,10 @@ function AllTabsMenu({
   onActivate,
   onCloseOthers,
   compact,
-  onNewWork,
 }: {
   tabs: readonly Tab[];
   /** v2 (QC-191): only 「⌄」 on the button (the count stays in its name). */
   compact: boolean;
-  /** v2 (QC-191): 新建作品 as the first item, when the top bar has no room for its 「＋」. */
-  onNewWork: (() => void) | undefined;
   activeId: string | null;
   onActivate: (id: string) => void;
   onCloseOthers: (id: string) => void;
@@ -1282,23 +1307,6 @@ function AllTabsMenu({
                 close();
               }}
             >
-              {onNewWork !== undefined && (
-                <>
-                  <button
-                    type="button"
-                    className="pop__item tabbar__new"
-                    onClick={() => {
-                      close();
-                      onNewWork();
-                    }}
-                  >
-                    <Icon name="plus" size={14} />
-                    {t('shellV2.newWork')}
-                    <span className="pop__item-hint">⌘N</span>
-                  </button>
-                  <div className="pop__sep" />
-                </>
-              )}
               <Command
                 query={query}
                 defaultValue={activeId}

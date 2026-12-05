@@ -253,9 +253,9 @@
       "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
     },
     {
-      "file": "stage-pill-v2.spec.ts",
+      "file": "stage-fan-v2.spec.ts",
       "title": "*",
-      "why": "驗 v2 本身（QC-191 階段小標籤與側邊欄入口，v1 沒有），自己切到 v2：一般 lane 已跑"
+      "why": "驗 v2 本身（QC-197 階段扇形、作品分頁只在編輯時顯示，與 QC-191 的側邊欄入口，v1 都沒有），自己切到 v2：一般 lane 已跑"
     },
     {
       "file": "rail-top-bar-v2.spec.ts",

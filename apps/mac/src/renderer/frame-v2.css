@@ -35,19 +35,19 @@
 :root[data-shell='v2'] .v2-frame[data-rail] .v2-top {
   --v2-lead: calc(var(--qc-chrome-end) + 6px - var(--ui-sidebar-rail));
 }
-/* QC-191: the tabs end 12 px left of the closed stage pill (68 wide, at the window's middle),
-   on every page, so they never move when the pill comes and goes. */
 :root[data-shell='v2'] .v2-top__tabs {
-  flex: none;
-  width: max(0px, calc(50vw - 34px - 12px - var(--v2-side, 0px) - var(--v2-lead)));
+  position: relative;
+  flex: 1 1 0;
   min-width: 0;
   display: flex;
   align-items: stretch;
 }
-:root[data-shell='v2'] .v2-top__tabs[data-plus-in-menu] .v2-top__new {
-  display: none;
-}
 :root[data-shell='v2'] .v2-top__strip {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+}
+:root[data-shell='v2'] .v2-tabs__strip {
   flex: 0 1 auto;
   min-width: 0;
   display: flex;
@@ -56,9 +56,121 @@
   flex: none;
   display: flex;
   align-items: center;
-  /* QC-191: 28 wide, as the prototype's, so one 120 tab and 「＋」 fit beside the pill at 760. */
-  padding: 0;
+  padding: 0 0 0 4px;
   -webkit-app-region: no-drag;
+  transition: opacity var(--qc-dur-base) var(--qc-ease-out);
+}
+
+/* QC-197 (qc197.md §8): off the work pages the tabs fold left into 「已開 N 個作品 ⌄」 (right to
+   left, 18 ms apart) and 「＋」 goes; back on a work page they open out of it (left to right,
+   22 ms apart). Folded they are not there for the pointer, the keys or the window's drag. */
+:root[data-shell='v2'] .v2-top .tab {
+  transition:
+    transform var(--qc-dur-moderate) var(--qc-ease-out) calc(var(--n, 0) * 22ms),
+    opacity var(--qc-dur-base) var(--qc-ease-out) calc(var(--n, 0) * 22ms),
+    background-color var(--qc-dur-fast),
+    color var(--qc-dur-fast);
+}
+:root[data-shell='v2'] .v2-top:not([data-editor]) .tab {
+  opacity: 0;
+  transform: translateX(calc(var(--n, 1) * -60px)) scale(0.96);
+  transition:
+    transform var(--qc-dur-base) var(--qc-ease-in) calc(var(--rn, 0) * 18ms),
+    opacity var(--qc-dur-fast) var(--qc-ease-in) calc(var(--rn, 0) * 18ms);
+}
+:root[data-shell='v2'] .v2-top:not([data-editor]) :is(.v2-tabs__strip, .v2-top__new) {
+  visibility: hidden;
+  -webkit-app-region: drag;
+  transition: visibility 0s linear 400ms;
+}
+:root[data-shell='v2'] .v2-top:not([data-editor]) .v2-top__new {
+  opacity: 0;
+  transition:
+    opacity var(--qc-dur-fast) var(--qc-ease-in),
+    visibility 0s linear var(--qc-dur-fast);
+}
+:root[data-shell='v2'] .v2-top:not([data-editor]) .v2-top__new,
+:root[data-shell='v2'] .v2-top:not([data-editor]) .v2-tabs__strip * {
+  -webkit-app-region: drag;
+}
+:root[data-shell='v2'] .v2-top__open {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  -webkit-app-region: no-drag;
+  transition:
+    opacity var(--qc-dur-base) var(--qc-ease-out) 60ms,
+    transform var(--qc-dur-base) var(--qc-ease-out) 60ms;
+}
+:root[data-shell='v2'] .v2-top__open:not([data-away]) {
+  opacity: 0;
+  transform: translateX(-6px);
+  visibility: hidden;
+  -webkit-app-region: drag;
+  transition:
+    opacity var(--qc-dur-fast) var(--qc-ease-in),
+    transform var(--qc-dur-fast) var(--qc-ease-in),
+    visibility 0s linear var(--qc-dur-fast);
+}
+:root[data-shell='v2'] .v2-top__open-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: var(--ui-radius-md);
+  background: none;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+:root[data-shell='v2'] .v2-top__open-btn:is(:hover, [aria-expanded='true']) {
+  background: var(--ui-bg-hover);
+  color: var(--ui-text-primary);
+}
+:root[data-shell='v2'] .v2-top__open-btn:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: -2px;
+}
+:root[data-shell='v2'] .v2-open__pop {
+  min-width: 300px;
+  max-width: 420px;
+}
+:root[data-shell='v2'] .v2-open__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+:root[data-shell='v2'] .v2-open__item[data-current] {
+  background: var(--ui-bg-hover);
+}
+:root[data-shell='v2'] .v2-open__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .v2-open__item kbd {
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--ui-text-muted);
+}
+/* Reduce Motion, lite: a fast cross-fade only (the global rule drops the movement; the stagger
+   goes here). */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-shell='v2'] :is(.v2-top .tab, .v2-top__open, .v2-top__new) {
+    transition-delay: 0s !important;
+  }
+}
+:root[data-shell='v2'][data-motion='lite'] :is(.v2-top .tab, .v2-top__open, .v2-top__new) {
+  transition-delay: 0s !important;
 }
 :root[data-shell='v2']:has(
     [aria-modal='true'],

@@ -157,7 +157,8 @@ test('視窗外框：沒有標題列、紅綠燈與按鈕群、44px 頂列與拖
       const header = page.locator('.shell__main > .page > .page__header');
       expect((await box(header)).y).toBe(44);
       expect(await region(header)).toBe('no-drag');
-      expect(await region(bar.getByRole('button', { name: '新建作品' }))).toBe('no-drag');
+      // QC-197: 「＋」 is on the work pages only (checked there, below).
+      await expect(bar.getByRole('button', { name: '新建作品' })).toBeHidden();
       expect(await region(backButton(page))).toBe('no-drag');
       await shot(page, '01-library');
       return;
@@ -186,6 +187,7 @@ test('視窗外框：沒有標題列、紅綠燈與按鈕群、44px 頂列與拖
       expect(await region(bar)).toBe('drag');
       expect(await region(strip)).toBe('no-drag');
       expect(await region(tab(page, '京都秋季七日行程'))).toBe('no-drag');
+      expect(await region(bar.getByRole('button', { name: '新建作品' }))).toBe('no-drag');
       const t = await box(tab(page, '京都秋季七日行程'));
       expect(t.y).toBe(6);
       expect(t.y + t.h).toBe(43);
@@ -668,8 +670,9 @@ test('拖曳區：頂欄與蓋在上面的對話框、大圖、選單裡的按�
   await expect(chrome(page)).toBeVisible();
 
   await test.step('作品庫：側欄開關、後退、前進與頁首按鈕；空白處拖視窗', async () => {
-    // v2: the row holds the toggle, ‹ ›, and 「＋」; the page's own buttons are below it.
-    const region = await reachable(page, V2 ? 4 : 5);
+    // v2: the row holds the toggle and ‹ › (「＋」 and the tabs are on the work pages only,
+    // QC-197; no work is open, so no 「已開 N 個作品」 either); the page's buttons are below it.
+    const region = await reachable(page, V2 ? 3 : 5);
     expect(region.probes).toEqual({ sidebarTop: true, pageTop: true });
   });
 
@@ -699,7 +702,8 @@ test('拖曳區：頂欄與蓋在上面的對話框、大圖、選單裡的按�
     const tile = page.locator('button.atile', { hasText: 'desk.png' });
     await tile.click();
     await expect(page.getByRole('region', { name: /^素材檢視：/ })).toBeVisible();
-    await reachable(page, 6);
+    // v2 off the work pages: the toggle, ‹ › and 「已開 N 個作品」 (the tab and 「＋」 folded, QC-197).
+    await reachable(page, V2 ? 4 : 6);
     await page.keyboard.press('Escape');
     await tile.focus();
     await page.keyboard.press(' ');

@@ -111,9 +111,11 @@ test('v2 沒有設定 AI：「用 AI 起草」看得到、停用並說原因，�
   await start.getByRole('button', { name: '前往設定' }).click();
   await expect(page.getByRole('tablist', { name: 'AI 服務' })).toBeVisible();
   await connectAi(desktop);
+  // Off the work pages the tabs fold into 「已開 N 個作品 ⌄」 (QC-197): back through its menu.
+  await page.getByRole('button', { name: /^已開 \d+ 個作品$/ }).click();
   await page
-    .getByRole('tablist', { name: '已開啟的作品' })
-    .getByRole('tab', { name: /^阳台番茄的夏天/ })
+    .getByRole('menu', { name: '已開的作品' })
+    .getByRole('menuitem', { name: /^阳台番茄的夏天/ })
     .click();
   await expect(draft).toBeEnabled();
   await expect(start).not.toContainText('設定 › AI 服務');

@@ -165,7 +165,7 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
     await page.evaluate('document.activeElement && document.activeElement.blur()');
   });
 
-  await test.step('頂列：作品分頁在每一頁都看得到；從別頁點分頁回到編輯器；頂列沒有儲存狀態（QC-196：只在狀態列）', async () => {
+  await test.step('頂列：作品分頁只在作品頁；別頁收成「已開 N 個作品」，從它的選單回到編輯器（QC-197）；頂列沒有儲存狀態（QC-196：只在狀態列）', async () => {
     await lib(page);
     await page.locator('.card-grid .wcard').filter({ hasText: '阳台种番茄' }).first().click();
     await expect(tabs(page).getByRole('tab', { name: /阳台种番茄/ })).toHaveAttribute(
@@ -182,17 +182,22 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
     await expect(top(page).locator('.ui-save')).toHaveCount(0);
     await shot(page, 'editor-1440');
     await lib(page);
-    await expect(tabs(page).getByRole('tab', { name: /阳台种番茄/ })).toBeVisible();
-    // Off the editor no tab looks like the page in front (still the selected tab).
-    await expect(tabs(page).getByRole('tab', { name: /阳台种番茄/ })).toHaveCSS(
-      'background-color',
-      'rgba(0, 0, 0, 0)',
-    );
+    // QC-197: off the work pages the tabs fold into 「已開 N 個作品 ⌄」, whose menu goes back.
+    await expect(tabs(page)).toBeHidden();
+    const chip = top(page).getByRole('button', { name: /^已開 \d+ 個作品$/ });
+    await expect(chip).toBeVisible();
     await expect(top(page).locator('.ui-save')).toHaveCount(0);
-    await tabs(page)
-      .getByRole('tab', { name: /阳台种番茄/ })
+    await chip.click();
+    await page
+      .getByRole('menu', { name: '已開的作品' })
+      .getByRole('menuitem', { name: /阳台种番茄/ })
       .click();
     await expect(page.locator('.tab-pane:not([hidden]) .qc-md-editor__content')).toBeVisible();
+    await expect(tabs(page).getByRole('tab', { name: /阳台种番茄/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(chip).toBeHidden();
   });
 
   await test.step('⇧⌘K 在選取時打開 Prompt 快選；⌘K 改成全域搜尋作品', async () => {
@@ -226,7 +231,12 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
 
   await test.step('⌘N 在任何頁打開新建作品選單；選文章就開新分頁', async () => {
     await nav(page).getByRole('button', { name: '素材庫', exact: true }).click();
-    const before = await tabs(page).getByRole('tab').count();
+    // Off the work pages the tabs are folded away (QC-197): count them all the same.
+    const before = await top(page)
+      .getByRole('tablist', { name: '已開啟的作品', includeHidden: true })
+      .getByRole('tab', { includeHidden: true })
+      .count();
+    expect(before).toBeGreaterThan(0);
     await page.keyboard.press('Meta+n');
     const menu = page.getByRole('menu', { name: '新建作品' });
     await expect(menu).toBeVisible();
@@ -257,7 +267,7 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
     await expect.poll(async () => Math.round((await side.boundingBox())?.width ?? 0)).toBe(224);
   });
 
-  await test.step('分頁（畫板 04 ①、QC-191）：右界在視窗中線左 46；先從 220 縮到 120 再捲動，捲動才有「⌄」；窄到放不下「＋」就收進「⌄」', async () => {
+  await test.step('分頁（畫板 04 ①、QC-197）：一路排到頂列右邊；先從 220 縮到 120 再捲動，捲動才有「⌄」；「＋」永遠在列上', async () => {
     // Before any extra tab: the tabs fit, no 「⌄」, nothing scrolls.
     await expect(top(page).locator('.tabbar__all')).toHaveCount(0);
     const start = await tabs(page).getByRole('tab').count();
@@ -270,7 +280,7 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
       await expect(tabs(page).getByRole('tab')).toHaveCount(start + 1 + i);
     }
     const total = start + 5;
-    const seen = { shrunk: false, plusInMenu: false };
+    const seen = { shrunk: false };
     for (let width = 1600; width >= 760; width -= 16) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(
@@ -280,7 +290,7 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
         shown: number;
         widths: number[];
         areaRight: number;
-        middle: number;
+        barRight: number;
         free: number | null;
         all: boolean;
         scrolls: boolean;
@@ -300,7 +310,7 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
           shown: slots.length,
           widths: slots.map((r) => Math.round(r.width)),
           areaRight: area.right,
-          middle: innerWidth / 2,
+          barRight: rect(top).right,
           free: plus === null ? null : area.right - plus.right,
           all: top.querySelector('.tabbar__all') !== null,
           scrolls: strip.scrollWidth > strip.clientWidth + 1,
@@ -314,8 +324,11 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
       expect(Math.min(...state.widths), where).toBeGreaterThanOrEqual(119);
       expect(Math.max(...state.widths), where).toBeLessThanOrEqual(221);
       if (state.scrolls) expect(Math.max(...state.widths), where).toBeLessThanOrEqual(121);
-      // The tabs' right edge: 12 px left of the closed pill (68) at the window's middle.
-      expect(Math.abs(state.areaRight - (state.middle - 46)), where).toBeLessThanOrEqual(1);
+      // QC-197: no stage in the middle of the bar any more; the tabs' area runs to its 12 px
+      // padding, and 「＋」 is always there, inside it.
+      expect(Math.abs(state.areaRight - (state.barRight - 12)), where).toBeLessThanOrEqual(1);
+      expect(state.free, where).not.toBeNull();
+      expect(state.free ?? -1, where).toBeGreaterThanOrEqual(-0.5);
       // 「⌄」 only when they scroll (here, seven never fit at 120 beside 「＋」).
       expect(state.all, where).toBe(state.scrolls);
       // A tab narrower than 220 only when there is no room left beside 「＋」.
@@ -323,27 +336,27 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
         seen.shrunk = true;
         if (state.free !== null) expect(state.free, where).toBeLessThan(4);
       }
-      if (state.free === null) seen.plusInMenu = true;
       // The active tab is scrolled into sight.
       expect(state.active, where).not.toBeNull();
       expect(state.active?.left ?? 0, where).toBeGreaterThanOrEqual(state.strip.left - 1);
       expect(state.active?.right ?? 0, where).toBeLessThanOrEqual(state.strip.right + 1);
     }
-    expect(seen).toEqual({ shrunk: true, plusInMenu: true });
-    // 760: 「＋」 is the first item of 「⌄」 (新建作品 ⌘N).
+    expect(seen).toEqual({ shrunk: true });
+    // 760: 「＋」 is still on the bar (QC-197), and 「⌄」 lists only the tabs.
     await expect
       .poll(async () =>
         Math.round((await page.locator('.v2-frame__side').boundingBox())?.width ?? 0),
       )
       .toBe(52);
-    await expect(top(page).locator('.v2-top__new')).toBeHidden();
+    await expect(top(page).locator('.v2-top__new')).toBeVisible();
     await top(page).locator('.tabbar__all-btn').click();
     const menu = page.getByRole('dialog', { name: '全部分頁' });
-    const item = menu.locator('.tabbar__new');
-    await expect(item).toContainText('新建作品');
-    await expect(item).toContainText('⌘N');
+    await expect(menu).toBeVisible();
+    await expect(menu).not.toContainText('新建作品');
     await shot(page, 'editor-760');
-    await item.click();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await top(page).locator('.v2-top__new button').click();
     await expect(page.getByRole('menu', { name: '新建作品' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu', { name: '新建作品' })).toHaveCount(0);

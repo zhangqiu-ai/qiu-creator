@@ -85,7 +85,11 @@ test('v2 全域搜尋：作品、項目、素材、Prompt、設定、指令分�
 
     await page.keyboard.press('Meta+k');
     const tabs = page.getByRole('tablist', { name: '已開啟的作品' }).getByRole('tab');
-    const before = await tabs.count();
+    // Off the work pages the tabs are folded away (QC-197): count them all the same.
+    const before = await page
+      .getByRole('tablist', { name: '已開啟的作品', includeHidden: true })
+      .getByRole('tab', { includeHidden: true })
+      .count();
     await page.keyboard.type('新建文章');
     await group(page, '指令').getByRole('option', { name: '新建文章' }).click();
     await expect(tabs).toHaveCount(before + 1);

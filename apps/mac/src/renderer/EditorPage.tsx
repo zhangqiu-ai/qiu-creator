@@ -33,6 +33,7 @@ import { DocTitle } from './DocTitle.js';
 import { PropsInspector, STATUS_ORDER } from './PropsInspector.js';
 import { EditorToolbarV2 } from './EditorToolbarV2.js';
 import { useSavedAt, useSelectedWords } from './editor-status.js';
+import { useCaretClear } from './caret-clear.js';
 import { AiPanel, type AiSelection, type AiTab } from './AiPanel.js';
 import { AI_BLOCK_LABEL, AiProviders, RewriteSession } from './ai-session.js';
 import { FullTextSession } from './ai-fulltext.js';
@@ -973,6 +974,8 @@ function SessionEditor({
   const words = useMemo(() => countWords(state.draft.markdown), [state.draft.markdown]);
   // v2 (QC-161 M2-4): what the mode bar and the status bar show for this work.
   const selectedWords = useSelectedWords(docRef, mode, v2);
+  // QC-197: the line being typed stays above the stage fan.
+  useCaretClear(docRef, v2);
   const savedAt = useSavedAt(state.status, work.updated_at);
   const unkept = rewriteState?.candidate != null;
   useEffect(() => {

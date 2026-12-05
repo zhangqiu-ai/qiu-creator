@@ -439,10 +439,16 @@ test('作品庫：刪除確認與復原、批量標籤、分頁關閉、回收�
       await card(page, '冬至食譜').click({ button: 'right' });
       await page.getByRole('menuitem', { name: '在新分頁開啟' }).click();
       if (V2) {
-        // Shell v2 keeps the tab bar in the top bar: the work's tab is added there and the
-        // library stays in front. Off the editor the top bar has no data-editor, so no tab
-        // looks like the page in front, though the work stays the selected tab (frame-v2.css).
-        await expect(tabBar(page).getByRole('tab', { name: /^冬至食譜/ })).toBeVisible();
+        // Shell v2: the work's tab is added and the library stays in front. Off the work
+        // pages the tabs fold into 「已開 N 個作品 ⌄」 (QC-197), whose menu lists it.
+        await page.getByRole('button', { name: /^已開 \d+ 個作品$/ }).click();
+        await expect(
+          page
+            .getByRole('menu', { name: '已開的作品' })
+            .getByRole('menuitem', { name: /^冬至食譜/ }),
+        ).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('menu', { name: '已開的作品' })).toHaveCount(0);
         await expect(works(page)).toBeVisible();
         await expect(page.getByRole('banner', { name: '頂列' })).not.toHaveAttribute('data-editor');
       } else await expect(page.getByRole('tablist', { name: '已開啟的作品' })).toHaveCount(0);

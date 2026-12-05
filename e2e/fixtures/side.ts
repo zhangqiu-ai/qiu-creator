@@ -98,20 +98,36 @@ export async function showStage(page: Page, mode: 'create' | 'adapt' | 'publish'
   // sees it open before switching. Switching sooner is QC-161's open card on early switches.
   await expect(pane.locator('main.editor')).toBeAttached();
   if ((await pane.getAttribute('data-mode')) !== mode) {
-    // The stage pill in the top bar (QC-191): a click opens it, then the stage is picked.
-    const name = { create: '創作', adapt: '適配', publish: '發布' }[mode];
-    const pill = stagePill(page);
-    await pill.click();
-    await expect(pill).toHaveAttribute('data-open', '');
-    await pill.getByRole('radio', { name }).click();
+    // The stage fan in the main column's lower-left corner (QC-197): a click opens it, then
+    // the stage's wedge is picked.
+    const name = ({ create: '創作', adapt: '適配', publish: '發布' } as const)[mode];
+    await openFan(page);
+    await pickStage(page, name);
   }
   await expect(pane).toHaveAttribute('data-mode', mode);
   if (mode !== 'create') await expect(pane.locator('#preview-panel')).toBeVisible();
 }
 
-/** v2 (QC-191): the stage pill in the middle of the window's top bar. */
-export function stagePill(page: Page): Locator {
-  return page.locator('.v2-pill:not([data-away])');
+/** v2 (QC-197): the stage fan in the main column's lower-left corner. */
+export function stageFan(page: Page): Locator {
+  return page.locator('.v2-fan:not([data-away])');
+}
+
+/** v2 (QC-197): open the fan with a click on it at rest (20 px right of and above its centre). */
+export async function openFan(page: Page): Promise<void> {
+  const fan = stageFan(page);
+  // Open already (the pointer stayed on it after the last pick): that spot is 適配's wedge now.
+  if ((await fan.getAttribute('data-open')) === null)
+    await stages(page).click({ position: { x: 20, y: 160 } });
+  await expect(fan).toHaveAttribute('data-open', '');
+}
+
+/**
+ * v2 (QC-197): click a stage on the open fan. Each stage is its wedge of one 180 px square (a
+ * clip-path), so the click goes to its label, not to the square's middle (適配's wedge).
+ */
+export async function pickStage(page: Page, name: '創作' | '適配' | '發布'): Promise<void> {
+  await stages(page).getByRole('radio', { name }).locator('.v2-fan__label').click();
 }
 
 /**
@@ -129,9 +145,9 @@ export async function toggleSideTab(page: Page, name: string): Promise<void> {
   else await tab.click();
 }
 
-/** v2 (QC-191): the stage pill's three, 創作／適配／發布 (radios; checked is the stage). */
+/** v2 (QC-197): the stage fan's three, 創作／適配／發布 (radios; checked is the stage). */
 export function stages(page: Page): Locator {
-  return stagePill(page).getByRole('radiogroup', { name: '工作階段' });
+  return stageFan(page).getByRole('radiogroup', { name: '工作階段' });
 }
 
 /** v2: the sidebar head's tab called `name`, shown or not (a hidden panel keeps its tabs). */
