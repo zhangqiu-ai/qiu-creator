@@ -1,5 +1,13 @@
 
 
+## QC-213: 游標在正文時，雙擊分頁改名失效
+
+**Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+QC-210 交付時發現（QC-204／205 的雙擊改名）：游標停在正文後，雙擊作品分頁進不了改名，或改名沒有生效。找根因修正，補 e2e 斷言（游標先在正文，再雙擊分頁改名成功、H1 同步規則不變）。小改動輕交付。
+
+**Started:** 2026-12-05
+
 ## QC-212: 本地 HTML 原型：頁間對齊正式軟體並搬進 repo，補齊 v2 主要畫面
 
 **Priority:** P1 | **Assignee:** qc-prototype | **Tags:** prototype
