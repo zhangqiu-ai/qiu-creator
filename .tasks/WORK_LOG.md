@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-04 · 發版 ff22c332（QC-194～202）
+
+- 使用者「現在發版」。打包 gate --app 一次全綠（負載 4.8）：unit 1853/0；一般 242/0/11、動效 242/0/11、v1 176/0/10。備份 `~/CreatorHub-backups/20261205T074032Z-pre-ff22c332`；migration 仍 0031、integrity ok、資料雜湊一致；server.prev=b3e0cfc5。使用者開著的舊版 App 沒有代為結束，請使用者自己 ⌘Q 重開。NOT_VERIFIED：App 端抽查、實機觸控板手感、VoiceOver、實際回滾。
+
 ## 2026-12-04 · 合併 QC-202 提示詞排序測試攔兩次重新載入
 
 - 只改測試、沒有放寬；gate 全綠（開跑負載 2.39）後合併。
