@@ -8,7 +8,6 @@ import {
   SegmentedControlItem,
 } from '@ui-sdk/react/segmented-control';
 import {
-  Fragment,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -29,14 +28,12 @@ import { Tip } from './Tip.js';
 import { UiButton } from './ui/Button.js';
 import { SIDE_TOGGLE_ARIA, SIDE_TOGGLE_LABEL, sideTabKeyLabel } from './work-keys.js';
 import { SaveState, type SaveStateKind } from './ui/Status.js';
-import { fieldName } from './publish/PublishData.js';
 import {
   summary,
   useWorkFrame,
   useWorkFrameOf,
   workFrame,
   type EditorReport,
-  type PlatformReport,
   type WorkMode,
 } from './work-v2.js';
 
@@ -342,22 +339,6 @@ function ViewControls({ workId, view }: { workId: string; view: 'visual' | 'sour
   );
 }
 
-/** 適配's own platform, as V-04 says it: 「公眾號：3/4 已填 · 缺封面 · 摘要超出建議」. */
-function adaptNow(p: PlatformReport): string {
-  const parts: string[] = [
-    p.conflict
-      ? t('workV2.conflict')
-      : p.filled >= p.total
-        ? t('workV2.allFilled')
-        : t('workV2.adaptFilled', { filled: p.filled, total: p.total }),
-  ];
-  for (const f of p.missing ?? [])
-    parts.push(t('workV2.adaptMissing', { field: fieldName(f, p.platform) }));
-  for (const f of p.overFields ?? [])
-    parts.push(t('workV2.adaptOver', { field: fieldName(f, p.platform) }));
-  return t('workV2.adaptState', { platform: shortPlatform(p.platform), state: parts.join(' · ') });
-}
-
 export function StatusBar({ workId }: { workId: string }) {
   const frame = useWorkFrame();
   const mode = frame.mode(workId);
@@ -367,26 +348,6 @@ export function StatusBar({ workId }: { workId: string }) {
   const { done } = summary(list);
   const current = frame.currentPlatform(workId);
   const shown = list.find((p) => p.platform === current) ?? null;
-  const platforms = list
-    .filter((p) => p !== shown)
-    .map((p) => {
-      const state = p.conflict
-        ? t('workV2.conflict')
-        : p.over
-          ? t('workV2.over')
-          : p.filled === 0
-            ? t('workV2.notFilled')
-            : p.filled >= p.total
-              ? t('workV2.allFilled')
-              : `${String(p.filled)}/${String(p.total)}`;
-      const ok = !p.conflict && !p.over && p.filled >= p.total;
-      return (
-        <span key={p.platform} className="v2-status__pf">
-          <PlatformIcon platform={p.platform} size={13} status={ok ? 'ok' : 'warn'} />
-          {`${shortPlatform(p.platform)} ${state}`}
-        </span>
-      );
-    });
   // 重試 and 對照 wherever it is shown: in 適配 and 發布 it is the only save state there is.
   const actions = {
     ...(commands.retrySave === undefined ? {} : { onRetry: commands.retrySave }),
@@ -415,35 +376,6 @@ export function StatusBar({ workId }: { workId: string }) {
               </span>
             )}
             {report.unkept === true && <span className="v2-status__warn">{t('ai.unkept')}</span>}
-          </>
-        )}
-        {mode === 'adapt' && (
-          <>
-            {shown !== null && (
-              <span className="v2-status__text v2-status__now">
-                <PlatformIcon
-                  platform={shown.platform}
-                  size={13}
-                  status={
-                    !shown.conflict && shown.filled >= shown.total && !shown.over ? 'ok' : 'warn'
-                  }
-                />
-                {adaptNow(shown)}
-              </span>
-            )}
-            {shown !== null && platforms.length > 0 && (
-              <span className="v2-status__dot" aria-hidden="true">
-                ·
-              </span>
-            )}
-            <span className="v2-status__text v2-status__pfs">
-              {platforms.map((node, i) => (
-                <Fragment key={node.key}>
-                  {i > 0 && ' · '}
-                  {node}
-                </Fragment>
-              ))}
-            </span>
           </>
         )}
         {mode === 'publish' && shown?.check !== undefined && (

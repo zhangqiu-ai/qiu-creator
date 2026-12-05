@@ -189,14 +189,12 @@
   overflow-y: auto;
 }
 
-/* The status bar's own platform first (V-04). */
+/* 發布's status bar names the platform in front, with its counts (V-04). 適配's has no platform
+   summary (QC-203): the platform tabs above carry each one's icon and fill state. */
 :root[data-shell='v2'] .v2-status__now {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-:root[data-shell='v2'] .v2-status__dot {
-  color: var(--ui-text-muted);
 }
 
 /* 同步到其他平台 (V-05). */

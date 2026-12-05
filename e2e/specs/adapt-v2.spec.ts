@@ -106,8 +106,14 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
     );
     await page.keyboard.press('Alt+Meta+Digit2');
     await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
-    // The status bar: the platform shown first, with what it lacks.
-    await expect(status(page)).toContainText(/公眾號：\d\/4 已填.*缺摘要/);
+    // QC-203: the status bar has no platform summary (the tabs above say each one's state); what
+    // stays is the draft's version and the save state on the right.
+    await expect(status(page).locator('.v2-status__left')).toHaveText('');
+    await expect(status(page).locator('[data-platform-icon]')).toHaveCount(0);
+    for (const name of ['小紅書', '公眾號', '抖音', '視頻號'])
+      await expect(status(page)).not.toContainText(name);
+    await expect(status(page).locator('.v2-status__right')).toContainText(/原稿 r\d+/);
+    await expect(status(page).locator('.v2-status__right')).toContainText('已儲存');
   });
 
   await test.step('E3、E5：已手改、Agent 已改；跟隨原稿／自訂；改回跟隨原稿', async () => {
