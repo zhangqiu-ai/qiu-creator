@@ -25,6 +25,7 @@ import { t } from './i18n.js';
 import { shortPlatform } from './image-post.js';
 import { ProjectsContext } from './ProjectTags.js';
 import { usePendingFor } from './ProposalsSideTab.js';
+import { RenameField } from './RenameField.js';
 import { Tip } from './Tip.js';
 import { UiButton } from './ui/Button.js';
 import { SIDE_TOGGLE_ARIA, SIDE_TOGGLE_LABEL, sideTabKeyLabel } from './work-keys.js';
@@ -164,12 +165,15 @@ export function ModeBar({
   kind,
   title,
   projectIds,
+  onRename,
 }: {
   client: CreatorHubClient;
   workId: string;
   kind: WorkType;
   title: string;
   projectIds: readonly string[] | undefined;
+  /** QC-204: double-clicking the title renames the work the way its tab does (QC-052). */
+  onRename: (title: string) => void;
 }) {
   // Not the word count or save state, which change as one types (QC-177).
   const frame = useWorkFrameOf((f) => [f.mode(workId), f.report(workId)?.status ?? null]);
@@ -200,6 +204,8 @@ export function ModeBar({
   const shownTitle = title.trim() === '' ? t('tabs.untitled') : title;
   const statusLabel = report === null ? null : WORK_STATUS[report.status].label;
   const fold = usePathFold([names.join('、'), statusLabel ?? '', shownTitle]);
+  const [renaming, setRenaming] = useState(false);
+  const canRename = report?.readOnly !== true;
   return (
     <div className="v2-modebar" role="group" aria-label={t('workV2.modeBar')}>
       <div ref={fold.path} className="v2-modebar__path" data-fold={fold.level}>
@@ -228,9 +234,32 @@ export function ModeBar({
             </span>
           </>
         )}
-        <span className="v2-modebar__title" title={shownTitle}>
-          {shownTitle}
-        </span>
+        {renaming ? (
+          <RenameField
+            value={title}
+            label={t('workActions.renameField', { title: shownTitle })}
+            className="rename--title"
+            onCommit={(next) => {
+              setRenaming(false);
+              onRename(next);
+            }}
+            onCancel={() => {
+              setRenaming(false);
+            }}
+          />
+        ) : (
+          <span
+            className="v2-modebar__title"
+            title={canRename ? t('workV2.titleRenameTip', { title: shownTitle }) : shownTitle}
+            onDoubleClick={(e) => {
+              if (!canRename) return;
+              e.preventDefault();
+              setRenaming(true);
+            }}
+          >
+            {shownTitle}
+          </span>
+        )}
         {statusLabel !== null && fold.level < 1 && (
           <span className="v2-modebar__status">
             <Icon name="circleDashed" size={12} />

@@ -473,6 +473,7 @@ export function EditorTabs(props: EditorTabsProps) {
             shown={tab.id === state.activeId}
             handles={handles.current}
             reopenDrafts={reopenDrafts.current}
+            onRenameTab={renameTab}
           />
         ))}
         {/* v2 (QC-197): after the work in the order of Tab, as it is in the corner. */}
@@ -604,12 +605,14 @@ function TabPane({
   shown,
   handles,
   reopenDrafts,
+  onRenameTab,
 }: EditorTabsProps & {
   tab: Tab;
   active: boolean;
   shown: boolean;
   handles: Map<string, EditorTabHandle>;
   reopenDrafts: Map<string, Draft>;
+  onRenameTab: (id: string, title: string) => void;
 }) {
   const id = tab.id;
   const v2 = isV2();
@@ -700,6 +703,9 @@ function TabPane({
           kind={loaded.work.type}
           title={tab.title}
           projectIds={loaded.work.project_ids}
+          onRename={(title) => {
+            onRenameTab(id, title);
+          }}
         />
       )}
       {v2 && <div className="v2-stage" id={`v2-stage-${id}`} />}
