@@ -1,5 +1,13 @@
 
 
+## QC-206: AI 面板「簡體中文」與模型晶片高度不齊
+
+**Priority:** P3 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+使用者 2026-12-05 截圖：AI 面板底部輸入框上方的輸出語言鈕「簡体中文」和模型鈕「Gemini · 3.5-flash-lite」高度不一致，要對齊（同高、同基線、同圓角）。小改動輕交付。
+
+**Started:** 2026-12-05
+
 ## QC-159: e2e 自動版面檢查（多寬度）
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3, test
