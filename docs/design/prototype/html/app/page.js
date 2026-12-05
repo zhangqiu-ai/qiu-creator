@@ -1,23 +1,21 @@
 // QC-212 part 2: the v2 app as a clickable local prototype. Every view is the app's own DOM (app-snapshots/, from
-// tools/app-capture.spec.ts); this file only picks which one shows, joins the editor's side panel to a stage, opens
-// ⌘K and follows clicks. Nothing is sent anywhere.
+// tools/app-capture.spec.ts); this file only picks which one shows, opens ⌘K and follows clicks. The work's editor
+// (創作, 適配, 發布 with its side panel) is the 頁間 page: 適配 and 發布 there follow the new direction, not the app
+// today (PT-20261205-002). Nothing is sent anywhere.
 const { Q, toast, nameOf } = window.QCP;
 const $ = (s, r = document) => r.querySelector(s);
 const SNAP = window.QC_SNAP;
 const STAGES = ['create', 'adapt', 'publish'];
-const NEXT = { create: 'adapt', adapt: 'publish', publish: 'publish' };
 const VIEWS = ['library', 'project', 'edit', 'assets', 'ai', 'prompts', 'settings'];
 /** 設定's categories the prototype draws (the app opens 設定 on 外觀). */
 const CATEGORIES = { 外觀: 'settings', 'AI 服務': 'settings-ai', 發布帳號: 'settings-accounts' };
-/** Side panel tabs drawn here; AI is 頁間, on its own page. */
-const SIDE_SNAP = { 歷史: 'edit-history', 素材: 'edit-media' };
 const WORK = '阳台种番茄的第一个夏天';
 
 const S = {
   view: VIEWS.includes(Q.get('view')) ? Q.get('view') : 'library',
   stage: STAGES.includes(Q.get('stage')) ? Q.get('stage') : 'create',
-  side: Object.hasOwn(SIDE_SNAP, Q.get('side') ?? '') ? Q.get('side') : 'none',
-  lastSide: '歷史',
+  /** the editor's side panel: AI (頁間), 歷史, 素材 or none */
+  side: ['AI', '歷史', '素材', 'none'].includes(Q.get('side') ?? '') ? Q.get('side') : 'AI',
   cat: Object.hasOwn(CATEGORIES, Q.get('cat') ?? '') ? Q.get('cat') : '外觀',
   empty: Q.get('empty') === '1',
   /** ⌘K: null closed, else the query typed so far */
@@ -35,8 +33,6 @@ function snapName() {
       return S.empty ? 'empty-assets' : 'assets';
     case 'settings':
       return CATEGORIES[S.cat];
-    case 'edit':
-      return `edit-${S.stage}`;
     default:
       return S.view;
   }
@@ -68,40 +64,12 @@ function render() {
   $('#root')
     .querySelectorAll('[popover]')
     .forEach((e) => e.remove());
-  if (S.view === 'edit') {
-    joinSide();
-    window.QCP.recentreCroppers($('#root'));
-  }
   // No platform tags in the status bar in any stage (QC-214): the app's publish stage still shows one
   pane()?.querySelector('footer.v2-status .v2-status__now')?.remove();
   wire();
   if (S.palette !== null) openPalette();
   renderControls();
   syncUrl();
-}
-
-/**
- * The work's side panel on any stage. The app's closed stage is joined with the panel the app draws for that tab,
- * and docked as on 創作: in 適配 and 發布 too the workspace narrows and nothing is covered (QC-214's target; the
- * app today lays the panel over 適配's fields as a drawer).
- */
-function joinSide() {
-  const p = pane();
-  const side = p?.querySelector(':scope > section.side');
-  if (!p || !side) return;
-  const toggle = p.querySelector('.v2-modebar__side');
-  if (S.side === 'none') return;
-  const src = parse(SNAP[SIDE_SNAP[S.side]].root).querySelector(
-    '.tab-pane:not([hidden]) > section.side',
-  );
-  if (!src) return;
-  src.className = 'side side--open';
-  src.style.width = '380px';
-  side.replaceWith(src);
-  if (toggle) {
-    toggle.setAttribute('aria-expanded', 'true');
-    toggle.dataset.tip = '收起側邊欄  ⌥⌘0';
-  }
 }
 
 // ---------------- clicks ----------------
@@ -111,11 +79,17 @@ function go(patch) {
     toast('全新的工作區沒有作品，也沒有項目');
     S.view = 'library';
   }
+  if (S.view === 'edit') return toEditor();
   render();
   window.scrollTo(0, 0);
 }
-function toYejian() {
-  location.href = window.QCP.href('yejian/index.html', { stage: S.stage });
+/** The work's editor is the 頁間 page, on the stage and side panel tab asked for. */
+function toEditor(replace = false) {
+  const params = { stage: S.stage };
+  if (S.side !== 'AI') params.side = S.side;
+  const url = window.QCP.href('yejian/index.html', params);
+  if (replace) location.replace(url);
+  else location.href = url;
 }
 function notDrawn(what) {
   toast(`原型沒有畫「${what}」`);
@@ -175,7 +149,6 @@ function wire() {
       render();
     });
   });
-  if (S.view === 'edit') wireEditor();
 }
 $('#root').addEventListener('input', (e) => {
   const f = e.target;
@@ -192,51 +165,6 @@ $('#root').addEventListener('click', (e) => {
   const name = nameOf(b);
   if (name) notDrawn(name.length > 16 ? `${name.slice(0, 16)}…` : name);
 });
-function wireEditor() {
-  const p = pane();
-  if (!p) return;
-  // stage fan: the sector under the pointer (創作 on top, 發布 at the bottom); the face goes to the next stage
-  const hit = $('#root .v2-fan__hit');
-  hit?.addEventListener('click', (e) => {
-    e.preventDefault();
-    const r = hit.getBoundingClientRect();
-    const dx = e.clientX - r.left;
-    const dy = r.bottom - e.clientY;
-    if (Math.hypot(dx, dy) < 48)
-      return go({ stage: { create: 'adapt', adapt: 'publish', publish: 'create' }[S.stage] });
-    const a = (Math.atan2(dy, dx) * 180) / Math.PI;
-    go({ stage: a > 60 ? 'create' : a > 30 ? 'adapt' : 'publish' });
-  });
-  p.querySelector('.v2-modebar__primary')?.addEventListener('click', (e) => {
-    e.preventDefault();
-    go({ stage: NEXT[S.stage] });
-  });
-  p.querySelector('.v2-modebar__side')?.addEventListener('click', (e) => {
-    e.preventDefault();
-    if (S.side === 'none') go({ side: S.lastSide });
-    else go({ side: 'none' });
-  });
-  p.querySelectorAll('section.side .side__tab').forEach((t) => {
-    t.addEventListener('click', (e) => {
-      e.preventDefault();
-      const name = nameOf(t).replace(/\s.*$/, '');
-      if (name === 'AI') return toYejian();
-      if (!SIDE_SNAP[name]) return notDrawn(name);
-      go({ side: name, lastSide: name });
-    });
-  });
-  // the other open work's tab
-  $('#root')
-    .querySelectorAll('.tab-slot > [role="tab"]')
-    .forEach((t) => {
-      if (!t.textContent.includes(WORK))
-        t.addEventListener('click', (e) => {
-          e.preventDefault();
-          notDrawn(t.textContent.trim());
-        });
-    });
-}
-
 // ---------------- ⌘K ----------------
 const PAL_GO = {
   全部作品: { view: 'library' },
@@ -345,12 +273,6 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === 'Escape' && S.palette !== null) {
     e.preventDefault();
     closePalette();
-  } else if (S.view === 'edit' && e.metaKey && e.altKey && /^Digit[123]$/.test(e.code)) {
-    e.preventDefault();
-    go({ stage: STAGES[Number(e.code.slice(5)) - 1] });
-  } else if (S.view === 'edit' && e.metaKey && e.altKey && e.code === 'Digit0') {
-    e.preventDefault();
-    go({ side: S.side === 'none' ? S.lastSide : 'none' });
   }
 });
 
@@ -365,10 +287,7 @@ function seg(id, value, fn) {
 function renderControls() {
   seg('#c-view', S.view, (v) => go({ view: v, palette: null }));
   seg('#c-stage', S.view === 'edit' ? S.stage : '', (v) => go({ view: 'edit', stage: v }));
-  seg('#c-side', S.view === 'edit' ? S.side : '', (v) => {
-    if (v === 'AI') return toYejian();
-    go({ view: 'edit', side: v, lastSide: v === 'none' ? S.lastSide : v });
-  });
+  seg('#c-side', '', (v) => go({ view: 'edit', side: v }));
   seg('#c-theme', window.QCP.theme, (v) => {
     S.theme = v;
     render();
@@ -385,10 +304,6 @@ $('#ctlToggle').addEventListener('click', () => {
 function syncUrl() {
   const u = new URLSearchParams();
   u.set('view', S.view);
-  if (S.view === 'edit') {
-    u.set('stage', S.stage);
-    if (S.side !== 'none') u.set('side', S.side);
-  }
   if (S.view === 'settings' && S.cat !== '外觀') u.set('cat', S.cat);
   if (S.empty) u.set('empty', '1');
   if (S.palette !== null) {
@@ -400,4 +315,5 @@ function syncUrl() {
   history.replaceState(null, '', `?${u.toString()}`);
 }
 
-render();
+if (S.view === 'edit') toEditor(true);
+else render();

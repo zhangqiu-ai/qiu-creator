@@ -396,7 +396,7 @@ test('QC-212 capture the v2 app for the local prototype', async ({ desktop }) =>
   await page.keyboard.press('Escape');
   await expect(palette).toBeHidden();
 
-  // 4. the work: 創作, 適配, 發布 (side panel closed, then its tabs)
+  // 4. the work: 創作 with the side panel closed, then its tabs
   await page.locator('.card-grid .wcard').filter({ hasText: '周末腌一坛泡菜' }).first().click();
   await expect(page.locator('.tab-pane:not([hidden]) .qc-md-editor__content')).toBeVisible();
   await goTo(page, '全部作品');
@@ -406,17 +406,7 @@ test('QC-212 capture the v2 app for the local prototype', async ({ desktop }) =>
     await sideToggle(page).click();
   await page.waitForTimeout(500);
   await capture('edit-create');
-  await showStage(page, 'adapt');
-  if ((await sideToggle(page).getAttribute('aria-expanded')) === 'true')
-    await sideToggle(page).click();
-  await page.waitForTimeout(500);
-  await capture('edit-adapt');
-  await showStage(page, 'publish');
-  if ((await sideToggle(page).getAttribute('aria-expanded')) === 'true')
-    await sideToggle(page).click();
-  await page.waitForTimeout(500);
-  await capture('edit-publish');
-  await showStage(page, 'create');
+  // 適配 and 發布 are not captured closed: the prototype draws them in the new direction (PT-20261205-002)
   for (const [tab, name] of [
     ['歷史', 'edit-history'],
     ['素材', 'edit-media'],
