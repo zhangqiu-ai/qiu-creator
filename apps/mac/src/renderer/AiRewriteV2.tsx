@@ -419,7 +419,7 @@ export function RewriteTabV2({
 
       <div className="ai2__foot">
         {confirmRow('ask')}
-        <div className="ai2__choices">
+        <div className="ai2__choices ai-choices">
           <LanguageModelSwitch
             variant="panel"
             sample={selectionText}

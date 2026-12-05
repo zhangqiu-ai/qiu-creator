@@ -147,6 +147,14 @@ test('語言與模型：工具列與面板同步、存在服務端；候選標�
         model: 'kimi-k3',
       });
     await expect(panel(page).getByRole('button', { name: '模型' })).toContainText('kimi-k3');
+    // QC-206: the two panel selects are one row of equal height, aligned on top.
+    const langBox = await panel(page).getByRole('button', { name: '輸出語言' }).boundingBox();
+    const modelBox = await panel(page).getByRole('button', { name: '模型' }).boundingBox();
+    expect(langBox).not.toBeNull();
+    expect(modelBox).not.toBeNull();
+    expect(modelBox?.height).toBe(langBox?.height);
+    expect(modelBox?.y).toBe(langBox?.y);
+    await shot(page, '2b-panel-selects');
 
     upstream.script('new-api', ok('new-api', '第一段寫紅葉與古寺，清晨的光線柔和。', 'kimi-k3'));
     await selectInVisual(page, '紅葉與寺廟');
