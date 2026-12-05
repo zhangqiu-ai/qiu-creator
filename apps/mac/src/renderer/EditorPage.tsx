@@ -40,6 +40,7 @@ import { FullTextSession } from './ai-fulltext.js';
 import { ImageGenSession } from './ai-images.js';
 import { chooseModel, useCostConfirm } from './AiImageTab.js';
 import { InlineAi } from './InlineAi.js';
+import { RevealLayer } from './RevealLayer.js';
 import { SelectionToolbar, type ToolbarAction } from './SelectionToolbar.js';
 import { Chip } from './Chip.js';
 import { SaveChip } from './SaveChip.js';
@@ -1445,6 +1446,16 @@ function SessionEditor({
                 readOnly={textOff}
                 onRewriteClosed={closeRewriteTarget}
                 onNotice={setNotice}
+              />
+            )}
+            {ai !== null && v2 && (
+              <RevealLayer
+                rewrite={ai.rewrite}
+                editor={editor}
+                scroller={docRef}
+                workId={work.id}
+                enabled={mode === 'visual' && rewriteTarget === null}
+                active={active}
               />
             )}
             {v2 && (

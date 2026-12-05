@@ -1,0 +1,112 @@
+/* QC-210 頁間 reveal over the text (RevealLayer). aria-hidden, takes no pointer. */
+.qc-reveal {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: var(--qc-z-mark);
+}
+.qc-reveal > * {
+  position: absolute;
+  pointer-events: none;
+}
+.qc-reveal__line {
+  width: 2px;
+  border-radius: 1px;
+  background: var(--ui-accent-ai);
+}
+.qc-reveal__veil {
+  background: var(--ui-bg-surface);
+}
+.qc-reveal__glyph {
+  white-space: pre;
+  color: var(--ui-text-primary);
+}
+.qc-reveal__old {
+  white-space: pre;
+}
+/* Each old grapheme masks on its own box (a mask on an inline box does not paint). */
+.qc-reveal__old > span {
+  display: inline-block;
+}
+.qc-reveal__pen {
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  will-change: transform, opacity;
+}
+.qc-reveal__pen svg {
+  position: absolute;
+  left: -4.5px;
+  top: -40px;
+  overflow: visible;
+}
+.qc-reveal__pen-shadow {
+  left: 0;
+  top: 0;
+  width: 30px;
+  height: 5px;
+  margin-top: -2.5px;
+  border-radius: 50%;
+  background: rgb(40 30 70 / 50%);
+  filter: blur(2.2px);
+  transform-origin: 0 50%;
+}
+.qc-reveal__eraser {
+  left: 0;
+  top: 0;
+  width: 26px;
+  height: 22px;
+  transform-origin: 13px 22px;
+  filter: drop-shadow(0 2px 2px rgb(20 20 30 / 18%));
+}
+.qc-reveal__crumb {
+  left: 0;
+  top: 0;
+  border-radius: 1px;
+  background: #d9b4c3;
+}
+.qc-reveal__scribble {
+  overflow: visible;
+}
+.qc-reveal__scribble path {
+  fill: none;
+  stroke: var(--ui-accent-ai);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  opacity: 0.7;
+}
+/* The written words under the pen stay in the text (copy, selection, screen readers) but unseen. */
+::highlight(qc-reveal-hide) {
+  color: transparent;
+}
+
+/* The fallback's 原文／改後 summary in the AI panel's written card. */
+:root[data-shell='v2'] .ai2__sum {
+  display: grid;
+  gap: 8px;
+}
+:root[data-shell='v2'] .ai2__sum-part {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--ui-bg-subtle);
+}
+:root[data-shell='v2'] .ai2__sum-label {
+  margin: 0 0 2px;
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .ai2__sum-text {
+  margin: 0;
+  max-height: 9.6em;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  color: var(--ui-text-primary);
+}

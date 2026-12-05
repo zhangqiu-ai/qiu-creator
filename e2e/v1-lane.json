@@ -178,6 +178,11 @@
       "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
     },
     {
+      "file": "reveal-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 頁間的正文揭示動效（v1 沒有），自己切到 v2：一般與動效 lane 已跑"
+    },
+    {
       "file": "title-rename-v2.spec.ts",
       "title": "*",
       "why": "驗 v2 作品列的標題改名（v1 沒有作品列，改名走分頁與作品庫），自己切到 v2：一般 lane 已跑"

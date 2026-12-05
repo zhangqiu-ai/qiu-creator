@@ -191,6 +191,9 @@ describe('RewriteSession', () => {
       { kind: 'change', before: '第三句。', after: '第三句也改了。', index: 1 },
     ]);
     expect(written.markdown.slice(done?.range.start, done?.range.end)).toBe(NEW);
+    // What the range held before, for the 原文／改後 summary (QC-210), and the target sent.
+    expect(done?.original).toBe('第一句。第二句。第三句。');
+    expect(rewrite.target).toEqual(paraRange);
 
     expect(await rewrite.undo()).toBe('restored');
     const undone = await client.works.get(work.id);
@@ -301,6 +304,7 @@ describe('RewriteSession', () => {
     );
     const done = rewrite.snapshot.done;
     expect(done?.label).toBe('已插入');
+    expect(done?.original).toBe('');
     expect(inserted.slice(done?.range.start, done?.range.end)).toBe('全新的一段。');
   });
 

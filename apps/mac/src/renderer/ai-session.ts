@@ -298,6 +298,8 @@ export interface RewriteDone {
   lengths: { before: number; after: number };
   /** Where the rewritten text is in the work's Markdown now. */
   range: { start: number; end: number };
+  /** What `range` held before the write; empty for 插入 (QC-210: the reveal erases it). */
+  original: string;
   /**
    * The work's text right after the write (QC-176): ⌘Z in the text takes the write back
    * while the text is still exactly this, and leaves it to the editor once it was typed in.
@@ -366,6 +368,11 @@ export class RewriteSession {
     } catch {
       // Offline: generating reports it.
     }
+  }
+
+  /** The Markdown range the running or last rewrite was asked for; null = the whole text. */
+  get target(): { start: number; end: number } | null {
+    return this.lastInput?.range ?? null;
   }
 
   async generate(input: RewriteInput): Promise<void> {
@@ -625,6 +632,7 @@ export class RewriteSession {
           result: c.result,
           lengths: this.lengths() ?? { before: 0, after: 0 },
           range,
+          original: added === null ? c.original : '',
           written: this.work.snapshot.draft.markdown,
           seq: nextWriteSeq(),
         },
