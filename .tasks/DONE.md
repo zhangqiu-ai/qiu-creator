@@ -1,3 +1,11 @@
+## QC-201: 扇形上雙指縮放會捲動正文
+
+**Priority:** P3 | **Assignee:** qc-frontend | **Tags:** frontend
+
+QC-197 測試專員複驗發現：觸控板雙指縮放（帶 ctrlKey 的 wheel）在扇形上會被轉送去捲正文，扇形外不會。StageFan 的 onWheel 開頭略過 ctrlKey，補 e2e（扇形上 ctrlKey wheel 不捲動）。
+
+**Done:** 2026-12-04。StageFan 的 onWheel 遇 ctrlKey 直接 return；stage-fan-v2 的滾輪步驟加 ctrlKey wheel 不捲、隨後一般 wheel 仍捲 200（拿掉修正會失敗）。DESIGN.md 補一句。gate 第二次（開跑負載 6.2）：unit 1853/0；一般 242/0/11、動效 242/0/11、v1 176/0/10；第一次動效 lane QC-199 的新測試失敗一次（→QC-202）。
+
 ## QC-197: 階段切換改成正文左下角半透明扇形；分頁只在編輯時顯示
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend, prototype
