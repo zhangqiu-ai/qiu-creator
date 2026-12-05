@@ -10,7 +10,7 @@ import {
 } from '../src/index.js';
 
 const ID = '0f6e2c1a-3b4d-4e5f-8a9b-0c1d2e3f4a5b';
-const base = { base_revision: ID, idempotency_key: 'k1' };
+const base = { base_revision: ID, idempotency_key: 'conversation-k1' };
 
 describe('conversation contracts (QC-208)', () => {
   it('takes body targets (full, range, paragraph) and variant fields', () => {

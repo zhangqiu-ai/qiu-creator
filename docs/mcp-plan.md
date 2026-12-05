@@ -58,7 +58,7 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 | 領域 | 工具 | 權限 |
 | --- | --- | --- |
 | 總覽 | `server_status`（版本、權杖範圍、可用工具）、`changes_since`（從某個序號之後的變更） | read |
-| 作品 | `works_search`（關鍵字、類型、狀態、標籤、項目、拼音）、`work_get`（中繼資料 + Markdown + 素材 + revision）、`work_revisions`、`work_diff` | read |
+| 作品 | `works_search`（關鍵字、類型、狀態、標籤、項目、拼音）、`work_get`（中繼資料 + Markdown + 素材 + revision）、`work_revisions`、`work_diff`、`work_conversation_get`（頁間對話，QC-208） | read |
 | 作品 | `work_create`（文章、貼圖、視頻；可帶項目、標籤、素材） | import |
 | 作品 | `work_update_meta`（標題、標籤、狀態，必須帶 `base_revision`） | write |
 | 作品 | `work_update_body`（直接改正文，QC-123 起所有 write 權杖；寫入前留快照、標明 Agent、409 不覆蓋） | write |
@@ -193,7 +193,13 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 - 使用者還沒下載模型時，兩者都回 `status: unavailable`，不報錯。Agent 應告訴使用者到 App 裡下載。
 - 排除清單：`GET /api/v1/assets/semantic-model`（狀態已經在 `status` 裡），以及 `POST …/download`、`POST …/pause`、`DELETE`。下載約 413 MB 要使用者在 App 裡同意，刪除也是使用者的決定。
 
-## 17. 不在這次範圍
+## 17. 頁間：作品助手的對話（QC-208，原型 PT-20261205-001）
+
+- 新工具 `work_conversation_get`（read）：讀作者和頁間的對話，一頁最多 200 則，`before` 往回翻。每則帶目標（正文範圍或平台欄位）、指令、狀態，以及寫入結果（`result`）或沒寫入的衝突（`conflict`）。
+- 排除清單：`POST /api/v1/works/:id/conversation/messages`——Agent 不代替作者驅動 App 內助手，改正文走 `work_update_body`；`DELETE /api/v1/works/:id/conversation`——清空對話是作者在 App 裡的決定。兩者都只限主權杖。
+- 串流的 delta（`conversation.stream`）只推給主權杖，Agent 的事件串流收不到；Agent 看得到持久的 `conversation.message`／`conversation.cleared` 事件。
+
+## 18. 不在這次範圍
 
 - 公網或遠端存取（第二期經 Tailscale）。
 - 代為發布到平台（M4，只保留介面）。

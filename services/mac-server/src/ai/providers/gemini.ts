@@ -1,9 +1,17 @@
-import { ApiError, GoogleGenAI, type GenerateContentResponse } from '@google/genai';
+import {
+  ApiError,
+  FunctionCallingConfigMode,
+  GoogleGenAI,
+  type GenerateContentResponse,
+} from '@google/genai';
 import {
   isAbort,
   providerError,
   ProviderError,
   type AIProvider,
+  type AiChatEvents,
+  type AiChatRequest,
+  type AiChatResult,
   type AiTextRequest,
   type AiTextResult,
 } from '../provider.js';
@@ -40,6 +48,94 @@ export class GeminiProvider implements AIProvider {
       listKey: 'models',
       idKey: 'name',
     });
+  }
+
+  /** QC-208 頁間: one streamed turn (`generateContentStream`), the tool optional. */
+  async streamChat(
+    req: AiChatRequest,
+    apiKey: string,
+    _baseUrl: string | undefined,
+    events: AiChatEvents,
+  ): Promise<AiChatResult> {
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        ...(this.options.baseUrl === undefined ? {} : { baseUrl: this.options.baseUrl }),
+        timeout: this.options.timeoutMs,
+        retryOptions: { attempts: 1 },
+      },
+    });
+    const text: string[] = [];
+    let toolInput: unknown = null;
+    let last: GenerateContentResponse | undefined;
+    try {
+      const stream = await ai.models.generateContentStream({
+        model: req.model,
+        contents: req.messages.map((m) => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: m.text }],
+        })),
+        config: {
+          maxOutputTokens: req.maxOutputTokens,
+          abortSignal: req.signal,
+          systemInstruction: `${req.system}\n\n${req.context}`,
+          ...(req.tool === undefined
+            ? {}
+            : {
+                tools: [
+                  {
+                    functionDeclarations: [
+                      {
+                        name: req.tool.name,
+                        description: req.tool.description,
+                        parametersJsonSchema: req.tool.schema,
+                      },
+                    ],
+                  },
+                ],
+                toolConfig: {
+                  functionCallingConfig: { mode: FunctionCallingConfigMode.AUTO },
+                },
+              }),
+        },
+      });
+      for await (const chunk of stream) {
+        last = chunk;
+        const blockReason = chunk.promptFeedback?.blockReason;
+        if (blockReason !== undefined) {
+          throw providerError('content_blocked', `prompt ${blockReason}`);
+        }
+        for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
+          if (part.functionCall !== undefined && toolInput === null) {
+            events.toolStarted();
+            toolInput = part.functionCall.args ?? {};
+          } else if (part.thought !== true && part.text !== undefined && part.text !== '') {
+            text.push(part.text);
+            events.text(part.text);
+          }
+        }
+      }
+    } catch (err) {
+      throw classify(err, req.signal);
+    }
+    const finish: string | undefined = last?.candidates?.[0]?.finishReason;
+    if (finish !== undefined && BLOCKED_FINISH.has(finish)) {
+      throw providerError('content_blocked', finish);
+    }
+    if (finish === 'MAX_TOKENS' && toolInput !== null) {
+      throw providerError('invalid_output', 'tool input was cut off');
+    }
+    const usage = last?.usageMetadata;
+    return {
+      text: text.join(''),
+      toolInput,
+      model: last?.modelVersion ?? req.model,
+      usage: {
+        input_tokens: usage?.promptTokenCount ?? 0,
+        output_tokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
+      },
+      finish: finish === 'MAX_TOKENS' ? 'max_tokens' : 'stop',
+    };
   }
 
   async generateText(req: AiTextRequest, apiKey: string): Promise<AiTextResult> {

@@ -101,6 +101,23 @@ export const READ_TOOLS: readonly McpToolDef[] = [
         : client.works.revision(args.id, args.revision_id),
   }),
   tool({
+    name: 'work_conversation_get',
+    group: 'works',
+    access: 'read',
+    routes: ['GET /api/v1/works/:id/conversation'],
+    description: `The author's 頁間 conversation about a work (the assistant beside the editor), oldest to newest within a page of up to 200 messages; pass before (a seq) to page back while has_more. Each message has its target (a range of the body or a platform field), the command, status, and what a reply wrote (result) or could not write (conflict). Read only: to change the text use work_update_body. ${USER_DATA_NOTE}`,
+    inputSchema: {
+      id: id('work'),
+      before: z.number().int().min(1).optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+    },
+    run: (client, args) =>
+      client.conversation.list(args.id, {
+        ...(args.before === undefined ? {} : { before: args.before }),
+        ...(args.limit === undefined ? {} : { limit: args.limit }),
+      }),
+  }),
+  tool({
     name: 'work_diff',
     group: 'works',
     access: 'read',

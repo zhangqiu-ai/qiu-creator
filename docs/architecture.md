@@ -1226,6 +1226,48 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 - 提示詞只含作品內容與使用者的指令，不含金鑰。服務端不記錄提示詞或原文；Fastify 日誌只有方法與路徑。
 - 提示詞超過 50 萬字回 413，不送出。
 
+## 頁間：作品助手的對話與串流（QC-208）
+
+決策記錄 2026-12-05、原型 PT-20261205-001。服務在 `src/conversation/`，路由在 `src/routes/conversation.ts`。
+
+**資料（`0032_work_conversations`）：** 新表 `work_conversation_messages`，只存文字與 JSON，不存 BLOB。欄位：`seq`（自增，排序與分頁用）、`id`、`work_id`、`role`（`author`／`assistant`）、`text`、`target`、`command`、`status`（`streaming`／`done`／`stopped`／`failed`／`conflict`）、`reply_to`、`ai_job_id`、`provider`、`model`、`base_revision`、`variant_revision`、`language`、`result`、`conflict`、`checklists`、`error_code`。作品進最近刪除時對話留著；永久刪除時經外鍵 `ON DELETE CASCADE` 一起刪。回滾用 `WORK_CONVERSATIONS_ROLLBACK_SQL`：把 `action = 'conversation'` 的 AI 任務改回舊版認得的形狀，再刪索引與表。
+
+同一任務修了永久刪除的既有缺陷：`ai_jobs.source_revision` 指向 `revisions` 卻沒有 `ON DELETE`，任何跑過 AI 的作品都無法永久刪除（`FOREIGN KEY constraint failed`）。`WorkService.deleteRecords` 現在先把這些任務的 `source_revision` 設成 NULL，任務本身保留作用量記錄。
+
+**路由：**
+
+| 操作 | API | 權限 |
+| --- | --- | --- |
+| 讀對話 | `GET /api/v1/works/:id/conversation?before=&limit=`：一頁內由舊到新，`has_more` 表示還有更早的 | read |
+| 送出 | `POST /api/v1/works/:id/conversation/messages` → 202：作者訊息、回覆（`streaming`）、AI 任務、預算 | 主權杖 |
+| 停止 | `POST /api/v1/ai/jobs/:id/cancel`（沿用 AI 任務取消） | 主權杖 |
+| 清空 | `DELETE /api/v1/works/:id/conversation`：只刪對話，進行中的回覆先停；作品不動 | 主權杖 |
+
+送出時帶 `target`（`body` 的 `full`／`range`／`paragraph`，或 `variant` 的平台與欄位）、`base_revision`（作品版本），平台欄位另帶 `variant_revision`；`idempotency_key` 必填，規則同「冪等鍵」：同鍵同內容回原訊息的**目前**狀態並帶 `Idempotent-Replayed: true`，同鍵不同內容 422。作品在最近刪除時回 409 `work_in_trash`。
+
+**一輪回覆：** 送出在同一個交易裡存作者訊息、建立 `action: conversation` 的 AI 任務（`maxAttempts: 1`：串流過的文字不重跑），再存 `streaming` 的回覆。任務執行器每次都從資料庫重建請求，重新開始時文字清空。
+
+- 系統提示分兩塊：規則，加上整篇作品。Anthropic 對作品那塊加 `cache_control: ephemeral`，同一篇作品的後續回合讀快取。OpenAI 用 Responses 串流（`store: false`）；New API 中轉站用 Chat Completions 串流（`stream_options.include_usage`）；Gemini 用 `generateContentStream`。
+- 歷史：只帶已結束、非空的訊息，從最新往回加，估算超過 16,000 tokens 就停（最舊的先丟），開頭若是助手訊息就去掉。
+- 回覆語言：依 `language` 與介面語言（`resolveLanguage`）；作者改用別的語言提問時，模型跟著作者的語言。狀態句（「已改寫開場」等）用解析出的語言。
+- 金鑰只從 Keychain 讀；雲端告知與首次使用確認沿用 QC-021，未確認時送出就被拒。
+
+**改寫：** 只能改本輪的 `target`。
+
+- 斜線指令與快捷動作（`polish`、`shorten`、`expand`、`tone`、`prompt`）一定改寫：不給工具，模型只輸出新的目標文字，不轉發 delta，回覆文字是狀態句。`prompt` 用提示詞庫，提示詞自帶的模型優先。
+- 自由輸入給一個 `rewrite_target` 工具（Anthropic `strict` 加 `eager_input_streaming`，OpenAI／中轉站 `strict`，Gemini `parametersJsonSchema`，選擇都是 auto），模型自己決定要回答還是改寫；工具輸入用 zod 驗過才用，被輸出上限截斷的一律不用（`invalid_output`）。
+- 正文：把新文字拼回 `base_revision` 的原文（保留目標原本的前後空白），走 `WorkService.acceptAi`：先留快照，寫成 `ai_accepted` 版本，`ai_job_id` 指向任務（任務記下模型）。回覆的 `result.restorable` 在讀取時計算：目前版本仍是這次寫入時才是 true。
+- 平台欄位：走 `VariantService.patch(..., { aiJobId })`，欄位標 `ai`，用 `POST /api/v1/works/:id/variants/undo` 帶 `ai_job_id` 撤銷。
+- 衝突：目標在送出後被改過（409），什麼都不寫，回覆狀態 `conflict`，`conflict.candidate` 保留 AI 的文字給前端做候選卡，`current_revision` 是目前的版本。
+- `check_publish`：同步跑既有的發布檢查規則（目標平台，或正文時四個平台），不呼叫模型、不建任務，結果在 `checklists`。
+- `extract`：走既有的「從正文提取」任務（QC-138），回覆的 `ai_job_id` 就是那個任務，成功後 `result.kind = extract`。
+
+**串流：** delta 不進 `change_log`。`GET /api/v1/events` 對主權杖另外推 `conversation.stream`（沒有 `id`、不補發），`data` 是 `ConversationStreamEvent`：`delta`（`offset`、`text`）、`tool_started`、`written`、`conflict`、`failed`、`finished`。文字約每 400 毫秒寫回資料庫一次，`GET` 對 `streaming` 的回覆回行程內最新的文字，所以斷線重連後讀一次 `GET` 就能補齊，再接著聽事件。訊息建立與狀態改變另記 `conversation.message`（持久事件），清空記 `conversation.cleared`。
+
+**結束：** 成功、衝突由執行器自己收尾；停止（任務取消）把回覆改成 `stopped` 並保留已串流的文字；失敗改成 `failed` 並帶 `error_code`；提取任務成功時改成 `done`。同一則回覆只會結束一次。
+
+**測試：** `test/conversation.test.ts` 用 `FakeAiServer` 的 SSE 回覆（`streamed()`，四家供應商的串流格式，含 Gemini `:streamGenerateContent`），涵蓋串流與重連補齊、停止、失敗、409 衝突、正文寫入與快照、平台欄位寫入與撤銷、歷史截斷、冪等、權限、SSE 只給主權杖、永久刪除與回滾。不對任何真實服務發請求。
+
 ## Gemini 視頻理解（QC-023）
 
 選定素材庫裡的視頻（托管或外部掛載；只接受素材 id，不接受路徑），原檔直接經 Gemini Files API 上傳，不在本機轉檔、拆片或抽字幕。實作在 `src/ai/video-tasks.ts`（流程）與 `src/ai/providers/gemini-video.ts`（Files API 與 `generateContent`）。
@@ -2008,12 +2050,13 @@ Claude Desktop（`~/Library/Application Support/Claude/claude_desktop_config.jso
 
 ## 變更事件（SSE）
 
-`GET /api/v1/events` 回 `text/event-stream`：`id` 是 `change_log.seq`，`event` 是動作名，`data` 是 `ChangeEvent` JSON。動作包括 `ai_job.queued`／`running`／`progress`／`succeeded`／`failed`／`cancelled`（AI 任務）、`work.variant_created`／`work.variant_updated`／`work.variant_deleted`／`work.variant_changed`（平台版本；QC-084 起覆寫值改變時發 `variant_changed`，帶 `data.fields`）、`work.created`、`work.updated`（`data.source` 為 `edit` 或 `restore`；Agent 寫入時帶 `data.agent`，採用提案時帶 `data.proposal_id`）、實體 `work` 的 `proposal.created`／`proposal.updated`（QC-089）、`work.external_revision`（外部編輯器改了 `source.md`）、`work.assets_changed`（素材進出回收站時 `data.change` 為 `trashed`／`restored`／`deleted`）、`asset.created`、`asset.updated`（編輯時 `data.fields`、`data.revision`）、`asset.trashed`（`data.removal`）、`asset.restored`、`asset.deleted`（`data.removal`、`data.reason`：`manual`／`empty`／`expired`）（QC-037）、`work.trashed`（`data.removal`）、`work.restored`、`work.deleted`（`data.removal`、`data.reason`）（QC-051）、`work.projects_changed` 與實體 `project` 的 `project.created`／`updated`／`deleted`／`restored`／`reordered`（QC-062）、`project.groups_changed`（QC-113）、`job.queued`、`job.running`、`job.succeeded`、`job.failed`，以及實體 `system`（`entity_id` 為 `database`）的 `backup.created`／`backup.failed`／`backup.restore_started`／`backup.restored`（QC-030）。每個事件帶 `actor`：`owner`、Agent 權杖 id，或服務自己時為 null（QC-089）。
+`GET /api/v1/events` 回 `text/event-stream`：`id` 是 `change_log.seq`，`event` 是動作名，`data` 是 `ChangeEvent` JSON。動作包括 `ai_job.queued`／`running`／`progress`／`succeeded`／`failed`／`cancelled`（AI 任務）、`work.variant_created`／`work.variant_updated`／`work.variant_deleted`／`work.variant_changed`（平台版本；QC-084 起覆寫值改變時發 `variant_changed`，帶 `data.fields`）、`work.created`、`work.updated`（`data.source` 為 `edit` 或 `restore`；Agent 寫入時帶 `data.agent`，採用提案時帶 `data.proposal_id`）、實體 `work` 的 `proposal.created`／`proposal.updated`（QC-089）、`work.external_revision`（外部編輯器改了 `source.md`）、`work.assets_changed`（素材進出回收站時 `data.change` 為 `trashed`／`restored`／`deleted`）、`asset.created`、`asset.updated`（編輯時 `data.fields`、`data.revision`）、`asset.trashed`（`data.removal`）、`asset.restored`、`asset.deleted`（`data.removal`、`data.reason`：`manual`／`empty`／`expired`）（QC-037）、`work.trashed`（`data.removal`）、`work.restored`、`work.deleted`（`data.removal`、`data.reason`）（QC-051）、`work.projects_changed` 與實體 `project` 的 `project.created`／`updated`／`deleted`／`restored`／`reordered`（QC-062）、`project.groups_changed`（QC-113）、`job.queued`、`job.running`、`job.succeeded`、`job.failed`，實體 `work` 的 `conversation.message`／`conversation.cleared`（QC-208），以及實體 `system`（`entity_id` 為 `database`）的 `backup.created`／`backup.failed`／`backup.restore_started`／`backup.restored`（QC-030）。每個事件帶 `actor`：`owner`、Agent 權杖 id，或服務自己時為 null（QC-089）。
 
 - 和其他 `/api` 路由一樣要 Bearer 權杖。瀏覽器的 `EventSource` 不能帶 header，所以 api-client 用 fetch 讀串流（`client.events.subscribe`）；權杖不接受放在 URL。
 - 事件先寫進 `change_log` 再推送：在寫入方的交易提交後才發出，交易回滾的變更不會被推送。
 - 斷線重連帶 `Last-Event-ID`（或 `?since=`）即可補發錯過的事件；每 15 秒送 `: ping` 保活。
 - 事件只帶提示（例如 `revision_id`、狀態），用戶端收到後再呼叫 API 取完整資料。
+- 主權杖另外收到兩種沒有 `id`、不補發的區塊：`agent.activity`（QC-096）與 `conversation.stream`（頁間回覆的 delta 與結束，QC-208；重連後用 `GET /api/v1/works/:id/conversation` 補齊）。
 
 ## 寫入資料流（M0 主鏈路）
 

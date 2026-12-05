@@ -1,0 +1,544 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { ApiError, createClient } from '@qiu-creator/api-client';
+import {
+  AI_NOTICE_VERSION,
+  ConversationStreamEventSchema,
+  type AiProvider,
+  type ConversationMessage,
+  type ConversationStreamEvent,
+  type SendConversationMessageRequest,
+} from '@qiu-creator/contracts';
+import { afterEach, describe, expect, it } from 'vitest';
+import { HISTORY_TOKEN_BUDGET } from '../src/conversation/conversation-service.js';
+import { openDatabase, runMigrations } from '../src/db/database.js';
+import { migrations, WORK_CONVERSATIONS_ROLLBACK_SQL } from '../src/db/migrations.js';
+import { fail, FakeAiServer, streamed } from './fake-ai.js';
+import { makeTempHome, startTestServer, TEST_TOKEN, type TestServer } from './helpers.js';
+
+const MARKDOWN = '# 京都秋天\n\n今年的紅葉比往年早。\n\n清水寺人很多，嵐山比較安靜。\n';
+const OPENING = '今年的紅葉比往年早。';
+
+const servers: TestServer[] = [];
+const fakes: FakeAiServer[] = [];
+const dirs: string[] = [];
+afterEach(async () => {
+  for (const s of servers.splice(0)) await s.close();
+  for (const f of fakes.splice(0)) await f.stop();
+  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+});
+
+async function start(provider: AiProvider = 'anthropic') {
+  const fake = new FakeAiServer();
+  await fake.start();
+  fakes.push(fake);
+  const s = await startTestServer({
+    ai: { baseUrls: fake.baseUrls(), retryBaseMs: 10, pollMs: 10, timeoutMs: 5000 },
+  });
+  servers.push(s);
+  await s.client.ai.setKey(provider, `sk-fake-${provider}-0123456789abcdef`);
+  await s.client.ai.consent(provider, AI_NOTICE_VERSION);
+  const work = await s.client.works.create({ title: '京都秋天', markdown: MARKDOWN });
+  const events: ConversationStreamEvent[] = [];
+  s.conversation.subscribe((e) => events.push(e));
+  return { s, fake, work, events };
+}
+
+let keys = 0;
+function message(
+  base: string,
+  extra: Partial<SendConversationMessageRequest> = {},
+): SendConversationMessageRequest {
+  keys += 1;
+  return {
+    text: '幫我看看',
+    target: { kind: 'body', scope: 'full' },
+    base_revision: base,
+    idempotency_key: `conversation-key-${String(keys)}`,
+    ...extra,
+  };
+}
+
+const openingTarget = () => {
+  const start = MARKDOWN.indexOf(OPENING);
+  return {
+    kind: 'body' as const,
+    scope: 'paragraph' as const,
+    range: { start, end: start + OPENING.length },
+    label: '開場',
+  };
+};
+
+async function waitFor<T>(read: () => Promise<T>, done: (v: T) => boolean): Promise<T> {
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    const v = await read();
+    if (done(v)) return v;
+    if (Date.now() > deadline) throw new Error('condition not met in time');
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+async function reply(s: TestServer, workId: string, id: string): Promise<ConversationMessage> {
+  const page = await s.client.conversation.list(workId);
+  const found = page.items.find((m) => m.id === id);
+  if (found === undefined) throw new Error('reply not found');
+  return found;
+}
+
+async function apiError(p: Promise<unknown>): Promise<ApiError> {
+  const err: unknown = await p.catch((e: unknown) => e);
+  expect(err).toBeInstanceOf(ApiError);
+  return err as ApiError;
+}
+
+describe('頁間 conversation (QC-208)', () => {
+  it('streams a free answer, fills in the text after a reconnect, and caches the work', async () => {
+    const { s, fake, work, events } = await start('anthropic');
+    fake.script(
+      'anthropic',
+      streamed('anthropic', {
+        chunks: ['開場', '可以', '更短一點。'],
+        pauseAfter: 4,
+        pauseMs: 600,
+      }),
+    );
+    const sent = await s.client.conversation.send(work.id, message(work.current_revision_id));
+    expect(sent.author).toMatchObject({ role: 'author', status: 'done', text: '幫我看看' });
+    expect(sent.assistant).toMatchObject({ role: 'assistant', status: 'streaming', text: '' });
+    expect(sent.job).toMatchObject({ action: 'conversation', provider: 'anthropic' });
+
+    // A client that reconnects mid-reply reads the text so far.
+    const partial = await waitFor(
+      () => reply(s, work.id, sent.assistant.id),
+      (m) => m.text !== '',
+    );
+    expect(partial.status).toBe('streaming');
+    expect('開場可以'.startsWith(partial.text)).toBe(true);
+
+    await s.ai.drain();
+    const done = await reply(s, work.id, sent.assistant.id);
+    expect(done).toMatchObject({ status: 'done', text: '開場可以更短一點。', result: null });
+    const deltas = events.filter((e) => e.type === 'delta');
+    expect(deltas.map((e) => e.text)).toEqual(['開場', '可以', '更短一點。']);
+    expect(deltas.map((e) => e.offset)).toEqual([0, 2, 4]);
+    expect(events.at(-1)).toMatchObject({ type: 'finished', status: 'done' });
+
+    // The work goes in a cached system block; the rewrite tool is offered.
+    const body = fake.for('anthropic')[0]?.body ?? {};
+    expect(body['stream']).toBe(true);
+    const system = body['system'] as { text: string; cache_control?: unknown }[];
+    expect(system[1]?.cache_control).toEqual({ type: 'ephemeral' });
+    expect(system[1]?.text).toContain('清水寺');
+    const tools = body['tools'] as { name: string; strict?: boolean }[];
+    expect(tools[0]).toMatchObject({ name: 'rewrite_target', strict: true });
+    // The body did not change.
+    expect((await s.client.works.get(work.id)).current_revision_id).toBe(work.current_revision_id);
+  });
+
+  it('rewrites the target paragraph with the tool: an ai_accepted revision, restorable', async () => {
+    const { s, fake, work, events } = await start('openai');
+    fake.script(
+      'openai',
+      streamed('openai', { chunks: ['改短了。'], tool: { text: '紅葉今年早到。' } }),
+    );
+    const sent = await s.client.conversation.send(
+      work.id,
+      message(work.current_revision_id, {
+        text: '開場短一點',
+        target: openingTarget(),
+        provider: 'openai',
+      }),
+    );
+    await s.ai.drain();
+    const done = await reply(s, work.id, sent.assistant.id);
+    expect(done.status).toBe('done');
+    expect(done.text).toBe('改短了。');
+    const after = await s.client.works.get(work.id);
+    expect(after.markdown).toBe(MARKDOWN.replace(OPENING, '紅葉今年早到。'));
+    expect(done.result).toMatchObject({
+      kind: 'body',
+      ai_job_id: sent.job?.id,
+      revision_id: after.current_revision_id,
+      before_revision: work.current_revision_id,
+      before_chars: 10,
+      after_chars: 7,
+      restorable: true,
+    });
+    // Snapshot first: the previous revision stays in history and is restorable.
+    const history = await s.client.works.revisions(work.id);
+    expect(history.items[0]).toMatchObject({ source: 'ai_accepted', ai_job_id: sent.job?.id });
+    expect(history.items[1]?.revision_id).toBe(work.current_revision_id);
+    expect(events.some((e) => e.type === 'tool_started')).toBe(true);
+    expect(events.some((e) => e.type === 'written')).toBe(true);
+    const job = await s.client.ai.job(sent.job?.id ?? '');
+    expect(job.status).toBe('succeeded');
+
+    // Once the author edits on, the card is no longer a one-click restore.
+    await s.client.works.patch(work.id, {
+      base_revision: after.current_revision_id,
+      markdown: `${after.markdown}\n再補一句。\n`,
+    });
+    const later = await reply(s, work.id, sent.assistant.id);
+    expect(later.result?.restorable).toBe(false);
+  });
+
+  it('keeps the AI text as a conflict when the target changed meanwhile (409, nothing written)', async () => {
+    const { s, fake, work } = await start('anthropic');
+    fake.script(
+      'anthropic',
+      streamed('anthropic', {
+        chunks: ['好'],
+        tool: { text: '新的開場。' },
+        pauseAfter: 3,
+        pauseMs: 500,
+      }),
+    );
+    const sent = await s.client.conversation.send(
+      work.id,
+      message(work.current_revision_id, { text: '改開場', target: openingTarget() }),
+    );
+    await waitFor(
+      () => reply(s, work.id, sent.assistant.id),
+      (m) => m.text !== '',
+    );
+    const mine = await s.client.works.patch(work.id, {
+      base_revision: work.current_revision_id,
+      markdown: MARKDOWN.replace('嵐山', '嵐山的竹林'),
+    });
+    await s.ai.drain();
+    const done = await reply(s, work.id, sent.assistant.id);
+    expect(done.status).toBe('conflict');
+    expect(done.conflict).toEqual({
+      candidate: '新的開場。',
+      current_revision: mine.current_revision_id,
+    });
+    expect(done.result).toBeNull();
+    const now = await s.client.works.get(work.id);
+    expect(now.current_revision_id).toBe(mine.current_revision_id);
+    expect(now.markdown).toBe(mine.markdown);
+  });
+
+  it('rewrites a platform title with a command; the write is marked AI and undoable', async () => {
+    const { s, fake, work } = await start('gemini');
+    await s.client.variants.patch(work.id, 'xiaohongshu', {
+      base_revision: 0,
+      title: '京都秋天的紅葉之旅',
+    });
+    const before = await s.client.variants.get(work.id, 'xiaohongshu');
+    fake.script('gemini', streamed('gemini', { chunks: ['京都紅葉', '早到了'] }));
+    const sent = await s.client.conversation.send(
+      work.id,
+      message(work.current_revision_id, {
+        text: '',
+        command: { name: 'shorten' },
+        target: { kind: 'variant', platform: 'xiaohongshu', field: 'title' },
+        variant_revision: before.revision,
+        provider: 'gemini',
+      }),
+    );
+    await s.ai.drain();
+    const done = await reply(s, work.id, sent.assistant.id);
+    expect(done.status).toBe('done');
+    expect(done.text).toBe('已改寫小紅書標題');
+    expect(done.result).toMatchObject({
+      kind: 'variant',
+      platform: 'xiaohongshu',
+      field: 'title',
+      before_revision: before.revision,
+    });
+    const after = await s.client.variants.get(work.id, 'xiaohongshu');
+    expect(after.title).toBe('京都紅葉早到了');
+    // Commands send no tool; the model returns only the new text.
+    const request = fake.for('gemini')[0];
+    expect(request?.path).toContain(':streamGenerateContent');
+    expect(JSON.stringify(request?.body)).not.toContain('functionDeclarations');
+
+    await s.client.variants.undo(work.id, {
+      changes: [
+        { platform: 'xiaohongshu', base_revision: after.revision, ai_job_id: sent.job?.id ?? '' },
+      ],
+    });
+    expect((await s.client.variants.get(work.id, 'xiaohongshu')).title).toBe('京都秋天的紅葉之旅');
+  });
+
+  it('writes tags through the relay (chat completions stream)', async () => {
+    const fake = new FakeAiServer();
+    await fake.start();
+    fakes.push(fake);
+    const s = await startTestServer({
+      ai: { baseUrls: fake.baseUrls(), retryBaseMs: 10, pollMs: 10, timeoutMs: 5000 },
+    });
+    servers.push(s);
+    // The adapter goes to the fake; the stored address is never reached.
+    const status = await s.client.ai.setKey(
+      'new-api',
+      'sk-relay-0123456789abcdef',
+      'https://relay.invalid/v1',
+    );
+    await s.client.ai.consent('new-api', AI_NOTICE_VERSION, status.notice.credential_id ?? '');
+    const work = await s.client.works.create({ title: '京都', markdown: MARKDOWN });
+    fake.script(
+      'new-api',
+      streamed('new-api', { chunks: ['換成這組。'], tool: { tags: ['#京都', '紅葉', '京都'] } }),
+    );
+    const sent = await s.client.conversation.send(
+      work.id,
+      message(work.current_revision_id, {
+        text: '標籤換一組',
+        target: { kind: 'variant', platform: 'douyin', field: 'tags' },
+        variant_revision: 0,
+        provider: 'new-api',
+        model: 'relay-model',
+      }),
+    );
+    await s.ai.drain();
+    const done = await reply(s, work.id, sent.assistant.id);
+    expect(done).toMatchObject({ status: 'done', text: '換成這組。' });
+    expect((await s.client.variants.get(work.id, 'douyin')).tags).toEqual(['京都', '紅葉']);
+    expect(fake.for('new-api')[0]?.body['stream']).toBe(true);
+  });
+
+  it('stops a reply: the job is cancelled, the text so far kept', async () => {
+    const { s, fake, work, events } = await start('anthropic');
+    fake.script(
+      'anthropic',
+      streamed('anthropic', { chunks: ['第一段', '第二段'], pauseAfter: 3, pauseMs: 3000 }),
+    );
+    const sent = await s.client.conversation.send(work.id, message(work.current_revision_id));
+    await waitFor(
+      () => reply(s, work.id, sent.assistant.id),
+      (m) => m.text === '第一段',
+    );
+    await s.client.ai.cancel(sent.job?.id ?? '');
+    await s.ai.drain();
+    const stopped = await reply(s, work.id, sent.assistant.id);
+    expect(stopped).toMatchObject({ status: 'stopped', text: '第一段' });
+    expect(events.at(-1)).toMatchObject({ type: 'finished', status: 'stopped' });
+    await waitFor(
+      () => Promise.resolve(fake.aborted.length),
+      (n) => n === 1,
+    );
+  });
+
+  it('marks a failed reply with the error code', async () => {
+    const { s, fake, work, events } = await start('anthropic');
+    fake.script('anthropic', fail('anthropic', 400, 'bad'));
+    const sent = await s.client.conversation.send(work.id, message(work.current_revision_id));
+    await s.ai.drain();
+    const failed = await reply(s, work.id, sent.assistant.id);
+    expect(failed.status).toBe('failed');
+    expect(failed.error_code).not.toBeNull();
+    expect(events.at(-1)).toMatchObject({ type: 'failed' });
+    // One attempt only: streamed text is never run twice.
+    expect(fake.for('anthropic')).toHaveLength(1);
+  });
+
+  it('replays the same idempotency key and refuses another body with it', async () => {
+    const { s, fake, work } = await start('anthropic');
+    fake.script('anthropic', streamed('anthropic', { chunks: ['好'] }));
+    const req = message(work.current_revision_id);
+    const first = await s.client.conversation.send(work.id, req);
+    const res = await fetch(`${s.baseUrl}/api/v1/works/${work.id}/conversation/messages`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${TEST_TOKEN}`, 'content-type': 'application/json' },
+      body: JSON.stringify(req),
+    });
+    expect(res.status).toBe(202);
+    expect(res.headers.get('idempotent-replayed')).toBe('true');
+    const again = (await res.json()) as { author: { id: string }; assistant: { id: string } };
+    expect(again.author.id).toBe(first.author.id);
+    expect(again.assistant.id).toBe(first.assistant.id);
+    const err = await apiError(s.client.conversation.send(work.id, { ...req, text: '別的問題' }));
+    expect(err.status).toBe(422);
+    await s.ai.drain();
+    expect((await s.client.conversation.list(work.id)).items).toHaveLength(2);
+    expect(fake.for('anthropic')).toHaveLength(1);
+  });
+
+  it('sends earlier messages within the token budget, dropping the oldest first', async () => {
+    const { s, fake, work } = await start('anthropic');
+    const now = new Date().toISOString();
+    const insert = s.db.prepare(
+      `INSERT INTO work_conversation_messages (id, work_id, role, text, target, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, '{"kind":"body","scope":"full"}', 'done', ?, ?)`,
+    );
+    // Six rounds of about 4,000 tokens each: only the newest fit in the budget.
+    for (let i = 0; i < 6; i++) {
+      insert.run(
+        `a${String(i)}`,
+        work.id,
+        'author',
+        `${String(i)}問${'字'.repeat(3999)}`,
+        now,
+        now,
+      );
+      insert.run(`b${String(i)}`, work.id, 'assistant', `${String(i)}答`, now, now);
+    }
+    fake.script('anthropic', streamed('anthropic', { chunks: ['好'] }));
+    await s.client.conversation.send(work.id, message(work.current_revision_id, { text: '最新' }));
+    await s.ai.drain();
+    const sentMessages = fake.for('anthropic')[0]?.body['messages'] as {
+      role: string;
+      content: string;
+    }[];
+    expect(sentMessages[0]?.role).toBe('user');
+    expect(sentMessages.at(-1)?.content).toContain('最新');
+    const history = sentMessages.slice(0, -1);
+    expect(history.length).toBeGreaterThan(0);
+    expect(history.length).toBeLessThan(12);
+    // The newest round is there, the oldest is not.
+    expect(history.some((m) => m.content.startsWith('5問'))).toBe(true);
+    expect(history.some((m) => m.content.startsWith('0問'))).toBe(false);
+    const used = history.reduce((n, m) => n + m.content.length, 0);
+    expect(used).toBeLessThanOrEqual(HISTORY_TOKEN_BUDGET);
+  });
+
+  it('checks publishing with the existing rules, without AI', async () => {
+    const { s, fake, work } = await start('anthropic');
+    const sent = await s.client.conversation.send(
+      work.id,
+      message(work.current_revision_id, {
+        text: '',
+        command: { name: 'check_publish' },
+        target: { kind: 'variant', platform: 'xiaohongshu', field: 'title' },
+        variant_revision: 0,
+      }),
+    );
+    expect(sent.job).toBeNull();
+    expect(sent.assistant.status).toBe('done');
+    expect(sent.assistant.checklists).toHaveLength(1);
+    expect(sent.assistant.checklists?.[0]?.platform).toBe('xiaohongshu');
+    expect(sent.assistant.text).toMatch(/項建議 · \d+ 項阻塞$/);
+    expect(fake.seen).toHaveLength(0);
+  });
+
+  it('clears the conversation only; reading needs read, sending is the owner’s', async () => {
+    const { s, fake, work } = await start('anthropic');
+    fake.script('anthropic', streamed('anthropic', { chunks: ['好'] }));
+    await s.client.conversation.send(work.id, message(work.current_revision_id));
+    await s.ai.drain();
+
+    const reader = s.tokens.create({ name: 'reader', scopes: ['read', 'write'] });
+    const agent = createClient({ baseUrl: s.baseUrl, token: reader.secret });
+    expect((await agent.conversation.list(work.id)).items).toHaveLength(2);
+    expect(
+      (await apiError(agent.conversation.send(work.id, message(work.current_revision_id)))).status,
+    ).toBe(403);
+    expect((await apiError(agent.conversation.clear(work.id))).status).toBe(403);
+
+    expect(await s.client.conversation.clear(work.id)).toEqual({ cleared: 2 });
+    expect((await s.client.conversation.list(work.id)).items).toEqual([]);
+    expect((await s.client.works.get(work.id)).markdown).toBe(MARKDOWN);
+    const changes = await s.client.changes({ since: 0 });
+    expect(changes.items.map((e) => e.action)).toContain('conversation.cleared');
+  });
+
+  it('refuses a work in 最近刪除 and goes with the work when it is deleted for good', async () => {
+    const { s, fake, work } = await start('anthropic');
+    fake.script('anthropic', streamed('anthropic', { chunks: ['好'] }));
+    await s.client.conversation.send(work.id, message(work.current_revision_id));
+    await s.ai.drain();
+    await s.client.works.trash(work.id, { base_revision: work.current_revision_id });
+    const err = await apiError(
+      s.client.conversation.send(work.id, message(work.current_revision_id)),
+    );
+    expect(err.status).toBe(409);
+    expect(err.code).toBe('work_in_trash');
+    // Still there while the work is in 最近刪除.
+    expect((await s.client.conversation.list(work.id)).items).toHaveLength(2);
+    await s.client.works.purge(work.id);
+    const left = s.db
+      .prepare<[string], { n: number }>(
+        'SELECT count(*) AS n FROM work_conversation_messages WHERE work_id = ?',
+      )
+      .get(work.id);
+    expect(left?.n).toBe(0);
+  });
+
+  it('streams deltas over SSE to the owner only, without ids', async () => {
+    const { s, fake, work } = await start('anthropic');
+    const reader = s.tokens.create({ name: 'listener', scopes: ['read'] });
+    const open = async (token: string) => {
+      const controller = new AbortController();
+      const res = await fetch(`${s.baseUrl}/api/v1/events`, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: controller.signal,
+      });
+      const body = (res.body as ReadableStream<Uint8Array>).getReader();
+      const decoder = new TextDecoder();
+      let text = '';
+      return {
+        until: async (match: (t: string) => boolean) => {
+          while (!match(text)) {
+            const { value, done } = await body.read();
+            if (done) break;
+            text += decoder.decode(value, { stream: true });
+          }
+          return text;
+        },
+        close: () => {
+          controller.abort();
+        },
+      };
+    };
+    const owner = await open(TEST_TOKEN);
+    const other = await open(reader.secret);
+    await owner.until((t) => t.includes(': connected'));
+    await other.until((t) => t.includes(': connected'));
+    fake.script('anthropic', streamed('anthropic', { chunks: ['你', '好'] }));
+    await s.client.conversation.send(work.id, message(work.current_revision_id));
+    await s.ai.drain();
+    const text = await owner.until((t) => t.includes('"type":"finished"'));
+    const otherText = await other.until((t) => t.includes('"status":"done"'));
+    owner.close();
+    other.close();
+    const blocks = text.split('\n\n').filter((b) => b.includes('event: conversation.stream'));
+    expect(blocks.every((b) => !/^id:/m.test(b))).toBe(true);
+    const parsed = blocks.map((b) =>
+      ConversationStreamEventSchema.parse(JSON.parse(b.slice(b.indexOf('data: ') + 6))),
+    );
+    expect(parsed.filter((e) => e.type === 'delta')).toHaveLength(2);
+    expect(otherText).not.toContain('conversation.stream');
+    expect(otherText).toContain('conversation.message');
+  });
+});
+
+describe('migration 0032 rollback (QC-208)', () => {
+  it('drops the conversations only, keeps the works and jobs, and re-applies', () => {
+    const home = makeTempHome();
+    dirs.push(home);
+    const upTo = migrations.filter((m) => m.id <= '0032');
+    const db = openDatabase(path.join(home, 'db.sqlite'), upTo);
+    try {
+      const now = '2026-12-05T00:00:00.000Z';
+      db.prepare(
+        `INSERT INTO works (id, title, type, status, source, storage_mode, source_path,
+           current_revision_id, created_at, updated_at)
+         VALUES ('w1', 't', 'article', 'drafting', 'manual', 'managed', 'works/w1.md', 'r1', ?, ?)`,
+      ).run(now, now);
+      db.prepare(
+        `INSERT INTO work_conversation_messages (id, work_id, role, text, target, status, created_at, updated_at)
+         VALUES ('m1', 'w1', 'author', 'hi', '{}', 'done', ?, ?)`,
+      ).run(now, now);
+      expect(() =>
+        db
+          .prepare(
+            `INSERT INTO work_conversation_messages (id, work_id, role, text, target, status, created_at, updated_at)
+             VALUES ('m2', 'w1', 'robot', 'hi', '{}', 'done', ?, ?)`,
+          )
+          .run(now, now),
+      ).toThrow(/CHECK/);
+      db.exec(WORK_CONVERSATIONS_ROLLBACK_SQL);
+      const tables = db
+        .prepare<[], { name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all()
+        .map((t) => t.name);
+      expect(tables).not.toContain('work_conversation_messages');
+      expect(db.prepare<[], { id: string }>('SELECT id FROM works').all()).toEqual([{ id: 'w1' }]);
+      expect(runMigrations(db, upTo)).toEqual(['0032']);
+    } finally {
+      db.close();
+    }
+  });
+});

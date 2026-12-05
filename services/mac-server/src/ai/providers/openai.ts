@@ -5,6 +5,9 @@ import {
   providerError,
   ProviderError,
   type AIProvider,
+  type AiChatEvents,
+  type AiChatRequest,
+  type AiChatResult,
   type AiTextRequest,
   type AiTextResult,
 } from '../provider.js';
@@ -24,6 +27,92 @@ export class OpenAIProvider implements AIProvider {
       apiKey,
       effectiveTimeout(this.options.timeoutMs, timeoutMs),
     );
+  }
+
+  /** QC-208 頁間: one streamed Responses turn (`store: false`), the tool optional. */
+  async streamChat(
+    req: AiChatRequest,
+    apiKey: string,
+    _baseUrl: string | undefined,
+    events: AiChatEvents,
+  ): Promise<AiChatResult> {
+    const client = new OpenAI({
+      apiKey,
+      ...(this.options.baseUrl === undefined ? {} : { baseURL: this.options.baseUrl }),
+      maxRetries: 0,
+      timeout: this.options.timeoutMs,
+    });
+    let final: OpenAI.Responses.Response | undefined;
+    const text: string[] = [];
+    try {
+      const stream = await client.responses.create(
+        {
+          model: req.model,
+          instructions: `${req.system}\n\n${req.context}`,
+          input: req.messages.map((m) => ({ role: m.role, content: m.text })),
+          max_output_tokens: req.maxOutputTokens,
+          ...(req.tool === undefined
+            ? {}
+            : {
+                tools: [
+                  {
+                    type: 'function' as const,
+                    name: req.tool.name,
+                    description: req.tool.description,
+                    parameters: req.tool.schema,
+                    strict: true,
+                  },
+                ],
+              }),
+          store: false,
+          stream: true,
+        },
+        { signal: req.signal },
+      );
+      for await (const event of stream) {
+        if (event.type === 'response.output_text.delta') {
+          text.push(event.delta);
+          events.text(event.delta);
+        } else if (
+          event.type === 'response.output_item.added' &&
+          event.item.type === 'function_call'
+        ) {
+          events.toolStarted();
+        } else if (event.type === 'response.completed' || event.type === 'response.incomplete') {
+          final = event.response;
+        } else if (event.type === 'response.failed' || event.type === 'error') {
+          throw providerError('provider_unavailable', 'the response failed');
+        }
+      }
+    } catch (err) {
+      throw classify(err, req.signal);
+    }
+    if (final === undefined) throw providerError('provider_unavailable', 'the stream ended early');
+    let toolInput: unknown = null;
+    for (const item of final.output) {
+      if (item.type === 'message') {
+        for (const content of item.content) {
+          if (content.type === 'refusal') throw providerError('content_blocked');
+        }
+      } else if (item.type === 'function_call' && toolInput === null) {
+        toolInput = parseArguments(item.arguments);
+      }
+    }
+    const reason = final.incomplete_details?.reason;
+    if (reason === 'content_filter') throw providerError('content_blocked');
+    if (reason === 'max_output_tokens' && toolInput !== null) {
+      throw providerError('invalid_output', 'tool input was cut off');
+    }
+    return {
+      text: text.join(''),
+      toolInput,
+      model: final.model,
+      usage: {
+        input_tokens: final.usage?.input_tokens ?? 0,
+        output_tokens: final.usage?.output_tokens ?? 0,
+      },
+      finish: reason === 'max_output_tokens' ? 'max_tokens' : 'stop',
+    };
   }
 
   async generateText(req: AiTextRequest, apiKey: string): Promise<AiTextResult> {
@@ -98,6 +187,104 @@ export class NewApiProvider implements AIProvider {
     return fetchRelayModels(base, apiKey, effectiveTimeout(this.options.timeoutMs, timeoutMs));
   }
 
+  /** QC-208 頁間: one streamed Chat Completions turn through the relay. */
+  async streamChat(
+    req: AiChatRequest,
+    apiKey: string,
+    baseUrl: string | undefined,
+    events: AiChatEvents,
+  ): Promise<AiChatResult> {
+    const baseURL = this.options.baseUrl ?? baseUrl;
+    if (baseURL === undefined) throw providerError('missing_key');
+    const client = new OpenAI({
+      apiKey,
+      baseURL,
+      organization: null,
+      project: null,
+      maxRetries: 0,
+      timeout: this.options.timeoutMs,
+      fetchOptions: { redirect: 'error' },
+    });
+    const text: string[] = [];
+    const args: string[] = [];
+    let called = false;
+    let finish: string | null = null;
+    let model = req.model;
+    let usage = { input_tokens: 0, output_tokens: 0 };
+    try {
+      const stream = await client.chat.completions.create(
+        {
+          model: req.model,
+          max_completion_tokens: req.maxOutputTokens,
+          messages: [
+            { role: 'system' as const, content: `${req.system}\n\n${req.context}` },
+            ...req.messages.map((m) => ({ role: m.role, content: m.text })),
+          ],
+          ...(req.tool === undefined
+            ? {}
+            : {
+                tools: [
+                  {
+                    type: 'function' as const,
+                    function: {
+                      name: req.tool.name,
+                      description: req.tool.description,
+                      parameters: req.tool.schema,
+                      strict: true,
+                    },
+                  },
+                ],
+              }),
+          stream: true,
+          stream_options: { include_usage: true },
+        },
+        { signal: req.signal },
+      );
+      for await (const chunk of stream) {
+        if (chunk.model) model = chunk.model;
+        if (chunk.usage) {
+          usage = {
+            input_tokens: chunk.usage.prompt_tokens,
+            output_tokens: chunk.usage.completion_tokens,
+          };
+        }
+        const choice = chunk.choices[0];
+        if (choice === undefined) continue;
+        const delta = choice.delta;
+        if (typeof delta.content === 'string' && delta.content !== '') {
+          text.push(delta.content);
+          events.text(delta.content);
+        }
+        // Only the first call counts: one tool, one target.
+        const call = delta.tool_calls?.find((c) => c.index === 0);
+        if (call !== undefined) {
+          if (!called) {
+            called = true;
+            events.toolStarted();
+          }
+          if (call.function?.arguments !== undefined) args.push(call.function.arguments);
+        }
+        if (choice.finish_reason !== null) finish = choice.finish_reason;
+      }
+    } catch (err) {
+      if (err instanceof OpenAI.APIError && typeof err.status === 'number') {
+        // The relay's error may echo the configured URL or request content.
+        throw providerError(codeForStatus(err.status), undefined, err.status);
+      }
+      throw classify(err, req.signal);
+    }
+    if (finish === 'content_filter') throw providerError('content_blocked');
+    if (finish === 'length' && called)
+      throw providerError('invalid_output', 'tool input was cut off');
+    return {
+      text: text.join(''),
+      toolInput: called ? parseArguments(args.join('')) : null,
+      model,
+      usage,
+      finish: finish === 'length' ? 'max_tokens' : 'stop',
+    };
+  }
+
   async generateText(req: AiTextRequest, apiKey: string, baseUrl?: string): Promise<AiTextResult> {
     const baseURL = this.options.baseUrl ?? baseUrl;
     if (baseURL === undefined) throw providerError('missing_key');
@@ -155,6 +342,15 @@ export class NewApiProvider implements AIProvider {
       },
       finish: choice.finish_reason === 'length' ? 'max_tokens' : 'stop',
     };
+  }
+}
+
+/** A function call's JSON arguments; unparsable ones are the model's fault (`invalid_output`). */
+function parseArguments(raw: string): unknown {
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    throw providerError('invalid_output', 'tool arguments are not JSON');
   }
 }
 

@@ -81,6 +81,8 @@ import { WorkComposer } from './works/work-composer.js';
 import { registerMountRoutes } from './routes/mounts.js';
 import { registerAiRoutes } from './routes/ai.js';
 import { registerAiTextRoutes } from './routes/ai-text.js';
+import { registerConversationRoutes } from './routes/conversation.js';
+import { ConversationService } from './conversation/conversation-service.js';
 import { ExtractAiService } from './ai/extract-tasks.js';
 import { TextAiService } from './ai/text-tasks.js';
 import { VideoAiService, type VideoOptions } from './ai/video-tasks.js';
@@ -303,6 +305,8 @@ export interface CreatorHubServer {
   publications: PublicationService;
   /** The local semantic model (QC-143). */
   semanticModel: SemanticModelStore;
+  /** 頁間 conversations (QC-208). */
+  conversation: ConversationService;
 }
 
 function isHttpError(err: unknown): err is Error & { statusCode: number } {
@@ -455,6 +459,21 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     aiOptions,
   );
   const prompts = new PromptService(db, ai, works, feed);
+  const extract = new ExtractAiService(ai, works, variants, assets);
+  // 公眾號 accounts that can take a draft, for the publish checklist.
+  const draftAccounts = () => publishAccounts.list().items.filter((a) => a.relay !== null);
+  // Registers its job executor before the job runner starts (requeued replies).
+  const conversation = new ConversationService(
+    db,
+    feed,
+    ai,
+    works,
+    variants,
+    prompts,
+    extract,
+    idempotency,
+    draftAccounts,
+  );
   const images = new ImageAiService(
     ai,
     works,
@@ -885,7 +904,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
   registerProjectRoutes(app, projects, projectRules);
   registerProjectGroupRoutes(app, projects, projectGroups);
   await registerWorkThumbnailRoutes(app, works);
-  registerEventRoutes(app, feed, options.heartbeatMs, scope, agentActivity);
+  registerEventRoutes(app, feed, options.heartbeatMs, scope, agentActivity, conversation);
   registerAgentActivityRoutes(
     app,
     agentActivity,
@@ -907,7 +926,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
   registerMountRoutes(app, mounts);
   registerMediaRoutes(app, media, assets, signer, tokens, workLinks, works);
   registerVariantRoutes(app, variants, textScripts, {
-    draftAccounts: () => publishAccounts.list().items.filter((a) => a.relay !== null),
+    draftAccounts,
     checkAiJob: (workId, jobId) => {
       const job = ai.get(jobId);
       // Results are cached per video, so a job may have been made for another
@@ -939,8 +958,9 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     new TextAiService(ai, works, variants, prompts),
     ai,
     idempotency,
-    new ExtractAiService(ai, works, variants, assets),
+    extract,
   );
+  registerConversationRoutes(app, conversation);
   registerAiPromptRoutes(app, prompts, ai, idempotency);
   registerAiVideoRoutes(
     app,
@@ -991,6 +1011,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     sleep,
     publishAccounts,
     publications,
+    conversation,
   };
 }
 
