@@ -1,3 +1,11 @@
+## QC-206: AI 面板「簡體中文」與模型晶片高度不齊
+
+**Priority:** P3 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+使用者 2026-12-05 截圖：AI 面板底部輸入框上方的輸出語言鈕「簡体中文」和模型鈕「Gemini · 3.5-flash-lite」高度不一致，要對齊（同高、同基線、同圓角）。小改動輕交付。
+
+**Done:** 2026-12-05。根因：v2 的 `.ai2__choices` 沒套共用 `.ai-choices` flex 列，兩個 inline-flex 按鈕落在行內基線上被帶偏；包裝層加 `ai-choices`，沒寫死高度。e2e 斷言兩鈕 height／y 相等（拿掉修正會紅）。一般／動效／v1 各 2/2。子會話約 3 分鐘，派工到合併約 7 分鐘。
+
 ## QC-205: 改名時同步正文首個相同的 H1
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
