@@ -1,3 +1,9 @@
+## QC-210: 頁間正文揭示動效（筆尖與橡皮）
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
+
+**Done:** 2026-12-05。`RevealLayer`（aria-hidden，CSS Custom Highlight 讓底下已寫入的正文透明，疊層重畫同位置字形，不跳位）；只擦實際改動的詞；同行後文隨筆尖推移或收攏，任何一格空白 ≤ 1 字寬（實測 6／12 px）；跨行、Markdown、刪除、>60 字降級為區塊標記＋差異；減少動態效果與 lite 靜態、測試模式直達。先接現有 v2 改寫，對話待 QC-209。e2e reveal-v2 一般／動效各 3/3，v1 lane 列 v2Only。
+
 ## QC-208: 頁間後端：作品對話、串流、改寫工具、MCP
 
 **Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend
