@@ -1,5 +1,13 @@
 
 
+## QC-207: 「頁間」作品助手原型
+
+**Priority:** P1 | **Assignee:** qc-prototype | **Tags:** prototype
+
+在 Design 畫布做 v2 右欄「頁間」的可互動原型：每篇作品一段對話，跨創作、適配、發布；正文改寫的筆尖與擦寫動效，A（靜態範圍＋差異）與 B（範圍＋筆尖＋局部擦寫）可切換；涵蓋短句、長段降級、等待時切平台、停止、409、減少動態效果。需求與總監判斷見 `docs/design/prototype/qc207/brief.md`。帳本條目 PT-20261205-001。使用者核准後才開後端（對話、串流、MCP）與前端施工任務。
+
+**Started:** 2026-12-05
+
 ## QC-159: e2e 自動版面檢查（多寬度）
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3, test
