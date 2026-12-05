@@ -43,6 +43,18 @@
 
 v1 lane：列入 `e2e/v1-lane.json` 的 `v2Only`。原因是 v1 沒有作品列，改名走分頁與作品庫，已有 QC-052 的測試；這支自己切到 v2，一般 lane 已跑。
 
+## 驗證（輕量級）
+
+總監 2026-12-05 改為輕量級。已經在跑的整套 gate（開跑負載 4.17）在 e2e 階段停掉，不算閘門結果。
+
+| 項目 | 結果 | 負載 |
+| --- | --- | --- |
+| typecheck、lint（`eslint .`）、format:check | 全部通過（最後一個 commit 上重跑） | 開跑約 15.1（剛停 gate 的殘留），e2e 前已降到 7.7 |
+| 單元測試 | 全部套件通過：mac 709、mac-server 743、其他 401，合計 1853 passed、0 failed。這是被停掉那次 gate 先跑完的，在 9a77a8ee 上 | 4.17 |
+| e2e 一般 | `title-rename-v2`、`library-actions`（含 QC-052 分頁改名）、`editor-tabs`、`shell-v2`：13 passed、0 failed、0 skipped，13 total，29 s | 6.46 |
+| e2e 動效 | 同上 4 支：13 passed、0 failed、0 skipped，13 total，36 s | 5.90 |
+| e2e v1 退路 | 和 v1 有關的 `library-actions`、`editor-tabs`：9 passed、0 failed、0 skipped，9 total，22 s。`title-rename-v2`、`shell-v2` 是 v2Only，不跑 | 5.27 |
+
 ## 截圖
 
 並排圖在 `docs/evidence/qc204/`，左邊是改前 main 5e263987，右邊是改後，都是雙擊標題之後的畫面：
