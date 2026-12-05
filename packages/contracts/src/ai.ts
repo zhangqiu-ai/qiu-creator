@@ -482,6 +482,16 @@ export const AiTaskSchema = z.discriminatedUnion('type', [
     language_source: AiLanguageSourceSchema,
   }),
   z.object({
+    /**
+     * A 頁間 reply (QC-208): the conversation message it streams into. The
+     * target, command and bases live on the messages (`conversation.ts`).
+     */
+    type: z.literal('conversation'),
+    message_id: IdSchema,
+    reply_to: IdSchema,
+    ...LanguageMarks,
+  }),
+  z.object({
     /** 發布資料「從正文提取」for one platform (QC-138). */
     type: z.literal('platform_extract'),
     platform: PlatformSchema,

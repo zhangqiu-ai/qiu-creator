@@ -85,6 +85,14 @@ export const ChangeActionSchema = z.enum([
   /** Progress of a multi-step AI job; `data.phase`, `data.uploaded_bytes`, `data.total_bytes` (QC-023). */
   'ai_job.progress',
   /**
+   * QC-208 頁間 (entity `work`): a conversation message was added or changed
+   * status; `data.message_id`, `data.role`, `data.status`. Live reply text
+   * comes as `conversation.stream` blocks; refetch the conversation for it.
+   */
+  'conversation.message',
+  /** QC-208: the work's conversation was cleared (entity `work`); `data.cleared`. */
+  'conversation.cleared',
+  /**
    * The prompt library changed (QC-075; entity `system`, id `prompts`):
    * `data.action` is created, updated, deleted, reordered or imported, `data.ids`.
    */
