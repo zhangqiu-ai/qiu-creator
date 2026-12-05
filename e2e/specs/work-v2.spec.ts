@@ -173,7 +173,9 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await expect(
       platbar.getByRole('tab', { name: /小紅書/ }).getByRole('img', { name: '超出上限' }),
     ).toBeVisible();
-    await expect(status(page)).toContainText('小紅書');
+    // QC-203: the status bar does not repeat the platforms; the tab above is where 小紅書 says it.
+    await expect(status(page)).not.toContainText('小紅書');
+    await expect(status(page).locator('[data-platform-icon]')).toHaveCount(0);
     await expect(bar(page).getByRole('button', { name: /^查看發布預覽/ })).toBeVisible();
     // The original is a read-only reference here (M4): no format toolbar, 編輯原稿 instead.
     await expect(pane(page).locator('main .v2-edtb')).toHaveCount(0);

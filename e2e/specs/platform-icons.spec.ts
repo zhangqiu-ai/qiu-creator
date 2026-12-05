@@ -53,7 +53,7 @@ const VARIANTS = [
 ] as const;
 
 for (const v of VARIANTS) {
-  test(`平台圖標：分頁、狀態列、發布檢查、預覽角標、同步對話框、草稿標記都用平台自己的圖標（QC-198，${v.name}）`, async ({
+  test(`平台圖標：分頁、發布的狀態列、發布檢查、預覽角標、同步對話框、草稿標記都用平台自己的圖標（QC-198，${v.name}）`, async ({
     desktop,
   }) => {
     test.setTimeout(180_000);
@@ -130,12 +130,14 @@ for (const v of VARIANTS) {
       await shot(page, `${v.name}-2-adapt-tabs`);
     });
 
-    await test.step('適配的狀態列：現在的平台與其他三個都帶圖標，加起來四個各一', async () => {
+    await test.step('適配的狀態列：沒有各平台摘要（QC-203），右邊只有原稿版本與儲存狀態', async () => {
       const bar = pane(page).getByRole('contentinfo', { name: '狀態列' });
-      expect((await drawn(bar)).sort()).toEqual([...IDS].sort());
-      // QC-196: the save state is on the bar's right, beside the platforms on its left.
+      await expect(bar.locator('[data-platform-icon]')).toHaveCount(0);
+      await expect(bar.locator('.v2-status__left')).toHaveText('');
+      await expect(bar.locator('.v2-status__right')).toContainText(/原稿 r\d+/);
       await expect(bar.locator('.v2-status__right')).toContainText('已儲存');
-      await expect(bar.locator('.v2-status__left [data-platform-icon]')).toHaveCount(4);
+      // The platforms are named by the tabs above, each with its icon.
+      expect(await drawn(await platformTabs(page))).toEqual([...IDS]);
       await shot(page, `${v.name}-3-adapt-status`);
     });
 
