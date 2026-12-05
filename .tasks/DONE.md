@@ -1,3 +1,11 @@
+## QC-204: 作品頁頂列標題雙擊原地改名
+
+**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
+
+使用者 2026-12-05 截圖（作品頁頂列「秋哥助手 / 共享盘里的老 Excel 不用重写！…」）：「支持雙擊原地改名」。頂列麵包屑裡的作品標題雙擊變成輸入框，Enter／失焦存、Esc 取消、空白不存；走和分頁雙擊改名（QC-052）同一條改名路徑，帶 base_revision、409 照既有提示處理；長標題輸入框不撐破頂列。先查清楚作品標題與正文第一個 H1 的關係（截圖裡兩者相同），寫在交付說明，不改既有同步規則。互動用 UI SDK；動工前重查設計參考庫。補 e2e（雙擊、Enter、Esc、衝突），v1 lane 依情況列 v2Only。
+
+**Done:** 2026-12-05（中途改為針對性驗證）。頂列標題雙擊變 RenameField（UI SDK Input，全選原標題），Enter／失焦存、Esc 取消、空白不存；走 renameTab 同一路徑帶 base_revision，409 照分頁改名提示並還原；長標題不擠走右側按鈕（1440、1024）；唯讀作品不提供；提示加「雙擊可改名」。作品標題與正文首個 H1 是分開的（標題存 DB／revision，H1 在 Markdown；只有外部資料夾首次索引取 H1），改名不動 H1——是否要同步待使用者決定。驗證：typecheck／lint／format 過；單元 1853/0；e2e title-rename-v2、library-actions、editor-tabs、shell-v2 一般 13/13、動效 13/13、v1 9/9（負載 5–6.5），409 是真衝突、拿掉雙擊兩支新測試都會失敗。派工 04:50 → 交付 05:07 → 合併 05:08。NOT_VERIFIED：深色截圖。
+
 ## QC-203: 適配狀態列拿掉各平台摘要
 
 **Priority:** P2 | **Assignee:** qc-bugfix | **Tags:** frontend
