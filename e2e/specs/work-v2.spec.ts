@@ -7,6 +7,7 @@ import {
   editorSide,
   expectSideOn,
   openFan,
+  pickStage,
   stageFan,
   stages,
   toggleSideTab,
@@ -85,7 +86,7 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await expect(bar(page)).toContainText('阳台种菜');
     await expect(bar(page)).toContainText('創作中');
     await expectStage(page, '創作');
-    await expect(bar(page).getByRole('button', { name: /^進入適配/ })).toBeVisible();
+    await expect(bar(page).locator('.v2-stage-sw__trigger')).toContainText('創作');
     await expect(status(page)).toContainText('字');
     await expect(status(page)).toContainText('已儲存');
     // QC-161 M3: 視覺／源碼 is at the status bar's right; the version is in 屬性.
@@ -190,7 +191,7 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     // QC-203: the status bar does not repeat the platforms; the tab above is where 小紅書 says it.
     await expect(status(page)).not.toContainText('小紅書');
     await expect(status(page).locator('[data-platform-icon]')).toHaveCount(0);
-    await expect(bar(page).getByRole('button', { name: /^查看發布預覽/ })).toBeVisible();
+    await expect(bar(page).locator('.v2-stage-sw__trigger')).toContainText('適配');
     // The original is a read-only reference here (M4): no format toolbar, 編輯原稿 instead.
     await pane(page).locator('.v2-stage').getByRole('button', { name: '查看原稿' }).click();
     await expect(pane(page).locator('main .v2-edtb')).toHaveCount(0);
@@ -254,9 +255,7 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
   });
 
   await test.step('發布：預覽加發布檢查；跟隨只在正文，並且管高亮（M0）', async () => {
-    await bar(page)
-      .getByRole('button', { name: /^查看發布預覽/ })
-      .click();
+    await pickStage(page, '發布');
     await expectStage(page, '發布');
     await expect(pane(page).locator('main')).toBeHidden();
     // M5 (V-06): 發布檢查 is the chosen platform's items; the status bar gives their counts.

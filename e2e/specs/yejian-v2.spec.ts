@@ -250,3 +250,24 @@ test('頁間：適配中 /提取發布資料 在頁間提取，寫進目前平�
   await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
   expect((await c.works.get(work.id)).markdown).toBe(BODY);
 });
+
+test('AI：選取正文段落後底色保留、輸入框顯示引用、送出後聊天氣泡附帶引用（QC-218）', async ({
+  desktop,
+}) => {
+  const { page, upstream } = desktop;
+  await open(desktop);
+  // Select the second paragraph in the visual editor.
+  await content(page).getByText(P2).click({ clickCount: 3 });
+  await expect(chip(page)).toContainText('原稿 · 選取');
+  // Move focus to the AI composer: persistent highlight stays on the paragraph, quote shows in box.
+  await input(page).click();
+  await expect(content(page).locator('[data-ai-sel]')).toHaveCount(1);
+  await expect(panel(page).locator('.yj-quote')).toContainText(P2);
+  upstream.script('anthropic', streamed('anthropic', { chunks: ['這段可以更緊湊。'] }));
+  await input(page).fill('這段怎麼改？');
+  await input(page).press('Enter');
+  const authorBubble = panel(page).locator('.yj-u').last();
+  await expect(authorBubble.locator('.yj-u__quote')).toContainText(P2);
+  await expect(authorBubble).toContainText('這段怎麼改？');
+  await expect(panel(page).locator('.yj-a').last()).toContainText('這段可以更緊湊。');
+});

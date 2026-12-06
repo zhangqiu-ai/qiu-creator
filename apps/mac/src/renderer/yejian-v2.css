@@ -418,6 +418,79 @@
   border-radius: var(--ui-radius-md);
   background: var(--ui-bg-surface);
 }
+/* QC-218: quoted selection excerpt inside the composer and author message bubbles. */
+:root[data-shell='v2'] .yj-quote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 8px 0;
+  padding: 6px 8px;
+  border-radius: var(--ui-radius-sm);
+  background: color-mix(in srgb, var(--ui-accent-ai) 8%, var(--ui-bg-subtle));
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  min-width: 0;
+}
+:root[data-shell='v2'] .yj-quote__bar {
+  flex: none;
+  width: 2.5px;
+  align-self: stretch;
+  border-radius: 2px;
+  background: var(--ui-accent-ai);
+}
+:root[data-shell='v2'] .yj-quote__text {
+  flex: 1 1 0;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+:root[data-shell='v2'] .yj-quote__x {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .yj-u__quote {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
+  margin: 0 0 6px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: color-mix(in srgb, var(--ui-accent-ai) 10%, transparent);
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+:root[data-shell='v2'] .yj-u__quote:hover {
+  background: color-mix(in srgb, var(--ui-accent-ai) 16%, transparent);
+}
+:root[data-shell='v2'] .yj-u__qbar {
+  flex: none;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--ui-accent-ai);
+}
+:root[data-shell='v2'] .yj-u__qtext {
+  flex: 1 1 0;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+:root[data-shell='v2'] .yj-u__body {
+  min-width: 0;
+}
 :root[data-shell='v2'] .yj-box:focus-within {
   border-color: var(--ui-accent-ai);
   box-shadow: 0 0 0 3px var(--yj-ai-soft);

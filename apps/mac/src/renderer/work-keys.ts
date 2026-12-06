@@ -6,7 +6,7 @@
  */
 
 /** The sidebar's tabs in the order of their keys: n = 1 … 6. */
-export const SIDE_KEY_TABS = ['ai', 'history', 'assets', 'props', 'glance', 'proposals'] as const;
+export const SIDE_KEY_TABS = ['ai', 'assets', 'history', 'props', 'glance', 'proposals'] as const;
 export type SideKeyTab = (typeof SIDE_KEY_TABS)[number];
 
 interface Keys {

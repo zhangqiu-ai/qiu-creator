@@ -38,7 +38,12 @@ import { AiPanel, type AiSelection, type AiTab } from './AiPanel.js';
 import { AI_BLOCK_LABEL, AiProviders, RewriteSession } from './ai-session.js';
 import { FullTextSession } from './ai-fulltext.js';
 import { ImageGenSession } from './ai-images.js';
-import { chooseModel, useCostConfirm } from './AiImageTab.js';
+import {
+  SegmentedControl,
+  SegmentedControlIndicator,
+  SegmentedControlItem,
+} from '@ui-sdk/react/segmented-control';
+import { AiImageTab, chooseModel, useCostConfirm } from './AiImageTab.js';
 import { InlineAi } from './InlineAi.js';
 import { RevealLayer, rewriteSource } from './RevealLayer.js';
 import { currentMotionMode } from './motion-mode.js';
@@ -483,7 +488,14 @@ function SessionEditor({
     setRewriteTarget(null);
   }, []);
   const [tabRequest, setTabRequest] = useState<{ tab: AiTab; n: number } | undefined>(undefined);
+  /** QC-218: in v2, AI images live inside the 素材 sidebar tab alongside work assets. */
+  const [assetsTab, setAssetsTab] = useState<'assets' | 'images'>('assets');
   const showAiTab = (tab: AiTab) => {
+    if (isV2() && tab === 'image') {
+      side.show('assets');
+      setAssetsTab('images');
+      return;
+    }
     side.show('ai');
     setTabRequest((r) => ({ tab, n: (r?.n ?? 0) + 1 }));
   };
@@ -1017,6 +1029,21 @@ function SessionEditor({
       }
     };
   }, [proposalsShown, mode, proposalHits, editorKey, state.epoch, state.draft.markdown]);
+
+  // QC-218: keep a persistent selection tint on selected paragraph(s) even when focus moves to the AI composer.
+  useEffect(() => {
+    if (!v2 || !selectedText || selectionRange === null || mode !== 'visual') return;
+    const frame = requestAnimationFrame(() => {
+      for (const el of editor.current?.blockElements(selectionRange) ?? [])
+        el.dataset['aiSel'] = '';
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      for (const el of docRef.current?.querySelectorAll<HTMLElement>('[data-ai-sel]') ?? []) {
+        delete el.dataset['aiSel'];
+      }
+    };
+  }, [v2, selectedText, selectionRange, mode, editorKey, state.epoch, state.draft.markdown]);
 
   const readOnly = state.readOnly !== null;
   // A new work's 未命名, or nothing: no title to write a draft from (V-10 ①).
@@ -1915,6 +1942,9 @@ function SessionEditor({
                         selected: selectedText,
                         bodyWords: countWords(state.draft.markdown),
                         bodyMarkdown: state.draft.markdown,
+                        onClearSelection: () => {
+                          setSelectedText(false);
+                        },
                         onLocate: locateRange,
                         onLocateField: (platform, field) => {
                           const frame = workFrame();
@@ -1965,22 +1995,83 @@ function SessionEditor({
               onRestore={(rid) => session.restore(rid)}
             />
           ),
-          assets: (
-            <AssetDrawer
-              client={client}
-              workId={work.id}
-              disabledReason={insertBlocked}
-              onUpload={() => {
-                fileInput.current?.click();
-              }}
-              onInsert={(asset) => {
-                void insert?.insertAsset(asset, takeWhere());
-              }}
-              onDragAsset={(asset) => {
-                draggedAsset.current = asset;
-              }}
-            />
-          ),
+          assets:
+            v2 && ai !== null ? (
+              <div className="v2-assets-side">
+                <div className="v2-assets-side__head">
+                  <SegmentedControl
+                    className="ui-seg ui-seg--sm v2-assets-side__seg"
+                    aria-label={t('editorSide.assets')}
+                    value={assetsTab}
+                    onValueChange={(v) => {
+                      if (v === 'assets' || v === 'images') setAssetsTab(v);
+                    }}
+                  >
+                    <SegmentedControlIndicator className="ui-seg__indicator" />
+                    <SegmentedControlItem value="assets" className="ui-seg__item">
+                      {t('editorSide.assets')}
+                    </SegmentedControlItem>
+                    <SegmentedControlItem value="images" className="ui-seg__item">
+                      {t('yejian.images')}
+                      {imagesBusy && <span className="v2-assets-side__dot" aria-hidden="true" />}
+                    </SegmentedControlItem>
+                  </SegmentedControl>
+                </div>
+                <div className="v2-assets-side__body">
+                  {assetsTab === 'assets' ? (
+                    <AssetDrawer
+                      client={client}
+                      workId={work.id}
+                      disabledReason={insertBlocked}
+                      onUpload={() => {
+                        fileInput.current?.click();
+                      }}
+                      onInsert={(asset) => {
+                        void insert?.insertAsset(asset, takeWhere());
+                      }}
+                      onDragAsset={(asset) => {
+                        draggedAsset.current = asset;
+                      }}
+                    />
+                  ) : (
+                    <div className="yj-images">
+                      <AiImageTab
+                        images={ai.images}
+                        selectionText={
+                          aiSelection.range === null
+                            ? ''
+                            : state.draft.markdown.slice(
+                                aiSelection.range.start,
+                                aiSelection.range.end,
+                              )
+                        }
+                        readOnly={readOnly}
+                        insertOffset={insertOffset}
+                        onOpenSettings={() => {
+                          void session.save().finally(() => onOpenSettings?.());
+                        }}
+                        onNotice={setNotice}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <AssetDrawer
+                client={client}
+                workId={work.id}
+                disabledReason={insertBlocked}
+                onUpload={() => {
+                  fileInput.current?.click();
+                }}
+                onInsert={(asset) => {
+                  void insert?.insertAsset(asset, takeWhere());
+                }}
+                onDragAsset={(asset) => {
+                  draggedAsset.current = asset;
+                }}
+              />
+            ),
         }}
       />
 
