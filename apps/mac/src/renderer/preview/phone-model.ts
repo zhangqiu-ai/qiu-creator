@@ -8,11 +8,11 @@ import type { Platform } from '@qiu-creator/contracts';
  */
 
 /** The three screens of every platform, in swipe order. */
-export const SCREENS = ['publish', 'feed', 'body'] as const;
+export const SCREENS = ['publish', 'body', 'feed'] as const;
 export type Screen = (typeof SCREENS)[number];
 
-/** The screens drawn in the phone (QC-138: 發布資料 is cards beside it, not in it). */
-export const PHONE_SCREENS = ['feed', 'body'] as const;
+/** The screens drawn in the phone (QC-138: 發布資料 is cards beside it, not in it; QC-223: 正文 on the left, 刷到時 on the right). */
+export const PHONE_SCREENS = ['body', 'feed'] as const;
 
 /** A per-platform field: `own` is true when the platform overrides the source (「自訂」). */
 export interface PhoneField<T> {

@@ -113,7 +113,7 @@ export interface PreviewPrefs {
 
 export const DEFAULT_PREFS: PreviewPrefs = {
   zoom: FIT_HEIGHT,
-  screen: 'feed',
+  screen: 'body',
   follow: true,
 };
 

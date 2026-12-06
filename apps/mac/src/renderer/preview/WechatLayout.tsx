@@ -1,3 +1,4 @@
+import { PlatformIcon } from '@qiu-creator/platform-icons';
 import {
   WECHAT_BODY_LIMIT,
   WECHAT_THEMES,
@@ -584,15 +585,81 @@ export function WechatLayout({
           )}
         {slots.status !== null &&
           createPortal(
-            <div className="wx-layout wx-layout--v2" ref={rowRef}>
-              {draftUi?.area}
-              {rendered.empty && serviceUp && (
-                <p className="wx-empty">{t('wechatLayout.emptyBody')}</p>
-              )}
-              {banners}
-              {uploads}
-              {noteLine}
-            </div>,
+            <section
+              className="v2-wx-card wx-layout wx-layout--v2"
+              ref={rowRef}
+              aria-label={t('draft.sendToDraft')}
+            >
+              <header className="v2-wx-card__head">
+                <span className="v2-wx-card__brand">
+                  <PlatformIcon platform="wechat_mp" size={20} />
+                  <span className="v2-wx-card__title">{t('draft.sendToDraft')}</span>
+                </span>
+                {more}
+              </header>
+              {/* QC-223: visual transfer pipeline with animated beam while sending to WeChat Drafts. */}
+              <div
+                className="v2-wx-pipe"
+                data-state={draftUi?.sending ? 'sending' : draftUi?.done ? 'done' : 'idle'}
+                aria-hidden="true"
+              >
+                <span className="v2-wx-pipe__node">
+                  <Icon name="doc" size={15} />
+                </span>
+                <span className="v2-wx-pipe__track">
+                  <span className="v2-wx-pipe__beam" />
+                </span>
+                <span className="v2-wx-pipe__node">
+                  <Icon name="send" size={14} />
+                </span>
+                <span className="v2-wx-pipe__track v2-wx-pipe__track--2">
+                  <span className="v2-wx-pipe__beam" />
+                </span>
+                <span className="v2-wx-pipe__node v2-wx-pipe__node--wx">
+                  <PlatformIcon platform="wechat_mp" size={16} />
+                </span>
+              </div>
+              <div className="v2-wx-card__acts">
+                {draftUi?.button ?? (
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn--primary ui-btn--sm"
+                    disabled={!canCopy}
+                    aria-keyshortcuts="Meta+Shift+C"
+                    onClick={start}
+                  >
+                    <Icon name="copy" size={13} />
+                    {t('wechatLayout.copy')}
+                  </button>
+                )}
+                {draftUi !== null && (
+                  <button
+                    type="button"
+                    className="ui-btn ui-btn--secondary ui-btn--sm"
+                    disabled={!canCopy}
+                    aria-keyshortcuts="Meta+Shift+C"
+                    onClick={start}
+                  >
+                    <Icon name={copied ? 'check' : 'copy'} size={13} />
+                    {copied ? (
+                      <span role="status">{t('wechatLayout.copied')}</span>
+                    ) : (
+                      t('wechatLayout.copy')
+                    )}
+                  </button>
+                )}
+              </div>
+              <div className="v2-wx-card__body">
+                {draftUi?.area}
+                {rendered.empty && serviceUp && (
+                  <p className="wx-empty">{t('wechatLayout.emptyBody')}</p>
+                )}
+                {banners}
+                {uploads}
+                {noteLine}
+              </div>
+              <footer className="v2-wx-card__foot">{t('wechatLayout.previewIsPaste')}</footer>
+            </section>,
             slots.status,
           )}
         {draftUi?.dialogs}
