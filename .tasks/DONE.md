@@ -1,3 +1,9 @@
+## QC-223: 發布頁正文居左、移除頂列冗餘阻塞鈕、公眾號草稿箱並排傳輸卡片與單行工具列
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
+
+**Done:** 2026-12-06。依使用者實機檢視公眾號發布頁回饋完成四項重構：（1）`phone-model.ts`、`preview-prefs.ts`、`PreviewPanel.tsx` 將預覽畫面順序改為「正文」在左、「刷到時」在右，預設「正文」；（2）`WorkFrameV2.tsx` 移除模式列右上角冗餘的 `(!) N 項阻塞` 按鈕，只保留預覽工具列單一發布檢查晶片；（3）`PreviewStage.tsx`、`WechatLayout.tsx`、`useDraftSend.tsx` 與 `adapt-v2.css` 將「傳到草稿箱」移入公眾號發布頁並與手機預覽左右並排（`.pv-stage--split`＋`.v2-wx-card`），加入三節點微信綠流動光束傳輸動效（`.v2-wx-pipe`、`qc-wx-beam`、`qc-wx-pulse`，支援 `prefers-reduced-motion` 與 lite 模式）；（4）`PreviewPanel.tsx` 將原本四行零散文字與排版列收斂為單一工具列（`[正文｜刷到時]`、`+ 跟隨`、`排版`、縮放與檢查晶片），狀態／帳號／操作／頁尾整潔歸位進草稿箱卡片。設計參考庫 `qiuge-design`（commit `1daa68c`）已查，無新增適用卡片。驗證：Prettier、ESLint、`@qiu-creator/mac` typecheck、3 支相關 e2e（`publish-v2`、`adapt-publish-layout-v2`、`work-v2`，共 5 tests）一般與動效兩條全綠（負載 3.69–5.34），並實際截圖驗收。
+
 ## QC-222: 修復平台分頁列與右側欄底線錯位及圖標溢出裁切／重複狀態徽章
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend, bugfix
