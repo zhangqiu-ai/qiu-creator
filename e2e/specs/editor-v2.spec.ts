@@ -310,6 +310,7 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
       requestAnimationFrame(frame);
     })()`);
     await toggleSideTab(page, '素材');
+    await pane(page).locator('.v2-assets-side__seg').getByRole('radio', { name: '素材' }).click();
     const drawer = side(page).getByRole('complementary', { name: '素材抽屜' });
     const tiles = drawer.getByRole('option');
     await expect(tiles).toHaveCount(5);

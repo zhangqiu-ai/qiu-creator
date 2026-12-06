@@ -156,7 +156,7 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
       json({ summary: '六平米阳台、四棵番茄，一个夏天收了二十斤。' }),
       json({ tags: ['阳台种菜', '番茄', '新手园艺'] }),
     );
-    await pane(page).getByRole('button', { name: 'AI 智能完善' }).click();
+    await page.keyboard.press('Alt+Meta+KeyE');
     const intro = page.getByRole('dialog', { name: '第一次用 AI 智能完善' });
     await intro.getByRole('button', { name: '同意並填入' }).click();
     await expect(field(page, '摘要').getByRole('textbox', { name: '摘要' })).toHaveValue(

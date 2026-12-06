@@ -48,6 +48,10 @@ test('v2 素材檢查器：篩選圖片、影片、AI 生成，插入選中的�
   await page.locator('.card-grid .wcard').filter({ hasText: '阳台番茄' }).first().click();
   await expect(pane(page).locator('.qc-md-editor__content')).toBeVisible();
   await showSideTab(page, '素材');
+  await page
+    .locator('.tab-pane:not([hidden]) .v2-assets-side__seg')
+    .getByRole('radio', { name: '素材' })
+    .click();
   const drawer = pane(page).getByRole('complementary', { name: '素材抽屜' });
   const tiles = drawer.getByRole('option');
   await expect(tiles).toHaveCount(2);

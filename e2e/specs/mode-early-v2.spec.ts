@@ -88,7 +88,7 @@ test('v2 作品還在載入就按 ⌥⌘3：打開就是發布模式，預覽與
   await page.keyboard.press('Alt+Meta+2');
   await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
   await expect(
-    pane(page).locator('.v2-stage .v2-adapt-acts').getByRole('button', { name: 'AI 智能完善' }),
+    pane(page).locator('.v2-stage .v2-adapt-acts').getByRole('button', { name: '同步到其他平台' }),
   ).toBeVisible();
   await expect(preview).toBeVisible();
 });

@@ -229,13 +229,13 @@ test('v2 階段切換合併至右上角主按鈕、側邊欄按鈕移至頂列�
     await sideToggle(page).click();
     await expect(sideToggle(page)).toHaveAttribute('data-tip', '收起側邊欄  ⌥⌘0');
     await expect(sideTabEl(page, '歷史')).toHaveAttribute('data-tip', '歷史  ⌃⌘3');
-    // 素材 (2nd tab) integrates 本篇素材 and AI 配圖 (QC-218).
+    // 素材 (2nd tab) integrates AI 配圖 (first, default) and 本篇素材 (QC-218 / QC-221).
     await sideTabEl(page, '素材').click();
     const assetsSeg = pane(page).locator('.v2-assets-side__seg');
-    await expect(assetsSeg.getByRole('radio', { name: '素材' })).toBeChecked();
-    await assetsSeg.getByRole('radio', { name: 'AI 配圖' }).click();
     await expect(assetsSeg.getByRole('radio', { name: 'AI 配圖' })).toBeChecked();
     await assetsSeg.getByRole('radio', { name: '素材' }).click();
+    await expect(assetsSeg.getByRole('radio', { name: '素材' })).toBeChecked();
+    await assetsSeg.getByRole('radio', { name: 'AI 配圖' }).click();
     await sideToggle(page).click();
     await page.mouse.move(700, 600);
   });
