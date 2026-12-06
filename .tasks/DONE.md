@@ -1,3 +1,9 @@
+## QC-225: 內建公眾號封面設計規範 Prompt 並接入封面生成與 2.35:1 AI 配圖
+
+**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend, ai, prompt
+
+**Done:** 2026-12-06。依對話 `23eb3105` 總結的微信公眾號封面實戰規範（`2.35:1` 橫圖＋中央 `1:1` 安全區雙入口構圖、8% 外邊距、核心視覺集中中央 `1:1`、左右自然延伸防穿幫、統一配色與克制留白、禁止文字／浮水印／輔助線），新增內建 Prompt `builtin-wechat-cover`（三語名稱「公眾號封面／公众号封面／WeChat cover」，於「管理 Prompt」可檢視與複製成自訂）；於 `image-tasks.ts` 自動套用至公眾號封面 `AI 生成` 與右側「AI 配圖」`2.35:1 公眾號封面` 比例（保留使用者自訂描述與 `prompt_id` 覆寫並計數 `use_count`）。更新 `ai-prompts.test.ts`、`ai-images.test.ts` 與 `prompts-page`/`audit-fixes` 內建數斷言（6→7）。驗證：Prettier、ESLint、`contracts`／`i18n`／`mac-server`／`mac` typecheck、單元測試全過（`contracts` 31/31、`i18n` 31/31、`mac` 全過、`mac-server` `ai-prompts`＋`ai-images` 27/27）；e2e 因多路平行建置時負載 > 60 暫標 `NOT_VERIFIED`，待負載回落補跑。
+
 ## QC-224: 微信草稿上傳改為四階段各自帶動效（移除頂部裝飾管線）
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
