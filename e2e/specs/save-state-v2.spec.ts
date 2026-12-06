@@ -81,9 +81,10 @@ test('v2 儲存狀態只在狀態列：三個階段都有，頂列沒有；分�
   });
   await oneSaveState(page, /已儲存\s*\d{1,2}:\d{2}/);
 
-  // Where 已儲存 was, nothing: the tabs are where they are on a page with no work in front,
-  // and nothing in the bar comes after them.
+  // Where 已儲存 was, nothing: no save chip in the top bar; the tabs start at the same x/y/height
+  // on both editor and library pages, and only the right sidebar toggle (#v2-top-end) sits after them in editor mode (QC-217).
   const tabsOn = await top(page).locator('.v2-top__tabs').boundingBox();
+  const endOn = await top(page).locator('.v2-top__end').boundingBox();
   const lastOn = await page.evaluate<number>(
     `Math.max(...[...document.querySelector('header.v2-top').children]
       .filter((c) => c.getBoundingClientRect().width > 0 && getComputedStyle(c).position !== 'absolute')
@@ -92,8 +93,12 @@ test('v2 儲存狀態只在狀態列：三個階段都有，頂列沒有；分�
   await library(page);
   await expect(top(page).locator('.v2-top__tabs')).toBeVisible();
   const tabsOff = await top(page).locator('.v2-top__tabs').boundingBox();
-  expect(tabsOn).toEqual(tabsOff);
-  expect(lastOn).toBe((tabsOn?.x ?? 0) + (tabsOn?.width ?? 0));
+  expect({ x: tabsOn?.x, y: tabsOn?.y, height: tabsOn?.height }).toEqual({
+    x: tabsOff?.x,
+    y: tabsOff?.y,
+    height: tabsOff?.height,
+  });
+  expect(lastOn).toBe((endOn?.x ?? 0) + (endOn?.width ?? 0));
 });
 
 test('v2 儲存失敗：三個階段的狀態列都說、都能重試（拿掉頂列後不少警示，QC-196）', async ({

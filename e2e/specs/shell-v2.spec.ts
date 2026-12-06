@@ -290,6 +290,8 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
         shown: number;
         widths: number[];
         areaRight: number;
+        endLeft: number;
+        endRight: number;
         barRight: number;
         free: number | null;
         all: boolean;
@@ -301,6 +303,7 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
         const rect = (e) => e.getBoundingClientRect();
         const slots = [...top.querySelectorAll('.tab-slot')].map(rect);
         const area = rect(top.querySelector('.v2-top__tabs'));
+        const end = rect(top.querySelector('.v2-top__end'));
         const plusEl = top.querySelector('.v2-top__new');
         const plus = plusEl.offsetWidth > 0 ? rect(plusEl) : null;
         const strip = top.querySelector('.tabbar__strip');
@@ -310,6 +313,8 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
           shown: slots.length,
           widths: slots.map((r) => Math.round(r.width)),
           areaRight: area.right,
+          endLeft: end.left,
+          endRight: end.right,
           barRight: rect(top).right,
           free: plus === null ? null : area.right - plus.right,
           all: top.querySelector('.tabbar__all') !== null,
@@ -324,9 +329,10 @@ test('v2 外框：一整欄的側欄、頂列分頁、側欄資訊架構、⌘K 
       expect(Math.min(...state.widths), where).toBeGreaterThanOrEqual(119);
       expect(Math.max(...state.widths), where).toBeLessThanOrEqual(221);
       if (state.scrolls) expect(Math.max(...state.widths), where).toBeLessThanOrEqual(121);
-      // QC-197: no stage in the middle of the bar any more; the tabs' area runs to its 12 px
-      // padding, and 「＋」 is always there, inside it.
-      expect(Math.abs(state.areaRight - (state.barRight - 12)), where).toBeLessThanOrEqual(1);
+      // QC-217: the tabs' area runs right up to the right sidebar toggle (#v2-top-end),
+      // which ends at the bar's 12 px right padding; 「＋」 is always inside the tabs' area.
+      expect(Math.abs(state.areaRight - state.endLeft), where).toBeLessThanOrEqual(1);
+      expect(Math.abs(state.endRight - (state.barRight - 12)), where).toBeLessThanOrEqual(1);
       expect(state.free, where).not.toBeNull();
       expect(state.free ?? -1, where).toBeGreaterThanOrEqual(-0.5);
       // 「⌄」 only when they scroll (here, seven never fit at 120 beside 「＋」).

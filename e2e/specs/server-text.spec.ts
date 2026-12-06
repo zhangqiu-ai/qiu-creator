@@ -87,7 +87,7 @@ test('服務端文字跟隨介面語言：English 的 AI 錯誤、简体的備�
       // message carries only the failure code (QC-208), so there are no technical details.
       const pane = page.locator('.tab-pane:not([hidden])');
       await showSideTab(page, 'AI');
-      const panel = pane.getByRole('complementary', { name: 'Yejian, the work’s AI assistant' });
+      const panel = pane.getByRole('complementary', { name: 'AI, the work’s AI assistant' });
       await panel.locator('.yj-qa').getByRole('button', { name: '/polish', exact: true }).click();
       await panel
         .getByRole('alertdialog')
