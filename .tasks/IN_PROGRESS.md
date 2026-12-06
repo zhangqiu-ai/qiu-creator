@@ -1,5 +1,14 @@
 
 
+## QC-211: 頁間 e2e
+
+**Priority:** P1 | **Assignee:** qc-test | **Tags:** test
+
+快回覆、慢回覆、取消、409、切平台、一次寫入、一次復原；逐幀確認原文不空、段落不跳；一般／動效／v1。QC-209、QC-210 合併後。
+
+
+**Started:** 2026-12-05
+
 ## QC-215: App 適配／發布改為兩欄新版（中央版面）
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** frontend
