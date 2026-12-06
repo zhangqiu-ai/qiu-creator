@@ -1,3 +1,9 @@
+## QC-231: 移動端 6 位配對碼流程與原生 iPhone／iPad Simulator 實機編譯驗收
+
+**Priority:** P1 | **Assignee:** qc-mobile | **Tags:** mobile, verification
+
+**Done:** 2026-12-06。完成移動端 6 位配對碼體驗並在真實 iOS 27.0 模擬器（`ProtoFlow iPhone 17`＋`ProtoFlow iPad`）完成原生 Xcode 建置、端到端配對與視覺驗收：（1）`ConnectScreen.tsx` 新增 `6 位配對碼｜手動貼權杖` 分段切換，串接 `client.devices.pair()` 交換 `chd_...` 權杖、寫入 Keychain 並自動跳轉作品庫；（2）實機模擬器捕獲並修復 5 項細節：未簽章模擬器 Keychain 寫入容錯（`storage.ts`）、iPad Split View 底部安全區（`PadSplitShell.tsx`）、iPhone 編輯器底欄安全區（`WorkDetailScreen.tsx`）、連線頁底部留白與一致化提示文案；（3）以臨時 `mac-server` 完成 iPhone 與 iPad 6 位配對碼端到端連線、SSE 同步、作品庫、編輯器、素材庫與深淺色模式實測（0 RedBox、0 Crash），並收錄 10 張實機模擬器截圖驗收。設計參考庫 `qiuge-design`（commit `1daa68c`）已查，無專用 6 位碼卡片。驗證：Prettier、ESLint、`@qiu-creator/mobile` typecheck、`expo export --platform ios`（7.3MB Hermes bundle）全綠；臨時服務與暫存目錄已清理。
+
 ## QC-232: Mac 設定頁新增「移動端配對（iPhone／iPad）」與已配對裝置管理
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend, mobile
