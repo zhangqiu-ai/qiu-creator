@@ -52,20 +52,83 @@ export class RevealStore {
   }
 }
 
-const stores = new WeakMap<RewriteSession, RevealStore>();
+/** What a source of AI writes tells the layer (a panel rewrite, a 頁間 reply). */
+export type RevealSignal =
+  | { kind: 'send'; range: { start: number; end: number } | null }
+  | {
+      kind: 'written';
+      seq: number;
+      /** What `range` held before the write (empty for an insert). */
+      original: string;
+      /** The whole text after the write. */
+      written: string;
+      range: { start: number; end: number };
+      /** Still the latest write of this source (a later one ends this playback). */
+      current: () => boolean;
+    }
+  | { kind: 'end' };
 
-export function revealFor(rewrite: RewriteSession): RevealStore {
-  let s = stores.get(rewrite);
+export interface RevealSource {
+  subscribeReveal(listener: (s: RevealSignal) => void): () => void;
+}
+
+const stores = new WeakMap<object, RevealStore>();
+
+/** One store per source owner (a RewriteSession, a ConversationSession). */
+export function revealFor(owner: object): RevealStore {
+  let s = stores.get(owner);
   if (s === undefined) {
     s = new RevealStore();
-    stores.set(rewrite, s);
+    stores.set(owner, s);
   }
   return s;
 }
 
-export function useReveal(rewrite: RewriteSession): RevealState {
-  const store = revealFor(rewrite);
+export function useReveal(owner: object): RevealState {
+  const store = revealFor(owner);
   return useSyncExternalStore(store.subscribe, () => store.snapshot);
+}
+
+const rewriteSources = new WeakMap<RewriteSession, RevealSource>();
+
+/** The panel rewrite as a reveal source: send on loading, written on a new `done`. */
+export function rewriteSource(rewrite: RewriteSession): RevealSource {
+  let src = rewriteSources.get(rewrite);
+  if (src !== undefined) return src;
+  src = {
+    subscribeReveal(listener) {
+      let last: RewriteState = rewrite.snapshot;
+      let lastSeq = last.done?.seq ?? null;
+      return rewrite.subscribe((s) => {
+        const prev = last;
+        last = s;
+        const seq = s.done?.seq ?? null;
+        if (s.phase === 'loading' && prev.phase !== 'loading') {
+          listener({ kind: 'send', range: rewrite.target });
+          return;
+        }
+        const done = s.done;
+        if (done !== null && seq !== lastSeq && s.phase === 'idle') {
+          lastSeq = seq;
+          listener({
+            kind: 'written',
+            seq: done.seq,
+            original: done.original,
+            written: done.written,
+            range: done.range,
+            current: () => rewrite.snapshot.done?.seq === done.seq,
+          });
+          return;
+        }
+        lastSeq = seq;
+        // Stopped, failed or discarded before a write: nothing to reveal.
+        if (s.phase === 'failed' || (s.phase === 'idle' && s.done === null))
+          listener({ kind: 'end' });
+      });
+    },
+  };
+  rewriteSources.set(rewrite, src);
+  return src;
 }
 
 /** Waits for the remounted editor to render the written text (a few frames at most). */
@@ -82,14 +145,15 @@ function whenRendered(test: () => boolean, frames = 30): Promise<boolean> {
 }
 
 export function RevealLayer({
-  rewrite,
+  sources,
   editor,
   scroller,
   workId,
   enabled,
   active,
 }: {
-  rewrite: RewriteSession;
+  /** Owners and their signals; each owner's store says what is playing for it. */
+  sources: readonly { owner: object; source: RevealSource }[];
   editor: RefObject<MarkdownEditorHandle | null>;
   scroller: RefObject<HTMLElement | null>;
   workId: string;
@@ -101,7 +165,8 @@ export function RevealLayer({
   const layer = useRef<HTMLDivElement>(null);
   const run = useRef<RevealRun | null>(null);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const store = revealFor(rewrite);
+  /** The store of the source playing now. */
+  const playingStore = useRef<RevealStore | null>(null);
   const stage = useWorkFrameOf((f) => f.mode(workId)).mode(workId);
 
   const end = () => {
@@ -109,7 +174,8 @@ export function RevealLayer({
     draftTimer.current = null;
     run.current?.finish();
     run.current = null;
-    if (store.snapshot.playing !== null) store.set({ playing: null }, null);
+    const store = playingStore.current;
+    if (store !== null && store.snapshot.playing !== null) store.set({ playing: null }, null);
   };
   const endRef = useRef(end);
   endRef.current = end;
@@ -126,8 +192,6 @@ export function RevealLayer({
   );
 
   useEffect(() => {
-    let last: RewriteState = rewrite.snapshot;
-    let lastSeq = last.done?.seq ?? null;
     const fresh = (): RevealRun | null => {
       const area = scroller.current;
       const host = layer.current;
@@ -140,13 +204,18 @@ export function RevealLayer({
     const blocksOf = (range: { start: number; end: number }) =>
       editor.current?.blockElements(range) ?? null;
 
-    const onSend = (mode: MotionMode) => {
+    const onSend = (
+      store: RevealStore,
+      target: { start: number; end: number } | null,
+      mode: MotionMode,
+    ) => {
       const md = editor.current?.getMarkdown() ?? '';
-      const range = rewrite.target ?? { start: 0, end: md.length };
+      const range = target ?? { start: 0, end: md.length };
       const blocks = blocksOf(range);
       if (blocks === null || blocks.length === 0) return;
       const r = fresh();
       if (r === null) return;
+      playingStore.current = store;
       r.markTarget(blocks);
       if (mode !== 'full') return;
       draftTimer.current = setTimeout(() => {
@@ -155,9 +224,11 @@ export function RevealLayer({
       }, PHYS.draftAfterMs);
     };
 
-    const onWritten = async (s: RewriteState, mode: MotionMode) => {
-      const done = s.done;
-      if (done === null) return;
+    const onWritten = async (
+      store: RevealStore,
+      done: Extract<RevealSignal, { kind: 'written' }>,
+      mode: MotionMode,
+    ) => {
       if (draftTimer.current !== null) clearTimeout(draftTimer.current);
       draftTimer.current = null;
       const plan = planReveal(done.original, done.written, done.range);
@@ -173,13 +244,19 @@ export function RevealLayer({
         return got.blocks !== null && got.blocks.length > 0 && got.blocks[0]?.isConnected === true;
       });
       const found = got.blocks;
-      if (!shown || found === null || rewrite.snapshot.done?.seq !== done.seq) {
+      if (!shown || found === null || !done.current()) {
         endRef.current();
         return;
       }
       // Keep the drafting nib (same hand) when there is one.
       const r = run.current ?? fresh();
       if (r === null) return;
+      const before = playingStore.current;
+      if (before !== store) {
+        if (before !== null && before.snapshot.playing !== null)
+          before.set({ playing: null }, null);
+        playingStore.current = store;
+      }
       const area = scroller.current;
       const startTop = area?.scrollTop ?? 0;
       const cancel = () => {
@@ -212,26 +289,21 @@ export function RevealLayer({
       }
     };
 
-    return rewrite.subscribe((s) => {
-      const prev = last;
-      last = s;
-      if (!enabled || !active) return;
-      const mode = currentMotionMode();
-      const seq = s.done?.seq ?? null;
-      if (s.phase === 'loading' && prev.phase !== 'loading') {
-        if (mode !== 'off') onSend(mode);
-        return;
-      }
-      if (seq !== null && seq !== lastSeq && s.phase === 'idle') {
-        lastSeq = seq;
-        void onWritten(s, mode);
-        return;
-      }
-      lastSeq = seq;
-      // Stopped, failed or discarded before a write: nothing to reveal.
-      if (s.phase === 'failed' || (s.phase === 'idle' && s.done === null)) endRef.current();
+    const offs = sources.map(({ owner, source }) => {
+      const store = revealFor(owner);
+      return source.subscribeReveal((s) => {
+        if (!enabled || !active) return;
+        const mode = currentMotionMode();
+        if (s.kind === 'send') {
+          if (mode !== 'off') onSend(store, s.range, mode);
+        } else if (s.kind === 'written') void onWritten(store, s, mode);
+        else if (playingStore.current === null || playingStore.current === store) endRef.current();
+      });
     });
-  }, [rewrite, editor, scroller, enabled, active, store]);
+    return () => {
+      for (const off of offs) off();
+    };
+  }, [sources, editor, scroller, enabled, active]);
 
   return <div ref={layer} className="qc-reveal" aria-hidden="true" />;
 }

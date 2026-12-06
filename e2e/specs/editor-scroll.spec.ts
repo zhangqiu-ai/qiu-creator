@@ -5,6 +5,7 @@ import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
 import { editMode } from '../fixtures/editor.js';
 import { showSideTab } from '../fixtures/side.js';
+import { rewriteReply, yejianRewrite, yejianWritten } from '../fixtures/yejian.js';
 
 /*
  * QC-040: scrolling the editor must never slide the toolbar, the AI tabs or
@@ -40,7 +41,7 @@ async function box(page: Page, selector: string): Promise<Box> {
 /** This spec stays in the shell it starts in (QC_SHELL=v2 is the v2 lane, QC-161). */
 const V2 = process.env['QC_SHELL'] === 'v2';
 /** What scrolls in the AI panel: v1's sidebar panel, v2's AI inspector (QC-161 M3). */
-const PANEL = V2 ? '.tab-pane:not([hidden]) .ai2__scroll' : '.panel.ai';
+const PANEL = V2 ? '.tab-pane:not([hidden]) .yj-thread' : '.panel.ai';
 
 async function expectNothingCovered(page: Page, label: string): Promise<void> {
   const viewport = page.viewportSize() ?? { width: 0, height: 0 };
@@ -129,7 +130,11 @@ test('捲動正文與 AI 面板時，工具列與分頁列不會蓋住內容', a
   await backend.client.ai.setKey('anthropic', 'fake-anthropic-key');
   const { notice } = backend.ai.providerStatus('anthropic');
   await backend.client.ai.consent('anthropic', notice.version);
-  upstream.script('anthropic', ok('anthropic', CANDIDATE));
+  // v2's 頁間 (QC-209) streams its reply: a rewrite command's reply is the new text.
+  upstream.script(
+    'anthropic',
+    V2 ? rewriteReply('anthropic', CANDIDATE) : ok('anthropic', CANDIDATE),
+  );
 
   await page.setViewportSize({ width: 1440, height: 900 });
   const nav = page.getByRole('navigation', { name: '主導航' });
@@ -140,15 +145,13 @@ test('捲動正文與 AI 面板時，工具列與分頁列不會蓋住內容', a
     .click();
   // QC-085: the AI panel is a tab of the editor sidebar, which opens on 預覽.
   await showSideTab(page, 'AI');
-  const panel = page.getByRole('complementary', { name: V2 ? 'AI' : 'AI 改寫' });
-  // The whole text: v1's 改寫全文; v2's 潤色 with nothing selected and its 改寫全文 confirm.
-  if (V2) await panel.getByRole('button', { name: '潤色', exact: true }).click();
-  await panel.getByRole('button', { name: '改寫全文', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: 'AI 改寫' });
+  // The whole text: v1's 改寫全文; v2's /潤色 with nothing selected and its 改寫全文 confirm.
+  if (V2) await yejianRewrite(page, '潤色');
+  else await panel.getByRole('button', { name: '改寫全文', exact: true }).click();
   // QC-123: written at once; the panel lists what changed.
   await expect(
-    V2
-      ? panel.getByRole('status', { name: '已寫入正文' }).locator('ins').first()
-      : panel.locator('.ai__hunk--written').first(),
+    V2 ? yejianWritten(page).locator('ins').first() : panel.locator('.ai__hunk--written').first(),
   ).toBeVisible();
 
   await test.step('視覺模式：捲動正文與面板', async () => {
@@ -159,7 +162,10 @@ test('捲動正文與 AI 面板時，工具列與分頁列不會蓋住內容', a
     // The panel scrolls far enough to show the last change it lists.
     await wheel(page, PANEL, 20_000);
     const p = await box(page, PANEL);
-    const last = await box(page, V2 ? `${PANEL} > :last-child` : '.ai__hunk--written >> nth=-1');
+    const last = await box(
+      page,
+      V2 ? `${PANEL} .yj-thread__in > :last-child` : '.ai__hunk--written >> nth=-1',
+    );
     expect(last.bottom).toBeLessThanOrEqual(p.bottom + 1);
     await expectNothingCovered(page, 'visual, panel at the end');
   });

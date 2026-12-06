@@ -31,6 +31,7 @@ import { ui } from './ui.js';
 import { videoWork } from './videoWork.js';
 import { wechatLayout } from './wechatLayout.js';
 import { workActions } from './workActions.js';
+import { yejian } from './yejian.js';
 
 /**
  * All messages by area. Each area is its own file so pages can be translated
@@ -69,6 +70,7 @@ export const catalog = {
   ui,
   shellV2,
   workV2,
+  yejian,
 } as const;
 
 type Areas = typeof catalog;

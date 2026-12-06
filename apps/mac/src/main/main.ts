@@ -150,6 +150,9 @@ const relay = new EventRelay({
   onAgentActivity: (event) => {
     broadcast(IPC.agentActivity, event);
   },
+  onConversationStream: (event) => {
+    broadcast(IPC.conversationStream, event);
+  },
 });
 
 /** Pasted images are queued from temporary files (QC-039); see PasteFiles. */

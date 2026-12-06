@@ -5,6 +5,7 @@ import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
 import { goTo } from '../fixtures/nav.js';
 import { showSideTab } from '../fixtures/side.js';
+import { aiPanel, rewriteReply, yejianRewrite, yejianWritten } from '../fixtures/yejian.js';
 
 /*
  * QC-151 全文指令的結果 (decisions 2026-11-29): a 全文 prompt chosen in the AI
@@ -23,22 +24,37 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(dir, `qc151-${name}.png`) });
 }
 
-const panel = (page: Page): Locator => page.getByRole('complementary', { name: 'AI' });
+const panel = aiPanel;
 const chips = (page: Page): Locator => panel(page).locator('.ai__preset');
 /** These specs stay in the shell they start in (QC_SHELL=v2 is the v2 lane, QC-161). */
 const V2 = process.env['QC_SHELL'] === 'v2';
-/** An AI action or prompt in the AI panel: v1's chips, v2's inspector buttons (QC-161 M3). */
-const aiPreset = (page: Page, name: string): Locator =>
-  V2
-    ? panel(page).getByRole('button', { name: new RegExp(`^${name}`) })
-    : chips(page).filter({ hasText: name });
+/** A prompt or AI action in v1's AI panel: its chips. */
+const aiPreset = (page: Page, name: string): Locator => chips(page).filter({ hasText: name });
+/** v2 (QC-209): run a prompt from 頁間's / list. */
+async function pickFromSlash(page: Page, name: string): Promise<void> {
+  const list = page.getByRole('listbox', { name: '指令' });
+  if (!(await list.isVisible())) {
+    const box = panel(page).getByRole('textbox', { name: '交代這篇作品' });
+    await box.fill('');
+    await box.click();
+    await page.keyboard.type('/');
+  }
+  await list
+    .getByRole('option')
+    .filter({ hasText: `/${name}` })
+    .click();
+}
 /**
  * Run a 全文 prompt: v1 picks it, then 依全文生成; v2 runs it when pressed (M3:
  * suggestions run at once).
  */
 async function runFullPrompt(page: Page, name: string): Promise<void> {
+  if (V2) {
+    await pickFromSlash(page, name);
+    return;
+  }
   await aiPreset(page, name).click();
-  if (!V2) await panel(page).getByRole('button', { name: '依全文生成' }).click();
+  await panel(page).getByRole('button', { name: '依全文生成' }).click();
 }
 const results = (page: Page): Locator => panel(page).getByRole('region', { name: '全文結果' });
 const cards = (page: Page): Locator => results(page).getByRole('article');
@@ -134,7 +150,7 @@ test('全文指令：結果另外顯示、可複製與重新生成，正文與�
   await test.step('生成：結果在「全文結果」，正文、revision、歷史都沒變', async () => {
     upstream.script('anthropic', ok('anthropic', SUMMARY));
     const seen = upstream.seen.length;
-    if (V2) await chip.click();
+    if (V2) await pickFromSlash(page, '文章摘要提取');
     else await panel(page).getByRole('button', { name: '依全文生成' }).click();
     await expect(cards(page)).toHaveCount(1);
     const card = cards(page).first();
@@ -234,10 +250,16 @@ test('全文結果：複製失敗會說明；選取範圍的改寫仍直接寫�
   await e2eSet(app, { clipboardFails: false });
 
   // 潤色 with nothing selected rewrites the whole article and writes it, as before.
-  await aiPreset(page, '潤色').click();
-  upstream.script('anthropic', ok('anthropic', MD.replace('人還不多', '人很少')));
-  await panel(page).getByRole('button', { name: '改寫全文' }).click();
-  await expect(panel(page).getByRole('status').filter({ hasText: '已寫入正文' })).toBeVisible();
+  if (V2) {
+    upstream.script('anthropic', rewriteReply('anthropic', MD.replace('人還不多', '人很少')));
+    await yejianRewrite(page, '潤色');
+    await expect(yejianWritten(page)).toBeVisible();
+  } else {
+    await aiPreset(page, '潤色').click();
+    upstream.script('anthropic', ok('anthropic', MD.replace('人還不多', '人很少')));
+    await panel(page).getByRole('button', { name: '改寫全文' }).click();
+    await expect(panel(page).getByRole('status').filter({ hasText: '已寫入正文' })).toBeVisible();
+  }
   await expect.poll(async () => (await c.works.get(work.id)).markdown).toContain('人很少');
   // The 全文 result is still there to copy.
   await expect(cards(page)).toHaveCount(1);

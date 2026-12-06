@@ -64,6 +64,11 @@ const LABEL = {
   glance: 'workV2.glance',
 } as const;
 
+/** v2 calls the AI tab 頁間, named for screen readers as the work's assistant (QC-209). */
+function labelOf(k: SideTab, v2: boolean): string {
+  return v2 && k === 'ai' ? t('yejian.tab') : t(LABEL[k]);
+}
+
 export interface EditorSideProps {
   workId: string;
   /** The tabs this editor offers, with their content (null while it loads). */
@@ -263,10 +268,10 @@ export function EditorSide({
             </ToolbarButton>
           </Tip>
           {offered.map((k) => (
-            <Tip key={k} side="left" text={t(LABEL[k])}>
+            <Tip key={k} side="left" text={labelOf(k, v2)}>
               <ToolbarButton
                 className="side__rail-btn"
-                aria-label={`${t(LABEL[k])}${k === 'preview' && over ? ` · ${t('editorSide.overLimit')}` : ''}`}
+                aria-label={`${labelOf(k, v2)}${k === 'preview' && over ? ` · ${t('editorSide.overLimit')}` : ''}`}
                 aria-pressed={expanded && k === tab}
                 onClick={() => {
                   store.show(k);
@@ -319,9 +324,10 @@ export function EditorSide({
                     id={tabId(k)}
                     className="side__tab"
                     aria-keyshortcuts={v2 && k !== 'preview' ? sideTabKeyAria(k) : undefined}
+                    aria-label={v2 && k === 'ai' ? t('yejian.panelLabel') : undefined}
                   >
                     <Icon name={ICON[k]} size={14} />
-                    {t(LABEL[k])}
+                    {labelOf(k, v2)}
                     {k === 'preview' && over && (
                       <span
                         className="side__dot"
@@ -334,7 +340,7 @@ export function EditorSide({
                 );
                 // v2: the name and its key, e.g. 「歷史 ⌃⌘2」 (QC-191: the only entry to each tab).
                 return v2 && k !== 'preview' ? (
-                  <Tip key={k} side="bottom" text={`${t(LABEL[k])}  ${sideTabKeyLabel(k)}`}>
+                  <Tip key={k} side="bottom" text={`${labelOf(k, v2)}  ${sideTabKeyLabel(k)}`}>
                     {tabEl}
                   </Tip>
                 ) : (

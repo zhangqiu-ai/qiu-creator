@@ -4,6 +4,7 @@ import { test } from '../fixtures/desktop.js';
 import { checkLayout, settle } from '../fixtures/layout.js';
 import { switchToV2 } from '../fixtures/shell.js';
 import { showSideTab } from '../fixtures/side.js';
+import { rewriteReply, yejian, yejianRewrite } from '../fixtures/yejian.js';
 
 /*
  * QC-161 M6: V-10 in v2, against a fake Claude (CREATORHUB_HOME is temporary):
@@ -205,15 +206,18 @@ test('v2 AI 失敗：原稿不動、就地重試（QC-161 M6：V-10 ②）', asy
   const { c, work } = await setUp(desktop);
   await open(page, '阳台番茄');
   await showSideTab(page, 'AI');
-  const ai = pane(page).locator('section.side').getByRole('complementary', { name: 'AI' });
-  await expect(ai).toContainText(/作用範圍\s*全文/);
+  // 頁間 (QC-209): nothing selected, the round's target is the whole text.
+  const ai = yejian(page);
+  await expect(ai.getByRole('button', { name: /^本輪目標/ })).toContainText('原稿 · 全文');
   upstream.script('anthropic', fail('anthropic', 400, 'bad request'));
-  await ai.getByRole('button', { name: '潤色', exact: true }).click();
-  await ai.getByRole('button', { name: '改寫全文' }).click();
+  await yejianRewrite(page, '潤色');
   const failed = ai.getByRole('alert');
-  await expect(failed).toContainText('原稿沒有被改動');
+  await expect(failed).toContainText('原文沒有改動');
   expect((await c.works.get(work.id)).markdown).toBe(BODY);
-  upstream.script('anthropic', ok('anthropic', '春天在阳台种了四棵番茄。\n\n三月播种，七天出芽。'));
+  upstream.script(
+    'anthropic',
+    rewriteReply('anthropic', '春天在阳台种了四棵番茄。\n\n三月播种，七天出芽。'),
+  );
   await failed.getByRole('button', { name: '重試' }).click();
   await expect.poll(async () => (await c.works.get(work.id)).markdown).toContain('七天出芽');
 });

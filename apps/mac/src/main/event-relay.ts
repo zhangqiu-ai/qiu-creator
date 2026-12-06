@@ -1,4 +1,8 @@
-import type { AgentActivityEvent, ChangeEvent } from '@qiu-creator/contracts';
+import type {
+  AgentActivityEvent,
+  ChangeEvent,
+  ConversationStreamEvent,
+} from '@qiu-creator/contracts';
 import type { EventStreamStatus } from '../shared/bridge.js';
 
 /**
@@ -12,6 +16,8 @@ export type Subscribe = (
     onEvent: (event: ChangeEvent) => void;
     /** QC-097: live agent status; no sequence number, never replayed. */
     onAgentActivity?: (event: AgentActivityEvent) => void;
+    /** QC-209: 頁間 reply deltas and ends; no sequence number, never replayed. */
+    onConversationStream?: (event: ConversationStreamEvent) => void;
   },
   options: { lastEventId?: number; signal: AbortSignal },
 ) => Promise<void>;
@@ -24,6 +30,8 @@ export interface EventRelayOptions {
   onStatus: (status: EventStreamStatus) => void;
   /** QC-097: live agent status blocks, passed straight on (they do not move `lastSeq`). */
   onAgentActivity?: (event: AgentActivityEvent) => void;
+  /** QC-209: 頁間 reply blocks, passed straight on (they do not move `lastSeq`). */
+  onConversationStream?: (event: ConversationStreamEvent) => void;
   /** Reconnect delays in ms; the last one repeats. */
   backoffMs?: readonly number[];
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -121,6 +129,9 @@ export class EventRelay {
               },
               onAgentActivity: (event) => {
                 this.options.onAgentActivity?.(event);
+              },
+              onConversationStream: (event) => {
+                this.options.onConversationStream?.(event);
               },
             },
             { lastEventId: this.lastSeq, signal },

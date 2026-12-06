@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { shellOf } from './nav.js';
 import { expectSideOn } from './side.js';
+import { yejian } from './yejian.js';
 
 /*
  * QC-161 (v2 spec parity, C rows): the editor's own controls, in the shell
@@ -71,8 +72,8 @@ export async function aiAction(page: Page, name: string): Promise<Locator> {
 /**
  * After an AI write in source mode (no diff over the Markdown, QC-123): what it
  * changed, as the AI panel lists it. v1: the panel's 改寫 tab, its written
- * hunks; v2 (QC-161 M3): the AI inspector, open by itself, its 「已寫入正文」
- * card with what was put in.
+ * hunks; v2 (QC-161 M3): the AI inspector (頁間 since QC-209), open by itself,
+ * its 「已寫入正文」 card with what was put in.
  */
 export async function expectWrittenListed(page: Page): Promise<Locator> {
   const panel = page.getByRole('complementary', { name: 'AI' });
@@ -81,8 +82,9 @@ export async function expectWrittenListed(page: Page): Promise<Locator> {
     await expect(panel.locator('.ai__hunk--written').first()).toBeVisible();
     return panel;
   }
+  // v2 (QC-209): the toolbar's rewrite card shows in 頁間.
   await expectSideOn(page, 'AI');
-  const card = panel.getByRole('status', { name: '已寫入正文' });
+  const card = yejian(page).getByRole('status', { name: '已寫入正文' });
   await expect(card.locator('ins').first()).toBeVisible();
   return card;
 }

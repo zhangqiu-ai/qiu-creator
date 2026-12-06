@@ -454,6 +454,8 @@ export class WorkSession {
         return;
       }
       if (this.isDisposed()) return;
+      // Already taken meanwhile (an AI write's adoptWrittenBody): nothing is newer.
+      if (work.current_revision_id === this.state.baseRevision) return;
       // The user started typing while we fetched: do not replace their text.
       if (this.state.draft !== before) {
         // The draft is still based on the revision it was before this fetch.

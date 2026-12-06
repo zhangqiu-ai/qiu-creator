@@ -15,14 +15,14 @@ import { fieldName, useStore } from './PublishData.js';
  * platform can deliver.
  */
 
-const LEVEL_ICON: Record<PublishCheckItem['level'], IconName> = {
+export const CHECK_LEVEL_ICON: Record<PublishCheckItem['level'], IconName> = {
   ok: 'checkCircle',
   suggestion: 'alertCircle',
   unverified: 'info',
   blocking: 'xCircle',
 };
 
-function itemName(item: PublishCheckItem, platform: Platform): string {
+export function checkItemName(item: PublishCheckItem, platform: Platform): string {
   switch (item.id) {
     case 'title':
     case 'summary':
@@ -38,7 +38,7 @@ function itemName(item: PublishCheckItem, platform: Platform): string {
   }
 }
 
-function detail(item: PublishCheckItem): string {
+export function checkDetail(item: PublishCheckItem): string {
   const over = (item.actual ?? 0) - (item.limit ?? 0);
   switch (item.code) {
     case 'filled':
@@ -100,17 +100,17 @@ export function PublishCheck({
       </header>
       <ul className="pcheck__list">
         {check.items.map((item) => {
-          const name = itemName(item, platform);
+          const name = checkItemName(item, platform);
           const fix = item.level !== 'ok' && item.id !== 'account';
           const shorten =
             item.id === 'summary' && item.level === 'blocking' && item.code === 'too_long';
           return (
             <li key={item.id} className="pcheck__row" data-level={item.level} data-item={item.id}>
               {/* QC-182 H1: a changed level or text is a new element and comes in where it was. */}
-              <Icon key={item.level} name={LEVEL_ICON[item.level]} size={15} />
+              <Icon key={item.level} name={CHECK_LEVEL_ICON[item.level]} size={15} />
               <span className="pcheck__name">{name}</span>
               <span key={`${item.level}-${item.code}`} className="pcheck__detail">
-                {detail(item)}
+                {checkDetail(item)}
               </span>
               <span className="pcheck__acts">
                 {shorten && item.limit !== null && (

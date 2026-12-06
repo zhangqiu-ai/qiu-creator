@@ -4,6 +4,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
 import { goTo } from '../fixtures/nav.js';
 import { showSideTab } from '../fixtures/side.js';
+import { showAiImages, showAiThread } from '../fixtures/yejian.js';
 import { startScreencast } from '../fixtures/screencast.js';
 
 /*
@@ -100,9 +101,9 @@ test('設定與 AI 動效錄影（正常速度）與減少動態效果', async (
   await page.locator('.card-grid .wcard', { hasText: '京都散步路線' }).click();
   // QC-085: the AI panel is a tab of the editor sidebar, which opens on 預覽.
   await showSideTab(page, 'AI');
-  const aiTabs = page.getByRole('tablist', { name: 'AI' });
-  await aiTabs.getByRole('tab', { name: '圖片' }).click();
-  await aiTabs.getByRole('tab', { name: '改寫' }).click();
+  // v2: 頁間's 「…」 → AI 配圖, then 回到頁間 (QC-209).
+  await showAiImages(page);
+  await showAiThread(page);
   await expect(page.locator('.seg-glide')).toHaveCount(0);
 
   // Settings: each category fades in; the test card grows to its result.

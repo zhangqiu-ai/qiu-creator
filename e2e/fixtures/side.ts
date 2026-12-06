@@ -4,7 +4,7 @@ import { shellOf } from './nav.js';
 /**
  * The work editor's right sidebar (QC-085): 預覽, AI, 歷史, 素材 are its
  * tabs. Specs that used the old 預覽 / 歷史 buttons bring a tab forward here.
- * In shell v2 (QC-161) the same panels are inspectors; since QC-191 their only
+ * In shell v2 (QC-161) the same panels are inspectors (AI is 頁間, QC-209); since QC-191 their only
  * entry is the sidebar's own head, opened by the 作品列's 側邊欄 toggle;
  * showSideTab() opens the one of that name there. v2 has no 預覽 tab: its
  * preview is the stage of 適配 and 發布: showSideTab(page, '預覽') goes to
@@ -47,11 +47,18 @@ export function sideToggle(page: Page): Locator {
   return page.locator('.tab-pane:not([hidden]) .v2-modebar .v2-modebar__side');
 }
 
+/** v2's AI tab is 頁間 (QC-209; 页间, Yejian); specs written for both shells say AI. */
+function headName(name: string): string {
+  return name === 'AI' ? '(頁間|页间|Yejian)' : name;
+}
+
 /** v2: the sidebar's own head tab called `name` in the visible work. */
 export function sideHeadTab(page: Page, name: string): Locator {
   const side = editorSide(page);
   // From the start of its name: a count may follow (提案 2).
-  return side.getByRole('tab', { name: new RegExp(`^${name}`) }).and(side.locator('.side__tab'));
+  return side
+    .getByRole('tab', { name: new RegExp(`^${headName(name)}`) })
+    .and(side.locator('.side__tab'));
 }
 
 /** v2: the sidebar is open on the tab called `name`. */
@@ -74,7 +81,7 @@ export async function collapseSide(page: Page): Promise<void> {
   await expect(side.locator('.side__panel')).toBeHidden();
 }
 
-/** v2: open the inspector called `name` (AI, 屬性, 歷史, 素材, 提案, …) in the sidebar's head. */
+/** v2: open the inspector called `name` (AI = 頁間, 屬性, 歷史, 素材, 提案, …) in the sidebar's head. */
 async function showInspector(page: Page, name: string): Promise<void> {
   if (/^預覽/.test(name)) {
     await showStage(page, 'adapt');
@@ -152,7 +159,9 @@ export function stages(page: Page): Locator {
 
 /** v2: the sidebar head's tab called `name`, shown or not (a hidden panel keeps its tabs). */
 export function sideTabEl(page: Page, name: string): Locator {
-  return editorSide(page).locator('.side__tab').filter({ hasText: name });
+  return editorSide(page)
+    .locator('.side__tab')
+    .filter({ hasText: new RegExp(headName(name)) });
 }
 
 /** v2: the sidebar is open on the tab called `name` (as an inspector icon was pressed). */

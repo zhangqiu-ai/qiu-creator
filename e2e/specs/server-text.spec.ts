@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { fail } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
 import { showSideTab } from '../fixtures/side.js';
@@ -81,20 +81,29 @@ test('服務端文字跟隨介面語言：English 的 AI 錯誤、简体的備�
     const nav = page.getByRole('navigation', { name: 'Main navigation' });
     await nav.getByRole('button', { name: 'All posts', exact: true }).click();
     await page.getByRole('button', { name: new RegExp(TITLE) }).click();
-    let panel: Locator;
     if (V2) {
-      // Shell v2: the sidebar's AI tab, through the 作品列's toggle (QC-191; 「AI」 in every
-      // language). A way is picked, then 改寫全文 asks once for the whole text.
+      // Shell v2: 頁間 (QC-209), through the 作品列's toggle. /polish with nothing selected asks
+      // once for the whole text. Its failure row says the category in English; a conversation
+      // message carries only the failure code (QC-208), so there are no technical details.
       const pane = page.locator('.tab-pane:not([hidden])');
       await showSideTab(page, 'AI');
-      panel = pane.locator('section.side').getByRole('complementary', { name: 'AI' });
-      await panel.getByRole('button', { name: 'Polish', exact: true }).click();
-      await panel.getByRole('button', { name: 'Rewrite all', exact: true }).click();
-    } else {
-      await showSideTab(page, 'AI');
-      panel = page.getByRole('complementary', { name: 'AI rewrite' });
-      await panel.getByRole('button', { name: 'Rewrite all', exact: true }).click();
+      const panel = pane.getByRole('complementary', { name: 'Yejian, the work’s AI assistant' });
+      await panel.locator('.yj-qa').getByRole('button', { name: '/polish', exact: true }).click();
+      await panel
+        .getByRole('alertdialog')
+        .getByRole('button', { name: /^Rewrite all/ })
+        .click();
+      const alert = panel.getByRole('alert');
+      await expect(alert).toContainText('The API key is invalid');
+      await expect(alert).toContainText('The text is unchanged');
+      await expect(alert).not.toContainText(/金鑰|密钥|已撤銷/);
+      expect(upstream.for('openai')).toHaveLength(1);
+      await shot(page, 'en-ai-failure');
+      return;
     }
+    await showSideTab(page, 'AI');
+    const panel = page.getByRole('complementary', { name: 'AI rewrite' });
+    await panel.getByRole('button', { name: 'Rewrite all', exact: true }).click();
     const alert = panel.getByRole('alert');
     await expect(alert).toContainText('Generation failed · The API key is invalid');
     await expect(alert).not.toContainText(/金鑰|密钥|已撤銷/);

@@ -3,6 +3,7 @@ import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
 import { expectSideOn, toggleSideTab } from '../fixtures/side.js';
+import { rewriteReply, yejian, yejianWritten } from '../fixtures/yejian.js';
 import { switchToV2 } from '../fixtures/shell.js';
 
 /*
@@ -235,30 +236,31 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
 
   await test.step('AI 檢查器：作用範圍、已寫入正文（差異、撤銷、快照在歷史）、建議直接執行', async () => {
     await toggleSideTab(page, 'AI');
-    const ai = side(page).getByRole('complementary', { name: 'AI' });
+    // 頁間 (QC-209): the toolbar's write has its card there.
+    const ai = yejian(page);
     const written = ai.getByRole('status', { name: '已寫入正文' });
     await expect(written).toContainText('寫入前已留快照');
     await expect(written.locator('ins')).not.toHaveCount(0);
     await written.getByRole('button', { name: /撤銷|復原/ }).click();
     await expect.poll(async () => (await c.works.get(work.id)).markdown).not.toContain('两片子叶');
     expect((await c.works.revisions(work.id)).items[0]?.source).toBe('restore');
-    // No caret in the text (the undo above reloaded it): 作用範圍 is the whole text, and 縮寫
-    // asks 「改寫全文？」 first (M4). A caret alone would make it the paragraph it is in.
-    await expect(ai).toContainText(/作用範圍\s*全文/);
+    // No caret in the text (the undo above reloaded it): the round's target is the whole text,
+    // and /縮寫 asks 「改寫全文？」 first (M4). A caret alone would make it its paragraph.
+    await expect(ai.getByRole('button', { name: /^本輪目標/ })).toContainText('原稿 · 全文');
     upstream.script(
       'anthropic',
-      ok(
+      rewriteReply(
         'anthropic',
         '春天在阳台种了四棵番茄。\n\n选种、育苗、搭架、授粉。\n\n三月播种，二十天移盆。',
       ),
     );
     const before = (await c.works.get(work.id)).markdown;
     const callsBefore = upstream.for('anthropic').length;
-    const shorten = ai.getByRole('button', { name: '縮寫', exact: true });
+    const shorten = ai.locator('.yj-qa').getByRole('button', { name: '/縮寫', exact: true });
     await shorten.click();
-    const ask = ai.getByRole('group', { name: /^改寫全文（\d+ 字）？$/ });
-    await expect(ask).toBeVisible();
-    await expect(ask.getByRole('button', { name: '改寫全文' })).toBeFocused();
+    const ask = ai.getByRole('alertdialog', { name: '改寫全文確認' });
+    await expect(ask).toContainText(/改寫全文（\d+ 字）？/);
+    await expect(ask.getByRole('button', { name: /^改寫全文/ })).toBeFocused();
     // Esc: nothing goes out, the press is back where it was.
     await page.keyboard.press('Escape');
     await expect(ask).toHaveCount(0);
@@ -267,15 +269,21 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
     expect((await c.works.get(work.id)).markdown).toBe(before);
     // ↩ on 改寫全文 sends it.
     await shorten.click();
-    await expect(ask.getByRole('button', { name: '改寫全文' })).toBeFocused();
+    await expect(ask.getByRole('button', { name: /^改寫全文/ })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await c.works.get(work.id)).markdown).toContain('二十天移盆');
-    await expect(ai.getByRole('status', { name: '已寫入正文' })).toBeVisible();
+    await expect(yejianWritten(page)).toBeVisible();
   });
 
-  await test.step('提取發布資料（到適配）：切到適配，按下那裡的提取鍵', async () => {
-    const ai = side(page).getByRole('complementary', { name: 'AI' });
-    await ai.getByRole('button', { name: '提取發布資料（到適配）' }).click();
+  await test.step('/提取發布資料（創作中）：切到適配，按下那裡的 AI 智能完善', async () => {
+    // 頁間 (QC-209): in 創作 the command goes to 適配's own button (in 適配 it runs in 頁間).
+    const ai = yejian(page);
+    await ai.getByRole('textbox', { name: '交代這篇作品' }).click();
+    await page.keyboard.type('/');
+    await page
+      .getByRole('listbox', { name: '指令' })
+      .getByRole('option', { name: /提取發布資料/ })
+      .click();
     await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
     // The first time, the extract button explains what it sends before anything goes out.
     await expect(page.getByRole('dialog', { name: '第一次用 AI 智能完善' })).toBeVisible();

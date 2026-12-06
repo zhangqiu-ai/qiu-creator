@@ -7,6 +7,7 @@ import { test } from '../fixtures/desktop.js';
 import { shellOf } from '../fixtures/nav.js';
 import { openPlatformScreen, platformTabs, screens } from '../fixtures/preview.js';
 import { showSideTab, showStage } from '../fixtures/side.js';
+import { aiPanel, showAiImages } from '../fixtures/yejian.js';
 
 /*
  * QC-145 複製圖片: wherever a picture shows, a right-click offers 複製圖片 and
@@ -483,8 +484,8 @@ test('文章編輯：正文圖片的右鍵與 ⌘C、文字照常複製、封面
       },
     });
     await showSideTab(page, 'AI');
-    const panel = pane(page).getByRole('complementary', { name: 'AI' });
-    await panel.getByRole('tab', { name: '圖片' }).click();
+    const panel = aiPanel(page);
+    await showAiImages(page);
     await panel.getByRole('textbox', { name: '提示詞' }).fill('書房的暖光');
     await panel.getByRole('radio', { name: '1', exact: true }).click();
     await panel.getByRole('button', { name: /生成 1 張/ }).click();
@@ -495,7 +496,7 @@ test('文章編輯：正文圖片的右鍵與 ⌘C、文字照常複製、封面
     await page.reload();
     await openWork(page, /京都散步/);
     await showSideTab(page, 'AI');
-    await panel.getByRole('tab', { name: '圖片' }).click();
+    await showAiImages(page);
     const past = panel.getByRole('region', { name: '這件作品生成過的圖' }).locator('img').first();
     await expect(past).toBeVisible();
     await copies(app, page, generated, byMenuOver(page, past));

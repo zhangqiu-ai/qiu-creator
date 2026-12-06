@@ -4,6 +4,7 @@ import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
 import { showSideTab, sideTabEl, toggleSideTab } from '../fixtures/side.js';
+import { yejian } from '../fixtures/yejian.js';
 import { toLineEnd } from '../fixtures/editor.js';
 import { switchToV2 } from '../fixtures/shell.js';
 
@@ -225,10 +226,16 @@ test('v2 歷史比較、提案、全文指令（QC-161 M3：D3、D4、D5）', as
 
   await test.step('D3：全文指令的結果另外顯示，正文不變', async () => {
     await toggleSideTab(page, 'AI');
-    const ai = side(page).getByRole('complementary', { name: 'AI' });
+    // 頁間 (QC-209): the 全文 prompt is in its / list.
+    const ai = yejian(page);
     const before = await c.works.get(work.id);
     upstream.script('anthropic', ok('anthropic', '一句話：京都的紅葉與竹林。'));
-    await ai.getByRole('button', { name: /文章摘要提取/ }).click();
+    await ai.getByRole('textbox', { name: '交代這篇作品' }).click();
+    await page.keyboard.type('/');
+    await page
+      .getByRole('listbox', { name: '指令' })
+      .getByRole('option', { name: /文章摘要提取/ })
+      .click();
     const cards = ai.getByRole('region', { name: '全文結果' }).getByRole('article');
     await expect(cards).toHaveCount(1);
     await expect(cards.first()).toContainText('京都的紅葉與竹林');

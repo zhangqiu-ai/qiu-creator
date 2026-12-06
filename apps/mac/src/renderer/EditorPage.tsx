@@ -40,12 +40,15 @@ import { FullTextSession } from './ai-fulltext.js';
 import { ImageGenSession } from './ai-images.js';
 import { chooseModel, useCostConfirm } from './AiImageTab.js';
 import { InlineAi } from './InlineAi.js';
-import { RevealLayer } from './RevealLayer.js';
+import { RevealLayer, rewriteSource } from './RevealLayer.js';
+import { currentMotionMode } from './motion-mode.js';
+import { ConversationSession } from './conversation-session.js';
 import { SelectionToolbar, type ToolbarAction } from './SelectionToolbar.js';
 import { Chip } from './Chip.js';
 import { SaveChip } from './SaveChip.js';
 import { ConflictDialog } from './ConflictDialog.js';
-import { useChangeEvents, useEventStatus } from './events.js';
+import { createDebouncer, useChangeEvents, useEventStatus } from './events.js';
+import type { EventStreamStatus } from '../shared/bridge.js';
 import { countWords, WORK_STATUS } from './format.js';
 import { HistoryPanel } from './HistoryPanel.js';
 import { Icon } from './Icon.js';
@@ -91,6 +94,16 @@ import { requestSettings } from './navigation.js';
 import { UiButton } from './ui/Button.js';
 
 const EMPTY_INSERT: InsertState = { pending: [], notice: null };
+
+/** Whether the editor holds a selection (not only a caret): a textarea's, else the page's. */
+function editorHasSelection(root: Element | null): boolean {
+  const active = document.activeElement;
+  if (active instanceof HTMLTextAreaElement && root?.contains(active) === true)
+    return active.selectionStart !== active.selectionEnd;
+  const sel = window.getSelection();
+  if (sel === null || sel.rangeCount === 0 || sel.isCollapsed) return false;
+  return root?.contains(sel.anchorNode) === true && sel.toString().trim() !== '';
+}
 
 /** True when the caret sits in an empty block (where `/` opens the insert menu). */
 function caretInEmptyBlock(root: Element | null, source: HTMLTextAreaElement | null): boolean {
@@ -431,6 +444,8 @@ function SessionEditor({
     images: ImageGenSession;
     /** v2 (QC-161 M6, G9): 用 AI 起草 for an empty article. */
     draft: DraftSession;
+    /** v2 頁間 (QC-209): the work's conversation. */
+    conversation: ConversationSession;
   } | null>(null);
   useEffect(() => {
     const providers = new AiProviders(client);
@@ -441,10 +456,12 @@ function SessionEditor({
       // The service wrote it: take the new body, keeping a title typed meanwhile (no 409).
       void session.adoptWrittenBody().catch(() => undefined);
     });
-    setAi({ providers, rewrite, fullText, images, draft });
+    const conversation = new ConversationSession(client, session, providers);
+    setAi({ providers, rewrite, fullText, images, draft, conversation });
     void rewrite.loadProvider();
     void images.load();
     return () => {
+      conversation.dispose();
       rewrite.dispose();
       fullText.dispose();
       images.dispose();
@@ -477,9 +494,17 @@ function SessionEditor({
   );
   const imagesBusy = imageState?.jobs.some((j) => j.phase === 'generating') === true;
   const [selectionRange, setSelectionRange] = useState<MarkdownRange | null>(null);
+  /** 頁間's target (QC-209): text is selected, not only a caret in a paragraph. */
+  const [selectedText, setSelectedText] = useState(false);
   useEffect(() => {
     setSelectionRange(null);
+    setSelectedText(false);
   }, [state.epoch, editorKey]);
+  // Stable: the editor listens to selectionchange with it.
+  const onSelectionChange = useCallback((range: MarkdownRange | null) => {
+    setSelectionRange(range);
+    setSelectedText(editorHasSelection(docRef.current));
+  }, []);
   const aiSelection = useMemo((): AiSelection => {
     const md = state.draft.markdown;
     const range =
@@ -600,6 +625,81 @@ function SessionEditor({
   const resolveImage = useCallback((src: string) => media.resolve(src), [media]);
   const lookupImage = useCallback((src: string) => media.lookup(src), [media]);
 
+  /** 頁間's 定位 (QC-209): bring a range of the text into view in 創作 and mark it once. */
+  const locateRange = useCallback(
+    (range: { start: number; end: number }) => {
+      const show = () => {
+        const md = editor.current?.getMarkdown() ?? '';
+        const at = Math.min(range.start, Math.max(0, md.length - 1));
+        const els = editor.current?.blockElements({ start: at, end: Math.max(at + 1, range.end) });
+        const el = els?.[0];
+        if (el === undefined) {
+          editor.current?.restoreSelection(range);
+          return;
+        }
+        el.scrollIntoView({
+          block: 'center',
+          behavior: currentMotionMode() === 'full' ? 'smooth' : 'auto',
+        });
+        // Restart the mark when the same block is located twice.
+        el.classList.remove('yj-loc');
+        el.getBoundingClientRect();
+        el.classList.add('yj-loc');
+      };
+      const frame = workFrame();
+      if (frame.mode(work.id) === 'create') {
+        show();
+        return;
+      }
+      frame.setMode(work.id, 'create');
+      whenShown(docRef, show);
+    },
+    [work.id],
+  );
+
+  // 頁間 (QC-209): the conversation loads with the editor (v2), follows reply blocks, and reads
+  // again after change events (debounced) and after the stream reopens.
+  const conversationReload = useRef<ReturnType<typeof createDebouncer> | null>(null);
+  useEffect(() => {
+    const conversation = ai?.conversation;
+    const bridge = window.creatorhub;
+    if (conversation === undefined || !v2) return;
+    const debouncer = createDebouncer(() => {
+      void conversation.load();
+    }, 150);
+    conversationReload.current = debouncer;
+    void conversation.load();
+    void conversation.loadProvider();
+    if (bridge === undefined)
+      return () => {
+        debouncer.cancel();
+      };
+    let previous: EventStreamStatus | null = null;
+    const offStream = bridge.onConversationStream((event) => {
+      void conversation.onStream(event);
+    });
+    const offStatus = bridge.onEventStatus((status) => {
+      if (status === 'open' && previous === 'reconnecting') debouncer.trigger();
+      previous = status;
+    });
+    return () => {
+      debouncer.cancel();
+      if (conversationReload.current === debouncer) conversationReload.current = null;
+      offStream();
+      offStatus();
+    };
+  }, [ai, v2]);
+  const revealSources = useMemo(
+    () =>
+      ai === null
+        ? []
+        : [
+            { owner: ai.rewrite, source: rewriteSource(ai.rewrite) },
+            { owner: ai.conversation, source: ai.conversation },
+          ],
+    [ai],
+  );
+
   // Live changes to this work from the shared SSE channel.
   useChangeEvents((event) => {
     if (event.entity === 'job' && event.action.startsWith('ai_job.')) {
@@ -631,6 +731,10 @@ function SessionEditor({
       }
       case 'work.assets_changed':
         media.invalidate();
+        break;
+      case 'conversation.message':
+      case 'conversation.cleared':
+        conversationReload.current?.trigger();
         break;
       case 'work.source_missing':
       case 'work.source_restored':
@@ -692,7 +796,7 @@ function SessionEditor({
   // latest of the writes that can be taken back goes first: a rewrite, or an image put in the text.
   useEffect(() => {
     if (!active || ai === null) return;
-    const { rewrite, images } = ai;
+    const { rewrite, images, conversation } = ai;
     /** What a key press would take back or put back right now, or null when there is nothing. */
     const pick = (redo: boolean): (() => Promise<'restored' | 'conflict' | 'blocked'>) | null => {
       const writes: { seq: number; run: () => Promise<'restored' | 'conflict' | 'blocked'> }[] = [];
@@ -710,6 +814,8 @@ function SessionEditor({
         const imageUndo = images.snapshot.undo;
         if (imageUndo !== null && images.canUndoByKey())
           writes.push({ seq: imageUndo.seq, run: () => images.undo() });
+        const reply = conversation.undoByKey();
+        if (reply !== null) writes.push(reply);
       }
       const latest = writes.reduce<(typeof writes)[number] | null>(
         (best, w) => (best === null || w.seq > best.seq ? w : best),
@@ -854,6 +960,7 @@ function SessionEditor({
     if (!wasActive.current && active && ai !== null) {
       ai.providers.invalidate();
       void ai.rewrite.loadProvider();
+      void ai.conversation.loadProvider();
       setProvidersEpoch((n) => n + 1);
     }
     wasActive.current = active;
@@ -1452,7 +1559,7 @@ function SessionEditor({
             )}
             {ai !== null && v2 && (
               <RevealLayer
-                rewrite={ai.rewrite}
+                sources={revealSources}
                 editor={editor}
                 scroller={docRef}
                 workId={work.id}
@@ -1516,7 +1623,7 @@ function SessionEditor({
               onCompositionChange={(composing) => {
                 session.setComposing(composing);
               }}
-              onSelectionChange={setSelectionRange}
+              onSelectionChange={onSelectionChange}
               locale={locale}
             />
             {/* v2 (V-10 ①): an empty work gets one place to start, never over a word typed. */}
@@ -1801,6 +1908,18 @@ function SessionEditor({
                         const frame = workFrame();
                         frame.askExtract(work.id);
                         frame.setMode(work.id, 'adapt');
+                      },
+                      yejian: {
+                        conversation: ai.conversation,
+                        workId: work.id,
+                        selected: selectedText,
+                        bodyWords: countWords(state.draft.markdown),
+                        onLocate: locateRange,
+                        onLocateField: (platform) => {
+                          const frame = workFrame();
+                          frame.setCurrentPlatform(work.id, platform);
+                          frame.setMode(work.id, 'adapt');
+                        },
                       },
                     }
                   : {})}

@@ -6,6 +6,7 @@ import { aiAction, editMode, toLineEnd } from '../fixtures/editor.js';
 import { shellOf } from '../fixtures/nav.js';
 import { switchToV2 } from '../fixtures/shell.js';
 import { showSideTab } from '../fixtures/side.js';
+import { rewriteReply, yejianRewrite } from '../fixtures/yejian.js';
 
 /*
  * QC-176: ⌘Z in the text, right after an AI write, takes the whole write back
@@ -121,8 +122,8 @@ for (const shell of ['v1', 'v2'] as const) {
 
     await showSideTab(page, 'AI');
     const ai = page.getByRole('complementary', { name: 'AI' });
-    upstream.script('anthropic', ok('anthropic', REWRITTEN));
     if ((await shellOf(page)) === 'v1') {
+      upstream.script('anthropic', ok('anthropic', REWRITTEN));
       // The 改寫 tab: put the caret in the paragraph, then 改寫選取段落.
       // 潤色 is the way already chosen when the panel opens.
       await content(page).getByText('第七天出芽').click();
@@ -130,8 +131,10 @@ for (const shell of ['v1', 'v2'] as const) {
       const ask = ai.getByRole('group', { name: /^改寫全文（\d+ 字）？$/ });
       if (await ask.isVisible()) await ask.getByRole('button', { name: '改寫全文' }).click();
     } else {
+      // 頁間 (QC-209): the selection's paragraph is the round's target; /潤色 writes it.
+      upstream.script('anthropic', rewriteReply('anthropic', REWRITTEN));
       await select(page, '第七天出芽');
-      await ai.getByRole('button', { name: '潤色', exact: true }).click();
+      await yejianRewrite(page, '潤色');
     }
     await expect.poll(server).toContain(REWRITTEN);
     await expect(content(page)).toContainText(REWRITTEN);

@@ -1,4 +1,8 @@
-import type { AgentActivityEvent, ChangeEvent } from '@qiu-creator/contracts';
+import type {
+  AgentActivityEvent,
+  ChangeEvent,
+  ConversationStreamEvent,
+} from '@qiu-creator/contracts';
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import {
   IPC,
@@ -74,6 +78,10 @@ const bridge: CreatorHubBridge = {
   onAgentActivity: (listener) =>
     listen(IPC.agentActivity, (p) => {
       listener(p as AgentActivityEvent);
+    }),
+  onConversationStream: (listener) =>
+    listen(IPC.conversationStream, (p) => {
+      listener(p as ConversationStreamEvent);
     }),
   onEventStatus: (listener) =>
     listen(IPC.eventStatus, (p) => {

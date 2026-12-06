@@ -237,6 +237,37 @@ describe('WorkSession against mac-server', () => {
     service.dispose();
   });
 
+  it('holds no stale remote when an AI write is adopted while its change event is fetched (QC-209)', async () => {
+    const work = await client.works.create({ title: '番茄', markdown: '原文\n' });
+    const mine = new WorkSession(client, work, { autosaveMs: 60_000 });
+    const service = new WorkSession(client, work);
+    service.edit({ markdown: 'AI 改过\n' });
+    await service.save();
+    const revisionId = service.snapshot.baseRevision;
+    // The written body is being fetched when the change event's own fetch starts; that
+    // one is held until the body has been taken.
+    const adopting = mine.adoptWrittenBody();
+    const get = client.works.get.bind(client.works);
+    let release = () => {};
+    vi.spyOn(client.works, 'get').mockImplementationOnce(
+      (id) =>
+        new Promise((resolve) => {
+          release = () => {
+            resolve(get(id));
+          };
+        }),
+    );
+    const event = mine.remoteRevision(revisionId, 'other');
+    expect(await adopting).toBe('adopted');
+    release();
+    await event;
+    expect(mine.snapshot).toMatchObject({ remote: null, baseRevision: revisionId });
+    expect(await mine.restore(work.current_revision_id)).toBe('restored');
+    vi.restoreAllMocks();
+    mine.dispose();
+    service.dispose();
+  });
+
   it('sends no autosave while fetching the written body, and saves after (QC-161 M6)', async () => {
     const work = await client.works.create({ title: '起草', markdown: '' });
     const mine = new WorkSession(client, work, { autosaveMs: 5 });

@@ -3,7 +3,12 @@
  * Node or Electron access; everything it needs from the main process goes
  * through `window.creatorhub`.
  */
-import type { AgentActivityEvent, ChangeEvent, UploadAssetResponse } from '@qiu-creator/contracts';
+import type {
+  AgentActivityEvent,
+  ChangeEvent,
+  ConversationStreamEvent,
+  UploadAssetResponse,
+} from '@qiu-creator/contracts';
 import type { LanguagePreference, Locale } from '@qiu-creator/i18n';
 import type { PersistedTabs } from './tabs.js';
 
@@ -101,6 +106,8 @@ export interface CreatorHubBridge {
   onEvent: (listener: (event: ChangeEvent) => void) => () => void;
   /** QC-097: live agent status from the event stream (QC-096 `agent.activity`). */
   onAgentActivity: (listener: (event: AgentActivityEvent) => void) => () => void;
+  /** QC-209: 頁間 reply deltas and ends (QC-208 `conversation.stream`). */
+  onConversationStream: (listener: (event: ConversationStreamEvent) => void) => () => void;
   onEventStatus: (listener: (status: EventStreamStatus) => void) => () => void;
   eventStatus: () => Promise<EventStreamStatus>;
 
@@ -283,6 +290,7 @@ export const IPC = {
   motionModeChanged: 'creatorhub:motion-mode-changed',
   event: 'creatorhub:event',
   agentActivity: 'creatorhub:agent-activity',
+  conversationStream: 'creatorhub:conversation-stream',
   eventStatus: 'creatorhub:event-status',
   getEventStatus: 'creatorhub:get-event-status',
   pickAndUpload: 'creatorhub:pick-and-upload',

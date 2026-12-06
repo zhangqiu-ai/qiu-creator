@@ -1,13 +1,13 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test, type Desktop } from '../fixtures/desktop.js';
 import { switchToV2 } from '../fixtures/shell.js';
 import { showSideTab } from '../fixtures/side.js';
+import { rewriteReply, yejian, yejianRewrite, yejianWritten } from '../fixtures/yejian.js';
 
 /*
- * QC-210 頁間: after a rewrite from the AI panel is written, the text shows it
+ * QC-210 頁間: after a rewrite from the AI panel (QC-209: 頁間's /潤色) is written, the text shows it
  * by hand (motion lane): the eraser rubs the old words out and the pen writes
  * the new ones; every frame that line has words to read, the paragraph never
  * moves, and at the end the text is what was written. With motion off (the
@@ -110,7 +110,7 @@ async function open(page: Page, desktop: Desktop) {
   await page.locator('.card-grid .wcard').filter({ hasText: '番茄' }).first().click();
   await expect(content(page)).toContainText(SHORT_FROM);
   await showSideTab(page, 'AI');
-  return { work, ai: page.getByRole('complementary', { name: 'AI' }) };
+  return { work, ai: yejian(page) };
 }
 
 const SHORT_CASES = [
@@ -129,10 +129,14 @@ for (const c of SHORT_CASES)
     const server = async () => (await backend.client.works.get(work.id)).markdown;
 
     await select(page, SHORT_FROM);
+    await expect(ai.getByRole('button', { name: /^本輪目標/ })).toContainText('原稿 · 選取');
     // Long enough that the drafting nib shows (> 300 ms) before the write.
-    upstream.script('anthropic', { ...ok('anthropic', c.para), delayMs: 700 });
+    upstream.script(
+      'anthropic',
+      rewriteReply('anthropic', c.para, { pauseAfter: 1, pauseMs: 700 }),
+    );
     await page.evaluate(RECORD('二十天'));
-    await ai.getByRole('button', { name: '潤色', exact: true }).click();
+    await yejianRewrite(page, '潤色');
     await expect.poll(server).toContain(c.to);
     await expect(content(page)).toContainText(c.to);
     if (MOTION) await expect(layer(page).locator('.qc-reveal__eraser')).toHaveCount(1);
@@ -180,13 +184,13 @@ test('頁間揭示：跨段的改寫改用區塊標記，面板列出原文與�
   const server = async () => (await backend.client.works.get(work.id)).markdown;
 
   await select(page, LONG_FROM);
-  upstream.script('anthropic', ok('anthropic', LONG_TO));
-  await ai.getByRole('button', { name: '潤色', exact: true }).click();
+  upstream.script('anthropic', rewriteReply('anthropic', LONG_TO));
+  await yejianRewrite(page, '潤色');
   await expect.poll(server).toContain('我还是种下了四棵番茄。');
-  const card = ai.getByRole('status', { name: '已寫入' });
-  await expect(card.locator('.ai2__sum')).toContainText('原文');
-  await expect(card.locator('.ai2__sum')).toContainText(LONG_FROM);
-  await expect(card.locator('.ai2__sum')).toContainText('我还是种下了四棵番茄。');
+  const card = yejianWritten(page);
+  await expect(card.locator('.yj-diff--long')).toContainText('原文');
+  await expect(card.locator('.yj-diff--long')).toContainText(LONG_FROM);
+  await expect(card.locator('.yj-diff--long')).toContainText('我还是种下了四棵番茄。');
   if (MOTION) {
     // Block fallback: no pen or eraser; 立即顯示 ends the playback and keeps the write.
     await expect(layer(page).locator('.qc-reveal__line')).toHaveCount(1);

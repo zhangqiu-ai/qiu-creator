@@ -8,6 +8,7 @@ import { shellOf } from '../fixtures/nav.js';
 import { aiAction, editMode, expectWrittenListed } from '../fixtures/editor.js';
 import { showSideTab } from '../fixtures/side.js';
 import { startScreencast } from '../fixtures/screencast.js';
+import { aiPanel, showAiImages, showAiThread } from '../fixtures/yejian.js';
 
 /*
  * QC-070 文章編輯的 AI 圖片／封面與選取浮動工具列 (PT-20261122-002), against
@@ -55,7 +56,7 @@ async function shot(page: Page, name: string): Promise<void> {
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const content = (page: Page): Locator => page.locator('.qc-md-editor__content');
 const toolbar = (page: Page): Locator => page.getByRole('toolbar', { name: 'AI 工具' });
-const panel = (page: Page): Locator => page.getByRole('complementary', { name: 'AI' });
+const panel = aiPanel;
 
 /** Select `text` in the visual editor as a person would (then the mouse comes up). */
 async function selectInVisual(page: Page, text: string): Promise<void> {
@@ -284,7 +285,7 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與插入、費�
   // QC-076: the 圖片 tab is illustrations only; platform covers are generated in 預覽.
   await test.step('圖片分頁只做插圖；生成後設為作品封面，文章頂部出現封面', async () => {
     upstream.imageReplies.push(await images('#3E5A3A'));
-    await panel(page).getByRole('tab', { name: '圖片' }).click();
+    await showAiImages(page);
     await expect(panel(page).getByRole('radio', { name: '封面', exact: true })).toHaveCount(0);
     await expect(
       panel(page).getByText('只做插圖；標題與封面在「預覽」裡依平台生成。'),
@@ -349,7 +350,7 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與插入、費�
       .click();
     await expect(content(page)).toContainText('第一段');
     await showSideTab(page, 'AI');
-    await panel(page).getByRole('tab', { name: '圖片' }).click();
+    await showAiImages(page);
     const past = panel(page).getByRole('region', { name: '這件作品生成過的圖' });
     // The two just made, the two from the toolbar and the one made the cover.
     await expect(past.locator('.ai-img__cell img')).toHaveCount(5);
@@ -376,11 +377,11 @@ test('沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少�
     const image = await aiAction(page, '配圖');
     await expect(image).toBeDisabled();
     await expect(image).toHaveAttribute('title', '沒有可用的圖片模型');
-    await panel(page).getByRole('tab', { name: '圖片' }).click();
+    await showAiImages(page);
     await expect(panel(page).getByRole('alert')).toContainText('沒有可用的圖片模型');
     await expect(panel(page).getByRole('button', { name: '前往 AI 服務' })).toBeVisible();
     await shot(page, '10-no-model');
-    await panel(page).getByRole('tab', { name: '改寫' }).click();
+    await showAiThread(page);
   });
 
   await test.step('Prompt：搜尋框也收直接輸入的指令，↩ 送出，結果在原位', async () => {
@@ -434,8 +435,28 @@ test('沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少�
 
   await test.step('English、简体與深色：工具列與圖片分頁', async () => {
     for (const [lang, names] of [
-      ['en', { polish: 'Polish', images: 'Images', ask: 'Ask AI' }],
-      ['zh-Hans', { polish: '润色', images: '图片', ask: '问 AI' }],
+      [
+        'en',
+        {
+          polish: 'Polish',
+          images: 'Images',
+          ask: 'Ask AI',
+          more: /^More:/,
+          aiImages: 'AI images',
+          back: 'Back to Yejian',
+        },
+      ],
+      [
+        'zh-Hans',
+        {
+          polish: '润色',
+          images: '图片',
+          ask: '问 AI',
+          more: /^更多：/,
+          aiImages: 'AI 配图',
+          back: '回到页间',
+        },
+      ],
     ] as const) {
       await page.evaluate(`window.creatorhub.setLanguage('${lang}')`);
       await selectInVisual(page, '竹林小徑');
@@ -449,8 +470,17 @@ test('沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少�
         page.getByRole('toolbar').getByRole('button', { name: names.polish }),
       ).toBeVisible();
       await shot(page, `14-toolbar-${lang}`);
-      await page.getByRole('tab', { name: names.images }).click();
-      await shot(page, `15-panel-${lang}`);
+      if ((await shellOf(page)) === 'v2') {
+        // 頁間 (QC-209): AI images are in its 「…」.
+        const yj = page.locator('.tab-pane:not([hidden]) #ai-panel');
+        await yj.getByRole('button', { name: names.more }).click();
+        await page.getByRole('menuitem', { name: names.aiImages }).click();
+        await shot(page, `15-panel-${lang}`);
+        await yj.getByRole('button', { name: names.back }).click();
+      } else {
+        await page.getByRole('tab', { name: names.images }).click();
+        await shot(page, `15-panel-${lang}`);
+      }
     }
     await page.evaluate("window.creatorhub.setLanguage('zh-Hant')");
     await page.emulateMedia({ colorScheme: 'dark' });

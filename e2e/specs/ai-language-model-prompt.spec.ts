@@ -5,6 +5,7 @@ import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
 import { aiAction } from '../fixtures/editor.js';
 import { showSideTab } from '../fixtures/side.js';
+import { aiPanel } from '../fixtures/yejian.js';
 
 /*
  * QC-075 (PT-20261122-003): the selection toolbar and the 改寫 panel switch
@@ -34,7 +35,7 @@ async function shot(page: Page, name: string): Promise<void> {
 
 const content = (page: Page): Locator => page.locator('.qc-md-editor__content');
 const toolbar = (page: Page): Locator => page.getByRole('toolbar', { name: 'AI 工具' });
-const panel = (page: Page): Locator => page.getByRole('complementary', { name: 'AI' });
+const panel = aiPanel;
 
 /** These specs stay in the shell they start in (QC_SHELL=v2 is the v2 lane, QC-161). */
 const V2 = process.env['QC_SHELL'] === 'v2';
@@ -126,8 +127,10 @@ test('語言與模型：工具列與面板同步、存在服務端；候選標�
     await expect.poll(async () => (await c.ai.preferences()).output_language).toBe('zh-Hans');
     if (!V2)
       await expect(toolbar(page).getByRole('button', { name: '輸出語言' })).toHaveText('簡中');
-    // The panel shows the same choice (in v2 it is where it was chosen).
-    await expect(panel(page).getByRole('button', { name: '輸出語言' })).toHaveText('簡體中文');
+    // The panel shows the same choice (in v2 it is where it was chosen: 頁間's compact chip).
+    await expect(panel(page).getByRole('button', { name: '輸出語言' })).toHaveText(
+      V2 ? '簡中' : '簡體中文',
+    );
   });
 
   await test.step('模型選單：只列就緒的供應商，選 New API 的模型後改寫送到它', async () => {
@@ -252,10 +255,26 @@ test('Prompt 快選：⌘K、最近使用置頂、其他場景停用、直接輸
 
   await test.step('面板：自訂指令也在 Prompt 膠囊裡，「管理」打開 Prompt 頁', async () => {
     await page.keyboard.press('Escape');
-    await expect(panel(page).getByRole('button', { name: '小紅書口吻' })).toBeVisible();
-    await expect(panel(page).getByRole('button', { name: '第一人稱輕鬆語氣' })).toBeVisible();
-    await shot(page, '6-panel');
-    await panel(page).getByRole('button', { name: '管理' }).click();
+    if (V2) {
+      // 頁間 (QC-209): one's own prompts are in its / list; 管理 Prompt is in its 「…」.
+      const box = panel(page).getByRole('textbox', { name: '交代這篇作品' });
+      await box.click();
+      await page.keyboard.type('/');
+      const list = page.getByRole('listbox', { name: '指令' });
+      await expect(list.getByRole('option', { name: /小紅書口吻/ })).toBeVisible();
+      await expect(list.getByRole('option', { name: /第一人稱輕鬆語氣/ })).toBeVisible();
+      await shot(page, '6-panel');
+      await page.keyboard.press('Escape');
+      await panel(page)
+        .getByRole('button', { name: /^更多：/ })
+        .click();
+      await page.getByRole('menuitem', { name: '管理 Prompt' }).click();
+    } else {
+      await expect(panel(page).getByRole('button', { name: '小紅書口吻' })).toBeVisible();
+      await expect(panel(page).getByRole('button', { name: '第一人稱輕鬆語氣' })).toBeVisible();
+      await shot(page, '6-panel');
+      await panel(page).getByRole('button', { name: '管理' }).click();
+    }
     await expect(page.getByRole('heading', { name: 'Prompt', level: 1 })).toBeVisible();
   });
 });
