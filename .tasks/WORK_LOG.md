@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-06 · 合併 QC-232 Mac 設定頁移動端 6 位配對碼與已配對裝置管理
+
+- 在「設定 › 本機服務」落地 iPhone／iPad 6 位配對碼產生（5 分鐘倒數＋一鍵複製）與已配對裝置即時撤銷管理，同步補齊三語系文案與單元測試；`i18n` 31/31 與 `mac` 針對性測試 12/12 全綠。
+
 ## 2026-12-06 · 合併 QC-229 apps/mobile Expo SDK 58 原生質感 iPhone／iPad 應用
 
 - 落地 `@qiu-creator/mobile`（Expo SDK 58 / React Native 0.88 / React 19），完成 iPhone 原生導覽與 iPad 雙欄外框、作品庫、三階段作品詳情（含 AI 伴隨抽屜／右側欄、四平台適配、公眾號 WebView 預覽與草稿箱直傳）、素材上傳與 Mac 連線；typecheck、lint、prettier 與 iOS Hermes bundle 輸出全綠。

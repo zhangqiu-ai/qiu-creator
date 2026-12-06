@@ -1,3 +1,9 @@
+## QC-232: Mac 設定頁新增「移動端配對（iPhone／iPad）」與已配對裝置管理
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend, mobile
+
+**Done:** 2026-12-06。於 Mac「設定 › 本機服務」新增 `MobilePairingSection.tsx` 與純函式 `mobile-pairing.ts`，串接 QC-230 的 `client.devices.{createPairCode, list, revoke}`：支援產生等寬大字體 6 位配對碼（含 `tabular-nums` 與即時 5 分鐘倒數＋過期提示＋一鍵複製）、連線位址與金鑰安全說明、已配對 iPhone／iPad 裝置清單與一鍵撤銷；同步補齊 `packages/i18n` 三語目錄（含 `invalid_pairing_code`、`rate_limited` 錯誤文案）與 4 支單元測試。設計參考庫 `qiuge-design`（commit `1daa68c`）借鑑 `kubai-999-028-layout-shift`（等寬數字＋預留寬度防倒數跳動）。驗證：Prettier、ESLint、`i18n`／`mac` typecheck、`i18n` 31/31 與 `mac` 針對性單元測試 12/12（含 `no-hardcoded-chinese`）全綠；e2e 因背景 Xcode 建置負載 > 30 暫標 `NOT_VERIFIED`。
+
 ## QC-229: 建立 apps/mobile Expo SDK 58 原生質感 iPhone／iPad 應用
 
 **Priority:** P1 | **Assignee:** qc-mobile | **Tags:** mobile
