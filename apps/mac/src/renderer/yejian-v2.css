@@ -450,22 +450,36 @@
   font-variant-numeric: tabular-nums;
 }
 :root[data-shell='v2'] .yj-lm {
-  /* The round's target is read first: when narrow, the language and model chips shorten. */
+  /* The round's target is read first: when narrow, this chip shortens. */
   flex: 0 1 auto;
   display: inline-flex;
   align-items: center;
   min-width: 0;
 }
 :root[data-shell='v2'] .yj-lm > .choice {
-  flex: 0 1 auto;
-}
-:root[data-shell='v2'] .yj-lm .tchip {
   min-width: 0;
-  max-width: min(120px, 100%);
+}
+:root[data-shell='v2'] .yj-lmchip {
+  min-width: 0;
+  max-width: 100%;
+  gap: 4px;
   height: 26px;
   background: none;
   color: var(--ui-text-muted);
   font-size: 12px;
+}
+/* The model name shortens first; the language stays whole. */
+:root[data-shell='v2'] .yj-lmchip__lang,
+:root[data-shell='v2'] .yj-lmchip__dot {
+  flex: none;
+}
+:root[data-shell='v2'] .yj-lmpop .qpop__scroll {
+  max-height: 180px;
+}
+:root[data-shell='v2'] .yj-lmpop__sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--ui-border-subtle);
 }
 :root[data-shell='v2'] .yj-send {
   flex: none;

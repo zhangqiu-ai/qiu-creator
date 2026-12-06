@@ -52,7 +52,11 @@ test('設定 New API、獨立確認使用告知，並切換供應商改寫', asy
   );
   const panel = v2 ? yejian(page) : page.getByRole('complementary', { name: 'AI 改寫' });
   // QC-075: the panel switches the model (grouped by ready provider), not the provider.
-  const modelButton = panel.getByRole('button', { name: '模型', exact: true });
+  // v2's 頁間: one chip for the language and the model (QC-209).
+  const modelButton = panel.getByRole('button', {
+    name: v2 ? '輸出語言與模型' : '模型',
+    exact: true,
+  });
   // The whole text: v1's 改寫全文; v2's /潤色 with nothing selected, then 改寫全文 to confirm.
   const rewrite = v2
     ? panel.locator('.yj-qa').getByRole('button', { name: '/潤色', exact: true })
@@ -110,7 +114,7 @@ test('設定 New API、獨立確認使用告知，並切換供應商改寫', asy
       .getByRole('group', { name: 'New API' })
       .getByRole('option', { name: DEFAULT_MODEL })
       .click();
-    await expect(modelButton).toContainText(`New API · ${DEFAULT_MODEL}`);
+    await expect(modelButton).toContainText(v2 ? DEFAULT_MODEL : `New API · ${DEFAULT_MODEL}`);
     await rewrite.click();
     if (v2)
       await panel

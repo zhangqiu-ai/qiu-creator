@@ -43,7 +43,7 @@ import {
 } from 'react';
 import { AiImageTab } from './AiImageTab.js';
 import type { AiPanelProps } from './AiPanel.js';
-import { LanguageModelSwitch } from './AiChoices.js';
+import { LanguageModelChip } from './AiChoices.js';
 import { RewriteCards } from './AiRewriteV2.js';
 import { BlockNotice, useStore } from './ai-parts.js';
 import { FAILURE_LABEL } from './ai-session.js';
@@ -1445,9 +1445,8 @@ export function YejianPanel(props: YejianPanelProps) {
               onChoose={setChoice}
             />
             <span className="yj-sp" />
-            <div className="yj-lm ai-choices">
-              <LanguageModelSwitch
-                variant="toolbar"
+            <div className="yj-lm">
+              <LanguageModelChip
                 sample={selectionText}
                 onError={onNotice}
                 onOpenServices={onOpenSettings}

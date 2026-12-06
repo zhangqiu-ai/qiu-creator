@@ -50,7 +50,12 @@ test('中轉站清單讀取失敗：New API 仍列出已存模型，提示原因
   await showSideTab(page, 'AI');
 
   const panel = page.getByRole('complementary', { name: 'AI' });
-  await panel.getByRole('button', { name: '模型', exact: true }).click();
+  // v1's 模型 select; v2's 頁間 has one chip for the language and the model (QC-209).
+  const chooser = panel.getByRole('button', {
+    name: process.env['QC_SHELL'] === 'v2' ? '輸出語言與模型' : '模型',
+    exact: true,
+  });
+  await chooser.click();
   const list = panel.getByRole('listbox', { name: '模型' });
   const group = list.getByRole('group', { name: 'New API' });
   await expect(group.getByRole('note')).toContainText('清單讀取失敗，使用已存模型');
@@ -68,12 +73,12 @@ test('中轉站清單讀取失敗：New API 仍列出已存模型，提示原因
   await expect
     .poll(async () => (await c.ai.preferences()).last_models['rewrite'])
     .toEqual({ provider: 'new-api', model: STORED });
-  await expect(panel.getByRole('button', { name: '模型', exact: true })).toContainText(
-    `New API · ${STORED}`,
+  await expect(chooser).toContainText(
+    process.env['QC_SHELL'] === 'v2' ? STORED : `New API · ${STORED}`,
   );
 
   await page.emulateMedia({ colorScheme: 'dark' });
-  await panel.getByRole('button', { name: '模型', exact: true }).click();
+  await chooser.click();
   await expect(list.getByRole('note')).toBeVisible();
   await shot(page, '2-fallback-dark');
 });
