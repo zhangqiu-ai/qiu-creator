@@ -606,12 +606,14 @@ test('v2 階段扇形：主欄左下角、只有扇形接收滑鼠、懸停／�
       }>(`(() => {
         const doc = document.querySelector('.tab-pane:not([hidden]) > .v2-stage .pd');
         const f = document.querySelector('.v2-fan:not([data-away])').getBoundingClientRect();
+        const GAP = 8;
         const box = { left: f.left, right: f.left + ${String(48)}, top: f.bottom - ${String(48)}, bottom: f.bottom };
         const hits = []; let lines = 0; let minLeft = Infinity;
         const touch = (r, what) => {
           lines += 1;
           minLeft = Math.min(minLeft, r.left);
-          if (r.right > box.left && r.left < box.right && r.bottom > box.top && r.top < box.bottom) hits.push(what);
+          // At least 8 px between the fan's box and any line or control, at every scroll position.
+          if (r.right > box.left - GAP && r.left < box.right + GAP && r.bottom > box.top - GAP && r.top < box.bottom + GAP) hits.push(what);
         };
         for (let at = 0; at <= doc.scrollHeight; at += 40) {
           doc.scrollTop = at;
@@ -634,8 +636,6 @@ test('v2 階段扇形：主欄左下角、只有扇形接收滑鼠、懸停／�
       const where = `${String(width)}: ${JSON.stringify({ ...m, hits: m.hits.slice(0, 5) })}`;
       expect(m.lines, where).toBeGreaterThan(40);
       expect(m.hits, where).toEqual([]);
-      // No horizontal margin rule here (create's text column keeps 8 px right of the fan): the form
-      // is a full-width scroller, and what holds is that no line or control ever meets the fan.
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     await showStage(page, 'create');

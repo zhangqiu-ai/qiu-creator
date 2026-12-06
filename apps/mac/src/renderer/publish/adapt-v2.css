@@ -690,7 +690,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 20px 24px 6px;
+  /* Left inset: the collapsed stage fan (48 px) and an 8 px gap, so no line meets it. */
+  padding: 20px 24px 6px 56px;
 }
 :root[data-shell='v2'] .pd-formhead__title {
   flex: 1;
@@ -708,7 +709,7 @@
   column-gap: 16px;
   row-gap: 4px;
   align-items: start;
-  padding: 14px 24px;
+  padding: 14px 24px 14px 56px;
 }
 :root[data-shell='v2'] .v2-stage .pd-card > :not(.pd-card__head) {
   grid-column: 2 / -1;
@@ -779,7 +780,7 @@
   grid-template-columns: 72px minmax(0, 1fr);
   column-gap: 16px;
   align-items: baseline;
-  padding: 14px 24px;
+  padding: 14px 24px 14px 56px;
 }
 :root[data-shell='v2'] .pd-bodyrow .pd-card__title {
   margin: 0;
