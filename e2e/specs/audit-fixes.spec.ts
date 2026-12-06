@@ -282,7 +282,7 @@ test('空狀態只放能用的操作；Prompt 頁打開就有選中的指令（Q
   await test.step('Prompt：沒有自訂指令時選中第一條內建指令', async () => {
     await goTo(page, 'Prompt');
     const editor = page.getByRole('region', { name: '指令編輯' });
-    await expect(page.getByText('6 個內建 · 0 個自訂')).toBeVisible();
+    await expect(page.getByText('7 個內建 · 0 個自訂')).toBeVisible();
     await shot(page, '06-prompts');
     await expect(editor.getByRole('textbox', { name: '名稱' })).toHaveValue('潤色');
     await expect(editor.getByRole('textbox', { name: '名稱' })).toHaveJSProperty('readOnly', true);

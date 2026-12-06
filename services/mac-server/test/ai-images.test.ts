@@ -584,6 +584,90 @@ describe('AI images (QC-070)', () => {
     expect(wrong.status).toBe(400);
   });
 
+  it('applies builtin-wechat-cover guidelines for wechat_mp covers and 2.35:1 images (QC-225)', async () => {
+    const { s, relay } = await start();
+    const w = await article(s, '# 京都散步\n\n秋天的嵐山，竹林與渡月橋。\n');
+
+    // 1. Adapt -> Cover -> AI 生成 for wechat_mp automatically uses builtin-wechat-cover.
+    relay.replies.push({ body: { data: [b64(await pngBytes(1536, 1024, '#224466'))] } });
+    const coverRes = await s.client.ai.images.create(w.id, {
+      provider: 'new-api',
+      model: MODEL,
+      purpose: 'cover',
+      platform: 'wechat_mp',
+      prompt: '低飽和膠片感',
+    });
+    expect(coverRes.job.task).toMatchObject({
+      aspect_ratio: '2.35:1',
+      prompt_id: 'builtin-wechat-cover',
+    });
+    await run(s, coverRes.job.id);
+    const coverPrompt = String(relay.seen[0]?.body.prompt);
+    expect(coverPrompt).toContain('為文章《京都散步》設計一張微信公眾號封面圖');
+    expect(coverPrompt).toContain('2.35:1');
+    expect(coverPrompt).toContain('1:1 安全區');
+    expect(coverPrompt).toContain('標題：京都散步');
+    expect(coverPrompt).toContain('內容摘要：秋天的嵐山，竹林與渡月橋。');
+    expect(coverPrompt).toContain('補充要求：低飽和膠片感');
+
+    // 2. AI 配圖 with 2.35:1 ratio applies builtin-wechat-cover while preserving freeform prompt + style.
+    relay.replies.push({ body: { data: [b64(await pngBytes(1536, 1024, '#335577'))] } });
+    const panelRes = await s.client.ai.images.create(w.id, {
+      provider: 'new-api',
+      model: MODEL,
+      purpose: 'image',
+      aspect_ratio: '2.35:1',
+      prompt: '深色桌面的極簡工作台',
+      style: '電影感',
+    });
+    expect(panelRes.job.task).toMatchObject({
+      aspect_ratio: '2.35:1',
+      prompt_id: 'builtin-wechat-cover',
+    });
+    await run(s, panelRes.job.id);
+    const panelPrompt = String(relay.seen[1]?.body.prompt);
+    expect(panelPrompt).toContain('為文章《京都散步》設計一張微信公眾號封面圖');
+    expect(panelPrompt).toContain('畫面主題：深色桌面的極簡工作台');
+    expect(panelPrompt).toContain('風格：電影感');
+
+    // Usage count of builtin-wechat-cover incremented twice.
+    const wechatPrompt = (await s.client.ai.prompts.list()).items.find(
+      (p) => p.id === 'builtin-wechat-cover',
+    );
+    expect(wechatPrompt).toMatchObject({ builtin: true, scene: 'image', use_count: 2 });
+
+    // 3. Explicit custom prompt_id overrides builtin-wechat-cover.
+    const custom = await s.client.ai.prompts.create({
+      name: '自訂公眾號封面',
+      content: '自訂指令：{標題} / {選取}',
+      scene: 'image',
+    });
+    relay.replies.push({ body: { data: [b64(await pngBytes(1536, 1024, '#446688'))] } });
+    const overrideRes = await s.client.ai.images.create(w.id, {
+      provider: 'new-api',
+      model: MODEL,
+      purpose: 'image',
+      aspect_ratio: '2.35:1',
+      prompt_id: custom.id,
+      prompt: '極簡線條',
+    });
+    expect(overrideRes.job.task).toMatchObject({ prompt_id: custom.id });
+    await run(s, overrideRes.job.id);
+    expect(String(relay.seen[2]?.body.prompt)).toBe('自訂指令：京都散步 / 極簡線條');
+
+    // 4. Non-2.35:1 / non-wechat_mp requests stay unaffected.
+    relay.replies.push({ body: { data: [b64(await pngBytes(1024, 1536, '#557799'))] } });
+    const otherRes = await s.client.ai.images.create(w.id, {
+      provider: 'new-api',
+      model: MODEL,
+      purpose: 'cover',
+      platform: 'xiaohongshu',
+    });
+    expect(otherRes.job.task).toMatchObject({ aspect_ratio: '3:4', prompt_id: null });
+    await run(s, otherRes.job.id);
+    expect(String(relay.seen[3]?.body.prompt)).not.toContain('1:1 安全區');
+  });
+
   it('refuses works that are not articles and requests without a prompt', async () => {
     const { s } = await start();
     const gallery = await s.client.works.create({ title: '相簿', type: 'image' });

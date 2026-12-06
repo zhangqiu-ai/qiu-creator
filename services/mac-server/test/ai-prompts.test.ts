@@ -120,6 +120,7 @@ describe('prompt library (QC-075)', () => {
       'builtin-tone',
       'builtin-title',
       'builtin-cover',
+      'builtin-wechat-cover',
     ]);
     expect(initial.items.every((p) => p.builtin && p.revision === 0 && p.use_count === 0)).toBe(
       true,
