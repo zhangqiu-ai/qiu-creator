@@ -30,12 +30,17 @@ export async function loadStoredConnection(): Promise<StoredConnection> {
 
 export async function saveStoredConnection(conn: StoredConnection): Promise<void> {
   const cleanUrl = normalizeServerUrl(conn.serverUrl);
-  await Promise.all([
-    SecureStore.setItemAsync(KEY_SERVER_URL, cleanUrl),
-    conn.token.trim() === ''
-      ? SecureStore.deleteItemAsync(KEY_TOKEN)
-      : SecureStore.setItemAsync(KEY_TOKEN, conn.token.trim()),
-  ]);
+  try {
+    await Promise.all([
+      SecureStore.setItemAsync(KEY_SERVER_URL, cleanUrl),
+      conn.token.trim() === ''
+        ? SecureStore.deleteItemAsync(KEY_TOKEN)
+        : SecureStore.setItemAsync(KEY_TOKEN, conn.token.trim()),
+    ]);
+  } catch {
+    // Unsigned iOS Simulator builds lack Keychain entitlements (-34018);
+    // keep the connection active in memory for the current session.
+  }
 }
 
 export async function loadThemePreference(): Promise<ThemePreference> {

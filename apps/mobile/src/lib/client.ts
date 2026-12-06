@@ -70,7 +70,7 @@ export async function pingMacServer(serverUrl: string, token: string): Promise<H
         version: health.version,
         authOk: false,
         sessionName: null,
-        errorMessage: '服務已回應，請填入存取權杖以存取內容',
+        errorMessage: '服務已回應，請輸入 6 位配對碼或貼上存取權杖',
       };
     }
     try {

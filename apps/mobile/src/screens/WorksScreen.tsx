@@ -342,7 +342,7 @@ export function WorksScreen({
         <EmptyState
           icon="laptopcomputer"
           title="尚未連線至 Mac 創作台"
-          description="請先在「連線」分頁設定 Mac 服務位址與存取權杖，即可同步你的作品與素材庫。"
+          description="請先在「連線」分頁輸入 6 位配對碼或貼上存取權杖，即可同步你的作品與素材庫。"
           actionLabel="前往連線設定"
           onAction={onOpenConnect}
         />
