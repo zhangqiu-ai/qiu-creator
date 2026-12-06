@@ -654,7 +654,9 @@ export class ConversationService {
         if (!parsed.success) throw providerError('invalid_output', 'tool input does not match');
         rewrite = stripFence(parsed.data.text).trim();
       }
-      if (rewrite.length === 0) throw providerError('invalid_output', 'empty rewrite');
+      const allowDelete = target.kind === 'body' && target.scope !== 'full';
+      if (rewrite.length === 0 && !allowDelete)
+        throw providerError('invalid_output', 'empty rewrite');
     }
 
     const said = command === null ? (this.live.get(reply.id) ?? result.text).trim() : '';
@@ -767,11 +769,43 @@ export class ConversationService {
     const text = Array.isArray(rewrite) ? rewrite.join('\n') : rewrite;
     const range = target.scope === 'full' ? { start: 0, end: base.length } : target.range;
     const original = base.slice(range.start, range.end);
-    // Keep the target's own leading and trailing whitespace so lines do not glue.
-    const lead = /^\s*/.exec(original)?.[0] ?? '';
-    const trail = /\s*$/.exec(original)?.[0] ?? '';
-    const segment = original.trim() === '' ? `${text}\n` : `${lead}${text}${trail}`;
-    const markdown = base.slice(0, range.start) + segment + base.slice(range.end);
+    let markdown: string;
+    let endOffset: number;
+    if (text === '' && target.scope !== 'full') {
+      // QC-219: deleting a selected range or paragraph cleanly collapses surrounding blank lines for whole blocks.
+      const beforeText = base.slice(0, range.start);
+      const afterText = base.slice(range.end);
+      const blockDelete =
+        (beforeText === '' || /\r?\n$/.test(beforeText)) &&
+        (afterText === '' || /^\r?\n/.test(afterText));
+      if (!blockDelete) {
+        markdown = beforeText + afterText;
+        endOffset = range.start;
+      } else if (beforeText === '') {
+        markdown = afterText.replace(/^\r?\n+/, '');
+        endOffset = 0;
+      } else if (afterText === '') {
+        markdown = beforeText.replace(/\r?\n+$/, '\n');
+        endOffset = markdown.length;
+      } else {
+        const trimmedBefore = beforeText.replace(/\r?\n+$/, '');
+        const trimmedAfter = afterText.replace(/^\r?\n+/, '');
+        markdown =
+          trimmedBefore === ''
+            ? trimmedAfter
+            : trimmedAfter === ''
+              ? `${trimmedBefore}\n`
+              : `${trimmedBefore}\n\n${trimmedAfter}`;
+        endOffset = trimmedBefore === '' ? 0 : trimmedBefore.length;
+      }
+    } else {
+      // Keep the target's own leading and trailing whitespace so lines do not glue.
+      const lead = /^\s*/.exec(original)?.[0] ?? '';
+      const trail = /\s*$/.exec(original)?.[0] ?? '';
+      const segment = original.trim() === '' ? `${text}\n` : `${lead}${text}${trail}`;
+      markdown = base.slice(0, range.start) + segment + base.slice(range.end);
+      endOffset = range.start + segment.length;
+    }
     const before = reply.base_revision ?? '';
     try {
       const work = this.works.acceptAi(workId, before, { markdown, aiJobId: jobId });
@@ -783,7 +817,7 @@ export class ConversationService {
           ai_job_id: jobId,
           revision_id: work.current_revision_id,
           before_revision: before,
-          range: { start: range.start, end: range.start + segment.length },
+          range: { start: Math.min(range.start, endOffset), end: endOffset },
           before_chars: charCount(original.trim()),
           after_chars: charCount(text),
           restorable: true,

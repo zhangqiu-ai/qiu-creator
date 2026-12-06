@@ -34,7 +34,7 @@ export function chatSystem(replyLanguage: AiConcreteLanguage): string {
     `- ${MATERIAL_RULE}`,
     `- 用${LANGUAGE_NAMES[replyLanguage]}回覆作者；作者改用其他語言提問時，跟著作者的語言回覆。`,
     '- 作者只是提問或想聽意見時，直接回答：簡短、具體，指出是原文的哪一段，不要改寫。',
-    `- 只有作者要你修改時，才呼叫 ${REWRITE_TOOL_NAME} 工具。它只能改「本輪目標」：不要改目標以外的任何文字，也不要把目標以外的內容寫進去。`,
+    `- 只有作者要你修改或刪除時，才呼叫 ${REWRITE_TOOL_NAME} 工具。它只能改「本輪目標」：不要改目標以外的任何文字，也不要把目標以外的內容寫進去；若作者要求刪除本輪目標，將 text 傳空字串 ""。`,
     ...REWRITE_RULES,
     '- 呼叫工具時，回覆只要一句話說明改了什麼，不要再把改寫後的全文貼一次。',
   ].join('\n');
