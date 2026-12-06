@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-06 · 合併 QC-230 移動端可撤銷裝置配對權杖與 API
+
+- 新增 `0033_paired_devices` 遷移、`chd_...` 可撤銷裝置權杖、一次性 6 位配對碼交換（含限流）與裝置權限邊界（放行創作／AI／草稿箱，阻擋金鑰與管理操作），同步補齊 contracts、api-client 與 MCP 覆蓋清單；23/23 後端測試與 6/6 MCP 覆蓋測試全綠。
+
 ## 2026-12-06 · 合併 QC-227 移動端（iPhone／iPad）擬原生互動原型
 
 - 新增 `docs/design/prototype/html/mobile/` 離線互動原型（支援 iPhone 16 Pro / iPad Pro 橫屏雙欄 / iPad 豎屏＋深淺色模式），涵蓋作品庫、創作＋AI 抽屜／側欄、四平台適配與預覽、QC-224 公眾號 4 階段草稿上傳、素材庫與 Tailscale 配對；Playwright 全流程驗證 0 錯誤。

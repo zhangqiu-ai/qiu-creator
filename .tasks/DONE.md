@@ -1,3 +1,9 @@
+## QC-230: 移動端可撤銷裝置配對權杖與一次性 6 碼配對 API
+
+**Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend, mobile, auth
+
+**Done:** 2026-12-06。為 iPhone／iPad 實作獨立於外部 Agent 的可撤銷裝置權杖機制：（1）新增 SQLite 遷移 `0033_paired_devices`（含回滾 SQL），以 SHA-256 雜湊保存 `chd_...` 裝置權杖；（2）於 `scopes.ts` 與 `device-pairing-service.ts` 實作 `Principal.kind === 'device'`，放行日常創作／AI／頁間對話／公眾號草稿箱傳送，嚴格回 403 阻擋權杖管理、備份還原、AI 金鑰／設定、Relay 部署與清空回收站；（3）新增 `/api/v1/devices/pair-code`（5 分鐘單次 6 位碼）、`/api/v1/devices/pair`（常數時間比對＋滑動視窗限流 429）、`GET /api/v1/devices` 與 `DELETE /api/v1/devices/:id`（撤銷即時失效含簽名媒體網址）；（4）同步補齊 `packages/contracts`、`packages/api-client`（`client.devices.*`）與 MCP 排除清單（`MCP_EXCLUDED_AREAS`）。驗證：Prettier、ESLint、4 套件 typecheck、`mac-server` 23/23（`devices` 5/5、`agents` 12/12、`session-changes` 6/6）與 `agent-sdk` `mcp-coverage` 6/6 全綠。
+
 ## QC-227: 移動端（iPhone／iPad）擬原生互動本地 HTML 原型
 
 **Priority:** P1 | **Assignee:** qc-prototype | **Tags:** prototype, mobile
