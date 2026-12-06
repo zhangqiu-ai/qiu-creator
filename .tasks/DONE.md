@@ -1,3 +1,9 @@
+## QC-220: 移除階段下拉快捷鍵提示、為輸出語言與 AI 廠商／模型加上擬真品牌圖標
+
+**Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
+
+**Done:** 2026-12-06。依使用者回饋完成兩項視覺美化：（1）`WorkFrameV2.tsx` 與 `work-frame-v2.css` 移除階段下拉選單中多餘的 `⌥⌘1–3` 快捷鍵文字（保留無障礙屬性與鍵盤支援）並收緊選單寬度為 124px；（2）新增 `AiBrandIcon.tsx`（含 Gemini 漸層星標、DeepSeek 藍鯨、Anthropic／Claude 陶紅星芒、OpenAI 六瓣花、Qwen、Kimi、Zhipu GLM、xAI Grok、Doubao、Meta Llama、Mistral、New API 節點圖標，依模型名稱自動辨識真實廠商並涵蓋中轉站模型，以及跟隨原文／简／繁／En 四種輸出語言圖標），全面接入 `AiChoices.tsx` 的語言清單、模型分組頁首、各模型列與輸入框語言模型晶片。設計參考庫 `qiuge-design`（commit `1daa68c`）已查，無新增適用卡片。驗證：Prettier、ESLint、`@qiu-creator/mac` typecheck、`no-hardcoded-chinese` 2/2、3 支相關 e2e（`stage-fan-v2`、`ai-language-model-prompt`、`ai-model-fallback`）一般（4/4）與動效（4/4）全綠。
+
 ## QC-219: AI 支援刪除段落（修復 empty rewrite）＋右上角階段切換改為點擊不自動收合下拉選單
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** backend, frontend, bugfix
