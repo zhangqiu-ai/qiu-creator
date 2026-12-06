@@ -165,3 +165,25 @@ export function PublishCheck({
     </section>
   );
 }
+
+/**
+ * 發布's check chip (QC-216): 「N 項建議 · N 項阻塞」 in the preview's toolbar.
+ * Clicking opens 頁間 and runs /檢查發布 (replacing QC-215's temporary popover).
+ */
+export function CheckChip({ check, onCheck }: { check: PublishChecklist; onCheck: () => void }) {
+  const { counts } = check;
+  const tone = counts.blocking > 0 ? 'block' : counts.suggestion > 0 ? 'sug' : 'ok';
+  return (
+    <button
+      type="button"
+      className="ui-btn ui-btn--secondary ui-btn--sm v2-checkchip"
+      data-tone={tone}
+      aria-label={t('workV2.checkOpen')}
+      title={t('workV2.checkOpen')}
+      onClick={onCheck}
+    >
+      <span className="v2-checkchip__dot" aria-hidden="true" />
+      {t('workV2.checkCounts', { suggestion: counts.suggestion, blocking: counts.blocking })}
+    </button>
+  );
+}

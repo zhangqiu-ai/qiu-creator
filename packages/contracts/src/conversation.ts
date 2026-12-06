@@ -250,6 +250,8 @@ export const ConversationMessageSchema = z.object({
   checklists: z.array(PublishChecklistSchema).nullable(),
   /** `failed` only. */
   error_code: AiFailureCodeSchema.nullable(),
+  /** `failed` only: untranslated provider/network detail with keys stripped (QC-216). */
+  error_detail: z.string().nullable().optional(),
   created_at: TimestampSchema,
   updated_at: TimestampSchema,
 });
@@ -371,7 +373,12 @@ export const ConversationStreamEventSchema = z.discriminatedUnion('type', [
   /** The service wrote it: play the reveal, show the result card. */
   z.object({ type: z.literal('written'), ...StreamBase, result: ConversationWriteResultSchema }),
   z.object({ type: z.literal('conflict'), ...StreamBase, conflict: ConversationConflictSchema }),
-  z.object({ type: z.literal('failed'), ...StreamBase, error_code: AiFailureCodeSchema }),
+  z.object({
+    type: z.literal('failed'),
+    ...StreamBase,
+    error_code: AiFailureCodeSchema,
+    error_detail: z.string().nullable().optional(),
+  }),
   /** The reply ended `done` or `stopped`. */
   z.object({
     type: z.literal('finished'),

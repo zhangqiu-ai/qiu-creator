@@ -36,9 +36,8 @@ import { completionOf, overOf, type PublishValues } from './publish/publish-mode
 import { ExtractTools, PublishData, useExtract } from './publish/PublishData.js';
 import { AdaptiveToolbar } from './ui/AdaptiveToolbar.js';
 import { SyncDialog, SyncNotice, type SyncResult } from './publish/SyncDialog.js';
-import { PublishCheck } from './publish/PublishCheck.js';
+import { CheckChip, PublishCheck } from './publish/PublishCheck.js';
 import { followGap } from './v2-motion.js';
-import { Dialog } from './Dialog.js';
 import { SuggestSession } from './publish/suggest-session.js';
 import { cutSourceOffset, liveBody, type LiveBody } from './preview/derive.js';
 import {
@@ -61,6 +60,8 @@ import { WechatLayout } from './preview/WechatLayout.js';
 import type { DraftOptions } from './draft/useDraftSend.js';
 import type { PrefStorage } from './sidebar-prefs.js';
 import { isV2 } from './shell.js';
+import { useSideStore } from './EditorSide.js';
+import { Dialog } from './Dialog.js';
 import { useWorkFrameOf } from './work-v2.js';
 import { createPortal } from 'react-dom';
 import { useSlot } from './slots.js';
@@ -334,11 +335,14 @@ export function PreviewPanel({
   const [prefs, setPrefsState] = useState<PreviewPrefs>(() => loadPreviewPrefs(storage()));
   // v2 (QC-161 M2-4): the preview is the stage of 適配 (發布資料) and 發布 (刷到時, 正文).
   const v2 = isV2();
+  const side = useSideStore();
   const frame = useWorkFrameOf((f) => [
     f.mode(work.id),
     f.ask(work.id),
+    f.fieldAsk(work.id),
     f.extractAsk(work.id),
     f.checklistOpen(work.id),
+    f.referenceOpen(work.id),
   ]);
   const mode = v2 ? frame.mode(work.id) : null;
   // In 創作 the stage is hidden: derive the platforms once typing pauses, not per key (QC-177).
@@ -370,8 +374,6 @@ export function PreviewPanel({
   // Followed, not read once: the mode bar's slots mount with the loaded work, maybe after this (QC-173).
   const slots = {
     tabs: useSlot(v2 ? `v2-platbar-${work.id}` : null),
-    acts: useSlot(v2 ? `v2-adapt-acts-${work.id}` : null),
-    check: useSlot(v2 ? `v2-checklist-${work.id}` : null),
     deliver: useSlot(v2 ? `v2-publish-acts-${work.id}` : null),
   };
   // 發布's 排版 (in 正文's bar) and the deliveries' state (above 發布檢查): elements this draws.
@@ -656,8 +658,10 @@ export function PreviewPanel({
       }),
     );
     frame.setCurrentPlatform(work.id, platform);
+    frame.setLiveChecklist(work.id, platform, checklist);
   });
   const ask = v2 ? frame.ask(work.id) : null;
+  const fieldAsk = v2 ? frame.fieldAsk(work.id) : null;
   const extractN = v2 ? frame.extractAsk(work.id) : 0;
   const extractAsk = useMemo(
     () => ({
@@ -672,6 +676,13 @@ export function PreviewPanel({
     answered.current = ask.seq;
     if (list.includes(ask.platform)) setPlatform(ask.platform);
   }, [ask, list]);
+  const fieldAnswered = useRef(0);
+  useEffect(() => {
+    if (fieldAsk === null || fieldAsk.seq === fieldAnswered.current) return;
+    fieldAnswered.current = fieldAsk.seq;
+    if (list.includes(fieldAsk.platform)) setPlatform(fieldAsk.platform);
+    setFocus((old) => ({ field: fieldAsk.field, n: (old?.n ?? 0) + 1 }));
+  }, [fieldAsk, list]);
 
   // 發布資料: what each platform shows now (pending first), for its cards and 套用到其他平台.
   const valuesOf = useCallback(
@@ -947,6 +958,8 @@ export function PreviewPanel({
               </button>
             </div>
           )}
+          {/* 發布 (QC-215): the delivery's progress, result and images still to add, above the preview. */}
+          {publishing && <div ref={setDeliverStatus} className="v2-deliver__status" />}
           <PreviewStage
             key={platform}
             model={model}
@@ -1008,6 +1021,28 @@ export function PreviewPanel({
                       onSync: (field: PublishField) => {
                         setSync({ field });
                       },
+                      onFocusField: (f) => {
+                        frame.setFocusedField(work.id, f);
+                      },
+                      onToggleSource: () => {
+                        frame.setReferenceOpen(work.id, !frame.referenceOpen(work.id));
+                      },
+                      sourceOpen: frame.referenceOpen(work.id),
+                      bodyChars: charCount(source.text),
+                      tools: adapt ? (
+                        <AdaptActions
+                          extract={ai.extract}
+                          platform={platform}
+                          model={aiModel}
+                          bodyChars={charCount(source.text)}
+                          disabled={offline || bodyEmpty}
+                          asked={extractAsk}
+                          syncOff={offline}
+                          onSync={() => {
+                            setSync({});
+                          }}
+                        />
+                      ) : undefined,
                       notices:
                         synced !== null && synced.from === platform ? (
                           <SyncNotice
@@ -1045,6 +1080,23 @@ export function PreviewPanel({
                   ),
                 }
               : {})}
+            {...(publishing && checklist !== null
+              ? {
+                  checkChip: (
+                    <CheckChip
+                      check={checklist}
+                      onCheck={() => {
+                        if (work.type !== 'article') {
+                          frame.setChecklistOpen(work.id, true);
+                          return;
+                        }
+                        side.show('ai');
+                        frame.askCheck(work.id, platform);
+                      }}
+                    />
+                  ),
+                }
+              : {})}
             followTick={followTick}
             follow={prefs.follow}
             {...(layoutOn
@@ -1067,24 +1119,6 @@ export function PreviewPanel({
           />
         </div>
       )}
-      {adapt &&
-        slots.acts !== null &&
-        ai !== null &&
-        createPortal(
-          <AdaptActions
-            extract={ai.extract}
-            platform={platform}
-            model={aiModel}
-            bodyChars={charCount(source.text)}
-            disabled={offline || bodyEmpty}
-            asked={extractAsk}
-            syncOff={sessions === null || offline}
-            onSync={() => {
-              setSync({});
-            }}
-          />,
-          slots.acts,
-        )}
       {/* v2 發布 (V-06): the 公眾號 layout stays mounted across 刷到時 and 正文, so its
           deliveries and their state live as long as 發布 does. */}
       {publishing && layoutOn && (
@@ -1108,18 +1142,23 @@ export function PreviewPanel({
           slots.deliver,
         )}
       {publishing &&
-        slots.check !== null &&
+        work.type !== 'article' &&
         checklist !== null &&
-        ai !== null &&
-        createPortal(
-          <>
-            <div ref={setDeliverStatus} className="v2-deliver__status" />
+        frame.checklistOpen(work.id) &&
+        ai !== null && (
+          <Dialog
+            title={t('workV2.checkTitle')}
+            onClose={() => {
+              frame.setChecklistOpen(work.id, false);
+            }}
+          >
             <PublishCheck
               platform={platform}
               check={checklist}
               extract={ai.extract}
               offline={offline}
               onGoFix={(item) => {
+                frame.setChecklistOpen(work.id, false);
                 const f = item.field;
                 if (f === 'title' || f === 'summary' || f === 'cover' || f === 'tags') {
                   frame.setMode(work.id, 'adapt');
@@ -1133,40 +1172,8 @@ export function PreviewPanel({
                 });
               }}
             />
-          </>,
-          slots.check,
+          </Dialog>
         )}
-      {/* Narrow: 發布檢查 from the status bar's counts, as a dialog (decision 2026-12-01, M5 item 2). */}
-      {publishing && checklist !== null && ai !== null && frame.checklistOpen(work.id) && (
-        <Dialog
-          title={t('workV2.checkTitle')}
-          width={440}
-          onClose={() => {
-            frame.setChecklistOpen(work.id, false);
-          }}
-        >
-          <PublishCheck
-            platform={platform}
-            check={checklist}
-            extract={ai.extract}
-            offline={offline}
-            onGoFix={(item) => {
-              frame.setChecklistOpen(work.id, false);
-              const f = item.field;
-              if (f === 'title' || f === 'summary' || f === 'cover' || f === 'tags') {
-                frame.setMode(work.id, 'adapt');
-                setFocus((old) => ({ field: f, n: (old?.n ?? 0) + 1 }));
-              } else frame.setMode(work.id, 'create');
-            }}
-            onShorten={(limit) => {
-              void ai.extract.start(platform, aiModel, ['summary'], {
-                instruction: 'shorten',
-                targetChars: limit,
-              });
-            }}
-          />
-        </Dialog>
-      )}
       {sync !== null && sessions !== null && (
         <SyncDialog
           client={client}

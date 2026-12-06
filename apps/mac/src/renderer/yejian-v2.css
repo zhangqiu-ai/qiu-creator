@@ -87,6 +87,25 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+:root[data-shell='v2'] .yj-ploc {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 2px;
+  padding: 0 6px;
+  height: 20px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-hover);
+  color: var(--ui-text-primary);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  vertical-align: 1px;
+  cursor: pointer;
+}
+:root[data-shell='v2'] .yj-ploc:hover {
+  background: var(--ui-bg-selected);
+}
 :root[data-shell='v2'] .yj-caret {
   display: inline-block;
   width: 2px;
@@ -260,6 +279,16 @@
   gap: 8px;
   font-size: 12.5px;
   line-height: 19px;
+}
+:root[data-shell='v2'] .yj-chkl__t {
+  flex: 1;
+  min-width: 0;
+}
+:root[data-shell='v2'] .yj-chkl__a {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 :root[data-shell='v2'] .yj-chkl__r > .icon {
   margin-top: 2px;

@@ -119,7 +119,11 @@ async function copyInAdapt(
   await platforms.getByRole('tab', { name: /抖音/ }).click();
   const field = pane.locator('.v2-stage').getByRole('region', { name: '標題', exact: true });
   const title = field.getByRole('textbox', { name: '標題' });
-  const source = field.getByRole('combobox', { name: '標題來源' });
+  await title.focus();
+  // QC-215: the source choice is in the field tools strip, for the field in focus.
+  const source = pane
+    .getByRole('toolbar', { name: '平台欄位工具' })
+    .getByRole('combobox', { name: '標題來源' });
   await expect(title).toHaveValue(shared);
   await expect(source).toContainText('跟隨原稿');
   await title.fill('清晨嵐山竹林散步');

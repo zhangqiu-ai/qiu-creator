@@ -80,6 +80,8 @@ export interface PreviewStageProps {
   publishTools: ReactNode;
   /** v2 (QC-161 M5): tools beside the zoom on the phone screens (跟隨 on 正文). */
   phoneTools?: ReactNode;
+  /** 發布 (QC-215): the check chip, at the toolbar's end. */
+  checkChip?: ReactNode;
   /** Bumped when follow should scroll the body screen to the current block. */
   followTick: number;
   /** Follow scrolls smoothly unless reduced motion. */
@@ -111,6 +113,7 @@ export function PreviewStage({
   publish,
   publishTools,
   phoneTools,
+  checkChip,
   followTick,
   follow,
   bodyBar,
@@ -334,6 +337,7 @@ export function PreviewStage({
             <Icon name="plus" size={14} />
           </button>
         </div>
+        {checkChip}
       </div>
       {screen === 'body' && bodyBar}
       {!onPhone && publish}

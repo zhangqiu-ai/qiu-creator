@@ -1,4 +1,4 @@
-import type { Platform, PublishField, WorkStatus } from '@qiu-creator/contracts';
+import type { Platform, PublishChecklist, PublishField, WorkStatus } from '@qiu-creator/contracts';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { PrefStorage } from './sidebar-prefs.js';
 import type { SaveStatus } from './work-session.js';
@@ -79,8 +79,13 @@ export class WorkFrameStore {
   private reports = new Map<string, EditorReport>();
   private platforms = new Map<string, readonly PlatformReport[]>();
   private current = new Map<string, Platform>();
+  private focused = new Map<string, { field: PublishField; seq: number }>();
   private checkOpen = new Set<string>();
+  private refOpen = new Set<string>();
   private asks = new Map<string, { platform: Platform; seq: number }>();
+  private fieldAsks = new Map<string, { platform: Platform; field: PublishField; seq: number }>();
+  private checkAsks = new Map<string, { platform: Platform; seq: number }>();
+  private checklists = new Map<string, Map<Platform, PublishChecklist>>();
   private commands = new Map<string, EditorCommands>();
   private extracts = new Map<string, number>();
   private seq = 0;
@@ -136,6 +141,7 @@ export class WorkFrameStore {
 
   setMode(workId: string, mode: WorkMode): void {
     if (this.mode(workId) === mode) return;
+    if (mode !== 'adapt') this.refOpen.delete(workId);
     this.modes.delete(workId);
     this.modes.set(workId, mode);
     while (this.modes.size > MODES_KEPT) {
@@ -184,6 +190,75 @@ export class WorkFrameStore {
     this.emit();
   }
 
+  /** The field in focus in 適配 (QC-216): drives 頁間's target and quick actions. */
+  focusedField(workId: string): PublishField {
+    return this.focused.get(workId)?.field ?? 'title';
+  }
+
+  focusedFieldSeq(workId: string): number {
+    return this.focused.get(workId)?.seq ?? 0;
+  }
+
+  setFocusedField(workId: string, field: PublishField): void {
+    this.seq += 1;
+    this.focused.set(workId, { field, seq: this.seq });
+    this.emit();
+  }
+
+  /** 頁間 asks 適配 to show a platform and focus one field (QC-216). */
+  askField(workId: string, platform: Platform, field: PublishField): void {
+    this.seq += 1;
+    this.current.set(workId, platform);
+    this.focused.set(workId, { field, seq: this.seq });
+    this.fieldAsks.set(workId, { platform, field, seq: this.seq });
+    this.emit();
+  }
+
+  fieldAsk(workId: string): { platform: Platform; field: PublishField; seq: number } | null {
+    return this.fieldAsks.get(workId) ?? null;
+  }
+
+  /** 發布's check chip asks 頁間 to run /檢查發布 for `platform` (QC-216). */
+  askCheck(workId: string, platform: Platform): void {
+    this.seq += 1;
+    this.checkAsks.set(workId, { platform, seq: this.seq });
+    this.emit();
+  }
+
+  checkAsk(workId: string): { platform: Platform; seq: number } | null {
+    return this.checkAsks.get(workId) ?? null;
+  }
+
+  takeCheck(workId: string): { platform: Platform; seq: number } | null {
+    const cur = this.checkAsks.get(workId) ?? null;
+    if (cur === null) return null;
+    this.checkAsks.delete(workId);
+    return cur;
+  }
+
+  /** Live checklist calculated by PreviewPanel, so 頁間's check card updates as fields change. */
+  liveChecklist(workId: string, platform: Platform): PublishChecklist | null {
+    return this.checklists.get(workId)?.get(platform) ?? null;
+  }
+
+  setLiveChecklist(workId: string, platform: Platform, checklist: PublishChecklist | null): void {
+    let byPlat = this.checklists.get(workId);
+    const old = byPlat?.get(platform) ?? null;
+    if (old !== null && checklist !== null && JSON.stringify(old) === JSON.stringify(checklist))
+      return;
+    if (old === null && checklist === null) return;
+    if (checklist === null) {
+      byPlat?.delete(platform);
+    } else {
+      if (byPlat === undefined) {
+        byPlat = new Map();
+        this.checklists.set(workId, byPlat);
+      }
+      byPlat.set(platform, checklist);
+    }
+    this.emit();
+  }
+
   /** 發布檢查 as a dialog, when the work is too narrow for its column (QC-161 M6). */
   checklistOpen(workId: string): boolean {
     return this.checkOpen.has(workId);
@@ -193,6 +268,18 @@ export class WorkFrameStore {
     if (this.checkOpen.has(workId) === open) return;
     if (open) this.checkOpen.add(workId);
     else this.checkOpen.delete(workId);
+    this.emit();
+  }
+
+  /** 適配's 原稿參考 (QC-215): the read-only original, opened from 查看原稿 over the fields. */
+  referenceOpen(workId: string): boolean {
+    return this.refOpen.has(workId);
+  }
+
+  setReferenceOpen(workId: string, open: boolean): void {
+    if (this.refOpen.has(workId) === open) return;
+    if (open) this.refOpen.add(workId);
+    else this.refOpen.delete(workId);
     this.emit();
   }
 
@@ -241,6 +328,7 @@ export class WorkFrameStore {
     this.platforms.delete(workId);
     this.current.delete(workId);
     this.checkOpen.delete(workId);
+    this.refOpen.delete(workId);
     this.asks.delete(workId);
   }
 }

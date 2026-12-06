@@ -1,6 +1,5 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type { WorkType } from '@qiu-creator/contracts';
-import { PlatformIcon } from '@qiu-creator/platform-icons';
 import { Button } from '@ui-sdk/react/button';
 import {
   SegmentedControl,
@@ -21,7 +20,6 @@ import { useChangeEvents } from './events.js';
 import { WORK_STATUS } from './format.js';
 import { Icon, type IconName } from './Icon.js';
 import { t } from './i18n.js';
-import { shortPlatform } from './image-post.js';
 import { ProjectsContext } from './ProjectTags.js';
 import { usePendingFor } from './ProposalsSideTab.js';
 import { RenameField } from './RenameField.js';
@@ -173,7 +171,12 @@ export function ModeBar({
   onRename: (title: string) => void;
 }) {
   // Not the word count or save state, which change as one types (QC-177).
-  const frame = useWorkFrameOf((f) => [f.mode(workId), f.report(workId)?.status ?? null]);
+  const frame = useWorkFrameOf((f) => [
+    f.mode(workId),
+    f.report(workId)?.status ?? null,
+    f.platformsOf(workId),
+    f.currentPlatform(workId),
+  ]);
   const side = useSideStore();
   const sideState = useSyncExternalStore(side.subscribe, side.getSnapshot);
   const mode = frame.mode(workId);
@@ -197,6 +200,9 @@ export function ModeBar({
   const toggleTip = expanded
     ? `${t('workV2.sideClose')}  ${SIDE_TOGGLE_LABEL}`
     : `${t('workV2.sideOpen', { tab: lastTab === undefined ? '' : t(INSPECTOR[lastTab].label) })}  ${SIDE_TOGGLE_LABEL}\n${keyList}`;
+  const current = frame.currentPlatform(workId);
+  const blocking =
+    frame.platformsOf(workId).find((p) => p.platform === current)?.check?.blocking ?? 0;
   const next = NEXT[mode];
   const shownTitle = title.trim() === '' ? t('tabs.untitled') : title;
   const statusLabel = report === null ? null : WORK_STATUS[report.status].label;
@@ -264,9 +270,6 @@ export function ModeBar({
           </span>
         )}
       </div>
-      {/* 適配's actions (V-03): AI 智能完善 and 同步到其他平台, drawn here by the preview. */}
-      <div className="v2-modebar__acts" id={`v2-adapt-acts-${workId}`} hidden={mode !== 'adapt'} />
-      {mode === 'adapt' && <span className="v2-modebar__rule" aria-hidden="true" />}
       {/* QC-191: the sidebar's one entry here; its tabs are only in its own head. */}
       <Tip text={toggleTip}>
         <button
@@ -287,6 +290,24 @@ export function ModeBar({
           )}
         </button>
       </Tip>
+      {/* QC-216: while something blocks the delivery, clicking opens 頁間 and runs /檢查發布. */}
+      {mode === 'publish' && blocking > 0 && (
+        <button
+          type="button"
+          className="ui-btn ui-btn--secondary ui-btn--sm v2-modebar__blocked"
+          onClick={() => {
+            if (kind !== 'article') {
+              frame.setChecklistOpen(workId, true);
+              return;
+            }
+            side.show('ai');
+            frame.askCheck(workId, current ?? 'xiaohongshu');
+          }}
+        >
+          <Icon name="alertCircle" size={14} />
+          {t('workV2.blockedN', { count: blocking })}
+        </button>
+      )}
       {/* 發布's deliveries (V-06): 傳到草稿箱 and its 更多, drawn here by the preview. */}
       <div
         className="v2-modebar__deliver"
@@ -406,32 +427,6 @@ export function StatusBar({ workId }: { workId: string }) {
             )}
             {report.unkept === true && <span className="v2-status__warn">{t('ai.unkept')}</span>}
           </>
-        )}
-        {mode === 'publish' && shown?.check !== undefined && (
-          // The counts open 發布檢查 (decision 2026-12-01, M5 item 2): as a dialog when the work is
-          // one column and the checklist is out of sight, else they bring its column into focus.
-          <button
-            type="button"
-            className="v2-status__text v2-status__now v2-status__link"
-            title={t('workV2.checkOpen')}
-            onClick={(e) => {
-              const pane = e.currentTarget.closest('.tab-pane');
-              const narrow = pane?.parentElement?.hasAttribute('data-narrow') === true;
-              if (narrow) frame.setChecklistOpen(workId, true);
-              else pane?.querySelector<HTMLElement>('.v2-glance--checklist .pcheck')?.focus();
-            }}
-          >
-            <PlatformIcon
-              platform={shown.platform}
-              size={13}
-              status={shown.check.blocking > 0 || shown.check.suggestion > 0 ? 'warn' : 'ok'}
-            />
-            {t('workV2.publishCounts', {
-              platform: shortPlatform(shown.platform),
-              suggestion: shown.check.suggestion,
-              blocking: shown.check.blocking,
-            })}
-          </button>
         )}
         {mode === 'publish' && shown?.check === undefined && list.length > 0 && (
           <span className="v2-status__text">{t('workV2.ready', { done, total: list.length })}</span>

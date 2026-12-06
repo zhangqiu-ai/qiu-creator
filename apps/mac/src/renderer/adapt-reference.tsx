@@ -27,6 +27,16 @@ export function ReferenceBar({ workId, onEdit }: { workId: string; onEdit?: () =
       <span className="v2-srcbar__grow" />
       <button
         type="button"
+        className="ui-btn ui-btn--ghost ui-btn--sm v2-srcbar__close"
+        onClick={() => {
+          workFrame().setReferenceOpen(workId, false);
+        }}
+      >
+        <Icon name="close" size={14} />
+        {t('workV2.closeSource')}
+      </button>
+      <button
+        type="button"
         className="ui-btn ui-btn--ghost ui-btn--sm v2-srcbar__edit"
         onClick={() => {
           workFrame().setMode(workId, 'create');

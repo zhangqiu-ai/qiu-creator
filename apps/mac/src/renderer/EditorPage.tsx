@@ -1914,10 +1914,11 @@ function SessionEditor({
                         workId: work.id,
                         selected: selectedText,
                         bodyWords: countWords(state.draft.markdown),
+                        bodyMarkdown: state.draft.markdown,
                         onLocate: locateRange,
-                        onLocateField: (platform) => {
+                        onLocateField: (platform, field) => {
                           const frame = workFrame();
-                          frame.setCurrentPlatform(work.id, platform);
+                          frame.askField(work.id, platform, field);
                           frame.setMode(work.id, 'adapt');
                         },
                       },

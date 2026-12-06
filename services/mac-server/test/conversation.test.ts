@@ -502,6 +502,55 @@ describe('頁間 conversation (QC-208)', () => {
     expect(otherText).not.toContain('conversation.stream');
     expect(otherText).toContain('conversation.message');
   });
+
+  it('carries error_detail on failed replies in GET and SSE (QC-216)', async () => {
+    const { s, fake, work } = await start('anthropic');
+    const controller = new AbortController();
+    const res = await fetch(`${s.baseUrl}/api/v1/events`, {
+      headers: { authorization: `Bearer ${TEST_TOKEN}` },
+      signal: controller.signal,
+    });
+    const body = (res.body as ReadableStream<Uint8Array>).getReader();
+    const decoder = new TextDecoder();
+    let sse = '';
+    const until = async (match: (t: string) => boolean) => {
+      while (!match(sse)) {
+        const { value, done } = await body.read();
+        if (done) break;
+        sse += decoder.decode(value, { stream: true });
+      }
+      return sse;
+    };
+    await until((t) => t.includes(': connected'));
+    fake.script('anthropic', {
+      status: 401,
+      body: {
+        type: 'error',
+        error: { type: 'authentication_error', message: 'invalid x-api-key' },
+      },
+    });
+    const sent = await s.client.conversation.send(work.id, message(work.current_revision_id));
+    await s.ai.drain();
+    const text = await until((t) => t.includes('"type":"failed"'));
+    controller.abort();
+    const failedBlock = text
+      .split('\n\n')
+      .find((b) => b.includes('event: conversation.stream') && b.includes('"type":"failed"'));
+    expect(failedBlock).toBeDefined();
+    const ev = ConversationStreamEventSchema.parse(
+      JSON.parse((failedBlock ?? '').slice((failedBlock ?? '').indexOf('data: ') + 6)),
+    );
+    expect(ev.type).toBe('failed');
+    if (ev.type === 'failed') {
+      expect(ev.error_code).toBe('invalid_key');
+      expect(ev.error_detail).toContain('401');
+    }
+    const page = await s.client.conversation.list(work.id);
+    const reply = page.items.find((m) => m.id === sent.assistant.id);
+    expect(reply?.status).toBe('failed');
+    expect(reply?.error_code).toBe('invalid_key');
+    expect(reply?.error_detail).toContain('401');
+  });
 });
 
 describe('migration 0032 rollback (QC-208)', () => {
