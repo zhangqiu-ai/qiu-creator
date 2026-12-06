@@ -263,7 +263,11 @@ export class ConversationSession implements RevealSource {
         this.endWriting(id);
         return;
       case 'failed':
-        this.patchMessage(id, { status: 'failed', error_code: event.error_code });
+        this.patchMessage(id, {
+          status: 'failed',
+          error_code: event.error_code,
+          error_detail: event.error_detail ?? null,
+        });
         this.endWriting(id);
         return;
       case 'finished':

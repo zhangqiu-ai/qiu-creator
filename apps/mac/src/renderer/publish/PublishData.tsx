@@ -14,15 +14,7 @@ import type { MessageKey } from '@qiu-creator/i18n';
 import { PlatformIcon } from '@qiu-creator/platform-icons';
 import { PLATFORM_SHORT_KEY } from '@qiu-creator/platform-preview';
 import { Listbox, ListboxItem } from '@ui-sdk/react/listbox';
-import {
-  Menu,
-  MenuContent,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuSeparator,
-  MenuTrigger,
-} from '@ui-sdk/react/menu';
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
 import {
   Select,
   SelectContent,
@@ -373,6 +365,8 @@ export interface PublishDataProps {
   notices?: React.ReactNode;
   /** v2 適配 (QC-215): the tools at the end of the field tools strip (智能完善, 同步到其他平台). */
   tools?: React.ReactNode;
+  /** v2 適配 (QC-216): notify the frame when focus moves to another field. */
+  onFocusField?: (field: PublishField) => void;
   /** v2 適配: 查看原稿 opens the read-only original (and closes it again). */
   onToggleSource?: () => void;
   sourceOpen?: boolean;
@@ -534,7 +528,10 @@ export function PublishData(props: PublishDataProps) {
         if (!isV2() || !(e.target instanceof Element)) return;
         const f = e.target.closest('[data-field]')?.getAttribute('data-field');
         if (f === 'title' || f === 'summary' || f === 'tags' || f === 'cover') {
-          if (platformFields(platform).includes(f)) setCurrent(f);
+          if (platformFields(platform).includes(f)) {
+            setCurrent(f);
+            props.onFocusField?.(f);
+          }
         }
       }}
     >
@@ -1047,17 +1044,7 @@ function TitleCard(
             <Radio value="own">{t('publish.own')}</Radio>
           </RadioGroup>
         )}
-        {v2 && (
-          <FieldMenu
-            field="title"
-            platform={platform}
-            aiOff={aiOff}
-            onRewrite={() => {
-              void extract.start(platform, model, ['title'], { explicit: true });
-            }}
-            onSync={onApply}
-          />
-        )}
+        {v2 && <FieldMenu field="title" platform={platform} aiOff={aiOff} onSync={onApply} />}
       </div>
       <textarea
         data-autogrow={v2 ? '' : undefined}
@@ -1079,17 +1066,6 @@ function TitleCard(
       />
       {v2 ? (
         <div className="pd-foot2">
-          <button
-            type="button"
-            className="link-btn pd-ai-link"
-            disabled={aiOff || values.title.trim() === ''}
-            onClick={() => {
-              void extract.start(platform, model, ['title'], { instruction: 'optimize' });
-            }}
-          >
-            <Icon name="spark" size={12} />
-            {t('workV2.optimizeTitle')}
-          </button>
           <span className="pd-card__grow" />
           <Count count={charCount(values.title)} limit={limit} />
         </div>
@@ -1202,22 +1178,7 @@ function SummaryCard(
         <span className="pd-card__grow" />
         {retry && <RetryButton field="summary" props={props} />}
         {v2 ? (
-          <>
-            {/* v2 (QC-161 G4): AI on this field writes it, even one you wrote, and can be undone. */}
-            <button
-              type="button"
-              className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon pd-ai-icon"
-              aria-label={t('workV2.aiRewriteField')}
-              title={t('workV2.aiRewriteField')}
-              disabled={aiOff}
-              onClick={() => {
-                void extract.start(platform, props.model, ['summary'], { explicit: true });
-              }}
-            >
-              <Icon name="spark" size={14} />
-            </button>
-            <FieldMenu field="summary" platform={platform} aiOff={aiOff} onSync={props.onApply} />
-          </>
+          <FieldMenu field="summary" platform={platform} aiOff={aiOff} onSync={props.onApply} />
         ) : (
           <button
             type="button"
@@ -1256,24 +1217,9 @@ function SummaryCard(
         // v2 (V-03, V-04): the note or the fix on the left, the count on the right.
         <div className="pd-foot2">
           {overLimit !== null ? (
-            <>
-              <span className="pd-hint pd-hint--over">
-                {t('workV2.suggestWithin', { limit: overLimit })}
-              </span>
-              <button
-                type="button"
-                className="link-btn pd-ai-link"
-                disabled={aiOff}
-                onClick={() => {
-                  void extract.start(platform, props.model, ['summary'], {
-                    instruction: 'shorten',
-                  });
-                }}
-              >
-                <Icon name="shortenText" size={12} />
-                {t('workV2.aiShorten')}
-              </button>
-            </>
+            <span className="pd-hint pd-hint--over">
+              {t('workV2.suggestWithin', { limit: overLimit })}
+            </span>
           ) : (
             platform === 'wechat_mp' && (
               <span className="pd-hint">{t('workV2.summaryWechatNote')}</span>
@@ -1425,9 +1371,6 @@ function TagsCard(
     'tags' in props.state.pending
       ? props.state.pending.tags !== null
       : props.state.view.tags_source === 'override';
-  const generate = () => {
-    void suggest.generate(platform, ['tags'], props.model);
-  };
   return (
     <section className="pd-card" data-field="tags" aria-label={fieldName('tags', platform)}>
       <div className="pd-card__head">
@@ -1436,36 +1379,20 @@ function TagsCard(
         <span className="pd-card__grow" />
         {retry && <RetryButton field="tags" props={props} />}
         {v2 ? (
-          <>
-            <TagIdeasMenu
-              ideas={ideas}
-              project={project === null ? null : { name: project.name, tags: fromProject }}
-              loading={props.loading}
-              aiOff={aiOff}
-              onAdd={(tag, fromAi) => {
-                set([...tags, tag]);
-                if (fromAi) suggest.used('tags', tag);
-              }}
-              onGenerate={generate}
-            />
-            <FieldMenu
-              field="tags"
-              platform={platform}
-              aiOff={aiOff}
-              onRewrite={() => {
-                void extract.start(platform, props.model, ['tags'], { explicit: true });
-              }}
-              onSync={props.onApply}
-              {...(own
-                ? {
-                    onFollow: () => {
-                      session.edit({ tags: null });
-                      extract.forget(platform, 'tags');
-                    },
-                  }
-                : {})}
-            />
-          </>
+          <FieldMenu
+            field="tags"
+            platform={platform}
+            aiOff={aiOff}
+            onSync={props.onApply}
+            {...(own
+              ? {
+                  onFollow: () => {
+                    session.edit({ tags: null });
+                    extract.forget(platform, 'tags');
+                  },
+                }
+              : {})}
+          />
         ) : (
           <span className={over ? 'pd-card__count pd-over num' : 'pd-card__count num'}>
             {limit === null
@@ -1555,96 +1482,6 @@ function TagsCard(
         </div>
       )}
     </section>
-  );
-}
-
-/** v2 (V-03): AI tag ideas and the project's frequent tags behind one 「建議與常用」 menu. */
-function TagIdeasMenu({
-  ideas,
-  project,
-  loading,
-  aiOff,
-  onAdd,
-  onGenerate,
-}: {
-  ideas: readonly string[];
-  project: { name: string; tags: readonly string[] } | null;
-  loading: boolean;
-  aiOff: boolean;
-  onAdd: (tag: string, fromAi: boolean) => void;
-  onGenerate: () => void;
-}) {
-  const fresh = ideas.length;
-  return (
-    <Menu>
-      <MenuTrigger className="ui-btn ui-btn--secondary ui-btn--sm pd-ideas2">
-        <Icon name={loading ? 'loader' : 'spark'} size={13} />
-        {t('workV2.tagsMenu')}
-        {fresh > 0 && <span className="pd-ideas2__n num">{fresh}</span>}
-        <Icon name="chevronDown" size={13} />
-      </MenuTrigger>
-      <MenuContent
-        className="pop pd-ideas2__pop"
-        aria-label={t('workV2.tagsMenu')}
-        side="bottom"
-        align="end"
-        sideOffset={4}
-      >
-        {ideas.length > 0 && (
-          <MenuGroup>
-            <MenuGroupLabel className="pop__label">{t('publish.aiTagIdeas')}</MenuGroupLabel>
-            {ideas.map((tag) => (
-              <MenuItem
-                key={`ai:${tag}`}
-                value={`ai:${tag}`}
-                label={tag}
-                className="pop__item"
-                onSelect={() => {
-                  onAdd(tag, true);
-                }}
-              >
-                <Icon name="plus" size={14} />
-                {tag}
-              </MenuItem>
-            ))}
-          </MenuGroup>
-        )}
-        {project !== null && project.tags.length > 0 && (
-          <MenuGroup>
-            <MenuGroupLabel className="pop__label">
-              {t('publish.projectTags', { name: project.name })}
-            </MenuGroupLabel>
-            {project.tags.map((tag) => (
-              <MenuItem
-                key={`p:${tag}`}
-                value={`p:${tag}`}
-                label={tag}
-                className="pop__item"
-                onSelect={() => {
-                  onAdd(tag, false);
-                }}
-              >
-                <Icon name="plus" size={14} />
-                {tag}
-              </MenuItem>
-            ))}
-          </MenuGroup>
-        )}
-        {(ideas.length > 0 || (project?.tags.length ?? 0) > 0) && (
-          <MenuSeparator className="pop__sep" />
-        )}
-        <MenuItem
-          value="generate"
-          label={t('publish.suggestTags')}
-          className="pop__item"
-          disabled={aiOff || loading}
-          onSelect={onGenerate}
-        >
-          <Icon name="spark" size={14} />
-          {t('publish.suggestTags')}
-        </MenuItem>
-      </MenuContent>
-    </Menu>
   );
 }
 

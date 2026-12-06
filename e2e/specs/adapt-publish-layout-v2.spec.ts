@@ -137,15 +137,15 @@ test('v2 適配與發布兩欄：發布資料表單、查看原稿、欄位工�
     await expect(modebar(page).getByRole('button', { name: '1 項阻塞' })).toBeVisible();
     await shot(page, 'publish-wx-blocked-1440-light');
     await chip.click();
-    const pop = page.getByRole('dialog', { name: '發布檢查' });
-    await expect(pop.locator('[data-item="account"]')).toHaveAttribute('data-level', 'blocking');
+    const chk = inspector(page).locator('.yj-chk').last();
+    await expect(chk).toBeVisible();
+    await expect(chk).toContainText('公眾號發布檢查');
+    await expect(chk).toContainText('連接帳號');
     await shot(page, 'publish-wx-check-1440-light');
-    await page.keyboard.press('Escape');
-    await expect(pop).toBeHidden();
-    // The blocker beside the button opens the same check.
+    // The blocker beside the button opens 頁間 and runs the same check.
+    const beforeCount = await inspector(page).locator('.yj-chk').count();
     await modebar(page).getByRole('button', { name: '1 項阻塞' }).click();
-    await expect(page.getByRole('dialog', { name: '發布檢查' })).toBeVisible();
-    await page.keyboard.press('Escape');
+    await expect(inspector(page).locator('.yj-chk')).toHaveCount(beforeCount + 1);
     // No platform mark in the status bar, in any stage.
     for (const name of ['小紅書', '公眾號', '抖音', '視頻號'])
       await expect(status(page)).not.toContainText(name);
