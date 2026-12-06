@@ -290,13 +290,18 @@ export function ModeBar({
           )}
         </button>
       </Tip>
-      {/* QC-215: while something blocks the delivery, it is said beside the button (the check opens). */}
+      {/* QC-216: while something blocks the delivery, clicking opens 頁間 and runs /檢查發布. */}
       {mode === 'publish' && blocking > 0 && (
         <button
           type="button"
           className="ui-btn ui-btn--secondary ui-btn--sm v2-modebar__blocked"
           onClick={() => {
-            frame.setChecklistOpen(workId, true);
+            if (kind !== 'article') {
+              frame.setChecklistOpen(workId, true);
+              return;
+            }
+            side.show('ai');
+            frame.askCheck(workId, current ?? 'xiaohongshu');
           }}
         >
           <Icon name="alertCircle" size={14} />

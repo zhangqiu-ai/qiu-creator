@@ -91,6 +91,7 @@ interface MessageRow {
   conflict: string | null;
   checklists: string | null;
   error_code: string | null;
+  error_detail?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -172,8 +173,11 @@ export class ConversationService {
     this.works.get(workId);
     const rows = this.db
       .prepare<[string, number, number], MessageRow>(
-        `SELECT * FROM work_conversation_messages WHERE work_id = ? AND seq < ?
-         ORDER BY seq DESC LIMIT ?`,
+        `SELECT m.*, j.error_detail AS error_detail
+         FROM work_conversation_messages m
+         LEFT JOIN ai_jobs j ON j.id = m.ai_job_id
+         WHERE m.work_id = ? AND m.seq < ?
+         ORDER BY m.seq DESC LIMIT ?`,
       )
       .all(workId, q.before ?? Number.MAX_SAFE_INTEGER, q.limit + 1);
     const has_more = rows.length > q.limit;
@@ -195,7 +199,12 @@ export class ConversationService {
 
   private row(id: string): MessageRow | undefined {
     return this.db
-      .prepare<[string], MessageRow>('SELECT * FROM work_conversation_messages WHERE id = ?')
+      .prepare<[string], MessageRow>(
+        `SELECT m.*, j.error_detail AS error_detail
+         FROM work_conversation_messages m
+         LEFT JOIN ai_jobs j ON j.id = m.ai_job_id
+         WHERE m.id = ?`,
+      )
       .get(id);
   }
 
@@ -223,6 +232,7 @@ export class ConversationService {
       checklists: json(z.array(PublishChecklistSchema), row.checklists),
       error_code:
         row.error_code === null ? null : AiFailureCodeSchema.catch('unknown').parse(row.error_code),
+      error_detail: row.status === 'failed' ? (row.error_detail ?? null) : null,
       created_at: row.created_at,
       updated_at: row.updated_at,
     };
@@ -894,6 +904,7 @@ export class ConversationService {
       result?: ConversationWriteResult;
       conflict?: ConversationConflict;
       errorCode?: AiFailureCode;
+      errorDetail?: string | null;
     },
   ): void {
     if (!this.db.open) return;
@@ -931,7 +942,12 @@ export class ConversationService {
     if (end.conflict !== undefined)
       this.emit({ type: 'conflict', ...base, conflict: end.conflict });
     if (end.status === 'failed') {
-      this.emit({ type: 'failed', ...base, error_code: end.errorCode ?? 'unknown' });
+      this.emit({
+        type: 'failed',
+        ...base,
+        error_code: end.errorCode ?? 'unknown',
+        error_detail: end.errorDetail ?? null,
+      });
     } else if (end.status === 'done' || end.status === 'stopped') {
       this.emit({ type: 'finished', ...base, status: end.status });
     }
@@ -967,7 +983,11 @@ export class ConversationService {
     }
     const job = this.ai.get(event.entity_id);
     if (event.action === 'ai_job.failed') {
-      this.finishReply(reply, { status: 'failed', errorCode: job.error_code ?? 'unknown' });
+      this.finishReply(reply, {
+        status: 'failed',
+        errorCode: job.error_code ?? 'unknown',
+        errorDetail: job.error_detail ?? null,
+      });
       return;
     }
     // Succeeded: only extraction jobs end here (replies end in their executor).

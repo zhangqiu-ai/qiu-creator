@@ -60,6 +60,8 @@ import { WechatLayout } from './preview/WechatLayout.js';
 import type { DraftOptions } from './draft/useDraftSend.js';
 import type { PrefStorage } from './sidebar-prefs.js';
 import { isV2 } from './shell.js';
+import { useSideStore } from './EditorSide.js';
+import { Dialog } from './Dialog.js';
 import { useWorkFrameOf } from './work-v2.js';
 import { createPortal } from 'react-dom';
 import { useSlot } from './slots.js';
@@ -333,9 +335,11 @@ export function PreviewPanel({
   const [prefs, setPrefsState] = useState<PreviewPrefs>(() => loadPreviewPrefs(storage()));
   // v2 (QC-161 M2-4): the preview is the stage of 適配 (發布資料) and 發布 (刷到時, 正文).
   const v2 = isV2();
+  const side = useSideStore();
   const frame = useWorkFrameOf((f) => [
     f.mode(work.id),
     f.ask(work.id),
+    f.fieldAsk(work.id),
     f.extractAsk(work.id),
     f.checklistOpen(work.id),
     f.referenceOpen(work.id),
@@ -654,8 +658,10 @@ export function PreviewPanel({
       }),
     );
     frame.setCurrentPlatform(work.id, platform);
+    frame.setLiveChecklist(work.id, platform, checklist);
   });
   const ask = v2 ? frame.ask(work.id) : null;
+  const fieldAsk = v2 ? frame.fieldAsk(work.id) : null;
   const extractN = v2 ? frame.extractAsk(work.id) : 0;
   const extractAsk = useMemo(
     () => ({
@@ -670,6 +676,13 @@ export function PreviewPanel({
     answered.current = ask.seq;
     if (list.includes(ask.platform)) setPlatform(ask.platform);
   }, [ask, list]);
+  const fieldAnswered = useRef(0);
+  useEffect(() => {
+    if (fieldAsk === null || fieldAsk.seq === fieldAnswered.current) return;
+    fieldAnswered.current = fieldAsk.seq;
+    if (list.includes(fieldAsk.platform)) setPlatform(fieldAsk.platform);
+    setFocus((old) => ({ field: fieldAsk.field, n: (old?.n ?? 0) + 1 }));
+  }, [fieldAsk, list]);
 
   // 發布資料: what each platform shows now (pending first), for its cards and 套用到其他平台.
   const valuesOf = useCallback(
@@ -1008,6 +1021,9 @@ export function PreviewPanel({
                       onSync: (field: PublishField) => {
                         setSync({ field });
                       },
+                      onFocusField: (f) => {
+                        frame.setFocusedField(work.id, f);
+                      },
                       onToggleSource: () => {
                         frame.setReferenceOpen(work.id, !frame.referenceOpen(work.id));
                       },
@@ -1069,32 +1085,15 @@ export function PreviewPanel({
                   checkChip: (
                     <CheckChip
                       check={checklist}
-                      open={frame.checklistOpen(work.id)}
-                      onOpenChange={(next) => {
-                        frame.setChecklistOpen(work.id, next);
+                      onCheck={() => {
+                        if (work.type !== 'article') {
+                          frame.setChecklistOpen(work.id, true);
+                          return;
+                        }
+                        side.show('ai');
+                        frame.askCheck(work.id, platform);
                       }}
-                    >
-                      <PublishCheck
-                        platform={platform}
-                        check={checklist}
-                        extract={ai.extract}
-                        offline={offline}
-                        onGoFix={(item) => {
-                          frame.setChecklistOpen(work.id, false);
-                          const f = item.field;
-                          if (f === 'title' || f === 'summary' || f === 'cover' || f === 'tags') {
-                            frame.setMode(work.id, 'adapt');
-                            setFocus((old) => ({ field: f, n: (old?.n ?? 0) + 1 }));
-                          } else frame.setMode(work.id, 'create');
-                        }}
-                        onShorten={(limit) => {
-                          void ai.extract.start(platform, aiModel, ['summary'], {
-                            instruction: 'shorten',
-                            targetChars: limit,
-                          });
-                        }}
-                      />
-                    </CheckChip>
+                    />
                   ),
                 }
               : {})}
@@ -1141,6 +1140,39 @@ export function PreviewPanel({
         createPortal(
           <span className="v2-deliver__none">{t('workV2.deliverPreviewOnly')}</span>,
           slots.deliver,
+        )}
+      {publishing &&
+        work.type !== 'article' &&
+        checklist !== null &&
+        frame.checklistOpen(work.id) &&
+        ai !== null && (
+          <Dialog
+            title={t('workV2.checkTitle')}
+            onClose={() => {
+              frame.setChecklistOpen(work.id, false);
+            }}
+          >
+            <PublishCheck
+              platform={platform}
+              check={checklist}
+              extract={ai.extract}
+              offline={offline}
+              onGoFix={(item) => {
+                frame.setChecklistOpen(work.id, false);
+                const f = item.field;
+                if (f === 'title' || f === 'summary' || f === 'cover' || f === 'tags') {
+                  frame.setMode(work.id, 'adapt');
+                  setFocus((old) => ({ field: f, n: (old?.n ?? 0) + 1 }));
+                } else frame.setMode(work.id, 'create');
+              }}
+              onShorten={(limit) => {
+                void ai.extract.start(platform, aiModel, ['summary'], {
+                  instruction: 'shorten',
+                  targetChars: limit,
+                });
+              }}
+            />
+          </Dialog>
         )}
       {sync !== null && sessions !== null && (
         <SyncDialog

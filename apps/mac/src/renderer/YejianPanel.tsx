@@ -6,7 +6,9 @@ import type {
   ConversationWriteResult,
   Platform,
   Prompt,
+  PublishCheckItem,
   PublishChecklist,
+  PublishField,
 } from '@qiu-creator/contracts';
 import { PLATFORM_LIMITS } from '@qiu-creator/contracts';
 import { PlatformIcon } from '@qiu-creator/platform-icons';
@@ -56,7 +58,9 @@ import { t } from './i18n.js';
 import { currentMotionMode } from './motion-mode.js';
 import { checkDetail, checkItemName, CHECK_LEVEL_ICON } from './publish/PublishCheck.js';
 import { fieldName, platformName } from './publish/PublishData.js';
+import { paragraphRange, parseParagraphRefs } from './paragraph-ref.js';
 import { revealFor, useReveal } from './RevealLayer.js';
+import { TechnicalDetails } from './TechnicalDetails.js';
 import { useWorkFrameOf, type WorkMode } from './work-v2.js';
 
 /*
@@ -76,9 +80,11 @@ export interface YejianPanelProps extends AiPanelProps {
   /** Bring a range of the text into view and mark it. */
   onLocate: (range: { start: number; end: number }) => void;
   /** Show a platform's field in 適配. */
-  onLocateField: (platform: Platform, field: ConversationVariantField) => void;
+  onLocateField: (platform: Platform, field: PublishField) => void;
   /** Characters of the whole text, for 「原稿 · 全文」. */
   bodyWords: number;
+  /** Full Markdown of the work, for clickable 「第 N 段」 locators in replies (QC-216). */
+  bodyMarkdown?: string;
 }
 
 type Choice =
@@ -103,7 +109,8 @@ type CommandKey =
   | 'shortSummary'
   | 'addTags'
   | 'extract'
-  | 'check';
+  | 'check'
+  | 'locateBody';
 
 const COMMAND_LABEL: Record<CommandKey, Parameters<typeof t>[0]> = {
   polish: 'yejian.cmdPolish',
@@ -116,6 +123,7 @@ const COMMAND_LABEL: Record<CommandKey, Parameters<typeof t>[0]> = {
   addTags: 'yejian.cmdAddTags',
   extract: 'yejian.cmdExtract',
   check: 'yejian.cmdCheck',
+  locateBody: 'yejian.cmdLocateBody',
 };
 const COMMAND_DESC: Record<CommandKey, Parameters<typeof t>[0]> = {
   polish: 'yejian.cmdPolishD',
@@ -128,12 +136,20 @@ const COMMAND_DESC: Record<CommandKey, Parameters<typeof t>[0]> = {
   addTags: 'yejian.cmdAddTagsD',
   extract: 'yejian.cmdExtractD',
   check: 'yejian.cmdCheckD',
+  locateBody: 'yejian.cmdLocateBodyD',
 };
 
 const QUICK: Record<WorkMode, readonly CommandKey[]> = {
   create: ['polish', 'shorten'],
   adapt: ['shortTitle', 'extract'],
-  publish: ['check'],
+  publish: ['check', 'locateBody'],
+};
+
+const QUICK_ADAPT_FIELD: Record<PublishField, readonly CommandKey[]> = {
+  title: ['shortTitle', 'extract'],
+  summary: ['shortSummary', 'extract'],
+  tags: ['addTags', 'extract'],
+  cover: ['extract'],
 };
 
 const REWRITE_CMDS: readonly CommandKey[] = ['polish', 'shorten', 'expand', 'tone', 'full'];
@@ -143,7 +159,7 @@ const DONE_BODY: Partial<Record<string, Parameters<typeof t>[0]>> = {
   shorten: 'yejian.doneBodyShorten',
   expand: 'yejian.doneBodyExpand',
 };
-const PLATFORM_CMDS: readonly CommandKey[] = ['shortTitle', 'extract', 'check'];
+const PLATFORM_CMDS: readonly CommandKey[] = ['shortTitle', 'extract', 'check', 'locateBody'];
 
 const PROMPT_PREFIX = 'prompt:';
 
@@ -189,7 +205,15 @@ function commandText(command: ConversationCommand | null, prompts: readonly Prom
 }
 
 /** Reply text appearing a few characters at a time, by whole graphemes; at once without motion. */
-function StreamText({ text, streaming }: { text: string; streaming: boolean }) {
+function StreamText({
+  text,
+  streaming,
+  onLocateParagraph,
+}: {
+  text: string;
+  streaming: boolean;
+  onLocateParagraph?: (index: number) => void;
+}) {
   const parts = useMemo(() => graphemes(text), [text]);
   const [shown, setShown] = useState(() => (streaming ? 0 : parts.length));
   const target = parts.length;
@@ -207,9 +231,31 @@ function StreamText({ text, streaming }: { text: string; streaming: boolean }) {
     };
   }, [shown, target]);
   const visible = shown >= target ? text : parts.slice(0, shown).join('');
+  const nodes = useMemo(
+    () => (onLocateParagraph === undefined ? null : parseParagraphRefs(visible)),
+    [visible, onLocateParagraph],
+  );
   return (
     <div className="yj-a" data-streaming={streaming ? 'true' : undefined}>
-      {visible}
+      {nodes === null
+        ? visible
+        : nodes.map((p, i) =>
+            p.kind === 'text' ? (
+              <span key={i}>{p.text}</span>
+            ) : (
+              <button
+                key={i}
+                type="button"
+                className="yj-ploc"
+                aria-label={t('yejian.locatePara', { label: p.label })}
+                onClick={() => {
+                  onLocateParagraph?.(p.index);
+                }}
+              >
+                {p.label}
+              </button>
+            ),
+          )}
       {streaming && <span className="yj-caret" aria-hidden="true" />}
     </div>
   );
@@ -269,12 +315,33 @@ function StatusRow({
   );
 }
 
-function CheckCard({ list, onDiscuss }: { list: PublishChecklist; onDiscuss: () => void }) {
-  const bad = list.items.filter((i) => i.level !== 'ok');
-  const ok = list.items.filter((i) => i.level === 'ok');
-  const level = list.counts.blocking > 0 ? 'err' : list.counts.suggestion > 0 ? 'wn' : 'ok';
+function CheckCard({
+  list,
+  live,
+  busy,
+  onLocateItem,
+  onFixItem,
+  onShortenOver,
+  onDiscuss,
+}: {
+  list: PublishChecklist;
+  live: PublishChecklist | null;
+  busy: boolean;
+  onLocateItem: (item: PublishCheckItem) => void;
+  onFixItem: (item: PublishCheckItem) => void;
+  onShortenOver?: (field: 'title' | 'summary', limit: number) => void;
+  onDiscuss: () => void;
+}) {
+  const current = live ?? list;
+  const bad = current.items.filter((i) => i.level !== 'ok');
+  const ok = current.items.filter((i) => i.level === 'ok');
+  const level = current.counts.blocking > 0 ? 'err' : current.counts.suggestion > 0 ? 'wn' : 'ok';
+  const overField = bad.find(
+    (i): i is PublishCheckItem & { id: 'title' | 'summary'; limit: number } =>
+      (i.id === 'title' || i.id === 'summary') && i.code === 'too_long' && i.limit !== null,
+  );
   return (
-    <div className="yj-card yj-chk">
+    <div className="yj-card yj-chk" data-platform={current.platform}>
       <div className="yj-card__top">
         <span className={`yj-${level}`}>
           <Icon
@@ -283,13 +350,13 @@ function CheckCard({ list, onDiscuss }: { list: PublishChecklist; onDiscuss: () 
           />
         </span>
         <span className="yj-card__ttl">
-          <PlatformIcon platform={list.platform} size={14} />
-          {t('yejian.checkTitle', { platform: platformName(list.platform) })}
+          <PlatformIcon platform={current.platform} size={14} />
+          {t('yejian.checkTitle', { platform: platformName(current.platform) })}
         </span>
         <span className="yj-card__meta">
           {t('yejian.checkMeta', {
-            suggestion: list.counts.suggestion,
-            blocking: list.counts.blocking,
+            suggestion: current.counts.suggestion,
+            blocking: current.counts.blocking,
           })}
         </span>
       </div>
@@ -297,23 +364,58 @@ function CheckCard({ list, onDiscuss }: { list: PublishChecklist; onDiscuss: () 
         {bad.map((item) => (
           <li key={item.id} className={`yj-chkl__r yj-chkl__r--${item.level}`}>
             <Icon name={CHECK_LEVEL_ICON[item.level]} size={14} />
-            <span>
-              <b>{checkItemName(item, list.platform)}</b> {checkDetail(item)}
+            <span className="yj-chkl__t">
+              <b>{checkItemName(item, current.platform)}</b> {checkDetail(item)}
+            </span>
+            <span className="yj-chkl__a">
+              {item.id !== 'account' && (
+                <button
+                  type="button"
+                  className="ui-btn ui-btn--ghost ui-btn--sm"
+                  onClick={() => {
+                    onLocateItem(item);
+                  }}
+                >
+                  <Icon name="follow" size={12} />
+                  {t('yejian.locate')}
+                </button>
+              )}
+              <button
+                type="button"
+                className="ui-btn ui-btn--secondary ui-btn--sm"
+                onClick={() => {
+                  onFixItem(item);
+                }}
+              >
+                {item.id === 'account' ? t('yejian.checkConnect') : t('yejian.checkFix')}
+              </button>
             </span>
           </li>
         ))}
         {ok.length > 0 && (
           <li className="yj-chkl__r yj-chkl__r--ok">
             <Icon name="checkCircle" size={14} />
-            <span>
+            <span className="yj-chkl__t">
               {t('yejian.checkOk', {
-                names: ok.map((i) => checkItemName(i, list.platform)).join('、'),
+                names: ok.map((i) => checkItemName(i, current.platform)).join('、'),
               })}
             </span>
           </li>
         )}
       </ul>
       <div className="yj-card__acts">
+        {overField !== undefined && onShortenOver !== undefined && (
+          <button
+            type="button"
+            className="ui-btn ui-btn--secondary ui-btn--sm"
+            disabled={busy}
+            onClick={() => {
+              onShortenOver(overField.id, overField.limit);
+            }}
+          >
+            {t('yejian.checkShortenTo', { limit: overField.limit })}
+          </button>
+        )}
         <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={onDiscuss}>
           {t('yejian.discuss')}
         </button>
@@ -341,14 +443,24 @@ export function YejianPanel(props: YejianPanelProps) {
     onExtract,
     tabRequest,
     bodyWords,
+    bodyMarkdown = '',
   } = props;
   const s = useStore(conversation);
   const ft = useStore(fullText);
   const rw = useStore(rewrite);
   const reveal = useReveal(conversation);
-  const frame = useWorkFrameOf((f) => [f.mode(workId), f.currentPlatform(workId)]);
+  const frame = useWorkFrameOf((f) => [
+    f.mode(workId),
+    f.currentPlatform(workId),
+    f.focusedField(workId),
+    f.focusedFieldSeq(workId),
+    f.checkAsk(workId)?.seq ?? 0,
+    f.liveChecklist(workId, f.currentPlatform(workId) ?? 'xiaohongshu'),
+  ]);
   const stage = frame.mode(workId);
   const platform: Platform = frame.currentPlatform(workId) ?? 'xiaohongshu';
+  const focusedField = frame.focusedField(workId);
+  const focusedFieldSeq = frame.focusedFieldSeq(workId);
   const { state: choices } = useAiLibrary();
   const prompts = choices.prompts ?? [];
   const custom = prompts.filter(
@@ -368,8 +480,32 @@ export function YejianPanel(props: YejianPanelProps) {
     if (selected && !lastSelected.current) setChoice({ kind: 'auto' });
     lastSelected.current = selected;
   }, [selected, selection.range]);
+  // Focusing a field in 適配 makes that field the target again (QC-216), while switching platforms
+  // keeps an explicitly chosen target (QC-209).
+  const lastFocusSeq = useRef(focusedFieldSeq);
+  useEffect(() => {
+    if (focusedFieldSeq !== lastFocusSeq.current) {
+      lastFocusSeq.current = focusedFieldSeq;
+      setChoice({ kind: 'auto' });
+    }
+  }, [focusedFieldSeq]);
 
   const autoShown = (): Shown => {
+    if (stage === 'adapt' || stage === 'publish') {
+      const f: ConversationVariantField =
+        stage === 'adapt' && focusedField !== 'cover' && fieldsOf(platform).includes(focusedField)
+          ? focusedField
+          : 'title';
+      return {
+        target: { kind: 'variant', platform, field: f },
+        label: t('yejian.variantTarget', {
+          platform: platformName(platform),
+          field: fieldName(f, platform),
+        }),
+        count: null,
+        platform,
+      };
+    }
     const range = selection.range;
     if (range === null)
       return {
@@ -513,8 +649,33 @@ export function YejianPanel(props: YejianPanelProps) {
       case 'check':
         send({ text: extra, target: shown.target, command: { name: 'check_publish' } });
         return;
+      case 'locateBody':
+        setText('');
+        onLocate(selection.range ?? { start: 0, end: 0 });
+        return;
     }
   };
+
+  // 發布's check chip or 「N 項阻塞」 asks 頁間 to run /檢查發布 for that platform (QC-216).
+  const checkAskSeq = frame.checkAsk(workId)?.seq ?? 0;
+  useEffect(() => {
+    if (checkAskSeq === 0 || busy) return;
+    const ask = frame.takeCheck(workId);
+    if (ask === null) return;
+    send({
+      text: '',
+      target: { kind: 'variant', platform: ask.platform, field: 'title' },
+      command: { name: 'check_publish' },
+    });
+  }, [checkAskSeq, busy, frame, workId, send]);
+
+  const locateParagraph = useCallback(
+    (index: number) => {
+      const range = paragraphRange(bodyMarkdown, index);
+      if (range !== null) onLocate(range);
+    },
+    [bodyMarkdown, onLocate],
+  );
 
   const runPrompt = (prompt: Prompt, extra: string) => {
     if (prompt.scene === 'full') {
@@ -887,9 +1048,18 @@ export function YejianPanel(props: YejianPanelProps) {
     const out: ReactNode[] = [];
     const target = bodyLabel(m.target);
     // A command's card says what it did (or why it is kept): its summary line would repeat it.
-    const told = m.command !== null && (m.result !== null || m.status === 'conflict');
+    const told =
+      m.command !== null &&
+      (m.result !== null || m.status === 'conflict' || (m.checklists?.length ?? 0) > 0);
     if ((m.text !== '' && !told) || m.status === 'streaming')
-      out.push(<StreamText key={m.id} text={m.text} streaming={m.status === 'streaming'} />);
+      out.push(
+        <StreamText
+          key={m.id}
+          text={m.text}
+          streaming={m.status === 'streaming'}
+          {...(bodyMarkdown === '' ? {} : { onLocateParagraph: locateParagraph })}
+        />,
+      );
     if (m.status === 'streaming')
       out.push(
         <StatusRow
@@ -958,23 +1128,50 @@ export function YejianPanel(props: YejianPanelProps) {
             : t('yejian.failedWrite', { reason })}
         </StatusRow>,
       );
+      if (m.error_detail != null && m.error_detail.trim() !== '') {
+        out.push(<TechnicalDetails key={`d-${m.id}`} text={m.error_detail} />);
+      }
     }
     if (m.status === 'conflict') {
       const card = candidateCard(m);
       if (card !== null) out.push(card);
     }
     if (m.result !== null) out.push(resultCard(m, m.result));
-    for (const list of m.checklists ?? [])
+    for (const list of m.checklists ?? []) {
+      const openItem = (it: PublishCheckItem) => {
+        if (it.id === 'account') {
+          onOpenSettings();
+          return;
+        }
+        const f = it.field;
+        if (f === 'title' || f === 'summary' || f === 'cover' || f === 'tags') {
+          onLocateField(list.platform, f);
+        } else {
+          onLocate(selection.range ?? { start: 0, end: 0 });
+        }
+      };
       out.push(
         <CheckCard
           key={`k-${m.id}-${list.platform}`}
           list={list}
+          live={frame.liveChecklist(workId, list.platform)}
+          busy={busy || block !== null}
+          onLocateItem={openItem}
+          onFixItem={openItem}
+          onShortenOver={(field) => {
+            send({
+              text: '',
+              target: { kind: 'variant', platform: list.platform, field },
+              command: { name: 'shorten' },
+            });
+          }}
           onDiscuss={() => {
             setChoice({ kind: 'variant', platform: list.platform, field: 'title' });
             box.current?.focus();
           }}
         />,
       );
+    }
     return out;
   };
 
@@ -1014,7 +1211,7 @@ export function YejianPanel(props: YejianPanelProps) {
     ft.results.length === 0 &&
     ft.phase === 'idle' &&
     !rewriteActive;
-  const quick = QUICK[stage];
+  const quick = stage === 'adapt' ? QUICK_ADAPT_FIELD[focusedField] : QUICK[stage];
   const examples = [t('yejian.example1'), t('yejian.example2'), t('yejian.example3')];
 
   return (
@@ -1228,7 +1425,7 @@ export function YejianPanel(props: YejianPanelProps) {
             <button
               key={k}
               type="button"
-              disabled={busy || block !== null}
+              disabled={busy || (k !== 'check' && k !== 'locateBody' && block !== null)}
               onClick={() => {
                 runCommand(k, '');
               }}
@@ -1366,7 +1563,7 @@ export function YejianPanel(props: YejianPanelProps) {
                       label={t(COMMAND_LABEL[k]).slice(1)}
                       keywords={[t(COMMAND_DESC[k])]}
                       className="yj-pop__op"
-                      disabled={busy || (k !== 'check' && block !== null)}
+                      disabled={busy || (k !== 'check' && k !== 'locateBody' && block !== null)}
                     >
                       <b>{t(COMMAND_LABEL[k])}</b>
                       <span className="yj-pop__d">{t(COMMAND_DESC[k])}</span>

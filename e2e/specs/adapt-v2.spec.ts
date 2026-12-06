@@ -1,10 +1,11 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { createClient } from '../../packages/api-client/src/index.js';
 import type { Platform } from '../../packages/contracts/src/index.js';
-import { ok } from '../../services/mac-server/test/fake-ai.js';
+import { ok, streamed } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
 import { toLineEnd } from '../fixtures/editor.js';
 import { switchToV2 } from '../fixtures/shell.js';
+import { showSideTab } from '../fixtures/side.js';
 
 /*
  * QC-161 M4: 適配 in v2 (PT-20261130-003 V-03, V-04, V-05; M0 feature map E1,
@@ -181,38 +182,65 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
     await expect(summary).toHaveValue(/附工具清单/);
   });
 
-  await test.step('E3：優化標題直接寫入（手改的也寫）、標 AI 填入、可撤銷', async () => {
-    upstream.script('anthropic', json({ title: '六平米阳台，一个夏天收了二十斤番茄' }));
-    await field(page, '標題').getByRole('button', { name: '優化標題' }).click();
-    const title = field(page, '標題').getByRole('textbox', { name: '標題' });
-    await expect(title).toHaveValue('六平米阳台，一个夏天收了二十斤番茄');
-    await expect(field(page, '標題')).toContainText('AI 填入');
-    await field(page, '標題').getByRole('button', { name: '撤銷' }).click();
-    await expect(title).toHaveValue(MY_TITLE);
-    // Back to the person's own title and mark; 重做 brings the AI's back.
-    await expect(field(page, '標題').getByRole('button', { name: '重做' })).toBeVisible();
+  await test.step('E3：欄位 AI 按鈕併入頁間（QC-216）；聚焦標題後由頁間 /縮短標題 寫入並可撤銷', async () => {
+    const title = field(page, '標題');
+    await expect(title.getByRole('button', { name: '優化標題' })).toHaveCount(0);
+    await showSideTab(page, 'AI');
+    const yj = page.getByRole('complementary', { name: '頁間，作品 AI 助手' });
+    await title.getByRole('textbox', { name: '標題' }).click();
+    await expect(yj.getByRole('button', { name: /^本輪目標/ })).toContainText('公眾號 · 標題');
+    upstream.script(
+      'anthropic',
+      streamed('anthropic', { chunks: ['六平米阳台，一个夏天收了二十斤番茄'] }),
+    );
+    await yj.getByRole('button', { name: '/縮短標題' }).click();
+    await expect(title.getByRole('textbox', { name: '標題' })).toHaveValue(
+      '六平米阳台，一个夏天收了二十斤番茄',
+    );
+    await expect(title).toContainText('AI 填入');
+    await title.getByRole('button', { name: '撤銷' }).click();
+    await expect(title.getByRole('textbox', { name: '標題' })).toHaveValue(MY_TITLE);
+    await expect(title.getByRole('button', { name: '重做' })).toBeVisible();
     await expect
       .poll(async () => (await c.variants.get(work, 'wechat_mp')).field_marks.title)
       .toBe('user');
   });
 
-  await test.step('E4：摘要超出建議時，計數旁有 AI 縮短', async () => {
+  await test.step('E4：摘要超出建議時聚焦摘要，頁間切換為 /縮短摘要 並寫入', async () => {
     await patch('wechat_mp', { summary: `${'番茄'.repeat(70)}。` });
     await expect(field(page, '摘要')).toContainText('超出 21 字（建議）');
-    upstream.script('anthropic', json({ summary: '六平米阳台，四棵番茄，二十斤。' }));
-    await field(page, '摘要').getByRole('button', { name: 'AI 縮短' }).click();
+    await expect(field(page, '摘要').getByRole('button', { name: 'AI 縮短' })).toHaveCount(0);
+    const yj = page.getByRole('complementary', { name: '頁間，作品 AI 助手' });
+    await field(page, '摘要').getByRole('textbox', { name: '摘要' }).click();
+    await expect(yj.getByRole('button', { name: /^本輪目標/ })).toContainText('公眾號 · 摘要');
+    upstream.script(
+      'anthropic',
+      streamed('anthropic', { chunks: ['六平米阳台，四棵番茄，二十斤。'] }),
+    );
+    await yj.getByRole('button', { name: '/縮短摘要' }).click();
     await expect(field(page, '摘要').getByRole('textbox', { name: '摘要' })).toHaveValue(
       '六平米阳台，四棵番茄，二十斤。',
     );
     await expect(field(page, '摘要')).not.toContainText('超出');
   });
 
-  await test.step('E3、E5：v2 沒有 AI 候選標題（只有優化標題）；AI 建議標籤在「建議與常用」', async () => {
-    // Decision 2026-12-01 (M4 item 5): AI writes and can be undone, so no candidates in v2.
+  await test.step('E3、E5：v2 沒有 AI 候選標題與建議與常用鈕；聚焦標籤由頁間 /補標籤 寫入', async () => {
     const title = field(page, '標題');
     await expect(title.getByRole('button', { name: 'AI 候選標題' })).toHaveCount(0);
     await expect(title.getByRole('listbox')).toHaveCount(0);
-    await expect(title.getByRole('button', { name: '優化標題' })).toBeVisible();
+
+    const tags = field(page, '標籤');
+    await expect(tags.getByRole('button', { name: /建議與常用/ })).toHaveCount(0);
+    const yj = page.getByRole('complementary', { name: '頁間，作品 AI 助手' });
+    await tags.getByRole('textbox', { name: '輸入標籤' }).click();
+    await expect(yj.getByRole('button', { name: /^本輪目標/ })).toContainText('公眾號 · 標籤');
+    upstream.script('anthropic', streamed('anthropic', { chunks: ['阳台, 种植日记'] }));
+    await yj.getByRole('button', { name: '/補標籤' }).click();
+    await expect(tags).toContainText('#种植日记');
+    await expect
+      .poll(async () => (await c.variants.get(work, 'wechat_mp')).tags)
+      .toContain('种植日记');
+
     // One line, growing with its text to three (decision 2026-12-01, M4 item 1).
     const box = title.getByRole('textbox', { name: '標題' });
     const height = async () => Math.round((await box.boundingBox())?.height ?? 0);
@@ -225,18 +253,6 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
     expect(await height()).toBeLessThanOrEqual(Math.round(one * 3));
     await box.fill(before);
     await expect.poll(height).toBe(one);
-
-    upstream.script('anthropic', json({ wechat_mp: { tags: [['阳台', '种植日记']] } }));
-    const tags = field(page, '標籤');
-    await tags.getByRole('button', { name: /建議與常用/ }).click();
-    await page.getByRole('menuitem', { name: 'AI 建議標籤' }).click();
-    await expect(tags.getByRole('button', { name: /建議與常用/ })).toContainText('2');
-    await tags.getByRole('button', { name: /建議與常用/ }).click();
-    await page.getByRole('menuitem', { name: '种植日记' }).click();
-    await expect(tags).toContainText('#种植日记');
-    await expect
-      .poll(async () => (await c.variants.get(work, 'wechat_mp')).tags)
-      .toContain('种植日记');
   });
 });
 
