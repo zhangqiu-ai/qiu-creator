@@ -158,13 +158,13 @@ for (const v of VARIANTS) {
       const tabs = await platformTabs(page);
       expect(await drawn(tabs)).toEqual([...IDS]);
       await tabs.getByRole('tab', { name: /公眾號/ }).click();
-      // The check is a popover from the toolbar's chip (QC-215).
+      // QC-216: the check chip opens 頁間 and adds a publish-check card with the platform icon.
       await pane(page).locator('.v2-stage').getByRole('button', { name: '打開發布檢查' }).click();
-      await expect(icons(page.locator('.pcheck__platform'))).toHaveAttribute(
+      await expect(icons(pane(page).locator('.side .yj-chk .yj-card__ttl').last())).toHaveAttribute(
         'data-platform-icon',
         'wechat_mp',
       );
-      await page.keyboard.press('Escape');
+      await expect(pane(page).locator('[data-stand-in]')).toHaveCount(0);
       const bar = pane(page).getByRole('contentinfo', { name: '狀態列' });
       // QC-215 (decision 2026-12-05): the status bar carries no platform marks in any stage.
       await expect(icons(bar)).toHaveCount(0);
