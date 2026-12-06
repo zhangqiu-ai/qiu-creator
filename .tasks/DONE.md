@@ -1,3 +1,9 @@
+## QC-224: 微信草稿上傳改為四階段各自帶動效（移除頂部裝飾管線）
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
+
+**Done:** 2026-12-06。依使用者回饋將公眾號傳送草稿箱動效由頂部單一裝飾管線改為四個實際階段各自呈現：（1）`WechatLayout.tsx`、`useDraftSend.tsx` 與 `adapt-v2.css` 移除頂部 `.v2-wx-pipe` 裝飾管線與不再使用的欄位；（2）`draft.css` 為 `.dr-steps`／`.dr-step` 補上分階段即時動效：進行中階段呈現微信綠微光邊框＋斜向掃光（`qc-dr-sweep`）、編號圓圈改為旋轉綠環＋呼吸光暈（`qc-dr-spin`／`qc-dr-pulse`）、狀態文字帶脈動綠點（`qc-dr-dot`）、正文圖片進度條改為微信綠流動光帶（`qc-dr-bar`）與逐張上傳行高亮、完成階段打勾彈出（`qc-dr-pop`）、等待階段淡化，並遵守 `prefers-reduced-motion` 與 `data-motion='off'|'lite'`。設計參考庫 `qiuge-design`（commit `1daa68c`）已查，無新增適用卡片。驗證：Prettier、ESLint、`@qiu-creator/mac` typecheck、`publish-v2` 與 `adapt-publish-layout-v2`（4 tests）一般（開始負載 14.12）與動效（開始負載 14.99）兩條全綠。
+
 ## QC-223: 發布頁正文居左、移除頂列冗餘阻塞鈕、公眾號草稿箱並排傳輸卡片與單行工具列
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
