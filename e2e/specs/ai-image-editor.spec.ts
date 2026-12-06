@@ -443,7 +443,7 @@ test('沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少�
           ask: 'Ask AI',
           more: /^More:/,
           aiImages: 'AI images',
-          back: 'Back to Yejian',
+          back: 'Back to AI',
         },
       ],
       [
@@ -454,7 +454,7 @@ test('沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少�
           ask: '问 AI',
           more: /^更多：/,
           aiImages: 'AI 配图',
-          back: '回到页间',
+          back: '回到 AI',
         },
       ],
     ] as const) {

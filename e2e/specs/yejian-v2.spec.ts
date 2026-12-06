@@ -22,7 +22,7 @@ const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主�
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
 const content = (page: Page): Locator => pane(page).locator('.qc-md-editor__content');
 const panel = (page: Page): Locator =>
-  page.getByRole('complementary', { name: '頁間，作品 AI 助手' });
+  page.getByRole('complementary', { name: 'AI，作品 AI 助手' });
 const input = (page: Page): Locator => panel(page).getByRole('textbox', { name: '交代這篇作品' });
 const chip = (page: Page): Locator => panel(page).getByRole('button', { name: /^本輪目標/ });
 
@@ -57,10 +57,10 @@ test('頁間：空狀態與範例、作者靠右、快回覆逐字出現；選�
 }) => {
   const { page, upstream } = desktop;
   const { work, server } = await open(desktop);
-  await expect(panel(page).locator('.yj-empty')).toContainText('頁間陪你改這篇');
-  await expect(page.locator('.side__tab', { hasText: '頁間' })).toHaveAttribute(
+  await expect(panel(page).locator('.yj-empty')).toContainText('AI 陪你改這篇');
+  await expect(page.locator('.side__tab', { hasText: 'AI' })).toHaveAttribute(
     'aria-label',
-    '頁間，作品 AI 助手',
+    'AI，作品 AI 助手',
   );
 
   // The Enter that picks an IME candidate never sends.

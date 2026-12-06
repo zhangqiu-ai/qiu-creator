@@ -186,7 +186,7 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
     const title = field(page, '標題');
     await expect(title.getByRole('button', { name: '優化標題' })).toHaveCount(0);
     await showSideTab(page, 'AI');
-    const yj = page.getByRole('complementary', { name: '頁間，作品 AI 助手' });
+    const yj = page.getByRole('complementary', { name: 'AI，作品 AI 助手' });
     await title.getByRole('textbox', { name: '標題' }).click();
     await expect(yj.getByRole('button', { name: /^本輪目標/ })).toContainText('公眾號 · 標題');
     upstream.script(
@@ -210,7 +210,7 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
     await patch('wechat_mp', { summary: `${'番茄'.repeat(70)}。` });
     await expect(field(page, '摘要')).toContainText('超出 21 字（建議）');
     await expect(field(page, '摘要').getByRole('button', { name: 'AI 縮短' })).toHaveCount(0);
-    const yj = page.getByRole('complementary', { name: '頁間，作品 AI 助手' });
+    const yj = page.getByRole('complementary', { name: 'AI，作品 AI 助手' });
     await field(page, '摘要').getByRole('textbox', { name: '摘要' }).click();
     await expect(yj.getByRole('button', { name: /^本輪目標/ })).toContainText('公眾號 · 摘要');
     upstream.script(
@@ -231,7 +231,7 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
 
     const tags = field(page, '標籤');
     await expect(tags.getByRole('button', { name: /建議與常用/ })).toHaveCount(0);
-    const yj = page.getByRole('complementary', { name: '頁間，作品 AI 助手' });
+    const yj = page.getByRole('complementary', { name: 'AI，作品 AI 助手' });
     await tags.getByRole('textbox', { name: '輸入標籤' }).click();
     await expect(yj.getByRole('button', { name: /^本輪目標/ })).toContainText('公眾號 · 標籤');
     upstream.script('anthropic', streamed('anthropic', { chunks: ['阳台, 种植日记'] }));
@@ -319,6 +319,8 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
   await open(desktop);
   const modebar = pane(page).locator('.v2-modebar');
   const primary = modebar.getByRole('button', { name: /^查看發布預覽/ });
+  await page.mouse.move(10, 10);
+  await expect(primary).toBeVisible();
   // QC-215: the actions moved from the mode bar into the field tools strip of the form.
   const frame = stage(page).locator('.v2-adapt-acts');
   interface Snap {

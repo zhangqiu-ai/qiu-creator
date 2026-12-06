@@ -30,6 +30,18 @@
   flex: none;
   width: var(--v2-lead);
 }
+:root[data-shell='v2'] .v2-top__end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding-left: 8px;
+  -webkit-app-region: no-drag;
+}
+:root[data-shell='v2'] .v2-top__end[hidden] {
+  display: none;
+}
 /* The traffic lights, the sidebar toggle and ‹ › sit in the sidebar's first row; in the
    52 px rail they run on into this bar, which starts after them. */
 :root[data-shell='v2'] .v2-frame[data-rail] .v2-top {

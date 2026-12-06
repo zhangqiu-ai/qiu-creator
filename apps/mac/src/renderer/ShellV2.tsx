@@ -144,6 +144,8 @@ export function TopBarV2({
           {newWork}
         </div>
       </div>
+      {/* QC-217: the right sidebar toggle sits at the top-right corner while on a work page. */}
+      <div className="v2-top__end" id="v2-top-end" hidden={!editor} />
     </header>
   );
 }

@@ -130,7 +130,7 @@ test('作品列標題雙擊原地改名：↩ 與失焦儲存，esc 取消，空
   await test.step('失焦即儲存', async () => {
     await modeTitle(page).dblclick();
     await field(page).fill('老 Excel 不用重写');
-    await pane(page).locator('.v2-modebar__side').focus();
+    await page.locator('.v2-top__end .v2-modebar__side').focus();
     await expect(field(page)).toHaveCount(0);
     await expect(modeTitle(page)).toHaveText('老 Excel 不用重写');
     await expect.poll(async () => (await c.works.get(work.id)).title).toBe('老 Excel 不用重写');
@@ -175,7 +175,7 @@ test('作品列長標題改名：輸入框不撐破作品列，側邊欄與主�
     await page.setViewportSize({ width, height: 900 });
     await openWork(page, long);
     const bar = pane(page).locator('.v2-modebar');
-    const side = bar.locator('.v2-modebar__side');
+    const side = page.locator('.v2-top__end .v2-modebar__side');
     const primary = bar.locator('.v2-modebar__primary');
     const sideBefore = await side.boundingBox();
     const primaryBefore = await primary.boundingBox();

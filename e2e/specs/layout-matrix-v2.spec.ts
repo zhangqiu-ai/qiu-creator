@@ -150,11 +150,11 @@ type Inspector = 'ai' | 'history' | 'assets' | 'props' | 'glance';
  */
 async function setMode(page: Page, mode: Mode): Promise<boolean> {
   const n = mode === 'create' ? 1 : mode === 'adapt' ? 2 : 3;
-  const fan = page.locator('.v2-fan:not([data-away])');
+  const sw = page.locator('.tab-pane:not([hidden]) .v2-stage-sw');
   await page.keyboard.press(`Alt+Meta+Digit${String(n)}`);
   await expect(page.locator('.tab-pane:not([hidden])')).toHaveAttribute('data-mode', mode);
-  await expect(fan).toHaveAttribute('data-open', '');
-  await expect(fan).not.toHaveAttribute('data-open', '');
+  await expect(sw).toHaveAttribute('data-open', '');
+  await expect(sw).not.toHaveAttribute('data-open', '');
   await settle(page);
   return true;
 }
@@ -208,7 +208,7 @@ async function expectColumns(page: Page, mode: 'adapt' | 'publish'): Promise<voi
  */
 async function setInspector(page: Page, which: Inspector | null): Promise<boolean> {
   const pane = page.locator('.tab-pane:not([hidden])');
-  const toggle = pane.locator('.v2-modebar .v2-modebar__side');
+  const toggle = page.locator('.v2-top__end .v2-modebar__side');
   await expect(toggle).toBeVisible();
   if (which === null) {
     if ((await toggle.getAttribute('aria-expanded')) === 'true') await toggle.click();

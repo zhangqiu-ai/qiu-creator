@@ -236,8 +236,9 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
 
   await test.step('A1、A2 模式：內容從右邊 8px 淡入；選中底用 translate 滑動', async () => {
     const stage = '.tab-pane:not([hidden]) > .v2-stage';
+    await openFan(page);
     await sample(page, [stage], 300);
-    await pick(page, '適配');
+    await pickStage(page, '適配');
     const f = await frames(page);
     const shown = f.filter((x) => (x[stage]?.width ?? 0) > 0);
     expect(shown.some((x) => (x[stage]?.opacity ?? 1) < 1)).toBe(true);
@@ -248,10 +249,6 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
         return m !== null && Number(m[1]) > 0;
       }),
     ).toBe(true);
-    // The stage fan (QC-197) grows from its corner by transform, not by its size.
-    expect(
-      await look(page, '.v2-fan:not([data-away]) .v2-fan__plate', 's.transitionProperty'),
-    ).toContain('transform');
     await pick(page, '創作');
   });
 

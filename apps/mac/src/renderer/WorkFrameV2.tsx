@@ -15,6 +15,7 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useSideStore } from './EditorSide.js';
 import { useChangeEvents } from './events.js';
 import { WORK_STATUS } from './format.js';
@@ -23,6 +24,7 @@ import { t } from './i18n.js';
 import { ProjectsContext } from './ProjectTags.js';
 import { usePendingFor } from './ProposalsSideTab.js';
 import { RenameField } from './RenameField.js';
+import { useSlot } from './slots.js';
 import { Tip } from './Tip.js';
 import { UiButton } from './ui/Button.js';
 import { SIDE_TOGGLE_ARIA, SIDE_TOGGLE_LABEL, sideTabKeyLabel } from './work-keys.js';
@@ -110,6 +112,172 @@ const NEXT: Record<WorkMode, { mode: WorkMode; label: Parameters<typeof t>[0] } 
   publish: null,
 };
 
+const STAGE_ITEMS: readonly {
+  mode: WorkMode;
+  icon: IconName;
+  label: Parameters<typeof t>[0];
+  ariaKey: string;
+}[] = [
+  { mode: 'create', icon: 'stageCreate', label: 'ui.modeCreate', ariaKey: 'Alt+Meta+1' },
+  { mode: 'adapt', icon: 'stageAdapt', label: 'ui.modeAdapt', ariaKey: 'Alt+Meta+2' },
+  { mode: 'publish', icon: 'stagePublish', label: 'ui.modePublish', ariaKey: 'Alt+Meta+3' },
+];
+
+const pulseListeners = new Set<() => void>();
+/** ⌥⌘1–3 briefly opens the top-right stage switcher so the author sees where it went. */
+export function pulseStageSwitcher(): void {
+  for (const fn of pulseListeners) fn();
+}
+
+function StageSwitcher({
+  workId,
+  mode,
+  shown,
+}: {
+  workId: string;
+  mode: WorkMode;
+  shown: boolean;
+}) {
+  const frame = workFrame();
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const hoverIn = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoverOut = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pulseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hovered = useRef(false);
+
+  const hasFocus = () =>
+    rootRef.current !== null && rootRef.current.contains(document.activeElement);
+
+  const clearTimers = () => {
+    if (hoverIn.current !== null) clearTimeout(hoverIn.current);
+    if (hoverOut.current !== null) clearTimeout(hoverOut.current);
+    if (pulseTimer.current !== null) clearTimeout(pulseTimer.current);
+    hoverIn.current = hoverOut.current = pulseTimer.current = null;
+  };
+
+  useEffect(() => {
+    if (!shown) return;
+    const onPulse = () => {
+      clearTimers();
+      setOpen(true);
+      pulseTimer.current = setTimeout(() => {
+        pulseTimer.current = null;
+        if (!hovered.current && !hasFocus()) setOpen(false);
+      }, 900);
+    };
+    pulseListeners.add(onPulse);
+    return () => {
+      pulseListeners.delete(onPulse);
+      clearTimers();
+    };
+  }, [shown]);
+
+  const next = NEXT[mode];
+  return (
+    <div
+      ref={rootRef}
+      className="v2-stage-sw"
+      data-open={open ? '' : undefined}
+      onMouseEnter={() => {
+        hovered.current = true;
+        if (hoverOut.current !== null) {
+          clearTimeout(hoverOut.current);
+          hoverOut.current = null;
+        }
+        if (!open) {
+          hoverIn.current = setTimeout(() => {
+            hoverIn.current = null;
+            setOpen(true);
+          }, 120);
+        }
+      }}
+      onMouseLeave={() => {
+        hovered.current = false;
+        if (hoverIn.current !== null) {
+          clearTimeout(hoverIn.current);
+          hoverIn.current = null;
+        }
+        if (!hasFocus()) {
+          hoverOut.current = setTimeout(() => {
+            hoverOut.current = null;
+            setOpen(false);
+          }, 260);
+        }
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget) && !hovered.current) {
+          setOpen(false);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && open) {
+          e.preventDefault();
+          setOpen(false);
+        }
+      }}
+    >
+      {open ? (
+        <SegmentedControl
+          className="ui-seg ui-seg--sm v2-stage-sw__seg"
+          aria-label={t('workV2.stages')}
+          value={mode}
+          loop={false}
+          onMouseDown={(e) => {
+            e.preventDefault();
+          }}
+          onValueChange={(value) => {
+            if (value === 'create' || value === 'adapt' || value === 'publish') {
+              frame.setMode(workId, value);
+              setOpen(false);
+            }
+          }}
+        >
+          <SegmentedControlIndicator className="ui-seg__indicator" />
+          {STAGE_ITEMS.map((item) => (
+            <SegmentedControlItem
+              key={item.mode}
+              value={item.mode}
+              className="ui-seg__item v2-stage-sw__item"
+              aria-keyshortcuts={item.ariaKey}
+            >
+              <Icon name={item.icon} size={13} />
+              <span>{t(item.label)}</span>
+            </SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+      ) : next !== null ? (
+        <UiButton
+          variant="primary"
+          iconEnd="chevronRight"
+          className="v2-modebar__primary"
+          onClick={() => {
+            frame.setMode(workId, next.mode);
+          }}
+        >
+          {/* QC-182 A4: the new words come in where the old ones were (motion-v2.css). */}
+          <span key={next.label} className="v2-modebar__next">
+            {t(next.label)}
+          </span>
+        </UiButton>
+      ) : (
+        <UiButton
+          variant="secondary"
+          icon="stagePublish"
+          iconEnd="chevronDown"
+          className="v2-stage-sw__pub"
+          aria-label={t('workV2.stages')}
+          onClick={() => {
+            setOpen(true);
+          }}
+        >
+          {t('ui.modePublish')}
+        </UiButton>
+      )}
+    </div>
+  );
+}
+
 /**
  * The path's folding (board 04 ②, DESIGN.md 「自適應收合」): the status pill
  * goes first, then the project, and only when the title, project and status
@@ -160,6 +328,7 @@ export function ModeBar({
   kind,
   title,
   projectIds,
+  shown = true,
   onRename,
 }: {
   client: CreatorHubClient;
@@ -167,6 +336,7 @@ export function ModeBar({
   kind: WorkType;
   title: string;
   projectIds: readonly string[] | undefined;
+  shown?: boolean;
   /** QC-204: double-clicking the title renames the work the way its tab does (QC-052). */
   onRename: (title: string) => void;
 }) {
@@ -203,7 +373,7 @@ export function ModeBar({
   const current = frame.currentPlatform(workId);
   const blocking =
     frame.platformsOf(workId).find((p) => p.platform === current)?.check?.blocking ?? 0;
-  const next = NEXT[mode];
+  const topEndSlot = useSlot(shown ? 'v2-top-end' : null);
   const shownTitle = title.trim() === '' ? t('tabs.untitled') : title;
   const statusLabel = report === null ? null : WORK_STATUS[report.status].label;
   const fold = usePathFold([names.join('、'), statusLabel ?? '', shownTitle]);
@@ -270,27 +440,31 @@ export function ModeBar({
           </span>
         )}
       </div>
-      {/* QC-191: the sidebar's one entry here; its tabs are only in its own head. */}
-      <Tip text={toggleTip}>
-        <button
-          type="button"
-          className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon v2-modebar__side"
-          aria-label={t('workV2.sideToggle')}
-          aria-expanded={expanded}
-          aria-keyshortcuts={SIDE_TOGGLE_ARIA}
-          onClick={() => {
-            side.toggle();
-          }}
-        >
-          <Icon name="sideRight" size={16} />
-          {pending > 0 && !expanded && (
-            <span className="v2-modebar__badge num" aria-hidden="true">
-              {pending}
-            </span>
-          )}
-        </button>
-      </Tip>
-      {/* QC-216: while something blocks the delivery, clicking opens 頁間 and runs /檢查發布. */}
+      {/* QC-217: the sidebar toggle lives at the top-right corner of the window top bar. */}
+      {topEndSlot !== null &&
+        createPortal(
+          <Tip text={toggleTip}>
+            <button
+              type="button"
+              className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon v2-modebar__side"
+              aria-label={t('workV2.sideToggle')}
+              aria-expanded={expanded}
+              aria-keyshortcuts={SIDE_TOGGLE_ARIA}
+              onClick={() => {
+                side.toggle();
+              }}
+            >
+              <Icon name="sideRight" size={16} />
+              {pending > 0 && !expanded && (
+                <span className="v2-modebar__badge num" aria-hidden="true">
+                  {pending}
+                </span>
+              )}
+            </button>
+          </Tip>,
+          topEndSlot,
+        )}
+      {/* QC-216: while something blocks the delivery, clicking opens AI and runs /檢查發布. */}
       {mode === 'publish' && blocking > 0 && (
         <button
           type="button"
@@ -314,21 +488,7 @@ export function ModeBar({
         id={`v2-publish-acts-${workId}`}
         hidden={mode !== 'publish'}
       />
-      {next !== null && (
-        <UiButton
-          variant="primary"
-          iconEnd="chevronRight"
-          className="v2-modebar__primary"
-          onClick={() => {
-            frame.setMode(workId, next.mode);
-          }}
-        >
-          {/* QC-182 A4: the new words come in where the old ones were (motion-v2.css). */}
-          <span key={next.label} className="v2-modebar__next">
-            {t(next.label)}
-          </span>
-        </UiButton>
-      )}
+      <StageSwitcher workId={workId} mode={mode} shown={shown} />
     </div>
   );
 }

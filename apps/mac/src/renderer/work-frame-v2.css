@@ -32,6 +32,11 @@
   grid-row: 2 / span 3;
   grid-column: -2;
 }
+/* QC-217: align the inspector tab bar bottom rule with the 40 px editor toolbar / platform bar. */
+:root[data-shell='v2'] .tab-pane > .side .side__head {
+  height: 40px;
+  box-sizing: border-box;
+}
 :root[data-shell='v2'] .tab-pane > .v2-stage {
   grid-row: 3;
   grid-column: 1;
@@ -190,6 +195,23 @@
 :root[data-shell='v2'] .v2-modebar__primary {
   flex: none;
   min-width: 132px;
+}
+:root[data-shell='v2'] .v2-stage-sw {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+:root[data-shell='v2'] .v2-stage-sw__seg {
+  height: 30px;
+}
+:root[data-shell='v2'] .v2-stage-sw__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+}
+:root[data-shell='v2'] .v2-stage-sw__pub {
+  flex: none;
 }
 /* Board 04 ②: the status pill goes first, then the project; measured in a ruler that is never seen. */
 :root[data-shell='v2'] .v2-modebar__ruler {

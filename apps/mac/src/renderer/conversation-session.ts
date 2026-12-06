@@ -202,9 +202,13 @@ export class ConversationSession implements RevealSource {
             hasMore: kept.length > 0 ? this.state.hasMore : page.has_more,
           });
           this.merge(page.items);
-        } catch {
-          // Offline: the next event or reconnect reads again.
-          if (!this.state.loaded) this.set({ loaded: true });
+        } catch (err) {
+          // Offline or older local service without /conversation route.
+          if (err instanceof ApiError && err.status === 404 && /^Route\s+/u.test(err.message)) {
+            this.set({ loaded: true, notice: t('yejian.serviceOutdated') });
+          } else if (!this.state.loaded) {
+            this.set({ loaded: true });
+          }
         }
       } while (this.again());
     };
@@ -387,6 +391,10 @@ export class ConversationSession implements RevealSource {
         this.set({ block });
         return 'blocked';
       }
+      if (err instanceof ApiError && err.status === 404 && /^Route\s+/u.test(err.message)) {
+        this.set({ notice: t('yejian.serviceOutdated') });
+        return 'blocked';
+      }
       this.set({ notice: messageOf(err) });
       return err instanceof ApiError && err.status === 409 ? 'conflict' : 'blocked';
     } finally {
@@ -436,6 +444,10 @@ export class ConversationSession implements RevealSource {
       this.markRestored(messageId);
       return 'restored';
     } catch (err) {
+      if (err instanceof ApiError && err.status === 404 && /^Route\s+/u.test(err.message)) {
+        this.set({ notice: t('yejian.serviceOutdated') });
+        return 'blocked';
+      }
       this.set({ notice: messageOf(err) });
       return err instanceof ApiError && err.status === 409 ? 'conflict' : 'blocked';
     }
@@ -580,6 +592,10 @@ export class ConversationSession implements RevealSource {
       this.set({ applied: new Set(this.state.applied).add(messageId) });
       return 'done';
     } catch (err) {
+      if (err instanceof ApiError && err.status === 404 && /^Route\s+/u.test(err.message)) {
+        this.set({ notice: t('yejian.serviceOutdated') });
+        return 'blocked';
+      }
       this.set({ notice: messageOf(err) });
       return err instanceof ApiError && err.status === 409 ? 'conflict' : 'blocked';
     }
