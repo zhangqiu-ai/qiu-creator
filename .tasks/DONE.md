@@ -1,3 +1,9 @@
+## QC-218: AI 配圖整合進素材（第 2 位）、選取段落持續底色與對話引用、右上角顯示目前階段與懸停動效
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
+
+**Done:** 2026-12-06。依使用者實機試用回饋完成三項調整：（1）`work-keys.ts` 與 `WorkFrameV2.tsx` 將「素材」調至右側邊欄第 2 位（`⌃⌘2`），`EditorPage.tsx` 於素材面板頂部以 UI SDK `SegmentedControl` 整合「素材」與「AI 配圖」（原碼工具列「配圖」同步導向素材→AI 配圖），並移除 AI 面板「…」選單的 AI 配圖項目；（2）`EditorPage.tsx` 對選取段落加 `[data-ai-sel]` 持續底色高亮（焦點移入 AI 輸入框不消失），`YejianPanel.tsx` 於輸入框頂部加可關閉的 `.yj-quote` 引用卡，送出後作者氣泡附帶可點定位的 `.yj-u__quote` 段落引用；（3）`WorkFrameV2.tsx` 與 `work-frame-v2.css` 將右上角階段切換收合態改為顯示目前階段（圖示＋創作／適配／發布），展開態加入 `qc-stage-sw-in` 過渡、滑鼠跟隨滑動高亮膠囊（`.v2-stage-sw__hover`）與圖示微抬互動效（支援 `prefers-reduced-motion` 與 `data-motion='off'|'lite'`）。設計參考庫 `qiuge-design`（commit `1daa68c`）已查，無新增適用卡片。驗證：Prettier、ESLint、`i18n`／`mac` typecheck、單元測試（`i18n` 31/31、`no-hardcoded-chinese` 2/2）、5 支相關 e2e（`stage-fan-v2`、`yejian-v2` 含新增 QC-218 選取引用測試、`work-v2`、`adapt-v2`、`settings-ai-motion`）一般與動效兩條全綠。
+
 ## QC-217: 右欄改名 AI、階段切換併入右上角主按鈕、側邊欄按鈕移至頂列右上角、右欄底線對齊與舊版服務 404 提示
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend, bugfix
