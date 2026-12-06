@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-06 · 合併 QC-229 apps/mobile Expo SDK 58 原生質感 iPhone／iPad 應用
+
+- 落地 `@qiu-creator/mobile`（Expo SDK 58 / React Native 0.88 / React 19），完成 iPhone 原生導覽與 iPad 雙欄外框、作品庫、三階段作品詳情（含 AI 伴隨抽屜／右側欄、四平台適配、公眾號 WebView 預覽與草稿箱直傳）、素材上傳與 Mac 連線；typecheck、lint、prettier 與 iOS Hermes bundle 輸出全綠。
+
 ## 2026-12-06 · 合併 QC-226 適配頁封面來源切換選中態高亮與滑動膠囊
 
 - 補齊 `.seg [role='tab'][aria-selected='true']` 浮起膠囊樣式與 `segment-glide.ts` 滑動過渡，修復「正文圖片／AI 生成／上傳／素材庫」無法辨識選中項的問題；`adapt-v2` 與 `adapt-publish-layout-v2`（5/5）雙 lane 全綠。

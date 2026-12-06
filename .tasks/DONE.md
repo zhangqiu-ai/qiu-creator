@@ -1,3 +1,9 @@
+## QC-229: 建立 apps/mobile Expo SDK 58 原生質感 iPhone／iPad 應用
+
+**Priority:** P1 | **Assignee:** qc-mobile | **Tags:** mobile
+
+**Done:** 2026-12-06。建立 `@qiu-creator/mobile`（Expo SDK 58 / React Native 0.88 / React 19 / `expo-router`），無縫串接 `@qiu-creator/contracts`、`@qiu-creator/api-client`（`expo/fetch` SSE＋`/api/v1/changes` 退路）、`@qiu-creator/design-tokens`、`@qiu-creator/i18n` 與 `@qiu-creator/platform-preview`：（1）iPhone 原生底部 Tab Bar＋Native Stack，iPad（`>= 768`）雙欄 `PadSplitShell`；（2）作品庫（搜尋、專案篩選、下拉更新、新建彈窗）、作品詳情三階段（創作 Markdown 編輯器含 `base_revision`＋`409` 衝突提示與 AI 伴隨抽屜／右側欄＋一鍵復原；適配四平台 Inset Grouped 表單；發布四平台模擬預覽含公眾號 `WebView` 四主題排版與草稿箱直傳）、素材庫（網格＋`expo-image-picker` 上傳）與 Mac 連線設定（Keychain 安全儲存與延遲監測）；（3）更新 `eslint.config.js` 與 `docs/dependencies.md`。設計參考庫 `qiuge-design`（commit `1daa68c`）借鑑 `codex-project-chat-artifact-workspace` 與 `juice-prompt-starters-loading`。驗證：`@qiu-creator/mobile` typecheck 0 errors、ESLint 0 errors、Prettier 通過、`expo export --platform ios` 成功編譯 2,247 模組為 Hermes bytecode。
+
 ## QC-226: 修復適配頁封面來源切換（正文圖片／AI 生成／上傳／素材庫）選中態高亮與滑動膠囊
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend, bugfix
