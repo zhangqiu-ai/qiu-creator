@@ -6,6 +6,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 import { PLATFORM_ART, PLATFORM_IDS, PlatformIcon } from '../src/index.js';
+import { CHANNELS_GLYPH } from '../src/channels.js';
 import { TIKTOK_PATH, WECHAT_PATH, XIAOHONGSHU_PATH } from '../src/glyphs.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -63,21 +64,22 @@ describe('PlatformIcon', () => {
     );
   });
 
-  it('marks only the placeholder 視頻號 art as a stand-in', () => {
-    expect(PLATFORM_ART.wechat_channels.standIn).toBe(true);
-    for (const id of ['xiaohongshu', 'wechat_mp', 'douyin'] as const)
+  it('marks none of the four platforms as a stand-in once 視頻號 uses its own glyph (QC-200)', () => {
+    for (const id of PLATFORM_IDS) {
       expect(PLATFORM_ART[id].standIn, id).toBe(false);
-    const el = render(<PlatformIcon platform="wechat_channels" />);
-    expect(el.querySelector('[data-stand-in]')).not.toBeNull();
+      const el = render(<PlatformIcon platform={id} />);
+      expect(el.querySelector('[data-stand-in]'), id).toBeNull();
+    }
   });
 });
 
 describe('glyph sources', () => {
-  it('keeps the outlines equal to the pinned Simple Icons 16.39.0 files', () => {
+  it('keeps the outlines equal to the pinned Simple Icons 16.39.0 and Remix Icon 4.6.0 files', () => {
     const d = (name: string): string | undefined => / d="([^"]+)"/.exec(svgFile(name))?.[1];
     expect(XIAOHONGSHU_PATH).toBe(d('xiaohongshu'));
     expect(WECHAT_PATH).toBe(d('wechat'));
     expect(TIKTOK_PATH).toBe(d('tiktok'));
+    expect(CHANNELS_GLYPH.path).toBe(d('wechat-channels'));
   });
 
   it('keeps the original files byte-for-byte (SHA-256 from the release)', () => {
@@ -87,5 +89,8 @@ describe('glyph sources', () => {
     );
     expect(sha('wechat')).toBe('74b48b3d315337ce79cb644933b5f975e19996f564fcc4138ed67d45674c43ca');
     expect(sha('tiktok')).toBe('6f54ac8d325faacea8935bdc44cbed60206a6b408641799e5fea1cba7c1a0af7');
+    expect(sha('wechat-channels')).toBe(
+      'c1a3ec376f8a7fb039cb4a13f1d9caf9eb09e1f26a195bd71ea10462029a0335',
+    );
   });
 });
