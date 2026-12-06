@@ -597,28 +597,6 @@ export function WechatLayout({
                 </span>
                 {more}
               </header>
-              {/* QC-223: visual transfer pipeline with animated beam while sending to WeChat Drafts. */}
-              <div
-                className="v2-wx-pipe"
-                data-state={draftUi?.sending ? 'sending' : draftUi?.done ? 'done' : 'idle'}
-                aria-hidden="true"
-              >
-                <span className="v2-wx-pipe__node">
-                  <Icon name="doc" size={15} />
-                </span>
-                <span className="v2-wx-pipe__track">
-                  <span className="v2-wx-pipe__beam" />
-                </span>
-                <span className="v2-wx-pipe__node">
-                  <Icon name="send" size={14} />
-                </span>
-                <span className="v2-wx-pipe__track v2-wx-pipe__track--2">
-                  <span className="v2-wx-pipe__beam" />
-                </span>
-                <span className="v2-wx-pipe__node v2-wx-pipe__node--wx">
-                  <PlatformIcon platform="wechat_mp" size={16} />
-                </span>
-              </div>
               <div className="v2-wx-card__acts">
                 {draftUi?.button ?? (
                   <button

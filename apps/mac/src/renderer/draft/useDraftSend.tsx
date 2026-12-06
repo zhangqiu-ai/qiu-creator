@@ -8,7 +8,6 @@ import { DraftConfirm, DraftIntro, draftIntroSeen, type CoverChoice } from './Dr
 import { DraftArea, DraftButton } from './DraftEntry.js';
 import {
   canSend,
-  isActive,
   primaryAction,
   type DraftError,
   type DraftFields,
@@ -39,8 +38,6 @@ export interface DraftOptions {
 export interface DraftUi {
   /** Which button leads on the 排版 row. */
   primary: 'copy' | 'draft';
-  sending: boolean;
-  done: boolean;
   button: ReactNode;
   area: ReactNode;
   dialogs: ReactNode;
@@ -302,8 +299,6 @@ export function useDraftSend(
 
   return {
     primary: primaryAction(publish),
-    sending: task !== null && isActive(task),
-    done: task?.state === 'done',
     button: (
       <DraftButton
         publish={publish}

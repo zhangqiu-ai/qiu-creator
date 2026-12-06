@@ -218,9 +218,8 @@ test('v2 發布的交付：傳到草稿箱在模式列（狀態和 v1 同一個�
     await openCheck(page);
     await expect(check(page)).toContainText('草稿箱');
     await expect(check(page)).toContainText('符合');
-    // QC-223: WeChat draft card sits beside the phone preview with status and animated transfer pipe.
+    // QC-223 / QC-224: WeChat draft card sits beside the phone preview (per-stage progress animates while sending).
     await expect(wxCard).toBeVisible();
-    await expect(wxCard.locator('.v2-wx-pipe')).toBeVisible();
     await expect(wxCard).toContainText('草稿箱：還沒傳過');
     const primary = await wxCard.getByRole('button', { name: '傳到草稿箱' }).evaluate(
       (n) =>
