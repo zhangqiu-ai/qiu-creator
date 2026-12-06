@@ -1,3 +1,9 @@
+## QC-200: 視頻號換上官方圖標
+
+**Priority:** P3 | **Assignee:** qc-bugfix | **Tags:** frontend
+
+**Done:** 2026-12-05。採用 Remix Icon 4.6.0（Apache-2.0 授權）的 `wechat-channels-line.svg`（收進 `packages/platform-icons/src/svg/wechat-channels.svg`，SHA-256 鎖死），更新 `channels.ts` 並移除 `standIn`／`data-stand-in`，補記 `docs/dependencies.md` 來源與授權，並同步本地 HTML 原型（`sync.mjs`）。同步修正 `platform-icons.spec.ts` 對 QC-216 頁間檢查結果卡與無 `data-stand-in` 的斷言。驗證：`platform-icons` typecheck、單元測試 7/7、ESLint／Prettier、`platform-icons` e2e 一般（2/2，4s）與動效（2/2，5s）全綠。
+
 ## QC-211: 頁間 e2e
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** test

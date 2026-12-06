@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-05 · 合併 QC-200 視頻號圖標（Remix Icon 4.6.0）
+
+- 改用 Remix Icon 4.6.0（Apache-2.0）的 `wechat-channels-line.svg` 取代暫代字形、移除 `data-stand-in`、同步本地 HTML 原型並補記 `docs/dependencies.md`；`platform-icons` 單元 7/7、e2e 一般／動效 2/2 全綠。
+
 ## 2026-12-05 · 合併 QC-211 頁間 e2e
 
 - 同步 QC-215／QC-216 後於低負載（load 8.67／8.34）驗證 `yejian-flows-v2.spec.ts` 一般（10/10）與動效（10/10）全綠，無產品缺陷，合併推送並清理交接檔 `HANDOFF-gemini.md`。
