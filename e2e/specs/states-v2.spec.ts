@@ -280,7 +280,7 @@ test('v2 適配的 AI 智能完善失敗：欄位都沒動，就地重試（QC-1
     fail('anthropic', 400, 'bad request'),
     fail('anthropic', 400, 'bad request'),
   );
-  await pane(page).getByRole('button', { name: 'AI 智能完善' }).click();
+  await page.keyboard.press('Alt+Meta+KeyE');
   await page
     .getByRole('dialog', { name: '第一次用 AI 智能完善' })
     .getByRole('button', { name: '同意並填入' })

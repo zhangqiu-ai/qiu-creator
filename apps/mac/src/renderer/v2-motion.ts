@@ -73,20 +73,16 @@ export function modeEntered(pane: HTMLElement, from: ModeName, to: ModeName): vo
   )) {
     if (el.getClientRects().length === 0) continue;
     play(el, {
-      from: { x: dir * motionDistance.rise, opacity: 0 },
-      duration: 'base',
+      from: { x: dir * motionDistance.rise, opacity: 0.25 },
+      duration: 'fast',
       curve: 'out',
     });
-  }
-  for (const el of pane.querySelectorAll<HTMLElement>(':scope > .v2-platbar:not(:empty)')) {
-    play(el, { from: { opacity: 0 }, duration: 'base', curve: 'out' });
   }
 }
 
 /**
- * B1, B5: the inspector came out. Its panel fades in from `panel` (24 px) to
- * the right; docked, the work beside it (which already has its new width)
- * slides from its old centre to its new one, so the text is laid out once.
+ * B1, B5: the inspector came out. Both the panel and the work column move on
+ * the same `out` curve and `base` duration so they glide in lockstep with no lag (QC-221).
  */
 export function inspectorOpened(
   panel: HTMLElement | null,
@@ -95,18 +91,18 @@ export function inspectorOpened(
 ): void {
   if (panel !== null)
     play(panel, {
-      from: { x: motionDistance.panel, opacity: 0 },
-      duration: 'moderate',
+      from: { x: motionDistance.panel, opacity: 0.25 },
+      duration: 'base',
       curve: 'out',
     });
   if (work !== null && width > 0)
-    play(work, { from: { x: width / 2 }, duration: 'moderate', curve: 'inOut' });
+    play(work, { from: { x: width / 2 }, duration: 'base', curve: 'out' });
 }
 
-/** B2, B6: the inspector went in; the work slides back to its centre (the panel's copy leaves on its own). */
+/** B2, B6: the inspector went in; the work slides back to its centre on the same `out` curve. */
 export function inspectorClosed(work: HTMLElement | null, width: number): void {
   if (work !== null && width > 0)
-    play(work, { from: { x: -width / 2 }, duration: 'base', curve: 'inOut' });
+    play(work, { from: { x: -width / 2 }, duration: 'base', curve: 'out' });
 }
 
 /**

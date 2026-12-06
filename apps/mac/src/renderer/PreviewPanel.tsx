@@ -1334,28 +1334,19 @@ function AdaptActions({
           {
             id: 'adapt',
             items: [
-              x.running
-                ? {
-                    id: 'stop',
-                    label: t('publish.stop'),
-                    icon: 'close',
-                    variant: 'secondary',
-                    iconRank: 2,
-                    moreRank: 2,
-                    onSelect: x.stop,
-                  }
-                : {
-                    id: 'refine',
-                    label: t('workV2.adaptRefine'),
-                    icon: 'spark',
-                    variant: 'ai',
-                    title: `${t('workV2.adaptRefineHint')} · ⌥⌘E`,
-                    keyshortcuts: 'Alt+Meta+E',
-                    disabled: x.off,
-                    iconRank: 2,
-                    moreRank: 2,
-                    onSelect: x.press,
-                  },
+              ...(x.running
+                ? [
+                    {
+                      id: 'stop',
+                      label: t('publish.stop'),
+                      icon: 'close' as const,
+                      variant: 'secondary' as const,
+                      iconRank: 2,
+                      moreRank: 2,
+                      onSelect: x.stop,
+                    },
+                  ]
+                : []),
               {
                 id: 'sync',
                 label: t('workV2.adaptSync'),

@@ -716,10 +716,7 @@ function FieldTools({
   return (
     <div className="pd-tools" role="toolbar" aria-label={t('workV2.fieldTools')}>
       <span className="pd-tools__field">
-        <PlatformIcon platform={platform} size={16} />
-        <span>
-          {platformName(platform)} · {fieldName(field, platform)}
-        </span>
+        <span>{fieldName(field, platform)}</span>
       </span>
       {own !== null && (
         <>

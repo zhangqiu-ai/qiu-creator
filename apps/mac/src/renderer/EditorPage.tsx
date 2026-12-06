@@ -488,8 +488,8 @@ function SessionEditor({
     setRewriteTarget(null);
   }, []);
   const [tabRequest, setTabRequest] = useState<{ tab: AiTab; n: number } | undefined>(undefined);
-  /** QC-218: in v2, AI images live inside the 素材 sidebar tab alongside work assets. */
-  const [assetsTab, setAssetsTab] = useState<'assets' | 'images'>('assets');
+  /** QC-218 / QC-221: in v2, AI images live inside the 素材 sidebar tab (first, default). */
+  const [assetsTab, setAssetsTab] = useState<'assets' | 'images'>('images');
   const showAiTab = (tab: AiTab) => {
     if (isV2() && tab === 'image') {
       side.show('assets');
@@ -1067,6 +1067,7 @@ function SessionEditor({
       ? t('editor.insertBlockedExternal')
       : null;
   const openDrawer = () => {
+    setAssetsTab('assets');
     side.show('assets');
   };
   const slashCommands: SlashCommand[] = [
@@ -2008,12 +2009,12 @@ function SessionEditor({
                     }}
                   >
                     <SegmentedControlIndicator className="ui-seg__indicator" />
-                    <SegmentedControlItem value="assets" className="ui-seg__item">
-                      {t('editorSide.assets')}
-                    </SegmentedControlItem>
                     <SegmentedControlItem value="images" className="ui-seg__item">
                       {t('yejian.images')}
                       {imagesBusy && <span className="v2-assets-side__dot" aria-hidden="true" />}
+                    </SegmentedControlItem>
+                    <SegmentedControlItem value="assets" className="ui-seg__item">
+                      {t('editorSide.assets')}
                     </SegmentedControlItem>
                   </SegmentedControl>
                 </div>
