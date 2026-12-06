@@ -50,7 +50,7 @@ export function registerSessionRoutes(
       const p = requirePrincipal(req.principal);
       return {
         kind: p.kind,
-        name: p.kind === 'agent' ? p.name : null,
+        name: p.kind === 'owner' ? null : p.name,
         scopes: [...p.scopes],
         allow_direct_body_edit: p.kind === 'agent' && p.allowDirectBodyEdit,
         project_ids: p.kind === 'agent' && p.projectIds !== null ? [...p.projectIds] : null,

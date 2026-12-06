@@ -125,6 +125,10 @@ export const ErrorCodeSchema = z.enum([
   // QC-142 前端 重新辨識: not a picture, or no on-device recognizer on this Mac.
   'not_an_image',
   'ocr_unavailable',
+  /** QC-230: pairing code was unknown, expired, or already used (401). */
+  'invalid_pairing_code',
+  /** QC-230: too many pairing attempts from this client (429). */
+  'rate_limited',
   /** 公眾號草稿箱直傳 (QC-137): see `PUBLISH_ERROR_CODES` and `PUBLISH_ERROR_SEGMENT`. */
   ...PUBLISH_ERROR_CODES,
 ]);

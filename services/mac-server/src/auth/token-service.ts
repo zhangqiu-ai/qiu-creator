@@ -2,19 +2,30 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import {
   ApiTokenSchema,
   CreateTokenRequestSchema,
+  PairedDeviceSchema,
   UpdateTokenRequestSchema,
   type ApiToken,
-  type UpdateTokenRequest,
   type CreateTokenRequest,
   type CreateTokenResponse,
+  type DevicePlatform,
+  type PairDeviceResponse,
+  type PairedDevice,
   type TokenScope,
+  type UpdateTokenRequest,
 } from '@qiu-creator/contracts';
 import type { Db } from '../db/database.js';
 import { notFound, ServiceError } from '../errors.js';
 
-/** Who made a request: the owner's main token, or a scoped agent token. */
+/** Who made a request: the owner's main token, a paired mobile device, or a scoped agent token. */
 export type Principal =
   | { kind: 'owner'; id: 'owner'; scopes: readonly TokenScope[] }
+  | {
+      kind: 'device';
+      id: string;
+      name: string;
+      platform: DevicePlatform;
+      scopes: readonly TokenScope[];
+    }
   | {
       kind: 'agent';
       id: string;
@@ -36,9 +47,21 @@ export function requirePrincipal(principal: Principal | null): Principal {
 export const ALL_SCOPES: readonly TokenScope[] = ['read', 'import', 'write', 'propose'];
 const OWNER: Principal = { kind: 'owner', id: 'owner', scopes: ALL_SCOPES };
 
-/** Agent tokens look like `chk_<32 random bytes, base64url>`; the prefix shown in listings is 12 chars. */
+/** Agent tokens look like `chk_<32 random bytes, base64url>`; device tokens use `chd_`. */
 const TOKEN_PREFIX = 'chk_';
+const DEVICE_TOKEN_PREFIX = 'chd_';
 const SHOWN_PREFIX_LENGTH = 12;
+
+interface DeviceRow {
+  id: string;
+  name: string;
+  platform: string;
+  prefix: string;
+  token_hash: string;
+  created_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+}
 
 interface TokenRow {
   id: string;
@@ -69,6 +92,20 @@ function toToken(row: TokenRow): ApiToken {
     allow_direct_body_edit: (JSON.parse(row.scopes) as unknown[]).includes('write'),
     project_ids: row.project_ids === null ? null : (JSON.parse(row.project_ids) as unknown),
   });
+}
+
+function toDevice(row: DeviceRow): PairedDevice {
+  return PairedDeviceSchema.parse(row);
+}
+
+function devicePrincipal(device: PairedDevice): Principal {
+  return {
+    kind: 'device',
+    id: device.id,
+    name: device.name,
+    platform: device.platform,
+    scopes: ALL_SCOPES,
+  };
 }
 
 function agentPrincipal(token: ApiToken): Principal {
@@ -117,42 +154,66 @@ export class TokenService {
     if (presented === undefined) return null;
     const hash = sha256(presented);
     if (timingSafeEqual(hash, this.ownerHash)) return OWNER;
-    if (!presented.startsWith(TOKEN_PREFIX)) return null;
-    // Lookup by hash: equality on a digest of a random secret leaks nothing useful.
-    const row = this.db
-      .prepare<[string], TokenRow>('SELECT * FROM api_tokens WHERE token_hash = ?')
-      .get(hash.toString('hex'));
-    if (!row || row.revoked_at !== null) return null;
-    this.db
-      .prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?')
-      .run(new Date().toISOString(), row.id);
-    return agentPrincipal(toToken(row));
+    if (presented.startsWith(TOKEN_PREFIX)) {
+      // Lookup by hash: equality on a digest of a random secret leaks nothing useful.
+      const row = this.db
+        .prepare<[string], TokenRow>('SELECT * FROM api_tokens WHERE token_hash = ?')
+        .get(hash.toString('hex'));
+      if (!row || row.revoked_at !== null) return null;
+      this.db
+        .prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?')
+        .run(new Date().toISOString(), row.id);
+      return agentPrincipal(toToken(row));
+    }
+    if (presented.startsWith(DEVICE_TOKEN_PREFIX)) {
+      const row = this.db
+        .prepare<[string], DeviceRow>('SELECT * FROM paired_devices WHERE token_hash = ?')
+        .get(hash.toString('hex'));
+      if (!row || row.revoked_at !== null) return null;
+      this.db
+        .prepare('UPDATE paired_devices SET last_used_at = ? WHERE id = ?')
+        .run(new Date().toISOString(), row.id);
+      return devicePrincipal(toDevice(row));
+    }
+    return null;
   }
 
-  /** The principal behind a principal id; `null` once an agent token is revoked. */
+  /** The principal behind a principal id; `null` once an agent or device token is revoked. */
   activeById(id: string): Principal | null {
     if (id === OWNER.id) return OWNER;
     const row = this.db
       .prepare<[string], TokenRow>('SELECT * FROM api_tokens WHERE id = ?')
       .get(id);
-    if (!row || row.revoked_at !== null) return null;
-    return agentPrincipal(toToken(row));
+    if (row) {
+      return row.revoked_at === null ? agentPrincipal(toToken(row)) : null;
+    }
+    const device = this.db
+      .prepare<[string], DeviceRow>('SELECT * FROM paired_devices WHERE id = ?')
+      .get(id);
+    if (!device || device.revoked_at !== null) return null;
+    return devicePrincipal(toDevice(device));
   }
 
   /**
    * The principal behind a principal id, if it is still allowed to read
    * (signed media URLs re-check this on every request). `null` once an agent
-   * token is revoked or lacks `read`.
+   * or device token is revoked or lacks `read`.
    */
   readerById(id: string): Principal | null {
     if (id === OWNER.id) return OWNER;
     const row = this.db
       .prepare<[string], TokenRow>('SELECT * FROM api_tokens WHERE id = ?')
       .get(id);
-    if (!row || row.revoked_at !== null) return null;
-    const token = toToken(row);
-    if (!token.scopes.includes('read')) return null;
-    return agentPrincipal(token);
+    if (row) {
+      if (row.revoked_at !== null) return null;
+      const token = toToken(row);
+      return token.scopes.includes('read') ? agentPrincipal(token) : null;
+    }
+    const device = this.db
+      .prepare<[string], DeviceRow>('SELECT * FROM paired_devices WHERE id = ?')
+      .get(id);
+    if (!device || device.revoked_at !== null) return null;
+    return devicePrincipal(toDevice(device));
   }
 
   create(input: CreateTokenRequest): CreateTokenResponse {
@@ -268,5 +329,58 @@ export class TokenService {
         .run(new Date().toISOString(), id);
     }
     return this.get(id);
+  }
+
+  /** Mint a revocable `chd_...` token for a newly paired mobile device (QC-230). */
+  createDevice(deviceName: string, platform: DevicePlatform): PairDeviceResponse {
+    const token = `${DEVICE_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`;
+    const id = randomUUID();
+    const createdAt = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO paired_devices (id, name, platform, prefix, token_hash, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        id,
+        deviceName,
+        platform,
+        token.slice(0, SHOWN_PREFIX_LENGTH),
+        sha256(token).toString('hex'),
+        createdAt,
+      );
+    return {
+      token,
+      device_id: id,
+      device_name: deviceName,
+      platform,
+      created_at: createdAt,
+    };
+  }
+
+  getDevice(id: string): PairedDevice {
+    const row = this.db
+      .prepare<[string], DeviceRow>('SELECT * FROM paired_devices WHERE id = ?')
+      .get(id);
+    if (!row) throw notFound('device');
+    return toDevice(row);
+  }
+
+  listDevices(): PairedDevice[] {
+    return this.db
+      .prepare<[], DeviceRow>('SELECT * FROM paired_devices ORDER BY created_at DESC')
+      .all()
+      .map(toDevice);
+  }
+
+  /** Revoke a paired device token immediately; kept in listings with `revoked_at`. */
+  revokeDevice(id: string): PairedDevice {
+    const device = this.getDevice(id);
+    if (device.revoked_at === null) {
+      this.db
+        .prepare('UPDATE paired_devices SET revoked_at = ? WHERE id = ?')
+        .run(new Date().toISOString(), id);
+    }
+    return this.getDevice(id);
   }
 }

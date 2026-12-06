@@ -116,8 +116,8 @@ export type SessionCli = z.infer<typeof SessionCliSchema>;
  * so an agent can tell which tools will work before calling them.
  */
 export const SessionResponseSchema = z.object({
-  kind: z.enum(['owner', 'agent']),
-  /** Agent token name; null for the owner token. */
+  kind: z.enum(['owner', 'agent', 'device']),
+  /** Agent token or paired device name; null for the owner token. */
   name: z.string().nullable(),
   scopes: z.array(TokenScopeSchema),
   /**

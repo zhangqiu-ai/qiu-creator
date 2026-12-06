@@ -77,6 +77,7 @@ import {
   type CreatorHubTokensApi,
   type IdempotencyOptions,
 } from './imports.js';
+import { createDevicesApi, type CreatorHubDevicesApi } from './devices.js';
 
 import { createMountsApi, type CreatorHubMountsApi } from './mounts.js';
 import { createProjectsApi, type CreatorHubProjectsApi } from './projects.js';
@@ -105,6 +106,7 @@ export type { CreatorHubProposalsApi } from './proposals.js';
 export type { CreatorHubAgentsApi } from './agents.js';
 export type { CreatorHubSettingsApi } from './settings.js';
 export type { CreatorHubMountsApi } from './mounts.js';
+export type { CreatorHubDevicesApi } from './devices.js';
 
 export {
   type CreatorHubImportsApi,
@@ -274,6 +276,8 @@ export interface CreatorHubClient {
   jobs: CreatorHubJobsApi;
   /** Agent token management (owner token only). */
   tokens: CreatorHubTokensApi;
+  /** Mobile device pairing and revocation (QC-230). */
+  devices: CreatorHubDevicesApi;
   /** External folder mounts (QC-007). */
   mounts: CreatorHubMountsApi;
   /** Projects grouping works (QC-062). */
@@ -339,6 +343,7 @@ export function createClient(options: CreatorHubClientOptions): CreatorHubClient
     imports: createImportsApi(ctx),
     jobs: createJobsApi(ctx),
     tokens: createTokensApi(ctx),
+    devices: createDevicesApi(ctx),
     mounts: createMountsApi(ctx),
     projects: createProjectsApi(ctx),
     publishing: createPublishingApi(ctx),

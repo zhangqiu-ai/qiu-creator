@@ -83,6 +83,9 @@ const IMPORT_ROUTES = new Set([
 export function requiredAccess(method: string, routeUrl: string | undefined): RequiredAccess {
   if (routeUrl === undefined) return 'read'; // unmatched: authenticated 404
   if (routeUrl.startsWith('/api/v1/tokens')) return 'owner';
+  // QC-230: device pairing code creation and paired device listing/revocation are owner-only
+  // (POST /api/v1/devices/pair is unauthenticated and bypasses the bearer hook).
+  if (routeUrl === '/api/v1/devices' || routeUrl.startsWith('/api/v1/devices/')) return 'owner';
   // QC-137: 公眾號 sends, Cloudflare deploys and their records are outward actions
   // and the owner's alone (agents and MCP cannot), reads included.
   if (
@@ -125,4 +128,91 @@ export function requiredAccess(method: string, routeUrl: string | undefined): Re
   if (READ_ROUTES.has(key)) return 'read';
   if (method === 'GET' || method === 'HEAD') return 'read';
   return 'owner';
+}
+
+/**
+ * Routes a paired mobile device (`kind: 'device'`, QC-230) may call in addition
+ * to ordinary read/import/write/any routes. Covers daily creator workflows
+ * (AI tasks, 頁間 conversation, WeChat draft sends, asset library actions,
+ * proposal confirmations) while keeping Mac-admin routes strictly owner-only
+ * (tokens, device management, backups, AI keys/providers/consent, relay deploy
+ * & Cloudflare secrets, external mounts, permanent trash, global settings).
+ */
+const DEVICE_EXTRA_ROUTES = new Set([
+  // Read-only AI provider/defaults/settings/usage status (no secrets, no key/consent mutations)
+  'GET /api/v1/ai/providers',
+  'HEAD /api/v1/ai/providers',
+  'GET /api/v1/ai/defaults',
+  'HEAD /api/v1/ai/defaults',
+  'GET /api/v1/ai/settings',
+  'HEAD /api/v1/ai/settings',
+  'GET /api/v1/ai/usage',
+  'HEAD /api/v1/ai/usage',
+  // AI estimation and job lifecycle
+  'POST /api/v1/ai/estimate',
+  'POST /api/v1/ai/jobs',
+  'GET /api/v1/ai/jobs',
+  'HEAD /api/v1/ai/jobs',
+  'GET /api/v1/ai/jobs/:id',
+  'HEAD /api/v1/ai/jobs/:id',
+  'POST /api/v1/ai/jobs/:id/cancel',
+  'POST /api/v1/ai/jobs/:id/retry',
+  // Prompt library reads for mobile AI workflows
+  'GET /api/v1/ai/prompts',
+  'HEAD /api/v1/ai/prompts',
+  'GET /api/v1/ai/prompts/:id',
+  'HEAD /api/v1/ai/prompts/:id',
+  // WeChat draft send & status (masked account list + publications; never Cloudflare/relay deploy/secrets)
+  'GET /api/v1/publishing/accounts',
+  'HEAD /api/v1/publishing/accounts',
+  'POST /api/v1/works/:id/publications',
+  'GET /api/v1/works/:id/publications',
+  'HEAD /api/v1/works/:id/publications',
+  'GET /api/v1/publications',
+  'HEAD /api/v1/publications',
+  'GET /api/v1/publications/summary',
+  'HEAD /api/v1/publications/summary',
+  'GET /api/v1/publications/:id',
+  'HEAD /api/v1/publications/:id',
+  'POST /api/v1/publications/:id/cancel',
+  'POST /api/v1/publications/:id/resolve',
+  // Daily creator confirmations & asset library management
+  'GET /api/v1/agents/activity',
+  'HEAD /api/v1/agents/activity',
+  'POST /api/v1/works/:id/projects/:projectId/keep',
+  'DELETE /api/v1/works/:id/projects/:projectId',
+  'PATCH /api/v1/assets/:id',
+  'DELETE /api/v1/assets/:id',
+  'POST /api/v1/assets/:id/restore',
+  'POST /api/v1/assets/batch',
+  'POST /api/v1/proposals/:id/accept',
+  'POST /api/v1/proposals/:id/discard',
+]);
+
+/** Whether a paired mobile device (`kind: 'device'`) is allowed on an `/api` route (QC-230). */
+export function deviceAllowed(method: string, routeUrl: string | undefined): boolean {
+  if (routeUrl === undefined) return true; // unmatched: authenticated 404
+  // Mac-admin areas explicitly denied to paired devices (even GET where applicable).
+  if (routeUrl.startsWith('/api/v1/tokens')) return false;
+  if (routeUrl === '/api/v1/devices' || routeUrl.startsWith('/api/v1/devices/')) return false;
+  if (routeUrl === '/api/v1/backups' || routeUrl.startsWith('/api/v1/backups/')) return false;
+  if (routeUrl === '/api/v1/mounts' || routeUrl.startsWith('/api/v1/mounts/')) return false;
+  if (routeUrl === '/api/v1/trash' || routeUrl.startsWith('/api/v1/trash/')) return false;
+
+  // Work/asset AI tasks and 頁間 conversation are core daily creator workflows.
+  if (routeUrl.startsWith('/api/v1/works/:id/ai/')) return true;
+  if (routeUrl.startsWith('/api/v1/works/:id/conversation')) return true;
+  if (routeUrl.startsWith('/api/v1/assets/:id/ai/')) return true;
+
+  const key = `${method} ${routeUrl}`;
+  if (DEVICE_EXTRA_ROUTES.has(key)) return true;
+
+  const access = requiredAccess(method, routeUrl);
+  return (
+    access === 'any' ||
+    access === 'read' ||
+    access === 'read_or_own_import' ||
+    access === 'import' ||
+    access === 'write'
+  );
 }

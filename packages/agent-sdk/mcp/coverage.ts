@@ -143,6 +143,11 @@ export const MCP_EXCLUDED_AREAS: readonly { prefix: string; reason: string }[] =
   { prefix: '/api/v1/backups', reason: 'owner only: backups and restore replace the database' },
   { prefix: '/api/v1/tokens', reason: 'owner only: agent token management' },
   {
+    prefix: '/api/v1/devices',
+    reason:
+      'owner/mobile only: local Mac and iPhone/iPad device pairing and revocation, not an external agent tool (QC-230)',
+  },
+  {
     prefix: '/api/v1/assets/uploads/tus',
     reason:
       'tus protocol methods asset_upload_file does not call (it uses POST to create and PATCH to send)',
