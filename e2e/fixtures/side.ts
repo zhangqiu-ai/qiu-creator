@@ -42,14 +42,14 @@ export async function showSideTab(page: Page, name: string): Promise<void> {
   await expect(tab).toHaveAttribute('aria-selected', 'true');
 }
 
-/** v2 (QC-191): the 作品列's one 側邊欄 toggle (by class: its name follows the language). */
+/** v2 (QC-217): the top bar's right-corner 側邊欄 toggle. */
 export function sideToggle(page: Page): Locator {
-  return page.locator('.tab-pane:not([hidden]) .v2-modebar .v2-modebar__side');
+  return page.locator('.v2-top__end .v2-modebar__side');
 }
 
-/** v2's AI tab is 頁間 (QC-209; 页间, Yejian); specs written for both shells say AI. */
+/** v2's AI tab is AI (QC-217). */
 function headName(name: string): string {
-  return name === 'AI' ? '(頁間|页间|Yejian)' : name;
+  return name;
 }
 
 /** v2: the sidebar's own head tab called `name` in the visible work. */
@@ -101,12 +101,8 @@ async function showInspector(page: Page, name: string): Promise<void> {
  */
 export async function showStage(page: Page, mode: 'create' | 'adapt' | 'publish'): Promise<void> {
   const pane = page.locator('.tab-pane:not([hidden])');
-  // The work is loaded first (its editor mounted; hidden in 適配 and 發布), as a person
-  // sees it open before switching. Switching sooner is QC-161's open card on early switches.
   await expect(pane.locator('main.editor')).toBeAttached();
   if ((await pane.getAttribute('data-mode')) !== mode) {
-    // The stage fan in the main column's lower-left corner (QC-197): a click opens it, then
-    // the stage's wedge is picked.
     const name = ({ create: '創作', adapt: '適配', publish: '發布' } as const)[mode];
     await openFan(page);
     await pickStage(page, name);
@@ -115,26 +111,25 @@ export async function showStage(page: Page, mode: 'create' | 'adapt' | 'publish'
   if (mode !== 'create') await expect(pane.locator('#preview-panel')).toBeVisible();
 }
 
-/** v2 (QC-197): the stage fan in the main column's lower-left corner. */
+/** v2 (QC-217): the merged top-right stage switcher in the mode bar. */
 export function stageFan(page: Page): Locator {
-  return page.locator('.v2-fan:not([data-away])');
+  return page.locator('.tab-pane:not([hidden]) .v2-stage-sw');
 }
 
-/** v2 (QC-197): open the fan with a click on it at rest (20 px right of and above its centre). */
+/** v2 (QC-217): hover to expand the top-right stage switcher into the 3-stage control. */
 export async function openFan(page: Page): Promise<void> {
-  const fan = stageFan(page);
-  // Open already (the pointer stayed on it after the last pick): that spot is 適配's wedge now.
-  if ((await fan.getAttribute('data-open')) === null)
-    await stages(page).click({ position: { x: 20, y: 160 } });
-  await expect(fan).toHaveAttribute('data-open', '');
+  const sw = stageFan(page);
+  if ((await sw.getAttribute('data-open')) === null) {
+    await page.mouse.move(10, 10);
+    await sw.hover();
+  }
+  await expect(sw).toHaveAttribute('data-open', '');
 }
 
-/**
- * v2 (QC-197): click a stage on the open fan. Each stage is its wedge of one 180 px square (a
- * clip-path), so the click goes to its label, not to the square's middle (適配's wedge).
- */
+/** v2 (QC-217): pick a stage from the expanded stage switcher. */
 export async function pickStage(page: Page, name: '創作' | '適配' | '發布'): Promise<void> {
-  await stages(page).getByRole('radio', { name }).locator('.v2-fan__label').click();
+  await openFan(page);
+  await stages(page).getByRole('radio', { name }).click();
 }
 
 /**

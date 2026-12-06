@@ -1,4 +1,6 @@
+import { ApiError } from '@qiu-creator/api-client';
 import { AI_NOTICE_VERSION, type ConversationStreamEvent } from '@qiu-creator/contracts';
+import { t } from '../src/renderer/i18n.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FakeAiServer, streamed } from '../../../services/mac-server/test/fake-ai.js';
 import { startTestServer, type TestServer } from '../../../services/mac-server/test/helpers.js';
@@ -214,5 +216,28 @@ describe('ConversationSession (QC-209)', () => {
     );
     expect(conversation.snapshot.block).toBe('key');
     expect((await s.client.conversation.list(work.id)).items).toEqual([]);
+  });
+
+  it('explains when the local service is too old for conversation routes (QC-217)', async () => {
+    const { s, ws, providers } = await open();
+    const route404 = (method: string, path: string) => {
+      const msg = `Route ${method}:${path} not found`;
+      return new ApiError(404, { error: { code: 'not_found', message: msg } }, msg);
+    };
+    s.client.conversation.list = () =>
+      Promise.reject(route404('GET', '/api/v1/works/w/conversation'));
+    s.client.conversation.send = () =>
+      Promise.reject(route404('POST', '/api/v1/works/w/conversation/messages'));
+    const fresh = new ConversationSession(s.client, ws, providers);
+    disposers.push(() => {
+      fresh.dispose();
+    });
+    await fresh.load();
+    expect(fresh.snapshot.notice).toBe(t('yejian.serviceOutdated'));
+    fresh.dismissNotice();
+    expect(await fresh.send({ text: '在嗎', target: { kind: 'body', scope: 'full' } })).toBe(
+      'blocked',
+    );
+    expect(fresh.snapshot.notice).toBe(t('yejian.serviceOutdated'));
   });
 });

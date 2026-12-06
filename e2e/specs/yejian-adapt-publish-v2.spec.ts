@@ -20,7 +20,7 @@ const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主�
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
 const stage = (page: Page): Locator => pane(page).locator('.v2-stage');
 const panel = (page: Page): Locator =>
-  page.getByRole('complementary', { name: '頁間，作品 AI 助手' });
+  page.getByRole('complementary', { name: 'AI，作品 AI 助手' });
 const input = (page: Page): Locator => panel(page).getByRole('textbox', { name: '交代這篇作品' });
 const targetChip = (page: Page): Locator => panel(page).getByRole('button', { name: /^本輪目標/ });
 

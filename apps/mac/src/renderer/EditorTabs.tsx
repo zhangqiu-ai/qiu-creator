@@ -54,9 +54,8 @@ import type { Draft } from './work-session.js';
 import { type Tab, type TabsModel, type TabStatusPatch, type TabView } from './tabs.js';
 import { isV2 } from './shell.js';
 import { modeEntered } from './v2-motion.js';
-import { ModeBar, StatusBar } from './WorkFrameV2.js';
+import { ModeBar, pulseStageSwitcher, StatusBar } from './WorkFrameV2.js';
 import { WORK_MODES, useWorkFrameOf, workFrame } from './work-v2.js';
-import { pulseStageFan, StageFan } from './StageFan.js';
 import { OpenWorksMenu, shortcutFor } from './OpenWorksMenu.js';
 import { stageKey } from './work-keys.js';
 
@@ -292,7 +291,7 @@ export function EditorTabs(props: EditorTabsProps) {
         if (isV2() && !hasOpenLayer() && mode !== undefined && front !== null) {
           e.preventDefault();
           workFrame().setMode(front, mode);
-          if (visible) pulseStageFan();
+          if (visible) pulseStageSwitcher();
           return;
         }
       } else if (e.shiftKey && e.code === 'KeyP') command = 'side-preview';
@@ -476,10 +475,6 @@ export function EditorTabs(props: EditorTabsProps) {
             onRenameTab={renameTab}
           />
         ))}
-        {/* v2 (QC-197): after the work in the order of Tab, as it is in the corner. */}
-        {props.stripHost !== undefined && state.activeId !== null && (
-          <StageFan workId={state.activeId} away={!visible} />
-        )}
 
         {confirmCandidates !== null && (
           <Dialog
@@ -705,6 +700,7 @@ function TabPane({
           kind={loaded.work.type}
           title={tab.title}
           projectIds={loaded.work.project_ids}
+          shown={shown}
           onRename={(title) => {
             onRenameTab(id, title);
           }}
