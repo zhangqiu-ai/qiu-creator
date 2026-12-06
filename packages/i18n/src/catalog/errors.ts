@@ -83,6 +83,8 @@ export const errors = defineMessages({
     figure_missing: '公式或圖表還沒畫好',
     cover_missing: '還沒有封面',
     images_partial_failed: '有些圖片沒有傳上去',
+    invalid_pairing_code: '配對碼無效或已過期',
+    rate_limited: '嘗試次數過多，請稍後再試',
   },
   'zh-Hans': {
     unauthorized: '令牌无效，无法访问本机服务',
@@ -161,6 +163,8 @@ export const errors = defineMessages({
     figure_missing: '公式或图表还没画好',
     cover_missing: '还没有封面',
     images_partial_failed: '有些图片没有传上去',
+    invalid_pairing_code: '配对码无效或已过期',
+    rate_limited: '尝试次数过多，请稍后再试',
   },
   en: {
     unauthorized: 'The access token is invalid, so the local service can’t be reached',
@@ -249,5 +253,7 @@ export const errors = defineMessages({
     figure_missing: 'A formula or diagram hasn’t been drawn yet.',
     cover_missing: 'There’s no cover yet.',
     images_partial_failed: 'Some images didn’t upload.',
+    invalid_pairing_code: 'The pairing code is invalid or expired.',
+    rate_limited: 'Too many attempts. Try again later.',
   },
 });
