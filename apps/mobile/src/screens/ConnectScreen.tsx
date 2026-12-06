@@ -8,15 +8,24 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { ConnectionPill } from '../components/ConnectionPill';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SymbolIcon } from '../components/SymbolIcon';
+import { ApiError, createMobileClient, formatApiError } from '../lib/client';
 import { hapticError, hapticLight, hapticSuccess } from '../lib/haptics';
 import { DEFAULT_SERVER_URL, type ThemePreference } from '../lib/storage';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
+
+type ConnectMode = 'pair' | 'token';
+
+const CONNECT_MODE_OPTIONS: readonly { value: ConnectMode; label: string }[] = [
+  { value: 'pair', label: '6 位配對碼' },
+  { value: 'token', label: '手動貼權杖' },
+];
 
 const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
   { value: 'system', label: '跟隨系統' },
@@ -24,11 +33,27 @@ const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
   { value: 'dark', label: '深色' },
 ];
 
-export interface ConnectScreenProps {
-  showTitle?: boolean;
+function formatPairError(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 400 || err.status === 401) {
+      return '配對碼無效或已過期，請在 Mac 端重新產生';
+    }
+    if (err.status === 429) {
+      return '嘗試次數過多，請稍後再試（429）';
+    }
+  }
+  return formatApiError(err);
 }
 
-export function ConnectScreen({ showTitle = false }: ConnectScreenProps): React.JSX.Element {
+export interface ConnectScreenProps {
+  showTitle?: boolean;
+  onConnected?: () => void;
+}
+
+export function ConnectScreen({
+  showTitle = false,
+  onConnected,
+}: ConnectScreenProps): React.JSX.Element {
   const {
     serverUrl,
     token,
@@ -43,8 +68,13 @@ export function ConnectScreen({ showTitle = false }: ConnectScreenProps): React.
   } = useSession();
   const { theme, preference, setPreference } = useTheme();
   const { colors } = theme;
+  const { width } = useWindowDimensions();
+  const isPad = (Platform.OS === 'ios' && Platform.isPad) || width >= 768;
 
+  const [mode, setMode] = useState<ConnectMode>('pair');
   const [urlInput, setUrlInput] = useState(serverUrl);
+  const [codeInput, setCodeInput] = useState('');
+  const [deviceNameInput, setDeviceNameInput] = useState(() => (isPad ? 'iPad' : 'iPhone'));
   const [tokenInput, setTokenInput] = useState(token);
   const [testing, setTesting] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -53,6 +83,52 @@ export function ConnectScreen({ showTitle = false }: ConnectScreenProps): React.
     setUrlInput(serverUrl);
     setTokenInput(token);
   }, [serverUrl, token]);
+
+  const handlePairAndConnect = async () => {
+    const cleanCode = codeInput.replace(/\D/g, '').slice(0, 6);
+    if (cleanCode.length !== 6) {
+      hapticError();
+      setFeedback({ ok: false, text: '請輸入完整的 6 位數字配對碼' });
+      return;
+    }
+    const cleanDeviceName = deviceNameInput.trim() || (isPad ? 'iPad' : 'iPhone');
+
+    setTesting(true);
+    setFeedback(null);
+    hapticLight();
+    try {
+      const pairClient = createMobileClient(urlInput, '');
+      const paired = await pairClient.devices.pair({
+        code: cleanCode,
+        device_name: cleanDeviceName,
+        platform: isPad ? 'ipados' : 'ios',
+      });
+      const res = await updateConnection(urlInput, paired.token);
+      if (res.ok && res.authOk) {
+        hapticSuccess();
+        setCodeInput('');
+        setFeedback({
+          ok: true,
+          text: `已配對「${paired.device_name}」並連線成功（${res.latencyMs}ms）`,
+        });
+        onConnected?.();
+      } else {
+        hapticError();
+        setFeedback({
+          ok: false,
+          text: res.errorMessage ?? '配對成功但無法驗證連線',
+        });
+      }
+    } catch (err) {
+      hapticError();
+      setFeedback({
+        ok: false,
+        text: formatPairError(err),
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
 
   const handleSaveAndTest = async () => {
     setTesting(true);
@@ -66,6 +142,7 @@ export function ConnectScreen({ showTitle = false }: ConnectScreenProps): React.
           ok: true,
           text: `連線成功（${res.latencyMs}ms）· 服務版本 ${res.version ?? 'dev'}`,
         });
+        onConnected?.();
       } else {
         hapticError();
         setFeedback({
@@ -83,7 +160,10 @@ export function ConnectScreen({ showTitle = false }: ConnectScreenProps): React.
     setUrlInput(DEFAULT_SERVER_URL);
     setFeedback({
       ok: true,
-      text: `已填入本機模擬器位址 ${DEFAULT_SERVER_URL}，請填入權杖後點「儲存並測試連線」。`,
+      text:
+        mode === 'pair'
+          ? `已填入本機模擬器位址 ${DEFAULT_SERVER_URL}，請輸入 6 位配對碼後點「配對並連線」。`
+          : `已填入本機模擬器位址 ${DEFAULT_SERVER_URL}，請填入權杖後點「儲存並測試連線」。`,
     });
   };
 
@@ -157,6 +237,15 @@ export function ConnectScreen({ showTitle = false }: ConnectScreenProps): React.
         {/* Connection Form (Apple HIG Inset Grouped) */}
         <View style={styles.section}>
           <Text style={[styles.sectionHeader, { color: colors.ink3 }]}>MAC 連線設定</Text>
+          <SegmentedControl
+            options={CONNECT_MODE_OPTIONS}
+            value={mode}
+            onChange={(nextMode) => {
+              setMode(nextMode);
+              setFeedback(null);
+            }}
+          />
+
           <View
             style={[
               styles.groupedCard,
@@ -188,24 +277,76 @@ export function ConnectScreen({ showTitle = false }: ConnectScreenProps): React.
               ]}
             />
 
-            <View style={styles.fieldRow}>
-              <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>存取權杖</Text>
-              <TextInput
-                value={tokenInput}
-                onChangeText={setTokenInput}
-                placeholder="貼上 Mac 端產生的 Bearer 權杖"
-                placeholderTextColor={colors.ink3}
-                autoCapitalize="none"
-                autoCorrect={false}
-                secureTextEntry
-                style={[styles.fieldInput, { color: colors.ink }]}
-              />
-            </View>
+            {mode === 'pair' ? (
+              <>
+                <View style={styles.fieldRow}>
+                  <View style={styles.fieldLabelRow}>
+                    <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>6 位配對碼</Text>
+                    <Text style={[styles.fieldHint, { color: colors.ink3 }]}>
+                      在 Mac「設定 → 行動裝置」產生
+                    </Text>
+                  </View>
+                  <TextInput
+                    value={codeInput}
+                    onChangeText={(text) => {
+                      setCodeInput(text.replace(/\D/g, '').slice(0, 6));
+                    }}
+                    placeholder="000000"
+                    placeholderTextColor={colors.ink3}
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    textContentType="oneTimeCode"
+                    autoCorrect={false}
+                    style={[styles.codeInput, { color: colors.ink }]}
+                  />
+                </View>
+
+                <View
+                  style={[
+                    styles.dividerInset,
+                    { backgroundColor: colors.line, height: theme.hairline },
+                  ]}
+                />
+
+                <View style={styles.fieldRow}>
+                  <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>裝置名稱</Text>
+                  <TextInput
+                    value={deviceNameInput}
+                    onChangeText={setDeviceNameInput}
+                    placeholder={isPad ? 'iPad' : 'iPhone'}
+                    placeholderTextColor={colors.ink3}
+                    maxLength={100}
+                    autoCorrect={false}
+                    style={[styles.fieldInput, { color: colors.ink }]}
+                  />
+                </View>
+              </>
+            ) : (
+              <View style={styles.fieldRow}>
+                <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>存取權杖</Text>
+                <TextInput
+                  value={tokenInput}
+                  onChangeText={setTokenInput}
+                  placeholder="貼上 Mac 端產生的 Bearer 權杖"
+                  placeholderTextColor={colors.ink3}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  secureTextEntry
+                  style={[styles.fieldInput, { color: colors.ink }]}
+                />
+              </View>
+            )}
           </View>
 
           <View style={styles.btnRow}>
             <Pressable
-              onPress={() => void handleSaveAndTest()}
+              onPress={() => {
+                if (mode === 'pair') {
+                  void handlePairAndConnect();
+                } else {
+                  void handleSaveAndTest();
+                }
+              }}
               disabled={testing}
               style={({ pressed }) => [
                 styles.primaryBtn,
@@ -216,7 +357,7 @@ export function ConnectScreen({ showTitle = false }: ConnectScreenProps): React.
                 <ActivityIndicator size="small" color={colors.onAccent} />
               ) : (
                 <Text style={[styles.primaryBtnText, { color: colors.onAccent }]}>
-                  儲存並測試連線
+                  {mode === 'pair' ? '配對並連線' : '儲存並測試連線'}
                 </Text>
               )}
             </Pressable>
@@ -307,7 +448,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 16,
-    paddingBottom: 40,
+    paddingBottom: 112,
     gap: 20,
     maxWidth: 680,
     width: '100%',
@@ -376,14 +517,32 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     gap: 4,
   },
+  fieldLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   fieldLabel: {
     fontSize: 12.5,
     fontWeight: '600',
+  },
+  fieldHint: {
+    fontSize: 11.5,
+    fontWeight: '500',
   },
   fieldInput: {
     fontSize: 15.5,
     minHeight: 34,
     paddingVertical: 4,
+  },
+  codeInput: {
+    fontSize: 28,
+    fontWeight: '700',
+    letterSpacing: 10,
+    fontVariant: ['tabular-nums'],
+    minHeight: 44,
+    paddingVertical: 6,
   },
   dividerInset: {
     marginLeft: 14,

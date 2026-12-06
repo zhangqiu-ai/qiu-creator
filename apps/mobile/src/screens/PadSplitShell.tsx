@@ -50,7 +50,7 @@ export function PadSplitShell(): React.JSX.Element {
   return (
     <SafeAreaView
       style={[styles.root, { backgroundColor: colors.bg }]}
-      edges={['top', 'left', 'right']}
+      edges={['top', 'left', 'right', 'bottom']}
     >
       <View style={styles.splitRow}>
         {/* Left Translucent Sidebar */}
@@ -261,7 +261,13 @@ export function PadSplitShell(): React.JSX.Element {
               }}
             />
           ) : (
-            <ConnectScreen showTitle />
+            <ConnectScreen
+              showTitle
+              onConnected={() => {
+                setSection('works');
+                setSelectedWorkId(null);
+              }}
+            />
           )}
         </View>
       </View>

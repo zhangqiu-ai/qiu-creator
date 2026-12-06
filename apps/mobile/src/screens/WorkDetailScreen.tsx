@@ -22,6 +22,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AiCompanion } from '../components/AiCompanion';
 import { EmptyState } from '../components/EmptyState';
 import { SegmentedControl } from '../components/SegmentedControl';
@@ -61,6 +62,7 @@ export function WorkDetailScreen({
 }: WorkDetailScreenProps): React.JSX.Element {
   const { width } = useWindowDimensions();
   const isPad = width >= 768;
+  const insets = useSafeAreaInsets();
 
   const { client, changeEpoch } = useSession();
   const { theme } = useTheme();
@@ -499,6 +501,7 @@ export function WorkDetailScreen({
                     backgroundColor: colors.surface,
                     borderTopColor: colors.line,
                     borderTopWidth: theme.hairline,
+                    paddingBottom: Math.max(10, insets.bottom),
                   },
                 ]}
               >
