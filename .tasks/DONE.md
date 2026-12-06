@@ -1,3 +1,9 @@
+## QC-219: AI 支援刪除段落（修復 empty rewrite）＋右上角階段切換改為點擊不自動收合下拉選單
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** backend, frontend, bugfix
+
+**Done:** 2026-12-06。依使用者實機回饋完成兩項修正：（1）`services/mac-server/src/conversation/conversation-service.ts` 與 `conversation-prompts.ts` 在非全文目標（`scope !== 'full'`）允許 `rewrite_target` 傳空字串 `""` 以執行刪除，整段刪除自動收攏多餘空行、句內刪除直接拼接，保留寫前快照與一鍵復原（補單元測試 `conversation.test.ts` 16/16 通過）；（2）`WorkFrameV2.tsx` 與 `work-frame-v2.css` 將右上角階段切換改為直向下拉選單（`.v2-stage-sw__menu`），保留懸停展開、滑鼠跟隨垂直滑動高亮與快捷鍵提示，點擊切換階段後保持展開不立即收合（移出、點外或 Esc 收合）。設計參考庫 `qiuge-design`（commit `1daa68c`）已查，無新增適用卡片。驗證：Prettier、ESLint、`mac-server`／`mac` typecheck、`conversation.test.ts` 16/16、4 支相關 e2e（`stage-fan-v2`、`work-v2`、`adapt-v2`、`motion-v2`）一般（7/7）與動效（7/7）全綠。
+
 ## QC-218: AI 配圖整合進素材（第 2 位）、選取段落持續底色與對話引用、右上角顯示目前階段與懸停動效
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
