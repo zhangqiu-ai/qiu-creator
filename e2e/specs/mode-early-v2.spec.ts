@@ -78,15 +78,17 @@ test('v2 作品還在載入就按 ⌥⌘3：打開就是發布模式，預覽與
   const preview = pane(page).locator('#preview-panel');
   await expect(preview).toBeVisible();
   await expect(preview).toHaveAttribute('data-across', '');
-  // 發布's parts drawn into the mode bar and beside the preview.
-  await expect(pane(page).locator('.v2-glance--checklist .pcheck')).toBeVisible();
+  // 發布's parts: the check chip in the preview's toolbar, the deliveries in the mode bar.
+  await expect(
+    pane(page).locator('.v2-stage').getByRole('button', { name: '打開發布檢查' }),
+  ).toBeVisible();
   await expect(pane(page).locator('.v2-modebar__deliver')).toBeVisible();
 
-  // And on to 適配 with the keys: its actions are drawn into the mode bar too.
+  // And on to 適配 with the keys: its actions are in the field tools strip of the form (QC-215).
   await page.keyboard.press('Alt+Meta+2');
   await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
   await expect(
-    pane(page).locator('.v2-modebar__acts').getByRole('button', { name: 'AI 智能完善' }),
+    pane(page).locator('.v2-stage .v2-adapt-acts').getByRole('button', { name: 'AI 智能完善' }),
   ).toBeVisible();
   await expect(preview).toBeVisible();
 });

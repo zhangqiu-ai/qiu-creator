@@ -141,11 +141,17 @@ describe('the v2 inspector (SideStore)', () => {
     const side = new SideStore(null, true);
     side.measure(1400);
     expect(side.getSnapshot().drawer).toBe(false);
+    // QC-215: in 適配 and 發布 it docks from 960 wide (no field covered), a drawer below that.
     side.setForcedDrawer(true);
+    expect(side.getSnapshot().drawer).toBe(false);
+    side.measure(959);
     expect(side.getSnapshot().drawer).toBe(true);
-    side.measure(1300);
+    side.measure(960);
+    expect(side.getSnapshot().drawer).toBe(false);
+    side.measure(900);
     expect(side.getSnapshot().drawer).toBe(true);
     side.setForcedDrawer(false);
+    side.measure(1400);
     expect(side.getSnapshot().drawer).toBe(false);
   });
 

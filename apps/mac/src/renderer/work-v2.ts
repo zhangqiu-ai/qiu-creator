@@ -80,6 +80,7 @@ export class WorkFrameStore {
   private platforms = new Map<string, readonly PlatformReport[]>();
   private current = new Map<string, Platform>();
   private checkOpen = new Set<string>();
+  private refOpen = new Set<string>();
   private asks = new Map<string, { platform: Platform; seq: number }>();
   private commands = new Map<string, EditorCommands>();
   private extracts = new Map<string, number>();
@@ -136,6 +137,7 @@ export class WorkFrameStore {
 
   setMode(workId: string, mode: WorkMode): void {
     if (this.mode(workId) === mode) return;
+    if (mode !== 'adapt') this.refOpen.delete(workId);
     this.modes.delete(workId);
     this.modes.set(workId, mode);
     while (this.modes.size > MODES_KEPT) {
@@ -196,6 +198,18 @@ export class WorkFrameStore {
     this.emit();
   }
 
+  /** 適配's 原稿參考 (QC-215): the read-only original, opened from 查看原稿 over the fields. */
+  referenceOpen(workId: string): boolean {
+    return this.refOpen.has(workId);
+  }
+
+  setReferenceOpen(workId: string, open: boolean): void {
+    if (this.refOpen.has(workId) === open) return;
+    if (open) this.refOpen.add(workId);
+    else this.refOpen.delete(workId);
+    this.emit();
+  }
+
   /** 發布快覽 asks the preview to show a platform; the preview answers each new `seq` once. */
   askPlatform(workId: string, platform: Platform): void {
     this.seq += 1;
@@ -241,6 +255,7 @@ export class WorkFrameStore {
     this.platforms.delete(workId);
     this.current.delete(workId);
     this.checkOpen.delete(workId);
+    this.refOpen.delete(workId);
     this.asks.delete(workId);
   }
 }

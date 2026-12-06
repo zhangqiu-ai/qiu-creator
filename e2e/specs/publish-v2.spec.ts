@@ -16,7 +16,9 @@ import { switchToV2 } from '../fixtures/shell.js';
  * across the work; 發布檢查 lists the chosen platform's items with why and
  * 去修改 (to 適配, the field focused); a 摘要 past 草稿箱's 120 blocks only
  * that delivery and AI 縮短 beside it fixes it; a platform without a
- * delivery says it is preview only; the status bar gives the counts.
+ * delivery says it is preview only. QC-215: the check is a chip in the preview's toolbar that
+ * opens a popover (no column), the blockers are also said beside the delivery button, and the
+ * status bar names no platform.
  */
 
 const json = (value: unknown) => ok('anthropic', JSON.stringify(value));
@@ -24,7 +26,14 @@ const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主�
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
 const platforms = (page: Page): Locator =>
   pane(page).locator('.v2-platbar').getByRole('tablist', { name: '平台' });
-const check = (page: Page): Locator => pane(page).getByRole('region', { name: '發布檢查' });
+const check = (page: Page): Locator => page.getByRole('region', { name: '發布檢查' });
+const chip = (page: Page): Locator =>
+  pane(page).locator('.v2-stage').getByRole('button', { name: '打開發布檢查' });
+/** The check is a popover from the toolbar's chip (QC-215): open it unless it is open. */
+async function openCheck(page: Page): Promise<void> {
+  if ((await check(page).count()) === 0) await chip(page).click();
+  await expect(check(page)).toBeVisible();
+}
 const row = (page: Page, id: string): Locator => check(page).locator(`[data-item="${id}"]`);
 const status = (page: Page): Locator => pane(page).getByRole('contentinfo', { name: '狀態列' });
 
@@ -72,6 +81,7 @@ test('v2 發布：平台列、發布檢查、去修改、摘要超長只擋草�
     await platforms(page)
       .getByRole('tab', { name: /公眾號/ })
       .click();
+    await openCheck(page);
     await expect(check(page)).toContainText('微信公眾號');
     await expect(row(page, 'title')).toHaveAttribute('data-level', 'ok');
     await expect(row(page, 'summary')).toHaveAttribute('data-level', 'blocking');
@@ -81,7 +91,10 @@ test('v2 發布：平台列、發布檢查、去修改、摘要超長只擋草�
     // No account, nothing sent or copied: no empty band above 發布檢查 (M6).
     await expect(pane(page).locator('.v2-deliver__status')).toBeHidden();
     await expect(check(page)).toContainText('傳到草稿箱：建立或更新一份公眾號草稿，不發表');
-    await expect(status(page)).toContainText(/公眾號：\d+ 項建議 · [1-9] 項阻塞/);
+    // The chip and the mode bar say the same counts; the status bar names no platform.
+    await expect(chip(page)).toContainText(/\d+ 項建議 · [1-9] 項阻塞/);
+    await expect(pane(page).locator('.v2-modebar')).toContainText(/[1-9] 項阻塞/);
+    await expect(status(page)).not.toContainText('公眾號');
   });
 
   await test.step('AI 縮短就在阻塞那一列旁邊；縮好後不再阻塞', async () => {
@@ -94,6 +107,7 @@ test('v2 發布：平台列、發布檢查、去修改、摘要超長只擋草�
   });
 
   await test.step('去修改：跳到適配，那一欄取得焦點', async () => {
+    await openCheck(page);
     await expect(row(page, 'tags')).toHaveAttribute('data-level', 'suggestion');
     await row(page, 'tags').getByRole('button', { name: '去修改標籤' }).click();
     await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
@@ -108,24 +122,23 @@ test('v2 發布：平台列、發布檢查、去修改、摘要超長只擋草�
     await platforms(page)
       .getByRole('tab', { name: /小紅書/ })
       .click();
+    await openCheck(page);
     await expect(check(page)).toContainText('小紅書');
     await expect(check(page)).toContainText('這個平台目前只有預覽');
     await expect(row(page, 'summary')).toHaveCount(0);
   });
 
-  await test.step('窄寬看不到清單時，點狀態列的計數打開發布檢查（M6）', async () => {
+  await test.step('窄寬也一樣：晶片打開同一個發布檢查；沒有獨立的檢查欄', async () => {
+    await page.keyboard.press('Escape');
     await platforms(page)
       .getByRole('tab', { name: /公眾號/ })
       .click();
     await page.setViewportSize({ width: 760, height: 640 });
-    await expect(pane(page).locator('.v2-glance--checklist')).toBeHidden();
-    await status(page)
-      .getByRole('button', { name: /公眾號：/ })
-      .click();
-    const dialog = page.getByRole('dialog', { name: '發布檢查' });
-    await expect(dialog.locator('[data-item="title"]')).toBeVisible();
+    await expect(pane(page).locator('.v2-glance--checklist')).toHaveCount(0);
+    await chip(page).click();
+    await expect(check(page).locator('[data-item="title"]')).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
+    await expect(check(page)).toHaveCount(0);
     await page.setViewportSize({ width: 1440, height: 900 });
   });
 });
@@ -202,7 +215,9 @@ test('v2 發布的交付：傳到草稿箱在模式列（狀態和 v1 同一個�
   const deliver = pane(page).locator('.v2-modebar__deliver');
 
   await test.step('草稿箱帳號在清單裡；傳到草稿箱是模式列的主按鈕，先說明再開確認單；⇧⌘D 也開', async () => {
+    await openCheck(page);
     await expect(row(page, 'account')).toHaveAttribute('data-level', 'ok');
+    await page.keyboard.press('Escape');
     // With an account, v1's line says where drafts go and what was sent (the empty band is test 1's).
     await expect(pane(page).locator('.v2-deliver__status')).toContainText('草稿箱：還沒傳過');
     // The mode bar's primary, as dark as 查看發布預覽 in 適配 (M6).
@@ -320,8 +335,10 @@ test('v2 貼圖與視頻的發布：預覽兩個畫面、發布檢查、平台�
     await expect(pane(page)).toHaveAttribute('data-mode', 'publish');
     await expect(platforms(page).getByRole('tab')).toHaveCount(count);
     await platforms(page).getByRole('tab').first().click();
+    await openCheck(page);
     await expect(check(page)).toContainText('這個平台目前只有預覽');
     await expect(row(page, 'title')).toBeVisible();
+    await page.keyboard.press('Escape');
     await expect(pane(page).locator('.v2-modebar__deliver')).toContainText('這個平台目前只有預覽');
     const stage = pane(page).locator('.v2-stage');
     for (const screen of ['刷到時', '正文']) {

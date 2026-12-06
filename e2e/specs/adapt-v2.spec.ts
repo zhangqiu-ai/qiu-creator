@@ -91,6 +91,9 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
       .getByRole('tab', { name: /公眾號/ })
       .click();
     await expect(platforms(page).getByRole('tab', { name: /公眾號/ })).toContainText(/\d\/4 已填/);
+    // QC-215: the original is not a column; 查看原稿 opens it, read-only, beside the form.
+    await expect(pane(page).locator('main')).toBeHidden();
+    await stage(page).getByRole('button', { name: '查看原稿' }).click();
     const source = pane(page).getByRole('group', { name: '原稿參考 · 唯讀' });
     await expect(source).toBeVisible();
     await expect(pane(page).locator('.qc-md-editor__content')).toHaveAttribute(
@@ -121,7 +124,12 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
     await expect(field(page, '標題').getByRole('textbox', { name: '標題' })).toHaveValue(MY_TITLE);
     await platforms(page).getByRole('tab', { name: /抖音/ }).click();
     await expect(field(page, '標題')).toContainText('Agent 已改');
-    await field(page, '標題').getByRole('combobox', { name: '標題來源' }).click();
+    // QC-215: the source choice lives in the field tools strip, for the field in focus.
+    await field(page, '標題').getByRole('textbox', { name: '標題' }).focus();
+    await pane(page)
+      .getByRole('toolbar', { name: '平台欄位工具' })
+      .getByRole('combobox', { name: '標題來源' })
+      .click();
     await page.getByRole('option', { name: '跟隨原稿' }).click();
     await expect.poll(async () => (await c.variants.get(work, 'douyin')).title_source).toBe('work');
     await expect(field(page, '標題').getByRole('textbox', { name: '標題' })).toHaveValue(
@@ -295,7 +303,8 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
   await open(desktop);
   const modebar = pane(page).locator('.v2-modebar');
   const primary = modebar.getByRole('button', { name: /^查看發布預覽/ });
-  const frame = modebar.locator('.v2-adapt-acts');
+  // QC-215: the actions moved from the mode bar into the field tools strip of the form.
+  const frame = stage(page).locator('.v2-adapt-acts');
   interface Snap {
     step: number;
     previous: number | null;
@@ -310,7 +319,7 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
   const read = () =>
     page.evaluate<Snap>(`(() => {
       const bar = document.querySelector('.tab-pane:not([hidden]) .v2-modebar');
-      const acts = bar.querySelector('.v2-adapt-acts');
+      const acts = document.querySelector('.tab-pane:not([hidden]) .v2-stage .v2-adapt-acts');
       const path = bar.querySelector('.v2-modebar__path');
       const main = [...bar.querySelectorAll('button')].find((b) =>
         (b.textContent || '').startsWith('查看發布預覽'),
@@ -359,7 +368,6 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
         folded = true;
         // Not early: the step before did not fit, and the path had already given way.
         expect(now.previous ?? 0, where).toBeGreaterThan(now.available - 1);
-        expect(now.path, where).toBeLessThanOrEqual(97);
       }
     }
     return folded;
@@ -373,10 +381,9 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
     }, level);
   await page.setViewportSize({ width: 1440, height: 800 });
   await zoomTo(2);
-  const folded = await sweep('144%');
+  await sweep('144%');
   await expect(primary).toBeVisible();
-  // At 760 (144%) the actions are folded and still reachable.
-  expect(folded).toBe(true);
+  // At 760 (144%) the actions are reachable, folded or not (they have their own strip now).
   const more = frame.getByRole('button', { name: '更多' });
   if ((await more.count()) > 0) {
     await more.click();
@@ -420,6 +427,7 @@ test('v2 貼圖與視頻的適配：原稿是唯讀參考，編輯原稿回創�
     await expect(text).not.toHaveAttribute('readonly', /.*/);
     await page.keyboard.press('Alt+Meta+Digit2');
     await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
+    await stage(page).getByRole('button', { name: '查看原稿' }).click();
     const bar = pane(page).getByRole('group', { name: '原稿參考 · 唯讀' });
     await expect(bar).toBeVisible();
     await expect(text).toHaveAttribute('readonly', '');

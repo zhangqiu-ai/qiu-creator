@@ -39,6 +39,9 @@ export const SIDE_SNAP_BELOW = SIDE_MIN - 80;
  */
 export const EDITOR_MIN = 560;
 
+/** v2 適配 and 發布: the work area is two columns (the workspace and the inspector) from this width. */
+export const STAGE_DOCK_MIN = 960;
+
 export const SIDE_KEY = 'qc.editorSide.v1';
 
 /**
@@ -198,7 +201,9 @@ export class SideStore {
   private drawerAt(areaWidth: number): boolean {
     const b = this.bounds;
     if (b === null) return isDrawer(areaWidth);
-    return this.forced || (areaWidth > 0 && areaWidth - b.min < b.editorMin);
+    // 適配 and 發布 (QC-215): docked from STAGE_DOCK_MIN up, so no field is covered; a drawer below.
+    if (this.forced) return areaWidth > 0 && areaWidth < STAGE_DOCK_MIN;
+    return areaWidth > 0 && areaWidth - b.min < b.editorMin;
   }
 
   private shownAt(areaWidth: number, width: number): number {
@@ -208,7 +213,7 @@ export class SideStore {
     return Math.max(b.min, Math.min(width, areaWidth - b.editorMin));
   }
 
-  /** v2: the inspector is a drawer in 適配 and 發布 (board V-08), docked in 創作. */
+  /** v2: in 適配 and 發布 the inspector docks only from STAGE_DOCK_MIN wide (QC-215); in 創作 as the text needs. */
   setForcedDrawer(on: boolean): void {
     if (this.forced === on) return;
     this.forced = on;

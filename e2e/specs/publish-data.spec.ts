@@ -66,11 +66,15 @@ const INTRO = V2
 
 /** Where the title comes from: v1's radios, v2's 標題來源 menu (QC-161 M4). */
 async function expectTitleSource(page: Page, source: '跟隨原稿' | '自訂'): Promise<void> {
-  if (V2)
-    await expect(card(page, '標題').getByRole('combobox', { name: '標題來源' })).toContainText(
-      source,
-    );
-  else
+  if (V2) {
+    // QC-215: the source choice is in the field tools strip, for the field in focus.
+    await card(page, '標題').getByRole('textbox', { name: '標題' }).focus();
+    await expect(
+      page
+        .getByRole('toolbar', { name: '平台欄位工具' })
+        .getByRole('combobox', { name: '標題來源' }),
+    ).toContainText(source);
+  } else
     await expect(card(page, '標題').getByRole('radio', { name: source })).toHaveAttribute(
       'aria-checked',
       'true',

@@ -424,6 +424,8 @@ test('貼圖：檔案遺失後重新指定、作品庫類型篩選與縮圖、�
       .getByRole('region', { name: '作品', exact: true })
       .getByRole('button', { name: /週末咖啡館/ })
       .click();
+    // The work was last in 適配 (the preview step above): the editor is in 創作.
+    await page.keyboard.press('Alt+Meta+Digit1');
     await expect(editor(page)).toBeVisible();
     // The sidebar from the step above is still open: hide it for the editor screenshots.
     await besideOff(page);
