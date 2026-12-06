@@ -108,30 +108,32 @@ test('v2 階段切換合併至右上角主按鈕、側邊欄按鈕移至頂列�
     await sideToggle(page).click();
   });
 
-  await test.step('右上角階段切換：預設顯示主按鈕，懸停自動展開三階段、離開收合，點擊切換階段', async () => {
+  await test.step('右上角階段切換：預設顯示目前階段，懸停自動展開三階段並帶滑動高亮、離開收合，點擊切換階段', async () => {
     await page.mouse.move(400, 400);
     await expect(sw).not.toHaveAttribute('data-open', '');
-    await expect(sw.locator('.v2-modebar__primary')).toBeVisible();
-    await expect(sw.locator('.v2-modebar__primary')).toContainText('進入適配');
-    // Hover expands into the 3-stage segmented control.
+    await expect(sw.locator('.v2-stage-sw__trigger')).toBeVisible();
+    await expect(sw.locator('.v2-stage-sw__trigger')).toContainText('創作');
+    // Hover expands into the 3-stage segmented control; gliding over stages shows hover highlight.
     await openFan(page);
     await expect(stages(page).getByRole('radio', { name: '創作' })).toBeChecked();
     await expect(stages(page).getByRole('radio', { name: '適配' })).toBeVisible();
     await expect(stages(page).getByRole('radio', { name: '發布' })).toBeVisible();
-    // Moving away collapses back to the primary button.
+    await stages(page).getByRole('radio', { name: '適配' }).hover();
+    await expect(sw.locator('.v2-stage-sw__hover')).toHaveAttribute('data-visible', '');
+    // Moving away collapses back to the current stage trigger.
     await page.mouse.move(400, 400);
     await expect(sw).not.toHaveAttribute('data-open', '');
-    // Clicking a stage switches mode and collapses when pointer leaves.
+    // Clicking a stage switches mode and updates the collapsed trigger label.
     await pickStage(page, '適配');
     await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
     await page.mouse.move(400, 400);
     await expect(sw).not.toHaveAttribute('data-open', '');
-    await expect(sw.locator('.v2-modebar__primary')).toContainText('查看發布預覽');
+    await expect(sw.locator('.v2-stage-sw__trigger')).toContainText('適配');
     await pickStage(page, '發布');
     await expect(pane(page)).toHaveAttribute('data-mode', 'publish');
     await page.mouse.move(400, 400);
     await expect(sw).not.toHaveAttribute('data-open', '');
-    await expect(sw.locator('.v2-stage-sw__pub')).toBeVisible();
+    await expect(sw.locator('.v2-stage-sw__trigger')).toContainText('發布');
     await showStage(page, 'create');
     await page.mouse.move(400, 400);
     await expect(sw).not.toHaveAttribute('data-open', '');
@@ -186,8 +188,8 @@ test('v2 階段切換合併至右上角主按鈕、側邊欄按鈕移至頂列�
     await pane(page).locator('main.editor .qc-md-editor__content').click();
     const keys = [
       ['Control+Meta+Digit1', 'AI'],
-      ['Control+Meta+Digit2', '歷史'],
-      ['Control+Meta+Digit3', '素材'],
+      ['Control+Meta+Digit2', '素材'],
+      ['Control+Meta+Digit3', '歷史'],
       ['Control+Meta+Digit4', '屬性'],
       ['Control+Meta+Digit5', '發布快覽'],
     ] as const;
@@ -215,7 +217,7 @@ test('v2 階段切換合併至右上角主按鈕、側邊欄按鈕移至頂列�
   await test.step('提示：開關寫上次的分頁與全部的鍵；分頁寫名稱與鍵', async () => {
     await expect(sideToggle(page)).toHaveAttribute(
       'data-tip',
-      '打開側邊欄（上次：發布快覽）  ⌥⌘0\nAI ⌃⌘1 · 歷史 ⌃⌘2 · 素材 ⌃⌘3 · 屬性 ⌃⌘4 · 發布快覽 ⌃⌘5',
+      '打開側邊欄（上次：發布快覽）  ⌥⌘0\nAI ⌃⌘1 · 素材 ⌃⌘2 · 歷史 ⌃⌘3 · 屬性 ⌃⌘4 · 發布快覽 ⌃⌘5',
     );
     await sideToggle(page).hover();
     const tip = page.locator('.tip:popover-open');
@@ -224,7 +226,14 @@ test('v2 階段切換合併至右上角主按鈕、側邊欄按鈕移至頂列�
     expect(Math.round((await tip.boundingBox())?.height ?? 0)).toBeGreaterThan(30);
     await sideToggle(page).click();
     await expect(sideToggle(page)).toHaveAttribute('data-tip', '收起側邊欄  ⌥⌘0');
-    await expect(sideTabEl(page, '歷史')).toHaveAttribute('data-tip', '歷史  ⌃⌘2');
+    await expect(sideTabEl(page, '歷史')).toHaveAttribute('data-tip', '歷史  ⌃⌘3');
+    // 素材 (2nd tab) integrates 本篇素材 and AI 配圖 (QC-218).
+    await sideTabEl(page, '素材').click();
+    const assetsSeg = pane(page).locator('.v2-assets-side__seg');
+    await expect(assetsSeg.getByRole('radio', { name: '素材' })).toBeChecked();
+    await assetsSeg.getByRole('radio', { name: 'AI 配圖' }).click();
+    await expect(assetsSeg.getByRole('radio', { name: 'AI 配圖' })).toBeChecked();
+    await assetsSeg.getByRole('radio', { name: '素材' }).click();
     await sideToggle(page).click();
     await page.mouse.move(700, 600);
   });

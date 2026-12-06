@@ -43,7 +43,6 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { AiImageTab } from './AiImageTab.js';
 import type { AiPanelProps } from './AiPanel.js';
 import { LanguageModelChip } from './AiChoices.js';
 import { RewriteCards } from './AiRewriteV2.js';
@@ -85,6 +84,8 @@ export interface YejianPanelProps extends AiPanelProps {
   bodyWords: number;
   /** Full Markdown of the work, for clickable 「第 N 段」 locators in replies (QC-216). */
   bodyMarkdown?: string;
+  /** Clear the quoted selection in the editor (QC-218). */
+  onClearSelection?: () => void;
 }
 
 type Choice =
@@ -441,9 +442,9 @@ export function YejianPanel(props: YejianPanelProps) {
     onOpenPrompts,
     onNotice,
     onExtract,
-    tabRequest,
     bodyWords,
     bodyMarkdown = '',
+    onClearSelection,
   } = props;
   const s = useStore(conversation);
   const ft = useStore(fullText);
@@ -466,11 +467,8 @@ export function YejianPanel(props: YejianPanelProps) {
   const custom = prompts.filter(
     (p) => !p.builtin && (p.scene === 'selection' || p.scene === 'full'),
   );
-
-  const [view, setView] = useState<'thread' | 'image'>('thread');
-  useEffect(() => {
-    if (tabRequest !== undefined) setView(tabRequest.tab === 'image' ? 'image' : 'thread');
-  }, [tabRequest]);
+  // QC-218: remember the quoted selection excerpt when sent so rewrites don't alter the author bubble's quote.
+  const sentQuotes = useRef(new Map<string, string>());
 
   // ---- target --------------------------------------------------------------------------------
   const [choice, setChoice] = useState<Choice>({ kind: 'auto' });
@@ -574,6 +572,15 @@ export function YejianPanel(props: YejianPanelProps) {
 
   const send = useCallback(
     (input: { text: string; target: ConversationTarget; command?: ConversationCommand }) => {
+      if (input.target.kind === 'body' && input.target.scope === 'range') {
+        const excerpt = selectionText.trim().replace(/\s+/g, ' ');
+        if (excerpt !== '') {
+          sentQuotes.current.set(
+            `${String(input.target.range.start)}:${String(input.target.range.end)}`,
+            excerpt,
+          );
+        }
+      }
       setText('');
       setConfirm(null);
       void conversation.send({
@@ -582,7 +589,7 @@ export function YejianPanel(props: YejianPanelProps) {
         ...(language === undefined ? {} : { language }),
       });
     },
-    [conversation, model, language],
+    [conversation, model, language, selectionText],
   );
 
   /** A command on the round's target; one that rewrites the whole text asks first. */
@@ -765,7 +772,7 @@ export function YejianPanel(props: YejianPanelProps) {
     return () => {
       ro.disconnect();
     };
-  }, [view]);
+  }, []);
   // Sending always shows the newest.
   const lastAuthor = s.messages.findLast((m) => m.role === 'author')?.id ?? null;
   useLayoutEffect(() => {
@@ -1038,10 +1045,33 @@ export function YejianPanel(props: YejianPanelProps) {
     if (m.role === 'author') {
       const cmd = commandText(m.command, prompts);
       const words = m.command?.name === 'tone' ? (m.command.tone ?? '') : m.text;
+      const range = m.target.kind === 'body' && m.target.scope === 'range' ? m.target.range : null;
+      const quote =
+        range === null
+          ? ''
+          : (sentQuotes.current.get(`${String(range.start)}:${String(range.end)}`) ??
+            (range.end <= bodyMarkdown.length
+              ? bodyMarkdown.slice(range.start, range.end).trim().replace(/\s+/g, ' ')
+              : ''));
       return [
         <div className="yj-u" key={m.id}>
-          {cmd !== '' && <span className="yj-u__cmd">{cmd}</span>}
-          {words}
+          {quote !== '' && range !== null && (
+            <button
+              type="button"
+              className="yj-u__quote"
+              title={quote}
+              onClick={() => {
+                onLocate(range);
+              }}
+            >
+              <span className="yj-u__qbar" aria-hidden="true" />
+              <span className="yj-u__qtext">{quote}</span>
+            </button>
+          )}
+          <div className="yj-u__body">
+            {cmd !== '' && <span className="yj-u__cmd">{cmd}</span>}
+            {words}
+          </div>
         </div>,
       ];
     }
@@ -1176,34 +1206,10 @@ export function YejianPanel(props: YejianPanelProps) {
   };
 
   // ---- render --------------------------------------------------------------------------------
-  if (view === 'image')
-    return (
-      <div className="yj">
-        <div className="yjh">
-          <button
-            type="button"
-            className="ui-btn ui-btn--ghost ui-btn--sm"
-            onClick={() => {
-              setView('thread');
-            }}
-          >
-            <Icon name="chevronLeft" size={14} />
-            {t('yejian.back')}
-          </button>
-        </div>
-        <div className="yj-images">
-          <AiImageTab
-            images={props.images}
-            selectionText={selectionText}
-            readOnly={readOnly}
-            insertOffset={props.insertOffset}
-            onOpenSettings={onOpenSettings}
-            onNotice={onNotice}
-          />
-        </div>
-      </div>
-    );
-
+  const quoteText =
+    selected && shown.target.kind === 'body' && shown.target.scope === 'range'
+      ? selectionText.trim().replace(/\s+/g, ' ')
+      : '';
   const rewriteActive = rw.phase !== 'idle' || rw.done !== null || rw.notice !== null;
   const empty =
     s.loaded &&
@@ -1238,15 +1244,6 @@ export function YejianPanel(props: YejianPanelProps) {
                 {t('yejian.manage')}
               </MenuItem>
             )}
-            <MenuItem
-              className="yj-pop__op"
-              onClick={() => {
-                setView('image');
-              }}
-            >
-              <Icon name="image" size={14} />
-              {t('yejian.images')}
-            </MenuItem>
             <MenuSeparator className="yj-pop__sep" />
             <MenuItem
               className="yj-pop__op"
@@ -1482,6 +1479,22 @@ export function YejianPanel(props: YejianPanelProps) {
           </div>
         )}
         <div className="yj-box">
+          {quoteText !== '' && (
+            <div className="yj-quote" title={quoteText}>
+              <span className="yj-quote__bar" aria-hidden="true" />
+              <span className="yj-quote__text">{quoteText}</span>
+              {onClearSelection !== undefined && (
+                <button
+                  type="button"
+                  className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon yj-quote__x"
+                  aria-label={t('yejian.clearQuote')}
+                  onClick={onClearSelection}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              )}
+            </div>
+          )}
           <TriggerMenu
             triggers={[{ char: '/', boundary: 'start' }]}
             onOpenChange={(open) => {

@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { streamed } from '../../services/mac-server/test/fake-ai.js';
+import { showSideTab } from './side.js';
 
 /**
  * QC-209 頁間: v2's side panel AI is the work's conversation. Specs that used
@@ -20,7 +21,7 @@ export function aiPanel(page: Page): Locator {
   return page.getByRole('complementary', { name: /^(AI 改寫|AI，作品 AI 助手)$/ });
 }
 
-/** The AI images view: v1's 圖片 tab; v2: 頁間's 「…」 → AI 配圖. */
+/** The AI images view: v1's 圖片 tab; v2: 素材 sidebar tab → AI 配圖 (QC-218). */
 export async function showAiImages(page: Page): Promise<void> {
   const panel = aiPanel(page);
   const tab = panel.getByRole('tab', { name: '圖片' });
@@ -28,17 +29,17 @@ export async function showAiImages(page: Page): Promise<void> {
     await tab.click();
     return;
   }
-  await panel.getByRole('button', { name: /^更多：/ }).click();
-  await page.getByRole('menuitem', { name: 'AI 配圖' }).click();
-  await expect(panel.getByRole('button', { name: '回到 AI' })).toBeVisible();
+  await showSideTab(page, '素材');
+  const seg = page.locator('.tab-pane:not([hidden]) .v2-assets-side__seg');
+  await seg.getByRole('radio', { name: 'AI 配圖' }).click();
 }
 
-/** Back from the images view: v1's 改寫 tab; v2's 回到 AI. */
+/** Back from the images view: v1's 改寫 tab; v2's AI sidebar tab (QC-218). */
 export async function showAiThread(page: Page): Promise<void> {
   const panel = aiPanel(page);
   const tab = panel.getByRole('tab', { name: '改寫' });
   if ((await tab.count()) > 0) await tab.click();
-  else await panel.getByRole('button', { name: '回到 AI' }).click();
+  else await showSideTab(page, 'AI');
 }
 
 /** What the fake model answers to a rewrite command: the new text, streamed. */

@@ -318,7 +318,7 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
   const { page } = desktop;
   await open(desktop);
   const modebar = pane(page).locator('.v2-modebar');
-  const primary = modebar.getByRole('button', { name: /^查看發布預覽/ });
+  const primary = modebar.locator('.v2-stage-sw__trigger');
   await page.mouse.move(10, 10);
   await expect(primary).toBeVisible();
   // QC-215: the actions moved from the mode bar into the field tools strip of the form.
@@ -339,9 +339,7 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
       const bar = document.querySelector('.tab-pane:not([hidden]) .v2-modebar');
       const acts = document.querySelector('.tab-pane:not([hidden]) .v2-stage .v2-adapt-acts');
       const path = bar.querySelector('.v2-modebar__path');
-      const main = [...bar.querySelectorAll('button')].find((b) =>
-        (b.textContent || '').startsWith('查看發布預覽'),
-      );
+      const main = bar.querySelector('.v2-stage-sw__trigger');
       const b = bar.getBoundingClientRect();
       const m = main.getBoundingClientRect();
       const num = (name) => Number(acts.getAttribute(name));

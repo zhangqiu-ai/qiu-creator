@@ -471,12 +471,15 @@ test('沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少�
       ).toBeVisible();
       await shot(page, `14-toolbar-${lang}`);
       if ((await shellOf(page)) === 'v2') {
-        // 頁間 (QC-209): AI images are in its 「…」.
-        const yj = page.locator('.tab-pane:not([hidden]) #ai-panel');
-        await yj.getByRole('button', { name: names.more }).click();
-        await page.getByRole('menuitem', { name: names.aiImages }).click();
+        // QC-218: AI images live inside the 素材 sidebar tab.
+        const pane = page.locator('.tab-pane:not([hidden])');
+        await pane.locator('.side__head .side__tab').nth(1).click();
+        await pane
+          .locator('.v2-assets-side__seg')
+          .getByRole('radio', { name: names.aiImages })
+          .click();
         await shot(page, `15-panel-${lang}`);
-        await yj.getByRole('button', { name: names.back }).click();
+        await pane.locator('.side__head .side__tab').first().click();
       } else {
         await page.getByRole('tab', { name: names.images }).click();
         await shot(page, `15-panel-${lang}`);
