@@ -1,3 +1,9 @@
+## QC-217: 右欄改名 AI、階段切換併入右上角主按鈕、側邊欄按鈕移至頂列右上角、右欄底線對齊與舊版服務 404 提示
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend, bugfix
+
+**Done:** 2026-12-05。依使用者實機試用回饋完成五項改動：（1）`packages/i18n/src/catalog/yejian.ts` 三語將「頁間」改為「AI」，新增 `yejian.serviceOutdated`；（2）移除左下角 `<StageFan />`，在 `WorkFrameV2.tsx` 將階段切換合併至模式列右上角主按鈕（`.v2-stage-sw`），保留 hover 自動展開為 UI SDK `SegmentedControl`（創作／適配／發布）、Esc 收合與 ⌥⌘1–3 展開 900ms；（3）於 `ShellV2.tsx` 頂列右端新增 `#v2-top-end`，透過 portal 將右側邊欄開關移至視窗頂列右上角；（4）對齊 `.side__head` 高度為 40px 與主編輯工具列（`.v2-edtb`）底線齊平；（5）於 `conversation-session.ts` 辨識 Fastify 路由 404（`Route ... not found`），改顯示 `yejian.serviceOutdated` 取代誤導的「找不到項目，可能已被刪除」，並補單元測試。設計參考庫 `qiuge-design`（commit `1daa68c`）已查，無新增適用卡片。驗證：Prettier、ESLint、`i18n`／`mac` typecheck、單元測試（`i18n` 31/31、`conversation-session` 7/7、`no-hardcoded-chinese` 2/2）、9 支相關 e2e（`stage-fan-v2`、`title-rename-v2`、`motion-v2`、`yejian-v2`、`yejian-adapt-publish-v2`、`yejian-flows-v2`、`adapt-v2`、`adapt-publish-layout-v2`、`publish-v2`）一般與動效兩條全綠。
+
 ## QC-159: e2e 自動版面檢查（多寬度）
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3, test
