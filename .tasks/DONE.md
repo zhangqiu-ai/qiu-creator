@@ -1,3 +1,9 @@
+## QC-221: AI 配圖排素材分頁第一位、同步 v2 動效曲線、精簡適配工具列冗餘平台名與 AI 按鈕
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
+
+**Done:** 2026-12-06。依使用者實機試用兩輪回饋完成四項改進：（1）`EditorPage.tsx` 與 `editor-v2.css` 將「AI 配圖」置於素材分頁分段切換首位並設為預設（「插入素材」入口仍自動切至素材抽屜），同步修正 `.v2-assets-side__body > .panel.drawer` 寬度填滿並消除雙捲軸留白；（2）`v2-motion.ts` 統一右側邊欄開關的面板與主欄動效為同一組 `out` 曲線與 `base` 時長、階段切換改以 `opacity: 0.25`＋`fast` 同步滑入且不再讓平台列閃白，解決慢半拍與先隱藏再調整的體感；（3）`PublishData.tsx` 移除適配欄位工具列中重複的平台圖標與平台名稱（僅顯示欄位名）；（4）`PreviewPanel.tsx` 移除適配工具列冗餘的「AI 智能完善」按鈕（統一由右側 AI 面板 `/提取發布資料` 與 `⌥⌘E` 觸發，生成中保留「停止」）。設計參考庫 `qiuge-design`（commit `1daa68c`）已查，無新增適用卡片。驗證：Prettier、ESLint、`@qiu-creator/mac` typecheck、5 支相關 e2e（`stage-fan-v2`、`adapt-v2`、`motion-v2`、`states-v2`、`mode-early-v2`）一般與動效兩條全綠。
+
 ## QC-220: 移除階段下拉快捷鍵提示、為輸出語言與 AI 廠商／模型加上擬真品牌圖標
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** frontend
