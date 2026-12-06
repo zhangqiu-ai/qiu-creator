@@ -616,7 +616,7 @@ function TabPane({
 }) {
   const id = tab.id;
   const v2 = isV2();
-  const frame = useWorkFrameOf((f) => f.mode(id));
+  const frame = useWorkFrameOf((f) => [f.mode(id), f.referenceOpen(id)]);
   const [loaded, setLoaded] = useState<Loaded>(() => {
     const work = preloaded.get(id);
     return work === undefined ? { state: 'loading' } : { state: 'ready', work };
@@ -677,6 +677,7 @@ function TabPane({
   // QC-182 A2, A3: the content comes in after a mode change (only in the tab in front).
   const paneRef = useRef<HTMLDivElement>(null);
   const mode = v2 ? frame.mode(id) : undefined;
+  const refOpen = v2 && frame.referenceOpen(id);
   const modeWas = useRef(mode);
   useLayoutEffect(() => {
     const from = modeWas.current;
@@ -694,6 +695,7 @@ function TabPane({
       aria-labelledby={`tab-${id}`}
       hidden={!shown}
       data-mode={mode}
+      data-ref={refOpen ? '' : undefined}
     >
       {/* v2 (QC-161 M2-4): the mode bar, the stage the preview moves into, 發布's checklist. */}
       {v2 && loaded.state === 'ready' && (
@@ -711,8 +713,6 @@ function TabPane({
       {v2 && <div className="v2-stage" id={`v2-stage-${id}`} />}
       {/* 適配's platform tabs go across the work (V-03); the preview draws them here. */}
       {v2 && <div className="v2-platbar" id={`v2-platbar-${id}`} />}
-      {/* 發布檢查 (QC-161 M5, V-06): the preview draws it here for the platform it shows. */}
-      {v2 && <div className="v2-glance--checklist" id={`v2-checklist-${id}`} />}
       {loaded.state === 'ready' && loaded.work.type === 'image' ? (
         <ImagePostEditor
           client={client}

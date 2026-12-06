@@ -371,6 +371,13 @@ export interface PublishDataProps {
   onSync?: (field: PublishField) => void;
   /** v2: lines above the fields from the host (a sync's result with its undo). */
   notices?: React.ReactNode;
+  /** v2 適配 (QC-215): the tools at the end of the field tools strip (智能完善, 同步到其他平台). */
+  tools?: React.ReactNode;
+  /** v2 適配: 查看原稿 opens the read-only original (and closes it again). */
+  onToggleSource?: () => void;
+  sourceOpen?: boolean;
+  /** v2 適配: the work's text length, for the 正文 row. */
+  bodyChars?: number;
 }
 
 export function PublishData(props: PublishDataProps) {
@@ -399,6 +406,8 @@ export function PublishData(props: PublishDataProps) {
   const [apply, setApply] = useState<PublishField | null>(null);
   const marks = state.view.field_marks;
   const fields = platformFields(platform);
+  // v2 適配: the field in focus drives the tools strip above the form (QC-215).
+  const [current, setCurrent] = useState<PublishField>('title');
   const over = values === null ? {} : overOf(platform, values);
 
   useEffect(() => {
@@ -521,7 +530,31 @@ export function PublishData(props: PublishDataProps) {
       data-screen="publish"
       aria-label={t('publish.panel')}
       role="region"
+      onFocusCapture={(e) => {
+        if (!isV2() || !(e.target instanceof Element)) return;
+        const f = e.target.closest('[data-field]')?.getAttribute('data-field');
+        if (f === 'title' || f === 'summary' || f === 'tags' || f === 'cover') {
+          if (platformFields(platform).includes(f)) setCurrent(f);
+        }
+      }}
     >
+      {isV2() && (
+        <FieldTools
+          platform={platform}
+          field={platformFields(platform).includes(current) ? current : 'title'}
+          values={values}
+          state={state}
+          session={session}
+          extract={extract}
+          tools={props.tools}
+        />
+      )}
+      {isV2() && (
+        <FormHead
+          sourceOpen={props.sourceOpen === true}
+          {...(props.onToggleSource === undefined ? {} : { onToggleSource: props.onToggleSource })}
+        />
+      )}
       <Notices
         {...props}
         run={run}
@@ -594,6 +627,8 @@ export function PublishData(props: PublishDataProps) {
         }}
       />
 
+      {isV2() && <BodyRow chars={props.bodyChars ?? 0} />}
+
       {/* v2: 刷到時 is 發布's own screen (V-06); 適配 holds the fields only (V-03). */}
       {!isV2() && (
         <section className="pd-card pd-feed" aria-label={t('publish.feedMini')}>
@@ -639,6 +674,145 @@ export function PublishData(props: PublishDataProps) {
 }
 
 /** The lines above the cards: offline, AI not set up, empty body, and the run's progress or result. */
+/**
+ * 適配's field tools (QC-215): what 原稿's format toolbar was, for the field in focus: which
+ * platform and field, where its text comes from, its count against the limit; the tools of
+ * the host (智能完善, 同步到其他平台) at the end.
+ */
+function FieldTools({
+  platform,
+  field,
+  values,
+  state,
+  session,
+  extract,
+  tools,
+}: {
+  platform: Platform;
+  field: PublishField;
+  values: PublishValues;
+  state: OverrideState;
+  session: OverrideSession;
+  extract: ExtractSession;
+  tools: React.ReactNode;
+}) {
+  const limits = PLATFORM_LIMITS[platform];
+  const own =
+    field === 'title'
+      ? 'title' in state.pending
+        ? state.pending.title !== null
+        : state.view.title_source === 'override'
+      : field === 'tags'
+        ? 'tags' in state.pending
+          ? state.pending.tags !== null
+          : state.view.tags_source === 'override'
+        : null;
+  const count =
+    field === 'title'
+      ? { n: charCount(values.title), limit: limits.titleMaxChars }
+      : field === 'summary'
+        ? { n: charCount(values.summary ?? ''), limit: limits.summaryMaxChars }
+        : field === 'tags'
+          ? { n: values.tags.length, limit: limits.tagsMax }
+          : null;
+  const over = count !== null && count.limit !== null && count.n > count.limit;
+  return (
+    <div className="pd-tools" role="toolbar" aria-label={t('workV2.fieldTools')}>
+      <span className="pd-tools__field">
+        <PlatformIcon platform={platform} size={16} />
+        <span>
+          {platformName(platform)} · {fieldName(field, platform)}
+        </span>
+      </span>
+      {own !== null && (
+        <>
+          <span className="pd-tools__rule" aria-hidden="true" />
+          <span className="pd-tools__label">{t('workV2.sourceLabel')}</span>
+          <Select
+            value={own ? 'own' : 'follow'}
+            onValueChange={(next) => {
+              if (next !== 'own' && next !== 'follow') return;
+              extract.forget(platform, field);
+              if (field === 'title')
+                session.edit({ title: next === 'follow' ? null : values.title });
+              else session.edit({ tags: next === 'follow' ? null : [...values.tags] });
+            }}
+          >
+            <SelectTrigger
+              className="ui-btn ui-btn--secondary ui-btn--sm pd-follow2"
+              aria-label={t('workV2.fieldSource', { field: fieldName(field, platform) })}
+            >
+              <SelectValue />
+              <Icon name="chevronDown" size={13} />
+            </SelectTrigger>
+            <SelectContent className="pop" side="bottom" align="start" sideOffset={4}>
+              {(['follow', 'own'] as const).map((v) => (
+                <SelectItem
+                  key={v}
+                  value={v}
+                  label={t(v === 'follow' ? 'publish.follow' : 'publish.own')}
+                  className="pop__item"
+                >
+                  {t(v === 'follow' ? 'publish.follow' : 'publish.own')}
+                  <SelectItemIndicator className="v2-edtb__check">
+                    <Icon name="check" size={14} />
+                  </SelectItemIndicator>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </>
+      )}
+      {count !== null && (
+        <>
+          <span className="pd-tools__rule" aria-hidden="true" />
+          <span className={over ? 'pd-tools__count pd-over num' : 'pd-tools__count num'}>
+            {count.limit === null ? String(count.n) : `${String(count.n)} / ${String(count.limit)}`}
+          </span>
+        </>
+      )}
+      <span className="pd-card__grow" />
+      {tools}
+    </div>
+  );
+}
+
+/** 適配's form heading: 發布資料, with 查看原稿 at its end (QC-215). */
+function FormHead({
+  sourceOpen,
+  onToggleSource,
+}: {
+  sourceOpen: boolean;
+  onToggleSource?: () => void;
+}) {
+  return (
+    <div className="pd-formhead">
+      <h2 className="pd-formhead__title">{t('publish.panel')}</h2>
+      {onToggleSource !== undefined && (
+        <button
+          type="button"
+          className="ui-btn ui-btn--secondary ui-btn--sm pd-formhead__src"
+          aria-pressed={sourceOpen}
+          onClick={onToggleSource}
+        >
+          <Icon name="doc" size={14} />
+          {t(sourceOpen ? 'workV2.closeSource' : 'workV2.viewSource')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** The last row of the form: the body follows the original, and is changed in 創作. */
+function BodyRow({ chars }: { chars: number }) {
+  return (
+    <div className="pd-bodyrow" data-field="body">
+      <h3 className="pd-card__title">{t('workV2.bodyRow')}</h3>
+      <span className="pd-bodyrow__note">{t('workV2.bodyFollowing', { count: chars })}</span>
+    </div>
+  );
+}
+
 function Notices({
   platform,
   bodyEmpty,
@@ -856,40 +1030,7 @@ function TitleCard(
         {chip}
         <span className="pd-card__grow" />
         {retry && <RetryButton field="title" props={props} />}
-        {v2 ? (
-          // v2 (V-03): a small 「自訂 ▾」; the list, keys and ARIA are UI SDK's Select.
-          <Select
-            value={own ? 'own' : 'follow'}
-            onValueChange={(next) => {
-              if (next !== 'own' && next !== 'follow') return;
-              extract.forget(platform, 'title');
-              session.edit({ title: next === 'follow' ? null : values.title });
-            }}
-          >
-            <SelectTrigger
-              className="ui-btn ui-btn--secondary ui-btn--sm pd-follow2"
-              aria-label={t('publish.titleSource')}
-            >
-              <SelectValue />
-              <Icon name="chevronDown" size={13} />
-            </SelectTrigger>
-            <SelectContent className="pop" side="bottom" align="end" sideOffset={4}>
-              {(['follow', 'own'] as const).map((v) => (
-                <SelectItem
-                  key={v}
-                  value={v}
-                  label={t(v === 'follow' ? 'publish.follow' : 'publish.own')}
-                  className="pop__item"
-                >
-                  {t(v === 'follow' ? 'publish.follow' : 'publish.own')}
-                  <SelectItemIndicator className="v2-edtb__check">
-                    <Icon name="check" size={14} />
-                  </SelectItemIndicator>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : (
+        {v2 ? null : (
           // Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124).
           <RadioGroup
             className="seg pd-follow"

@@ -158,12 +158,16 @@ for (const v of VARIANTS) {
       const tabs = await platformTabs(page);
       expect(await drawn(tabs)).toEqual([...IDS]);
       await tabs.getByRole('tab', { name: /公眾號/ }).click();
-      await expect(icons(pane(page).locator('.pcheck__platform'))).toHaveAttribute(
+      // The check is a popover from the toolbar's chip (QC-215).
+      await pane(page).locator('.v2-stage').getByRole('button', { name: '打開發布檢查' }).click();
+      await expect(icons(page.locator('.pcheck__platform'))).toHaveAttribute(
         'data-platform-icon',
         'wechat_mp',
       );
+      await page.keyboard.press('Escape');
       const bar = pane(page).getByRole('contentinfo', { name: '狀態列' });
-      await expect(icons(bar)).toHaveAttribute('data-platform-icon', 'wechat_mp');
+      // QC-215 (decision 2026-12-05): the status bar carries no platform marks in any stage.
+      await expect(icons(bar)).toHaveCount(0);
       await expect(bar.locator('.v2-status__right')).toContainText('已儲存');
       await openPlatformScreen(page, /公眾號/, '刷到時');
       // The corner mark is on the phone screens (刷到時, 正文) and has no name beside it, so the icon is an image named for the platform.

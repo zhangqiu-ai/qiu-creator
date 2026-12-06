@@ -187,21 +187,13 @@ async function setSidebar(page: Page, lang: Lang, width: number): Promise<boolea
 
 /**
  * QC-161 M2-4 (qc-test review): in 適配 and 發布 every column the mode lays
- * out is there, wider than nothing and not empty. Under 860 the work is one
- * column (the stage); above it 適配 shows the original and 發布資料, 發布 the
- * preview and the checklist.
+ * out is there, wider than nothing and not empty. QC-215: the work area is the stage alone
+ * (適配's form, 發布's preview), whatever the width; the original and the check are not columns.
  */
 async function expectColumns(page: Page, mode: 'adapt' | 'publish'): Promise<void> {
   const pane = page.locator('.tab-pane:not([hidden])');
-  const narrow =
-    (await page
-      .locator('.tabs-area:has(> .tab-pane:not([hidden]))')
-      .getAttribute('data-narrow')) !== null;
-  const columns = narrow
-    ? ['.v2-stage']
-    : mode === 'adapt'
-      ? ['main', '.v2-stage']
-      : ['.v2-stage', '.v2-glance--checklist'];
+  // QC-215: the work area is the stage alone (the form, or the preview); the inspector is the other column.
+  const columns = ['.v2-stage'];
   for (const sel of columns) {
     const col = pane.locator(`> ${sel}`);
     await expect(col, `${mode} ${sel}`).toBeVisible();

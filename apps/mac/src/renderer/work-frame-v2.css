@@ -54,76 +54,46 @@
   grid-row: 4;
   grid-column: 1;
 }
-/* 適配 (V-03): the original on the left (45%), 發布資料 on the right (55%). */
-:root[data-shell='v2'] .tabs-area:has(> .tab-pane:not([hidden])[data-mode='adapt']) {
-  grid-template-columns: minmax(0, 45fr) minmax(0, 55fr) auto;
-}
-:root[data-shell='v2'] .tab-pane[data-mode='adapt'] > .v2-stage {
-  display: flex;
-  grid-column: 2;
-  border-left: 1px solid var(--ui-border-subtle);
-}
-:root[data-shell='v2'] .tab-pane[data-mode='adapt'] > .v2-status {
-  grid-column: 1 / 3;
-}
-:root[data-shell='v2'] .tab-pane[data-mode='adapt'] > .v2-platbar:not(:empty) {
-  display: block;
-  grid-column: 1 / 3;
-}
-/* 發布 (V-06): the preview, then the checklist; the editor stays mounted out of sight. */
-:root[data-shell='v2'] .tabs-area:has(> .tab-pane:not([hidden])[data-mode='publish']) {
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 40%) auto;
-}
-:root[data-shell='v2'] .tab-pane[data-mode='publish'] > main {
-  display: none;
-}
+/*
+ * 適配 and 發布 (QC-215): two columns, the workspace and the inspector (docked from 960 wide,
+ * a drawer below). 適配 is the platform's 發布資料 form across the work; the original is a
+ * read-only reference opened from 查看原稿 over its right edge. 發布 is the preview alone; its
+ * check is a popover from the preview's toolbar.
+ */
+:root[data-shell='v2'] .tab-pane[data-mode='adapt'] > .v2-stage,
 :root[data-shell='v2'] .tab-pane[data-mode='publish'] > .v2-stage {
   display: flex;
   grid-column: 1;
+  border-left: 0;
 }
-:root[data-shell='v2'] .tab-pane[data-mode='publish'] > .v2-glance--checklist {
-  display: flex;
-  grid-column: 2;
-  border-left: 1px solid var(--ui-border-subtle);
-}
-:root[data-shell='v2'] .tab-pane[data-mode='publish'] > .v2-platbar:not(:empty) {
-  display: block;
-  grid-column: 1 / 3;
-}
-:root[data-shell='v2'] .tab-pane[data-mode='publish'] > .v2-status {
-  grid-column: 1 / 3;
-}
-/* Under 860 the work is one column (board 05): 適配 keeps 發布資料, 發布 keeps the preview. */
-:root[data-shell='v2'] .tabs-area[data-narrow]:has(> .tab-pane:not([hidden])[data-mode='adapt']),
-:root[data-shell='v2'] .tabs-area[data-narrow]:has(> .tab-pane:not([hidden])[data-mode='publish']) {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-:root[data-shell='v2'] .tabs-area[data-narrow] > .tab-pane[data-mode='adapt'] > main,
-:root[data-shell='v2']
-  .tabs-area[data-narrow]
-  > .tab-pane[data-mode='publish']
-  > .v2-glance--checklist {
+:root[data-shell='v2'] .tab-pane[data-mode='publish'] > main,
+:root[data-shell='v2'] .tab-pane[data-mode='adapt']:not([data-ref]) > main {
   display: none;
 }
-:root[data-shell='v2'] .tabs-area[data-narrow] > .tab-pane[data-mode='adapt'] > .v2-stage {
+:root[data-shell='v2'] .tab-pane[data-mode='adapt'][data-ref] > main {
+  grid-row: 3;
   grid-column: 1;
+  z-index: 4;
+  justify-self: end;
+  width: min(480px, 100%);
+  border-left: 1px solid var(--ui-border-subtle);
+  background: var(--ui-bg-surface);
+  box-shadow: -8px 0 24px rgb(0 0 0 / 0.08);
+}
+:root[data-shell='v2'] .tab-pane[data-mode='adapt'] > .v2-platbar:not(:empty),
+:root[data-shell='v2'] .tab-pane[data-mode='publish'] > .v2-platbar:not(:empty) {
+  display: block;
+  grid-column: 1;
+}
+/* Narrow (under 860) the reference covers the whole work, as it is the only thing then. */
+:root[data-shell='v2'] .tabs-area[data-narrow] > .tab-pane[data-mode='adapt'][data-ref] > main {
+  width: 100%;
   border-left: 0;
 }
 /* QC-197: 發布資料 is the main column here, so its end scrolls clear of the stage fan. */
-:root[data-shell='v2']
-  .tabs-area[data-narrow]
-  > .tab-pane[data-mode='adapt']
-  > .v2-stage
-  > .panel
-  .pd {
+:root[data-shell='v2'] .tab-pane[data-mode='adapt'] > .v2-stage > .panel .pd {
   padding-bottom: 88px;
   scroll-padding-bottom: 72px;
-}
-:root[data-shell='v2'] .tabs-area[data-narrow] > .tab-pane[data-mode='adapt'] > .v2-platbar,
-:root[data-shell='v2'] .tabs-area[data-narrow] > .tab-pane[data-mode='publish'] > .v2-platbar,
-:root[data-shell='v2'] .tabs-area[data-narrow] > .tab-pane[data-mode='adapt'] > .v2-status,
-:root[data-shell='v2'] .tabs-area[data-narrow] > .tab-pane[data-mode='publish'] > .v2-status {
-  grid-column: 1;
 }
 
 /* The mode bar (46): path and status | 適配's tools, the sidebar toggle and the one primary button. */

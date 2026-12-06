@@ -168,7 +168,8 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
       'aria-selected',
       'true',
     );
-    await expect(pane(page).locator('main')).toBeVisible();
+    // QC-215: the form is the workspace; the original is a reference opened from 查看原稿.
+    await expect(pane(page).locator('main')).toBeHidden();
     // The title is over 小紅書's 20: its tab says so with an icon, not a coloured dot.
     await expect(
       platbar.getByRole('tab', { name: /小紅書/ }).getByRole('img', { name: '超出上限' }),
@@ -178,27 +179,38 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await expect(status(page).locator('[data-platform-icon]')).toHaveCount(0);
     await expect(bar(page).getByRole('button', { name: /^查看發布預覽/ })).toBeVisible();
     // The original is a read-only reference here (M4): no format toolbar, 編輯原稿 instead.
+    await pane(page).locator('.v2-stage').getByRole('button', { name: '查看原稿' }).click();
     await expect(pane(page).locator('main .v2-edtb')).toHaveCount(0);
     await expect(
       pane(page)
         .getByRole('group', { name: '原稿參考 · 唯讀' })
         .getByRole('button', { name: '編輯原稿' }),
     ).toBeVisible();
+    await pane(page)
+      .getByRole('group', { name: '原稿參考 · 唯讀' })
+      .getByRole('button', { name: '收起原稿' })
+      .click();
     await shot(page, 'adapt-1440');
-    // An inspector is a drawer over 適配, as wide as the docked one.
-    await toggleSideTab(page, '發布快覽');
-    const drawer = pane(page).locator('section.side--drawer .side__panel:not([data-leaving])');
-    await expect(drawer).toBeVisible();
-    expect(Math.round((await drawer.boundingBox())?.width ?? 0)).toBe(380);
-    // It covers the work, not the status bar.
-    const drawerBox = await drawer.boundingBox();
-    const statusBox = await status(page).boundingBox();
-    expect((drawerBox?.y ?? 0) + (drawerBox?.height ?? 0)).toBeLessThanOrEqual(
-      Math.ceil(statusBox?.y ?? 0),
+    // QC-215: the inspector is docked beside the form from 960 wide, covering no field; it keeps
+    // its width and runs down to the status bar like the docked one in 創作.
+    // The inspector's open state is the person's, kept from 創作: make sure it is open on this tab.
+    if ((await pane(page).locator('.side.side--collapsed').count()) === 0)
+      await expect(pane(page).locator('section.side:not(.side--drawer)')).toBeVisible();
+    else await toggleSideTab(page, '發布快覽');
+    const panel = pane(page).locator(
+      'section.side:not(.side--drawer) .side__panel:not([hidden]):not([data-leaving])',
     );
-    await shot(page, 'adapt-drawer');
+    await expect(panel).toBeVisible();
+    // 380 with the 1 px divider the docked inspector carries.
+    expect(Math.round((await panel.boundingBox())?.width ?? 0)).toBeGreaterThanOrEqual(379);
+    const panelBox = await panel.boundingBox();
+    const stageBox = await pane(page).locator('.v2-stage').boundingBox();
+    expect(Math.round((stageBox?.x ?? 0) + (stageBox?.width ?? 0))).toBeLessThanOrEqual(
+      Math.round(panelBox?.x ?? 0),
+    );
+    await shot(page, 'adapt-docked');
     await toggleSideTab(page, '發布快覽');
-    await expect(drawer).toBeHidden();
+    await expect(panel).toBeHidden();
     await expect(page.locator('[data-leaving]')).toHaveCount(0);
   });
 
@@ -224,7 +236,8 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await shot(page, 'adapt-760');
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(area).not.toHaveAttribute('data-narrow', '');
-    await expect(pane(page).locator('main')).toBeVisible();
+    // Wide again: still the form alone (the original is out of the way until 查看原稿).
+    await expect(pane(page).locator('main')).toBeHidden();
   });
 
   await test.step('發布：預覽加發布檢查；跟隨只在正文，並且管高亮（M0）', async () => {
@@ -234,8 +247,11 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await expect(modes(page).getByRole('radio', { name: '發布' })).toBeChecked();
     await expect(pane(page).locator('main')).toBeHidden();
     // M5 (V-06): 發布檢查 is the chosen platform's items; the status bar gives their counts.
-    await expect(pane(page).getByRole('region', { name: '發布檢查' })).toBeVisible();
-    await expect(status(page)).toContainText(/項建議 · \d+ 項阻塞/);
+    // QC-215: the check is the chip in the preview's toolbar (counts in it), not a column or the status bar.
+    await expect(
+      pane(page).locator('.v2-stage').getByRole('button', { name: '打開發布檢查' }),
+    ).toContainText(/項建議 · \d+ 項阻塞/);
+    await expect(status(page)).not.toContainText(/項建議/);
     const stage = pane(page).locator('.v2-stage');
     await expect(stage.locator('.pv-follow')).toHaveCount(0);
     // QC-162: 小紅書's card shows two lines of the long title and an ellipsis, no half of a third;

@@ -29,9 +29,10 @@ const sendButton = (page: Page): Locator =>
   pane(page)
     .locator('.v2-modebar__deliver')
     .getByRole('button', { name: /^傳到草稿箱|上傳圖片|傳送中/ });
-/** The delivery's state above 發布檢查. */
+/** The delivery's state above the preview. */
 const status = (page: Page): Locator => pane(page).locator('.v2-deliver__status');
-const check = (page: Page): Locator => pane(page).locator('.pcheck');
+/** What follows the state: the preview (QC-215: the check moved into a popover). */
+const check = (page: Page): Locator => pane(page).locator('.pv-stagebox');
 
 interface Box {
   top: number;
@@ -57,7 +58,7 @@ async function expectInColumn(page: Page, what: string): Promise<void> {
   );
   const probe = `(() => {
     const el = document.querySelector('.tab-pane:not([hidden]) .v2-deliver__status');
-    const column = el.closest('.v2-glance--checklist');
+    const column = el.closest('.v2-stage');
     const report = [];
     for (const n of [el, ...Array.from(el.querySelectorAll('*'))]) {
       const s = getComputedStyle(n);

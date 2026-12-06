@@ -1,8 +1,11 @@
 import type { PublishCheckItem, PublishChecklist, Platform } from '@qiu-creator/contracts';
 import { PlatformIcon } from '@qiu-creator/platform-icons';
 import { PLATFORM_NAME_KEY } from '@qiu-creator/platform-preview';
+import { Popover, PopoverContent, PopoverTrigger } from '@ui-sdk/react/popover';
+import type { ReactNode } from 'react';
 import { t } from '../i18n.js';
 import { Icon, type IconName } from '../Icon.js';
+import { Animated } from '../motion.js';
 import type { ExtractSession } from './extract-session.js';
 import { fieldName, useStore } from './PublishData.js';
 
@@ -163,5 +166,55 @@ export function PublishCheck({
         )}
       </section>
     </section>
+  );
+}
+
+/**
+ * 發布's check chip (QC-215): 「N 項建議 · N 項阻塞」 in the preview's toolbar. It opens the check
+ * (and the delivery's notes) in a popover; the mode bar's 「N 項阻塞」 opens the same one.
+ */
+export function CheckChip({
+  check,
+  open,
+  onOpenChange,
+  children,
+}: {
+  check: PublishChecklist;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  const { counts } = check;
+  const tone = counts.blocking > 0 ? 'block' : counts.suggestion > 0 ? 'sug' : 'ok';
+  return (
+    <Popover open={open} modal={false} onOpenChange={onOpenChange}>
+      <PopoverTrigger
+        className="ui-btn ui-btn--secondary ui-btn--sm v2-checkchip"
+        data-tone={tone}
+        aria-label={t('workV2.checkOpen')}
+        title={t('workV2.checkOpen')}
+      >
+        <span className="v2-checkchip__dot" aria-hidden="true" />
+        {t('workV2.checkCounts', { suggestion: counts.suggestion, blocking: counts.blocking })}
+      </PopoverTrigger>
+      {open && (
+        <PopoverContent
+          side="bottom"
+          align="end"
+          sideOffset={6}
+          initialFocus="none"
+          finalFocus="trigger"
+          aria-label={t('workV2.checkTitle')}
+          render={
+            <Animated
+              preset={{ kind: 'popover', origin: 'top right' }}
+              className="qpop v2-checkpop"
+            />
+          }
+        >
+          {children}
+        </PopoverContent>
+      )}
+    </Popover>
   );
 }
