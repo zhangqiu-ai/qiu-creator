@@ -1,5 +1,11 @@
 # Work Log
 
+# Work Log
+
+## 2026-12-05 · 合併並關閉 QC-159 e2e 自動版面檢查（v2 零例外矩陣）
+
+- 補齊 `layout-matrix-v2.spec.ts` 在適配與發布階段打開頁間右側邊欄（`L開-adapt-Rai`、`L開-publish-Rai`）的覆蓋，於最新主線跑完一般（18/18，924s，load 2.40）與動效（18/18，1334s，load 6.66）全數 0 違規通過，關閉 QC-159。
+
 ## 2026-12-05 · 合併 QC-200 視頻號圖標（Remix Icon 4.6.0）
 
 - 改用 Remix Icon 4.6.0（Apache-2.0）的 `wechat-channels-line.svg` 取代暫代字形、移除 `data-stand-in`、同步本地 HTML 原型並補記 `docs/dependencies.md`；`platform-icons` 單元 7/7、e2e 一般／動效 2/2 全綠。
