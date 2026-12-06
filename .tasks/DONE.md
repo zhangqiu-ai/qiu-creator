@@ -1,3 +1,9 @@
+## QC-216: 適配／發布接上頁間
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
+
+**Done:** 2026-12-05。適配欄位聚焦即時切換頁間目標與快捷動作（標題→`/縮短標題`、摘要→`/縮短摘要`、標籤→`/補標籤`、封面→`/提取發布資料`），移除欄位旁舊 AI 按鈕（工具列保留 `AI 智能完善` ⌥⌘E）；發布工具列檢查晶片與「N 項阻塞」對文章改開頁間「檢查發布」結果卡（定位、去修改／連接帳號、超字數一鍵縮短、接著討論，即時重算），取代 QC-215 暫放彈出層（貼圖／視頻無頁間維持對話框），並補 `/定位正文` 快捷動作；收尾 QC-209 遺留：回覆中「第 N 段」可點定位原稿段落，以及 `ConversationMessage`／`conversation.stream` 擴充 `error_detail`（自 `ai_jobs.error_detail` 帶出，免 DB migration）並以 `TechnicalDetails` 呈現。驗證：contracts／i18n／mac typecheck、ESLint、MCP 覆蓋 61/61、單元測試（apps/mac 732/732、conversation 15/15）、5 支 e2e 一般（17/17）與動效（17/17）全綠，並排圖見 `docs/evidence/qc216/`。
+
 ## QC-215: App 適配／發布改為兩欄新版（中央版面）
 
 **Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** frontend
