@@ -8,14 +8,6 @@
 
 **Started:** 2026-12-05
 
-## QC-209: 頁間右欄（v2 AI 檢查器改為作品對話）
-
-**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
-
-依 PT-20261205-001。對話串、目標標籤、兩個快捷動作與 `/` 指令、結果卡（定位／復原／差異，舊卡收合）、回到最新、中文選字 Enter；現有 v2 AI 檢查器能力全部搬入（YjIndex 對照表）；適配與發布目標。先做右欄本身與創作階段；適配／發布的新版面等 PT-20261205-002 核准後另開任務。整套 gate。
-
-**Started:** 2026-12-05
-
 ## QC-159: e2e 自動版面檢查（多寬度）
 
 **Priority:** P1 | **Assignee:** qc-test | **Tags:** M3, test
