@@ -376,6 +376,16 @@ for (const lang of LANGS) {
             },
           },
           {
+            name: `L開-${mode}-Rai`,
+            apply: async () => {
+              if (!(await setSidebar(page, lang, SIDEBAR))) return false;
+              await setMode(page, mode);
+              if (!(await setInspector(page, 'ai'))) return false;
+              await expectColumns(page, mode);
+              return true;
+            },
+          },
+          {
             name: `L關-${mode}-Rglance`,
             apply: async () => {
               if (!(await setLeft(page, lang, false))) return false;
