@@ -1,3 +1,9 @@
+## QC-226: 修復適配頁封面來源切換（正文圖片／AI 生成／上傳／素材庫）選中態高亮與滑動膠囊
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend, bugfix
+
+**Done:** 2026-12-06。修正 `CoverCard.tsx` 的 `.seg.pd-sources__tabs` 使用 `role="tab"`＋`aria-selected` 卻漏配 `.seg` 選中選擇器的問題：（1）`styles.css` 與 `pages-v2.css` 補上 `[role='tab'][aria-selected='true']` 浮起膠囊底色（`var(--ui-bg-surface)`）、字重 `600`、陰影與細邊框，並補未選中 `:hover` 與 `:focus-visible`；（2）`adapt-v2.css` 統一 `.pd-sources__tabs` 軌道外框與內距；（3）`segment-glide.ts` 納入 `aria-selected` 讓動效模式平滑滑動膠囊；（4）`adapt-publish-layout-v2.spec.ts` 補齊選中背景與字重轉移斷言。設計參考庫 `qiuge-design`（commit `1daa68c`）已查，無新增適用卡片。驗證：Prettier、ESLint、`@qiu-creator/mac` typecheck、`adapt-v2`＋`adapt-publish-layout-v2`（5 tests）一般（load 12.93）與動效（load 11.47）兩條全綠。
+
 ## QC-230: 移動端可撤銷裝置配對權杖與一次性 6 碼配對 API
 
 **Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend, mobile, auth

@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-06 · 合併 QC-226 適配頁封面來源切換選中態高亮與滑動膠囊
+
+- 補齊 `.seg [role='tab'][aria-selected='true']` 浮起膠囊樣式與 `segment-glide.ts` 滑動過渡，修復「正文圖片／AI 生成／上傳／素材庫」無法辨識選中項的問題；`adapt-v2` 與 `adapt-publish-layout-v2`（5/5）雙 lane 全綠。
+
 ## 2026-12-06 · 合併 QC-230 移動端可撤銷裝置配對權杖與 API
 
 - 新增 `0033_paired_devices` 遷移、`chd_...` 可撤銷裝置權杖、一次性 6 位配對碼交換（含限流）與裝置權限邊界（放行創作／AI／草稿箱，阻擋金鑰與管理操作），同步補齊 contracts、api-client 與 MCP 覆蓋清單；23/23 後端測試與 6/6 MCP 覆蓋測試全綠。
