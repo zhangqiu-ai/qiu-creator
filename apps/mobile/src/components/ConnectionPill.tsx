@@ -1,0 +1,112 @@
+import React from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { hapticLight } from '../lib/haptics';
+import { useSession } from '../state/session';
+import { useTheme } from '../theme/theme';
+
+export interface ConnectionPillProps {
+  compact?: boolean;
+  onPress?: () => void;
+}
+
+export function ConnectionPill({
+  compact = false,
+  onPress,
+}: ConnectionPillProps): React.JSX.Element {
+  const { status, latencyMs, refreshHealth } = useSession();
+  const { theme } = useTheme();
+  const { colors } = theme;
+
+  const dotColor =
+    status === 'online'
+      ? colors.ok
+      : status === 'reconnecting'
+        ? colors.warn
+        : status === 'unconfigured'
+          ? colors.ink3
+          : colors.bad;
+
+  const bgColor =
+    status === 'online'
+      ? colors.okSoft
+      : status === 'reconnecting'
+        ? colors.warnSoft
+        : status === 'unconfigured'
+          ? colors.sunken
+          : colors.badSoft;
+
+  const textColor =
+    status === 'online'
+      ? colors.ok
+      : status === 'reconnecting'
+        ? colors.warn
+        : status === 'unconfigured'
+          ? colors.ink2
+          : colors.bad;
+
+  const label =
+    status === 'online'
+      ? latencyMs !== null
+        ? compact
+          ? `${latencyMs}ms`
+          : `Mac 已連線 · ${latencyMs}ms`
+        : 'Mac 已連線'
+      : status === 'reconnecting'
+        ? '連線中…'
+        : status === 'unconfigured'
+          ? '尚未設定權杖'
+          : 'Mac 離線';
+
+  const handlePress = () => {
+    hapticLight();
+    if (onPress) {
+      onPress();
+    } else {
+      void refreshHealth();
+    }
+  };
+
+  return (
+    <Pressable
+      onPress={handlePress}
+      accessibilityRole="button"
+      accessibilityLabel={`連線狀態：${label}`}
+      style={({ pressed }) => [
+        styles.pill,
+        {
+          backgroundColor: bgColor,
+          opacity: pressed ? 0.72 : 1,
+        },
+      ]}
+    >
+      <View style={[styles.dot, { backgroundColor: dotColor }]} />
+      <Text
+        style={[styles.label, { color: textColor }, { fontVariant: ['tabular-nums'] }]}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    minHeight: 30,
+  },
+  dot: {
+    width: 7,
+    height: 7,
+    borderRadius: 999,
+  },
+  label: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+});

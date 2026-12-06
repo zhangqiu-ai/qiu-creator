@@ -326,3 +326,26 @@ QC-136 的大小與授權注意：
   - 視頻號（QC-200）：採用 **Remix Icon 4.6.0**（Apache-2.0 授權）的 `wechat-channels-line.svg`（自 `https://cdn.jsdelivr.net/npm/remixicon@4.6.0/icons/Logos/wechat-channels-line.svg` 下載一次並收進 `packages/platform-icons/src/svg/wechat-channels.svg`，不加 npm 依賴；SHA-256：`c1a3ec376f8a7fb039cb4a13f1d9caf9eb09e1f26a195bd71ea10462029a0335`），放在視頻號橘底 `#FA9D3B` 並移除 `standIn`。
   - 商標：品牌圖形歸各自公司所有，CC0 只涵蓋 Simple Icons 的圖形檔；我們只用來指認平台（指示性使用），不暗示合作或背書。
   - 替代方案：`simple-icons` npm 套件（整套 3000+ 個圖標、安裝要多一個依賴，只用三個不划算）；自繪（有商標與準確度的疑慮）；從平台官網抓 PNG（授權不明，不採用）。
+
+## iPhone／iPad 行動端依賴（QC-229）
+
+`apps/mobile`（`@qiu-creator/mobile`）採用 Expo SDK 58 與 React Native 0.88，與 `apps/mac` 共用 React 19（`^19.3.1`）及所有純 TypeScript 套件（`@qiu-creator/contracts`、`@qiu-creator/api-client`、`@qiu-creator/design-tokens`、`@qiu-creator/i18n`、`@qiu-creator/platform-preview`）。
+
+| 套件 | 版本 | 授權 | 用途 | 替代方案 |
+| --- | --- | --- | --- | --- |
+| expo | ~58.1.1 | MIT | Expo SDK 58 執行期、Metro 建置與 `expo/fetch` 原生串流（支援 SSE） | React Native Community CLI（需自行維護 Xcode 專案與原生模組連結） |
+| react-native | 0.88.1 | MIT | iOS／iPadOS 原生介面渲染核心（Expo SDK 58 預設版本，相容 React 19） | SwiftUI 原生重寫（無法與 Mac 共用 contracts／api-client／platform-preview） |
+| expo-router | ~58.0.34 | MIT | 檔案式原生導覽（iPhone 底部 Tab Bar＋Native Stack） | `@react-navigation/native` 手動配置 |
+| react-native-screens | ~4.30.1 | MIT | 原生 UINavigationController 與大標題／滑動返回支援 | 純 JS 轉場（缺乏原生手感） |
+| react-native-safe-area-context | ~5.11.1 | MIT | 動態島、劉海與 iPad 多工安全區域 | 硬編碼邊距 |
+| react-native-gesture-handler | ~3.3.0 | MIT | 原生執行緒手勢識別 | RN 內建 PanResponder（JS 執行緒延遲） |
+| react-native-reanimated | 4.7.1 | MIT | 60/120fps 原生執行緒彈簧動效（搭 `react-native-worklets` 0.13.0） | RN Animated API |
+| expo-haptics | ~58.0.8 | MIT | Apple HIG 觸覺回饋（分頁切換、階段切換、儲存與錯誤） | 無觸覺回饋 |
+| expo-blur | ~58.0.6 | MIT | iOS／iPadOS 毛玻璃半透明導覽列與側欄（UIVisualEffectView） | 純半透明色塊 |
+| expo-image | ~58.0.19 | MIT | 高效能圖片快取與過渡動畫（作品封面與素材網格） | RN 內建 `Image`（快取較弱） |
+| expo-symbols | ~58.0.5 | MIT | iOS 原生 SF Symbols（附跨平台字形回退） | 第三方向量圖標集 |
+| expo-secure-store | ~58.0.3 | MIT | 以 iOS Keychain 安全儲存 Mac 服務位址與 Bearer 權杖 | AsyncStorage（明文，不符合安全邊界） |
+| expo-localization | ~58.0.5 | MIT | 讀取系統語系設定 | 手動偵測 |
+| expo-image-picker | ~58.0.10 | MIT | 從 iPhone／iPad 相簿選取照片與影片直傳 Mac 素材庫 | 原生 PhotosUI 自寫橋接 |
+| react-native-webview | 14.0.1 | MIT | 渲染 `@qiu-creator/platform-preview/wechat` 產出的公眾號行內樣式 HTML 預覽 | 自寫 HTML→RN 轉換器（難以還原公眾號排版） |
+| expo-status-bar / expo-linking / expo-constants | ~58.0.x | MIT | 狀態列明暗自適應、Deep Link Scheme 與 Expo 環境常數 | — |

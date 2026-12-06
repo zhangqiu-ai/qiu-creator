@@ -1,0 +1,575 @@
+import type { Project, WorkDetail, WorkListItem } from '@qiu-creator/contracts';
+import { Image } from 'expo-image';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { ConnectionPill } from '../components/ConnectionPill';
+import { EmptyState } from '../components/EmptyState';
+import { NewWorkModal } from '../components/NewWorkModal';
+import { StatusBadge } from '../components/StatusBadge';
+import { SymbolIcon } from '../components/SymbolIcon';
+import { formatApiError } from '../lib/client';
+import { formatRelativeTime, projectColor, WORK_TYPE_LABELS } from '../lib/format';
+import { hapticLight, hapticSelection } from '../lib/haptics';
+import { useSession } from '../state/session';
+import { useTheme } from '../theme/theme';
+
+export interface WorksScreenProps {
+  /** On iPad Split View, project filter may be driven by the left sidebar. */
+  externalProjectId?: string | null;
+  onSelectWork: (workId: string) => void;
+  onOpenConnect?: () => void;
+  hideProjectPills?: boolean;
+  headerTitle?: string;
+}
+
+export function WorksScreen({
+  externalProjectId,
+  onSelectWork,
+  onOpenConnect,
+  hideProjectPills = false,
+  headerTitle,
+}: WorksScreenProps): React.JSX.Element {
+  const { width } = useWindowDimensions();
+  const isPad = width >= 768;
+  const numColumns = isPad ? 2 : 1;
+
+  const { client, status, changeEpoch } = useSession();
+  const { theme } = useTheme();
+  const { colors } = theme;
+
+  const [works, setWorks] = useState<WorkListItem[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [internalProjectId, setInternalProjectId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [newModalOpen, setNewModalOpen] = useState(false);
+
+  const activeProjectId = externalProjectId !== undefined ? externalProjectId : internalProjectId;
+
+  const loadData = useCallback(
+    async (isRefresh = false) => {
+      if (status === 'unconfigured') {
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      try {
+        const [worksRes, projectsRes] = await Promise.all([
+          client.works.list({
+            project_id: activeProjectId ?? undefined,
+            q: searchQuery.trim() !== '' ? searchQuery.trim() : undefined,
+            limit: 60,
+          }),
+          client.projects.list(),
+        ]);
+        setWorks(worksRes.items);
+        setProjects(projectsRes.items.filter((p) => !p.archived));
+        setError(null);
+      } catch (err) {
+        setError(formatApiError(err));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [client, activeProjectId, searchQuery, status],
+  );
+
+  useEffect(() => {
+    const timer = setTimeout(
+      () => {
+        void loadData(false);
+      },
+      searchQuery.trim() === '' ? 0 : 180,
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [loadData, changeEpoch, searchQuery]);
+
+  const handleRefresh = () => {
+    hapticLight();
+    void loadData(true);
+  };
+
+  const handleWorkCreated = (created: WorkDetail) => {
+    setNewModalOpen(false);
+    void loadData(false);
+    onSelectWork(created.id);
+  };
+
+  const projectMap = useMemo(() => {
+    const map = new Map<string, Project>();
+    for (const p of projects) map.set(p.id, p);
+    return map;
+  }, [projects]);
+
+  const renderCard = ({ item }: { item: WorkListItem }) => {
+    const thumbUrl =
+      item.card_image?.url != null ? client.media.absoluteUrl(item.card_image.url) : null;
+    const snippet = item.match_excerpt ?? item.excerpt ?? null;
+    const firstProjectId = item.project_ids?.[0];
+    const project = firstProjectId !== undefined ? projectMap.get(firstProjectId) : undefined;
+
+    return (
+      <Pressable
+        onPress={() => {
+          hapticSelection();
+          onSelectWork(item.id);
+        }}
+        style={({ pressed }) => [
+          styles.card,
+          isPad && styles.cardPad,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.line,
+            borderWidth: theme.hairline,
+            opacity: pressed ? 0.82 : 1,
+            transform: [{ scale: pressed ? 0.992 : 1 }],
+          },
+        ]}
+      >
+        {thumbUrl !== null && (
+          <Image
+            source={{ uri: thumbUrl }}
+            style={[styles.cardCover, { backgroundColor: colors.sunken }]}
+            contentFit="cover"
+            transition={180}
+          />
+        )}
+        <View style={styles.cardBody}>
+          <View style={styles.cardTopRow}>
+            <StatusBadge status={item.status} />
+            <Text style={[styles.typeLabel, { color: colors.ink3 }]}>
+              {WORK_TYPE_LABELS[item.type]}
+            </Text>
+            <Text style={[styles.timeText, { color: colors.ink3, fontVariant: ['tabular-nums'] }]}>
+              {formatRelativeTime(item.updated_at)}
+            </Text>
+          </View>
+
+          <Text style={[styles.cardTitle, { color: colors.ink }]} numberOfLines={2}>
+            {item.title}
+          </Text>
+
+          {snippet !== null && snippet.trim() !== '' && (
+            <Text style={[styles.cardExcerpt, { color: colors.ink2 }]} numberOfLines={2}>
+              {snippet}
+            </Text>
+          )}
+
+          {(project !== undefined || item.tags.length > 0) && (
+            <View style={styles.cardFooter}>
+              {project !== undefined && (
+                <View style={styles.projectTag}>
+                  <View
+                    style={[styles.projectDot, { backgroundColor: projectColor(project.color) }]}
+                  />
+                  <Text style={[styles.projectTagText, { color: colors.ink2 }]} numberOfLines={1}>
+                    {project.name}
+                  </Text>
+                </View>
+              )}
+              {item.tags.slice(0, 3).map((tag) => (
+                <Text key={tag} style={[styles.tagText, { color: colors.ink3 }]} numberOfLines={1}>
+                  #{tag}
+                </Text>
+              ))}
+            </View>
+          )}
+        </View>
+      </Pressable>
+    );
+  };
+
+  return (
+    <View style={[styles.root, { backgroundColor: colors.bg }]}>
+      {/* Top Toolbar: Search + New Work */}
+      <View style={styles.topSection}>
+        {headerTitle !== undefined && (
+          <View style={styles.padHeaderRow}>
+            <Text style={[styles.padTitle, { color: colors.ink }]}>{headerTitle}</Text>
+            <View style={styles.padHeaderRight}>
+              <ConnectionPill compact onPress={onOpenConnect} />
+              <Pressable
+                onPress={() => {
+                  hapticLight();
+                  setNewModalOpen(true);
+                }}
+                style={({ pressed }) => [
+                  styles.newBtn,
+                  { backgroundColor: colors.accent, opacity: pressed ? 0.82 : 1 },
+                ]}
+              >
+                <SymbolIcon name="plus" size={15} color={colors.onAccent} weight="semibold" />
+                <Text style={[styles.newBtnText, { color: colors.onAccent }]}>新建作品</Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
+
+        <View style={styles.searchRow}>
+          <View
+            style={[
+              styles.searchBox,
+              {
+                backgroundColor: colors.sunken,
+                borderColor: colors.line,
+                borderWidth: theme.hairline,
+              },
+            ]}
+          >
+            <SymbolIcon name="magnifyingglass" size={15} color={colors.ink3} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="搜尋作品標題、內文或標籤…"
+              placeholderTextColor={colors.ink3}
+              style={[styles.searchInput, { color: colors.ink }]}
+              clearButtonMode="while-editing"
+              returnKeyType="search"
+            />
+          </View>
+
+          {headerTitle === undefined && (
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                setNewModalOpen(true);
+              }}
+              accessibilityLabel="新建作品"
+              style={({ pressed }) => [
+                styles.iconNewBtn,
+                { backgroundColor: colors.accent, opacity: pressed ? 0.82 : 1 },
+              ]}
+            >
+              <SymbolIcon name="plus" size={18} color={colors.onAccent} weight="semibold" />
+            </Pressable>
+          )}
+        </View>
+
+        {/* Horizontal Project Filter Pills (iPhone) */}
+        {!hideProjectPills && projects.length > 0 && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.pillsContent}
+          >
+            <Pressable
+              onPress={() => {
+                hapticSelection();
+                setInternalProjectId(null);
+              }}
+              style={[
+                styles.filterPill,
+                {
+                  backgroundColor: activeProjectId === null ? colors.ink : colors.surface,
+                  borderColor: activeProjectId === null ? colors.ink : colors.line,
+                  borderWidth: theme.hairline,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.filterPillText,
+                  { color: activeProjectId === null ? colors.bg : colors.ink2 },
+                ]}
+              >
+                全部作品
+              </Text>
+            </Pressable>
+            {projects.map((p) => {
+              const active = activeProjectId === p.id;
+              return (
+                <Pressable
+                  key={p.id}
+                  onPress={() => {
+                    hapticSelection();
+                    setInternalProjectId(p.id);
+                  }}
+                  style={[
+                    styles.filterPill,
+                    {
+                      backgroundColor: active ? colors.ink : colors.surface,
+                      borderColor: active ? colors.ink : colors.line,
+                      borderWidth: theme.hairline,
+                    },
+                  ]}
+                >
+                  <View style={[styles.projectDot, { backgroundColor: projectColor(p.color) }]} />
+                  <Text
+                    style={[styles.filterPillText, { color: active ? colors.bg : colors.ink2 }]}
+                  >
+                    {p.name}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.pillCount,
+                      {
+                        color: active ? colors.bg : colors.ink3,
+                        fontVariant: ['tabular-nums'],
+                      },
+                    ]}
+                  >
+                    {p.work_count}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        )}
+      </View>
+
+      {status === 'unconfigured' ? (
+        <EmptyState
+          icon="laptopcomputer"
+          title="尚未連線至 Mac 創作台"
+          description="請先在「連線」分頁設定 Mac 服務位址與存取權杖，即可同步你的作品與素材庫。"
+          actionLabel="前往連線設定"
+          onAction={onOpenConnect}
+        />
+      ) : loading && works.length === 0 ? (
+        <View style={styles.center}>
+          <ActivityIndicator color={colors.accent} />
+        </View>
+      ) : error !== null && works.length === 0 ? (
+        <EmptyState
+          icon="exclamationmark.triangle.fill"
+          title="無法載入作品庫"
+          description={error}
+          actionLabel="重新整理"
+          onAction={() => void loadData(true)}
+        />
+      ) : (
+        <FlatList
+          key={`works-cols-${numColumns}`}
+          data={works}
+          numColumns={numColumns}
+          keyExtractor={(item) => item.id}
+          renderItem={renderCard}
+          contentContainerStyle={styles.listContent}
+          columnWrapperStyle={numColumns > 1 ? styles.columnWrap : undefined}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              tintColor={colors.accent}
+            />
+          }
+          ListEmptyComponent={
+            <EmptyState
+              icon="doc.text"
+              title={searchQuery.trim() !== '' ? '找不到符合的作品' : '還沒有任何作品'}
+              description={
+                searchQuery.trim() !== ''
+                  ? '試試其他關鍵字，或清除篩選條件。'
+                  : '點右上角「新建作品」，開始寫下第一篇草稿。'
+              }
+              actionLabel={searchQuery.trim() === '' ? '新建作品' : undefined}
+              onAction={
+                searchQuery.trim() === ''
+                  ? () => {
+                      setNewModalOpen(true);
+                    }
+                  : undefined
+              }
+            />
+          }
+        />
+      )}
+
+      <NewWorkModal
+        visible={newModalOpen}
+        projects={projects}
+        defaultProjectId={activeProjectId}
+        onClose={() => {
+          setNewModalOpen(false);
+        }}
+        onCreated={handleWorkCreated}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  topSection: {
+    paddingTop: 10,
+    paddingBottom: 6,
+    gap: 10,
+  },
+  padHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: 6,
+  },
+  padTitle: {
+    fontSize: 26,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+  },
+  padHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  newBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    minHeight: 38,
+    borderRadius: 999,
+  },
+  newBtnText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+  },
+  searchBox: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    minHeight: 40,
+    borderRadius: 11,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 15,
+    paddingVertical: 8,
+  },
+  iconNewBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillsContent: {
+    paddingHorizontal: 16,
+    gap: 8,
+  },
+  filterPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 13,
+    minHeight: 34,
+    borderRadius: 999,
+  },
+  filterPillText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  pillCount: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    opacity: 0.78,
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  listContent: {
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 32,
+    gap: 12,
+  },
+  columnWrap: {
+    gap: 12,
+  },
+  card: {
+    borderRadius: 14,
+    overflow: 'hidden',
+  },
+  cardPad: {
+    flex: 1,
+  },
+  cardCover: {
+    width: '100%',
+    height: 156,
+  },
+  cardBody: {
+    padding: 14,
+    gap: 7,
+  },
+  cardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  typeLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  timeText: {
+    marginLeft: 'auto',
+    fontSize: 12,
+  },
+  cardTitle: {
+    fontSize: 16.5,
+    fontWeight: '600',
+    lineHeight: 22,
+    letterSpacing: -0.2,
+  },
+  cardExcerpt: {
+    fontSize: 13.5,
+    lineHeight: 20,
+  },
+  cardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 2,
+  },
+  projectTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  projectDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  projectTagText: {
+    fontSize: 12,
+    fontWeight: '500',
+    maxWidth: 120,
+  },
+  tagText: {
+    fontSize: 12,
+  },
+});
