@@ -5,6 +5,7 @@ import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { test } from '../fixtures/desktop.js';
 import { aiAction } from '../fixtures/editor.js';
 import { showSideTab } from '../fixtures/side.js';
+import { aiPanel } from '../fixtures/yejian.js';
 
 /*
  * QC-075 (PT-20261122-003): the selection toolbar and the 改寫 panel switch
@@ -34,7 +35,7 @@ async function shot(page: Page, name: string): Promise<void> {
 
 const content = (page: Page): Locator => page.locator('.qc-md-editor__content');
 const toolbar = (page: Page): Locator => page.getByRole('toolbar', { name: 'AI 工具' });
-const panel = (page: Page): Locator => page.getByRole('complementary', { name: 'AI' });
+const panel = aiPanel;
 
 /** These specs stay in the shell they start in (QC_SHELL=v2 is the v2 lane, QC-161). */
 const V2 = process.env['QC_SHELL'] === 'v2';
@@ -43,6 +44,9 @@ const V2 = process.env['QC_SHELL'] === 'v2';
  * v2's AI inspector only (QC-161 M3: the bar is 粗體 斜體 連結 | 問 AI | 更多).
  */
 const picker = (page: Page): Locator => (V2 ? panel(page) : toolbar(page));
+/** The 輸出語言 or 模型 button there; v2's 頁間 has one chip for both (QC-209). */
+const chooser = (page: Page, which: '輸出語言' | '模型'): Locator =>
+  picker(page).getByRole('button', { name: V2 ? '輸出語言與模型' : which, exact: true });
 async function selectInVisual(page: Page, text: string): Promise<void> {
   const found = await page.evaluate<boolean>(`(() => {
     const root = document.querySelector('.qc-md-editor__content');
@@ -114,7 +118,7 @@ test('語言與模型：工具列與面板同步、存在服務端；候選標�
     await selectInVisual(page, '紅葉與寺廟');
     await expect(toolbar(page)).toBeVisible();
     if (V2) await showSideTab(page, 'AI');
-    await picker(page).getByRole('button', { name: '輸出語言' }).click();
+    await chooser(page, '輸出語言').click();
     const list = picker(page).getByRole('listbox', { name: '輸出語言' });
     await expect(list.getByRole('option', { name: /跟隨原文/ })).toHaveAttribute(
       'aria-selected',
@@ -126,13 +130,14 @@ test('語言與模型：工具列與面板同步、存在服務端；候選標�
     await expect.poll(async () => (await c.ai.preferences()).output_language).toBe('zh-Hans');
     if (!V2)
       await expect(toolbar(page).getByRole('button', { name: '輸出語言' })).toHaveText('簡中');
-    // The panel shows the same choice (in v2 it is where it was chosen).
-    await expect(panel(page).getByRole('button', { name: '輸出語言' })).toHaveText('簡體中文');
+    // The panel shows the same choice (in v2 it is where it was chosen: 頁間's one chip).
+    if (V2) await expect(chooser(page, '輸出語言')).toContainText('簡中');
+    else await expect(panel(page).getByRole('button', { name: '輸出語言' })).toHaveText('簡體中文');
   });
 
   await test.step('模型選單：只列就緒的供應商，選 New API 的模型後改寫送到它', async () => {
     await selectInVisual(page, '紅葉與寺廟');
-    await picker(page).getByRole('button', { name: '模型' }).click();
+    await chooser(page, '模型').click();
     const list = picker(page).getByRole('listbox', { name: '模型' });
     await expect(list.getByRole('group', { name: 'Claude' })).toBeVisible();
     await expect(list.getByRole('group', { name: 'New API' })).toBeVisible();
@@ -146,15 +151,21 @@ test('語言與模型：工具列與面板同步、存在服務端；候選標�
         provider: 'new-api',
         model: 'kimi-k3',
       });
-    await expect(panel(page).getByRole('button', { name: '模型' })).toContainText('kimi-k3');
-    // QC-206: the two panel selects are one row of equal height, aligned on top.
-    const langBox = await panel(page).getByRole('button', { name: '輸出語言' }).boundingBox();
-    const modelBox = await panel(page).getByRole('button', { name: '模型' }).boundingBox();
-    expect(langBox).not.toBeNull();
-    expect(modelBox).not.toBeNull();
-    expect(modelBox?.height).toBe(langBox?.height);
-    expect(modelBox?.y).toBe(langBox?.y);
-    await shot(page, '2b-panel-selects');
+    if (V2) {
+      // 頁間's one chip: the language whole, then the model (QC-209).
+      await expect(chooser(page, '模型')).toContainText('簡中');
+      await expect(chooser(page, '模型')).toContainText('kimi-k3');
+    } else {
+      await expect(panel(page).getByRole('button', { name: '模型' })).toContainText('kimi-k3');
+      // QC-206: the two panel selects are one row of equal height, aligned on top.
+      const langBox = await panel(page).getByRole('button', { name: '輸出語言' }).boundingBox();
+      const modelBox = await panel(page).getByRole('button', { name: '模型' }).boundingBox();
+      expect(langBox).not.toBeNull();
+      expect(modelBox).not.toBeNull();
+      expect(modelBox?.height).toBe(langBox?.height);
+      expect(modelBox?.y).toBe(langBox?.y);
+      await shot(page, '2b-panel-selects');
+    }
 
     upstream.script('new-api', ok('new-api', '第一段寫紅葉與古寺，清晨的光線柔和。', 'kimi-k3'));
     await selectInVisual(page, '紅葉與寺廟');
@@ -252,10 +263,26 @@ test('Prompt 快選：⌘K、最近使用置頂、其他場景停用、直接輸
 
   await test.step('面板：自訂指令也在 Prompt 膠囊裡，「管理」打開 Prompt 頁', async () => {
     await page.keyboard.press('Escape');
-    await expect(panel(page).getByRole('button', { name: '小紅書口吻' })).toBeVisible();
-    await expect(panel(page).getByRole('button', { name: '第一人稱輕鬆語氣' })).toBeVisible();
-    await shot(page, '6-panel');
-    await panel(page).getByRole('button', { name: '管理' }).click();
+    if (V2) {
+      // 頁間 (QC-209): one's own prompts are in its / list; 管理 Prompt is in its 「…」.
+      const box = panel(page).getByRole('textbox', { name: '交代這篇作品' });
+      await box.click();
+      await page.keyboard.type('/');
+      const list = page.getByRole('listbox', { name: '指令' });
+      await expect(list.getByRole('option', { name: /小紅書口吻/ })).toBeVisible();
+      await expect(list.getByRole('option', { name: /第一人稱輕鬆語氣/ })).toBeVisible();
+      await shot(page, '6-panel');
+      await page.keyboard.press('Escape');
+      await panel(page)
+        .getByRole('button', { name: /^更多：/ })
+        .click();
+      await page.getByRole('menuitem', { name: '管理 Prompt' }).click();
+    } else {
+      await expect(panel(page).getByRole('button', { name: '小紅書口吻' })).toBeVisible();
+      await expect(panel(page).getByRole('button', { name: '第一人稱輕鬆語氣' })).toBeVisible();
+      await shot(page, '6-panel');
+      await panel(page).getByRole('button', { name: '管理' }).click();
+    }
     await expect(page.getByRole('heading', { name: 'Prompt', level: 1 })).toBeVisible();
   });
 });

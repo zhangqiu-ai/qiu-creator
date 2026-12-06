@@ -1,0 +1,636 @@
+/*
+ * 頁間 (QC-209, PT-20261205-001): the v2 side panel's work conversation.
+ * Sizes and colours follow docs/design/prototype/html/yejian/page.css.
+ */
+:root[data-shell='v2'] {
+  --yj-ai-soft: var(
+    --ui-ai-soft,
+    color-mix(in srgb, var(--ui-accent-ai) 10%, var(--ui-bg-surface))
+  );
+  --yj-ins: var(--ui-status-success-subtle);
+  --yj-del: var(--ui-status-error-subtle);
+}
+:root[data-shell='v2'] .side__pane > .panel.ai.yj-panel {
+  display: flex;
+  flex-direction: column;
+}
+:root[data-shell='v2'] .yj {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  color: var(--ui-text-primary);
+  font-size: 13px;
+  line-height: 20px;
+}
+:root[data-shell='v2'] .yj .icon {
+  flex: none;
+}
+:root[data-shell='v2'] .yjh {
+  height: 40px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .yjh__ctx {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-shell='v2'] .yj-images {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* ---------- thread ---------- */
+:root[data-shell='v2'] .yj-thread {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+:root[data-shell='v2'] .yj-thread__in {
+  min-height: 100%;
+  box-sizing: border-box;
+  padding: 16px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+:root[data-shell='v2'] .yj-u {
+  align-self: flex-end;
+  max-width: 84%;
+  background: var(--ui-bg-hover);
+  border-radius: 12px 12px 4px 12px;
+  padding: 7px 11px;
+  font-size: 13.5px;
+  line-height: 21px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+:root[data-shell='v2'] .yj-u__cmd {
+  color: var(--ui-accent-ai);
+  font-weight: 600;
+  margin-right: 4px;
+}
+:root[data-shell='v2'] .yj-a {
+  font-size: 13.5px;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+:root[data-shell='v2'] .yj-caret {
+  display: inline-block;
+  width: 2px;
+  height: 15px;
+  background: var(--ui-accent-ai);
+  vertical-align: -3px;
+  margin-left: 1px;
+  animation: yj-blink 1s steps(1) infinite;
+}
+@keyframes yj-blink {
+  50% {
+    opacity: 0;
+  }
+}
+:root[data-motion='off'] .yj-caret {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-shell='v2'] .yj-caret {
+    animation: none;
+  }
+}
+:root[data-shell='v2'] .yj-srow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 12.5px;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .yj-srow > .icon {
+  color: var(--ui-accent-ai);
+}
+:root[data-shell='v2'] .yj-srow--err > .icon {
+  color: var(--ui-status-error);
+}
+:root[data-shell='v2'] .yj-srow__t {
+  flex: 1;
+  min-width: 0;
+}
+:root[data-shell='v2'] .yj-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] .yj-card__top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+:root[data-shell='v2'] .yj-card__ttl {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  font-size: 13.5px;
+}
+:root[data-shell='v2'] .yj-card__meta {
+  flex: none;
+  font-size: 12px;
+  color: var(--ui-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+:root[data-shell='v2'] .yj-card__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+:root[data-shell='v2'] .yj-card__note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 19px;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .yj-ok {
+  color: var(--ui-status-success);
+  display: inline-flex;
+}
+:root[data-shell='v2'] .yj-wn {
+  color: var(--ui-status-warning);
+  display: inline-flex;
+}
+:root[data-shell='v2'] .yj-err {
+  color: var(--ui-status-error);
+  display: inline-flex;
+}
+:root[data-shell='v2'] .yj-cand {
+  border-color: color-mix(in srgb, var(--ui-status-warning) 40%, var(--ui-border-subtle));
+}
+:root[data-shell='v2'] .yj-diff,
+:root[data-shell='v2'] .yj-cand__text {
+  font-size: 13px;
+  line-height: 22px;
+  background: var(--ui-bg-app);
+  border-radius: var(--ui-radius-sm);
+  padding: 8px 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+:root[data-shell='v2'] .yj-diff del {
+  background: var(--yj-del);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--ui-status-error) 60%, transparent);
+}
+:root[data-shell='v2'] .yj-diff ins {
+  background: var(--yj-ins);
+  text-decoration: none;
+}
+:root[data-shell='v2'] .yj-diff--long {
+  display: flex;
+  flex-direction: column;
+}
+:root[data-shell='v2'] .yj-diff--long del,
+:root[data-shell='v2'] .yj-diff--long ins {
+  background: none;
+  text-decoration: none;
+}
+:root[data-shell='v2'] .yj-diff__label {
+  margin: 6px 0 2px;
+  font-size: 12px;
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .yj-diff__label:first-child {
+  margin-top: 0;
+}
+:root[data-shell='v2'] .yj-mini {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  font-size: 12.5px;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .yj-mini__t {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+:root[data-shell='v2'] .yj-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:root[data-shell='v2'] .yj-older {
+  align-self: center;
+  font-size: 12px;
+}
+:root[data-shell='v2'] .yj-chkl {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+:root[data-shell='v2'] .yj-chkl__r {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 19px;
+}
+:root[data-shell='v2'] .yj-chkl__r > .icon {
+  margin-top: 2px;
+}
+:root[data-shell='v2'] .yj-chkl__r--blocking > .icon {
+  color: var(--ui-status-error);
+}
+:root[data-shell='v2'] .yj-chkl__r--suggestion > .icon,
+:root[data-shell='v2'] .yj-chkl__r--unverified > .icon {
+  color: var(--ui-status-warning);
+}
+:root[data-shell='v2'] .yj-chkl__r--ok > .icon {
+  color: var(--ui-status-success);
+}
+:root[data-shell='v2'] .yj .ai2--cards {
+  flex: none;
+  gap: 14px;
+}
+
+/* ---------- empty state ---------- */
+:root[data-shell='v2'] .yj-empty {
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 2px 24px;
+}
+:root[data-shell='v2'] .yj-empty__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+:root[data-shell='v2'] .yj-empty__lead {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .yj-ex {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+}
+:root[data-shell='v2'] .yj-ex:hover:not(:disabled) {
+  background: var(--ui-bg-hover);
+}
+:root[data-shell='v2'] .yj-ex .icon {
+  color: var(--ui-accent-ai);
+}
+
+/* ---------- 回到最新 ---------- */
+:root[data-shell='v2'] .yj-latest-wrap {
+  position: relative;
+  height: 0;
+}
+:root[data-shell='v2'] .yj-latest {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  transform: translateX(-50%);
+  z-index: var(--qc-z-sticky);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--ui-action-primary);
+  color: var(--ui-on-action-primary);
+  font: inherit;
+  font-size: 12.5px;
+  box-shadow: var(--qc-shadow-dialog);
+}
+
+/* ---------- composer ---------- */
+:root[data-shell='v2'] .yj-composer {
+  flex: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .yj-notice {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--ui-status-warning);
+}
+:root[data-shell='v2'] .yj-qa {
+  display: flex;
+  gap: 6px;
+}
+:root[data-shell='v2'] .yj-qa button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 13px;
+  background: var(--ui-bg-surface);
+  color: var(--ui-text-primary);
+  font: inherit;
+  font-size: 12.5px;
+}
+:root[data-shell='v2'] .yj-qa button:hover:not(:disabled) {
+  background: var(--ui-bg-hover);
+}
+:root[data-shell='v2'] .yj-qa button:disabled {
+  opacity: 0.45;
+}
+:root[data-shell='v2'] .yj-box {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] .yj-box:focus-within {
+  border-color: var(--ui-accent-ai);
+  box-shadow: 0 0 0 3px var(--yj-ai-soft);
+}
+:root[data-shell='v2'] .yj-box textarea {
+  /* Three lines of 21px and the padding. */
+  height: 76px;
+  padding: 9px 12px 4px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: var(--ui-text-primary);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 21px;
+}
+:root[data-shell='v2'] .yj-box textarea::placeholder {
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .yj-bfoot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 6px;
+  min-width: 0;
+}
+:root[data-shell='v2'] .yj-sp {
+  flex: 1;
+}
+:root[data-shell='v2'] .yj-tchip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  max-width: 220px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-hover);
+  color: var(--ui-text-primary);
+  font: inherit;
+  font-size: 12px;
+}
+:root[data-shell='v2'] .yj-tchip:hover {
+  background: var(--ui-bg-selected);
+}
+:root[data-shell='v2'] .yj-tchip__l {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+:root[data-shell='v2'] .yj-tchip__n {
+  flex: none;
+  color: var(--ui-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+:root[data-shell='v2'] .yj-lm {
+  /* The round's target is read first: when narrow, this chip shortens. */
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+:root[data-shell='v2'] .yj-lm > .choice {
+  min-width: 0;
+}
+:root[data-shell='v2'] .yj-lmchip {
+  min-width: 0;
+  max-width: 100%;
+  gap: 4px;
+  height: 26px;
+  background: none;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+}
+/* The model name shortens first; the language stays whole. */
+:root[data-shell='v2'] .yj-lmchip__lang,
+:root[data-shell='v2'] .yj-lmchip__dot {
+  flex: none;
+}
+:root[data-shell='v2'] .yj-lmpop .qpop__scroll {
+  max-height: 180px;
+}
+:root[data-shell='v2'] .yj-lmpop__sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .yj-send {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-action-primary);
+  color: var(--ui-on-action-primary);
+}
+:root[data-shell='v2'] .yj-send:disabled {
+  opacity: 0.35;
+}
+:root[data-shell='v2'] .yj-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-accent-ai);
+  border-radius: var(--ui-radius-md);
+  background: var(--yj-ai-soft);
+  font-size: 13px;
+}
+:root[data-shell='v2'] .yj-composer .yj-confirm {
+  margin: 0;
+}
+:root[data-shell='v2'] .yj-confirm__note {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .yj-confirm__acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+:root[data-shell='v2'] .yj-kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 4px;
+  background: var(--ui-bg-surface);
+  color: var(--ui-text-muted);
+  font-size: 11px;
+}
+:root[data-shell='v2'] .yj-kbd--on {
+  background: transparent;
+  color: inherit;
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+
+/* ---------- popovers: target, / commands, more ---------- */
+:root[data-shell='v2'] .yj-pop {
+  min-width: 260px;
+  max-width: 340px;
+  padding: 6px;
+  gap: 1px;
+  font-size: 13px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-surface);
+}
+:root[data-shell='v2'] .yj-slash {
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(520px, var(--available-height, 520px) - 8px);
+}
+/* The list scrolls; the footer (keys, 管理 Prompt) stays in view. */
+:root[data-shell='v2'] .yj-slash > [role='listbox'] {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+:root[data-shell='v2'] .yj-pop__hd {
+  padding: 8px 8px 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .yj-pop__op {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--ui-radius-sm);
+  color: inherit;
+  cursor: default;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .yj-pop__op b {
+  font-weight: 600;
+}
+:root[data-shell='v2'] .yj-pop__op:is([data-highlighted], :hover),
+:root[data-shell='v2'] .yj-pop__op[data-checked] {
+  background: var(--ui-bg-hover);
+}
+:root[data-shell='v2'] .yj-pop__op[data-disabled] {
+  opacity: 0.45;
+}
+:root[data-shell='v2'] .yj-pop__d,
+:root[data-shell='v2'] .yj-pop__r {
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-shell='v2'] .yj-pop__r {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-shell='v2'] .yj-pop__ft {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 6px 8px 2px;
+  border-top: 1px solid var(--ui-border-subtle);
+  font-size: 11.5px;
+  color: var(--ui-text-muted);
+}
+:root[data-shell='v2'] .yj-pop__manage {
+  margin-left: auto;
+  font-size: 11.5px;
+}
+:root[data-shell='v2'] .yj-pop__sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--ui-border-subtle);
+}
+
+/* 定位: the located block is marked once. */
+:root[data-shell='v2'] .yj-loc {
+  animation: yj-loc 1.6s var(--qc-ease-out, ease-out);
+}
+@keyframes yj-loc {
+  0%,
+  40% {
+    background: var(--yj-ai-soft);
+  }
+  100% {
+    background: transparent;
+  }
+}
+:root[data-motion='off'] .yj-loc {
+  animation: none;
+  background: var(--yj-ai-soft);
+}

@@ -379,7 +379,7 @@ test('v2 階段扇形：主欄左下角、只有扇形接收滑鼠、懸停／�
   await test.step('提示：開關寫上次的分頁與全部的鍵；分頁寫名稱與鍵', async () => {
     await expect(sideToggle(page)).toHaveAttribute(
       'data-tip',
-      '打開側邊欄（上次：發布快覽）  ⌥⌘0\nAI ⌃⌘1 · 歷史 ⌃⌘2 · 素材 ⌃⌘3 · 屬性 ⌃⌘4 · 發布快覽 ⌃⌘5',
+      '打開側邊欄（上次：發布快覽）  ⌥⌘0\n頁間 ⌃⌘1 · 歷史 ⌃⌘2 · 素材 ⌃⌘3 · 屬性 ⌃⌘4 · 發布快覽 ⌃⌘5',
     );
     await sideToggle(page).hover();
     const tip = page.locator('.tip:popover-open');

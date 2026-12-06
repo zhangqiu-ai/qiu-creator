@@ -11,12 +11,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { createClient } from '../../packages/api-client/src/index.js';
-import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
 import { showSideTab } from '../fixtures/side.js';
 import { toLineEnd } from '../fixtures/editor.js';
 import { switchToV2 } from '../fixtures/shell.js';
+import { rewriteReply, yejianRewrite, yejianWritten } from '../fixtures/yejian.js';
 
 /*
  * QC-161: the data protections v1 has, in shell v2 (AGENTS.md「原稿保護」,
@@ -352,14 +352,14 @@ test('v2 AI 與 Agent 直接寫入：歷史標明是誰，寫入前的版本能�
 
   await test.step('AI 寫入：留快照、歷史標「AI 採用」，從歷史恢復寫入前的版本', async () => {
     await showInspector(page, 'AI');
-    const ai = side(page).getByRole('complementary', { name: 'AI' });
     await content(page).click({ position: { x: 4, y: 4 } });
-    upstream.script('anthropic', ok('anthropic', '紅葉。\n\n竹林。'));
-    await ai.getByRole('button', { name: '縮寫', exact: true }).click();
-    // With the caret in the first paragraph, 縮寫 rewrites that paragraph.
+    upstream.script('anthropic', rewriteReply('anthropic', '紅葉。\n\n竹林。'));
+    // 頁間 (QC-209): with the caret in the first paragraph, /縮寫 rewrites that paragraph.
+    await yejianRewrite(page, '縮寫');
     await expect.poll(md).toContain('紅葉。\n\n竹林。');
     expect(await md()).not.toContain('第一段寫紅葉');
-    await expect(ai.getByRole('status', { name: '已寫入正文' })).toContainText('寫入前已留快照');
+    // Its card can restore it (the snapshot taken before the write).
+    await expect(yejianWritten(page).getByRole('button', { name: '復原' })).toBeVisible();
     const revs = (await c.works.revisions(work.id)).items;
     expect(revs[0]?.source).toBe('ai_accepted');
     const snapshot = revs[1];

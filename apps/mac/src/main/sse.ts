@@ -1,10 +1,13 @@
 import {
   AGENT_ACTIVITY_EVENT,
   AgentActivityEventSchema,
+  CONVERSATION_STREAM_EVENT,
   ChangeEventSchema,
+  ConversationStreamEventSchema,
   EVENTS_PATH,
   type AgentActivityEvent,
   type ChangeEvent,
+  type ConversationStreamEvent,
 } from '@qiu-creator/contracts';
 
 export interface SseHandlers {
@@ -16,6 +19,12 @@ export interface SseHandlers {
    * never replayed: after a reconnect the renderer reads the current state.
    */
   onAgentActivity?: (event: AgentActivityEvent) => void;
+  /**
+   * QC-209: an `event: conversation.stream` block (QC-208), a 頁間 reply's
+   * delta or end. No id, never replayed: after a reconnect the renderer GETs
+   * the conversation.
+   */
+  onConversationStream?: (event: ConversationStreamEvent) => void;
 }
 
 export interface SseOptions {
@@ -137,6 +146,11 @@ export async function readEventStream(options: SseOptions, handlers: SseHandlers
         if (block.event === AGENT_ACTIVITY_EVENT) {
           const activity = AgentActivityEventSchema.safeParse(safeJson(block.data));
           if (activity.success) handlers.onAgentActivity?.(activity.data);
+          continue;
+        }
+        if (block.event === CONVERSATION_STREAM_EVENT) {
+          const stream = ConversationStreamEventSchema.safeParse(safeJson(block.data));
+          if (stream.success) handlers.onConversationStream?.(stream.data);
           continue;
         }
         const event = ChangeEventSchema.safeParse(safeJson(block.data));

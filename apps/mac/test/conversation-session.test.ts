@@ -1,0 +1,218 @@
+import { AI_NOTICE_VERSION, type ConversationStreamEvent } from '@qiu-creator/contracts';
+import { afterEach, describe, expect, it } from 'vitest';
+import { FakeAiServer, streamed } from '../../../services/mac-server/test/fake-ai.js';
+import { startTestServer, type TestServer } from '../../../services/mac-server/test/helpers.js';
+import { AiProviders } from '../src/renderer/ai-session.js';
+import { ConversationSession } from '../src/renderer/conversation-session.js';
+import type { RevealSignal } from '../src/renderer/RevealLayer.js';
+import { WorkSession } from '../src/renderer/work-session.js';
+
+/**
+ * 頁間 (QC-209): the panel's conversation session against a real mac-server
+ * with a fake AI service; no request leaves the machine.
+ */
+const MARKDOWN = '# 京都秋天\n\n今年的紅葉比往年早。\n\n清水寺人很多，嵐山比較安靜。\n';
+const OPENING = '今年的紅葉比往年早。';
+
+const servers: TestServer[] = [];
+const fakes: FakeAiServer[] = [];
+const disposers: (() => void)[] = [];
+afterEach(async () => {
+  for (const d of disposers.splice(0)) d();
+  for (const s of servers.splice(0)) await s.close();
+  for (const f of fakes.splice(0)) await f.stop();
+});
+
+async function until(check: () => boolean, label: string): Promise<void> {
+  const deadline = Date.now() + 5000;
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${label}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+async function open() {
+  const fake = new FakeAiServer();
+  await fake.start();
+  fakes.push(fake);
+  const s = await startTestServer({
+    ai: { baseUrls: fake.baseUrls(), retryBaseMs: 10, pollMs: 10, timeoutMs: 5000 },
+  });
+  servers.push(s);
+  await s.client.ai.setKey('anthropic', 'sk-fake-anthropic-0123456789abcdef');
+  await s.client.ai.consent('anthropic', AI_NOTICE_VERSION);
+  const work = await s.client.works.create({ title: '京都秋天', markdown: MARKDOWN });
+  const ws = new WorkSession(s.client, work, { autosaveMs: 10_000 });
+  const providers = new AiProviders(s.client);
+  const conversation = new ConversationSession(s.client, ws, providers);
+  const signals: RevealSignal[] = [];
+  conversation.subscribeReveal((sig) => signals.push(sig));
+  // The SSE relay: the service's stream blocks go to the session as the main process sends them.
+  const off = s.conversation.subscribe((e: ConversationStreamEvent) => {
+    void conversation.onStream(e);
+  });
+  disposers.push(() => {
+    off();
+    conversation.dispose();
+    ws.dispose();
+  });
+  await conversation.load();
+  return { s, fake, work, ws, conversation, signals, providers };
+}
+
+const opening = () => {
+  const start = MARKDOWN.indexOf(OPENING);
+  return {
+    kind: 'body' as const,
+    scope: 'paragraph' as const,
+    range: { start, end: start + OPENING.length },
+    label: '第 1 段',
+  };
+};
+
+describe('ConversationSession (QC-209)', () => {
+  it('streams a quick answer into the thread and writes nothing', async () => {
+    const { s, fake, work, conversation, signals } = await open();
+    fake.script('anthropic', streamed('anthropic', { chunks: ['開場', '可以更短。'] }));
+    expect(
+      await conversation.send({ text: '開場怎麼樣？', target: { kind: 'body', scope: 'full' } }),
+    ).toBe('done');
+    await s.ai.drain();
+    await until(() => conversation.streaming() === null, 'reply done');
+    const [author, reply] = conversation.snapshot.messages;
+    expect(author).toMatchObject({ role: 'author', text: '開場怎麼樣？' });
+    expect(reply).toMatchObject({
+      role: 'assistant',
+      status: 'done',
+      text: '開場可以更短。',
+      result: null,
+    });
+    expect((await s.client.works.get(work.id)).current_revision_id).toBe(work.current_revision_id);
+    // A free answer on the whole text frames the text, then ends.
+    expect(signals.map((x) => x.kind)).toEqual(['send', 'end']);
+  });
+
+  it('takes a written rewrite into the editor, feeds the reveal, and restores it once', async () => {
+    const { s, fake, ws, conversation, signals } = await open();
+    fake.script(
+      'anthropic',
+      streamed('anthropic', { chunks: ['改短了。'], tool: { text: '紅葉今年早到。' } }),
+    );
+    await conversation.send({ text: '開場短一點', target: opening() });
+    await s.ai.drain();
+    await until(() => conversation.snapshot.messages.at(-1)?.result != null, 'written');
+    await until(() => ws.snapshot.draft.markdown.includes('紅葉今年早到。'), 'adopted');
+    const written = signals.find((x) => x.kind === 'written');
+    expect(written).toMatchObject({ original: OPENING });
+    if (written?.kind !== 'written') throw new Error('no written signal');
+    expect(written.written.slice(written.range.start, written.range.end)).toBe('紅葉今年早到。');
+    const reply = conversation.snapshot.messages.at(-1);
+    if (reply === undefined) throw new Error('no reply');
+    expect(conversation.canRestore(reply)).toBe(true);
+    expect(await conversation.diffOf(reply)).toEqual({ before: OPENING, after: '紅葉今年早到。' });
+    // ⌘Z in the text reaches this write while the text is what it left.
+    expect(conversation.undoByKey()).not.toBeNull();
+
+    expect(await conversation.restore(reply.id)).toBe('restored');
+    expect(ws.snapshot.draft.markdown).toBe(MARKDOWN);
+    expect(conversation.snapshot.restored.has(reply.id)).toBe(true);
+    // Once: the card has no 復原 left, and ⌘Z no longer reaches it.
+    expect(conversation.canRestore(reply)).toBe(false);
+    expect(conversation.undoByKey()).toBeNull();
+    expect(await conversation.restore(reply.id)).toBe('blocked');
+  });
+
+  it('stops a slow reply: the text so far stays, nothing is written', async () => {
+    const { s, fake, work, conversation, signals } = await open();
+    fake.script(
+      'anthropic',
+      streamed('anthropic', { chunks: ['第一段', '第二段'], pauseAfter: 3, pauseMs: 3000 }),
+    );
+    await conversation.send({ text: '慢慢說', target: opening() });
+    await until(() => conversation.streaming()?.text === '第一段', 'first block');
+    const id = conversation.streaming()?.id ?? '';
+    await conversation.stop(id);
+    await s.ai.drain();
+    await until(
+      () => conversation.snapshot.messages.find((m) => m.id === id)?.status === 'stopped',
+      'stopped',
+    );
+    expect(conversation.snapshot.messages.find((m) => m.id === id)?.text).toBe('第一段');
+    expect((await s.client.works.get(work.id)).current_revision_id).toBe(work.current_revision_id);
+    expect(signals.at(-1)?.kind).toBe('end');
+  });
+
+  it('keeps a conflicting rewrite as a candidate and applies it to the current version', async () => {
+    const { s, fake, work, ws, conversation } = await open();
+    fake.script(
+      'anthropic',
+      streamed('anthropic', {
+        chunks: ['好'],
+        tool: { text: '新的開場。' },
+        pauseAfter: 3,
+        pauseMs: 500,
+      }),
+    );
+    await conversation.send({ text: '改開場', target: opening() });
+    await until(() => conversation.streaming()?.text === '好', 'reply started');
+    // The author changes the opening meanwhile (another window): the write is refused.
+    const mine = await s.client.works.patch(work.id, {
+      base_revision: work.current_revision_id,
+      markdown: MARKDOWN.replace(OPENING, '今年的紅葉比往年早很多。'),
+    });
+    await s.ai.drain();
+    await until(() => conversation.snapshot.messages.at(-1)?.status === 'conflict', 'conflict');
+    const reply = conversation.snapshot.messages.at(-1);
+    if (reply === undefined) throw new Error('no reply');
+    expect(reply.conflict?.candidate).toBe('新的開場。');
+    expect((await s.client.works.get(work.id)).current_revision_id).toBe(mine.current_revision_id);
+
+    await ws.remoteRevision(mine.current_revision_id, 'edit');
+    await until(() => ws.snapshot.baseRevision === mine.current_revision_id, 'took the edit');
+    expect(await conversation.applyCandidate(reply.id)).toBe('done');
+    const now = await s.client.works.get(work.id);
+    expect(now.markdown).toBe(MARKDOWN.replace(OPENING, '新的開場。'));
+    expect(conversation.snapshot.applied.has(reply.id)).toBe(true);
+  });
+
+  it('writes a platform title for a variant target and undoes it', async () => {
+    const { s, fake, work, conversation } = await open();
+    await s.client.variants.patch(work.id, 'xiaohongshu', {
+      base_revision: 0,
+      title: '京都秋天的紅葉之旅',
+    });
+    fake.script('anthropic', streamed('anthropic', { chunks: ['京都紅葉', '早到了'] }));
+    await conversation.send({
+      text: '',
+      command: { name: 'shorten' },
+      target: { kind: 'variant', platform: 'xiaohongshu', field: 'title' },
+    });
+    await s.ai.drain();
+    await until(() => conversation.snapshot.messages.at(-1)?.result != null, 'written');
+    const reply = conversation.snapshot.messages.at(-1);
+    if (reply === undefined) throw new Error('no reply');
+    expect(reply.result).toMatchObject({
+      kind: 'variant',
+      platform: 'xiaohongshu',
+      field: 'title',
+    });
+    expect((await s.client.variants.get(work.id, 'xiaohongshu')).title).toBe('京都紅葉早到了');
+    expect(await conversation.diffOf(reply)).toEqual({
+      before: '京都秋天的紅葉之旅',
+      after: '京都紅葉早到了',
+    });
+    expect(await conversation.restore(reply.id)).toBe('restored');
+    expect((await s.client.variants.get(work.id, 'xiaohongshu')).title).toBe('京都秋天的紅葉之旅');
+  });
+
+  it('says what is missing instead of sending without a ready provider', async () => {
+    const { s, work, conversation, providers } = await open();
+    await s.client.ai.deleteKey('anthropic');
+    providers.invalidate();
+    expect(await conversation.send({ text: '在嗎', target: { kind: 'body', scope: 'full' } })).toBe(
+      'blocked',
+    );
+    expect(conversation.snapshot.block).toBe('key');
+    expect((await s.client.conversation.list(work.id)).items).toEqual([]);
+  });
+});

@@ -5,6 +5,7 @@ import { test } from '../fixtures/desktop.js';
 import { goTo } from '../fixtures/nav.js';
 import { showSideTab } from '../fixtures/side.js';
 import { switchToV2 } from '../fixtures/shell.js';
+import { aiPanel } from '../fixtures/yejian.js';
 
 /*
  * QC-140 選取浮動工具列: it stands out from the page in light and dark; opening
@@ -48,11 +49,22 @@ async function openPicker(page: Page, ask = '問 AI'): Promise<void> {
       .click();
   await expect(picker(page).locator('.qpop__scroll')).toBeVisible();
 }
-const panel = (page: Page): Locator => page.getByRole('complementary', { name: 'AI' });
-/** The panel's ways: v1 its chips, v2 the rows under 建議. */
-const chips = (page: Page): Locator => panel(page).locator(V2 ? '.ai2__row' : '.ai__preset');
-/** The prompts of one's own among them (v2 shows only their names in `.ai2__row-name`). */
-const own = (page: Page): Locator => panel(page).locator('.ai2__row-name');
+const panel = aiPanel;
+/** v1: the panel's ways, its chips. */
+const chips = (page: Page): Locator => panel(page).locator('.ai__preset');
+/** v2 (QC-209): 頁間's / list, opened from its box. */
+const slash = (page: Page): Locator => page.getByRole('listbox', { name: '指令' });
+async function openSlash(page: Page): Promise<void> {
+  if (await slash(page).isVisible()) return;
+  const box = panel(page).getByRole('textbox', { name: '交代這篇作品' });
+  await box.fill('');
+  await box.click();
+  await page.keyboard.type('/');
+  await expect(slash(page)).toBeVisible();
+}
+/** v2: one's own prompts in the / list, by scene (選取文字 or 全文). */
+const own = (page: Page, scene = '自訂 · 選取文字'): Locator =>
+  slash(page).getByRole('option').filter({ hasText: scene });
 
 const PARAGRAPHS = Array.from(
   { length: 14 },
@@ -356,10 +368,12 @@ test('自訂 prompt 在別處新增、改名、排序、刪除，面板和清單
   const presets = ['潤色', '縮寫', '擴寫', '語氣'];
   /** The panel lists the built-in ways, then `names` (v2: the names of one's own rows). */
   const listed = async (names: string[]) => {
-    if (V2) await expect(own(page)).toHaveText(names);
+    if (V2) await expect(own(page).locator('b')).toHaveText(names.map((n) => `/${n}`));
     else await expect(chips(page)).toHaveText([...presets, ...names]);
   };
   await select(page, 1);
+  // v2: the / list stays open while the library changes.
+  if (V2) await openSlash(page);
   await listed([]);
 
   // Another client (another window, or an agent) works on the library.
@@ -396,6 +410,7 @@ test('自訂 prompt 在別處新增、改名、排序、刪除，面板和清單
   }
 
   await test.step('開著的清單也跟上', async () => {
+    if (V2) await page.keyboard.press('Escape');
     await select(page, 2);
     await openPicker(page);
     await expect(picker(page).getByRole('option', { name: /加小標/ })).toBeVisible();
@@ -413,17 +428,22 @@ test('全文指令：清單說明去哪裡用，AI 面板選了就讀整篇（QC
     content: '摘要 {全文}',
     scene: 'full',
   });
-  const chip = chips(page).filter({ hasText: '文章摘要提取' });
-  /** What the panel says it acts on: v1 「選取：第 N 段…」, v2 作用範圍 「選取的第 N 段…」. */
+  // v1: a chip in the panel; v2: its row in 頁間's / list.
+  const chip = V2
+    ? own(page, '自訂 · 全文').filter({ hasText: '文章摘要提取' })
+    : chips(page).filter({ hasText: '文章摘要提取' });
+  /** What the panel says it acts on: v1 「選取：第 N 段…」, v2 the round's target 「原稿 · 選取」. */
   const onSelection = (): Locator =>
     V2
-      ? panel(page).locator('.ai2__chip', { hasText: /^選取的/ })
+      ? panel(page).getByRole('button', { name: /^本輪目標：原稿 · 選取/ })
       : panel(page).getByText(/選取：第 /);
 
   await select(page, 1);
-  await expect(chip).toBeVisible();
-  await expect(chip).toContainText('全文');
   await expect(onSelection()).toBeVisible();
+  if (!V2) {
+    await expect(chip).toBeVisible();
+    await expect(chip).toContainText('全文');
+  }
   await openPicker(page);
   await expect(picker(page).getByRole('option', { name: /文章摘要提取/ })).toHaveAttribute(
     'aria-disabled',
@@ -438,8 +458,12 @@ test('全文指令：清單說明去哪裡用，AI 面板選了就讀整篇（QC
   // Chosen in the panel it works on the whole article, though text stays selected
   // (v2 runs it when pressed, M3: its result card is fulltext-results.spec's).
   const before = desktop.upstream.seen.length;
-  if (V2) await chip.click();
-  else {
+  if (V2) {
+    // The / list takes the focus from the editor, so the bar's list is checked first.
+    await openSlash(page);
+    await expect(chip).toContainText('全文');
+    await chip.click();
+  } else {
     await chip.click();
     await expect(chip).toHaveAttribute('aria-pressed', 'true');
     await expect(
@@ -454,7 +478,7 @@ test('全文指令：清單說明去哪裡用，AI 面板選了就讀整篇（QC
     .toContain('第14段落');
   expect((await c.ai.prompts.list()).items.find((p) => p.id === made.id)?.use_count).toBe(1);
 
-  // Another way goes back to the selected text (v2: it never left it; 作用範圍 still says so).
+  // Another way goes back to the selected text (v2: it never left it; the target still says so).
   if (!V2) await chips(page).first().click();
   await expect(V2 ? onSelection() : panel(page).getByText(/選取：/)).toBeVisible();
 });

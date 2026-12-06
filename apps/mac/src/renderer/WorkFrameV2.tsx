@@ -53,7 +53,7 @@ const INSPECTOR: Record<
     label: Parameters<typeof t>[0];
   }
 > = {
-  ai: { icon: 'spark', label: 'editorSide.ai' },
+  ai: { icon: 'spark', label: 'yejian.tab' },
   history: { icon: 'history', label: 'editorSide.history' },
   assets: { icon: 'image', label: 'editorSide.assets' },
   props: { icon: 'sliders', label: 'workV2.props' },

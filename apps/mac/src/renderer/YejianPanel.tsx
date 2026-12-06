@@ -1,0 +1,1602 @@
+import type {
+  ConversationCommand,
+  ConversationMessage,
+  ConversationTarget,
+  ConversationVariantField,
+  ConversationWriteResult,
+  Platform,
+  Prompt,
+  PublishChecklist,
+} from '@qiu-creator/contracts';
+import { PLATFORM_LIMITS } from '@qiu-creator/contracts';
+import { PlatformIcon } from '@qiu-creator/platform-icons';
+import {
+  Menu,
+  MenuContent,
+  MenuGroupLabel,
+  MenuItem,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from '@ui-sdk/react/menu';
+import {
+  TriggerMenu,
+  TriggerMenuContent,
+  TriggerMenuEmpty,
+  TriggerMenuGroup,
+  TriggerMenuGroupLabel,
+  TriggerMenuInput,
+  TriggerMenuItem,
+  TriggerMenuList,
+  TriggerMenuStatus,
+} from '@ui-sdk/react/trigger-menu';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import { AiImageTab } from './AiImageTab.js';
+import type { AiPanelProps } from './AiPanel.js';
+import { LanguageModelChip } from './AiChoices.js';
+import { RewriteCards } from './AiRewriteV2.js';
+import { BlockNotice, useStore } from './ai-parts.js';
+import { FAILURE_LABEL } from './ai-session.js';
+import { currentModel, useAiLibrary } from './ai-library.js';
+import { CHAR_DIFF_MAX, charDiff, graphemes } from './char-diff.js';
+import type { ConversationSession } from './conversation-session.js';
+import { FullTextResults } from './FullTextResults.js';
+import { Icon, type IconName } from './Icon.js';
+import { t } from './i18n.js';
+import { currentMotionMode } from './motion-mode.js';
+import { checkDetail, checkItemName, CHECK_LEVEL_ICON } from './publish/PublishCheck.js';
+import { fieldName, platformName } from './publish/PublishData.js';
+import { revealFor, useReveal } from './RevealLayer.js';
+import { useWorkFrameOf, type WorkMode } from './work-v2.js';
+
+/*
+ * 頁間 (QC-209, PT-20261205-001): v2's side panel AI as one conversation per
+ * work. The author's words sit right on a light fill; replies sit on the
+ * paper, and only results that can be acted on get a frame. The newest
+ * result stays open, older ones fold to one line. The input carries the
+ * round's target (選取 › 游標所在段落 › 全文, or a platform field), two quick
+ * actions, / commands (UI SDK Trigger Menu), language and model.
+ */
+
+export interface YejianPanelProps extends AiPanelProps {
+  conversation: ConversationSession;
+  workId: string;
+  /** The text is selected (not only a caret) in the editor. */
+  selected: boolean;
+  /** Bring a range of the text into view and mark it. */
+  onLocate: (range: { start: number; end: number }) => void;
+  /** Show a platform's field in 適配. */
+  onLocateField: (platform: Platform, field: ConversationVariantField) => void;
+  /** Characters of the whole text, for 「原稿 · 全文」. */
+  bodyWords: number;
+}
+
+type Choice =
+  | { kind: 'auto' }
+  | { kind: 'full' }
+  | { kind: 'variant'; platform: Platform; field: ConversationVariantField };
+
+interface Shown {
+  target: ConversationTarget;
+  label: string;
+  count: number | null;
+  platform: Platform | null;
+}
+
+type CommandKey =
+  | 'polish'
+  | 'shorten'
+  | 'expand'
+  | 'tone'
+  | 'full'
+  | 'shortTitle'
+  | 'shortSummary'
+  | 'addTags'
+  | 'extract'
+  | 'check';
+
+const COMMAND_LABEL: Record<CommandKey, Parameters<typeof t>[0]> = {
+  polish: 'yejian.cmdPolish',
+  shorten: 'yejian.cmdShorten',
+  expand: 'yejian.cmdExpand',
+  tone: 'yejian.cmdTone',
+  full: 'yejian.cmdFull',
+  shortTitle: 'yejian.cmdShortTitle',
+  shortSummary: 'yejian.cmdShortSummary',
+  addTags: 'yejian.cmdAddTags',
+  extract: 'yejian.cmdExtract',
+  check: 'yejian.cmdCheck',
+};
+const COMMAND_DESC: Record<CommandKey, Parameters<typeof t>[0]> = {
+  polish: 'yejian.cmdPolishD',
+  shorten: 'yejian.cmdShortenD',
+  expand: 'yejian.cmdExpandD',
+  tone: 'yejian.cmdToneD',
+  full: 'yejian.cmdFullD',
+  shortTitle: 'yejian.cmdShortTitleD',
+  shortSummary: 'yejian.cmdShortSummaryD',
+  addTags: 'yejian.cmdAddTagsD',
+  extract: 'yejian.cmdExtractD',
+  check: 'yejian.cmdCheckD',
+};
+
+const QUICK: Record<WorkMode, readonly CommandKey[]> = {
+  create: ['polish', 'shorten'],
+  adapt: ['shortTitle', 'extract'],
+  publish: ['check'],
+};
+
+const REWRITE_CMDS: readonly CommandKey[] = ['polish', 'shorten', 'expand', 'tone', 'full'];
+/** A result card's title says what the command did (已縮寫 …); anything else 已改寫. */
+const DONE_BODY: Partial<Record<string, Parameters<typeof t>[0]>> = {
+  polish: 'yejian.doneBodyPolish',
+  shorten: 'yejian.doneBodyShorten',
+  expand: 'yejian.doneBodyExpand',
+};
+const PLATFORM_CMDS: readonly CommandKey[] = ['shortTitle', 'extract', 'check'];
+
+const PROMPT_PREFIX = 'prompt:';
+
+/** Within this many pixels of the bottom the thread follows new text. */
+const NEAR_BOTTOM = 40;
+
+const FIELDS: readonly ConversationVariantField[] = ['title', 'summary', 'tags'];
+
+function fieldsOf(platform: Platform): ConversationVariantField[] {
+  return FIELDS.filter(
+    (f) => f !== 'summary' || PLATFORM_LIMITS[platform].summaryMaxChars !== null,
+  );
+}
+
+function bodyLabel(target: ConversationTarget): string {
+  if (target.kind === 'variant')
+    return t('yejian.variantTarget', {
+      platform: platformName(target.platform),
+      field: fieldName(target.field, target.platform),
+    });
+  if (target.scope === 'full') return t('yejian.bodyFull');
+  return target.label === undefined
+    ? t('yejian.bodySel')
+    : `${t('yejian.draftPrefix')}${target.label}`;
+}
+
+function commandText(command: ConversationCommand | null, prompts: readonly Prompt[]): string {
+  if (command === null) return '';
+  switch (command.name) {
+    case 'polish':
+    case 'shorten':
+    case 'expand':
+      return t(COMMAND_LABEL[command.name]);
+    case 'tone':
+      return t('yejian.cmdTone');
+    case 'prompt':
+      return `/${prompts.find((p) => p.id === command.prompt_id)?.name ?? 'Prompt'}`;
+    case 'extract':
+      return t('yejian.cmdExtract');
+    case 'check_publish':
+      return t('yejian.cmdCheck');
+  }
+}
+
+/** Reply text appearing a few characters at a time, by whole graphemes; at once without motion. */
+function StreamText({ text, streaming }: { text: string; streaming: boolean }) {
+  const parts = useMemo(() => graphemes(text), [text]);
+  const [shown, setShown] = useState(() => (streaming ? 0 : parts.length));
+  const target = parts.length;
+  useEffect(() => {
+    if (currentMotionMode() === 'off') {
+      setShown(target);
+      return;
+    }
+    if (shown >= target) return;
+    const id = requestAnimationFrame(() => {
+      setShown((n) => Math.min(target, n + Math.max(1, Math.ceil((target - n) / 6))));
+    });
+    return () => {
+      cancelAnimationFrame(id);
+    };
+  }, [shown, target]);
+  const visible = shown >= target ? text : parts.slice(0, shown).join('');
+  return (
+    <div className="yj-a" data-streaming={streaming ? 'true' : undefined}>
+      {visible}
+      {streaming && <span className="yj-caret" aria-hidden="true" />}
+    </div>
+  );
+}
+
+function Diff({ before, after }: { before: string; after: string }) {
+  // More than one line, or long: 原文 and 改後 apart rather than marks inside one text.
+  const long =
+    before.includes('\n') ||
+    after.includes('\n') ||
+    graphemes(before).length > CHAR_DIFF_MAX ||
+    graphemes(after).length > CHAR_DIFF_MAX;
+  if (long)
+    return (
+      <div className="yj-diff yj-diff--long">
+        <p className="yj-diff__label">{t('yejian.before')}</p>
+        <del>{before}</del>
+        <p className="yj-diff__label">{t('yejian.after')}</p>
+        <ins>{after}</ins>
+      </div>
+    );
+  return (
+    <div className="yj-diff">
+      {charDiff(before, after).map((run, i) =>
+        run.kind === 'same' ? (
+          <span key={i}>{run.text}</span>
+        ) : run.kind === 'del' ? (
+          <del key={i}>{run.text}</del>
+        ) : (
+          <ins key={i}>{run.text}</ins>
+        ),
+      )}
+    </div>
+  );
+}
+
+function StatusRow({
+  icon,
+  error,
+  children,
+  action,
+}: {
+  icon: IconName;
+  error?: boolean;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div
+      className={error === true ? 'yj-srow yj-srow--err' : 'yj-srow'}
+      role={error === true ? 'alert' : 'status'}
+    >
+      <Icon name={icon} size={14} />
+      <span className="yj-srow__t">{children}</span>
+      {action}
+    </div>
+  );
+}
+
+function CheckCard({ list, onDiscuss }: { list: PublishChecklist; onDiscuss: () => void }) {
+  const bad = list.items.filter((i) => i.level !== 'ok');
+  const ok = list.items.filter((i) => i.level === 'ok');
+  const level = list.counts.blocking > 0 ? 'err' : list.counts.suggestion > 0 ? 'wn' : 'ok';
+  return (
+    <div className="yj-card yj-chk">
+      <div className="yj-card__top">
+        <span className={`yj-${level}`}>
+          <Icon
+            name={level === 'err' ? 'xCircle' : level === 'wn' ? 'info' : 'checkCircle'}
+            size={14}
+          />
+        </span>
+        <span className="yj-card__ttl">
+          <PlatformIcon platform={list.platform} size={14} />
+          {t('yejian.checkTitle', { platform: platformName(list.platform) })}
+        </span>
+        <span className="yj-card__meta">
+          {t('yejian.checkMeta', {
+            suggestion: list.counts.suggestion,
+            blocking: list.counts.blocking,
+          })}
+        </span>
+      </div>
+      <ul className="yj-chkl">
+        {bad.map((item) => (
+          <li key={item.id} className={`yj-chkl__r yj-chkl__r--${item.level}`}>
+            <Icon name={CHECK_LEVEL_ICON[item.level]} size={14} />
+            <span>
+              <b>{checkItemName(item, list.platform)}</b> {checkDetail(item)}
+            </span>
+          </li>
+        ))}
+        {ok.length > 0 && (
+          <li className="yj-chkl__r yj-chkl__r--ok">
+            <Icon name="checkCircle" size={14} />
+            <span>
+              {t('yejian.checkOk', {
+                names: ok.map((i) => checkItemName(i, list.platform)).join('、'),
+              })}
+            </span>
+          </li>
+        )}
+      </ul>
+      <div className="yj-card__acts">
+        <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={onDiscuss}>
+          {t('yejian.discuss')}
+        </button>
+      </div>
+      <p className="yj-card__note">{t('yejian.checkNote')}</p>
+    </div>
+  );
+}
+
+export function YejianPanel(props: YejianPanelProps) {
+  const {
+    conversation,
+    fullText,
+    rewrite,
+    selection,
+    selectionText,
+    readOnly,
+    workId,
+    selected,
+    onLocate,
+    onLocateField,
+    onOpenSettings,
+    onOpenPrompts,
+    onNotice,
+    onExtract,
+    tabRequest,
+    bodyWords,
+  } = props;
+  const s = useStore(conversation);
+  const ft = useStore(fullText);
+  const rw = useStore(rewrite);
+  const reveal = useReveal(conversation);
+  const frame = useWorkFrameOf((f) => [f.mode(workId), f.currentPlatform(workId)]);
+  const stage = frame.mode(workId);
+  const platform: Platform = frame.currentPlatform(workId) ?? 'xiaohongshu';
+  const { state: choices } = useAiLibrary();
+  const prompts = choices.prompts ?? [];
+  const custom = prompts.filter(
+    (p) => !p.builtin && (p.scene === 'selection' || p.scene === 'full'),
+  );
+
+  const [view, setView] = useState<'thread' | 'image'>('thread');
+  useEffect(() => {
+    if (tabRequest !== undefined) setView(tabRequest.tab === 'image' ? 'image' : 'thread');
+  }, [tabRequest]);
+
+  // ---- target --------------------------------------------------------------------------------
+  const [choice, setChoice] = useState<Choice>({ kind: 'auto' });
+  // Selecting text in the editor makes it the target again (「原稿 · 選取」).
+  const lastSelected = useRef(selected);
+  useEffect(() => {
+    if (selected && !lastSelected.current) setChoice({ kind: 'auto' });
+    lastSelected.current = selected;
+  }, [selected, selection.range]);
+
+  const autoShown = (): Shown => {
+    const range = selection.range;
+    if (range === null)
+      return {
+        target: { kind: 'body', scope: 'full' },
+        label: t('yejian.bodyFull'),
+        count: bodyWords,
+        platform: null,
+      };
+    const label = selected ? t('yejian.selLabel') : selection.label;
+    return {
+      target: { kind: 'body', scope: selected ? 'range' : 'paragraph', range, label },
+      label: selected ? t('yejian.bodySel') : `${t('yejian.draftPrefix')}${selection.label}`,
+      count: selection.words,
+      platform: null,
+    };
+  };
+  const shown: Shown =
+    choice.kind === 'auto'
+      ? autoShown()
+      : choice.kind === 'full'
+        ? {
+            target: { kind: 'body', scope: 'full' },
+            label: t('yejian.bodyFull'),
+            count: bodyWords,
+            platform: null,
+          }
+        : {
+            target: { kind: 'variant', platform: choice.platform, field: choice.field },
+            label: t('yejian.variantTarget', {
+              platform: platformName(choice.platform),
+              field: fieldName(choice.field, choice.platform),
+            }),
+            count: null,
+            platform: choice.platform,
+          };
+
+  // ---- composer ------------------------------------------------------------------------------
+  const [text, setText] = useState('');
+  const [composing, setComposing] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  // 取消 or Esc gives the focus back to what asked (a quick action, or the box).
+  const opener = useRef<HTMLElement | null>(null);
+  const cancelConfirm = () => {
+    setConfirm(null);
+    const back = opener.current;
+    opener.current = null;
+    if (back?.isConnected === true) back.focus();
+    else box.current?.focus();
+  };
+  // Focused as it mounts, so a ↩ pressed right after the quick action lands here.
+  const focusOnMount = useCallback((el: HTMLButtonElement | null) => {
+    el?.focus();
+  }, []);
+  const [confirm, setConfirm] = useState<{
+    text: string;
+    command: ConversationCommand;
+  } | null>(null);
+  const [clearAsk, setClearAsk] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const block = s.block ?? ft.block;
+  const streaming = conversation.streaming();
+  const busy = readOnly || s.sending || streaming !== null || ft.phase === 'loading';
+
+  const model = currentModel(choices, 'rewrite');
+  const language = choices.preferences?.output_language;
+
+  const send = useCallback(
+    (input: { text: string; target: ConversationTarget; command?: ConversationCommand }) => {
+      setText('');
+      setConfirm(null);
+      void conversation.send({
+        ...input,
+        model,
+        ...(language === undefined ? {} : { language }),
+      });
+    },
+    [conversation, model, language],
+  );
+
+  /** A command on the round's target; one that rewrites the whole text asks first. */
+  const runOnTarget = (command: ConversationCommand, extra: string, target = shown.target) => {
+    if (busy) return;
+    if (
+      target.kind === 'body' &&
+      target.scope === 'full' &&
+      command.name !== 'check_publish' &&
+      command.name !== 'extract'
+    ) {
+      opener.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setConfirm({ text: extra, command });
+      return;
+    }
+    send({ text: extra, target, command });
+  };
+
+  const fieldTarget = (field: ConversationVariantField): ConversationTarget => ({
+    kind: 'variant',
+    platform: shown.platform ?? platform,
+    field,
+  });
+
+  const runCommand = (key: CommandKey, extra: string) => {
+    switch (key) {
+      case 'polish':
+      case 'shorten':
+      case 'expand':
+        runOnTarget({ name: key }, extra);
+        return;
+      case 'tone':
+        if (extra === '') {
+          setText(`${t('yejian.cmdTone')} `);
+          conversation.dismissNotice();
+          onNotice(t('yejian.toneNeeded'));
+          box.current?.focus();
+          return;
+        }
+        runOnTarget({ name: 'tone', tone: extra }, '');
+        return;
+      case 'full':
+        setChoice({ kind: 'full' });
+        runOnTarget({ name: 'polish' }, extra, { kind: 'body', scope: 'full' });
+        return;
+      case 'shortTitle':
+        send({ text: extra, target: fieldTarget('title'), command: { name: 'shorten' } });
+        return;
+      case 'shortSummary':
+        send({ text: extra, target: fieldTarget('summary'), command: { name: 'shorten' } });
+        return;
+      case 'addTags':
+        send({ text: extra, target: fieldTarget('tags'), command: { name: 'expand' } });
+        return;
+      case 'extract':
+        if (stage === 'create' && onExtract !== undefined && shown.target.kind === 'body') {
+          setText('');
+          onExtract();
+          return;
+        }
+        send({ text: extra, target: fieldTarget('title'), command: { name: 'extract' } });
+        return;
+      case 'check':
+        send({ text: extra, target: shown.target, command: { name: 'check_publish' } });
+        return;
+    }
+  };
+
+  const runPrompt = (prompt: Prompt, extra: string) => {
+    if (prompt.scene === 'full') {
+      if (ft.block !== null || busy) return;
+      setText('');
+      void fullText.generate({
+        promptId: prompt.id,
+        promptName: prompt.name,
+        ...(extra === '' ? {} : { instruction: extra }),
+        model,
+      });
+      return;
+    }
+    runOnTarget({ name: 'prompt', prompt_id: prompt.id }, extra);
+  };
+
+  /** Typed 「/潤色 再口語一點」 runs the command with the rest as its words. */
+  const submit = () => {
+    const v = text.trim();
+    if (v === '' || busy) return;
+    if (v.startsWith('/')) {
+      const head = v.split(/\s/u)[0] ?? '';
+      const rest = v.slice(head.length).trim();
+      const key = (Object.keys(COMMAND_LABEL) as CommandKey[]).find(
+        (k) => t(COMMAND_LABEL[k]) === head,
+      );
+      if (key !== undefined) {
+        runCommand(key, rest);
+        return;
+      }
+      const prompt = custom.find((p) => `/${p.name}` === head);
+      if (prompt !== undefined) {
+        runPrompt(prompt, rest);
+        return;
+      }
+    }
+    send({ text: v, target: shown.target });
+  };
+
+  const onSelectCommand = (value: string) => {
+    if (value.startsWith(PROMPT_PREFIX)) {
+      const prompt = custom.find((p) => p.id === value.slice(PROMPT_PREFIX.length));
+      if (prompt !== undefined) runPrompt(prompt, '');
+      return;
+    }
+    const key = value as CommandKey;
+    if (key === 'tone') {
+      setText(`${t('yejian.cmdTone')} `);
+      requestAnimationFrame(() => {
+        const el = box.current;
+        if (el === null) return;
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      });
+      return;
+    }
+    setText('');
+    runCommand(key, '');
+  };
+
+  // ---- thread and 回到最新 ----------------------------------------------------------------------
+  const thread = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const stick = useRef(true);
+  const [away, setAway] = useState(false);
+  const [unread, setUnread] = useState(false);
+  const onScroll = () => {
+    const el = thread.current;
+    if (el === null) return;
+    const far = el.scrollHeight - el.scrollTop - el.clientHeight > NEAR_BOTTOM;
+    stick.current = !far;
+    setAway(far);
+    if (!far) setUnread(false);
+  };
+  const toBottom = () => {
+    const el = thread.current;
+    if (el !== null) el.scrollTop = el.scrollHeight;
+  };
+  useLayoutEffect(() => {
+    const el = content.current;
+    if (el === null) return;
+    const ro = new ResizeObserver(() => {
+      if (stick.current) toBottom();
+      else setUnread(true);
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+    };
+  }, [view]);
+  // Sending always shows the newest.
+  const lastAuthor = s.messages.findLast((m) => m.role === 'author')?.id ?? null;
+  useLayoutEffect(() => {
+    stick.current = true;
+    setAway(false);
+    setUnread(false);
+    toBottom();
+  }, [lastAuthor]);
+
+  // ---- cards ---------------------------------------------------------------------------------
+  const lastResult = s.messages.findLast((m) => m.result !== null && !s.restored.has(m.id))?.id;
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const [diffOpen, setDiffOpen] = useState<ReadonlySet<string>>(new Set());
+  const [diffs, setDiffs] = useState<ReadonlyMap<string, { before: string; after: string }>>(
+    new Map(),
+  );
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const loadDiff = (m: ConversationMessage) => {
+    if (diffs.has(m.id)) return;
+    void conversation.diffOf(m).then((d) => {
+      if (d !== null) setDiffs((old) => new Map(old).set(m.id, d));
+    });
+  };
+  const toggleDiff = (m: ConversationMessage) => {
+    const next = new Set(diffOpen);
+    if (next.has(m.id)) next.delete(m.id);
+    else {
+      next.add(m.id);
+      loadDiff(m);
+    }
+    setDiffOpen(next);
+  };
+  // The newest result opens its diff; a long one (原文／改後) once the reveal says so.
+  useEffect(() => {
+    if (lastResult === undefined) return;
+    const m = s.messages.find((x) => x.id === lastResult);
+    if (m === undefined || m.result?.kind === 'extract') return;
+    setDiffOpen((old) => (old.has(m.id) ? old : new Set(old).add(m.id)));
+    loadDiff(m);
+  }, [lastResult]);
+
+  // ⌘Z in 頁間 (outside its text box) takes the newest write back, as the old AI panel did.
+  const onUndoKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.nativeEvent.isComposing || !e.metaKey || e.shiftKey || e.altKey || e.ctrlKey) return;
+    if (e.key.toLowerCase() !== 'z' || readOnly || lastResult === undefined) return;
+    const el = e.target;
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return;
+    const m = s.messages.find((x) => x.id === lastResult);
+    if (m === undefined || !conversation.canRestore(m)) return;
+    e.preventDefault();
+    void conversation.restore(m.id);
+  };
+
+  const copy = (id: string, value: string) => {
+    void navigator.clipboard.writeText(value).then(() => {
+      setCopied(id);
+      setTimeout(() => {
+        setCopied((c) => (c === id ? null : c));
+      }, 2000);
+    });
+  };
+
+  const locate = (m: ConversationMessage) => {
+    const r = m.result;
+    if (r?.kind === 'body') onLocate(r.range);
+    else if (r?.kind === 'variant') onLocateField(r.platform, r.field);
+    else if (r?.kind === 'extract') onLocateField(r.platform, 'title');
+    else if (m.target.kind === 'body')
+      onLocate(m.target.scope === 'full' ? { start: 0, end: 0 } : m.target.range);
+    else onLocateField(m.target.platform, m.target.field);
+  };
+
+  const retry = (m: ConversationMessage) => {
+    const author = s.messages.find((x) => x.id === m.reply_to);
+    if (author === undefined || busy) return;
+    send({
+      text: author.text,
+      target: author.target,
+      ...(author.command === null ? {} : { command: author.command }),
+    });
+  };
+
+  const resultTitle = (m: ConversationMessage, r: ConversationWriteResult): string => {
+    const title =
+      r.kind === 'body'
+        ? t(DONE_BODY[m.command?.name ?? 'prompt'] ?? 'yejian.doneBody', {
+            target: bodyLabel(m.target),
+          })
+        : r.kind === 'variant'
+          ? t('yejian.doneVariant', { field: fieldName(r.field, r.platform) })
+          : t('yejian.doneExtract');
+    return s.restored.has(m.id) ? t('yejian.restoredTitle', { title }) : title;
+  };
+
+  const resultCard = (m: ConversationMessage, r: ConversationWriteResult) => {
+    const restored = s.restored.has(m.id);
+    const open = m.id === lastResult || opened.has(m.id);
+    const plat = r.kind === 'body' ? null : r.platform;
+    if (!open)
+      return (
+        <div className="yj-mini" key={`r-${m.id}`}>
+          <span className={restored ? '' : 'yj-ok'}>
+            <Icon name={restored ? 'undo' : 'check'} size={14} />
+          </span>
+          {plat !== null && <PlatformIcon platform={plat} size={14} />}
+          <span className="yj-mini__t">{resultTitle(m, r)}</span>
+          <button
+            type="button"
+            className="yj-link"
+            onClick={() => {
+              setOpened(new Set(opened).add(m.id));
+              setDiffOpen(new Set(diffOpen).add(m.id));
+              loadDiff(m);
+            }}
+          >
+            {t('yejian.view')}
+          </button>
+        </div>
+      );
+    const canRestore = conversation.canRestore(m);
+    const d = diffs.get(m.id);
+    const showDiff = r.kind !== 'extract' && diffOpen.has(m.id);
+    return (
+      <div
+        className="yj-card"
+        key={`r-${m.id}`}
+        data-result={r.kind}
+        aria-label={resultTitle(m, r)}
+      >
+        <div className="yj-card__top">
+          <span className={restored ? '' : 'yj-ok'}>
+            <Icon name={restored ? 'undo' : 'checkCircle'} size={14} />
+          </span>
+          <span className="yj-card__ttl">
+            {plat !== null && <PlatformIcon platform={plat} size={14} />}
+            {resultTitle(m, r)}
+          </span>
+          <span className="yj-card__meta">
+            {r.kind === 'extract'
+              ? t('yejian.extractFields', {
+                  count: r.fields.filter((f) => f.status === 'written').length,
+                })
+              : t('yejian.lengths', { before: r.before_chars, after: r.after_chars })}
+          </span>
+        </div>
+        {showDiff && d !== undefined && <Diff before={d.before} after={d.after} />}
+        <div className="yj-card__acts">
+          <button
+            type="button"
+            className="ui-btn ui-btn--secondary ui-btn--sm"
+            onClick={() => {
+              locate(m);
+            }}
+          >
+            <Icon name="follow" size={14} />
+            {t('yejian.locate')}
+          </button>
+          {!restored && (
+            <button
+              type="button"
+              className="ui-btn ui-btn--secondary ui-btn--sm"
+              disabled={!canRestore || readOnly}
+              title={canRestore ? undefined : t('yejian.restoreGone')}
+              onClick={() => {
+                void conversation.restore(m.id);
+              }}
+            >
+              <Icon name="undo" size={14} />
+              {t('yejian.restore')}
+            </button>
+          )}
+          {r.kind !== 'extract' && (
+            <button
+              type="button"
+              className="ui-btn ui-btn--secondary ui-btn--sm"
+              aria-expanded={diffOpen.has(m.id)}
+              onClick={() => {
+                toggleDiff(m);
+              }}
+            >
+              {diffOpen.has(m.id) ? t('yejian.diffHide') : t('yejian.diff')}
+              <Icon name={diffOpen.has(m.id) ? 'chevronUp' : 'chevronDown'} size={14} />
+            </button>
+          )}
+          {m.id === lastResult && reveal.playing !== null && (
+            // 立即顯示 only ends the playback; 停止 (while replying) is what cancels.
+            <button
+              type="button"
+              className="ui-btn ui-btn--ghost ui-btn--sm yj-reveal-now"
+              onClick={() => {
+                revealFor(conversation).skip();
+              }}
+            >
+              {t('workV2.revealNow')}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const candidateCard = (m: ConversationMessage) => {
+    const c = m.conflict;
+    if (c === null || s.dismissed.has(m.id)) return null;
+    const applied = s.applied.has(m.id);
+    return (
+      <div className="yj-card yj-cand" key={`c-${m.id}`}>
+        <div className="yj-card__top">
+          <span className="yj-wn">
+            <Icon name="alert" size={14} />
+          </span>
+          <span className="yj-card__ttl">
+            {m.target.kind === 'variant' && <PlatformIcon platform={m.target.platform} size={14} />}
+            {applied ? t('yejian.candApplied') : t('yejian.candTitle')}
+          </span>
+        </div>
+        <p className="yj-card__note">
+          {m.target.kind === 'variant' ? t('yejian.candWhyVariant') : t('yejian.candWhyBody')}
+        </p>
+        <div className="yj-cand__text">{c.candidate}</div>
+        <div className="yj-card__acts">
+          <button
+            type="button"
+            className="ui-btn ui-btn--secondary ui-btn--sm"
+            onClick={() => {
+              locate(m);
+            }}
+          >
+            <Icon name="follow" size={14} />
+            {t('yejian.candCheck')}
+          </button>
+          {!applied && (
+            <button
+              type="button"
+              className="ui-btn ui-btn--secondary ui-btn--sm"
+              disabled={readOnly}
+              onClick={() => {
+                void conversation.applyCandidate(m.id);
+              }}
+            >
+              {t('yejian.candApply')}
+            </button>
+          )}
+          <button
+            type="button"
+            className="ui-btn ui-btn--secondary ui-btn--sm"
+            onClick={() => {
+              copy(m.id, c.candidate);
+            }}
+          >
+            <Icon name="copy" size={14} />
+            {copied === m.id ? t('yejian.copied') : t('yejian.copy')}
+          </button>
+          <button
+            type="button"
+            className="ui-btn ui-btn--secondary ui-btn--sm"
+            onClick={() => {
+              conversation.dismiss(m.id);
+            }}
+          >
+            {t('yejian.discard')}
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const item = (m: ConversationMessage): ReactNode[] => {
+    if (m.role === 'author') {
+      const cmd = commandText(m.command, prompts);
+      const words = m.command?.name === 'tone' ? (m.command.tone ?? '') : m.text;
+      return [
+        <div className="yj-u" key={m.id}>
+          {cmd !== '' && <span className="yj-u__cmd">{cmd}</span>}
+          {words}
+        </div>,
+      ];
+    }
+    const out: ReactNode[] = [];
+    const target = bodyLabel(m.target);
+    // A command's card says what it did (or why it is kept): its summary line would repeat it.
+    const told = m.command !== null && (m.result !== null || m.status === 'conflict');
+    if ((m.text !== '' && !told) || m.status === 'streaming')
+      out.push(<StreamText key={m.id} text={m.text} streaming={m.status === 'streaming'} />);
+    if (m.status === 'streaming')
+      out.push(
+        <StatusRow
+          key={`s-${m.id}`}
+          icon={s.writing.has(m.id) ? 'stageCreate' : 'spark'}
+          action={
+            m.ai_job_id === null ? undefined : (
+              <button
+                type="button"
+                className="ui-btn ui-btn--secondary ui-btn--sm"
+                onClick={() => {
+                  void conversation.stop(m.id);
+                }}
+              >
+                {t('yejian.stop')}
+              </button>
+            )
+          }
+        >
+          {s.writing.has(m.id) ? t('yejian.writing', { target }) : t('yejian.replying')}
+        </StatusRow>,
+      );
+    if (m.status === 'stopped')
+      out.push(
+        <StatusRow
+          key={`s-${m.id}`}
+          icon="stageCreate"
+          action={
+            <button
+              type="button"
+              className="ui-btn ui-btn--secondary ui-btn--sm"
+              disabled={busy}
+              onClick={() => {
+                retry(m);
+              }}
+            >
+              {t('yejian.retry')}
+            </button>
+          }
+        >
+          {t('yejian.stopped', { target })}
+        </StatusRow>,
+      );
+    if (m.status === 'failed') {
+      const reason = FAILURE_LABEL[m.error_code ?? 'unknown'];
+      out.push(
+        <StatusRow
+          key={`s-${m.id}`}
+          icon="alertCircle"
+          error
+          action={
+            <button
+              type="button"
+              className="ui-btn ui-btn--secondary ui-btn--sm"
+              disabled={busy}
+              onClick={() => {
+                retry(m);
+              }}
+            >
+              {t('yejian.retry')}
+            </button>
+          }
+        >
+          {m.command === null
+            ? t('yejian.failedReply', { reason })
+            : t('yejian.failedWrite', { reason })}
+        </StatusRow>,
+      );
+    }
+    if (m.status === 'conflict') {
+      const card = candidateCard(m);
+      if (card !== null) out.push(card);
+    }
+    if (m.result !== null) out.push(resultCard(m, m.result));
+    for (const list of m.checklists ?? [])
+      out.push(
+        <CheckCard
+          key={`k-${m.id}-${list.platform}`}
+          list={list}
+          onDiscuss={() => {
+            setChoice({ kind: 'variant', platform: list.platform, field: 'title' });
+            box.current?.focus();
+          }}
+        />,
+      );
+    return out;
+  };
+
+  // ---- render --------------------------------------------------------------------------------
+  if (view === 'image')
+    return (
+      <div className="yj">
+        <div className="yjh">
+          <button
+            type="button"
+            className="ui-btn ui-btn--ghost ui-btn--sm"
+            onClick={() => {
+              setView('thread');
+            }}
+          >
+            <Icon name="chevronLeft" size={14} />
+            {t('yejian.back')}
+          </button>
+        </div>
+        <div className="yj-images">
+          <AiImageTab
+            images={props.images}
+            selectionText={selectionText}
+            readOnly={readOnly}
+            insertOffset={props.insertOffset}
+            onOpenSettings={onOpenSettings}
+            onNotice={onNotice}
+          />
+        </div>
+      </div>
+    );
+
+  const rewriteActive = rw.phase !== 'idle' || rw.done !== null || rw.notice !== null;
+  const empty =
+    s.loaded &&
+    s.messages.length === 0 &&
+    ft.results.length === 0 &&
+    ft.phase === 'idle' &&
+    !rewriteActive;
+  const quick = QUICK[stage];
+  const examples = [t('yejian.example1'), t('yejian.example2'), t('yejian.example3')];
+
+  return (
+    <div className="yj" onKeyDown={onUndoKey}>
+      <div className="yjh">
+        <span className="yjh__ctx">{t('yejian.ctx')}</span>
+        <Menu modal={false}>
+          <MenuTrigger
+            className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon"
+            aria-label={t('yejian.more')}
+          >
+            <Icon name="more" size={16} />
+          </MenuTrigger>
+          <MenuContent
+            className="pop yj-pop"
+            aria-label={t('yejian.more')}
+            side="bottom"
+            align="end"
+            sideOffset={4}
+          >
+            {onOpenPrompts !== undefined && (
+              <MenuItem className="yj-pop__op" onClick={onOpenPrompts}>
+                <Icon name="prompt" size={14} />
+                {t('yejian.manage')}
+              </MenuItem>
+            )}
+            <MenuItem
+              className="yj-pop__op"
+              onClick={() => {
+                setView('image');
+              }}
+            >
+              <Icon name="image" size={14} />
+              {t('yejian.images')}
+            </MenuItem>
+            <MenuSeparator className="yj-pop__sep" />
+            <MenuItem
+              className="yj-pop__op"
+              disabled={s.messages.length === 0}
+              onClick={() => {
+                setClearAsk(true);
+              }}
+            >
+              <Icon name="trash" size={14} />
+              {t('yejian.clear')}
+            </MenuItem>
+          </MenuContent>
+        </Menu>
+      </div>
+
+      {clearAsk && (
+        <div className="yj-confirm" role="alertdialog" aria-label={t('yejian.clear')}>
+          <span>{t('yejian.clearAsk')}</span>
+          <div className="yj-confirm__acts">
+            <button
+              type="button"
+              className="ui-btn ui-btn--primary ui-btn--sm"
+              onClick={() => {
+                setClearAsk(false);
+                void conversation.clear();
+              }}
+            >
+              {t('yejian.clearGo')}
+            </button>
+            <button
+              type="button"
+              className="ui-btn ui-btn--secondary ui-btn--sm"
+              onClick={() => {
+                setClearAsk(false);
+              }}
+            >
+              {t('common.cancel')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="yj-thread" ref={thread} onScroll={onScroll} aria-live="off">
+        <div className="yj-thread__in" ref={content}>
+          {block !== null && <BlockNotice block={block} onOpenSettings={onOpenSettings} />}
+          {s.hasMore && (
+            <button
+              type="button"
+              className="yj-link yj-older"
+              onClick={() => {
+                stick.current = false;
+                void conversation.loadOlder();
+              }}
+            >
+              {t('yejian.olderLoad')}
+            </button>
+          )}
+          {empty ? (
+            <div className="yj-empty">
+              <p className="yj-empty__title">{t('yejian.emptyTitle')}</p>
+              <p className="yj-empty__lead">{t('yejian.emptyLead')}</p>
+              {examples.map((ex) => (
+                <button
+                  key={ex}
+                  type="button"
+                  className="yj-ex"
+                  disabled={busy || block !== null}
+                  onClick={() => {
+                    send({ text: ex, target: shown.target });
+                  }}
+                >
+                  <Icon name="stageCreate" size={14} />
+                  {ex}
+                </button>
+              ))}
+            </div>
+          ) : (
+            s.messages.flatMap(item)
+          )}
+          {rewriteActive && (
+            <RewriteCards
+              rewrite={rewrite}
+              readOnly={readOnly}
+              revisionNumber={props.revisionNumber}
+            />
+          )}
+          <FullTextResults
+            results={ft.results}
+            busy={ft.phase === 'loading' || busy}
+            readOnly={readOnly}
+            onRegenerate={(id) => {
+              void fullText.regenerate(id);
+            }}
+            onRemove={(id) => {
+              fullText.remove(id);
+            }}
+            onNotice={onNotice}
+          />
+          {ft.phase === 'loading' && ft.running !== null && (
+            <StatusRow
+              icon="spark"
+              action={
+                <button
+                  type="button"
+                  className="ui-btn ui-btn--secondary ui-btn--sm"
+                  onClick={() => {
+                    void fullText.stop();
+                  }}
+                >
+                  {t('yejian.stop')}
+                </button>
+              }
+            >
+              {ft.running.promptName}
+            </StatusRow>
+          )}
+          {ft.phase === 'failed' && ft.failure !== null && (
+            <StatusRow
+              icon="alertCircle"
+              error
+              action={
+                <button
+                  type="button"
+                  className="ui-btn ui-btn--secondary ui-btn--sm"
+                  onClick={() => {
+                    void fullText.retry();
+                  }}
+                >
+                  {t('yejian.retry')}
+                </button>
+              }
+            >
+              {t('yejian.failedReply', {
+                reason:
+                  ft.failure.code === null ? ft.failure.message : FAILURE_LABEL[ft.failure.code],
+              })}
+            </StatusRow>
+          )}
+        </div>
+      </div>
+      {away && unread && (
+        <div className="yj-latest-wrap">
+          <button
+            type="button"
+            className="yj-latest"
+            onClick={() => {
+              stick.current = true;
+              setUnread(false);
+              toBottom();
+            }}
+          >
+            <Icon name="chevronDown" size={14} />
+            {t('yejian.latest')}
+          </button>
+        </div>
+      )}
+
+      <div className="yj-composer">
+        {s.notice !== null && (
+          <p className="yj-notice" role="alert">
+            {s.notice}
+            <button
+              type="button"
+              className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon"
+              aria-label={t('common.close')}
+              onClick={() => {
+                conversation.dismissNotice();
+              }}
+            >
+              <Icon name="close" size={12} />
+            </button>
+          </p>
+        )}
+        <div className="yj-qa">
+          {quick.map((k) => (
+            <button
+              key={k}
+              type="button"
+              disabled={busy || block !== null}
+              onClick={() => {
+                runCommand(k, '');
+              }}
+            >
+              {t(COMMAND_LABEL[k])}
+            </button>
+          ))}
+        </div>
+        {confirm !== null && (
+          <div className="yj-confirm" role="alertdialog" aria-label={t('yejian.fullAria')}>
+            <div>
+              <b>{t('yejian.fullAsk', { count: bodyWords })}</b>
+              <p className="yj-confirm__note">{t('yejian.fullNote')}</p>
+            </div>
+            <div className="yj-confirm__acts">
+              <button
+                id="yj-confirm-go"
+                ref={focusOnMount}
+                type="button"
+                className="ui-btn ui-btn--primary ui-btn--sm"
+                onClick={() => {
+                  send({
+                    text: confirm.text,
+                    target: { kind: 'body', scope: 'full' },
+                    command: confirm.command,
+                  });
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    cancelConfirm();
+                  } else if (e.key === 'Enter') {
+                    // ↩ sends here, before anything listening on the window takes the key.
+                    e.preventDefault();
+                    e.stopPropagation();
+                    send({
+                      text: confirm.text,
+                      target: { kind: 'body', scope: 'full' },
+                      command: confirm.command,
+                    });
+                  }
+                }}
+              >
+                {t('yejian.fullGo')} <span className="yj-kbd yj-kbd--on">↩</span>
+              </button>
+              <button
+                type="button"
+                className="ui-btn ui-btn--secondary ui-btn--sm"
+                onClick={cancelConfirm}
+              >
+                {t('common.cancel')} <span className="yj-kbd">Esc</span>
+              </button>
+            </div>
+          </div>
+        )}
+        <div className="yj-box">
+          <TriggerMenu
+            triggers={[{ char: '/', boundary: 'start' }]}
+            onOpenChange={(open) => {
+              setMenuOpen(open);
+            }}
+            onSelect={(value: string, details) => {
+              details.preventDefault();
+              onSelectCommand(value);
+            }}
+          >
+            <TriggerMenuInput
+              ref={box}
+              aria-label={t('yejian.inputLabel')}
+              placeholder={t('yejian.placeholder')}
+              value={text}
+              disabled={readOnly}
+              onChange={(e) => {
+                setText(e.currentTarget.value);
+              }}
+              onCompositionStart={() => {
+                setComposing(true);
+              }}
+              onCompositionEnd={() => {
+                setComposing(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.shiftKey || menuOpen) return;
+                // The Enter that picks an IME candidate never sends.
+                if (e.nativeEvent.isComposing || composing) return;
+                e.preventDefault();
+                if (confirm !== null) {
+                  send({
+                    text: confirm.text,
+                    target: { kind: 'body', scope: 'full' },
+                    command: confirm.command,
+                  });
+                  return;
+                }
+                submit();
+              }}
+            />
+            <div className="visually-hidden">
+              <TriggerMenuStatus />
+            </div>
+            <TriggerMenuContent
+              className="pop yj-pop yj-slash"
+              side="top"
+              align="start"
+              sideOffset={8}
+            >
+              <TriggerMenuEmpty className="yj-pop__hd">{t('yejian.cmdEmpty')}</TriggerMenuEmpty>
+              <TriggerMenuList aria-label={t('yejian.commandsLabel')}>
+                <TriggerMenuGroup>
+                  <TriggerMenuGroupLabel className="yj-pop__hd">
+                    {t('yejian.groupRewrite')}
+                  </TriggerMenuGroupLabel>
+                  {REWRITE_CMDS.map((k) => (
+                    <TriggerMenuItem
+                      key={k}
+                      value={k}
+                      label={t(COMMAND_LABEL[k]).slice(1)}
+                      keywords={[t(COMMAND_DESC[k])]}
+                      className="yj-pop__op"
+                      disabled={busy || block !== null}
+                    >
+                      <b>{t(COMMAND_LABEL[k])}</b>
+                      <span className="yj-pop__d">{t(COMMAND_DESC[k])}</span>
+                    </TriggerMenuItem>
+                  ))}
+                </TriggerMenuGroup>
+                <TriggerMenuGroup>
+                  <TriggerMenuGroupLabel className="yj-pop__hd">
+                    {t('yejian.groupPlatform')}
+                  </TriggerMenuGroupLabel>
+                  {PLATFORM_CMDS.map((k) => (
+                    <TriggerMenuItem
+                      key={k}
+                      value={k}
+                      label={t(COMMAND_LABEL[k]).slice(1)}
+                      keywords={[t(COMMAND_DESC[k])]}
+                      className="yj-pop__op"
+                      disabled={busy || (k !== 'check' && block !== null)}
+                    >
+                      <b>{t(COMMAND_LABEL[k])}</b>
+                      <span className="yj-pop__d">{t(COMMAND_DESC[k])}</span>
+                    </TriggerMenuItem>
+                  ))}
+                </TriggerMenuGroup>
+                {custom.some((p) => p.scene === 'full') && (
+                  <TriggerMenuGroup>
+                    <TriggerMenuGroupLabel className="yj-pop__hd">
+                      {t('yejian.groupAnswer')}
+                    </TriggerMenuGroupLabel>
+                    {custom
+                      .filter((p) => p.scene === 'full')
+                      .map((p) => (
+                        <TriggerMenuItem
+                          key={p.id}
+                          value={`${PROMPT_PREFIX}${p.id}`}
+                          label={p.name}
+                          className="yj-pop__op"
+                          disabled={busy || ft.block !== null}
+                        >
+                          <b>/{p.name}</b>
+                          <span className="yj-pop__d">{t('yejian.promptFull')}</span>
+                        </TriggerMenuItem>
+                      ))}
+                  </TriggerMenuGroup>
+                )}
+                {custom.some((p) => p.scene === 'selection') && (
+                  <TriggerMenuGroup>
+                    <TriggerMenuGroupLabel className="yj-pop__hd">
+                      {t('yejian.groupMine')}
+                    </TriggerMenuGroupLabel>
+                    {custom
+                      .filter((p) => p.scene === 'selection')
+                      .map((p) => (
+                        <TriggerMenuItem
+                          key={p.id}
+                          value={`${PROMPT_PREFIX}${p.id}`}
+                          label={p.name}
+                          className="yj-pop__op"
+                          disabled={busy || block !== null}
+                        >
+                          <b>/{p.name}</b>
+                          <span className="yj-pop__d">{t('yejian.promptSel')}</span>
+                        </TriggerMenuItem>
+                      ))}
+                  </TriggerMenuGroup>
+                )}
+              </TriggerMenuList>
+              <div className="yj-pop__ft">
+                <span>{t('yejian.cmdFoot')}</span>
+                {onOpenPrompts !== undefined && (
+                  <button
+                    type="button"
+                    className="yj-link yj-pop__manage"
+                    // Keeps the box's focus, so the list stays open until the page changes.
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                    }}
+                    onClick={onOpenPrompts}
+                  >
+                    {t('yejian.manage')}
+                  </button>
+                )}
+              </div>
+            </TriggerMenuContent>
+          </TriggerMenu>
+          <div className="yj-bfoot">
+            <TargetChip
+              shown={shown}
+              choice={choice}
+              selected={selected}
+              selection={selection}
+              bodyWords={bodyWords}
+              platform={platform}
+              onChoose={setChoice}
+            />
+            <span className="yj-sp" />
+            <div className="yj-lm">
+              <LanguageModelChip
+                sample={selectionText}
+                onError={onNotice}
+                onOpenServices={onOpenSettings}
+              />
+            </div>
+            <button
+              type="button"
+              className="yj-send"
+              aria-label={t('yejian.send')}
+              disabled={busy || block !== null || text.trim() === ''}
+              onClick={submit}
+            >
+              <Icon name="send" size={14} />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TargetChip({
+  shown,
+  choice,
+  selected,
+  selection,
+  bodyWords,
+  platform,
+  onChoose,
+}: {
+  shown: Shown;
+  choice: Choice;
+  selected: boolean;
+  selection: AiPanelProps['selection'];
+  bodyWords: number;
+  platform: Platform;
+  onChoose: (c: Choice) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const count = shown.count === null ? null : t('yejian.chars', { count: shown.count });
+  const value =
+    choice.kind === 'variant'
+      ? `v:${choice.platform}:${choice.field}`
+      : choice.kind === 'full' || selection.range === null
+        ? 'full'
+        : 'auto';
+  const radio = {
+    value,
+    onValueChange: (next: string) => {
+      setOpen(false);
+      if (next === 'auto') onChoose({ kind: 'auto' });
+      else if (next === 'full') onChoose({ kind: 'full' });
+      else {
+        const [, p, f] = next.split(':');
+        onChoose({
+          kind: 'variant',
+          platform: p as Platform,
+          field: f as ConversationVariantField,
+        });
+      }
+    },
+  };
+  const platforms: Platform[] =
+    choice.kind === 'variant' && choice.platform !== platform
+      ? [platform, choice.platform]
+      : [platform];
+  return (
+    <Menu open={open} modal={false} onOpenChange={setOpen}>
+      <MenuTrigger
+        className="yj-tchip"
+        aria-label={
+          count === null
+            ? t('yejian.targetAriaNoCount', { label: shown.label })
+            : t('yejian.targetAria', { label: shown.label, count: shown.count ?? 0 })
+        }
+      >
+        {shown.platform === null ? (
+          <Icon name="doc" size={14} />
+        ) : (
+          <PlatformIcon platform={shown.platform} size={14} />
+        )}
+        <span className="yj-tchip__l">{shown.label}</span>
+        {count !== null && <span className="yj-tchip__n">{count}</span>}
+        <Icon name="chevronDown" size={12} />
+      </MenuTrigger>
+      {open && (
+        <MenuContent
+          className="pop yj-pop yj-target"
+          aria-label={t('yejian.targetMenu')}
+          side="top"
+          align="start"
+          sideOffset={6}
+        >
+          <MenuRadioGroup {...radio}>
+            <MenuGroupLabel className="yj-pop__hd">{t('yejian.targetMenu')}</MenuGroupLabel>
+            <MenuRadioItem value="sel" label={t('yejian.bodySel')} className="yj-pop__op" disabled>
+              <Icon name="doc" size={14} />
+              <span>{t('yejian.bodySel')}</span>
+              <span className="yj-pop__r">
+                {selected && selection.range !== null
+                  ? t('yejian.chars', { count: selection.words })
+                  : t('yejian.selNote')}
+              </span>
+            </MenuRadioItem>
+            {selection.range !== null && (
+              <MenuRadioItem
+                value="auto"
+                label={selected ? t('yejian.bodySel') : selection.label}
+                className="yj-pop__op"
+              >
+                <Icon name="doc" size={14} />
+                <span>
+                  {selected ? t('yejian.bodySel') : `${t('yejian.draftPrefix')}${selection.label}`}
+                </span>
+                <span className="yj-pop__r">{t('yejian.chars', { count: selection.words })}</span>
+              </MenuRadioItem>
+            )}
+            <MenuRadioItem value="full" label={t('yejian.bodyFull')} className="yj-pop__op">
+              <Icon name="doc" size={14} />
+              <span>{t('yejian.bodyFull')}</span>
+              <span className="yj-pop__r">{t('yejian.chars', { count: bodyWords })}</span>
+            </MenuRadioItem>
+          </MenuRadioGroup>
+          {platforms.map((p) => (
+            // One radio group per section, sharing the value, so each label keys apart.
+            <MenuRadioGroup key={p} {...radio}>
+              <MenuGroupLabel className="yj-pop__hd">
+                {t('yejian.targetPlatform', { platform: platformName(p) })}
+              </MenuGroupLabel>
+              {fieldsOf(p).map((f) => (
+                <MenuRadioItem
+                  key={f}
+                  value={`v:${p}:${f}`}
+                  label={`${platformName(p)} · ${fieldName(f, p)}`}
+                  className="yj-pop__op"
+                >
+                  <PlatformIcon platform={p} size={14} />
+                  <span>
+                    {t('yejian.variantTarget', {
+                      platform: platformName(p),
+                      field: fieldName(f, p),
+                    })}
+                  </span>
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          ))}
+          <p className="yj-pop__ft">{t('yejian.targetFoot')}</p>
+        </MenuContent>
+      )}
+    </Menu>
+  );
+}

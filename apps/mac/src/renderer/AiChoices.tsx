@@ -251,6 +251,7 @@ export function ModelList({
   last,
   onPick,
   onOpenServices,
+  focusSearch = true,
 }: {
   models: AiModelsResponse | null;
   current: AiModelChoice | null;
@@ -258,6 +259,8 @@ export function ModelList({
   last: AiModelChoice | null;
   onPick: (choice: AiModelChoice) => void;
   onOpenServices: (() => void) | null;
+  /** The search takes the focus when the list opens (not under the language list). */
+  focusSearch?: boolean;
 }) {
   const [q, setQ] = useState('');
   const query = q.trim().toLowerCase();
@@ -291,7 +294,7 @@ export function ModelList({
         <Icon name="search" size={14} />
         <input
           // The search is what the menu opens for.
-          autoFocus
+          autoFocus={focusSearch}
           type="search"
           placeholder={t('ai.modelSearch')}
           aria-label={t('ai.modelSearch')}
@@ -522,6 +525,89 @@ export function LanguageModelSwitch({
         )}
       </ChoiceButton>
     </>
+  );
+}
+
+/**
+ * 頁間 (QC-209): the language and the model as one chip, 「跟隨原文 · opus-5-5」.
+ * One menu, the language above and the model below; when narrow the model
+ * name shortens first and the language stays whole.
+ */
+export function LanguageModelChip({
+  sample,
+  onError,
+  onOpenServices,
+}: {
+  sample: string;
+  onError: (text: string) => void;
+  onOpenServices: (() => void) | null;
+}) {
+  const { library, state } = useAiLibrary();
+  const lang = state.preferences?.output_language ?? 'follow';
+  const model = shownModel(state);
+  const last = currentModel(state, 'rewrite');
+  useEffect(() => {
+    void library?.loadModels();
+  }, [library]);
+  if (library === null) return null;
+  const save = (job: Promise<unknown>) => {
+    void job.catch(() => {
+      onError(t('ai.prefsFailed'));
+    });
+  };
+  const modelText = model === null ? null : model.model.replace(/^(claude|gemini)-/, '');
+  return (
+    <ChoiceButton
+      label={t('yejian.langModel')}
+      title={model === null ? languageChip(lang) : `${languageChip(lang)} · ${modelShort(model)}`}
+      className="tchip yj-lmchip"
+      place="above"
+      align="end"
+      popupWidth={280}
+      haspopup="listbox"
+      popup={(close) => (
+        <div className="yj-lmpop">
+          <LanguageList
+            value={lang}
+            sample={sample}
+            onPick={(next) => {
+              close();
+              save(library.setLanguage(next));
+            }}
+          />
+          <div className="yj-lmpop__sep" />
+          <span className="qpop__hd">{t('ai.modelLabel')}</span>
+          <ModelList
+            models={state.models}
+            current={model}
+            last={last}
+            focusSearch={false}
+            onPick={(next) => {
+              close();
+              save(library.setModel('rewrite', next));
+            }}
+            onOpenServices={
+              onOpenServices === null
+                ? null
+                : () => {
+                    close();
+                    onOpenServices();
+                  }
+            }
+          />
+        </div>
+      )}
+    >
+      <span className="yj-lmchip__lang">{languageChip(lang)}</span>
+      {modelText !== null && (
+        <>
+          <span className="yj-lmchip__dot" aria-hidden="true">
+            ·
+          </span>
+          <span className="chipsel__v">{modelText}</span>
+        </>
+      )}
+    </ChoiceButton>
   );
 }
 

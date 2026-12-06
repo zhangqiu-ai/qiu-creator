@@ -12,8 +12,8 @@ import { useExitFade } from './motion.js';
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
 import { t } from './i18n.js';
 import { BlockNotice, Failed, Generating, PRESETS, useStore } from './ai-parts.js';
-import { RewriteTabV2 } from './AiRewriteV2.js';
 import { isV2 } from './shell.js';
+import { YejianPanel, type YejianPanelProps } from './YejianPanel.js';
 
 /** What the 改寫 tab would rewrite: a range of the saved Markdown and its label. */
 export interface AiSelection {
@@ -48,6 +48,8 @@ export interface AiPanelProps {
   tabRequest?: { tab: AiTab; n: number };
   /** v2 (QC-161 M3): 提取發布資料, which runs in 適配. */
   onExtract?: () => void;
+  /** v2 (QC-209): the panel is 頁間, the work's conversation. */
+  yejian?: Omit<YejianPanelProps, keyof AiPanelProps>;
 }
 
 /** 標題 moved to the platform preview (QC-076): the editor keeps 改寫 and 圖片. */
@@ -72,6 +74,17 @@ export function AiPanel(props: AiPanelProps) {
   useEffect(() => {
     void library?.loadModels(true);
   }, [library, rw.block, props.refreshToken]);
+  if (isV2() && props.yejian !== undefined)
+    return (
+      <aside
+        ref={panelRef}
+        className="panel ai yj-panel"
+        aria-label={t('yejian.panelLabel')}
+        id="ai-panel"
+      >
+        <YejianPanel {...props} {...props.yejian} />
+      </aside>
+    );
   return (
     <aside ref={panelRef} className="panel ai" aria-label={t('ai.panelLabel')} id="ai-panel">
       {/* Tab keys and ARIA are UI SDK's Tabs (QC-124); the panel shown is the only one mounted, as before. */}
@@ -95,7 +108,7 @@ export function AiPanel(props: AiPanelProps) {
         </div>
         <TabsPanel value="rewrite" className="ai__tabpanel">
           {/* v2 (QC-161 M3): the AI inspector of the 檢查器 board, on the same sessions. */}
-          {isV2() ? <RewriteTabV2 {...props} /> : <RewriteTab {...props} />}
+          <RewriteTab {...props} />
         </TabsPanel>
         <TabsPanel value="image" className="ai__tabpanel">
           <AiImageTab

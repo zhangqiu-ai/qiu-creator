@@ -6,6 +6,7 @@ import { test } from '../fixtures/desktop.js';
 import { editMode, toLineEnd } from '../fixtures/editor.js';
 import { goTo } from '../fixtures/nav.js';
 import { editorSide, showSideTab } from '../fixtures/side.js';
+import { rewriteReply, yejianRewrite, yejianWritten } from '../fixtures/yejian.js';
 import { settleAfterDrop } from '../fixtures/dnd.js';
 
 /*
@@ -597,20 +598,23 @@ test('截圖：三種語言與深色', async ({ desktop }) => {
   await backend.client.ai.setKey('anthropic', 'fake-anthropic-key');
   const { notice } = backend.ai.providerStatus('anthropic');
   await backend.client.ai.consent('anthropic', notice.version);
-  upstream.script('anthropic', ok('anthropic', LONG.replaceAll('。', '，讀起來更順。')));
+  const rewritten = LONG.replaceAll('。', '，讀起來更順。');
+  // v2's 頁間 (QC-209) streams its reply: a rewrite command's reply is the new text.
+  upstream.script(
+    'anthropic',
+    V2 ? rewriteReply('anthropic', rewritten) : ok('anthropic', rewritten),
+  );
   for (const t of titles) await openFromLibrary(page, t);
   // 第二篇 gets an AI rewrite (written at once since QC-123, so no ★ is left), the fourth a
   // title that cannot be saved (dot).
   await tab(page, titles[1] ?? '').click();
   await showSideTab(page, 'AI');
-  const panel = page.getByRole('complementary', { name: V2 ? 'AI' : 'AI 改寫' });
-  // The whole text: v1's 改寫全文; v2's 潤色 with nothing selected and its 改寫全文 confirm.
-  if (V2) await panel.getByRole('button', { name: '潤色', exact: true }).click();
-  await panel.getByRole('button', { name: '改寫全文', exact: true }).click();
+  const panel = page.getByRole('complementary', { name: 'AI 改寫' });
+  // The whole text: v1's 改寫全文; v2's /潤色 with nothing selected and its 改寫全文 confirm.
+  if (V2) await yejianRewrite(page, '潤色');
+  else await panel.getByRole('button', { name: '改寫全文', exact: true }).click();
   await expect(
-    V2
-      ? panel.getByRole('status', { name: '已寫入正文' }).locator('ins').first()
-      : panel.locator('.ai__hunk--written').first(),
+    V2 ? yejianWritten(page).locator('ins').first() : panel.locator('.ai__hunk--written').first(),
   ).toBeVisible();
   await expect(tabBar(page).locator('.tab__ai')).toHaveCount(0);
   await tab(page, titles[3] ?? '').click();
