@@ -920,3 +920,14 @@
   color: var(--ui-text-muted);
   text-align: center;
 }
+
+/* Cover source switcher (QC-226): crisp sunken track and generous hit targets under the crop preview. */
+:root[data-shell='v2'] .pd-sources__tabs {
+  padding: 3px;
+  border: 1px solid var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .pd-sources__tabs [role='tab'] {
+  padding: 0 12px;
+  gap: 5px;
+  font-size: 12.5px;
+}

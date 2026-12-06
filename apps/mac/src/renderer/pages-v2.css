@@ -18,15 +18,29 @@
   border-radius: var(--ui-radius-sm);
   color: var(--ui-text-secondary);
 }
-:root[data-shell='v2'] .seg button:hover {
+:root[data-shell='v2']
+  .seg
+  button:hover:not([aria-pressed='true'], [aria-checked='true'], [aria-selected='true']) {
+  background: color-mix(in srgb, var(--ui-bg-surface) 45%, transparent);
   color: var(--ui-text-primary);
 }
+:root[data-shell='v2'] .seg button:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: -2px;
+}
 :root[data-shell='v2'] .seg button[aria-pressed='true'],
-:root[data-shell='v2'] .seg [role='radio'][aria-checked='true'] {
+:root[data-shell='v2'] .seg [role='radio'][aria-checked='true'],
+:root[data-shell='v2'] .seg [role='tab'][aria-selected='true'] {
   background: var(--ui-bg-surface);
   color: var(--ui-text-primary);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.08),
+    0 0 0 1px color-mix(in srgb, var(--ui-border-subtle) 80%, transparent);
+}
+:root[data-shell='v2'] .seg > button[data-gliding='true'] {
+  background: transparent;
+  box-shadow: none;
 }
 
 /* Neutral chips sit on the panel grey; status chips keep their tints. */

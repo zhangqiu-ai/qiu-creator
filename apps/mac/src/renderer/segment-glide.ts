@@ -25,6 +25,7 @@ interface Group {
 
 const GROUPS: readonly Group[] = [
   { container: '.seg', attr: 'aria-pressed', kind: 'pill' },
+  { container: '.seg', attr: 'aria-selected', kind: 'pill' },
   { container: '.ai__tab-list', attr: 'aria-selected', kind: 'underline' },
 ];
 
@@ -123,7 +124,7 @@ export function installSegmentGlide(root: Node = document.body): () => void {
     subtree: true,
     attributes: true,
     attributeOldValue: true,
-    attributeFilter: GROUPS.map((g) => g.attr),
+    attributeFilter: [...new Set(GROUPS.map((g) => g.attr))],
   });
   return () => {
     observer.disconnect();
