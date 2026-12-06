@@ -1,3 +1,9 @@
+## QC-227: 移動端（iPhone／iPad）擬原生互動本地 HTML 原型
+
+**Priority:** P1 | **Assignee:** qc-prototype | **Tags:** prototype, mobile
+
+**Done:** 2026-12-06。建立完全離線可開的 iPhone／iPad 擬原生互動原型（`docs/design/prototype/html/mobile/index.html`、`mobile.css`、`mobile.js`），支援外框即時切換 **iPhone 16 Pro (393×852)**、**iPad Pro 11" 橫屏雙欄 (1194×834)**、**iPad 豎屏 (834×1194)** 與 **淺色／深色模式**（對齊 `packages/design-tokens` `v2Palettes` 與 Apple HIG 毛玻璃層級）。涵蓋四大完整互動流程：（1）作品庫（Large Title 捲動收合、搜尋、項目篩選、iPad 雙欄 Split View）；（2）作品詳情三階段（創作＋AI 底部抽屜／右側欄串流直接寫入與一鍵撤銷、適配四平台 Inset Grouped 表單、發布模擬預覽＋對齊 QC-224 的公眾號草稿箱 4 階段動態上傳進度）；（3）素材庫與相簿上傳 Action Sheet；（4）Mac Tailscale 連線、離線佇列與 QR 配對卡。設計參考庫 `qiuge-design`（commit `1daa68c`）查閱並借鑑 5 張卡片（`alma-mobile-agent-native-remote-views`、`ios-status-summary-card-hierarchy`、`amark-agent-editor-selection-context`、`captae-download-queue-stage-inspector`、`kubai-999-023-mobile-web`）。驗證：`node --check`、Prettier、Headless Chrome Playwright 全流程 `errors: 0`。
+
 ## QC-225: 內建公眾號封面設計規範 Prompt 並接入封面生成與 2.35:1 AI 配圖
 
 **Priority:** P1 | **Assignee:** qc-backend | **Tags:** backend, ai, prompt

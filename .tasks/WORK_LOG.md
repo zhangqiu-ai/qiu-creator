@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-06 · 合併 QC-227 移動端（iPhone／iPad）擬原生互動原型
+
+- 新增 `docs/design/prototype/html/mobile/` 離線互動原型（支援 iPhone 16 Pro / iPad Pro 橫屏雙欄 / iPad 豎屏＋深淺色模式），涵蓋作品庫、創作＋AI 抽屜／側欄、四平台適配與預覽、QC-224 公眾號 4 階段草稿上傳、素材庫與 Tailscale 配對；Playwright 全流程驗證 0 錯誤。
+
 ## 2026-12-06 · 合併 QC-225 內建公眾號封面設計規範 Prompt
 
 - 蒸餾對話 `23eb3105` 公眾號雙比例（`2.35:1`＋中央 `1:1` 安全區）封面設計原則，新增內建 Prompt `builtin-wechat-cover`（「管理 Prompt」可見可複製）並自動接入適配公眾號封面 `AI 生成` 與 AI 配圖 `2.35:1 公眾號封面`；四套件 typecheck、lint 與 89+ 單元測試全綠。
