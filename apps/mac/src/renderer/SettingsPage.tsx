@@ -26,6 +26,7 @@ import type { ServiceSummary } from './sidebar-prefs.js';
 import { formatWhen, type ChipTone } from './format.js';
 import { t } from './i18n.js';
 import { Icon } from './Icon.js';
+import { MobilePairingSection } from './MobilePairingSection.js';
 import { PageScroll } from './PageScroll.js';
 import { ShellDevSection } from './ShellDevSection.js';
 
@@ -375,6 +376,7 @@ export function SettingsPage({
                     </div>
                   </div>
                 </section>
+                <MobilePairingSection client={client} baseUrl={baseUrl} dataEpoch={dataEpoch} />
               </section>
             )}
 

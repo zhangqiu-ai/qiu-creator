@@ -14,6 +14,7 @@ import { imagePost } from './imagePost.js';
 import { library } from './library.js';
 import { live } from './live.js';
 import { main } from './main.js';
+import { mobilePairing } from './mobilePairing.js';
 import { modelPicker } from './modelPicker.js';
 import { phone } from './phone.js';
 import { previewPanel } from './previewPanel.js';
@@ -54,6 +55,7 @@ export const catalog = {
   videoWork,
   workActions,
   modelPicker,
+  mobilePairing,
   aiServices,
   settingsPages,
   projects,
