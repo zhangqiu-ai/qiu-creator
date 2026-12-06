@@ -110,7 +110,6 @@ interface StageItem {
   icon: IconName;
   label: Parameters<typeof t>[0];
   ariaKey: string;
-  keyLabel: string;
 }
 
 const STAGE_BY_MODE: Record<WorkMode, StageItem> = {
@@ -119,21 +118,18 @@ const STAGE_BY_MODE: Record<WorkMode, StageItem> = {
     icon: 'stageCreate',
     label: 'ui.modeCreate',
     ariaKey: 'Alt+Meta+1',
-    keyLabel: '⌥⌘1',
   },
   adapt: {
     mode: 'adapt',
     icon: 'stageAdapt',
     label: 'ui.modeAdapt',
     ariaKey: 'Alt+Meta+2',
-    keyLabel: '⌥⌘2',
   },
   publish: {
     mode: 'publish',
     icon: 'stagePublish',
     label: 'ui.modePublish',
     ariaKey: 'Alt+Meta+3',
-    keyLabel: '⌥⌘3',
   },
 };
 
@@ -324,9 +320,6 @@ function StageSwitcher({
               >
                 <Icon name={item.icon} size={14} />
                 <span className="v2-stage-sw__label">{t(item.label)}</span>
-                <span className="v2-stage-sw__key" aria-hidden="true">
-                  {item.keyLabel}
-                </span>
                 <span className="v2-stage-sw__check" aria-hidden="true">
                   {item.mode === mode && <Icon name="check" size={13} />}
                 </span>
