@@ -94,7 +94,7 @@ test('內建唯讀可複製、自訂指令的建立與儲存、搜尋高亮、�
   const { page, c } = await setUp(desktop);
 
   await test.step('沒有自訂指令：打開就是第一條內建指令', async () => {
-    await expect(page.getByText('6 個內建 · 0 個自訂')).toBeVisible();
+    await expect(page.getByText('7 個內建 · 0 個自訂')).toBeVisible();
     await expect(name(page)).toHaveValue('潤色');
     await shot(page, '1-first-builtin');
   });
@@ -116,7 +116,7 @@ test('內建唯讀可複製、自訂指令的建立與儲存、搜尋高亮、�
     // The copy is open in front: no notice (QC-115).
     await expect(page.locator('[data-toast]').filter({ hasText: '已複製成' })).toHaveCount(0);
     await expect(name(page)).toHaveJSProperty('readOnly', false);
-    await expect(page.getByText('6 個內建 · 1 個自訂')).toBeVisible();
+    await expect(page.getByText('7 個內建 · 1 個自訂')).toBeVisible();
     expect((await c.ai.prompts.list()).items.filter((p) => !p.builtin)).toHaveLength(1);
   });
 
@@ -134,7 +134,7 @@ test('內建唯讀可複製、自訂指令的建立與儲存、搜尋高亮、�
     await expect(content(page)).toHaveValue('把 {選取} 改寫成小紅書口吻。');
     await expect(editor(page).getByText('已儲存')).toBeVisible();
     await expect(list(page).getByRole('button', { name: /小紅書口吻/ })).toBeVisible();
-    await expect(page.getByText('6 個內建 · 2 個自訂')).toBeVisible();
+    await expect(page.getByText('7 個內建 · 2 個自訂')).toBeVisible();
     const saved = (await c.ai.prompts.list()).items.find((p) => p.name === '小紅書口吻');
     expect(saved?.content).toBe('把 {選取} 改寫成小紅書口吻。');
     await shot(page, '3-custom');
@@ -193,7 +193,7 @@ test('內建唯讀可複製、自訂指令的建立與儲存、搜尋高亮、�
     await editor(page).getByRole('button', { name: '刪除' }).click();
     await page.getByRole('dialog').getByRole('button', { name: '刪除' }).click();
     await expect(list(page).getByRole('button', { name: /潤色（副本）/ })).toHaveCount(0);
-    await expect(page.getByText('6 個內建 · 1 個自訂')).toBeVisible();
+    await expect(page.getByText('7 個內建 · 1 個自訂')).toBeVisible();
     // It left the list: no notice (QC-115).
     await expect(page.locator('[data-toast]').filter({ hasText: '已刪除' })).toHaveCount(0);
   });
@@ -577,7 +577,7 @@ test('Prompt 頁：淺色、深色與 English 都排得下', async ({ desktop })
   });
   await page.reload();
   await openPrompts(page);
-  await expect(page.getByText('6 個內建 · 2 個自訂')).toBeVisible();
+  await expect(page.getByText('7 個內建 · 2 個自訂')).toBeVisible();
   await shot(page, '10-light');
 
   // Both times the interface is still 繁體中文 (English is chosen there).
@@ -616,7 +616,7 @@ test('Prompt 頁：淺色、深色與 English 都排得下', async ({ desktop })
       await expect(mainNav.getByRole('button', { name: 'Prompts' })).toBeVisible();
       await mainNav.getByRole('button', { name: 'Prompts', exact: true }).click();
     }
-    await expect(page.getByText('6 built-in · 2 custom')).toBeVisible();
+    await expect(page.getByText('7 built-in · 2 custom')).toBeVisible();
     await expect(page.getByRole('region', { name: 'Prompts' })).toBeVisible();
     await page
       .getByRole('region', { name: 'Prompts' })

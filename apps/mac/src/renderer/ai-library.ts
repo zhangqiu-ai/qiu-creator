@@ -169,6 +169,7 @@ const BUILTIN_NAMES: Readonly<Record<BuiltinPromptId, MessageKey>> = {
   'builtin-tone': 'ai.presetTone',
   'builtin-title': 'ai.promptTitle',
   'builtin-cover': 'ai.promptCover',
+  'builtin-wechat-cover': 'ai.promptWechatCover',
 };
 
 /**

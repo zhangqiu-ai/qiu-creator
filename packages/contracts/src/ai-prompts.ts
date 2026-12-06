@@ -142,6 +142,7 @@ export const BUILTIN_PROMPT_IDS = [
   'builtin-tone',
   'builtin-title',
   'builtin-cover',
+  'builtin-wechat-cover',
 ] as const;
 export const BuiltinPromptIdSchema = z.enum(BUILTIN_PROMPT_IDS);
 export type BuiltinPromptId = z.infer<typeof BuiltinPromptIdSchema>;

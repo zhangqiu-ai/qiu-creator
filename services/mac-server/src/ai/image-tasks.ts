@@ -182,10 +182,17 @@ export class ImageAiService {
     const source = this.works.revision(workId, sourceRevision);
     const style = req.style === undefined ? '' : `\n風格：${req.style}`;
     const plain = workPlainText(work.type, source.markdown) ?? '';
-    // QC-075: an `image` prompt from the library, its variables expanded; the
-    // built-in cover prompt is what `cover` already does.
+    // QC-076: a platform's cover uses its ratio unless one is asked for.
+    const aspect: AiImageAspectRatio =
+      req.aspect_ratio ??
+      (req.platform === undefined ? '1:1' : PLATFORM_COVER_RATIOS[req.platform]);
+    // QC-075 / QC-225: an `image` prompt from the library, its variables expanded.
+    // WeChat MP covers (and 2.35:1 WeChat cover generations) apply the built-in
+    // WeChat cover design guidelines by default unless another prompt_id was chosen.
+    const isWechatCover = req.platform === 'wechat_mp' || aspect === '2.35:1';
+    const effectivePromptId = req.prompt_id ?? (isWechatCover ? 'builtin-wechat-cover' : undefined);
     const library =
-      req.prompt_id === undefined ? null : this.prompts.resolve(req.prompt_id, ['image']);
+      effectivePromptId === undefined ? null : this.prompts.resolve(effectivePromptId, ['image']);
     const libraryText =
       library === null || library.id === 'builtin-cover'
         ? null
@@ -193,13 +200,13 @@ export class ImageAiService {
             selection: req.prompt ?? plain,
             title: source.title,
             text: plain,
-            ...(req.platform === undefined ? {} : { platform: PLATFORM_NAMES[req.platform] }),
+            ...(req.platform !== undefined
+              ? { platform: PLATFORM_NAMES[req.platform] }
+              : isWechatCover
+                ? { platform: PLATFORM_NAMES.wechat_mp }
+                : {}),
           });
     const embedsPrompt = library !== null && usesSelection(library.content);
-    // QC-076: a platform's cover uses its ratio unless one is asked for.
-    const aspect: AiImageAspectRatio =
-      req.aspect_ratio ??
-      (req.platform === undefined ? '1:1' : PLATFORM_COVER_RATIOS[req.platform]);
     // A prompt's own (New API) model wins over the request's (PT-20261122-003).
     const model =
       library?.model != null && library.model.provider === 'new-api'
@@ -208,16 +215,29 @@ export class ImageAiService {
     let prompt: string;
     if (req.purpose === 'cover') {
       const text = Array.from(plain).slice(0, COVER_TEXT_CHARS).join('');
-      prompt = [
-        `為下面這篇文章生成一張${req.platform === undefined ? '' : `${PLATFORM_NAMES[req.platform]}的`}封面圖。畫面要能概括主題，不要在圖中放文字。`,
-        `標題：${source.title}`,
-        ...(text === '' ? [] : [`內容摘要：${text}`]),
-      ].join('\n');
-      if (libraryText !== null) prompt += `\n要求：${libraryText}`;
+      if (library?.id === 'builtin-wechat-cover' && libraryText !== null) {
+        prompt = [
+          libraryText,
+          `標題：${source.title}`,
+          ...(text === '' ? [] : [`內容摘要：${text}`]),
+        ].join('\n');
+      } else {
+        prompt = [
+          `為下面這篇文章生成一張${req.platform === undefined ? '' : `${PLATFORM_NAMES[req.platform]}的`}封面圖。畫面要能概括主題，不要在圖中放文字。`,
+          `標題：${source.title}`,
+          ...(text === '' ? [] : [`內容摘要：${text}`]),
+        ].join('\n');
+        if (libraryText !== null) prompt += `\n要求：${libraryText}`;
+      }
       if (req.prompt !== undefined) prompt += `\n補充要求：${req.prompt}`;
       prompt += style;
     } else if (libraryText !== null) {
-      const extra = req.prompt !== undefined && !embedsPrompt ? `\n${req.prompt}` : '';
+      const extra =
+        req.prompt !== undefined && !embedsPrompt
+          ? library?.id === 'builtin-wechat-cover'
+            ? `\n畫面主題：${req.prompt}`
+            : `\n${req.prompt}`
+          : '';
       prompt = `${libraryText}${extra}${style}`;
     } else {
       prompt = `${req.prompt ?? ''}${style}`;
