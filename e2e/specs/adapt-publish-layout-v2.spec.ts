@@ -91,6 +91,57 @@ test('v2 適配與發布兩欄：發布資料表單、查看原稿、欄位工�
     await shot(page, 'adapt-1440-light');
   });
 
+  await test.step('封面來源切換：選中分頁有明確高亮底色與字重（QC-226）', async () => {
+    const cover = stage(page).getByRole('region', { name: '封面', exact: true });
+    const sourceTabs = cover.getByRole('tablist', { name: '封面來源' });
+    const bodyTab = sourceTabs.getByRole('tab', { name: '正文圖片' });
+    const aiTab = sourceTabs.getByRole('tab', { name: 'AI 生成' });
+    await expect(sourceTabs.getByRole('tab')).toHaveCount(4);
+    await expect(bodyTab).toHaveAttribute('aria-selected', 'true');
+    await expect(aiTab).toHaveAttribute('aria-selected', 'false');
+
+    const tabStyle = (loc: Locator) =>
+      loc.evaluate((el) => {
+        const w = globalThis as unknown as {
+          getComputedStyle: (e: unknown) => { backgroundColor: string; fontWeight: string };
+        };
+        const s = w.getComputedStyle(el);
+        return { bg: s.backgroundColor, weight: Number(s.fontWeight) };
+      });
+
+    await expect
+      .poll(async () => {
+        const active = await tabStyle(bodyTab);
+        const inactive = await tabStyle(aiTab);
+        return (
+          active.bg !== 'rgba(0, 0, 0, 0)' &&
+          active.bg !== inactive.bg &&
+          active.weight >= 600 &&
+          inactive.weight < 600
+        );
+      })
+      .toBe(true);
+
+    await aiTab.click();
+    await expect(aiTab).toHaveAttribute('aria-selected', 'true');
+    await expect(bodyTab).toHaveAttribute('aria-selected', 'false');
+    await expect
+      .poll(async () => {
+        const active = await tabStyle(aiTab);
+        const inactive = await tabStyle(bodyTab);
+        return (
+          active.bg !== 'rgba(0, 0, 0, 0)' &&
+          active.bg !== inactive.bg &&
+          active.weight >= 600 &&
+          inactive.weight < 600
+        );
+      })
+      .toBe(true);
+
+    await bodyTab.click();
+    await expect(bodyTab).toHaveAttribute('aria-selected', 'true');
+  });
+
   await test.step('查看原稿：唯讀的原稿參考蓋在表單右緣，收起回到表單', async () => {
     await stage(page).getByRole('button', { name: '查看原稿' }).click();
     await expect(pane(page).locator('main')).toBeVisible();

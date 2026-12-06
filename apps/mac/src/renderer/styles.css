@@ -163,7 +163,8 @@ textarea {
     color var(--qc-motion-hover);
 }
 .seg button[aria-pressed='true'],
-.seg [role='radio'][aria-checked='true'] {
+.seg [role='radio'][aria-checked='true'],
+.seg [role='tab'][aria-selected='true'] {
   background: var(--qc-surface);
   color: var(--qc-ink);
   box-shadow: 0 0 0 1px var(--qc-line);
