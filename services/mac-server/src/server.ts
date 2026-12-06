@@ -40,7 +40,9 @@ import type { ServerConfig } from './config.js';
 import { openDatabase, type Db } from './db/database.js';
 import { ServiceError } from './errors.js';
 import { ChangeFeed } from './events/change-feed.js';
-import { REPORT_SCOPES, requiredAccess } from './auth/scopes.js';
+import { deviceAllowed, REPORT_SCOPES, requiredAccess } from './auth/scopes.js';
+import { DevicePairingService, type DevicePairingOptions } from './auth/device-pairing-service.js';
+import { registerDeviceRoutes } from './routes/devices.js';
 import { ActivityService } from './auth/activity-service.js';
 import { runWithActorSlot, setCurrentPrincipal } from './auth/actor-context.js';
 import { registerAgentRules } from './auth/agent-rules.js';
@@ -217,6 +219,8 @@ export interface BuildServerOptions {
   };
   /** Lifetime of signed media URLs (default 1 hour); `now` is injectable for tests. */
   signedUrls?: { ttlMs?: number; now?: () => number };
+  /** Mobile device pairing code TTL, rate limits and clock (QC-230). */
+  devices?: DevicePairingOptions;
   /** Daily backup schedule and retention (QC-030). */
   backups?: BackupOptions;
   /**
@@ -337,6 +341,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     if (event.action.startsWith('job.') || event.action.startsWith('ai_job.')) sleep.check();
   });
   const tokens = new TokenService(db, config.token);
+  const devices = new DevicePairingService(tokens, options.devices);
   const idempotency = new IdempotencyService(db);
   const jobs = new JobQueue(db, feed, options.jobs);
   const works = new WorkService(db, layout, undefined, feed, {
@@ -582,6 +587,8 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
   });
   app.addHook('onRequest', async (req, reply) => {
     if (!req.url.startsWith('/api/')) return;
+    // QC-230: pairing code exchange is unauthenticated and rate-limited by DevicePairingService.
+    if (req.method === 'POST' && req.routeOptions.url === '/api/v1/devices/pair') return;
     const principal = tokens.authenticate(req.headers.authorization);
     if (principal === null) {
       await reply
@@ -603,12 +610,14 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     const access = requiredAccess(req.method, req.routeOptions.url);
     const allowed =
       principal.kind === 'owner' ||
-      access === 'any' ||
-      (access === 'read_or_own_import'
-        ? principal.scopes.includes('read') || principal.scopes.includes('import')
-        : access === 'report'
-          ? REPORT_SCOPES.some((s) => principal.scopes.includes(s))
-          : access !== 'owner' && principal.scopes.includes(access));
+      (principal.kind === 'device'
+        ? deviceAllowed(req.method, req.routeOptions.url)
+        : access === 'any' ||
+          (access === 'read_or_own_import'
+            ? principal.scopes.includes('read') || principal.scopes.includes('import')
+            : access === 'report'
+              ? REPORT_SCOPES.some((s) => principal.scopes.includes(s))
+              : access !== 'owner' && principal.scopes.includes(access)));
     if (!allowed) {
       await reply.code(403).send(
         errorBody('forbidden', `this token lacks the "${access}" permission`, {
@@ -922,6 +931,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
   registerSettingsRoutes(app, textScripts, layoutThemes);
   registerImportRoutes(app, imports, idempotency);
   registerTokenRoutes(app, tokens, activity);
+  registerDeviceRoutes(app, devices);
   registerProposalRoutes(app, proposals, idempotency, textScripts, works);
   registerMountRoutes(app, mounts);
   registerMediaRoutes(app, media, assets, signer, tokens, workLinks, works);

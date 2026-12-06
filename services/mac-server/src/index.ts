@@ -5,7 +5,7 @@ export {
   type CreatorHubServer,
   type RegisteredRoute,
 } from './server.js';
-export { requiredAccess, type RequiredAccess } from './auth/scopes.js';
+export { deviceAllowed, requiredAccess, type RequiredAccess } from './auth/scopes.js';
 export {
   loadConfig,
   defaultHome,

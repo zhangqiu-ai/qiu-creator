@@ -1040,6 +1040,25 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX work_conversation_job ON work_conversation_messages (ai_job_id);
     `,
   },
+  {
+    id: '0033',
+    name: 'paired_devices',
+    sql: /* sql */ `
+      -- QC-230: revocable mobile device tokens for paired iPhone / iPad clients.
+      -- Only the sha256 digest and a short display prefix are stored; the secret
+      -- (chd_...) is returned once at pairing time. See PAIRED_DEVICES_ROLLBACK_SQL.
+      CREATE TABLE paired_devices (
+        id           TEXT PRIMARY KEY,
+        name         TEXT NOT NULL,
+        platform     TEXT NOT NULL CHECK (platform IN ('ios', 'ipados')),
+        prefix       TEXT NOT NULL,
+        token_hash   TEXT NOT NULL UNIQUE,
+        created_at   TEXT NOT NULL,
+        last_used_at TEXT,
+        revoked_at   TEXT
+      );
+    `,
+  },
 ];
 
 /**
@@ -1335,4 +1354,13 @@ export const WORK_CONVERSATIONS_ROLLBACK_SQL = /* sql */ `
   DROP INDEX work_conversation_work;
   DROP TABLE work_conversation_messages;
   DELETE FROM schema_migrations WHERE id = '0032';
+`;
+
+/**
+ * Undoes `0033_paired_devices` (QC-230): paired mobile device tokens go;
+ * works, assets and agent tokens are untouched.
+ */
+export const PAIRED_DEVICES_ROLLBACK_SQL = /* sql */ `
+  DROP TABLE paired_devices;
+  DELETE FROM schema_migrations WHERE id = '0033';
 `;
