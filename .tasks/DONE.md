@@ -1,3 +1,9 @@
+## QC-211: 頁間 e2e
+
+**Priority:** P1 | **Assignee:** qc-test | **Tags:** test
+
+**Done:** 2026-12-05。新增 `e2e/specs/yejian-flows-v2.spec.ts`（10 項測試，列入 `e2e/v1-lane.json` 的 `v2Only`）：覆蓋快回覆不出草擬筆、慢回覆 300ms 出草擬筆與等待停止、停止改寫無殘留與重試寫入、一次寫入留快照標模型與立即顯示／一次復原、等待中編輯衝突（409 候選卡）、等待中切適配／換平台／換作品、SSE 斷線重連補齊、往上捲「回到最新」、減少動態效果靜態範圍線。於含 QC-215／QC-216 之最新主線跑一般（10/10，19s，load 8.67）與動效（10/10，23s，load 8.34）全綠，無產品缺陷。
+
 ## QC-216: 適配／發布接上頁間
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend

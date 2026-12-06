@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-05 · 合併 QC-211 頁間 e2e
+
+- 同步 QC-215／QC-216 後於低負載（load 8.67／8.34）驗證 `yejian-flows-v2.spec.ts` 一般（10/10）與動效（10/10）全綠，無產品缺陷，合併推送並清理交接檔 `HANDOFF-gemini.md`。
+
 ## 2026-12-05 · 合併 QC-216 適配／發布接上頁間（含 QC-209 遺留）
 
 - 適配聚焦聯動、欄位 AI 按鈕併入頁間、發布檢查結果卡取代彈出層（貼圖／視頻維持對話框）、`/定位正文`、回覆「第 N 段」可點定位、對話失敗 `error_detail`＋`TechnicalDetails`。針對性驗證（typecheck、lint、MCP 覆蓋、單元測試、5 支 e2e 一般／動效）全綠，附並排圖 `docs/evidence/qc216/`。
