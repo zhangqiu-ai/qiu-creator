@@ -90,9 +90,9 @@ test('v2 發布：平台列、發布檢查、去修改、摘要超長只擋草�
     await expect(check(page)).toContainText('項阻塞');
     // No account, nothing sent or copied: no empty band above preview (M6).
     await expect(pane(page).locator('.v2-deliver__status')).toBeHidden();
-    // The chip and the mode bar say the same counts; the status bar names no platform.
+    // QC-223: check chip shows the counts; mode bar has no redundant blocker pill; status bar names no platform.
     await expect(chip(page)).toContainText(/\d+ 項建議 · [1-9] 項阻塞/);
-    await expect(pane(page).locator('.v2-modebar')).toContainText(/[1-9] 項阻塞/);
+    await expect(pane(page).locator('.v2-modebar')).not.toContainText(/項阻塞/);
     await expect(status(page)).not.toContainText('公眾號');
   });
 
@@ -212,15 +212,17 @@ test('v2 發布的交付：傳到草稿箱在模式列（狀態和 v1 同一個�
     .getByRole('tab', { name: /公眾號/ })
     .click();
   const deliver = pane(page).locator('.v2-modebar__deliver');
+  const wxCard = pane(page).locator('.v2-wx-card');
 
-  await test.step('草稿箱帳號在清單裡；傳到草稿箱是模式列的主按鈕，先說明再開確認單；⇧⌘D 也開', async () => {
+  await test.step('草稿箱帳號在清單裡；傳到草稿箱卡片與手機並排，先說明再開確認單；⇧⌘D 也開', async () => {
     await openCheck(page);
     await expect(check(page)).toContainText('草稿箱');
     await expect(check(page)).toContainText('符合');
-    // With an account, v1's line says where drafts go and what was sent (the empty band is test 1's).
-    await expect(pane(page).locator('.v2-deliver__status')).toContainText('草稿箱：還沒傳過');
-    // The mode bar's primary, as dark as 查看發布預覽 in 適配 (M6).
-    const primary = await deliver.getByRole('button', { name: '傳到草稿箱' }).evaluate(
+    // QC-223: WeChat draft card sits beside the phone preview with status and animated transfer pipe.
+    await expect(wxCard).toBeVisible();
+    await expect(wxCard.locator('.v2-wx-pipe')).toBeVisible();
+    await expect(wxCard).toContainText('草稿箱：還沒傳過');
+    const primary = await wxCard.getByRole('button', { name: '傳到草稿箱' }).evaluate(
       (n) =>
         (
           globalThis as unknown as {
@@ -230,7 +232,7 @@ test('v2 發布的交付：傳到草稿箱在模式列（狀態和 v1 同一個�
     );
     expect(primary).not.toBe('rgba(0, 0, 0, 0)');
     expect(primary).not.toBe('rgb(255, 255, 255)');
-    await deliver.getByRole('button', { name: '傳到草稿箱' }).click();
+    await wxCard.getByRole('button', { name: '傳到草稿箱' }).click();
     const intro = page.getByRole('dialog', { name: '第一次傳到草稿箱' });
     await intro.getByRole('checkbox', { name: '我知道了，之後不再說明' }).check();
     await intro.getByRole('button', { name: '繼續' }).click();
@@ -248,23 +250,23 @@ test('v2 發布的交付：傳到草稿箱在模式列（狀態和 v1 同一個�
   });
 
   await test.step('更多：複製到公眾號（第一次說明，只寫本機剪貼簿）、複製圖片、全部匯出', async () => {
-    const more = deliver.getByRole('button', { name: '更多交付動作' });
+    const more = wxCard.getByRole('button', { name: '更多交付動作' });
     await more.click();
     await page.getByRole('menuitem', { name: /複製到公眾號/ }).click();
     const intro = page.getByRole('dialog', { name: '第一次複製到公眾號' });
     await intro.getByRole('button', { name: '複製', exact: true }).click();
-    await expect(deliver.getByRole('status')).toHaveText('已複製');
+    await expect(wxCard.locator('.v2-wx-card__acts').getByRole('status')).toHaveText('已複製');
     await expect.poll(async () => (await clipboard(app))?.html ?? '').toContain('六平米');
     await more.click();
     await page.getByRole('menuitem', { name: '複製圖片…' }).click();
     await expect(pane(page).getByRole('region', { name: '1 張圖片要在後台補上' })).toBeVisible();
     await more.click();
     await page.getByRole('menuitem', { name: '全部匯出…' }).click();
-    await expect(pane(page).locator('.v2-deliver__status')).toContainText('1');
+    await expect(wxCard).toContainText('1');
   });
 
   await test.step('更多：返回適配；沒有交付的平台在模式列說只有預覽', async () => {
-    await deliver.getByRole('button', { name: '更多交付動作' }).click();
+    await wxCard.getByRole('button', { name: '更多交付動作' }).click();
     await page.getByRole('menuitem', { name: '返回適配' }).click();
     await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
     await page.keyboard.press('Alt+Meta+Digit3');
@@ -283,7 +285,7 @@ test('v2 發布的交付：傳到草稿箱在模式列（狀態和 v1 同一個�
     await platforms(page)
       .getByRole('tab', { name: /公眾號/ })
       .click();
-    await expect(pane(page).locator('.v2-modebar__deliver')).toContainText('傳到草稿箱');
+    await expect(pane(page).locator('.v2-wx-card')).toContainText('傳到草稿箱');
     // The first work is still in 發布, in a tab behind this one.
     await expect(page.locator('.tab-pane[hidden][data-mode="publish"]')).toHaveCount(1);
     await platforms(page)

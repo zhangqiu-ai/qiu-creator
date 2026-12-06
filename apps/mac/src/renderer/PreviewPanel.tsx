@@ -348,7 +348,7 @@ export function PreviewPanel({
   // In 創作 the stage is hidden: derive the platforms once typing pauses, not per key (QC-177).
   const source = useSettledSource(typed, mode !== 'create');
   const screens: readonly Screen[] | undefined =
-    mode === 'adapt' ? ['publish'] : mode === 'publish' ? ['feed', 'body'] : undefined;
+    mode === 'adapt' ? ['publish'] : mode === 'publish' ? ['body', 'feed'] : undefined;
   const screen: Screen =
     screens === undefined || screens.includes(prefs.screen) ? prefs.screen : (screens[0] ?? 'feed');
   const setPrefs = useCallback((change: Partial<PreviewPrefs>) => {
@@ -954,7 +954,7 @@ export function PreviewPanel({
             </div>
           )}
           {/* 發布 (QC-215): the delivery's progress, result and images still to add, above the preview. */}
-          {publishing && <div ref={setDeliverStatus} className="v2-deliver__status" />}
+          {publishing && !layoutOn && <div ref={setDeliverStatus} className="v2-deliver__status" />}
           <PreviewStage
             key={platform}
             model={model}
@@ -1057,21 +1057,28 @@ export function PreviewPanel({
                   : {})}
               />
             }
-            {...(across && screen === 'body'
+            {...(across && (screen === 'body' || (publishing && layoutOn))
               ? {
                   phoneTools: (
-                    <button
-                      type="button"
-                      className="pv-follow"
-                      aria-pressed={prefs.follow}
-                      title={t('previewPanel.followHint')}
-                      onClick={() => {
-                        setPrefs({ follow: !prefs.follow });
-                      }}
-                    >
-                      <Icon name="follow" size={14} />
-                      {t('previewPanel.follow')}
-                    </button>
+                    <>
+                      {screen === 'body' && (
+                        <button
+                          type="button"
+                          className="pv-follow"
+                          aria-pressed={prefs.follow}
+                          title={t('previewPanel.followHint')}
+                          onClick={() => {
+                            setPrefs({ follow: !prefs.follow });
+                          }}
+                        >
+                          <Icon name="follow" size={14} />
+                          {t('previewPanel.follow')}
+                        </button>
+                      )}
+                      {publishing && layoutOn && (
+                        <div ref={setThemeSlot} className="wx-theme-slot wx-theme-slot--inline" />
+                      )}
+                    </>
                   ),
                 }
               : {})}
@@ -1095,21 +1102,23 @@ export function PreviewPanel({
             followTick={followTick}
             follow={prefs.follow}
             {...(layoutOn
-              ? {
-                  bodyBar: publishing ? (
-                    // v2: only 排版 is here; the layout's other parts are elsewhere (below).
-                    <div ref={setThemeSlot} className="wx-theme-slot" />
-                  ) : (
-                    <WechatLayout
-                      article={article}
-                      draft={draftOptions}
-                      title={source.title}
-                      external={work.storage_mode === 'external'}
-                      serviceUp={eventStatus !== 'reconnecting'}
-                    />
-                  ),
-                  bodyNote: t('wechatLayout.previewIsPaste'),
-                }
+              ? publishing
+                ? {
+                    sideCard: <div ref={setDeliverStatus} className="v2-wx-slot" />,
+                    hideSimNote: true,
+                  }
+                : {
+                    bodyBar: (
+                      <WechatLayout
+                        article={article}
+                        draft={draftOptions}
+                        title={source.title}
+                        external={work.storage_mode === 'external'}
+                        serviceUp={eventStatus !== 'reconnecting'}
+                      />
+                    ),
+                    bodyNote: t('wechatLayout.previewIsPaste'),
+                  }
               : {})}
           />
         </div>
@@ -1123,7 +1132,7 @@ export function PreviewPanel({
           title={source.title}
           external={work.storage_mode === 'external'}
           serviceUp={eventStatus !== 'reconnecting'}
-          slots={{ theme: themeSlot, actions: slots.deliver, status: deliverStatus }}
+          slots={{ theme: themeSlot, actions: null, status: deliverStatus }}
           onBackToAdapt={() => {
             frame.setMode(work.id, 'adapt');
           }}

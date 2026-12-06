@@ -90,6 +90,10 @@ export interface PreviewStageProps {
   bodyBar?: ReactNode;
   /** The stage's corner note on 正文 instead of 「模擬」 (「預覽＝貼進後台的樣子」). */
   bodyNote?: string;
+  /** QC-223: side-by-side delivery card beside the phone preview (WeChat MP in v2 publish). */
+  sideCard?: ReactNode;
+  /** QC-223: hide the floating simulation badge inside the stage when shown in the side card. */
+  hideSimNote?: boolean;
 }
 
 /**
@@ -118,6 +122,8 @@ export function PreviewStage({
   follow,
   bodyBar,
   bodyNote,
+  sideCard,
+  hideSimNote = false,
 }: PreviewStageProps) {
   const mode = useMotionMode();
   const animated = moves(mode);
@@ -344,7 +350,7 @@ export function PreviewStage({
       <div
         ref={stageRef}
         hidden={!onPhone}
-        className={`pv-stage${spaceDown ? ' pv-stage--pan' : ''}${dragging ? ' pv-stage--panning' : ''}`}
+        className={`pv-stage${sideCard !== undefined ? ' pv-stage--split' : ''}${spaceDown ? ' pv-stage--pan' : ''}${dragging ? ' pv-stage--panning' : ''}`}
         onPointerDown={(e) => {
           if (!spaceDown) return;
           e.preventDefault();
@@ -362,14 +368,16 @@ export function PreviewStage({
           window.addEventListener('pointerup', up);
         }}
       >
-        <span className="pv-stage__sim" title={t('library.simulationNote')}>
-          <PlatformIcon
-            platform={model.platform}
-            size={12}
-            label={t(PLATFORM_NAME_KEY[model.platform])}
-          />
-          {screen === 'body' && bodyNote !== undefined ? bodyNote : t('previewPanel.simulated')}
-        </span>
+        {!hideSimNote && (
+          <span className="pv-stage__sim" title={t('library.simulationNote')}>
+            <PlatformIcon
+              platform={model.platform}
+              size={12}
+              label={t(PLATFORM_NAME_KEY[model.platform])}
+            />
+            {screen === 'body' && bodyNote !== undefined ? bodyNote : t('previewPanel.simulated')}
+          </span>
+        )}
 
         <motion.div
           className="pv-phwrap"
@@ -419,6 +427,8 @@ export function PreviewStage({
             </motion.div>
           </motion.div>
         </motion.div>
+
+        {sideCard !== undefined && <div className="pv-stage__side">{sideCard}</div>}
 
         <div className="pv-dots" aria-hidden="true">
           {PHONE_SCREENS.map((s) => (

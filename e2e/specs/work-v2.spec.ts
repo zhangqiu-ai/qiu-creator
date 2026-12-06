@@ -265,6 +265,12 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     ).toContainText(/項建議 · \d+ 項阻塞/);
     await expect(status(page)).not.toContainText(/項建議/);
     const stage = pane(page).locator('.v2-stage');
+    // QC-223: 正文 is on the left (default) and shows 跟隨; 刷到時 is on the right and hides 跟隨.
+    const tabs = stage.getByRole('tablist').first().getByRole('tab');
+    await expect(tabs).toHaveText(['正文', '刷到時']);
+    const follow = stage.locator('.pv-follow');
+    await expect(follow).toBeVisible();
+    await stage.getByRole('tab', { name: '刷到時' }).click();
     await expect(stage.locator('.pv-follow')).toHaveCount(0);
     // QC-162: 小紅書's card shows two lines of the long title and an ellipsis, no half of a third;
     // the whole title is its tip.
@@ -304,7 +310,6 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     expect(cut.lines).toBeLessThan(2.05);
     expect(Math.abs(cut.gap)).toBeLessThanOrEqual(1);
     await stage.getByRole('tab', { name: '正文' }).click();
-    const follow = stage.locator('.pv-follow');
     await expect(follow).toBeVisible();
     await shot(page, 'publish-1440');
     if ((await follow.getAttribute('aria-pressed')) === 'true') await follow.click();

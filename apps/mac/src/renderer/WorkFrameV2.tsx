@@ -424,9 +424,6 @@ export function ModeBar({
   const toggleTip = expanded
     ? `${t('workV2.sideClose')}  ${SIDE_TOGGLE_LABEL}`
     : `${t('workV2.sideOpen', { tab: lastTab === undefined ? '' : t(INSPECTOR[lastTab].label) })}  ${SIDE_TOGGLE_LABEL}\n${keyList}`;
-  const current = frame.currentPlatform(workId);
-  const blocking =
-    frame.platformsOf(workId).find((p) => p.platform === current)?.check?.blocking ?? 0;
   const topEndSlot = useSlot(shown ? 'v2-top-end' : null);
   const shownTitle = title.trim() === '' ? t('tabs.untitled') : title;
   const statusLabel = report === null ? null : WORK_STATUS[report.status].label;
@@ -518,25 +515,7 @@ export function ModeBar({
           </Tip>,
           topEndSlot,
         )}
-      {/* QC-216: while something blocks the delivery, clicking opens AI and runs /檢查發布. */}
-      {mode === 'publish' && blocking > 0 && (
-        <button
-          type="button"
-          className="ui-btn ui-btn--secondary ui-btn--sm v2-modebar__blocked"
-          onClick={() => {
-            if (kind !== 'article') {
-              frame.setChecklistOpen(workId, true);
-              return;
-            }
-            side.show('ai');
-            frame.askCheck(workId, current ?? 'xiaohongshu');
-          }}
-        >
-          <Icon name="alertCircle" size={14} />
-          {t('workV2.blockedN', { count: blocking })}
-        </button>
-      )}
-      {/* 發布's deliveries (V-06): 傳到草稿箱 and its 更多, drawn here by the preview. */}
+      {/* 發布's deliveries (V-06): non-WeChat platforms show preview note here; WeChat uses its side card (QC-223). */}
       <div
         className="v2-modebar__deliver"
         id={`v2-publish-acts-${workId}`}

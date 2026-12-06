@@ -830,10 +830,183 @@
   background: var(--ui-bg-surface);
   box-shadow: 0 10px 30px rgb(0 0 0 / 0.14);
 }
-:root[data-shell='v2'] .v2-modebar__blocked {
-  gap: 6px;
+/* QC-223: inline 排版 picker inside the single preview toolbar row. */
+:root[data-shell='v2'] .wx-theme-slot--inline {
+  display: inline-flex;
+  align-items: center;
   flex: none;
-  color: var(--ui-status-error);
-  border-color: color-mix(in srgb, var(--ui-status-error) 40%, transparent);
-  white-space: nowrap;
+}
+:root[data-shell='v2'] .wx-theme-slot--inline .wx-row--v2 {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  min-height: 0;
+}
+/* QC-223: WeChat MP side-by-side phone preview + Draft Delivery Card. */
+:root[data-shell='v2'] .pv-stage--split {
+  gap: 28px;
+  padding: 20px 24px 36px;
+}
+:root[data-shell='v2'] .pv-stage__side {
+  flex: 0 1 300px;
+  min-width: 240px;
+  max-width: 320px;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+:root[data-shell='v2'] .v2-wx-slot {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+:root[data-shell='v2'] .v2-wx-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-bg-surface);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.05);
+  overflow-y: auto;
+}
+:root[data-shell='v2'] .v2-wx-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+:root[data-shell='v2'] .v2-wx-card__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+:root[data-shell='v2'] .v2-wx-card__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-text-primary);
+}
+/* Animated 3-node transfer pipeline (Local -> Relay -> WeChat Drafts). */
+:root[data-shell='v2'] .v2-wx-pipe {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-bg-subtle);
+}
+:root[data-shell='v2'] .v2-wx-pipe__node {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--ui-border-subtle);
+  background: var(--ui-bg-surface);
+  color: var(--ui-text-secondary);
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 180ms ease;
+}
+:root[data-shell='v2'] .v2-wx-pipe[data-state='sending'] .v2-wx-pipe__node {
+  border-color: color-mix(in srgb, #07c160 55%, transparent);
+  color: #07c160;
+  animation: qc-wx-pulse 1.4s ease-in-out infinite;
+}
+:root[data-shell='v2'] .v2-wx-pipe[data-state='done'] .v2-wx-pipe__node--wx {
+  border-color: #07c160;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #07c160 18%, transparent);
+}
+:root[data-shell='v2'] .v2-wx-pipe__track {
+  position: relative;
+  flex: 1 1 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--ui-border-subtle);
+  overflow: hidden;
+}
+:root[data-shell='v2'] .v2-wx-pipe__beam {
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, #07c160 60%, #34d399);
+  opacity: 0;
+  transform: translateX(-110%);
+}
+:root[data-shell='v2'] .v2-wx-pipe[data-state='sending'] .v2-wx-pipe__beam {
+  opacity: 1;
+  animation: qc-wx-beam 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+:root[data-shell='v2'] .v2-wx-pipe[data-state='sending'] .v2-wx-pipe__track--2 .v2-wx-pipe__beam {
+  animation-delay: 0.22s;
+}
+:root[data-shell='v2'] .v2-wx-pipe[data-state='done'] .v2-wx-pipe__track {
+  background: color-mix(in srgb, #07c160 55%, var(--ui-border-subtle));
+}
+@keyframes qc-wx-beam {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(240%);
+  }
+}
+@keyframes qc-wx-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, #07c160 28%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, #07c160 0%, transparent);
+  }
+}
+:root[data-shell='v2'][data-motion='off'] .v2-wx-pipe__node,
+:root[data-shell='v2'][data-motion='lite'] .v2-wx-pipe__node,
+:root[data-shell='v2'][data-motion='off'] .v2-wx-pipe__beam,
+:root[data-shell='v2'][data-motion='lite'] .v2-wx-pipe__beam {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-shell='v2'] .v2-wx-pipe__node,
+  :root[data-shell='v2'] .v2-wx-pipe__beam {
+    animation: none;
+  }
+}
+:root[data-shell='v2'] .v2-wx-card__acts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+:root[data-shell='v2'] .v2-wx-card__acts > button {
+  width: 100%;
+  justify-content: center;
+  height: 34px;
+}
+:root[data-shell='v2'] .v2-wx-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .v2-wx-card__body .dr-line {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-subtle);
+  border: 0;
+}
+:root[data-shell='v2'] .v2-wx-card__foot {
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-border-subtle);
+  font-size: 11.5px;
+  color: var(--ui-text-muted);
+  text-align: center;
 }

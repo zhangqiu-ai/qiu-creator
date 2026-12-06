@@ -134,7 +134,9 @@ test('v2 適配與發布兩欄：發布資料表單、查看原稿、欄位工�
       .getByRole('tab', { name: /公眾號/ })
       .click();
     await expect(chip).toContainText('1 項阻塞');
-    await expect(modebar(page).getByRole('button', { name: '1 項阻塞' })).toBeVisible();
+    // QC-223: no redundant blocker pill in the top mode bar; WeChat draft card sits beside the phone.
+    await expect(modebar(page).getByRole('button', { name: /項阻塞/ })).toHaveCount(0);
+    await expect(stage(page).locator('.v2-wx-card')).toBeVisible();
     await shot(page, 'publish-wx-blocked-1440-light');
     await chip.click();
     const chk = inspector(page).locator('.yj-chk').last();
@@ -142,10 +144,6 @@ test('v2 適配與發布兩欄：發布資料表單、查看原稿、欄位工�
     await expect(chk).toContainText('公眾號發布檢查');
     await expect(chk).toContainText('連接帳號');
     await shot(page, 'publish-wx-check-1440-light');
-    // The blocker beside the button opens 頁間 and runs the same check.
-    const beforeCount = await inspector(page).locator('.yj-chk').count();
-    await modebar(page).getByRole('button', { name: '1 項阻塞' }).click();
-    await expect(inspector(page).locator('.yj-chk')).toHaveCount(beforeCount + 1);
     // No platform mark in the status bar, in any stage.
     for (const name of ['小紅書', '公眾號', '抖音', '視頻號'])
       await expect(status(page)).not.toContainText(name);
@@ -153,7 +151,7 @@ test('v2 適配與發布兩欄：發布資料表單、查看原稿、欄位工�
     await platforms(page)
       .getByRole('tab', { name: /小紅書/ })
       .click();
-    await expect(modebar(page).getByRole('button', { name: /項阻塞/ })).toHaveCount(0);
+    await expect(stage(page).locator('.v2-wx-card')).toHaveCount(0);
     await shot(page, 'publish-1440-light');
   });
 
