@@ -123,10 +123,11 @@ for (const v of VARIANTS) {
       expect(await drawn(tabs)).toEqual([...IDS]);
       for (const id of IDS)
         await expect(tabs.locator(`[data-platform-icon="${id}"]`)).toBeVisible();
-      // Fill state stays visible: every tab's icon carries a dot, and 公眾號 (filled most) differs from none.
-      await expect(tabs.locator('.pi__dot')).toHaveCount(4);
-      const states = await attrs(tabs.locator('.pi__dot'), 'data-status');
-      expect(states.every((x) => x === 'ok' || x === 'warn')).toBe(true);
+      // QC-222: fill state is conveyed cleanly via tab data-state and text (no protruding .pi__dot).
+      await expect(tabs.locator('.pi__dot')).toHaveCount(0);
+      const states = await attrs(tabs.locator('.pv-tab2'), 'data-state');
+      expect(states).toHaveLength(4);
+      expect(states.every((x) => x === 'full' || x === 'todo' || x === 'empty')).toBe(true);
       await shot(page, `${v.name}-2-adapt-tabs`);
     });
 
@@ -142,6 +143,8 @@ for (const v of VARIANTS) {
     });
 
     await test.step('同步到其他平台：來源與每個目標都有圖標', async () => {
+      await page.mouse.move(10, 10);
+      await expect(pane(page).locator('.v2-stage-sw')).not.toHaveAttribute('data-open', '');
       await pane(page).getByRole('button', { name: '同步到其他平台' }).click();
       const dialog = page.getByRole('dialog', { name: '同步到其他平台' });
       await expect(dialog).toBeVisible();

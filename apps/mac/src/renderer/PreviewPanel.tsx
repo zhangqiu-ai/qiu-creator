@@ -778,13 +778,8 @@ export function PreviewPanel({
                 className="pv-tab pv-tab2"
                 data-state={full ? 'full' : empty ? 'empty' : 'todo'}
               >
-                {/* QC-182 G9: a new state is a new element and comes in where it was. */}
-                <PlatformIcon
-                  key={full ? 'full' : empty ? 'empty' : 'part'}
-                  platform={p}
-                  size={18}
-                  status={full ? 'ok' : 'warn'}
-                />
+                {/* QC-222: clean 16 px platform icon without protruding status sub-badge; state text & alert mark convey status. */}
+                <PlatformIcon platform={p} size={16} />
                 <span className="pv-tab2__name">{shortName(p)}</span>
                 <span key={state} className="pv-tab2__state num">
                   {state}
