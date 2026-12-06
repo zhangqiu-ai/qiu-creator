@@ -8729,6 +8729,27 @@ mark.hit {
   font-size: 8.5px;
   font-weight: 700;
 }
+.pmark--svg {
+  background: transparent;
+  border-radius: 0;
+}
+/* QC-220: vendor brand SVGs and language badges in the AI language/model picker. */
+.ai-brand,
+.ai-lang-ico {
+  flex: none;
+  display: block;
+}
+.ai-lang-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
 /* Language, model and 「prompt 指定」 on a candidate. */
 .langtag {
   display: inline-flex;

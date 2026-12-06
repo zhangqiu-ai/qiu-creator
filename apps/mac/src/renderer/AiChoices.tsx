@@ -12,6 +12,7 @@ import {
 import { detectLanguage } from '@qiu-creator/domain/search';
 import type { MessageKey } from '@qiu-creator/i18n';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { AiBrandIcon, LanguageIcon } from './AiBrandIcon.js';
 import { currentModel, useAiLibrary, type AiLibraryState } from './ai-library.js';
 import { formatWhen, t } from './i18n.js';
 import { Icon } from './Icon.js';
@@ -50,19 +51,10 @@ export function resolvedLanguage(lang: AiOutputLanguage, text: string): AiConcre
   return lang === 'follow' ? detectLanguage(text) : lang;
 }
 
-/** Colour and two-letter mark of each provider, for the model menu and chips. */
-const PROVIDER_MARK: Readonly<Record<AiProvider, { mark: string; hue: string }>> = {
-  anthropic: { mark: 'Cl', hue: '#B4612F' },
-  'new-api': { mark: 'NA', hue: '#6B5BB8' },
-  gemini: { mark: 'Ge', hue: '#2F6FCF' },
-  openai: { mark: 'GP', hue: '#3B7A5E' },
-};
-
-export function ProviderMark({ provider }: { provider: AiProvider }) {
-  const p = PROVIDER_MARK[provider];
+export function ProviderMark({ provider, model }: { provider: AiProvider; model?: string }) {
   return (
-    <span className="pmark" style={{ background: p.hue }} aria-hidden="true">
-      {p.mark}
+    <span className="pmark pmark--svg" aria-hidden="true">
+      <AiBrandIcon provider={provider} {...(model === undefined ? {} : { model })} size={16} />
     </span>
   );
 }
@@ -229,6 +221,7 @@ export function LanguageList({
               })}
             >
               <span className="qpop__ck">{on && <Icon name="check" size={14} />}</span>
+              <LanguageIcon lang={lang} size={16} />
               {lang === 'follow' ? t('ai.langFollow') : languageName(lang)}
               {lang === 'follow' && detected !== null && (
                 <span className="qpop__d">
@@ -351,6 +344,7 @@ export function ModelList({
                   })}
                 >
                   <span className="qpop__ck">{on && <Icon name="check" size={14} />}</span>
+                  <AiBrandIcon provider={m.provider} model={m.model} size={15} />
                   <span className="qpop__name">{m.model}</span>
                   {same(last, m.provider, m.model) && (
                     <span className="qpop__d">{t('ai.modelLast')}</span>
@@ -519,7 +513,7 @@ export function LanguageModelSwitch({
           <span className="chipsel__v">{t('ai.modelLabel')}</span>
         ) : (
           <>
-            <ProviderMark provider={model.provider} />
+            <ProviderMark provider={model.provider} model={model.model} />
             <span className="chipsel__v">{modelShort(model)}</span>
           </>
         )}
@@ -598,6 +592,7 @@ export function LanguageModelChip({
         </div>
       )}
     >
+      {model !== null && <AiBrandIcon provider={model.provider} model={model.model} size={14} />}
       <span className="yj-lmchip__lang">{languageChip(lang)}</span>
       {modelText !== null && (
         <>
