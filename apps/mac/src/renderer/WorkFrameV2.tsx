@@ -110,24 +110,38 @@ interface StageItem {
   icon: IconName;
   label: Parameters<typeof t>[0];
   ariaKey: string;
+  keyLabel: string;
 }
 
-const STAGE_ITEMS: readonly StageItem[] = [
-  { mode: 'create', icon: 'stageCreate', label: 'ui.modeCreate', ariaKey: 'Alt+Meta+1' },
-  { mode: 'adapt', icon: 'stageAdapt', label: 'ui.modeAdapt', ariaKey: 'Alt+Meta+2' },
-  { mode: 'publish', icon: 'stagePublish', label: 'ui.modePublish', ariaKey: 'Alt+Meta+3' },
-];
-
 const STAGE_BY_MODE: Record<WorkMode, StageItem> = {
-  create: { mode: 'create', icon: 'stageCreate', label: 'ui.modeCreate', ariaKey: 'Alt+Meta+1' },
-  adapt: { mode: 'adapt', icon: 'stageAdapt', label: 'ui.modeAdapt', ariaKey: 'Alt+Meta+2' },
+  create: {
+    mode: 'create',
+    icon: 'stageCreate',
+    label: 'ui.modeCreate',
+    ariaKey: 'Alt+Meta+1',
+    keyLabel: '⌥⌘1',
+  },
+  adapt: {
+    mode: 'adapt',
+    icon: 'stageAdapt',
+    label: 'ui.modeAdapt',
+    ariaKey: 'Alt+Meta+2',
+    keyLabel: '⌥⌘2',
+  },
   publish: {
     mode: 'publish',
     icon: 'stagePublish',
     label: 'ui.modePublish',
     ariaKey: 'Alt+Meta+3',
+    keyLabel: '⌥⌘3',
   },
 };
+
+const STAGE_ITEMS: readonly StageItem[] = [
+  STAGE_BY_MODE.create,
+  STAGE_BY_MODE.adapt,
+  STAGE_BY_MODE.publish,
+];
 
 const pulseListeners = new Set<() => void>();
 /** ⌥⌘1–3 briefly opens the top-right stage switcher so the author sees where it went. */
@@ -146,7 +160,7 @@ function StageSwitcher({
 }) {
   const frame = workFrame();
   const [open, setOpen] = useState(false);
-  const [hoverPill, setHoverPill] = useState<{ left: number; width: number } | null>(null);
+  const [hoverPill, setHoverPill] = useState<{ top: number; height: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const hoverIn = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoverOut = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -179,6 +193,20 @@ function StageSwitcher({
       clearTimers();
     };
   }, [shown]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (e: PointerEvent) => {
+      if (rootRef.current !== null && !rootRef.current.contains(e.target as Node | null)) {
+        setOpen(false);
+        setHoverPill(null);
+      }
+    };
+    document.addEventListener('pointerdown', onOutside, true);
+    return () => {
+      document.removeEventListener('pointerdown', onOutside, true);
+    };
+  }, [open]);
 
   const currentStage = STAGE_BY_MODE[mode];
   return (
@@ -227,73 +255,85 @@ function StageSwitcher({
         }
       }}
     >
-      {open ? (
-        <SegmentedControl
-          className="ui-seg ui-seg--sm v2-stage-sw__seg"
-          aria-label={t('workV2.stages')}
-          value={mode}
-          loop={false}
-          onMouseDown={(e) => {
-            e.preventDefault();
-          }}
-          onMouseLeave={() => {
-            setHoverPill(null);
-          }}
-          onValueChange={(value) => {
-            if (value === 'create' || value === 'adapt' || value === 'publish') {
-              frame.setMode(workId, value);
-              setOpen(false);
+      <UiButton
+        variant="primary"
+        icon={currentStage.icon}
+        iconEnd="chevronDown"
+        className="v2-modebar__primary v2-stage-sw__trigger"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-label={`${t('workV2.stages')}：${t(currentStage.label)}`}
+        onMouseDown={(e) => {
+          e.preventDefault();
+        }}
+        onClick={() => {
+          clearTimers();
+          setOpen((v) => !v);
+        }}
+      >
+        <span key={currentStage.mode} className="v2-modebar__next">
+          {t(currentStage.label)}
+        </span>
+      </UiButton>
+      {open && (
+        <div className="v2-stage-sw__menu">
+          <SegmentedControl
+            className="v2-stage-sw__panel"
+            orientation="vertical"
+            aria-label={t('workV2.stages')}
+            value={mode}
+            loop={false}
+            onMouseDown={(e) => {
+              e.preventDefault();
+            }}
+            onMouseLeave={() => {
               setHoverPill(null);
-            }
-          }}
-        >
-          <SegmentedControlIndicator className="ui-seg__indicator" />
-          <span
-            className="v2-stage-sw__hover"
-            aria-hidden="true"
-            data-visible={hoverPill !== null ? '' : undefined}
-            style={
-              hoverPill === null
-                ? undefined
-                : {
-                    width: `${String(hoverPill.width)}px`,
-                    transform: `translateX(${String(hoverPill.left)}px)`,
-                  }
-            }
-          />
-          {STAGE_ITEMS.map((item) => (
-            <SegmentedControlItem
-              key={item.mode}
-              value={item.mode}
-              className="ui-seg__item v2-stage-sw__item"
-              aria-keyshortcuts={item.ariaKey}
-              onMouseEnter={(e) => {
-                setHoverPill({
-                  left: e.currentTarget.offsetLeft,
-                  width: e.currentTarget.offsetWidth,
-                });
-              }}
-            >
-              <Icon name={item.icon} size={13} />
-              <span>{t(item.label)}</span>
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
-      ) : (
-        <UiButton
-          variant="primary"
-          icon={currentStage.icon}
-          iconEnd="chevronDown"
-          className="v2-modebar__primary v2-stage-sw__trigger"
-          aria-label={`${t('workV2.stages')}：${t(currentStage.label)}`}
-          onClick={() => {
-            setOpen(true);
-          }}
-        >
-          <span key={currentStage.mode} className="v2-modebar__next">
-            {t(currentStage.label)}
-          </span>
-        </UiButton>
+            }}
+            onValueChange={(value) => {
+              // QC-219: stay open after picking so the user can switch between stages freely.
+              if (value === 'create' || value === 'adapt' || value === 'publish') {
+                frame.setMode(workId, value);
+              }
+            }}
+          >
+            <span
+              className="v2-stage-sw__hover"
+              aria-hidden="true"
+              data-visible={hoverPill !== null ? '' : undefined}
+              style={
+                hoverPill === null
+                  ? undefined
+                  : {
+                      height: `${String(hoverPill.height)}px`,
+                      transform: `translateY(${String(hoverPill.top)}px)`,
+                    }
+              }
+            />
+            {STAGE_ITEMS.map((item) => (
+              <SegmentedControlItem
+                key={item.mode}
+                value={item.mode}
+                className="v2-stage-sw__item"
+                aria-keyshortcuts={item.ariaKey}
+                onMouseEnter={(e) => {
+                  setHoverPill({
+                    top: e.currentTarget.offsetTop,
+                    height: e.currentTarget.offsetHeight,
+                  });
+                }}
+              >
+                <Icon name={item.icon} size={14} />
+                <span className="v2-stage-sw__label">{t(item.label)}</span>
+                <span className="v2-stage-sw__key" aria-hidden="true">
+                  {item.keyLabel}
+                </span>
+                <span className="v2-stage-sw__check" aria-hidden="true">
+                  {item.mode === mode && <Icon name="check" size={13} />}
+                </span>
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        </div>
       )}
     </div>
   );

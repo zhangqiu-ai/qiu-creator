@@ -299,6 +299,40 @@ describe('頁間 conversation (QC-208)', () => {
     expect(fake.for('new-api')[0]?.body['stream']).toBe(true);
   });
 
+  it('deletes a selected paragraph cleanly when the tool returns an empty string (QC-219)', async () => {
+    const { s, fake, work } = await start('anthropic');
+    const heading = '# 京都秋天';
+    const startIdx = MARKDOWN.indexOf(heading);
+    fake.script(
+      'anthropic',
+      streamed('anthropic', { chunks: ['已刪除該標題。'], tool: { text: '' } }),
+    );
+    const sent = await s.client.conversation.send(
+      work.id,
+      message(work.current_revision_id, {
+        text: '刪除掉，多餘的。',
+        target: {
+          kind: 'body',
+          scope: 'range',
+          range: { start: startIdx, end: startIdx + heading.length },
+          label: '選取',
+        },
+      }),
+    );
+    await s.ai.drain();
+    const done = await reply(s, work.id, sent.assistant.id);
+    expect(done).toMatchObject({ status: 'done', text: '已刪除該標題。' });
+    expect(done.result).toMatchObject({ kind: 'body', after_chars: 0, restorable: true });
+    const after = await s.client.works.get(work.id);
+    expect(after.markdown).not.toContain('# 京都秋天');
+    expect(after.markdown.startsWith('今年的紅葉比往年早。')).toBe(true);
+    // One-click restore brings the deleted paragraph back.
+    await s.client.works.restore(work.id, work.current_revision_id, {
+      base_revision: after.current_revision_id,
+    });
+    expect((await s.client.works.get(work.id)).markdown).toBe(MARKDOWN);
+  });
+
   it('stops a reply: the job is cancelled, the text so far kept', async () => {
     const { s, fake, work, events } = await start('anthropic');
     fake.script(

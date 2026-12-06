@@ -123,17 +123,19 @@ test('v2 階段切換合併至右上角主按鈕、側邊欄按鈕移至頂列�
     // Moving away collapses back to the current stage trigger.
     await page.mouse.move(400, 400);
     await expect(sw).not.toHaveAttribute('data-open', '');
-    // Clicking a stage switches mode and updates the collapsed trigger label.
+    // Clicking a stage switches mode AND keeps the dropdown open so the user can switch again (QC-219).
     await pickStage(page, '適配');
     await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
-    await page.mouse.move(400, 400);
-    await expect(sw).not.toHaveAttribute('data-open', '');
+    await expect(sw).toHaveAttribute('data-open', '');
     await expect(sw.locator('.v2-stage-sw__trigger')).toContainText('適配');
-    await pickStage(page, '發布');
+    // Still open: click 發布 directly without re-opening.
+    await stages(page).getByRole('radio', { name: '發布' }).click();
     await expect(pane(page)).toHaveAttribute('data-mode', 'publish');
+    await expect(sw).toHaveAttribute('data-open', '');
+    await expect(sw.locator('.v2-stage-sw__trigger')).toContainText('發布');
+    // Moving away collapses the dropdown.
     await page.mouse.move(400, 400);
     await expect(sw).not.toHaveAttribute('data-open', '');
-    await expect(sw.locator('.v2-stage-sw__trigger')).toContainText('發布');
     await showStage(page, 'create');
     await page.mouse.move(400, 400);
     await expect(sw).not.toHaveAttribute('data-open', '');
