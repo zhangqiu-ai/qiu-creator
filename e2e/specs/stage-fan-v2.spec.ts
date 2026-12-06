@@ -570,8 +570,12 @@ test('v2 階段扇形：主欄左下角、只有扇形接收滑鼠、懸停／�
     await atRest(DOC, '創作 收合');
     await whenOpen(DOC, '創作 展開');
     await showStage(page, 'adapt');
-    await atRest(DOC, '適配左欄 收合');
-    await whenOpen(DOC, '適配左欄 展開');
+    // QC-215: 適配 is the form alone (the original is not a column), so the wheel goes to it.
+    // Short enough that 發布資料 scrolls by more than a wheel step.
+    await page.setViewportSize({ width: 1440, height: 340 });
+    await atRest(PANEL, '適配 發布資料 收合');
+    await whenOpen(PANEL, '適配 發布資料 展開');
+    await page.setViewportSize({ width: 1440, height: 900 });
     // Short enough that 發布資料 scrolls.
     await page.setViewportSize({ width: 760, height: 700 });
     await expect(page.locator('.tabs-area')).toHaveAttribute('data-narrow', '');
@@ -586,7 +590,7 @@ test('v2 階段扇形：主欄左下角、只有扇形接收滑鼠、懸停／�
     await page.mouse.move(900, 300);
   });
 
-  await test.step('適配左欄：任何一行的字都不碰收合的扇形（1440、1100：左欄還在的最窄，從頭捲到尾）', async () => {
+  await test.step('適配：發布資料任何一行的字與欄位都不碰收合的扇形（1440、1100，從頭捲到尾）', async () => {
     await showStage(page, 'adapt');
     for (const width of [1440, 1100]) {
       await page.setViewportSize({ width, height: 900 });
@@ -600,33 +604,28 @@ test('v2 階段扇形：主欄左下角、只有扇形接收滑鼠、懸停／�
         minLeft: number;
         fanRight: number;
       }>(`(() => {
-        const doc = document.querySelector('.tab-pane:not([hidden]) > main .editor__doc');
-        const content = doc.querySelector('.qc-md-editor__content');
+        const doc = document.querySelector('.tab-pane:not([hidden]) > .v2-stage .pd');
         const f = document.querySelector('.v2-fan:not([data-away])').getBoundingClientRect();
         const box = { left: f.left, right: f.left + ${String(48)}, top: f.bottom - ${String(48)}, bottom: f.bottom };
         const hits = []; let lines = 0; let minLeft = Infinity;
+        const touch = (r, what) => {
+          lines += 1;
+          minLeft = Math.min(minLeft, r.left);
+          if (r.right > box.left && r.left < box.right && r.bottom > box.top && r.top < box.bottom) hits.push(what);
+        };
         for (let at = 0; at <= doc.scrollHeight; at += 40) {
           doc.scrollTop = at;
-          // The title is a field (its text is no text node): its box counts as its line.
-          for (const r of doc.querySelectorAll('.v2-doc-title')) {
-            const b = r.getBoundingClientRect();
-            if (b.height === 0) continue;
-            lines += 1;
-            minLeft = Math.min(minLeft, b.left);
-            if (b.right > box.left && b.left < box.right && b.bottom > box.top && b.top < box.bottom)
-              hits.push(at + ': title');
+          // Fields draw their text inside the control: the control's box counts as its line.
+          for (const c of doc.querySelectorAll('input, textarea, button, [role=combobox]')) {
+            const b = c.getBoundingClientRect();
+            if (b.height > 0 && b.width > 0) touch(b, at + ': ' + (c.getAttribute('aria-label') || c.tagName));
           }
-          const walk = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+          const walk = document.createTreeWalker(doc, NodeFilter.SHOW_TEXT);
           for (let n = walk.nextNode(); n; n = walk.nextNode()) {
             if (n.textContent.trim() === '') continue;
             const range = document.createRange();
             range.selectNodeContents(n);
-            for (const r of range.getClientRects()) {
-              lines += 1;
-              minLeft = Math.min(minLeft, r.left);
-              if (r.right > box.left && r.left < box.right && r.bottom > box.top && r.top < box.bottom)
-                hits.push(at + ': ' + n.textContent.slice(0, 12));
-            }
+            for (const r of range.getClientRects()) touch(r, at + ': ' + n.textContent.slice(0, 12));
           }
         }
         doc.scrollTop = 0;
@@ -635,7 +634,8 @@ test('v2 階段扇形：主欄左下角、只有扇形接收滑鼠、懸停／�
       const where = `${String(width)}: ${JSON.stringify({ ...m, hits: m.hits.slice(0, 5) })}`;
       expect(m.lines, where).toBeGreaterThan(40);
       expect(m.hits, where).toEqual([]);
-      expect(m.minLeft, where).toBeGreaterThanOrEqual(m.fanRight + 8 - 0.5);
+      // No horizontal margin rule here (create's text column keeps 8 px right of the fan): the form
+      // is a full-width scroller, and what holds is that no line or control ever meets the fan.
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     await showStage(page, 'create');

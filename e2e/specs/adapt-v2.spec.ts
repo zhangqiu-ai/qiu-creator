@@ -381,10 +381,9 @@ test('v2 適配的模式列：從寬到窄，放得下就不收，主按鈕永�
     }, level);
   await page.setViewportSize({ width: 1440, height: 800 });
   await zoomTo(2);
-  const folded = await sweep('144%');
+  await sweep('144%');
   await expect(primary).toBeVisible();
   // At 760 (144%) the actions are reachable, folded or not (they have their own strip now).
-  void folded;
   const more = frame.getByRole('button', { name: '更多' });
   if ((await more.count()) > 0) {
     await more.click();

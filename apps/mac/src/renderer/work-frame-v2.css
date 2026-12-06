@@ -73,7 +73,7 @@
 :root[data-shell='v2'] .tab-pane[data-mode='adapt'][data-ref] > main {
   grid-row: 3;
   grid-column: 1;
-  z-index: 4;
+  z-index: var(--qc-z-float);
   justify-self: end;
   width: min(480px, 100%);
   border-left: 1px solid var(--ui-border-subtle);
