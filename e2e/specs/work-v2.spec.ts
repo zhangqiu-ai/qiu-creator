@@ -3,7 +3,14 @@ import path from 'node:path';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test } from '../fixtures/desktop.js';
 import { switchToV2 } from '../fixtures/shell.js';
-import { editorSide, expectSideOn, stages, toggleSideTab } from '../fixtures/side.js';
+import {
+  editorSide,
+  expectSideOn,
+  openFan,
+  stageFan,
+  stages,
+  toggleSideTab,
+} from '../fixtures/side.js';
 
 /*
  * QC-161 M2-4: the v2 work frame (PT-20261130-003 boards 06, V-01–V-09). Each
@@ -33,6 +40,12 @@ const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
 const bar = (page: Page): Locator => pane(page).getByRole('group', { name: '作品列' });
 // QC-191: the stage is the top bar's pill; the inspectors are the sidebar's own tabs.
 const modes = (page: Page): Locator => stages(page);
+const expectStage = async (page: Page, name: '創作' | '適配' | '發布'): Promise<void> => {
+  await openFan(page);
+  await expect(modes(page).getByRole('radio', { name })).toBeChecked();
+  await page.mouse.move(10, 10);
+  await expect(stageFan(page)).not.toHaveAttribute('data-open', '');
+};
 const status = (page: Page): Locator => pane(page).getByRole('contentinfo', { name: '狀態列' });
 
 const LONG = '阳台种番茄的第一个夏天：从一粒种子到二十斤果实的完整记录';
@@ -71,7 +84,7 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await openWork(page, LONG);
     await expect(bar(page)).toContainText('阳台种菜');
     await expect(bar(page)).toContainText('創作中');
-    await expect(modes(page).getByRole('radio', { name: '創作' })).toBeChecked();
+    await expectStage(page, '創作');
     await expect(bar(page).getByRole('button', { name: /^進入適配/ })).toBeVisible();
     await expect(status(page)).toContainText('字');
     await expect(status(page)).toContainText('已儲存');
@@ -161,7 +174,7 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
       .getByRole('complementary', { name: '發布快覽' })
       .getByRole('button', { name: /公眾號/ })
       .click();
-    await expect(modes(page).getByRole('radio', { name: '適配' })).toBeChecked();
+    await expectStage(page, '適配');
     // M4 (V-03): the platform tabs go across the work, above the original and the fields.
     const platbar = pane(page).locator('.v2-platbar');
     await expect(platbar.getByRole('tab', { name: /公眾號/ })).toHaveAttribute(
@@ -244,7 +257,7 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await bar(page)
       .getByRole('button', { name: /^查看發布預覽/ })
       .click();
-    await expect(modes(page).getByRole('radio', { name: '發布' })).toBeChecked();
+    await expectStage(page, '發布');
     await expect(pane(page).locator('main')).toBeHidden();
     // M5 (V-06): 發布檢查 is the chosen platform's items; the status bar gives their counts.
     // QC-215: the check is the chip in the preview's toolbar (counts in it), not a column or the status bar.
@@ -301,33 +314,33 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
 
   await test.step('⌥⌘1–3 切模式；每件作品記得自己的模式，重新載入後也是', async () => {
     await page.keyboard.press('Alt+Meta+Digit1');
-    await expect(modes(page).getByRole('radio', { name: '創作' })).toBeChecked();
+    await expectStage(page, '創作');
     await openWork(page, '周末拍的六张早餐');
     // 貼圖 has no AI inspector.
     await expect(editorSide(page).locator('.side__tab').filter({ hasText: 'AI' })).toHaveCount(0);
     await expect(editorSide(page).locator('.side__tab').filter({ hasText: '歷史' })).toHaveCount(1);
-    await expect(modes(page).getByRole('radio', { name: '創作' })).toBeChecked();
+    await expectStage(page, '創作');
     await page.keyboard.press('Alt+Meta+Digit3');
-    await expect(modes(page).getByRole('radio', { name: '發布' })).toBeChecked();
+    await expectStage(page, '發布');
     await page
       .getByRole('tablist', { name: '已開啟的作品' })
       .getByRole('tab', { name: /阳台种番茄/ })
       .click();
-    await expect(modes(page).getByRole('radio', { name: '創作' })).toBeChecked();
+    await expectStage(page, '創作');
     await page.reload();
     await expect(nav(page)).toBeVisible();
     // Each work's mode is kept on this Mac, whichever tabs come back.
     await openWork(page, '周末拍的六张早餐');
-    await expect(modes(page).getByRole('radio', { name: '發布' })).toBeChecked();
+    await expectStage(page, '發布');
     await openWork(page, LONG);
-    await expect(modes(page).getByRole('radio', { name: '創作' })).toBeChecked();
+    await expectStage(page, '創作');
   });
 
   await test.step('⇧⌘P 到發布再回來；⌥⌘K 在選取文字時插入連結', async () => {
     await page.keyboard.press('Meta+Shift+KeyP');
-    await expect(modes(page).getByRole('radio', { name: '發布' })).toBeChecked();
+    await expectStage(page, '發布');
     await page.keyboard.press('Meta+Shift+KeyP');
-    await expect(modes(page).getByRole('radio', { name: '創作' })).toBeChecked();
+    await expectStage(page, '創作');
     await expect(
       pane(page).getByRole('toolbar', { name: '格式' }).getByRole('button', { name: '連結' }),
     ).toHaveAttribute('aria-keyshortcuts', 'Alt+Meta+K');
