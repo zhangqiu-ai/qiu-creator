@@ -1,3 +1,9 @@
+## QC-222: 修復平台分頁列與右側欄底線錯位及圖標溢出裁切／重複狀態徽章
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend, bugfix
+
+**Done:** 2026-12-06。修復適配／發布頁 `.v2-platbar` 三處視覺缺陷：（1）`adapt-v2.css` 將 `.v2-platbar` 改為 `height: 40px; box-sizing: border-box;` 與右側邊欄頁首（`.side__head` 40px）底邊橫線完全齊平，並支援橫向平滑捲動避免窄窗右側貼邊裁切；（2）`PreviewPanel.tsx` 將平台分頁圖標改為 16px 並移除溢出場外且與右側警告圖標重複的 `.pi__dot` 狀態角標，收緊分頁內距使四個平台分頁留白均衡。設計參考庫 `qiuge-design`（commit `1daa68c`）已查，無新增適用卡片。驗證：Prettier、ESLint、`@qiu-creator/mac` typecheck、`adapt-v2`（4/4）與 `platform-icons`（2/2）一般與動效兩條全綠。
+
 ## QC-221: AI 配圖排素材分頁第一位、同步 v2 動效曲線、精簡適配工具列冗餘平台名與 AI 按鈕
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend
