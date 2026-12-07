@@ -33,12 +33,14 @@ import { EmptyState } from '../components/EmptyState';
 import { ImageLightboxModal, type LightboxItem } from '../components/ImageLightboxModal';
 import { InsertAssetModal } from '../components/InsertAssetModal';
 import { MarkdownToolbar } from '../components/MarkdownToolbar';
+import { PublishChecklistCard, type ChecklistJumpField } from '../components/PublishChecklistCard';
 import { RevisionHistorySheet } from '../components/RevisionHistorySheet';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusBadge } from '../components/StatusBadge';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { VisualMarkdownView } from '../components/VisualMarkdownView';
 import { WechatPreviewWebView } from '../components/WechatPreviewWebView';
+import { WechatUploadStepper } from '../components/WechatUploadStepper';
 import { WorkAssetsStrip } from '../components/WorkAssetsStrip';
 import { WorkMetaSheet } from '../components/WorkMetaSheet';
 import { ApiError, formatApiError } from '../lib/client';
@@ -148,10 +150,12 @@ export function WorkDetailScreen({
   const [variantSaving, setVariantSaving] = useState(false);
   const [variantSavedNote, setVariantSavedNote] = useState<string | null>(null);
 
-  // Stage 3: 發布 (Preview + WeChat Draft Delivery)
+  // Stage 3: 發布 (Preview + Publish Checklist + WeChat Draft Delivery)
   const [publishAccounts, setPublishAccounts] = useState<PublishAccount[]>([]);
   const [publications, setPublications] = useState<Publication[]>([]);
   const [sendingDraft, setSendingDraft] = useState(false);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [stepperDismissed, setStepperDismissed] = useState(false);
 
   const refreshMedia = useCallback(
     async (detail: WorkDetail, variantList: readonly VariantView[]) => {
@@ -691,9 +695,10 @@ export function WorkDetailScreen({
         },
         figures: [],
       });
-      setPublications((prev) => [pub, ...prev]);
+      setPublications((prev) => [pub, ...prev.filter((p) => p.id !== pub.id)]);
+      setActiveTaskId(pub.id);
+      setStepperDismissed(false);
       hapticSuccess();
-      Alert.alert('已送出至公眾號草稿箱', `任務狀態：${pub.status}，請稍候在公眾號後台查看。`);
     } catch (err) {
       hapticError();
       Alert.alert('傳送失敗', formatApiError(err));
@@ -749,6 +754,21 @@ export function WorkDetailScreen({
     });
   }, [work, titleDraft, fullMarkdown, bodyDraft, platform, activeVariant, platformPreviewImages]);
 
+  const handleJumpToAdapt = useCallback(
+    (field: ChecklistJumpField) => {
+      if (field === 'body' || field === 'images') {
+        setStage('create');
+        return;
+      }
+      setStage('adapt');
+      if (field === 'cover') {
+        setCoverPickerPlatform(platform);
+        setCoverPickerOpen(true);
+      }
+    },
+    [platform],
+  );
+
   if (loading && work === null) {
     return (
       <View style={[styles.center, { backgroundColor: colors.bg }]}>
@@ -773,6 +793,9 @@ export function WorkDetailScreen({
 
   const limits = PLATFORM_LIMITS[platform];
   const latestPub = publications[0] ?? null;
+  const checklistRefreshKey = `${work.current_revision_id}:${String(activeVariant?.revision ?? 0)}:${platform}:${String(publishAccounts.length)}`;
+  const activeUploadTaskId = activeTaskId ?? latestPub?.id ?? null;
+  const showWechatStepper = !stepperDismissed && activeUploadTaskId !== null;
 
   const activeCoverAssetId: string | null =
     activeVariant?.cover !== null &&
@@ -1518,6 +1541,14 @@ export function WorkDetailScreen({
                 })}
               </ScrollView>
 
+              {/* Live Publish Readiness Checklist (QC-239 / QC-241) */}
+              <PublishChecklistCard
+                workId={work.id}
+                platform={platform}
+                refreshKey={checklistRefreshKey}
+                onJumpToAdapt={handleJumpToAdapt}
+              />
+
               {/* Live Platform Preview */}
               {platform === 'wechat_mp' ? (
                 <>
@@ -1554,10 +1585,31 @@ export function WorkDetailScreen({
                       </Text>
                     </View>
 
-                    {latestPub !== null && (
+                    {!showWechatStepper && latestPub !== null && (
                       <Text style={[styles.deliveryMeta, { color: colors.ink2 }]}>
                         最近傳送：{latestPub.status} · {formatRelativeTime(latestPub.updated_at)}
                       </Text>
+                    )}
+
+                    {showWechatStepper && (
+                      <WechatUploadStepper
+                        workId={work.id}
+                        taskId={activeUploadTaskId}
+                        initialPublication={latestPub}
+                        onFinished={(finishedPub) => {
+                          setPublications((prev) => [
+                            finishedPub,
+                            ...prev.filter((p) => p.id !== finishedPub.id),
+                          ]);
+                        }}
+                        onRetrySend={() => {
+                          void handleSendWechatDraft();
+                        }}
+                        onDismiss={() => {
+                          setStepperDismissed(true);
+                          setActiveTaskId(null);
+                        }}
+                      />
                     )}
 
                     <Pressable
@@ -1654,16 +1706,6 @@ export function WorkDetailScreen({
                         {previewModel.tags.line}
                       </Text>
                     )}
-
-                    {previewModel.warnings.length > 0 && (
-                      <View style={[styles.warnBox, { backgroundColor: colors.warnSoft }]}>
-                        {previewModel.warnings.map((w) => (
-                          <Text key={w.code} style={[styles.warnText, { color: colors.warn }]}>
-                            • {w.message}
-                          </Text>
-                        ))}
-                      </View>
-                    )}
                   </View>
                 )
               )}
@@ -1675,6 +1717,7 @@ export function WorkDetailScreen({
         <AiCompanion
           workId={work.id}
           baseRevision={work.current_revision_id}
+          bodyMarkdown={bodyDraft}
           mode={isPad ? 'panel' : 'sheet'}
           visible={aiOpen}
           onClose={() => {
@@ -2186,15 +2229,5 @@ const styles = StyleSheet.create({
   simTags: {
     fontSize: 13.5,
     fontWeight: '500',
-  },
-  warnBox: {
-    borderRadius: 10,
-    padding: 10,
-    gap: 4,
-    marginTop: 4,
-  },
-  warnText: {
-    fontSize: 12.5,
-    lineHeight: 18,
   },
 });
