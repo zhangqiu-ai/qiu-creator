@@ -1,0 +1,78 @@
+{
+  "env": {
+    "ASC_TELEMETRY_DISABLED": "1",
+    "APP_ID": "6844042066",
+    "BUNDLE_ID": "com.qiuge.creatorhub",
+    "DEVELOPMENT_TEAM": "9465MM7HUA",
+    "WORKSPACE": "apps/mobile/ios/app.xcworkspace",
+    "SCHEME": "app",
+    "EXPORT_OPTIONS": "apps/mobile/.asc/ExportOptions.plist",
+    "TESTFLIGHT_GROUP": "",
+    "TEST_NOTES": "",
+    "TEST_NOTES_LOCALE": "zh-Hans",
+    "ENCRYPTION": "false"
+  },
+  "workflows": {
+    "testflight_internal": {
+      "description": "Prebuild iOS, archive, export, upload to TestFlight, declare encryption compliance, and optionally attach notes and beta group for qiu-creator (com.qiuge.creatorhub).",
+      "steps": [
+        {
+          "name": "validate_params",
+          "run": "case \"$ENCRYPTION\" in true|false) ;; *) echo 'ENCRYPTION must be true or false' >&2; exit 1;; esac"
+        },
+        {
+          "name": "resolve_next_build",
+          "run": "asc builds next-build-number --app \"$APP_ID\" --platform IOS --output json",
+          "outputs": {
+            "NEXT_BUILD": "$.nextBuildNumber"
+          }
+        },
+        {
+          "name": "prebuild",
+          "run": "pnpm --filter @qiu-creator/mobile exec expo prebuild --platform ios --no-install && (cd apps/mobile/ios && pod install)"
+        },
+        {
+          "name": "archive",
+          "run": "asc xcode archive --workspace \"$WORKSPACE\" --scheme \"$SCHEME\" --configuration Release --archive-path \"$HOME/Library/Caches/qiu-creator-TestFlight/build-${steps.resolve_next_build.NEXT_BUILD}/app.xcarchive\" --xcodebuild-flag=-sdk --xcodebuild-flag=iphoneos --xcodebuild-flag=-destination --xcodebuild-flag=generic/platform=iOS --xcodebuild-flag=-allowProvisioningUpdates --xcodebuild-flag=CODE_SIGN_STYLE=Automatic --xcodebuild-flag=DEVELOPMENT_TEAM=\"$DEVELOPMENT_TEAM\" --xcodebuild-flag=CURRENT_PROJECT_VERSION=\"${steps.resolve_next_build.NEXT_BUILD}\" --output json",
+          "outputs": {
+            "ARCHIVE_PATH": "$.archive_path"
+          }
+        },
+        {
+          "name": "export",
+          "run": "asc xcode export --archive-path \"${steps.archive.ARCHIVE_PATH}\" --export-options \"$EXPORT_OPTIONS\" --ipa-path \"$HOME/Library/Caches/qiu-creator-TestFlight/build-${steps.resolve_next_build.NEXT_BUILD}/app.ipa\" --overwrite --timeout 15m --xcodebuild-flag=-allowProvisioningUpdates --output json",
+          "outputs": {
+            "IPA_PATH": "$.ipa_path"
+          }
+        },
+        {
+          "name": "upload",
+          "run": "asc publish testflight --app \"$APP_ID\" --ipa \"${steps.export.IPA_PATH}\" --upload-only --wait --poll-interval 30s --timeout 60m --output json",
+          "outputs": {
+            "BUILD_ID": "$.buildId"
+          }
+        },
+        {
+          "name": "encryption",
+          "run": "asc builds update --build-id \"${steps.upload.BUILD_ID}\" --uses-non-exempt-encryption=\"$ENCRYPTION\" --output json"
+        },
+        {
+          "name": "test_notes",
+          "run": "if [ -n \"$TEST_NOTES\" ]; then asc builds test-notes create --build-id \"${steps.upload.BUILD_ID}\" --locale \"$TEST_NOTES_LOCALE\" --whats-new \"$TEST_NOTES\" --output json; fi"
+        },
+        {
+          "name": "distribute",
+          "run": "if [ -n \"$TESTFLIGHT_GROUP\" ]; then asc builds add-groups --build-id \"${steps.upload.BUILD_ID}\" --group \"$TESTFLIGHT_GROUP\" --output json; fi",
+          "retry": {
+            "max_attempts": 5,
+            "delay": "30s"
+          }
+        },
+        {
+          "name": "verify",
+          "run": "asc builds info --build-id \"${steps.upload.BUILD_ID}\" --output json"
+        }
+      ]
+    }
+  }
+}
