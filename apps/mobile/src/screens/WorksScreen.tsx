@@ -1,4 +1,4 @@
-import type { Project, WorkDetail, WorkListItem } from '@qiu-creator/contracts';
+import type { Project, WorkDetail, WorkListItem, WorkStatus } from '@qiu-creator/contracts';
 import { Image } from 'expo-image';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -18,11 +18,27 @@ import { EmptyState } from '../components/EmptyState';
 import { NewWorkModal } from '../components/NewWorkModal';
 import { StatusBadge } from '../components/StatusBadge';
 import { SymbolIcon } from '../components/SymbolIcon';
+import { WorkMetaSheet } from '../components/WorkMetaSheet';
 import { formatApiError } from '../lib/client';
-import { formatRelativeTime, projectColor, WORK_TYPE_LABELS } from '../lib/format';
-import { hapticLight, hapticSelection } from '../lib/haptics';
+import {
+  formatRelativeTime,
+  projectColor,
+  WORK_STATUS_LABELS,
+  WORK_TYPE_LABELS,
+} from '../lib/format';
+import { hapticLight, hapticMedium, hapticSelection } from '../lib/haptics';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
+
+type WorksSortBy = 'updated_at' | 'created_at';
+
+const STATUS_FILTER_OPTIONS: readonly { value: WorkStatus | null; label: string }[] = [
+  { value: null, label: '全部狀態' },
+  { value: 'drafting', label: WORK_STATUS_LABELS.drafting },
+  { value: 'in_review', label: WORK_STATUS_LABELS.in_review },
+  { value: 'ready', label: WORK_STATUS_LABELS.ready },
+  { value: 'published', label: WORK_STATUS_LABELS.published },
+];
 
 export interface WorksScreenProps {
   /** On iPad Split View, project filter may be driven by the left sidebar. */
@@ -51,11 +67,14 @@ export function WorksScreen({
   const [works, setWorks] = useState<WorkListItem[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [internalProjectId, setInternalProjectId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<WorkStatus | null>(null);
+  const [sortBy, setSortBy] = useState<WorksSortBy>('updated_at');
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newModalOpen, setNewModalOpen] = useState(false);
+  const [metaWork, setMetaWork] = useState<WorkListItem | null>(null);
 
   const activeProjectId = externalProjectId !== undefined ? externalProjectId : internalProjectId;
 
@@ -75,6 +94,7 @@ export function WorksScreen({
         const [worksRes, projectsRes] = await Promise.all([
           client.works.list({
             project_id: activeProjectId ?? undefined,
+            status: statusFilter ?? undefined,
             q: searchQuery.trim() !== '' ? searchQuery.trim() : undefined,
             limit: 60,
           }),
@@ -90,7 +110,7 @@ export function WorksScreen({
         setRefreshing(false);
       }
     },
-    [client, activeProjectId, searchQuery, status],
+    [client, activeProjectId, statusFilter, searchQuery, status],
   );
 
   useEffect(() => {
@@ -122,6 +142,13 @@ export function WorksScreen({
     return map;
   }, [projects]);
 
+  const sortedWorks = useMemo(() => {
+    if (sortBy === 'updated_at') return works;
+    return [...works].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  }, [works, sortBy]);
+
+  const hasActiveFilter = searchQuery.trim() !== '' || statusFilter !== null;
+
   const renderCard = ({ item }: { item: WorkListItem }) => {
     const thumbUrl =
       item.card_image?.url != null ? client.media.absoluteUrl(item.card_image.url) : null;
@@ -135,6 +162,11 @@ export function WorksScreen({
           hapticSelection();
           onSelectWork(item.id);
         }}
+        onLongPress={() => {
+          hapticMedium();
+          setMetaWork(item);
+        }}
+        delayLongPress={320}
         style={({ pressed }) => [
           styles.card,
           isPad && styles.cardPad,
@@ -162,7 +194,9 @@ export function WorksScreen({
               {WORK_TYPE_LABELS[item.type]}
             </Text>
             <Text style={[styles.timeText, { color: colors.ink3, fontVariant: ['tabular-nums'] }]}>
-              {formatRelativeTime(item.updated_at)}
+              {sortBy === 'created_at'
+                ? `建於 ${formatRelativeTime(item.created_at)}`
+                : formatRelativeTime(item.updated_at)}
             </Text>
           </View>
 
@@ -336,6 +370,73 @@ export function WorksScreen({
             })}
           </ScrollView>
         )}
+
+        {/* Status Filter Pills + Sort Toggle */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.pillsContent}
+        >
+          <Pressable
+            onPress={() => {
+              hapticSelection();
+              setSortBy((prev) => (prev === 'updated_at' ? 'created_at' : 'updated_at'));
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={
+              sortBy === 'updated_at'
+                ? '目前排序：最近更新，點擊切換建立時間'
+                : '目前排序：建立時間，點擊切換最近更新'
+            }
+            style={({ pressed }) => [
+              styles.sortPill,
+              {
+                backgroundColor: colors.accentSoft,
+                borderColor: `${colors.accent}33`,
+                borderWidth: theme.hairline,
+                opacity: pressed ? 0.78 : 1,
+              },
+            ]}
+          >
+            <SymbolIcon
+              name="arrow.up.arrow.down"
+              size={11}
+              color={colors.accent}
+              weight="semibold"
+            />
+            <Text style={[styles.sortPillText, { color: colors.accent }]}>
+              {sortBy === 'updated_at' ? '最近更新' : '建立時間'}
+            </Text>
+          </Pressable>
+
+          {STATUS_FILTER_OPTIONS.map((opt) => {
+            const active = statusFilter === opt.value;
+            return (
+              <Pressable
+                key={opt.value ?? 'all'}
+                onPress={() => {
+                  hapticSelection();
+                  setStatusFilter(opt.value);
+                }}
+                style={({ pressed }) => [
+                  styles.statusFilterPill,
+                  {
+                    backgroundColor: active ? colors.ink : colors.surface,
+                    borderColor: active ? colors.ink : colors.line,
+                    borderWidth: theme.hairline,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[styles.statusFilterText, { color: active ? colors.bg : colors.ink2 }]}
+                >
+                  {opt.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </View>
 
       {status === 'unconfigured' ? (
@@ -361,7 +462,7 @@ export function WorksScreen({
       ) : (
         <FlatList
           key={`works-cols-${numColumns}`}
-          data={works}
+          data={sortedWorks}
           numColumns={numColumns}
           keyExtractor={(item) => item.id}
           renderItem={renderCard}
@@ -377,15 +478,15 @@ export function WorksScreen({
           ListEmptyComponent={
             <EmptyState
               icon="doc.text"
-              title={searchQuery.trim() !== '' ? '找不到符合的作品' : '還沒有任何作品'}
+              title={hasActiveFilter ? '找不到符合的作品' : '還沒有任何作品'}
               description={
-                searchQuery.trim() !== ''
+                hasActiveFilter
                   ? '試試其他關鍵字，或清除篩選條件。'
                   : '點右上角「新建作品」，開始寫下第一篇草稿。'
               }
-              actionLabel={searchQuery.trim() === '' ? '新建作品' : undefined}
+              actionLabel={!hasActiveFilter ? '新建作品' : undefined}
               onAction={
-                searchQuery.trim() === ''
+                !hasActiveFilter
                   ? () => {
                       setNewModalOpen(true);
                     }
@@ -404,6 +505,23 @@ export function WorksScreen({
           setNewModalOpen(false);
         }}
         onCreated={handleWorkCreated}
+      />
+
+      <WorkMetaSheet
+        visible={metaWork !== null}
+        work={metaWork}
+        projects={projects}
+        onClose={() => {
+          setMetaWork(null);
+        }}
+        onUpdated={() => {
+          void loadData(false);
+        }}
+        onTrashed={(trashedId) => {
+          setWorks((prev) => prev.filter((w) => w.id !== trashedId));
+          setMetaWork(null);
+          void loadData(false);
+        }}
       />
     </View>
   );
@@ -488,6 +606,29 @@ const styles = StyleSheet.create({
   },
   filterPillText: {
     fontSize: 13,
+    fontWeight: '600',
+  },
+  sortPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    minHeight: 30,
+    borderRadius: 999,
+  },
+  sortPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  statusFilterPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 11,
+    minHeight: 30,
+    borderRadius: 999,
+  },
+  statusFilterText: {
+    fontSize: 12,
     fontWeight: '600',
   },
   pillCount: {
