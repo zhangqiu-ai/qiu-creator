@@ -10,6 +10,7 @@ import { PLATFORM_LIMITS } from '@qiu-creator/contracts';
 import { buildPreviewModel, deriveWorkVariantBody } from '@qiu-creator/platform-preview';
 import type { WechatThemeId } from '@qiu-creator/platform-preview/wechat';
 import { Image } from 'expo-image';
+import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -26,16 +27,22 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AiCompanion } from '../components/AiCompanion';
+import { AiImageStudioModal } from '../components/AiImageStudioModal';
+import { CoverPickerSheet } from '../components/CoverPickerSheet';
 import { EmptyState } from '../components/EmptyState';
 import { ImageLightboxModal, type LightboxItem } from '../components/ImageLightboxModal';
 import { InsertAssetModal } from '../components/InsertAssetModal';
+import { MarkdownToolbar } from '../components/MarkdownToolbar';
+import { RevisionHistorySheet } from '../components/RevisionHistorySheet';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusBadge } from '../components/StatusBadge';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { VisualMarkdownView } from '../components/VisualMarkdownView';
 import { WechatPreviewWebView } from '../components/WechatPreviewWebView';
 import { WorkAssetsStrip } from '../components/WorkAssetsStrip';
+import { WorkMetaSheet } from '../components/WorkMetaSheet';
 import { ApiError, formatApiError } from '../lib/client';
+import { coverAspectRatioLabel, defaultAspectRatioForPlatform } from '../lib/coverHelpers';
 import { countChars, formatRelativeTime, PLATFORM_LABELS, PLATFORM_ORDER } from '../lib/format';
 import {
   hapticError,
@@ -45,6 +52,18 @@ import {
   hapticWarning,
 } from '../lib/haptics';
 import { joinFrontMatter, splitFrontMatter } from '../lib/markdown';
+import {
+  applyMarkdownFormat,
+  type MarkdownFormatAction,
+  type TextSelection,
+} from '../lib/markdownFormatting';
+import {
+  clearOfflineDraft,
+  flushOfflineDrafts,
+  getOfflineDraft,
+  saveOfflineDraft,
+  type OfflineDraft,
+} from '../lib/offlineDrafts';
 import {
   EMPTY_WORK_MEDIA_BUNDLE,
   loadWorkMediaBundle,
@@ -77,8 +96,9 @@ export function WorkDetailScreen({
   const { width } = useWindowDimensions();
   const isPad = width >= 768;
   const insets = useSafeAreaInsets();
+  const router = useRouter();
 
-  const { client, changeEpoch } = useSession();
+  const { client, status, changeEpoch } = useSession();
   const { theme } = useTheme();
   const { colors, v2 } = theme;
 
@@ -96,7 +116,17 @@ export function WorkDetailScreen({
   const [saving, setSaving] = useState(false);
   const [saveStateLabel, setSaveStateLabel] = useState<string>('已同步');
   const [aiOpen, setAiOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [metaSheetOpen, setMetaSheetOpen] = useState(false);
+  const [coverPickerOpen, setCoverPickerOpen] = useState(false);
+  const [coverPickerPlatform, setCoverPickerPlatform] = useState<CreatorPlatform | null>(null);
+  const [aiImageStudioOpen, setAiImageStudioOpen] = useState(false);
+  const [pendingOfflineDraft, setPendingOfflineDraft] = useState<OfflineDraft | null>(null);
+  const [hasLocalOfflineDraft, setHasLocalOfflineDraft] = useState(false);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bodySelectionRef = useRef<TextSelection>({ start: 0, end: 0 });
+  const flushingDraftsRef = useRef(false);
+  const prevStatusRef = useRef(status);
 
   // Work assets, signed URLs, Lightbox & Insert modal
   const [mediaBundle, setMediaBundle] = useState<WorkMediaBundle>(EMPTY_WORK_MEDIA_BUNDLE);
@@ -160,6 +190,22 @@ export function WorkDetailScreen({
       setVariants(variantList.items);
       setError(null);
       void refreshMedia(detail, variantList.items);
+
+      // Check for any local unsynced offline draft for this work
+      const localDraft = await getOfflineDraft(workId);
+      if (localDraft !== null) {
+        if (localDraft.title !== detail.title || localDraft.body !== detail.markdown) {
+          setPendingOfflineDraft(localDraft);
+          setHasLocalOfflineDraft(true);
+        } else {
+          await clearOfflineDraft(workId);
+          setPendingOfflineDraft(null);
+          setHasLocalOfflineDraft(false);
+        }
+      } else {
+        setPendingOfflineDraft(null);
+        setHasLocalOfflineDraft(false);
+      }
     } catch (err) {
       setError(formatApiError(err));
     } finally {
@@ -231,6 +277,9 @@ export function WorkDetailScreen({
         setWork(updated);
         setDirty(false);
         setSaveStateLabel('已儲存');
+        await clearOfflineDraft(work.id);
+        setHasLocalOfflineDraft(false);
+        setPendingOfflineDraft(null);
         if (manual) hapticSuccess();
         // Refresh variants & signed media URLs so derived fields and new images stay in sync
         const refreshedVariants = await client.variants.list(work.id);
@@ -254,6 +303,20 @@ export function WorkDetailScreen({
               },
             ],
           );
+        } else if (
+          !(err instanceof ApiError) ||
+          status === 'offline' ||
+          status === 'reconnecting'
+        ) {
+          await saveOfflineDraft({
+            workId: work.id,
+            title: cleanTitle,
+            body: fullMarkdown,
+            baseRevision: work.current_revision_id,
+          });
+          setHasLocalOfflineDraft(true);
+          setSaveStateLabel('已暫存本機');
+          hapticWarning();
         } else {
           hapticError();
           setSaveStateLabel('儲存失敗');
@@ -263,7 +326,167 @@ export function WorkDetailScreen({
         setSaving(false);
       }
     },
-    [work, saving, titleDraft, fullMarkdown, client, loadWork, refreshMedia],
+    [work, saving, titleDraft, fullMarkdown, client, status, loadWork, refreshMedia],
+  );
+
+  // Auto-flush offline drafts whenever connection returns to online
+  useEffect(() => {
+    const prevStatus = prevStatusRef.current;
+    prevStatusRef.current = status;
+
+    if (status !== 'online' || work === null || flushingDraftsRef.current) return;
+    if (prevStatus === 'online' && !hasLocalOfflineDraft) return;
+
+    flushingDraftsRef.current = true;
+    void (async () => {
+      try {
+        const results = await flushOfflineDrafts(client);
+        const currentResult = results.find((r) => r.workId === workId);
+        if (currentResult === undefined) return;
+
+        if (currentResult.status === 'synced' && currentResult.updatedWork !== undefined) {
+          const synced = currentResult.updatedWork;
+          setWork(synced);
+          setDirty(false);
+          setHasLocalOfflineDraft(false);
+          setPendingOfflineDraft(null);
+          setSaveStateLabel('已自動續傳');
+          hapticSuccess();
+          const refreshedVariants = await client.variants.list(synced.id);
+          setVariants(refreshedVariants.items);
+          void refreshMedia(synced, refreshedVariants.items);
+        } else if (currentResult.status === 'conflict') {
+          hapticWarning();
+          setSaveStateLabel('續傳衝突（409）');
+          Alert.alert(
+            '離線草稿版本衝突（409）',
+            '連回 Mac 後發現這篇作品已在其他裝置更新。為保護原稿，你的本機草稿已保留且未覆蓋遠端內容。',
+            [
+              { text: '保留本機草稿', style: 'cancel' },
+              {
+                text: '重新載入最新',
+                style: 'destructive',
+                onPress: () => {
+                  void clearOfflineDraft(workId).then(() => {
+                    setHasLocalOfflineDraft(false);
+                    setPendingOfflineDraft(null);
+                    void loadWork();
+                  });
+                },
+              },
+            ],
+          );
+        }
+      } finally {
+        flushingDraftsRef.current = false;
+      }
+    })();
+  }, [status, work, workId, hasLocalOfflineDraft, client, loadWork, refreshMedia]);
+
+  const handleRestoreOfflineDraft = useCallback(() => {
+    if (pendingOfflineDraft === null) return;
+    hapticSuccess();
+    const split = splitFrontMatter(pendingOfflineDraft.body);
+    setTitleDraft(pendingOfflineDraft.title);
+    setFrontMatter(split.frontMatter);
+    setBodyDraft(split.bodyContent);
+    setDirty(true);
+    setSaveStateLabel('已恢復本機草稿');
+    setPendingOfflineDraft(null);
+  }, [pendingOfflineDraft]);
+
+  const handleDiscardOfflineDraft = useCallback(() => {
+    hapticLight();
+    void clearOfflineDraft(workId).then(() => {
+      setPendingOfflineDraft(null);
+      setHasLocalOfflineDraft(false);
+    });
+  }, [workId]);
+
+  const handleApplyMarkdownFormat = useCallback(
+    (action: MarkdownFormatAction) => {
+      const result = applyMarkdownFormat(bodyDraft, bodySelectionRef.current, action);
+      bodySelectionRef.current = result.selection;
+      setBodyDraft(result.text);
+      setDirty(true);
+      setSaveStateLabel('尚未儲存');
+    },
+    [bodyDraft],
+  );
+
+  const handleRevisionRestored = useCallback(
+    (updatedWork: WorkDetail) => {
+      const split = splitFrontMatter(updatedWork.markdown);
+      setWork(updatedWork);
+      setTitleDraft(updatedWork.title);
+      setFrontMatter(split.frontMatter);
+      setBodyDraft(split.bodyContent);
+      setDirty(false);
+      setSaveStateLabel('已恢復版本');
+      setPendingOfflineDraft(null);
+      setHasLocalOfflineDraft(false);
+      void clearOfflineDraft(updatedWork.id);
+      void client.variants.list(updatedWork.id).then((res) => {
+        setVariants(res.items);
+        void refreshMedia(updatedWork, res.items);
+      });
+    },
+    [client, refreshMedia],
+  );
+
+  const handleMetaUpdated = useCallback(
+    (updatedWork?: WorkDetail) => {
+      if (updatedWork !== undefined) {
+        setWork(updatedWork);
+      } else {
+        void loadWork();
+      }
+    },
+    [loadWork],
+  );
+
+  const handleWorkTrashed = useCallback(() => {
+    void clearOfflineDraft(workId);
+    if (onBack !== undefined) {
+      onBack();
+    } else if (router.canGoBack()) {
+      router.back();
+    }
+  }, [workId, onBack, router]);
+
+  const handleSelectVariantCover = useCallback(
+    async (assetId: string, targetPlatform?: CreatorPlatform) => {
+      if (work === null) return;
+      const plat = targetPlatform ?? platform;
+      const targetVariant = variants.find((v) => v.platform === plat);
+      try {
+        const updated = await client.variants.patch(work.id, plat, {
+          base_revision: targetVariant?.revision ?? 0,
+          cover: { asset_id: assetId },
+        });
+        const nextVariants = variants.map((v) => (v.platform === plat ? updated : v));
+        setVariants(nextVariants);
+        await refreshMedia(work, nextVariants);
+        hapticSuccess();
+        setVariantSavedNote(`已更新 ${PLATFORM_LABELS[plat]} 封面`);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          hapticWarning();
+          Alert.alert('平台版本衝突（409）', '該平台設定已在其他裝置更新，將重新載入最新內容。', [
+            {
+              text: '重新載入',
+              onPress: () => {
+                void loadWork();
+              },
+            },
+          ]);
+        } else {
+          hapticError();
+          Alert.alert('更新封面失敗', formatApiError(err));
+        }
+      }
+    },
+    [work, platform, variants, client, refreshMedia, loadWork],
   );
 
   const openLightbox = useCallback((items: LightboxItem[], initialIndex = 0) => {
@@ -429,7 +652,21 @@ export function WorkDetailScreen({
           : null;
 
     if (coverAssetId === null) {
-      Alert.alert('需要封面圖', '公眾號草稿箱需要設定一張封面圖片，請先於 Mac 端指定封面。');
+      hapticWarning();
+      Alert.alert(
+        '尚未指定公眾號封面',
+        '傳送到公眾號草稿箱需要一張 2.35:1 封面圖，你可以立即從本篇素材挑選或使用 AI 生成封面。',
+        [
+          { text: '取消', style: 'cancel' },
+          {
+            text: '更換／AI 生成封面',
+            onPress: () => {
+              setCoverPickerPlatform('wechat_mp');
+              setCoverPickerOpen(true);
+            },
+          },
+        ],
+      );
       return;
     }
 
@@ -537,6 +774,33 @@ export function WorkDetailScreen({
   const limits = PLATFORM_LIMITS[platform];
   const latestPub = publications[0] ?? null;
 
+  const activeCoverAssetId: string | null =
+    activeVariant?.cover !== null &&
+    activeVariant?.cover !== undefined &&
+    'asset_id' in activeVariant.cover
+      ? activeVariant.cover.asset_id
+      : work.media?.cover?.kind === 'image'
+        ? work.media.cover.item.asset_id
+        : null;
+  const activeCoverUri: string | null =
+    activeCoverAssetId !== null
+      ? (mediaBundle.assetFullUrls[activeCoverAssetId] ??
+        mediaBundle.assetThumbUrls[activeCoverAssetId] ??
+        null)
+      : (platformPreviewImages[0]?.uri ?? null);
+  const coverRatioLabel = coverAspectRatioLabel(defaultAspectRatioForPlatform(platform));
+
+  const effectiveCoverPlatform = coverPickerPlatform ?? platform;
+  const effectiveCoverVariant = variants.find((v) => v.platform === effectiveCoverPlatform) ?? null;
+  const effectiveCoverAssetId: string | null =
+    effectiveCoverVariant?.cover !== null &&
+    effectiveCoverVariant?.cover !== undefined &&
+    'asset_id' in effectiveCoverVariant.cover
+      ? effectiveCoverVariant.cover.asset_id
+      : work.media?.cover?.kind === 'image'
+        ? work.media.cover.item.asset_id
+        : null;
+
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
       {/* Top Bar (inline header for iPad or custom nav) + 3-Stage Switcher */}
@@ -593,7 +857,7 @@ export function WorkDetailScreen({
           >
             <SymbolIcon
               name="sparkles"
-              size={15}
+              size={14}
               color={aiOpen ? '#ffffff' : v2.accentAi}
               weight="semibold"
             />
@@ -601,8 +865,117 @@ export function WorkDetailScreen({
               AI 助手
             </Text>
           </Pressable>
+
+          <Pressable
+            onPress={() => {
+              hapticLight();
+              setHistoryOpen(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="版本歷史"
+            style={({ pressed }) => [
+              styles.headerIconBtn,
+              {
+                backgroundColor: colors.sunken,
+                borderColor: colors.line,
+                borderWidth: theme.hairline,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <SymbolIcon
+              name="clock.arrow.circlepath"
+              size={15}
+              color={colors.ink2}
+              weight="medium"
+            />
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              hapticLight();
+              setMetaSheetOpen(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="更多與作品管理"
+            style={({ pressed }) => [
+              styles.headerIconBtn,
+              {
+                backgroundColor: colors.sunken,
+                borderColor: colors.line,
+                borderWidth: theme.hairline,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <SymbolIcon name="ellipsis" size={16} color={colors.ink2} weight="semibold" />
+          </Pressable>
         </View>
       </View>
+
+      {/* Offline Draft Recovery / Local Safekeeping Banner */}
+      {pendingOfflineDraft !== null ? (
+        <View
+          style={[
+            styles.offlineBanner,
+            {
+              backgroundColor: colors.warnSoft,
+              borderBottomColor: `${colors.warn}33`,
+              borderBottomWidth: theme.hairline,
+            },
+          ]}
+        >
+          <View style={styles.offlineBannerInfo}>
+            <SymbolIcon name="exclamationmark.triangle.fill" size={14} color={colors.warn} />
+            <Text style={[styles.offlineBannerText, { color: colors.warn }]} numberOfLines={1}>
+              發現本機未同步草稿
+            </Text>
+          </View>
+          <View style={styles.offlineBannerActions}>
+            <Pressable
+              onPress={handleRestoreOfflineDraft}
+              style={({ pressed }) => [
+                styles.offlineActionBtn,
+                { backgroundColor: colors.warn, opacity: pressed ? 0.8 : 1 },
+              ]}
+            >
+              <Text style={styles.offlineActionPrimaryText}>恢復</Text>
+            </Pressable>
+            <Pressable
+              onPress={handleDiscardOfflineDraft}
+              style={({ pressed }) => [
+                styles.offlineActionBtn,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: `${colors.warn}44`,
+                  borderWidth: theme.hairline,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.offlineActionSecondaryText, { color: colors.warn }]}>捨棄</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : (
+        hasLocalOfflineDraft && (
+          <View
+            style={[
+              styles.offlinePillBar,
+              {
+                backgroundColor: colors.warnSoft,
+                borderBottomColor: `${colors.warn}33`,
+                borderBottomWidth: theme.hairline,
+              },
+            ]}
+          >
+            <SymbolIcon name="icloud.slash" size={13} color={colors.warn} />
+            <Text style={[styles.offlineBannerText, { color: colors.warn }]} numberOfLines={1}>
+              已暫存本機，連回 Mac 後自動續傳
+            </Text>
+          </View>
+        )
+      )}
 
       {/* Main Content + iPad Right AI Panel */}
       <View style={styles.workspaceRow}>
@@ -669,6 +1042,9 @@ export function WorkDetailScreen({
                       setDirty(true);
                       setSaveStateLabel('尚未儲存');
                     }}
+                    onSelectionChange={(event) => {
+                      bodySelectionRef.current = event.nativeEvent.selection;
+                    }}
                     placeholder="開始用 Markdown 寫作…"
                     placeholderTextColor={colors.ink3}
                     style={[styles.docBodyInput, { color: colors.ink }]}
@@ -678,6 +1054,19 @@ export function WorkDetailScreen({
                   />
                 )}
               </ScrollView>
+
+              {/* Floating Markdown Formatting Bar in Source Mode */}
+              {editorMode === 'source' && (
+                <MarkdownToolbar
+                  onApplyFormat={handleApplyMarkdownFormat}
+                  onInsertImage={() => {
+                    setInsertModalOpen(true);
+                  }}
+                  onOpenAiImage={() => {
+                    setAiImageStudioOpen(true);
+                  }}
+                />
+              )}
 
               {/* Editor Status Bar with 視覺 | 原碼 Toggle */}
               <View
@@ -811,58 +1200,150 @@ export function WorkDetailScreen({
                 })}
               </ScrollView>
 
-              {/* Platform Cover & Images Preview */}
-              {platformPreviewImages.length > 0 && (
-                <View
-                  style={[
-                    styles.adaptMediaCard,
+              {/* Interactive Apple HIG Cover Card (QC-237 / QC-238) */}
+              <View
+                style={[
+                  styles.adaptMediaCard,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.line,
+                    borderWidth: theme.hairline,
+                  },
+                ]}
+              >
+                <View style={styles.coverCardHeader}>
+                  <View style={styles.coverCardTitleRow}>
+                    <Text style={[styles.formLabel, { color: colors.ink }]}>
+                      {PLATFORM_LABELS[platform]} 封面
+                    </Text>
+                    <View
+                      style={[
+                        styles.ratioChip,
+                        {
+                          backgroundColor: colors.sunken,
+                          borderColor: colors.line,
+                          borderWidth: theme.hairline,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.ratioChipText, { color: colors.ink2 }]}>
+                        {coverRatioLabel}
+                      </Text>
+                    </View>
+                  </View>
+                  {activeCoverUri !== null && (
+                    <Text style={[styles.coverStatusText, { color: colors.ok }]}>已設定</Text>
+                  )}
+                </View>
+
+                <Pressable
+                  onPress={() => {
+                    hapticLight();
+                    if (activeCoverUri !== null) {
+                      openLightbox(
+                        [{ uri: activeCoverUri, caption: `${PLATFORM_LABELS[platform]} 封面` }],
+                        0,
+                      );
+                    } else {
+                      setCoverPickerPlatform(platform);
+                      setCoverPickerOpen(true);
+                    }
+                  }}
+                  accessibilityLabel={
+                    activeCoverUri !== null ? '預覽目前封面圖片' : '挑選或生成封面圖片'
+                  }
+                  style={({ pressed }) => [
+                    styles.coverPreviewBox,
                     {
-                      backgroundColor: colors.surface,
+                      backgroundColor: colors.sunken,
                       borderColor: colors.line,
                       borderWidth: theme.hairline,
+                      opacity: pressed ? 0.85 : 1,
                     },
                   ]}
                 >
-                  <Text style={[styles.formLabel, { color: colors.ink2 }]}>
-                    封面與配圖（{platformPreviewImages.length}）
+                  {activeCoverUri !== null ? (
+                    <>
+                      <Image
+                        source={{ uri: activeCoverUri }}
+                        style={styles.fullImg}
+                        contentFit="cover"
+                        transition={180}
+                      />
+                      <View style={[styles.coverTag, { backgroundColor: colors.accent }]}>
+                        <Text style={styles.coverTagText}>目前封面</Text>
+                      </View>
+                    </>
+                  ) : (
+                    <View style={styles.coverEmptyInner}>
+                      <SymbolIcon name="photo.on.rectangle.angled" size={26} color={colors.ink3} />
+                      <Text style={[styles.coverEmptyText, { color: colors.ink3 }]}>
+                        尚無{PLATFORM_LABELS[platform]}封面圖片
+                      </Text>
+                    </View>
+                  )}
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    hapticLight();
+                    setCoverPickerPlatform(platform);
+                    setCoverPickerOpen(true);
+                  }}
+                  style={({ pressed }) => [
+                    styles.coverPickerBtn,
+                    {
+                      backgroundColor: colors.accentSoft,
+                      borderColor: `${colors.accent}33`,
+                      borderWidth: theme.hairline,
+                      opacity: pressed ? 0.78 : 1,
+                    },
+                  ]}
+                >
+                  <SymbolIcon name="sparkles" size={14} color={colors.accent} weight="semibold" />
+                  <Text style={[styles.coverPickerBtnText, { color: colors.accent }]}>
+                    更換／AI 生成封面
                   </Text>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.adaptMediaRow}
-                  >
-                    {platformPreviewImages.map((img, idx) => (
-                      <Pressable
-                        key={`${img.uri}-${idx}`}
-                        onPress={() => {
-                          hapticLight();
-                          openLightbox(platformPreviewImages, idx);
-                        }}
-                        style={[
-                          styles.adaptMediaThumb,
-                          {
-                            backgroundColor: colors.sunken,
-                            borderColor: colors.line,
-                            borderWidth: theme.hairline,
-                          },
-                        ]}
-                      >
-                        <Image
-                          source={{ uri: img.uri }}
-                          style={styles.fullImg}
-                          contentFit="cover"
-                          transition={150}
-                        />
-                        {idx === 0 && (
-                          <View style={[styles.coverTag, { backgroundColor: colors.accent }]}>
-                            <Text style={styles.coverTagText}>封面</Text>
-                          </View>
-                        )}
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                </View>
-              )}
+                </Pressable>
+
+                {platformPreviewImages.length > 1 && (
+                  <View style={styles.extraImagesWrap}>
+                    <Text style={[styles.extraImagesLabel, { color: colors.ink3 }]}>
+                      本篇配圖（{platformPreviewImages.length}）
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.adaptMediaRow}
+                    >
+                      {platformPreviewImages.map((img, idx) => (
+                        <Pressable
+                          key={`${img.uri}-${idx}`}
+                          onPress={() => {
+                            hapticLight();
+                            openLightbox(platformPreviewImages, idx);
+                          }}
+                          style={[
+                            styles.adaptMediaThumb,
+                            {
+                              backgroundColor: colors.sunken,
+                              borderColor: colors.line,
+                              borderWidth: theme.hairline,
+                            },
+                          ]}
+                        >
+                          <Image
+                            source={{ uri: img.uri }}
+                            style={styles.fullImg}
+                            contentFit="cover"
+                            transition={150}
+                          />
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  </View>
+                )}
+              </View>
 
               {/* Apple HIG Inset Grouped Form */}
               <View
@@ -1223,6 +1704,62 @@ export function WorkDetailScreen({
         }}
         onSelectAsset={handleInsertAsset}
       />
+
+      {/* Revision History Sheet (QC-236) */}
+      <RevisionHistorySheet
+        visible={historyOpen}
+        workId={work.id}
+        currentRevisionId={work.current_revision_id}
+        onClose={() => {
+          setHistoryOpen(false);
+        }}
+        onRestored={handleRevisionRestored}
+      />
+
+      {/* Work Metadata & Trash Sheet (QC-238) */}
+      <WorkMetaSheet
+        visible={metaSheetOpen}
+        work={work}
+        onClose={() => {
+          setMetaSheetOpen(false);
+        }}
+        onUpdated={handleMetaUpdated}
+        onTrashed={handleWorkTrashed}
+      />
+
+      {/* Platform Cover Picker & AI Cover Studio (QC-237) */}
+      <CoverPickerSheet
+        visible={coverPickerOpen}
+        onClose={() => {
+          setCoverPickerOpen(false);
+          setCoverPickerPlatform(null);
+        }}
+        workId={work.id}
+        baseRevision={work.current_revision_id}
+        workTitle={titleDraft || work.title}
+        workSummary={effectiveCoverVariant?.summary ?? undefined}
+        platform={effectiveCoverPlatform}
+        currentCoverAssetId={effectiveCoverAssetId}
+        mediaBundle={mediaBundle}
+        onSelectCover={(assetId) => handleSelectVariantCover(assetId, effectiveCoverPlatform)}
+        onInsertAsset={handleInsertAsset}
+      />
+
+      {/* AI Image Studio Modal for Illustrations (QC-237) */}
+      <AiImageStudioModal
+        visible={aiImageStudioOpen}
+        onClose={() => {
+          setAiImageStudioOpen(false);
+        }}
+        workId={work.id}
+        baseRevision={work.current_revision_id}
+        workTitle={titleDraft || work.title}
+        workSummary={activeVariant?.summary ?? undefined}
+        initialPurpose="image"
+        platform={platform}
+        onInsertAsset={handleInsertAsset}
+        onPickCover={(assetId) => handleSelectVariantCover(assetId, platform)}
+      />
     </View>
   );
 }
@@ -1265,7 +1802,7 @@ const styles = StyleSheet.create({
   stageRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 6,
   },
   stageSegment: {
     flex: 1,
@@ -1273,14 +1810,68 @@ const styles = StyleSheet.create({
   aiBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
+    gap: 4,
+    paddingHorizontal: 10,
     minHeight: 38,
     borderRadius: 10,
   },
   aiBtnText: {
-    fontSize: 13.5,
+    fontSize: 13,
     fontWeight: '600',
+  },
+  headerIconBtn: {
+    width: 36,
+    height: 38,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  offlineBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    gap: 10,
+  },
+  offlineBannerInfo: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  offlineBannerText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  offlineBannerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  offlineActionBtn: {
+    paddingHorizontal: 10,
+    minHeight: 28,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  offlineActionPrimaryText: {
+    color: '#ffffff',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  offlineActionSecondaryText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  offlinePillBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
   },
   workspaceRow: {
     flex: 1,
@@ -1350,15 +1941,75 @@ const styles = StyleSheet.create({
   },
   adaptMediaCard: {
     borderRadius: 14,
-    padding: 12,
-    gap: 10,
+    padding: 14,
+    gap: 12,
+  },
+  coverCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  coverCardTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  ratioChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  ratioChipText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  coverStatusText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  coverPreviewBox: {
+    width: '100%',
+    height: 152,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  coverEmptyInner: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  coverEmptyText: {
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  coverPickerBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 42,
+    borderRadius: 11,
+  },
+  coverPickerBtnText: {
+    fontSize: 14.5,
+    fontWeight: '600',
+  },
+  extraImagesWrap: {
+    gap: 8,
+    paddingTop: 2,
+  },
+  extraImagesLabel: {
+    fontSize: 12,
+    fontWeight: '500',
   },
   adaptMediaRow: {
     gap: 8,
   },
   adaptMediaThumb: {
-    width: 84,
-    height: 84,
+    width: 72,
+    height: 72,
     borderRadius: 10,
     overflow: 'hidden',
   },
