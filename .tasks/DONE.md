@@ -1,3 +1,15 @@
+## QC-240: 移動端素材庫原生影音升級（expo-video 串流、搜尋、相機拍攝、網址匯入與詳情管理）
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** mobile
+
+**Done:** 2026-12-07。全面升級 `apps/mobile` 素材庫體驗：（1）安裝 `expo-video@~58.0.14`（維持 React 19 統一）並登記至 `docs/dependencies.md`；（2）新增 `VideoPlayerModal.tsx`（HTTP Range 串流播放＋全螢幕＋PiP）、`ImportUrlModal.tsx`（貼網址匯入＋分階段進度）與 `AssetDetailSheet.tsx`（中繼資料檢視＋移至回收站含 `asset_in_use` 二次確認）；（3）升級 `AssetsScreen.tsx`：280ms debounce 關鍵字／語意搜尋列、點圖進 `ImageLightboxModal`、點影片進 `VideoPlayerModal`、長按／資訊鈕進詳情、原生 `ActionSheetIOS` 三合一新增（相簿／相機拍攝／網址匯入）。設計參考庫 `qiuge-design`（commit `9bfb378`）借鑑 `captae-download-queue-stage-inspector` 與 `ios-layout-vocabulary-behavior-examples`。驗證：Prettier、ESLint（0 錯）、`@qiu-creator/mobile` typecheck 與 `expo export --platform ios`（2,268 模組，7.4MB）全綠。
+
+## QC-237: 移動端四來源封面選擇器與 AI 配圖工作台（內建公眾號 2.35:1 雙比例安全區規範）
+
+**Priority:** P0 | **Assignee:** qc-bugfix | **Tags:** mobile, ai
+
+**Done:** 2026-12-07。新增 `AiImageStudioModal.tsx`（5 組幾何比例預覽卡，選取 `2.35:1` 公眾號封面顯示中央 1:1 虛線安全區與內建雙比例規範提示、自動套用 QC-225 內建 Prompt；支援風格晶片、張數、即時輪詢與停止生成、一鍵設為封面／插入正文／捨棄候選）、`CoverPickerSheet.tsx`（對齊 Mac QC-226 的「本篇圖片｜AI 生成｜手機相簿｜素材庫」四來源封面選擇器）與 `coverHelpers.ts`（9 項單元測試）。設計參考庫 `qiuge-design`（commit `9bfb378`）借鑑 `wechat-cover-multiple-crop-safe-area` 與 `juice-prompt-starters-loading`。驗證：Prettier、ESLint（0 錯）、`@qiu-creator/mobile` typecheck、單元測試 9/9 全綠。
+
 ## QC-236: 移動端前景秒喚醒重連、離線草稿佇列、版本歷史時間軸與 TestFlight 腳本修復
 
 **Priority:** P0 | **Assignee:** qc-mobile | **Tags:** mobile, reliability

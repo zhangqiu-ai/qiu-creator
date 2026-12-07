@@ -2,6 +2,11 @@
 
 # Work Log
 
+## 2026-12-07 · 合併 Wave A（QC-240 素材影音升級＋QC-237 封面選擇器與 AI 配圖工作台）
+
+- QC-240：導入 `expo-video` 串流播片、大圖 Lightbox、語意搜尋、相機拍攝、網址匯入與素材詳情／回收站。
+- QC-237：新增四來源 `CoverPickerSheet` 與 `AiImageStudioModal`（含 `2.35:1` 公眾號中央 1:1 安全區示意與 QC-225 內建規範），typecheck、lint 與單元測試全綠。
+
 ## 2026-12-07 · 合併 QC-236 移動端前景秒重連、離線草稿佇列、版本歷史與發版腳本修復
 
 - 完成 `AppState` 前景重連、連線頁即時測速、離線草稿佇列（帶 `base_revision` 防 409 覆寫）、`RevisionHistorySheet` 版本時間軸抽屜與 `deploy/mobile-testflight.sh` `Info.plist` 版本號同步；typecheck、lint 與 11/11 單元測試全綠。
