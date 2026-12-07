@@ -338,6 +338,9 @@ importers:
       expo-symbols:
         specifier: ~58.0.5
         version: 58.0.5(expo-font@58.0.12)(expo@58.1.1)(react-native@0.88.1(@babel/core@7.29.17(supports-color@7.2.0))(@react-native/metro-config@0.88.1(@babel/core@7.29.17(supports-color@7.2.0))(supports-color@7.2.0))(@types/react@19.3.0)(react@19.3.1)(supports-color@7.2.0))(react@19.3.1)
+      expo-video:
+        specifier: ~58.0.14
+        version: 58.0.14(expo@58.1.1)(react-native@0.88.1(@babel/core@7.29.17(supports-color@7.2.0))(@react-native/metro-config@0.88.1(@babel/core@7.29.17(supports-color@7.2.0))(supports-color@7.2.0))(@types/react@19.3.0)(react@19.3.1)(supports-color@7.2.0))(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -4740,6 +4743,13 @@ packages:
     peerDependencies:
       expo: '*'
       expo-font: '*'
+      react: '*'
+      react-native: '*'
+
+  expo-video@58.0.14:
+    resolution: {integrity: sha512-PYB85kvyvTN8E40TUOgHTI+nucp9O2aFYf4IULZUE71l0iW+YmXIAcp+ZwsLuMSYtdt5QRPqdpdvbyXWeEZLPw==}
+    peerDependencies:
+      expo: '*'
       react: '*'
       react-native: '*'
 
@@ -12255,6 +12265,12 @@ snapshots:
       react: 19.3.1
       react-native: 0.88.1(@babel/core@7.29.17(supports-color@7.2.0))(@react-native/metro-config@0.88.1(@babel/core@7.29.17(supports-color@7.2.0))(supports-color@7.2.0))(@types/react@19.3.0)(react@19.3.1)(supports-color@7.2.0)
       sf-symbols-typescript: 2.2.0
+
+  expo-video@58.0.14(expo@58.1.1)(react-native@0.88.1(@babel/core@7.29.17(supports-color@7.2.0))(@react-native/metro-config@0.88.1(@babel/core@7.29.17(supports-color@7.2.0))(supports-color@7.2.0))(@types/react@19.3.0)(react@19.3.1)(supports-color@7.2.0))(react@19.3.1):
+    dependencies:
+      expo: 58.1.1(5e5ad396052dbe6b5dffdba07bdea4ad)
+      react: 19.3.1
+      react-native: 0.88.1(@babel/core@7.29.17(supports-color@7.2.0))(@react-native/metro-config@0.88.1(@babel/core@7.29.17(supports-color@7.2.0))(supports-color@7.2.0))(@types/react@19.3.0)(react@19.3.1)(supports-color@7.2.0)
 
   expo@58.1.1(5e5ad396052dbe6b5dffdba07bdea4ad):
     dependencies:
