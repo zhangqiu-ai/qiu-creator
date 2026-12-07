@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-07 · 合併 QC-235 修復移動端文章內素材與圖片顯示
+
+- 新增無損 YAML front-matter 拆合、Tailscale HTTPS 簽名媒體 URL 解析、「本篇素材」縮圖列＋插入素材＋全螢幕 Lightbox，以及「視覺｜原碼」切換與公眾號 WebView／四平台圖片顯示；typecheck、lint、8/8 單元測試與 iOS bundle 匯出全綠。
+
 ## 2026-12-07 · 合併 QC-234 移動端 asc CLI 一鍵 TestFlight 發版設定與腳本
 
 - 新增 `apps/mobile/.asc/ExportOptions.plist`、`apps/mobile/.asc/workflow.json` 與 `deploy/mobile-testflight.sh`，無需打開 Xcode 即可一行完成 iOS TestFlight 打包上傳；`asc workflow validate`、`plutil -lint`、`bash -n` 全過。

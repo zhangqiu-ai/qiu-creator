@@ -1,3 +1,9 @@
+## QC-235: 修復移動端文章內看不到素材（本篇素材列、行內圖片視覺渲染與無損 Front-Matter）
+
+**Priority:** P1 | **Assignee:** qc-mobile | **Tags:** mobile, bugfix
+
+**Done:** 2026-12-07。修復行動端文章「創作」頁僅顯示原始 YAML 與 Markdown 路徑而看不到圖片／素材的問題：（1）新增 `apps/mobile/src/lib/markdown.ts`（`splitFrontMatter`／`joinFrontMatter` 無損拆合 YAML front-matter，編輯回寫 100% 保留；`parseMarkdownBlocks` 解析標題、段落、引用、清單、程式碼與圖片）及 8 支單元測試；（2）新增 `apps/mobile/src/lib/workMedia.ts`，並行呼叫 `works.media`、`workAssets.list` 與 `media.signedAssetUrls` 並轉為絕對 HTTPS 簽名網址，支援 Tailscale HTTPS 直接於 `expo-image` 與公眾號 `WebView` 載入；（3）新增 `WorkAssetsStrip`（「本篇素材」橫向縮圖列＋「+ 插入素材」）、`ImageLightboxModal`（全螢幕大圖與多圖切換）、`InsertAssetModal`（手機相簿上傳或 Mac 素材庫選取）與 `VisualMarkdownView`（預設「視覺」模式原生渲染內文與行內圖片，底部提供「視覺｜原碼」切換）；（4）同步補齊「適配」封面預覽列與「發布」四平台（含公眾號 WebView）簽名圖片顯示。設計參考庫 `qiuge-design`（commit `bdbf2f8`）借鑑 `mail-original-translation-switch` 與 `agent-ui-copy-essential-information`。驗證：Prettier、ESLint（0 錯）、`@qiu-creator/mobile` typecheck、單元測試 8/8 與 `expo export --platform ios`（2,256 模組 Hermes bundle）全綠。
+
 ## QC-234: 移動端 asc CLI 一鍵 TestFlight 發版設定與腳本
 
 **Priority:** P2 | **Assignee:** qc-mobile | **Tags:** mobile, release
