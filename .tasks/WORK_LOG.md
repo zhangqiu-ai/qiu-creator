@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-07 · 合併 QC-234 移動端 asc CLI 一鍵 TestFlight 發版設定與腳本
+
+- 新增 `apps/mobile/.asc/ExportOptions.plist`、`apps/mobile/.asc/workflow.json` 與 `deploy/mobile-testflight.sh`，無需打開 Xcode 即可一行完成 iOS TestFlight 打包上傳；`asc workflow validate`、`plutil -lint`、`bash -n` 全過。
+
 ## 2026-12-07 · 合併 QC-233 移動端 TestFlight 圖示、iOS 合規設定與 Release Archive 打包
 
 - 補齊 1024×1024 無透明通道 App Icon、`buildNumber`、`ITSAppUsesNonExemptEncryption: false`、繁中隱私文案、Tailscale HTTPS 提示與 Release `babel-preset-expo` 解析修正；`xcodebuild archive` 一次成功並通過 App Store Connect 靜態校驗。

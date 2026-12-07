@@ -1,3 +1,9 @@
+## QC-234: 移動端 asc CLI 一鍵 TestFlight 發版設定與腳本
+
+**Priority:** P2 | **Assignee:** qc-mobile | **Tags:** mobile, release
+
+**Done:** 2026-12-07。參考本機 `Siyue` 的 `asc` 無頭發版模式，新增零密鑰的 TestFlight CLI 發版設定與腳本：（1）`apps/mobile/.asc/ExportOptions.plist`（`app-store-connect`、`export`、`automatic`、Team `9465MM7HUA`、`testFlightInternalTestingOnly: true`、`uploadSymbols: true`）；（2）`apps/mobile/.asc/workflow.json`（對齊 `com.qiuge.creatorhub` / App ID `6844042066`）；（3）可執行腳本 `deploy/mobile-testflight.sh`（自動 `expo prebuild` → `xcodebuild archive` → `asc xcode export` → `asc publish testflight`，支援 `--group`、`--notes`、`--build-number`、`--skip-prebuild`，結束自動清理 `/tmp/`）。驗證：`bash -n`、`plutil -lint`、Prettier、`asc workflow validate`（`{"valid":true}`）與 `--help` 全部通過。
+
 ## QC-233: 移動端 TestFlight 正式圖示、iOS 隱私合規設定與 Release `.xcarchive` 打包
 
 **Priority:** P1 | **Assignee:** qc-mobile | **Tags:** mobile, release
