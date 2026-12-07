@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-07 · 合併 QC-236 移動端前景秒重連、離線草稿佇列、版本歷史與發版腳本修復
+
+- 完成 `AppState` 前景重連、連線頁即時測速、離線草稿佇列（帶 `base_revision` 防 409 覆寫）、`RevisionHistorySheet` 版本時間軸抽屜與 `deploy/mobile-testflight.sh` `Info.plist` 版本號同步；typecheck、lint 與 11/11 單元測試全綠。
+
 ## 2026-12-07 · 合併 QC-235 修復移動端文章內素材與圖片顯示
 
 - 新增無損 YAML front-matter 拆合、Tailscale HTTPS 簽名媒體 URL 解析、「本篇素材」縮圖列＋插入素材＋全螢幕 Lightbox，以及「視覺｜原碼」切換與公眾號 WebView／四平台圖片顯示；typecheck、lint、8/8 單元測試與 iOS bundle 匯出全綠。

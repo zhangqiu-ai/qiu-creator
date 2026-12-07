@@ -1,3 +1,9 @@
+## QC-236: 移動端前景秒喚醒重連、離線草稿佇列、版本歷史時間軸與 TestFlight 腳本修復
+
+**Priority:** P0 | **Assignee:** qc-mobile | **Tags:** mobile, reliability
+
+**Done:** 2026-12-07。完成四項 P0 基礎設施：（1）`session.tsx` 監聽 `AppState` 切回前景立即重測健康度並重啟 SSE，未配對前維持乾淨 `unconfigured` 狀態不誤報離線紅字，`ConnectScreen.tsx` 重測按鈕改測目前輸入框即時網址；（2）新增 `apps/mobile/src/lib/offlineDrafts.ts` 與單元測試，支援離線暫存草稿並於恢復連線時帶 `base_revision`／`If-Match` 安全續傳（409 不靜默覆寫）；（3）新增 `RevisionHistorySheet.tsx`（Apple HIG `pageSheet` 垂直時間軸檢視歷次版本與一鍵還原）；（4）修復 `deploy/mobile-testflight.sh` 以 `PlistBuddy` 同步寫入 `CFBundleVersion` 並新增 `--version` 參數。設計參考庫 `qiuge-design`（commit `9bfb378`）借鑑 `andromeld-action-timeline`。驗證：Prettier、ESLint（0 錯）、`@qiu-creator/mobile` typecheck、單元測試 11/11、`bash -n` 全綠。
+
 ## QC-235: 修復移動端文章內看不到素材（本篇素材列、行內圖片視覺渲染與無損 Front-Matter）
 
 **Priority:** P1 | **Assignee:** qc-mobile | **Tags:** mobile, bugfix
