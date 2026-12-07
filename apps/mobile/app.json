@@ -3,15 +3,24 @@
     "name": "秋哥創作台",
     "slug": "qiu-creator",
     "version": "0.1.0",
+    "icon": "./assets/icon.png",
     "orientation": "default",
     "scheme": "qiu-creator",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.qiuge.creatorhub",
+      "buildNumber": "1",
       "infoPlist": {
-        "NSPhotoLibraryUsageDescription": "允許秋哥創作台從相簿選取照片或影片上傳至 Mac 素材庫。",
-        "NSLocalNetworkUsageDescription": "允許秋哥創作台連線至區域網路或 Tailscale 上的 Mac 服務。"
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSPhotoLibraryUsageDescription": "用於從相簿選取圖片或視頻上傳至你的 Mac 創作台素材庫。",
+        "NSCameraUsageDescription": "用於拍攝照片或影片直接上傳至你的 Mac 創作台素材庫。",
+        "NSMicrophoneUsageDescription": "用於錄製影片時收音並上傳至你的 Mac 創作台素材庫。",
+        "NSFaceIDUsageDescription": "用於保護儲存在鑰匙圈中的 Mac 連線存取權杖。",
+        "NSLocalNetworkUsageDescription": "用於透過區網或 Tailscale 連線至你的 Mac 創作台本機服務。",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
       }
     },
     "plugins": [
@@ -20,7 +29,9 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "允許秋哥創作台選取照片或影片上傳至 Mac 素材庫。"
+          "photosPermission": "用於從相簿選取圖片或視頻上傳至你的 Mac 創作台素材庫。",
+          "cameraPermission": "用於拍攝照片或影片直接上傳至你的 Mac 創作台素材庫。",
+          "microphonePermission": "用於錄製影片時收音並上傳至你的 Mac 創作台素材庫。"
         }
       ]
     ],
