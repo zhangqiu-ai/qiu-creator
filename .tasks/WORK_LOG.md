@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-07 · 合併 QC-233 移動端 TestFlight 圖示、iOS 合規設定與 Release Archive 打包
+
+- 補齊 1024×1024 無透明通道 App Icon、`buildNumber`、`ITSAppUsesNonExemptEncryption: false`、繁中隱私文案、Tailscale HTTPS 提示與 Release `babel-preset-expo` 解析修正；`xcodebuild archive` 一次成功並通過 App Store Connect 靜態校驗。
+
 ## 2026-12-06 · 合併 QC-231 移動端 6 位配對碼流程與 iPhone／iPad 原生模擬器實機驗收
 
 - 接入 6 位配對碼自動交換 `chd_...` 權杖並自動跳轉作品庫，於真實 iOS 27.0 模擬器（iPhone 17＋iPad）完成原生 Xcode 建置、端到端配對、SSE 同步、深淺色模式與 10 張截圖視覺驗收（0 RedBox／0 Crash），並修掉安全區與未簽章 Keychain 容錯等 5 項實機細節。

@@ -1,3 +1,9 @@
+## QC-233: 移動端 TestFlight 正式圖示、iOS 隱私合規設定與 Release `.xcarchive` 打包
+
+**Priority:** P1 | **Assignee:** qc-mobile | **Tags:** mobile, release
+
+**Done:** 2026-12-07。完成 `apps/mobile`（`com.qiuge.creatorhub`）TestFlight 上架前準備與正式 Release Archive 驗證：（1）由 `apps/mac/build/icon.svg` 產出無透明通道 1024×1024 RGB 圖示 `apps/mobile/assets/icon.png`；（2）更新 `app.json` 補齊 `icon`、`ios.buildNumber: "1"`、`ITSAppUsesNonExemptEncryption: false`、`NSAllowsLocalNetworking: true` 及 5 項繁中隱私說明（含 `expo-image-picker` 插件對齊）；（3）更新 `ConnectScreen.tsx` 服務位址提示同時標示 Tailscale HTTPS 與本機模擬器；（4）修復 `apps/mobile/babel.config.js` 在 pnpm 嚴格隔離下 Release bundle 找不到 `babel-preset-expo` 的問題。驗證：Prettier、ESLint、`@qiu-creator/mobile` typecheck、`expo prebuild --platform ios --clean`、`xcodebuild archive`（Release / `iphoneos` / Team `9465MM7HUA`）`** ARCHIVE SUCCEEDED **` 並通過 `builtin-validationUtility -validate-for-store`（產出 `/tmp/qiu-creator-ios.xcarchive`，內嵌 7.25MB `main.jsbundle`）。
+
 ## QC-231: 移動端 6 位配對碼流程與原生 iPhone／iPad Simulator 實機編譯驗收
 
 **Priority:** P1 | **Assignee:** qc-mobile | **Tags:** mobile, verification
