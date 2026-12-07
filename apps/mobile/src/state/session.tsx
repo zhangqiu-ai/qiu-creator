@@ -9,6 +9,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { AppState } from 'react-native';
 import { createMobileClient, pingMacServer, type HealthPingResult } from '../lib/client';
 import {
   DEFAULT_SERVER_URL,
@@ -35,12 +36,18 @@ export interface SessionContextValue {
   lastEvent: ChangeEvent | null;
   updateConnection: (nextUrl: string, nextToken: string) => Promise<HealthPingResult>;
   refreshHealth: () => Promise<HealthPingResult>;
+  /** Probe an arbitrary server URL (e.g. currently typed input) without overwriting saved config. */
+  testServerUrl: (url: string, overrideToken?: string) => Promise<HealthPingResult>;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
 const POLL_INTERVAL_MS = 10_000;
 const HEALTH_INTERVAL_MS = 30_000;
+
+function isUnconfiguredDefault(url: string, tok: string): boolean {
+  return tok.trim() === '' && normalizeServerUrl(url) === DEFAULT_SERVER_URL;
+}
 
 export function SessionProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const [ready, setReady] = useState(false);
@@ -54,7 +61,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
   const [syncMode, setSyncMode] = useState<'sse' | 'polling' | 'idle'>('idle');
   const [changeEpoch, setChangeEpoch] = useState(0);
   const [lastEvent, setLastEvent] = useState<ChangeEvent | null>(null);
+  const [reconnectTick, setReconnectTick] = useState(0);
   const lastSeqRef = useRef<number>(0);
+  const appStateRef = useRef<string>(AppState.currentState ?? 'active');
 
   const client = useMemo(() => createMobileClient(serverUrl, token), [serverUrl, token]);
 
@@ -77,6 +86,24 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
     applyPingResult(res, token.trim() !== '');
     return res;
   }, [serverUrl, token, applyPingResult]);
+
+  const testServerUrl = useCallback(
+    async (url: string, overrideToken?: string): Promise<HealthPingResult> => {
+      const normalized = normalizeServerUrl(url);
+      const effectiveToken =
+        overrideToken !== undefined
+          ? overrideToken.trim()
+          : normalized === serverUrl
+            ? token.trim()
+            : '';
+      const res = await pingMacServer(normalized, effectiveToken);
+      if (normalized === serverUrl) {
+        applyPingResult(res, effectiveToken !== '');
+      }
+      return res;
+    },
+    [serverUrl, token, applyPingResult],
+  );
 
   const updateConnection = useCallback(
     async (nextUrl: string, nextToken: string): Promise<HealthPingResult> => {
@@ -102,6 +129,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       setServerUrl(stored.serverUrl);
       setToken(stored.token);
       setReady(true);
+      if (isUnconfiguredDefault(stored.serverUrl, stored.token)) {
+        // Stay cleanly idle on first launch on a real device instead of
+        // probing 127.0.0.1:7420 and showing a red offline error banner.
+        setStatus('unconfigured');
+        setLatencyMs(null);
+        setServerVersion(null);
+        setSessionName(null);
+        setLastError(null);
+        return;
+      }
       const res = await pingMacServer(stored.serverUrl, stored.token);
       if (isAborted()) return;
       applyPingResult(res, stored.token.trim() !== '');
@@ -110,6 +147,26 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       controller.abort();
     };
   }, [applyPingResult]);
+
+  // Immediate foreground auto-reconnect when returning from background / VPN apps
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      const prevState = appStateRef.current;
+      appStateRef.current = nextState;
+      if (prevState !== 'active' && nextState === 'active') {
+        if (!ready || isUnconfiguredDefault(serverUrl, token)) {
+          return;
+        }
+        void refreshHealth();
+        if (token.trim() !== '') {
+          setReconnectTick((tick) => tick + 1);
+        }
+      }
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [ready, serverUrl, token, refreshHealth]);
 
   // Periodic health check when configured
   useEffect(() => {
@@ -200,7 +257,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       controller.abort();
       if (pollTimer !== null) clearInterval(pollTimer);
     };
-  }, [ready, token, status, client]);
+  }, [ready, token, status, client, reconnectTick]);
 
   const value = useMemo<SessionContextValue>(
     () => ({
@@ -218,6 +275,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       lastEvent,
       updateConnection,
       refreshHealth,
+      testServerUrl,
     }),
     [
       ready,
@@ -234,6 +292,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       lastEvent,
       updateConnection,
       refreshHealth,
+      testServerUrl,
     ],
   );
 

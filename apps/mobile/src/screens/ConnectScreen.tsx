@@ -64,7 +64,7 @@ export function ConnectScreen({
     lastError,
     syncMode,
     updateConnection,
-    refreshHealth,
+    testServerUrl,
   } = useSession();
   const { theme, preference, setPreference } = useTheme();
   const { colors } = theme;
@@ -77,6 +77,7 @@ export function ConnectScreen({
   const [deviceNameInput, setDeviceNameInput] = useState(() => (isPad ? 'iPad' : 'iPhone'));
   const [tokenInput, setTokenInput] = useState(token);
   const [testing, setTesting] = useState(false);
+  const [probing, setProbing] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
@@ -152,6 +153,31 @@ export function ConnectScreen({
       }
     } finally {
       setTesting(false);
+    }
+  };
+
+  const handleProbeTypedUrl = async () => {
+    setProbing(true);
+    setFeedback(null);
+    hapticLight();
+    try {
+      const res = await testServerUrl(urlInput, mode === 'token' ? tokenInput : undefined);
+      if (res.ok) {
+        hapticSuccess();
+        const versionSuffix = res.version !== null ? ` · 版本 ${res.version}` : '';
+        const detail = res.authOk
+          ? `服務可達 · ${res.latencyMs}ms${versionSuffix} · 權杖已驗證`
+          : `服務可達 · ${res.latencyMs}ms${versionSuffix}`;
+        setFeedback({ ok: true, text: detail });
+      } else {
+        hapticError();
+        setFeedback({
+          ok: false,
+          text: res.errorMessage ?? '無法連線至目前輸入的位址',
+        });
+      }
+    } finally {
+      setProbing(false);
     }
   };
 
@@ -368,20 +394,26 @@ export function ConnectScreen({
 
             <Pressable
               onPress={() => {
-                hapticLight();
-                void refreshHealth();
+                void handleProbeTypedUrl();
               }}
+              disabled={testing || probing}
+              accessibilityRole="button"
+              accessibilityLabel="測試目前輸入的服務位址"
               style={({ pressed }) => [
                 styles.secondaryBtn,
                 {
                   backgroundColor: colors.surface,
                   borderColor: colors.line,
                   borderWidth: theme.hairline,
-                  opacity: pressed ? 0.72 : 1,
+                  opacity: pressed || probing ? 0.72 : 1,
                 },
               ]}
             >
-              <SymbolIcon name="arrow.clockwise" size={16} color={colors.ink} />
+              {probing ? (
+                <ActivityIndicator size="small" color={colors.accent} />
+              ) : (
+                <SymbolIcon name="arrow.clockwise" size={16} color={colors.ink} />
+              )}
             </Pressable>
           </View>
 
