@@ -1,3 +1,9 @@
+## QC-238: 移動端鍵盤格式工具列、作品屬性管理與歷史／離線草稿／封面／AI 配圖完整接線
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** mobile
+
+**Done:** 2026-12-07。完成移動端創作與管理核心閉環：（1）新增 `markdownFormatting.ts`（9 條單元測試）與 `MarkdownToolbar.tsx`（原碼編輯器鍵盤上方浮動格式列：`H1`/`H2`/`粗體`/`引用`/`清單`/`插入圖片`/`AI 配圖`/`收起鍵盤`）；（2）新增 `WorkMetaSheet.tsx`（狀態切換帶 `base_revision`、專案歸屬、移至回收站確認），並於 `WorksScreen.tsx` 新增狀態篩選膠囊、排序切換與長按開管理抽屜；（3）於 `WorkDetailScreen.tsx` 完整接入 `RevisionHistorySheet`、`offlineDrafts`（斷線暫存＋切回在線自動續傳＋409 不覆蓋）、`AiImageStudioModal` 與互動式封面卡＋`CoverPickerSheet`（徹底移除「請回 Mac 指定封面」阻擋）；（4）更新 `apps/mobile/app.json` 加入 `expo-video` 插件並升版 `0.2.0` (`buildNumber: "3"`)。設計參考庫 `qiuge-design`（commit `9bfb378`）借鑑 `kubai-999-020-choice-controls`、`kubai-999-023-mobile-web`、`nowdex-error-recovery-next-action`。驗證：Prettier、ESLint（0 錯）、`@qiu-creator/mobile` typecheck、單元測試 29/29 與 `expo export --platform ios`（2,278 模組，7.5MB）全綠。
+
 ## QC-239: 移動端 AI 助手升級（模型／語言切換、段落範圍、/提取發布資料）＋發布檢查與公眾號 4 階段動態上傳
 
 **Priority:** P1 | **Assignee:** qc-mobile | **Tags:** mobile, ai

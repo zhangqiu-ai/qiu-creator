@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-07 · 合併 QC-238 移動端鍵盤格式列、作品管理與 Wave A 完整接線
+
+- 新增鍵盤上方 `MarkdownToolbar`、`WorkMetaSheet` 與作品狀態／排序篩選，完整接線版本歷史、離線草稿自動續傳、互動式封面選擇器與 AI 配圖工作台，並升版 `0.2.0 (3)`；29/29 測試與 iOS bundle 匯出全綠。
+
 ## 2026-12-07 · 合併 QC-239 移動端 AI 助手升級、發布檢查與公眾號 4 階段動態上傳
 
 - 落地 `AiModelPickerSheet`、`AiCompanion` 段落範圍與 `/提取發布資料`、`PublishChecklistCard` 及 `WechatUploadStepper`（`reanimated` 4 階段微信綠動態進度）；typecheck、lint 與 11/11 測試全綠。
