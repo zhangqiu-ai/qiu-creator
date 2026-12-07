@@ -32,6 +32,7 @@ export interface WechatPreviewWebViewProps {
   markdown: string;
   initialTheme?: WechatThemeId;
   onSelectTheme?: (theme: WechatThemeId) => void;
+  resolveImage?: (src: string) => { url: string | null; missing: boolean } | null;
 }
 
 export function WechatPreviewWebView({
@@ -39,6 +40,7 @@ export function WechatPreviewWebView({
   markdown,
   initialTheme = DEFAULT_WECHAT_THEME,
   onSelectTheme,
+  resolveImage,
 }: WechatPreviewWebViewProps): React.JSX.Element {
   const { theme } = useTheme();
   const { colors } = theme;
@@ -51,8 +53,9 @@ export function WechatPreviewWebView({
         mode: 'preview',
         title,
         labels: WECHAT_LABELS,
+        image: resolveImage,
       }),
-    [markdown, title, wechatTheme],
+    [markdown, title, wechatTheme, resolveImage],
   );
 
   const htmlDoc = useMemo(() => {
@@ -86,6 +89,12 @@ export function WechatPreviewWebView({
       margin: 0 0 22px;
       display: flex;
       gap: 10px;
+    }
+    img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 8px;
+      display: block;
     }
   </style>
 </head>

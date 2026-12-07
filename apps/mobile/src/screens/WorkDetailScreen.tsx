@@ -1,4 +1,5 @@
 import type {
+  AssetRecord,
   Platform as CreatorPlatform,
   Publication,
   PublishAccount,
@@ -8,6 +9,7 @@ import type {
 import { PLATFORM_LIMITS } from '@qiu-creator/contracts';
 import { buildPreviewModel, deriveWorkVariantBody } from '@qiu-creator/platform-preview';
 import type { WechatThemeId } from '@qiu-creator/platform-preview/wechat';
+import { Image } from 'expo-image';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -25,10 +27,14 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AiCompanion } from '../components/AiCompanion';
 import { EmptyState } from '../components/EmptyState';
+import { ImageLightboxModal, type LightboxItem } from '../components/ImageLightboxModal';
+import { InsertAssetModal } from '../components/InsertAssetModal';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusBadge } from '../components/StatusBadge';
 import { SymbolIcon } from '../components/SymbolIcon';
+import { VisualMarkdownView } from '../components/VisualMarkdownView';
 import { WechatPreviewWebView } from '../components/WechatPreviewWebView';
+import { WorkAssetsStrip } from '../components/WorkAssetsStrip';
 import { ApiError, formatApiError } from '../lib/client';
 import { countChars, formatRelativeTime, PLATFORM_LABELS, PLATFORM_ORDER } from '../lib/format';
 import {
@@ -38,10 +44,18 @@ import {
   hapticSuccess,
   hapticWarning,
 } from '../lib/haptics';
+import { joinFrontMatter, splitFrontMatter } from '../lib/markdown';
+import {
+  EMPTY_WORK_MEDIA_BUNDLE,
+  loadWorkMediaBundle,
+  type ResolvedWorkAsset,
+  type WorkMediaBundle,
+} from '../lib/workMedia';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 
 type Stage = 'create' | 'adapt' | 'publish';
+type EditorMode = 'visual' | 'source';
 
 const STAGE_OPTIONS: readonly { value: Stage; label: string }[] = [
   { value: 'create', label: '創作' },
@@ -73,14 +87,27 @@ export function WorkDetailScreen({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Stage 1: 創作 (Markdown editor)
+  // Stage 1: 創作 (Visual & Source Markdown editor)
   const [titleDraft, setTitleDraft] = useState('');
+  const [frontMatter, setFrontMatter] = useState('');
   const [bodyDraft, setBodyDraft] = useState('');
+  const [editorMode, setEditorMode] = useState<EditorMode>('visual');
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveStateLabel, setSaveStateLabel] = useState<string>('已同步');
   const [aiOpen, setAiOpen] = useState(false);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Work assets, signed URLs, Lightbox & Insert modal
+  const [mediaBundle, setMediaBundle] = useState<WorkMediaBundle>(EMPTY_WORK_MEDIA_BUNDLE);
+  const [mediaLoading, setMediaLoading] = useState(false);
+  const [insertModalOpen, setInsertModalOpen] = useState(false);
+  const [lightboxState, setLightboxState] = useState<{
+    visible: boolean;
+    items: LightboxItem[];
+    initialIndex: number;
+  }>({ visible: false, items: [], initialIndex: 0 });
+  const mediaReqSeqRef = useRef(0);
 
   // Stage 2: 適配 (4-platform variants)
   const [platform, setPlatform] = useState<CreatorPlatform>('xiaohongshu');
@@ -96,25 +123,49 @@ export function WorkDetailScreen({
   const [publications, setPublications] = useState<Publication[]>([]);
   const [sendingDraft, setSendingDraft] = useState(false);
 
+  const refreshMedia = useCallback(
+    async (detail: WorkDetail, variantList: readonly VariantView[]) => {
+      const seq = mediaReqSeqRef.current + 1;
+      mediaReqSeqRef.current = seq;
+      setMediaLoading(true);
+      try {
+        const bundle = await loadWorkMediaBundle(client, detail, variantList);
+        if (mediaReqSeqRef.current === seq) {
+          setMediaBundle(bundle);
+        }
+      } catch {
+        // Non-fatal: keep existing bundle or empty fallback
+      } finally {
+        if (mediaReqSeqRef.current === seq) {
+          setMediaLoading(false);
+        }
+      }
+    },
+    [client],
+  );
+
   const loadWork = useCallback(async () => {
     try {
       const [detail, variantList] = await Promise.all([
         client.works.get(workId),
         client.variants.list(workId),
       ]);
+      const split = splitFrontMatter(detail.markdown);
       setWork(detail);
       setTitleDraft(detail.title);
-      setBodyDraft(detail.markdown);
+      setFrontMatter(split.frontMatter);
+      setBodyDraft(split.bodyContent);
       setDirty(false);
       setSaveStateLabel('已同步');
       setVariants(variantList.items);
       setError(null);
+      void refreshMedia(detail, variantList.items);
     } catch (err) {
       setError(formatApiError(err));
     } finally {
       setLoading(false);
     }
-  }, [client, workId]);
+  }, [client, workId, refreshMedia]);
 
   const loadPublishing = useCallback(async () => {
     try {
@@ -160,6 +211,11 @@ export function WorkDetailScreen({
     setVariantSavedNote(null);
   }, [activeVariant]);
 
+  const fullMarkdown = useMemo(
+    () => joinFrontMatter(frontMatter, bodyDraft),
+    [frontMatter, bodyDraft],
+  );
+
   const saveWork = useCallback(
     async (manual = false) => {
       if (work === null || saving) return;
@@ -170,15 +226,16 @@ export function WorkDetailScreen({
         const updated = await client.works.patch(work.id, {
           base_revision: work.current_revision_id,
           title: cleanTitle,
-          markdown: bodyDraft,
+          markdown: fullMarkdown,
         });
         setWork(updated);
         setDirty(false);
         setSaveStateLabel('已儲存');
         if (manual) hapticSuccess();
-        // Refresh variants so derived fields stay in sync
+        // Refresh variants & signed media URLs so derived fields and new images stay in sync
         const refreshedVariants = await client.variants.list(work.id);
         setVariants(refreshedVariants.items);
+        void refreshMedia(updated, refreshedVariants.items);
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
           hapticWarning();
@@ -206,7 +263,80 @@ export function WorkDetailScreen({
         setSaving(false);
       }
     },
-    [work, saving, titleDraft, bodyDraft, client, loadWork],
+    [work, saving, titleDraft, fullMarkdown, client, loadWork, refreshMedia],
+  );
+
+  const openLightbox = useCallback((items: LightboxItem[], initialIndex = 0) => {
+    if (items.length === 0) return;
+    setLightboxState({ visible: true, items, initialIndex });
+  }, []);
+
+  const handlePressStripAsset = useCallback(
+    (asset: ResolvedWorkAsset) => {
+      const viewable: LightboxItem[] = [];
+      let targetIndex = 0;
+      for (const item of mediaBundle.assets) {
+        const uri = item.fullUrl ?? item.thumbUrl;
+        if (uri === null || item.missing) continue;
+        if (item.key === asset.key) {
+          targetIndex = viewable.length;
+        }
+        viewable.push({ uri, caption: item.label });
+      }
+      if (viewable.length === 0) {
+        Alert.alert(asset.label, asset.missing ? '找不到此素材檔案。' : '素材尚未準備就緒。');
+        return;
+      }
+      openLightbox(viewable, targetIndex);
+    },
+    [mediaBundle.assets, openLightbox],
+  );
+
+  const handleInsertAsset = useCallback(
+    async (asset: AssetRecord) => {
+      if (work === null) return;
+      if (work.type === 'image') {
+        await client.workAssets.link(work.id, { asset_id: asset.id, role: 'body' });
+        await loadWork();
+        return;
+      }
+      try {
+        const attached = await client.works.attachMedia(work.id, asset.id);
+        const rawLabel = asset.display_name ?? asset.original_name ?? '圖片';
+        const alt = rawLabel.replace(/\.[^.]+$/, '');
+        const trimmed = bodyDraft.trimEnd();
+        const nextBody =
+          trimmed === ''
+            ? `![${alt}](${attached.src})\n`
+            : `${trimmed}\n\n![${alt}](${attached.src})\n`;
+        const nextFull = joinFrontMatter(frontMatter, nextBody);
+        setBodyDraft(nextBody);
+        const cleanTitle = titleDraft.trim() === '' ? work.title : titleDraft.trim();
+        const updated = await client.works.patch(work.id, {
+          base_revision: work.current_revision_id,
+          title: cleanTitle,
+          markdown: nextFull,
+        });
+        setWork(updated);
+        setDirty(false);
+        setSaveStateLabel('已儲存');
+        const refreshedVariants = await client.variants.list(work.id);
+        setVariants(refreshedVariants.items);
+        await refreshMedia(updated, refreshedVariants.items);
+      } catch (err) {
+        if (
+          err instanceof ApiError &&
+          err.status === 409 &&
+          err.code === 'attach_external_unsupported'
+        ) {
+          await client.workAssets.link(work.id, { asset_id: asset.id, role: 'body' });
+          await loadWork();
+          return;
+        }
+        throw err;
+      }
+    },
+    [work, client, bodyDraft, frontMatter, titleDraft, loadWork, refreshMedia],
   );
 
   // Debounced auto-save after typing pauses
@@ -335,23 +465,52 @@ export function WorkDetailScreen({
     }
   };
 
+  const platformPreviewImages = useMemo<LightboxItem[]>(() => {
+    const items: LightboxItem[] = [];
+    const seen = new Set<string>();
+    const push = (uri: string | null | undefined, caption: string) => {
+      if (typeof uri !== 'string' || uri === '' || seen.has(uri)) return;
+      seen.add(uri);
+      items.push({ uri, caption });
+    };
+
+    if (activeVariant !== null) {
+      if (activeVariant.cover !== null && 'asset_id' in activeVariant.cover) {
+        const id = activeVariant.cover.asset_id;
+        push(mediaBundle.assetFullUrls[id] ?? mediaBundle.assetThumbUrls[id], '封面');
+      }
+      for (const id of activeVariant.images) {
+        push(mediaBundle.assetFullUrls[id] ?? mediaBundle.assetThumbUrls[id], '配圖');
+      }
+    }
+
+    if (items.length === 0) {
+      for (const asset of mediaBundle.assets) {
+        if (asset.missing) continue;
+        push(asset.fullUrl ?? asset.thumbUrl, asset.label);
+      }
+    }
+    return items;
+  }, [activeVariant, mediaBundle]);
+
   const previewModel = useMemo(() => {
     if (work === null) return null;
     const derived = deriveWorkVariantBody(
-      { title: titleDraft, markdown: bodyDraft, description: work.description },
+      { title: titleDraft, markdown: fullMarkdown, description: bodyDraft },
       platform,
     );
+    const urls = platformPreviewImages.map((item) => item.uri);
     return buildPreviewModel({
       platform,
       title: activeVariant?.title ?? titleDraft,
       body: derived.text,
       tags: activeVariant?.tags ?? work.tags,
-      coverUrl: null,
-      imageUrls: [],
-      imageCount: activeVariant?.images.length ?? 0,
+      coverUrl: urls[0] ?? null,
+      imageUrls: urls,
+      imageCount: urls.length > 0 ? urls.length : (activeVariant?.images.length ?? 0),
       workType: work.type,
     });
-  }, [work, titleDraft, bodyDraft, platform, activeVariant]);
+  }, [work, titleDraft, fullMarkdown, bodyDraft, platform, activeVariant, platformPreviewImages]);
 
   if (loading && work === null) {
     return (
@@ -477,23 +636,50 @@ export function WorkDetailScreen({
                     { backgroundColor: colors.line, height: theme.hairline },
                   ]}
                 />
-                <TextInput
-                  value={bodyDraft}
-                  onChangeText={(text) => {
-                    setBodyDraft(text);
-                    setDirty(true);
-                    setSaveStateLabel('尚未儲存');
+
+                {/* Work Assets Strip (本篇素材) */}
+                <WorkAssetsStrip
+                  assets={mediaBundle.assets}
+                  loading={mediaLoading}
+                  onPressAsset={(asset) => {
+                    handlePressStripAsset(asset);
                   }}
-                  placeholder="開始用 Markdown 寫作…"
-                  placeholderTextColor={colors.ink3}
-                  style={[styles.docBodyInput, { color: colors.ink }]}
-                  multiline
-                  textAlignVertical="top"
-                  scrollEnabled={false}
+                  onPressInsert={() => {
+                    setInsertModalOpen(true);
+                  }}
                 />
+
+                {editorMode === 'visual' ? (
+                  <VisualMarkdownView
+                    bodyContent={bodyDraft}
+                    resolveImage={mediaBundle.resolveMarkdownImage}
+                    onPressImage={(uri, caption) => {
+                      openLightbox([{ uri, caption }], 0);
+                    }}
+                    onRequestEdit={() => {
+                      hapticSelection();
+                      setEditorMode('source');
+                    }}
+                  />
+                ) : (
+                  <TextInput
+                    value={bodyDraft}
+                    onChangeText={(text) => {
+                      setBodyDraft(text);
+                      setDirty(true);
+                      setSaveStateLabel('尚未儲存');
+                    }}
+                    placeholder="開始用 Markdown 寫作…"
+                    placeholderTextColor={colors.ink3}
+                    style={[styles.docBodyInput, { color: colors.ink }]}
+                    multiline
+                    textAlignVertical="top"
+                    scrollEnabled={false}
+                  />
+                )}
               </ScrollView>
 
-              {/* Editor Status Bar */}
+              {/* Editor Status Bar with 視覺 | 原碼 Toggle */}
               <View
                 style={[
                   styles.statusBar,
@@ -505,11 +691,56 @@ export function WorkDetailScreen({
                   },
                 ]}
               >
+                <View
+                  style={[
+                    styles.modePill,
+                    {
+                      backgroundColor: colors.sunken,
+                      borderColor: colors.line,
+                      borderWidth: theme.hairline,
+                    },
+                  ]}
+                >
+                  {(
+                    [
+                      { value: 'visual', label: '視覺' },
+                      { value: 'source', label: '原碼' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = editorMode === opt.value;
+                    return (
+                      <Pressable
+                        key={opt.value}
+                        onPress={() => {
+                          if (editorMode === opt.value) return;
+                          hapticSelection();
+                          setEditorMode(opt.value);
+                        }}
+                        style={[styles.modePillBtn, active && { backgroundColor: colors.surface }]}
+                      >
+                        <Text
+                          style={[
+                            styles.modePillText,
+                            {
+                              color: active ? colors.ink : colors.ink3,
+                              fontWeight: active ? '600' : '500',
+                            },
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
                 <Text
                   style={[styles.statusMeta, { color: colors.ink3, fontVariant: ['tabular-nums'] }]}
+                  numberOfLines={1}
                 >
                   {countChars(bodyDraft)} 字 · {saveStateLabel}
                 </Text>
+
                 <Pressable
                   onPress={() => void saveWork(true)}
                   disabled={saving || !dirty}
@@ -579,6 +810,59 @@ export function WorkDetailScreen({
                   );
                 })}
               </ScrollView>
+
+              {/* Platform Cover & Images Preview */}
+              {platformPreviewImages.length > 0 && (
+                <View
+                  style={[
+                    styles.adaptMediaCard,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.line,
+                      borderWidth: theme.hairline,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.formLabel, { color: colors.ink2 }]}>
+                    封面與配圖（{platformPreviewImages.length}）
+                  </Text>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.adaptMediaRow}
+                  >
+                    {platformPreviewImages.map((img, idx) => (
+                      <Pressable
+                        key={`${img.uri}-${idx}`}
+                        onPress={() => {
+                          hapticLight();
+                          openLightbox(platformPreviewImages, idx);
+                        }}
+                        style={[
+                          styles.adaptMediaThumb,
+                          {
+                            backgroundColor: colors.sunken,
+                            borderColor: colors.line,
+                            borderWidth: theme.hairline,
+                          },
+                        ]}
+                      >
+                        <Image
+                          source={{ uri: img.uri }}
+                          style={styles.fullImg}
+                          contentFit="cover"
+                          transition={150}
+                        />
+                        {idx === 0 && (
+                          <View style={[styles.coverTag, { backgroundColor: colors.accent }]}>
+                            <Text style={styles.coverTagText}>封面</Text>
+                          </View>
+                        )}
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                </View>
+              )}
 
               {/* Apple HIG Inset Grouped Form */}
               <View
@@ -758,9 +1042,10 @@ export function WorkDetailScreen({
                 <>
                   <WechatPreviewWebView
                     title={activeVariant?.title ?? titleDraft}
-                    markdown={bodyDraft}
+                    markdown={fullMarkdown}
                     initialTheme={activeVariant?.layout_theme_effective ?? 'sujian'}
                     onSelectTheme={handleWechatThemeChange}
+                    resolveImage={mediaBundle.resolveMarkdownImage}
                   />
 
                   {/* WeChat Draft Delivery Card */}
@@ -846,6 +1131,39 @@ export function WorkDetailScreen({
                       {previewModel.title.shown || '未命名作品'}
                     </Text>
 
+                    {platformPreviewImages.length > 0 && (
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.simMediaRow}
+                      >
+                        {platformPreviewImages.map((img, idx) => (
+                          <Pressable
+                            key={`sim-${idx}`}
+                            onPress={() => {
+                              hapticLight();
+                              openLightbox(platformPreviewImages, idx);
+                            }}
+                            style={[
+                              styles.simMediaThumb,
+                              {
+                                backgroundColor: colors.sunken,
+                                borderColor: colors.line,
+                                borderWidth: theme.hairline,
+                              },
+                            ]}
+                          >
+                            <Image
+                              source={{ uri: img.uri }}
+                              style={styles.fullImg}
+                              contentFit="cover"
+                              transition={150}
+                            />
+                          </Pressable>
+                        ))}
+                      </ScrollView>
+                    )}
+
                     <Text style={[styles.simBody, { color: colors.ink2 }]}>
                       {previewModel.body.text || '尚無正文內容。'}
                     </Text>
@@ -886,6 +1204,25 @@ export function WorkDetailScreen({
           }}
         />
       </View>
+
+      {/* Full-screen Image Lightbox */}
+      <ImageLightboxModal
+        visible={lightboxState.visible}
+        items={lightboxState.items}
+        initialIndex={lightboxState.initialIndex}
+        onClose={() => {
+          setLightboxState((prev) => ({ ...prev, visible: false }));
+        }}
+      />
+
+      {/* Insert Asset Modal (Mac Asset Library / iPhone Photo Album) */}
+      <InsertAssetModal
+        visible={insertModalOpen}
+        onClose={() => {
+          setInsertModalOpen(false);
+        }}
+        onSelectAsset={handleInsertAsset}
+      />
     </View>
   );
 }
@@ -985,12 +1322,71 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    gap: 8,
+    paddingHorizontal: 14,
     paddingVertical: 8,
   },
-  statusMeta: {
+  modePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 999,
+    padding: 2,
+  },
+  modePillBtn: {
+    paddingHorizontal: 10,
+    minHeight: 28,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modePillText: {
     fontSize: 12.5,
+  },
+  statusMeta: {
+    flex: 1,
+    fontSize: 12,
     fontWeight: '500',
+    textAlign: 'center',
+  },
+  adaptMediaCard: {
+    borderRadius: 14,
+    padding: 12,
+    gap: 10,
+  },
+  adaptMediaRow: {
+    gap: 8,
+  },
+  adaptMediaThumb: {
+    width: 84,
+    height: 84,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  coverTag: {
+    position: 'absolute',
+    left: 5,
+    top: 5,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    borderRadius: 5,
+  },
+  coverTagText: {
+    color: '#ffffff',
+    fontSize: 9.5,
+    fontWeight: '700',
+  },
+  simMediaRow: {
+    gap: 8,
+  },
+  simMediaThumb: {
+    width: 148,
+    height: 112,
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  fullImg: {
+    width: '100%',
+    height: '100%',
   },
   savePill: {
     paddingHorizontal: 14,

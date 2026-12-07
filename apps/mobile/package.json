@@ -8,7 +8,7 @@
     "ios": "expo run:ios",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint .",
-    "test": "node -e \"console.log('mobile unit tests: none yet')\""
+    "test": "node --test test/markdown.test.ts"
   },
   "dependencies": {
     "@qiu-creator/api-client": "workspace:*",
