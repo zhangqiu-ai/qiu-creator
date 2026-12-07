@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Build, export, and upload the qiu-creator iOS/iPadOS app to TestFlight via asc CLI (QC-234).
 # Usage:
-#   deploy/mobile-testflight.sh [--group <group_id>] [--notes <text>] [--locale <locale>] [--build-number <n>] [--skip-prebuild]
+#   deploy/mobile-testflight.sh [--group <group_id>] [--notes <text>] [--locale <locale>] [--build-number <n>] [--version <x.y.z>] [--skip-prebuild]
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_ID="6844042066"
 TEAM_ID="9465MM7HUA"
 WORKSPACE="$REPO_ROOT/apps/mobile/ios/app.xcworkspace"
+INFO_PLIST="$REPO_ROOT/apps/mobile/ios/app/Info.plist"
 SCHEME="app"
 EXPORT_OPTIONS="$REPO_ROOT/apps/mobile/.asc/ExportOptions.plist"
 
@@ -15,6 +16,7 @@ GROUP_ID=""
 TEST_NOTES=""
 LOCALE="zh-Hans"
 BUILD_NUMBER=""
+APP_VERSION=""
 SKIP_PREBUILD=0
 
 usage() {
@@ -26,6 +28,7 @@ Options:
   --notes <text>          "What to Test" release notes for TestFlight testers
   --locale <locale>       Locale for --notes (default: zh-Hans)
   --build-number <n>      Override CFBundleVersion / CURRENT_PROJECT_VERSION
+  --version <x.y.z>       Override CFBundleShortVersionString / MARKETING_VERSION
   --skip-prebuild         Skip `expo prebuild --platform ios`
   -h, --help              Show this help message
 EOF
@@ -51,6 +54,11 @@ while [[ $# -gt 0 ]]; do
     --build-number)
       [[ $# -ge 2 ]] || { echo "Error: --build-number requires a value" >&2; exit 1; }
       BUILD_NUMBER="$2"
+      shift 2
+      ;;
+    --version)
+      [[ $# -ge 2 ]] || { echo "Error: --version requires a value" >&2; exit 1; }
+      APP_VERSION="$2"
       shift 2
       ;;
     --skip-prebuild)
@@ -104,6 +112,21 @@ if [[ ! -d "$WORKSPACE" ]]; then
   exit 1
 fi
 
+if [[ -n "$BUILD_NUMBER" || -n "$APP_VERSION" ]]; then
+  if [[ ! -f "$INFO_PLIST" ]]; then
+    echo "Error: Info.plist not found at $INFO_PLIST" >&2
+    exit 1
+  fi
+  if [[ -n "$BUILD_NUMBER" ]]; then
+    echo "==> Setting CFBundleVersion=$BUILD_NUMBER in Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$INFO_PLIST"
+  fi
+  if [[ -n "$APP_VERSION" ]]; then
+    echo "==> Setting CFBundleShortVersionString=$APP_VERSION in Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VERSION" "$INFO_PLIST"
+  fi
+fi
+
 ARCHIVE_ARGS=(
   -workspace "$WORKSPACE"
   -scheme "$SCHEME"
@@ -118,6 +141,10 @@ ARCHIVE_ARGS=(
 
 if [[ -n "$BUILD_NUMBER" ]]; then
   ARCHIVE_ARGS+=("CURRENT_PROJECT_VERSION=$BUILD_NUMBER")
+fi
+
+if [[ -n "$APP_VERSION" ]]; then
+  ARCHIVE_ARGS+=("MARKETING_VERSION=$APP_VERSION")
 fi
 
 echo "==> Archiving iOS Release build"
