@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-07 · 合併 QC-239 移動端 AI 助手升級、發布檢查與公眾號 4 階段動態上傳
+
+- 落地 `AiModelPickerSheet`、`AiCompanion` 段落範圍與 `/提取發布資料`、`PublishChecklistCard` 及 `WechatUploadStepper`（`reanimated` 4 階段微信綠動態進度）；typecheck、lint 與 11/11 測試全綠。
+
 ## 2026-12-07 · 合併 Wave A（QC-240 素材影音升級＋QC-237 封面選擇器與 AI 配圖工作台）
 
 - QC-240：導入 `expo-video` 串流播片、大圖 Lightbox、語意搜尋、相機拍攝、網址匯入與素材詳情／回收站。

@@ -1,3 +1,9 @@
+## QC-239: 移動端 AI 助手升級（模型／語言切換、段落範圍、/提取發布資料）＋發布檢查與公眾號 4 階段動態上傳
+
+**Priority:** P1 | **Assignee:** qc-mobile | **Tags:** mobile, ai
+
+**Done:** 2026-12-07。升級行動端 AI 伴隨與發布核心元件：（1）新增 `AiModelPickerSheet.tsx`（支援輸出語言與多廠商 AI 模型分組選擇、品牌徽章與搜尋，同步 Mac 服務端偏好）；（2）升級 `AiCompanion.tsx`：頂部模型與語言切換藥丸、精確 UTF-16 段落目標選擇器（全文或單段改寫）、新增 `/提取發布資料` 快捷晶片並行提取四平台標題／摘要／標籤；（3）新增 `PublishChecklistCard.tsx`（串接 `variants.checklist` 顯示阻塞／建議數與一鍵「去修正」跳轉）；（4）新增 `WechatUploadStepper.tsx`（以 `react-native-reanimated` 完整移植 Mac QC-224 四階段微信綠動態上傳進度：掃光、旋轉弧環、脈動綠點、圖片流動條與失敗重試）。設計參考庫 `qiuge-design`（commit `9bfb378`）借鑑 `amark-agent-editor-selection-context` 與 `agent-toolcall-inline-status-rendering`。驗證：Prettier、ESLint（0 錯）、`@qiu-creator/mobile` typecheck 與單元測試 11/11 全綠。
+
 ## QC-240: 移動端素材庫原生影音升級（expo-video 串流、搜尋、相機拍攝、網址匯入與詳情管理）
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** mobile
