@@ -346,6 +346,7 @@ QC-136 的大小與授權注意：
 | expo-symbols | ~58.0.5 | MIT | iOS 原生 SF Symbols（附跨平台字形回退） | 第三方向量圖標集 |
 | expo-secure-store | ~58.0.3 | MIT | 以 iOS Keychain 安全儲存 Mac 服務位址與 Bearer 權杖 | AsyncStorage（明文，不符合安全邊界） |
 | expo-localization | ~58.0.5 | MIT | 讀取系統語系設定 | 手動偵測 |
-| expo-image-picker | ~58.0.10 | MIT | 從 iPhone／iPad 相簿選取照片與影片直傳 Mac 素材庫 | 原生 PhotosUI 自寫橋接 |
+| expo-image-picker | ~58.0.10 | MIT | 從 iPhone／iPad 相簿選取或相機拍攝照片與影片直傳 Mac 素材庫 | 原生 PhotosUI 自寫橋接 |
+| expo-video | ~58.0.14 | MIT | iOS／iPadOS 原生 AVPlayer 影片串流播放（QC-240，支援 HTTP Range、全螢幕與子母畫面） | `expo-av`（已棄用）；`react-native-video`（需額外原生設定） |
 | react-native-webview | 14.0.1 | MIT | 渲染 `@qiu-creator/platform-preview/wechat` 產出的公眾號行內樣式 HTML 預覽 | 自寫 HTML→RN 轉換器（難以還原公眾號排版） |
 | expo-status-bar / expo-linking / expo-constants | ~58.0.x | MIT | 狀態列明暗自適應、Deep Link Scheme 與 Expo 環境常數 | — |
