@@ -261,13 +261,17 @@ export function ConnectScreen({
               <TextInput
                 value={urlInput}
                 onChangeText={setUrlInput}
-                placeholder={DEFAULT_SERVER_URL}
+                placeholder="https://<你的Mac>.ts.net"
                 placeholderTextColor={colors.ink3}
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="url"
                 style={[styles.fieldInput, { color: colors.ink }]}
               />
+              <Text style={[styles.fieldHint, { color: colors.ink3 }]}>
+                Tailscale
+                HTTPS（https://&lt;你的Mac&gt;.ts.net）或模擬器本機（http://127.0.0.1:7420）
+              </Text>
             </View>
 
             <View
