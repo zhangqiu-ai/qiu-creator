@@ -13,7 +13,8 @@ export function ConnectionPill({
   compact = false,
   onPress,
 }: ConnectionPillProps): React.JSX.Element {
-  const { status, latencyMs, refreshHealth } = useSession();
+  const { status, latencyMs, activeRoute, lanLatencyMs, remoteLatencyMs, reprobeEndpoints } =
+    useSession();
   const { theme } = useTheme();
   const { colors } = theme;
 
@@ -44,13 +45,16 @@ export function ConnectionPill({
           ? colors.ink2
           : colors.bad;
 
+  const routeLabel = activeRoute === 'lan' ? '區網' : '遠端';
+  const effectiveLatency = (activeRoute === 'lan' ? lanLatencyMs : remoteLatencyMs) ?? latencyMs;
+
   const label =
     status === 'online'
-      ? latencyMs !== null
-        ? compact
-          ? `${latencyMs}ms`
-          : `Mac 已連線 · ${latencyMs}ms`
-        : 'Mac 已連線'
+      ? effectiveLatency !== null
+        ? `${routeLabel} · ${effectiveLatency}ms`
+        : compact
+          ? routeLabel
+          : `Mac 已連線（${routeLabel}）`
       : status === 'reconnecting'
         ? '連線中…'
         : status === 'unconfigured'
@@ -62,7 +66,7 @@ export function ConnectionPill({
     if (onPress) {
       onPress();
     } else {
-      void refreshHealth();
+      void reprobeEndpoints();
     }
   };
 

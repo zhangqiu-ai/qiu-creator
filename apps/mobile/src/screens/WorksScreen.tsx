@@ -20,6 +20,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { WorkMetaSheet } from '../components/WorkMetaSheet';
 import { formatApiError } from '../lib/client';
+import { rewriteMediaOrigin } from '../lib/endpointRouter';
 import {
   formatRelativeTime,
   projectColor,
@@ -60,7 +61,7 @@ export function WorksScreen({
   const isPad = width >= 768;
   const numColumns = isPad ? 2 : 1;
 
-  const { client, status, changeEpoch } = useSession();
+  const { client, status, changeEpoch, activeServerUrl } = useSession();
   const { theme } = useTheme();
   const { colors } = theme;
 
@@ -151,7 +152,9 @@ export function WorksScreen({
 
   const renderCard = ({ item }: { item: WorkListItem }) => {
     const thumbUrl =
-      item.card_image?.url != null ? client.media.absoluteUrl(item.card_image.url) : null;
+      item.card_image?.url != null
+        ? rewriteMediaOrigin(item.card_image.url, activeServerUrl)
+        : null;
     const snippet = item.match_excerpt ?? item.excerpt ?? null;
     const firstProjectId = item.project_ids?.[0];
     const project = firstProjectId !== undefined ? projectMap.get(firstProjectId) : undefined;

@@ -1,0 +1,679 @@
+import type { FetchLike } from '@qiu-creator/api-client';
+import type { SessionNetwork } from '@qiu-creator/contracts';
+
+export type ConnectionMode = 'auto' | 'lan' | 'remote';
+export type ActiveRoute = 'lan' | 'remote';
+
+export const DEFAULT_FALLBACK_URL = 'http://127.0.0.1:7420';
+export const DEFAULT_LAN_PROBE_TIMEOUT_MS = 1200;
+export const DEFAULT_REMOTE_PROBE_TIMEOUT_MS = 5000;
+export const DEFAULT_LAN_REQUEST_TIMEOUT_MS = 3500;
+
+export interface EndpointProbeResult {
+  url: string;
+  ok: boolean;
+  latencyMs: number | null;
+  version: string | null;
+}
+
+export interface EndpointRouterState {
+  lanUrl: string;
+  remoteUrl: string;
+  mode: ConnectionMode;
+  activeRoute: ActiveRoute;
+  activeUrl: string;
+  lanLatencyMs: number | null;
+  remoteLatencyMs: number | null;
+  lanReachable: boolean | null;
+  remoteReachable: boolean | null;
+  discoveredLanUrls: string[];
+  endpointEpoch: number;
+}
+
+export interface EndpointRouterOptions {
+  lanUrl?: string;
+  remoteUrl?: string;
+  mode?: ConnectionMode;
+  fallbackUrl?: string;
+  fetch: FetchLike;
+  lanTimeoutMs?: number;
+  remoteTimeoutMs?: number;
+  lanRequestTimeoutMs?: number;
+  now?: () => number;
+}
+
+export interface LegacyConnectionMigrationInput {
+  legacyServerUrl: string | null;
+  lanUrl: string | null;
+  remoteUrl: string | null;
+  connectionMode: string | null;
+}
+
+export interface MigratedConnectionConfig {
+  lanUrl: string;
+  remoteUrl: string;
+  connectionMode: ConnectionMode;
+}
+
+export function normalizeOptionalServerUrl(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (trimmed === '') return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `http://${trimmed}`;
+}
+
+export function isConnectionMode(value: string | null | undefined): value is ConnectionMode {
+  return value === 'auto' || value === 'lan' || value === 'remote';
+}
+
+function parseIpv4Octets(host: string): [number, number, number, number] | null {
+  const parts = host.split('.');
+  if (parts.length !== 4) return null;
+  const nums: number[] = [];
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const n = Number(part);
+    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
+    nums.push(n);
+  }
+  return [nums[0] ?? 0, nums[1] ?? 0, nums[2] ?? 0, nums[3] ?? 0];
+}
+
+/**
+ * Classify whether a server URL points to the local network (RFC 1918 IPv4,
+ * `.local` mDNS, `localhost`, or loopback). Tailscale CGNAT (`100.64.0.0/10`),
+ * `*.ts.net`, and public domains return `false`.
+ */
+export function isLanUrl(raw: string): boolean {
+  const normalized = normalizeOptionalServerUrl(raw);
+  if (normalized === '') return false;
+  let hostname: string;
+  try {
+    hostname = new URL(normalized).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  } catch {
+    return false;
+  }
+  if (hostname === 'localhost' || hostname === '::1') return true;
+  if (hostname.endsWith('.local')) return true;
+
+  const octets = parseIpv4Octets(hostname);
+  if (octets === null) return false;
+  const [a, b] = octets;
+  // Loopback 127.0.0.0/8
+  if (a === 127) return true;
+  // RFC 1918 private ranges: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  return false;
+}
+
+/**
+ * Migrate legacy single-URL storage (`qc.mobile.server_url`) into the dual
+ * `lanUrl` + `remoteUrl` model without losing existing user configuration.
+ */
+export function migrateLegacyConnection(
+  input: LegacyConnectionMigrationInput,
+): MigratedConnectionConfig {
+  const connectionMode: ConnectionMode = isConnectionMode(input.connectionMode)
+    ? input.connectionMode
+    : 'auto';
+  let lanUrl = normalizeOptionalServerUrl(input.lanUrl ?? '');
+  let remoteUrl = normalizeOptionalServerUrl(input.remoteUrl ?? '');
+
+  if (lanUrl === '' && remoteUrl === '' && input.legacyServerUrl !== null) {
+    const legacy = normalizeOptionalServerUrl(input.legacyServerUrl);
+    if (legacy !== '') {
+      if (isLanUrl(legacy)) {
+        lanUrl = legacy;
+      } else {
+        remoteUrl = legacy;
+      }
+    }
+  }
+
+  return { lanUrl, remoteUrl, connectionMode };
+}
+
+/**
+ * Rewrite a CreatorHub signed media URL (relative or absolute `/api/v1/...`)
+ * to use the current active base URL origin. External non-API URLs are returned
+ * unchanged.
+ */
+export function rewriteMediaOrigin(url: string, activeBaseUrl: string): string {
+  const cleanBase = activeBaseUrl.trim().replace(/\/+$/, '');
+  if (cleanBase === '' || url === '') return url;
+  if (url.startsWith('/')) {
+    return `${cleanBase}${url}`;
+  }
+  try {
+    const parsed = new URL(url);
+    if (!parsed.pathname.startsWith('/api/v1/')) {
+      return url;
+    }
+    return `${cleanBase}${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return url;
+  }
+}
+
+function getHeaderValue(headers: RequestInit['headers'], targetLower: string): string | null {
+  if (headers === undefined) return null;
+  if (headers instanceof Headers) {
+    return headers.get(targetLower);
+  }
+  if (Array.isArray(headers)) {
+    for (const [key, value] of headers) {
+      if (key.toLowerCase() === targetLower) return value;
+    }
+    return null;
+  }
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === targetLower && typeof value === 'string') {
+      return value;
+    }
+  }
+  return null;
+}
+
+function isSseRequest(init?: RequestInit): boolean {
+  const accept = getHeaderValue(init?.headers, 'accept');
+  return accept !== null && accept.toLowerCase().includes('text/event-stream');
+}
+
+function rewriteRequestOrigin(input: string, activeBaseUrl: string): string {
+  const cleanBase = activeBaseUrl.trim().replace(/\/+$/, '');
+  if (cleanBase === '') return input;
+  if (input.startsWith('/')) {
+    return `${cleanBase}${input}`;
+  }
+  try {
+    const parsed = new URL(input);
+    return `${cleanBase}${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return input;
+  }
+}
+
+export class EndpointRouter {
+  private lanUrl: string;
+  private remoteUrl: string;
+  private mode: ConnectionMode;
+  private activeRoute: ActiveRoute;
+  private activeUrl: string;
+  private lanLatencyMs: number | null = null;
+  private remoteLatencyMs: number | null = null;
+  private lanReachable: boolean | null = null;
+  private remoteReachable: boolean | null = null;
+  private discoveredLanUrls: string[] = [];
+  private adoptedDiscoveredLanUrl = '';
+  private endpointEpoch = 0;
+
+  private readonly fallbackUrl: string;
+  private readonly baseFetch: FetchLike;
+  private readonly lanTimeoutMs: number;
+  private readonly remoteTimeoutMs: number;
+  private readonly lanRequestTimeoutMs: number;
+  private readonly now: () => number;
+  private readonly listeners = new Set<(state: EndpointRouterState) => void>();
+
+  private inflightProbe: Promise<EndpointRouterState> | null = null;
+  private inflightFailover: Promise<boolean> | null = null;
+
+  constructor(options: EndpointRouterOptions) {
+    this.fallbackUrl = normalizeOptionalServerUrl(options.fallbackUrl ?? DEFAULT_FALLBACK_URL);
+    this.lanUrl = normalizeOptionalServerUrl(options.lanUrl ?? '');
+    this.remoteUrl = normalizeOptionalServerUrl(options.remoteUrl ?? '');
+    this.mode = options.mode ?? 'auto';
+    this.baseFetch = options.fetch;
+    this.lanTimeoutMs = options.lanTimeoutMs ?? DEFAULT_LAN_PROBE_TIMEOUT_MS;
+    this.remoteTimeoutMs = options.remoteTimeoutMs ?? DEFAULT_REMOTE_PROBE_TIMEOUT_MS;
+    this.lanRequestTimeoutMs = options.lanRequestTimeoutMs ?? DEFAULT_LAN_REQUEST_TIMEOUT_MS;
+    this.now = options.now ?? Date.now;
+
+    const initial = this.computeDefaultSelection();
+    this.activeRoute = initial.route;
+    this.activeUrl = initial.url;
+  }
+
+  getState(): EndpointRouterState {
+    return {
+      lanUrl: this.lanUrl,
+      remoteUrl: this.remoteUrl,
+      mode: this.mode,
+      activeRoute: this.activeRoute,
+      activeUrl: this.activeUrl,
+      lanLatencyMs: this.lanLatencyMs,
+      remoteLatencyMs: this.remoteLatencyMs,
+      lanReachable: this.lanReachable,
+      remoteReachable: this.remoteReachable,
+      discoveredLanUrls: [...this.discoveredLanUrls],
+      endpointEpoch: this.endpointEpoch,
+    };
+  }
+
+  getActiveUrl(): string {
+    return this.activeUrl;
+  }
+
+  onChange(listener: (state: EndpointRouterState) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  configure(next: { lanUrl?: string; remoteUrl?: string; mode?: ConnectionMode }): void {
+    const nextLan =
+      next.lanUrl !== undefined ? normalizeOptionalServerUrl(next.lanUrl) : this.lanUrl;
+    const nextRemote =
+      next.remoteUrl !== undefined ? normalizeOptionalServerUrl(next.remoteUrl) : this.remoteUrl;
+    const nextMode = next.mode ?? this.mode;
+
+    const lanChanged = nextLan !== this.lanUrl;
+    const remoteChanged = nextRemote !== this.remoteUrl;
+
+    this.lanUrl = nextLan;
+    this.remoteUrl = nextRemote;
+    this.mode = nextMode;
+
+    if (lanChanged) {
+      this.lanLatencyMs = null;
+      this.lanReachable = null;
+      if (this.lanUrl !== '') {
+        this.adoptedDiscoveredLanUrl = '';
+      }
+    }
+    if (remoteChanged) {
+      this.remoteLatencyMs = null;
+      this.remoteReachable = null;
+    }
+
+    const prevRoute = this.activeRoute;
+    const prevUrl = this.activeUrl;
+
+    if (this.mode === 'lan') {
+      const effectiveLan = this.effectiveLanUrl();
+      this.activeRoute = 'lan';
+      this.activeUrl = effectiveLan || this.remoteUrl || this.fallbackUrl;
+    } else if (this.mode === 'remote') {
+      this.activeRoute = 'remote';
+      this.activeUrl = this.remoteUrl || this.effectiveLanUrl() || this.fallbackUrl;
+    } else {
+      // Auto mode: keep current route if its URL still exists, otherwise pick default.
+      const effectiveLan = this.effectiveLanUrl();
+      if (this.activeRoute === 'lan' && effectiveLan !== '') {
+        this.activeUrl = effectiveLan;
+      } else if (this.activeRoute === 'remote' && this.remoteUrl !== '') {
+        this.activeUrl = this.remoteUrl;
+      } else {
+        const selected = this.computeDefaultSelection();
+        this.activeRoute = selected.route;
+        this.activeUrl = selected.url;
+      }
+    }
+
+    if (this.activeRoute !== prevRoute || this.activeUrl !== prevUrl) {
+      this.endpointEpoch += 1;
+    }
+    this.emit();
+  }
+
+  async probeEndpoint(url: string, timeoutMs: number): Promise<EndpointProbeResult> {
+    const cleanUrl = normalizeOptionalServerUrl(url);
+    if (cleanUrl === '') {
+      return { url: '', ok: false, latencyMs: null, version: null };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, timeoutMs);
+    const start = this.now();
+    try {
+      const res = await this.baseFetch(`${cleanUrl}/health`, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        return { url: cleanUrl, ok: false, latencyMs: null, version: null };
+      }
+      const data: unknown = await res.json();
+      if (
+        typeof data !== 'object' ||
+        data === null ||
+        (data as Record<string, unknown>)['service'] !== 'creatorhub-mac-server'
+      ) {
+        return { url: cleanUrl, ok: false, latencyMs: null, version: null };
+      }
+      const rawVersion = (data as Record<string, unknown>)['version'];
+      return {
+        url: cleanUrl,
+        ok: true,
+        latencyMs: Math.max(1, this.now() - start),
+        version: typeof rawVersion === 'string' ? rawVersion : null,
+      };
+    } catch {
+      return { url: cleanUrl, ok: false, latencyMs: null, version: null };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Probe configured endpoints concurrently (respecting `mode`) and switch to
+   * the best reachable route. Concurrent calls are coalesced.
+   */
+  resolveBestEndpoint(): Promise<EndpointRouterState> {
+    if (this.inflightProbe !== null) {
+      return this.inflightProbe;
+    }
+    this.inflightProbe = this.runResolveBestEndpoint().finally(() => {
+      this.inflightProbe = null;
+    });
+    return this.inflightProbe;
+  }
+
+  probeAll(): Promise<EndpointRouterState> {
+    return this.resolveBestEndpoint();
+  }
+
+  /**
+   * Learn candidate LAN URLs returned by `GET /api/v1/session`. In `'auto'`
+   * mode, if no manual `lanUrl` is configured (or the manual `lanUrl` is
+   * currently unreachable), probes discovered LAN candidates and adopts a
+   * reachable one without overwriting a reachable manual `lanUrl`.
+   */
+  async applySessionNetwork(
+    network: SessionNetwork | undefined,
+  ): Promise<EndpointRouterState | null> {
+    if (network === undefined || !network.lan_accessible || network.lan_urls.length === 0) {
+      return null;
+    }
+    const candidates = network.lan_urls
+      .map((u) => normalizeOptionalServerUrl(u))
+      .filter((u) => u !== '');
+    if (candidates.length === 0) return null;
+
+    this.discoveredLanUrls = candidates;
+
+    if (this.mode !== 'auto') {
+      this.emit();
+      return null;
+    }
+
+    // Never overwrite or replace a user's reachable manual LAN URL.
+    if (this.lanUrl !== '' && this.lanReachable === true) {
+      this.emit();
+      return null;
+    }
+
+    const winner = await this.probeLanCandidates(candidates);
+    if (winner === null) {
+      this.emit();
+      return null;
+    }
+
+    this.adoptedDiscoveredLanUrl = winner.url;
+    this.lanReachable = true;
+    this.lanLatencyMs = winner.latencyMs;
+    this.switchRoute('lan', winner.url);
+    return this.getState();
+  }
+
+  /**
+   * Returns a `FetchLike` wrapper for a single referentially stable
+   * `CreatorHubClient`. Dynamically rewrites every request to the active route
+   * and performs coalesced failover + transparent retry on safe requests when
+   * the active route encounters a network error in `'auto'` mode.
+   */
+  createFetch(): FetchLike {
+    return async (input: string, init?: RequestInit): Promise<Response> => {
+      const attemptedRoute = this.activeRoute;
+      const targetUrl = rewriteRequestOrigin(input, this.activeUrl);
+      const isSse = isSseRequest(init);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const hasIdempotencyKey = getHeaderValue(init?.headers, 'idempotency-key') !== null;
+      const isSafeToRetry = method === 'GET' || method === 'HEAD' || hasIdempotencyKey;
+      const callerSignal = init?.signal ?? undefined;
+
+      const shouldGuardLanTimeout =
+        !isSse &&
+        (method === 'GET' || method === 'HEAD') &&
+        this.mode === 'auto' &&
+        attemptedRoute === 'lan' &&
+        this.remoteUrl !== '' &&
+        this.lanRequestTimeoutMs > 0;
+
+      let timeoutController: AbortController | null = null;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      let onCallerAbort: (() => void) | null = null;
+
+      let effectiveInit = init;
+      if (shouldGuardLanTimeout) {
+        timeoutController = new AbortController();
+        if (callerSignal !== undefined) {
+          if (callerSignal.aborted) {
+            timeoutController.abort();
+          } else {
+            onCallerAbort = () => {
+              timeoutController?.abort();
+            };
+            callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+          }
+        }
+        timer = setTimeout(() => {
+          timeoutController?.abort();
+        }, this.lanRequestTimeoutMs);
+        effectiveInit = { ...init, signal: timeoutController.signal };
+      }
+
+      try {
+        return await this.baseFetch(targetUrl, effectiveInit);
+      } catch (err) {
+        // Respect caller-initiated cancellation without triggering failover.
+        if (callerSignal?.aborted === true) {
+          throw err;
+        }
+
+        if (this.mode !== 'auto' || !this.hasAlternateEndpoint(attemptedRoute)) {
+          throw err;
+        }
+
+        if (isSse) {
+          // Do not retry SSE inline; failover bumps endpointEpoch so SessionProvider reconnects cleanly.
+          void this.failoverToAlternate(attemptedRoute);
+          throw err;
+        }
+
+        const switched = await this.failoverToAlternate(attemptedRoute);
+        if (!switched || !isSafeToRetry) {
+          throw err;
+        }
+
+        const retryUrl = rewriteRequestOrigin(input, this.activeUrl);
+        return await this.baseFetch(retryUrl, init);
+      } finally {
+        if (timer !== null) clearTimeout(timer);
+        if (callerSignal !== undefined && onCallerAbort !== null) {
+          callerSignal.removeEventListener('abort', onCallerAbort);
+        }
+      }
+    };
+  }
+
+  private effectiveLanUrl(): string {
+    if (this.lanUrl !== '') return this.lanUrl;
+    return this.adoptedDiscoveredLanUrl;
+  }
+
+  private hasAlternateEndpoint(currentRoute: ActiveRoute): boolean {
+    if (currentRoute === 'lan') return this.remoteUrl !== '';
+    return this.effectiveLanUrl() !== '';
+  }
+
+  private computeDefaultSelection(): { route: ActiveRoute; url: string } {
+    const effectiveLan = this.effectiveLanUrl();
+    if (this.mode === 'lan') {
+      return { route: 'lan', url: effectiveLan || this.remoteUrl || this.fallbackUrl };
+    }
+    if (this.mode === 'remote') {
+      return { route: 'remote', url: this.remoteUrl || effectiveLan || this.fallbackUrl };
+    }
+    if (effectiveLan !== '') {
+      return { route: 'lan', url: effectiveLan };
+    }
+    if (this.remoteUrl !== '') {
+      return { route: 'remote', url: this.remoteUrl };
+    }
+    return { route: 'lan', url: this.fallbackUrl };
+  }
+
+  private switchRoute(nextRoute: ActiveRoute, nextUrl: string): void {
+    const changed = this.activeRoute !== nextRoute || this.activeUrl !== nextUrl;
+    this.activeRoute = nextRoute;
+    this.activeUrl = nextUrl;
+    if (changed) {
+      this.endpointEpoch += 1;
+    }
+    this.emit();
+  }
+
+  private emit(): void {
+    const snapshot = this.getState();
+    for (const listener of this.listeners) {
+      listener(snapshot);
+    }
+  }
+
+  private async probeLanCandidates(candidates: string[]): Promise<EndpointProbeResult | null> {
+    const results = await Promise.all(
+      candidates.map((candidate) => this.probeEndpoint(candidate, this.lanTimeoutMs)),
+    );
+    const reachable = results.filter((r) => r.ok);
+    if (reachable.length === 0) return null;
+    reachable.sort((a, b) => (a.latencyMs ?? Infinity) - (b.latencyMs ?? Infinity));
+    return reachable[0] ?? null;
+  }
+
+  private async runResolveBestEndpoint(): Promise<EndpointRouterState> {
+    const effectiveLan = this.effectiveLanUrl();
+
+    if (this.mode === 'lan') {
+      if (effectiveLan !== '') {
+        const lanRes = await this.probeEndpoint(effectiveLan, this.lanTimeoutMs);
+        this.lanReachable = lanRes.ok;
+        this.lanLatencyMs = lanRes.latencyMs;
+        this.switchRoute('lan', effectiveLan);
+      } else {
+        this.emit();
+      }
+      return this.getState();
+    }
+
+    if (this.mode === 'remote') {
+      if (this.remoteUrl !== '') {
+        const remoteRes = await this.probeEndpoint(this.remoteUrl, this.remoteTimeoutMs);
+        this.remoteReachable = remoteRes.ok;
+        this.remoteLatencyMs = remoteRes.latencyMs;
+        this.switchRoute('remote', this.remoteUrl);
+      } else {
+        this.emit();
+      }
+      return this.getState();
+    }
+
+    // Auto mode: probe LAN and Remote concurrently.
+    const lanProbePromise: Promise<EndpointProbeResult | null> =
+      this.lanUrl !== ''
+        ? this.probeEndpoint(this.lanUrl, this.lanTimeoutMs).then(async (res) => {
+            if (res.ok) return res;
+            if (this.discoveredLanUrls.length > 0) {
+              const others = this.discoveredLanUrls.filter((u) => u !== this.lanUrl);
+              if (others.length > 0) {
+                return this.probeLanCandidates(others);
+              }
+            }
+            return res;
+          })
+        : this.discoveredLanUrls.length > 0
+          ? this.probeLanCandidates(this.discoveredLanUrls)
+          : effectiveLan !== ''
+            ? this.probeEndpoint(effectiveLan, this.lanTimeoutMs)
+            : Promise.resolve(null);
+
+    const remoteProbePromise: Promise<EndpointProbeResult | null> =
+      this.remoteUrl !== ''
+        ? this.probeEndpoint(this.remoteUrl, this.remoteTimeoutMs)
+        : Promise.resolve(null);
+
+    const [lanRes, remoteRes] = await Promise.all([lanProbePromise, remoteProbePromise]);
+
+    if (lanRes !== null) {
+      this.lanReachable = lanRes.ok;
+      this.lanLatencyMs = lanRes.latencyMs;
+      if (lanRes.ok && lanRes.url !== this.lanUrl) {
+        this.adoptedDiscoveredLanUrl = lanRes.url;
+      }
+    }
+    if (remoteRes !== null) {
+      this.remoteReachable = remoteRes.ok;
+      this.remoteLatencyMs = remoteRes.latencyMs;
+    }
+
+    if (lanRes !== null && lanRes.ok) {
+      this.switchRoute('lan', lanRes.url);
+    } else if (remoteRes !== null && remoteRes.ok) {
+      this.switchRoute('remote', remoteRes.url);
+    } else {
+      this.emit();
+    }
+
+    return this.getState();
+  }
+
+  private failoverToAlternate(failedRoute: ActiveRoute): Promise<boolean> {
+    if (this.activeRoute !== failedRoute) {
+      // Another concurrent request already switched routes.
+      return Promise.resolve(true);
+    }
+    if (this.inflightFailover !== null) {
+      return this.inflightFailover;
+    }
+
+    this.inflightFailover = (async (): Promise<boolean> => {
+      const alternateRoute: ActiveRoute = failedRoute === 'lan' ? 'remote' : 'lan';
+      const alternateUrl = alternateRoute === 'remote' ? this.remoteUrl : this.effectiveLanUrl();
+      if (alternateUrl === '') return false;
+
+      if (failedRoute === 'lan') {
+        this.lanReachable = false;
+        this.lanLatencyMs = null;
+      } else {
+        this.remoteReachable = false;
+        this.remoteLatencyMs = null;
+      }
+
+      const timeoutMs = alternateRoute === 'lan' ? this.lanTimeoutMs : this.remoteTimeoutMs;
+      const probe = await this.probeEndpoint(alternateUrl, timeoutMs);
+      if (alternateRoute === 'lan') {
+        this.lanReachable = probe.ok;
+        this.lanLatencyMs = probe.latencyMs;
+      } else {
+        this.remoteReachable = probe.ok;
+        this.remoteLatencyMs = probe.latencyMs;
+      }
+
+      if (probe.ok) {
+        this.switchRoute(alternateRoute, probe.url);
+        return true;
+      }
+      this.emit();
+      return false;
+    })().finally(() => {
+      this.inflightFailover = null;
+    });
+
+    return this.inflightFailover;
+  }
+}

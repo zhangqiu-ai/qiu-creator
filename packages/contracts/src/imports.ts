@@ -111,6 +111,16 @@ export const SessionCliSchema = z.object({
 });
 export type SessionCli = z.infer<typeof SessionCliSchema>;
 
+export const SessionNetworkSchema = z.object({
+  /** True when the server is bound to a non-loopback address reachable from the local network. */
+  lan_accessible: z.boolean(),
+  /** Candidate LAN base URLs (e.g. `http://192.168.1.10:7420`, `http://my-mac.local:7420`). */
+  lan_urls: z.array(z.string()),
+  /** Listening TCP port. */
+  port: z.number().int().nonnegative(),
+});
+export type SessionNetwork = z.infer<typeof SessionNetworkSchema>;
+
 /**
  * `GET /api/v1/session` (QC-087): who the bearer token is and what it may do,
  * so an agent can tell which tools will work before calling them.
@@ -131,6 +141,8 @@ export const SessionResponseSchema = z.object({
   cli: SessionCliSchema.nullable().default(null),
   /** QC-103: the script agents should write works in; null from older servers. */
   text_script: SessionTextScriptSchema.nullable().default(null),
+  /** Optional LAN reachability hints for mobile clients; omitted by older servers. */
+  network: SessionNetworkSchema.optional(),
 });
 export type SessionResponse = z.infer<typeof SessionResponseSchema>;
 

@@ -14,7 +14,12 @@ import {
 import { ConnectionPill } from '../components/ConnectionPill';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SymbolIcon } from '../components/SymbolIcon';
-import { ApiError, createMobileClient, formatApiError } from '../lib/client';
+import { ApiError, createMobileClient, formatApiError, nativeFetch } from '../lib/client';
+import {
+  EndpointRouter,
+  normalizeOptionalServerUrl,
+  type ConnectionMode,
+} from '../lib/endpointRouter';
 import { hapticError, hapticLight, hapticSuccess } from '../lib/haptics';
 import { DEFAULT_SERVER_URL, type ThemePreference } from '../lib/storage';
 import { useSession } from '../state/session';
@@ -25,6 +30,12 @@ type ConnectMode = 'pair' | 'token';
 const CONNECT_MODE_OPTIONS: readonly { value: ConnectMode; label: string }[] = [
   { value: 'pair', label: '6 位配對碼' },
   { value: 'token', label: '手動貼權杖' },
+];
+
+const ROUTING_MODE_OPTIONS: readonly { value: ConnectionMode; label: string }[] = [
+  { value: 'auto', label: '自動切換' },
+  { value: 'lan', label: '僅區網' },
+  { value: 'remote', label: '僅遠端' },
 ];
 
 const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
@@ -45,6 +56,17 @@ function formatPairError(err: unknown): string {
   return formatApiError(err);
 }
 
+function formatEndpointLatency(
+  url: string,
+  latencyMs: number | null,
+  reachable: boolean | null,
+): string {
+  if (url.trim() === '') return '未設定';
+  if (latencyMs !== null) return `${latencyMs} ms`;
+  if (reachable === false) return '無法連線';
+  return '—';
+}
+
 export interface ConnectScreenProps {
   showTitle?: boolean;
   onConnected?: () => void;
@@ -55,16 +77,23 @@ export function ConnectScreen({
   onConnected,
 }: ConnectScreenProps): React.JSX.Element {
   const {
-    serverUrl,
+    activeServerUrl,
+    activeRoute,
+    lanUrl,
+    remoteUrl,
+    connectionMode,
+    lanLatencyMs,
+    remoteLatencyMs,
+    lanReachable,
+    remoteReachable,
     token,
     status,
-    latencyMs,
     serverVersion,
     sessionName,
     lastError,
     syncMode,
-    updateConnection,
-    testServerUrl,
+    saveConnectionConfig,
+    reprobeEndpoints,
   } = useSession();
   const { theme, preference, setPreference } = useTheme();
   const { colors } = theme;
@@ -72,7 +101,9 @@ export function ConnectScreen({
   const isPad = (Platform.OS === 'ios' && Platform.isPad) || width >= 768;
 
   const [mode, setMode] = useState<ConnectMode>('pair');
-  const [urlInput, setUrlInput] = useState(serverUrl);
+  const [lanUrlInput, setLanUrlInput] = useState(lanUrl);
+  const [remoteUrlInput, setRemoteUrlInput] = useState(remoteUrl);
+  const [routingModeInput, setRoutingModeInput] = useState<ConnectionMode>(connectionMode);
   const [codeInput, setCodeInput] = useState('');
   const [deviceNameInput, setDeviceNameInput] = useState(() => (isPad ? 'iPad' : 'iPhone'));
   const [tokenInput, setTokenInput] = useState(token);
@@ -81,9 +112,30 @@ export function ConnectScreen({
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
-    setUrlInput(serverUrl);
+    setLanUrlInput(lanUrl);
+    setRemoteUrlInput(remoteUrl);
+    setRoutingModeInput(connectionMode);
     setTokenInput(token);
-  }, [serverUrl, token]);
+  }, [lanUrl, remoteUrl, connectionMode, token]);
+
+  const resolveReachableTypedUrl = async (): Promise<string | null> => {
+    const cleanLan = normalizeOptionalServerUrl(lanUrlInput);
+    const cleanRemote = normalizeOptionalServerUrl(remoteUrlInput);
+    if (cleanLan === '' && cleanRemote === '') {
+      return null;
+    }
+    const tempRouter = new EndpointRouter({
+      lanUrl: cleanLan,
+      remoteUrl: cleanRemote,
+      mode: routingModeInput,
+      fetch: nativeFetch,
+    });
+    const best = await tempRouter.resolveBestEndpoint();
+    if (best.activeRoute === 'lan' && best.lanReachable === true) return best.activeUrl;
+    if (best.activeRoute === 'remote' && best.remoteReachable === true) return best.activeUrl;
+    // Fallback to whichever URL is selected so caller sees the concrete error.
+    return best.activeUrl;
+  };
 
   const handlePairAndConnect = async () => {
     const cleanCode = codeInput.replace(/\D/g, '').slice(0, 6);
@@ -92,19 +144,37 @@ export function ConnectScreen({
       setFeedback({ ok: false, text: '請輸入完整的 6 位數字配對碼' });
       return;
     }
+    const cleanLan = normalizeOptionalServerUrl(lanUrlInput);
+    const cleanRemote = normalizeOptionalServerUrl(remoteUrlInput);
+    if (cleanLan === '' && cleanRemote === '') {
+      hapticError();
+      setFeedback({ ok: false, text: '請至少填寫區網位址或遠端位址' });
+      return;
+    }
     const cleanDeviceName = deviceNameInput.trim() || (isPad ? 'iPad' : 'iPhone');
 
     setTesting(true);
     setFeedback(null);
     hapticLight();
     try {
-      const pairClient = createMobileClient(urlInput, '');
+      const targetUrl = await resolveReachableTypedUrl();
+      if (targetUrl === null) {
+        hapticError();
+        setFeedback({ ok: false, text: '請至少填寫區網位址或遠端位址' });
+        return;
+      }
+      const pairClient = createMobileClient(targetUrl, '');
       const paired = await pairClient.devices.pair({
         code: cleanCode,
         device_name: cleanDeviceName,
         platform: isPad ? 'ipados' : 'ios',
       });
-      const res = await updateConnection(urlInput, paired.token);
+      const res = await saveConnectionConfig({
+        lanUrl: cleanLan,
+        remoteUrl: cleanRemote,
+        connectionMode: routingModeInput,
+        token: paired.token,
+      });
       if (res.ok && res.authOk) {
         hapticSuccess();
         setCodeInput('');
@@ -132,11 +202,23 @@ export function ConnectScreen({
   };
 
   const handleSaveAndTest = async () => {
+    const cleanLan = normalizeOptionalServerUrl(lanUrlInput);
+    const cleanRemote = normalizeOptionalServerUrl(remoteUrlInput);
+    if (cleanLan === '' && cleanRemote === '') {
+      hapticError();
+      setFeedback({ ok: false, text: '請至少填寫區網位址或遠端位址' });
+      return;
+    }
     setTesting(true);
     setFeedback(null);
     hapticLight();
     try {
-      const res = await updateConnection(urlInput, tokenInput);
+      const res = await saveConnectionConfig({
+        lanUrl: cleanLan,
+        remoteUrl: cleanRemote,
+        connectionMode: routingModeInput,
+        token: tokenInput,
+      });
       if (res.ok && res.authOk) {
         hapticSuccess();
         setFeedback({
@@ -156,24 +238,24 @@ export function ConnectScreen({
     }
   };
 
-  const handleProbeTypedUrl = async () => {
+  const handleReprobeRoutes = async () => {
     setProbing(true);
     setFeedback(null);
     hapticLight();
     try {
-      const res = await testServerUrl(urlInput, mode === 'token' ? tokenInput : undefined);
+      const res = await reprobeEndpoints();
       if (res.ok) {
         hapticSuccess();
         const versionSuffix = res.version !== null ? ` · 版本 ${res.version}` : '';
         const detail = res.authOk
-          ? `服務可達 · ${res.latencyMs}ms${versionSuffix} · 權杖已驗證`
+          ? `偵測完成 · ${res.latencyMs}ms${versionSuffix} · 權杖已驗證`
           : `服務可達 · ${res.latencyMs}ms${versionSuffix}`;
         setFeedback({ ok: true, text: detail });
       } else {
         hapticError();
         setFeedback({
           ok: false,
-          text: res.errorMessage ?? '無法連線至目前輸入的位址',
+          text: res.errorMessage ?? '目前區網與遠端位址皆無法連線',
         });
       }
     } finally {
@@ -183,15 +265,17 @@ export function ConnectScreen({
 
   const handleQuickLocalSimulator = () => {
     hapticLight();
-    setUrlInput(DEFAULT_SERVER_URL);
+    setLanUrlInput(DEFAULT_SERVER_URL);
     setFeedback({
       ok: true,
       text:
         mode === 'pair'
-          ? `已填入本機模擬器位址 ${DEFAULT_SERVER_URL}，請輸入 6 位配對碼後點「配對並連線」。`
-          : `已填入本機模擬器位址 ${DEFAULT_SERVER_URL}，請填入權杖後點「儲存並測試連線」。`,
+          ? `已將區網位址填入模擬器本機 ${DEFAULT_SERVER_URL}，請輸入 6 位配對碼後點「配對並連線」。`
+          : `已將區網位址填入模擬器本機 ${DEFAULT_SERVER_URL}，請填入權杖後點「儲存並測試連線」。`,
     });
   };
+
+  const activeRouteLabel = activeRoute === 'lan' ? '區網直連' : '遠端連線';
 
   return (
     <KeyboardAvoidingView
@@ -226,17 +310,31 @@ export function ConnectScreen({
 
           <View style={styles.metaGrid}>
             <View style={styles.metaItem}>
-              <Text style={[styles.metaLabel, { color: colors.ink3 }]}>延遲</Text>
-              <Text
-                style={[styles.metaValue, { color: colors.ink, fontVariant: ['tabular-nums'] }]}
-              >
-                {latencyMs !== null ? `${latencyMs} ms` : '—'}
+              <Text style={[styles.metaLabel, { color: colors.ink3 }]}>目前路線</Text>
+              <Text style={[styles.metaValue, { color: colors.ink }]} numberOfLines={1}>
+                {status === 'online' ? activeRouteLabel : '—'}
               </Text>
             </View>
             <View style={styles.metaItem}>
               <Text style={[styles.metaLabel, { color: colors.ink3 }]}>即時同步</Text>
               <Text style={[styles.metaValue, { color: colors.ink }]}>
                 {syncMode === 'sse' ? 'SSE 串流' : syncMode === 'polling' ? '輪詢備援' : '待命'}
+              </Text>
+            </View>
+            <View style={styles.metaItem}>
+              <Text style={[styles.metaLabel, { color: colors.ink3 }]}>區網延遲</Text>
+              <Text
+                style={[styles.metaValue, { color: colors.ink, fontVariant: ['tabular-nums'] }]}
+              >
+                {formatEndpointLatency(lanUrl, lanLatencyMs, lanReachable)}
+              </Text>
+            </View>
+            <View style={styles.metaItem}>
+              <Text style={[styles.metaLabel, { color: colors.ink3 }]}>遠端延遲</Text>
+              <Text
+                style={[styles.metaValue, { color: colors.ink, fontVariant: ['tabular-nums'] }]}
+              >
+                {formatEndpointLatency(remoteUrl, remoteLatencyMs, remoteReachable)}
               </Text>
             </View>
             <View style={styles.metaItem}>
@@ -253,6 +351,35 @@ export function ConnectScreen({
             </View>
           </View>
 
+          {activeServerUrl !== '' && (
+            <Text style={[styles.activeUrlText, { color: colors.ink3 }]} numberOfLines={1}>
+              使用中位址：{activeServerUrl}
+            </Text>
+          )}
+
+          <Pressable
+            onPress={() => {
+              void handleReprobeRoutes();
+            }}
+            disabled={testing || probing}
+            accessibilityRole="button"
+            accessibilityLabel="重新偵測路線"
+            style={({ pressed }) => [
+              styles.reprobeBtn,
+              {
+                backgroundColor: colors.sunken,
+                opacity: pressed || probing ? 0.72 : 1,
+              },
+            ]}
+          >
+            {probing ? (
+              <ActivityIndicator size="small" color={colors.accent} />
+            ) : (
+              <SymbolIcon name="arrow.clockwise" size={14} color={colors.accent} />
+            )}
+            <Text style={[styles.reprobeBtnText, { color: colors.accent }]}>重新偵測路線</Text>
+          </Pressable>
+
           {lastError !== null && status !== 'online' && (
             <View style={[styles.notice, { backgroundColor: colors.warnSoft }]}>
               <Text style={[styles.noticeText, { color: colors.warn }]}>{lastError}</Text>
@@ -262,7 +389,19 @@ export function ConnectScreen({
 
         {/* Connection Form (Apple HIG Inset Grouped) */}
         <View style={styles.section}>
-          <Text style={[styles.sectionHeader, { color: colors.ink3 }]}>MAC 連線設定</Text>
+          <Text style={[styles.sectionHeader, { color: colors.ink3 }]}>連線路線模式</Text>
+          <SegmentedControl
+            options={ROUTING_MODE_OPTIONS}
+            value={routingModeInput}
+            onChange={(nextRoutingMode) => {
+              setRoutingModeInput(nextRoutingMode);
+              setFeedback(null);
+            }}
+          />
+
+          <Text style={[styles.sectionHeader, { color: colors.ink3, marginTop: 6 }]}>
+            MAC 連線設定
+          </Text>
           <SegmentedControl
             options={CONNECT_MODE_OPTIONS}
             value={mode}
@@ -283,10 +422,38 @@ export function ConnectScreen({
             ]}
           >
             <View style={styles.fieldRow}>
-              <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>服務位址</Text>
+              <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>
+                區網位址（如 http://192.168.1.x:7420）
+              </Text>
               <TextInput
-                value={urlInput}
-                onChangeText={setUrlInput}
+                value={lanUrlInput}
+                onChangeText={setLanUrlInput}
+                placeholder="http://192.168.1.x:7420"
+                placeholderTextColor={colors.ink3}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                style={[styles.fieldInput, { color: colors.ink }]}
+              />
+              <Text style={[styles.fieldHint, { color: colors.ink3 }]}>
+                同 Wi-Fi 下優先直連，圖片與影片載入最快（可留空）
+              </Text>
+            </View>
+
+            <View
+              style={[
+                styles.dividerInset,
+                { backgroundColor: colors.line, height: theme.hairline },
+              ]}
+            />
+
+            <View style={styles.fieldRow}>
+              <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>
+                遠端位址（如 https://...）
+              </Text>
+              <TextInput
+                value={remoteUrlInput}
+                onChangeText={setRemoteUrlInput}
                 placeholder="https://<你的Mac>.ts.net"
                 placeholderTextColor={colors.ink3}
                 autoCapitalize="none"
@@ -295,8 +462,7 @@ export function ConnectScreen({
                 style={[styles.fieldInput, { color: colors.ink }]}
               />
               <Text style={[styles.fieldHint, { color: colors.ink3 }]}>
-                Tailscale
-                HTTPS（https://&lt;你的Mac&gt;.ts.net）或模擬器本機（http://127.0.0.1:7420）
+                外出或離開區網時自動切換至 Tailscale HTTPS 連線（可留空）
               </Text>
             </View>
 
@@ -389,30 +555,6 @@ export function ConnectScreen({
                 <Text style={[styles.primaryBtnText, { color: colors.onAccent }]}>
                   {mode === 'pair' ? '配對並連線' : '儲存並測試連線'}
                 </Text>
-              )}
-            </Pressable>
-
-            <Pressable
-              onPress={() => {
-                void handleProbeTypedUrl();
-              }}
-              disabled={testing || probing}
-              accessibilityRole="button"
-              accessibilityLabel="測試目前輸入的服務位址"
-              style={({ pressed }) => [
-                styles.secondaryBtn,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.line,
-                  borderWidth: theme.hairline,
-                  opacity: pressed || probing ? 0.72 : 1,
-                },
-              ]}
-            >
-              {probing ? (
-                <ActivityIndicator size="small" color={colors.accent} />
-              ) : (
-                <SymbolIcon name="arrow.clockwise" size={16} color={colors.ink} />
               )}
             </Pressable>
           </View>
@@ -535,6 +677,23 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     fontWeight: '600',
   },
+  activeUrlText: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  reprobeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 38,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+  },
+  reprobeBtnText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
   section: {
     gap: 8,
   },
@@ -598,13 +757,6 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     fontSize: 15.5,
     fontWeight: '600',
-  },
-  secondaryBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   helperBtn: {
     flexDirection: 'row',

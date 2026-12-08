@@ -25,6 +25,7 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { VideoPlayerModal } from '../components/VideoPlayerModal';
 import { formatApiError } from '../lib/client';
+import { rewriteMediaOrigin } from '../lib/endpointRouter';
 import { formatDuration } from '../lib/format';
 import { hapticError, hapticLight, hapticMedium, hapticSuccess } from '../lib/haptics';
 import { useSession } from '../state/session';
@@ -69,7 +70,7 @@ export function AssetsScreen({
   const isPad = width >= 768;
   const numColumns = isPad ? 5 : 3;
 
-  const { client, status, changeEpoch } = useSession();
+  const { client, status, changeEpoch, activeServerUrl } = useSession();
   const { theme } = useTheme();
   const { colors } = theme;
 
@@ -194,16 +195,16 @@ export function AssetsScreen({
   const lightboxItems = useMemo<LightboxItem[]>(() => {
     const items: LightboxItem[] = [];
     for (const img of visibleImages) {
-      const uri = streamUrls[img.id] ?? thumbUrls[img.id];
-      if (uri !== undefined) {
+      const rawUri = streamUrls[img.id] ?? thumbUrls[img.id];
+      if (rawUri !== undefined) {
         items.push({
-          uri,
+          uri: rewriteMediaOrigin(rawUri, activeServerUrl),
           caption: img.display_name ?? img.original_name ?? undefined,
         });
       }
     }
     return items;
-  }, [visibleImages, streamUrls, thumbUrls]);
+  }, [visibleImages, streamUrls, thumbUrls, activeServerUrl]);
 
   const openImageLightbox = useCallback(
     async (asset: AssetRecord) => {
@@ -403,7 +404,8 @@ export function AssetsScreen({
   }, [handleCaptureCamera, handlePickFromLibrary, status, uploading]);
 
   const renderTile = ({ item }: { item: AssetRecord }) => {
-    const uri = thumbUrls[item.id];
+    const rawUri = thumbUrls[item.id];
+    const uri = rawUri !== undefined ? rewriteMediaOrigin(rawUri, activeServerUrl) : undefined;
     const isVideo = item.kind === 'video';
     const duration = formatDuration(item.duration);
 
@@ -632,7 +634,7 @@ export function AssetsScreen({
       {/* Native Video Streaming Player Modal */}
       <VideoPlayerModal
         visible={videoState.visible}
-        uri={videoState.uri}
+        uri={videoState.uri !== null ? rewriteMediaOrigin(videoState.uri, activeServerUrl) : null}
         title={videoState.asset?.display_name ?? videoState.asset?.original_name ?? undefined}
         duration={videoState.asset?.duration}
         loading={videoState.loading}
@@ -647,7 +649,11 @@ export function AssetsScreen({
       <AssetDetailSheet
         visible={inspectedAsset !== null}
         asset={inspectedAsset}
-        thumbnailUri={inspectedAsset !== null ? thumbUrls[inspectedAsset.id] : undefined}
+        thumbnailUri={
+          inspectedAsset !== null && thumbUrls[inspectedAsset.id] !== undefined
+            ? rewriteMediaOrigin(thumbUrls[inspectedAsset.id] ?? '', activeServerUrl)
+            : undefined
+        }
         onClose={() => {
           setInspectedAsset(null);
         }}

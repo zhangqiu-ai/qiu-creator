@@ -1,5 +1,6 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type { MediaRef, VariantView, WorkAssetItem, WorkDetail } from '@qiu-creator/contracts';
+import { rewriteMediaOrigin } from './endpointRouter';
 import { fileNameOfPath } from './markdown';
 
 export interface ResolvedWorkAsset {
@@ -28,7 +29,7 @@ export interface WorkMediaBundle {
   assetThumbUrls: Readonly<Record<string, string>>;
   /** Signed full-resolution stream URLs keyed by `asset_id`. */
   assetFullUrls: Readonly<Record<string, string>>;
-  /** Resolve any Markdown image `src` (e.g. `assets/foo.jpg`) to an absolute Tailscale HTTPS signed URL. */
+  /** Resolve any Markdown image `src` (e.g. `assets/foo.jpg`) to an absolute signed URL. */
   resolveMarkdownImage: (src: string) => ResolvedImageTarget;
 }
 
@@ -43,6 +44,47 @@ export const EMPTY_WORK_MEDIA_BUNDLE: WorkMediaBundle = {
     return { url: null, missing: false };
   },
 };
+
+function rewriteRecordOrigins(
+  map: Readonly<Record<string, string>>,
+  activeBaseUrl: string,
+): Record<string, string> {
+  const next: Record<string, string> = {};
+  for (const [key, value] of Object.entries(map)) {
+    next[key] = rewriteMediaOrigin(value, activeBaseUrl);
+  }
+  return next;
+}
+
+/**
+ * Rewrite all cached signed media URLs in a `WorkMediaBundle` to a new active
+ * server origin (e.g. after switching between LAN and Remote) without refetching.
+ */
+export function rewriteWorkMediaBundleOrigin(
+  bundle: WorkMediaBundle,
+  activeBaseUrl: string,
+): WorkMediaBundle {
+  if (bundle === EMPTY_WORK_MEDIA_BUNDLE || activeBaseUrl.trim() === '') {
+    return bundle;
+  }
+  const prevResolve = bundle.resolveMarkdownImage;
+  return {
+    assets: bundle.assets.map((asset) => ({
+      ...asset,
+      thumbUrl: asset.thumbUrl !== null ? rewriteMediaOrigin(asset.thumbUrl, activeBaseUrl) : null,
+      fullUrl: asset.fullUrl !== null ? rewriteMediaOrigin(asset.fullUrl, activeBaseUrl) : null,
+    })),
+    assetThumbUrls: rewriteRecordOrigins(bundle.assetThumbUrls, activeBaseUrl),
+    assetFullUrls: rewriteRecordOrigins(bundle.assetFullUrls, activeBaseUrl),
+    resolveMarkdownImage: (src) => {
+      const target = prevResolve(src);
+      return {
+        ...target,
+        url: target.url !== null ? rewriteMediaOrigin(target.url, activeBaseUrl) : null,
+      };
+    },
+  };
+}
 
 function normalizeRelPath(raw: string): string {
   const stripped = raw.split(/[?#]/)[0] ?? raw;

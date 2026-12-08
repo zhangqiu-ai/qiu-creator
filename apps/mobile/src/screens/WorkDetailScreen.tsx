@@ -69,6 +69,7 @@ import {
 import {
   EMPTY_WORK_MEDIA_BUNDLE,
   loadWorkMediaBundle,
+  rewriteWorkMediaBundleOrigin,
   type ResolvedWorkAsset,
   type WorkMediaBundle,
 } from '../lib/workMedia';
@@ -100,7 +101,7 @@ export function WorkDetailScreen({
   const insets = useSafeAreaInsets();
   const router = useRouter();
 
-  const { client, status, changeEpoch } = useSession();
+  const { client, status, changeEpoch, activeServerUrl } = useSession();
   const { theme } = useTheme();
   const { colors, v2 } = theme;
 
@@ -140,6 +141,10 @@ export function WorkDetailScreen({
     initialIndex: number;
   }>({ visible: false, items: [], initialIndex: 0 });
   const mediaReqSeqRef = useRef(0);
+
+  useEffect(() => {
+    setMediaBundle((prev) => rewriteWorkMediaBundleOrigin(prev, activeServerUrl));
+  }, [activeServerUrl]);
 
   // Stage 2: 適配 (4-platform variants)
   const [platform, setPlatform] = useState<CreatorPlatform>('xiaohongshu');

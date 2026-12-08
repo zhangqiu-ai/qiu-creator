@@ -10,7 +10,20 @@ import React, {
   useState,
 } from 'react';
 import { AppState } from 'react-native';
-import { createMobileClient, pingMacServer, type HealthPingResult } from '../lib/client';
+import {
+  createMobileClient,
+  nativeFetch,
+  pingMacServer,
+  type HealthPingResult,
+} from '../lib/client';
+import {
+  EndpointRouter,
+  isLanUrl,
+  normalizeOptionalServerUrl,
+  type ActiveRoute,
+  type ConnectionMode,
+  type EndpointRouterState,
+} from '../lib/endpointRouter';
 import {
   DEFAULT_SERVER_URL,
   loadStoredConnection,
@@ -20,9 +33,29 @@ import {
 
 export type ConnectionStatus = 'online' | 'reconnecting' | 'offline' | 'unconfigured';
 
+export interface SaveConnectionConfigInput {
+  lanUrl: string;
+  remoteUrl: string;
+  connectionMode: ConnectionMode;
+  token: string;
+}
+
 export interface SessionContextValue {
   ready: boolean;
+  /** Alias of `activeServerUrl` kept for backward compatibility. */
   serverUrl: string;
+  activeServerUrl: string;
+  activeRoute: ActiveRoute;
+  lanUrl: string;
+  remoteUrl: string;
+  connectionMode: ConnectionMode;
+  lanLatencyMs: number | null;
+  remoteLatencyMs: number | null;
+  lanReachable: boolean | null;
+  remoteReachable: boolean | null;
+  discoveredLanUrls: string[];
+  /** Increments whenever the active endpoint URL or route changes. */
+  endpointEpoch: number;
   token: string;
   client: CreatorHubClient;
   status: ConnectionStatus;
@@ -34,6 +67,8 @@ export interface SessionContextValue {
   /** Increments whenever a remote change event arrives from Mac. */
   changeEpoch: number;
   lastEvent: ChangeEvent | null;
+  saveConnectionConfig: (input: SaveConnectionConfigInput) => Promise<HealthPingResult>;
+  reprobeEndpoints: () => Promise<HealthPingResult>;
   updateConnection: (nextUrl: string, nextToken: string) => Promise<HealthPingResult>;
   refreshHealth: () => Promise<HealthPingResult>;
   /** Probe an arbitrary server URL (e.g. currently typed input) without overwriting saved config. */
@@ -45,13 +80,22 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 const POLL_INTERVAL_MS = 10_000;
 const HEALTH_INTERVAL_MS = 30_000;
 
-function isUnconfiguredDefault(url: string, tok: string): boolean {
-  return tok.trim() === '' && normalizeServerUrl(url) === DEFAULT_SERVER_URL;
+function isUnconfigured(lanUrl: string, remoteUrl: string, tok: string): boolean {
+  return tok.trim() === '' && lanUrl.trim() === '' && remoteUrl.trim() === '';
 }
 
 export function SessionProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
+  const routerRef = useRef<EndpointRouter | null>(null);
+  if (routerRef.current === null) {
+    routerRef.current = new EndpointRouter({
+      fallbackUrl: DEFAULT_SERVER_URL,
+      fetch: nativeFetch,
+    });
+  }
+  const router = routerRef.current;
+
   const [ready, setReady] = useState(false);
-  const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
+  const [routerState, setRouterState] = useState<EndpointRouterState>(() => router.getState());
   const [token, setToken] = useState('');
   const [status, setStatus] = useState<ConnectionStatus>('unconfigured');
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
@@ -64,60 +108,125 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
   const [reconnectTick, setReconnectTick] = useState(0);
   const lastSeqRef = useRef<number>(0);
   const appStateRef = useRef<string>(AppState.currentState ?? 'active');
+  const tokenRef = useRef<string>('');
+  tokenRef.current = token;
 
-  const client = useMemo(() => createMobileClient(serverUrl, token), [serverUrl, token]);
+  useEffect(() => {
+    return router.onChange((next) => {
+      setRouterState(next);
+    });
+  }, [router]);
 
-  const applyPingResult = useCallback((res: HealthPingResult, hasToken: boolean) => {
-    setLatencyMs(res.latencyMs);
-    setServerVersion(res.version);
-    setSessionName(res.sessionName);
-    setLastError(res.errorMessage);
-    if (!hasToken) {
-      setStatus(res.ok ? 'unconfigured' : 'offline');
-    } else if (res.ok && res.authOk) {
-      setStatus('online');
-    } else {
-      setStatus('offline');
-    }
-  }, []);
+  const routerFetch = useMemo(() => router.createFetch(), [router]);
+
+  // Keep `client` referentially stable across LAN <-> Remote switches so screens
+  // like WorkDetailScreen never reset loading state or wipe unsaved drafts.
+  const client = useMemo(
+    () => createMobileClient(() => router.getActiveUrl(), token, routerFetch),
+    [router, routerFetch, token],
+  );
+
+  const applyPingResult = useCallback(
+    (res: HealthPingResult, hasToken: boolean) => {
+      setLatencyMs(res.latencyMs);
+      setServerVersion(res.version);
+      setSessionName(res.sessionName);
+      setLastError(res.errorMessage);
+      if (!hasToken) {
+        setStatus(res.ok ? 'unconfigured' : 'offline');
+      } else if (res.ok && res.authOk) {
+        setStatus('online');
+      } else {
+        setStatus('offline');
+      }
+      if (res.network !== undefined) {
+        void router.applySessionNetwork(res.network);
+      }
+    },
+    [router],
+  );
+
+  const reprobeEndpoints = useCallback(async (): Promise<HealthPingResult> => {
+    const activeToken = tokenRef.current;
+    const best = await router.resolveBestEndpoint();
+    const res = await pingMacServer(best.activeUrl, activeToken);
+    applyPingResult(res, activeToken.trim() !== '');
+    return res;
+  }, [router, applyPingResult]);
 
   const refreshHealth = useCallback(async (): Promise<HealthPingResult> => {
-    const res = await pingMacServer(serverUrl, token);
-    applyPingResult(res, token.trim() !== '');
-    return res;
-  }, [serverUrl, token, applyPingResult]);
+    return reprobeEndpoints();
+  }, [reprobeEndpoints]);
 
   const testServerUrl = useCallback(
     async (url: string, overrideToken?: string): Promise<HealthPingResult> => {
       const normalized = normalizeServerUrl(url);
+      const currentActive = router.getActiveUrl();
       const effectiveToken =
         overrideToken !== undefined
           ? overrideToken.trim()
-          : normalized === serverUrl
-            ? token.trim()
+          : normalized === currentActive
+            ? tokenRef.current.trim()
             : '';
       const res = await pingMacServer(normalized, effectiveToken);
-      if (normalized === serverUrl) {
+      if (normalized === currentActive) {
         applyPingResult(res, effectiveToken !== '');
       }
       return res;
     },
-    [serverUrl, token, applyPingResult],
+    [router, applyPingResult],
+  );
+
+  const saveConnectionConfig = useCallback(
+    async (input: SaveConnectionConfigInput): Promise<HealthPingResult> => {
+      const cleanLan = normalizeOptionalServerUrl(input.lanUrl);
+      const cleanRemote = normalizeOptionalServerUrl(input.remoteUrl);
+      const cleanToken = input.token.trim();
+
+      router.configure({
+        lanUrl: cleanLan,
+        remoteUrl: cleanRemote,
+        mode: input.connectionMode,
+      });
+      setToken(cleanToken);
+      tokenRef.current = cleanToken;
+      setStatus('reconnecting');
+
+      const preferredLegacy =
+        input.connectionMode === 'remote'
+          ? cleanRemote || cleanLan || DEFAULT_SERVER_URL
+          : cleanLan || cleanRemote || DEFAULT_SERVER_URL;
+
+      await saveStoredConnection({
+        serverUrl: preferredLegacy,
+        lanUrl: cleanLan,
+        remoteUrl: cleanRemote,
+        connectionMode: input.connectionMode,
+        token: cleanToken,
+      });
+
+      const best = await router.resolveBestEndpoint();
+      const res = await pingMacServer(best.activeUrl, cleanToken);
+      applyPingResult(res, cleanToken !== '');
+      return res;
+    },
+    [router, applyPingResult],
   );
 
   const updateConnection = useCallback(
     async (nextUrl: string, nextToken: string): Promise<HealthPingResult> => {
       const normalized = normalizeServerUrl(nextUrl);
-      const cleanToken = nextToken.trim();
-      setServerUrl(normalized);
-      setToken(cleanToken);
-      setStatus('reconnecting');
-      await saveStoredConnection({ serverUrl: normalized, token: cleanToken });
-      const res = await pingMacServer(normalized, cleanToken);
-      applyPingResult(res, cleanToken !== '');
-      return res;
+      const current = router.getState();
+      const lanUrl = isLanUrl(normalized) ? normalized : current.lanUrl;
+      const remoteUrl = isLanUrl(normalized) ? current.remoteUrl : normalized;
+      return saveConnectionConfig({
+        lanUrl,
+        remoteUrl,
+        connectionMode: current.mode,
+        token: nextToken,
+      });
     },
-    [applyPingResult],
+    [router, saveConnectionConfig],
   );
 
   // Initial load from SecureStore
@@ -126,10 +235,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
     const isAborted = (): boolean => controller.signal.aborted;
     void loadStoredConnection().then(async (stored) => {
       if (isAborted()) return;
-      setServerUrl(stored.serverUrl);
+      router.configure({
+        lanUrl: stored.lanUrl,
+        remoteUrl: stored.remoteUrl,
+        mode: stored.connectionMode,
+      });
       setToken(stored.token);
+      tokenRef.current = stored.token;
       setReady(true);
-      if (isUnconfiguredDefault(stored.serverUrl, stored.token)) {
+
+      if (isUnconfigured(stored.lanUrl, stored.remoteUrl, stored.token)) {
         // Stay cleanly idle on first launch on a real device instead of
         // probing 127.0.0.1:7420 and showing a red offline error banner.
         setStatus('unconfigured');
@@ -139,26 +254,30 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
         setLastError(null);
         return;
       }
-      const res = await pingMacServer(stored.serverUrl, stored.token);
+
+      const best = await router.resolveBestEndpoint();
+      if (isAborted()) return;
+      const res = await pingMacServer(best.activeUrl, stored.token);
       if (isAborted()) return;
       applyPingResult(res, stored.token.trim() !== '');
     });
     return () => {
       controller.abort();
     };
-  }, [applyPingResult]);
+  }, [router, applyPingResult]);
 
-  // Immediate foreground auto-reconnect when returning from background / VPN apps
+  // Immediate foreground auto-reconnect & LAN/Remote re-probe when returning from background
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
       const prevState = appStateRef.current;
       appStateRef.current = nextState;
       if (prevState !== 'active' && nextState === 'active') {
-        if (!ready || isUnconfiguredDefault(serverUrl, token)) {
+        const current = router.getState();
+        if (!ready || isUnconfigured(current.lanUrl, current.remoteUrl, tokenRef.current)) {
           return;
         }
-        void refreshHealth();
-        if (token.trim() !== '') {
+        void reprobeEndpoints();
+        if (tokenRef.current.trim() !== '') {
           setReconnectTick((tick) => tick + 1);
         }
       }
@@ -166,22 +285,21 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
     return () => {
       subscription.remove();
     };
-  }, [ready, serverUrl, token, refreshHealth]);
+  }, [ready, router, reprobeEndpoints]);
 
-  // Periodic health check when configured
+  // Periodic health check & automatic upgrade back to LAN when returning to home Wi-Fi
   useEffect(() => {
     if (!ready || token.trim() === '') return;
     const timer = setInterval(() => {
-      void pingMacServer(serverUrl, token).then((res) => {
-        applyPingResult(res, true);
-      });
+      void reprobeEndpoints();
     }, HEALTH_INTERVAL_MS);
     return () => {
       clearInterval(timer);
     };
-  }, [ready, serverUrl, token, applyPingResult]);
+  }, [ready, token, reprobeEndpoints]);
 
   // Live change sync: SSE via `client.events.subscribe` with graceful fallback to polling `/api/v1/changes`
+  // Reconnects cleanly whenever `endpointEpoch` increments after a LAN <-> Remote route switch.
   useEffect(() => {
     if (!ready || token.trim() === '' || status === 'offline') {
       setSyncMode('idle');
@@ -257,12 +375,23 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       controller.abort();
       if (pollTimer !== null) clearInterval(pollTimer);
     };
-  }, [ready, token, status, client, reconnectTick]);
+  }, [ready, token, status, client, reconnectTick, routerState.endpointEpoch]);
 
   const value = useMemo<SessionContextValue>(
     () => ({
       ready,
-      serverUrl,
+      serverUrl: routerState.activeUrl,
+      activeServerUrl: routerState.activeUrl,
+      activeRoute: routerState.activeRoute,
+      lanUrl: routerState.lanUrl,
+      remoteUrl: routerState.remoteUrl,
+      connectionMode: routerState.mode,
+      lanLatencyMs: routerState.lanLatencyMs,
+      remoteLatencyMs: routerState.remoteLatencyMs,
+      lanReachable: routerState.lanReachable,
+      remoteReachable: routerState.remoteReachable,
+      discoveredLanUrls: routerState.discoveredLanUrls,
+      endpointEpoch: routerState.endpointEpoch,
       token,
       client,
       status,
@@ -273,13 +402,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       syncMode,
       changeEpoch,
       lastEvent,
+      saveConnectionConfig,
+      reprobeEndpoints,
       updateConnection,
       refreshHealth,
       testServerUrl,
     }),
     [
       ready,
-      serverUrl,
+      routerState,
       token,
       client,
       status,
@@ -290,6 +421,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       syncMode,
       changeEpoch,
       lastEvent,
+      saveConnectionConfig,
+      reprobeEndpoints,
       updateConnection,
       refreshHealth,
       testServerUrl,

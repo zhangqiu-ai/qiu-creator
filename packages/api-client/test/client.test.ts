@@ -276,4 +276,34 @@ describe('createClient', () => {
     const client = createClient({ baseUrl: 'http://mac', token: 't', fetch: f.fetch });
     await expect(client.health()).rejects.toThrow();
   });
+
+  it('resolves dynamic baseUrl getters for requests, sub-APIs, and media.absoluteUrl', async () => {
+    let activeBase = 'http://192.168.1.10:7420/';
+    const urls: string[] = [];
+    const client = createClient({
+      baseUrl: () => activeBase,
+      token: 't',
+      fetch: (url) => {
+        urls.push(url);
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ status: 'ok', service: 'creatorhub-mac-server', version: '1.0.0' }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+        );
+      },
+    });
+
+    await client.health();
+    expect(client.media.absoluteUrl('/api/v1/media/signed?id=1')).toBe(
+      'http://192.168.1.10:7420/api/v1/media/signed?id=1',
+    );
+
+    activeBase = 'https://mac.ts.net';
+    await client.health();
+    expect(client.media.absoluteUrl('/api/v1/media/signed?id=1')).toBe(
+      'https://mac.ts.net/api/v1/media/signed?id=1',
+    );
+    expect(urls).toEqual(['http://192.168.1.10:7420/health', 'https://mac.ts.net/health']);
+  });
 });

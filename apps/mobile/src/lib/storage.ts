@@ -1,41 +1,113 @@
 import * as SecureStore from 'expo-secure-store';
+import {
+  DEFAULT_FALLBACK_URL,
+  isLanUrl,
+  migrateLegacyConnection,
+  normalizeOptionalServerUrl,
+  type ConnectionMode,
+} from './endpointRouter';
 
-export const DEFAULT_SERVER_URL = 'http://127.0.0.1:7420';
+export const DEFAULT_SERVER_URL = DEFAULT_FALLBACK_URL;
 
 const KEY_SERVER_URL = 'qc.mobile.server_url';
+const KEY_LAN_URL = 'qc.mobile.lan_url';
+const KEY_REMOTE_URL = 'qc.mobile.remote_url';
+const KEY_CONNECTION_MODE = 'qc.mobile.connection_mode';
 const KEY_TOKEN = 'qc.mobile.token';
 const KEY_THEME = 'qc.mobile.theme_pref';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
+export type { ConnectionMode };
 
 export interface StoredConnection {
   serverUrl: string;
+  lanUrl: string;
+  remoteUrl: string;
+  connectionMode: ConnectionMode;
   token: string;
 }
 
 export async function loadStoredConnection(): Promise<StoredConnection> {
   try {
-    const [serverUrl, token] = await Promise.all([
+    const [legacyServerUrl, lanUrl, remoteUrl, connectionMode, token] = await Promise.all([
       SecureStore.getItemAsync(KEY_SERVER_URL),
+      SecureStore.getItemAsync(KEY_LAN_URL),
+      SecureStore.getItemAsync(KEY_REMOTE_URL),
+      SecureStore.getItemAsync(KEY_CONNECTION_MODE),
       SecureStore.getItemAsync(KEY_TOKEN),
     ]);
+    const migrated = migrateLegacyConnection({
+      legacyServerUrl,
+      lanUrl,
+      remoteUrl,
+      connectionMode,
+    });
+    const fallbackActive =
+      migrated.connectionMode === 'remote'
+        ? migrated.remoteUrl || migrated.lanUrl || DEFAULT_SERVER_URL
+        : migrated.lanUrl || migrated.remoteUrl || DEFAULT_SERVER_URL;
     return {
-      serverUrl: normalizeServerUrl(serverUrl ?? DEFAULT_SERVER_URL),
+      serverUrl: fallbackActive,
+      lanUrl: migrated.lanUrl,
+      remoteUrl: migrated.remoteUrl,
+      connectionMode: migrated.connectionMode,
       token: token ?? '',
     };
   } catch {
-    return { serverUrl: DEFAULT_SERVER_URL, token: '' };
+    return {
+      serverUrl: DEFAULT_SERVER_URL,
+      lanUrl: '',
+      remoteUrl: '',
+      connectionMode: 'auto',
+      token: '',
+    };
   }
 }
 
-export async function saveStoredConnection(conn: StoredConnection): Promise<void> {
-  const cleanUrl = normalizeServerUrl(conn.serverUrl);
+export interface SaveStoredConnectionInput {
+  serverUrl?: string;
+  lanUrl?: string;
+  remoteUrl?: string;
+  connectionMode?: ConnectionMode;
+  token: string;
+}
+
+export async function saveStoredConnection(conn: SaveStoredConnectionInput): Promise<void> {
+  let cleanLan = normalizeOptionalServerUrl(conn.lanUrl ?? '');
+  let cleanRemote = normalizeOptionalServerUrl(conn.remoteUrl ?? '');
+  const cleanMode: ConnectionMode = conn.connectionMode ?? 'auto';
+
+  // Preserve backward compatibility for single-URL callers.
+  if (cleanLan === '' && cleanRemote === '' && conn.serverUrl !== undefined) {
+    const normalized = normalizeOptionalServerUrl(conn.serverUrl);
+    if (normalized !== '') {
+      if (isLanUrl(normalized)) {
+        cleanLan = normalized;
+      } else {
+        cleanRemote = normalized;
+      }
+    }
+  }
+
+  const legacyUrl =
+    conn.serverUrl !== undefined && conn.serverUrl.trim() !== ''
+      ? normalizeServerUrl(conn.serverUrl)
+      : cleanLan || cleanRemote || DEFAULT_SERVER_URL;
+  const cleanToken = conn.token.trim();
+
   try {
     await Promise.all([
-      SecureStore.setItemAsync(KEY_SERVER_URL, cleanUrl),
-      conn.token.trim() === ''
+      SecureStore.setItemAsync(KEY_SERVER_URL, legacyUrl),
+      cleanLan === ''
+        ? SecureStore.deleteItemAsync(KEY_LAN_URL)
+        : SecureStore.setItemAsync(KEY_LAN_URL, cleanLan),
+      cleanRemote === ''
+        ? SecureStore.deleteItemAsync(KEY_REMOTE_URL)
+        : SecureStore.setItemAsync(KEY_REMOTE_URL, cleanRemote),
+      SecureStore.setItemAsync(KEY_CONNECTION_MODE, cleanMode),
+      cleanToken === ''
         ? SecureStore.deleteItemAsync(KEY_TOKEN)
-        : SecureStore.setItemAsync(KEY_TOKEN, conn.token.trim()),
+        : SecureStore.setItemAsync(KEY_TOKEN, cleanToken),
     ]);
   } catch {
     // Unsigned iOS Simulator builds lack Keychain entitlements (-34018);
@@ -62,8 +134,8 @@ export async function saveThemePreference(pref: ThemePreference): Promise<void> 
 }
 
 export function normalizeServerUrl(raw: string): string {
-  const trimmed = raw.trim().replace(/\/+$/, '');
-  if (trimmed === '') return DEFAULT_SERVER_URL;
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  return `http://${trimmed}`;
+  const normalized = normalizeOptionalServerUrl(raw);
+  return normalized === '' ? DEFAULT_SERVER_URL : normalized;
 }
+
+export { isLanUrl, normalizeOptionalServerUrl };

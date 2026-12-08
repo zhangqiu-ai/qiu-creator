@@ -4,6 +4,7 @@ import {
   type CreatorHubClient,
   type FetchLike,
 } from '@qiu-creator/api-client';
+import type { SessionNetwork } from '@qiu-creator/contracts';
 import { fetch as expoFetch } from 'expo/fetch';
 import { normalizeServerUrl } from './storage';
 
@@ -11,7 +12,7 @@ import { normalizeServerUrl } from './storage';
  * Adapter bridging `expo/fetch` (which supports native iOS streaming/SSE)
  * to `@qiu-creator/api-client`'s `FetchLike` signature without `any`.
  */
-const nativeFetch: FetchLike = async (input, init) => {
+export const nativeFetch: FetchLike = async (input, init) => {
   const fetchInit: Parameters<typeof expoFetch>[1] = {};
   if (init?.method !== undefined) fetchInit.method = init.method;
   if (init?.headers !== undefined) {
@@ -40,11 +41,15 @@ const nativeFetch: FetchLike = async (input, init) => {
   return expoFetch(input, fetchInit);
 };
 
-export function createMobileClient(serverUrl: string, token: string): CreatorHubClient {
+export function createMobileClient(
+  serverUrl: string | (() => string),
+  token: string,
+  customFetch: FetchLike = nativeFetch,
+): CreatorHubClient {
   return createClient({
-    baseUrl: normalizeServerUrl(serverUrl),
+    baseUrl: typeof serverUrl === 'function' ? serverUrl : normalizeServerUrl(serverUrl),
     token: token.trim(),
-    fetch: nativeFetch,
+    fetch: customFetch,
   });
 }
 
@@ -55,6 +60,7 @@ export interface HealthPingResult {
   authOk: boolean;
   sessionName: string | null;
   errorMessage: string | null;
+  network?: SessionNetwork;
 }
 
 export async function pingMacServer(serverUrl: string, token: string): Promise<HealthPingResult> {
@@ -82,6 +88,7 @@ export async function pingMacServer(serverUrl: string, token: string): Promise<H
         authOk: true,
         sessionName: session.name ?? (session.kind === 'owner' ? '擁有者權杖' : '外部權杖'),
         errorMessage: null,
+        network: session.network,
       };
     } catch (authErr) {
       return {

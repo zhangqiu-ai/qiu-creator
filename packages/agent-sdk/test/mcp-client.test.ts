@@ -175,6 +175,7 @@ describe('creatorhub mcp: tools and toolsets', () => {
       cli: null,
       // QC-103: the script to write works in.
       text_script: { default: 'zh-Hans', projects: [] },
+      network: { lan_accessible: false, lan_urls: [], port: expect.any(Number) as number },
     });
     const allowed = status.tools
       .filter((t) => t.allowed)

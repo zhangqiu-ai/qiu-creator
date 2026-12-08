@@ -134,8 +134,8 @@ export {
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface CreatorHubClientOptions {
-  /** e.g. `http://127.0.0.1:7420` */
-  baseUrl: string;
+  /** e.g. `http://127.0.0.1:7420`, or a getter resolving the active base URL dynamically. */
+  baseUrl: string | (() => string);
   /** Bearer token for the Mac service. */
   token: string;
   /** Override for tests or non-global fetch environments. */
@@ -303,7 +303,10 @@ export interface CreatorHubClient {
 }
 
 export function createClient(options: CreatorHubClientOptions): CreatorHubClient {
-  const baseUrl = options.baseUrl.replace(/\/+$/, '');
+  const getBaseUrl = (): string => {
+    const raw = typeof options.baseUrl === 'function' ? options.baseUrl() : options.baseUrl;
+    return raw.replace(/\/+$/, '');
+  };
   const doFetch: FetchLike = options.fetch ?? ((input, init) => fetch(input, init));
 
   async function request<S extends z.ZodType>(
@@ -322,7 +325,7 @@ export function createClient(options: CreatorHubClientOptions): CreatorHubClient
       headers['content-type'] = 'application/json';
       body = JSON.stringify(init.body);
     }
-    const res = await doFetch(`${baseUrl}${path}`, { method, headers, body });
+    const res = await doFetch(`${getBaseUrl()}${path}`, { method, headers, body });
     const text = await res.text();
     const json: unknown = text === '' ? null : safeJson(text);
     if (!res.ok) {
@@ -334,7 +337,13 @@ export function createClient(options: CreatorHubClientOptions): CreatorHubClient
     return schema.parse(json);
   }
 
-  const ctx = { baseUrl, options, doFetch };
+  const ctx = {
+    get baseUrl(): string {
+      return getBaseUrl();
+    },
+    options,
+    doFetch,
+  };
   return {
     assets: createAssetsApi(ctx),
     workAssets: createWorkAssetsApi(ctx),
@@ -458,7 +467,7 @@ export function createClient(options: CreatorHubClientOptions): CreatorHubClient
         request(SignedAssetUrlsResponseSchema, 'POST', '/api/v1/media/signed-urls', {
           body: SignedAssetUrlsRequestSchema.parse(input),
         }),
-      absoluteUrl: (relative) => `${baseUrl}${relative.startsWith('/') ? '' : '/'}${relative}`,
+      absoluteUrl: (relative) => `${getBaseUrl()}${relative.startsWith('/') ? '' : '/'}${relative}`,
     },
   };
 }

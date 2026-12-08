@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createClient } from '@qiu-creator/api-client';
 import { locateCli } from '../src/agent-cli.js';
+import { buildSessionNetwork } from '../src/routes/session.js';
 import { startTestServer, TEST_TOKEN, type TestServer, type StartOptions } from './helpers.js';
 
 const servers: TestServer[] = [];
@@ -23,6 +24,7 @@ async function start(options: StartOptions = {}): Promise<TestServer> {
 describe('GET /api/v1/session (QC-087)', () => {
   it('tells every token who it is and what it may do', async () => {
     const s = await start();
+    const port = Number(new URL(s.baseUrl).port);
     expect(await s.client.session()).toEqual({
       kind: 'owner',
       name: null,
@@ -37,6 +39,7 @@ describe('GET /api/v1/session (QC-087)', () => {
         server_url: s.baseUrl,
       },
       text_script: { default: 'zh-Hans', projects: [] },
+      network: { lan_accessible: false, lan_urls: [], port },
     });
     for (const scopes of [['read'], ['import'], ['write']] as const) {
       const t = s.tokens.create({ name: `agent-${scopes[0]}`, scopes: [...scopes] });
@@ -50,10 +53,109 @@ describe('GET /api/v1/session (QC-087)', () => {
         project_ids: null,
         cli: null,
         text_script: { default: 'zh-Hans', projects: [] },
+        network: { lan_accessible: false, lan_urls: [], port },
       });
     }
     const res = await fetch(`${s.baseUrl}/api/v1/session`);
     expect(res.status).toBe(401);
+  });
+});
+
+describe('buildSessionNetwork', () => {
+  it('reports lan_accessible=false when bound to loopback', () => {
+    for (const host of ['127.0.0.1', 'localhost', '::1', '::ffff:127.0.0.1']) {
+      expect(
+        buildSessionNetwork({
+          boundHost: host,
+          port: 7420,
+          interfaces: {
+            en0: [{ address: '192.168.1.42', family: 'IPv4', internal: false }],
+          },
+          hostname: 'my-mac',
+        }),
+      ).toEqual({
+        lan_accessible: false,
+        lan_urls: [],
+        port: 7420,
+      });
+    }
+  });
+
+  it('enumerates non-internal IPv4 LAN interfaces and hostname.local when bound to 0.0.0.0', () => {
+    const result = buildSessionNetwork({
+      boundHost: '0.0.0.0',
+      port: 7420,
+      interfaces: {
+        lo0: [{ address: '127.0.0.1', family: 'IPv4', internal: true }],
+        en0: [
+          { address: '192.168.1.42', family: 'IPv4', internal: false },
+          { address: 'fe80::1', family: 'IPv6', internal: false },
+        ],
+        en1: [{ address: '10.0.0.15', family: 'IPv4', internal: false }],
+        awdl0: [{ address: '169.254.12.34', family: 'IPv4', internal: false }],
+        utun3: [
+          { address: '100.64.0.1', family: 'IPv4', internal: false },
+          { address: '100.100.55.12', family: 'IPv4', internal: false },
+          { address: '100.127.255.254', family: 'IPv4', internal: false },
+        ],
+      },
+      hostname: 'Studio-MacBook',
+    });
+
+    expect(result).toEqual({
+      lan_accessible: true,
+      lan_urls: [
+        'http://192.168.1.42:7420',
+        'http://10.0.0.15:7420',
+        'http://Studio-MacBook.local:7420',
+      ],
+      port: 7420,
+    });
+  });
+
+  it('does not duplicate .local suffix when hostname already ends with .local', () => {
+    const result = buildSessionNetwork({
+      boundHost: '::',
+      port: 7420,
+      interfaces: {
+        en0: [{ address: '192.168.50.8', family: 'IPv4', internal: false }],
+      },
+      hostname: 'mac-mini.local',
+    });
+
+    expect(result).toEqual({
+      lan_accessible: true,
+      lan_urls: ['http://192.168.50.8:7420', 'http://mac-mini.local:7420'],
+      port: 7420,
+    });
+  });
+
+  it('handles specific LAN IP binding and excludes specific Tailscale CGNAT binding', () => {
+    expect(
+      buildSessionNetwork({
+        boundHost: '192.168.1.88',
+        port: 7420,
+        interfaces: {},
+        hostname: 'office-mac',
+      }),
+    ).toEqual({
+      lan_accessible: true,
+      lan_urls: ['http://192.168.1.88:7420', 'http://office-mac.local:7420'],
+      port: 7420,
+    });
+
+    expect(
+      buildSessionNetwork({
+        boundHost: '100.88.12.34',
+        port: 7420,
+        interfaces: {},
+        hostname: 'office-mac',
+      }),
+    ).toEqual({
+      lan_accessible: false,
+      lan_urls: [],
+      port: 7420,
+    });
   });
 });
 
