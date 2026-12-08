@@ -1,0 +1,206 @@
+name: Release iOS TestFlight (Internal)
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_notes:
+        description: '"What to Test" release notes for TestFlight testers (required)'
+        required: true
+        type: string
+      group:
+        description: 'Optional TestFlight beta group ID or name to distribute to (empty = upload only)'
+        required: false
+        default: ''
+        type: string
+      locale:
+        description: 'Locale for test_notes (default: zh-Hans)'
+        required: false
+        default: 'zh-Hans'
+        type: string
+      build_number:
+        description: 'Optional CFBundleVersion override (empty = auto-resolve next build number via ASC)'
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        description: 'Validate runner toolchain, ASC auth, and mobile checks without archiving or uploading'
+        required: true
+        default: true
+        type: boolean
+      sync_build_number:
+        description: 'Commit and push the incremented apps/mobile/app.json buildNumber back to this branch after upload'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-testflight-internal
+  cancel-in-progress: false
+
+jobs:
+  testflight-internal:
+    name: Build & upload TestFlight (macOS self-hosted)
+    runs-on: [self-hosted, macOS, qiu-creator-release]
+    environment: testflight-internal
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify macOS release toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+          for cmd in node corepack asc pod xcodebuild; do
+            if ! command -v "$cmd" >/dev/null 2>&1; then
+              echo "::error::Missing required tool on self-hosted macOS runner: $cmd"
+              exit 1
+            fi
+          done
+          node_major=$(node -p "process.versions.node.split('.')[0]")
+          if [ "$node_major" -lt 24 ]; then
+            echo "::error::Node >= 24 is required (found $(node -v))"
+            exit 1
+          fi
+          echo "Node: $(node -v)"
+          echo "Xcode: $(xcodebuild -version | tr '\n' ' ')"
+          echo "CocoaPods: $(pod --version)"
+          echo "ASC CLI: $(asc --version)"
+
+      - name: Install workspace dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack pnpm install --frozen-lockfile
+
+      - name: Resolve version and next TestFlight build number
+        id: meta
+        shell: bash
+        env:
+          ASC_TELEMETRY_DISABLED: '1'
+          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          app_ver=$(node -p "require('./apps/mobile/app.json').expo.version")
+          next_json=$(asc builds next-build-number --app "6844042066" --platform IOS --output json)
+          echo "ASC next-build-number response: $next_json"
+
+          if [ -n "$INPUT_BUILD_NUMBER" ]; then
+            resolved_build="$INPUT_BUILD_NUMBER"
+          else
+            resolved_build=$(
+              NEXT_JSON="$next_json" node -e '
+                const raw = process.env.NEXT_JSON ?? "";
+                let parsed;
+                try {
+                  parsed = JSON.parse(raw);
+                } catch {
+                  const m = raw.match(/\d+/);
+                  if (m) { console.log(m[0]); process.exit(0); }
+                  process.exit(1);
+                }
+                const candidate =
+                  parsed?.nextBuildNumber ??
+                  parsed?.next_build_number ??
+                  parsed?.buildNumber ??
+                  parsed?.build_number ??
+                  parsed?.next ??
+                  parsed?.data?.nextBuildNumber ??
+                  parsed?.data?.next_build_number;
+                if (candidate === undefined || candidate === null || !/^\d+$/.test(String(candidate))) {
+                  console.error("Unable to parse next build number from:", raw);
+                  process.exit(1);
+                }
+                console.log(String(candidate));
+              '
+            )
+          fi
+
+          echo "app_version=$app_ver" >> "$GITHUB_OUTPUT"
+          echo "build_number=$resolved_build" >> "$GITHUB_OUTPUT"
+          echo "Resolved version=${app_ver} buildNumber=${resolved_build}"
+
+      - name: Dry-run validation (mobile typecheck and unit tests)
+        if: ${{ inputs.dry_run }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack pnpm --filter @qiu-creator/mobile typecheck
+          corepack pnpm --filter @qiu-creator/mobile test
+          {
+            echo "### TestFlight Internal Release (Dry Run)"
+            echo "- **Branch / Ref**: \`${GITHUB_REF_NAME}\` (\`${GITHUB_SHA}\`)"
+            echo "- **Version / Next Build**: \`${{ steps.meta.outputs.app_version }} (${{ steps.meta.outputs.build_number }})\`"
+            echo "- **Group**: \`${{ inputs.group || '(upload only)' }}\`"
+            echo "- **Result**: Dry-run checks passed; no archive or upload was performed."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build, export, and upload to TestFlight
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          ASC_TELEMETRY_DISABLED: '1'
+          DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+          TEST_NOTES: ${{ inputs.test_notes }}
+          GROUP_ID: ${{ inputs.group }}
+          LOCALE: ${{ inputs.locale }}
+          APP_VERSION: ${{ steps.meta.outputs.app_version }}
+          BUILD_NUMBER: ${{ steps.meta.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TEST_NOTES" ]; then
+            echo "::error::test_notes must not be empty"
+            exit 1
+          fi
+
+          ARGS=(
+            --version "$APP_VERSION"
+            --build-number "$BUILD_NUMBER"
+            --notes "$TEST_NOTES"
+            --locale "$LOCALE"
+          )
+          if [ -n "$GROUP_ID" ]; then
+            ARGS+=(--group "$GROUP_ID")
+          fi
+
+          ./deploy/mobile-testflight.sh "${ARGS[@]}"
+
+          {
+            echo "### TestFlight Internal Release Uploaded"
+            echo "- **Branch / Ref**: \`${GITHUB_REF_NAME}\` (\`${GITHUB_SHA}\`)"
+            echo "- **Version / Build**: \`${APP_VERSION} (${BUILD_NUMBER})\`"
+            echo "- **Group**: \`${GROUP_ID:-upload-only}\`"
+            echo "- **Test Notes**: ${TEST_NOTES}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sync incremented buildNumber to branch
+        if: ${{ !inputs.dry_run && inputs.sync_build_number }}
+        shell: bash
+        env:
+          APP_VERSION: ${{ steps.meta.outputs.app_version }}
+          BUILD_NUMBER: ${{ steps.meta.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const file = "apps/mobile/app.json";
+            const data = JSON.parse(fs.readFileSync(file, "utf8"));
+            data.expo.ios.buildNumber = String(process.env.BUILD_NUMBER);
+            fs.writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
+          '
+          if git diff --quiet -- apps/mobile/app.json; then
+            echo "No changes in apps/mobile/app.json; skipping commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/mobile/app.json
+          git commit -m "chore(mobile): bump iOS TestFlight buildNumber to ${APP_VERSION} (${BUILD_NUMBER})"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
