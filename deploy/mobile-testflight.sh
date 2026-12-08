@@ -168,15 +168,14 @@ PUBLISH_ARGS=(
 
 if [[ -n "$GROUP_ID" ]]; then
   PUBLISH_ARGS+=(--group "$GROUP_ID" --wait)
+  if [[ -n "$TEST_NOTES" ]]; then
+    PUBLISH_ARGS+=(--test-notes "$TEST_NOTES" --locale "$LOCALE")
+  fi
 else
   PUBLISH_ARGS+=(--upload-only)
   if [[ -n "$TEST_NOTES" ]]; then
-    PUBLISH_ARGS+=(--wait)
+    echo "==> Note: skipping --test-notes and --locale in --upload-only mode (requires --group)"
   fi
-fi
-
-if [[ -n "$TEST_NOTES" ]]; then
-  PUBLISH_ARGS+=(--test-notes "$TEST_NOTES" --locale "$LOCALE")
 fi
 
 echo "==> Publishing IPA to TestFlight (App ID: $APP_ID)"
