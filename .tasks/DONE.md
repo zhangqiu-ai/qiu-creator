@@ -1,3 +1,9 @@
+## QC-241: 移動端發布檢查＋公眾號 4 階段上傳接線與 v0.2.0 (3) 原生模擬器視覺驗收
+
+**Priority:** P1 | **Assignee:** qc-mobile | **Tags:** mobile, verification
+
+**Done:** 2026-12-08。完成 `WorkDetailScreen.tsx` 最後接線（傳入即時 `bodyDraft` 至 `AiCompanion`、於發布頁掛載 `PublishChecklistCard` 含一鍵跳轉修正、於公眾號草稿卡片掛載 `WechatUploadStepper`、同步 `WechatPreviewWebView` `initialTheme`），並在 `qiu-creator iPhone` 完成包含 `ExpoVideo` 原生連結的完整 Xcode 建置與 5 畫面實機模擬器視覺驗收（0 RedBox、0 Crash，安全區與 Apple HIG 留白一致）。驗證：Prettier、ESLint（0 錯）、`@qiu-creator/mobile` typecheck、單元測試 29/29 與 iOS Hermes bundle（2,281 模組）全綠；臨時服務與暫存目錄已清理。
+
 ## QC-238: 移動端鍵盤格式工具列、作品屬性管理與歷史／離線草稿／封面／AI 配圖完整接線
 
 **Priority:** P1 | **Assignee:** qc-frontend | **Tags:** mobile

@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-08 · 合併 QC-241 發布檢查＋公眾號 4 階段上傳接線與 v0.2.0 原生模擬器驗收
+
+- 完成 `PublishChecklistCard`、`WechatUploadStepper` 與 `AiCompanion` 即時段落範圍接線，並於 `qiu-creator iPhone` 完成含 `ExpoVideo` 的原生建置與 5 畫面實機視覺驗收（0 RedBox／0 Crash）；29/29 測試全綠。
+
 ## 2026-12-07 · 合併 QC-238 移動端鍵盤格式列、作品管理與 Wave A 完整接線
 
 - 新增鍵盤上方 `MarkdownToolbar`、`WorkMetaSheet` 與作品狀態／排序篩選，完整接線版本歷史、離線草稿自動續傳、互動式封面選擇器與 AI 配圖工作台，並升版 `0.2.0 (3)`；29/29 測試與 iOS bundle 匯出全綠。
