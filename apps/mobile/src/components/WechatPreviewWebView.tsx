@@ -5,7 +5,7 @@ import {
   WECHAT_THEMES,
   type WechatThemeId,
 } from '@qiu-creator/platform-preview/wechat';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { hapticSelection } from '../lib/haptics';
@@ -45,6 +45,10 @@ export function WechatPreviewWebView({
   const { theme } = useTheme();
   const { colors } = theme;
   const [wechatTheme, setWechatTheme] = useState<WechatThemeId>(initialTheme);
+
+  useEffect(() => {
+    setWechatTheme(initialTheme);
+  }, [initialTheme]);
 
   const rendered = useMemo(
     () =>
