@@ -176,6 +176,8 @@ test('Agent 工作中：作品卡、列表、側欄、頁首、編輯頁', async
   await setLive(page, records);
 
   await test.step('作品卡：工作中、多個 Agent、剛完成（8 秒後淡出）、需要你處理、出錯、可能已停止', async () => {
+    // 剛完成 goes 8 s after it was reported (6.5 s ago here): verify it is present before other assertions run.
+    await expect(card(page, titles[2] ?? '')).toHaveClass(/wcard--live-done/);
     const first = card(page, titles[0] ?? '');
     await expect(first).toHaveClass(/wcard--live-working/);
     await expect(first.getByRole('status', { name: 'Claude Code：配圖生成中' })).toBeVisible();
@@ -213,8 +215,7 @@ test('Agent 工作中：作品卡、列表、側欄、頁首、編輯頁', async
       ).toHaveCount(0);
     }
     await shot(page, 'grid');
-    // 剛完成 goes 8 s after it was reported (6.5 s ago here).
-    await expect(card(page, titles[2] ?? '')).toHaveClass(/wcard--live-done/);
+    // 剛完成 fades out 8 s after it was reported.
     await expect(card(page, titles[2] ?? '')).not.toHaveClass(/wcard--live-done/, {
       timeout: 5_000,
     });

@@ -106,6 +106,8 @@ export async function showStage(page: Page, mode: 'create' | 'adapt' | 'publish'
     const name = ({ create: '創作', adapt: '適配', publish: '發布' } as const)[mode];
     await openFan(page);
     await pickStage(page, name);
+    await page.mouse.move(10, 10);
+    await expect(stageFan(page)).not.toHaveAttribute('data-open', '');
   }
   await expect(pane).toHaveAttribute('data-mode', mode);
   if (mode !== 'create') await expect(pane.locator('#preview-panel')).toBeVisible();

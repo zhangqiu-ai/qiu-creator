@@ -190,8 +190,8 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
     const phoneBox = await rect(page, '.pv-phone');
     expect(zoomBox.left).toBeGreaterThan(screensBox.right);
     expect(zoomBox.bottom).toBeLessThanOrEqual(phoneBox.top);
-    await expect(screens(page).getByRole('tab')).toHaveText(['發布資料', '刷到時', '正文']);
-    await expect(screens(page).getByRole('tab', { name: '刷到時' })).toHaveAttribute(
+    await expect(screens(page).getByRole('tab')).toHaveText(['發布資料', '正文', '刷到時']);
+    await expect(screens(page).getByRole('tab', { name: '正文' })).toHaveAttribute(
       'aria-selected',
       'true',
     );
@@ -203,6 +203,7 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
       'true',
     );
     // The feed card shows the work's title.
+    await screens(page).getByRole('tab', { name: '刷到時' }).click();
     await expect(shown(page, 'feed')).toContainText(TITLE);
     // Only the phone screen scrolls: the stage and the split never do.
     const scrolls = await page.evaluate<number>(
@@ -363,10 +364,12 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
   });
 
   await test.step('←／→ 與兩指左右滑切換畫面', async () => {
-    // v1: 發布資料 → 刷到時 → 正文; v2 (發布): 刷到時 → 正文.
+    // QC-223: v1 is 發布資料 → 正文 → 刷到時; v2 (發布) is 正文 → 刷到時.
     if (V2) await showStage(page, 'publish');
-    const [from, to, swiped] = V2 ? ['刷到時', '正文', '刷到時'] : ['發布資料', '刷到時', '正文'];
-    await screenTabs(page).getByRole('tab', { name: from }).focus();
+    const [from, to, swiped] = V2 ? ['正文', '刷到時', '正文'] : ['發布資料', '正文', '刷到時'];
+    const fromTab = screenTabs(page).getByRole('tab', { name: from });
+    if (V2) await fromTab.click();
+    await fromTab.focus();
     await page.keyboard.press('ArrowRight');
     await expect(screenTabs(page).getByRole('tab', { name: to })).toHaveAttribute(
       'aria-selected',

@@ -8,7 +8,7 @@ import { shellOf } from '../fixtures/nav.js';
 import { aiAction, editMode, expectWrittenListed } from '../fixtures/editor.js';
 import { showSideTab } from '../fixtures/side.js';
 import { startScreencast } from '../fixtures/screencast.js';
-import { aiPanel, showAiImages, showAiThread } from '../fixtures/yejian.js';
+import { aiImagesPanel, showAiImages, showAiThread } from '../fixtures/yejian.js';
 
 /*
  * QC-070 文章編輯的 AI 圖片／封面與選取浮動工具列 (PT-20261122-002), against
@@ -56,7 +56,6 @@ async function shot(page: Page, name: string): Promise<void> {
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const content = (page: Page): Locator => page.locator('.qc-md-editor__content');
 const toolbar = (page: Page): Locator => page.getByRole('toolbar', { name: 'AI 工具' });
-const panel = aiPanel;
 
 /** Select `text` in the visual editor as a person would (then the mouse comes up). */
 async function selectInVisual(page: Page, text: string): Promise<void> {
@@ -286,18 +285,15 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與插入、費�
   await test.step('圖片分頁只做插圖；生成後設為作品封面，文章頂部出現封面', async () => {
     upstream.imageReplies.push(await images('#3E5A3A'));
     await showAiImages(page);
-    await expect(panel(page).getByRole('radio', { name: '封面', exact: true })).toHaveCount(0);
-    await expect(
-      panel(page).getByText('只做插圖；標題與封面在「預覽」裡依平台生成。'),
-    ).toBeVisible();
-    await panel(page).getByRole('textbox', { name: '提示詞' }).fill('書房的暖光');
-    await panel(page).getByRole('radio', { name: '1', exact: true }).click();
-    await expect(panel(page).getByText('費用無法預估')).toBeVisible();
+    const imgPanel = aiImagesPanel(page);
+    await expect(imgPanel.getByRole('radio', { name: '封面', exact: true })).toHaveCount(0);
+    await expect(imgPanel.getByText('只做插圖；標題與封面在「預覽」裡依平台生成。')).toBeVisible();
+    await imgPanel.getByRole('textbox', { name: '提示詞' }).fill('書房的暖光');
+    await imgPanel.getByRole('radio', { name: '1', exact: true }).click();
+    await expect(imgPanel.getByText('費用無法預估')).toBeVisible();
     await shot(page, '8-panel-cover');
-    await panel(page)
-      .getByRole('button', { name: /生成 1 張/ })
-      .click();
-    const cell = panel(page).locator('.ai-img__cell').first();
+    await imgPanel.getByRole('button', { name: /生成 1 張/ }).click();
+    const cell = imgPanel.locator('.ai-img__cell').first();
     await expect(cell.locator('img')).toBeVisible();
     await cell.hover();
     await cell.getByRole('button', { name: '設為封面' }).click();
@@ -318,12 +314,11 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與插入、費�
 
   await test.step('生成完就在素材庫：移到回收站可還原；關閉不再問；重開後看得到生成過的圖（QC-139）', async () => {
     upstream.imageReplies.push(await images('#5E4130', '#2B3A55'));
-    await panel(page).getByRole('textbox', { name: '提示詞' }).fill('鴨川夜景');
-    await panel(page).getByRole('radio', { name: '2', exact: true }).click();
-    await panel(page)
-      .getByRole('button', { name: /生成 2 張/ })
-      .click();
-    const history = panel(page).getByRole('region', { name: '生成記錄' });
+    const imgPanel = aiImagesPanel(page);
+    await imgPanel.getByRole('textbox', { name: '提示詞' }).fill('鴨川夜景');
+    await imgPanel.getByRole('radio', { name: '2', exact: true }).click();
+    await imgPanel.getByRole('button', { name: /生成 2 張/ }).click();
+    const history = imgPanel.getByRole('region', { name: '生成記錄' });
     await expect(history.getByRole('status').filter({ hasText: '2 張已存進素材庫' })).toBeVisible();
     await expect(page.locator('.editor__unkept')).toHaveCount(0);
     const trashedBefore = (await c.assets.list({ scope: 'trash' })).total;
@@ -351,7 +346,7 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與插入、費�
     await expect(content(page)).toContainText('第一段');
     await showSideTab(page, 'AI');
     await showAiImages(page);
-    const past = panel(page).getByRole('region', { name: '這件作品生成過的圖' });
+    const past = imgPanel.getByRole('region', { name: '這件作品生成過的圖' });
     // The two just made, the two from the toolbar and the one made the cover.
     await expect(past.locator('.ai-img__cell img')).toHaveCount(5);
     await shot(page, '9c-past-images');
@@ -378,8 +373,9 @@ test('沒有圖片模型、Prompt 直接輸入指令、原始碼模式、減少�
     await expect(image).toBeDisabled();
     await expect(image).toHaveAttribute('title', '沒有可用的圖片模型');
     await showAiImages(page);
-    await expect(panel(page).getByRole('alert')).toContainText('沒有可用的圖片模型');
-    await expect(panel(page).getByRole('button', { name: '前往 AI 服務' })).toBeVisible();
+    const imgPanel = aiImagesPanel(page);
+    await expect(imgPanel.getByRole('alert')).toContainText('沒有可用的圖片模型');
+    await expect(imgPanel.getByRole('button', { name: '前往 AI 服務' })).toBeVisible();
     await shot(page, '10-no-model');
     await showAiThread(page);
   });

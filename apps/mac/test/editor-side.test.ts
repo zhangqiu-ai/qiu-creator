@@ -60,6 +60,18 @@ describe('editor sidebar behaviour', () => {
     expect(s.getSnapshot().prefs).toMatchObject({ open: true, tab: 'preview' });
   });
 
+  it('⌘⇧I opens assets and bumps assetPickerTick, and closes when already in front', () => {
+    const s = new SideStore(null);
+    s.show('ai');
+    const before = s.getSnapshot().assetPickerTick;
+    s.toggleAssetPicker();
+    expect(s.getSnapshot().prefs).toMatchObject({ open: true, tab: 'assets' });
+    expect(s.getSnapshot().assetPickerTick).toBe(before + 1);
+    s.toggleAssetPicker();
+    expect(s.getSnapshot().prefs).toMatchObject({ open: false, tab: 'assets' });
+    expect(s.getSnapshot().assetPickerTick).toBe(before + 1);
+  });
+
   it('dragging well below the minimum snaps shut; just below stays at 400', () => {
     const s = new SideStore(null);
     s.resize(380);

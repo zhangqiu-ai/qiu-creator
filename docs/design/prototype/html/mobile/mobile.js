@@ -871,7 +871,7 @@
 
   function renderWorkDetailView() {
     const work = getActiveWork();
-    let bodyHtml = '';
+    let bodyHtml;
 
     if (state.workStage === 'create') {
       bodyHtml = renderCreateStage(work);
@@ -1624,7 +1624,7 @@
     if (!root) return;
     root.dataset.sidebarOpen = String(state.sidebarOpen);
 
-    let mainHtml = '';
+    let mainHtml;
     if (state.activeWorkId) {
       mainHtml = renderWorkDetailView();
     } else if (state.tab === 'works') {

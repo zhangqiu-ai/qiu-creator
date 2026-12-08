@@ -7,7 +7,7 @@ import { test } from '../fixtures/desktop.js';
 import { shellOf } from '../fixtures/nav.js';
 import { openPlatformScreen, platformTabs, screens } from '../fixtures/preview.js';
 import { showSideTab, showStage } from '../fixtures/side.js';
-import { aiPanel, showAiImages } from '../fixtures/yejian.js';
+import { aiImagesPanel, showAiImages } from '../fixtures/yejian.js';
 
 /*
  * QC-145 複製圖片: wherever a picture shows, a right-click offers 複製圖片 and
@@ -484,7 +484,7 @@ test('文章編輯：正文圖片的右鍵與 ⌘C、文字照常複製、封面
       },
     });
     await showSideTab(page, 'AI');
-    const panel = aiPanel(page);
+    const panel = aiImagesPanel(page);
     await showAiImages(page);
     await panel.getByRole('textbox', { name: '提示詞' }).fill('書房的暖光');
     await panel.getByRole('radio', { name: '1', exact: true }).click();

@@ -173,18 +173,25 @@ for (const v of VARIANTS) {
       await expect(icons(bar)).toHaveCount(0);
       await expect(bar.locator('.v2-status__right')).toContainText('已儲存');
       await openPlatformScreen(page, /公眾號/, '刷到時');
-      // The corner mark is on the phone screens (刷到時, 正文) and has no name beside it, so the icon is an image named for the platform.
-      const badge = pane(page).locator('.pv-stage__sim [data-platform-icon]');
-      await expect(badge).toHaveAttribute('data-platform-icon', 'wechat_mp');
-      await expect(badge).toHaveAttribute('role', 'img');
-      await expect(badge).toHaveAttribute('aria-label', NAMES.wechat_mp);
+      // QC-223: WeChat publish hides the corner sim note and shows its platform icon in the side card header.
+      await expect(pane(page).locator('.v2-wx-card__brand [data-platform-icon]')).toHaveAttribute(
+        'data-platform-icon',
+        'wechat_mp',
+      );
       await shot(page, `${v.name}-5-publish`);
       for (const id of IDS) {
         await tabs.locator(`[data-platform-icon="${id}"]`).click();
-        await expect(pane(page).locator('.pv-stage__sim [data-platform-icon]')).toHaveAttribute(
-          'aria-label',
-          NAMES[id],
-        );
+        if (id === 'wechat_mp') {
+          await expect(
+            pane(page).locator('.v2-wx-card__brand [data-platform-icon]'),
+          ).toHaveAttribute('data-platform-icon', 'wechat_mp');
+        } else {
+          // The corner mark is on the phone screens (正文, 刷到時) and has no name beside it, so the icon is an image named for the platform.
+          const badge = pane(page).locator('.pv-stage__sim [data-platform-icon]');
+          await expect(badge).toHaveAttribute('data-platform-icon', id);
+          await expect(badge).toHaveAttribute('role', 'img');
+          await expect(badge).toHaveAttribute('aria-label', NAMES[id]);
+        }
       }
     });
   });

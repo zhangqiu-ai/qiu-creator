@@ -131,6 +131,7 @@ test('v2 文章：衝突與儲存、屬性標籤與項目、⌘/、斜線與素�
   await test.step('C9、D6：素材檢查器 ↩ 把圖片插到游標處', async () => {
     await content(page).getByText('第一段寫紅葉與寺廟。').click();
     await toggleSideTab(page, '素材');
+    await pane(page).locator('.v2-assets-side__seg').getByRole('radio', { name: '素材' }).click();
     const drawer = side(page).getByRole('complementary', { name: '素材抽屜' });
     await drawer.getByRole('option').first().focus();
     await page.keyboard.press('Enter');

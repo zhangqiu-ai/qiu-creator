@@ -38,22 +38,18 @@ const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
  */
 const sendButton = (page: Page): Locator =>
   pane(page)
-    .locator('.v2-modebar__deliver, #preview-panel [role="group"][aria-label="排版"]')
+    .locator('.v2-wx-card, .v2-modebar__deliver, #preview-panel [role="group"][aria-label="排版"]')
     .getByRole('button', { name: /^傳到草稿箱|上傳圖片|傳送中/ });
 
 /**
  * Which delivery leads. v1: 複製到公眾號 until an account is set up, then 傳到草稿箱.
- * v2 (QC-161 M5): 傳到草稿箱 is the mode bar's button in every state, 複製到公眾號 is
- * under 更多 (its colour is publish-v2's).
+ * v2 (QC-223): both actions sit in the WeChat side card (.v2-wx-card), with 更多 in its header.
  */
 async function expectLead(page: Page, lead: 'copy' | 'send'): Promise<void> {
   if ((await shellOf(page)) === 'v2') {
     await expect(sendButton(page)).toBeVisible();
     await expect(row(page).getByRole('button', { name: '複製到公眾號' })).toHaveCount(0);
-    await pane(page)
-      .locator('.v2-modebar__deliver')
-      .getByRole('button', { name: '更多交付動作' })
-      .click();
+    await pane(page).locator('.v2-wx-card').getByRole('button', { name: '更多交付動作' }).click();
     await expect(page.getByRole('menuitem', { name: /複製到公眾號/ })).toBeVisible();
     await page.keyboard.press('Escape');
     return;

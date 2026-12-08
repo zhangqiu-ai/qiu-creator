@@ -259,7 +259,9 @@ export function EditorTabs(props: EditorTabsProps) {
           // v2 (QC-161 M2-4): 預覽 is the 發布 mode, not an inspector; ⇧⌘P goes there and back.
           const id = model.active.id;
           workFrame().setMode(id, workFrame().mode(id) === 'publish' ? 'create' : 'publish');
-        } else side.toggleTab(command === 'side-preview' ? 'preview' : 'assets');
+        } else if (command === 'side-assets') {
+          side.toggleAssetPicker();
+        } else side.toggleTab('preview');
         return true;
       }
       // Any other command (後退／前進) is the App's: showing the editor for it would

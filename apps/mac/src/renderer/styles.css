@@ -8375,7 +8375,7 @@ mark.hit {
 }
 .ai-img__input,
 .ai-img__model select {
-  height: 30px;
+  height: 32px;
   padding: 0 8px;
 }
 .ai-img__prompt:focus,

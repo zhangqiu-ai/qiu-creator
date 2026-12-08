@@ -369,7 +369,8 @@ test('發布資料：部分失敗就地重試、AI 未設定、正文為空', as
       fail('anthropic', 400, 'bad'),
       json({ tags: ['写作'] }),
     );
-    await extractButton(page).click();
+    if (V2) await page.keyboard.press('Alt+Meta+KeyE');
+    else await extractButton(page).click();
     await page
       .getByRole('dialog', { name: INTRO.name })
       .getByRole('button', { name: INTRO.agree })
@@ -396,7 +397,13 @@ test('發布資料：AI 未設定時按鈕停用並引導；正文為空時說�
   const { page } = await setUp(desktop, { ai: false, markdown: `# ${TITLE}\n` });
   await expect(panel(page).getByText('還沒設定 AI 服務')).toBeVisible();
   await expect(panel(page).getByText('正文是空的')).toBeVisible();
-  await expect(extractButton(page)).toBeDisabled();
+  if (V2) {
+    // QC-221: v2 adapt toolbar dropped the redundant AI button; ⌥⌘E does nothing without AI.
+    await page.keyboard.press('Alt+Meta+KeyE');
+    await expect(page.getByRole('dialog', { name: INTRO.name })).toHaveCount(0);
+  } else {
+    await expect(extractButton(page)).toBeDisabled();
+  }
   await expect(card(page, '封面')).toContainText('正文沒有圖片');
   await shot(page, '11-no-ai-empty');
   // Typing still works.
@@ -404,15 +411,14 @@ test('發布資料：AI 未設定時按鈕停用並引導；正文為空時說�
   await expectTitleSource(page, '自訂');
 
   // The other languages and dark.
-  for (const [lang, name, button, v2Button] of [
-    ['en', 'Publish info', 'Fill from text with AI', 'AI fill-in'],
-    ['zh-Hans', '发布资料', 'AI 从正文提取', 'AI 智能完善'],
+  for (const [lang, name, button, noAi] of [
+    ['en', 'Publish info', 'Fill from text with AI', 'No AI service set up'],
+    ['zh-Hans', '发布资料', 'AI 从正文提取', '还没设置 AI 服务'],
   ] as const) {
     await page.evaluate(`window.creatorhub.setLanguage('${lang}')`);
     if (V2) {
-      // v2: 適配's fields are the stage itself; 智能完善 is on the mode bar (QC-161 M4).
       await expect(panel(page)).toBeVisible();
-      await expect(pane(page).getByRole('button', { name: v2Button })).toBeDisabled();
+      await expect(panel(page).getByText(noAi)).toBeVisible();
     } else {
       await expect(split(page).getByRole('region', { name })).toBeVisible();
       await expect(split(page).getByRole('button', { name: button })).toBeDisabled();

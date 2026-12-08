@@ -44,10 +44,10 @@ const phoneBody = (page: Page): Locator =>
 const copyButton = (page: Page): Locator =>
   row(page).getByRole('button', { name: /複製到公眾號|已複製/ });
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
-/** v2 (QC-161 M5): the deliveries are in the mode bar; 複製到公眾號 is under 更多. */
-const deliver = (page: Page): Locator => pane(page).locator('.v2-modebar__deliver');
+/** v2 (QC-223): the deliveries sit in the WeChat side card; 複製到公眾號 is also under 更多. */
+const deliver = (page: Page): Locator => pane(page).locator('.v2-wx-card');
 
-/** 複製到公眾號: v1's button in 排版's row, v2's item in the mode bar's 更多. */
+/** 複製到公眾號: v1's button in 排版's row, v2's item in the card's 更多. */
 async function copyNow(page: Page): Promise<void> {
   if ((await shellOf(page)) === 'v2') {
     await deliver(page).getByRole('button', { name: '更多交付動作' }).click();
@@ -55,17 +55,21 @@ async function copyNow(page: Page): Promise<void> {
   } else await copyButton(page).click();
 }
 
-/** 「已複製」 for 2 s: on v1's button, in v2's delivery status. */
+/** 「已複製」 for 2 s: on v1's button, in v2's card actions status. */
 async function expectCopied(page: Page): Promise<void> {
   if ((await shellOf(page)) === 'v2')
-    await expect(deliver(page).getByRole('status')).toHaveText('已複製');
+    await expect(deliver(page).locator('.v2-wx-card__acts').getByRole('status')).toHaveText(
+      '已複製',
+    );
   else await expect(copyButton(page)).toHaveText('已複製');
 }
 
 /** The 2 s are over: v1's button says 複製到公眾號 again, v2's status no longer 已複製. */
 async function expectCopyIdle(page: Page): Promise<void> {
   if ((await shellOf(page)) === 'v2')
-    await expect(deliver(page).getByRole('status').filter({ hasText: '已複製' })).toHaveCount(0, {
+    await expect(
+      deliver(page).locator('.v2-wx-card__acts').getByRole('status').filter({ hasText: '已複製' }),
+    ).toHaveCount(0, {
       timeout: 4000,
     });
   else await expect(copyButton(page)).toHaveText('複製到公眾號', { timeout: 4000 });
@@ -201,7 +205,11 @@ test('公眾號排版：四套主題、預覽就是貼上的樣子、每件作�
   await openBody(page, /一人写作/);
 
   await test.step('預覽：轉換器的內聯 HTML，標「預覽＝貼進後台的樣子」', async () => {
-    await expect(split(page).locator('.pv-stage__sim')).toHaveText('預覽＝貼進後台的樣子');
+    const pasteNote =
+      (await shellOf(page)) === 'v2'
+        ? pane(page).locator('.v2-wx-card__foot')
+        : split(page).locator('.pv-stage__sim');
+    await expect(pasteNote).toHaveText('預覽＝貼進後台的樣子');
     await expect(themeButton(page)).toHaveAccessibleName('排版主題：素箋');
     await expect(phoneBody(page).locator('h2').first()).toHaveText('01选题：先从收藏夹里挑');
     // Full-width punctuation in the body, code untouched.

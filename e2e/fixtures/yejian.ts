@@ -21,6 +21,11 @@ export function aiPanel(page: Page): Locator {
   return page.getByRole('complementary', { name: /^(AI 改寫|AI，作品 AI 助手)$/ });
 }
 
+/** The panel holding AI images: v1's AI sidebar, v2's 素材 sidebar (QC-218). */
+export function aiImagesPanel(page: Page): Locator {
+  return page.locator('.tab-pane:not([hidden]) .v2-assets-side').or(aiPanel(page));
+}
+
 /** The AI images view: v1's 圖片 tab; v2: 素材 sidebar tab → AI 配圖 (QC-218). */
 export async function showAiImages(page: Page): Promise<void> {
   const panel = aiPanel(page);

@@ -495,7 +495,7 @@ test('內建指令的名稱跟著介面語言（QC-140）', async ({ desktop }) 
     .click();
   if (V2) await list.getByRole('button', { name: /^Prompt…/ }).click();
   const names = list.locator('.qpop__name');
-  await expect(names).toHaveText(['润色', '扩写', '缩写', '语气', '标题', '封面']);
+  await expect(names).toHaveText(['润色', '扩写', '缩写', '语气', '标题', '封面', '公众号封面']);
   await shot(page, 'builtin-zh-Hans');
   // Esc closes the list (v2: back to 问 AI's, then that), then the toolbar.
   for (let i = V2 ? 3 : 2; i > 0; i -= 1) await page.keyboard.press('Escape');
@@ -515,6 +515,7 @@ test('內建指令的名稱跟著介面語言（QC-140）', async ({ desktop }) 
     '语气',
     '标题',
     '封面',
+    '公众号封面',
   ]);
   await page.evaluate("window.creatorhub.setLanguage('zh-Hant')");
 });

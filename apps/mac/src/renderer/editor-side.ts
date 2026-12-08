@@ -139,6 +139,8 @@ export interface SideState {
   drawerOpen: boolean;
   /** Works whose preview goes over a platform limit (the orange dot on 預覽). */
   over: ReadonlySet<string>;
+  /** Bumped by ⌘⇧I so v2 switches the 素材 inspector to the asset picker (本篇素材). */
+  assetPickerTick: number;
 }
 
 export class SideStore {
@@ -162,6 +164,7 @@ export class SideStore {
       shown: prefs.width,
       drawerOpen: false,
       over: new Set(),
+      assetPickerTick: 0,
     };
   }
 
@@ -252,6 +255,15 @@ export class SideStore {
   toggleTab(tab: SideTab): void {
     if (this.expanded && this.state.prefs.tab === tab) this.setExpanded(false);
     else this.show(tab);
+  }
+
+  /** ⌘⇧I: open the asset picker (in v2, switches 素材 to 本篇素材), or close when already in front. */
+  toggleAssetPicker(): void {
+    if (this.expanded && this.state.prefs.tab === 'assets') this.setExpanded(false);
+    else {
+      this.set({ assetPickerTick: this.state.assetPickerTick + 1 });
+      this.show('assets');
+    }
   }
 
   /**

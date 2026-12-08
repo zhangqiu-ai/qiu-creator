@@ -27,12 +27,12 @@ async function shot(page: Page, name: string): Promise<void> {
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
 const sendButton = (page: Page): Locator =>
   pane(page)
-    .locator('.v2-modebar__deliver')
+    .locator('.v2-wx-card')
     .getByRole('button', { name: /^傳到草稿箱|上傳圖片|傳送中/ });
-/** The delivery's state above the preview. */
-const status = (page: Page): Locator => pane(page).locator('.v2-deliver__status');
-/** What follows the state: the preview (QC-215: the check moved into a popover). */
-const check = (page: Page): Locator => pane(page).locator('.pv-stagebox');
+/** The delivery's state inside the WeChat side card (QC-223). */
+const status = (page: Page): Locator => pane(page).locator('.v2-wx-card__body');
+/** What follows the state inside the card: the footer note. */
+const check = (page: Page): Locator => pane(page).locator('.v2-wx-card__foot');
 
 interface Box {
   top: number;
@@ -46,19 +46,18 @@ async function boxOf(el: Locator): Promise<Box> {
 }
 
 /**
- * The state is the column's own content: none of its parts scrolls by itself (up to the
- * column), nothing in it is cut by a part with a fixed height, and 發布檢查 follows it at the
- * column's gap (no band left under it).
+ * The state is the card's own content: none of its parts scrolls by itself, nothing in it
+ * is cut by a part with a fixed height, and the footer follows it at the card's gap (no
+ * empty band left under it).
  */
 async function expectInColumn(page: Page, what: string): Promise<void> {
-  // 發布檢查 may still be sliding up into the place a result left (QC-192): measure where it rests.
   await expect(status(page).locator('xpath=following-sibling::*[1]')).toHaveCSS(
     'transform',
     'none',
   );
   const probe = `(() => {
-    const el = document.querySelector('.tab-pane:not([hidden]) .v2-deliver__status');
-    const column = el.closest('.v2-stage');
+    const el = document.querySelector('.tab-pane:not([hidden]) .v2-wx-card__body');
+    const card = el.closest('.v2-wx-card');
     const report = [];
     for (const n of [el, ...Array.from(el.querySelectorAll('*'))]) {
       const s = getComputedStyle(n);
@@ -66,23 +65,23 @@ async function expectInColumn(page: Page, what: string): Promise<void> {
       if (n !== el && n.scrollHeight > n.clientHeight + 1 && s.overflowY !== 'visible')
         report.push(n.className + ' cuts ' + (n.scrollHeight - n.clientHeight) + 'px');
     }
-    for (let n = el; n !== null && n !== column; n = n.parentElement) {
+    for (let n = el; n !== null && n !== card; n = n.parentElement) {
       const s = getComputedStyle(n);
       if (s.maxHeight !== 'none') report.push(n.className + ' has max-height ' + s.maxHeight);
     }
-    const inner = el.firstElementChild;
-    const fits = inner !== null && Math.abs(el.getBoundingClientRect().height - (inner.getBoundingClientRect().height + 12)) <= 1;
+    const children = Array.from(el.children);
+    const contentBottom = children.reduce((m, c) => Math.max(m, c.getBoundingClientRect().bottom), el.getBoundingClientRect().top);
+    const fits = children.length > 0 && Math.abs(el.getBoundingClientRect().bottom - contentBottom) <= 2;
     return { report, fits };
   })()`;
   const { report, fits } = await page.evaluate<{ report: string[]; fits: boolean }>(probe);
-  expect.soft(report, `${what}: the area is part of the column`).toEqual([]);
+  expect.soft(report, `${what}: the area is part of the card`).toEqual([]);
   // What the area holds is all there: its box is as tall as its content.
   expect.soft(fits, `${what}: no empty band under the area`).toBe(true);
-  // 發布檢查 is the next thing in the column: the gap between is the column's, not a left-over
-  // band. It may still be sliding up into its place (QC-192): it ends there.
+  // The card footer follows right beneath the body at the card's gap.
   await expect
     .poll(async () => (await boxOf(check(page))).top - (await boxOf(status(page))).bottom, {
-      message: `${what}: 發布檢查 follows`,
+      message: `${what}: footer follows`,
     })
     .toBeGreaterThanOrEqual(0);
   await expect

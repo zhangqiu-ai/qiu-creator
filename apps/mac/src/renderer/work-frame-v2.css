@@ -225,7 +225,7 @@
   top: 100%;
   right: 0;
   padding-top: 6px;
-  z-index: 40;
+  z-index: var(--qc-z-popover);
 }
 :root[data-shell='v2'] .v2-stage-sw__panel {
   position: relative;
@@ -262,7 +262,7 @@
   background: var(--ui-bg-hover);
   opacity: 0;
   pointer-events: none;
-  z-index: 0;
+  z-index: var(--qc-z-base);
   transition:
     transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
     height 160ms cubic-bezier(0.22, 1, 0.36, 1),
@@ -273,7 +273,7 @@
 }
 :root[data-shell='v2'] .v2-stage-sw__item {
   position: relative;
-  z-index: 1;
+  z-index: var(--qc-z-raised);
   display: flex;
   align-items: center;
   gap: 8px;

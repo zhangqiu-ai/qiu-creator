@@ -82,18 +82,18 @@ describe('a phone taller than the stage', () => {
 });
 
 describe('remembered choices', () => {
-  it('defaults to fit height, 刷到時 and follow on; remembers changes', () => {
+  it('defaults to fit height, 正文 and follow on; remembers changes', () => {
     const store = memory();
     expect(loadPreviewPrefs(store)).toEqual(DEFAULT_PREFS);
-    expect(DEFAULT_PREFS).toMatchObject({ screen: 'feed', follow: true });
+    expect(DEFAULT_PREFS).toMatchObject({ screen: 'body', follow: true });
     savePreviewPrefs(store, {
       zoom: { kind: 'percent', percent: 150 },
-      screen: 'body',
+      screen: 'feed',
       follow: false,
     });
     expect(loadPreviewPrefs(store)).toEqual({
       zoom: { kind: 'percent', percent: 150 },
-      screen: 'body',
+      screen: 'feed',
       follow: false,
     });
   });

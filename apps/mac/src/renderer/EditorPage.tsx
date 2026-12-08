@@ -490,6 +490,13 @@ function SessionEditor({
   const [tabRequest, setTabRequest] = useState<{ tab: AiTab; n: number } | undefined>(undefined);
   /** QC-218 / QC-221: in v2, AI images live inside the 素材 sidebar tab (first, default). */
   const [assetsTab, setAssetsTab] = useState<'assets' | 'images'>('images');
+  const lastAssetPickerTick = useRef(sideState.assetPickerTick);
+  useEffect(() => {
+    if (sideState.assetPickerTick !== lastAssetPickerTick.current) {
+      lastAssetPickerTick.current = sideState.assetPickerTick;
+      setAssetsTab('assets');
+    }
+  }, [sideState.assetPickerTick]);
   const showAiTab = (tab: AiTab) => {
     if (isV2() && tab === 'image') {
       side.show('assets');
