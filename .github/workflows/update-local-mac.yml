@@ -1,0 +1,122 @@
+name: Update Local Mac App & Server
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Installer action to run via deploy/qc.sh'
+        required: true
+        default: 'upgrade'
+        type: choice
+        options:
+          - upgrade
+          - install
+          - rollback
+      run_gate:
+        description: 'Run full pnpm gate against the packaged .app before upgrading/installing (recommended)'
+        required: true
+        default: true
+        type: boolean
+      dry_run:
+        description: 'Run deploy/qc.sh without --yes (prints plan without touching launchd or /Applications)'
+        required: true
+        default: true
+        type: boolean
+      port:
+        description: 'Mac server port (default: 7420)'
+        required: false
+        default: '7420'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-local-mac
+  cancel-in-progress: false
+
+jobs:
+  update-mac:
+    name: ${{ inputs.action }} local Mac (${{ inputs.dry_run && 'dry-run' || 'live' }})
+    runs-on: [self-hosted, macOS, qiu-creator-release]
+    environment: local-mac-release
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify macOS build toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          for cmd in node corepack xcrun; do
+            if ! command -v "$cmd" >/dev/null 2>&1; then
+              echo "::error::Missing required tool on self-hosted macOS runner: $cmd"
+              exit 1
+            fi
+          done
+          node_major=$(node -p "process.versions.node.split('.')[0]")
+          if [ "$node_major" -lt 24 ]; then
+            echo "::error::Node >= 24 is required (found $(node -v))"
+            exit 1
+          fi
+          echo "Node: $(node -v)"
+          echo "Swift: $(xcrun swiftc --version | head -n 1)"
+
+      - name: Install workspace dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack pnpm install --frozen-lockfile
+
+      - name: Build mac-server and package macOS .app
+        if: ${{ inputs.action != 'rollback' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack pnpm --filter @qiu-creator/mac-server build
+          corepack pnpm --filter @qiu-creator/mac package
+          corepack pnpm --filter @qiu-creator/mac-server exec tsx scripts/smoke-artifact.ts services/mac-server/dist
+
+      - name: Run release gate against packaged .app
+        if: ${{ inputs.action != 'rollback' && inputs.run_gate }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack pnpm gate --app apps/mac/release/mac-arm64/qiu-creator.app
+
+      - name: Run deploy/qc.sh
+        shell: bash
+        env:
+          ACTION: ${{ inputs.action }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          PORT: ${{ inputs.port }}
+        run: |
+          set -euo pipefail
+          ARGS=("$ACTION" --port "$PORT")
+          if [ "$DRY_RUN" != "true" ]; then
+            ARGS+=(--yes)
+          fi
+
+          ./deploy/qc.sh "${ARGS[@]}"
+
+          mode_label="live"
+          if [ "$DRY_RUN" = "true" ]; then
+            mode_label="dry-run (no changes applied)"
+          fi
+
+          {
+            echo "### Local Mac Update Result"
+            echo "- **Branch / Ref**: \`${GITHUB_REF_NAME}\` (\`${GITHUB_SHA}\`)"
+            echo "- **Action**: \`${ACTION}\`"
+            echo "- **Mode**: \`${mode_label}\`"
+            echo "- **Release Gate**: \`${{ inputs.run_gate }}\`"
+            echo "- **Port**: \`${PORT}\`"
+            if [ "$DRY_RUN" != "true" ]; then
+              health=$(curl -fsS "http://127.0.0.1:${PORT}/health" || true)
+              echo "- **Health**: \`${health:-unavailable}\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
