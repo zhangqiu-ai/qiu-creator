@@ -6,6 +6,7 @@
 import path from 'node:path';
 
 export const LABEL = 'com.qiu-creator.mac-server';
+export const DEFAULT_HOST = '0.0.0.0';
 export const DEFAULT_PORT = 7420;
 export const APP_BUNDLE = 'qiu-creator.app';
 /** The CLI launcher inside a service build (services/mac-server/scripts/build.ts). */
@@ -75,13 +76,18 @@ function xmlEscape(text: string): string {
  * XML-escaped; an unknown or left-over one throws so a broken plist is never
  * written.
  */
-export function renderPlist(template: string, values: { home: string; port: number }): string {
+export function renderPlist(
+  template: string,
+  values: { home: string; port: number; host?: string },
+): string {
   if (!path.isAbsolute(values.home)) throw new Error(`home must be absolute: ${values.home}`);
   if (!Number.isInteger(values.port) || values.port < 1 || values.port > 65535) {
     throw new Error(`invalid port: ${values.port}`);
   }
+  const host = parseHost(values.host);
   const map: Record<string, string> = {
     __USER_HOME__: xmlEscape(values.home),
+    __HOST__: xmlEscape(host),
     __PORT__: String(values.port),
   };
   const rendered = template.replace(/__[A-Z_]+__/g, (token) => map[token] ?? token);
@@ -241,6 +247,27 @@ export function rollbackProblems(s: RollbackState): string[] {
   const out: string[] = [];
   if (!s.serverPrevExists) out.push('沒有上一版服務（server.prev 不存在），無法回滾。');
   return out;
+}
+
+/** A service listen host from `--host` or `CREATORHUB_HOST`; defaults to `0.0.0.0`. */
+export function parseHost(value: string | undefined): string {
+  if (value === undefined || value.trim() === '') return DEFAULT_HOST;
+  const trimmed = value.trim();
+  for (let i = 0; i < trimmed.length; i++) {
+    const code = trimmed.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f) {
+      throw new Error(`invalid --host: ${value}`);
+    }
+  }
+  return trimmed;
+}
+
+/** Local HTTP authority host used by installer `/health` and backup probes. */
+export function localHttpHost(host: string | undefined = DEFAULT_HOST): string {
+  const clean = parseHost(host);
+  if (clean === '0.0.0.0' || clean === '::' || clean === '[::]') return '127.0.0.1';
+  if (clean.includes(':') && !clean.startsWith('[')) return `[${clean}]`;
+  return clean;
 }
 
 /** A service port from `--port`; defaults to 7420. */

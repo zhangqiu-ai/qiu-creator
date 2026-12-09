@@ -2087,7 +2087,7 @@ Claude Desktop（`~/Library/Application Support/Claude/claude_desktop_config.jso
 | --- | --- | --- |
 | `CREATORHUB_HOME` | （必填） | 資料根目錄。服務（`main.ts`／`server.mjs`）沒設定就拒絕啟動（QC-152，結束碼 2）。若指到真實的 `~/CreatorHub`，比對前會先解開符號連結、不分大小寫，並同時比對 `$HOME` 與帳號的家目錄；這種情況還要 `CREATORHUB_LAUNCHED_BY=launchd`。`src/start-guard.ts` |
 | `CREATORHUB_LAUNCHED_BY` | — | `launchd`：由 launchd 範本設定，只有這時才能開真實的 `~/CreatorHub`。App 不會自己啟動服務，所以沒有對應的 App 標記 |
-| `CREATORHUB_HOST` | `127.0.0.1` | 監聽位址 |
+| `CREATORHUB_HOST` | `127.0.0.1`（launchd 安裝範本為 `0.0.0.0`） | 監聽位址；開發與測試預設回環位址，launchd 常駐服務預設 `0.0.0.0` 供同 Wi-Fi 區網 iPhone／iPad 直連與自動探索區網位址（可用 `deploy/qc.sh --host` 或 `CREATORHUB_HOST` 覆寫） |
 | `CREATORHUB_PORT` | `7420` | 監聽埠；測試用 `0` |
 | `CREATORHUB_TOKEN` | （自動產生） | 至少 16 字元；未設定時使用 `data/api-token` |
 | `CREATORHUB_LOG_LEVEL` | `info` | Fastify／pino 日誌等級 |

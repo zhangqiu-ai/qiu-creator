@@ -2,6 +2,11 @@
 
 新的決策加在最上面。被取代的決策保留原文，標明由哪一條取代。
 
+## 2026-12-09 · Mac launchd 常駐服務預設監聽 `CREATORHUB_HOST=0.0.0.0` 支援同區網移動端直連（使用者決定）
+
+- 使用者授權已安裝的 Mac launchd 服務（`com.qiu-creator.mac-server.plist`）預設綁定 `CREATORHUB_HOST=0.0.0.0`（可透過 `deploy/qc.sh --host` 或環境變數 `CREATORHUB_HOST` 覆寫），讓同一個家庭 Wi-Fi 區網內的 iPhone／iPad 可直接連線並透過 `/api/v1/session` 自動探索區網 URL 與遠端位址自動切換。
+- `services/mac-server` 程式本體未指定環境變數時仍維持預設 `127.0.0.1`，確保開發與自動測試（單元測試、煙霧測試、Playwright E2E）只綁定本機回環；不暴露公網，所有 `/api/*` 請求仍強制驗證鑑權權杖。
+
 ## 2026-12-06 · 提前啟動第二期移動端（iPhone／iPad 原型與可用原生體驗版，使用者決定）
 
 - 使用者決定提前啟動第二期移動端（取代 2026-11-16「等 Mac 生產可用驗收完全結束再開始移動端」的開工閘門），要求：

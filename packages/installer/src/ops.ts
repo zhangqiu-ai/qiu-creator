@@ -6,11 +6,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  DEFAULT_HOST,
   LABEL,
   SERVER_REQUIRED_FILES,
   computePaths,
   exchangePlan,
   healthMatchesBuild,
+  localHttpHost,
   mcpConfigExample,
   missingFiles,
   parseBuildInfo,
@@ -42,6 +44,8 @@ export interface Deps {
 export interface Options {
   home: string;
   applicationsDir: string;
+  /** Listen host written into `CREATORHUB_HOST` (default `0.0.0.0`). */
+  host?: string;
   port: number;
   /** Really load/unload launchd. Off for any HOME other than the real one. */
   launchd: boolean;
@@ -179,6 +183,7 @@ class Run {
     if (template === undefined) throw new InstallError('no plist template given');
     const text = renderPlist(fs.readFileSync(template, 'utf8'), {
       home: this.o.home,
+      host: this.o.host ?? DEFAULT_HOST,
       port: this.o.port,
     });
     fs.mkdirSync(path.dirname(this.paths.plist), { recursive: true });
@@ -186,8 +191,12 @@ class Run {
     fs.writeFileSync(this.paths.plist, text, { mode: 0o644 });
   }
 
+  localBaseUrl(): string {
+    return `http://${localHttpHost(this.o.host)}:${this.o.port}`;
+  }
+
   healthUrl(): string {
-    return `http://127.0.0.1:${this.o.port}/health`;
+    return `${this.localBaseUrl()}/health`;
   }
 
   /** Wait until `/health` reports the expected build. */
@@ -220,7 +229,7 @@ class Run {
     }
     let r: { status: number; body: unknown };
     try {
-      r = await this.d.httpJson('POST', `http://127.0.0.1:${this.o.port}/api/v1/backups`, {
+      r = await this.d.httpJson('POST', `${this.localBaseUrl()}/api/v1/backups`, {
         authorization: `Bearer ${token}`,
       });
     } catch (err) {

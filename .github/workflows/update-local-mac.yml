@@ -116,7 +116,14 @@ jobs:
             echo "- **Release Gate**: \`${{ inputs.run_gate }}\`"
             echo "- **Port**: \`${PORT}\`"
             if [ "$DRY_RUN" != "true" ]; then
+              plist_path="${HOME}/Library/LaunchAgents/com.qiu-creator.mac-server.plist"
+              plist_host=$(plutil -extract EnvironmentVariables.CREATORHUB_HOST raw -o - "$plist_path" 2>/dev/null || echo "unknown")
+              listener=$(PATH="/usr/sbin:${PATH}" lsof -nP -iTCP:"${PORT}" -sTCP:LISTEN 2>/dev/null | awk 'NR>1 {print $1, $8, $9}' | paste -sd '; ' - || true)
               health=$(curl -fsS "http://127.0.0.1:${PORT}/health" || true)
+              echo "Installed plist CREATORHUB_HOST=${plist_host}" >&2
+              echo "Active listener on port ${PORT}: ${listener:-none}" >&2
+              echo "- **Plist CREATORHUB_HOST**: \`${plist_host}\`"
+              echo "- **Listener**: \`${listener:-unavailable}\`"
               echo "- **Health**: \`${health:-unavailable}\`"
             fi
           } >> "$GITHUB_STEP_SUMMARY"

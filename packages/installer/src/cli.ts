@@ -6,6 +6,7 @@
  *   --applications <dir>   where the app goes (default /Applications)
  *   --home <dir>           HOME to install into (default the real one). launchd is only
  *                          touched when this is the real HOME.
+ *   --host <addr>          service listen host (default CREATORHUB_HOST or 0.0.0.0)
  *   --port <n>             service port (default 7420)
  *   --yes                  really do it; without it the command is a dry run
  */
@@ -16,7 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { parsePort } from './lib.js';
+import { parseHost, parsePort } from './lib.js';
 import {
   InstallError,
   install,
@@ -93,6 +94,7 @@ async function main(): Promise<void> {
       app: { type: 'string' },
       applications: { type: 'string' },
       home: { type: 'string' },
+      host: { type: 'string' },
       port: { type: 'string' },
       yes: { type: 'boolean' },
     },
@@ -105,6 +107,7 @@ async function main(): Promise<void> {
   const o: Options = {
     home,
     applicationsDir: path.resolve(cwd, values.applications ?? '/Applications'),
+    host: parseHost(values.host ?? process.env['CREATORHUB_HOST']),
     port: parsePort(values.port),
     launchd: home === realHome,
     uid: process.getuid?.() ?? 501,

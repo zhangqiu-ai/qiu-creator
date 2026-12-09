@@ -202,8 +202,21 @@ describe('install', () => {
     expect(plist).not.toMatch(/__[A-Z_]+__/);
     // QC-152: the service only opens ~/CreatorHub when launchd started it.
     expect(plist).toMatch(/<key>CREATORHUB_LAUNCHED_BY<\/key>\s*<string>launchd<\/string>/);
+    expect(plist).toMatch(/<key>CREATORHUB_HOST<\/key>\s*<string>0\.0\.0\.0<\/string>/);
     expect(f.calls).toContain(`bootstrap gui/501 ${p.plist}`);
     expect(f.state.loaded).toBe(true);
+  });
+
+  it('allows overriding CREATORHUB_HOST in the rendered plist', async () => {
+    const o = options({
+      host: '127.0.0.1',
+      serverBuild: makeBuild('b1', '1.0.0'),
+      appBundle: makeApp('a1', 'app1'),
+    });
+    const f = fake(o);
+    await install(o, f.deps);
+    const plist = read(computePaths(home, apps).plist);
+    expect(plist).toMatch(/<key>CREATORHUB_HOST<\/key>\s*<string>127\.0\.0\.1<\/string>/);
   });
 
   it('installs the creatorhub CLI with the service and reports its path (QC-094)', async () => {
@@ -330,6 +343,30 @@ describe('upgrade', () => {
     expect(read(path.join(p.appPrev, 'Contents/MacOS/qiu-creator'))).toBe('app1');
     expect(fs.existsSync(p.serverNext)).toBe(false);
     expect(fs.existsSync(p.appNext)).toBe(false);
+    expect(f.state.loaded).toBe(true);
+  });
+
+  it('updates an existing 127.0.0.1 plist to CREATORHUB_HOST=0.0.0.0 and reloads launchd', async () => {
+    const o1 = options({
+      host: '127.0.0.1',
+      serverBuild: makeBuild('b1', '1.0.0'),
+      appBundle: makeApp('a1', 'app1'),
+    });
+    const f = fake(o1);
+    await install(o1, f.deps);
+    withToken();
+    const p = computePaths(home, apps);
+    expect(read(p.plist)).toMatch(/<key>CREATORHUB_HOST<\/key>\s*<string>127\.0\.0\.1<\/string>/);
+
+    f.calls.length = 0;
+    const next = options({
+      serverBuild: makeBuild('b2', '2.0.0'),
+      appBundle: makeApp('a2', 'app2'),
+    });
+    await upgrade(next, f.deps);
+    expect(read(p.plist)).toMatch(/<key>CREATORHUB_HOST<\/key>\s*<string>0\.0\.0\.0<\/string>/);
+    expect(f.calls).toContain('bootout gui/501/com.qiu-creator.mac-server');
+    expect(f.calls).toContain(`bootstrap gui/501 ${p.plist}`);
     expect(f.state.loaded).toBe(true);
   });
 

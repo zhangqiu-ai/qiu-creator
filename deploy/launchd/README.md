@@ -41,6 +41,7 @@
 | 佔位符 | 例子 | 說明 |
 | --- | --- | --- |
 | `__USER_HOME__` | `/Users/me` | 使用者家目錄；XML 跳脫後替換所有出現處 |
+| `__HOST__` | `0.0.0.0` | 服務監聽位址（`--host` 或環境變數 `CREATORHUB_HOST`，預設 `0.0.0.0` 供同 Wi-Fi 區網 iPhone／iPad 連線與探索區網位址） |
 | `__PORT__` | `7420` | 服務埠（`--port`） |
 
 ## 日誌
@@ -76,11 +77,11 @@ deploy/qc.sh upgrade --yes
 deploy/qc.sh rollback --yes
 ```
 
-選項：`--server-build <dir>`、`--app <path>`（預設是上面兩個建置位置）、`--applications <dir>`（預設 `/Applications`）、`--port <n>`（預設 7420）、`--home <dir>`（預設真實 HOME）。**只有 `--home` 是真實 HOME 時才會碰 launchd**；指定其他 HOME 只是複製檔案，用來乾跑和測試。
+選項：`--server-build <dir>`、`--app <path>`（預設是上面兩個建置位置）、`--applications <dir>`（預設 `/Applications`）、`--host <addr>`（預設讀 `CREATORHUB_HOST` 或 `0.0.0.0`）、`--port <n>`（預設 7420）、`--home <dir>`（預設真實 HOME）。**只有 `--home` 是真實 HOME 時才會碰 launchd**；指定其他 HOME 只是複製檔案，用來乾跑和測試。
 
 ### install 做什麼
 
-先檢查，任何一項不過就停下、什麼都不改，並說明原因：埠已被佔用（例如開發中的服務）、launchd 已載入同名服務、plist／server 資料夾／.app 已存在（不覆蓋，請改用 upgrade 或先 uninstall）、建置產物不完整。通過後：服務複製到 `~/Library/Application Support/qiu-creator/server`，.app 放到 Applications 目錄，渲染 plist（`__USER_HOME__`、`__PORT__`）寫入 `~/Library/LaunchAgents`，`launchctl bootstrap`，最後等 `/health` 回報剛安裝的版本、commit 與建置時間（30 秒）。
+先檢查，任何一項不過就停下、什麼都不改，並說明原因：埠已被佔用（例如開發中的服務）、launchd 已載入同名服務、plist／server 資料夾／.app 已存在（不覆蓋，請改用 upgrade 或先 uninstall）、建置產物不完整。通過後：服務複製到 `~/Library/Application Support/qiu-creator/server`，.app 放到 Applications 目錄，渲染 plist（`__USER_HOME__`、`__HOST__`、`__PORT__`）寫入 `~/Library/LaunchAgents`，`launchctl bootstrap`，最後等 `/health` 回報剛安裝的版本、commit 與建置時間（30 秒）。
 
 ### upgrade 做什麼
 

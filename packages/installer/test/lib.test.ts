@@ -3,8 +3,10 @@ import {
   computePaths,
   exchangePlan,
   healthMatchesBuild,
+  localHttpHost,
   missingFiles,
   parseBuildInfo,
+  parseHost,
   parsePort,
   preflightProblems,
   renderPlist,
@@ -12,7 +14,7 @@ import {
   swapPlan,
 } from '../src/lib.js';
 
-const TEMPLATE = `<dict><string>__USER_HOME__/x</string><string>__PORT__</string><string>__USER_HOME__/y</string></dict>`;
+const TEMPLATE = `<dict><string>__USER_HOME__/x</string><string>__HOST__</string><string>__PORT__</string><string>__USER_HOME__/y</string></dict>`;
 
 describe('computePaths', () => {
   it('derives every location from HOME and the applications folder', () => {
@@ -30,18 +32,23 @@ describe('computePaths', () => {
 });
 
 describe('renderPlist', () => {
-  it('replaces every occurrence', () => {
+  it('replaces every occurrence and defaults __HOST__ to 0.0.0.0', () => {
     const out = renderPlist(TEMPLATE, { home: '/Users/me', port: 7421 });
     expect(out).toBe(
-      '<dict><string>/Users/me/x</string><string>7421</string><string>/Users/me/y</string></dict>',
+      '<dict><string>/Users/me/x</string><string>0.0.0.0</string><string>7421</string><string>/Users/me/y</string></dict>',
     );
+  });
+  it('accepts an explicit host override', () => {
+    const out = renderPlist(TEMPLATE, { home: '/Users/me', host: '127.0.0.1', port: 7420 });
+    expect(out).toContain('<string>127.0.0.1</string>');
   });
   it('escapes XML in the home path', () => {
     expect(renderPlist(TEMPLATE, { home: '/Users/a&b', port: 1 })).toContain('/Users/a&amp;b/x');
   });
-  it('rejects unknown placeholders, relative homes and bad ports', () => {
+  it('rejects unknown placeholders, relative homes, bad hosts and bad ports', () => {
     expect(() => renderPlist('__NOPE__', { home: '/h', port: 1 })).toThrow(/__NOPE__/);
     expect(() => renderPlist(TEMPLATE, { home: 'rel', port: 1 })).toThrow(/absolute/);
+    expect(() => renderPlist(TEMPLATE, { home: '/h', host: 'bad host', port: 1 })).toThrow(/host/);
     expect(() => renderPlist(TEMPLATE, { home: '/h', port: 0 })).toThrow(/port/);
     expect(() => renderPlist(TEMPLATE, { home: '/h', port: 70000 })).toThrow(/port/);
   });
@@ -134,6 +141,26 @@ describe('directory plans', () => {
   it('rollback needs a previous server', () => {
     expect(rollbackProblems({ serverPrevExists: false, appPrevExists: true })).toHaveLength(1);
     expect(rollbackProblems({ serverPrevExists: true, appPrevExists: false })).toEqual([]);
+  });
+});
+
+describe('parseHost and localHttpHost', () => {
+  it('defaults host to 0.0.0.0 and validates whitespace/control chars', () => {
+    expect(parseHost(undefined)).toBe('0.0.0.0');
+    expect(parseHost('  ')).toBe('0.0.0.0');
+    expect(parseHost(' 127.0.0.1 ')).toBe('127.0.0.1');
+    expect(() => parseHost('127.0.0.1 80')).toThrow(/host/);
+    expect(() => parseHost('127.0.0.1\nx')).toThrow(/host/);
+    expect(() => parseHost('127.0.0.1\0')).toThrow(/host/);
+  });
+
+  it('maps wildcard bind hosts to 127.0.0.1 for local HTTP probes', () => {
+    expect(localHttpHost(undefined)).toBe('127.0.0.1');
+    expect(localHttpHost('0.0.0.0')).toBe('127.0.0.1');
+    expect(localHttpHost('::')).toBe('127.0.0.1');
+    expect(localHttpHost('127.0.0.1')).toBe('127.0.0.1');
+    expect(localHttpHost('192.168.1.42')).toBe('192.168.1.42');
+    expect(localHttpHost('::1')).toBe('[::1]');
   });
 });
 
