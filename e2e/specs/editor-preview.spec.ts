@@ -198,7 +198,7 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
     await expect(split(page).getByRole('group', { name: '縮放' })).toContainText('適應高度');
     await expect(split(page).getByText('模擬', { exact: true })).toBeVisible();
     // Follow is on by default.
-    await expect(split(page).getByRole('button', { name: /跟隨/ })).toHaveAttribute(
+    await expect(split(page).getByRole('button', { name: '跟隨', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -365,12 +365,14 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
 
   await test.step('←／→ 與兩指左右滑切換畫面', async () => {
     // QC-223: v1 is 發布資料 → 正文 → 刷到時; v2 (發布) is 正文 → 刷到時.
+    // v1 starts on 發布資料 (from step above); v2 returns to 刷到時. Both end on 刷到時 (non-default).
     if (V2) await showStage(page, 'publish');
-    const [from, to, swiped] = V2 ? ['正文', '刷到時', '正文'] : ['發布資料', '正文', '刷到時'];
+    const [from, key, to, swiped] = V2
+      ? ['刷到時', 'ArrowLeft', '正文', '刷到時']
+      : ['發布資料', 'ArrowRight', '正文', '刷到時'];
     const fromTab = screenTabs(page).getByRole('tab', { name: from });
-    if (V2) await fromTab.click();
     await fromTab.focus();
-    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press(key);
     await expect(screenTabs(page).getByRole('tab', { name: to })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -378,7 +380,7 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
     const box = await stage(page).boundingBox();
     if (box === null) throw new Error('no stage');
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.wheel(V2 ? -120 : 120, 0);
+    await page.mouse.wheel(120, 0);
     await expect(screenTabs(page).getByRole('tab', { name: swiped })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -419,10 +421,11 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
       await page.keyboard.press('Alt+Meta+0');
     }
     await expect(split(page).getByRole('group', { name: '縮放' })).toHaveText(kept ?? '');
-    // The screen the swipe above left it on: 正文 in v1, 刷到時 in v2 (two screens).
-    await expect(
-      screenTabs(page).getByRole('tab', { name: V2 ? '刷到時' : '正文' }),
-    ).toHaveAttribute('aria-selected', 'true');
+    // The screen the swipe above left it on: 刷到時 (not the default 正文).
+    await expect(screenTabs(page).getByRole('tab', { name: '刷到時' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await page.keyboard.press('Meta+0');
   });
 
@@ -445,7 +448,7 @@ test('側邊欄：全高、預覽三畫面、原位編輯、跟隨原稿、AI �
     // ⌘⇧P brings 預覽 forward, on the screen it was left on.
     await page.keyboard.press('Meta+Shift+p');
     await expect(split(page)).toBeVisible();
-    await expect(screens(page).getByRole('tab', { name: '正文' })).toHaveAttribute(
+    await expect(screens(page).getByRole('tab', { name: '刷到時' })).toHaveAttribute(
       'aria-selected',
       'true',
     );

@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { CreatorHubClient } from '../../packages/api-client/src/index.js';
 import { test } from '../fixtures/desktop.js';
-import { isSideOn, openFan, pickStage, toggleSideTab } from '../fixtures/side.js';
+import { isSideOn, openFan, pickStage, stages, toggleSideTab } from '../fixtures/side.js';
 import { switchToV2 } from '../fixtures/shell.js';
 
 /*
@@ -237,8 +237,11 @@ test('v2 動效：只動 transform 與 opacity，寬度第一幀就到位；側�
   await test.step('A1、A2 模式：內容從右邊 8px 淡入；選中底用 translate 滑動', async () => {
     const stage = '.tab-pane:not([hidden]) > .v2-stage';
     await openFan(page);
-    await sample(page, [stage], 300);
-    await pickStage(page, '適配');
+    // Wait for the dropdown's qc-stage-drop-in animation to settle so Playwright's click
+    // doesn't spend the sampling window waiting for actionability stability.
+    await expect.poll(() => running(page)).toBe(0);
+    await sample(page, [stage], 400);
+    await stages(page).getByRole('radio', { name: '適配' }).click();
     const f = await frames(page);
     const shown = f.filter((x) => (x[stage]?.width ?? 0) > 0);
     expect(shown.some((x) => (x[stage]?.opacity ?? 1) < 1)).toBe(true);
