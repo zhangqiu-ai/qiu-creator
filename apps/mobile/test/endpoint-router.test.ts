@@ -2,8 +2,10 @@ import type { FetchLike } from '@qiu-creator/api-client';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  DEFAULT_FALLBACK_URL,
   EndpointRouter,
   isLanUrl,
+  isLoopbackUrl,
   migrateLegacyConnection,
   rewriteMediaOrigin,
 } from '../src/lib/endpointRouter.ts';
@@ -484,5 +486,187 @@ void describe('EndpointRouter transparent failover, coalescing, and auto-discove
     );
     assert.equal(remoteProbes, 0);
     assert.equal(abortRouter.getState().activeRoute, 'lan');
+  });
+});
+
+void describe('EndpointRouter stability, loopback protection, and silent LAN upgrade', async () => {
+  await it('drops loopback legacy URLs on migration and never defaults unconfigured router to 127.0.0.1', () => {
+    assert.equal(isLoopbackUrl('http://127.0.0.1:7420'), true);
+    assert.equal(isLoopbackUrl('http://localhost:7420'), true);
+    assert.equal(isLoopbackUrl('http://[::1]:7420'), true);
+    assert.equal(isLoopbackUrl('http://192.168.1.10:7420'), false);
+    assert.equal(isLoopbackUrl('https://mac.ts.net'), false);
+
+    // Unpaired legacy 127.0.0.1 -> dropped cleanly
+    assert.deepEqual(
+      migrateLegacyConnection({
+        legacyServerUrl: DEFAULT_FALLBACK_URL,
+        lanUrl: null,
+        remoteUrl: null,
+        connectionMode: null,
+        hasToken: false,
+      }),
+      { lanUrl: '', remoteUrl: '', connectionMode: 'auto' },
+    );
+
+    // Even with a token, the old simulator default 127.0.0.1:7420 is dropped on migration
+    assert.deepEqual(
+      migrateLegacyConnection({
+        legacyServerUrl: DEFAULT_FALLBACK_URL,
+        lanUrl: null,
+        remoteUrl: null,
+        connectionMode: null,
+        hasToken: true,
+      }),
+      { lanUrl: '', remoteUrl: '', connectionMode: 'auto' },
+    );
+
+    // Unconfigured router has empty activeUrl (never 127.0.0.1:7420)
+    const emptyRouter = new EndpointRouter({
+      fetch: () => Promise.reject(new Error('should not fetch')),
+    });
+    assert.equal(emptyRouter.getState().activeUrl, '');
+  });
+
+  await it('never leaves activeUrl stuck on 127.0.0.1 when remoteUrl is configured', async () => {
+    const router = new EndpointRouter({
+      lanUrl: 'http://127.0.0.1:7420',
+      remoteUrl: 'https://featuremacbook-air.tail98d494.ts.net',
+      mode: 'auto',
+      fetch: () => Promise.reject(new TypeError('offline')),
+    });
+
+    // Even before probing, default selection prefers real remoteUrl over loopback lanUrl
+    assert.equal(router.getState().activeRoute, 'remote');
+    assert.equal(router.getState().activeUrl, 'https://featuremacbook-air.tail98d494.ts.net');
+
+    // Even if both probes fail, activeUrl remains remoteUrl (never 127.0.0.1)
+    const afterProbe = await router.resolveBestEndpoint();
+    assert.equal(afterProbe.activeRoute, 'remote');
+    assert.equal(afterProbe.activeUrl, 'https://featuremacbook-air.tail98d494.ts.net');
+  });
+
+  await it('enforces hard Promise.race timeout even when fetch ignores AbortSignal', async () => {
+    const neverSettlingFetch: FetchLike = (url) => {
+      if (url === 'http://192.168.1.10:7420/health') {
+        return new Promise<Response>(() => {
+          // Intentionally ignore AbortSignal to simulate a stuck native iOS socket
+        });
+      }
+      if (url === 'https://mac.ts.net/health') {
+        return Promise.resolve(healthResponse());
+      }
+      if (url === 'https://mac.ts.net/api/v1/works') {
+        return Promise.resolve(jsonResponse({ ok: true }));
+      }
+      return new Promise<Response>(() => {
+        // Stuck LAN API request
+      });
+    };
+
+    const router = new EndpointRouter({
+      lanUrl: 'http://192.168.1.10:7420',
+      remoteUrl: 'https://mac.ts.net',
+      mode: 'auto',
+      lanTimeoutMs: 30,
+      remoteTimeoutMs: 500,
+      lanRequestTimeoutMs: 30,
+      fetch: neverSettlingFetch,
+    });
+
+    // 1. resolveBestEndpoint must not hang when LAN fetch ignores AbortSignal
+    const start = Date.now();
+    const state = await router.resolveBestEndpoint();
+    const elapsed = Date.now() - start;
+    assert.equal(state.activeRoute, 'remote');
+    assert.equal(state.activeUrl, 'https://mac.ts.net');
+    assert.equal(state.lanReachable, false);
+    assert.equal(state.remoteReachable, true);
+    assert.ok(elapsed < 400, `probe should time out quickly, took ${elapsed}ms`);
+
+    // 2. createFetch must also time out stuck LAN GET and transparently failover to remote
+    const router2 = new EndpointRouter({
+      lanUrl: 'http://192.168.1.10:7420',
+      remoteUrl: 'https://mac.ts.net',
+      mode: 'auto',
+      lanTimeoutMs: 30,
+      remoteTimeoutMs: 500,
+      lanRequestTimeoutMs: 30,
+      fetch: neverSettlingFetch,
+    });
+    const res = await router2.createFetch()('http://192.168.1.10:7420/api/v1/works');
+    assert.equal(res.status, 200);
+    assert.equal(router2.getState().activeRoute, 'remote');
+  });
+
+  await it('silently upgrades Remote -> LAN via probeLanUpgrade without disrupting active Remote on failure', async () => {
+    let lanOnline = false;
+    let remoteProbes = 0;
+    const fakeFetch: FetchLike = (url) => {
+      if (url === 'http://192.168.1.10:7420/health') {
+        if (!lanOnline) return Promise.reject(new TypeError('LAN unreachable'));
+        return Promise.resolve(healthResponse());
+      }
+      if (url === 'https://mac.ts.net/health') {
+        remoteProbes += 1;
+        return Promise.resolve(healthResponse());
+      }
+      return Promise.reject(new Error(`unexpected url: ${url}`));
+    };
+
+    const router = new EndpointRouter({
+      lanUrl: 'http://192.168.1.10:7420',
+      remoteUrl: 'https://mac.ts.net',
+      mode: 'auto',
+      fetch: fakeFetch,
+    });
+
+    const initial = await router.resolveBestEndpoint();
+    assert.equal(initial.activeRoute, 'remote');
+    assert.equal(initial.remoteReachable, true);
+    const epochBefore = initial.endpointEpoch;
+    const remoteProbesBefore = remoteProbes;
+
+    // While away from home: probeLanUpgrade fails silently, never touching remote or bumping epoch
+    const noUpgrade = await router.probeLanUpgrade();
+    assert.equal(noUpgrade, null);
+    assert.equal(router.getState().activeRoute, 'remote');
+    assert.equal(router.getState().remoteReachable, true);
+    assert.equal(router.getState().lanReachable, false);
+    assert.equal(router.getState().endpointEpoch, epochBefore);
+    assert.equal(remoteProbes, remoteProbesBefore);
+
+    // Return home: probeLanUpgrade detects LAN and upgrades cleanly
+    lanOnline = true;
+    const upgraded = await router.probeLanUpgrade();
+    assert.ok(upgraded !== null);
+    assert.equal(upgraded.activeRoute, 'lan');
+    assert.equal(upgraded.activeUrl, 'http://192.168.1.10:7420');
+    assert.equal(upgraded.lanReachable, true);
+    assert.equal(upgraded.endpointEpoch, epochBefore + 1);
+  });
+
+  await it('updates URLs via configure() and immediately selects the newly reachable route', async () => {
+    const fakeFetch: FetchLike = (url) => {
+      if (url === 'http://192.168.1.88:7420/health') return Promise.resolve(healthResponse());
+      if (url === 'https://mac.ts.net/health') return Promise.resolve(healthResponse());
+      return Promise.reject(new TypeError('unreachable'));
+    };
+
+    const router = new EndpointRouter({
+      lanUrl: 'http://127.0.0.1:7420',
+      remoteUrl: 'https://mac.ts.net',
+      mode: 'auto',
+      fetch: fakeFetch,
+    });
+    await router.resolveBestEndpoint();
+    assert.equal(router.getState().activeRoute, 'remote');
+
+    // User edits LAN URL to their Mac's real LAN IP without re-pairing
+    router.configure({ lanUrl: 'http://192.168.1.88:7420', mode: 'auto' });
+    const next = await router.resolveBestEndpoint();
+    assert.equal(next.activeRoute, 'lan');
+    assert.equal(next.activeUrl, 'http://192.168.1.88:7420');
+    assert.equal(next.lanReachable, true);
   });
 });

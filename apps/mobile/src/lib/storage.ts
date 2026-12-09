@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import {
   DEFAULT_FALLBACK_URL,
   isLanUrl,
+  isLoopbackUrl,
   migrateLegacyConnection,
   normalizeOptionalServerUrl,
   type ConnectionMode,
@@ -36,26 +37,32 @@ export async function loadStoredConnection(): Promise<StoredConnection> {
       SecureStore.getItemAsync(KEY_CONNECTION_MODE),
       SecureStore.getItemAsync(KEY_TOKEN),
     ]);
+    const cleanToken = (token ?? '').trim();
     const migrated = migrateLegacyConnection({
       legacyServerUrl,
       lanUrl,
       remoteUrl,
       connectionMode,
+      hasToken: cleanToken !== '',
     });
     const fallbackActive =
       migrated.connectionMode === 'remote'
-        ? migrated.remoteUrl || migrated.lanUrl || DEFAULT_SERVER_URL
-        : migrated.lanUrl || migrated.remoteUrl || DEFAULT_SERVER_URL;
+        ? migrated.remoteUrl
+        : migrated.connectionMode === 'lan'
+          ? migrated.lanUrl
+          : migrated.lanUrl !== '' && !isLoopbackUrl(migrated.lanUrl)
+            ? migrated.lanUrl
+            : migrated.remoteUrl || migrated.lanUrl;
     return {
       serverUrl: fallbackActive,
       lanUrl: migrated.lanUrl,
       remoteUrl: migrated.remoteUrl,
       connectionMode: migrated.connectionMode,
-      token: token ?? '',
+      token: cleanToken,
     };
   } catch {
     return {
-      serverUrl: DEFAULT_SERVER_URL,
+      serverUrl: '',
       lanUrl: '',
       remoteUrl: '',
       connectionMode: 'auto',
@@ -89,15 +96,23 @@ export async function saveStoredConnection(conn: SaveStoredConnectionInput): Pro
     }
   }
 
+  const preferredLegacy =
+    cleanMode === 'remote'
+      ? cleanRemote || cleanLan
+      : cleanLan !== '' && !isLoopbackUrl(cleanLan)
+        ? cleanLan
+        : cleanRemote || cleanLan;
   const legacyUrl =
     conn.serverUrl !== undefined && conn.serverUrl.trim() !== ''
-      ? normalizeServerUrl(conn.serverUrl)
-      : cleanLan || cleanRemote || DEFAULT_SERVER_URL;
+      ? normalizeOptionalServerUrl(conn.serverUrl)
+      : preferredLegacy;
   const cleanToken = conn.token.trim();
 
   try {
     await Promise.all([
-      SecureStore.setItemAsync(KEY_SERVER_URL, legacyUrl),
+      legacyUrl === ''
+        ? SecureStore.deleteItemAsync(KEY_SERVER_URL)
+        : SecureStore.setItemAsync(KEY_SERVER_URL, legacyUrl),
       cleanLan === ''
         ? SecureStore.deleteItemAsync(KEY_LAN_URL)
         : SecureStore.setItemAsync(KEY_LAN_URL, cleanLan),
@@ -138,4 +153,4 @@ export function normalizeServerUrl(raw: string): string {
   return normalized === '' ? DEFAULT_SERVER_URL : normalized;
 }
 
-export { isLanUrl, normalizeOptionalServerUrl };
+export { isLanUrl, isLoopbackUrl, normalizeOptionalServerUrl };

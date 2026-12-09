@@ -19,17 +19,13 @@ import {
 import {
   EndpointRouter,
   isLanUrl,
+  isLoopbackUrl,
   normalizeOptionalServerUrl,
   type ActiveRoute,
   type ConnectionMode,
   type EndpointRouterState,
 } from '../lib/endpointRouter';
-import {
-  DEFAULT_SERVER_URL,
-  loadStoredConnection,
-  normalizeServerUrl,
-  saveStoredConnection,
-} from '../lib/storage';
+import { loadStoredConnection, normalizeServerUrl, saveStoredConnection } from '../lib/storage';
 
 export type ConnectionStatus = 'online' | 'reconnecting' | 'offline' | 'unconfigured';
 
@@ -79,16 +75,30 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 
 const POLL_INTERVAL_MS = 10_000;
 const HEALTH_INTERVAL_MS = 30_000;
+const CONSECUTIVE_FAILURES_FOR_OFFLINE = 2;
+
+function hasAnyUrl(lanUrl: string, remoteUrl: string): boolean {
+  return lanUrl.trim() !== '' || remoteUrl.trim() !== '';
+}
 
 function isUnconfigured(lanUrl: string, remoteUrl: string, tok: string): boolean {
-  return tok.trim() === '' && lanUrl.trim() === '' && remoteUrl.trim() === '';
+  return tok.trim() === '' && !hasAnyUrl(lanUrl, remoteUrl);
 }
+
+const UNCONFIGURED_PING_RESULT: HealthPingResult = {
+  ok: false,
+  latencyMs: 0,
+  version: null,
+  authOk: false,
+  sessionName: null,
+  errorMessage: null,
+};
 
 export function SessionProvider({ children }: { children: React.ReactNode }): React.JSX.Element {
   const routerRef = useRef<EndpointRouter | null>(null);
   if (routerRef.current === null) {
     routerRef.current = new EndpointRouter({
-      fallbackUrl: DEFAULT_SERVER_URL,
+      fallbackUrl: '',
       fetch: nativeFetch,
     });
   }
@@ -110,6 +120,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
   const appStateRef = useRef<string>(AppState.currentState ?? 'active');
   const tokenRef = useRef<string>('');
   tokenRef.current = token;
+  const statusRef = useRef<ConnectionStatus>('unconfigured');
+  statusRef.current = status;
+  const consecutiveFailuresRef = useRef<number>(0);
 
   useEffect(() => {
     return router.onChange((next) => {
@@ -127,31 +140,127 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
   );
 
   const applyPingResult = useCallback(
-    (res: HealthPingResult, hasToken: boolean) => {
-      setLatencyMs(res.latencyMs);
-      setServerVersion(res.version);
-      setSessionName(res.sessionName);
-      setLastError(res.errorMessage);
+    (res: HealthPingResult, hasToken: boolean, options?: { isBackground?: boolean }) => {
+      const isBackground = options?.isBackground === true;
+
       if (!hasToken) {
+        consecutiveFailuresRef.current = 0;
+        setLatencyMs(res.ok ? res.latencyMs : null);
+        setServerVersion(res.version);
+        setSessionName(res.sessionName);
+        setLastError(res.errorMessage);
         setStatus(res.ok ? 'unconfigured' : 'offline');
-      } else if (res.ok && res.authOk) {
+        return;
+      }
+
+      if (res.ok && res.authOk) {
+        consecutiveFailuresRef.current = 0;
+        setLatencyMs(res.latencyMs);
+        setServerVersion(res.version);
+        setSessionName(res.sessionName);
+        setLastError(null);
         setStatus('online');
-      } else {
+        if (res.network !== undefined) {
+          void router.applySessionNetwork(res.network);
+        }
+        return;
+      }
+
+      if (res.ok && !res.authOk) {
+        // Definitive auth error (e.g. 401/403), not a transient network blip.
+        consecutiveFailuresRef.current = CONSECUTIVE_FAILURES_FOR_OFFLINE;
+        setLatencyMs(res.latencyMs);
+        setServerVersion(res.version);
+        setSessionName(null);
+        setLastError(res.errorMessage);
         setStatus('offline');
+        return;
       }
-      if (res.network !== undefined) {
-        void router.applySessionNetwork(res.network);
+
+      // Network failure: apply anti-flapping hysteresis on background ticks when previously online.
+      consecutiveFailuresRef.current += 1;
+      if (
+        isBackground &&
+        statusRef.current === 'online' &&
+        consecutiveFailuresRef.current < CONSECUTIVE_FAILURES_FOR_OFFLINE
+      ) {
+        setStatus('reconnecting');
+        return;
       }
+
+      setLatencyMs(null);
+      setLastError(res.errorMessage);
+      setStatus('offline');
     },
     [router],
   );
 
   const reprobeEndpoints = useCallback(async (): Promise<HealthPingResult> => {
-    const activeToken = tokenRef.current;
+    const activeToken = tokenRef.current.trim();
+    const current = router.getState();
+    if (!hasAnyUrl(current.lanUrl, current.remoteUrl)) {
+      consecutiveFailuresRef.current = 0;
+      setStatus('unconfigured');
+      setLatencyMs(null);
+      setLastError(null);
+      return UNCONFIGURED_PING_RESULT;
+    }
+
     const best = await router.resolveBestEndpoint();
+    if (best.activeUrl === '') {
+      consecutiveFailuresRef.current = 0;
+      setStatus('unconfigured');
+      setLatencyMs(null);
+      setLastError(null);
+      return UNCONFIGURED_PING_RESULT;
+    }
+
     const res = await pingMacServer(best.activeUrl, activeToken);
-    applyPingResult(res, activeToken.trim() !== '');
+    applyPingResult(res, activeToken !== '', { isBackground: false });
     return res;
+  }, [router, applyPingResult]);
+
+  const runBackgroundCheck = useCallback(async (): Promise<void> => {
+    const activeToken = tokenRef.current.trim();
+    const current = router.getState();
+    if (!hasAnyUrl(current.lanUrl, current.remoteUrl) || activeToken === '') {
+      return;
+    }
+
+    // When healthy on remote in auto mode, silently check if LAN is back without
+    // disrupting the active remote connection if LAN is unreachable.
+    if (
+      current.mode === 'auto' &&
+      current.activeRoute === 'remote' &&
+      statusRef.current === 'online'
+    ) {
+      const upgraded = await router.probeLanUpgrade();
+      if (upgraded !== null) {
+        const res = await pingMacServer(upgraded.activeUrl, activeToken);
+        applyPingResult(res, true, { isBackground: true });
+        return;
+      }
+
+      const remotePing = await pingMacServer(current.activeUrl, activeToken);
+      if (remotePing.ok) {
+        applyPingResult(remotePing, true, { isBackground: true });
+        return;
+      }
+
+      // Remote failed -> full resolve to check whether LAN is reachable now.
+      const best = await router.resolveBestEndpoint();
+      const failoverPing =
+        best.activeUrl !== '' && best.activeUrl !== current.activeUrl
+          ? await pingMacServer(best.activeUrl, activeToken)
+          : remotePing;
+      applyPingResult(failoverPing, true, { isBackground: true });
+      return;
+    }
+
+    const best = await router.resolveBestEndpoint();
+    if (best.activeUrl === '') return;
+    const res = await pingMacServer(best.activeUrl, activeToken);
+    applyPingResult(res, true, { isBackground: true });
   }, [router, applyPingResult]);
 
   const refreshHealth = useCallback(async (): Promise<HealthPingResult> => {
@@ -160,17 +269,17 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
 
   const testServerUrl = useCallback(
     async (url: string, overrideToken?: string): Promise<HealthPingResult> => {
-      const normalized = normalizeServerUrl(url);
+      const normalized = normalizeOptionalServerUrl(url);
       const currentActive = router.getActiveUrl();
       const effectiveToken =
         overrideToken !== undefined
           ? overrideToken.trim()
-          : normalized === currentActive
+          : normalized !== '' && normalized === currentActive
             ? tokenRef.current.trim()
             : '';
       const res = await pingMacServer(normalized, effectiveToken);
-      if (normalized === currentActive) {
-        applyPingResult(res, effectiveToken !== '');
+      if (normalized !== '' && normalized === currentActive) {
+        applyPingResult(res, effectiveToken !== '', { isBackground: false });
       }
       return res;
     },
@@ -190,12 +299,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       });
       setToken(cleanToken);
       tokenRef.current = cleanToken;
-      setStatus('reconnecting');
+      consecutiveFailuresRef.current = 0;
 
       const preferredLegacy =
         input.connectionMode === 'remote'
-          ? cleanRemote || cleanLan || DEFAULT_SERVER_URL
-          : cleanLan || cleanRemote || DEFAULT_SERVER_URL;
+          ? cleanRemote || cleanLan
+          : cleanLan !== '' && !isLoopbackUrl(cleanLan)
+            ? cleanLan
+            : cleanRemote || cleanLan;
 
       await saveStoredConnection({
         serverUrl: preferredLegacy,
@@ -205,9 +316,26 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
         token: cleanToken,
       });
 
+      if (!hasAnyUrl(cleanLan, cleanRemote)) {
+        setStatus('unconfigured');
+        setLatencyMs(null);
+        setServerVersion(null);
+        setSessionName(null);
+        setLastError(null);
+        return UNCONFIGURED_PING_RESULT;
+      }
+
+      setStatus('reconnecting');
       const best = await router.resolveBestEndpoint();
+      if (best.activeUrl === '') {
+        setStatus('unconfigured');
+        setLatencyMs(null);
+        setLastError(null);
+        return UNCONFIGURED_PING_RESULT;
+      }
+
       const res = await pingMacServer(best.activeUrl, cleanToken);
-      applyPingResult(res, cleanToken !== '');
+      applyPingResult(res, cleanToken !== '', { isBackground: false });
       return res;
     },
     [router, applyPingResult],
@@ -244,7 +372,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       tokenRef.current = stored.token;
       setReady(true);
 
-      if (isUnconfigured(stored.lanUrl, stored.remoteUrl, stored.token)) {
+      if (
+        isUnconfigured(stored.lanUrl, stored.remoteUrl, stored.token) ||
+        !hasAnyUrl(stored.lanUrl, stored.remoteUrl)
+      ) {
         // Stay cleanly idle on first launch on a real device instead of
         // probing 127.0.0.1:7420 and showing a red offline error banner.
         setStatus('unconfigured');
@@ -255,28 +386,33 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
         return;
       }
 
+      setStatus('reconnecting');
       const best = await router.resolveBestEndpoint();
       if (isAborted()) return;
+      if (best.activeUrl === '') {
+        setStatus('unconfigured');
+        return;
+      }
       const res = await pingMacServer(best.activeUrl, stored.token);
       if (isAborted()) return;
-      applyPingResult(res, stored.token.trim() !== '');
+      applyPingResult(res, stored.token.trim() !== '', { isBackground: false });
     });
     return () => {
       controller.abort();
     };
   }, [router, applyPingResult]);
 
-  // Immediate foreground auto-reconnect & LAN/Remote re-probe when returning from background
+  // Immediate foreground auto-reconnect & silent LAN upgrade when returning from background
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
       const prevState = appStateRef.current;
       appStateRef.current = nextState;
       if (prevState !== 'active' && nextState === 'active') {
         const current = router.getState();
-        if (!ready || isUnconfigured(current.lanUrl, current.remoteUrl, tokenRef.current)) {
+        if (!ready || !hasAnyUrl(current.lanUrl, current.remoteUrl)) {
           return;
         }
-        void reprobeEndpoints();
+        void runBackgroundCheck();
         if (tokenRef.current.trim() !== '') {
           setReconnectTick((tick) => tick + 1);
         }
@@ -285,23 +421,25 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
     return () => {
       subscription.remove();
     };
-  }, [ready, router, reprobeEndpoints]);
+  }, [ready, router, runBackgroundCheck]);
 
-  // Periodic health check & automatic upgrade back to LAN when returning to home Wi-Fi
+  // Periodic health check & automatic silent upgrade back to LAN when returning to home Wi-Fi
   useEffect(() => {
     if (!ready || token.trim() === '') return;
     const timer = setInterval(() => {
-      void reprobeEndpoints();
+      void runBackgroundCheck();
     }, HEALTH_INTERVAL_MS);
     return () => {
       clearInterval(timer);
     };
-  }, [ready, token, reprobeEndpoints]);
+  }, [ready, token, runBackgroundCheck]);
+
+  const isOffline = status === 'offline' || status === 'unconfigured';
 
   // Live change sync: SSE via `client.events.subscribe` with graceful fallback to polling `/api/v1/changes`
   // Reconnects cleanly whenever `endpointEpoch` increments after a LAN <-> Remote route switch.
   useEffect(() => {
-    if (!ready || token.trim() === '' || status === 'offline') {
+    if (!ready || token.trim() === '' || isOffline) {
       setSyncMode('idle');
       return;
     }
@@ -375,7 +513,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       controller.abort();
       if (pollTimer !== null) clearInterval(pollTimer);
     };
-  }, [ready, token, status, client, reconnectTick, routerState.endpointEpoch]);
+  }, [ready, token, isOffline, client, reconnectTick, routerState.endpointEpoch]);
 
   const value = useMemo<SessionContextValue>(
     () => ({

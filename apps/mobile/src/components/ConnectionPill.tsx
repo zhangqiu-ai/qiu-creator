@@ -52,14 +52,14 @@ export function ConnectionPill({
     status === 'online'
       ? effectiveLatency !== null
         ? `${routeLabel} · ${effectiveLatency}ms`
-        : compact
-          ? routeLabel
-          : `Mac 已連線（${routeLabel}）`
+        : routeLabel
       : status === 'reconnecting'
-        ? '連線中…'
+        ? '連線中'
         : status === 'unconfigured'
-          ? '尚未設定權杖'
-          : 'Mac 離線';
+          ? compact
+            ? '未連線'
+            : '尚未連線'
+          : '離線';
 
   const handlePress = () => {
     hapticLight();
@@ -85,7 +85,7 @@ export function ConnectionPill({
     >
       <View style={[styles.dot, { backgroundColor: dotColor }]} />
       <Text
-        style={[styles.label, { color: textColor }, { fontVariant: ['tabular-nums'] }]}
+        style={[styles.label, { color: textColor, fontVariant: ['tabular-nums'] }]}
         numberOfLines={1}
       >
         {label}
@@ -100,17 +100,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingVertical: 5,
     borderRadius: 999,
-    minHeight: 30,
+    minHeight: 28,
   },
   dot: {
-    width: 7,
-    height: 7,
+    width: 6.5,
+    height: 6.5,
     borderRadius: 999,
   },
   label: {
     fontSize: 12,
     fontWeight: '600',
+    letterSpacing: -0.1,
   },
 });

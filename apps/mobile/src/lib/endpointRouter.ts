@@ -5,15 +5,16 @@ export type ConnectionMode = 'auto' | 'lan' | 'remote';
 export type ActiveRoute = 'lan' | 'remote';
 
 export const DEFAULT_FALLBACK_URL = 'http://127.0.0.1:7420';
-export const DEFAULT_LAN_PROBE_TIMEOUT_MS = 1200;
-export const DEFAULT_REMOTE_PROBE_TIMEOUT_MS = 5000;
-export const DEFAULT_LAN_REQUEST_TIMEOUT_MS = 3500;
+export const DEFAULT_LAN_PROBE_TIMEOUT_MS = 2000;
+export const DEFAULT_REMOTE_PROBE_TIMEOUT_MS = 8000;
+export const DEFAULT_LAN_REQUEST_TIMEOUT_MS = 4000;
 
 export interface EndpointProbeResult {
   url: string;
   ok: boolean;
   latencyMs: number | null;
   version: string | null;
+  error?: string;
 }
 
 export interface EndpointRouterState {
@@ -47,6 +48,7 @@ export interface LegacyConnectionMigrationInput {
   lanUrl: string | null;
   remoteUrl: string | null;
   connectionMode: string | null;
+  hasToken?: boolean;
 }
 
 export interface MigratedConnectionConfig {
@@ -77,6 +79,26 @@ function parseIpv4Octets(host: string): [number, number, number, number] | null 
     nums.push(n);
   }
   return [nums[0] ?? 0, nums[1] ?? 0, nums[2] ?? 0, nums[3] ?? 0];
+}
+
+/**
+ * Returns true if the URL points to the device's own loopback interface
+ * (`localhost`, `::1`, or `127.0.0.0/8`), which is unreachable on a physical
+ * iPhone/iPad when connecting to a Mac server.
+ */
+export function isLoopbackUrl(raw: string): boolean {
+  const normalized = normalizeOptionalServerUrl(raw);
+  if (normalized === '') return false;
+  let hostname: string;
+  try {
+    hostname = new URL(normalized).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  } catch {
+    return false;
+  }
+  if (hostname === 'localhost' || hostname === '::1') return true;
+  const octets = parseIpv4Octets(hostname);
+  if (octets === null) return false;
+  return octets[0] === 127;
 }
 
 /**
@@ -111,6 +133,10 @@ export function isLanUrl(raw: string): boolean {
 /**
  * Migrate legacy single-URL storage (`qc.mobile.server_url`) into the dual
  * `lanUrl` + `remoteUrl` model without losing existing user configuration.
+ *
+ * Loopback legacy URLs (`127.0.0.1` / `localhost`) are dropped when no token
+ * is stored (or when they match the old simulator default) so physical devices
+ * never get poisoned with an unreachable `127.0.0.1:7420` LAN URL.
  */
 export function migrateLegacyConnection(
   input: LegacyConnectionMigrationInput,
@@ -124,7 +150,11 @@ export function migrateLegacyConnection(
   if (lanUrl === '' && remoteUrl === '' && input.legacyServerUrl !== null) {
     const legacy = normalizeOptionalServerUrl(input.legacyServerUrl);
     if (legacy !== '') {
-      if (isLanUrl(legacy)) {
+      if (isLoopbackUrl(legacy)) {
+        if (input.hasToken === true && legacy !== DEFAULT_FALLBACK_URL) {
+          lanUrl = legacy;
+        }
+      } else if (isLanUrl(legacy)) {
         lanUrl = legacy;
       } else {
         remoteUrl = legacy;
@@ -218,10 +248,11 @@ export class EndpointRouter {
   private readonly listeners = new Set<(state: EndpointRouterState) => void>();
 
   private inflightProbe: Promise<EndpointRouterState> | null = null;
+  private inflightLanUpgrade: Promise<EndpointRouterState | null> | null = null;
   private inflightFailover: Promise<boolean> | null = null;
 
   constructor(options: EndpointRouterOptions) {
-    this.fallbackUrl = normalizeOptionalServerUrl(options.fallbackUrl ?? DEFAULT_FALLBACK_URL);
+    this.fallbackUrl = normalizeOptionalServerUrl(options.fallbackUrl ?? '');
     this.lanUrl = normalizeOptionalServerUrl(options.lanUrl ?? '');
     this.remoteUrl = normalizeOptionalServerUrl(options.remoteUrl ?? '');
     this.mode = options.mode ?? 'auto';
@@ -295,14 +326,16 @@ export class EndpointRouter {
     if (this.mode === 'lan') {
       const effectiveLan = this.effectiveLanUrl();
       this.activeRoute = 'lan';
-      this.activeUrl = effectiveLan || this.remoteUrl || this.fallbackUrl;
+      this.activeUrl = effectiveLan || this.fallbackUrl;
     } else if (this.mode === 'remote') {
       this.activeRoute = 'remote';
-      this.activeUrl = this.remoteUrl || this.effectiveLanUrl() || this.fallbackUrl;
+      this.activeUrl = this.remoteUrl || this.fallbackUrl;
     } else {
-      // Auto mode: keep current route if its URL still exists, otherwise pick default.
+      // Auto mode: keep current route if its URL still exists and isn't a
+      // loopback URL shadowed by a real remoteUrl; otherwise pick default.
       const effectiveLan = this.effectiveLanUrl();
-      if (this.activeRoute === 'lan' && effectiveLan !== '') {
+      const lanShadowedByRemote = isLoopbackUrl(effectiveLan) && this.remoteUrl !== '';
+      if (this.activeRoute === 'lan' && effectiveLan !== '' && !lanShadowedByRemote) {
         this.activeUrl = effectiveLan;
       } else if (this.activeRoute === 'remote' && this.remoteUrl !== '') {
         this.activeUrl = this.remoteUrl;
@@ -322,39 +355,77 @@ export class EndpointRouter {
   async probeEndpoint(url: string, timeoutMs: number): Promise<EndpointProbeResult> {
     const cleanUrl = normalizeOptionalServerUrl(url);
     if (cleanUrl === '') {
-      return { url: '', ok: false, latencyMs: null, version: null };
+      return { url: '', ok: false, latencyMs: null, version: null, error: 'empty_url' };
     }
     const controller = new AbortController();
-    const timer = setTimeout(() => {
-      controller.abort();
-    }, timeoutMs);
+    let settled = false;
     const start = this.now();
+
+    let resolveTimeout: ((value: EndpointProbeResult) => void) | undefined;
+    const timeoutPromise = new Promise<EndpointProbeResult>((resolve) => {
+      resolveTimeout = resolve;
+    });
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        controller.abort();
+        resolveTimeout?.({
+          url: cleanUrl,
+          ok: false,
+          latencyMs: null,
+          version: null,
+          error: 'timeout',
+        });
+      }
+    }, timeoutMs);
+
+    const fetchPromise = (async (): Promise<EndpointProbeResult> => {
+      try {
+        const res = await this.baseFetch(`${cleanUrl}/health`, {
+          method: 'GET',
+          headers: { accept: 'application/json' },
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          return {
+            url: cleanUrl,
+            ok: false,
+            latencyMs: null,
+            version: null,
+            error: `http_${res.status}`,
+          };
+        }
+        const data: unknown = await res.json();
+        if (
+          typeof data !== 'object' ||
+          data === null ||
+          (data as Record<string, unknown>)['service'] !== 'creatorhub-mac-server'
+        ) {
+          return {
+            url: cleanUrl,
+            ok: false,
+            latencyMs: null,
+            version: null,
+            error: 'unexpected_service',
+          };
+        }
+        const rawVersion = (data as Record<string, unknown>)['version'];
+        return {
+          url: cleanUrl,
+          ok: true,
+          latencyMs: Math.max(1, this.now() - start),
+          version: typeof rawVersion === 'string' ? rawVersion : null,
+        };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'network_error';
+        return { url: cleanUrl, ok: false, latencyMs: null, version: null, error: message };
+      } finally {
+        settled = true;
+      }
+    })();
+
     try {
-      const res = await this.baseFetch(`${cleanUrl}/health`, {
-        method: 'GET',
-        headers: { accept: 'application/json' },
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        return { url: cleanUrl, ok: false, latencyMs: null, version: null };
-      }
-      const data: unknown = await res.json();
-      if (
-        typeof data !== 'object' ||
-        data === null ||
-        (data as Record<string, unknown>)['service'] !== 'creatorhub-mac-server'
-      ) {
-        return { url: cleanUrl, ok: false, latencyMs: null, version: null };
-      }
-      const rawVersion = (data as Record<string, unknown>)['version'];
-      return {
-        url: cleanUrl,
-        ok: true,
-        latencyMs: Math.max(1, this.now() - start),
-        version: typeof rawVersion === 'string' ? rawVersion : null,
-      };
-    } catch {
-      return { url: cleanUrl, ok: false, latencyMs: null, version: null };
+      return await Promise.race([fetchPromise, timeoutPromise]);
     } finally {
       clearTimeout(timer);
     }
@@ -379,6 +450,24 @@ export class EndpointRouter {
   }
 
   /**
+   * Silently probe LAN candidates in the background while currently connected
+   * via `'remote'` in `'auto'` mode. Only switches to `'lan'` if a LAN endpoint
+   * succeeds; never disrupts the active remote connection on failure.
+   */
+  probeLanUpgrade(): Promise<EndpointRouterState | null> {
+    if (this.mode !== 'auto' || this.activeRoute !== 'remote') {
+      return Promise.resolve(null);
+    }
+    if (this.inflightLanUpgrade !== null) {
+      return this.inflightLanUpgrade;
+    }
+    this.inflightLanUpgrade = this.runProbeLanUpgrade().finally(() => {
+      this.inflightLanUpgrade = null;
+    });
+    return this.inflightLanUpgrade;
+  }
+
+  /**
    * Learn candidate LAN URLs returned by `GET /api/v1/session`. In `'auto'`
    * mode, if no manual `lanUrl` is configured (or the manual `lanUrl` is
    * currently unreachable), probes discovered LAN candidates and adopts a
@@ -392,7 +481,7 @@ export class EndpointRouter {
     }
     const candidates = network.lan_urls
       .map((u) => normalizeOptionalServerUrl(u))
-      .filter((u) => u !== '');
+      .filter((u) => u !== '' && !isLoopbackUrl(u));
     if (candidates.length === 0) return null;
 
     this.discoveredLanUrls = candidates;
@@ -450,6 +539,7 @@ export class EndpointRouter {
       let onCallerAbort: (() => void) | null = null;
 
       let effectiveInit = init;
+      let timeoutRacePromise: Promise<never> | null = null;
       if (shouldGuardLanTimeout) {
         timeoutController = new AbortController();
         if (callerSignal !== undefined) {
@@ -462,14 +552,22 @@ export class EndpointRouter {
             callerSignal.addEventListener('abort', onCallerAbort, { once: true });
           }
         }
+        let rejectTimeout: ((reason: Error) => void) | undefined;
+        timeoutRacePromise = new Promise<never>((_resolve, reject) => {
+          rejectTimeout = reject;
+        });
         timer = setTimeout(() => {
           timeoutController?.abort();
+          rejectTimeout?.(new Error('LAN request timed out'));
         }, this.lanRequestTimeoutMs);
         effectiveInit = { ...init, signal: timeoutController.signal };
       }
 
       try {
-        return await this.baseFetch(targetUrl, effectiveInit);
+        const reqPromise = this.baseFetch(targetUrl, effectiveInit);
+        return timeoutRacePromise !== null
+          ? await Promise.race([reqPromise, timeoutRacePromise])
+          : await reqPromise;
       } catch (err) {
         // Respect caller-initiated cancellation without triggering failover.
         if (callerSignal?.aborted === true) {
@@ -509,22 +607,28 @@ export class EndpointRouter {
 
   private hasAlternateEndpoint(currentRoute: ActiveRoute): boolean {
     if (currentRoute === 'lan') return this.remoteUrl !== '';
-    return this.effectiveLanUrl() !== '';
+    const lan = this.effectiveLanUrl();
+    return lan !== '' && !isLoopbackUrl(lan);
   }
 
   private computeDefaultSelection(): { route: ActiveRoute; url: string } {
     const effectiveLan = this.effectiveLanUrl();
     if (this.mode === 'lan') {
-      return { route: 'lan', url: effectiveLan || this.remoteUrl || this.fallbackUrl };
+      return { route: 'lan', url: effectiveLan || this.fallbackUrl };
     }
     if (this.mode === 'remote') {
-      return { route: 'remote', url: this.remoteUrl || effectiveLan || this.fallbackUrl };
+      return { route: 'remote', url: this.remoteUrl || this.fallbackUrl };
     }
-    if (effectiveLan !== '') {
+    // Auto mode: prefer non-loopback LAN first; if LAN is empty or loopback
+    // and remoteUrl is configured, start on remoteUrl instead of 127.0.0.1.
+    if (effectiveLan !== '' && !isLoopbackUrl(effectiveLan)) {
       return { route: 'lan', url: effectiveLan };
     }
     if (this.remoteUrl !== '') {
       return { route: 'remote', url: this.remoteUrl };
+    }
+    if (effectiveLan !== '') {
+      return { route: 'lan', url: effectiveLan };
     }
     return { route: 'lan', url: this.fallbackUrl };
   }
@@ -554,6 +658,40 @@ export class EndpointRouter {
     if (reachable.length === 0) return null;
     reachable.sort((a, b) => (a.latencyMs ?? Infinity) - (b.latencyMs ?? Infinity));
     return reachable[0] ?? null;
+  }
+
+  private async runProbeLanUpgrade(): Promise<EndpointRouterState | null> {
+    const candidates: string[] = [];
+    const addCandidate = (url: string) => {
+      if (url === '' || candidates.includes(url)) return;
+      if (this.remoteUrl !== '' && isLoopbackUrl(url)) return;
+      candidates.push(url);
+    };
+    addCandidate(this.lanUrl);
+    for (const discovered of this.discoveredLanUrls) {
+      addCandidate(discovered);
+    }
+    if (candidates.length === 0) return null;
+
+    const winner = await this.probeLanCandidates(candidates);
+    if (winner === null) {
+      this.lanReachable = false;
+      this.lanLatencyMs = null;
+      this.emit();
+      return null;
+    }
+
+    this.lanReachable = true;
+    this.lanLatencyMs = winner.latencyMs;
+    if (winner.url !== this.lanUrl) {
+      this.adoptedDiscoveredLanUrl = winner.url;
+    }
+    if (this.mode === 'auto') {
+      this.switchRoute('lan', winner.url);
+    } else {
+      this.emit();
+    }
+    return this.getState();
   }
 
   private async runResolveBestEndpoint(): Promise<EndpointRouterState> {
@@ -625,6 +763,13 @@ export class EndpointRouter {
       this.switchRoute('lan', lanRes.url);
     } else if (remoteRes !== null && remoteRes.ok) {
       this.switchRoute('remote', remoteRes.url);
+    } else if (
+      this.activeRoute === 'lan' &&
+      this.remoteUrl !== '' &&
+      (effectiveLan === '' || isLoopbackUrl(effectiveLan))
+    ) {
+      // Never leave activeUrl stuck on an empty or loopback LAN address when remoteUrl is configured.
+      this.switchRoute('remote', this.remoteUrl);
     } else {
       this.emit();
     }

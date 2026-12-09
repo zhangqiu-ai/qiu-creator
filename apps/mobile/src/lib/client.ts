@@ -6,6 +6,7 @@ import {
 } from '@qiu-creator/api-client';
 import type { SessionNetwork } from '@qiu-creator/contracts';
 import { fetch as expoFetch } from 'expo/fetch';
+import { DEFAULT_REMOTE_PROBE_TIMEOUT_MS, normalizeOptionalServerUrl } from './endpointRouter';
 import { normalizeServerUrl } from './storage';
 
 /**
@@ -41,6 +42,52 @@ export const nativeFetch: FetchLike = async (input, init) => {
   return expoFetch(input, fetchInit);
 };
 
+/**
+ * Wraps a `FetchLike` with both `AbortController` and a `Promise.race` safety
+ * timer so a stuck native iOS socket never hangs indefinitely.
+ */
+export function createTimedFetch(
+  baseFetch: FetchLike,
+  timeoutMs: number = DEFAULT_REMOTE_PROBE_TIMEOUT_MS,
+): FetchLike {
+  return async (input, init) => {
+    const controller = new AbortController();
+    const callerSignal = init?.signal ?? undefined;
+    let onCallerAbort: (() => void) | null = null;
+    if (callerSignal !== undefined) {
+      if (callerSignal.aborted) {
+        controller.abort();
+      } else {
+        onCallerAbort = () => {
+          controller.abort();
+        };
+        callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+      }
+    }
+
+    let rejectTimeout: ((reason: Error) => void) | undefined;
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      rejectTimeout = reject;
+    });
+    const timer = setTimeout(() => {
+      controller.abort();
+      rejectTimeout?.(new Error('Request timed out'));
+    }, timeoutMs);
+
+    try {
+      return await Promise.race([
+        baseFetch(input, { ...init, signal: controller.signal }),
+        timeoutPromise,
+      ]);
+    } finally {
+      clearTimeout(timer);
+      if (callerSignal !== undefined && onCallerAbort !== null) {
+        callerSignal.removeEventListener('abort', onCallerAbort);
+      }
+    }
+  };
+}
+
 export function createMobileClient(
   serverUrl: string | (() => string),
   token: string,
@@ -63,8 +110,33 @@ export interface HealthPingResult {
   network?: SessionNetwork;
 }
 
-export async function pingMacServer(serverUrl: string, token: string): Promise<HealthPingResult> {
-  const client = createMobileClient(serverUrl, token);
+export interface PingMacServerOptions {
+  timeoutMs?: number;
+  fetch?: FetchLike;
+}
+
+export async function pingMacServer(
+  serverUrl: string,
+  token: string,
+  options?: PingMacServerOptions,
+): Promise<HealthPingResult> {
+  const cleanUrl = normalizeOptionalServerUrl(serverUrl);
+  if (cleanUrl === '') {
+    return {
+      ok: false,
+      latencyMs: 0,
+      version: null,
+      authOk: false,
+      sessionName: null,
+      errorMessage: '尚未設定 Mac 服務位址',
+    };
+  }
+
+  const timedFetch = createTimedFetch(
+    options?.fetch ?? nativeFetch,
+    options?.timeoutMs ?? DEFAULT_REMOTE_PROBE_TIMEOUT_MS,
+  );
+  const client = createMobileClient(cleanUrl, token, timedFetch);
   const start = Date.now();
   try {
     const health = await client.health();
@@ -76,7 +148,7 @@ export async function pingMacServer(serverUrl: string, token: string): Promise<H
         version: health.version,
         authOk: false,
         sessionName: null,
-        errorMessage: '服務已回應，請輸入 6 位配對碼或貼上存取權杖',
+        errorMessage: '服務已回應，請配對裝置或貼上權杖',
       };
     }
     try {
@@ -122,7 +194,7 @@ export function formatApiError(err: unknown): string {
   }
   if (err instanceof Error) {
     if (/network|fetch|failed to connect|timed out|abort/i.test(err.message)) {
-      return '無法連線至 Mac 服務，請確認服務正在執行且網路可達';
+      return '無法連線至 Mac 服務，請確認服務運作中且網路可達';
     }
     return err.message;
   }
