@@ -43,9 +43,10 @@ import { WechatPreviewWebView } from '../components/WechatPreviewWebView';
 import { WechatUploadStepper } from '../components/WechatUploadStepper';
 import { WorkAssetsStrip } from '../components/WorkAssetsStrip';
 import { WorkMetaSheet } from '../components/WorkMetaSheet';
+import { useLocale, t, type MessageKey } from '../i18n';
 import { ApiError, formatApiError } from '../lib/client';
 import { coverAspectRatioLabel, defaultAspectRatioForPlatform } from '../lib/coverHelpers';
-import { countChars, formatRelativeTime, PLATFORM_LABELS, PLATFORM_ORDER } from '../lib/format';
+import { countChars, formatRelativeTime, platformLabel, PLATFORM_ORDER } from '../lib/format';
 import {
   hapticError,
   hapticLight,
@@ -79,12 +80,6 @@ import { useTheme } from '../theme/theme';
 type Stage = 'create' | 'adapt' | 'publish';
 type EditorMode = 'visual' | 'source';
 
-const STAGE_OPTIONS: readonly { value: Stage; label: string }[] = [
-  { value: 'create', label: '創作' },
-  { value: 'adapt', label: '適配' },
-  { value: 'publish', label: '發布' },
-];
-
 export interface WorkDetailScreenProps {
   workId: string;
   onBack?: () => void;
@@ -101,23 +96,30 @@ export function WorkDetailScreen({
   const insets = useSafeAreaInsets();
   const router = useRouter();
 
+  useLocale();
   const { client, status, changeEpoch, activeServerUrl } = useSession();
   const { theme } = useTheme();
   const { colors, v2 } = theme;
+
+  const stageOptions: readonly { value: Stage; label: string }[] = [
+    { value: 'create', label: t('mobile.stageCreate') },
+    { value: 'adapt', label: t('mobile.stageAdapt') },
+    { value: 'publish', label: t('mobile.stagePublish') },
+  ];
 
   const [stage, setStage] = useState<Stage>('create');
   const [work, setWork] = useState<WorkDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Stage 1: 創作 (Visual & Source Markdown editor)
+  // Stage 1: Create (Visual & Source Markdown editor)
   const [titleDraft, setTitleDraft] = useState('');
   const [frontMatter, setFrontMatter] = useState('');
   const [bodyDraft, setBodyDraft] = useState('');
   const [editorMode, setEditorMode] = useState<EditorMode>('visual');
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saveStateLabel, setSaveStateLabel] = useState<string>('已同步');
+  const [saveStateKey, setSaveStateKey] = useState<MessageKey>('mobile.saveSynced');
   const [aiOpen, setAiOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [metaSheetOpen, setMetaSheetOpen] = useState(false);
@@ -146,16 +148,19 @@ export function WorkDetailScreen({
     setMediaBundle((prev) => rewriteWorkMediaBundleOrigin(prev, activeServerUrl));
   }, [activeServerUrl]);
 
-  // Stage 2: 適配 (4-platform variants)
+  // Stage 2: Adapt (4-platform variants)
   const [platform, setPlatform] = useState<CreatorPlatform>('xiaohongshu');
   const [variants, setVariants] = useState<VariantView[]>([]);
   const [variantTitle, setVariantTitle] = useState('');
   const [variantSummary, setVariantSummary] = useState('');
   const [variantTagsText, setVariantTagsText] = useState('');
   const [variantSaving, setVariantSaving] = useState(false);
-  const [variantSavedNote, setVariantSavedNote] = useState<string | null>(null);
+  const [variantSavedNote, setVariantSavedNote] = useState<{
+    kind: 'saved' | 'cover';
+    platform: CreatorPlatform;
+  } | null>(null);
 
-  // Stage 3: 發布 (Preview + Publish Checklist + WeChat Draft Delivery)
+  // Stage 3: Publish (Preview + Publish Checklist + WeChat Draft Delivery)
   const [publishAccounts, setPublishAccounts] = useState<PublishAccount[]>([]);
   const [publications, setPublications] = useState<Publication[]>([]);
   const [sendingDraft, setSendingDraft] = useState(false);
@@ -195,7 +200,7 @@ export function WorkDetailScreen({
       setFrontMatter(split.frontMatter);
       setBodyDraft(split.bodyContent);
       setDirty(false);
-      setSaveStateLabel('已同步');
+      setSaveStateKey('mobile.saveSynced');
       setVariants(variantList.items);
       setError(null);
       void refreshMedia(detail, variantList.items);
@@ -276,7 +281,7 @@ export function WorkDetailScreen({
       if (work === null || saving) return;
       const cleanTitle = titleDraft.trim() === '' ? work.title : titleDraft.trim();
       setSaving(true);
-      setSaveStateLabel('儲存中…');
+      setSaveStateKey('mobile.saveSaving');
       try {
         const updated = await client.works.patch(work.id, {
           base_revision: work.current_revision_id,
@@ -285,7 +290,7 @@ export function WorkDetailScreen({
         });
         setWork(updated);
         setDirty(false);
-        setSaveStateLabel('已儲存');
+        setSaveStateKey('mobile.saveSaved');
         await clearOfflineDraft(work.id);
         setHasLocalOfflineDraft(false);
         setPendingOfflineDraft(null);
@@ -297,21 +302,17 @@ export function WorkDetailScreen({
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
           hapticWarning();
-          setSaveStateLabel('版本衝突（409）');
-          Alert.alert(
-            '版本衝突（409）',
-            '這篇作品已在 Mac 或其他裝置更新，為保護原稿未覆蓋。要重新載入最新版本嗎？',
-            [
-              { text: '留在目前草稿', style: 'cancel' },
-              {
-                text: '重新載入最新',
-                style: 'destructive',
-                onPress: () => {
-                  void loadWork();
-                },
+          setSaveStateKey('mobile.saveConflict409');
+          Alert.alert(t('mobile.conflictAlertTitle'), t('mobile.conflictAlertDesc'), [
+            { text: t('mobile.conflictKeepLocal'), style: 'cancel' },
+            {
+              text: t('mobile.conflictReloadLatest'),
+              style: 'destructive',
+              onPress: () => {
+                void loadWork();
               },
-            ],
-          );
+            },
+          ]);
         } else if (
           !(err instanceof ApiError) ||
           status === 'offline' ||
@@ -324,12 +325,12 @@ export function WorkDetailScreen({
             baseRevision: work.current_revision_id,
           });
           setHasLocalOfflineDraft(true);
-          setSaveStateLabel('已暫存本機');
+          setSaveStateKey('mobile.saveOfflineCached');
           hapticWarning();
         } else {
           hapticError();
-          setSaveStateLabel('儲存失敗');
-          if (manual) Alert.alert('儲存失敗', formatApiError(err));
+          setSaveStateKey('mobile.saveFailed');
+          if (manual) Alert.alert(t('mobile.saveFailed'), formatApiError(err));
         }
       } finally {
         setSaving(false);
@@ -359,32 +360,28 @@ export function WorkDetailScreen({
           setDirty(false);
           setHasLocalOfflineDraft(false);
           setPendingOfflineDraft(null);
-          setSaveStateLabel('已自動續傳');
+          setSaveStateKey('mobile.saveAutoResumed');
           hapticSuccess();
           const refreshedVariants = await client.variants.list(synced.id);
           setVariants(refreshedVariants.items);
           void refreshMedia(synced, refreshedVariants.items);
         } else if (currentResult.status === 'conflict') {
           hapticWarning();
-          setSaveStateLabel('續傳衝突（409）');
-          Alert.alert(
-            '離線草稿版本衝突（409）',
-            '連回 Mac 後發現這篇作品已在其他裝置更新。為保護原稿，你的本機草稿已保留且未覆蓋遠端內容。',
-            [
-              { text: '保留本機草稿', style: 'cancel' },
-              {
-                text: '重新載入最新',
-                style: 'destructive',
-                onPress: () => {
-                  void clearOfflineDraft(workId).then(() => {
-                    setHasLocalOfflineDraft(false);
-                    setPendingOfflineDraft(null);
-                    void loadWork();
-                  });
-                },
+          setSaveStateKey('mobile.saveResumeConflict409');
+          Alert.alert(t('mobile.offlineConflictTitle'), t('mobile.offlineConflictDesc'), [
+            { text: t('mobile.offlineKeepLocal'), style: 'cancel' },
+            {
+              text: t('mobile.conflictReloadLatest'),
+              style: 'destructive',
+              onPress: () => {
+                void clearOfflineDraft(workId).then(() => {
+                  setHasLocalOfflineDraft(false);
+                  setPendingOfflineDraft(null);
+                  void loadWork();
+                });
               },
-            ],
-          );
+            },
+          ]);
         }
       } finally {
         flushingDraftsRef.current = false;
@@ -400,7 +397,7 @@ export function WorkDetailScreen({
     setFrontMatter(split.frontMatter);
     setBodyDraft(split.bodyContent);
     setDirty(true);
-    setSaveStateLabel('已恢復本機草稿');
+    setSaveStateKey('mobile.saveRestoredOffline');
     setPendingOfflineDraft(null);
   }, [pendingOfflineDraft]);
 
@@ -418,7 +415,7 @@ export function WorkDetailScreen({
       bodySelectionRef.current = result.selection;
       setBodyDraft(result.text);
       setDirty(true);
-      setSaveStateLabel('尚未儲存');
+      setSaveStateKey('mobile.saveUnsaved');
     },
     [bodyDraft],
   );
@@ -431,7 +428,7 @@ export function WorkDetailScreen({
       setFrontMatter(split.frontMatter);
       setBodyDraft(split.bodyContent);
       setDirty(false);
-      setSaveStateLabel('已恢復版本');
+      setSaveStateKey('mobile.saveRestoredRevision');
       setPendingOfflineDraft(null);
       setHasLocalOfflineDraft(false);
       void clearOfflineDraft(updatedWork.id);
@@ -477,13 +474,13 @@ export function WorkDetailScreen({
         setVariants(nextVariants);
         await refreshMedia(work, nextVariants);
         hapticSuccess();
-        setVariantSavedNote(`已更新 ${PLATFORM_LABELS[plat]} 封面`);
+        setVariantSavedNote({ kind: 'cover', platform: plat });
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
           hapticWarning();
-          Alert.alert('平台版本衝突（409）', '該平台設定已在其他裝置更新，將重新載入最新內容。', [
+          Alert.alert(t('mobile.adaptConflictTitle'), t('mobile.adaptConflictDesc'), [
             {
-              text: '重新載入',
+              text: t('mobile.reload'),
               onPress: () => {
                 void loadWork();
               },
@@ -491,7 +488,7 @@ export function WorkDetailScreen({
           ]);
         } else {
           hapticError();
-          Alert.alert('更新封面失敗', formatApiError(err));
+          Alert.alert(t('mobile.adaptCoverUpdateFailed'), formatApiError(err));
         }
       }
     },
@@ -516,7 +513,10 @@ export function WorkDetailScreen({
         viewable.push({ uri, caption: item.label });
       }
       if (viewable.length === 0) {
-        Alert.alert(asset.label, asset.missing ? '找不到此素材檔案。' : '素材尚未準備就緒。');
+        Alert.alert(
+          asset.label,
+          asset.missing ? t('mobile.stripAssetMissingDesc') : t('mobile.stripAssetNotReadyDesc'),
+        );
         return;
       }
       openLightbox(viewable, targetIndex);
@@ -534,7 +534,7 @@ export function WorkDetailScreen({
       }
       try {
         const attached = await client.works.attachMedia(work.id, asset.id);
-        const rawLabel = asset.display_name ?? asset.original_name ?? '圖片';
+        const rawLabel = asset.display_name ?? asset.original_name ?? t('mobile.defaultImageLabel');
         const alt = rawLabel.replace(/\.[^.]+$/, '');
         const trimmed = bodyDraft.trimEnd();
         const nextBody =
@@ -551,7 +551,7 @@ export function WorkDetailScreen({
         });
         setWork(updated);
         setDirty(false);
-        setSaveStateLabel('已儲存');
+        setSaveStateKey('mobile.saveSaved');
         const refreshedVariants = await client.variants.list(work.id);
         setVariants(refreshedVariants.items);
         await refreshMedia(updated, refreshedVariants.items);
@@ -589,8 +589,8 @@ export function WorkDetailScreen({
     setVariantSavedNote(null);
     const parsedTags = variantTagsText
       .split(/[\s,，#]+/)
-      .map((t) => t.trim())
-      .filter((t) => t !== '');
+      .map((tag) => tag.trim())
+      .filter((tag) => tag !== '');
 
     try {
       const limits = PLATFORM_LIMITS[platform];
@@ -604,13 +604,13 @@ export function WorkDetailScreen({
       });
       setVariants((prev) => prev.map((v) => (v.platform === platform ? updated : v)));
       hapticSuccess();
-      setVariantSavedNote(`已儲存 ${PLATFORM_LABELS[platform]} 適配設定`);
+      setVariantSavedNote({ kind: 'saved', platform });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         hapticWarning();
-        Alert.alert('平台版本衝突（409）', '該平台欄位已在其他裝置更新，將重新載入最新內容。', [
+        Alert.alert(t('mobile.adaptConflictTitle'), t('mobile.adaptConflictDesc'), [
           {
-            text: '重新載入',
+            text: t('mobile.reload'),
             onPress: () => {
               void loadWork();
             },
@@ -618,7 +618,7 @@ export function WorkDetailScreen({
         ]);
       } else {
         hapticError();
-        Alert.alert('儲存失敗', formatApiError(err));
+        Alert.alert(t('mobile.saveFailed'), formatApiError(err));
       }
     } finally {
       setVariantSaving(false);
@@ -644,10 +644,7 @@ export function WorkDetailScreen({
     if (work === null || sendingDraft) return;
     const account = publishAccounts[0];
     if (account === undefined) {
-      Alert.alert(
-        '尚未連結公眾號帳號',
-        '請先在 Mac 端完成公眾號與 Cloudflare Relay 設定（金鑰僅存於 Mac）。',
-      );
+      Alert.alert(t('mobile.wechatNoAccountAlertTitle'), t('mobile.wechatNoAccountAlertDesc'));
       return;
     }
 
@@ -662,20 +659,16 @@ export function WorkDetailScreen({
 
     if (coverAssetId === null) {
       hapticWarning();
-      Alert.alert(
-        '尚未指定公眾號封面',
-        '傳送到公眾號草稿箱需要一張 2.35:1 封面圖，你可以立即從本篇素材挑選或使用 AI 生成封面。',
-        [
-          { text: '取消', style: 'cancel' },
-          {
-            text: '更換／AI 生成封面',
-            onPress: () => {
-              setCoverPickerPlatform('wechat_mp');
-              setCoverPickerOpen(true);
-            },
+      Alert.alert(t('mobile.wechatNoCoverAlertTitle'), t('mobile.wechatNoCoverAlertDesc'), [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('mobile.adaptCoverChangeBtn'),
+          onPress: () => {
+            setCoverPickerPlatform('wechat_mp');
+            setCoverPickerOpen(true);
           },
-        ],
-      );
+        },
+      ]);
       return;
     }
 
@@ -706,7 +699,7 @@ export function WorkDetailScreen({
       hapticSuccess();
     } catch (err) {
       hapticError();
-      Alert.alert('傳送失敗', formatApiError(err));
+      Alert.alert(t('mobile.wechatSendFailed'), formatApiError(err));
     } finally {
       setSendingDraft(false);
     }
@@ -724,10 +717,16 @@ export function WorkDetailScreen({
     if (activeVariant !== null) {
       if (activeVariant.cover !== null && 'asset_id' in activeVariant.cover) {
         const id = activeVariant.cover.asset_id;
-        push(mediaBundle.assetFullUrls[id] ?? mediaBundle.assetThumbUrls[id], '封面');
+        push(
+          mediaBundle.assetFullUrls[id] ?? mediaBundle.assetThumbUrls[id],
+          t('mobile.defaultCoverLabel'),
+        );
       }
       for (const id of activeVariant.images) {
-        push(mediaBundle.assetFullUrls[id] ?? mediaBundle.assetThumbUrls[id], '配圖');
+        push(
+          mediaBundle.assetFullUrls[id] ?? mediaBundle.assetThumbUrls[id],
+          t('mobile.defaultIllustrationLabel'),
+        );
       }
     }
 
@@ -787,9 +786,9 @@ export function WorkDetailScreen({
       <View style={[styles.root, { backgroundColor: colors.bg }]}>
         <EmptyState
           icon="exclamationmark.triangle.fill"
-          title="無法開啟作品"
-          description={error ?? '找不到這篇作品。'}
-          actionLabel="重新載入"
+          title={t('mobile.editorLoadFailedTitle')}
+          description={error ?? t('mobile.editorNotFoundDesc')}
+          actionLabel={t('mobile.reload')}
           onAction={() => void loadWork()}
         />
       </View>
@@ -829,6 +828,14 @@ export function WorkDetailScreen({
         ? work.media.cover.item.asset_id
         : null;
 
+  const aiActiveFg = theme.isDark ? colors.bg : '#ffffff';
+  const variantSavedBannerText =
+    variantSavedNote === null
+      ? null
+      : variantSavedNote.kind === 'cover'
+        ? t('mobile.adaptCoverUpdatedNote', { platform: platformLabel(variantSavedNote.platform) })
+        : t('mobile.adaptSavedNote', { platform: platformLabel(variantSavedNote.platform) });
+
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
       {/* Top Bar (inline header for iPad or custom nav) + 3-Stage Switcher */}
@@ -850,10 +857,13 @@ export function WorkDetailScreen({
                   hapticLight();
                   onBack();
                 }}
+                hitSlop={4}
                 style={styles.backBtn}
               >
                 <SymbolIcon name="chevron.left" size={16} color={colors.accent} weight="semibold" />
-                <Text style={[styles.backText, { color: colors.accent }]}>作品庫</Text>
+                <Text style={[styles.backText, { color: colors.accent }]}>
+                  {t('mobile.headerWorks')}
+                </Text>
               </Pressable>
             )}
             <Text style={[styles.inlineTitle, { color: colors.ink }]} numberOfLines={1}>
@@ -865,14 +875,15 @@ export function WorkDetailScreen({
 
         <View style={styles.stageRow}>
           <View style={styles.stageSegment}>
-            <SegmentedControl options={STAGE_OPTIONS} value={stage} onChange={setStage} />
+            <SegmentedControl options={stageOptions} value={stage} onChange={setStage} />
           </View>
           <Pressable
             onPress={() => {
               hapticLight();
               setAiOpen((prev) => !prev);
             }}
-            accessibilityLabel="開啟頁間 AI 助手"
+            hitSlop={4}
+            accessibilityLabel={t('mobile.editorOpenAiA11y')}
             style={({ pressed }) => [
               styles.aiBtn,
               {
@@ -886,11 +897,11 @@ export function WorkDetailScreen({
             <SymbolIcon
               name="sparkles"
               size={14}
-              color={aiOpen ? '#ffffff' : v2.accentAi}
+              color={aiOpen ? aiActiveFg : v2.accentAi}
               weight="semibold"
             />
-            <Text style={[styles.aiBtnText, { color: aiOpen ? '#ffffff' : colors.ink }]}>
-              AI 助手
+            <Text style={[styles.aiBtnText, { color: aiOpen ? aiActiveFg : colors.ink }]}>
+              {t('mobile.editorAiBtn')}
             </Text>
           </Pressable>
 
@@ -899,8 +910,9 @@ export function WorkDetailScreen({
               hapticLight();
               setHistoryOpen(true);
             }}
+            hitSlop={4}
             accessibilityRole="button"
-            accessibilityLabel="版本歷史"
+            accessibilityLabel={t('mobile.editorHistoryA11y')}
             style={({ pressed }) => [
               styles.headerIconBtn,
               {
@@ -924,8 +936,9 @@ export function WorkDetailScreen({
               hapticLight();
               setMetaSheetOpen(true);
             }}
+            hitSlop={4}
             accessibilityRole="button"
-            accessibilityLabel="更多與作品管理"
+            accessibilityLabel={t('mobile.editorMoreA11y')}
             style={({ pressed }) => [
               styles.headerIconBtn,
               {
@@ -956,21 +969,30 @@ export function WorkDetailScreen({
           <View style={styles.offlineBannerInfo}>
             <SymbolIcon name="exclamationmark.triangle.fill" size={14} color={colors.warn} />
             <Text style={[styles.offlineBannerText, { color: colors.warn }]} numberOfLines={1}>
-              發現本機未同步草稿
+              {t('mobile.saveOfflineFound')}
             </Text>
           </View>
           <View style={styles.offlineBannerActions}>
             <Pressable
               onPress={handleRestoreOfflineDraft}
+              hitSlop={8}
               style={({ pressed }) => [
                 styles.offlineActionBtn,
                 { backgroundColor: colors.warn, opacity: pressed ? 0.8 : 1 },
               ]}
             >
-              <Text style={styles.offlineActionPrimaryText}>恢復</Text>
+              <Text
+                style={[
+                  styles.offlineActionPrimaryText,
+                  { color: theme.isDark ? colors.bg : '#ffffff' },
+                ]}
+              >
+                {t('common.restore')}
+              </Text>
             </Pressable>
             <Pressable
               onPress={handleDiscardOfflineDraft}
+              hitSlop={8}
               style={({ pressed }) => [
                 styles.offlineActionBtn,
                 {
@@ -981,7 +1003,9 @@ export function WorkDetailScreen({
                 },
               ]}
             >
-              <Text style={[styles.offlineActionSecondaryText, { color: colors.warn }]}>捨棄</Text>
+              <Text style={[styles.offlineActionSecondaryText, { color: colors.warn }]}>
+                {t('mobile.discard')}
+              </Text>
             </Pressable>
           </View>
         </View>
@@ -999,7 +1023,7 @@ export function WorkDetailScreen({
           >
             <SymbolIcon name="icloud.slash" size={13} color={colors.warn} />
             <Text style={[styles.offlineBannerText, { color: colors.warn }]} numberOfLines={1}>
-              已暫存本機，連回 Mac 後自動續傳
+              {t('mobile.saveOfflineBanner')}
             </Text>
           </View>
         )
@@ -1024,9 +1048,9 @@ export function WorkDetailScreen({
                   onChangeText={(text) => {
                     setTitleDraft(text);
                     setDirty(true);
-                    setSaveStateLabel('尚未儲存');
+                    setSaveStateKey('mobile.saveUnsaved');
                   }}
-                  placeholder="作品標題"
+                  placeholder={t('mobile.editorTitlePlaceholder')}
                   placeholderTextColor={colors.ink3}
                   style={[styles.docTitleInput, { color: colors.ink }]}
                   multiline
@@ -1038,7 +1062,7 @@ export function WorkDetailScreen({
                   ]}
                 />
 
-                {/* Work Assets Strip (本篇素材) */}
+                {/* Work Assets Strip */}
                 <WorkAssetsStrip
                   assets={mediaBundle.assets}
                   loading={mediaLoading}
@@ -1068,12 +1092,12 @@ export function WorkDetailScreen({
                     onChangeText={(text) => {
                       setBodyDraft(text);
                       setDirty(true);
-                      setSaveStateLabel('尚未儲存');
+                      setSaveStateKey('mobile.saveUnsaved');
                     }}
                     onSelectionChange={(event) => {
                       bodySelectionRef.current = event.nativeEvent.selection;
                     }}
-                    placeholder="開始用 Markdown 寫作…"
+                    placeholder={t('mobile.editorBodyPlaceholder')}
                     placeholderTextColor={colors.ink3}
                     style={[styles.docBodyInput, { color: colors.ink }]}
                     multiline
@@ -1096,7 +1120,7 @@ export function WorkDetailScreen({
                 />
               )}
 
-              {/* Editor Status Bar with 視覺 | 原碼 Toggle */}
+              {/* Editor Status Bar with Visual | Source Toggle */}
               <View
                 style={[
                   styles.statusBar,
@@ -1120,8 +1144,8 @@ export function WorkDetailScreen({
                 >
                   {(
                     [
-                      { value: 'visual', label: '視覺' },
-                      { value: 'source', label: '原碼' },
+                      { value: 'visual', label: t('mobile.editorModeVisual') },
+                      { value: 'source', label: t('mobile.editorModeSource') },
                     ] as const
                   ).map((opt) => {
                     const active = editorMode === opt.value;
@@ -1133,6 +1157,7 @@ export function WorkDetailScreen({
                           hapticSelection();
                           setEditorMode(opt.value);
                         }}
+                        hitSlop={6}
                         style={[styles.modePillBtn, active && { backgroundColor: colors.surface }]}
                       >
                         <Text
@@ -1155,12 +1180,13 @@ export function WorkDetailScreen({
                   style={[styles.statusMeta, { color: colors.ink3, fontVariant: ['tabular-nums'] }]}
                   numberOfLines={1}
                 >
-                  {countChars(bodyDraft)} 字 · {saveStateLabel}
+                  {t('mobile.charCount', { count: countChars(bodyDraft) })} · {t(saveStateKey)}
                 </Text>
 
                 <Pressable
                   onPress={() => void saveWork(true)}
                   disabled={saving || !dirty}
+                  hitSlop={4}
                   style={({ pressed }) => [
                     styles.savePill,
                     {
@@ -1178,7 +1204,7 @@ export function WorkDetailScreen({
                         { color: dirty ? colors.onAccent : colors.ink3 },
                       ]}
                     >
-                      {dirty ? '儲存原稿' : '已同步'}
+                      {dirty ? t('mobile.editorSaveBtn') : t('mobile.saveSynced')}
                     </Text>
                   )}
                 </Pressable>
@@ -1206,6 +1232,7 @@ export function WorkDetailScreen({
                         hapticSelection();
                         setPlatform(p);
                       }}
+                      hitSlop={4}
                       style={[
                         styles.platformChip,
                         {
@@ -1221,14 +1248,14 @@ export function WorkDetailScreen({
                           { color: selected ? colors.bg : colors.ink2 },
                         ]}
                       >
-                        {PLATFORM_LABELS[p]}
+                        {platformLabel(p)}
                       </Text>
                     </Pressable>
                   );
                 })}
               </ScrollView>
 
-              {/* Interactive Apple HIG Cover Card (QC-237 / QC-238) */}
+              {/* Interactive Apple HIG Cover Card */}
               <View
                 style={[
                   styles.adaptMediaCard,
@@ -1242,7 +1269,7 @@ export function WorkDetailScreen({
                 <View style={styles.coverCardHeader}>
                   <View style={styles.coverCardTitleRow}>
                     <Text style={[styles.formLabel, { color: colors.ink }]}>
-                      {PLATFORM_LABELS[platform]} 封面
+                      {t('mobile.adaptCoverTitle', { platform: platformLabel(platform) })}
                     </Text>
                     <View
                       style={[
@@ -1260,7 +1287,9 @@ export function WorkDetailScreen({
                     </View>
                   </View>
                   {activeCoverUri !== null && (
-                    <Text style={[styles.coverStatusText, { color: colors.ok }]}>已設定</Text>
+                    <Text style={[styles.coverStatusText, { color: colors.ok }]}>
+                      {t('mobile.adaptCoverSet')}
+                    </Text>
                   )}
                 </View>
 
@@ -1269,7 +1298,14 @@ export function WorkDetailScreen({
                     hapticLight();
                     if (activeCoverUri !== null) {
                       openLightbox(
-                        [{ uri: activeCoverUri, caption: `${PLATFORM_LABELS[platform]} 封面` }],
+                        [
+                          {
+                            uri: activeCoverUri,
+                            caption: t('mobile.adaptCoverTitle', {
+                              platform: platformLabel(platform),
+                            }),
+                          },
+                        ],
                         0,
                       );
                     } else {
@@ -1278,7 +1314,9 @@ export function WorkDetailScreen({
                     }
                   }}
                   accessibilityLabel={
-                    activeCoverUri !== null ? '預覽目前封面圖片' : '挑選或生成封面圖片'
+                    activeCoverUri !== null
+                      ? t('mobile.adaptCoverPreviewA11y')
+                      : t('mobile.adaptCoverPickA11y')
                   }
                   style={({ pressed }) => [
                     styles.coverPreviewBox,
@@ -1299,14 +1337,16 @@ export function WorkDetailScreen({
                         transition={180}
                       />
                       <View style={[styles.coverTag, { backgroundColor: colors.accent }]}>
-                        <Text style={styles.coverTagText}>目前封面</Text>
+                        <Text style={[styles.coverTagText, { color: colors.onAccent }]}>
+                          {t('mobile.adaptCoverCurrent')}
+                        </Text>
                       </View>
                     </>
                   ) : (
                     <View style={styles.coverEmptyInner}>
                       <SymbolIcon name="photo.on.rectangle.angled" size={26} color={colors.ink3} />
                       <Text style={[styles.coverEmptyText, { color: colors.ink3 }]}>
-                        尚無{PLATFORM_LABELS[platform]}封面圖片
+                        {t('mobile.adaptCoverEmpty', { platform: platformLabel(platform) })}
                       </Text>
                     </View>
                   )}
@@ -1330,14 +1370,19 @@ export function WorkDetailScreen({
                 >
                   <SymbolIcon name="sparkles" size={14} color={colors.accent} weight="semibold" />
                   <Text style={[styles.coverPickerBtnText, { color: colors.accent }]}>
-                    更換／AI 生成封面
+                    {t('mobile.adaptCoverChangeBtn')}
                   </Text>
                 </Pressable>
 
                 {platformPreviewImages.length > 1 && (
                   <View style={styles.extraImagesWrap}>
-                    <Text style={[styles.extraImagesLabel, { color: colors.ink3 }]}>
-                      本篇配圖（{platformPreviewImages.length}）
+                    <Text
+                      style={[
+                        styles.extraImagesLabel,
+                        { color: colors.ink3, fontVariant: ['tabular-nums'] },
+                      ]}
+                    >
+                      {t('mobile.adaptImagesCount', { count: platformPreviewImages.length })}
                     </Text>
                     <ScrollView
                       horizontal
@@ -1386,7 +1431,9 @@ export function WorkDetailScreen({
               >
                 <View style={styles.formRow}>
                   <View style={styles.formLabelRow}>
-                    <Text style={[styles.formLabel, { color: colors.ink2 }]}>平台標題</Text>
+                    <Text style={[styles.formLabel, { color: colors.ink2 }]}>
+                      {t('mobile.adaptTitleLabel')}
+                    </Text>
                     {limits.titleMaxChars !== null && (
                       <Text
                         style={[
@@ -1407,7 +1454,7 @@ export function WorkDetailScreen({
                   <TextInput
                     value={variantTitle}
                     onChangeText={setVariantTitle}
-                    placeholder="留空則跟隨原稿標題"
+                    placeholder={t('mobile.adaptTitlePlaceholder')}
                     placeholderTextColor={colors.ink3}
                     style={[styles.formInput, { color: colors.ink }]}
                   />
@@ -1424,7 +1471,9 @@ export function WorkDetailScreen({
                     <View style={styles.formRow}>
                       <View style={styles.formLabelRow}>
                         <Text style={[styles.formLabel, { color: colors.ink2 }]}>
-                          {platform === 'wechat_mp' ? '文章摘要' : '作品描述'}
+                          {platform === 'wechat_mp'
+                            ? t('mobile.adaptWechatSummaryLabel')
+                            : t('mobile.adaptSummaryLabel')}
                         </Text>
                         <Text
                           style={[
@@ -1444,7 +1493,7 @@ export function WorkDetailScreen({
                       <TextInput
                         value={variantSummary}
                         onChangeText={setVariantSummary}
-                        placeholder="輸入適合此平台的摘要或導語…"
+                        placeholder={t('mobile.adaptSummaryPlaceholder')}
                         placeholderTextColor={colors.ink3}
                         style={[styles.formInputMultiline, { color: colors.ink }]}
                         multiline
@@ -1462,17 +1511,24 @@ export function WorkDetailScreen({
 
                 <View style={styles.formRow}>
                   <View style={styles.formLabelRow}>
-                    <Text style={[styles.formLabel, { color: colors.ink2 }]}>話題標籤</Text>
+                    <Text style={[styles.formLabel, { color: colors.ink2 }]}>
+                      {t('mobile.adaptTagsLabel')}
+                    </Text>
                     {limits.tagsMax !== null && (
-                      <Text style={[styles.limitText, { color: colors.ink3 }]}>
-                        建議不超過 {limits.tagsMax} 個
+                      <Text
+                        style={[
+                          styles.limitText,
+                          { color: colors.ink3, fontVariant: ['tabular-nums'] },
+                        ]}
+                      >
+                        {t('mobile.adaptTagsLimitHint', { limit: limits.tagsMax })}
                       </Text>
                     )}
                   </View>
                   <TextInput
                     value={variantTagsText}
                     onChangeText={setVariantTagsText}
-                    placeholder="以空白或逗號分隔，例如：效率工具 創作筆記"
+                    placeholder={t('mobile.adaptTagsPlaceholder')}
                     placeholderTextColor={colors.ink3}
                     style={[styles.formInput, { color: colors.ink }]}
                   />
@@ -1491,16 +1547,16 @@ export function WorkDetailScreen({
                   <ActivityIndicator size="small" color={colors.onAccent} />
                 ) : (
                   <Text style={[styles.primaryBtnText, { color: colors.onAccent }]}>
-                    儲存 {PLATFORM_LABELS[platform]} 適配設定
+                    {t('mobile.adaptSaveBtn', { platform: platformLabel(platform) })}
                   </Text>
                 )}
               </Pressable>
 
-              {variantSavedNote !== null && (
+              {variantSavedBannerText !== null && (
                 <View style={[styles.okBanner, { backgroundColor: colors.okSoft }]}>
                   <SymbolIcon name="checkmark.circle.fill" size={15} color={colors.ok} />
                   <Text style={[styles.okBannerText, { color: colors.ok }]}>
-                    {variantSavedNote}
+                    {variantSavedBannerText}
                   </Text>
                 </View>
               )}
@@ -1524,6 +1580,7 @@ export function WorkDetailScreen({
                         hapticSelection();
                         setPlatform(p);
                       }}
+                      hitSlop={4}
                       style={[
                         styles.platformChip,
                         {
@@ -1539,14 +1596,14 @@ export function WorkDetailScreen({
                           { color: selected ? colors.bg : colors.ink2 },
                         ]}
                       >
-                        {PLATFORM_LABELS[p]}
+                        {platformLabel(p)}
                       </Text>
                     </Pressable>
                   );
                 })}
               </ScrollView>
 
-              {/* Live Publish Readiness Checklist (QC-239 / QC-241) */}
+              {/* Live Publish Readiness Checklist */}
               <PublishChecklistCard
                 workId={work.id}
                 platform={platform}
@@ -1580,19 +1637,29 @@ export function WorkDetailScreen({
                       <View style={styles.deliveryTitleWrap}>
                         <SymbolIcon name="paperplane.fill" size={16} color={colors.ok} />
                         <Text style={[styles.deliveryTitle, { color: colors.ink }]}>
-                          公眾號草稿箱直傳
+                          {t('mobile.wechatDirectTitle')}
                         </Text>
                       </View>
                       <Text style={[styles.deliveryStatus, { color: colors.ink3 }]}>
                         {publishAccounts.length > 0
-                          ? `已連結：${publishAccounts[0]?.name ?? ''}`
-                          : '尚未連結帳號'}
+                          ? t('mobile.wechatLinkedAccount', {
+                              name: publishAccounts[0]?.name ?? '',
+                            })
+                          : t('mobile.wechatNoAccount')}
                       </Text>
                     </View>
 
                     {!showWechatStepper && latestPub !== null && (
-                      <Text style={[styles.deliveryMeta, { color: colors.ink2 }]}>
-                        最近傳送：{latestPub.status} · {formatRelativeTime(latestPub.updated_at)}
+                      <Text
+                        style={[
+                          styles.deliveryMeta,
+                          { color: colors.ink2, fontVariant: ['tabular-nums'] },
+                        ]}
+                      >
+                        {t('mobile.wechatLastSent', {
+                          status: latestPub.status,
+                          time: formatRelativeTime(latestPub.updated_at),
+                        })}
                       </Text>
                     )}
 
@@ -1629,10 +1696,18 @@ export function WorkDetailScreen({
                       ]}
                     >
                       {sendingDraft ? (
-                        <ActivityIndicator size="small" color="#ffffff" />
+                        <ActivityIndicator
+                          size="small"
+                          color={theme.isDark ? colors.bg : '#ffffff'}
+                        />
                       ) : (
-                        <Text style={[styles.primaryBtnText, { color: '#ffffff' }]}>
-                          傳到草稿箱
+                        <Text
+                          style={[
+                            styles.primaryBtnText,
+                            { color: theme.isDark ? colors.bg : '#ffffff' },
+                          ]}
+                        >
+                          {t('mobile.wechatSendToDraftBtn')}
                         </Text>
                       )}
                     </Pressable>
@@ -1652,7 +1727,7 @@ export function WorkDetailScreen({
                   >
                     <View style={styles.simHeader}>
                       <Text style={[styles.simPlatform, { color: colors.accent }]}>
-                        {PLATFORM_LABELS[platform]} 模擬預覽
+                        {t('mobile.simPreviewTitle', { platform: platformLabel(platform) })}
                       </Text>
                       <Text
                         style={[
@@ -1660,13 +1735,17 @@ export function WorkDetailScreen({
                           { color: colors.ink3, fontVariant: ['tabular-nums'] },
                         ]}
                       >
-                        {previewModel.body.length}
-                        {previewModel.body.limit !== null ? ` / ${previewModel.body.limit}` : ''} 字
+                        {previewModel.body.limit !== null
+                          ? t('mobile.charCountWithLimit', {
+                              count: previewModel.body.length,
+                              limit: previewModel.body.limit,
+                            })
+                          : t('mobile.charCount', { count: previewModel.body.length })}
                       </Text>
                     </View>
 
                     <Text style={[styles.simTitle, { color: colors.ink }]}>
-                      {previewModel.title.shown || '未命名作品'}
+                      {previewModel.title.shown || t('mobile.untitledWork')}
                     </Text>
 
                     {platformPreviewImages.length > 0 && (
@@ -1703,7 +1782,7 @@ export function WorkDetailScreen({
                     )}
 
                     <Text style={[styles.simBody, { color: colors.ink2 }]}>
-                      {previewModel.body.text || '尚無正文內容。'}
+                      {previewModel.body.text || t('mobile.simEmptyBody')}
                     </Text>
 
                     {previewModel.tags.line !== '' && (
@@ -1862,6 +1941,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     minHeight: 38,
     borderRadius: 10,
+    borderCurve: 'continuous',
   },
   aiBtnText: {
     fontSize: 13,
@@ -1871,6 +1951,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 38,
     borderRadius: 10,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1901,11 +1982,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     minHeight: 28,
     borderRadius: 999,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
   offlineActionPrimaryText: {
-    color: '#ffffff',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -1969,12 +2050,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: 999,
+    borderCurve: 'continuous',
     padding: 2,
   },
   modePillBtn: {
     paddingHorizontal: 10,
     minHeight: 28,
     borderRadius: 999,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1988,7 +2071,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   adaptMediaCard: {
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     padding: 14,
     gap: 12,
   },
@@ -2007,6 +2091,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 6,
+    borderCurve: 'continuous',
   },
   ratioChipText: {
     fontSize: 11.5,
@@ -2020,6 +2105,7 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 152,
     borderRadius: 12,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   coverEmptyInner: {
@@ -2037,8 +2123,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    minHeight: 42,
-    borderRadius: 11,
+    minHeight: 44,
+    borderRadius: 12,
+    borderCurve: 'continuous',
   },
   coverPickerBtnText: {
     fontSize: 14.5,
@@ -2059,19 +2146,20 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 10,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   coverTag: {
     position: 'absolute',
-    left: 5,
-    top: 5,
-    paddingHorizontal: 5,
-    paddingVertical: 1.5,
-    borderRadius: 5,
+    left: 6,
+    top: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderCurve: 'continuous',
   },
   coverTagText: {
-    color: '#ffffff',
-    fontSize: 9.5,
+    fontSize: 10,
     fontWeight: '700',
   },
   simMediaRow: {
@@ -2081,6 +2169,7 @@ const styles = StyleSheet.create({
     width: 148,
     height: 112,
     borderRadius: 10,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   fullImg: {
@@ -2091,6 +2180,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     minHeight: 34,
     borderRadius: 999,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2113,6 +2203,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 15,
     minHeight: 36,
     borderRadius: 999,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2121,7 +2212,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   groupedForm: {
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   formRow: {
@@ -2157,8 +2249,9 @@ const styles = StyleSheet.create({
     marginLeft: 14,
   },
   primaryBtn: {
-    minHeight: 46,
-    borderRadius: 12,
+    minHeight: 44,
+    borderRadius: 14,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2170,7 +2263,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    borderRadius: 10,
+    borderRadius: 12,
+    borderCurve: 'continuous',
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
@@ -2179,7 +2273,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   deliveryCard: {
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     padding: 16,
     gap: 12,
   },
@@ -2206,7 +2301,8 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   simCard: {
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     padding: 16,
     gap: 10,
   },

@@ -55,6 +55,7 @@ export function Lightbox({
   origin,
   onIndex,
   onClose,
+  barActions,
   extra,
   content,
 }: {
@@ -63,6 +64,8 @@ export function Lightbox({
   origin: Rect | null;
   onIndex: (index: number) => void;
   onClose: () => void;
+  /** Optional actions shown on the right side of the top bar, beside copy and close. */
+  barActions?: (item: LightboxItem) => ReactNode;
   /** Extra controls for the current item (「在 Finder 顯示」 for files that cannot be shown). */
   extra?: (item: LightboxItem) => ReactNode;
   /** What to show for an item that is not a picture or player (a Markdown asset's text, QC-108); null for the icon. */
@@ -234,6 +237,7 @@ export function Lightbox({
     n: String(index + 1),
     total: String(items.length),
   });
+  const actions = barActions?.(item);
 
   return (
     <Root
@@ -264,6 +268,7 @@ export function Lightbox({
           <span className="lightbox__pos" aria-live="polite">
             {position}
           </span>
+          {actions != null && <span className="lightbox__actions">{actions}</span>}
           {isImage && !failed && (
             <button
               type="button"

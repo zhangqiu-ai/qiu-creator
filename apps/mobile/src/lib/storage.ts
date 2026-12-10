@@ -1,4 +1,4 @@
-import * as SecureStore from 'expo-secure-store';
+import type { LanguagePreference } from '@qiu-creator/i18n';
 import {
   DEFAULT_FALLBACK_URL,
   isLanUrl,
@@ -6,7 +6,7 @@ import {
   migrateLegacyConnection,
   normalizeOptionalServerUrl,
   type ConnectionMode,
-} from './endpointRouter';
+} from './endpointRouter.ts';
 
 export const DEFAULT_SERVER_URL = DEFAULT_FALLBACK_URL;
 
@@ -16,9 +16,89 @@ const KEY_REMOTE_URL = 'qc.mobile.remote_url';
 const KEY_CONNECTION_MODE = 'qc.mobile.connection_mode';
 const KEY_TOKEN = 'qc.mobile.token';
 const KEY_THEME = 'qc.mobile.theme_pref';
+export const KEY_LANGUAGE = 'qc.mobile.language_pref';
 
 export type ThemePreference = 'system' | 'light' | 'dark';
-export type { ConnectionMode };
+export type { ConnectionMode, LanguagePreference };
+
+interface SecureStoreLike {
+  getItemAsync: (key: string) => Promise<string | null>;
+  setItemAsync: (key: string, value: string) => Promise<void>;
+  deleteItemAsync: (key: string) => Promise<void>;
+}
+
+const memoryFallback = new Map<string, string>();
+let cachedSecureStore: SecureStoreLike | null | undefined;
+
+async function resolveSecureStore(): Promise<SecureStoreLike | null> {
+  if (cachedSecureStore !== undefined) {
+    return cachedSecureStore;
+  }
+  try {
+    const mod = (await import('expo-secure-store')) as Partial<SecureStoreLike>;
+    if (
+      typeof mod.getItemAsync === 'function' &&
+      typeof mod.setItemAsync === 'function' &&
+      typeof mod.deleteItemAsync === 'function'
+    ) {
+      cachedSecureStore = {
+        getItemAsync: mod.getItemAsync,
+        setItemAsync: mod.setItemAsync,
+        deleteItemAsync: mod.deleteItemAsync,
+      };
+      return cachedSecureStore;
+    }
+  } catch {
+    // Running outside React Native / Expo (e.g. Node unit tests)
+  }
+  cachedSecureStore = null;
+  return null;
+}
+
+async function readItem(key: string): Promise<string | null> {
+  const store = await resolveSecureStore();
+  if (store !== null) {
+    try {
+      const value = await store.getItemAsync(key);
+      if (value !== null) {
+        memoryFallback.set(key, value);
+        return value;
+      }
+    } catch {
+      // Unsigned Simulator Keychain (-34018) or restricted environment; fall back to memory.
+    }
+  }
+  return memoryFallback.get(key) ?? null;
+}
+
+async function writeItem(key: string, value: string): Promise<void> {
+  memoryFallback.set(key, value);
+  const store = await resolveSecureStore();
+  if (store !== null) {
+    try {
+      await store.setItemAsync(key, value);
+    } catch {
+      // Keep in-memory value active for the current session.
+    }
+  }
+}
+
+async function removeItem(key: string): Promise<void> {
+  memoryFallback.delete(key);
+  const store = await resolveSecureStore();
+  if (store !== null) {
+    try {
+      await store.deleteItemAsync(key);
+    } catch {
+      // Ignore Keychain deletion errors in restricted environments.
+    }
+  }
+}
+
+/** Clear in-memory storage fallback between unit tests. */
+export function resetMemoryStorageForTesting(): void {
+  memoryFallback.clear();
+}
 
 export interface StoredConnection {
   serverUrl: string;
@@ -31,11 +111,11 @@ export interface StoredConnection {
 export async function loadStoredConnection(): Promise<StoredConnection> {
   try {
     const [legacyServerUrl, lanUrl, remoteUrl, connectionMode, token] = await Promise.all([
-      SecureStore.getItemAsync(KEY_SERVER_URL),
-      SecureStore.getItemAsync(KEY_LAN_URL),
-      SecureStore.getItemAsync(KEY_REMOTE_URL),
-      SecureStore.getItemAsync(KEY_CONNECTION_MODE),
-      SecureStore.getItemAsync(KEY_TOKEN),
+      readItem(KEY_SERVER_URL),
+      readItem(KEY_LAN_URL),
+      readItem(KEY_REMOTE_URL),
+      readItem(KEY_CONNECTION_MODE),
+      readItem(KEY_TOKEN),
     ]);
     const cleanToken = (token ?? '').trim();
     const migrated = migrateLegacyConnection({
@@ -108,31 +188,18 @@ export async function saveStoredConnection(conn: SaveStoredConnectionInput): Pro
       : preferredLegacy;
   const cleanToken = conn.token.trim();
 
-  try {
-    await Promise.all([
-      legacyUrl === ''
-        ? SecureStore.deleteItemAsync(KEY_SERVER_URL)
-        : SecureStore.setItemAsync(KEY_SERVER_URL, legacyUrl),
-      cleanLan === ''
-        ? SecureStore.deleteItemAsync(KEY_LAN_URL)
-        : SecureStore.setItemAsync(KEY_LAN_URL, cleanLan),
-      cleanRemote === ''
-        ? SecureStore.deleteItemAsync(KEY_REMOTE_URL)
-        : SecureStore.setItemAsync(KEY_REMOTE_URL, cleanRemote),
-      SecureStore.setItemAsync(KEY_CONNECTION_MODE, cleanMode),
-      cleanToken === ''
-        ? SecureStore.deleteItemAsync(KEY_TOKEN)
-        : SecureStore.setItemAsync(KEY_TOKEN, cleanToken),
-    ]);
-  } catch {
-    // Unsigned iOS Simulator builds lack Keychain entitlements (-34018);
-    // keep the connection active in memory for the current session.
-  }
+  await Promise.all([
+    legacyUrl === '' ? removeItem(KEY_SERVER_URL) : writeItem(KEY_SERVER_URL, legacyUrl),
+    cleanLan === '' ? removeItem(KEY_LAN_URL) : writeItem(KEY_LAN_URL, cleanLan),
+    cleanRemote === '' ? removeItem(KEY_REMOTE_URL) : writeItem(KEY_REMOTE_URL, cleanRemote),
+    writeItem(KEY_CONNECTION_MODE, cleanMode),
+    cleanToken === '' ? removeItem(KEY_TOKEN) : writeItem(KEY_TOKEN, cleanToken),
+  ]);
 }
 
 export async function loadThemePreference(): Promise<ThemePreference> {
   try {
-    const raw = await SecureStore.getItemAsync(KEY_THEME);
+    const raw = await readItem(KEY_THEME);
     if (raw === 'light' || raw === 'dark' || raw === 'system') return raw;
     return 'system';
   } catch {
@@ -141,11 +208,25 @@ export async function loadThemePreference(): Promise<ThemePreference> {
 }
 
 export async function saveThemePreference(pref: ThemePreference): Promise<void> {
+  await writeItem(KEY_THEME, pref);
+}
+
+function isValidLanguagePreference(raw: string | null): raw is LanguagePreference {
+  return raw === 'system' || raw === 'zh-Hans' || raw === 'zh-Hant' || raw === 'en';
+}
+
+export async function loadStoredLanguagePreference(): Promise<LanguagePreference> {
   try {
-    await SecureStore.setItemAsync(KEY_THEME, pref);
+    const raw = await readItem(KEY_LANGUAGE);
+    return isValidLanguagePreference(raw) ? raw : 'system';
   } catch {
-    // Ignore storage errors in restricted environments
+    return 'system';
   }
+}
+
+export async function saveStoredLanguagePreference(pref: LanguagePreference): Promise<void> {
+  const safePref: LanguagePreference = isValidLanguagePreference(pref) ? pref : 'system';
+  await writeItem(KEY_LANGUAGE, safePref);
 }
 
 export function normalizeServerUrl(raw: string): string {

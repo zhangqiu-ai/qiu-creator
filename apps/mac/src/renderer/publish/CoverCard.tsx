@@ -1,6 +1,7 @@
 import {
   cropAround,
   coverRatio,
+  defaultWechatMasterCrops,
   imagesLimit,
   PLATFORM_COVER_RATIOS,
   type AssetRecord,
@@ -71,15 +72,29 @@ function useImageSize(src: string | null): { width: number; height: number } | n
 
 const round = (n: number) => Math.round(n * 10_000) / 10_000;
 
+/** Default crop box for a picture when no explicit crop is saved yet. */
+export function resolveDefaultCrop(
+  width: number,
+  height: number,
+  ratio: number,
+  wechatWindow?: 'main' | 'square',
+): CoverCrop {
+  if (wechatWindow === 'main') return defaultWechatMasterCrops(width, height).crop;
+  if (wechatWindow === 'square') return defaultWechatMasterCrops(width, height).crop_square;
+  return cropAround(width, height, ratio);
+}
+
 /**
  * One crop box on the picture. The crop is kept as fractions of the picture
- * (what the platform version stores); absent means the largest box centred,
- * as the service reads it. Moving and resizing are UI SDK's ImageCropper.
+ * (what the platform version stores); absent means the largest box centred
+ * (or left 2.35:1 / right 1:1 on a ~3.35:1 WeChat master), as the service
+ * reads it. Moving and resizing are UI SDK's ImageCropper.
  */
 function CropBox({
   src,
   ratio,
   crop,
+  wechatWindow,
   label,
   className,
   disabled,
@@ -88,6 +103,7 @@ function CropBox({
   src: string;
   ratio: number;
   crop: CoverCrop | undefined;
+  wechatWindow?: 'main' | 'square';
   label: string;
   className?: string;
   disabled: boolean;
@@ -96,14 +112,14 @@ function CropBox({
   const size = useImageSize(src);
   const fromFractions = useMemo(() => {
     if (size === null) return null;
-    const c = crop ?? cropAround(size.width, size.height, ratio);
+    const c = crop ?? resolveDefaultCrop(size.width, size.height, ratio, wechatWindow);
     return {
       x: c.x * size.width,
       y: c.y * size.height,
       width: c.w * size.width,
       height: c.h * size.height,
     };
-  }, [size, crop, ratio]);
+  }, [size, crop, ratio, wechatWindow]);
   const [px, setPx] = useState(fromFractions);
   useEffect(() => {
     setPx(fromFractions);
@@ -153,8 +169,13 @@ function CropBox({
   );
 }
 
+/** Display ratio label for the main crop box (`2.35:1` on 公眾號, even though AI generates a `3.35:1` dual-window master). */
+export function mainCropRatioLabel(platform: Platform): string {
+  return platform === 'wechat_mp' ? '2.35:1' : PLATFORM_COVER_RATIOS[platform];
+}
+
 function ratioLabel(platform: Platform): string {
-  const r = PLATFORM_COVER_RATIOS[platform];
+  const r = mainCropRatioLabel(platform);
   return platform === 'wechat_mp' ? `${r} ＋ 1:1` : r;
 }
 
@@ -317,7 +338,8 @@ export function CoverCard(
               src={picture}
               ratio={ratio}
               crop={shown?.crop}
-              label={t('publish.cropBox', { ratio: PLATFORM_COVER_RATIOS[platform] })}
+              wechatWindow={platform === 'wechat_mp' ? 'main' : undefined}
+              label={t('publish.cropBox', { ratio: mainCropRatioLabel(platform) })}
               disabled={false}
               onCommit={(c) => {
                 commitCrop('crop', c);
@@ -326,7 +348,7 @@ export function CoverCard(
             <figcaption className="pd-hint">
               {platform === 'wechat_mp'
                 ? t('publish.cropWechatMain')
-                : t('publish.cropHint', { ratio: PLATFORM_COVER_RATIOS[platform] })}
+                : t('publish.cropHint', { ratio: mainCropRatioLabel(platform) })}
             </figcaption>
           </figure>
           {platform === 'wechat_mp' && (
@@ -336,6 +358,7 @@ export function CoverCard(
                 src={picture}
                 ratio={1}
                 crop={shown?.crop_square}
+                wechatWindow="square"
                 label={t('publish.cropBox', { ratio: '1:1' })}
                 disabled={false}
                 onCommit={(c) => {

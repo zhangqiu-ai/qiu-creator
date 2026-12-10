@@ -12,6 +12,7 @@ import {
   type ImageRequest,
 } from '../src/renderer/ai-images.js';
 import { AiProviders } from '../src/renderer/ai-session.js';
+import { ratioDimensions, RATIOS } from '../src/renderer/AiImageTab.js';
 import { WorkSession } from '../src/renderer/work-session.js';
 
 /**
@@ -280,11 +281,20 @@ describe('ImageGenSession (QC-070)', () => {
     expect(session.job(panel)?.phase).toBe('ready');
   });
 
+  it('offers 3.35:1 WeChat dual-window cover ratio with horizontal preview dimensions', () => {
+    const wechat = RATIOS.find((r) => r.label === 'ai.ratioWechat');
+    expect(wechat).toEqual({ value: '3.35:1', label: 'ai.ratioWechat' });
+    expect(RATIOS.some((r) => r.value === '2.35:1')).toBe(false);
+    const dim = ratioDimensions('3.35:1');
+    expect(dim.width).toBeGreaterThan(dim.height);
+    expect(dim.width / dim.height).toBeCloseTo(3.35, 2);
+  });
+
   it('makes a cover from the title and text, discards, and a gone candidate says so', async () => {
     const { s, relay, ws, session, run, latest } = await start();
     await relay.images('#336633', '#663333');
     const key = await session.generate(
-      request({ purpose: 'cover', prompt: '', aspectRatio: '2.35:1' }),
+      request({ purpose: 'cover', prompt: '', aspectRatio: '3.35:1' }),
     );
     await run();
     expect(String(relay.generations[0]?.['prompt'])).toContain('京都散步');

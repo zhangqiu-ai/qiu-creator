@@ -15,13 +15,14 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLocale, t } from '../i18n';
 import { formatApiError } from '../lib/client';
 import {
   coverAspectRatioLabel,
   defaultAspectRatioForPlatform,
   isWechatCoverSafeArea,
 } from '../lib/coverHelpers';
-import { PLATFORM_LABELS } from '../lib/format';
+import { platformLabel } from '../lib/format';
 import { hapticError, hapticLight, hapticSelection, hapticSuccess } from '../lib/haptics';
 import type { ResolvedWorkAsset, WorkMediaBundle } from '../lib/workMedia';
 import { useSession } from '../state/session';
@@ -44,7 +45,7 @@ export interface CoverPickerSheetProps {
   platform?: CreatorPlatform;
   /** Currently active cover asset ID, highlighted in grids. */
   currentCoverAssetId?: string | null;
-  /** Work's resolved media bundle for the「本篇圖片」tab. */
+  /** Work's resolved media bundle for the Work Images tab. */
   mediaBundle: WorkMediaBundle;
   /** Initial active tab (defaults to `work`). */
   initialTab?: CoverSourceTab;
@@ -60,13 +61,6 @@ interface TabOption {
   isAi?: boolean;
 }
 
-const COVER_TABS: readonly TabOption[] = [
-  { value: 'work', label: '本篇圖片' },
-  { value: 'ai', label: '✦ AI 生成', isAi: true },
-  { value: 'photos', label: '手機相簿' },
-  { value: 'library', label: '素材庫' },
-];
-
 export function CoverPickerSheet({
   visible,
   onClose,
@@ -81,6 +75,7 @@ export function CoverPickerSheet({
   onSelectCover,
   onInsertAsset,
 }: CoverPickerSheetProps): React.JSX.Element {
+  useLocale();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const numColumns = width >= 768 ? 5 : 3;
@@ -88,6 +83,14 @@ export function CoverPickerSheet({
   const { client } = useSession();
   const { theme } = useTheme();
   const { colors, v2 } = theme;
+  const aiBtnFg = theme.isDark ? colors.bg : '#ffffff';
+
+  const coverTabs: readonly TabOption[] = [
+    { value: 'work', label: t('mobile.coverPickerTabWork') },
+    { value: 'ai', label: t('mobile.coverPickerTabAi'), isAi: true },
+    { value: 'photos', label: t('mobile.coverPickerTabPhotos') },
+    { value: 'library', label: t('mobile.coverPickerTabLibrary') },
+  ];
 
   const [activeTab, setActiveTab] = useState<CoverSourceTab>(initialTab);
   const [studioOpen, setStudioOpen] = useState(false);
@@ -199,7 +202,7 @@ export function CoverPickerSheet({
         onClose();
       } catch (err) {
         hapticError();
-        Alert.alert('設定封面失敗', formatApiError(err));
+        Alert.alert(t('mobile.coverPickerSetFailed'), formatApiError(err));
       } finally {
         setBusy(false);
       }
@@ -212,7 +215,7 @@ export function CoverPickerSheet({
     hapticLight();
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('需要相簿權限', '請在系統設定中允許「秋哥創作台」存取照片。');
+      Alert.alert(t('mobile.permPhotosTitle'), t('mobile.permPhotosDesc'));
       return;
     }
 
@@ -238,7 +241,7 @@ export function CoverPickerSheet({
       onClose();
     } catch (err) {
       hapticError();
-      Alert.alert('上傳封面失敗', formatApiError(err));
+      Alert.alert(t('mobile.coverPickerUploadFailed'), formatApiError(err));
     } finally {
       setBusy(false);
     }
@@ -251,7 +254,9 @@ export function CoverPickerSheet({
   };
 
   const headerTitle =
-    platform !== undefined ? `設定${PLATFORM_LABELS[platform]}封面` : '設定作品封面';
+    platform !== undefined
+      ? t('mobile.coverPickerSetPlatformTitle', { platform: platformLabel(platform) })
+      : t('mobile.coverPickerSetWorkTitle');
 
   const renderTileCheck = (isSelected: boolean) =>
     isSelected ? (
@@ -282,7 +287,7 @@ export function CoverPickerSheet({
           <View>
             <Text style={[styles.headerTitle, { color: colors.ink }]}>{headerTitle}</Text>
             <Text style={[styles.headerSubtitle, { color: colors.ink3 }]}>
-              建議比例：{ratioLabel}
+              {t('mobile.coverPickerRecommendedRatio', { ratio: ratioLabel })}
             </Text>
           </View>
           <Pressable
@@ -291,7 +296,8 @@ export function CoverPickerSheet({
               onClose();
             }}
             disabled={busy}
-            accessibilityLabel="關閉"
+            hitSlop={8}
+            accessibilityLabel={t('common.close')}
             style={({ pressed }) => [
               styles.closeBtn,
               { backgroundColor: colors.sunken, opacity: pressed ? 0.72 : 1 },
@@ -301,7 +307,7 @@ export function CoverPickerSheet({
           </Pressable>
         </View>
 
-        {/* 4-Way Segmented Switcher (matching Mac QC-226) */}
+        {/* 4-Way Segmented Switcher */}
         <View style={styles.segmentWrap}>
           <View
             style={[
@@ -314,7 +320,7 @@ export function CoverPickerSheet({
             ]}
             accessibilityRole="tablist"
           >
-            {COVER_TABS.map((tab) => {
+            {coverTabs.map((tab) => {
               const selected = activeTab === tab.value;
               const activeTextColor = tab.isAi === true ? v2.accentAi : colors.ink;
               return (
@@ -361,16 +367,18 @@ export function CoverPickerSheet({
           </View>
         </View>
 
-        {/* Tab 1: 本篇圖片 */}
+        {/* Tab 1: Work Images */}
         {activeTab === 'work' ? (
           workImages.length === 0 ? (
             <View style={styles.center}>
               <View style={[styles.emptyIconCircle, { backgroundColor: colors.sunken }]}>
                 <SymbolIcon name="photo.on.rectangle.angled" size={26} color={colors.ink3} />
               </View>
-              <Text style={[styles.emptyTitle, { color: colors.ink }]}>本篇尚無可用圖片</Text>
+              <Text style={[styles.emptyTitle, { color: colors.ink }]}>
+                {t('mobile.coverPickerWorkEmptyTitle')}
+              </Text>
               <Text style={[styles.emptyDesc, { color: colors.ink3 }]}>
-                可以直接用 AI 生成符合「{ratioLabel}」的封面，或從手機相簿上傳。
+                {t('mobile.coverPickerWorkEmptyDesc', { ratio: ratioLabel })}
               </Text>
               <View style={styles.emptyActionRow}>
                 <Pressable
@@ -383,8 +391,10 @@ export function CoverPickerSheet({
                     { backgroundColor: v2.accentAi, opacity: pressed ? 0.85 : 1 },
                   ]}
                 >
-                  <SymbolIcon name="sparkles" size={14} color="#ffffff" weight="semibold" />
-                  <Text style={styles.emptyPrimaryBtnText}>AI 生成封面</Text>
+                  <SymbolIcon name="sparkles" size={14} color={aiBtnFg} weight="semibold" />
+                  <Text style={[styles.emptyPrimaryBtnText, { color: aiBtnFg }]}>
+                    {t('mobile.coverPickerAiBtn')}
+                  </Text>
                 </Pressable>
                 <Pressable
                   onPress={() => {
@@ -402,7 +412,7 @@ export function CoverPickerSheet({
                   ]}
                 >
                   <Text style={[styles.emptySecondaryBtnText, { color: colors.ink }]}>
-                    手機相簿
+                    {t('mobile.coverPickerTabPhotos')}
                   </Text>
                 </Pressable>
               </View>
@@ -465,7 +475,9 @@ export function CoverPickerSheet({
                     )}
                     {item.isCover ? (
                       <View style={styles.workCoverTag}>
-                        <Text style={styles.workCoverTagText}>原稿封面</Text>
+                        <Text style={styles.workCoverTagText}>
+                          {t('mobile.coverPickerDraftCoverBadge')}
+                        </Text>
                       </View>
                     ) : null}
                     {renderTileCheck(isSelected)}
@@ -476,7 +488,7 @@ export function CoverPickerSheet({
           )
         ) : null}
 
-        {/* Tab 2: ✦ AI 生成 */}
+        {/* Tab 2: AI Generate */}
         {activeTab === 'ai' ? (
           <ScrollView
             style={styles.flex}
@@ -501,9 +513,11 @@ export function CoverPickerSheet({
                   <SymbolIcon name="sparkles" size={20} color={v2.accentAi} weight="semibold" />
                 </View>
                 <View style={styles.aiHeroTextWrap}>
-                  <Text style={[styles.aiHeroTitle, { color: colors.ink }]}>AI 封面工作室</Text>
+                  <Text style={[styles.aiHeroTitle, { color: colors.ink }]}>
+                    {t('mobile.coverPickerAiHeroTitle')}
+                  </Text>
                   <Text style={[styles.aiHeroSub, { color: colors.ink2 }]}>
-                    已為目前平台預選「{ratioLabel}」
+                    {t('mobile.coverPickerAiPreselected', { ratio: ratioLabel })}
                   </Text>
                 </View>
               </View>
@@ -522,7 +536,7 @@ export function CoverPickerSheet({
                     weight="semibold"
                   />
                   <Text style={[styles.safeAreaPillText, { color: colors.ok }]}>
-                    內建雙比例安全區規範（2.35:1 橫幅 ＋ 1:1 縮圖）
+                    {t('mobile.coverPickerSafeAreaBadge')}
                   </Text>
                 </View>
               ) : null}
@@ -541,15 +555,17 @@ export function CoverPickerSheet({
                   },
                 ]}
               >
-                <SymbolIcon name="sparkles" size={16} color="#ffffff" weight="semibold" />
-                <Text style={styles.aiLaunchBtnText}>開啟 AI 生成封面</Text>
+                <SymbolIcon name="sparkles" size={16} color={aiBtnFg} weight="semibold" />
+                <Text style={[styles.aiLaunchBtnText, { color: aiBtnFg }]}>
+                  {t('mobile.coverPickerOpenAiBtn')}
+                </Text>
               </Pressable>
             </View>
 
             {/* Previously AI-generated images for this work */}
             <View style={styles.recentSection}>
               <Text style={[styles.sectionTitle, { color: colors.ink2 }]}>
-                本篇已生成的 AI 圖片
+                {t('mobile.coverPickerGeneratedSection')}
               </Text>
               {generatedLoading && generatedAssets.length === 0 ? (
                 <View style={styles.inlineLoading}>
@@ -557,7 +573,7 @@ export function CoverPickerSheet({
                 </View>
               ) : generatedAssets.length === 0 ? (
                 <Text style={[styles.recentEmpty, { color: colors.ink3 }]}>
-                  尚未為此作品生成過 AI 圖片，點擊上方按鈕立即生成。
+                  {t('mobile.coverPickerGeneratedEmpty')}
                 </Text>
               ) : (
                 <View style={styles.recentGrid}>
@@ -615,7 +631,7 @@ export function CoverPickerSheet({
           </ScrollView>
         ) : null}
 
-        {/* Tab 3: 手機相簿 */}
+        {/* Tab 3: Photos */}
         {activeTab === 'photos' ? (
           <View style={styles.center}>
             <View style={[styles.emptyIconCircle, { backgroundColor: colors.accentSoft }]}>
@@ -626,9 +642,11 @@ export function CoverPickerSheet({
                 weight="semibold"
               />
             </View>
-            <Text style={[styles.emptyTitle, { color: colors.ink }]}>從手機相簿上傳封面</Text>
+            <Text style={[styles.emptyTitle, { color: colors.ink }]}>
+              {t('mobile.coverPickerPhotosTitle')}
+            </Text>
             <Text style={[styles.emptyDesc, { color: colors.ink3 }]}>
-              選取的照片會上傳至 Mac 素材庫並立即設為目前封面（建議比例：{ratioLabel}）。
+              {t('mobile.coverPickerPhotosDesc', { ratio: ratioLabel })}
             </Text>
             <Pressable
               onPress={() => void handlePickFromPhotos()}
@@ -652,7 +670,7 @@ export function CoverPickerSheet({
                     weight="semibold"
                   />
                   <Text style={[styles.uploadPrimaryBtnText, { color: colors.onAccent }]}>
-                    開啟手機相簿選擇圖片
+                    {t('mobile.coverPickerOpenPhotosBtn')}
                   </Text>
                 </>
               )}
@@ -660,7 +678,7 @@ export function CoverPickerSheet({
           </View>
         ) : null}
 
-        {/* Tab 4: 素材庫 */}
+        {/* Tab 4: Library */}
         {activeTab === 'library' ? (
           libraryLoading && libraryAssets.length === 0 ? (
             <View style={styles.center}>
@@ -682,7 +700,9 @@ export function CoverPickerSheet({
                   },
                 ]}
               >
-                <Text style={[styles.emptySecondaryBtnText, { color: colors.ink }]}>重新載入</Text>
+                <Text style={[styles.emptySecondaryBtnText, { color: colors.ink }]}>
+                  {t('mobile.reload')}
+                </Text>
               </Pressable>
             </View>
           ) : (
@@ -735,7 +755,7 @@ export function CoverPickerSheet({
                           color={colors.ink3}
                         />
                         <Text style={[styles.tileLabel, { color: colors.ink3 }]} numberOfLines={1}>
-                          {item.display_name ?? item.original_name ?? '圖片'}
+                          {item.display_name ?? item.original_name ?? t('mobile.defaultImageLabel')}
                         </Text>
                       </View>
                     )}
@@ -746,7 +766,7 @@ export function CoverPickerSheet({
               ListEmptyComponent={
                 <View style={styles.center}>
                   <Text style={[styles.emptyDesc, { color: colors.ink3 }]}>
-                    Mac 素材庫尚無圖片，可先從手機相簿上傳或用 AI 生成。
+                    {t('mobile.coverPickerLibraryEmpty')}
                   </Text>
                 </View>
               }
@@ -761,7 +781,9 @@ export function CoverPickerSheet({
           >
             <View style={[styles.busyPill, { backgroundColor: colors.surface }]}>
               <ActivityIndicator size="small" color={colors.accent} />
-              <Text style={[styles.busyText, { color: colors.ink }]}>正在套用封面…</Text>
+              <Text style={[styles.busyText, { color: colors.ink }]}>
+                {t('mobile.coverPickerApplying')}
+              </Text>
             </View>
           </View>
         ) : null}
@@ -812,9 +834,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -825,7 +847,8 @@ const styles = StyleSheet.create({
   },
   segmentTrack: {
     flexDirection: 'row',
-    borderRadius: 10,
+    borderRadius: 12,
+    borderCurve: 'continuous',
     padding: 3,
     minHeight: 38,
   },
@@ -833,7 +856,8 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 8,
+    borderRadius: 9,
+    borderCurve: 'continuous',
     minHeight: 32,
     paddingHorizontal: 4,
   },
@@ -882,11 +906,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 16,
-    minHeight: 42,
-    borderRadius: 11,
+    minHeight: 44,
+    borderRadius: 12,
+    borderCurve: 'continuous',
   },
   emptyPrimaryBtnText: {
-    color: '#ffffff',
     fontSize: 14,
     fontWeight: '600',
   },
@@ -894,8 +918,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
-    minHeight: 42,
-    borderRadius: 11,
+    minHeight: 44,
+    borderRadius: 12,
+    borderCurve: 'continuous',
   },
   emptySecondaryBtnText: {
     fontSize: 14,
@@ -907,8 +932,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     paddingHorizontal: 20,
-    minHeight: 48,
-    borderRadius: 12,
+    minHeight: 44,
+    borderRadius: 14,
+    borderCurve: 'continuous',
     marginTop: 8,
     minWidth: 220,
   },
@@ -928,6 +954,7 @@ const styles = StyleSheet.create({
     flex: 1,
     aspectRatio: 1,
     borderRadius: 10,
+    borderCurve: 'continuous',
     overflow: 'hidden',
     position: 'relative',
   },
@@ -953,7 +980,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.58)',
     paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 5,
+    borderRadius: 6,
+    borderCurve: 'continuous',
   },
   workCoverTagText: {
     color: '#ffffff',
@@ -977,6 +1005,7 @@ const styles = StyleSheet.create({
   },
   aiHeroCard: {
     borderRadius: 16,
+    borderCurve: 'continuous',
     padding: 16,
     gap: 12,
   },
@@ -989,6 +1018,7 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 12,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1007,7 +1037,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    borderRadius: 9,
+    borderRadius: 10,
+    borderCurve: 'continuous',
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 7,
@@ -1022,11 +1053,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    minHeight: 46,
-    borderRadius: 12,
+    minHeight: 44,
+    borderRadius: 14,
+    borderCurve: 'continuous',
   },
   aiLaunchBtnText: {
-    color: '#ffffff',
     fontSize: 15,
     fontWeight: '700',
   },
@@ -1054,6 +1085,7 @@ const styles = StyleSheet.create({
     width: '31.5%',
     aspectRatio: 1,
     borderRadius: 10,
+    borderCurve: 'continuous',
     overflow: 'hidden',
     position: 'relative',
   },
@@ -1067,7 +1099,8 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 18,
     paddingVertical: 12,
-    borderRadius: 12,
+    borderRadius: 14,
+    borderCurve: 'continuous',
   },
   busyText: {
     fontSize: 14,

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createClient, type CreatorHubClient } from '@qiu-creator/api-client';
 import {
   AI_NOTICE_VERSION,
+  defaultWechatMasterCrops,
   PLATFORM_LIMITS,
   type AiJobRecord,
   type AiProvider,
@@ -28,6 +29,7 @@ import {
   pastChoices,
   ratioStyle,
 } from '../src/renderer/preview-cover.js';
+import { mainCropRatioLabel, resolveDefaultCrop } from '../src/renderer/publish/CoverCard.js';
 import { SuggestSession, suggestionsFor } from '../src/renderer/publish/suggest-session.js';
 
 /**
@@ -172,11 +174,30 @@ async function until(check: () => boolean, label: string): Promise<void> {
 describe('預覽的 AI 封面參數 (QC-076)', () => {
   it('each platform has its own cover ratio', () => {
     expect(coverRatio('xiaohongshu')).toBe('3:4');
-    expect(coverRatio('wechat_mp')).toBe('2.35:1');
+    expect(coverRatio('wechat_mp')).toBe('3.35:1');
     expect(coverRatio('douyin')).toBe('3:4');
     expect(coverRatio('wechat_channels')).toBe('6:7');
+    expect(ratioStyle('wechat_mp')).toBe('3.35 / 1');
     expect(ratioStyle('wechat_channels')).toBe('6 / 7');
     expect(COVER_COUNT).toBe(4);
+  });
+
+  it('keeps WeChat main crop box at 2.35:1 and defaults undefined crops via defaultWechatMasterCrops', () => {
+    expect(mainCropRatioLabel('wechat_mp')).toBe('2.35:1');
+    expect(mainCropRatioLabel('xiaohongshu')).toBe('3:4');
+    expect(mainCropRatioLabel('wechat_channels')).toBe('6:7');
+
+    // On a 3.35:1 dual-window master (3350 × 1000), main is left 2.35:1 and square is right 1:1.
+    const masterDefaults = defaultWechatMasterCrops(3350, 1000);
+    expect(resolveDefaultCrop(3350, 1000, 2.35, 'main')).toEqual(masterDefaults.crop);
+    expect(resolveDefaultCrop(3350, 1000, 1, 'square')).toEqual(masterDefaults.crop_square);
+    expect(masterDefaults.crop.x).toBe(0);
+    expect(masterDefaults.crop_square.x).toBeGreaterThan(0.69);
+
+    // On a narrower image (1600 × 900), both windows fall back to centred crops.
+    const narrowDefaults = defaultWechatMasterCrops(1600, 900);
+    expect(resolveDefaultCrop(1600, 900, 2.35, 'main')).toEqual(narrowDefaults.crop);
+    expect(resolveDefaultCrop(1600, 900, 1, 'square')).toEqual(narrowDefaults.crop_square);
   });
 
   it('the prompt starts from the platform version: its title, then its text', () => {

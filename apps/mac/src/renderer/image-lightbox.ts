@@ -1,6 +1,7 @@
-import type { WorkMediaItem } from '@qiu-creator/contracts';
+import type { AssetRecord, WorkMediaItem } from '@qiu-creator/contracts';
 import { assetMediaUrl, thumbnailUrl } from '../shared/bridge.js';
-import { formatDimensions } from './format.js';
+import { displayName } from './asset-session.js';
+import { ASSET_KIND, formatDimensions } from './format.js';
 import { t } from './i18n.js';
 import type { LightboxItem } from './Lightbox.js';
 import type { Rect } from './lightbox-math.js';
@@ -44,6 +45,26 @@ export function boxOf(el: { getBoundingClientRect: () => Rect } | null | undefin
   if (el === null || el === undefined) return null;
   const r = el.getBoundingClientRect();
   return { left: r.left, top: r.top, width: r.width, height: r.height };
+}
+
+/** One asset record as the large preview shows it (shared by 素材庫 and 素材抽屜). */
+export function toLightboxItem(asset: AssetRecord): LightboxItem {
+  const kind =
+    asset.kind === 'image' || asset.kind === 'video' || asset.kind === 'audio'
+      ? asset.kind
+      : 'other';
+  return {
+    id: asset.id,
+    kind,
+    name: displayName(asset),
+    width: asset.width,
+    height: asset.height,
+    thumbSrc:
+      asset.kind === 'image' && asset.thumbnail_status !== 'failed' ? thumbnailUrl(asset.id) : null,
+    src: kind === 'other' ? null : assetMediaUrl(asset.id),
+    info: formatDimensions(asset.width, asset.height),
+    icon: ASSET_KIND[asset.kind].icon,
+  };
 }
 
 /**

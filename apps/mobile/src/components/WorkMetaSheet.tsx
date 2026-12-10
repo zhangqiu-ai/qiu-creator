@@ -11,8 +11,9 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLocale, t } from '../i18n';
 import { ApiError, formatApiError } from '../lib/client';
-import { projectColor, WORK_STATUS_LABELS } from '../lib/format';
+import { projectColor, workStatusLabel } from '../lib/format';
 import {
   hapticError,
   hapticLight,
@@ -54,6 +55,7 @@ export function WorkMetaSheet({
   onUpdated,
   onTrashed,
 }: WorkMetaSheetProps): React.JSX.Element {
+  useLocale();
   const insets = useSafeAreaInsets();
   const { client } = useSession();
   const { theme } = useTheme();
@@ -118,15 +120,15 @@ export function WorkMetaSheet({
       setCurrentStatus(updated.status);
       setCurrentRevisionId(updated.current_revision_id);
       hapticSuccess();
-      setFeedback(`已切換為「${WORK_STATUS_LABELS[updated.status]}」`);
+      setFeedback(t('mobile.workMetaStatusChanged', { status: workStatusLabel(updated.status) }));
       onUpdated?.(updated);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         hapticWarning();
-        Alert.alert('版本衝突（409）', '這篇作品已在其他裝置更新，請重新整理後再變更狀態。');
+        Alert.alert(t('mobile.conflictAlertTitle'), t('mobile.workMetaStatusConflict'));
       } else {
         hapticError();
-        Alert.alert('更新狀態失敗', formatApiError(err));
+        Alert.alert(t('mobile.workMetaStatusFailed'), formatApiError(err));
       }
     } finally {
       setStatusSaving(false);
@@ -154,11 +156,15 @@ export function WorkMetaSheet({
         : [...assignedProjectIds, project.id];
       setAssignedProjectIds(nextIds);
       hapticSuccess();
-      setFeedback(isAssigned ? `已從「${project.name}」移除` : `已歸入「${project.name}」`);
+      setFeedback(
+        isAssigned
+          ? t('mobile.workMetaProjectRemoved', { name: project.name })
+          : t('mobile.workMetaProjectAdded', { name: project.name }),
+      );
       onUpdated?.();
     } catch (err) {
       hapticError();
-      Alert.alert('更新專案歸屬失敗', formatApiError(err));
+      Alert.alert(t('mobile.workMetaProjectFailed'), formatApiError(err));
     } finally {
       setProjectSavingId(null);
     }
@@ -168,12 +174,12 @@ export function WorkMetaSheet({
     if (work === null || trashing) return;
     hapticWarning();
     Alert.alert(
-      '移至回收站',
-      `確定要將「${work.title}」移至回收站嗎？你仍可在 Mac 端回收站內還原。`,
+      t('mobile.workMetaMoveToTrash'),
+      t('mobile.workMetaTrashConfirmDesc', { title: work.title }),
       [
-        { text: '取消', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: '移至回收站',
+          text: t('mobile.workMetaMoveToTrash'),
           style: 'destructive',
           onPress: () => {
             void executeTrash();
@@ -193,7 +199,7 @@ export function WorkMetaSheet({
       onTrashed?.(work.id);
     } catch (err) {
       hapticError();
-      Alert.alert('移至回收站失敗', formatApiError(err));
+      Alert.alert(t('mobile.workMetaTrashFailed'), formatApiError(err));
     } finally {
       setTrashing(false);
     }
@@ -219,7 +225,9 @@ export function WorkMetaSheet({
           ]}
         >
           <View style={styles.headerTextWrap}>
-            <Text style={[styles.headerTitle, { color: colors.ink }]}>作品管理</Text>
+            <Text style={[styles.headerTitle, { color: colors.ink }]}>
+              {t('mobile.workMetaTitle')}
+            </Text>
             {work !== null && (
               <Text style={[styles.headerSubtitle, { color: colors.ink3 }]} numberOfLines={1}>
                 {work.title}
@@ -231,7 +239,8 @@ export function WorkMetaSheet({
               hapticLight();
               onClose();
             }}
-            accessibilityLabel="關閉作品管理"
+            hitSlop={8}
+            accessibilityLabel={t('mobile.workMetaCloseA11y')}
             style={({ pressed }) => [
               styles.closeBtn,
               { backgroundColor: colors.sunken, opacity: pressed ? 0.75 : 1 },
@@ -257,7 +266,9 @@ export function WorkMetaSheet({
           {/* Status Section */}
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: colors.ink2 }]}>創作狀態</Text>
+              <Text style={[styles.sectionTitle, { color: colors.ink2 }]}>
+                {t('mobile.workMetaStatusSection')}
+              </Text>
               {statusSaving && <ActivityIndicator size="small" color={colors.accent} />}
             </View>
             <View
@@ -294,7 +305,7 @@ export function WorkMetaSheet({
                           { color: selected ? colors.onAccent : colors.ink },
                         ]}
                       >
-                        {WORK_STATUS_LABELS[st]}
+                        {workStatusLabel(st)}
                       </Text>
                     </Pressable>
                   );
@@ -306,7 +317,9 @@ export function WorkMetaSheet({
           {/* Projects Section */}
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={[styles.sectionTitle, { color: colors.ink2 }]}>所屬專案</Text>
+              <Text style={[styles.sectionTitle, { color: colors.ink2 }]}>
+                {t('mobile.workMetaProjectsSection')}
+              </Text>
               {projectsLoading && <ActivityIndicator size="small" color={colors.ink3} />}
             </View>
             <View
@@ -322,7 +335,9 @@ export function WorkMetaSheet({
               {projects.length === 0 ? (
                 <View style={styles.emptyProjects}>
                   <Text style={[styles.emptyProjectsText, { color: colors.ink3 }]}>
-                    {projectsLoading ? '正在載入專案…' : '尚無可用專案'}
+                    {projectsLoading
+                      ? t('mobile.workMetaProjectsLoading')
+                      : t('mobile.workMetaProjectsEmpty')}
                   </Text>
                 </View>
               ) : (
@@ -393,7 +408,9 @@ export function WorkMetaSheet({
 
           {/* Danger Zone: Trash */}
           <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: colors.ink2 }]}>危險操作</Text>
+            <Text style={[styles.sectionTitle, { color: colors.ink2 }]}>
+              {t('mobile.workMetaDangerSection')}
+            </Text>
             <Pressable
               onPress={handleConfirmTrash}
               disabled={trashing}
@@ -412,7 +429,9 @@ export function WorkMetaSheet({
               ) : (
                 <>
                   <SymbolIcon name="trash" size={16} color={colors.bad} weight="semibold" />
-                  <Text style={[styles.trashBtnText, { color: colors.bad }]}>移至回收站</Text>
+                  <Text style={[styles.trashBtnText, { color: colors.bad }]}>
+                    {t('mobile.workMetaMoveToTrash')}
+                  </Text>
                 </>
               )}
             </Pressable>
@@ -447,9 +466,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -463,7 +482,8 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: 12,
+    borderCurve: 'continuous',
   },
   feedbackText: {
     fontSize: 13.5,
@@ -483,7 +503,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   card: {
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     padding: 12,
   },
   statusGrid: {
@@ -496,6 +517,7 @@ const styles = StyleSheet.create({
     flexBasis: '45%',
     minHeight: 40,
     borderRadius: 10,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 12,
@@ -505,7 +527,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   groupedList: {
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   emptyProjects: {
@@ -551,8 +574,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    minHeight: 48,
-    borderRadius: 12,
+    minHeight: 44,
+    borderRadius: 14,
+    borderCurve: 'continuous',
   },
   trashBtnText: {
     fontSize: 15.5,

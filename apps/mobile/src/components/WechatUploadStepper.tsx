@@ -23,6 +23,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { useLocale, t, type MessageKey } from '../i18n';
 import { formatApiError } from '../lib/client';
 import { formatBytes } from '../lib/format';
 import { hapticError, hapticLight, hapticSuccess } from '../lib/haptics';
@@ -51,33 +52,33 @@ export interface WechatUploadStepperProps {
   onDismiss?: () => void;
 }
 
-const STEP_TITLES: Readonly<Record<PublicationStep, string>> = {
-  render: '排版正文',
-  images: '上傳正文圖片',
-  cover: '上傳封面',
-  draft: '建立草稿',
+const STEP_TITLE_KEYS: Readonly<Record<PublicationStep, MessageKey>> = {
+  render: 'mobile.wechatStepRender',
+  images: 'mobile.wechatStepImages',
+  cover: 'mobile.wechatStepCover',
+  draft: 'mobile.wechatStepDraft',
 };
 
-const ERROR_MESSAGES: Readonly<Partial<Record<PublishErrorCode, string>>> = {
-  relay_not_deployed: '中轉服務尚未部署，請至 Mac 端設定發布帳號',
-  relay_outdated: '中轉服務版本過舊，請至 Mac 端重新部署',
-  relay_token_invalid: '中轉服務權杖驗證失敗',
-  relay_unreachable: '無法連線到中轉服務，請檢查網路狀態',
-  network_unavailable: '目前網路無法連線',
-  wechat_credentials_invalid: '公眾號 AppID 或 AppSecret 驗證失敗',
-  wechat_ip_not_whitelisted: '中轉出口 IP 尚未加入公眾號 IP 白名單',
-  wechat_api_unauthorized: '此公眾號尚未開通草稿箱介面權限',
-  wechat_quota_exceeded: '公眾號 API 呼叫額度已達今日上限',
-  wechat_image_rejected: '公眾號拒絕了正文圖片格式或大小',
-  wechat_cover_rejected: '公眾號拒絕了封面圖片格式或大小',
-  wechat_draft_missing: '原草稿已被刪除，請改用「建立新草稿」',
-  wechat_error: '公眾號伺服器回傳錯誤',
-  image_missing: '找不到正文引用的本機圖片檔案',
-  image_unsupported: '圖片格式不受公眾號支援',
-  image_quality_too_low: '圖片壓縮後畫質偏低，等待確認是否照樣上傳',
-  figure_missing: '公式或圖表尚未渲染完成',
-  cover_missing: '找不到封面圖片檔案',
-  images_partial_failed: '部分正文圖片上傳失敗，請選擇重試或略過',
+const ERROR_MESSAGE_KEYS: Readonly<Partial<Record<PublishErrorCode, MessageKey>>> = {
+  relay_not_deployed: 'errors.relay_not_deployed',
+  relay_outdated: 'errors.relay_outdated',
+  relay_token_invalid: 'errors.relay_token_invalid',
+  relay_unreachable: 'errors.relay_unreachable',
+  network_unavailable: 'errors.network_unavailable',
+  wechat_credentials_invalid: 'errors.wechat_credentials_invalid',
+  wechat_ip_not_whitelisted: 'errors.wechat_ip_not_whitelisted',
+  wechat_api_unauthorized: 'errors.wechat_api_unauthorized',
+  wechat_quota_exceeded: 'errors.wechat_quota_exceeded',
+  wechat_image_rejected: 'errors.wechat_image_rejected',
+  wechat_cover_rejected: 'errors.wechat_cover_rejected',
+  wechat_draft_missing: 'errors.wechat_draft_missing',
+  wechat_error: 'errors.wechat_error',
+  image_missing: 'errors.image_missing',
+  image_unsupported: 'errors.image_unsupported',
+  image_quality_too_low: 'errors.image_quality_too_low',
+  figure_missing: 'errors.figure_missing',
+  cover_missing: 'errors.cover_missing',
+  images_partial_failed: 'errors.images_partial_failed',
 };
 
 export function deriveStepStates(
@@ -119,21 +120,26 @@ function isTerminal(status: Publication['status']): boolean {
 }
 
 function formatErrorTitle(err: PublishError): string {
-  return ERROR_MESSAGES[err.code] ?? `上傳發生錯誤（${err.code}）`;
+  const key = ERROR_MESSAGE_KEYS[err.code];
+  if (key !== undefined) return t(key);
+  return t('mobile.wechatGenericCodeErr', { code: err.code });
 }
 
 function describeImageStatus(img: PublicationImage, isUploading: boolean): string {
   if (img.status === 'uploaded') {
     if (img.compressed && img.original_bytes !== null && img.sent_bytes !== null) {
-      return `已壓縮 ${formatBytes(img.original_bytes)} → ${formatBytes(img.sent_bytes)}`;
+      return t('mobile.wechatImgCompressed', {
+        from: formatBytes(img.original_bytes),
+        to: formatBytes(img.sent_bytes),
+      });
     }
-    return '已完成';
+    return t('mobile.wechatStatusDone');
   }
-  if (img.status === 'reused') return '已復用';
-  if (img.status === 'skipped') return '已略過';
-  if (img.status === 'failed') return '失敗';
-  if (isUploading) return '上傳中…';
-  return '等待中';
+  if (img.status === 'reused') return t('mobile.wechatImgReused');
+  if (img.status === 'skipped') return t('mobile.wechatImgSkipped');
+  if (img.status === 'failed') return t('mobile.wechatStatusFailed');
+  if (isUploading) return t('mobile.wechatImgUploading');
+  return t('mobile.wechatStatusWaiting');
 }
 
 /** Rotating WeChat-green arc badge for the active running step. */
@@ -178,7 +184,7 @@ function CompletedCheckBadge(): React.JSX.Element {
   );
 }
 
-/** Live pulsing green dot next to "進行中…". */
+/** Live pulsing green dot next to running status. */
 function PulsingDot(): React.JSX.Element {
   const pulse = useSharedValue(0);
 
@@ -317,6 +323,7 @@ export function WechatUploadStepper({
   onRetrySend,
   onDismiss,
 }: WechatUploadStepperProps): React.JSX.Element | null {
+  useLocale();
   const { client, changeEpoch } = useSession();
   const { theme } = useTheme();
   const { colors, isDark, hairline } = theme;
@@ -430,6 +437,7 @@ export function WechatUploadStepper({
   };
 
   const mediaTail = publication.media_id !== null ? publication.media_id.slice(-4) : null;
+  const badBtnFg = isDark ? colors.bg : '#FFFFFF';
 
   return (
     <View
@@ -463,7 +471,9 @@ export function WechatUploadStepper({
           </View>
           <View style={styles.headerTextWrap}>
             <Text style={[styles.headerTitle, { color: colors.ink }]} numberOfLines={1}>
-              {publication.action === 'update' ? '更新公眾號草稿' : '傳送到公眾號草稿箱'}
+              {publication.action === 'update'
+                ? t('mobile.wechatHeaderUpdate')
+                : t('mobile.wechatHeaderCreate')}
             </Text>
             <Text style={[styles.headerSub, { color: colors.ink3 }]} numberOfLines={1}>
               {publication.account_name}
@@ -476,6 +486,7 @@ export function WechatUploadStepper({
             <Pressable
               onPress={() => void handleCancel()}
               disabled={actionBusy}
+              hitSlop={8}
               style={({ pressed }) => [
                 styles.cancelBtn,
                 {
@@ -485,13 +496,16 @@ export function WechatUploadStepper({
                 },
               ]}
             >
-              <Text style={[styles.cancelBtnText, { color: colors.ink2 }]}>取消</Text>
+              <Text style={[styles.cancelBtnText, { color: colors.ink2 }]}>
+                {t('common.cancel')}
+              </Text>
             </Pressable>
           )}
           {!isRunning && onDismiss !== undefined && (
             <Pressable
               onPress={onDismiss}
-              accessibilityLabel="收起上傳進度"
+              hitSlop={8}
+              accessibilityLabel={t('mobile.wechatCollapseA11y')}
               style={({ pressed }) => [styles.dismissBtn, { opacity: pressed ? 0.6 : 1 }]}
             >
               <SymbolIcon name="xmark" size={14} color={colors.ink3} />
@@ -512,23 +526,23 @@ export function WechatUploadStepper({
 
           const stepTitle =
             step === 'draft' && publication.action === 'update'
-              ? '更新草稿'
+              ? t('mobile.wechatStepUpdateDraft')
               : step === 'draft' && isPaused
-                ? '已暫停（等待處理圖片）'
-                : STEP_TITLES[step];
+                ? t('mobile.wechatStatusPaused')
+                : t(STEP_TITLE_KEYS[step]);
 
           const stepStatusText =
             step === 'images' && imageTotal > 0 && !isStepWaiting
               ? `${String(imageDone)}/${String(imageTotal)}`
               : isStepDone
-                ? '已完成'
+                ? t('mobile.wechatStatusDone')
                 : isStepRunning
-                  ? '進行中…'
+                  ? t('mobile.wechatStatusRunning')
                   : isStepPaused
-                    ? '待處理'
+                    ? t('mobile.wechatStatusAttention')
                     : isStepFailed
-                      ? '失敗'
-                      : '等待中';
+                      ? t('mobile.wechatStatusFailed')
+                      : t('mobile.wechatStatusWaiting');
 
           return (
             <View
@@ -680,8 +694,8 @@ export function WechatUploadStepper({
             <SymbolIcon name="exclamationmark.triangle.fill" size={14} color={colors.warn} />
             <Text style={[styles.feedbackTitle, { color: colors.warn }]}>
               {publication.needs === 'image_quality'
-                ? '圖片壓縮後畫質偏低，需要你的確認'
-                : '部分正文圖片上傳失敗'}
+                ? t('mobile.wechatWarnLowQuality')
+                : t('mobile.wechatWarnPartialFailed')}
             </Text>
           </View>
           {publication.error !== null && (
@@ -694,6 +708,7 @@ export function WechatUploadStepper({
               <Pressable
                 onPress={() => void handleResolve('accept_quality')}
                 disabled={actionBusy}
+                hitSlop={4}
                 style={({ pressed }) => [
                   styles.primaryActionBtn,
                   { backgroundColor: WECHAT_GREEN, opacity: pressed || actionBusy ? 0.7 : 1 },
@@ -702,13 +717,14 @@ export function WechatUploadStepper({
                 {actionBusy ? (
                   <ActivityIndicator size="small" color="#FFFFFF" />
                 ) : (
-                  <Text style={styles.primaryActionText}>照樣上傳</Text>
+                  <Text style={styles.primaryActionText}>{t('mobile.wechatUploadAnywayBtn')}</Text>
                 )}
               </Pressable>
             ) : (
               <Pressable
                 onPress={() => void handleResolve('retry')}
                 disabled={actionBusy}
+                hitSlop={4}
                 style={({ pressed }) => [
                   styles.primaryActionBtn,
                   { backgroundColor: WECHAT_GREEN, opacity: pressed || actionBusy ? 0.7 : 1 },
@@ -717,13 +733,14 @@ export function WechatUploadStepper({
                 {actionBusy ? (
                   <ActivityIndicator size="small" color="#FFFFFF" />
                 ) : (
-                  <Text style={styles.primaryActionText}>重試失敗圖片</Text>
+                  <Text style={styles.primaryActionText}>{t('mobile.wechatRetryImagesBtn')}</Text>
                 )}
               </Pressable>
             )}
             <Pressable
               onPress={() => void handleResolve('skip')}
               disabled={actionBusy}
+              hitSlop={4}
               style={({ pressed }) => [
                 styles.secondaryActionBtn,
                 {
@@ -734,7 +751,9 @@ export function WechatUploadStepper({
                 },
               ]}
             >
-              <Text style={[styles.secondaryActionText, { color: colors.ink }]}>略過並繼續</Text>
+              <Text style={[styles.secondaryActionText, { color: colors.ink }]}>
+                {t('mobile.wechatSkipContinueBtn')}
+              </Text>
             </Pressable>
           </View>
         </View>
@@ -757,7 +776,7 @@ export function WechatUploadStepper({
             <Text style={[styles.feedbackTitle, { color: colors.bad }]}>
               {publication.error !== null
                 ? formatErrorTitle(publication.error)
-                : '傳送到公眾號草稿箱失敗'}
+                : t('mobile.wechatFailedTitle')}
             </Text>
           </View>
           {publication.error !== null && (
@@ -766,7 +785,9 @@ export function WechatUploadStepper({
                 publication.error.wx_errcode !== null
                   ? `errcode ${String(publication.error.wx_errcode)}`
                   : null,
-                publication.error.ip !== null ? `出口 IP：${publication.error.ip}` : null,
+                publication.error.ip !== null
+                  ? t('mobile.wechatExitIp', { ip: publication.error.ip })
+                  : null,
                 publication.error.wx_errmsg,
               ]
                 .filter((s): s is string => s !== null && s !== '')
@@ -780,13 +801,16 @@ export function WechatUploadStepper({
                   hapticLight();
                   onRetrySend();
                 }}
+                hitSlop={4}
                 style={({ pressed }) => [
                   styles.primaryActionBtn,
                   { backgroundColor: colors.bad, opacity: pressed ? 0.75 : 1 },
                 ]}
               >
-                <SymbolIcon name="arrow.clockwise" size={13} color="#FFFFFF" />
-                <Text style={styles.primaryActionText}>重新傳送</Text>
+                <SymbolIcon name="arrow.clockwise" size={13} color={badBtnFg} />
+                <Text style={[styles.primaryActionText, { color: badBtnFg }]}>
+                  {t('mobile.wechatResendBtn')}
+                </Text>
               </Pressable>
             </View>
           )}
@@ -796,7 +820,9 @@ export function WechatUploadStepper({
       {/* Cancelled Note */}
       {isCancelled && (
         <View style={[styles.feedbackCard, { backgroundColor: colors.sunken }]}>
-          <Text style={[styles.feedbackDetail, { color: colors.ink2 }]}>已取消本次上傳任務。</Text>
+          <Text style={[styles.feedbackDetail, { color: colors.ink2 }]}>
+            {t('mobile.wechatCancelledNote')}
+          </Text>
         </View>
       )}
 
@@ -812,8 +838,8 @@ export function WechatUploadStepper({
         >
           <SymbolIcon name="checkmark.circle.fill" size={16} color={WECHAT_GREEN} />
           <Text style={[styles.successText, { color: WECHAT_GREEN }]}>
-            已送入「{publication.account_name}」草稿箱
-            {mediaTail !== null ? `（#${mediaTail}）` : ''}
+            {t('mobile.wechatSuccessSent', { account: publication.account_name })}
+            {mediaTail !== null ? ` (#${mediaTail})` : ''}
           </Text>
         </View>
       )}
@@ -828,6 +854,7 @@ export function WechatUploadStepper({
 const styles = StyleSheet.create({
   card: {
     borderRadius: 16,
+    borderCurve: 'continuous',
     padding: 14,
     gap: 12,
   },
@@ -846,7 +873,8 @@ const styles = StyleSheet.create({
   wxBadge: {
     width: 30,
     height: 30,
-    borderRadius: 9,
+    borderRadius: 10,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -870,6 +898,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
+    borderCurve: 'continuous',
   },
   cancelBtnText: {
     fontSize: 12,
@@ -887,6 +916,7 @@ const styles = StyleSheet.create({
   },
   stepBox: {
     borderRadius: 12,
+    borderCurve: 'continuous',
     paddingHorizontal: 12,
     paddingVertical: 10,
     overflow: 'hidden',
@@ -1008,6 +1038,7 @@ const styles = StyleSheet.create({
   },
   feedbackCard: {
     borderRadius: 12,
+    borderCurve: 'continuous',
     padding: 12,
     gap: 8,
   },
@@ -1038,7 +1069,8 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 13,
     paddingVertical: 8,
-    borderRadius: 9,
+    borderRadius: 10,
+    borderCurve: 'continuous',
   },
   primaryActionText: {
     color: '#FFFFFF',
@@ -1048,7 +1080,8 @@ const styles = StyleSheet.create({
   secondaryActionBtn: {
     paddingHorizontal: 13,
     paddingVertical: 8,
-    borderRadius: 9,
+    borderRadius: 10,
+    borderCurve: 'continuous',
   },
   secondaryActionText: {
     fontSize: 12.5,
@@ -1060,7 +1093,8 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 11,
+    borderRadius: 12,
+    borderCurve: 'continuous',
   },
   successText: {
     flex: 1,

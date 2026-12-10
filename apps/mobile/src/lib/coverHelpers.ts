@@ -1,4 +1,5 @@
 import type { AiImageAspectRatio, Platform } from '@qiu-creator/contracts';
+import { t, type MessageKey } from '../i18n/index.ts';
 
 export interface AspectRatioPreset {
   ratio: AiImageAspectRatio;
@@ -8,95 +9,104 @@ export interface AspectRatioPreset {
   iconWidth: number;
   /** Preview wireframe height in pt. */
   iconHeight: number;
-  /** True when QC-225's built-in WeChat 2.35:1 + 1:1 safe-area prompt applies. */
+  /** True when built-in WeChat 3.35:1 (left 2.35:1 + right 1:1) dual-window cover prompt applies. */
   wechatSafeArea: boolean;
 }
 
 /**
  * Mobile default cover aspect ratio per platform (QC-237).
- * - `wechat_mp`: 2.35:1 (triggers QC-225 built-in WeChat cover dual-crop guidelines)
+ * - `wechat_mp`: 3.35:1 (triggers built-in WeChat dual-window cover guidelines: left 2.35:1 + right 1:1)
  * - `xiaohongshu`: 3:4
  * - `douyin` / `wechat_channels`: 9:16
  */
 export const MOBILE_PLATFORM_COVER_RATIOS: Readonly<Record<Platform, AiImageAspectRatio>> = {
-  wechat_mp: '2.35:1',
+  wechat_mp: '3.35:1',
   xiaohongshu: '3:4',
   douyin: '9:16',
   wechat_channels: '9:16',
 };
 
+function makePreset(
+  ratio: AiImageAspectRatio,
+  labelKey: MessageKey,
+  iconWidth: number,
+  iconHeight: number,
+  wechatSafeArea: boolean,
+): AspectRatioPreset {
+  return {
+    ratio,
+    get label() {
+      return t(labelKey);
+    },
+    get shortLabel() {
+      return t(labelKey);
+    },
+    iconWidth,
+    iconHeight,
+    wechatSafeArea,
+  };
+}
+
 /** Ordered aspect ratio selector cards in AI Image Studio (matching Mac's AI 配圖). */
 export const STUDIO_ASPECT_RATIO_PRESETS: readonly AspectRatioPreset[] = [
-  {
-    ratio: '2.35:1',
-    label: '公眾號封面',
-    shortLabel: '公眾號封面',
-    iconWidth: 36,
-    iconHeight: 15,
-    wechatSafeArea: true,
-  },
-  {
-    ratio: '3:4',
-    label: '小紅書',
-    shortLabel: '小紅書',
-    iconWidth: 18,
-    iconHeight: 24,
-    wechatSafeArea: false,
-  },
-  {
-    ratio: '16:9',
-    label: '橫圖',
-    shortLabel: '橫圖',
-    iconWidth: 32,
-    iconHeight: 18,
-    wechatSafeArea: false,
-  },
-  {
-    ratio: '1:1',
-    label: '方圖',
-    shortLabel: '方圖',
-    iconWidth: 22,
-    iconHeight: 22,
-    wechatSafeArea: false,
-  },
-  {
-    ratio: '9:16',
-    label: '豎圖',
-    shortLabel: '豎圖',
-    iconWidth: 14,
-    iconHeight: 25,
-    wechatSafeArea: false,
-  },
+  makePreset('3.35:1', 'mobile.ratioWechatShort', 40, 12, true),
+  makePreset('3:4', 'mobile.ratioXiaohongshuShort', 18, 24, false),
+  makePreset('16:9', 'mobile.ratioLandscapeShort', 32, 18, false),
+  makePreset('1:1', 'mobile.ratioSquareShort', 22, 22, false),
+  makePreset('9:16', 'mobile.ratioPortraitShort', 14, 25, false),
 ];
 
-/** Quick style chips offered in AI Image Studio. */
-export const AI_IMAGE_STYLE_CHIPS: readonly string[] = [
-  '簡約雜誌',
-  '攝影寫實',
-  '扁平插畫',
-  '3D 質感',
+const STYLE_CHIP_KEYS: readonly MessageKey[] = [
+  'mobile.styleMinimalMagazine',
+  'mobile.stylePhotoRealistic',
+  'mobile.styleFlatIllustration',
+  'mobile.style3dTexture',
 ];
+
+function buildLocalizedChipArray(keys: readonly MessageKey[]): readonly string[] {
+  const arr: string[] = [];
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i];
+    if (key !== undefined) {
+      Object.defineProperty(arr, i, {
+        enumerable: true,
+        get(): string {
+          return t(key);
+        },
+      });
+    }
+  }
+  return Object.freeze(arr);
+}
+
+/** Quick style chips offered in AI Image Studio (dynamically localized per active locale). */
+export const AI_IMAGE_STYLE_CHIPS: readonly string[] = buildLocalizedChipArray(STYLE_CHIP_KEYS);
+
+export function getAiImageStyleChips(): readonly string[] {
+  return STYLE_CHIP_KEYS.map((key) => t(key));
+}
 
 /** Image generation count choices. */
 export const AI_IMAGE_COUNT_OPTIONS: readonly (1 | 2 | 4)[] = [1, 2, 4];
 
-const ASPECT_RATIO_LABELS: Readonly<Record<AiImageAspectRatio, string>> = {
-  '2.35:1': '2.35:1 公眾號封面',
-  '3:4': '3:4 小紅書',
-  '16:9': '16:9 橫圖',
-  '1:1': '1:1 方圖',
-  '9:16': '9:16 豎圖',
-  '4:3': '4:3 橫圖',
-  '2:3': '2:3 豎圖',
-  '3:2': '3:2 橫圖',
-  '6:7': '6:7 視頻號',
+const ASPECT_RATIO_KEYS: Readonly<Record<AiImageAspectRatio, MessageKey>> = {
+  '3.35:1': 'mobile.ratio335',
+  '2.35:1': 'mobile.ratio235',
+  '3:4': 'mobile.ratio34',
+  '16:9': 'mobile.ratio169',
+  '1:1': 'mobile.ratio11',
+  '9:16': 'mobile.ratio916',
+  '4:3': 'mobile.ratio43',
+  '2:3': 'mobile.ratio23',
+  '3:2': 'mobile.ratio32',
+  '6:7': 'mobile.ratio67',
 };
 
-const PLATFORM_COVER_NAMES: Readonly<Record<Platform, string>> = {
-  wechat_mp: '微信公眾號',
-  xiaohongshu: '小紅書',
-  douyin: '抖音',
-  wechat_channels: '微信視頻號',
+const PLATFORM_COVER_NAME_KEYS: Readonly<Record<Platform, MessageKey>> = {
+  wechat_mp: 'mobile.platformWechatMp',
+  xiaohongshu: 'mobile.platformXiaohongshu',
+  douyin: 'mobile.platformDouyin',
+  wechat_channels: 'mobile.platformWechatChannels',
 };
 
 /** Return the default cover aspect ratio for a platform (or `1:1` when unspecified). */
@@ -105,17 +115,17 @@ export function defaultAspectRatioForPlatform(platform?: Platform): AiImageAspec
   return MOBILE_PLATFORM_COVER_RATIOS[platform];
 }
 
-/** Human-readable label for a cover or illustration aspect ratio. */
+/** Human-readable label for a cover or illustration aspect ratio in the active locale. */
 export function coverAspectRatioLabel(ratio: AiImageAspectRatio): string {
-  return ASPECT_RATIO_LABELS[ratio];
+  return t(ASPECT_RATIO_KEYS[ratio]);
 }
 
 /**
- * Whether the selected ratio/platform activates QC-225's built-in WeChat MP
- * cover dual-crop (2.35:1 + 1:1) safe-area design guidelines on the server.
+ * Whether the selected ratio/platform activates the built-in WeChat MP
+ * dual-window cover (3.35:1 = left 2.35:1 + right 1:1) guidelines on the server.
  */
 export function isWechatCoverSafeArea(ratio: AiImageAspectRatio, platform?: Platform): boolean {
-  return ratio === '2.35:1' || platform === 'wechat_mp';
+  return ratio === '3.35:1' || ratio === '2.35:1' || platform === 'wechat_mp';
 }
 
 /** Numeric width / height ratio for React Native `aspectRatio` layout styles. */
@@ -158,13 +168,15 @@ export function buildDefaultCoverPrompt(input: DefaultCoverPromptInput): string 
 
   const parts: string[] = [];
   if (input.platform !== undefined) {
-    parts.push(`${PLATFORM_COVER_NAMES[input.platform]}封面主視覺`);
+    parts.push(
+      t('mobile.coverPromptVisual', { platform: t(PLATFORM_COVER_NAME_KEYS[input.platform]) }),
+    );
   }
   if (title !== '') {
-    parts.push(`主題：《${title}》`);
+    parts.push(t('mobile.coverPromptTheme', { title }));
   }
   if (summary !== '') {
-    parts.push(`核心內容：${summary}`);
+    parts.push(t('mobile.coverPromptSummary', { summary }));
   }
-  return parts.join('，');
+  return parts.join(t('mobile.coverPromptSep'));
 }

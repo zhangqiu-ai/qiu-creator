@@ -8,6 +8,7 @@ import {
   PLATFORM_LIMITS,
   coverRatio,
   cropAround,
+  defaultWechatMasterCrops,
   platformFields,
   type AiBudgetStatus,
   type AiJobRecord,
@@ -379,11 +380,13 @@ export class ExtractAiService {
     if (work.type === 'image') {
       const first = images[0];
       if (first === undefined || first === null) return null;
+      const w = first.width ?? 1;
+      const h = first.height ?? 1;
       return {
-        cover: {
-          asset_id: first.id,
-          crop: cropAround(first.width ?? 1, first.height ?? 1, coverRatio(platform)),
-        },
+        cover:
+          platform === 'wechat_mp'
+            ? { asset_id: first.id, ...defaultWechatMasterCrops(w, h) }
+            : { asset_id: first.id, crop: cropAround(w, h, coverRatio(platform)) },
         basis: 'first_image',
       };
     }
@@ -401,11 +404,10 @@ export class ExtractAiService {
     if (best === undefined || best === null) return null;
     const w = best.width ?? 1;
     const h = best.height ?? 1;
-    const cover: VariantCover & { crop: ReturnType<typeof cropAround> } = {
-      asset_id: best.id,
-      crop: cropAround(w, h, coverRatio(platform)),
-      ...(platform === 'wechat_mp' ? { crop_square: cropAround(w, h, 1) } : {}),
-    };
+    const cover: VariantCover & { crop: ReturnType<typeof cropAround> } =
+      platform === 'wechat_mp'
+        ? { asset_id: best.id, ...defaultWechatMasterCrops(w, h) }
+        : { asset_id: best.id, crop: cropAround(w, h, coverRatio(platform)) };
     return { cover, basis: 'largest' };
   }
 }

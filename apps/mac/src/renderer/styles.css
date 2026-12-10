@@ -8409,14 +8409,27 @@ mark.hit {
   color: var(--qc-ink);
 }
 .ai-img__shape {
+  position: relative;
   border: 1.5px solid currentColor;
   border-radius: 2px;
   opacity: 0.7;
+}
+.ai-img__shape--dual::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 70.15%;
+  border-left: 1px dashed currentColor;
+  opacity: 0.75;
 }
 .ai-img__ratio-for {
   font-size: 10.5px;
   color: var(--qc-ink3);
   white-space: nowrap;
+}
+.ai-img__ratio-hint {
+  margin-top: 4px;
 }
 .ai-img__row {
   display: flex;
@@ -8632,10 +8645,18 @@ mark.hit {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.lightbox__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
 .lightbox__copy,
 .lightbox__close {
   margin-left: auto;
 }
+.lightbox__actions + .lightbox__copy,
+.lightbox__actions + .lightbox__close,
 .lightbox__copy + .lightbox__close {
   margin-left: 0;
 }

@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useLocale, t } from '../i18n';
 import { formatApiError } from '../lib/client';
 import { createIdempotencyKey } from '../lib/format';
 import { hapticError, hapticLight, hapticSuccess } from '../lib/haptics';
@@ -40,6 +41,7 @@ export function ImportUrlModal({
   onClose,
   onImported,
 }: ImportUrlModalProps): React.JSX.Element {
+  useLocale();
   const { client } = useSession();
   const { theme } = useTheme();
   const { colors } = theme;
@@ -89,19 +91,19 @@ export function ImportUrlModal({
   const handleImport = async () => {
     const cleanUrl = urlText.trim();
     if (cleanUrl === '') {
-      setError('請貼上圖片或影片網址');
+      setError(t('mobile.importUrlErrEmpty'));
       hapticError();
       return;
     }
     if (!isValidHttpUrl(cleanUrl)) {
-      setError('請輸入以 http:// 或 https:// 開頭的有效網址');
+      setError(t('mobile.importUrlErrScheme'));
       hapticError();
       return;
     }
 
     const cleanFilename = filenameText.trim();
     setPhase('submitting');
-    setStatusMessage('正在建立匯入任務…');
+    setStatusMessage(t('mobile.importUrlStatusCreating'));
     setError(null);
     hapticLight();
 
@@ -121,7 +123,7 @@ export function ImportUrlModal({
 
       if (job.status === 'succeeded') {
         setPhase('succeeded');
-        setStatusMessage('已成功匯入至 Mac 素材庫');
+        setStatusMessage(t('mobile.importUrlStatusDone'));
         hapticSuccess();
         onImported();
         closeTimerRef.current = setTimeout(() => {
@@ -134,13 +136,13 @@ export function ImportUrlModal({
       if (job.status === 'failed') {
         setPhase('idle');
         setStatusMessage(null);
-        setError(job.error ?? 'Mac 端無法下載此網址，請確認連結可公開存取');
+        setError(job.error ?? t('mobile.importUrlErrDownload'));
         hapticError();
         return;
       }
 
       setPhase('downloading');
-      setStatusMessage('Mac 端下載與驗證中…');
+      setStatusMessage(t('mobile.importUrlStatusDownloading'));
 
       const finished = await client.jobs.wait(job.id, {
         intervalMs: 700,
@@ -152,7 +154,7 @@ export function ImportUrlModal({
 
       if (finished.status === 'succeeded') {
         setPhase('succeeded');
-        setStatusMessage('已成功匯入至 Mac 素材庫');
+        setStatusMessage(t('mobile.importUrlStatusDone'));
         hapticSuccess();
         onImported();
         closeTimerRef.current = setTimeout(() => {
@@ -162,7 +164,7 @@ export function ImportUrlModal({
       } else {
         setPhase('idle');
         setStatusMessage(null);
-        setError(finished.error ?? '下載失敗，請確認網址指向圖片或影片檔案');
+        setError(finished.error ?? t('mobile.importUrlErrInvalidMedia'));
         hapticError();
       }
     } catch (err) {
@@ -203,10 +205,12 @@ export function ImportUrlModal({
         >
           <Pressable onPress={handleClose} style={styles.headerBtn}>
             <Text style={[styles.headerBtnText, { color: colors.ink2 }]}>
-              {phase === 'downloading' ? '背景繼續' : '取消'}
+              {phase === 'downloading' ? t('mobile.importUrlBackground') : t('common.cancel')}
             </Text>
           </Pressable>
-          <Text style={[styles.headerTitle, { color: colors.ink }]}>貼上網址匯入</Text>
+          <Text style={[styles.headerTitle, { color: colors.ink }]}>
+            {t('mobile.importUrlTitle')}
+          </Text>
           <Pressable
             onPress={() => void handleImport()}
             disabled={!canSubmit}
@@ -222,7 +226,7 @@ export function ImportUrlModal({
                   { color: colors.accent, opacity: canSubmit ? 1 : 0.4 },
                 ]}
               >
-                匯入
+                {t('mobile.importUrlAction')}
               </Text>
             )}
           </Pressable>
@@ -245,12 +249,14 @@ export function ImportUrlModal({
           >
             <SymbolIcon name="link" size={16} color={colors.accent} weight="semibold" />
             <Text style={[styles.hintText, { color: colors.ink2 }]}>
-              貼上公開的圖片或影片網址（http / https），由 Mac 端直接下載、驗證格式並自動去重。
+              {t('mobile.importUrlLead')}
             </Text>
           </View>
 
           <View style={styles.fieldGroup}>
-            <Text style={[styles.label, { color: colors.ink2 }]}>素材網址</Text>
+            <Text style={[styles.label, { color: colors.ink2 }]}>
+              {t('mobile.importUrlFieldUrl')}
+            </Text>
             <View
               style={[
                 styles.inputWrap,
@@ -287,7 +293,8 @@ export function ImportUrlModal({
                     setUrlText('');
                     setError(null);
                   }}
-                  accessibilityLabel="清除網址"
+                  hitSlop={10}
+                  accessibilityLabel={t('mobile.importUrlClearA11y')}
                   style={styles.clearBtn}
                 >
                   <SymbolIcon name="xmark" size={13} color={colors.ink3} weight="semibold" />
@@ -297,7 +304,9 @@ export function ImportUrlModal({
           </View>
 
           <View style={styles.fieldGroup}>
-            <Text style={[styles.label, { color: colors.ink2 }]}>自訂檔名（選填）</Text>
+            <Text style={[styles.label, { color: colors.ink2 }]}>
+              {t('mobile.importUrlFieldName')}
+            </Text>
             <View
               style={[
                 styles.inputWrap,
@@ -311,7 +320,7 @@ export function ImportUrlModal({
               <TextInput
                 value={filenameText}
                 onChangeText={setFilenameText}
-                placeholder="留空則自動從網址或伺服器標頭推斷"
+                placeholder={t('mobile.importUrlNamePlaceholder')}
                 placeholderTextColor={colors.ink3}
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -388,12 +397,12 @@ export function ImportUrlModal({
             )}
             <Text style={[styles.submitBtnText, { color: colors.onAccent }]}>
               {phase === 'submitting'
-                ? '正在送出…'
+                ? t('mobile.importUrlBtnSending')
                 : phase === 'downloading'
-                  ? '下載匯入中…'
+                  ? t('mobile.importUrlBtnDownloading')
                   : phase === 'succeeded'
-                    ? '匯入完成'
-                    : '匯入至 Mac 素材庫'}
+                    ? t('mobile.importUrlBtnDone')
+                    : t('mobile.importUrlBtnSubmit')}
             </Text>
           </Pressable>
         </ScrollView>
@@ -415,7 +424,7 @@ const styles = StyleSheet.create({
   },
   headerBtn: {
     minWidth: 64,
-    minHeight: 36,
+    minHeight: 44,
     justifyContent: 'center',
   },
   headerBtnText: {
@@ -439,7 +448,8 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 10,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 14,
+    borderCurve: 'continuous',
   },
   hintText: {
     flex: 1,
@@ -458,6 +468,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: 12,
+    borderCurve: 'continuous',
     paddingHorizontal: 12,
     minHeight: 46,
     gap: 8,
@@ -479,7 +490,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 14,
+    borderCurve: 'continuous',
   },
   statusText: {
     flex: 1,
@@ -491,7 +503,8 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: 8,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 14,
+    borderCurve: 'continuous',
   },
   errorText: {
     flex: 1,
@@ -503,8 +516,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    minHeight: 48,
-    borderRadius: 12,
+    minHeight: 44,
+    borderRadius: 14,
+    borderCurve: 'continuous',
     marginTop: 4,
   },
   submitBtnText: {

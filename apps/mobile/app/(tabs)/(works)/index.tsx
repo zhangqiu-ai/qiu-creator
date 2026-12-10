@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { WorksScreen } from '../../src/screens/WorksScreen';
+import { WorksScreen } from '../../../src/screens/WorksScreen';
 
 export default function WorksTabRoute(): React.JSX.Element {
   const router = useRouter();
@@ -11,7 +11,7 @@ export default function WorksTabRoute(): React.JSX.Element {
         router.push(`/work/${workId}`);
       }}
       onOpenConnect={() => {
-        router.navigate('/connect');
+        router.navigate('/settings/connection');
       }}
     />
   );

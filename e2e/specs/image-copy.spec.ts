@@ -467,7 +467,7 @@ test('文章編輯：正文圖片的右鍵與 ⌘C、文字照常複製、封面
     await content(page).getByText('第一段寫紅葉。').click();
     await page.keyboard.press('Meta+Shift+I');
     const drawer = page.getByRole('complementary', { name: '素材抽屜' });
-    const option = drawer.getByRole('option', { name: '插入 inline.png' });
+    const option = drawer.getByRole('option', { name: /inline\.png/ });
     await expect(option.locator('img')).toBeVisible();
     await copies(app, page, inlineSize, byMenu(page, option.locator('img')));
     await option.focus();

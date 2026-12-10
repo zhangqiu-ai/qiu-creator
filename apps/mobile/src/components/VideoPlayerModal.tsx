@@ -2,6 +2,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import React, { useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLocale, t } from '../i18n';
 import { formatDuration } from '../lib/format';
 import { hapticLight } from '../lib/haptics';
 import { SymbolIcon } from './SymbolIcon';
@@ -21,6 +22,7 @@ interface VideoPlayerCanvasProps {
 }
 
 function VideoPlayerCanvas({ uri }: VideoPlayerCanvasProps): React.JSX.Element {
+  useLocale();
   const [firstFrameReady, setFirstFrameReady] = useState(false);
 
   const player = useVideoPlayer(uri, (instance) => {
@@ -44,7 +46,7 @@ function VideoPlayerCanvas({ uri }: VideoPlayerCanvasProps): React.JSX.Element {
       {!firstFrameReady && (
         <View style={styles.bufferingOverlay} pointerEvents="none">
           <ActivityIndicator size="large" color="#ffffff" />
-          <Text style={styles.bufferingText}>緩衝串流中…</Text>
+          <Text style={styles.bufferingText}>{t('mobile.mediaBuffering')}</Text>
         </View>
       )}
     </View>
@@ -60,6 +62,7 @@ export function VideoPlayerModal({
   error = null,
   onClose,
 }: VideoPlayerModalProps): React.JSX.Element {
+  useLocale();
   const insets = useSafeAreaInsets();
   const durationLabel = formatDuration(duration);
 
@@ -76,7 +79,7 @@ export function VideoPlayerModal({
         <View style={[styles.topBar, { paddingTop: Math.max(16, insets.top + 8) }]}>
           <View style={styles.titleWrap}>
             <Text style={styles.title} numberOfLines={1}>
-              {title !== undefined && title !== '' ? title : '影片播放'}
+              {title !== undefined && title !== '' ? title : t('mobile.mediaVideoDefaultTitle')}
             </Text>
             {durationLabel !== '' && (
               <View style={styles.durationBadge}>
@@ -92,7 +95,8 @@ export function VideoPlayerModal({
               hapticLight();
               onClose();
             }}
-            accessibilityLabel="關閉影片播放器"
+            hitSlop={4}
+            accessibilityLabel={t('mobile.mediaCloseVideoA11y')}
             style={({ pressed }) => [styles.closeBtn, { opacity: pressed ? 0.72 : 1 }]}
           >
             <SymbolIcon name="xmark" size={16} color="#ffffff" weight="semibold" />
@@ -104,13 +108,13 @@ export function VideoPlayerModal({
           {error !== null ? (
             <View style={styles.centerState}>
               <SymbolIcon name="exclamationmark.triangle.fill" size={32} color="#ff8b7e" />
-              <Text style={styles.errorTitle}>無法播放影片</Text>
+              <Text style={styles.errorTitle}>{t('mobile.mediaCannotPlay')}</Text>
               <Text style={styles.errorDesc}>{error}</Text>
             </View>
           ) : loading || uri === null ? (
             <View style={styles.centerState}>
               <ActivityIndicator size="large" color="#ffffff" />
-              <Text style={styles.bufferingText}>正在連線至 Mac 串流播放…</Text>
+              <Text style={styles.bufferingText}>{t('mobile.mediaConnectingStream')}</Text>
             </View>
           ) : (
             visible && <VideoPlayerCanvas uri={uri} />
@@ -154,6 +158,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 6,
+    borderCurve: 'continuous',
     backgroundColor: 'rgba(255, 255, 255, 0.16)',
   },
   durationText: {

@@ -19,26 +19,22 @@ import { NewWorkModal } from '../components/NewWorkModal';
 import { StatusBadge } from '../components/StatusBadge';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { WorkMetaSheet } from '../components/WorkMetaSheet';
+import { useLocale, t } from '../i18n';
 import { formatApiError } from '../lib/client';
 import { rewriteMediaOrigin } from '../lib/endpointRouter';
-import {
-  formatRelativeTime,
-  projectColor,
-  WORK_STATUS_LABELS,
-  WORK_TYPE_LABELS,
-} from '../lib/format';
+import { formatRelativeTime, projectColor, workStatusLabel, workTypeLabel } from '../lib/format';
 import { hapticLight, hapticMedium, hapticSelection } from '../lib/haptics';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 
 type WorksSortBy = 'updated_at' | 'created_at';
 
-const STATUS_FILTER_OPTIONS: readonly { value: WorkStatus | null; label: string }[] = [
-  { value: null, label: '全部狀態' },
-  { value: 'drafting', label: WORK_STATUS_LABELS.drafting },
-  { value: 'in_review', label: WORK_STATUS_LABELS.in_review },
-  { value: 'ready', label: WORK_STATUS_LABELS.ready },
-  { value: 'published', label: WORK_STATUS_LABELS.published },
+const STATUS_FILTER_VALUES: readonly (WorkStatus | null)[] = [
+  null,
+  'drafting',
+  'in_review',
+  'ready',
+  'published',
 ];
 
 export interface WorksScreenProps {
@@ -61,6 +57,7 @@ export function WorksScreen({
   const isPad = width >= 768;
   const numColumns = isPad ? 2 : 1;
 
+  useLocale();
   const { client, status, changeEpoch, activeServerUrl } = useSession();
   const { theme } = useTheme();
   const { colors } = theme;
@@ -78,6 +75,11 @@ export function WorksScreen({
   const [metaWork, setMetaWork] = useState<WorkListItem | null>(null);
 
   const activeProjectId = externalProjectId !== undefined ? externalProjectId : internalProjectId;
+
+  const statusFilterOptions = STATUS_FILTER_VALUES.map((value) => ({
+    value,
+    label: value === null ? t('mobile.statusAll') : workStatusLabel(value),
+  }));
 
   const loadData = useCallback(
     async (isRefresh = false) => {
@@ -149,6 +151,11 @@ export function WorksScreen({
   }, [works, sortBy]);
 
   const hasActiveFilter = searchQuery.trim() !== '' || statusFilter !== null;
+  const showEmptyOrState =
+    status === 'unconfigured' ||
+    (loading && works.length === 0) ||
+    (error !== null && works.length === 0);
+  const listData = showEmptyOrState ? [] : sortedWorks;
 
   const renderCard = ({ item }: { item: WorkListItem }) => {
     const thumbUrl =
@@ -194,11 +201,11 @@ export function WorksScreen({
           <View style={styles.cardTopRow}>
             <StatusBadge status={item.status} />
             <Text style={[styles.typeLabel, { color: colors.ink3 }]}>
-              {WORK_TYPE_LABELS[item.type]}
+              {workTypeLabel(item.type)}
             </Text>
             <Text style={[styles.timeText, { color: colors.ink3, fontVariant: ['tabular-nums'] }]}>
               {sortBy === 'created_at'
-                ? `建於 ${formatRelativeTime(item.created_at)}`
+                ? t('mobile.worksCreatedPrefix', { time: formatRelativeTime(item.created_at) })
                 : formatRelativeTime(item.updated_at)}
             </Text>
           </View>
@@ -237,268 +244,281 @@ export function WorksScreen({
     );
   };
 
-  return (
-    <View style={[styles.root, { backgroundColor: colors.bg }]}>
-      {/* Top Toolbar: Search + New Work */}
-      <View style={styles.topSection}>
-        {headerTitle !== undefined && (
-          <View style={styles.padHeaderRow}>
-            <Text style={[styles.padTitle, { color: colors.ink }]}>{headerTitle}</Text>
-            <View style={styles.padHeaderRight}>
-              <ConnectionPill compact onPress={onOpenConnect} />
-              <Pressable
-                onPress={() => {
-                  hapticLight();
-                  setNewModalOpen(true);
-                }}
-                style={({ pressed }) => [
-                  styles.newBtn,
-                  { backgroundColor: colors.accent, opacity: pressed ? 0.82 : 1 },
-                ]}
-              >
-                <SymbolIcon name="plus" size={15} color={colors.onAccent} weight="semibold" />
-                <Text style={[styles.newBtnText, { color: colors.onAccent }]}>新建作品</Text>
-              </Pressable>
-            </View>
-          </View>
-        )}
-
-        <View style={styles.searchRow}>
-          <View
-            style={[
-              styles.searchBox,
-              {
-                backgroundColor: colors.sunken,
-                borderColor: colors.line,
-                borderWidth: theme.hairline,
-              },
-            ]}
-          >
-            <SymbolIcon name="magnifyingglass" size={15} color={colors.ink3} />
-            <TextInput
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder="搜尋作品標題、內文或標籤…"
-              placeholderTextColor={colors.ink3}
-              style={[styles.searchInput, { color: colors.ink }]}
-              clearButtonMode="while-editing"
-              returnKeyType="search"
-            />
-          </View>
-
-          {headerTitle === undefined && (
+  const listHeader = (
+    <View style={styles.topSection}>
+      {headerTitle !== undefined && (
+        <View style={styles.padHeaderRow}>
+          <Text style={[styles.padTitle, { color: colors.ink }]}>{headerTitle}</Text>
+          <View style={styles.padHeaderRight}>
+            <ConnectionPill compact onPress={onOpenConnect} />
             <Pressable
               onPress={() => {
                 hapticLight();
                 setNewModalOpen(true);
               }}
-              accessibilityLabel="新建作品"
+              hitSlop={4}
               style={({ pressed }) => [
-                styles.iconNewBtn,
+                styles.newBtn,
                 { backgroundColor: colors.accent, opacity: pressed ? 0.82 : 1 },
               ]}
             >
-              <SymbolIcon name="plus" size={18} color={colors.onAccent} weight="semibold" />
-            </Pressable>
-          )}
-        </View>
-
-        {/* Horizontal Project Filter Pills (iPhone) */}
-        {!hideProjectPills && projects.length > 0 && (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.pillsContent}
-          >
-            <Pressable
-              onPress={() => {
-                hapticSelection();
-                setInternalProjectId(null);
-              }}
-              style={[
-                styles.filterPill,
-                {
-                  backgroundColor: activeProjectId === null ? colors.ink : colors.surface,
-                  borderColor: activeProjectId === null ? colors.ink : colors.line,
-                  borderWidth: theme.hairline,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.filterPillText,
-                  { color: activeProjectId === null ? colors.bg : colors.ink2 },
-                ]}
-              >
-                全部作品
+              <SymbolIcon name="plus" size={15} color={colors.onAccent} weight="semibold" />
+              <Text style={[styles.newBtnText, { color: colors.onAccent }]}>
+                {t('mobile.worksNewBtn')}
               </Text>
             </Pressable>
-            {projects.map((p) => {
-              const active = activeProjectId === p.id;
-              return (
-                <Pressable
-                  key={p.id}
-                  onPress={() => {
-                    hapticSelection();
-                    setInternalProjectId(p.id);
-                  }}
-                  style={[
-                    styles.filterPill,
-                    {
-                      backgroundColor: active ? colors.ink : colors.surface,
-                      borderColor: active ? colors.ink : colors.line,
-                      borderWidth: theme.hairline,
-                    },
-                  ]}
-                >
-                  <View style={[styles.projectDot, { backgroundColor: projectColor(p.color) }]} />
-                  <Text
-                    style={[styles.filterPillText, { color: active ? colors.bg : colors.ink2 }]}
-                  >
-                    {p.name}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.pillCount,
-                      {
-                        color: active ? colors.bg : colors.ink3,
-                        fontVariant: ['tabular-nums'],
-                      },
-                    ]}
-                  >
-                    {p.work_count}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        )}
+          </View>
+        </View>
+      )}
 
-        {/* Status Filter Pills + Sort Toggle */}
+      <View style={styles.searchRow}>
+        <View
+          style={[
+            styles.searchBox,
+            {
+              backgroundColor: colors.sunken,
+              borderColor: colors.line,
+              borderWidth: theme.hairline,
+            },
+          ]}
+        >
+          <SymbolIcon name="magnifyingglass" size={15} color={colors.ink3} />
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder={t('mobile.worksSearchPlaceholder')}
+            placeholderTextColor={colors.ink3}
+            style={[styles.searchInput, { color: colors.ink }]}
+            clearButtonMode="while-editing"
+            returnKeyType="search"
+          />
+        </View>
+
+        {headerTitle === undefined && (
+          <Pressable
+            onPress={() => {
+              hapticLight();
+              setNewModalOpen(true);
+            }}
+            hitSlop={4}
+            accessibilityLabel={t('mobile.worksNewBtn')}
+            style={({ pressed }) => [
+              styles.iconNewBtn,
+              { backgroundColor: colors.accent, opacity: pressed ? 0.82 : 1 },
+            ]}
+          >
+            <SymbolIcon name="plus" size={18} color={colors.onAccent} weight="semibold" />
+          </Pressable>
+        )}
+      </View>
+
+      {/* Horizontal Project Filter Pills (iPhone) */}
+      {!hideProjectPills && projects.length > 0 && (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
+          style={styles.pillsScroll}
           contentContainerStyle={styles.pillsContent}
         >
           <Pressable
             onPress={() => {
               hapticSelection();
-              setSortBy((prev) => (prev === 'updated_at' ? 'created_at' : 'updated_at'));
+              setInternalProjectId(null);
             }}
-            accessibilityRole="button"
-            accessibilityLabel={
-              sortBy === 'updated_at'
-                ? '目前排序：最近更新，點擊切換建立時間'
-                : '目前排序：建立時間，點擊切換最近更新'
-            }
-            style={({ pressed }) => [
-              styles.sortPill,
+            hitSlop={6}
+            style={[
+              styles.filterPill,
               {
-                backgroundColor: colors.accentSoft,
-                borderColor: `${colors.accent}33`,
+                backgroundColor: activeProjectId === null ? colors.ink : colors.surface,
+                borderColor: activeProjectId === null ? colors.ink : colors.line,
                 borderWidth: theme.hairline,
-                opacity: pressed ? 0.78 : 1,
               },
             ]}
           >
-            <SymbolIcon
-              name="arrow.up.arrow.down"
-              size={11}
-              color={colors.accent}
-              weight="semibold"
-            />
-            <Text style={[styles.sortPillText, { color: colors.accent }]}>
-              {sortBy === 'updated_at' ? '最近更新' : '建立時間'}
+            <Text
+              style={[
+                styles.filterPillText,
+                { color: activeProjectId === null ? colors.bg : colors.ink2 },
+              ]}
+            >
+              {t('mobile.worksAllProjects')}
             </Text>
           </Pressable>
-
-          {STATUS_FILTER_OPTIONS.map((opt) => {
-            const active = statusFilter === opt.value;
+          {projects.map((p) => {
+            const active = activeProjectId === p.id;
             return (
               <Pressable
-                key={opt.value ?? 'all'}
+                key={p.id}
                 onPress={() => {
                   hapticSelection();
-                  setStatusFilter(opt.value);
+                  setInternalProjectId(p.id);
                 }}
-                style={({ pressed }) => [
-                  styles.statusFilterPill,
+                hitSlop={6}
+                style={[
+                  styles.filterPill,
                   {
                     backgroundColor: active ? colors.ink : colors.surface,
                     borderColor: active ? colors.ink : colors.line,
                     borderWidth: theme.hairline,
-                    opacity: pressed ? 0.78 : 1,
                   },
                 ]}
               >
+                <View style={[styles.projectDot, { backgroundColor: projectColor(p.color) }]} />
+                <Text style={[styles.filterPillText, { color: active ? colors.bg : colors.ink2 }]}>
+                  {p.name}
+                </Text>
                 <Text
-                  style={[styles.statusFilterText, { color: active ? colors.bg : colors.ink2 }]}
+                  style={[
+                    styles.pillCount,
+                    {
+                      color: active ? colors.bg : colors.ink3,
+                      fontVariant: ['tabular-nums'],
+                    },
+                  ]}
                 >
-                  {opt.label}
+                  {p.work_count}
                 </Text>
               </Pressable>
             );
           })}
         </ScrollView>
-      </View>
-
-      {status === 'unconfigured' ? (
-        <EmptyState
-          icon="laptopcomputer"
-          title="尚未連線至 Mac 創作台"
-          description="請先在「連線」分頁輸入 6 位配對碼或貼上存取權杖，即可同步你的作品與素材庫。"
-          actionLabel="前往連線設定"
-          onAction={onOpenConnect}
-        />
-      ) : loading && works.length === 0 ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.accent} />
-        </View>
-      ) : error !== null && works.length === 0 ? (
-        <EmptyState
-          icon="exclamationmark.triangle.fill"
-          title="無法載入作品庫"
-          description={error}
-          actionLabel="重新整理"
-          onAction={() => void loadData(true)}
-        />
-      ) : (
-        <FlatList
-          key={`works-cols-${numColumns}`}
-          data={sortedWorks}
-          numColumns={numColumns}
-          keyExtractor={(item) => item.id}
-          renderItem={renderCard}
-          contentContainerStyle={styles.listContent}
-          columnWrapperStyle={numColumns > 1 ? styles.columnWrap : undefined}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={handleRefresh}
-              tintColor={colors.accent}
-            />
-          }
-          ListEmptyComponent={
-            <EmptyState
-              icon="doc.text"
-              title={hasActiveFilter ? '找不到符合的作品' : '還沒有任何作品'}
-              description={
-                hasActiveFilter
-                  ? '試試其他關鍵字，或清除篩選條件。'
-                  : '點右上角「新建作品」，開始寫下第一篇草稿。'
-              }
-              actionLabel={!hasActiveFilter ? '新建作品' : undefined}
-              onAction={
-                !hasActiveFilter
-                  ? () => {
-                      setNewModalOpen(true);
-                    }
-                  : undefined
-              }
-            />
-          }
-        />
       )}
+
+      {/* Status Filter Pills + Sort Toggle */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.pillsScroll}
+        contentContainerStyle={styles.pillsContent}
+      >
+        <Pressable
+          onPress={() => {
+            hapticSelection();
+            setSortBy((prev) => (prev === 'updated_at' ? 'created_at' : 'updated_at'));
+          }}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={
+            sortBy === 'updated_at'
+              ? t('mobile.worksSortUpdatedA11y')
+              : t('mobile.worksSortCreatedA11y')
+          }
+          style={({ pressed }) => [
+            styles.sortPill,
+            {
+              backgroundColor: colors.accentSoft,
+              borderColor: `${colors.accent}33`,
+              borderWidth: theme.hairline,
+              opacity: pressed ? 0.78 : 1,
+            },
+          ]}
+        >
+          <SymbolIcon
+            name="arrow.up.arrow.down"
+            size={11}
+            color={colors.accent}
+            weight="semibold"
+          />
+          <Text style={[styles.sortPillText, { color: colors.accent }]}>
+            {sortBy === 'updated_at' ? t('mobile.worksSortUpdated') : t('mobile.worksSortCreated')}
+          </Text>
+        </Pressable>
+
+        {statusFilterOptions.map((opt) => {
+          const active = statusFilter === opt.value;
+          return (
+            <Pressable
+              key={opt.value ?? 'all'}
+              onPress={() => {
+                hapticSelection();
+                setStatusFilter(opt.value);
+              }}
+              hitSlop={6}
+              style={({ pressed }) => [
+                styles.statusFilterPill,
+                {
+                  backgroundColor: active ? colors.ink : colors.surface,
+                  borderColor: active ? colors.ink : colors.line,
+                  borderWidth: theme.hairline,
+                  opacity: pressed ? 0.78 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.statusFilterText, { color: active ? colors.bg : colors.ink2 }]}>
+                {opt.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+
+  const listEmpty =
+    status === 'unconfigured' ? (
+      <EmptyState
+        icon="laptopcomputer"
+        title={t('mobile.worksEmptyDisconnectedTitle')}
+        description={t('mobile.worksEmptyDisconnectedDesc')}
+        actionLabel={t('mobile.worksGoConnect')}
+        onAction={onOpenConnect}
+      />
+    ) : loading && works.length === 0 ? (
+      <View style={styles.center}>
+        <ActivityIndicator color={colors.accent} />
+      </View>
+    ) : error !== null && works.length === 0 ? (
+      <EmptyState
+        icon="exclamationmark.triangle.fill"
+        title={t('mobile.worksLoadFailedTitle')}
+        description={error}
+        actionLabel={t('mobile.worksRefresh')}
+        onAction={() => void loadData(true)}
+      />
+    ) : (
+      <EmptyState
+        icon="doc.text"
+        title={hasActiveFilter ? t('mobile.worksEmptyFilterTitle') : t('mobile.worksEmptyAllTitle')}
+        description={
+          hasActiveFilter ? t('mobile.worksEmptyFilterDesc') : t('mobile.worksEmptyAllDesc')
+        }
+        actionLabel={!hasActiveFilter ? t('mobile.worksNewBtn') : undefined}
+        onAction={
+          !hasActiveFilter
+            ? () => {
+                setNewModalOpen(true);
+              }
+            : undefined
+        }
+      />
+    );
+
+  return (
+    <View style={[styles.root, { backgroundColor: colors.bg }]}>
+      <FlatList
+        key={`works-cols-${numColumns}`}
+        data={listData}
+        numColumns={numColumns}
+        keyExtractor={(item) => item.id}
+        renderItem={renderCard}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustsScrollIndicatorInsets
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={[
+          styles.listContent,
+          listData.length === 0 && styles.listContentEmpty,
+        ]}
+        columnWrapperStyle={numColumns > 1 ? styles.columnWrap : undefined}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={colors.accent}
+          />
+        }
+      />
 
       <NewWorkModal
         visible={newModalOpen}
@@ -535,7 +555,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   topSection: {
-    paddingTop: 10,
+    paddingTop: 6,
     paddingBottom: 6,
     gap: 10,
   },
@@ -543,7 +563,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
+    paddingHorizontal: 4,
     paddingTop: 6,
   },
   padTitle: {
@@ -563,6 +583,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     minHeight: 38,
     borderRadius: 999,
+    borderCurve: 'continuous',
   },
   newBtnText: {
     fontSize: 13.5,
@@ -572,7 +593,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 16,
   },
   searchBox: {
     flex: 1,
@@ -581,7 +601,8 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 12,
     minHeight: 40,
-    borderRadius: 11,
+    borderRadius: 12,
+    borderCurve: 'continuous',
   },
   searchInput: {
     flex: 1,
@@ -595,6 +616,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  pillsScroll: {
+    marginHorizontal: -16,
+  },
   pillsContent: {
     paddingHorizontal: 16,
     gap: 8,
@@ -606,6 +630,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     minHeight: 34,
     borderRadius: 999,
+    borderCurve: 'continuous',
   },
   filterPillText: {
     fontSize: 13,
@@ -616,8 +641,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 11,
-    minHeight: 30,
+    minHeight: 32,
     borderRadius: 999,
+    borderCurve: 'continuous',
   },
   sortPillText: {
     fontSize: 12,
@@ -627,8 +653,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 11,
-    minHeight: 30,
+    minHeight: 32,
     borderRadius: 999,
+    borderCurve: 'continuous',
   },
   statusFilterText: {
     fontSize: 12,
@@ -641,6 +668,7 @@ const styles = StyleSheet.create({
   },
   center: {
     flex: 1,
+    minHeight: 240,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -650,11 +678,15 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
     gap: 12,
   },
+  listContentEmpty: {
+    flexGrow: 1,
+  },
   columnWrap: {
     gap: 12,
   },
   card: {
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   cardPad: {

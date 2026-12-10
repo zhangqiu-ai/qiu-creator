@@ -12,7 +12,7 @@ import { IdSchema, PlatformSchema, TimestampSchema } from './entities.js';
  * temporary cache; nothing is written to the work until the user keeps one.
  */
 
-/** Aspect ratios offered; 3:4 is 小紅書, 2.35:1 公眾號 頭條封面. */
+/** Aspect ratios offered; 3:4 is 小紅書, 3.35:1 公眾號雙拼一體母版封面（2.35:1 + 1:1；保留 2.35:1 相容歷史任務）. */
 export const AI_IMAGE_ASPECT_RATIOS = [
   '1:1',
   '3:4',
@@ -22,15 +22,16 @@ export const AI_IMAGE_ASPECT_RATIOS = [
   '2:3',
   '3:2',
   '2.35:1',
+  '3.35:1',
   '6:7',
 ] as const;
 export const AiImageAspectRatioSchema = z.enum(AI_IMAGE_ASPECT_RATIOS);
 export type AiImageAspectRatio = z.infer<typeof AiImageAspectRatioSchema>;
 
-/** Cover ratio of each platform (QC-076): 小紅書 3:4, 公眾號 2.35:1, 抖音 3:4, 視頻號 6:7. */
+/** Cover ratio of each platform (QC-076): 小紅書 3:4, 公眾號 3.35:1（2.35:1 + 1:1 母版）, 抖音 3:4, 視頻號 6:7. */
 export const PLATFORM_COVER_RATIOS = {
   xiaohongshu: '3:4',
-  wechat_mp: '2.35:1',
+  wechat_mp: '3.35:1',
   douyin: '3:4',
   wechat_channels: '6:7',
 } as const satisfies Record<string, AiImageAspectRatio>;

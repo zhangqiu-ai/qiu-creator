@@ -22,8 +22,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { t, useLocale, type MessageKey } from '../i18n';
 import { formatApiError } from '../lib/client';
-import { createIdempotencyKey, PLATFORM_LABELS, PLATFORM_ORDER } from '../lib/format';
+import { createIdempotencyKey, PLATFORM_ORDER, platformLabel } from '../lib/format';
 import { hapticError, hapticLight, hapticSelection, hapticSuccess } from '../lib/haptics';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
@@ -63,7 +64,7 @@ export function parseMarkdownParagraphs(markdown: string): ParagraphSlice[] {
       const preview = cleaned.length > 34 ? `${cleaned.slice(0, 34)}…` : cleaned;
       slices.push({
         index: idx,
-        label: `第 ${String(idx)} 段`,
+        label: t('mobile.botTargetParagraphShort', { n: idx }),
         preview,
         start,
         end,
@@ -89,22 +90,26 @@ export interface AiCompanionProps {
 }
 
 interface QuickStarter {
-  label: string;
-  paragraphLabel?: string;
+  labelKey: MessageKey;
+  paragraphLabelKey?: MessageKey;
   command: ConversationCommandName;
-  prompt: string;
+  promptKey: MessageKey;
 }
 
 const QUICK_STARTERS: readonly QuickStarter[] = [
   {
-    label: '潤色全文',
-    paragraphLabel: '潤色本段',
+    labelKey: 'mobile.botChipPolishFull',
+    paragraphLabelKey: 'mobile.botChipPolishPara',
     command: 'polish',
-    prompt: '請潤色文字，讓語氣更自然流暢',
+    promptKey: 'mobile.botPromptPolish',
   },
-  { label: '精簡字數', command: 'shorten', prompt: '請精簡贅詞，保留核心觀點' },
-  { label: '擴寫細節', command: 'expand', prompt: '請補充具體細節與舉例' },
-  { label: '發布檢查', command: 'check_publish', prompt: '檢查各平台發布規範' },
+  { labelKey: 'mobile.botChipShorten', command: 'shorten', promptKey: 'mobile.botPromptShorten' },
+  { labelKey: 'mobile.botChipExpand', command: 'expand', promptKey: 'mobile.botPromptExpand' },
+  {
+    labelKey: 'mobile.botChipPublishCheck',
+    command: 'check_publish',
+    promptKey: 'mobile.botPromptPublishCheck',
+  },
 ];
 
 type ExtractPlatformStatus = 'pending' | 'running' | 'succeeded' | 'failed';
@@ -124,6 +129,7 @@ export function AiCompanion({
   onClose,
   onWorkMutated,
 }: AiCompanionProps): React.JSX.Element | null {
+  const locale = useLocale();
   const { client, changeEpoch } = useSession();
   const { theme } = useTheme();
   const { colors, v2, isDark, hairline } = theme;
@@ -150,12 +156,15 @@ export function AiCompanion({
   const [selectedParagraphIdx, setSelectedParagraphIdx] = useState<number | null>(null);
   const [scopePickerOpen, setScopePickerOpen] = useState(false);
 
-  // `/提取發布資料` 4-platform extraction state
+  // 4-platform publish data extraction state
   const [extractState, setExtractState] = useState<ExtractProgressState | null>(null);
   const extractAbortRef = useRef(false);
 
   const effectiveMarkdown = bodyMarkdown ?? fetchedBody;
-  const paragraphs = useMemo(() => parseMarkdownParagraphs(effectiveMarkdown), [effectiveMarkdown]);
+  const paragraphs = useMemo(
+    () => (locale.length > 0 ? parseMarkdownParagraphs(effectiveMarkdown) : []),
+    [effectiveMarkdown, locale],
+  );
 
   const activeParagraph = useMemo(() => {
     if (selectedParagraphIdx === null) return null;
@@ -216,7 +225,7 @@ export function AiCompanion({
       const detail = await client.works.get(workId);
       setFetchedBody(detail.markdown);
     } catch {
-      // Ignore; paragraph picker simply falls back to 全文
+      // Ignore; paragraph picker simply falls back to full document
     }
   }, [client, workId, bodyMarkdown]);
 
@@ -294,13 +303,13 @@ export function AiCompanion({
 
   const buildTarget = (command?: ConversationCommandName): BodyTarget => {
     if (command === 'check_publish' || activeParagraph === null) {
-      return { kind: 'body', scope: 'full', label: '原稿 · 全文' };
+      return { kind: 'body', scope: 'full', label: t('mobile.botTargetFull') };
     }
     return {
       kind: 'body',
       scope: 'range',
       range: { start: activeParagraph.start, end: activeParagraph.end },
-      label: `原稿 · ${activeParagraph.label}`,
+      label: t('mobile.botTargetParagraph', { n: activeParagraph.index }),
     };
   };
 
@@ -346,7 +355,7 @@ export function AiCompanion({
 
     if (activeChoice === null) {
       hapticError();
-      setError('尚未設定可用的 AI 模型，請先在 Mac 端設定金鑰或點擊上方模型切換按鈕。');
+      setError(t('mobile.botNoModelConfigured'));
       return;
     }
 
@@ -446,7 +455,7 @@ export function AiCompanion({
     setExtractState({
       running: false,
       platforms: { ...nextStatuses },
-      error: anySucceeded ? null : (firstErr ?? '提取發布資料未能完成，請稍後再試'),
+      error: anySucceeded ? null : (firstErr ?? t('mobile.botExtractAllFailed')),
     });
 
     if (anySucceeded) {
@@ -481,17 +490,17 @@ export function AiCompanion({
       await fetchThread();
     } catch (err) {
       hapticError();
-      Alert.alert('復原失敗', formatApiError(err));
+      Alert.alert(t('mobile.botUndoFailed'), formatApiError(err));
     } finally {
       setUndoingId(null);
     }
   };
 
   const handleClear = () => {
-    Alert.alert('清除對話紀錄', '只會清除頁間對話，不會改動作品原稿。', [
-      { text: '取消', style: 'cancel' },
+    Alert.alert(t('mobile.botClearTitle'), t('mobile.botClearMessage'), [
+      { text: t('common.cancel'), style: 'cancel' },
       {
-        text: '清除',
+        text: t('mobile.botClearConfirm'),
         style: 'destructive',
         onPress: () => {
           void client.conversation
@@ -501,7 +510,7 @@ export function AiCompanion({
               setMessages([]);
             })
             .catch((err: unknown) => {
-              Alert.alert('清除失敗', formatApiError(err));
+              Alert.alert(t('mobile.botClearFailed'), formatApiError(err));
             });
         },
       },
@@ -535,14 +544,22 @@ export function AiCompanion({
             <View style={styles.assistantHeader}>
               <SymbolIcon name="sparkles" size={12} color={v2.accentAi} />
               <Text style={[styles.assistantLabel, { color: v2.accentAi }]}>
-                頁間{item.model !== null ? ` · ${item.model}` : ''}
+                {t('mobile.botAssistantName')}
+                {item.model !== null ? ` · ${item.model}` : ''}
               </Text>
               {isStreaming && <ActivityIndicator size="small" color={v2.accentAi} />}
             </View>
           )}
 
           {isAuthor && item.target.kind === 'body' && item.target.label !== undefined && (
-            <View style={styles.authorTargetBadge}>
+            <View
+              style={[
+                styles.authorTargetBadge,
+                {
+                  backgroundColor: isDark ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.18)',
+                },
+              ]}
+            >
               <Text style={[styles.authorTargetText, { color: colors.onAccent }]}>
                 {item.target.label}
               </Text>
@@ -557,13 +574,15 @@ export function AiCompanion({
 
           {isStreaming && item.text === '' && (
             <Text style={[styles.streamingHint, { color: colors.ink3 }]}>
-              正在閱讀原稿並構思回覆…
+              {t('mobile.botThinking')}
             </Text>
           )}
 
           {isFailed && (
             <Text style={[styles.statusNote, { color: colors.bad }]}>
-              AI 呼叫失敗：{item.error_detail ?? item.error_code ?? '請檢查 Mac 端 AI 金鑰設定'}
+              {t('mobile.botCallFailed', {
+                reason: item.error_detail ?? item.error_code ?? t('mobile.botCallFailedFallback'),
+              })}
             </Text>
           )}
 
@@ -575,7 +594,7 @@ export function AiCompanion({
               ]}
             >
               <Text style={[styles.resultTitle, { color: colors.warn }]}>
-                正文已於改寫期間變更，未覆蓋原稿
+                {t('mobile.botConflictNotApplied')}
               </Text>
               <Text style={[styles.resultSub, { color: colors.ink2 }]} numberOfLines={4}>
                 {item.conflict.candidate}
@@ -598,7 +617,9 @@ export function AiCompanion({
                 <View style={styles.resultInfo}>
                   <SymbolIcon name="checkmark.circle.fill" size={14} color={colors.ok} />
                   <Text style={[styles.resultTitle, { color: colors.ok }]}>
-                    已直接寫入{item.result.kind === 'body' ? '原稿' : '平台欄位'}
+                    {item.result.kind === 'body'
+                      ? t('mobile.botAppliedBody')
+                      : t('mobile.botAppliedVariant')}
                   </Text>
                 </View>
                 {item.result.kind !== 'extract' && (
@@ -608,7 +629,10 @@ export function AiCompanion({
                       { color: colors.ink2, fontVariant: ['tabular-nums'] },
                     ]}
                   >
-                    {item.result.before_chars} → {item.result.after_chars} 字
+                    {t('mobile.botCharDiff', {
+                      before: item.result.before_chars,
+                      after: item.result.after_chars,
+                    })}
                   </Text>
                 )}
               </View>
@@ -635,7 +659,9 @@ export function AiCompanion({
                   ) : (
                     <>
                       <SymbolIcon name="arrow.uturn.backward" size={13} color={colors.ink} />
-                      <Text style={[styles.undoText, { color: colors.ink }]}>一鍵復原</Text>
+                      <Text style={[styles.undoText, { color: colors.ink }]}>
+                        {t('mobile.botUndo')}
+                      </Text>
                     </>
                   )}
                 </Pressable>
@@ -674,19 +700,31 @@ export function AiCompanion({
         <View style={styles.headerLeft}>
           <SymbolIcon name="sparkles" size={17} color={v2.accentAi} />
           <View style={styles.headerTitleWrap}>
-            <Text style={[styles.headerTitle, { color: colors.ink }]}>頁間 AI 助手</Text>
+            <Text style={[styles.headerTitle, { color: colors.ink }]}>
+              {t('mobile.botCompanionTitle')}
+            </Text>
             <Text style={[styles.headerSub, { color: colors.ink3 }]}>
-              改寫直接寫入原稿 · 隨時可一鍵復原
+              {t('mobile.botCompanionSubtitle')}
             </Text>
           </View>
         </View>
         <View style={styles.headerActions}>
           {messages.length > 0 && (
-            <Pressable onPress={handleClear} style={styles.iconBtn} accessibilityLabel="清除對話">
+            <Pressable
+              onPress={handleClear}
+              style={styles.iconBtn}
+              hitSlop={4}
+              accessibilityLabel={t('mobile.botChipClearChat')}
+            >
               <SymbolIcon name="trash" size={16} color={colors.ink3} />
             </Pressable>
           )}
-          <Pressable onPress={onClose} style={styles.iconBtn} accessibilityLabel="關閉 AI 助手">
+          <Pressable
+            onPress={onClose}
+            style={styles.iconBtn}
+            hitSlop={4}
+            accessibilityLabel={t('mobile.botCloseA11y')}
+          >
             <SymbolIcon name="xmark" size={16} color={colors.ink2} />
           </Pressable>
         </View>
@@ -708,7 +746,8 @@ export function AiCompanion({
             hapticSelection();
             setModelSheetOpen(true);
           }}
-          accessibilityLabel="切換 AI 模型與輸出語言"
+          accessibilityLabel={t('mobile.botModelBarA11y')}
+          hitSlop={6}
           style={({ pressed }) => [
             styles.modelPill,
             {
@@ -739,7 +778,7 @@ export function AiCompanion({
             <SymbolIcon name="cpu" size={13} color={v2.accentAi} />
           )}
           <Text style={[styles.modelPillName, { color: colors.ink }]} numberOfLines={1}>
-            {selectedModel !== null ? selectedModel.model : '預設模型'}
+            {selectedModel !== null ? selectedModel.model : t('mobile.botDefaultModel')}
           </Text>
           <View style={[styles.langDivider, { backgroundColor: colors.line }]} />
           <Text style={[styles.langPillText, { color: colors.ink2 }]}>
@@ -779,7 +818,9 @@ export function AiCompanion({
                 />
               )}
               <Text style={[styles.extractTitle, { color: colors.ink }]}>
-                {extractState.running ? '正在提取四平台發布資料…' : '四平台發布資料提取完成'}
+                {extractState.running
+                  ? t('mobile.botExtractingAll')
+                  : t('mobile.botExtractedAllDone')}
               </Text>
             </View>
             {!extractState.running && (
@@ -787,7 +828,8 @@ export function AiCompanion({
                 onPress={() => {
                   setExtractState(null);
                 }}
-                accessibilityLabel="關閉提取狀態"
+                hitSlop={10}
+                accessibilityLabel={t('mobile.botCloseExtractA11y')}
               >
                 <SymbolIcon name="xmark" size={13} color={colors.ink3} />
               </Pressable>
@@ -816,7 +858,7 @@ export function AiCompanion({
                     />
                   )}
                   <Text style={[styles.extractPillText, { color: pillColor }]}>
-                    {PLATFORM_LABELS[platform]}
+                    {platformLabel(platform)}
                   </Text>
                 </View>
               );
@@ -846,10 +888,10 @@ export function AiCompanion({
                 <SymbolIcon name="sparkles" size={22} color={v2.accentAi} />
               </View>
               <Text style={[styles.emptyTitle, { color: colors.ink }]}>
-                需要幫這篇原稿做些什麼？
+                {t('mobile.botWelcomeBoundTitle')}
               </Text>
               <Text style={[styles.emptySub, { color: colors.ink2 }]}>
-                選一個快捷指令、鎖定特定段落，或一鍵提取四平台發布資料。
+                {t('mobile.botWelcomeBoundLead')}
               </Text>
             </View>
           }
@@ -877,11 +919,15 @@ export function AiCompanion({
           ]}
         >
           <View style={styles.scopeDrawerHeader}>
-            <Text style={[styles.scopeDrawerTitle, { color: colors.ink }]}>選擇改寫目標範圍</Text>
+            <Text style={[styles.scopeDrawerTitle, { color: colors.ink }]}>
+              {t('mobile.botTargetDrawerTitle')}
+            </Text>
             <Pressable
               onPress={() => {
                 setScopePickerOpen(false);
               }}
+              hitSlop={10}
+              accessibilityLabel={t('common.close')}
             >
               <SymbolIcon name="xmark" size={14} color={colors.ink3} />
             </Pressable>
@@ -909,10 +955,10 @@ export function AiCompanion({
                     { color: selectedParagraphIdx === null ? colors.accent : colors.ink },
                   ]}
                 >
-                  全文
+                  {t('mobile.botTargetFullShort')}
                 </Text>
                 <Text style={[styles.scopeOptionPreview, { color: colors.ink3 }]}>
-                  針對整篇原稿進行潤色、精簡或改寫
+                  {t('mobile.botTargetFullDesc')}
                 </Text>
               </View>
               {selectedParagraphIdx === null && (
@@ -922,7 +968,7 @@ export function AiCompanion({
 
             {paragraphs.length === 0 ? (
               <Text style={[styles.scopeEmptyText, { color: colors.ink3 }]}>
-                目前正文尚無可選取的段落。
+                {t('mobile.botTargetNoParagraphs')}
               </Text>
             ) : (
               paragraphs.map((slice) => {
@@ -989,6 +1035,7 @@ export function AiCompanion({
               hapticSelection();
               setScopePickerOpen((prev) => !prev);
             }}
+            hitSlop={6}
             style={({ pressed }) => [
               styles.scopeChip,
               {
@@ -1012,8 +1059,11 @@ export function AiCompanion({
               numberOfLines={1}
             >
               {activeParagraph !== null
-                ? `目標：${activeParagraph.label} · ${activeParagraph.preview}`
-                : '目標：全文'}
+                ? t('mobile.botTargetWithPreview', {
+                    label: activeParagraph.label,
+                    preview: activeParagraph.preview,
+                  })
+                : t('mobile.botTargetPrefix', { label: t('mobile.botTargetFullShort') })}
             </Text>
             <SymbolIcon
               name={scopePickerOpen ? 'chevron.down' : 'chevron.up'}
@@ -1027,7 +1077,8 @@ export function AiCompanion({
                 hapticLight();
                 setSelectedParagraphIdx(null);
               }}
-              accessibilityLabel="重設為全文"
+              hitSlop={10}
+              accessibilityLabel={t('mobile.botTargetResetFullA11y')}
               style={styles.clearScopeBtn}
             >
               <SymbolIcon name="xmark" size={12} color={colors.ink3} />
@@ -1035,7 +1086,7 @@ export function AiCompanion({
           )}
         </View>
 
-        {/* Quick Starters + /提取發布資料 */}
+        {/* Quick Starters + Extract All Platforms */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -1046,6 +1097,7 @@ export function AiCompanion({
             onPress={() => {
               void handleExtractAllPlatforms();
             }}
+            hitSlop={4}
             style={({ pressed }) => [
               styles.starterChip,
               {
@@ -1058,23 +1110,24 @@ export function AiCompanion({
           >
             <SymbolIcon name="wand.and.stars" size={12} color={colors.accent} />
             <Text style={[styles.starterText, { color: colors.accent, fontWeight: '600' }]}>
-              /提取發布資料
+              {t('mobile.botChipExtractAll')}
             </Text>
           </Pressable>
 
           {QUICK_STARTERS.map((starter) => {
             const label =
-              activeParagraph !== null && starter.paragraphLabel !== undefined
-                ? starter.paragraphLabel
-                : starter.label;
+              activeParagraph !== null && starter.paragraphLabelKey !== undefined
+                ? t(starter.paragraphLabelKey)
+                : t(starter.labelKey);
             return (
               <Pressable
                 key={starter.command}
                 disabled={sending}
                 onPress={() => {
                   hapticSelection();
-                  void sendMessage(starter.prompt, starter.command);
+                  void sendMessage(t(starter.promptKey), starter.command);
                 }}
+                hitSlop={4}
                 style={({ pressed }) => [
                   styles.starterChip,
                   {
@@ -1107,8 +1160,8 @@ export function AiCompanion({
             onChangeText={setDraft}
             placeholder={
               activeParagraph !== null
-                ? `告訴頁間如何改寫${activeParagraph.label}…`
-                : '告訴頁間想怎麼改寫或討論…'
+                ? t('mobile.botPlaceholderParagraph', { label: activeParagraph.label })
+                : t('mobile.botPlaceholderBound')
             }
             placeholderTextColor={colors.ink3}
             style={[styles.input, { color: colors.ink }]}
@@ -1118,7 +1171,8 @@ export function AiCompanion({
           <Pressable
             onPress={() => void sendMessage(draft)}
             disabled={sending || draft.trim() === ''}
-            accessibilityLabel="送出訊息"
+            accessibilityLabel={t('mobile.botSendA11y')}
+            hitSlop={4}
             style={({ pressed }) => [
               styles.sendBtn,
               {
@@ -1248,6 +1302,7 @@ const styles = StyleSheet.create({
     height: 18,
     paddingHorizontal: 4,
     borderRadius: 5,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1354,7 +1409,8 @@ const styles = StyleSheet.create({
   },
   bubble: {
     maxWidth: '88%',
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     paddingHorizontal: 13,
     paddingVertical: 10,
     gap: 6,
@@ -1370,10 +1426,10 @@ const styles = StyleSheet.create({
   },
   authorTargetBadge: {
     alignSelf: 'flex-start',
-    backgroundColor: 'rgba(255,255,255,0.18)',
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 6,
+    borderCurve: 'continuous',
   },
   authorTargetText: {
     fontSize: 10.5,
@@ -1392,7 +1448,8 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   resultCard: {
-    borderRadius: 10,
+    borderRadius: 12,
+    borderCurve: 'continuous',
     padding: 10,
     gap: 8,
     marginTop: 2,
@@ -1426,7 +1483,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     minHeight: 36,
-    borderRadius: 8,
+    borderRadius: 10,
+    borderCurve: 'continuous',
     paddingHorizontal: 12,
   },
   undoText: {
@@ -1471,7 +1529,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 11,
     paddingVertical: 9,
-    borderRadius: 10,
+    borderRadius: 12,
+    borderCurve: 'continuous',
     gap: 8,
   },
   scopeOptionTextWrap: {
@@ -1543,7 +1602,8 @@ const styles = StyleSheet.create({
   inputRow: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     paddingLeft: 12,
     paddingRight: 6,
     paddingVertical: 6,

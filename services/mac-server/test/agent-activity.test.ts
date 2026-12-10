@@ -425,10 +425,16 @@ describe('GET /api/v1/agents/activity and agent.activity events (QC-096)', () =>
     expect(bad.status).toBe(400);
   });
 
-  it('pushes agent.activity without an id to the owner stream only, and idle when it ends', async () => {
+  it('pushes agent.activity without an id to owner and paired device streams only, and idle when it ends', async () => {
     const { s, advance } = await start();
     const a = agent(s, 'Streamer', ['write']);
     const agentToken = s.tokens.create({ name: 'listener', scopes: ['read'] });
+    const codeRes = await s.client.devices.createPairCode();
+    const paired = await createClient({ baseUrl: s.baseUrl, token: '' }).devices.pair({
+      code: codeRes.code,
+      device_name: 'Mobile Stream iPad',
+      platform: 'ipados',
+    });
     const work = await s.client.works.create({ title: '推送' });
 
     const open = async (token: string) => {
@@ -457,8 +463,10 @@ describe('GET /api/v1/agents/activity and agent.activity events (QC-096)', () =>
       };
     };
     const ownerStream = await open(TEST_TOKEN);
+    const deviceStream = await open(paired.token);
     const agentStream = await open(agentToken.secret);
     await ownerStream.until((t) => t.includes(': connected'));
+    await deviceStream.until((t) => t.includes(': connected'));
     await agentStream.until((t) => t.includes(': connected'));
 
     await a.client.agents.report({ work_ids: [work.id], state: 'done' });
@@ -469,20 +477,26 @@ describe('GET /api/v1/agents/activity and agent.activity events (QC-096)', () =>
     const text = await ownerStream.until(
       (t) => /"state":"idle"/.test(t) && t.includes('work.updated'),
     );
+    const deviceText = await deviceStream.until(
+      (t) => /"state":"idle"/.test(t) && t.includes('work.updated'),
+    );
     await agentStream.until((t) => t.includes('work.updated'));
     ownerStream.close();
+    deviceStream.close();
     agentStream.close();
 
-    const blocks = text.split('\n\n').filter((b) => b.includes('event: agent.activity'));
-    expect(blocks.every((b) => !/^id:/m.test(b))).toBe(true);
-    const events: AgentActivityEvent[] = blocks.map((b) =>
-      AgentActivityEventSchema.parse(JSON.parse(b.slice(b.indexOf('data: ') + 6))),
-    );
-    expect(events.map((e) => [e.activity.state, e.activity.agent_name])).toEqual([
-      ['done', 'Streamer'],
-      ['idle', 'Streamer'],
-    ]);
-    expect(events[0]?.counts.all).toEqual({ agents: 0, works: 0 });
+    for (const streamText of [text, deviceText]) {
+      const blocks = streamText.split('\n\n').filter((b) => b.includes('event: agent.activity'));
+      expect(blocks.every((b) => !/^id:/m.test(b))).toBe(true);
+      const events: AgentActivityEvent[] = blocks.map((b) =>
+        AgentActivityEventSchema.parse(JSON.parse(b.slice(b.indexOf('data: ') + 6))),
+      );
+      expect(events.map((e) => [e.activity.state, e.activity.agent_name])).toEqual([
+        ['done', 'Streamer'],
+        ['idle', 'Streamer'],
+      ]);
+      expect(events[0]?.counts.all).toEqual({ agents: 0, works: 0 });
+    }
     expect(agentStream.text()).not.toContain('agent.activity');
   });
 });

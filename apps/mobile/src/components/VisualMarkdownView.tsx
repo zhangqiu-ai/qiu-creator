@@ -1,6 +1,7 @@
 import { Image } from 'expo-image';
 import React, { useMemo } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useLocale, t } from '../i18n';
 import { hapticLight } from '../lib/haptics';
 import {
   fileNameOfPath,
@@ -25,6 +26,7 @@ export function VisualMarkdownView({
   onPressImage,
   onRequestEdit,
 }: VisualMarkdownViewProps): React.JSX.Element {
+  useLocale();
   const { theme } = useTheme();
   const { colors } = theme;
 
@@ -83,8 +85,12 @@ export function VisualMarkdownView({
           },
         ]}
       >
-        <Text style={[styles.emptyTitle, { color: colors.ink3 }]}>尚無正文內容</Text>
-        <Text style={[styles.emptyHint, { color: colors.accent }]}>點擊此處開始編輯</Text>
+        <Text style={[styles.emptyTitle, { color: colors.ink3 }]}>
+          {t('mobile.editorVisualEmptyTitle')}
+        </Text>
+        <Text style={[styles.emptyHint, { color: colors.accent }]}>
+          {t('mobile.editorVisualEmptyHint')}
+        </Text>
       </Pressable>
     );
   }
@@ -234,7 +240,7 @@ export function VisualMarkdownView({
             />
             <View style={styles.missingBody}>
               <Text style={[styles.missingTitle, { color: colors.ink2 }]}>
-                {resolved.missing ? '找不到圖片檔案' : '圖片載入中或尚未同步'}
+                {resolved.missing ? t('mobile.editorImageMissing') : t('mobile.editorImageLoading')}
               </Text>
               <Text style={[styles.missingPath, { color: colors.ink3 }]} numberOfLines={1}>
                 {block.src}
@@ -257,7 +263,8 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
   },
   emptyBox: {
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     paddingVertical: 32,
     paddingHorizontal: 16,
     alignItems: 'center',
@@ -310,6 +317,7 @@ const styles = StyleSheet.create({
   blockquote: {
     borderLeftWidth: 3,
     borderRadius: 8,
+    borderCurve: 'continuous',
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
@@ -339,6 +347,7 @@ const styles = StyleSheet.create({
   },
   codeBlock: {
     borderRadius: 12,
+    borderCurve: 'continuous',
     padding: 12,
     gap: 6,
   },
@@ -361,6 +370,7 @@ const styles = StyleSheet.create({
   },
   imageFrame: {
     borderRadius: 12,
+    borderCurve: 'continuous',
     overflow: 'hidden',
     width: '100%',
     aspectRatio: 16 / 10,
@@ -379,6 +389,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     borderRadius: 12,
+    borderCurve: 'continuous',
     paddingHorizontal: 12,
     paddingVertical: 12,
   },

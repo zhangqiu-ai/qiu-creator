@@ -6,6 +6,7 @@ import {
   ExtractPublishDataResultSchema,
   adaptToPlatform,
   cropAround,
+  defaultWechatMasterCrops,
   type AiJobRecord,
   type ExtractPublishDataResult,
   type Platform,
@@ -146,6 +147,24 @@ describe('摘要／描述 on platform versions (QC-138)', () => {
       }),
     );
     expect(outside.status).toBe(400);
+
+    // A ~3.35:1 master image defaults crop to the left 2.35:1 window and crop_square to the right 1:1 window.
+    const master = (
+      await s.client.assets.upload({
+        filename: 'master.png',
+        data: await pngBytes(1536, 459, '#225588'),
+      })
+    ).asset;
+    const expected = defaultWechatMasterCrops(1536, 459);
+    const patchedMaster = await s.client.variants.patch(work.id, 'wechat_mp', {
+      base_revision: v.revision,
+      cover: { asset_id: master.id },
+    });
+    expect(patchedMaster.cover).toEqual({
+      asset_id: master.id,
+      crop: expected.crop,
+      crop_square: expected.crop_square,
+    });
   });
 });
 

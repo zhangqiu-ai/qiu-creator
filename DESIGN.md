@@ -262,12 +262,14 @@
 
 ### iPhone
 
-作品列表、搜尋、編輯、平台預覽、視頻播放、AI 操作、上傳本機素材。
+- 作品列表、搜尋、編輯、平台預覽、視頻播放、AI 對話與改寫操作、上傳本機素材。
+- 頂層導航採用**浮動膠囊底部導航列（Floating Capsule Bottom Tab Bar）**，固定四個分頁：`AI Bot`、`作品`、`素材`、`設置`。
+- 視覺與互動採用 **Liquid Glass（液態玻璃）雙層分離架構**：浮動玻璃導航／控制層 + 與 Mac v2 對齊的純淨單層內容畫布；詳見下方[移動端（iPhone／iPad）Liquid Glass 設計規範](#移動端iphoneipadliquid-glass-設計規範)與完整專篇 [docs/design/mobile-liquid-glass.md](docs/design/mobile-liquid-glass.md)。
 
 ### iPad
 
-- 和 iPhone 是同一個 Expo 工程，採雙欄（列表加詳情）大屏版面，方便排版和審閱。
-- 視窗變窄（Split View、Slide Over）時退回單欄。
+- 和 iPhone 是同一個 Expo 工程，視窗寬度 `>= 768pt` 時採 `PadSplitShell` 雙欄大屏版面（左側浮動 Liquid Glass 側欄 + 右側純淨內容畫布），方便排版和審閱。
+- 視窗變窄（Split View、Slide Over `< 768pt`）時無縫退回單欄與底部浮動膠囊導航列，不丟失當前狀態與未存草稿。
 - 第二期開工後，新頁面要同時設計 iPhone 和 iPad，不把 iPad 留到之後。
 
 ### Markdown 編輯器
@@ -728,6 +730,42 @@ v2 每一處狀態變化的逐項規格是 [v2 動效清單](docs/qc161/motion-v
 - 只用圖示的按鈕要用真正的圖示元件或 SVG，不用 `×`、`+`、`‹` 這類文字字元；圖示要在點擊區內視覺置中。
 - 狀態色只用來表達語義，不當裝飾。
 - 空狀態只放現在能用的操作，不放停用或「延後提供」的按鈕（QC-127）。
+
+## 移動端（iPhone／iPad）Liquid Glass 設計規範
+
+移動端（`apps/mobile`，Expo SDK 58／React Native）在與 Mac v2 共用同一套內容語義色板的基礎上，採用收斂自 [`Duoasa/Liquid-Glass-Design-Spec`](https://github.com/Duoasa/Liquid-Glass-Design-Spec) 與 iOS／iPadOS 26 的 **Liquid Glass（液態玻璃）** 規範。完整參數表、光學配方、同心圓校驗與 React Native 落地程式碼範式見 **[移動端 Liquid Glass 完整視覺與工程規範](docs/design/mobile-liquid-glass.md)**；Mac 桌面端維持本文件既有 v1／v2 規則不變。
+
+### 核心哲學與雙層光學分離
+
+- **控制層玻璃、內容層純淨（Functional Glass Chrome vs. Clean Content Layer）**：
+  - **Layer 4 浮動控制層（Liquid Glass）**：僅用於懸浮在內容之上的導航與操作元件——底部浮動膠囊 Tab Bar、頂欄返回與動作圓鈕、`ConnectionPill`、iPad `PadSplitShell` 浮動側欄、AI Bot 浮動輸入列與上下文膠囊、Sheet 頂部關閉圓鈕及小型語義微徽章。
+  - **Layer 3 單層內容容器（非玻璃純淨表面）**：作品卡、Markdown 原稿閱讀與編輯區、四平台模擬預覽、AI 對話氣泡與差異結果卡、設置頁內嵌分組列表，**嚴禁套用模糊玻璃**。統一使用與 Mac v2 完全對齊的單層表面（淺色 `bgApp` `#F7F7F8` + `bgSurface` `#FFFFFF` + `textPrimary` `#242429`；深色 `bgApp` `#1C1C20` + `bgSurface` `#202024` + `textPrimary` `#F0F0F3`）與 `0.5pt`（`StyleSheet.hairlineWidth`）`borderSubtle` 髮絲分隔線。
+- **三大鐵律**：
+  1. **有內容可折射**：所有列表與網格必須全出血延伸捲動穿過浮動玻璃列下方（搭配對應的 `paddingBottom` 安全留白），禁止在浮動列上方切斷捲動區或蓋 `0.42` 死黑壓暗蒙版。
+  2. **禁止玻璃疊玻璃（No Glass-on-Glass）**：玻璃側欄、浮層或 Sheet 內部的資訊卡與輸入框一律使用單層非玻璃內嵌表面（淺色 `bgSurface`／`bgHover`、深色 `rgba(0,0,0,0.22)`），杜絕雙重模糊導致文字發灰與掉幀。
+  3. **`regular` 與 `clear` 分工**：`regular`（帶適應底染，對應 `systemChromeMaterial*`）用於常駐導航、側欄與輸入列；`clear`（高折射清透，對應 `systemUltraThinMaterial*`）僅用於媒體檢視器浮動控制、深色微極光配對舞台與發光微徽章，絕不單獨放在亮白正文上方。
+
+### 材質、幾何與四態無障礙降級
+
+- **連續曲率與原生解析形狀**：所有圓角矩形必須顯式設定 `borderCurve: 'continuous'`；玻璃視圖只接受連續圓角矩形、膠囊（`9999`）與正圓，禁止自訂多段貝茲路徑遮罩。
+- **同心圓公式**：一切嵌套容器必須滿足 $R_{\text{inner}} = \max(0,\ R_{\text{outer}} - \text{padding})$（等價於 $R_{\text{outer}} = R_{\text{inner}} + \text{padding}$）。圓角只取收斂 9 檔：`8 / 10 / 12 / 14 / 16 / 22 / 24 / 26 / 9999 pt`。
+- **高度、間距與觸控熱區**：控制項視覺高度嚴格收斂為 `20 / 28 / 36 / 44 pt` 四檔；間距只取 `4 / 8 / 10 / 12 / 16 / 20 / 24 / 32 pt`（並排玻璃按鈕必須包入 `<LiquidGlassGroup spacing={10}>`，緊湊頂欄 `8pt`）。所有可點擊元素的實際觸控區**必須 `>= 44×44pt`**（`28pt`／`36pt` 元件以 `hitSlop` 補足）。所有數值、延遲毫秒與字數一律加 `fontVariant: ['tabular-nums']`。
+- **iOS 浮動陰影與裁切分離**：`<LiquidGlassView>` 外層 `View` 負責定位與浮動投影（不設 `overflow: 'hidden'`），內層 `View` 負責 `borderRadius`、`overflow: 'hidden'`、`<BlurView>`、染色與 `0.5pt` 鏡面受光邊（`rimTopLit`），避免 iOS 裁掉外陰影。
+- **強制四態降級**：
+  1. **iOS 26+ 原生玻璃**：`NativeTabs`／原生導航或已授權 `UIGlassEffect`（高對比度時補 `0.75pt` 描邊）；
+  2. **系統材質回退**：`expo-blur` `<BlurView>` + 半透明底染 + `0.5pt` 鏡面受光高光邊 + 浮動陰影；
+  3. **降低透明度（Reduce Transparency）**：完全停用 `BlurView` 與半透明色，改為 100% 實心底色（淺 `#FFFFFF`／`#F5F5F6`、深 `#242429`／`#202024`）+ `1pt borderControl` 清晰邊框（對比 ≥ 4.5:1）；
+  4. **減少動態效果（Reduce Motion）**：保留當前材質，按壓縮放鎖定 `1.0`，彈簧滑動改為 `120ms` 原地淡化或直接到位（進行中轉圈保留）。
+
+### 移動端七大核心元件合約
+
+1. **浮動膠囊底部導航列（`AI Bot`、`作品`、`素材`、`設置`）**：iOS 26+ 可走 `expo-router/native-tabs` 原生液態玻璃分頁列；自訂 `<LiquidGlassTabBar>` 高 `60pt`、左右邊距 `20pt`（最大寬 `420pt`）、底距 `max(insets.bottom - 8, 12)`、內距 `4pt`、內部同心滑塊高 `52pt`（Reanimated 無回彈彈簧滑動 + `hapticSelection()`）。頁面捲動區必設 `paddingBottom: 60 + bottomOffset + 20`，進入二級編輯頁或鍵盤彈出時自動隱藏。
+2. **透明頂欄與浮動動作群**：頂部返回圓鈕、`ConnectionPill`（`28pt` 視覺高 + `hitSlop={8}`、`6×6pt` 語義點 + 等寬延遲毫秒、`glass.regular`）與新建／更多圓鈕浮於捲動內容之上，並排包入 `<LiquidGlassGroup>`；流內搜尋框採安靜 `bgHover` 表面，篩選晶片選中態用實心 `actionPrimary`，不疊第二層玻璃。
+3. **iPad 雙欄浮動外殼（`PadSplitShell`，`>= 768pt`）**：左側為四週距安全區 `12pt`、寬 `248pt`、圓角 `24pt` 的 `glass.regular` 浮動側欄（內部選中列同心圓角 `12pt`，底部內縮 `10pt` 放同心 `14pt` 單層非玻璃連線狀態卡）；右側為純淨 `bgApp` 內容畫布。`< 768pt` 自動退回單欄浮動 Tab Bar。
+4. **AI Bot 對話介面**：頂部懸浮上下文與模型切換玻璃膠囊；對話流在純淨 `bgApp` 畫布上渲染實心使用者氣泡與單層 `bgSurface` AI 結果卡（直接寫入原稿時必附版本號、新增／刪除差異預覽與一鍵撤銷，`409` 衝突轉對照）；快捷指令晶片位於底部浮動 `24pt` 玻璃輸入列上方 `8pt`（輸入列內距 `6pt`，左右 `36×36pt` 圓鈕同心 $18 + 6 = 24$，跟隨鍵盤平滑抬升，中文組字期間鎖定容器位移動畫）。
+5. **Sheet、Modal 與彈出層**：優先採原生 `formSheet`／`pageSheet`（帶 `36×5pt` 把手），Sheet 主體為高可讀實心 `bgApp`／`bgSurface` 單層分組畫布，僅頂部關閉圓鈕與底部 `44pt` 同心雙按鈕（`radius.lg` `14pt`，間距 `10pt`）使用玻璃控制項。
+6. **單層內容卡與設置頁 Inset-Grouped 列表**：作品卡（`16pt` 圓角）與設置分組卡（`14pt` 圓角）嚴守「一組資訊一層容器 + `0.5pt` 髮絲線」，禁止邊框套邊框或 `1pt+` 粗分隔線；平台指認統一用品牌色圓角方塊圖標。
+7. **動效與觸覺**：按壓微縮 `0.985`（圓鈕 `0.96`，`80–90ms easeOut`），膠囊滑塊 `withSpring({ stiffness: 380, damping: 32, mass: 0.9 })`，大幅形態切換遵循「先隱去內容 → 容器變形 → 落位淡入」三階段編排，並配齊 `expo-haptics` 輕量觸覺回饋。
 
 ## 動效（QC-065，2026-11-21 總監代使用者核准）
 

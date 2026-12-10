@@ -1,8 +1,10 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { t, useLocale } from '../i18n';
 import { hapticLight } from '../lib/haptics';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
+import { LiquidGlassView } from './LiquidGlassView';
 
 export interface ConnectionPillProps {
   compact?: boolean;
@@ -13,53 +15,62 @@ export function ConnectionPill({
   compact = false,
   onPress,
 }: ConnectionPillProps): React.JSX.Element {
+  useLocale();
   const { status, latencyMs, activeRoute, lanLatencyMs, remoteLatencyMs, reprobeEndpoints } =
     useSession();
   const { theme } = useTheme();
-  const { colors } = theme;
+  const { colors, isDark } = theme;
 
   const dotColor =
     status === 'online'
-      ? colors.ok
+      ? isDark
+        ? '#4CDB90'
+        : colors.ok
       : status === 'reconnecting'
-        ? colors.warn
+        ? isDark
+          ? '#FABE52'
+          : colors.warn
         : status === 'unconfigured'
           ? colors.ink3
-          : colors.bad;
-
-  const bgColor =
-    status === 'online'
-      ? colors.okSoft
-      : status === 'reconnecting'
-        ? colors.warnSoft
-        : status === 'unconfigured'
-          ? colors.sunken
-          : colors.badSoft;
+          : isDark
+            ? '#FF7A75'
+            : colors.bad;
 
   const textColor =
     status === 'online'
-      ? colors.ok
+      ? colors.ink
       : status === 'reconnecting'
-        ? colors.warn
+        ? isDark
+          ? '#FABE52'
+          : colors.warn
         : status === 'unconfigured'
           ? colors.ink2
-          : colors.bad;
+          : isDark
+            ? '#FF7A75'
+            : colors.bad;
 
-  const routeLabel = activeRoute === 'lan' ? '區網' : '遠端';
+  const tintOverlay =
+    status === 'offline'
+      ? isDark
+        ? 'rgba(61, 28, 24, 0.72)'
+        : 'rgba(251, 231, 228, 0.78)'
+      : undefined;
+
+  const routeLabel = activeRoute === 'lan' ? t('mobile.pillLan') : t('mobile.pillRemote');
   const effectiveLatency = (activeRoute === 'lan' ? lanLatencyMs : remoteLatencyMs) ?? latencyMs;
 
   const label =
     status === 'online'
       ? effectiveLatency !== null
-        ? `${routeLabel} · ${effectiveLatency}ms`
+        ? t('mobile.connRouteLatency', { label: routeLabel, ms: effectiveLatency })
         : routeLabel
       : status === 'reconnecting'
-        ? '連線中'
+        ? t('mobile.pillChecking')
         : status === 'unconfigured'
           ? compact
-            ? '未連線'
-            : '尚未連線'
-          : '離線';
+            ? t('mobile.pillUnpaired')
+            : t('mobile.pillNotConnected')
+          : t('mobile.pillOffline');
 
   const handlePress = () => {
     hapticLight();
@@ -73,23 +84,39 @@ export function ConnectionPill({
   return (
     <Pressable
       onPress={handlePress}
+      hitSlop={8}
       accessibilityRole="button"
-      accessibilityLabel={`連線狀態：${label}`}
-      style={({ pressed }) => [
-        styles.pill,
-        {
-          backgroundColor: bgColor,
-          opacity: pressed ? 0.72 : 1,
-        },
-      ]}
+      accessibilityLabel={t('mobile.pillA11y', { label })}
+      style={({ pressed }) => ({ opacity: pressed ? 0.78 : 1 })}
     >
-      <View style={[styles.dot, { backgroundColor: dotColor }]} />
-      <Text
-        style={[styles.label, { color: textColor, fontVariant: ['tabular-nums'] }]}
-        numberOfLines={1}
+      <LiquidGlassView
+        variant="regular"
+        radius={9999}
+        elevated={false}
+        tintColor={tintOverlay}
+        contentStyle={styles.pill}
       >
-        {label}
-      </Text>
+        <View
+          style={[
+            styles.dot,
+            { backgroundColor: dotColor },
+            isDark &&
+              status === 'online' && {
+                shadowColor: '#4CDB90',
+                shadowOpacity: 0.7,
+                shadowRadius: 3,
+                shadowOffset: { width: 0, height: 0 },
+              },
+          ]}
+        />
+        <Text
+          style={[styles.label, { color: textColor, fontVariant: ['tabular-nums'] }]}
+          numberOfLines={1}
+          allowFontScaling={false}
+        >
+          {label}
+        </Text>
+      </LiquidGlassView>
     </Pressable>
   );
 }
@@ -100,17 +127,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    minHeight: 28,
+    height: 28,
   },
   dot: {
-    width: 6.5,
-    height: 6.5,
-    borderRadius: 999,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   label: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
     letterSpacing: -0.1,
   },

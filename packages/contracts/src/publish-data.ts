@@ -138,8 +138,21 @@ export function platformFields(platform: Platform): PublishField[] {
 
 // ---- Crops ------------------------------------------------------------------------
 
-/** Width / height of a platform's cover (`2.35:1` → 2.35). */
+/** Main headline crop window ratio (`2.35:1` on 公眾號; its `3.35:1` master combines `2.35:1` + `1:1`). */
+export const WECHAT_MAIN_COVER_RATIO = 2.35;
+/** Moments & chat square share card crop window ratio (`1:1` on 公眾號). */
+export const WECHAT_SQUARE_COVER_RATIO = 1;
+/** Minimum `width / height` treated as a `~3.35:1` (`2.35:1 + 1:1`) WeChat dual-window master cover. */
+export const WECHAT_MASTER_MIN_RATIO = 3.0;
+
+/**
+ * Width / height of a platform's main display crop window (`crop`).
+ * For `wechat_mp`, `PLATFORM_COVER_RATIOS.wechat_mp` is the `3.35:1` dual-window
+ * master (`2.35:1 + 1:1`), while the primary headline crop window remains `2.35`
+ * (paired with `1` for `crop_square`).
+ */
 export function coverRatio(platform: Platform): number {
+  if (platform === 'wechat_mp') return WECHAT_MAIN_COVER_RATIO;
   const [w, h] = PLATFORM_COVER_RATIOS[platform].split(':').map(Number);
   return (w ?? 1) / (h ?? 1);
 }
@@ -158,11 +171,60 @@ export function cropAround(
   cy = 0.5,
 ): CoverCrop {
   const pictureRatio = width / height;
-  const w = pictureRatio > ratio ? ratio / pictureRatio : 1;
-  const h = pictureRatio > ratio ? 1 : pictureRatio / ratio;
+  const w = round(pictureRatio > ratio ? ratio / pictureRatio : 1);
+  const h = round(pictureRatio > ratio ? 1 : pictureRatio / ratio);
   const x = Math.min(Math.max(cx - w / 2, 0), 1 - w);
   const y = Math.min(Math.max(cy - h / 2, 0), 1 - h);
-  return { x: round(x), y: round(y), w: round(w), h: round(h) };
+  return { x: round(x), y: round(y), w, h };
+}
+
+/** Whether `width × height` is a `~3.35:1` WeChat panoramic dual-window master cover (`width / height >= 3.0`). */
+export function isWechatMasterCover(width: number, height: number): boolean {
+  return width > 0 && height > 0 && width / height >= WECHAT_MASTER_MIN_RATIO;
+}
+
+/**
+ * Default WeChat Official Account (`wechat_mp`) dual-window crop boxes on a picture of
+ * `width` × `height`:
+ * - On a `~3.35:1` master (`width / height >= 3.0`), `crop` (`2.35:1`) takes the left
+ *   `2.35:1` window (`x = 0`) and `crop_square` (`1:1`) takes the right `1:1` window
+ *   (`x = 1 - w`).
+ * - On narrower pictures (`width / height < 3.0`), both windows default to centred crops.
+ */
+export function defaultWechatMasterCrops(
+  width: number,
+  height: number,
+): { crop: CoverCrop; crop_square: CoverCrop } {
+  if (isWechatMasterCover(width, height)) {
+    return {
+      crop: cropAround(width, height, WECHAT_MAIN_COVER_RATIO, 0, 0.5),
+      crop_square: cropAround(width, height, WECHAT_SQUARE_COVER_RATIO, 1, 0.5),
+    };
+  }
+  return {
+    crop: cropAround(width, height, WECHAT_MAIN_COVER_RATIO),
+    crop_square: cropAround(width, height, WECHAT_SQUARE_COVER_RATIO),
+  };
+}
+
+/**
+ * Populate default left `2.35:1` (`crop`) and right `1:1` (`crop_square`) boxes on a
+ * `wechat_mp` image cover when its picture is a `~3.35:1` master (`width / height >= 3.0`)
+ * and either crop box was omitted. Narrower pictures and video frame covers are returned as-is.
+ */
+export function withDefaultWechatMasterCrops<T extends VariantCover>(
+  cover: T,
+  width: number,
+  height: number,
+): T {
+  if (!('asset_id' in cover) || !isWechatMasterCover(width, height)) return cover;
+  if (cover.crop !== undefined && cover.crop_square !== undefined) return cover;
+  const defaults = defaultWechatMasterCrops(width, height);
+  return {
+    ...cover,
+    crop: cover.crop ?? defaults.crop,
+    crop_square: cover.crop_square ?? defaults.crop_square,
+  };
 }
 
 // ---- 套用到其他平台 ------------------------------------------------------------------
@@ -230,6 +292,17 @@ export function adaptToPlatform(
         const base =
           'asset_id' in cover ? { asset_id: cover.asset_id } : { time_seconds: cover.time_seconds };
         return { value: base, outcome: out('adjusted', 'cover_recropped') };
+      }
+      if (
+        target === 'wechat_mp' &&
+        cover.crop === undefined &&
+        isWechatMasterCover(source.coverSize.width, source.coverSize.height)
+      ) {
+        const master = defaultWechatMasterCrops(source.coverSize.width, source.coverSize.height);
+        return {
+          value: { asset_id: cover.asset_id, ...master },
+          outcome: out('adjusted', 'cover_recropped'),
+        };
       }
       const from = cover.crop ?? cropAround(source.coverSize.width, source.coverSize.height, 1);
       const crop = cropAround(

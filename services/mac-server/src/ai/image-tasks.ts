@@ -54,10 +54,22 @@ export interface ImageTaskOptions {
   now?: () => Date;
 }
 
+const ASPECT_RATIOS: Readonly<Record<AiImageAspectRatio, number>> = {
+  '1:1': 1,
+  '3:4': 3 / 4,
+  '4:3': 4 / 3,
+  '9:16': 9 / 16,
+  '16:9': 16 / 9,
+  '2:3': 2 / 3,
+  '3:2': 3 / 2,
+  '2.35:1': 2.35,
+  '3.35:1': 3.35,
+  '6:7': 6 / 7,
+};
+
 /** Ratio as a number (width / height). */
-function ratioOf(aspect: AiImageAspectRatio): number {
-  const [w, h] = aspect.split(':').map(Number);
-  return (w ?? 1) / (h ?? 1);
+export function ratioOf(aspect: AiImageAspectRatio): number {
+  return ASPECT_RATIOS[aspect];
 }
 
 /**
@@ -187,9 +199,10 @@ export class ImageAiService {
       req.aspect_ratio ??
       (req.platform === undefined ? '1:1' : PLATFORM_COVER_RATIOS[req.platform]);
     // QC-075 / QC-225: an `image` prompt from the library, its variables expanded.
-    // WeChat MP covers (and 2.35:1 WeChat cover generations) apply the built-in
+    // WeChat MP covers (3.35:1 master and legacy 2.35:1 generations) apply the built-in
     // WeChat cover design guidelines by default unless another prompt_id was chosen.
-    const isWechatCover = req.platform === 'wechat_mp' || aspect === '2.35:1';
+    const isWechatCover =
+      req.platform === 'wechat_mp' || aspect === '3.35:1' || aspect === '2.35:1';
     const effectivePromptId = req.prompt_id ?? (isWechatCover ? 'builtin-wechat-cover' : undefined);
     const library =
       effectivePromptId === undefined ? null : this.prompts.resolve(effectivePromptId, ['image']);

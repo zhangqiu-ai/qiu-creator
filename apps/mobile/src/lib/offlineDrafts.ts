@@ -1,5 +1,6 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type { WorkDetail } from '@qiu-creator/contracts';
+import { t } from '../i18n/index.ts';
 
 const INDEX_KEY = 'qc.mobile.offline_draft_ids';
 const DRAFT_KEY_PREFIX = 'qc.mobile.offline_draft.';
@@ -273,7 +274,7 @@ function extractConflictError(err: unknown): { currentRevision?: string; message
   const message =
     typeof record['message'] === 'string' && record['message'].trim() !== ''
       ? record['message']
-      : '內容已在其他裝置更新（409）';
+      : t('mobile.errConflict409Short');
   return { currentRevision, message };
 }
 
@@ -319,7 +320,7 @@ export async function flushOfflineDrafts(
         results.push({
           workId: draft.workId,
           status: 'failed',
-          errorMessage: err instanceof Error ? err.message : '同步離線草稿失敗',
+          errorMessage: err instanceof Error ? err.message : t('mobile.errOfflineDraftSyncFailed'),
         });
       }
     }

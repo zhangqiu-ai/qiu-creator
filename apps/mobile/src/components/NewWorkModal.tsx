@@ -12,8 +12,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useLocale, t } from '../i18n';
 import { formatApiError } from '../lib/client';
-import { createIdempotencyKey, projectColor, WORK_TYPE_LABELS } from '../lib/format';
+import { createIdempotencyKey, projectColor, workTypeLabel } from '../lib/format';
 import { hapticError, hapticSelection, hapticSuccess } from '../lib/haptics';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
@@ -27,11 +28,7 @@ export interface NewWorkModalProps {
   onCreated: (work: WorkDetail) => void;
 }
 
-const TYPE_OPTIONS: readonly { value: WorkType; label: string }[] = [
-  { value: 'article', label: WORK_TYPE_LABELS.article },
-  { value: 'image', label: WORK_TYPE_LABELS.image },
-  { value: 'video', label: WORK_TYPE_LABELS.video },
-];
+const WORK_TYPES: readonly WorkType[] = ['article', 'image', 'video'];
 
 export function NewWorkModal({
   visible,
@@ -40,9 +37,15 @@ export function NewWorkModal({
   onClose,
   onCreated,
 }: NewWorkModalProps): React.JSX.Element {
+  useLocale();
   const { client } = useSession();
   const { theme } = useTheme();
   const { colors } = theme;
+
+  const typeOptions: readonly { value: WorkType; label: string }[] = WORK_TYPES.map((value) => ({
+    value,
+    label: workTypeLabel(value),
+  }));
 
   const [title, setTitle] = useState('');
   const [workType, setWorkType] = useState<WorkType>('article');
@@ -66,7 +69,7 @@ export function NewWorkModal({
   const handleCreate = async () => {
     const cleanTitle = title.trim();
     if (cleanTitle === '') {
-      setError('請輸入作品標題');
+      setError(t('mobile.newWorkErrEmptyTitle'));
       hapticError();
       return;
     }
@@ -116,9 +119,11 @@ export function NewWorkModal({
           ]}
         >
           <Pressable onPress={handleClose} style={styles.headerBtn} disabled={submitting}>
-            <Text style={[styles.headerBtnText, { color: colors.ink2 }]}>取消</Text>
+            <Text style={[styles.headerBtnText, { color: colors.ink2 }]}>{t('common.cancel')}</Text>
           </Pressable>
-          <Text style={[styles.headerTitle, { color: colors.ink }]}>新建作品</Text>
+          <Text style={[styles.headerTitle, { color: colors.ink }]}>
+            {t('mobile.newWorkTitle')}
+          </Text>
           <Pressable
             onPress={() => void handleCreate()}
             style={styles.headerBtn}
@@ -128,7 +133,7 @@ export function NewWorkModal({
               <ActivityIndicator size="small" color={colors.accent} />
             ) : (
               <Text style={[styles.headerBtnText, styles.headerPrimary, { color: colors.accent }]}>
-                建立
+                {t('mobile.newWorkCreateBtn')}
               </Text>
             )}
           </Pressable>
@@ -136,7 +141,9 @@ export function NewWorkModal({
 
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
           <View style={styles.section}>
-            <Text style={[styles.label, { color: colors.ink2 }]}>標題</Text>
+            <Text style={[styles.label, { color: colors.ink2 }]}>
+              {t('mobile.newWorkFieldTitle')}
+            </Text>
             <View
               style={[
                 styles.inputBox,
@@ -153,7 +160,7 @@ export function NewWorkModal({
                   setTitle(text);
                   if (error !== null) setError(null);
                 }}
-                placeholder="例如：週末露營裝備清單"
+                placeholder={t('mobile.newWorkTitlePlaceholder')}
                 placeholderTextColor={colors.ink3}
                 style={[styles.input, { color: colors.ink }]}
                 autoFocus
@@ -164,19 +171,24 @@ export function NewWorkModal({
           </View>
 
           <View style={styles.section}>
-            <Text style={[styles.label, { color: colors.ink2 }]}>作品類型</Text>
-            <SegmentedControl options={TYPE_OPTIONS} value={workType} onChange={setWorkType} />
+            <Text style={[styles.label, { color: colors.ink2 }]}>
+              {t('mobile.newWorkFieldType')}
+            </Text>
+            <SegmentedControl options={typeOptions} value={workType} onChange={setWorkType} />
           </View>
 
           {projects.length > 0 && (
             <View style={styles.section}>
-              <Text style={[styles.label, { color: colors.ink2 }]}>所屬專案（選填）</Text>
+              <Text style={[styles.label, { color: colors.ink2 }]}>
+                {t('mobile.newWorkFieldProject')}
+              </Text>
               <View style={styles.chipWrap}>
                 <Pressable
                   onPress={() => {
                     hapticSelection();
                     setSelectedProjectId(null);
                   }}
+                  hitSlop={4}
                   style={[
                     styles.chip,
                     {
@@ -193,7 +205,7 @@ export function NewWorkModal({
                       { color: selectedProjectId === null ? colors.accent : colors.ink2 },
                     ]}
                   >
-                    不指定
+                    {t('mobile.newWorkNoProject')}
                   </Text>
                 </Pressable>
                 {projects
@@ -207,6 +219,7 @@ export function NewWorkModal({
                           hapticSelection();
                           setSelectedProjectId(project.id);
                         }}
+                        hitSlop={4}
                         style={[
                           styles.chip,
                           {
@@ -284,6 +297,7 @@ const styles = StyleSheet.create({
   },
   inputBox: {
     borderRadius: 12,
+    borderCurve: 'continuous',
     paddingHorizontal: 14,
     minHeight: 48,
     justifyContent: 'center',
@@ -304,6 +318,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     minHeight: 38,
     borderRadius: 999,
+    borderCurve: 'continuous',
   },
   dot: {
     width: 8,
@@ -316,6 +331,7 @@ const styles = StyleSheet.create({
   },
   errorBox: {
     borderRadius: 12,
+    borderCurve: 'continuous',
     padding: 12,
   },
   errorText: {

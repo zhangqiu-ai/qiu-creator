@@ -4,10 +4,11 @@ import {
   type CreatorHubClient,
   type FetchLike,
 } from '@qiu-creator/api-client';
-import type { SessionNetwork } from '@qiu-creator/contracts';
+import { ErrorCodeSchema, type SessionNetwork } from '@qiu-creator/contracts';
 import { fetch as expoFetch } from 'expo/fetch';
-import { DEFAULT_REMOTE_PROBE_TIMEOUT_MS, normalizeOptionalServerUrl } from './endpointRouter';
-import { normalizeServerUrl } from './storage';
+import { t } from '../i18n/index.ts';
+import { DEFAULT_REMOTE_PROBE_TIMEOUT_MS, normalizeOptionalServerUrl } from './endpointRouter.ts';
+import { normalizeServerUrl } from './storage.ts';
 
 /**
  * Adapter bridging `expo/fetch` (which supports native iOS streaming/SSE)
@@ -128,7 +129,7 @@ export async function pingMacServer(
       version: null,
       authOk: false,
       sessionName: null,
-      errorMessage: '尚未設定 Mac 服務位址',
+      errorMessage: t('mobile.errNoServerUrl'),
     };
   }
 
@@ -148,7 +149,7 @@ export async function pingMacServer(
         version: health.version,
         authOk: false,
         sessionName: null,
-        errorMessage: '服務已回應，請配對裝置或貼上權杖',
+        errorMessage: t('mobile.errNeedTokenOrPair'),
       };
     }
     try {
@@ -158,7 +159,9 @@ export async function pingMacServer(
         latencyMs,
         version: health.version,
         authOk: true,
-        sessionName: session.name ?? (session.kind === 'owner' ? '擁有者權杖' : '外部權杖'),
+        sessionName:
+          session.name ??
+          (session.kind === 'owner' ? t('mobile.tokenOwner') : t('mobile.tokenAgent')),
         errorMessage: null,
         network: session.network,
       };
@@ -184,21 +187,40 @@ export async function pingMacServer(
   }
 }
 
+const GENERIC_HTTP_ERROR_CODES = new Set<string>([
+  'unauthorized',
+  'forbidden',
+  'not_found',
+  'revision_conflict',
+]);
+
 export function formatApiError(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.status === 401) return '權杖無效或已過期（401）';
-    if (err.status === 403) return '目前權杖沒有此操作權限（403）';
-    if (err.status === 404) return '找不到指定資源（404）';
-    if (err.status === 409) return '內容已在其他裝置更新，請重新載入（409）';
-    return err.message;
+    if (
+      typeof err.code === 'string' &&
+      err.code !== '' &&
+      !GENERIC_HTTP_ERROR_CODES.has(err.code)
+    ) {
+      const parsed = ErrorCodeSchema.safeParse(err.code);
+      if (parsed.success) {
+        return t(`errors.${parsed.data}`);
+      }
+    }
+    if (err.status === 401) return t('mobile.errUnauthorized401');
+    if (err.status === 403) return t('mobile.errForbidden403');
+    if (err.status === 404) return t('mobile.errNotFound404');
+    if (err.status === 409) return t('mobile.errConflict409');
+    const parsed = ErrorCodeSchema.safeParse(err.code);
+    if (parsed.success) return t(`errors.${parsed.data}`);
+    return err.message || t('mobile.errUnknown');
   }
   if (err instanceof Error) {
     if (/network|fetch|failed to connect|timed out|abort/i.test(err.message)) {
-      return '無法連線至 Mac 服務，請確認服務運作中且網路可達';
+      return t('mobile.errNetworkUnreachable');
     }
     return err.message;
   }
-  return '發生未知錯誤';
+  return t('mobile.errUnknown');
 }
 
 export { ApiError };

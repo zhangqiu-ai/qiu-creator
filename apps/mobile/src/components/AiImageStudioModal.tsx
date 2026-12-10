@@ -7,7 +7,7 @@ import type {
   Platform as CreatorPlatform,
 } from '@qiu-creator/contracts';
 import { Image } from 'expo-image';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -23,14 +23,15 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { t, useLocale } from '../i18n';
 import { formatApiError } from '../lib/client';
 import {
   AI_IMAGE_COUNT_OPTIONS,
-  AI_IMAGE_STYLE_CHIPS,
   aspectRatioToNumber,
   buildDefaultCoverPrompt,
   coverAspectRatioLabel,
   defaultAspectRatioForPlatform,
+  getAiImageStyleChips,
   isWechatCoverSafeArea,
   STUDIO_ASPECT_RATIO_PRESETS,
 } from '../lib/coverHelpers';
@@ -49,15 +50,15 @@ export interface AiImageStudioModalProps {
   workTitle?: string;
   /** Pre-filled work summary/excerpt when opened for cover generation. */
   workSummary?: string;
-  /** Default generation purpose: `cover` (AI 生成封面) or `image` (AI 配圖). */
+  /** Default generation purpose: `cover` or `image`. */
   initialPurpose?: 'cover' | 'image';
-  /** Active platform context; sets default aspect ratio (`wechat_mp -> 2.35:1`, etc.). */
+  /** Active platform context; sets default aspect ratio (`wechat_mp -> 3.35:1`, etc.). */
   platform?: CreatorPlatform;
   /** Explicit initial aspect ratio override (takes precedence over `platform`). */
   initialAspectRatio?: AiImageAspectRatio;
-  /** Called when the user taps「設為封面」on a generated candidate. */
+  /** Called when the user sets a generated candidate as cover. */
   onPickCover?: (assetId: string) => void | Promise<void>;
-  /** Called when the user taps「插入正文」on a generated candidate. */
+  /** Called when the user inserts a generated candidate into the body. */
   onInsertAsset?: (asset: AssetRecord) => void | Promise<void>;
 }
 
@@ -81,27 +82,27 @@ export function AiImageStudioModal({
   onPickCover,
   onInsertAsset,
 }: AiImageStudioModalProps): React.JSX.Element {
+  useLocale();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { client } = useSession();
   const { theme } = useTheme();
   const { colors, v2 } = theme;
+  const aiBtnFg = theme.isDark ? colors.bg : '#ffffff';
 
   const isCoverMode = initialPurpose === 'cover';
   const resolvedInitialRatio: AiImageAspectRatio =
     initialAspectRatio ?? (isCoverMode ? defaultAspectRatioForPlatform(platform) : '1:1');
 
-  const suggestedPrompt = useMemo(
-    () =>
-      isCoverMode
-        ? buildDefaultCoverPrompt({ title: workTitle, summary: workSummary, platform })
-        : '',
-    [isCoverMode, workTitle, workSummary, platform],
-  );
+  const styleChips = getAiImageStyleChips();
+
+  const suggestedPrompt = isCoverMode
+    ? buildDefaultCoverPrompt({ title: workTitle, summary: workSummary, platform })
+    : '';
 
   const [aspectRatio, setAspectRatio] = useState<AiImageAspectRatio>(resolvedInitialRatio);
   const [prompt, setPrompt] = useState(suggestedPrompt);
-  const [selectedStyle, setSelectedStyle] = useState<string | null>(null);
+  const [selectedStyleIndex, setSelectedStyleIndex] = useState<number | null>(null);
   const [count, setCount] = useState<1 | 2 | 4>(1);
 
   const [models, setModels] = useState<ImageModelOption[]>([]);
@@ -227,12 +228,12 @@ export function AiImageStudioModal({
               setResultJobId(next.id);
               hapticSuccess();
             } else {
-              setError('生成已完成，但無法解析圖片結果。');
+              setError(t('mobile.studioErrParseFailed'));
               hapticError();
             }
           } else if (next.status === 'failed') {
             stopTimers();
-            setError(next.error ?? 'AI 圖片生成失敗，請稍後重試。');
+            setError(next.error ?? t('mobile.studioErrGenerateFailed'));
             hapticError();
           } else if (next.status === 'cancelled') {
             stopTimers();
@@ -254,6 +255,7 @@ export function AiImageStudioModal({
   const trimmedPrompt = prompt.trim();
   const canGenerate =
     !isGenerating && selectedModel !== '' && (isCoverMode || trimmedPrompt.length > 0);
+  const selectedStyle = selectedStyleIndex !== null ? styleChips[selectedStyleIndex] : undefined;
 
   const handleGenerate = async () => {
     if (!canGenerate) return;
@@ -264,7 +266,7 @@ export function AiImageStudioModal({
 
     try {
       const effectivePlatform: CreatorPlatform | undefined =
-        aspectRatio === '2.35:1' ? 'wechat_mp' : platform;
+        aspectRatio === '3.35:1' || aspectRatio === '2.35:1' ? 'wechat_mp' : platform;
 
       const res = await client.ai.images.create(
         workId,
@@ -273,7 +275,7 @@ export function AiImageStudioModal({
           model: selectedModel,
           purpose: isCoverMode ? 'cover' : 'image',
           prompt: trimmedPrompt !== '' ? trimmedPrompt : undefined,
-          style: selectedStyle ?? undefined,
+          style: selectedStyle,
           aspect_ratio: aspectRatio,
           platform: effectivePlatform,
           n: count,
@@ -292,7 +294,7 @@ export function AiImageStudioModal({
           hapticSuccess();
         }
       } else if (res.job.status === 'failed') {
-        setError(res.job.error ?? 'AI 圖片生成失敗，請稍後重試。');
+        setError(res.job.error ?? t('mobile.studioErrGenerateFailed'));
         hapticError();
       }
     } catch (err) {
@@ -325,7 +327,7 @@ export function AiImageStudioModal({
         return candidate.asset_id;
       }
       if (resultJobId === null) {
-        throw new Error('缺少生成任務編號，無法保存圖片。');
+        throw new Error(t('mobile.studioErrMissingJobId'));
       }
       const kept = await client.ai.images.keep(workId, resultJobId, {
         index: candidate.index,
@@ -349,7 +351,7 @@ export function AiImageStudioModal({
       onClose();
     } catch (err) {
       hapticError();
-      Alert.alert('設為封面失敗', formatApiError(err));
+      Alert.alert(t('mobile.studioErrSetCoverFailed'), formatApiError(err));
     } finally {
       setApplyingKey(null);
     }
@@ -368,7 +370,7 @@ export function AiImageStudioModal({
       onClose();
     } catch (err) {
       hapticError();
-      Alert.alert('插入正文失敗', formatApiError(err));
+      Alert.alert(t('mobile.studioErrInsertFailed'), formatApiError(err));
     } finally {
       setApplyingKey(null);
     }
@@ -382,11 +384,12 @@ export function AiImageStudioModal({
       setCandidates((prev) => prev.filter((c) => c.index !== candidate.index));
     } catch (err) {
       hapticError();
-      Alert.alert('移除失敗', formatApiError(err));
+      Alert.alert(t('mobile.studioErrRemoveFailed'), formatApiError(err));
     }
   };
 
-  const isWideResult = resultRatio === '2.35:1' || resultRatio === '16:9';
+  const isWideResult =
+    resultRatio === '3.35:1' || resultRatio === '2.35:1' || resultRatio === '16:9';
   const gridColumns = candidates.length <= 1 || (isWideResult && width < 768) ? 1 : 2;
   const previewAspect = aspectRatioToNumber(resultRatio);
 
@@ -418,7 +421,7 @@ export function AiImageStudioModal({
             </View>
             <View>
               <Text style={[styles.headerTitle, { color: colors.ink }]}>
-                {isCoverMode ? 'AI 生成封面' : 'AI 配圖工作室'}
+                {isCoverMode ? t('mobile.studioCoverTitle') : t('mobile.studioImageTitle')}
               </Text>
               <Text style={[styles.headerSubtitle, { color: colors.ink3 }]}>
                 {coverAspectRatioLabel(aspectRatio)}
@@ -430,7 +433,8 @@ export function AiImageStudioModal({
               hapticLight();
               onClose();
             }}
-            accessibilityLabel="關閉"
+            accessibilityLabel={t('common.close')}
+            hitSlop={6}
             style={({ pressed }) => [
               styles.closeBtn,
               { backgroundColor: colors.sunken, opacity: pressed ? 0.72 : 1 },
@@ -451,7 +455,9 @@ export function AiImageStudioModal({
         >
           {/* Section 1: Aspect Ratio Selector Cards */}
           <View style={styles.section}>
-            <Text style={[styles.sectionLabel, { color: colors.ink2 }]}>畫面比例</Text>
+            <Text style={[styles.sectionLabel, { color: colors.ink2 }]}>
+              {t('mobile.studioAspectSection')}
+            </Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -504,10 +510,8 @@ export function AiImageStudioModal({
                         {preset.wechatSafeArea ? (
                           <View
                             style={[
-                              styles.wechatSafeSquare,
+                              styles.wechatDualDivider,
                               {
-                                width: preset.iconHeight - 2,
-                                height: preset.iconHeight - 2,
                                 borderColor: iconStroke,
                               },
                             ]}
@@ -550,12 +554,11 @@ export function AiImageStudioModal({
                     weight="semibold"
                   />
                   <Text style={[styles.wechatBadgeTitle, { color: colors.ok }]}>
-                    內建雙比例安全區規範
+                    {t('mobile.studioSafeAreaTitle')}
                   </Text>
                 </View>
                 <Text style={[styles.wechatBadgeDesc, { color: colors.ink2 }]}>
-                  自動套用公眾號封面設計規範：主視覺聚焦中央 1:1 縮圖安全區，左右柔和延展適配 2.35:1
-                  橫幅，圖中不加文字。
+                  {t('mobile.studioSafeAreaDesc')}
                 </Text>
               </View>
             ) : null}
@@ -565,7 +568,9 @@ export function AiImageStudioModal({
           <View style={styles.section}>
             <View style={styles.sectionHeaderRow}>
               <Text style={[styles.sectionLabel, { color: colors.ink2 }]}>
-                {isCoverMode ? '畫面描述（可留空，自動依標題與摘要生成）' : '畫面描述'}
+                {isCoverMode
+                  ? t('mobile.studioPromptCoverLabel')
+                  : t('mobile.studioPromptImageLabel')}
               </Text>
               {suggestedPrompt !== '' && prompt !== suggestedPrompt ? (
                 <Pressable
@@ -573,9 +578,12 @@ export function AiImageStudioModal({
                     hapticSelection();
                     setPrompt(suggestedPrompt);
                   }}
+                  hitSlop={8}
                   style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1 })}
                 >
-                  <Text style={[styles.resetLink, { color: v2.accentAi }]}>填入文章摘要</Text>
+                  <Text style={[styles.resetLink, { color: v2.accentAi }]}>
+                    {t('mobile.studioFillSummary')}
+                  </Text>
                 </Pressable>
               ) : null}
             </View>
@@ -594,8 +602,8 @@ export function AiImageStudioModal({
                 onChangeText={setPrompt}
                 placeholder={
                   isCoverMode
-                    ? '補充想要的畫面主體、光影或氛圍（選填）…'
-                    : '描述想要的配圖內容，例如：晨光中的極簡書桌與筆記本…'
+                    ? t('mobile.studioPromptCoverPlaceholder')
+                    : t('mobile.studioPromptImagePlaceholder')
                 }
                 placeholderTextColor={colors.ink3}
                 multiline
@@ -609,7 +617,8 @@ export function AiImageStudioModal({
                     hapticLight();
                     setPrompt('');
                   }}
-                  accessibilityLabel="清空描述"
+                  accessibilityLabel={t('mobile.studioClearPromptA11y')}
+                  hitSlop={10}
                   style={({ pressed }) => [
                     styles.clearPromptBtn,
                     { backgroundColor: colors.sunken, opacity: pressed ? 0.7 : 1 },
@@ -623,16 +632,18 @@ export function AiImageStudioModal({
 
           {/* Section 3: Style Quick Chips */}
           <View style={styles.section}>
-            <Text style={[styles.sectionLabel, { color: colors.ink2 }]}>風格（選填）</Text>
+            <Text style={[styles.sectionLabel, { color: colors.ink2 }]}>
+              {t('mobile.studioStyleSection')}
+            </Text>
             <View style={styles.chipWrap}>
-              {AI_IMAGE_STYLE_CHIPS.map((styleName) => {
-                const selected = selectedStyle === styleName;
+              {styleChips.map((styleName, idx) => {
+                const selected = selectedStyleIndex === idx;
                 return (
                   <Pressable
-                    key={styleName}
+                    key={idx}
                     onPress={() => {
                       hapticSelection();
-                      setSelectedStyle((prev) => (prev === styleName ? null : styleName));
+                      setSelectedStyleIndex((prev) => (prev === idx ? null : idx));
                     }}
                     disabled={isGenerating}
                     accessibilityRole="button"
@@ -671,7 +682,9 @@ export function AiImageStudioModal({
           {/* Section 4: Count & Model Selector */}
           <View style={styles.controlsRow}>
             <View style={styles.countGroup}>
-              <Text style={[styles.sectionLabel, { color: colors.ink2 }]}>生成張數</Text>
+              <Text style={[styles.sectionLabel, { color: colors.ink2 }]}>
+                {t('mobile.studioCountSection')}
+              </Text>
               <View
                 style={[
                   styles.countTrack,
@@ -717,7 +730,7 @@ export function AiImageStudioModal({
                           },
                         ]}
                       >
-                        {n} 張
+                        {t('mobile.studioCountItem', { count: n })}
                       </Text>
                     </Pressable>
                   );
@@ -731,7 +744,7 @@ export function AiImageStudioModal({
             <View style={styles.modelStatusRow}>
               <ActivityIndicator size="small" color={colors.ink3} />
               <Text style={[styles.modelStatusText, { color: colors.ink3 }]}>
-                正在讀取 Mac 端圖片模型…
+                {t('mobile.studioLoadingModels')}
               </Text>
             </View>
           ) : modelsError !== null ? (
@@ -742,8 +755,10 @@ export function AiImageStudioModal({
               ]}
             >
               <Text style={[styles.noticeText, { color: colors.bad }]}>{modelsError}</Text>
-              <Pressable onPress={() => void loadModels()}>
-                <Text style={[styles.noticeAction, { color: colors.bad }]}>重試</Text>
+              <Pressable onPress={() => void loadModels()} hitSlop={8}>
+                <Text style={[styles.noticeAction, { color: colors.bad }]}>
+                  {t('common.retry')}
+                </Text>
               </Pressable>
             </View>
           ) : models.length === 0 ? (
@@ -760,12 +775,14 @@ export function AiImageStudioModal({
                 weight="semibold"
               />
               <Text style={[styles.noticeText, { color: colors.warn }]}>
-                尚未在 Mac 端設定 New API 圖片模型，請先於 Mac「設定 → AI」完成設定。
+                {t('mobile.studioNoModels')}
               </Text>
             </View>
           ) : (
             <View style={styles.section}>
-              <Text style={[styles.sectionLabel, { color: colors.ink2 }]}>模型</Text>
+              <Text style={[styles.sectionLabel, { color: colors.ink2 }]}>
+                {t('mobile.studioModelSection')}
+              </Text>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
@@ -818,32 +835,32 @@ export function AiImageStudioModal({
             style={({ pressed }) => [
               styles.generateBtn,
               {
-                backgroundColor: canGenerate ? v2.accentAi : colors.sunken,
-                opacity: !canGenerate ? 0.65 : pressed ? 0.86 : 1,
+                backgroundColor: canGenerate || isGenerating ? v2.accentAi : colors.sunken,
+                opacity: isGenerating ? 0.78 : !canGenerate ? 0.65 : pressed ? 0.86 : 1,
               },
             ]}
           >
             {isGenerating ? (
-              <ActivityIndicator size="small" color="#ffffff" />
+              <ActivityIndicator size="small" color={aiBtnFg} />
             ) : (
               <SymbolIcon
                 name="sparkles"
                 size={16}
-                color={canGenerate ? '#ffffff' : colors.ink3}
+                color={canGenerate ? aiBtnFg : colors.ink3}
                 weight="semibold"
               />
             )}
             <Text
               style={[
                 styles.generateBtnText,
-                { color: canGenerate || isGenerating ? '#ffffff' : colors.ink3 },
+                { color: canGenerate || isGenerating ? aiBtnFg : colors.ink3 },
               ]}
             >
               {isGenerating
-                ? '正在生成圖片…'
+                ? t('mobile.studioGeneratingBtn')
                 : isCoverMode
-                  ? `生成 ${count} 張封面`
-                  : `生成 ${count} 張配圖`}
+                  ? t('mobile.studioGenerateCoversBtn', { count })
+                  : t('mobile.studioGenerateImagesBtn', { count })}
             </Text>
           </Pressable>
 
@@ -864,17 +881,21 @@ export function AiImageStudioModal({
                 <View style={styles.progressTextWrap}>
                   <Text style={[styles.progressTitle, { color: colors.ink }]}>
                     {activeJob?.status === 'queued'
-                      ? '排隊等待 Mac 端處理…'
-                      : 'AI 正在繪製候選圖片…'}
+                      ? t('mobile.studioQueued')
+                      : t('mobile.studioDrawing')}
                   </Text>
                   <Text style={[styles.progressMeta, { color: colors.ink3 }]}>
-                    已耗時 {elapsedSec} 秒 · {coverAspectRatioLabel(aspectRatio)}
+                    {t('mobile.studioElapsed', {
+                      seconds: elapsedSec,
+                      ratio: coverAspectRatioLabel(aspectRatio),
+                    })}
                   </Text>
                 </View>
               </View>
               {activeJob !== null ? (
                 <Pressable
                   onPress={() => void handleCancelJob()}
+                  hitSlop={6}
                   style={({ pressed }) => [
                     styles.cancelBtn,
                     {
@@ -883,7 +904,9 @@ export function AiImageStudioModal({
                     },
                   ]}
                 >
-                  <Text style={[styles.cancelBtnText, { color: colors.ink2 }]}>停止</Text>
+                  <Text style={[styles.cancelBtnText, { color: colors.ink2 }]}>
+                    {t('mobile.studioStop')}
+                  </Text>
                 </Pressable>
               ) : null}
             </View>
@@ -912,9 +935,11 @@ export function AiImageStudioModal({
             <View style={styles.resultsSection}>
               <View style={styles.sectionHeaderRow}>
                 <Text style={[styles.sectionLabel, { color: colors.ink2 }]}>
-                  生成結果（{candidates.length} 張）
+                  {t('mobile.studioResultsTitle', { count: candidates.length })}
                 </Text>
-                <Text style={[styles.resultHint, { color: colors.ink3 }]}>已同步至 Mac 素材庫</Text>
+                <Text style={[styles.resultHint, { color: colors.ink3 }]}>
+                  {t('mobile.studioSyncedHint')}
+                </Text>
               </View>
               <View
                 style={[
@@ -966,6 +991,9 @@ export function AiImageStudioModal({
                             />
                           </View>
                         )}
+                        {resultRatio === '3.35:1' ? (
+                          <View pointerEvents="none" style={styles.candidateDualDivider} />
+                        ) : null}
                         <View style={styles.dimBadge}>
                           <Text style={styles.dimBadgeText}>
                             {cand.width}×{cand.height}
@@ -974,7 +1002,8 @@ export function AiImageStudioModal({
                         <Pressable
                           onPress={() => void handleDiscardCandidate(cand)}
                           disabled={anyBusy}
-                          accessibilityLabel="移除此候選圖"
+                          accessibilityLabel={t('mobile.studioRemoveCandidateA11y')}
+                          hitSlop={9}
                           style={({ pressed }) => [
                             styles.discardBtn,
                             { opacity: pressed ? 0.72 : 1 },
@@ -1004,7 +1033,7 @@ export function AiImageStudioModal({
                                 style={[styles.candActionText, { color: colors.onAccent }]}
                                 numberOfLines={1}
                               >
-                                設為封面
+                                {t('mobile.studioSetAsCover')}
                               </Text>
                             )}
                           </Pressable>
@@ -1040,7 +1069,7 @@ export function AiImageStudioModal({
                                 ]}
                                 numberOfLines={1}
                               >
-                                插入正文
+                                {t('mobile.studioInsertIntoBody')}
                               </Text>
                             )}
                           </Pressable>
@@ -1078,6 +1107,7 @@ const styles = StyleSheet.create({
     width: 30,
     height: 30,
     borderRadius: 9,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1131,6 +1161,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 6,
     borderRadius: 12,
+    borderCurve: 'continuous',
     alignItems: 'center',
     gap: 4,
   },
@@ -1140,28 +1171,36 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   ratioWireframe: {
+    position: 'relative',
     borderWidth: 1.5,
     borderRadius: 3.5,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  wechatSafeSquare: {
-    borderWidth: 1,
+  wechatDualDivider: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: '70.15%',
+    width: 0,
+    borderLeftWidth: 1,
     borderStyle: 'dashed',
-    borderRadius: 1.5,
     opacity: 0.78,
   },
   ratioNumber: {
     fontSize: 13,
     fontWeight: '700',
     letterSpacing: -0.2,
+    fontVariant: ['tabular-nums'],
   },
   ratioName: {
     fontSize: 11,
     fontWeight: '500',
   },
   wechatBadgeCard: {
-    borderRadius: 10,
+    borderRadius: 12,
+    borderCurve: 'continuous',
     paddingHorizontal: 12,
     paddingVertical: 9,
     gap: 4,
@@ -1181,6 +1220,7 @@ const styles = StyleSheet.create({
   },
   promptBox: {
     borderRadius: 12,
+    borderCurve: 'continuous',
     paddingHorizontal: 12,
     paddingVertical: 10,
     minHeight: 88,
@@ -1227,6 +1267,7 @@ const styles = StyleSheet.create({
   countTrack: {
     flexDirection: 'row',
     borderRadius: 10,
+    borderCurve: 'continuous',
     padding: 3,
     minHeight: 38,
   },
@@ -1235,6 +1276,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 8,
+    borderCurve: 'continuous',
     minHeight: 32,
   },
   countItemSelected: {
@@ -1244,6 +1286,7 @@ const styles = StyleSheet.create({
   },
   countText: {
     fontSize: 13.5,
+    fontVariant: ['tabular-nums'],
   },
   modelStatusRow: {
     flexDirection: 'row',
@@ -1270,7 +1313,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    borderRadius: 10,
+    borderRadius: 12,
+    borderCurve: 'continuous',
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -1290,7 +1334,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     minHeight: 48,
-    borderRadius: 12,
+    borderRadius: 14,
+    borderCurve: 'continuous',
   },
   generateBtnText: {
     fontSize: 15.5,
@@ -1300,7 +1345,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderRadius: 12,
+    borderRadius: 14,
+    borderCurve: 'continuous',
     paddingHorizontal: 14,
     paddingVertical: 12,
     gap: 10,
@@ -1321,11 +1367,13 @@ const styles = StyleSheet.create({
   },
   progressMeta: {
     fontSize: 12,
+    fontVariant: ['tabular-nums'],
   },
   cancelBtn: {
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 8,
+    borderCurve: 'continuous',
   },
   cancelBtnText: {
     fontSize: 13,
@@ -1346,7 +1394,8 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   candidateCard: {
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   candidateCardHalf: {
@@ -1366,6 +1415,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  candidateDualDivider: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: '70.15%',
+    width: 0,
+    borderLeftWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(255, 255, 255, 0.85)',
+  },
   dimBadge: {
     position: 'absolute',
     left: 8,
@@ -1374,11 +1433,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 6,
+    borderCurve: 'continuous',
   },
   dimBadgeText: {
     color: '#ffffff',
     fontSize: 11,
     fontWeight: '600',
+    fontVariant: ['tabular-nums'],
   },
   discardBtn: {
     position: 'absolute',
@@ -1399,7 +1460,8 @@ const styles = StyleSheet.create({
   candActionBtn: {
     flex: 1,
     minHeight: 36,
-    borderRadius: 9,
+    borderRadius: 10,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 8,

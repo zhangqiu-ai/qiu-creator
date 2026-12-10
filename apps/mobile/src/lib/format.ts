@@ -1,17 +1,34 @@
 import type { Platform, WorkStatus, WorkType } from '@qiu-creator/contracts';
+import { formatBytes as i18nFormatBytes, formatWhen, t } from '../i18n/index.ts';
 
 export const WORK_STATUS_LABELS: Readonly<Record<WorkStatus, string>> = {
-  drafting: '創作中',
-  in_review: '待審核',
-  ready: '待發布',
-  published: '已發布',
+  get drafting() {
+    return t('mobile.statusDrafting');
+  },
+  get in_review() {
+    return t('mobile.statusInReview');
+  },
+  get ready() {
+    return t('mobile.statusReady');
+  },
+  get published() {
+    return t('mobile.statusPublished');
+  },
 };
 
 export const WORK_TYPE_LABELS: Readonly<Record<WorkType, string>> = {
-  article: '文章',
-  image: '圖文',
-  video: '視頻',
-  mixed: '混合',
+  get article() {
+    return t('mobile.typeArticle');
+  },
+  get image() {
+    return t('mobile.typeImage');
+  },
+  get video() {
+    return t('mobile.typeVideo');
+  },
+  get mixed() {
+    return t('mobile.typeMixed');
+  },
 };
 
 export const PLATFORM_ORDER: readonly Platform[] = [
@@ -22,25 +39,59 @@ export const PLATFORM_ORDER: readonly Platform[] = [
 ];
 
 export const PLATFORM_LABELS: Readonly<Record<Platform, string>> = {
-  xiaohongshu: '小紅書',
-  wechat_mp: '公眾號',
-  douyin: '抖音',
-  wechat_channels: '視頻號',
+  get xiaohongshu() {
+    return t('mobile.platformXiaohongshu');
+  },
+  get wechat_mp() {
+    return t('mobile.platformWechatMpShort');
+  },
+  get douyin() {
+    return t('mobile.platformDouyin');
+  },
+  get wechat_channels() {
+    return t('mobile.platformWechatChannelsShort');
+  },
 };
 
-export const PLATFORM_SHORT_LABELS: Readonly<Record<Platform, string>> = {
-  xiaohongshu: '小紅書',
-  wechat_mp: '公眾號',
-  douyin: '抖音',
-  wechat_channels: '視頻號',
+export const PLATFORM_SHORT_LABELS: Readonly<Record<Platform, string>> = PLATFORM_LABELS;
+
+export const PLATFORM_FULL_LABELS: Readonly<Record<Platform, string>> = {
+  get xiaohongshu() {
+    return t('mobile.platformXiaohongshu');
+  },
+  get wechat_mp() {
+    return t('mobile.platformWechatMp');
+  },
+  get douyin() {
+    return t('mobile.platformDouyin');
+  },
+  get wechat_channels() {
+    return t('mobile.platformWechatChannels');
+  },
 };
 
-/** Project accent colors matching Mac's 8-color project palette. */
+export function workStatusLabel(status: WorkStatus): string {
+  return WORK_STATUS_LABELS[status];
+}
+
+export function workTypeLabel(type: WorkType): string {
+  return WORK_TYPE_LABELS[type];
+}
+
+export function platformLabel(platform: Platform): string {
+  return PLATFORM_LABELS[platform];
+}
+
+export function platformFullLabel(platform: Platform): string {
+  return PLATFORM_FULL_LABELS[platform];
+}
+
+/** Project accent colors aligned with Mac's 8-color project palette. */
 export const PROJECT_COLORS: readonly string[] = [
-  '#2f4fcf',
-  '#1e7046',
-  '#8a5300',
-  '#b42318',
+  '#526ac8',
+  '#1a6e4f',
+  '#85580f',
+  '#b42323',
   '#6c58a8',
   '#0f766e',
   '#be185d',
@@ -49,26 +100,14 @@ export const PROJECT_COLORS: readonly string[] = [
 
 export function projectColor(index: number): string {
   const safeIndex = Math.abs(index) % PROJECT_COLORS.length;
-  return PROJECT_COLORS[safeIndex] ?? '#2f4fcf';
+  return PROJECT_COLORS[safeIndex] ?? '#526ac8';
 }
 
-/** Human-readable relative timestamp in Traditional Chinese. */
-export function formatRelativeTime(iso: string): string {
+/** Locale-aware relative timestamp (`剛剛` / `刚刚` / `just now`, `昨天` / `Yesterday`, `11/14` / `Nov 14`). */
+export function formatRelativeTime(iso: string, now: Date = new Date()): string {
   const then = Date.parse(iso);
   if (Number.isNaN(then)) return '';
-  const diffSec = Math.max(0, Math.floor((Date.now() - then) / 1000));
-  if (diffSec < 45) return '剛剛';
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin} 分鐘前`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr} 小時前`;
-  const diffDay = Math.floor(diffHr / 24);
-  if (diffDay === 1) return '昨天';
-  if (diffDay < 7) return `${diffDay} 天前`;
-  const date = new Date(then);
-  const m = date.getMonth() + 1;
-  const d = date.getDate();
-  return `${m} 月 ${d} 日`;
+  return formatWhen(iso, now);
 }
 
 /** Count visible words/characters (non-whitespace code points). */
@@ -81,11 +120,7 @@ export function countChars(text: string): number {
 }
 
 export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${kb.toFixed(kb < 10 ? 1 : 0)} KB`;
-  const mb = kb / 1024;
-  return `${mb.toFixed(1)} MB`;
+  return i18nFormatBytes(bytes);
 }
 
 export function formatDuration(seconds: number | null | undefined): string {

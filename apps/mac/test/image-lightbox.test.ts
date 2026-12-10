@@ -1,4 +1,4 @@
-import type { WorkMediaItem } from '@qiu-creator/contracts';
+import type { AssetRecord, WorkMediaItem } from '@qiu-creator/contracts';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { setLocale } from '../src/renderer/i18n.js';
 import {
@@ -7,6 +7,7 @@ import {
   opensQuickLook,
   postImageItems,
   QUICK_LOOK_SKIP,
+  toLightboxItem,
   type QuickLookKey,
 } from '../src/renderer/image-lightbox.js';
 
@@ -154,5 +155,94 @@ describe('bodyImageItems', () => {
   it('leaves out a picture with no URL yet, keeping ids by position', () => {
     const items = bodyImageItems([img('', { src: '' }), img('qc-media://b')]);
     expect(items.map((i) => i.id)).toEqual(['body-1']);
+  });
+});
+
+describe('toLightboxItem', () => {
+  const baseAsset = {
+    id: 'asset-1',
+    kind: 'image',
+    path: 'assets/kyoto.png',
+    original_name: 'kyoto.png',
+    display_name: null,
+    mime_type: 'image/png',
+    bytes: 1200,
+    width: 1200,
+    height: 800,
+    duration: null,
+    codec: null,
+    origin: 'upload',
+    sha256: 'a'.repeat(64),
+    thumbnail_status: 'ready',
+    metadata_status: 'ready',
+    mount_id: null,
+    tags: [],
+    alt_text: null,
+    note: null,
+    revision: 1,
+    deleted_at: null,
+    purge_at: null,
+    removal: null,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  } as AssetRecord;
+
+  it('maps image, video, and other asset records with display name, dimensions, and URLs', () => {
+    expect(toLightboxItem(baseAsset)).toMatchObject({
+      id: 'asset-1',
+      kind: 'image',
+      name: 'kyoto.png',
+      width: 1200,
+      height: 800,
+      thumbSrc: 'qc-asset://thumbnail/asset-1',
+      src: 'qc-asset://stream/asset-1',
+      info: '1200 × 800',
+    });
+
+    expect(
+      toLightboxItem({
+        ...baseAsset,
+        id: 'asset-2',
+        kind: 'image',
+        display_name: '鴨川',
+        thumbnail_status: 'failed',
+      }),
+    ).toMatchObject({
+      id: 'asset-2',
+      name: '鴨川',
+      thumbSrc: null,
+      src: 'qc-asset://stream/asset-2',
+    });
+
+    expect(
+      toLightboxItem({
+        ...baseAsset,
+        id: 'asset-3',
+        kind: 'video',
+        width: null,
+        height: null,
+      }),
+    ).toMatchObject({
+      id: 'asset-3',
+      kind: 'video',
+      thumbSrc: null,
+      src: 'qc-asset://stream/asset-3',
+      info: null,
+    });
+
+    expect(
+      toLightboxItem({
+        ...baseAsset,
+        id: 'asset-4',
+        kind: 'markdown',
+        width: null,
+        height: null,
+      }),
+    ).toMatchObject({
+      id: 'asset-4',
+      kind: 'other',
+      thumbSrc: null,
+      src: null,
+    });
   });
 });

@@ -8,7 +8,7 @@ import { createRovingFocus, definePrimitive } from '@ui-sdk/core';
 export interface DrawerGridOptions {
   /** Tiles per row, for ↑ ↓. */
   columns?: number;
-  onActivate?: (key: string) => void;
+  onActivate?: (key: string, el?: HTMLElement) => void;
 }
 
 const STEP: Readonly<Record<string, 'left' | 'right' | 'up' | 'down'>> = {
@@ -55,8 +55,8 @@ export const drawerGrid = definePrimitive({
     tiles.keys = () => roving.items().map((item) => item.key);
     return {
       roving,
-      activate: (key: string) => {
-        context.options().onActivate?.(key);
+      activate: (key: string, el?: HTMLElement) => {
+        context.options().onActivate?.(key, el);
       },
     };
   },
@@ -74,8 +74,8 @@ export const drawerGrid = definePrimitive({
         tabindex: part.api.roving.tabIndex(state, part),
         'aria-selected': String(state.focused === part.key),
       }),
-      press: ({ api, key }) => {
-        api.activate(key);
+      press: ({ api, key, el }) => {
+        api.activate(key, el);
       },
       on: {
         keydown: (event, { el, api }) => {

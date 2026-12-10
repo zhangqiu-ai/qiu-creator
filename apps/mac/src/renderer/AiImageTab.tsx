@@ -27,12 +27,20 @@ import { TechnicalDetails } from './TechnicalDetails.js';
 /** The ratios offered (PT-20261122-002), with what each is for. */
 export const RATIOS: readonly { value: AiImageAspectRatio; label: MessageKey }[] = [
   { value: '16:9', label: 'ai.ratioWide' },
-  { value: '2.35:1', label: 'ai.ratioWechat' },
+  { value: '3.35:1', label: 'ai.ratioWechat' },
   { value: '3:4', label: 'ai.ratioRed' },
   { value: '1:1', label: 'ai.ratioSquare' },
   { value: '9:16', label: 'ai.ratioTall' },
   { value: '3:2', label: 'ai.ratioPhoto' },
 ];
+
+/** Pixel dimensions for a ratio preview box (wide 3.35:1 gets a slightly wider cap so both zones read clearly). */
+export function ratioDimensions(value: AiImageAspectRatio): { width: number; height: number } {
+  const [w = 1, h = 1] = value.split(':').map(Number);
+  const maxEdge = w / h >= 3 ? 28 : 22;
+  const scale = maxEdge / Math.max(w, h);
+  return { width: w * scale, height: h * scale };
+}
 /** 插圖 only (QC-076): titles and covers are generated per platform in 預覽. */
 const DEFAULT_RATIO: AiImageAspectRatio = '16:9';
 const COUNTS = [1, 2, 3, 4] as const;
@@ -352,13 +360,13 @@ export function AiImageTab({
           }}
         >
           {RATIOS.map((r) => {
-            const [w = 1, h = 1] = r.value.split(':').map(Number);
-            const scale = 22 / Math.max(w, h);
+            const dim = ratioDimensions(r.value);
+            const dual = r.value === '3.35:1';
             return (
               <Radio key={r.value} value={r.value} className="ai-img__ratio">
                 <span
-                  className="ai-img__shape"
-                  style={{ width: w * scale, height: h * scale }}
+                  className={dual ? 'ai-img__shape ai-img__shape--dual' : 'ai-img__shape'}
+                  style={{ width: dim.width, height: dim.height }}
                   aria-hidden="true"
                 />
                 <span className="num">{r.value}</span>
@@ -367,6 +375,11 @@ export function AiImageTab({
             );
           })}
         </RadioGroup>
+        {ratio === '3.35:1' && (
+          <p className="post__hint ai-img__ratio-hint" role="note">
+            {t('ai.wechatMasterHint')}
+          </p>
+        )}
       </div>
 
       <div className="ai-img__row">

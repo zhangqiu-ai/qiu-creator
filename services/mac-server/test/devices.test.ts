@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ApiError, createClient, type CreatorHubClient } from '@qiu-creator/api-client';
+import { AI_NOTICE_VERSION } from '@qiu-creator/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDatabase, runMigrations } from '../src/db/database.js';
 import { migrations, PAIRED_DEVICES_ROLLBACK_SQL } from '../src/db/migrations.js';
@@ -162,7 +163,7 @@ describe('mobile device pairing (QC-230)', () => {
     });
     expect(updatedVariant.title).toBe('小紅書標題');
 
-    // 3. AI status/jobs & 頁間 conversation & work AI endpoints (not 403)
+    // 3. AI status/jobs, shared models/preferences/prompt preview, conversation & work AI (not 403)
     expect((await device.ai.providers()).items.length).toBeGreaterThan(0);
     expect(await device.ai.defaults()).toBeDefined();
     expect((await device.ai.jobs()).items).toEqual([]);
@@ -178,6 +179,44 @@ describe('mobile device pairing (QC-230)', () => {
     });
     // Allowed past auth (fails with 409 ai_key_missing because no key is configured, NOT 403).
     expect(rewriteRes.status).toBe(409);
+
+    // Owner configures a ready provider so the paired device can read switchable models.
+    await s.client.ai.setKey('anthropic', 'sk-ant-fake-device-0123456789abcdef');
+    await s.client.ai.consent('anthropic', AI_NOTICE_VERSION);
+
+    const models = await device.ai.models();
+    expect(models.items).toEqual([
+      expect.objectContaining({ provider: 'anthropic', kind: 'chat' }),
+    ]);
+    const headModels = await fetch(`${s.baseUrl}/api/v1/ai/models?kind=chat`, {
+      method: 'HEAD',
+      headers: { authorization: `Bearer ${paired.token}` },
+    });
+    expect(headModels.status).toBe(200);
+
+    const prefsBefore = await device.ai.preferences();
+    expect(prefsBefore.output_language).toBe('follow');
+    const headPrefs = await fetch(`${s.baseUrl}/api/v1/ai/preferences`, {
+      method: 'HEAD',
+      headers: { authorization: `Bearer ${paired.token}` },
+    });
+    expect(headPrefs.status).toBe(200);
+
+    const prefsAfter = await device.ai.patchPreferences({
+      output_language: 'zh-Hant',
+      last_models: { rewrite: { provider: 'anthropic', model: 'claude-sonnet-4-6' } },
+    });
+    expect(prefsAfter.output_language).toBe('zh-Hant');
+    expect(prefsAfter.last_models.rewrite).toEqual({
+      provider: 'anthropic',
+      model: 'claude-sonnet-4-6',
+    });
+
+    const preview = await device.ai.prompts.preview({
+      content: '《{標題}》：{語言}',
+      work_id: work.id,
+    });
+    expect(preview.text).toBe('《移動端筆記》：繁體中文');
 
     // 4. WeChat draft accounts read & publication list/send (not 403)
     expect((await device.publishing.accounts()).items).toEqual([]);
@@ -197,12 +236,20 @@ describe('mobile device pairing (QC-230)', () => {
       ['GET', '/api/v1/backups'],
       ['POST', '/api/v1/backups'],
       ['POST', '/api/v1/backups/fake-id/restore', { confirm: true }],
-      // AI provider API key & admin config
+      // AI provider API key, cloud consent & admin config
       ['PUT', '/api/v1/ai/providers/openai/key', { api_key: 'sk-test-secret' }],
       ['DELETE', '/api/v1/ai/providers/openai/key'],
       ['POST', '/api/v1/ai/providers/openai/consent', { notice_version: 'v1' }],
+      ['DELETE', '/api/v1/ai/providers/anthropic/consent'],
+      ['PATCH', '/api/v1/ai/providers/openai', { text_model: 'gpt-5.5' }],
+      ['POST', '/api/v1/ai/providers/openai/test'],
+      ['GET', '/api/v1/ai/providers/new-api/models'],
       ['PUT', '/api/v1/ai/defaults', { rewrite: 'openai' }],
       ['PATCH', '/api/v1/ai/settings', { monthly_budget_usd: 10 }],
+      // Prompt library mutations & export/import stay owner-only
+      ['POST', '/api/v1/ai/prompts', { name: 'rogue', content: '{全文}' }],
+      ['GET', '/api/v1/ai/prompts/export'],
+      ['DELETE', '/api/v1/ai/prompts/builtin-polish'],
       // Relay deployment & Cloudflare secrets
       ['POST', '/api/v1/publishing/cloudflare/connect', { api_token: 'cf-secret' }],
       [
@@ -234,14 +281,22 @@ describe('mobile device pairing (QC-230)', () => {
       expect(errBody.error.code, `${method} ${url}`).toBe('forbidden');
     }
 
-    // Agent tokens are also denied device pairing endpoints.
+    // External agent tokens remain denied on device pairing and shared app AI endpoints.
     const agent = await s.client.tokens.create({
       name: 'agent-reader',
-      scopes: ['read', 'write', 'import'],
+      scopes: ['read', 'write', 'import', 'propose'],
     });
     const agentClient = createClient({ baseUrl: s.baseUrl, token: agent.secret });
-    const agentErr = await apiError(agentClient.devices.createPairCode());
-    expect(agentErr.status).toBe(403);
+    expect((await apiError(agentClient.devices.createPairCode())).status).toBe(403);
+    expect((await apiError(agentClient.ai.models())).status).toBe(403);
+    expect((await apiError(agentClient.ai.preferences())).status).toBe(403);
+    expect(
+      (await apiError(agentClient.ai.patchPreferences({ output_language: 'en' }))).status,
+    ).toBe(403);
+    expect(
+      (await apiError(agentClient.ai.prompts.preview({ content: '{標題}', work_id: work.id })))
+        .status,
+    ).toBe(403);
   });
 
   it('revoking a paired device immediately invalidates its token and signed media URLs', async () => {

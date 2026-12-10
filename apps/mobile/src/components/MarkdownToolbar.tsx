@@ -1,5 +1,6 @@
 import React from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useLocale, t } from '../i18n';
 import { hapticLight, hapticSelection } from '../lib/haptics';
 import type { MarkdownFormatAction } from '../lib/markdownFormatting';
 import { useTheme } from '../theme/theme';
@@ -19,22 +20,36 @@ interface FormatItem {
   bold?: boolean;
 }
 
-const FORMAT_ITEMS: readonly FormatItem[] = [
-  { action: 'h1', label: 'H1', accessibilityLabel: '一級標題', bold: true },
-  { action: 'h2', label: 'H2', accessibilityLabel: '二級標題', bold: true },
-  { action: 'bold', label: '粗體', accessibilityLabel: '粗體', bold: true },
-  { action: 'quote', label: '引用', accessibilityLabel: '引用區塊' },
-  { action: 'list', label: '清單', accessibilityLabel: '項目清單' },
-];
-
 export function MarkdownToolbar({
   onApplyFormat,
   onInsertImage,
   onOpenAiImage,
   onDismissKeyboard,
 }: MarkdownToolbarProps): React.JSX.Element {
+  useLocale();
   const { theme } = useTheme();
   const { colors, v2 } = theme;
+
+  const formatItems: readonly FormatItem[] = [
+    { action: 'h1', label: 'H1', accessibilityLabel: t('mobile.toolbarH1A11y'), bold: true },
+    { action: 'h2', label: 'H2', accessibilityLabel: t('mobile.toolbarH2A11y'), bold: true },
+    {
+      action: 'bold',
+      label: t('mobile.toolbarBold'),
+      accessibilityLabel: t('mobile.toolbarBold'),
+      bold: true,
+    },
+    {
+      action: 'quote',
+      label: t('mobile.toolbarQuote'),
+      accessibilityLabel: t('mobile.toolbarQuoteA11y'),
+    },
+    {
+      action: 'list',
+      label: t('mobile.toolbarList'),
+      accessibilityLabel: t('mobile.toolbarListA11y'),
+    },
+  ];
 
   const handleDismiss = () => {
     hapticLight();
@@ -63,13 +78,14 @@ export function MarkdownToolbar({
         contentContainerStyle={styles.scrollContent}
         style={styles.scroll}
       >
-        {FORMAT_ITEMS.map((item) => (
+        {formatItems.map((item) => (
           <Pressable
             key={item.action}
             onPress={() => {
               hapticSelection();
               onApplyFormat(item.action);
             }}
+            hitSlop={4}
             accessibilityRole="button"
             accessibilityLabel={item.accessibilityLabel}
             style={({ pressed }) => [
@@ -102,8 +118,9 @@ export function MarkdownToolbar({
             hapticLight();
             onInsertImage();
           }}
+          hitSlop={4}
           accessibilityRole="button"
-          accessibilityLabel="插入圖片"
+          accessibilityLabel={t('mobile.toolbarInsertImage')}
           style={({ pressed }) => [
             styles.chip,
             {
@@ -117,7 +134,7 @@ export function MarkdownToolbar({
         >
           <SymbolIcon name="photo.on.rectangle.angled" size={13} color={colors.accent} />
           <Text style={[styles.chipText, { color: colors.accent, fontWeight: '600' }]}>
-            插入圖片
+            {t('mobile.toolbarInsertImage')}
           </Text>
         </Pressable>
 
@@ -126,8 +143,9 @@ export function MarkdownToolbar({
             hapticLight();
             onOpenAiImage();
           }}
+          hitSlop={4}
           accessibilityRole="button"
-          accessibilityLabel="AI 配圖"
+          accessibilityLabel={t('mobile.toolbarAiImage')}
           style={({ pressed }) => [
             styles.chip,
             {
@@ -140,7 +158,9 @@ export function MarkdownToolbar({
           ]}
         >
           <SymbolIcon name="sparkles" size={13} color={v2.accentAi} weight="semibold" />
-          <Text style={[styles.chipText, { color: v2.accentAi, fontWeight: '600' }]}>AI 配圖</Text>
+          <Text style={[styles.chipText, { color: v2.accentAi, fontWeight: '600' }]}>
+            {t('mobile.toolbarAiImage')}
+          </Text>
         </Pressable>
       </ScrollView>
 
@@ -148,8 +168,9 @@ export function MarkdownToolbar({
 
       <Pressable
         onPress={handleDismiss}
+        hitSlop={4}
         accessibilityRole="button"
-        accessibilityLabel="收起鍵盤"
+        accessibilityLabel={t('mobile.toolbarDismissKeyboardA11y')}
         style={({ pressed }) => [
           styles.dismissBtn,
           {
@@ -196,7 +217,8 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 11,
     minHeight: 34,
-    borderRadius: 9,
+    borderRadius: 10,
+    borderCurve: 'continuous',
   },
   chipText: {
     fontSize: 13,
@@ -208,7 +230,8 @@ const styles = StyleSheet.create({
   dismissBtn: {
     width: 36,
     height: 34,
-    borderRadius: 9,
+    borderRadius: 10,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },

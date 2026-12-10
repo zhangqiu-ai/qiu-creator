@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLocale, t, type MessageKey } from '../i18n';
 import { ApiError, formatApiError } from '../lib/client';
 import { formatBytes, formatDuration, formatRelativeTime } from '../lib/format';
 import { hapticError, hapticLight, hapticSuccess, hapticWarning } from '../lib/haptics';
@@ -28,12 +29,12 @@ export interface AssetDetailSheetProps {
   onTrashed: (assetId: string) => void;
 }
 
-const KIND_LABELS: Readonly<Record<AssetKind, string>> = {
-  image: '圖片',
-  video: '視頻',
-  audio: '音訊',
-  markdown: '文檔',
-  other: '檔案',
+const KIND_LABEL_KEYS: Readonly<Record<AssetKind, MessageKey>> = {
+  image: 'mobile.assetKindImage',
+  video: 'mobile.assetKindVideo',
+  audio: 'mobile.assetKindAudio',
+  markdown: 'mobile.assetKindMarkdown',
+  other: 'mobile.assetKindOther',
 };
 
 interface MetaRow {
@@ -50,6 +51,7 @@ export function AssetDetailSheet({
   onPreview,
   onTrashed,
 }: AssetDetailSheetProps): React.JSX.Element {
+  useLocale();
   const insets = useSafeAreaInsets();
   const { client } = useSession();
   const { theme } = useTheme();
@@ -68,38 +70,42 @@ export function AssetDetailSheet({
     );
   }
 
-  const title = asset.display_name ?? asset.original_name ?? '未命名素材';
+  const title = asset.display_name ?? asset.original_name ?? t('mobile.untitledAsset');
   const isVideo = asset.kind === 'video';
   const isImage = asset.kind === 'image';
   const canPreview = isImage || isVideo;
   const duration = formatDuration(asset.duration);
   const createdLabel = formatRelativeTime(asset.created_at);
+  const kindLabel = t(KIND_LABEL_KEYS[asset.kind]);
 
   const metaRows: MetaRow[] = [
-    { label: '檔案格式', value: asset.mime_type },
-    { label: '檔案大小', value: formatBytes(asset.bytes), tabular: true },
+    { label: t('mobile.assetDetailFormat'), value: asset.mime_type },
+    { label: t('mobile.assetDetailSize'), value: formatBytes(asset.bytes), tabular: true },
   ];
   if (asset.width !== null && asset.height !== null) {
     metaRows.push({
-      label: '解析度',
+      label: t('mobile.assetDetailResolution'),
       value: `${asset.width} × ${asset.height}`,
       tabular: true,
     });
   }
   if (duration !== '') {
-    metaRows.push({ label: '時長', value: duration, tabular: true });
+    metaRows.push({ label: t('mobile.assetDetailDuration'), value: duration, tabular: true });
   }
   if (asset.codec !== null && asset.codec !== '') {
-    metaRows.push({ label: '編碼', value: asset.codec });
+    metaRows.push({ label: t('mobile.assetDetailCodec'), value: asset.codec });
   }
   if (createdLabel !== '') {
-    metaRows.push({ label: '加入時間', value: createdLabel });
+    metaRows.push({ label: t('mobile.assetDetailAddedAt'), value: createdLabel, tabular: true });
   }
   if (asset.camera !== null && asset.camera !== undefined && asset.camera !== '') {
-    metaRows.push({ label: '拍攝裝置', value: asset.camera });
+    metaRows.push({ label: t('mobile.assetDetailCamera'), value: asset.camera });
   }
   if (asset.tags !== undefined && asset.tags.length > 0) {
-    metaRows.push({ label: '標籤', value: asset.tags.join('、') });
+    metaRows.push({
+      label: t('mobile.assetDetailTags'),
+      value: asset.tags.join(t('common.listSeparator')),
+    });
   }
 
   const executeTrash = async (confirm: boolean) => {
@@ -118,24 +124,20 @@ export function AssetDetailSheet({
       ) {
         hapticWarning();
         setTrashing(false);
-        Alert.alert(
-          '素材正被作品使用',
-          '此素材目前被至少一個作品引用，確定仍要移至回收站嗎？30 天內仍可在 Mac 端還原。',
-          [
-            { text: '取消', style: 'cancel' },
-            {
-              text: '仍移至回收站',
-              style: 'destructive',
-              onPress: () => {
-                void executeTrash(true);
-              },
+        Alert.alert(t('mobile.assetDetailInUseTitle'), t('mobile.assetDetailInUseDesc'), [
+          { text: t('common.cancel'), style: 'cancel' },
+          {
+            text: t('mobile.assetDetailTrashAnyway'),
+            style: 'destructive',
+            onPress: () => {
+              void executeTrash(true);
             },
-          ],
-        );
+          },
+        ]);
         return;
       }
       hapticError();
-      Alert.alert('無法移至回收站', formatApiError(err));
+      Alert.alert(t('mobile.assetDetailTrashFailed'), formatApiError(err));
     } finally {
       setTrashing(false);
     }
@@ -144,10 +146,10 @@ export function AssetDetailSheet({
   const confirmTrash = () => {
     if (trashing) return;
     hapticWarning();
-    Alert.alert('移至回收站', `確定要將「${title}」移至回收站嗎？30 天內仍可在 Mac 端還原。`, [
-      { text: '取消', style: 'cancel' },
+    Alert.alert(t('mobile.workMetaMoveToTrash'), t('mobile.assetDetailTrashDesc', { title }), [
+      { text: t('common.cancel'), style: 'cancel' },
       {
-        text: '移至回收站',
+        text: t('mobile.workMetaMoveToTrash'),
         style: 'destructive',
         onPress: () => {
           void executeTrash(false);
@@ -175,13 +177,16 @@ export function AssetDetailSheet({
           ]}
         >
           <View style={styles.headerSpacer} />
-          <Text style={[styles.headerTitle, { color: colors.ink }]}>素材詳情</Text>
+          <Text style={[styles.headerTitle, { color: colors.ink }]}>
+            {t('mobile.assetDetailTitle')}
+          </Text>
           <Pressable
             onPress={() => {
               hapticLight();
               onClose();
             }}
-            accessibilityLabel="關閉素材詳情"
+            hitSlop={8}
+            accessibilityLabel={t('mobile.assetDetailCloseA11y')}
             style={({ pressed }) => [
               styles.closeBtn,
               { backgroundColor: colors.sunken, opacity: pressed ? 0.72 : 1 },
@@ -231,7 +236,7 @@ export function AssetDetailSheet({
                   color={colors.ink3}
                 />
                 <Text style={[styles.previewPlaceholderText, { color: colors.ink3 }]}>
-                  {isVideo ? '點擊以原生播放器串流播放' : KIND_LABELS[asset.kind]}
+                  {isVideo ? t('mobile.assetDetailTapToPlay') : kindLabel}
                 </Text>
               </View>
             )}
@@ -257,9 +262,7 @@ export function AssetDetailSheet({
                   color={colors.accent}
                   weight="semibold"
                 />
-                <Text style={[styles.pillText, { color: colors.accent }]}>
-                  {KIND_LABELS[asset.kind]}
-                </Text>
+                <Text style={[styles.pillText, { color: colors.accent }]}>{kindLabel}</Text>
               </View>
               {duration !== '' && (
                 <View style={[styles.pill, { backgroundColor: colors.sunken }]}>
@@ -273,7 +276,9 @@ export function AssetDetailSheet({
               {asset.ai_source !== null && asset.ai_source !== undefined && (
                 <View style={[styles.pill, { backgroundColor: colors.sunken }]}>
                   <SymbolIcon name="sparkles" size={11} color={colors.ink2} />
-                  <Text style={[styles.pillText, { color: colors.ink2 }]}>AI 生成</Text>
+                  <Text style={[styles.pillText, { color: colors.ink2 }]}>
+                    {t('mobile.assetDetailAiGenerated')}
+                  </Text>
                 </View>
               )}
             </View>
@@ -339,7 +344,7 @@ export function AssetDetailSheet({
                   weight="semibold"
                 />
                 <Text style={[styles.primaryBtnText, { color: colors.onAccent }]}>
-                  {isVideo ? '播放影片' : '查看大圖'}
+                  {isVideo ? t('mobile.assetDetailPlayVideo') : t('mobile.assetDetailViewImage')}
                 </Text>
               </Pressable>
             )}
@@ -363,7 +368,7 @@ export function AssetDetailSheet({
                 <SymbolIcon name="trash" size={16} color={colors.bad} weight="semibold" />
               )}
               <Text style={[styles.destructiveBtnText, { color: colors.bad }]}>
-                {trashing ? '正在移至回收站…' : '移至回收站'}
+                {trashing ? t('mobile.assetDetailTrashing') : t('mobile.workMetaMoveToTrash')}
               </Text>
             </Pressable>
           </View>
@@ -385,16 +390,16 @@ const styles = StyleSheet.create({
     minHeight: 54,
   },
   headerSpacer: {
-    width: 30,
+    width: 28,
   },
   headerTitle: {
     fontSize: 16.5,
     fontWeight: '600',
   },
   closeBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -404,7 +409,8 @@ const styles = StyleSheet.create({
   },
   previewCard: {
     height: 220,
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
@@ -458,13 +464,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 999,
+    borderCurve: 'continuous',
   },
   pillText: {
     fontSize: 12,
     fontWeight: '600',
   },
   metaCard: {
-    borderRadius: 12,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   metaRow: {
@@ -494,8 +502,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    minHeight: 48,
-    borderRadius: 12,
+    minHeight: 44,
+    borderRadius: 14,
+    borderCurve: 'continuous',
   },
   primaryBtnText: {
     fontSize: 15.5,
@@ -506,8 +515,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    minHeight: 48,
-    borderRadius: 12,
+    minHeight: 44,
+    borderRadius: 14,
+    borderCurve: 'continuous',
   },
   destructiveBtnText: {
     fontSize: 15.5,

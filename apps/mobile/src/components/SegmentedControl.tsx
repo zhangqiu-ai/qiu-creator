@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { hapticSelection } from '../lib/haptics';
-import { useTheme } from '../theme/theme';
+import { hapticSelection } from '../lib/haptics.ts';
+import { useTheme } from '../theme/theme.ts';
 
 export interface SegmentOption<T extends string> {
   value: T;
@@ -20,15 +20,20 @@ export function SegmentedControl<T extends string>({
   onChange,
 }: SegmentedControlProps<T>): React.JSX.Element {
   const { theme } = useTheme();
-  const { colors } = theme;
+  const { colors, v2 } = theme;
+
+  const trackBg = theme.isDark ? v2.bgPanel : v2.bgSelected;
+  const trackBorder = theme.isDark ? colors.line : 'rgba(36, 36, 41, 0.05)';
+  const thumbBg = theme.isDark ? v2.bgSelected : colors.surface;
+  const thumbBorder = theme.isDark ? colors.line : 'rgba(36, 36, 41, 0.06)';
 
   return (
     <View
       style={[
         styles.track,
         {
-          backgroundColor: colors.sunken,
-          borderColor: colors.line,
+          backgroundColor: trackBg,
+          borderColor: trackBorder,
           borderWidth: theme.hairline,
         },
       ]}
@@ -52,9 +57,11 @@ export function SegmentedControl<T extends string>({
               selected && [
                 styles.itemSelected,
                 {
-                  backgroundColor: colors.surface,
+                  backgroundColor: thumbBg,
+                  borderColor: thumbBorder,
+                  borderWidth: theme.hairline,
                   shadowColor: '#000000',
-                  shadowOpacity: theme.isDark ? 0.35 : 0.08,
+                  shadowOpacity: theme.isDark ? 0.3 : 0.08,
                 },
               ],
               !selected && pressed && { opacity: 0.65 },
@@ -82,21 +89,21 @@ export function SegmentedControl<T extends string>({
 const styles = StyleSheet.create({
   track: {
     flexDirection: 'row',
-    borderRadius: 10,
-    padding: 3,
-    minHeight: 38,
+    borderRadius: 8,
+    padding: 2,
+    minHeight: 36,
   },
   item: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 8,
+    borderRadius: 6,
     minHeight: 32,
     paddingHorizontal: 10,
   },
   itemSelected: {
     shadowOffset: { width: 0, height: 1 },
-    shadowRadius: 3,
+    shadowRadius: 2.5,
     elevation: 1,
   },
   label: {

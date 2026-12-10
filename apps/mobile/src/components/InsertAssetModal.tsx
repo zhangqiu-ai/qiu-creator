@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLocale, t } from '../i18n';
 import { formatApiError } from '../lib/client';
 import { hapticError, hapticLight, hapticSuccess } from '../lib/haptics';
 import { useSession } from '../state/session';
@@ -31,6 +32,7 @@ export function InsertAssetModal({
   onClose,
   onSelectAsset,
 }: InsertAssetModalProps): React.JSX.Element {
+  useLocale();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const numColumns = width >= 768 ? 5 : 3;
@@ -82,7 +84,7 @@ export function InsertAssetModal({
     hapticLight();
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('需要相簿權限', '請在系統設定中允許「秋哥創作台」存取照片。');
+      Alert.alert(t('mobile.permPhotosTitle'), t('mobile.permPhotosDesc'));
       return;
     }
 
@@ -108,7 +110,7 @@ export function InsertAssetModal({
       onClose();
     } catch (err) {
       hapticError();
-      Alert.alert('插入失敗', formatApiError(err));
+      Alert.alert(t('mobile.insertAssetFailed'), formatApiError(err));
     } finally {
       setBusy(false);
     }
@@ -124,7 +126,7 @@ export function InsertAssetModal({
       onClose();
     } catch (err) {
       hapticError();
-      Alert.alert('插入失敗', formatApiError(err));
+      Alert.alert(t('mobile.insertAssetFailed'), formatApiError(err));
     } finally {
       setBusy(false);
     }
@@ -149,14 +151,17 @@ export function InsertAssetModal({
             },
           ]}
         >
-          <Text style={[styles.headerTitle, { color: colors.ink }]}>插入素材</Text>
+          <Text style={[styles.headerTitle, { color: colors.ink }]}>
+            {t('mobile.insertAssetTitle')}
+          </Text>
           <Pressable
             onPress={() => {
               hapticLight();
               onClose();
             }}
             disabled={busy}
-            accessibilityLabel="關閉"
+            hitSlop={8}
+            accessibilityLabel={t('common.close')}
             style={({ pressed }) => [
               styles.closeBtn,
               { backgroundColor: colors.sunken, opacity: pressed ? 0.72 : 1 },
@@ -190,14 +195,16 @@ export function InsertAssetModal({
                   weight="semibold"
                 />
                 <Text style={[styles.uploadBtnText, { color: colors.onAccent }]}>
-                  從手機相簿上傳並插入
+                  {t('mobile.insertAssetFromPhotos')}
                 </Text>
               </>
             )}
           </Pressable>
         </View>
 
-        <Text style={[styles.sectionTitle, { color: colors.ink2 }]}>從 Mac 素材庫選擇</Text>
+        <Text style={[styles.sectionTitle, { color: colors.ink2 }]}>
+          {t('mobile.insertAssetFromMac')}
+        </Text>
 
         {loading && assets.length === 0 ? (
           <View style={styles.center}>
@@ -245,7 +252,7 @@ export function InsertAssetModal({
                     <View style={styles.tilePlaceholder}>
                       <SymbolIcon name="photo.on.rectangle.angled" size={22} color={colors.ink3} />
                       <Text style={[styles.tileLabel, { color: colors.ink3 }]} numberOfLines={1}>
-                        {item.display_name ?? item.original_name ?? '圖片'}
+                        {item.display_name ?? item.original_name ?? t('mobile.defaultImageLabel')}
                       </Text>
                     </View>
                   )}
@@ -255,7 +262,7 @@ export function InsertAssetModal({
             ListEmptyComponent={
               <View style={styles.center}>
                 <Text style={[styles.emptyText, { color: colors.ink3 }]}>
-                  Mac 素材庫尚無圖片，可先從手機相簿上傳。
+                  {t('mobile.insertAssetEmptyLibrary')}
                 </Text>
               </View>
             }
@@ -282,9 +289,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -298,8 +305,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    minHeight: 46,
-    borderRadius: 12,
+    minHeight: 44,
+    borderRadius: 14,
+    borderCurve: 'continuous',
   },
   uploadBtnText: {
     fontSize: 15,
@@ -333,6 +341,7 @@ const styles = StyleSheet.create({
     flex: 1,
     aspectRatio: 1,
     borderRadius: 10,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   tileImg: {

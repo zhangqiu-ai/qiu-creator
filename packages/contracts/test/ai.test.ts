@@ -1,14 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import {
   AI_DEFAULT_MODELS,
+  AI_IMAGE_ASPECT_RATIOS,
   AI_PRICE_TABLE,
   AiFailureCodeSchema,
+  AiImageRequestSchema,
+  AiImageResultSchema,
+  AiJobRecordSchema,
   AiProviderSchema,
   AiProviderStatusSchema,
   aiConsentNotice,
   aiNoticeTemplate,
+  adaptToPlatform,
   BackupFailureReasonSchema,
+  CoverCropSchema,
+  coverRatio,
+  defaultWechatMasterCrops,
+  isWechatMasterCover,
   ListBackupsResponseSchema,
+  PLATFORM_COVER_RATIOS,
+  WECHAT_MAIN_COVER_RATIO,
+  withDefaultWechatMasterCrops,
   costUsd,
   CreateAiJobRequestSchema,
   estimateTokens,
@@ -178,5 +190,135 @@ describe('New API model list helpers (QC-054)', () => {
       base_url: suggestNewApiBaseUrl('https://relay.example/api'),
     });
     expect(parsed.base_url).toBe('https://relay.example/api/v1');
+  });
+});
+
+describe('WeChat 3.35:1 dual-window master cover contracts', () => {
+  it('sets wechat_mp master cover ratio to 3.35:1 while keeping legacy 2.35:1 valid', () => {
+    expect(PLATFORM_COVER_RATIOS.wechat_mp).toBe('3.35:1');
+    expect(AI_IMAGE_ASPECT_RATIOS).toContain('3.35:1');
+    expect(AI_IMAGE_ASPECT_RATIOS).toContain('2.35:1');
+    // Main display crop window for wechat_mp remains 2.35:1 (paired with 1:1 crop_square).
+    expect(coverRatio('wechat_mp')).toBe(WECHAT_MAIN_COVER_RATIO);
+    expect(coverRatio('wechat_mp')).toBe(2.35);
+    expect(coverRatio('xiaohongshu')).toBe(0.75);
+
+    const revId = '00000000-0000-4000-8000-000000000010';
+    const jobId = '00000000-0000-4000-8000-000000000020';
+    const workId = '00000000-0000-4000-8000-000000000030';
+    for (const ratio of ['2.35:1', '3.35:1'] as const) {
+      expect(
+        AiImageRequestSchema.parse({
+          provider: 'new-api',
+          model: 'gpt-image-1',
+          purpose: 'cover',
+          aspect_ratio: ratio,
+        }).aspect_ratio,
+      ).toBe(ratio);
+      const result = AiImageResultSchema.parse({
+        type: 'image_generation',
+        source_revision: revId,
+        purpose: 'cover',
+        aspect_ratio: ratio,
+        candidates: [
+          {
+            index: 0,
+            width: 1536,
+            height: ratio === '3.35:1' ? 459 : 654,
+            mime: 'image/jpeg',
+            bytes: 12345,
+            expired: false,
+            url: null,
+            expires_at: null,
+          },
+        ],
+      });
+      expect(result.aspect_ratio).toBe(ratio);
+      const job = AiJobRecordSchema.parse({
+        id: jobId,
+        provider: 'new-api',
+        model: 'gpt-image-1',
+        action: 'image_generation',
+        status: 'succeeded',
+        work_id: workId,
+        source_revision: revId,
+        accepted_revision_id: null,
+        attempts: 1,
+        max_attempts: 1,
+        usage: { input_tokens: 10, output_tokens: 0 },
+        cost_usd: null,
+        estimate: {
+          provider: 'new-api',
+          model: 'gpt-image-1',
+          input_tokens: 10,
+          max_output_tokens: 0,
+          image_count: 1,
+          max_cost_usd: null,
+          price: null,
+          estimated: true,
+        },
+        task: {
+          type: 'image_generation',
+          purpose: 'cover',
+          aspect_ratio: ratio,
+          n: 1,
+          size: '1536x1024',
+          prompt_id: 'builtin-wechat-cover',
+          platform: 'wechat_mp',
+        },
+        progress: null,
+        result: { text: '1 image(s)', json: result },
+        error_code: null,
+        error: null,
+        error_detail: null,
+        created_at: '2026-12-10T00:00:00.000Z',
+        started_at: '2026-12-10T00:00:00.000Z',
+        finished_at: '2026-12-10T00:00:01.000Z',
+        updated_at: '2026-12-10T00:00:01.000Z',
+      });
+      expect(job.status).toBe('succeeded');
+    }
+  });
+
+  it('places left 2.35:1 and right 1:1 crop boxes on ~3.35:1 master images', () => {
+    expect(isWechatMasterCover(1536, 459)).toBe(true);
+    expect(isWechatMasterCover(3350, 1000)).toBe(true);
+    expect(isWechatMasterCover(1536, 654)).toBe(false);
+    expect(isWechatMasterCover(1200, 800)).toBe(false);
+
+    const exact = defaultWechatMasterCrops(3350, 1000);
+    expect(CoverCropSchema.parse(exact.crop)).toEqual({ x: 0, y: 0, w: 0.7015, h: 1 });
+    expect(CoverCropSchema.parse(exact.crop_square)).toEqual({ x: 0.7015, y: 0, w: 0.2985, h: 1 });
+
+    const generated = defaultWechatMasterCrops(1536, 459);
+    expect(CoverCropSchema.parse(generated.crop)).toEqual({ x: 0, y: 0, w: 0.7022, h: 1 });
+    expect(CoverCropSchema.parse(generated.crop_square)).toEqual({
+      x: 0.7012,
+      y: 0,
+      w: 0.2988,
+      h: 1,
+    });
+
+    const assetId = '00000000-0000-4000-8000-000000000001';
+    expect(withDefaultWechatMasterCrops({ asset_id: assetId }, 1536, 459)).toEqual({
+      asset_id: assetId,
+      ...generated,
+    });
+    expect(withDefaultWechatMasterCrops({ asset_id: assetId }, 1200, 800)).toEqual({
+      asset_id: assetId,
+    });
+
+    const adapted = adaptToPlatform(
+      'cover',
+      {
+        title: '',
+        summary: null,
+        tags: [],
+        cover: { asset_id: assetId },
+        coverSize: { width: 1536, height: 459 },
+      },
+      'wechat_mp',
+    );
+    expect(adapted.value).toEqual({ asset_id: assetId, ...generated });
   });
 });

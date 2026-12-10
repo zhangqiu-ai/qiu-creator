@@ -490,9 +490,16 @@ describe('頁間 conversation (QC-208)', () => {
     expect(left?.n).toBe(0);
   });
 
-  it('streams deltas over SSE to the owner only, without ids', async () => {
+  it('streams deltas over SSE to the owner and paired devices, not external agents, without ids', async () => {
     const { s, fake, work } = await start('anthropic');
     const reader = s.tokens.create({ name: 'listener', scopes: ['read'] });
+    const codeRes = await s.client.devices.createPairCode();
+    const paired = await createClient({ baseUrl: s.baseUrl, token: '' }).devices.pair({
+      code: codeRes.code,
+      device_name: 'Mobile AI Bot iPhone',
+      platform: 'ios',
+    });
+    expect(paired.token).toMatch(/^chd_/);
     const open = async (token: string) => {
       const controller = new AbortController();
       const res = await fetch(`${s.baseUrl}/api/v1/events`, {
@@ -517,22 +524,30 @@ describe('頁間 conversation (QC-208)', () => {
       };
     };
     const owner = await open(TEST_TOKEN);
+    const device = await open(paired.token);
     const other = await open(reader.secret);
     await owner.until((t) => t.includes(': connected'));
+    await device.until((t) => t.includes(': connected'));
     await other.until((t) => t.includes(': connected'));
     fake.script('anthropic', streamed('anthropic', { chunks: ['你', '好'] }));
     await s.client.conversation.send(work.id, message(work.current_revision_id));
     await s.ai.drain();
     const text = await owner.until((t) => t.includes('"type":"finished"'));
+    const deviceText = await device.until((t) => t.includes('"type":"finished"'));
     const otherText = await other.until((t) => t.includes('"status":"done"'));
     owner.close();
+    device.close();
     other.close();
-    const blocks = text.split('\n\n').filter((b) => b.includes('event: conversation.stream'));
-    expect(blocks.every((b) => !/^id:/m.test(b))).toBe(true);
-    const parsed = blocks.map((b) =>
-      ConversationStreamEventSchema.parse(JSON.parse(b.slice(b.indexOf('data: ') + 6))),
-    );
-    expect(parsed.filter((e) => e.type === 'delta')).toHaveLength(2);
+    for (const streamText of [text, deviceText]) {
+      const blocks = streamText
+        .split('\n\n')
+        .filter((b) => b.includes('event: conversation.stream'));
+      expect(blocks.every((b) => !/^id:/m.test(b))).toBe(true);
+      const parsed = blocks.map((b) =>
+        ConversationStreamEventSchema.parse(JSON.parse(b.slice(b.indexOf('data: ') + 6))),
+      );
+      expect(parsed.filter((e) => e.type === 'delta')).toHaveLength(2);
+    }
     expect(otherText).not.toContain('conversation.stream');
     expect(otherText).toContain('conversation.message');
   });

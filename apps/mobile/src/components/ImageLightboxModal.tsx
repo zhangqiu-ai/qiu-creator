@@ -2,6 +2,7 @@ import { Image } from 'expo-image';
 import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useLocale, t } from '../i18n';
 import { hapticLight, hapticSelection } from '../lib/haptics';
 import { SymbolIcon } from './SymbolIcon';
 
@@ -23,6 +24,7 @@ export function ImageLightboxModal({
   initialIndex = 0,
   onClose,
 }: ImageLightboxModalProps): React.JSX.Element {
+  useLocale();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const [index, setIndex] = useState(initialIndex);
@@ -77,7 +79,8 @@ export function ImageLightboxModal({
               hapticLight();
               onClose();
             }}
-            accessibilityLabel="關閉預覽"
+            hitSlop={4}
+            accessibilityLabel={t('mobile.mediaClosePreviewA11y')}
             style={({ pressed }) => [styles.closeBtn, { opacity: pressed ? 0.72 : 1 }]}
           >
             <SymbolIcon name="xmark" size={16} color="#ffffff" weight="semibold" />
@@ -102,25 +105,27 @@ export function ImageLightboxModal({
             <Pressable
               onPress={goPrev}
               disabled={index <= 0}
-              accessibilityLabel="上一張"
+              hitSlop={4}
+              accessibilityLabel={t('mobile.mediaPrevImage')}
               style={({ pressed }) => [
                 styles.navBtn,
                 { opacity: index <= 0 ? 0.3 : pressed ? 0.72 : 1 },
               ]}
             >
               <SymbolIcon name="chevron.left" size={18} color="#ffffff" weight="semibold" />
-              <Text style={styles.navBtnText}>上一張</Text>
+              <Text style={styles.navBtnText}>{t('mobile.mediaPrevImage')}</Text>
             </Pressable>
             <Pressable
               onPress={goNext}
               disabled={index >= items.length - 1}
-              accessibilityLabel="下一張"
+              hitSlop={4}
+              accessibilityLabel={t('mobile.mediaNextImage')}
               style={({ pressed }) => [
                 styles.navBtn,
                 { opacity: index >= items.length - 1 ? 0.3 : pressed ? 0.72 : 1 },
               ]}
             >
-              <Text style={styles.navBtnText}>下一張</Text>
+              <Text style={styles.navBtnText}>{t('mobile.mediaNextImage')}</Text>
               <SymbolIcon name="chevron.right" size={18} color="#ffffff" weight="semibold" />
             </Pressable>
           </View>
@@ -185,6 +190,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     minHeight: 38,
     borderRadius: 999,
+    borderCurve: 'continuous',
     backgroundColor: 'rgba(255, 255, 255, 0.14)',
   },
   navBtnText: {

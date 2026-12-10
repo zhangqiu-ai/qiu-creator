@@ -10,6 +10,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useLocale, t } from '../i18n';
 import { formatApiError } from '../lib/client';
 import { countChars, formatRelativeTime } from '../lib/format';
 import { hapticError, hapticLight, hapticSelection, hapticSuccess } from '../lib/haptics';
@@ -45,28 +46,28 @@ function getRevisionBadge(rev: Revision, theme: AppTheme): BadgeStyle {
   switch (rev.source) {
     case 'ai_accepted':
       return {
-        label: 'AI 改寫',
+        label: t('mobile.revKindAi'),
         bg: `${v2.accentAi}1F`,
         fg: v2.accentAi,
         dot: v2.accentAi,
       };
     case 'create':
       return {
-        label: '首次建立',
+        label: t('mobile.revKindInit'),
         bg: colors.okSoft,
         fg: colors.ok,
         dot: colors.ok,
       };
     case 'restore':
       return {
-        label: '版本恢復',
+        label: t('mobile.revKindRestore'),
         bg: colors.warnSoft,
         fg: colors.warn,
         dot: colors.warn,
       };
     case 'external':
       return {
-        label: '外部檔案同步',
+        label: t('mobile.revKindExternal'),
         bg: colors.sunken,
         fg: colors.ink2,
         dot: colors.ink3,
@@ -74,7 +75,7 @@ function getRevisionBadge(rev: Revision, theme: AppTheme): BadgeStyle {
     case 'edit':
     default:
       return {
-        label: '手動編輯',
+        label: t('mobile.revKindManual'),
         bg: colors.accentSoft,
         fg: colors.accent,
         dot: colors.accent,
@@ -96,7 +97,7 @@ function buildPreviewSnippet(markdown: string): string {
     .replace(/[#>*`[\]!()_-]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (cleaned === '') return '（空白內容）';
+  if (cleaned === '') return t('mobile.revEmptySnippet');
   return cleaned.length > 90 ? `${cleaned.slice(0, 90)}…` : cleaned;
 }
 
@@ -107,6 +108,7 @@ export function RevisionHistorySheet({
   onClose,
   onRestored,
 }: RevisionHistorySheetProps): React.JSX.Element {
+  useLocale();
   const { client } = useSession();
   const { theme } = useTheme();
   const { colors } = theme;
@@ -222,12 +224,12 @@ export function RevisionHistorySheet({
       const revNum = revisionNumbers.get(rev.revision_id) ?? 1;
       hapticLight();
       Alert.alert(
-        `恢復到 r${revNum}？`,
-        `系統會先保留目前版本的歷史快照，再將標題與正文恢復為 r${revNum} 的內容，不會遺失任何紀錄。`,
+        t('mobile.revRestoreAskTitle', { num: revNum }),
+        t('mobile.revRestoreAskDesc', { num: revNum }),
         [
-          { text: '取消', style: 'cancel' },
+          { text: t('common.cancel'), style: 'cancel' },
           {
-            text: '恢復到此版本',
+            text: t('mobile.revRestoreBtn'),
             style: 'destructive',
             onPress: () => {
               void executeRestore(rev);
@@ -273,11 +275,13 @@ export function RevisionHistorySheet({
               disabled={restoring}
               style={styles.headerSideBtn}
               accessibilityRole="button"
-              accessibilityLabel="返回版本列表"
+              accessibilityLabel={t('mobile.revBackListA11y')}
             >
               <View style={styles.backRow}>
                 <SymbolIcon name="chevron.left" size={15} color={colors.accent} weight="semibold" />
-                <Text style={[styles.headerBtnText, { color: colors.accent }]}>列表</Text>
+                <Text style={[styles.headerBtnText, { color: colors.accent }]}>
+                  {t('mobile.revBackList')}
+                </Text>
               </View>
             </Pressable>
           ) : (
@@ -289,7 +293,7 @@ export function RevisionHistorySheet({
               disabled={loading}
               style={styles.headerSideBtn}
               accessibilityRole="button"
-              accessibilityLabel="重新整理版本歷史"
+              accessibilityLabel={t('mobile.revRefreshA11y')}
             >
               <SymbolIcon name="arrow.clockwise" size={16} color={colors.ink2} />
             </Pressable>
@@ -298,12 +302,19 @@ export function RevisionHistorySheet({
           <View style={styles.headerCenter}>
             <Text style={[styles.headerTitle, { color: colors.ink }]} numberOfLines={1}>
               {selectedRevision !== null
-                ? `版本 r${revisionNumbers.get(selectedRevision.revision_id) ?? 1}`
-                : '版本歷史'}
+                ? t('mobile.revItemTitle', {
+                    num: revisionNumbers.get(selectedRevision.revision_id) ?? 1,
+                  })
+                : t('mobile.revTitle')}
             </Text>
             {selectedRevision === null && revisions.length > 0 && (
-              <Text style={[styles.headerSubtitle, { color: colors.ink3 }]}>
-                共 {revisions.length} 個快照
+              <Text
+                style={[
+                  styles.headerSubtitle,
+                  { color: colors.ink3, fontVariant: ['tabular-nums'] },
+                ]}
+              >
+                {t('mobile.revCount', { count: revisions.length })}
               </Text>
             )}
           </View>
@@ -313,10 +324,10 @@ export function RevisionHistorySheet({
             disabled={restoring}
             style={[styles.headerSideBtn, styles.headerRightBtn]}
             accessibilityRole="button"
-            accessibilityLabel="關閉版本歷史"
+            accessibilityLabel={t('mobile.revCloseA11y')}
           >
             <Text style={[styles.headerBtnText, styles.headerPrimary, { color: colors.accent }]}>
-              完成
+              {t('common.done')}
             </Text>
           </Pressable>
         </View>
@@ -347,7 +358,9 @@ export function RevisionHistorySheet({
                         </View>
                         {isCurrent && (
                           <View style={[styles.badgePill, { backgroundColor: colors.okSoft }]}>
-                            <Text style={[styles.badgeText, { color: colors.ok }]}>目前版本</Text>
+                            <Text style={[styles.badgeText, { color: colors.ok }]}>
+                              {t('mobile.revCurrentBadge')}
+                            </Text>
                           </View>
                         )}
                       </View>
@@ -372,7 +385,7 @@ export function RevisionHistorySheet({
                         { color: colors.ink3, fontVariant: ['tabular-nums'] },
                       ]}
                     >
-                      {countChars(selectedDetail.markdown)} 字 · SHA{' '}
+                      {t('mobile.charCount', { count: countChars(selectedDetail.markdown) })} · SHA{' '}
                       {selectedRevision.content_hash.slice(0, 7)}
                     </Text>
                   </View>
@@ -388,7 +401,9 @@ export function RevisionHistorySheet({
               {detailLoading ? (
                 <View style={styles.centerState}>
                   <ActivityIndicator size="small" color={colors.accent} />
-                  <Text style={[styles.stateText, { color: colors.ink3 }]}>載入版本內容…</Text>
+                  <Text style={[styles.stateText, { color: colors.ink3 }]}>
+                    {t('mobile.revLoadingDetail')}
+                  </Text>
                 </View>
               ) : selectedDetail !== null ? (
                 <View
@@ -403,7 +418,7 @@ export function RevisionHistorySheet({
                 >
                   <Text style={[styles.contentBody, { color: colors.ink }]} selectable>
                     {selectedDetail.markdown.trim() === ''
-                      ? '（此版本沒有正文內容）'
+                      ? t('mobile.revNoBody')
                       : selectedDetail.markdown}
                   </Text>
                 </View>
@@ -428,7 +443,7 @@ export function RevisionHistorySheet({
                   }}
                   disabled={restoring || detailLoading}
                   accessibilityRole="button"
-                  accessibilityLabel="恢復到此版本"
+                  accessibilityLabel={t('mobile.revRestoreBtn')}
                   style={({ pressed }) => [
                     styles.restoreBtn,
                     {
@@ -448,7 +463,7 @@ export function RevisionHistorySheet({
                         weight="semibold"
                       />
                       <Text style={[styles.restoreBtnText, { color: colors.onAccent }]}>
-                        恢復到此版本
+                        {t('mobile.revRestoreBtn')}
                       </Text>
                     </>
                   )}
@@ -459,7 +474,9 @@ export function RevisionHistorySheet({
         ) : loading && revisions.length === 0 ? (
           <View style={styles.centerState}>
             <ActivityIndicator size="small" color={colors.accent} />
-            <Text style={[styles.stateText, { color: colors.ink3 }]}>載入版本歷史…</Text>
+            <Text style={[styles.stateText, { color: colors.ink3 }]}>
+              {t('mobile.revLoadingList')}
+            </Text>
           </View>
         ) : error !== null && revisions.length === 0 ? (
           <View style={styles.centerState}>
@@ -471,13 +488,17 @@ export function RevisionHistorySheet({
               }}
               style={[styles.retryBtn, { backgroundColor: colors.accentSoft }]}
             >
-              <Text style={[styles.retryBtnText, { color: colors.accent }]}>重試</Text>
+              <Text style={[styles.retryBtnText, { color: colors.accent }]}>
+                {t('common.retry')}
+              </Text>
             </Pressable>
           </View>
         ) : revisions.length === 0 ? (
           <View style={styles.centerState}>
             <SymbolIcon name="doc.text" size={28} color={colors.ink3} />
-            <Text style={[styles.stateText, { color: colors.ink3 }]}>尚無歷史版本快照</Text>
+            <Text style={[styles.stateText, { color: colors.ink3 }]}>
+              {t('mobile.revEmptyHistory')}
+            </Text>
           </View>
         ) : (
           <ScrollView contentContainerStyle={styles.timelineScroll}>
@@ -525,7 +546,7 @@ export function RevisionHistorySheet({
                   <Pressable
                     onPress={() => void handleSelectRevision(rev)}
                     accessibilityRole="button"
-                    accessibilityLabel={`檢視版本 r${revNum}`}
+                    accessibilityLabel={t('mobile.revViewItemA11y', { num: revNum })}
                     style={({ pressed }) => [
                       styles.revCard,
                       {
@@ -551,7 +572,9 @@ export function RevisionHistorySheet({
                         </View>
                         {isCurrent && (
                           <View style={[styles.badgePill, { backgroundColor: colors.okSoft }]}>
-                            <Text style={[styles.badgeText, { color: colors.ok }]}>目前</Text>
+                            <Text style={[styles.badgeText, { color: colors.ok }]}>
+                              {t('mobile.revCurrentShort')}
+                            </Text>
                           </View>
                         )}
                       </View>
@@ -571,7 +594,7 @@ export function RevisionHistorySheet({
                     <Text style={[styles.revSnippet, { color: colors.ink2 }]} numberOfLines={2}>
                       {cachedDetail !== undefined
                         ? buildPreviewSnippet(cachedDetail.markdown)
-                        : '點擊預覽此版本內容與恢復選項'}
+                        : t('mobile.revTapHint')}
                     </Text>
                   </Pressable>
                 </View>
@@ -643,7 +666,8 @@ const styles = StyleSheet.create({
   retryBtn: {
     paddingHorizontal: 18,
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: 12,
+    borderCurve: 'continuous',
   },
   retryBtnText: {
     fontSize: 14,
@@ -680,7 +704,8 @@ const styles = StyleSheet.create({
   },
   revCard: {
     flex: 1,
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     paddingHorizontal: 14,
     paddingVertical: 12,
     marginBottom: 12,
@@ -714,6 +739,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 999,
+    borderCurve: 'continuous',
   },
   badgeText: {
     fontSize: 11.5,
@@ -736,7 +762,8 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   metaCard: {
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     padding: 14,
     gap: 10,
   },
@@ -764,7 +791,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   contentCard: {
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     padding: 16,
   },
   contentBody: {
@@ -773,6 +801,7 @@ const styles = StyleSheet.create({
   },
   noticeBox: {
     borderRadius: 12,
+    borderCurve: 'continuous',
     paddingHorizontal: 14,
     paddingVertical: 10,
   },
@@ -791,8 +820,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    minHeight: 48,
-    borderRadius: 12,
+    minHeight: 44,
+    borderRadius: 14,
+    borderCurve: 'continuous',
   },
   restoreBtnText: {
     fontSize: 15.5,

@@ -8,23 +8,15 @@ import {
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
+import { useLocale, t, type MessageKey } from '../i18n';
 import { hapticSelection } from '../lib/haptics';
 import { useTheme } from '../theme/theme';
 
-const THEME_LABELS: Readonly<Record<WechatThemeId, string>> = {
-  sujian: '素箋',
-  qingdan: '清單',
-  liubai: '留白',
-  moxian: '墨線',
-};
-
-const WECHAT_LABELS = {
-  placeholder: (n: number, name: string) => `【圖 ${n}】在此插入 ${name}`,
-  placeholderNote: (n: number) => `在 Mac 端複製圖 ${n} 後貼上`,
-  missing: (name: string) => `檔案遺失：${name}`,
-  formula: (n: number) => `公式 ${n}`,
-  diagram: (n: number) => `圖表 ${n}`,
-  footnotes: '註釋',
+const THEME_LABEL_KEYS: Readonly<Record<WechatThemeId, MessageKey>> = {
+  sujian: 'mobile.wechatPresetSujian',
+  qingdan: 'mobile.wechatPresetQingdan',
+  liubai: 'mobile.wechatPresetLiubai',
+  moxian: 'mobile.wechatPresetMoxian',
 };
 
 export interface WechatPreviewWebViewProps {
@@ -42,6 +34,7 @@ export function WechatPreviewWebView({
   onSelectTheme,
   resolveImage,
 }: WechatPreviewWebViewProps): React.JSX.Element {
+  const locale = useLocale();
   const { theme } = useTheme();
   const { colors } = theme;
   const [wechatTheme, setWechatTheme] = useState<WechatThemeId>(initialTheme);
@@ -50,22 +43,38 @@ export function WechatPreviewWebView({
     setWechatTheme(initialTheme);
   }, [initialTheme]);
 
+  const wechatLabels = useMemo(
+    () => ({
+      placeholder: (n: number, name: string) => t('mobile.wechatImgPlaceholder', { n, name }),
+      placeholderNote: (n: number) => t('mobile.wechatImgPlaceholderNote', { n }),
+      missing: (name: string) => t('mobile.wechatFileMissing', { name }),
+      formula: (n: number) => t('mobile.wechatFormula', { n }),
+      diagram: (n: number) => t('mobile.wechatDiagram', { n }),
+      footnotes: t('mobile.wechatFootnotes'),
+    }),
+    [locale],
+  );
+
   const rendered = useMemo(
     () =>
       renderWechatArticle(markdown, {
         theme: wechatTheme,
         mode: 'preview',
         title,
-        labels: WECHAT_LABELS,
+        labels: wechatLabels,
         image: resolveImage,
       }),
-    [markdown, title, wechatTheme, resolveImage],
+    [markdown, title, wechatTheme, wechatLabels, resolveImage],
   );
 
   const htmlDoc = useMemo(() => {
     const safeTitle = title.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const brandTitle = t('mobile.brandTitle');
+    const subtitle = t('mobile.wechatPreviewSubtitle');
+    const untitled = t('mobile.untitledArticle');
+    const emptyBody = t('mobile.simEmptyBody');
     return `<!doctype html>
-<html lang="zh-Hant">
+<html lang="${locale}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
@@ -103,12 +112,12 @@ export function WechatPreviewWebView({
   </style>
 </head>
 <body>
-  <h1 class="wx-title">${safeTitle || '未命名文章'}</h1>
-  <div class="wx-meta"><span>秋哥創作台</span><span>公眾號排版預覽</span></div>
-  ${rendered.html || '<p style="color:#6b6862;font-size:14px">尚無正文內容。</p>'}
+  <h1 class="wx-title">${safeTitle || untitled}</h1>
+  <div class="wx-meta"><span>${brandTitle}</span><span>${subtitle}</span></div>
+  ${rendered.html || `<p style="color:#6b6862;font-size:14px">${emptyBody}</p>`}
 </body>
 </html>`;
-  }, [rendered.html, title]);
+  }, [rendered.html, title, locale]);
 
   return (
     <View style={styles.wrapper}>
@@ -124,6 +133,7 @@ export function WechatPreviewWebView({
                 setWechatTheme(id);
                 onSelectTheme?.(id);
               }}
+              hitSlop={4}
               style={[
                 styles.themeChip,
                 {
@@ -143,13 +153,13 @@ export function WechatPreviewWebView({
                   },
                 ]}
               >
-                {THEME_LABELS[id]}
+                {t(THEME_LABEL_KEYS[id])}
               </Text>
             </Pressable>
           );
         })}
         <Text style={[styles.charCount, { color: colors.ink3, fontVariant: ['tabular-nums'] }]}>
-          {rendered.chars} 字
+          {t('mobile.charCount', { count: rendered.chars })}
         </Text>
       </View>
 
@@ -192,6 +202,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     minHeight: 34,
     borderRadius: 999,
+    borderCurve: 'continuous',
   },
   swatchDot: {
     width: 9,
@@ -207,7 +218,8 @@ const styles = StyleSheet.create({
   },
   frame: {
     height: 460,
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   webview: {

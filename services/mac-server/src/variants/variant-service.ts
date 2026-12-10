@@ -17,6 +17,7 @@ import {
   charCount,
   platformCompletion,
   publishChecklist,
+  withDefaultWechatMasterCrops,
   type ApplyFieldOutcome,
   type PublishChecklist,
   type ApplySource,
@@ -45,6 +46,7 @@ import {
   deriveWorkVariantBody,
   type DerivedBody,
 } from '@qiu-creator/platform-preview';
+import sharp from 'sharp';
 import type { AssetService } from '../assets/asset-service.js';
 import { currentPrincipal } from '../auth/actor-context.js';
 import type { Db } from '../db/database.js';
@@ -358,7 +360,7 @@ export class VariantService {
   /** All four platforms, in platform order. */
   async list(workId: string): Promise<VariantView[]> {
     const src = await this.source(workId);
-    return PLATFORM_ORDER.map((p) => this.view(src, p, this.readyRow(src, p)));
+    return Promise.all(PLATFORM_ORDER.map((p) => this.view(src, p, this.readyRow(src, p))));
   }
 
   async get(workId: string, platform: Platform): Promise<VariantView> {
@@ -438,7 +440,7 @@ export class VariantService {
     else if (field === 'summary' && typeof value === 'string') next.summary = value;
     else if (field === 'tags' && Array.isArray(value)) next.tags = [...new Set(value)];
     else if (field === 'cover' && typeof value === 'object' && !Array.isArray(value)) {
-      next.cover = this.checkCover(src, value);
+      next.cover = await this.checkCover(src, value, platform);
     } else {
       throw new ServiceError(400, 'validation_error', `not a ${field} value`);
     }
@@ -628,7 +630,8 @@ export class VariantService {
         if (f === 'title') next.title = value as string;
         if (f === 'summary') next.summary = value as string;
         if (f === 'tags') next.tags = value as string[];
-        if (f === 'cover') next.cover = this.checkCover(src, value as VariantCover);
+        if (f === 'cover')
+          next.cover = await this.checkCover(src, value as VariantCover, target.platform);
         next.marks[f] = mark;
         fields.push({ ...outcome, ...preview });
       }
@@ -890,7 +893,7 @@ export class VariantService {
     if (change.tags !== undefined)
       next.tags = change.tags === null ? null : [...new Set(change.tags)];
     if (change.body !== undefined) next.body = null;
-    if (change.cover !== undefined) next.cover = this.checkCover(src, change.cover);
+    if (change.cover !== undefined) next.cover = await this.checkCover(src, change.cover, platform);
     if (change.images !== undefined) {
       next.images = change.images === null ? null : this.imageOrder(src, current, change.images);
     }
@@ -984,7 +987,7 @@ export class VariantService {
       this.write(workId, platform, row, NO_OVERRIDES, (revision) => {
         this.feed?.record('work', workId, 'work.variant_created', { platform, revision });
       });
-      created.push(this.view(src, platform, this.findRow(workId, platform)));
+      created.push(await this.view(src, platform, this.findRow(workId, platform)));
     }
     return { created, skipped };
   }
@@ -1087,7 +1090,11 @@ export class VariantService {
     return { work, cover: coverId === null ? null : { asset_id: coverId }, images };
   }
 
-  private view(src: WorkSource, platform: Platform, row: VariantRow | undefined): VariantView {
+  private async view(
+    src: WorkSource,
+    platform: Platform,
+    row: VariantRow | undefined,
+  ): Promise<VariantView> {
     const live = row !== undefined && row.deleted_at === null;
     const o = live ? readOverrides(row) : NO_OVERRIDES;
     const work = src.work;
@@ -1104,7 +1111,7 @@ export class VariantService {
     const tags = o.tags ?? [...work.tags];
     const images = applyImages(src.images, o.images);
     const hidden = o.images === null ? [] : src.images.filter((id) => !images.includes(id));
-    const cover = o.cover ?? src.cover;
+    const cover = await this.applyWechatMasterCrops(platform, o.cover ?? src.cover);
     const summary = PLATFORM_LIMITS[platform].summaryMaxChars === null ? null : o.summary;
     return VariantViewSchema.parse({
       work_id: work.id,
@@ -1329,7 +1336,11 @@ export class VariantService {
   }
 
   /** A cover override must be an image asset, or a frame of a video work. */
-  private checkCover(src: WorkSource, cover: VariantCover | null): VariantCover | null {
+  private async checkCover(
+    src: WorkSource,
+    cover: VariantCover | null,
+    platform?: Platform,
+  ): Promise<VariantCover | null> {
     if (cover === null) return null;
     if ('time_seconds' in cover) {
       if (src.work.type !== 'video') {
@@ -1338,7 +1349,39 @@ export class VariantService {
       return cover;
     }
     this.requireImages([cover.asset_id]);
-    return cover;
+    return platform === undefined ? cover : this.applyWechatMasterCrops(platform, cover);
+  }
+
+  /**
+   * When a `~3.35:1` (`width / height >= 3.0`) master image is used on `wechat_mp`
+   * without explicit crop boxes, default `crop` to the left `2.35:1` window and
+   * `crop_square` to the right `1:1` window. Falls back to probing image headers
+   * when `asset.thumbnail` has not filled `assets.width` / `assets.height` yet.
+   */
+  private async applyWechatMasterCrops(
+    platform: Platform,
+    cover: VariantCover | null,
+  ): Promise<VariantCover | null> {
+    if (platform !== 'wechat_mp' || cover === null || !('asset_id' in cover)) return cover;
+    if (cover.crop !== undefined && cover.crop_square !== undefined) return cover;
+    const dims = this.db
+      .prepare<[string], { width: number | null; height: number | null }>(
+        'SELECT width, height FROM assets WHERE id = ?',
+      )
+      .get(cover.asset_id);
+    let width = dims?.width ?? null;
+    let height = dims?.height ?? null;
+    if (width === null || height === null) {
+      try {
+        const file = this.assets.filePath(this.assets.get(cover.asset_id));
+        const meta = await sharp(file, { failOn: 'none' }).rotate().metadata();
+        width = meta.autoOrient.width;
+        height = meta.autoOrient.height;
+      } catch {
+        return cover;
+      }
+    }
+    return withDefaultWechatMasterCrops(cover, width, height);
   }
 
   /**

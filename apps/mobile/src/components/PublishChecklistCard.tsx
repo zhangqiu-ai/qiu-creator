@@ -6,8 +6,9 @@ import type {
 } from '@qiu-creator/contracts';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useLocale, t, type MessageKey } from '../i18n';
 import { formatApiError } from '../lib/client';
-import { PLATFORM_LABELS } from '../lib/format';
+import { platformLabel } from '../lib/format';
 import { hapticLight, hapticSelection } from '../lib/haptics';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
@@ -28,59 +29,62 @@ export interface PublishChecklistCardProps {
   defaultExpanded?: boolean;
 }
 
-const ITEM_FIELD_LABELS: Readonly<Record<PublishCheckItem['id'], string>> = {
-  title: '標題',
-  summary: '摘要',
-  cover: '封面',
-  tags: '標籤',
-  body: '正文',
-  images: '圖片數量',
-  account: '公眾號帳號',
+const ITEM_FIELD_KEYS: Readonly<Record<PublishCheckItem['id'], MessageKey>> = {
+  title: 'mobile.pubFieldTitle',
+  summary: 'mobile.pubFieldSummary',
+  cover: 'mobile.pubFieldCover',
+  tags: 'mobile.pubFieldTags',
+  body: 'mobile.pubFieldBody',
+  images: 'mobile.pubFieldImages',
+  account: 'mobile.pubFieldAccount',
 };
 
 export function describeChecklistItem(item: PublishCheckItem): string {
   switch (item.code) {
     case 'filled': {
       if (item.id === 'tags' && item.actual !== null) {
-        return `已填寫 ${String(item.actual)} 個標籤`;
+        return t('mobile.pubOkTags', { count: item.actual });
       }
       if (item.id === 'cover') {
-        return '已設定封面圖片';
+        return t('mobile.pubOkCover');
       }
       if (item.actual !== null) {
-        return `已填寫（${String(item.actual)} 字）`;
+        return t('mobile.pubOkChars', { count: item.actual });
       }
-      return '已符合發布要求';
+      return t('mobile.pubOkReady');
     }
     case 'missing': {
       if (item.level === 'blocking') {
-        return '尚未填寫，傳入草稿箱前必須補齊';
+        return t('mobile.pubEmptyBlocking');
       }
-      return '尚未填寫，建議補齊以提升閱讀與推薦效果';
+      return t('mobile.pubEmptySuggestion');
     }
     case 'too_long': {
       const actual = item.actual !== null ? String(item.actual) : '—';
       const limit = item.limit !== null ? String(item.limit) : '—';
       if (item.level === 'blocking') {
-        return `目前 ${actual} 字，已超出硬上限 ${limit} 字`;
+        return t('mobile.pubOverHardLimit', { actual, limit });
       }
       if (item.level === 'unverified') {
-        return `目前 ${actual} 字，超出參考值 ${limit} 字（僅供參考）`;
+        return t('mobile.pubOverRefLimit', { actual, limit });
       }
-      return `目前 ${actual} 字，建議控制在 ${limit} 字以內`;
+      return t('mobile.pubOverSoftLimit', { actual, limit });
     }
     case 'too_many': {
       const actual = item.actual !== null ? String(item.actual) : '—';
       const limit = item.limit !== null ? String(item.limit) : '—';
-      const unit = item.id === 'images' ? '張' : '個';
-      return `目前 ${actual} ${unit}，建議不超過 ${limit} ${unit}`;
+      return item.id === 'images'
+        ? t('mobile.pubOverImageCount', { actual, limit })
+        : t('mobile.pubOverTagCount', { actual, limit });
     }
     case 'cover_not_image':
-      return '公眾號草稿箱需要圖片素材作為封面';
+      return t('mobile.pubCoverMissing');
     case 'no_account':
-      return '尚未在 Mac 端連接公眾號發布帳號';
+      return t('mobile.pubAccountMissing');
     case 'account_ready':
-      return item.name !== null ? `已連接：${item.name}` : '公眾號帳號已就緒';
+      return item.name !== null
+        ? t('mobile.pubAccountConnectedNamed', { name: item.name })
+        : t('mobile.pubAccountReady');
   }
 }
 
@@ -92,6 +96,7 @@ export function PublishChecklistCard({
   onJumpToAdapt,
   defaultExpanded,
 }: PublishChecklistCardProps): React.JSX.Element {
+  useLocale();
   const { client, changeEpoch } = useSession();
   const { theme } = useTheme();
   const { colors, hairline } = theme;
@@ -167,7 +172,7 @@ export function PublishChecklistCard({
           setExpanded((prev) => !prev);
         }}
         accessibilityRole="button"
-        accessibilityLabel={`發布檢查，${PLATFORM_LABELS[platform]}`}
+        accessibilityLabel={t('mobile.pubChecklistA11y', { platform: platformLabel(platform) })}
         style={({ pressed }) => [styles.headerRow, pressed && { opacity: 0.72 }]}
       >
         <View style={styles.headerLeft}>
@@ -182,10 +187,10 @@ export function PublishChecklistCard({
             size={16}
             color={blockingCount > 0 ? colors.bad : allReady ? colors.ok : colors.accent}
           />
-          <Text style={[styles.title, { color: colors.ink }]}>發布檢查</Text>
+          <Text style={[styles.title, { color: colors.ink }]}>{t('mobile.pubChecklistTitle')}</Text>
           <View style={[styles.platformTag, { backgroundColor: colors.sunken }]}>
             <Text style={[styles.platformTagText, { color: colors.ink2 }]}>
-              {PLATFORM_LABELS[platform]}
+              {platformLabel(platform)}
             </Text>
           </View>
         </View>
@@ -198,20 +203,22 @@ export function PublishChecklistCard({
               {blockingCount > 0 && (
                 <View style={[styles.countPill, { backgroundColor: colors.badSoft }]}>
                   <Text style={[styles.countPillText, { color: colors.bad }]}>
-                    {blockingCount} 項阻塞
+                    {t('mobile.pubBlockingCount', { count: blockingCount })}
                   </Text>
                 </View>
               )}
               {suggestionCount > 0 && (
                 <View style={[styles.countPill, { backgroundColor: colors.warnSoft }]}>
                   <Text style={[styles.countPillText, { color: colors.warn }]}>
-                    {suggestionCount} 項建議
+                    {t('mobile.pubSuggestionCount', { count: suggestionCount })}
                   </Text>
                 </View>
               )}
               {allReady && (
                 <View style={[styles.countPill, { backgroundColor: colors.okSoft }]}>
-                  <Text style={[styles.countPillText, { color: colors.ok }]}>全部就緒</Text>
+                  <Text style={[styles.countPillText, { color: colors.ok }]}>
+                    {t('mobile.pubAllReady')}
+                  </Text>
                 </View>
               )}
             </View>
@@ -237,16 +244,19 @@ export function PublishChecklistCard({
           ]}
         >
           <Text style={[styles.errorText, { color: colors.bad }]} numberOfLines={2}>
-            無法載入發布檢查：{error}
+            {t('mobile.pubLoadFailed', { error })}
           </Text>
           <Pressable
             onPress={() => {
               hapticLight();
               void loadChecklist();
             }}
+            hitSlop={8}
             style={styles.retryLink}
           >
-            <Text style={[styles.retryLinkText, { color: colors.accent }]}>重試</Text>
+            <Text style={[styles.retryLinkText, { color: colors.accent }]}>
+              {t('common.retry')}
+            </Text>
           </Pressable>
         </View>
       )}
@@ -284,16 +294,20 @@ export function PublishChecklistCard({
                 <View style={styles.itemBody}>
                   <View style={styles.itemTitleRow}>
                     <Text style={[styles.itemLabel, { color: colors.ink }]}>
-                      {ITEM_FIELD_LABELS[item.id]}
+                      {t(ITEM_FIELD_KEYS[item.id])}
                     </Text>
                     {item.level === 'blocking' && (
                       <View style={[styles.miniBadge, { backgroundColor: colors.badSoft }]}>
-                        <Text style={[styles.miniBadgeText, { color: colors.bad }]}>阻塞</Text>
+                        <Text style={[styles.miniBadgeText, { color: colors.bad }]}>
+                          {t('mobile.pubBlockingBadge')}
+                        </Text>
                       </View>
                     )}
                     {item.level === 'suggestion' && (
                       <View style={[styles.miniBadge, { backgroundColor: colors.warnSoft }]}>
-                        <Text style={[styles.miniBadgeText, { color: colors.warn }]}>建議</Text>
+                        <Text style={[styles.miniBadgeText, { color: colors.warn }]}>
+                          {t('mobile.pubSuggestionBadge')}
+                        </Text>
                       </View>
                     )}
                   </View>
@@ -322,6 +336,7 @@ export function PublishChecklistCard({
                         onJumpToAdapt(item.field);
                       }
                     }}
+                    hitSlop={8}
                     style={({ pressed }) => [
                       styles.fixBtn,
                       {
@@ -337,7 +352,7 @@ export function PublishChecklistCard({
                         { color: item.level === 'blocking' ? colors.bad : colors.accent },
                       ]}
                     >
-                      去修正
+                      {t('mobile.pubFixBtn')}
                     </Text>
                   </Pressable>
                 )}
@@ -352,7 +367,8 @@ export function PublishChecklistCard({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   headerRow: {
@@ -377,6 +393,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 999,
+    borderCurve: 'continuous',
   },
   platformTagText: {
     fontSize: 11,
@@ -396,6 +413,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 999,
+    borderCurve: 'continuous',
   },
   countPillText: {
     fontSize: 11.5,
@@ -452,7 +470,8 @@ const styles = StyleSheet.create({
   miniBadge: {
     paddingHorizontal: 5,
     paddingVertical: 1,
-    borderRadius: 4,
+    borderRadius: 5,
+    borderCurve: 'continuous',
   },
   miniBadgeText: {
     fontSize: 10,
@@ -466,6 +485,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
+    borderCurve: 'continuous',
   },
   fixBtnText: {
     fontSize: 12,

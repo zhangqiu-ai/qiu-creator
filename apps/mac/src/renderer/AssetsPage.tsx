@@ -40,14 +40,14 @@ import {
 import { formatStamp } from './backups.js';
 import { Dialog } from './Dialog.js';
 import { projectColor } from './projects-store.js';
-import { assetMediaUrl, thumbnailUrl } from '../shared/bridge.js';
 import { Chip } from './Chip.js';
 import { useRefreshOn } from './events.js';
 import { useMounts } from './mounts.js';
-import { ASSET_KIND, formatDimensions, formatDuration, tildePath } from './format.js';
+import { ASSET_KIND, formatDuration, tildePath } from './format.js';
 import { useToast } from './toasts.js';
 import { Highlight, SearchHighlight } from './Highlight.js';
-import { Lightbox, type LightboxItem } from './Lightbox.js';
+import { Lightbox } from './Lightbox.js';
+import { toLightboxItem } from './image-lightbox.js';
 import { PageScroll } from './PageScroll.js';
 import { Toolbar, ToolbarButton } from '@ui-sdk/react/toolbar';
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '@ui-sdk/react/menu';
@@ -1669,25 +1669,6 @@ function assetLocation(
   if (!isExternal(asset)) return home === null ? asset.path : `${home}/${asset.path}`;
   const mount = mounts.get(asset.mount_id ?? '') ?? null;
   return mount === null ? asset.path : `${tildePath(mount.root_path, userHome)}/${asset.path}`;
-}
-
-function toLightboxItem(asset: AssetRecord): LightboxItem {
-  const kind =
-    asset.kind === 'image' || asset.kind === 'video' || asset.kind === 'audio'
-      ? asset.kind
-      : 'other';
-  return {
-    id: asset.id,
-    kind,
-    name: displayName(asset),
-    width: asset.width,
-    height: asset.height,
-    thumbSrc:
-      asset.kind === 'image' && asset.thumbnail_status !== 'failed' ? thumbnailUrl(asset.id) : null,
-    src: kind === 'other' ? null : assetMediaUrl(asset.id),
-    info: formatDimensions(asset.width, asset.height),
-    icon: ASSET_KIND[asset.kind].icon,
-  };
 }
 
 function AssetTile({

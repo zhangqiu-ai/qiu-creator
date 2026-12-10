@@ -584,11 +584,11 @@ describe('AI images (QC-070)', () => {
     expect(wrong.status).toBe(400);
   });
 
-  it('applies builtin-wechat-cover guidelines for wechat_mp covers and 2.35:1 images (QC-225)', async () => {
+  it('applies builtin-wechat-cover 3.35:1 master guidelines, crops 1536x1024 to 1536x459, and retains 2.35:1 compatibility (QC-225)', async () => {
     const { s, relay } = await start();
     const w = await article(s, '# 京都散步\n\n秋天的嵐山，竹林與渡月橋。\n');
 
-    // 1. Adapt -> Cover -> AI 生成 for wechat_mp automatically uses builtin-wechat-cover.
+    // 1. Adapt -> Cover -> AI 生成 for wechat_mp defaults to 3.35:1 and builtin-wechat-cover.
     relay.replies.push({ body: { data: [b64(await pngBytes(1536, 1024, '#224466'))] } });
     const coverRes = await s.client.ai.images.create(w.id, {
       provider: 'new-api',
@@ -598,45 +598,84 @@ describe('AI images (QC-070)', () => {
       prompt: '低飽和膠片感',
     });
     expect(coverRes.job.task).toMatchObject({
-      aspect_ratio: '2.35:1',
+      aspect_ratio: '3.35:1',
+      size: '1536x1024',
       prompt_id: 'builtin-wechat-cover',
     });
-    await run(s, coverRes.job.id);
+    const coverDone = await run(s, coverRes.job.id);
+    expect(relay.seen[0]?.body.size).toBe('1536x1024');
+    // 1536×1024 cropped to 3.35:1 → 1536×459.
+    expect(imageResultOf(coverDone)?.candidates[0]).toMatchObject({ width: 1536, height: 459 });
     const coverPrompt = String(relay.seen[0]?.body.prompt);
-    expect(coverPrompt).toContain('為文章《京都散步》設計一張微信公眾號封面圖');
-    expect(coverPrompt).toContain('2.35:1');
-    expect(coverPrompt).toContain('1:1 安全區');
+    expect(coverPrompt).toContain(
+      '為文章《京都散步》設計一張微信公眾號 3.35:1 雙拼一體全景母版封面圖',
+    );
+    expect(coverPrompt).toContain('左側 2.35:1 頭條橫幅區');
+    expect(coverPrompt).toContain('右側 1:1 分享方圖區');
+    expect(coverPrompt).toContain('嚴禁出現任何分割線');
     expect(coverPrompt).toContain('標題：京都散步');
     expect(coverPrompt).toContain('內容摘要：秋天的嵐山，竹林與渡月橋。');
     expect(coverPrompt).toContain('補充要求：低飽和膠片感');
 
-    // 2. AI 配圖 with 2.35:1 ratio applies builtin-wechat-cover while preserving freeform prompt + style.
+    // Keeping a 3.35:1 cover on the work populates default left 2.35:1 + right 1:1 crops on wechat_mp.
+    const kept = await s.client.ai.images.keep(w.id, coverDone.id, {
+      index: 0,
+      base_revision: w.current_revision_id,
+      placement: { type: 'cover' },
+    });
+    const wechatVariant = await s.client.variants.get(w.id, 'wechat_mp');
+    expect(wechatVariant.cover).toEqual({
+      asset_id: kept.asset_id,
+      crop: { x: 0, y: 0, w: 0.7022, h: 1 },
+      crop_square: { x: 0.7012, y: 0, w: 0.2988, h: 1 },
+    });
+
+    // 2. AI 配圖 with 3.35:1 ratio applies builtin-wechat-cover while preserving freeform prompt + style.
     relay.replies.push({ body: { data: [b64(await pngBytes(1536, 1024, '#335577'))] } });
     const panelRes = await s.client.ai.images.create(w.id, {
       provider: 'new-api',
       model: MODEL,
       purpose: 'image',
-      aspect_ratio: '2.35:1',
+      aspect_ratio: '3.35:1',
       prompt: '深色桌面的極簡工作台',
       style: '電影感',
     });
     expect(panelRes.job.task).toMatchObject({
-      aspect_ratio: '2.35:1',
+      aspect_ratio: '3.35:1',
       prompt_id: 'builtin-wechat-cover',
     });
-    await run(s, panelRes.job.id);
+    const panelDone = await run(s, panelRes.job.id);
+    expect(imageResultOf(panelDone)?.candidates[0]).toMatchObject({ width: 1536, height: 459 });
     const panelPrompt = String(relay.seen[1]?.body.prompt);
-    expect(panelPrompt).toContain('為文章《京都散步》設計一張微信公眾號封面圖');
+    expect(panelPrompt).toContain(
+      '為文章《京都散步》設計一張微信公眾號 3.35:1 雙拼一體全景母版封面圖',
+    );
     expect(panelPrompt).toContain('畫面主題：深色桌面的極簡工作台');
     expect(panelPrompt).toContain('風格：電影感');
 
-    // Usage count of builtin-wechat-cover incremented twice.
+    // 3. Legacy 2.35:1 requests remain valid and apply builtin-wechat-cover cleanly.
+    relay.replies.push({ body: { data: [b64(await pngBytes(1536, 1024, '#2a4a6a'))] } });
+    const legacyRes = await s.client.ai.images.create(w.id, {
+      provider: 'new-api',
+      model: MODEL,
+      purpose: 'image',
+      aspect_ratio: '2.35:1',
+      prompt: '舊版比例相容測試',
+    });
+    expect(legacyRes.job.task).toMatchObject({
+      aspect_ratio: '2.35:1',
+      prompt_id: 'builtin-wechat-cover',
+    });
+    const legacyDone = await run(s, legacyRes.job.id);
+    expect(imageResultOf(legacyDone)?.candidates[0]).toMatchObject({ width: 1536, height: 654 });
+
+    // Usage count of builtin-wechat-cover incremented three times.
     const wechatPrompt = (await s.client.ai.prompts.list()).items.find(
       (p) => p.id === 'builtin-wechat-cover',
     );
-    expect(wechatPrompt).toMatchObject({ builtin: true, scene: 'image', use_count: 2 });
+    expect(wechatPrompt).toMatchObject({ builtin: true, scene: 'image', use_count: 3 });
 
-    // 3. Explicit custom prompt_id overrides builtin-wechat-cover.
+    // 4. Explicit custom prompt_id overrides builtin-wechat-cover.
     const custom = await s.client.ai.prompts.create({
       name: '自訂公眾號封面',
       content: '自訂指令：{標題} / {選取}',
@@ -647,15 +686,15 @@ describe('AI images (QC-070)', () => {
       provider: 'new-api',
       model: MODEL,
       purpose: 'image',
-      aspect_ratio: '2.35:1',
+      aspect_ratio: '3.35:1',
       prompt_id: custom.id,
       prompt: '極簡線條',
     });
     expect(overrideRes.job.task).toMatchObject({ prompt_id: custom.id });
     await run(s, overrideRes.job.id);
-    expect(String(relay.seen[2]?.body.prompt)).toBe('自訂指令：京都散步 / 極簡線條');
+    expect(String(relay.seen[3]?.body.prompt)).toBe('自訂指令：京都散步 / 極簡線條');
 
-    // 4. Non-2.35:1 / non-wechat_mp requests stay unaffected.
+    // 5. Non-3.35:1 / non-wechat_mp requests stay unaffected.
     relay.replies.push({ body: { data: [b64(await pngBytes(1024, 1536, '#557799'))] } });
     const otherRes = await s.client.ai.images.create(w.id, {
       provider: 'new-api',
@@ -665,7 +704,7 @@ describe('AI images (QC-070)', () => {
     });
     expect(otherRes.job.task).toMatchObject({ aspect_ratio: '3:4', prompt_id: null });
     await run(s, otherRes.job.id);
-    expect(String(relay.seen[3]?.body.prompt)).not.toContain('1:1 安全區');
+    expect(String(relay.seen[4]?.body.prompt)).not.toContain('3.35:1');
   });
 
   it('refuses works that are not articles and requests without a prompt', async () => {

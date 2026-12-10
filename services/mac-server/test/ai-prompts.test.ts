@@ -125,6 +125,15 @@ describe('prompt library (QC-075)', () => {
     expect(initial.items.every((p) => p.builtin && p.revision === 0 && p.use_count === 0)).toBe(
       true,
     );
+    const wechatCover = initial.items.find((p) => p.id === 'builtin-wechat-cover');
+    expect(wechatCover).toMatchObject({ name: '公眾號封面', scene: 'image', builtin: true });
+    expect(wechatCover?.content).toContain('3.35:1');
+    expect(wechatCover?.content).toContain('2.35:1');
+    expect(wechatCover?.content).toContain('1:1');
+    expect(wechatCover?.content).toContain('70%');
+    expect(wechatCover?.content).toContain('30%');
+    expect(wechatCover?.content).toContain('8%');
+    expect(wechatCover?.content).toContain('嚴禁出現任何分割線');
 
     const a = await s.client.ai.prompts.create({
       name: ' 翻成口語 ',

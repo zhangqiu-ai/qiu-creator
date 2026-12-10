@@ -14,17 +14,18 @@ import {
 
 void describe('defaultAspectRatioForPlatform', async () => {
   await it('maps each platform to its expected mobile cover aspect ratio', () => {
-    assert.equal(defaultAspectRatioForPlatform('wechat_mp'), '2.35:1');
+    assert.equal(defaultAspectRatioForPlatform('wechat_mp'), '3.35:1');
     assert.equal(defaultAspectRatioForPlatform('xiaohongshu'), '3:4');
     assert.equal(defaultAspectRatioForPlatform('douyin'), '9:16');
     assert.equal(defaultAspectRatioForPlatform('wechat_channels'), '9:16');
     assert.equal(defaultAspectRatioForPlatform(undefined), '1:1');
-    assert.equal(MOBILE_PLATFORM_COVER_RATIOS.wechat_mp, '2.35:1');
+    assert.equal(MOBILE_PLATFORM_COVER_RATIOS.wechat_mp, '3.35:1');
   });
 });
 
 void describe('coverAspectRatioLabel & STUDIO_ASPECT_RATIO_PRESETS', async () => {
   await it('returns readable Traditional Chinese labels for studio and extra ratios', () => {
+    assert.equal(coverAspectRatioLabel('3.35:1'), '3.35:1 公眾號封面');
     assert.equal(coverAspectRatioLabel('2.35:1'), '2.35:1 公眾號封面');
     assert.equal(coverAspectRatioLabel('3:4'), '3:4 小紅書');
     assert.equal(coverAspectRatioLabel('16:9'), '16:9 橫圖');
@@ -33,10 +34,10 @@ void describe('coverAspectRatioLabel & STUDIO_ASPECT_RATIO_PRESETS', async () =>
     assert.equal(coverAspectRatioLabel('6:7'), '6:7 視頻號');
   });
 
-  await it('exposes all 5 studio presets with 2.35:1 marked as WeChat safe area', () => {
+  await it('exposes all 5 studio presets with 3.35:1 marked as WeChat dual-window master', () => {
     assert.deepEqual(
       STUDIO_ASPECT_RATIO_PRESETS.map((p) => p.ratio),
-      ['2.35:1', '3:4', '16:9', '1:1', '9:16'],
+      ['3.35:1', '3:4', '16:9', '1:1', '9:16'],
     );
     const wechat = STUDIO_ASPECT_RATIO_PRESETS[0];
     assert.ok(wechat !== undefined);
@@ -54,14 +55,16 @@ void describe('coverAspectRatioLabel & STUDIO_ASPECT_RATIO_PRESETS', async () =>
 });
 
 void describe('isWechatCoverSafeArea & aspectRatioToNumber', async () => {
-  await it('detects when QC-225 WeChat safe-area guidelines apply', () => {
+  await it('detects when WeChat dual-window cover guidelines apply (3.35:1 and legacy 2.35:1)', () => {
+    assert.equal(isWechatCoverSafeArea('3.35:1'), true);
     assert.equal(isWechatCoverSafeArea('2.35:1'), true);
     assert.equal(isWechatCoverSafeArea('1:1', 'wechat_mp'), true);
     assert.equal(isWechatCoverSafeArea('3:4', 'xiaohongshu'), false);
     assert.equal(isWechatCoverSafeArea('9:16', 'douyin'), false);
   });
 
-  await it('computes accurate numeric ratios for layout styles', () => {
+  await it('computes accurate numeric ratios for layout styles including legacy 2.35:1', () => {
+    assert.equal(aspectRatioToNumber('3.35:1'), 3.35);
     assert.equal(aspectRatioToNumber('2.35:1'), 2.35);
     assert.equal(aspectRatioToNumber('3:4'), 0.75);
     assert.equal(aspectRatioToNumber('1:1'), 1);

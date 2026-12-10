@@ -156,12 +156,24 @@ test('插入素材：選單、抽屜、斜線、貼上、Finder 拖入，視覺�
       await expect(trigger).toBeFocused();
     });
 
-    await test.step('素材抽屜（⌘⇧I）：點選插入到游標所在段落之後', async () => {
+    await test.step('素材抽屜（⌘⇧I）：點選開啟大圖預覽不插入，右鍵插入到游標所在段落之後', async () => {
       await content.getByText('剛搬進來時。').click();
       await page.keyboard.press('Meta+Shift+I');
       const drawer = page.getByRole('complementary', { name: '素材抽屜' });
       await expect(drawer.getByPlaceholder('搜尋素材')).toBeFocused();
-      await drawer.getByRole('option', { name: '插入 kyoto.png' }).click();
+      const tile = drawer.getByRole('option', { name: '預覽 kyoto.png' });
+      const before = await md();
+      await tile.click();
+      const lightbox = page.getByRole('dialog', { name: '大圖預覽：kyoto.png' });
+      await expect(lightbox).toBeVisible();
+      await expect(lightbox.getByRole('button', { name: '插入正文' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(lightbox).toHaveCount(0);
+      await expect(tile).toBeFocused();
+      expect(await md()).toBe(before);
+      await tile.click({ button: 'right' });
+      const menu = page.getByRole('menu', { name: '「kyoto.png」的選單' });
+      await menu.getByRole('menuitem', { name: '插入正文' }).click();
       await expect.poll(md).toContain('![](assets/kyoto.png)');
       const text = await md();
       expect(text.indexOf('剛搬進來時。')).toBeLessThan(text.indexOf('![](assets/kyoto.png)'));

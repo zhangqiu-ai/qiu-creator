@@ -1,5 +1,5 @@
 import Constants from 'expo-constants';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SymbolIcon } from '../components/SymbolIcon';
+import { t, useLocale } from '../i18n';
 import { ApiError, createMobileClient, formatApiError, nativeFetch } from '../lib/client';
 import {
   EndpointRouter,
@@ -22,36 +23,19 @@ import {
   type ConnectionMode,
 } from '../lib/endpointRouter';
 import { hapticError, hapticLight, hapticSuccess } from '../lib/haptics';
-import { DEFAULT_SERVER_URL, type ThemePreference } from '../lib/storage';
+import { DEFAULT_SERVER_URL } from '../lib/storage';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 
 type PairMode = 'pair' | 'token';
 
-const PAIR_MODE_OPTIONS: readonly { value: PairMode; label: string }[] = [
-  { value: 'pair', label: '配對碼' },
-  { value: 'token', label: '權杖' },
-];
-
-const ROUTING_MODE_OPTIONS: readonly { value: ConnectionMode; label: string }[] = [
-  { value: 'auto', label: '自動' },
-  { value: 'lan', label: '僅區網' },
-  { value: 'remote', label: '僅遠端' },
-];
-
-const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
-  { value: 'system', label: '跟隨系統' },
-  { value: 'light', label: '淺色' },
-  { value: 'dark', label: '深色' },
-];
-
 function formatPairError(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.status === 400 || err.status === 401) {
-      return '配對碼無效或已過期，請在 Mac 重新產生';
+      return t('mobile.connErrInvalidPairCode');
     }
     if (err.status === 429) {
-      return '嘗試次數過多，請稍後再試';
+      return t('mobile.connErrRateLimited');
     }
   }
   return formatApiError(err);
@@ -62,20 +46,23 @@ function formatRouteChipText(
   latencyMs: number | null,
   reachable: boolean | null,
 ): string {
-  if (latencyMs !== null) return `${label} · ${latencyMs}ms`;
-  if (reachable === false) return `${label} · 未達`;
-  return `${label} · 待偵測`;
+  if (latencyMs !== null) return t('mobile.connRouteLatency', { label, ms: latencyMs });
+  if (reachable === false) return t('mobile.connRouteUnreachable', { label });
+  return t('mobile.connRoutePending', { label });
 }
 
 export interface ConnectScreenProps {
   showTitle?: boolean;
+  onBack?: () => void;
   onConnected?: () => void;
 }
 
 export function ConnectScreen({
   showTitle = false,
+  onBack,
   onConnected,
 }: ConnectScreenProps): React.JSX.Element {
+  const locale = useLocale();
   const {
     activeRoute,
     lanUrl,
@@ -93,13 +80,30 @@ export function ConnectScreen({
     saveConnectionConfig,
     reprobeEndpoints,
   } = useSession();
-  const { theme, preference, setPreference } = useTheme();
-  const { colors } = theme;
+  const { theme } = useTheme();
+  const { colors, v2 } = theme;
   const { width } = useWindowDimensions();
   const isPad = (Platform.OS === 'ios' && Platform.isPad) || width >= 768;
 
   const hasToken = token.trim() !== '';
   const hasAnySavedUrl = lanUrl !== '' || remoteUrl !== '';
+
+  const pairModeOptions = useMemo<readonly { value: PairMode; label: string }[]>(
+    () => [
+      { value: 'pair', label: t('mobile.connModePair') },
+      { value: 'token', label: t('mobile.connModeToken') },
+    ],
+    [locale],
+  );
+
+  const routingModeOptions = useMemo<readonly { value: ConnectionMode; label: string }[]>(
+    () => [
+      { value: 'auto', label: t('mobile.connModeAuto') },
+      { value: 'lan', label: t('mobile.connModeLan') },
+      { value: 'remote', label: t('mobile.connModeRemote') },
+    ],
+    [locale],
+  );
 
   const [pairMode, setPairMode] = useState<PairMode>('pair');
   const [showRepairForm, setShowRepairForm] = useState(false);
@@ -173,7 +177,7 @@ export function ConnectScreen({
       });
       if (normalizedLanInput === '' && normalizedRemoteInput === '') {
         hapticSuccess();
-        setFeedback({ ok: true, text: '已清除連線位址' });
+        setFeedback({ ok: true, text: t('mobile.connFeedbackClearedUrls') });
         return;
       }
       if (res.ok) {
@@ -181,13 +185,13 @@ export function ConnectScreen({
         setFeedback({
           ok: true,
           text: res.authOk
-            ? `已儲存並連線（${res.latencyMs}ms）`
-            : `已儲存 · 服務可達（${res.latencyMs}ms）`,
+            ? t('mobile.connFeedbackSavedConnected', { ms: res.latencyMs })
+            : t('mobile.connFeedbackSavedReachable', { ms: res.latencyMs }),
         });
         if (res.authOk) onConnected?.();
       } else {
         hapticError();
-        setFeedback({ ok: false, text: res.errorMessage ?? '已儲存，但目前無法連線' });
+        setFeedback({ ok: false, text: res.errorMessage ?? t('mobile.connFeedbackSavedOffline') });
       }
     } finally {
       setSavingUrls(false);
@@ -215,12 +219,12 @@ export function ConnectScreen({
     const cleanCode = codeInput.replace(/\D/g, '').slice(0, 6);
     if (cleanCode.length !== 6) {
       hapticError();
-      setFeedback({ ok: false, text: '請輸入完整的 6 位配對碼' });
+      setFeedback({ ok: false, text: t('mobile.connErrNeedSixDigits') });
       return;
     }
     if (normalizedLanInput === '' && normalizedRemoteInput === '') {
       hapticError();
-      setFeedback({ ok: false, text: '請先填寫區網或遠端位址' });
+      setFeedback({ ok: false, text: t('mobile.connErrNeedUrlFirst') });
       return;
     }
     const cleanDeviceName = deviceNameInput.trim() || (isPad ? 'iPad' : 'iPhone');
@@ -232,7 +236,7 @@ export function ConnectScreen({
       const targetUrl = await resolveReachableTypedUrl();
       if (targetUrl === null) {
         hapticError();
-        setFeedback({ ok: false, text: '請先填寫區網或遠端位址' });
+        setFeedback({ ok: false, text: t('mobile.connErrNeedUrlFirst') });
         return;
       }
       const pairClient = createMobileClient(targetUrl, '');
@@ -251,11 +255,17 @@ export function ConnectScreen({
         hapticSuccess();
         setCodeInput('');
         setShowRepairForm(false);
-        setFeedback({ ok: true, text: `已配對「${paired.device_name}」` });
+        setFeedback({
+          ok: true,
+          text: t('mobile.connFeedbackPaired', { name: paired.device_name }),
+        });
         onConnected?.();
       } else {
         hapticError();
-        setFeedback({ ok: false, text: res.errorMessage ?? '配對成功但無法驗證連線' });
+        setFeedback({
+          ok: false,
+          text: res.errorMessage ?? t('mobile.connErrPairedVerifyFailed'),
+        });
       }
     } catch (err) {
       hapticError();
@@ -269,12 +279,12 @@ export function ConnectScreen({
     const cleanToken = tokenInput.trim();
     if (cleanToken === '') {
       hapticError();
-      setFeedback({ ok: false, text: '請貼上存取權杖' });
+      setFeedback({ ok: false, text: t('mobile.connErrNeedToken') });
       return;
     }
     if (normalizedLanInput === '' && normalizedRemoteInput === '') {
       hapticError();
-      setFeedback({ ok: false, text: '請先填寫區網或遠端位址' });
+      setFeedback({ ok: false, text: t('mobile.connErrNeedUrlFirst') });
       return;
     }
     setPairing(true);
@@ -291,11 +301,14 @@ export function ConnectScreen({
         hapticSuccess();
         setTokenInput('');
         setShowRepairForm(false);
-        setFeedback({ ok: true, text: `權杖已驗證（${res.latencyMs}ms）` });
+        setFeedback({
+          ok: true,
+          text: t('mobile.connFeedbackTokenVerified', { ms: res.latencyMs }),
+        });
         onConnected?.();
       } else {
         hapticError();
-        setFeedback({ ok: false, text: res.errorMessage ?? '無法驗證權杖' });
+        setFeedback({ ok: false, text: res.errorMessage ?? t('mobile.connErrTokenVerifyFailed') });
       }
     } finally {
       setPairing(false);
@@ -303,10 +316,10 @@ export function ConnectScreen({
   };
 
   const handleClearToken = () => {
-    Alert.alert('清除裝置權杖', '清除後需要重新配對或輸入權杖才能同步 Mac 資料。', [
-      { text: '取消', style: 'cancel' },
+    Alert.alert(t('mobile.connClearTokenTitle'), t('mobile.connClearTokenMessage'), [
+      { text: t('common.cancel'), style: 'cancel' },
       {
-        text: '清除',
+        text: t('mobile.connClearConfirm'),
         style: 'destructive',
         onPress: () => {
           void (async () => {
@@ -343,19 +356,19 @@ export function ConnectScreen({
   const statusTitle =
     status === 'online'
       ? activeRoute === 'lan'
-        ? '已透過區網連線'
-        : '已透過遠端連線'
+        ? t('mobile.connStatusOnlineLan')
+        : t('mobile.connStatusOnlineRemote')
       : status === 'reconnecting'
-        ? '連線中…'
+        ? t('mobile.connStatusChecking')
         : status === 'offline'
-          ? 'Mac 離線'
-          : '尚未連線';
+          ? t('mobile.connStatusOffline')
+          : t('mobile.connStatusUnpaired');
 
   const appVersion = Constants.expoConfig?.version ?? '0.2.0';
   const footerText =
     serverVersion !== null
-      ? `v${appVersion} · Mac ${serverVersion} · 金鑰僅存於 Mac`
-      : `v${appVersion} · 金鑰僅存於 Mac，透過加密通道同步`;
+      ? `v${appVersion} · Mac ${serverVersion} · ${t('mobile.settingsSecurityFooter')}`
+      : `v${appVersion} · ${t('mobile.settingsSecurityFooter')}`;
 
   return (
     <KeyboardAvoidingView
@@ -363,11 +376,40 @@ export function ConnectScreen({
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        {showTitle && <Text style={[styles.padTitle, { color: colors.ink }]}>連線與設定</Text>}
+        {(showTitle || onBack !== undefined) && (
+          <View style={styles.padHeaderRow}>
+            {onBack !== undefined && (
+              <Pressable
+                onPress={() => {
+                  hapticLight();
+                  onBack();
+                }}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={t('mobile.headerSettings')}
+                style={({ pressed }) => [
+                  styles.backChip,
+                  { backgroundColor: colors.sunken, opacity: pressed ? 0.72 : 1 },
+                ]}
+              >
+                <SymbolIcon name="chevron.left" size={14} color={colors.ink} />
+                <Text style={[styles.backChipText, { color: colors.ink }]}>
+                  {t('mobile.headerSettings')}
+                </Text>
+              </Pressable>
+            )}
+            {showTitle && (
+              <Text style={[styles.padTitle, { color: colors.ink }]}>
+                {t('mobile.headerConnection')}
+              </Text>
+            )}
+          </View>
+        )}
 
         {/* Top Status Card */}
         <View
@@ -392,8 +434,9 @@ export function ConnectScreen({
                 void handleReprobeRoutes();
               }}
               disabled={probing || savingUrls || pairing}
+              hitSlop={6}
               accessibilityRole="button"
-              accessibilityLabel="重新偵測連線"
+              accessibilityLabel={t('mobile.connRecheckA11y')}
               style={({ pressed }) => [
                 styles.refreshIconBtn,
                 {
@@ -403,9 +446,9 @@ export function ConnectScreen({
               ]}
             >
               {probing ? (
-                <ActivityIndicator size="small" color={colors.accent} />
+                <ActivityIndicator size="small" color={v2.actionPrimary} />
               ) : (
-                <SymbolIcon name="arrow.clockwise" size={15} color={colors.accent} />
+                <SymbolIcon name="arrow.clockwise" size={15} color={colors.ink} />
               )}
             </Pressable>
           </View>
@@ -439,7 +482,7 @@ export function ConnectScreen({
                     ]}
                     numberOfLines={1}
                   >
-                    {formatRouteChipText('區網', lanLatencyMs, lanReachable)}
+                    {formatRouteChipText(t('mobile.connRouteLan'), lanLatencyMs, lanReachable)}
                   </Text>
                 </View>
               )}
@@ -471,7 +514,11 @@ export function ConnectScreen({
                     ]}
                     numberOfLines={1}
                   >
-                    {formatRouteChipText('遠端', remoteLatencyMs, remoteReachable)}
+                    {formatRouteChipText(
+                      t('mobile.connRouteRemote'),
+                      remoteLatencyMs,
+                      remoteReachable,
+                    )}
                   </Text>
                 </View>
               )}
@@ -489,9 +536,11 @@ export function ConnectScreen({
 
         {/* Section 1: Network & Routing */}
         <View style={styles.section}>
-          <Text style={[styles.sectionHeader, { color: colors.ink3 }]}>網路路線</Text>
+          <Text style={[styles.sectionHeader, { color: colors.ink3 }]}>
+            {t('mobile.connNetworkSection')}
+          </Text>
           <SegmentedControl
-            options={ROUTING_MODE_OPTIONS}
+            options={routingModeOptions}
             value={routingModeInput}
             onChange={(nextMode) => {
               void handleRoutingModeChange(nextMode);
@@ -509,11 +558,13 @@ export function ConnectScreen({
             ]}
           >
             <View style={styles.fieldRow}>
-              <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>區網位址</Text>
+              <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>
+                {t('mobile.connLanUrlLabel')}
+              </Text>
               <TextInput
                 value={lanUrlInput}
                 onChangeText={setLanUrlInput}
-                placeholder="http://192.168.1.x:7420"
+                placeholder={t('mobile.connLanUrlPlaceholder')}
                 placeholderTextColor={colors.ink3}
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -531,11 +582,13 @@ export function ConnectScreen({
             />
 
             <View style={styles.fieldRow}>
-              <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>遠端位址</Text>
+              <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>
+                {t('mobile.connRemoteUrlLabel')}
+              </Text>
               <TextInput
                 value={remoteUrlInput}
                 onChangeText={setRemoteUrlInput}
-                placeholder="https://<你的Mac>.ts.net"
+                placeholder={t('mobile.connRemoteUrlPlaceholder')}
                 placeholderTextColor={colors.ink3}
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -553,16 +606,21 @@ export function ConnectScreen({
               }}
               disabled={savingUrls || pairing}
               accessibilityRole="button"
-              accessibilityLabel="儲存並偵測"
+              accessibilityLabel={t('mobile.connSaveAndProbe')}
               style={({ pressed }) => [
                 styles.primaryBtn,
-                { backgroundColor: colors.accent, opacity: pressed || savingUrls ? 0.8 : 1 },
+                {
+                  backgroundColor: v2.actionPrimary,
+                  opacity: pressed || savingUrls ? 0.8 : 1,
+                },
               ]}
             >
               {savingUrls ? (
-                <ActivityIndicator size="small" color={colors.onAccent} />
+                <ActivityIndicator size="small" color={v2.onActionPrimary} />
               ) : (
-                <Text style={[styles.primaryBtnText, { color: colors.onAccent }]}>儲存並偵測</Text>
+                <Text style={[styles.primaryBtnText, { color: v2.onActionPrimary }]}>
+                  {t('mobile.connSaveAndProbe')}
+                </Text>
               )}
             </Pressable>
           )}
@@ -577,7 +635,7 @@ export function ConnectScreen({
             >
               <SymbolIcon name="wifi" size={13} color={colors.accent} />
               <Text style={[styles.devShortcutText, { color: colors.accent }]}>
-                填入模擬器本機（127.0.0.1:7420）
+                {t('mobile.connSimulatorShortcut')}
               </Text>
             </Pressable>
           )}
@@ -585,7 +643,9 @@ export function ConnectScreen({
 
         {/* Section 2: Device Pairing */}
         <View style={styles.section}>
-          <Text style={[styles.sectionHeader, { color: colors.ink3 }]}>裝置配對</Text>
+          <Text style={[styles.sectionHeader, { color: colors.ink3 }]}>
+            {t('mobile.connPairingSection')}
+          </Text>
 
           {hasToken && !showRepairForm ? (
             <View
@@ -607,10 +667,12 @@ export function ConnectScreen({
                   />
                   <View style={styles.pairedTextGroup}>
                     <Text style={[styles.pairedName, { color: colors.ink }]} numberOfLines={1}>
-                      {sessionName ?? '已配對裝置'}
+                      {sessionName ?? t('mobile.connPairedDeviceDefault')}
                     </Text>
                     <Text style={[styles.pairedMeta, { color: colors.ink3 }]} numberOfLines={1}>
-                      {status === 'online' ? '權杖已驗證' : '已儲存權杖'}
+                      {status === 'online'
+                        ? t('mobile.connTokenVerified')
+                        : t('mobile.connTokenSaved')}
                     </Text>
                   </View>
                 </View>
@@ -621,12 +683,15 @@ export function ConnectScreen({
                     setFeedback(null);
                     setShowRepairForm(true);
                   }}
+                  hitSlop={6}
                   style={({ pressed }) => [
                     styles.compactActionBtn,
                     { backgroundColor: colors.sunken, opacity: pressed ? 0.72 : 1 },
                   ]}
                 >
-                  <Text style={[styles.compactActionText, { color: colors.accent }]}>重新配對</Text>
+                  <Text style={[styles.compactActionText, { color: colors.ink }]}>
+                    {t('mobile.connRepairBtn')}
+                  </Text>
                 </Pressable>
               </View>
 
@@ -641,13 +706,15 @@ export function ConnectScreen({
                 onPress={handleClearToken}
                 style={({ pressed }) => [styles.destructiveRow, { opacity: pressed ? 0.65 : 1 }]}
               >
-                <Text style={[styles.destructiveText, { color: colors.bad }]}>清除權杖</Text>
+                <Text style={[styles.destructiveText, { color: colors.bad }]}>
+                  {t('mobile.connClearTokenBtn')}
+                </Text>
               </Pressable>
             </View>
           ) : (
             <>
               <SegmentedControl
-                options={PAIR_MODE_OPTIONS}
+                options={pairModeOptions}
                 value={pairMode}
                 onChange={(nextMode) => {
                   setPairMode(nextMode);
@@ -668,7 +735,9 @@ export function ConnectScreen({
                 {pairMode === 'pair' ? (
                   <>
                     <View style={styles.fieldRow}>
-                      <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>6 位配對碼</Text>
+                      <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>
+                        {t('mobile.connPairCodeLabel')}
+                      </Text>
                       <TextInput
                         value={codeInput}
                         onChangeText={(text) => {
@@ -692,7 +761,9 @@ export function ConnectScreen({
                     />
 
                     <View style={styles.fieldRow}>
-                      <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>裝置名稱</Text>
+                      <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>
+                        {t('mobile.connDeviceNameLabel')}
+                      </Text>
                       <TextInput
                         value={deviceNameInput}
                         onChangeText={setDeviceNameInput}
@@ -706,11 +777,13 @@ export function ConnectScreen({
                   </>
                 ) : (
                   <View style={styles.fieldRow}>
-                    <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>存取權杖</Text>
+                    <Text style={[styles.fieldLabel, { color: colors.ink2 }]}>
+                      {t('mobile.connAccessTokenLabel')}
+                    </Text>
                     <TextInput
                       value={tokenInput}
                       onChangeText={setTokenInput}
-                      placeholder="貼上 Mac 產生的存取權杖"
+                      placeholder={t('mobile.connAccessTokenPlaceholder')}
                       placeholderTextColor={colors.ink3}
                       autoCapitalize="none"
                       autoCorrect={false}
@@ -735,7 +808,9 @@ export function ConnectScreen({
                       { backgroundColor: colors.sunken, opacity: pressed ? 0.72 : 1 },
                     ]}
                   >
-                    <Text style={[styles.secondaryBtnText, { color: colors.ink2 }]}>取消</Text>
+                    <Text style={[styles.secondaryBtnText, { color: colors.ink2 }]}>
+                      {t('common.cancel')}
+                    </Text>
                   </Pressable>
                 )}
 
@@ -751,14 +826,19 @@ export function ConnectScreen({
                   style={({ pressed }) => [
                     styles.primaryBtn,
                     styles.primaryBtnFlex,
-                    { backgroundColor: colors.accent, opacity: pressed || pairing ? 0.8 : 1 },
+                    {
+                      backgroundColor: v2.actionPrimary,
+                      opacity: pressed || pairing ? 0.8 : 1,
+                    },
                   ]}
                 >
                   {pairing ? (
-                    <ActivityIndicator size="small" color={colors.onAccent} />
+                    <ActivityIndicator size="small" color={v2.onActionPrimary} />
                   ) : (
-                    <Text style={[styles.primaryBtnText, { color: colors.onAccent }]}>
-                      {pairMode === 'pair' ? '配對並連線' : '儲存權杖'}
+                    <Text style={[styles.primaryBtnText, { color: v2.onActionPrimary }]}>
+                      {pairMode === 'pair'
+                        ? t('mobile.connPairAndConnect')
+                        : t('mobile.connSaveToken')}
                     </Text>
                   )}
                 </Pressable>
@@ -782,13 +862,7 @@ export function ConnectScreen({
           )}
         </View>
 
-        {/* Section 3: Appearance */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionHeader, { color: colors.ink3 }]}>外觀</Text>
-          <SegmentedControl options={THEME_OPTIONS} value={preference} onChange={setPreference} />
-        </View>
-
-        {/* Minimal Footer */}
+        {/* Quiet Footer */}
         <Text style={[styles.footerText, { color: colors.ink3 }]}>{footerText}</Text>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -802,21 +876,40 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 14,
-    paddingBottom: 96,
-    gap: 22,
+    paddingBottom: 112,
+    gap: 20,
     maxWidth: 640,
     width: '100%',
     alignSelf: 'center',
   },
+  padHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 2,
+  },
+  backChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    height: 32,
+    borderRadius: 9999,
+    borderCurve: 'continuous',
+  },
+  backChipText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
   padTitle: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: '700',
     letterSpacing: -0.4,
   },
   statusCard: {
     borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    borderCurve: 'continuous',
+    padding: 14,
     gap: 10,
   },
   statusHeader: {
@@ -828,7 +921,7 @@ const styles = StyleSheet.create({
   statusTitleGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 9,
     flex: 1,
   },
   statusDot: {
@@ -840,11 +933,12 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     letterSpacing: -0.2,
+    flex: 1,
   },
   refreshIconBtn: {
     width: 34,
     height: 34,
-    borderRadius: 10,
+    borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -855,22 +949,13 @@ const styles = StyleSheet.create({
   },
   routeChip: {
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
+    paddingVertical: 4,
+    borderRadius: 9999,
+    borderCurve: 'continuous',
   },
   routeChipText: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: '600',
-  },
-  inlineBanner: {
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  inlineBannerText: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '500',
   },
   section: {
     gap: 10,
@@ -878,89 +963,43 @@ const styles = StyleSheet.create({
   sectionHeader: {
     fontSize: 12.5,
     fontWeight: '600',
-    letterSpacing: 0.3,
-    paddingHorizontal: 6,
+    paddingHorizontal: 4,
   },
   groupedCard: {
     borderRadius: 14,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   fieldRow: {
-    paddingHorizontal: 15,
+    paddingHorizontal: 16,
     paddingVertical: 11,
-    gap: 3,
+    gap: 4,
   },
   fieldLabel: {
     fontSize: 12,
     fontWeight: '600',
   },
   fieldInput: {
-    fontSize: 15.5,
-    minHeight: 32,
+    fontSize: 14.5,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    minHeight: 28,
     paddingVertical: 2,
   },
   codeInput: {
     fontSize: 22,
     fontWeight: '700',
-    letterSpacing: 8,
-    fontVariant: ['tabular-nums'],
-    minHeight: 36,
-    paddingVertical: 4,
+    letterSpacing: 6,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    minHeight: 34,
+    paddingVertical: 2,
   },
   dividerInset: {
-    marginLeft: 15,
-  },
-  pairedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 15,
-    paddingVertical: 13,
-    gap: 12,
-  },
-  pairedIdentity: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-  },
-  pairedTextGroup: {
-    flex: 1,
-    gap: 2,
-  },
-  pairedName: {
-    fontSize: 15.5,
-    fontWeight: '600',
-  },
-  pairedMeta: {
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  compactActionBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 9,
-  },
-  compactActionText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  destructiveRow: {
-    paddingHorizontal: 15,
-    paddingVertical: 13,
-    alignItems: 'center',
-  },
-  destructiveText: {
-    fontSize: 14.5,
-    fontWeight: '600',
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: 10,
+    marginLeft: 16,
   },
   primaryBtn: {
     minHeight: 44,
-    borderRadius: 12,
+    borderRadius: 14,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
@@ -974,7 +1013,8 @@ const styles = StyleSheet.create({
   },
   secondaryBtn: {
     minHeight: 44,
-    borderRadius: 12,
+    borderRadius: 14,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 18,
@@ -983,6 +1023,10 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
   },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
   devShortcutBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -990,17 +1034,75 @@ const styles = StyleSheet.create({
     gap: 6,
     minHeight: 36,
     borderRadius: 10,
+    borderCurve: 'continuous',
     paddingHorizontal: 12,
   },
   devShortcutText: {
     fontSize: 12.5,
+    fontWeight: '600',
+  },
+  pairedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+  },
+  pairedIdentity: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  pairedTextGroup: {
+    flex: 1,
+    gap: 2,
+  },
+  pairedName: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  pairedMeta: {
+    fontSize: 12.5,
+  },
+  compactActionBtn: {
+    paddingHorizontal: 12,
+    height: 32,
+    borderRadius: 9999,
+    borderCurve: 'continuous',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactActionText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  destructiveRow: {
+    minHeight: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  destructiveText: {
+    fontSize: 14.5,
+    fontWeight: '600',
+  },
+  inlineBanner: {
+    borderRadius: 12,
+    borderCurve: 'continuous',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  inlineBannerText: {
+    fontSize: 13,
     fontWeight: '500',
+    lineHeight: 18,
   },
   footerText: {
     fontSize: 12,
     textAlign: 'center',
-    paddingTop: 4,
-    paddingHorizontal: 16,
-    lineHeight: 18,
+    marginTop: 4,
+    paddingHorizontal: 12,
   },
 });

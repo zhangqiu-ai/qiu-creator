@@ -15,6 +15,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useLocale, t, type MessageKey } from '../i18n';
 import { hapticLight, hapticSelection } from '../lib/haptics';
 import { useTheme } from '../theme/theme';
 import { SymbolIcon } from './SymbolIcon';
@@ -28,16 +29,32 @@ export interface OutputLanguageOption {
   shortLabel: string;
 }
 
+function makeOutputLanguageOption(
+  value: AiOutputLanguage,
+  labelKey: MessageKey,
+  shortKey: MessageKey,
+): OutputLanguageOption {
+  return {
+    value,
+    get label() {
+      return t(labelKey);
+    },
+    get shortLabel() {
+      return t(shortKey);
+    },
+  };
+}
+
 export const OUTPUT_LANGUAGE_OPTIONS: readonly OutputLanguageOption[] = [
-  { value: 'follow', label: '跟隨原文', shortLabel: '跟隨原文' },
-  { value: 'zh-Hans', label: '簡體中文', shortLabel: '簡中' },
-  { value: 'zh-Hant', label: '繁體中文', shortLabel: '繁中' },
-  { value: 'en', label: '英文', shortLabel: 'EN' },
+  makeOutputLanguageOption('follow', 'mobile.modelLangFollow', 'mobile.modelLangFollowShort'),
+  makeOutputLanguageOption('zh-Hans', 'mobile.modelLangZhHans', 'mobile.modelLangZhHansShort'),
+  makeOutputLanguageOption('zh-Hant', 'mobile.modelLangZhHant', 'mobile.modelLangZhHantShort'),
+  makeOutputLanguageOption('en', 'mobile.modelLangEn', 'mobile.modelLangEnShort'),
 ];
 
 export function outputLanguageLabel(lang: AiOutputLanguage, compact = false): string {
   const found = OUTPUT_LANGUAGE_OPTIONS.find((opt) => opt.value === lang);
-  if (found === undefined) return '跟隨原文';
+  if (found === undefined) return t('mobile.modelLangFollow');
   return compact ? found.shortLabel : found.label;
 }
 
@@ -170,13 +187,13 @@ export function resolveModelBrand(provider: AiProvider, model: string): ModelBra
 export function providerDisplayName(provider: AiProvider): string {
   switch (provider) {
     case 'gemini':
-      return 'Gemini 官方';
+      return t('mobile.modelProviderGemini');
     case 'anthropic':
-      return 'Anthropic 官方';
+      return t('mobile.modelProviderAnthropic');
     case 'openai':
-      return 'OpenAI 官方';
+      return t('mobile.modelProviderOpenai');
     case 'new-api':
-      return 'New API 中轉';
+      return t('mobile.modelProviderNewapi');
   }
 }
 
@@ -212,6 +229,7 @@ export function AiModelPickerSheet({
   onSelectLanguage,
   onRefreshModels,
 }: AiModelPickerSheetProps): React.JSX.Element {
+  useLocale();
   const { theme } = useTheme();
   const { colors, isDark, hairline } = theme;
   const [query, setQuery] = useState('');
@@ -266,9 +284,11 @@ export function AiModelPickerSheet({
           ]}
         >
           <View style={styles.headerText}>
-            <Text style={[styles.headerTitle, { color: colors.ink }]}>模型與輸出語言</Text>
+            <Text style={[styles.headerTitle, { color: colors.ink }]}>
+              {t('mobile.modelSheetTitle')}
+            </Text>
             <Text style={[styles.headerSub, { color: colors.ink3 }]}>
-              偏好設定與 Mac 端即時同步
+              {t('mobile.modelSheetSubtitle')}
             </Text>
           </View>
           <View style={styles.headerActions}>
@@ -279,7 +299,8 @@ export function AiModelPickerSheet({
                 onRefreshModels();
               }}
               disabled={modelsLoading}
-              accessibilityLabel="重新載入模型清單"
+              hitSlop={6}
+              accessibilityLabel={t('mobile.modelReloadA11y')}
               style={({ pressed }) => [styles.iconBtn, { opacity: pressed ? 0.6 : 1 }]}
             >
               {modelsLoading ? (
@@ -290,7 +311,8 @@ export function AiModelPickerSheet({
             </Pressable>
             <Pressable
               onPress={onClose}
-              accessibilityLabel="關閉模型設定"
+              hitSlop={6}
+              accessibilityLabel={t('mobile.modelCloseA11y')}
               style={({ pressed }) => [styles.iconBtn, { opacity: pressed ? 0.6 : 1 }]}
             >
               <SymbolIcon name="xmark" size={16} color={colors.ink2} />
@@ -304,7 +326,9 @@ export function AiModelPickerSheet({
         >
           {/* Output Language Section */}
           <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: colors.ink2 }]}>輸出語言</Text>
+            <Text style={[styles.sectionTitle, { color: colors.ink2 }]}>
+              {t('mobile.modelOutputLangSection')}
+            </Text>
             <View style={styles.langGrid}>
               {OUTPUT_LANGUAGE_OPTIONS.map((opt) => {
                 const active = outputLanguage === opt.value;
@@ -359,7 +383,7 @@ export function AiModelPickerSheet({
             >
               <SymbolIcon name="exclamationmark.triangle.fill" size={14} color={colors.warn} />
               <Text style={[styles.warningText, { color: colors.warn }]}>
-                部分供應商清單讀取失敗，已顯示快取或已儲存模型。
+                {t('mobile.modelPartialError')}
               </Text>
             </View>
           )}
@@ -367,8 +391,14 @@ export function AiModelPickerSheet({
           {/* Models Section */}
           <View style={styles.section}>
             <View style={styles.sectionHeaderRow}>
-              <Text style={[styles.sectionTitle, { color: colors.ink2 }]}>AI 模型</Text>
-              <Text style={[styles.countHint, { color: colors.ink3 }]}>{models.length} 個可用</Text>
+              <Text style={[styles.sectionTitle, { color: colors.ink2 }]}>
+                {t('mobile.modelListSection')}
+              </Text>
+              <Text
+                style={[styles.countHint, { color: colors.ink3, fontVariant: ['tabular-nums'] }]}
+              >
+                {t('mobile.modelAvailableCount', { count: models.length })}
+              </Text>
             </View>
 
             {models.length > 6 && (
@@ -386,7 +416,7 @@ export function AiModelPickerSheet({
                 <TextInput
                   value={query}
                   onChangeText={setQuery}
-                  placeholder="搜尋模型名稱或品牌…"
+                  placeholder={t('mobile.modelSearchPlaceholder')}
                   placeholderTextColor={colors.ink3}
                   style={[styles.searchInput, { color: colors.ink }]}
                   autoCapitalize="none"
@@ -400,7 +430,7 @@ export function AiModelPickerSheet({
               <View style={styles.loadingWrap}>
                 <ActivityIndicator color={colors.accent} />
                 <Text style={[styles.emptySub, { color: colors.ink3 }]}>
-                  正在讀取 Mac 端可用模型…
+                  {t('mobile.modelLoading')}
                 </Text>
               </View>
             ) : grouped.length === 0 ? (
@@ -416,12 +446,12 @@ export function AiModelPickerSheet({
               >
                 <SymbolIcon name="sparkles" size={20} color={colors.ink3} />
                 <Text style={[styles.emptyTitle, { color: colors.ink }]}>
-                  {models.length === 0 ? '尚未設定可用的 AI 模型' : '找不到符合的模型'}
+                  {models.length === 0 ? t('mobile.modelEmptyNone') : t('mobile.modelEmptyNoMatch')}
                 </Text>
                 <Text style={[styles.emptySub, { color: colors.ink3 }]}>
                   {models.length === 0
-                    ? '請先在 Mac 端設定 AI 金鑰並確認使用告知，再點右上角重新整理。'
-                    : '請嘗試清除搜尋關鍵字。'}
+                    ? t('mobile.modelEmptyNoneDesc')
+                    : t('mobile.modelEmptyNoMatchDesc')}
                 </Text>
               </View>
             ) : (
@@ -439,7 +469,12 @@ export function AiModelPickerSheet({
                       <Text style={[styles.groupTitle, { color: colors.ink }]}>
                         {group.brand.label}
                       </Text>
-                      <Text style={[styles.groupCount, { color: colors.ink3 }]}>
+                      <Text
+                        style={[
+                          styles.groupCount,
+                          { color: colors.ink3, fontVariant: ['tabular-nums'] },
+                        ]}
+                      >
                         {group.items.length}
                       </Text>
                     </View>
@@ -496,7 +531,7 @@ export function AiModelPickerSheet({
                                     style={[styles.defaultPill, { backgroundColor: colors.sunken }]}
                                   >
                                     <Text style={[styles.defaultPillText, { color: colors.ink2 }]}>
-                                      預設
+                                      {t('mobile.modelDefaultBadge')}
                                     </Text>
                                   </View>
                                 )}
@@ -504,9 +539,9 @@ export function AiModelPickerSheet({
                               <Text style={[styles.providerSub, { color: colors.ink3 }]}>
                                 {providerDisplayName(item.provider)}
                                 {item.source === 'cache'
-                                  ? ' · 快取'
+                                  ? t('mobile.modelCachedSuffix')
                                   : item.source === 'configured'
-                                    ? ' · 已存設定'
+                                    ? t('mobile.modelSavedSuffix')
                                     : ''}
                               </Text>
                             </View>
@@ -599,6 +634,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 9,
     borderRadius: 12,
+    borderCurve: 'continuous',
     minWidth: '47%',
     flexGrow: 1,
     justifyContent: 'space-between',
@@ -613,6 +649,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 12,
+    borderCurve: 'continuous',
   },
   warningText: {
     flex: 1,
@@ -626,6 +663,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
     borderRadius: 12,
+    borderCurve: 'continuous',
   },
   searchInput: {
     flex: 1,
@@ -641,7 +679,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 28,
     paddingHorizontal: 20,
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     gap: 6,
   },
   emptyTitle: {
@@ -669,6 +708,7 @@ const styles = StyleSheet.create({
     height: 22,
     paddingHorizontal: 6,
     borderRadius: 6,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -685,7 +725,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   groupCard: {
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   modelRow: {
@@ -713,6 +754,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 999,
+    borderCurve: 'continuous',
   },
   defaultPillText: {
     fontSize: 10.5,

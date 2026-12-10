@@ -21,6 +21,10 @@ import { drawerGrid } from './drawer-grid.js';
 import { createParts } from '@ui-sdk/react/primitive';
 import { Icon, type IconName } from './Icon.js';
 import { isV2 } from './shell.js';
+import { anchorOf, ContextMenu, type MenuAnchor } from './ContextMenu.js';
+import { Lightbox } from './Lightbox.js';
+import { boxOf, toLightboxItem } from './image-lightbox.js';
+import type { Rect } from './lightbox-math.js';
 
 /**
  * Pieces of 「v2 · 編輯器：插入素材」 (QC-039): the 插入 menu, the `/` menu,
@@ -238,9 +242,31 @@ export function AssetDrawer({
   const [shown, setShown] = useState<'image' | 'video'>(kind);
   const [aiOnly, setAiOnly] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<{ id: string; origin: Rect | null } | null>(null);
+  const [menu, setMenu] = useState<{
+    asset: AssetRecord;
+    anchor: MenuAnchor;
+    el: HTMLElement | null;
+  } | null>(null);
+  const returnFocusTo = useRef<string | null>(null);
   const listKind = v2 ? shown : kind;
   const insertable = listKind === kind;
   const blocked = disabledReason ?? (insertable ? null : t('workV2.assetsOtherKind'));
+
+  const openLightbox = (asset: AssetRecord, el: HTMLElement | null | undefined) => {
+    setMenu(null);
+    setSelected(asset.id);
+    setLightbox({ id: asset.id, origin: boxOf(el) });
+  };
+
+  useEffect(() => {
+    if (lightbox !== null || returnFocusTo.current === null) return;
+    const id = returnFocusTo.current;
+    returnFocusTo.current = null;
+    panelRef.current
+      ?.querySelector<HTMLElement>(`button[data-asset-id="${CSS.escape(id)}"]`)
+      ?.focus();
+  }, [lightbox]);
 
   // QC-181: an older search answering late never replaces a newer one.
   const request = useRef(0);
@@ -400,15 +426,20 @@ export function AssetDrawer({
           </p>
         )}
       </div>
-      {/* ← → ↑ ↓, Home, End and the one tab stop are UI SDK's roving focus (QC-124); ↩ or a click inserts. */}
+      {/* ← → ↑ ↓, Home, End and the one tab stop are UI SDK's roving focus (QC-124). */}
       <DrawerGridRoot
         className="drawer__grid"
         aria-label={t('editor.assets')}
         // v2 (QC-161 M3, 檢查器 board): three across; the arrows follow the columns shown.
         columns={isV2() ? 3 : 2}
-        onActivate={(id) => {
+        onActivate={(id, el) => {
           const a = items?.find((x) => x.id === id);
-          if (a !== undefined && blocked === null) onInsert(a);
+          if (a === undefined) return;
+          if (forPost) {
+            if (blocked === null) onInsert(a);
+          } else {
+            openLightbox(a, el);
+          }
         }}
       >
         {failed ? (
@@ -433,13 +464,44 @@ export function AssetDrawer({
               value={a.id}
               type="button"
               className="drawer__tile"
-              aria-label={t('editor.insertAsset', { name: nameOf(a) })}
-              disabled={blocked !== null}
+              data-asset-id={a.id}
+              aria-label={t(forPost ? 'editor.insertAsset' : 'editor.previewAsset', {
+                name: nameOf(a),
+              })}
+              disabled={forPost && blocked !== null}
               draggable={blocked === null}
               aria-selected={v2 ? selected === a.id : undefined}
               onFocus={() => {
                 setSelected(a.id);
               }}
+              onKeyDown={(e) => {
+                if (
+                  forPost ||
+                  e.nativeEvent.isComposing ||
+                  e.metaKey ||
+                  e.ctrlKey ||
+                  e.altKey ||
+                  e.shiftKey
+                ) {
+                  return;
+                }
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  if (blocked === null) onInsert(a);
+                } else if (e.key === ' ') {
+                  e.preventDefault();
+                  openLightbox(a, e.currentTarget);
+                }
+              }}
+              onContextMenu={
+                forPost
+                  ? undefined
+                  : (e) => {
+                      e.preventDefault();
+                      setSelected(a.id);
+                      setMenu({ asset: a, anchor: anchorOf(e), el: e.currentTarget });
+                    }
+              }
               onDragStart={(e) => {
                 e.dataTransfer.setData(ASSET_DRAG_TYPE, a.id);
                 e.dataTransfer.setData('text/plain', nameOf(a));
@@ -465,7 +527,9 @@ export function AssetDrawer({
       {v2 ? (
         // v2 (檢查器 board): a hint, then 匯入, 匯入任務 and 插入 the tile chosen.
         <>
-          <p className="drawer__hint">{t('workV2.assetsHint')}</p>
+          <p className="drawer__hint">
+            {t(forPost ? 'workV2.assetsHint' : 'editor.assetsHintArticle')}
+          </p>
           <div className="drawer__foot drawer__foot--v2">
             {onUpload !== undefined && (
               <button
@@ -509,6 +573,77 @@ export function AssetDrawer({
           <span>{t('editor.footKeys')}</span>
         </div>
       )}
+      {menu !== null && (
+        <ContextMenu
+          anchor={menu.anchor}
+          label={t('assets.assetMenu', { name: nameOf(menu.asset) })}
+          items={[
+            {
+              kind: 'item',
+              id: 'insert',
+              label: t('ai.imageInsert'),
+              disabled: blocked !== null,
+              onSelect: () => {
+                onInsert(menu.asset);
+              },
+            },
+            {
+              kind: 'item',
+              id: 'preview',
+              label: t('editor.viewLarge'),
+              onSelect: () => {
+                openLightbox(menu.asset, menu.el);
+              },
+            },
+          ]}
+          onClose={() => {
+            setMenu(null);
+          }}
+        />
+      )}
+      {lightbox !== null &&
+        items !== null &&
+        (() => {
+          const at = items.findIndex((a) => a.id === lightbox.id);
+          if (at < 0) return null;
+          return (
+            <Lightbox
+              items={items.map(toLightboxItem)}
+              index={at}
+              origin={lightbox.origin}
+              onIndex={(i) => {
+                const next = items[i];
+                if (next === undefined) return;
+                setSelected(next.id);
+                setLightbox({ id: next.id, origin: null });
+              }}
+              onClose={() => {
+                const id = lightbox.id;
+                setLightbox(null);
+                returnFocusTo.current = id;
+              }}
+              barActions={(item) => {
+                const asset = items.find((x) => x.id === item.id);
+                if (asset === undefined) return null;
+                return (
+                  <button
+                    type="button"
+                    className="btn btn--primary btn--small"
+                    disabled={blocked !== null}
+                    title={blocked ?? undefined}
+                    onClick={() => {
+                      onInsert(asset);
+                      setLightbox(null);
+                      returnFocusTo.current = asset.id;
+                    }}
+                  >
+                    {t('ai.imageInsert')}
+                  </button>
+                );
+              }}
+            />
+          );
+        })()}
     </aside>
   );
 }

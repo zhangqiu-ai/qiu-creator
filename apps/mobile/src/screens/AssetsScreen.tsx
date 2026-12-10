@@ -24,6 +24,7 @@ import { ImportUrlModal } from '../components/ImportUrlModal';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { VideoPlayerModal } from '../components/VideoPlayerModal';
+import { useLocale, t } from '../i18n';
 import { formatApiError } from '../lib/client';
 import { rewriteMediaOrigin } from '../lib/endpointRouter';
 import { formatDuration } from '../lib/format';
@@ -32,12 +33,6 @@ import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 
 type AssetFilter = 'all' | 'image' | 'video';
-
-const FILTER_OPTIONS: readonly { value: AssetFilter; label: string }[] = [
-  { value: 'all', label: '全部' },
-  { value: 'image', label: '圖片' },
-  { value: 'video', label: '視頻' },
-];
 
 const SEARCH_DEBOUNCE_MS = 280;
 
@@ -70,6 +65,7 @@ export function AssetsScreen({
   const isPad = width >= 768;
   const numColumns = isPad ? 5 : 3;
 
+  useLocale();
   const { client, status, changeEpoch, activeServerUrl } = useSession();
   const { theme } = useTheme();
   const { colors } = theme;
@@ -96,6 +92,12 @@ export function AssetsScreen({
 
   const requestSeqRef = useRef(0);
   const videoReqSeqRef = useRef(0);
+
+  const filterOptions: readonly { value: AssetFilter; label: string }[] = [
+    { value: 'all', label: t('mobile.assetKindAll') },
+    { value: 'image', label: t('mobile.assetKindImage') },
+    { value: 'video', label: t('mobile.assetKindVideo') },
+  ];
 
   // Debounce search input
   useEffect(() => {
@@ -240,7 +242,7 @@ export function AssetsScreen({
         } catch (err) {
           if (thumbUrls[asset.id] === undefined) {
             hapticError();
-            Alert.alert('無法載入圖片', formatApiError(err));
+            Alert.alert(t('mobile.assetsLoadImageFailed'), formatApiError(err));
           }
         }
       }
@@ -272,7 +274,7 @@ export function AssetsScreen({
             asset,
             uri: null,
             loading: false,
-            error: 'Mac 服務未回傳串流網址，請稍後再試。',
+            error: t('mobile.assetsNoStreamUrl'),
           });
           return;
         }
@@ -324,15 +326,19 @@ export function AssetsScreen({
         const uploaded = await client.assets.upload({ data, filename });
         hapticSuccess();
         Alert.alert(
-          uploaded.deduplicated ? '素材已存在' : '上傳成功',
           uploaded.deduplicated
-            ? 'Mac 素材庫已有相同檔案，已自動去重。'
-            : `已上傳「${uploaded.asset.original_name ?? filename}」至 Mac 素材庫。`,
+            ? t('mobile.assetsUploadedDeduplicatedTitle')
+            : t('mobile.assetsUploadedSuccessTitle'),
+          uploaded.deduplicated
+            ? t('mobile.assetsUploadedDeduplicatedDesc')
+            : t('mobile.assetsUploadedSuccessDesc', {
+                name: uploaded.asset.original_name ?? filename,
+              }),
         );
         void loadAssets(true);
       } catch (err) {
         hapticError();
-        Alert.alert('上傳失敗', formatApiError(err));
+        Alert.alert(t('mobile.assetsUploadFailed'), formatApiError(err));
       } finally {
         setUploading(false);
       }
@@ -343,7 +349,7 @@ export function AssetsScreen({
   const handlePickFromLibrary = useCallback(async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('需要相簿權限', '請在系統設定中允許「秋哥創作台」存取照片。');
+      Alert.alert(t('mobile.permPhotosTitle'), t('mobile.permPhotosDesc'));
       return;
     }
 
@@ -362,7 +368,7 @@ export function AssetsScreen({
   const handleCaptureCamera = useCallback(async () => {
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('需要相機權限', '請在系統設定中允許「秋哥創作台」使用相機拍攝素材。');
+      Alert.alert(t('mobile.permCameraTitle'), t('mobile.permCameraDesc'));
       return;
     }
 
@@ -384,8 +390,13 @@ export function AssetsScreen({
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
         {
-          title: '新增素材至 Mac 素材庫',
-          options: ['取消', '從相簿選擇照片／影片', '用相機拍攝', '貼上網址匯入'],
+          title: t('mobile.assetsSheetTitle'),
+          options: [
+            t('common.cancel'),
+            t('mobile.assetsPickPhotos'),
+            t('mobile.assetsTakeCamera'),
+            t('mobile.assetsImportUrl'),
+          ],
           cancelButtonIndex: 0,
         },
         (buttonIndex) => {
@@ -451,8 +462,8 @@ export function AssetsScreen({
             hapticLight();
             setInspectedAsset(item);
           }}
-          hitSlop={6}
-          accessibilityLabel="檢視素材詳情"
+          hitSlop={10}
+          accessibilityLabel={t('mobile.assetDetailViewA11y')}
           style={({ pressed }) => [styles.infoBtn, { opacity: pressed ? 0.65 : 0.9 }]}
         >
           <SymbolIcon name="ellipsis" size={11} color="#ffffff" weight="bold" />
@@ -473,153 +484,167 @@ export function AssetsScreen({
   };
 
   const isSearching = debouncedQuery !== '';
+  const showEmptyOrState =
+    status === 'unconfigured' ||
+    (loading && assets.length === 0) ||
+    (error !== null && assets.length === 0);
+  const gridData = showEmptyOrState ? [] : assets;
+
+  const listHeader = (
+    <View style={styles.topBar}>
+      {showTitle && (
+        <Text style={[styles.padTitle, { color: colors.ink }]}>{t('mobile.headerAssets')}</Text>
+      )}
+
+      {/* Apple HIG Search Bar */}
+      {status !== 'unconfigured' && (
+        <View
+          style={[
+            styles.searchBar,
+            {
+              backgroundColor: colors.sunken,
+              borderColor: colors.line,
+              borderWidth: theme.hairline,
+            },
+          ]}
+        >
+          <SymbolIcon name="magnifyingglass" size={15} color={colors.ink3} weight="medium" />
+          <TextInput
+            value={searchInput}
+            onChangeText={setSearchInput}
+            placeholder={t('mobile.assetsSearchPlaceholder')}
+            placeholderTextColor={colors.ink3}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            clearButtonMode="never"
+            style={[styles.searchInput, { color: colors.ink }]}
+          />
+          {loading && isSearching && <ActivityIndicator size="small" color={colors.ink3} />}
+          {searchInput !== '' && (
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                setSearchInput('');
+                setDebouncedQuery('');
+              }}
+              hitSlop={10}
+              accessibilityLabel={t('mobile.assetsClearSearchA11y')}
+              style={[styles.searchClearBtn, { backgroundColor: colors.line }]}
+            >
+              <SymbolIcon name="xmark" size={10} color={colors.ink2} weight="bold" />
+            </Pressable>
+          )}
+        </View>
+      )}
+
+      <View style={styles.controlsRow}>
+        <View style={styles.segmentWrap}>
+          <SegmentedControl options={filterOptions} value={filter} onChange={setFilter} />
+        </View>
+        <Pressable
+          onPress={handleOpenAddMenu}
+          disabled={uploading || status === 'unconfigured'}
+          hitSlop={4}
+          accessibilityLabel={t('mobile.assetsAddBtn')}
+          style={({ pressed }) => [
+            styles.uploadBtn,
+            {
+              backgroundColor: colors.accent,
+              opacity: uploading || status === 'unconfigured' ? 0.45 : pressed ? 0.8 : 1,
+            },
+          ]}
+        >
+          {uploading ? (
+            <ActivityIndicator size="small" color={colors.onAccent} />
+          ) : (
+            <>
+              <SymbolIcon name="plus" size={15} color={colors.onAccent} weight="semibold" />
+              <Text style={[styles.uploadText, { color: colors.onAccent }]}>
+                {t('mobile.assetsAddBtn')}
+              </Text>
+            </>
+          )}
+        </Pressable>
+      </View>
+
+      {isSearching && !loading && (
+        <Text style={[styles.searchMeta, { color: colors.ink3, fontVariant: ['tabular-nums'] }]}>
+          {t('mobile.assetsCountSummary', { count: assets.length })}
+          {semanticCount > 0 ? t('mobile.assetsSemanticSuffix', { count: semanticCount }) : ''}
+        </Text>
+      )}
+    </View>
+  );
+
+  const listEmpty =
+    status === 'unconfigured' ? (
+      <EmptyState
+        icon="photo.on.rectangle.angled"
+        title={t('mobile.worksEmptyDisconnectedTitle')}
+        description={t('mobile.assetsDisconnectedDesc')}
+        actionLabel={t('mobile.worksGoConnect')}
+        onAction={onOpenConnect}
+      />
+    ) : loading && assets.length === 0 ? (
+      <View style={styles.center}>
+        <ActivityIndicator color={colors.accent} />
+      </View>
+    ) : error !== null && assets.length === 0 ? (
+      <EmptyState
+        icon="exclamationmark.triangle.fill"
+        title={t('mobile.assetsLoadFailedTitle')}
+        description={error}
+        actionLabel={t('common.retry')}
+        onAction={() => void loadAssets(true)}
+      />
+    ) : isSearching ? (
+      <EmptyState
+        icon="magnifyingglass"
+        title={t('mobile.assetsNoMatchTitle')}
+        description={t('mobile.assetsNoMatchDesc', { query: debouncedQuery })}
+        actionLabel={t('mobile.assetsClearSearchA11y')}
+        onAction={() => {
+          setSearchInput('');
+          setDebouncedQuery('');
+        }}
+      />
+    ) : (
+      <EmptyState
+        icon="photo.on.rectangle.angled"
+        title={t('mobile.assetsEmptyTitle')}
+        description={t('mobile.assetsEmptyDesc')}
+        actionLabel={t('mobile.assetsAddBtn')}
+        onAction={handleOpenAddMenu}
+      />
+    );
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
-      <View style={styles.topBar}>
-        {showTitle && <Text style={[styles.padTitle, { color: colors.ink }]}>素材庫</Text>}
-
-        {/* Apple HIG Search Bar */}
-        {status !== 'unconfigured' && (
-          <View
-            style={[
-              styles.searchBar,
-              {
-                backgroundColor: colors.sunken,
-                borderColor: colors.line,
-                borderWidth: theme.hairline,
-              },
-            ]}
-          >
-            <SymbolIcon name="magnifyingglass" size={15} color={colors.ink3} weight="medium" />
-            <TextInput
-              value={searchInput}
-              onChangeText={setSearchInput}
-              placeholder="搜尋檔名、標籤、圖中文字或畫面內容…"
-              placeholderTextColor={colors.ink3}
-              autoCapitalize="none"
-              autoCorrect={false}
-              returnKeyType="search"
-              clearButtonMode="never"
-              style={[styles.searchInput, { color: colors.ink }]}
-            />
-            {loading && isSearching && <ActivityIndicator size="small" color={colors.ink3} />}
-            {searchInput !== '' && (
-              <Pressable
-                onPress={() => {
-                  hapticLight();
-                  setSearchInput('');
-                  setDebouncedQuery('');
-                }}
-                hitSlop={8}
-                accessibilityLabel="清除搜尋"
-                style={[styles.searchClearBtn, { backgroundColor: colors.line }]}
-              >
-                <SymbolIcon name="xmark" size={10} color={colors.ink2} weight="bold" />
-              </Pressable>
-            )}
-          </View>
-        )}
-
-        <View style={styles.controlsRow}>
-          <View style={styles.segmentWrap}>
-            <SegmentedControl options={FILTER_OPTIONS} value={filter} onChange={setFilter} />
-          </View>
-          <Pressable
-            onPress={handleOpenAddMenu}
-            disabled={uploading || status === 'unconfigured'}
-            accessibilityLabel="新增素材"
-            style={({ pressed }) => [
-              styles.uploadBtn,
-              {
-                backgroundColor: colors.accent,
-                opacity: uploading || status === 'unconfigured' ? 0.45 : pressed ? 0.8 : 1,
-              },
-            ]}
-          >
-            {uploading ? (
-              <ActivityIndicator size="small" color={colors.onAccent} />
-            ) : (
-              <>
-                <SymbolIcon name="plus" size={15} color={colors.onAccent} weight="semibold" />
-                <Text style={[styles.uploadText, { color: colors.onAccent }]}>新增素材</Text>
-              </>
-            )}
-          </Pressable>
-        </View>
-
-        {isSearching && !loading && (
-          <Text style={[styles.searchMeta, { color: colors.ink3 }]}>
-            找到 {assets.length} 個素材
-            {semanticCount > 0 ? `（含 ${semanticCount} 筆語意相近）` : ''}
-          </Text>
-        )}
-      </View>
-
-      {status === 'unconfigured' ? (
-        <EmptyState
-          icon="photo.on.rectangle.angled"
-          title="尚未連線至 Mac 創作台"
-          description="連線後即可瀏覽 Mac 素材庫，並從相簿、相機或網址匯入照片與影片。"
-          actionLabel="前往連線設定"
-          onAction={onOpenConnect}
-        />
-      ) : loading && assets.length === 0 ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.accent} />
-        </View>
-      ) : error !== null && assets.length === 0 ? (
-        <EmptyState
-          icon="exclamationmark.triangle.fill"
-          title="無法載入素材庫"
-          description={error}
-          actionLabel="重試"
-          onAction={() => void loadAssets(true)}
-        />
-      ) : (
-        <FlatList
-          key={`assets-cols-${numColumns}`}
-          data={assets}
-          numColumns={numColumns}
-          keyExtractor={(item) => item.id}
-          renderItem={renderTile}
-          keyboardDismissMode="on-drag"
-          contentContainerStyle={styles.gridContent}
-          columnWrapperStyle={styles.gridRow}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => {
-                hapticLight();
-                void loadAssets(true);
-              }}
-              tintColor={colors.accent}
-            />
-          }
-          ListEmptyComponent={
-            isSearching ? (
-              <EmptyState
-                icon="magnifyingglass"
-                title="找不到符合的素材"
-                description={`沒有與「${debouncedQuery}」相符的結果，試試其他關鍵字或切換類型篩選。`}
-                actionLabel="清除搜尋"
-                onAction={() => {
-                  setSearchInput('');
-                  setDebouncedQuery('');
-                }}
-              />
-            ) : (
-              <EmptyState
-                icon="photo.on.rectangle.angled"
-                title="素材庫目前是空的"
-                description="點右上角「新增素材」，從相簿選取、相機拍攝或貼上網址匯入至 Mac。"
-                actionLabel="新增素材"
-                onAction={handleOpenAddMenu}
-              />
-            )
-          }
-        />
-      )}
+      <FlatList
+        key={`assets-cols-${numColumns}`}
+        data={gridData}
+        numColumns={numColumns}
+        keyExtractor={(item) => item.id}
+        renderItem={renderTile}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        contentInsetAdjustmentBehavior="automatic"
+        automaticallyAdjustsScrollIndicatorInsets
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={[styles.gridContent, gridData.length === 0 && styles.gridEmpty]}
+        columnWrapperStyle={styles.gridRow}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              hapticLight();
+              void loadAssets(true);
+            }}
+            tintColor={colors.accent}
+          />
+        }
+      />
 
       {/* Image Lightbox Modal */}
       <ImageLightboxModal
@@ -703,7 +728,9 @@ export function AssetsScreen({
               },
             ]}
           >
-            <Text style={[styles.sheetTitle, { color: colors.ink3 }]}>新增素材至 Mac 素材庫</Text>
+            <Text style={[styles.sheetTitle, { color: colors.ink3 }]}>
+              {t('mobile.assetsSheetTitle')}
+            </Text>
             <Pressable
               onPress={() => {
                 setFallbackSheetOpen(false);
@@ -715,7 +742,7 @@ export function AssetsScreen({
               ]}
             >
               <Text style={[styles.sheetOptionText, { color: colors.ink }]}>
-                從相簿選擇照片／影片
+                {t('mobile.assetsPickPhotos')}
               </Text>
             </Pressable>
             <Pressable
@@ -728,7 +755,9 @@ export function AssetsScreen({
                 { borderTopColor: colors.line, borderTopWidth: theme.hairline },
               ]}
             >
-              <Text style={[styles.sheetOptionText, { color: colors.ink }]}>用相機拍攝</Text>
+              <Text style={[styles.sheetOptionText, { color: colors.ink }]}>
+                {t('mobile.assetsTakeCamera')}
+              </Text>
             </Pressable>
             <Pressable
               onPress={() => {
@@ -740,7 +769,9 @@ export function AssetsScreen({
                 { borderTopColor: colors.line, borderTopWidth: theme.hairline },
               ]}
             >
-              <Text style={[styles.sheetOptionText, { color: colors.ink }]}>貼上網址匯入</Text>
+              <Text style={[styles.sheetOptionText, { color: colors.ink }]}>
+                {t('mobile.assetsImportUrl')}
+              </Text>
             </Pressable>
             <Pressable
               onPress={() => {
@@ -752,7 +783,7 @@ export function AssetsScreen({
               ]}
             >
               <Text style={[styles.sheetOptionText, { color: colors.ink3, fontWeight: '600' }]}>
-                取消
+                {t('common.cancel')}
               </Text>
             </Pressable>
           </View>
@@ -767,8 +798,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   topBar: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
+    paddingTop: 8,
     paddingBottom: 10,
     gap: 10,
   },
@@ -783,7 +813,8 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 11,
     minHeight: 38,
-    borderRadius: 11,
+    borderRadius: 12,
+    borderCurve: 'continuous',
   },
   searchInput: {
     flex: 1,
@@ -817,6 +848,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     minHeight: 38,
     borderRadius: 999,
+    borderCurve: 'continuous',
   },
   uploadText: {
     fontSize: 13.5,
@@ -824,6 +856,7 @@ const styles = StyleSheet.create({
   },
   center: {
     flex: 1,
+    minHeight: 240,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -832,6 +865,9 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
     gap: 8,
   },
+  gridEmpty: {
+    flexGrow: 1,
+  },
   gridRow: {
     gap: 8,
   },
@@ -839,6 +875,7 @@ const styles = StyleSheet.create({
     flex: 1,
     aspectRatio: 1,
     borderRadius: 10,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   tileImg: {
@@ -878,6 +915,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 3,
     borderRadius: 6,
+    borderCurve: 'continuous',
   },
   videoBadgeText: {
     color: '#ffffff',
@@ -891,7 +929,8 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
   },
   sheetCard: {
-    borderRadius: 16,
+    borderRadius: 24,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   sheetTitle: {

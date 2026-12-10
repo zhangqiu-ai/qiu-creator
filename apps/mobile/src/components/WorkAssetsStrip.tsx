@@ -1,6 +1,7 @@
 import { Image } from 'expo-image';
 import React from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useLocale, t } from '../i18n';
 import { hapticLight } from '../lib/haptics';
 import type { ResolvedWorkAsset } from '../lib/workMedia';
 import { useTheme } from '../theme/theme';
@@ -19,6 +20,7 @@ export function WorkAssetsStrip({
   onPressAsset,
   onPressInsert,
 }: WorkAssetsStripProps): React.JSX.Element {
+  useLocale();
   const { theme } = useTheme();
   const { colors } = theme;
 
@@ -36,7 +38,9 @@ export function WorkAssetsStrip({
       <View style={styles.headerRow}>
         <View style={styles.titleRow}>
           <SymbolIcon name="photo.on.rectangle.angled" size={14} color={colors.ink2} />
-          <Text style={[styles.title, { color: colors.ink2 }]}>本篇素材（{assets.length}）</Text>
+          <Text style={[styles.title, { color: colors.ink2, fontVariant: ['tabular-nums'] }]}>
+            {t('mobile.stripTitle', { count: assets.length })}
+          </Text>
           {loading && <ActivityIndicator size="small" color={colors.ink3} style={styles.spinner} />}
         </View>
 
@@ -45,7 +49,8 @@ export function WorkAssetsStrip({
             hapticLight();
             onPressInsert();
           }}
-          accessibilityLabel="插入素材"
+          hitSlop={8}
+          accessibilityLabel={t('mobile.stripInsertBtn')}
           style={({ pressed }) => [
             styles.insertBtn,
             {
@@ -55,7 +60,9 @@ export function WorkAssetsStrip({
           ]}
         >
           <SymbolIcon name="plus" size={12} color={colors.accent} weight="bold" />
-          <Text style={[styles.insertBtnText, { color: colors.accent }]}>插入素材</Text>
+          <Text style={[styles.insertBtnText, { color: colors.accent }]}>
+            {t('mobile.stripInsertBtn')}
+          </Text>
         </Pressable>
       </View>
 
@@ -74,7 +81,7 @@ export function WorkAssetsStrip({
                   hapticLight();
                   onPressAsset(asset, index);
                 }}
-                accessibilityLabel={`檢視素材 ${asset.label}`}
+                accessibilityLabel={t('mobile.stripViewAssetA11y', { label: asset.label })}
                 style={({ pressed }) => [
                   styles.thumbCard,
                   {
@@ -109,14 +116,16 @@ export function WorkAssetsStrip({
                       style={[styles.placeholderLabel, { color: colors.ink3 }]}
                       numberOfLines={1}
                     >
-                      {asset.missing ? '遺失' : asset.label}
+                      {asset.missing ? t('mobile.stripMissing') : asset.label}
                     </Text>
                   </View>
                 )}
 
                 {asset.isCover && (
                   <View style={[styles.badge, { backgroundColor: colors.accent }]}>
-                    <Text style={styles.badgeText}>封面</Text>
+                    <Text style={[styles.badgeText, { color: colors.onAccent }]}>
+                      {t('mobile.stripCoverBadge')}
+                    </Text>
                   </View>
                 )}
 
@@ -136,7 +145,8 @@ export function WorkAssetsStrip({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 14,
+    borderRadius: 16,
+    borderCurve: 'continuous',
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 10,
@@ -167,6 +177,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     minHeight: 28,
     borderRadius: 999,
+    borderCurve: 'continuous',
   },
   insertBtnText: {
     fontSize: 12.5,
@@ -180,6 +191,7 @@ const styles = StyleSheet.create({
     width: 78,
     height: 78,
     borderRadius: 10,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
   thumbImg: {
@@ -203,10 +215,10 @@ const styles = StyleSheet.create({
     top: 5,
     paddingHorizontal: 5,
     paddingVertical: 1.5,
-    borderRadius: 5,
+    borderRadius: 6,
+    borderCurve: 'continuous',
   },
   badgeText: {
-    color: '#ffffff',
     fontSize: 9.5,
     fontWeight: '700',
   },

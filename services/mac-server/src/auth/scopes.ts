@@ -148,6 +148,12 @@ const DEVICE_EXTRA_ROUTES = new Set([
   'HEAD /api/v1/ai/settings',
   'GET /api/v1/ai/usage',
   'HEAD /api/v1/ai/usage',
+  // Shared non-secret AI model switcher and output-language / last-model preferences
+  'GET /api/v1/ai/models',
+  'HEAD /api/v1/ai/models',
+  'GET /api/v1/ai/preferences',
+  'HEAD /api/v1/ai/preferences',
+  'PATCH /api/v1/ai/preferences',
   // AI estimation and job lifecycle
   'POST /api/v1/ai/estimate',
   'POST /api/v1/ai/jobs',
@@ -157,11 +163,12 @@ const DEVICE_EXTRA_ROUTES = new Set([
   'HEAD /api/v1/ai/jobs/:id',
   'POST /api/v1/ai/jobs/:id/cancel',
   'POST /api/v1/ai/jobs/:id/retry',
-  // Prompt library reads for mobile AI workflows
+  // Prompt library reads and variable preview for mobile AI workflows
   'GET /api/v1/ai/prompts',
   'HEAD /api/v1/ai/prompts',
   'GET /api/v1/ai/prompts/:id',
   'HEAD /api/v1/ai/prompts/:id',
+  'POST /api/v1/ai/prompts/preview',
   // WeChat draft send & status (masked account list + publications; never Cloudflare/relay deploy/secrets)
   'GET /api/v1/publishing/accounts',
   'HEAD /api/v1/publishing/accounts',

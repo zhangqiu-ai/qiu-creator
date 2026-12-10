@@ -65,7 +65,7 @@ export function registerEventRoutes(
     {
       schema: {
         description:
-          'Server-Sent Events stream of change events (event name = action, id = seq, data = ChangeEvent JSON). Send `Last-Event-ID` or `?since=` to replay missed events. A `: ping` comment is sent every 15s. The owner also gets `agent.activity` blocks (no id, not replayed; data = AgentActivityEvent JSON, QC-096) and `conversation.stream` blocks (頁間 reply deltas and endings; no id, not replayed: after a reconnect read the text with `GET /api/v1/works/:id/conversation`; data = ConversationStreamEvent JSON, QC-208).',
+          'Server-Sent Events stream of change events (event name = action, id = seq, data = ChangeEvent JSON). Send `Last-Event-ID` or `?since=` to replay missed events. A `: ping` comment is sent every 15s. The owner and paired devices also get `agent.activity` blocks (no id, not replayed; data = AgentActivityEvent JSON, QC-096) and `conversation.stream` blocks (頁間 reply deltas and endings; no id, not replayed: after a reconnect read the text with `GET /api/v1/works/:id/conversation`; data = ConversationStreamEvent JSON, QC-208).',
         querystring: EventsQuerySchema,
       },
     },
@@ -96,16 +96,17 @@ export function registerEventRoutes(
         if (visible(event)) writeEvent(res, event);
       };
       const unsubscribeChanges = feed.subscribe(send);
-      // QC-096: agent live status goes to the app (owner) only.
+      const isAppClient = req.principal?.kind === 'owner' || req.principal?.kind === 'device';
+      // QC-096: agent live status goes to app clients (owner and paired devices) only.
       const unsubscribeAgents =
-        agents !== undefined && req.principal?.kind === 'owner'
+        agents !== undefined && isAppClient
           ? agents.subscribe((event) => {
               writeAgentEvent(res, event);
             })
           : () => undefined;
-      // QC-208: 頁間 deltas go to the app (owner) only.
+      // QC-208: conversation reply deltas go to app clients (owner and paired devices) only.
       const unsubscribeConversation =
-        conversation !== undefined && req.principal?.kind === 'owner'
+        conversation !== undefined && isAppClient
           ? conversation.subscribe((event) => {
               writeConversationEvent(res, event);
             })
