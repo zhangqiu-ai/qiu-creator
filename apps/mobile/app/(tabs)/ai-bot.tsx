@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { AiBotScreen } from '../../../src/screens/AiBotScreen';
+import { AiBotScreen } from '../../src/screens/AiBotScreen';
 
 export default function AiBotTabRoute(): React.JSX.Element {
   const router = useRouter();
@@ -11,7 +11,7 @@ export default function AiBotTabRoute(): React.JSX.Element {
         router.push(`/work/${workId}`);
       }}
       onOpenConnect={() => {
-        router.navigate('/settings/connection');
+        router.push('/settings/connection');
       }}
     />
   );

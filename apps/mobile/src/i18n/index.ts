@@ -251,12 +251,19 @@ function ensureExpoLocalizationLoaded(): Promise<void> {
 
 let currentPreference: LanguagePreference = 'system';
 let activeLocale: Locale = resolveLocale(currentPreference, readSystemLocaleTags());
+let storeRevision = 0;
 const listeners = new Set<() => void>();
 
 function notifyListeners(): void {
+  storeRevision += 1;
   for (const listener of listeners) {
     listener();
   }
+}
+
+/** Monotonic primitive revision counter for `useSyncExternalStore` snapshot stability. */
+export function getStoreRevision(): number {
+  return storeRevision;
 }
 
 function recomputeActiveLocale(): boolean {
@@ -333,9 +340,10 @@ export async function hydrateLanguagePreference(): Promise<Locale> {
   return activeLocale;
 }
 
-/** React hook returning the active `Locale`; re-renders whenever language changes. */
+/** React hook returning the active `Locale`; re-renders whenever language or i18n runtime changes. */
 export function useLocale(): Locale {
-  return useSyncExternalStore(subscribe, getLocale, getLocale);
+  useSyncExternalStore(subscribe, getStoreRevision, getStoreRevision);
+  return activeLocale;
 }
 
 /** React hook returning the current `LanguagePreference` (`'system' | Locale`). */

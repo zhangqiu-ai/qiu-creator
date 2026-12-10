@@ -60,6 +60,13 @@ function AdaptiveRoot(): React.JSX.Element {
         >
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen
+            name="settings/connection"
+            options={{
+              title: t('mobile.headerConnection'),
+              headerBackTitle: t('mobile.headerSettings'),
+            }}
+          />
+          <Stack.Screen
             name="work/[id]"
             options={{
               title: t('mobile.headerWorkEdit'),

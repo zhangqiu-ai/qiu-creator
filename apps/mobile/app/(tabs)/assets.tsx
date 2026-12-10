@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { AssetsScreen } from '../../../src/screens/AssetsScreen';
+import { AssetsScreen } from '../../src/screens/AssetsScreen';
 
 export default function AssetsTabRoute(): React.JSX.Element {
   const router = useRouter();
@@ -8,7 +8,7 @@ export default function AssetsTabRoute(): React.JSX.Element {
   return (
     <AssetsScreen
       onOpenConnect={() => {
-        router.navigate('/settings/connection');
+        router.push('/settings/connection');
       }}
     />
   );

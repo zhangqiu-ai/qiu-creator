@@ -862,7 +862,7 @@ const styles = StyleSheet.create({
   },
   gridContent: {
     paddingHorizontal: 16,
-    paddingBottom: 32,
+    paddingBottom: 104,
     gap: 8,
   },
   gridEmpty: {

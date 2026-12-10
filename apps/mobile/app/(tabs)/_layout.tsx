@@ -1,7 +1,9 @@
-import { NativeTabs } from 'expo-router/native-tabs';
+import { Tabs } from 'expo-router';
 import React from 'react';
+import { ConnectionPill } from '../../src/components/ConnectionPill';
+import { LiquidGlassTabBar } from '../../src/components/LiquidGlassTabBar';
+import { SymbolIcon } from '../../src/components/SymbolIcon';
 import { t, useLocale } from '../../src/i18n';
-import { hapticSelection } from '../../src/lib/haptics';
 import { useTheme } from '../../src/theme/theme';
 
 export default function TabsLayout(): React.JSX.Element {
@@ -10,45 +12,73 @@ export default function TabsLayout(): React.JSX.Element {
   const { colors } = theme;
 
   return (
-    <NativeTabs
-      sidebarAdaptable={false}
-      tintColor={colors.accent}
-      blurEffect={theme.isDark ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'}
-      minimizeBehavior="automatic"
-      unstable_nativeProps={{
-        colorScheme: theme.isDark ? 'dark' : 'light',
-        nativeContainerStyle: { backgroundColor: colors.bg },
-      }}
-      screenListeners={{
-        tabPress: () => {
-          hapticSelection();
+    <Tabs
+      tabBar={(props) => <LiquidGlassTabBar {...props} />}
+      screenOptions={{
+        headerTintColor: colors.accent,
+        headerStyle: {
+          backgroundColor: colors.bg,
+        },
+        headerTitleStyle: {
+          color: colors.ink,
+          fontWeight: '700',
+          fontSize: 17,
+        },
+        headerShadowVisible: false,
+        sceneStyle: {
+          backgroundColor: colors.bg,
         },
       }}
     >
-      <NativeTabs.Trigger name="ai-bot">
-        <NativeTabs.Trigger.Icon sf={{ default: 'sparkles', selected: 'sparkles' }} />
-        <NativeTabs.Trigger.Label>{t('mobile.tabAiBot')}</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
+      <Tabs.Screen
+        name="ai-bot"
+        options={{
+          title: t('mobile.tabAiBot'),
+          headerTitle: t('mobile.headerAiBot'),
+          headerRight: () => <ConnectionPill compact />,
+          headerRightContainerStyle: { paddingRight: 14 },
+          tabBarIcon: ({ color, size }) => <SymbolIcon name="sparkles" size={size} color={color} />,
+        }}
+      />
 
-      <NativeTabs.Trigger name="(works)">
-        <NativeTabs.Trigger.Icon sf={{ default: 'doc.text', selected: 'doc.text.fill' }} />
-        <NativeTabs.Trigger.Label>{t('mobile.tabWorks')}</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
+      <Tabs.Screen
+        name="index"
+        options={{
+          title: t('mobile.tabWorks'),
+          headerTitle: t('mobile.headerWorks'),
+          headerRight: () => <ConnectionPill compact />,
+          headerRightContainerStyle: { paddingRight: 14 },
+          tabBarIcon: ({ color, focused, size }) => (
+            <SymbolIcon name={focused ? 'doc.text.fill' : 'doc.text'} size={size} color={color} />
+          ),
+        }}
+      />
 
-      <NativeTabs.Trigger name="assets">
-        <NativeTabs.Trigger.Icon
-          sf={{
-            default: 'photo.on.rectangle.angled',
-            selected: 'photo.fill.on.rectangle.fill',
-          }}
-        />
-        <NativeTabs.Trigger.Label>{t('mobile.tabAssets')}</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
+      <Tabs.Screen
+        name="assets"
+        options={{
+          title: t('mobile.tabAssets'),
+          headerTitle: t('mobile.headerAssets'),
+          tabBarIcon: ({ color, focused, size }) => (
+            <SymbolIcon
+              name={focused ? 'photo.fill.on.rectangle.fill' : 'photo.on.rectangle.angled'}
+              size={size}
+              color={color}
+            />
+          ),
+        }}
+      />
 
-      <NativeTabs.Trigger name="settings">
-        <NativeTabs.Trigger.Icon sf={{ default: 'gearshape', selected: 'gearshape.fill' }} />
-        <NativeTabs.Trigger.Label>{t('mobile.tabSettings')}</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-    </NativeTabs>
+      <Tabs.Screen
+        name="settings"
+        options={{
+          title: t('mobile.tabSettings'),
+          headerTitle: t('mobile.headerSettings'),
+          tabBarIcon: ({ color, focused, size }) => (
+            <SymbolIcon name={focused ? 'gearshape.fill' : 'gearshape'} size={size} color={color} />
+          ),
+        }}
+      />
+    </Tabs>
   );
 }
