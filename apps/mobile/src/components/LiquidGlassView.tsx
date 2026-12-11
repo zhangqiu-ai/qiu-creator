@@ -137,33 +137,23 @@ export function LiquidGlassView({
 
   if (useRealGlass) {
     return (
-      <View
+      <GlassView
+        glassEffectStyle={variant}
+        isInteractive={isInteractive}
+        tintColor={tintColor}
+        colorScheme={scheme}
         style={[
+          styles.inner,
           {
             borderRadius: radius,
             borderCurve: 'continuous',
           },
-          shadowStyle,
           style,
+          contentStyle,
         ]}
       >
-        <GlassView
-          glassEffectStyle={variant}
-          isInteractive={isInteractive}
-          tintColor={tintColor}
-          colorScheme={scheme}
-          style={[
-            styles.inner,
-            {
-              borderRadius: radius,
-              borderCurve: 'continuous',
-            },
-            contentStyle,
-          ]}
-        >
-          {children}
-        </GlassView>
-      </View>
+        {children}
+      </GlassView>
     );
   }
 
