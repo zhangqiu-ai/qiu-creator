@@ -1,3 +1,9 @@
+## QC-245: iOS 27.0 模擬器深淺色 10 畫面 Shadowrocket 級視覺驗收與原生效能微調
+
+**Priority:** P0 | **Assignee:** qc-mobile | **Tags:** mobile, verification, ui
+
+**Done:** 2026-12-11。於 `qiu-creator iPhone`（iOS 27.0）執行含 `ExpoGlassEffect` 原生連結的完整 Xcode 建置與真實 6 位配對碼實測，逐張目視驗收 Works／AI Bot／Assets／Settings／Connection 深淺色共 10 張截圖（0 RedBox、0 Crash、淺色模式狀態列 100% 清晰、AI Bot 輸入框零重疊、設定／連線頁完全達成 Shadowrocket Inset Grouped 質感、底欄呈現真實光學折射）。實機微調 `LiquidGlassView.tsx`：於原生 `GlassView` 分支移除外層多餘 `shadowStyle`，消除 RN `RCTViewComponentView` 陰影提示。驗證：Prettier、ESLint（0 錯）、`@qiu-creator/mobile` typecheck 與 60/60 單元測試全綠；臨時服務與暫存目錄已清理。
+
 ## QC-244: 修復 AI Bot 輸入框重疊並精簡作品庫／素材庫／導覽列為 Shadowrocket 原生質感
 
 **Priority:** P0 | **Assignee:** qc-bugfix | **Tags:** mobile, ui, bugfix

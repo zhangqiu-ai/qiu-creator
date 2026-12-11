@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-11 · 合併 QC-245 iOS 27.0 模擬器深淺色 10 畫面 Shadowrocket 級視覺驗收
+
+- 實機模擬器深淺色 10 張截圖全過（0 RedBox／0 Crash），移除原生 `GlassView` 外層多餘陰影警告；60/60 單元測試全綠，進入 TestFlight Build 4 發布。
+
 ## 2026-12-11 · 合併 QC-244 修復 AI Bot 輸入框重疊與主頁 Shadowrocket 極簡化
 
 - 修正 AI Bot 輸入框被底欄遮擋、精簡空狀態與單層頂列、把作品庫／素材庫 `+` 移入 `headerRight` 並移除素材 `•••` 角標遮擋，統一磨砂導覽列與無外框 `20pt` 卡片；60/60 測試與 iOS bundle 匯出全綠。
