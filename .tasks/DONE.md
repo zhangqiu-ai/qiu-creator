@@ -1,3 +1,9 @@
+## QC-248: 修復素材 3 欄網格尾項巨圖、補齊常駐搜尋與左滑刪除、修正連線主機名與狀態矛盾
+
+**Priority:** P0 | **Assignee:** qc-frontend | **Tags:** mobile, ui, bugfix
+
+**Done:** 2026-12-11。一次修掉實機影片中作品庫、素材庫、設定頁與連線頁的四類問題：（1）`WorksScreen.tsx` 與 `AssetsScreen.tsx` 於 `headerRight` 加入常駐 `🔍` 搜尋按鈕，將搜尋列移出 `ListHeaderComponent` 為 `FlatList` 上方 sticky 列（自動 focus＋iOS「取消」按鈕）；（2）`WorksScreen.tsx` 作品卡片支援原生左滑露出紅色「刪除」鈕（確認 Alert＋`works.trash` 帶 `If-Match` 與 409 重試）；（3）`AssetsScreen.tsx` 以實測容器寬度鎖定 `tileSize` 固定像素寬高，根治 3 欄尾列單張／雙張撐滿整行巨圖 Bug；（4）`SettingsScreen.tsx` 與 `ConnectScreen.tsx` 改由 `remoteUrl`/`lanUrl` 解析 Mac 主機名（不再顯示 `iPhone`）、僅於 `reachable === true` 顯示綠字延遲（消除未連線卻亮 55ms 矛盾）、統一 `Mac` 大小寫與 `v0.2.0 (build)`／`v0.1.0` 版本格式。設計參考庫 `qiuge-design`（commit `44288e6`）已查，無新增適用卡片。驗證：Prettier、ESLint（0 錯）、typecheck、單元測試 60/60 與 `expo export --platform ios`（2,296 模組）全綠。
+
 ## QC-246: 修復 AI 對話 empty rewrite、AI 路由免 4 秒 LAN 逾時與強化刪除草稿
 
 **Priority:** P0 | **Assignee:** qc-backend | **Tags:** backend, mobile, bugfix
