@@ -8,14 +8,23 @@ import Constants from 'expo-constants';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActionSheetIOS,
+  ActivityIndicator,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import {
   AiModelPickerSheet,
   type AiModelError,
   type AiModelItem,
 } from '../components/AiModelPickerSheet';
-import { SegmentedControl } from '../components/SegmentedControl';
-import { SymbolIcon } from '../components/SymbolIcon';
+import { InsetRow, InsetSection } from '../components/InsetGroup';
+import { TAB_BAR_CLEARANCE } from '../components/LiquidGlassTabBar';
+import { OptionPickerSheet, type OptionPickerItem } from '../components/OptionPickerSheet';
 import {
   getSystemLocale,
   LANGUAGE_PREFERENCES,
@@ -63,6 +72,17 @@ function localizedWechatPreset(theme: WechatLayoutTheme): string {
   }
 }
 
+function localizedThemeLabel(pref: ThemePreference): string {
+  switch (pref) {
+    case 'system':
+      return t('mobile.settingsThemeSystem');
+    case 'light':
+      return t('mobile.settingsThemeLight');
+    case 'dark':
+      return t('mobile.settingsThemeDark');
+  }
+}
+
 export function SettingsScreen({
   showTitle = false,
   onOpenConnection,
@@ -71,7 +91,7 @@ export function SettingsScreen({
   const locale = useLocale();
   const langPref = useLanguagePreference();
   const { theme, preference: themePref, setPreference: setThemePref } = useTheme();
-  const { colors, v2, hairline, isDark } = theme;
+  const { colors, isDark } = theme;
   const {
     client,
     status,
@@ -96,6 +116,10 @@ export function SettingsScreen({
   const [savingPref, setSavingPref] = useState(false);
   const [modelSheetOpen, setModelSheetOpen] = useState(false);
 
+  // Picker sheets
+  const [themeSheetOpen, setThemeSheetOpen] = useState(false);
+  const [langSheetOpen, setLangSheetOpen] = useState(false);
+
   const [readyProviderCount, setReadyProviderCount] = useState<number | null>(null);
   const [usageSummary, setUsageSummary] = useState<{ calls: number; costUsd: number } | null>(null);
   const [textScript, setTextScript] = useState<TextScript | null>(null);
@@ -108,13 +132,30 @@ export function SettingsScreen({
   const [clearingCache, setClearingCache] = useState(false);
   const [cacheMessage, setCacheMessage] = useState<string | null>(null);
 
-  const themeOptions = useMemo<readonly { value: ThemePreference; label: string }[]>(
+  const systemResolvedLocale = getSystemLocale();
+
+  const themeOptions = useMemo<readonly OptionPickerItem<ThemePreference>[]>(
     () => [
       { value: 'system', label: t('mobile.settingsThemeSystem') },
       { value: 'light', label: t('mobile.settingsThemeLight') },
       { value: 'dark', label: t('mobile.settingsThemeDark') },
     ],
     [locale],
+  );
+
+  const languageOptions = useMemo<readonly OptionPickerItem<LanguagePreference>[]>(
+    () =>
+      LANGUAGE_PREFERENCES.map((pref) => ({
+        value: pref,
+        label: pref === 'system' ? t('mobile.settingsLanguageSystem') : LOCALE_NAMES[pref],
+        subtitle:
+          pref === 'system'
+            ? t('mobile.settingsLanguageSystemHint', {
+                name: LOCALE_NAMES[systemResolvedLocale],
+              })
+            : undefined,
+      })),
+    [locale, systemResolvedLocale],
   );
 
   const refreshOfflineCount = useCallback(async () => {
@@ -218,6 +259,35 @@ export function SettingsScreen({
     }
   };
 
+  const handleOpenThemePicker = () => {
+    hapticLight();
+    if (Platform.OS === 'ios') {
+      const order: readonly ThemePreference[] = ['system', 'light', 'dark'];
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          title: t('mobile.settingsThemeLabel'),
+          options: [
+            t('mobile.settingsThemeSystem'),
+            t('mobile.settingsThemeLight'),
+            t('mobile.settingsThemeDark'),
+            t('common.cancel'),
+          ],
+          cancelButtonIndex: 3,
+          userInterfaceStyle: isDark ? 'dark' : 'light',
+        },
+        (buttonIndex) => {
+          const picked = order[buttonIndex];
+          if (picked !== undefined) {
+            hapticSelection();
+            setThemePref(picked);
+          }
+        },
+      );
+      return;
+    }
+    setThemeSheetOpen(true);
+  };
+
   const handleLanguageChange = (pref: LanguagePreference) => {
     hapticSelection();
     void setLanguagePreference(pref);
@@ -274,475 +344,284 @@ export function SettingsScreen({
 
   const effectiveLatency = (activeRoute === 'lan' ? lanLatencyMs : remoteLatencyMs) ?? latencyMs;
 
-  const connectionStatusDotColor =
-    status === 'online'
-      ? isDark
-        ? '#4CDB90'
-        : colors.ok
-      : status === 'reconnecting'
-        ? isDark
-          ? '#FABE52'
-          : colors.warn
-        : status === 'unconfigured'
-          ? colors.ink3
-          : isDark
-            ? '#FF7A75'
-            : colors.bad;
+  const okTint = isDark ? '#30D158' : colors.ok;
+  const warnTint = isDark ? '#FFD60A' : colors.warn;
+  const badTint = isDark ? '#FF453A' : colors.bad;
 
-  const connectionSubtitle =
+  const connectionIconTint =
+    status === 'online'
+      ? okTint
+      : status === 'reconnecting'
+        ? warnTint
+        : status === 'offline'
+          ? badTint
+          : colors.ink3;
+
+  const routeShortLabel =
+    activeRoute === 'lan' ? t('mobile.connRouteLan') : t('mobile.connRouteRemote');
+
+  const connectionValue =
     status === 'online'
       ? effectiveLatency !== null
-        ? `${
-            activeRoute === 'lan'
-              ? t('mobile.connStatusOnlineLan')
-              : t('mobile.connStatusOnlineRemote')
-          } · ${String(effectiveLatency)}ms`
-        : activeRoute === 'lan'
-          ? t('mobile.connStatusOnlineLan')
-          : t('mobile.connStatusOnlineRemote')
+        ? t('mobile.connRouteLatency', { label: routeShortLabel, ms: effectiveLatency })
+        : routeShortLabel
       : status === 'reconnecting'
         ? t('mobile.connStatusChecking')
         : status === 'offline'
           ? t('mobile.connStatusOffline')
-          : t('mobile.connStatusUnpaired');
+          : t('mobile.settingsServerNotConnected');
 
-  const systemResolvedLocale = getSystemLocale();
+  const currentLanguageLabel =
+    langPref === 'system' ? t('mobile.settingsLanguageSystem') : LOCALE_NAMES[langPref];
+
   const appVersion = Constants.expoConfig?.version ?? '0.2.0';
   const syncChannelText = syncMode === 'sse' ? 'SSE' : syncMode === 'polling' ? 'Polling' : '—';
+
+  const usageValue =
+    usageSummary === null
+      ? '—'
+      : usageSummary.costUsd > 0
+        ? `${t('mobile.settingsUsageCalls', { calls: usageSummary.calls })} · $${usageSummary.costUsd.toFixed(2)}`
+        : t('mobile.settingsUsageCalls', { calls: usageSummary.calls });
+
+  const providersText =
+    readyProviderCount === null
+      ? '—'
+      : readyProviderCount > 0
+        ? t('mobile.settingsAiProvidersReady', { count: readyProviderCount })
+        : t('mobile.settingsAiProvidersNone');
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: TAB_BAR_CLEARANCE + 24 }]}
         showsVerticalScrollIndicator={false}
       >
         {showTitle && (
           <Text style={[styles.padTitle, { color: colors.ink }]}>{t('mobile.headerSettings')}</Text>
         )}
 
-        {/* Section 1: Mac Connection & Pairing */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionHeader, { color: colors.ink3 }]}>
-            {t('mobile.settingsSectionMac')}
-          </Text>
-          <Pressable
+        {/* Group 1: Mac Connection */}
+        <InsetSection title={t('mobile.settingsSectionMac')}>
+          <InsetRow
+            icon="laptopcomputer"
+            iconColor={connectionIconTint}
+            title={t('mobile.settingsMacRowTitle')}
+            subtitle={sessionName ?? undefined}
+            chevron
+            isLast
             onPress={handleOpenConnection}
-            accessibilityRole="button"
-            accessibilityLabel={t('mobile.settingsMacRowTitle')}
-            style={({ pressed }) => [
-              styles.groupedCard,
-              styles.heroRow,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.line,
-                borderWidth: hairline,
-                opacity: pressed ? 0.78 : 1,
-              },
-            ]}
-          >
-            <View style={[styles.macIconWrap, { backgroundColor: colors.sunken }]}>
-              <SymbolIcon name="laptopcomputer" size={20} color={colors.ink} />
-            </View>
-            <View style={styles.heroTextCol}>
-              <View style={styles.heroTitleRow}>
-                <Text style={[styles.rowTitle, { color: colors.ink }]} numberOfLines={1}>
-                  {sessionName ?? t('mobile.settingsMacRowTitle')}
-                </Text>
-                <View style={[styles.statusDot, { backgroundColor: connectionStatusDotColor }]} />
-              </View>
+            right={
               <Text
-                style={[styles.rowSubtitle, { color: colors.ink2, fontVariant: ['tabular-nums'] }]}
+                style={[
+                  styles.statusValue,
+                  {
+                    color:
+                      status === 'online'
+                        ? okTint
+                        : status === 'reconnecting'
+                          ? warnTint
+                          : colors.ink2,
+                  },
+                ]}
                 numberOfLines={1}
               >
-                {connectionSubtitle}
+                {connectionValue}
               </Text>
-            </View>
-            <SymbolIcon name="chevron.right" size={14} color={colors.ink3} />
-          </Pressable>
-        </View>
+            }
+          />
+        </InsetSection>
 
-        {/* Section 2: Appearance & Language */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionHeader, { color: colors.ink3 }]}>
-            {t('mobile.settingsSectionAppearance')}
-          </Text>
-          <View
-            style={[
-              styles.groupedCard,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.line,
-                borderWidth: hairline,
-              },
-            ]}
-          >
-            <View style={styles.blockRow}>
-              <Text style={[styles.rowTitle, { color: colors.ink }]}>
-                {t('mobile.settingsThemeLabel')}
-              </Text>
-              <SegmentedControl options={themeOptions} value={themePref} onChange={setThemePref} />
-            </View>
+        {/* Group 2: Appearance & Language */}
+        <InsetSection title={t('mobile.settingsSectionAppearance')}>
+          <InsetRow
+            icon="circle.lefthalf.filled"
+            title={t('mobile.settingsThemeLabel')}
+            value={localizedThemeLabel(themePref)}
+            chevron
+            onPress={handleOpenThemePicker}
+          />
+          <InsetRow
+            icon="globe"
+            title={t('mobile.settingsLanguageLabel')}
+            value={currentLanguageLabel}
+            chevron
+            isLast
+            onPress={() => {
+              hapticLight();
+              setLangSheetOpen(true);
+            }}
+          />
+        </InsetSection>
 
-            <View
-              style={[styles.dividerInset, { backgroundColor: colors.line, height: hairline }]}
-            />
-
-            <View style={styles.blockRow}>
-              <View style={styles.langHeaderRow}>
-                <Text style={[styles.rowTitle, { color: colors.ink }]}>
-                  {t('mobile.settingsLanguageLabel')}
-                </Text>
-                {langPref === 'system' && (
-                  <Text style={[styles.langHint, { color: colors.ink3 }]} numberOfLines={1}>
-                    {t('mobile.settingsLanguageSystemHint', {
-                      name: LOCALE_NAMES[systemResolvedLocale],
-                    })}
-                  </Text>
-                )}
-              </View>
-              <View style={styles.langGrid}>
-                {LANGUAGE_PREFERENCES.map((pref) => {
-                  const selected = langPref === pref;
-                  const label =
-                    pref === 'system' ? t('mobile.settingsLanguageSystem') : LOCALE_NAMES[pref];
-                  return (
-                    <Pressable
-                      key={pref}
-                      onPress={() => {
-                        handleLanguageChange(pref);
-                      }}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                      style={({ pressed }) => [
-                        styles.langOption,
-                        {
-                          backgroundColor: selected ? v2.actionPrimary : colors.sunken,
-                          opacity: pressed ? 0.78 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.langOptionText,
-                          {
-                            color: selected ? v2.onActionPrimary : colors.ink,
-                            fontWeight: selected ? '600' : '500',
-                          },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-          </View>
-        </View>
-
-        {/* Section 3: AI & Creation Preferences (when connected to Mac) */}
+        {/* Group 3: AI & Creation Preferences (when connected to Mac) */}
         {isConnected && (
-          <View style={styles.section}>
-            <Text style={[styles.sectionHeader, { color: colors.ink3 }]}>
-              {t('mobile.settingsSectionAi')}
-            </Text>
-            <View
-              style={[
-                styles.groupedCard,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.line,
-                  borderWidth: hairline,
-                },
-              ]}
-            >
-              <Pressable
-                onPress={() => {
-                  hapticLight();
-                  setModelSheetOpen(true);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={t('mobile.settingsDefaultModel')}
-                style={({ pressed }) => [styles.listRow, { opacity: pressed ? 0.72 : 1 }]}
-              >
-                <Text style={[styles.rowTitle, { color: colors.ink }]}>
-                  {t('mobile.settingsDefaultModel')}
-                </Text>
-                <View style={styles.rowValueGroup}>
-                  <Text style={[styles.rowValue, { color: colors.ink2 }]} numberOfLines={1}>
-                    {selectedModel?.model ?? t('mobile.botDefaultModel')}
-                  </Text>
-                  <SymbolIcon name="chevron.right" size={13} color={colors.ink3} />
-                </View>
-              </Pressable>
-
-              <View
-                style={[styles.dividerInset, { backgroundColor: colors.line, height: hairline }]}
-              />
-
-              <Pressable
-                onPress={() => {
-                  hapticLight();
-                  setModelSheetOpen(true);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={t('mobile.settingsOutputLanguage')}
-                style={({ pressed }) => [styles.listRow, { opacity: pressed ? 0.72 : 1 }]}
-              >
-                <Text style={[styles.rowTitle, { color: colors.ink }]}>
-                  {t('mobile.settingsOutputLanguage')}
-                </Text>
-                <View style={styles.rowValueGroup}>
-                  <Text style={[styles.rowValue, { color: colors.ink2 }]} numberOfLines={1}>
-                    {localizedOutputLanguage(outputLanguage)}
-                  </Text>
-                  <SymbolIcon name="chevron.right" size={13} color={colors.ink3} />
-                </View>
-              </Pressable>
-
-              <View
-                style={[styles.dividerInset, { backgroundColor: colors.line, height: hairline }]}
-              />
-
-              <View style={styles.listRow}>
-                <Text style={[styles.rowTitle, { color: colors.ink }]}>
-                  {t('mobile.settingsAiProvidersStatus')}
-                </Text>
+          <InsetSection title={t('mobile.settingsSectionAi')}>
+            <InsetRow
+              icon="sparkles"
+              title={t('mobile.settingsDefaultModel')}
+              value={selectedModel?.model ?? t('mobile.botDefaultModel')}
+              chevron
+              onPress={() => {
+                hapticLight();
+                setModelSheetOpen(true);
+              }}
+            />
+            <InsetRow
+              icon="globe"
+              title={t('mobile.settingsOutputLanguage')}
+              value={localizedOutputLanguage(outputLanguage)}
+              chevron
+              onPress={() => {
+                hapticLight();
+                setModelSheetOpen(true);
+              }}
+            />
+            <InsetRow
+              icon="cpu"
+              title={t('mobile.settingsAiProvidersStatus')}
+              right={
                 <Text
                   style={[
-                    styles.rowValue,
+                    styles.statusValue,
                     {
                       color:
                         readyProviderCount !== null && readyProviderCount > 0
-                          ? colors.ok
-                          : colors.ink3,
-                      fontVariant: ['tabular-nums'],
+                          ? okTint
+                          : colors.ink2,
                     },
                   ]}
                   numberOfLines={1}
                 >
-                  {readyProviderCount === null
-                    ? '—'
-                    : readyProviderCount > 0
-                      ? t('mobile.settingsAiProvidersReady', { count: readyProviderCount })
-                      : t('mobile.settingsAiProvidersNone')}
+                  {providersText}
                 </Text>
-              </View>
-
-              <View
-                style={[styles.dividerInset, { backgroundColor: colors.line, height: hairline }]}
-              />
-
-              <View style={styles.listRow}>
-                <Text style={[styles.rowTitle, { color: colors.ink }]}>
-                  {t('mobile.settingsMonthlyUsage')}
-                </Text>
-                <Text
-                  style={[styles.rowValue, { color: colors.ink2, fontVariant: ['tabular-nums'] }]}
-                  numberOfLines={1}
-                >
-                  {usageSummary === null
-                    ? '—'
-                    : usageSummary.costUsd > 0
-                      ? `${t('mobile.settingsUsageCalls', { calls: usageSummary.calls })} · $${usageSummary.costUsd.toFixed(2)}`
-                      : t('mobile.settingsUsageCalls', { calls: usageSummary.calls })}
-                </Text>
-              </View>
-
-              {textScript !== null && (
-                <>
-                  <View
-                    style={[
-                      styles.dividerInset,
-                      { backgroundColor: colors.line, height: hairline },
-                    ]}
-                  />
-                  <View style={styles.listRow}>
-                    <Text style={[styles.rowTitle, { color: colors.ink }]}>
-                      {t('mobile.settingsEditorFont')}
-                    </Text>
-                    <Text style={[styles.rowValue, { color: colors.ink2 }]} numberOfLines={1}>
-                      {LOCALE_NAMES[textScript]}
-                    </Text>
-                  </View>
-                </>
-              )}
-
-              {wechatPreset !== null && (
-                <>
-                  <View
-                    style={[
-                      styles.dividerInset,
-                      { backgroundColor: colors.line, height: hairline },
-                    ]}
-                  />
-                  <View style={styles.listRow}>
-                    <Text style={[styles.rowTitle, { color: colors.ink }]}>
-                      {t('mobile.settingsWechatPreset')}
-                    </Text>
-                    <Text style={[styles.rowValue, { color: colors.ink2 }]} numberOfLines={1}>
-                      {localizedWechatPreset(wechatPreset)}
-                    </Text>
-                  </View>
-                </>
-              )}
-            </View>
-          </View>
+              }
+            />
+            <InsetRow
+              icon="chart.bar"
+              title={t('mobile.settingsMonthlyUsage')}
+              value={usageValue}
+            />
+            <InsetRow
+              icon="textformat"
+              title={t('mobile.settingsEditorFont')}
+              value={textScript !== null ? LOCALE_NAMES[textScript] : '—'}
+            />
+            <InsetRow
+              icon="doc.richtext"
+              title={t('mobile.settingsWechatPreset')}
+              value={wechatPreset !== null ? localizedWechatPreset(wechatPreset) : '—'}
+              isLast
+            />
+          </InsetSection>
         )}
 
-        {/* Section 4: Offline Drafts & Local Cache */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionHeader, { color: colors.ink3 }]}>
-            {t('mobile.settingsSectionStorage')}
-          </Text>
-          <View
-            style={[
-              styles.groupedCard,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.line,
-                borderWidth: hairline,
-              },
-            ]}
-          >
-            <View style={styles.listRow}>
-              <View style={styles.rowTitleStack}>
-                <Text style={[styles.rowTitle, { color: colors.ink }]}>
-                  {t('mobile.settingsOfflineDraftsLabel')}
-                </Text>
-                <Text
-                  style={[
-                    styles.rowSubtitle,
-                    {
-                      color: offlineCount > 0 ? colors.warn : colors.ink3,
-                      fontVariant: ['tabular-nums'],
-                    },
-                  ]}
-                >
-                  {offlineCount > 0
-                    ? t('mobile.settingsOfflinePendingCount', { count: offlineCount })
-                    : t('mobile.settingsOfflineNone')}
-                </Text>
-              </View>
-              {offlineCount > 0 && isConnected && (
-                <Pressable
-                  onPress={() => {
+        {/* Group 4: Offline Drafts & Local Cache */}
+        <InsetSection
+          title={t('mobile.settingsSectionStorage')}
+          footer={syncMessage ?? t('mobile.settingsSecurityFooter')}
+        >
+          <InsetRow
+            icon="tray.full"
+            title={t('mobile.settingsOfflineDraftsLabel')}
+            subtitle={
+              offlineCount > 0 && isConnected
+                ? t('mobile.settingsOfflinePendingCount', { count: offlineCount })
+                : undefined
+            }
+            value={
+              offlineCount > 0 && isConnected
+                ? undefined
+                : offlineCount > 0
+                  ? t('mobile.settingsOfflinePendingCount', { count: offlineCount })
+                  : t('mobile.settingsOfflineNone')
+            }
+            disabled={syncingDrafts}
+            onPress={
+              offlineCount > 0 && isConnected
+                ? () => {
                     void handleSyncAllOffline();
-                  }}
-                  disabled={syncingDrafts}
-                  hitSlop={6}
-                  style={({ pressed }) => [
-                    styles.compactPillBtn,
-                    {
-                      backgroundColor: v2.actionPrimary,
-                      opacity: pressed || syncingDrafts ? 0.72 : 1,
-                    },
-                  ]}
-                >
-                  {syncingDrafts ? (
-                    <ActivityIndicator size="small" color={v2.onActionPrimary} />
-                  ) : (
-                    <Text style={[styles.compactPillText, { color: v2.onActionPrimary }]}>
-                      {t('mobile.settingsSyncAllNow')}
-                    </Text>
-                  )}
-                </Pressable>
-              )}
-            </View>
-
-            {syncMessage !== null && (
-              <View style={[styles.feedbackStrip, { backgroundColor: colors.sunken }]}>
-                <Text style={[styles.feedbackText, { color: colors.ink2 }]}>{syncMessage}</Text>
-              </View>
-            )}
-
-            <View
-              style={[styles.dividerInset, { backgroundColor: colors.line, height: hairline }]}
-            />
-
-            <Pressable
-              onPress={() => {
-                void handleClearImageCache();
-              }}
-              disabled={clearingCache}
-              accessibilityRole="button"
-              accessibilityLabel={t('mobile.settingsClearImageCache')}
-              style={({ pressed }) => [styles.listRow, { opacity: pressed ? 0.72 : 1 }]}
-            >
-              <Text style={[styles.rowTitle, { color: colors.ink }]}>
-                {t('mobile.settingsClearImageCache')}
-              </Text>
-              {clearingCache ? (
+                  }
+                : undefined
+            }
+            right={
+              offlineCount > 0 && isConnected ? (
+                syncingDrafts ? (
+                  <ActivityIndicator size="small" color={colors.accent} />
+                ) : (
+                  <Text style={[styles.actionValue, { color: colors.accent }]} numberOfLines={1}>
+                    {t('mobile.settingsSyncAllNow')}
+                  </Text>
+                )
+              ) : undefined
+            }
+          />
+          <InsetRow
+            icon="trash"
+            iconColor={colors.bad}
+            title={t('mobile.settingsClearImageCache')}
+            disabled={clearingCache}
+            isLast
+            onPress={() => {
+              void handleClearImageCache();
+            }}
+            right={
+              clearingCache ? (
                 <ActivityIndicator size="small" color={colors.ink3} />
               ) : cacheMessage !== null ? (
-                <Text style={[styles.rowValue, { color: colors.ok }]}>{cacheMessage}</Text>
-              ) : (
-                <SymbolIcon name="trash" size={15} color={colors.ink3} />
-              )}
-            </Pressable>
-          </View>
-        </View>
+                <Text style={[styles.statusValue, { color: okTint }]} numberOfLines={1}>
+                  {cacheMessage}
+                </Text>
+              ) : undefined
+            }
+          />
+        </InsetSection>
 
-        {/* Section 5: About & Security */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionHeader, { color: colors.ink3 }]}>
-            {t('mobile.settingsSectionAbout')}
-          </Text>
-          <View
-            style={[
-              styles.groupedCard,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.line,
-                borderWidth: hairline,
-              },
-            ]}
-          >
-            <View style={styles.listRow}>
-              <Text style={[styles.rowTitle, { color: colors.ink }]}>
-                {t('mobile.settingsAppVersion')}
-              </Text>
-              <Text
-                style={[styles.rowValue, { color: colors.ink2, fontVariant: ['tabular-nums'] }]}
-              >
-                v{appVersion}
-              </Text>
-            </View>
-
-            <View
-              style={[styles.dividerInset, { backgroundColor: colors.line, height: hairline }]}
-            />
-
-            <View style={styles.listRow}>
-              <Text style={[styles.rowTitle, { color: colors.ink }]}>
-                {t('mobile.settingsServerVersion')}
-              </Text>
-              <Text
-                style={[styles.rowValue, { color: colors.ink2, fontVariant: ['tabular-nums'] }]}
-              >
-                {serverVersion ?? t('mobile.settingsServerNotConnected')}
-              </Text>
-            </View>
-
-            <View
-              style={[styles.dividerInset, { backgroundColor: colors.line, height: hairline }]}
-            />
-
-            <View style={styles.listRow}>
-              <Text style={[styles.rowTitle, { color: colors.ink }]}>
-                {t('mobile.settingsSyncChannel')}
-              </Text>
-              <Text style={[styles.rowValue, { color: colors.ink2 }]}>{syncChannelText}</Text>
-            </View>
-          </View>
-        </View>
-
-        <Text style={[styles.footerText, { color: colors.ink3 }]}>
-          {t('mobile.settingsSecurityFooter')}
-        </Text>
+        {/* Group 5: About */}
+        <InsetSection title={t('mobile.settingsSectionAbout')}>
+          <InsetRow
+            icon="info.circle"
+            title={t('mobile.settingsAppVersion')}
+            value={`v${appVersion}`}
+          />
+          <InsetRow
+            icon="server.rack"
+            title={t('mobile.settingsServerVersion')}
+            value={serverVersion ?? t('mobile.settingsServerNotConnected')}
+          />
+          <InsetRow
+            icon="bolt.horizontal"
+            title={t('mobile.settingsSyncChannel')}
+            value={syncChannelText}
+            isLast
+          />
+        </InsetSection>
       </ScrollView>
+
+      <OptionPickerSheet
+        visible={themeSheetOpen}
+        title={t('mobile.settingsThemeLabel')}
+        options={themeOptions}
+        value={themePref}
+        onSelect={(next) => {
+          setThemePref(next);
+        }}
+        onClose={() => {
+          setThemeSheetOpen(false);
+        }}
+      />
+
+      <OptionPickerSheet
+        visible={langSheetOpen}
+        title={t('mobile.settingsLanguageLabel')}
+        options={languageOptions}
+        value={langPref}
+        onSelect={handleLanguageChange}
+        onClose={() => {
+          setLangSheetOpen(false);
+        }}
+      />
 
       <AiModelPickerSheet
         visible={modelSheetOpen}
@@ -776,8 +655,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 14,
-    paddingBottom: 112,
-    gap: 20,
+    gap: 22,
     maxWidth: 680,
     width: '100%',
     alignSelf: 'center',
@@ -788,143 +666,16 @@ const styles = StyleSheet.create({
     letterSpacing: -0.35,
     marginBottom: 2,
   },
-  section: {
-    gap: 8,
-  },
-  sectionHeader: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    paddingHorizontal: 4,
-  },
-  groupedCard: {
-    borderRadius: 14,
-    borderCurve: 'continuous',
-    overflow: 'hidden',
-  },
-  heroRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-    gap: 12,
-  },
-  macIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
-    borderCurve: 'continuous',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroTextCol: {
-    flex: 1,
-    gap: 3,
-  },
-  heroTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 999,
-  },
-  blockRow: {
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-    gap: 10,
-  },
-  langHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  langHint: {
-    fontSize: 12,
-    flexShrink: 1,
-  },
-  langGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  langOption: {
-    flexGrow: 1,
-    minWidth: '45%',
-    minHeight: 38,
-    borderRadius: 10,
-    borderCurve: 'continuous',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 10,
-  },
-  langOptionText: {
-    fontSize: 13.5,
-  },
-  listRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    minHeight: 48,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  rowTitleStack: {
-    flex: 1,
-    gap: 2,
-  },
-  rowTitle: {
-    fontSize: 15,
+  statusValue: {
+    fontSize: 15.5,
     fontWeight: '500',
-  },
-  rowSubtitle: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  rowValueGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    maxWidth: '55%',
-  },
-  rowValue: {
-    fontSize: 14,
+    fontVariant: ['tabular-nums'],
     textAlign: 'right',
     flexShrink: 1,
   },
-  dividerInset: {
-    marginLeft: 16,
-  },
-  compactPillBtn: {
-    height: 32,
-    paddingHorizontal: 12,
-    borderRadius: 9999,
-    borderCurve: 'continuous',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  compactPillText: {
-    fontSize: 12.5,
+  actionValue: {
+    fontSize: 15.5,
     fontWeight: '600',
-  },
-  feedbackStrip: {
-    marginHorizontal: 16,
-    marginBottom: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 8,
-    borderCurve: 'continuous',
-  },
-  feedbackText: {
-    fontSize: 12.5,
-  },
-  footerText: {
-    fontSize: 12,
-    textAlign: 'center',
-    marginTop: 2,
-    paddingHorizontal: 16,
+    textAlign: 'right',
   },
 });
