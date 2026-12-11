@@ -1,3 +1,9 @@
+## QC-244: 修復 AI Bot 輸入框重疊並精簡作品庫／素材庫／導覽列為 Shadowrocket 原生質感
+
+**Priority:** P0 | **Assignee:** qc-bugfix | **Tags:** mobile, ui, bugfix
+
+**Done:** 2026-12-11。全面消除影片中對比出的主頁佈局缺陷：（1）`AiBotScreen.tsx` 以 `TAB_BAR_CLEARANCE`＋鍵盤監聽修正底部輸入框被浮動 TabBar 裁切問題、將頂部多層浮動條收斂為單列圓角液態玻璃膠囊、將 3 張多段文字空狀態改為置中極簡標題＋3 顆單行晶片；（2）`WorksScreen.tsx` 與 `AssetsScreen.tsx` 將 `+` 移進導覽列 `headerRight`、移除素材縮圖右上角厚重 `•••` 遮擋徽章並補載入／錯誤 SF Symbol 退路、收斂頂部為單一搜尋膠囊＋單列篩選條，卡片改為無外框 `20pt` 連續圓角與 `colors.fill` 觸感回饋；（3）`app/(tabs)/_layout.tsx` 統一四頁磨砂玻璃導覽列與 `17pt Semibold` 標題。設計參考庫 `qiuge-design`（commit `44288e6`）借鑑 `agent-ui-copy-essential-information` 與 `alma-mobile-agent-native-remote-views`。驗證：Prettier、ESLint（0 錯）、typecheck、單元測試 60/60（含 `launch-safety`）與 `expo export --platform ios`（2,290 模組）全綠。
+
 ## QC-243-UI: 以 Shadowrocket InsetGroup 全面重構移動端設定頁與連線頁
 
 **Priority:** P0 | **Assignee:** qc-frontend | **Tags:** mobile, ui

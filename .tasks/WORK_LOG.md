@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-11 · 合併 QC-244 修復 AI Bot 輸入框重疊與主頁 Shadowrocket 極簡化
+
+- 修正 AI Bot 輸入框被底欄遮擋、精簡空狀態與單層頂列、把作品庫／素材庫 `+` 移入 `headerRight` 並移除素材 `•••` 角標遮擋，統一磨砂導覽列與無外框 `20pt` 卡片；60/60 測試與 iOS bundle 匯出全綠。
+
 ## 2026-12-11 · 合併 QC-243-UI Shadowrocket 規格設定頁與連線頁重構
 
 - 以 `InsetGroup` 重構 `SettingsScreen` 與 `ConnectScreen`，新增 `OptionPickerSheet` 與 `ConnectionSheets` 實現極簡分組＋次頁鑽取，全列統一 SF Symbol 與 `tabular-nums` 延遲；60/60 測試與 iOS bundle 匯出全綠。
