@@ -1,3 +1,9 @@
+## QC-249: 全螢幕 AI 助手沉浸式改版（單一 Context Header、內嵌卡片、Markdown 氣泡、失敗重試與鍵盤自動捲底）
+
+**Priority:** P1 | **Assignee:** qc-mobile | **Tags:** mobile, ai, ui
+
+**Done:** 2026-12-11。配合 QC-247 無底欄全螢幕架構徹底重構 `AiBotScreen.tsx`：（1）將原本 3 層固定橫幅與擠壓頂列收斂為單一可點兩行 Context 膠囊＋統一設定 Sheet（切作品／範圍／模型／刪草稿／新對話）；（2）自動建稿與四平台提取改為對話流內嵌互動卡片（附「打開作品」「刪除草稿」「查看四平台預覽 →」，絕不遮擋氣泡）；（3）補傳變體目標 `variant_revision`、失敗氣泡新增「重試」按鈕、鍵盤彈出自動隱藏快捷晶片並平滑 `scrollToEnd`、快捷列右緣加 5 階淡出漸層；（4）新增 `ChatMarkdownText.tsx` 渲染粗體／行內程式碼／清單，淺色使用者氣泡改為系統藍 `#007AFF`，統一命名為「AI 助手」。設計參考庫 `qiuge-design`（commit `44288e6`）借鑑 `alma-mobile-agent-native-remote-views`、`kubai-999-012-message-bubble`、`hark-chat-persistent-data-cards`。驗證：Prettier、ESLint（0 錯）、typecheck、單元測試 60/60 與 `expo export --platform ios`（2,294 模組）全綠。
+
 ## QC-248: 修復素材 3 欄網格尾項巨圖、補齊常駐搜尋與左滑刪除、修正連線主機名與狀態矛盾
 
 **Priority:** P0 | **Assignee:** qc-frontend | **Tags:** mobile, ui, bugfix
