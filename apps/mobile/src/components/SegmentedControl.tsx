@@ -1,5 +1,5 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { hapticSelection } from '../lib/haptics.ts';
 import { useTheme } from '../theme/theme.ts';
 
@@ -14,18 +14,66 @@ export interface SegmentedControlProps<T extends string> {
   onChange: (value: T) => void;
 }
 
+const TRACK_PADDING = 2;
+const PILL_SPRING = {
+  damping: 28,
+  stiffness: 380,
+  mass: 0.85,
+  useNativeDriver: true,
+} as const;
+
 export function SegmentedControl<T extends string>({
   options,
   value,
   onChange,
 }: SegmentedControlProps<T>): React.JSX.Element {
   const { theme } = useTheme();
-  const { colors, v2 } = theme;
+  const { colors, isDark } = theme;
+  const [trackWidth, setTrackWidth] = useState(0);
 
-  const trackBg = theme.isDark ? v2.bgPanel : v2.bgSelected;
-  const trackBorder = theme.isDark ? colors.line : 'rgba(36, 36, 41, 0.05)';
-  const thumbBg = theme.isDark ? v2.bgSelected : colors.surface;
-  const thumbBorder = theme.isDark ? colors.line : 'rgba(36, 36, 41, 0.06)';
+  const count = Math.max(1, options.length);
+  const selectedIndex = Math.max(
+    0,
+    options.findIndex((option) => option.value === value),
+  );
+  const segmentWidth = trackWidth > 0 ? (trackWidth - TRACK_PADDING * 2) / count : 0;
+
+  const translateX = useRef(new Animated.Value(0)).current;
+  const hasMeasuredRef = useRef(false);
+
+  useEffect(() => {
+    if (segmentWidth <= 0) return;
+    const targetX = selectedIndex * segmentWidth;
+    if (!hasMeasuredRef.current) {
+      hasMeasuredRef.current = true;
+      translateX.setValue(targetX);
+      return;
+    }
+    const animation = Animated.spring(translateX, {
+      toValue: targetX,
+      ...PILL_SPRING,
+    });
+    animation.start();
+    return () => {
+      animation.stop();
+    };
+  }, [selectedIndex, segmentWidth, translateX]);
+
+  const handleLayout = (event: LayoutChangeEvent) => {
+    const nextWidth = event.nativeEvent.layout.width;
+    if (nextWidth > 0 && Math.abs(nextWidth - trackWidth) > 0.5) {
+      const nextSegmentWidth = (nextWidth - TRACK_PADDING * 2) / count;
+      if (!hasMeasuredRef.current) {
+        hasMeasuredRef.current = true;
+        translateX.setValue(selectedIndex * nextSegmentWidth);
+      }
+      setTrackWidth(nextWidth);
+    }
+  };
+
+  const trackBg = colors.fill;
+  const thumbBg = isDark ? colors.surfaceElevated : colors.surface;
+  const thumbBorder = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(60,60,67,0.06)';
 
   return (
     <View
@@ -33,12 +81,29 @@ export function SegmentedControl<T extends string>({
         styles.track,
         {
           backgroundColor: trackBg,
-          borderColor: trackBorder,
-          borderWidth: theme.hairline,
         },
       ]}
+      onLayout={handleLayout}
       accessibilityRole="tablist"
     >
+      {segmentWidth > 0 && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.activePill,
+            {
+              width: segmentWidth,
+              backgroundColor: thumbBg,
+              borderColor: thumbBorder,
+              borderWidth: theme.hairline,
+              shadowColor: '#000000',
+              shadowOpacity: isDark ? 0.34 : 0.1,
+              transform: [{ translateX }],
+            },
+          ]}
+        />
+      )}
+
       {options.map((option) => {
         const selected = option.value === value;
         return (
@@ -52,20 +117,7 @@ export function SegmentedControl<T extends string>({
                 onChange(option.value);
               }
             }}
-            style={({ pressed }) => [
-              styles.item,
-              selected && [
-                styles.itemSelected,
-                {
-                  backgroundColor: thumbBg,
-                  borderColor: thumbBorder,
-                  borderWidth: theme.hairline,
-                  shadowColor: '#000000',
-                  shadowOpacity: theme.isDark ? 0.3 : 0.08,
-                },
-              ],
-              !selected && pressed && { opacity: 0.65 },
-            ]}
+            style={styles.item}
           >
             <Text
               style={[
@@ -89,22 +141,30 @@ export function SegmentedControl<T extends string>({
 const styles = StyleSheet.create({
   track: {
     flexDirection: 'row',
-    borderRadius: 8,
-    padding: 2,
+    borderRadius: 10,
+    borderCurve: 'continuous',
+    padding: TRACK_PADDING,
     minHeight: 36,
+    position: 'relative',
+  },
+  activePill: {
+    position: 'absolute',
+    left: TRACK_PADDING,
+    top: TRACK_PADDING,
+    bottom: TRACK_PADDING,
+    borderRadius: 8,
+    borderCurve: 'continuous',
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 3,
+    elevation: 2,
   },
   item: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 6,
+    borderRadius: 8,
     minHeight: 32,
     paddingHorizontal: 10,
-  },
-  itemSelected: {
-    shadowOffset: { width: 0, height: 1 },
-    shadowRadius: 2.5,
-    elevation: 1,
   },
   label: {
     fontSize: 13.5,

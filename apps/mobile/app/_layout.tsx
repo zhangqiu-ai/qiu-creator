@@ -124,7 +124,7 @@ function AdaptiveRoot(): React.JSX.Element {
 
   return (
     <NavigationThemeProvider value={navigationTheme}>
-      <StatusBar style={theme.isDark ? 'light' : 'dark'} />
+      <StatusBar style={theme.isDark ? 'light' : 'dark'} animated />
       <RootErrorBoundary theme={theme}>
         {isPad ? (
           <PadSplitShell />

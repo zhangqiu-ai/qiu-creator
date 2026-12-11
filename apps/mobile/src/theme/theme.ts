@@ -9,10 +9,20 @@ import {
   type V2Palette,
 } from '@qiu-creator/design-tokens';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, useColorScheme } from 'react-native';
+import { Appearance, StyleSheet, useColorScheme } from 'react-native';
 import { loadThemePreference, saveThemePreference, type ThemePreference } from '../lib/storage.ts';
 
-function buildV2AlignedPalette(scheme: ColorScheme): ColorPalette {
+/**
+ * Mobile semantic color palette aligned with Apple HIG / iOS 26-27 system colors
+ * while keeping full compatibility with shared `@qiu-creator/design-tokens` names.
+ */
+export interface MobileColorPalette extends ColorPalette {
+  surfaceElevated: string;
+  border: string;
+  fill: string;
+}
+
+function buildMobilePalette(scheme: ColorScheme): MobileColorPalette {
   const v2 = v2Palettes[scheme];
   const fallback = palettes[scheme];
   const entries = {} as Record<ColorToken, string>;
@@ -20,31 +30,53 @@ function buildV2AlignedPalette(scheme: ColorScheme): ColorPalette {
     const mapped = V2_LEGACY_MAP[token];
     entries[token] = mapped !== undefined ? v2[mapped] : fallback[token];
   }
+
   if (scheme === 'light') {
+    entries.bg = '#F2F2F7';
+    entries.surface = '#FFFFFF';
+    entries.sunken = '#E5E5EA';
+    entries.line = 'rgba(60,60,67,0.12)';
+    entries.accent = '#007AFF';
+    entries.accentSoft = 'rgba(0,122,255,0.12)';
+    entries.onAccent = '#FFFFFF';
     entries.onHit = v2.textPrimary;
-    entries.scrim = 'rgba(36, 36, 41, 0.32)';
-  } else {
-    // Keep dark primary accent crisp against both dark surfaces (#1c1c20 / #202024)
-    // and white foregrounds (`onAccent` as well as any hardcoded `#ffffff` badges/icons).
-    entries.accent = '#5e76d6';
-    entries.onAccent = '#ffffff';
-    entries.onHit = v2.bgApp;
-    entries.scrim = 'rgba(0, 0, 0, 0.55)';
+    entries.scrim = 'rgba(0, 0, 0, 0.32)';
+    return {
+      ...entries,
+      surfaceElevated: '#FFFFFF',
+      border: 'rgba(60,60,67,0.12)',
+      fill: 'rgba(120,120,128,0.14)',
+    };
   }
-  return entries;
+
+  entries.bg = '#000000';
+  entries.surface = '#1C1C1E';
+  entries.sunken = '#141416';
+  entries.line = 'rgba(255,255,255,0.08)';
+  entries.accent = '#0A84FF';
+  entries.accentSoft = 'rgba(10,132,255,0.18)';
+  entries.onAccent = '#FFFFFF';
+  entries.onHit = v2.bgApp;
+  entries.scrim = 'rgba(0, 0, 0, 0.58)';
+  return {
+    ...entries,
+    surfaceElevated: '#2C2C2E',
+    border: 'rgba(255,255,255,0.08)',
+    fill: 'rgba(120,120,128,0.24)',
+  };
 }
 
-/** Mobile semantic palettes aligned with Mac's v2 appearance tokens. */
-export const MOBILE_PALETTES: Readonly<Record<ColorScheme, ColorPalette>> = {
-  light: buildV2AlignedPalette('light'),
-  dark: buildV2AlignedPalette('dark'),
+/** Mobile semantic palettes aligned with Apple HIG / Shadowrocket iOS 26/27. */
+export const MOBILE_PALETTES: Readonly<Record<ColorScheme, MobileColorPalette>> = {
+  light: buildMobilePalette('light'),
+  dark: buildMobilePalette('dark'),
 };
 
 export interface AppTheme {
   scheme: ColorScheme;
   isDark: boolean;
-  /** Semantic palette aligned with Mac's v2 tokens (`v2Palettes` via `V2_LEGACY_MAP`). */
-  colors: ColorPalette;
+  /** Semantic palette aligned with Apple HIG / iOS 26-27 system colors. */
+  colors: MobileColorPalette;
   /** Direct Mac v2 semantic tokens (including `accentAi`, `bgSelected`, `borderControl`). */
   v2: V2Palette;
   /** Translucent backdrop tint for frosted headers & sidebars. */
@@ -116,6 +148,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }): Reac
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (typeof Appearance.setColorScheme === 'function') {
+      Appearance.setColorScheme(preference === 'system' ? 'auto' : preference);
+    }
+  }, [preference]);
 
   const setPreference = useCallback((next: ThemePreference) => {
     setPreferenceState(next);
