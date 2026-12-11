@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-11 · 合併 QC-250 iOS 27.0 模擬器 5 項關鍵實測驗收與極簡返回鍵修正
+
+- 於深色系統＋淺色 App 下完成 5 張模擬器關鍵截圖驗收（狀態列黑字清晰、3-Tab＋AI 圓球、全螢幕 AI 助手無底欄、素材 3 欄尾項等寬、連線狀態一致，0 RedBox／0 Crash），並修正 AI 助手返回鍵為 `headerBackButtonDisplayMode: 'minimal'`；60/60 單元測試全綠，進入 TestFlight 新版發布。
+
 ## 2026-12-11 · 合併 QC-249 全螢幕 AI 助手沉浸式改版
 
 - 完成單一 Context 膠囊與統一設定 Sheet、自動建稿與四平台提取內嵌卡片、Markdown 氣泡與系統藍使用者氣泡、失敗一鍵重試、補傳 `variant_revision` 及鍵盤自動捲底；60/60 測試與 iOS bundle 匯出全綠。

@@ -1,3 +1,9 @@
+## QC-250: iOS 27.0 模擬器 5 項關鍵實測驗收與全螢幕 AI 助手極簡返回鍵修正
+
+**Priority:** P0 | **Assignee:** qc-mobile | **Tags:** mobile, verification, ui
+
+**Done:** 2026-12-11。於 `qiu-creator iPhone`（iOS 27.0）在深色系統＋淺色 App 組合下完成 5 項關鍵實測與截圖目視驗收（0 RedBox、0 Crash）：（1）淺色模式系統狀態列（時間／訊號／Wi-Fi／電量）黑字 100% 清晰；（2）作品庫底部升級為 3-Tab 液態玻璃膠囊（作品｜素材｜設定）＋右側獨立 ✨ AI 圓球，且右上角常駐 `🔍` 與 `+`；（3）全螢幕 AI 助手無底欄、單一兩行 Context 膠囊、Markdown 氣泡與底部輸入列完全貼底；（4）素材庫 4 張素材 3 欄網格尾列第 4 張鎖定 1/3 寬度不再撐大巨圖；（5）設定／連線頁主機名與延遲狀態一致。驗收期間揪出 AI 助手左上角出現 `< (tabs)` 返回文字，隨即將 `apps/mobile/app/_layout.tsx` 改為 `headerBackButtonDisplayMode: 'minimal'` 並複測確認為乾淨圓形 `<`。驗證：Prettier、ESLint（0 錯）、typecheck、單元測試 60/60 與 5 張模擬器截圖目視通過；臨時服務與暫存目錄已清理。
+
 ## QC-249: 全螢幕 AI 助手沉浸式改版（單一 Context Header、內嵌卡片、Markdown 氣泡、失敗重試與鍵盤自動捲底）
 
 **Priority:** P1 | **Assignee:** qc-mobile | **Tags:** mobile, ai, ui
