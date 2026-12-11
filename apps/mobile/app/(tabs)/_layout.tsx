@@ -2,7 +2,6 @@ import { BlurView } from 'expo-blur';
 import { Tabs } from 'expo-router';
 import React from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
-import { ConnectionPill } from '../../src/components/ConnectionPill';
 import { LiquidGlassTabBar } from '../../src/components/LiquidGlassTabBar';
 import { SymbolIcon } from '../../src/components/SymbolIcon';
 import { t, useLocale } from '../../src/i18n';
@@ -60,17 +59,6 @@ export default function TabsLayout(): React.JSX.Element {
         },
       }}
     >
-      <Tabs.Screen
-        name="ai-bot"
-        options={{
-          title: t('mobile.tabAiBot'),
-          headerTitle: t('mobile.headerAiBot'),
-          headerRight: () => <ConnectionPill compact />,
-          headerRightContainerStyle: { paddingRight: 14 },
-          tabBarIcon: ({ color, size }) => <SymbolIcon name="sparkles" size={size} color={color} />,
-        }}
-      />
-
       <Tabs.Screen
         name="index"
         options={{

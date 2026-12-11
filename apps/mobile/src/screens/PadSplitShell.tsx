@@ -153,7 +153,7 @@ export function PadSplitShell(): React.JSX.Element {
                 ]}
                 numberOfLines={1}
               >
-                {t('mobile.tabAiBot')}
+                {t('mobile.headerAiBot')}
               </Text>
             </Pressable>
 
