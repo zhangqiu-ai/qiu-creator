@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActionSheetIOS,
   ActivityIndicator,
+  Alert,
   FlatList,
   Modal,
   Platform,
@@ -16,6 +17,9 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import ReanimatedSwipeable, {
+  type SwipeableMethods,
+} from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { ConnectionPill } from '../components/ConnectionPill';
 import { EmptyState } from '../components/EmptyState';
 import { TAB_BAR_CLEARANCE } from '../components/LiquidGlassTabBar';
@@ -24,10 +28,17 @@ import { StatusBadge } from '../components/StatusBadge';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { WorkMetaSheet } from '../components/WorkMetaSheet';
 import { useLocale, t } from '../i18n';
-import { formatApiError } from '../lib/client';
+import { ApiError, formatApiError } from '../lib/client';
 import { rewriteMediaOrigin } from '../lib/endpointRouter';
 import { formatRelativeTime, projectColor, workStatusLabel, workTypeLabel } from '../lib/format';
-import { hapticLight, hapticMedium, hapticSelection } from '../lib/haptics';
+import {
+  hapticError,
+  hapticLight,
+  hapticMedium,
+  hapticSelection,
+  hapticSuccess,
+  hapticWarning,
+} from '../lib/haptics';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 
@@ -50,6 +61,8 @@ export interface WorksScreenProps {
   headerTitle?: string;
   /** Monotonic counter incremented by the navigation bar `+` button to open NewWorkModal. */
   newWorkTrigger?: number;
+  /** Monotonic counter incremented by the navigation bar search button to open & focus search. */
+  searchTrigger?: number;
 }
 
 export function WorksScreen({
@@ -59,6 +72,7 @@ export function WorksScreen({
   hideProjectPills = false,
   headerTitle,
   newWorkTrigger = 0,
+  searchTrigger = 0,
 }: WorksScreenProps): React.JSX.Element {
   const { width } = useWindowDimensions();
   const isPad = width >= 768;
@@ -75,12 +89,31 @@ export function WorksScreen({
   const [statusFilter, setStatusFilter] = useState<WorkStatus | null>(null);
   const [sortBy, setSortBy] = useState<WorksSortBy>('updated_at');
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newModalOpen, setNewModalOpen] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [metaWork, setMetaWork] = useState<WorkListItem | null>(null);
+
+  const searchInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const openSwipeableRef = useRef<SwipeableMethods | null>(null);
+  const trashingIdsRef = useRef<Set<string>>(new Set());
+
+  const focusSearchBar = useCallback(() => {
+    setSearchOpen(true);
+    setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 40);
+  }, []);
+
+  const handleCancelSearch = useCallback(() => {
+    hapticLight();
+    setSearchQuery('');
+    setSearchOpen(false);
+    searchInputRef.current?.blur();
+  }, []);
 
   const lastNewWorkTriggerRef = useRef(newWorkTrigger);
   useEffect(() => {
@@ -89,6 +122,14 @@ export function WorksScreen({
       setNewModalOpen(true);
     }
   }, [newWorkTrigger]);
+
+  const lastSearchTriggerRef = useRef(searchTrigger);
+  useEffect(() => {
+    if (searchTrigger > lastSearchTriggerRef.current) {
+      lastSearchTriggerRef.current = searchTrigger;
+      focusSearchBar();
+    }
+  }, [searchTrigger, focusSearchBar]);
 
   const activeProjectId = externalProjectId !== undefined ? externalProjectId : internalProjectId;
 
@@ -209,6 +250,74 @@ export function WorksScreen({
     }
   };
 
+  const executeSwipeTrash = useCallback(
+    async (item: WorkListItem, swipeableMethods: SwipeableMethods) => {
+      if (trashingIdsRef.current.has(item.id)) return;
+      trashingIdsRef.current.add(item.id);
+      try {
+        try {
+          await client.works.trash(
+            item.id,
+            { base_revision: item.current_revision_id },
+            { ifMatch: item.current_revision_id },
+          );
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 409) {
+            const latest = await client.works.get(item.id);
+            await client.works.trash(
+              item.id,
+              { base_revision: latest.current_revision_id },
+              { ifMatch: latest.current_revision_id },
+            );
+          } else {
+            throw err;
+          }
+        }
+        hapticSuccess();
+        swipeableMethods.close();
+        if (openSwipeableRef.current === swipeableMethods) {
+          openSwipeableRef.current = null;
+        }
+        setWorks((prev) => prev.filter((w) => w.id !== item.id));
+        void loadData(false);
+      } catch (err) {
+        hapticError();
+        swipeableMethods.close();
+        Alert.alert(t('mobile.workMetaTrashFailed'), formatApiError(err));
+      } finally {
+        trashingIdsRef.current.delete(item.id);
+      }
+    },
+    [client, loadData],
+  );
+
+  const handleConfirmSwipeTrash = useCallback(
+    (item: WorkListItem, swipeableMethods: SwipeableMethods) => {
+      hapticWarning();
+      Alert.alert(
+        t('mobile.workMetaMoveToTrash'),
+        t('mobile.workMetaTrashConfirmDesc', { title: item.title }),
+        [
+          {
+            text: t('common.cancel'),
+            style: 'cancel',
+            onPress: () => {
+              swipeableMethods.close();
+            },
+          },
+          {
+            text: t('common.delete'),
+            style: 'destructive',
+            onPress: () => {
+              void executeSwipeTrash(item, swipeableMethods);
+            },
+          },
+        ],
+      );
+    },
+    [executeSwipeTrash],
+  );
+
   const renderCard = ({ item }: { item: WorkListItem }) => {
     const thumbUrl =
       item.card_image?.url != null
@@ -218,79 +327,126 @@ export function WorksScreen({
     const firstProjectId = item.project_ids?.[0];
     const project = firstProjectId !== undefined ? projectMap.get(firstProjectId) : undefined;
     const pressedBg = isDark ? colors.surfaceElevated : '#F5F5F7';
+    let rowSwipeable: SwipeableMethods | null = null;
 
     return (
-      <Pressable
-        onPress={() => {
-          hapticSelection();
-          onSelectWork(item.id);
+      <ReanimatedSwipeable
+        friction={2}
+        rightThreshold={40}
+        overshootRight={false}
+        containerStyle={isPad ? styles.cardPad : undefined}
+        childrenContainerStyle={isPad ? styles.cardPad : undefined}
+        onSwipeableWillOpen={() => {
+          if (openSwipeableRef.current !== null && openSwipeableRef.current !== rowSwipeable) {
+            openSwipeableRef.current.close();
+          }
+          openSwipeableRef.current = rowSwipeable;
+          hapticLight();
         }}
-        onLongPress={() => {
-          hapticMedium();
-          setMetaWork(item);
+        renderRightActions={(_progress, _translation, swipeableMethods) => {
+          rowSwipeable = swipeableMethods;
+          return (
+            <Pressable
+              onPress={() => {
+                handleConfirmSwipeTrash(item, swipeableMethods);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.delete')}
+              style={({ pressed }) => [
+                styles.swipeDeleteAction,
+                {
+                  backgroundColor: colors.bad,
+                  opacity: pressed ? 0.85 : 1,
+                },
+              ]}
+            >
+              <SymbolIcon name="trash.fill" size={18} color="#ffffff" weight="medium" />
+              <Text style={styles.swipeDeleteText}>{t('common.delete')}</Text>
+            </Pressable>
+          );
         }}
-        delayLongPress={320}
-        style={({ pressed }) => [
-          styles.card,
-          isPad && styles.cardPad,
-          {
-            backgroundColor: pressed ? pressedBg : colors.surface,
-            transform: [{ scale: pressed ? 0.992 : 1 }],
-          },
-        ]}
       >
-        {thumbUrl !== null && (
-          <Image
-            source={{ uri: thumbUrl }}
-            style={[styles.cardCover, { backgroundColor: colors.sunken }]}
-            contentFit="cover"
-            transition={180}
-          />
-        )}
-        <View style={styles.cardBody}>
-          <View style={styles.cardTopRow}>
-            <StatusBadge status={item.status} />
-            <Text style={[styles.typeLabel, { color: colors.ink3 }]}>
-              {workTypeLabel(item.type)}
-            </Text>
-            <Text style={[styles.timeText, { color: colors.ink3, fontVariant: ['tabular-nums'] }]}>
-              {sortBy === 'created_at'
-                ? t('mobile.worksCreatedPrefix', { time: formatRelativeTime(item.created_at) })
-                : formatRelativeTime(item.updated_at)}
-            </Text>
-          </View>
-
-          <Text style={[styles.cardTitle, { color: colors.ink }]} numberOfLines={2}>
-            {item.title}
-          </Text>
-
-          {snippet !== null && snippet.trim() !== '' && (
-            <Text style={[styles.cardExcerpt, { color: colors.ink2 }]} numberOfLines={2}>
-              {snippet}
-            </Text>
+        <Pressable
+          onPress={() => {
+            if (openSwipeableRef.current !== null) {
+              openSwipeableRef.current.close();
+              openSwipeableRef.current = null;
+            }
+            hapticSelection();
+            onSelectWork(item.id);
+          }}
+          onLongPress={() => {
+            hapticMedium();
+            setMetaWork(item);
+          }}
+          delayLongPress={320}
+          style={({ pressed }) => [
+            styles.card,
+            {
+              backgroundColor: pressed ? pressedBg : colors.surface,
+              transform: [{ scale: pressed ? 0.992 : 1 }],
+            },
+          ]}
+        >
+          {thumbUrl !== null && (
+            <Image
+              source={{ uri: thumbUrl }}
+              style={[styles.cardCover, { backgroundColor: colors.sunken }]}
+              contentFit="cover"
+              transition={180}
+            />
           )}
-
-          {(project !== undefined || item.tags.length > 0) && (
-            <View style={styles.cardFooter}>
-              {project !== undefined && (
-                <View style={styles.projectTag}>
-                  <View
-                    style={[styles.projectDot, { backgroundColor: projectColor(project.color) }]}
-                  />
-                  <Text style={[styles.projectTagText, { color: colors.ink2 }]} numberOfLines={1}>
-                    {project.name}
-                  </Text>
-                </View>
-              )}
-              {item.tags.slice(0, 3).map((tag) => (
-                <Text key={tag} style={[styles.tagText, { color: colors.ink3 }]} numberOfLines={1}>
-                  #{tag}
-                </Text>
-              ))}
+          <View style={styles.cardBody}>
+            <View style={styles.cardTopRow}>
+              <StatusBadge status={item.status} />
+              <Text style={[styles.typeLabel, { color: colors.ink3 }]}>
+                {workTypeLabel(item.type)}
+              </Text>
+              <Text
+                style={[styles.timeText, { color: colors.ink3, fontVariant: ['tabular-nums'] }]}
+              >
+                {sortBy === 'created_at'
+                  ? t('mobile.worksCreatedPrefix', { time: formatRelativeTime(item.created_at) })
+                  : formatRelativeTime(item.updated_at)}
+              </Text>
             </View>
-          )}
-        </View>
-      </Pressable>
+
+            <Text style={[styles.cardTitle, { color: colors.ink }]} numberOfLines={2}>
+              {item.title}
+            </Text>
+
+            {snippet !== null && snippet.trim() !== '' && (
+              <Text style={[styles.cardExcerpt, { color: colors.ink2 }]} numberOfLines={2}>
+                {snippet}
+              </Text>
+            )}
+
+            {(project !== undefined || item.tags.length > 0) && (
+              <View style={styles.cardFooter}>
+                {project !== undefined && (
+                  <View style={styles.projectTag}>
+                    <View
+                      style={[styles.projectDot, { backgroundColor: projectColor(project.color) }]}
+                    />
+                    <Text style={[styles.projectTagText, { color: colors.ink2 }]} numberOfLines={1}>
+                      {project.name}
+                    </Text>
+                  </View>
+                )}
+                {item.tags.slice(0, 3).map((tag) => (
+                  <Text
+                    key={tag}
+                    style={[styles.tagText, { color: colors.ink3 }]}
+                    numberOfLines={1}
+                  >
+                    #{tag}
+                  </Text>
+                ))}
+              </View>
+            )}
+          </View>
+        </Pressable>
+      </ReanimatedSwipeable>
     );
   };
 
@@ -309,6 +465,21 @@ export function WorksScreen({
           <Text style={[styles.padTitle, { color: colors.ink }]}>{headerTitle}</Text>
           <View style={styles.padHeaderRight}>
             <ConnectionPill compact onPress={onOpenConnect} />
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                focusSearchBar();
+              }}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.search')}
+              style={({ pressed }) => [
+                styles.padSearchBtn,
+                { backgroundColor: pressed ? colors.fill : colors.surface },
+              ]}
+            >
+              <SymbolIcon name="magnifyingglass" size={16} color={colors.accent} weight="medium" />
+            </Pressable>
             <Pressable
               onPress={() => {
                 hapticLight();
@@ -331,20 +502,6 @@ export function WorksScreen({
           </View>
         </View>
       )}
-
-      {/* Sleek iOS Search Pill */}
-      <View style={[styles.searchBox, { backgroundColor: colors.fill }]}>
-        <SymbolIcon name="magnifyingglass" size={15} color={colors.ink3} />
-        <TextInput
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          placeholder={t('mobile.worksSearchPlaceholder')}
-          placeholderTextColor={colors.ink3}
-          style={[styles.searchInput, { color: colors.ink }]}
-          clearButtonMode="while-editing"
-          returnKeyType="search"
-        />
-      </View>
 
       {/* Single Compact Horizontal Filter Strip (Status/Sort sheet trigger + Project pills) */}
       <ScrollView
@@ -513,9 +670,50 @@ export function WorksScreen({
     );
 
   const bottomClearance = headerTitle === undefined ? TAB_BAR_CLEARANCE : 0;
+  const showStickySearch = searchOpen || searchQuery !== '';
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
+      {showStickySearch && (
+        <View
+          style={[
+            styles.stickySearchBar,
+            {
+              backgroundColor: colors.bg,
+              borderBottomColor: colors.line,
+              borderBottomWidth: theme.hairline,
+            },
+          ]}
+        >
+          <View style={[styles.searchBox, { backgroundColor: colors.fill }]}>
+            <SymbolIcon name="magnifyingglass" size={15} color={colors.ink3} />
+            <TextInput
+              ref={searchInputRef}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder={t('mobile.worksSearchPlaceholder')}
+              placeholderTextColor={colors.ink3}
+              style={[styles.searchInput, { color: colors.ink }]}
+              clearButtonMode="while-editing"
+              returnKeyType="search"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+          </View>
+          <Pressable
+            onPress={handleCancelSearch}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.cancel')}
+            style={({ pressed }) => [styles.cancelSearchBtn, { opacity: pressed ? 0.6 : 1 }]}
+          >
+            <Text style={[styles.cancelSearchText, { color: colors.accent }]}>
+              {t('common.cancel')}
+            </Text>
+          </Pressable>
+        </View>
+      )}
+
       <FlatList
         key={`works-cols-${numColumns}`}
         data={listData}
@@ -683,6 +881,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
+  padSearchBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   newBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -696,7 +901,15 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '600',
   },
+  stickySearchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
   searchBox: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -709,6 +922,14 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
     paddingVertical: 7,
+  },
+  cancelSearchBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 2,
+  },
+  cancelSearchText: {
+    fontSize: 15.5,
+    fontWeight: '500',
   },
   pillsScroll: {
     marginHorizontal: -16,
@@ -759,6 +980,20 @@ const styles = StyleSheet.create({
   },
   cardPad: {
     flex: 1,
+  },
+  swipeDeleteAction: {
+    width: 84,
+    marginLeft: 8,
+    borderRadius: 20,
+    borderCurve: 'continuous',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  swipeDeleteText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '600',
   },
   cardCover: {
     width: '100%',

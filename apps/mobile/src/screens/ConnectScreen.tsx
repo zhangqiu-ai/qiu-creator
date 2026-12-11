@@ -43,10 +43,52 @@ function formatPairError(err: unknown): string {
   return formatApiError(err);
 }
 
+const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
+
 function formatShortHost(rawUrl: string): string | undefined {
   const trimmed = rawUrl.trim();
   if (trimmed === '') return undefined;
   return trimmed.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+}
+
+function extractFriendlyHost(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (trimmed === '') return null;
+  let host: string;
+  try {
+    const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)
+      ? trimmed
+      : `http://${trimmed}`;
+    host = new URL(withScheme).hostname;
+  } catch {
+    host = trimmed
+      .replace(/^https?:\/\//i, '')
+      .replace(/\/.*$/, '')
+      .replace(/:\d+$/, '');
+  }
+  const clean = host.trim().replace(/^\[|\]$/g, '');
+  if (clean === '' || clean === 'localhost' || IPV4_RE.test(clean) || clean.includes(':')) {
+    return null;
+  }
+  const lower = clean.toLowerCase();
+  if (lower.endsWith('.ts.net') || lower.endsWith('.local') || lower.endsWith('.lan')) {
+    const firstLabel = clean.split('.')[0]?.trim() ?? '';
+    return firstLabel !== '' ? firstLabel : clean;
+  }
+  return clean;
+}
+
+function deriveMacDisplayName(
+  activeRoute: 'lan' | 'remote',
+  lanUrl: string,
+  remoteUrl: string,
+): string {
+  const ordered = activeRoute === 'lan' ? [lanUrl, remoteUrl] : [remoteUrl, lanUrl];
+  for (const url of ordered) {
+    const friendly = extractFriendlyHost(url);
+    if (friendly !== null) return friendly;
+  }
+  return 'Mac';
 }
 
 export interface ConnectScreenProps {
@@ -356,30 +398,48 @@ export function ConnectScreen({
           ? t('mobile.pillOffline')
           : t('mobile.pillUnpaired');
 
-  const activeLatency = activeRoute === 'lan' ? lanLatencyMs : remoteLatencyMs;
+  const lanHost = formatShortHost(lanUrl);
+  const remoteHost = formatShortHost(remoteUrl);
+  const lanConfigured = lanHost !== undefined;
+  const remoteConfigured = remoteHost !== undefined;
+  const lanProbeOk = lanConfigured && lanReachable === true && lanLatencyMs !== null;
+  const remoteProbeOk = remoteConfigured && remoteReachable === true && remoteLatencyMs !== null;
+
+  const activeLatency =
+    activeRoute === 'lan'
+      ? lanProbeOk
+        ? lanLatencyMs
+        : null
+      : remoteProbeOk
+        ? remoteLatencyMs
+        : null;
+
+  const macDisplayName = deriveMacDisplayName(activeRoute, lanUrl, remoteUrl);
 
   const statusHeadline =
     status === 'online'
-      ? (sessionName ?? t('mobile.settingsMacRowTitle'))
+      ? macDisplayName
       : status === 'reconnecting'
         ? t('mobile.connStatusChecking')
         : status === 'offline'
           ? t('mobile.connStatusOffline')
           : t('mobile.connStatusUnpaired');
 
-  const lanLatencyText =
-    lanLatencyMs !== null
-      ? `${String(lanLatencyMs)}ms`
-      : lanUrl !== '' && lanReachable === false
-        ? '—'
-        : '—';
+  const notSetLabel = locale === 'zh-Hans' ? '未设置' : locale === 'en' ? 'Not set' : '未設定';
+  const unreachableLabel =
+    locale === 'zh-Hans' ? '不可达' : locale === 'en' ? 'Unreachable' : '不可達';
 
-  const remoteLatencyText =
-    remoteLatencyMs !== null
-      ? `${String(remoteLatencyMs)}ms`
-      : remoteUrl !== '' && remoteReachable === false
-        ? '—'
-        : '—';
+  const lanLatencyText = lanProbeOk
+    ? `${String(lanLatencyMs)}ms`
+    : lanConfigured && lanReachable === false
+      ? unreachableLabel
+      : '—';
+
+  const remoteLatencyText = remoteProbeOk
+    ? `${String(remoteLatencyMs)}ms`
+    : remoteConfigured && remoteReachable === false
+      ? unreachableLabel
+      : '—';
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
@@ -419,84 +479,95 @@ export function ConnectScreen({
         )}
 
         {/* Group 1: Live Connection Status + Routing Mode */}
-        <InsetSection title={t('mobile.settingsMacRowTitle')}>
-          <View style={styles.statusRow}>
-            <View style={styles.iconSlot}>
-              <SymbolIcon name="laptopcomputer" size={22} color={statusTint} weight="regular" />
-            </View>
-
-            <View style={styles.statusCenter}>
-              <View style={styles.statusTopLine}>
-                <Text style={[styles.statusHeadline, { color: colors.ink }]} numberOfLines={1}>
-                  {statusHeadline}
-                </Text>
-                <View style={[styles.statusPill, { backgroundColor: statusPillBg }]}>
-                  <View style={[styles.statusPillDot, { backgroundColor: statusTint }]} />
-                  <Text style={[styles.statusPillText, { color: statusTint }]} numberOfLines={1}>
-                    {status === 'online' && activeLatency !== null
-                      ? `${statusPillLabel} · ${String(activeLatency)}ms`
-                      : statusPillLabel}
-                  </Text>
-                </View>
+        <View style={styles.sectionBlock}>
+          <Text style={[styles.sectionTitle, { color: colors.ink2 }]} numberOfLines={1}>
+            {t('mobile.settingsMacRowTitle')}
+          </Text>
+          <InsetSection>
+            <View style={styles.statusRow}>
+              <View style={styles.iconSlot}>
+                <SymbolIcon name="laptopcomputer" size={22} color={statusTint} weight="regular" />
               </View>
-              {status === 'offline' && lastError !== null && hasAnySavedUrl && (
-                <Text style={[styles.statusErrorSub, { color: badTint }]} numberOfLines={1}>
-                  {lastError}
-                </Text>
-              )}
+
+              <View style={styles.statusCenter}>
+                <View style={styles.statusTopLine}>
+                  <Text style={[styles.statusHeadline, { color: colors.ink }]} numberOfLines={1}>
+                    {statusHeadline}
+                  </Text>
+                  <View style={[styles.statusPill, { backgroundColor: statusPillBg }]}>
+                    <View style={[styles.statusPillDot, { backgroundColor: statusTint }]} />
+                    <Text style={[styles.statusPillText, { color: statusTint }]} numberOfLines={1}>
+                      {status === 'online' && activeLatency !== null
+                        ? `${statusPillLabel} · ${String(activeLatency)}ms`
+                        : statusPillLabel}
+                    </Text>
+                  </View>
+                </View>
+                {status === 'offline' && lastError !== null && hasAnySavedUrl && (
+                  <Text style={[styles.statusErrorSub, { color: badTint }]} numberOfLines={1}>
+                    {lastError}
+                  </Text>
+                )}
+              </View>
+
+              <Pressable
+                onPress={() => {
+                  void handleReprobeRoutes();
+                }}
+                disabled={probing || savingEndpoint || pairing}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={t('mobile.connRecheckA11y')}
+                style={({ pressed }) => [
+                  styles.refreshBtn,
+                  {
+                    backgroundColor: colors.fill,
+                    opacity: pressed || probing ? 0.6 : 1,
+                  },
+                ]}
+              >
+                {probing ? (
+                  <ActivityIndicator size="small" color={colors.accent} />
+                ) : (
+                  <SymbolIcon
+                    name="arrow.clockwise"
+                    size={15}
+                    color={colors.accent}
+                    weight="semibold"
+                  />
+                )}
+              </Pressable>
             </View>
 
-            <Pressable
-              onPress={() => {
-                void handleReprobeRoutes();
-              }}
-              disabled={probing || savingEndpoint || pairing}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel={t('mobile.connRecheckA11y')}
-              style={({ pressed }) => [
-                styles.refreshBtn,
-                {
-                  backgroundColor: colors.fill,
-                  opacity: pressed || probing ? 0.6 : 1,
-                },
-              ]}
-            >
-              {probing ? (
-                <ActivityIndicator size="small" color={colors.accent} />
-              ) : (
-                <SymbolIcon
-                  name="arrow.clockwise"
-                  size={15}
-                  color={colors.accent}
-                  weight="semibold"
-                />
-              )}
-            </Pressable>
-          </View>
-
-          <View
-            style={[styles.insetDivider, { height: hairline, backgroundColor: colors.border }]}
-          />
-
-          <View style={styles.segmentRow}>
-            <SegmentedControl
-              options={routingModeOptions}
-              value={routingModeInput}
-              onChange={(nextMode) => {
-                void handleRoutingModeChange(nextMode);
-              }}
+            <View
+              style={[styles.insetDivider, { height: hairline, backgroundColor: colors.border }]}
             />
-          </View>
-        </InsetSection>
+
+            <View style={styles.segmentRow}>
+              <SegmentedControl
+                options={routingModeOptions}
+                value={routingModeInput}
+                onChange={(nextMode) => {
+                  void handleRoutingModeChange(nextMode);
+                }}
+              />
+            </View>
+          </InsetSection>
+        </View>
 
         {/* Group 2: Endpoint Nodes (Shadowrocket Server Row Style) */}
         <InsetSection title={t('mobile.connNetworkSection')}>
           <InsetRow
             icon="wifi"
-            iconColor={status === 'online' && activeRoute === 'lan' ? okTint : colors.accent}
+            iconColor={
+              status === 'online' && activeRoute === 'lan' && lanConfigured
+                ? okTint
+                : lanConfigured
+                  ? colors.accent
+                  : colors.ink3
+            }
             title={t('mobile.connLanUrlLabel')}
-            subtitle={formatShortHost(lanUrl) ?? t('mobile.settingsServerNotConnected')}
+            subtitle={lanHost ?? notSetLabel}
             chevron
             onPress={() => {
               hapticLight();
@@ -508,7 +579,7 @@ export function ConnectScreen({
                 style={[
                   styles.latencyValue,
                   {
-                    color: lanLatencyMs !== null ? okTint : colors.ink3,
+                    color: lanProbeOk ? okTint : colors.ink3,
                   },
                 ]}
                 numberOfLines={1}
@@ -519,9 +590,15 @@ export function ConnectScreen({
           />
           <InsetRow
             icon="network"
-            iconColor={status === 'online' && activeRoute === 'remote' ? okTint : colors.accent}
+            iconColor={
+              status === 'online' && activeRoute === 'remote' && remoteConfigured
+                ? okTint
+                : remoteConfigured
+                  ? colors.accent
+                  : colors.ink3
+            }
             title={t('mobile.connRemoteUrlLabel')}
-            subtitle={formatShortHost(remoteUrl) ?? t('mobile.settingsServerNotConnected')}
+            subtitle={remoteHost ?? notSetLabel}
             chevron
             isLast
             onPress={() => {
@@ -534,7 +611,7 @@ export function ConnectScreen({
                 style={[
                   styles.latencyValue,
                   {
-                    color: remoteLatencyMs !== null ? okTint : colors.ink3,
+                    color: remoteProbeOk ? okTint : colors.ink3,
                   },
                 ]}
                 numberOfLines={1}
@@ -694,6 +771,16 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: '700',
     letterSpacing: -0.4,
+  },
+  sectionBlock: {
+    width: '100%',
+  },
+  sectionTitle: {
+    fontSize: 13,
+    fontWeight: '400',
+    letterSpacing: 0.15,
+    paddingLeft: 18,
+    paddingBottom: 7,
   },
   statusRow: {
     flexDirection: 'row',
