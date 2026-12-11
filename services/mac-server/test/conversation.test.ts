@@ -333,6 +333,77 @@ describe('頁間 conversation (QC-208)', () => {
     expect((await s.client.works.get(work.id)).markdown).toBe(MARKDOWN);
   });
 
+  it('guides user to Trash instead of failing with empty rewrite when tool returns empty text on full body (QC-246)', async () => {
+    const { s, fake, work } = await start('anthropic');
+    fake.script('anthropic', streamed('anthropic', { chunks: [], tool: { text: '' } }));
+    const sent = await s.client.conversation.send(
+      work.id,
+      message(work.current_revision_id, {
+        text: '删掉这篇文章吧，不要了。',
+        target: { kind: 'body', scope: 'full' },
+      }),
+    );
+    await s.ai.drain();
+    const done = await reply(s, work.id, sent.assistant.id);
+    expect(done.status).toBe('done');
+    expect(done.error_code).toBeNull();
+    expect(done.result).toBeNull();
+    expect(done.text).toContain('移至最近删除');
+    const after = await s.client.works.get(work.id);
+    expect(after.current_revision_id).toBe(work.current_revision_id);
+    expect(after.markdown).toBe(MARKDOWN);
+  });
+
+  it('returns pure Q&A replies cleanly even if the model emits an empty tool call (QC-246)', async () => {
+    const { s, fake, work } = await start('anthropic');
+    // Case 1: Pure Q&A without tool call.
+    fake.script(
+      'anthropic',
+      streamed('anthropic', { chunks: ['因为对话不能直接删除整篇作品，请在菜单里移至最近删除。'] }),
+    );
+    const first = await s.client.conversation.send(
+      work.id,
+      message(work.current_revision_id, {
+        text: '为什么删除不了？',
+        target: { kind: 'body', scope: 'full' },
+      }),
+    );
+    await s.ai.drain();
+    const firstReply = await reply(s, work.id, first.assistant.id);
+    expect(firstReply).toMatchObject({
+      status: 'done',
+      error_code: null,
+      result: null,
+      text: '因为对话不能直接删除整篇作品，请在菜单里移至最近删除。',
+    });
+
+    // Case 2: Q&A reply where the model also spuriously emits an empty rewrite_target call on a variant.
+    fake.script(
+      'anthropic',
+      streamed('anthropic', {
+        chunks: ['这个标题已经很清楚了，不需要改。'],
+        tool: { text: '' },
+      }),
+    );
+    const second = await s.client.conversation.send(
+      work.id,
+      message(work.current_revision_id, {
+        text: '这个标题需要改吗？',
+        target: { kind: 'variant', platform: 'xiaohongshu', field: 'title' },
+        variant_revision: 0,
+      }),
+    );
+    await s.ai.drain();
+    const secondReply = await reply(s, work.id, second.assistant.id);
+    expect(secondReply).toMatchObject({
+      status: 'done',
+      error_code: null,
+      result: null,
+      text: '这个标题已经很清楚了，不需要改。',
+    });
+    expect((await s.client.works.get(work.id)).markdown).toBe(MARKDOWN);
+  });
+
   it('stops a reply: the job is cancelled, the text so far kept', async () => {
     const { s, fake, work, events } = await start('anthropic');
     fake.script(

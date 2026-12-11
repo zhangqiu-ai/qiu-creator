@@ -58,6 +58,7 @@ import {
   commandSystem,
   conflictLine,
   extractedLine,
+  fullBodyDeleteNotAllowedLine,
   rewriteTool,
   rewroteLine,
   targetBlock,
@@ -636,7 +637,9 @@ export class ConversationService {
     if (ctx.signal.aborted) return result;
 
     // What to write: a command's whole output, or the tool's input.
+    const said = command === null ? (this.live.get(reply.id) ?? result.text).trim() : '';
     let rewrite: string | string[] | null = null;
+    let fallbackReply: string | null = null;
     if (command !== null) {
       const out = stripFence(result.text).trim();
       if (out === '') throw providerError('invalid_output', 'empty rewrite');
@@ -655,14 +658,26 @@ export class ConversationService {
         rewrite = stripFence(parsed.data.text).trim();
       }
       const allowDelete = target.kind === 'body' && target.scope !== 'full';
-      if (rewrite.length === 0 && !allowDelete)
-        throw providerError('invalid_output', 'empty rewrite');
+      if (rewrite.length === 0 && !allowDelete) {
+        if (target.kind === 'body' && target.scope === 'full') {
+          // QC-246: Never fail with `empty rewrite` when the model calls `rewrite_target` with
+          // empty text on the full body (e.g. user asked to delete the whole article). Return a
+          // helpful reply guiding the user to Work Delete/Trash without mutating the body.
+          rewrite = null;
+          const guidance = fullBodyDeleteNotAllowedLine(language);
+          fallbackReply = said === '' ? guidance : `${said}\n\n${guidance}`;
+        } else if (said !== '') {
+          // Pure Q&A reply where the model also emitted an empty tool call: keep the text reply.
+          rewrite = null;
+        } else {
+          throw providerError('invalid_output', 'empty rewrite');
+        }
+      }
     }
 
-    const said = command === null ? (this.live.get(reply.id) ?? result.text).trim() : '';
     const label = targetLabel(target, language);
     if (rewrite === null) {
-      this.finishReply(reply, { status: 'done', text: said });
+      this.finishReply(reply, { status: 'done', text: fallbackReply ?? said });
       return result;
     }
     const outcome =

@@ -218,6 +218,21 @@ function isSseRequest(init?: RequestInit): boolean {
   return accept !== null && accept.toLowerCase().includes('text/event-stream');
 }
 
+function isSlowAiRequest(url: string): boolean {
+  let pathname = url;
+  if (!url.startsWith('/')) {
+    try {
+      pathname = new URL(url).pathname;
+    } catch {
+      pathname = url;
+    }
+  } else {
+    const queryIdx = url.indexOf('?');
+    if (queryIdx !== -1) pathname = url.slice(0, queryIdx);
+  }
+  return pathname.startsWith('/api/v1/ai/') || pathname.includes('/conversation');
+}
+
 function rewriteRequestOrigin(input: string, activeBaseUrl: string): string {
   const cleanBase = activeBaseUrl.trim().replace(/\/+$/, '');
   if (cleanBase === '') return input;
@@ -549,8 +564,11 @@ export class EndpointRouter {
       const isSafeToRetry = method === 'GET' || method === 'HEAD' || hasIdempotencyKey;
       const callerSignal = init?.signal ?? undefined;
 
+      const isSlowAi = isSlowAiRequest(targetUrl);
+
       const shouldGuardLanTimeout =
         !isSse &&
+        !isSlowAi &&
         (method === 'GET' || method === 'HEAD') &&
         this.mode === 'auto' &&
         attemptedRoute === 'lan' &&

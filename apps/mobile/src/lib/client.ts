@@ -218,8 +218,21 @@ const GENERIC_HTTP_ERROR_CODES = new Set<string>([
   'revision_conflict',
 ]);
 
+const GENERIC_DETAIL_ERROR_CODES = new Set<string>([
+  'validation_error',
+  'internal_error',
+  'trash_failed',
+]);
+
+function extractApiErrorDetail(err: ApiError): string | null {
+  const raw = (err.body?.error.message ?? err.message).trim();
+  if (raw === '' || /^HTTP \d{3}\b/i.test(raw)) return null;
+  return raw;
+}
+
 export function formatApiError(err: unknown): string {
   if (err instanceof ApiError) {
+    const detail = extractApiErrorDetail(err);
     if (
       typeof err.code === 'string' &&
       err.code !== '' &&
@@ -227,7 +240,15 @@ export function formatApiError(err: unknown): string {
     ) {
       const parsed = ErrorCodeSchema.safeParse(err.code);
       if (parsed.success) {
-        return t(`errors.${parsed.data}`);
+        const base = t(`errors.${parsed.data}`);
+        if (
+          (GENERIC_DETAIL_ERROR_CODES.has(parsed.data) || err.status >= 500) &&
+          detail !== null &&
+          detail !== base
+        ) {
+          return `${base}: ${detail}`;
+        }
+        return base;
       }
     }
     if (err.status === 401) return t('mobile.errUnauthorized401');
@@ -235,8 +256,18 @@ export function formatApiError(err: unknown): string {
     if (err.status === 404) return t('mobile.errNotFound404');
     if (err.status === 409) return t('mobile.errConflict409');
     const parsed = ErrorCodeSchema.safeParse(err.code);
-    if (parsed.success) return t(`errors.${parsed.data}`);
-    return err.message || t('mobile.errUnknown');
+    if (parsed.success) {
+      const base = t(`errors.${parsed.data}`);
+      if (
+        (GENERIC_DETAIL_ERROR_CODES.has(parsed.data) || err.status === 400 || err.status >= 500) &&
+        detail !== null &&
+        detail !== base
+      ) {
+        return `${base}: ${detail}`;
+      }
+      return base;
+    }
+    return detail ?? (err.message || t('mobile.errUnknown'));
   }
   if (err instanceof Error) {
     if (/network|fetch|failed to connect|timed out|abort/i.test(err.message)) {
