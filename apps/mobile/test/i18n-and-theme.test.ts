@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
+import path from 'node:path';
 import { beforeEach, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -9,7 +10,7 @@ registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === 'react-native') {
       return {
-        url: 'data:text/javascript,export const StyleSheet = { hairlineWidth: 0.5, create: (s) => s }; export const useColorScheme = () => "light";',
+        url: 'data:text/javascript,export const Appearance = { setColorScheme: () => undefined }; export const StyleSheet = { hairlineWidth: 0.5, create: (s) => s }; export const useColorScheme = () => "light";',
         shortCircuit: true,
       };
     }
@@ -83,21 +84,22 @@ function contrastRatio(hexA: string, hexB: string): number {
   return (Math.max(lumA, lumB) + 0.05) / (Math.min(lumA, lumB) + 0.05);
 }
 
-void describe('Mac-aligned v2 mobile theme palettes', async () => {
-  await it('aligns light mode colors accurately with Mac v2 light palette', () => {
+void describe('Apple HIG / Shadowrocket iOS 26-27 mobile theme palettes', async () => {
+  await it('aligns light mode colors strictly to Apple HIG systemGroupedBackground palette', () => {
     const light = themeMod.buildTheme('light');
     assert.equal(light.scheme, 'light');
     assert.equal(light.isDark, false);
-    assert.equal(light.colors.bg, '#f7f7f8');
-    assert.equal(light.colors.surface, '#ffffff');
-    assert.equal(light.colors.sunken, '#f5f5f6');
-    assert.equal(light.colors.accentSoft, '#e9e9ed');
-    assert.equal(light.colors.line, '#e5e5e9');
+    assert.equal(light.colors.bg, '#F2F2F7');
+    assert.equal(light.colors.surface, '#FFFFFF');
+    assert.equal(light.colors.surfaceElevated, '#FFFFFF');
+    assert.equal(light.colors.accent, '#007AFF');
+    assert.equal(light.colors.onAccent, '#FFFFFF');
+    assert.equal(light.colors.border, 'rgba(60,60,67,0.12)');
+    assert.equal(light.colors.line, 'rgba(60,60,67,0.12)');
+    assert.equal(light.colors.fill, 'rgba(120,120,128,0.14)');
     assert.equal(light.colors.ink, '#242429');
     assert.equal(light.colors.ink2, '#64646f');
     assert.equal(light.colors.ink3, '#686873');
-    assert.equal(light.colors.accent, '#242429');
-    assert.equal(light.colors.onAccent, '#ffffff');
     assert.equal(light.colors.ok, '#1a6e4f');
     assert.equal(light.colors.okSoft, '#e3f1e8');
     assert.equal(light.colors.warn, '#85580f');
@@ -105,22 +107,41 @@ void describe('Mac-aligned v2 mobile theme palettes', async () => {
     assert.equal(light.colors.bad, '#b42323');
     assert.equal(light.colors.badSoft, '#fbe7e4');
     assert.equal(light.v2.bgSelected, '#e9e9ed');
+    assert.ok(contrastRatio(light.colors.accent, '#FFFFFF') >= 4.0);
   });
 
-  await it('keeps dark mode cool-neutral and compatible with white foregrounds on accent', () => {
+  await it('aligns dark mode colors strictly to Apple HIG pure OLED palette', () => {
     const dark = themeMod.buildTheme('dark');
     assert.equal(dark.scheme, 'dark');
     assert.equal(dark.isDark, true);
-    assert.equal(dark.colors.bg, '#1c1c20');
-    assert.equal(dark.colors.surface, '#202024');
-    assert.equal(dark.colors.sunken, '#242429');
+    assert.equal(dark.colors.bg, '#000000');
+    assert.equal(dark.colors.surface, '#1C1C1E');
+    assert.equal(dark.colors.surfaceElevated, '#2C2C2E');
+    assert.equal(dark.colors.accent, '#0A84FF');
+    assert.equal(dark.colors.onAccent, '#FFFFFF');
+    assert.equal(dark.colors.border, 'rgba(255,255,255,0.08)');
+    assert.equal(dark.colors.line, 'rgba(255,255,255,0.08)');
+    assert.equal(dark.colors.fill, 'rgba(120,120,128,0.24)');
     assert.equal(dark.colors.ink, '#f0f0f3');
-    assert.equal(dark.colors.onAccent, '#ffffff');
 
-    // Both `onAccent` (#ffffff) and dark surfaces (#1c1c20 / #202024) stay high-contrast against `accent`.
-    assert.ok(contrastRatio(dark.colors.accent, '#ffffff') >= 4.0);
-    assert.ok(contrastRatio(dark.colors.accent, dark.colors.bg) >= 3.9);
-    assert.ok(contrastRatio(dark.colors.accent, dark.colors.surface) >= 3.8);
+    // `#0A84FF` stays crisp against OLED black (`#000000`), elevated surface (`#1C1C1E`), and white text.
+    assert.ok(contrastRatio(dark.colors.accent, '#FFFFFF') >= 3.5);
+    assert.ok(contrastRatio(dark.colors.accent, dark.colors.bg) >= 5.5);
+    assert.ok(contrastRatio(dark.colors.accent, dark.colors.surface) >= 4.5);
+  });
+
+  await it('keeps Appearance.setColorScheme sync and animated StatusBar wired against invisible status bar regressions', () => {
+    const mobileRoot = path.resolve(import.meta.dirname, '..');
+    const themeSrc = fs.readFileSync(path.join(mobileRoot, 'src', 'theme', 'theme.ts'), 'utf8');
+    const layoutSrc = fs.readFileSync(path.join(mobileRoot, 'app', '_layout.tsx'), 'utf8');
+    assert.equal(
+      themeSrc.includes("Appearance.setColorScheme(preference === 'system' ? 'auto' : preference)"),
+      true,
+    );
+    assert.equal(
+      layoutSrc.includes("<StatusBar style={theme.isDark ? 'light' : 'dark'} animated />"),
+      true,
+    );
   });
 });
 
