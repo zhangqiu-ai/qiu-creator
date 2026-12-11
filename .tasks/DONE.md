@@ -1,3 +1,9 @@
+## QC-242: 接入 iOS 26 真 expo-glass-effect、手勢拖滑 LiquidGlassTabBar、InsetGroup 與狀態列修復
+
+**Priority:** P0 | **Assignee:** qc-mobile | **Tags:** mobile, ui, motion
+
+**Done:** 2026-12-11。建立對標 Shadowrocket 的原生 iOS 26/27 液態玻璃與設計系統底座：（1）安裝 `expo-glass-effect@~58.0.6` 並升級 `LiquidGlassView`／`LiquidGlassGroup` 採用真實 `UIGlassEffect`（`GlassView`/`GlassContainer`）；（2）升級 `LiquidGlassTabBar` 支援手指橫向拖滑（scrubbing）、`1.045` 按壓透鏡抬升、SF Symbols 彈跳與貼底安全區淡出遮罩（匯出 `TAB_BAR_CLEARANCE = 86`，零 Reanimated 匯入維持 `launch-safety` 全綠）；（3）修復 `ThemeProvider` 以 `Appearance.setColorScheme` 同步系統色系，根治淺色模式狀態列白字隱形，並將色票對齊 Apple HIG（深色 `#000000`/`#1C1C1E`/`#0A84FF`，淺色 `#F2F2F7`/`#FFFFFF`/`#007AFF`）；（4）新增 `InsetGroup.tsx`（`InsetSection`/`InsetRow`/`InsetFooter`，`22pt` 無外框連續圓角、系統填充高亮按壓）並為 `SegmentedControl` 加入 `Animated.spring` 滑動膠囊。設計參考庫 `qiuge-design`（commit `44288e6`）借鑑 `kubai-fluid-glass-reference` 與 `kubai-lumno-tab-switcher`。驗證：Prettier、ESLint（0 錯）、typecheck、單元測試 58/58 與 `expo export --platform ios`（2,290 模組）全綠。
+
 ## QC-243-Core: 修復移動端區網／遠端自動切換與連線穩定性（並行競速、故障熱切換、喚醒重試）
 
 **Priority:** P0 | **Assignee:** qc-backend | **Tags:** mobile, bugfix, reliability

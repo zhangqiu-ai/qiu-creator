@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-11 · 合併 QC-242 真 iOS 26 expo-glass-effect 底座、手勢拖滑底欄與 InsetGroup
+
+- 安裝 `expo-glass-effect` 升級真實光學折射液態玻璃、實作跨 Tab 拖滑與水滴抬升動效、修復淺色狀態列隱形、建立 Shadowrocket 規格 `InsetGroup` 與彈簧 `SegmentedControl`；58/58 測試與 iOS bundle 匯出全綠。
+
 ## 2026-12-11 · 合併 QC-243-Core 移動端區網／遠端自動切換與連線穩定性修復
 
 - 清理實體機殘留 `127.0.0.1`、改為 LAN/Remote 並行競速探測與 SSE 斷線即時熱切換、加入前景 1.5s Tailscale 喚醒重試與防抖遲滯；59/59 單元測試全綠。
