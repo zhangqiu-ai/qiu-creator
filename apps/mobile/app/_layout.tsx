@@ -9,6 +9,7 @@ import React, { useEffect, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ScreenStack, ScreenStackItem } from 'react-native-screens';
 import { hydrateLanguagePreference, t, useLocale } from '../src/i18n';
 import { PadSplitShell } from '../src/screens/PadSplitShell';
 import { SessionProvider } from '../src/state/session';
@@ -122,12 +123,26 @@ function AdaptiveRoot(): React.JSX.Element {
     };
   }, [theme.isDark, colors]);
 
+  const statusBarStyle = theme.isDark ? 'light' : 'dark';
+
   return (
     <NavigationThemeProvider value={navigationTheme}>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} animated />
       <RootErrorBoundary theme={theme}>
         {isPad ? (
-          <PadSplitShell />
+          <ScreenStack style={styles.root}>
+            <ScreenStackItem
+              screenId="pad-split-shell"
+              activityState={2}
+              headerConfig={{ hidden: true }}
+              statusBarStyle={statusBarStyle}
+              statusBarAnimation="fade"
+              style={StyleSheet.absoluteFill}
+              contentStyle={[styles.root, { backgroundColor: colors.bg }]}
+            >
+              <PadSplitShell />
+            </ScreenStackItem>
+          </ScreenStack>
         ) : (
           <Stack
             screenOptions={{
@@ -137,9 +152,22 @@ function AdaptiveRoot(): React.JSX.Element {
               headerShadowVisible: false,
               contentStyle: { backgroundColor: colors.bg },
               gestureEnabled: true,
+              statusBarStyle,
+              statusBarAnimation: 'fade',
             }}
           >
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen
+              name="ai-bot"
+              options={{
+                title: t('mobile.headerAiBot'),
+                headerTransparent: false,
+                headerStyle: { backgroundColor: colors.bg },
+                headerShadowVisible: false,
+                headerBackTitle: '',
+                gestureEnabled: true,
+              }}
+            />
             <Stack.Screen
               name="settings/connection"
               options={{

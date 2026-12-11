@@ -1,9 +1,10 @@
-import type { Tabs } from 'expo-router';
+import { useRouter, type Tabs } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   PanResponder,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -11,9 +12,11 @@ import {
   type LayoutChangeEvent,
   type PanResponderGestureState,
 } from 'react-native';
-import { hapticSelection } from '../lib/haptics';
+import { t, useLocale } from '../i18n';
+import { hapticMedium, hapticSelection } from '../lib/haptics';
 import { useTheme } from '../theme/theme';
 import { canUseNativeLiquidGlass, LiquidGlassGroup, LiquidGlassView } from './LiquidGlassView';
+import { SymbolIcon } from './SymbolIcon';
 
 export type LiquidGlassTabBarProps = Parameters<
   NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>
@@ -47,6 +50,13 @@ const LENS_SCALE_SPRING = {
   damping: 22,
   stiffness: 420,
   mass: 0.7,
+  useNativeDriver: true,
+} as const;
+
+const ORB_PRESS_SPRING = {
+  damping: 20,
+  stiffness: 460,
+  mass: 0.6,
   useNativeDriver: true,
 } as const;
 
@@ -122,10 +132,13 @@ export function LiquidGlassTabBar({
   navigateToTab,
   insets,
 }: LiquidGlassTabBarProps): React.JSX.Element | null {
+  useLocale();
+  const router = useRouter();
   const { theme } = useTheme();
   const { colors, isDark } = theme;
   const [innerWidth, setInnerWidth] = useState(0);
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
+  const orbScale = useRef(new Animated.Value(1)).current;
 
   const visibleRoutes = state.routes.filter((route) => {
     const options = descriptors[route.key]?.options;
@@ -344,15 +357,35 @@ export function LiquidGlassTabBar({
       ? 'rgba(255, 255, 255, 0.14)'
       : 'rgba(60, 60, 67, 0.08)';
   const capsuleBorder = isDark ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.78)';
-  const scrimHeight = Math.max(insets.bottom, 16);
+  const scrimHeight = bottomOffset + BAR_HEIGHT + (isDark ? 8 : 18);
+  const scrimOpacities = isDark ? [0.05, 0.16, 0.34, 0.6] : [0.1, 0.28, 0.54, 0.82];
+
+  const handleOrbPressIn = () => {
+    Animated.spring(orbScale, {
+      toValue: 0.92,
+      ...ORB_PRESS_SPRING,
+    }).start();
+  };
+
+  const handleOrbPressOut = () => {
+    Animated.spring(orbScale, {
+      toValue: 1,
+      ...ORB_PRESS_SPRING,
+    }).start();
+  };
+
+  const handleOrbPress = () => {
+    hapticMedium();
+    router.push('/ai-bot');
+  };
 
   return (
     <View pointerEvents="box-none" style={styles.rootAnchor}>
-      {/* Subtle 3-step bottom feather scrim so scrolling text recedes cleanly behind the Home Indicator */}
+      {/* Soft 4-step bottom feather scrim so scrolling text recedes cleanly behind the floating glass bar */}
       <View pointerEvents="none" style={[styles.bottomScrim, { height: scrimHeight }]}>
-        <View style={[styles.scrimBand, { backgroundColor: colors.bg, opacity: 0.14 }]} />
-        <View style={[styles.scrimBand, { backgroundColor: colors.bg, opacity: 0.34 }]} />
-        <View style={[styles.scrimBand, { backgroundColor: colors.bg, opacity: 0.62 }]} />
+        {scrimOpacities.map((opacity, idx) => (
+          <View key={idx} style={[styles.scrimBand, { backgroundColor: colors.bg, opacity }]} />
+        ))}
       </View>
 
       <View
@@ -364,10 +397,10 @@ export function LiquidGlassTabBar({
           },
         ]}
       >
-        <LiquidGlassGroup spacing={0} style={styles.barGroup}>
+        <LiquidGlassGroup spacing={10} style={styles.barRow}>
           <LiquidGlassView
             variant="regular"
-            radius={999}
+            radius={32}
             elevated
             isInteractive
             style={styles.barShadow}
@@ -443,6 +476,29 @@ export function LiquidGlassTabBar({
               })}
             </View>
           </LiquidGlassView>
+
+          <Animated.View style={[styles.aiOrbWrap, { transform: [{ scale: orbScale }] }]}>
+            <LiquidGlassView
+              variant="regular"
+              radius={30}
+              elevated
+              isInteractive
+              style={styles.aiOrbOuter}
+              contentStyle={styles.aiOrbContent}
+            >
+              <Pressable
+                onPressIn={handleOrbPressIn}
+                onPressOut={handleOrbPressOut}
+                onPress={handleOrbPress}
+                accessibilityRole="button"
+                accessibilityLabel={t('mobile.headerAiBot')}
+                testID="floating-ai-orb"
+                style={styles.aiOrbButton}
+              >
+                <SymbolIcon name="sparkles" size={24} color={colors.accent} />
+              </Pressable>
+            </LiquidGlassView>
+          </Animated.View>
         </LiquidGlassGroup>
       </View>
     </View>
@@ -470,15 +526,36 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     alignItems: 'center',
   },
-  barGroup: {
+  barRow: {
     width: '100%',
     maxWidth: 440,
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   barShadow: {
-    width: '100%',
+    flex: 1,
   },
   barContent: {
     height: BAR_HEIGHT,
+    justifyContent: 'center',
+  },
+  aiOrbWrap: {
+    flexShrink: 0,
+  },
+  aiOrbOuter: {
+    width: BAR_HEIGHT,
+    height: BAR_HEIGHT,
+  },
+  aiOrbContent: {
+    width: BAR_HEIGHT,
+    height: BAR_HEIGHT,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aiOrbButton: {
+    width: BAR_HEIGHT,
+    height: BAR_HEIGHT,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   tabRow: {

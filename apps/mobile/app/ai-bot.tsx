@@ -1,12 +1,13 @@
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { AiBotScreen } from '../../src/screens/AiBotScreen';
+import { AiBotScreen } from '../src/screens/AiBotScreen';
 
-export default function AiBotTabRoute(): React.JSX.Element {
+export default function AiBotRoute(): React.JSX.Element {
   const router = useRouter();
 
   return (
     <AiBotScreen
+      floatingTabClearance={0}
       onOpenWork={(workId) => {
         router.push(`/work/${workId}`);
       }}

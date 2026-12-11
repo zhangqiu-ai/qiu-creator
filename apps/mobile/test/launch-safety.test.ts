@@ -86,6 +86,15 @@ void describe('iOS launch-crash regression guards (route tree & tab navigator)',
     const rootLayoutSource = fs.readFileSync(path.join(APP_DIR, '_layout.tsx'), 'utf8');
     assert.equal(rootLayoutSource.includes('class RootErrorBoundary'), true);
     assert.equal(rootLayoutSource.includes('getDerivedStateFromError'), true);
+    assert.equal(rootLayoutSource.includes('statusBarStyle'), true);
+    assert.equal(rootLayoutSource.includes("statusBarAnimation: 'fade'"), true);
+
+    const tabsLayoutSource = fs.readFileSync(path.join(APP_DIR, '(tabs)', '_layout.tsx'), 'utf8');
+    assert.equal(
+      tabsLayoutSource.includes('name="ai-bot"'),
+      false,
+      'ai-bot must live on root Stack instead of inside (tabs)',
+    );
   });
 
   void it('resolves all core mobile URLs cleanly through expo-router getRoutes + getStateFromPath', () => {
@@ -119,7 +128,7 @@ void describe('iOS launch-crash regression guards (route tree & tab navigator)',
     const linking = getLinkingConfig(tree, ctx, {});
     const expected: ReadonlyArray<readonly [string, string]> = [
       ['/', '(tabs)'],
-      ['/ai-bot', '(tabs)'],
+      ['/ai-bot', 'ai-bot'],
       ['/assets', '(tabs)'],
       ['/settings', '(tabs)'],
       ['/settings/connection', 'settings/connection'],
