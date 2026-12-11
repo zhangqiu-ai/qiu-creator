@@ -9,6 +9,11 @@ import {
   migrateLegacyConnection,
   rewriteMediaOrigin,
 } from '../src/lib/endpointRouter.ts';
+import {
+  loadStoredConnection,
+  resetMemoryStorageForTesting,
+  saveStoredConnection,
+} from '../src/lib/storage.ts';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -668,5 +673,174 @@ void describe('EndpointRouter stability, loopback protection, and silent LAN upg
     assert.equal(next.activeRoute, 'lan');
     assert.equal(next.activeUrl, 'http://192.168.1.88:7420');
     assert.equal(next.lanReachable, true);
+  });
+
+  await it('heals poisoned 127.0.0.1 lanUrl when remoteUrl is configured in auto mode and promotes remote fast', async () => {
+    // 1. migrateLegacyConnection strips loopback lanUrl when remoteUrl is set in auto mode
+    assert.deepEqual(
+      migrateLegacyConnection({
+        legacyServerUrl: null,
+        lanUrl: 'http://127.0.0.1:7420',
+        remoteUrl: 'https://featuremacbook-air.tail98d494.ts.net',
+        connectionMode: 'auto',
+        hasToken: true,
+      }),
+      {
+        lanUrl: '',
+        remoteUrl: 'https://featuremacbook-air.tail98d494.ts.net',
+        connectionMode: 'auto',
+      },
+    );
+
+    // Preserves 127.0.0.1 when explicitly in forced lan mode or when no remoteUrl is set
+    assert.deepEqual(
+      migrateLegacyConnection({
+        legacyServerUrl: null,
+        lanUrl: 'http://127.0.0.1:7420',
+        remoteUrl: 'https://featuremacbook-air.tail98d494.ts.net',
+        connectionMode: 'lan',
+        hasToken: true,
+      }),
+      {
+        lanUrl: 'http://127.0.0.1:7420',
+        remoteUrl: 'https://featuremacbook-air.tail98d494.ts.net',
+        connectionMode: 'lan',
+      },
+    );
+
+    // 2. saveStoredConnection + loadStoredConnection also never persists 127.0.0.1 alongside remoteUrl in auto mode
+    resetMemoryStorageForTesting();
+    await saveStoredConnection({
+      lanUrl: 'http://127.0.0.1:7420',
+      remoteUrl: 'https://featuremacbook-air.tail98d494.ts.net',
+      connectionMode: 'auto',
+      token: 'tok-test',
+    });
+    const loaded = await loadStoredConnection();
+    assert.equal(loaded.lanUrl, '');
+    assert.equal(loaded.remoteUrl, 'https://featuremacbook-air.tail98d494.ts.net');
+    assert.equal(loaded.serverUrl, 'https://featuremacbook-air.tail98d494.ts.net');
+    resetMemoryStorageForTesting();
+
+    // 3. Even if EndpointRouter is constructed with loopback lanUrl + remoteUrl,
+    // auto mode promotes remote fast even when loopback hangs
+    const router = new EndpointRouter({
+      lanUrl: 'http://127.0.0.1:7420',
+      remoteUrl: 'https://featuremacbook-air.tail98d494.ts.net',
+      mode: 'auto',
+      lanTimeoutMs: 1800,
+      remoteTimeoutMs: 5000,
+      fetch: (url) => {
+        if (url === 'http://127.0.0.1:7420/health') {
+          return new Promise<Response>(() => {
+            // Simulate blocked loopback socket
+          });
+        }
+        if (url === 'https://featuremacbook-air.tail98d494.ts.net/health') {
+          return Promise.resolve(healthResponse());
+        }
+        return Promise.reject(new Error(`unexpected url: ${url}`));
+      },
+    });
+
+    const start = Date.now();
+    const state = await router.resolveBestEndpoint();
+    const elapsed = Date.now() - start;
+
+    assert.equal(state.activeRoute, 'remote');
+    assert.equal(state.activeUrl, 'https://featuremacbook-air.tail98d494.ts.net');
+    assert.equal(state.lanReachable, false);
+    assert.equal(state.remoteReachable, true);
+    assert.ok(elapsed < 1000, `expected loopback fast-fail (<1000ms), took ${elapsed}ms`);
+  });
+
+  await it('fails over seamlessly in both directions via triggerFailover (including discovered LAN) and respects forced modes', async () => {
+    let lanOnline = true;
+    let remoteOnline = true;
+
+    const router = new EndpointRouter({
+      lanUrl: 'http://192.168.1.10:7420',
+      remoteUrl: 'https://mac.ts.net',
+      mode: 'auto',
+      fetch: (url) => {
+        if (url === 'http://192.168.1.10:7420/health') {
+          return lanOnline
+            ? Promise.resolve(healthResponse())
+            : Promise.reject(new TypeError('LAN down'));
+        }
+        if (url === 'https://mac.ts.net/health') {
+          return remoteOnline
+            ? Promise.resolve(healthResponse())
+            : Promise.reject(new TypeError('Remote down'));
+        }
+        return Promise.reject(new Error(`unexpected url: ${url}`));
+      },
+    });
+
+    await router.resolveBestEndpoint();
+    assert.equal(router.getState().activeRoute, 'lan');
+
+    // Active LAN drops -> triggerFailover switches to remote immediately
+    lanOnline = false;
+    const toRemote = await router.triggerFailover();
+    assert.equal(toRemote, true);
+    assert.equal(router.getState().activeRoute, 'remote');
+    assert.equal(router.getState().activeUrl, 'https://mac.ts.net');
+    assert.equal(router.getState().endpointEpoch, 1);
+
+    // User returns home and remote drops -> triggerFailover switches back to LAN
+    lanOnline = true;
+    remoteOnline = false;
+    const toLan = await router.triggerFailover();
+    assert.equal(toLan, true);
+    assert.equal(router.getState().activeRoute, 'lan');
+    assert.equal(router.getState().activeUrl, 'http://192.168.1.10:7420');
+    assert.equal(router.getState().endpointEpoch, 2);
+
+    // Forced lan-only / remote-only modes never switch on triggerFailover
+    router.configure({ mode: 'lan' });
+    lanOnline = false;
+    remoteOnline = true;
+    assert.equal(await router.triggerFailover(), false);
+    assert.equal(router.getState().activeRoute, 'lan');
+
+    router.configure({ mode: 'remote' });
+    lanOnline = true;
+    remoteOnline = false;
+    assert.equal(await router.triggerFailover(), false);
+    assert.equal(router.getState().activeRoute, 'remote');
+
+    // Remote -> discovered LAN failover works even when manual lanUrl is empty
+    let discoveredLanOnline = false;
+    const discoveredRouter = new EndpointRouter({
+      lanUrl: '',
+      remoteUrl: 'https://mac.ts.net',
+      mode: 'auto',
+      fetch: (url) => {
+        if (url === 'http://192.168.1.77:7420/health') {
+          return discoveredLanOnline
+            ? Promise.resolve(healthResponse())
+            : Promise.reject(new TypeError('LAN unreachable'));
+        }
+        if (url === 'https://mac.ts.net/health') {
+          return Promise.resolve(healthResponse());
+        }
+        return Promise.reject(new TypeError('unreachable'));
+      },
+    });
+    // Learn discovered LAN while away (currently unreachable)
+    await discoveredRouter.applySessionNetwork({
+      lan_accessible: true,
+      lan_urls: ['http://192.168.1.77:7420'],
+      port: 7420,
+    });
+    assert.equal(discoveredRouter.getState().activeRoute, 'remote');
+
+    // Later back on home Wi-Fi when remote drops -> triggerFailover adopts discovered LAN
+    discoveredLanOnline = true;
+    const switchedToDiscovered = await discoveredRouter.triggerFailover('remote');
+    assert.equal(switchedToDiscovered, true);
+    assert.equal(discoveredRouter.getState().activeRoute, 'lan');
+    assert.equal(discoveredRouter.getState().activeUrl, 'http://192.168.1.77:7420');
   });
 });

@@ -176,6 +176,12 @@ export async function saveStoredConnection(conn: SaveStoredConnectionInput): Pro
     }
   }
 
+  // Never persist a stale loopback LAN default (`127.0.0.1` / `localhost`)
+  // alongside a real remote URL in auto mode so physical devices stay clean.
+  if (cleanMode === 'auto' && cleanRemote !== '' && isLoopbackUrl(cleanLan)) {
+    cleanLan = '';
+  }
+
   const preferredLegacy =
     cleanMode === 'remote'
       ? cleanRemote || cleanLan

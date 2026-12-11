@@ -76,6 +76,8 @@ const SessionContext = createContext<SessionContextValue | null>(null);
 const POLL_INTERVAL_MS = 10_000;
 const HEALTH_INTERVAL_MS = 30_000;
 const CONSECUTIVE_FAILURES_FOR_OFFLINE = 2;
+const TRANSIENT_RETRY_DELAY_MS = 300;
+const WAKEUP_RETRY_DELAY_MS = 1_500;
 
 function hasAnyUrl(lanUrl: string, remoteUrl: string): boolean {
   return lanUrl.trim() !== '' || remoteUrl.trim() !== '';
@@ -123,6 +125,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
   const statusRef = useRef<ConnectionStatus>('unconfigured');
   statusRef.current = status;
   const consecutiveFailuresRef = useRef<number>(0);
+  const inflightBackgroundCheckRef = useRef<Promise<boolean> | null>(null);
 
   useEffect(() => {
     return router.onChange((next) => {
@@ -181,7 +184,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       consecutiveFailuresRef.current += 1;
       if (
         isBackground &&
-        statusRef.current === 'online' &&
+        (statusRef.current === 'online' || statusRef.current === 'reconnecting') &&
         consecutiveFailuresRef.current < CONSECUTIVE_FAILURES_FOR_OFFLINE
       ) {
         setStatus('reconnecting');
@@ -220,47 +223,73 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
     return res;
   }, [router, applyPingResult]);
 
-  const runBackgroundCheck = useCallback(async (): Promise<void> => {
-    const activeToken = tokenRef.current.trim();
-    const current = router.getState();
-    if (!hasAnyUrl(current.lanUrl, current.remoteUrl) || activeToken === '') {
-      return;
+  const runBackgroundCheck = useCallback((): Promise<boolean> => {
+    if (inflightBackgroundCheckRef.current !== null) {
+      return inflightBackgroundCheckRef.current;
     }
 
-    // When healthy on remote in auto mode, silently check if LAN is back without
-    // disrupting the active remote connection if LAN is unreachable.
-    if (
-      current.mode === 'auto' &&
-      current.activeRoute === 'remote' &&
-      statusRef.current === 'online'
-    ) {
-      const upgraded = await router.probeLanUpgrade();
-      if (upgraded !== null) {
-        const res = await pingMacServer(upgraded.activeUrl, activeToken);
-        applyPingResult(res, true, { isBackground: true });
-        return;
+    const task = (async (): Promise<boolean> => {
+      const activeToken = tokenRef.current.trim();
+      const current = router.getState();
+      if (!hasAnyUrl(current.lanUrl, current.remoteUrl) || activeToken === '') {
+        return false;
       }
 
-      const remotePing = await pingMacServer(current.activeUrl, activeToken);
-      if (remotePing.ok) {
-        applyPingResult(remotePing, true, { isBackground: true });
-        return;
+      const wasOnline = statusRef.current === 'online';
+      const pingOpts = wasOnline
+        ? { retryOnNetworkError: true, retryDelayMs: TRANSIENT_RETRY_DELAY_MS }
+        : undefined;
+
+      // When healthy on remote in auto mode, silently check if LAN is back without
+      // disrupting the active remote connection if LAN is unreachable.
+      if (current.mode === 'auto' && current.activeRoute === 'remote' && wasOnline) {
+        const upgraded = await router.probeLanUpgrade();
+        if (upgraded !== null) {
+          const lanPing = await pingMacServer(upgraded.activeUrl, activeToken, pingOpts);
+          if (lanPing.ok) {
+            applyPingResult(lanPing, true, { isBackground: true });
+            return lanPing.authOk;
+          }
+        }
+
+        const remotePing = await pingMacServer(current.activeUrl, activeToken, pingOpts);
+        if (remotePing.ok) {
+          applyPingResult(remotePing, true, { isBackground: true });
+          return remotePing.authOk;
+        }
+
+        // Remote failed even after fast retry -> probe alternate route before flipping UI.
+        const best = await router.resolveBestEndpoint();
+        const failoverPing =
+          best.activeUrl !== '' && best.activeUrl !== current.activeUrl
+            ? await pingMacServer(best.activeUrl, activeToken)
+            : remotePing;
+        applyPingResult(failoverPing, true, { isBackground: true });
+        return failoverPing.ok && failoverPing.authOk;
       }
 
-      // Remote failed -> full resolve to check whether LAN is reachable now.
       const best = await router.resolveBestEndpoint();
-      const failoverPing =
-        best.activeUrl !== '' && best.activeUrl !== current.activeUrl
-          ? await pingMacServer(best.activeUrl, activeToken)
-          : remotePing;
-      applyPingResult(failoverPing, true, { isBackground: true });
-      return;
-    }
+      if (best.activeUrl === '') return false;
 
-    const best = await router.resolveBestEndpoint();
-    if (best.activeUrl === '') return;
-    const res = await pingMacServer(best.activeUrl, activeToken);
-    applyPingResult(res, true, { isBackground: true });
+      let res = await pingMacServer(best.activeUrl, activeToken, pingOpts);
+      // If currently online and the active route failed with a network error,
+      // try failing over to the alternate route before flipping UI to offline.
+      if (!res.ok && wasOnline && current.mode === 'auto') {
+        const switched = await router.triggerFailover(best.activeRoute);
+        const alternateUrl = router.getActiveUrl();
+        if (switched && alternateUrl !== '' && alternateUrl !== best.activeUrl) {
+          res = await pingMacServer(alternateUrl, activeToken);
+        }
+      }
+
+      applyPingResult(res, true, { isBackground: true });
+      return res.ok && res.authOk;
+    })().finally(() => {
+      inflightBackgroundCheckRef.current = null;
+    });
+
+    inflightBackgroundCheckRef.current = task;
+    return task;
   }, [router, applyPingResult]);
 
   const refreshHealth = useCallback(async (): Promise<HealthPingResult> => {
@@ -361,6 +390,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
   useEffect(() => {
     const controller = new AbortController();
     const isAborted = (): boolean => controller.signal.aborted;
+    let coldWakeupTimer: ReturnType<typeof setTimeout> | null = null;
     void loadStoredConnection().then(async (stored) => {
       if (isAborted()) return;
       router.configure({
@@ -396,29 +426,76 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       const res = await pingMacServer(best.activeUrl, stored.token);
       if (isAborted()) return;
       applyPingResult(res, stored.token.trim() !== '', { isBackground: false });
+
+      // On cold launch, Tailscale / VPN on-demand may still be waking up.
+      // Schedule one 1.5s follow-up probe if the initial network check failed.
+      if (!res.ok && stored.token.trim() !== '') {
+        coldWakeupTimer = setTimeout(() => {
+          if (isAborted()) return;
+          void runBackgroundCheck().then((online) => {
+            if (online && !isAborted()) {
+              setReconnectTick((tick) => tick + 1);
+            }
+          });
+        }, WAKEUP_RETRY_DELAY_MS);
+      }
     });
     return () => {
       controller.abort();
+      if (coldWakeupTimer !== null) {
+        clearTimeout(coldWakeupTimer);
+      }
     };
-  }, [router, applyPingResult]);
+  }, [router, applyPingResult, runBackgroundCheck]);
 
-  // Immediate foreground auto-reconnect & silent LAN upgrade when returning from background
+  // Immediate foreground auto-reconnect, silent LAN upgrade, and 1.5s Tailscale wake-up retry
   useEffect(() => {
+    let wakeupTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearWakeupTimer = () => {
+      if (wakeupTimer !== null) {
+        clearTimeout(wakeupTimer);
+        wakeupTimer = null;
+      }
+    };
+
     const subscription = AppState.addEventListener('change', (nextState) => {
       const prevState = appStateRef.current;
       appStateRef.current = nextState;
-      if (prevState !== 'active' && nextState === 'active') {
+      if (nextState !== 'active') {
+        clearWakeupTimer();
+        return;
+      }
+      if (prevState !== 'active') {
+        clearWakeupTimer();
         const current = router.getState();
         if (!ready || !hasAnyUrl(current.lanUrl, current.remoteUrl)) {
           return;
         }
-        void runBackgroundCheck();
-        if (tokenRef.current.trim() !== '') {
-          setReconnectTick((tick) => tick + 1);
-        }
+        void runBackgroundCheck().then((online) => {
+          if (online) {
+            if (tokenRef.current.trim() !== '') {
+              setReconnectTick((tick) => tick + 1);
+            }
+            return;
+          }
+          // Tailscale / VPN tunnel often needs ~1-1.5s to wake up after app resume.
+          if (appStateRef.current === 'active' && tokenRef.current.trim() !== '') {
+            clearWakeupTimer();
+            wakeupTimer = setTimeout(() => {
+              wakeupTimer = null;
+              if (appStateRef.current !== 'active') return;
+              void runBackgroundCheck().then((retryOnline) => {
+                if (retryOnline && tokenRef.current.trim() !== '') {
+                  setReconnectTick((tick) => tick + 1);
+                }
+              });
+            }, WAKEUP_RETRY_DELAY_MS);
+          }
+        });
       }
     });
     return () => {
+      clearWakeupTimer();
       subscription.remove();
     };
   }, [ready, router, runBackgroundCheck]);
@@ -491,19 +568,25 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
 
       if (isAborted()) return;
       setSyncMode('sse');
+      const handleSseDrop = () => {
+        if (isAborted()) return;
+        startPolling();
+        // Immediately attempt failover to the alternate healthy route so SSE
+        // reconnects via endpointEpoch instead of sitting on a dead socket.
+        void router.triggerFailover().then((switched) => {
+          if (!switched && !isAborted()) {
+            void runBackgroundCheck();
+          }
+        });
+      };
       try {
         await client.events.subscribe(handleEvent, {
           lastEventId: lastSeqRef.current > 0 ? lastSeqRef.current : undefined,
           signal: controller.signal,
         });
-        if (!isAborted()) {
-          // Stream ended normally; fall back to polling to stay fresh
-          startPolling();
-        }
+        handleSseDrop();
       } catch {
-        if (!isAborted()) {
-          startPolling();
-        }
+        handleSseDrop();
       }
     };
 
@@ -513,7 +596,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       controller.abort();
       if (pollTimer !== null) clearInterval(pollTimer);
     };
-  }, [ready, token, isOffline, client, reconnectTick, routerState.endpointEpoch]);
+  }, [
+    ready,
+    token,
+    isOffline,
+    client,
+    reconnectTick,
+    routerState.endpointEpoch,
+    router,
+    runBackgroundCheck,
+  ]);
 
   const value = useMemo<SessionContextValue>(
     () => ({
