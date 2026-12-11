@@ -164,7 +164,7 @@ function AdaptiveRoot(): React.JSX.Element {
                 headerTransparent: false,
                 headerStyle: { backgroundColor: colors.bg },
                 headerShadowVisible: false,
-                headerBackTitle: '',
+                headerBackButtonDisplayMode: 'minimal',
                 gestureEnabled: true,
               }}
             />
