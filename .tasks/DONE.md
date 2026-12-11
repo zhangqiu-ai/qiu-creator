@@ -1,3 +1,9 @@
+## QC-243-Core: 修復移動端區網／遠端自動切換與連線穩定性（並行競速、故障熱切換、喚醒重試）
+
+**Priority:** P0 | **Assignee:** qc-backend | **Tags:** mobile, bugfix, reliability
+
+**Done:** 2026-12-11。根治實體機連線不穩與自動切換失效問題：（1）`storage.ts` 與 `endpointRouter.ts` 自動清理殘留於 `lan_url` 的 `127.0.0.1:7420`，`auto` 模式採 `Promise.allSettled` 並行探測（LAN 1800ms / Loopback 400ms fast-fail / Remote 5000ms），絕不卡死在回環位址；（2）新增去重 `triggerFailover()`，SSE 中斷或單次請求失敗立刻無感熱切換至健康路線並重建 SSE，並支援探索到的真實區網 IP 雙向切回；（3）`session.tsx` 加入前景切回 1.5s 喚醒補探測（配合 Tailscale／小火箭甦醒）與在線防抖遲滯，消除頻繁離線閃爍。驗證：Prettier、ESLint（0 錯）、`@qiu-creator/mobile` typecheck、單元測試 59/59 全綠。
+
 ## QC-241: 移動端發布檢查＋公眾號 4 階段上傳接線與 v0.2.0 (3) 原生模擬器視覺驗收
 
 **Priority:** P1 | **Assignee:** qc-mobile | **Tags:** mobile, verification

@@ -2,6 +2,10 @@
 
 # Work Log
 
+## 2026-12-11 · 合併 QC-243-Core 移動端區網／遠端自動切換與連線穩定性修復
+
+- 清理實體機殘留 `127.0.0.1`、改為 LAN/Remote 並行競速探測與 SSE 斷線即時熱切換、加入前景 1.5s Tailscale 喚醒重試與防抖遲滯；59/59 單元測試全綠。
+
 ## 2026-12-08 · 合併 QC-241 發布檢查＋公眾號 4 階段上傳接線與 v0.2.0 原生模擬器驗收
 
 - 完成 `PublishChecklistCard`、`WechatUploadStepper` 與 `AiCompanion` 即時段落範圍接線，並於 `qiu-creator iPhone` 完成含 `ExpoVideo` 的原生建置與 5 畫面實機視覺驗收（0 RedBox／0 Crash）；29/29 測試全綠。
