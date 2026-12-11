@@ -1,9 +1,12 @@
 import type { Project, WorkDetail, WorkListItem, WorkStatus } from '@qiu-creator/contracts';
 import { Image } from 'expo-image';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActionSheetIOS,
   ActivityIndicator,
   FlatList,
+  Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -15,6 +18,7 @@ import {
 } from 'react-native';
 import { ConnectionPill } from '../components/ConnectionPill';
 import { EmptyState } from '../components/EmptyState';
+import { TAB_BAR_CLEARANCE } from '../components/LiquidGlassTabBar';
 import { NewWorkModal } from '../components/NewWorkModal';
 import { StatusBadge } from '../components/StatusBadge';
 import { SymbolIcon } from '../components/SymbolIcon';
@@ -44,6 +48,8 @@ export interface WorksScreenProps {
   onOpenConnect?: () => void;
   hideProjectPills?: boolean;
   headerTitle?: string;
+  /** Monotonic counter incremented by the navigation bar `+` button to open NewWorkModal. */
+  newWorkTrigger?: number;
 }
 
 export function WorksScreen({
@@ -52,6 +58,7 @@ export function WorksScreen({
   onOpenConnect,
   hideProjectPills = false,
   headerTitle,
+  newWorkTrigger = 0,
 }: WorksScreenProps): React.JSX.Element {
   const { width } = useWindowDimensions();
   const isPad = width >= 768;
@@ -60,7 +67,7 @@ export function WorksScreen({
   useLocale();
   const { client, status, changeEpoch, activeServerUrl } = useSession();
   const { theme } = useTheme();
-  const { colors } = theme;
+  const { colors, isDark } = theme;
 
   const [works, setWorks] = useState<WorkListItem[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -72,7 +79,16 @@ export function WorksScreen({
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newModalOpen, setNewModalOpen] = useState(false);
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [metaWork, setMetaWork] = useState<WorkListItem | null>(null);
+
+  const lastNewWorkTriggerRef = useRef(newWorkTrigger);
+  useEffect(() => {
+    if (newWorkTrigger > lastNewWorkTriggerRef.current) {
+      lastNewWorkTriggerRef.current = newWorkTrigger;
+      setNewModalOpen(true);
+    }
+  }, [newWorkTrigger]);
 
   const activeProjectId = externalProjectId !== undefined ? externalProjectId : internalProjectId;
 
@@ -157,6 +173,42 @@ export function WorksScreen({
     (error !== null && works.length === 0);
   const listData = showEmptyOrState ? [] : sortedWorks;
 
+  const handleOpenFilterSheet = () => {
+    hapticLight();
+    const toggleSortLabel =
+      sortBy === 'updated_at' ? t('mobile.worksSortCreated') : t('mobile.worksSortUpdated');
+
+    if (Platform.OS === 'ios') {
+      const options = [
+        t('common.cancel'),
+        toggleSortLabel,
+        ...statusFilterOptions.map((opt) =>
+          statusFilter === opt.value ? `✓ ${opt.label}` : opt.label,
+        ),
+      ];
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options,
+          cancelButtonIndex: 0,
+        },
+        (buttonIndex) => {
+          if (buttonIndex === 1) {
+            hapticSelection();
+            setSortBy((prev) => (prev === 'updated_at' ? 'created_at' : 'updated_at'));
+          } else if (buttonIndex >= 2) {
+            const chosen = statusFilterOptions[buttonIndex - 2];
+            if (chosen !== undefined) {
+              hapticSelection();
+              setStatusFilter(chosen.value);
+            }
+          }
+        },
+      );
+    } else {
+      setFilterSheetOpen(true);
+    }
+  };
+
   const renderCard = ({ item }: { item: WorkListItem }) => {
     const thumbUrl =
       item.card_image?.url != null
@@ -165,6 +217,7 @@ export function WorksScreen({
     const snippet = item.match_excerpt ?? item.excerpt ?? null;
     const firstProjectId = item.project_ids?.[0];
     const project = firstProjectId !== undefined ? projectMap.get(firstProjectId) : undefined;
+    const pressedBg = isDark ? colors.surfaceElevated : '#F5F5F7';
 
     return (
       <Pressable
@@ -181,10 +234,7 @@ export function WorksScreen({
           styles.card,
           isPad && styles.cardPad,
           {
-            backgroundColor: colors.surface,
-            borderColor: colors.line,
-            borderWidth: theme.hairline,
-            opacity: pressed ? 0.82 : 1,
+            backgroundColor: pressed ? pressedBg : colors.surface,
             transform: [{ scale: pressed ? 0.992 : 1 }],
           },
         ]}
@@ -244,6 +294,14 @@ export function WorksScreen({
     );
   };
 
+  const hasCustomFilterOrSort = statusFilter !== null || sortBy !== 'updated_at';
+  const filterChipLabel =
+    statusFilter !== null
+      ? workStatusLabel(statusFilter)
+      : sortBy === 'created_at'
+        ? t('mobile.worksSortCreated')
+        : t('mobile.worksSortUpdated');
+
   const listHeader = (
     <View style={styles.topSection}>
       {headerTitle !== undefined && (
@@ -259,7 +317,10 @@ export function WorksScreen({
               hitSlop={4}
               style={({ pressed }) => [
                 styles.newBtn,
-                { backgroundColor: colors.accent, opacity: pressed ? 0.82 : 1 },
+                {
+                  backgroundColor: colors.accent,
+                  transform: [{ scale: pressed ? 0.97 : 1 }],
+                },
               ]}
             >
               <SymbolIcon name="plus" size={15} color={colors.onAccent} weight="semibold" />
@@ -271,120 +332,21 @@ export function WorksScreen({
         </View>
       )}
 
-      <View style={styles.searchRow}>
-        <View
-          style={[
-            styles.searchBox,
-            {
-              backgroundColor: colors.sunken,
-              borderColor: colors.line,
-              borderWidth: theme.hairline,
-            },
-          ]}
-        >
-          <SymbolIcon name="magnifyingglass" size={15} color={colors.ink3} />
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder={t('mobile.worksSearchPlaceholder')}
-            placeholderTextColor={colors.ink3}
-            style={[styles.searchInput, { color: colors.ink }]}
-            clearButtonMode="while-editing"
-            returnKeyType="search"
-          />
-        </View>
-
-        {headerTitle === undefined && (
-          <Pressable
-            onPress={() => {
-              hapticLight();
-              setNewModalOpen(true);
-            }}
-            hitSlop={4}
-            accessibilityLabel={t('mobile.worksNewBtn')}
-            style={({ pressed }) => [
-              styles.iconNewBtn,
-              { backgroundColor: colors.accent, opacity: pressed ? 0.82 : 1 },
-            ]}
-          >
-            <SymbolIcon name="plus" size={18} color={colors.onAccent} weight="semibold" />
-          </Pressable>
-        )}
+      {/* Sleek iOS Search Pill */}
+      <View style={[styles.searchBox, { backgroundColor: colors.fill }]}>
+        <SymbolIcon name="magnifyingglass" size={15} color={colors.ink3} />
+        <TextInput
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder={t('mobile.worksSearchPlaceholder')}
+          placeholderTextColor={colors.ink3}
+          style={[styles.searchInput, { color: colors.ink }]}
+          clearButtonMode="while-editing"
+          returnKeyType="search"
+        />
       </View>
 
-      {/* Horizontal Project Filter Pills (iPhone) */}
-      {!hideProjectPills && projects.length > 0 && (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.pillsScroll}
-          contentContainerStyle={styles.pillsContent}
-        >
-          <Pressable
-            onPress={() => {
-              hapticSelection();
-              setInternalProjectId(null);
-            }}
-            hitSlop={6}
-            style={[
-              styles.filterPill,
-              {
-                backgroundColor: activeProjectId === null ? colors.ink : colors.surface,
-                borderColor: activeProjectId === null ? colors.ink : colors.line,
-                borderWidth: theme.hairline,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.filterPillText,
-                { color: activeProjectId === null ? colors.bg : colors.ink2 },
-              ]}
-            >
-              {t('mobile.worksAllProjects')}
-            </Text>
-          </Pressable>
-          {projects.map((p) => {
-            const active = activeProjectId === p.id;
-            return (
-              <Pressable
-                key={p.id}
-                onPress={() => {
-                  hapticSelection();
-                  setInternalProjectId(p.id);
-                }}
-                hitSlop={6}
-                style={[
-                  styles.filterPill,
-                  {
-                    backgroundColor: active ? colors.ink : colors.surface,
-                    borderColor: active ? colors.ink : colors.line,
-                    borderWidth: theme.hairline,
-                  },
-                ]}
-              >
-                <View style={[styles.projectDot, { backgroundColor: projectColor(p.color) }]} />
-                <Text style={[styles.filterPillText, { color: active ? colors.bg : colors.ink2 }]}>
-                  {p.name}
-                </Text>
-                <Text
-                  style={[
-                    styles.pillCount,
-                    {
-                      color: active ? colors.bg : colors.ink3,
-                      fontVariant: ['tabular-nums'],
-                    },
-                  ]}
-                >
-                  {p.work_count}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      )}
-
-      {/* Status Filter Pills + Sort Toggle */}
+      {/* Single Compact Horizontal Filter Strip (Status/Sort sheet trigger + Project pills) */}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -392,10 +354,7 @@ export function WorksScreen({
         contentContainerStyle={styles.pillsContent}
       >
         <Pressable
-          onPress={() => {
-            hapticSelection();
-            setSortBy((prev) => (prev === 'updated_at' ? 'created_at' : 'updated_at'));
-          }}
+          onPress={handleOpenFilterSheet}
           hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel={
@@ -404,52 +363,112 @@ export function WorksScreen({
               : t('mobile.worksSortCreatedA11y')
           }
           style={({ pressed }) => [
-            styles.sortPill,
+            styles.filterPill,
             {
-              backgroundColor: colors.accentSoft,
-              borderColor: `${colors.accent}33`,
-              borderWidth: theme.hairline,
-              opacity: pressed ? 0.78 : 1,
+              backgroundColor: hasCustomFilterOrSort
+                ? colors.accentSoft
+                : pressed
+                  ? colors.fill
+                  : colors.surface,
             },
           ]}
         >
           <SymbolIcon
-            name="arrow.up.arrow.down"
-            size={11}
-            color={colors.accent}
-            weight="semibold"
+            name="line.3.horizontal.decrease.circle"
+            size={13}
+            color={hasCustomFilterOrSort ? colors.accent : colors.ink2}
+            weight="medium"
           />
-          <Text style={[styles.sortPillText, { color: colors.accent }]}>
-            {sortBy === 'updated_at' ? t('mobile.worksSortUpdated') : t('mobile.worksSortCreated')}
+          <Text
+            style={[
+              styles.filterPillText,
+              { color: hasCustomFilterOrSort ? colors.accent : colors.ink2 },
+            ]}
+          >
+            {filterChipLabel}
           </Text>
+          <SymbolIcon
+            name="chevron.down"
+            size={10}
+            color={hasCustomFilterOrSort ? colors.accent : colors.ink3}
+          />
         </Pressable>
 
-        {statusFilterOptions.map((opt) => {
-          const active = statusFilter === opt.value;
-          return (
+        {!hideProjectPills && projects.length > 0 && (
+          <>
             <Pressable
-              key={opt.value ?? 'all'}
               onPress={() => {
                 hapticSelection();
-                setStatusFilter(opt.value);
+                setInternalProjectId(null);
               }}
               hitSlop={6}
               style={({ pressed }) => [
-                styles.statusFilterPill,
+                styles.filterPill,
                 {
-                  backgroundColor: active ? colors.ink : colors.surface,
-                  borderColor: active ? colors.ink : colors.line,
-                  borderWidth: theme.hairline,
-                  opacity: pressed ? 0.78 : 1,
+                  backgroundColor:
+                    activeProjectId === null
+                      ? colors.accent
+                      : pressed
+                        ? colors.fill
+                        : colors.surface,
                 },
               ]}
             >
-              <Text style={[styles.statusFilterText, { color: active ? colors.bg : colors.ink2 }]}>
-                {opt.label}
+              <Text
+                style={[
+                  styles.filterPillText,
+                  { color: activeProjectId === null ? colors.onAccent : colors.ink2 },
+                ]}
+              >
+                {t('mobile.worksAllProjects')}
               </Text>
             </Pressable>
-          );
-        })}
+            {projects.map((p) => {
+              const active = activeProjectId === p.id;
+              return (
+                <Pressable
+                  key={p.id}
+                  onPress={() => {
+                    hapticSelection();
+                    setInternalProjectId(p.id);
+                  }}
+                  hitSlop={6}
+                  style={({ pressed }) => [
+                    styles.filterPill,
+                    {
+                      backgroundColor: active
+                        ? colors.accent
+                        : pressed
+                          ? colors.fill
+                          : colors.surface,
+                    },
+                  ]}
+                >
+                  <View style={[styles.projectDot, { backgroundColor: projectColor(p.color) }]} />
+                  <Text
+                    style={[
+                      styles.filterPillText,
+                      { color: active ? colors.onAccent : colors.ink2 },
+                    ]}
+                  >
+                    {p.name}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.pillCount,
+                      {
+                        color: active ? colors.onAccent : colors.ink3,
+                        fontVariant: ['tabular-nums'],
+                      },
+                    ]}
+                  >
+                    {p.work_count}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </>
+        )}
       </ScrollView>
     </View>
   );
@@ -493,6 +512,8 @@ export function WorksScreen({
       />
     );
 
+  const bottomClearance = headerTitle === undefined ? TAB_BAR_CLEARANCE : 0;
+
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
       <FlatList
@@ -505,9 +526,11 @@ export function WorksScreen({
         ListEmptyComponent={listEmpty}
         contentInsetAdjustmentBehavior="automatic"
         automaticallyAdjustsScrollIndicatorInsets
+        scrollIndicatorInsets={{ bottom: bottomClearance }}
         keyboardDismissMode="on-drag"
         contentContainerStyle={[
           styles.listContent,
+          { paddingBottom: bottomClearance > 0 ? bottomClearance + 24 : 32 },
           listData.length === 0 && styles.listContentEmpty,
         ]}
         columnWrapperStyle={numColumns > 1 ? styles.columnWrap : undefined}
@@ -546,6 +569,90 @@ export function WorksScreen({
           void loadData(false);
         }}
       />
+
+      {/* Non-iOS Fallback Filter & Sort Sheet */}
+      <Modal
+        visible={filterSheetOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          setFilterSheetOpen(false);
+        }}
+      >
+        <Pressable
+          style={[styles.sheetBackdrop, { backgroundColor: colors.scrim }]}
+          onPress={() => {
+            setFilterSheetOpen(false);
+          }}
+        >
+          <View style={[styles.sheetCard, { backgroundColor: colors.surface }]}>
+            <Pressable
+              onPress={() => {
+                hapticSelection();
+                setSortBy((prev) => (prev === 'updated_at' ? 'created_at' : 'updated_at'));
+                setFilterSheetOpen(false);
+              }}
+              style={({ pressed }) => [
+                styles.sheetOption,
+                { backgroundColor: pressed ? colors.fill : 'transparent' },
+              ]}
+            >
+              <Text style={[styles.sheetOptionText, { color: colors.accent }]}>
+                {sortBy === 'updated_at'
+                  ? t('mobile.worksSortCreated')
+                  : t('mobile.worksSortUpdated')}
+              </Text>
+            </Pressable>
+            {statusFilterOptions.map((opt) => (
+              <Pressable
+                key={opt.value ?? 'all'}
+                onPress={() => {
+                  hapticSelection();
+                  setStatusFilter(opt.value);
+                  setFilterSheetOpen(false);
+                }}
+                style={({ pressed }) => [
+                  styles.sheetOption,
+                  {
+                    borderTopColor: colors.line,
+                    borderTopWidth: theme.hairline,
+                    backgroundColor: pressed ? colors.fill : 'transparent',
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.sheetOptionText,
+                    {
+                      color: statusFilter === opt.value ? colors.accent : colors.ink,
+                      fontWeight: statusFilter === opt.value ? '600' : '500',
+                    },
+                  ]}
+                >
+                  {opt.label}
+                </Text>
+              </Pressable>
+            ))}
+            <Pressable
+              onPress={() => {
+                setFilterSheetOpen(false);
+              }}
+              style={({ pressed }) => [
+                styles.sheetOption,
+                {
+                  borderTopColor: colors.line,
+                  borderTopWidth: theme.hairline,
+                  backgroundColor: pressed ? colors.fill : 'transparent',
+                },
+              ]}
+            >
+              <Text style={[styles.sheetOptionText, { color: colors.ink3, fontWeight: '600' }]}>
+                {t('common.cancel')}
+              </Text>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -555,8 +662,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   topSection: {
-    paddingTop: 6,
-    paddingBottom: 6,
+    paddingTop: 4,
+    paddingBottom: 4,
     gap: 10,
   },
   padHeaderRow: {
@@ -589,32 +696,19 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '600',
   },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
   searchBox: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 12,
-    minHeight: 40,
+    minHeight: 36,
     borderRadius: 12,
     borderCurve: 'continuous',
   },
   searchInput: {
     flex: 1,
     fontSize: 15,
-    paddingVertical: 8,
-  },
-  iconNewBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingVertical: 7,
   },
   pillsScroll: {
     marginHorizontal: -16,
@@ -626,39 +720,14 @@ const styles = StyleSheet.create({
   filterPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 13,
-    minHeight: 34,
+    gap: 5,
+    paddingHorizontal: 12,
+    minHeight: 32,
     borderRadius: 999,
     borderCurve: 'continuous',
   },
   filterPillText: {
     fontSize: 13,
-    fontWeight: '600',
-  },
-  sortPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    minHeight: 32,
-    borderRadius: 999,
-    borderCurve: 'continuous',
-  },
-  sortPillText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  statusFilterPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 11,
-    minHeight: 32,
-    borderRadius: 999,
-    borderCurve: 'continuous',
-  },
-  statusFilterText: {
-    fontSize: 12,
     fontWeight: '600',
   },
   pillCount: {
@@ -674,8 +743,7 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 16,
-    paddingTop: 6,
-    paddingBottom: 104,
+    paddingTop: 8,
     gap: 12,
   },
   listContentEmpty: {
@@ -685,7 +753,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   card: {
-    borderRadius: 16,
+    borderRadius: 20,
     borderCurve: 'continuous',
     overflow: 'hidden',
   },
@@ -697,7 +765,7 @@ const styles = StyleSheet.create({
     height: 156,
   },
   cardBody: {
-    padding: 14,
+    padding: 16,
     gap: 7,
   },
   cardTopRow: {
@@ -747,5 +815,26 @@ const styles = StyleSheet.create({
   },
   tagText: {
     fontSize: 12,
+  },
+  sheetBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    padding: 16,
+    paddingBottom: 32,
+  },
+  sheetCard: {
+    borderRadius: 20,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+  },
+  sheetOption: {
+    minHeight: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  sheetOptionText: {
+    fontSize: 16,
+    fontWeight: '500',
   },
 });

@@ -21,6 +21,7 @@ import { AssetDetailSheet } from '../components/AssetDetailSheet';
 import { EmptyState } from '../components/EmptyState';
 import { ImageLightboxModal, type LightboxItem } from '../components/ImageLightboxModal';
 import { ImportUrlModal } from '../components/ImportUrlModal';
+import { TAB_BAR_CLEARANCE } from '../components/LiquidGlassTabBar';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { VideoPlayerModal } from '../components/VideoPlayerModal';
@@ -55,11 +56,14 @@ const INITIAL_VIDEO_STATE: VideoModalState = {
 export interface AssetsScreenProps {
   onOpenConnect?: () => void;
   showTitle?: boolean;
+  /** Monotonic counter incremented by the navigation bar `+` button to open the add-asset sheet. */
+  addAssetTrigger?: number;
 }
 
 export function AssetsScreen({
   onOpenConnect,
   showTitle = false,
+  addAssetTrigger = 0,
 }: AssetsScreenProps): React.JSX.Element {
   const { width } = useWindowDimensions();
   const isPad = width >= 768;
@@ -76,6 +80,7 @@ export function AssetsScreen({
   const [assets, setAssets] = useState<AssetRecord[]>([]);
   const [semanticCount, setSemanticCount] = useState(0);
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
+  const [failedThumbs, setFailedThumbs] = useState<Record<string, true>>({});
   const [streamUrls, setStreamUrls] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -169,11 +174,13 @@ export function AssetsScreen({
               map[item.asset_id] = client.media.absoluteUrl(item.url);
             }
             setThumbUrls(map);
+            setFailedThumbs({});
           } catch {
             // Non-fatal: grid falls back to crisp placeholder tile
           }
         } else {
           setThumbUrls({});
+          setFailedThumbs({});
         }
       } catch (err) {
         if (seq !== requestSeqRef.current) return;
@@ -414,9 +421,19 @@ export function AssetsScreen({
     }
   }, [handleCaptureCamera, handlePickFromLibrary, status, uploading]);
 
+  const lastAddTriggerRef = useRef(addAssetTrigger);
+  useEffect(() => {
+    if (addAssetTrigger > lastAddTriggerRef.current) {
+      lastAddTriggerRef.current = addAssetTrigger;
+      handleOpenAddMenu();
+    }
+  }, [addAssetTrigger, handleOpenAddMenu]);
+
   const renderTile = ({ item }: { item: AssetRecord }) => {
     const rawUri = thumbUrls[item.id];
     const uri = rawUri !== undefined ? rewriteMediaOrigin(rawUri, activeServerUrl) : undefined;
+    const thumbFailed = failedThumbs[item.id] === true;
+    const showImage = uri !== undefined && !thumbFailed;
     const isVideo = item.kind === 'video';
     const duration = formatDuration(item.duration);
 
@@ -433,41 +450,29 @@ export function AssetsScreen({
         style={({ pressed }) => [
           styles.tile,
           {
-            backgroundColor: colors.sunken,
-            borderColor: colors.line,
-            borderWidth: theme.hairline,
-            opacity: pressed ? 0.78 : 1,
+            backgroundColor: colors.fill,
+            transform: [{ scale: pressed ? 0.97 : 1 }],
           },
         ]}
       >
-        {uri !== undefined ? (
-          <Image source={{ uri }} style={styles.tileImg} contentFit="cover" transition={150} />
+        {showImage ? (
+          <Image
+            source={{ uri }}
+            style={styles.tileImg}
+            contentFit="cover"
+            transition={150}
+            onError={() => {
+              setFailedThumbs((prev) => (prev[item.id] ? prev : { ...prev, [item.id]: true }));
+            }}
+          />
         ) : (
-          <View style={styles.tilePlaceholder}>
-            <SymbolIcon
-              name={isVideo ? 'video.fill' : 'photo.on.rectangle.angled'}
-              size={24}
-              color={colors.ink3}
-            />
+          <View style={[styles.tilePlaceholder, { backgroundColor: colors.fill }]}>
+            <SymbolIcon name={isVideo ? 'video.fill' : 'photo'} size={22} color={colors.ink3} />
             <Text style={[styles.placeholderName, { color: colors.ink3 }]} numberOfLines={1}>
               {item.display_name ?? item.original_name ?? item.kind}
             </Text>
           </View>
         )}
-
-        {/* Info button for quick access to AssetDetailSheet */}
-        <Pressable
-          onPress={(e) => {
-            e.stopPropagation();
-            hapticLight();
-            setInspectedAsset(item);
-          }}
-          hitSlop={10}
-          accessibilityLabel={t('mobile.assetDetailViewA11y')}
-          style={({ pressed }) => [styles.infoBtn, { opacity: pressed ? 0.65 : 0.9 }]}
-        >
-          <SymbolIcon name="ellipsis" size={11} color="#ffffff" weight="bold" />
-        </Pressable>
 
         {isVideo && (
           <View style={styles.videoBadge}>
@@ -489,25 +494,39 @@ export function AssetsScreen({
     (loading && assets.length === 0) ||
     (error !== null && assets.length === 0);
   const gridData = showEmptyOrState ? [] : assets;
+  const bottomClearance = showTitle ? 0 : TAB_BAR_CLEARANCE;
 
   const listHeader = (
     <View style={styles.topBar}>
       {showTitle && (
-        <Text style={[styles.padTitle, { color: colors.ink }]}>{t('mobile.headerAssets')}</Text>
+        <View style={styles.padHeaderRow}>
+          <Text style={[styles.padTitle, { color: colors.ink }]}>{t('mobile.headerAssets')}</Text>
+          <Pressable
+            onPress={handleOpenAddMenu}
+            disabled={uploading || status === 'unconfigured'}
+            hitSlop={6}
+            accessibilityLabel={t('mobile.assetsAddBtn')}
+            style={({ pressed }) => [
+              styles.padAddBtn,
+              {
+                backgroundColor: colors.accent,
+                opacity: uploading || status === 'unconfigured' ? 0.45 : 1,
+                transform: [{ scale: pressed ? 0.96 : 1 }],
+              },
+            ]}
+          >
+            {uploading ? (
+              <ActivityIndicator size="small" color={colors.onAccent} />
+            ) : (
+              <SymbolIcon name="plus" size={16} color={colors.onAccent} weight="semibold" />
+            )}
+          </Pressable>
+        </View>
       )}
 
-      {/* Apple HIG Search Bar */}
+      {/* Sleek Apple HIG Search Pill */}
       {status !== 'unconfigured' && (
-        <View
-          style={[
-            styles.searchBar,
-            {
-              backgroundColor: colors.sunken,
-              borderColor: colors.line,
-              borderWidth: theme.hairline,
-            },
-          ]}
-        >
+        <View style={[styles.searchBar, { backgroundColor: colors.fill }]}>
           <SymbolIcon name="magnifyingglass" size={15} color={colors.ink3} weight="medium" />
           <TextInput
             value={searchInput}
@@ -520,7 +539,9 @@ export function AssetsScreen({
             clearButtonMode="never"
             style={[styles.searchInput, { color: colors.ink }]}
           />
-          {loading && isSearching && <ActivityIndicator size="small" color={colors.ink3} />}
+          {((loading && isSearching) || uploading) && (
+            <ActivityIndicator size="small" color={colors.accent} />
+          )}
           {searchInput !== '' && (
             <Pressable
               onPress={() => {
@@ -538,35 +559,7 @@ export function AssetsScreen({
         </View>
       )}
 
-      <View style={styles.controlsRow}>
-        <View style={styles.segmentWrap}>
-          <SegmentedControl options={filterOptions} value={filter} onChange={setFilter} />
-        </View>
-        <Pressable
-          onPress={handleOpenAddMenu}
-          disabled={uploading || status === 'unconfigured'}
-          hitSlop={4}
-          accessibilityLabel={t('mobile.assetsAddBtn')}
-          style={({ pressed }) => [
-            styles.uploadBtn,
-            {
-              backgroundColor: colors.accent,
-              opacity: uploading || status === 'unconfigured' ? 0.45 : pressed ? 0.8 : 1,
-            },
-          ]}
-        >
-          {uploading ? (
-            <ActivityIndicator size="small" color={colors.onAccent} />
-          ) : (
-            <>
-              <SymbolIcon name="plus" size={15} color={colors.onAccent} weight="semibold" />
-              <Text style={[styles.uploadText, { color: colors.onAccent }]}>
-                {t('mobile.assetsAddBtn')}
-              </Text>
-            </>
-          )}
-        </Pressable>
-      </View>
+      <SegmentedControl options={filterOptions} value={filter} onChange={setFilter} />
 
       {isSearching && !loading && (
         <Text style={[styles.searchMeta, { color: colors.ink3, fontVariant: ['tabular-nums'] }]}>
@@ -631,8 +624,13 @@ export function AssetsScreen({
         ListEmptyComponent={listEmpty}
         contentInsetAdjustmentBehavior="automatic"
         automaticallyAdjustsScrollIndicatorInsets
+        scrollIndicatorInsets={{ bottom: bottomClearance }}
         keyboardDismissMode="on-drag"
-        contentContainerStyle={[styles.gridContent, gridData.length === 0 && styles.gridEmpty]}
+        contentContainerStyle={[
+          styles.gridContent,
+          { paddingBottom: bottomClearance > 0 ? bottomClearance + 24 : 32 },
+          gridData.length === 0 && styles.gridEmpty,
+        ]}
         columnWrapperStyle={styles.gridRow}
         refreshControl={
           <RefreshControl
@@ -799,26 +797,38 @@ const styles = StyleSheet.create({
   },
   topBar: {
     paddingTop: 8,
-    paddingBottom: 10,
+    paddingBottom: 6,
     gap: 10,
+  },
+  padHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   padTitle: {
     fontSize: 26,
     fontWeight: '700',
     letterSpacing: -0.4,
   },
+  padAddBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 11,
-    minHeight: 38,
+    paddingHorizontal: 12,
+    minHeight: 36,
     borderRadius: 12,
     borderCurve: 'continuous',
   },
   searchInput: {
     flex: 1,
-    fontSize: 14.5,
+    fontSize: 15,
     paddingVertical: 7,
   },
   searchClearBtn: {
@@ -833,27 +843,6 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     paddingHorizontal: 2,
   },
-  controlsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  segmentWrap: {
-    flex: 1,
-  },
-  uploadBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 14,
-    minHeight: 38,
-    borderRadius: 999,
-    borderCurve: 'continuous',
-  },
-  uploadText: {
-    fontSize: 13.5,
-    fontWeight: '600',
-  },
   center: {
     flex: 1,
     minHeight: 240,
@@ -862,7 +851,6 @@ const styles = StyleSheet.create({
   },
   gridContent: {
     paddingHorizontal: 16,
-    paddingBottom: 104,
     gap: 8,
   },
   gridEmpty: {
@@ -892,17 +880,6 @@ const styles = StyleSheet.create({
   placeholderName: {
     fontSize: 11,
     textAlign: 'center',
-  },
-  infoBtn: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(0, 0, 0, 0.48)',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   videoBadge: {
     position: 'absolute',
