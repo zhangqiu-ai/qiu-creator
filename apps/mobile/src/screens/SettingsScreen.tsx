@@ -83,6 +83,51 @@ function localizedThemeLabel(pref: ThemePreference): string {
   }
 }
 
+const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
+
+function extractFriendlyHost(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (trimmed === '') return null;
+  let host: string;
+  try {
+    const withScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)
+      ? trimmed
+      : `http://${trimmed}`;
+    host = new URL(withScheme).hostname;
+  } catch {
+    host = trimmed
+      .replace(/^https?:\/\//i, '')
+      .replace(/\/.*$/, '')
+      .replace(/:\d+$/, '');
+  }
+  const clean = host.trim().replace(/^\[|\]$/g, '');
+  if (clean === '' || clean === 'localhost' || IPV4_RE.test(clean) || clean.includes(':')) {
+    return null;
+  }
+  const lower = clean.toLowerCase();
+  if (lower.endsWith('.ts.net') || lower.endsWith('.local') || lower.endsWith('.lan')) {
+    const firstLabel = clean.split('.')[0]?.trim() ?? '';
+    return firstLabel !== '' ? firstLabel : clean;
+  }
+  return clean;
+}
+
+function deriveMacDisplayName(
+  activeRoute: 'lan' | 'remote',
+  lanUrl: string,
+  remoteUrl: string,
+): string | undefined {
+  const ordered = activeRoute === 'lan' ? [lanUrl, remoteUrl] : [remoteUrl, lanUrl];
+  for (const url of ordered) {
+    const friendly = extractFriendlyHost(url);
+    if (friendly !== null) return friendly;
+  }
+  if (lanUrl.trim() !== '' || remoteUrl.trim() !== '') {
+    return 'Mac';
+  }
+  return undefined;
+}
+
 export function SettingsScreen({
   showTitle = false,
   onOpenConnection,
@@ -96,10 +141,11 @@ export function SettingsScreen({
     client,
     status,
     activeRoute,
+    lanUrl,
+    remoteUrl,
     latencyMs,
     lanLatencyMs,
     remoteLatencyMs,
-    sessionName,
     serverVersion,
     syncMode,
     changeEpoch,
@@ -375,6 +421,22 @@ export function SettingsScreen({
     langPref === 'system' ? t('mobile.settingsLanguageSystem') : LOCALE_NAMES[langPref];
 
   const appVersion = Constants.expoConfig?.version ?? '0.2.0';
+  const nativeBuild: unknown = (Constants as { nativeBuildVersion?: unknown }).nativeBuildVersion;
+  const configBuild = Constants.expoConfig?.ios?.buildNumber;
+  const rawBuild =
+    typeof nativeBuild === 'string' && nativeBuild.trim() !== ''
+      ? nativeBuild.trim()
+      : typeof configBuild === 'string' && configBuild.trim() !== ''
+        ? configBuild.trim()
+        : null;
+  const appVersionLabel = rawBuild !== null ? `v${appVersion} (${rawBuild})` : `v${appVersion}`;
+  const serverVersionLabel =
+    serverVersion !== null && serverVersion.trim() !== ''
+      ? serverVersion.trim().startsWith('v')
+        ? serverVersion.trim()
+        : `v${serverVersion.trim()}`
+      : t('mobile.settingsServerNotConnected');
+  const macHostSubtitle = deriveMacDisplayName(activeRoute, lanUrl, remoteUrl);
   const syncChannelText = syncMode === 'sse' ? 'SSE' : syncMode === 'polling' ? 'Polling' : '—';
 
   const usageValue =
@@ -403,35 +465,40 @@ export function SettingsScreen({
         )}
 
         {/* Group 1: Mac Connection */}
-        <InsetSection title={t('mobile.settingsSectionMac')}>
-          <InsetRow
-            icon="laptopcomputer"
-            iconColor={connectionIconTint}
-            title={t('mobile.settingsMacRowTitle')}
-            subtitle={sessionName ?? undefined}
-            chevron
-            isLast
-            onPress={handleOpenConnection}
-            right={
-              <Text
-                style={[
-                  styles.statusValue,
-                  {
-                    color:
-                      status === 'online'
-                        ? okTint
-                        : status === 'reconnecting'
-                          ? warnTint
-                          : colors.ink2,
-                  },
-                ]}
-                numberOfLines={1}
-              >
-                {connectionValue}
-              </Text>
-            }
-          />
-        </InsetSection>
+        <View style={styles.sectionBlock}>
+          <Text style={[styles.sectionTitle, { color: colors.ink2 }]} numberOfLines={1}>
+            {t('mobile.settingsSectionMac')}
+          </Text>
+          <InsetSection>
+            <InsetRow
+              icon="laptopcomputer"
+              iconColor={connectionIconTint}
+              title={t('mobile.settingsMacRowTitle')}
+              subtitle={macHostSubtitle}
+              chevron
+              isLast
+              onPress={handleOpenConnection}
+              right={
+                <Text
+                  style={[
+                    styles.statusValue,
+                    {
+                      color:
+                        status === 'online'
+                          ? okTint
+                          : status === 'reconnecting'
+                            ? warnTint
+                            : colors.ink2,
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {connectionValue}
+                </Text>
+              }
+            />
+          </InsetSection>
+        </View>
 
         {/* Group 2: Appearance & Language */}
         <InsetSection title={t('mobile.settingsSectionAppearance')}>
@@ -583,12 +650,12 @@ export function SettingsScreen({
           <InsetRow
             icon="info.circle"
             title={t('mobile.settingsAppVersion')}
-            value={`v${appVersion}`}
+            value={appVersionLabel}
           />
           <InsetRow
             icon="server.rack"
             title={t('mobile.settingsServerVersion')}
-            value={serverVersion ?? t('mobile.settingsServerNotConnected')}
+            value={serverVersionLabel}
           />
           <InsetRow
             icon="bolt.horizontal"
@@ -665,6 +732,16 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -0.35,
     marginBottom: 2,
+  },
+  sectionBlock: {
+    width: '100%',
+  },
+  sectionTitle: {
+    fontSize: 13,
+    fontWeight: '400',
+    letterSpacing: 0.15,
+    paddingLeft: 18,
+    paddingBottom: 7,
   },
   statusValue: {
     fontSize: 15.5,

@@ -36,6 +36,8 @@ import { useTheme } from '../theme/theme';
 type AssetFilter = 'all' | 'image' | 'video';
 
 const SEARCH_DEBOUNCE_MS = 280;
+const GRID_PADDING_X = 16;
+const GRID_GAP = 8;
 
 interface VideoModalState {
   visible: boolean;
@@ -58,16 +60,23 @@ export interface AssetsScreenProps {
   showTitle?: boolean;
   /** Monotonic counter incremented by the navigation bar `+` button to open the add-asset sheet. */
   addAssetTrigger?: number;
+  /** Monotonic counter incremented by the navigation bar search button to open & focus search. */
+  searchTrigger?: number;
 }
 
 export function AssetsScreen({
   onOpenConnect,
   showTitle = false,
   addAssetTrigger = 0,
+  searchTrigger = 0,
 }: AssetsScreenProps): React.JSX.Element {
   const { width } = useWindowDimensions();
-  const isPad = width >= 768;
+  const [containerWidth, setContainerWidth] = useState(width);
+  const effectiveWidth = containerWidth > 0 ? containerWidth : width;
+  const isPad = effectiveWidth >= 768;
   const numColumns = isPad ? 5 : 3;
+  const gridWidth = Math.max(0, effectiveWidth - GRID_PADDING_X * 2);
+  const tileSize = Math.floor((gridWidth - GRID_GAP * (numColumns - 1)) / numColumns);
 
   useLocale();
   const { client, status, changeEpoch, activeServerUrl } = useSession();
@@ -77,6 +86,7 @@ export function AssetsScreen({
   const [filter, setFilter] = useState<AssetFilter>('all');
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [assets, setAssets] = useState<AssetRecord[]>([]);
   const [semanticCount, setSemanticCount] = useState(0);
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
@@ -97,6 +107,23 @@ export function AssetsScreen({
 
   const requestSeqRef = useRef(0);
   const videoReqSeqRef = useRef(0);
+  const searchInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
+  const focusSearchBar = useCallback(() => {
+    if (status === 'unconfigured') return;
+    setSearchOpen(true);
+    setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 40);
+  }, [status]);
+
+  const handleCancelSearch = useCallback(() => {
+    hapticLight();
+    setSearchInput('');
+    setDebouncedQuery('');
+    setSearchOpen(false);
+    searchInputRef.current?.blur();
+  }, []);
 
   const filterOptions: readonly { value: AssetFilter; label: string }[] = [
     { value: 'all', label: t('mobile.assetKindAll') },
@@ -429,6 +456,14 @@ export function AssetsScreen({
     }
   }, [addAssetTrigger, handleOpenAddMenu]);
 
+  const lastSearchTriggerRef = useRef(searchTrigger);
+  useEffect(() => {
+    if (searchTrigger > lastSearchTriggerRef.current) {
+      lastSearchTriggerRef.current = searchTrigger;
+      focusSearchBar();
+    }
+  }, [searchTrigger, focusSearchBar]);
+
   const renderTile = ({ item }: { item: AssetRecord }) => {
     const rawUri = thumbUrls[item.id];
     const uri = rawUri !== undefined ? rewriteMediaOrigin(rawUri, activeServerUrl) : undefined;
@@ -450,6 +485,8 @@ export function AssetsScreen({
         style={({ pressed }) => [
           styles.tile,
           {
+            width: tileSize,
+            height: tileSize,
             backgroundColor: colors.fill,
             transform: [{ scale: pressed ? 0.97 : 1 }],
           },
@@ -501,61 +538,50 @@ export function AssetsScreen({
       {showTitle && (
         <View style={styles.padHeaderRow}>
           <Text style={[styles.padTitle, { color: colors.ink }]}>{t('mobile.headerAssets')}</Text>
-          <Pressable
-            onPress={handleOpenAddMenu}
-            disabled={uploading || status === 'unconfigured'}
-            hitSlop={6}
-            accessibilityLabel={t('mobile.assetsAddBtn')}
-            style={({ pressed }) => [
-              styles.padAddBtn,
-              {
-                backgroundColor: colors.accent,
-                opacity: uploading || status === 'unconfigured' ? 0.45 : 1,
-                transform: [{ scale: pressed ? 0.96 : 1 }],
-              },
-            ]}
-          >
-            {uploading ? (
-              <ActivityIndicator size="small" color={colors.onAccent} />
-            ) : (
-              <SymbolIcon name="plus" size={16} color={colors.onAccent} weight="semibold" />
+          <View style={styles.padHeaderActions}>
+            {status !== 'unconfigured' && (
+              <Pressable
+                onPress={() => {
+                  hapticLight();
+                  focusSearchBar();
+                }}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={t('common.search')}
+                style={({ pressed }) => [
+                  styles.padAddBtn,
+                  { backgroundColor: pressed ? colors.fill : colors.surface },
+                ]}
+              >
+                <SymbolIcon
+                  name="magnifyingglass"
+                  size={16}
+                  color={colors.accent}
+                  weight="medium"
+                />
+              </Pressable>
             )}
-          </Pressable>
-        </View>
-      )}
-
-      {/* Sleek Apple HIG Search Pill */}
-      {status !== 'unconfigured' && (
-        <View style={[styles.searchBar, { backgroundColor: colors.fill }]}>
-          <SymbolIcon name="magnifyingglass" size={15} color={colors.ink3} weight="medium" />
-          <TextInput
-            value={searchInput}
-            onChangeText={setSearchInput}
-            placeholder={t('mobile.assetsSearchPlaceholder')}
-            placeholderTextColor={colors.ink3}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-            clearButtonMode="never"
-            style={[styles.searchInput, { color: colors.ink }]}
-          />
-          {((loading && isSearching) || uploading) && (
-            <ActivityIndicator size="small" color={colors.accent} />
-          )}
-          {searchInput !== '' && (
             <Pressable
-              onPress={() => {
-                hapticLight();
-                setSearchInput('');
-                setDebouncedQuery('');
-              }}
-              hitSlop={10}
-              accessibilityLabel={t('mobile.assetsClearSearchA11y')}
-              style={[styles.searchClearBtn, { backgroundColor: colors.line }]}
+              onPress={handleOpenAddMenu}
+              disabled={uploading || status === 'unconfigured'}
+              hitSlop={6}
+              accessibilityLabel={t('mobile.assetsAddBtn')}
+              style={({ pressed }) => [
+                styles.padAddBtn,
+                {
+                  backgroundColor: colors.accent,
+                  opacity: uploading || status === 'unconfigured' ? 0.45 : 1,
+                  transform: [{ scale: pressed ? 0.96 : 1 }],
+                },
+              ]}
             >
-              <SymbolIcon name="xmark" size={10} color={colors.ink2} weight="bold" />
+              {uploading ? (
+                <ActivityIndicator size="small" color={colors.onAccent} />
+              ) : (
+                <SymbolIcon name="plus" size={16} color={colors.onAccent} weight="semibold" />
+              )}
             </Pressable>
-          )}
+          </View>
         </View>
       )}
 
@@ -612,8 +638,75 @@ export function AssetsScreen({
       />
     );
 
+  const showStickySearch = status !== 'unconfigured' && (searchOpen || searchInput !== '');
+
   return (
-    <View style={[styles.root, { backgroundColor: colors.bg }]}>
+    <View
+      style={[styles.root, { backgroundColor: colors.bg }]}
+      onLayout={(event) => {
+        const nextWidth = event.nativeEvent.layout.width;
+        if (nextWidth > 0 && Math.abs(nextWidth - containerWidth) > 0.5) {
+          setContainerWidth(nextWidth);
+        }
+      }}
+    >
+      {showStickySearch && (
+        <View
+          style={[
+            styles.stickySearchBar,
+            {
+              backgroundColor: colors.bg,
+              borderBottomColor: colors.line,
+              borderBottomWidth: theme.hairline,
+            },
+          ]}
+        >
+          <View style={[styles.searchBar, { backgroundColor: colors.fill }]}>
+            <SymbolIcon name="magnifyingglass" size={15} color={colors.ink3} weight="medium" />
+            <TextInput
+              ref={searchInputRef}
+              value={searchInput}
+              onChangeText={setSearchInput}
+              placeholder={t('mobile.assetsSearchPlaceholder')}
+              placeholderTextColor={colors.ink3}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              clearButtonMode="never"
+              style={[styles.searchInput, { color: colors.ink }]}
+            />
+            {((loading && isSearching) || uploading) && (
+              <ActivityIndicator size="small" color={colors.accent} />
+            )}
+            {searchInput !== '' && (
+              <Pressable
+                onPress={() => {
+                  hapticLight();
+                  setSearchInput('');
+                  setDebouncedQuery('');
+                }}
+                hitSlop={10}
+                accessibilityLabel={t('mobile.assetsClearSearchA11y')}
+                style={[styles.searchClearBtn, { backgroundColor: colors.line }]}
+              >
+                <SymbolIcon name="xmark" size={10} color={colors.ink2} weight="bold" />
+              </Pressable>
+            )}
+          </View>
+          <Pressable
+            onPress={handleCancelSearch}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.cancel')}
+            style={({ pressed }) => [styles.cancelSearchBtn, { opacity: pressed ? 0.6 : 1 }]}
+          >
+            <Text style={[styles.cancelSearchText, { color: colors.accent }]}>
+              {t('common.cancel')}
+            </Text>
+          </Pressable>
+        </View>
+      )}
+
       <FlatList
         key={`assets-cols-${numColumns}`}
         data={gridData}
@@ -805,6 +898,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  padHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   padTitle: {
     fontSize: 26,
     fontWeight: '700',
@@ -817,7 +915,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  stickySearchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
   searchBar: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -838,6 +944,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  cancelSearchBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 2,
+  },
+  cancelSearchText: {
+    fontSize: 15.5,
+    fontWeight: '500',
+  },
   searchMeta: {
     fontSize: 12,
     fontWeight: '500',
@@ -850,18 +964,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   gridContent: {
-    paddingHorizontal: 16,
-    gap: 8,
+    paddingHorizontal: GRID_PADDING_X,
+    gap: GRID_GAP,
   },
   gridEmpty: {
     flexGrow: 1,
   },
   gridRow: {
-    gap: 8,
+    gap: GRID_GAP,
+    justifyContent: 'flex-start',
   },
   tile: {
-    flex: 1,
-    aspectRatio: 1,
     borderRadius: 10,
     borderCurve: 'continuous',
     overflow: 'hidden',
