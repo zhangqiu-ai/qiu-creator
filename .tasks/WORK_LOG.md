@@ -2,6 +2,14 @@
 
 # Work Log
 
+## 2026-12-11 · 合併 QC-246 修復 AI empty rewrite、AI 路由免 4 秒逾時與刪草稿加固
+
+- 根治後端自由對話／刪文觸發 `empty rewrite`（18/18 過）、豁免 AI 請求 4 秒 LAN 逾時、保留具體錯誤訊息並為 `works.trash` 補 `If-Match` 與 409 自動重試；`mobile` 60/60 全綠。
+
+## 2026-12-11 · 合併 QC-247 iOS 淺色狀態列修復、AI 全螢幕無底欄與 3-Tab＋AI 玻璃球
+
+- 根 Stack 與 iPad 分支補齊 `statusBarStyle` 徹底修好淺色狀態列隱形；AI 助手移至根 Stack 全螢幕頁無底欄，底部升級為 3-Tab 液態玻璃膠囊＋右側獨立 ✨ AI 圓球並強化淺色防透字漸層；60/60 測試與 iOS bundle 全綠。
+
 ## 2026-12-11 · 合併 QC-245 iOS 27.0 模擬器深淺色 10 畫面 Shadowrocket 級視覺驗收
 
 - 實機模擬器深淺色 10 張截圖全過（0 RedBox／0 Crash），移除原生 `GlassView` 外層多餘陰影警告；60/60 單元測試全綠，進入 TestFlight Build 4 發布。

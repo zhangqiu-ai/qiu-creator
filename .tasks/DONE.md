@@ -1,3 +1,15 @@
+## QC-246: 修復 AI 對話 empty rewrite、AI 路由免 4 秒 LAN 逾時與強化刪除草稿
+
+**Priority:** P0 | **Assignee:** qc-backend | **Tags:** backend, mobile, bugfix
+
+**Done:** 2026-12-11。根治實機 AI 報錯與刪草稿失敗：（1）`conversation-service.ts` 與 `conversation-prompts.ts` 修復自由對話刪整篇或純 Q&A 誤觸 `empty rewrite`——不改動正文改回引導文案並更新系統提示，補 2 條單元測試（18/18 過）；（2）`endpointRouter.ts` 新增 `isSlowAiRequest`，讓 `/api/v1/ai/*` 與 `/conversation` 豁免 4 秒 LAN 逾時與誤觸 failover；（3）`client.ts` 的 `formatApiError` 保留後端具體錯誤訊息；（4）`WorkMetaSheet.tsx` 呼叫 `works.trash` 補傳 `{ ifMatch }` 並在 409 時自動重抓最新 revision 重試一次。驗證：Prettier、ESLint（0 錯）、`mac-server`／`mobile` typecheck、`conversation.test.ts` 18/18 與 `mobile` 60/60 全綠。
+
+## QC-247: 修復 iOS 淺色狀態列隱形、AI Bot 獨立全螢幕無底欄與 3-Tab 液態玻璃＋獨立 AI 玻璃球
+
+**Priority:** P0 | **Assignee:** qc-mobile | **Tags:** mobile, ui, bugfix
+
+**Done:** 2026-12-11。解決實機淺色狀態列隱形與 AI Bot 底欄三層疊羅漢：（1）`app/_layout.tsx` 於根 `<Stack screenOptions>` 與 iPad `<ScreenStackItem>` 明確綁定 `statusBarStyle: theme.isDark ? 'light' : 'dark'`＋`statusBarAnimation: 'fade'`，徹底解決 `UIViewControllerBasedStatusBarAppearance = true` 下淺色模式狀態列白字隱形；（2）將 `app/(tabs)/ai-bot.tsx` 移至根 Stack `app/ai-bot.tsx`（`floatingTabClearance={0}`，完全無底欄、原生右滑返回）；（3）`app/(tabs)/_layout.tsx` 收斂為 3 分頁（`作品｜素材｜設定`），`LiquidGlassTabBar.tsx` 改為 `<LiquidGlassGroup spacing={10}>` 內左側 3 分頁互動膠囊＋右側獨立 `60×60` 圓形 ✨ AI 液態玻璃球，並強化淺色模式 4 段底部漸層 scrim 防透字；（4）更新 `launch-safety.test.ts` 補上狀態列與 3 分頁回歸守衛。設計參考庫 `qiuge-design`（commit `44288e6`）借鑑 `kubai-fluid-glass-reference` 與 `kubai-scroll-gradient-affordance`。驗證：Prettier、ESLint（0 錯）、typecheck、單元測試 60/60 與 iOS Hermes bundle（2,293 模組）全綠。
+
 ## QC-245: iOS 27.0 模擬器深淺色 10 畫面 Shadowrocket 級視覺驗收與原生效能微調
 
 **Priority:** P0 | **Assignee:** qc-mobile | **Tags:** mobile, verification, ui
