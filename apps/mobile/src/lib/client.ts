@@ -76,10 +76,10 @@ export function createTimedFetch(
     }, timeoutMs);
 
     try {
-      return await Promise.race([
-        baseFetch(input, { ...init, signal: controller.signal }),
-        timeoutPromise,
-      ]);
+      const reqPromise = baseFetch(input, { ...init, signal: controller.signal });
+      // Suppress late abort rejection if timeoutPromise wins the race.
+      reqPromise.catch(() => undefined);
+      return await Promise.race([reqPromise, timeoutPromise]);
     } finally {
       clearTimeout(timer);
       if (callerSignal !== undefined && onCallerAbort !== null) {
@@ -114,25 +114,18 @@ export interface HealthPingResult {
 export interface PingMacServerOptions {
   timeoutMs?: number;
   fetch?: FetchLike;
+  /** Retry once after a short delay on transient network/timeout errors. */
+  retryOnNetworkError?: boolean;
+  retryDelayMs?: number;
 }
 
-export async function pingMacServer(
-  serverUrl: string,
+const DEFAULT_PING_RETRY_DELAY_MS = 300;
+
+async function pingMacServerOnce(
+  cleanUrl: string,
   token: string,
   options?: PingMacServerOptions,
 ): Promise<HealthPingResult> {
-  const cleanUrl = normalizeOptionalServerUrl(serverUrl);
-  if (cleanUrl === '') {
-    return {
-      ok: false,
-      latencyMs: 0,
-      version: null,
-      authOk: false,
-      sessionName: null,
-      errorMessage: t('mobile.errNoServerUrl'),
-    };
-  }
-
   const timedFetch = createTimedFetch(
     options?.fetch ?? nativeFetch,
     options?.timeoutMs ?? DEFAULT_REMOTE_PROBE_TIMEOUT_MS,
@@ -185,6 +178,37 @@ export async function pingMacServer(
       errorMessage: formatApiError(err),
     };
   }
+}
+
+export async function pingMacServer(
+  serverUrl: string,
+  token: string,
+  options?: PingMacServerOptions,
+): Promise<HealthPingResult> {
+  const cleanUrl = normalizeOptionalServerUrl(serverUrl);
+  if (cleanUrl === '') {
+    return {
+      ok: false,
+      latencyMs: 0,
+      version: null,
+      authOk: false,
+      sessionName: null,
+      errorMessage: t('mobile.errNoServerUrl'),
+    };
+  }
+
+  const first = await pingMacServerOnce(cleanUrl, token, options);
+  if (first.ok || options?.retryOnNetworkError !== true) {
+    return first;
+  }
+
+  const delayMs = options.retryDelayMs ?? DEFAULT_PING_RETRY_DELAY_MS;
+  if (delayMs > 0) {
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, delayMs);
+    });
+  }
+  return pingMacServerOnce(cleanUrl, token, options);
 }
 
 const GENERIC_HTTP_ERROR_CODES = new Set<string>([

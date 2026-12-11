@@ -5,8 +5,9 @@ export type ConnectionMode = 'auto' | 'lan' | 'remote';
 export type ActiveRoute = 'lan' | 'remote';
 
 export const DEFAULT_FALLBACK_URL = 'http://127.0.0.1:7420';
-export const DEFAULT_LAN_PROBE_TIMEOUT_MS = 2000;
-export const DEFAULT_REMOTE_PROBE_TIMEOUT_MS = 8000;
+export const DEFAULT_LAN_PROBE_TIMEOUT_MS = 1800;
+export const DEFAULT_LOOPBACK_PROBE_TIMEOUT_MS = 400;
+export const DEFAULT_REMOTE_PROBE_TIMEOUT_MS = 5000;
 export const DEFAULT_LAN_REQUEST_TIMEOUT_MS = 4000;
 
 export interface EndpointProbeResult {
@@ -160,6 +161,12 @@ export function migrateLegacyConnection(
         remoteUrl = legacy;
       }
     }
+  }
+
+  // Heal poisoned loopback LAN defaults (e.g. `http://127.0.0.1:7420`) when a
+  // real remote URL is configured and the user is not explicitly forcing LAN mode.
+  if (connectionMode !== 'lan' && remoteUrl !== '' && isLoopbackUrl(lanUrl)) {
+    lanUrl = '';
   }
 
   return { lanUrl, remoteUrl, connectionMode };
@@ -450,6 +457,22 @@ export class EndpointRouter {
   }
 
   /**
+   * Immediately probe the alternate route and switch to it if reachable.
+   * No-op outside `'auto'` mode. Coalesced across concurrent callers (e.g. SSE
+   * drop + in-flight API failure).
+   */
+  triggerFailover(failedRoute?: ActiveRoute): Promise<boolean> {
+    if (this.mode !== 'auto') {
+      return Promise.resolve(false);
+    }
+    const route = failedRoute ?? this.activeRoute;
+    if (!this.hasAlternateEndpoint(route)) {
+      return Promise.resolve(false);
+    }
+    return this.failoverToAlternate(route);
+  }
+
+  /**
    * Silently probe LAN candidates in the background while currently connected
    * via `'remote'` in `'auto'` mode. Only switches to `'lan'` if a LAN endpoint
    * succeeds; never disrupts the active remote connection on failure.
@@ -565,9 +588,12 @@ export class EndpointRouter {
 
       try {
         const reqPromise = this.baseFetch(targetUrl, effectiveInit);
-        return timeoutRacePromise !== null
-          ? await Promise.race([reqPromise, timeoutRacePromise])
-          : await reqPromise;
+        if (timeoutRacePromise !== null) {
+          // Suppress late abort rejection if timeoutRacePromise settles first.
+          reqPromise.catch(() => undefined);
+          return await Promise.race([reqPromise, timeoutRacePromise]);
+        }
+        return await reqPromise;
       } catch (err) {
         // Respect caller-initiated cancellation without triggering failover.
         if (callerSignal?.aborted === true) {
@@ -601,14 +627,20 @@ export class EndpointRouter {
   }
 
   private effectiveLanUrl(): string {
-    if (this.lanUrl !== '') return this.lanUrl;
-    return this.adoptedDiscoveredLanUrl;
+    if (this.lanUrl !== '' && !isLoopbackUrl(this.lanUrl)) {
+      return this.lanUrl;
+    }
+    if (this.adoptedDiscoveredLanUrl !== '') {
+      return this.adoptedDiscoveredLanUrl;
+    }
+    return this.lanUrl;
   }
 
   private hasAlternateEndpoint(currentRoute: ActiveRoute): boolean {
     if (currentRoute === 'lan') return this.remoteUrl !== '';
     const lan = this.effectiveLanUrl();
-    return lan !== '' && !isLoopbackUrl(lan);
+    if (lan !== '' && !isLoopbackUrl(lan)) return true;
+    return this.discoveredLanUrls.length > 0;
   }
 
   private computeDefaultSelection(): { route: ActiveRoute; url: string } {
@@ -721,15 +753,23 @@ export class EndpointRouter {
       return this.getState();
     }
 
-    // Auto mode: probe LAN and Remote concurrently.
+    // Auto mode: probe LAN and Remote concurrently with Promise.allSettled.
+    // When lanUrl is loopback (127.0.0.1/localhost) and remoteUrl is configured,
+    // use a tight fast-fail timeout so physical devices never stall on loopback.
+    const lanProbeTimeoutMs =
+      this.lanUrl !== '' && isLoopbackUrl(this.lanUrl) && this.remoteUrl !== ''
+        ? Math.min(this.lanTimeoutMs, DEFAULT_LOOPBACK_PROBE_TIMEOUT_MS)
+        : this.lanTimeoutMs;
+
     const lanProbePromise: Promise<EndpointProbeResult | null> =
       this.lanUrl !== ''
-        ? this.probeEndpoint(this.lanUrl, this.lanTimeoutMs).then(async (res) => {
+        ? this.probeEndpoint(this.lanUrl, lanProbeTimeoutMs).then(async (res) => {
             if (res.ok) return res;
             if (this.discoveredLanUrls.length > 0) {
               const others = this.discoveredLanUrls.filter((u) => u !== this.lanUrl);
               if (others.length > 0) {
-                return this.probeLanCandidates(others);
+                const discovered = await this.probeLanCandidates(others);
+                if (discovered !== null) return discovered;
               }
             }
             return res;
@@ -745,7 +785,12 @@ export class EndpointRouter {
         ? this.probeEndpoint(this.remoteUrl, this.remoteTimeoutMs)
         : Promise.resolve(null);
 
-    const [lanRes, remoteRes] = await Promise.all([lanProbePromise, remoteProbePromise]);
+    const [lanSettled, remoteSettled] = await Promise.allSettled([
+      lanProbePromise,
+      remoteProbePromise,
+    ]);
+    const lanRes = lanSettled.status === 'fulfilled' ? lanSettled.value : null;
+    const remoteRes = remoteSettled.status === 'fulfilled' ? remoteSettled.value : null;
 
     if (lanRes !== null) {
       this.lanReachable = lanRes.ok;
@@ -788,8 +833,6 @@ export class EndpointRouter {
 
     this.inflightFailover = (async (): Promise<boolean> => {
       const alternateRoute: ActiveRoute = failedRoute === 'lan' ? 'remote' : 'lan';
-      const alternateUrl = alternateRoute === 'remote' ? this.remoteUrl : this.effectiveLanUrl();
-      if (alternateUrl === '') return false;
 
       if (failedRoute === 'lan') {
         this.lanReachable = false;
@@ -799,20 +842,48 @@ export class EndpointRouter {
         this.remoteLatencyMs = null;
       }
 
-      const timeoutMs = alternateRoute === 'lan' ? this.lanTimeoutMs : this.remoteTimeoutMs;
-      const probe = await this.probeEndpoint(alternateUrl, timeoutMs);
-      if (alternateRoute === 'lan') {
-        this.lanReachable = probe.ok;
-        this.lanLatencyMs = probe.latencyMs;
-      } else {
+      if (alternateRoute === 'remote') {
+        if (this.remoteUrl === '') return false;
+        const probe = await this.probeEndpoint(this.remoteUrl, this.remoteTimeoutMs);
         this.remoteReachable = probe.ok;
         this.remoteLatencyMs = probe.latencyMs;
+        if (probe.ok) {
+          this.switchRoute('remote', probe.url);
+          return true;
+        }
+        this.emit();
+        return false;
       }
 
-      if (probe.ok) {
-        this.switchRoute(alternateRoute, probe.url);
+      // Failing over from remote -> LAN: probe all non-loopback LAN candidates.
+      const lanCandidates: string[] = [];
+      const addCandidate = (url: string) => {
+        if (url === '' || lanCandidates.includes(url)) return;
+        if (isLoopbackUrl(url)) return;
+        lanCandidates.push(url);
+      };
+      addCandidate(this.lanUrl);
+      for (const discovered of this.discoveredLanUrls) {
+        addCandidate(discovered);
+      }
+      if (lanCandidates.length === 0) {
+        this.emit();
+        return false;
+      }
+
+      const winner = await this.probeLanCandidates(lanCandidates);
+      if (winner !== null) {
+        this.lanReachable = true;
+        this.lanLatencyMs = winner.latencyMs;
+        if (winner.url !== this.lanUrl) {
+          this.adoptedDiscoveredLanUrl = winner.url;
+        }
+        this.switchRoute('lan', winner.url);
         return true;
       }
+
+      this.lanReachable = false;
+      this.lanLatencyMs = null;
       this.emit();
       return false;
     })().finally(() => {
