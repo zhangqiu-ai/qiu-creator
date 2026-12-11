@@ -193,7 +193,25 @@ export function WorkMetaSheet({
     if (work === null) return;
     setTrashing(true);
     try {
-      await client.works.trash(work.id, { base_revision: currentRevisionId });
+      try {
+        await client.works.trash(
+          work.id,
+          { base_revision: currentRevisionId },
+          { ifMatch: currentRevisionId },
+        );
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          const fresh = await client.works.get(work.id);
+          setCurrentRevisionId(fresh.current_revision_id);
+          await client.works.trash(
+            work.id,
+            { base_revision: fresh.current_revision_id },
+            { ifMatch: fresh.current_revision_id },
+          );
+        } else {
+          throw err;
+        }
+      }
       hapticSuccess();
       onClose();
       onTrashed?.(work.id);
