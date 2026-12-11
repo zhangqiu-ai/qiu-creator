@@ -4,10 +4,19 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
+  formatBytes,
+  formatDateTime,
+  formatNumber,
+  formatRelative,
+  formatShortDate,
+  formatWhen,
   getStoreRevision,
   setLanguagePreference,
   setSystemLocaleTagsForTesting,
+  t,
+  translate,
 } from '../src/i18n/index.ts';
+import { formatRelativeTime } from '../src/lib/format.ts';
 import { resetMemoryStorageForTesting } from '../src/lib/storage.ts';
 
 const MOBILE_ROOT = path.resolve(import.meta.dirname, '..');
@@ -47,6 +56,36 @@ void describe('iOS launch-crash regression guards (route tree & tab navigator)',
       );
       assert.equal(content.includes('<NativeTabs'), false, `${rel} must not render <NativeTabs>`);
     }
+  });
+
+  void it('keeps LiquidGlassTabBar free of Reanimated worklets, i18n synchronous at T=0, and RootErrorBoundary mounted', () => {
+    const tabBarSource = fs.readFileSync(
+      path.join(MOBILE_ROOT, 'src', 'components', 'LiquidGlassTabBar.tsx'),
+      'utf8',
+    );
+    assert.equal(
+      tabBarSource.includes('react-native-reanimated'),
+      false,
+      'LiquidGlassTabBar must use built-in RN Animated instead of startup Reanimated worklets',
+    );
+    assert.equal(tabBarSource.includes('useNativeDriver: true'), true);
+
+    const i18nSource = fs.readFileSync(path.join(MOBILE_ROOT, 'src', 'i18n', 'index.ts'), 'utf8');
+    assert.equal(i18nSource.includes('import.meta'), false, 'i18n must not reference import.meta');
+    assert.equal(
+      /import\s*\(/.test(i18nSource),
+      false,
+      'i18n must not use non-async dynamic import() traps on startup',
+    );
+    assert.equal(
+      i18nSource.includes('new Intl.'),
+      false,
+      'mobile i18n wrapper must not contain unguarded new Intl.* calls',
+    );
+
+    const rootLayoutSource = fs.readFileSync(path.join(APP_DIR, '_layout.tsx'), 'utf8');
+    assert.equal(rootLayoutSource.includes('class RootErrorBoundary'), true);
+    assert.equal(rootLayoutSource.includes('getDerivedStateFromError'), true);
   });
 
   void it('resolves all core mobile URLs cleanly through expo-router getRoutes + getStateFromPath', () => {
@@ -111,5 +150,47 @@ void describe('iOS launch-crash regression guards (route tree & tab navigator)',
 
     await setLanguagePreference('system');
     setSystemLocaleTagsForTesting(null);
+  });
+
+  void it('never throws when Hermes iOS lacks Intl.RelativeTimeFormat and Intl.PluralRules', async () => {
+    const origRTF = Intl.RelativeTimeFormat;
+    const origPR = Intl.PluralRules;
+    Reflect.set(Intl, 'RelativeTimeFormat', undefined);
+    Reflect.set(Intl, 'PluralRules', undefined);
+
+    try {
+      const now = new Date(2026, 10, 21, 15, 0);
+      const justNowIso = new Date(2026, 10, 21, 14, 59, 30).toISOString();
+      const yesterdayIso = new Date(2026, 10, 20, 9, 0).toISOString();
+
+      await setLanguagePreference('zh-Hant');
+      assert.equal(formatRelativeTime(justNowIso, now), '剛剛');
+      assert.equal(formatRelativeTime(yesterdayIso, now), '昨天');
+      assert.equal(formatWhen(yesterdayIso, now), '昨天');
+      assert.equal(formatRelative(-180), '3 分鐘前');
+      assert.equal(t('mobile.revCount', { count: 3 }), '共 3 個快照');
+
+      await setLanguagePreference('zh-Hans');
+      assert.equal(formatRelativeTime(justNowIso, now), '刚刚');
+      assert.equal(formatRelative(-180), '3 分钟前');
+
+      await setLanguagePreference('en');
+      assert.equal(formatRelativeTime(justNowIso, now), 'Just now');
+      assert.equal(formatRelativeTime(yesterdayIso, now), 'Yesterday');
+      assert.equal(formatRelative(-180), '3 minutes ago');
+      assert.equal(t('mobile.studioCountItem', { count: 1 }), '1 image');
+      assert.equal(t('mobile.studioCountItem', { count: 4 }), '4 images');
+      assert.equal(translate('en', 'mobile.revCount', { count: 1 }), '1 snapshot');
+      assert.equal(translate('en', 'mobile.revCount', { count: 2 }), '2 snapshots');
+      assert.equal(formatNumber(12345), '12,345');
+      assert.equal(formatBytes(1_500_000), '1.5 MB');
+      assert.equal(formatShortDate(now), 'Nov 21');
+      assert.ok(formatDateTime(now).includes('2026'));
+    } finally {
+      Reflect.set(Intl, 'RelativeTimeFormat', origRTF);
+      Reflect.set(Intl, 'PluralRules', origPR);
+      await setLanguagePreference('system');
+      setSystemLocaleTagsForTesting(null);
+    }
   });
 });

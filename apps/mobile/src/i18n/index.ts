@@ -2,6 +2,8 @@ import type { LanguagePreference, Locale, MessageKey, MessageParams } from '@qiu
 import { useSyncExternalStore } from 'react';
 import { loadStoredLanguagePreference, saveStoredLanguagePreference } from '../lib/storage.ts';
 
+declare const require: ((id: string) => unknown) | undefined;
+
 export type { LanguagePreference, Locale, MessageKey, MessageParams };
 
 export const LOCALES: readonly Locale[] = ['zh-Hans', 'zh-Hant', 'en'];
@@ -94,11 +96,29 @@ interface NodeFsBuiltin {
   existsSync?: (path: string) => boolean;
 }
 
+interface NodePathBuiltin {
+  join?: (...paths: string[]) => string;
+}
+
 interface NodeUrlBuiltin {
   fileURLToPath?: (url: string) => string;
 }
 
 let nodeTsHookRegistered = false;
+
+function isI18nRuntimeModule(candidate: unknown): candidate is I18nRuntimeModule {
+  if (candidate === null || typeof candidate !== 'object') return false;
+  const mod = candidate as Partial<I18nRuntimeModule>;
+  return (
+    typeof mod.translate === 'function' &&
+    typeof mod.formatWhen === 'function' &&
+    typeof mod.formatRelative === 'function' &&
+    typeof mod.formatBytes === 'function' &&
+    typeof mod.formatNumber === 'function' &&
+    typeof mod.formatShortDate === 'function' &&
+    typeof mod.formatDateTime === 'function'
+  );
+}
 
 function tryLoadI18nSynchronouslyInNode(): I18nRuntimeModule | null {
   if (typeof process === 'undefined' || typeof process.getBuiltinModule !== 'function') {
@@ -107,12 +127,15 @@ function tryLoadI18nSynchronouslyInNode(): I18nRuntimeModule | null {
   try {
     const nodeMod = process.getBuiltinModule('node:module') as NodeModuleBuiltin | undefined;
     const nodeFs = process.getBuiltinModule('node:fs') as NodeFsBuiltin | undefined;
+    const nodePath = process.getBuiltinModule('node:path') as NodePathBuiltin | undefined;
     const nodeUrl = process.getBuiltinModule('node:url') as NodeUrlBuiltin | undefined;
     if (
       nodeMod === undefined ||
       typeof nodeMod.createRequire !== 'function' ||
       nodeFs === undefined ||
       typeof nodeFs.existsSync !== 'function' ||
+      nodePath === undefined ||
+      typeof nodePath.join !== 'function' ||
       nodeUrl === undefined ||
       typeof nodeUrl.fileURLToPath !== 'function'
     ) {
@@ -142,41 +165,45 @@ function tryLoadI18nSynchronouslyInNode(): I18nRuntimeModule | null {
         },
       });
     }
-    const req = nodeMod.createRequire(import.meta.url);
-    return req('@qiu-creator/i18n') as I18nRuntimeModule;
+    const cwd = typeof process.cwd === 'function' ? process.cwd() : '.';
+    const workspaceMobilePkg = nodePath.join(cwd, 'apps', 'mobile', 'package.json');
+    const directPkg = nodePath.join(cwd, 'package.json');
+    const anchor = nodeFs.existsSync(workspaceMobilePkg) ? workspaceMobilePkg : directPkg;
+    const req = nodeMod.createRequire(anchor);
+    const loaded = req('@qiu-creator/i18n');
+    return isI18nRuntimeModule(loaded) ? loaded : null;
   } catch {
     return null;
   }
 }
 
-let i18nRuntime: I18nRuntimeModule | null = tryLoadI18nSynchronouslyInNode();
-let i18nLoadPromise: Promise<I18nRuntimeModule | null> | null = null;
-
-function ensureI18nRuntimeLoaded(): Promise<I18nRuntimeModule | null> {
-  if (i18nRuntime !== null) {
-    return Promise.resolve(i18nRuntime);
+function loadI18nRuntimeSynchronously(): I18nRuntimeModule | null {
+  const nodeLoaded = tryLoadI18nSynchronouslyInNode();
+  if (nodeLoaded !== null) {
+    return nodeLoaded;
   }
-  if (i18nLoadPromise !== null) {
-    return i18nLoadPromise;
+  if (typeof require === 'function') {
+    try {
+      const metroLoaded = require('@qiu-creator/i18n');
+      if (isI18nRuntimeModule(metroLoaded)) {
+        return {
+          translate: metroLoaded.translate,
+          formatWhen: metroLoaded.formatWhen,
+          formatRelative: metroLoaded.formatRelative,
+          formatBytes: metroLoaded.formatBytes,
+          formatNumber: metroLoaded.formatNumber,
+          formatShortDate: metroLoaded.formatShortDate,
+          formatDateTime: metroLoaded.formatDateTime,
+        };
+      }
+    } catch {
+      // Keep bootstrap fallback active if module resolution fails.
+    }
   }
-  i18nLoadPromise = import('@qiu-creator/i18n')
-    .then((mod) => {
-      const resolved: I18nRuntimeModule = {
-        translate: mod.translate,
-        formatWhen: mod.formatWhen,
-        formatRelative: mod.formatRelative,
-        formatBytes: mod.formatBytes,
-        formatNumber: mod.formatNumber,
-        formatShortDate: mod.formatShortDate,
-        formatDateTime: mod.formatDateTime,
-      };
-      i18nRuntime = resolved;
-      notifyListeners();
-      return resolved;
-    })
-    .catch(() => null);
-  return i18nLoadPromise;
+  return null;
 }
+
+const i18nRuntime: I18nRuntimeModule | null = loadI18nRuntimeSynchronously();
 
 interface ExpoLocaleEntry {
   languageTag?: string;
@@ -185,14 +212,58 @@ interface ExpoLocaleEntry {
   regionCode?: string | null;
 }
 
-interface ExpoLocalizationModule {
+interface ExpoLocalizationNativeModule {
   getLocales?: () => ExpoLocaleEntry[];
+}
+
+interface GlobalWithExpoRegistry {
+  expo?: {
+    modules?: {
+      ExpoLocalization?: ExpoLocalizationNativeModule;
+    };
+  };
+}
+
+interface ExpoCoreModule {
+  requireOptionalNativeModule?: (name: string) => ExpoLocalizationNativeModule | null;
 }
 
 const NODE_FALLBACK_SYSTEM_TAGS: readonly string[] = ['zh-Hant'];
 let customSystemTagsForTesting: readonly string[] | null = null;
-let expoGetLocales: (() => ExpoLocaleEntry[]) | null = null;
-let expoLoadPromise: Promise<void> | null = null;
+let cachedExpoGetLocales: (() => ExpoLocaleEntry[]) | null | undefined;
+
+function resolveExpoGetLocales(): (() => ExpoLocaleEntry[]) | null {
+  if (cachedExpoGetLocales !== undefined) {
+    return cachedExpoGetLocales;
+  }
+  try {
+    const jsiMod = (globalThis as GlobalWithExpoRegistry).expo?.modules?.ExpoLocalization;
+    if (jsiMod !== undefined && typeof jsiMod.getLocales === 'function') {
+      const fn = jsiMod.getLocales.bind(jsiMod);
+      cachedExpoGetLocales = fn;
+      return fn;
+    }
+  } catch {
+    // Ignore JSI registry lookup failure and try optional Expo bridge next.
+  }
+  if (typeof require === 'function') {
+    try {
+      const expoCore = require('expo') as ExpoCoreModule | null;
+      if (expoCore !== null && typeof expoCore.requireOptionalNativeModule === 'function') {
+        const optMod = expoCore.requireOptionalNativeModule('ExpoLocalization');
+        if (optMod !== null && typeof optMod.getLocales === 'function') {
+          const fn = optMod.getLocales.bind(optMod);
+          cachedExpoGetLocales = fn;
+          return fn;
+        }
+      }
+    } catch {
+      // Running without Expo native bridge; fall back to ['zh-Hant'].
+    }
+  }
+  cachedExpoGetLocales = null;
+  return null;
+}
 
 function buildTagFromEntry(entry: ExpoLocaleEntry): string | null {
   if (typeof entry.languageTag === 'string' && entry.languageTag.trim() !== '') {
@@ -215,9 +286,10 @@ function readSystemLocaleTags(): readonly string[] {
   if (customSystemTagsForTesting !== null) {
     return customSystemTagsForTesting;
   }
-  if (expoGetLocales !== null) {
+  const getLocales = resolveExpoGetLocales();
+  if (getLocales !== null) {
     try {
-      const entries = expoGetLocales();
+      const entries = getLocales();
       if (Array.isArray(entries) && entries.length > 0) {
         const tags: string[] = [];
         for (const entry of entries) {
@@ -227,26 +299,10 @@ function readSystemLocaleTags(): readonly string[] {
         if (tags.length > 0) return tags;
       }
     } catch {
-      // Native bridge unavailable; fall back to ['zh-Hant']
+      // Native bridge threw; fall back safely to ['zh-Hant'].
     }
   }
   return NODE_FALLBACK_SYSTEM_TAGS;
-}
-
-function ensureExpoLocalizationLoaded(): Promise<void> {
-  if (expoLoadPromise !== null) return expoLoadPromise;
-  expoLoadPromise = import('expo-localization')
-    .then((mod) => {
-      const candidate = mod as ExpoLocalizationModule;
-      if (typeof candidate.getLocales === 'function') {
-        expoGetLocales = candidate.getLocales;
-        recomputeActiveLocale();
-      }
-    })
-    .catch(() => {
-      // Running in Node unit tests without native Expo bridge; keep ['zh-Hant'] fallback.
-    });
-  return expoLoadPromise;
 }
 
 let currentPreference: LanguagePreference = 'system';
@@ -283,10 +339,6 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-// Kick off runtime loading eagerly on module evaluation.
-void ensureI18nRuntimeLoaded();
-void ensureExpoLocalizationLoaded();
-
 /** Override device locale tags in Node unit tests; pass `null` to restore default fallback. */
 export function setSystemLocaleTagsForTesting(tags: readonly string[] | null): void {
   customSystemTagsForTesting = tags;
@@ -303,7 +355,7 @@ export function getLanguagePreference(): LanguagePreference {
   return currentPreference;
 }
 
-/** System locale resolved from `expo-localization` (`getLocales()`), falling back to `'zh-Hant'` in Node tests. */
+/** System locale resolved from optional `ExpoLocalization` (`getLocales()`), falling back to `'zh-Hant'`. */
 export function getSystemLocale(): Locale {
   return resolveSystemLocale(readSystemLocaleTags());
 }
@@ -324,11 +376,7 @@ export async function setLanguagePreference(pref: LanguagePreference): Promise<v
 
 /** Hydrate language preference from storage and native system locale on app startup. */
 export async function hydrateLanguagePreference(): Promise<Locale> {
-  const [, , stored] = await Promise.all([
-    ensureI18nRuntimeLoaded(),
-    ensureExpoLocalizationLoaded(),
-    loadStoredLanguagePreference(),
-  ]);
+  const stored = await loadStoredLanguagePreference();
   const prefChanged = stored !== currentPreference;
   currentPreference = stored;
   const nextLocale = resolveLocale(currentPreference, readSystemLocaleTags());
@@ -340,7 +388,7 @@ export async function hydrateLanguagePreference(): Promise<Locale> {
   return activeLocale;
 }
 
-/** React hook returning the active `Locale`; re-renders whenever language or i18n runtime changes. */
+/** React hook returning the active `Locale`; re-renders whenever language changes. */
 export function useLocale(): Locale {
   useSyncExternalStore(subscribe, getStoreRevision, getStoreRevision);
   return activeLocale;
@@ -354,6 +402,12 @@ export function useLanguagePreference(): LanguagePreference {
 const T0_BOOTSTRAP_FALLBACK: Readonly<
   Partial<Record<MessageKey, Readonly<Record<Locale, string>>>>
 > = {
+  'common.retry': { 'zh-Hant': '重試', 'zh-Hans': '重试', en: 'Retry' },
+  'common.unknownError': {
+    'zh-Hant': '發生錯誤，請稍後再試',
+    'zh-Hans': '出错了，请稍后再试',
+    en: 'Something went wrong. Try again later.',
+  },
   'mobile.statusAll': { 'zh-Hant': '全部狀態', 'zh-Hans': '全部状态', en: 'All Statuses' },
   'mobile.statusDrafting': { 'zh-Hant': '創作中', 'zh-Hans': '创作中', en: 'Drafting' },
   'mobile.statusInReview': { 'zh-Hant': '待審核', 'zh-Hans': '待审核', en: 'In Review' },
@@ -391,6 +445,25 @@ const T0_BOOTSTRAP_FALLBACK: Readonly<
   },
 };
 
+const EN_SHORT_MONTHS: readonly string[] = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
 /** Translate `key` into a specific `locale`, filling `{name}` placeholders. */
 export function translate(target: Locale, key: MessageKey, params?: MessageParams): string {
   if (i18nRuntime !== null) {
@@ -408,7 +481,14 @@ export function formatNumber(value: number, options?: Intl.NumberFormatOptions):
   if (i18nRuntime !== null) {
     return i18nRuntime.formatNumber(activeLocale, value, options);
   }
-  return new Intl.NumberFormat(intlLocale(activeLocale), options).format(value);
+  if (!Number.isFinite(value)) return String(value);
+  const maxFrac = Math.max(0, Math.min(20, options?.maximumFractionDigits ?? 3));
+  const fixed = Math.abs(value).toFixed(maxFrac);
+  const [rawInt = '0', rawFrac = ''] = fixed.split('.');
+  const frac = rawFrac.replace(/0+$/, '');
+  const intPart = rawInt.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const signedInt = value < 0 ? `-${intPart}` : intPart;
+  return frac.length > 0 ? `${signedInt}.${frac}` : signedInt;
 }
 
 export function formatBytes(bytes: number): string {
@@ -425,41 +505,68 @@ export function formatShortDate(d: Date): string {
   if (i18nRuntime !== null) {
     return i18nRuntime.formatShortDate(activeLocale, d);
   }
-  return new Intl.DateTimeFormat(intlLocale(activeLocale), {
-    month: activeLocale === 'en' ? 'short' : 'numeric',
-    day: 'numeric',
-  }).format(d);
+  if (Number.isNaN(d.getTime())) return '';
+  const m = d.getMonth();
+  const day = d.getDate();
+  return activeLocale === 'en'
+    ? `${EN_SHORT_MONTHS[m] ?? String(m + 1)} ${String(day)}`
+    : `${String(m + 1)}/${String(day)}`;
 }
 
 export function formatDateTime(d: Date): string {
   if (i18nRuntime !== null) {
     return i18nRuntime.formatDateTime(activeLocale, d);
   }
-  return new Intl.DateTimeFormat(intlLocale(activeLocale), {
-    year: 'numeric',
-    month: activeLocale === 'en' ? 'short' : '2-digit',
-    day: activeLocale === 'en' ? 'numeric' : '2-digit',
-    hour: activeLocale === 'en' ? 'numeric' : '2-digit',
-    minute: '2-digit',
-    hour12: activeLocale === 'en' ? undefined : false,
-  }).format(d);
+  if (Number.isNaN(d.getTime())) return '';
+  const y = d.getFullYear();
+  const m = d.getMonth();
+  const day = d.getDate();
+  const h = d.getHours();
+  const min = pad2(d.getMinutes());
+  if (activeLocale === 'en') {
+    const period = h >= 12 ? 'PM' : 'AM';
+    const h12 = h % 12 || 12;
+    return `${EN_SHORT_MONTHS[m] ?? String(m + 1)} ${String(day)}, ${String(y)}, ${String(h12)}:${min} ${period}`;
+  }
+  return `${String(y)}/${pad2(m + 1)}/${pad2(day)} ${pad2(h)}:${min}`;
 }
 
 export function formatWhen(iso: string, now: Date = new Date()): string {
   if (i18nRuntime !== null) {
     return i18nRuntime.formatWhen(activeLocale, iso, now);
   }
-  return formatShortDate(new Date(iso));
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return formatShortDate(d);
 }
 
 export function formatRelative(seconds: number): string {
   if (i18nRuntime !== null) {
     return i18nRuntime.formatRelative(activeLocale, seconds);
   }
-  const rtf = new Intl.RelativeTimeFormat(intlLocale(activeLocale), { numeric: 'auto' });
-  const abs = Math.abs(seconds);
-  if (abs < 60) return rtf.format(Math.round(seconds), 'second');
-  if (abs < 3600) return rtf.format(Math.round(seconds / 60), 'minute');
-  if (abs < 86_400) return rtf.format(Math.round(seconds / 3600), 'hour');
-  return rtf.format(Math.round(seconds / 86_400), 'day');
+  const abs = Math.abs(Math.round(seconds));
+  if (abs < 45 && seconds <= 0) {
+    return activeLocale === 'en' ? 'Just now' : activeLocale === 'zh-Hans' ? '刚刚' : '剛剛';
+  }
+  if (abs < 3600) {
+    const mins = Math.max(1, Math.round(abs / 60));
+    return activeLocale === 'en'
+      ? `${String(mins)}m ago`
+      : activeLocale === 'zh-Hans'
+        ? `${String(mins)} 分钟前`
+        : `${String(mins)} 分鐘前`;
+  }
+  if (abs < 86_400) {
+    const hrs = Math.max(1, Math.round(abs / 3600));
+    return activeLocale === 'en'
+      ? `${String(hrs)}h ago`
+      : activeLocale === 'zh-Hans'
+        ? `${String(hrs)} 小时前`
+        : `${String(hrs)} 小時前`;
+  }
+  const days = Math.max(1, Math.round(abs / 86_400));
+  if (days === 1 && seconds < 0) {
+    return activeLocale === 'en' ? 'Yesterday' : '昨天';
+  }
+  return activeLocale === 'en' ? `${String(days)}d ago` : `${String(days)} 天前`;
 }

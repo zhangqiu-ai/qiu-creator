@@ -6,13 +6,93 @@ import {
 } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useMemo } from 'react';
-import { StyleSheet, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { hydrateLanguagePreference, t, useLocale } from '../src/i18n';
 import { PadSplitShell } from '../src/screens/PadSplitShell';
 import { SessionProvider } from '../src/state/session';
-import { ThemeProvider, useTheme } from '../src/theme/theme';
+import { ThemeProvider, useTheme, type AppTheme } from '../src/theme/theme';
+
+interface RootErrorBoundaryProps {
+  theme: AppTheme;
+  children: React.ReactNode;
+}
+
+interface RootErrorBoundaryState {
+  errorMessage: string | null;
+  retryEpoch: number;
+}
+
+class RootErrorBoundary extends React.Component<RootErrorBoundaryProps, RootErrorBoundaryState> {
+  override state: RootErrorBoundaryState = {
+    errorMessage: null,
+    retryEpoch: 0,
+  };
+
+  static getDerivedStateFromError(error: unknown): Partial<RootErrorBoundaryState> {
+    const detail =
+      error instanceof Error && error.message.trim() !== '' ? error.message : String(error);
+    return { errorMessage: detail };
+  }
+
+  private handleRetry = (): void => {
+    this.setState((prev) => ({
+      errorMessage: null,
+      retryEpoch: prev.retryEpoch + 1,
+    }));
+  };
+
+  override render(): React.ReactNode {
+    const { errorMessage, retryEpoch } = this.state;
+    if (errorMessage === null) {
+      return <React.Fragment key={retryEpoch}>{this.props.children}</React.Fragment>;
+    }
+
+    const { colors, hairline } = this.props.theme;
+    let title = '發生錯誤，請稍後再試';
+    let retryLabel = '重試';
+    try {
+      title = t('common.unknownError');
+      retryLabel = t('common.retry');
+    } catch {
+      // Keep safe hardcoded fallback if translation itself encountered an error.
+    }
+
+    return (
+      <View style={[styles.recoveryRoot, { backgroundColor: colors.bg }]}>
+        <View
+          style={[
+            styles.recoveryCard,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.line,
+              borderWidth: hairline,
+            },
+          ]}
+        >
+          <Text style={[styles.recoveryTitle, { color: colors.ink }]}>{title}</Text>
+          <Text style={[styles.recoveryDetail, { color: colors.ink2 }]} numberOfLines={4}>
+            {errorMessage}
+          </Text>
+          <Pressable
+            onPress={this.handleRetry}
+            accessibilityRole="button"
+            accessibilityLabel={retryLabel}
+            style={({ pressed }) => [
+              styles.recoveryButton,
+              { backgroundColor: colors.accent, opacity: pressed ? 0.8 : 1 },
+            ]}
+          >
+            <Text style={[styles.recoveryButtonText, { color: colors.onAccent }]}>
+              {retryLabel}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+}
 
 function AdaptiveRoot(): React.JSX.Element {
   useLocale();
@@ -45,40 +125,53 @@ function AdaptiveRoot(): React.JSX.Element {
   return (
     <NavigationThemeProvider value={navigationTheme}>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} />
-      {isPad ? (
-        <PadSplitShell />
-      ) : (
-        <Stack
-          screenOptions={{
-            headerTintColor: colors.accent,
-            headerStyle: { backgroundColor: colors.surface },
-            headerTitleStyle: { color: colors.ink, fontWeight: '600' },
-            headerShadowVisible: false,
-            contentStyle: { backgroundColor: colors.bg },
-            gestureEnabled: true,
-          }}
-        >
-          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen
-            name="settings/connection"
-            options={{
-              title: t('mobile.headerConnection'),
-              headerBackTitle: t('mobile.headerSettings'),
+      <RootErrorBoundary theme={theme}>
+        {isPad ? (
+          <PadSplitShell />
+        ) : (
+          <Stack
+            screenOptions={{
+              headerTintColor: colors.accent,
+              headerStyle: { backgroundColor: colors.surface },
+              headerTitleStyle: { color: colors.ink, fontWeight: '600' },
+              headerShadowVisible: false,
+              contentStyle: { backgroundColor: colors.bg },
+              gestureEnabled: true,
             }}
-          />
-          <Stack.Screen
-            name="work/[id]"
-            options={{
-              title: t('mobile.headerWorkEdit'),
-              headerBackTitle: t('mobile.headerWorks'),
-              headerBlurEffect: theme.isDark
-                ? 'systemChromeMaterialDark'
-                : 'systemChromeMaterialLight',
-            }}
-          />
-        </Stack>
-      )}
+          >
+            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen
+              name="settings/connection"
+              options={{
+                title: t('mobile.headerConnection'),
+                headerBackTitle: t('mobile.headerSettings'),
+              }}
+            />
+            <Stack.Screen
+              name="work/[id]"
+              options={{
+                title: t('mobile.headerWorkEdit'),
+                headerBackTitle: t('mobile.headerWorks'),
+                headerBlurEffect: theme.isDark
+                  ? 'systemChromeMaterialDark'
+                  : 'systemChromeMaterialLight',
+              }}
+            />
+          </Stack>
+        )}
+      </RootErrorBoundary>
     </NavigationThemeProvider>
+  );
+}
+
+function ThemedSessionShell(): React.JSX.Element {
+  const { theme } = useTheme();
+  return (
+    <RootErrorBoundary theme={theme}>
+      <SessionProvider>
+        <AdaptiveRoot />
+      </SessionProvider>
+    </RootErrorBoundary>
   );
 }
 
@@ -87,9 +180,7 @@ export default function RootLayout(): React.JSX.Element {
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
         <ThemeProvider>
-          <SessionProvider>
-            <AdaptiveRoot />
-          </SessionProvider>
+          <ThemedSessionShell />
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
@@ -99,5 +190,43 @@ export default function RootLayout(): React.JSX.Element {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  recoveryRoot: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  recoveryCard: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: 18,
+    borderCurve: 'continuous',
+    padding: 22,
+    alignItems: 'center',
+    gap: 12,
+  },
+  recoveryTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  recoveryDetail: {
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+  },
+  recoveryButton: {
+    marginTop: 4,
+    minHeight: 42,
+    paddingHorizontal: 22,
+    borderRadius: 999,
+    borderCurve: 'continuous',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recoveryButtonText: {
+    fontSize: 14.5,
+    fontWeight: '600',
   },
 });

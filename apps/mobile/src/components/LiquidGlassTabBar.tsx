@@ -1,7 +1,14 @@
 import type { Tabs } from 'expo-router';
-import React, { useEffect, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Animated,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { hapticSelection } from '../lib/haptics';
 import { useTheme } from '../theme/theme';
 import { LiquidGlassView } from './LiquidGlassView';
@@ -13,15 +20,16 @@ export type LiquidGlassTabBarProps = Parameters<
 const BAR_HEIGHT = 60;
 const BAR_INNER_PADDING = 5;
 const CAPSULE_SPRING = {
-  damping: 24,
-  stiffness: 300,
-  mass: 0.8,
-};
+  damping: 32,
+  stiffness: 380,
+  mass: 0.9,
+  useNativeDriver: true,
+} as const;
 
 /**
  * Floating iOS 26 Liquid Glass capsule tab bar built on JS `<Tabs>` + `LiquidGlassView`
- * (`BlurView` + specular top rim + Reanimated sliding glass capsule), avoiding native
- * `RNSTabBarController` iOS 26/27 TestFlight launch crashes.
+ * (`BlurView` + specular top rim + native-driver `Animated` sliding glass capsule), avoiding
+ * both `RNSTabBarController` and startup Reanimated worklet JSI initialization hazards.
  */
 export function LiquidGlassTabBar({
   state,
@@ -48,23 +56,36 @@ export function LiquidGlassTabBar({
   const tabCount = Math.max(1, visibleRoutes.length);
   const slotWidth = innerWidth > 0 ? (innerWidth - BAR_INNER_PADDING * 2) / tabCount : 0;
 
-  const translateX = useSharedValue(0);
+  const translateX = useRef(new Animated.Value(0)).current;
+  const hasMeasuredRef = useRef(false);
 
   useEffect(() => {
     if (slotWidth <= 0) return;
-    translateX.value = withSpring(activeVisibleIndex * slotWidth, CAPSULE_SPRING);
+    const targetX = activeVisibleIndex * slotWidth;
+    if (!hasMeasuredRef.current) {
+      hasMeasuredRef.current = true;
+      translateX.setValue(targetX);
+      return;
+    }
+    const animation = Animated.spring(translateX, {
+      toValue: targetX,
+      ...CAPSULE_SPRING,
+    });
+    animation.start();
+    return () => {
+      animation.stop();
+    };
   }, [activeVisibleIndex, slotWidth, translateX]);
-
-  const capsuleStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.value }],
-  }));
 
   const handleLayout = (event: LayoutChangeEvent) => {
     const nextWidth = event.nativeEvent.layout.width;
     if (nextWidth > 0 && Math.abs(nextWidth - innerWidth) > 0.5) {
-      setInnerWidth(nextWidth);
       const nextSlot = (nextWidth - BAR_INNER_PADDING * 2) / tabCount;
-      translateX.value = activeVisibleIndex * nextSlot;
+      if (!hasMeasuredRef.current) {
+        hasMeasuredRef.current = true;
+        translateX.setValue(activeVisibleIndex * nextSlot);
+      }
+      setInnerWidth(nextWidth);
     }
   };
 
@@ -105,8 +126,8 @@ export function LiquidGlassTabBar({
                   width: slotWidth,
                   backgroundColor: capsuleBg,
                   borderColor: capsuleBorder,
+                  transform: [{ translateX }],
                 },
-                capsuleStyle,
               ]}
             />
           )}

@@ -1,9 +1,22 @@
 import type { Message } from './define.js';
+import { formatNumber } from './format.js';
 import { intlLocale, type Locale } from './locale.js';
 
 export type MessageParams = Readonly<Record<string, string | number>>;
 
 const PLACEHOLDER = /\{(\w+)\}/g;
+
+function selectPluralCategory(locale: Locale, count: number): 'one' | 'other' {
+  if (typeof Intl !== 'undefined' && typeof Intl.PluralRules === 'function') {
+    try {
+      const rule = new Intl.PluralRules(intlLocale(locale)).select(count);
+      return rule === 'one' ? 'one' : 'other';
+    } catch {
+      // Hermes iOS lacks Intl.PluralRules; fall through to deterministic rule.
+    }
+  }
+  return locale === 'en' && count === 1 ? 'one' : 'other';
+}
 
 /** Placeholder names used by a message (both plural forms included). */
 export function placeholders(message: Message): string[] {
@@ -24,15 +37,12 @@ export function formatMessage(
     text = message;
   } else {
     const count = params['count'];
-    const form =
-      typeof count === 'number' ? new Intl.PluralRules(intlLocale(locale)).select(count) : 'other';
+    const form = typeof count === 'number' ? selectPluralCategory(locale, count) : 'other';
     text = form === 'one' && message.one !== undefined ? message.one : message.other;
   }
   return text.replace(PLACEHOLDER, (whole, name: string) => {
     const value = params[name];
     if (value === undefined) return whole;
-    return typeof value === 'number'
-      ? new Intl.NumberFormat(intlLocale(locale)).format(value)
-      : value;
+    return typeof value === 'number' ? formatNumber(locale, value) : value;
   });
 }
