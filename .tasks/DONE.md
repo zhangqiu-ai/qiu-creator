@@ -1,3 +1,9 @@
+## QC-243-UI: 以 Shadowrocket InsetGroup 全面重構移動端設定頁與連線頁
+
+**Priority:** P0 | **Assignee:** qc-frontend | **Tags:** mobile, ui
+
+**Done:** 2026-12-11。徹底移除原本零散表單與大段說明文字，全面採用 `InsetSection`/`InsetRow`/`InsetFooter` 復刻 Shadowrocket 極簡分組與次頁鑽取：（1）`SettingsScreen.tsx` 砍掉佔 40% 螢幕的外觀與語言大卡，改為兩列 48pt 入口（外觀走原生 `ActionSheetIOS`，語言走 `OptionPickerSheet`），AI 與創作偏好 6 列全補左側 SF Symbol 與正確 `chevron.right` 區分；（2）`ConnectScreen.tsx` 收斂為三大精簡分組：連線狀態＋彈簧三段路線切換、區網／遠端節點延遲列（點開 `EndpointEditSheet` 編輯）、6 位配對碼與權杖授權列（點開 `PairingCodeSheet`/`TokenPasteSheet`），安全邊界收斂為卡片外單行 `InsetFooter`。設計參考庫 `qiuge-design`（commit `44288e6`）借鑑 `codexsplit-provider-setup-method-groups`。驗證：Prettier、ESLint（0 錯）、typecheck、單元測試 60/60 與 `expo export --platform ios`（2,293 模組）全綠。
+
 ## QC-242: 接入 iOS 26 真 expo-glass-effect、手勢拖滑 LiquidGlassTabBar、InsetGroup 與狀態列修復
 
 **Priority:** P0 | **Assignee:** qc-mobile | **Tags:** mobile, ui, motion
