@@ -30,6 +30,7 @@ import { AgentLiveContext } from './AgentLive.js';
 import { countsStore, isProposalEvent } from './proposals.js';
 import type { SideTab } from './editor-side.js';
 import { AiLibrary, AiLibraryContext } from './ai-library.js';
+import { CreatorBot } from './CreatorBot.js';
 import { AiWorkbenchPage } from './AiWorkbenchPage.js';
 import { SettingsPage } from './SettingsPage.js';
 import { Sidebar, useSidebarState, type NavPage } from './Sidebar.js';
@@ -715,6 +716,10 @@ export function App() {
         });
       });
   };
+  const [botOpen, setBotOpen] = useState(false);
+  const openBot = () => {
+    setBotOpen(true);
+  };
   // QC-180: ⌘K and the sidebar's search open the one search (SearchPalette).
   // Which way it was opened (QC-182): from the sidebar's 搜尋 it grows from that field, from ⌘K
   // from the top centre.
@@ -917,6 +922,7 @@ export function App() {
       ) : route.page === 'ai' ? (
         <AiWorkbenchPage
           key={`ai:${String(dataEpoch)}`}
+          onOpenBot={openBot}
           client={connection.client}
           onOpenSettings={() => {
             goFrom({ page: 'settings', section: 'ai' });
@@ -1062,6 +1068,7 @@ export function App() {
       onSearch={() => {
         setPaletteFrom('field');
       }}
+      onOpenBot={client === null ? undefined : openBot}
       searchOpen={paletteFrom !== null && client !== null}
       newWork={(rail) => (
         <NewWorkMenu
@@ -1171,6 +1178,21 @@ export function App() {
                         onPick={pickFromPalette}
                         onClose={() => {
                           setPaletteFrom(null);
+                        }}
+                      />
+                    )}
+                    {client !== null && (
+                      <CreatorBot
+                        key={dataEpoch}
+                        client={client}
+                        open={botOpen}
+                        onClose={() => {
+                          setBotOpen(false);
+                        }}
+                        onOpenWork={openTab}
+                        onOpenServices={() => {
+                          setBotOpen(false);
+                          goFrom({ page: 'settings', section: 'ai' });
                         }}
                       />
                     )}

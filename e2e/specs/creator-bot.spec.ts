@@ -1,0 +1,327 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+import { createClient, type FetchLike } from '../../packages/api-client/src/index.js';
+import { ok } from '../../services/mac-server/test/fake-ai.js';
+import { test, type Desktop } from '../fixtures/desktop.js';
+import { goTo } from '../fixtures/nav.js';
+
+async function pairPhone({ backend }: Desktop, transport?: FetchLike) {
+  const { baseUrl, client } = backend;
+  const { code } = await client.devices.createPairCode();
+  const paired = await createClient({ baseUrl, token: '' }).devices.pair({
+    code,
+    device_name: 'Creator Bot iPhone',
+    platform: 'ios',
+  });
+  return createClient({ baseUrl, token: paired.token, fetch: transport });
+}
+
+const watchText = '持續追蹤公眾號的發布檢查';
+const countText = '有幾篇文章';
+
+async function enableFakeAI({ backend }: Desktop) {
+  await backend.client.ai.setKey('anthropic', 'fake-anthropic-key');
+  await backend.client.ai.consent(
+    'anthropic',
+    backend.ai.providerStatus('anthropic').notice.version,
+  );
+}
+
+function writingReply(action: 'draft' | 'rewrite', markdown: string) {
+  return ok(
+    'anthropic',
+    JSON.stringify({
+      action,
+      title: '旅行',
+      markdown,
+      reply: '已寫好',
+      prepare: false,
+      watch: false,
+      platforms: [],
+    }),
+  );
+}
+
+async function openBot(page: Page) {
+  await goTo(page, 'AI 工作台');
+  await page
+    .getByRole('main', { name: 'AI 工作台' })
+    .getByRole('button', { name: '創作 Bot', exact: true })
+    .click();
+  const dialog = page.getByRole('dialog', { name: '創作 Bot' });
+  await expect(dialog.getByRole('textbox', { name: '交辦訊息' })).toBeVisible();
+  await expect(dialog.getByRole('log', { name: '交辦記錄' })).toBeVisible();
+  return dialog;
+}
+
+async function selectWork(page: Page, dialog: Locator, title: string) {
+  const pick = dialog.getByRole('button', { name: '選擇作品', exact: true });
+  await pick.click();
+  const picker = page.getByRole('dialog', { name: '選擇作品', exact: true });
+  await picker.getByRole('button', { name: title, exact: true }).click();
+  await expect(pick).toHaveText(title);
+}
+
+test('Mac 選稿交辦追蹤，等待時仍可清除作品再提問，手機分頁查閱並停止原任務', async ({
+  desktop,
+}) => {
+  const { backend, page, upstream } = desktop;
+  const phone = await pairPhone(desktop);
+  const work = await backend.client.works.create({ title: '河岸日記', markdown: '沿著河岸散步。' });
+  const dialog = await openBot(page);
+  const input = dialog.getByRole('textbox', { name: '交辦訊息' });
+  const send = dialog.getByRole('button', { name: '傳送', exact: true });
+  await expect(send).toBeDisabled();
+  await selectWork(page, dialog, work.title);
+  await input.fill(watchText);
+  await input.press('Meta+Enter');
+  const row = dialog.getByRole('article').filter({ hasText: watchText });
+  await expect(row.getByRole('status')).toHaveText('等待中');
+  await expect(row).toContainText('下次執行');
+  const [watch] = (await phone.bot.list()).items;
+  if (!watch) throw new Error('Missing Mac watch on paired device');
+  expect(watch).toMatchObject({
+    text: watchText,
+    work_id: work.id,
+    status: 'waiting',
+    next_run_at: expect.any(String),
+    steps: expect.arrayContaining([expect.objectContaining({ status: 'waiting' })]),
+  });
+  expect(watch.reply).toContain('公眾號');
+  expect(watch.reply).toMatch(/帳號|封面/);
+  const changed = await phone.works.patch(work.id, {
+    base_revision: work.current_revision_id,
+    title: '黃昏的河岸',
+  });
+  await expect
+    .poll(async () => (await phone.bot.list()).items)
+    .toMatchObject([{ id: watch.id, status: 'waiting', work_title: changed.title }]);
+  await expect(row).toContainText(changed.title);
+
+  await dialog.getByRole('button', { name: '清除作品' }).click();
+  await input.fill(countText);
+  await send.click();
+  const count = dialog.getByRole('article').filter({ hasText: countText });
+  await expect(count.getByRole('status')).toHaveText('已完成');
+  const newest = await phone.bot.list({ limit: 1 });
+  expect(newest.has_more).toBe(true);
+  const [answer] = newest.items;
+  if (!answer) throw new Error('Missing article count on paired device');
+  expect(answer).toMatchObject({ text: countText, work_id: null, status: 'succeeded' });
+  expect(answer.reply).toMatch(/\b1\s*篇文章/);
+  await expect(count).toContainText(answer.reply);
+  expect(await phone.bot.list({ before: answer.seq, limit: 1 })).toMatchObject({
+    items: [{ id: watch.id, status: 'waiting' }],
+    has_more: false,
+  });
+  expect(await phone.bot.cancel(watch.id)).toMatchObject({
+    id: watch.id,
+    status: 'cancelled',
+    next_run_at: null,
+  });
+  await expect(row.getByRole('status')).toHaveText('已停止');
+  await expect(row.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
+  expect((await phone.bot.list()).items).toMatchObject([
+    { id: watch.id, status: 'cancelled' },
+    { id: answer.id, status: 'succeeded' },
+  ]);
+  expect(upstream.seen).toHaveLength(0);
+});
+
+test('配對手機可以交辦，外部 Agent 即使有讀寫權也不能查看、交辦或停止', async ({ desktop }) => {
+  const phone = await pairPhone(desktop);
+  const { backend } = desktop;
+  const mac = backend.client;
+  const work = await mac.works.create({ title: '旅行手記', markdown: '河岸散步。' });
+  const watch = await phone.bot.send({
+    text: watchText,
+    work_id: work.id,
+    base_revision: work.current_revision_id,
+    idempotency_key: 'bot-private-watch',
+  });
+  const waiting = [{ id: watch.id, status: 'waiting', work_id: work.id }];
+  await expect.poll(async () => (await mac.bot.list()).items).toMatchObject(waiting);
+  const agent = createClient({
+    baseUrl: backend.baseUrl,
+    token: backend.tokens.create({ name: '外部助手', scopes: ['read', 'write'] }).secret,
+  });
+  expect((await agent.works.get(work.id)).id).toBe(work.id);
+  const forbidden = { status: 403, code: 'forbidden' };
+  await expect(agent.bot.list()).rejects.toMatchObject(forbidden);
+  await expect(
+    agent.bot.send({ text: countText, idempotency_key: 'bot-agent-send' }),
+  ).rejects.toMatchObject(forbidden);
+  await expect(agent.bot.cancel(watch.id)).rejects.toMatchObject(forbidden);
+  expect((await phone.bot.list()).items).toMatchObject(waiting);
+  const dialog = await openBot(desktop.page);
+  const row = dialog.getByRole('article').filter({ hasText: watchText });
+  await row.getByRole('button', { name: '停止', exact: true }).click();
+  await expect(row.getByRole('status')).toHaveText('已停止');
+  await expect
+    .poll(async () => (await phone.bot.list()).items)
+    .toMatchObject([{ id: watch.id, status: 'cancelled', next_run_at: null }]);
+});
+
+test('Mac 選稿後手機已存新版，交辦保留輸入並要求重新選稿', async ({ desktop }) => {
+  const { page, backend, upstream } = desktop;
+  const phone = await pairPhone(desktop);
+  const work = await backend.client.works.create({ title: '海岸', markdown: '日出。' });
+  const dialog = await openBot(page);
+  await selectWork(page, dialog, work.title);
+  const input = dialog.getByRole('textbox', { name: '交辦訊息' });
+  const send = dialog.getByRole('button', { name: '傳送', exact: true });
+  await input.fill(watchText);
+  const latest = await phone.works.patch(work.id, {
+    base_revision: work.current_revision_id,
+    title: '暮色下的海岸',
+    markdown: '日落。',
+  });
+  await send.click();
+  await expect(dialog.getByRole('alert')).toContainText('作品版本已變更');
+  await expect(input).toHaveValue(watchText);
+  expect((await phone.bot.list()).items).toEqual([]);
+  await selectWork(page, dialog, latest.title);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await send.click();
+  await expect
+    .poll(async () => (await phone.bot.list()).items)
+    .toMatchObject([
+      { text: watchText, work_id: work.id, work_title: latest.title, status: 'waiting' },
+    ]);
+  expect(await backend.client.works.get(work.id)).toMatchObject({
+    current_revision_id: latest.current_revision_id,
+    markdown: latest.markdown,
+  });
+  expect(upstream.seen).toHaveLength(0);
+});
+
+test('手機改寫途中 Mac 存入新版，Bot 保留新稿，核對新版本才重試', async ({ desktop }) => {
+  const phone = await pairPhone(desktop);
+  const { backend, upstream } = desktop;
+  const mac = backend.client;
+  await enableFakeAI(desktop);
+  const work = await mac.works.create({ title: '旅行', markdown: '清晨的河岸。' });
+  const request = {
+    text: '請幫我改寫這篇',
+    idempotency_key: 'bot-rewrite-original',
+    work_id: work.id,
+    base_revision: work.current_revision_id,
+    provider: 'anthropic',
+  } as const;
+  // Hold the provider response until the author has had a chance to save.
+  upstream.script('anthropic', { ...writingReply('rewrite', '改寫自舊稿。'), delayMs: 1500 });
+  const sent = await phone.bot.send(request);
+  await expect.poll(() => upstream.for('anthropic').length).toBe(1);
+  const latest = await mac.works.patch(work.id, {
+    base_revision: work.current_revision_id,
+    markdown: '作者在 Mac 寫下的新段落。',
+  });
+  await expect
+    .poll(async () => (await phone.bot.list()).items)
+    .toMatchObject([
+      {
+        id: sent.id,
+        work_id: work.id,
+        status: 'failed',
+        reply: expect.stringContaining('原稿已更新'),
+      },
+    ]);
+  await expect(
+    phone.bot.send({ ...request, idempotency_key: 'bot-stale-rewrite' }),
+  ).rejects.toMatchObject({
+    status: 409,
+    code: 'revision_conflict',
+  });
+  expect(await mac.works.get(work.id)).toMatchObject({
+    current_revision_id: latest.current_revision_id,
+    markdown: latest.markdown,
+  });
+  expect((await mac.works.revisions(work.id)).items.map((item) => item.revision_id)).toEqual([
+    latest.current_revision_id,
+    work.current_revision_id,
+  ]);
+
+  const dialog = await openBot(desktop.page);
+  await dialog.getByRole('article').getByRole('button', { name: '重試' }).click();
+  const review = desktop.page.getByRole('dialog', { name: '核對重試目標' });
+  await expect(review).toContainText(work.title);
+  await expect(review).toContainText(latest.current_revision_id);
+  expect(upstream.for('anthropic')).toHaveLength(1);
+  const rewritten = '作者在 Mac 寫下的新段落，核對後改寫。';
+  upstream.script('anthropic', writingReply('rewrite', rewritten));
+  await review.getByRole('button', { name: '確認重試' }).click();
+  await expect
+    .poll(async () => (await phone.bot.list()).items)
+    .toMatchObject([
+      { id: sent.id, status: 'failed' },
+      {
+        text: request.text,
+        work_id: work.id,
+        status: 'succeeded',
+      },
+    ]);
+  expect((await phone.bot.list()).items[1]?.id).not.toBe(sent.id);
+  expect(upstream.for('anthropic')).toHaveLength(2);
+  expect((await phone.works.get(work.id)).markdown).toBe(rewritten);
+  expect((await mac.works.revisions(work.id)).items[0]).toMatchObject({
+    parent_revision_id: latest.current_revision_id,
+    source: 'ai_accepted',
+  });
+});
+
+test('手機建稿重送只生成一篇，已開啟的 Mac 對話收到成果並開啟正文', async ({ desktop }) => {
+  // Lose only the first successful response, after the Mac accepted the request.
+  let drop = true;
+  const phone = await pairPhone(desktop, async (url, init) => {
+    const response = await fetch(url, init);
+    if (drop && response.ok && init?.method === 'POST') {
+      drop = false;
+      await response.body?.cancel();
+      throw new TypeError('Lost response');
+    }
+    return response;
+  });
+  const { page, backend, upstream } = desktop;
+  await enableFakeAI(desktop);
+  const dialog = await openBot(page);
+  const request = {
+    text: '幫我寫一篇關於旅行的文章',
+    idempotency_key: 'bot-travel-draft',
+    provider: 'anthropic',
+  } as const;
+  const markdown = '# 旅行\n\n旅程。';
+  upstream.script('anthropic', writingReply('draft', markdown));
+  await expect(phone.bot.send(request)).rejects.toThrow('Lost response');
+  const [sent] = (await backend.client.bot.list()).items;
+  if (!sent) throw new Error('Mac did not accept the original draft');
+  expect((await phone.bot.send(request)).id).toBe(sent.id);
+  await expect
+    .poll(async () => (await phone.bot.list()).items)
+    .toMatchObject([{ id: sent.id, status: 'succeeded', work_title: '旅行' }]);
+  const replay = await phone.bot.send(request);
+  expect(replay.id).toBe(sent.id);
+  await expect(phone.bot.send({ ...request, text: countText })).rejects.toMatchObject({
+    status: 422,
+    code: 'idempotency_key_reused',
+  });
+  const works = await backend.client.works.list({ type: 'article' });
+  expect(works.total).toBe(1);
+  expect(works.items).toMatchObject([{ id: replay.work_id, title: '旅行' }]);
+  expect(upstream.for('anthropic')).toHaveLength(1);
+  const row = dialog.getByRole('article').filter({ hasText: request.text });
+  await expect(row).toBeVisible();
+  await expect(row.getByRole('status')).toHaveText('已完成');
+  await row.getByRole('button', { name: '複製回覆' }).click();
+  await expect
+    .poll(() =>
+      desktop.app.evaluate(() => {
+        const g = globalThis as { qcE2e?: { clipboard?: { text?: string } | null } };
+        return g.qcE2e?.clipboard?.text;
+      }),
+    )
+    .toBe(replay.reply);
+  await row.getByRole('button', { name: '開啟作品' }).click();
+  await expect(dialog).toBeHidden();
+  const editor = page.getByRole('main', { name: '編輯作品' });
+  await expect(editor.getByRole('textbox', { name: '標題', exact: true })).toHaveValue('旅行');
+  await expect(editor.getByLabel('正文', { exact: true })).toContainText('旅程。');
+});

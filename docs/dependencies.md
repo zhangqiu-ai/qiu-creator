@@ -353,3 +353,7 @@ QC-136 的大小與授權注意：
 | expo-video | ~58.0.14 | MIT | iOS／iPadOS 原生 AVPlayer 影片串流播放（QC-240，支援 HTTP Range、全螢幕與子母畫面） | `expo-av`（已棄用）；`react-native-video`（需額外原生設定） |
 | react-native-webview | 14.0.1 | MIT | 渲染 `@qiu-creator/platform-preview/wechat` 產出的公眾號行內樣式 HTML 預覽 | 自寫 HTML→RN 轉換器（難以還原公眾號排版） |
 | expo-status-bar / expo-linking / expo-constants | ~58.0.x | MIT | 狀態列明暗自適應、Deep Link Scheme 與 Expo 環境常數 | — |
+
+## 創作 Bot 的選配本機執行環境
+
+[LoopX 2.4.2](https://pypi.org/project/loopx/2.4.2/) 的 wheel 宣告 Apache-2.0，隨附 LICENSE、NOTICE 與 LICENSE-MIT。用於受限的任務認領、租約和結案證據。安裝程式固定 wheel 及 SHA-256，使用 Python 3.11.15（PSF）、Node 22.23.3（MIT，內嵌 SQLite 3.51.3）與系統 sandbox-exec。uv 僅用於離線安裝已核對的檔案。詳見 [版本、驗證與停用方式](loopx-runtime.md)。不更換專案原有 Node，也不打包進手機。替代方案是僅使用原生 SQLite 排程，仍能執行交辦，但沒有 LoopX 的獨立收據。

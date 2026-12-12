@@ -54,6 +54,7 @@ export interface AiWorkbenchPageProps {
   onOpenAssets: () => void;
   /** v2 (QC-161 M2-3): the Prompt library is entered from here, not the sidebar. */
   onOpenPrompts?: () => void;
+  onOpenBot: () => void;
   /** Open the asset viewer and play from `at` seconds. */
   onOpenAsset: (assetId: string, at: number) => void;
 }
@@ -87,6 +88,7 @@ function Workbench({
   onOpenSettings,
   onOpenAssets,
   onOpenPrompts,
+  onOpenBot,
   onOpenAsset,
   video,
 }: AiWorkbenchPageProps & { video: VideoSession }) {
@@ -123,6 +125,10 @@ function Workbench({
     <main className="page page--aiw" aria-label={t('ai.page')}>
       <header className="page__header">
         <h1 className="page__title">{t('ai.page')}</h1>
+        <button type="button" className="btn btn--small" aria-haspopup="dialog" onClick={onOpenBot}>
+          <Icon name="robot" size={14} />
+          {t('bot.title')}
+        </button>
         {isV2() && onOpenPrompts !== undefined && (
           <button type="button" className="btn btn--ghost btn--small" onClick={onOpenPrompts}>
             <Icon name="prompt" size={14} />

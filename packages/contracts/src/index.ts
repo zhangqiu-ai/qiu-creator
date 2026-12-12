@@ -26,3 +26,4 @@ export * from './publish-data.js';
 export * from './publish-check.js';
 export * from './conversation.js';
 export * from './devices.js';
+export * from './bot.js';

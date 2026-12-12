@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+umask 077
+lib=$(cd -P "${0%/*}" && pwd -P)
+state=$(pwd -P)
+[ "${state%/*}" = "${lib%/*}/state" ] || exit 2
+read -r prefix < "$lib/python-prefix"
+exec /usr/bin/env -i HOME="$state" TMPDIR="$state" PATH="$lib/bin:/usr/bin:/bin" \
+  LOOPX_EFFECT_RUNTIME_TRANSPORT=stdio LOOPX_USAGE_PING=0 DO_NOT_TRACK=1 \
+  /usr/bin/sandbox-exec -D "LIB=$lib" -D "STATE=$state" -D "PYTHON=$prefix" \
+  -f "$lib/worker.sb" "$lib/bin/python" -IB "$lib/worker.py" "$@"

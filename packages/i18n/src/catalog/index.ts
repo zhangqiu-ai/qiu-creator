@@ -3,6 +3,7 @@ import { agents } from './agents.js';
 import { ai } from './ai.js';
 import { aiServices } from './aiServices.js';
 import { assets } from './assets.js';
+import { bot } from './bot.js';
 import { common } from './common.js';
 import { draft } from './draft.js';
 import { editor } from './editor.js';
@@ -49,6 +50,7 @@ export const catalog = {
   format,
   assets,
   ai,
+  bot,
   serviceSettings,
   editor,
   library,

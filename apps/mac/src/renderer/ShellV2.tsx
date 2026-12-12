@@ -163,6 +163,7 @@ export interface SidebarV2Props {
   onSearch: () => void;
   /** The search palette is open (from here or ⌘K). */
   searchOpen: boolean;
+  onOpenBot?: () => void;
   newWork: (rail: boolean) => ReactNode;
 }
 
@@ -177,6 +178,7 @@ export function SidebarV2({
   onRecheck,
   onSearch,
   searchOpen,
+  onOpenBot,
   newWork,
 }: SidebarV2Props) {
   const { rail } = state;
@@ -244,6 +246,20 @@ export function SidebarV2({
           </div>
           {tool('assets', t('shell.navAssets'), 'image', failedImports)}
           {tool('ai', t('shell.navAi'), 'spark')}
+          {onOpenBot && (
+            <Tip side="right" when={rail} text={t('bot.open')}>
+              <button
+                type="button"
+                className="sb__nav"
+                aria-label={t('bot.open')}
+                aria-haspopup="dialog"
+                onClick={onOpenBot}
+              >
+                <Icon name="robot" />
+                <span className="sb__label">{t('bot.title')}</span>
+              </button>
+            </Tip>
+          )}
         </div>
       </div>
 

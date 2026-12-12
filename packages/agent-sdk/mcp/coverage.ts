@@ -100,6 +100,12 @@ export const MCP_EXCLUDED: Readonly<Record<string, string>> = {
   'DELETE /api/v1/trash/:id': 'owner only: permanent deletion of an asset',
   'DELETE /api/v1/trash/works': 'owner only: permanent deletion (empty work 回收站)',
   'DELETE /api/v1/trash/works/:id': 'owner only: permanent deletion of a work',
+  'GET /api/v1/bot/tasks':
+    'Private cross-device assistant history for the owner and paired devices only',
+  'POST /api/v1/bot/tasks':
+    'Only the author may delegate work that can spend AI credits and edit drafts',
+  'POST /api/v1/bot/tasks/:id/cancel':
+    'Only the owner and paired devices can interrupt delegated work',
   // QC-208: 頁間. Agents read the conversation with work_conversation_get.
   'POST /api/v1/works/:id/conversation/messages':
     'owner only: Agent 不代替作者驅動 App 內助手，改正文走 `work_update_body`',

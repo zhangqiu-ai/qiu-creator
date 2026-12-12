@@ -241,7 +241,10 @@ export class WorkService {
 
   create(
     input: CreateWorkRequest,
-    options: { autoAssigned?: readonly ProjectMatch[] } = {},
+    options: {
+      autoAssigned?: readonly ProjectMatch[];
+      onCreated?: (id: string, revision: string) => void;
+    } = {},
   ): WorkDetail {
     const req = CreateWorkRequestSchema.parse(input);
     if (req.description !== undefined && !isTypedWork(req.type)) {
@@ -320,6 +323,7 @@ export class WorkService {
           revision_id: revisionId,
           ...(projectIds.length > 0 ? { project_ids: projectIds } : {}),
         });
+        options.onCreated?.(id, revisionId);
       })();
     } catch (err) {
       // Nothing references this directory yet; remove it so a failed create leaves no orphan.
@@ -676,7 +680,12 @@ export class WorkService {
   acceptAi(
     id: string,
     baseRevision: string,
-    change: { markdown: string; title?: string | undefined; aiJobId: string },
+    change: {
+      markdown: string;
+      title?: string | undefined;
+      aiJobId: string;
+      onAccepted?: (revision: string) => void;
+    },
   ): WorkDetail {
     const row = this.checkedRow(id, baseRevision, 'accept an AI candidate');
     return this.commitRevision(row, {
@@ -684,6 +693,7 @@ export class WorkService {
       title: change.title,
       source: 'ai_accepted',
       aiJobId: change.aiJobId,
+      onAccepted: change.onAccepted,
       event: {
         ai_job_id: change.aiJobId,
         fields: change.title === undefined ? ['markdown'] : ['title', 'markdown'],
@@ -764,6 +774,7 @@ export class WorkService {
       source: RevisionSource;
       event: Record<string, unknown>;
       aiJobId?: string;
+      onAccepted?: ((revision: string) => void) | undefined;
       /** Front-matter paths → library asset ids to remember (QC-045/046). */
       mediaIndex?: Record<string, string>;
       /** QC-089: set for accepted proposals; otherwise the requesting agent, if any. */
@@ -837,6 +848,8 @@ export class WorkService {
             ? {}
             : { agent: { token_id: agent.tokenId, name: agent.name, via: agent.via } }),
         });
+        // Persist the caller's acceptance receipt inside file compensation.
+        change.onAccepted?.(revisionId);
       })();
     } catch (err) {
       // Roll the file back so disk and database keep agreeing.

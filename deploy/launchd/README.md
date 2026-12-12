@@ -10,6 +10,7 @@
 
 | 位置 | 內容 |
 | --- | --- |
+| `~/Library/Application Support/qiu-creator/loopx/` | 創作 Bot 的 LoopX 專用目錄，包含 `lib/`、`version` 和 `state/`。升級、回滾和解除安裝都保留它。 |
 | `~/Library/Application Support/qiu-creator/server/` | 建置產物：`server.mjs`、`node_modules/`（原生模組）、`bin/node`、`build-info.json`、Agent CLI `creatorhub.mjs` 與 `bin/creatorhub`（QC-094）、圖中文字辨識 `bin/qc-ocr`（QC-142） |
 | `~/CreatorHub/` | 資料（`CREATORHUB_HOME`）：原稿、媒體、`data/creatorhub.sqlite`、`backups/` |
 | `~/Library/Logs/qiu-creator/` | 日誌 |
@@ -24,6 +25,33 @@
 - `bin/creatorhub` 是 Agent 用的 CLI（`creatorhub mcp` 是 MCP 伺服器），用 `bin/node` 執行打包好的 `creatorhub.mjs`。它在 `server/` 裡，所以升級和回滾會跟著服務一起換。安裝器的報告會印出這條路徑和 MCP 設定；App 的「設定 › Agent 與 MCP › 複製 MCP 設定」也會帶出它（QC-094）。
 
 `/health` 會回 `version`、`commit`（工作目錄有未提交修改時，結尾是 `-dirty`）和 `built_at`。
+
+## 創作 Bot 的 LoopX
+
+launchd 透過 `CREATORHUB_LOOPX_DIR` 指向上表的固定目錄。服務只在啟動時檢查。安裝器不會安裝 LoopX，缺少執行環境時服務仍可能健康並使用原生排程。請在第一次升級前完成以下檢查。執行環境與 `server` 同層，不能放在創作資料夾、工作樹、暫存目錄或 `server*` 裡。
+
+從核准的候選原始碼根目錄執行。使用 [LoopX 安裝器](../../scripts/loopx/runtime.py) 固定的 2.4.2 wheel 與 SHA-256、Python 3.11.15、`uv`、Node 22.23.3（SQLite 3.51.3）及 macOS `sandbox-exec`。保留穩定安裝的 Python，venv 會連回它。服務本身仍用產物內的 Node 24。
+
+```sh
+(
+  set -eu
+  runtime="$HOME/Library/Application Support/qiu-creator/loopx"
+  if [ ! -e "$runtime" ] && [ ! -L "$runtime" ]; then
+    # First installation only. Use --wheel for a verified local copy.
+    python3.11 -I scripts/loopx/runtime.py install --dir "$runtime"
+  fi
+  test ! -L "$runtime"
+  test "$(cat "$runtime/version")" = 2.4.2
+  for file in run worker.py worker.sb; do
+    cmp "scripts/loopx/$file" "$runtime/lib/$file"
+  done
+  python3.11 -I scripts/loopx/runtime.py doctor --dir "$runtime"
+)
+```
+
+首次安裝會核對 wheel、複製 Node 與橋接檔，離線診斷通過才寫入版本標記。已存在的目錄只做比對及診斷。任一步失敗就停止升級，保留原目錄；不要複製測試用 venv 或清空 `state/`。橋接檔變動時另行準備新安裝，停服後備份並保留同一主庫的狀態，再驗證切換。詳見 [LoopX 執行與隔離](../../docs/loopx-runtime.md)。
+
+升級前以臨時主庫及隔離的 LoopX 測試安裝，驗證候選服務的本機問候工作回報 `engine=loopx`。升級後以 `plutil -extract EnvironmentVariables.CREATORHUB_LOOPX_DIR raw "$HOME/Library/LaunchAgents/com.qiu-creator.mac-server.plist"` 核對路徑。正式環境的工作驗收由使用者在 App 觸發。
 
 ## 啟動標記（QC-152）
 
@@ -61,23 +89,25 @@ launchd 不會輪替日誌，所以輪替由服務自己做，不用 newsyslog�
 
 一個入口：`deploy/qc.sh <install|upgrade|rollback|uninstall> [選項]`。**不加 `--yes` 只印出會做什麼（乾跑）**，加了才真的執行。
 
+本機建置、打包和 gate 不要求先提交或工作樹乾淨。服務建置讀取 Git HEAD 和 `git status --porcelain`，無法取得 Git 資訊時記為 `null`。多人協作時固定同一份候選原始碼，納入核准的未追蹤檔並記錄檔案雜湊。排除生成的 `apps/mobile/ios/`，避免根目錄 Prettier 掃到 Pods。保留原工作樹的 iOS 工程。驗收後直接安裝同一批產物。
+
 ```sh
-# 1. 建置（在倉庫）
+set -eu
 corepack pnpm --filter @qiu-creator/mac-server build    # services/mac-server/dist/
 corepack pnpm --filter @qiu-creator/mac package          # apps/mac/release/mac-arm64/qiu-creator.app（ad-hoc 簽名，未公證）
-
-# 2. 第一次安裝（先乾跑看計畫，再加 --yes）
-deploy/qc.sh install
-deploy/qc.sh install --yes
-
-# 3. 之後升級：重新建置後
-deploy/qc.sh upgrade --yes
-
-# 4. 回到上一版（再跑一次就換回新版）
-deploy/qc.sh rollback --yes
+corepack pnpm --filter @qiu-creator/mac-server exec tsx scripts/smoke-artifact.ts dist
+corepack pnpm gate --app apps/mac/release/mac-arm64/qiu-creator.app
 ```
 
-選項：`--server-build <dir>`、`--app <path>`（預設是上面兩個建置位置）、`--applications <dir>`（預設 `/Applications`）、`--host <addr>`（預設讀 `CREATORHUB_HOST` 或 `0.0.0.0`）、`--port <n>`（預設 7420）、`--home <dir>`（預設真實 HOME）。**只有 `--home` 是真實 HOME 時才會碰 launchd**；指定其他 HOME 只是複製檔案，用來乾跑和測試。
+驗收通過後按安裝狀態選一項，先乾跑並核對目標，再加 `--yes` 執行。
+
+| 操作 | 乾跑 | 執行前確認 |
+| --- | --- | --- |
+| 首次安裝 | `deploy/qc.sh install` | 尚未安裝，LoopX 診斷通過 |
+| 升級 | `deploy/qc.sh upgrade` | 已安裝，LoopX 診斷通過，備份及 0034 回退方案就緒 |
+| 回退 | `deploy/qc.sh rollback` | 資料庫與目標版本相容，且 `.prev` 是目標版本 |
+
+選項：`--server-build <dir>`、`--app <path>`（預設是上面兩個建置位置）、`--applications <dir>`（預設 `/Applications`）、`--host <addr>`（預設讀 `CREATORHUB_HOST` 或 `0.0.0.0`）、`--port <n>`（預設 7420）、`--home <dir>`（預設真實 HOME）。指定其他 `--home` 只會跳過 launchd 操作。隔離測試還要指定臨時 `--applications`、測試服務和獨立埠。
 
 ### install 做什麼
 
@@ -88,11 +118,18 @@ deploy/qc.sh rollback --yes
 1. 讀 `~/CreatorHub/data/api-token`，呼叫 `POST /api/v1/backups`，要 201 且 `integrity: ok`。**備份失敗就中止，什麼都不改**（服務沒在跑、沒有權杖、備份失敗都算）。
 2. 新版服務與新 .app 先複製到暫存位置（`server.next`、`.qiu-creator.app.next`）。
 3. 停服務（`launchctl bootout` 送出訊號就回傳，服務要等行程結束才從 launchd 移除，所以會輪詢 `launchctl print` 到服務消失，最多 10 秒；10 秒後還在就中止並說明「舊版仍在原位、可以重跑」，此時什麼都還沒換），先重寫 plist（QC-152），再把舊版改名為 `server.prev`（舊 .app 放在 `app.prev/`），換上新版，然後 `bootstrap`。
-4. 等 `/health` 回報新版。**沒有回報就自動回滾**：換回舊版、重新載入、確認舊版健康，然後報錯並印出升級前備份的 id。
+4. 等 `/health` 回報新版。啟動或健康檢查失敗時，安裝器嘗試換回舊程式、重新載入並驗證。它不會還原資料庫或 LoopX 狀態。請先記下步驟 1 的備份 ID，舊版也啟動失敗時，最後的錯誤可能沒有 ID。
 
 ### rollback
 
-`server`／`.app` 與 `.prev` 互換並重啟，再跑一次就換回新版。注意：如果新版已經遷移過資料庫而舊版讀不了，先從升級前的備份還原（設定頁，或 `POST /api/v1/backups/:id/restore`），備份 id 在 upgrade 的輸出裡。停服務後同樣會等 launchd 確實移除才重新載入。
+手動回滾會重寫 plist、互換 `server`／`.app` 與上一版並重新啟動。自動回滾可能已移除失敗的產物。先核對目前與上一版的 `build-info.json`、App 及服務載入狀態，避免重複交換。
+
+#### 0033 ↔ 0034 的備份與回退
+
+1. **升級前**暫停新工作和編輯，等正在執行的工作完成。確認升級備份成功且完整，記錄 ID 與版本。保留兩版候選產物。升級至 `0034` 後，在恢復寫入前另做一次完整性通過的備份。SQLite 備份不含 LoopX 的 `state/`，需在工作停止時另行保全。
+2. **回退前**，舊版遇到未知的 `0034` 會拒絕啟動。新版線上還原舊備份後會重新套用遷移。不要直接執行 `rollback --yes`。先停服並防止 launchd 重啟，保全最新資料庫（含 WAL）、LoopX 狀態及升級後新增資料。在離線副本上驗證舊版能讀取的 `0033` 備份，核對完整性、裝置配對及升級後的差異。
+3. **需要保留升級後的異動時**，可在副本上驗證 [`CREATOR_BOT_ROLLBACK_SQL`](../../services/mac-server/src/db/migrations.ts)。它會刪除 `bot_tasks` 和 `0034` 記錄；須先保留工作歷史。還原舊備份或刪表都可能遺失資料，取得明確授權後才可套用。若尚未確認資料取捨，保留 `0034`，優先修復相容的新版。
+4. **恢復服務**前確認資料庫、程式與 plist 相容。若舊版已由自動回滾換回，直接按已安裝版本恢復載入；若仍是新版，確認 `.prev` 和載入狀態後才手動回退。核對 `/health` 的 commit 和建置時間，確認配對及工作狀態後再恢復寫入。
 
 ### uninstall
 

@@ -82,6 +82,7 @@ const IMPORT_ROUTES = new Set([
  */
 export function requiredAccess(method: string, routeUrl: string | undefined): RequiredAccess {
   if (routeUrl === undefined) return 'read'; // unmatched: authenticated 404
+  if (routeUrl.startsWith('/api/v1/bot/')) return 'owner';
   if (routeUrl.startsWith('/api/v1/tokens')) return 'owner';
   // QC-230: device pairing code creation and paired device listing/revocation are owner-only
   // (POST /api/v1/devices/pair is unauthenticated and bypasses the bearer hook).
@@ -139,6 +140,9 @@ export function requiredAccess(method: string, routeUrl: string | undefined): Re
  * & Cloudflare secrets, external mounts, permanent trash, global settings).
  */
 const DEVICE_EXTRA_ROUTES = new Set([
+  'GET /api/v1/bot/tasks',
+  'POST /api/v1/bot/tasks',
+  'POST /api/v1/bot/tasks/:id/cancel',
   // Read-only AI provider/defaults/settings/usage status (no secrets, no key/consent mutations)
   'GET /api/v1/ai/providers',
   'HEAD /api/v1/ai/providers',

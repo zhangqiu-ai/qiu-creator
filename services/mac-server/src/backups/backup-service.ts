@@ -179,7 +179,10 @@ export function finishRestore(layout: Layout, db: Db, feed: ChangeFeed, pending:
       safety_backup_id: pending.safety_backup_id,
     });
   })();
-  fs.rmSync(pendingFile(layout), { force: true });
+  // Keep the restore marker until paid delegations are durably stopped.
+  return () => {
+    fs.rmSync(pendingFile(layout), { force: true });
+  };
 }
 
 /**

@@ -11,6 +11,7 @@ export interface SegmentOption<T extends string> {
 export interface SegmentedControlProps<T extends string> {
   options: readonly SegmentOption<T>[];
   value: T;
+  large?: boolean;
   onChange: (value: T) => void;
 }
 
@@ -25,6 +26,7 @@ const PILL_SPRING = {
 export function SegmentedControl<T extends string>({
   options,
   value,
+  large = false,
   onChange,
 }: SegmentedControlProps<T>): React.JSX.Element {
   const { theme } = useTheme();
@@ -117,7 +119,7 @@ export function SegmentedControl<T extends string>({
                 onChange(option.value);
               }
             }}
-            style={styles.item}
+            style={[styles.item, large && { minHeight: 44 }]}
           >
             <Text
               style={[

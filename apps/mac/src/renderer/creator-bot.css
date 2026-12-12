@@ -1,0 +1,154 @@
+.dialog.creator-bot {
+  max-width: 760px;
+  height: min(720px, 100%);
+}
+.creator-bot > .dialog__head {
+  flex: none;
+  padding-block: 10px;
+}
+.bot-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bot-thread {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 24px;
+  user-select: text;
+}
+.bot-earlier,
+.bot-examples {
+  justify-content: center;
+}
+.bot-examples {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 100%;
+}
+.bot-examples .btn {
+  height: auto;
+  padding-block: 6px;
+  white-space: normal;
+}
+.bot-task {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  margin-block: 12px;
+}
+.bot-task__user,
+.bot-task__reply,
+.bot-retry p {
+  white-space: pre-wrap;
+}
+.bot-task__user {
+  max-width: 84%;
+  align-self: flex-end;
+  background: var(--qc-sunken);
+  border-radius: 12px 12px 4px 12px;
+  padding: 8px 12px;
+}
+.bot-task__meta,
+.bot-task__steps {
+  color: var(--qc-ink2);
+  font-size: 12px;
+}
+.bot-task__meta {
+  gap: 10px;
+}
+.bot-task__steps {
+  list-style: none;
+  margin: 0 0 0 7px;
+  border-left: 2px solid var(--qc-line);
+  padding-left: 14px;
+}
+.bot-task__steps li + li {
+  margin-top: 6px;
+}
+.bot-task__steps p {
+  white-space: pre-wrap;
+}
+.bot-task [data-status='running'] {
+  color: var(--qc-accent);
+}
+.bot-task [data-status='failed'],
+.creator-bot [role='alert'] {
+  color: var(--qc-bad);
+}
+.bot-compose {
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--qc-line);
+  background: var(--qc-bg);
+  overflow-y: auto;
+  max-height: 55%;
+}
+.bot-compose > .bot-line > .choice {
+  max-width: 32%;
+  min-width: 0;
+}
+.bot-input {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  color: var(--qc-ink);
+  background: var(--qc-surface);
+  border: 1px solid var(--ui-border-control, var(--qc-ink3));
+  border-radius: var(--qc-radius-card);
+  font-size: 14px;
+  line-height: 1.5;
+  max-height: min(144px, 20vh);
+  resize: none;
+}
+.bot-error {
+  padding: 8px 16px;
+}
+.bot-compose .bot-error {
+  padding: 0 0 8px;
+}
+.bot-pending {
+  min-width: 0;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bot-pick {
+  max-width: 38%;
+}
+.bot-pick span,
+.bot-works .btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bot-works {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  max-height: 42vh;
+  overflow: auto;
+  padding: 4px;
+}
+.bot-works .btn {
+  flex: none;
+  justify-content: flex-start;
+}
+.bot-retry {
+  overflow-wrap: anywhere;
+}
+.bot-retry p {
+  margin-bottom: 12px;
+  max-height: 28vh;
+  overflow: auto;
+}

@@ -204,6 +204,13 @@ export class ExtractAiService {
     const workId = ctx.job.work_id;
     if (task.type !== 'platform_extract' || workId === null) throw providerError('invalid_output');
     const platform = task.platform;
+    // Use the revision captured at submission, even if the job waited in the queue.
+    const sourceRevision = this.ai.get(ctx.job.id).source_revision;
+    const sourceIsCurrent = () => {
+      ctx.signal.throwIfAborted();
+      const work = this.works.get(workId);
+      return work.deleted_at == null && work.current_revision_id === sourceRevision;
+    };
     const before = await this.variants.revisionOf(workId, platform);
     const fillable = await this.variants.fillable(workId, platform);
     const results: ExtractFieldResult[] = task.fields.map((field) => ({
@@ -235,20 +242,19 @@ export class ExtractAiService {
     const explicit =
       task.explicit === true ? { expect: expectedState(task.base_value) } : undefined;
     for (const field of task.fields) {
-      if (ctx.signal.aborted) throw new DOMException('aborted', 'AbortError');
-      if (explicit === undefined && !fillable[field]) {
+      if (!sourceIsCurrent() || (explicit === undefined && !fillable[field])) {
         set(field, { status: 'skipped', reason: 'user_edited' });
         continue;
       }
       set(field, { status: 'running' });
       if (field === 'cover') {
         const pick = await this.pickCover(workId, platform);
-        coverChoice = pick;
         if (pick === null) {
           set(field, { status: 'unchanged', reason: 'no_image' });
           continue;
         }
         if (pick.basis === 'first_image') {
+          coverChoice = pick;
           // 貼圖: the cover is the first image already; reordering is the user's.
           set(field, { status: 'unchanged', reason: 'same' });
           continue;
@@ -259,14 +265,20 @@ export class ExtractAiService {
           'cover',
           pick.cover,
           ctx.job.id,
+          sourceIsCurrent,
           explicit,
         );
+        if (written.status !== 'skipped') coverChoice = pick;
         set(field, { status: written.status, reason: written.reason, revision: written.revision });
         continue;
       }
       let q = ask(field, platform);
       if (instruction !== 'fill' && (field === 'title' || field === 'summary')) {
         const view = await this.variants.get(workId, platform);
+        if (!sourceIsCurrent()) {
+          set(field, { status: 'skipped', reason: 'user_edited' });
+          continue;
+        }
         const current = field === 'title' ? view.title : (view.summary ?? '');
         if (current.trim() === '') {
           set(field, { status: 'unchanged', reason: 'no_value' });
@@ -297,6 +309,7 @@ export class ExtractAiService {
         });
         continue;
       }
+      ctx.signal.throwIfAborted();
       usage.input_tokens += out.usage.input_tokens;
       usage.output_tokens += out.usage.output_tokens;
       model = out.model;
@@ -311,6 +324,7 @@ export class ExtractAiService {
         field,
         value,
         ctx.job.id,
+        sourceIsCurrent,
         explicit,
       );
       set(field, { status: written.status, reason: written.reason, revision: written.revision });

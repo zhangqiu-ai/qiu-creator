@@ -204,3 +204,7 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 - 公網或遠端存取（第二期經 Tailscale）。
 - 代為發布到平台（M4，只保留介面）。
 - 刪除使用者資料的永久性操作，以及備份、金鑰相關工具。
+
+## 創作 Bot 與外部 Agent 的邊界
+
+共用對話承載作者跨作品的私人指示，且可啟動付費 AI 和直接寫入。因此 `GET /api/v1/bot/tasks`、`POST /api/v1/bot/tasks`、`POST /api/v1/bot/tasks/:id/cancel` 只給主端和已配對裝置。三個端點明列於 `packages/agent-sdk/mcp/coverage.ts` 的排除清單。外部 Agent 保留原有分權工具，不能靠讀寫作品的權限繼承作者的交辦權限。

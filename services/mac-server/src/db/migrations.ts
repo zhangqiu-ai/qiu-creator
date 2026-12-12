@@ -1059,6 +1059,24 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: '0034',
+    name: 'creator_bot',
+    sql: /* sql */ `
+      CREATE TABLE bot_tasks (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE,
+        actor TEXT NOT NULL,
+        request_key TEXT NOT NULL,
+        request TEXT NOT NULL,
+        state TEXT NOT NULL,
+        due_at TEXT,
+        job_id TEXT,
+        UNIQUE(actor,request_key)
+      );
+      CREATE INDEX bot_due ON bot_tasks(due_at) WHERE due_at IS NOT NULL;
+    `,
+  },
 ];
 
 /**
@@ -1363,4 +1381,10 @@ export const WORK_CONVERSATIONS_ROLLBACK_SQL = /* sql */ `
 export const PAIRED_DEVICES_ROLLBACK_SQL = /* sql */ `
   DROP TABLE paired_devices;
   DELETE FROM schema_migrations WHERE id = '0033';
+`;
+
+/** Only after stopping the bot and backing up its delegation history. */
+export const CREATOR_BOT_ROLLBACK_SQL = /* sql */ `
+  DROP TABLE bot_tasks;
+  DELETE FROM schema_migrations WHERE id = '0034';
 `;

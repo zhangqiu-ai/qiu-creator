@@ -1,0 +1,734 @@
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  BotSendRequestSchema,
+  BotTaskSchema,
+  ExtractPublishDataResultSchema,
+  type BotPage,
+  type BotTask,
+  type BotSendRequest,
+  type BotStep,
+  type Platform,
+  type AiJobRecord,
+} from '@qiu-creator/contracts';
+import type { AiService } from '../ai/ai-service.js';
+import type { ExtractAiService } from '../ai/extract-tasks.js';
+import { ALL_SCOPES, type Principal, type TokenService } from '../auth/token-service.js';
+import { runAs } from '../auth/actor-context.js';
+import type { Db } from '../db/database.js';
+import { notFound, ServiceError } from '../errors.js';
+import type { ChangeFeed } from '../events/change-feed.js';
+import type { ProjectService } from '../projects/project-service.js';
+import type { VariantService } from '../variants/variant-service.js';
+import type { WorkService } from '../works/work-service.js';
+import { LoopxController } from './loopx.js';
+import {
+  deadline,
+  DecisionSchema,
+  describeCheck,
+  instruction,
+  localIntent,
+  permitted,
+  wantsFields,
+  wantsWatch,
+  platforms,
+  requestedPlatforms,
+} from './planner.js';
+
+interface Dependencies {
+  db: Db;
+  ai: AiService;
+  extract: ExtractAiService;
+  works: WorkService;
+  tokens: TokenService;
+  projects: ProjectService;
+  variants: VariantService;
+  feed: ChangeFeed;
+  home: string;
+  accounts: () => { name: string }[];
+  restoring: () => boolean;
+}
+interface State {
+  task: BotTask;
+  phase: 'start' | 'claiming' | 'model' | 'extract' | 'check' | 'settle' | 'done';
+  claimed: boolean;
+  revision: string | null;
+  remaining: Platform[];
+  targets: Platform[];
+  watch: boolean;
+  deadline: string | null;
+}
+interface Row {
+  seq: number;
+  id: string;
+  actor: string;
+  request: string;
+  state: string;
+  job_id: string | null;
+}
+interface Run extends State {
+  actor: string;
+  input: BotSendRequest;
+  job: string | null;
+}
+function unpack(row: Row): Run {
+  const state = JSON.parse(row.state) as State;
+  state.task = BotTaskSchema.parse({ ...state.task, seq: row.seq });
+  return {
+    ...state,
+    actor: row.actor,
+    input: BotSendRequestSchema.parse(JSON.parse(row.request)),
+    job: row.job_id,
+  };
+}
+function add(r: Run, label: string, detail = '', status: BotStep['status'] = 'succeeded') {
+  r.task.steps.push({ label, detail, status });
+}
+function message(error: unknown) {
+  if (error instanceof ServiceError) {
+    switch (error.code) {
+      case 'ai_key_missing':
+      case 'ai_consent_required':
+        return '請先在 Mac 的 AI 設定完成模型連線與內容傳送同意。';
+      case 'revision_conflict':
+        return '原稿已更新，沒有覆蓋新內容。請重新選擇作品後再交辦。';
+      case 'not_found':
+      case 'work_in_trash':
+        return '作品或裝置已經無法使用，請重新選擇或配對。';
+      case 'forbidden':
+        return '交辦的裝置已取消配對。';
+      default:
+        return '無法完成交辦（' + error.code + '）。';
+    }
+  }
+  if (error instanceof BotError) return error.message;
+  return '工作中斷，請先檢查作品與步驟記錄，再決定是否重試。';
+}
+class BotError extends Error {}
+
+/** One durable journal for the author and paired devices. Each advance either
+ * saves the next operation with its AI job in one transaction, or waits for
+ * the existing job. No client session owns a worker or a timer. */
+export class BotService {
+  private readonly db: Db;
+  private readonly loopx: LoopxController;
+  private timer?: NodeJS.Timeout;
+  private active?: Promise<void>;
+  private stopped = true;
+  private unsubscribe?: () => void;
+  constructor(private readonly deps: Dependencies) {
+    this.db = deps.db;
+    this.loopx = new LoopxController(deps.home);
+  }
+  private engine(): BotTask['engine'] {
+    return this.loopx.available() ? 'loopx' : 'local';
+  }
+  list({ before, limit }: { before?: number; limit: number }): BotPage {
+    const rows = this.db
+      .prepare<[number, number], Row>(
+        'SELECT * FROM bot_tasks WHERE seq < ? ORDER BY seq DESC LIMIT ?',
+      )
+      .all(before ?? Number.MAX_SAFE_INTEGER, limit + 1);
+    return {
+      items: rows
+        .slice(0, limit)
+        .reverse()
+        .map((row) => unpack(row).task),
+      has_more: rows.length > limit,
+      engine: this.engine(),
+    };
+  }
+  private row(id: string) {
+    const row = this.db.prepare<[string], Row>('SELECT * FROM bot_tasks WHERE id=?').get(id);
+    if (!row) throw notFound('bot task');
+    return row;
+  }
+  send(input: BotSendRequest, principal: Principal) {
+    const body = BotSendRequestSchema.parse(input);
+    const json = JSON.stringify(body);
+    const previous = this.db
+      .prepare<[string, string], Row>('SELECT * FROM bot_tasks WHERE actor=? AND request_key=?')
+      .get(principal.id, body.idempotency_key);
+    if (previous) {
+      if (previous.request !== json)
+        throw new ServiceError(
+          422,
+          'idempotency_key_reused',
+          'Changed delegation for the same key',
+        );
+      return { task: unpack(previous).task, replayed: true };
+    }
+    const intent = localIntent(body.text);
+    let workId = body.work_id;
+    let revision = body.base_revision;
+    if (
+      !workId &&
+      /(這篇|这篇|這一篇|这一篇|剛才那篇|刚才那篇|再短|再精簡|再精简|接著寫|接着写|上篇|那篇|這份|这份|this article|that draft|\bit\b)/iu.test(
+        body.text,
+      )
+    ) {
+      const last = this.list({ limit: 1 }).items[0];
+      if (last?.work_id && (last.status === 'succeeded' || last.status === 'waiting')) {
+        workId = last.work_id;
+        revision = unpack(this.row(last.id)).revision ?? undefined;
+      }
+    }
+    const work = workId ? this.deps.works.get(workId) : null;
+    if (work) {
+      this.deps.works.requireActive(work.id);
+      if (revision && revision !== work.current_revision_id)
+        throw new ServiceError(409, 'revision_conflict', 'The selected work changed', {
+          current_revision: work.current_revision_id,
+        });
+    }
+    const now = new Date();
+    const id = randomUUID();
+    const state: State = {
+      task: {
+        id,
+        seq: 0,
+        text: body.text,
+        reply: '',
+        status: 'queued',
+        work_id: work?.id ?? null,
+        work_title: work?.title ?? null,
+        steps: [],
+        created_at: now.toISOString(),
+        updated_at: now.toISOString(),
+        next_run_at: null,
+        engine: this.engine(),
+      },
+      phase: 'start',
+      claimed: false,
+      revision: work?.current_revision_id ?? null,
+      remaining: [],
+      targets: requestedPlatforms(body.text),
+      watch: intent === 'watch',
+      deadline: deadline(body.text, now),
+    };
+    const result = this.db
+      .prepare(
+        'INSERT INTO bot_tasks(id,actor,request_key,request,state,due_at) VALUES (?,?,?,?,?,?)',
+      )
+      .run(id, principal.id, body.idempotency_key, json, JSON.stringify(state), now.toISOString());
+    state.task.seq = Number(result.lastInsertRowid);
+    this.wake(0);
+    return { task: state.task, replayed: false };
+  }
+  private defer(r: Run, ms: number) {
+    this.db
+      .prepare('UPDATE bot_tasks SET due_at=? WHERE id=?')
+      .run(new Date(Date.now() + ms).toISOString(), r.task.id);
+  }
+  private save(r: Run, delay = 0) {
+    const { task, phase, claimed, revision, remaining, targets, watch, deadline, job } = r;
+    const state: State = { task, phase, claimed, revision, remaining, targets, watch, deadline };
+    const now = Date.now();
+    state.task.updated_at = new Date(now).toISOString();
+    const due = r.phase === 'done' ? null : new Date(now + delay).toISOString();
+    this.db
+      .prepare('UPDATE bot_tasks SET state=?,job_id=?,due_at=? WHERE id=?')
+      .run(JSON.stringify(state), job, due, r.task.id);
+  }
+  private jobExists(id: string) {
+    return this.db.prepare('SELECT 1 FROM ai_jobs WHERE id=?').get(id) !== undefined;
+  }
+  private stopJob(r: Run) {
+    if (r.job && this.jobExists(r.job)) {
+      const job = this.deps.ai.get(r.job);
+      if (job.status === 'queued' || job.status === 'running') this.deps.ai.cancel(r.job);
+      r.job = null;
+    }
+  }
+  private end(r: Run, status: 'failed' | 'cancelled' | 'succeeded', reply: string) {
+    r.task.status = status;
+    r.task.reply = reply;
+    r.task.next_run_at = null;
+    for (const step of r.task.steps)
+      if (step.status === 'running' || step.status === 'waiting') step.status = status;
+    r.phase = r.claimed || r.phase === 'claiming' ? 'settle' : 'done';
+    r.job = null;
+    this.save(r);
+  }
+  cancel(id: string) {
+    const r = unpack(this.row(id));
+    if (!['queued', 'running', 'waiting'].includes(r.task.status)) return r.task;
+    this.db.transaction(() => {
+      this.stopJob(r);
+      this.end(r, 'cancelled', '已停止後續工作。已完成的修改保留在作品與版本歷史。');
+    })();
+    this.wake(0);
+    return r.task;
+  }
+  private principal(r: Run): Principal {
+    if (r.actor === 'owner') return { id: 'owner', kind: 'owner', scopes: ALL_SCOPES };
+    const d = this.deps.tokens.getDevice(r.actor);
+    if (d.revoked_at) throw new ServiceError(403, 'forbidden', 'Device revoked');
+    return { id: d.id, kind: 'device', platform: d.platform, name: d.name, scopes: ALL_SCOPES };
+  }
+  start(restored = false) {
+    this.stopped = false;
+    // Never resubmit an uncertain paid call after a crash. Run before AiService.start().
+    const pending = this.db
+      .prepare<[], Row>('SELECT * FROM bot_tasks WHERE due_at IS NOT NULL')
+      .all();
+    for (const row of pending) {
+      const r = unpack(row);
+      if (r.phase === 'settle') continue;
+      const uncertain =
+        r.job && (!this.jobExists(r.job) || this.deps.ai.get(r.job).status === 'running');
+      let revoked = false;
+      try {
+        this.principal(r);
+      } catch {
+        revoked = true;
+      }
+      if (restored || uncertain || revoked) {
+        this.stopJob(r);
+        this.end(
+          r,
+          'failed',
+          restored
+            ? '備份已還原，請核對後重新交辦。'
+            : revoked
+              ? '裝置已取消配對。'
+              : '服務中斷時模型可能已收到請求，沒有重複送出。請核對後再試。',
+        );
+      } else if (r.phase !== 'check' || r.watch) this.defer(r, 0);
+    }
+    this.unsubscribe = this.deps.feed.subscribe((event) => {
+      if (this.stopped || this.deps.restoring()) return;
+      if (event.entity === 'work') {
+        const changed = this.db
+          .prepare(
+            "UPDATE bot_tasks SET due_at=? WHERE due_at IS NOT NULL AND json_extract(state,'$.task.status')='waiting' AND json_extract(state,'$.task.work_id')=?",
+          )
+          .run(new Date().toISOString(), event.entity_id);
+        if (changed.changes) this.wake(100);
+      }
+    });
+    this.wake(0);
+  }
+  async close() {
+    this.stopped = true;
+    this.unsubscribe?.();
+    clearTimeout(this.timer);
+    await this.loopx.close();
+    await this.active;
+  }
+  private wake(delay: number) {
+    if (this.stopped || this.active) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.active = this.tick()
+        .catch(() => 1000)
+        .then((ms) => {
+          this.active = undefined;
+          this.wake(ms);
+        });
+    }, delay);
+    this.timer.unref();
+  }
+  private suspended() {
+    return this.stopped || this.deps.restoring();
+  }
+  private async tick() {
+    if (this.suspended()) return 1000;
+    const row = this.db
+      .prepare<[string], Row>(
+        'SELECT * FROM bot_tasks WHERE due_at <= ? ORDER BY due_at,seq LIMIT 1',
+      )
+      .get(new Date().toISOString());
+    if (!row) return 1000;
+    const r = unpack(row);
+    try {
+      if (r.phase === 'settle') {
+        const outcome = r.task.status;
+        if (outcome === 'succeeded' || outcome === 'failed' || outcome === 'cancelled') {
+          const digest = createHash('sha256').update(JSON.stringify(r.task)).digest('hex');
+          const receipt = await this.loopx.reconcile(r.task.id, outcome, digest);
+          if (receipt !== 'settled') {
+            add(
+              r,
+              'LoopX 收據',
+              receipt === 'conflict'
+                ? '已有不同的結案紀錄，請核對原稿。'
+                : '沒有找到對應的認領紀錄。',
+              'failed',
+            );
+            r.phase = 'done';
+            this.save(r);
+            return 0;
+          }
+          // Keep the terminal response identical to the record hashed for LoopX.
+          this.db
+            .prepare(
+              "UPDATE bot_tasks SET due_at=NULL, state=json_set(state,'$.phase','done') WHERE id=?",
+            )
+            .run(r.task.id);
+        }
+        return 0;
+      }
+      const principal = this.principal(r);
+      if (r.task.engine === 'loopx' && !r.claimed) {
+        r.task.status = 'running';
+        r.phase = 'claiming';
+        this.save(r);
+        await this.loopx.claim(row.id);
+        // Cancellation may already have scheduled reconciliation while claim was in flight.
+        if (this.suspended() || unpack(this.row(row.id)).phase !== 'claiming') return 0;
+        r.claimed = true;
+        r.phase = 'start';
+        this.save(r);
+      }
+      if (this.suspended()) return 1000;
+      this.principal(r);
+      await runAs(principal, () => this.advance(r));
+    } catch (e) {
+      if (this.suspended()) return 1000;
+      if (r.phase === 'settle') {
+        this.defer(r, 60000);
+      } else if (unpack(this.row(row.id)).task.status !== 'cancelled') {
+        const current = unpack(this.row(row.id));
+        this.stopJob(current);
+        this.end(
+          current,
+          'failed',
+          current.task.engine === 'loopx' && !r.claimed
+            ? 'LoopX 未能認領工作，未啟動模型。請檢查本機執行環境。'
+            : message(e),
+        );
+      }
+    }
+    return 0;
+  }
+
+  private provider(r: Run) {
+    return (
+      r.input.provider ??
+      this.deps.ai.defaults().rewrite ??
+      this.deps.ai.listProviders().find((p) => p.ready)?.provider ??
+      'anthropic'
+    );
+  }
+  private work(r: Run) {
+    if (!r.task.work_id) throw new BotError('請先選擇要處理的作品，再把需求傳給我。');
+    this.deps.works.requireActive(r.task.work_id);
+    const work = this.deps.works.get(r.task.work_id);
+    if (r.revision !== work.current_revision_id && r.phase !== 'check')
+      throw new ServiceError(409, 'revision_conflict', 'Work changed during delegation');
+    return work;
+  }
+  private count(r: Run) {
+    const q = r.task.text.toLowerCase().replace(/\s+/gu, '');
+    const matches = this.deps.projects
+      .list()
+      .filter((p) => !p.archived && q.includes(p.name.toLowerCase().replace(/\s+/gu, '')));
+    const project = matches.find((p) => matches.every((m) => p.name.includes(m.name)));
+    if (!project && (matches.length || /(?:[項项]目|專案|专案|project|《|「|“)/iu.test(q))) {
+      this.end(r, 'succeeded', '請告訴我要查詢的完整項目名稱。');
+      return;
+    }
+    const states =
+      this.deps.works.facets({ scope: 'active', project_id: project?.id }).by_type_status.article ??
+      {};
+    const total = Object.values(states).reduce((a, b) => a + b, 0);
+    add(r, '查詢作品庫', project?.name ?? '全部項目');
+    this.end(
+      r,
+      'succeeded',
+      (project ? '「' + project.name + '」' : '作品庫') +
+        '共有 ' +
+        String(total) +
+        ' 篇文章。\n草稿 ' +
+        String(states.drafting ?? 0) +
+        ' · 審閱中 ' +
+        String(states.in_review ?? 0) +
+        ' · 就緒 ' +
+        String(states.ready ?? 0) +
+        ' · 已發布 ' +
+        String(states.published ?? 0),
+    );
+  }
+  private async advance(r: Run) {
+    const { ai } = this.deps;
+    if (r.phase === 'check') {
+      if (
+        !r.watch &&
+        r.deadline &&
+        r.task.status === 'waiting' &&
+        Date.parse(r.deadline) > Date.now()
+      ) {
+        this.defer(r, Date.parse(r.deadline) - Date.now());
+        return;
+      }
+      await this.check(r);
+      return;
+    }
+    r.task.status = 'running';
+    if (r.job) {
+      const job = ai.get(r.job);
+      if (job.status === 'queued' || job.status === 'running') {
+        this.defer(r, 400);
+        return;
+      }
+      if (job.status !== 'succeeded' || !job.result)
+        throw new BotError(job.error ?? '模型沒有完成工作，請檢查 AI 設定。');
+      if (r.phase === 'model') this.apply(r, job);
+      else this.extracted(r, job);
+      return;
+    }
+    if (r.phase === 'extract') {
+      const work = this.work(r);
+      const platform = r.remaining[0];
+      if (!platform) {
+        r.phase = 'check';
+        this.save(r);
+        return;
+      }
+      if (work.markdown.trim() === '') throw new BotError('原稿沒有正文，請先補上內容。');
+      this.db.transaction(() => {
+        const result = this.deps.extract.create(work.id, {
+          platform,
+          provider: this.provider(r),
+          model: r.input.model,
+          language: r.input.language,
+          interface_language: r.input.interface_language,
+        });
+        if (result.in_progress) throw new BotError('這份平台資料正在從其他任務提取，請稍後核對。');
+        r.job = result.job.id;
+        add(r, '準備' + platforms[platform] + '資料', '', 'running');
+        this.save(r, 250);
+      })();
+      return;
+    }
+    const intent = localIntent(r.task.text);
+    if (intent === 'hello') {
+      this.end(
+        r,
+        'succeeded',
+        '你好！可以交代我起草文章、改寫選定的作品、準備四平台資料，或持續追蹤發布檢查。',
+      );
+      return;
+    }
+    if (intent === 'count') {
+      this.count(r);
+      return;
+    }
+    const work = r.task.work_id ? this.work(r) : null;
+    if (intent === 'check' || intent === 'watch' || intent === 'prepare') {
+      if (!work) {
+        this.end(r, 'succeeded', '請先選擇要處理的作品，再把需求傳給我。');
+        return;
+      }
+      r.watch =
+        intent === 'watch' || /追[蹤踪]|跟[進进]|持[續续]|monitor|watch/iu.test(r.input.text);
+      if (intent === 'prepare') {
+        r.remaining = [...r.targets];
+        r.phase = 'extract';
+      } else {
+        r.phase = 'check';
+        if (intent === 'check' && r.deadline) {
+          const delay = Date.parse(r.deadline) - Date.now();
+          if (delay <= 0) throw new BotError('檢查時間已過，請指定新的時間。');
+          r.task.next_run_at = r.deadline;
+          r.task.status = 'waiting';
+          r.task.reply =
+            '我會在 Mac 當地時間 ' +
+            new Date(r.deadline).toLocaleString('zh-TW') +
+            ' 檢查《' +
+            work.title +
+            '》的最新版本。';
+          add(r, '發布檢查', '', 'waiting');
+          this.save(r, delay);
+          return;
+        }
+      }
+      this.save(r);
+      return;
+    }
+    const history = this.list({ before: r.task.seq, limit: 6 }).items.filter(
+      (t) =>
+        (t.status === 'succeeded' || t.status === 'waiting') &&
+        (!t.work_id || t.work_id === r.task.work_id),
+    );
+    const input = instruction(r.input, work, history);
+    this.db.transaction(() => {
+      const latest = unpack(this.row(r.task.id));
+      if (latest.phase !== 'start' || latest.job !== null) return;
+      const { job } = ai.submit(
+        {
+          action: 'conversation',
+          provider: this.provider(r),
+          model: r.input.model,
+          work_id: work?.id,
+          source_revision: work?.current_revision_id,
+          input,
+        },
+        { maxAttempts: 1 },
+      );
+      r.phase = 'model';
+      r.job = job.id;
+      add(r, '處理交辦', job.model, 'running');
+      this.save(r, 300);
+    })();
+  }
+  private apply(r: Run, job: AiJobRecord) {
+    const result = DecisionSchema.safeParse(job.result?.json);
+    if (!result.success) throw new BotError('模型回傳的工作內容不完整，未寫入作品。');
+    const plan = result.data;
+    if (!permitted(r.task.text, plan))
+      throw new BotError(
+        '回覆中的操作與這次交辦不符，沒有寫入。請明確說明要起草、改寫、準備平台資料或持續追蹤。',
+      );
+    const step = r.task.steps.at(-1);
+    if (step) step.status = 'succeeded';
+    if (plan.action === 'answer') {
+      if (!plan.reply.trim()) throw new BotError('沒有收到可用的回覆，請再試一次。');
+      this.end(r, 'succeeded', plan.reply);
+      return;
+    }
+    const create = plan.action === 'draft';
+    const write = create || plan.action === 'rewrite';
+    if (write && !plan.markdown.trim())
+      throw new BotError('模型沒有產生可保存的正文，沒有改動原稿。');
+    const work = create ? null : this.work(r);
+    if (write && work && work.type !== 'article')
+      throw new BotError('圖文及影片作品請使用作品助手修改描述，以保留媒體內容。');
+    if (write && work) {
+      const before = work.markdown.match(/!\[[^\]\n]*\]\([^)]+\)/gu) ?? [];
+      if (before.some((image) => !plan.markdown.includes(image)))
+        throw new BotError('改寫未保留原有圖片，沒有覆蓋原稿。');
+    }
+    r.watch = plan.action === 'watch' || plan.watch;
+    const prepare =
+      plan.action === 'prepare' || plan.prepare || (write && wantsFields(r.task.text));
+    if (write && wantsWatch(r.task.text)) r.watch = true;
+    const advance = () => {
+      r.job = null;
+      if (prepare) {
+        r.remaining = [...r.targets];
+        r.phase = 'extract';
+      } else if (r.watch || !write || /(?:發布檢查|发布检查|checklist)/iu.test(r.task.text))
+        r.phase = 'check';
+      else {
+        this.end(r, 'succeeded', r.task.reply);
+        return;
+      }
+      this.save(r);
+    };
+    if (!write) {
+      advance();
+      return;
+    }
+    const title = plan.title.trim();
+    const accept = (id: string, base: string) => {
+      this.deps.works.acceptAi(id, base, {
+        markdown: plan.markdown,
+        aiJobId: job.id,
+        ...(title && (create || /標題|标题|題目|题目|title/iu.test(r.task.text)) ? { title } : {}),
+        onAccepted: (revision) => {
+          this.deps.ai.markAccepted(job.id, revision);
+          const confirmed = this.deps.works.get(id);
+          if (confirmed.current_revision_id !== revision || confirmed.markdown !== plan.markdown)
+            throw new BotError('無法確認寫入的版本，請核對作品。');
+          r.task.work_id = id;
+          r.task.work_title = confirmed.title;
+          r.revision = revision;
+          r.task.reply =
+            (create ? '已建立' : '已更新') + '《' + confirmed.title + '》。可在作品歷史復原。';
+          add(r, create ? '建立原稿' : '改寫原稿', confirmed.title);
+          advance();
+        },
+      });
+    };
+    if (create) {
+      if (!title) throw new BotError('新稿缺少標題，未建立作品。');
+      this.deps.works.create({ title, type: 'article' }, { onCreated: accept });
+    } else if (work) accept(work.id, work.current_revision_id);
+    else throw new BotError('請先選擇作品。');
+  }
+  private extracted(r: Run, job: AiJobRecord) {
+    this.work(r);
+    const result = ExtractPublishDataResultSchema.safeParse(job.result?.json);
+    if (!result.success || result.data.platform !== r.remaining[0])
+      throw new BotError('無法確認平台資料，請打開作品核對。');
+    const fields = result.data.fields;
+    const step = r.task.steps.at(-1);
+    const failed = fields.filter(
+      (f) => f.status === 'failed' || f.status === 'pending' || f.status === 'running',
+    );
+    if (step) {
+      step.status = failed.length ? 'failed' : 'succeeded';
+      const labels = { title: '標題', tags: '標籤', summary: '摘要', cover: '封面' };
+      step.detail =
+        '已填 ' +
+        String(fields.filter((f) => f.status === 'written').length) +
+        ' 項' +
+        (failed.length ? '，未完成 ' + failed.map((f) => labels[f.field]).join('、') : '');
+    }
+    r.job = null;
+    r.remaining.shift();
+    this.save(r);
+  }
+  private async check(r: Run) {
+    const work = this.work(r);
+    const accounts = this.deps.accounts();
+    const views = this.deps.variants;
+    const versions = r.targets.map((p) => views.currentRevision(work.id, p));
+    const results = await Promise.all(r.targets.map((p) => views.checklist(work.id, p, accounts)));
+    if (
+      this.stopped ||
+      this.deps.restoring() ||
+      unpack(this.row(r.task.id)).task.status === 'cancelled'
+    )
+      return;
+    this.principal(r);
+    if (
+      this.work(r).current_revision_id !== work.current_revision_id ||
+      r.targets.some((p, i) => views.currentRevision(work.id, p) !== versions[i])
+    ) {
+      this.save(r, 500);
+      return;
+    }
+    r.task.work_title = work.title;
+    r.revision = work.current_revision_id;
+    const blocking = results.reduce((sum, x) => sum + x.counts.blocking, 0);
+    const first = r.task.steps.find((s) => s.label === '建立原稿' || s.label === '改寫原稿');
+    const summary = results.map(describeCheck).join('\n');
+    const step = r.task.steps.find((s) => s.label === '發布檢查');
+    if (step) step.status = 'succeeded';
+    else add(r, '發布檢查');
+    const partial = r.task.steps.some((s) => s.status === 'failed');
+    const heading =
+      (first ? first.label + '已完成。' : '') +
+      '《' +
+      work.title +
+      '》' +
+      (blocking ? '有 ' + String(blocking) + ' 項阻擋。' : '目前沒有阻擋項目。') +
+      '未對外傳送。';
+    const reply = heading + '\n' + summary;
+    if (partial) {
+      this.end(r, 'failed', '部分欄位未完成，已保留成功的修改。\n' + reply);
+      return;
+    }
+    if (!r.watch || !blocking) {
+      this.end(r, 'succeeded', reply);
+      return;
+    }
+    const until = r.deadline ? Date.parse(r.deadline) : Infinity;
+    if (until <= Date.now()) {
+      this.end(r, 'failed', '已到指定時間，仍有待處理事項。\n' + reply);
+      return;
+    }
+    const delay = Math.min(60000, until - Date.now());
+    r.task.next_run_at = new Date(Date.now() + delay).toISOString();
+    r.task.status = 'waiting';
+    r.task.reply =
+      reply +
+      '\n我會在作品變更後重新檢查，並每分鐘核對一次。' +
+      (r.deadline ? '追蹤至 ' + new Date(r.deadline).toLocaleString('zh-TW') + '。' : '');
+    const current = r.task.steps.at(-1);
+    if (current) current.status = 'waiting';
+    this.save(r, delay);
+  }
+}

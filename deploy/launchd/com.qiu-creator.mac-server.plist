@@ -28,6 +28,9 @@
     <!-- QC-152: the service refuses to open ~/CreatorHub unless launchd started it. -->
     <key>CREATORHUB_LAUNCHED_BY</key>
     <string>launchd</string>
+    <!-- Keep the verified runtime and its lease history across server swaps. -->
+    <key>CREATORHUB_LOOPX_DIR</key>
+    <string>__USER_HOME__/Library/Application Support/qiu-creator/loopx</string>
     <key>CREATORHUB_HOST</key>
     <string>__HOST__</string>
     <key>CREATORHUB_PORT</key>

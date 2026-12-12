@@ -419,6 +419,7 @@ export class VariantService {
     field: PublishFieldName,
     value: string | string[] | VariantCover,
     jobId: string,
+    sourceIsCurrent: () => boolean,
     /**
      * QC-161 G4: the user asked for this field. Written even when the user or
      * an agent set it, unless it no longer is `expect` (changed since).
@@ -444,6 +445,8 @@ export class VariantService {
     } else {
       throw new ServiceError(400, 'validation_error', `not a ${field} value`);
     }
+    // Resolving media or validating a cover may yield. Keep the guard and write synchronous.
+    if (!sourceIsCurrent()) return { status: 'skipped', reason: 'user_edited', revision: null };
     if (same(current[field], next[field]))
       return { status: 'unchanged', reason: 'same', revision: null };
     let written = 0;

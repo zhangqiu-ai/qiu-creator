@@ -7,17 +7,20 @@ import {
   type NativeSyntheticEvent,
   type View,
 } from 'react-native';
-import type { ConversationMessage } from '@qiu-creator/contracts';
 import { nearEnd, type ReadingState } from '../lib/assistant';
 
 export function useChatViewport(reading: ReadingState) {
   const root = useRef<React.ComponentRef<typeof View>>(null);
-  const listRef = useRef<FlatList<ConversationMessage>>(null);
+  type ChatList = Pick<FlatList<unknown>, 'scrollToEnd' | 'scrollToOffset'>;
+  const listRef = useRef<ChatList | null>(null);
+  const attachList = useCallback((list: ChatList | null) => {
+    listRef.current = list;
+  }, []);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
-  const [away, setAway] = useState(false);
-  const follow = useRef(true);
+  const [away, setAway] = useState(reading.offset !== undefined);
+  const follow = useRef(reading.offset === undefined);
   const dragging = useRef(false);
-  const restore = useRef<number | undefined>(undefined);
+  const restore = useRef(reading.offset);
   const frame = useRef<number | undefined>(undefined);
   const bottom = useRef(0);
   const keyboardY = useRef(Infinity);
@@ -83,7 +86,7 @@ export function useChatViewport(reading: ReadingState) {
     keyboardHeight,
     away,
     reset,
-    listRef,
+    listRef: attachList,
     scrollToBottom,
     listProps: {
       onLayout: schedule,

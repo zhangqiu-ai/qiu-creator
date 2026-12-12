@@ -4,6 +4,7 @@ import {
   type AiModelChoice,
   type AiOutputLanguage,
   type AssetRecord,
+  type BotTask,
   type ConversationCommandName,
   type ConversationMessage,
   type ConversationTarget,
@@ -42,6 +43,10 @@ import { ChatMarkdownText } from '../components/ChatMarkdownText';
 import { InsertAssetModal } from '../components/InsertAssetModal';
 import { TAB_BAR_CLEARANCE } from '../components/LiquidGlassTabBar';
 import { LiquidGlassView } from '../components/LiquidGlassView';
+import { SegmentedControl } from '../components/SegmentedControl';
+import { BotAction, BotNotices, SharedBotConversation } from '../components/SharedBotConversation';
+import { useSharedBot } from '../components/useSharedBot';
+import { delivery, readTarget } from '../lib/sharedBot';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { formatWhen, t, useLocale } from '../i18n';
 import { useChatViewport } from '../components/useChatViewport';
@@ -57,6 +62,7 @@ import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 
 export interface AiBotScreenProps {
+  focused?: boolean;
   onArticles?: (projectId?: string) => void;
   onOpenWork?: (workId: string) => void;
   /** Optional handler to jump to Mac Connection settings when disconnected. */
@@ -162,6 +168,7 @@ export function AiBotScreen(props: AiBotScreenProps): React.JSX.Element {
 }
 
 function AssistantSession({
+  focused = true,
   onArticles,
   onOpenWork,
   onOpenConnect,
@@ -170,7 +177,16 @@ function AssistantSession({
   const locale = useLocale();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { client, status, token, changeEpoch } = useSession();
+  const { client, status, token, changeEpoch, endpointEpoch, refreshHealth } = useSession();
+  const isConnected = status === 'online' || (status === 'reconnecting' && token.trim() !== '');
+  const [mode, setMode] = useState<'shared' | 'assistant'>('shared');
+  const shared = mode === 'shared';
+  const { bot, state: feed } = useSharedBot(
+    client,
+    shared && focused && isConnected,
+    endpointEpoch,
+  );
+  const [checking, setChecking] = useState(false);
   const { theme } = useTheme();
   const { colors, v2, isDark, hairline } = theme;
   const modalTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -186,7 +202,22 @@ function AssistantSession({
     }
     return state;
   }, [states, boundWork?.id]);
-  const viewport = useChatViewport(reading);
+  const viewport = useChatViewport(shared ? bot.reading : reading);
+  const resetViewport = viewport.reset;
+  useEffect(() => {
+    if (shared && feed.unsupported && !feed.draft && !feed.tasks.length && !feed.unconfirmed) {
+      resetViewport(reading.offset);
+      setMode('assistant');
+    }
+  }, [
+    feed.unsupported,
+    feed.draft,
+    feed.tasks.length,
+    feed.unconfirmed,
+    shared,
+    reading,
+    resetViewport,
+  ]);
   const { listRef, scrollToBottom } = viewport;
   const keyboardVisible = viewport.keyboardHeight > 0;
   const [recent, setRecent] = useState<{
@@ -215,8 +246,6 @@ function AssistantSession({
         ? Math.max(insets.bottom, 10)
         : Math.max(floatingTabClearance, insets.bottom + 8);
   const composerBottomMargin = keyboardVisible ? 8 : closedComposerMargin;
-
-  const isConnected = status === 'online' || (status === 'reconnecting' && token.trim() !== '');
 
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [loadingThread, setLoadingThread] = useState(false);
@@ -339,7 +368,7 @@ function AssistantSession({
   }, [client, isConnected]);
 
   useEffect(() => {
-    if (!isConnected || boundWork !== null) return;
+    if (shared || !isConnected || boundWork !== null) return;
     const controller = new AbortController();
     const active = () => !controller.signal.aborted;
     void (async () => {
@@ -378,7 +407,7 @@ function AssistantSession({
     return () => {
       controller.abort();
     };
-  }, [client, isConnected, boundWork, states]);
+  }, [client, isConnected, boundWork, states, shared]);
 
   const refreshBoundWork = useCallback(
     async (workId: string) => {
@@ -417,14 +446,14 @@ function AssistantSession({
   }, [fetchModelsAndPreferences]);
 
   useEffect(() => {
-    if (!boundWork?.id || !isConnected || sending) return;
+    if (shared || !boundWork?.id || !isConnected || sending) return;
     void fetchThread(boundWork.id);
     void refreshBoundWork(boundWork.id);
-  }, [boundWork?.id, isConnected, changeEpoch, fetchThread, refreshBoundWork, sending]);
+  }, [boundWork?.id, isConnected, changeEpoch, fetchThread, refreshBoundWork, sending, shared]);
 
   const streaming = messages.some((m) => m.status === 'streaming');
   useEffect(() => {
-    if (!boundWork?.id || !isConnected || !streaming) return;
+    if (shared || !boundWork?.id || !isConnected || !streaming) return;
     const workId = boundWork.id;
     let pending = false;
     const timer = setInterval(() => {
@@ -438,7 +467,7 @@ function AssistantSession({
     return () => {
       clearInterval(timer);
     };
-  }, [boundWork?.id, isConnected, streaming, fetchThread]);
+  }, [boundWork?.id, isConnected, streaming, fetchThread, shared]);
 
   const handleSelectModel = async (choice: AiModelChoice) => {
     setSelectedModel(choice);
@@ -532,6 +561,48 @@ function AssistantSession({
     setContinuation(states.get(id ?? '')?.continuation ?? false);
     setRecent(null);
     if (id) void saveRecentWorkId(id);
+  };
+
+  const checkBotTarget = async (workId: string | null, failed?: BotTask) => {
+    if (checking || feed.sending) return;
+    setChecking(true);
+    setError(null);
+    setWorkPickerOpen(false);
+    const seq = ++bindingSequence.current;
+    try {
+      const target = workId ? await readTarget((id) => client.works.get(id), workId) : null;
+      if (!mountedRef.current || seq !== bindingSequence.current) return;
+      if (workId && !target) {
+        setError(t('mobile.botInvalidWork'));
+        return;
+      }
+      if (!failed) {
+        bot.setTarget(target);
+        return;
+      }
+      const description = target
+        ? (target.title || t('mobile.untitledWork')) +
+          ' · #' +
+          target.id.slice(-8) +
+          ' · ' +
+          t('bot.version', { revision: target.current_revision_id.slice(-8) })
+        : t('bot.none');
+      Alert.alert(t('bot.retryTitle'), description + '\n\n' + failed.text, [
+        { text: t('common.cancel') },
+        {
+          text: t('bot.confirmRetry'),
+          onPress: () => {
+            if (!mountedRef.current || seq !== bindingSequence.current) return;
+            scrollToBottom();
+            void bot.send(delivery(failed.text, target, selectedModel, outputLanguage, false));
+          },
+        },
+      ]);
+    } catch (err) {
+      if (mountedRef.current && seq === bindingSequence.current) setError(formatApiError(err));
+    } finally {
+      if (mountedRef.current) setChecking(false);
+    }
   };
 
   const bindWorkById = async (workId: string) => {
@@ -1087,14 +1158,17 @@ function AssistantSession({
     ]);
   };
 
-  const openEditorForBoundWork = () => {
-    if (boundWork === null) return;
+  const openEditor = (id: string) => {
     hapticLight();
     if (onOpenWork !== undefined) {
-      onOpenWork(boundWork.id);
+      onOpenWork(id);
     } else {
-      router.push(`/work/${boundWork.id}`);
+      router.push(`/work/${id}`);
     }
+  };
+
+  const openEditorForBoundWork = () => {
+    if (boundWork !== null) openEditor(boundWork.id);
   };
 
   const handleGoConnect = () => {
@@ -1368,7 +1442,7 @@ function AssistantSession({
     );
   };
 
-  if (!isConnected) {
+  if (!isConnected && (!shared || !token.trim() || status === 'unconfigured')) {
     return (
       <View
         style={[
@@ -1458,7 +1532,14 @@ function AssistantSession({
       {local.open && action(t('mobile.botOpenEditor'), openEditorForBoundWork)}
     </View>
   );
-  const creating = drafting || continuation;
+  const currentWork = shared ? feed.target : boundWork;
+  const input = shared ? feed.draft : draft;
+  const inputHint = shared ? t('bot.placeholder') : composerPlaceholder;
+  const sendingNow = shared ? feed.sending : sending;
+  const disabled = shared
+    ? !isConnected || feed.unsupported || checking || feed.sending || !!feed.unconfirmed
+    : sending || deletingDraft || analyzingVideo;
+  const creating = !shared && (drafting || continuation);
   const sendLabel = continuation
     ? t('mobile.botResumeDraft')
     : drafting
@@ -1467,6 +1548,10 @@ function AssistantSession({
   const canAppend = boundWork?.type === 'article' && boundWork.storage_mode === 'managed';
   const showActions = () => {
     Keyboard.dismiss();
+    if (shared) {
+      setWorkPickerOpen(true);
+      return;
+    }
     const choose = t(boundWork ? 'mobile.botSwitchWork' : 'mobile.botSelectWork');
     ActionSheetIOS.showActionSheetWithOptions(
       {
@@ -1488,63 +1573,131 @@ function AssistantSession({
       collapsable={false}
       style={[styles.root, { backgroundColor: colors.bg, paddingBottom: viewport.keyboardHeight }]}
     >
-      {/* Single Clean Compact Context Header Pill */}
-      <View style={styles.topContextWrap}>
-        <LiquidGlassView
-          variant="regular"
-          radius={20}
-          elevated={false}
-          contentStyle={styles.topContextInner}
-        >
-          <Pressable
-            onPress={() => {
-              hapticLight();
-              if (!busy.current && !deletingDraft && !analyzingVideo) setContextSheetOpen(true);
-            }}
-            hitSlop={4}
-            accessibilityRole="button"
-            accessibilityLabel={
-              boundWork !== null
-                ? boundWork.title || t('mobile.untitledWork')
-                : t('mobile.botFreeCreation')
-            }
-            style={({ pressed }) => [
-              styles.contextPillBtn,
-              { backgroundColor: pressed ? colors.fill : 'transparent' },
+      <View style={styles.modeRow}>
+        <View style={{ flex: 1 }}>
+          <SegmentedControl<'shared' | 'assistant'>
+            options={[
+              {
+                value: 'shared',
+                label: pickCopy(locale, {
+                  zhHant: '共用 Bot',
+                  zhHans: '共用 Bot',
+                  en: 'Shared Bot',
+                }),
+              },
+              {
+                value: 'assistant',
+                label: pickCopy(locale, {
+                  zhHant: '單篇助手',
+                  zhHans: '单篇助手',
+                  en: 'Work assistant',
+                }),
+              },
             ]}
+            value={mode}
+            large
+            onChange={(next) => {
+              if (busy.current || analyzingVideo || deletingDraft || checking) return;
+              bindingSequence.current++;
+              viewport.reset(next === 'shared' ? bot.reading.offset : reading.offset);
+              setError(null);
+              setMode(next);
+            }}
+          />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t('mobile.botModelBarA11y')}
+          accessibilityValue={{ text: selectedModel?.model ?? t('mobile.botDefaultModel') }}
+          disabled={!isConnected || sending || analyzingVideo || deletingDraft}
+          onPress={() => {
+            setModelSheetOpen(true);
+          }}
+          style={styles.modelButton}
+        >
+          <SymbolIcon name="cpu" size={20} color={colors.accent} />
+        </Pressable>
+      </View>
+      {feed.unsupported && (
+        <View style={[styles.banner, { backgroundColor: colors.fill }]}>
+          <Text style={[styles.bannerText, { color: colors.ink2 }]}>
+            {pickCopy(locale, {
+              zhHant: '請更新 Mac 服務以使用共用 Bot。',
+              zhHans: '请更新 Mac 服务以使用共用 Bot。',
+              en: 'Update the Mac service to use Shared Bot.',
+            })}
+          </Text>
+          <BotAction label={t('common.recheck')} onPress={() => void bot.refresh()} />
+        </View>
+      )}
+      {shared ? (
+        <BotNotices
+          feed={feed}
+          bot={bot}
+          connected={isConnected}
+          reconnect={() => void refreshHealth()}
+          onConnect={handleGoConnect}
+        />
+      ) : (
+        <View style={styles.topContextWrap}>
+          <LiquidGlassView
+            variant="regular"
+            radius={20}
+            elevated={false}
+            contentStyle={styles.topContextInner}
           >
-            <View
-              style={[
-                styles.contextPillIconWrap,
-                {
-                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 122, 255, 0.08)',
-                },
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                if (!busy.current && !deletingDraft && !analyzingVideo) setContextSheetOpen(true);
+              }}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel={
+                boundWork !== null
+                  ? boundWork.title || t('mobile.untitledWork')
+                  : t('mobile.botFreeCreation')
+              }
+              style={({ pressed }) => [
+                styles.contextPillBtn,
+                { backgroundColor: pressed ? colors.fill : 'transparent' },
               ]}
             >
-              <SymbolIcon
-                name={boundWork !== null ? 'doc.text.fill' : 'sparkles'}
-                size={14}
-                color={boundWork !== null ? colors.accent : v2.accentAi}
-              />
-            </View>
-            <View style={styles.contextPillBody}>
-              <Text style={[styles.contextPillTitle, { color: colors.ink }]} numberOfLines={1}>
-                {boundWork !== null
-                  ? boundWork.title || t('mobile.untitledWork')
-                  : t(drafting ? 'mobile.botCardDraftTitle' : 'mobile.botFreeCreation')}
-              </Text>
-              <View style={styles.contextPillSubRow}>
-                <Text style={[styles.contextPillSub, { color: colors.ink2 }]} numberOfLines={1}>
-                  {boundWork !== null
-                    ? activeTargetLabel
-                    : t(drafting ? 'mobile.botDraftAction' : 'mobile.botReadOnly')}
-                </Text>
+              <View
+                style={[
+                  styles.contextPillIconWrap,
+                  {
+                    backgroundColor: isDark
+                      ? 'rgba(255, 255, 255, 0.08)'
+                      : 'rgba(0, 122, 255, 0.08)',
+                  },
+                ]}
+              >
+                <SymbolIcon
+                  name={boundWork !== null ? 'doc.text.fill' : 'sparkles'}
+                  size={14}
+                  color={boundWork !== null ? colors.accent : v2.accentAi}
+                />
               </View>
-            </View>
-            <SymbolIcon name="chevron.down" size={12} color={colors.ink3} />
-          </Pressable>
-        </LiquidGlassView>
-      </View>
+              <View style={styles.contextPillBody}>
+                <Text style={[styles.contextPillTitle, { color: colors.ink }]} numberOfLines={1}>
+                  {boundWork !== null
+                    ? boundWork.title || t('mobile.untitledWork')
+                    : t(drafting ? 'mobile.botCardDraftTitle' : 'mobile.botFreeCreation')}
+                </Text>
+                <View style={styles.contextPillSubRow}>
+                  <Text style={[styles.contextPillSub, { color: colors.ink2 }]} numberOfLines={1}>
+                    {boundWork !== null
+                      ? activeTargetLabel
+                      : t(drafting ? 'mobile.botDraftAction' : 'mobile.botReadOnly')}
+                  </Text>
+                </View>
+              </View>
+              <SymbolIcon name="chevron.down" size={12} color={colors.ink3} />
+            </Pressable>
+          </LiquidGlassView>
+        </View>
+      )}
 
       {/* Dismissible Top-Level Error Banner (only for non-bubble errors) */}
       {error !== null && (
@@ -1566,7 +1719,20 @@ function AssistantSession({
       )}
 
       {/* Main Message Canvas (Clean bgApp, serene editorial empty state) */}
-      {boundWork === null ? (
+      {shared ? (
+        <SharedBotConversation
+          bot={bot}
+          state={feed}
+          viewport={viewport}
+          online={isConnected && !feed.unsupported}
+          onOpen={openEditor}
+          onRetry={(task) => void checkBotTarget(task.work_id, task)}
+          onPrompt={(text) => {
+            bot.setDraft(text);
+            composer.current?.focus();
+          }}
+        />
+      ) : boundWork === null ? (
         <ScrollView
           contentContainerStyle={styles.welcomeScroll}
           showsVerticalScrollIndicator={false}
@@ -1896,14 +2062,44 @@ function AssistantSession({
         />
       )}
 
-      {boundWork && viewport.away && (
+      {(shared || boundWork) && viewport.away && (
         <View style={{ alignItems: 'center' }}>
           {action(t('mobile.botReturnLatest'), scrollToBottom)}
         </View>
       )}
       {/* Quick Command Chips (auto-hidden when keyboard open) + Floating Liquid Glass Composer */}
       <View style={[styles.composerDock, { marginBottom: composerBottomMargin }]}>
-        {boundWork !== null && !keyboardVisible && (
+        {shared && feed.target && (
+          <View style={[styles.targetRow, { backgroundColor: colors.surface }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('mobile.botSwitchWork') + ' · ' + feed.target.title}
+              style={styles.targetButton}
+              onPress={showActions}
+              disabled={disabled}
+            >
+              <SymbolIcon name="doc.text.fill" size={15} color={colors.accent} />
+              <Text
+                numberOfLines={1}
+                style={[styles.contextPillTitle, { flex: 1, color: colors.ink }]}
+              >
+                {feed.target.title || t('mobile.untitledWork')}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('bot.clear')}
+              style={styles.modelButton}
+              disabled={feed.sending || checking}
+              onPress={() => {
+                bot.setTarget(null);
+              }}
+            >
+              <SymbolIcon name="xmark" size={14} color={colors.ink2} />
+            </Pressable>
+          </View>
+        )}
+        {!shared && boundWork !== null && !keyboardVisible && (
           <View style={styles.quickChipsContainer}>
             <ScrollView
               horizontal
@@ -2077,13 +2273,15 @@ function AssistantSession({
         >
           <Pressable
             onPress={showActions}
-            disabled={sending || deletingDraft || analyzingVideo}
+            disabled={disabled}
             hitSlop={4}
             accessibilityRole="button"
             accessibilityLabel={
-              boundWork
-                ? t('mobile.botSwitchWork') + ' / ' + t('mobile.botAppendImage')
-                : t('mobile.botSelectWork')
+              shared && feed.target
+                ? t('mobile.botSwitchWork')
+                : boundWork && !shared
+                  ? t('mobile.botSwitchWork') + ' / ' + t('mobile.botAppendImage')
+                  : t('mobile.botSelectWork')
             }
             style={({ pressed }) => [
               styles.composerCircleBtn,
@@ -2098,35 +2296,39 @@ function AssistantSession({
 
           <TextInput
             ref={composer}
-            value={draft}
-            editable={!sending}
-            accessibilityLabel={composerPlaceholder}
-            onChangeText={setDraft}
-            placeholder={sendingLabel ?? composerPlaceholder}
+            value={input}
+            editable={shared || !sendingNow}
+            accessibilityLabel={inputHint}
+            onChangeText={shared ? bot.setDraft : setDraft}
+            placeholder={shared ? inputHint : (sendingLabel ?? inputHint)}
             placeholderTextColor={colors.ink3}
             multiline
-            maxLength={4000}
+            maxLength={shared ? 16000 : 4000}
             style={[styles.composerInput, { color: colors.ink }]}
           />
 
           <Pressable
             onPress={() => {
-              void sendMessage(draft);
+              if (shared) {
+                hapticLight();
+                scrollToBottom();
+                void bot.send(delivery(input, feed.target, selectedModel, outputLanguage, true));
+              } else void sendMessage(draft);
             }}
-            disabled={sending || deletingDraft || analyzingVideo || draft.trim() === ''}
+            disabled={disabled || input.trim() === ''}
             hitSlop={4}
             accessibilityRole="button"
-            accessibilityLabel={sendLabel}
+            accessibilityLabel={shared ? t('mobile.botSendA11y') : sendLabel}
             style={({ pressed }) => [
               styles.composerCircleBtn,
               creating && { width: 'auto', minWidth: 100, paddingHorizontal: 12, flexShrink: 0 },
               {
-                backgroundColor: draft.trim() !== '' && !sending ? colors.accent : colors.sunken,
+                backgroundColor: input.trim() !== '' && !disabled ? colors.accent : colors.sunken,
                 opacity: pressed ? 0.78 : 1,
               },
             ]}
           >
-            {sending ? (
+            {sendingNow ? (
               <ActivityIndicator size="small" color={colors.ink3} />
             ) : creating ? (
               <Text
@@ -2135,7 +2337,7 @@ function AssistantSession({
                 style={{
                   fontSize: 14,
                   fontWeight: '600',
-                  color: draft.trim() ? colors.onAccent : colors.ink2,
+                  color: input.trim() ? colors.onAccent : colors.ink2,
                 }}
               >
                 {sendLabel}
@@ -2144,7 +2346,7 @@ function AssistantSession({
               <SymbolIcon
                 name="arrow.up"
                 size={16}
-                color={draft.trim() !== '' ? colors.onAccent : colors.ink3}
+                color={input.trim() !== '' ? colors.onAccent : colors.ink3}
               />
             )}
           </Pressable>
@@ -2485,6 +2687,8 @@ function AssistantSession({
               onPress={() => {
                 setWorkPickerOpen(false);
               }}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.close')}
               hitSlop={8}
               style={[styles.sheetCloseBtn, { backgroundColor: colors.sunken }]}
             >
@@ -2496,6 +2700,7 @@ function AssistantSession({
             <TextInput
               value={workSearch}
               onChangeText={setWorkSearch}
+              accessibilityLabel={t('mobile.botPickWorkSearch')}
               placeholder={t('mobile.botPickWorkSearch')}
               placeholderTextColor={colors.ink3}
               clearButtonMode="while-editing"
@@ -2511,11 +2716,13 @@ function AssistantSession({
             />
           </View>
 
-          {boundWork !== null && (
+          {currentWork !== null && (
             <Pressable
+              accessibilityRole="button"
               onPress={() => {
                 hapticLight();
-                resetToFreeCreation();
+                if (shared) bot.setTarget(null);
+                else resetToFreeCreation();
                 setWorkPickerOpen(false);
               }}
               style={({ pressed }) => [
@@ -2530,7 +2737,9 @@ function AssistantSession({
             >
               <SymbolIcon name="sparkles" size={14} color={v2.accentAi} />
               <Text style={[styles.detachText, { color: colors.ink }]}>
-                {t('mobile.botDetachWork')} ({t('mobile.botFreeCreation')})
+                {shared
+                  ? t('bot.clear')
+                  : t('mobile.botDetachWork') + ' (' + t('mobile.botFreeCreation') + ')'}
               </Text>
             </Pressable>
           )}
@@ -2550,11 +2759,14 @@ function AssistantSession({
                 </Text>
               }
               renderItem={({ item }) => {
-                const selected = boundWork?.id === item.id;
+                const selected = currentWork?.id === item.id;
                 return (
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
                     onPress={() => {
-                      void bindWorkById(item.id);
+                      if (shared) void checkBotTarget(item.id);
+                      else void bindWorkById(item.id);
                     }}
                     style={({ pressed }) => [
                       styles.pickerRow,
@@ -2927,6 +3139,33 @@ const styles = StyleSheet.create({
   disconnectedCtaText: {
     fontSize: 15,
     fontWeight: '600',
+  },
+  modeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    gap: 8,
+    minHeight: 44,
+    maxWidth: 720,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  modelButton: { height: 44, width: 44, alignItems: 'center', justifyContent: 'center' },
+  targetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    borderCurve: 'continuous',
+    borderRadius: 16,
+    maxWidth: 720,
+  },
+  targetButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 44,
+    paddingHorizontal: 12,
+    gap: 8,
   },
   topContextWrap: {
     paddingHorizontal: 16,

@@ -11,7 +11,7 @@ import {
   type ExtractPublishDataResult,
   type Platform,
 } from '@qiu-creator/contracts';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase, runMigrations } from '../src/db/database.js';
 import { migrations, VARIANT_SUMMARY_MARKS_ROLLBACK_SQL } from '../src/db/migrations.js';
 import { fail, FakeAiServer, ok } from './fake-ai.js';
@@ -227,6 +227,117 @@ describe('從正文提取 (QC-138)', () => {
     expect(JSON.stringify(calls[0]?.body)).toContain('最多 64 字');
     expect(JSON.stringify(calls[1]?.body)).toContain('最多 120 字');
   });
+
+  it('stops extraction when the source changes during a model call, keeping earlier fields', async () => {
+    const { s, fake } = await start();
+    const { work } = await article(s);
+    fake.script(
+      'openai',
+      json({ title: '已寫入的標題' }),
+      { ...json({ summary: '舊稿摘要' }), delayMs: 800 },
+      json({ tags: ['舊稿'] }),
+    );
+    const { job } = await s.client.ai.extract(work.id, {
+      platform: 'wechat_mp',
+      provider: 'openai',
+    });
+    await vi.waitFor(() => {
+      expect(fake.for('openai')).toHaveLength(2);
+    });
+    await s.client.works.patch(work.id, {
+      base_revision: work.current_revision_id,
+      markdown: work.markdown.replace('紅葉提早', '紅葉延後'),
+    });
+    await s.ai.drain();
+    expect(await s.client.variants.get(work.id, 'wechat_mp')).toMatchObject({
+      revision: 1,
+      title: '已寫入的標題',
+      summary: null,
+      field_marks: { title: 'ai' },
+      cover_source: 'work',
+    });
+    expect((await s.client.variants.revisions(work.id, 'wechat_mp')).items).toMatchObject([
+      { source: 'ai', ai_job_id: job.id },
+    ]);
+    const done = await s.client.ai.job(job.id);
+    const result = ExtractPublishDataResultSchema.parse(done.result?.json);
+    expect(result.fields.map((f) => [f.field, f.status, f.reason])).toEqual([
+      ['title', 'written', null],
+      ['summary', 'skipped', 'user_edited'],
+      ['tags', 'skipped', 'user_edited'],
+      ['cover', 'skipped', 'user_edited'],
+    ]);
+    expect(result.cover_choice).toBeNull();
+    expect(fake.for('openai')).toHaveLength(2);
+  });
+
+  it('discards a successful model reply delivered after cancellation', async () => {
+    const { s, fake } = await start();
+    const { work } = await article(s);
+    fake.script('openai', { ...json({ title: '取消後才到的標題' }), delayMs: 800 });
+    // Simulate a transport that cannot abort a request already in flight.
+    const generate = s.ai.generateText.bind(s.ai);
+    vi.spyOn(s.ai, 'generateText').mockImplementationOnce((provider, request, key, url) =>
+      generate(provider, { ...request, signal: new AbortController().signal }, key, url),
+    );
+    const { job } = await s.client.ai.extract(work.id, {
+      platform: 'wechat_mp',
+      provider: 'openai',
+    });
+    await vi.waitFor(() => {
+      expect(fake.for('openai')).toHaveLength(1);
+    });
+    await s.client.ai.cancel(job.id);
+    await s.ai.drain();
+    expect((await s.client.ai.job(job.id)).status).toBe('cancelled');
+    await expect(s.client.variants.revisions(work.id, 'wechat_mp')).rejects.toMatchObject({
+      status: 404,
+      code: 'not_found',
+    });
+    expect(fake.for('openai')).toHaveLength(1);
+  });
+
+  it.each(['edit', 'cancel'])(
+    'does not commit a cover after %s during media resolution',
+    async (action) => {
+      const { s, fake } = await start();
+      const { work } = await article(s);
+      const write = s.variants.writeAi.bind(s.variants);
+      // Interrupt the real write at its first await, after cover selection.
+      const writing = vi.spyOn(s.variants, 'writeAi').mockImplementationOnce((...args) => {
+        const pending = write(...args);
+        if (action === 'cancel') s.ai.cancel(args[4]);
+        else s.works.patch(work.id, { baseRevision: work.current_revision_id, title: '京都冬天' });
+        return pending;
+      });
+      const { job } = await s.client.ai.extract(work.id, {
+        platform: 'wechat_mp',
+        provider: 'openai',
+        fields: ['cover'],
+      });
+      await s.ai.drain();
+      expect(writing).toHaveBeenCalledOnce();
+      const done = await s.client.ai.job(job.id);
+      if (action === 'cancel') expect(done.status).toBe('cancelled');
+      else {
+        const result = ExtractPublishDataResultSchema.parse(done.result?.json);
+        expect(result.cover_choice).toBeNull();
+        expect(result.fields).toMatchObject([
+          { field: 'cover', status: 'skipped', reason: 'user_edited' },
+        ]);
+      }
+      expect(await s.client.variants.get(work.id, 'wechat_mp')).toMatchObject({
+        revision: 0,
+        field_marks: {},
+        cover_source: 'work',
+      });
+      await expect(s.client.variants.revisions(work.id, 'wechat_mp')).rejects.toMatchObject({
+        status: 404,
+        code: 'not_found',
+      });
+      expect(fake.seen).toHaveLength(0);
+    },
+  );
 
   it('never overwrites what the user changed, fills again what it wrote', async () => {
     const { s, fake } = await start();

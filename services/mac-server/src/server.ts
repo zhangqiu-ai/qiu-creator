@@ -1,4 +1,5 @@
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import fastifySwagger from '@fastify/swagger';
 import fastifySwaggerUi from '@fastify/swagger-ui';
 import {
@@ -83,6 +84,8 @@ import { WorkComposer } from './works/work-composer.js';
 import { registerMountRoutes } from './routes/mounts.js';
 import { registerAiRoutes } from './routes/ai.js';
 import { registerAiTextRoutes } from './routes/ai-text.js';
+import { BotService } from './bot/bot-service.js';
+import { registerBotRoutes } from './routes/bot.js';
 import { registerConversationRoutes } from './routes/conversation.js';
 import { ConversationService } from './conversation/conversation-service.js';
 import { ExtractAiService } from './ai/extract-tasks.js';
@@ -327,12 +330,33 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
   const { config } = options;
   const layout = new Layout(config.home);
   layout.ensureBase();
+  // Hold a kernel-managed SQLite writer lock outside the database being restored.
+  // A second service must not reset another runner's live jobs before binding HTTP.
+  const owner = new Database(path.join(path.dirname(layout.databaseFile), 'service-owner.sqlite'), {
+    timeout: 0,
+  });
+  try {
+    owner.exec('BEGIN IMMEDIATE');
+    return await buildExclusive(options, layout, () => owner.close());
+  } catch (error) {
+    owner.close();
+    throw error;
+  }
+}
+
+async function buildExclusive(
+  options: BuildServerOptions,
+  layout: Layout,
+  release: () => void,
+): Promise<CreatorHubServer> {
+  const { config } = options;
   const pendingRestore = applyPendingRestore(layout, (msg) => {
     process.stderr.write(`restore: ${msg}\n`);
   });
   const db = openDatabase(layout.databaseFile);
   const feed = new ChangeFeed(db);
-  if (pendingRestore !== null) finishRestore(layout, db, feed, pendingRestore);
+  const clearRestore =
+    pendingRestore === null ? null : finishRestore(layout, db, feed, pendingRestore);
   const backups = new BackupService(db, layout, feed, options.backups);
   const buildInfo = options.buildInfo ?? loadBuildInfo();
   const sleep = new SleepGuard(db, options.sleep);
@@ -468,6 +492,19 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
   // 公眾號 accounts that can take a draft, for the publish checklist.
   const draftAccounts = () => publishAccounts.list().items.filter((a) => a.relay !== null);
   // Registers its job executor before the job runner starts (requeued replies).
+  const bot = new BotService({
+    db,
+    home: config.home,
+    ai,
+    extract,
+    works,
+    tokens,
+    projects,
+    variants,
+    feed,
+    accounts: draftAccounts,
+    restoring: () => backups.isRestoring,
+  });
   const conversation = new ConversationService(
     db,
     feed,
@@ -525,6 +562,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     for (const method of methods) routes.push({ method, url: route.url });
   });
   app.addHook('onClose', async () => {
+    await bot.close();
     unsubscribeSleep();
     sleep.stop();
     proposals.stop();
@@ -543,6 +581,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     await semanticModel.stop();
     power.stop();
     db.close();
+    release();
   });
 
   app.setErrorHandler((err, req, reply) => {
@@ -970,6 +1009,7 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
     idempotency,
     extract,
   );
+  registerBotRoutes(app, bot);
   registerConversationRoutes(app, conversation);
   registerAiPromptRoutes(app, prompts, ai, idempotency);
   registerAiVideoRoutes(
@@ -979,6 +1019,8 @@ export async function buildServer(options: BuildServerOptions): Promise<CreatorH
 
   registerBackupRoutes(app, backups, options.reload);
 
+  bot.start(pendingRestore !== null);
+  clearRestore?.();
   mounts.start();
   backups.start();
   assetLibrary.start();

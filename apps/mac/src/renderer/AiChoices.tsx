@@ -87,6 +87,7 @@ export function ChoiceButton({
   align = 'start',
   popupWidth,
   haspopup,
+  onOpen,
   children,
   popup,
 }: {
@@ -98,6 +99,7 @@ export function ChoiceButton({
   align?: 'start' | 'end';
   popupWidth: number;
   haspopup: 'listbox' | 'dialog';
+  onOpen?: () => void;
   children: ReactNode;
   popup: (close: () => void) => ReactNode;
 }) {
@@ -113,6 +115,7 @@ export function ChoiceButton({
         modal={false}
         onOpenChange={(next) => {
           setOpen(next);
+          if (next) onOpen?.();
         }}
       >
         <PopoverTrigger
@@ -529,10 +532,12 @@ export function LanguageModelSwitch({
  */
 export function LanguageModelChip({
   sample,
+  deferModels = false,
   onError,
   onOpenServices,
 }: {
   sample: string;
+  deferModels?: boolean;
   onError: (text: string) => void;
   onOpenServices: (() => void) | null;
 }) {
@@ -541,8 +546,8 @@ export function LanguageModelChip({
   const model = shownModel(state);
   const last = currentModel(state, 'rewrite');
   useEffect(() => {
-    void library?.loadModels();
-  }, [library]);
+    if (!deferModels) void library?.loadModels();
+  }, [library, deferModels]);
   if (library === null) return null;
   const save = (job: Promise<unknown>) => {
     void job.catch(() => {
@@ -553,6 +558,9 @@ export function LanguageModelChip({
   return (
     <ChoiceButton
       label={t('yejian.langModel')}
+      onOpen={() => {
+        if (deferModels) void library.loadModels();
+      }}
       title={model === null ? languageChip(lang) : `${languageChip(lang)} · ${modelShort(model)}`}
       className="tchip yj-lmchip"
       place="above"

@@ -1,0 +1,28 @@
+import {
+  BotPageSchema,
+  BotTaskSchema,
+  type BotPage,
+  type BotTask,
+  type BotSendRequest,
+} from '@qiu-creator/contracts';
+import { call, type Ctx } from './imports.js';
+
+export interface CreatorHubBotApi {
+  list(query?: { before?: number; limit?: number }): Promise<BotPage>;
+  send(input: BotSendRequest): Promise<BotTask>;
+  cancel(id: string): Promise<BotTask>;
+}
+export function createBotApi(ctx: Ctx): CreatorHubBotApi {
+  const base = '/api/v1/bot/tasks';
+  return {
+    list: (query = {}) => {
+      const params = new URLSearchParams();
+      if (query.before !== undefined) params.set('before', String(query.before));
+      if (query.limit !== undefined) params.set('limit', String(query.limit));
+      return call(ctx, BotPageSchema, 'GET', params.size ? base + '?' + params.toString() : base);
+    },
+    send: (input) => call(ctx, BotTaskSchema, 'POST', base, input),
+    cancel: (id) =>
+      call(ctx, BotTaskSchema, 'POST', base + '/' + encodeURIComponent(id) + '/cancel', {}),
+  };
+}
