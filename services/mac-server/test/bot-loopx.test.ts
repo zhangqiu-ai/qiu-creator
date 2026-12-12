@@ -9,6 +9,7 @@ import {
   rmSync,
   symlinkSync,
   writeFileSync,
+  watch,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -166,16 +167,27 @@ describe('LoopxController', () => {
     const state = launcher('echo $$ > running; exec sleep 60');
     const control = new LoopxController(home);
     const marker = join(state, 'running');
+    // Observe the marker itself. Directory events may precede the shell's write,
+    // and an elapsed timer does not establish that the child is running.
+    mkdirSync(state);
+    writeFileSync(marker, '');
+    const watcher = watch(marker);
+    const started = new Promise<void>((resolve, reject) => {
+      watcher.on('change', () => {
+        if (/^[1-9][0-9]*\n$/u.test(readFileSync(marker, 'utf8'))) resolve();
+      });
+      watcher.once('error', reject);
+    });
     const calls = Promise.allSettled([
       control.claim(randomUUID()),
       control.reconcile(randomUUID(), 'failed', digest),
     ]);
     try {
-      await vi.waitFor(() => {
-        expect(existsSync(marker)).toBe(true);
-        expect(readFileSync(marker, 'utf8')).toMatch(/^[1-9][0-9]*\n$/u);
-      });
+      await started;
+      expect(existsSync(marker)).toBe(true);
+      expect(readFileSync(marker, 'utf8')).toMatch(/^[1-9][0-9]*\n$/u);
     } finally {
+      watcher.close();
       await control.close();
     }
     const pid = Number(readFileSync(marker, 'utf8'));
