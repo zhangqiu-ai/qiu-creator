@@ -146,7 +146,7 @@ function AdaptiveRoot(): React.JSX.Element {
         ) : (
           <Stack
             screenOptions={{
-              headerTintColor: colors.accent,
+              headerTintColor: colors.ink,
               headerStyle: { backgroundColor: colors.surface },
               headerTitleStyle: { color: colors.ink, fontWeight: '600' },
               headerShadowVisible: false,
@@ -158,28 +158,28 @@ function AdaptiveRoot(): React.JSX.Element {
           >
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen
-              name="ai-bot"
+              name="assets"
+              options={{ title: t('mobile.headerAssets'), headerBackButtonDisplayMode: 'minimal' }}
+            />
+            <Stack.Screen
+              name="settings"
               options={{
-                title: t('mobile.headerAiBot'),
-                headerTransparent: false,
-                headerStyle: { backgroundColor: colors.bg },
-                headerShadowVisible: false,
+                title: t('mobile.headerSettings'),
                 headerBackButtonDisplayMode: 'minimal',
-                gestureEnabled: true,
               }}
             />
             <Stack.Screen
               name="settings/connection"
               options={{
                 title: t('mobile.headerConnection'),
-                headerBackTitle: t('mobile.headerSettings'),
+                headerBackButtonDisplayMode: 'minimal',
               }}
             />
             <Stack.Screen
               name="work/[id]"
               options={{
                 title: t('mobile.headerWorkEdit'),
-                headerBackTitle: t('mobile.headerWorks'),
+                headerBackButtonDisplayMode: 'minimal',
                 headerBlurEffect: theme.isDark
                   ? 'systemChromeMaterialDark'
                   : 'systemChromeMaterialLight',

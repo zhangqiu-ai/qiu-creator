@@ -3,7 +3,8 @@ import { expect } from '@playwright/test';
 import { createClient, type CreatorHubClient } from '../../packages/api-client/src/index.js';
 import { loadWorkMediaBundle } from '../../apps/mobile/src/lib/workMedia.js';
 import { countArticles, assistantIntent } from '../../apps/mobile/src/lib/assistant.js';
-import { streamed } from '../../services/mac-server/test/fake-ai.js';
+import { homeRequest } from '../../apps/mobile/src/lib/homeChat.js';
+import { ok, streamed } from '../../services/mac-server/test/fake-ai.js';
 import { exifPhotoBytes, pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test as base, type Desktop } from '../fixtures/desktop.js';
 
@@ -303,4 +304,39 @@ test('相簿上傳依內容辨識 HEIC 與已轉成 JPEG 的同名照片，簽�
   expect(response.status).toBe(200);
   expect(response.headers.get('content-type')).toBe('image/heic');
   expect(Buffer.from(await response.arrayBuffer())).toEqual(heic);
+});
+
+test('手機首頁可連續討論，重送不重複計費，作品和共用 Bot 分開', async ({ desktop, client }) => {
+  const { backend, upstream } = desktop;
+  await enableFakeAI(desktop);
+  const model = { provider: 'anthropic', model: 'claude-opus-5-5' } as const;
+  const baseline = await countArticles(client, '有幾篇文章？');
+  const bot = await client.bot.list();
+  const first = homeRequest('給我一個短文題目', [], model, 'zh-Hant', 'home-question-1');
+  upstream.script('anthropic', ok('anthropic', '雨水花園'));
+  const send = () => client.ai.submit(first.input, { idempotencyKey: first.key });
+  const { job } = await send();
+  await backend.ai.drain();
+  expect((await send()).job.id).toBe(job.id);
+  const answer = await client.ai.job(job.id);
+  expect(answer).toMatchObject({
+    status: 'succeeded',
+    work_id: null,
+    result: { text: '雨水花園' },
+  });
+  const follow = homeRequest(
+    '縮成兩個字',
+    [{ query: first.text, reply: answer.result?.text ?? '' }],
+    model,
+    'zh-Hant',
+    'home-question-2',
+  );
+  upstream.script('anthropic', ok('anthropic', '雨園'));
+  const second = await client.ai.submit(follow.input, { idempotencyKey: follow.key });
+  await backend.ai.drain();
+  expect((await client.ai.job(second.job.id)).result?.text).toBe('雨園');
+  expect(upstream.for('anthropic')).toHaveLength(2);
+  expect(JSON.stringify(upstream.for('anthropic')[1])).toContain('雨水花園');
+  expect(await countArticles(client, '有幾篇文章？')).toEqual(baseline);
+  expect((await client.bot.list()).items).toEqual(bot.items);
 });

@@ -26,7 +26,6 @@ import {
   type AiModelItem,
 } from '../components/AiModelPickerSheet';
 import { InsetRow, InsetSection } from '../components/InsetGroup';
-import { TAB_BAR_CLEARANCE } from '../components/LiquidGlassTabBar';
 import { OptionPickerSheet, type OptionPickerItem } from '../components/OptionPickerSheet';
 import {
   getSystemLocale,
@@ -140,6 +139,7 @@ export function SettingsScreen({
   const langPref = useLanguagePreference();
   const { theme, preference: themePref, setPreference: setThemePref } = useTheme();
   const { colors, isDark } = theme;
+  const canvas = isDark ? colors.bg : colors.surface;
   const {
     client,
     status,
@@ -393,9 +393,7 @@ export function SettingsScreen({
 
   const effectiveLatency = (activeRoute === 'lan' ? lanLatencyMs : remoteLatencyMs) ?? latencyMs;
 
-  const okTint = isDark ? '#30D158' : colors.ok;
-  const warnTint = isDark ? '#FFD60A' : colors.warn;
-  const badTint = isDark ? '#FF453A' : colors.bad;
+  const { ok: okTint, warn: warnTint, bad: badTint } = colors;
 
   const connectionIconTint =
     status === 'online'
@@ -452,62 +450,57 @@ export function SettingsScreen({
         : t('mobile.settingsAiProvidersNone');
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.bg }]}>
+    <View style={[styles.root, { backgroundColor: canvas }]}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: TAB_BAR_CLEARANCE + 24 }]}
+        contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
         {showTitle && (
-          <Text style={[styles.padTitle, { color: colors.ink }]}>{t('mobile.headerSettings')}</Text>
+          <Text accessibilityRole="header" style={[styles.padTitle, { color: colors.ink }]}>
+            {t('mobile.headerSettings')}
+          </Text>
         )}
 
         {/* Group 1: Mac Connection */}
-        <View style={styles.sectionBlock}>
-          <Text style={[styles.sectionTitle, { color: colors.ink2 }]} numberOfLines={1}>
-            {t('mobile.settingsSectionMac')}
-          </Text>
-          <InsetSection>
-            <InsetRow
-              icon="laptopcomputer"
-              iconColor={connectionIconTint}
-              title={t('mobile.settingsMacRowTitle')}
-              subtitle={macHostSubtitle}
-              chevron
-              isLast
-              onPress={handleOpenConnection}
-              right={
-                <Text
-                  style={[
-                    styles.statusValue,
-                    {
-                      color:
-                        status === 'online'
-                          ? okTint
-                          : status === 'reconnecting'
-                            ? warnTint
-                            : colors.ink2,
-                    },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {connectionValue}
-                </Text>
-              }
-            />
-          </InsetSection>
-        </View>
+        <SettingsGroup title={t('mobile.settingsSectionMac')}>
+          <SettingsRow
+            icon="laptopcomputer"
+            iconColor={connectionIconTint}
+            title={t('mobile.settingsMacRowTitle')}
+            subtitle={macHostSubtitle}
+            accessibilityLabel={[t('mobile.settingsMacRowTitle'), macHostSubtitle, connectionValue]
+              .filter(Boolean)
+              .join(' · ')}
+            chevron
+            isLast
+            onPress={handleOpenConnection}
+            right={
+              <Text
+                style={[
+                  styles.statusValue,
+                  {
+                    color: status === 'unconfigured' ? colors.ink2 : connectionIconTint,
+                  },
+                ]}
+                numberOfLines={1}
+              >
+                {connectionValue}
+              </Text>
+            }
+          />
+        </SettingsGroup>
 
         {/* Group 2: Appearance & Language */}
-        <InsetSection title={t('mobile.settingsSectionAppearance')}>
-          <InsetRow
+        <SettingsGroup title={t('mobile.settingsSectionAppearance')}>
+          <SettingsRow
             icon="circle.lefthalf.filled"
             title={t('mobile.settingsThemeLabel')}
             value={localizedThemeLabel(themePref)}
             chevron
             onPress={handleOpenThemePicker}
           />
-          <InsetRow
+          <SettingsRow
             icon="globe"
             title={t('mobile.settingsLanguageLabel')}
             value={currentLanguageLabel}
@@ -518,12 +511,12 @@ export function SettingsScreen({
               setLangSheetOpen(true);
             }}
           />
-        </InsetSection>
+        </SettingsGroup>
 
         {/* Group 3: AI & Creation Preferences (when connected to Mac) */}
         {isConnected && (
-          <InsetSection title={t('mobile.settingsSectionAi')}>
-            <InsetRow
+          <SettingsGroup title={t('mobile.settingsSectionAi')}>
+            <SettingsRow
               icon="sparkles"
               title={t('mobile.settingsDefaultModel')}
               value={selectedModel?.model ?? t('mobile.botDefaultModel')}
@@ -533,7 +526,7 @@ export function SettingsScreen({
                 setModelSheetOpen(true);
               }}
             />
-            <InsetRow
+            <SettingsRow
               icon="globe"
               title={t('mobile.settingsOutputLanguage')}
               value={localizedOutputLanguage(outputLanguage)}
@@ -543,7 +536,7 @@ export function SettingsScreen({
                 setModelSheetOpen(true);
               }}
             />
-            <InsetRow
+            <SettingsRow
               icon="cpu"
               title={t('mobile.settingsAiProvidersStatus')}
               right={
@@ -563,31 +556,31 @@ export function SettingsScreen({
                 </Text>
               }
             />
-            <InsetRow
+            <SettingsRow
               icon="chart.bar"
               title={t('mobile.settingsMonthlyUsage')}
               value={usageValue}
             />
-            <InsetRow
+            <SettingsRow
               icon="textformat"
               title={t('mobile.settingsEditorFont')}
               value={textScript !== null ? LOCALE_NAMES[textScript] : '—'}
             />
-            <InsetRow
+            <SettingsRow
               icon="doc.richtext"
               title={t('mobile.settingsWechatPreset')}
               value={wechatPreset !== null ? localizedWechatPreset(wechatPreset) : '—'}
               isLast
             />
-          </InsetSection>
+          </SettingsGroup>
         )}
 
         {/* Group 4: Offline Drafts & Local Cache */}
-        <InsetSection
+        <SettingsGroup
           title={t('mobile.settingsSectionStorage')}
           footer={syncMessage ?? t('mobile.settingsSecurityFooter')}
         >
-          <InsetRow
+          <SettingsRow
             icon="tray.full"
             title={t('mobile.settingsOfflineDraftsLabel')}
             subtitle={
@@ -613,18 +606,17 @@ export function SettingsScreen({
             right={
               offlineCount > 0 && isConnected ? (
                 syncingDrafts ? (
-                  <ActivityIndicator size="small" color={colors.accent} />
+                  <ActivityIndicator size="small" color={colors.ink} />
                 ) : (
-                  <Text style={[styles.actionValue, { color: colors.accent }]} numberOfLines={1}>
+                  <Text style={[styles.actionValue, { color: colors.ink }]} numberOfLines={1}>
                     {t('mobile.settingsSyncAllNow')}
                   </Text>
                 )
               ) : undefined
             }
           />
-          <InsetRow
+          <SettingsRow
             icon="trash"
-            iconColor={colors.bad}
             title={t('mobile.settingsClearImageCache')}
             disabled={clearingCache}
             isLast
@@ -641,26 +633,26 @@ export function SettingsScreen({
               ) : undefined
             }
           />
-        </InsetSection>
+        </SettingsGroup>
 
         {/* Group 5: About */}
-        <InsetSection title={t('mobile.settingsSectionAbout')}>
-          <InsetRow
+        <SettingsGroup title={t('mobile.settingsSectionAbout')}>
+          <SettingsRow
             icon="info.circle"
             title={t('mobile.settingsAppVersion')}
             value={appVersionLabel}
           />
-          <InsetRow
+          <SettingsRow
             icon="server.rack"
             title={t('mobile.settingsServerVersion')}
             value={serverVersionLabel}
           />
-          <InsetRow
+          <SettingsRow
             icon="bolt.horizontal"
             title={t('mobile.settingsSyncChannel')}
             value={syncChannelText}
           />
-          <InsetRow
+          <SettingsRow
             icon="doc.on.doc"
             title={t('mobile.settingsDiagnostics')}
             onPress={() => {
@@ -679,7 +671,7 @@ export function SettingsScreen({
             }}
             isLast
           />
-        </InsetSection>
+        </SettingsGroup>
       </ScrollView>
 
       <OptionPickerSheet
@@ -731,43 +723,74 @@ export function SettingsScreen({
   );
 }
 
+function SettingsGroup({
+  title,
+  footer,
+  children,
+}: React.PropsWithChildren<{ title: string; footer?: string }>): React.JSX.Element {
+  const {
+    theme: { colors, isDark, v2 },
+  } = useTheme();
+  return (
+    <View>
+      <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.ink2 }]}>
+        {title}
+      </Text>
+      <InsetSection
+        cardStyle={[styles.group, { backgroundColor: isDark ? colors.surface : v2.bgPanel }]}
+        footer={footer}
+      >
+        {children}
+      </InsetSection>
+    </View>
+  );
+}
+
+function SettingsRow(props: React.ComponentProps<typeof InsetRow>): React.JSX.Element {
+  const {
+    theme: { colors },
+  } = useTheme();
+  return <InsetRow iconColor={colors.ink} iconSize={18} {...props} />;
+}
+
 const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 14,
-    gap: 22,
+    paddingTop: 12,
+    paddingBottom: 24,
+    gap: 24,
     maxWidth: 680,
     width: '100%',
     alignSelf: 'center',
   },
   padTitle: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: '700',
     letterSpacing: -0.35,
     marginBottom: 2,
   },
-  sectionBlock: {
-    width: '100%',
+  group: {
+    borderRadius: 16,
+    borderCurve: 'continuous',
   },
   sectionTitle: {
-    fontSize: 13,
-    fontWeight: '400',
-    letterSpacing: 0.15,
-    paddingLeft: 18,
-    paddingBottom: 7,
+    fontSize: 14,
+    fontWeight: '600',
+    paddingLeft: 16,
+    paddingBottom: 8,
   },
   statusValue: {
-    fontSize: 15.5,
+    fontSize: 15,
     fontWeight: '500',
     fontVariant: ['tabular-nums'],
     textAlign: 'right',
     flexShrink: 1,
   },
   actionValue: {
-    fontSize: 15.5,
+    fontSize: 15,
     fontWeight: '600',
     textAlign: 'right',
   },

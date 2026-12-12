@@ -28,11 +28,11 @@ import {
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConnectionPill } from '../components/ConnectionPill';
 import { EmptyState } from '../components/EmptyState';
-import { TAB_BAR_CLEARANCE } from '../components/LiquidGlassTabBar';
+import { tabClearance } from '../components/LiquidGlassTabBar';
 import { NewWorkModal } from '../components/NewWorkModal';
-import { StatusBadge } from '../components/StatusBadge';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { WorkMetaSheet } from '../components/WorkMetaSheet';
 import { formatDateTime, useLocale, t } from '../i18n';
@@ -91,13 +91,15 @@ export function WorksScreen({
   searchTrigger = 0,
 }: WorksScreenProps): React.JSX.Element {
   const { width } = useWindowDimensions();
-  const isPad = width >= 768;
-  const numColumns = isPad ? 2 : 1;
+  const insets = useSafeAreaInsets();
+  const [listWidth, setListWidth] = useState(width);
+  const numColumns = listWidth >= 720 ? 2 : 1;
 
   const locale = useLocale();
   const { client, status, changeEpoch, activeServerUrl } = useSession();
   const { theme } = useTheme();
-  const { colors, isDark } = theme;
+  const { colors, v2 } = theme;
+  const canvas = theme.isDark ? colors.bg : colors.surface;
 
   const [articlesOnly, setArticlesOnly] = useState(false);
   const [articleRequest, setArticleRequest] = useState<{ projectId: string | null }>();
@@ -129,7 +131,7 @@ export function WorksScreen({
     searchInputRef.current?.blur();
   }, []);
 
-  const lastNewWorkTriggerRef = useRef(newWorkTrigger);
+  const lastNewWorkTriggerRef = useRef(0);
   useEffect(() => {
     if (newWorkTrigger > lastNewWorkTriggerRef.current) {
       lastNewWorkTriggerRef.current = newWorkTrigger;
@@ -351,10 +353,16 @@ export function WorksScreen({
       item.card_image?.url != null
         ? rewriteMediaOrigin(item.card_image.url, activeServerUrl)
         : null;
-    const snippet = item.match_excerpt ?? item.excerpt ?? null;
+    const snippet = (item.match_excerpt ?? item.excerpt)?.trim();
     const firstProjectId = item.project_ids?.[0];
     const project = firstProjectId !== undefined ? projectMap.get(firstProjectId) : undefined;
-    const pressedBg = isDark ? colors.surfaceElevated : '#F5F5F7';
+    const statusColor =
+      item.status === 'published'
+        ? colors.ok
+        : item.status === 'in_review'
+          ? colors.warn
+          : colors.ink2;
+    const title = item.title.trim() || t('mobile.untitledWork');
     let rowSwipeable: SwipeableMethods | null = null;
 
     return (
@@ -362,8 +370,8 @@ export function WorksScreen({
         friction={2}
         rightThreshold={40}
         overshootRight={false}
-        containerStyle={isPad ? styles.cardPad : undefined}
-        childrenContainerStyle={isPad ? styles.cardPad : undefined}
+        containerStyle={numColumns > 1 ? styles.cardPad : undefined}
+        childrenContainerStyle={numColumns > 1 ? styles.cardPad : undefined}
         onSwipeableWillOpen={() => {
           if (openSwipeableRef.current !== null && openSwipeableRef.current !== rowSwipeable) {
             openSwipeableRef.current.close();
@@ -379,7 +387,7 @@ export function WorksScreen({
                 handleConfirmSwipeTrash(item, swipeableMethods);
               }}
               accessibilityRole="button"
-              accessibilityLabel={trashLabel(locale) + ' · ' + item.title}
+              accessibilityLabel={trashLabel(locale) + ' · ' + title}
               style={({ pressed }) => [
                 styles.swipeDeleteAction,
                 {
@@ -407,72 +415,62 @@ export function WorksScreen({
             hapticMedium();
             setMetaWork(item);
           }}
+          accessibilityRole="button"
           delayLongPress={320}
-          style={({ pressed }) => [
-            styles.card,
-            {
-              backgroundColor: pressed ? pressedBg : colors.surface,
-              transform: [{ scale: pressed ? 0.992 : 1 }],
-            },
-          ]}
+          style={({ pressed }) => [styles.card, { backgroundColor: pressed ? v2.bgHover : canvas }]}
         >
-          {thumbUrl !== null && (
-            <Image
-              source={{ uri: thumbUrl }}
-              style={[styles.cardCover, { backgroundColor: colors.sunken }]}
-              contentFit="cover"
-              transition={180}
-            />
-          )}
-          <View style={styles.cardBody}>
-            <View style={styles.cardTopRow}>
-              <StatusBadge status={item.status} />
-              <Text style={[styles.typeLabel, { color: colors.ink3 }]}>
-                {workTypeLabel(item.type)}
+          <View style={styles.cardMain}>
+            <View style={styles.cardBody}>
+              <Text style={[styles.cardTitle, { color: colors.ink }]} numberOfLines={2}>
+                {title}
               </Text>
-              <Text
-                style={[styles.timeText, { color: colors.ink3, fontVariant: ['tabular-nums'] }]}
-              >
-                {sortBy === 'created_at'
-                  ? t('mobile.worksCreatedPrefix', { time: formatRelativeTime(item.created_at) })
-                  : formatRelativeTime(item.updated_at)}
-              </Text>
+              {snippet !== undefined && snippet !== '' && snippet !== title && (
+                <Text style={[styles.cardExcerpt, { color: colors.ink2 }]} numberOfLines={2}>
+                  {snippet}
+                </Text>
+              )}
             </View>
-
-            <Text style={[styles.cardTitle, { color: colors.ink }]} numberOfLines={2}>
-              {item.title}
-            </Text>
-
-            {snippet !== null && snippet.trim() !== '' && (
-              <Text style={[styles.cardExcerpt, { color: colors.ink2 }]} numberOfLines={2}>
-                {snippet}
-              </Text>
-            )}
-
-            {(project !== undefined || item.tags.length > 0) && (
-              <View style={styles.cardFooter}>
-                {project !== undefined && (
-                  <View style={styles.projectTag}>
-                    <View
-                      style={[styles.projectDot, { backgroundColor: projectColor(project.color) }]}
-                    />
-                    <Text style={[styles.projectTagText, { color: colors.ink2 }]} numberOfLines={1}>
-                      {project.name}
-                    </Text>
-                  </View>
-                )}
-                {item.tags.slice(0, 3).map((tag) => (
-                  <Text
-                    key={tag}
-                    style={[styles.tagText, { color: colors.ink3 }]}
-                    numberOfLines={1}
-                  >
-                    #{tag}
-                  </Text>
-                ))}
-              </View>
+            {thumbUrl !== null && (
+              <Image
+                source={{ uri: thumbUrl }}
+                style={[styles.cardCover, { backgroundColor: colors.sunken }]}
+                contentFit="cover"
+                transition={180}
+              />
             )}
           </View>
+          <View style={styles.cardMeta}>
+            <Text style={[styles.metaText, { color: statusColor }]}>
+              {workStatusLabel(item.status)}
+            </Text>
+            <Text style={[styles.metaText, { color: colors.ink3 }]}>
+              {workTypeLabel(item.type)}
+            </Text>
+            <Text numberOfLines={1} style={[styles.timeText, { color: colors.ink3 }]}>
+              {sortBy === 'created_at'
+                ? t('mobile.worksCreatedPrefix', { time: formatRelativeTime(item.created_at) })
+                : formatRelativeTime(item.updated_at)}
+            </Text>
+          </View>
+          {(project !== undefined || item.tags.length > 0) && (
+            <View style={styles.cardFooter}>
+              {project !== undefined && (
+                <View style={styles.projectTag}>
+                  <View
+                    style={[styles.projectDot, { backgroundColor: projectColor(project.color) }]}
+                  />
+                  <Text style={[styles.metaText, { color: colors.ink2 }]} numberOfLines={1}>
+                    {project.name}
+                  </Text>
+                </View>
+              )}
+              {item.tags.slice(0, 3).map((tag) => (
+                <Text key={tag} style={[styles.metaText, { color: colors.ink3 }]} numberOfLines={1}>
+                  #{tag}
+                </Text>
+              ))}
+            </View>
+          )}
         </Pressable>
       </ReanimatedSwipeable>
     );
@@ -490,7 +488,13 @@ export function WorksScreen({
     <View style={styles.topSection}>
       {headerTitle !== undefined && (
         <View style={styles.padHeaderRow}>
-          <Text style={[styles.padTitle, { color: colors.ink }]}>{headerTitle}</Text>
+          <Text
+            accessibilityRole="header"
+            numberOfLines={2}
+            style={[styles.padTitle, { color: colors.ink }]}
+          >
+            {headerTitle}
+          </Text>
           <View style={styles.padHeaderRight}>
             <ConnectionPill compact onPress={onOpenConnect} />
             <Pressable
@@ -506,24 +510,25 @@ export function WorksScreen({
                 { backgroundColor: pressed ? colors.fill : colors.surface },
               ]}
             >
-              <SymbolIcon name="magnifyingglass" size={16} color={colors.accent} weight="medium" />
+              <SymbolIcon name="magnifyingglass" size={16} color={colors.ink} weight="medium" />
             </Pressable>
             <Pressable
               onPress={() => {
                 hapticLight();
                 setNewModalOpen(true);
               }}
+              accessibilityRole="button"
               hitSlop={4}
               style={({ pressed }) => [
                 styles.newBtn,
                 {
-                  backgroundColor: colors.accent,
-                  transform: [{ scale: pressed ? 0.97 : 1 }],
+                  backgroundColor: v2.actionPrimary,
+                  opacity: pressed ? 0.75 : 1,
                 },
               ]}
             >
-              <SymbolIcon name="plus" size={15} color={colors.onAccent} weight="semibold" />
-              <Text style={[styles.newBtnText, { color: colors.onAccent }]}>
+              <SymbolIcon name="plus" size={15} color={v2.onActionPrimary} weight="semibold" />
+              <Text style={[styles.newBtnText, { color: v2.onActionPrimary }]}>
                 {t('mobile.worksNewBtn')}
               </Text>
             </Pressable>
@@ -531,155 +536,60 @@ export function WorksScreen({
         </View>
       )}
 
-      {/* Single Compact Horizontal Filter Strip (Status/Sort sheet trigger + Project pills) */}
       <ScrollView
         ref={pillsRef}
         horizontal
         showsHorizontalScrollIndicator={false}
         style={styles.pillsScroll}
         contentContainerStyle={styles.pillsContent}
+        keyboardShouldPersistTaps="handled"
       >
-        <Pressable
+        <FilterPill
+          label={filterChipLabel}
+          selected={hasCustomFilterOrSort}
           onPress={handleOpenFilterSheet}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel={
+          sortHint={
             sortBy === 'updated_at'
               ? t('mobile.worksSortUpdatedA11y')
               : t('mobile.worksSortCreatedA11y')
           }
-          style={({ pressed }) => [
-            styles.filterPill,
-            {
-              backgroundColor: hasCustomFilterOrSort
-                ? colors.accentSoft
-                : pressed
-                  ? colors.fill
-                  : colors.surface,
-            },
-          ]}
-        >
-          <SymbolIcon
-            name="line.3.horizontal.decrease.circle"
-            size={13}
-            color={hasCustomFilterOrSort ? colors.accent : colors.ink2}
-            weight="medium"
-          />
-          <Text
-            style={[
-              styles.filterPillText,
-              { color: hasCustomFilterOrSort ? colors.accent : colors.ink2 },
-            ]}
-          >
-            {filterChipLabel}
-          </Text>
-          <SymbolIcon
-            name="chevron.down"
-            size={10}
-            color={hasCustomFilterOrSort ? colors.accent : colors.ink3}
-          />
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ selected: articlesOnly }}
-          hitSlop={6}
+        />
+        <FilterPill
+          label={workTypeLabel('article')}
+          selected={articlesOnly}
           onPress={() => {
             hapticSelection();
             setArticlesOnly((value) => !value);
           }}
-          style={({ pressed }) => [
-            styles.filterPill,
-            {
-              backgroundColor: articlesOnly
-                ? colors.accent
-                : pressed
-                  ? colors.fill
-                  : colors.surface,
-            },
-          ]}
-        >
-          <Text
-            style={[styles.filterPillText, { color: articlesOnly ? colors.onAccent : colors.ink2 }]}
-          >
-            {workTypeLabel('article')}
-          </Text>
-          {articlesOnly && <SymbolIcon name="xmark" size={11} color={colors.onAccent} />}
-        </Pressable>
-
+          removable
+        />
         {!hideProjectPills && projects.length > 0 && (
           <>
-            <Pressable
+            <FilterPill
+              label={
+                articlesOnly || statusFilter !== null
+                  ? pickCopy(locale, { zhHant: '全部項目', zhHans: '全部项目', en: 'All projects' })
+                  : t('mobile.worksAllProjects')
+              }
+              selected={activeProjectId === null}
               onPress={() => {
                 hapticSelection();
                 setInternalProjectId(null);
               }}
-              hitSlop={6}
-              style={({ pressed }) => [
-                styles.filterPill,
-                {
-                  backgroundColor:
-                    activeProjectId === null
-                      ? colors.accent
-                      : pressed
-                        ? colors.fill
-                        : colors.surface,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.filterPillText,
-                  { color: activeProjectId === null ? colors.onAccent : colors.ink2 },
-                ]}
-              >
-                {t('mobile.worksAllProjects')}
-              </Text>
-            </Pressable>
-            {projects.map((p) => {
-              const active = activeProjectId === p.id;
-              return (
-                <Pressable
-                  key={p.id}
-                  onPress={() => {
-                    hapticSelection();
-                    setInternalProjectId(p.id);
-                  }}
-                  hitSlop={6}
-                  style={({ pressed }) => [
-                    styles.filterPill,
-                    {
-                      backgroundColor: active
-                        ? colors.accent
-                        : pressed
-                          ? colors.fill
-                          : colors.surface,
-                    },
-                  ]}
-                >
-                  <View style={[styles.projectDot, { backgroundColor: projectColor(p.color) }]} />
-                  <Text
-                    style={[
-                      styles.filterPillText,
-                      { color: active ? colors.onAccent : colors.ink2 },
-                    ]}
-                  >
-                    {p.name}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.pillCount,
-                      {
-                        color: active ? colors.onAccent : colors.ink3,
-                        fontVariant: ['tabular-nums'],
-                      },
-                    ]}
-                  >
-                    {p.work_count}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            />
+            {projects.map((project) => (
+              <FilterPill
+                key={project.id}
+                label={project.name}
+                count={project.work_count}
+                dot={projectColor(project.color)}
+                selected={activeProjectId === project.id}
+                onPress={() => {
+                  hapticSelection();
+                  setInternalProjectId(project.id);
+                }}
+              />
+            ))}
           </>
         )}
       </ScrollView>
@@ -697,7 +607,7 @@ export function WorksScreen({
       />
     ) : loading && works.length === 0 ? (
       <View style={styles.center}>
-        <ActivityIndicator color={colors.accent} />
+        <ActivityIndicator color={colors.ink} />
       </View>
     ) : error !== null && works.length === 0 ? (
       <EmptyState
@@ -725,7 +635,7 @@ export function WorksScreen({
       />
     );
 
-  const bottomClearance = headerTitle === undefined ? TAB_BAR_CLEARANCE : 0;
+  const bottomClearance = headerTitle === undefined ? tabClearance(insets.bottom) : 0;
   const showStickySearch = searchOpen || searchQuery !== '';
   const noticeText =
     notice === 'new'
@@ -742,19 +652,15 @@ export function WorksScreen({
   const showNotice = refreshFailed || (notice !== null && !moreFailed);
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.bg }]}>
+    <View
+      style={[styles.root, { backgroundColor: canvas }]}
+      onLayout={({ nativeEvent }) => {
+        if (nativeEvent.layout.width > 0) setListWidth(nativeEvent.layout.width);
+      }}
+    >
       {showStickySearch && (
-        <View
-          style={[
-            styles.stickySearchBar,
-            {
-              backgroundColor: colors.bg,
-              borderBottomColor: colors.line,
-              borderBottomWidth: theme.hairline,
-            },
-          ]}
-        >
-          <View style={[styles.searchBox, { backgroundColor: colors.fill }]}>
+        <View style={styles.stickySearchBar}>
+          <View style={[styles.searchBox, { backgroundColor: v2.bgPanel }]}>
             <SymbolIcon name="magnifyingglass" size={15} color={colors.ink3} />
             <TextInput
               ref={searchInputRef}
@@ -776,7 +682,7 @@ export function WorksScreen({
             accessibilityLabel={t('common.cancel')}
             style={({ pressed }) => [styles.cancelSearchBtn, { opacity: pressed ? 0.6 : 1 }]}
           >
-            <Text style={[styles.cancelSearchText, { color: colors.accent }]}>
+            <Text style={[styles.cancelSearchText, { color: colors.ink }]}>
               {t('common.cancel')}
             </Text>
           </Pressable>
@@ -784,6 +690,8 @@ export function WorksScreen({
       )}
 
       <FlatList
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
         key={`works-cols-${numColumns}`}
         ref={listRef}
         data={listData}
@@ -800,7 +708,7 @@ export function WorksScreen({
           listData.length > 0 && next !== null ? (
             <View style={styles.footer}>
               {phase === 'more' ? (
-                <ActivityIndicator color={colors.accent} />
+                <ActivityIndicator color={colors.ink} />
               ) : (
                 <Pressable
                   accessibilityRole="button"
@@ -811,7 +719,7 @@ export function WorksScreen({
                   style={styles.footerAction}
                 >
                   {moreFailed && <Text style={{ color: colors.bad }}>{error}</Text>}
-                  <Text style={{ color: colors.accent }}>
+                  <Text style={{ color: colors.ink }}>
                     {moreFailed ? t('common.retry') : t('assets.loadMore')}
                   </Text>
                 </Pressable>
@@ -830,7 +738,7 @@ export function WorksScreen({
         keyboardDismissMode="on-drag"
         contentContainerStyle={[
           styles.listContent,
-          { paddingBottom: bottomClearance + (showNotice ? 80 : 32) },
+          { paddingBottom: bottomClearance + (showNotice ? 80 : 20) },
           listData.length === 0 && styles.listContentEmpty,
         ]}
         columnWrapperStyle={numColumns > 1 ? styles.columnWrap : undefined}
@@ -838,7 +746,7 @@ export function WorksScreen({
           <RefreshControl
             refreshing={phase === 'refresh'}
             onRefresh={handleRefresh}
-            tintColor={colors.accent}
+            tintColor={colors.ink}
           />
         }
       />
@@ -872,7 +780,7 @@ export function WorksScreen({
                   {t('mobile.worksLoadFailedTitle')} · {error}
                 </Text>
               )}
-              <Text style={{ color: colors.accent, fontWeight: '600' }}>
+              <Text style={{ color: colors.ink, fontWeight: '600' }}>
                 {refreshFailed ? t('common.retry') : noticeText}
               </Text>
             </Pressable>
@@ -941,7 +849,7 @@ export function WorksScreen({
                 { backgroundColor: pressed ? colors.fill : 'transparent' },
               ]}
             >
-              <Text style={[styles.sheetOptionText, { color: colors.accent }]}>
+              <Text style={[styles.sheetOptionText, { color: colors.ink }]}>
                 {sortBy === 'updated_at'
                   ? t('mobile.worksSortCreated')
                   : t('mobile.worksSortUpdated')}
@@ -968,7 +876,7 @@ export function WorksScreen({
                   style={[
                     styles.sheetOptionText,
                     {
-                      color: statusFilter === opt.value ? colors.accent : colors.ink,
+                      color: colors.ink,
                       fontWeight: statusFilter === opt.value ? '600' : '500',
                     },
                   ]}
@@ -1001,6 +909,55 @@ export function WorksScreen({
   );
 }
 
+function FilterPill({
+  label,
+  selected,
+  onPress,
+  dot,
+  count,
+  sortHint,
+  removable,
+}: {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  dot?: string;
+  count?: number;
+  sortHint?: string;
+  removable?: boolean;
+}): React.JSX.Element {
+  const {
+    theme: { colors, v2 },
+  } = useTheme();
+  const tint = selected ? v2.onActionPrimary : colors.ink;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityHint={sortHint}
+      accessibilityState={{ selected }}
+      hitSlop={{ top: 4, bottom: 4 }}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.filterPill,
+        {
+          backgroundColor: selected ? v2.actionPrimary : pressed ? v2.bgSelected : v2.bgPanel,
+          opacity: selected && pressed ? 0.75 : 1,
+        },
+      ]}
+    >
+      {dot && <View style={[styles.projectDot, { backgroundColor: dot }]} />}
+      <Text style={[styles.filterPillText, { color: tint }]}>{label}</Text>
+      {count !== undefined && (
+        <Text style={[styles.pillCount, { color: selected ? tint : colors.ink2 }]}>{count}</Text>
+      )}
+      {sortHint !== undefined && (
+        <SymbolIcon name="chevron.down" size={11} color={tint} weight="medium" />
+      )}
+      {removable && selected && <SymbolIcon name="xmark" size={11} color={tint} />}
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   root: {
     flex: 1,
@@ -1014,11 +971,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 4,
-    paddingTop: 6,
+    gap: 12,
+    paddingTop: 8,
   },
   padTitle: {
-    fontSize: 26,
+    flexShrink: 1,
+    fontSize: 24,
     fontWeight: '700',
     letterSpacing: -0.4,
   },
@@ -1030,7 +988,8 @@ const styles = StyleSheet.create({
   padSearchBtn: {
     width: 36,
     height: 36,
-    borderRadius: 18,
+    borderRadius: 9999,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1039,8 +998,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 14,
-    minHeight: 38,
-    borderRadius: 999,
+    minHeight: 36,
+    borderRadius: 9999,
     borderCurve: 'continuous',
   },
   newBtnText: {
@@ -1051,7 +1010,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingVertical: 8,
   },
   searchBox: {
@@ -1060,14 +1019,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 12,
-    minHeight: 36,
-    borderRadius: 12,
+    minHeight: 44,
+    borderRadius: 22,
     borderCurve: 'continuous',
   },
   searchInput: {
     flex: 1,
-    fontSize: 15,
-    paddingVertical: 7,
+    fontSize: 16,
+    paddingVertical: 8,
   },
   cancelSearchBtn: {
     paddingVertical: 6,
@@ -1078,29 +1037,32 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   pillsScroll: {
-    marginHorizontal: -16,
+    marginHorizontal: -20,
   },
   pillsContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+    minHeight: 44,
     gap: 8,
   },
   filterPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    minHeight: 32,
-    borderRadius: 999,
+    gap: 6,
+    paddingHorizontal: 16,
+    minHeight: 36,
+    minWidth: 44,
+    justifyContent: 'center',
+    borderRadius: 9999,
     borderCurve: 'continuous',
   },
   filterPillText: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 14,
+    fontWeight: '500',
   },
   pillCount: {
-    fontSize: 11.5,
-    fontWeight: '500',
-    opacity: 0.78,
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
   },
   center: {
     flex: 1,
@@ -1109,20 +1071,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   listContent: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    gap: 12,
+    paddingHorizontal: 20,
+    paddingTop: 4,
   },
   listContentEmpty: {
     flexGrow: 1,
   },
   columnWrap: {
-    gap: 12,
+    gap: 24,
   },
   card: {
-    borderRadius: 20,
-    borderCurve: 'continuous',
-    overflow: 'hidden',
+    paddingVertical: 16,
+    gap: 8,
   },
   cardPad: {
     flex: 1,
@@ -1162,7 +1122,7 @@ const styles = StyleSheet.create({
     width: 114,
     paddingHorizontal: 8,
     marginLeft: 8,
-    borderRadius: 20,
+    borderRadius: 16,
     borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1174,61 +1134,62 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
+  cardMain: {
+    flexDirection: 'row',
+    gap: 16,
+    alignItems: 'flex-start',
+  },
   cardCover: {
-    width: '100%',
-    height: 156,
+    width: 72,
+    height: 72,
+    borderRadius: 12,
+    borderCurve: 'continuous',
   },
   cardBody: {
-    padding: 16,
-    gap: 7,
+    flex: 1,
+    gap: 4,
   },
-  cardTopRow: {
+  cardMeta: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 12,
   },
-  typeLabel: {
-    fontSize: 12,
-    fontWeight: '500',
+  metaText: {
+    flexShrink: 1,
+    fontSize: 13,
+    lineHeight: 18,
   },
   timeText: {
     marginLeft: 'auto',
-    fontSize: 12,
+    flexShrink: 1,
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
   },
   cardTitle: {
-    fontSize: 16.5,
+    fontSize: 18,
     fontWeight: '600',
-    lineHeight: 22,
+    lineHeight: 25,
     letterSpacing: -0.2,
   },
   cardExcerpt: {
-    fontSize: 13.5,
-    lineHeight: 20,
+    fontSize: 15,
+    lineHeight: 21,
   },
   cardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
     gap: 8,
-    marginTop: 2,
   },
   projectTag: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
+    maxWidth: '55%',
   },
   projectDot: {
-    width: 7,
-    height: 7,
+    width: 8,
+    height: 8,
     borderRadius: 4,
-  },
-  projectTagText: {
-    fontSize: 12,
-    fontWeight: '500',
-    maxWidth: 120,
-  },
-  tagText: {
-    fontSize: 12,
   },
   sheetBackdrop: {
     flex: 1,
@@ -1237,7 +1198,7 @@ const styles = StyleSheet.create({
     paddingBottom: 32,
   },
   sheetCard: {
-    borderRadius: 20,
+    borderRadius: 16,
     borderCurve: 'continuous',
     overflow: 'hidden',
   },

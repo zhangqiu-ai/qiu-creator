@@ -201,11 +201,11 @@ function AssetGridFooter({
       onPress={onPress}
     >
       {loading ? (
-        <ActivityIndicator color={colors.accent} />
+        <ActivityIndicator color={colors.ink2} />
       ) : (
         <>
           {error && <Text style={{ color: colors.ink2 }}>{error}</Text>}
-          <Text style={{ color: colors.accent }}>
+          <Text style={{ color: colors.ink, fontWeight: '600' }}>
             {error
               ? t('common.retry')
               : pickCopy(locale, { zhHant: '載入更多', zhHans: '加载更多', en: 'Load more' })}
@@ -314,7 +314,9 @@ function PictureAttempt({
         setAttempt((n) => n + 1);
       }}
     >
-      <Text style={[styles.message, { color: colors.accent }]}>{t('common.retry')}</Text>
+      <Text style={[styles.message, { color: colors.ink, fontWeight: '600' }]}>
+        {t('common.retry')}
+      </Text>
     </Pressable>
   );
   const picture = failed ? (
@@ -338,7 +340,7 @@ function PictureAttempt({
           }}
         />
       )}
-      {!ready && <ActivityIndicator color={colors.accent} />}
+      {!ready && <ActivityIndicator color={colors.ink2} />}
     </>
   );
   if (preview)

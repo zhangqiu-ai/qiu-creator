@@ -23,7 +23,7 @@ void describe('Mobile assistant entry points', () => {
       for (const text of ['你好！', 'Hi', 'Hello!'])
         assert.equal(assistantIntent(text, bound, false), 'greeting');
     }
-    assert.equal(assistantIntent('幫我寫一篇有關旅行的文章', false, false), 'clarify');
+    assert.equal(assistantIntent('幫我寫一篇有關旅行的文章', false, false), 'chat');
     assert.equal(assistantIntent('旅行', false, true), 'draft');
     assert.equal(assistantIntent('改寫這個段落', true, false), 'edit');
     assert.equal(assistantIntent('這篇有幾個字？', true, false), 'edit');

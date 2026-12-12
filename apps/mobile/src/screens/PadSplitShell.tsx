@@ -1,10 +1,18 @@
 import type { Project } from '@qiu-creator/contracts';
-import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LiquidGlassView } from '../components/LiquidGlassView';
-import { SymbolIcon } from '../components/SymbolIcon';
+import { SymbolIcon, type SymbolIconProps } from '../components/SymbolIcon';
 import { t, useLocale } from '../i18n';
+import {
+  padDestination,
+  padSections,
+  toolLabels,
+  type PadPage,
+  type PadSection,
+  type ToolTarget,
+} from '../lib/creatorTools';
 import { projectColor } from '../lib/format';
 import { hapticLight, hapticSelection } from '../lib/haptics';
 import { useSession } from '../state/session';
@@ -13,21 +21,19 @@ import { AiBotScreen } from './AiBotScreen';
 import { AssetsScreen } from './AssetsScreen';
 import { ConnectScreen } from './ConnectScreen';
 import { SettingsScreen } from './SettingsScreen';
+import { ToolsScreen } from './ToolsScreen';
 import { WorkDetailScreen } from './WorkDetailScreen';
 import { WorksScreen } from './WorksScreen';
 
-type PadSection = 'ai-bot' | 'works' | 'assets' | 'settings';
-type SettingsSubView = 'root' | 'connection';
+const sidebarIcons: Record<PadSection, [SymbolIconProps['name'], SymbolIconProps['name']]> = {
+  works: ['doc.text', 'doc.text.fill'],
+  home: ['house', 'house.fill'],
+  bot: ['message', 'message.fill'],
+  tools: ['square.grid.2x2', 'square.grid.2x2.fill'],
+};
 
-/**
- * iPadOS 2-column Liquid Glass Split Shell (`width >= 768`):
- * - Left floating Liquid Glass sidebar (`248pt`, `24pt` continuous radius, `12pt` safe-area inset)
- *   with 4 top-level sections (`AI Bot`, `作品`, `素材`, `設置`), Projects list, and a concentric
- *   `14pt` single-layer non-glass bottom Mac connection card.
- * - Right clean content canvas (`bgApp`).
- */
 export function PadSplitShell(): React.JSX.Element {
-  useLocale();
+  const labels = toolLabels[useLocale()];
   const {
     client,
     status,
@@ -39,27 +45,39 @@ export function PadSplitShell(): React.JSX.Element {
     changeEpoch,
   } = useSession();
   const { theme } = useTheme();
-  const { colors, v2, isDark, hairline } = theme;
+  const { colors, isDark, hairline } = theme;
 
-  const [section, setSection] = useState<PadSection>('works');
-  const [settingsSubView, setSettingsSubView] = useState<SettingsSubView>('root');
+  const [destination, setDestination] = useState<ReturnType<typeof padDestination>>({
+    page: 'home',
+  });
+  const { page, action } = destination;
+  const [previousPage, setPreviousPage] = useState<PadPage>('tools');
+  const [workOrigin, setWorkOrigin] = useState<PadPage>('works');
+  const [trigger, setTrigger] = useState(0);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
 
-  const loadProjects = useCallback(async () => {
-    if (status === 'unconfigured') return;
-    try {
-      const res = await client.projects.list();
-      setProjects(res.items.filter((p) => !p.archived));
-    } catch {
-      // Sidebar stays clean if server is offline
-    }
-  }, [client, status]);
-
   useEffect(() => {
-    void loadProjects();
-  }, [loadProjects, changeEpoch]);
+    if (status === 'unconfigured') {
+      setProjects([]);
+      setSelectedProjectId(null);
+      setSelectedWorkId(null);
+      return;
+    }
+    let current = true;
+    void client.projects
+      .list()
+      .then(({ items }) => {
+        if (current) setProjects(items.filter((project) => !project.archived));
+      })
+      .catch(() => {
+        // Keep the last successful list during a temporary outage.
+      });
+    return () => {
+      current = false;
+    };
+  }, [client, status, changeEpoch]);
 
   const activeProject = projects.find((p) => p.id === selectedProjectId) ?? null;
 
@@ -96,15 +114,49 @@ export function PadSplitShell(): React.JSX.Element {
           ? t('mobile.pillNotConnected')
           : t('mobile.pillOffline');
 
-  const openConnectionSubView = () => {
-    setSection('settings');
-    setSettingsSubView('connection');
+  function open(target: ToolTarget | 'tools') {
+    Keyboard.dismiss();
+    const next = padDestination(target, status !== 'unconfigured');
+    if (next.action) setTrigger((value) => value + 1);
+    if (next.page === 'connection') {
+      if (page !== 'connection') setPreviousPage(page);
+    } else if (next.page === 'works') {
+      // A return from another section resumes the editor. Reselect Works to see the library.
+      if (target === 'new-work' || page === 'works' || !selectedWorkId) {
+        setSelectedWorkId(null);
+        if (target === 'works') setSelectedProjectId(null);
+      }
+    }
+    setDestination(next);
+  }
+
+  function showProject(id: string | null) {
+    Keyboard.dismiss();
+    setDestination({ page: 'works' });
     setSelectedWorkId(null);
+    setSelectedProjectId(id);
+  }
+
+  function showWork(id: string) {
+    Keyboard.dismiss();
+    setWorkOrigin(page);
+    setDestination({ page: 'works' });
+    setSelectedWorkId(id);
+  }
+
+  const openConnectionSubView = () => {
+    open('connection');
   };
+  const closeConnection = () => {
+    setDestination({ page: previousPage });
+  };
+  const selected =
+    page === 'assets' || page === 'settings' || page === 'connection' ? 'tools' : page;
+  const backPage = page === 'connection' ? previousPage : 'tools';
 
   return (
     <SafeAreaView
-      style={[styles.root, { backgroundColor: colors.bg }]}
+      style={[styles.root, { backgroundColor: isDark ? colors.bg : colors.surface }]}
       edges={['top', 'left', 'right', 'bottom']}
     >
       <View style={styles.splitRow}>
@@ -120,138 +172,63 @@ export function PadSplitShell(): React.JSX.Element {
             <Text style={[styles.brandTitle, { color: colors.ink }]} numberOfLines={1}>
               {t('mobile.brandTitle')}
             </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={labels['new-work']}
+              onPress={() => {
+                hapticLight();
+                open('new-work');
+              }}
+              style={({ pressed }) => [
+                styles.quickAdd,
+                { backgroundColor: pressed ? colors.line : colors.fill },
+              ]}
+              hitSlop={4}
+            >
+              <SymbolIcon name="plus" size={18} color={colors.ink} />
+            </Pressable>
           </View>
 
           <ScrollView
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.sidebarScroll}
             showsVerticalScrollIndicator={false}
           >
-            <Text style={[styles.navGroupLabel, { color: colors.ink3 }]}>
-              {t('mobile.navWorkspace')}
-            </Text>
-
-            <Pressable
-              onPress={() => {
-                hapticSelection();
-                setSection('ai-bot');
-                setSelectedWorkId(null);
-              }}
-              style={[styles.navItem, section === 'ai-bot' && { backgroundColor: pillActiveFill }]}
-            >
-              <SymbolIcon
-                name="sparkles"
-                size={16}
-                color={section === 'ai-bot' ? v2.accentAi : colors.ink2}
-              />
-              <Text
-                style={[
-                  styles.navItemText,
-                  {
-                    color: colors.ink,
-                    fontWeight: section === 'ai-bot' ? '600' : '500',
-                  },
-                ]}
-                numberOfLines={1}
-              >
-                {t('mobile.headerAiBot')}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => {
-                hapticSelection();
-                setSection('works');
-                setSelectedProjectId(null);
-                setSelectedWorkId(null);
-              }}
-              style={[
-                styles.navItem,
-                section === 'works' &&
-                  selectedProjectId === null && { backgroundColor: pillActiveFill },
-              ]}
-            >
-              <SymbolIcon
-                name={
-                  section === 'works' && selectedProjectId === null ? 'doc.text.fill' : 'doc.text'
-                }
-                size={16}
-                color={section === 'works' && selectedProjectId === null ? colors.ink : colors.ink2}
-              />
-              <Text
-                style={[
-                  styles.navItemText,
-                  {
-                    color: colors.ink,
-                    fontWeight: section === 'works' && selectedProjectId === null ? '600' : '500',
-                  },
-                ]}
-                numberOfLines={1}
-              >
-                {t('mobile.navAllWorks')}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => {
-                hapticSelection();
-                setSection('assets');
-                setSelectedWorkId(null);
-              }}
-              style={[styles.navItem, section === 'assets' && { backgroundColor: pillActiveFill }]}
-            >
-              <SymbolIcon
-                name={
-                  section === 'assets'
-                    ? 'photo.fill.on.rectangle.fill'
-                    : 'photo.on.rectangle.angled'
-                }
-                size={16}
-                color={section === 'assets' ? colors.ink : colors.ink2}
-              />
-              <Text
-                style={[
-                  styles.navItemText,
-                  {
-                    color: colors.ink,
-                    fontWeight: section === 'assets' ? '600' : '500',
-                  },
-                ]}
-                numberOfLines={1}
-              >
-                {t('mobile.headerAssets')}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => {
-                hapticSelection();
-                setSection('settings');
-                setSettingsSubView('root');
-                setSelectedWorkId(null);
-              }}
-              style={[
-                styles.navItem,
-                section === 'settings' && { backgroundColor: pillActiveFill },
-              ]}
-            >
-              <SymbolIcon
-                name={section === 'settings' ? 'gearshape.fill' : 'gearshape'}
-                size={16}
-                color={section === 'settings' ? colors.ink : colors.ink2}
-              />
-              <Text
-                style={[
-                  styles.navItemText,
-                  {
-                    color: colors.ink,
-                    fontWeight: section === 'settings' ? '600' : '500',
-                  },
-                ]}
-                numberOfLines={1}
-              >
-                {t('mobile.tabSettings')}
-              </Text>
-            </Pressable>
+            {padSections.map((target) => {
+              const active = selected === target && (target !== 'works' || !activeProject);
+              const [normal, filled] = sidebarIcons[target];
+              return (
+                <Pressable
+                  key={target}
+                  onPress={() => {
+                    hapticSelection();
+                    open(target);
+                  }}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={labels[target]}
+                  style={({ pressed }) => [
+                    styles.navItem,
+                    active && { backgroundColor: pillActiveFill },
+                    pressed && { backgroundColor: colors.fill },
+                  ]}
+                >
+                  <SymbolIcon
+                    name={active ? filled : normal}
+                    size={18}
+                    color={active ? colors.ink : colors.ink2}
+                  />
+                  <Text
+                    style={[
+                      styles.navItemText,
+                      { color: colors.ink, fontWeight: active ? '600' : '500' },
+                    ]}
+                  >
+                    {labels[target]}
+                  </Text>
+                </Pressable>
+              );
+            })}
 
             {projects.length > 0 && (
               <>
@@ -265,16 +242,18 @@ export function PadSplitShell(): React.JSX.Element {
                   {t('mobile.navProjects')}
                 </Text>
                 {projects.map((p) => {
-                  const active = section === 'works' && selectedProjectId === p.id;
+                  const active = page === 'works' && selectedProjectId === p.id;
                   return (
                     <Pressable
                       key={p.id}
                       onPress={() => {
                         hapticSelection();
-                        setSection('works');
-                        setSelectedProjectId(p.id);
-                        setSelectedWorkId(null);
+                        showProject(p.id);
                       }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      accessibilityLabel={p.name}
+                      accessibilityValue={{ text: String(p.work_count) }}
                       style={[styles.navItem, active && { backgroundColor: pillActiveFill }]}
                     >
                       <View
@@ -288,7 +267,7 @@ export function PadSplitShell(): React.JSX.Element {
                             fontWeight: active ? '600' : '500',
                           },
                         ]}
-                        numberOfLines={1}
+                        numberOfLines={2}
                       >
                         {p.name}
                       </Text>
@@ -343,57 +322,78 @@ export function PadSplitShell(): React.JSX.Element {
 
         {/* Right Clean Content Canvas */}
         <View style={styles.mainColumn}>
-          {section === 'ai-bot' ? (
-            <AiBotScreen
-              floatingTabClearance={16}
-              onArticles={(id) => {
-                setSelectedProjectId(id ?? null);
-                setSelectedWorkId(null);
-                setSection('works');
-              }}
-              onOpenWork={(id) => {
-                setSection('works');
-                setSelectedWorkId(id);
-              }}
-              onOpenConnect={openConnectionSubView}
-            />
-          ) : section === 'works' && selectedWorkId !== null ? (
-            <WorkDetailScreen
-              workId={selectedWorkId}
-              showInlineHeader
-              onBack={() => {
-                setSelectedWorkId(null);
-              }}
-            />
-          ) : section === 'works' ? (
+          {/* Keep pending sends mounted so their completion handlers can clear the busy state. */}
+          {(['home', 'bot'] as const).map((target) => (
+            <View
+              key={target}
+              style={page === target ? styles.mainColumn : styles.hidden}
+              accessibilityElementsHidden={page !== target}
+            >
+              <AiBotScreen
+                mode={target === 'home' ? 'assistant' : 'shared'}
+                focused={page === target}
+                floatingTabClearance={0}
+                onArticles={(id) => {
+                  showProject(id ?? null);
+                }}
+                onOpenWork={showWork}
+                onOpenConnect={openConnectionSubView}
+              />
+            </View>
+          ))}
+          {selectedWorkId !== null && (
+            <View
+              style={page === 'works' ? styles.mainColumn : styles.hidden}
+              accessibilityElementsHidden={page !== 'works'}
+            >
+              <WorkDetailScreen
+                key={selectedWorkId}
+                workId={selectedWorkId}
+                showInlineHeader
+                onBack={() => {
+                  setSelectedWorkId(null);
+                  setDestination({ page: workOrigin });
+                }}
+              />
+            </View>
+          )}
+          {page === 'works' && selectedWorkId === null && (
             <WorksScreen
               externalProjectId={selectedProjectId}
               hideProjectPills
-              headerTitle={activeProject !== null ? activeProject.name : t('mobile.headerWorks')}
-              onSelectWork={(id) => {
-                setSelectedWorkId(id);
-              }}
+              headerTitle={activeProject?.name ?? t('mobile.headerWorks')}
+              newWorkTrigger={action === 'new-work' ? trigger : 0}
+              onSelectWork={showWork}
               onOpenConnect={openConnectionSubView}
             />
-          ) : section === 'assets' ? (
-            <AssetsScreen showTitle onOpenConnect={openConnectionSubView} />
-          ) : settingsSubView === 'connection' ? (
-            <ConnectScreen
+          )}
+          {page === 'tools' && <ToolsScreen compact onOpen={open} />}
+          {(page === 'assets' || page === 'settings' || page === 'connection') && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={labels[backPage]}
+              style={({ pressed }) => [styles.back, { opacity: pressed ? 0.6 : 1 }]}
+              onPress={() => {
+                Keyboard.dismiss();
+                hapticLight();
+                if (page === 'connection') closeConnection();
+                else open('tools');
+              }}
+            >
+              <SymbolIcon name="chevron.left" color={colors.ink} size={16} />
+              <Text style={[styles.backLabel, { color: colors.ink }]}>{labels[backPage]}</Text>
+            </Pressable>
+          )}
+          {page === 'assets' && (
+            <AssetsScreen
               showTitle
-              onBack={() => {
-                setSettingsSubView('root');
-              }}
-              onConnected={() => {
-                setSettingsSubView('root');
-              }}
+              addAssetTrigger={action === 'add-asset' ? trigger : 0}
+              onOpenConnect={openConnectionSubView}
             />
-          ) : (
-            <SettingsScreen
-              showTitle
-              onOpenConnection={() => {
-                setSettingsSubView('connection');
-              }}
-            />
+          )}
+          {page === 'connection' && <ConnectScreen showTitle onConnected={closeConnection} />}
+          {page === 'settings' && (
+            <SettingsScreen showTitle onOpenConnection={openConnectionSubView} />
           )}
         </View>
       </View>
@@ -419,12 +419,32 @@ const styles = StyleSheet.create({
   sidebarInner: {
     flex: 1,
   },
+  back: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 44,
+    paddingHorizontal: 16,
+  },
+  backLabel: { fontSize: 16, fontWeight: '500' },
+  quickAdd: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     paddingHorizontal: 16,
     paddingTop: 16,
     paddingBottom: 10,
   },
   brandTitle: {
+    flex: 1,
     fontSize: 18,
     fontWeight: '700',
     letterSpacing: -0.3,
@@ -450,7 +470,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     paddingHorizontal: 10,
-    height: 42,
+    minHeight: 44,
     borderRadius: 12,
     borderCurve: 'continuous',
   },
@@ -461,7 +481,7 @@ const styles = StyleSheet.create({
   projectDot: {
     width: 8.5,
     height: 8.5,
-    borderRadius: 999,
+    borderRadius: 4.25,
   },
   projectCount: {
     fontSize: 12,
@@ -480,7 +500,7 @@ const styles = StyleSheet.create({
   footerDot: {
     width: 7,
     height: 7,
-    borderRadius: 999,
+    borderRadius: 3.5,
   },
   footerTextCol: {
     flex: 1,
@@ -494,6 +514,7 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '500',
   },
+  hidden: { display: 'none' },
   mainColumn: {
     flex: 1,
   },

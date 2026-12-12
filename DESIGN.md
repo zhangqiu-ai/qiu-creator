@@ -263,13 +263,13 @@
 ### iPhone
 
 - 作品列表、搜尋、編輯、平台預覽、視頻播放、AI 對話與改寫操作、上傳本機素材。
-- 頂層導航採用**浮動膠囊底部導航列（Floating Capsule Bottom Tab Bar）**，固定為「作品、素材、設置」三分頁，右側獨立 AI 按鈕打開全螢幕 AI 創作助手。
-- 視覺與互動採用 **Liquid Glass（液態玻璃）雙層分離架構**：浮動玻璃導航／控制層 + 與 Mac v2 對齊的純淨單層內容畫布；詳見下方[移動端（iPhone／iPad）Liquid Glass 設計規範](#移動端iphoneipadliquid-glass-設計規範)與完整專篇 [docs/design/mobile-liquid-glass.md](docs/design/mobile-liquid-glass.md)。
+- 底部由左至右為「作品、首頁、Bot、工具」。從首頁開始。素材、設定與 Mac 連線在工具內開啟，保留既有深層連結。
+- 依 2026-12-12 錄影調整為黑白畫布、精簡圖示導航與單一選中底色。浮層、編輯器及平板的其餘細節見[移動端設計規範](docs/design/mobile-liquid-glass.md)。
 
 ### iPad
 
 - 和 iPhone 是同一個 Expo 工程，視窗寬度 `>= 768pt` 時採 `PadSplitShell` 雙欄大屏版面（左側浮動 Liquid Glass 側欄 + 右側純淨內容畫布），方便排版和審閱。
-- 視窗變窄（Split View、Slide Over `< 768pt`）時無縫退回單欄與底部浮動膠囊導航列，不丟失當前狀態與未存草稿。
+- 視窗變窄（Split View、Slide Over `< 768pt`）時無縫退回單欄與底部四分頁導航列，不丟失當前狀態與未存草稿。
 - 第二期開工後，新頁面要同時設計 iPhone 和 iPad，不把 iPad 留到之後。
 
 ### Markdown 編輯器
@@ -735,10 +735,12 @@ v2 每一處狀態變化的逐項規格是 [v2 動效清單](docs/qc161/motion-v
 
 移動端（`apps/mobile`，Expo SDK 58／React Native）在與 Mac v2 共用同一套內容語義色板的基礎上，採用收斂自 [`Duoasa/Liquid-Glass-Design-Spec`](https://github.com/Duoasa/Liquid-Glass-Design-Spec) 與 iOS／iPadOS 26 的 **Liquid Glass（液態玻璃）** 規範。完整參數表、光學配方、同心圓校驗與 React Native 落地程式碼範式見 **[移動端 Liquid Glass 完整視覺與工程規範](docs/design/mobile-liquid-glass.md)**；Mac 桌面端維持本文件既有 v1／v2 規則不變。
 
+> 2026-12-12 更新。手機四分頁與對話輸入列使用不透明的黑白畫布及選中底色。玻璃材質只用在仍需要的前景控制與浮層。
+
 ### 核心哲學與雙層光學分離
 
 - **控制層玻璃、內容層純淨（Functional Glass Chrome vs. Clean Content Layer）**：
-  - **Layer 4 浮動控制層（Liquid Glass）**：僅用於懸浮在內容之上的導航與操作元件——底部浮動膠囊 Tab Bar、頂欄返回與動作圓鈕、`ConnectionPill`、iPad `PadSplitShell` 浮動側欄、AI Bot 浮動輸入列與上下文膠囊、Sheet 頂部關閉圓鈕及小型語義微徽章。
+  - **Layer 4 浮動控制層（Liquid Glass）**：僅用於懸浮在內容之上的導航與操作元件——頂欄返回與動作圓鈕、`ConnectionPill`、iPad `PadSplitShell` 浮動側欄、Sheet 頂部關閉圓鈕及小型語義微徽章。
   - **Layer 3 單層內容容器（非玻璃純淨表面）**：作品卡、Markdown 原稿閱讀與編輯區、四平台模擬預覽、AI 對話氣泡與差異結果卡、設置頁內嵌分組列表，**嚴禁套用模糊玻璃**。統一使用與 Mac v2 完全對齊的單層表面（淺色 `bgApp` `#F7F7F8` + `bgSurface` `#FFFFFF` + `textPrimary` `#242429`；深色 `bgApp` `#1C1C20` + `bgSurface` `#202024` + `textPrimary` `#F0F0F3`）與 `0.5pt`（`StyleSheet.hairlineWidth`）`borderSubtle` 髮絲分隔線。
 - **三大鐵律**：
   1. **有內容可折射**：所有列表與網格必須全出血延伸捲動穿過浮動玻璃列下方（搭配對應的 `paddingBottom` 安全留白），禁止在浮動列上方切斷捲動區或蓋 `0.42` 死黑壓暗蒙版。
@@ -759,10 +761,10 @@ v2 每一處狀態變化的逐項規格是 [v2 動效清單](docs/qc161/motion-v
 
 ### 移動端七大核心元件合約
 
-1. **浮動膠囊底部導航列（作品、素材、設置，另有獨立 AI 入口）**：iOS 26+ 可走 `expo-router/native-tabs` 原生液態玻璃分頁列；自訂 `<LiquidGlassTabBar>` 高 `60pt`、左右邊距 `20pt`（最大寬 `420pt`）、底距 `max(insets.bottom - 8, 12)`、內距 `4pt`、內部同心滑塊高 `52pt`（Reanimated 無回彈彈簧滑動 + `hapticSelection()`）。頁面捲動區必設 `paddingBottom: 60 + bottomOffset + 20`，進入二級編輯頁或鍵盤彈出時自動隱藏。
+1. **底部四分頁**。使用 Expo Router 的扁平 Tabs 和原生 Animated，保留點選、橫向滑選、觸覺、讀屏名稱與選中狀態。選中標記高度 40 pt。鍵盤出現時收起整排圖示。
 2. **透明頂欄與浮動動作群**：頂部返回圓鈕、`ConnectionPill`（`28pt` 視覺高 + `hitSlop={8}`、`6×6pt` 語義點 + 等寬延遲毫秒、`glass.regular`）與新建／更多圓鈕浮於捲動內容之上，並排包入 `<LiquidGlassGroup>`；流內搜尋框採安靜 `bgHover` 表面，篩選晶片選中態用實心 `actionPrimary`，不疊第二層玻璃。
-3. **iPad 雙欄浮動外殼（`PadSplitShell`，`>= 768pt`）**：左側為四週距安全區 `12pt`、寬 `248pt`、圓角 `24pt` 的 `glass.regular` 浮動側欄（內部選中列同心圓角 `12pt`，底部內縮 `10pt` 放同心 `14pt` 單層非玻璃連線狀態卡）；右側為純淨 `bgApp` 內容畫布。`< 768pt` 自動退回單欄浮動 Tab Bar。
-4. **AI Bot 對話介面**：頂部膠囊顯示作品和作用範圍，模型收在選單。未綁作品先查詢或確認起草，問候與篇數查詢不建稿；對話流在純淨 `bgApp` 畫布上渲染實心使用者氣泡與單層 `bgSurface` AI 結果卡（直接寫入原稿時必附版本號、新增／刪除差異預覽與一鍵撤銷，`409` 衝突轉對照）；快捷指令晶片位於底部浮動 `24pt` 玻璃輸入列上方 `8pt`（輸入列內距 `6pt`，左右 `36×36pt` 圓鈕同心 $18 + 6 = 24$，跟隨鍵盤平滑抬升，中文組字期間鎖定容器位移動畫）。
+3. **iPad 雙欄浮動外殼（`PadSplitShell`，`>= 768pt`）**：左側為四週距安全區 `12pt`、寬 `248pt`、圓角 `24pt` 的 `glass.regular` 浮動側欄（內部選中列同心圓角 `12pt`，底部內縮 `10pt` 放同心 `14pt` 單層非玻璃連線狀態卡）；右側為純淨 `bgApp` 內容畫布。`< 768pt` 自動退回單欄四分頁。
+4. **首頁與 Bot**。首頁提供討論與單篇創作。Bot 是跨裝置共用任務。兩頁使用單一底部輸入列，各自保留草稿。起草、原稿版本、復原及衝突保護照舊。詳細行為見[使用說明](docs/creator-bot.md)。
 5. **Sheet、Modal 與彈出層**：優先採原生 `formSheet`／`pageSheet`（帶 `36×5pt` 把手），Sheet 主體為高可讀實心 `bgApp`／`bgSurface` 單層分組畫布，僅頂部關閉圓鈕與底部 `44pt` 同心雙按鈕（`radius.lg` `14pt`，間距 `10pt`）使用玻璃控制項。
 6. **單層內容卡與設置頁 Inset-Grouped 列表**：作品卡（`16pt` 圓角）與設置分組卡（`14pt` 圓角）嚴守「一組資訊一層容器 + `0.5pt` 髮絲線」，禁止邊框套邊框或 `1pt+` 粗分隔線；平台指認統一用品牌色圓角方塊圖標。
 7. **動效與觸覺**：按壓微縮 `0.985`（圓鈕 `0.96`，`80–90ms easeOut`），膠囊滑塊 `withSpring({ stiffness: 380, damping: 32, mass: 0.9 })`，大幅形態切換遵循「先隱去內容 → 容器變形 → 落位淡入」三階段編排，並配齊 `expo-haptics` 輕量觸覺回饋。

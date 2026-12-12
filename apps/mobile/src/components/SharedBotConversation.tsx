@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { formatDateTime, t, useLocale } from '../i18n';
 import { ApiError, formatApiError } from '../lib/client';
-import { activeTask, type SharedBotSession } from '../lib/sharedBot';
+import { activeTask, delivery, type SharedBotSession } from '../lib/sharedBot';
 import { useTheme } from '../theme/theme';
 import { ChatMarkdownText } from './ChatMarkdownText';
 import { SymbolIcon } from './SymbolIcon';
@@ -55,7 +55,7 @@ export function BotAction({
       onPress={onPress}
       style={({ pressed }) => [styles.action, { opacity: disabled ? 0.48 : pressed ? 0.7 : 1 }]}
     >
-      <Text style={[styles.actionText, { color: destructive ? colors.bad : colors.accent }]}>
+      <Text style={[styles.actionText, { color: destructive ? colors.bad : colors.ink }]}>
         {label}
       </Text>
     </Pressable>
@@ -134,6 +134,9 @@ export function BotNotices({
 
 function CopyReply({ task }: { task: BotTask }) {
   const [copied, setCopied] = useState(false);
+  const {
+    theme: { colors },
+  } = useTheme();
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => {
@@ -152,11 +155,172 @@ function CopyReply({ task }: { task: BotTask }) {
     }
   };
   return (
-    <BotAction
-      label={t(copied ? 'common.copied' : 'bot.copy')}
-      context={task.text}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t(copied ? 'common.copied' : 'bot.copy') + ' · ' + task.text}
+      accessibilityLiveRegion="polite"
       onPress={() => void copy()}
-    />
+      style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+    >
+      <SymbolIcon name={copied ? 'checkmark' : 'doc.on.doc'} color={colors.ink2} size={16} />
+    </Pressable>
+  );
+}
+
+const statusIcon = {
+  waiting: 'clock',
+  failed: 'exclamationmark.triangle',
+  cancelled: 'stop.circle',
+  succeeded: 'checkmark.circle',
+} as const;
+
+function TaskReply({
+  task,
+  bot,
+  state,
+  online,
+  onOpen,
+  onRetry,
+}: Pick<Props, 'bot' | 'state' | 'online' | 'onOpen' | 'onRetry'> & { task: BotTask }) {
+  const [expanded, setExpanded] = useState(false);
+  const {
+    theme: { colors },
+  } = useTheme();
+  const pending = activeTask(task);
+  const failed = task.status === 'failed';
+  const workId = task.work_id;
+  const title = task.work_title || t('mobile.untitledWork');
+  const status = t(`bot.${task.status}`);
+  const current = pending
+    ? task.steps.find((step) => step.status === 'running' || step.status === 'waiting')
+    : undefined;
+  const showStatus = task.status !== 'succeeded' || !task.reply;
+  const muted = { color: colors.ink2 };
+  const danger = { color: colors.bad };
+
+  return (
+    <View style={styles.turn}>
+      <View style={[styles.author, { backgroundColor: colors.fill }]}>
+        <Text selectable style={[styles.body, { color: colors.ink }]}>
+          {task.text}
+        </Text>
+      </View>
+      <View>
+        {showStatus && (
+          <View style={styles.progress}>
+            {task.status === 'running' || task.status === 'queued' ? (
+              <ActivityIndicator color={colors.ink2} size="small" />
+            ) : (
+              <SymbolIcon
+                name={statusIcon[task.status]}
+                color={failed ? colors.bad : colors.ink2}
+                size={16}
+              />
+            )}
+            <Text accessibilityLiveRegion="polite" style={[styles.status, failed ? danger : muted]}>
+              {current ? current.label + ' · ' + status : status}
+            </Text>
+            {pending && (
+              <BotAction
+                label={t('ai.stop')}
+                context={task.text}
+                destructive
+                disabled={!online || state.cancelling !== null}
+                onPress={() => void bot.cancel(task)}
+              />
+            )}
+          </View>
+        )}
+        {task.steps.map(
+          (step, index) =>
+            step.status === 'failed' && (
+              <Text
+                key={step.label + String(index)}
+                accessibilityRole="alert"
+                style={[styles.warning, danger]}
+              >
+                {step.label + ' · ' + t('bot.failed') + (step.detail ? ' · ' + step.detail : '')}
+              </Text>
+            ),
+        )}
+        {task.reply !== '' && <ChatMarkdownText text={task.reply} />}
+        {pending && task.next_run_at && (
+          <Text style={[styles.next, styles.meta, muted]}>
+            {t('bot.next', { time: formatDateTime(new Date(task.next_run_at)) })}
+          </Text>
+        )}
+        {workId && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('bot.openWork') + ' · ' + title}
+            onPress={() => {
+              onOpen(workId);
+            }}
+            style={({ pressed }) => [
+              styles.work,
+              { borderColor: colors.border, backgroundColor: pressed ? colors.fill : undefined },
+            ]}
+          >
+            <SymbolIcon name="doc.text" size={19} color={colors.ink} />
+            <View style={styles.workName}>
+              <Text style={[styles.workTitle, { color: colors.ink }]}>{title}</Text>
+              <Text style={[styles.meta, muted]}>{t('bot.openWork')}</Text>
+            </View>
+            <SymbolIcon name="chevron.right" size={13} color={colors.ink2} />
+          </Pressable>
+        )}
+        <View style={styles.actions}>
+          {failed && (
+            <BotAction
+              label={t('bot.retryTitle')}
+              context={task.text}
+              disabled={!online || state.sending || !!state.unconfirmed}
+              onPress={() => {
+                onRetry(task);
+              }}
+            />
+          )}
+          {task.reply !== '' && <CopyReply task={task} />}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={[t('common.technicalDetails'), status, task.text].join(' · ')}
+            accessibilityState={{ expanded }}
+            onPress={() => {
+              setExpanded((value) => !value);
+            }}
+            style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+          >
+            <SymbolIcon
+              name={expanded ? 'chevron.up' : 'info.circle'}
+              size={17}
+              color={colors.ink2}
+            />
+          </Pressable>
+        </View>
+        {expanded && (
+          <View style={[styles.details, { borderColor: colors.border }]}>
+            <Text style={[styles.meta, muted]}>
+              {[
+                task.engine === 'loopx' ? 'LoopX' : t('bot.local'),
+                status,
+                formatDateTime(new Date(task.created_at)),
+              ].join(' · ')}
+            </Text>
+            {task.steps.map(
+              (step, index) =>
+                step.status !== 'failed' && (
+                  <Text key={step.label + String(index)} style={[styles.meta, muted]}>
+                    {t(`bot.${step.status}`) +
+                      ' · ' +
+                      step.label +
+                      (step.detail ? ' — ' + step.detail : '')}
+                  </Text>
+                ),
+            )}
+          </View>
+        )}
+      </View>
+    </View>
   );
 }
 
@@ -171,12 +335,13 @@ export function SharedBotConversation({
 }: Props) {
   useLocale();
   const {
-    theme: { colors, v2 },
+    theme: { colors },
   } = useTheme();
-  const prompts = state.target
-    ? [t('bot.polish'), t('bot.watch')]
-    : [t('bot.count'), t('bot.create')];
-  const engine = (value: BotTask['engine']) => (value === 'loopx' ? 'LoopX' : t('bot.local'));
+  const prompts = [
+    { text: t(state.target ? 'bot.watch' : 'bot.count'), immediate: true },
+    { text: t(state.target ? 'bot.polish' : 'bot.create'), immediate: false },
+  ];
+  const canSend = online && !state.unsupported && !state.sending && !state.unconfirmed;
   return (
     <FlatList<BotTask>
       ref={viewport.listRef}
@@ -200,110 +365,67 @@ export function SharedBotConversation({
       ListEmptyComponent={
         state.engine === null ? (
           state.syncError || state.unsupported || !online ? undefined : (
-            <ActivityIndicator color={v2.accentAi} />
+            <ActivityIndicator color={colors.ink2} accessibilityLabel={t('common.loading')} />
           )
         ) : (
           <View style={styles.welcome}>
-            <SymbolIcon name="sparkles" color={v2.accentAi} size={28} />
-            <Text style={[styles.heading, { color: colors.ink }]}>
-              {t('mobile.botWelcomeUnboundTitle')}
+            <Text accessibilityRole="header" style={[styles.heading, { color: colors.ink }]}>
+              {t('mobile.sharedWelcome')}
             </Text>
-            <Text style={[styles.meta, { color: colors.ink2 }]}>
-              {'Mac · ' + engine(state.engine)}
-            </Text>
-            {!state.draft &&
-              prompts.map((text) => (
-                <View key={text} style={[styles.prompt, { backgroundColor: colors.surface }]}>
-                  <BotAction
-                    label={text}
-                    onPress={() => {
-                      onPrompt(text);
-                    }}
-                  />
-                </View>
-              ))}
+            {!state.draft && (
+              <View style={styles.prompts}>
+                {prompts.map(({ text, immediate }) => {
+                  const disabled = immediate && !canSend;
+                  return (
+                    <Pressable
+                      key={text}
+                      accessibilityRole="button"
+                      accessibilityLabel={text}
+                      accessibilityHint={t(immediate ? 'bot.send' : 'common.edit')}
+                      accessibilityState={{ disabled }}
+                      disabled={disabled}
+                      onPress={() => {
+                        if (!immediate) {
+                          onPrompt(text);
+                          return;
+                        }
+                        // Counts and publishing checks run on the Mac without a model.
+                        viewport.scrollToBottom();
+                        void bot.send(delivery(text, state.target, null, 'follow', false));
+                      }}
+                      style={({ pressed }) => [
+                        styles.prompt,
+                        {
+                          borderColor: colors.border,
+                          backgroundColor: pressed ? colors.fill : undefined,
+                        },
+                        disabled && styles.disabled,
+                      ]}
+                    >
+                      <Text style={[styles.promptText, { color: colors.ink }]}>{text}</Text>
+                      <SymbolIcon
+                        name={immediate ? 'arrow.up.circle' : 'square.and.pencil'}
+                        size={18}
+                        color={colors.ink2}
+                      />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
           </View>
         )
       }
-      renderItem={({ item }) => {
-        const workId = item.work_id;
-        const title = item.work_title || t('mobile.untitledWork');
-        const pending = activeTask(item);
-        return (
-          <View style={styles.turn}>
-            <View style={[styles.author, { backgroundColor: v2.actionPrimary }]}>
-              <Text selectable style={[styles.body, { color: v2.onActionPrimary }]}>
-                {item.text}
-              </Text>
-            </View>
-            <View style={[styles.reply, { backgroundColor: colors.surface }]}>
-              <Text
-                accessibilityLiveRegion="polite"
-                style={[
-                  styles.status,
-                  { color: item.status === 'failed' ? colors.bad : v2.accentAi },
-                ]}
-              >
-                {engine(item.engine) +
-                  ' · ' +
-                  t(`bot.${item.status}`) +
-                  ' · ' +
-                  formatDateTime(new Date(item.created_at))}
-              </Text>
-              {item.steps.map((step, index) => (
-                <Text
-                  key={step.label + String(index)}
-                  style={[
-                    styles.meta,
-                    { color: step.status === 'failed' ? colors.bad : colors.ink2 },
-                  ]}
-                >
-                  {t(`bot.${step.status}`) +
-                    ' · ' +
-                    step.label +
-                    (step.detail ? ' — ' + step.detail : '')}
-                </Text>
-              ))}
-              {item.reply !== '' && <ChatMarkdownText text={item.reply} />}
-              {pending && item.next_run_at && (
-                <Text style={[styles.meta, { color: colors.ink2 }]}>
-                  {t('bot.next', { time: formatDateTime(new Date(item.next_run_at)) })}
-                </Text>
-              )}
-              {workId && (
-                <BotAction
-                  label={t('bot.openWork') + ' · ' + title}
-                  onPress={() => {
-                    onOpen(workId);
-                  }}
-                />
-              )}
-              <View style={styles.actions}>
-                {pending && (
-                  <BotAction
-                    label={t('ai.stop')}
-                    context={item.text}
-                    destructive
-                    disabled={!online || state.cancelling !== null}
-                    onPress={() => void bot.cancel(item)}
-                  />
-                )}
-                {item.status === 'failed' && (
-                  <BotAction
-                    label={t('bot.retryTitle')}
-                    context={item.text}
-                    disabled={!online || state.sending || !!state.unconfirmed}
-                    onPress={() => {
-                      onRetry(item);
-                    }}
-                  />
-                )}
-                {item.reply !== '' && <CopyReply task={item} />}
-              </View>
-            </View>
-          </View>
-        );
-      }}
+      renderItem={({ item }) => (
+        <TaskReply
+          task={item}
+          bot={bot}
+          state={state}
+          online={online}
+          onOpen={onOpen}
+          onRetry={onRetry}
+        />
+      )}
     />
   );
 }
@@ -320,40 +442,68 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
   },
   list: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 16,
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    paddingBottom: 8,
+    gap: 20,
     maxWidth: 720,
     width: '100%',
     alignSelf: 'center',
   },
   empty: { flexGrow: 1, justifyContent: 'center' },
-  welcome: { alignItems: 'center', gap: 12 },
-  heading: { fontSize: 20, fontWeight: '600', textAlign: 'center' },
-  prompt: { paddingHorizontal: 12, maxWidth: 420, borderRadius: 16, borderCurve: 'continuous' },
-  turn: { gap: 12 },
+  welcome: { alignItems: 'center', gap: 22 },
+  heading: { fontSize: 22, fontWeight: '600', textAlign: 'center' },
+  prompts: { alignItems: 'center', gap: 10, maxWidth: 420, width: '100%' },
+  prompt: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 44,
+    maxWidth: '100%',
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderCurve: 'continuous',
+  },
+  promptText: { fontSize: 15, lineHeight: 22, flexShrink: 1 },
+  turn: { gap: 16 },
   author: {
     alignSelf: 'flex-end',
-    maxWidth: '86%',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 16,
-    borderBottomRightRadius: 8,
+    maxWidth: '82%',
+    paddingHorizontal: 15,
+    paddingVertical: 9,
+    borderRadius: 20,
     borderCurve: 'continuous',
   },
-  body: { fontSize: 15, lineHeight: 22 },
-  reply: {
-    alignSelf: 'flex-start',
-    maxWidth: '96%',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+  body: { fontSize: 16, lineHeight: 23 },
+  progress: {
+    minHeight: 32,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
+  },
+  status: { flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  meta: { fontSize: 13, lineHeight: 19, fontVariant: ['tabular-nums'] },
+  warning: { marginBottom: 8, fontSize: 14, lineHeight: 21, fontVariant: ['tabular-nums'] },
+  next: { marginTop: 8 },
+  work: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 16,
     borderCurve: 'continuous',
   },
-  status: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
-  meta: { fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums'] },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  workName: { flex: 1, gap: 2 },
+  workTitle: { fontSize: 15, fontWeight: '500', lineHeight: 22 },
+  details: { paddingLeft: 12, borderLeftWidth: 2, gap: 6 },
+  pressed: { opacity: 0.6 },
+  disabled: { opacity: 0.48 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
   action: {
     minHeight: 44,
     minWidth: 44,

@@ -1,19 +1,27 @@
-import { useNavigation, useRouter } from 'expo-router';
-import React, { useLayoutEffect, useState } from 'react';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SymbolIcon } from '../../src/components/SymbolIcon';
 import { t, useLocale } from '../../src/i18n';
 import { hapticLight } from '../../src/lib/haptics';
-import { AssetsScreen } from '../../src/screens/AssetsScreen';
+import { WorksScreen } from '../../src/screens/WorksScreen';
 import { useTheme } from '../../src/theme/theme';
 
-export default function AssetsTabRoute(): React.JSX.Element {
+export default function WorksTabRoute(): React.JSX.Element {
   useLocale();
   const router = useRouter();
   const navigation = useNavigation();
   const { theme } = useTheme();
   const { colors } = theme;
-  const [addAssetTrigger, setAddAssetTrigger] = useState(0);
+  const { create } = useLocalSearchParams<{ create?: string }>();
+  const lastCreate = useRef(create);
+  const [newWorkTrigger, setNewWorkTrigger] = useState(create ? 1 : 0);
+  useEffect(() => {
+    if (create && create !== lastCreate.current) {
+      lastCreate.current = create;
+      setNewWorkTrigger((n) => n + 1);
+    }
+  }, [create]);
   const [searchTrigger, setSearchTrigger] = useState(0);
 
   useLayoutEffect(() => {
@@ -25,7 +33,7 @@ export default function AssetsTabRoute(): React.JSX.Element {
               hapticLight();
               setSearchTrigger((n) => n + 1);
             }}
-            hitSlop={8}
+            hitSlop={3}
             accessibilityRole="button"
             accessibilityLabel={t('common.search')}
             style={({ pressed }) => [
@@ -33,32 +41,35 @@ export default function AssetsTabRoute(): React.JSX.Element {
               { backgroundColor: pressed ? colors.fill : 'transparent' },
             ]}
           >
-            <SymbolIcon name="magnifyingglass" size={18} color={colors.accent} weight="medium" />
+            <SymbolIcon name="magnifyingglass" size={18} color={colors.ink} weight="medium" />
           </Pressable>
           <Pressable
             onPress={() => {
               hapticLight();
-              setAddAssetTrigger((n) => n + 1);
+              setNewWorkTrigger((n) => n + 1);
             }}
-            hitSlop={8}
+            hitSlop={3}
             accessibilityRole="button"
-            accessibilityLabel={t('mobile.assetsAddBtn')}
+            accessibilityLabel={t('mobile.worksNewBtn')}
             style={({ pressed }) => [
               styles.headerIconBtn,
               { backgroundColor: pressed ? colors.fill : 'transparent' },
             ]}
           >
-            <SymbolIcon name="plus" size={20} color={colors.accent} weight="medium" />
+            <SymbolIcon name="plus" size={20} color={colors.ink} weight="medium" />
           </Pressable>
         </View>
       ),
     });
-  }, [navigation, colors.accent, colors.fill]);
+  }, [navigation, colors.ink, colors.fill]);
 
   return (
-    <AssetsScreen
-      addAssetTrigger={addAssetTrigger}
+    <WorksScreen
+      newWorkTrigger={newWorkTrigger}
       searchTrigger={searchTrigger}
+      onSelectWork={(workId) => {
+        router.push(`/work/${workId}`);
+      }}
       onOpenConnect={() => {
         router.push('/settings/connection');
       }}
@@ -73,9 +84,9 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   headerIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },

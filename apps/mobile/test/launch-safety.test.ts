@@ -90,11 +90,13 @@ void describe('iOS launch-crash regression guards (route tree & tab navigator)',
     assert.equal(rootLayoutSource.includes("statusBarAnimation: 'fade'"), true);
 
     const tabsLayoutSource = fs.readFileSync(path.join(APP_DIR, '(tabs)', '_layout.tsx'), 'utf8');
-    assert.equal(
-      tabsLayoutSource.includes('name="ai-bot"'),
-      false,
-      'ai-bot must live on root Stack instead of inside (tabs)',
+    const routes = Array.from(
+      tabsLayoutSource.matchAll(/<Tabs\.Screen\s+name="([^"]+)"/gu),
+      (match) => match[1],
     );
+    assert.deepEqual(routes, ['works', 'index', 'ai-bot', 'tools']);
+    assert.match(tabsLayoutSource, /initialRouteName: 'index'/u);
+    assert.doesNotMatch(rootLayoutSource, /name="ai-bot"/u);
   });
 
   void it('resolves all core mobile URLs cleanly through expo-router getRoutes + getStateFromPath', () => {
@@ -128,9 +130,11 @@ void describe('iOS launch-crash regression guards (route tree & tab navigator)',
     const linking = getLinkingConfig(tree, ctx, {});
     const expected: ReadonlyArray<readonly [string, string]> = [
       ['/', '(tabs)'],
-      ['/ai-bot', 'ai-bot'],
-      ['/assets', '(tabs)'],
-      ['/settings', '(tabs)'],
+      ['/works', '(tabs)'],
+      ['/ai-bot', '(tabs)'],
+      ['/tools', '(tabs)'],
+      ['/assets', 'assets'],
+      ['/settings', 'settings'],
       ['/settings/connection', 'settings/connection'],
       ['/work/demo-123', 'work/[id]'],
     ];
@@ -139,6 +143,10 @@ void describe('iOS launch-crash regression guards (route tree & tab navigator)',
       const state = getStateFromPath(url, linking.config);
       const top = state?.routes?.[0];
       const child = top?.state?.routes?.[0];
+      if (rootChildName === '(tabs)') {
+        const tab = child as { state?: { routes?: Array<{ name: string }> } } | undefined;
+        assert.equal(tab?.state?.routes?.[0]?.name, url === '/' ? 'index' : url.slice(1));
+      }
       assert.equal(child?.name, rootChildName, `Expected ${url} to resolve to ${rootChildName}`);
     }
   });

@@ -21,21 +21,25 @@ import { AssetDetailSheet } from '../components/AssetDetailSheet';
 import { EmptyState } from '../components/EmptyState';
 import { ImageLightboxModal, type LightboxItem } from '../components/ImageLightboxModal';
 import { ImportUrlModal } from '../components/ImportUrlModal';
-import { TAB_BAR_CLEARANCE } from '../components/LiquidGlassTabBar';
-import { SegmentedControl } from '../components/SegmentedControl';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { VideoPlayerModal } from '../components/VideoPlayerModal';
 import { useLocale, t } from '../i18n';
 import { formatApiError } from '../lib/client';
 import { assetUri, signImages } from '../lib/assetLibrary';
 import { formatDuration } from '../lib/format';
-import { hapticError, hapticLight, hapticMedium, hapticSuccess } from '../lib/haptics';
+import {
+  hapticError,
+  hapticLight,
+  hapticMedium,
+  hapticSelection,
+  hapticSuccess,
+} from '../lib/haptics';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 
 type AssetFilter = 'all' | 'image' | 'video';
 
-const GRID_PADDING_X = 16;
+const GRID_PADDING_X = 20;
 const GRID_GAP = 8;
 
 interface VideoModalState {
@@ -72,15 +76,15 @@ export function AssetsScreen({
   const { width } = useWindowDimensions();
   const [containerWidth, setContainerWidth] = useState(width);
   const effectiveWidth = containerWidth > 0 ? containerWidth : width;
-  const isPad = effectiveWidth >= 768;
-  const numColumns = isPad ? 5 : 3;
+  const numColumns = effectiveWidth >= 768 ? 5 : effectiveWidth >= 540 ? 4 : 3;
   const gridWidth = Math.max(0, effectiveWidth - GRID_PADDING_X * 2);
   const tileSize = Math.floor((gridWidth - GRID_GAP * (numColumns - 1)) / numColumns);
 
   useLocale();
   const { client, status, activeServerUrl } = useSession();
   const { theme } = useTheme();
-  const { colors } = theme;
+  const { colors, v2 } = theme;
+  const canvas = theme.isDark ? colors.bg : colors.surface;
 
   const [filter, setFilter] = useState<AssetFilter>('all');
   const [searchInput, setSearchInput] = useState('');
@@ -356,13 +360,13 @@ export function AssetsScreen({
     }
   }, [handleCaptureCamera, handlePickFromLibrary, status, uploading]);
 
-  const lastAddTriggerRef = useRef(addAssetTrigger);
+  const lastAddTriggerRef = useRef(0);
   useEffect(() => {
-    if (addAssetTrigger > lastAddTriggerRef.current) {
+    if (addAssetTrigger > lastAddTriggerRef.current && status !== 'unconfigured' && !uploading) {
       lastAddTriggerRef.current = addAssetTrigger;
       handleOpenAddMenu();
     }
-  }, [addAssetTrigger, handleOpenAddMenu]);
+  }, [addAssetTrigger, handleOpenAddMenu, status, uploading]);
 
   const lastSearchTriggerRef = useRef(searchTrigger);
   useEffect(() => {
@@ -408,14 +412,18 @@ export function AssetsScreen({
           {
             width: tileSize,
             height: tileSize,
-            backgroundColor: colors.fill,
-            transform: [{ scale: pressed ? 0.97 : 1 }],
+            backgroundColor: v2.bgPanel,
+            opacity: pressed ? 0.75 : 1,
           },
         ]}
       >
-        <View style={[styles.tilePlaceholder, { backgroundColor: colors.fill }]}>
+        <View style={styles.tilePlaceholder}>
           <SymbolIcon name={isVideo ? 'video.fill' : 'photo'} size={22} color={colors.ink3} />
-          <Text style={[styles.placeholderName, { color: colors.ink3 }]} numberOfLines={1}>
+          <Text
+            style={[styles.placeholderName, { color: colors.ink2 }]}
+            numberOfLines={1}
+            ellipsizeMode="middle"
+          >
             {item.display_name ?? item.original_name ?? item.kind}
           </Text>
         </View>
@@ -440,13 +448,16 @@ export function AssetsScreen({
     (loading && assets.length === 0) ||
     (error !== null && assets.length === 0);
   const gridData = showEmptyOrState ? [] : assets;
-  const bottomClearance = showTitle ? 0 : TAB_BAR_CLEARANCE;
+
+  const showStickySearch = status !== 'unconfigured' && (searchOpen || searchInput !== '');
 
   const listHeader = (
     <View style={styles.topBar}>
       {showTitle && (
         <View style={styles.padHeaderRow}>
-          <Text style={[styles.padTitle, { color: colors.ink }]}>{t('mobile.headerAssets')}</Text>
+          <Text accessibilityRole="header" style={[styles.padTitle, { color: colors.ink }]}>
+            {t('mobile.headerAssets')}
+          </Text>
           <View style={styles.padHeaderActions}>
             {status !== 'unconfigured' && (
               <Pressable
@@ -462,39 +473,75 @@ export function AssetsScreen({
                   { backgroundColor: pressed ? colors.fill : colors.surface },
                 ]}
               >
-                <SymbolIcon
-                  name="magnifyingglass"
-                  size={16}
-                  color={colors.accent}
-                  weight="medium"
-                />
+                <SymbolIcon name="magnifyingglass" size={16} color={colors.ink} weight="medium" />
               </Pressable>
             )}
             <Pressable
               onPress={handleOpenAddMenu}
               disabled={uploading || status === 'unconfigured'}
               hitSlop={6}
+              accessibilityRole="button"
+              accessibilityState={{
+                disabled: uploading || status === 'unconfigured',
+                busy: uploading,
+              }}
               accessibilityLabel={t('mobile.assetsAddBtn')}
               style={({ pressed }) => [
                 styles.padAddBtn,
                 {
-                  backgroundColor: colors.accent,
-                  opacity: uploading || status === 'unconfigured' ? 0.45 : 1,
-                  transform: [{ scale: pressed ? 0.96 : 1 }],
+                  backgroundColor: v2.actionPrimary,
+                  opacity: uploading || status === 'unconfigured' ? 0.45 : pressed ? 0.75 : 1,
                 },
               ]}
             >
               {uploading ? (
-                <ActivityIndicator size="small" color={colors.onAccent} />
+                <ActivityIndicator size="small" color={v2.onActionPrimary} />
               ) : (
-                <SymbolIcon name="plus" size={16} color={colors.onAccent} weight="semibold" />
+                <SymbolIcon name="plus" size={16} color={v2.onActionPrimary} weight="semibold" />
               )}
             </Pressable>
           </View>
         </View>
       )}
 
-      <SegmentedControl options={filterOptions} value={filter} onChange={setFilter} />
+      <View style={styles.filters} accessibilityRole="tablist">
+        {filterOptions.map(({ value, label }) => {
+          const selected = filter === value;
+          return (
+            <Pressable
+              key={value}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              onPress={() => {
+                if (!selected) {
+                  hapticSelection();
+                  setFilter(value);
+                }
+              }}
+              hitSlop={{ top: 4, bottom: 4 }}
+              style={({ pressed }) => [
+                styles.filterPill,
+                {
+                  backgroundColor: selected
+                    ? v2.actionPrimary
+                    : pressed
+                      ? v2.bgSelected
+                      : v2.bgPanel,
+                },
+              ]}
+            >
+              <Text
+                style={[styles.filterLabel, { color: selected ? v2.onActionPrimary : colors.ink }]}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+        {uploading && !showTitle && !showStickySearch && (
+          <ActivityIndicator accessibilityRole="progressbar" color={colors.ink2} />
+        )}
+      </View>
 
       {isSearching && !loading && (
         <Text style={[styles.searchMeta, { color: colors.ink3, fontVariant: ['tabular-nums'] }]}>
@@ -516,7 +563,7 @@ export function AssetsScreen({
       />
     ) : loading && assets.length === 0 ? (
       <View style={styles.center}>
-        <ActivityIndicator color={colors.accent} />
+        <ActivityIndicator color={colors.ink} />
       </View>
     ) : error !== null && assets.length === 0 ? (
       <EmptyState
@@ -546,11 +593,9 @@ export function AssetsScreen({
       />
     );
 
-  const showStickySearch = status !== 'unconfigured' && (searchOpen || searchInput !== '');
-
   return (
     <View
-      style={[styles.root, { backgroundColor: colors.bg }]}
+      style={[styles.root, { backgroundColor: canvas }]}
       onLayout={(event) => {
         const nextWidth = event.nativeEvent.layout.width;
         if (nextWidth > 0 && Math.abs(nextWidth - containerWidth) > 0.5) {
@@ -559,17 +604,8 @@ export function AssetsScreen({
       }}
     >
       {showStickySearch && (
-        <View
-          style={[
-            styles.stickySearchBar,
-            {
-              backgroundColor: colors.bg,
-              borderBottomColor: colors.line,
-              borderBottomWidth: theme.hairline,
-            },
-          ]}
-        >
-          <View style={[styles.searchBar, { backgroundColor: colors.fill }]}>
+        <View style={styles.stickySearchBar}>
+          <View style={[styles.searchBar, { backgroundColor: v2.bgPanel }]}>
             <SymbolIcon name="magnifyingglass" size={15} color={colors.ink3} weight="medium" />
             <TextInput
               ref={searchInputRef}
@@ -585,7 +621,7 @@ export function AssetsScreen({
               style={[styles.searchInput, { color: colors.ink }]}
             />
             {((loading && isSearching) || uploading) && (
-              <ActivityIndicator size="small" color={colors.accent} />
+              <ActivityIndicator size="small" color={colors.ink} />
             )}
             {searchInput !== '' && (
               <Pressable
@@ -593,7 +629,8 @@ export function AssetsScreen({
                   hapticLight();
                   setSearchInput('');
                 }}
-                hitSlop={10}
+                hitSlop={12}
+                accessibilityRole="button"
                 accessibilityLabel={t('mobile.assetsClearSearchA11y')}
                 style={[styles.searchClearBtn, { backgroundColor: colors.line }]}
               >
@@ -608,7 +645,7 @@ export function AssetsScreen({
             accessibilityLabel={t('common.cancel')}
             style={({ pressed }) => [styles.cancelSearchBtn, { opacity: pressed ? 0.6 : 1 }]}
           >
-            <Text style={[styles.cancelSearchText, { color: colors.accent }]}>
+            <Text style={[styles.cancelSearchText, { color: colors.ink }]}>
               {t('common.cancel')}
             </Text>
           </Pressable>
@@ -628,13 +665,10 @@ export function AssetsScreen({
         ListEmptyComponent={listEmpty}
         contentInsetAdjustmentBehavior="automatic"
         automaticallyAdjustsScrollIndicatorInsets
-        scrollIndicatorInsets={{ bottom: bottomClearance }}
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentContainerStyle={[
-          styles.gridContent,
-          { paddingBottom: bottomClearance > 0 ? bottomClearance + 24 : 32 },
-          gridData.length === 0 && styles.gridEmpty,
-        ]}
+        contentContainerStyle={[styles.gridContent, gridData.length === 0 && styles.gridEmpty]}
         columnWrapperStyle={styles.gridRow}
         refreshControl={
           <RefreshControl
@@ -643,7 +677,7 @@ export function AssetsScreen({
               hapticLight();
               refresh();
             }}
-            tintColor={colors.accent}
+            tintColor={colors.ink}
           />
         }
       />
@@ -797,8 +831,28 @@ const styles = StyleSheet.create({
   },
   topBar: {
     paddingTop: 8,
-    paddingBottom: 6,
-    gap: 10,
+    paddingBottom: 8,
+    gap: 12,
+  },
+  filters: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 44,
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  filterPill: {
+    minHeight: 36,
+    minWidth: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    borderRadius: 9999,
+    borderCurve: 'continuous',
+  },
+  filterLabel: {
+    fontSize: 14,
+    fontWeight: '500',
   },
   padHeaderRow: {
     flexDirection: 'row',
@@ -811,14 +865,15 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   padTitle: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: '700',
     letterSpacing: -0.4,
   },
   padAddBtn: {
     width: 36,
     height: 36,
-    borderRadius: 18,
+    borderRadius: 9999,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -826,7 +881,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 16,
+    paddingHorizontal: GRID_PADDING_X,
     paddingVertical: 8,
   },
   searchBar: {
@@ -835,14 +890,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 12,
-    minHeight: 36,
-    borderRadius: 12,
+    minHeight: 44,
+    borderRadius: 22,
     borderCurve: 'continuous',
   },
   searchInput: {
     flex: 1,
-    fontSize: 15,
-    paddingVertical: 7,
+    fontSize: 16,
+    paddingVertical: 8,
   },
   searchClearBtn: {
     width: 20,
@@ -872,6 +927,7 @@ const styles = StyleSheet.create({
   },
   gridContent: {
     paddingHorizontal: GRID_PADDING_X,
+    paddingBottom: 24,
     gap: GRID_GAP,
   },
   gridEmpty: {
@@ -894,7 +950,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   placeholderName: {
-    fontSize: 11,
+    fontSize: 12,
     textAlign: 'center',
   },
   videoBadge: {
@@ -907,12 +963,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.65)',
     paddingHorizontal: 6,
     paddingVertical: 3,
-    borderRadius: 6,
+    borderRadius: 8,
     borderCurve: 'continuous',
   },
   videoBadgeText: {
     color: '#ffffff',
-    fontSize: 10.5,
+    fontSize: 11,
     fontWeight: '600',
   },
   sheetBackdrop: {

@@ -1,7 +1,7 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type { WorkStatus } from '@qiu-creator/contracts';
 
-type Intent = 'greeting' | 'library' | 'clarify' | 'draft' | 'edit';
+type Intent = 'greeting' | 'library' | 'chat' | 'draft' | 'edit';
 
 export function assistantIntent(text: string, bound: boolean, drafting: boolean): Intent {
   const query = text.trim().replace(/[！!。?？~～.\s]+$/gu, '');
@@ -14,7 +14,7 @@ export function assistantIntent(text: string, bound: boolean, drafting: boolean)
   ) {
     return 'library';
   }
-  return bound ? 'edit' : drafting ? 'draft' : 'clarify';
+  return bound ? 'edit' : drafting ? 'draft' : 'chat';
 }
 
 export interface ArticleSummary {
@@ -67,6 +67,8 @@ export interface LocalReply {
 }
 
 export interface ReadingState {
+  turns?: import('./homeChat.ts').HomeTurn[];
+  pending?: import('./homeChat.ts').HomeRequest;
   reply?: LocalReply | null;
   continuation?: boolean;
   sendKey?: { text: string; id: string; key: string } | null;

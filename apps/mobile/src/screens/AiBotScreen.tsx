@@ -41,9 +41,9 @@ import {
 } from '../components/AiModelPickerSheet';
 import { ChatMarkdownText } from '../components/ChatMarkdownText';
 import { InsertAssetModal } from '../components/InsertAssetModal';
-import { TAB_BAR_CLEARANCE } from '../components/LiquidGlassTabBar';
-import { LiquidGlassView } from '../components/LiquidGlassView';
-import { SegmentedControl } from '../components/SegmentedControl';
+import { TAB_BAR_CLEARANCE, tabClearance } from '../components/LiquidGlassTabBar';
+import { HomeWelcome } from '../components/HomeWelcome';
+import { homeRequest } from '../lib/homeChat';
 import { BotAction, BotNotices, SharedBotConversation } from '../components/SharedBotConversation';
 import { useSharedBot } from '../components/useSharedBot';
 import { delivery, readTarget } from '../lib/sharedBot';
@@ -62,6 +62,7 @@ import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 
 export interface AiBotScreenProps {
+  mode: 'assistant' | 'shared';
   focused?: boolean;
   onArticles?: (projectId?: string) => void;
   onOpenWork?: (workId: string) => void;
@@ -164,10 +165,11 @@ function formatVideoMarkdown(
 
 export function AiBotScreen(props: AiBotScreenProps): React.JSX.Element {
   const { client } = useSession();
-  return <AssistantSession key={readingStates(client).id} {...props} />;
+  return <AssistantSession key={String(readingStates(client).id) + props.mode} {...props} />;
 }
 
 function AssistantSession({
+  mode,
   focused = true,
   onArticles,
   onOpenWork,
@@ -179,7 +181,7 @@ function AssistantSession({
   const insets = useSafeAreaInsets();
   const { client, status, token, changeEpoch, endpointEpoch, refreshHealth } = useSession();
   const isConnected = status === 'online' || (status === 'reconnecting' && token.trim() !== '');
-  const [mode, setMode] = useState<'shared' | 'assistant'>('shared');
+
   const shared = mode === 'shared';
   const { bot, state: feed } = useSharedBot(
     client,
@@ -203,21 +205,6 @@ function AssistantSession({
     return state;
   }, [states, boundWork?.id]);
   const viewport = useChatViewport(shared ? bot.reading : reading);
-  const resetViewport = viewport.reset;
-  useEffect(() => {
-    if (shared && feed.unsupported && !feed.draft && !feed.tasks.length && !feed.unconfirmed) {
-      resetViewport(reading.offset);
-      setMode('assistant');
-    }
-  }, [
-    feed.unsupported,
-    feed.draft,
-    feed.tasks.length,
-    feed.unconfirmed,
-    shared,
-    reading,
-    resetViewport,
-  ]);
   const { listRef, scrollToBottom } = viewport;
   const keyboardVisible = viewport.keyboardHeight > 0;
   const [recent, setRecent] = useState<{
@@ -238,13 +225,17 @@ function AssistantSession({
   const threadSequence = useRef(0);
   const bindingSequence = useRef(0);
 
-  const tabBarTop = Math.max(insets.bottom - 14, 10) + 60;
+  const canvas = isDark ? '#000' : '#fff';
+  const subtle = isDark ? '#202020' : '#f2f2f4';
   const closedComposerMargin =
     floatingTabClearance >= TAB_BAR_CLEARANCE
-      ? Math.max(floatingTabClearance + 8, tabBarTop + 12)
-      : floatingTabClearance === 0
-        ? Math.max(insets.bottom, 10)
-        : Math.max(floatingTabClearance, insets.bottom + 8);
+      ? tabClearance(insets.bottom) + 5
+      : floatingTabClearance;
+  const chatScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const [homeJob, setHomeJob] = useState<string | null>(null);
+  const [question, setQuestion] = useState('');
+  const [pendingHome, setPendingHome] = useState(reading.pending);
+  const [turns, setTurns] = useState(reading.turns ?? []);
   const composerBottomMargin = keyboardVisible ? 8 : closedComposerMargin;
 
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
@@ -254,7 +245,7 @@ function AssistantSession({
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [undoingId, setUndoingId] = useState<string | null>(null);
   const [deletingDraft, setDeletingDraft] = useState(false);
-  const [draft, setDraftState] = useState(reading.draft);
+  const [draft, setDraftState] = useState(reading.pending?.text ?? reading.draft);
   const setDraft = (text: string) => {
     reading.draft = text;
     setDraftState(text);
@@ -352,7 +343,12 @@ function AssistantSession({
       setOutputLanguage(prefs.output_language);
 
       const remembered = prefs.last_models.rewrite ?? prefs.last_models.suggestions ?? null;
-      if (remembered !== null) {
+      if (
+        remembered !== null &&
+        modelsRes.items.some(
+          (i) => i.provider === remembered.provider && i.model === remembered.model,
+        )
+      ) {
         setSelectedModel(remembered);
       } else {
         const def = modelsRes.items.find((i) => i.default) ?? modelsRes.items[0] ?? null;
@@ -442,8 +438,8 @@ function AssistantSession({
   );
 
   useEffect(() => {
-    void fetchModelsAndPreferences();
-  }, [fetchModelsAndPreferences]);
+    if (focused) void fetchModelsAndPreferences();
+  }, [fetchModelsAndPreferences, focused]);
 
   useEffect(() => {
     if (shared || !boundWork?.id || !isConnected || sending) return;
@@ -549,7 +545,8 @@ function AssistantSession({
     setLoadingThread(work !== null);
     setMessages([]);
     setBoundWork(work);
-    setDraftState(states.get(id ?? '')?.draft ?? '');
+    setPendingHome(states.get(id ?? '')?.pending);
+    setDraftState(states.get(id ?? '')?.pending?.text ?? states.get(id ?? '')?.draft ?? '');
     viewport.reset(states.get(id ?? '')?.offset);
     setSelectedParagraphIdx(null);
     setSelectedVariantTarget(null);
@@ -736,12 +733,12 @@ function AssistantSession({
     setError(null);
     hapticLight();
     scrollToBottom();
-    if (intent === 'greeting' || intent === 'clarify') {
+    if (intent === 'greeting') {
       bindingSequence.current++;
-      if (intent === 'greeting') setDraft('');
+      setDraft('');
       setLocal({
         query: cleanText,
-        reply: t(intent === 'greeting' ? 'mobile.botHi' : 'mobile.botClarify'),
+        reply: t('mobile.botHi'),
       });
       return;
     }
@@ -752,6 +749,77 @@ function AssistantSession({
     const generating =
       intent === 'draft' || (continuation && command === undefined && overrideTarget === undefined);
     try {
+      if (intent === 'chat') {
+        if (!selectedModel && !reading.pending) {
+          setError(t('mobile.botCallFailedFallback'));
+          setModelSheetOpen(true);
+          return;
+        }
+        if (reading.pending && reading.pending.text !== cleanText) {
+          setError(t('bot.uncertain'));
+          return;
+        }
+        const request =
+          reading.pending ??
+          (selectedModel &&
+            homeRequest(
+              cleanText,
+              turns,
+              selectedModel,
+              outputLanguage,
+              createIdempotencyKey('home'),
+            ));
+        if (!request) return;
+        reading.pending = request;
+        const live = () => mountedRef.current;
+        setQuestion(cleanText);
+        setPendingHome(undefined);
+        setDraft('');
+        try {
+          let job = request.jobId
+            ? await client.ai.job(request.jobId)
+            : (await client.ai.submit(request.input, { idempotencyKey: request.key })).job;
+          request.jobId = job.id;
+          if (!live()) return;
+          setHomeJob(job.id);
+          while (job.status === 'queued' || job.status === 'running') {
+            await new Promise<void>((resolve) => {
+              setTimeout(resolve, 700);
+            });
+            if (!live()) return;
+            job = await client.ai.job(job.id);
+            if (!live()) return;
+          }
+          delete reading.pending;
+          if (job.status === 'cancelled') {
+            setDraft(cleanText);
+            return;
+          }
+          if (job.status !== 'succeeded' || !job.result?.text.trim()) {
+            setDraft(cleanText);
+            setError(
+              t('mobile.botCallFailed', { reason: job.error ?? t('mobile.botCallFailedFallback') }),
+            );
+            return;
+          }
+          const next = [...turns, { query: cleanText, reply: job.result.text.trim() }];
+          reading.turns = next;
+          setTurns(next);
+        } catch (err) {
+          if (!live()) return;
+          if (err instanceof ApiError && err.status >= 400 && err.status < 500 && !request.jobId)
+            delete reading.pending;
+          setDraft(cleanText);
+          setPendingHome(reading.pending);
+          setError((reading.pending ? t('bot.uncertain') + ' · ' : '') + formatApiError(err));
+        } finally {
+          if (mountedRef.current) {
+            setQuestion('');
+            setHomeJob(null);
+          }
+        }
+        return;
+      }
       if (intent === 'library') {
         try {
           const result = await countArticles(client, cleanText);
@@ -905,8 +973,12 @@ function AssistantSession({
     if (!boundWork) {
       setDraft('');
       delete reading.creation;
+      reading.reply = null;
+      delete reading.pending;
+      delete reading.turns;
+      setPendingHome(undefined);
+      setTurns([]);
     }
-    if (!boundWork) reading.reply = null;
     selectWork(null);
   };
 
@@ -1195,7 +1267,7 @@ function AssistantSession({
 
   const composerPlaceholder =
     boundWork === null
-      ? t(drafting ? 'mobile.botDraftHint' : 'mobile.botPlaceholderUnbound')
+      ? t(drafting ? 'mobile.botDraftHint' : 'mobile.homePlaceholder')
       : activeParagraph !== null
         ? t('mobile.botPlaceholderParagraph', {
             label: t('mobile.botTargetParagraphShort', { n: activeParagraph.index }),
@@ -1448,19 +1520,12 @@ function AssistantSession({
         style={[
           styles.root,
           styles.disconnectedWrap,
-          { backgroundColor: colors.bg, paddingBottom: closedComposerMargin },
+          { backgroundColor: canvas, paddingBottom: closedComposerMargin },
         ]}
       >
-        <View
-          style={[
-            styles.disconnectedCard,
-            {
-              backgroundColor: colors.surface,
-            },
-          ]}
-        >
-          <View style={[styles.disconnectedIcon, { backgroundColor: colors.fill }]}>
-            <SymbolIcon name="sparkles" size={24} color={v2.accentAi} />
+        <View style={styles.disconnectedCard}>
+          <View style={[styles.disconnectedIcon, { backgroundColor: subtle }]}>
+            <SymbolIcon name="laptopcomputer.and.iphone" size={26} color={colors.ink} />
           </View>
           <Text style={[styles.disconnectedTitle, { color: colors.ink }]}>
             {t('mobile.botNotConnectedTitle')}
@@ -1469,16 +1534,17 @@ function AssistantSession({
             {t('mobile.botNotConnectedDesc')}
           </Text>
           <Pressable
+            accessibilityRole="button"
             onPress={handleGoConnect}
             style={({ pressed }) => [
               styles.disconnectedCta,
               {
-                backgroundColor: colors.accent,
+                backgroundColor: colors.ink,
                 transform: [{ scale: pressed ? 0.98 : 1 }],
               },
             ]}
           >
-            <Text style={[styles.disconnectedCtaText, { color: colors.onAccent }]}>
+            <Text style={[styles.disconnectedCtaText, { color: canvas }]}>
               {t('mobile.worksGoConnect')}
             </Text>
           </Pressable>
@@ -1524,7 +1590,7 @@ function AssistantSession({
             const projectId = local.summary?.project?.id;
             requestArticles(projectId);
             if (onArticles) onArticles(projectId);
-            else router.dismissTo('/');
+            else router.navigate('/works');
           })}
         </>
       )}
@@ -1538,7 +1604,7 @@ function AssistantSession({
   const sendingNow = shared ? feed.sending : sending;
   const disabled = shared
     ? !isConnected || feed.unsupported || checking || feed.sending || !!feed.unconfirmed
-    : sending || deletingDraft || analyzingVideo;
+    : sending || deletingDraft || analyzingVideo || Boolean(!boundWork && pendingHome);
   const creating = !shared && (drafting || continuation);
   const sendLabel = continuation
     ? t('mobile.botResumeDraft')
@@ -1546,23 +1612,47 @@ function AssistantSession({
       ? t('mobile.botDraftAction')
       : t('mobile.botSendA11y');
   const canAppend = boundWork?.type === 'article' && boundWork.storage_mode === 'managed';
+  const beginDraft = (idea?: string) => {
+    if (busy.current || analyzingVideo) return;
+    hapticSelection();
+    setDrafting(true);
+    setLocal(null);
+    if (idea && !draft.trim()) setDraft(idea.slice(0, 4000));
+    composer.current?.focus();
+  };
   const showActions = () => {
     Keyboard.dismiss();
     if (shared) {
       setWorkPickerOpen(true);
       return;
     }
-    const choose = t(boundWork ? 'mobile.botSwitchWork' : 'mobile.botSelectWork');
+    if (!boundWork) {
+      const options = [
+        t('mobile.botSelectWork'),
+        t('mobile.botCardDraftTitle'),
+        t('mobile.botVideoToDraft'),
+        t('mobile.botAskCount'),
+        t('common.cancel'),
+      ];
+      ActionSheetIOS.showActionSheetWithOptions({ options, cancelButtonIndex: 4 }, (index) => {
+        if (index === 0) setWorkPickerOpen(true);
+        if (index === 1) beginDraft();
+        if (index === 2) void openVideoPicker();
+        if (index === 3) void sendMessage(t('mobile.botCountQuery'));
+      });
+      return;
+    }
+    const choose = t('mobile.botSwitchWork');
     ActionSheetIOS.showActionSheetWithOptions(
       {
         options: [choose, t('mobile.botAppendImage'), t('common.cancel')],
         disabledButtonIndices: canAppend ? [] : [1],
         cancelButtonIndex: 2,
-        title: boundWork?.title ?? t('mobile.botNoWorkAttached'),
+        title: boundWork.title || t('mobile.botNoWorkAttached'),
       },
       (index) => {
         if (index === 0) setWorkPickerOpen(true);
-        if (index === 1 && boundWork) setInsertAssetOpen(true);
+        if (index === 1) setInsertAssetOpen(true);
       },
     );
   };
@@ -1571,39 +1661,62 @@ function AssistantSession({
       ref={viewport.root}
       onLayout={viewport.measure}
       collapsable={false}
-      style={[styles.root, { backgroundColor: colors.bg, paddingBottom: viewport.keyboardHeight }]}
+      style={[styles.root, { backgroundColor: canvas, paddingBottom: viewport.keyboardHeight }]}
     >
       <View style={styles.modeRow}>
-        <View style={{ flex: 1 }}>
-          <SegmentedControl<'shared' | 'assistant'>
-            options={[
-              {
-                value: 'shared',
-                label: pickCopy(locale, {
-                  zhHant: '共用 Bot',
-                  zhHans: '共用 Bot',
-                  en: 'Shared Bot',
-                }),
-              },
-              {
-                value: 'assistant',
-                label: pickCopy(locale, {
-                  zhHant: '單篇助手',
-                  zhHans: '单篇助手',
-                  en: 'Work assistant',
-                }),
-              },
-            ]}
-            value={mode}
-            large
-            onChange={(next) => {
-              if (busy.current || analyzingVideo || deletingDraft || checking) return;
-              bindingSequence.current++;
-              viewport.reset(next === 'shared' ? bot.reading.offset : reading.offset);
-              setError(null);
-              setMode(next);
-            }}
+        <Pressable
+          accessibilityRole="button"
+          disabled={disabled || analyzingVideo}
+          accessibilityLabel={
+            shared
+              ? t('mobile.headerConnection')
+              : pickCopy(locale, { zhHant: '對話設定', zhHans: '对话设置', en: 'Chat settings' })
+          }
+          onPress={() => {
+            Keyboard.dismiss();
+            hapticLight();
+            if (shared) handleGoConnect();
+            else setContextSheetOpen(true);
+          }}
+          style={({ pressed }) => [
+            styles.modelButton,
+            { backgroundColor: subtle, opacity: pressed ? 0.64 : 1 },
+          ]}
+        >
+          <SymbolIcon
+            name={shared ? 'laptopcomputer' : 'line.3.horizontal.decrease'}
+            size={19}
+            color={colors.ink}
           />
+        </Pressable>
+        <View style={{ flex: 1, alignItems: 'center' }}>
+          {shared ? (
+            <Text
+              accessibilityRole="header"
+              style={{ color: colors.ink, fontSize: 17, fontWeight: '600' }}
+            >
+              Bot
+            </Text>
+          ) : boundWork ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setContextSheetOpen(true);
+              }}
+              disabled={disabled}
+              style={{ alignItems: 'center', maxWidth: '100%' }}
+            >
+              <Text
+                numberOfLines={1}
+                style={{ color: colors.ink, fontWeight: '600', fontSize: 16 }}
+              >
+                {boundWork.title || t('mobile.untitledWork')}
+              </Text>
+              <Text numberOfLines={1} style={{ color: colors.ink2, fontSize: 12 }}>
+                {activeTargetLabel} ﹀
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
         <Pressable
           accessibilityRole="button"
@@ -1611,14 +1724,34 @@ function AssistantSession({
           accessibilityValue={{ text: selectedModel?.model ?? t('mobile.botDefaultModel') }}
           disabled={!isConnected || sending || analyzingVideo || deletingDraft}
           onPress={() => {
+            Keyboard.dismiss();
             setModelSheetOpen(true);
           }}
-          style={styles.modelButton}
+          style={({ pressed }) => [
+            styles.modelButton,
+            { backgroundColor: subtle, opacity: pressed ? 0.64 : 1 },
+          ]}
         >
-          <SymbolIcon name="cpu" size={20} color={colors.accent} />
+          <SymbolIcon name="slider.horizontal.3" size={19} color={colors.ink} />
         </Pressable>
       </View>
-      {feed.unsupported && (
+      {!shared && !boundWork && pendingHome && !sending && (
+        <View style={[styles.banner, { backgroundColor: colors.fill }]}>
+          <Text numberOfLines={2} style={[styles.bannerText, { color: colors.ink }]}>
+            {t('bot.uncertain')} · {pendingHome.text}
+          </Text>
+          {action(t('common.retry'), () => {
+            void sendMessage(pendingHome.text);
+          })}
+          {action(t('common.cancel'), () => {
+            delete reading.pending;
+            setPendingHome(undefined);
+            setError(null);
+            setDraftState(pendingHome.text);
+          })}
+        </View>
+      )}
+      {shared && feed.unsupported && (
         <View style={[styles.banner, { backgroundColor: colors.fill }]}>
           <Text style={[styles.bannerText, { color: colors.ink2 }]}>
             {pickCopy(locale, {
@@ -1638,66 +1771,7 @@ function AssistantSession({
           reconnect={() => void refreshHealth()}
           onConnect={handleGoConnect}
         />
-      ) : (
-        <View style={styles.topContextWrap}>
-          <LiquidGlassView
-            variant="regular"
-            radius={20}
-            elevated={false}
-            contentStyle={styles.topContextInner}
-          >
-            <Pressable
-              onPress={() => {
-                hapticLight();
-                if (!busy.current && !deletingDraft && !analyzingVideo) setContextSheetOpen(true);
-              }}
-              hitSlop={4}
-              accessibilityRole="button"
-              accessibilityLabel={
-                boundWork !== null
-                  ? boundWork.title || t('mobile.untitledWork')
-                  : t('mobile.botFreeCreation')
-              }
-              style={({ pressed }) => [
-                styles.contextPillBtn,
-                { backgroundColor: pressed ? colors.fill : 'transparent' },
-              ]}
-            >
-              <View
-                style={[
-                  styles.contextPillIconWrap,
-                  {
-                    backgroundColor: isDark
-                      ? 'rgba(255, 255, 255, 0.08)'
-                      : 'rgba(0, 122, 255, 0.08)',
-                  },
-                ]}
-              >
-                <SymbolIcon
-                  name={boundWork !== null ? 'doc.text.fill' : 'sparkles'}
-                  size={14}
-                  color={boundWork !== null ? colors.accent : v2.accentAi}
-                />
-              </View>
-              <View style={styles.contextPillBody}>
-                <Text style={[styles.contextPillTitle, { color: colors.ink }]} numberOfLines={1}>
-                  {boundWork !== null
-                    ? boundWork.title || t('mobile.untitledWork')
-                    : t(drafting ? 'mobile.botCardDraftTitle' : 'mobile.botFreeCreation')}
-                </Text>
-                <View style={styles.contextPillSubRow}>
-                  <Text style={[styles.contextPillSub, { color: colors.ink2 }]} numberOfLines={1}>
-                    {boundWork !== null
-                      ? activeTargetLabel
-                      : t(drafting ? 'mobile.botDraftAction' : 'mobile.botReadOnly')}
-                  </Text>
-                </View>
-              </View>
-              <SymbolIcon name="chevron.down" size={12} color={colors.ink3} />
-            </Pressable>
-          </LiquidGlassView>
-        </View>
-      )}
+      ) : null}
 
       {/* Dismissible Top-Level Error Banner (only for non-bubble errors) */}
       {error !== null && (
@@ -1734,136 +1808,86 @@ function AssistantSession({
         />
       ) : boundWork === null ? (
         <ScrollView
-          contentContainerStyle={styles.welcomeScroll}
-          showsVerticalScrollIndicator={false}
+          ref={chatScroll}
+          contentContainerStyle={[
+            styles.welcomeScroll,
+            (turns.length > 0 || question || local) && !drafting
+              ? { justifyContent: 'flex-start' }
+              : null,
+          ]}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          onContentSizeChange={() => {
+            if (question || turns.length || local)
+              chatScroll.current?.scrollToEnd({ animated: false });
+          }}
         >
-          <View style={styles.welcomeEditorial}>
-            {recent && !drafting && !keyboardVisible && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('mobile.botResume') + ' · ' + recent.title}
-                onPress={() => void bindWorkById(recent.id)}
-                style={({ pressed }) => [
-                  styles.localCard,
-                  { backgroundColor: pressed ? colors.fill : colors.surface },
-                ]}
-              >
-                <Text style={{ color: colors.accent, fontWeight: '600' }}>
-                  {t('mobile.botResume')} · {formatWhen(recent.date)}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={{ color: colors.ink, fontWeight: '600', fontSize: 17 }}
-                >
-                  {recent.title}
-                </Text>
-                {recent.preview !== '' && (
-                  <Text numberOfLines={1} style={{ color: colors.ink2 }}>
-                    {recent.preview}
-                  </Text>
-                )}
-              </Pressable>
-            )}
-            {replyCard}
-            {!local && !keyboardVisible && (
-              <>
-                <View style={[styles.welcomeEmblem, { backgroundColor: colors.surface }]}>
-                  <SymbolIcon name="sparkles" size={22} color={v2.accentAi} />
+          {drafting ? (
+            <View style={styles.welcomeEditorial}>
+              <Text style={[styles.welcomeTitle, { color: colors.ink }]}>
+                {t('mobile.botCardDraftTitle')}
+              </Text>
+              <Text style={[styles.welcomeLead, { color: colors.ink2, textAlign: 'center' }]}>
+                {t('mobile.botDraftInfo')}
+              </Text>
+              {replyCard}
+              {action(t('common.cancel'), () => {
+                setDrafting(false);
+              })}
+            </View>
+          ) : turns.length || question || local ? (
+            <View style={{ gap: 20 }}>
+              {turns.map((turn, i) => (
+                <View key={String(i)} style={{ gap: 14 }}>
+                  <View style={[styles.homeBubble, { backgroundColor: subtle }]}>
+                    <Text selectable style={[styles.msgText, { color: colors.ink }]}>
+                      {turn.query}
+                    </Text>
+                  </View>
+                  <ChatMarkdownText text={turn.reply} color={colors.ink} />
                 </View>
-                <Text style={[styles.welcomeTitle, { color: colors.ink }]} numberOfLines={1}>
-                  {t(drafting ? 'mobile.botCardDraftTitle' : 'mobile.botWelcomeUnboundTitle')}
-                </Text>
-              </>
-            )}
-            {drafting ? (
-              <>
-                {!local && (
-                  <Text style={[styles.welcomeLead, { color: colors.ink2 }]}>
-                    {t('mobile.botDraftInfo')}
-                  </Text>
-                )}
-                {action(t('common.cancel'), () => {
-                  setDrafting(false);
-                })}
-              </>
-            ) : (
-              <View style={styles.starterChipList}>
-                {action(t('mobile.botAskCount'), () => void sendMessage(t('mobile.botCountQuery')))}
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t(
-                    draft.trim() ? 'mobile.botDraftFromText' : 'mobile.botCardDraftTitle',
-                  )}
-                  disabled={sending}
-                  onPress={() => {
-                    hapticSelection();
-                    setDrafting(true);
-                    setLocal(null);
-                    composer.current?.focus();
-                  }}
-                  style={({ pressed }) => [
-                    styles.starterChip,
-                    {
-                      backgroundColor: pressed ? colors.fill : colors.surface,
-                      transform: [{ scale: pressed ? 0.985 : 1 }],
-                    },
-                  ]}
-                >
-                  <SymbolIcon name="sparkles" size={14} color={v2.accentAi} />
-                  <Text style={[styles.starterChipText, { color: colors.ink }]} numberOfLines={1}>
-                    {t(draft.trim() ? 'mobile.botDraftFromText' : 'mobile.botCardDraftTitle')}
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => {
-                    hapticSelection();
-                    setWorkPickerOpen(true);
-                  }}
-                  style={({ pressed }) => [
-                    styles.starterChip,
-                    {
-                      backgroundColor: pressed ? colors.fill : colors.surface,
-                      transform: [{ scale: pressed ? 0.985 : 1 }],
-                    },
-                  ]}
-                >
-                  <SymbolIcon name="doc.text" size={14} color={colors.accent} />
-                  <Text style={[styles.starterChipText, { color: colors.ink }]} numberOfLines={1}>
-                    {t('mobile.botSelectWork')}
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => {
-                    void openVideoPicker();
-                  }}
-                  disabled={analyzingVideo}
-                  style={({ pressed }) => [
-                    styles.starterChip,
-                    {
-                      backgroundColor: pressed ? colors.fill : colors.surface,
-                      transform: [{ scale: pressed ? 0.985 : 1 }],
-                    },
-                  ]}
-                >
-                  {analyzingVideo ? (
-                    <ActivityIndicator size="small" color={v2.accentAi} />
-                  ) : (
-                    <SymbolIcon name="film" size={14} color={colors.ink2} />
-                  )}
-                  <Text style={[styles.starterChipText, { color: colors.ink }]} numberOfLines={1}>
-                    {analyzingVideo ? t('mobile.botAnalyzingVideo') : t('mobile.botCardVideoTitle')}
-                  </Text>
-                </Pressable>
-              </View>
-            )}
-            {!drafting &&
-              (recent || local) &&
-              action(t('mobile.botNewSession'), resetToFreeCreation)}
-          </View>
+              ))}
+              {question !== '' && (
+                <View style={{ gap: 12 }}>
+                  <View style={[styles.homeBubble, { backgroundColor: subtle }]}>
+                    <Text style={[styles.msgText, { color: colors.ink }]}>{question}</Text>
+                  </View>
+                  <ActivityIndicator
+                    style={{ alignSelf: 'flex-start' }}
+                    color={colors.ink2}
+                    accessibilityLabel={t('bot.running')}
+                  />
+                </View>
+              )}
+              {replyCard}
+              {!sending && !keyboardVisible && (
+                <View style={styles.starterChipList}>
+                  {turns.length > 0 &&
+                    !local &&
+                    action(t('mobile.botDraftFromText'), () => {
+                      beginDraft(turns.at(-1)?.reply);
+                    })}
+                  {action(t('mobile.botNewSession'), resetToFreeCreation)}
+                </View>
+              )}
+            </View>
+          ) : (
+            <HomeWelcome
+              recent={recent}
+              busy={disabled}
+              resume={() => {
+                if (recent) void bindWorkById(recent.id);
+              }}
+              count={() => void sendMessage(t('mobile.botCountQuery'))}
+              create={() => {
+                beginDraft();
+              }}
+              pick={() => {
+                setWorkPickerOpen(true);
+              }}
+              video={() => void openVideoPicker()}
+            />
+          )}
         </ScrollView>
       ) : loadingThread && messages.length === 0 ? (
         <View style={styles.centerLoading}>
@@ -2264,71 +2288,87 @@ function AssistantSession({
           </View>
         )}
 
-        <LiquidGlassView
-          variant="regular"
-          radius={24}
-          elevated
-          style={styles.composerOuter}
-          contentStyle={styles.composerInner}
-        >
+        <View style={[styles.composerOuter, styles.composerInner, { backgroundColor: subtle }]}>
           <Pressable
             onPress={showActions}
-            disabled={disabled}
+            disabled={disabled || analyzingVideo}
             hitSlop={4}
             accessibilityRole="button"
             accessibilityLabel={
-              shared && feed.target
-                ? t('mobile.botSwitchWork')
-                : boundWork && !shared
-                  ? t('mobile.botSwitchWork') + ' / ' + t('mobile.botAppendImage')
-                  : t('mobile.botSelectWork')
+              !shared && !boundWork
+                ? t('mobile.homeSuggestions')
+                : shared && feed.target
+                  ? t('mobile.botSwitchWork')
+                  : boundWork && !shared
+                    ? t('mobile.botSwitchWork') + ' / ' + t('mobile.botAppendImage')
+                    : t('mobile.botSelectWork')
             }
             style={({ pressed }) => [
               styles.composerCircleBtn,
               {
-                backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(36, 36, 41, 0.06)',
+                backgroundColor: 'transparent',
                 opacity: pressed ? 0.7 : 1,
               },
             ]}
           >
-            <SymbolIcon name="plus" size={16} color={colors.ink} />
+            <SymbolIcon name="plus" size={20} color={colors.ink} />
           </Pressable>
 
           <TextInput
             ref={composer}
             value={input}
-            editable={shared || !sendingNow}
+            editable={shared || !disabled}
             accessibilityLabel={inputHint}
+            accessibilityHint={
+              !shared && !boundWork && !drafting ? t('mobile.homeScope') : undefined
+            }
             onChangeText={shared ? bot.setDraft : setDraft}
             placeholder={shared ? inputHint : (sendingLabel ?? inputHint)}
-            placeholderTextColor={colors.ink3}
+            placeholderTextColor={colors.ink2}
             multiline
             maxLength={shared ? 16000 : 4000}
-            style={[styles.composerInput, { color: colors.ink }]}
+            style={[
+              styles.composerInput,
+              {
+                color: colors.ink,
+                textAlign: !input && !creating && !keyboardVisible ? 'center' : 'left',
+              },
+            ]}
           />
 
           <Pressable
             onPress={() => {
+              if (homeJob) {
+                void client.ai.cancel(homeJob).catch((err: unknown) => {
+                  if (mountedRef.current) setError(formatApiError(err));
+                });
+                return;
+              }
               if (shared) {
                 hapticLight();
                 scrollToBottom();
                 void bot.send(delivery(input, feed.target, selectedModel, outputLanguage, true));
               } else void sendMessage(draft);
             }}
-            disabled={disabled || input.trim() === ''}
+            disabled={!homeJob && (disabled || input.trim() === '')}
             hitSlop={4}
             accessibilityRole="button"
-            accessibilityLabel={shared ? t('mobile.botSendA11y') : sendLabel}
+            accessibilityLabel={
+              homeJob ? t('ai.stop') : shared ? t('mobile.botSendA11y') : sendLabel
+            }
             style={({ pressed }) => [
               styles.composerCircleBtn,
               creating && { width: 'auto', minWidth: 100, paddingHorizontal: 12, flexShrink: 0 },
               {
-                backgroundColor: input.trim() !== '' && !disabled ? colors.accent : colors.sunken,
+                backgroundColor:
+                  homeJob || (input.trim() !== '' && !disabled) ? colors.ink : 'transparent',
                 opacity: pressed ? 0.78 : 1,
               },
             ]}
           >
-            {sendingNow ? (
+            {homeJob ? (
+              <SymbolIcon name="stop.fill" size={14} color={canvas} />
+            ) : sendingNow ? (
               <ActivityIndicator size="small" color={colors.ink3} />
             ) : creating ? (
               <Text
@@ -2337,7 +2377,7 @@ function AssistantSession({
                 style={{
                   fontSize: 14,
                   fontWeight: '600',
-                  color: input.trim() ? colors.onAccent : colors.ink2,
+                  color: input.trim() ? canvas : colors.ink2,
                 }}
               >
                 {sendLabel}
@@ -2346,11 +2386,11 @@ function AssistantSession({
               <SymbolIcon
                 name="arrow.up"
                 size={16}
-                color={input.trim() !== '' ? colors.onAccent : colors.ink3}
+                color={input.trim() !== '' && !disabled ? canvas : colors.ink2}
               />
             )}
           </Pressable>
-        </LiquidGlassView>
+        </View>
       </View>
 
       {/* Unified Context Sheet (Work / Scope / Model / New Chat / Delete Draft) */}
@@ -2380,6 +2420,8 @@ function AssistantSession({
               onPress={() => {
                 setContextSheetOpen(false);
               }}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.close')}
               hitSlop={8}
               style={[styles.sheetCloseBtn, { backgroundColor: colors.sunken }]}
             >
@@ -2826,6 +2868,8 @@ function AssistantSession({
               onPress={() => {
                 setVideoPickerOpen(false);
               }}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.close')}
               hitSlop={8}
               style={[styles.sheetCloseBtn, { backgroundColor: colors.sunken }]}
             >
@@ -2908,6 +2952,8 @@ function AssistantSession({
               onPress={() => {
                 setScopePickerOpen(false);
               }}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.close')}
               hitSlop={8}
               style={[styles.sheetCloseBtn, { backgroundColor: colors.sunken }]}
             >
@@ -3047,7 +3093,7 @@ function AssistantSession({
           void handleSelectLanguage(lang);
         }}
         onRefreshModels={() => {
-          void fetchModelsAndPreferences();
+          if (focused) void fetchModelsAndPreferences();
         }}
       />
 
@@ -3145,12 +3191,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     gap: 8,
-    minHeight: 44,
+    minHeight: 56,
     maxWidth: 720,
     width: '100%',
     alignSelf: 'center',
   },
-  modelButton: { height: 44, width: 44, alignItems: 'center', justifyContent: 'center' },
+  modelButton: {
+    height: 44,
+    width: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   targetRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3167,50 +3219,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     gap: 8,
   },
-  topContextWrap: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 6,
-  },
-  topContextInner: {
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    justifyContent: 'center',
-  },
-  contextPillBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 16,
-    borderCurve: 'continuous',
-  },
-  contextPillIconWrap: {
-    width: 30,
-    height: 30,
-    borderRadius: 10,
-    borderCurve: 'continuous',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  contextPillBody: {
-    flex: 1,
-    gap: 1,
-  },
   contextPillTitle: {
     fontSize: 14.5,
     fontWeight: '600',
     letterSpacing: -0.15,
-  },
-  contextPillSubRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  contextPillSub: {
-    fontSize: 12,
-    fontWeight: '500',
   },
   banner: {
     flexDirection: 'row',
@@ -3309,13 +3321,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 14,
   },
-  welcomeEmblem: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    borderCurve: 'continuous',
-    alignItems: 'center',
-    justifyContent: 'center',
+  homeBubble: {
+    alignSelf: 'flex-end',
+    maxWidth: '87%',
+    borderRadius: 21,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
   },
   welcomeTitle: {
     fontSize: 20,
@@ -3488,6 +3499,9 @@ const styles = StyleSheet.create({
   composerDock: {
     gap: 8,
     paddingTop: 4,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
   },
   quickChipsContainer: {
     position: 'relative',
@@ -3523,16 +3537,16 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   composerOuter: {
-    marginHorizontal: 16,
-    maxWidth: 720,
-    alignSelf: 'stretch',
+    marginHorizontal: 18,
+    borderRadius: 24,
+    borderCurve: 'continuous',
   },
   composerInner: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    padding: 6,
-    gap: 8,
-    minHeight: 48,
+    padding: 5,
+    gap: 4,
+    minHeight: 46,
   },
   composerCircleBtn: {
     width: 36,
@@ -3543,11 +3557,11 @@ const styles = StyleSheet.create({
   },
   composerInput: {
     flex: 1,
-    fontSize: 15,
-    lineHeight: 20,
-    maxHeight: 120,
+    fontSize: 16,
+    lineHeight: 21,
+    maxHeight: 124,
     paddingVertical: 7,
-    paddingHorizontal: 4,
+    paddingHorizontal: 3,
   },
   sheetRoot: {
     flex: 1,
