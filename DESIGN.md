@@ -4,7 +4,7 @@
 
 > **狀態（2026-11-16）**：
 > - 已確認：平台結構、互動合約、原型流程與驗收，均來自 [實施方案](docs/AI创作内容工作台_产品与技术实施方案_v1.0.md) 第 5–7 節。
-> - 目前在第一期，只設計和實作 Mac 端（使用者 2026-11-16 決定，見 [決策記錄](docs/decisions.md)）。下面的 iPhone、iPad 章節保留為第二期的基線，現在不設計、不實作、不驗收。
+> - 第一期以 Mac 為主。第二期 iPhone、iPad 的現行互動以[移動端設計規範](docs/design/mobile-liquid-glass.md)與已核准任務為準。
 > - 已確認：視覺方向「暖白克制」，見[視覺基線](#視覺基線已核准-pt-20261116-001)（使用者 2026-11-16 核准 PT-20261116-001）。正式程式碼依視覺基線與語義 token 實作。
 > - 尚未確認：軟體名稱與標誌、正式圖示庫。
 
@@ -263,7 +263,7 @@
 ### iPhone
 
 - 作品列表、搜尋、編輯、平台預覽、視頻播放、AI 對話與改寫操作、上傳本機素材。
-- 頂層導航採用**浮動膠囊底部導航列（Floating Capsule Bottom Tab Bar）**，固定四個分頁：`AI Bot`、`作品`、`素材`、`設置`。
+- 頂層導航採用**浮動膠囊底部導航列（Floating Capsule Bottom Tab Bar）**，固定為「作品、素材、設置」三分頁，右側獨立 AI 按鈕打開全螢幕 AI 創作助手。
 - 視覺與互動採用 **Liquid Glass（液態玻璃）雙層分離架構**：浮動玻璃導航／控制層 + 與 Mac v2 對齊的純淨單層內容畫布；詳見下方[移動端（iPhone／iPad）Liquid Glass 設計規範](#移動端iphoneipadliquid-glass-設計規範)與完整專篇 [docs/design/mobile-liquid-glass.md](docs/design/mobile-liquid-glass.md)。
 
 ### iPad
@@ -759,10 +759,10 @@ v2 每一處狀態變化的逐項規格是 [v2 動效清單](docs/qc161/motion-v
 
 ### 移動端七大核心元件合約
 
-1. **浮動膠囊底部導航列（`AI Bot`、`作品`、`素材`、`設置`）**：iOS 26+ 可走 `expo-router/native-tabs` 原生液態玻璃分頁列；自訂 `<LiquidGlassTabBar>` 高 `60pt`、左右邊距 `20pt`（最大寬 `420pt`）、底距 `max(insets.bottom - 8, 12)`、內距 `4pt`、內部同心滑塊高 `52pt`（Reanimated 無回彈彈簧滑動 + `hapticSelection()`）。頁面捲動區必設 `paddingBottom: 60 + bottomOffset + 20`，進入二級編輯頁或鍵盤彈出時自動隱藏。
+1. **浮動膠囊底部導航列（作品、素材、設置，另有獨立 AI 入口）**：iOS 26+ 可走 `expo-router/native-tabs` 原生液態玻璃分頁列；自訂 `<LiquidGlassTabBar>` 高 `60pt`、左右邊距 `20pt`（最大寬 `420pt`）、底距 `max(insets.bottom - 8, 12)`、內距 `4pt`、內部同心滑塊高 `52pt`（Reanimated 無回彈彈簧滑動 + `hapticSelection()`）。頁面捲動區必設 `paddingBottom: 60 + bottomOffset + 20`，進入二級編輯頁或鍵盤彈出時自動隱藏。
 2. **透明頂欄與浮動動作群**：頂部返回圓鈕、`ConnectionPill`（`28pt` 視覺高 + `hitSlop={8}`、`6×6pt` 語義點 + 等寬延遲毫秒、`glass.regular`）與新建／更多圓鈕浮於捲動內容之上，並排包入 `<LiquidGlassGroup>`；流內搜尋框採安靜 `bgHover` 表面，篩選晶片選中態用實心 `actionPrimary`，不疊第二層玻璃。
 3. **iPad 雙欄浮動外殼（`PadSplitShell`，`>= 768pt`）**：左側為四週距安全區 `12pt`、寬 `248pt`、圓角 `24pt` 的 `glass.regular` 浮動側欄（內部選中列同心圓角 `12pt`，底部內縮 `10pt` 放同心 `14pt` 單層非玻璃連線狀態卡）；右側為純淨 `bgApp` 內容畫布。`< 768pt` 自動退回單欄浮動 Tab Bar。
-4. **AI Bot 對話介面**：頂部懸浮上下文與模型切換玻璃膠囊；對話流在純淨 `bgApp` 畫布上渲染實心使用者氣泡與單層 `bgSurface` AI 結果卡（直接寫入原稿時必附版本號、新增／刪除差異預覽與一鍵撤銷，`409` 衝突轉對照）；快捷指令晶片位於底部浮動 `24pt` 玻璃輸入列上方 `8pt`（輸入列內距 `6pt`，左右 `36×36pt` 圓鈕同心 $18 + 6 = 24$，跟隨鍵盤平滑抬升，中文組字期間鎖定容器位移動畫）。
+4. **AI Bot 對話介面**：頂部膠囊顯示作品和作用範圍，模型收在選單。未綁作品先查詢或確認起草，問候與篇數查詢不建稿；對話流在純淨 `bgApp` 畫布上渲染實心使用者氣泡與單層 `bgSurface` AI 結果卡（直接寫入原稿時必附版本號、新增／刪除差異預覽與一鍵撤銷，`409` 衝突轉對照）；快捷指令晶片位於底部浮動 `24pt` 玻璃輸入列上方 `8pt`（輸入列內距 `6pt`，左右 `36×36pt` 圓鈕同心 $18 + 6 = 24$，跟隨鍵盤平滑抬升，中文組字期間鎖定容器位移動畫）。
 5. **Sheet、Modal 與彈出層**：優先採原生 `formSheet`／`pageSheet`（帶 `36×5pt` 把手），Sheet 主體為高可讀實心 `bgApp`／`bgSurface` 單層分組畫布，僅頂部關閉圓鈕與底部 `44pt` 同心雙按鈕（`radius.lg` `14pt`，間距 `10pt`）使用玻璃控制項。
 6. **單層內容卡與設置頁 Inset-Grouped 列表**：作品卡（`16pt` 圓角）與設置分組卡（`14pt` 圓角）嚴守「一組資訊一層容器 + `0.5pt` 髮絲線」，禁止邊框套邊框或 `1pt+` 粗分隔線；平台指認統一用品牌色圓角方塊圖標。
 7. **動效與觸覺**：按壓微縮 `0.985`（圓鈕 `0.96`，`80–90ms easeOut`），膠囊滑塊 `withSpring({ stiffness: 380, damping: 32, mass: 0.9 })`，大幅形態切換遵循「先隱去內容 → 容器變形 → 落位淡入」三階段編排，並配齊 `expo-haptics` 輕量觸覺回饋。

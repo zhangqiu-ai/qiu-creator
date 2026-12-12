@@ -193,6 +193,7 @@ export async function saveStoredConnection(conn: SaveStoredConnectionInput): Pro
       ? normalizeOptionalServerUrl(conn.serverUrl)
       : preferredLegacy;
   const cleanToken = conn.token.trim();
+  if (!cleanToken || cleanToken !== (await readItem(KEY_TOKEN))) await saveRecentWorkId(null);
 
   await Promise.all([
     legacyUrl === '' ? removeItem(KEY_SERVER_URL) : writeItem(KEY_SERVER_URL, legacyUrl),
@@ -241,3 +242,32 @@ export function normalizeServerUrl(raw: string): string {
 }
 
 export { isLanUrl, isLoopbackUrl, normalizeOptionalServerUrl };
+
+// A navigation bookmark only. Never put credentials or text into preferences.
+const KEY_LAST_WORK = 'qcAssistantRecentWorkId';
+
+async function workPreferences() {
+  try {
+    // Import the named binding only, without enumerating optional native modules.
+    const { Settings } = await import('./nativePreferences.ts');
+    return Settings;
+  } catch {
+    // The Node test runtime has no native preferences.
+    return null;
+  }
+}
+
+export async function loadRecentWorkId(): Promise<string | null> {
+  const preferences = await workPreferences();
+  const value: unknown = preferences
+    ? preferences.get(KEY_LAST_WORK)
+    : memoryFallback.get(KEY_LAST_WORK);
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+export async function saveRecentWorkId(id: string | null): Promise<void> {
+  const preferences = await workPreferences();
+  if (preferences) preferences.set({ [KEY_LAST_WORK]: id ?? '' });
+  else if (id === null) memoryFallback.delete(KEY_LAST_WORK);
+  else memoryFallback.set(KEY_LAST_WORK, id);
+}

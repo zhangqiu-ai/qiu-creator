@@ -3,7 +3,7 @@
     "name": "秋哥創作台",
     "slug": "qiu-creator",
     "version": "0.2.0",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/creator.png",
     "orientation": "default",
     "scheme": "qiu-creator",
     "userInterfaceStyle": "automatic",

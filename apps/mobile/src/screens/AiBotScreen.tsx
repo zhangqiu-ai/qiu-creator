@@ -20,9 +20,8 @@ import {
   Alert,
   FlatList,
   Keyboard,
-  KeyboardAvoidingView,
+  ActionSheetIOS,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -45,14 +44,20 @@ import { TAB_BAR_CLEARANCE } from '../components/LiquidGlassTabBar';
 import { LiquidGlassView } from '../components/LiquidGlassView';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { formatWhen, t, useLocale } from '../i18n';
+import { useChatViewport } from '../components/useChatViewport';
+import { assistantIntent, countArticles, readingStates, type LocalReply } from '../lib/assistant';
+import { trashConfirmed, trashDescription, trashFailed } from '../lib/workTrash';
+import { requestArticles } from '../lib/articleFilter';
+import { loadRecentWorkId, saveRecentWorkId } from '../lib/storage';
+import { imageMarkdown } from '../lib/markdown';
 import { formatApiError } from '../lib/client';
-import { createIdempotencyKey, PLATFORM_ORDER } from '../lib/format';
+import { createIdempotencyKey, PLATFORM_ORDER, workStatusLabel } from '../lib/format';
 import { hapticError, hapticLight, hapticSelection, hapticSuccess } from '../lib/haptics';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 
 export interface AiBotScreenProps {
-  /** Optional handler to open a work (used on iPad `PadSplitShell`). Defaults to `router.push`. */
+  onArticles?: (projectId?: string) => void;
   onOpenWork?: (workId: string) => void;
   /** Optional handler to jump to Mac Connection settings when disconnected. */
   onOpenConnect?: () => void;
@@ -77,6 +82,11 @@ function pickCopy(locale: string, copy: { zhHant: string; zhHans: string; en: st
   if (locale.startsWith('en')) return copy.en;
   if (locale.toLowerCase().includes('hans') || locale === 'zh-CN') return copy.zhHans;
   return copy.zhHant;
+}
+
+function authorTextForDisplay(text: string): string {
+  const prefix = t('mobile.botDraftRequest') + '\n';
+  return text.startsWith(prefix) ? text.slice(prefix.length) : text;
 }
 
 const VARIANT_FIELDS: readonly ConversationVariantField[] = ['title', 'summary', 'tags'];
@@ -146,7 +156,13 @@ function formatVideoMarkdown(
   return lines.join('\n').trim();
 }
 
-export function AiBotScreen({
+export function AiBotScreen(props: AiBotScreenProps): React.JSX.Element {
+  const { client } = useSession();
+  return <AssistantSession key={readingStates(client).id} {...props} />;
+}
+
+function AssistantSession({
+  onArticles,
   onOpenWork,
   onOpenConnect,
   floatingTabClearance = TAB_BAR_CLEARANCE,
@@ -157,44 +173,39 @@ export function AiBotScreen({
   const { client, status, token, changeEpoch } = useSession();
   const { theme } = useTheme();
   const { colors, v2, isDark, hairline } = theme;
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
-
-  const listRef = useRef<FlatList<ConversationMessage> | null>(null);
-  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const modalTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const scrollToBottom = useCallback((animated = true, delayMs = 90) => {
-    if (scrollTimerRef.current !== null) {
-      clearTimeout(scrollTimerRef.current);
+  const states = readingStates(client);
+  const [boundWork, setBoundWork] = useState<WorkDetail | null>(null);
+  const currentId = useRef<string | null>(null);
+  const reading = useMemo(() => {
+    const key = boundWork?.id ?? '';
+    let state = states.get(key);
+    if (!state) {
+      state = { draft: '' };
+      states.set(key, state);
     }
-    scrollTimerRef.current = setTimeout(() => {
-      scrollTimerRef.current = null;
-      listRef.current?.scrollToEnd({ animated });
-    }, delayMs);
-  }, []);
-
-  useEffect(() => {
-    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
-    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const showSub = Keyboard.addListener(showEvent, () => {
-      setKeyboardVisible(true);
-      scrollToBottom(true, 110);
-    });
-    const didShowSub =
-      Platform.OS === 'ios'
-        ? Keyboard.addListener('keyboardDidShow', () => {
-            scrollToBottom(true, 40);
-          })
-        : null;
-    const hideSub = Keyboard.addListener(hideEvent, () => {
-      setKeyboardVisible(false);
-    });
-    return () => {
-      showSub.remove();
-      didShowSub?.remove();
-      hideSub.remove();
-    };
-  }, [scrollToBottom]);
+    return state;
+  }, [states, boundWork?.id]);
+  const viewport = useChatViewport(reading);
+  const { listRef, scrollToBottom } = viewport;
+  const keyboardVisible = viewport.keyboardHeight > 0;
+  const [recent, setRecent] = useState<{
+    id: string;
+    title: string;
+    date: string;
+    preview: string;
+  } | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const [local, showReply] = useState<LocalReply | null>(reading.reply ?? null);
+  const setLocal = (value: LocalReply | null) => {
+    reading.reply = value;
+    showReply(value);
+  };
+  const [continuation, setContinuation] = useState(false);
+  const composer = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const busy = useRef(false);
+  const threadSequence = useRef(0);
+  const bindingSequence = useRef(0);
 
   const tabBarTop = Math.max(insets.bottom - 14, 10) + 60;
   const closedComposerMargin =
@@ -207,8 +218,6 @@ export function AiBotScreen({
 
   const isConnected = status === 'online' || (status === 'reconnecting' && token.trim() !== '');
 
-  // Bound work & conversation state
-  const [boundWork, setBoundWork] = useState<WorkDetail | null>(null);
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [loadingThread, setLoadingThread] = useState(false);
   const [sending, setSending] = useState(false);
@@ -216,7 +225,11 @@ export function AiBotScreen({
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [undoingId, setUndoingId] = useState<string | null>(null);
   const [deletingDraft, setDeletingDraft] = useState(false);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraftState] = useState(reading.draft);
+  const setDraft = (text: string) => {
+    reading.draft = text;
+    setDraftState(text);
+  };
   const [autoCreatedWork, setAutoCreatedWork] = useState<AutoCreatedWorkNotice | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -263,9 +276,6 @@ export function AiBotScreen({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (scrollTimerRef.current !== null) {
-        clearTimeout(scrollTimerRef.current);
-      }
       if (modalTransitionTimerRef.current !== null) {
         clearTimeout(modalTransitionTimerRef.current);
       }
@@ -328,11 +338,53 @@ export function AiBotScreen({
     }
   }, [client, isConnected]);
 
+  useEffect(() => {
+    if (!isConnected || boundWork !== null) return;
+    const controller = new AbortController();
+    const active = () => !controller.signal.aborted;
+    void (async () => {
+      const id = await loadRecentWorkId();
+      if (!id || !active()) return;
+      try {
+        const detail = await client.works.get(id);
+        if (!active()) return;
+        if (detail.deleted_at) {
+          setRecent(null);
+          void saveRecentWorkId(null);
+          return;
+        }
+        const page = await client.conversation.list(id, { limit: 2 });
+        const lastAuthor = authorTextForDisplay(
+          page.items.find((m) => m.role === 'author')?.text ?? '',
+        );
+        const lastReply = page.items.find((m) => m.role === 'assistant')?.text ?? '';
+        if (active())
+          setRecent({
+            id,
+            title: detail.title,
+            date: detail.updated_at,
+            preview:
+              states.get(id)?.draft ||
+              states.get(id)?.reply?.query ||
+              (lastAuthor === detail.title ? lastReply : lastAuthor),
+          });
+      } catch (err) {
+        if (active() && err instanceof ApiError && [403, 404, 410].includes(err.status)) {
+          setRecent(null);
+          void saveRecentWorkId(null);
+        }
+      }
+    })();
+    return () => {
+      controller.abort();
+    };
+  }, [client, isConnected, boundWork, states]);
+
   const refreshBoundWork = useCallback(
     async (workId: string) => {
       try {
         const detail = await client.works.get(workId);
-        if (mountedRef.current) setBoundWork(detail);
+        if (mountedRef.current && currentId.current === workId) setBoundWork(detail);
       } catch {
         // Keep previous work snapshot if offline
       }
@@ -342,62 +394,51 @@ export function AiBotScreen({
 
   const fetchThread = useCallback(
     async (workId: string) => {
+      const seq = ++threadSequence.current;
       setLoadingThread(true);
       try {
         const page = await client.conversation.list(workId, { limit: 60 });
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || currentId.current !== workId || seq !== threadSequence.current)
+          return;
         setMessages(page.items);
-        setError(null);
+        if (page.items.at(-1)?.result) void refreshBoundWork(workId);
       } catch (err) {
-        if (mountedRef.current) setError(formatApiError(err));
+        if (mountedRef.current && currentId.current === workId && seq === threadSequence.current)
+          setError(formatApiError(err));
       } finally {
-        if (mountedRef.current) setLoadingThread(false);
+        if (mountedRef.current && seq === threadSequence.current) setLoadingThread(false);
       }
     },
-    [client],
+    [client, refreshBoundWork],
   );
 
   useEffect(() => {
     void fetchModelsAndPreferences();
-  }, [fetchModelsAndPreferences, changeEpoch]);
+  }, [fetchModelsAndPreferences]);
 
   useEffect(() => {
-    if (boundWork === null || !isConnected) return;
+    if (!boundWork?.id || !isConnected || sending) return;
     void fetchThread(boundWork.id);
     void refreshBoundWork(boundWork.id);
-  }, [boundWork?.id, isConnected, changeEpoch, fetchThread, refreshBoundWork]);
+  }, [boundWork?.id, isConnected, changeEpoch, fetchThread, refreshBoundWork, sending]);
 
-  // Auto-scroll to latest message whenever new messages arrive
-  const prevMessageCountRef = useRef(0);
+  const streaming = messages.some((m) => m.status === 'streaming');
   useEffect(() => {
-    if (messages.length > prevMessageCountRef.current) {
-      scrollToBottom(true, 90);
-    }
-    prevMessageCountRef.current = messages.length;
-  }, [messages.length, scrollToBottom]);
-
-  // 1.5s streaming poll fallback while any assistant message is still streaming
-  useEffect(() => {
-    if (boundWork === null || !isConnected) return;
-    const hasStreaming = messages.some((m) => m.status === 'streaming');
-    if (!hasStreaming) return;
+    if (!boundWork?.id || !isConnected || !streaming) return;
     const workId = boundWork.id;
+    let pending = false;
     const timer = setInterval(() => {
-      void client.conversation
-        .list(workId, { limit: 60 })
-        .then((page) => {
-          if (!mountedRef.current) return;
-          setMessages(page.items);
-          if (!page.items.some((m) => m.status === 'streaming')) {
-            void refreshBoundWork(workId);
-          }
-        })
-        .catch(() => undefined);
+      if (!pending) {
+        pending = true;
+        void fetchThread(workId).finally(() => {
+          pending = false;
+        });
+      }
     }, 1500);
     return () => {
       clearInterval(timer);
     };
-  }, [boundWork, isConnected, messages, client, refreshBoundWork]);
+  }, [boundWork?.id, isConnected, streaming, fetchThread]);
 
   const handleSelectModel = async (choice: AiModelChoice) => {
     setSelectedModel(choice);
@@ -471,27 +512,59 @@ export function AiBotScreen({
     }
   };
 
-  const bindWorkById = async (workId: string) => {
-    hapticSelection();
-    setWorkPickerOpen(false);
+  const selectWork = (work: WorkDetail | null) => {
+    const id = work?.id ?? null;
+    currentId.current = id;
+    bindingSequence.current++;
+    threadSequence.current++;
+    setLoadingThread(work !== null);
+    setMessages([]);
+    setBoundWork(work);
+    setDraftState(states.get(id ?? '')?.draft ?? '');
+    viewport.reset(states.get(id ?? '')?.offset);
     setSelectedParagraphIdx(null);
     setSelectedVariantTarget(null);
     setExtractState(null);
     setAutoCreatedWork(null);
     setError(null);
+    showReply(states.get(id ?? '')?.reply ?? null);
+    setDrafting(false);
+    setContinuation(states.get(id ?? '')?.continuation ?? false);
+    setRecent(null);
+    if (id) void saveRecentWorkId(id);
+  };
+
+  const bindWorkById = async (workId: string) => {
+    if (busy.current) return;
+    hapticSelection();
+    setWorkPickerOpen(false);
+    const seq = ++bindingSequence.current;
     try {
       const detail = await client.works.get(workId);
-      if (!mountedRef.current) return;
-      setBoundWork(detail);
-      await fetchThread(workId);
+      if (!mountedRef.current || seq !== bindingSequence.current) return;
+      if (detail.deleted_at) {
+        setError(t('mobile.botInvalidWork'));
+        setRecent(null);
+        return;
+      }
+      if (currentId.current !== workId) selectWork(detail);
     } catch (err) {
+      if (!mountedRef.current || seq !== bindingSequence.current) return;
+      if (
+        err instanceof ApiError &&
+        [403, 404, 410].includes(err.status) &&
+        recent?.id === workId
+      ) {
+        setRecent(null);
+        void saveRecentWorkId(null);
+      }
       hapticError();
-      if (mountedRef.current) setError(formatApiError(err));
+      setError(formatApiError(err));
     }
   };
 
   const handleAnalyzeVideoToDraft = async (asset: AssetRecord) => {
-    if (analyzingVideo) return;
+    if (analyzingVideo || busy.current) return;
     setVideoPickerOpen(false);
     setAnalyzingVideo(true);
     setSendingLabel(t('mobile.botAnalyzingVideo'));
@@ -544,10 +617,7 @@ export function AiBotScreen({
 
       if (!isMounted()) return;
       hapticSuccess();
-      setBoundWork(created);
-      setMessages([]);
-      setSelectedParagraphIdx(null);
-      setSelectedVariantTarget(null);
+      selectWork(created);
       setAutoCreatedWork({ id: created.id, title: created.title });
     } catch (err) {
       hapticError();
@@ -589,25 +659,72 @@ export function AiBotScreen({
   ) => {
     const cleanText = text.trim();
     if (cleanText === '' && command === undefined) return;
-    if (!isConnected || sending) return;
-
-    setSending(true);
+    if (!isConnected || busy.current || analyzingVideo || deletingDraft) return;
+    const intent =
+      command || overrideTarget ? 'edit' : assistantIntent(cleanText, boundWork !== null, drafting);
     setError(null);
     hapticLight();
-
+    scrollToBottom();
+    if (intent === 'greeting' || intent === 'clarify') {
+      bindingSequence.current++;
+      if (intent === 'greeting') setDraft('');
+      setLocal({
+        query: cleanText,
+        reply: t(intent === 'greeting' ? 'mobile.botHi' : 'mobile.botClarify'),
+      });
+      return;
+    }
+    busy.current = true;
+    bindingSequence.current++;
+    setSending(true);
+    setLocal(null);
+    const generating =
+      intent === 'draft' || (continuation && command === undefined && overrideTarget === undefined);
     try {
+      if (intent === 'library') {
+        try {
+          const result = await countArticles(client, cleanText);
+          if (!mountedRef.current) return;
+          if (cleanText === draft.trim()) setDraft('');
+          if (!result) {
+            setLocal({ query: cleanText, reply: t('mobile.botProjectUnknown') });
+            return;
+          }
+          setLocal({
+            query: cleanText,
+            reply: t('mobile.botCountResult', {
+              scope: result.project?.name ?? t('mobile.headerWorks'),
+              total: result.total,
+            }),
+            summary: result,
+          });
+        } catch {
+          if (mountedRef.current)
+            setLocal({ query: cleanText, reply: t('mobile.botLibraryFailed'), retry: true });
+        }
+        return;
+      }
       let targetWork = boundWork;
       if (targetWork === null) {
+        if (intent !== 'draft') return;
         setSendingLabel(t('mobile.botDraftingNewWork'));
-        const derivedTitle = deriveTitleFromPrompt(cleanText);
-        targetWork = await client.works.create({
-          title: derivedTitle,
-          type: 'article',
-          source: 'ios-app',
-          markdown: '',
-        });
+        if (!reading.creation || reading.creation.text !== cleanText)
+          reading.creation = { text: cleanText, key: createIdempotencyKey('draft') };
+        targetWork = await client.works.create(
+          {
+            title: deriveTitleFromPrompt(cleanText),
+            type: 'article',
+            source: 'ios-app',
+            markdown: '',
+          },
+          { idempotencyKey: reading.creation.key },
+        );
         if (!mountedRef.current) return;
-        setBoundWork(targetWork);
+        delete reading.creation;
+        reading.draft = '';
+        states.set(targetWork.id, { draft: cleanText, continuation: true });
+        selectWork(targetWork);
+        setContinuation(true);
         setAutoCreatedWork({ id: targetWork.id, title: targetWork.title });
       } else {
         setSendingLabel(t('mobile.botThinking'));
@@ -621,32 +738,63 @@ export function AiBotScreen({
         variantRevision = variantView.revision;
       }
 
+      const prompt = generating ? t('mobile.botDraftRequest') + '\n' + cleanText : cleanText;
+      const targetState = states.get(targetWork.id) ?? reading;
+      const signature = JSON.stringify([
+        prompt,
+        target,
+        command,
+        variantRevision,
+        selectedModel,
+        outputLanguage,
+        targetWork.current_revision_id,
+      ]);
+      if (
+        !targetState.sendKey ||
+        targetState.sendKey.text !== signature ||
+        targetState.sendKey.id !== targetWork.id
+      )
+        targetState.sendKey = {
+          text: signature,
+          id: targetWork.id,
+          key: createIdempotencyKey('aibot'),
+        };
       const response = await client.conversation.send(targetWork.id, {
-        text: cleanText,
+        text: prompt,
         target,
         variant_revision: variantRevision,
         command: command !== undefined ? { name: command } : undefined,
         base_revision: targetWork.current_revision_id,
-        idempotency_key: createIdempotencyKey('aibot'),
+        idempotency_key: targetState.sendKey.key,
         language: outputLanguage,
         provider: selectedModel?.provider,
         model: selectedModel?.model,
       });
 
       if (!mountedRef.current) return;
-      if (overrideTarget === undefined) {
-        setDraft('');
+      targetState.sendKey = null;
+      targetState.continuation = false;
+      setContinuation(false);
+      if (overrideTarget === undefined && !command) {
+        const saved = states.get(targetWork.id);
+        if (saved) saved.draft = '';
+        setDraftState('');
       }
-      setMessages((prev) => [...prev, response.author, response.assistant]);
+      setMessages((prev) => [
+        ...prev.filter((m) => m.id !== response.author.id && m.id !== response.assistant.id),
+        response.author,
+        response.assistant,
+      ]);
       if (response.assistant.result !== null) {
         void refreshBoundWork(targetWork.id);
       }
-      scrollToBottom(true, 100);
+      scrollToBottom();
     } catch (err) {
       hapticError();
       if (mountedRef.current) setError(formatApiError(err));
     } finally {
       if (mountedRef.current) {
+        busy.current = false;
         setSending(false);
         setSendingLabel(null);
       }
@@ -681,44 +829,39 @@ export function AiBotScreen({
     }
   };
 
-  const resetToFreeCreation = useCallback(() => {
-    setBoundWork(null);
-    setMessages([]);
-    setSelectedParagraphIdx(null);
-    setSelectedVariantTarget(null);
-    setAutoCreatedWork(null);
-    setExtractState(null);
-    setError(null);
-  }, []);
+  const resetToFreeCreation = () => {
+    if (busy.current) return;
+    if (!boundWork) {
+      setDraft('');
+      delete reading.creation;
+    }
+    if (!boundWork) reading.reply = null;
+    selectWork(null);
+  };
 
   const executeDeleteBoundWork = async (work: WorkDetail) => {
     setDeletingDraft(true);
     try {
-      try {
-        await client.works.trash(
-          work.id,
-          { base_revision: work.current_revision_id },
-          { ifMatch: work.current_revision_id },
-        );
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 409) {
-          const fresh = await client.works.get(work.id);
-          await client.works.trash(
-            work.id,
-            { base_revision: fresh.current_revision_id },
-            { ifMatch: fresh.current_revision_id },
-          );
-        } else {
-          throw err;
-        }
+      const result = await trashConfirmed(client.works, work.id, work.current_revision_id);
+      if (result === 'busy') return;
+      if (result === 'conflict') {
+        await refreshBoundWork(work.id);
+        if (mountedRef.current)
+          Alert.alert(t('mobile.botTrashChanged'), work.title, [
+            { text: t('common.cancel') },
+            { text: t('mobile.botOpenEditor'), onPress: openEditorForBoundWork },
+          ]);
+        return;
       }
+      states.delete(work.id);
+      await saveRecentWorkId(null);
       if (!mountedRef.current) return;
       hapticSuccess();
       resetToFreeCreation();
     } catch (err) {
       hapticError();
       if (mountedRef.current) {
-        Alert.alert(t('mobile.workMetaTrashFailed'), formatApiError(err));
+        Alert.alert(trashFailed(locale), formatApiError(err));
       }
     } finally {
       if (mountedRef.current) setDeletingDraft(false);
@@ -728,22 +871,18 @@ export function AiBotScreen({
   const confirmDeleteBoundWork = () => {
     if (boundWork === null || deletingDraft) return;
     const workToTrash = boundWork;
-    const title = workToTrash.title || t('mobile.untitledWork');
+
     Alert.alert(
-      pickCopy(locale, {
-        zhHant: '刪除草稿',
-        zhHans: '删除草稿',
-        en: 'Delete Draft',
-      }),
-      t('mobile.workMetaTrashConfirmDesc', { title }),
+      t('mobile.botTrashWork'),
+      trashDescription(locale, workToTrash, [
+        workStatusLabel(workToTrash.status),
+        formatWhen(workToTrash.updated_at),
+        workToTrash.markdown.trim().slice(0, 90),
+      ]),
       [
         { text: t('common.cancel'), style: 'cancel' },
         {
-          text: pickCopy(locale, {
-            zhHant: '刪除草稿',
-            zhHans: '删除草稿',
-            en: 'Delete',
-          }),
+          text: t('mobile.botTrashWork'),
           style: 'destructive',
           onPress: () => {
             void executeDeleteBoundWork(workToTrash);
@@ -775,7 +914,7 @@ export function AiBotScreen({
       wechat_channels: 'running',
     };
     setExtractState({ running: true, platforms: initialMap, error: null });
-    scrollToBottom(true, 90);
+    scrollToBottom();
 
     const jobByPlatform = new Map<CreatorPlatform, string>();
     const nextStatuses: Record<CreatorPlatform, ExtractPlatformStatus> = { ...initialMap };
@@ -867,7 +1006,7 @@ export function AiBotScreen({
     } else {
       hapticError();
     }
-    scrollToBottom(true, 90);
+    scrollToBottom();
   };
 
   const handleUndo = async (messageId: string, result: ConversationWriteResult) => {
@@ -902,10 +1041,9 @@ export function AiBotScreen({
 
   const handleInsertAssetIntoWork = async (asset: AssetRecord) => {
     if (boundWork === null) return;
-    const alt =
-      (asset.original_name ?? '').replace(/\.[^.]+$/, '') || t('mobile.defaultImageLabel');
-    const insertion = `\n\n![${alt}](asset://${asset.id})\n`;
-    const nextMarkdown = `${boundWork.markdown.trimEnd()}${insertion}`;
+    const alt = asset.display_name ?? asset.original_name ?? t('mobile.defaultImageLabel');
+    const { src } = await client.works.attachMedia(boundWork.id, asset.id);
+    const nextMarkdown = imageMarkdown(boundWork.markdown, alt, src);
     const updated = await client.works.patch(
       boundWork.id,
       {
@@ -916,6 +1054,8 @@ export function AiBotScreen({
     );
     if (mountedRef.current) {
       setBoundWork(updated);
+      setLocal({ query: '', reply: t('mobile.botInserted', { title: updated.title }), open: true });
+      scrollToBottom();
       hapticSuccess();
     }
   };
@@ -933,7 +1073,11 @@ export function AiBotScreen({
             .clear(workId)
             .then(() => {
               hapticSuccess();
-              if (mountedRef.current) setMessages([]);
+              if (mountedRef.current && currentId.current === workId) {
+                threadSequence.current++;
+                setLocal(null);
+                setMessages([]);
+              }
             })
             .catch((err: unknown) => {
               Alert.alert(t('mobile.botClearFailed'), formatApiError(err));
@@ -977,14 +1121,14 @@ export function AiBotScreen({
 
   const composerPlaceholder =
     boundWork === null
-      ? t('mobile.botPlaceholderUnbound')
+      ? t(drafting ? 'mobile.botDraftHint' : 'mobile.botPlaceholderUnbound')
       : activeParagraph !== null
         ? t('mobile.botPlaceholderParagraph', {
             label: t('mobile.botTargetParagraphShort', { n: activeParagraph.index }),
           })
         : t('mobile.botPlaceholderBound');
 
-  const renderMessage = ({ item }: { item: ConversationMessage }) => {
+  const renderMessage = ({ item, index }: { item: ConversationMessage; index: number }) => {
     const isAuthor = item.role === 'author';
     const isStreaming = item.status === 'streaming';
     const isFailed = item.status === 'failed';
@@ -993,6 +1137,16 @@ export function AiBotScreen({
     const authorBg = colors.accent;
     const authorText = colors.onAccent;
     const isRetrying = retryingId === item.id;
+    const parent = messages[index - 1];
+    const unwritten =
+      !isAuthor &&
+      item.status === 'done' &&
+      item.result === null &&
+      !boundWork?.markdown.trim() &&
+      index === messages.length - 1 &&
+      parent?.role === 'author' &&
+      parent.id === item.reply_to &&
+      parent.text.startsWith(t('mobile.botDraftRequest') + '\n');
 
     return (
       <View style={[styles.msgRow, isAuthor ? styles.msgRowRight : styles.msgRowLeft]}>
@@ -1014,19 +1168,24 @@ export function AiBotScreen({
               <SymbolIcon name="sparkles" size={12} color={v2.accentAi} />
               <Text style={[styles.assistantLabel, { color: v2.accentAi }]} numberOfLines={1}>
                 {t('mobile.headerAiBot')}
-                {item.model !== null ? ` · ${item.model}` : ''}
+                {item.model && index >= 2 && messages[index - 2]?.model !== item.model
+                  ? ` · ${item.model}`
+                  : ''}
               </Text>
               {isStreaming && <ActivityIndicator size="small" color={v2.accentAi} />}
             </View>
           )}
 
-          {isAuthor && item.target.kind === 'body' && item.target.label !== undefined && (
-            <View style={styles.authorTargetBadge}>
-              <Text style={[styles.authorTargetText, { color: authorText }]}>
-                {item.target.label}
-              </Text>
-            </View>
-          )}
+          {isAuthor &&
+            item.target.kind === 'body' &&
+            item.target.scope !== 'full' &&
+            item.target.label !== undefined && (
+              <View style={styles.authorTargetBadge}>
+                <Text style={[styles.authorTargetText, { color: authorText }]}>
+                  {item.target.label}
+                </Text>
+              </View>
+            )}
 
           {isAuthor && item.target.kind === 'variant' && (
             <View style={styles.authorTargetBadge}>
@@ -1041,7 +1200,9 @@ export function AiBotScreen({
 
           {item.text !== '' &&
             (isAuthor ? (
-              <Text style={[styles.msgText, { color: authorText }]}>{item.text}</Text>
+              <Text style={[styles.msgText, { color: authorText }]}>
+                {authorTextForDisplay(item.text)}
+              </Text>
             ) : (
               <ChatMarkdownText text={item.text} color={colors.ink} />
             ))}
@@ -1050,6 +1211,15 @@ export function AiBotScreen({
             <Text style={[styles.streamingHint, { color: colors.ink3 }]}>
               {t('mobile.botThinking')}
             </Text>
+          )}
+
+          {unwritten && (
+            <View style={{ gap: 8, alignItems: 'flex-start' }}>
+              <Text style={[styles.statusNote, { color: colors.ink2 }]}>
+                {t('mobile.botDraftEmpty')}
+              </Text>
+              {action(t('mobile.botResumeDraft'), () => void handleRetryMessage(item))}
+            </View>
           )}
 
           {isFailed && (
@@ -1243,11 +1413,80 @@ export function AiBotScreen({
     );
   }
 
+  const action = (label: string, onPress: () => void) => (
+    <Pressable
+      accessibilityRole="button"
+      disabled={sending}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.starterChip,
+        { backgroundColor: pressed ? colors.fill : colors.accentSoft },
+      ]}
+    >
+      <Text style={[styles.starterChipText, { color: colors.accent }]}>{label}</Text>
+    </Pressable>
+  );
+  const replyCard = local && (
+    <View style={[styles.localCard, { backgroundColor: colors.surface }]}>
+      {local.query !== '' && (
+        <Text numberOfLines={2} style={{ color: colors.ink2 }}>
+          {local.query}
+        </Text>
+      )}
+      <Text
+        style={[styles.msgText, { color: colors.ink, fontWeight: local.summary ? '600' : '400' }]}
+      >
+        {local.reply}
+      </Text>
+      {local.summary && (
+        <>
+          <Text style={{ color: colors.ink }}>
+            {local.summary.counts
+              .map(([key, n]) => workStatusLabel(key) + ' ' + String(n))
+              .join('  ·  ')}
+          </Text>
+          <Text style={{ color: colors.ink2, fontSize: 13 }}>{t('mobile.botCountNote')}</Text>
+          {action(t('mobile.botShowArticles'), () => {
+            const projectId = local.summary?.project?.id;
+            requestArticles(projectId);
+            if (onArticles) onArticles(projectId);
+            else router.dismissTo('/');
+          })}
+        </>
+      )}
+      {local.retry && action(t('common.retry'), () => void sendMessage(local.query))}
+      {local.open && action(t('mobile.botOpenEditor'), openEditorForBoundWork)}
+    </View>
+  );
+  const creating = drafting || continuation;
+  const sendLabel = continuation
+    ? t('mobile.botResumeDraft')
+    : drafting
+      ? t('mobile.botDraftAction')
+      : t('mobile.botSendA11y');
+  const canAppend = boundWork?.type === 'article' && boundWork.storage_mode === 'managed';
+  const showActions = () => {
+    Keyboard.dismiss();
+    const choose = t(boundWork ? 'mobile.botSwitchWork' : 'mobile.botSelectWork');
+    ActionSheetIOS.showActionSheetWithOptions(
+      {
+        options: [choose, t('mobile.botAppendImage'), t('common.cancel')],
+        disabledButtonIndices: canAppend ? [] : [1],
+        cancelButtonIndex: 2,
+        title: boundWork?.title ?? t('mobile.botNoWorkAttached'),
+      },
+      (index) => {
+        if (index === 0) setWorkPickerOpen(true);
+        if (index === 1 && boundWork) setInsertAssetOpen(true);
+      },
+    );
+  };
   return (
-    <KeyboardAvoidingView
-      style={[styles.root, { backgroundColor: colors.bg }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? insets.top + 44 : 0}
+    <View
+      ref={viewport.root}
+      onLayout={viewport.measure}
+      collapsable={false}
+      style={[styles.root, { backgroundColor: colors.bg, paddingBottom: viewport.keyboardHeight }]}
     >
       {/* Single Clean Compact Context Header Pill */}
       <View style={styles.topContextWrap}>
@@ -1260,7 +1499,7 @@ export function AiBotScreen({
           <Pressable
             onPress={() => {
               hapticLight();
-              setContextSheetOpen(true);
+              if (!busy.current && !deletingDraft && !analyzingVideo) setContextSheetOpen(true);
             }}
             hitSlop={4}
             accessibilityRole="button"
@@ -1292,13 +1531,13 @@ export function AiBotScreen({
               <Text style={[styles.contextPillTitle, { color: colors.ink }]} numberOfLines={1}>
                 {boundWork !== null
                   ? boundWork.title || t('mobile.untitledWork')
-                  : t('mobile.botFreeCreation')}
+                  : t(drafting ? 'mobile.botCardDraftTitle' : 'mobile.botFreeCreation')}
               </Text>
               <View style={styles.contextPillSubRow}>
                 <Text style={[styles.contextPillSub, { color: colors.ink2 }]} numberOfLines={1}>
                   {boundWork !== null
-                    ? `${activeTargetLabel} · ${selectedModel?.model ?? t('mobile.botDefaultModel')}`
-                    : (selectedModel?.model ?? t('mobile.botDefaultModel'))}
+                    ? activeTargetLabel
+                    : t(drafting ? 'mobile.botDraftAction' : 'mobile.botReadOnly')}
                 </Text>
               </View>
             </View>
@@ -1334,75 +1573,130 @@ export function AiBotScreen({
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.welcomeEditorial}>
-            <View style={[styles.welcomeEmblem, { backgroundColor: colors.surface }]}>
-              <SymbolIcon name="sparkles" size={22} color={v2.accentAi} />
-            </View>
-            <Text style={[styles.welcomeTitle, { color: colors.ink }]} numberOfLines={1}>
-              {t('mobile.botWelcomeUnboundTitle')}
-            </Text>
-
-            <View style={styles.starterChipList}>
+            {recent && !drafting && !keyboardVisible && (
               <Pressable
-                onPress={() => {
-                  hapticSelection();
-                  setDraft(t('mobile.botCardDraftPrompt'));
-                }}
+                accessibilityRole="button"
+                accessibilityLabel={t('mobile.botResume') + ' · ' + recent.title}
+                onPress={() => void bindWorkById(recent.id)}
                 style={({ pressed }) => [
-                  styles.starterChip,
-                  {
-                    backgroundColor: pressed ? colors.fill : colors.surface,
-                    transform: [{ scale: pressed ? 0.985 : 1 }],
-                  },
+                  styles.localCard,
+                  { backgroundColor: pressed ? colors.fill : colors.surface },
                 ]}
               >
-                <SymbolIcon name="sparkles" size={14} color={v2.accentAi} />
-                <Text style={[styles.starterChipText, { color: colors.ink }]} numberOfLines={1}>
-                  {t('mobile.botCardDraftTitle')}
+                <Text style={{ color: colors.accent, fontWeight: '600' }}>
+                  {t('mobile.botResume')} · {formatWhen(recent.date)}
                 </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  hapticSelection();
-                  setWorkPickerOpen(true);
-                }}
-                style={({ pressed }) => [
-                  styles.starterChip,
-                  {
-                    backgroundColor: pressed ? colors.fill : colors.surface,
-                    transform: [{ scale: pressed ? 0.985 : 1 }],
-                  },
-                ]}
-              >
-                <SymbolIcon name="doc.text" size={14} color={colors.accent} />
-                <Text style={[styles.starterChipText, { color: colors.ink }]} numberOfLines={1}>
-                  {t('mobile.botSelectWork')}
+                <Text
+                  numberOfLines={1}
+                  style={{ color: colors.ink, fontWeight: '600', fontSize: 17 }}
+                >
+                  {recent.title}
                 </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  void openVideoPicker();
-                }}
-                disabled={analyzingVideo}
-                style={({ pressed }) => [
-                  styles.starterChip,
-                  {
-                    backgroundColor: pressed ? colors.fill : colors.surface,
-                    transform: [{ scale: pressed ? 0.985 : 1 }],
-                  },
-                ]}
-              >
-                {analyzingVideo ? (
-                  <ActivityIndicator size="small" color={v2.accentAi} />
-                ) : (
-                  <SymbolIcon name="film" size={14} color={colors.ink2} />
+                {recent.preview !== '' && (
+                  <Text numberOfLines={1} style={{ color: colors.ink2 }}>
+                    {recent.preview}
+                  </Text>
                 )}
-                <Text style={[styles.starterChipText, { color: colors.ink }]} numberOfLines={1}>
-                  {analyzingVideo ? t('mobile.botAnalyzingVideo') : t('mobile.botCardVideoTitle')}
-                </Text>
               </Pressable>
-            </View>
+            )}
+            {replyCard}
+            {!local && !keyboardVisible && (
+              <>
+                <View style={[styles.welcomeEmblem, { backgroundColor: colors.surface }]}>
+                  <SymbolIcon name="sparkles" size={22} color={v2.accentAi} />
+                </View>
+                <Text style={[styles.welcomeTitle, { color: colors.ink }]} numberOfLines={1}>
+                  {t(drafting ? 'mobile.botCardDraftTitle' : 'mobile.botWelcomeUnboundTitle')}
+                </Text>
+              </>
+            )}
+            {drafting ? (
+              <>
+                {!local && (
+                  <Text style={[styles.welcomeLead, { color: colors.ink2 }]}>
+                    {t('mobile.botDraftInfo')}
+                  </Text>
+                )}
+                {action(t('common.cancel'), () => {
+                  setDrafting(false);
+                })}
+              </>
+            ) : (
+              <View style={styles.starterChipList}>
+                {action(t('mobile.botAskCount'), () => void sendMessage(t('mobile.botCountQuery')))}
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t(
+                    draft.trim() ? 'mobile.botDraftFromText' : 'mobile.botCardDraftTitle',
+                  )}
+                  disabled={sending}
+                  onPress={() => {
+                    hapticSelection();
+                    setDrafting(true);
+                    setLocal(null);
+                    composer.current?.focus();
+                  }}
+                  style={({ pressed }) => [
+                    styles.starterChip,
+                    {
+                      backgroundColor: pressed ? colors.fill : colors.surface,
+                      transform: [{ scale: pressed ? 0.985 : 1 }],
+                    },
+                  ]}
+                >
+                  <SymbolIcon name="sparkles" size={14} color={v2.accentAi} />
+                  <Text style={[styles.starterChipText, { color: colors.ink }]} numberOfLines={1}>
+                    {t(draft.trim() ? 'mobile.botDraftFromText' : 'mobile.botCardDraftTitle')}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    hapticSelection();
+                    setWorkPickerOpen(true);
+                  }}
+                  style={({ pressed }) => [
+                    styles.starterChip,
+                    {
+                      backgroundColor: pressed ? colors.fill : colors.surface,
+                      transform: [{ scale: pressed ? 0.985 : 1 }],
+                    },
+                  ]}
+                >
+                  <SymbolIcon name="doc.text" size={14} color={colors.accent} />
+                  <Text style={[styles.starterChipText, { color: colors.ink }]} numberOfLines={1}>
+                    {t('mobile.botSelectWork')}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    void openVideoPicker();
+                  }}
+                  disabled={analyzingVideo}
+                  style={({ pressed }) => [
+                    styles.starterChip,
+                    {
+                      backgroundColor: pressed ? colors.fill : colors.surface,
+                      transform: [{ scale: pressed ? 0.985 : 1 }],
+                    },
+                  ]}
+                >
+                  {analyzingVideo ? (
+                    <ActivityIndicator size="small" color={v2.accentAi} />
+                  ) : (
+                    <SymbolIcon name="film" size={14} color={colors.ink2} />
+                  )}
+                  <Text style={[styles.starterChipText, { color: colors.ink }]} numberOfLines={1}>
+                    {analyzingVideo ? t('mobile.botAnalyzingVideo') : t('mobile.botCardVideoTitle')}
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+            {!drafting &&
+              (recent || local) &&
+              action(t('mobile.botNewSession'), resetToFreeCreation)}
           </View>
         </ScrollView>
       ) : loadingThread && messages.length === 0 ? (
@@ -1412,6 +1706,8 @@ export function AiBotScreen({
       ) : (
         <FlatList
           ref={listRef}
+          {...viewport.listProps}
+          keyboardDismissMode="interactive"
           data={messages}
           keyExtractor={(item) => item.id}
           renderItem={renderMessage}
@@ -1469,154 +1765,142 @@ export function AiBotScreen({
                       })}
                     </Text>
                   </Pressable>
-
-                  <Pressable
-                    onPress={confirmDeleteBoundWork}
-                    disabled={deletingDraft}
-                    style={({ pressed }) => [
-                      styles.inlineActionPill,
-                      {
-                        backgroundColor: colors.badSoft,
-                        opacity: pressed || deletingDraft ? 0.65 : 1,
-                      },
-                    ]}
-                  >
-                    {deletingDraft ? (
-                      <ActivityIndicator size="small" color={colors.bad} />
-                    ) : (
-                      <SymbolIcon name="trash" size={12} color={colors.bad} />
-                    )}
-                    <Text style={[styles.inlineActionPillText, { color: colors.bad }]}>
-                      {pickCopy(locale, {
-                        zhHant: '刪除草稿',
-                        zhHans: '删除草稿',
-                        en: 'Delete Draft',
-                      })}
-                    </Text>
-                  </Pressable>
                 </View>
               </View>
             ) : undefined
           }
           ListFooterComponent={
-            extractState !== null ? (
-              <View
-                style={[
-                  styles.inlineSystemCard,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.line,
-                    borderWidth: hairline,
-                  },
-                ]}
-              >
-                <View style={styles.inlineCardHeader}>
-                  <View style={styles.inlineCardTitleRow}>
-                    {extractState.running ? (
-                      <ActivityIndicator size="small" color={v2.accentAi} />
-                    ) : (
-                      <SymbolIcon
-                        name={
-                          extractState.error !== null
-                            ? 'exclamationmark.circle'
-                            : 'checkmark.circle.fill'
-                        }
-                        size={15}
-                        color={extractState.error !== null ? colors.bad : colors.ok}
-                      />
-                    )}
-                    <Text style={[styles.inlineCardTitle, { color: colors.ink }]} numberOfLines={2}>
-                      {extractState.running
-                        ? t('mobile.botExtractingAll')
-                        : extractState.error !== null
-                          ? extractState.error
-                          : t('mobile.botExtractedAllDone')}
-                    </Text>
-                  </View>
-                  {!extractState.running && (
-                    <Pressable
-                      onPress={() => {
-                        setExtractState(null);
-                      }}
-                      hitSlop={8}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('mobile.botCloseExtractA11y')}
-                    >
-                      <SymbolIcon name="xmark" size={12} color={colors.ink3} />
-                    </Pressable>
-                  )}
-                </View>
-
-                <View style={styles.extractPills}>
-                  {PLATFORM_ORDER.map((platform) => {
-                    const st = extractState.platforms[platform];
-                    const color =
-                      st === 'succeeded' ? colors.ok : st === 'failed' ? colors.bad : v2.accentAi;
-                    return (
-                      <View
-                        key={platform}
-                        style={[styles.extractPill, { backgroundColor: colors.sunken }]}
+            <>
+              {extractState !== null ? (
+                <View
+                  style={[
+                    styles.inlineSystemCard,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.line,
+                      borderWidth: hairline,
+                    },
+                  ]}
+                >
+                  <View style={styles.inlineCardHeader}>
+                    <View style={styles.inlineCardTitleRow}>
+                      {extractState.running ? (
+                        <ActivityIndicator size="small" color={v2.accentAi} />
+                      ) : (
+                        <SymbolIcon
+                          name={
+                            extractState.error !== null
+                              ? 'exclamationmark.circle'
+                              : 'checkmark.circle.fill'
+                          }
+                          size={15}
+                          color={extractState.error !== null ? colors.bad : colors.ok}
+                        />
+                      )}
+                      <Text
+                        style={[styles.inlineCardTitle, { color: colors.ink }]}
+                        numberOfLines={2}
                       >
-                        {st === 'running' ? (
-                          <ActivityIndicator size="small" color={v2.accentAi} />
-                        ) : (
-                          <SymbolIcon
-                            name={
-                              st === 'succeeded'
-                                ? 'checkmark.circle.fill'
-                                : 'exclamationmark.circle'
-                            }
-                            size={11}
-                            color={color}
-                          />
-                        )}
-                        <Text style={[styles.extractPillText, { color: colors.ink }]}>
-                          {platformShortName(platform)}
-                        </Text>
-                      </View>
-                    );
-                  })}
-                </View>
-
-                {!extractState.running &&
-                  PLATFORM_ORDER.some((p) => extractState.platforms[p] === 'succeeded') && (
-                    <View style={styles.inlineCardActions}>
-                      <Pressable
-                        onPress={openEditorForBoundWork}
-                        style={({ pressed }) => [
-                          styles.inlineActionPill,
-                          {
-                            backgroundColor: colors.accentSoft,
-                            opacity: pressed ? 0.72 : 1,
-                          },
-                        ]}
-                      >
-                        <Text style={[styles.inlineActionPillText, { color: colors.accent }]}>
-                          {pickCopy(locale, {
-                            zhHant: '查看四平台預覽 →',
-                            zhHans: '查看四平台预览 →',
-                            en: 'Preview 4 Platforms →',
-                          })}
-                        </Text>
-                      </Pressable>
+                        {extractState.running
+                          ? t('mobile.botExtractingAll')
+                          : extractState.error !== null
+                            ? extractState.error
+                            : t('mobile.botExtractedAllDone')}
+                      </Text>
                     </View>
-                  )}
-              </View>
-            ) : undefined
+                    {!extractState.running && (
+                      <Pressable
+                        onPress={() => {
+                          setExtractState(null);
+                        }}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel={t('mobile.botCloseExtractA11y')}
+                      >
+                        <SymbolIcon name="xmark" size={12} color={colors.ink3} />
+                      </Pressable>
+                    )}
+                  </View>
+
+                  <View style={styles.extractPills}>
+                    {PLATFORM_ORDER.map((platform) => {
+                      const st = extractState.platforms[platform];
+                      const color =
+                        st === 'succeeded' ? colors.ok : st === 'failed' ? colors.bad : v2.accentAi;
+                      return (
+                        <View
+                          key={platform}
+                          style={[styles.extractPill, { backgroundColor: colors.sunken }]}
+                        >
+                          {st === 'running' ? (
+                            <ActivityIndicator size="small" color={v2.accentAi} />
+                          ) : (
+                            <SymbolIcon
+                              name={
+                                st === 'succeeded'
+                                  ? 'checkmark.circle.fill'
+                                  : 'exclamationmark.circle'
+                              }
+                              size={11}
+                              color={color}
+                            />
+                          )}
+                          <Text style={[styles.extractPillText, { color: colors.ink }]}>
+                            {platformShortName(platform)}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+
+                  {!extractState.running &&
+                    PLATFORM_ORDER.some((p) => extractState.platforms[p] === 'succeeded') && (
+                      <View style={styles.inlineCardActions}>
+                        <Pressable
+                          onPress={openEditorForBoundWork}
+                          style={({ pressed }) => [
+                            styles.inlineActionPill,
+                            {
+                              backgroundColor: colors.accentSoft,
+                              opacity: pressed ? 0.72 : 1,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.inlineActionPillText, { color: colors.accent }]}>
+                            {pickCopy(locale, {
+                              zhHant: '查看四平台預覽 →',
+                              zhHans: '查看四平台预览 →',
+                              en: 'Preview 4 Platforms →',
+                            })}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    )}
+                </View>
+              ) : null}
+              {replyCard}
+            </>
           }
           ListEmptyComponent={
-            <View style={styles.boundEmpty}>
-              <Text style={[styles.welcomeTitle, { color: colors.ink }]}>
-                {t('mobile.botWelcomeBoundTitle')}
-              </Text>
-              <Text style={[styles.welcomeLead, { color: colors.ink2 }]}>
-                {t('mobile.botWelcomeBoundLead')}
-              </Text>
-            </View>
+            local ? undefined : (
+              <View style={styles.boundEmpty}>
+                <Text style={[styles.welcomeTitle, { color: colors.ink }]}>
+                  {t('mobile.botWelcomeBoundTitle')}
+                </Text>
+                <Text style={[styles.welcomeLead, { color: colors.ink2 }]}>
+                  {t('mobile.botWelcomeBoundLead')}
+                </Text>
+              </View>
+            )
           }
         />
       )}
 
+      {boundWork && viewport.away && (
+        <View style={{ alignItems: 'center' }}>
+          {action(t('mobile.botReturnLatest'), scrollToBottom)}
+        </View>
+      )}
       {/* Quick Command Chips (auto-hidden when keyboard open) + Floating Liquid Glass Composer */}
       <View style={[styles.composerDock, { marginBottom: composerBottomMargin }]}>
         {boundWork !== null && !keyboardVisible && (
@@ -1733,24 +2017,27 @@ export function AiBotScreen({
                 </Text>
               </Pressable>
 
-              <Pressable
-                onPress={() => {
-                  hapticLight();
-                  setInsertAssetOpen(true);
-                }}
-                style={({ pressed }) => [
-                  styles.quickChip,
-                  {
-                    backgroundColor: pressed ? colors.fill : colors.surface,
-                  },
-                ]}
-              >
-                <SymbolIcon name="photo" size={11} color={colors.ink2} />
-                <Text style={[styles.quickChipText, { color: colors.ink }]}>
-                  {t('mobile.botChipInsertAsset')}
-                </Text>
-              </Pressable>
-
+              {canAppend && (
+                <Pressable
+                  disabled={sending || analyzingVideo || deletingDraft}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    hapticLight();
+                    setInsertAssetOpen(true);
+                  }}
+                  style={({ pressed }) => [
+                    styles.quickChip,
+                    {
+                      backgroundColor: pressed ? colors.fill : colors.surface,
+                    },
+                  ]}
+                >
+                  <SymbolIcon name="photo" size={11} color={colors.ink2} />
+                  <Text style={[styles.quickChipText, { color: colors.ink }]}>
+                    {t('mobile.botAppendImage')}
+                  </Text>
+                </Pressable>
+              )}
               {messages.length > 0 && (
                 <Pressable
                   onPress={handleClearChat}
@@ -1789,18 +2076,14 @@ export function AiBotScreen({
           contentStyle={styles.composerInner}
         >
           <Pressable
-            onPress={() => {
-              hapticLight();
-              if (boundWork !== null) {
-                setInsertAssetOpen(true);
-              } else {
-                setWorkPickerOpen(true);
-              }
-            }}
+            onPress={showActions}
+            disabled={sending || deletingDraft || analyzingVideo}
             hitSlop={4}
             accessibilityRole="button"
             accessibilityLabel={
-              boundWork !== null ? t('mobile.botChipInsertAsset') : t('mobile.botSelectWork')
+              boundWork
+                ? t('mobile.botSwitchWork') + ' / ' + t('mobile.botAppendImage')
+                : t('mobile.botSelectWork')
             }
             style={({ pressed }) => [
               styles.composerCircleBtn,
@@ -1814,7 +2097,10 @@ export function AiBotScreen({
           </Pressable>
 
           <TextInput
+            ref={composer}
             value={draft}
+            editable={!sending}
+            accessibilityLabel={composerPlaceholder}
             onChangeText={setDraft}
             placeholder={sendingLabel ?? composerPlaceholder}
             placeholderTextColor={colors.ink3}
@@ -1827,12 +2113,13 @@ export function AiBotScreen({
             onPress={() => {
               void sendMessage(draft);
             }}
-            disabled={sending || draft.trim() === ''}
+            disabled={sending || deletingDraft || analyzingVideo || draft.trim() === ''}
             hitSlop={4}
             accessibilityRole="button"
-            accessibilityLabel={t('mobile.botSendA11y')}
+            accessibilityLabel={sendLabel}
             style={({ pressed }) => [
               styles.composerCircleBtn,
+              creating && { width: 'auto', minWidth: 100, paddingHorizontal: 12, flexShrink: 0 },
               {
                 backgroundColor: draft.trim() !== '' && !sending ? colors.accent : colors.sunken,
                 opacity: pressed ? 0.78 : 1,
@@ -1841,6 +2128,18 @@ export function AiBotScreen({
           >
             {sending ? (
               <ActivityIndicator size="small" color={colors.ink3} />
+            ) : creating ? (
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={{
+                  fontSize: 14,
+                  fontWeight: '600',
+                  color: draft.trim() ? colors.onAccent : colors.ink2,
+                }}
+              >
+                {sendLabel}
+              </Text>
             ) : (
               <SymbolIcon
                 name="arrow.up"
@@ -2083,11 +2382,7 @@ export function AiBotScreen({
                 </View>
                 <View style={styles.contextRowText}>
                   <Text style={[styles.contextRowLabel, { color: colors.ink }]}>
-                    {pickCopy(locale, {
-                      zhHant: '新對話（自由創作）',
-                      zhHans: '新对话（自由创作）',
-                      en: 'New Chat (Free Creation)',
-                    })}
+                    {t('mobile.botNewSession')}
                   </Text>
                 </View>
               </Pressable>
@@ -2157,11 +2452,7 @@ export function AiBotScreen({
                   </View>
                   <View style={styles.contextRowText}>
                     <Text style={[styles.contextRowLabel, { color: colors.bad }]}>
-                      {pickCopy(locale, {
-                        zhHant: '刪除草稿',
-                        zhHans: '删除草稿',
-                        en: 'Delete Draft',
-                      })}
+                      {t('mobile.botTrashWork')}
                     </Text>
                   </View>
                 </Pressable>
@@ -2570,16 +2861,20 @@ export function AiBotScreen({
       {boundWork !== null && (
         <InsertAssetModal
           visible={insertAssetOpen}
+          workId={boundWork.id}
+          workTitle={boundWork.title}
+          appendToEnd
+          onReload={async () => {
+            const work = await client.works.get(boundWork.id);
+            if (mountedRef.current && currentId.current === work.id) setBoundWork(work);
+          }}
           onClose={() => {
             setInsertAssetOpen(false);
           }}
-          onSelectAsset={async (asset) => {
-            await handleInsertAssetIntoWork(asset);
-            setInsertAssetOpen(false);
-          }}
+          onSelectAsset={handleInsertAssetIntoWork}
         />
       )}
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -2753,6 +3048,14 @@ const styles = StyleSheet.create({
   extractPillText: {
     fontSize: 12,
     fontWeight: '500',
+  },
+  localCard: {
+    alignSelf: 'stretch',
+    alignItems: 'flex-start',
+    gap: 9,
+    padding: 16,
+    borderRadius: 18,
+    marginVertical: 6,
   },
   welcomeScroll: {
     flexGrow: 1,

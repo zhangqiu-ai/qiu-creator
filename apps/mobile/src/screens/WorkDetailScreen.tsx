@@ -54,7 +54,13 @@ import {
   hapticSuccess,
   hapticWarning,
 } from '../lib/haptics';
-import { joinFrontMatter, splitFrontMatter } from '../lib/markdown';
+import {
+  imageMarkdown,
+  renameBodyHeading,
+  displayBody,
+  joinFrontMatter,
+  splitFrontMatter,
+} from '../lib/markdown';
 import {
   applyMarkdownFormat,
   type MarkdownFormatAction,
@@ -188,44 +194,48 @@ export function WorkDetailScreen({
     [client],
   );
 
-  const loadWork = useCallback(async () => {
-    try {
-      const [detail, variantList] = await Promise.all([
-        client.works.get(workId),
-        client.variants.list(workId),
-      ]);
-      const split = splitFrontMatter(detail.markdown);
-      setWork(detail);
-      setTitleDraft(detail.title);
-      setFrontMatter(split.frontMatter);
-      setBodyDraft(split.bodyContent);
-      setDirty(false);
-      setSaveStateKey('mobile.saveSynced');
-      setVariants(variantList.items);
-      setError(null);
-      void refreshMedia(detail, variantList.items);
+  const loadWork = useCallback(
+    async (propagate = false) => {
+      try {
+        const [detail, variantList] = await Promise.all([
+          client.works.get(workId),
+          client.variants.list(workId),
+        ]);
+        const split = splitFrontMatter(detail.markdown);
+        setWork(detail);
+        setTitleDraft(detail.title);
+        setFrontMatter(split.frontMatter);
+        setBodyDraft(split.bodyContent);
+        setDirty(false);
+        setSaveStateKey('mobile.saveSynced');
+        setVariants(variantList.items);
+        setError(null);
+        void refreshMedia(detail, variantList.items);
 
-      // Check for any local unsynced offline draft for this work
-      const localDraft = await getOfflineDraft(workId);
-      if (localDraft !== null) {
-        if (localDraft.title !== detail.title || localDraft.body !== detail.markdown) {
-          setPendingOfflineDraft(localDraft);
-          setHasLocalOfflineDraft(true);
+        // Check for any local unsynced offline draft for this work
+        const localDraft = await getOfflineDraft(workId);
+        if (localDraft !== null) {
+          if (localDraft.title !== detail.title || localDraft.body !== detail.markdown) {
+            setPendingOfflineDraft(localDraft);
+            setHasLocalOfflineDraft(true);
+          } else {
+            await clearOfflineDraft(workId);
+            setPendingOfflineDraft(null);
+            setHasLocalOfflineDraft(false);
+          }
         } else {
-          await clearOfflineDraft(workId);
           setPendingOfflineDraft(null);
           setHasLocalOfflineDraft(false);
         }
-      } else {
-        setPendingOfflineDraft(null);
-        setHasLocalOfflineDraft(false);
+      } catch (err) {
+        setError(formatApiError(err));
+        if (propagate) throw err;
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      setError(formatApiError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [client, workId, refreshMedia]);
+    },
+    [client, workId, refreshMedia],
+  );
 
   const loadPublishing = useCallback(async () => {
     try {
@@ -529,32 +539,34 @@ export function WorkDetailScreen({
       if (work === null) return;
       if (work.type === 'image') {
         await client.workAssets.link(work.id, { asset_id: asset.id, role: 'body' });
-        await loadWork();
+        if (!dirty) await loadWork();
+        else await refreshMedia(work, variants);
         return;
       }
       try {
         const attached = await client.works.attachMedia(work.id, asset.id);
         const rawLabel = asset.display_name ?? asset.original_name ?? t('mobile.defaultImageLabel');
-        const alt = rawLabel.replace(/\.[^.]+$/, '');
-        const trimmed = bodyDraft.trimEnd();
-        const nextBody =
-          trimmed === ''
-            ? `![${alt}](${attached.src})\n`
-            : `${trimmed}\n\n![${alt}](${attached.src})\n`;
+        const nextBody = imageMarkdown(bodyDraft, rawLabel, attached.src);
         const nextFull = joinFrontMatter(frontMatter, nextBody);
-        setBodyDraft(nextBody);
         const cleanTitle = titleDraft.trim() === '' ? work.title : titleDraft.trim();
         const updated = await client.works.patch(work.id, {
           base_revision: work.current_revision_id,
           title: cleanTitle,
           markdown: nextFull,
         });
+        setBodyDraft(nextBody);
         setWork(updated);
         setDirty(false);
         setSaveStateKey('mobile.saveSaved');
-        const refreshedVariants = await client.variants.list(work.id);
-        setVariants(refreshedVariants.items);
-        await refreshMedia(updated, refreshedVariants.items);
+        void client.variants
+          .list(work.id)
+          .then((result) => {
+            setVariants(result.items);
+            return refreshMedia(updated, result.items);
+          })
+          .catch((error: unknown) => {
+            setError(formatApiError(error));
+          });
       } catch (err) {
         if (
           err instanceof ApiError &&
@@ -562,18 +574,19 @@ export function WorkDetailScreen({
           err.code === 'attach_external_unsupported'
         ) {
           await client.workAssets.link(work.id, { asset_id: asset.id, role: 'body' });
-          await loadWork();
+          if (!dirty) await loadWork();
+          else await refreshMedia(work, variants);
           return;
         }
         throw err;
       }
     },
-    [work, client, bodyDraft, frontMatter, titleDraft, loadWork, refreshMedia],
+    [work, client, bodyDraft, frontMatter, titleDraft, loadWork, refreshMedia, dirty, variants],
   );
 
   // Debounced auto-save after typing pauses
   useEffect(() => {
-    if (!dirty || work === null) return;
+    if (!dirty || work === null || insertModalOpen) return;
     if (autoSaveTimerRef.current !== null) clearTimeout(autoSaveTimerRef.current);
     autoSaveTimerRef.current = setTimeout(() => {
       void saveWork(false);
@@ -581,7 +594,7 @@ export function WorkDetailScreen({
     return () => {
       if (autoSaveTimerRef.current !== null) clearTimeout(autoSaveTimerRef.current);
     };
-  }, [dirty, bodyDraft, titleDraft, work, saveWork]);
+  }, [dirty, bodyDraft, titleDraft, work, saveWork, insertModalOpen]);
 
   const handleSaveVariant = async () => {
     if (work === null || activeVariant === null || variantSaving) return;
@@ -1046,6 +1059,15 @@ export function WorkDetailScreen({
                 <TextInput
                   value={titleDraft}
                   onChangeText={(text) => {
+                    if (work.type === 'article') {
+                      setBodyDraft((value) =>
+                        renameBodyHeading(
+                          value,
+                          titleDraft.trim() || work.title,
+                          text.trim() || work.title,
+                        ),
+                      );
+                    }
                     setTitleDraft(text);
                     setDirty(true);
                     setSaveStateKey('mobile.saveUnsaved');
@@ -1064,6 +1086,8 @@ export function WorkDetailScreen({
 
                 {/* Work Assets Strip */}
                 <WorkAssetsStrip
+                  key={work.id}
+                  workId={work.id}
                   assets={mediaBundle.assets}
                   loading={mediaLoading}
                   onPressAsset={(asset) => {
@@ -1076,7 +1100,9 @@ export function WorkDetailScreen({
 
                 {editorMode === 'visual' ? (
                   <VisualMarkdownView
-                    bodyContent={bodyDraft}
+                    bodyContent={
+                      work.type === 'article' ? displayBody(bodyDraft, titleDraft) : bodyDraft
+                    }
                     resolveImage={mediaBundle.resolveMarkdownImage}
                     onPressImage={(uri, caption) => {
                       openLightbox([{ uri, caption }], 0);
@@ -1183,31 +1209,28 @@ export function WorkDetailScreen({
                   {t('mobile.charCount', { count: countChars(bodyDraft) })} · {t(saveStateKey)}
                 </Text>
 
-                <Pressable
-                  onPress={() => void saveWork(true)}
-                  disabled={saving || !dirty}
-                  hitSlop={4}
-                  style={({ pressed }) => [
-                    styles.savePill,
-                    {
-                      backgroundColor: dirty ? colors.accent : colors.sunken,
-                      opacity: pressed ? 0.8 : 1,
-                    },
-                  ]}
-                >
-                  {saving ? (
-                    <ActivityIndicator size="small" color={colors.onAccent} />
-                  ) : (
-                    <Text
-                      style={[
-                        styles.savePillText,
-                        { color: dirty ? colors.onAccent : colors.ink3 },
-                      ]}
-                    >
-                      {dirty ? t('mobile.editorSaveBtn') : t('mobile.saveSynced')}
-                    </Text>
-                  )}
-                </Pressable>
+                {dirty && (
+                  <Pressable
+                    onPress={() => void saveWork(true)}
+                    disabled={saving}
+                    hitSlop={4}
+                    style={({ pressed }) => [
+                      styles.savePill,
+                      {
+                        backgroundColor: colors.accent,
+                        opacity: pressed ? 0.8 : 1,
+                      },
+                    ]}
+                  >
+                    {saving ? (
+                      <ActivityIndicator size="small" color={colors.onAccent} />
+                    ) : (
+                      <Text style={[styles.savePillText, { color: colors.onAccent }]}>
+                        {t('mobile.editorSaveBtn')}
+                      </Text>
+                    )}
+                  </Pressable>
+                )}
               </View>
             </View>
           )}
@@ -1826,6 +1849,16 @@ export function WorkDetailScreen({
       {/* Insert Asset Modal (Mac Asset Library / iPhone Photo Album) */}
       <InsertAssetModal
         visible={insertModalOpen}
+        workTitle={titleDraft}
+        workId={work.id}
+        appendToEnd={work.type === 'article' && work.storage_mode === 'managed'}
+        onReload={
+          dirty
+            ? undefined
+            : async () => {
+                await loadWork(true);
+              }
+        }
         onClose={() => {
           setInsertModalOpen(false);
         }}

@@ -206,14 +206,13 @@ $$R_{\text{inner}} = \max(0,\ R_{\text{outer}} - \text{padding}) \quad \Longleft
 
 ### 4.1 浮動膠囊底部導航列（Floating Capsule Bottom Tab Bar）
 
-iPhone 端（及 iPad `< 768pt` 窄視窗）頂層導航固定為四個核心分頁，由左至右依序為：
+iPhone 端（及 iPad `< 768pt` 窄視窗）頂層導航保留三個分頁。右側獨立的 AI 圓鈕進入全螢幕 `/ai-bot`，返回時保留原分頁。
 
 | 順序 | 分頁名稱（中／英） | 路由標識 | SF Symbol（未選中／選中） | 核心職責 |
 | --- | --- | --- | --- | --- |
-| 1 | `AI Bot` / `AI Bot` | `ai`（或首頁對話分頁） | `sparkles` / `sparkles` | 隨身 AI 創作對話、綁定作品改寫、提取發布資料、標題腦暴 |
-| 2 | `作品` / `Works` | `works`（`index`） | `doc.text` / `doc.text.fill` | 全部作品與項目篩選、搜尋、進入三階段作品詳情與四平台預覽 |
-| 3 | `素材` / `Assets` | `assets` | `photo.on.rectangle.angled` / `photo.fill.on.rectangle.fill` | 素材網格瀏覽、相簿／相機上傳、URL 匯入任務與素材資訊 |
-| 4 | `設置` / `Settings` | `settings`（原 `connect` 升級） | `gearshape` / `gearshape.fill` | Mac 區網／遠端連線配對、預設 AI 模型與語言偏好、介面語言與外觀、關於 |
+| 1 | `作品` / `Works` | `works`（`index`） | `doc.text` / `doc.text.fill` | 全部作品與項目篩選、搜尋、進入三階段作品詳情與四平台預覽 |
+| 2 | `素材` / `Assets` | `assets` | `photo.on.rectangle.angled` / `photo.fill.on.rectangle.fill` | 素材網格瀏覽、相簿／相機上傳、URL 匯入任務與素材資訊 |
+| 3 | `設置` / `Settings` | `settings`（原 `connect` 升級） | `gearshape` / `gearshape.fill` | Mac 區網／遠端連線配對、預設 AI 模型與語言偏好、介面語言與外觀、關於 |
 
 #### 幾何、材質與互動規格
 
@@ -222,10 +221,10 @@ iPhone 端（及 iPad `< 768pt` 窄視窗）頂層導航固定為四個核心分
   2. **跨版本自訂浮動膠囊（`<LiquidGlassTabBar />`，用於跨 iOS 17–26 統一精確視覺控制或雙端一致膠囊外殼）**：
      - **外殼**：`position: 'absolute'`，高 `60pt`，左右距螢幕邊 `20pt`（最大寬 `420pt` 水平置中），底距 `bottomOffset = Math.max(insets.bottom - 8, 12)`，`borderRadius: 9999`，`borderCurve: 'continuous'`，內距 `padding: 4pt`，材質 `glass.regular` + `glass.rimTopLit` + `glass.shadowFloating`。
      - **選中滑塊（Active Sliding Pill）**：高 `52pt`（同心 $30 - 4 = 26$ 半高），寬度等於單一 Tab 槽位寬度，`borderRadius: 9999`，底色 `glass.pillActive.fill`（淺色 `#FFFFFF @ 0.96` 帶 `0 2px 6px rgba(0,0,0,0.06)` 微陰影；深色 `rgba(255,255,255,0.14)`）。切換分頁時以 Reanimated `withSpring` 連續滑動到位，並觸發 `hapticSelection()`。
-     - **圖示與文字**：垂直置中 `gap: 2pt`，SF Symbol `21pt`，標籤 `11pt`（選中 `600`、未選中 `500`）。選中色為 `textPrimary`（`#242429`／`#F0F0F3`；`AI Bot` 選中時圖示可用 `accentAi` 點亮，不把滑塊底色染成深紫），未選中色為 `textMuted`（`#686873`／`#A0A0AC`）。
+     - **圖示與文字**：垂直置中 `gap: 2pt`，SF Symbol `21pt`，標籤 `11pt`（選中 `600`、未選中 `500`）。選中色為 `textPrimary`（`#242429`／`#F0F0F3`），未選中色為 `textMuted`（`#686873`／`#A0A0AC`）。
 - **捲動穿透與底部安全內距（必守）**：
   - 導出常數或 Hook `useFloatingTabBarInset()` 回傳 `tabBarClearance = 60 + bottomOffset + 20`（約 `106pt`）。
-  - 四個分頁的主 `FlatList`／`ScrollView` 一律設 `contentContainerStyle={{ paddingBottom: tabBarClearance }}` 與 `scrollIndicatorInsets={{ bottom: 60 + bottomOffset }}`，嚴禁在浮動 Tab Bar 上方切斷列表高度。
+  - 三個分頁的主 `FlatList`／`ScrollView` 一律設 `contentContainerStyle={{ paddingBottom: tabBarClearance }}` 與 `scrollIndicatorInsets={{ bottom: 60 + bottomOffset }}`，嚴禁在浮動 Tab Bar 上方切斷列表高度。
   - 進入二級全屏頁面（如 `work/[id]` 作品詳情與編輯器）或系統鍵盤彈出時，浮動 Tab Bar 自動隱藏，把空間完整還給閱讀與打字。
 
 ### 4.2 頂部導航與浮動控制群（Navigation Headers & Floating Action Controls）
@@ -261,13 +260,31 @@ iPhone 端（及 iPad `< 768pt` 窄視窗）頂層導航固定為四個核心分
   - 背景固定為 `bgApp`（`#F7F7F8`／`#1C1C20`），不加任何背景模糊。
   - 在「作品」分區打開某件作品時，右欄直接呈現完整的三階段工作區（創作／適配／發布）或主從列表＋詳情，長文閱讀欄最大寬度 `720pt` 水平置中。
 
-### 4.4 AI Bot 對話式創作介面（AI Bot Conversational Interface）
+### 4.4 AI 創作助手（QC-251）
+
+- 未選作品時，問候與長文計數在本機和配對的 Mac 之間處理。其他輸入保留原文，明確點選起草再建稿。模型只回話而正文仍空白時提供「繼續起草」，只重送同篇對話。已選作品時仍優先識別問候和篇數問題。統計取自有效長文各狀態的合計，包含空稿，排除回收站。無法辨認指定專案時提示澄清。
+- 「繼續上次」先驗證作品可讀，再以 ID 恢復對話。僅將最近作品 ID 寫入 iOS 偏好設定，啟動後再驗證。配對變更清除此 ID。同一工作階段按作品保留輸入、閱讀位置和最近一次本機回覆。新對話保留 Mac 上的歷史。
+- 訊息距底部不超過 48 pt 時，內容或鍵盤高度變化後跟到末行。向上閱讀時保留位置，提供「回到最新」。
+- 「＋」明示插入原稿末尾，僅適用於託管長文。預覽確認後才插入。版本衝突保留選圖，載入新版後再次確認。移至回收站只提交作者確認的版本，衝突即停。
+- 作品庫與素材分頁。手動刷新顯示結果，閱讀中有新作品可點提示回頂。視覺模式收合同名首個 H1，源碼保留。素材列按作品記住展開狀態。設置顯示原生版本，複製診斷只含版本與線路種類。
+
+#### 設計參考
+
+本機 qiuge-design `8332cb4`。查詢「長回答、鍵盤、聊天輸入、訊息氣泡、下拉刷新、回到頂部、最近刪除、素材庫、相簿、選圖、圖片選取、feedback、data-display」。下列做法為移植建議，不代表來源案例已驗證本 App。
+
+- [llm_wiki](/Users/feature/code/qiuge-design/cases/llm-wiki-file-skill-chat-context/case.md) 的引用對象在手機改以可切換的作品與作用範圍呈現。
+- [浮望](/Users/feature/code/qiuge-design/cases/fuwang-chat-growing-response-scroll/case.md) 的長回答閱讀區配合原生鍵盤高度與手動返回最新訊息。
+- [枯白 017](/Users/feature/code/qiuge-design/cases/kubai-999-017-waiting-states/case.md) 的局部回饋用於列表更新與縮圖失敗。
+- [Ramka](/Users/feature/code/qiuge-design/cases/ramka-lightbox-image-context/case.md) 的圖片預覽保留選取位置與目標作品。
+- [Captae](/Users/feature/code/qiuge-design/cases/captae-download-queue-stage-inspector/case.md) 的分階段重試用於上傳成功後的插入衝突，避免重傳。
+
+#### 對話介面
 
 - **頂部上下文與模型浮動膠囊（Context-Switcher Glass Pill）**：
   - 懸浮於對話畫布頂部居中或左對齊（`top: insets.top + 8pt`），高 `34pt`（觸控 `44pt`），`borderRadius: 9999`，材質 `glass.regular` + `glass.shadowPill`。
-  - 顯示當前作用上下文：`全域創作助手 · 模型名 ▾` 或 `已綁定：《作品標題》 r12 · 模型名 ▾`；點擊打開底部 Sheet 切換綁定作品、輸出語言（跟隨原文／繁／簡／英）與可用模型。
+  - 顯示查詢與創作、起草或當前作品與作用範圍；點擊打開底部 Sheet 切換綁定作品、輸出語言（跟隨原文／繁／簡／英）與可用模型。
 - **對話訊息流與內容動作卡（Content Layer — 嚴禁模糊玻璃）**：
-  - 畫布底色 `bgApp`，上下預留頂部膠囊與底部浮動輸入列＋Tab Bar 的穿透內距。
+  - 畫布底色 `bgApp`，上下預留頂部膠囊與底部浮動輸入列 的穿透內距。
   - **使用者氣泡**：靠右對齊，最大寬 `82%`，實心 `actionPrimary`（淺色 `#242429` 白字；深色改用 `#34343B` `#F0F0F3` 字避免大面積刺眼亮白），圓角 `18pt`（右下角 `6pt`，`borderCurve: 'continuous'`）。
   - **AI 回覆與直接寫入結果卡**：靠左單層卡片，`bgSurface`（`#FFFFFF`／`#202024`）+ `0.5pt borderSubtle`，圓角 `radius.xl`（`16pt`）。
   - **原稿神聖與可撤銷呈現**：當 AI 對綁定作品執行改寫、縮寫或填入四平台變體時，結果卡必須標明：
@@ -277,9 +294,9 @@ iPhone 端（及 iPad `< 768pt` 窄視窗）頂層導航固定為四個核心分
 - **快捷指令晶片列（Quick-Command Chips）**：
   - 懸浮或排布於輸入列上方 `8pt` 的橫向單行捲動列（左右邊緣漸隱，隱藏捲軸）：如 `潤色全文`、`提煉公眾號摘要`、`生成小紅書標題`、`檢查發布清單`。晶片高 `32pt`（觸控 `44pt`），`borderRadius: 9999`，單層 `bgSurface` + `0.5pt borderSubtle`，左帶 `12pt` `accentAi` 圖示。
 - **底部浮動液態玻璃輸入列（Floating Glass Composer Bar）**：
-  - 平常懸浮於底部浮動 Tab Bar 上方 `10pt`；當鍵盤彈出時，底部 Tab Bar 淡出，輸入列平滑跟隨停在鍵盤頂部上方 `8pt`。
+  - 全螢幕頁面不顯示底部 Tab Bar。平常避開底部安全區，當鍵盤彈出時，輸入列平滑跟隨停在鍵盤頂部上方 `8pt`。
   - 外殼幾何：左右外邊距 `16pt`，最小高 `48pt`（隨多行文字自動增高至最多 5 行約 `132pt`，之後內部捲動），外圓角 `radius.3xl`（`24pt`, `borderCurve: 'continuous'`），內距 `padding: 6pt`，材質 `glass.regular` + `glass.rimTopLit` + `glass.shadowFloating`。
-  - 內部同心佈局：左側「`＋` 附加作品／素材」圓鈕 `36×36pt`（同心 $R = 18 = 24 - 6$，`glass.secondaryButtonTint`）；中間 `15pt` 多行 `TextInput`（**中文組字期間禁止外殼執行彈性縮放動畫**）；右側發送鈕 `36×36pt` 正圓（有文字時實心 `actionPrimary`，空值時停用淡化；生成中變為停止鈕加單一轉圈）。
+  - 內部同心佈局：左側「`＋` 附加作品／素材」圓鈕 `36×36pt`（同心 $R = 18 = 24 - 6$，`glass.secondaryButtonTint`）；中間 `15pt` 多行 `TextInput`（**中文組字期間禁止外殼執行彈性縮放動畫**）；右側發送鈕 `36×36pt` 正圓（有文字時實心 `actionPrimary`，空值時停用淡化；明確起草時改用「建立並起草」，送出中停用並顯示轉圈）。
 
 ### 4.5 抽屜面板、模態框與彈出選單（Sheets, Modals & Popovers）
 
@@ -429,6 +446,6 @@ iPhone 端（及 iPad `< 768pt` 窄視窗）頂層導航固定為四個核心分
 - [ ] **Mac v2 色板對齊**：淺色（`#F7F7F8`／`#FFFFFF`／`#242429`）與深色（`#1C1C20`／`#202024`／`#F0F0F3`）均已實作，無硬寫裸色值，文字對比度 ≥ 4.5:1。
 - [ ] **幾何與同心圓**：所有圓角帶 `borderCurve: 'continuous'`，只用 9 檔標準 `radius.*`，嵌套處滿足 $R_{\text{inner}} = \max(0, R_{\text{outer}} - \text{padding})$。
 - [ ] **高度與熱區**：控制項視覺高度只用 `20 / 28 / 36 / 44 pt` 四檔；所有可點擊元件觸控區 ≥ `44×44pt`。
-- [ ] **捲動穿透與鍵盤避讓**：四個分頁（`AI Bot`、`作品`、`素材`、`設置`）列表均可流暢捲過浮動 Tab Bar 下方且最後一項不被遮擋；鍵盤彈出與中文輸入法組字時 AI 輸入列跟隨平順、候選字不錯位。
+- [ ] **捲動穿透與鍵盤避讓**：三個分頁（`作品`、`素材`、`設置`）列表均可流暢捲過浮動 Tab Bar 下方且最後一項不被遮擋；鍵盤彈出與中文輸入法組字時 AI 輸入列跟隨平順、候選字不錯位。
 - [ ] **iPad 雙欄與窄視窗退回**：`>= 768pt` 顯示浮動玻璃側欄 `PadSplitShell`，`< 768pt`（Split View／Slide Over）無縫退回單欄浮動 Tab Bar。
 - [ ] **四態無障礙與多語言**：開啟 Reduce Transparency 變實心清晰框、開啟 Reduce Motion 鎖定縮放與彈簧；繁中、簡中、英文三語無按鈕截斷，數字全帶 `tabular-nums`。

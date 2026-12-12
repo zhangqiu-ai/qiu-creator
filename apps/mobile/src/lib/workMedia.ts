@@ -339,9 +339,24 @@ export async function loadWorkMediaBundle(
     });
   }
 
+  // The Mac returns a private file copy as well as the linked library entry.
+  // Collapse only an unambiguous match in the strip. Keep Markdown URLs intact.
+  const copies = new Map<string, string | null>();
+  if (work.storage_mode === 'managed') {
+    for (const { asset, role } of workAssets) {
+      if (role !== 'body' || !asset.original_name || asset.kind !== 'image') continue;
+      const key = JSON.stringify(['assets/' + asset.original_name, asset.bytes, asset.mime_type]);
+      copies.set(key, copies.has(key) ? null : asset.id);
+    }
+  }
+
   // 5. Any Markdown-referenced media (`GET /api/v1/works/:id/media`) not yet in the strip
   for (const ref of mediaRefs) {
     if (ref.kind !== null && ref.kind !== 'image' && ref.kind !== 'video') continue;
+    if (ref.status === 'resolved' && !ref.asset_id && ref.path && ref.kind === 'image') {
+      const linked = copies.get(JSON.stringify([ref.path, ref.bytes, ref.mime_type]));
+      if (linked && seenAssetIds.has(linked)) continue;
+    }
     const signedUrl = ref.url !== null ? client.media.absoluteUrl(ref.url) : null;
     const thumb = (ref.asset_id !== null ? assetThumbUrls[ref.asset_id] : undefined) ?? signedUrl;
     const full =

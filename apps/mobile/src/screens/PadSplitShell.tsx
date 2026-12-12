@@ -346,6 +346,11 @@ export function PadSplitShell(): React.JSX.Element {
           {section === 'ai-bot' ? (
             <AiBotScreen
               floatingTabClearance={16}
+              onArticles={(id) => {
+                setSelectedProjectId(id ?? null);
+                setSelectedWorkId(null);
+                setSection('works');
+              }}
               onOpenWork={(id) => {
                 setSection('works');
                 setSelectedWorkId(id);

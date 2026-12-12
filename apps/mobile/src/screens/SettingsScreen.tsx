@@ -4,12 +4,15 @@ import type {
   TextScript,
   WechatLayoutTheme,
 } from '@qiu-creator/contracts';
-import Constants from 'expo-constants';
+import { nativeApplicationVersion, nativeBuildVersion } from 'expo-application';
+import { setStringAsync } from 'expo-clipboard';
+import { versionLabel } from '../lib/diagnostics';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActionSheetIOS,
+  Alert,
   ActivityIndicator,
   Platform,
   ScrollView,
@@ -420,16 +423,11 @@ export function SettingsScreen({
   const currentLanguageLabel =
     langPref === 'system' ? t('mobile.settingsLanguageSystem') : LOCALE_NAMES[langPref];
 
-  const appVersion = Constants.expoConfig?.version ?? '0.2.0';
-  const nativeBuild: unknown = (Constants as { nativeBuildVersion?: unknown }).nativeBuildVersion;
-  const configBuild = Constants.expoConfig?.ios?.buildNumber;
-  const rawBuild =
-    typeof nativeBuild === 'string' && nativeBuild.trim() !== ''
-      ? nativeBuild.trim()
-      : typeof configBuild === 'string' && configBuild.trim() !== ''
-        ? configBuild.trim()
-        : null;
-  const appVersionLabel = rawBuild !== null ? `v${appVersion} (${rawBuild})` : `v${appVersion}`;
+  const appVersionLabel = versionLabel(
+    nativeApplicationVersion,
+    nativeBuildVersion,
+    t('mobile.settingsUnknownBuild'),
+  );
   const serverVersionLabel =
     serverVersion !== null && serverVersion.trim() !== ''
       ? serverVersion.trim().startsWith('v')
@@ -661,6 +659,24 @@ export function SettingsScreen({
             icon="bolt.horizontal"
             title={t('mobile.settingsSyncChannel')}
             value={syncChannelText}
+          />
+          <InsetRow
+            icon="doc.on.doc"
+            title={t('mobile.settingsDiagnostics')}
+            onPress={() => {
+              const summary = [
+                appVersionLabel,
+                'Mac ' + serverVersionLabel,
+                isConnected ? routeShortLabel : t('mobile.pillOffline'),
+              ].join(' · ');
+              void setStringAsync(summary)
+                .then((ok) => {
+                  Alert.alert(ok ? t('common.copied') : t('mobile.settingsDiagnostics'), summary);
+                })
+                .catch(() => {
+                  Alert.alert(t('mobile.settingsDiagnostics'), summary);
+                });
+            }}
             isLast
           />
         </InsetSection>

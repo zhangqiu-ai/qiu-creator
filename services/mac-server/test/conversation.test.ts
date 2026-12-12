@@ -129,6 +129,7 @@ describe('AI writing assistant conversation (QC-208)', () => {
     expect(body['stream']).toBe(true);
     const system = body['system'] as { text: string; cache_control?: unknown }[];
     expect(system[0]?.text).toMatch(/^你是「AI 創作助手」/);
+    expect(system[0]?.text).toContain('起草全文並寫入空白原稿時，呼叫 rewrite_target');
     expect(system[1]?.cache_control).toEqual({ type: 'ephemeral' });
     expect(system[1]?.text).toContain('清水寺');
     const tools = body['tools'] as { name: string; strict?: boolean }[];
@@ -351,7 +352,7 @@ describe('AI writing assistant conversation (QC-208)', () => {
     expect(done.status).toBe('done');
     expect(done.error_code).toBeNull();
     expect(done.result).toBeNull();
-    expect(done.text).toContain('移至最近删除');
+    expect(done.text).toContain('移至回收站');
     const after = await s.client.works.get(work.id);
     expect(after.current_revision_id).toBe(work.current_revision_id);
     expect(after.markdown).toBe(MARKDOWN);

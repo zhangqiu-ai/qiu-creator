@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { expect } from '@playwright/test';
 import { createClient, type CreatorHubClient } from '../../packages/api-client/src/index.js';
+import { loadWorkMediaBundle } from '../../apps/mobile/src/lib/workMedia.js';
+import { countArticles, assistantIntent } from '../../apps/mobile/src/lib/assistant.js';
 import { streamed } from '../../services/mac-server/test/fake-ai.js';
 import { exifPhotoBytes, pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test as base, type Desktop } from '../fixtures/desktop.js';
@@ -46,6 +48,19 @@ test('長文按專案分頁，65 篇不重複、不漏列，排除回收站與�
     await mac.works.create({ title: '旅行筆記 1', type, project_ids: [travel.id] });
   }
 
+  for (const bound of [false, true]) {
+    expect(assistantIntent('你好', bound, false)).toBe('greeting');
+    expect(assistantIntent('我目前有几篇文章？', bound, false)).toBe('library');
+  }
+  expect(await countArticles(client, '我目前有几篇文章？')).toMatchObject({ total: 65 });
+  expect(await countArticles(client, '「旅行」專案有幾篇文章？')).toMatchObject({
+    total: 64,
+    project: { id: travel.id },
+  });
+  expect(await countArticles(client, '旅行有幾篇文章？')).toEqual(
+    await countArticles(client, '「旅行」專案有幾篇文章？'),
+  );
+  expect(await countArticles(client, '不存在的專案有幾篇文章？')).toBeNull();
   const articles = { type: 'article', scope: 'active', limit: 60 } as const;
   const travelOnly = { ...articles, project_id: travel.id };
   for (const [query, ids] of [
@@ -253,6 +268,9 @@ test('素材第二頁的第 61 張圖可讀縮圖、插入原稿並由 Mac 開�
     base_revision: work.current_revision_id,
     markdown: `${work.markdown}\n\n![河岸](${src})\n`,
   });
+  const strip = await loadWorkMediaBundle(client, await client.works.get(work.id), []);
+  expect(strip.assets.map((item) => item.assetId)).toEqual([image.id]);
+  expect(strip.resolveMarkdownImage(src).url).toBeTruthy();
   const [media] = (await mac.works.media(work.id)).items;
   expect(media).toMatchObject({ src, status: 'resolved', mime_type: 'image/png' });
   if (!media?.url) throw new Error('Missing signed work media');
@@ -267,6 +285,10 @@ test('相簿上傳依內容辨識 HEIC 與已轉成 JPEG 的同名照片，簽�
   const filename = 'IMG_0251.HEIC';
   const { asset } = await client.assets.upload({ data: heic, filename });
   expect(asset).toMatchObject({ kind: 'image', mime_type: 'image/heic', bytes: heic.length });
+  if (process.platform === 'darwin') {
+    const heicPreview = await client.assets.thumbnail(asset.id);
+    expect(Buffer.from(heicPreview).toString('ascii', 8, 12)).toBe('WEBP');
+  }
   const jpeg = await client.assets.upload({ data: await exifPhotoBytes(), filename });
   expect(jpeg.asset).toMatchObject({ kind: 'image', mime_type: 'image/jpeg' });
   const thumbnail = await client.assets.thumbnail(jpeg.asset.id);

@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import React from 'react';
+import React, { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocale, t } from '../i18n';
 import { hapticLight } from '../lib/haptics';
@@ -8,19 +8,24 @@ import { useTheme } from '../theme/theme';
 import { SymbolIcon } from './SymbolIcon';
 
 export interface WorkAssetsStripProps {
+  workId: string;
   assets: readonly ResolvedWorkAsset[];
   loading?: boolean;
   onPressAsset: (asset: ResolvedWorkAsset, index: number) => void;
   onPressInsert: () => void;
 }
 
+const expandedWorks = new Set<string>();
+
 export function WorkAssetsStrip({
+  workId,
   assets,
   loading = false,
   onPressAsset,
   onPressInsert,
 }: WorkAssetsStripProps): React.JSX.Element {
   useLocale();
+  const [expanded, setExpanded] = useState(() => expandedWorks.has(workId));
   const { theme } = useTheme();
   const { colors } = theme;
 
@@ -36,13 +41,31 @@ export function WorkAssetsStrip({
       ]}
     >
       <View style={styles.headerRow}>
-        <View style={styles.titleRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          disabled={!assets.length}
+          hitSlop={8}
+          style={styles.titleRow}
+          onPress={() => {
+            if (expanded) expandedWorks.delete(workId);
+            else expandedWorks.add(workId);
+            setExpanded(!expanded);
+          }}
+        >
           <SymbolIcon name="photo.on.rectangle.angled" size={14} color={colors.ink2} />
           <Text style={[styles.title, { color: colors.ink2, fontVariant: ['tabular-nums'] }]}>
             {t('mobile.stripTitle', { count: assets.length })}
           </Text>
           {loading && <ActivityIndicator size="small" color={colors.ink3} style={styles.spinner} />}
-        </View>
+          {assets.length > 0 && (
+            <SymbolIcon
+              name={expanded ? 'chevron.up' : 'chevron.down'}
+              size={12}
+              color={colors.ink2}
+            />
+          )}
+        </Pressable>
 
         <Pressable
           onPress={() => {
@@ -66,7 +89,7 @@ export function WorkAssetsStrip({
         </Pressable>
       </View>
 
-      {assets.length > 0 && (
+      {expanded && assets.length > 0 && (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}

@@ -354,3 +354,32 @@ export function fileNameOfPath(path: string): string {
     return last;
   }
 }
+
+/** Match QC-205 on a body with front matter already removed. */
+const firstHeading = /^((?:[ \t]*\r?\n)* {0,3}#[ \t]+)([^\r\n]+?)((?:[ \t]+#+)?[ \t]*)(\r?\n|$)/;
+
+export function displayBody(markdown: string, title: string): string {
+  const match = firstHeading.exec(markdown);
+  return match && title.trim() && match[2]?.trim() === title.trim()
+    ? markdown.slice(match[0].length)
+    : markdown;
+}
+
+export function renameBodyHeading(body: string, from: string, to: string): string {
+  const match = firstHeading.exec(body);
+  const next = to.trim();
+  if (!match || !from.trim() || match[2]?.trim() !== from.trim() || !next || next === from.trim())
+    return body;
+  const line = (match[1] ?? '') + next + (match[3] ?? '') + (match[4] ?? '');
+  if (firstHeading.exec(line)?.[2]?.trim() !== next) return body;
+  return line + body.slice(match[0].length);
+}
+
+export function imageMarkdown(body: string, label: string, src: string): string {
+  const alt = label
+    .replace(/\.[^./\\]+$/, '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/[\\[\]]/g, '\\$&');
+  const text = body.trimEnd();
+  return (text ? text + '\n\n' : '') + '![' + alt + '](' + src + ')\n';
+}

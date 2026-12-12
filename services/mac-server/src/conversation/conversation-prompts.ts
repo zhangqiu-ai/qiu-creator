@@ -34,7 +34,7 @@ export function chatSystem(replyLanguage: AiConcreteLanguage): string {
     `- ${MATERIAL_RULE}`,
     `- 用${LANGUAGE_NAMES[replyLanguage]}回覆作者；作者改用其他語言提問時，跟著作者的語言回覆。`,
     '- 作者只是提問或想聽意見時，直接回答：簡短、具體，指出是原文的哪一段，不要改寫。',
-    `- 只有作者要你修改或刪除選取段落時，才呼叫 ${REWRITE_TOOL_NAME} 工具。它只能改「本輪目標」：不要改目標以外的任何文字，也不要把目標以外的內容寫進去；若本輪目標是選取段落且作者要求刪除，將 text 傳空字串 ""。若作者要求刪除整篇作品，不要呼叫工具，請直接回覆說明需透過作品選單的「移至最近刪除」功能來安全刪除。`,
+    `- 作者明確要求起草全文並寫入空白原稿時，呼叫 ${REWRITE_TOOL_NAME} 寫入完整正文，不要只回覆寫作建議。作者要求改寫目標或刪除選取段落時，也呼叫 ${REWRITE_TOOL_NAME} 工具。它只能改「本輪目標」：不要改目標以外的任何文字，也不要把目標以外的內容寫進去；若本輪目標是選取段落且作者要求刪除，將 text 傳空字串 ""。若作者要求刪除整篇作品，不要呼叫工具，請直接回覆說明需透過作品選單的「移至回收站」功能來安全刪除。`,
     ...REWRITE_RULES,
     '- 呼叫工具時，回覆只要一句話說明改了什麼，不要再把改寫後的全文貼一次。',
   ].join('\n');
@@ -246,9 +246,9 @@ export function extractedLine(platform: Platform, language: AiConcreteLanguage):
 export function fullBodyDeleteNotAllowedLine(language: AiConcreteLanguage): string {
   switch (language) {
     case 'zh-Hant':
-      return '無法透過對話直接清空整篇正文。若要刪除整篇作品，請在作品選單中使用「移至最近刪除」，確認後會安全移入最近刪除且可隨時恢復。';
+      return '無法透過對話直接清空整篇正文。若要刪除整篇作品，請在作品選單中使用「移至回收站」，確認後可在 Mac 的回收站還原。';
     case 'zh-Hans':
-      return '无法通过对话直接清空整篇正文。若要删除整篇作品，请在作品菜单中使用「移至最近删除」，确认后会安全移入最近删除且可随时恢复。';
+      return '无法通过对话直接清空整篇正文。若要删除整篇作品，请在作品菜单中使用「移至回收站」，确认后可在 Mac 的回收站恢复。';
     case 'en':
       return 'Cannot clear the entire article body from chat. To delete the whole work, use "Move to Trash" in the work menu so it is safely moved to Trash with confirmation and can be restored later.';
   }

@@ -1,3 +1,11 @@
+## QC-251: 真機錄屏後的移動端創作與資料保護優化
+
+**Priority:** P0 | **Assignee:** qc-mobile | **Tags:** mobile, backend, frontend
+
+**Done:** 2026-12-12。問候與長文計數不建稿，明確起草才建稿；續接以作品 ID 重新驗權。未落筆可在原稿重試。作品與素材分頁，插圖先預覽，409 不自動改寫或重刪。HEVC 縮圖改走 ImageIO。鍵盤避讓、捲動跟隨、收合同名標題與素材列、原生版本及圖示同步調整。設計與參考見 `docs/design/mobile-liquid-glass.md` §4.4。
+
+針對性驗證通過。Mobile 90、i18n 33、Mac 服務 6 檔 70 項；Playwright `mobile-assistant-api` 一般、動效、v1 各 6/6。三套件型別、改檔 ESLint／Prettier、iOS 匯出、模擬器建置。iOS 27 隔離模擬器使用 AXe 驗證查詢、起草、續接、插圖、編輯與設置。XCTest 因等待閒置中止。真機中文鍵盤動效、相簿、iPad、外部模型與發版為 NOT_VERIFIED。
+
 ## QC-250: iOS 27.0 模擬器 5 項關鍵實測驗收與全螢幕 AI 助手極簡返回鍵修正
 
 **Priority:** P0 | **Assignee:** qc-mobile | **Tags:** mobile, verification, ui

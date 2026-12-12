@@ -242,9 +242,9 @@ void test('409 stops both trash paths, including repeat attempts with the stale 
 
 void test('trash confirmation identifies same-title works and describes recovery in three locales', () => {
   for (const [locale, label] of [
-    ['zh-Hant', '移至最近刪除'],
-    ['zh-Hans', '移至最近删除'],
-    ['en', 'Move to Recently Deleted'],
+    ['zh-Hant', '移至回收站'],
+    ['zh-Hans', '移至回收站'],
+    ['en', 'Move to Trash'],
   ] as const) {
     assert.equal(trashLabel(locale), label);
     const message = trashDescription(locale, work(1), ['Project', 'Article']);

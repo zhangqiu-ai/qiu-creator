@@ -12,9 +12,9 @@ export function pickCopy(
 
 export function trashLabel(locale: string): string {
   return pickCopy(locale, {
-    zhHant: '移至最近刪除',
-    zhHans: '移至最近删除',
-    en: 'Move to Recently Deleted',
+    zhHant: '移至回收站',
+    zhHans: '移至回收站',
+    en: 'Move to Trash',
   });
 }
 
@@ -33,17 +33,17 @@ export function trashDescription(
 
 export function trashConflict(locale: string): string {
   return pickCopy(locale, {
-    zhHant: '作品已變更，未移至最近刪除。請重新整理並查看最新內容，再自行確認是否移動。',
-    zhHans: '作品已变更，未移至最近删除。请刷新并查看最新内容，再自行确认是否移动。',
+    zhHant: '作品已變更，未移至回收站。請重新整理並查看最新內容，再自行確認是否移動。',
+    zhHans: '作品已变更，未移至回收站。请刷新并查看最新内容，再自行确认是否移动。',
     en: 'This work changed and was not moved. Refresh and review the latest version before confirming again.',
   });
 }
 
 export function trashFailed(locale: string): string {
   return pickCopy(locale, {
-    zhHant: '無法移至最近刪除',
-    zhHans: '无法移至最近删除',
-    en: 'Could not move to Recently Deleted',
+    zhHant: '無法移至回收站',
+    zhHans: '无法移至回收站',
+    en: 'Could not move to Trash',
   });
 }
 
