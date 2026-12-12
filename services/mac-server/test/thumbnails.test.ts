@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import sharp from 'sharp';
+import sharp, { type Sharp } from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as imageIo from '../src/media/image-io.js';
 import { renderThumbnail } from '../src/media/thumbnails.js';
@@ -44,6 +44,40 @@ async function heic(width: number, height: number, orientation: number): Promise
 }
 
 describe.runIf(process.platform === 'darwin')('HEVC thumbnails (QC-251)', () => {
+  it('renders concurrent HEIC sources even when sharp has no HEVC error details', async () => {
+    const dir = tempDir();
+    const data = await heic(64, 48, 1);
+    const sources = ['first.heic', 'second.heic', 'third.heic', 'fourth.heic'].map((name) => {
+      const file = path.join(dir, name);
+      fs.writeFileSync(file, data);
+      return file;
+    });
+    // Concurrent libvips failures can lose the decoder message. Make that case deterministic.
+    const decode = vi
+      .spyOn(sharp.prototype as Sharp, 'toBuffer')
+      .mockRejectedValue(new Error('Unknown error'));
+    const write = imageIo.writeHevcPreview;
+    const convert = vi.spyOn(imageIo, 'writeHevcPreview').mockImplementationOnce((...args) => {
+      decode.mockRestore();
+      return write(...args);
+    });
+    const results = await Promise.allSettled(
+      sources.map((source) => renderThumbnail(source, source + '.webp')),
+    );
+    expect(results).toEqual(
+      sources.map(() => ({ status: 'fulfilled', value: { width: 64, height: 48 } })),
+    );
+    expect(convert).toHaveBeenCalledTimes(sources.length);
+    for (const source of sources) {
+      expect(await sharp(source + '.webp').metadata()).toMatchObject({
+        format: 'webp',
+        width: 64,
+        height: 48,
+      });
+      expect(fs.readFileSync(source)).toEqual(data);
+    }
+  });
+
   it('stores oriented source dimensions and serves an upright WebP without changing the HEIC', async () => {
     const data = await heic(1024, 512, 6);
     const convert = vi.spyOn(imageIo, 'writeHevcPreview');
@@ -141,6 +175,27 @@ describe.runIf(process.platform === 'darwin')('HEVC thumbnails (QC-251)', () => 
     } finally {
       await s.close();
     }
+  });
+
+  it('allows a later explicit request after a transient ImageIO failure without scheduling a retry', async () => {
+    const dir = tempDir();
+    const source = path.join(dir, 'same.heic');
+    const target = path.join(dir, 'thumb.webp');
+    fs.writeFileSync(source, await heic(64, 48, 1));
+    const convert = vi.spyOn(imageIo, 'writeHevcPreview').mockRejectedValueOnce(new Error('busy'));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    await expect(renderThumbnail(source, target)).rejects.toMatchObject({
+      code: 'thumbnail_unavailable',
+    });
+    await expect(renderThumbnail(source, target)).rejects.toMatchObject({
+      code: 'thumbnail_unavailable',
+    });
+    clock.mockReturnValue(now + 30_000);
+    expect(convert).toHaveBeenCalledTimes(1);
+    expect(await renderThumbnail(source, target)).toEqual({ width: 64, height: 48 });
+    expect(await sharp(target).metadata()).toMatchObject({ format: 'webp', width: 64, height: 48 });
+    expect(convert).toHaveBeenCalledTimes(2);
   });
 
   it('preserves a previous WebP on invalid output and retries after the source is replaced', async () => {

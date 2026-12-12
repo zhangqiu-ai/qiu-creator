@@ -34,35 +34,32 @@ async function imageIoThumbnail(source: string, edge: number): Promise<Buffer> {
 }
 
 // An asset job and on-demand asset/card requests can hit the same source.
-// Share the conversion and remember only failures, until replacement or eviction.
+// Coalesce calls and suppress bursts after failure without scheduling retries.
 const pending = new Map<string, Promise<Buffer>>();
-const failed = new Set<string>();
+const failedUntil = new Map<string, number>();
+const FAILURE_CACHE_MS = 30_000;
 
-async function hevcThumbnail(source: string, image: Sharp, meta: Metadata): Promise<Buffer> {
+async function hevcThumbnail(source: string, meta: Metadata): Promise<Buffer> {
   const stat = fs.statSync(source);
   const key = [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':');
-  if (failed.has(key)) throw unavailable();
+  const until = failedUntil.get(key);
+  if (until !== undefined) {
+    if (Date.now() < until) throw unavailable();
+    failedUntil.delete(key);
+  }
   const current = pending.get(key);
   if (current) return current;
   // sips -Z can also enlarge a small image.
   const edge = Math.min(THUMBNAIL_MAX_EDGE, Math.max(meta.width, meta.height));
-  const task = encode(image)
-    .catch((error: unknown) => {
-      // Do not bypass sharp's input checks for corrupt or oversized images.
-      if (
-        !(error instanceof Error) ||
-        !/heif:.*(?:plugin|unsupported codec|not been built in)/i.test(error.message)
-      ) {
-        throw error;
-      }
-      return imageIoThumbnail(source, edge);
-    })
+  // Route by verified codec. Concurrent libvips failures can report only
+  // "Unknown error", so a decoder message cannot reliably select ImageIO.
+  const task = imageIoThumbnail(source, edge)
     .catch(() => {
-      if (failed.size >= 256) {
-        const oldest = failed.values().next();
-        if (!oldest.done) failed.delete(oldest.value);
+      if (failedUntil.size >= 256) {
+        const oldest = failedUntil.keys().next();
+        if (!oldest.done) failedUntil.delete(oldest.value);
       }
-      failed.add(key);
+      failedUntil.set(key, Date.now() + FAILURE_CACHE_MS);
       throw unavailable();
     })
     .finally(() => pending.delete(key));
@@ -96,7 +93,7 @@ export async function renderThumbnail(
   const meta = await image.metadata();
   const buffer =
     process.platform === 'darwin' && meta.format === 'heif' && meta.compression === 'hevc'
-      ? await hevcThumbnail(source, image, meta)
+      ? await hevcThumbnail(source, meta)
       : await encode(image);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   atomicWriteFileSync(target, buffer);
