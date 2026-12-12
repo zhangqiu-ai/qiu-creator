@@ -188,16 +188,28 @@ void describe('mobile i18n runtime, storage persistence, and dynamic helper labe
   });
 
   await it('translates navigation tabs, AI Bot, Settings, and placeholders across all 3 locales', async () => {
+    function tabs() {
+      return [
+        i18n.t('mobile.tabWorks'),
+        i18n.t('mobile.tabHome'),
+        i18n.t('mobile.tabBot'),
+        i18n.t('mobile.tabTools'),
+      ];
+    }
     await i18n.setLanguagePreference('zh-Hant');
     assert.equal(i18n.t('mobile.tabAiBot'), 'AI Bot');
     assert.equal(i18n.t('mobile.tabWorks'), '作品');
     assert.equal(i18n.t('mobile.tabAssets'), '素材');
-    assert.equal(i18n.t('mobile.tabSettings'), '設置');
+    assert.equal(i18n.t('mobile.tabSettings'), '設定');
+    assert.equal(i18n.t('mobile.headerSettings'), '設定');
+    assert.deepEqual(tabs(), ['作品', '首頁', 'Bot', '工具']);
     assert.equal(i18n.t('mobile.botFreeCreation'), '查詢與創作');
     assert.equal(i18n.t('mobile.settingsOfflinePendingCount', { count: 3 }), '3 篇待同步');
 
     await i18n.setLanguagePreference('zh-Hans');
     assert.equal(i18n.t('mobile.tabSettings'), '设置');
+    assert.equal(i18n.t('mobile.headerSettings'), '设置');
+    assert.deepEqual(tabs(), ['作品', '首页', 'Bot', '工具']);
     assert.equal(i18n.t('mobile.botFreeCreation'), '查询与创作');
     assert.equal(i18n.t('mobile.connStatusOnlineLan'), '已通过局域网连接');
     assert.equal(i18n.t('mobile.settingsOfflineConflictCount', { count: 2 }), '2 篇冲突');
@@ -206,6 +218,8 @@ void describe('mobile i18n runtime, storage persistence, and dynamic helper labe
     assert.equal(i18n.t('mobile.tabWorks'), 'Works');
     assert.equal(i18n.t('mobile.tabAssets'), 'Assets');
     assert.equal(i18n.t('mobile.tabSettings'), 'Settings');
+    assert.equal(i18n.t('mobile.headerSettings'), 'Settings');
+    assert.deepEqual(tabs(), ['Works', 'Home', 'Bot', 'Tools']);
     assert.equal(i18n.t('mobile.botFreeCreation'), 'Ask or create');
     assert.equal(i18n.t('mobile.studioGenerateCoversBtn', { count: 1 }), 'Generate 1 Cover');
     assert.equal(i18n.t('mobile.studioGenerateCoversBtn', { count: 2 }), 'Generate 2 Covers');
