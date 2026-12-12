@@ -1,7 +1,7 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type { MediaRef, VariantView, WorkAssetItem, WorkDetail } from '@qiu-creator/contracts';
-import { rewriteMediaOrigin } from './endpointRouter';
-import { fileNameOfPath } from './markdown';
+import { rewriteMediaOrigin } from './endpointRouter.js';
+import { fileNameOfPath } from './markdown.js';
 
 export interface ResolvedWorkAsset {
   /** Stable unique key for React lists. */
