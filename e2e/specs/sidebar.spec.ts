@@ -107,7 +107,15 @@ test('側欄：分組、調寬上下限、收起圖示列、記住狀態與服�
       await expect(nav.getByRole('group', { name: '工具' }).getByRole('button')).toHaveText([
         '素材庫',
         'AI 工作台',
+        '創作 Bot',
       ]);
+      const bot = nav.getByRole('button', { name: '開啟創作 Bot', exact: true });
+      await expect(bot).toHaveAttribute('aria-haspopup', 'dialog');
+      await bot.click();
+      const dialog = page.getByRole('dialog', { name: '創作 Bot', exact: true });
+      await expect(dialog.getByRole('textbox', { name: '交辦訊息' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
       const foot = nav.locator('.v2-sb__foot').getByRole('button');
       await expect(foot).toHaveCount(2);
       await expect(foot.nth(0)).toHaveAccessibleName('設定');
