@@ -197,6 +197,7 @@ export function WorksScreen({
   );
   const {
     items: works,
+    away,
     projects,
     phase,
     next,
@@ -695,7 +696,7 @@ export function WorksScreen({
         key={`works-cols-${numColumns}`}
         ref={listRef}
         data={listData}
-        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+        maintainVisibleContentPosition={away ? { minIndexForVisible: 0 } : undefined}
         onScroll={({ nativeEvent }) => {
           feed.setAway(nativeEvent.contentOffset.y > 24);
         }}

@@ -9,6 +9,7 @@ export type WorksSortBy = 'updated_at' | 'created_at';
 type Phase = 'initial' | 'sync' | 'refresh' | 'more' | 'idle';
 type Notice = 'new' | 'updated' | 'unchanged';
 interface Snapshot {
+  away: boolean;
   items: WorkListItem[];
   projects: Project[];
   next: string | null;
@@ -50,6 +51,7 @@ export function createWorksFeed(
   sort: WorksSortBy,
 ) {
   let state: Snapshot = {
+    away: false,
     items: [],
     projects: [],
     next: null,
@@ -66,7 +68,6 @@ export function createWorksFeed(
   }
 
   let ordered: WorkListItem[] = [];
-  let away = false;
   let generation = 0;
   let busy = false;
   let queued = false;
@@ -75,8 +76,10 @@ export function createWorksFeed(
   let cursors = new Set<string>();
 
   function reveal() {
-    away = false;
-    if (state.items !== ordered || state.notice !== null) publish({ items: ordered, notice: null });
+    // Release the native scroll anchor in the same render that prepends new rows.
+    if (state.away || state.items !== ordered || state.notice !== null) {
+      publish({ away: false, items: ordered, notice: null });
+    }
   }
 
   async function run(action: 'more' | 'refresh', manual = false) {
@@ -101,7 +104,7 @@ export function createWorksFeed(
       ? 'more'
       : total === undefined
         ? 'initial'
-        : requestedFeedback && !away
+        : requestedFeedback && !state.away
           ? 'refresh'
           : 'sync';
     publish({ phase, failure: null, notice: state.notice === 'new' ? 'new' : null });
@@ -146,12 +149,12 @@ export function createWorksFeed(
           (item) =>
             !displayed.has(item.id) && (!tail || sort === 'created_at' || !after(item, tail)),
         );
-        if (added && away) notice = 'new';
+        if (added && state.away) notice = 'new';
         else if (changed(previous, ordered)) notice = 'updated';
         else if (requestedFeedback) notice = 'unchanged';
       }
 
-      if (away && state.items.length > 0) {
+      if (state.away && state.items.length > 0) {
         // Keep the same rows in place (including iPad pairs) until the reader returns to the top.
         const visible = state.items.flatMap((item) => rows.get(item.id) ?? []);
         const appended = more
@@ -206,8 +209,9 @@ export function createWorksFeed(
     cancel,
     reveal,
     setAway(value: boolean) {
-      if (away && !value) reveal();
-      away = value;
+      if (value === state.away) return;
+      if (value) publish({ away: true });
+      else reveal();
     },
     dismissNotice: () => {
       publish({ notice: null });

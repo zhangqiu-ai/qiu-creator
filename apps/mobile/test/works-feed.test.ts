@@ -108,7 +108,9 @@ void test('coalesces changes during paging and keeps the visible window until ba
     'updated_at',
   );
   await feed.refresh();
+  assert.equal(feed.snapshot().away, false);
   feed.setAway(true);
+  assert.equal(feed.snapshot().away, true);
   const paging = feed.more();
   await Promise.all([feed.refresh(), feed.refresh(), feed.more()]);
   assert.equal(calls, 2);
@@ -120,7 +122,14 @@ void test('coalesces changes during paging and keeps the visible window until ba
   assert.deepEqual(ids(feed), ['work-4', 'work-3', 'work-2']);
   await feed.more();
   assert.deepEqual(ids(feed), ['work-4', 'work-3', 'work-2', 'work-1']);
+  const frames: [boolean, string | undefined][] = [];
+  const unsubscribe = feed.subscribe(() => {
+    frames.push([feed.snapshot().away, feed.snapshot().items[0]?.id]);
+  });
   feed.reveal();
+  feed.setAway(false);
+  unsubscribe();
+  assert.deepEqual(frames, [[false, 'work-5']]);
   assert.equal(feed.snapshot().notice, null);
   assert.deepEqual(ids(feed), ['work-5', 'work-4', 'work-3', 'work-2', 'work-1']);
 });
@@ -281,6 +290,7 @@ void test('refresh follows the displaced tail without silently downloading the r
     assert.equal(feed.snapshot().items.at(-1)?.id, 'work-281');
   }
   feed.setAway(false);
+  assert.equal(feed.snapshot().away, false);
   assert.equal(feed.snapshot().items.length, 123);
   assert.equal(feed.snapshot().items[0]?.id, 'work-403');
   await feed.more();
