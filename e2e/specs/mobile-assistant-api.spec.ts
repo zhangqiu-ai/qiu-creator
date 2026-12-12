@@ -3,6 +3,8 @@ import { expect } from '@playwright/test';
 import { createClient, type CreatorHubClient } from '../../packages/api-client/src/index.js';
 import { loadWorkMediaBundle } from '../../apps/mobile/src/lib/workMedia.js';
 import { countArticles, assistantIntent } from '../../apps/mobile/src/lib/assistant.js';
+import { searchTools, toolLabels } from '../../apps/mobile/src/lib/creatorTools.js';
+import { LOCALES, translate } from '../../packages/i18n/src/index.js';
 import { homeRequest } from '../../apps/mobile/src/lib/homeChat.js';
 import { ok, streamed } from '../../services/mac-server/test/fake-ai.js';
 import { exifPhotoBytes, pngBytes } from '../../services/mac-server/test/fixtures.js';
@@ -339,4 +341,20 @@ test('手機首頁可連續討論，重送不重複計費，作品和共用 Bot 
   expect(JSON.stringify(upstream.for('anthropic')[1])).toContain('雨水花園');
   expect(await countArticles(client, '有幾篇文章？')).toEqual(baseline);
   expect((await client.bot.list()).items).toEqual(bot.items);
+});
+
+test('三種語言的空白頁提示能在工具中找到對應操作', () => {
+  for (const locale of LOCALES) {
+    const tools = toolLabels[locale];
+    for (const [key, target] of [
+      ['mobile.botPickVideoEmpty', 'add-asset'],
+      ['mobile.worksEmptyDisconnectedDesc', 'connection'],
+    ] as const) {
+      const hint = translate(locale, key);
+      expect(hint).toContain(translate(locale, 'mobile.tabTools'));
+      expect(hint).toContain(tools[target]);
+      expect(searchTools(tools[target]).submit).toBe(target);
+    }
+    expect(translate(locale, 'mobile.headerSettings')).toBe(tools.settings);
+  }
 });

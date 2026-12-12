@@ -2442,6 +2442,16 @@ function AssistantSession({
               ]}
             >
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  boundWork !== null ? t('mobile.botSwitchWork') : t('mobile.botSelectWork')
+                }
+                accessibilityValue={{
+                  text:
+                    boundWork !== null
+                      ? boundWork.title || t('mobile.untitledWork')
+                      : t('mobile.botFreeCreation'),
+                }}
                 onPress={() => {
                   hapticLight();
                   transitionFromContextSheet(() => {
@@ -2482,6 +2492,9 @@ function AssistantSession({
                     ]}
                   />
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('mobile.botTargetDrawerTitle')}
+                    accessibilityValue={{ text: activeTargetLabel }}
                     onPress={() => {
                       hapticLight();
                       transitionFromContextSheet(() => {
@@ -2528,6 +2541,9 @@ function AssistantSession({
                 ]}
               />
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('mobile.botModelBarA11y')}
+                accessibilityValue={{ text: selectedModel?.model ?? t('mobile.botDefaultModel') }}
                 onPress={() => {
                   hapticLight();
                   transitionFromContextSheet(() => {
@@ -2578,6 +2594,8 @@ function AssistantSession({
               {boundWork !== null && (
                 <>
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('mobile.botOpenWork')}
                     onPress={() => {
                       setContextSheetOpen(false);
                       openEditorForBoundWork();
@@ -2592,11 +2610,7 @@ function AssistantSession({
                     </View>
                     <View style={styles.contextRowText}>
                       <Text style={[styles.contextRowLabel, { color: colors.ink }]}>
-                        {pickCopy(locale, {
-                          zhHant: '打開作品',
-                          zhHans: '打开作品',
-                          en: 'Open Work',
-                        })}
+                        {t('mobile.botOpenWork')}
                       </Text>
                     </View>
                     <SymbolIcon name="chevron.right" size={13} color={colors.ink3} />
@@ -2611,6 +2625,8 @@ function AssistantSession({
               )}
 
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('mobile.botNewSession')}
                 onPress={() => {
                   hapticSelection();
                   resetToFreeCreation();
@@ -2640,6 +2656,8 @@ function AssistantSession({
                     ]}
                   />
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('mobile.botChipClearChat')}
                     onPress={() => {
                       transitionFromContextSheet(() => {
                         handleClearChat();
@@ -2680,6 +2698,8 @@ function AssistantSession({
                 ]}
               >
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('mobile.botTrashWork')}
                   onPress={() => {
                     transitionFromContextSheet(() => {
                       confirmDeleteBoundWork();
