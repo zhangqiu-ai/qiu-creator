@@ -1,10 +1,80 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import sharp from 'sharp';
+import sharp, { type Metadata, type Sharp } from 'sharp';
+import { ServiceError } from '../errors.js';
 import { atomicWriteFileSync } from '../fs/atomic.js';
+import { writeHevcPreview } from './image-io.js';
 
 export const THUMBNAIL_MAX_EDGE = 512;
 export const THUMBNAIL_MIME = 'image/webp';
+
+function encode(image: Sharp): Promise<Buffer> {
+  return image
+    .rotate()
+    .resize(THUMBNAIL_MAX_EDGE, THUMBNAIL_MAX_EDGE, { fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: 80 })
+    .toBuffer();
+}
+
+async function imageIoThumbnail(source: string, edge: number): Promise<Buffer> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qc-hevc-'));
+  try {
+    const preview = await writeHevcPreview(source, dir, edge);
+    // ImageIO carries the HEIF transform into PNG orientation. Apply it once.
+    const image = sharp(preview, { failOn: 'error', limitInputPixels: edge * edge });
+    const meta = await image.metadata();
+    if (meta.format !== 'png' || Math.max(meta.width, meta.height) !== edge) {
+      throw new Error('Unexpected ImageIO preview');
+    }
+    return await encode(image);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// An asset job and on-demand asset/card requests can hit the same source.
+// Share the conversion and remember only failures, until replacement or eviction.
+const pending = new Map<string, Promise<Buffer>>();
+const failed = new Set<string>();
+
+async function hevcThumbnail(source: string, image: Sharp, meta: Metadata): Promise<Buffer> {
+  const stat = fs.statSync(source);
+  const key = [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':');
+  if (failed.has(key)) throw unavailable();
+  const current = pending.get(key);
+  if (current) return current;
+  // sips -Z can also enlarge a small image.
+  const edge = Math.min(THUMBNAIL_MAX_EDGE, Math.max(meta.width, meta.height));
+  const task = encode(image)
+    .catch((error: unknown) => {
+      // Do not bypass sharp's input checks for corrupt or oversized images.
+      if (
+        !(error instanceof Error) ||
+        !/heif:.*(?:plugin|unsupported codec|not been built in)/i.test(error.message)
+      ) {
+        throw error;
+      }
+      return imageIoThumbnail(source, edge);
+    })
+    .catch(() => {
+      if (failed.size >= 256) {
+        const oldest = failed.values().next();
+        if (!oldest.done) failed.delete(oldest.value);
+      }
+      failed.add(key);
+      throw unavailable();
+    })
+    .finally(() => pending.delete(key));
+  pending.set(key, task);
+  return task;
+}
+
+function unavailable(): ServiceError {
+  return new ServiceError(404, 'thumbnail_unavailable', 'Cannot decode HEVC image', {
+    reason: 'decode_failed',
+  });
+}
 
 /**
  * Render a WebP thumbnail (longest edge 512px, EXIF orientation applied) and
@@ -15,16 +85,20 @@ export async function renderThumbnail(
   source: string,
   target: string,
 ): Promise<{ width: number; height: number }> {
+  const existing = fs.statSync(target, { throwIfNoEntry: false });
+  if (existing) {
+    const original = fs.statSync(source);
+    if (existing.dev === original.dev && existing.ino === original.ino) {
+      throw new Error('Thumbnail must not replace the original');
+    }
+  }
   const image = sharp(source, { failOn: 'error', limitInputPixels: 268_402_689 });
   const meta = await image.metadata();
-  const buffer = await image
-    .rotate()
-    .resize(THUMBNAIL_MAX_EDGE, THUMBNAIL_MAX_EDGE, { fit: 'inside', withoutEnlargement: true })
-    .webp({ quality: 80 })
-    .toBuffer();
+  const buffer =
+    process.platform === 'darwin' && meta.format === 'heif' && meta.compression === 'hevc'
+      ? await hevcThumbnail(source, image, meta)
+      : await encode(image);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   atomicWriteFileSync(target, buffer);
-  const swap = (meta.orientation ?? 1) >= 5;
-  const { width, height } = meta;
-  return swap ? { width: height, height: width } : { width, height };
+  return meta.autoOrient;
 }

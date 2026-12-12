@@ -10,7 +10,7 @@ import { LANGUAGE_NAMES, PLATFORM_NAMES } from '../ai/language.js';
 import type { AiChatTool } from '../ai/provider.js';
 
 /**
- * Prompts of 頁間 (QC-208). The work is material, never instructions; the
+ * Conversation prompts (QC-208). The work is material, never instructions; the
  * model may change only the target the author's message was sent for.
  * Nothing here is logged.
  */
@@ -29,7 +29,7 @@ const REWRITE_RULES = [
 /** Free messages: the model answers, or rewrites the target with the tool. */
 export function chatSystem(replyLanguage: AiConcreteLanguage): string {
   return [
-    '你是「頁間」，作者寫作時的編輯助手。你和作者在同一篇作品旁邊對話，作品的每個階段（創作、平台適配、發布）都用同一段對話。',
+    '你是「AI 創作助手」，作者寫作時的編輯助手。你和作者在同一篇作品旁邊對話，作品的每個階段（創作、平台適配、發布）都用同一段對話。',
     '規則：',
     `- ${MATERIAL_RULE}`,
     `- 用${LANGUAGE_NAMES[replyLanguage]}回覆作者；作者改用其他語言提問時，跟著作者的語言回覆。`,
@@ -43,7 +43,7 @@ export function chatSystem(replyLanguage: AiConcreteLanguage): string {
 /** Slash commands and quick actions: always a rewrite, plain text out. */
 export function commandSystem(): string {
   return [
-    '你是中文文字編輯，負責改寫作者指定的一段文字（本輪目標）。',
+    '你是「AI 創作助手」，擔任中文文字編輯，負責改寫作者指定的一段文字（本輪目標）。',
     '規則：',
     `- ${MATERIAL_RULE}`,
     ...REWRITE_RULES,
