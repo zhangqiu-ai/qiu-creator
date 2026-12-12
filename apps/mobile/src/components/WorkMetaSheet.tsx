@@ -1,4 +1,4 @@
-import type { Project, WorkDetail, WorkStatus } from '@qiu-creator/contracts';
+import type { Project, WorkDetail, WorkStatus, WorkType } from '@qiu-creator/contracts';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -11,9 +11,9 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLocale, t } from '../i18n';
+import { formatDateTime, useLocale, t } from '../i18n';
 import { ApiError, formatApiError } from '../lib/client';
-import { projectColor, workStatusLabel } from '../lib/format';
+import { projectColor, workStatusLabel, workTypeLabel } from '../lib/format';
 import {
   hapticError,
   hapticLight,
@@ -21,6 +21,14 @@ import {
   hapticSuccess,
   hapticWarning,
 } from '../lib/haptics';
+import {
+  pickCopy,
+  trashConfirmed,
+  trashConflict,
+  trashDescription,
+  trashFailed,
+  trashLabel,
+} from '../lib/workTrash';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 import { SymbolIcon } from './SymbolIcon';
@@ -29,6 +37,8 @@ export interface WorkMetaTarget {
   id: string;
   title: string;
   status: WorkStatus;
+  type: WorkType;
+  updated_at: string;
   current_revision_id: string;
   project_ids?: readonly string[];
 }
@@ -41,6 +51,8 @@ export interface WorkMetaSheetProps {
   onClose: () => void;
   /** Invoked whenever status or project assignment succeeds. */
   onUpdated?: (updatedWork?: WorkDetail) => void;
+  /** List refresh after a conflict. The detail editor instead reloads through onUpdated. */
+  onRefreshList?: () => void;
   /** Invoked after moving the work to trash succeeds. */
   onTrashed?: (workId: string) => void;
 }
@@ -53,15 +65,17 @@ export function WorkMetaSheet({
   projects: initialProjects,
   onClose,
   onUpdated,
+  onRefreshList,
   onTrashed,
 }: WorkMetaSheetProps): React.JSX.Element {
-  useLocale();
+  const locale = useLocale();
   const insets = useSafeAreaInsets();
   const { client } = useSession();
   const { theme } = useTheme();
   const { colors } = theme;
 
   const [currentStatus, setCurrentStatus] = useState<WorkStatus>('drafting');
+  const [updatedAt, setUpdatedAt] = useState('');
   const [currentRevisionId, setCurrentRevisionId] = useState<string>('');
   const [assignedProjectIds, setAssignedProjectIds] = useState<string[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -75,12 +89,14 @@ export function WorkMetaSheet({
     if (!visible || work === null) return;
     setCurrentStatus(work.status);
     setCurrentRevisionId(work.current_revision_id);
+    setUpdatedAt(work.updated_at);
     setAssignedProjectIds([...(work.project_ids ?? [])]);
     setFeedback(null);
-    if (initialProjects !== undefined && initialProjects.length > 0) {
-      setProjects([...initialProjects]);
-    }
-  }, [visible, work, initialProjects]);
+  }, [visible, work]);
+
+  useEffect(() => {
+    if (visible && initialProjects !== undefined) setProjects([...initialProjects]);
+  }, [visible, initialProjects]);
 
   const loadProjects = useCallback(async () => {
     if (!visible || work === null) return;
@@ -119,6 +135,7 @@ export function WorkMetaSheet({
       });
       setCurrentStatus(updated.status);
       setCurrentRevisionId(updated.current_revision_id);
+      setUpdatedAt(updated.updated_at);
       hapticSuccess();
       setFeedback(t('mobile.workMetaStatusChanged', { status: workStatusLabel(updated.status) }));
       onUpdated?.(updated);
@@ -170,16 +187,22 @@ export function WorkMetaSheet({
     }
   };
 
+  const trashDisabled = trashing || statusSaving || projectSavingId !== null || !currentRevisionId;
   const handleConfirmTrash = () => {
-    if (work === null || trashing) return;
+    if (work === null || trashDisabled) return;
     hapticWarning();
     Alert.alert(
-      t('mobile.workMetaMoveToTrash'),
-      t('mobile.workMetaTrashConfirmDesc', { title: work.title }),
+      trashLabel(locale),
+      trashDescription(locale, work, [
+        workTypeLabel(work.type),
+        workStatusLabel(currentStatus),
+        ...projects.filter((p) => assignedProjectIds.includes(p.id)).map((p) => p.name),
+        formatDateTime(new Date(updatedAt)),
+      ]),
       [
         { text: t('common.cancel'), style: 'cancel' },
         {
-          text: t('mobile.workMetaMoveToTrash'),
+          text: trashLabel(locale),
           style: 'destructive',
           onPress: () => {
             void executeTrash();
@@ -193,31 +216,41 @@ export function WorkMetaSheet({
     if (work === null) return;
     setTrashing(true);
     try {
-      try {
-        await client.works.trash(
-          work.id,
-          { base_revision: currentRevisionId },
-          { ifMatch: currentRevisionId },
+      const result = await trashConfirmed(client.works, work.id, currentRevisionId);
+      if (result === 'busy') return;
+      if (result === 'conflict') {
+        hapticWarning();
+        const warning =
+          onRefreshList === undefined
+            ? pickCopy(locale, {
+                zhHant: '重新整理會取代編輯器尚未儲存的內容。',
+                zhHans: '刷新会替换编辑器尚未保存的内容。',
+                en: 'Refreshing will replace unsaved edits in the editor.',
+              })
+            : '';
+        Alert.alert(
+          t('mobile.conflictAlertTitle'),
+          [trashConflict(locale), warning].filter(Boolean).join('\n'),
+          [
+            { text: t('common.cancel'), style: 'cancel' },
+            {
+              text: t('mobile.worksRefresh'),
+              onPress: () => {
+                onClose();
+                if (onRefreshList) onRefreshList();
+                else onUpdated?.();
+              },
+            },
+          ],
         );
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 409) {
-          const fresh = await client.works.get(work.id);
-          setCurrentRevisionId(fresh.current_revision_id);
-          await client.works.trash(
-            work.id,
-            { base_revision: fresh.current_revision_id },
-            { ifMatch: fresh.current_revision_id },
-          );
-        } else {
-          throw err;
-        }
+        return;
       }
       hapticSuccess();
       onClose();
       onTrashed?.(work.id);
     } catch (err) {
       hapticError();
-      Alert.alert(t('mobile.workMetaTrashFailed'), formatApiError(err));
+      Alert.alert(trashFailed(locale), formatApiError(err));
     } finally {
       setTrashing(false);
     }
@@ -431,14 +464,16 @@ export function WorkMetaSheet({
             </Text>
             <Pressable
               onPress={handleConfirmTrash}
-              disabled={trashing}
+              disabled={trashDisabled}
+              accessibilityRole="button"
+              accessibilityLabel={trashLabel(locale)}
               style={({ pressed }) => [
                 styles.trashBtn,
                 {
                   backgroundColor: colors.badSoft,
                   borderColor: `${colors.bad}40`,
                   borderWidth: theme.hairline,
-                  opacity: pressed || trashing ? 0.75 : 1,
+                  opacity: pressed || trashDisabled ? 0.75 : 1,
                 },
               ]}
             >
@@ -448,7 +483,7 @@ export function WorkMetaSheet({
                 <>
                   <SymbolIcon name="trash" size={16} color={colors.bad} weight="semibold" />
                   <Text style={[styles.trashBtnText, { color: colors.bad }]}>
-                    {t('mobile.workMetaMoveToTrash')}
+                    {trashLabel(locale)}
                   </Text>
                 </>
               )}

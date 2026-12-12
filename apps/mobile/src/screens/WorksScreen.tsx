@@ -1,6 +1,14 @@
 import type { Project, WorkDetail, WorkListItem, WorkStatus } from '@qiu-creator/contracts';
 import { Image } from 'expo-image';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
   ActionSheetIOS,
   ActivityIndicator,
@@ -27,8 +35,9 @@ import { NewWorkModal } from '../components/NewWorkModal';
 import { StatusBadge } from '../components/StatusBadge';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { WorkMetaSheet } from '../components/WorkMetaSheet';
-import { useLocale, t } from '../i18n';
-import { ApiError, formatApiError } from '../lib/client';
+import { formatDateTime, useLocale, t } from '../i18n';
+import { subscribeArticles } from '../lib/articleFilter';
+import { formatApiError } from '../lib/client';
 import { rewriteMediaOrigin } from '../lib/endpointRouter';
 import { formatRelativeTime, projectColor, workStatusLabel, workTypeLabel } from '../lib/format';
 import {
@@ -39,10 +48,17 @@ import {
   hapticSuccess,
   hapticWarning,
 } from '../lib/haptics';
+import { createWorksFeed, InvalidWorksCursor, type WorksSortBy } from '../lib/worksFeed';
+import {
+  pickCopy,
+  trashConfirmed,
+  trashConflict,
+  trashDescription,
+  trashFailed,
+  trashLabel,
+} from '../lib/workTrash';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
-
-type WorksSortBy = 'updated_at' | 'created_at';
 
 const STATUS_FILTER_VALUES: readonly (WorkStatus | null)[] = [
   null,
@@ -78,28 +94,26 @@ export function WorksScreen({
   const isPad = width >= 768;
   const numColumns = isPad ? 2 : 1;
 
-  useLocale();
+  const locale = useLocale();
   const { client, status, changeEpoch, activeServerUrl } = useSession();
   const { theme } = useTheme();
   const { colors, isDark } = theme;
 
-  const [works, setWorks] = useState<WorkListItem[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [articlesOnly, setArticlesOnly] = useState(false);
+  const [articleRequest, setArticleRequest] = useState<{ projectId: string | null }>();
   const [internalProjectId, setInternalProjectId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<WorkStatus | null>(null);
   const [sortBy, setSortBy] = useState<WorksSortBy>('updated_at');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [newModalOpen, setNewModalOpen] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   const [metaWork, setMetaWork] = useState<WorkListItem | null>(null);
 
   const searchInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
-  const trashingIdsRef = useRef<Set<string>>(new Set());
+  const listRef = useRef<FlatList<WorkListItem>>(null);
+  const pillsRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const focusSearchBar = useCallback(() => {
     setSearchOpen(true);
@@ -131,68 +145,106 @@ export function WorksScreen({
     }
   }, [searchTrigger, focusSearchBar]);
 
-  const activeProjectId = externalProjectId !== undefined ? externalProjectId : internalProjectId;
+  useLayoutEffect(() => {
+    setArticleRequest(undefined);
+  }, [externalProjectId]);
+
+  useLayoutEffect(
+    () =>
+      subscribeArticles((request) => {
+        setArticlesOnly(true);
+        setSearchOpen(false);
+        setSearchQuery('');
+        setStatusFilter(null);
+        setSortBy('updated_at');
+        setInternalProjectId(request.projectId);
+        setArticleRequest(request);
+        pillsRef.current?.scrollTo({ x: 0, animated: false });
+        listRef.current?.scrollToOffset({ offset: 0, animated: false });
+      }),
+    [],
+  );
+
+  const activeProjectId =
+    externalProjectId === undefined
+      ? internalProjectId
+      : articleRequest !== undefined
+        ? articleRequest.projectId
+        : externalProjectId;
 
   const statusFilterOptions = STATUS_FILTER_VALUES.map((value) => ({
     value,
     label: value === null ? t('mobile.statusAll') : workStatusLabel(value),
   }));
 
-  const loadData = useCallback(
-    async (isRefresh = false) => {
-      if (status === 'unconfigured') {
-        setLoading(false);
-        setRefreshing(false);
-        return;
-      }
-      if (isRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
-      try {
-        const [worksRes, projectsRes] = await Promise.all([
-          client.works.list({
-            project_id: activeProjectId ?? undefined,
-            status: statusFilter ?? undefined,
-            q: searchQuery.trim() !== '' ? searchQuery.trim() : undefined,
-            limit: 60,
-          }),
-          client.projects.list(),
-        ]);
-        setWorks(worksRes.items);
-        setProjects(projectsRes.items.filter((p) => !p.archived));
-        setError(null);
-      } catch (err) {
-        setError(formatApiError(err));
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [client, activeProjectId, statusFilter, searchQuery, status],
+  const query = searchQuery.trim();
+  const feed = useMemo(
+    () =>
+      createWorksFeed(
+        (params) => client.works.list(params),
+        () => client.projects.list(),
+        {
+          project_id: activeProjectId ?? undefined,
+          status: statusFilter ?? undefined,
+          q: query || undefined,
+          type: articlesOnly ? 'article' : undefined,
+        },
+        sortBy,
+      ),
+    [client, activeProjectId, statusFilter, query, articlesOnly, sortBy, articleRequest],
   );
+  const {
+    items: works,
+    projects,
+    phase,
+    next,
+    failure,
+    notice,
+  } = useSyncExternalStore(feed.subscribe, feed.snapshot);
+  const loading = phase === 'initial';
+  const error =
+    failure?.error instanceof InvalidWorksCursor
+      ? t('mobile.worksLoadFailedTitle')
+      : failure
+        ? formatApiError(failure.error)
+        : null;
 
   useEffect(() => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    openSwipeableRef.current?.close();
+    openSwipeableRef.current = null;
+    return feed.cancel;
+  }, [feed]);
+
+  useEffect(() => {
+    if (status === 'unconfigured') return;
     const timer = setTimeout(
       () => {
-        void loadData(false);
+        void feed.refresh();
       },
-      searchQuery.trim() === '' ? 0 : 180,
+      query ? 180 : 0,
     );
     return () => {
       clearTimeout(timer);
     };
-  }, [loadData, changeEpoch, searchQuery]);
+  }, [feed, status, changeEpoch, query]);
+
+  useEffect(() => {
+    if (notice === null || notice === 'new') return;
+    const timer = setTimeout(feed.dismissNotice, 2600);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [feed, notice]);
 
   const handleRefresh = () => {
     hapticLight();
-    void loadData(true);
+    if (status !== 'unconfigured') void feed.refresh(true);
   };
 
   const handleWorkCreated = (created: WorkDetail) => {
     setNewModalOpen(false);
-    void loadData(false);
+    void feed.refresh();
     onSelectWork(created.id);
   };
 
@@ -202,17 +254,9 @@ export function WorksScreen({
     return map;
   }, [projects]);
 
-  const sortedWorks = useMemo(() => {
-    if (sortBy === 'updated_at') return works;
-    return [...works].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-  }, [works, sortBy]);
-
-  const hasActiveFilter = searchQuery.trim() !== '' || statusFilter !== null;
-  const showEmptyOrState =
-    status === 'unconfigured' ||
-    (loading && works.length === 0) ||
-    (error !== null && works.length === 0);
-  const listData = showEmptyOrState ? [] : sortedWorks;
+  const hasActiveFilter =
+    query !== '' || statusFilter !== null || articlesOnly || activeProjectId !== null;
+  const listData = status === 'unconfigured' ? [] : works;
 
   const handleOpenFilterSheet = () => {
     hapticLight();
@@ -250,73 +294,57 @@ export function WorksScreen({
     }
   };
 
-  const executeSwipeTrash = useCallback(
-    async (item: WorkListItem, swipeableMethods: SwipeableMethods) => {
-      if (trashingIdsRef.current.has(item.id)) return;
-      trashingIdsRef.current.add(item.id);
-      try {
-        try {
-          await client.works.trash(
-            item.id,
-            { base_revision: item.current_revision_id },
-            { ifMatch: item.current_revision_id },
-          );
-        } catch (err) {
-          if (err instanceof ApiError && err.status === 409) {
-            const latest = await client.works.get(item.id);
-            await client.works.trash(
-              item.id,
-              { base_revision: latest.current_revision_id },
-              { ifMatch: latest.current_revision_id },
-            );
-          } else {
-            throw err;
-          }
-        }
-        hapticSuccess();
-        swipeableMethods.close();
-        if (openSwipeableRef.current === swipeableMethods) {
-          openSwipeableRef.current = null;
-        }
-        setWorks((prev) => prev.filter((w) => w.id !== item.id));
-        void loadData(false);
-      } catch (err) {
-        hapticError();
-        swipeableMethods.close();
-        Alert.alert(t('mobile.workMetaTrashFailed'), formatApiError(err));
-      } finally {
-        trashingIdsRef.current.delete(item.id);
+  const executeSwipeTrash = async (item: WorkListItem, swipeable: SwipeableMethods) => {
+    try {
+      const result = await trashConfirmed(client.works, item.id, item.current_revision_id);
+      if (result === 'busy') return;
+      if (result === 'conflict') {
+        hapticWarning();
+        Alert.alert(t('mobile.conflictAlertTitle'), trashConflict(locale), [
+          { text: t('common.cancel'), style: 'cancel' },
+          { text: t('mobile.worksRefresh'), onPress: handleRefresh },
+        ]);
+        return;
       }
-    },
-    [client, loadData],
-  );
+      hapticSuccess();
+      void feed.remove(item.id);
+    } catch (err) {
+      hapticError();
+      Alert.alert(trashFailed(locale), formatApiError(err));
+    } finally {
+      swipeable.close();
+      if (openSwipeableRef.current === swipeable) openSwipeableRef.current = null;
+    }
+  };
 
-  const handleConfirmSwipeTrash = useCallback(
-    (item: WorkListItem, swipeableMethods: SwipeableMethods) => {
-      hapticWarning();
-      Alert.alert(
-        t('mobile.workMetaMoveToTrash'),
-        t('mobile.workMetaTrashConfirmDesc', { title: item.title }),
-        [
-          {
-            text: t('common.cancel'),
-            style: 'cancel',
-            onPress: () => {
-              swipeableMethods.close();
-            },
+  const handleConfirmSwipeTrash = (item: WorkListItem, swipeable: SwipeableMethods) => {
+    hapticWarning();
+    Alert.alert(
+      trashLabel(locale),
+      trashDescription(locale, item, [
+        workTypeLabel(item.type),
+        workStatusLabel(item.status),
+        ...(item.project_ids ?? []).flatMap((id) => projectMap.get(id)?.name ?? []),
+        formatDateTime(new Date(item.updated_at)),
+      ]),
+      [
+        {
+          text: t('common.cancel'),
+          style: 'cancel',
+          onPress: () => {
+            swipeable.close();
           },
-          {
-            text: t('common.delete'),
-            style: 'destructive',
-            onPress: () => {
-              void executeSwipeTrash(item, swipeableMethods);
-            },
+        },
+        {
+          text: trashLabel(locale),
+          style: 'destructive',
+          onPress: () => {
+            void executeSwipeTrash(item, swipeable);
           },
-        ],
-      );
-    },
-    [executeSwipeTrash],
-  );
+        },
+      ],
+    );
+  };
 
   const renderCard = ({ item }: { item: WorkListItem }) => {
     const thumbUrl =
@@ -351,7 +379,7 @@ export function WorksScreen({
                 handleConfirmSwipeTrash(item, swipeableMethods);
               }}
               accessibilityRole="button"
-              accessibilityLabel={t('common.delete')}
+              accessibilityLabel={trashLabel(locale) + ' · ' + item.title}
               style={({ pressed }) => [
                 styles.swipeDeleteAction,
                 {
@@ -361,7 +389,7 @@ export function WorksScreen({
               ]}
             >
               <SymbolIcon name="trash.fill" size={18} color="#ffffff" weight="medium" />
-              <Text style={styles.swipeDeleteText}>{t('common.delete')}</Text>
+              <Text style={styles.swipeDeleteText}>{trashLabel(locale)}</Text>
             </Pressable>
           );
         }}
@@ -505,6 +533,7 @@ export function WorksScreen({
 
       {/* Single Compact Horizontal Filter Strip (Status/Sort sheet trigger + Project pills) */}
       <ScrollView
+        ref={pillsRef}
         horizontal
         showsHorizontalScrollIndicator={false}
         style={styles.pillsScroll}
@@ -549,6 +578,33 @@ export function WorksScreen({
             size={10}
             color={hasCustomFilterOrSort ? colors.accent : colors.ink3}
           />
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: articlesOnly }}
+          hitSlop={6}
+          onPress={() => {
+            hapticSelection();
+            setArticlesOnly((value) => !value);
+          }}
+          style={({ pressed }) => [
+            styles.filterPill,
+            {
+              backgroundColor: articlesOnly
+                ? colors.accent
+                : pressed
+                  ? colors.fill
+                  : colors.surface,
+            },
+          ]}
+        >
+          <Text
+            style={[styles.filterPillText, { color: articlesOnly ? colors.onAccent : colors.ink2 }]}
+          >
+            {workTypeLabel('article')}
+          </Text>
+          {articlesOnly && <SymbolIcon name="xmark" size={11} color={colors.onAccent} />}
         </Pressable>
 
         {!hideProjectPills && projects.length > 0 && (
@@ -649,7 +705,7 @@ export function WorksScreen({
         title={t('mobile.worksLoadFailedTitle')}
         description={error}
         actionLabel={t('mobile.worksRefresh')}
-        onAction={() => void loadData(true)}
+        onAction={handleRefresh}
       />
     ) : (
       <EmptyState
@@ -671,6 +727,19 @@ export function WorksScreen({
 
   const bottomClearance = headerTitle === undefined ? TAB_BAR_CLEARANCE : 0;
   const showStickySearch = searchOpen || searchQuery !== '';
+  const noticeText =
+    notice === 'new'
+      ? pickCopy(locale, {
+          zhHant: '有新作品，回到頂部',
+          zhHans: '有新作品，回到顶部',
+          en: 'New works · Back to top',
+        })
+      : notice === 'updated'
+        ? pickCopy(locale, { zhHant: '作品已更新', zhHans: '作品已更新', en: 'Works updated' })
+        : pickCopy(locale, { zhHant: '已是最新', zhHans: '已是最新', en: 'Up to date' });
+  const refreshFailed = failure?.action === 'refresh' && listData.length > 0;
+  const moreFailed = failure?.action === 'more';
+  const showNotice = refreshFailed || (notice !== null && !moreFailed);
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
@@ -716,7 +785,40 @@ export function WorksScreen({
 
       <FlatList
         key={`works-cols-${numColumns}`}
+        ref={listRef}
         data={listData}
+        maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+        onScroll={({ nativeEvent }) => {
+          feed.setAway(nativeEvent.contentOffset.y > 24);
+        }}
+        scrollEventThrottle={32}
+        onEndReachedThreshold={0.5}
+        onEndReached={() => {
+          if (listData.length > 0) void feed.more();
+        }}
+        ListFooterComponent={
+          listData.length > 0 && next !== null ? (
+            <View style={styles.footer}>
+              {phase === 'more' ? (
+                <ActivityIndicator color={colors.accent} />
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={phase !== 'idle' || refreshFailed}
+                  onPress={() => {
+                    void feed.more(true);
+                  }}
+                  style={styles.footerAction}
+                >
+                  {moreFailed && <Text style={{ color: colors.bad }}>{error}</Text>}
+                  <Text style={{ color: colors.accent }}>
+                    {moreFailed ? t('common.retry') : t('assets.loadMore')}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          ) : undefined
+        }
         numColumns={numColumns}
         keyExtractor={(item) => item.id}
         renderItem={renderCard}
@@ -728,18 +830,62 @@ export function WorksScreen({
         keyboardDismissMode="on-drag"
         contentContainerStyle={[
           styles.listContent,
-          { paddingBottom: bottomClearance > 0 ? bottomClearance + 24 : 32 },
+          { paddingBottom: bottomClearance + (showNotice ? 80 : 32) },
           listData.length === 0 && styles.listContentEmpty,
         ]}
         columnWrapperStyle={numColumns > 1 ? styles.columnWrap : undefined}
         refreshControl={
           <RefreshControl
-            refreshing={refreshing}
+            refreshing={phase === 'refresh'}
             onRefresh={handleRefresh}
             tintColor={colors.accent}
           />
         }
       />
+
+      {status !== 'unconfigured' && showNotice && (
+        <View
+          style={[
+            styles.notice,
+            {
+              bottom: bottomClearance + 12,
+              backgroundColor: colors.surfaceElevated,
+              borderColor: colors.line,
+            },
+          ]}
+        >
+          {refreshFailed || notice === 'new' ? (
+            <Pressable
+              accessibilityRole="button"
+              style={styles.noticeAction}
+              onPress={
+                refreshFailed
+                  ? handleRefresh
+                  : () => {
+                      feed.reveal();
+                      listRef.current?.scrollToOffset({ offset: 0, animated: true });
+                    }
+              }
+            >
+              {refreshFailed && (
+                <Text style={{ color: colors.bad, flexShrink: 1 }} numberOfLines={2}>
+                  {t('mobile.worksLoadFailedTitle')} · {error}
+                </Text>
+              )}
+              <Text style={{ color: colors.accent, fontWeight: '600' }}>
+                {refreshFailed ? t('common.retry') : noticeText}
+              </Text>
+            </Pressable>
+          ) : (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[styles.noticeText, { color: colors.ink }]}
+            >
+              {noticeText}
+            </Text>
+          )}
+        </View>
+      )}
 
       <NewWorkModal
         visible={newModalOpen}
@@ -758,13 +904,13 @@ export function WorksScreen({
         onClose={() => {
           setMetaWork(null);
         }}
+        onRefreshList={handleRefresh}
         onUpdated={() => {
-          void loadData(false);
+          void feed.refresh();
         }}
         onTrashed={(trashedId) => {
-          setWorks((prev) => prev.filter((w) => w.id !== trashedId));
           setMetaWork(null);
-          void loadData(false);
+          void feed.remove(trashedId);
         }}
       />
 
@@ -981,8 +1127,40 @@ const styles = StyleSheet.create({
   cardPad: {
     flex: 1,
   },
+  footer: {
+    minHeight: 48,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  footerAction: {
+    minHeight: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 6,
+  },
+  notice: {
+    position: 'absolute',
+    alignSelf: 'center',
+    maxWidth: '92%',
+    borderCurve: 'continuous',
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  noticeAction: {
+    flexDirection: 'row',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    minHeight: 44,
+    alignItems: 'center',
+  },
+  noticeText: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
   swipeDeleteAction: {
-    width: 84,
+    width: 114,
+    paddingHorizontal: 8,
     marginLeft: 8,
     borderRadius: 20,
     borderCurve: 'continuous',
@@ -991,6 +1169,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   swipeDeleteText: {
+    textAlign: 'center',
     color: '#ffffff',
     fontSize: 13,
     fontWeight: '600',
