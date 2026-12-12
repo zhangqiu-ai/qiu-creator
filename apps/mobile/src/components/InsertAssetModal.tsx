@@ -1,272 +1,386 @@
 import type { AssetRecord } from '@qiu-creator/contracts';
-import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Keyboard,
   Modal,
   Pressable,
   StyleSheet,
   Text,
-  useWindowDimensions,
+  TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocale, t } from '../i18n';
+import { pickCopy } from '../lib/assetLibrary';
+import { selectImage } from '../lib/assetSelection';
 import { formatApiError } from '../lib/client';
 import { hapticError, hapticLight, hapticSuccess } from '../lib/haptics';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
+import { AssetPicture, useAssetGrid } from './AssetGrid';
+import { LiquidGlassGroup, LiquidGlassView } from './LiquidGlassView';
+import { SegmentedControl } from './SegmentedControl';
 import { SymbolIcon } from './SymbolIcon';
 
 export interface InsertAssetModalProps {
   visible: boolean;
   onClose: () => void;
   onSelectAsset: (asset: AssetRecord) => Promise<void>;
+  workTitle?: string;
+  workId?: string;
+  appendToEnd?: boolean;
+  onReload?: () => Promise<void>;
 }
 
-export function InsertAssetModal({
-  visible,
+export function InsertAssetModal(props: InsertAssetModalProps): React.JSX.Element {
+  return props.visible ? <InsertSheet key={props.workId} {...props} /> : <></>;
+}
+
+function InsertSheet({
   onClose,
   onSelectAsset,
-}: InsertAssetModalProps): React.JSX.Element {
-  useLocale();
-  const { width } = useWindowDimensions();
+  workTitle,
+  workId,
+  appendToEnd,
+  onReload,
+}: InsertAssetModalProps) {
+  const locale = useLocale();
   const insets = useSafeAreaInsets();
-  const numColumns = width >= 768 ? 5 : 3;
-
-  const { client } = useSession();
+  const { client, status, reprobeEndpoints } = useSession();
   const { theme } = useTheme();
   const { colors } = theme;
-
-  const [assets, setAssets] = useState<AssetRecord[]>([]);
-  const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(false);
+  const [width, setWidth] = useState(0);
+  const columns = width >= 768 ? 5 : 3;
+  const size = Math.max(0, Math.floor((width - 32 - (columns - 1) * 8) / columns));
+  const [scope, setScope] = useState<'all' | 'work'>('all');
+  const [query, setQuery] = useState('');
+  const grid = useAssetGrid({
+    kind: 'image',
+    query,
+    workId: scope === 'work' ? workId : undefined,
+    limit: 60,
+  });
+  const [selection, setSelection] = useState<ReturnType<typeof selectImage> | null>(null);
+  const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const offline = status === 'offline' || status === 'unconfigured';
 
-  const loadLibrary = useCallback(async () => {
-    setLoading(true);
+  const cancel = () => {
+    if (busy) return;
+    hapticLight();
+    selection?.cancel();
+    onClose();
+  };
+
+  const pickFromPhotos = async () => {
+    if (busy) return;
+    hapticLight();
+    Keyboard.dismiss();
+    setBusy(true);
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert(t('mobile.permPhotosTitle'), t('mobile.permPhotosDesc'));
+        return;
+      }
+      const picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsMultipleSelection: false,
+        quality: 0.92,
+      });
+      const item = picked.assets?.[0];
+      if (picked.canceled || !item) return;
+      setSelection(
+        selectImage({
+          uri: item.uri,
+          filename: item.fileName ?? `ios-insert-${Date.now().toString(36)}.jpg`,
+        }),
+      );
+    } catch (err) {
+      hapticError();
+      Alert.alert(t('mobile.assetsLoadImageFailed'), formatApiError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirm = async () => {
+    if (busy || !selection) return;
+    setBusy(true);
     setError(null);
     try {
-      const res = await client.assets.list({ kind: 'image', limit: 60 });
-      setAssets(res.items);
-      const ids = res.items.map((a) => a.id).slice(0, 200);
-      if (ids.length > 0) {
-        const signed = await client.media
-          .signedAssetUrls({ asset_ids: ids, variant: 'thumbnail' })
-          .catch(() => null);
-        const map: Record<string, string> = {};
-        for (const item of signed?.items ?? []) {
-          map[item.asset_id] = client.media.absoluteUrl(item.url);
-        }
-        setThumbUrls(map);
-      } else {
-        setThumbUrls({});
+      if (offline) {
+        await reprobeEndpoints();
+        return;
+      }
+      if (selection.conflict) {
+        if (onReload) await selection.reload(onReload);
+        return;
+      }
+      if (!ready) return;
+      const inserted = await selection.confirm(async (uri, filename) => {
+        const response = await fetch(uri);
+        const data = new Uint8Array(await response.arrayBuffer());
+        return (await client.assets.upload({ data, filename })).asset;
+      }, onSelectAsset);
+      if (inserted) {
+        hapticSuccess();
+        onClose();
       }
     } catch (err) {
+      hapticError();
       setError(formatApiError(err));
     } finally {
-      setLoading(false);
-    }
-  }, [client]);
-
-  useEffect(() => {
-    if (visible) {
-      void loadLibrary();
-    }
-  }, [visible, loadLibrary]);
-
-  const handlePickFromPhotos = async () => {
-    if (busy) return;
-    hapticLight();
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Alert.alert(t('mobile.permPhotosTitle'), t('mobile.permPhotosDesc'));
-      return;
-    }
-
-    const picked = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsMultipleSelection: false,
-      quality: 0.92,
-    });
-    if (picked.canceled || picked.assets.length === 0) return;
-
-    const item = picked.assets[0];
-    if (item === undefined) return;
-
-    setBusy(true);
-    try {
-      const response = await fetch(item.uri);
-      const buffer = await response.arrayBuffer();
-      const data = new Uint8Array(buffer);
-      const filename = item.fileName ?? `ios-insert-${Date.now().toString(36)}.jpg`;
-      const uploaded = await client.assets.upload({ data, filename });
-      await onSelectAsset(uploaded.asset);
-      hapticSuccess();
-      onClose();
-    } catch (err) {
-      hapticError();
-      Alert.alert(t('mobile.insertAssetFailed'), formatApiError(err));
-    } finally {
       setBusy(false);
     }
   };
 
-  const handleTapLibraryAsset = async (asset: AssetRecord) => {
-    if (busy) return;
-    hapticLight();
-    setBusy(true);
-    try {
-      await onSelectAsset(asset);
-      hapticSuccess();
-      onClose();
-    } catch (err) {
-      hapticError();
-      Alert.alert(t('mobile.insertAssetFailed'), formatApiError(err));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const label = (a: AssetRecord) =>
+    a.display_name ?? a.original_name ?? t('mobile.defaultImageLabel');
+  const source = selection?.source;
+  const name = source && ('asset' in source ? label(source.asset) : source.filename);
+  const action = offline
+    ? t('common.retry')
+    : selection?.conflict
+      ? t('mobile.conflictReloadLatest')
+      : selection?.uploaded
+        ? pickCopy(locale, { zhHant: '確認插入', zhHans: '确认插入', en: 'Insert' })
+        : pickCopy(locale, { zhHant: '上傳並插入', zhHans: '上传并插入', en: 'Upload & Insert' });
+  const disabled = busy || (!offline && (selection?.conflict ? !onReload : !ready));
+  const placeholder =
+    scope === 'work'
+      ? pickCopy(locale, {
+          zhHant: '搜尋本篇圖片名稱、標籤或備註',
+          zhHans: '搜索本篇图片名称、标签或备注',
+          en: 'Search names, tags or notes',
+        })
+      : t('mobile.assetsSearchPlaceholder');
+  const empty = grid.debouncedQuery
+    ? t('mobile.assetsNoMatchTitle')
+    : scope === 'work'
+      ? pickCopy(locale, {
+          zhHant: '本篇尚無圖片',
+          zhHans: '本篇尚无图片',
+          en: 'No images in this work',
+        })
+      : t('mobile.insertAssetEmptyLibrary');
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={onClose}
-    >
-      <View style={[styles.root, { backgroundColor: colors.bg }]}>
-        {/* Sheet Header */}
-        <View
-          style={[
-            styles.header,
-            {
-              backgroundColor: colors.surface,
-              borderBottomColor: colors.line,
-              borderBottomWidth: theme.hairline,
-            },
-          ]}
-        >
-          <Text style={[styles.headerTitle, { color: colors.ink }]}>
-            {t('mobile.insertAssetTitle')}
-          </Text>
-          <Pressable
-            onPress={() => {
-              hapticLight();
-              onClose();
-            }}
-            disabled={busy}
-            hitSlop={8}
-            accessibilityLabel={t('common.close')}
-            style={({ pressed }) => [
-              styles.closeBtn,
-              { backgroundColor: colors.sunken, opacity: pressed ? 0.72 : 1 },
-            ]}
-          >
-            <SymbolIcon name="xmark" size={14} color={colors.ink2} weight="semibold" />
-          </Pressable>
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={cancel}>
+      <View
+        style={[
+          styles.root,
+          { backgroundColor: colors.bg, paddingBottom: Math.max(12, insets.bottom) },
+        ]}
+        onLayout={(event) => {
+          setWidth(event.nativeEvent.layout.width);
+        }}
+      >
+        <View style={[styles.handle, { backgroundColor: colors.line }]} />
+        <View style={styles.header}>
+          <View style={styles.flex}>
+            <Text style={[styles.title, { color: colors.ink }]}>
+              {t('mobile.insertAssetTitle')}
+            </Text>
+            {workTitle ? (
+              <Text style={[styles.caption, { color: colors.ink2 }]} numberOfLines={1}>
+                {workTitle}
+              </Text>
+            ) : null}
+          </View>
+          <LiquidGlassView radius={9999} elevated={false}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('common.close')}
+              onPress={cancel}
+              disabled={busy}
+              hitSlop={8}
+              style={styles.close}
+            >
+              <SymbolIcon name="xmark" size={14} color={colors.ink2} weight="semibold" />
+            </Pressable>
+          </LiquidGlassView>
         </View>
 
-        {/* Upload from Phone Photo Album */}
-        <View style={styles.uploadRow}>
-          <Pressable
-            onPress={() => void handlePickFromPhotos()}
-            disabled={busy}
-            style={({ pressed }) => [
-              styles.uploadBtn,
-              {
-                backgroundColor: colors.accent,
-                opacity: busy ? 0.6 : pressed ? 0.85 : 1,
-              },
-            ]}
-          >
-            {busy ? (
-              <ActivityIndicator size="small" color={colors.onAccent} />
-            ) : (
-              <>
-                <SymbolIcon
-                  name="square.and.arrow.up"
-                  size={15}
-                  color={colors.onAccent}
-                  weight="semibold"
-                />
-                <Text style={[styles.uploadBtnText, { color: colors.onAccent }]}>
-                  {t('mobile.insertAssetFromPhotos')}
-                </Text>
-              </>
+        <View style={[styles.flex, selection && styles.hidden]}>
+          <View style={styles.tools}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void pickFromPhotos()}
+              disabled={busy}
+              style={[styles.photos, { backgroundColor: colors.surface }]}
+            >
+              <SymbolIcon name="photo.on.rectangle.angled" size={18} color={colors.accent} />
+              <Text style={[styles.buttonText, { color: colors.accent }]}>
+                {pickCopy(locale, {
+                  zhHant: '從相簿選擇',
+                  zhHans: '从相册选择',
+                  en: 'Choose from Photos',
+                })}
+              </Text>
+            </Pressable>
+            <View style={[styles.search, { backgroundColor: colors.fill }]}>
+              <SymbolIcon name="magnifyingglass" size={15} color={colors.ink3} />
+              <TextInput
+                style={[styles.flex, { color: colors.ink, minHeight: 44 }]}
+                accessibilityLabel={placeholder}
+                value={query}
+                onChangeText={setQuery}
+                placeholder={placeholder}
+                placeholderTextColor={colors.ink3}
+                autoCorrect={false}
+                autoCapitalize="none"
+                returnKeyType="search"
+                maxLength={200}
+                clearButtonMode="while-editing"
+              />
+            </View>
+            {workId && (
+              <SegmentedControl<'all' | 'work'>
+                value={scope}
+                onChange={setScope}
+                options={[
+                  { value: 'all', label: t('mobile.assetKindAll') },
+                  {
+                    value: 'work',
+                    label: pickCopy(locale, { zhHant: '本篇', zhHans: '本篇', en: 'This work' }),
+                  },
+                ]}
+              />
             )}
-          </Pressable>
-        </View>
-
-        <Text style={[styles.sectionTitle, { color: colors.ink2 }]}>
-          {t('mobile.insertAssetFromMac')}
-        </Text>
-
-        {loading && assets.length === 0 ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={colors.accent} />
           </View>
-        ) : error !== null && assets.length === 0 ? (
-          <View style={styles.center}>
-            <Text style={[styles.emptyText, { color: colors.ink3 }]}>{error}</Text>
-          </View>
-        ) : (
           <FlatList
-            key={`insert-cols-${numColumns}`}
-            data={assets}
-            numColumns={numColumns}
-            keyExtractor={(item) => item.id}
-            contentContainerStyle={[
-              styles.gridContent,
-              { paddingBottom: Math.max(24, insets.bottom + 12) },
-            ]}
-            columnWrapperStyle={styles.gridRow}
-            renderItem={({ item }) => {
-              const uri = thumbUrls[item.id];
-              return (
-                <Pressable
-                  onPress={() => void handleTapLibraryAsset(item)}
-                  disabled={busy}
-                  style={({ pressed }) => [
-                    styles.tile,
-                    {
-                      backgroundColor: colors.sunken,
-                      borderColor: colors.line,
-                      borderWidth: theme.hairline,
-                      opacity: pressed ? 0.75 : 1,
-                    },
-                  ]}
-                >
-                  {uri !== undefined ? (
-                    <Image
-                      source={{ uri }}
-                      style={styles.tileImg}
-                      contentFit="cover"
-                      transition={150}
-                    />
-                  ) : (
-                    <View style={styles.tilePlaceholder}>
-                      <SymbolIcon name="photo.on.rectangle.angled" size={22} color={colors.ink3} />
-                      <Text style={[styles.tileLabel, { color: colors.ink3 }]} numberOfLines={1}>
-                        {item.display_name ?? item.original_name ?? t('mobile.defaultImageLabel')}
-                      </Text>
-                    </View>
-                  )}
-                </Pressable>
-              );
-            }}
+            key={`${columns}:${scope}:${grid.debouncedQuery}`}
+            data={grid.assets}
+            numColumns={columns}
+            keyExtractor={(a) => a.id}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            automaticallyAdjustKeyboardInsets
+            onEndReached={selection ? undefined : grid.onEndReached}
+            onEndReachedThreshold={0.5}
+            refreshing={grid.refreshing}
+            onRefresh={grid.refresh}
+            ListFooterComponent={grid.footer}
+            columnWrapperStyle={styles.row}
+            contentContainerStyle={styles.grid}
+            renderItem={({ item }) => (
+              <AssetPicture
+                size={size}
+                assetId={item.id}
+                label={label(item)}
+                url={grid.thumbUrls[item.id]}
+                disabled={busy}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  hapticLight();
+                  setSelection(selectImage({ asset: item }));
+                }}
+              />
+            )}
             ListEmptyComponent={
               <View style={styles.center}>
-                <Text style={[styles.emptyText, { color: colors.ink3 }]}>
-                  {t('mobile.insertAssetEmptyLibrary')}
-                </Text>
+                {grid.loading || grid.refreshing ? (
+                  <ActivityIndicator color={colors.accent} />
+                ) : (
+                  <>
+                    <Text style={[styles.message, { color: colors.ink2 }]}>
+                      {grid.error ?? empty}
+                    </Text>
+                    {grid.error && (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={grid.refresh}
+                        style={styles.button}
+                      >
+                        <Text style={{ color: colors.accent }}>{t('common.retry')}</Text>
+                      </Pressable>
+                    )}
+                  </>
+                )}
               </View>
             }
           />
+        </View>
+
+        {selection && source && (
+          <View style={styles.preview}>
+            <AssetPicture
+              preview
+              label={name ?? t('mobile.defaultImageLabel')}
+              onReady={setReady}
+              assetId={'asset' in source ? source.asset.id : undefined}
+              url={'uri' in source ? source.uri : undefined}
+            />
+            <Text numberOfLines={2} style={[styles.message, { color: colors.ink }]}>
+              {name}
+            </Text>
+            {appendToEnd && (
+              <Text style={[styles.message, { color: colors.ink2 }]}>
+                {pickCopy(locale, {
+                  zhHant: '插入正文末尾',
+                  zhHans: '插入正文末尾',
+                  en: 'Insert at the end of the draft',
+                })}
+              </Text>
+            )}
+            {selection.conflict && onReload && (
+              <Text accessibilityRole="alert" style={[styles.message, { color: colors.ink }]}>
+                {pickCopy(locale, {
+                  zhHant: '已保留選取，重新載入後請再次確認插入。',
+                  zhHans: '已保留选择，重新加载后请再次确认插入。',
+                  en: 'Selection kept. Reload, then confirm insertion again.',
+                })}
+              </Text>
+            )}
+            {(offline || error) && (
+              <Text accessibilityRole="alert" style={[styles.message, { color: colors.ink2 }]}>
+                {offline ? t('mobile.connStatusOffline') : error}
+              </Text>
+            )}
+            <LiquidGlassGroup spacing={10}>
+              <LiquidGlassView radius={14} elevated={false} style={styles.flex}>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={busy}
+                  style={styles.button}
+                  onPress={() => {
+                    selection.cancel();
+                    setSelection(null);
+                    setReady(false);
+                    setError(null);
+                  }}
+                >
+                  <Text style={[styles.buttonText, { color: colors.ink }]}>
+                    {t('common.cancel')}
+                  </Text>
+                </Pressable>
+              </LiquidGlassView>
+              <LiquidGlassView radius={14} elevated={false} style={styles.flex}>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={disabled}
+                  accessibilityLabel={action}
+                  style={[
+                    styles.button,
+                    { backgroundColor: colors.accent, opacity: disabled ? 0.55 : 1 },
+                  ]}
+                  onPress={() => void confirm()}
+                >
+                  {busy ? (
+                    <ActivityIndicator color={colors.onAccent} />
+                  ) : (
+                    <Text style={[styles.buttonText, { color: colors.onAccent }]}>{action}</Text>
+                  )}
+                </Pressable>
+              </LiquidGlassView>
+            </LiquidGlassGroup>
+          </View>
         )}
       </View>
     </Modal>
@@ -274,89 +388,49 @@ export function InsertAssetModal({
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
+  root: { flex: 1, paddingTop: 8 },
+  flex: { flex: 1 },
+  hidden: { display: 'none' },
+  handle: {
+    width: 36,
+    height: 5,
+    borderRadius: 9999,
+    borderCurve: 'continuous',
+    alignSelf: 'center',
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 12,
     paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingVertical: 12,
   },
-  headerTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-  },
-  closeBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
+  title: { fontSize: 17, fontWeight: '700' },
+  caption: { fontSize: 13, marginTop: 4 },
+  close: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center' },
+  tools: { paddingHorizontal: 16, gap: 12, paddingBottom: 12 },
+  photos: {
+    minHeight: 44,
+    flexDirection: 'row',
+    gap: 8,
     justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 14,
+    borderCurve: 'continuous',
   },
-  uploadRow: {
-    paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 6,
-  },
-  uploadBtn: {
+  search: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 8,
-    minHeight: 44,
-    borderRadius: 14,
+    paddingHorizontal: 12,
+    borderRadius: 12,
     borderCurve: 'continuous',
   },
-  uploadBtnText: {
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  sectionTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 8,
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-  },
-  emptyText: {
-    fontSize: 14,
-    textAlign: 'center',
-  },
-  gridContent: {
-    paddingHorizontal: 16,
-    gap: 8,
-  },
-  gridRow: {
-    gap: 8,
-  },
-  tile: {
-    flex: 1,
-    aspectRatio: 1,
-    borderRadius: 10,
-    borderCurve: 'continuous',
-    overflow: 'hidden',
-  },
-  tileImg: {
-    width: '100%',
-    height: '100%',
-  },
-  tilePlaceholder: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 8,
-    gap: 4,
-  },
-  tileLabel: {
-    fontSize: 10.5,
-    textAlign: 'center',
-  },
+  grid: { paddingHorizontal: 16, gap: 8, paddingBottom: 16, flexGrow: 1 },
+  row: { gap: 8 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 16, gap: 8 },
+  message: { fontSize: 14, textAlign: 'center' },
+  preview: { flex: 1, paddingHorizontal: 16, gap: 12 },
+  button: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
+  buttonText: { fontSize: 15, fontWeight: '600', textAlign: 'center' },
 });

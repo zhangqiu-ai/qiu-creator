@@ -1,5 +1,4 @@
-import type { AssetKind, AssetRecord } from '@qiu-creator/contracts';
-import { Image } from 'expo-image';
+import type { AssetRecord } from '@qiu-creator/contracts';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -17,6 +16,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { AssetPicture, useAssetGrid } from '../components/AssetGrid';
 import { AssetDetailSheet } from '../components/AssetDetailSheet';
 import { EmptyState } from '../components/EmptyState';
 import { ImageLightboxModal, type LightboxItem } from '../components/ImageLightboxModal';
@@ -27,7 +27,7 @@ import { SymbolIcon } from '../components/SymbolIcon';
 import { VideoPlayerModal } from '../components/VideoPlayerModal';
 import { useLocale, t } from '../i18n';
 import { formatApiError } from '../lib/client';
-import { rewriteMediaOrigin } from '../lib/endpointRouter';
+import { assetUri, signImages } from '../lib/assetLibrary';
 import { formatDuration } from '../lib/format';
 import { hapticError, hapticLight, hapticMedium, hapticSuccess } from '../lib/haptics';
 import { useSession } from '../state/session';
@@ -35,7 +35,6 @@ import { useTheme } from '../theme/theme';
 
 type AssetFilter = 'all' | 'image' | 'video';
 
-const SEARCH_DEBOUNCE_MS = 280;
 const GRID_PADDING_X = 16;
 const GRID_GAP = 8;
 
@@ -79,23 +78,32 @@ export function AssetsScreen({
   const tileSize = Math.floor((gridWidth - GRID_GAP * (numColumns - 1)) / numColumns);
 
   useLocale();
-  const { client, status, changeEpoch, activeServerUrl } = useSession();
+  const { client, status, activeServerUrl } = useSession();
   const { theme } = useTheme();
   const { colors } = theme;
 
   const [filter, setFilter] = useState<AssetFilter>('all');
   const [searchInput, setSearchInput] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
-  const [assets, setAssets] = useState<AssetRecord[]>([]);
-  const [semanticCount, setSemanticCount] = useState(0);
-  const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
-  const [failedThumbs, setFailedThumbs] = useState<Record<string, true>>({});
+  const {
+    assets,
+    thumbUrls,
+    semanticCount,
+    loading,
+    refreshing,
+    error,
+    refresh,
+    removeTrashed,
+    debouncedQuery,
+    onEndReached,
+    footer,
+  } = useAssetGrid({
+    kind: filter === 'all' ? undefined : filter,
+    query: searchInput,
+    limit: 120,
+  });
   const [streamUrls, setStreamUrls] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   // Modals & sheets
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -105,7 +113,7 @@ export function AssetsScreen({
   const [importUrlOpen, setImportUrlOpen] = useState(false);
   const [fallbackSheetOpen, setFallbackSheetOpen] = useState(false);
 
-  const requestSeqRef = useRef(0);
+  const imageReqSeqRef = useRef(0);
   const videoReqSeqRef = useRef(0);
   const searchInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
@@ -120,7 +128,6 @@ export function AssetsScreen({
   const handleCancelSearch = useCallback(() => {
     hapticLight();
     setSearchInput('');
-    setDebouncedQuery('');
     setSearchOpen(false);
     searchInputRef.current?.blur();
   }, []);
@@ -131,157 +138,58 @@ export function AssetsScreen({
     { value: 'video', label: t('mobile.assetKindVideo') },
   ];
 
-  // Debounce search input
-  useEffect(() => {
-    const trimmed = searchInput.trim();
-    if (trimmed === '') {
-      setDebouncedQuery('');
-      return;
-    }
-    const timer = setTimeout(() => {
-      setDebouncedQuery(trimmed);
-    }, SEARCH_DEBOUNCE_MS);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [searchInput]);
-
-  const loadAssets = useCallback(
-    async (isRefresh = false) => {
-      if (status === 'unconfigured') {
-        setLoading(false);
-        setRefreshing(false);
-        return;
-      }
-      const seq = ++requestSeqRef.current;
-      if (isRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
-      try {
-        const kind: AssetKind | undefined = filter === 'all' ? undefined : filter;
-        const q = debouncedQuery === '' ? undefined : debouncedQuery;
-        const res = await client.assets.list({ kind, q, limit: 120 });
-        if (seq !== requestSeqRef.current) return;
-
-        // Merge keyword matches with Mac semantic search hits (deduplicated)
-        const seen = new Set<string>();
-        const merged: AssetRecord[] = [];
-        for (const item of res.items) {
-          seen.add(item.id);
-          merged.push(item);
-        }
-        let addedSemantic = 0;
-        for (const hit of res.semantic?.items ?? []) {
-          if (!seen.has(hit.asset.id)) {
-            seen.add(hit.asset.id);
-            merged.push(hit.asset);
-            addedSemantic += 1;
-          }
-        }
-
-        setAssets(merged);
-        setSemanticCount(addedSemantic);
-        setError(null);
-
-        const imageIds = merged
-          .filter((a) => a.kind === 'image')
-          .map((a) => a.id)
-          .slice(0, 200);
-        if (imageIds.length > 0) {
-          try {
-            const signed = await client.media.signedAssetUrls({
-              asset_ids: imageIds,
-              variant: 'thumbnail',
-            });
-            if (seq !== requestSeqRef.current) return;
-            const map: Record<string, string> = {};
-            for (const item of signed.items) {
-              map[item.asset_id] = client.media.absoluteUrl(item.url);
-            }
-            setThumbUrls(map);
-            setFailedThumbs({});
-          } catch {
-            // Non-fatal: grid falls back to crisp placeholder tile
-          }
-        } else {
-          setThumbUrls({});
-          setFailedThumbs({});
-        }
-      } catch (err) {
-        if (seq !== requestSeqRef.current) return;
-        setError(formatApiError(err));
-      } finally {
-        if (seq === requestSeqRef.current) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      }
-    },
-    [client, debouncedQuery, filter, status],
-  );
-
-  useEffect(() => {
-    void loadAssets(false);
-  }, [loadAssets, changeEpoch]);
-
   const visibleImages = useMemo(() => assets.filter((item) => item.kind === 'image'), [assets]);
-
-  const lightboxItems = useMemo<LightboxItem[]>(() => {
-    const items: LightboxItem[] = [];
-    for (const img of visibleImages) {
-      const rawUri = streamUrls[img.id] ?? thumbUrls[img.id];
-      if (rawUri !== undefined) {
-        items.push({
-          uri: rewriteMediaOrigin(rawUri, activeServerUrl),
-          caption: img.display_name ?? img.original_name ?? undefined,
-        });
-      }
-    }
-    return items;
-  }, [visibleImages, streamUrls, thumbUrls, activeServerUrl]);
+  const lightboxImages = useMemo(
+    () => visibleImages.filter((item) => streamUrls[item.id] || thumbUrls[item.id]),
+    [visibleImages, streamUrls, thumbUrls],
+  );
+  const lightboxItems = useMemo<LightboxItem[]>(
+    () =>
+      lightboxImages.map((img) => ({
+        uri: assetUri(streamUrls[img.id] ?? thumbUrls[img.id] ?? '', activeServerUrl),
+        caption: img.display_name ?? img.original_name ?? undefined,
+      })),
+    [lightboxImages, streamUrls, thumbUrls, activeServerUrl],
+  );
 
   const openImageLightbox = useCallback(
     async (asset: AssetRecord) => {
-      const targetIndex = visibleImages.findIndex((a) => a.id === asset.id);
-      if (targetIndex < 0) return;
-
-      // Upgrade visible images to signed full-resolution stream URLs
-      const missingIds = visibleImages
-        .map((a) => a.id)
-        .filter((id) => streamUrls[id] === undefined)
-        .slice(0, 200);
-
-      if (thumbUrls[asset.id] !== undefined || streamUrls[asset.id] !== undefined) {
-        setLightboxIndex(targetIndex);
+      const seq = ++imageReqSeqRef.current;
+      const index = visibleImages.findIndex((a) => a.id === asset.id);
+      if (index < 0) return;
+      const availableIndex = lightboxImages.findIndex((a) => a.id === asset.id);
+      if (availableIndex >= 0) {
+        setLightboxIndex(availableIndex);
         setLightboxOpen(true);
       }
 
-      if (missingIds.length > 0) {
-        try {
-          const signed = await client.media.signedAssetUrls({
-            asset_ids: missingIds,
-            variant: 'stream',
-          });
-          setStreamUrls((prev) => {
-            const next = { ...prev };
-            for (const item of signed.items) {
-              next[item.asset_id] = client.media.absoluteUrl(item.url);
-            }
-            return next;
-          });
-          setLightboxIndex(targetIndex);
-          setLightboxOpen(true);
-        } catch (err) {
-          if (thumbUrls[asset.id] === undefined) {
-            hapticError();
-            Alert.alert(t('mobile.assetsLoadImageFailed'), formatApiError(err));
-          }
+      // Always include the tapped image, including on pages beyond the signing limit.
+      const start = Math.max(0, Math.min(index - 100, visibleImages.length - 200));
+      try {
+        const urls = await signImages(
+          client.media,
+          visibleImages.slice(start, start + 200).map((a) => a.id),
+          'stream',
+        );
+        if (seq !== imageReqSeqRef.current) return;
+        const target = visibleImages
+          .filter((a) => urls[a.id] || streamUrls[a.id] || thumbUrls[a.id])
+          .findIndex((a) => a.id === asset.id);
+        if (target < 0) {
+          Alert.alert(t('mobile.assetsLoadImageFailed'));
+          return;
+        }
+        setStreamUrls((prev) => ({ ...prev, ...urls }));
+        setLightboxIndex(target);
+        setLightboxOpen(true);
+      } catch (err) {
+        if (seq === imageReqSeqRef.current && availableIndex < 0) {
+          hapticError();
+          Alert.alert(t('mobile.assetsLoadImageFailed'), formatApiError(err));
         }
       }
     },
-    [client, streamUrls, thumbUrls, visibleImages],
+    [client, streamUrls, thumbUrls, lightboxImages, visibleImages],
   );
 
   const openVideoPlayer = useCallback(
@@ -369,7 +277,7 @@ export function AssetsScreen({
                 name: uploaded.asset.original_name ?? filename,
               }),
         );
-        void loadAssets(true);
+        refresh();
       } catch (err) {
         hapticError();
         Alert.alert(t('mobile.assetsUploadFailed'), formatApiError(err));
@@ -377,7 +285,7 @@ export function AssetsScreen({
         setUploading(false);
       }
     },
-    [client, loadAssets],
+    [client, refresh],
   );
 
   const handlePickFromLibrary = useCallback(async () => {
@@ -465,22 +373,35 @@ export function AssetsScreen({
   }, [searchTrigger, focusSearchBar]);
 
   const renderTile = ({ item }: { item: AssetRecord }) => {
-    const rawUri = thumbUrls[item.id];
-    const uri = rawUri !== undefined ? rewriteMediaOrigin(rawUri, activeServerUrl) : undefined;
-    const thumbFailed = failedThumbs[item.id] === true;
-    const showImage = uri !== undefined && !thumbFailed;
+    const label = item.display_name ?? item.original_name ?? item.kind;
     const isVideo = item.kind === 'video';
     const duration = formatDuration(item.duration);
 
+    const actions = {
+      onPress: () => {
+        handleOpenAsset(item);
+      },
+      onLongPress: () => {
+        hapticMedium();
+        setInspectedAsset(item);
+      },
+    };
+    if (item.kind === 'image') {
+      return (
+        <AssetPicture
+          {...actions}
+          size={tileSize}
+          assetId={item.id}
+          url={thumbUrls[item.id]}
+          label={label}
+        />
+      );
+    }
     return (
       <Pressable
-        onPress={() => {
-          handleOpenAsset(item);
-        }}
-        onLongPress={() => {
-          hapticMedium();
-          setInspectedAsset(item);
-        }}
+        {...actions}
+        accessibilityRole="button"
+        accessibilityLabel={label}
         delayLongPress={320}
         style={({ pressed }) => [
           styles.tile,
@@ -492,24 +413,12 @@ export function AssetsScreen({
           },
         ]}
       >
-        {showImage ? (
-          <Image
-            source={{ uri }}
-            style={styles.tileImg}
-            contentFit="cover"
-            transition={150}
-            onError={() => {
-              setFailedThumbs((prev) => (prev[item.id] ? prev : { ...prev, [item.id]: true }));
-            }}
-          />
-        ) : (
-          <View style={[styles.tilePlaceholder, { backgroundColor: colors.fill }]}>
-            <SymbolIcon name={isVideo ? 'video.fill' : 'photo'} size={22} color={colors.ink3} />
-            <Text style={[styles.placeholderName, { color: colors.ink3 }]} numberOfLines={1}>
-              {item.display_name ?? item.original_name ?? item.kind}
-            </Text>
-          </View>
-        )}
+        <View style={[styles.tilePlaceholder, { backgroundColor: colors.fill }]}>
+          <SymbolIcon name={isVideo ? 'video.fill' : 'photo'} size={22} color={colors.ink3} />
+          <Text style={[styles.placeholderName, { color: colors.ink3 }]} numberOfLines={1}>
+            {item.display_name ?? item.original_name ?? item.kind}
+          </Text>
+        </View>
 
         {isVideo && (
           <View style={styles.videoBadge}>
@@ -615,7 +524,7 @@ export function AssetsScreen({
         title={t('mobile.assetsLoadFailedTitle')}
         description={error}
         actionLabel={t('common.retry')}
-        onAction={() => void loadAssets(true)}
+        onAction={refresh}
       />
     ) : isSearching ? (
       <EmptyState
@@ -625,7 +534,6 @@ export function AssetsScreen({
         actionLabel={t('mobile.assetsClearSearchA11y')}
         onAction={() => {
           setSearchInput('');
-          setDebouncedQuery('');
         }}
       />
     ) : (
@@ -669,6 +577,7 @@ export function AssetsScreen({
               onChangeText={setSearchInput}
               placeholder={t('mobile.assetsSearchPlaceholder')}
               placeholderTextColor={colors.ink3}
+              maxLength={200}
               autoCapitalize="none"
               autoCorrect={false}
               returnKeyType="search"
@@ -683,7 +592,6 @@ export function AssetsScreen({
                 onPress={() => {
                   hapticLight();
                   setSearchInput('');
-                  setDebouncedQuery('');
                 }}
                 hitSlop={10}
                 accessibilityLabel={t('mobile.assetsClearSearchA11y')}
@@ -714,6 +622,9 @@ export function AssetsScreen({
         keyExtractor={(item) => item.id}
         renderItem={renderTile}
         ListHeaderComponent={listHeader}
+        onEndReached={onEndReached}
+        onEndReachedThreshold={0.5}
+        ListFooterComponent={footer}
         ListEmptyComponent={listEmpty}
         contentInsetAdjustmentBehavior="automatic"
         automaticallyAdjustsScrollIndicatorInsets
@@ -730,7 +641,7 @@ export function AssetsScreen({
             refreshing={refreshing}
             onRefresh={() => {
               hapticLight();
-              void loadAssets(true);
+              refresh();
             }}
             tintColor={colors.accent}
           />
@@ -743,6 +654,7 @@ export function AssetsScreen({
         items={lightboxItems}
         initialIndex={lightboxIndex}
         onClose={() => {
+          imageReqSeqRef.current += 1;
           setLightboxOpen(false);
         }}
       />
@@ -750,7 +662,7 @@ export function AssetsScreen({
       {/* Native Video Streaming Player Modal */}
       <VideoPlayerModal
         visible={videoState.visible}
-        uri={videoState.uri !== null ? rewriteMediaOrigin(videoState.uri, activeServerUrl) : null}
+        uri={videoState.uri !== null ? assetUri(videoState.uri, activeServerUrl) : null}
         title={videoState.asset?.display_name ?? videoState.asset?.original_name ?? undefined}
         duration={videoState.asset?.duration}
         loading={videoState.loading}
@@ -767,7 +679,7 @@ export function AssetsScreen({
         asset={inspectedAsset}
         thumbnailUri={
           inspectedAsset !== null && thumbUrls[inspectedAsset.id] !== undefined
-            ? rewriteMediaOrigin(thumbUrls[inspectedAsset.id] ?? '', activeServerUrl)
+            ? assetUri(thumbUrls[inspectedAsset.id] ?? '', activeServerUrl)
             : undefined
         }
         onClose={() => {
@@ -777,10 +689,7 @@ export function AssetsScreen({
           setInspectedAsset(null);
           handleOpenAsset(asset);
         }}
-        onTrashed={(assetId) => {
-          setAssets((prev) => prev.filter((item) => item.id !== assetId));
-          void loadAssets(true);
-        }}
+        onTrashed={removeTrashed}
       />
 
       {/* URL Import Modal */}
@@ -789,9 +698,7 @@ export function AssetsScreen({
         onClose={() => {
           setImportUrlOpen(false);
         }}
-        onImported={() => {
-          void loadAssets(true);
-        }}
+        onImported={refresh}
       />
 
       {/* Non-iOS Fallback Action Sheet Modal */}
@@ -978,10 +885,6 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderCurve: 'continuous',
     overflow: 'hidden',
-  },
-  tileImg: {
-    width: '100%',
-    height: '100%',
   },
   tilePlaceholder: {
     flex: 1,
