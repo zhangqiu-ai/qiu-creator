@@ -5,6 +5,7 @@ import { loadWorkMediaBundle } from '../../apps/mobile/src/lib/workMedia.js';
 import { countArticles, assistantIntent } from '../../apps/mobile/src/lib/assistant.js';
 import { searchTools, toolLabels } from '../../apps/mobile/src/lib/creatorTools.js';
 import { LOCALES, translate } from '../../packages/i18n/src/index.js';
+import { createWorksFeed } from '../../apps/mobile/src/lib/worksFeed.js';
 import { homeRequest } from '../../apps/mobile/src/lib/homeChat.js';
 import { ok, streamed } from '../../services/mac-server/test/fake-ai.js';
 import { exifPhotoBytes, pngBytes } from '../../services/mac-server/test/fixtures.js';
@@ -357,4 +358,37 @@ test('三種語言的空白頁提示能在工具中找到對應操作', () => {
     }
     expect(translate(locale, 'mobile.headerSettings')).toBe(tools.settings);
   }
+});
+
+test('手機保留閱讀位置，回到頂部時同步解除定位並顯示最新作品', async ({ desktop, client }) => {
+  const mac = desktop.backend.client;
+  const project = await mac.projects.create({ name: '閱讀位置' });
+  const add = (title: string) =>
+    mac.works.create({ title, type: 'article', project_ids: [project.id] });
+  const feed = createWorksFeed(
+    (query) => client.works.list(query),
+    () => client.projects.list(),
+    { project_id: project.id, type: 'article' },
+    'updated_at',
+  );
+  const first = await add('河岸的光');
+  await feed.refresh();
+  expect(feed.snapshot().items[0]?.id).toBe(first.id);
+  feed.setAway(true);
+  const next = await add('橋下的風');
+  await feed.refresh();
+  expect(feed.snapshot()).toMatchObject({ away: true, notice: 'new', items: [{ id: first.id }] });
+  const frames: Array<{ away: boolean; firstId: string | undefined }> = [];
+  const stop = feed.subscribe(() => {
+    const { away, items } = feed.snapshot();
+    frames.push({ away, firstId: items[0]?.id });
+  });
+  feed.reveal();
+  stop();
+  expect(frames).toEqual([{ away: false, firstId: next.id }]);
+  expect(feed.snapshot().notice).toBeNull();
+  const latest = await add('傍晚的船');
+  await feed.refresh();
+  expect(feed.snapshot().away).toBe(false);
+  expect(feed.snapshot().items.map((item) => item.id)).toEqual([latest.id, next.id, first.id]);
 });
