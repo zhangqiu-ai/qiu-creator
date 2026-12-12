@@ -37,7 +37,7 @@ import { notFound, ServiceError } from '../errors.js';
 import type { ChangeFeed } from '../events/change-feed.js';
 import { ContainedPathError, openContainedFile, type ContainedFile } from '../fs/contained-file.js';
 import { resolveRealPathInside } from '../fs/safe-path.js';
-import type { JobQueue, JobRecord } from '../jobs/job-queue.js';
+import { PermanentJobError, type JobQueue, type JobRecord } from '../jobs/job-queue.js';
 import type { Layout } from '../layout.js';
 import {
   DEFAULT_SIZE_LIMITS,
@@ -1275,8 +1275,10 @@ export class AssetService {
     try {
       await this.buildThumbnail(this.get(job.subject_id));
     } catch (err) {
-      if (job.attempts >= job.max_attempts)
+      const decodeFailed = err instanceof ServiceError && err.code === 'thumbnail_unavailable';
+      if (decodeFailed || job.attempts >= job.max_attempts)
         this.updateAsset(job.subject_id, { thumbnail_status: 'failed' });
+      if (decodeFailed) throw new PermanentJobError(err.message, { cause: err });
       throw err;
     }
   }

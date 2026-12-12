@@ -92,7 +92,7 @@ async function apiError(p: Promise<unknown>): Promise<ApiError> {
   return err as ApiError;
 }
 
-describe('頁間 conversation (QC-208)', () => {
+describe('AI writing assistant conversation (QC-208)', () => {
   it('streams a free answer, fills in the text after a reconnect, and caches the work', async () => {
     const { s, fake, work, events } = await start('anthropic');
     fake.script(
@@ -128,6 +128,7 @@ describe('頁間 conversation (QC-208)', () => {
     const body = fake.for('anthropic')[0]?.body ?? {};
     expect(body['stream']).toBe(true);
     const system = body['system'] as { text: string; cache_control?: unknown }[];
+    expect(system[0]?.text).toMatch(/^你是「AI 創作助手」/);
     expect(system[1]?.cache_control).toEqual({ type: 'ephemeral' });
     expect(system[1]?.text).toContain('清水寺');
     const tools = body['tools'] as { name: string; strict?: boolean }[];
@@ -252,6 +253,8 @@ describe('頁間 conversation (QC-208)', () => {
     // Commands send no tool; the model returns only the new text.
     const request = fake.for('gemini')[0];
     expect(request?.path).toContain(':streamGenerateContent');
+    const system = request?.body['systemInstruction'] as { parts: { text: string }[] };
+    expect(system.parts[0]?.text).toMatch(/^你是「AI 創作助手」/);
     expect(JSON.stringify(request?.body)).not.toContain('functionDeclarations');
 
     await s.client.variants.undo(work.id, {
