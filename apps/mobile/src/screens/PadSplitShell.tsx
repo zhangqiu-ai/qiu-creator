@@ -410,7 +410,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   sidebarOuter: {
-    width: 248,
+    // Native GlassView merges inner flex onto the row item. Bound its width on both render paths.
+    minWidth: 248,
+    maxWidth: 248,
     marginLeft: 12,
     marginTop: 12,
     marginBottom: 12,
