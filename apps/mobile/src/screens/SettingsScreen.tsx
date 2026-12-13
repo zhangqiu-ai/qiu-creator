@@ -1,3 +1,5 @@
+import { MemorySettings } from '../components/MemorySettings';
+import { ReminderSettings } from '../components/ReminderSettings';
 import type {
   AiModelChoice,
   AiOutputLanguage,
@@ -163,6 +165,7 @@ export function SettingsScreen({
   const [selectedModel, setSelectedModel] = useState<AiModelChoice | null>(null);
   const [outputLanguage, setOutputLanguage] = useState<AiOutputLanguage>('follow');
   const [savingPref, setSavingPref] = useState(false);
+  const [management, setManagement] = useState<'memory' | 'reminders'>();
   const [modelSheetOpen, setModelSheetOpen] = useState(false);
 
   // Picker sheets
@@ -517,6 +520,22 @@ export function SettingsScreen({
         {isConnected && (
           <SettingsGroup title={t('mobile.settingsSectionAi')}>
             <SettingsRow
+              icon="brain"
+              title="記憶"
+              chevron
+              onPress={() => {
+                setManagement('memory');
+              }}
+            />
+            <SettingsRow
+              icon="bell"
+              title="主動提醒"
+              chevron
+              onPress={() => {
+                setManagement('reminders');
+              }}
+            />
+            <SettingsRow
               icon="sparkles"
               title={t('mobile.settingsDefaultModel')}
               value={selectedModel?.model ?? t('mobile.botDefaultModel')}
@@ -698,6 +717,20 @@ export function SettingsScreen({
         }}
       />
 
+      {management === 'memory' && (
+        <MemorySettings
+          onClose={() => {
+            setManagement(undefined);
+          }}
+        />
+      )}
+      {management === 'reminders' && (
+        <ReminderSettings
+          onClose={() => {
+            setManagement(undefined);
+          }}
+        />
+      )}
       <AiModelPickerSheet
         visible={modelSheetOpen}
         onClose={() => {

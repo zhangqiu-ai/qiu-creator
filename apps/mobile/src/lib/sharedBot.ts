@@ -31,6 +31,7 @@ export function delivery(
   choice: AiModelChoice | null,
   language: AiOutputLanguage,
   fromDraft: boolean,
+  memory?: import('./homeChat.ts').ChatMemory,
 ): Delivery {
   return {
     fromDraft,
@@ -40,6 +41,7 @@ export function delivery(
       idempotency_key: createIdempotencyKey('mob-bot'),
       ...(target && { work_id: target.id, base_revision: target.current_revision_id }),
       ...choice,
+      ...memory,
       language,
     },
   };
@@ -62,6 +64,7 @@ export function mergeTasks(current: BotTask[], incoming: BotTask[]): BotTask[] {
         old.work_title === task.work_title &&
         old.next_run_at === task.next_run_at &&
         old.engine === task.engine &&
+        JSON.stringify(old.memory_used) === JSON.stringify(task.memory_used) &&
         JSON.stringify(old.steps) === JSON.stringify(task.steps)
       )
         continue;

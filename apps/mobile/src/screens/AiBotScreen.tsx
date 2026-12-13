@@ -58,7 +58,8 @@ import { TAB_BAR_CLEARANCE, tabClearance } from '../components/LiquidGlassTabBar
 import { LiquidGlassView, useReduceTransparency } from '../components/LiquidGlassView';
 import { ProgressiveBlurOverlay } from '../components/ProgressiveBlurOverlay';
 import { HomeWelcome } from '../components/HomeWelcome';
-import { homeRequest } from '../lib/homeChat';
+import { ChatMemoryControls, Sources, useChatMemory } from '../components/ChatMemoryControls';
+import { homeRequest, runHomeRequest } from '../lib/homeChat';
 import { BotAction, BotNotices, SharedBotConversation } from '../components/SharedBotConversation';
 import { useSharedBot } from '../components/useSharedBot';
 import { delivery, readTarget } from '../lib/sharedBot';
@@ -233,6 +234,9 @@ function AssistantSession({
     preview: string;
   } | null>(null);
   const [drafting, setDrafting] = useState(false);
+  const memory = useChatMemory(
+    shared ? 'bot:' + (feed.target?.id ?? '') : (boundWork?.id ?? (drafting ? 'draft' : 'home')),
+  );
   const [homeExpanded, setHomeExpanded] = useState(false);
   const [composerFocused, setComposerFocused] = useState(false);
   const [local, showReply] = useState<LocalReply | null>(reading.reply ?? null);
@@ -685,7 +689,18 @@ function AssistantSession({
           onPress: () => {
             if (!mountedRef.current || seq !== bindingSequence.current) return;
             scrollToBottom();
-            void bot.send(delivery(failed.text, target, selectedModel, outputLanguage, false));
+            void bot.send(
+              delivery(
+                failed.text,
+                target,
+                selectedModel,
+                outputLanguage,
+                false,
+                target?.id === feed.target?.id
+                  ? memory.value
+                  : { ...memory.value, project_id: undefined },
+              ),
+            );
           },
         },
       ]);
@@ -858,7 +873,7 @@ function AssistantSession({
           (selectedModel &&
             homeRequest(
               cleanText,
-              turns,
+              memory.value,
               selectedModel,
               outputLanguage,
               createIdempotencyKey('home'),
@@ -870,38 +885,29 @@ function AssistantSession({
         setPendingHome(undefined);
         setDraft('');
         try {
-          let job = request.jobId
-            ? await client.ai.job(request.jobId)
-            : (await client.ai.submit(request.input, { idempotencyKey: request.key })).job;
-          request.jobId = job.id;
-          if (!live()) return;
-          setHomeJob(job.id);
-          while (job.status === 'queued' || job.status === 'running') {
-            await new Promise<void>((resolve) => {
-              setTimeout(resolve, 700);
-            });
-            if (!live()) return;
-            job = await client.ai.job(job.id);
-            if (!live()) return;
-          }
+          const job = await runHomeRequest(client.bot, request, live, setHomeJob);
+          if (!job) return;
           delete reading.pending;
           if (job.status === 'cancelled') {
             setDraft(cleanText);
             return;
           }
-          if (job.status !== 'succeeded' || !job.result?.text.trim()) {
+          if (job.status !== 'succeeded' || !job.reply.trim()) {
             setDraft(cleanText);
             setError(
-              t('mobile.botCallFailed', { reason: job.error ?? t('mobile.botCallFailedFallback') }),
+              t('mobile.botCallFailed', { reason: job.reply || t('mobile.botCallFailedFallback') }),
             );
             return;
           }
-          const next = [...turns, { query: cleanText, reply: job.result.text.trim() }];
+          const next = [
+            ...turns,
+            { query: cleanText, reply: job.reply.trim(), memory_used: job.memory_used },
+          ];
           reading.turns = next;
           setTurns(next);
         } catch (err) {
           if (!live()) return;
-          if (err instanceof ApiError && err.status >= 400 && err.status < 500 && !request.jobId)
+          if (err instanceof ApiError && err.status >= 400 && err.status < 500 && !request.task)
             delete reading.pending;
           setDraft(cleanText);
           setPendingHome(reading.pending);
@@ -938,6 +944,7 @@ function AssistantSession({
         return;
       }
       let targetWork = boundWork;
+      let workMemory = memory.value;
       if (targetWork === null) {
         if (intent !== 'draft') return;
         setSendingLabel(t('mobile.botDraftingNewWork'));
@@ -956,6 +963,7 @@ function AssistantSession({
         delete reading.creation;
         reading.draft = '';
         states.set(targetWork.id, { draft: cleanText, continuation: true });
+        workMemory = memory.startWork(targetWork.id);
         selectWork(targetWork);
         setContinuation(true);
         setAutoCreatedWork({ id: targetWork.id, title: targetWork.title });
@@ -981,6 +989,7 @@ function AssistantSession({
         selectedModel,
         outputLanguage,
         targetWork.current_revision_id,
+        workMemory,
       ]);
       if (
         !targetState.sendKey ||
@@ -993,6 +1002,7 @@ function AssistantSession({
           key: createIdempotencyKey('aibot'),
         };
       const response = await client.conversation.send(targetWork.id, {
+        ...workMemory,
         text: prompt,
         target,
         variant_revision: variantRevision,
@@ -1070,6 +1080,7 @@ function AssistantSession({
       reading.reply = null;
       delete reading.pending;
       delete reading.turns;
+      memory.reset();
       setPendingHome(undefined);
       setTurns([]);
     }
@@ -1311,6 +1322,7 @@ function AssistantSession({
             .then(() => {
               hapticSuccess();
               if (mountedRef.current && currentId.current === workId) {
+                memory.reset();
                 threadSequence.current++;
                 setLocal(null);
                 setMessages([]);
@@ -1447,6 +1459,7 @@ function AssistantSession({
               <ChatMarkdownText text={item.text} color={colors.ink} />
             ))}
 
+          {!isAuthor && <Sources uses={item.memory_used} />}
           {isStreaming && item.text === '' && (
             <Text style={[styles.streamingHint, { color: colors.ink3 }]}>
               {t('mobile.botThinking')}
@@ -1834,6 +1847,7 @@ function AssistantSession({
         {shared ? (
           <SharedBotConversation
             bot={bot}
+            memory={memory.value}
             state={feed}
             viewport={viewport}
             online={isConnected && !feed.unsupported}
@@ -1886,6 +1900,7 @@ function AssistantSession({
                     </View>
                     <View style={[styles.homeAiBubble, { backgroundColor: aiBubbleBg }]}>
                       <ChatMarkdownText text={turn.reply} color={colors.ink} />
+                      <Sources uses={turn.memory_used} />
                     </View>
                   </View>
                 ))}
@@ -2242,7 +2257,7 @@ function AssistantSession({
           style={topRightFadeStyle}
         >
           <FloatingGlassButton
-            accessibilityLabel={t('mobile.botModelBarA11y')}
+            accessibilityLabel={t('mobile.botModelBarA11y') + ' · 對話記憶'}
             disabled={!isConnected || sending || analyzingVideo || deletingDraft}
             onPress={() => {
               Keyboard.dismiss();
@@ -2564,7 +2579,7 @@ function AssistantSession({
               <Pressable
                 onPress={() => {
                   if (homeJob) {
-                    void client.ai.cancel(homeJob).catch((err: unknown) => {
+                    void client.bot.cancel(homeJob).catch((err: unknown) => {
                       if (mountedRef.current) setError(formatApiError(err));
                     });
                     return;
@@ -2573,7 +2588,14 @@ function AssistantSession({
                     hapticLight();
                     scrollToBottom();
                     void bot.send(
-                      delivery(input, feed.target, selectedModel, outputLanguage, true),
+                      delivery(
+                        input,
+                        feed.target,
+                        selectedModel,
+                        outputLanguage,
+                        true,
+                        memory.value,
+                      ),
                     );
                   } else void sendMessage(draft);
                 }}
@@ -2775,7 +2797,7 @@ function AssistantSession({
               />
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={t('mobile.botModelBarA11y')}
+                accessibilityLabel={t('mobile.botModelBarA11y') + ' · 對話記憶'}
                 accessibilityValue={{ text: selectedModel?.model ?? t('mobile.botDefaultModel') }}
                 onPress={() => {
                   hapticLight();
@@ -2803,7 +2825,7 @@ function AssistantSession({
                 </View>
                 <View style={styles.contextRowText}>
                   <Text style={[styles.contextRowLabel, { color: colors.ink }]}>
-                    {t('mobile.botModelBarA11y')}
+                    {t('mobile.botModelBarA11y')} · 記憶
                   </Text>
                   <Text style={[styles.contextRowValue, { color: colors.ink2 }]} numberOfLines={1}>
                     {selectedModel?.model ?? t('mobile.botDefaultModel')}
@@ -3337,6 +3359,13 @@ function AssistantSession({
 
       {/* Model & Output Language Sheet */}
       <AiModelPickerSheet
+        children={
+          <ChatMemoryControls
+            memory={memory}
+            drafting={drafting}
+            workId={shared ? feed.target?.id : boundWork?.id}
+          />
+        }
         visible={modelSheetOpen}
         onClose={() => {
           setModelSheetOpen(false);

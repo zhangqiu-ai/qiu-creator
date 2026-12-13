@@ -22,6 +22,7 @@ import { hapticLight, hapticSuccess } from '../lib/haptics';
 import { activeTask, delivery, type SharedBotSession } from '../lib/sharedBot';
 import { useReducedMotion } from '../lib/useReducedMotion';
 import { useTheme } from '../theme/theme';
+import { Sources } from './ChatMemoryControls';
 import { ChatMarkdownText } from './ChatMarkdownText';
 import { FLOATING_HEADER_HEIGHT, FloatingGlassButton } from './FloatingGlassButton';
 import { tabClearance } from './LiquidGlassTabBar';
@@ -31,6 +32,7 @@ import type { useChatViewport } from './useChatViewport';
 type State = ReturnType<SharedBotSession['snapshot']>;
 
 export interface SharedBotConversationProps {
+  memory: import('../lib/homeChat').ChatMemory;
   bot: SharedBotSession;
   state: State;
   viewport: ReturnType<typeof useChatViewport>;
@@ -417,6 +419,7 @@ function TaskReply({
             )}
           </Pressable>
         )}
+        <Sources uses={task.memory_used} />
 
         {failed && (
           <Pressable
@@ -517,6 +520,7 @@ function TaskReply({
 }
 
 export function SharedBotConversation({
+  memory,
   bot,
   state,
   viewport,
@@ -709,7 +713,9 @@ export function SharedBotConversation({
                           }
                           // Counts and publishing checks run on the Mac without a model.
                           viewport.scrollToBottom();
-                          void bot.send(delivery(text, state.target, null, 'follow', false));
+                          void bot.send(
+                            delivery(text, state.target, null, 'follow', false, memory),
+                          );
                         }}
                         style={({ pressed }) => [
                           styles.prompt,
