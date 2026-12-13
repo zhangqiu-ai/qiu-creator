@@ -53,6 +53,15 @@ async function checkDialog(page: Page) {
       if (el.parentElement.closest('[role="log"]')) continue;
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) continue;
+      // Select mirrors its value in an inert form field. Assert that this field
+      // cannot be painted, focused or clicked. Its visible trigger is still tested.
+      if (el.matches('textarea[aria-hidden="true"]')) {
+        const style = getComputedStyle(el);
+        if (r.width > 1 || r.height > 1 || el.tabIndex !== -1 ||
+            style.opacity !== '0' || style.pointerEvents !== 'none')
+          problems.push('hidden form field is exposed');
+        continue;
+      }
       const name = el.getAttribute('aria-label') || el.textContent.trim().slice(0, 32);
       if (r.left < -1 || r.right > innerWidth + 1 || r.top < -1 || r.bottom > innerHeight + 1)
         problems.push(name + ' outside viewport');
