@@ -1,3 +1,9 @@
+## QC-258: Bot 工具調用、推播登記及跨端語言
+
+**Priority:** P0 | **Tags:** backend, frontend, mobile
+
+**Done:** 2026-12-13。共用 Bot 以結構化決策呼叫作品、提醒與記憶服務，加入跨裝置確認與撤回核對。修正 TestFlight 的推播環境判定、語言與停止按鈕遮擋。Mac 5e379a68 已安裝，0.2.0 (18) 已可由 Internal 測試。實機推播送達未驗。詳見 [驗收](../docs/evidence/qc258/README.md)。
+
 ## QC-257: 共用記憶與主動跟進
 
 **Priority:** P0 | **Tags:** backend, frontend, mobile

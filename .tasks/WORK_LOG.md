@@ -1,5 +1,9 @@
 # Work Log
 
+## 2026-12-13 · QC-258 共用 Bot 工具與內部發版
+
+驗收及程式碼已推送至 3fad5650。兩套 gate 各通過 810 個 Playwright 案例，兩輪合成資料驗收共 11 次真實模型請求。Mac App 和常駐服務已備份升級並核對內容。Apple 已完成 0.2.0 (18) 處理，核對 Internal 群組和檔案身分。真機登記與鎖屏送達未驗。詳見 [交付記錄](../docs/evidence/qc258/README.md)。
+
 ## 2026-12-12 · QC-257 交付共用記憶與主動提醒
 
 原文 1f32aabd，功能與驗收 c4821356。Mac 5a792dad 已備份升級、啟動並回讀健康，iPhone 與 iPad 0.2.0 (17) 已通過 Apple 處理並核對 Internal。兩輪全套各 798 項 Playwright 通過，0 失敗，32 項按模式跳過。另驗 LoopX 3/3 與 iOS 模擬器 23/23。使用方式與未驗項目見 [手冊](../docs/creator-bot.md) 和 [證據](../docs/evidence/qc257/README.md)。
