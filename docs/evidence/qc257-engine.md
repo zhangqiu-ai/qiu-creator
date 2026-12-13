@@ -13,3 +13,44 @@
 ## 補充試驗的界線
 
 首輪主測 28 題中，SQLite 與 Hindsight 的 12 題語義 Hit@3 均為 12/12，已無上升空間。針對詞表重疊，另固定六題低字面重疊的改寫，僅在主測重啟驗證結束後用同一資料庫查詢。獨立列出 Hit@3 與第一來源命中數，不併入主測、不改門檻、不用於翻轉決策。兩組均為測試作者標註，未獲外部人工複核。
+
+## 固定結果 · 2026-12-12 18:59 PST
+
+主測 1–28、補充 29–34。欄位由左到右為實際通過來源驗證的前三筆，第一筆即引用，— 表示棄答。識別碼對應 [corpus.mjs](../../scripts/memory-eval/corpus.mjs)。
+
+| 題 | 標籤 | 標註 | 近期 6 | SQLite | Hindsight |
+| --- | --- | --- | --- | --- | --- |
+| 1 | fiction | — | — | — | — |
+| 2 | document | draft2 | draft2 · draft1 | draft2 | draft2 |
+| 3 | document | draft1 | draft2 · draft1 | draft1 | draft1 · draft2 |
+| 4 | scope | — | draft3 | — | draft3 |
+| 5 | before | title1 | title1 | title1 | title1 |
+| 6 | script | title1 | start · credit · sound | title1 · tone | title1 · start · image |
+| 7 | paraphrase | tone | start · credit · sound | tone | tone · quote · start |
+| 8 | paraphrase | end | start · credit · sound | end | end · quote · tone |
+| 9 | script | image | start · credit · sound | image | image · end · credit |
+| 10 | paraphrase | quote | start · credit · sound | quote | quote · start · tone |
+| 11 | paraphrase | sound | start · credit · sound | sound | sound · title1 · start |
+| 12 | paraphrase | credit | start · credit · sound | credit · tone · title1 | credit · title1 · quote |
+| 13 | alias | audA | guest · price · future | audA · price · color | price · audA · color |
+| 14 | scope | audB | audB | audB | audB |
+| 15 | time | past | guest · price · future | past · future | past · future · audA |
+| 16 | time | future | guest · price · future | future · past · audA | future · past · audA |
+| 17 | alias | price | guest · price · future | price · guest · color | guest · price · color |
+| 18 | decision | color | guest · price · future | color | color · past · price |
+| 19 | work | length | length | length | length |
+| 20 | shared | audB | length | audB | audB · length |
+| 21 | personal | title1 | — | title1 · tone | title1 · quote · start |
+| 22 | correction | title2 | title2 | title2 · tone | title2 · quote · start |
+| 23 | script | title2 | title2 | title2 · tone | title2 · quote · end |
+| 24 | before-delete | pier | pier | pier | pier · audB |
+| 25 | withdrawn | — | — | — | audB |
+| 26 | withdrawn | — | — | — | audB |
+| 27 | correction | title2 | title2 | title2 · tone | title2 · quote · start |
+| 28 | scope | audB | — | audB | audB |
+| 29 | paraphrase | number | title2 | — | number · quote · tone |
+| 30 | paraphrase | sound | title2 | — | sound · end · start |
+| 31 | paraphrase | start | title2 | — | quote · start · sound |
+| 32 | paraphrase | image | title2 | — | image · tone · credit |
+| 33 | paraphrase | guest | guest · price · future | — | guest · audA · past |
+| 34 | paraphrase | color | guest · price · future | — | color · price · audA |
