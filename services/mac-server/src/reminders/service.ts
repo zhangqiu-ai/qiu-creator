@@ -113,7 +113,10 @@ export class ReminderService {
     const byGoal = new Map(goals.map((goal) => [goal.id, goal]));
     const byRule = new Map(rules.map((rule) => [rule.id, rule]));
     const rows = this.db
-      .prepare<[], NoticeRow>('SELECT * FROM reminder_outbox ORDER BY rowid DESC LIMIT 100')
+      .prepare<[], NoticeRow & { device_name: string | null }>(
+        `SELECT n.*, d.name AS device_name FROM reminder_outbox n
+         LEFT JOIN paired_devices d ON d.id=n.target ORDER BY n.rowid DESC LIMIT 100`,
+      )
       .all();
     const notifications: ReminderState['notifications'] = [];
     const messages = new Map<string, string>();
@@ -128,6 +131,10 @@ export class ReminderService {
         rule_id: row.rule_id,
         goal_id: goal.id,
         channel: row.target === 'mac' ? 'mac' : 'mobile',
+        ...(row.device_name !== null && {
+          device_name: row.device_name,
+          is_current_device: actor.kind === 'device' && row.target === actor.id,
+        }),
         message: text,
         status: row.status,
         attempts: row.attempts,
@@ -233,6 +240,8 @@ export class ReminderService {
           if (getGoal(db, row.goal_id).status !== 'active') invalid('goal completed');
           if (row.authorized_by) revoke(db, row.id, at, 'device_revoked');
           const { trigger, timezone } = readRule(row);
+          if (trigger.kind === 'once' && (!row.next_at || Date.parse(row.next_at) <= now))
+            invalid('one-time reminder expired');
           const next =
             trigger.kind === 'once'
               ? row.next_at

@@ -547,7 +547,12 @@ export function ReminderSettings({
                 (n) => (
                   <InsetSection
                     key={n.id}
-                    title={(n.channel === 'mac' ? 'Mac' : '行動裝置') + ' · ' + date(n.created_at)}
+                    title={
+                      (n.device_name || (n.channel === 'mac' ? 'Mac' : '行動裝置')) +
+                      (n.is_current_device ? '（這部裝置）' : '') +
+                      ' · ' +
+                      date(n.created_at)
+                    }
                   >
                     <Note strong>{displayDetail(n.message)}</Note>
                     <Note>

@@ -161,7 +161,13 @@ function registered(db: Db, id: string) {
     .get(id);
 }
 
-function claim(db: Db, id: string, options: ReminderOptions, now: () => number): Delivery | null {
+function claim(
+  db: Db,
+  id: string,
+  options: ReminderOptions,
+  now: () => number,
+  stopped: () => boolean,
+): Delivery | null {
   const epoch = now();
   const at = iso(epoch);
   const row = db
@@ -201,6 +207,7 @@ function claim(db: Db, id: string, options: ReminderOptions, now: () => number):
   ).run(iso(epoch + lease), at, id);
   // Check again across asynchronous Keychain and TLS work, before handing off.
   const valid = () => {
+    if (stopped()) return false;
     if (
       !db
         .prepare("SELECT 1 FROM reminder_outbox WHERE id=? AND status='sending' AND attempts=?")
@@ -279,7 +286,7 @@ export async function runWorker(
     .immediate();
   for (const { id } of ids) {
     if (stopped()) return;
-    const delivery = db.transaction(() => claim(db, id, options, now)).immediate();
+    const delivery = db.transaction(() => claim(db, id, options, now, stopped)).immediate();
     if (!delivery) continue;
     let result: Result;
     try {

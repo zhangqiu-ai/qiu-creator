@@ -103,6 +103,8 @@ export const ReminderNotificationSchema = z.strictObject({
   rule_id: IdSchema,
   goal_id: IdSchema,
   channel,
+  device_name: z.string().optional(),
+  is_current_device: z.boolean().optional(),
   message: z.string(),
   status: z.enum(['pending', 'sending', 'retry', 'accepted', 'delivered', 'failed', 'cancelled']),
   attempts: z.int().nonnegative(),
