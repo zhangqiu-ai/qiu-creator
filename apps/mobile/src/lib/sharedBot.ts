@@ -7,6 +7,7 @@ import type {
   BotTask,
   WorkDetail,
 } from '@qiu-creator/contracts';
+import { getLocale } from '../i18n/index.ts';
 import type { ReadingState } from './assistant.ts';
 import { createIdempotencyKey } from './format.ts';
 
@@ -14,6 +15,8 @@ export type BotTarget = Pick<WorkDetail, 'id' | 'title' | 'current_revision_id'>
 type ReadTarget = (id: string) => Promise<BotTarget & Pick<WorkDetail, 'deleted_at'>>;
 type BotApi = CreatorHubClient['bot'];
 type Delivery = { input: BotSendRequest; target: BotTarget | null; fromDraft: boolean };
+
+export const confirmationConflict = Symbol('confirmationConflict');
 
 export function activeTask(task: BotTask): boolean {
   return ['queued', 'running', 'waiting'].includes(task.status);
@@ -33,6 +36,7 @@ export function delivery(
   fromDraft: boolean,
   memory?: import('./homeChat.ts').ChatMemory,
 ): Delivery {
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return {
     fromDraft,
     target,
@@ -43,6 +47,8 @@ export function delivery(
       ...choice,
       ...memory,
       language,
+      interface_language: getLocale(),
+      ...(timezone && { timezone }),
     },
   };
 }
@@ -64,6 +70,8 @@ export function mergeTasks(current: BotTask[], incoming: BotTask[]): BotTask[] {
         old.work_title === task.work_title &&
         old.next_run_at === task.next_run_at &&
         old.engine === task.engine &&
+        JSON.stringify(old.confirmation) === JSON.stringify(task.confirmation) &&
+        JSON.stringify(old.results) === JSON.stringify(task.results) &&
         JSON.stringify(old.memory_used) === JSON.stringify(task.memory_used) &&
         JSON.stringify(old.steps) === JSON.stringify(task.steps)
       )
@@ -91,6 +99,7 @@ interface BotState {
   actionError: unknown;
   sending: boolean;
   cancelling: string | null;
+  resolving: string | null;
   unconfirmed: Delivery | null;
   target: BotTarget | null;
   draft: string;
@@ -109,6 +118,7 @@ export class SharedBotSession {
     actionError: null,
     sending: false,
     cancelling: null,
+    resolving: null,
     unconfirmed: null,
     target: null,
     draft: '',
@@ -256,8 +266,42 @@ export class SharedBotSession {
     }
   }
 
+  async resolve(task: BotTask, approve: boolean) {
+    const current = this.state.tasks.find((item) => item.id === task.id);
+    const confirmation = current?.confirmation;
+    if (
+      this.state.resolving ||
+      this.state.cancelling === task.id ||
+      current?.status !== 'waiting' ||
+      !confirmation ||
+      task.confirmation?.id !== confirmation.id ||
+      task.confirmation.summary !== confirmation.summary ||
+      task.confirmation.kind !== confirmation.kind ||
+      task.confirmation.expires_at !== confirmation.expires_at ||
+      !(Date.parse(confirmation.expires_at) > Date.now())
+    )
+      return;
+    this.update({ resolving: task.id, actionError: null });
+    try {
+      const result = await this.api.resolve(task.id, { confirmation_id: confirmation.id, approve });
+      this.update({ tasks: mergeTasks(this.state.tasks, [result]) });
+    } catch (actionError) {
+      this.update({
+        actionError: [409, 410].includes(statusCode(actionError))
+          ? confirmationConflict
+          : actionError,
+      });
+      // Discard a poll started before the decision and read back without replaying it.
+      this.refreshId = undefined;
+      await this.refresh();
+    } finally {
+      this.update({ resolving: null });
+    }
+  }
+
   async cancel(task: BotTask) {
-    if (this.state.cancelling || !activeTask(task)) return;
+    const current = this.state.tasks.find((item) => item.id === task.id);
+    if (this.state.cancelling || !current || current.confirmation || !activeTask(current)) return;
     this.update({ cancelling: task.id, actionError: null });
     try {
       const result = await this.api.cancel(task.id);
