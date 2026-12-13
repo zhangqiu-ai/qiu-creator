@@ -1,3 +1,4 @@
+import { mt, MemoryInputError } from '../i18n/memory.ts';
 import { displayDetail } from '../lib/memoryLabels';
 import React, { useEffect, useState } from 'react';
 import { Alert } from 'react-native';
@@ -9,14 +10,12 @@ import type {
   ReminderRule,
   ReminderState,
 } from '@qiu-creator/contracts';
-import { formatDateTime } from '../i18n';
+import { useLocale, formatDateTime } from '../i18n';
 import { useSession } from '../state/session';
 import {
   buildRule,
-  conditions,
-  days,
+  ruleLabels,
   deviceRegistration,
-  events,
   newRule,
   ruleSummary,
   type RuleDraft,
@@ -35,49 +34,58 @@ import {
 
 type Apply = (action: ReminderAction) => Promise<boolean>;
 const date = (s: string) => formatDateTime(new Date(s));
-const feedback = { done: '本次完成', dismissed: '略過', helpful: '有幫助', unhelpful: '沒幫助' };
-const delivery = {
-  pending: '待發送',
-  sending: '傳送中',
-  retry: '等候重試',
-  accepted: '已受理，未確認送達',
-  delivered: '已送達',
-  failed: '發送失敗',
-  cancelled: '已取消',
-};
-const reasons: Record<string, string> = {
-  transient: '暫時無法傳送',
-  invalid_device: '裝置登記已失效',
-  rejected: '推播遭拒',
-  unconfigured: '尚未設定通知服務',
-  cancelled: '已取消',
-  no_registered_device: '沒有已登記的裝置',
-  unregistered: '裝置已取消登記',
-  done: '本次完成',
-  dismissed: '已略過',
-  authorized: '已授權',
-  revoked: '已撤銷',
-  not_authorized: '未授權',
-  quiet: '靜音時段',
-  cooldown: '仍在間隔內',
-  queued: '已排入佇列',
-  goal_completed: '目標已完成',
-  task_completed: '任務已完成',
-  work_published: '作品已發布',
-  published_today: '今天已發布',
-  publication_unconfirmed: '無法確認發布狀態',
-  work_unavailable: '作品無法讀取',
-  task_unavailable: '任務無法讀取',
-  memory_unavailable: '記憶無法讀取',
-  device_revoked: '裝置已撤銷',
-  missed_day: '已錯過當天時段',
-  restore_requires_authorization: '還原後須重新授權',
-  feedback_done: '本次完成',
-  feedback_dismissed: '已略過',
-  feedback_helpful: '有幫助',
-  feedback_unhelpful: '沒幫助',
-};
+function notificationLabels() {
+  const feedback = {
+    done: mt('markDone'),
+    dismissed: mt('dismiss'),
+    helpful: mt('helpful'),
+    unhelpful: mt('unhelpful'),
+  };
+  const delivery = {
+    pending: mt('pending'),
+    sending: mt('sending'),
+    retry: mt('retry'),
+    accepted: mt('accepted'),
+    delivered: mt('delivered'),
+    failed: mt('failed'),
+    cancelled: mt('cancelled'),
+  };
+  const reasons: Record<string, string> = {
+    outcome_unknown: mt('unknownOutcome'),
+    transient: mt('transient'),
+    invalid_device: mt('invalidDevice'),
+    rejected: mt('rejected'),
+    unconfigured: mt('unconfigured'),
+    cancelled: mt('cancelled'),
+    no_registered_device: mt('noDevice'),
+    unregistered: mt('unregistered'),
+    done: mt('markDone'),
+    dismissed: mt('dismissed'),
+    authorized: mt('authorized'),
+    revoked: mt('revoked'),
+    not_authorized: mt('notAuthorized'),
+    quiet: mt('quiet'),
+    cooldown: mt('cooldown'),
+    queued: mt('queued'),
+    goal_completed: mt('goalCompleted'),
+    task_completed: mt('taskCompleted'),
+    work_published: mt('workPublished'),
+    published_today: mt('today'),
+    publication_unconfirmed: mt('unconfirmed'),
+    work_unavailable: mt('workUnavailable'),
+    task_unavailable: mt('taskUnavailable'),
+    memory_unavailable: mt('memoryUnavailable'),
+    device_revoked: mt('deviceRevoked'),
+    missed_day: mt('missed'),
+    restore_requires_authorization: mt('needsAuth'),
+    feedback_done: mt('markDone'),
+    feedback_dismissed: mt('dismissed'),
+    feedback_helpful: mt('helpful'),
+    feedback_unhelpful: mt('unhelpful'),
+  };
 
+  return { feedback, reasons, delivery };
+}
 function GoalForm({ apply, close }: { apply: Apply; close: () => void }) {
   const { client } = useSession();
   const [title, setTitle] = useState('');
@@ -122,34 +130,39 @@ function GoalForm({ apply, close }: { apply: Apply; close: () => void }) {
   }, [client, type]);
   const linked = type === 'none' || (type === 'work' ? work : type === 'task' ? task : memory);
   return (
-    <InsetSection title="新增目標" footer="儲存目標後，再逐條授權提醒。">
+    <InsetSection title={mt('newGoal')} footer={mt('saveHint')}>
       <Field
-        label="目標"
+        label={mt('goal')}
         value={title}
         onChange={setTitle}
         limit={240}
-        placeholder="例如每天發布一篇文章"
+        placeholder={mt('goalHint')}
       />
       <Choices
-        title="關聯"
-        options={{ none: '無', work: '作品', task: 'Bot 任務', memory: '個人記憶' }}
+        title={mt('link')}
+        options={{
+          none: mt('none'),
+          work: mt('work'),
+          task: mt('task'),
+          memory: mt('personalMemory'),
+        }}
         value={type}
         onChange={setType}
       />
       {type === 'work' && <WorkChoice selected={work} onChange={setWork} />}
       {(type === 'task' || type === 'memory') &&
         (failed ? (
-          <Note>無法載入，請重新選取關聯類型。</Note>
+          <Note>{mt('linkError')}</Note>
         ) : (
           <PickOne
-            title={type === 'task' ? '最近 100 筆任務' : '有效的個人記憶'}
+            title={type === 'task' ? mt('recent') : mt('validMemory')}
             items={items}
             selected={type === 'task' ? task : memory}
             onChange={type === 'task' ? setTask : setMemory}
           />
         ))}
       <InsetRow
-        title="儲存目標"
+        title={mt('saveGoal')}
         disabled={!title.trim() || !linked}
         onPress={() =>
           void apply({
@@ -163,7 +176,7 @@ function GoalForm({ apply, close }: { apply: Apply; close: () => void }) {
           })
         }
       />
-      <InsetRow title="取消" isLast onPress={close} />
+      <InsetRow title={mt('cancel')} isLast onPress={close} />
     </InsetSection>
   );
 }
@@ -173,6 +186,7 @@ function toggle<T>(items: T[], value: T) {
 }
 
 function RuleForm({ goal, apply, close }: { goal: ReminderGoal; apply: Apply; close: () => void }) {
+  const { days, events, conditions, channelNames } = ruleLabels();
   const [draft, setDraft] = useState(newRule);
   const change = (patch: Partial<RuleDraft>) => {
     setDraft((d) => ({ ...d, ...patch }));
@@ -181,7 +195,7 @@ function RuleForm({ goal, apply, close }: { goal: ReminderGoal; apply: Apply; cl
     try {
       const rule = buildRule(goal.id, draft);
       confirmAction(
-        '授權此提醒',
+        mt('authorize'),
         goal.title + '\n' + ruleSummary({ ...rule, quiet: rule.quiet ?? null }),
         () =>
           void apply(rule).then((ok) => {
@@ -189,7 +203,10 @@ function RuleForm({ goal, apply, close }: { goal: ReminderGoal; apply: Apply; cl
           }),
       );
     } catch (error) {
-      Alert.alert('請檢查提醒設定', error instanceof Error ? error.message : '無法建立提醒');
+      Alert.alert(
+        mt('check'),
+        error instanceof MemoryInputError ? error.message : mt('createError'),
+      );
     }
   };
   const allowed = {
@@ -201,16 +218,16 @@ function RuleForm({ goal, apply, close }: { goal: ReminderGoal; apply: Apply; cl
   return (
     <>
       <Choices
-        title="觸發方式"
+        title={mt('trigger')}
         value={draft.kind}
-        options={{ daily: '每天', weekly: '每週', once: '一次', event: '事件' }}
+        options={{ daily: mt('daily'), weekly: mt('weekly'), once: mt('once'), event: mt('event') }}
         onChange={(kind) => {
           change({ kind, ...(kind === 'once' && { timezone: newRule().timezone }) });
         }}
       />
       {draft.kind === 'weekly' && (
         <Choices
-          title="星期"
+          title={mt('weekday')}
           options={Object.fromEntries(days.map((d, i) => [String(i), d]))}
           value={draft.weekdays.map(String)}
           onChange={(d) => {
@@ -220,7 +237,7 @@ function RuleForm({ goal, apply, close }: { goal: ReminderGoal; apply: Apply; cl
       )}
       {draft.kind === 'once' && (
         <Field
-          label="本機日期"
+          label={mt('localDate')}
           placeholder="YYYY-MM-DD"
           value={draft.date}
           onChange={(date) => {
@@ -230,7 +247,7 @@ function RuleForm({ goal, apply, close }: { goal: ReminderGoal; apply: Apply; cl
       )}
       {draft.kind === 'event' ? (
         <Choices
-          title="事件"
+          title={mt('event')}
           options={events}
           value={draft.event}
           onChange={(event) => {
@@ -239,7 +256,7 @@ function RuleForm({ goal, apply, close }: { goal: ReminderGoal; apply: Apply; cl
         />
       ) : (
         <Field
-          label="時間 · HH:mm"
+          label={mt('time')}
           value={draft.time}
           onChange={(time) => {
             change({ time });
@@ -247,10 +264,11 @@ function RuleForm({ goal, apply, close }: { goal: ReminderGoal; apply: Apply; cl
         />
       )}
       {draft.kind === 'once' ? (
-        <Note>{draft.timezone}</Note>
+        <Note>{mt('localZone', { zone: draft.timezone })}</Note>
       ) : (
         <Field
-          label="時區 · IANA"
+          label={mt('timezone')}
+          placeholder={mt('zoneHint')}
           value={draft.timezone}
           onChange={(timezone) => {
             change({ timezone });
@@ -258,7 +276,7 @@ function RuleForm({ goal, apply, close }: { goal: ReminderGoal; apply: Apply; cl
         />
       )}
       <Choices
-        title="提醒條件"
+        title={mt('condition')}
         options={allowed}
         value={draft.condition}
         onChange={(condition) => {
@@ -266,22 +284,22 @@ function RuleForm({ goal, apply, close }: { goal: ReminderGoal; apply: Apply; cl
         }}
       />
       <Choices
-        title="通知裝置（可複選）"
-        options={{ mac: 'Mac', mobile: '所有已登記的行動裝置' }}
+        title={mt('channels')}
+        options={channelNames}
         value={draft.channels}
         onChange={(c) => {
           change({ channels: toggle(draft.channels, c) });
         }}
       />
       <Field
-        label="最短間隔（分鐘）"
+        label={mt('cooldownLabel')}
         value={draft.cooldown}
         onChange={(cooldown) => {
           change({ cooldown });
         }}
       />
       <Field
-        label="靜音開始 · 留空可取消靜音"
+        label={mt('quietStart')}
         value={draft.start}
         placeholder="HH:mm"
         onChange={(start) => {
@@ -289,15 +307,15 @@ function RuleForm({ goal, apply, close }: { goal: ReminderGoal; apply: Apply; cl
         }}
       />
       <Field
-        label="靜音結束"
+        label={mt('quietEnd')}
         value={draft.end}
         placeholder="HH:mm"
         onChange={(end) => {
           change({ end });
         }}
       />
-      <InsetRow title="檢視並授權" chevron onPress={submit} />
-      <InsetRow title="取消新增" onPress={close} />
+      <InsetRow title={mt('reviewRule')} chevron onPress={submit} />
+      <InsetRow title={mt('cancelAdd')} onPress={close} />
     </>
   );
 }
@@ -308,26 +326,26 @@ function Rule({ rule, apply, active }: { rule: ReminderRule; apply: Apply; activ
     <>
       <Note strong>{ruleSummary(rule)}</Note>
       <Note>
-        {authorized ? '已授權' : '已停用'}
-        {authorized && next_at ? ' · 下次 ' + date(next_at) : ''}
+        {authorized ? mt('authorized') : mt('disabled')}
+        {authorized && next_at ? ' · ' + mt('next', { time: date(next_at) }) : ''}
       </Note>
       {active && (
         <InsetRow
-          title={authorized ? '停止提醒' : '重新授權'}
+          title={authorized ? mt('stop') : mt('reauthorize')}
           onPress={() => {
             const update = () =>
               void apply({ type: 'authorize', rule_id: id, authorized: !authorized });
             if (authorized) update();
-            else confirmAction('重新授權', ruleSummary(rule), update);
+            else confirmAction(mt('reauthorize'), ruleSummary(rule), update);
           }}
         />
       )}
       <InsetRow
-        title="刪除規則"
+        title={mt('deleteRule')}
         destructive
         onPress={() => {
           confirmAction(
-            '刪除規則',
+            mt('deleteRule'),
             ruleSummary(rule),
             () => void apply({ type: 'delete_rule', rule_id: id }),
             true,
@@ -344,18 +362,20 @@ function Goal({ goal, data, apply }: { goal: ReminderGoal; data: ReminderState; 
   const active = goal.status === 'active';
   const rules = data.rules.filter((r) => r.goal_id === goal.id);
   const link = goal.work_id
-    ? '已關聯作品'
+    ? mt('linkedWork')
     : goal.task_id
-      ? '已關聯 Bot 任務'
+      ? mt('linkedTask')
       : goal.memory_id
-        ? '已關聯個人記憶'
+        ? mt('linkedMemory')
         : null;
   return (
     <InsetSection>
       <InsetRow
         title={displayDetail(goal.title)}
         subtitle={
-          active ? String(rules.filter((r) => r.authorized).length) + ' 條已授權' : '已完成'
+          active
+            ? mt('authorizedCount', { count: rules.filter((r) => r.authorized).length })
+            : mt('completed')
         }
         chevron={!expanded}
         isLast={!expanded}
@@ -381,7 +401,7 @@ function Goal({ goal, data, apply }: { goal: ReminderGoal; data: ReminderState; 
               />
             ) : (
               <InsetRow
-                title="新增提醒規則"
+                title={mt('newRule')}
                 icon="plus"
                 onPress={() => {
                   setAdding(true);
@@ -390,24 +410,24 @@ function Goal({ goal, data, apply }: { goal: ReminderGoal; data: ReminderState; 
             ))}
           {active && (
             <InsetRow
-              title="完成目標"
+              title={mt('completeGoal')}
               onPress={() => {
                 confirmAction(
-                  '完成目標',
-                  '這個目標的所有提醒都會停止。',
+                  mt('completeGoal'),
+                  mt('completeHint'),
                   () => void apply({ type: 'complete_goal', goal_id: goal.id }),
                 );
               }}
             />
           )}
           <InsetRow
-            title="刪除目標"
+            title={mt('deleteGoal')}
             destructive
             isLast
             onPress={() => {
               confirmAction(
-                '刪除目標',
-                '將一併刪除相關規則和提醒記錄。',
+                mt('deleteGoal'),
+                mt('deleteHint'),
                 () => void apply({ type: 'delete_goal', goal_id: goal.id }),
                 true,
               );
@@ -427,6 +447,8 @@ export function ReminderSettings({
   notificationId?: string;
 }) {
   const { client } = useSession();
+  useLocale();
+  const { feedback, delivery, reasons } = notificationLabels();
   const { data, sheet, apply, run } = useMacState(client.reminders);
   const [tab, setTab] = useState<'goals' | 'notices' | 'log'>(notificationId ? 'notices' : 'goals');
   const [adding, setAdding] = useState(false);
@@ -442,8 +464,8 @@ export function ReminderSettings({
   }, [data]);
   const register = () => {
     confirmAction(
-      '登記此裝置',
-      '允許通知後，會把原生 APNs 裝置權杖交給配對的 Mac。Apple 只接收通用提示及通知 ID。',
+      mt('register'),
+      mt('registerHint'),
       () => {
         void run(async () => {
           const input = await deviceRegistration({
@@ -460,54 +482,55 @@ export function ReminderSettings({
           try {
             return await client.reminders.apply(input);
           } catch {
-            throw new Error('無法向 Mac 登記，請確認裝置配對及連線。');
+            throw new MemoryInputError('registerError');
           }
         });
       },
+      false,
     );
   };
   const notices = data?.notifications ?? [];
   const selected = notices.find((n) => n.id === notificationId);
   return (
-    <Sheet title="主動提醒" onClose={onClose} {...sheet}>
+    <Sheet title={mt('reminders')} onClose={onClose} {...sheet}>
       {data && (
         <>
           <InsetSection>
             <Choices
-              title="提醒管理"
-              options={{ goals: '目標', notices: '通知', log: '判斷記錄' }}
+              title={mt('manageReminders')}
+              options={{ goals: mt('goals'), notices: mt('notices'), log: mt('log') }}
               value={tab}
               onChange={setTab}
             />
           </InsetSection>
           {tab === 'goals' && (
             <>
-              <InsetSection title="這部裝置">
+              <InsetSection title={mt('thisDevice')}>
                 <InsetRow
-                  title={data.device_registered ? '已向 Mac 登記' : '尚未登記'}
+                  title={data.device_registered ? mt('registered') : mt('notRegistered')}
                   subtitle={
                     permission === undefined
-                      ? '系統權限未知'
+                      ? mt('unknownPermission')
                       : permission
-                        ? '系統已允許通知'
-                        : '系統未允許通知'
+                        ? mt('allowed')
+                        : mt('blocked')
                   }
                   icon="bell"
                 />
                 <InsetRow
-                  title={data.device_registered ? '更新登記' : '登記此裝置'}
+                  title={data.device_registered ? mt('updateDevice') : mt('register')}
                   onPress={register}
                   isLast={!data.device_registered}
                 />
                 {data.device_registered && (
                   <InsetRow
-                    title="取消登記"
+                    title={mt('unregister')}
                     destructive
                     isLast
                     onPress={() => {
                       confirmAction(
-                        '取消登記',
-                        '此裝置將停止接收 Mac 的推播。',
+                        mt('unregister'),
+                        mt('unregisterHint'),
                         () => void apply({ type: 'unregister_device' }),
                         true,
                       );
@@ -525,7 +548,7 @@ export function ReminderSettings({
               ) : (
                 <InsetSection>
                   <InsetRow
-                    title="新增目標"
+                    title={mt('newGoal')}
                     icon="plus"
                     isLast
                     onPress={() => {
@@ -541,27 +564,32 @@ export function ReminderSettings({
           )}
           {tab === 'notices' && (
             <>
-              {notificationId && !selected && <Note>此通知已不在最近記錄中</Note>}
-              {!notices.length && <Note>目前沒有通知</Note>}
+              {notificationId && !selected && <Note>{mt('noticeMissing')}</Note>}
+              {!notices.length && <Note>{mt('noNotices')}</Note>}
               {(selected ? [selected, ...notices.filter((n) => n !== selected)] : notices).map(
                 (n) => (
                   <InsetSection
                     key={n.id}
                     title={
-                      (n.device_name || (n.channel === 'mac' ? 'Mac' : '行動裝置')) +
-                      (n.is_current_device ? '（這部裝置）' : '') +
+                      (n.device_name || (n.channel === 'mac' ? 'Mac' : mt('device'))) +
+                      (n.is_current_device ? mt('currentDevice') : '') +
                       ' · ' +
                       date(n.created_at)
                     }
                   >
                     <Note strong>{displayDetail(n.message)}</Note>
                     <Note>
-                      {delivery[n.status]} · 已嘗試 {n.attempts} 次
-                      {n.next_attempt_at ? ' · 下次 ' + date(n.next_attempt_at) : ''}
-                      {n.error ? ' · ' + (reasons[n.error] ?? '無法傳送通知') : ''}
+                      {n.error === 'outcome_unknown' ? mt('unknownOutcome') : delivery[n.status]} ·{' '}
+                      {mt('attempts', { count: n.attempts })}
+                      {n.next_attempt_at
+                        ? ' · ' + mt('next', { time: date(n.next_attempt_at) })
+                        : ''}
+                      {n.error && n.error !== 'outcome_unknown'
+                        ? ' · ' + (reasons[n.error] ?? mt('sendError'))
+                        : ''}
                     </Note>
                     <Choices
-                      title="回饋這次提醒"
+                      title={mt('feedback')}
                       options={feedback}
                       value={n.feedback ?? []}
                       onChange={(v) =>
@@ -575,15 +603,15 @@ export function ReminderSettings({
           )}
           {tab === 'log' && (
             <InsetSection>
-              {!data.decisions.length && <Note>目前沒有判斷記錄</Note>}
+              {!data.decisions.length && <Note>{mt('noDecisions')}</Note>}
               {data.decisions.map((d) => {
                 const rule = data.rules.find((r) => r.id === d.rule_id);
                 const goal = data.goals.find((g) => g.id === rule?.goal_id);
                 return (
                   <InsetRow
                     key={d.id}
-                    title={reasons[d.reason] ?? '已檢查提醒條件'}
-                    subtitle={displayDetail(goal?.title ?? '提醒規則') + ' · ' + date(d.created_at)}
+                    title={reasons[d.reason] ?? mt('checked')}
+                    subtitle={displayDetail(goal?.title ?? mt('rule')) + ' · ' + date(d.created_at)}
                   />
                 );
               })}

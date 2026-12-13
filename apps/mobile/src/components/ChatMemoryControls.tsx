@@ -1,10 +1,11 @@
+import { mt } from '../i18n/memory.ts';
 import { sourceName, citationLabel, displayDetail } from '../lib/memoryLabels';
 import { uuid } from 'expo';
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
-import type { MemoryUse } from '@qiu-creator/contracts';
+import type { MemoryItem, MemoryUse } from '@qiu-creator/contracts';
 import type { ChatMemory } from '../lib/homeChat';
-import { formatDateTime } from '../i18n';
+import { useLocale, formatDateTime } from '../i18n';
 import { readingStates } from '../lib/assistant';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
@@ -45,12 +46,13 @@ export function ChatMemoryControls({
   memory: ReturnType<typeof useChatMemory>;
   workId?: string;
 }) {
+  useLocale();
   const { value, change } = memory;
   return (
     <View style={{ gap: 8 }}>
       <Choices
-        title="對話記憶"
-        options={{ normal: '正常讀寫', read_only: '只讀', off: '不讀不寫' }}
+        title={mt('chatMemory')}
+        options={{ normal: mt('normal'), read_only: mt('readOnly'), off: mt('off') }}
         value={value.memory_mode}
         onChange={(memory_mode) => {
           change({ ...value, memory_mode });
@@ -58,10 +60,10 @@ export function ChatMemoryControls({
       />
       <Note>
         {value.memory_mode === 'normal'
-          ? '可參考既有記憶，也能記住新內容。'
+          ? mt('normalHint')
           : value.memory_mode === 'read_only'
-            ? '只參考既有記憶。聊天記錄仍會保留。'
-            : '不讀取或寫入記憶。聊天記錄仍會保留。'}
+            ? mt('readHint')
+            : mt('offHint')}
       </Note>
       {!drafting && (
         <InsetSection>
@@ -80,14 +82,19 @@ export function ChatMemoryControls({
 }
 
 export function Sources({ uses }: { uses?: MemoryUse[] }) {
+  useLocale();
   const [open, setOpen] = useState(false);
   const {
     theme: { colors },
   } = useTheme();
   if (!uses?.length) return null;
   const title = uses.every((u) => u.kind === 'memory')
-    ? '參考了 ' + String(uses.length) + ' 條記憶'
-    : '參考了 ' + String(uses.length) + ' 筆來源';
+    ? uses.length === 1
+      ? mt('oneMemory')
+      : mt('manyMemories', { count: uses.length })
+    : uses.length === 1
+      ? mt('oneSource')
+      : mt('manySources', { count: uses.length });
   return (
     <>
       <InsetRow
@@ -100,7 +107,7 @@ export function Sources({ uses }: { uses?: MemoryUse[] }) {
       />
       {open && (
         <Sheet
-          title="回答來源"
+          title={mt('answerSources')}
           onClose={() => {
             setOpen(false);
           }}
@@ -124,7 +131,8 @@ export function Sources({ uses }: { uses?: MemoryUse[] }) {
 
 function SourceEvidence({ use }: { use: MemoryUse }) {
   const { client } = useSession();
-  const [detail, setDetail] = useState<string>();
+  const [detail, setDetail] = useState<string | MemoryItem['sources'] | null>();
+  const [failed, setFailed] = useState(false);
   const load = async () => {
     if (use.kind === 'work') {
       const work = await client.works.revision(use.id, use.revision);
@@ -140,23 +148,29 @@ function SourceEvidence({ use }: { use: MemoryUse }) {
     }
     const { items } = await client.memory.list();
     const item = items.find((m) => m.id === use.id && String(m.revision) === use.revision);
-    return item?.sources
-      .map((s) => sourceName(s.type) + ' · ' + formatDateTime(new Date(s.event_at)) + '\n' + s.text)
-      .join('\n\n');
+    return item?.sources ?? null;
   };
-  return detail ? (
-    <Note>{detail}</Note>
-  ) : (
+  if (failed) return <Note>{mt('sourceError')}</Note>;
+  if (detail !== undefined) {
+    const text = Array.isArray(detail)
+      ? detail
+          .map(
+            (s) =>
+              sourceName(s.type) + ' · ' + formatDateTime(new Date(s.event_at)) + '\n' + s.text,
+          )
+          .join('\n\n')
+      : detail;
+    return <Note>{text ? displayDetail(text) : mt('sourceMissing')}</Note>;
+  }
+  return (
     <InsetRow
-      title="查看原始來源"
+      title={mt('viewSource')}
       isLast
       onPress={() => {
         void load()
-          .then((text) => {
-            setDetail(displayDetail(text ?? '') || '此版本的來源已無法查看。');
-          })
+          .then(setDetail)
           .catch(() => {
-            setDetail('無法讀取來源，請重新開啟。');
+            setFailed(true);
           });
       }}
     />

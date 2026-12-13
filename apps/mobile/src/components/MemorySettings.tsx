@@ -1,7 +1,8 @@
+import { mt } from '../i18n/memory.ts';
 import { sourceName, topicName, displayDetail } from '../lib/memoryLabels';
 import React, { useState } from 'react';
 import type { MemoryAction, MemoryItem, MemoryScope } from '@qiu-creator/contracts';
-import { formatDateTime } from '../i18n';
+import { useLocale, formatDateTime } from '../i18n';
 import { useSession } from '../state/session';
 import { InsetSection, InsetRow } from './InsetGroup';
 import {
@@ -15,29 +16,47 @@ import {
   WorkChoice,
 } from './MemoryFields';
 
-const scopes = { personal: '個人', project: '項目', work: '作品', session: '會話' };
+const scopeLabels = () => ({
+  personal: mt('personal'),
+  project: mt('project'),
+  work: mt('work'),
+  session: mt('session'),
+});
 type Apply = (action: MemoryAction) => Promise<boolean>;
 function Entry({ item, apply }: { item: MemoryItem; apply: Apply }) {
+  const scopes = scopeLabels();
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [content, setContent] = useState(item.content);
   const { id, revision, status } = item;
   const disabled = status === 'disabled';
-  const basis = { explicit: '明確記錄', inferred: '推斷', verified_result: '已核實結果' }[
-    item.basis
-  ];
+  const basis = {
+    explicit: mt('explicit'),
+    inferred: mt('inference'),
+    verified_result: mt('verified'),
+  }[item.basis];
   const expired = item.valid_until && Date.parse(item.valid_until) <= Date.now();
   const state = expired
-    ? '已到期'
-    : { active: '使用中', needs_review: '待確認', disabled: '已停用' }[status];
+    ? mt('expired')
+    : { active: mt('active'), needs_review: mt('review'), disabled: mt('disabled') }[status];
   return (
     <InsetSection
-      title={scopes[item.scope] + ' · ' + basis + ' · ' + state + ' · 版本 ' + String(revision)}
+      title={
+        scopes[item.scope] +
+        ' · ' +
+        basis +
+        ' · ' +
+        state +
+        ' · ' +
+        mt('version', { version: revision })
+      }
     >
       <Note strong>{item.content}</Note>
-      {item.valid_until && <Note>有效至 {formatDateTime(new Date(item.valid_until))}</Note>}
+      {item.valid_until && (
+        <Note>{mt('validUntil', { date: formatDateTime(new Date(item.valid_until)) })}</Note>
+      )}
       <InsetRow
-        title={expanded ? '收起來源' : '查看來源與管理'}
+        title={expanded ? mt('collapse') : mt('manageSources')}
         value={String(item.sources.length)}
         onPress={() => {
           setExpanded(!expanded);
@@ -54,12 +73,12 @@ function Entry({ item, apply }: { item: MemoryItem; apply: Apply }) {
                 {displayDetail(source.text)}
               </Note>
               <InsetRow
-                title="刪除來源"
+                title={mt('deleteSource')}
                 destructive
                 onPress={() => {
                   confirmAction(
-                    '刪除來源',
-                    '會刪除來源原文，並撤回以它為依據的記憶。',
+                    mt('deleteSource'),
+                    mt('deleteSourceHint'),
                     () => void apply({ op: 'delete_source', id: source.id }),
                     true,
                   );
@@ -69,9 +88,9 @@ function Entry({ item, apply }: { item: MemoryItem; apply: Apply }) {
           ))}
           {editing ? (
             <>
-              <Field label="更正內容" value={content} onChange={setContent} multiline />
+              <Field label={mt('correctContent')} value={content} onChange={setContent} multiline />
               <InsetRow
-                title="儲存更正"
+                title={mt('saveCorrection')}
                 disabled={!content.trim() || content.trim() === item.content}
                 onPress={() =>
                   void apply({ op: 'correct', id, revision, content: content.trim() }).then(
@@ -82,7 +101,7 @@ function Entry({ item, apply }: { item: MemoryItem; apply: Apply }) {
                 }
               />
               <InsetRow
-                title="取消更正"
+                title={mt('cancelCorrection')}
                 onPress={() => {
                   setEditing(false);
                 }}
@@ -90,7 +109,7 @@ function Entry({ item, apply }: { item: MemoryItem; apply: Apply }) {
             </>
           ) : (
             <InsetRow
-              title="更正"
+              title={mt('correct')}
               onPress={() => {
                 setContent(item.content);
                 setEditing(true);
@@ -98,7 +117,9 @@ function Entry({ item, apply }: { item: MemoryItem; apply: Apply }) {
             />
           )}
           <InsetRow
-            title={disabled ? '重新啟用' : status === 'needs_review' ? '確認使用' : '暫時停用'}
+            title={
+              disabled ? mt('enable') : status === 'needs_review' ? mt('confirmUse') : mt('disable')
+            }
             onPress={() =>
               void apply({
                 op: disabled || status === 'needs_review' ? 'enable' : 'disable',
@@ -108,13 +129,13 @@ function Entry({ item, apply }: { item: MemoryItem; apply: Apply }) {
             }
           />
           <InsetRow
-            title="忘記"
+            title={mt('forget')}
             destructive
             isLast
             onPress={() => {
               confirmAction(
-                '忘記這條記憶',
-                '保留原始聊天。撤回記憶、衍生內容和關聯的提醒目標，阻止從舊來源重新提取。',
+                mt('forgetTitle'),
+                mt('forgetHint'),
                 () => void apply({ op: 'forget', id, revision }),
                 true,
               );
@@ -127,6 +148,8 @@ function Entry({ item, apply }: { item: MemoryItem; apply: Apply }) {
 }
 
 export function MemorySettings({ onClose }: { onClose: () => void }) {
+  useLocale();
+  const scopes = scopeLabels();
   const { client } = useSession();
   const { data, apply, sheet } = useMacState(client.memory);
   const [tab, setTab] = useState<'items' | 'views' | 'settings'>('items');
@@ -142,31 +165,26 @@ export function MemorySettings({ onClose }: { onClose: () => void }) {
   const views = data?.views.filter(matches) ?? [];
   const inherit = data?.policies.find((p) => p.project_id === project)?.inherit;
   return (
-    <Sheet title="記憶" onClose={onClose} {...sheet}>
+    <Sheet title={mt('memory')} onClose={onClose} {...sheet}>
       {data?.quarantined ? (
-        <Note strong>記憶已隔離，請在 Mac 核對撤回記錄。</Note>
+        <Note strong>{mt('quarantined')}</Note>
       ) : (
         data && (
           <>
             <InsetSection
-              footer={
-                '待處理 ' +
-                String(data.pending) +
-                ' 筆 · 背景整理' +
-                (data.background ? '已開啟' : '已關閉')
-              }
+              footer={mt(data.background ? 'pendingOn' : 'pendingOff', { count: data.pending })}
             >
               <Choices
-                title="記憶管理"
-                options={{ items: '已記住', views: '整理差異', settings: '設定' }}
+                title={mt('manage')}
+                options={{ items: mt('saved'), views: mt('changes'), settings: mt('settings') }}
                 value={tab}
                 onChange={setTab}
               />
               {tab !== 'settings' && (
                 <>
                   <Choices
-                    title="範圍"
-                    options={{ all: '全部', ...scopes }}
+                    title={mt('scope')}
+                    options={{ all: mt('all'), ...scopes }}
                     value={scope}
                     onChange={(s) => {
                       setScope(s);
@@ -187,7 +205,13 @@ export function MemorySettings({ onClose }: { onClose: () => void }) {
                   <InsetSection>
                     {!adding ? (
                       <InsetRow
-                        title={'新增' + (scope === 'all' ? '個人' : scopes[scope]) + '記憶'}
+                        title={mt(
+                          scope === 'project'
+                            ? 'addProject'
+                            : scope === 'work'
+                              ? 'addWork'
+                              : 'addPersonal',
+                        )}
                         icon="plus"
                         isLast
                         onPress={() => {
@@ -197,13 +221,14 @@ export function MemorySettings({ onClose }: { onClose: () => void }) {
                     ) : (
                       <>
                         <Field
-                          label="要記住的內容"
+                          label={mt('content')}
+                          placeholder={mt('contentHint')}
                           value={content}
                           onChange={setContent}
                           multiline
                         />
                         <InsetRow
-                          title="記住"
+                          title={mt('remember')}
                           disabled={
                             !content.trim() ||
                             ((scope === 'work' || scope === 'project') && !scopeId)
@@ -223,7 +248,7 @@ export function MemorySettings({ onClose }: { onClose: () => void }) {
                           }
                         />
                         <InsetRow
-                          title="取消"
+                          title={mt('cancel')}
                           isLast
                           onPress={() => {
                             setAdding(false);
@@ -233,7 +258,7 @@ export function MemorySettings({ onClose }: { onClose: () => void }) {
                     )}
                   </InsetSection>
                 )}
-                {!items.length && <Note>沒有符合的記憶</Note>}
+                {!items.length && <Note>{mt('emptyMemory')}</Note>}
                 {items.map((item) => (
                   <Entry key={item.id + ':' + String(item.revision)} item={item} apply={apply} />
                 ))}
@@ -243,38 +268,44 @@ export function MemorySettings({ onClose }: { onClose: () => void }) {
               <>
                 <InsetSection>
                   <InsetRow
-                    title="立即整理"
+                    title={mt('organize')}
                     icon="arrow.clockwise"
                     isLast
                     onPress={() => void apply({ op: 'consolidate' })}
                   />
                 </InsetSection>
-                {!views.length && <Note>尚無整理摘要</Note>}
+                {!views.length && <Note>{mt('noSummary')}</Note>}
                 {views.map((v) => (
                   <InsetSection
                     key={v.id}
                     title={
-                      scopes[v.scope] + ' · ' + topicName(v.topic) + ' · 版本 ' + String(v.revision)
+                      scopes[v.scope] +
+                      ' · ' +
+                      topicName(v.topic) +
+                      ' · ' +
+                      mt('version', { version: v.revision })
                     }
                   >
                     {v.previous !== null && (
                       <Note>
-                        整理前{'\n'}
+                        {mt('before')}
+                        {'\n'}
                         {v.previous}
                       </Note>
                     )}
                     <Note strong>
-                      目前摘要{'\n'}
+                      {mt('current')}
+                      {'\n'}
                       {v.content}
                     </Note>
                     {v.previous !== null && (
                       <InsetRow
-                        title="恢復上一版"
+                        title={mt('restore')}
                         isLast
                         onPress={() => {
                           confirmAction(
-                            '恢復上一版',
-                            'Mac 會重新核對來源及撤回記錄。',
+                            mt('restore'),
+                            mt('restoreHint'),
                             () => void apply({ op: 'rollback', id: v.id, revision: v.revision }),
                           );
                         }}
@@ -286,46 +317,48 @@ export function MemorySettings({ onClose }: { onClose: () => void }) {
             )}
             {tab === 'settings' && (
               <>
-                <InsetSection title="項目隔離">
+                <InsetSection title={mt('isolation')}>
                   <ProjectChoice selected={project} onChange={setProject} />
                   {project && (
                     <Choices
-                      title="沿用個人記憶"
-                      options={{ yes: '允許', no: '不允許' }}
+                      title={mt('inherit')}
+                      options={{ yes: mt('allow'), no: mt('deny') }}
                       value={inherit === undefined ? [] : inherit ? 'yes' : 'no'}
                       onChange={(v) =>
                         void apply({ op: 'policy', project_id: project, inherit: v === 'yes' })
                       }
                     />
                   )}
-                  {project && inherit === undefined && <Note>沿用 Mac 預設</Note>}
+                  {project && inherit === undefined && <Note>{mt('defaultPolicy')}</Note>}
                 </InsetSection>
                 <InsetSection
-                  title="Mac 本機整理"
-                  footer={
-                    '已執行 ' +
-                    String(data.usage.runs) +
-                    ' 次 · ' +
-                    String(data.usage.elapsed_ms) +
-                    ' ms · 費用 ' +
-                    String(data.usage.cost)
-                  }
+                  title={mt('local')}
+                  footer={mt('usage', {
+                    runs: data.usage.runs,
+                    ms: data.usage.elapsed_ms,
+                    cost: data.usage.cost,
+                  })}
                 >
                   <InsetRow
-                    title={data.background ? '關閉背景整理' : '開啟背景整理'}
+                    title={data.background ? mt('stopBackground') : mt('startBackground')}
                     onPress={() => void apply({ op: 'background', enabled: !data.background })}
                   />
                   <InsetRow
-                    title={data.backfill ? '停止回填' : '回填歷史對話'}
+                    title={data.backfill ? mt('stopBackfill') : mt('backfill')}
                     isLast
-                    subtitle={data.backfill ? '進行中' : project ? '限所選項目' : '全部項目'}
+                    subtitle={
+                      data.backfill
+                        ? mt('inProgress')
+                        : project
+                          ? mt('selectedOnly')
+                          : mt('allProjects')
+                    }
                     onPress={() => {
                       if (data.backfill) void apply({ op: 'backfill', enabled: false });
                       else
                         confirmAction(
-                          '開始回填',
-                          (project ? '所選項目' : '全部項目') +
-                            '的歷史對話將在 Mac 本機分批整理成記憶，可隨時停止。',
+                          mt('startBackfill'),
+                          mt(project ? 'projectHint' : 'allHint'),
                           () => void apply({ op: 'backfill', enabled: true, project_id: project }),
                         );
                     }}
