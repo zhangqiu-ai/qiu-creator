@@ -340,6 +340,7 @@ QC-136 的大小與授權注意：
 | react-native-safe-area-context | ~5.11.1 | MIT | 動態島、劉海與 iPad 多工安全區域 | 硬編碼邊距 |
 | react-native-gesture-handler | ~3.3.0 | MIT | 原生執行緒手勢識別 | RN 內建 PanResponder（JS 執行緒延遲） |
 | react-native-reanimated | 4.7.1 | MIT | 60/120fps 原生執行緒彈簧動效（搭 `react-native-worklets` 0.13.0） | RN Animated API |
+| react-native-keyboard-controller | ^1.25.0 | MIT | QC-252：UI 執行緒 60/120fps 鍵盤逐幀鎖步動畫（`KeyboardProvider`＋`useReanimatedKeyboardAnimation`），搭配交互式下拉收起鍵盤，消除鍵盤彈跳與 Tab Bar 雙重偏移 | Reanimated `useAnimatedKeyboard`（已於 Reanimated 4 標記為 deprecated）；RN 內建 `KeyboardAvoidingView`／`LayoutAnimation`（會產生鍵盤收起跳動） |
 | expo-haptics | ~58.0.8 | MIT | Apple HIG 觸覺回饋（分頁切換、階段切換、儲存與錯誤） | 無觸覺回饋 |
 | expo-blur | ~58.0.6 | MIT | iOS／iPadOS 毛玻璃半透明導覽列與側欄（UIVisualEffectView），同時作為舊版 iOS 與減少透明度時的回退 | 純半透明色塊 |
 | expo-glass-effect | ~58.0.6 | MIT | iOS 26/27 原生 Liquid Glass 折射材質（`UIGlassEffect`：`GlassView`、`GlassContainer`、`isLiquidGlassAvailable`），QC-242 用於浮動 Tab Bar 與液態玻璃介面表面 | 僅用 `expo-blur`（缺少 iOS 26 原生光學折射與互動高光） |
