@@ -344,8 +344,8 @@ test('手機首頁可連續討論，重送不重複計費，作品和共用 Bot 
   await expect
     .poll(async () => (await client.bot.list(conversation)).items)
     .toMatchObject([
+      { id: job.id, status: 'succeeded', work_id: null, reply: '雨水花園' },
       { id: second.id, status: 'succeeded', work_id: null, reply: '雨園' },
-      { id: job.id },
     ]);
   expect(upstream.for('anthropic')).toHaveLength(2);
   expect(JSON.stringify(upstream.for('anthropic')[1])).toContain('雨水花園');

@@ -71,12 +71,16 @@ export function useCitationRequests(open: (citation: Citation) => void) {
   useEffect(() => {
     const handle = (event: Event) => {
       if (event instanceof CustomEvent) {
-        const citation: Citation = event.detail as Citation;
+        const citation: unknown = event.detail;
         if (
-          (citation?.kind === 'work' || citation?.kind === 'asset') &&
-          typeof citation.id === 'string'
+          !citation ||
+          typeof citation !== 'object' ||
+          !('kind' in citation) ||
+          !('id' in citation)
         )
-          open(citation);
+          return;
+        const { kind, id } = citation;
+        if ((kind === 'work' || kind === 'asset') && typeof id === 'string') open({ kind, id });
       }
     };
     window.addEventListener(CITATION_EVENT, handle);

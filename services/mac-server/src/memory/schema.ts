@@ -1,6 +1,8 @@
 export const MEMORY_SQL = /* sql */ `
 CREATE TABLE memory_config (key TEXT PRIMARY KEY,value TEXT NOT NULL);
 INSERT INTO memory_config VALUES ('epoch','1'), ('background','1'), ('backfill','0'), ('ledger','0');
+INSERT INTO memory_config SELECT 'legacyBot',coalesce(max(seq),0) FROM bot_tasks;
+INSERT INTO memory_config SELECT 'legacyConversation',coalesce(max(seq),0) FROM work_conversation_messages;
 CREATE TABLE memory_sources (
  id TEXT PRIMARY KEY, source_ref TEXT NOT NULL UNIQUE, source_type TEXT NOT NULL, source_revision INTEGER NOT NULL,
  actor TEXT NOT NULL, scope TEXT NOT NULL, scope_id TEXT, event_at TEXT NOT NULL, recorded_at TEXT NOT NULL,

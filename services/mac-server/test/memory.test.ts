@@ -196,3 +196,50 @@ it('rechecks summary evidence when a paired editor corrects a preference and doe
   expect(m.list().items).toHaveLength(0);
   expect(m.historyAllowed(next.ref, {})).toBe(false);
 });
+
+it('keeps legacy project backfill within the selected project on a shared work across restart', () => {
+  const { m, db, layout, open, close } = create();
+  const works = new WorkService(db, layout);
+  const projects = new ProjectService(db, works, undefined);
+  const a = projects.create({ name: '星河', color: 0 }).id;
+  const b = projects.create({ name: '星河二', color: 1 }).id;
+  const work_id = works.create({ title: '傳記', project_ids: [a, b] }).id;
+  const legacy = db.prepare(
+    'INSERT INTO bot_tasks(id,actor,request_key,request,state) VALUES(?,?,?,?,?)',
+  );
+  const event = '2026-01-10T00:00:00.000Z';
+  for (let i = 0; i < 22; i++) {
+    const id = randomUUID();
+    legacy.run(
+      id,
+      'owner',
+      id,
+      JSON.stringify({ text: '記住這篇標題規則' + String(i) }),
+      JSON.stringify({ task: { work_id, created_at: event } }),
+    );
+  }
+  db.prepare("UPDATE memory_config SET value='22' WHERE key='legacyBot'").run();
+  const late = randomUUID();
+  legacy.run(
+    late,
+    'owner',
+    late,
+    JSON.stringify({ text: '記住這篇標題不可回填', work_id, memory_mode: 'off' }),
+    JSON.stringify({ task: { work_id, created_at: event } }),
+  );
+  m.apply({ op: 'backfill', enabled: true, project_id: a });
+  m.tick();
+  expect(m.list().items).toHaveLength(20);
+  m.apply({ op: 'backfill', enabled: false });
+  m.tick();
+  expect(m.list().items).toHaveLength(20);
+  close();
+  const next = open().m;
+  next.apply({ op: 'backfill', enabled: true, project_id: a });
+  next.tick();
+  expect(next.list().backfill).toBe(false);
+  expect(next.list().items).toHaveLength(22);
+  expect(next.recall(turn('标题', { work_id, project_id: a }))).toHaveLength(22);
+  expect(next.recall(turn('标题', { work_id, project_id: b }))).toEqual([]);
+  expect(next.recall(turn('标题', { work_id }))).toEqual([]);
+});

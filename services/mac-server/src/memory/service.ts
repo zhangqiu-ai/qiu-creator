@@ -909,16 +909,24 @@ export class MemoryService {
         }
       >(
         `SELECT * FROM (
-  SELECT id ref,text,work_id,created_at event_at,'conversation' channel FROM work_conversation_messages WHERE role='author' AND status='done'
-  UNION ALL SELECT id,json_extract(request,'$.text'),json_extract(request,'$.work_id'),json_extract(state,'$.task.created_at'),'bot' FROM bot_tasks
+  SELECT id ref,text,work_id,created_at event_at,'conversation' channel FROM work_conversation_messages
+  WHERE role='author' AND status='done' AND seq<=(SELECT CAST(value AS INTEGER) FROM memory_config WHERE key='legacyConversation')
+  UNION ALL SELECT id,json_extract(request,'$.text'),coalesce(json_extract(state,'$.task.work_id'),json_extract(request,'$.work_id')),json_extract(state,'$.task.created_at'),'bot'
+  FROM bot_tasks WHERE seq<=(SELECT CAST(value AS INTEGER) FROM memory_config WHERE key='legacyBot')
+  AND coalesce(json_extract(request,'$.memory_mode'),'normal')='normal'
   ) h WHERE NOT EXISTS(SELECT 1 FROM memory_sources WHERE source_ref=h.ref)
   AND NOT EXISTS(SELECT 1 FROM memory_revocations WHERE opaque_target=h.ref)
-  AND (? IS NULL OR EXISTS(SELECT 1 FROM work_projects WHERE work_id=h.work_id AND project_id=?))
-  ORDER BY event_at LIMIT 20`,
+  AND CASE WHEN ? IS NULL THEN (SELECT count(*) FROM work_projects WHERE work_id=h.work_id)<2
+           ELSE EXISTS(SELECT 1 FROM work_projects WHERE work_id=h.work_id AND project_id=?) END
+  ORDER BY event_at,ref LIMIT 20`,
       )
       .all(project, project);
     for (const row of rows) {
-      const turn: Turn = { ...row, work_id: row.work_id ?? undefined };
+      const turn: Turn = {
+        ...row,
+        work_id: row.work_id ?? undefined,
+        project_id: project ?? undefined,
+      };
       if (!this.validContext(turn)) {
         this.cut(turn.ref, 'source');
         continue;
@@ -933,7 +941,11 @@ export class MemoryService {
         this.recordSource({ ...turn, memory_mode: 'off' });
         continue;
       }
-      this.recordSource(turn);
+      // The selected project narrows the original work, never promotes a work note to the whole project.
+      this.recordSource(
+        turn,
+        row.work_id ? { scope: 'work', scope_id: row.work_id } : target(turn),
+      );
       const s = this.source(row.ref);
       if (s && !s.blocked) this.insert([s], content, 'explicit');
     }
