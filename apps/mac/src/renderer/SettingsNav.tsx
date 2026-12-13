@@ -1,7 +1,6 @@
 import { Icon, type IconName } from './Icon.js';
 import type { ServiceTone } from './sidebar-prefs.js';
 import type { MessageKey } from '@qiu-creator/i18n';
-import { m } from './memory/messages.js';
 import { t } from './i18n.js';
 
 export type SettingsCategory =
@@ -29,13 +28,7 @@ export const CATEGORIES: readonly { key: SettingsCategory; label: string; icon: 
   cat('service', 'settings.catService', 'server'),
   cat('backup', 'settings.catBackup', 'history'),
   cat('ai', 'settings.catAi', 'spark'),
-  {
-    key: 'memory',
-    get label() {
-      return m('title');
-    },
-    icon: 'follow',
-  },
+  cat('memory', 'memory.title', 'follow'),
   cat('publish', 'draft.catPublish', 'send'),
   cat('agents', 'agents.catAgents', 'robot'),
   cat('folders', 'settings.catFolders', 'folder'),

@@ -1,5 +1,48 @@
 import { ApiError, type CreatorHubBotApi } from '@qiu-creator/api-client';
-import type { BotSendRequest, BotTask, WorkListItem } from '@qiu-creator/contracts';
+import type { BotSendRequest, BotStep, BotTask, WorkListItem } from '@qiu-creator/contracts';
+import { translate, type MessageKey } from '@qiu-creator/i18n';
+import { t } from './i18n.js';
+
+// Older task records store the original step label. New tools may identify
+// the same step by its action. Never translate arbitrary titles or model text.
+const stepLabels = new Map<string, MessageKey>();
+for (const key of [
+  'bot.works_count',
+  'bot.works_search',
+  'bot.works_open',
+  'bot.memory_list',
+  'bot.memory_remember',
+  'bot.memory_correct',
+  'bot.memory_forget',
+  'bot.reminder_create',
+  'bot.reminder_update',
+  'bot.reminder_cancel',
+  'bot.reminder_resume',
+  'bot.reminder_list',
+  'bot.process',
+  'bot.draft',
+  'bot.rewrite',
+  'bot.publishCheck',
+  'bot.prepareRednote',
+  'bot.prepareDouyin',
+  'bot.prepareWechat',
+  'bot.prepareChannels',
+  'bot.receipt',
+] as const) {
+  stepLabels.set(key.slice(4), key);
+  stepLabels.set(translate('zh-Hant', key), key);
+}
+
+export function botStepText({ label, detail }: BotStep) {
+  const key = stepLabels.get(label);
+  if (key === 'bot.works_search' && detail === translate('zh-Hant', 'memory.allProjects'))
+    detail = t('memory.allProjects');
+  if (key === 'bot.receipt') {
+    for (const msg of ['bot.missingClaim', 'bot.differentReceipt'] as const)
+      if (detail === translate('zh-Hant', msg)) detail = t(msg);
+  }
+  return { label: key ? t(key) : label, detail };
+}
 
 export type BotTarget = Pick<WorkListItem, 'id' | 'title' | 'current_revision_id' | 'project_ids'>;
 export type BotPreferences = Pick<
@@ -11,7 +54,7 @@ export type BotPreferences = Pick<
   | 'memory_mode'
   | 'project_id'
   | 'session_id'
->;
+> & { timezone?: string };
 
 export function botRequest(
   text: string,
@@ -58,6 +101,7 @@ interface BotState {
   loadingOlder: boolean;
   listError: unknown;
   olderError: unknown;
+  resolving: ReadonlySet<string>;
   sending: boolean;
   unsent: BotSendRequest | null;
   sendError: unknown;
@@ -77,6 +121,7 @@ export class CreatorBotSession {
     loadingOlder: false,
     listError: null,
     olderError: null,
+    resolving: new Set(),
     sending: false,
     unsent: null,
     sendError: null,
@@ -165,6 +210,30 @@ export class CreatorBotSession {
   async stop(id: string) {
     const task = await this.api.cancel(id);
     this.update({ tasks: mergeTasks(this.state.tasks, [task]) });
+  }
+
+  async resolve(id: string, confirmationId: string, approve: boolean) {
+    const current = this.state.tasks.find((task) => task.id === id);
+    if (
+      this.state.resolving.has(id) ||
+      current?.status !== 'waiting' ||
+      current.confirmation?.id !== confirmationId ||
+      !(Date.parse(current.confirmation.expires_at) > Date.now())
+    )
+      return;
+    this.update({ resolving: new Set(this.state.resolving).add(id) });
+    try {
+      const task = await this.api.resolve(id, { confirmation_id: confirmationId, approve });
+      this.update({ tasks: mergeTasks(this.state.tasks, [task]) });
+    } catch (err) {
+      // Another device may have resolved the request, or the reply may have been lost.
+      void this.refresh();
+      throw err;
+    } finally {
+      const resolving = new Set(this.state.resolving);
+      resolving.delete(id);
+      this.update({ resolving });
+    }
   }
 
   dismissError() {
