@@ -417,6 +417,7 @@ test('手機交辦缺少時間的寫作提醒，Mac 確認，兩端只收到一�
   const dialog = await openBot(page);
   await task('每天提醒我练习写作');
   await expect(dialog.getByText(/要几点提醒/)).toBeVisible();
+  expect((await phone.bot.list()).items[0]?.steps[0]?.label).toBe('处理交办');
   expect((await phone.reminders.list()).rules).toEqual([]);
   const second = await task('早上八点');
   const row = dialog.getByRole('article').filter({ hasText: '早上八点' });

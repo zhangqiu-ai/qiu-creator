@@ -475,7 +475,15 @@ export class BotService {
     if (!['queued', 'running', 'waiting'].includes(r.task.status)) return this.present(r.task);
     this.db.transaction(() => {
       this.stopJob(r);
-      this.end(r, 'cancelled', '已停止後續工作。已完成的修改保留在作品與版本歷史。');
+      this.end(
+        r,
+        'cancelled',
+        translate({ interface_language: r.input.interface_language })(
+          '已停止後續工作。已完成的修改保留在作品與版本歷史。',
+          '已停止后续工作。已完成的修改保留在作品与版本历史中。',
+          'Stopped. Completed edits are still available in the work and its version history.',
+        ),
+      );
     })();
     this.wake(0);
     return this.present(r.task);
@@ -820,7 +828,16 @@ export class BotService {
       this.deps.memory.track(r.task.id, used, job.id);
       r.phase = 'model';
       r.job = job.id;
-      add(r, '處理交辦', job.model, 'running');
+      add(
+        r,
+        translate({ interface_language: r.input.interface_language })(
+          '處理交辦',
+          '处理交办',
+          'Process request',
+        ),
+        job.model,
+        'running',
+      );
       this.save(r, 300);
     })();
   }

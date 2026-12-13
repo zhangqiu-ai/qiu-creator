@@ -123,9 +123,16 @@ it('keeps watches through restart, cancels from another device and does not revi
 it('prevents a late write after cancelling the in-flight model call', async () => {
   const { client, phone, fake } = await start();
   fake.script('openai', { ...json(plan), delayMs: 500 });
-  const t = await phone.bot.send(send('起草一篇文章'));
+  const t = await phone.bot.send({
+    ...send('起草一篇文章'),
+    interface_language: 'en',
+    language: 'zh-Hant',
+  });
   await expect.poll(() => fake.seen.length).toBe(1);
-  expect((await client.bot.cancel(t.id)).status).toBe('cancelled');
+  const stopped = await client.bot.cancel(t.id);
+  expect(stopped.status).toBe('cancelled');
+  expect(stopped.steps[0]?.label).toBe('Process request');
+  expect(stopped.reply).toContain('Stopped.');
   await expect.poll(() => fake.aborted.length).toBe(1);
   expect((await client.works.list({})).total).toBe(0);
 });

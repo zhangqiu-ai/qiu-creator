@@ -18,12 +18,12 @@ type MemoryChange =
   | { op: 'remember'; scope: MemoryScope; content: string }
   | { op: 'correct'; id: string; revision: number; content: string }
   | { op: 'forget'; id: string; revision: number };
-export function language(input: BotSendRequest) {
+export function language(input: Pick<BotSendRequest, 'language' | 'interface_language'>) {
   return input.language && input.language !== 'follow'
     ? input.language
     : (input.interface_language ?? 'zh-Hant');
 }
-export function translate(input: BotSendRequest) {
+export function translate(input: Pick<BotSendRequest, 'language' | 'interface_language'>) {
   const lang = language(input);
   return (traditional: string, simplified: string, en: string) =>
     lang === 'en' ? en : lang === 'zh-Hans' ? simplified : traditional;
