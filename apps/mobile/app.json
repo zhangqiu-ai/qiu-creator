@@ -14,6 +14,7 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSPhotoLibraryUsageDescription": "用於從相簿選取圖片或視頻上傳至你的 Mac 創作台素材庫。",
+        "NSPhotoLibraryAddUsageDescription": "用於將作品圖片與視頻保存到您的手機相簿。",
         "NSCameraUsageDescription": "用於拍攝照片或影片直接上傳至你的 Mac 創作台素材庫。",
         "NSMicrophoneUsageDescription": "用於錄製影片時收音並上傳至你的 Mac 創作台素材庫。",
         "NSFaceIDUsageDescription": "用於保護儲存在鑰匙圈中的 Mac 連線存取權杖。",
@@ -33,6 +34,13 @@
           "photosPermission": "用於從相簿選取圖片或視頻上傳至你的 Mac 創作台素材庫。",
           "cameraPermission": "用於拍攝照片或影片直接上傳至你的 Mac 創作台素材庫。",
           "microphonePermission": "用於錄製影片時收音並上傳至你的 Mac 創作台素材庫。"
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "用於從相簿選取圖片或視頻上傳至你的 Mac 創作台素材庫。",
+          "savePhotosPermission": "用於將作品圖片與視頻保存到您的手機相簿。"
         }
       ],
       [

@@ -4,11 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { setSystemLocaleTagsForTesting } from '../src/i18n/index.ts';
 import { workStatusLabel, workTypeLabel } from '../src/lib/format.ts';
-import {
-  isDownloadableVideoUrl,
-  saveVideoToPhone,
-  suggestVideoFilename,
-} from '../src/lib/videoDownload.ts';
+import { isDownloadableVideoUrl, suggestVideoFilename } from '../src/lib/videoDownload.ts';
 import {
   isPlayableVideoAsset,
   loadWorkMediaBundle,
@@ -155,51 +151,6 @@ void describe('videoDownload helpers', async () => {
     assert.equal(suggestVideoFilename('clip.mp4', 'https://mac.local/stream/123'), 'clip.mp4');
     assert.equal(suggestVideoFilename('a/b:c*d', 'https://mac.local/stream/123'), 'a b c d.mp4');
     assert.equal(suggestVideoFilename('', null), 'video.mp4');
-  });
-
-  await it('shares via adapter, falls back to openUrl, and reports errors cleanly', async () => {
-    const shared = await saveVideoToPhone({
-      url: 'https://mac.local/stream/1.mp4',
-      title: 'Intro',
-      adapter: {
-        shareUrl: ({ url, title }) => {
-          assert.equal(url, 'https://mac.local/stream/1.mp4');
-          assert.equal(title, 'Intro.mp4');
-          return Promise.resolve('shared');
-        },
-      },
-    });
-    assert.deepEqual(shared, { status: 'shared', filename: 'Intro.mp4' });
-
-    const dismissed = await saveVideoToPhone({
-      url: 'https://mac.local/stream/1.mp4',
-      title: 'Intro',
-      adapter: {
-        shareUrl: () => Promise.resolve('dismissed'),
-      },
-    });
-    assert.deepEqual(dismissed, { status: 'dismissed', filename: 'Intro.mp4' });
-
-    let openedUrl: string | null = null;
-    const fallback = await saveVideoToPhone({
-      url: 'https://mac.local/stream/1.mp4',
-      title: 'Intro',
-      adapter: {
-        shareUrl: () => Promise.reject(new Error('share sheet unavailable')),
-        openUrl: (url) => {
-          openedUrl = url;
-          return Promise.resolve();
-        },
-      },
-    });
-    assert.equal(openedUrl, 'https://mac.local/stream/1.mp4');
-    assert.deepEqual(fallback, { status: 'shared', filename: 'Intro.mp4' });
-
-    const invalid = await saveVideoToPhone({
-      url: null,
-      adapter: { shareUrl: () => Promise.resolve('shared') },
-    });
-    assert.equal(invalid.status, 'error');
   });
 });
 

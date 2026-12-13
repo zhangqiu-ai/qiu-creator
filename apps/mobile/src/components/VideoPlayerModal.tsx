@@ -1,23 +1,12 @@
-import * as Linking from 'expo-linking';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Modal,
-  Platform,
-  Pressable,
-  Share,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocale, t } from '../i18n';
 import { formatDuration } from '../lib/format';
-import { hapticError, hapticLight, hapticSuccess } from '../lib/haptics';
-import { saveVideoToPhone } from '../lib/videoDownload';
+import { hapticLight } from '../lib/haptics';
 import { SymbolIcon } from './SymbolIcon';
+import { useMediaDownloadAction } from './useMediaDownloadAction';
 
 export interface VideoPlayerModalProps {
   visible: boolean;
@@ -65,8 +54,6 @@ function VideoPlayerCanvas({ uri }: VideoPlayerCanvasProps): React.JSX.Element {
   );
 }
 
-type DownloadState = 'idle' | 'downloading' | 'done';
-
 export function VideoPlayerModal({
   visible,
   uri,
@@ -79,56 +66,38 @@ export function VideoPlayerModal({
   useLocale();
   const insets = useSafeAreaInsets();
   const durationLabel = formatDuration(duration);
-  const [downloadState, setDownloadState] = useState<DownloadState>('idle');
+  const {
+    status: downloadState,
+    progressPercent,
+    doneTarget,
+    trigger,
+    reset,
+  } = useMediaDownloadAction();
 
   useEffect(() => {
-    setDownloadState('idle');
-  }, [visible, uri]);
+    reset();
+  }, [visible, uri, reset]);
 
-  useEffect(() => {
-    if (downloadState !== 'done') return;
-    const timer = setTimeout(() => {
-      setDownloadState('idle');
-    }, 2400);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [downloadState]);
-
-  const handleDownloadVideo = useCallback(async () => {
+  const handleDownloadVideo = useCallback(() => {
     if (uri === null || downloadState === 'downloading') return;
-    hapticLight();
-    setDownloadState('downloading');
-    const result = await saveVideoToPhone({
-      url: uri,
+    trigger({
+      resolveUrl: () => Promise.resolve(uri),
+      kind: 'video',
       title,
-      adapter: {
-        shareUrl: async ({ url, title: shareTitle }) => {
-          const outcome = await Share.share(
-            Platform.OS === 'ios'
-              ? { url, title: shareTitle }
-              : { message: url, title: shareTitle },
-          );
-          return outcome.action === Share.dismissedAction ? 'dismissed' : 'shared';
-        },
-        openUrl: async (url) => {
-          await Linking.openURL(url);
-        },
-      },
     });
-    if (result.status === 'shared') {
-      hapticSuccess();
-      setDownloadState('done');
-    } else if (result.status === 'dismissed') {
-      setDownloadState('idle');
-    } else {
-      hapticError();
-      setDownloadState('idle');
-      Alert.alert(t('mobile.mediaDownloadFailedTitle'), result.reason);
-    }
-  }, [uri, title, downloadState]);
+  }, [uri, title, downloadState, trigger]);
 
   const canDownload = uri !== null && !loading && error === null;
+  const downloadLabel =
+    downloadState === 'downloading'
+      ? progressPercent !== null
+        ? t('mobile.mediaDownloadingProgress', { percent: progressPercent })
+        : t('mobile.mediaDownloading')
+      : downloadState === 'done'
+        ? doneTarget === 'photos'
+          ? t('mobile.mediaSavedToPhotos')
+          : t('mobile.mediaDownloadDone')
+        : t('mobile.mediaDownloadVideo');
 
   return (
     <Modal
@@ -157,9 +126,7 @@ export function VideoPlayerModal({
           <View style={styles.topBarActions}>
             {canDownload && (
               <Pressable
-                onPress={() => {
-                  void handleDownloadVideo();
-                }}
+                onPress={handleDownloadVideo}
                 disabled={downloadState === 'downloading'}
                 hitSlop={4}
                 accessibilityRole="button"
@@ -190,15 +157,12 @@ export function VideoPlayerModal({
                 <Text
                   style={[
                     styles.downloadBtnText,
+                    downloadState === 'downloading' && { fontVariant: ['tabular-nums'] },
                     downloadState === 'done' && styles.downloadBtnTextDone,
                   ]}
                   numberOfLines={1}
                 >
-                  {downloadState === 'downloading'
-                    ? t('mobile.mediaDownloading')
-                    : downloadState === 'done'
-                      ? t('mobile.mediaDownloadDone')
-                      : t('mobile.mediaDownloadVideo')}
+                  {downloadLabel}
                 </Text>
               </Pressable>
             )}

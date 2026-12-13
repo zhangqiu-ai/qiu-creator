@@ -352,6 +352,9 @@ QC-136 的大小與授權注意：
 | expo-clipboard | 58.0.4 | MIT | 使用者點擊時複製版本、服務版本與連線類型 | 自寫 UIPasteboard 橋接 |
 | expo-localization | ~58.0.5 | MIT | 讀取系統語系設定 | 手動偵測 |
 | expo-image-picker | ~58.0.10 | MIT | 從 iPhone／iPad 相簿選取或相機拍攝照片與影片直傳 Mac 素材庫 | 原生 PhotosUI 自寫橋接 |
+| expo-file-system | ~58.0.16 | MIT | 將簽名圖片與影片二進位檔下載至本機快取（支援下載進度回報與暫存檔清理），避免直接分享區網 URL | `fetch`＋Base64 手動寫檔（大型影片易爆記憶體）；`react-native-blob-util`（需額外原生設定） |
+| expo-media-library | ~58.0.14 | MIT | 請求僅寫入相簿權限（`writeOnly`）並將已下載的本機圖片／影片直接存入 iPhone／iPad 系統相簿（`Asset.create`） | `@react-native-camera-roll/camera-roll`（需額外原生橋接） |
+| expo-sharing | ~58.0.24 | MIT | 以原生 iOS 分享表單（UIActivityViewController）分享本機 `file://` 實體檔案，支援存到「文件」、AirDrop 與第三方 App | RN 內建 `Share.share`（傳入遠端 URL 時僅分享連結而非實體檔） |
 | expo-video | ~58.0.14 | MIT | iOS／iPadOS 原生 AVPlayer 影片串流播放（QC-240，支援 HTTP Range、全螢幕與子母畫面） | `expo-av`（已棄用）；`react-native-video`（需額外原生設定） |
 | react-native-webview | 14.0.1 | MIT | 渲染 `@qiu-creator/platform-preview/wechat` 產出的公眾號行內樣式 HTML 預覽 | 自寫 HTML→RN 轉換器（難以還原公眾號排版） |
 | expo-status-bar / expo-linking / expo-constants | ~58.0.x | MIT | 狀態列明暗自適應、Deep Link Scheme 與 Expo 環境常數 | — |

@@ -1,6 +1,6 @@
 import type { AssetKind, AssetRecord } from '@qiu-creator/contracts';
 import { Image } from 'expo-image';
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -19,6 +19,7 @@ import { hapticError, hapticLight, hapticSuccess, hapticWarning } from '../lib/h
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 import { SymbolIcon } from './SymbolIcon';
+import { useMediaDownloadAction } from './useMediaDownloadAction';
 
 export interface AssetDetailSheetProps {
   visible: boolean;
@@ -58,6 +59,36 @@ export function AssetDetailSheet({
   const { colors } = theme;
 
   const [trashing, setTrashing] = useState(false);
+  const {
+    status: downloadState,
+    progressPercent,
+    doneTarget,
+    trigger: triggerDownload,
+    reset: resetDownload,
+  } = useMediaDownloadAction();
+
+  useEffect(() => {
+    resetDownload();
+  }, [visible, asset?.id, resetDownload]);
+
+  const handleDownloadAsset = useCallback(() => {
+    if (asset === null || downloadState === 'downloading') return;
+    if (asset.kind !== 'image' && asset.kind !== 'video') return;
+    const kind = asset.kind;
+    triggerDownload({
+      resolveUrl: async () => {
+        const signed = await client.media.signedAssetUrls({
+          asset_ids: [asset.id],
+          variant: 'stream',
+        });
+        const first = signed.items[0];
+        return first !== undefined ? client.media.absoluteUrl(first.url) : null;
+      },
+      kind,
+      title: asset.original_name ?? asset.display_name ?? undefined,
+      contentType: asset.mime_type,
+    });
+  }, [asset, client, downloadState, triggerDownload]);
 
   if (asset === null) {
     return (
@@ -349,6 +380,61 @@ export function AssetDetailSheet({
               </Pressable>
             )}
 
+            {canPreview && (
+              <Pressable
+                onPress={handleDownloadAsset}
+                disabled={downloadState === 'downloading'}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isVideo ? t('mobile.mediaDownloadA11y') : t('mobile.mediaSaveImageA11y')
+                }
+                style={({ pressed }) => [
+                  styles.secondaryBtn,
+                  {
+                    backgroundColor: downloadState === 'done' ? colors.okSoft : colors.surface,
+                    borderColor: downloadState === 'done' ? colors.ok : colors.line,
+                    borderWidth: theme.hairline,
+                    opacity: downloadState === 'downloading' ? 0.72 : pressed ? 0.82 : 1,
+                  },
+                ]}
+              >
+                {downloadState === 'downloading' ? (
+                  <ActivityIndicator size="small" color={colors.ink} />
+                ) : downloadState === 'done' ? (
+                  <SymbolIcon
+                    name="checkmark.circle.fill"
+                    size={16}
+                    color={colors.ok}
+                    weight="semibold"
+                  />
+                ) : (
+                  <SymbolIcon
+                    name="square.and.arrow.down"
+                    size={16}
+                    color={colors.ink}
+                    weight="semibold"
+                  />
+                )}
+                <Text
+                  style={[
+                    styles.secondaryBtnText,
+                    { color: downloadState === 'done' ? colors.ok : colors.ink },
+                    downloadState === 'downloading' && { fontVariant: ['tabular-nums'] },
+                  ]}
+                >
+                  {downloadState === 'downloading'
+                    ? progressPercent !== null
+                      ? t('mobile.mediaDownloadingProgress', { percent: progressPercent })
+                      : t('mobile.mediaDownloading')
+                    : downloadState === 'done'
+                      ? doneTarget === 'photos'
+                        ? t('mobile.mediaSavedToPhotos')
+                        : t('mobile.mediaDownloadDone')
+                      : t('mobile.mediaSaveToPhone')}
+                </Text>
+              </Pressable>
+            )}
+
             <Pressable
               onPress={confirmTrash}
               disabled={trashing}
@@ -507,6 +593,19 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
   },
   primaryBtnText: {
+    fontSize: 15.5,
+    fontWeight: '600',
+  },
+  secondaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 44,
+    borderRadius: 14,
+    borderCurve: 'continuous',
+  },
+  secondaryBtnText: {
     fontSize: 15.5,
     fontWeight: '600',
   },
