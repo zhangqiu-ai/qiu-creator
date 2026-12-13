@@ -415,7 +415,12 @@ test('手機交辦缺少時間的寫作提醒，補充時間後一步建立，�
         markdown: '',
       }),
     );
-  upstream.script('anthropic', tool(''), tool('08:00'));
+  upstream.script(
+    'anthropic',
+    tool(''),
+    tool('08:00'),
+    ok('anthropic', '好的，已为你设好提醒：每天 08:00 练习写作。'),
+  );
   const dialog = await openBot(page);
   await task('每天提醒我练习写作');
   await expect(dialog.getByText(/几点提醒/)).toBeVisible();
@@ -447,5 +452,5 @@ test('手機交辦缺少時間的寫作提醒，補充時間後一步建立，�
     },
   ]);
   expect((await backend.client.works.list()).total).toBe(0);
-  expect(upstream.seen).toHaveLength(2);
+  expect(upstream.seen).toHaveLength(3);
 });
