@@ -228,7 +228,7 @@ export class MemoryService {
       })),
     };
   }
-  private eligible(t: Turn) {
+  eligible(t: Turn) {
     if (this.isolated || t.memory_mode === 'off' || !this.validContext(t)) return [];
     const time = now();
     return this.db
@@ -409,7 +409,39 @@ export class MemoryService {
         JSON.stringify(options(t)),
         text,
       );
-    if (result.changes && text) this.enqueue(id, 1, 'extract');
+    if (result.changes && text && type !== 'bot_pending') this.enqueue(id, 1, 'extract');
+  }
+  finishBotSource(ref: string, extract: boolean) {
+    const s = this.source(ref);
+    if (!s || s.source_type !== 'bot_pending' || s.blocked) return;
+    this.db
+      .prepare('UPDATE memory_sources SET source_type=? WHERE id=?')
+      .run(extract ? 'bot' : 'bot_tool', s.id);
+    if (extract && s.text) this.enqueue(s.id, 1, 'extract');
+  }
+  rememberBot(t: Turn, scope: MemoryScope, content: string) {
+    const s = this.source(t.ref);
+    if (
+      !s?.text ||
+      s.blocked ||
+      this.isolated ||
+      t.memory_mode === 'read_only' ||
+      t.memory_mode === 'off'
+    )
+      throw stale();
+    this.assertContext(t);
+    const scope_id =
+      scope === 'personal'
+        ? null
+        : ((scope === 'work' ? t.work_id : scope === 'project' ? t.project_id : t.session_id) ??
+          null);
+    if (!this.visible({ scope, scope_id }, t) || (scope !== 'personal' && !scope_id)) throw stale();
+    this.db
+      .prepare(
+        "UPDATE memory_sources SET scope=?,scope_id=?,source_type='user_statement' WHERE id=?",
+      )
+      .run(scope, scope_id, s.id);
+    return this.insert([{ ...s, scope, scope_id }], content, 'explicit');
   }
   private syncIndex(id: string, content?: string) {
     if (content === undefined) this.local.remove(id);
@@ -753,6 +785,8 @@ export class MemoryService {
       !s.text ||
       s.blocked ||
       s.source_type === 'manual' ||
+      s.source_type === 'bot_tool' ||
+      s.source_type === 'bot_pending' ||
       !this.active(s) ||
       !this.validContext(JSON.parse(s.options) as MemoryOptions)
     )

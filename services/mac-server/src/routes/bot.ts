@@ -1,5 +1,6 @@
 import {
   BotPageSchema,
+  BotResolveSchema,
   BotQuerySchema,
   BotSendRequestSchema,
   BotTaskSchema,
@@ -48,6 +49,18 @@ export function registerBotRoutes(app: App, bot: BotService) {
       reply.code(202);
       return result.task;
     },
+  );
+  app.post(
+    '/api/v1/bot/tasks/:id/resolve',
+    {
+      schema: {
+        description: 'Approve or decline one server-held proposal exactly once.',
+        params: z.object({ id: IdSchema }),
+        body: BotResolveSchema,
+        response: { 200: BotTaskSchema, ...errors },
+      },
+    },
+    (req) => bot.resolve(req.params.id, req.body, requirePrincipal(req.principal)),
   );
   app.post(
     '/api/v1/bot/tasks/:id/cancel',

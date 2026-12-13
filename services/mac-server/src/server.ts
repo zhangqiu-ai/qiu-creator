@@ -506,6 +506,7 @@ async function buildExclusive(
   };
   ai.beforeDispatch = (id) => memory.canSend(id);
   const bot = new BotService({
+    reminders,
     memory,
     assets,
     db,

@@ -1,12 +1,17 @@
+import { planReminder, confirmReminder } from './reminder-tools.js';
+import { type Pending, language, translate, planMemory, confirmMemory, library } from './tools.js';
+import type { ReminderService } from '../reminders/service.js';
 import type { AssetService } from '../assets/asset-service.js';
 import type { MemoryService, Turn } from '../memory/service.js';
 import { searchKnowledge } from '../memory/knowledge.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  PlatformSchema,
   BotSendRequestSchema,
   BotTaskSchema,
   ExtractPublishDataResultSchema,
   type BotPage,
+  type BotResolve,
   type BotTask,
   type BotSendRequest,
   type BotStep,
@@ -29,15 +34,14 @@ import {
   DecisionSchema,
   describeCheck,
   instruction,
-  localIntent,
+  offlineCommand,
   permitted,
-  wantsFields,
-  wantsWatch,
   platforms,
   requestedPlatforms,
 } from './planner.js';
 
 interface Dependencies {
+  reminders: ReminderService;
   memory: MemoryService;
   assets: AssetService;
   db: Db;
@@ -54,7 +58,9 @@ interface Dependencies {
 }
 interface State {
   task: BotTask;
-  phase: 'start' | 'claiming' | 'model' | 'extract' | 'check' | 'settle' | 'done';
+  pending?: Pending;
+  resolution?: BotResolve;
+  phase: 'confirm' | 'start' | 'claiming' | 'model' | 'extract' | 'check' | 'settle' | 'done';
   claimed: boolean;
   receiptDigest?: string;
   revision: string | null;
@@ -185,7 +191,7 @@ export class BotService {
         );
       return { task: this.present(unpack(previous).task), replayed: true };
     }
-    const intent = localIntent(body.text);
+    const offline = !body.channel && !this.deps.ai.listProviders().some((p) => p.ready);
     let workId = body.work_id;
     let revision = body.base_revision;
     if (
@@ -235,8 +241,8 @@ export class BotService {
       claimed: false,
       revision: work?.current_revision_id ?? null,
       remaining: [],
-      targets: requestedPlatforms(body.text),
-      watch: intent === 'watch',
+      targets: offline ? requestedPlatforms(body.text) : [],
+      watch: false,
       deadline: deadline(body.text, now),
     };
     this.db.transaction(() => {
@@ -247,8 +253,8 @@ export class BotService {
         actor: principal.id,
         channel: body.channel ?? 'bot',
       };
-      this.deps.memory.recordSource(turn);
-      const reply = this.deps.memory.command(turn);
+      this.deps.memory.recordSource(turn, undefined, body.channel ? 'home' : 'bot_pending');
+      const reply = body.channel ? this.deps.memory.command(turn) : null;
       if (reply) {
         state.phase = 'done';
         state.task.status = 'succeeded';
@@ -279,7 +285,18 @@ export class BotService {
   }
   private save(r: Run, delay = 0) {
     const { task, phase, claimed, revision, remaining, targets, watch, deadline, job } = r;
-    const state: State = { task, phase, claimed, revision, remaining, targets, watch, deadline };
+    const state: State = {
+      task,
+      phase,
+      claimed,
+      revision,
+      remaining,
+      targets,
+      watch,
+      deadline,
+      pending: r.pending,
+      resolution: r.resolution,
+    };
     const now = Date.now();
     state.task.updated_at = new Date(now).toISOString();
     // Freeze only the digest. Citations can be withdrawn between settlement attempts.
@@ -300,6 +317,8 @@ export class BotService {
     }
   }
   private end(r: Run, status: 'failed' | 'cancelled' | 'succeeded', reply: string) {
+    delete r.task.confirmation;
+    delete r.pending;
     r.task.status = status;
     r.task.reply = reply;
     r.task.next_run_at = null;
@@ -308,6 +327,7 @@ export class BotService {
     r.phase = r.claimed || r.phase === 'claiming' ? 'settle' : 'done';
     r.job = null;
     this.db.transaction(() => {
+      this.deps.memory.finishBotSource(r.task.id, false);
       this.save(r);
       const outcome = r.task.steps.find(
         (s) => s.status === 'succeeded' && ['建立原稿', '改寫原稿', '發布檢查'].includes(s.label),
@@ -332,6 +352,96 @@ export class BotService {
         );
       }
     })();
+  }
+  private turn(r: Run): Turn {
+    return {
+      ...r.input,
+      ref: r.task.id,
+      actor: r.actor,
+      work_id: r.task.work_id ?? undefined,
+      channel: r.input.channel ?? 'bot',
+    };
+  }
+  private propose(r: Run, reply: string, pending?: Pending) {
+    if (!pending) {
+      this.end(r, 'succeeded', reply);
+      return;
+    }
+    const t = translate(r.input);
+    this.db.transaction(() => {
+      // A later proposal in the same conversation supersedes a previous card.
+      const rows = this.db
+        .prepare<[string], Row>(
+          "SELECT * FROM bot_tasks WHERE due_at IS NOT NULL AND json_extract(state,'$.phase')='confirm' AND json_extract(state,'$.pending.kind')=?",
+        )
+        .all(pending.kind);
+      for (const row of rows) {
+        const other = unpack(row);
+        if (
+          other.input.session_id !== r.input.session_id ||
+          other.input.project_id !== r.input.project_id ||
+          other.task.work_id !== r.task.work_id
+        )
+          continue;
+        const replaced = t(
+          '已由較新的提案取代。',
+          '已由较新的提案取代。',
+          'Superseded by a newer proposal.',
+        );
+        if (other.task.seq > r.task.seq) {
+          this.end(r, 'cancelled', replaced);
+          return;
+        }
+        this.end(other, 'cancelled', replaced);
+      }
+      const delay = 20 * 60000;
+      r.phase = 'confirm';
+      r.pending = pending;
+      r.job = null;
+      r.task.status = 'waiting';
+      r.task.reply = t('請核對以下變更。', '请核对以下变更。', 'Review the proposed change.');
+      r.task.confirmation = {
+        id: randomUUID(),
+        kind: pending.kind,
+        summary: reply,
+        expires_at: new Date(Date.now() + delay).toISOString(),
+      };
+      add(r, t('等待確認', '等待确认', 'Awaiting confirmation'), '', 'waiting');
+      this.save(r, delay);
+    })();
+  }
+  resolve(id: string, input: BotResolve, actor: Principal) {
+    if (actor.kind === 'agent')
+      throw new ServiceError(403, 'forbidden', 'Owner or paired device required');
+    const task = this.db.transaction(() => {
+      const r = unpack(this.row(id));
+      if (
+        r.resolution?.confirmation_id === input.confirmation_id &&
+        r.resolution.approve === input.approve
+      )
+        return this.present(r.task);
+      const card = r.task.confirmation;
+      if (
+        r.phase !== 'confirm' ||
+        !r.pending ||
+        !card ||
+        card.id !== input.confirmation_id ||
+        Date.parse(card.expires_at) <= Date.now()
+      )
+        throw new ServiceError(409, 'revision_conflict', 'Confirmation expired or replaced');
+      const original = this.principal(r);
+      const t = translate(r.input);
+      const reply = !input.approve
+        ? t('已取消，沒有變更。', '已取消，没有变更。', 'Cancelled without changes.')
+        : r.pending.kind === 'reminder'
+          ? confirmReminder(this.deps.reminders, original, r.pending.data, language(r.input))
+          : confirmMemory(this.deps.memory, this.turn(r), r.input, r.pending.data);
+      r.resolution = input;
+      this.end(r, input.approve ? 'succeeded' : 'cancelled', reply);
+      return this.present(r.task);
+    })();
+    this.wake(0);
+    return task;
   }
   cancel(id: string) {
     const r = unpack(this.row(id));
@@ -536,6 +646,21 @@ export class BotService {
   }
   private async advance(r: Run) {
     const { ai } = this.deps;
+    if (r.phase === 'confirm') {
+      const remaining = Date.parse(r.task.confirmation?.expires_at ?? '') - Date.now();
+      if (remaining > 0) this.defer(r, remaining);
+      else
+        this.end(
+          r,
+          'cancelled',
+          translate(r.input)(
+            '確認已逾時，沒有變更。',
+            '确认已超时，没有变更。',
+            'Confirmation expired without changes.',
+          ),
+        );
+      return;
+    }
     if (r.phase === 'check') {
       if (
         !r.watch &&
@@ -586,7 +711,10 @@ export class BotService {
       })();
       return;
     }
-    const intent = r.input.channel ? null : localIntent(r.task.text);
+    const intent =
+      r.input.channel || ai.listProviders().some((p) => p.ready)
+        ? null
+        : offlineCommand(r.task.text);
     if (intent === 'hello') {
       this.end(
         r,
@@ -682,14 +810,58 @@ export class BotService {
     const result = DecisionSchema.safeParse(job.result?.json);
     if (!result.success) throw new BotError('模型回傳的工作內容不完整，未寫入作品。');
     const plan = result.data;
+    if (!this.deps.memory.canSend(job.id)) throw new BotError('內容或記憶已變更，請重新交辦。');
     if (r.input.channel && plan.action !== 'answer')
       throw new BotError('首頁討論不會直接修改作品。');
+    const action = plan.action;
+    const step = r.task.steps.at(-1);
+    if (step) step.status = 'succeeded';
+    const t = translate(r.input);
+    switch (action) {
+      case 'works_count':
+      case 'works_search':
+      case 'works_open': {
+        const result = library(this.deps.works, this.deps.projects, r.input, plan);
+        r.task.results = result.results;
+        add(r, t('查詢作品庫', '查询作品库', 'Search library'));
+        this.end(r, 'succeeded', result.reply);
+        return;
+      }
+      case 'reminder_create':
+      case 'reminder_update':
+      case 'reminder_cancel':
+      case 'reminder_resume':
+      case 'reminder_list': {
+        const result = planReminder(
+          this.deps.reminders,
+          this.principal(r),
+          { ...plan, action },
+          language(r.input),
+          r.input.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+        );
+        add(r, t('核對提醒', '核对提醒', 'Review reminders'));
+        this.propose(
+          r,
+          result.reply,
+          result.pending ? { kind: 'reminder', data: result.pending } : undefined,
+        );
+        return;
+      }
+      case 'memory_list':
+      case 'memory_remember':
+      case 'memory_correct':
+      case 'memory_forget': {
+        const result = planMemory(this.deps.memory, this.turn(r), r.input, plan, job.id);
+        add(r, t('核對記憶', '核对记忆', 'Review memories'));
+        this.propose(r, result.reply, result.pending);
+        return;
+      }
+    }
     if (!permitted(r.task.text, plan))
       throw new BotError(
         '回覆中的操作與這次交辦不符，沒有寫入。請明確說明要起草、改寫、準備平台資料或持續追蹤。',
       );
-    const step = r.task.steps.at(-1);
-    if (step) step.status = 'succeeded';
+    this.deps.memory.finishBotSource(r.task.id, true);
     if (plan.action === 'answer') {
       if (!plan.reply.trim()) throw new BotError('沒有收到可用的回覆，請再試一次。');
       this.end(r, 'succeeded', plan.reply);
@@ -708,16 +880,30 @@ export class BotService {
         throw new BotError('改寫未保留原有圖片，沒有覆蓋原稿。');
     }
     r.watch = plan.action === 'watch' || plan.watch;
-    const prepare =
-      plan.action === 'prepare' || plan.prepare || (write && wantsFields(r.task.text));
-    if (write && wantsWatch(r.task.text)) r.watch = true;
+    r.targets = plan.platforms.length ? [...new Set(plan.platforms)] : [...PlatformSchema.options];
+    const prepare = plan.action === 'prepare' || plan.prepare;
+    if (action === 'check' && !prepare && !r.watch && r.deadline && work) {
+      const delay = Date.parse(r.deadline) - Date.now();
+      if (delay <= 0) throw new BotError('檢查時間已過，請指定新的時間。');
+      r.job = null;
+      r.phase = 'check';
+      r.task.status = 'waiting';
+      r.task.next_run_at = r.deadline;
+      r.task.reply =
+        '預定檢查《' +
+        work.title +
+        '》 · ' +
+        new Date(r.deadline).toLocaleString(language(r.input));
+      add(r, '發布檢查', '', 'waiting');
+      this.save(r, delay);
+      return;
+    }
     const advance = () => {
       r.job = null;
       if (prepare) {
         r.remaining = [...r.targets];
         r.phase = 'extract';
-      } else if (r.watch || !write || /(?:發布檢查|发布检查|checklist)/iu.test(r.task.text))
-        r.phase = 'check';
+      } else if (r.watch || !write) r.phase = 'check';
       else {
         this.end(r, 'succeeded', r.task.reply);
         return;

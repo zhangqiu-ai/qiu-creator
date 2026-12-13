@@ -385,3 +385,66 @@ test('手機更正記憶後，Mac 對話帶入有效版本與作品來源，忘�
   await expect(dialog.getByText('請再告訴我偏好', { exact: true })).toBeVisible();
   expect(JSON.stringify(upstream.seen[1]?.body)).not.toContain('標題採描述句');
 });
+
+test('手機交辦缺少時間的寫作提醒，Mac 確認，兩端只收到一條有效排程', async ({ desktop }) => {
+  const { page, backend, upstream } = desktop;
+  await enableFakeAI(desktop);
+  const phone = await pairPhone(desktop);
+  const task = (text: string) =>
+    phone.bot.send({
+      text,
+      interface_language: 'zh-Hans',
+      timezone: 'America/Los_Angeles',
+      idempotency_key: crypto.randomUUID(),
+    });
+  const tool = (time: string) =>
+    ok(
+      'anthropic',
+      JSON.stringify({
+        action: 'reminder_create',
+        title: '练习写作',
+        frequency: 'daily',
+        time,
+        channels: ['mobile'],
+        reply: '模型不能代替執行結果',
+        watch: false,
+        prepare: false,
+        platforms: [],
+        markdown: '',
+      }),
+    );
+  upstream.script('anthropic', tool(''), tool('08:00'));
+  const dialog = await openBot(page);
+  await task('每天提醒我练习写作');
+  await expect(dialog.getByText(/要几点提醒/)).toBeVisible();
+  expect((await phone.reminders.list()).rules).toEqual([]);
+  const second = await task('早上八点');
+  const row = dialog.getByRole('article').filter({ hasText: '早上八点' });
+  await expect(row).toContainText('08:00');
+  await expect(row).toContainText('America/Los_Angeles');
+  expect(JSON.stringify(upstream.seen[1]?.body)).toContain('每天提醒我练习写作');
+  const proposal = (await phone.bot.list()).items.find(
+    (item) => item.id === second.id,
+  )?.confirmation;
+  if (!proposal) throw new Error('Expected an actionable proposal');
+  const consent = { confirmation_id: proposal.id, approve: true };
+  const agent = createClient({
+    baseUrl: backend.baseUrl,
+    token: backend.tokens.create({ name: '外部助手', scopes: ['read', 'write'] }).secret,
+  });
+  await expect(agent.bot.resolve(second.id, consent)).rejects.toMatchObject({ status: 403 });
+  expect((await phone.reminders.list()).rules).toHaveLength(0);
+  await row.getByRole('button', { name: '確認', exact: true }).click();
+  await expect(row).toContainText('已创建并授权提醒');
+  expect((await phone.bot.resolve(second.id, consent)).status).toBe('succeeded');
+  expect((await phone.reminders.list()).rules).toMatchObject([
+    {
+      authorized: true,
+      trigger: { kind: 'daily', time: '08:00' },
+      channels: ['mobile'],
+      timezone: 'America/Los_Angeles',
+    },
+  ]);
+  expect((await backend.client.works.list()).total).toBe(0);
+  expect(upstream.seen).toHaveLength(2);
+});

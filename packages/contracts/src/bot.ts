@@ -58,6 +58,20 @@ export const BotSendRequestSchema = z
     text: z.string().trim().min(1).max(16000),
     idempotency_key: IdempotencyKeySchema,
     ...MemoryOptions,
+    timezone: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .refine((zone) => {
+        try {
+          new Intl.DateTimeFormat('en', { timeZone: zone });
+          return true;
+        } catch {
+          return false;
+        }
+      }, 'Invalid time zone')
+      .optional(),
     channel: z.literal('home').optional(),
     work_id: IdSchema.optional(),
     base_revision: IdSchema.optional(),

@@ -73,7 +73,7 @@ it('completes a phone draft and publication fields, then continues the same work
   const { server, client, phone, fake } = await start();
   fake.script(
     'openai',
-    json({ ...plan, prepare: true }),
+    json({ ...plan, prepare: true, platforms: ['wechat_mp'] }),
     json({ title: '一條河' }),
     json({ summary: '水往東流。' }),
     json({ tags: ['河流'] }),
@@ -105,6 +105,7 @@ it('keeps watches through restart, cancels from another device and does not revi
   const home = temp();
   const one = await start(home);
   const work = await one.client.works.create({ title: '河流', markdown: '往東。' });
+  one.fake.script('openai', json({ ...plan, action: 'watch', platforms: ['wechat_mp'] }));
   const request = { ...send('持續追蹤公眾號的發布檢查'), work_id: work.id };
   const t = await wait(one.server, await one.client.bot.send(request));
   expect(t).toMatchObject({ status: 'waiting', work_id: work.id });
@@ -176,6 +177,8 @@ it('respects a future checklist time after a restart and rejects implicit writes
   const home = temp();
   const one = await start(home);
   const work = await one.client.works.create({ title: '小河', markdown: '測試。' });
+  const check = json({ ...plan, action: 'check', platforms: ['wechat_mp'] });
+  one.fake.script('openai', check, check);
   const first = await wait(
     one.server,
     await one.client.bot.send({ ...send('請檢查公眾號發布資料'), work_id: work.id }),
@@ -397,4 +400,140 @@ it('shares cited memory with a paired phone, home discussion and work assistant 
   expect(fake.seen).toHaveLength(2);
   await client.conversation.clear(w.id);
   expect((await client.memory.list()).items).toEqual([]);
+});
+
+function decision(action: string, args: Record<string, unknown> = {}) {
+  return json({ ...plan, action, title: '', markdown: '', reply: 'Untrusted result', ...args });
+}
+function approval(task: BotTask, approve = true) {
+  if (!task.confirmation) throw new Error('No confirmation: ' + task.reply);
+  return { confirmation_id: task.confirmation.id, approve };
+}
+it('counts the entire active library and filters results without trusting model totals', async () => {
+  const { server, client, phone, fake } = await start();
+  for (const type of ['article', 'image', 'video', 'mixed'] as const)
+    await client.works.create({ title: '青山 ' + type, type });
+  fake.script(
+    'openai',
+    decision('works_count'),
+    decision('works_search', { query: '青山', work_type: 'video', work_status: 'drafting' }),
+    decision('works_count', { project: 'Missing' }),
+  );
+  const count = await wait(
+    server,
+    await phone.bot.send({ ...send('我有多少个作品？'), interface_language: 'zh-Hans' }),
+  );
+  expect(count.reply).toContain('共 4 件作品');
+  expect(count.reply).toContain('文章 1 · 图片 1 · 视频 1 · 混合 1');
+  const search = await wait(server, await client.bot.send(send('把山色搬上螢幕的那些呢？')));
+  expect(search.results).toEqual([
+    {
+      id: (await client.works.list({ type: 'video' })).items[0]?.id,
+      title: '青山 video',
+      type: 'video',
+    },
+  ]);
+  const absent = await wait(server, await phone.bot.send(send('另一個專案呢？')));
+  expect(absent.reply).toContain('唯一');
+});
+it('persists proposals over restart, rejects replacement, expiration and stale approvals', async () => {
+  const home = temp();
+  const one = await start(home);
+  const rule = { title: '練習寫作', frequency: 'daily', time: '08:00', channels: ['mac'] };
+  one.fake.script(
+    'openai',
+    decision('reminder_create', rule),
+    decision('reminder_create', { ...rule, time: '09:00' }),
+  );
+  const first = await wait(one.server, await one.client.bot.send(send('提醒我')));
+  const second = await wait(one.server, await one.client.bot.send(send('晚一個小時')));
+  await expect(one.phone.bot.resolve(first.id, approval(first))).rejects.toMatchObject({
+    status: 409,
+  });
+  expect((await one.client.reminders.list()).rules).toHaveLength(0);
+  await one.server.close();
+  servers.delete(one.server);
+  const two = await start(home);
+  const approved = await two.phone.bot.resolve(second.id, approval(second));
+  expect(approved.status).toBe('succeeded');
+  expect((await two.client.bot.resolve(second.id, approval(second))).reply).toEqual(approved.reply);
+  await expect(two.client.bot.resolve(second.id, approval(second, false))).rejects.toMatchObject({
+    status: 409,
+  });
+  expect((await two.client.reminders.list()).rules).toMatchObject([
+    { authorized: true, trigger: { time: '09:00' } },
+  ]);
+  expect(two.fake.seen).toHaveLength(0);
+  two.fake.script('openai', decision('reminder_cancel', { query: '練習寫作' }));
+  const stop = await wait(two.server, await two.phone.bot.send(send('停下來')));
+  two.server.db
+    .prepare(
+      "UPDATE bot_tasks SET state=json_set(state,'$.task.confirmation.expires_at',?) WHERE id=?",
+    )
+    .run(new Date(0).toISOString(), stop.id);
+  await expect(two.phone.bot.resolve(stop.id, approval(stop))).rejects.toMatchObject({
+    status: 409,
+  });
+  expect((await two.client.reminders.list()).rules[0]?.authorized).toBe(true);
+});
+it('prevents writing through read-only or declined memory commands', async () => {
+  const { client, phone, server, fake } = await start();
+  const remember = decision('memory_remember', { content: '標題不超過八字', scope: 'personal' });
+  fake.script('openai', remember, remember, remember);
+  const ask = async (text: string, read = false) =>
+    wait(
+      server,
+      await phone.bot.send({ ...send(text), memory_mode: read ? 'read_only' : 'normal' }),
+    );
+  expect((await ask('我的偏好是短標題', true)).confirmation).toBeUndefined();
+  const decline = await ask('把這個偏好存下來');
+  expect((await client.bot.resolve(decline.id, approval(decline, false))).status).toBe('cancelled');
+  const add = await ask('以後標題不超過八字');
+  expect((await client.memory.list()).items).toHaveLength(0);
+  await client.bot.resolve(add.id, approval(add));
+  expect((await client.memory.list()).items[0]?.sources[0]?.ref).toBe(add.id);
+});
+it('prevents an obsolete correction after an independent edit', async () => {
+  const { client, phone, server, fake } = await start();
+  await client.memory.apply({ op: 'remember', scope: 'personal', content: '標題不超過八字' });
+  fake.script('openai', decision('memory_correct', { query: '標題', content: '標題改為短句' }));
+  const ask = async (text: string) => wait(server, await phone.bot.send(send(text)));
+  const item = (await client.memory.list()).items[0];
+  if (!item) throw new Error('Memory missing');
+  const stale = await ask('換成短句');
+  await client.memory.apply({
+    op: 'correct',
+    id: item.id,
+    revision: item.revision,
+    content: '標題改為四字',
+  });
+  await expect(phone.bot.resolve(stale.id, approval(stale))).rejects.toMatchObject({ status: 409 });
+});
+it('reads scoped memories, corrects, forgets and withdraws citations', async () => {
+  const { client, phone, server, fake } = await start();
+  await client.memory.apply({ op: 'remember', scope: 'personal', content: '標題不超過八字' });
+  fake.script(
+    'openai',
+    decision('memory_list'),
+    decision('memory_correct', { query: '標題', content: '標題改為短句' }),
+    decision('memory_forget', { query: '標題' }),
+  );
+  const ask = async (text: string) => wait(server, await phone.bot.send(send(text)));
+  const list = await ask('我說過什麼？');
+  expect(list.reply).toContain('標題不超過八字');
+  const correct = await ask('重設為短句');
+  await phone.bot.resolve(correct.id, approval(correct));
+  expect((await client.memory.list()).items[0]?.content).toBe('標題改為短句');
+  const forget = await ask('別再用這項偏好了');
+  await client.bot.resolve(forget.id, approval(forget));
+  expect((await client.memory.list()).items).toHaveLength(0);
+  expect((await client.bot.list()).items.find((t) => t.id === list.id)?.memory_used).toEqual([]);
+});
+it('rejects invented operations and a draft returned for a writing practice reminder', async () => {
+  const { client, server, fake } = await start();
+  fake.script('openai', decision('shell'), json(plan));
+  for (const text of ['測試未授權動作', '每天提醒我练习写作']) {
+    expect((await wait(server, await client.bot.send(send(text)))).status).toBe('failed');
+  }
+  expect((await client.works.list()).total).toBe(0);
 });

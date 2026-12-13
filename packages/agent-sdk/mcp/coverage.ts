@@ -108,6 +108,7 @@ export const MCP_EXCLUDED: Readonly<Record<string, string>> = {
     'Private cross-device assistant history for the owner and paired devices only',
   'POST /api/v1/bot/tasks':
     'Only the author may delegate work that can spend AI credits and edit drafts',
+  'POST /api/v1/bot/tasks/:id/resolve': 'Private confirmation by the owner or a paired device',
   'POST /api/v1/bot/tasks/:id/cancel':
     'Only the owner and paired devices can interrupt delegated work',
   // QC-208: 頁間. Agents read the conversation with work_conversation_get.
