@@ -237,6 +237,15 @@ export class MemoryService {
       )
       .all(time, time)
       .filter((i) => this.visible(i, t))
+      .filter((i) =>
+        this.sources(i.id).every((source) => {
+          const original = JSON.parse(source.options) as MemoryOptions;
+          return (
+            (!original.project_id || original.project_id === t.project_id) &&
+            (!(i.scope === 'session' && original.work_id) || original.work_id === t.work_id)
+          );
+        }),
+      )
       .map((i) => this.hydrate(i))
       .filter((i) => i !== null);
   }
@@ -382,6 +391,8 @@ export class MemoryService {
     const text =
       t.memory_mode === 'off' || t.memory_mode === 'read_only' || secret.test(t.text) ? '' : t.text;
     const id = randomUUID();
+    if (t.work_id && /^(?:這篇|这篇|本篇)/u.test(text) && scope.scope === 'project')
+      scope = { scope: 'work', scope_id: t.work_id };
     const result = this.db
       .prepare(
         'INSERT OR IGNORE INTO memory_sources(id,source_ref,source_type,source_revision,actor,scope,scope_id,event_at,recorded_at,options,text) VALUES(?,?,?,1,?,?,?,?,?,?,?)',
@@ -403,7 +414,12 @@ export class MemoryService {
   private syncIndex(id: string, content?: string) {
     if (content === undefined) this.local.remove(id);
     else this.local.index(id, content);
-    if (this.provider !== this.local) this.enqueue(id, this.epoch, 'sync:' + randomUUID());
+    if (this.provider !== this.local)
+      this.enqueue(
+        id,
+        this.getItem(id)?.revision ?? 0,
+        'sync:' + String(this.epoch) + (content === undefined ? ':remove' : ':index'),
+      );
   }
   private enqueue(id: string, revision: number, op: string) {
     this.db
@@ -431,11 +447,18 @@ export class MemoryService {
     )
       throw invalid('無法保存這項內容或範圍');
     if (until && until <= now()) throw invalid('有效時間必須晚於現在');
+    const origin = JSON.parse(s.options) as MemoryOptions;
     const same = this.db
       .prepare<[string, string | null, string], Item>(
         "SELECT * FROM memory_items WHERE scope=? AND scope_id IS ? AND content=? AND status='active'",
       )
-      .get(s.scope, s.scope_id, content);
+      .all(s.scope, s.scope_id, content)
+      .find((item) =>
+        this.sources(item.id).every((row) => {
+          const original = JSON.parse(row.options) as MemoryOptions;
+          return original.project_id === origin.project_id && original.work_id === origin.work_id;
+        }),
+      );
     const id = prior?.id ?? same?.id ?? randomUUID();
     const revision = (prior?.revision ?? same?.revision ?? 0) + 1;
     if (prior) this.withdraw(prior, 'correct');
@@ -574,7 +597,12 @@ export class MemoryService {
     if (!this.active(scope)) throw invalid('請選擇有效範圍');
     const ref = randomUUID();
     this.recordSource(
-      { ref, text: content, channel: 'manual' },
+      {
+        ...(old && this.options(this.sources(old.id)[0]?.source_ref ?? '')),
+        ref,
+        text: content,
+        channel: 'manual',
+      },
       scope,
       old ? 'human_correction' : 'user_statement',
     );
@@ -759,7 +787,12 @@ export class MemoryService {
         'SELECT * FROM memory_sources WHERE blocked=0 AND scope=? AND scope_id IS ? AND search_fold(text)=search_fold(?) ORDER BY recorded_at',
       )
       .all(s.scope, s.scope_id, text);
-    if (evidence.length >= 2) this.insert(evidence, text, 'inferred');
+    const origin = JSON.parse(s.options) as MemoryOptions;
+    const independent = evidence.filter((row) => {
+      const original = JSON.parse(row.options) as MemoryOptions;
+      return original.project_id === origin.project_id && original.work_id === origin.work_id;
+    });
+    if (independent.length >= 2) this.insert(independent, text, 'inferred');
   }
   private topicItems(s: Scope, kind: string) {
     return this.db
@@ -940,7 +973,15 @@ export class MemoryService {
                 'SELECT * FROM memory_sources WHERE id=? AND source_revision=? AND blocked=0',
               )
               .get(job.source_id, job.source_revision);
-            if (s) this.analyze(s);
+            if (
+              s &&
+              !this.db
+                .prepare(
+                  "SELECT 1 FROM memory_revocations WHERE opaque_target=? AND reason_code IN ('delete','source')",
+                )
+                .get(s.source_ref)
+            )
+              this.analyze(s);
           } else if (job.operation === 'summarize') {
             const item = this.getItem(job.source_id);
             if (item && item.revision === job.source_revision)

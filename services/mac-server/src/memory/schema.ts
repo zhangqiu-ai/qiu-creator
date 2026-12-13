@@ -18,6 +18,7 @@ CREATE TABLE memory_evidence (
  source_id TEXT NOT NULL REFERENCES memory_sources(id) ON DELETE CASCADE,
  source_revision INTEGER NOT NULL, relation TEXT NOT NULL, PRIMARY KEY(item_id,source_id)
 );
+CREATE INDEX memory_by_source ON memory_evidence(source_id);
 CREATE TABLE memory_views (
  id TEXT PRIMARY KEY,scope TEXT NOT NULL,scope_id TEXT,topic TEXT NOT NULL,content TEXT NOT NULL,
  revision INTEGER NOT NULL,read_set TEXT NOT NULL,status TEXT NOT NULL
@@ -27,6 +28,7 @@ CREATE TABLE memory_outbox (
  idempotency_key TEXT NOT NULL UNIQUE,attempts INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'pending',
  run_at INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX memory_pending ON memory_outbox(status,run_at,id);
 CREATE TABLE memory_usage (
  id INTEGER PRIMARY KEY,at TEXT NOT NULL,inputs INTEGER NOT NULL,model TEXT NOT NULL,tokens INTEGER NOT NULL,
  elapsed_ms INTEGER NOT NULL,cost REAL NOT NULL
@@ -38,6 +40,7 @@ CREATE INDEX memory_job ON memory_traces(job_id);
 CREATE TABLE memory_revocations (
  sequence INTEGER PRIMARY KEY,opaque_target TEXT NOT NULL,reason_code TEXT NOT NULL,created_at TEXT NOT NULL
 );
+CREATE INDEX memory_cut_target ON memory_revocations(opaque_target);
 CREATE TRIGGER memory_detach AFTER DELETE ON work_projects BEGIN
  UPDATE memory_config SET value=value+1 WHERE key='epoch';
  DELETE FROM memory_views WHERE scope_id=OLD.work_id OR scope_id=OLD.project_id;

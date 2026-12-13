@@ -507,3 +507,20 @@ describe('migration 0021 rollback', () => {
     }
   });
 });
+
+it('does not grant agents the author memory, goals or notification permissions', async () => {
+  const server = await start();
+  const { client } = agent(server, ['read', 'write', 'import']);
+  await Promise.all(
+    [
+      client.memory.list(),
+      client.memory.apply({ op: 'remember', scope: 'personal', content: '外部寫入' }),
+      client.reminders.list(),
+      client.reminders.apply({ type: 'create_goal', title: '外部目標' }),
+    ].map(async (call) => {
+      await expect(call).rejects.toMatchObject({ status: 403 });
+    }),
+  );
+  expect((await server.client.memory.list()).items).toEqual([]);
+  expect((await server.client.reminders.list()).goals).toEqual([]);
+});

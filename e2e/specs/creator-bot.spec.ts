@@ -325,3 +325,62 @@ test('手機建稿重送只生成一篇，已開啟的 Mac 對話收到成果並
   await expect(editor.getByRole('textbox', { name: '標題', exact: true })).toHaveValue('旅行');
   await expect(editor.getByLabel('正文', { exact: true })).toContainText('旅程。');
 });
+
+test('手機更正記憶後，Mac 對話帶入有效版本與作品來源，忘記後停止帶入', async ({ desktop }) => {
+  const { page, upstream, backend } = desktop;
+  await enableFakeAI(desktop);
+  const phone = await pairPhone(desktop);
+  const draft = await phone.works.create({ title: '松林散步', markdown: '合成雨聲紀錄。' });
+  const initial = await phone.memory.apply({
+    op: 'remember',
+    scope: 'personal',
+    content: '標題使用四個字',
+  });
+  const pref = initial.items[0];
+  if (!pref) throw new Error('Missing preference');
+  const dialog = await openBot(page);
+  const input = dialog.getByRole('textbox', { name: '交辦訊息' });
+  const send = dialog.getByRole('button', { name: '傳送', exact: true });
+  const corrected = await phone.memory.apply({
+    op: 'correct',
+    id: pref.id,
+    revision: pref.revision,
+    content: '標題採描述句',
+  });
+  const answer = (reply: string) =>
+    ok(
+      'anthropic',
+      JSON.stringify({
+        action: 'answer',
+        title: '',
+        markdown: '',
+        reply,
+        prepare: false,
+        watch: false,
+        platforms: [],
+      }),
+    );
+  upstream.script('anthropic', answer('找到松林這篇'), answer('請再告訴我偏好'));
+  await input.fill('找「松林散步」的文章，給我標題建議');
+  await send.click();
+  await expect(dialog.getByText('找到松林這篇', { exact: true })).toBeVisible();
+  const sent = JSON.stringify(upstream.seen[0]?.body);
+  expect(sent).toContain('標題採描述句');
+  expect(sent).not.toContain('標題使用四個字');
+  expect(sent).toContain('合成雨聲紀錄');
+  expect((await backend.client.bot.list()).items.at(-1)?.memory_used).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ kind: 'memory', id: pref.id, revision: '2' }),
+      expect.objectContaining({ kind: 'work', id: draft.id, revision: draft.current_revision_id }),
+    ]),
+  );
+  await phone.memory.apply({
+    op: 'forget',
+    id: pref.id,
+    revision: corrected.items[0]?.revision ?? 0,
+  });
+  await input.fill('我偏好什麼標題？');
+  await send.click();
+  await expect(dialog.getByText('請再告訴我偏好', { exact: true })).toBeVisible();
+  expect(JSON.stringify(upstream.seen[1]?.body)).not.toContain('標題採描述句');
+});
