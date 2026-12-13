@@ -1,46 +1,74 @@
-import type { AiModelChoice, AiOutputLanguage, CreateAiJobRequest } from '@qiu-creator/contracts';
+import type { CreatorHubClient } from '@qiu-creator/api-client';
+import type {
+  AiModelChoice,
+  AiOutputLanguage,
+  BotSendRequest,
+  BotTask,
+  MemoryMode,
+  MemoryUse,
+} from '@qiu-creator/contracts';
+
+export interface ChatMemory {
+  memory_mode: MemoryMode;
+  session_id: string;
+  project_id?: string;
+}
 
 export interface HomeTurn {
   query: string;
   reply: string;
+  memory_used?: MemoryUse[];
 }
 export interface HomeRequest {
   text: string;
-  key: string;
-  jobId?: string;
-  input: CreateAiJobRequest;
+  task?: BotTask;
+  input: BotSendRequest & ChatMemory & { channel: 'home' };
 }
 
-// Only discussion turns enter this prompt. Never include a bound work, library result or Bot task.
+// History belongs to this Mac session. Do not replay local turns or forward work bindings.
 export function homeRequest(
   text: string,
-  history: readonly HomeTurn[],
+  memory: ChatMemory,
   model: AiModelChoice,
   language: AiOutputLanguage,
   key: string,
 ): HomeRequest {
-  const prompt = JSON.stringify({
-    history: history
-      .slice(-6)
-      .map(({ query, reply }) => ({ query: query.slice(0, 1200), reply: reply.slice(0, 3000) })),
-    current: text,
-  });
   return {
     text,
-    key,
     input: {
+      channel: 'home',
+      session_id: memory.session_id,
+      memory_mode: memory.memory_mode,
+      project_id: memory.project_id,
+      text,
+      idempotency_key: key,
       provider: model.provider,
       model: model.model,
-      action: 'conversation',
-      input: {
-        system: [
-          '你是秋哥創作台的對話助手。回覆 current，history 僅作對話參考。可以討論、構思、撰文或給出範例。',
-          '目前只在對話中回答。無法查閱文件、寫入作品、執行任務或對外傳送，不能聲稱已做過。若需要存成作品，請作者使用起草或選擇作品；跨端追蹤請用 Bot。',
-          language === 'follow' ? '跟隨作者要求及使用的語言。' : 'Output language: ' + language,
-        ].join('\n'),
-        prompt,
-        max_output_tokens: 4096,
-      },
+      language,
     },
   };
+}
+
+export async function runHomeRequest(
+  api: CreatorHubClient['bot'],
+  request: HomeRequest,
+  live: () => boolean,
+  onStart: (id: string) => void,
+  wait = () => new Promise<void>((resolve) => setTimeout(resolve, 700)),
+): Promise<BotTask | undefined> {
+  request.task ??= await api.send(request.input);
+  if (!live()) return;
+  const { id } = request.task;
+  onStart(id);
+  while (['queued', 'running', 'waiting'].includes(request.task.status)) {
+    await wait();
+    if (!live()) return;
+    const query = { channel: 'home' as const, session_id: request.input.session_id };
+    const page = await api.list(query);
+    if (!live()) return;
+    const task = page.items.find((item) => item.id === id);
+    if (!task) throw new Error('暫時找不到這次討論，請重新查詢。');
+    request.task = task;
+  }
+  return request.task;
 }

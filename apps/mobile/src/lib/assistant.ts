@@ -79,6 +79,7 @@ export interface ReadingState {
 let nextSession = 0;
 class SessionState extends Map<string, ReadingState> {
   readonly id = ++nextSession;
+  readonly memory = new Map<string, import('./homeChat.ts').ChatMemory>();
 }
 const sessions = new WeakMap<CreatorHubClient, SessionState>();
 

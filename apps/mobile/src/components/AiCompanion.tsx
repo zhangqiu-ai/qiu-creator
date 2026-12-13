@@ -1,3 +1,4 @@
+import { ChatMemoryControls, Sources, useChatMemory } from './ChatMemoryControls';
 import type {
   AiModelChoice,
   AiOutputLanguage,
@@ -130,6 +131,7 @@ export function AiCompanion({
   onWorkMutated,
 }: AiCompanionProps): React.JSX.Element | null {
   const locale = useLocale();
+  const memory = useChatMemory('companion:' + workId);
   const { client, changeEpoch } = useSession();
   const { theme } = useTheme();
   const { colors, v2, isDark, hairline } = theme;
@@ -321,6 +323,7 @@ export function AiCompanion({
     hapticLight();
     try {
       const response = await client.conversation.send(workId, {
+        ...memory.value,
         text: cleanText,
         target: buildTarget(command),
         command: command !== undefined ? { name: command } : undefined,
@@ -507,6 +510,7 @@ export function AiCompanion({
             .clear(workId)
             .then(() => {
               hapticSuccess();
+              memory.reset();
               setMessages([]);
             })
             .catch((err: unknown) => {
@@ -572,6 +576,7 @@ export function AiCompanion({
             </Text>
           )}
 
+          {!isAuthor && <Sources uses={item.memory_used} />}
           {isStreaming && item.text === '' && (
             <Text style={[styles.streamingHint, { color: colors.ink3 }]}>
               {t('mobile.botThinking')}
@@ -746,7 +751,7 @@ export function AiCompanion({
             hapticSelection();
             setModelSheetOpen(true);
           }}
-          accessibilityLabel={t('mobile.botModelBarA11y')}
+          accessibilityLabel={t('mobile.botModelBarA11y') + ' · 對話記憶'}
           hitSlop={6}
           style={({ pressed }) => [
             styles.modelPill,
@@ -1196,6 +1201,7 @@ export function AiCompanion({
 
       {/* Model & Output Language Picker Sheet */}
       <AiModelPickerSheet
+        children={<ChatMemoryControls memory={memory} workId={workId} />}
         visible={modelSheetOpen}
         onClose={() => {
           setModelSheetOpen(false);

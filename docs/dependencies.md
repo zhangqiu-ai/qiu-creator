@@ -348,6 +348,7 @@ QC-136 的大小與授權注意：
 | expo-symbols | ~58.0.5 | MIT | iOS 原生 SF Symbols（附跨平台字形回退） | 第三方向量圖標集 |
 | expo-secure-store | ~58.0.3 | MIT | 以 iOS Keychain 安全儲存 Mac 服務位址與 Bearer 權杖 | AsyncStorage（明文，不符合安全邊界） |
 | expo-application | 58.1.2 | MIT | 讀取已安裝 App 的原生版本與建置編號 | 自寫 Info.plist 橋接或 expo-constants 的 iOS manifest |
+| expo-notifications | ~58.1.11 | MIT | 使用者同意後取得原生 APNs 裝置權杖，向配對 Mac 登記並回報通知接收狀態 | 自製 UserNotifications 原生橋接 |
 | expo-clipboard | 58.0.4 | MIT | 使用者點擊時複製版本、服務版本與連線類型 | 自寫 UIPasteboard 橋接 |
 | expo-localization | ~58.0.5 | MIT | 讀取系統語系設定 | 手動偵測 |
 | expo-image-picker | ~58.0.10 | MIT | 從 iPhone／iPad 相簿選取或相機拍攝照片與影片直傳 Mac 素材庫 | 原生 PhotosUI 自寫橋接 |

@@ -1,3 +1,4 @@
+import { ReminderNotifications } from '../src/components/ReminderNotifications';
 import {
   DarkTheme,
   DefaultTheme,
@@ -130,6 +131,7 @@ function AdaptiveRoot(): React.JSX.Element {
     <NavigationThemeProvider value={navigationTheme}>
       <StatusBar style={theme.isDark ? 'light' : 'dark'} animated />
       <RootErrorBoundary theme={theme}>
+        <ReminderNotifications />
         {isPad ? (
           <ScreenStack style={styles.root}>
             <ScreenStackItem

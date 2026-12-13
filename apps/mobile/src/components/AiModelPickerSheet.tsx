@@ -198,6 +198,7 @@ export function providerDisplayName(provider: AiProvider): string {
 }
 
 export interface AiModelPickerSheetProps {
+  children?: React.ReactNode;
   visible: boolean;
   onClose: () => void;
   models: readonly AiModelItem[];
@@ -217,6 +218,7 @@ interface BrandGroup {
 }
 
 export function AiModelPickerSheet({
+  children,
   visible,
   onClose,
   models,
@@ -324,6 +326,7 @@ export function AiModelPickerSheet({
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
+          {visible && children}
           {/* Output Language Section */}
           <View style={styles.section}>
             <Text style={[styles.sectionTitle, { color: colors.ink2 }]}>
