@@ -100,6 +100,10 @@ export const MCP_EXCLUDED: Readonly<Record<string, string>> = {
   'DELETE /api/v1/trash/:id': 'owner only: permanent deletion of an asset',
   'DELETE /api/v1/trash/works': 'owner only: permanent deletion (empty work 回收站)',
   'DELETE /api/v1/trash/works/:id': 'owner only: permanent deletion of a work',
+  'GET /api/v1/memory': 'Private author preferences and notification permissions',
+  'POST /api/v1/memory': 'Private author preferences and notification permissions',
+  'GET /api/v1/reminders': 'Private author preferences and notification permissions',
+  'POST /api/v1/reminders': 'Private author preferences and notification permissions',
   'GET /api/v1/bot/tasks':
     'Private cross-device assistant history for the owner and paired devices only',
   'POST /api/v1/bot/tasks':

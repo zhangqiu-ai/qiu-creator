@@ -1,3 +1,5 @@
+import { REMINDER_SQL } from '../reminders/schema.js';
+import { MEMORY_SQL } from '../memory/schema.js';
 export interface Migration {
   /** Monotonic, zero-padded id; never renumber or edit an applied migration. */
   id: string;
@@ -1077,6 +1079,7 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX bot_due ON bot_tasks(due_at) WHERE due_at IS NOT NULL;
     `,
   },
+  { id: '0035', name: 'shared_memory', sql: MEMORY_SQL + REMINDER_SQL },
 ];
 
 /**

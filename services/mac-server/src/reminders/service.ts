@@ -28,6 +28,7 @@ import { runWorker } from './worker.js';
 
 export interface ReminderOptions extends Context {
   now?: () => number;
+  suspended?: () => boolean;
   send?: Sender;
   onError?: (error: Error) => void;
 }
@@ -68,8 +69,13 @@ export class ReminderService {
     await this.running;
   }
   tick(): Promise<void> {
-    if (this.stopped) return Promise.resolve();
-    this.running ??= runWorker(this.db, this.options, this.now, () => this.stopped).finally(() => {
+    if (this.stopped || this.options.suspended?.()) return Promise.resolve();
+    this.running ??= runWorker(
+      this.db,
+      this.options,
+      this.now,
+      () => this.stopped || !!this.options.suspended?.(),
+    ).finally(() => {
       this.running = undefined;
     });
     return this.running;

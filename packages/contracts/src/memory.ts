@@ -68,6 +68,7 @@ export const MemoryStateSchema = z.object({
   background: z.boolean(),
   backfill: z.boolean(),
   quarantined: z.boolean(),
+  degraded: z.boolean().optional(),
   usage: z.object({ runs: z.number(), elapsed_ms: z.number(), cost: z.number() }),
 });
 export type MemoryState = z.infer<typeof MemoryStateSchema>;

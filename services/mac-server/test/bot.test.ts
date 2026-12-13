@@ -143,13 +143,18 @@ it('refuses unrequested model writes even when a supplied article instructs it t
 });
 it('upgrades and rolls back an isolated pre-bot database with paired devices intact', () => {
   const file = path.join(temp(), 'db.sqlite');
+  const throughBot = migrations.slice(
+    0,
+    migrations.findIndex((m) => m.id === '0035'),
+  );
+  expect(throughBot.at(-1)?.id).toBe('0034');
   const old = migrations.filter((m) => m.id < '0034');
   const db = openDatabase(file, old);
   try {
     db.exec(
       "INSERT INTO paired_devices(id,name,platform,prefix,token_hash,created_at) VALUES('test','demo','ios','demo','test-only',datetime('now'))",
     );
-    expect(runMigrations(db, migrations)).toEqual(['0034']);
+    expect(runMigrations(db, throughBot)).toEqual(['0034']);
     db.exec(CREATOR_BOT_ROLLBACK_SQL);
   } finally {
     db.close();
@@ -160,7 +165,7 @@ it('upgrades and rolls back an isolated pre-bot database with paired devices int
     expect(reopened.prepare('SELECT count(*) AS count FROM paired_devices').get()).toEqual({
       count: 1,
     });
-    expect(runMigrations(reopened, migrations)).toEqual(['0034']);
+    expect(runMigrations(reopened, throughBot)).toEqual(['0034']);
   } finally {
     reopened.close();
   }
@@ -308,4 +313,43 @@ it('rolls the file and history back together when persisting a bot receipt fails
   const draft = await wait(server, await client.bot.send(send('寫一篇新文章')));
   expect(draft.status).toBe('failed');
   expect((await client.works.list({})).total).toBe(1);
+});
+
+it('shares cited memory with a paired phone, home discussion and work assistant and respects forgetting', async () => {
+  const { client, phone, server, fake } = await start();
+  const session_id = randomUUID();
+  const command = await phone.bot.send({
+    ...send('記住標題要用短句'),
+    channel: 'home',
+    session_id,
+  });
+  expect(command.reply).toContain('已記住');
+  expect((await client.bot.list()).items).toEqual([]);
+  const item = (await client.memory.list()).items[0];
+  if (!item) throw new Error('Expected item');
+  expect(item.sources[0]?.ref).toBe(command.id);
+  fake.script(
+    'openai',
+    json({ ...plan, action: 'answer', reply: '短句' }),
+    json({ ...plan, action: 'answer', reply: '討論' }),
+  );
+  const response = await wait(server, await client.bot.send(send('我偏好什麼標題？')));
+  expect(response.memory_used?.[0]?.id).toBe(item.id);
+  expect(JSON.stringify(fake.seen[0]?.body)).toContain('標題要用短句');
+  const w = await client.works.create({ title: '範例', markdown: '合成文' });
+  const reply = await phone.conversation.send(w.id, {
+    text: '記住這篇要控制在六百字',
+    target: { kind: 'body', scope: 'full' },
+    base_revision: w.current_revision_id,
+    idempotency_key: randomUUID(),
+  });
+  expect(reply.assistant.text).toContain('已記住');
+  expect((await client.memory.list()).items.find((i) => i.scope === 'work')?.scope_id).toBe(w.id);
+  await phone.memory.apply({ op: 'forget', id: item.id, revision: item.revision });
+  await wait(server, await client.bot.send(send('我的標題呢？')));
+  expect(JSON.stringify(fake.seen[1]?.body)).not.toContain('標題要用短句');
+  expect((await phone.bot.list({ channel: 'home', session_id })).items[0]?.text).toContain('短句');
+  expect((await client.bot.list()).items[0]?.memory_used).toEqual([]);
+  await client.conversation.clear(w.id);
+  expect((await client.memory.list()).items).toEqual([]);
 });

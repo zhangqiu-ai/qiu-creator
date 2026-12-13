@@ -1,3 +1,6 @@
+import type { AssetService } from '../assets/asset-service.js';
+import type { MemoryService, Turn } from '../memory/service.js';
+import { searchKnowledge } from '../memory/knowledge.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   BotSendRequestSchema,
@@ -35,6 +38,8 @@ import {
 } from './planner.js';
 
 interface Dependencies {
+  memory: MemoryService;
+  assets: AssetService;
   db: Db;
   ai: AiService;
   extract: ExtractAiService;
@@ -122,17 +127,33 @@ export class BotService {
   private engine(): BotTask['engine'] {
     return this.loopx.available() ? 'loopx' : 'local';
   }
-  list({ before, limit }: { before?: number; limit: number }): BotPage {
+  list({
+    before,
+    limit,
+    channel,
+    session_id,
+  }: {
+    before?: number;
+    limit: number;
+    channel?: 'home';
+    session_id?: string;
+  }): BotPage {
     const rows = this.db
-      .prepare<[number, number], Row>(
-        'SELECT * FROM bot_tasks WHERE seq < ? ORDER BY seq DESC LIMIT ?',
+      .prepare<[number, string, string | null, string | null, number], Row>(
+        "SELECT * FROM bot_tasks WHERE seq < ? AND coalesce(json_extract(request,'$.channel'),'bot')=? AND (? IS NULL OR json_extract(request,'$.session_id')=?) ORDER BY seq DESC LIMIT ?",
       )
-      .all(before ?? Number.MAX_SAFE_INTEGER, limit + 1);
+      .all(
+        before ?? Number.MAX_SAFE_INTEGER,
+        channel ?? 'bot',
+        session_id ?? null,
+        session_id ?? null,
+        limit + 1,
+      );
     return {
       items: rows
         .slice(0, limit)
         .reverse()
-        .map((row) => unpack(row).task),
+        .map((row) => ({ ...unpack(row).task, memory_used: this.deps.memory.used(row.id) })),
       has_more: rows.length > limit,
       engine: this.engine(),
     };
@@ -161,13 +182,19 @@ export class BotService {
     let workId = body.work_id;
     let revision = body.base_revision;
     if (
+      !body.channel &&
+      body.memory_mode !== 'off' &&
       !workId &&
       /(這篇|这篇|這一篇|这一篇|剛才那篇|刚才那篇|再短|再精簡|再精简|接著寫|接着写|上篇|那篇|這份|这份|this article|that draft|\bit\b)/iu.test(
         body.text,
       )
     ) {
       const last = this.list({ limit: 1 }).items[0];
-      if (last?.work_id && (last.status === 'succeeded' || last.status === 'waiting')) {
+      if (
+        last?.work_id &&
+        this.deps.memory.historyAllowed(last.id, { ...body, work_id: last.work_id }) &&
+        (last.status === 'succeeded' || last.status === 'waiting')
+      ) {
         workId = last.work_id;
         revision = unpack(this.row(last.id)).revision ?? undefined;
       }
@@ -205,12 +232,36 @@ export class BotService {
       watch: intent === 'watch',
       deadline: deadline(body.text, now),
     };
-    const result = this.db
-      .prepare(
-        'INSERT INTO bot_tasks(id,actor,request_key,request,state,due_at) VALUES (?,?,?,?,?,?)',
-      )
-      .run(id, principal.id, body.idempotency_key, json, JSON.stringify(state), now.toISOString());
-    state.task.seq = Number(result.lastInsertRowid);
+    this.db.transaction(() => {
+      const turn: Turn = {
+        ...body,
+        work_id: workId,
+        ref: id,
+        actor: principal.id,
+        channel: body.channel ?? 'bot',
+      };
+      this.deps.memory.recordSource(turn);
+      const reply = this.deps.memory.command(turn);
+      if (reply) {
+        state.phase = 'done';
+        state.task.status = 'succeeded';
+        state.task.reply = reply;
+        state.task.engine = 'local';
+      }
+      const result = this.db
+        .prepare(
+          'INSERT INTO bot_tasks(id,actor,request_key,request,state,due_at) VALUES (?,?,?,?,?,?)',
+        )
+        .run(
+          id,
+          principal.id,
+          body.idempotency_key,
+          json,
+          JSON.stringify(state),
+          reply ? null : now.toISOString(),
+        );
+      state.task.seq = Number(result.lastInsertRowid);
+    })();
     this.wake(0);
     return { task: state.task, replayed: false };
   }
@@ -247,7 +298,31 @@ export class BotService {
       if (step.status === 'running' || step.status === 'waiting') step.status = status;
     r.phase = r.claimed || r.phase === 'claiming' ? 'settle' : 'done';
     r.job = null;
-    this.save(r);
+    this.db.transaction(() => {
+      this.save(r);
+      const outcome = r.task.steps.find(
+        (s) => s.status === 'succeeded' && ['建立原稿', '改寫原稿', '發布檢查'].includes(s.label),
+      );
+      if (
+        status === 'succeeded' &&
+        outcome &&
+        r.task.work_id &&
+        this.db.prepare('SELECT 1 FROM works WHERE id=? AND deleted_at IS NULL').get(r.task.work_id)
+      ) {
+        this.deps.memory.recordSource(
+          {
+            ref: r.task.id + ':result',
+            channel: 'result',
+            actor: r.actor,
+            work_id: r.task.work_id,
+            memory_mode: r.input.memory_mode,
+            text: '已完成' + outcome.label,
+          },
+          undefined,
+          'tool_result',
+        );
+      }
+    })();
   }
   cancel(id: string) {
     const r = unpack(this.row(id));
@@ -501,7 +576,7 @@ export class BotService {
       })();
       return;
     }
-    const intent = localIntent(r.task.text);
+    const intent = r.input.channel ? null : localIntent(r.task.text);
     if (intent === 'hello') {
       this.end(
         r,
@@ -546,12 +621,32 @@ export class BotService {
       this.save(r);
       return;
     }
-    const history = this.list({ before: r.task.seq, limit: 6 }).items.filter(
+    const turn: Turn = {
+      ...r.input,
+      work_id: r.task.work_id ?? undefined,
+      ref: r.task.id,
+      channel: r.input.channel ?? 'bot',
+    };
+    const documents = await searchKnowledge(
+      this.deps.works,
+      this.deps.assets,
+      r.task.text,
+      r.input.project_id,
+    );
+    const { notes, used } = this.deps.memory.buildContext(turn);
+    for (const { id, title, revision, kind } of documents) used.push({ id, title, revision, kind });
+    const history = this.list({
+      before: r.task.seq,
+      limit: 6,
+      channel: r.input.channel,
+      session_id: r.input.session_id,
+    }).items.filter(
       (t) =>
+        this.deps.memory.historyAllowed(t.id, turn) &&
         (t.status === 'succeeded' || t.status === 'waiting') &&
         (!t.work_id || t.work_id === r.task.work_id),
     );
-    const input = instruction(r.input, work, history);
+    const input = instruction(r.input, work, history, notes, documents);
     this.db.transaction(() => {
       const latest = unpack(this.row(r.task.id));
       if (latest.phase !== 'start' || latest.job !== null) return;
@@ -566,6 +661,7 @@ export class BotService {
         },
         { maxAttempts: 1 },
       );
+      this.deps.memory.track(r.task.id, used, job.id);
       r.phase = 'model';
       r.job = job.id;
       add(r, '處理交辦', job.model, 'running');
@@ -576,6 +672,8 @@ export class BotService {
     const result = DecisionSchema.safeParse(job.result?.json);
     if (!result.success) throw new BotError('模型回傳的工作內容不完整，未寫入作品。');
     const plan = result.data;
+    if (r.input.channel && plan.action !== 'answer')
+      throw new BotError('首頁討論不會直接修改作品。');
     if (!permitted(r.task.text, plan))
       throw new BotError(
         '回覆中的操作與這次交辦不符，沒有寫入。請明確說明要起草、改寫、準備平台資料或持續追蹤。',

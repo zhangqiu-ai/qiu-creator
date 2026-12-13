@@ -8,7 +8,12 @@ import {
 import { call, type Ctx } from './imports.js';
 
 export interface CreatorHubBotApi {
-  list(query?: { before?: number; limit?: number }): Promise<BotPage>;
+  list(query?: {
+    channel?: 'home';
+    session_id?: string;
+    before?: number;
+    limit?: number;
+  }): Promise<BotPage>;
   send(input: BotSendRequest): Promise<BotTask>;
   cancel(id: string): Promise<BotTask>;
 }
@@ -17,6 +22,8 @@ export function createBotApi(ctx: Ctx): CreatorHubBotApi {
   return {
     list: (query = {}) => {
       const params = new URLSearchParams();
+      if (query.channel) params.set('channel', query.channel);
+      if (query.session_id) params.set('session_id', query.session_id);
       if (query.before !== undefined) params.set('before', String(query.before));
       if (query.limit !== undefined) params.set('limit', String(query.limit));
       return call(ctx, BotPageSchema, 'GET', params.size ? base + '?' + params.toString() : base);

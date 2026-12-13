@@ -84,6 +84,9 @@ import { WorkComposer } from './works/work-composer.js';
 import { registerMountRoutes } from './routes/mounts.js';
 import { registerAiRoutes } from './routes/ai.js';
 import { registerAiTextRoutes } from './routes/ai-text.js';
+import { MemoryService } from './memory/service.js';
+import { ReminderService } from './reminders/service.js';
+import { registerMemoryRoutes } from './routes/memory.js';
 import { BotService } from './bot/bot-service.js';
 import { registerBotRoutes } from './routes/bot.js';
 import { registerConversationRoutes } from './routes/conversation.js';
@@ -492,7 +495,19 @@ async function buildExclusive(
   // 公眾號 accounts that can take a draft, for the publish checklist.
   const draftAccounts = () => publishAccounts.list().items.filter((a) => a.relay !== null);
   // Registers its job executor before the job runner starts (requeued replies).
+  const memory = new MemoryService(db, config.home, pendingRestore !== null);
+  const reminders = new ReminderService(db, {
+    suspended: () => backups.isRestoring,
+    memory: (id) => memory.personal(id),
+  });
+  if (pendingRestore) reminders.afterRestore();
+  memory.onWithdraw = (id) => {
+    reminders.forgetMemory(id);
+  };
+  ai.beforeDispatch = (id) => memory.canSend(id);
   const bot = new BotService({
+    memory,
+    assets,
     db,
     home: config.home,
     ai,
@@ -515,6 +530,7 @@ async function buildExclusive(
     extract,
     idempotency,
     draftAccounts,
+    memory,
   );
   const images = new ImageAiService(
     ai,
@@ -562,6 +578,7 @@ async function buildExclusive(
     for (const method of methods) routes.push({ method, url: route.url });
   });
   app.addHook('onClose', async () => {
+    await reminders.stop();
     await bot.close();
     unsubscribeSleep();
     sleep.stop();
@@ -574,6 +591,7 @@ async function buildExclusive(
     images.stop();
     await backups.stop();
     await ai.stop();
+    memory.close();
     await mounts.stop();
     await jobs.stop();
     await assets.search.stop();
@@ -1010,6 +1028,7 @@ async function buildExclusive(
     extract,
   );
   registerBotRoutes(app, bot);
+  registerMemoryRoutes(app, memory, reminders);
   registerConversationRoutes(app, conversation);
   registerAiPromptRoutes(app, prompts, ai, idempotency);
   registerAiVideoRoutes(
@@ -1019,6 +1038,13 @@ async function buildExclusive(
 
   registerBackupRoutes(app, backups, options.reload);
 
+  memory.start(
+    () =>
+      backups.isRestoring ||
+      power.current() === 'battery' ||
+      !!db.prepare("SELECT 1 FROM ai_jobs WHERE status='running'").get(),
+  );
+  reminders.start();
   bot.start(pendingRestore !== null);
   clearRestore?.();
   mounts.start();

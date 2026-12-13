@@ -32,6 +32,8 @@ export const BotPageSchema = z.object({
   engine: BotEngineSchema,
 });
 export const BotQuerySchema = z.object({
+  channel: z.literal('home').optional(),
+  session_id: IdSchema.optional(),
   before: z.coerce.number().int().positive().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(40),
 });
@@ -40,6 +42,7 @@ export const BotSendRequestSchema = z
     text: z.string().trim().min(1).max(16000),
     idempotency_key: IdempotencyKeySchema,
     ...MemoryOptions,
+    channel: z.literal('home').optional(),
     work_id: IdSchema.optional(),
     base_revision: IdSchema.optional(),
     provider: AiProviderSchema.optional(),

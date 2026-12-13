@@ -1,0 +1,198 @@
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import { MemoryService, type Turn } from '../src/memory/service.js';
+import { openDatabase } from '../src/db/database.js';
+import { makeTempHome } from './helpers.js';
+import { Layout } from '../src/layout.js';
+import { WorkService } from '../src/works/work-service.js';
+import { ProjectService } from '../src/projects/project-service.js';
+
+const clean: Array<() => void> = [];
+afterEach(() => {
+  for (const fn of clean.splice(0).reverse()) fn();
+});
+function create() {
+  const home = makeTempHome();
+  const layout = new Layout(home);
+  layout.ensureBase();
+  const file = layout.databaseFile;
+  clean.push(() => {
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  function open(restored = false) {
+    const db = openDatabase(file);
+    const m = new MemoryService(db, home, restored);
+    function close() {
+      if (db.open) {
+        m.close();
+        db.close();
+      }
+    }
+    clean.push(close);
+    return { m, db, close };
+  }
+  return { home, file, layout, open, ...open() };
+}
+function turn(text: string, extra: Partial<Turn> = {}): Turn {
+  return { channel: 'bot', ref: randomUUID(), text, ...extra };
+}
+function ask(m: MemoryService, t: Turn) {
+  m.recordSource(t);
+  return m.command(t);
+}
+it('recalls a cited preference across 100 turns, retry and restart without reading a fictional biography', () => {
+  const { m, close, open } = create();
+  const t = turn('記住我的標題偏好是短句');
+  expect(ask(m, t)).toContain('已記住');
+  ask(m, t);
+  for (let i = 0; i < 100; i++) ask(m, turn('小說主角說「我有兩個女兒」' + String(i)));
+  for (let i = 0; i < 6; i++) m.tick();
+  close();
+  const next = open().m;
+  const used = next.recall(turn('我偏好什么标题'));
+  expect(used).toHaveLength(1);
+  expect(used[0]?.sources.map((s) => s.ref)).toEqual([t.ref]);
+  expect(next.list().items).toHaveLength(1);
+  expect(next.recall(turn('家裡有幾個女兒'))).toEqual([]);
+  expect(next.list().pending).toBe(0);
+});
+it('rejects stale publication, replays revocations over an old backup, quarantines a disconnected copy', async () => {
+  const { m, db, close, open, file, home } = create();
+  const t = turn('記住我喜歡短標題');
+  ask(m, t);
+  m.tick();
+  const old = m.list().items[0];
+  if (!old) throw new Error('Expected old');
+  const draft = m.prepareView(old, old.kind);
+  const backup = path.join(home, 'before.sqlite');
+  await db.backup(backup);
+  const updated = m.apply({ op: 'correct', id: old.id, revision: 1, content: '以後用描述性標題' })
+    .items[0];
+  if (!updated) throw new Error('Expected updated');
+  expect(updated.revision).toBe(2);
+  expect(m.publish(draft)).toBe(false);
+  expect(() => m.apply({ op: 'disable', id: old.id, revision: 1 })).toThrow();
+  expect(m.recall(turn('标题'))[0]?.content).toBe('以後用描述性標題');
+  m.tick();
+  m.apply({ op: 'forget', id: updated.id, revision: 2 });
+  expect(m.historyAllowed(t.ref, {})).toBe(false);
+  expect(m.list().views).toEqual([]);
+  close();
+  fs.copyFileSync(backup, file);
+  const restored = open(true);
+  restored.m.tick();
+  expect(restored.m.list().items).toEqual([]);
+  expect(restored.m.list().views).toEqual([]);
+  expect(restored.db.prepare('SELECT * FROM memory_fts').all()).toEqual([]);
+  restored.close();
+  fs.renameSync(path.join(home, 'memory-revocations.sqlite'), path.join(home, 'offline'));
+  fs.copyFileSync(backup, file);
+  const other = open(true).m;
+  expect(other.list().quarantined).toBe(true);
+  expect(other.recall(turn('標題'))).toEqual([]);
+});
+it('requires an independent scope and policy, honors mode and will not treat work limits as personal', () => {
+  const { m, db, layout } = create();
+  const works = new WorkService(db, layout);
+  const projects = new ProjectService(db, works, undefined);
+  const a = projects.create({ name: '海風', color: 0 }).id;
+  const b = projects.create({ name: '海風號', color: 1 }).id;
+  const work_id = works.create({ title: '稿', project_ids: [a, b] }).id;
+  ask(m, turn('記住標題偏好短句'));
+  ask(m, turn('記住標題需包含客戶代碼', { project_id: a, work_id }));
+  ask(m, turn('這篇 600 字', { work_id }));
+  m.tick();
+  m.apply({ op: 'policy', project_id: b, inherit: false });
+  expect(m.recall(turn('标题字数', { work_id, project_id: b })).map((x) => x.content)).toEqual([
+    '這篇 600 字',
+  ]);
+  expect(m.recall(turn('标题字数', { work_id, project_id: a }))).toHaveLength(3);
+  expect(m.recall(turn('标题字数', { memory_mode: 'read_only' }))).toHaveLength(1);
+  expect(m.recall(turn('标题字数', { memory_mode: 'off' }))).toEqual([]);
+  ask(m, turn('記住不要保存這句', { memory_mode: 'read_only' }));
+  ask(m, turn('記住密碼是秘密'));
+  ask(m, turn('我會替你發布'));
+  m.tick();
+  expect(m.list().items).toHaveLength(3);
+});
+it('uses separate evidence and supports reversible suspension, view comparison and rollback', () => {
+  const { m } = create();
+  const first = turn('我喜歡短句');
+  ask(m, first);
+  ask(m, first);
+  m.tick();
+  expect(m.list().items).toEqual([]);
+  ask(m, turn('我喜歡短句'));
+  m.tick();
+  m.tick();
+  const inferred = m.list().items[0];
+  if (!inferred) throw new Error('Expected inferred');
+  expect(inferred.basis).toBe('inferred');
+  expect(inferred.sources).toHaveLength(2);
+  m.apply({ op: 'remember', content: '我偏好繁體中文', scope: 'personal' });
+  m.tick();
+  const view = m.list().views[0];
+  if (!view) throw new Error('Expected view');
+  expect(view.previous).toBe('我喜歡短句');
+  expect(m.apply({ op: 'rollback', id: view.id, revision: view.revision }).views[0]?.content).toBe(
+    '我喜歡短句',
+  );
+  m.apply({ op: 'disable', id: inferred.id, revision: 1 });
+  expect(m.recall(turn('短句'))).toEqual([]);
+  m.apply({ op: 'enable', id: inferred.id, revision: 2 });
+  expect(m.recall(turn('短句'))[0]?.id).toBe(inferred.id);
+});
+it('keeps SQLite recall, retries a down provider with live permissions and never indexes a retracted source', () => {
+  const { m, db, home } = create();
+  m.close();
+  const indexed: string[] = [];
+  const service = new MemoryService(db, home, false, {
+    rank() {
+      throw new Error('offline');
+    },
+    index(_id, text) {
+      indexed.push(text);
+    },
+    remove() {
+      throw new Error('offline');
+    },
+  });
+  clean.push(() => {
+    service.close();
+  });
+  const t = turn('記住標題簡短');
+  ask(service, t);
+  const item = service.recall(turn('标题'))[0];
+  if (!item) throw new Error('Expected fallback');
+  expect(service.list().degraded).toBe(true);
+  const job = randomUUID();
+  service.track(t.ref, service.buildContext(turn('标题')).used, job);
+  expect(service.canSend(job)).toBe(true);
+  service.apply({ op: 'forget', id: item.id, revision: item.revision });
+  expect(service.canSend(job)).toBe(false);
+  service.recordSource(t);
+  service.tick();
+  service.tick();
+  expect(indexed).toEqual([]);
+  expect(service.list().pending).toBeGreaterThan(0);
+  expect(service.list().items).toEqual([]);
+});
+it('rechecks summary evidence when a paired editor corrects a preference and does not retain a deleted source in history', () => {
+  const { m } = create();
+  const t = turn('記住標題保持簡短');
+  ask(m, t);
+  m.tick();
+  const before = m.list().items[0];
+  if (!before) throw new Error('Missing original');
+  const candidate = m.prepareView(before, before.kind);
+  const next = turn('更正標題保持簡短改成標題要有描述性', { channel: 'home' });
+  expect(ask(m, next)).toContain('已更新');
+  expect(m.publish(candidate)).toBe(false);
+  expect(m.list().items[0]?.sources[0]?.text).toBe('標題要有描述性');
+  m.purge(next.ref);
+  m.tick();
+  expect(m.list().items).toHaveLength(0);
+  expect(m.historyAllowed(next.ref, {})).toBe(false);
+});

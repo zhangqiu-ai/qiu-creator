@@ -208,6 +208,7 @@ function parseJson(raw: string | null): unknown {
  * at call time only and never stored, returned or logged.
  */
 export class AiService {
+  beforeDispatch?: (job: string) => boolean;
   private readonly controllers = new Map<string, AbortController>();
   private readonly concurrency: number;
   private readonly retryBaseMs: number;
@@ -1243,6 +1244,8 @@ export class AiService {
         apiKey = savedCredential;
       }
       const task = row.task === null ? null : AiTaskSchema.parse(JSON.parse(row.task));
+      if (this.beforeDispatch && !this.beforeDispatch(row.id))
+        throw providerError('bad_request', 'Context changed before dispatch');
       const execute = task === null ? undefined : this.executors.get(task.type);
       const result =
         task !== null && execute !== undefined
