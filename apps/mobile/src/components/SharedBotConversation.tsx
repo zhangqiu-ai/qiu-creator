@@ -628,7 +628,7 @@ export function SharedBotConversation({
   const resolvedTopPadding = contentInsetTop ?? FLOATING_HEADER_HEIGHT + 16;
   const resolvedBottomPadding =
     contentInsetBottom ??
-    (viewport.keyboardHeight > 0 ? 76 : Math.max(tabClearance(insets.bottom) + 74, 148));
+    (viewport.keyboardVisible ? 76 : Math.max(tabClearance(insets.bottom) + 74, 148));
   const resolvedScrollButtonBottom = scrollButtonBottom ?? 14;
   const pillSurface = isDark ? AI_BUBBLE_DARK_BG : AI_BUBBLE_LIGHT_BG;
 
