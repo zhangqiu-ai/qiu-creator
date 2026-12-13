@@ -60,7 +60,7 @@ import { LiquidGlassView, useReduceTransparency } from '../components/LiquidGlas
 import { ProgressiveBlurOverlay } from '../components/ProgressiveBlurOverlay';
 import { HomeWelcome } from '../components/HomeWelcome';
 import { ChatMemoryControls, Sources, useChatMemory } from '../components/ChatMemoryControls';
-import { homeRequest, runHomeRequest } from '../lib/homeChat';
+import { homeRequest, runHomeRequest, MissingHomeTask } from '../lib/homeChat';
 import { BotAction, BotNotices, SharedBotConversation } from '../components/SharedBotConversation';
 import { useSharedBot } from '../components/useSharedBot';
 import { delivery, readTarget } from '../lib/sharedBot';
@@ -912,7 +912,10 @@ function AssistantSession({
             delete reading.pending;
           setDraft(cleanText);
           setPendingHome(reading.pending);
-          setError((reading.pending ? t('bot.uncertain') + ' · ' : '') + formatApiError(err));
+          setError(
+            (reading.pending ? t('bot.uncertain') + ' · ' : '') +
+              (err instanceof MissingHomeTask ? mt('chatMissing') : formatApiError(err)),
+          );
         } finally {
           if (mountedRef.current) {
             setQuestion('');

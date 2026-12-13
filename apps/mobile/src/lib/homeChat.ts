@@ -1,4 +1,3 @@
-import { mt } from '../i18n/memory.ts';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type {
   AiModelChoice,
@@ -8,6 +7,8 @@ import type {
   MemoryMode,
   MemoryUse,
 } from '@qiu-creator/contracts';
+
+export class MissingHomeTask extends Error {}
 
 export interface ChatMemory {
   memory_mode: MemoryMode;
@@ -68,7 +69,7 @@ export async function runHomeRequest(
     const page = await api.list(query);
     if (!live()) return;
     const task = page.items.find((item) => item.id === id);
-    if (!task) throw new Error(mt('chatMissing'));
+    if (!task) throw new MissingHomeTask();
     request.task = task;
   }
   return request.task;
