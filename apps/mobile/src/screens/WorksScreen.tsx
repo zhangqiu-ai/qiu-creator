@@ -31,8 +31,14 @@ import ReanimatedSwipeable, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConnectionPill } from '../components/ConnectionPill';
 import { EmptyState } from '../components/EmptyState';
+import {
+  FLOATING_BUTTON_SIZE,
+  FLOATING_HEADER_TOP_OFFSET,
+  FloatingGlassButton,
+} from '../components/FloatingGlassButton';
 import { tabClearance } from '../components/LiquidGlassTabBar';
 import { NewWorkModal } from '../components/NewWorkModal';
+import { ProgressiveBlurOverlay } from '../components/ProgressiveBlurOverlay';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { WorkMetaSheet } from '../components/WorkMetaSheet';
 import { formatDateTime, useLocale, t } from '../i18n';
@@ -98,8 +104,11 @@ export function WorksScreen({
   const locale = useLocale();
   const { client, status, changeEpoch, activeServerUrl } = useSession();
   const { theme } = useTheme();
-  const { colors, v2 } = theme;
-  const canvas = theme.isDark ? colors.bg : colors.surface;
+  const { colors } = theme;
+  const canvas = theme.isDark ? '#000000' : '#FCFCFC';
+  const cardSurface = theme.isDark ? '#1C1C1E' : '#FFFFFF';
+  const cardPressedSurface = theme.isDark ? '#262628' : '#F7F7F8';
+  const cardBorderColor = theme.isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.06)';
 
   const [articlesOnly, setArticlesOnly] = useState(false);
   const [articleRequest, setArticleRequest] = useState<{ projectId: string | null }>();
@@ -371,7 +380,7 @@ export function WorksScreen({
         friction={2}
         rightThreshold={40}
         overshootRight={false}
-        containerStyle={numColumns > 1 ? styles.cardPad : undefined}
+        containerStyle={[styles.swipeContainer, numColumns > 1 && styles.cardPad]}
         childrenContainerStyle={numColumns > 1 ? styles.cardPad : undefined}
         onSwipeableWillOpen={() => {
           if (openSwipeableRef.current !== null && openSwipeableRef.current !== rowSwipeable) {
@@ -418,7 +427,14 @@ export function WorksScreen({
           }}
           accessibilityRole="button"
           delayLongPress={320}
-          style={({ pressed }) => [styles.card, { backgroundColor: pressed ? v2.bgHover : canvas }]}
+          style={({ pressed }) => [
+            styles.card,
+            {
+              backgroundColor: pressed ? cardPressedSurface : cardSurface,
+              borderColor: cardBorderColor,
+              shadowOpacity: theme.isDark ? 0.24 : 0.05,
+            },
+          ]}
         >
           <View style={styles.cardMain}>
             <View style={styles.cardBody}>
@@ -485,58 +501,12 @@ export function WorksScreen({
         ? t('mobile.worksSortCreated')
         : t('mobile.worksSortUpdated');
 
-  const listHeader = (
-    <View style={styles.topSection}>
-      {headerTitle !== undefined && (
-        <View style={styles.padHeaderRow}>
-          <Text
-            accessibilityRole="header"
-            numberOfLines={2}
-            style={[styles.padTitle, { color: colors.ink }]}
-          >
-            {headerTitle}
-          </Text>
-          <View style={styles.padHeaderRight}>
-            <ConnectionPill compact onPress={onOpenConnect} />
-            <Pressable
-              onPress={() => {
-                hapticLight();
-                focusSearchBar();
-              }}
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel={t('common.search')}
-              style={({ pressed }) => [
-                styles.padSearchBtn,
-                { backgroundColor: pressed ? colors.fill : colors.surface },
-              ]}
-            >
-              <SymbolIcon name="magnifyingglass" size={16} color={colors.ink} weight="medium" />
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                hapticLight();
-                setNewModalOpen(true);
-              }}
-              accessibilityRole="button"
-              hitSlop={4}
-              style={({ pressed }) => [
-                styles.newBtn,
-                {
-                  backgroundColor: v2.actionPrimary,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}
-            >
-              <SymbolIcon name="plus" size={15} color={v2.onActionPrimary} weight="semibold" />
-              <Text style={[styles.newBtnText, { color: v2.onActionPrimary }]}>
-                {t('mobile.worksNewBtn')}
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-      )}
+  const padHeaderTop = FLOATING_HEADER_TOP_OFFSET;
+  const padHeaderClearance =
+    headerTitle !== undefined ? padHeaderTop + FLOATING_BUTTON_SIZE + 12 : 0;
 
+  const listHeader = (
+    <View style={[styles.topSection, padHeaderClearance > 0 && { paddingTop: padHeaderClearance }]}>
       <ScrollView
         ref={pillsRef}
         horizontal
@@ -660,8 +630,22 @@ export function WorksScreen({
       }}
     >
       {showStickySearch && (
-        <View style={styles.stickySearchBar}>
-          <View style={[styles.searchBox, { backgroundColor: v2.bgPanel }]}>
+        <View
+          style={[
+            styles.stickySearchBar,
+            padHeaderClearance > 0 && { paddingTop: padHeaderClearance + 4 },
+          ]}
+        >
+          <View
+            style={[
+              styles.searchBox,
+              {
+                backgroundColor: cardSurface,
+                borderColor: cardBorderColor,
+                shadowOpacity: theme.isDark ? 0.24 : 0.05,
+              },
+            ]}
+          >
             <SymbolIcon name="magnifyingglass" size={15} color={colors.ink3} />
             <TextInput
               ref={searchInputRef}
@@ -751,6 +735,58 @@ export function WorksScreen({
           />
         }
       />
+
+      <ProgressiveBlurOverlay
+        edge="top"
+        canvasColor={canvas}
+        height={headerTitle !== undefined ? padHeaderClearance + 14 : 26}
+        style={styles.topBlur}
+      />
+
+      {headerTitle !== undefined && (
+        <View
+          pointerEvents="box-none"
+          style={[styles.padFloatingHeader, { paddingTop: padHeaderTop }]}
+        >
+          <Text
+            accessibilityRole="header"
+            numberOfLines={1}
+            style={[styles.padTitle, { color: colors.ink }]}
+          >
+            {headerTitle}
+          </Text>
+          <View style={styles.padHeaderRight}>
+            <ConnectionPill compact onPress={onOpenConnect} />
+            <FloatingGlassButton
+              accessibilityLabel={t('common.search')}
+              onPress={() => {
+                hapticLight();
+                focusSearchBar();
+              }}
+            >
+              <SymbolIcon name="magnifyingglass" size={18} color={colors.ink} weight="medium" />
+            </FloatingGlassButton>
+            <FloatingGlassButton
+              accessibilityLabel={t('mobile.worksNewBtn')}
+              onPress={() => {
+                hapticLight();
+                setNewModalOpen(true);
+              }}
+            >
+              <SymbolIcon name="plus" size={20} color={colors.ink} weight="semibold" />
+            </FloatingGlassButton>
+          </View>
+        </View>
+      )}
+
+      {bottomClearance > 0 && (
+        <ProgressiveBlurOverlay
+          edge="bottom"
+          canvasColor={canvas}
+          height={bottomClearance + 24}
+          style={styles.bottomBlur}
+        />
+      )}
 
       {status !== 'unconfigured' && showNotice && (
         <View
@@ -928,9 +964,11 @@ function FilterPill({
   removable?: boolean;
 }): React.JSX.Element {
   const {
-    theme: { colors, v2 },
+    theme: { colors, v2, isDark },
   } = useTheme();
   const tint = selected ? v2.onActionPrimary : colors.ink;
+  const idleBg = isDark ? '#1C1C1E' : '#FFFFFF';
+  const idleBorder = isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.06)';
   return (
     <Pressable
       accessibilityRole="button"
@@ -941,7 +979,8 @@ function FilterPill({
       style={({ pressed }) => [
         styles.filterPill,
         {
-          backgroundColor: selected ? v2.actionPrimary : pressed ? v2.bgSelected : v2.bgPanel,
+          backgroundColor: selected ? v2.actionPrimary : pressed ? v2.bgSelected : idleBg,
+          borderColor: selected ? 'transparent' : idleBorder,
           opacity: selected && pressed ? 0.75 : 1,
         },
       ]}
@@ -968,12 +1007,23 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
     gap: 10,
   },
-  padHeaderRow: {
+  topBlur: {
+    zIndex: 1,
+  },
+  bottomBlur: {
+    zIndex: 1,
+  },
+  padFloatingHeader: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 2,
+    paddingHorizontal: 20,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    paddingTop: 8,
   },
   padTitle: {
     flexShrink: 1,
@@ -986,43 +1036,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  padSearchBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 9999,
-    borderCurve: 'continuous',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  newBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    minHeight: 36,
-    borderRadius: 9999,
-    borderCurve: 'continuous',
-  },
-  newBtnText: {
-    fontSize: 13.5,
-    fontWeight: '600',
-  },
   stickySearchBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingHorizontal: 20,
     paddingVertical: 8,
+    zIndex: 3,
   },
   searchBox: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     minHeight: 44,
     borderRadius: 22,
     borderCurve: 'continuous',
+    borderWidth: 0.5,
+    shadowColor: '#000000',
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
   },
   searchInput: {
     flex: 1,
@@ -1056,6 +1090,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 9999,
     borderCurve: 'continuous',
+    borderWidth: 0.5,
   },
   filterPillText: {
     fontSize: 14,
@@ -1079,11 +1114,21 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   columnWrap: {
-    gap: 24,
+    gap: 14,
+  },
+  swipeContainer: {
+    marginBottom: 10,
+    overflow: 'visible',
   },
   card: {
-    paddingVertical: 16,
+    padding: 16,
     gap: 8,
+    borderRadius: 18,
+    borderCurve: 'continuous',
+    borderWidth: 0.5,
+    shadowColor: '#000000',
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
   },
   cardPad: {
     flex: 1,

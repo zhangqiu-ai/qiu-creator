@@ -1,17 +1,27 @@
+import { BlurView } from 'expo-blur';
 import type { Tabs } from 'expo-router';
-import React, { useLayoutEffect, useEffect, useRef, useState } from 'react';
-import { Animated, Keyboard, PanResponder, Pressable, StyleSheet, View } from 'react-native';
-import { useReducedMotion } from '../lib/useReducedMotion';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  Animated,
+  Keyboard,
+  PanResponder,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { hapticSelection } from '../lib/haptics';
+import { useReducedMotion } from '../lib/useReducedMotion';
 import { useTheme } from '../theme/theme';
+import { useReduceTransparency } from './LiquidGlassView';
 
 export type LiquidGlassTabBarProps = Parameters<
   NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>
 >[0];
 
-export const TAB_BAR_CLEARANCE = 86;
-export const tabClearance = (bottom: number) => 54 + Math.max(bottom, 8);
-const gap = 8;
+export const TAB_BAR_CLEARANCE = 76;
+export const tabClearance = (bottom: number) => 48 + Math.max(bottom - 10, 6);
+const PILL_HORIZONTAL_INSET = 6;
 
 export function LiquidGlassTabBar({
   state,
@@ -24,6 +34,7 @@ export function LiquidGlassTabBar({
     theme: { isDark, colors },
   } = useTheme();
   const reduced = useReducedMotion();
+  const reduceTransparency = useReduceTransparency();
   const [hidden, setHidden] = useState(Keyboard.isVisible());
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
@@ -31,20 +42,33 @@ export function LiquidGlassTabBar({
   const left = useRef(0);
   const previous = useRef(-1);
   const position = useRef(new Animated.Value(0)).current;
+  const visibility = useRef(new Animated.Value(Keyboard.isVisible() ? 0 : 1)).current;
   const step = width / state.routes.length;
   const active = hover ?? state.index;
+
   useEffect(() => {
-    const show = Keyboard.addListener('keyboardWillShow', () => {
-      setHidden(true);
+    const animateTo = (nextHidden: boolean) => {
+      setHidden(nextHidden);
+      Animated.timing(visibility, {
+        toValue: nextHidden ? 0 : 1,
+        duration: reduced ? 0 : nextHidden ? 180 : 220,
+        useNativeDriver: true,
+      }).start();
+    };
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const show = Keyboard.addListener(showEvent, () => {
+      animateTo(true);
     });
-    const hide = Keyboard.addListener('keyboardWillHide', () => {
-      setHidden(false);
+    const hide = Keyboard.addListener(hideEvent, () => {
+      animateTo(false);
     });
     return () => {
       show.remove();
       hide.remove();
     };
-  }, []);
+  }, [reduced, visibility]);
+
   // Anchor the resting position in layout. Native transforms can reset on
   // screen reattachment after the keyboard or a pushed route disappears.
   const last = useRef({ step, active });
@@ -66,6 +90,7 @@ export function LiquidGlassTabBar({
       spring.stop();
     };
   }, [step, active, position, reduced, hidden]);
+
   const select = (index: number) => {
     const target = state.routes[index];
     if (!target) return;
@@ -75,6 +100,7 @@ export function LiquidGlassTabBar({
       navigateToTab(target.key);
     }
   };
+
   function preview(x: number) {
     if (!step) return;
     const next = Math.max(
@@ -87,42 +113,80 @@ export function LiquidGlassTabBar({
       previous.current = next;
     }
   }
+
   function release() {
     previous.current = -1;
     setHover(null);
   }
+
   const controls = useRef({ select, preview });
   useEffect(() => {
     controls.current = { select, preview };
   });
+
   const responder = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponderCapture: (_, g) =>
-        Math.abs(g.dx) > 7 && Math.abs(g.dx) > Math.abs(g.dy),
+        Math.abs(g.dx) > 6 && Math.abs(g.dx) > Math.abs(g.dy),
       onPanResponderGrant: (e) => {
-        controls.current.preview(e.nativeEvent.pageX);
+        const pageX = e.nativeEvent.pageX;
+        track.current?.measureInWindow((x) => {
+          left.current = x;
+          controls.current.preview(pageX);
+        });
+        controls.current.preview(pageX);
       },
       onPanResponderMove: (_, g) => {
         controls.current.preview(g.moveX);
       },
       onPanResponderRelease: () => {
-        controls.current.select(previous.current);
+        if (previous.current >= 0) {
+          controls.current.select(previous.current);
+        }
         release();
       },
       onPanResponderTerminate: release,
     }),
   ).current;
+
+  const surfaceBg = isDark
+    ? reduceTransparency
+      ? '#1C1C1E'
+      : 'rgba(28, 28, 30, 0.92)'
+    : reduceTransparency
+      ? '#FFFFFF'
+      : 'rgba(255, 255, 255, 0.92)';
+  const topBorderColor = isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.06)';
+  const pillColor = isDark ? '#2C2C2E' : '#EAE8EC';
+  const dockTranslateY = visibility.interpolate({
+    inputRange: [0, 1],
+    outputRange: [28, 0],
+  });
+
   return (
-    <View
+    <Animated.View
+      pointerEvents={hidden ? 'none' : 'auto'}
+      accessibilityElementsHidden={hidden}
+      importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
       style={[
         styles.dock,
         {
           height: tabClearance(insets.bottom),
-          backgroundColor: isDark ? '#000' : '#fff',
-          display: hidden ? 'none' : 'flex',
+          backgroundColor: surfaceBg,
+          borderTopColor: topBorderColor,
+          opacity: visibility,
+          transform: [{ translateY: dockTranslateY }],
         },
       ]}
     >
+      {!reduceTransparency && Platform.OS === 'ios' && (
+        <BlurView
+          pointerEvents="none"
+          tint={isDark ? 'dark' : 'light'}
+          intensity={40}
+          style={StyleSheet.absoluteFill}
+        />
+      )}
       <View
         accessibilityRole="tablist"
         ref={track}
@@ -142,9 +206,9 @@ export function LiquidGlassTabBar({
             style={[
               styles.pill,
               {
-                left: active * step + gap,
-                width: step - gap * 2,
-                backgroundColor: isDark ? '#282828' : '#ededed',
+                left: active * step + PILL_HORIZONTAL_INSET,
+                width: step - PILL_HORIZONTAL_INSET * 2,
+                backgroundColor: pillColor,
                 transform: [{ translateX: position }],
               },
             ]}
@@ -168,19 +232,44 @@ export function LiquidGlassTabBar({
             >
               {options?.tabBarIcon?.({
                 focused: chosen,
-                color: chosen ? colors.ink : isDark ? '#aaa' : '#656569',
+                color: chosen ? colors.ink : isDark ? '#A1A1A6' : '#656569',
                 size: 21,
               })}
             </Pressable>
           );
         })}
       </View>
-    </View>
+    </Animated.View>
   );
 }
+
 const styles = StyleSheet.create({
-  dock: { position: 'absolute', bottom: 0, left: 0, right: 0, alignItems: 'center', paddingTop: 5 },
-  track: { width: '90%', maxWidth: 352, height: 48, flexDirection: 'row' },
-  pill: { position: 'absolute', top: 4, height: 40, borderRadius: 22, borderCurve: 'continuous' },
-  button: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  dock: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    paddingTop: 4,
+    borderTopWidth: 0.5,
+    overflow: 'hidden',
+  },
+  track: {
+    width: '90%',
+    maxWidth: 352,
+    height: 44,
+    flexDirection: 'row',
+  },
+  pill: {
+    position: 'absolute',
+    top: 2,
+    height: 40,
+    borderRadius: 21,
+    borderCurve: 'continuous',
+  },
+  button: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });
