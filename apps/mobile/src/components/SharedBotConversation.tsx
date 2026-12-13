@@ -1,26 +1,36 @@
 import type { BotTask } from '@qiu-creator/contracts';
 import * as Clipboard from 'expo-clipboard';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActionSheetIOS,
   ActivityIndicator,
   Alert,
+  Animated,
   FlatList,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
-import { formatDateTime, t, useLocale } from '../i18n';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { formatDateTime, t, useLocale, type Locale } from '../i18n';
 import { ApiError, formatApiError } from '../lib/client';
+import { hapticLight, hapticSuccess } from '../lib/haptics';
 import { activeTask, delivery, type SharedBotSession } from '../lib/sharedBot';
+import { useReducedMotion } from '../lib/useReducedMotion';
 import { useTheme } from '../theme/theme';
 import { ChatMarkdownText } from './ChatMarkdownText';
+import { FLOATING_HEADER_HEIGHT, FloatingGlassButton } from './FloatingGlassButton';
+import { tabClearance } from './LiquidGlassTabBar';
 import { SymbolIcon } from './SymbolIcon';
 import type { useChatViewport } from './useChatViewport';
 
 type State = ReturnType<SharedBotSession['snapshot']>;
 
-interface Props {
+export interface SharedBotConversationProps {
   bot: SharedBotSession;
   state: State;
   viewport: ReturnType<typeof useChatViewport>;
@@ -28,6 +38,46 @@ interface Props {
   onOpen: (id: string) => void;
   onRetry: (task: BotTask) => void;
   onPrompt: (text: string) => void;
+  /** Optional override for top content padding (defaults to clearing the floating 44pt header + blur). */
+  contentInsetTop?: number;
+  /** Optional override for bottom content padding (defaults to clearing the 50pt composer + TabBar). */
+  contentInsetBottom?: number;
+  /** Optional bottom offset for the floating 36x36pt scroll-to-bottom glass button. */
+  scrollButtonBottom?: number;
+}
+
+const USER_BUBBLE_BG = '#039CFE';
+const USER_BUBBLE_TEXT = '#FFFFFF';
+const AI_BUBBLE_LIGHT_BG = '#F0F0F0';
+const AI_BUBBLE_DARK_BG = '#1C1C1E';
+const SEEN_META_COLOR = '#8E8E93';
+const SCROLL_TO_BOTTOM_THRESHOLD = 120;
+const SCROLL_BUTTON_SIZE = 36;
+
+function pickLocaleCopy(
+  locale: Locale,
+  copy: { zhHant: string; zhHans: string; en: string },
+): string {
+  if (locale === 'en') return copy.en;
+  if (locale === 'zh-Hans') return copy.zhHans;
+  return copy.zhHant;
+}
+
+function formatSentTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${hours}:${minutes}`;
+}
+
+function latestUserMetaLabel(task: BotTask, locale: Locale): string {
+  const seen = task.status === 'succeeded' || task.reply !== '';
+  const statusWord = seen
+    ? pickLocaleCopy(locale, { zhHant: '已讀', zhHans: '已读', en: 'Seen' })
+    : pickLocaleCopy(locale, { zhHant: '已傳送', zhHans: '已发送', en: 'Sent' });
+  const stamp = formatSentTime(task.created_at);
+  return stamp ? `${statusWord} · ${stamp}` : statusWord;
 }
 
 export function BotAction({
@@ -132,41 +182,6 @@ export function BotNotices({
   );
 }
 
-function CopyReply({ task }: { task: BotTask }) {
-  const [copied, setCopied] = useState(false);
-  const {
-    theme: { colors },
-  } = useTheme();
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => {
-      setCopied(false);
-    }, 1600);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [copied]);
-  const copy = async () => {
-    try {
-      if (await Clipboard.setStringAsync(task.reply)) setCopied(true);
-      else Alert.alert(t('common.unknownError'));
-    } catch {
-      Alert.alert(t('common.unknownError'));
-    }
-  };
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={t(copied ? 'common.copied' : 'bot.copy') + ' · ' + task.text}
-      accessibilityLiveRegion="polite"
-      onPress={() => void copy()}
-      style={({ pressed }) => [styles.action, pressed && styles.pressed]}
-    >
-      <SymbolIcon name={copied ? 'checkmark' : 'doc.on.doc'} color={colors.ink2} size={16} />
-    </Pressable>
-  );
-}
-
 const statusIcon = {
   waiting: 'clock',
   failed: 'exclamationmark.triangle',
@@ -176,15 +191,20 @@ const statusIcon = {
 
 function TaskReply({
   task,
+  isLatest,
   bot,
   state,
   online,
   onOpen,
   onRetry,
-}: Pick<Props, 'bot' | 'state' | 'online' | 'onOpen' | 'onRetry'> & { task: BotTask }) {
+}: Pick<SharedBotConversationProps, 'bot' | 'state' | 'online' | 'onOpen' | 'onRetry'> & {
+  task: BotTask;
+  isLatest: boolean;
+}) {
+  const locale = useLocale();
   const [expanded, setExpanded] = useState(false);
   const {
-    theme: { colors },
+    theme: { colors, isDark },
   } = useTheme();
   const pending = activeTask(task);
   const failed = task.status === 'failed';
@@ -195,45 +215,188 @@ function TaskReply({
     ? task.steps.find((step) => step.status === 'running' || step.status === 'waiting')
     : undefined;
   const showStatus = task.status !== 'succeeded' || !task.reply;
+  const failedSteps = task.steps.filter((step) => step.status === 'failed');
+  const hasDetails = task.created_at !== '' || task.steps.length > 0;
+  const canRetry = failed && online && !state.sending && !state.unconfirmed;
   const muted = { color: colors.ink2 };
   const danger = { color: colors.bad };
+  const aiBubbleBg = isDark ? AI_BUBBLE_DARK_BG : AI_BUBBLE_LIGHT_BG;
+  const hasAiBubble =
+    showStatus ||
+    failedSteps.length > 0 ||
+    task.reply !== '' ||
+    Boolean(pending && task.next_run_at);
+
+  const copyText = useCallback(async (content: string) => {
+    try {
+      if (await Clipboard.setStringAsync(content)) {
+        hapticSuccess();
+      } else {
+        Alert.alert(t('common.unknownError'));
+      }
+    } catch {
+      Alert.alert(t('common.unknownError'));
+    }
+  }, []);
+
+  const openBubbleMenu = useCallback(
+    (contentToCopy: string, allowDetails: boolean, allowRetry: boolean) => {
+      hapticLight();
+
+      const copyLabel = pickLocaleCopy(locale, {
+        zhHant: '複製內容',
+        zhHans: '复制内容',
+        en: 'Copy',
+      });
+      const detailsLabel = expanded
+        ? pickLocaleCopy(locale, {
+            zhHant: '收起技術細節',
+            zhHans: '收起技术细节',
+            en: 'Hide technical details',
+          })
+        : pickLocaleCopy(locale, {
+            zhHant: '查看技術細節',
+            zhHans: '查看技术细节',
+            en: 'View technical details',
+          });
+      const retryLabel = t('bot.retryTitle');
+      const cancelLabel = t('common.cancel');
+
+      type SheetAction = 'copy' | 'details' | 'retry' | 'cancel';
+      const entries: Array<{ label: string; action: SheetAction }> = [];
+      if (contentToCopy.trim() !== '') {
+        entries.push({ label: copyLabel, action: 'copy' });
+      }
+      if (allowDetails && hasDetails) {
+        entries.push({ label: detailsLabel, action: 'details' });
+      }
+      if (allowRetry && canRetry) {
+        entries.push({ label: retryLabel, action: 'retry' });
+      }
+      entries.push({ label: cancelLabel, action: 'cancel' });
+
+      const runAction = (action: SheetAction | undefined) => {
+        if (action === 'copy') void copyText(contentToCopy);
+        else if (action === 'details') setExpanded((value) => !value);
+        else if (action === 'retry') onRetry(task);
+      };
+
+      if (Platform.OS === 'ios') {
+        ActionSheetIOS.showActionSheetWithOptions(
+          {
+            options: entries.map((entry) => entry.label),
+            cancelButtonIndex: entries.length - 1,
+          },
+          (index) => {
+            runAction(entries[index]?.action);
+          },
+        );
+        return;
+      }
+
+      Alert.alert(
+        '',
+        undefined,
+        entries.map((entry) => ({
+          text: entry.label,
+          style: entry.action === 'cancel' ? 'cancel' : 'default',
+          onPress: () => {
+            runAction(entry.action);
+          },
+        })),
+      );
+    },
+    [canRetry, copyText, expanded, hasDetails, locale, onRetry, task],
+  );
 
   return (
     <View style={styles.turn}>
-      <View style={[styles.author, { backgroundColor: colors.fill }]}>
-        <Text selectable style={[styles.body, { color: colors.ink }]}>
-          {task.text}
-        </Text>
-      </View>
-      <View>
-        {showStatus && (
-          <View style={styles.progress}>
-            {task.status === 'running' || task.status === 'queued' ? (
-              <ActivityIndicator color={colors.ink2} size="small" />
-            ) : (
-              <SymbolIcon
-                name={statusIcon[task.status]}
-                color={failed ? colors.bad : colors.ink2}
-                size={16}
-              />
-            )}
-            <Text accessibilityLiveRegion="polite" style={[styles.status, failed ? danger : muted]}>
-              {current ? current.label + ' · ' + status : status}
-            </Text>
-            {pending && (
-              <BotAction
-                label={t('ai.stop')}
-                context={task.text}
-                destructive
-                disabled={!online || state.cancelling !== null}
-                onPress={() => void bot.cancel(task)}
-              />
-            )}
-          </View>
+      {/* ChatGPT Dot User Bubble */}
+      <View style={styles.userGroup}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={task.text}
+          accessibilityHint={pickLocaleCopy(locale, {
+            zhHant: '長按以複製內容',
+            zhHans: '长按以复制内容',
+            en: 'Long press for message actions',
+          })}
+          delayLongPress={320}
+          onLongPress={() => {
+            openBubbleMenu(task.text, false, false);
+          }}
+          style={({ pressed }) => [styles.author, pressed && styles.bubblePressed]}
+        >
+          <Text selectable style={styles.userBody}>
+            {task.text}
+          </Text>
+        </Pressable>
+        {isLatest && (
+          <Text style={styles.seenMeta} accessibilityLiveRegion="polite">
+            {latestUserMetaLabel(task, locale)}
+          </Text>
         )}
-        {task.steps.map(
-          (step, index) =>
-            step.status === 'failed' && (
+      </View>
+
+      {/* ChatGPT Dot AI Bubble & Attachments */}
+      <View style={styles.aiGroup}>
+        {hasAiBubble && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={task.reply || status}
+            accessibilityHint={pickLocaleCopy(locale, {
+              zhHant: '長按以複製內容或查看技術細節',
+              zhHans: '长按以复制内容或查看技术细节',
+              en: 'Long press to copy or view technical details',
+            })}
+            delayLongPress={320}
+            onLongPress={() => {
+              openBubbleMenu(task.reply, true, failed);
+            }}
+            style={({ pressed }) => [
+              styles.aiBubble,
+              { backgroundColor: aiBubbleBg },
+              pressed && styles.bubblePressed,
+            ]}
+          >
+            {showStatus && (
+              <View style={styles.progress}>
+                {task.status === 'running' || task.status === 'queued' ? (
+                  <ActivityIndicator color={colors.ink2} size="small" />
+                ) : (
+                  <SymbolIcon
+                    name={statusIcon[task.status]}
+                    color={failed ? colors.bad : colors.ink2}
+                    size={16}
+                  />
+                )}
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={[styles.status, failed ? danger : muted]}
+                >
+                  {current ? current.label + ' · ' + status : status}
+                </Text>
+                {pending && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('ai.stop') + ' · ' + task.text}
+                    accessibilityState={{ disabled: !online || state.cancelling !== null }}
+                    disabled={!online || state.cancelling !== null}
+                    onPress={() => void bot.cancel(task)}
+                    style={({ pressed }) => [
+                      styles.stopPill,
+                      {
+                        backgroundColor: colors.badSoft,
+                        opacity: !online || state.cancelling !== null ? 0.45 : pressed ? 0.72 : 1,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.stopPillText, { color: colors.bad }]}>{t('ai.stop')}</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
+            {failedSteps.map((step, index) => (
               <Text
                 key={step.label + String(index)}
                 accessibilityRole="alert"
@@ -241,14 +404,43 @@ function TaskReply({
               >
                 {step.label + ' · ' + t('bot.failed') + (step.detail ? ' · ' + step.detail : '')}
               </Text>
-            ),
+            ))}
+            {task.reply !== '' && (
+              <View style={showStatus || failedSteps.length > 0 ? styles.replyGap : undefined}>
+                <ChatMarkdownText text={task.reply} color={colors.ink} />
+              </View>
+            )}
+            {pending && task.next_run_at && (
+              <Text style={[styles.next, styles.meta, muted]}>
+                {t('bot.next', { time: formatDateTime(new Date(task.next_run_at)) })}
+              </Text>
+            )}
+          </Pressable>
         )}
-        {task.reply !== '' && <ChatMarkdownText text={task.reply} />}
-        {pending && task.next_run_at && (
-          <Text style={[styles.next, styles.meta, muted]}>
-            {t('bot.next', { time: formatDateTime(new Date(task.next_run_at)) })}
-          </Text>
+
+        {failed && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('bot.retryTitle') + ' · ' + task.text}
+            accessibilityState={{ disabled: !canRetry }}
+            disabled={!canRetry}
+            onPress={() => {
+              onRetry(task);
+            }}
+            style={({ pressed }) => [
+              styles.retryPill,
+              {
+                backgroundColor: aiBubbleBg,
+                borderColor: colors.border,
+                opacity: !canRetry ? 0.48 : pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <SymbolIcon name="arrow.clockwise" size={14} color={colors.ink} />
+            <Text style={[styles.retryPillText, { color: colors.ink }]}>{t('bot.retryTitle')}</Text>
+          </Pressable>
         )}
+
         {workId && (
           <Pressable
             accessibilityRole="button"
@@ -258,54 +450,54 @@ function TaskReply({
             }}
             style={({ pressed }) => [
               styles.work,
-              { borderColor: colors.border, backgroundColor: pressed ? colors.fill : undefined },
+              {
+                borderColor: colors.border,
+                backgroundColor: aiBubbleBg,
+                opacity: pressed ? 0.76 : 1,
+              },
             ]}
           >
             <SymbolIcon name="doc.text" size={19} color={colors.ink} />
             <View style={styles.workName}>
-              <Text style={[styles.workTitle, { color: colors.ink }]}>{title}</Text>
+              <Text numberOfLines={1} style={[styles.workTitle, { color: colors.ink }]}>
+                {title}
+              </Text>
               <Text style={[styles.meta, muted]}>{t('bot.openWork')}</Text>
             </View>
             <SymbolIcon name="chevron.right" size={13} color={colors.ink2} />
           </Pressable>
         )}
-        <View style={styles.actions}>
-          {failed && (
-            <BotAction
-              label={t('bot.retryTitle')}
-              context={task.text}
-              disabled={!online || state.sending || !!state.unconfirmed}
-              onPress={() => {
-                onRetry(task);
-              }}
-            />
-          )}
-          {task.reply !== '' && <CopyReply task={task} />}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={[t('common.technicalDetails'), status, task.text].join(' · ')}
-            accessibilityState={{ expanded }}
-            onPress={() => {
-              setExpanded((value) => !value);
-            }}
-            style={({ pressed }) => [styles.action, pressed && styles.pressed]}
-          >
-            <SymbolIcon
-              name={expanded ? 'chevron.up' : 'info.circle'}
-              size={17}
-              color={colors.ink2}
-            />
-          </Pressable>
-        </View>
+
         {expanded && (
-          <View style={[styles.details, { borderColor: colors.border }]}>
-            <Text style={[styles.meta, muted]}>
-              {[
-                task.engine === 'loopx' ? 'LoopX' : t('bot.local'),
-                status,
-                formatDateTime(new Date(task.created_at)),
-              ].join(' · ')}
-            </Text>
+          <View
+            style={[
+              styles.details,
+              {
+                backgroundColor: aiBubbleBg,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <View style={styles.detailsHeader}>
+              <Text style={[styles.meta, muted, styles.detailsSummary]}>
+                {[
+                  task.engine === 'loopx' ? 'LoopX' : t('bot.local'),
+                  status,
+                  formatDateTime(new Date(task.created_at)),
+                ].join(' · ')}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('common.close')}
+                hitSlop={8}
+                onPress={() => {
+                  setExpanded(false);
+                }}
+                style={({ pressed }) => [styles.detailsClose, pressed && styles.pressed]}
+              >
+                <SymbolIcon name="xmark" size={12} color={colors.ink2} />
+              </Pressable>
+            </View>
             {task.steps.map(
               (step, index) =>
                 step.status !== 'failed' && (
@@ -332,105 +524,277 @@ export function SharedBotConversation({
   onOpen,
   onRetry,
   onPrompt,
-}: Props) {
+  contentInsetTop,
+  contentInsetBottom,
+  scrollButtonBottom,
+}: SharedBotConversationProps) {
   useLocale();
+  const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const {
-    theme: { colors },
+    theme: { colors, isDark },
   } = useTheme();
+
+  const flatListRef = useRef<FlatList<BotTask> | null>(null);
+  const attachListRef = useCallback(
+    (node: FlatList<BotTask> | null) => {
+      flatListRef.current = node;
+      viewport.listRef(node);
+    },
+    [viewport],
+  );
+
+  const [showScrollDown, setShowScrollDown] = useState(false);
+  const scrollButtonAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (state.tasks.length === 0) {
+      setShowScrollDown(false);
+    }
+  }, [state.tasks.length]);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      scrollButtonAnim.setValue(showScrollDown ? 1 : 0);
+      return;
+    }
+    const anim = Animated.spring(scrollButtonAnim, {
+      toValue: showScrollDown ? 1 : 0,
+      stiffness: 360,
+      damping: 28,
+      mass: 0.72,
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => {
+      anim.stop();
+    };
+  }, [reducedMotion, scrollButtonAnim, showScrollDown]);
+
+  const updateScrollButton = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (state.tasks.length === 0) {
+        setShowScrollDown(false);
+        return;
+      }
+      const { contentSize, layoutMeasurement, contentOffset } = event.nativeEvent;
+      const distance = contentSize.height - layoutMeasurement.height - contentOffset.y;
+      setShowScrollDown(distance > SCROLL_TO_BOTTOM_THRESHOLD);
+    },
+    [state.tasks.length],
+  );
+
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      viewport.listProps.onScroll(event);
+      updateScrollButton(event);
+    },
+    [updateScrollButton, viewport.listProps],
+  );
+
+  const handleScrollEndDrag = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      viewport.listProps.onScrollEndDrag(event);
+      updateScrollButton(event);
+    },
+    [updateScrollButton, viewport.listProps],
+  );
+
+  const handleMomentumScrollEnd = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      viewport.listProps.onMomentumScrollEnd(event);
+      updateScrollButton(event);
+    },
+    [updateScrollButton, viewport.listProps],
+  );
+
+  const handleScrollToBottom = useCallback(() => {
+    hapticLight();
+    setShowScrollDown(false);
+    delete bot.reading.offset;
+    viewport.reset();
+    if (flatListRef.current) {
+      flatListRef.current.scrollToEnd({ animated: !reducedMotion });
+    } else {
+      viewport.scrollToBottom();
+    }
+  }, [bot, reducedMotion, viewport]);
+
   const prompts = [
     { text: t(state.target ? 'bot.watch' : 'bot.count'), immediate: true },
     { text: t(state.target ? 'bot.polish' : 'bot.create'), immediate: false },
   ];
   const canSend = online && !state.unsupported && !state.sending && !state.unconfirmed;
+  const resolvedTopPadding = contentInsetTop ?? FLOATING_HEADER_HEIGHT + 16;
+  const resolvedBottomPadding =
+    contentInsetBottom ??
+    (viewport.keyboardHeight > 0 ? 76 : Math.max(tabClearance(insets.bottom) + 74, 148));
+  const resolvedScrollButtonBottom = scrollButtonBottom ?? 14;
+  const pillSurface = isDark ? AI_BUBBLE_DARK_BG : AI_BUBBLE_LIGHT_BG;
+
   return (
-    <FlatList<BotTask>
-      ref={viewport.listRef}
-      {...viewport.listProps}
-      data={state.tasks}
-      keyExtractor={(item) => item.id}
-      keyboardDismissMode="interactive"
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-      maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
-      contentContainerStyle={[styles.list, !state.tasks.length && styles.empty]}
-      ListHeaderComponent={
-        state.hasMore ? (
-          <BotAction
-            label={state.loadingOlder ? t('common.loading') : t('bot.older')}
-            disabled={!online || state.loadingOlder}
-            onPress={() => void bot.older()}
-          />
-        ) : undefined
-      }
-      ListEmptyComponent={
-        state.engine === null ? (
-          state.syncError || state.unsupported || !online ? undefined : (
-            <ActivityIndicator color={colors.ink2} accessibilityLabel={t('common.loading')} />
+    <View style={styles.container}>
+      <FlatList<BotTask>
+        ref={attachListRef}
+        {...viewport.listProps}
+        onScroll={handleScroll}
+        onScrollEndDrag={handleScrollEndDrag}
+        onMomentumScrollEnd={handleMomentumScrollEnd}
+        data={state.tasks}
+        keyExtractor={(item) => item.id}
+        keyboardDismissMode="interactive"
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
+        style={styles.flatList}
+        contentContainerStyle={[
+          styles.list,
+          {
+            paddingTop: resolvedTopPadding,
+            paddingBottom: resolvedBottomPadding,
+          },
+          !state.tasks.length && styles.empty,
+        ]}
+        ListHeaderComponent={
+          state.hasMore ? (
+            <View style={styles.olderWrap}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={state.loadingOlder ? t('common.loading') : t('bot.older')}
+                accessibilityState={{ disabled: !online || state.loadingOlder }}
+                disabled={!online || state.loadingOlder}
+                onPress={() => void bot.older()}
+                style={({ pressed }) => [
+                  styles.olderPill,
+                  {
+                    backgroundColor: pillSurface,
+                    borderColor: colors.border,
+                    opacity: !online || state.loadingOlder ? 0.48 : pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.olderText, { color: colors.ink }]}>
+                  {state.loadingOlder ? t('common.loading') : t('bot.older')}
+                </Text>
+              </Pressable>
+            </View>
+          ) : undefined
+        }
+        ListEmptyComponent={
+          state.engine === null ? (
+            state.syncError || state.unsupported || !online ? undefined : (
+              <ActivityIndicator color={colors.ink2} accessibilityLabel={t('common.loading')} />
+            )
+          ) : (
+            <View style={styles.welcome}>
+              <Text accessibilityRole="header" style={[styles.heading, { color: colors.ink }]}>
+                {t('mobile.sharedWelcome')}
+              </Text>
+              {!state.draft && (
+                <View style={styles.prompts}>
+                  {prompts.map(({ text, immediate }) => {
+                    const disabled = immediate && !canSend;
+                    return (
+                      <Pressable
+                        key={text}
+                        accessibilityRole="button"
+                        accessibilityLabel={text}
+                        accessibilityHint={t(immediate ? 'bot.send' : 'common.edit')}
+                        accessibilityState={{ disabled }}
+                        disabled={disabled}
+                        onPress={() => {
+                          if (!immediate) {
+                            onPrompt(text);
+                            return;
+                          }
+                          // Counts and publishing checks run on the Mac without a model.
+                          viewport.scrollToBottom();
+                          void bot.send(delivery(text, state.target, null, 'follow', false));
+                        }}
+                        style={({ pressed }) => [
+                          styles.prompt,
+                          {
+                            borderColor: colors.border,
+                            backgroundColor: pressed ? colors.fill : pillSurface,
+                          },
+                          disabled && styles.disabled,
+                        ]}
+                      >
+                        <Text style={[styles.promptText, { color: colors.ink }]}>{text}</Text>
+                        <SymbolIcon
+                          name={immediate ? 'arrow.up.circle' : 'square.and.pencil'}
+                          size={18}
+                          color={colors.ink2}
+                        />
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
           )
-        ) : (
-          <View style={styles.welcome}>
-            <Text accessibilityRole="header" style={[styles.heading, { color: colors.ink }]}>
-              {t('mobile.sharedWelcome')}
-            </Text>
-            {!state.draft && (
-              <View style={styles.prompts}>
-                {prompts.map(({ text, immediate }) => {
-                  const disabled = immediate && !canSend;
-                  return (
-                    <Pressable
-                      key={text}
-                      accessibilityRole="button"
-                      accessibilityLabel={text}
-                      accessibilityHint={t(immediate ? 'bot.send' : 'common.edit')}
-                      accessibilityState={{ disabled }}
-                      disabled={disabled}
-                      onPress={() => {
-                        if (!immediate) {
-                          onPrompt(text);
-                          return;
-                        }
-                        // Counts and publishing checks run on the Mac without a model.
-                        viewport.scrollToBottom();
-                        void bot.send(delivery(text, state.target, null, 'follow', false));
-                      }}
-                      style={({ pressed }) => [
-                        styles.prompt,
-                        {
-                          borderColor: colors.border,
-                          backgroundColor: pressed ? colors.fill : undefined,
-                        },
-                        disabled && styles.disabled,
-                      ]}
-                    >
-                      <Text style={[styles.promptText, { color: colors.ink }]}>{text}</Text>
-                      <SymbolIcon
-                        name={immediate ? 'arrow.up.circle' : 'square.and.pencil'}
-                        size={18}
-                        color={colors.ink2}
-                      />
-                    </Pressable>
-                  );
-                })}
-              </View>
-            )}
-          </View>
-        )
-      }
-      renderItem={({ item }) => (
-        <TaskReply
-          task={item}
-          bot={bot}
-          state={state}
-          online={online}
-          onOpen={onOpen}
-          onRetry={onRetry}
-        />
-      )}
-    />
+        }
+        renderItem={({ item, index }) => (
+          <TaskReply
+            task={item}
+            isLatest={index === state.tasks.length - 1}
+            bot={bot}
+            state={state}
+            online={online}
+            onOpen={onOpen}
+            onRetry={onRetry}
+          />
+        )}
+      />
+
+      {/* Centered 36x36pt Floating Glass Scroll-to-Bottom Button */}
+      <Animated.View
+        pointerEvents={showScrollDown ? 'box-none' : 'none'}
+        accessibilityElementsHidden={!showScrollDown}
+        importantForAccessibility={showScrollDown ? 'auto' : 'no-hide-descendants'}
+        style={[
+          styles.scrollDownWrap,
+          {
+            bottom: resolvedScrollButtonBottom,
+            opacity: scrollButtonAnim,
+            transform: [
+              {
+                scale: scrollButtonAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.84, 1],
+                }),
+              },
+              {
+                translateY: scrollButtonAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [8, 0],
+                }),
+              },
+            ],
+          },
+        ]}
+      >
+        <FloatingGlassButton
+          size={SCROLL_BUTTON_SIZE}
+          testID="shared-bot-scroll-to-bottom"
+          accessibilityLabel={t('mobile.botReturnLatest')}
+          onPress={handleScrollToBottom}
+        >
+          <SymbolIcon name="arrow.down" size={16} weight="semibold" color={colors.ink} />
+        </FloatingGlassButton>
+      </Animated.View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    position: 'relative',
+  },
+  flatList: {
+    flex: 1,
+  },
   notice: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -442,10 +806,8 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
   },
   list: {
-    paddingHorizontal: 18,
-    paddingTop: 16,
-    paddingBottom: 8,
-    gap: 20,
+    paddingHorizontal: 16,
+    gap: 18,
     maxWidth: 720,
     width: '100%',
     alignSelf: 'center',
@@ -461,49 +823,159 @@ const styles = StyleSheet.create({
     minHeight: 44,
     maxWidth: '100%',
     paddingHorizontal: 16,
-    paddingVertical: 9,
+    paddingVertical: 10,
     borderRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
     borderCurve: 'continuous',
   },
   promptText: { fontSize: 15, lineHeight: 22, flexShrink: 1 },
-  turn: { gap: 16 },
+  olderWrap: {
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  olderPill: {
+    minHeight: 38,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  olderText: {
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
+  turn: { gap: 10 },
+  userGroup: {
+    alignItems: 'flex-end',
+  },
   author: {
     alignSelf: 'flex-end',
     maxWidth: '82%',
-    paddingHorizontal: 15,
-    paddingVertical: 9,
-    borderRadius: 20,
+    backgroundColor: USER_BUBBLE_BG,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderRadius: 22,
     borderCurve: 'continuous',
   },
-  body: { fontSize: 16, lineHeight: 23 },
+  userBody: {
+    fontSize: 16,
+    lineHeight: 22,
+    color: USER_BUBBLE_TEXT,
+  },
+  seenMeta: {
+    marginTop: 4,
+    paddingRight: 4,
+    fontSize: 11,
+    lineHeight: 14,
+    color: SEEN_META_COLOR,
+    fontVariant: ['tabular-nums'],
+  },
+  aiGroup: {
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  aiBubble: {
+    alignSelf: 'flex-start',
+    maxWidth: '84%',
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    borderRadius: 22,
+    borderCurve: 'continuous',
+  },
+  bubblePressed: {
+    opacity: 0.86,
+  },
+  replyGap: {
+    marginTop: 6,
+  },
   progress: {
-    minHeight: 32,
+    minHeight: 28,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
-  status: { flex: 1, fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  status: {
+    flexShrink: 1,
+    fontSize: 16,
+    lineHeight: 23,
+    fontWeight: '500',
+  },
+  stopPill: {
+    minHeight: 30,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 20,
+    borderCurve: 'continuous',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  stopPillText: {
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
   meta: { fontSize: 13, lineHeight: 19, fontVariant: ['tabular-nums'] },
-  warning: { marginBottom: 8, fontSize: 14, lineHeight: 21, fontVariant: ['tabular-nums'] },
+  warning: { marginTop: 4, fontSize: 14, lineHeight: 21, fontVariant: ['tabular-nums'] },
   next: { marginTop: 8 },
+  retryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 38,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  retryPillText: {
+    fontSize: 14,
+    fontWeight: '600',
+    lineHeight: 20,
+  },
   work: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    marginTop: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
+    maxWidth: '84%',
+    paddingVertical: 11,
+    paddingHorizontal: 15,
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 16,
+    borderRadius: 20,
     borderCurve: 'continuous',
   },
   workName: { flex: 1, gap: 2 },
   workTitle: { fontSize: 15, fontWeight: '500', lineHeight: 22 },
-  details: { paddingLeft: 12, borderLeftWidth: 2, gap: 6 },
+  details: {
+    maxWidth: '84%',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 20,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 6,
+  },
+  detailsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  detailsSummary: {
+    flex: 1,
+  },
+  detailsClose: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   pressed: { opacity: 0.6 },
   disabled: { opacity: 0.48 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
   action: {
     minHeight: 44,
     minWidth: 44,
@@ -512,4 +984,10 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   actionText: { fontSize: 14, fontWeight: '600', lineHeight: 20 },
+  scrollDownWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+  },
 });
