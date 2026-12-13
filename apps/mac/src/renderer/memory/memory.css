@@ -1,0 +1,153 @@
+.set-panel.mem-panel {
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mem-panel [role='alert'] {
+  color: var(--qc-bad);
+}
+.mem-line,
+.mem-chat,
+.mem-day {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.mem-end {
+  margin-inline-start: auto;
+}
+.mem-grow {
+  flex: 1 1 170px;
+  min-width: 0;
+}
+.mem-wrap {
+  flex-wrap: wrap;
+}
+.set-row.mem-row,
+.mem-form,
+.mem-source {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  gap: 8px;
+  padding: 14px 16px;
+}
+.mem-source {
+  border-inline-start: 2px solid var(--qc-line);
+  margin: 6px;
+  padding: 4px 12px;
+  gap: 6px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.mem-source > .btn {
+  align-self: start;
+}
+.mem-meta,
+.mem-source small,
+.mem-chat small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--qc-ink2);
+}
+.mem-copy {
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.mem-form {
+  gap: 12px;
+}
+.mem-rule {
+  background: var(--qc-sunken);
+  border-radius: var(--qc-radius-card);
+}
+.mem-panel .input {
+  min-width: 0;
+  max-width: 100%;
+}
+.mem-panel textarea.input {
+  width: 100%;
+  height: auto;
+  resize: vertical;
+  line-height: 1.5;
+}
+.mem-line input.input {
+  width: auto;
+}
+.mem-day [role='checkbox'] {
+  display: grid;
+  place-content: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--ui-border-control, var(--qc-ink3));
+  border-radius: 4px;
+  background: var(--qc-surface);
+}
+.mem-day [aria-checked='true'] {
+  color: var(--qc-on-accent);
+  background: var(--qc-accent);
+}
+.mem-chat {
+  gap: 4px;
+  padding: 2px 6px;
+}
+.bot-compose .mem-chat {
+  padding: 0 0 8px;
+}
+.mem-chat .mem-choice {
+  font-size: 12px;
+  height: 24px;
+  border: none;
+  background: var(--qc-sunken);
+  color: var(--qc-ink2);
+}
+.mem-choice,
+.mem-details,
+.mem-line > .btn {
+  min-width: 0;
+  max-width: 100%;
+}
+.mem-chat .mem-choice + .mem-choice {
+  flex: 0 1 auto;
+  max-width: 52%;
+}
+.mem-choice > span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.mem-line > .btn:not(.mem-choice),
+.mem-details > .btn {
+  height: auto;
+  min-height: 26px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mem-details > .btn {
+  font-size: 12px;
+  padding-inline: 2px;
+}
+.mem-details > [aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.pop.mem-options {
+  min-width: 140px;
+  max-width: min(360px, 80vw);
+  max-height: min(320px, 50vh);
+  overflow: auto;
+}
+.mem-options .pop__item {
+  flex: none;
+  justify-content: space-between;
+  height: auto;
+  min-height: 32px;
+  padding-block: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

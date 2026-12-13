@@ -54,6 +54,7 @@ import { TipHost } from './Tip.js';
 import { DraftStoreProvider } from './draft/context.js';
 import {
   usePageRequests,
+  useCitationRequests,
   useSettingsRequests,
   type PageRequest,
   type SettingsSection,
@@ -717,6 +718,11 @@ export function App() {
       });
   };
   const [botOpen, setBotOpen] = useState(false);
+  useCitationRequests(({ kind, id }) => {
+    setBotOpen(false);
+    if (kind === 'work') openWork(id);
+    else setRoute({ page: 'assets', focusAssetId: id });
+  });
   const openBot = () => {
     setBotOpen(true);
   };

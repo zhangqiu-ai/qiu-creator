@@ -1,7 +1,7 @@
 import { ApiError } from '@qiu-creator/api-client';
 import { AI_NOTICE_VERSION, type ConversationStreamEvent } from '@qiu-creator/contracts';
 import { t } from '../src/renderer/i18n.js';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeAiServer, streamed } from '../../../services/mac-server/test/fake-ai.js';
 import { startTestServer, type TestServer } from '../../../services/mac-server/test/helpers.js';
 import { AiProviders } from '../src/renderer/ai-session.js';
@@ -73,6 +73,30 @@ const opening = () => {
 };
 
 describe('ConversationSession (QC-209)', () => {
+  it('sends the selected memory scope and rotates the session after clearing the thread', async () => {
+    const { s, conversation, fake, work } = await open();
+    const project = await s.client.projects.create({ name: '京都', color: 1 });
+    await s.client.projects.batchWorks({ work_ids: [work.id], add: [project.id] });
+    const memory = {
+      ...conversation.snapshot.memory,
+      memory_mode: 'read_only' as const,
+      project_id: project.id,
+    };
+    conversation.setMemory(memory);
+    const send = vi.spyOn(s.client.conversation, 'send');
+    fake.script('anthropic', streamed('anthropic', { chunks: ['回覆'] }));
+    await conversation.send({ text: '查閱偏好', target: { kind: 'body', scope: 'full' } });
+    expect(send).toHaveBeenCalledWith(work.id, expect.objectContaining(memory));
+    await s.ai.drain();
+    await until(() => conversation.streaming() === null, 'reply done');
+    await conversation.clear();
+    expect(conversation.snapshot.memory).toMatchObject({
+      memory_mode: 'read_only',
+      project_id: project.id,
+    });
+    expect(conversation.snapshot.memory.session_id).not.toBe(memory.session_id);
+  });
+
   it('streams a quick answer into the thread and writes nothing', async () => {
     const { s, fake, work, conversation, signals } = await open();
     fake.script('anthropic', streamed('anthropic', { chunks: ['開場', '可以更短。'] }));

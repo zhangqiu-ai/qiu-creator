@@ -1,10 +1,16 @@
 import { ApiError, type CreatorHubBotApi } from '@qiu-creator/api-client';
 import type { BotSendRequest, BotTask, WorkListItem } from '@qiu-creator/contracts';
 
-export type BotTarget = Pick<WorkListItem, 'id' | 'title' | 'current_revision_id'>;
+export type BotTarget = Pick<WorkListItem, 'id' | 'title' | 'current_revision_id' | 'project_ids'>;
 export type BotPreferences = Pick<
   BotSendRequest,
-  'provider' | 'model' | 'language' | 'interface_language'
+  | 'provider'
+  | 'model'
+  | 'language'
+  | 'interface_language'
+  | 'memory_mode'
+  | 'project_id'
+  | 'session_id'
 >;
 
 export function botRequest(
@@ -34,7 +40,12 @@ function mergeTasks(existing: BotTask[], incoming: BotTask[]): BotTask[] {
   for (const task of incoming) {
     const previous = byId.get(task.id);
     // A poll may have started before a successful cancellation or a resend.
-    if (previous && (!activeTask(previous) || previous.updated_at > task.updated_at)) continue;
+    if (
+      previous &&
+      (previous.updated_at > task.updated_at ||
+        (!activeTask(previous) && previous.status !== task.status))
+    )
+      continue;
     byId.set(task.id, task);
   }
   return [...byId.values()].sort((a, b) => a.seq - b.seq);

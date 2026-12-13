@@ -6,7 +6,7 @@ import { useEffect } from 'react';
  * callback through every level in between.
  */
 
-export type SettingsSection = 'ai' | 'agents' | 'publish' | 'search' | 'appearance';
+export type SettingsSection = 'memory' | 'ai' | 'agents' | 'publish' | 'search' | 'appearance';
 
 const EVENT = 'qc:open-settings';
 
@@ -20,7 +20,13 @@ export function useSettingsRequests(open: (section: SettingsSection) => void): v
     const on = (e: Event) => {
       if (!(e instanceof CustomEvent)) return;
       const section: unknown = e.detail;
-      if (section === 'ai' || section === 'agents' || section === 'publish' || section === 'search')
+      if (
+        section === 'memory' ||
+        section === 'ai' ||
+        section === 'agents' ||
+        section === 'publish' ||
+        section === 'search'
+      )
         open(section);
     };
     window.addEventListener(EVENT, on);
@@ -50,6 +56,32 @@ export function usePageRequests(open: (page: PageRequest) => void): void {
     window.addEventListener(PAGE_EVENT, on);
     return () => {
       window.removeEventListener(PAGE_EVENT, on);
+    };
+  }, [open]);
+}
+
+type Citation = { kind: 'asset' | 'work'; id: string };
+const CITATION_EVENT = 'qc:open-citation';
+
+export function openCitation(kind: Citation['kind'], id: string) {
+  window.dispatchEvent(new CustomEvent<Citation>(CITATION_EVENT, { detail: { kind, id } }));
+}
+
+export function useCitationRequests(open: (citation: Citation) => void) {
+  useEffect(() => {
+    const handle = (event: Event) => {
+      if (event instanceof CustomEvent) {
+        const citation: Citation = event.detail as Citation;
+        if (
+          (citation?.kind === 'work' || citation?.kind === 'asset') &&
+          typeof citation.id === 'string'
+        )
+          open(citation);
+      }
+    };
+    window.addEventListener(CITATION_EVENT, handle);
+    return () => {
+      window.removeEventListener(CITATION_EVENT, handle);
     };
   }, [open]);
 }

@@ -2,6 +2,7 @@ import { ApiError, type CreatorHubBotApi } from '@qiu-creator/api-client';
 import { BotSendRequestSchema, type BotPage, type BotTask } from '@qiu-creator/contracts';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { displayText, term } from '../src/renderer/memory/messages.js';
 import { BotTaskRow } from '../src/renderer/CreatorBot.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -65,6 +66,17 @@ describe('Creator Bot', () => {
     for (const label of ['等待中', '下次執行', '發布檢查', '缺少封面', '停止'])
       expect(waiting).toContain(label);
     expect(waiting).not.toContain('重試');
+    const sourced = row({
+      ...task(4),
+      reply: '回覆',
+      memory_used: [
+        { id: crypto.randomUUID(), revision: '4', kind: 'memory', title: '偏好短句' },
+        { id: crypto.randomUUID(), revision: '2', kind: 'work', title: '花園' },
+      ],
+    });
+    expect(sourced).toContain('參考了 1 條記憶');
+    expect(sourced).toContain('文件來源 1 筆');
+    expect(waiting).not.toContain('參考了');
     const failed = row(task(2, 'failed'));
     expect(failed).toContain('重試');
     expect(failed).not.toContain('停止');
@@ -76,6 +88,32 @@ describe('Creator Bot', () => {
     });
     for (const label of ['已完成', '複製回覆', '河岸', '開啟作品', '&lt;script&gt;'])
       expect(result).toContain(label);
+  });
+
+  it('renders friendly source names without internal IDs or unknown status codes', () => {
+    expect(
+      ['bot', 'home', 'conversation', 'tool_result', 'user_statement', 'human_correction'].map(
+        term,
+      ),
+    ).toEqual(['創作 Bot', '首頁', '作品助手', '工具結果', '使用者指定', '手動更正']);
+    expect(term('unknown_code')).toBe('其他');
+    expect(displayText('河岸 ' + crypto.randomUUID())).toBe('河岸');
+  });
+
+  it('refreshes withdrawn sources on an already completed reply', async () => {
+    const row = task(1);
+    const items: BotTask[] = [
+      {
+        ...row,
+        memory_used: [{ kind: 'memory', id: crypto.randomUUID(), revision: '1', title: '舊偏好' }],
+      },
+    ];
+    const { session } = fixture(items);
+    await session.refresh();
+    expect(session.snapshot.tasks[0]?.memory_used).toHaveLength(1);
+    items[0] = { ...row, memory_used: [] };
+    await session.refresh();
+    expect(session.snapshot.tasks[0]?.memory_used).toEqual([]);
   });
 
   it('refuses deleted or mismatched retry targets and work results', () => {
@@ -93,13 +131,20 @@ describe('Creator Bot', () => {
       title: '文章',
       current_revision_id: crypto.randomUUID(),
     };
+    const memory = {
+      memory_mode: 'off' as const,
+      project_id: crypto.randomUUID(),
+      session_id: crypto.randomUUID(),
+    };
     const first = botRequest('  潤色  ', target, {
+      ...memory,
       provider: 'gemini',
       model: 'test',
       language: 'zh-Hant',
       interface_language: 'en',
     });
     expect(BotSendRequestSchema.parse(first)).toMatchObject({
+      ...memory,
       work_id: target.id,
       base_revision: target.current_revision_id,
       text: '潤色',

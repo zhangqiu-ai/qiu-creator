@@ -10,6 +10,7 @@ import type {
   PatchVariantOverridesRequest,
   Revision,
 } from '@qiu-creator/contracts';
+import { newChatOptions, type ChatOptions } from './memory/chat-options.js';
 import { interfaceLanguage } from './ai-library.js';
 import { blockOf, messageOf, nextWriteSeq, type AiBlock, type AiProviders } from './ai-session.js';
 import { t } from './i18n.js';
@@ -32,6 +33,7 @@ export interface ConversationSendInput {
 }
 
 export interface ConversationState {
+  memory: ChatOptions;
   loaded: boolean;
   messages: readonly ConversationMessage[];
   hasMore: boolean;
@@ -84,6 +86,7 @@ export function mapRange(
 
 export class ConversationSession implements RevealSource {
   private state: ConversationState = {
+    memory: newChatOptions(),
     loaded: false,
     messages: [],
     hasMore: false,
@@ -325,8 +328,13 @@ export class ConversationSession implements RevealSource {
     });
   }
 
+  setMemory(memory: ChatOptions): void {
+    this.set({ memory });
+  }
+
   async send(input: ConversationSendInput): Promise<ConversationOutcome> {
     if (this.state.sending) return 'blocked';
+    const memory = this.state.memory;
     const target = input.target;
     this.set({ sending: true, notice: null });
     try {
@@ -367,6 +375,7 @@ export class ConversationSession implements RevealSource {
           ? input.model.model
           : null;
       const res = await this.client.conversation.send(this.workId, {
+        ...memory,
         text: input.text,
         target,
         ...(input.command === undefined ? {} : { command: input.command }),
@@ -607,7 +616,12 @@ export class ConversationSession implements RevealSource {
       await this.client.conversation.clear(this.workId);
       this.sent.clear();
       this.lastWrite = null;
-      this.set({ messages: [], hasMore: false, writing: new Set() });
+      this.set({
+        messages: [],
+        hasMore: false,
+        writing: new Set(),
+        memory: { ...this.state.memory, session_id: crypto.randomUUID() },
+      });
     } catch (err) {
       this.set({ notice: messageOf(err) });
     }
