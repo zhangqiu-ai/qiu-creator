@@ -1,3 +1,4 @@
+import { mt } from '../i18n/memory';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type { ChangeEvent } from '@qiu-creator/contracts';
 import React, {
@@ -335,10 +336,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
           createMobileClient(url, previousToken, createTimedFetch(nativeFetch, 2500)).reminders,
       );
       if (!retired) {
-        Alert.alert(
-          '未能確認舊裝置已停止推播',
-          '請在原 Mac 的「設定 → 本機服務 → 已配對裝置」撤銷舊裝置。',
-        );
+        Alert.alert(mt('oldDevice'), mt('revokeHint'));
       }
 
       router.configure({

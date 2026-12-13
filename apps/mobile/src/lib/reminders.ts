@@ -1,3 +1,4 @@
+import { mt, MemoryInputError } from '../i18n/memory.ts';
 import type {
   ReminderAction,
   ReminderRule,
@@ -6,41 +7,49 @@ import type {
   ReminderCondition,
 } from '@qiu-creator/contracts';
 
-export const events = {
-  work_updated: '作品更新',
-  task_finished: '任務結束',
-  published: '發布作品',
-};
-export const conditions = {
-  always: '每次',
-  not_published_today: '今天未發布',
-  work_unpublished: '作品未發布',
-  task_incomplete: '任務未完成',
-};
-export const days = ['日', '一', '二', '三', '四', '五', '六'];
-export const channelNames = { mac: 'Mac', mobile: '所有已登記的行動裝置' };
+import { getLocale, intlLocale } from '../i18n/index.ts';
+
+export function ruleLabels() {
+  const events = {
+    work_updated: mt('workUpdated'),
+    task_finished: mt('taskFinished'),
+    published: mt('published'),
+  };
+  const conditions = {
+    always: mt('always'),
+    not_published_today: mt('notToday'),
+    work_unpublished: mt('unpublished'),
+    task_incomplete: mt('incomplete'),
+  };
+  const days =
+    getLocale() === 'en'
+      ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+      : ['日', '一', '二', '三', '四', '五', '六'];
+  const channelNames = { mac: 'Mac', mobile: mt('mobile') };
+  return { events, conditions, days, channelNames };
+}
 export function ruleSummary(
   rule: Pick<
     ReminderRule,
     'trigger' | 'condition' | 'channels' | 'quiet' | 'cooldown_minutes' | 'timezone'
   >,
 ) {
+  const { events, conditions, days, channelNames } = ruleLabels();
+  const separator = getLocale() === 'en' ? ', ' : '、';
   const t = rule.trigger;
   const when =
     t.kind === 'daily'
-      ? '每天 ' + t.time
+      ? mt('dailyAt', { time: t.time })
       : t.kind === 'weekly'
-        ? '每週' + t.weekdays.map((d) => days[d]).join('、') + ' ' + t.time
+        ? mt('weeklyAt', { days: t.weekdays.map((d) => days[d]).join(separator), time: t.time })
         : t.kind === 'once'
-          ? new Date(t.at).toLocaleString('zh-TW', { timeZone: rule.timezone })
+          ? new Date(t.at).toLocaleString(intlLocale(getLocale()), { timeZone: rule.timezone })
           : events[t.event];
   return [
     when + ' · ' + rule.timezone,
-    conditions[rule.condition] + ' · ' + rule.channels.map((c) => channelNames[c]).join('、'),
-    '間隔 ' +
-      String(rule.cooldown_minutes) +
-      ' 分鐘' +
-      (rule.quiet ? ' · 靜音 ' + rule.quiet.start + '–' + rule.quiet.end : ''),
+    conditions[rule.condition] + ' · ' + rule.channels.map((c) => channelNames[c]).join(separator),
+    mt('interval', { minutes: rule.cooldown_minutes }) +
+      (rule.quiet ? ' · ' + mt('quietHours', rule.quiet) : ''),
   ].join('\n');
 }
 
@@ -49,7 +58,7 @@ export interface RuleDraft {
   time: string;
   date: string;
   weekdays: number[];
-  event: keyof typeof events;
+  event: Extract<ReminderTrigger, { kind: 'event' }>['event'];
   timezone: string;
   condition: ReminderCondition;
   channels: ReminderChannel[];
@@ -83,15 +92,15 @@ export function buildRule(
   try {
     new Intl.DateTimeFormat('en', { timeZone: timezone });
   } catch {
-    throw new Error('請輸入有效的 IANA 時區。');
+    throw new MemoryInputError('badZone');
   }
   const validTime = (s: string) => /^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(s);
-  if (kind !== 'event' && !validTime(time)) throw new Error('時間請用 24 小時制 HH:mm。');
-  if (!channels.length) throw new Error('請選擇提醒裝置。');
+  if (kind !== 'event' && !validTime(time)) throw new MemoryInputError('badTime');
+  if (!channels.length) throw new MemoryInputError('noChannel');
   if (!/^\d+$/u.test(cooldown) || Number(cooldown) > 525600)
-    throw new Error('間隔應為 0 至 525600 分鐘。');
+    throw new MemoryInputError('badInterval');
   if ((start || end) && (!validTime(start) || !validTime(end) || start === end))
-    throw new Error('靜音起訖須為不同時間，或同時留空。');
+    throw new MemoryInputError('badQuiet');
   let trigger: ReminderTrigger;
   if (kind === 'once') {
     const local = new Date(date + 'T' + time + ':00');
@@ -106,11 +115,11 @@ export function buildRule(
       local.getHours() !== Number(time.slice(0, 2)) ||
       local <= new Date()
     )
-      throw new Error('請填寫未來的有效日期與本機時間。');
+      throw new MemoryInputError('badDate');
     trigger = { kind, at: local.toISOString() };
   } else if (kind === 'event') trigger = { kind, event };
   else if (kind === 'weekly') {
-    if (!weekdays.length) throw new Error('請選擇星期。');
+    if (!weekdays.length) throw new MemoryInputError('noDays');
     trigger = { kind, time, weekdays };
   } else trigger = { kind, time };
   return {

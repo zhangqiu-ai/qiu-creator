@@ -1,3 +1,4 @@
+import { mt } from '../i18n/memory';
 import { MemorySettings } from '../components/MemorySettings';
 import { ReminderSettings } from '../components/ReminderSettings';
 import type {
@@ -521,7 +522,7 @@ export function SettingsScreen({
           <SettingsGroup title={t('mobile.settingsSectionAi')}>
             <SettingsRow
               icon="brain"
-              title="記憶"
+              title={mt('memory')}
               chevron
               onPress={() => {
                 setManagement('memory');
@@ -529,7 +530,7 @@ export function SettingsScreen({
             />
             <SettingsRow
               icon="bell"
-              title="主動提醒"
+              title={mt('reminders')}
               chevron
               onPress={() => {
                 setManagement('reminders');

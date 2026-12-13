@@ -1,3 +1,4 @@
+import { mt } from '../i18n/memory';
 import { ApiError } from '@qiu-creator/api-client';
 import {
   VideoUnderstandingResultSchema,
@@ -2208,7 +2209,7 @@ function AssistantSession({
 
         <View pointerEvents="box-none" style={styles.floatingHeaderCenter}>
           {shared ? (
-            <FloatingGlassPill accessibilityLabel="Bot" minHeight={40}>
+            <FloatingGlassPill accessibilityLabel={t('bot.title')} minHeight={40}>
               <View style={styles.botAvatarBadge}>
                 <View style={styles.botAvatarEyes}>
                   <View style={styles.botAvatarEye} />
@@ -2257,7 +2258,7 @@ function AssistantSession({
           style={topRightFadeStyle}
         >
           <FloatingGlassButton
-            accessibilityLabel={t('mobile.botModelBarA11y') + ' · 對話記憶'}
+            accessibilityLabel={t('mobile.botModelBarA11y') + ' · ' + mt('chatMemory')}
             disabled={!isConnected || sending || analyzingVideo || deletingDraft}
             onPress={() => {
               Keyboard.dismiss();
@@ -2797,7 +2798,7 @@ function AssistantSession({
               />
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={t('mobile.botModelBarA11y') + ' · 對話記憶'}
+                accessibilityLabel={t('mobile.botModelBarA11y') + ' · ' + mt('chatMemory')}
                 accessibilityValue={{ text: selectedModel?.model ?? t('mobile.botDefaultModel') }}
                 onPress={() => {
                   hapticLight();
@@ -2825,7 +2826,7 @@ function AssistantSession({
                 </View>
                 <View style={styles.contextRowText}>
                   <Text style={[styles.contextRowLabel, { color: colors.ink }]}>
-                    {t('mobile.botModelBarA11y')} · 記憶
+                    {t('mobile.botModelBarA11y')} · {mt('memory')}
                   </Text>
                   <Text style={[styles.contextRowValue, { color: colors.ink2 }]} numberOfLines={1}>
                     {selectedModel?.model ?? t('mobile.botDefaultModel')}

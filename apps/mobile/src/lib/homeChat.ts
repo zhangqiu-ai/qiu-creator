@@ -1,3 +1,4 @@
+import { mt } from '../i18n/memory.ts';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type {
   AiModelChoice,
@@ -67,7 +68,7 @@ export async function runHomeRequest(
     const page = await api.list(query);
     if (!live()) return;
     const task = page.items.find((item) => item.id === id);
-    if (!task) throw new Error('暫時找不到這次討論，請重新查詢。');
+    if (!task) throw new Error(mt('chatMissing'));
     request.task = task;
   }
   return request.task;

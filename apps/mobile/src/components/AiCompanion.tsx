@@ -1,3 +1,4 @@
+import { mt } from '../i18n/memory';
 import { ChatMemoryControls, Sources, useChatMemory } from './ChatMemoryControls';
 import type {
   AiModelChoice,
@@ -751,7 +752,7 @@ export function AiCompanion({
             hapticSelection();
             setModelSheetOpen(true);
           }}
-          accessibilityLabel={t('mobile.botModelBarA11y') + ' · 對話記憶'}
+          accessibilityLabel={t('mobile.botModelBarA11y') + ' · ' + mt('chatMemory')}
           hitSlop={6}
           style={({ pressed }) => [
             styles.modelPill,

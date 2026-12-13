@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+import { mt, MemoryInputError, validationLabel, registrationErrorLabel } from '../i18n/memory.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -10,7 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { formatApiError } from '../lib/client';
+import { ApiError, formatApiError } from '../lib/client';
 import { hapticSelection } from '../lib/haptics';
 import { useReducedMotion } from '../lib/useReducedMotion';
 import { useTheme } from '../theme/theme';
@@ -25,7 +27,7 @@ export function confirmAction(
   destructive = false,
 ) {
   Alert.alert(title, message, [
-    { text: '取消', style: 'cancel' },
+    { text: mt('cancel'), style: 'cancel' },
     { text: title, style: destructive ? 'destructive' : 'default', onPress: accept },
   ]);
 }
@@ -85,7 +87,7 @@ export function Sheet({
                   onPress={refresh}
                   style={{ minHeight: 44, justifyContent: 'center' }}
                 >
-                  <Text style={{ color: colors.accent, fontSize: 16 }}>更新</Text>
+                  <Text style={{ color: colors.accent, fontSize: 16 }}>{mt('refresh')}</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -106,7 +108,9 @@ export function Sheet({
               onPress={onClose}
               style={{ minHeight: 44, width: 60, alignItems: 'flex-end', justifyContent: 'center' }}
             >
-              <Text style={{ color: colors.accent, fontSize: 16, fontWeight: '600' }}>完成</Text>
+              <Text style={{ color: colors.accent, fontSize: 16, fontWeight: '600' }}>
+                {mt('done')}
+              </Text>
             </Pressable>
           </View>
           {error ? (
@@ -264,7 +268,7 @@ export function PickOne({
   items,
   selected,
   onChange,
-  empty = '不指定',
+  empty = mt('unspecified'),
 }: {
   title: string;
   items: { id: string; name: string }[];
@@ -274,7 +278,7 @@ export function PickOne({
 }) {
   const [open, setOpen] = useState(false);
   const name = items.find((i) => i.id === selected)?.name;
-  const subtitle = selected ? (name ?? '無法核對，請重新選取') : empty;
+  const subtitle = selected ? (name ?? mt('reselect')) : empty;
   return (
     <>
       <InsetRow
@@ -341,10 +345,15 @@ export function ProjectChoice({
   }, [client, workId, retry]);
   return (
     <>
-      <PickOne title="記憶項目" items={projects} selected={selected} onChange={onChange} />
+      <PickOne
+        title={mt('memoryProject')}
+        items={projects}
+        selected={selected}
+        onChange={onChange}
+      />
       {error && (
         <InsetRow
-          title="無法載入項目，點此重試"
+          title={mt('projectError')}
           onPress={() => {
             setRetry((x) => x + 1);
           }}
@@ -355,25 +364,42 @@ export function ProjectChoice({
   );
 }
 
+function failureText(error: unknown) {
+  if (error instanceof MemoryInputError) return mt(error.key);
+  if (error instanceof ApiError) {
+    if (error.status === 409) return mt('conflict');
+    if (error.code === 'validation_error') {
+      return (
+        validationLabel(error.body?.error.message ?? error.message) ?? t('errors.validation_error')
+      );
+    }
+    if (error.status >= 500) return t('common.unknownError');
+    return formatApiError(error);
+  }
+  const registration = registrationErrorLabel(error);
+  if (registration) return registration;
+  const message = formatApiError(error);
+  return error instanceof Error && error.message === message ? t('common.unknownError') : message;
+}
+
 export function useMacState<State, Action>(api: {
   list: () => Promise<State>;
   apply: (a: Action) => Promise<State>;
 }) {
   const [data, setData] = useState<State>();
-  const [error, setError] = useState('');
+  const [failure, setFailure] = useState<{ error: unknown }>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const run = useCallback(async (operation: () => Promise<State>) => {
     if (pending.current) return false;
     pending.current = true;
     setBusy(true);
-    setError('');
+    setFailure(undefined);
     try {
       setData(await operation());
       return true;
     } catch (err) {
-      const conflict = err && typeof err === 'object' && 'status' in err && err.status === 409;
-      setError(conflict ? 'Mac 上的版本已變更，請更新後再確認。' : formatApiError(err));
+      setFailure({ error: err });
       return false;
     } finally {
       pending.current = false;
@@ -384,6 +410,7 @@ export function useMacState<State, Action>(api: {
     void run(api.list);
   }, [api, run]);
   useEffect(refresh, [refresh]);
+  const error = failure ? failureText(failure.error) : '';
   return {
     data,
     run,
@@ -411,7 +438,7 @@ export function WorkChoice({
         .then(({ items }) => {
           if (live) {
             setError(false);
-            setWorks(items.map((w) => ({ id: w.id, name: w.title || '未命名作品' })));
+            setWorks(items.map((w) => ({ id: w.id, name: w.title })));
           }
         })
         .catch(() => {
@@ -426,8 +453,8 @@ export function WorkChoice({
   return (
     <>
       <Field
-        label="搜尋作品"
-        placeholder="輸入作品名稱"
+        label={mt('search')}
+        placeholder={mt('searchHint')}
         value={query}
         onChange={(s) => {
           setQuery(s);
@@ -435,9 +462,14 @@ export function WorkChoice({
         }}
       />
       {error ? (
-        <Note>無法讀取作品，請重新搜尋。</Note>
+        <Note>{mt('workError')}</Note>
       ) : (
-        <PickOne title="作品" items={works} selected={selected} onChange={onChange} />
+        <PickOne
+          title={mt('work')}
+          items={works.map((w) => ({ ...w, name: w.name || mt('untitled') }))}
+          selected={selected}
+          onChange={onChange}
+        />
       )}
     </>
   );
