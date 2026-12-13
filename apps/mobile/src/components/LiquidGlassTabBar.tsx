@@ -233,7 +233,7 @@ export function LiquidGlassTabBar({
               {options?.tabBarIcon?.({
                 focused: chosen,
                 color: chosen ? colors.ink : isDark ? '#A1A1A6' : '#656569',
-                size: 21,
+                size: 22,
               })}
             </Pressable>
           );

@@ -3,6 +3,12 @@ import React from 'react';
 import { Platform, Text, type ColorValue, type StyleProp, type ViewStyle } from 'react-native';
 
 const FALLBACK_GLYPHS: Readonly<Record<string, string>> = {
+  house: '⌂',
+  'house.fill': '⌂',
+  'book.pages': '📖',
+  'book.pages.fill': '📖',
+  'circle.grid.2x2': '∷',
+  'circle.grid.2x2.fill': '∷',
   'doc.text': '📄',
   'doc.text.fill': '📄',
   'photo.on.rectangle.angled': '🖼',
