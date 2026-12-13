@@ -423,4 +423,39 @@ void describe('Mobile Bot tools', () => {
     assert.equal(bot.snapshot().actionError, confirmationConflict);
     assert.deepEqual(bot.snapshot().tasks, [cancelled]);
   });
+
+  void it('emits one-shot scheduled/mutated completions only for tasks submitted by this session', async () => {
+    let latest: BotTask = task(1, 'queued');
+    let nextSend: BotTask = latest;
+    const bot = session({
+      send: () => Promise.resolve(nextSend),
+      list: () => Promise.resolve(page([latest])),
+    });
+    // Passive poll from another device must not trigger JIT reminder prompt
+    latest = { ...task(1, 'succeeded'), reminder_scheduled: true };
+    await bot.refresh();
+    assert.equal(bot.consumeReminderCompletion(), null);
+
+    // Locally submitted task settling to reminder_scheduled: true triggers 'scheduled' once
+    nextSend = task(2, 'queued');
+    await bot.send(delivery('每天晚上8点提醒我练习写作', null, null, 'follow', true));
+    assert.equal(bot.consumeReminderCompletion(), null);
+    latest = {
+      ...task(2, 'succeeded'),
+      reminder_scheduled: true,
+      steps: [{ label: '设置提醒', detail: '', status: 'succeeded' }],
+    };
+    await bot.refresh();
+    assert.equal(bot.consumeReminderCompletion(), 'scheduled');
+    assert.equal(bot.consumeReminderCompletion(), null);
+
+    // Locally submitted pause/cancel reminder triggers 'mutated' once
+    nextSend = {
+      ...task(3, 'succeeded'),
+      steps: [{ label: '设置提醒', detail: '', status: 'succeeded' }],
+    };
+    await bot.send(delivery('暂停练习写作提醒', null, null, 'follow', true));
+    assert.equal(bot.consumeReminderCompletion(), 'mutated');
+    assert.equal(bot.consumeReminderCompletion(), null);
+  });
 });

@@ -6,6 +6,7 @@ import { LiquidGlassView } from '../components/LiquidGlassView';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { TabBarIcon } from '../components/TabBarIcons';
 import { t, useLocale } from '../i18n';
+import { subscribeOpenBotScreen } from '../lib/botNavigation';
 import {
   padDestination,
   padSections,
@@ -50,6 +51,13 @@ export function PadSplitShell(): React.JSX.Element {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
+
+  useEffect(() => {
+    return subscribeOpenBotScreen(() => {
+      Keyboard.dismiss();
+      setDestination({ page: 'bot' });
+    });
+  }, []);
 
   useEffect(() => {
     if (status === 'unconfigured') {

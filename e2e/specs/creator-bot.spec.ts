@@ -386,7 +386,9 @@ test('手機更正記憶後，Mac 對話帶入有效版本與作品來源，忘�
   expect(JSON.stringify(upstream.seen[1]?.body)).not.toContain('標題採描述句');
 });
 
-test('手機交辦缺少時間的寫作提醒，Mac 確認，兩端只收到一條有效排程', async ({ desktop }) => {
+test('手機交辦缺少時間的寫作提醒，補充時間後一步建立，兩端只收到一條有效排程', async ({
+  desktop,
+}) => {
   const { page, backend, upstream } = desktop;
   await enableFakeAI(desktop);
   const phone = await pairPhone(desktop);
@@ -416,28 +418,26 @@ test('手機交辦缺少時間的寫作提醒，Mac 確認，兩端只收到一�
   upstream.script('anthropic', tool(''), tool('08:00'));
   const dialog = await openBot(page);
   await task('每天提醒我练习写作');
-  await expect(dialog.getByText(/要几点提醒/)).toBeVisible();
+  await expect(dialog.getByText(/几点提醒/)).toBeVisible();
   expect((await phone.bot.list()).items[0]?.steps[0]?.label).toBe('处理交办');
   expect((await phone.reminders.list()).rules).toEqual([]);
   const second = await task('早上八点');
   const row = dialog.getByRole('article').filter({ hasText: '早上八点' });
+  await expect(row).toContainText('已为你设好提醒');
   await expect(row).toContainText('08:00');
-  await expect(row).toContainText('America/Los_Angeles');
+  await expect(row).toContainText('练习写作');
   expect(JSON.stringify(upstream.seen[1]?.body)).toContain('每天提醒我练习写作');
-  const proposal = (await phone.bot.list()).items.find(
-    (item) => item.id === second.id,
-  )?.confirmation;
-  if (!proposal) throw new Error('Expected an actionable proposal');
-  const consent = { confirmation_id: proposal.id, approve: true };
   const agent = createClient({
     baseUrl: backend.baseUrl,
     token: backend.tokens.create({ name: '外部助手', scopes: ['read', 'write'] }).secret,
   });
-  await expect(agent.bot.resolve(second.id, consent)).rejects.toMatchObject({ status: 403 });
-  expect((await phone.reminders.list()).rules).toHaveLength(0);
-  await row.getByRole('button', { name: '確認', exact: true }).click();
-  await expect(row).toContainText('已创建并授权提醒');
-  expect((await phone.bot.resolve(second.id, consent)).status).toBe('succeeded');
+  await expect(
+    agent.bot.resolve(second.id, { confirmation_id: crypto.randomUUID(), approve: true }),
+  ).rejects.toMatchObject({ status: 403 });
+  const settled = (await phone.bot.list()).items.find((item) => item.id === second.id);
+  expect(settled?.status).toBe('succeeded');
+  expect(settled?.confirmation).toBeUndefined();
+  expect(settled?.reminder_scheduled).toBe(true);
   expect((await phone.reminders.list()).rules).toMatchObject([
     {
       authorized: true,

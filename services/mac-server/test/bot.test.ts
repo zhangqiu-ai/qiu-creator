@@ -446,18 +446,18 @@ it('counts the entire active library and filters results without trusting model 
 it('persists proposals over restart, rejects replacement, expiration and stale approvals', async () => {
   const home = temp();
   const one = await start(home);
-  const rule = { title: '練習寫作', frequency: 'daily', time: '08:00', channels: ['mac'] };
+  await one.client.memory.apply({ op: 'remember', scope: 'personal', content: '標題偏好：短句' });
   one.fake.script(
     'openai',
-    decision('reminder_create', rule),
-    decision('reminder_create', { ...rule, time: '09:00' }),
+    decision('memory_correct', { query: '標題偏好', content: '標題偏好：不超過十個字' }),
+    decision('memory_correct', { query: '標題偏好', content: '標題偏好：不超過八個字' }),
   );
-  const first = await wait(one.server, await one.client.bot.send(send('提醒我')));
-  const second = await wait(one.server, await one.client.bot.send(send('晚一個小時')));
+  const first = await wait(one.server, await one.client.bot.send(send('修改標題偏好為十個字')));
+  const second = await wait(one.server, await one.client.bot.send(send('改成八個字')));
   await expect(one.phone.bot.resolve(first.id, approval(first))).rejects.toMatchObject({
     status: 409,
   });
-  expect((await one.client.reminders.list()).rules).toHaveLength(0);
+  expect((await one.client.memory.list()).items[0]?.content).toBe('標題偏好：短句');
   await one.server.close();
   servers.delete(one.server);
   const two = await start(home);
@@ -467,12 +467,12 @@ it('persists proposals over restart, rejects replacement, expiration and stale a
   await expect(two.client.bot.resolve(second.id, approval(second, false))).rejects.toMatchObject({
     status: 409,
   });
-  expect((await two.client.reminders.list()).rules).toMatchObject([
-    { authorized: true, trigger: { time: '09:00' } },
+  expect((await two.client.memory.list()).items).toMatchObject([
+    { content: '標題偏好：不超過八個字', status: 'active' },
   ]);
   expect(two.fake.seen).toHaveLength(0);
-  two.fake.script('openai', decision('reminder_cancel', { query: '練習寫作' }));
-  const stop = await wait(two.server, await two.phone.bot.send(send('停下來')));
+  two.fake.script('openai', decision('memory_forget', { query: '不超過八個字' }));
+  const stop = await wait(two.server, await two.phone.bot.send(send('忘掉這條偏好')));
   two.server.db
     .prepare(
       "UPDATE bot_tasks SET state=json_set(state,'$.task.confirmation.expires_at',?) WHERE id=?",
@@ -481,7 +481,53 @@ it('persists proposals over restart, rejects replacement, expiration and stale a
   await expect(two.phone.bot.resolve(stop.id, approval(stop))).rejects.toMatchObject({
     status: 409,
   });
-  expect((await two.client.reminders.list()).rules[0]?.authorized).toBe(true);
+  expect((await two.client.memory.list()).items[0]?.status).toBe('active');
+});
+it('creates, recovers spoken time follow-ups, and pauses reminders in one step without confirmation cards', async () => {
+  const { phone, server, fake } = await start();
+  const ask = (text: string) =>
+    phone.bot.send({
+      ...send(text),
+      interface_language: 'zh-Hans',
+      timezone: 'Asia/Shanghai',
+    });
+
+  // Turn 1 asks naturally for time; Turn 2 recovers even if planner emits action: 'answer'
+  fake.script(
+    'openai',
+    decision('reminder_create', { title: '练习写作', frequency: 'daily', time: '' }),
+    decision('answer', { reply: '好的' }),
+    decision('reminder_cancel', { query: '练习写作' }),
+  );
+
+  const turn1 = await wait(server, await ask('每天提醒我练习写作'));
+  expect(turn1.status).toBe('succeeded');
+  expect(turn1.confirmation).toBeUndefined();
+  expect(turn1.reminder_scheduled).toBeUndefined();
+  expect(turn1.reply).toContain('几点提醒');
+  expect(turn1.reply).not.toContain('HH:mm');
+  expect((await phone.reminders.list()).rules).toHaveLength(0);
+
+  const turn2 = await wait(server, await ask('晚上 8 点'));
+  expect(turn2.status).toBe('succeeded');
+  expect(turn2.confirmation).toBeUndefined();
+  expect(turn2.reminder_scheduled).toBe(true);
+  expect(turn2.reply).toBe('好的，已为你设好提醒：每天 20:00 提醒你练习写作。');
+  expect((await phone.reminders.list()).rules).toMatchObject([
+    {
+      authorized: true,
+      channels: ['mobile', 'mac'],
+      trigger: { kind: 'daily', time: '20:00' },
+      timezone: 'Asia/Shanghai',
+    },
+  ]);
+
+  const paused = await wait(server, await ask('暂停练习写作提醒'));
+  expect(paused.status).toBe('succeeded');
+  expect(paused.confirmation).toBeUndefined();
+  expect(paused.reminder_scheduled).toBeUndefined();
+  expect(paused.reply).toContain('已暂停「练习写作」的提醒');
+  expect((await phone.reminders.list()).rules[0]?.authorized).toBe(false);
 });
 it('prevents writing through read-only or declined memory commands', async () => {
   const { client, phone, server, fake } = await start();
@@ -552,18 +598,18 @@ it('blocks a dependent approval when the recalled source was withdrawn on anothe
   if (!item) throw new Error('Expected a memory');
   fake.script(
     'openai',
-    decision('reminder_create', { title: '檢查短句標題', time: '08:00', frequency: 'daily' }),
+    decision('memory_remember', { content: '副標題也使用短句', scope: 'personal' }),
   );
   const proposal = await wait(
     server,
-    await phone.bot.send(send('每天早上八點提醒我檢查標題使用短句')),
+    await phone.bot.send(send('比照標題使用短句，記住副標題也使用短句')),
   );
   expect(proposal.memory_used?.some((x) => x.id === item.id)).toBe(true);
   await client.memory.apply({ op: 'forget', id: item.id, revision: item.revision });
   await expect(phone.bot.resolve(proposal.id, approval(proposal))).rejects.toMatchObject({
     status: 409,
   });
-  expect((await client.reminders.list()).rules).toHaveLength(0);
+  expect((await client.memory.list()).items).toHaveLength(0);
 });
 it('does not reuse expired facts in history or act on a mismatched project', async () => {
   const { client, phone, server, fake } = await start();

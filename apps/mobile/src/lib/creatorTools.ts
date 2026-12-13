@@ -1,17 +1,12 @@
 import type { Locale } from '@qiu-creator/i18n';
 
-const targets = [
-  'assets',
-  'settings',
-  'new-work',
-  'add-asset',
-  'connection',
-  'works',
-  'home',
-  'bot',
-] as const;
+export const toolCards = ['assets', 'new-work', 'add-asset'] as const;
+export type ToolCardTarget = (typeof toolCards)[number];
 
-export type ToolTarget = (typeof targets)[number];
+const searchableTargets = [...toolCards, 'connection', 'settings'] as const;
+type SearchableToolTarget = (typeof searchableTargets)[number];
+
+export type ToolTarget = SearchableToolTarget | 'works' | 'home' | 'bot';
 type ToolLabels = Record<ToolTarget | 'tools' | 'search' | 'empty', string>;
 
 export const toolLabels: Record<Locale, ToolLabels> = {
@@ -56,15 +51,12 @@ export const toolLabels: Record<Locale, ToolLabels> = {
   },
 };
 
-const keywords: Record<ToolTarget, string> = {
+const keywords: Record<SearchableToolTarget, string> = {
   assets: 'assets photos videos media 圖片 图片 照片 影片 視頻 视频',
   settings: 'preferences language theme appearance 語言 语言 外觀 外观 主題 主题 設置',
-  'new-work': 'create draft 新增作品 建立作品 寫作 写作 草稿',
+  'new-work': 'create draft work works 新增作品 建立作品 寫作 写作 草稿 作品',
   'add-asset': 'upload camera photo url 上傳 上传 拍照 相簿 相册 網址 链接',
   connection: 'connect pairing network wifi 配對 配对 網路 网络 連接',
-  works: 'articles projects 文章 全部作品 專案 项目',
-  home: 'assistant AI 創作助手 创作助手',
-  bot: 'shared tasks AI 共用 共享 機器人 机器人 任務 任务',
 };
 
 function normalize(text: string): string {
@@ -72,7 +64,7 @@ function normalize(text: string): string {
 }
 
 // Search all display names so changing the interface language never hides a familiar tool.
-const index = targets.map((target) => {
+const index = searchableTargets.map((target) => {
   const names = Object.values(toolLabels).map((labels) => normalize(labels[target]));
   const tokens = [...names, keywords[target].toLowerCase()].join(' ').split(' ');
   return { target, names, tokens };

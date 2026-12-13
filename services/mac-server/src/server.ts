@@ -499,6 +499,7 @@ async function buildExclusive(
   const reminders = new ReminderService(db, {
     suspended: () => backups.isRestoring,
     memory: (id) => memory.personal(id),
+    feed,
   });
   if (pendingRestore) reminders.afterRestore();
   memory.onWithdraw = (id) => {
@@ -566,6 +567,9 @@ async function buildExclusive(
         : false,
     bodyLimit: 8 * 1024 * 1024,
   }).withTypeProvider<ZodTypeProvider>();
+  reminders.setWarnLogger((msg, details) => {
+    app.log.warn(details ?? {}, msg);
+  });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
   // QC-089: give every request its own actor slot first, so services can

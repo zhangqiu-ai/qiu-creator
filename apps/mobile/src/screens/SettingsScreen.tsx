@@ -1,6 +1,5 @@
 import { mt } from '../i18n/memory';
 import { MemorySettings } from '../components/MemorySettings';
-import { ReminderSettings } from '../components/ReminderSettings';
 import type {
   AiModelChoice,
   AiOutputLanguage,
@@ -166,7 +165,7 @@ export function SettingsScreen({
   const [selectedModel, setSelectedModel] = useState<AiModelChoice | null>(null);
   const [outputLanguage, setOutputLanguage] = useState<AiOutputLanguage>('follow');
   const [savingPref, setSavingPref] = useState(false);
-  const [management, setManagement] = useState<'memory' | 'reminders'>();
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const [modelSheetOpen, setModelSheetOpen] = useState(false);
 
   // Picker sheets
@@ -525,15 +524,7 @@ export function SettingsScreen({
               title={mt('memory')}
               chevron
               onPress={() => {
-                setManagement('memory');
-              }}
-            />
-            <SettingsRow
-              icon="bell"
-              title={mt('reminders')}
-              chevron
-              onPress={() => {
-                setManagement('reminders');
+                setMemoryOpen(true);
               }}
             />
             <SettingsRow
@@ -718,17 +709,10 @@ export function SettingsScreen({
         }}
       />
 
-      {management === 'memory' && (
+      {memoryOpen && (
         <MemorySettings
           onClose={() => {
-            setManagement(undefined);
-          }}
-        />
-      )}
-      {management === 'reminders' && (
-        <ReminderSettings
-          onClose={() => {
-            setManagement(undefined);
+            setMemoryOpen(false);
           }}
         />
       )}

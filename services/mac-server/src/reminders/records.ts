@@ -12,6 +12,7 @@ export interface RuleRow {
   goal_id: string;
   config: string;
   authorized_by: string | null;
+  authorized_at?: string | null;
   created_at: string;
   next_at: string | null;
   last_at: string | null;
@@ -25,6 +26,56 @@ export type NoticeRow = Omit<
   occurrence: string;
 };
 
+export function ruleUpdatedAt(row: Pick<RuleRow, 'authorized_at' | 'created_at'>): string {
+  return row.authorized_at ?? row.created_at;
+}
+
+export function isLocalScheduleEligible(
+  rule: Pick<ReminderRule, 'trigger' | 'condition' | 'quiet'>,
+): boolean {
+  return (
+    rule.condition === 'always' &&
+    rule.quiet === null &&
+    (rule.trigger.kind === 'daily' ||
+      rule.trigger.kind === 'weekly' ||
+      rule.trigger.kind === 'once')
+  );
+}
+
+const LOCAL_SYNC_PREFIX = 'reminder_local_sync:';
+
+function hasSettingsTable(db: Db): boolean {
+  return !!db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_settings'")
+    .get();
+}
+
+export function setLocalSync(db: Db, deviceId: string, syncedAt: string, now: string): void {
+  if (!hasSettingsTable(db)) return;
+  db.prepare(
+    `INSERT INTO app_settings(key,value,updated_at) VALUES (?,?,?)
+     ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`,
+  ).run(LOCAL_SYNC_PREFIX + deviceId, syncedAt, now);
+}
+
+export function getLocalSync(db: Db, deviceId: string): string | null {
+  if (!hasSettingsTable(db)) return null;
+  return (
+    db
+      .prepare<[string], { value: string }>('SELECT value FROM app_settings WHERE key=?')
+      .get(LOCAL_SYNC_PREFIX + deviceId)?.value ?? null
+  );
+}
+
+export function clearLocalSync(db: Db, deviceId?: string): void {
+  if (!hasSettingsTable(db)) return;
+  if (deviceId) {
+    db.prepare('DELETE FROM app_settings WHERE key=?').run(LOCAL_SYNC_PREFIX + deviceId);
+  } else {
+    db.prepare('DELETE FROM app_settings WHERE key LIKE ?').run(LOCAL_SYNC_PREFIX + '%');
+  }
+}
+
 export function readRule(row: RuleRow): ReminderRule {
   const { id, goal_id, created_at, next_at, authorized_by } = row;
   const config = JSON.parse(row.config) as Pick<
@@ -35,6 +86,7 @@ export function readRule(row: RuleRow): ReminderRule {
     id,
     goal_id,
     created_at,
+    updated_at: ruleUpdatedAt(row),
     authorized: authorized_by !== null,
     next_at: authorized_by ? next_at : null,
     ...config,

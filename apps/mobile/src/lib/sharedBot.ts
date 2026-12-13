@@ -69,6 +69,7 @@ export function mergeTasks(current: BotTask[], incoming: BotTask[]): BotTask[] {
         old.work_id === task.work_id &&
         old.work_title === task.work_title &&
         old.next_run_at === task.next_run_at &&
+        old.reminder_scheduled === task.reminder_scheduled &&
         old.engine === task.engine &&
         JSON.stringify(old.confirmation) === JSON.stringify(task.confirmation) &&
         JSON.stringify(old.results) === JSON.stringify(task.results) &&
@@ -125,6 +126,7 @@ export class SharedBotSession {
   };
   private latestSeq = 0;
   private refreshId: symbol | undefined;
+  private readonly submittedIds = new Set<string>();
   private readonly api: BotApi;
 
   constructor(api: BotApi) {
@@ -248,6 +250,7 @@ export class SharedBotSession {
     this.update({ sending: true, actionError: null });
     try {
       const task = await this.api.send(request.input);
+      this.submittedIds.add(task.id);
       this.update({
         tasks: mergeTasks(this.state.tasks, [task]),
         unconfirmed: null,
@@ -264,6 +267,30 @@ export class SharedBotSession {
     } finally {
       this.update({ sending: false });
     }
+  }
+
+  consumeReminderCompletion(): 'scheduled' | 'mutated' | null {
+    if (this.submittedIds.size === 0) return null;
+    let outcome: 'scheduled' | 'mutated' | null = null;
+    for (const task of this.state.tasks) {
+      if (!this.submittedIds.has(task.id) || activeTask(task)) continue;
+      this.submittedIds.delete(task.id);
+      if (task.status !== 'succeeded') continue;
+      if (task.reminder_scheduled) {
+        outcome = 'scheduled';
+      } else if (
+        outcome !== 'scheduled' &&
+        task.steps.some(
+          (step) =>
+            step.label === '設定提醒' ||
+            step.label === '设置提醒' ||
+            step.label === 'Manage reminder',
+        )
+      ) {
+        outcome = 'mutated';
+      }
+    }
+    return outcome;
   }
 
   async resolve(task: BotTask, approve: boolean) {

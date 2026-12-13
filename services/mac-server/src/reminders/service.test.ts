@@ -473,3 +473,73 @@ it('rejects expired and consumed one-shot rules but allows a future one after re
   expect(deliveries).toHaveLength(2);
   expect(list().notifications[0]?.rule_id).toBe(future);
 });
+
+it('skips duplicate APNs pushes for locally synced unconditional clock rules while preserving unsynced and conditional pushes', async () => {
+  const events: Array<{ entity: string; action: string }> = [];
+  const feedStub = {
+    record: (entity: string, _id: string, action: string) => {
+      events.push({ entity, action });
+    },
+  };
+  service = new ReminderService(db, {
+    now: () => now,
+    feed: feedStub as unknown as import('../events/change-feed.js').ChangeFeed,
+    send: (delivery) => {
+      deliveries.push(delivery);
+      return Promise.resolve(result);
+    },
+  });
+
+  const syncedPhone = phone();
+  const unsyncedPhone = phone();
+  apply(registration, syncedPhone);
+  apply({ ...registration, token: 'cc'.repeat(32) }, unsyncedPhone);
+  expect(events).toEqual([]);
+
+  const goalId = goal({ title: '练习写作' });
+  rule(goalId, {
+    trigger: { kind: 'daily', time: '20:00' },
+    timezone: 'Asia/Shanghai',
+    channels: ['mobile', 'mac'],
+    condition: 'always',
+  });
+  expect(events.map((e) => e.action)).toEqual(['reminders.changed', 'reminders.changed']);
+
+  const snapshot = service.list(syncedPhone);
+  expect(snapshot.synced_at).toBe(new Date(now).toISOString());
+  if (!snapshot.synced_at) throw new Error('missing synced_at');
+  apply({ type: 'sync_local', local_synced_at: snapshot.synced_at }, syncedPhone);
+  expect(events).toHaveLength(2);
+
+  // Advance to 20:00 Asia/Shanghai (12:00 UTC next day: 2026-12-13T12:00:00.000Z)
+  now = Date.parse('2026-12-13T12:00:00.000Z');
+  await service.tick();
+
+  // Mac delivery + unsyncedPhone APNs delivery happen; syncedPhone is skipped because local iOS handles it!
+  expect(deliveries).toHaveLength(2);
+  expect(deliveries.some((d) => d.channel === 'mac')).toBe(true);
+  const mobileDeliveries = deliveries.filter(
+    (d): d is Extract<Delivery, { channel: 'mobile' }> => d.channel === 'mobile',
+  );
+  expect(mobileDeliveries).toHaveLength(1);
+  expect(mobileDeliveries[0]?.device.token).toBe('cc'.repeat(32));
+  expect(mobileDeliveries[0]?.title).toBe('练习写作');
+
+  // Conditional rules (not_published_today) still push APNs to BOTH devices even when locally synced
+  deliveries = [];
+  now = Date.parse('2026-12-13T12:05:00.000Z');
+  const condGoalId = goal({ title: '今日发文检查' });
+  rule(condGoalId, {
+    trigger: { kind: 'daily', time: '21:00' },
+    timezone: 'Asia/Shanghai',
+    channels: ['mobile'],
+    condition: 'not_published_today',
+  });
+  const condSnapshot = service.list(syncedPhone);
+  if (!condSnapshot.synced_at) throw new Error('missing synced_at');
+  apply({ type: 'sync_local', local_synced_at: condSnapshot.synced_at }, syncedPhone);
+
+  now = Date.parse('2026-12-13T13:00:00.000Z');
+  await service.tick();
+  expect(deliveries).toHaveLength(2);
+});

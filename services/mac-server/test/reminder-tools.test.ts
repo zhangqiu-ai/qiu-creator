@@ -3,9 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Principal } from '../src/auth/token-service.js';
 import {
   confirmReminder,
+  executeReminder,
+  parseSpokenClock,
   planReminder,
+  resolveSpokenReminderInput,
   type ReminderInput,
   type ReminderPending,
+  type ReminderTurnContext,
 } from '../src/bot/reminder-tools.js';
 import { openDatabase, type Db } from '../src/db/database.js';
 import { ReminderService } from '../src/reminders/service.js';
@@ -58,8 +62,20 @@ function plan(
   actor = owner,
   lang: Parameters<typeof planReminder>[3] = 'en',
   zone = 'UTC',
+  context?: ReminderTurnContext,
 ) {
-  return planReminder(service, actor, { ...empty, ...fields }, lang, zone);
+  return planReminder(service, actor, { ...empty, ...fields }, lang, zone, context);
+}
+function execute(
+  fields: Partial<ReminderInput>,
+  actor = owner,
+  lang: Parameters<typeof executeReminder>[3] = 'en',
+  zone = 'UTC',
+  context?: ReminderTurnContext,
+) {
+  return db.transaction(() =>
+    executeReminder(service, actor, { ...empty, ...fields }, lang, zone, context),
+  )();
 }
 function approval(fields: Partial<ReminderInput>, actor = owner) {
   const { reply, pending } = plan(fields, actor);
@@ -80,11 +96,145 @@ function firstRule() {
   return rule;
 }
 
+describe('one-step execution and spoken time resolution', () => {
+  it('executes create, update, pause, and resume in one step with natural replies and zero debug dumps', () => {
+    const created = execute(
+      { title: '练习写作', frequency: 'daily', time: '20:00' },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+    );
+    expect(created.scheduled).toBe(true);
+    expect(created.reply).toBe('好的，已为你设好提醒：每天 20:00 提醒你练习写作。');
+    expect(created.reply).not.toContain('已授权');
+    expect(created.reply).not.toContain('尚未登记');
+    expect(created.reply).not.toContain('Asia/Shanghai');
+    expect(created.reply).not.toContain('无条件');
+    expect(created.reply).not.toContain('"练习写作"');
+    expect(firstRule()).toMatchObject({
+      authorized: true,
+      channels: ['mobile', 'mac'],
+      trigger: { kind: 'daily', time: '20:00' },
+      timezone: 'Asia/Shanghai',
+    });
+
+    const paused = execute(
+      { action: 'reminder_cancel', query: '练习写作' },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+    );
+    expect(paused.scheduled).toBe(false);
+    expect(paused.reply).toContain('已暂停「练习写作」的提醒');
+    expect(firstRule().authorized).toBe(false);
+
+    const resumed = execute(
+      { action: 'reminder_resume', query: '练习写作' },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+    );
+    expect(resumed.scheduled).toBe(true);
+    expect(resumed.reply).toContain('已恢复「练习写作」的提醒（每天 20:00）');
+    expect(firstRule().authorized).toBe(true);
+
+    const updated = execute(
+      { action: 'reminder_update', query: '练习写作', time: '21:30' },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+    );
+    expect(updated.scheduled).toBe(true);
+    expect(updated.reply).toBe('好的，已将「练习写作」的提醒更新为每天 21:30。');
+  });
+
+  it('parses colloquial evening/afternoon clocks, relative offsets, and 2-turn follow-ups without HH:mm prompts', () => {
+    // Set wall clock to 2026-12-13 19:18:00 Asia/Shanghai (11:18:00Z)
+    const nowShanghai = Date.parse('2026-12-13T11:18:00.000Z');
+    vi.setSystemTime(new Date(nowShanghai));
+
+    // Turn 1: missing time -> natural conversational question (no "HH:mm")
+    const turn1 = execute(
+      { title: '练习写作', frequency: 'daily', time: '' },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+      { rawText: '每天提醒我练习写作', now: nowShanghai },
+    );
+    expect(turn1.scheduled).toBe(false);
+    expect(turn1.reply).toContain('想让我每天几点提醒你练习写作');
+    expect(turn1.reply).not.toContain('HH:mm');
+
+    // Turn 2: follow-up "晚上 8 点" recovers title & daily frequency from turn 1
+    const turn2 = execute(
+      { title: '', frequency: '', time: '' },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+      {
+        rawText: '晚上 8 点',
+        history: [{ text: '每天提醒我练习写作', reply: turn1.reply }],
+        now: nowShanghai,
+      },
+    );
+    expect(turn2.scheduled).toBe(true);
+    expect(turn2.reply).toBe('好的，已为你设好提醒：每天 20:00 提醒你练习写作。');
+
+    // Ambiguous "7点23分" / "7:23" at 19:18 local afternoon/evening -> resolves to 19:23 (not 07:23!)
+    expect(parseSpokenClock('7点23分')).toMatchObject({ hour: 7, minute: 23, period: 'none' });
+    expect(
+      resolveSpokenReminderInput({ ...empty, title: '练习', frequency: 'daily' }, 'Asia/Shanghai', {
+        rawText: '7点23分',
+        now: nowShanghai,
+      }).time,
+    ).toBe('19:23');
+    expect(
+      resolveSpokenReminderInput({ ...empty, title: '练习', frequency: 'daily' }, 'Asia/Shanghai', {
+        rawText: '7:23',
+        now: nowShanghai,
+      }).time,
+    ).toBe('19:23');
+    expect(
+      resolveSpokenReminderInput({ ...empty, title: '练习', frequency: 'daily' }, 'Asia/Shanghai', {
+        rawText: '早上7点23分',
+        now: nowShanghai,
+      }).time,
+    ).toBe('07:23');
+
+    const oneShot723 = execute(
+      { title: '复盘笔记', frequency: '', time: '' },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+      { rawText: '7点23分提醒我复盘笔记', now: nowShanghai },
+    );
+    expect(oneShot723.scheduled).toBe(true);
+    expect(oneShot723.reply).toBe('好的，已为你设好提醒：今天 19:23 提醒你复盘笔记。');
+
+    // Relative offset: "半小时后" -> once at 19:48 Asia/Shanghai
+    const relative = resolveSpokenReminderInput({ ...empty, title: '喝水' }, 'Asia/Shanghai', {
+      rawText: '半小时后提醒我喝水',
+      now: nowShanghai,
+    });
+    expect(relative.frequency).toBe('once');
+    expect(relative.time).toBe('2026-12-13T19:48:00+08:00');
+
+    // Tomorrow morning: "明早9点半" -> once at tomorrow 09:30 Asia/Shanghai
+    const tomorrow = resolveSpokenReminderInput({ ...empty, title: '早会' }, 'Asia/Shanghai', {
+      rawText: '明早9点半提醒我早会',
+      now: nowShanghai,
+    });
+    expect(tomorrow.frequency).toBe('once');
+    expect(tomorrow.time).toBe('2026-12-14T09:30:00+08:00');
+  });
+});
+
 describe('reminder proposals', () => {
-  it('asks instead of guessing a name, daily recurrence, time or time zone', () => {
-    expect(plan({ ...daily, title: '' }).reply).toMatch(/name/);
+  it('asks naturally instead of guessing a name, daily recurrence, time or time zone', () => {
+    expect(plan({ ...daily, title: '' }).reply).toMatch(/What should I remind you about/);
     expect(plan({ ...daily, frequency: '' }, owner, 'zh-Hant').reply).toContain('每週');
     expect(plan({ ...daily, time: '' }, owner, 'zh-Hans').reply).toContain('几点');
+    expect(plan({ ...daily, time: '' }, owner, 'zh-Hans').reply).not.toContain('HH:mm');
     expect(plan(daily, owner, 'en', '').pending).toBeUndefined();
     expect(state().goals).toHaveLength(0);
   });
@@ -109,7 +259,7 @@ describe('reminder proposals', () => {
     ])
       expect(plan({ ...daily, ...change }).pending, JSON.stringify(change)).toBeUndefined();
   });
-  it('uses the author device and actual weekly calendar, without writing until confirmed', () => {
+  it('uses default mobile+mac channels and actual weekly calendar with natural phrasing', () => {
     const input = {
       ...daily,
       frequency: 'weekly',
@@ -121,29 +271,26 @@ describe('reminder proposals', () => {
     expect(reply).toContain('週日');
     expect(reply).toContain('週六');
     expect(reply).toContain('09:00');
-    expect(reply).toContain('Asia/Taipei');
-    expect(reply).toContain('當天無發布紀錄');
-    expect(reply).toContain('尚未登記');
+    expect(reply).toContain('當天尚未發布');
+    expect(reply).not.toContain('尚未登記');
     expect(state().goals).toHaveLength(0);
     expect(JSON.stringify(pending)).not.toContain(phone.name);
-    expect(confirm(approval(input, phone), phone, 'zh-Hans')).toContain('尚未登记');
+    expect(confirm(approval(input, phone), phone, 'zh-Hans')).toContain('已为你设好提醒');
     expect(firstRule()).toMatchObject({
       authorized: true,
-      channels: ['mobile'],
+      channels: ['mobile', 'mac'],
       next_at: '2027-01-09T01:00:00.000Z',
       condition: 'not_published_today',
     });
   });
-  it('does not leak registration data or pretend to know other devices', () => {
+  it('does not leak registration tokens and schedules across mobile and Mac by default', () => {
     const token = 'ab'.repeat(32);
     service.apply({ type: 'register_device', token, environment: 'sandbox' }, phone);
     const extraFields = { ...daily, token };
     const proposal = plan(extraFields, phone);
-    expect(proposal.reply).toContain('This device is registered');
     expect(JSON.stringify(proposal)).not.toContain(token);
-    expect(plan({ ...daily, channels: ['mobile'] }, owner).reply).toMatch(/Check registration/);
     confirm(approval(daily));
-    expect(firstRule().channels).toEqual(['mac']);
+    expect(firstRule().channels).toEqual(['mobile', 'mac']);
   });
   it('shows a single absolute instant in the configured zone and rechecks expiration', () => {
     const input = {
@@ -166,7 +313,7 @@ describe('reminder proposals', () => {
     const list = plan({ action: 'reminder_list', query: '文章' }, owner, 'zh-Hans');
     expect(list.reply).toContain('發布文章');
     expect(list.reply).not.toContain('影片');
-    expect(list.reply).toContain('已授权');
+    expect(list.reply).not.toContain('已授权');
     expect(list.pending).toBeUndefined();
     expect(plan({ ...stop, query: '发布' }).reply).toContain('Multiple');
     expect(plan(stop).reply).toContain('No matching');
@@ -179,18 +326,18 @@ describe('reminder proposals', () => {
 });
 
 describe('transactional reminder confirmation', () => {
-  it('stops without deleting and only reauthorizes after fresh confirmation', () => {
+  it('stops without deleting and can resume cleanly', () => {
     const create = approval(daily);
     confirm(create);
     expect(() => confirm(create)).toThrow();
     const { id } = firstRule();
     const pending = approval(stop);
     expect(firstRule().authorized).toBe(true);
-    expect(confirm(pending)).toContain('stopped');
+    expect(confirm(pending)).toContain('Paused');
     expect(firstRule()).toMatchObject({ id, authorized: false });
     expect(plan(edit).pending).toBeUndefined();
     const again = approval(resume);
-    expect(confirm(again)).toContain('authorized again');
+    expect(confirm(again)).toContain('Resumed');
     expect(firstRule()).toMatchObject({ id, authorized: true });
     expect(() => confirm(pending)).toThrow();
     expect(state().rules).toHaveLength(1);
@@ -241,15 +388,15 @@ describe('transactional reminder confirmation', () => {
     expect(state().rules.every((r) => r.authorized)).toBe(true);
   });
   it('revokes the previous schedule and its retry when renaming without affecting another goal', async () => {
-    confirm(approval({ ...daily, title: 'Other', time: '12:00' }));
-    confirm(approval(daily));
+    confirm(approval({ ...daily, title: 'Other', time: '12:00', channels: ['mac'] }));
+    confirm(approval({ ...daily, channels: ['mac'] }));
     const { id } = firstRule();
     vi.setSystemTime(new Date('2027-01-03T09:00:00Z'));
     await service.tick();
     expect(state().notifications[0]?.status).toBe('retry');
     const changes = { ...edit, title: 'Revised' };
     const summary = plan(changes).reply;
-    for (const field of ['Draft', 'Revised', '09:00', '11:00']) expect(summary).toContain(field);
+    for (const field of ['Revised', '11:00']) expect(summary).toContain(field);
     expect(confirm(approval(changes))).toContain('Revised');
     expect(state().rules.find((r) => r.id === id)?.authorized).toBe(false);
     expect(state().notifications[0]?.status).toBe('cancelled');
@@ -281,7 +428,7 @@ describe('transactional reminder confirmation', () => {
     expect(
       plan({ ...edit, time: '09:00', weekdays: [1, 2], channels: ['mac', 'mobile'] }).pending,
     ).toBeUndefined();
-    expect(plan(edit).reply).toContain('21:00');
+    expect(plan(edit).reply).toContain('11:00');
     confirm(approval(edit));
     expect(firstRule()).toMatchObject({
       ...prior,

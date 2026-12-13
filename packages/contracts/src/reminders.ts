@@ -76,6 +76,11 @@ export const ReminderActionSchema = z.discriminatedUnion('type', [
     type: z.literal('register_device'),
     token: z.string().regex(/^(?:[A-Fa-f0-9]{2}){16,256}$/),
     environment: z.enum(['sandbox', 'production']),
+    local_synced_at: TimestampSchema.optional(),
+  }),
+  z.strictObject({
+    type: z.literal('sync_local'),
+    local_synced_at: TimestampSchema,
   }),
   z.strictObject({ type: z.literal('unregister_device') }),
   z.strictObject({ type: z.literal('ack'), notification_id: IdSchema }),
@@ -96,6 +101,7 @@ export const ReminderRuleSchema = z.strictObject({
   quiet,
   authorized: z.boolean(),
   created_at: TimestampSchema,
+  updated_at: TimestampSchema.optional(),
   next_at: TimestampSchema.nullable(),
 });
 export const ReminderNotificationSchema = z.strictObject({
@@ -126,6 +132,7 @@ export const ReminderStateSchema = z.strictObject({
   notifications: z.array(ReminderNotificationSchema),
   decisions: z.array(ReminderDecisionSchema),
   device_registered: z.boolean(),
+  synced_at: TimestampSchema.optional(),
 });
 export type ReminderTrigger = z.infer<typeof ReminderTriggerSchema>;
 export type ReminderChannel = z.infer<typeof channel>;

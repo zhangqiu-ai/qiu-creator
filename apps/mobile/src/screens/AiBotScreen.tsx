@@ -63,6 +63,10 @@ import { ChatMemoryControls, Sources, useChatMemory } from '../components/ChatMe
 import { homeRequest, runHomeRequest, MissingHomeTask } from '../lib/homeChat';
 import { BotAction, BotNotices, SharedBotConversation } from '../components/SharedBotConversation';
 import { useSharedBot } from '../components/useSharedBot';
+import {
+  ensureMobileRemindersOnDevice,
+  syncLocalRemindersOnDevice,
+} from '../lib/mobileReminderRuntime';
 import { delivery, readTarget } from '../lib/sharedBot';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { formatWhen, t, useLocale } from '../i18n';
@@ -210,6 +214,15 @@ function AssistantSession({
     shared && focused && isConnected,
     endpointEpoch,
   );
+  useEffect(() => {
+    if (!shared || !isConnected) return;
+    const outcome = bot.consumeReminderCompletion();
+    if (outcome === 'scheduled') {
+      void ensureMobileRemindersOnDevice(client.reminders, { interactive: true });
+    } else if (outcome === 'mutated') {
+      void syncLocalRemindersOnDevice(client.reminders);
+    }
+  }, [shared, isConnected, feed.tasks, bot, client]);
   const [checking, setChecking] = useState(false);
   const { theme } = useTheme();
   const { colors, v2, isDark, hairline } = theme;

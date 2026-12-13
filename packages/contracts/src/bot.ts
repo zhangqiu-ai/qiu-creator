@@ -29,6 +29,7 @@ export const BotTaskSchema = z.object({
     .array(z.strictObject({ id: IdSchema, title: z.string(), type: WorkTypeSchema }))
     .optional(),
   memory_used: z.array(MemoryUseSchema).optional(),
+  reminder_scheduled: z.boolean().optional(),
   id: IdSchema,
   seq: z.number().int().positive(),
   text: z.string(),

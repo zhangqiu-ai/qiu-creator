@@ -471,7 +471,7 @@ export function ReminderSettings({
           const input = await deviceRegistration({
             request: async () => {
               const result = await Notifications.requestPermissionsAsync({
-                ios: { allowAlert: true, allowSound: false, allowBadge: false },
+                ios: { allowAlert: true, allowSound: true, allowBadge: false },
               });
               setPermission(result.granted);
               return result;

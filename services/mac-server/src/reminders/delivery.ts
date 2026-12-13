@@ -7,12 +7,14 @@ export interface Device {
   token: string;
   environment: 'sandbox' | 'production';
 }
+export type WarnLogger = (message: string, details?: Record<string, unknown>) => void;
 export type Delivery = { id: string; valid: () => boolean } & (
-  { channel: 'mac'; message: string } | { channel: 'mobile'; device: Device }
+  | { channel: 'mac'; message: string }
+  | { channel: 'mobile'; device: Device; title?: string; message?: string }
 );
 export type Result =
   'accepted' | 'transient' | 'invalid_device' | 'rejected' | 'unconfigured' | 'cancelled';
-export type Sender = (delivery: Delivery) => Promise<Result>;
+export type Sender = (delivery: Delivery, warn?: WarnLogger) => Promise<Result>;
 
 const credentials = z.object({
   teamId: z.string().regex(/^[A-Z0-9]{10}$/),
@@ -42,20 +44,49 @@ export function providerToken(config: Credentials, issued: number) {
 // Only the short-lived bearer is cached. The signing key stays in the operator's
 // Keychain entry and is never exposed by the management API or subprocess argv.
 const cache = new Map<string, { issued: number; bearer: string; topic: string }>();
-async function authorization(environment: Device['environment']) {
+async function authorization(environment: Device['environment'], warn?: WarnLogger) {
   const issued = Math.floor(Date.now() / 1000);
   const prior = cache.get(environment);
   if (prior && issued >= prior.issued && issued - prior.issued < 3000) return prior;
-  const { Entry } = await import('@napi-rs/keyring');
-  const raw = new Entry('com.qiu-creator.creatorhub.apns', environment).getPassword();
-  if (!raw) return null;
-  const config = credentials.parse(JSON.parse(raw));
-  const auth = { issued, bearer: providerToken(config, issued), topic: config.topic };
-  cache.set(environment, auth);
-  return auth;
+  let raw: string | null;
+  try {
+    const { Entry } = await import('@napi-rs/keyring');
+    raw = new Entry('com.qiu-creator.creatorhub.apns', environment).getPassword();
+  } catch (err) {
+    warn?.('APNs Keychain lookup failed', {
+      environment,
+      error: err instanceof Error ? err.name : 'keyring_error',
+    });
+    return null;
+  }
+  if (!raw) {
+    warn?.('APNs Keychain credentials not configured', {
+      service: 'com.qiu-creator.creatorhub.apns',
+      environment,
+    });
+    return null;
+  }
+  try {
+    const config = credentials.parse(JSON.parse(raw));
+    const auth = { issued, bearer: providerToken(config, issued), topic: config.topic };
+    cache.set(environment, auth);
+    return auth;
+  } catch {
+    warn?.('APNs Keychain credentials failed validation', { environment });
+    return null;
+  }
 }
 
-export function pushRequest(id: string, device: Device, topic: string, bearer: string) {
+export function pushRequest(
+  id: string,
+  device: Device,
+  topic: string,
+  bearer: string,
+  alert?: { title?: string; body?: string },
+  nowSeconds = Math.floor(Date.now() / 1000),
+) {
+  const title = alert?.title?.trim() || '秋哥創作台';
+  const body = alert?.body?.trim() || '有新的創作提醒，請開啟 App 查看。';
   return {
     origin:
       device.environment === 'sandbox'
@@ -70,11 +101,14 @@ export function pushRequest(id: string, device: Device, topic: string, bearer: s
       'apns-id': id,
       'apns-collapse-id': id,
       'apns-priority': '10',
-      'apns-expiration': '0',
+      'apns-expiration': String(nowSeconds + 3600),
       'content-type': 'application/json',
     },
     body: JSON.stringify({
-      aps: { alert: { title: '秋哥創作台', body: '有新的創作提醒，請開啟 App 查看。' } },
+      aps: {
+        alert: { title, body },
+        sound: 'default',
+      },
       notification_id: id,
     }),
   };
@@ -88,12 +122,18 @@ export function responseResult(status: number, reason?: string): Result {
   return 'rejected';
 }
 
-async function push(delivery: Extract<Delivery, { channel: 'mobile' }>): Promise<Result> {
-  const { device, id } = delivery;
-  const auth = await authorization(device.environment).catch(() => null);
+async function push(
+  delivery: Extract<Delivery, { channel: 'mobile' }>,
+  warn?: WarnLogger,
+): Promise<Result> {
+  const { device, id, title, message } = delivery;
+  const auth = await authorization(device.environment, warn);
   if (!auth) return 'unconfigured';
-  const payload = pushRequest(id, device, auth.topic, auth.bearer);
-  return sendRequest(payload, delivery.valid, device.environment);
+  const payload = pushRequest(id, device, auth.topic, auth.bearer, {
+    title,
+    body: message,
+  });
+  return sendRequest(payload, delivery.valid, device.environment, warn);
 }
 
 /** The production caller derives the endpoint solely from the environment enum. */
@@ -101,6 +141,7 @@ export function sendRequest(
   payload: ReturnType<typeof pushRequest>,
   valid: () => boolean,
   environment: Device['environment'],
+  warn?: WarnLogger,
 ): Promise<Result> {
   if (!valid()) return Promise.resolve('cancelled');
   return new Promise<Result>((resolve) => {
@@ -114,9 +155,11 @@ export function sendRequest(
       resolve(result);
     };
     const timer = setTimeout(() => {
+      warn?.('APNs HTTP/2 request timed out', { environment });
       finish('transient');
     }, 10_000);
-    session.on('error', () => {
+    session.on('error', (err: NodeJS.ErrnoException) => {
+      warn?.('APNs HTTP/2 session error', { environment, code: err.code ?? 'http2_error' });
       finish('transient');
     });
     session.once('close', () => {
@@ -134,7 +177,8 @@ export function sendRequest(
         request.on('response', (headers) => {
           status = headers[':status'] ?? 0;
         });
-        request.on('error', () => {
+        request.on('error', (err: NodeJS.ErrnoException) => {
+          warn?.('APNs HTTP/2 stream error', { environment, code: err.code ?? 'stream_error' });
           finish('transient');
         });
         request.setEncoding('utf8');
@@ -149,6 +193,9 @@ export function sendRequest(
             /* Empty on success. */
           }
           if (reason === 'ExpiredProviderToken') cache.delete(environment);
+          if (status !== 200) {
+            warn?.('APNs push not accepted', { environment, status, reason: reason ?? null });
+          }
           finish(status ? responseResult(status, reason) : 'transient');
         });
         request.end(payload.body);
@@ -185,7 +232,7 @@ function mac(message: string): Promise<Result> {
   });
 }
 
-export const sendNative: Sender = async (delivery) => {
+export const sendNative: Sender = async (delivery, warn) => {
   if (
     process.platform !== 'darwin' ||
     process.env['VITEST'] !== undefined ||
@@ -196,5 +243,5 @@ export const sendNative: Sender = async (delivery) => {
   )
     return 'unconfigured';
   if (!delivery.valid()) return 'cancelled';
-  return delivery.channel === 'mac' ? mac(delivery.message) : push(delivery);
+  return delivery.channel === 'mac' ? mac(delivery.message) : push(delivery, warn);
 };

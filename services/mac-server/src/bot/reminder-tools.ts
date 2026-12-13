@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
   ReminderActionSchema,
+  type BotTask,
   type ReminderGoal,
   type ReminderRule,
   type ReminderState,
@@ -10,9 +11,11 @@ import { foldForSearch } from '@qiu-creator/domain/search';
 import { z } from 'zod';
 import type { Principal } from '../auth/token-service.js';
 import { ServiceError } from '../errors.js';
+import { LocalSchedule } from '../reminders/schedule.js';
 import type { ReminderService } from '../reminders/service.js';
 
-type Lang = 'zh-Hant' | 'zh-Hans' | 'en';
+export type Lang = 'zh-Hant' | 'zh-Hans' | 'en';
+
 const inputSchema = z.object({
   action: z.enum([
     'reminder_create',
@@ -31,10 +34,17 @@ const inputSchema = z.object({
   condition: z.string().trim(),
 });
 export type ReminderInput = z.infer<typeof inputSchema>;
+
 export interface ReminderPending {
   input: ReminderInput;
   timezone: string;
   digest: string;
+}
+
+export interface ReminderTurnContext {
+  rawText?: string;
+  history?: ReadonlyArray<Pick<BotTask, 'text' | 'reply'>>;
+  now?: number;
 }
 
 type Config = Pick<
@@ -67,149 +77,542 @@ function config({
   return { trigger, timezone, condition, channels, cooldown_minutes, quiet };
 }
 
-function describe(rule: Config, lang: Lang) {
+function isValidIanaZone(timezone: string): boolean {
+  if (!/^(?:UTC|GMT|[A-Za-z_]+\/[\w+./-]+)$/u.test(timezone) || timezone.length > 100) {
+    return false;
+  }
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: timezone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function localWallParts(epochMs: number, timezone: string) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(epochMs)
+      .map(({ type, value }) => [type, value]),
+  );
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    month: parts.month ?? '01',
+    day: parts.day ?? '01',
+    hour: Number(parts.hour ?? '0'),
+    minute: Number(parts.minute ?? '0'),
+    second: parts.second ?? '00',
+    hhmm: `${parts.hour}:${parts.minute}`,
+  };
+}
+
+function formatIsoWithZoneOffset(epochMs: number, timezone: string): string {
+  const p = localWallParts(epochMs, timezone);
+  const offsetPart = new Intl.DateTimeFormat('en', {
+    timeZone: timezone,
+    timeZoneName: 'longOffset',
+  })
+    .formatToParts(epochMs)
+    .find((part) => part.type === 'timeZoneName')?.value;
+  const offset = offsetPart === 'GMT' ? '+00:00' : (offsetPart?.slice(3) ?? 'Z');
+  return `${p.date}T${p.hhmm}:${p.second}${offset}`;
+}
+
+const CN_DIGITS: Record<string, number> = {
+  零: 0,
+  〇: 0,
+  一: 1,
+  二: 2,
+  兩: 2,
+  两: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+};
+
+function parseChineseNumber(raw: string): number | null {
+  const s = raw.trim();
+  if (!s) return null;
+  if (/^\d+$/u.test(s)) return Number(s);
+  if (s === '十') return 10;
+  if (s.includes('十')) {
+    const [tensPart, onesPart] = s.split('十');
+    const tens = tensPart ? (CN_DIGITS[tensPart] ?? -1) : 1;
+    const ones = onesPart ? (CN_DIGITS[onesPart] ?? -1) : 0;
+    if (tens < 0 || ones < 0) return null;
+    return tens * 10 + ones;
+  }
+  if (s.length === 1 && s in CN_DIGITS) {
+    return CN_DIGITS[s] ?? null;
+  }
+  return null;
+}
+
+function parseRelativeOffsetMs(text: string): number | null {
+  if (/(?:一個半|一个半)\s*(?:小時|小时)\s*(?:後|后|內|内|之後|之后)/u.test(text)) {
+    return 90 * 60_000;
+  }
+  if (
+    /(?:半\s*(?:個|个)?\s*(?:小時|小时)\s*(?:後|后|內|内|之後|之后)|(?:in\s+)?half\s+an\s+hour(?:\s+(?:later|from\s+now))?)/iu.test(
+      text,
+    )
+  ) {
+    return 30 * 60_000;
+  }
+  const zhMatch =
+    /(\d+|[一二兩两三四五六七八九十]{1,3})\s*(?:個|个)?\s*(分鐘|分钟|小時|小时)\s*(?:後|后|內|内|之後|之后)/u.exec(
+      text,
+    );
+  if (zhMatch) {
+    const count = parseChineseNumber(zhMatch[1] ?? '');
+    if (count && count > 0) {
+      const unit = /小/u.test(zhMatch[2] ?? '') ? 3_600_000 : 60_000;
+      return count * unit;
+    }
+  }
+  const enMatch =
+    /(?:\bin\s+(\d+)\s*(minutes?|mins?|hours?|hrs?)\b|(\d+)\s*(minutes?|mins?|hours?|hrs?)\s+(?:later|from\s+now)\b)/iu.exec(
+      text,
+    );
+  if (enMatch) {
+    const count = Number(enMatch[1] ?? enMatch[3] ?? '0');
+    const unitWord = enMatch[2] ?? enMatch[4] ?? '';
+    if (count > 0) {
+      const unit = /h/iu.test(unitWord) ? 3_600_000 : 60_000;
+      return count * unit;
+    }
+  }
+  return null;
+}
+
+interface ParsedClock {
+  hour: number;
+  minute: number;
+  period: 'morning' | 'noon' | 'evening' | 'none';
+  zeroPaddedHour: boolean;
+  dayOffset: number | null;
+}
+
+function detectDayOffset(text: string): {
+  offset: number | null;
+  impliedPeriod: ParsedClock['period'];
+} {
+  if (/後天|后天/u.test(text)) return { offset: 2, impliedPeriod: 'none' };
+  if (/明早|明晨/u.test(text)) return { offset: 1, impliedPeriod: 'morning' };
+  if (/明晚/u.test(text)) return { offset: 1, impliedPeriod: 'evening' };
+  if (/明天|明日|\btomorrow\b/iu.test(text)) return { offset: 1, impliedPeriod: 'none' };
+  if (/今晚|\btonight\b/iu.test(text)) return { offset: 0, impliedPeriod: 'evening' };
+  if (/今天|今日|\btoday\b/iu.test(text)) return { offset: 0, impliedPeriod: 'none' };
+  return { offset: null, impliedPeriod: 'none' };
+}
+
+function detectPeriod(text: string, fallback: ParsedClock['period']): ParsedClock['period'] {
+  if (
+    /凌晨|早上|上午|清晨|明早|明晨/u.test(text) ||
+    /\b\d{1,2}(?::\d{2})?\s*a\.?m\.?\b/iu.test(text)
+  ) {
+    return 'morning';
+  }
+  if (
+    /下午|傍晚|晚上|今晚|明晚|夜裡|夜里|夜間|夜间/u.test(text) ||
+    /\b\d{1,2}(?::\d{2})?\s*p\.?m\.?\b/iu.test(text)
+  ) {
+    return 'evening';
+  }
+  if (/中午/u.test(text)) return 'noon';
+  return fallback;
+}
+
+export function parseSpokenClock(text: string): ParsedClock | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  // Do not reinterpret full ISO timestamps or dates like 2027-01-03T17:00:00+08:00.
+  if (/\d{4}-\d{2}-\d{2}/u.test(trimmed)) return null;
+
+  const { offset: dayOffset, impliedPeriod } = detectDayOffset(trimmed);
+  const period = detectPeriod(trimmed, impliedPeriod);
+
+  // Match colon format: e.g. "7:23", "08:00", "晚上 8:30", "8:00 pm"
+  const colon = /(?:^|[^\d:])(\d{1,2})[:：](\d{2})(?:\s*(?:a\.?m\.?|p\.?m\.?))?(?!\d)/iu.exec(
+    trimmed,
+  );
+  if (colon) {
+    const rawHour = colon[1] ?? '';
+    const hour = Number(rawHour);
+    const minute = Number(colon[2] ?? '0');
+    if (hour > 23 || minute > 59) return null;
+    return {
+      hour,
+      minute,
+      period,
+      zeroPaddedHour: rawHour.length === 2 && rawHour.startsWith('0'),
+      dayOffset,
+    };
+  }
+
+  // Match Chinese spoken format: e.g. "晚上8点", "9点半", "7点23分", "八點一刻"
+  const zh =
+    /([零〇一二兩两三四五六七八九十\d]{1,3})\s*[點点時时](?:\s*(半|一刻|三刻|[零〇一二兩两三四五六七八九十\d]{1,3})\s*分?)?/u.exec(
+      trimmed,
+    );
+  if (zh) {
+    const rawHour = zh[1] ?? '';
+    const hour = parseChineseNumber(rawHour);
+    if (hour === null || hour < 0 || hour > 23) return null;
+    const minToken = zh[2] ?? '';
+    let minute = 0;
+    if (minToken === '半') minute = 30;
+    else if (minToken === '一刻') minute = 15;
+    else if (minToken === '三刻') minute = 45;
+    else if (minToken) {
+      const parsedMin = parseChineseNumber(minToken);
+      if (parsedMin === null || parsedMin < 0 || parsedMin > 59) return null;
+      minute = parsedMin;
+    }
+    return {
+      hour,
+      minute,
+      period,
+      zeroPaddedHour: /^\d{2}$/u.test(rawHour) && rawHour.startsWith('0'),
+      dayOffset,
+    };
+  }
+
+  // Match English hour with am/pm: e.g. "8 pm", "9am"
+  const en = /\b(\d{1,2})\s*(a\.?m\.?|p\.?m\.?)\b/iu.exec(trimmed);
+  if (en) {
+    const hour = Number(en[1] ?? '0');
+    if (hour < 0 || hour > 23) return null;
+    const enPeriod = /p/iu.test(en[2] ?? '') ? 'evening' : 'morning';
+    return {
+      hour,
+      minute: 0,
+      period: enPeriod,
+      zeroPaddedHour: false,
+      dayOffset,
+    };
+  }
+
+  return null;
+}
+
+function to24Hour(
+  clock: ParsedClock,
+  localNow: { hour: number; minute: number },
+  isOneOffToday: boolean,
+): { hour: number; minute: number } {
+  let { hour } = clock;
+  const { minute, period, zeroPaddedHour } = clock;
+  if (period === 'evening') {
+    if (hour >= 1 && hour <= 11) hour += 12;
+  } else if (period === 'morning') {
+    if (hour === 12) hour = 0;
+  } else if (period === 'noon') {
+    if (hour >= 1 && hour <= 3) hour += 12;
+  } else if (!zeroPaddedHour && hour >= 1 && hour <= 11) {
+    const nowMinutes = localNow.hour * 60 + localNow.minute;
+    const amMinutes = hour * 60 + minute;
+    const pmMinutes = (hour + 12) * 60 + minute;
+    if (localNow.hour >= 12) {
+      hour += 12;
+    } else if (isOneOffToday && amMinutes <= nowMinutes && pmMinutes > nowMinutes) {
+      hour += 12;
+    }
+  }
+  return { hour, minute };
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function extractTitleFromReminderPrompt(text: string): string {
+  const zh = /(?:提醒我|叫我|通知我)\s*(.+?)$/u.exec(text.trim());
+  if (zh?.[1]) {
+    return zh[1].replace(/[。！？.!?，,\s]+$/u, '').trim();
+  }
+  const en = /\bremind\s+me\s+to\s+(.+?)$/iu.exec(text.trim());
+  if (en?.[1]) {
+    return en[1].replace(/[.!?\s]+$/u, '').trim();
+  }
+  return '';
+}
+
+function detectSpokenFrequency(text: string): string {
+  if (/每天|每日|\bevery\s+day\b|\bdaily\b/iu.test(text)) return 'daily';
+  if (/每[週周]|\bevery\s+week\b|\bweekly\b/iu.test(text)) return 'weekly';
+  return '';
+}
+
+export function isTimeFollowUpQuestion(reply: string): boolean {
+  return /(?:幾點提醒|几点提醒|什麼時候提醒|什么时候提醒|What time.*remind|When should I remind)/iu.test(
+    reply,
+  );
+}
+
+export function resolveSpokenReminderInput(
+  rawInput: ReminderInput,
+  defaultTimezone: string,
+  context?: ReminderTurnContext,
+): ReminderInput {
+  const input = {
+    ...rawInput,
+    weekdays: [...rawInput.weekdays],
+    channels: [...rawInput.channels],
+  };
+  const nowMs = context?.now ?? Date.now();
+  const rawText = context?.rawText?.trim() ?? '';
+
+  // Recover title & frequency from the immediately preceding clarification turn if omitted.
+  if (
+    input.action === 'reminder_create' &&
+    (!input.title || !input.frequency) &&
+    context?.history?.length
+  ) {
+    for (let i = context.history.length - 1; i >= 0; i--) {
+      const turn = context.history[i];
+      if (!turn) continue;
+      if (isTimeFollowUpQuestion(turn.reply)) {
+        if (!input.frequency) {
+          const prevFreq = detectSpokenFrequency(turn.text);
+          if (prevFreq) input.frequency = prevFreq;
+        }
+        if (!input.title) {
+          const prevTitle = extractTitleFromReminderPrompt(turn.text);
+          if (prevTitle) input.title = prevTitle;
+        }
+        break;
+      }
+    }
+  }
+
+  if (input.action === 'reminder_create' && !input.frequency && rawText) {
+    const detected = detectSpokenFrequency(rawText);
+    if (detected) input.frequency = detected;
+  }
+
+  if (input.action !== 'reminder_create' && input.action !== 'reminder_update') {
+    return input;
+  }
+
+  const zone = input.timezone || defaultTimezone;
+  if (!isValidIanaZone(zone)) return input;
+
+  // 1. Relative offset ("半小时后", "15分钟后", "in 30 minutes")
+  const offsetMs =
+    parseRelativeOffsetMs(input.time) ?? (rawText ? parseRelativeOffsetMs(rawText) : null);
+  if (offsetMs !== null) {
+    input.frequency = 'once';
+    input.time = formatIsoWithZoneOffset(nowMs + offsetMs, zone);
+    return input;
+  }
+
+  // If input.time is already a valid ISO timestamp for `once`, leave it untouched.
+  if (input.frequency === 'once' && /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/u.test(input.time)) {
+    return input;
+  }
+
+  // If input.time is an explicitly invalid HH:mm like "24:00" and there's no rawText override, keep it so validation rejects it.
+  const rawClock = rawText ? parseSpokenClock(rawText) : null;
+  const inputClock = parseSpokenClock(input.time);
+  const clock = rawClock ?? inputClock;
+  if (!clock) return input;
+
+  // Preserve period/padding cues from rawText even if the planner normalized input.time to "07:23".
+  const mergedClock: ParsedClock =
+    rawClock && inputClock
+      ? {
+          hour:
+            inputClock.hour < 12 && rawClock.hour === inputClock.hour
+              ? rawClock.hour
+              : inputClock.hour,
+          minute: inputClock.minute,
+          period: rawClock.period !== 'none' ? rawClock.period : inputClock.period,
+          zeroPaddedHour: rawClock.zeroPaddedHour,
+          dayOffset: rawClock.dayOffset ?? inputClock.dayOffset,
+        }
+      : clock;
+
+  const localNow = localWallParts(nowMs, zone);
+  const isRecurring = input.frequency === 'daily' || input.frequency === 'weekly';
+  const wantsOneOff =
+    !isRecurring &&
+    (input.frequency === 'once' ||
+      mergedClock.dayOffset !== null ||
+      (input.action === 'reminder_create' && input.frequency === '' && rawText !== ''));
+
+  const resolved24 = to24Hour(
+    mergedClock,
+    localNow,
+    wantsOneOff && (mergedClock.dayOffset === null || mergedClock.dayOffset === 0),
+  );
+  const hhmm = `${pad2(resolved24.hour)}:${pad2(resolved24.minute)}`;
+
+  if (wantsOneOff) {
+    const schedule = new LocalSchedule(zone);
+    let targetIso: string | null;
+    if (mergedClock.dayOffset !== null && mergedClock.dayOffset > 0) {
+      let cursor = schedule.dayStart(nowMs);
+      for (let d = 0; d < mergedClock.dayOffset; d++) {
+        cursor = schedule.dayStart(cursor + 36 * 3_600_000);
+      }
+      targetIso = schedule.next({ kind: 'daily', time: hhmm }, cursor, true);
+    } else if (mergedClock.dayOffset === 0) {
+      targetIso = schedule.next({ kind: 'daily', time: hhmm }, schedule.dayStart(nowMs), true);
+    } else {
+      targetIso = schedule.next({ kind: 'daily', time: hhmm }, nowMs, false);
+    }
+    if (targetIso) {
+      input.frequency = 'once';
+      input.time = formatIsoWithZoneOffset(Date.parse(targetIso), zone);
+    }
+    return input;
+  }
+
+  input.time = hhmm;
+  return input;
+}
+
+function naturalScheduleText(rule: Config, lang: Lang, nowMs = Date.now()): string {
   const t = translate(lang);
-  const { trigger, timezone, channels, condition, quiet, cooldown_minutes } = rule;
+  const { trigger, timezone } = rule;
   const days = t(
     '週日 週一 週二 週三 週四 週五 週六',
     '周日 周一 周二 周三 周四 周五 周六',
     'Sun Mon Tue Wed Thu Fri Sat',
   ).split(' ');
-  function schedule() {
-    switch (trigger.kind) {
-      case 'daily':
-        return t('每天', '每天', 'Daily') + ' ' + trigger.time;
-      case 'weekly':
-        return (
-          t('每', '每', 'Weekly ') +
-          trigger.weekdays.map((d) => days[d]).join(', ') +
-          ' ' +
-          trigger.time
-        );
-      case 'once':
-        return (
-          t('單次', '单次', 'Once') +
-          ' ' +
-          new Intl.DateTimeFormat('en-CA', {
-            timeZone: timezone,
-            year: 'numeric',
-            month: '2-digit',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            hourCycle: 'h23',
-            timeZoneName: 'longOffset',
-          }).format(Date.parse(trigger.at))
-        );
-      case 'event':
-        return {
-          published: t('標記發布', '标记发布', 'Marked published'),
-          work_updated: t('作品更新', '作品更新', 'Work updated'),
-          task_finished: t('任務結束', '任务结束', 'Task finished'),
-        }[trigger.event];
-    }
-  }
-  return [
-    schedule() + ' (' + timezone + ')',
-    {
-      always: t('無條件', '无条件', 'Always'),
-      not_published_today: t('當天無發布紀錄', '当天无发布记录', 'No publication recorded today'),
-      work_unpublished: t('作品未發布', '作品未发布', 'Work unpublished'),
-      task_incomplete: t('任務未完成', '任务未完成', 'Task incomplete'),
-    }[condition],
-    channels
-      .map((c) =>
-        c === 'mac'
-          ? 'Mac'
-          : t('所有已登記的行動裝置', '所有已登记的移动设备', 'All registered mobile devices'),
-      )
-      .join(' + '),
-    quiet && t('安靜時段 ', '静默时段 ', 'Quiet hours ') + quiet.start + '–' + quiet.end,
-    cooldown_minutes &&
-      t('間隔 ', '间隔 ', 'Cooldown ') + String(cooldown_minutes) + t(' 分鐘', ' 分钟', ' min'),
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
 
-function registration(state: ReminderState, actor: Principal, lang: Lang) {
-  const t = translate(lang);
-  if (actor.kind !== 'device')
-    return t(
-      'Mac 無法確認手機登記情況，請在要接收通知的裝置上確認登記。',
-      'Mac 无法确认手机登记情况，请在要接收通知的设备上确认登记。',
-      'Check registration on each mobile device that should receive notifications.',
-    );
-  return state.device_registered
-    ? t('此裝置已登記。', '此设备已登记。', 'This device is registered.')
-    : t(
-        '此裝置尚未登記。可先設定，再到提醒設定登記此裝置。',
-        '此设备尚未登记。可先设置，再到提醒设置登记此设备。',
-        'This device is not registered. You can save the reminder now and register in reminder settings.',
+  switch (trigger.kind) {
+    case 'daily':
+      return t(`每天 ${trigger.time}`, `每天 ${trigger.time}`, `every day at ${trigger.time}`);
+    case 'weekly': {
+      const sep = lang === 'en' ? ', ' : '、';
+      const dayList = trigger.weekdays.map((d) => days[d]).join(sep);
+      return t(
+        `每${dayList} ${trigger.time}`,
+        `每${dayList} ${trigger.time}`,
+        `every ${dayList} at ${trigger.time}`,
       );
+    }
+    case 'once': {
+      const targetMs = Date.parse(trigger.at);
+      const target = localWallParts(targetMs, timezone);
+      const today = localWallParts(nowMs, timezone).date;
+      const schedule = new LocalSchedule(timezone);
+      const tomorrow = localWallParts(
+        schedule.dayStart(schedule.dayStart(nowMs) + 36 * 3_600_000),
+        timezone,
+      ).date;
+      if (target.date === today) {
+        return t(`今天 ${target.hhmm}`, `今天 ${target.hhmm}`, `today at ${target.hhmm}`);
+      }
+      if (target.date === tomorrow) {
+        return t(`明天 ${target.hhmm}`, `明天 ${target.hhmm}`, `tomorrow at ${target.hhmm}`);
+      }
+      return t(
+        `${target.month}月${target.day}日 ${target.hhmm}`,
+        `${target.month}月${target.day}日 ${target.hhmm}`,
+        `${target.date} at ${target.hhmm}`,
+      );
+    }
+    case 'event':
+      return {
+        published: t('作品標記發布時', '作品标记发布时', 'when a work is marked published'),
+        work_updated: t('作品更新時', '作品更新时', 'when a work is updated'),
+        task_finished: t('任務結束時', '任务结束时', 'when a task finishes'),
+      }[trigger.event];
+  }
 }
 
-function expired(rule: Config) {
-  return rule.trigger.kind === 'once' && Date.parse(rule.trigger.at) <= Date.now();
+function conditionNote(condition: Config['condition'], lang: Lang): string {
+  const t = translate(lang);
+  if (condition === 'not_published_today') {
+    return t(
+      '（僅在當天尚未發布時提醒）',
+      '（仅在当天尚未发布时提醒）',
+      ' (only if nothing was published that day)',
+    );
+  }
+  return '';
+}
+
+function expired(rule: Config, nowMs = Date.now()) {
+  return rule.trigger.kind === 'once' && Date.parse(rule.trigger.at) <= nowMs;
 }
 
 function proposal(
   input: ReminderInput,
-  actor: Principal,
   lang: Lang,
   zone: string,
+  nowMs: number,
   old?: ReminderRule,
+  titleHint?: string,
 ): Config | string {
   const t = translate(lang);
   const timezone = input.timezone || old?.timezone || zone;
-  // Intl also accepts ambiguous abbreviations such as CST.
-  if (!/^(?:UTC|GMT|[A-Za-z_]+\/[\w+./-]+)$/u.test(timezone) || timezone.length > 100)
+  if (!isValidIanaZone(timezone)) {
     return t(
-      '請指定時區，例如 Asia/Taipei。',
-      '请指定时区，例如 Asia/Taipei。',
-      'Specify a time zone such as Asia/Taipei.',
+      '請告訴我你所在的時區（例如 Asia/Shanghai 或 Asia/Taipei）。',
+      '请告诉我你所在的时区（例如 Asia/Shanghai 或 Asia/Taipei）。',
+      'Please let me know your time zone (for example, Asia/Shanghai or America/Los_Angeles).',
     );
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: timezone });
-  } catch {
-    return t('請確認時區名稱。', '请确认时区名称。', 'Check the time zone name.');
   }
   const prev = old?.trigger;
   const kind = input.frequency || prev?.kind;
-  if (kind !== 'daily' && kind !== 'weekly' && kind !== 'once')
+  const displayName = titleHint ? `「${titleHint}」` : '';
+  if (kind !== 'daily' && kind !== 'weekly' && kind !== 'once') {
+    if (!kind && !input.time) {
+      return t(
+        `好呀，想讓我什麼時候提醒你${titleHint || ''}？（例如「每天晚上 8 點」或「今天 19:30」）`,
+        `好呀，想让我什么时候提醒你${titleHint || ''}？（比如“每天晚上 8 点”或“今天 19:30”）`,
+        `Sure! When would you like me to remind you${titleHint ? ` to ${titleHint}` : ''}? (For example, "every day at 8:00 PM" or "today at 7:30 PM")`,
+      );
+    }
     return t(
-      '要提醒一次、每天還是每週？',
-      '要提醒一次、每天还是每周？',
-      'Should this run once, daily or weekly?',
+      `這項提醒${displayName}要設為一次、每天還是每週？`,
+      `这项提醒${displayName}要设为一次、每天还是每周？`,
+      'Should this reminder run once, daily, or weekly?',
     );
+  }
   const weekdays = input.weekdays.length
     ? [...input.weekdays].sort((a, b) => a - b)
     : prev?.kind === 'weekly'
       ? prev.weekdays
       : [];
-  if ((kind === 'weekly' && !weekdays.length) || (kind !== 'weekly' && input.weekdays.length))
+  if ((kind === 'weekly' && !weekdays.length) || (kind !== 'weekly' && input.weekdays.length)) {
     return t(
-      '請確認每週要在哪幾天提醒。',
-      '请确认每周要在哪几天提醒。',
-      'Which weekdays should the weekly reminder use?',
+      '好呀，每週想在哪幾天提醒你？（例如「每週一、週四」）',
+      '好呀，每周想在哪几天提醒你？（比如“每周一、周四”）',
+      'Which days of the week should I remind you? (For example, "Monday and Thursday")',
     );
+  }
   const time = input.time || (prev && 'time' in prev ? prev.time : '');
   const at = input.time || (prev?.kind === 'once' && timezone === old?.timezone ? prev.at : '');
   const trigger =
     kind === 'once' ? { kind, at } : kind === 'weekly' ? { kind, time, weekdays } : { kind, time };
-  const channels = input.channels.length
-    ? input.channels
-    : (old?.channels ?? [actor.kind === 'device' ? 'mobile' : 'mac']);
+  const channels = input.channels.length ? input.channels : (old?.channels ?? ['mobile', 'mac']);
   const condition = input.condition || old?.condition || 'always';
-  if (condition !== 'always' && condition !== 'not_published_today')
+  if (condition !== 'always' && condition !== 'not_published_today') {
     return t(
-      '請選擇無條件或當天無發布紀錄。',
-      '请选择无条件或当天无发布记录。',
-      'Choose always or only when no publication is recorded today.',
+      '請選擇每次都提醒，或僅在當天無發布紀錄時提醒。',
+      '请选择每次都提醒，或仅在当天无发布记录时提醒。',
+      'Choose every time or only when no publication is recorded today.',
     );
+  }
   const parsed = ReminderActionSchema.safeParse({
-    // A new goal only gets its real ID after confirmation.
     type: 'create_rule',
     goal_id: old?.goal_id ?? '00000000-0000-4000-8000-000000000000',
     authorized: true,
@@ -221,43 +624,58 @@ function proposal(
     quiet: old?.quiet ?? null,
   });
   if (!parsed.success || parsed.data.type !== 'create_rule') {
-    if (!parsed.success && parsed.error.issues.some((i) => i.path[0] === 'channels'))
+    if (!parsed.success && parsed.error.issues.some((i) => i.path[0] === 'channels')) {
       return t(
-        '請選擇 Mac、行動裝置或兩者。',
-        '请选择 Mac、移动设备或两者。',
-        'Choose Mac, mobile or both.',
+        '請選擇提醒到手機、Mac 或兩端同時提醒。',
+        '请选择提醒到手机、Mac 或两端同时提醒。',
+        'Choose mobile, Mac, or both.',
       );
-    if (kind === 'daily' || (kind === 'weekly' && !time))
+    }
+    if (kind === 'daily' && !time) {
       return t(
-        '要幾點提醒？請使用 HH:mm。',
-        '要几点提醒？请使用 HH:mm。',
-        'What time should the reminder run (HH:mm)?',
+        `好呀，想讓我每天幾點提醒你${titleHint || ''}？（例如「晚上 8 點」或「早上 9 點半」）`,
+        `好呀，想让我每天几点提醒你${titleHint || ''}？（比如“晚上 8 点”或“早上 9 点半”）`,
+        `Sure! What time each day should I remind you${titleHint ? ` to ${titleHint}` : ''}? (For example, "8:00 PM" or "9:30 AM")`,
       );
+    }
+    if (kind === 'weekly' && !time) {
+      return t(
+        `好呀，想在幾點提醒你${titleHint || ''}？（例如「晚上 8 點」或「早上 9 點半」）`,
+        `好呀，想在几点提醒你${titleHint || ''}？（比如“晚上 8 点”或“早上 9 点半”）`,
+        `Sure! What time should I remind you${titleHint ? ` to ${titleHint}` : ''}? (For example, "8:00 PM" or "9:30 AM")`,
+      );
+    }
     return kind === 'once'
       ? t(
-          '請提供單次提醒的日期、時間與 UTC 偏移量。',
-          '请提供单次提醒的日期、时间与 UTC 偏移量。',
-          'Give a date and time with a UTC offset for the one-time reminder.',
+          '請告訴我具體的提醒日期和時間（例如「今天晚上 8 點」或「明早 9 點半」）。',
+          '请告诉我具体的提醒日期和时间（比如“今天晚上 8 点”或“明早 9 点半”）。',
+          'When would you like the one-time reminder? (For example, "tonight at 8:00 PM" or "tomorrow at 9:30 AM")',
         )
       : t(
-          '請確認提醒時間（HH:mm）及每週日期。',
-          '请确认提醒时间（HH:mm）及每周日期。',
-          'Check the time (HH:mm) and any weekdays.',
+          '沒太聽清這個時間，可以換個說法告訴我幾點提醒嗎？（例如「晚上 8 點」或「09:30」）',
+          '没太听清这个时间，可以换个说法告诉我几点提醒吗？（比如“晚上 8 点”或“09:30”）',
+          'Could you clarify the reminder time? (For example, "8:00 PM" or "09:30")',
         );
   }
   const result = config({ ...parsed.data, quiet: parsed.data.quiet ?? null });
-  if (expired(result))
-    return t('請提供未來的提醒時間。', '请提供未来的提醒时间。', 'Choose a future reminder time.');
+  if (expired(result, nowMs)) {
+    return t(
+      '這個時間已經過去了，請告訴我一個未來的時間。',
+      '这个时间已经过去了，请告诉我一个未来的时间。',
+      'That time has already passed. Please choose a future time.',
+    );
+  }
   if (kind === 'once' && input.time && !at.endsWith('Z')) {
     const offset = new Intl.DateTimeFormat('en', { timeZone: timezone, timeZoneName: 'longOffset' })
       .formatToParts(Date.parse(at))
       .find((p) => p.type === 'timeZoneName')?.value;
-    if ((offset === 'GMT' ? '+00:00' : offset?.slice(3)) !== at.slice(-6))
+    if ((offset === 'GMT' ? '+00:00' : offset?.slice(3)) !== at.slice(-6)) {
       return t(
-        '時間偏移量與指定時區不符，請確認。',
-        '时间偏移量与指定时区不符，请确认。',
-        'The UTC offset does not match the time zone. Please clarify.',
+        '時間偏移量與目前時區不一致，請確認具體時間。',
+        '时间偏移量与当前时区不一致，请确认具体时间。',
+        'The time offset does not match the time zone. Please clarify the time.',
       );
+    }
   }
   return result;
 }
@@ -281,10 +699,10 @@ function sameConfig(left: Config, right: Config) {
 
 function review(
   state: ReminderState,
-  actor: Principal,
   input: ReminderInput,
   lang: Lang,
   timezone: string,
+  nowMs: number,
 ): { reply: string; change?: Change } {
   const t = translate(lang);
   const { action } = input;
@@ -292,48 +710,55 @@ function review(
   const matches = state.goals.filter((g) => foldForSearch(g.title).includes(query));
   const rulesFor = (goal: ReminderGoal) => state.rules.filter((r) => r.goal_id === goal.id);
   const none = t(
-    '找不到相符的提醒，請確認完整名稱。',
-    '找不到相符的提醒，请确认完整名称。',
-    'No matching reminder. Check the full name.',
+    '還沒有找到這項提醒，請告訴我提醒的名稱。',
+    '还没有找到这项提醒，请告诉我提醒的名称。',
+    'No matching reminder found. Check the reminder name.',
   );
-  const detail = (goal: ReminderGoal) => {
+  const formatGoalLine = (goal: ReminderGoal) => {
     const rules = rulesFor(goal);
-    const lines = rules.map((rule) => {
-      const status =
-        goal.status === 'completed'
-          ? t('已完成', '已完成', 'Completed')
-          : !rule.authorized
-            ? t('已停止', '已停止', 'Stopped')
-            : rule.trigger.kind === 'once' && !rule.next_at
-              ? t('已到期', '已到期', 'Elapsed')
-              : t('已授權', '已授权', 'Authorized');
-      return status + ' · ' + describe(rule, lang);
-    });
-    return (
-      JSON.stringify(goal.title) +
-      ' · ' +
-      (lines.join('\n') || t('沒有規則', '没有规则', 'No rules'))
-    );
+    if (!rules.length) {
+      return `• ${goal.title} · ${t('尚未設定時間', '尚未设置时间', 'no schedule')}`;
+    }
+    return rules
+      .map((rule) => {
+        const schedule =
+          naturalScheduleText(rule, lang, nowMs) + conditionNote(rule.condition, lang);
+        const stateTag =
+          goal.status === 'completed'
+            ? t('（已完成）', '（已完成）', ' (completed)')
+            : !rule.authorized
+              ? t('（已暫停）', '（已暂停）', ' (paused)')
+              : rule.trigger.kind === 'once' && !rule.next_at
+                ? t('（已結束）', '（已结束）', ' (elapsed)')
+                : '';
+        return `• ${goal.title} · ${schedule}${stateTag}`;
+      })
+      .join('\n');
   };
+
   if (action === 'reminder_list') {
-    if (!matches.length)
-      return { reply: query ? none : t('目前沒有提醒。', '目前没有提醒。', 'No reminders yet.') };
-    const lines = matches.map(detail);
-    if (matches.some((g) => rulesFor(g).some((r) => r.channels.includes('mobile'))))
-      lines.push(registration(state, actor, lang));
-    return { reply: lines.join('\n') };
+    if (!matches.length) {
+      return {
+        reply: query
+          ? none
+          : t('目前還沒有設定任何提醒。', '目前还没有设置任何提醒。', 'No reminders set yet.'),
+      };
+    }
+    const header = t('目前的提醒：', '目前的提醒：', 'Your reminders:');
+    return { reply: [header, ...matches.map(formatGoalLine)].join('\n') };
   }
 
   let target: Target | undefined;
   if (action !== 'reminder_create') {
-    if (!query)
+    if (!query) {
       return {
         reply: t(
-          '請提供原提醒的名稱。',
-          '请提供原提醒的名称。',
-          'What is the existing reminder called?',
+          '請告訴我要調整哪一項提醒。',
+          '请告诉我要调整哪一项提醒。',
+          'Which reminder would you like to change?',
         ),
       };
+    }
     const exact = matches.filter((g) => foldForSearch(g.title) === query);
     const goals = exact.length ? exact : matches;
     const [goal] = goals;
@@ -342,66 +767,72 @@ function review(
     const active = rules.filter((r) => r.authorized);
     const candidates = active.length ? active : rules;
     const [rule] = candidates;
-    if (goals.length > 1 || candidates.length > 1)
+    if (goals.length > 1 || candidates.length > 1) {
       return {
         reply: [
           t(
-            '找到多個目標或規則，請提供完整名稱或到提醒設定選擇。',
-            '找到多个目标或规则，请提供完整名称或到提醒设置选择。',
-            'Multiple goals or rules match. Give the full name or choose in reminder settings.',
+            '找到多項相近的提醒，請告訴我完整名稱：',
+            '找到多项相近的提醒，请告诉我完整名称：',
+            'Multiple reminders match. Please give the exact name:',
           ),
-          ...goals.map(detail),
+          ...goals.map(formatGoalLine),
         ].join('\n'),
       };
-    if (!rule || goal.status !== 'active')
+    }
+    if (!rule || goal.status !== 'active') {
       return {
         reply: t(
-          '這個目標已完成或沒有提醒規則。',
-          '这个目标已完成或没有提醒规则。',
-          'This goal is completed or has no reminder rule.',
+          '這項提醒已完成或尚未設定時間。',
+          '这项提醒已完成或尚未设置时间。',
+          'This reminder is already completed or has no schedule.',
         ),
       };
+    }
     if (action === 'reminder_resume') {
-      if (rule.authorized)
+      if (rule.authorized) {
         return {
           reply: t(
-            '已有授權中的提醒。',
-            '已有授权中的提醒。',
-            'This reminder is already authorized.',
+            `「${goal.title}」的提醒目前已經是開啟狀態。`,
+            `「${goal.title}」的提醒目前已经是开启状态。`,
+            `"${goal.title}" is already active.`,
           ),
         };
-      if (expired(rule))
+      }
+      if (expired(rule, nowMs)) {
         return {
           reply: t(
-            '這次提醒已過期，請另設未來時間。',
-            '这次提醒已过期，请另设未来时间。',
-            'This reminder has expired. Set a new future time.',
+            '這筆單次提醒的時間已經過去了，請直接告訴我新的提醒時間。',
+            '这笔单次提醒的时间已经过去了，请直接告诉我新的提醒时间。',
+            'This one-time reminder has already passed. Tell me a new future time instead.',
           ),
         };
-    } else if (!rule.authorized)
+      }
+    } else if (!rule.authorized) {
       return {
         reply: t(
-          '提醒已停止，請先確認是否重新授權。',
-          '提醒已停止，请先确认是否重新授权。',
-          'The reminder is stopped. Confirm whether to resume first.',
+          `「${goal.title}」的提醒目前已暫停，如需開啟請告訴我恢復提醒。`,
+          `「${goal.title}」的提醒目前已暂停，如需开启请告诉我恢复提醒。`,
+          `"${goal.title}" is currently paused. Ask me to resume it first.`,
         ),
       };
+    }
     target = { goal, rule };
   }
+
   const title = input.title || target?.goal.title || '';
   if (
     !ReminderActionSchema.safeParse({ type: 'create_goal', title }).success ||
     /[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(title)
-  )
+  ) {
     return {
       reply: t(
-        '請提供單行提醒名稱（最多 240 字）。',
-        '请提供单行提醒名称（最多 240 字）。',
-        'Give a one-line reminder name (up to 240 characters).',
+        '想讓我提醒你做什麼事呢？（請用簡短的一句話告訴我）',
+        '想让我提醒你做什么事呢？（请用简短的一句话告诉我）',
+        'What should I remind you about? (Give a short one-line title)',
       ),
     };
-  const lines: string[] = [];
-  if (target) lines.push(JSON.stringify(target.goal.title) + ' · ' + describe(target.rule, lang));
+  }
+
   let replacement: Config | undefined;
   if (action === 'reminder_create' || action === 'reminder_update') {
     if (
@@ -410,42 +841,43 @@ function review(
         target.goal.work_id ||
         target.goal.task_id ||
         target.rule.trigger.kind === 'event')
-    )
+    ) {
       return {
         reply: t(
-          '請在提醒設定中調整有關聯或事件觸發的提醒。',
-          '请在提醒设置中调整有关联或事件触发的提醒。',
-          'Edit linked or event reminders in reminder settings.',
+          '這項提醒綁定了特定作品或事件，請先取消後再重新設定。',
+          '这项提醒绑定了特定作品或事件，请先取消后再重新设置。',
+          'This reminder is linked to a work or event. Cancel it and set a new one instead.',
         ),
       };
+    }
     if (
       state.goals.some(
         (g) =>
           (g.id !== target?.goal.id || g.title !== title) &&
           foldForSearch(g.title) === foldForSearch(title),
       )
-    )
+    ) {
       return {
         reply: t(
-          '已有同名目標，請改用其他名稱或指定原提醒。',
-          '已有同名目标，请改用其他名称或指定原提醒。',
-          'A goal with this name exists. Use a different name or specify the existing reminder.',
+          `已經有一項「${title}」提醒了，如要修改時間請直接說「把${title}改到幾點」。`,
+          `已经有一项「${title}」提醒了，如要修改时间请直接说“把${title}改到几点”。`,
+          `A "${title}" reminder already exists. Ask me to update its time instead.`,
         ),
       };
-    const proposed = proposal(input, actor, lang, timezone, target?.rule);
+    }
+    const proposed = proposal(input, lang, timezone, nowMs, target?.rule, title);
     if (typeof proposed === 'string') return { reply: proposed };
-    if (target && title === target.goal.title && sameConfig(proposed, target.rule))
+    if (target && title === target.goal.title && sameConfig(proposed, target.rule)) {
       return {
         reply: t(
-          '設定相同，請說明要修改的內容。',
-          '设置相同，请说明要修改的内容。',
-          'Settings are unchanged. What should change?',
+          `「${title}」已經是這個提醒時間了，需要改成其他時間嗎？`,
+          `「${title}」已经是这个提醒时间了，需要改成其他时间吗？`,
+          `"${title}" is already set to that schedule. What would you like to change?`,
         ),
       };
+    }
     replacement = proposed;
-    lines.push(JSON.stringify(title) + ' · ' + describe(proposed, lang));
   } else if (target) {
-    // A request limited to one channel or time must not change a different rule.
     const hasSettings =
       input.time ||
       input.frequency ||
@@ -454,52 +886,53 @@ function review(
       input.condition ||
       input.timezone;
     const requested = hasSettings
-      ? proposal(input, actor, lang, timezone, target.rule)
+      ? proposal(input, lang, timezone, nowMs, target.rule, title)
       : target.rule;
     if (
       title !== target.goal.title ||
       typeof requested === 'string' ||
       !sameConfig(requested, target.rule)
-    )
+    ) {
       return {
         reply: t(
-          '指定內容與原提醒不符，請核對名稱和規則。',
-          '指定内容与原提醒不符，请核对名称和规则。',
-          'The details do not match the existing reminder. Check its name and rule.',
+          '指定的時間或裝置與現有提醒不一致，請確認提醒名稱與時間。',
+          '指定的时间或设备与现有提醒不一致，请确认提醒名称与时间。',
+          'Those details do not match the existing reminder. Please check its name and time.',
         ),
       };
+    }
   }
-  lines.unshift(
-    {
-      reminder_create: t(
-        '確認建立並授權提醒？',
-        '确认创建并授权提醒？',
-        'Create and authorize this reminder?',
-      ),
-      reminder_update: t(
-        '確認停止原規則並授權下方新提醒？',
-        '确认停止原规则并授权下方新提醒？',
-        'Stop the original rule and authorize the new reminder below?',
-      ),
-      reminder_cancel: t(
-        '確認停止提醒並保留紀錄？',
-        '确认停止提醒并保留记录？',
-        'Stop this reminder and keep its history?',
-      ),
-      reminder_resume: t(
-        '確認重新授權提醒？',
-        '确认重新授权提醒？',
-        'Authorize this reminder again?',
-      ),
-    }[action],
-  );
-  if (action !== 'reminder_cancel' && (replacement ?? target?.rule)?.channels.includes('mobile'))
-    lines.push(registration(state, actor, lang));
-  return { reply: lines.join('\n'), change: { title, target, replacement } };
+
+  const effectiveRule = replacement ?? target?.rule;
+  const schedule = effectiveRule
+    ? naturalScheduleText(effectiveRule, lang, nowMs) + conditionNote(effectiveRule.condition, lang)
+    : '';
+  const summary = {
+    reminder_create: t(
+      `好的，已為你設好提醒：${schedule} 提醒你${title}。`,
+      `好的，已为你设好提醒：${schedule} 提醒你${title}。`,
+      `Got it — I'll remind you ${schedule}: ${title}.`,
+    ),
+    reminder_update: t(
+      `好的，已將「${title}」的提醒更新為${schedule}。`,
+      `好的，已将「${title}」的提醒更新为${schedule}。`,
+      `Got it — updated "${title}" to ${schedule}.`,
+    ),
+    reminder_cancel: t(
+      `好的，已暫停「${title}」的提醒。需要時隨時告訴我恢復。`,
+      `好的，已暂停「${title}」的提醒。需要时随时告诉我恢复。`,
+      `Paused the "${title}" reminder. Let me know anytime if you'd like to resume it.`,
+    ),
+    reminder_resume: t(
+      `好的，已恢復「${title}」的提醒（${schedule}）。`,
+      `好的，已恢复「${title}」的提醒（${schedule}）。`,
+      `Resumed the "${title}" reminder (${schedule}).`,
+    ),
+  }[action];
+
+  return { reply: summary, change: { title, target, replacement } };
 }
 
-// Bind approval to the resolved rule and its latest decision, including revoke/reauthorize
-// cycles. Never persist notifications, device details or the raw model response.
 function digest(state: ReminderState, actor: Principal, input: ReminderInput, change: Change) {
   const decision = state.decisions.find((d) => d.rule_id === change.target?.rule.id);
   return sha256Hex(
@@ -507,50 +940,18 @@ function digest(state: ReminderState, actor: Principal, input: ReminderInput, ch
   );
 }
 
-export function planReminder(
+function applyVerifiedChange(
   service: ReminderService,
   actor: Principal,
-  input: ReminderInput,
+  before: ReminderState,
+  action: Exclude<ReminderInput['action'], 'reminder_list'>,
+  change: Change,
   lang: Lang,
-  timezone: string,
-): { reply: string; pending?: ReminderPending } {
-  const state = service.list(actor);
-  const clean = inputSchema.parse(input);
-  const { reply, change } = review(state, actor, clean, lang, timezone);
-  if (!change) return { reply };
-  return {
-    reply,
-    pending: { input: clean, timezone, digest: digest(state, actor, clean, change) },
-  };
-}
-
-// The caller owns the transaction. Throw on failed readback so all writes roll back.
-export function confirmReminder(
-  service: ReminderService,
-  actor: Principal,
-  pending: ReminderPending,
-  lang: Lang,
-): string {
+  nowMs: number,
+): { reply: string; rule: ReminderRule } {
   const t = translate(lang);
-  const before = service.list(actor);
-  const input = inputSchema.parse(pending.input);
-  const { change } = review(before, actor, input, lang, pending.timezone);
-  if (
-    input.action === 'reminder_list' ||
-    !change ||
-    pending.digest !== digest(before, actor, input, change)
-  )
-    throw new ServiceError(
-      409,
-      'revision_conflict',
-      t(
-        '提醒已變更或過期，請重新確認。',
-        '提醒已变更或过期，请重新确认。',
-        'The reminder changed or expired. Please confirm again.',
-      ),
-    );
   const { title, target, replacement } = change;
-  const resume = input.action === 'reminder_resume';
+  const resume = action === 'reminder_resume';
   function mismatch(): never {
     throw new ServiceError(
       409,
@@ -558,8 +959,9 @@ export function confirmReminder(
       t('無法核對提醒結果。', '无法核对提醒结果。', 'Could not verify the reminder.'),
     );
   }
-  if (target)
+  if (target) {
     service.apply({ type: 'authorize', rule_id: target.rule.id, authorized: resume }, actor);
+  }
   let goalId = target?.goal.id;
   if (replacement) {
     if (!target || title !== target.goal.title) {
@@ -581,8 +983,9 @@ export function confirmReminder(
   if (
     target &&
     (!original || original.goal_id !== target.goal.id || original.authorized !== resume)
-  )
+  ) {
     return mismatch();
+  }
 
   // At most the confirmed rule may remain live, even after a change of goal.
   const live = after.rules.filter(
@@ -594,28 +997,112 @@ export function confirmReminder(
     !expected ||
     !rule ||
     rule.goal_id !== goal.id ||
-    live.length !== (input.action === 'reminder_cancel' ? 0 : 1) ||
+    live.length !== (action === 'reminder_cancel' ? 0 : 1) ||
     (replacement && before.rules.some((r) => r.id === rule.id)) ||
     (rule.authorized && rule.trigger.kind !== 'event' && !rule.next_at) ||
     !sameConfig(rule, expected)
-  )
+  ) {
     return mismatch();
-  const status = {
-    reminder_create: t('已建立並授權提醒', '已创建并授权提醒', 'Reminder created and authorized'),
+  }
+
+  const schedule = naturalScheduleText(rule, lang, nowMs) + conditionNote(rule.condition, lang);
+  const reply = {
+    reminder_create: t(
+      `好的，已為你設好提醒：${schedule} 提醒你${goal.title}。`,
+      `好的，已为你设好提醒：${schedule} 提醒你${goal.title}。`,
+      `Got it — I'll remind you ${schedule}: ${goal.title}.`,
+    ),
     reminder_update: t(
-      '已停止原規則並更新提醒',
-      '已停止原规则并更新提醒',
-      'Original rule stopped and reminder updated',
+      `好的，已將「${goal.title}」的提醒更新為${schedule}。`,
+      `好的，已将「${goal.title}」的提醒更新为${schedule}。`,
+      `Got it — updated "${goal.title}" to ${schedule}.`,
     ),
     reminder_cancel: t(
-      '已停止提醒，保留紀錄',
-      '已停止提醒，保留记录',
-      'Reminder stopped and history retained',
+      `好的，已暫停「${goal.title}」的提醒。需要時隨時告訴我恢復。`,
+      `好的，已暂停「${goal.title}」的提醒。需要时随时告诉我恢复。`,
+      `Paused the "${goal.title}" reminder. Let me know anytime if you'd like to resume it.`,
     ),
-    reminder_resume: t('已重新授權提醒', '已重新授权提醒', 'Reminder authorized again'),
-  }[input.action];
-  const result = [status, JSON.stringify(goal.title), describe(rule, lang)].join(' · ');
-  return rule.authorized && rule.channels.includes('mobile')
-    ? result + '\n' + registration(after, actor, lang)
-    : result;
+    reminder_resume: t(
+      `好的，已恢復「${goal.title}」的提醒（${schedule}）。`,
+      `好的，已恢复「${goal.title}」的提醒（${schedule}）。`,
+      `Resumed the "${goal.title}" reminder (${schedule}).`,
+    ),
+  }[action];
+
+  return { reply, rule };
+}
+
+/**
+ * Execute a Bot reminder tool action directly in one step (no confirmation gate).
+ * The caller should wrap mutations in a SQLite transaction so failed readback rolls back.
+ */
+export function executeReminder(
+  service: ReminderService,
+  actor: Principal,
+  rawInput: ReminderInput,
+  lang: Lang,
+  timezone: string,
+  context?: ReminderTurnContext,
+): { reply: string; scheduled: boolean } {
+  const nowMs = context?.now ?? Date.now();
+  const clean = resolveSpokenReminderInput(inputSchema.parse(rawInput), timezone, context);
+  const before = service.list(actor);
+  const { reply, change } = review(before, clean, lang, timezone, nowMs);
+  if (!change || clean.action === 'reminder_list') {
+    return { reply, scheduled: false };
+  }
+  const applied = applyVerifiedChange(service, actor, before, clean.action, change, lang, nowMs);
+  return {
+    reply: applied.reply,
+    scheduled: applied.rule.authorized && applied.rule.channels.includes('mobile'),
+  };
+}
+
+export function planReminder(
+  service: ReminderService,
+  actor: Principal,
+  input: ReminderInput,
+  lang: Lang,
+  timezone: string,
+  context?: ReminderTurnContext,
+): { reply: string; pending?: ReminderPending } {
+  const nowMs = context?.now ?? Date.now();
+  const state = service.list(actor);
+  const clean = resolveSpokenReminderInput(inputSchema.parse(input), timezone, context);
+  const { reply, change } = review(state, clean, lang, timezone, nowMs);
+  if (!change) return { reply };
+  return {
+    reply,
+    pending: { input: clean, timezone, digest: digest(state, actor, clean, change) },
+  };
+}
+
+// Retained for backward-compatible resolution of any pre-upgrade pending confirmation row.
+export function confirmReminder(
+  service: ReminderService,
+  actor: Principal,
+  pending: ReminderPending,
+  lang: Lang,
+): string {
+  const t = translate(lang);
+  const nowMs = Date.now();
+  const before = service.list(actor);
+  const input = inputSchema.parse(pending.input);
+  const { change } = review(before, input, lang, pending.timezone, nowMs);
+  if (
+    input.action === 'reminder_list' ||
+    !change ||
+    pending.digest !== digest(before, actor, input, change)
+  ) {
+    throw new ServiceError(
+      409,
+      'revision_conflict',
+      t(
+        '提醒已變更或過期，請重新設定。',
+        '提醒已变更或过期，请重新设置。',
+        'The reminder changed or expired. Please set it again.',
+      ),
+    );
+  }
+  return applyVerifiedChange(service, actor, before, input.action, change, lang, nowMs).reply;
 }

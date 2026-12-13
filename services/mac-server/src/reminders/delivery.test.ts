@@ -43,10 +43,10 @@ it('signs provider JWTs as ES256 P1363 using an ephemeral fixture', () => {
   ).toBe(true);
 });
 
-it('sends only a generic alert and an opaque receipt reference, and classifies provider responses', async () => {
+it('sends audible APNs alerts with 1-hour retry expiration, custom reminder copy, and safe warnings', async () => {
   const id = randomUUID();
   const device = { token: '11'.repeat(32), environment: 'sandbox' as const };
-  const request = pushRequest(id, device, 'test.bundle', 'fixture');
+  const request = pushRequest(id, device, 'test.bundle', 'fixture', undefined, 1_700_000_000);
   expect(request.origin).toBe('https://api.sandbox.push.apple.com');
   expect(request.headers).toMatchObject({
     ':method': 'POST',
@@ -54,9 +54,28 @@ it('sends only a generic alert and an opaque receipt reference, and classifies p
     'apns-collapse-id': id,
     'apns-topic': 'test.bundle',
     'apns-push-type': 'alert',
+    'apns-expiration': String(1_700_000_000 + 3600),
   });
   expect(JSON.parse(request.body)).toEqual({
-    aps: { alert: { title: '秋哥創作台', body: '有新的創作提醒，請開啟 App 查看。' } },
+    aps: {
+      alert: { title: '秋哥創作台', body: '有新的創作提醒，請開啟 App 查看。' },
+      sound: 'default',
+    },
+    notification_id: id,
+  });
+  const custom = pushRequest(
+    id,
+    device,
+    'test.bundle',
+    'fixture',
+    { title: '练习写作', body: '到时间啦，打开秋哥创作台开始吧。' },
+    1_700_000_000,
+  );
+  expect(JSON.parse(custom.body)).toEqual({
+    aps: {
+      alert: { title: '练习写作', body: '到时间啦，打开秋哥创作台开始吧。' },
+      sound: 'default',
+    },
     notification_id: id,
   });
   expect(responseResult(200)).toBe('accepted');
@@ -81,9 +100,10 @@ it('quotes the Mac message as data without executing its contents', () => {
   expect(messages).toEqual([body]);
 });
 
-it('hands off through HTTP/2 only after revalidation, using a local fake provider', async () => {
+it('hands off through HTTP/2 only after revalidation and logs safe warnings on rejection', async () => {
   const provider = createServer();
   const received: string[] = [];
+  let nextStatus = 200;
   provider.on('stream', (stream, headers) => {
     let payload = '';
     stream.setEncoding('utf8');
@@ -92,8 +112,8 @@ it('hands off through HTTP/2 only after revalidation, using a local fake provide
     });
     stream.on('end', () => {
       received.push(String(headers[':path']) + ' ' + payload);
-      stream.respond({ ':status': 200 });
-      stream.end();
+      stream.respond({ ':status': nextStatus });
+      stream.end(nextStatus === 200 ? undefined : JSON.stringify({ reason: 'Forbidden' }));
     });
   });
   provider.listen(0, '127.0.0.1');
@@ -109,6 +129,26 @@ it('hands off through HTTP/2 only after revalidation, using a local fake provide
     expect(received).toEqual([]);
     expect(await sendRequest(req, () => true, device.environment)).toBe('accepted');
     expect(received).toEqual(['/3/device/' + device.token + ' ' + req.body]);
+
+    nextStatus = 403;
+    const warnings: Array<{ message: string; details?: Record<string, unknown> }> = [];
+    expect(
+      await sendRequest(
+        req,
+        () => true,
+        device.environment,
+        (message, details) => {
+          warnings.push({ message, details });
+        },
+      ),
+    ).toBe('rejected');
+    expect(warnings).toEqual([
+      {
+        message: 'APNs push not accepted',
+        details: { environment: 'sandbox', status: 403, reason: 'Forbidden' },
+      },
+    ]);
+    expect(JSON.stringify(warnings)).not.toContain(device.token);
   } finally {
     provider.close();
     await once(provider, 'close');

@@ -440,6 +440,27 @@ const messages = {
     '请在原 Mac 的“设置 → 本地服务 → 已配对设备”撤销旧设备。',
     'On the original Mac, revoke the old device under Settings → Local service → Paired devices.',
   ],
+  localAlertBody: [
+    '到時間啦，打開秋哥創作台開始吧。',
+    '到时间啦，打开秋哥创作台开始吧。',
+    'Time to get started — open CreatorHub.',
+  ],
+  jitPromptTitle: ['開啟提醒通知', '开启提醒通知', 'Enable Reminder Notifications'],
+  jitPromptBody: [
+    '允許秋哥創作台在到點時向這台裝置發送提醒通知嗎？',
+    '允许秋哥创作台在到点时向这台手机发送提醒通知吗？',
+    'Allow CreatorHub to send reminder notifications on this device when they are due?',
+  ],
+  jitNotNow: ['暫不', '暂不', 'Not Now'],
+  jitAllow: ['允許通知', '允许通知', 'Allow'],
+  deniedPromptTitle: ['通知未開啟', '通知未开启', 'Notifications Turned Off'],
+  deniedPromptBody: [
+    '提醒已設好，但系統通知目前已關閉。前往系統設定開啟通知，才能準時收到提醒。',
+    '提醒已设好，但系统通知目前已关闭。前往系统设置开启通知，才能准时收到提醒。',
+    'Your reminder is saved, but notifications are turned off in iOS Settings. Open Settings to receive alerts on time.',
+  ],
+  deniedLater: ['稍後', '稍后', 'Later'],
+  openSystemSettings: ['前往設定', '前往设置', 'Open Settings'],
 } as const satisfies Record<string, Copy>;
 
 type Key = keyof typeof messages;

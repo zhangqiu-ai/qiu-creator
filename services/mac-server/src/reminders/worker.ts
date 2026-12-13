@@ -7,11 +7,14 @@ import {
   active,
   decision,
   getGoal,
+  getLocalSync,
   getRule,
+  isLocalScheduleEligible,
   iso,
   latest,
   readRule,
   revoke,
+  ruleUpdatedAt,
   type NoticeRow,
   type RuleRow,
 } from './records.js';
@@ -21,8 +24,26 @@ import type { ReminderOptions } from './service.js';
 const retryDelays = [60_000, 300_000];
 const lease = 120_000;
 
-function enqueue(db: Db, rule: ReminderRule, occurrence: string, at: string, quiet: string | null) {
+function hasLocalSyncForRule(db: Db, deviceId: string, ruleModifiedMs: number): boolean {
+  const syncedAt = getLocalSync(db, deviceId);
+  if (!syncedAt) return false;
+  const syncedMs = Date.parse(syncedAt);
+  return Number.isFinite(syncedMs) && syncedMs >= ruleModifiedMs;
+}
+
+function enqueue(
+  db: Db,
+  row: RuleRow,
+  rule: ReminderRule,
+  occurrence: string,
+  at: string,
+  quiet: string | null,
+): 'local_only' | 'queued' {
   const targets: string[] = [];
+  let localSkipped = 0;
+  const ruleModifiedMs = Date.parse(ruleUpdatedAt(row));
+  const canSkipLocal = !quiet && isLocalScheduleEligible(rule) && Number.isFinite(ruleModifiedMs);
+
   if (rule.channels.includes('mac')) targets.push('mac');
   if (rule.channels.includes('mobile')) {
     const devices = db
@@ -31,8 +52,25 @@ function enqueue(db: Db, rule: ReminderRule, occurrence: string, at: string, qui
       JOIN paired_devices ON paired_devices.id=device_id WHERE revoked_at IS NULL`,
       )
       .all();
-    if (!devices.length) targets.push('unregistered');
-    for (const device of devices) targets.push(device.device_id);
+    if (!devices.length) {
+      const paired = canSkipLocal
+        ? db
+            .prepare<[], { id: string }>('SELECT id FROM paired_devices WHERE revoked_at IS NULL')
+            .all()
+        : [];
+      if (paired.some((p) => hasLocalSyncForRule(db, p.id, ruleModifiedMs))) {
+        localSkipped++;
+      } else {
+        targets.push('unregistered');
+      }
+    }
+    for (const device of devices) {
+      if (canSkipLocal && hasLocalSyncForRule(db, device.device_id, ruleModifiedMs)) {
+        localSkipped++;
+      } else {
+        targets.push(device.device_id);
+      }
+    }
   }
   const insert =
     db.prepare(`INSERT INTO reminder_outbox(id,rule_id,occurrence,target,status,next_attempt_at,created_at,updated_at,error)
@@ -52,6 +90,7 @@ function enqueue(db: Db, rule: ReminderRule, occurrence: string, at: string, qui
     );
   }
   db.prepare('UPDATE reminder_rules SET last_at=? WHERE id=?').run(quiet ?? at, rule.id);
+  return targets.length === 0 && localSkipped > 0 ? 'local_only' : 'queued';
 }
 
 function evaluate(
@@ -75,7 +114,7 @@ function evaluate(
     return;
   }
   const quiet = new LocalSchedule(rule.timezone).quietUntil(rule.quiet, now);
-  enqueue(db, rule, occurrence, at, quiet);
+  const mode = enqueue(db, row, rule, occurrence, at, quiet);
   row.last_at = quiet ?? at;
   decision(
     db,
@@ -84,7 +123,9 @@ function evaluate(
       ? 'quiet'
       : rule.condition === 'not_published_today'
         ? 'publication_unconfirmed'
-        : 'queued',
+        : mode === 'local_only'
+          ? 'local_scheduled'
+          : 'queued',
     at,
   );
 }
@@ -226,9 +267,20 @@ function claim(
       !blocked(db, goal, rule, time, options, Date.parse(row.created_at))
     );
   };
+  const fullMessage = message(db, goal, rule, options);
+  const suffix = fullMessage.startsWith(goal.title)
+    ? fullMessage.slice(goal.title.length).trim()
+    : fullMessage;
   return device
-    ? { channel: 'mobile', device, id, valid }
-    : { channel: 'mac', message: message(db, goal, rule, options), id, valid };
+    ? {
+        channel: 'mobile',
+        device,
+        id,
+        title: goal.title,
+        message: suffix || '到時間啦，打開秋哥創作台開始吧。',
+        valid,
+      }
+    : { channel: 'mac', message: fullMessage, id, valid };
 }
 
 function finish(db: Db, delivery: Delivery, result: Result, epoch: number) {
@@ -290,7 +342,7 @@ export async function runWorker(
     if (!delivery) continue;
     let result: Result;
     try {
-      result = await (options.send ?? sendNative)(delivery);
+      result = await (options.send ?? sendNative)(delivery, options.onWarn);
     } catch {
       result = 'transient';
     }

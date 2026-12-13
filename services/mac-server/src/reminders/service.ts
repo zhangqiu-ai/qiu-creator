@@ -9,10 +9,12 @@ import {
 import type { Principal } from '../auth/token-service.js';
 import type { Db } from '../db/database.js';
 import { notFound, ServiceError } from '../errors.js';
+import type { ChangeFeed } from '../events/change-feed.js';
 import { message, task, work, type Context } from './business.js';
-import { type Sender } from './delivery.js';
+import { type Sender, type WarnLogger } from './delivery.js';
 import {
   active,
+  clearLocalSync,
   decision,
   getGoal,
   getRule,
@@ -20,6 +22,7 @@ import {
   latest,
   readRule,
   revoke,
+  setLocalSync,
   type NoticeRow,
   type RuleRow,
 } from './records.js';
@@ -30,6 +33,8 @@ export interface ReminderOptions extends Context {
   now?: () => number;
   suspended?: () => boolean;
   send?: Sender;
+  feed?: ChangeFeed;
+  onWarn?: WarnLogger;
   onError?: (error: Error) => void;
 }
 function invalid(message: string): never {
@@ -38,6 +43,15 @@ function invalid(message: string): never {
 function forbidden(): never {
   throw new ServiceError(403, 'forbidden', 'reminder action not permitted');
 }
+
+const SCHEDULE_MUTATION_TYPES = new Set<ReminderAction['type']>([
+  'create_goal',
+  'complete_goal',
+  'delete_goal',
+  'create_rule',
+  'authorize',
+  'delete_rule',
+]);
 
 export class ReminderService {
   private timer?: NodeJS.Timeout;
@@ -50,6 +64,10 @@ export class ReminderService {
     private readonly options: ReminderOptions = {},
   ) {
     this.now = options.now ?? Date.now;
+  }
+
+  setWarnLogger(onWarn: WarnLogger) {
+    this.options.onWarn = onWarn;
   }
 
   start() {
@@ -84,6 +102,7 @@ export class ReminderService {
   afterRestore() {
     this.db.transaction(() => {
       this.db.prepare('DELETE FROM reminder_devices').run();
+      clearLocalSync(this.db);
       const now = iso(this.now());
       for (const row of this.db
         .prepare<[], { id: string }>(
@@ -94,13 +113,19 @@ export class ReminderService {
     })();
   }
   forgetMemory(id: string) {
-    this.db.prepare('DELETE FROM reminder_goals WHERE memory_id=?').run(id);
+    const info = this.db.prepare('DELETE FROM reminder_goals WHERE memory_id=?').run(id);
+    if (info.changes > 0) {
+      this.options.feed?.record('system', 'reminders', 'reminders.changed', {
+        action: 'forget_memory',
+      });
+    }
   }
   private check(actor: Principal) {
     if (actor.kind === 'agent' || !active(this.db, actor.id)) forbidden();
   }
   list(actor: Principal): ReminderState {
     this.check(actor);
+    const syncedAt = iso(this.now());
     const goals = this.db
       .prepare<[], ReminderGoal>('SELECT * FROM reminder_goals ORDER BY rowid DESC')
       .all();
@@ -157,18 +182,25 @@ export class ReminderService {
       device_registered:
         actor.kind === 'device' &&
         !!this.db.prepare('SELECT 1 FROM reminder_devices WHERE device_id=?').get(actor.id),
+      synced_at: syncedAt,
     };
   }
   apply(input: ReminderAction, actor: Principal): ReminderState {
     this.check(actor);
     const parsed = ReminderActionSchema.safeParse(input);
     if (!parsed.success) invalid('invalid reminder action');
-    return this.db
+    const state = this.db
       .transaction(() => {
         this.mutate(parsed.data, actor);
         return this.list(actor);
       })
       .immediate();
+    if (SCHEDULE_MUTATION_TYPES.has(parsed.data.type)) {
+      this.options.feed?.record('system', 'reminders', 'reminders.changed', {
+        action: parsed.data.type,
+      });
+    }
+    return state;
   }
   private mutate(input: ReminderAction, actor: Principal) {
     const db = this.db;
@@ -253,6 +285,11 @@ export class ReminderService {
         }
         return;
       }
+      case 'sync_local': {
+        if (actor.kind !== 'device') forbidden();
+        setLocalSync(db, actor.id, input.local_synced_at, at);
+        return;
+      }
       case 'register_device':
       case 'unregister_device': {
         if (actor.kind !== 'device') forbidden();
@@ -268,8 +305,12 @@ export class ReminderService {
             `INSERT INTO reminder_devices(device_id,token,environment) VALUES (?,?,?)
             ON CONFLICT(device_id) DO UPDATE SET token=excluded.token,environment=excluded.environment`,
           ).run(actor.id, token, input.environment);
+          if (input.local_synced_at) {
+            setLocalSync(db, actor.id, input.local_synced_at, at);
+          }
         } else {
           db.prepare('DELETE FROM reminder_devices WHERE device_id=?').run(actor.id);
+          clearLocalSync(db, actor.id);
           db.prepare(
             `UPDATE reminder_outbox SET status='cancelled',updated_at=?,next_attempt_at=NULL,error='unregistered'
             WHERE target=? AND status IN ('pending','sending','retry')`,

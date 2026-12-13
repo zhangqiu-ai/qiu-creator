@@ -135,6 +135,8 @@ export const ChangeActionSchema = z.enum([
   'semantic_model.changed',
   /** QC-143: download progress, at most once a second: `data.bytes_done`, `data.bytes_total`. */
   'semantic_model.progress',
+  /** Reminders or goals changed (entity `system`, id `reminders`); clients resync local schedules. */
+  'reminders.changed',
 ]);
 export type ChangeAction = z.infer<typeof ChangeActionSchema>;
 

@@ -1,20 +1,39 @@
 import * as Notifications from 'expo-notifications';
 import { uuid } from 'expo';
-import React, { useEffect, useState } from 'react';
+import { useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AppState, useWindowDimensions } from 'react-native';
+import { requestOpenBotScreen } from '../lib/botNavigation';
 import { createMobileClient, createTimedFetch, nativeFetch } from '../lib/client';
+import {
+  configureForegroundNotifications,
+  ensureMobileRemindersOnDevice,
+  syncLocalRemindersOnDevice,
+} from '../lib/mobileReminderRuntime';
 import { Settings } from '../lib/nativePreferences';
 import { receiptQueue } from '../lib/reminderReceipts';
-import { notificationId } from '../lib/reminders';
+import { inspectReminderNotification } from '../lib/reminders';
 import { useSession } from '../state/session';
-import { ReminderSettings } from './ReminderSettings';
 
-function receipt(notification: Notifications.Notification) {
-  const { trigger, content } = notification.request;
-  if (!trigger || !('type' in trigger) || trigger.type !== 'push') return;
-  return notificationId(trigger.payload) ?? notificationId(content.data);
+configureForegroundNotifications();
+
+function inspectNotification(notification: Notifications.Notification) {
+  const { identifier, trigger, content } = notification.request;
+  const triggerType = trigger && 'type' in trigger ? trigger.type : undefined;
+  const payload = trigger && 'payload' in trigger ? trigger.payload : undefined;
+  return inspectReminderNotification({
+    identifier,
+    triggerType,
+    payload,
+    data: content.data,
+  });
 }
 
 export function ReminderNotifications() {
+  useEffect(() => {
+    configureForegroundNotifications();
+  }, []);
+
   const { ready, token } = useSession();
   if (!ready || !token) return null;
   const pairing = uuid.v5(token, '31736a7a-997f-4717-beef-92c0659abc52');
@@ -22,20 +41,36 @@ export function ReminderNotifications() {
 }
 
 function PairedNotifications({ pairing }: { pairing: string }) {
-  const { token, activeServerUrl, status } = useSession();
+  const router = useRouter();
+  const { width } = useWindowDimensions();
+  const isPad = width >= 768;
+  const { token, activeServerUrl, status, lastEvent } = useSession();
   const [queue] = useState(() => receiptQueue(pairing, Settings));
-  const [selected, setSelected] = useState<string>();
   const [, refresh] = useState(0);
+
+  const openProactiveBot = useCallback(() => {
+    requestOpenBotScreen();
+    if (!isPad) {
+      router.navigate('/ai-bot');
+    }
+  }, [isPad, router]);
+
+  // Listen for incoming notifications and user taps (both local scheduled & remote APNs).
   useEffect(() => {
-    const receive = (notification: Notifications.Notification, open = false) => {
-      const id = receipt(notification);
-      if (!id) return;
-      queue.enqueue(id, open);
-      refresh((n) => n + 1);
-      if (open) Notifications.clearLastNotificationResponse();
+    const receive = (notification: Notifications.Notification, tapped = false) => {
+      const info = inspectNotification(notification);
+      if (!info.isReminder) return;
+      if (info.ackId) {
+        queue.enqueue(info.ackId, false);
+        refresh((n) => n + 1);
+      }
+      if (tapped) {
+        Notifications.clearLastNotificationResponse();
+        openProactiveBot();
+      }
     };
     const received = Notifications.addNotificationReceivedListener((n) => {
-      receive(n);
+      receive(n, false);
     });
     const tapped = Notifications.addNotificationResponseReceivedListener((r) => {
       receive(r.notification, true);
@@ -46,7 +81,41 @@ function PairedNotifications({ pairing }: { pairing: string }) {
       received.remove();
       tapped.remove();
     };
-  }, [queue]);
+  }, [openProactiveBot, queue]);
+
+  // Silently auto-register APNs (if already granted) and sync local iOS schedules on connect & foreground resume.
+  useEffect(() => {
+    if (status !== 'online' || !activeServerUrl) return;
+    const api = createMobileClient(activeServerUrl, token, createTimedFetch(nativeFetch)).reminders;
+    void ensureMobileRemindersOnDevice(api, { interactive: false });
+
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void ensureMobileRemindersOnDevice(api, { interactive: false });
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [activeServerUrl, status, token]);
+
+  // Re-sync local iOS schedules immediately whenever Mac emits `reminders.changed` or `backup.restored`.
+  useEffect(() => {
+    if (status !== 'online' || !activeServerUrl) return;
+    if (lastEvent?.action === 'backup.restored') {
+      const api = createMobileClient(
+        activeServerUrl,
+        token,
+        createTimedFetch(nativeFetch),
+      ).reminders;
+      void ensureMobileRemindersOnDevice(api, { interactive: false });
+      return;
+    }
+    if (lastEvent?.action !== 'reminders.changed') return;
+    const api = createMobileClient(activeServerUrl, token, createTimedFetch(nativeFetch)).reminders;
+    void syncLocalRemindersOnDevice(api);
+  }, [activeServerUrl, lastEvent, status, token]);
+
   const next = queue.next();
   const due = next?.due;
   useEffect(() => {
@@ -58,9 +127,8 @@ function PairedNotifications({ pairing }: { pairing: string }) {
       () => {
         void queue
           .send(api, () => live)
-          .then((id) => {
+          .then(() => {
             if (!live) return;
-            if (id) setSelected(id);
             refresh((n) => n + 1);
           });
       },
@@ -71,12 +139,6 @@ function PairedNotifications({ pairing }: { pairing: string }) {
       clearTimeout(timer);
     };
   }, [activeServerUrl, token, status, queue, next, due]);
-  return selected && status === 'online' ? (
-    <ReminderSettings
-      notificationId={selected}
-      onClose={() => {
-        setSelected(undefined);
-      }}
-    />
-  ) : null;
+
+  return null;
 }

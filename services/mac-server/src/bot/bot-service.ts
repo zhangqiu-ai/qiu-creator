@@ -1,5 +1,10 @@
 import { fold } from '../memory/retrieval.js';
-import { planReminder, confirmReminder } from './reminder-tools.js';
+import {
+  confirmReminder,
+  executeReminder,
+  isTimeFollowUpQuestion,
+  parseSpokenClock,
+} from './reminder-tools.js';
 import { type Pending, language, translate, planMemory, confirmMemory, library } from './tools.js';
 import type { ReminderService } from '../reminders/service.js';
 import type { AssetService } from '../assets/asset-service.js';
@@ -841,6 +846,20 @@ export class BotService {
       this.save(r, 300);
     })();
   }
+  private recentHistory(r: Run): BotTask[] {
+    const turn = this.turn(r);
+    return this.list({
+      before: r.task.seq,
+      limit: 6,
+      channel: r.input.channel,
+      session_id: r.input.session_id,
+    }).items.filter(
+      (item) =>
+        this.deps.memory.historyAllowed(item.id, turn) &&
+        (item.status === 'succeeded' || item.status === 'waiting') &&
+        (!item.work_id || item.work_id === r.task.work_id),
+    );
+  }
   private apply(r: Run, job: AiJobRecord) {
     const result = DecisionSchema.safeParse(job.result?.json);
     if (!result.success) throw new BotError('模型回傳的工作內容不完整，未寫入作品。');
@@ -848,7 +867,15 @@ export class BotService {
     if (!this.deps.memory.canSend(job.id)) throw new BotError('內容或記憶已變更，請重新交辦。');
     if (r.input.channel && plan.action !== 'answer')
       throw new BotError('首頁討論不會直接修改作品。');
-    const action = plan.action;
+    const history = !r.input.channel ? this.recentHistory(r) : [];
+    const lastTurn = history.at(-1);
+    const recoveredFollowUp =
+      !r.input.channel &&
+      plan.action === 'answer' &&
+      lastTurn !== undefined &&
+      isTimeFollowUpQuestion(lastTurn.reply) &&
+      parseSpokenClock(r.task.text) !== null;
+    const action = recoveredFollowUp ? 'reminder_create' : plan.action;
     const step = r.task.steps.at(-1);
     if (step) step.status = 'succeeded';
     const t = translate(r.input);
@@ -867,19 +894,25 @@ export class BotService {
       case 'reminder_cancel':
       case 'reminder_resume':
       case 'reminder_list': {
-        const result = planReminder(
-          this.deps.reminders,
-          this.principal(r),
-          { ...plan, action },
-          language(r.input),
-          r.input.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-        );
-        add(r, t('核對提醒', '核对提醒', 'Review reminders'));
-        this.propose(
-          r,
-          result.reply,
-          result.pending ? { kind: 'reminder', data: result.pending } : undefined,
-        );
+        const actor = this.principal(r);
+        const zone = r.input.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const outcome = this.db
+          .transaction(() =>
+            executeReminder(
+              this.deps.reminders,
+              actor,
+              { ...plan, action },
+              language(r.input),
+              zone,
+              { rawText: r.task.text, history },
+            ),
+          )
+          .immediate();
+        if (outcome.scheduled) {
+          r.task.reminder_scheduled = true;
+        }
+        add(r, t('設定提醒', '设置提醒', 'Manage reminder'));
+        this.end(r, 'succeeded', outcome.reply);
         return;
       }
       case 'memory_list':
