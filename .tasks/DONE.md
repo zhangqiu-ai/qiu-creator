@@ -1,3 +1,9 @@
+## QC-257: 共用記憶與主動跟進
+
+**Priority:** P0 | **Tags:** backend, frontend, mobile
+
+**Done:** 2026-12-12。先封存原文，再整合 Mac 共用記憶、增量整理、作用範圍、引用、撤回重播、檢索與授權提醒。常駐服務及 Mac App 已更新，iOS 0.2.0 (17) 僅供 Internal。開發及打包兩輪 gate、三項真實 LoopX 隔離測試與 23 項模擬器核對通過。保留 SQLite + FTS5，低字面重疊檢索有限。真機 APNs 投遞與系統通知顯示未驗。詳見 [驗收記錄](../docs/evidence/qc257/README.md)。
+
 ## QC-251: 真機錄屏後的移動端創作與資料保護優化
 
 **Priority:** P0 | **Assignee:** qc-mobile | **Tags:** mobile, backend, frontend

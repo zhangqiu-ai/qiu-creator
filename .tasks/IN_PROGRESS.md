@@ -1,10 +1,3 @@
-## QC-257: 共用記憶與主動跟進
-
-**Priority:** P0 | **Tags:** backend, frontend, mobile
-
-### Plan
-2026-12-12 依使用者提供的 docs/qiu-creator-memory-architecture-v1.md。先封存原文，再整合 SQLite 記憶、背景整理與撤回、跨端使用、受控檢索、提醒及送達，進行隔離引擎對照、行為驗收與整套驗證。
-
 
 
 ## QC-033: Mac 生產可用實機驗收
