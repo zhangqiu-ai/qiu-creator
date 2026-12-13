@@ -462,7 +462,7 @@ function GoalRow({ goal, data, busy, apply }: GoalProps & { data: ReminderState 
           {notices.map((n) => (
             <div key={n.id} className="mem-source">
               <b>
-                {m(n.status)} · {m(n.channel)} · {stamp(n.updated_at)}
+                {m(n.status)} · {n.device_name || m(n.channel)} · {stamp(n.updated_at)}
               </b>
               <div>{displayText(n.message)}</div>
               <small>

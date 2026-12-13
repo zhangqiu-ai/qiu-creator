@@ -402,6 +402,16 @@ it('keeps independent device outcomes and never promotes a rejected push to deli
   if (!failed) throw new Error('expected failed delivery');
   expect(() => apply({ type: 'ack', notification_id: failed.id }, a)).toThrow('not sent');
   expect(list().notifications.filter((n) => n.status === 'accepted')).toHaveLength(2);
+  // The fixtures have identical names. Only the paired identity distinguishes them.
+  expect(failed).toMatchObject({ device_name: 'test', is_current_device: false });
+  const current = (actor: Principal) =>
+    service.list(actor).notifications.filter((n) => n.is_current_device);
+  expect(current(a)).toMatchObject([{ id: failed.id, status: 'failed' }]);
+  expect(current(b)).toMatchObject([{ device_name: 'test', status: 'accepted' }]);
+  const mac = list().notifications.find((n) => n.channel === 'mac');
+  expect(mac).toBeDefined();
+  expect(mac).not.toHaveProperty('device_name');
+  expect(mac).not.toHaveProperty('is_current_device');
 });
 
 it('resumes a paused event rule without replaying events from the pause', async () => {
@@ -416,4 +426,50 @@ it('resumes a paused event rule without replaying events from the pause', async 
   update(draft(), 'published');
   await service.tick();
   expect(deliveries).toHaveLength(1);
+});
+
+it.each(['stop', 'restore'])('blocks a claimed push at handoff during %s', async (reason) => {
+  let restoring = false;
+  service = new ReminderService(db, {
+    now: () => now,
+    suspended: () => restoring,
+    send: async (delivery) => {
+      await Promise.resolve();
+      if (!delivery.valid()) return 'cancelled';
+      deliveries.push(delivery);
+      return 'accepted';
+    },
+  });
+  apply(registration, phone());
+  rule(goal(), { channels: ['mobile'] });
+  const tick = service.tick();
+  expect(list().notifications[0]?.status).toBe('sending');
+  if (reason === 'stop') await service.stop();
+  else restoring = true;
+  await tick;
+  expect(deliveries).toEqual([]);
+  expect(list().notifications[0]).toMatchObject({ status: 'cancelled', next_attempt_at: null });
+});
+
+it('rejects expired and consumed one-shot rules but allows a future one after restore', async () => {
+  const id = goal();
+  const consumed = rule(id);
+  await service.tick();
+  const expired = rule(id, { trigger: { kind: 'once', at: new Date(now + 1000).toISOString() } });
+  const future = rule(id, { trigger: { kind: 'once', at: new Date(now + 2000).toISOString() } });
+  service.afterRestore();
+  now += 1500;
+  for (const rule_id of [consumed, expired]) {
+    expect(() => apply({ type: 'authorize', rule_id, authorized: true })).toThrow(
+      'one-time reminder expired',
+    );
+    expect(list().rules.find((r) => r.id === rule_id)?.authorized).toBe(false);
+  }
+  apply({ type: 'authorize', rule_id: future, authorized: true });
+  await service.tick();
+  expect(deliveries).toHaveLength(1);
+  now += 500;
+  await service.tick();
+  expect(deliveries).toHaveLength(2);
+  expect(list().notifications[0]?.rule_id).toBe(future);
 });

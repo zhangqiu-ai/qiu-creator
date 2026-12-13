@@ -17,7 +17,10 @@ export interface RuleRow {
   last_at: string | null;
   cursor: number;
 }
-export type NoticeRow = Omit<ReminderNotification, 'goal_id' | 'message' | 'channel'> & {
+export type NoticeRow = Omit<
+  ReminderNotification,
+  'goal_id' | 'message' | 'channel' | 'device_name' | 'is_current_device'
+> & {
   target: string;
   occurrence: string;
 };
