@@ -9,9 +9,11 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
+import { retireRegistration } from '../lib/reminderReceipts';
 import {
   createMobileClient,
+  createTimedFetch,
   nativeFetch,
   pingMacServer,
   type HealthPingResult,
@@ -320,6 +322,24 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       const cleanLan = normalizeOptionalServerUrl(input.lanUrl);
       const cleanRemote = normalizeOptionalServerUrl(input.remoteUrl);
       const cleanToken = input.token.trim();
+
+      const old = router.getState();
+      const retired = await retireRegistration(
+        {
+          token: tokenRef.current,
+          urls: old.mode === 'auto' ? [old.activeUrl, old.lanUrl, old.remoteUrl] : [old.activeUrl],
+        },
+        cleanToken,
+        hasAnyUrl(cleanLan, cleanRemote),
+        (url, previousToken) =>
+          createMobileClient(url, previousToken, createTimedFetch(nativeFetch, 2500)).reminders,
+      );
+      if (!retired) {
+        Alert.alert(
+          '未能確認舊裝置已停止推播',
+          '請在原 Mac 的「設定 → 本機服務 → 已配對裝置」撤銷舊裝置。',
+        );
+      }
 
       router.configure({
         lanUrl: cleanLan,

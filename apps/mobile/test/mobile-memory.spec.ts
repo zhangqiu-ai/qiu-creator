@@ -2,11 +2,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { createClient } from '@qiu-creator/api-client';
 import { BotSendRequestSchema, ReminderActionSchema } from '@qiu-creator/contracts';
 import { randomUUID } from 'node:crypto';
+import { receiptQueue, retireRegistration } from '../src/lib/reminderReceipts';
 import { homeRequest, runHomeRequest } from '../src/lib/homeChat';
 import { buildRule, deviceRegistration, newRule, notificationId } from '../src/lib/reminders';
 
 // Exercise the mobile client's portable transport through Chromium. All endpoints are intercepted.
-async function fixture(page: Page) {
+async function fixture(page: Page, token = 'fixture') {
   const baseUrl = 'https://mobile.invalid';
   await page.route('**/*', (route) => route.abort());
   await page.route(baseUrl + '/', (route) =>
@@ -15,7 +16,7 @@ async function fixture(page: Page) {
   await page.goto(baseUrl);
   return createClient({
     baseUrl,
-    token: 'fixture',
+    token,
     fetch: async (url, init) => {
       const result = await page.evaluate(
         async ({ url, init }) => {
@@ -201,4 +202,107 @@ test('Mac memory returns source versions and rejects stale corrections without a
     }),
   ).rejects.toMatchObject({ status: 409 });
   expect(mutations).toBe(1);
+});
+
+test('retry a paired receipt after restart, fail closed for legacy and foreign notifications', async ({
+  page,
+}) => {
+  const client = await fixture(page);
+  const cache = new Map<string, string>();
+  const store = {
+    get: (key: string) => cache.get(key),
+    set: (values: Record<string, string>) => {
+      for (const [k, v] of Object.entries(values)) cache.set(k, v);
+    },
+  };
+  const current = randomUUID(),
+    legacy = randomUUID(),
+    foreign = randomUUID();
+  const now = new Date().toISOString();
+  const state = {
+    goals: [],
+    rules: [],
+    decisions: [],
+    device_registered: true,
+    notifications: [current, legacy, foreign].map((id) => ({
+      id,
+      rule_id: randomUUID(),
+      goal_id: randomUUID(),
+      channel: 'mobile',
+      message: '提醒',
+      status: 'accepted',
+      attempts: 1,
+      created_at: now,
+      updated_at: now,
+      next_attempt_at: null,
+      error: null,
+      feedback: null,
+      ...(id === legacy ? {} : { is_current_device: id === current }),
+    })),
+  };
+  const posted: string[] = [];
+  await page.route('**/api/v1/reminders', async (route) => {
+    const req = route.request();
+    if (req.method() === 'POST') {
+      const action = ReminderActionSchema.parse(req.postDataJSON());
+      if (action.type !== 'ack') throw new Error('Unexpected action');
+      posted.push(action.notification_id);
+      if (posted.length === 1) return route.fulfill({ status: 503, json: {} });
+    }
+    return route.fulfill({ json: state });
+  });
+  const q = receiptQueue('first', store);
+  for (const id of [legacy, foreign, current]) q.enqueue(id, true);
+  for (let i = 0; i < 3; i++)
+    await q.send(
+      client.reminders,
+      () => true,
+      () => 1000,
+    );
+  expect(posted).toEqual([current]);
+  expect(receiptQueue('other', store).next()).toBeUndefined();
+  const restored = receiptQueue('first', store);
+  await restored.send(
+    client.reminders,
+    () => true,
+    () => 2999,
+  );
+  expect(posted).toEqual([current]);
+  expect(
+    await restored.send(
+      client.reminders,
+      () => true,
+      () => 3000,
+    ),
+  ).toBe(current);
+  expect(receiptQueue('first', store).next()).toBeUndefined();
+  expect(posted).toEqual([current, current]);
+});
+
+test('retire APNs with the previous identity only, report unavailable Mac for manual revocation', async ({
+  page,
+}) => {
+  const old = await fixture(page, 'old-fixture');
+  let calls = 0;
+  await page.route('**/api/v1/reminders', async (route) => {
+    const req = route.request();
+    expect(req.headers().authorization).toBe('Bearer old-fixture');
+    expect(req.postDataJSON()).toEqual({ type: 'unregister_device' });
+    calls++;
+    if (calls === 2) return route.fulfill({ status: 401, json: {} });
+    return route.fulfill({
+      json: { goals: [], rules: [], notifications: [], decisions: [], device_registered: false },
+    });
+  });
+  const previous = { token: 'old-fixture', urls: ['https://mobile.invalid'] };
+  const connect = (url: string, token: string) => {
+    expect(token).toBe(previous.token);
+    expect(url).toBe(previous.urls[0]);
+    return old.reminders;
+  };
+  expect(await retireRegistration(previous, previous.token, true, connect)).toBe(true);
+  expect(calls).toBe(0);
+  expect(await retireRegistration(previous, 'new-fixture', true, connect)).toBe(true);
+  expect(await retireRegistration(previous, '', true, connect)).toBe(false);
+  expect(calls).toBe(2);
 });
