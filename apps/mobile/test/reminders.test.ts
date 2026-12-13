@@ -343,6 +343,13 @@ void test('local iOS scheduler maps DAILY, WEEKLY (JS 0..6 -> iOS 1..7), DATE, a
     ],
   };
 
+  const defaultRequests = buildLocalReminderRequests(state, {
+    now,
+    deviceTimezone: 'Asia/Shanghai',
+  });
+  assert.equal(defaultRequests.length, 5);
+  assert.match(defaultRequests[0]?.content.body ?? '', /练习写作/u);
+
   const requests = buildLocalReminderRequests(state, {
     now,
     deviceTimezone: 'Asia/Shanghai',

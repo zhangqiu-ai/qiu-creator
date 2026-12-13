@@ -269,7 +269,6 @@ export function buildLocalReminderRequests(
 ): LocalReminderRequest[] {
   const now = options?.now ?? Date.now();
   const deviceZone = options?.deviceTimezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const body = options?.bodyText ?? mt('localAlertBody');
   const goalsById = new Map(state.goals.map((g) => [g.id, g]));
   const requests: LocalReminderRequest[] = [];
 
@@ -280,8 +279,10 @@ export function buildLocalReminderRequests(
     const goal = goalsById.get(rule.goal_id);
     if (!goal || goal.status !== 'active') continue;
 
+    const title = goal.title.trim();
+    const body = options?.bodyText ?? mt('localAlertBody', { title });
     const content: LocalReminderRequest['content'] = {
-      title: goal.title.trim(),
+      title,
       body,
       sound: 'default',
       data: {

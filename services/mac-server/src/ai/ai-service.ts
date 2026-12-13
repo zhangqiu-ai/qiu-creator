@@ -1060,6 +1060,56 @@ export class AiService {
   }
 
   /**
+   * Run a lightweight, timeout-bounded text completion using an already-consented
+   * provider, returning null on any unavailability or error so callers can fall back.
+   */
+  async completeEphemeralText(
+    provider: AiProvider,
+    model: string | undefined,
+    input: AiTextInput,
+    timeoutMs = 5000,
+  ): Promise<string | null> {
+    try {
+      const status = this.providerStatus(provider);
+      if (!status.ready) return null;
+      const saved = await this.secrets.get(provider);
+      if (!saved) return null;
+      let apiKey = saved;
+      let baseUrl: string | undefined;
+      if (provider === 'new-api') {
+        const credential = NewApiCredentialSchema.safeParse(safeJson(saved));
+        if (!credential.success) return null;
+        if (
+          status.notice.credential_id !== undefined &&
+          credential.data.id !== status.notice.credential_id
+        ) {
+          return null;
+        }
+        apiKey = credential.data.api_key;
+        baseUrl = credential.data.base_url;
+      }
+      const resolvedModel = model?.trim() || status.text_model;
+      if (!resolvedModel) return null;
+      const result = await this.providers[provider].generateText(
+        {
+          model: resolvedModel,
+          system: input.system,
+          prompt: input.prompt,
+          jsonSchema: input.json_schema,
+          maxOutputTokens: input.max_output_tokens,
+          signal: AbortSignal.timeout(timeoutMs),
+        },
+        apiKey,
+        baseUrl,
+      );
+      const text = result.text.trim();
+      return text || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * One streamed chat turn for an executor (QC-208 頁間), with the key and
    * Base URL its context was given. A provider without streaming chat is a
    * `bad_request`, never a silent fallback.

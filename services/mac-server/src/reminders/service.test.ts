@@ -543,3 +543,100 @@ it('skips duplicate APNs pushes for locally synced unconditional clock rules whi
   await service.tick();
   expect(deliveries).toHaveLength(2);
 });
+
+it('inserts an idempotent proactive Bot chat message and emits bot.changed when a reminder fires (even on local_only)', async () => {
+  const events: Array<{ entity: string; entityId: string; action: string }> = [];
+  const feedStub = {
+    record: (entity: string, entityId: string, action: string) => {
+      events.push({ entity, entityId, action });
+    },
+  };
+  service = new ReminderService(db, {
+    now: () => now,
+    feed: feedStub as unknown as import('../events/change-feed.js').ChangeFeed,
+    send: (delivery) => {
+      deliveries.push(delivery);
+      return Promise.resolve('accepted' as const);
+    },
+  });
+
+  // Record a prior zh-Hans user Bot turn so proactive wording matches the user's language
+  db.prepare(
+    `INSERT INTO bot_tasks(id,actor,request_key,request,state,due_at) VALUES (?,?,?,?,?,NULL)`,
+  ).run(
+    randomUUID(),
+    'owner',
+    randomUUID(),
+    JSON.stringify({
+      text: '每天晚上8点提醒我练习写作',
+      idempotency_key: randomUUID(),
+      interface_language: 'zh-Hans',
+    }),
+    JSON.stringify({
+      task: {
+        id: randomUUID(),
+        seq: 0,
+        text: '每天晚上8点提醒我练习写作',
+        reply: '好的！',
+        status: 'succeeded',
+        work_id: null,
+        work_title: null,
+        steps: [],
+        created_at: new Date(now).toISOString(),
+        updated_at: new Date(now).toISOString(),
+        next_run_at: null,
+        engine: 'local',
+      },
+      phase: 'done',
+      claimed: false,
+      revision: null,
+      remaining: [],
+      targets: [],
+      watch: false,
+      deadline: null,
+    }),
+  );
+
+  const syncedPhone = phone();
+  apply(registration, syncedPhone);
+  const goalId = goal({ title: '练习写作' });
+  const ruleId = rule(goalId, {
+    trigger: { kind: 'daily', time: '20:00' },
+    timezone: 'Asia/Shanghai',
+    channels: ['mobile'],
+    condition: 'always',
+  });
+  const snapshot = service.list(syncedPhone);
+  if (!snapshot.synced_at) throw new Error('missing synced_at');
+  apply({ type: 'sync_local', local_synced_at: snapshot.synced_at }, syncedPhone);
+  // Older sync_local must never regress local_synced_at
+  apply({ type: 'sync_local', local_synced_at: '2020-01-01T00:00:00.000Z' }, syncedPhone);
+
+  events.length = 0;
+  now = Date.parse('2026-12-13T12:00:00.000Z');
+  await service.tick();
+  await service.tick();
+
+  // Local iOS handled the alert so Mac sent zero duplicate APNs pushes
+  expect(deliveries).toHaveLength(0);
+  // Exactly one proactive Bot message was inserted in bot_tasks with empty text and origin='proactive_reminder'
+  const proactiveRows = db
+    .prepare<[], { state: string }>(
+      "SELECT state FROM bot_tasks WHERE json_extract(state, '$.task.origin') = 'proactive_reminder'",
+    )
+    .all();
+  expect(proactiveRows).toHaveLength(1);
+  const parsed = JSON.parse(proactiveRows[0]?.state ?? '{}') as {
+    task: { origin?: string; text: string; reply: string; status: string };
+  };
+  expect(parsed.task.origin).toBe('proactive_reminder');
+  expect(parsed.task.text).toBe('');
+  expect(parsed.task.status).toBe('succeeded');
+  expect(parsed.task.reply).toContain('练习写作');
+  expect(parsed.task.reply).toContain('到点啦');
+  // Exactly one bot.changed SSE event emitted for this rule firing
+  expect(events.filter((e) => e.action === 'bot.changed')).toEqual([
+    { entity: 'system', entityId: 'bot', action: 'bot.changed' },
+  ]);
+  expect(ruleId).toBeTruthy();
+});

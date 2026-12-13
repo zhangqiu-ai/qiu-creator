@@ -483,7 +483,7 @@ it('persists proposals over restart, rejects replacement, expiration and stale a
   });
   expect((await two.client.memory.list()).items[0]?.status).toBe('active');
 });
-it('creates, recovers spoken time follow-ups, and pauses reminders in one step without confirmation cards', async () => {
+it('creates, recovers spoken time follow-ups, updates via 改成晚上7点23, voices natural replies, and pauses in one step', async () => {
   const { phone, server, fake } = await start();
   const ask = (text: string) =>
     phone.bot.send({
@@ -492,12 +492,19 @@ it('creates, recovers spoken time follow-ups, and pauses reminders in one step w
       timezone: 'Asia/Shanghai',
     });
 
-  // Turn 1 asks naturally for time; Turn 2 recovers even if planner emits action: 'answer'
+  // Turn 1: missing time -> asks naturally (no voicing call since not mutated)
+  // Turn 2: planner emits 'answer' -> recovered to reminder_create -> LLM voices a warm confirmation
+  // Turn 3: "改成晚上7点23" with planner mistakenly emitting reminder_create & empty title -> updated smoothly; LLM returns invalid JSON -> falls back to warm reply
+  // Turn 4: pause -> LLM voices a warm confirmation
   fake.script(
     'openai',
     decision('reminder_create', { title: '练习写作', frequency: 'daily', time: '' }),
     decision('answer', { reply: '好的' }),
-    decision('reminder_cancel', { query: '练习写作' }),
+    ok('openai', '没问题，我已经记下啦～每天晚上 8 点都会准时叫你练习写作的！'),
+    decision('reminder_create', { title: '', frequency: '', time: '' }),
+    ok('openai', '{"bad":"json"}'),
+    decision('reminder_cancel', { query: '' }),
+    ok('openai', '好哒，先帮你把「练习写作」的提醒停掉了，想重新开启随时叫我。'),
   );
 
   const turn1 = await wait(server, await ask('每天提醒我练习写作'));
@@ -512,7 +519,7 @@ it('creates, recovers spoken time follow-ups, and pauses reminders in one step w
   expect(turn2.status).toBe('succeeded');
   expect(turn2.confirmation).toBeUndefined();
   expect(turn2.reminder_scheduled).toBe(true);
-  expect(turn2.reply).toBe('好的，已为你设好提醒：每天 20:00 提醒你练习写作。');
+  expect(turn2.reply).toBe('没问题，我已经记下啦～每天晚上 8 点都会准时叫你练习写作的！');
   expect((await phone.reminders.list()).rules).toMatchObject([
     {
       authorized: true,
@@ -522,12 +529,22 @@ it('creates, recovers spoken time follow-ups, and pauses reminders in one step w
     },
   ]);
 
-  const paused = await wait(server, await ask('暂停练习写作提醒'));
+  const turn3 = await wait(server, await ask('改成晚上7点23'));
+  expect(turn3.status).toBe('succeeded');
+  expect(turn3.reminder_scheduled).toBe(true);
+  expect(turn3.reply).toBe('好的，已将「练习写作」的提醒更新为每天 19:23。');
+  expect(turn3.reply).not.toContain('单行提醒名称');
+  expect((await phone.reminders.list()).rules.find((r) => r.authorized)).toMatchObject({
+    authorized: true,
+    trigger: { kind: 'daily', time: '19:23' },
+  });
+
+  const paused = await wait(server, await ask('取消刚才那个提醒'));
   expect(paused.status).toBe('succeeded');
   expect(paused.confirmation).toBeUndefined();
   expect(paused.reminder_scheduled).toBeUndefined();
-  expect(paused.reply).toContain('已暂停「练习写作」的提醒');
-  expect((await phone.reminders.list()).rules[0]?.authorized).toBe(false);
+  expect(paused.reply).toBe('好哒，先帮你把「练习写作」的提醒停掉了，想重新开启随时叫我。');
+  expect((await phone.reminders.list()).rules.every((r) => !r.authorized)).toBe(true);
 });
 it('prevents writing through read-only or declined memory commands', async () => {
   const { client, phone, server, fake } = await start();

@@ -10,7 +10,7 @@ export interface Device {
 export type WarnLogger = (message: string, details?: Record<string, unknown>) => void;
 export type Delivery = { id: string; valid: () => boolean } & (
   | { channel: 'mac'; message: string }
-  | { channel: 'mobile'; device: Device; title?: string; message?: string }
+  | { channel: 'mobile'; device: Device; ruleId?: string; title?: string; message?: string }
 );
 export type Result =
   'accepted' | 'transient' | 'invalid_device' | 'rejected' | 'unconfigured' | 'cancelled';
@@ -82,11 +82,12 @@ export function pushRequest(
   device: Device,
   topic: string,
   bearer: string,
-  alert?: { title?: string; body?: string },
+  alert?: { title?: string; body?: string; ruleId?: string },
   nowSeconds = Math.floor(Date.now() / 1000),
 ) {
   const title = alert?.title?.trim() || '秋哥創作台';
   const body = alert?.body?.trim() || '有新的創作提醒，請開啟 App 查看。';
+  const collapseId = alert?.ruleId ? `qc-reminder-${alert.ruleId}` : id;
   return {
     origin:
       device.environment === 'sandbox'
@@ -99,7 +100,7 @@ export function pushRequest(
       'apns-topic': topic,
       'apns-push-type': 'alert',
       'apns-id': id,
-      'apns-collapse-id': id,
+      'apns-collapse-id': collapseId,
       'apns-priority': '10',
       'apns-expiration': String(nowSeconds + 3600),
       'content-type': 'application/json',
@@ -110,6 +111,7 @@ export function pushRequest(
         sound: 'default',
       },
       notification_id: id,
+      ...(alert?.ruleId ? { reminder_rule_id: alert.ruleId } : {}),
     }),
   };
 }
@@ -126,12 +128,13 @@ async function push(
   delivery: Extract<Delivery, { channel: 'mobile' }>,
   warn?: WarnLogger,
 ): Promise<Result> {
-  const { device, id, title, message } = delivery;
+  const { device, id, ruleId, title, message } = delivery;
   const auth = await authorization(device.environment, warn);
   if (!auth) return 'unconfigured';
   const payload = pushRequest(id, device, auth.topic, auth.bearer, {
     title,
     body: message,
+    ruleId,
   });
   return sendRequest(payload, delivery.valid, device.environment, warn);
 }

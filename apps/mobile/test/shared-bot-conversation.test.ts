@@ -57,4 +57,10 @@ void describe('SharedBotConversation ChatGPT Dot contract (QC-254)', () => {
     assert.match(source, /tabClearance\(/u);
     assert.match(source, /export interface SharedBotConversationProps/u);
   });
+
+  void it('omits the blue user bubble when rendering proactive Bot-initiated reminder messages', () => {
+    const source = fs.readFileSync(CONVERSATION_PATH, 'utf8');
+    assert.match(source, /task\.origin === 'proactive_reminder'/u);
+    assert.match(source, /\{!isProactive && \(\s*<View style=\{styles\.userGroup\}>/u);
+  });
 });

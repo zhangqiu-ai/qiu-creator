@@ -1,7 +1,7 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type { MediaRef, VariantView, WorkAssetItem, WorkDetail } from '@qiu-creator/contracts';
-import { rewriteMediaOrigin } from './endpointRouter.js';
-import { fileNameOfPath } from './markdown.js';
+import { rewriteMediaOrigin } from './endpointRouter.ts';
+import { fileNameOfPath } from './markdown.ts';
 
 export interface ResolvedWorkAsset {
   /** Stable unique key for React lists. */
@@ -14,7 +14,24 @@ export interface ResolvedWorkAsset {
   isCover: boolean;
   thumbUrl: string | null;
   fullUrl: string | null;
+  durationSeconds?: number | null;
   missing: boolean;
+}
+
+/**
+ * Resolve the image URI safe to pass to `<Image>` for a strip tile.
+ * Video assets must never fall back to `fullUrl` (which is a video stream).
+ */
+export function stripThumbnailUri(asset: ResolvedWorkAsset): string | null {
+  if (asset.missing) return null;
+  if (asset.kind === 'video') return asset.thumbUrl;
+  return asset.thumbUrl ?? asset.fullUrl;
+}
+
+export function isPlayableVideoAsset(asset: ResolvedWorkAsset): boolean {
+  return (
+    asset.kind === 'video' && !asset.missing && (asset.fullUrl !== null || asset.assetId !== null)
+  );
 }
 
 export interface ResolvedImageTarget {
@@ -305,6 +322,11 @@ export async function loadWorkMediaBundle(
     });
   }
 
+  const durationByAssetId = new Map<string, number | null>();
+  for (const wa of workAssets) {
+    durationByAssetId.set(wa.asset.id, wa.asset.duration ?? null);
+  }
+
   // 3. Front-matter video
   if (work.media?.video !== null && work.media?.video !== undefined) {
     const vid = work.media.video;
@@ -317,6 +339,7 @@ export async function loadWorkMediaBundle(
       isCover: false,
       thumbUrl: vid.asset_id !== null ? (assetThumbUrls[vid.asset_id] ?? null) : null,
       fullUrl: vid.asset_id !== null ? (assetFullUrls[vid.asset_id] ?? null) : null,
+      durationSeconds: vid.asset_id !== null ? (durationByAssetId.get(vid.asset_id) ?? null) : null,
       missing: vid.status === 'missing',
     });
   }
@@ -325,7 +348,10 @@ export async function loadWorkMediaBundle(
   for (const wa of workAssets) {
     if (wa.asset.kind !== 'image' && wa.asset.kind !== 'video') continue;
     const thumb = assetThumbUrls[wa.asset.id] ?? null;
-    const full = assetFullUrls[wa.asset.id] ?? thumb;
+    const full =
+      wa.asset.kind === 'video'
+        ? (assetFullUrls[wa.asset.id] ?? null)
+        : (assetFullUrls[wa.asset.id] ?? thumb);
     pushEntry({
       key: `wa-${wa.role}-${wa.asset.id}`,
       assetId: wa.asset.id,
@@ -335,6 +361,7 @@ export async function loadWorkMediaBundle(
       isCover: wa.role === 'cover',
       thumbUrl: thumb,
       fullUrl: full,
+      durationSeconds: wa.asset.kind === 'video' ? (wa.asset.duration ?? null) : null,
       missing: false,
     });
   }
@@ -357,19 +384,26 @@ export async function loadWorkMediaBundle(
       const linked = copies.get(JSON.stringify([ref.path, ref.bytes, ref.mime_type]));
       if (linked && seenAssetIds.has(linked)) continue;
     }
+    const isVideo = ref.kind === 'video';
     const signedUrl = ref.url !== null ? client.media.absoluteUrl(ref.url) : null;
-    const thumb = (ref.asset_id !== null ? assetThumbUrls[ref.asset_id] : undefined) ?? signedUrl;
+    const thumb =
+      (ref.asset_id !== null ? assetThumbUrls[ref.asset_id] : undefined) ??
+      (isVideo ? null : signedUrl);
     const full =
-      (ref.asset_id !== null ? assetFullUrls[ref.asset_id] : undefined) ?? signedUrl ?? thumb;
+      (ref.asset_id !== null ? assetFullUrls[ref.asset_id] : undefined) ??
+      signedUrl ??
+      (isVideo ? null : thumb);
     pushEntry({
       key: `ref-${ref.asset_id ?? ref.src}`,
       assetId: ref.asset_id,
       path: ref.path ?? ref.src,
       label: fileNameOfPath(ref.path ?? ref.src),
-      kind: ref.kind === 'video' ? 'video' : 'image',
+      kind: isVideo ? 'video' : 'image',
       isCover: false,
       thumbUrl: thumb ?? null,
       fullUrl: full ?? null,
+      durationSeconds:
+        isVideo && ref.asset_id !== null ? (durationByAssetId.get(ref.asset_id) ?? null) : null,
       missing: ref.status === 'missing',
     });
   }

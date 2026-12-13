@@ -54,7 +54,9 @@ export function setLocalSync(db: Db, deviceId: string, syncedAt: string, now: st
   if (!hasSettingsTable(db)) return;
   db.prepare(
     `INSERT INTO app_settings(key,value,updated_at) VALUES (?,?,?)
-     ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`,
+     ON CONFLICT(key) DO UPDATE SET
+       value=CASE WHEN excluded.value > app_settings.value THEN excluded.value ELSE app_settings.value END,
+       updated_at=excluded.updated_at`,
   ).run(LOCAL_SYNC_PREFIX + deviceId, syncedAt, now);
 }
 

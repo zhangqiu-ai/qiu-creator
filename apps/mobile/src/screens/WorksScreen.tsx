@@ -39,6 +39,7 @@ import {
 import { tabClearance } from '../components/LiquidGlassTabBar';
 import { NewWorkModal } from '../components/NewWorkModal';
 import { ProgressiveBlurOverlay } from '../components/ProgressiveBlurOverlay';
+import { StatusBadge } from '../components/StatusBadge';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { WorkMetaSheet } from '../components/WorkMetaSheet';
 import { formatDateTime, useLocale, t } from '../i18n';
@@ -366,12 +367,15 @@ export function WorksScreen({
     const snippet = (item.match_excerpt ?? item.excerpt)?.trim();
     const firstProjectId = item.project_ids?.[0];
     const project = firstProjectId !== undefined ? projectMap.get(firstProjectId) : undefined;
-    const statusColor =
-      item.status === 'published'
-        ? colors.ok
-        : item.status === 'in_review'
-          ? colors.warn
-          : colors.ink2;
+    const isPublished = item.status === 'published';
+    const statusColor = isPublished
+      ? colors.ok
+      : item.status === 'in_review'
+        ? colors.warn
+        : colors.ink2;
+    const publishedBorderColor = theme.isDark
+      ? 'rgba(100, 200, 155, 0.28)'
+      : 'rgba(26, 110, 79, 0.22)';
     const title = item.title.trim() || t('mobile.untitledWork');
     let rowSwipeable: SwipeableMethods | null = null;
 
@@ -431,11 +435,17 @@ export function WorksScreen({
             styles.card,
             {
               backgroundColor: pressed ? cardPressedSurface : cardSurface,
-              borderColor: cardBorderColor,
+              borderColor: isPublished ? publishedBorderColor : cardBorderColor,
               shadowOpacity: theme.isDark ? 0.24 : 0.05,
             },
           ]}
         >
+          {isPublished && (
+            <View
+              pointerEvents="none"
+              style={[styles.publishedAccentBar, { backgroundColor: colors.ok }]}
+            />
+          )}
           <View style={styles.cardMain}>
             <View style={styles.cardBody}>
               <Text style={[styles.cardTitle, { color: colors.ink }]} numberOfLines={2}>
@@ -457,9 +467,13 @@ export function WorksScreen({
             )}
           </View>
           <View style={styles.cardMeta}>
-            <Text style={[styles.metaText, { color: statusColor }]}>
-              {workStatusLabel(item.status)}
-            </Text>
+            {isPublished ? (
+              <StatusBadge status="published" size="sm" />
+            ) : (
+              <Text style={[styles.metaText, { color: statusColor }]}>
+                {workStatusLabel(item.status)}
+              </Text>
+            )}
             <Text style={[styles.metaText, { color: colors.ink3 }]}>
               {workTypeLabel(item.type)}
             </Text>
@@ -1129,6 +1143,15 @@ const styles = StyleSheet.create({
     shadowColor: '#000000',
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 3 },
+  },
+  publishedAccentBar: {
+    position: 'absolute',
+    left: 0,
+    top: 14,
+    bottom: 14,
+    width: 3,
+    borderTopRightRadius: 3,
+    borderBottomRightRadius: 3,
   },
   cardPad: {
     flex: 1,

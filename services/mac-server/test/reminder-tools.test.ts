@@ -227,6 +227,71 @@ describe('one-step execution and spoken time resolution', () => {
     expect(tomorrow.frequency).toBe('once');
     expect(tomorrow.time).toBe('2026-12-14T09:30:00+08:00');
   });
+
+  it('resolves follow-up modifications like 改成晚上7点23 and 取消刚才那个提醒 against the most recent active reminder', () => {
+    const nowShanghai = Date.parse('2026-12-13T11:18:00.000Z');
+    vi.setSystemTime(new Date(nowShanghai));
+
+    const created = execute(
+      { title: '练习写作', frequency: 'daily', time: '20:00' },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+      { rawText: '每天晚上8点提醒我练习写作', now: nowShanghai },
+    );
+    expect(created.scheduled).toBe(true);
+    expect(firstRule().trigger).toEqual({ kind: 'daily', time: '20:00' });
+
+    // Even if the planner mistakenly picks reminder_create with empty title on "改成晚上7点23"
+    const updatedViaCreate = execute(
+      { action: 'reminder_create', title: '', query: '', frequency: '', time: '' },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+      {
+        rawText: '改成晚上7点23',
+        history: [{ text: '每天晚上8点提醒我练习写作', reply: created.reply }],
+        now: nowShanghai,
+      },
+    );
+    expect(updatedViaCreate.mutated).toBe(true);
+    expect(updatedViaCreate.scheduled).toBe(true);
+    expect(updatedViaCreate.reply).toBe('好的，已将「练习写作」的提醒更新为每天 19:23。');
+    expect(updatedViaCreate.reply).not.toContain('单行提醒名称');
+    expect(firstRule().trigger).toEqual({ kind: 'daily', time: '19:23' });
+
+    // Follow-up cancel without repeating title
+    const paused = execute(
+      { action: 'reminder_cancel', query: '' },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+      {
+        rawText: '取消刚才那个提醒',
+        history: [{ text: '改成晚上7点23', reply: updatedViaCreate.reply }],
+        now: nowShanghai,
+      },
+    );
+    expect(paused.mutated).toBe(true);
+    expect(paused.reply).toContain('已暂停「练习写作」的提醒');
+    expect(firstRule().authorized).toBe(false);
+
+    // Follow-up resume without repeating title
+    const resumed = execute(
+      { action: 'reminder_resume', query: '' },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+      {
+        rawText: '恢复刚才那个提醒',
+        history: [{ text: '取消刚才那个提醒', reply: paused.reply }],
+        now: nowShanghai,
+      },
+    );
+    expect(resumed.mutated).toBe(true);
+    expect(resumed.reply).toContain('已恢复「练习写作」的提醒');
+    expect(firstRule().authorized).toBe(true);
+  });
 });
 
 describe('reminder proposals', () => {

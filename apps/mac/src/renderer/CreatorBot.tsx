@@ -18,6 +18,7 @@ import {
   type BotTarget,
 } from './creator-bot.js';
 import { Dialog, ModalShell } from './Dialog.js';
+import { useChangeEvents } from './events.js';
 import { WORK_TYPE } from './format.js';
 import { Icon } from './Icon.js';
 import { errorText, formatDateTime, formatWhen, t } from './i18n.js';
@@ -357,9 +358,10 @@ export function BotTaskRow({
   const confirmation = task.status === 'waiting' ? task.confirmation : undefined;
   const expired = confirmation && !(Date.parse(confirmation.expires_at) > Date.now());
   const workId = task.results?.some((result) => result.id === task.work_id) ? null : task.work_id;
+  const isProactive = task.origin === 'proactive_reminder' || task.text.trim() === '';
   return (
     <article className="bot-task">
-      <p className="bot-task__user">{task.text}</p>
+      {!isProactive && <p className="bot-task__user">{task.text}</p>}
       <div className="bot-line bot-task__meta">
         <Icon name="robot" size={16} />
         <strong role="status" data-status={task.status}>
@@ -461,6 +463,9 @@ export function CreatorBot({ client, open, onClose, onOpenWork, onOpenServices }
   const generation = useRef(0);
   const opener = useMemo(() => (open ? document.activeElement : null), [open]);
   const navigating = useRef(false);
+  useChangeEvents((event) => {
+    if (open && event.action === 'bot.changed') void session.refresh();
+  });
   useEffect(() => {
     if (!open) return;
     navigating.current = false;

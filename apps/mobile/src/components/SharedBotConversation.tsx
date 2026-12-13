@@ -328,34 +328,38 @@ function TaskReply({
     [canRetry, copyText, expanded, hasDetails, locale, onRetry, task],
   );
 
+  const isProactive = task.origin === 'proactive_reminder' || task.text.trim() === '';
+
   return (
     <View style={styles.turn}>
-      {/* ChatGPT Dot User Bubble */}
-      <View style={styles.userGroup}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={task.text}
-          accessibilityHint={pickLocaleCopy(locale, {
-            zhHant: '長按以複製內容',
-            zhHans: '长按以复制内容',
-            en: 'Long press for message actions',
-          })}
-          delayLongPress={320}
-          onLongPress={() => {
-            openBubbleMenu(task.text, false, false);
-          }}
-          style={({ pressed }) => [styles.author, pressed && styles.bubblePressed]}
-        >
-          <Text selectable style={styles.userBody}>
-            {task.text}
-          </Text>
-        </Pressable>
-        {isLatest && (
-          <Text style={styles.seenMeta} accessibilityLiveRegion="polite">
-            {latestUserMetaLabel(task, locale)}
-          </Text>
-        )}
-      </View>
+      {/* ChatGPT Dot User Bubble (omitted for proactive Bot-initiated messages) */}
+      {!isProactive && (
+        <View style={styles.userGroup}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={task.text}
+            accessibilityHint={pickLocaleCopy(locale, {
+              zhHant: '長按以複製內容',
+              zhHans: '长按以复制内容',
+              en: 'Long press for message actions',
+            })}
+            delayLongPress={320}
+            onLongPress={() => {
+              openBubbleMenu(task.text, false, false);
+            }}
+            style={({ pressed }) => [styles.author, pressed && styles.bubblePressed]}
+          >
+            <Text selectable style={styles.userBody}>
+              {task.text}
+            </Text>
+          </Pressable>
+          {isLatest && (
+            <Text style={styles.seenMeta} accessibilityLiveRegion="polite">
+              {latestUserMetaLabel(task, locale)}
+            </Text>
+          )}
+        </View>
+      )}
 
       {/* ChatGPT Dot AI Bubble & Attachments */}
       <View style={styles.aiGroup}>

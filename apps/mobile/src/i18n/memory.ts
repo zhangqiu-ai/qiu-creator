@@ -441,9 +441,9 @@ const messages = {
     'On the original Mac, revoke the old device under Settings → Local service → Paired devices.',
   ],
   localAlertBody: [
-    '到時間啦，打開秋哥創作台開始吧。',
-    '到时间啦，打开秋哥创作台开始吧。',
-    'Time to get started — open CreatorHub.',
+    '到點啦～之前約好這個時候提醒你「{title}」，現在方便開始嗎？',
+    '到点啦～之前约好这个时候提醒你「{title}」，现在方便开始吗？',
+    'Hey, it’s time for "{title}" — ready to jump in?',
   ],
   jitPromptTitle: ['開啟提醒通知', '开启提醒通知', 'Enable Reminder Notifications'],
   jitPromptBody: [

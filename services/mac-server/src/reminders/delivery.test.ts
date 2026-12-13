@@ -63,20 +63,30 @@ it('sends audible APNs alerts with 1-hour retry expiration, custom reminder copy
     },
     notification_id: id,
   });
+  const ruleId = randomUUID();
   const custom = pushRequest(
     id,
     device,
     'test.bundle',
     'fixture',
-    { title: '练习写作', body: '到时间啦，打开秋哥创作台开始吧。' },
+    {
+      title: '练习写作',
+      body: '到点啦～之前约好这个时候提醒你「练习写作」，现在方便开始吗？',
+      ruleId,
+    },
     1_700_000_000,
   );
+  expect(custom.headers['apns-collapse-id']).toBe(`qc-reminder-${ruleId}`);
   expect(JSON.parse(custom.body)).toEqual({
     aps: {
-      alert: { title: '练习写作', body: '到时间啦，打开秋哥创作台开始吧。' },
+      alert: {
+        title: '练习写作',
+        body: '到点啦～之前约好这个时候提醒你「练习写作」，现在方便开始吗？',
+      },
       sound: 'default',
     },
     notification_id: id,
+    reminder_rule_id: ruleId,
   });
   expect(responseResult(200)).toBe('accepted');
   expect(responseResult(410)).toBe('invalid_device');

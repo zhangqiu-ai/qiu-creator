@@ -13,12 +13,47 @@ import {
 } from './reminders';
 
 let foregroundConfigured = false;
+const RECENT_FOREGROUND_RULE_TTL_MS = 60_000;
+const recentForegroundRules = new Map<string, number>();
+
+function extractRuleIdFromNotification(notification: Notifications.Notification): string | null {
+  const data = notification.request.content.data;
+  const fromData = data?.reminder_rule_id;
+  if (typeof fromData === 'string' && fromData) return fromData;
+  const trigger = notification.request.trigger;
+  if (trigger && 'payload' in trigger && trigger.payload && typeof trigger.payload === 'object') {
+    const fromPayload = trigger.payload.reminder_rule_id;
+    if (typeof fromPayload === 'string' && fromPayload) return fromPayload;
+  }
+  return null;
+}
 
 export function configureForegroundNotifications(): void {
   if (foregroundConfigured) return;
   try {
     Notifications.setNotificationHandler({
-      handleNotification: () => Promise.resolve({ ...FOREGROUND_NOTIFICATION_BEHAVIOR }),
+      handleNotification: (notification) => {
+        const ruleId = extractRuleIdFromNotification(notification);
+        if (ruleId) {
+          const now = Date.now();
+          for (const [key, seenAt] of recentForegroundRules) {
+            if (now - seenAt > RECENT_FOREGROUND_RULE_TTL_MS) {
+              recentForegroundRules.delete(key);
+            }
+          }
+          const prev = recentForegroundRules.get(ruleId);
+          if (prev !== undefined && now - prev <= RECENT_FOREGROUND_RULE_TTL_MS) {
+            return Promise.resolve({
+              shouldShowBanner: false,
+              shouldShowList: false,
+              shouldPlaySound: false,
+              shouldSetBadge: false,
+            });
+          }
+          recentForegroundRules.set(ruleId, now);
+        }
+        return Promise.resolve({ ...FOREGROUND_NOTIFICATION_BEHAVIOR });
+      },
     });
     foregroundConfigured = true;
   } catch {

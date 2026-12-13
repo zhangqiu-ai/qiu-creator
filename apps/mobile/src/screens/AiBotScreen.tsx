@@ -47,6 +47,7 @@ import {
   type AiModelError,
   type AiModelItem,
 } from '../components/AiModelPickerSheet';
+import { BotMascotAvatar } from '../components/BotMascotAvatar';
 import { ChatMarkdownText } from '../components/ChatMarkdownText';
 import {
   FLOATING_HEADER_HEIGHT,
@@ -205,7 +206,8 @@ function AssistantSession({
   const locale = useLocale();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { client, status, token, changeEpoch, endpointEpoch, refreshHealth } = useSession();
+  const { client, status, token, changeEpoch, endpointEpoch, lastEvent, refreshHealth } =
+    useSession();
   const isConnected = status === 'online' || (status === 'reconnecting' && token.trim() !== '');
 
   const shared = mode === 'shared';
@@ -214,6 +216,12 @@ function AssistantSession({
     shared && focused && isConnected,
     endpointEpoch,
   );
+  useEffect(() => {
+    if (!shared || !focused || !isConnected) return;
+    if (lastEvent?.action === 'bot.changed') {
+      void bot.refresh();
+    }
+  }, [shared, focused, isConnected, lastEvent, bot]);
   useEffect(() => {
     if (!shared || !isConnected) return;
     const outcome = bot.consumeReminderCompletion();
@@ -2190,51 +2198,52 @@ function AssistantSession({
         pointerEvents="box-none"
         style={[styles.floatingHeaderRow, { top: FLOATING_HEADER_TOP_OFFSET }]}
       >
-        <FloatingGlassButton
-          disabled={!isHomeCardWallExpanded && (disabled || analyzingVideo)}
-          accessibilityLabel={
-            isHomeCardWallExpanded
-              ? t('mobile.homeCollapse')
-              : shared
-                ? t('mobile.headerConnection')
+        {shared ? (
+          <View pointerEvents="none" style={styles.floatingHeaderSpacer} />
+        ) : (
+          <FloatingGlassButton
+            disabled={!isHomeCardWallExpanded && (disabled || analyzingVideo)}
+            accessibilityLabel={
+              isHomeCardWallExpanded
+                ? t('mobile.homeCollapse')
                 : pickCopy(locale, { zhHant: '對話設定', zhHans: '对话设置', en: 'Chat settings' })
-          }
-          onPress={() => {
-            Keyboard.dismiss();
-            hapticLight();
-            if (isHomeCardWallExpanded) {
-              setHomeExpanded(false);
-            } else if (shared) {
-              handleGoConnect();
-            } else {
-              setContextSheetOpen(true);
             }
-          }}
-        >
-          <View style={styles.morphIconSlot}>
-            <Animated.View style={[styles.morphIconLayer, topLeftDefaultIconStyle]}>
-              <SymbolIcon
-                name={shared ? 'laptopcomputer' : 'line.3.horizontal.decrease'}
-                size={18}
-                color={colors.ink}
-                weight="medium"
-              />
-            </Animated.View>
-            <Animated.View style={[styles.morphIconLayer, topLeftCloseIconStyle]}>
-              <SymbolIcon name="xmark" size={17} color={colors.ink} weight="semibold" />
-            </Animated.View>
-          </View>
-        </FloatingGlassButton>
+            onPress={() => {
+              Keyboard.dismiss();
+              hapticLight();
+              if (isHomeCardWallExpanded) {
+                setHomeExpanded(false);
+              } else {
+                setContextSheetOpen(true);
+              }
+            }}
+          >
+            <View style={styles.morphIconSlot}>
+              <Animated.View style={[styles.morphIconLayer, topLeftDefaultIconStyle]}>
+                <SymbolIcon
+                  name="line.3.horizontal.decrease"
+                  size={18}
+                  color={colors.ink}
+                  weight="medium"
+                />
+              </Animated.View>
+              <Animated.View style={[styles.morphIconLayer, topLeftCloseIconStyle]}>
+                <SymbolIcon name="xmark" size={17} color={colors.ink} weight="semibold" />
+              </Animated.View>
+            </View>
+          </FloatingGlassButton>
+        )}
 
         <View pointerEvents="box-none" style={styles.floatingHeaderCenter}>
           {shared ? (
             <FloatingGlassPill accessibilityLabel={t('bot.title')} minHeight={40}>
-              <View style={styles.botAvatarBadge}>
-                <View style={styles.botAvatarEyes}>
-                  <View style={styles.botAvatarEye} />
-                  <View style={styles.botAvatarEye} />
-                </View>
-              </View>
+              <BotMascotAvatar
+                size={24}
+                busy={
+                  feed.sending ||
+                  feed.tasks.some((task) => task.status === 'queued' || task.status === 'running')
+                }
+              />
               <Text
                 accessibilityRole="header"
                 style={[styles.headerPillTitle, { color: colors.ink }]}
@@ -3483,6 +3492,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minWidth: 0,
   },
+  floatingHeaderSpacer: {
+    width: FLOATING_HEADER_HEIGHT,
+    height: FLOATING_HEADER_HEIGHT,
+  },
   morphIconSlot: {
     width: 22,
     height: 22,
@@ -3493,25 +3506,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  botAvatarBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: '#039CFE',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  botAvatarEyes: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  botAvatarEye: {
-    width: 3.5,
-    height: 5.5,
-    borderRadius: 2,
-    backgroundColor: '#FFFFFF',
   },
   headerPillTitle: {
     fontSize: 16,

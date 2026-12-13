@@ -1,5 +1,7 @@
-import React from 'react';
-import { StyleSheet, View, type ColorValue } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Easing, StyleSheet, View, type ColorValue } from 'react-native';
+import { pickNextBlinkPlan, shouldAnimateBotMascot } from '../lib/botMascotMotion';
+import { useReducedMotion } from '../lib/useReducedMotion';
 import { useTheme } from '../theme/theme';
 import { SymbolIcon } from './SymbolIcon';
 
@@ -38,9 +40,12 @@ export function HomeTabIcon({
   );
 }
 
+const EASE_IN_QUAD = Easing.bezier(0.55, 0.085, 0.68, 0.53);
+const EASE_OUT_QUAD = Easing.bezier(0.25, 0.46, 0.45, 0.94);
+
 /**
  * Pure React Native geometric Dot Bot mascot icon matching the `#039CFE` header
- * avatar and ChatGPT's rounded Dot silhouette.
+ * avatar and ChatGPT's rounded Dot silhouette, with subtle idle blinks when focused.
  */
 export function BotTabIcon({
   focused,
@@ -51,6 +56,74 @@ export function BotTabIcon({
   const {
     theme: { isDark },
   } = useTheme();
+  const reducedMotion = useReducedMotion();
+  const canBlink = shouldAnimateBotMascot({ animated: focused, reducedMotion });
+  const blinkScaleY = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (!canBlink) {
+      blinkScaleY.setValue(1);
+      return;
+    }
+
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let anim: Animated.CompositeAnimation | null = null;
+
+    const scheduleBlink = () => {
+      if (!active) return;
+      const plan = pickNextBlinkPlan(false);
+      timer = setTimeout(() => {
+        if (!active) return;
+        const single = Animated.sequence([
+          Animated.timing(blinkScaleY, {
+            toValue: plan.closedScaleY,
+            duration: plan.closeDurationMs,
+            easing: EASE_IN_QUAD,
+            useNativeDriver: true,
+          }),
+          Animated.timing(blinkScaleY, {
+            toValue: 1,
+            duration: plan.openDurationMs,
+            easing: EASE_OUT_QUAD,
+            useNativeDriver: true,
+          }),
+        ]);
+        anim = plan.doubleBlink
+          ? Animated.sequence([
+              single,
+              Animated.delay(plan.doubleGapMs),
+              Animated.timing(blinkScaleY, {
+                toValue: plan.closedScaleY,
+                duration: Math.max(50, plan.closeDurationMs - 8),
+                easing: EASE_IN_QUAD,
+                useNativeDriver: true,
+              }),
+              Animated.timing(blinkScaleY, {
+                toValue: 1,
+                duration: plan.openDurationMs,
+                easing: EASE_OUT_QUAD,
+                useNativeDriver: true,
+              }),
+            ])
+          : single;
+        anim.start(({ finished }) => {
+          if (active && finished) {
+            scheduleBlink();
+          }
+        });
+      }, plan.delayMs);
+    };
+
+    scheduleBlink();
+
+    return () => {
+      active = false;
+      if (timer !== null) clearTimeout(timer);
+      anim?.stop();
+    };
+  }, [blinkScaleY, canBlink]);
+
   const resolvedCutout = cutoutColor ?? (isDark ? '#2C2C2E' : '#EAE8EC');
 
   const headWidth = Math.round(size * 0.94 * 2) / 2;
@@ -80,20 +153,22 @@ export function BotTabIcon({
         ]}
       >
         <View style={[styles.botEyes, { gap: eyeGap }]}>
-          <View
+          <Animated.View
             style={{
               width: eyeWidth,
               height: eyeHeight,
               borderRadius: eyeWidth / 2,
               backgroundColor: eyeColor,
+              transform: [{ scaleY: blinkScaleY }],
             }}
           />
-          <View
+          <Animated.View
             style={{
               width: eyeWidth,
               height: eyeHeight,
               borderRadius: eyeWidth / 2,
               backgroundColor: eyeColor,
+              transform: [{ scaleY: blinkScaleY }],
             }}
           />
         </View>

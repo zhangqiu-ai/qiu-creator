@@ -70,6 +70,7 @@ export function mergeTasks(current: BotTask[], incoming: BotTask[]): BotTask[] {
         old.work_title === task.work_title &&
         old.next_run_at === task.next_run_at &&
         old.reminder_scheduled === task.reminder_scheduled &&
+        old.origin === task.origin &&
         old.engine === task.engine &&
         JSON.stringify(old.confirmation) === JSON.stringify(task.confirmation) &&
         JSON.stringify(old.results) === JSON.stringify(task.results) &&

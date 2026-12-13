@@ -1,10 +1,22 @@
+import * as Linking from 'expo-linking';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import React, { useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  Platform,
+  Pressable,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocale, t } from '../i18n';
 import { formatDuration } from '../lib/format';
-import { hapticLight } from '../lib/haptics';
+import { hapticError, hapticLight, hapticSuccess } from '../lib/haptics';
+import { saveVideoToPhone } from '../lib/videoDownload';
 import { SymbolIcon } from './SymbolIcon';
 
 export interface VideoPlayerModalProps {
@@ -53,6 +65,8 @@ function VideoPlayerCanvas({ uri }: VideoPlayerCanvasProps): React.JSX.Element {
   );
 }
 
+type DownloadState = 'idle' | 'downloading' | 'done';
+
 export function VideoPlayerModal({
   visible,
   uri,
@@ -65,6 +79,56 @@ export function VideoPlayerModal({
   useLocale();
   const insets = useSafeAreaInsets();
   const durationLabel = formatDuration(duration);
+  const [downloadState, setDownloadState] = useState<DownloadState>('idle');
+
+  useEffect(() => {
+    setDownloadState('idle');
+  }, [visible, uri]);
+
+  useEffect(() => {
+    if (downloadState !== 'done') return;
+    const timer = setTimeout(() => {
+      setDownloadState('idle');
+    }, 2400);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [downloadState]);
+
+  const handleDownloadVideo = useCallback(async () => {
+    if (uri === null || downloadState === 'downloading') return;
+    hapticLight();
+    setDownloadState('downloading');
+    const result = await saveVideoToPhone({
+      url: uri,
+      title,
+      adapter: {
+        shareUrl: async ({ url, title: shareTitle }) => {
+          const outcome = await Share.share(
+            Platform.OS === 'ios'
+              ? { url, title: shareTitle }
+              : { message: url, title: shareTitle },
+          );
+          return outcome.action === Share.dismissedAction ? 'dismissed' : 'shared';
+        },
+        openUrl: async (url) => {
+          await Linking.openURL(url);
+        },
+      },
+    });
+    if (result.status === 'shared') {
+      hapticSuccess();
+      setDownloadState('done');
+    } else if (result.status === 'dismissed') {
+      setDownloadState('idle');
+    } else {
+      hapticError();
+      setDownloadState('idle');
+      Alert.alert(t('mobile.mediaDownloadFailedTitle'), result.reason);
+    }
+  }, [uri, title, downloadState]);
+
+  const canDownload = uri !== null && !loading && error === null;
 
   return (
     <Modal
@@ -90,17 +154,67 @@ export function VideoPlayerModal({
               </View>
             )}
           </View>
-          <Pressable
-            onPress={() => {
-              hapticLight();
-              onClose();
-            }}
-            hitSlop={4}
-            accessibilityLabel={t('mobile.mediaCloseVideoA11y')}
-            style={({ pressed }) => [styles.closeBtn, { opacity: pressed ? 0.72 : 1 }]}
-          >
-            <SymbolIcon name="xmark" size={16} color="#ffffff" weight="semibold" />
-          </Pressable>
+          <View style={styles.topBarActions}>
+            {canDownload && (
+              <Pressable
+                onPress={() => {
+                  void handleDownloadVideo();
+                }}
+                disabled={downloadState === 'downloading'}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel={t('mobile.mediaDownloadA11y')}
+                style={({ pressed }) => [
+                  styles.downloadBtn,
+                  downloadState === 'done' && styles.downloadBtnDone,
+                  { opacity: pressed ? 0.72 : 1 },
+                ]}
+              >
+                {downloadState === 'downloading' ? (
+                  <ActivityIndicator size="small" color="#ffffff" />
+                ) : downloadState === 'done' ? (
+                  <SymbolIcon
+                    name="checkmark.circle.fill"
+                    size={15}
+                    color="#4CDB90"
+                    weight="semibold"
+                  />
+                ) : (
+                  <SymbolIcon
+                    name="square.and.arrow.down"
+                    size={15}
+                    color="#ffffff"
+                    weight="medium"
+                  />
+                )}
+                <Text
+                  style={[
+                    styles.downloadBtnText,
+                    downloadState === 'done' && styles.downloadBtnTextDone,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {downloadState === 'downloading'
+                    ? t('mobile.mediaDownloading')
+                    : downloadState === 'done'
+                      ? t('mobile.mediaDownloadDone')
+                      : t('mobile.mediaDownloadVideo')}
+                </Text>
+              </Pressable>
+            )}
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                onClose();
+              }}
+              hitSlop={4}
+              accessibilityRole="button"
+              accessibilityLabel={t('mobile.mediaCloseVideoA11y')}
+              style={({ pressed }) => [styles.closeBtn, { opacity: pressed ? 0.72 : 1 }]}
+            >
+              <SymbolIcon name="xmark" size={16} color="#ffffff" weight="semibold" />
+            </Pressable>
+          </View>
         </View>
 
         {/* Video stage */}
@@ -136,11 +250,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingBottom: 12,
-    gap: 12,
+    gap: 10,
     backgroundColor: 'rgba(10, 10, 12, 0.76)',
   },
   titleWrap: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -165,6 +280,32 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontSize: 11.5,
     fontWeight: '600',
+  },
+  topBarActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  downloadBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: 18,
+    borderCurve: 'continuous',
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+  },
+  downloadBtnDone: {
+    backgroundColor: 'rgba(46, 219, 122, 0.24)',
+  },
+  downloadBtnText: {
+    color: '#ffffff',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  downloadBtnTextDone: {
+    color: '#4CDB90',
   },
   closeBtn: {
     width: 36,

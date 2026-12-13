@@ -93,6 +93,14 @@ describe('Creator Bot', () => {
     });
     for (const label of ['已完成', '複製回覆', '河岸', '開啟作品', '&lt;script&gt;'])
       expect(result).toContain(label);
+    const proactive = row({
+      ...task(5),
+      origin: 'proactive_reminder',
+      text: '',
+      reply: '到點啦～之前約好這個時候提醒你「練習寫作」，現在方便開始嗎？',
+    });
+    expect(proactive).toContain('到點啦');
+    expect(proactive).not.toContain('bot-task__user');
   });
 
   it('renders friendly source names without internal IDs or unknown status codes', () => {

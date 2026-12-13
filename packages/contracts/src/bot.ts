@@ -30,6 +30,7 @@ export const BotTaskSchema = z.object({
     .optional(),
   memory_used: z.array(MemoryUseSchema).optional(),
   reminder_scheduled: z.boolean().optional(),
+  origin: z.enum(['user', 'proactive_reminder']).optional(),
   id: IdSchema,
   seq: z.number().int().positive(),
   text: z.string(),

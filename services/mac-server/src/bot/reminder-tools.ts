@@ -363,6 +363,12 @@ export function isTimeFollowUpQuestion(reply: string): boolean {
   );
 }
 
+export function isFollowUpModifyIntent(text: string): boolean {
+  return /(?:改成|改到|改为|改為|换到|換到|换成|換成|调成|調成|调到|調到|改一下|改时间|改時間|\b(?:change|move|reschedule|update)\b(?:\s+it)?\s+(?:to|for)\b)/iu.test(
+    text.trim(),
+  );
+}
+
 export function resolveSpokenReminderInput(
   rawInput: ReminderInput,
   defaultTimezone: string,
@@ -375,6 +381,17 @@ export function resolveSpokenReminderInput(
   };
   const nowMs = context?.now ?? Date.now();
   const rawText = context?.rawText?.trim() ?? '';
+
+  // If the planner picked reminder_create without a title for a modification like "改成晚上7点23",
+  // treat it as reminder_update against the most recent active reminder.
+  if (
+    input.action === 'reminder_create' &&
+    !input.title &&
+    rawText &&
+    isFollowUpModifyIntent(rawText)
+  ) {
+    input.action = 'reminder_update';
+  }
 
   // Recover title & frequency from the immediately preceding clarification turn if omitted.
   if (
@@ -697,12 +714,51 @@ function sameConfig(left: Config, right: Config) {
   return isDeepStrictEqual(normalize(left), normalize(right));
 }
 
+function inferContextualTarget(
+  state: ReminderState,
+  action: 'reminder_update' | 'reminder_cancel' | 'reminder_resume',
+  context?: ReminderTurnContext,
+): Target | undefined {
+  if (!context) return undefined;
+  const activeGoals = new Map(
+    state.goals.filter((g) => g.status === 'active').map((g) => [g.id, g]),
+  );
+  const wantAuthorized = action !== 'reminder_resume';
+  const eligibleRules = state.rules.filter(
+    (r) => r.authorized === wantAuthorized && activeGoals.has(r.goal_id),
+  );
+  if (!eligibleRules.length) return undefined;
+
+  if (context.history?.length) {
+    for (let i = context.history.length - 1; i >= 0; i--) {
+      const turn = context.history[i];
+      if (!turn) continue;
+      const haystack = foldForSearch(`${turn.reply}\n${turn.text}`);
+      if (!haystack) continue;
+      for (const rule of eligibleRules) {
+        const goal = activeGoals.get(rule.goal_id);
+        if (!goal) continue;
+        const needle = foldForSearch(goal.title);
+        if (needle && haystack.includes(needle)) {
+          return { goal, rule };
+        }
+      }
+    }
+  }
+
+  const latestRule = eligibleRules[0];
+  if (!latestRule) return undefined;
+  const latestGoal = activeGoals.get(latestRule.goal_id);
+  return latestGoal ? { goal: latestGoal, rule: latestRule } : undefined;
+}
+
 function review(
   state: ReminderState,
   input: ReminderInput,
   lang: Lang,
   timezone: string,
   nowMs: number,
+  context?: ReminderTurnContext,
 ): { reply: string; change?: Change } {
   const t = translate(lang);
   const { action } = input;
@@ -751,54 +807,60 @@ function review(
   let target: Target | undefined;
   if (action !== 'reminder_create') {
     if (!query) {
-      return {
-        reply: t(
-          '請告訴我要調整哪一項提醒。',
-          '请告诉我要调整哪一项提醒。',
-          'Which reminder would you like to change?',
-        ),
-      };
-    }
-    const exact = matches.filter((g) => foldForSearch(g.title) === query);
-    const goals = exact.length ? exact : matches;
-    const [goal] = goals;
-    if (!goal) return { reply: none };
-    const rules = rulesFor(goal);
-    const active = rules.filter((r) => r.authorized);
-    const candidates = active.length ? active : rules;
-    const [rule] = candidates;
-    if (goals.length > 1 || candidates.length > 1) {
-      return {
-        reply: [
-          t(
-            '找到多項相近的提醒，請告訴我完整名稱：',
-            '找到多项相近的提醒，请告诉我完整名称：',
-            'Multiple reminders match. Please give the exact name:',
-          ),
-          ...goals.map(formatGoalLine),
-        ].join('\n'),
-      };
-    }
-    if (!rule || goal.status !== 'active') {
-      return {
-        reply: t(
-          '這項提醒已完成或尚未設定時間。',
-          '这项提醒已完成或尚未设置时间。',
-          'This reminder is already completed or has no schedule.',
-        ),
-      };
-    }
-    if (action === 'reminder_resume') {
-      if (rule.authorized) {
+      const inferred = !input.title ? inferContextualTarget(state, action, context) : undefined;
+      if (!inferred) {
         return {
           reply: t(
-            `「${goal.title}」的提醒目前已經是開啟狀態。`,
-            `「${goal.title}」的提醒目前已经是开启状态。`,
-            `"${goal.title}" is already active.`,
+            '你想調整哪一項提醒呀？可以告訴我它的名稱。',
+            '你想调整哪一项提醒呀？可以告诉我它的名称。',
+            'Which reminder would you like to adjust?',
           ),
         };
       }
-      if (expired(rule, nowMs)) {
+      target = inferred;
+    } else {
+      const exact = matches.filter((g) => foldForSearch(g.title) === query);
+      const goals = exact.length ? exact : matches;
+      const [goal] = goals;
+      if (!goal) return { reply: none };
+      const rules = rulesFor(goal);
+      const active = rules.filter((r) => r.authorized);
+      const candidates = active.length ? active : rules;
+      const [rule] = candidates;
+      if (goals.length > 1 || candidates.length > 1) {
+        return {
+          reply: [
+            t(
+              '找到多項相近的提醒，請告訴我完整名稱：',
+              '找到多项相近的提醒，请告诉我完整名称：',
+              'Multiple reminders match. Please give the exact name:',
+            ),
+            ...goals.map(formatGoalLine),
+          ].join('\n'),
+        };
+      }
+      if (!rule || goal.status !== 'active') {
+        return {
+          reply: t(
+            '這項提醒已完成或尚未設定時間。',
+            '这项提醒已完成或尚未设置时间。',
+            'This reminder is already completed or has no schedule.',
+          ),
+        };
+      }
+      target = { goal, rule };
+    }
+    if (action === 'reminder_resume') {
+      if (target.rule.authorized) {
+        return {
+          reply: t(
+            `「${target.goal.title}」的提醒目前已經是開啟狀態。`,
+            `「${target.goal.title}」的提醒目前已经是开启状态。`,
+            `"${target.goal.title}" is already active.`,
+          ),
+        };
+      }
+      if (expired(target.rule, nowMs)) {
         return {
           reply: t(
             '這筆單次提醒的時間已經過去了，請直接告訴我新的提醒時間。',
@@ -807,16 +869,15 @@ function review(
           ),
         };
       }
-    } else if (!rule.authorized) {
+    } else if (!target.rule.authorized) {
       return {
         reply: t(
-          `「${goal.title}」的提醒目前已暫停，如需開啟請告訴我恢復提醒。`,
-          `「${goal.title}」的提醒目前已暂停，如需开启请告诉我恢复提醒。`,
-          `"${goal.title}" is currently paused. Ask me to resume it first.`,
+          `「${target.goal.title}」的提醒目前已暫停，如需開啟請告訴我恢復提醒。`,
+          `「${target.goal.title}」的提醒目前已暂停，如需开启请告诉我恢复提醒。`,
+          `"${target.goal.title}" is currently paused. Ask me to resume it first.`,
         ),
       };
     }
-    target = { goal, rule };
   }
 
   const title = input.title || target?.goal.title || '';
@@ -826,9 +887,9 @@ function review(
   ) {
     return {
       reply: t(
-        '想讓我提醒你做什麼事呢？（請用簡短的一句話告訴我）',
-        '想让我提醒你做什么事呢？（请用简短的一句话告诉我）',
-        'What should I remind you about? (Give a short one-line title)',
+        '你想讓我提醒你做什麼事呀？',
+        '你想让我提醒你做什么事呀？',
+        'What should I remind you about?',
       ),
     };
   }
@@ -1043,18 +1104,20 @@ export function executeReminder(
   lang: Lang,
   timezone: string,
   context?: ReminderTurnContext,
-): { reply: string; scheduled: boolean } {
+): { reply: string; scheduled: boolean; mutated: boolean; action: ReminderInput['action'] } {
   const nowMs = context?.now ?? Date.now();
   const clean = resolveSpokenReminderInput(inputSchema.parse(rawInput), timezone, context);
   const before = service.list(actor);
-  const { reply, change } = review(before, clean, lang, timezone, nowMs);
+  const { reply, change } = review(before, clean, lang, timezone, nowMs, context);
   if (!change || clean.action === 'reminder_list') {
-    return { reply, scheduled: false };
+    return { reply, scheduled: false, mutated: false, action: clean.action };
   }
   const applied = applyVerifiedChange(service, actor, before, clean.action, change, lang, nowMs);
   return {
     reply: applied.reply,
     scheduled: applied.rule.authorized && applied.rule.channels.includes('mobile'),
+    mutated: true,
+    action: clean.action,
   };
 }
 
@@ -1069,7 +1132,7 @@ export function planReminder(
   const nowMs = context?.now ?? Date.now();
   const state = service.list(actor);
   const clean = resolveSpokenReminderInput(inputSchema.parse(input), timezone, context);
-  const { reply, change } = review(state, clean, lang, timezone, nowMs);
+  const { reply, change } = review(state, clean, lang, timezone, nowMs, context);
   if (!change) return { reply };
   return {
     reply,

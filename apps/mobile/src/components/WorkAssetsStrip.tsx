@@ -1,9 +1,9 @@
 import { Image } from 'expo-image';
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useLocale, t } from '../i18n';
 import { hapticLight } from '../lib/haptics';
-import type { ResolvedWorkAsset } from '../lib/workMedia';
+import { stripThumbnailUri, type ResolvedWorkAsset } from '../lib/workMedia';
 import { useTheme } from '../theme/theme';
 import { SymbolIcon } from './SymbolIcon';
 
@@ -26,8 +26,18 @@ export function WorkAssetsStrip({
 }: WorkAssetsStripProps): React.JSX.Element {
   useLocale();
   const [expanded, setExpanded] = useState(() => expandedWorks.has(workId));
+  const [failedThumbs, setFailedThumbs] = useState<ReadonlySet<string>>(() => new Set());
   const { theme } = useTheme();
   const { colors } = theme;
+
+  const markThumbFailed = useCallback((assetKey: string) => {
+    setFailedThumbs((prev) => {
+      if (prev.has(assetKey)) return prev;
+      const next = new Set(prev);
+      next.add(assetKey);
+      return next;
+    });
+  }, []);
 
   return (
     <View
@@ -96,7 +106,9 @@ export function WorkAssetsStrip({
           contentContainerStyle={styles.strip}
         >
           {assets.map((asset, index) => {
-            const uri = asset.thumbUrl ?? asset.fullUrl;
+            const rawUri = stripThumbnailUri(asset);
+            const showImage = rawUri !== null && !asset.missing && !failedThumbs.has(asset.key);
+            const isVideo = asset.kind === 'video';
             return (
               <Pressable
                 key={asset.key}
@@ -104,33 +116,50 @@ export function WorkAssetsStrip({
                   hapticLight();
                   onPressAsset(asset, index);
                 }}
-                accessibilityLabel={t('mobile.stripViewAssetA11y', { label: asset.label })}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isVideo
+                    ? t('mobile.stripPlayVideoA11y', { label: asset.label })
+                    : t('mobile.stripViewAssetA11y', { label: asset.label })
+                }
                 style={({ pressed }) => [
                   styles.thumbCard,
                   {
-                    backgroundColor: colors.sunken,
+                    backgroundColor:
+                      isVideo && !asset.missing
+                        ? theme.isDark
+                          ? '#18181C'
+                          : '#26262C'
+                        : colors.sunken,
                     borderColor: colors.line,
                     borderWidth: theme.hairline,
                     opacity: pressed ? 0.8 : 1,
                   },
                 ]}
               >
-                {uri !== null && !asset.missing ? (
+                {showImage ? (
                   <Image
-                    source={{ uri }}
+                    source={{ uri: rawUri }}
                     style={styles.thumbImg}
                     contentFit="cover"
                     transition={150}
+                    onError={() => {
+                      markThumbFailed(asset.key);
+                    }}
                   />
+                ) : isVideo && !asset.missing ? (
+                  <View style={styles.videoPlaceholder}>
+                    <Text style={styles.videoPlaceholderLabel} numberOfLines={1}>
+                      {asset.label}
+                    </Text>
+                  </View>
                 ) : (
                   <View style={styles.placeholder}>
                     <SymbolIcon
                       name={
                         asset.missing
                           ? 'exclamationmark.triangle.fill'
-                          : asset.kind === 'video'
-                            ? 'video.fill'
-                            : 'photo.on.rectangle.angled'
+                          : 'photo.on.rectangle.angled'
                       }
                       size={20}
                       color={asset.missing ? colors.warn : colors.ink3}
@@ -152,9 +181,11 @@ export function WorkAssetsStrip({
                   </View>
                 )}
 
-                {asset.kind === 'video' && (
-                  <View style={styles.videoBadge}>
-                    <SymbolIcon name="video.fill" size={9} color="#ffffff" />
+                {isVideo && !asset.missing && (
+                  <View style={styles.playOverlay} pointerEvents="none">
+                    <View style={styles.playCircle}>
+                      <SymbolIcon name="play.fill" size={13} color="#ffffff" weight="semibold" />
+                    </View>
                   </View>
                 )}
               </Pressable>
@@ -232,6 +263,18 @@ const styles = StyleSheet.create({
     fontSize: 10,
     textAlign: 'center',
   },
+  videoPlaceholder: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    paddingHorizontal: 5,
+    paddingBottom: 5,
+  },
+  videoPlaceholderLabel: {
+    fontSize: 9.5,
+    fontWeight: '500',
+    color: 'rgba(255, 255, 255, 0.78)',
+    textAlign: 'center',
+  },
   badge: {
     position: 'absolute',
     left: 5,
@@ -245,15 +288,21 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     fontWeight: '700',
   },
-  videoBadge: {
+  playOverlay: {
     position: 'absolute',
-    right: 5,
-    bottom: 5,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    inset: 0,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  playCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(12, 12, 16, 0.62)',
+    borderColor: 'rgba(255, 255, 255, 0.32)',
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingLeft: 2,
   },
 });

@@ -36,8 +36,9 @@ import { MarkdownToolbar } from '../components/MarkdownToolbar';
 import { PublishChecklistCard, type ChecklistJumpField } from '../components/PublishChecklistCard';
 import { RevisionHistorySheet } from '../components/RevisionHistorySheet';
 import { SegmentedControl } from '../components/SegmentedControl';
-import { StatusBadge } from '../components/StatusBadge';
+import { StatusBadge, WorkTypeBadge } from '../components/StatusBadge';
 import { SymbolIcon } from '../components/SymbolIcon';
+import { VideoPlayerModal } from '../components/VideoPlayerModal';
 import { VisualMarkdownView } from '../components/VisualMarkdownView';
 import { WechatPreviewWebView } from '../components/WechatPreviewWebView';
 import { WechatUploadStepper } from '../components/WechatUploadStepper';
@@ -148,7 +149,23 @@ export function WorkDetailScreen({
     items: LightboxItem[];
     initialIndex: number;
   }>({ visible: false, items: [], initialIndex: 0 });
+  const [videoPlayerState, setVideoPlayerState] = useState<{
+    visible: boolean;
+    uri: string | null;
+    title: string;
+    duration: number | null;
+    loading: boolean;
+    error: string | null;
+  }>({
+    visible: false,
+    uri: null,
+    title: '',
+    duration: null,
+    loading: false,
+    error: null,
+  });
   const mediaReqSeqRef = useRef(0);
+  const videoReqSeqRef = useRef(0);
 
   useEffect(() => {
     setMediaBundle((prev) => rewriteWorkMediaBundleOrigin(prev, activeServerUrl));
@@ -510,11 +527,82 @@ export function WorkDetailScreen({
     setLightboxState({ visible: true, items, initialIndex });
   }, []);
 
+  const openVideoAsset = useCallback(
+    async (asset: ResolvedWorkAsset) => {
+      if (asset.missing) {
+        Alert.alert(asset.label, t('mobile.stripAssetMissingDesc'));
+        return;
+      }
+      if (asset.fullUrl !== null) {
+        setVideoPlayerState({
+          visible: true,
+          uri: asset.fullUrl,
+          title: asset.label,
+          duration: asset.durationSeconds ?? null,
+          loading: false,
+          error: null,
+        });
+        return;
+      }
+      if (asset.assetId === null) {
+        Alert.alert(asset.label, t('mobile.stripAssetNotReadyDesc'));
+        return;
+      }
+      const seq = ++videoReqSeqRef.current;
+      setVideoPlayerState({
+        visible: true,
+        uri: null,
+        title: asset.label,
+        duration: asset.durationSeconds ?? null,
+        loading: true,
+        error: null,
+      });
+      try {
+        const signed = await client.media.signedAssetUrls({
+          asset_ids: [asset.assetId],
+          variant: 'stream',
+        });
+        if (seq !== videoReqSeqRef.current) return;
+        const first = signed.items[0];
+        if (first === undefined) {
+          setVideoPlayerState((prev) => ({
+            ...prev,
+            uri: null,
+            loading: false,
+            error: t('mobile.assetsNoStreamUrl'),
+          }));
+          return;
+        }
+        setVideoPlayerState((prev) => ({
+          ...prev,
+          uri: client.media.absoluteUrl(first.url),
+          loading: false,
+          error: null,
+        }));
+      } catch (err) {
+        if (seq !== videoReqSeqRef.current) return;
+        hapticError();
+        setVideoPlayerState((prev) => ({
+          ...prev,
+          uri: null,
+          loading: false,
+          error: formatApiError(err),
+        }));
+      }
+    },
+    [client],
+  );
+
   const handlePressStripAsset = useCallback(
     (asset: ResolvedWorkAsset) => {
+      if (asset.kind === 'video') {
+        void openVideoAsset(asset);
+        return;
+      }
       const viewable: LightboxItem[] = [];
       let targetIndex = 0;
       for (const item of mediaBundle.assets) {
+        if (item.kind === 'video') continue;
         const uri = item.fullUrl ?? item.thumbUrl;
         if (uri === null || item.missing) continue;
         if (item.key === asset.key) {
@@ -531,7 +619,7 @@ export function WorkDetailScreen({
       }
       openLightbox(viewable, targetIndex);
     },
-    [mediaBundle.assets, openLightbox],
+    [mediaBundle.assets, openLightbox, openVideoAsset],
   );
 
   const handleInsertAsset = useCallback(
@@ -746,7 +834,9 @@ export function WorkDetailScreen({
     if (items.length === 0) {
       for (const asset of mediaBundle.assets) {
         if (asset.missing) continue;
-        push(asset.fullUrl ?? asset.thumbUrl, asset.label);
+        const previewUri =
+          asset.kind === 'video' ? asset.thumbUrl : (asset.fullUrl ?? asset.thumbUrl);
+        push(previewUri, asset.label);
       }
     }
     return items;
@@ -882,7 +972,8 @@ export function WorkDetailScreen({
             <Text style={[styles.inlineTitle, { color: colors.ink }]} numberOfLines={1}>
               {titleDraft || work.title}
             </Text>
-            <StatusBadge status={work.status} />
+            <WorkTypeBadge type={work.type} size="sm" />
+            <StatusBadge status={work.status} size="sm" />
           </View>
         )}
 
@@ -1056,6 +1147,21 @@ export function WorkDetailScreen({
                 contentContainerStyle={styles.editorContent}
                 keyboardDismissMode="interactive"
               >
+                <View style={styles.docMetaRow}>
+                  <WorkTypeBadge type={work.type} />
+                  <Pressable
+                    onPress={() => {
+                      hapticLight();
+                      setMetaSheetOpen(true);
+                    }}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('mobile.editorMoreA11y')}
+                    style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}
+                  >
+                    <StatusBadge status={work.status} />
+                  </Pressable>
+                </View>
                 <TextInput
                   value={titleDraft}
                   onChangeText={(text) => {
@@ -1846,6 +1952,20 @@ export function WorkDetailScreen({
         }}
       />
 
+      {/* Full-screen Video Player & Download Modal */}
+      <VideoPlayerModal
+        visible={videoPlayerState.visible}
+        uri={videoPlayerState.uri}
+        title={videoPlayerState.title}
+        duration={videoPlayerState.duration}
+        loading={videoPlayerState.loading}
+        error={videoPlayerState.error}
+        onClose={() => {
+          videoReqSeqRef.current += 1;
+          setVideoPlayerState((prev) => ({ ...prev, visible: false }));
+        }}
+      />
+
       {/* Insert Asset Modal (Mac Asset Library / iPhone Photo Album) */}
       <InsertAssetModal
         visible={insertModalOpen}
@@ -2055,6 +2175,13 @@ const styles = StyleSheet.create({
     maxWidth: 720,
     width: '100%',
     alignSelf: 'center',
+  },
+  docMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 8,
   },
   docTitleInput: {
     fontSize: 24,

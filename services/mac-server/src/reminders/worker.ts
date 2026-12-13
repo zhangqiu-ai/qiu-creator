@@ -20,6 +20,11 @@ import {
 } from './records.js';
 import { LocalSchedule } from './schedule.js';
 import type { ReminderOptions } from './service.js';
+import {
+  detectReminderLanguage,
+  formatProactiveReminderMessage,
+  insertProactiveBotMessage,
+} from './proactive.js';
 
 const retryDelays = [60_000, 300_000];
 const lease = 120_000;
@@ -93,6 +98,21 @@ function enqueue(
   return targets.length === 0 && localSkipped > 0 ? 'local_only' : 'queued';
 }
 
+function buildProactiveMessage(
+  db: Db,
+  goal: ReminderGoal,
+  rule: ReminderRule,
+  options: ReminderOptions,
+): { proactiveText: string; suffix: string } {
+  const fullMessage = message(db, goal, rule, options);
+  const suffix = fullMessage.startsWith(goal.title)
+    ? fullMessage.slice(goal.title.length).trim()
+    : fullMessage;
+  const lang = detectReminderLanguage(db, goal.title);
+  const proactiveText = formatProactiveReminderMessage(goal.title, lang, suffix || undefined);
+  return { proactiveText, suffix };
+}
+
 function evaluate(
   db: Db,
   options: ReminderOptions,
@@ -116,6 +136,15 @@ function evaluate(
   const quiet = new LocalSchedule(rule.timezone).quietUntil(rule.quiet, now);
   const mode = enqueue(db, row, rule, occurrence, at, quiet);
   row.last_at = quiet ?? at;
+  if (!quiet) {
+    const { proactiveText } = buildProactiveMessage(db, goal, rule, options);
+    insertProactiveBotMessage(db, options.feed, {
+      ruleId: rule.id,
+      occurrence,
+      at,
+      message: proactiveText,
+    });
+  }
   decision(
     db,
     rule.id,
@@ -267,20 +296,24 @@ function claim(
       !blocked(db, goal, rule, time, options, Date.parse(row.created_at))
     );
   };
-  const fullMessage = message(db, goal, rule, options);
-  const suffix = fullMessage.startsWith(goal.title)
-    ? fullMessage.slice(goal.title.length).trim()
-    : fullMessage;
+  const { proactiveText } = buildProactiveMessage(db, goal, rule, options);
+  insertProactiveBotMessage(db, options.feed, {
+    ruleId: rule.id,
+    occurrence: row.occurrence,
+    at,
+    message: proactiveText,
+  });
   return device
     ? {
         channel: 'mobile',
         device,
         id,
+        ruleId: rule.id,
         title: goal.title,
-        message: suffix || '到時間啦，打開秋哥創作台開始吧。',
+        message: proactiveText,
         valid,
       }
-    : { channel: 'mac', message: fullMessage, id, valid };
+    : { channel: 'mac', message: proactiveText, id, valid };
 }
 
 function finish(db: Db, delivery: Delivery, result: Result, epoch: number) {

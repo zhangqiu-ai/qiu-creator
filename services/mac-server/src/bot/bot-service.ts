@@ -2,6 +2,7 @@ import { fold } from '../memory/retrieval.js';
 import {
   confirmReminder,
   executeReminder,
+  isFollowUpModifyIntent,
   isTimeFollowUpQuestion,
   parseSpokenClock,
 } from './reminder-tools.js';
@@ -718,7 +719,7 @@ export class BotService {
       }
       if (job.status !== 'succeeded' || !job.result)
         throw new BotError(job.error ?? '模型沒有完成工作，請檢查 AI 設定。');
-      if (r.phase === 'model') this.apply(r, job);
+      if (r.phase === 'model') await this.apply(r, job);
       else this.extracted(r, job);
       return;
     }
@@ -860,7 +861,44 @@ export class BotService {
         (!item.work_id || item.work_id === r.task.work_id),
     );
   }
-  private apply(r: Run, job: AiJobRecord) {
+  private async voiceReminderReply(
+    r: Run,
+    outcome: { reply: string; action: string },
+  ): Promise<string> {
+    const lang = language(r.input);
+    const voiced = await this.deps.ai.completeEphemeralText(
+      this.provider(r),
+      r.input.model,
+      {
+        system:
+          'You are a warm, thoughtful personal assistant. Reply briefly in 1-2 natural, human-like sentences confirming the reminder action that was just completed. Match the requested language. Never output JSON, markdown code fences, field names, timezones like Asia/Shanghai or UTC, or technical status labels.',
+        prompt: JSON.stringify({
+          user_message: r.task.text,
+          action: outcome.action,
+          completed_summary: outcome.reply,
+          language: lang,
+        }),
+        max_output_tokens: 180,
+      },
+      5000,
+    );
+    if (!voiced) return outcome.reply;
+    const clean = voiced.trim();
+    if (
+      !clean ||
+      clean.length > 300 ||
+      clean.startsWith('{') ||
+      clean.startsWith('[') ||
+      clean.startsWith('```') ||
+      /\b(?:Asia\/|America\/|Europe\/|UTC|GMT|reminder_create|reminder_update|reminder_cancel|reminder_resume|authorized)\b/u.test(
+        clean,
+      )
+    ) {
+      return outcome.reply;
+    }
+    return clean;
+  }
+  private async apply(r: Run, job: AiJobRecord) {
     const result = DecisionSchema.safeParse(job.result?.json);
     if (!result.success) throw new BotError('模型回傳的工作內容不完整，未寫入作品。');
     const plan = result.data;
@@ -869,13 +907,24 @@ export class BotService {
       throw new BotError('首頁討論不會直接修改作品。');
     const history = !r.input.channel ? this.recentHistory(r) : [];
     const lastTurn = history.at(-1);
-    const recoveredFollowUp =
+    const recoveredTimeFollowUp =
       !r.input.channel &&
       plan.action === 'answer' &&
       lastTurn !== undefined &&
       isTimeFollowUpQuestion(lastTurn.reply) &&
       parseSpokenClock(r.task.text) !== null;
-    const action = recoveredFollowUp ? 'reminder_create' : plan.action;
+    const recoveredModifyFollowUp =
+      !r.input.channel &&
+      plan.action === 'answer' &&
+      lastTurn !== undefined &&
+      (lastTurn.reminder_scheduled === true || lastTurn.origin === 'proactive_reminder') &&
+      isFollowUpModifyIntent(r.task.text) &&
+      parseSpokenClock(r.task.text) !== null;
+    const action = recoveredTimeFollowUp
+      ? 'reminder_create'
+      : recoveredModifyFollowUp
+        ? 'reminder_update'
+        : plan.action;
     const step = r.task.steps.at(-1);
     if (step) step.status = 'succeeded';
     const t = translate(r.input);
@@ -911,8 +960,12 @@ export class BotService {
         if (outcome.scheduled) {
           r.task.reminder_scheduled = true;
         }
+        const finalReply = outcome.mutated
+          ? await this.voiceReminderReply(r, outcome)
+          : outcome.reply;
+        if (this.suspended() || unpack(this.row(r.task.id)).task.status === 'cancelled') return;
         add(r, t('設定提醒', '设置提醒', 'Manage reminder'));
-        this.end(r, 'succeeded', outcome.reply);
+        this.end(r, 'succeeded', finalReply);
         return;
       }
       case 'memory_list':
