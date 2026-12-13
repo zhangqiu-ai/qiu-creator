@@ -1,4 +1,4 @@
-import type { BotTask } from '@qiu-creator/contracts';
+import type { AiModelChoice, AiOutputLanguage, BotTask } from '@qiu-creator/contracts';
 import * as Clipboard from 'expo-clipboard';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -17,11 +17,18 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatDateTime, t, useLocale, type Locale } from '../i18n';
+import { botToolCopy } from '../lib/botToolCopy';
 import { ApiError, formatApiError } from '../lib/client';
 import { hapticLight, hapticSuccess } from '../lib/haptics';
-import { activeTask, delivery, type SharedBotSession } from '../lib/sharedBot';
+import {
+  activeTask,
+  confirmationConflict,
+  delivery,
+  type SharedBotSession,
+} from '../lib/sharedBot';
 import { useReducedMotion } from '../lib/useReducedMotion';
 import { useTheme } from '../theme/theme';
+import { BotToolCards } from './BotToolCards';
 import { Sources } from './ChatMemoryControls';
 import { ChatMarkdownText } from './ChatMarkdownText';
 import { FLOATING_HEADER_HEIGHT, FloatingGlassButton } from './FloatingGlassButton';
@@ -34,6 +41,8 @@ type State = ReturnType<SharedBotSession['snapshot']>;
 export interface SharedBotConversationProps {
   memory: import('../lib/homeChat').ChatMemory;
   bot: SharedBotSession;
+  model: AiModelChoice | null;
+  outputLanguage: AiOutputLanguage;
   state: State;
   viewport: ReturnType<typeof useChatViewport>;
   online: boolean;
@@ -127,7 +136,7 @@ export function BotNotices({
   reconnect: () => void;
   onConnect: () => void;
 }) {
-  useLocale();
+  const locale = useLocale();
   const {
     theme: { colors },
   } = useTheme();
@@ -140,13 +149,15 @@ export function BotNotices({
           request.target ? request.target.title || t('mobile.untitledWork') : t('bot.none'),
           request.input.text,
         ].join(' · ')
-      : feed.actionError
-        ? feed.actionError instanceof ApiError && feed.actionError.status === 409
-          ? t('bot.changed')
-          : formatApiError(feed.actionError)
-        : feed.syncError
-          ? formatApiError(feed.syncError)
-          : null;
+      : feed.actionError === confirmationConflict
+        ? botToolCopy[locale].changed
+        : feed.actionError
+          ? feed.actionError instanceof ApiError && feed.actionError.status === 409
+            ? t('bot.changed')
+            : formatApiError(feed.actionError)
+          : feed.syncError
+            ? formatApiError(feed.syncError)
+            : null;
   if (!notice) return null;
   return (
     <View style={[styles.notice, { backgroundColor: colors.badSoft }]}>
@@ -199,7 +210,11 @@ function TaskReply({
   online,
   onOpen,
   onRetry,
-}: Pick<SharedBotConversationProps, 'bot' | 'state' | 'online' | 'onOpen' | 'onRetry'> & {
+  onPrompt,
+}: Pick<
+  SharedBotConversationProps,
+  'bot' | 'state' | 'online' | 'onOpen' | 'onRetry' | 'onPrompt'
+> & {
   task: BotTask;
   isLatest: boolean;
 }) {
@@ -216,7 +231,9 @@ function TaskReply({
   const current = pending
     ? task.steps.find((step) => step.status === 'running' || step.status === 'waiting')
     : undefined;
-  const showStatus = task.status !== 'succeeded' || !task.reply;
+  const confirming = task.status === 'waiting' && !!task.confirmation;
+  const showStatus =
+    !confirming && (task.status !== 'succeeded' || (!task.reply && !task.results?.length));
   const failedSteps = task.steps.filter((step) => step.status === 'failed');
   const hasDetails = task.created_at !== '' || task.steps.length > 0;
   const canRetry = failed && online && !state.sending && !state.unconfirmed;
@@ -419,6 +436,18 @@ function TaskReply({
             )}
           </Pressable>
         )}
+        {(confirming || !!task.results?.length) && (
+          <BotToolCards
+            task={task}
+            online={online}
+            resolving={state.resolving}
+            onResolve={(approve) => void bot.resolve(task, approve)}
+            onChange={() => {
+              onPrompt(bot.snapshot().draft || task.text);
+            }}
+            onOpen={onOpen}
+          />
+        )}
         <Sources uses={task.memory_used} />
 
         {failed && (
@@ -444,7 +473,7 @@ function TaskReply({
           </Pressable>
         )}
 
-        {workId && (
+        {workId && !task.results?.some((work) => work.id === workId) && (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('bot.openWork') + ' · ' + title}
@@ -522,6 +551,8 @@ function TaskReply({
 export function SharedBotConversation({
   memory,
   bot,
+  model,
+  outputLanguage,
   state,
   viewport,
   online,
@@ -633,7 +664,7 @@ export function SharedBotConversation({
   const resolvedBottomPadding =
     contentInsetBottom ??
     (viewport.keyboardVisible ? 76 : Math.max(tabClearance(insets.bottom) + 74, 148));
-  const resolvedScrollButtonBottom = scrollButtonBottom ?? 14;
+  const resolvedScrollButtonBottom = scrollButtonBottom ?? 8;
   const pillSurface = isDark ? AI_BUBBLE_DARK_BG : AI_BUBBLE_LIGHT_BG;
 
   return (
@@ -711,10 +742,9 @@ export function SharedBotConversation({
                             onPrompt(text);
                             return;
                           }
-                          // Counts and publishing checks run on the Mac without a model.
                           viewport.scrollToBottom();
                           void bot.send(
-                            delivery(text, state.target, null, 'follow', false, memory),
+                            delivery(text, state.target, model, outputLanguage, false, memory),
                           );
                         }}
                         style={({ pressed }) => [
@@ -749,11 +779,12 @@ export function SharedBotConversation({
             online={online}
             onOpen={onOpen}
             onRetry={onRetry}
+            onPrompt={onPrompt}
           />
         )}
       />
 
-      {/* Centered 36x36pt Floating Glass Scroll-to-Bottom Button */}
+      {/* Keep the hit target outside the scrolling task rows, including during keyboard changes. */}
       <Animated.View
         pointerEvents={showScrollDown ? 'box-none' : 'none'}
         accessibilityElementsHidden={!showScrollDown}
@@ -761,7 +792,8 @@ export function SharedBotConversation({
         style={[
           styles.scrollDownWrap,
           {
-            bottom: resolvedScrollButtonBottom,
+            display: showScrollDown ? 'flex' : 'none',
+            paddingBottom: resolvedScrollButtonBottom,
             opacity: scrollButtonAnim,
             transform: [
               {
@@ -911,7 +943,8 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   stopPill: {
-    minHeight: 30,
+    minHeight: 44,
+    minWidth: 44,
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 20,
@@ -991,9 +1024,7 @@ const styles = StyleSheet.create({
   },
   actionText: { fontSize: 14, fontWeight: '600', lineHeight: 20 },
   scrollDownWrap: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
+    paddingTop: 8,
     alignItems: 'center',
   },
 });

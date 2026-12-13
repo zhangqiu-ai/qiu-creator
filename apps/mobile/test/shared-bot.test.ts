@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { LOCALES, translate } from '../src/i18n/index.ts';
+import { getLocale, LOCALES, setSystemLocaleTagsForTesting, translate } from '../src/i18n/index.ts';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type { BotPage, BotSendRequest, BotTask } from '@qiu-creator/contracts';
 import {
   activeTask,
+  confirmationConflict,
   delivery,
   mergeTasks,
   readTarget,
@@ -43,6 +44,7 @@ function session(api: Partial<Api>) {
     list: () => Promise.reject(new Error('Unexpected list')),
     send: () => Promise.reject(new Error('Unexpected send')),
     cancel: () => Promise.reject(new Error('Unexpected cancel')),
+    resolve: () => Promise.reject(new Error('Unexpected confirmation')),
     ...api,
   });
 }
@@ -64,6 +66,8 @@ void describe('Shared creator bot on mobile', () => {
         text,
         idempotency_key: sent.at(-1)?.idempotency_key,
         language: 'follow',
+        interface_language: getLocale(),
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
     }
     assert.notEqual(sent[0]?.idempotency_key, sent[1]?.idempotency_key);
@@ -105,6 +109,8 @@ void describe('Shared creator bot on mobile', () => {
       provider: 'gemini',
       model: 'fixture',
       language: 'zh-Hant',
+      interface_language: getLocale(),
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       idempotency_key: request.input.idempotency_key,
     });
     assert.equal(bot.snapshot().unconfirmed, null);
@@ -306,5 +312,115 @@ void describe('Shared creator bot on mobile', () => {
       assert.match(translate(locale, 'bot.next', { time: '12:03' }), /12:03/u);
       assert.match(translate(locale, 'bot.version', { revision: 'abc' }), /abc/u);
     }
+  });
+});
+
+void describe('Mobile Bot tools', () => {
+  const confirmation = {
+    id: 'confirm-1',
+    kind: 'reminder' as const,
+    summary: '每天 08:00 · Mac',
+    expires_at: new Date(Date.now() + 600_000).toISOString(),
+  };
+  const waiting = { ...task(1, 'waiting'), reply: '請確認', confirmation };
+
+  void it('uses the current interface language independently of the output language', () => {
+    try {
+      for (const locale of LOCALES) {
+        setSystemLocaleTagsForTesting([locale]);
+        const { input } = delivery('提醒我', null, null, 'en', true);
+        assert.equal(input.interface_language, locale);
+        assert.equal(input.language, 'en');
+        assert.equal(input.channel, undefined);
+      }
+    } finally {
+      setSystemLocaleTagsForTesting(null);
+    }
+  });
+
+  void it('submits a decision only once and ignores a delayed waiting snapshot', async () => {
+    const result = Promise.withResolvers<BotTask>();
+    const poll = Promise.withResolvers<BotPage>();
+    const calls: Parameters<Api['resolve']>[] = [];
+    let stops = 0;
+    const bot = session({
+      send: () => Promise.resolve(waiting),
+      list: () => poll.promise,
+      resolve: (...args) => {
+        calls.push(args);
+        return result.promise;
+      },
+      cancel: () => {
+        stops++;
+        return Promise.resolve(task(1, 'cancelled'));
+      },
+    });
+    await bot.send(delivery(waiting.text, null, null, 'follow', true));
+    const refresh = bot.refresh();
+    await bot.cancel(waiting);
+    const decision = bot.resolve(waiting, true);
+    assert.equal(bot.snapshot().resolving, waiting.id);
+    await bot.resolve(waiting, false);
+    result.resolve(task(1));
+    await decision;
+    poll.resolve(page([waiting]));
+    await refresh;
+    await bot.resolve(waiting, true);
+    assert.equal(stops, 0);
+    assert.deepEqual(calls, [[waiting.id, { confirmation_id: confirmation.id, approve: true }]]);
+    assert.deepEqual(bot.snapshot().tasks, [task(1)]);
+    assert.equal(bot.snapshot().resolving, null);
+  });
+
+  void it('never approves an expired or replaced preview and observes results-only updates', async () => {
+    let current = waiting;
+    let decisions = 0;
+    const bot = session({
+      list: () => Promise.resolve(page([current])),
+      resolve: () => {
+        decisions++;
+        return Promise.resolve(task(1));
+      },
+    });
+    for (const change of [
+      { id: 'replacement' },
+      { summary: '每天 09:00' },
+      { expires_at: '2000-01-01T00:00:00Z' },
+    ]) {
+      current = { ...waiting, confirmation: { ...confirmation, ...change } };
+      await bot.refresh();
+      assert.deepEqual(bot.snapshot().tasks, [current]);
+      await bot.resolve('expires_at' in change ? current : waiting, true);
+    }
+    assert.equal(decisions, 0);
+    const found: BotTask = {
+      ...task(2),
+      results: [{ id: work.id, type: 'article', title: work.title }],
+    };
+    assert.deepEqual(mergeTasks([task(2)], [found]), [found]);
+    assert.deepEqual(mergeTasks([found], [task(2)]), [task(2)]);
+  });
+
+  void it('reads back another device’s cancellation after conflict without retrying', async () => {
+    const stale = Promise.withResolvers<BotPage>();
+    let polls = 0;
+    let decisions = 0;
+    const cancelled = task(1, 'cancelled');
+    const bot = session({
+      send: () => Promise.resolve(waiting),
+      list: () => (++polls === 1 ? stale.promise : Promise.resolve(page([cancelled]))),
+      resolve: () => {
+        decisions++;
+        return Promise.reject(httpError(409));
+      },
+    });
+    await bot.send(delivery(waiting.text, null, null, 'follow', true));
+    const refresh = bot.refresh();
+    await bot.resolve(waiting, true);
+    stale.resolve(page([waiting]));
+    await refresh;
+    assert.equal(decisions, 1);
+    assert.equal(bot.snapshot().actionError, confirmationConflict);
+    assert.deepEqual(bot.snapshot().tasks, [cancelled]);
   });
 });

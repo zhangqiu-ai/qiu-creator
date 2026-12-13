@@ -1849,6 +1849,9 @@ function AssistantSession({
             bot={bot}
             memory={memory.value}
             state={feed}
+            model={selectedModel}
+            outputLanguage={outputLanguage}
+            contentInsetBottom={16}
             viewport={viewport}
             online={isConnected && !feed.unsupported}
             onOpen={openEditor}
@@ -2287,7 +2290,7 @@ function AssistantSession({
         pointerEvents="box-none"
         style={[styles.composerDockOverlay, viewport.composerAnimatedStyle]}
       >
-        {(shared || boundWork) && viewport.away && (
+        {!shared && boundWork && viewport.away && (
           <View pointerEvents="box-none" style={styles.scrollToBottomRow}>
             <FloatingGlassButton
               size={36}

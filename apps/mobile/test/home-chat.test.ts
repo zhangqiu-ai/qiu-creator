@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import type { BotTask } from '@qiu-creator/contracts';
 import { homeRequest, runHomeRequest } from '../src/lib/homeChat.ts';
 import { assistantIntent } from '../src/lib/assistant.ts';
+import { getLocale } from '../src/i18n/index.ts';
 import { delivery, mergeTasks } from '../src/lib/sharedBot.ts';
 
 const model = { provider: 'anthropic', model: 'fixture' } as const;
@@ -57,6 +58,8 @@ void test('home never forwards work bindings, local history or shared tasks in a
       ...memory,
       text: 'Polish',
       language: 'follow',
+      interface_language: getLocale(),
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       work_id: 'work',
       base_revision: 'rev2',
       idempotency_key: shared.input.idempotency_key,
@@ -79,6 +82,7 @@ void test('polls only this home session, resumes a lost response and matches the
   let polls = 0;
   const answer = { ...task, status: 'succeeded' as const, reply: 'answer', memory_used: used };
   const api = {
+    resolve: () => assert.fail('Home must never resolve Bot tools'),
     send: () => {
       sends++;
       return Promise.resolve(task);
@@ -118,6 +122,7 @@ void test('polls only this home session, resumes a lost response and matches the
 void test('a cancelled home task stops polling and unmounted screens do not resume polling', async () => {
   let cancelled = false;
   const api = {
+    resolve: () => assert.fail('Home must never resolve Bot tools'),
     send: () => Promise.resolve(task),
     cancel: (target: string) => {
       assert.equal(target, id);
