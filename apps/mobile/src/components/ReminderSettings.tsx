@@ -1,7 +1,7 @@
 import { displayDetail } from '../lib/memoryLabels';
 import React, { useEffect, useState } from 'react';
 import { Alert } from 'react-native';
-import { getIosPushNotificationServiceEnvironmentAsync } from 'expo-application';
+import { iosPushEnvironment } from '../lib/iosPushEnvironment';
 import * as Notifications from 'expo-notifications';
 import type {
   ReminderAction,
@@ -454,7 +454,7 @@ export function ReminderSettings({
               setPermission(result.granted);
               return result;
             },
-            environment: getIosPushNotificationServiceEnvironmentAsync,
+            environment: iosPushEnvironment,
             token: Notifications.getDevicePushTokenAsync,
           });
           try {

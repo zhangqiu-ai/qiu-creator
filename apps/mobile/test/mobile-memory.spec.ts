@@ -4,7 +4,13 @@ import { BotSendRequestSchema, ReminderActionSchema } from '@qiu-creator/contrac
 import { randomUUID } from 'node:crypto';
 import { receiptQueue, retireRegistration } from '../src/lib/reminderReceipts';
 import { homeRequest, runHomeRequest } from '../src/lib/homeChat';
-import { buildRule, deviceRegistration, newRule, notificationId } from '../src/lib/reminders';
+import {
+  buildRule,
+  deviceRegistration,
+  newRule,
+  notificationId,
+  resolvePushEnvironment,
+} from '../src/lib/reminders';
 
 // Exercise the mobile client's portable transport through Chromium. All endpoints are intercepted.
 async function fixture(page: Page, token = 'fixture') {
@@ -136,6 +142,52 @@ test('device consent, rule authorization, receipt and withdrawal use distinct Ma
     false,
   );
   expect(actions).toEqual(['register_device', 'create_rule', 'ack', 'unregister_device']);
+});
+
+test('register a TestFlight token without a profile and keep debug traffic out of production', async ({
+  page,
+}) => {
+  const client = await fixture(page);
+  const sent: unknown[] = [];
+  await page.route('**/api/v1/reminders', async (route) => {
+    sent.push(ReminderActionSchema.parse(route.request().postDataJSON()));
+    await route.fulfill({
+      json: { goals: [], rules: [], notifications: [], decisions: [], device_registered: true },
+    });
+  });
+  const token = '1a'.repeat(32);
+  let tokenCalls = 0;
+  const register = async (ios: Parameters<typeof resolvePushEnvironment>[0]) => {
+    const input = await deviceRegistration({
+      request: () => Promise.resolve({ granted: true }),
+      environment: () => resolvePushEnvironment(ios),
+      token: () => {
+        tokenCalls++;
+        return Promise.resolve({ type: 'ios', data: token });
+      },
+    });
+    return client.reminders.apply(input);
+  };
+  const store = {
+    debug: false,
+    profile: () => Promise.resolve(null),
+    isStoreBuild: () => Promise.resolve(true),
+  };
+  await expect(register({ ...store, debug: true })).rejects.toThrow(/簽署/u);
+  await expect(register({ ...store, isStoreBuild: () => Promise.resolve(false) })).rejects.toThrow(
+    /簽署/u,
+  );
+  await expect(
+    register({ ...store, isStoreBuild: () => Promise.reject(new Error('unknown')) }),
+  ).rejects.toThrow(/簽署/u);
+  expect(tokenCalls).toBe(0);
+  expect(sent).toEqual([]);
+  expect((await register(store)).device_registered).toBe(true);
+  await register({ ...store, debug: true, profile: () => Promise.resolve('development') });
+  expect(sent).toEqual([
+    { type: 'register_device', token, environment: 'production' },
+    { type: 'register_device', token, environment: 'sandbox' },
+  ]);
 });
 
 test('Mac memory returns source versions and rejects stale corrections without a retry', async ({

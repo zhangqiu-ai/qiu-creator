@@ -126,21 +126,54 @@ export function buildRule(
   };
 }
 
+type PushEnvironment = 'development' | 'production' | null;
+
+export async function resolvePushEnvironment(ios: {
+  debug: boolean;
+  profile: () => Promise<PushEnvironment>;
+  isStoreBuild: () => Promise<boolean>;
+}): Promise<PushEnvironment> {
+  const environment = await ios.profile();
+  if (environment === 'development') return environment;
+  if (ios.debug) return null;
+  if (environment !== null) return environment;
+
+  // TestFlight and App Store installs can lack embedded.mobileprovision.
+  // Their APNs tokens use production even when StoreKit reports sandbox.
+  return (await ios.isStoreBuild()) ? 'production' : null;
+}
+
+async function readNativeValue<T>(read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await read();
+  } catch {
+    // Report the failed registration step without exposing the native error payload.
+    return null;
+  }
+}
+
 export async function deviceRegistration(native: {
   request: () => Promise<{ granted: boolean }>;
-  environment: () => Promise<'development' | 'production' | null>;
+  environment: () => Promise<PushEnvironment>;
   token: () => Promise<{ type: string; data: unknown }>;
 }): Promise<Extract<ReminderAction, { type: 'register_device' }>> {
-  if (!(await native.request()).granted) throw new Error('未允許通知，請在系統設定中開啟。');
-  const environment = await native.environment();
-  if (!environment) throw new Error('此版本沒有 APNs 簽署設定。');
-  const token = await native.token();
+  const permission = await readNativeValue(native.request);
+  if (!permission) throw new Error('無法確認通知權限，請稍後再試。');
+  if (!permission.granted) throw new Error('未允許通知，請在系統設定中開啟。');
+
+  const environment = await readNativeValue(native.environment);
+  if (environment !== 'development' && environment !== 'production') {
+    throw new Error('無法確認此版本的 APNs 簽署環境。');
+  }
+
+  const token = await readNativeValue(native.token);
   if (
-    token.type !== 'ios' ||
+    token?.type !== 'ios' ||
     typeof token.data !== 'string' ||
     !/^(?:[a-f\d]{2}){16,256}$/iu.test(token.data)
-  )
+  ) {
     throw new Error('無法取得 APNs 裝置權杖。');
+  }
   return {
     type: 'register_device',
     token: token.data,

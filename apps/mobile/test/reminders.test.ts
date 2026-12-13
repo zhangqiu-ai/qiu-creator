@@ -6,6 +6,7 @@ import {
   deviceRegistration,
   newRule,
   notificationId,
+  resolvePushEnvironment,
   ruleSummary,
 } from '../src/lib/reminders.ts';
 
@@ -47,6 +48,67 @@ void test('only a granted permission and signed iOS environment can request an A
   assert.equal(notificationId({ notification_id: id }), id);
   for (const payload of [null, 'bad', { notification_id: 'other' }, { id }])
     assert.equal(notificationId(payload), undefined);
+});
+
+void test('only a non-debug store build may recover a missing APNs profile', async () => {
+  let storeChecks = 0;
+  const store = {
+    debug: false,
+    profile: () => Promise.resolve(null),
+    isStoreBuild: () => {
+      storeChecks++;
+      return Promise.resolve(true);
+    },
+  };
+  const development = () => Promise.resolve('development' as const);
+  const production = () => Promise.resolve('production' as const);
+  assert.equal(await resolvePushEnvironment({ ...store, profile: development }), 'development');
+  assert.equal(await resolvePushEnvironment({ ...store, profile: production }), 'production');
+  assert.equal(
+    await resolvePushEnvironment({ ...store, debug: true, profile: development }),
+    'development',
+  );
+  assert.equal(await resolvePushEnvironment({ ...store, debug: true, profile: production }), null);
+  assert.equal(await resolvePushEnvironment({ ...store, debug: true }), null);
+  assert.equal(storeChecks, 0);
+  assert.equal(await resolvePushEnvironment(store), 'production');
+  assert.equal(storeChecks, 1);
+  assert.equal(
+    await resolvePushEnvironment({ ...store, isStoreBuild: () => Promise.resolve(false) }),
+    null,
+  );
+});
+
+void test('native failures keep the failing stage and do not expose system details', async () => {
+  const unavailable = () => Promise.reject(new Error('internal native detail'));
+  const calls: string[] = [];
+  const native = {
+    request: () => Promise.resolve({ granted: true }),
+    environment: () => {
+      calls.push('environment');
+      return Promise.resolve('production' as const);
+    },
+    token: () => {
+      calls.push('token');
+      return unavailable();
+    },
+  };
+  await assert.rejects(deviceRegistration({ ...native, request: unavailable }), {
+    message: '無法確認通知權限，請稍後再試。',
+  });
+  await assert.rejects(deviceRegistration({ ...native, environment: unavailable }), {
+    message: '無法確認此版本的 APNs 簽署環境。',
+  });
+  assert.deepEqual(calls, []);
+  await assert.rejects(deviceRegistration(native), { message: '無法取得 APNs 裝置權杖。' });
+  assert.deepEqual(calls, ['environment', 'token']);
+  await assert.rejects(
+    deviceRegistration({
+      ...native,
+      token: () => Promise.resolve({ type: 'android', data: 'ab'.repeat(32) }),
+    }),
+    /裝置權杖/u,
+  );
 });
 
 void test('daily, weekly, event and one-shot rules preserve local intent and explicit channels', () => {
