@@ -1,3 +1,4 @@
+import { fold } from '../memory/retrieval.js';
 import {
   PlatformSchema,
   WorkTypeSchema,
@@ -18,18 +19,6 @@ export const platforms: Record<Platform, string> = {
   douyin: '抖音',
   wechat_channels: '視頻號',
 };
-const names: Record<Platform, RegExp> = {
-  xiaohongshu: /小[紅红][書书]|xiaohongshu|rednote/iu,
-  wechat_mp: /公[眾众][號号]|wechat[_ ]?mp/iu,
-  wechat_channels: /[視视][頻频][號号]|wechat[_ ]?channels/iu,
-  douyin: /抖音|douyin/iu,
-};
-export function requestedPlatforms(text: string): Platform[] {
-  const list = PlatformSchema.options.filter((p) => names[p].test(text));
-  return list.length && !/(?:全|四|4|所有|all)\s*(?:個|个)?平?[臺台]|all platforms/iu.test(text)
-    ? list
-    : PlatformSchema.options;
-}
 const arg = z.string().trim().max(300).default('');
 export const DecisionSchema = z.strictObject({
   query: arg,
@@ -146,34 +135,39 @@ export function instruction(
   };
 }
 
-// Compatibility for local commands on Macs without a configured model.
+// No natural-language inference without a provider. Accept only complete,
+// fixed local commands from the old client, never fragments of quoted text.
+const localCommands = new Map<
+  string,
+  { action: 'count' | 'hello' | 'check' | 'watch'; platforms: Platform[] }
+>();
+for (const command of ['你好', '您好', 'hello', 'hi'])
+  localCommands.set(command, { action: 'hello', platforms: [] });
+for (const command of ['有幾篇文章', '有几篇文章', 'how many articles', 'article count'])
+  localCommands.set(command, { action: 'count', platforms: [] });
+for (const platform of PlatformSchema.options) {
+  for (const label of [platforms[platform], fold(platforms[platform]), platform]) {
+    for (const cmd of [
+      '持續追蹤' + label + '的發布檢查',
+      '持续追踪' + label + '的发布检查',
+      'watch ' + label + ' checklist',
+    ])
+      localCommands.set(cmd, { action: 'watch', platforms: [platform] });
+    for (const cmd of [
+      '檢查' + label + '發布資料',
+      '检查' + label + '发布资料',
+      'check ' + label + ' checklist',
+    ])
+      localCommands.set(cmd, { action: 'check', platforms: [platform] });
+  }
+}
 export function offlineCommand(text: string) {
-  const q = text.trim().replace(/[！!。?？~～.\s]+$/gu, '');
-  if (/^(你好啊?|您好|嗨|在[嗎吗]|hi|hello|hey|哈[囉啰])$/iu.test(q)) return 'hello';
-  if (
-    readOnly.test(q) ||
-    revise.test(q) ||
-    /(?:撰稿|起草|draft|write|[寫写]一|[寫写]篇|[寫写]稿)/iu.test(q)
-  )
-    return 'model';
-  if (
-    /(?:幾篇|几篇|多少篇|多少(?:文章|長文|长文)|(?:文章|長文|长文)(?:總|总)?(?:數|数|数量|數量)|how many articles|article count)/iu.test(
-      q,
-    )
-  )
-    return 'count';
-  if (wantsFields(q)) return 'prepare';
-  if (
-    /(?:追[蹤踪]|跟[進进]|[盯監监]著?|持[續续]|watch|monitor)/iu.test(q) &&
-    /(?:平台|[發发]布|[檢检]查|草稿|稿件|文章|公[眾众]|publish|checklist)/iu.test(q)
-  )
-    return 'watch';
-  if (
-    /(?:[檢检]查|核[對对]|健[檢检]|check|能[發发]布)/iu.test(q) &&
-    /(?:平台|[發发]布|公[眾众]|小[紅红]|抖音|[視视][頻频]|publish|checklist|platform)/iu.test(q)
-  )
-    return 'check';
-  return 'model';
+  const command = text
+    .split('。', 1)[0]
+    ?.trim()
+    .replace(/[！!？?.]+$/u, '')
+    .toLowerCase();
+  return command ? localCommands.get(command) : undefined;
 }
 
 const fieldNames = {
@@ -287,7 +281,4 @@ export function wantsFields(text: string) {
           !/(?:生成|整理).{0,12}(?:文章|稿件|短文|作文)/u.test(part),
       )
   );
-}
-export function wantsWatch(text: string) {
-  return !readOnly.test(text) && observe.test(text) && platformWords.test(text);
 }

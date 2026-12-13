@@ -1,3 +1,4 @@
+import { fold } from '../memory/retrieval.js';
 import { planReminder, confirmReminder } from './reminder-tools.js';
 import { type Pending, language, translate, planMemory, confirmMemory, library } from './tools.js';
 import type { ReminderService } from '../reminders/service.js';
@@ -37,7 +38,6 @@ import {
   offlineCommand,
   permitted,
   platforms,
-  requestedPlatforms,
 } from './planner.js';
 
 interface Dependencies {
@@ -58,6 +58,7 @@ interface Dependencies {
 }
 interface State {
   task: BotTask;
+  proposalKey?: string;
   pending?: Pending;
   resolution?: BotResolve;
   phase: 'confirm' | 'start' | 'claiming' | 'model' | 'extract' | 'check' | 'settle' | 'done';
@@ -191,7 +192,6 @@ export class BotService {
         );
       return { task: this.present(unpack(previous).task), replayed: true };
     }
-    const offline = !body.channel && !this.deps.ai.listProviders().some((p) => p.ready);
     let workId = body.work_id;
     let revision = body.base_revision;
     if (
@@ -241,7 +241,7 @@ export class BotService {
       claimed: false,
       revision: work?.current_revision_id ?? null,
       remaining: [],
-      targets: offline ? requestedPlatforms(body.text) : [],
+      targets: [],
       watch: false,
       deadline: deadline(body.text, now),
     };
@@ -294,6 +294,7 @@ export class BotService {
       targets,
       watch,
       deadline,
+      proposalKey: r.proposalKey,
       pending: r.pending,
       resolution: r.resolution,
     };
@@ -369,12 +370,33 @@ export class BotService {
     }
     const t = translate(r.input);
     this.db.transaction(() => {
-      // A later proposal in the same conversation supersedes a previous card.
-      const rows = this.db
-        .prepare<[string], Row>(
-          "SELECT * FROM bot_tasks WHERE due_at IS NOT NULL AND json_extract(state,'$.phase')='confirm' AND json_extract(state,'$.pending.kind')=?",
+      // The marker survives resolution, so a slower model cannot revive an obsolete proposal.
+      const target =
+        pending.kind === 'reminder'
+          ? fold(
+              pending.data.input.action === 'reminder_create'
+                ? pending.data.input.title
+                : pending.data.input.query,
+            )
+          : pending.data.op === 'remember'
+            ? fold(pending.data.content)
+            : pending.data.id;
+      r.proposalKey = createHash('sha256')
+        .update(
+          JSON.stringify([
+            pending.kind,
+            target,
+            r.input.session_id,
+            r.input.project_id,
+            r.task.work_id,
+          ]),
         )
-        .all(pending.kind);
+        .digest('hex');
+      const rows = this.db
+        .prepare<[number, string], Row>(
+          "SELECT * FROM bot_tasks WHERE (seq>? OR due_at IS NOT NULL) AND json_extract(state,'$.proposalKey')=?",
+        )
+        .all(r.task.seq, r.proposalKey);
       for (const row of rows) {
         const other = unpack(row);
         if (
@@ -392,7 +414,7 @@ export class BotService {
           this.end(r, 'cancelled', replaced);
           return;
         }
-        this.end(other, 'cancelled', replaced);
+        if (other.phase === 'confirm') this.end(other, 'cancelled', replaced);
       }
       const delay = 20 * 60000;
       r.phase = 'confirm';
@@ -430,6 +452,11 @@ export class BotService {
       )
         throw new ServiceError(409, 'revision_conflict', 'Confirmation expired or replaced');
       const original = this.principal(r);
+      if (input.approve) {
+        if (!this.deps.memory.canReuse(id))
+          throw new ServiceError(409, 'revision_conflict', 'Context changed since proposal');
+        if (r.task.work_id) this.work(r);
+      }
       const t = translate(r.input);
       const reply = !input.approve
         ? t('已取消，沒有變更。', '已取消，没有变更。', 'Cancelled without changes.')
@@ -614,15 +641,10 @@ export class BotService {
     return work;
   }
   private count(r: Run) {
-    const q = r.task.text.toLowerCase().replace(/\s+/gu, '');
-    const matches = this.deps.projects
-      .list()
-      .filter((p) => !p.archived && q.includes(p.name.toLowerCase().replace(/\s+/gu, '')));
-    const project = matches.find((p) => matches.every((m) => p.name.includes(m.name)));
-    if (!project && (matches.length || /(?:[項项]目|專案|专案|project|《|「|“)/iu.test(q))) {
-      this.end(r, 'succeeded', '請告訴我要查詢的完整項目名稱。');
-      return;
-    }
+    const project = r.input.project_id
+      ? this.deps.projects.list().find((p) => p.id === r.input.project_id && !p.archived)
+      : undefined;
+    if (r.input.project_id && !project) throw notFound('project');
     const states =
       this.deps.works.facets({ scope: 'active', project_id: project?.id }).by_type_status.article ??
       {};
@@ -711,10 +733,11 @@ export class BotService {
       })();
       return;
     }
-    const intent =
+    const local =
       r.input.channel || ai.listProviders().some((p) => p.ready)
         ? null
         : offlineCommand(r.task.text);
+    const intent = local?.action;
     if (intent === 'hello') {
       this.end(
         r,
@@ -728,33 +751,28 @@ export class BotService {
       return;
     }
     const work = r.task.work_id ? this.work(r) : null;
-    if (intent === 'check' || intent === 'watch' || intent === 'prepare') {
+    if (local && (intent === 'check' || intent === 'watch')) {
       if (!work) {
         this.end(r, 'succeeded', '請先選擇要處理的作品，再把需求傳給我。');
         return;
       }
-      r.watch =
-        intent === 'watch' || /追[蹤踪]|跟[進进]|持[續续]|monitor|watch/iu.test(r.input.text);
-      if (intent === 'prepare') {
-        r.remaining = [...r.targets];
-        r.phase = 'extract';
-      } else {
-        r.phase = 'check';
-        if (intent === 'check' && r.deadline) {
-          const delay = Date.parse(r.deadline) - Date.now();
-          if (delay <= 0) throw new BotError('檢查時間已過，請指定新的時間。');
-          r.task.next_run_at = r.deadline;
-          r.task.status = 'waiting';
-          r.task.reply =
-            '我會在 Mac 當地時間 ' +
-            new Date(r.deadline).toLocaleString('zh-TW') +
-            ' 檢查《' +
-            work.title +
-            '》的最新版本。';
-          add(r, '發布檢查', '', 'waiting');
-          this.save(r, delay);
-          return;
-        }
+      r.watch = intent === 'watch';
+      r.targets = [...local.platforms];
+      r.phase = 'check';
+      if (intent === 'check' && r.deadline) {
+        const delay = Date.parse(r.deadline) - Date.now();
+        if (delay <= 0) throw new BotError('檢查時間已過，請指定新的時間。');
+        r.task.next_run_at = r.deadline;
+        r.task.status = 'waiting';
+        r.task.reply =
+          '我會在 Mac 當地時間 ' +
+          new Date(r.deadline).toLocaleString('zh-TW') +
+          ' 檢查《' +
+          work.title +
+          '》的最新版本。';
+        add(r, '發布檢查', '', 'waiting');
+        this.save(r, delay);
+        return;
       }
       this.save(r);
       return;
@@ -851,7 +869,22 @@ export class BotService {
       case 'memory_remember':
       case 'memory_correct':
       case 'memory_forget': {
+        const project = this.deps.projects
+          .list()
+          .find((p) => p.id === r.input.project_id && !p.archived);
+        if (plan.project && (!project || fold(project.name) !== fold(plan.project))) {
+          this.end(
+            r,
+            'succeeded',
+            t('請先選擇對應項目。', '请先选择对应项目。', 'Select the matching project first.'),
+          );
+          return;
+        }
         const result = planMemory(this.deps.memory, this.turn(r), r.input, plan, job.id);
+        if (result.pending) {
+          const scope = [project?.name, r.task.work_title].filter(Boolean).join(' · ');
+          if (scope) result.reply = scope + '\n' + result.reply;
+        }
         add(r, t('核對記憶', '核对记忆', 'Review memories'));
         this.propose(r, result.reply, result.pending);
         return;

@@ -537,3 +537,46 @@ it('rejects invented operations and a draft returned for a writing practice remi
   }
   expect((await client.works.list()).total).toBe(0);
 });
+it('blocks a dependent approval when the recalled source was withdrawn on another device', async () => {
+  const { client, phone, server, fake } = await start();
+  const item = (
+    await client.memory.apply({ op: 'remember', scope: 'personal', content: '標題使用短句' })
+  ).items[0];
+  if (!item) throw new Error('Expected a memory');
+  fake.script(
+    'openai',
+    decision('reminder_create', { title: '檢查短句標題', time: '08:00', frequency: 'daily' }),
+  );
+  const proposal = await wait(
+    server,
+    await phone.bot.send(send('每天早上八點提醒我檢查標題使用短句')),
+  );
+  expect(proposal.memory_used?.some((x) => x.id === item.id)).toBe(true);
+  await client.memory.apply({ op: 'forget', id: item.id, revision: item.revision });
+  await expect(phone.bot.resolve(proposal.id, approval(proposal))).rejects.toMatchObject({
+    status: 409,
+  });
+  expect((await client.reminders.list()).rules).toHaveLength(0);
+});
+it('does not reuse expired facts in history or act on a mismatched project', async () => {
+  const { client, phone, server, fake } = await start();
+  const item = (
+    await client.memory.apply({ op: 'remember', scope: 'personal', content: '合成藍鯨密語' })
+  ).items[0];
+  if (!item) throw new Error('Missing memory');
+  fake.script(
+    'openai',
+    decision('memory_list'),
+    decision('memory_remember', { project: '其他項目', content: '不可記住' }),
+  );
+  const found = await wait(server, await phone.bot.send(send('列出我的偏好')));
+  expect(found.reply).toContain(item.content);
+  server.db
+    .prepare('UPDATE memory_items SET valid_until=? WHERE id=?')
+    .run(new Date(0).toISOString(), item.id);
+  const other = await wait(server, await phone.bot.send(send('設成其他項目的偏好')));
+  expect(other.reply).toContain('對應項目');
+  expect(other.confirmation).toBeUndefined();
+  expect(JSON.stringify(fake.seen[1]?.body)).not.toContain(item.content);
+  expect((await client.bot.list()).items[0]?.memory_used).toEqual([]);
+});

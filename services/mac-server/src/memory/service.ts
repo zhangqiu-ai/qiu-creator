@@ -321,6 +321,8 @@ export class MemoryService {
       const item = this.getItem(u.id);
       return item &&
         item.status === 'active' &&
+        item.valid_from <= now() &&
+        (!item.valid_until || item.valid_until > now()) &&
         String(item.revision) === u.revision &&
         this.hydrate(item)
         ? [{ ...u, title: item.content.slice(0, 64) }]
@@ -333,7 +335,17 @@ export class MemoryService {
         'SELECT * FROM memory_traces WHERE job_id=?',
       )
       .get(job);
-    if (!row) return true;
+    return !row || this.traceValid(row);
+  }
+  canReuse(ref: string, required = true) {
+    const row = this.db
+      .prepare<[string], { ref: string; used: string; blocked: number; epoch: number }>(
+        'SELECT * FROM memory_traces WHERE ref=?',
+      )
+      .get(ref);
+    return row ? this.traceValid(row) : !required;
+  }
+  private traceValid(row: { ref: string; used: string; blocked: number; epoch: number }) {
     const opts = this.options(row.ref);
     if (row.blocked || !this.validContext(opts) || row.epoch !== this.epoch) return false;
     const uses = JSON.parse(row.used) as MemoryUse[];
@@ -372,9 +384,7 @@ export class MemoryService {
       old.project_id === t.project_id &&
       old.session_id === t.session_id &&
       (!old.work_id || old.work_id === t.work_id) &&
-      !this.db
-        .prepare('SELECT 1 FROM memory_traces WHERE ref=? AND (blocked=1 OR epoch<>?)')
-        .get(ref, this.epoch)
+      this.canReuse(ref, false)
     );
   }
   recordSource(t: Turn, scope = target(t), type: string = t.channel) {
