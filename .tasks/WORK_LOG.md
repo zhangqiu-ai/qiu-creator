@@ -6,6 +6,10 @@
 
 - 完成查詢、建稿、續接、列表、插圖、回收站版本保護與原生版本顯示。依 QC-078 使用「回收站」名稱。模擬器實測同名稿、重啟、連發三次問候與插圖，修正起草按鈕截字和素材重複計數。HEIC 並行錯誤重現後改按編碼判定，三條 Playwright 專項全過。測試僅用臨時資料及假模型，未發版。
 
+## 2026-12-13 · 合併 QC-256 底部導覽列順序調整與 ChatGPT 風格圖示重設計
+
+- 調整 iPhone 底欄與 iPad 側欄順序為「首頁 → Bot → 作品 → 工具」，新增 `TabBarIcons.tsx`（柔和圓角首頁、幾何雙眼 Bot 頭像、`book.pages` 作品集、`circle.grid.2x2` 四圓點工具）並修補 `SharedBotConversation.tsx` 型別；全套件 typecheck 0 錯、113/113 測試全綠，快推 TestFlight Build 16。
+
 ## 2026-12-13 · 完成 ChatGPT 100% 復刻五波升級（QC-251 ～ QC-255）
 
 - **QC-251**：新增 `ProgressiveBlurOverlay` 與 `FloatingGlassButton`，反轉工具 Grid（`#F3F3F3`＋純白 `24pt` 浮卡＋8 色徽章）與作品庫光影層級，並為 `LiquidGlassTabBar` 補上按住橫向滑動切換（107/107 測試過）。

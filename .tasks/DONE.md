@@ -6,6 +6,12 @@
 
 針對性驗證通過。Mobile 90、i18n 33、Mac 服務 6 檔 70 項；Playwright `mobile-assistant-api` 一般、動效、v1 各 6/6。三套件型別、改檔 ESLint／Prettier、iOS 匯出、模擬器建置。iOS 27 隔離模擬器使用 AXe 驗證查詢、起草、續接、插圖、編輯與設置。XCTest 因等待閒置中止。真機中文鍵盤動效、相簿、iPad、外部模型與發版為 NOT_VERIFIED。
 
+## QC-256: 底部導覽列調整為「首頁 → Bot → 作品 → 工具」並重設計 ChatGPT 風格圖示
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** mobile, ui
+
+**Done:** 2026-12-13。依使用者標註調整 iPhone 底部 TabBar 與 iPad 側欄順序為 `index`（首頁）→ `ai-bot`（Bot）→ `works`（作品）→ `tools`（工具），同步更新 `launch-safety.test.ts` 與 `creator-tools.test.ts` 守護；新增 `TabBarIcons.tsx`（無 Reanimated 依賴）以統一 `22pt` 光學字重重設計 4 顆圓潤高質感圖示：首頁（`house`/`house.fill`）、Bot（純 RN 幾何連續圓角可愛雙眼 Bot 頭像，呼應頂部 Bot 頭像且選中挖空自適應膠囊底色）、作品（`book.pages`/`book.pages.fill`）、工具（`circle.grid.2x2`/`circle.grid.2x2.fill`）。併案修正 `SharedBotConversation.tsx:631` 改用 `viewport.keyboardVisible`。設計參考庫 `qiuge-design`（commit `a006ed5`）已查，無直接適用卡片。驗證：Prettier、ESLint（0 錯）、全套件 typecheck（0 錯）、單元測試 113/113 與 iOS bundle（2,395 模組）全綠。
+
 ## QC-255: ChatGPT 100% 復刻版 iOS 27 模擬器原生建置與 5 場景視覺驗收
 
 **Priority:** P0 | **Assignee:** qc-mobile | **Tags:** mobile, verification, ui
