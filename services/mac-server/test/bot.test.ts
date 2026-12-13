@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { AI_NOTICE_VERSION, type BotTask } from '@qiu-creator/contracts';
 import { createClient } from '@qiu-creator/api-client';
 import { afterEach, expect, it, vi } from 'vitest';
+import { LoopxController } from '../src/bot/loopx.js';
 import { openDatabase, runMigrations } from '../src/db/database.js';
 import { migrations, CREATOR_BOT_ROLLBACK_SQL } from '../src/db/migrations.js';
 import { makeTempHome, startTestServer, type TestServer } from './helpers.js';
@@ -214,6 +215,45 @@ it('keeps media in place when a model drops embedded images', async () => {
   expect((await client.works.get(work.id)).current_revision_id).toBe(work.current_revision_id);
 });
 
+it('retries the original LoopX digest without resurrecting withdrawn citations', async () => {
+  vi.spyOn(LoopxController.prototype, 'available').mockReturnValue(true);
+  vi.spyOn(LoopxController.prototype, 'claim').mockResolvedValue(undefined);
+  const settle = vi
+    .spyOn(LoopxController.prototype, 'reconcile')
+    .mockRejectedValueOnce(new Error('lost acknowledgement'))
+    .mockResolvedValue('settled');
+  try {
+    const home = temp();
+    const { server, client, fake } = await start(home);
+    const state = await client.memory.apply({
+      op: 'remember',
+      scope: 'personal',
+      content: '標題要用短句',
+    });
+    const item = state.items[0];
+    if (!item) throw new Error('Expected item');
+    fake.script('openai', json({ ...plan, action: 'answer', reply: '短句' }));
+    const question = send('我偏好什麼標題？');
+    const answer = await wait(server, await client.bot.send(question));
+    expect(answer.memory_used?.[0]?.id).toBe(item.id);
+    const digest = createHash('sha256').update(JSON.stringify(answer)).digest('hex');
+    await expect.poll(() => settle.mock.calls.length).toBe(1);
+    expect(settle).toHaveBeenCalledWith(answer.id, 'succeeded', digest);
+    await client.memory.apply({ op: 'forget', id: item.id, revision: item.revision });
+    server.db.prepare("UPDATE bot_tasks SET due_at='2000-01-01' WHERE id=?").run(answer.id);
+    await server.close();
+    servers.delete(server);
+    const restarted = await start(home);
+    await expect.poll(() => settle.mock.calls.length).toBe(2);
+    expect(settle).toHaveBeenLastCalledWith(answer.id, 'succeeded', digest);
+    expect(await restarted.client.bot.send(question)).toEqual({ ...answer, memory_used: [] });
+    expect(fake.seen).toHaveLength(1);
+    expect(restarted.fake.seen).toHaveLength(0);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
 const loopxPath = process.env.QC_TEST_LOOPX_DIR;
 it.runIf(loopxPath)(
   'shares one real LoopX receipt for a phone draft and its replay',
@@ -333,7 +373,9 @@ it('shares cited memory with a paired phone, home discussion and work assistant 
     json({ ...plan, action: 'answer', reply: '短句' }),
     json({ ...plan, action: 'answer', reply: '討論' }),
   );
-  const response = await wait(server, await client.bot.send(send('我偏好什麼標題？')));
+  const question = send('我偏好什麼標題？');
+  const response = await wait(server, await client.bot.send(question));
+  expect(await client.bot.send(question)).toEqual(response);
   expect(response.memory_used?.[0]?.id).toBe(item.id);
   expect(JSON.stringify(fake.seen[0]?.body)).toContain('標題要用短句');
   const w = await client.works.create({ title: '範例', markdown: '合成文' });
@@ -350,6 +392,9 @@ it('shares cited memory with a paired phone, home discussion and work assistant 
   expect(JSON.stringify(fake.seen[1]?.body)).not.toContain('標題要用短句');
   expect((await phone.bot.list({ channel: 'home', session_id })).items[0]?.text).toContain('短句');
   expect((await client.bot.list()).items[0]?.memory_used).toEqual([]);
+  expect(await client.bot.send(question)).toEqual({ ...response, memory_used: [] });
+  expect(await client.bot.cancel(response.id)).toEqual({ ...response, memory_used: [] });
+  expect(fake.seen).toHaveLength(2);
   await client.conversation.clear(w.id);
   expect((await client.memory.list()).items).toEqual([]);
 });

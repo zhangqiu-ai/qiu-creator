@@ -56,6 +56,7 @@ interface State {
   task: BotTask;
   phase: 'start' | 'claiming' | 'model' | 'extract' | 'check' | 'settle' | 'done';
   claimed: boolean;
+  receiptDigest?: string;
   revision: string | null;
   remaining: Platform[];
   targets: Platform[];
@@ -84,6 +85,9 @@ function unpack(row: Row): Run {
     input: BotSendRequestSchema.parse(JSON.parse(row.request)),
     job: row.job_id,
   };
+}
+function taskDigest(task: BotTask) {
+  return createHash('sha256').update(JSON.stringify(task)).digest('hex');
 }
 function add(r: Run, label: string, detail = '', status: BotStep['status'] = 'succeeded') {
   r.task.steps.push({ label, detail, status });
@@ -127,6 +131,9 @@ export class BotService {
   private engine(): BotTask['engine'] {
     return this.loopx.available() ? 'loopx' : 'local';
   }
+  private present(task: BotTask): BotTask {
+    return BotTaskSchema.parse({ ...task, memory_used: this.deps.memory.used(task.id) });
+  }
   list({
     before,
     limit,
@@ -153,7 +160,7 @@ export class BotService {
       items: rows
         .slice(0, limit)
         .reverse()
-        .map((row) => ({ ...unpack(row).task, memory_used: this.deps.memory.used(row.id) })),
+        .map((row) => this.present(unpack(row).task)),
       has_more: rows.length > limit,
       engine: this.engine(),
     };
@@ -176,7 +183,7 @@ export class BotService {
           'idempotency_key_reused',
           'Changed delegation for the same key',
         );
-      return { task: unpack(previous).task, replayed: true };
+      return { task: this.present(unpack(previous).task), replayed: true };
     }
     const intent = localIntent(body.text);
     let workId = body.work_id;
@@ -263,7 +270,7 @@ export class BotService {
       state.task.seq = Number(result.lastInsertRowid);
     })();
     this.wake(0);
-    return { task: state.task, replayed: false };
+    return { task: this.present(state.task), replayed: false };
   }
   private defer(r: Run, ms: number) {
     this.db
@@ -275,6 +282,8 @@ export class BotService {
     const state: State = { task, phase, claimed, revision, remaining, targets, watch, deadline };
     const now = Date.now();
     state.task.updated_at = new Date(now).toISOString();
+    // Freeze only the digest. Citations can be withdrawn between settlement attempts.
+    if (phase === 'settle') state.receiptDigest = r.receiptDigest ?? taskDigest(this.present(task));
     const due = r.phase === 'done' ? null : new Date(now + delay).toISOString();
     this.db
       .prepare('UPDATE bot_tasks SET state=?,job_id=?,due_at=? WHERE id=?')
@@ -326,13 +335,13 @@ export class BotService {
   }
   cancel(id: string) {
     const r = unpack(this.row(id));
-    if (!['queued', 'running', 'waiting'].includes(r.task.status)) return r.task;
+    if (!['queued', 'running', 'waiting'].includes(r.task.status)) return this.present(r.task);
     this.db.transaction(() => {
       this.stopJob(r);
       this.end(r, 'cancelled', '已停止後續工作。已完成的修改保留在作品與版本歷史。');
     })();
     this.wake(0);
-    return r.task;
+    return this.present(r.task);
   }
   private principal(r: Run): Principal {
     if (r.actor === 'owner') return { id: 'owner', kind: 'owner', scopes: ALL_SCOPES };
@@ -419,7 +428,8 @@ export class BotService {
       if (r.phase === 'settle') {
         const outcome = r.task.status;
         if (outcome === 'succeeded' || outcome === 'failed' || outcome === 'cancelled') {
-          const digest = createHash('sha256').update(JSON.stringify(r.task)).digest('hex');
+          // Pre-migration pending receipts were computed without citations.
+          const digest = r.receiptDigest ?? taskDigest(r.task);
           const receipt = await this.loopx.reconcile(r.task.id, outcome, digest);
           if (receipt !== 'settled') {
             add(
@@ -434,7 +444,7 @@ export class BotService {
             this.save(r);
             return 0;
           }
-          // Keep the terminal response identical to the record hashed for LoopX.
+          // Do not rewrite the completion timestamp on acknowledgement.
           this.db
             .prepare(
               "UPDATE bot_tasks SET due_at=NULL, state=json_set(state,'$.phase','done') WHERE id=?",

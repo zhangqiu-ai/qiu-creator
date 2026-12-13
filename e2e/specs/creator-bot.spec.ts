@@ -299,6 +299,7 @@ test('手機建稿重送只生成一篇，已開啟的 Mac 對話收到成果並
     .toMatchObject([{ id: sent.id, status: 'succeeded', work_title: '旅行' }]);
   const replay = await phone.bot.send(request);
   expect(replay.id).toBe(sent.id);
+  expect(replay).toEqual((await backend.client.bot.list()).items[0]);
   await expect(phone.bot.send({ ...request, text: countText })).rejects.toMatchObject({
     status: 422,
     code: 'idempotency_key_reused',
