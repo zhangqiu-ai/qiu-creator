@@ -31,6 +31,13 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { parseMarkdownParagraphs } from '../components/AiCompanion';
 import { AiImageStudioModal } from '../components/AiImageStudioModal';
 import {
@@ -40,8 +47,16 @@ import {
   type AiModelItem,
 } from '../components/AiModelPickerSheet';
 import { ChatMarkdownText } from '../components/ChatMarkdownText';
+import {
+  FLOATING_HEADER_HEIGHT,
+  FLOATING_HEADER_TOP_OFFSET,
+  FloatingGlassButton,
+  FloatingGlassPill,
+} from '../components/FloatingGlassButton';
 import { InsertAssetModal } from '../components/InsertAssetModal';
 import { TAB_BAR_CLEARANCE, tabClearance } from '../components/LiquidGlassTabBar';
+import { LiquidGlassView, useReduceTransparency } from '../components/LiquidGlassView';
+import { ProgressiveBlurOverlay } from '../components/ProgressiveBlurOverlay';
 import { HomeWelcome } from '../components/HomeWelcome';
 import { homeRequest } from '../lib/homeChat';
 import { BotAction, BotNotices, SharedBotConversation } from '../components/SharedBotConversation';
@@ -49,7 +64,11 @@ import { useSharedBot } from '../components/useSharedBot';
 import { delivery, readTarget } from '../lib/sharedBot';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { formatWhen, t, useLocale } from '../i18n';
-import { useChatViewport } from '../components/useChatViewport';
+import {
+  DEFAULT_COMPOSER_HEIGHT,
+  KEYBOARD_COMPOSER_GAP,
+  useChatViewport,
+} from '../components/useChatViewport';
 import { assistantIntent, countArticles, readingStates, type LocalReply } from '../lib/assistant';
 import { trashConfirmed, trashDescription, trashFailed } from '../lib/workTrash';
 import { requestArticles } from '../lib/articleFilter';
@@ -58,6 +77,7 @@ import { imageMarkdown } from '../lib/markdown';
 import { formatApiError } from '../lib/client';
 import { createIdempotencyKey, PLATFORM_ORDER, workStatusLabel } from '../lib/format';
 import { hapticError, hapticLight, hapticSelection, hapticSuccess } from '../lib/haptics';
+import { useReducedMotion } from '../lib/useReducedMotion';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 
@@ -191,6 +211,8 @@ function AssistantSession({
   const [checking, setChecking] = useState(false);
   const { theme } = useTheme();
   const { colors, v2, isDark, hairline } = theme;
+  const reduceTransparency = useReduceTransparency();
+  const reducedMotion = useReducedMotion();
   const modalTransitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const states = readingStates(client);
   const [boundWork, setBoundWork] = useState<WorkDetail | null>(null);
@@ -204,9 +226,6 @@ function AssistantSession({
     }
     return state;
   }, [states, boundWork?.id]);
-  const viewport = useChatViewport(shared ? bot.reading : reading);
-  const { listRef, scrollToBottom } = viewport;
-  const keyboardVisible = viewport.keyboardHeight > 0;
   const [recent, setRecent] = useState<{
     id: string;
     title: string;
@@ -214,6 +233,8 @@ function AssistantSession({
     preview: string;
   } | null>(null);
   const [drafting, setDrafting] = useState(false);
+  const [homeExpanded, setHomeExpanded] = useState(false);
+  const [composerFocused, setComposerFocused] = useState(false);
   const [local, showReply] = useState<LocalReply | null>(reading.reply ?? null);
   const setLocal = (value: LocalReply | null) => {
     reading.reply = value;
@@ -225,18 +246,90 @@ function AssistantSession({
   const threadSequence = useRef(0);
   const bindingSequence = useRef(0);
 
-  const canvas = isDark ? '#000' : '#fff';
-  const subtle = isDark ? '#202020' : '#f2f2f4';
+  const canvas = isDark ? '#000000' : '#FCFCFC';
+  const subtle = isDark ? '#1C1C1E' : '#F0F0F0';
+  const userBubbleBg = '#039CFE';
+  const aiBubbleBg = isDark ? '#1C1C1E' : '#F0F0F0';
+  const composerSurfaceBg = isDark
+    ? reduceTransparency
+      ? '#1C1C1E'
+      : 'rgba(28, 28, 30, 0.92)'
+    : reduceTransparency
+      ? '#FFFFFF'
+      : 'rgba(255, 255, 255, 0.92)';
+  const composerBorderColor = isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.08)';
+  const sendActiveBg = isDark ? '#FFFFFF' : '#111111';
+  const sendActiveFg = isDark ? '#111111' : '#FFFFFF';
   const closedComposerMargin =
     floatingTabClearance >= TAB_BAR_CLEARANCE
-      ? tabClearance(insets.bottom) + 5
-      : floatingTabClearance;
+      ? tabClearance(insets.bottom) + 8
+      : Math.max(floatingTabClearance, 12);
+  const screenBottomOffset = floatingTabClearance === 0 ? insets.bottom : 0;
   const chatScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [homeJob, setHomeJob] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
   const [pendingHome, setPendingHome] = useState(reading.pending);
   const [turns, setTurns] = useState(reading.turns ?? []);
-  const composerBottomMargin = keyboardVisible ? 8 : closedComposerMargin;
+  const hasHomeConversationRef = useRef(false);
+  hasHomeConversationRef.current =
+    !shared && boundWork === null && (turns.length > 0 || question !== '' || local !== null);
+  const handleKeyboardOpen = useCallback(() => {
+    if (hasHomeConversationRef.current) {
+      chatScroll.current?.scrollToEnd({ animated: true });
+    }
+  }, []);
+  const viewport = useChatViewport(shared ? bot.reading : reading, {
+    closedBottomInset: closedComposerMargin,
+    screenBottomOffset,
+    keyboardGap: KEYBOARD_COMPOSER_GAP,
+    onKeyboardOpen: handleKeyboardOpen,
+  });
+  const { listRef, scrollToBottom } = viewport;
+  const keyboardVisible = viewport.keyboardVisible;
+
+  const isHomeCardWallExpanded =
+    !shared &&
+    boundWork === null &&
+    !drafting &&
+    turns.length === 0 &&
+    question === '' &&
+    local === null &&
+    homeExpanded;
+  const expandProgress = useSharedValue(0);
+  useEffect(() => {
+    const target = isHomeCardWallExpanded ? 1 : 0;
+    expandProgress.value = reducedMotion ? target : withTiming(target, { duration: 220 });
+  }, [expandProgress, isHomeCardWallExpanded, reducedMotion]);
+
+  const topLeftDefaultIconStyle = useAnimatedStyle(() => {
+    const p = expandProgress.value;
+    return {
+      opacity: interpolate(p, [0, 0.55], [1, 0], Extrapolation.CLAMP),
+      transform: [
+        { scale: interpolate(p, [0, 1], [1, 0.72], Extrapolation.CLAMP) },
+        { rotate: `${interpolate(p, [0, 1], [0, 45], Extrapolation.CLAMP)}deg` },
+      ],
+    };
+  }, [expandProgress]);
+
+  const topLeftCloseIconStyle = useAnimatedStyle(() => {
+    const p = expandProgress.value;
+    return {
+      opacity: interpolate(p, [0.45, 1], [0, 1], Extrapolation.CLAMP),
+      transform: [
+        { scale: interpolate(p, [0, 1], [0.72, 1], Extrapolation.CLAMP) },
+        { rotate: `${interpolate(p, [0, 1], [-45, 0], Extrapolation.CLAMP)}deg` },
+      ],
+    };
+  }, [expandProgress]);
+
+  const topRightFadeStyle = useAnimatedStyle(() => {
+    const p = expandProgress.value;
+    return {
+      opacity: interpolate(p, [0, 0.7], [1, 0], Extrapolation.CLAMP),
+      transform: [{ scale: interpolate(p, [0, 1], [1, 0.88], Extrapolation.CLAMP) }],
+    };
+  }, [expandProgress]);
 
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [loadingThread, setLoadingThread] = useState(false);
@@ -555,6 +648,7 @@ function AssistantSession({
     setError(null);
     showReply(states.get(id ?? '')?.reply ?? null);
     setDrafting(false);
+    setHomeExpanded(false);
     setContinuation(states.get(id ?? '')?.continuation ?? false);
     setRecent(null);
     if (id) void saveRecentWorkId(id);
@@ -1280,8 +1374,8 @@ function AssistantSession({
     const isFailed = item.status === 'failed';
     const isConflict = item.status === 'conflict';
 
-    const authorBg = colors.accent;
-    const authorText = colors.onAccent;
+    const authorBg = userBubbleBg;
+    const authorText = '#FFFFFF';
     const isRetrying = retryingId === item.id;
     const parent = messages[index - 1];
     const unwritten =
@@ -1304,7 +1398,7 @@ function AssistantSession({
               : [
                   styles.aiBubble,
                   {
-                    backgroundColor: colors.surface,
+                    backgroundColor: aiBubbleBg,
                   },
                 ],
           ]}
@@ -1346,7 +1440,7 @@ function AssistantSession({
 
           {item.text !== '' &&
             (isAuthor ? (
-              <Text style={[styles.msgText, { color: authorText }]}>
+              <Text style={[styles.userBubbleText, { color: authorText }]}>
                 {authorTextForDisplay(item.text)}
               </Text>
             ) : (
@@ -1615,6 +1709,7 @@ function AssistantSession({
   const beginDraft = (idea?: string) => {
     if (busy.current || analyzingVideo) return;
     hapticSelection();
+    setHomeExpanded(false);
     setDrafting(true);
     setLocal(null);
     if (idea && !draft.trim()) setDraft(idea.slice(0, 4000));
@@ -1656,312 +1751,209 @@ function AssistantSession({
       },
     );
   };
+  const hasTopBanner =
+    (!shared && !boundWork && Boolean(pendingHome) && !sending) ||
+    (shared && feed.unsupported) ||
+    error !== null ||
+    (shared &&
+      (!isConnected ||
+        Boolean(feed.unconfirmed) ||
+        Boolean(feed.actionError) ||
+        Boolean(feed.syncError)));
+  const topHeaderClearance = FLOATING_HEADER_HEIGHT + 12;
+  const bottomBlurHeight = closedComposerMargin + DEFAULT_COMPOSER_HEIGHT + 28;
+  const composerHasText = input.trim() !== '';
+  const composerSendEnabled = Boolean(homeJob) || (composerHasText && !disabled);
+
   return (
-    <View
-      ref={viewport.root}
-      onLayout={viewport.measure}
-      collapsable={false}
-      style={[styles.root, { backgroundColor: canvas, paddingBottom: viewport.keyboardHeight }]}
-    >
-      <View style={styles.modeRow}>
-        <Pressable
-          accessibilityRole="button"
-          disabled={disabled || analyzingVideo}
-          accessibilityLabel={
-            shared
-              ? t('mobile.headerConnection')
-              : pickCopy(locale, { zhHant: '對話設定', zhHans: '对话设置', en: 'Chat settings' })
-          }
-          onPress={() => {
-            Keyboard.dismiss();
-            hapticLight();
-            if (shared) handleGoConnect();
-            else setContextSheetOpen(true);
-          }}
-          style={({ pressed }) => [
-            styles.modelButton,
-            { backgroundColor: subtle, opacity: pressed ? 0.64 : 1 },
-          ]}
-        >
-          <SymbolIcon
-            name={shared ? 'laptopcomputer' : 'line.3.horizontal.decrease'}
-            size={19}
-            color={colors.ink}
-          />
-        </Pressable>
-        <View style={{ flex: 1, alignItems: 'center' }}>
-          {shared ? (
-            <Text
-              accessibilityRole="header"
-              style={{ color: colors.ink, fontSize: 17, fontWeight: '600' }}
-            >
-              Bot
-            </Text>
-          ) : boundWork ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                setContextSheetOpen(true);
-              }}
-              disabled={disabled}
-              style={{ alignItems: 'center', maxWidth: '100%' }}
-            >
-              <Text
-                numberOfLines={1}
-                style={{ color: colors.ink, fontWeight: '600', fontSize: 16 }}
-              >
-                {boundWork.title || t('mobile.untitledWork')}
-              </Text>
-              <Text numberOfLines={1} style={{ color: colors.ink2, fontSize: 12 }}>
-                {activeTargetLabel} ﹀
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t('mobile.botModelBarA11y')}
-          accessibilityValue={{ text: selectedModel?.model ?? t('mobile.botDefaultModel') }}
-          disabled={!isConnected || sending || analyzingVideo || deletingDraft}
-          onPress={() => {
-            Keyboard.dismiss();
-            setModelSheetOpen(true);
-          }}
-          style={({ pressed }) => [
-            styles.modelButton,
-            { backgroundColor: subtle, opacity: pressed ? 0.64 : 1 },
-          ]}
-        >
-          <SymbolIcon name="slider.horizontal.3" size={19} color={colors.ink} />
-        </Pressable>
-      </View>
-      {!shared && !boundWork && pendingHome && !sending && (
-        <View style={[styles.banner, { backgroundColor: colors.fill }]}>
-          <Text numberOfLines={2} style={[styles.bannerText, { color: colors.ink }]}>
-            {t('bot.uncertain')} · {pendingHome.text}
-          </Text>
-          {action(t('common.retry'), () => {
-            void sendMessage(pendingHome.text);
-          })}
-          {action(t('common.cancel'), () => {
-            delete reading.pending;
-            setPendingHome(undefined);
-            setError(null);
-            setDraftState(pendingHome.text);
-          })}
-        </View>
-      )}
-      {shared && feed.unsupported && (
-        <View style={[styles.banner, { backgroundColor: colors.fill }]}>
-          <Text style={[styles.bannerText, { color: colors.ink2 }]}>
-            {pickCopy(locale, {
-              zhHant: '請更新 Mac 服務以使用共用 Bot。',
-              zhHans: '请更新 Mac 服务以使用共用 Bot。',
-              en: 'Update the Mac service to use Shared Bot.',
-            })}
-          </Text>
-          <BotAction label={t('common.recheck')} onPress={() => void bot.refresh()} />
-        </View>
-      )}
-      {shared ? (
-        <BotNotices
-          feed={feed}
-          bot={bot}
-          connected={isConnected}
-          reconnect={() => void refreshHealth()}
-          onConnect={handleGoConnect}
-        />
-      ) : null}
-
-      {/* Dismissible Top-Level Error Banner (only for non-bubble errors) */}
-      {error !== null && (
-        <View style={[styles.banner, { backgroundColor: colors.badSoft }]}>
-          <Text style={[styles.bannerText, { color: colors.bad }]} numberOfLines={3}>
-            {error}
-          </Text>
-          <Pressable
-            onPress={() => {
-              setError(null);
-            }}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel={t('common.close')}
-          >
-            <SymbolIcon name="xmark" size={12} color={colors.bad} />
-          </Pressable>
-        </View>
-      )}
-
-      {/* Main Message Canvas (Clean bgApp, serene editorial empty state) */}
-      {shared ? (
-        <SharedBotConversation
-          bot={bot}
-          state={feed}
-          viewport={viewport}
-          online={isConnected && !feed.unsupported}
-          onOpen={openEditor}
-          onRetry={(task) => void checkBotTarget(task.work_id, task)}
-          onPrompt={(text) => {
-            bot.setDraft(text);
-            composer.current?.focus();
-          }}
-        />
-      ) : boundWork === null ? (
-        <ScrollView
-          ref={chatScroll}
-          contentContainerStyle={[
-            styles.welcomeScroll,
-            (turns.length > 0 || question || local) && !drafting
-              ? { justifyContent: 'flex-start' }
-              : null,
-          ]}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          onContentSizeChange={() => {
-            if (question || turns.length || local)
-              chatScroll.current?.scrollToEnd({ animated: false });
-          }}
-        >
-          {drafting ? (
-            <View style={styles.welcomeEditorial}>
-              <Text style={[styles.welcomeTitle, { color: colors.ink }]}>
-                {t('mobile.botCardDraftTitle')}
-              </Text>
-              <Text style={[styles.welcomeLead, { color: colors.ink2, textAlign: 'center' }]}>
-                {t('mobile.botDraftInfo')}
-              </Text>
-              {replyCard}
-              {action(t('common.cancel'), () => {
-                setDrafting(false);
-              })}
-            </View>
-          ) : turns.length || question || local ? (
-            <View style={{ gap: 20 }}>
-              {turns.map((turn, i) => (
-                <View key={String(i)} style={{ gap: 14 }}>
-                  <View style={[styles.homeBubble, { backgroundColor: subtle }]}>
-                    <Text selectable style={[styles.msgText, { color: colors.ink }]}>
-                      {turn.query}
-                    </Text>
-                  </View>
-                  <ChatMarkdownText text={turn.reply} color={colors.ink} />
-                </View>
-              ))}
-              {question !== '' && (
-                <View style={{ gap: 12 }}>
-                  <View style={[styles.homeBubble, { backgroundColor: subtle }]}>
-                    <Text style={[styles.msgText, { color: colors.ink }]}>{question}</Text>
-                  </View>
-                  <ActivityIndicator
-                    style={{ alignSelf: 'flex-start' }}
-                    color={colors.ink2}
-                    accessibilityLabel={t('bot.running')}
-                  />
-                </View>
-              )}
-              {replyCard}
-              {!sending && !keyboardVisible && (
-                <View style={styles.starterChipList}>
-                  {turns.length > 0 &&
-                    !local &&
-                    action(t('mobile.botDraftFromText'), () => {
-                      beginDraft(turns.at(-1)?.reply);
-                    })}
-                  {action(t('mobile.botNewSession'), resetToFreeCreation)}
-                </View>
-              )}
-            </View>
-          ) : (
-            <HomeWelcome
-              recent={recent}
-              busy={disabled}
-              resume={() => {
-                if (recent) void bindWorkById(recent.id);
-              }}
-              count={() => void sendMessage(t('mobile.botCountQuery'))}
-              create={() => {
-                beginDraft();
-              }}
-              pick={() => {
-                setWorkPickerOpen(true);
-              }}
-              video={() => void openVideoPicker()}
-            />
-          )}
-        </ScrollView>
-      ) : loadingThread && messages.length === 0 ? (
-        <View style={styles.centerLoading}>
-          <ActivityIndicator color={v2.accentAi} />
-        </View>
-      ) : (
-        <FlatList
-          ref={listRef}
-          {...viewport.listProps}
-          keyboardDismissMode="interactive"
-          data={messages}
-          keyExtractor={(item) => item.id}
-          renderItem={renderMessage}
-          contentContainerStyle={styles.messagesList}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          ListHeaderComponent={
-            autoCreatedWork !== null && boundWork.id === autoCreatedWork.id ? (
-              <View
-                style={[
-                  styles.inlineSystemCard,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.line,
-                    borderWidth: hairline,
-                  },
-                ]}
-              >
-                <View style={styles.inlineCardHeader}>
-                  <View style={styles.inlineCardTitleRow}>
-                    <SymbolIcon name="checkmark.circle.fill" size={15} color={colors.ok} />
-                    <Text style={[styles.inlineCardTitle, { color: colors.ink }]} numberOfLines={2}>
-                      {t('mobile.botAutoCreatedWork', { title: autoCreatedWork.title })}
-                    </Text>
-                  </View>
-                  <Pressable
-                    onPress={() => {
-                      setAutoCreatedWork(null);
-                    }}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel={t('common.close')}
-                  >
-                    <SymbolIcon name="xmark" size={12} color={colors.ink3} />
-                  </Pressable>
-                </View>
-
-                <View style={styles.inlineCardActions}>
-                  <Pressable
-                    onPress={openEditorForBoundWork}
-                    style={({ pressed }) => [
-                      styles.inlineActionPill,
-                      {
-                        backgroundColor: colors.accentSoft,
-                        opacity: pressed ? 0.72 : 1,
-                      },
-                    ]}
-                  >
-                    <SymbolIcon name="square.and.pencil" size={12} color={colors.accent} />
-                    <Text style={[styles.inlineActionPillText, { color: colors.accent }]}>
-                      {pickCopy(locale, {
-                        zhHant: '打開作品',
-                        zhHans: '打开作品',
-                        en: 'Open Work',
-                      })}
-                    </Text>
-                  </Pressable>
-                </View>
+    <View style={[styles.root, { backgroundColor: canvas }]}>
+      {/* Main Content Stage: paddingBottom locked 1:1 to keyboard + composer on UI thread */}
+      <Animated.View style={[styles.contentStage, viewport.contentAnimatedStyle]}>
+        {hasTopBanner && (
+          <View style={[styles.bannerStack, { paddingTop: topHeaderClearance }]}>
+            {!shared && !boundWork && pendingHome && !sending && (
+              <View style={[styles.banner, { backgroundColor: colors.fill }]}>
+                <Text numberOfLines={2} style={[styles.bannerText, { color: colors.ink }]}>
+                  {t('bot.uncertain')} · {pendingHome.text}
+                </Text>
+                {action(t('common.retry'), () => {
+                  void sendMessage(pendingHome.text);
+                })}
+                {action(t('common.cancel'), () => {
+                  delete reading.pending;
+                  setPendingHome(undefined);
+                  setError(null);
+                  setDraftState(pendingHome.text);
+                })}
               </View>
-            ) : undefined
-          }
-          ListFooterComponent={
-            <>
-              {extractState !== null ? (
+            )}
+            {shared && feed.unsupported && (
+              <View style={[styles.banner, { backgroundColor: colors.fill }]}>
+                <Text style={[styles.bannerText, { color: colors.ink2 }]}>
+                  {pickCopy(locale, {
+                    zhHant: '請更新 Mac 服務以使用共用 Bot。',
+                    zhHans: '请更新 Mac 服务以使用共用 Bot。',
+                    en: 'Update the Mac service to use Shared Bot.',
+                  })}
+                </Text>
+                <BotAction label={t('common.recheck')} onPress={() => void bot.refresh()} />
+              </View>
+            )}
+            {shared ? (
+              <BotNotices
+                feed={feed}
+                bot={bot}
+                connected={isConnected}
+                reconnect={() => void refreshHealth()}
+                onConnect={handleGoConnect}
+              />
+            ) : null}
+
+            {/* Dismissible Top-Level Error Banner (only for non-bubble errors) */}
+            {error !== null && (
+              <View style={[styles.banner, { backgroundColor: colors.badSoft }]}>
+                <Text style={[styles.bannerText, { color: colors.bad }]} numberOfLines={3}>
+                  {error}
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    setError(null);
+                  }}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('common.close')}
+                >
+                  <SymbolIcon name="xmark" size={12} color={colors.bad} />
+                </Pressable>
+              </View>
+            )}
+          </View>
+        )}
+
+        {/* Main Message Canvas */}
+        {shared ? (
+          <SharedBotConversation
+            bot={bot}
+            state={feed}
+            viewport={viewport}
+            online={isConnected && !feed.unsupported}
+            onOpen={openEditor}
+            onRetry={(task) => void checkBotTarget(task.work_id, task)}
+            onPrompt={(text) => {
+              bot.setDraft(text);
+              composer.current?.focus();
+            }}
+          />
+        ) : boundWork === null ? (
+          <ScrollView
+            ref={chatScroll}
+            contentContainerStyle={[
+              styles.welcomeScroll,
+              { paddingTop: hasTopBanner ? 12 : topHeaderClearance + 8 },
+              (turns.length > 0 || question || local) && !drafting
+                ? { justifyContent: 'flex-start' }
+                : null,
+            ]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            onContentSizeChange={() => {
+              if (question || turns.length || local)
+                chatScroll.current?.scrollToEnd({ animated: false });
+            }}
+          >
+            {drafting ? (
+              <View style={styles.welcomeEditorial}>
+                <Text style={[styles.welcomeTitle, { color: colors.ink }]}>
+                  {t('mobile.botCardDraftTitle')}
+                </Text>
+                <Text style={[styles.welcomeLead, { color: colors.ink2, textAlign: 'center' }]}>
+                  {t('mobile.botDraftInfo')}
+                </Text>
+                {replyCard}
+                {action(t('common.cancel'), () => {
+                  setDrafting(false);
+                })}
+              </View>
+            ) : turns.length || question || local ? (
+              <View style={{ gap: 20 }}>
+                {turns.map((turn, i) => (
+                  <View key={String(i)} style={{ gap: 12 }}>
+                    <View style={[styles.homeBubble, { backgroundColor: userBubbleBg }]}>
+                      <Text selectable style={[styles.userBubbleText, { color: '#FFFFFF' }]}>
+                        {turn.query}
+                      </Text>
+                    </View>
+                    <View style={[styles.homeAiBubble, { backgroundColor: aiBubbleBg }]}>
+                      <ChatMarkdownText text={turn.reply} color={colors.ink} />
+                    </View>
+                  </View>
+                ))}
+                {question !== '' && (
+                  <View style={{ gap: 12 }}>
+                    <View style={[styles.homeBubble, { backgroundColor: userBubbleBg }]}>
+                      <Text style={[styles.userBubbleText, { color: '#FFFFFF' }]}>{question}</Text>
+                    </View>
+                    <View style={[styles.homeAiThinkingBubble, { backgroundColor: aiBubbleBg }]}>
+                      <ActivityIndicator
+                        color={colors.ink2}
+                        accessibilityLabel={t('bot.running')}
+                      />
+                    </View>
+                  </View>
+                )}
+                {replyCard}
+                {!sending && !keyboardVisible && (
+                  <View style={styles.starterChipList}>
+                    {turns.length > 0 &&
+                      !local &&
+                      action(t('mobile.botDraftFromText'), () => {
+                        beginDraft(turns.at(-1)?.reply);
+                      })}
+                    {action(t('mobile.botNewSession'), resetToFreeCreation)}
+                  </View>
+                )}
+              </View>
+            ) : (
+              <HomeWelcome
+                recent={recent}
+                busy={disabled}
+                expanded={homeExpanded}
+                onExpandedChange={setHomeExpanded}
+                resume={() => {
+                  if (recent) void bindWorkById(recent.id);
+                }}
+                count={() => void sendMessage(t('mobile.botCountQuery'))}
+                create={() => {
+                  beginDraft();
+                }}
+                pick={() => {
+                  setWorkPickerOpen(true);
+                }}
+                video={() => void openVideoPicker()}
+              />
+            )}
+          </ScrollView>
+        ) : loadingThread && messages.length === 0 ? (
+          <View style={styles.centerLoading}>
+            <ActivityIndicator color={v2.accentAi} />
+          </View>
+        ) : (
+          <FlatList
+            ref={listRef}
+            {...viewport.listProps}
+            keyboardDismissMode="interactive"
+            data={messages}
+            keyExtractor={(item) => item.id}
+            renderItem={renderMessage}
+            contentContainerStyle={[
+              styles.messagesList,
+              { paddingTop: hasTopBanner ? 12 : topHeaderClearance },
+            ]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            ListHeaderComponent={
+              autoCreatedWork !== null && boundWork.id === autoCreatedWork.id ? (
                 <View
                   style={[
                     styles.inlineSystemCard,
@@ -1974,276 +1966,467 @@ function AssistantSession({
                 >
                   <View style={styles.inlineCardHeader}>
                     <View style={styles.inlineCardTitleRow}>
-                      {extractState.running ? (
-                        <ActivityIndicator size="small" color={v2.accentAi} />
-                      ) : (
-                        <SymbolIcon
-                          name={
-                            extractState.error !== null
-                              ? 'exclamationmark.circle'
-                              : 'checkmark.circle.fill'
-                          }
-                          size={15}
-                          color={extractState.error !== null ? colors.bad : colors.ok}
-                        />
-                      )}
+                      <SymbolIcon name="checkmark.circle.fill" size={15} color={colors.ok} />
                       <Text
                         style={[styles.inlineCardTitle, { color: colors.ink }]}
                         numberOfLines={2}
                       >
-                        {extractState.running
-                          ? t('mobile.botExtractingAll')
-                          : extractState.error !== null
-                            ? extractState.error
-                            : t('mobile.botExtractedAllDone')}
+                        {t('mobile.botAutoCreatedWork', { title: autoCreatedWork.title })}
                       </Text>
                     </View>
-                    {!extractState.running && (
-                      <Pressable
-                        onPress={() => {
-                          setExtractState(null);
-                        }}
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel={t('mobile.botCloseExtractA11y')}
-                      >
-                        <SymbolIcon name="xmark" size={12} color={colors.ink3} />
-                      </Pressable>
-                    )}
+                    <Pressable
+                      onPress={() => {
+                        setAutoCreatedWork(null);
+                      }}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('common.close')}
+                    >
+                      <SymbolIcon name="xmark" size={12} color={colors.ink3} />
+                    </Pressable>
                   </View>
 
-                  <View style={styles.extractPills}>
-                    {PLATFORM_ORDER.map((platform) => {
-                      const st = extractState.platforms[platform];
-                      const color =
-                        st === 'succeeded' ? colors.ok : st === 'failed' ? colors.bad : v2.accentAi;
-                      return (
-                        <View
-                          key={platform}
-                          style={[styles.extractPill, { backgroundColor: colors.sunken }]}
-                        >
-                          {st === 'running' ? (
-                            <ActivityIndicator size="small" color={v2.accentAi} />
-                          ) : (
-                            <SymbolIcon
-                              name={
-                                st === 'succeeded'
-                                  ? 'checkmark.circle.fill'
-                                  : 'exclamationmark.circle'
-                              }
-                              size={11}
-                              color={color}
-                            />
-                          )}
-                          <Text style={[styles.extractPillText, { color: colors.ink }]}>
-                            {platformShortName(platform)}
-                          </Text>
-                        </View>
-                      );
-                    })}
+                  <View style={styles.inlineCardActions}>
+                    <Pressable
+                      onPress={openEditorForBoundWork}
+                      style={({ pressed }) => [
+                        styles.inlineActionPill,
+                        {
+                          backgroundColor: colors.accentSoft,
+                          opacity: pressed ? 0.72 : 1,
+                        },
+                      ]}
+                    >
+                      <SymbolIcon name="square.and.pencil" size={12} color={colors.accent} />
+                      <Text style={[styles.inlineActionPillText, { color: colors.accent }]}>
+                        {pickCopy(locale, {
+                          zhHant: '打開作品',
+                          zhHans: '打开作品',
+                          en: 'Open Work',
+                        })}
+                      </Text>
+                    </Pressable>
                   </View>
-
-                  {!extractState.running &&
-                    PLATFORM_ORDER.some((p) => extractState.platforms[p] === 'succeeded') && (
-                      <View style={styles.inlineCardActions}>
-                        <Pressable
-                          onPress={openEditorForBoundWork}
-                          style={({ pressed }) => [
-                            styles.inlineActionPill,
-                            {
-                              backgroundColor: colors.accentSoft,
-                              opacity: pressed ? 0.72 : 1,
-                            },
-                          ]}
-                        >
-                          <Text style={[styles.inlineActionPillText, { color: colors.accent }]}>
-                            {pickCopy(locale, {
-                              zhHant: '查看四平台預覽 →',
-                              zhHans: '查看四平台预览 →',
-                              en: 'Preview 4 Platforms →',
-                            })}
-                          </Text>
-                        </Pressable>
-                      </View>
-                    )}
                 </View>
-              ) : null}
-              {replyCard}
-            </>
-          }
-          ListEmptyComponent={
-            local ? undefined : (
-              <View style={styles.boundEmpty}>
-                <Text style={[styles.welcomeTitle, { color: colors.ink }]}>
-                  {t('mobile.botWelcomeBoundTitle')}
-                </Text>
-                <Text style={[styles.welcomeLead, { color: colors.ink2 }]}>
-                  {t('mobile.botWelcomeBoundLead')}
-                </Text>
-              </View>
-            )
-          }
-        />
-      )}
+              ) : undefined
+            }
+            ListFooterComponent={
+              <>
+                {extractState !== null ? (
+                  <View
+                    style={[
+                      styles.inlineSystemCard,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.line,
+                        borderWidth: hairline,
+                      },
+                    ]}
+                  >
+                    <View style={styles.inlineCardHeader}>
+                      <View style={styles.inlineCardTitleRow}>
+                        {extractState.running ? (
+                          <ActivityIndicator size="small" color={v2.accentAi} />
+                        ) : (
+                          <SymbolIcon
+                            name={
+                              extractState.error !== null
+                                ? 'exclamationmark.circle'
+                                : 'checkmark.circle.fill'
+                            }
+                            size={15}
+                            color={extractState.error !== null ? colors.bad : colors.ok}
+                          />
+                        )}
+                        <Text
+                          style={[styles.inlineCardTitle, { color: colors.ink }]}
+                          numberOfLines={2}
+                        >
+                          {extractState.running
+                            ? t('mobile.botExtractingAll')
+                            : extractState.error !== null
+                              ? extractState.error
+                              : t('mobile.botExtractedAllDone')}
+                        </Text>
+                      </View>
+                      {!extractState.running && (
+                        <Pressable
+                          onPress={() => {
+                            setExtractState(null);
+                          }}
+                          hitSlop={8}
+                          accessibilityRole="button"
+                          accessibilityLabel={t('mobile.botCloseExtractA11y')}
+                        >
+                          <SymbolIcon name="xmark" size={12} color={colors.ink3} />
+                        </Pressable>
+                      )}
+                    </View>
 
-      {(shared || boundWork) && viewport.away && (
-        <View style={{ alignItems: 'center' }}>
-          {action(t('mobile.botReturnLatest'), scrollToBottom)}
-        </View>
-      )}
-      {/* Quick Command Chips (auto-hidden when keyboard open) + Floating Liquid Glass Composer */}
-      <View style={[styles.composerDock, { marginBottom: composerBottomMargin }]}>
-        {shared && feed.target && (
-          <View style={[styles.targetRow, { backgroundColor: colors.surface }]}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('mobile.botSwitchWork') + ' · ' + feed.target.title}
-              style={styles.targetButton}
-              onPress={showActions}
-              disabled={disabled}
-            >
-              <SymbolIcon name="doc.text.fill" size={15} color={colors.accent} />
+                    <View style={styles.extractPills}>
+                      {PLATFORM_ORDER.map((platform) => {
+                        const st = extractState.platforms[platform];
+                        const color =
+                          st === 'succeeded'
+                            ? colors.ok
+                            : st === 'failed'
+                              ? colors.bad
+                              : v2.accentAi;
+                        return (
+                          <View
+                            key={platform}
+                            style={[styles.extractPill, { backgroundColor: colors.sunken }]}
+                          >
+                            {st === 'running' ? (
+                              <ActivityIndicator size="small" color={v2.accentAi} />
+                            ) : (
+                              <SymbolIcon
+                                name={
+                                  st === 'succeeded'
+                                    ? 'checkmark.circle.fill'
+                                    : 'exclamationmark.circle'
+                                }
+                                size={11}
+                                color={color}
+                              />
+                            )}
+                            <Text style={[styles.extractPillText, { color: colors.ink }]}>
+                              {platformShortName(platform)}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </View>
+
+                    {!extractState.running &&
+                      PLATFORM_ORDER.some((p) => extractState.platforms[p] === 'succeeded') && (
+                        <View style={styles.inlineCardActions}>
+                          <Pressable
+                            onPress={openEditorForBoundWork}
+                            style={({ pressed }) => [
+                              styles.inlineActionPill,
+                              {
+                                backgroundColor: colors.accentSoft,
+                                opacity: pressed ? 0.72 : 1,
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.inlineActionPillText, { color: colors.accent }]}>
+                              {pickCopy(locale, {
+                                zhHant: '查看四平台預覽 →',
+                                zhHans: '查看四平台预览 →',
+                                en: 'Preview 4 Platforms →',
+                              })}
+                            </Text>
+                          </Pressable>
+                        </View>
+                      )}
+                  </View>
+                ) : null}
+                {replyCard}
+              </>
+            }
+            ListEmptyComponent={
+              local ? undefined : (
+                <View style={styles.boundEmpty}>
+                  <Text style={[styles.welcomeTitle, { color: colors.ink }]}>
+                    {t('mobile.botWelcomeBoundTitle')}
+                  </Text>
+                  <Text style={[styles.welcomeLead, { color: colors.ink2 }]}>
+                    {t('mobile.botWelcomeBoundLead')}
+                  </Text>
+                </View>
+              )
+            }
+          />
+        )}
+      </Animated.View>
+
+      {/* Top Progressive Blur Veil: scrolling messages dissolve softly behind floating glass header */}
+      <ProgressiveBlurOverlay
+        edge="top"
+        canvasColor={canvas}
+        height={FLOATING_HEADER_HEIGHT + 24}
+        style={styles.topBlurOverlay}
+      />
+
+      {/* ChatGPT-style Floating Glass Header Row */}
+      <View
+        pointerEvents="box-none"
+        style={[styles.floatingHeaderRow, { top: FLOATING_HEADER_TOP_OFFSET }]}
+      >
+        <FloatingGlassButton
+          disabled={!isHomeCardWallExpanded && (disabled || analyzingVideo)}
+          accessibilityLabel={
+            isHomeCardWallExpanded
+              ? t('mobile.homeCollapse')
+              : shared
+                ? t('mobile.headerConnection')
+                : pickCopy(locale, { zhHant: '對話設定', zhHans: '对话设置', en: 'Chat settings' })
+          }
+          onPress={() => {
+            Keyboard.dismiss();
+            hapticLight();
+            if (isHomeCardWallExpanded) {
+              setHomeExpanded(false);
+            } else if (shared) {
+              handleGoConnect();
+            } else {
+              setContextSheetOpen(true);
+            }
+          }}
+        >
+          <View style={styles.morphIconSlot}>
+            <Animated.View style={[styles.morphIconLayer, topLeftDefaultIconStyle]}>
+              <SymbolIcon
+                name={shared ? 'laptopcomputer' : 'line.3.horizontal.decrease'}
+                size={18}
+                color={colors.ink}
+                weight="medium"
+              />
+            </Animated.View>
+            <Animated.View style={[styles.morphIconLayer, topLeftCloseIconStyle]}>
+              <SymbolIcon name="xmark" size={17} color={colors.ink} weight="semibold" />
+            </Animated.View>
+          </View>
+        </FloatingGlassButton>
+
+        <View pointerEvents="box-none" style={styles.floatingHeaderCenter}>
+          {shared ? (
+            <FloatingGlassPill accessibilityLabel="Bot" minHeight={40}>
+              <View style={styles.botAvatarBadge}>
+                <View style={styles.botAvatarEyes}>
+                  <View style={styles.botAvatarEye} />
+                  <View style={styles.botAvatarEye} />
+                </View>
+              </View>
               <Text
-                numberOfLines={1}
-                style={[styles.contextPillTitle, { flex: 1, color: colors.ink }]}
+                accessibilityRole="header"
+                style={[styles.headerPillTitle, { color: colors.ink }]}
               >
-                {feed.target.title || t('mobile.untitledWork')}
+                Bot
               </Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('bot.clear')}
-              style={styles.modelButton}
-              disabled={feed.sending || checking}
+            </FloatingGlassPill>
+          ) : boundWork ? (
+            <FloatingGlassPill
               onPress={() => {
-                bot.setTarget(null);
+                if (disabled) return;
+                Keyboard.dismiss();
+                hapticLight();
+                setContextSheetOpen(true);
+              }}
+              accessibilityLabel={boundWork.title || t('mobile.untitledWork')}
+              minHeight={40}
+              style={styles.boundHeaderPill}
+              contentStyle={styles.boundHeaderPillContent}
+            >
+              <View style={styles.boundHeaderTextCol}>
+                <Text numberOfLines={1} style={[styles.boundHeaderTitle, { color: colors.ink }]}>
+                  {boundWork.title || t('mobile.untitledWork')}
+                </Text>
+                <View style={styles.boundHeaderScopeRow}>
+                  <Text numberOfLines={1} style={[styles.boundHeaderScope, { color: colors.ink2 }]}>
+                    {activeTargetLabel}
+                  </Text>
+                  <SymbolIcon name="chevron.down" size={10} color={colors.ink2} weight="semibold" />
+                </View>
+              </View>
+            </FloatingGlassPill>
+          ) : null}
+        </View>
+
+        <Animated.View
+          pointerEvents={isHomeCardWallExpanded ? 'none' : 'auto'}
+          accessibilityElementsHidden={isHomeCardWallExpanded}
+          importantForAccessibility={isHomeCardWallExpanded ? 'no-hide-descendants' : 'auto'}
+          style={topRightFadeStyle}
+        >
+          <FloatingGlassButton
+            accessibilityLabel={t('mobile.botModelBarA11y')}
+            disabled={!isConnected || sending || analyzingVideo || deletingDraft}
+            onPress={() => {
+              Keyboard.dismiss();
+              hapticLight();
+              setModelSheetOpen(true);
+            }}
+          >
+            <SymbolIcon name="slider.horizontal.3" size={18} color={colors.ink} weight="medium" />
+          </FloatingGlassButton>
+        </Animated.View>
+      </View>
+
+      {/* Bottom Progressive Blur Veil: dissolves messages behind composer & tab bar */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.bottomBlurWrap,
+          { height: bottomBlurHeight },
+          viewport.bottomVeilAnimatedStyle,
+        ]}
+      >
+        <ProgressiveBlurOverlay edge="bottom" canvasColor={canvas} height={bottomBlurHeight} />
+      </Animated.View>
+
+      {/* Floating Composer Dock + Centered ↓ Glass Button (100% UI-thread 60fps translateY lockstep) */}
+      <Animated.View
+        pointerEvents="box-none"
+        style={[styles.composerDockOverlay, viewport.composerAnimatedStyle]}
+      >
+        {(shared || boundWork) && viewport.away && (
+          <View pointerEvents="box-none" style={styles.scrollToBottomRow}>
+            <FloatingGlassButton
+              size={36}
+              accessibilityLabel={t('mobile.botReturnLatest')}
+              onPress={() => {
+                hapticLight();
+                scrollToBottom(true);
               }}
             >
-              <SymbolIcon name="xmark" size={14} color={colors.ink2} />
-            </Pressable>
+              <SymbolIcon name="arrow.down" size={16} color={colors.ink} weight="semibold" />
+            </FloatingGlassButton>
           </View>
         )}
-        {!shared && boundWork !== null && !keyboardVisible && (
-          <View style={styles.quickChipsContainer}>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.quickChipsRow}
-              keyboardShouldPersistTaps="handled"
+
+        <View onLayout={viewport.onComposerLayout} style={styles.composerDock}>
+          {shared && feed.target && (
+            <View
+              style={[
+                styles.targetRow,
+                {
+                  backgroundColor: composerSurfaceBg,
+                  borderColor: composerBorderColor,
+                  borderWidth: 0.5,
+                },
+              ]}
             >
               <Pressable
-                onPress={() => {
-                  void sendMessage(t('mobile.botPromptPolish'), 'polish');
-                }}
-                disabled={sending}
-                style={({ pressed }) => [
-                  styles.quickChip,
-                  {
-                    backgroundColor: pressed ? colors.fill : colors.surface,
-                  },
-                ]}
+                accessibilityRole="button"
+                accessibilityLabel={t('mobile.botSwitchWork') + ' · ' + feed.target.title}
+                style={styles.targetButton}
+                onPress={showActions}
+                disabled={disabled}
               >
-                <SymbolIcon name="sparkles" size={11} color={v2.accentAi} />
-                <Text style={[styles.quickChipText, { color: colors.ink }]}>
-                  {activeParagraph !== null
-                    ? t('mobile.botChipPolishPara')
-                    : t('mobile.botChipPolish')}
+                <SymbolIcon name="doc.text.fill" size={15} color={colors.accent} />
+                <Text
+                  numberOfLines={1}
+                  style={[styles.contextPillTitle, { flex: 1, color: colors.ink }]}
+                >
+                  {feed.target.title || t('mobile.untitledWork')}
                 </Text>
               </Pressable>
-
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t('bot.clear')}
+                style={styles.modelButton}
+                disabled={feed.sending || checking}
                 onPress={() => {
-                  void sendMessage(t('mobile.botPromptShorten'), 'shorten');
+                  bot.setTarget(null);
                 }}
-                disabled={sending}
-                style={({ pressed }) => [
-                  styles.quickChip,
-                  {
-                    backgroundColor: pressed ? colors.fill : colors.surface,
-                  },
-                ]}
               >
-                <Text style={[styles.quickChipText, { color: colors.ink }]}>
-                  {t('mobile.botChipShorten')}
-                </Text>
+                <SymbolIcon name="xmark" size={14} color={colors.ink2} />
               </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  void sendMessage(t('mobile.botPromptExpand'), 'expand');
-                }}
-                disabled={sending}
-                style={({ pressed }) => [
-                  styles.quickChip,
-                  {
-                    backgroundColor: pressed ? colors.fill : colors.surface,
-                  },
-                ]}
+            </View>
+          )}
+          {!shared && boundWork !== null && !keyboardVisible && (
+            <View style={styles.quickChipsContainer}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.quickChipsRow}
+                keyboardShouldPersistTaps="handled"
               >
-                <Text style={[styles.quickChipText, { color: colors.ink }]}>
-                  {t('mobile.botChipExpand')}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  void handleExtractAllPlatforms();
-                }}
-                disabled={extractState?.running === true}
-                style={({ pressed }) => [
-                  styles.quickChip,
-                  {
-                    backgroundColor: pressed ? colors.fill : colors.surface,
-                  },
-                ]}
-              >
-                <Text style={[styles.quickChipText, { color: colors.ink }]}>
-                  {t('mobile.botChipExtractAll')}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  void sendMessage(t('mobile.botPromptPublishCheck'), 'check_publish');
-                }}
-                disabled={sending}
-                style={({ pressed }) => [
-                  styles.quickChip,
-                  {
-                    backgroundColor: pressed ? colors.fill : colors.surface,
-                  },
-                ]}
-              >
-                <Text style={[styles.quickChipText, { color: colors.ink }]}>
-                  {t('mobile.botChipPublishCheck')}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  hapticLight();
-                  setImageStudioOpen(true);
-                }}
-                style={({ pressed }) => [
-                  styles.quickChip,
-                  {
-                    backgroundColor: pressed ? colors.fill : colors.surface,
-                  },
-                ]}
-              >
-                <SymbolIcon name="wand.and.stars" size={11} color={v2.accentAi} />
-                <Text style={[styles.quickChipText, { color: colors.ink }]}>
-                  {t('mobile.botChipAiImage')}
-                </Text>
-              </Pressable>
-
-              {canAppend && (
                 <Pressable
-                  disabled={sending || analyzingVideo || deletingDraft}
-                  accessibilityRole="button"
+                  onPress={() => {
+                    void sendMessage(t('mobile.botPromptPolish'), 'polish');
+                  }}
+                  disabled={sending}
+                  style={({ pressed }) => [
+                    styles.quickChip,
+                    {
+                      backgroundColor: pressed ? colors.fill : colors.surface,
+                    },
+                  ]}
+                >
+                  <SymbolIcon name="sparkles" size={11} color={v2.accentAi} />
+                  <Text style={[styles.quickChipText, { color: colors.ink }]}>
+                    {activeParagraph !== null
+                      ? t('mobile.botChipPolishPara')
+                      : t('mobile.botChipPolish')}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    void sendMessage(t('mobile.botPromptShorten'), 'shorten');
+                  }}
+                  disabled={sending}
+                  style={({ pressed }) => [
+                    styles.quickChip,
+                    {
+                      backgroundColor: pressed ? colors.fill : colors.surface,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.quickChipText, { color: colors.ink }]}>
+                    {t('mobile.botChipShorten')}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    void sendMessage(t('mobile.botPromptExpand'), 'expand');
+                  }}
+                  disabled={sending}
+                  style={({ pressed }) => [
+                    styles.quickChip,
+                    {
+                      backgroundColor: pressed ? colors.fill : colors.surface,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.quickChipText, { color: colors.ink }]}>
+                    {t('mobile.botChipExpand')}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    void handleExtractAllPlatforms();
+                  }}
+                  disabled={extractState?.running === true}
+                  style={({ pressed }) => [
+                    styles.quickChip,
+                    {
+                      backgroundColor: pressed ? colors.fill : colors.surface,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.quickChipText, { color: colors.ink }]}>
+                    {t('mobile.botChipExtractAll')}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    void sendMessage(t('mobile.botPromptPublishCheck'), 'check_publish');
+                  }}
+                  disabled={sending}
+                  style={({ pressed }) => [
+                    styles.quickChip,
+                    {
+                      backgroundColor: pressed ? colors.fill : colors.surface,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.quickChipText, { color: colors.ink }]}>
+                    {t('mobile.botChipPublishCheck')}
+                  </Text>
+                </Pressable>
+
+                <Pressable
                   onPress={() => {
                     hapticLight();
-                    setInsertAssetOpen(true);
+                    setImageStudioOpen(true);
                   }}
                   style={({ pressed }) => [
                     styles.quickChip,
@@ -2252,146 +2435,192 @@ function AssistantSession({
                     },
                   ]}
                 >
-                  <SymbolIcon name="photo" size={11} color={colors.ink2} />
+                  <SymbolIcon name="wand.and.stars" size={11} color={v2.accentAi} />
                   <Text style={[styles.quickChipText, { color: colors.ink }]}>
-                    {t('mobile.botAppendImage')}
+                    {t('mobile.botChipAiImage')}
                   </Text>
                 </Pressable>
-              )}
-              {messages.length > 0 && (
-                <Pressable
-                  onPress={handleClearChat}
-                  style={({ pressed }) => [
-                    styles.quickChip,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.line,
-                      borderWidth: hairline,
-                      opacity: pressed ? 0.72 : 1,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.quickChipText, { color: colors.ink3 }]}>
-                    {t('mobile.botChipClearChat')}
-                  </Text>
-                </Pressable>
-              )}
-            </ScrollView>
-            {/* Subtle right-edge fade hint so rightmost chip never harshly clips */}
-            <View pointerEvents="none" style={styles.quickChipsFade}>
-              <View style={[styles.fadeStep, { backgroundColor: colors.bg, opacity: 0.14 }]} />
-              <View style={[styles.fadeStep, { backgroundColor: colors.bg, opacity: 0.34 }]} />
-              <View style={[styles.fadeStep, { backgroundColor: colors.bg, opacity: 0.62 }]} />
-              <View style={[styles.fadeStep, { backgroundColor: colors.bg, opacity: 0.86 }]} />
-              <View style={[styles.fadeStep, { backgroundColor: colors.bg, opacity: 1 }]} />
+
+                {canAppend && (
+                  <Pressable
+                    disabled={sending || analyzingVideo || deletingDraft}
+                    accessibilityRole="button"
+                    onPress={() => {
+                      hapticLight();
+                      setInsertAssetOpen(true);
+                    }}
+                    style={({ pressed }) => [
+                      styles.quickChip,
+                      {
+                        backgroundColor: pressed ? colors.fill : colors.surface,
+                      },
+                    ]}
+                  >
+                    <SymbolIcon name="photo" size={11} color={colors.ink2} />
+                    <Text style={[styles.quickChipText, { color: colors.ink }]}>
+                      {t('mobile.botAppendImage')}
+                    </Text>
+                  </Pressable>
+                )}
+                {messages.length > 0 && (
+                  <Pressable
+                    onPress={handleClearChat}
+                    style={({ pressed }) => [
+                      styles.quickChip,
+                      {
+                        backgroundColor: colors.surface,
+                        borderColor: colors.line,
+                        borderWidth: hairline,
+                        opacity: pressed ? 0.72 : 1,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.quickChipText, { color: colors.ink3 }]}>
+                      {t('mobile.botChipClearChat')}
+                    </Text>
+                  </Pressable>
+                )}
+              </ScrollView>
+              {/* Subtle right-edge fade hint so rightmost chip never harshly clips */}
+              <View pointerEvents="none" style={styles.quickChipsFade}>
+                <View style={[styles.fadeStep, { backgroundColor: canvas, opacity: 0.14 }]} />
+                <View style={[styles.fadeStep, { backgroundColor: canvas, opacity: 0.34 }]} />
+                <View style={[styles.fadeStep, { backgroundColor: canvas, opacity: 0.62 }]} />
+                <View style={[styles.fadeStep, { backgroundColor: canvas, opacity: 0.86 }]} />
+                <View style={[styles.fadeStep, { backgroundColor: canvas, opacity: 1 }]} />
+              </View>
             </View>
-          </View>
-        )}
+          )}
 
-        <View style={[styles.composerOuter, styles.composerInner, { backgroundColor: subtle }]}>
-          <Pressable
-            onPress={showActions}
-            disabled={disabled || analyzingVideo}
-            hitSlop={4}
-            accessibilityRole="button"
-            accessibilityLabel={
-              !shared && !boundWork
-                ? t('mobile.homeSuggestions')
-                : shared && feed.target
-                  ? t('mobile.botSwitchWork')
-                  : boundWork && !shared
-                    ? t('mobile.botSwitchWork') + ' / ' + t('mobile.botAppendImage')
-                    : t('mobile.botSelectWork')
-            }
-            style={({ pressed }) => [
-              styles.composerCircleBtn,
-              {
-                backgroundColor: 'transparent',
-                opacity: pressed ? 0.7 : 1,
-              },
-            ]}
-          >
-            <SymbolIcon name="plus" size={20} color={colors.ink} />
-          </Pressable>
-
-          <TextInput
-            ref={composer}
-            value={input}
-            editable={shared || !disabled}
-            accessibilityLabel={inputHint}
-            accessibilityHint={
-              !shared && !boundWork && !drafting ? t('mobile.homeScope') : undefined
-            }
-            onChangeText={shared ? bot.setDraft : setDraft}
-            placeholder={shared ? inputHint : (sendingLabel ?? inputHint)}
-            placeholderTextColor={colors.ink2}
-            multiline
-            maxLength={shared ? 16000 : 4000}
-            style={[
-              styles.composerInput,
-              {
-                color: colors.ink,
-                textAlign: !input && !creating && !keyboardVisible ? 'center' : 'left',
-              },
-            ]}
-          />
-
-          <Pressable
-            onPress={() => {
-              if (homeJob) {
-                void client.ai.cancel(homeJob).catch((err: unknown) => {
-                  if (mountedRef.current) setError(formatApiError(err));
-                });
-                return;
-              }
-              if (shared) {
-                hapticLight();
-                scrollToBottom();
-                void bot.send(delivery(input, feed.target, selectedModel, outputLanguage, true));
-              } else void sendMessage(draft);
-            }}
-            disabled={!homeJob && (disabled || input.trim() === '')}
-            hitSlop={4}
-            accessibilityRole="button"
-            accessibilityLabel={
-              homeJob ? t('ai.stop') : shared ? t('mobile.botSendA11y') : sendLabel
-            }
-            style={({ pressed }) => [
-              styles.composerCircleBtn,
-              creating && { width: 'auto', minWidth: 100, paddingHorizontal: 12, flexShrink: 0 },
-              {
-                backgroundColor:
-                  homeJob || (input.trim() !== '' && !disabled) ? colors.ink : 'transparent',
-                opacity: pressed ? 0.78 : 1,
-              },
-            ]}
-          >
-            {homeJob ? (
-              <SymbolIcon name="stop.fill" size={14} color={canvas} />
-            ) : sendingNow ? (
-              <ActivityIndicator size="small" color={colors.ink3} />
-            ) : creating ? (
-              <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                style={{
-                  fontSize: 14,
-                  fontWeight: '600',
-                  color: input.trim() ? canvas : colors.ink2,
-                }}
+          {/* ChatGPT 50pt Floating Liquid Glass Composer Pill */}
+          <View style={[styles.composerShadowShell, { shadowOpacity: isDark ? 0.32 : 0.07 }]}>
+            <LiquidGlassView
+              radius={25}
+              elevated={false}
+              isInteractive
+              tintColor={composerSurfaceBg}
+              contentStyle={[
+                styles.composerInner,
+                {
+                  backgroundColor: composerSurfaceBg,
+                  borderColor: composerBorderColor,
+                  borderWidth: 0.5,
+                },
+              ]}
+            >
+              <Pressable
+                onPress={showActions}
+                disabled={disabled || analyzingVideo}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  !shared && !boundWork
+                    ? t('mobile.homeSuggestions')
+                    : shared && feed.target
+                      ? t('mobile.botSwitchWork')
+                      : boundWork && !shared
+                        ? t('mobile.botSwitchWork') + ' / ' + t('mobile.botAppendImage')
+                        : t('mobile.botSelectWork')
+                }
+                style={({ pressed }) => [
+                  styles.composerCircleBtn,
+                  {
+                    backgroundColor: 'transparent',
+                    opacity: pressed ? 0.7 : 1,
+                  },
+                ]}
               >
-                {sendLabel}
-              </Text>
-            ) : (
-              <SymbolIcon
-                name="arrow.up"
-                size={16}
-                color={input.trim() !== '' && !disabled ? canvas : colors.ink2}
+                <SymbolIcon name="plus" size={20} color={colors.ink} weight="medium" />
+              </Pressable>
+
+              <TextInput
+                ref={composer}
+                value={input}
+                editable={shared || !disabled}
+                accessibilityLabel={inputHint}
+                accessibilityHint={
+                  !shared && !boundWork && !drafting ? t('mobile.homeScope') : undefined
+                }
+                onFocus={() => {
+                  setComposerFocused(true);
+                }}
+                onBlur={() => {
+                  setComposerFocused(false);
+                }}
+                onChangeText={shared ? bot.setDraft : setDraft}
+                placeholder={shared ? inputHint : (sendingLabel ?? inputHint)}
+                placeholderTextColor="#8E8E93"
+                multiline
+                maxLength={shared ? 16000 : 4000}
+                style={[
+                  styles.composerInput,
+                  {
+                    color: colors.ink,
+                    textAlign: composerFocused || input.length > 0 || creating ? 'left' : 'center',
+                  },
+                ]}
               />
-            )}
-          </Pressable>
+
+              <Pressable
+                onPress={() => {
+                  if (homeJob) {
+                    void client.ai.cancel(homeJob).catch((err: unknown) => {
+                      if (mountedRef.current) setError(formatApiError(err));
+                    });
+                    return;
+                  }
+                  if (shared) {
+                    hapticLight();
+                    scrollToBottom();
+                    void bot.send(
+                      delivery(input, feed.target, selectedModel, outputLanguage, true),
+                    );
+                  } else void sendMessage(draft);
+                }}
+                disabled={!composerSendEnabled}
+                hitSlop={4}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  homeJob ? t('ai.stop') : shared ? t('mobile.botSendA11y') : sendLabel
+                }
+                style={({ pressed }) => [
+                  styles.composerCircleBtn,
+                  creating && { width: 'auto', minWidth: 96, paddingHorizontal: 14, flexShrink: 0 },
+                  {
+                    backgroundColor: composerSendEnabled ? sendActiveBg : 'transparent',
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                {homeJob ? (
+                  <SymbolIcon name="stop.fill" size={13} color={sendActiveFg} />
+                ) : sendingNow ? (
+                  <ActivityIndicator size="small" color={colors.ink3} />
+                ) : creating ? (
+                  <Text
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    style={{
+                      fontSize: 14,
+                      fontWeight: '600',
+                      color: composerSendEnabled ? sendActiveFg : colors.ink2,
+                    }}
+                  >
+                    {sendLabel}
+                  </Text>
+                ) : (
+                  <SymbolIcon
+                    name="arrow.up"
+                    size={16}
+                    weight="semibold"
+                    color={composerSendEnabled ? sendActiveFg : '#8E8E93'}
+                  />
+                )}
+              </Pressable>
+            </LiquidGlassView>
+          </View>
         </View>
-      </View>
+      </Animated.View>
 
       {/* Unified Context Sheet (Work / Scope / Model / New Chat / Delete Draft) */}
       <Modal
@@ -2429,7 +2658,11 @@ function AssistantSession({
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={styles.contextSheetList}>
+          <ScrollView
+            contentContainerStyle={styles.contextSheetList}
+            keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
+          >
             {/* Group 1: Work, Scope & Model */}
             <View
               style={[
@@ -2815,6 +3048,8 @@ function AssistantSession({
               data={workList}
               keyExtractor={(item) => item.id}
               contentContainerStyle={styles.sheetList}
+              keyboardDismissMode="interactive"
+              keyboardShouldPersistTaps="handled"
               ListEmptyComponent={
                 <Text style={[styles.emptySheetText, { color: colors.ink3 }]}>
                   {t('mobile.botPickWorkEmpty')}
@@ -2906,6 +3141,8 @@ function AssistantSession({
               data={videoList}
               keyExtractor={(item) => item.id}
               contentContainerStyle={styles.sheetList}
+              keyboardDismissMode="interactive"
+              keyboardShouldPersistTaps="handled"
               ListEmptyComponent={
                 <Text style={[styles.emptySheetText, { color: colors.ink3 }]}>
                   {t('mobile.botPickVideoEmpty')}
@@ -2981,7 +3218,11 @@ function AssistantSession({
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={styles.sheetList}>
+          <ScrollView
+            contentContainerStyle={styles.sheetList}
+            keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
+          >
             <Pressable
               onPress={() => {
                 hapticSelection();
@@ -3160,6 +3401,117 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  contentStage: {
+    flex: 1,
+  },
+  bannerStack: {
+    gap: 6,
+    paddingBottom: 4,
+    maxWidth: 720,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  topBlurOverlay: {
+    zIndex: 10,
+  },
+  floatingHeaderRow: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    gap: 10,
+    maxWidth: 720,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  floatingHeaderCenter: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 0,
+  },
+  morphIconSlot: {
+    width: 22,
+    height: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  morphIconLayer: {
+    position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  botAvatarBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: '#039CFE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  botAvatarEyes: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  botAvatarEye: {
+    width: 3.5,
+    height: 5.5,
+    borderRadius: 2,
+    backgroundColor: '#FFFFFF',
+  },
+  headerPillTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+  },
+  boundHeaderPill: {
+    maxWidth: '100%',
+  },
+  boundHeaderPillContent: {
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+  },
+  boundHeaderTextCol: {
+    alignItems: 'center',
+    maxWidth: 210,
+  },
+  boundHeaderTitle: {
+    fontSize: 14.5,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+  },
+  boundHeaderScopeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  boundHeaderScope: {
+    fontSize: 11.5,
+    fontWeight: '500',
+  },
+  bottomBlurWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 10,
+  },
+  composerDockOverlay: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 20,
+  },
+  scrollToBottomRow: {
+    alignItems: 'center',
+    marginBottom: 10,
+  },
   disconnectedWrap: {
     justifyContent: 'center',
     paddingHorizontal: 20,
@@ -3205,16 +3557,6 @@ const styles = StyleSheet.create({
   disconnectedCtaText: {
     fontSize: 15,
     fontWeight: '600',
-  },
-  modeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    gap: 8,
-    minHeight: 56,
-    maxWidth: 720,
-    width: '100%',
-    alignSelf: 'center',
   },
   modelButton: {
     height: 44,
@@ -3343,10 +3685,30 @@ const styles = StyleSheet.create({
   },
   homeBubble: {
     alignSelf: 'flex-end',
-    maxWidth: '87%',
-    borderRadius: 21,
+    maxWidth: '84%',
+    borderRadius: 22,
+    borderCurve: 'continuous',
     paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingVertical: 11,
+  },
+  homeAiBubble: {
+    alignSelf: 'flex-start',
+    maxWidth: '92%',
+    borderRadius: 22,
+    borderCurve: 'continuous',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  homeAiThinkingBubble: {
+    alignSelf: 'flex-start',
+    borderRadius: 22,
+    borderCurve: 'continuous',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  userBubbleText: {
+    fontSize: 16,
+    lineHeight: 22,
   },
   welcomeTitle: {
     fontSize: 20,
@@ -3407,18 +3769,18 @@ const styles = StyleSheet.create({
   },
   bubble: {
     maxWidth: '86%',
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 11,
     gap: 8,
   },
   userBubble: {
-    borderRadius: 18,
-    borderBottomRightRadius: 6,
+    borderRadius: 22,
     borderCurve: 'continuous',
   },
   aiBubble: {
-    borderRadius: 20,
+    borderRadius: 22,
     borderCurve: 'continuous',
+    paddingVertical: 12,
     width: '92%',
   },
   assistantHeader: {
@@ -3439,8 +3801,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   msgText: {
-    fontSize: 15,
-    lineHeight: 22,
+    fontSize: 15.5,
+    lineHeight: 23,
   },
   streamingHint: {
     fontSize: 13.5,
@@ -3556,17 +3918,23 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '600',
   },
-  composerOuter: {
-    marginHorizontal: 18,
-    borderRadius: 24,
+  composerShadowShell: {
+    marginHorizontal: 16,
+    borderRadius: 25,
     borderCurve: 'continuous',
+    shadowColor: '#000000',
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
   },
   composerInner: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    padding: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 7,
     gap: 4,
-    minHeight: 46,
+    minHeight: 50,
+    borderRadius: 25,
+    borderCurve: 'continuous',
   },
   composerCircleBtn: {
     width: 36,
@@ -3581,7 +3949,7 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     maxHeight: 124,
     paddingVertical: 7,
-    paddingHorizontal: 3,
+    paddingHorizontal: 4,
   },
   sheetRoot: {
     flex: 1,
