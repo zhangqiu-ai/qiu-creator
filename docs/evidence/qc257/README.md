@@ -15,6 +15,7 @@
 | 作品限長、同篇雙項目、只讀與關閉、計畫不當成功 | 記憶單元測試檢查同篇在相似項目名下的差異及來源。發布與任務另用[提醒測試](../../../services/mac-server/src/reminders/service.test.ts)核對業務狀態 |
 | 忘記、刪除、重試、整理期間更正和舊備份 | 記憶單元測試核對舊候選拒絕發布、衍生資料及索引失效、撤回重播、台帳遺失隔離 |
 | 繁簡、日期與文件查找 | [檢索測試](../../../services/mac-server/test/memory-knowledge.test.ts)覆蓋週界、拼音、OCR、原文、素材和範圍。[Playwright](../../../e2e/specs/memory-knowledge.spec.ts)覆蓋改稿與回收站 |
+| 還原後兩支手機的權限 | [還原 Playwright](../../../e2e/specs/memory-restore.spec.ts)驗證已撤銷裝置無法讀取或登記、有效配對保留、舊記憶及推播登記失效 |
 | 舊記憶與已發布狀態不同 | 提醒測試覆蓋安靜時段、跨日、冷卻、重啟、重試前重新判斷和撤銷 |
 | 引擎中斷與費用限制 | 注入故障 provider，維持本機取用、重試及撤回。背景模型預算為零，沒有付費模型扣款或用罄試驗 |
 | 首頁續聊和重送 | [手機 API 測試](../../../e2e/specs/mobile-assistant-api.spec.ts)檢查同鍵同任務、兩輪兩次請求和共用交辦隔離 |

@@ -37,6 +37,8 @@ export interface BackupOptions {
 const PendingRestoreSchema = z.object({
   backup_id: BackupIdSchema,
   safety_backup_id: BackupIdSchema,
+  // Only opaque identities, never device tokens. Older markers have no trusted set.
+  active_device_ids: z.array(z.string()).optional(),
   /** Change-log sequence before the restore; the restored log continues after it. */
   previous_seq: z.number().int().nonnegative(),
 });
@@ -162,6 +164,10 @@ export function applyPendingRestore(
 /** After the restored database is open: continue the change log, announce, clear the marker. */
 export function finishRestore(layout: Layout, db: Db, feed: ChangeFeed, pending: PendingRestore) {
   db.transaction(() => {
+    // Restoring content must not restore access revoked since that snapshot.
+    db.prepare(
+      'UPDATE paired_devices SET revoked_at=? WHERE revoked_at IS NULL AND id NOT IN (SELECT value FROM json_each(?))',
+    ).run(new Date().toISOString(), JSON.stringify(pending.active_device_ids ?? []));
     const row = db
       .prepare<[], { seq: number }>("SELECT seq FROM sqlite_sequence WHERE name = 'change_log'")
       .get();
@@ -422,6 +428,10 @@ export class BackupService {
           backup_id: id,
           safety_backup_id: safety.id,
           previous_seq: this.feed.latestSeq(),
+          active_device_ids: this.db
+            .prepare<[], { id: string }>('SELECT id FROM paired_devices WHERE revoked_at IS NULL')
+            .all()
+            .map(({ id }) => id),
         };
         fs.writeFileSync(`${marker}.tmp`, JSON.stringify(pending), { mode: 0o600 });
         fs.renameSync(`${marker}.tmp`, marker);
