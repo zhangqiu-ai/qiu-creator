@@ -15,6 +15,7 @@ import { imagePost } from './imagePost.js';
 import { library } from './library.js';
 import { live } from './live.js';
 import { main } from './main.js';
+import { memory } from './memory.js';
 import { mobile } from './mobile.js';
 import { mobilePairing } from './mobilePairing.js';
 import { modelPicker } from './modelPicker.js';
@@ -46,6 +47,7 @@ export const catalog = {
   shell,
   settings,
   main,
+  memory,
   mobile,
   format,
   assets,

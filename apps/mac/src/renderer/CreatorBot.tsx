@@ -11,12 +11,14 @@ import { useStore } from './ai-parts.js';
 import {
   activeTask,
   botRequest,
+  botStepText,
   botWorkIssue,
   CreatorBotSession,
   watchBot,
   type BotTarget,
 } from './creator-bot.js';
 import { Dialog, ModalShell } from './Dialog.js';
+import { WORK_TYPE } from './format.js';
 import { Icon } from './Icon.js';
 import { errorText, formatDateTime, formatWhen, t } from './i18n.js';
 import { ChatMemory, Sources } from './memory/ChatMemory.js';
@@ -223,16 +225,102 @@ function RetryTask({
   );
 }
 
+function ConfirmationCard({
+  confirmation,
+  busy,
+  canEdit,
+  onEdit,
+  onResolve,
+}: {
+  confirmation: NonNullable<BotTask['confirmation']>;
+  busy: boolean;
+  canEdit: boolean;
+  onEdit: () => void;
+  onResolve: (approve: boolean) => Promise<void>;
+}) {
+  const deadline = Date.parse(confirmation.expires_at);
+  const [expired, setExpired] = useState(() => !(deadline > Date.now()));
+  const [error, setError] = useState<unknown>();
+  useEffect(() => {
+    let timer: number;
+    const tick = () => {
+      const remaining = deadline - Date.now();
+      setExpired(!(remaining > 0));
+      if (remaining > 0) timer = window.setTimeout(tick, Math.min(remaining, 2_147_483_647));
+    };
+    tick();
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [deadline]);
+  const stale = error instanceof ApiError && [404, 409, 410].includes(error.status);
+  const resolve = async (approve: boolean) => {
+    if (!(deadline > Date.now())) {
+      setExpired(true);
+      return;
+    }
+    setError(null);
+    try {
+      await onResolve(approve);
+    } catch (err) {
+      setError(err);
+    }
+  };
+  const title = t(`bot.${confirmation.kind}`);
+  return (
+    <section className="bot-confirm" aria-label={title} aria-busy={busy}>
+      <div className="bot-line">
+        <strong>{title}</strong>
+        {!expired && !stale && (
+          <time dateTime={confirmation.expires_at}>
+            {t('bot.expires', { time: formatDateTime(new Date(deadline)) })}
+          </time>
+        )}
+      </div>
+      <p>{confirmation.summary}</p>
+      {expired || stale ? (
+        <span role="alert">{t(expired ? 'bot.expired' : 'bot.stale')}</span>
+      ) : (
+        !!error && <span role="alert">{errorText(error)}</span>
+      )}
+      <div className="bot-line">
+        {!expired && !stale && (
+          <>
+            <Button
+              className="btn btn--small btn--primary"
+              disabled={busy}
+              onClick={() => resolve(true)}
+            >
+              {t('bot.approve')}
+            </Button>
+            <Button className="btn btn--small" disabled={busy} onClick={() => resolve(false)}>
+              {t('bot.decline')}
+            </Button>
+          </>
+        )}
+        <Button className="btn btn--small btn--ghost" disabled={busy || !canEdit} onClick={onEdit}>
+          {t('bot.edit')}
+        </Button>
+        {busy && <small role="status">{t('bot.resolving')}</small>}
+      </div>
+    </section>
+  );
+}
+
 export function BotTaskRow({
   task,
   session,
   onRetry,
+  onEdit,
+  resolving,
   onOpen,
   canRetry,
 }: {
   task: BotTask;
   session: CreatorBotSession;
   onRetry: () => void;
+  onEdit: () => void;
+  resolving: boolean;
   onOpen: (id: string) => Promise<string | undefined>;
   canRetry: boolean;
 }) {
@@ -266,14 +354,16 @@ export function BotTaskRow({
       setError(t('ai.fullCopyFailed'));
     }
   };
-  const workId = task.work_id;
+  const confirmation = task.status === 'waiting' ? task.confirmation : undefined;
+  const expired = confirmation && !(Date.parse(confirmation.expires_at) > Date.now());
+  const workId = task.results?.some((result) => result.id === task.work_id) ? null : task.work_id;
   return (
     <article className="bot-task">
       <p className="bot-task__user">{task.text}</p>
       <div className="bot-line bot-task__meta">
         <Icon name="robot" size={16} />
         <strong role="status" data-status={task.status}>
-          {t(`bot.${task.status}`)}
+          {confirmation ? t(expired ? 'memory.expired' : 'bot.awaiting') : t(`bot.${task.status}`)}
         </strong>
         <time dateTime={task.created_at} title={formatDateTime(new Date(task.created_at))}>
           {formatWhen(task.created_at)}
@@ -283,7 +373,7 @@ export function BotTaskRow({
             {t('bot.next', { time: formatDateTime(new Date(task.next_run_at)) })}
           </time>
         )}
-        {activeTask(task) && (
+        {activeTask(task) && !confirmation && (
           <Button className="btn btn--small" onClick={() => run(() => session.stop(task.id))}>
             {t('ai.stop')}
           </Button>
@@ -291,17 +381,44 @@ export function BotTaskRow({
       </div>
       {task.steps.length > 0 && (
         <ol className="bot-task__steps">
-          {task.steps.map((step, index) => (
-            <li key={`${step.label}-${String(index)}`}>
-              <span data-status={step.status}>{t(`bot.${step.status}`)}</span> · {step.label}
-              {step.detail && <p>{step.detail}</p>}
-            </li>
-          ))}
+          {task.steps.map((step, index) => {
+            const { label, detail } = botStepText(step);
+            return (
+              <li key={`${step.label}-${String(index)}`}>
+                <span data-status={step.status}>{t(`bot.${step.status}`)}</span> · {label}
+                {detail && <p>{detail}</p>}
+              </li>
+            );
+          })}
         </ol>
       )}
       {task.reply && <p className="bot-task__reply">{task.reply}</p>}
+      {confirmation && (
+        <ConfirmationCard
+          key={confirmation.id}
+          confirmation={confirmation}
+          busy={resolving}
+          canEdit={canRetry}
+          onEdit={onEdit}
+          onResolve={(approve) => session.resolve(task.id, confirmation.id, approve)}
+        />
+      )}
       <Sources used={task.memory_used} />
-      {task.work_title && <strong>{task.work_title}</strong>}
+      {!!task.results?.length && (
+        <ul className="bot-results" aria-label={t('bot.results')}>
+          {task.results.map((work) => (
+            <li key={work.id}>
+              <Button className="btn btn--small" onClick={() => run(() => onOpen(work.id))}>
+                <Icon name={WORK_TYPE[work.type].icon} size={15} />
+                <span>{work.title || t('memory.fallback')}</span>
+                <small>{WORK_TYPE[work.type].label}</small>
+                <span>{t('bot.openWork')}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {workId && task.work_title && <strong>{task.work_title}</strong>}
       <div className="bot-line">
         {workId && (
           <Button className="btn btn--small" onClick={() => run(() => onOpen(workId))}>
@@ -377,6 +494,7 @@ export function CreatorBot({ client, open, onClose, onOpenWork, onOpenServices }
       ...shownModel(state),
       language: state.preferences?.output_language ?? 'follow',
       interface_language: interfaceLanguage(),
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
   const send = async (payload: BotSendRequest, draft: boolean) => {
     sentFromDraft.current = draft;
@@ -471,6 +589,11 @@ export function CreatorBot({ client, open, onClose, onOpenWork, onOpenServices }
               session={session}
               onRetry={() => {
                 setRetry(task);
+              }}
+              resolving={s.resolving.has(task.id)}
+              onEdit={() => {
+                if (!text.trim()) setText(task.text);
+                input.current?.focus();
               }}
               canRetry={!locked}
               onOpen={openWork}

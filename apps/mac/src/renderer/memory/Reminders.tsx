@@ -19,7 +19,7 @@ import type { BotTarget } from '../creator-bot.js';
 import { Icon } from '../Icon.js';
 import { currentLocale, errorText, formatDateTime, t } from '../i18n.js';
 import { Choice, Confirm, Details } from './Controls.js';
-import { displayText, m, term } from './messages.js';
+import { displayText, m, noticeText, term } from './messages.js';
 import { useRemote, type Apply } from './useRemote.js';
 
 type Actions = { apply: Apply<ReminderAction>; busy: boolean };
@@ -462,9 +462,10 @@ function GoalRow({ goal, data, busy, apply }: GoalProps & { data: ReminderState 
           {notices.map((n) => (
             <div key={n.id} className="mem-source">
               <b>
-                {m(n.status)} · {n.device_name || m(n.channel)} · {stamp(n.updated_at)}
+                {m(n.status)} · {displayText(n.device_name ?? '') || m(n.channel)} ·{' '}
+                {stamp(n.updated_at)}
               </b>
-              <div>{displayText(n.message)}</div>
+              <div>{noticeText(goal.title, n.message)}</div>
               <small>
                 {m('attempts', { count: n.attempts })} {n.error && term(n.error)}
               </small>

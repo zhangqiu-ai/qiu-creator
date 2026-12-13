@@ -2,12 +2,14 @@ import { ApiError, type CreatorHubBotApi } from '@qiu-creator/api-client';
 import { BotSendRequestSchema, type BotPage, type BotTask } from '@qiu-creator/contracts';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { displayText, term } from '../src/renderer/memory/messages.js';
+import { setLocale } from '../src/renderer/i18n.js';
+import { displayText, noticeText, term } from '../src/renderer/memory/messages.js';
 import { BotTaskRow } from '../src/renderer/CreatorBot.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
   activeTask,
   botRequest,
+  botStepText,
   botWorkIssue,
   CreatorBotSession,
   watchBot,
@@ -41,8 +43,9 @@ function fixture(items: BotTask[] = []) {
   });
   const send = vi.fn<CreatorHubBotApi['send']>();
   const cancel = vi.fn<CreatorHubBotApi['cancel']>();
-  const session = new CreatorBotSession({ list, send, cancel });
-  return { session, list, send, cancel };
+  const resolve = vi.fn<CreatorHubBotApi['resolve']>();
+  const session = new CreatorBotSession({ list, send, cancel, resolve });
+  return { session, list, send, cancel, resolve };
 }
 
 describe('Creator Bot', () => {
@@ -54,6 +57,8 @@ describe('Creator Bot', () => {
           session,
           task: item,
           onRetry: vi.fn(),
+          onEdit: vi.fn(),
+          resolving: false,
           canRetry: true,
           onOpen: vi.fn(),
         }),
@@ -98,6 +103,110 @@ describe('Creator Bot', () => {
     ).toEqual(['創作 Bot', '首頁', '作品助手', '工具結果', '使用者指定', '手動更正']);
     expect(term('unknown_code')).toBe('其他');
     expect(displayText('河岸 ' + crypto.randomUUID())).toBe('河岸');
+  });
+
+  it('localizes tool names and older task steps without altering titles', () => {
+    try {
+      const step = { status: 'succeeded' as const, label: 'works_search', detail: '全部項目' };
+      setLocale('en');
+      expect(botStepText(step)).toEqual({ label: 'Search library', detail: 'All projects' });
+      expect(botStepText({ ...step, label: '建立原稿' })).toEqual({
+        label: 'Create draft',
+        detail: step.detail,
+      });
+      setLocale('zh-Hans');
+      expect(botStepText({ ...step, label: 'reminder_resume' }).label).toBe('恢复提醒');
+    } finally {
+      setLocale('zh-Hant');
+    }
+  });
+
+  it('translates notification framing and delivery errors without rewriting author text', () => {
+    const title = '請查看 BOT 任務進度。';
+    const message =
+      title + ' 請核對作品的發布狀態。 作品有更新。 可先檢查《雨後》。 相關記憶：作品有更新。';
+    try {
+      setLocale('en');
+      expect(noticeText(title, message)).toBe(
+        title +
+          ' Check whether the post has been published. The post has been updated. Start by reviewing “雨後”. Related memory: 作品有更新。',
+      );
+      expect(term('no_registered_device')).toBe('No devices registered for notifications');
+      expect(term('invalid_device')).toBe('Device unavailable. Register it again.');
+      expect(term('human_correction')).toBe('Correction');
+      setLocale('zh-Hans');
+      expect(noticeText(title, message)).toBe(
+        title + ' 请核对作品的发布状态。 作品有更新。 可先检查《雨後》。 相关记忆：作品有更新。',
+      );
+      expect(term('transient')).toBe('通知服务暂时无法使用');
+      expect(noticeText(title, 'Original text')).toBe('Original text');
+    } finally {
+      setLocale('zh-Hant');
+    }
+    expect(noticeText(title, message)).toBe(message);
+  });
+
+  it('binds decisions to the current preview, serializes them and resists stale polls', async () => {
+    const confirmation = {
+      id: crypto.randomUUID(),
+      kind: 'memory' as const,
+      summary: 'Short titles',
+      expires_at: '2099-01-01T00:00:00Z',
+    };
+    const waiting = { ...task(1, 'waiting'), confirmation };
+    const { session, resolve } = fixture([waiting]);
+    await session.refresh();
+    await session.resolve(waiting.id, crypto.randomUUID(), true);
+    expect(resolve).not.toHaveBeenCalled();
+    const result = { ...waiting, status: 'succeeded' as const, confirmation: undefined };
+    resolve.mockResolvedValueOnce(result);
+    const pending = session.resolve(waiting.id, confirmation.id, true);
+    expect(session.snapshot.resolving.has(waiting.id)).toBe(true);
+    await session.resolve(waiting.id, confirmation.id, false);
+    await pending;
+    await session.refresh();
+    expect(resolve.mock.calls).toEqual([
+      [waiting.id, { confirmation_id: confirmation.id, approve: true }],
+    ]);
+    expect(session.snapshot.resolving.size).toBe(0);
+    expect(session.snapshot.tasks).toEqual([result]);
+  });
+
+  it('recovers after a failed resolve and never submits an expired preview', async () => {
+    const confirmation = {
+      id: crypto.randomUUID(),
+      kind: 'reminder' as const,
+      summary: 'Weekly',
+      expires_at: '2000-01-01T00:00:00Z',
+    };
+    const waiting = { ...task(1, 'waiting'), confirmation };
+    const { session, resolve } = fixture([waiting]);
+    await session.refresh();
+    const html = renderToStaticMarkup(
+      createElement(BotTaskRow, {
+        session,
+        task: waiting,
+        onRetry: vi.fn(),
+        onEdit: vi.fn(),
+        resolving: false,
+        canRetry: true,
+        onOpen: vi.fn(),
+      }),
+    );
+    expect(html).toContain('確認已逾時');
+    expect(html).not.toContain('>確認<');
+    expect(html).not.toContain('停止');
+    expect(html).not.toContain(confirmation.id);
+    expect(html).not.toContain('待確認');
+    await session.resolve(waiting.id, confirmation.id, true);
+    expect(resolve).not.toHaveBeenCalled();
+    confirmation.expires_at = '2099-01-01T00:00:00Z';
+    resolve.mockRejectedValueOnce(new TypeError('offline'));
+    await expect(session.resolve(waiting.id, confirmation.id, false)).rejects.toThrow('offline');
+    expect(session.snapshot.resolving.size).toBe(0);
+    resolve.mockResolvedValueOnce({ ...waiting, status: 'cancelled', confirmation: undefined });
+    await session.resolve(waiting.id, confirmation.id, false);
+    expect(session.snapshot.tasks[0]?.status).toBe('cancelled');
   });
 
   it('refreshes withdrawn sources on an already completed reply', async () => {

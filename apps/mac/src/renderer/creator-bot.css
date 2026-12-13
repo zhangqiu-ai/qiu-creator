@@ -152,3 +152,48 @@
   max-height: 28vh;
   overflow: auto;
 }
+.bot-confirm,
+.bot-results {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bot-confirm {
+  border: 1px solid var(--qc-line);
+  border-radius: var(--qc-radius-card);
+  background: var(--qc-sunken);
+  padding: 12px 14px;
+}
+.bot-confirm time,
+.bot-results small {
+  color: var(--qc-ink2);
+  font-size: 12px;
+}
+.bot-confirm time {
+  margin-inline-start: auto;
+}
+.bot-confirm p {
+  white-space: pre-wrap;
+}
+.bot-results .btn {
+  width: 100%;
+  min-height: 34px;
+  height: auto;
+  padding-block: 6px;
+  gap: 8px;
+  white-space: normal;
+  text-align: start;
+}
+.bot-results .btn span:first-of-type {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.bot-results .btn span:last-of-type {
+  color: var(--qc-accent);
+}
