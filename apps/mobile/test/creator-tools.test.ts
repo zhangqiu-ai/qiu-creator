@@ -53,7 +53,7 @@ void describe('Creator tools', () => {
 
 void describe('iPad tool destinations', () => {
   void it('keeps four primary entries and opens each destination on the right', () => {
-    assert.deepEqual(padSections, ['works', 'home', 'bot', 'tools']);
+    assert.deepEqual(padSections, ['home', 'bot', 'works', 'tools']);
     for (const page of [...padSections, 'settings', 'assets', 'connection'] as const) {
       assert.deepEqual(padDestination(page, true), { page });
       assert.deepEqual(padDestination(page, false), { page });

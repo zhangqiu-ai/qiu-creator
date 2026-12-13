@@ -94,9 +94,22 @@ void describe('iOS launch-crash regression guards (route tree & tab navigator)',
       tabsLayoutSource.matchAll(/<Tabs\.Screen\s+name="([^"]+)"/gu),
       (match) => match[1],
     );
-    assert.deepEqual(routes, ['works', 'index', 'ai-bot', 'tools']);
+    assert.deepEqual(routes, ['index', 'ai-bot', 'works', 'tools']);
     assert.match(tabsLayoutSource, /initialRouteName: 'index'/u);
     assert.doesNotMatch(rootLayoutSource, /name="ai-bot"/u);
+
+    const tabIconsSource = fs.readFileSync(
+      path.join(MOBILE_ROOT, 'src', 'components', 'TabBarIcons.tsx'),
+      'utf8',
+    );
+    assert.equal(
+      tabIconsSource.includes('react-native-reanimated'),
+      false,
+      'TabBarIcons must stay free of startup Reanimated worklets',
+    );
+    assert.equal(tabIconsSource.includes('book.pages'), true);
+    assert.equal(tabIconsSource.includes('circle.grid.2x2'), true);
+    assert.equal(tabIconsSource.includes('BotTabIcon'), true);
   });
 
   void it('resolves all core mobile URLs cleanly through expo-router getRoutes + getStateFromPath', () => {

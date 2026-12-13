@@ -93,7 +93,7 @@ export function searchTools(query: string): { results: ToolTarget[]; submit?: To
   return { results, submit };
 }
 
-export const padSections = ['works', 'home', 'bot', 'tools'] as const;
+export const padSections = ['home', 'bot', 'works', 'tools'] as const;
 export type PadSection = (typeof padSections)[number];
 export type PadPage = PadSection | 'assets' | 'settings' | 'connection';
 

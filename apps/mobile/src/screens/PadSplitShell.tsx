@@ -3,14 +3,14 @@ import React, { useEffect, useState } from 'react';
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LiquidGlassView } from '../components/LiquidGlassView';
-import { SymbolIcon, type SymbolIconProps } from '../components/SymbolIcon';
+import { SymbolIcon } from '../components/SymbolIcon';
+import { TabBarIcon } from '../components/TabBarIcons';
 import { t, useLocale } from '../i18n';
 import {
   padDestination,
   padSections,
   toolLabels,
   type PadPage,
-  type PadSection,
   type ToolTarget,
 } from '../lib/creatorTools';
 import { projectColor } from '../lib/format';
@@ -24,13 +24,6 @@ import { SettingsScreen } from './SettingsScreen';
 import { ToolsScreen } from './ToolsScreen';
 import { WorkDetailScreen } from './WorkDetailScreen';
 import { WorksScreen } from './WorksScreen';
-
-const sidebarIcons: Record<PadSection, [SymbolIconProps['name'], SymbolIconProps['name']]> = {
-  works: ['doc.text', 'doc.text.fill'],
-  home: ['house', 'house.fill'],
-  bot: ['message', 'message.fill'],
-  tools: ['square.grid.2x2', 'square.grid.2x2.fill'],
-};
 
 export function PadSplitShell(): React.JSX.Element {
   const labels = toolLabels[useLocale()];
@@ -196,7 +189,6 @@ export function PadSplitShell(): React.JSX.Element {
           >
             {padSections.map((target) => {
               const active = selected === target && (target !== 'works' || !activeProject);
-              const [normal, filled] = sidebarIcons[target];
               return (
                 <Pressable
                   key={target}
@@ -213,10 +205,12 @@ export function PadSplitShell(): React.JSX.Element {
                     pressed && { backgroundColor: colors.fill },
                   ]}
                 >
-                  <SymbolIcon
-                    name={active ? filled : normal}
+                  <TabBarIcon
+                    name={target}
+                    focused={active}
                     size={18}
                     color={active ? colors.ink : colors.ink2}
+                    cutoutColor={isDark ? '#2C2C2E' : '#FFFFFF'}
                   />
                   <Text
                     style={[
