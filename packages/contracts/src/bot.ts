@@ -1,3 +1,4 @@
+import { MemoryUseSchema, MemoryOptions } from './memory.js';
 import { z } from 'zod';
 import { IdSchema, TimestampSchema } from './entities.js';
 import { AiLanguageRequestShape } from './ai-prompts.js';
@@ -11,6 +12,7 @@ export const BotStepSchema = z.object({
   detail: z.string(),
 });
 export const BotTaskSchema = z.object({
+  memory_used: z.array(MemoryUseSchema).optional(),
   id: IdSchema,
   seq: z.number().int().positive(),
   text: z.string(),
@@ -37,6 +39,7 @@ export const BotSendRequestSchema = z
   .object({
     text: z.string().trim().min(1).max(16000),
     idempotency_key: IdempotencyKeySchema,
+    ...MemoryOptions,
     work_id: IdSchema.optional(),
     base_revision: IdSchema.optional(),
     provider: AiProviderSchema.optional(),

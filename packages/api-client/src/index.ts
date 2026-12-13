@@ -88,6 +88,7 @@ import { createSettingsApi, type CreatorHubSettingsApi } from './settings.js';
 export type { CreatorHubProjectsApi } from './projects.js';
 export type { CreatorHubPublishingApi } from './publishing.js';
 import { createVariantsApi, type CreatorHubVariantsApi } from './variants.js';
+import { createMemoryApi } from './memory.js';
 import { createBotApi, type CreatorHubBotApi } from './bot.js';
 export type { CreatorHubBotApi } from './bot.js';
 import { createConversationApi, type CreatorHubConversationApi } from './conversation.js';
@@ -296,6 +297,7 @@ export interface CreatorHubClient {
   variants: CreatorHubVariantsApi;
   /** 頁間, the work assistant's conversation (QC-208). */
   bot: CreatorHubBotApi;
+  memory: ReturnType<typeof createMemoryApi>;
   conversation: CreatorHubConversationApi;
   /** AI providers, Keychain keys, consent, jobs and usage (QC-021). Owner token only. */
   ai: CreatorHubAiApi;
@@ -364,6 +366,7 @@ export function createClient(options: CreatorHubClientOptions): CreatorHubClient
     settings: createSettingsApi(ctx),
     variants: createVariantsApi(ctx),
     bot: createBotApi(ctx),
+    memory: createMemoryApi(ctx),
     conversation: createConversationApi(ctx),
     ai: createAiApi(ctx),
     backups: createBackupsApi(ctx),

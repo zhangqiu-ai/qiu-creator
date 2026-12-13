@@ -1,3 +1,4 @@
+import { MemoryUseSchema, MemoryOptions } from './memory.js';
 import { z } from 'zod';
 import {
   AiBudgetStatusSchema,
@@ -222,6 +223,7 @@ export type ConversationConflict = z.infer<typeof ConversationConflictSchema>;
 // ---- Messages -----------------------------------------------------------------------
 
 export const ConversationMessageSchema = z.object({
+  memory_used: z.array(MemoryUseSchema).optional(),
   id: IdSchema,
   work_id: IdSchema,
   /** Order in the conversation (increasing; never reused after a clear). */
@@ -299,6 +301,7 @@ export const SendConversationMessageRequestSchema = z
     variant_revision: z.number().int().nonnegative().optional(),
     /** Same key and body = the same messages back; another body = 422. */
     idempotency_key: IdempotencyKeySchema,
+    ...MemoryOptions,
     /**
      * Reply language. Omitted: the interface language, unless the author
      * writes in another language, then that one.
