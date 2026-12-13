@@ -1946,6 +1946,8 @@ function SessionEditor({
                       },
                       yejian: {
                         conversation: ai.conversation,
+                        client,
+                        projectIds: work.project_ids,
                         workId: work.id,
                         selected: selectedText,
                         bodyWords: countWords(state.draft.markdown),

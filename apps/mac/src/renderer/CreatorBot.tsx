@@ -19,6 +19,8 @@ import {
 import { Dialog, ModalShell } from './Dialog.js';
 import { Icon } from './Icon.js';
 import { errorText, formatDateTime, formatWhen, t } from './i18n.js';
+import { ChatMemory, Sources } from './memory/ChatMemory.js';
+import { newChatOptions, type ChatOptions } from './memory/chat-options.js';
 import './creator-bot.css';
 
 interface BotProps {
@@ -29,7 +31,7 @@ interface BotProps {
   onOpenServices: () => void;
 }
 
-function WorkPicker({
+export function WorkPicker({
   client,
   onPick,
   onClose,
@@ -141,12 +143,15 @@ function WorkPicker({
 function RetryTask({
   client,
   task,
+  initialMemory,
   onClose,
   onConfirm,
 }: Pick<BotProps, 'client' | 'onClose'> & {
   task: BotTask;
-  onConfirm: (target: BotTarget | null) => void;
+  initialMemory: ChatOptions;
+  onConfirm: (target: BotTarget | null, memory: ChatOptions) => void;
 }) {
+  const [memory, setMemory] = useState(initialMemory);
   const [target, setTarget] = useState<BotTarget | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -181,7 +186,7 @@ function RetryTask({
             className="btn btn--primary dialog__primary"
             disabled={task.work_id !== null && !target}
             onClick={() => {
-              onConfirm(target);
+              onConfirm(target, memory);
             }}
           >
             {t('bot.confirmRetry')}
@@ -191,6 +196,14 @@ function RetryTask({
     >
       <div className="bot-retry">
         <p>{task.text}</p>
+        <ChatMemory
+          client={client}
+          workId={task.work_id ?? undefined}
+          projectIds={target?.project_ids}
+          value={memory}
+          onChange={setMemory}
+          disabled={!!task.work_id && !target}
+        />
         {target ? (
           <>
             <strong>{target.title}</strong>{' '}
@@ -287,6 +300,7 @@ export function BotTaskRow({
         </ol>
       )}
       {task.reply && <p className="bot-task__reply">{task.reply}</p>}
+      <Sources used={task.memory_used} />
       {task.work_title && <strong>{task.work_title}</strong>}
       <div className="bot-line">
         {workId && (
@@ -319,6 +333,7 @@ export function CreatorBot({ client, open, onClose, onOpenWork, onOpenServices }
   const { state } = useAiLibrary();
   const [text, setText] = useState('');
   const [target, setTarget] = useState<BotTarget | null>(null);
+  const [memory, setMemory] = useState(newChatOptions);
   const [picking, setPicking] = useState(false);
   const [retry, setRetry] = useState<BotTask | null>(null);
   const [prefsError, setPrefsError] = useState<string | null>(null);
@@ -356,8 +371,9 @@ export function CreatorBot({ client, open, onClose, onOpenWork, onOpenServices }
     onClose();
     onOpenWork(work);
   };
-  const request = (message: string, work: BotTarget | null) =>
+  const request = (message: string, work: BotTarget | null, options = memory) =>
     botRequest(message, work, {
+      ...options,
       ...shownModel(state),
       language: state.preferences?.output_language ?? 'follow',
       interface_language: interfaceLanguage(),
@@ -492,6 +508,14 @@ export function CreatorBot({ client, open, onClose, onOpenWork, onOpenServices }
             </div>
           )}
           {prefsError && <p role="alert">{prefsError}</p>}
+          <ChatMemory
+            client={client}
+            workId={target?.id}
+            value={memory}
+            onChange={setMemory}
+            disabled={locked}
+            projectIds={target ? (target.project_ids ?? []) : undefined}
+          />
           <Textarea
             ref={input}
             className="bot-input"
@@ -532,6 +556,7 @@ export function CreatorBot({ client, open, onClose, onOpenWork, onOpenServices }
                 title={t('bot.clear')}
                 onClick={() => {
                   setTarget(null);
+                  setMemory({ ...newChatOptions(), memory_mode: memory.memory_mode });
                   session.dismissError();
                 }}
               >
@@ -566,11 +591,8 @@ export function CreatorBot({ client, open, onClose, onOpenWork, onOpenServices }
               setPicking(false);
             }}
             onPick={(work) => {
-              setTarget({
-                id: work.id,
-                title: work.title,
-                current_revision_id: work.current_revision_id,
-              });
+              setTarget(work);
+              setMemory({ ...newChatOptions(), memory_mode: memory.memory_mode });
               setPicking(false);
               session.dismissError();
             }}
@@ -580,12 +602,17 @@ export function CreatorBot({ client, open, onClose, onOpenWork, onOpenServices }
           <RetryTask
             client={client}
             task={retry}
+            initialMemory={
+              retry.work_id === (target?.id ?? null)
+                ? memory
+                : { ...newChatOptions(), memory_mode: memory.memory_mode }
+            }
             onClose={() => {
               setRetry(null);
             }}
-            onConfirm={(work) => {
+            onConfirm={(work, options) => {
               setRetry(null);
-              void send(request(retry.text, work), false);
+              void send(request(retry.text, work, options), false);
             }}
           />
         )}

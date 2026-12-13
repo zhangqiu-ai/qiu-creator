@@ -1,3 +1,4 @@
+import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type {
   ConversationCommand,
   ConversationMessage,
@@ -50,6 +51,7 @@ import { BlockNotice, useStore } from './ai-parts.js';
 import { FAILURE_LABEL } from './ai-session.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
 import { CHAR_DIFF_MAX, charDiff, graphemes } from './char-diff.js';
+import { ChatMemory, Sources } from './memory/ChatMemory.js';
 import type { ConversationSession } from './conversation-session.js';
 import { FullTextResults } from './FullTextResults.js';
 import { Icon, type IconName } from './Icon.js';
@@ -73,6 +75,8 @@ import { useWorkFrameOf, type WorkMode } from './work-v2.js';
 
 export interface YejianPanelProps extends AiPanelProps {
   conversation: ConversationSession;
+  client: CreatorHubClient;
+  projectIds?: readonly string[];
   workId: string;
   /** The text is selected (not only a caret) in the editor. */
   selected: boolean;
@@ -1202,6 +1206,7 @@ export function YejianPanel(props: YejianPanelProps) {
         />,
       );
     }
+    if (m.memory_used?.length) out.push(<Sources key={'sources-' + m.id} used={m.memory_used} />);
     return out;
   };
 
@@ -1644,6 +1649,16 @@ export function YejianPanel(props: YejianPanelProps) {
               </div>
             </TriggerMenuContent>
           </TriggerMenu>
+          <ChatMemory
+            value={s.memory}
+            onChange={(next) => {
+              conversation.setMemory(next);
+            }}
+            client={props.client}
+            workId={workId}
+            projectIds={props.projectIds}
+            disabled={busy}
+          />
           <div className="yj-bfoot">
             <TargetChip
               shown={shown}

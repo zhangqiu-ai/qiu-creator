@@ -12,6 +12,7 @@ import {
   writeLastCategory,
   type SettingsCategory,
 } from './SettingsNav.js';
+import { MemorySettings } from './memory/MemorySettings.js';
 import { SearchSettings } from './SearchSettings.js';
 import type { SettingsSection } from './navigation.js';
 import { focusHeading } from './page-focus.js';
@@ -559,6 +560,7 @@ export function SettingsPage({
 
             {cat === 'agents' && <AgentsSettings client={client} />}
 
+            {cat === 'memory' && <MemorySettings key={dataEpoch} client={client} />}
             {cat === 'search' && <SearchSettings client={client} />}
 
             {cat === 'about' && (

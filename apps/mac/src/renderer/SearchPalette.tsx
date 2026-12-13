@@ -15,6 +15,7 @@ import { ASSET_KIND, WORK_TYPE } from './format.js';
 import { Icon, type IconName } from './Icon.js';
 import type { MessageKey } from '@qiu-creator/i18n';
 import { t } from './i18n.js';
+import { m } from './memory/messages.js';
 import type { SettingsSection } from './navigation.js';
 
 /*
@@ -54,10 +55,11 @@ interface Static {
   target: PaletteTarget;
 }
 
-const SETTINGS: readonly [SettingsSection | null, MessageKey, IconName][] = [
+const SETTINGS: readonly [SettingsSection | null, MessageKey | (() => string), IconName][] = [
   [null, 'shell.navSettings', 'settings'],
   ['appearance', 'settings.catAppearance', 'appearance'],
   ['ai', 'settings.catAi', 'spark'],
+  ['memory', () => m('title'), 'follow'],
   ['publish', 'draft.catPublish', 'send'],
   ['agents', 'agents.catAgents', 'robot'],
   ['search', 'settings.catSearch', 'search'],
@@ -198,7 +200,7 @@ export function SearchPalette({
   const promptRows = needle === '' ? [] : prompts.filter((p) => fold(p.name).includes(needle));
   const settingRows: Static[] = SETTINGS.map(([section, key, icon]) => ({
     value: `settings:${section ?? ''}`,
-    label: t(key),
+    label: typeof key === 'function' ? key() : t(key),
     icon,
     target: { kind: 'settings' as const, section },
   })).filter((s) => matches(s.label));

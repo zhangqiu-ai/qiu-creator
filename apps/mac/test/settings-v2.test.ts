@@ -69,13 +69,14 @@ describe('設定 categories', () => {
       '本機服務',
       '備份與還原',
       'AI 服務',
+      '記憶與提醒',
       '發布帳號',
       'Agent 與 MCP',
       '資料夾',
       '素材搜尋',
       '關於',
     ]);
-    expect(Object.keys(CATEGORY_HEADING)).toHaveLength(9);
+    expect(Object.keys(CATEGORY_HEADING)).toHaveLength(10);
   });
 
   it('reopens on the category shown last, and on 外觀 when nothing (valid) is stored (QC-057)', () => {
