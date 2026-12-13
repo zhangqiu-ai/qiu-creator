@@ -6,6 +6,36 @@
 
 針對性驗證通過。Mobile 90、i18n 33、Mac 服務 6 檔 70 項；Playwright `mobile-assistant-api` 一般、動效、v1 各 6/6。三套件型別、改檔 ESLint／Prettier、iOS 匯出、模擬器建置。iOS 27 隔離模擬器使用 AXe 驗證查詢、起草、續接、插圖、編輯與設置。XCTest 因等待閒置中止。真機中文鍵盤動效、相簿、iPad、外部模型與發版為 NOT_VERIFIED。
 
+## QC-255: ChatGPT 100% 復刻版 iOS 27 模擬器原生建置與 5 場景視覺驗收
+
+**Priority:** P0 | **Assignee:** qc-mobile | **Tags:** mobile, verification, ui
+
+**Done:** 2026-12-13。完成 `react-native-keyboard-controller ^1.25.0` 原生 CocoaPods 自動連結（119 pods，`xcodebuild` Debug 模擬器建置成功）並於 iOS 27.0 模擬器（`qiu-creator iPhone`）實測連線臨時 `mac-server` 驗收 5 大場景（0 RedBox、0 Crash、0 視覺瑕疵）：（1）首頁 `#FCFCFC` 畫布＋`44×44pt` 浮動玻璃鈕＋3 層露邊純白堆疊卡＋`50pt` 玻璃輸入膠囊；（2）堆疊卡點擊／上拉展開為全寬 `46pt` 純白 CTA 卡片牆且左上鍵平滑 morph 為 `×`；（3）聚焦輸入時游標由置中平滑切回左對齊；（4）Bot 頁頂部漸進高斯模糊罩柔和虛化捲動氣泡＋懸浮 `Bot` 頭像膠囊＋`#039CFE` 亮藍使用者氣泡＋`#F0F0F0` 無雜訊 AI 氣泡；（5）工具 Grid `#F3F3F3` 畫布＋純白 `24pt` 浮卡＋8 色圓角徽章＋`50pt` 玻璃搜尋膠囊。臨時服務、Metro 與 `/tmp/qc255-home` 已清理完畢。
+
+## QC-254: Bot 頁 ChatGPT Dot 風格氣泡、長按原生選單與居中回底玻璃鈕
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** mobile, ui, ai
+
+**Done:** 2026-12-13。重構 `SharedBotConversation.tsx`：（1）使用者氣泡升級為 `#039CFE` 亮藍膠囊＋純白 `16pt` 字與最新輪 `Seen` 時間戳，AI 回覆改為 `#F0F0F0`／`#1C1C1E` 柔和 `22pt` 圓角氣泡；（2）移除每則訊息下方的雜亂複製／ⓘ線框列，改為長按觸發原生 `ActionSheetIOS`（複製／技術細節／重試／取消）；（3）新增滾動離底 >120pt 自動浮現的居中 `36×36pt` 玻璃 `↓` 回底圓鈕並開啟 `keyboardDismissMode="interactive"`。驗證：Prettier、ESLint（0 錯）、typecheck、單元測試 110/110 與 iOS bundle（2,332 模組）全綠。
+
+## QC-252: 60fps 鍵盤鎖步引擎（react-native-keyboard-controller）與 AiBotScreen ChatGPT 全面還原
+
+**Priority:** P0 | **Assignee:** qc-mobile | **Tags:** mobile, ui, motion, bugfix
+
+**Done:** 2026-12-13。導入 `react-native-keyboard-controller ^1.25.0`（MIT，已登記於 `docs/dependencies.md`），於 `app/_layout.tsx` 包裝 `<KeyboardProvider>` 並重寫 `useChatViewport.ts` 為單一公式 UI 執行緒 GPU `translateY` 60fps 鎖步驅動（恆定 `8pt` 鍵盤間距，根治 Bot 頁 `100pt` 疊字彈跳與首頁 `180pt` 白縫），全部對話容器啟用 `keyboardDismissMode="interactive"` 與開鍵盤自動捲底。同步將 `AiBotScreen.tsx` 升級為 `#FCFCFC` 畫布、頂底 `ProgressiveBlurOverlay`、`44×44pt` `FloatingGlassButton`、Bot／作品 `FloatingGlassPill`、串接 `HomeWelcome` 展開態 `=`↔`×` Morph、`50pt` 液態玻璃輸入膠囊與 `#039CFE`/`#F0F0F0` 氣泡。驗證：Prettier、ESLint（0 錯）、typecheck、單元測試 111/111（含 `chat-viewport.test.ts`）與 iOS bundle（2,394 模組）全綠。
+
+## QC-253: 首頁真物理 3 層堆疊卡片牆（Reanimated 連續上拉展開與彈簧回彈）
+
+**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** mobile, ui, motion
+
+**Done:** 2026-12-13。重寫 `HomeWelcome.tsx` 為 ChatGPT 風格 3 層露邊純白實體疊卡（`24pt` 圓角、`0.5pt` 描邊、柔和陰影），以 `react-native-reanimated`＋RNGH v3（`usePanGesture`/`useTapGesture`）實現點擊與 `160pt` 連續上拉展開、未達閾值阻尼彈簧回彈、展開後呈現含全寬 `46pt` 純白 CTA 膠囊的完整建議卡片牆，並新增 `expanded`/`onExpandedChange` 受控介面與 Reduce Motion 支援。設計參考庫 `qiuge-design`（commit `a006ed5`）已查，無新增適用卡片。驗證：Prettier、ESLint（0 錯）、typecheck、單元測試 108/108 與 iOS bundle（2,330 模組）全綠。
+
+## QC-251: 全域光影層級反轉、Liquid Glass 浮動外殼、漸進模糊罩、工具 Grid 與滑動 TabBar
+
+**Priority:** P0 | **Assignee:** qc-mobile | **Tags:** mobile, ui, motion
+
+**Done:** 2026-12-13。對齊 ChatGPT iOS 材質與光影層級：（1）新增 `ProgressiveBlurOverlay.tsx`（頂／底漸進高斯模糊＋14 階淡出罩）與 `FloatingGlassButton.tsx`（`44×44pt` 純白玻璃圓鈕與 `FloatingGlassPill`）；（2）`ToolsScreen.tsx` 改為 `#F3F3F3` 畫布＋純白 `24pt` 浮卡＋8 色圓角圖示徽章＋底部長按提示＋`50pt` 玻璃搜尋膠囊；（3）`WorksScreen.tsx` 改為 `#FCFCFC` 畫布＋純白浮卡＋漸進模糊罩；（4）`LiquidGlassTabBar.tsx` 在嚴守無 Reanimated 護欄下，以 RN `Animated`＋`PanResponder` 實作按住橫向滑動（Scrubbing）切換分頁＋觸覺回饋與平滑鍵盤退場。驗證：Prettier、ESLint（0 錯）、typecheck、單元測試 107/107（含 `launch-safety.test.ts`）與 iOS bundle（2,332 模組）全綠。
+
 ## QC-250: iOS 27.0 模擬器 5 項關鍵實測驗收與全螢幕 AI 助手極簡返回鍵修正
 
 **Priority:** P0 | **Assignee:** qc-mobile | **Tags:** mobile, verification, ui

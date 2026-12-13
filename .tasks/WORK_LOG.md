@@ -6,6 +6,14 @@
 
 - 完成查詢、建稿、續接、列表、插圖、回收站版本保護與原生版本顯示。依 QC-078 使用「回收站」名稱。模擬器實測同名稿、重啟、連發三次問候與插圖，修正起草按鈕截字和素材重複計數。HEIC 並行錯誤重現後改按編碼判定，三條 Playwright 專項全過。測試僅用臨時資料及假模型，未發版。
 
+## 2026-12-13 · 完成 ChatGPT 100% 復刻五波升級（QC-251 ～ QC-255）
+
+- **QC-251**：新增 `ProgressiveBlurOverlay` 與 `FloatingGlassButton`，反轉工具 Grid（`#F3F3F3`＋純白 `24pt` 浮卡＋8 色徽章）與作品庫光影層級，並為 `LiquidGlassTabBar` 補上按住橫向滑動切換（107/107 測試過）。
+- **QC-253**：重寫 `HomeWelcome` 為 3 層露邊純白實體疊卡，支援連續上拉展開／彈簧回彈與全寬 `46pt` 純白 CTA 卡片牆（108/108 測試過）。
+- **QC-254**：重構 `SharedBotConversation` 為 `#039CFE` 亮藍＋`#F0F0F0` 柔灰氣泡、長按原生選單與居中 `36×36pt` 玻璃 `↓` 回底圓鈕（110/110 測試過）。
+- **QC-252**：接入 `react-native-keyboard-controller ^1.25.0` 實現 60fps GPU 鍵盤鎖步＋`interactive` 下拉收起，並完成 `AiBotScreen` 頂底漸進模糊、`Bot` 懸浮頭像膠囊、`=`↔`×` Morph 與 `50pt` 液態玻璃輸入膠囊（111/111 測試過）。
+- **QC-255**：iOS 27.0 模擬器完成原生 CocoaPods 連結建置與 5 場景目視驗收（0 RedBox／0 Crash／0 瑕疵），進入 TestFlight 發布。
+
 ## 2026-12-11 · 合併 QC-250 iOS 27.0 模擬器 5 項關鍵實測驗收與極簡返回鍵修正
 
 - 於深色系統＋淺色 App 下完成 5 張模擬器關鍵截圖驗收（狀態列黑字清晰、3-Tab＋AI 圓球、全螢幕 AI 助手無底欄、素材 3 欄尾項等寬、連線狀態一致，0 RedBox／0 Crash），並修正 AI 助手返回鍵為 `headerBackButtonDisplayMode: 'minimal'`；60/60 單元測試全綠，進入 TestFlight 新版發布。
