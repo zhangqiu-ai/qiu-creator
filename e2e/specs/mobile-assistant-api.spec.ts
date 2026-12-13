@@ -310,34 +310,43 @@ test('相簿上傳依內容辨識 HEIC 與已轉成 JPEG 的同名照片，簽�
 });
 
 test('手機首頁可連續討論，重送不重複計費，作品和共用 Bot 分開', async ({ desktop, client }) => {
-  const { backend, upstream } = desktop;
+  const { upstream } = desktop;
   await enableFakeAI(desktop);
   const model = { provider: 'anthropic', model: 'claude-opus-5-5' } as const;
   const baseline = await countArticles(client, '有幾篇文章？');
   const bot = await client.bot.list();
-  const first = homeRequest('給我一個短文題目', [], model, 'zh-Hant', 'home-question-1');
-  upstream.script('anthropic', ok('anthropic', '雨水花園'));
-  const send = () => client.ai.submit(first.input, { idempotencyKey: first.key });
-  const { job } = await send();
-  await backend.ai.drain();
-  expect((await send()).job.id).toBe(job.id);
-  const answer = await client.ai.job(job.id);
-  expect(answer).toMatchObject({
-    status: 'succeeded',
-    work_id: null,
-    result: { text: '雨水花園' },
-  });
-  const follow = homeRequest(
-    '縮成兩個字',
-    [{ query: first.text, reply: answer.result?.text ?? '' }],
-    model,
-    'zh-Hant',
-    'home-question-2',
-  );
-  upstream.script('anthropic', ok('anthropic', '雨園'));
-  const second = await client.ai.submit(follow.input, { idempotencyKey: follow.key });
-  await backend.ai.drain();
-  expect((await client.ai.job(second.job.id)).result?.text).toBe('雨園');
+  const memory = { memory_mode: 'normal', session_id: crypto.randomUUID() } as const;
+  const conversation = { channel: 'home', session_id: memory.session_id } as const;
+  const answer = (reply: string) =>
+    ok(
+      'anthropic',
+      JSON.stringify({
+        action: 'answer',
+        title: '',
+        markdown: '',
+        reply,
+        prepare: false,
+        watch: false,
+        platforms: [],
+      }),
+    );
+  const first = homeRequest('給我一個短文題目', memory, model, 'zh-Hant', 'home-question-1');
+  upstream.script('anthropic', answer('雨水花園'));
+  const send = () => client.bot.send(first.input);
+  const job = await send();
+  await expect
+    .poll(async () => (await client.bot.list(conversation)).items)
+    .toMatchObject([{ id: job.id, status: 'succeeded', work_id: null, reply: '雨水花園' }]);
+  expect((await send()).id).toBe(job.id);
+  const follow = homeRequest('縮成兩個字', memory, model, 'zh-Hant', 'home-question-2');
+  upstream.script('anthropic', answer('雨園'));
+  const second = await client.bot.send(follow.input);
+  await expect
+    .poll(async () => (await client.bot.list(conversation)).items)
+    .toMatchObject([
+      { id: second.id, status: 'succeeded', work_id: null, reply: '雨園' },
+      { id: job.id },
+    ]);
   expect(upstream.for('anthropic')).toHaveLength(2);
   expect(JSON.stringify(upstream.for('anthropic')[1])).toContain('雨水花園');
   expect(await countArticles(client, '有幾篇文章？')).toEqual(baseline);
