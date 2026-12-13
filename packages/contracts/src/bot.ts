@@ -1,6 +1,6 @@
 import { MemoryUseSchema, MemoryOptions } from './memory.js';
 import { z } from 'zod';
-import { IdSchema, TimestampSchema } from './entities.js';
+import { IdSchema, TimestampSchema, WorkTypeSchema } from './entities.js';
 import { AiLanguageRequestShape } from './ai-prompts.js';
 import { AiProviderSchema } from './ai.js';
 import { IdempotencyKeySchema } from './imports.js';
@@ -11,7 +11,23 @@ export const BotStepSchema = z.object({
   status: z.enum(['running', 'waiting', 'succeeded', 'failed', 'cancelled']),
   detail: z.string(),
 });
+export const BotResolveSchema = z.strictObject({
+  confirmation_id: IdSchema,
+  approve: z.boolean(),
+});
+export type BotResolve = z.infer<typeof BotResolveSchema>;
 export const BotTaskSchema = z.object({
+  confirmation: z
+    .strictObject({
+      id: IdSchema,
+      kind: z.enum(['reminder', 'memory']),
+      summary: z.string(),
+      expires_at: TimestampSchema,
+    })
+    .optional(),
+  results: z
+    .array(z.strictObject({ id: IdSchema, title: z.string(), type: WorkTypeSchema }))
+    .optional(),
   memory_used: z.array(MemoryUseSchema).optional(),
   id: IdSchema,
   seq: z.number().int().positive(),

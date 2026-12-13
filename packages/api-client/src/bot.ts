@@ -2,6 +2,7 @@ import {
   BotPageSchema,
   BotTaskSchema,
   type BotPage,
+  type BotResolve,
   type BotTask,
   type BotSendRequest,
 } from '@qiu-creator/contracts';
@@ -15,6 +16,7 @@ export interface CreatorHubBotApi {
     limit?: number;
   }): Promise<BotPage>;
   send(input: BotSendRequest): Promise<BotTask>;
+  resolve(id: string, input: BotResolve): Promise<BotTask>;
   cancel(id: string): Promise<BotTask>;
 }
 export function createBotApi(ctx: Ctx): CreatorHubBotApi {
@@ -29,6 +31,8 @@ export function createBotApi(ctx: Ctx): CreatorHubBotApi {
       return call(ctx, BotPageSchema, 'GET', params.size ? base + '?' + params.toString() : base);
     },
     send: (input) => call(ctx, BotTaskSchema, 'POST', base, input),
+    resolve: (id, input) =>
+      call(ctx, BotTaskSchema, 'POST', base + '/' + encodeURIComponent(id) + '/resolve', input),
     cancel: (id) =>
       call(ctx, BotTaskSchema, 'POST', base + '/' + encodeURIComponent(id) + '/cancel', {}),
   };
