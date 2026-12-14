@@ -111,6 +111,11 @@ export const MCP_EXCLUDED: Readonly<Record<string, string>> = {
   'POST /api/v1/bot/tasks/:id/resolve': 'Private confirmation by the owner or a paired device',
   'POST /api/v1/bot/tasks/:id/cancel':
     'Only the owner and paired devices can interrupt delegated work',
+  // mobile-bot-cleanup-api: removing Bot messages is done by hand in the app.
+  'DELETE /api/v1/bot/tasks/:id/text':
+    '刪除對話是使用者在介面上手動做的，不交給外部 Agent (recall: owner and paired devices only)',
+  'DELETE /api/v1/bot/tasks/:id/reply':
+    '刪除對話是使用者在介面上手動做的，不交給外部 Agent (delete a reply: owner and paired devices only)',
   // QC-208: 頁間. Agents read the conversation with work_conversation_get.
   'POST /api/v1/works/:id/conversation/messages':
     'owner only: Agent 不代替作者驅動 App 內助手，改正文走 `work_update_body`',

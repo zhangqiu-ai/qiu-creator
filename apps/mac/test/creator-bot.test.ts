@@ -44,7 +44,9 @@ function fixture(items: BotTask[] = []) {
   const send = vi.fn<CreatorHubBotApi['send']>();
   const cancel = vi.fn<CreatorHubBotApi['cancel']>();
   const resolve = vi.fn<CreatorHubBotApi['resolve']>();
-  const session = new CreatorBotSession({ list, send, cancel, resolve });
+  const recall = vi.fn<CreatorHubBotApi['recall']>();
+  const deleteReply = vi.fn<CreatorHubBotApi['deleteReply']>();
+  const session = new CreatorBotSession({ list, send, cancel, resolve, recall, deleteReply });
   return { session, list, send, cancel, resolve };
 }
 

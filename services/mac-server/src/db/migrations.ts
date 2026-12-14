@@ -1080,6 +1080,17 @@ export const migrations: readonly Migration[] = [
     `,
   },
   { id: '0035', name: 'shared_memory', sql: MEMORY_SQL + REMINDER_SQL },
+  {
+    id: '0036',
+    name: 'bot_message_removal',
+    sql: /* sql */ `
+      -- mobile-bot-cleanup-api: the author recalls their message or deletes a
+      -- reply. Soft delete per part of a turn; columns only. See
+      -- BOT_MESSAGE_REMOVAL_ROLLBACK_SQL.
+      ALTER TABLE bot_tasks ADD COLUMN text_recalled_at TEXT;
+      ALTER TABLE bot_tasks ADD COLUMN reply_deleted_at TEXT;
+    `,
+  },
 ];
 
 /**
@@ -1390,4 +1401,23 @@ export const PAIRED_DEVICES_ROLLBACK_SQL = /* sql */ `
 export const CREATOR_BOT_ROLLBACK_SQL = /* sql */ `
   DROP TABLE bot_tasks;
   DELETE FROM schema_migrations WHERE id = '0034';
+`;
+
+/**
+ * Undoes `0036_bot_message_removal`. An older build would show recalled and
+ * deleted messages again, so the removal is made permanent first and cannot be
+ * undone: turns with both parts removed are deleted, a recalled message loses
+ * its text and a deleted reply its text, card and results.
+ */
+export const BOT_MESSAGE_REMOVAL_ROLLBACK_SQL = /* sql */ `
+  DELETE FROM bot_tasks WHERE text_recalled_at IS NOT NULL AND reply_deleted_at IS NOT NULL;
+  UPDATE bot_tasks SET state = json_set(state, '$.task.text', '')
+    WHERE text_recalled_at IS NOT NULL;
+  UPDATE bot_tasks
+    SET state = json_remove(json_set(state, '$.task.reply', ''),
+                            '$.task.confirmation', '$.task.results')
+    WHERE reply_deleted_at IS NOT NULL;
+  ALTER TABLE bot_tasks DROP COLUMN reply_deleted_at;
+  ALTER TABLE bot_tasks DROP COLUMN text_recalled_at;
+  DELETE FROM schema_migrations WHERE id = '0036';
 `;

@@ -45,6 +45,8 @@ function session(api: Partial<Api>) {
     send: () => Promise.reject(new Error('Unexpected send')),
     cancel: () => Promise.reject(new Error('Unexpected cancel')),
     resolve: () => Promise.reject(new Error('Unexpected confirmation')),
+    recall: () => Promise.reject(new Error('Unexpected recall')),
+    deleteReply: () => Promise.reject(new Error('Unexpected delete')),
     ...api,
   });
 }

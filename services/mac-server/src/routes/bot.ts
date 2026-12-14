@@ -1,4 +1,5 @@
 import {
+  BotMessageRemovalSchema,
   BotPageSchema,
   BotResolveSchema,
   BotQuerySchema,
@@ -61,6 +62,31 @@ export function registerBotRoutes(app: App, bot: BotService) {
       },
     },
     (req) => bot.resolve(req.params.id, req.body, requirePrincipal(req.principal)),
+  );
+  // mobile-bot-cleanup-api: a task is one turn, the author's message and the reply.
+  app.delete(
+    '/api/v1/bot/tasks/:id/text',
+    {
+      schema: {
+        description:
+          "Recall the author's message: it leaves the history and later turns' context (soft delete, no time limit). A turn still in progress is stopped and its unfinished reply removed too; a finished reply stays. Repeating returns 200 with `already: true`. Emits `bot.changed` (`data.change: message_removed`).",
+        params: z.object({ id: IdSchema }),
+        response: { 200: BotMessageRemovalSchema, ...errors },
+      },
+    },
+    (req) => bot.removeMessage(req.params.id, 'text', requirePrincipal(req.principal)),
+  );
+  app.delete(
+    '/api/v1/bot/tasks/:id/reply',
+    {
+      schema: {
+        description:
+          "Delete the reply: it leaves the history and later turns' context (soft delete). A turn still in progress is stopped first. Reminders, memories and work edits it made are kept and listed in `kept_side_effects`. Repeating returns 200 with `already: true`. Emits `bot.changed` (`data.change: message_removed`).",
+        params: z.object({ id: IdSchema }),
+        response: { 200: BotMessageRemovalSchema, ...errors },
+      },
+    },
+    (req) => bot.removeMessage(req.params.id, 'reply', requirePrincipal(req.principal)),
   );
   app.post(
     '/api/v1/bot/tasks/:id/cancel',

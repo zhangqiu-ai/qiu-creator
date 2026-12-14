@@ -149,6 +149,8 @@ const DEVICE_EXTRA_ROUTES = new Set([
   'POST /api/v1/bot/tasks',
   'POST /api/v1/bot/tasks/:id/cancel',
   'POST /api/v1/bot/tasks/:id/resolve',
+  'DELETE /api/v1/bot/tasks/:id/text',
+  'DELETE /api/v1/bot/tasks/:id/reply',
   // Read-only AI provider/defaults/settings/usage status (no secrets, no key/consent mutations)
   'GET /api/v1/ai/providers',
   'HEAD /api/v1/ai/providers',

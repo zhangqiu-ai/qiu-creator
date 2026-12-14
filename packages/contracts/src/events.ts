@@ -137,7 +137,11 @@ export const ChangeActionSchema = z.enum([
   'semantic_model.progress',
   /** Reminders or goals changed (entity `system`, id `reminders`); clients resync local schedules. */
   'reminders.changed',
-  /** Shared Bot conversation changed (entity `system`, id `bot`); clients refresh Bot history. */
+  /**
+   * Shared Bot conversation changed (entity `system`, id `bot`); clients refresh Bot history.
+   * A recalled or deleted message carries `data.change: 'message_removed'`, `task_id`,
+   * `part` (`text`/`reply`) and `kind` (`recalled`/`deleted`).
+   */
   'bot.changed',
 ]);
 export type ChangeAction = z.infer<typeof ChangeActionSchema>;
