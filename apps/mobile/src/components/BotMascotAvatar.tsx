@@ -13,6 +13,8 @@ import {
   BLINK_CLOSED_SCALE_Y,
   BLINK_CLOSE_DURATION_MS,
   BLINK_DOUBLE_GAP_MS,
+  BREATH_FLOAT_UNITS,
+  BREATH_SCALE_AMPLITUDE,
   BLINK_OPEN_DURATION_MS,
   BOT_MASCOT_DEFAULT_EYE_COLOR,
   BOT_MASCOT_DEFAULT_SIZE,
@@ -20,7 +22,6 @@ import {
   getScaledMascotMetrics,
   pickNextBlinkPlan,
   pickNextGlancePlan,
-  pickNextPlayfulPlan,
   botMascotBehaviour,
   botMascotTexture,
   petHapticTicks,
@@ -287,14 +288,14 @@ export function BotMascotAvatar({
     }
 
     let active = true;
-    const floatOffset = -0.6 * metrics.scale;
+    const floatOffset = -BREATH_FLOAT_UNITS * metrics.scale;
 
     // 1. Gentle idle breathing loop
     const breatheLoop = Animated.loop(
       Animated.sequence([
         Animated.parallel([
           Animated.timing(breatheScale, {
-            toValue: 1.028,
+            toValue: 1 + BREATH_SCALE_AMPLITUDE,
             duration: 1900,
             easing: EASE_IN_OUT_SINE,
             useNativeDriver: true,
@@ -419,108 +420,8 @@ export function BotMascotAvatar({
       );
       playfulAnimRef.current = nodLoop;
       nodLoop.start();
-    } else {
-      const schedulePlayful = () => {
-        if (!active) return;
-        const plan = pickNextPlayfulPlan(metrics.size, false);
-        playfulTimerRef.current = setTimeout(() => {
-          if (!active) return;
-          const anim =
-            plan.action === 'hop'
-              ? Animated.sequence([
-                  Animated.parallel([
-                    Animated.timing(squishX, {
-                      toValue: plan.squishScaleX,
-                      duration: 85,
-                      easing: EASE_OUT_QUAD,
-                      useNativeDriver: true,
-                    }),
-                    Animated.timing(squishY, {
-                      toValue: plan.squishScaleY,
-                      duration: 85,
-                      easing: EASE_OUT_QUAD,
-                      useNativeDriver: true,
-                    }),
-                  ]),
-                  Animated.parallel([
-                    Animated.timing(hopY, {
-                      toValue: plan.hopOffsetY,
-                      duration: 150,
-                      easing: EASE_OUT_QUAD,
-                      useNativeDriver: true,
-                    }),
-                    Animated.timing(squishX, {
-                      toValue: 0.97,
-                      duration: 150,
-                      useNativeDriver: true,
-                    }),
-                    Animated.timing(squishY, {
-                      toValue: 1.03,
-                      duration: 150,
-                      useNativeDriver: true,
-                    }),
-                  ]),
-                  Animated.parallel([
-                    Animated.spring(hopY, {
-                      toValue: 0,
-                      speed: 18,
-                      bounciness: 10,
-                      useNativeDriver: true,
-                    }),
-                    Animated.spring(squishX, {
-                      toValue: 1,
-                      speed: 18,
-                      bounciness: 8,
-                      useNativeDriver: true,
-                    }),
-                    Animated.spring(squishY, {
-                      toValue: 1,
-                      speed: 18,
-                      bounciness: 8,
-                      useNativeDriver: true,
-                    }),
-                  ]),
-                ])
-              : Animated.sequence([
-                  Animated.parallel([
-                    Animated.timing(squishX, {
-                      toValue: plan.squishScaleX,
-                      duration: 120,
-                      easing: EASE_OUT_QUAD,
-                      useNativeDriver: true,
-                    }),
-                    Animated.timing(squishY, {
-                      toValue: plan.squishScaleY,
-                      duration: 120,
-                      easing: EASE_OUT_QUAD,
-                      useNativeDriver: true,
-                    }),
-                  ]),
-                  Animated.parallel([
-                    Animated.spring(squishX, {
-                      toValue: 1,
-                      speed: 16,
-                      bounciness: 9,
-                      useNativeDriver: true,
-                    }),
-                    Animated.spring(squishY, {
-                      toValue: 1,
-                      speed: 16,
-                      bounciness: 9,
-                      useNativeDriver: true,
-                    }),
-                  ]),
-                ]);
-          playfulAnimRef.current = anim;
-          anim.start(({ finished }) => {
-            if (active && finished) {
-              schedulePlayful();
-            }
-          });
-        }, plan.delayMs);
-      };
-      schedulePlayful();
     }
+    // No idle hops or bobs (IDLE_PLAYFUL_ENABLED): the Bot only plays when someone plays with it.
 
     return () => {
       active = false;

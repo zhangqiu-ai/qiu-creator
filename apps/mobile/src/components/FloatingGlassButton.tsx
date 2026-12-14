@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { chatPalette } from '../theme/chatPalette';
 import { useTheme } from '../theme/theme';
-import { LiquidGlassView, useReduceTransparency } from './LiquidGlassView';
+import { canUseNativeLiquidGlass, LiquidGlassView, useReduceTransparency } from './LiquidGlassView';
 
 /** Standard top offset below safe-area inset so all floating headers align at y ≈ 62pt on Pro Max. */
 export const FLOATING_HEADER_TOP_OFFSET = 8;
@@ -51,6 +51,8 @@ export function FloatingGlassButton({
   const surfaceBg = reduceTransparency ? (isDark ? '#282828' : '#FFFFFF') : chat.glass;
   const borderColor = chat.glassBorder;
   const radius = size / 2;
+  // System glass (as the composer): refraction and its own rim, nothing painted over it.
+  const realGlass = !reduceTransparency && canUseNativeLiquidGlass();
 
   return (
     <Pressable
@@ -78,17 +80,11 @@ export function FloatingGlassButton({
         radius={radius}
         elevated={false}
         isInteractive
-        tintColor={surfaceBg}
+        tintColor={realGlass ? undefined : surfaceBg}
         contentStyle={[
           styles.buttonContent,
-          {
-            width: size,
-            height: size,
-            borderRadius: radius,
-            backgroundColor: surfaceBg,
-            borderWidth: 0.5,
-            borderColor,
-          },
+          { width: size, height: size, borderRadius: radius },
+          realGlass ? null : { backgroundColor: surfaceBg, borderWidth: 0.5, borderColor },
           contentStyle,
         ]}
       >

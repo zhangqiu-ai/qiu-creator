@@ -48,16 +48,28 @@ export const BOT_MASCOT_DEFAULT_SIZE = 24;
 export const BOT_MASCOT_DEFAULT_COLOR = '#039CFE';
 export const BOT_MASCOT_DEFAULT_EYE_COLOR = '#FFFFFF';
 
-export const BLINK_INTERVAL_RANGE_MS = { min: 2400, max: 5600 } as const;
-export const BUSY_BLINK_INTERVAL_RANGE_MS = { min: 1900, max: 4400 } as const;
-export const DOUBLE_BLINK_PROBABILITY = 0.22;
+/*
+ * Idle tempo (mobile-bot-parity feedback, 2026-12-14): a calm Bot. It blinks every 5–9 s and
+ * double-blinks rarely, glances around every 15–25 s, breathes barely visibly (about 1%), and
+ * does no playful hops unless someone plays with it. Busy, it is quicker, but never more than
+ * twice as quick.
+ */
+export const BLINK_INTERVAL_RANGE_MS = { min: 5000, max: 9000 } as const;
+export const BUSY_BLINK_INTERVAL_RANGE_MS = { min: 2500, max: 4500 } as const;
+export const DOUBLE_BLINK_PROBABILITY = 0.08;
+/** Breathing: the body grows by this share at the top of a breath (about 1%). */
+export const BREATH_SCALE_AMPLITUDE = 0.01;
+/** Breathing: how far the body floats up, in 24pt face units. */
+export const BREATH_FLOAT_UNITS = 0.25;
+/** No idle hops or bobs: the Bot only plays when someone plays with it. */
+export const IDLE_PLAYFUL_ENABLED = false;
 export const BLINK_CLOSED_SCALE_Y = 0.12;
 export const BLINK_CLOSE_DURATION_MS = 65;
 export const BLINK_OPEN_DURATION_MS = 75;
 export const BLINK_DOUBLE_GAP_MS = 105;
 
-export const GLANCE_INTERVAL_RANGE_MS = { min: 1800, max: 4200 } as const;
-export const BUSY_GLANCE_INTERVAL_RANGE_MS = { min: 1100, max: 2500 } as const;
+export const GLANCE_INTERVAL_RANGE_MS = { min: 15000, max: 25000 } as const;
+export const BUSY_GLANCE_INTERVAL_RANGE_MS = { min: 7500, max: 12500 } as const;
 
 export const PLAYFUL_INTERVAL_RANGE_MS = { min: 6000, max: 11000 } as const;
 export const BUSY_PLAYFUL_INTERVAL_RANGE_MS = { min: 4200, max: 7800 } as const;

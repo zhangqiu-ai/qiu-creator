@@ -96,11 +96,12 @@ import {
   type HeaderMenuEvent,
 } from '../lib/headerMenu';
 
-/** The header row starts this far below the top inset. */
-const HEADER_TOP = 8;
-const HERO_TAG_HEIGHT = 30;
-/** The header's veil reaches this far below the header. */
-const HEADER_VEIL_EXTRA = 50;
+/** The header row starts this far below the top inset (the Bot sits close to it). */
+const HEADER_TOP = 4;
+/** The name pill, in proportion to the 56pt Bot. */
+const HERO_TAG_HEIGHT = 24;
+/** The header's veil reaches this far below the name pill, fading out over it. */
+const HEADER_VEIL_EXTRA = 12;
 /** After a menu item, the sheet opens once the menu's modal has closed. */
 const MENU_HANDOFF_MS = 220;
 /** The Bot (72pt) and its name tag, pressed over its lower quarter. */
@@ -1869,7 +1870,8 @@ function AssistantSession({
         Boolean(feed.actionError) ||
         Boolean(feed.syncError)));
   // The 72pt Bot and its name tag (Home and Bot alike).
-  const topHeaderClearance = topInset + HEADER_TOP + HERO_HEIGHT + 10;
+  // Down to the name pill's lower edge.
+  const topHeaderClearance = topInset + HEADER_TOP + HERO_HEIGHT;
   const bottomBlurHeight = closedComposerMargin + DEFAULT_COMPOSER_HEIGHT + 34;
   const sharedContentInsetBottom = closedComposerMargin + DEFAULT_COMPOSER_HEIGHT + 24;
   // The return-to-latest button floats 12pt above the composer (its dock adds 4pt on top).
@@ -1965,7 +1967,7 @@ function AssistantSession({
             model={selectedModel}
             outputLanguage={outputLanguage}
             // Unscrolled, the first message sits fully below the header's veil.
-            contentInsetTop={hasTopBanner ? 12 : topHeaderClearance + HEADER_VEIL_EXTRA - 10}
+            contentInsetTop={hasTopBanner ? 12 : topHeaderClearance + HEADER_VEIL_EXTRA + 4}
             contentInsetBottom={sharedContentInsetBottom}
             scrollButtonBottom={sharedScrollButtonBottom}
             viewport={viewport}
@@ -2281,8 +2283,8 @@ function AssistantSession({
         edge="top"
         canvasColor={canvas}
         height={topHeaderClearance + HEADER_VEIL_EXTRA}
-        // Fully veiled down to the name pill's lower edge, then fading.
-        hold={(topHeaderClearance - 10) / (topHeaderClearance + HEADER_VEIL_EXTRA)}
+        // Fully veiled down to the name pill's lower edge, then fading within 12pt.
+        hold={topHeaderClearance / (topHeaderClearance + HEADER_VEIL_EXTRA)}
         style={styles.topBlurOverlay}
       />
 
@@ -2339,16 +2341,20 @@ function AssistantSession({
                 },
               ]}
             >
+              {/* System glass like the composer (nothing painted over it); else a blur. */}
               <LiquidGlassView
                 radius={HERO_TAG_HEIGHT / 2}
                 elevated={false}
-                tintColor={heroTagSurfaceBg}
+                tintColor={realGlass ? undefined : heroTagSurfaceBg}
                 contentStyle={[
                   styles.heroTagPill,
-                  {
-                    backgroundColor: heroTagSurfaceBg,
-                    borderColor: heroTagBorderColor,
-                  },
+                  realGlass
+                    ? null
+                    : {
+                        backgroundColor: heroTagSurfaceBg,
+                        borderColor: heroTagBorderColor,
+                        borderWidth: StyleSheet.hairlineWidth,
+                      },
                 ]}
               >
                 <Text numberOfLines={1} style={[styles.heroTagText, { color: colors.ink }]}>
@@ -3654,19 +3660,18 @@ const styles = StyleSheet.create({
   },
   heroTagPill: {
     minHeight: HERO_TAG_HEIGHT,
-    paddingHorizontal: 12,
-    paddingVertical: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 2,
     borderRadius: HERO_TAG_HEIGHT / 2,
     borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
   heroTagText: {
-    fontSize: 17,
-    lineHeight: 22,
+    fontSize: 14,
+    lineHeight: 18,
     fontWeight: '700',
-    letterSpacing: -0.2,
+    letterSpacing: -0.15,
   },
   homeAnchorRow: {
     flexDirection: 'row',

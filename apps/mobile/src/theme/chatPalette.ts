@@ -64,7 +64,8 @@ export function chatPalette(isDark: boolean): ChatPalette {
 /** Sizes shared by the conversation pages (points). */
 export const CHAT_METRICS = {
   headerButton: 46,
-  heroAvatar: 72,
+  /** The header's Bot (the spec's 72pt, made compact on feedback: about 56pt). */
+  heroAvatar: 56,
   /** Measured from the reference (the spec's 「約 58」 does not match it). */
   composerHeight: 48,
   composerSideInset: 16,

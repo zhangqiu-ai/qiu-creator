@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  BLINK_INTERVAL_RANGE_MS,
+  BREATH_SCALE_AMPLITUDE,
+  BUSY_BLINK_INTERVAL_RANGE_MS,
+  BUSY_GLANCE_INTERVAL_RANGE_MS,
+  DOUBLE_BLINK_PROBABILITY,
+  GLANCE_INTERVAL_RANGE_MS,
+  IDLE_PLAYFUL_ENABLED,
+  pickNextBlinkPlan,
+  pickNextGlancePlan,
   BOT_MASCOT_SMOOTH_BELOW,
   botMascotBehaviour,
   botMascotTexture,
@@ -127,5 +136,39 @@ void describe('petting the Bot (mobile-bot-parity feedback)', () => {
     assert.equal(petHapticTicks(0), 0);
     assert.equal(petHapticTicks(PET_HAPTIC_STEP - 1), 0);
     assert.equal(petHapticTicks(PET_HAPTIC_STEP * 3 + 2), 3);
+  });
+});
+
+// Through a function, so a constant's literal type does not make the check look always true.
+const atMost = (value: number, limit: number): boolean => value <= limit;
+
+void describe('calm idle tempo (mobile-bot-parity feedback)', () => {
+  void it('blinks every 5–9 s, double-blinks rarely, glances every 15–25 s', () => {
+    assert.deepEqual(BLINK_INTERVAL_RANGE_MS, { min: 5000, max: 9000 });
+    assert.ok(atMost(DOUBLE_BLINK_PROBABILITY, 0.1));
+    assert.deepEqual(GLANCE_INTERVAL_RANGE_MS, { min: 15000, max: 25000 });
+    for (let i = 0; i < 200; i++) {
+      const blink = pickNextBlinkPlan(false);
+      assert.ok(blink.delayMs >= 5000 && blink.delayMs <= 9000);
+      const glance = pickNextGlancePlan('center', 72, false);
+      assert.ok(glance.delayMs >= 15000 && glance.delayMs <= 25000);
+    }
+  });
+
+  void it('busy is quicker but never more than twice as quick', () => {
+    assert.ok(BUSY_BLINK_INTERVAL_RANGE_MS.min >= BLINK_INTERVAL_RANGE_MS.min / 2);
+    assert.ok(BUSY_BLINK_INTERVAL_RANGE_MS.max >= BLINK_INTERVAL_RANGE_MS.max / 2);
+    assert.ok(BUSY_GLANCE_INTERVAL_RANGE_MS.min >= GLANCE_INTERVAL_RANGE_MS.min / 2);
+    assert.ok(BUSY_GLANCE_INTERVAL_RANGE_MS.max >= GLANCE_INTERVAL_RANGE_MS.max / 2);
+    for (let i = 0; i < 200; i++) {
+      const blink = pickNextBlinkPlan(true);
+      assert.ok(blink.delayMs >= BLINK_INTERVAL_RANGE_MS.min / 2);
+      assert.ok(atMost(blink.delayMs, BLINK_INTERVAL_RANGE_MS.max - 1));
+    }
+  });
+
+  void it('breathes barely visibly and does no playful idle moves', () => {
+    assert.ok(atMost(BREATH_SCALE_AMPLITUDE, 0.01));
+    assert.equal(IDLE_PLAYFUL_ENABLED, false);
   });
 });

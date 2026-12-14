@@ -34,9 +34,9 @@ function stops<T>(items: readonly T[]): Stops<T> {
  * towards the edge, so text turns to fog without a band or a line.
  */
 const BLUR_LAYERS = [
-  { intensity: 10, solid: 0.55, clear: 1, holdSolid: 1, holdClear: 1 },
-  { intensity: 22, solid: 0.35, clear: 0.8, holdSolid: 0.85, holdClear: 0.75 },
-  { intensity: 40, solid: 0.15, clear: 0.55, holdSolid: 0.6, holdClear: 0.45 },
+  { intensity: 10, solid: 0.55, clear: 1, holdClear: 1 },
+  { intensity: 22, solid: 0.35, clear: 0.8, holdClear: 1 },
+  { intensity: 40, solid: 0.15, clear: 0.55, holdClear: 0.8 },
 ] as const;
 
 /**
@@ -68,22 +68,23 @@ const FADE_STOPS: Readonly<Record<'top' | 'bottom', readonly (readonly [number, 
 };
 
 /**
- * With a hold: every layer stays solid up to (a share of) the hold and fades after it, and the
- * page colour stays high through the hold, so blurred colour turns into a soft haze.
+ * With a hold: every layer stays solid through the hold and fades after it (a header puts the
+ * bottom of its name pill there), and the page colour stays high through the hold.
  */
 function heldLayers(hold: number) {
   return BLUR_LAYERS.map((layer) => ({
     intensity: layer.intensity,
-    solid: hold * layer.holdSolid,
+    solid: hold,
     clear: hold + (1 - hold) * layer.holdClear,
   }));
 }
 function heldFade(hold: number): readonly (readonly [number, number])[] {
+  // Dense enough that a blue bubble under the header reads as a faint tint, not a halo.
   return [
-    [0, 0.94],
-    [hold * 0.8, 0.88],
-    [hold, 0.7],
-    [hold + (1 - hold) * 0.5, 0.28],
+    [0, 0.99],
+    [hold * 0.85, 0.97],
+    [hold, 0.92],
+    [hold + (1 - hold) * 0.5, 0.62],
     [1, 0],
   ];
 }

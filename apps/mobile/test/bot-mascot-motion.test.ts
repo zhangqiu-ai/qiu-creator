@@ -100,7 +100,9 @@ void describe('BotMascotAvatar motion choreography', () => {
       pickNextBlinkPlan(false, () => DOUBLE_BLINK_PROBABILITY + 0.01).doubleBlink,
       false,
     );
-    assert.ok(doubleCount > 15 && doubleCount < 85);
+    // Around samples × probability (a seeded RNG, so stable), and rare: well under a quarter.
+    const expected = samples * DOUBLE_BLINK_PROBABILITY;
+    assert.ok(doubleCount > expected * 0.4 && doubleCount < expected * 2);
   });
 
   void it('keeps all randomized eye glances and head tilts within strict scaled bounds', () => {
