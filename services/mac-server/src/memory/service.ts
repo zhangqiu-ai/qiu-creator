@@ -637,21 +637,20 @@ export class MemoryService {
   }
   /**
    * A Bot message was recalled or its reply deleted (mobile-bot-cleanup-api):
-   * stop using it as a source and withdraw memories drawn only from it. Unlike
-   * `purge`, the turn itself, its other half, other sources and reminders tied
-   * to memories stay.
+   * stop using it as a source and withdraw every memory with evidence from it
+   * (a memory is never shown once one of its sources is blocked). Unlike
+   * `purge`, the turn itself, its other half and reminders tied to memories
+   * stay, and the other messages remain usable sources.
    */
   retract(ref: string) {
     this.db.transaction(() => {
       const s = this.source(ref);
       if (s)
         for (const item of this.db
-          .prepare<[string, string], Item>(
-            `SELECT i.* FROM memory_items i JOIN memory_evidence e ON i.id=e.item_id
-             WHERE e.source_id=? AND NOT EXISTS
-               (SELECT 1 FROM memory_evidence o WHERE o.item_id=i.id AND o.source_id<>?)`,
+          .prepare<[string], Item>(
+            'SELECT i.* FROM memory_items i JOIN memory_evidence e ON i.id=e.item_id WHERE e.source_id=?',
           )
-          .all(s.id, s.id)) {
+          .all(s.id)) {
           this.cut(item.id, 'retract');
           this.enqueue(item.id, item.revision, 'withdraw');
         }
