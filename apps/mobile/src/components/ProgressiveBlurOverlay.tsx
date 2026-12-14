@@ -11,6 +11,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { progressiveVeil } from '../lib/progressiveVeil';
 import { useTheme } from '../theme/theme';
 import { useReduceTransparency } from './LiquidGlassView';
 
@@ -26,67 +27,6 @@ function stops<T>(items: readonly T[]): Stops<T> {
   const [a, b, ...rest] = items;
   if (a === undefined || b === undefined) throw new Error('A gradient needs two stops');
   return [a, b, ...rest];
-}
-
-/**
- * Blur layers from the edge inwards: each is opaque up to `solid` and fades out by `clear`
- * (fractions of the veil's height from its edge). Stacked, the blur grows continuously
- * towards the edge, so text turns to fog without a band or a line.
- */
-const BLUR_LAYERS = [
-  { intensity: 10, solid: 0.55, clear: 1, holdClear: 1 },
-  { intensity: 22, solid: 0.35, clear: 0.8, holdClear: 1 },
-  { intensity: 40, solid: 0.15, clear: 0.55, holdClear: 0.8 },
-] as const;
-
-/**
- * How far into the veil the blur reaches. At the bottom only the band below the composer is
- * blurred: the composer is glass and refracts what is behind it itself, and blurring a blue
- * bubble there smeared it into a glow.
- */
-const BLUR_REACH: Readonly<Record<'top' | 'bottom', number>> = { top: 1, bottom: 0.5 };
-
-/** The page colour over the blur, as [fraction from the edge, alpha]. */
-const FADE_STOPS: Readonly<Record<'top' | 'bottom', readonly (readonly [number, number])[]>> = {
-  // Under the status bar and header the content stays faintly visible, as fog.
-  top: [
-    [0, 0.92],
-    [0.25, 0.78],
-    [0.5, 0.48],
-    [0.75, 0.18],
-    [1, 0],
-  ],
-  // Below the composer the page is clear (the tab bar sits on plain page colour); behind the
-  // composer only a light veil, so the messages still refract through its glass.
-  bottom: [
-    [0, 1],
-    [0.47, 0.99],
-    [0.54, 0.45],
-    [0.8, 0.14],
-    [1, 0],
-  ],
-};
-
-/**
- * With a hold: every layer stays solid through the hold and fades after it (a header puts the
- * bottom of its name pill there), and the page colour stays high through the hold.
- */
-function heldLayers(hold: number) {
-  return BLUR_LAYERS.map((layer) => ({
-    intensity: layer.intensity,
-    solid: hold,
-    clear: hold + (1 - hold) * layer.holdClear,
-  }));
-}
-function heldFade(hold: number): readonly (readonly [number, number])[] {
-  // Dense enough that a blue bubble under the header reads as a faint tint, not a halo.
-  return [
-    [0, 0.99],
-    [hold * 0.85, 0.97],
-    [hold, 0.92],
-    [hold + (1 - hold) * 0.5, 0.62],
-    [1, 0],
-  ];
 }
 
 function hexToRgba(color: string, alpha: number): string {
@@ -158,22 +98,25 @@ export function ProgressiveBlurOverlay({
   const canvas = canvasColor ?? (isDark ? '#000000' : '#FFFFFF');
   const resolvedHeight =
     height ?? (edge === 'top' ? insets.top + 68 : Math.max(insets.bottom, 16) + 76);
-  const showBlur = !reduceTransparency && Platform.OS === 'ios';
+  const { showBlur, layers, fade } = progressiveVeil({
+    edge,
+    hold,
+    reduceTransparency,
+    ios: Platform.OS === 'ios',
+  });
+  // Under a header the thinnest material: it keeps a bubble's own grey or blue in the fog, where
+  // the plain dark tint blacked it out and made the edge of the blur read as a cut.
+  const tint =
+    hold === undefined
+      ? isDark
+        ? 'dark'
+        : 'light'
+      : isDark
+        ? 'systemUltraThinMaterialDark'
+        : 'systemUltraThinMaterialLight';
   // Gradients run from the edge (0) inwards (1).
   const start = edge === 'top' ? { x: 0, y: 0 } : { x: 0, y: 1 };
   const end = edge === 'top' ? { x: 0, y: 1 } : { x: 0, y: 0 };
-  const baseStops = hold === undefined ? FADE_STOPS[edge] : heldFade(hold);
-  const fadeStops = reduceTransparency
-    ? baseStops.map(([at, alpha]) => [at, Math.min(1, alpha + 0.08)] as const)
-    : baseStops;
-  const layers =
-    hold === undefined
-      ? BLUR_LAYERS.map((layer) => ({
-          ...layer,
-          solid: layer.solid * BLUR_REACH[edge],
-          clear: layer.clear * BLUR_REACH[edge],
-        }))
-      : heldLayers(hold);
 
   return (
     <View
@@ -204,7 +147,7 @@ export function ProgressiveBlurOverlay({
           >
             <BlurView
               pointerEvents="none"
-              tint={isDark ? 'dark' : 'light'}
+              tint={tint}
               intensity={layer.intensity}
               style={StyleSheet.absoluteFill}
             />
@@ -212,8 +155,8 @@ export function ProgressiveBlurOverlay({
         ))}
       <LinearGradient
         pointerEvents="none"
-        colors={stops(fadeStops.map(([, alpha]) => hexToRgba(canvas, alpha)))}
-        locations={stops(fadeStops.map(([at]) => at))}
+        colors={stops(fade.map(([, alpha]) => hexToRgba(canvas, alpha)))}
+        locations={stops(fade.map(([at]) => at))}
         start={start}
         end={end}
         style={StyleSheet.absoluteFill}
