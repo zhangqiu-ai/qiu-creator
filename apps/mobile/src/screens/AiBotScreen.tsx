@@ -30,6 +30,7 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
@@ -61,6 +62,7 @@ import { HomeWelcome } from '../components/HomeWelcome';
 import { ChatMemoryControls, Sources, useChatMemory } from '../components/ChatMemoryControls';
 import { homeRequest, runHomeRequest, MissingHomeTask } from '../lib/homeChat';
 import { BotAction, BotNotices, SharedBotConversation } from '../components/SharedBotConversation';
+import { useBotCleanup } from '../components/useBotCleanup';
 import { useSharedBot } from '../components/useSharedBot';
 import {
   ensureMobileRemindersOnDevice,
@@ -376,6 +378,9 @@ function AssistantSession({
 
   // Header menu (the Bot, or Home's centre pill, opens it).
   const menuAnchorRef = useRef<React.ComponentRef<typeof Pressable>>(null);
+  const cleanupHeaderRef = useRef<React.ComponentRef<typeof View>>(null);
+  const cleanupStageRef = useRef<React.ComponentRef<typeof View>>(null);
+  const window = useWindowDimensions();
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<GlassMenuAnchor | null>(null);
   const menuRun = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1737,6 +1742,22 @@ function AssistantSession({
     transform: [{ scale: interpolate(micShown.value, [0, 1], [1, 0.6]) }],
   }));
 
+  const cleanup = useBotCleanup({
+    reducedMotion,
+    isDark,
+    headerRef: cleanupHeaderRef,
+    stageRef: cleanupStageRef,
+    visibleArea: () => {
+      const top = topInset + HEADER_TOP + HERO_HEIGHT + HEADER_VEIL_EXTRA;
+      return {
+        x: 0,
+        y: top,
+        w: window.width,
+        h: window.height - top - (closedComposerMargin + DEFAULT_COMPOSER_HEIGHT + 24),
+      };
+    },
+  });
+
   if (!isConnected && (!shared || !token.trim() || status === 'unconfigured')) {
     return (
       <View
@@ -1998,6 +2019,7 @@ function AssistantSession({
               bot.setDraft(text);
               composer.current?.focus();
             }}
+            cleanup={cleanup.api}
           />
         ) : boundWork === null ? (
           <ScrollView
@@ -2328,21 +2350,30 @@ function AssistantSession({
            * under it is the menu button.
            */}
           <View pointerEvents="box-none" style={styles.heroMascotStack}>
-            <BotMascotAvatar
-              size={CHAT_METRICS.heroAvatar}
-              dimensional
-              pettable
-              accessibilityLabel={t('mobile.botAvatarA11y', { name: headerName })}
-              petActionLabel={t('mobile.botPetAction', { name: headerName })}
-              testID="bot-header-avatar"
-              busy={
-                shared
-                  ? feed.sending ||
-                    feed.tasks.some((task) => task.status === 'queued' || task.status === 'running')
-                  : sending
-              }
-              style={styles.heroMascotOrb}
-            />
+            <View
+              ref={cleanupHeaderRef}
+              collapsable={false}
+              pointerEvents="box-none"
+              // While the Bot is out cleaning up a message, it is on the overlay instead.
+              style={[styles.heroMascotOrb, cleanup.botAway && styles.cleanupAway]}
+            >
+              <BotMascotAvatar
+                size={CHAT_METRICS.heroAvatar}
+                dimensional
+                pettable
+                accessibilityLabel={t('mobile.botAvatarA11y', { name: headerName })}
+                petActionLabel={t('mobile.botPetAction', { name: headerName })}
+                testID="bot-header-avatar"
+                busy={
+                  shared
+                    ? feed.sending ||
+                      feed.tasks.some(
+                        (task) => task.status === 'queued' || task.status === 'running',
+                      )
+                    : sending
+                }
+              />
+            </View>
             <Pressable
               ref={menuAnchorRef}
               collapsable={false}
@@ -3620,6 +3651,16 @@ function AssistantSession({
           onSelectAsset={handleInsertAssetIntoWork}
         />
       )}
+      {shared && (
+        <View
+          ref={cleanupStageRef}
+          collapsable={false}
+          pointerEvents="box-none"
+          style={StyleSheet.absoluteFill}
+        >
+          {cleanup.overlay}
+        </View>
+      )}
     </View>
   );
 }
@@ -3670,6 +3711,9 @@ const styles = StyleSheet.create({
   },
   heroMascotOrb: {
     zIndex: 2,
+  },
+  cleanupAway: {
+    opacity: 0,
   },
   heroTagShadow: {
     marginTop: -CHAT_METRICS.heroAvatar / 4,

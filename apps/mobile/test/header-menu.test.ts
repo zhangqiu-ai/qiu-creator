@@ -63,7 +63,7 @@ void describe('conversation header menu (mobile-bot-parity feedback)', () => {
     assert.equal(screen.split('openHeaderMenu()').length - 1, 1, 'only the pill opens the menu');
     // The Bot: 「Bot 頭像」, pettable, no onPress that could open the menu.
     const avatar = screen.slice(
-      screen.indexOf('<BotMascotAvatar\n              size={CHAT_METRICS.heroAvatar}'),
+      screen.indexOf('<BotMascotAvatar\n                size={CHAT_METRICS.heroAvatar}'),
       screen.indexOf('testID="bot-header-avatar"'),
     );
     assert.match(avatar, /pettable/u);
