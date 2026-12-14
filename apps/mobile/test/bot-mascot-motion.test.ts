@@ -191,9 +191,9 @@ void describe('BotMascotAvatar motion choreography', () => {
     assert.equal(avatarSource.includes('clearTimeout'), true);
     assert.equal(avatarSource.includes('.stop()'), true);
 
-    assert.equal(tabIconsSource.includes('useNativeDriver: true'), true);
-    assert.equal(tabIconsSource.includes('useReducedMotion'), true);
-    assert.equal(tabIconsSource.includes('clearTimeout'), true);
+    // The Bot tab icon never moves (mobile-bot-parity feedback): no motion code at all.
+    assert.equal(tabIconsSource.includes('Animated'), false);
+    assert.equal(tabIconsSource.includes('setTimeout'), false);
 
     assert.equal(reducedMotionSource.includes('isReduceMotionEnabled'), true);
     assert.equal(reducedMotionSource.includes('reduceMotionChanged'), true);

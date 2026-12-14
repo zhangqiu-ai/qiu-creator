@@ -58,17 +58,24 @@ void describe('iOS launch-crash regression guards (route tree & tab navigator)',
     }
   });
 
-  void it('keeps LiquidGlassTabBar free of Reanimated worklets, i18n synchronous at T=0, and RootErrorBoundary mounted', () => {
-    const tabBarSource = fs.readFileSync(
-      path.join(MOBILE_ROOT, 'src', 'components', 'LiquidGlassTabBar.tsx'),
-      'utf8',
-    );
-    assert.equal(
-      tabBarSource.includes('react-native-reanimated'),
-      false,
-      'LiquidGlassTabBar must use built-in RN Animated instead of startup Reanimated worklets',
-    );
-    assert.equal(tabBarSource.includes('useNativeDriver: true'), true);
+  // The TestFlight launch crash fixed in 63de976e came from Hermes Intl calls and i18n's dynamic
+  // loading (guarded below); the Reanimated ban on the tab bar was added alongside as a precaution.
+  // The first screen (Home: AiBotScreen, HomeWelcome, useChatViewport) already runs Reanimated at
+  // launch, so mobile-bot-parity's lens tab bar may use it too (approved 2026-12-14). What stays
+  // forbidden: rendering NativeTabs (9029ac68), and running worklets at module top level, which
+  // would execute before the Reanimated runtime is ready.
+  void it('keeps the tab bar off NativeTabs and module-level worklet calls, i18n synchronous at T=0, and RootErrorBoundary mounted', () => {
+    for (const rel of ['src/components/LiquidGlassTabBar.tsx', 'src/lib/tabLens.ts']) {
+      const source = fs.readFileSync(path.join(MOBILE_ROOT, rel), 'utf8');
+      assert.equal(source.includes('<NativeTabs'), false, `${rel} must not render <NativeTabs>`);
+      const topLevelCalls = source
+        .split('\n')
+        .filter((line) => /^[^\s/*]/u.test(line))
+        .filter((line) =>
+          /\b(runOnUI|scheduleOnUI|executeOnUIRuntimeSync|makeMutable)\s*\(/u.test(line),
+        );
+      assert.deepEqual(topLevelCalls, [], `${rel} must not run worklets at module top level`);
+    }
 
     const i18nSource = fs.readFileSync(path.join(MOBILE_ROOT, 'src', 'i18n', 'index.ts'), 'utf8');
     assert.equal(i18nSource.includes('import.meta'), false, 'i18n must not reference import.meta');

@@ -12,7 +12,11 @@ export interface ChatMarkdownTextProps {
   text: string;
   /** Override base text color (defaults to `colors.ink`). */
   color?: string;
+  /** Body size in points (15 by default; the conversation pages use 19). Headings follow it. */
+  size?: number;
 }
+
+const BODY_SIZE = 15;
 
 const MONO_FONT = Platform.select({
   ios: 'Menlo',
@@ -65,7 +69,7 @@ function renderInlineSpans(
  * Supports headings, bold, italic, inline code pills, bullet & numbered lists,
  * blockquotes, and fenced code blocks without any external runtime dependencies.
  */
-export function ChatMarkdownText({ text, color }: ChatMarkdownTextProps): React.JSX.Element {
+export function ChatMarkdownText({ text, color, size }: ChatMarkdownTextProps): React.JSX.Element {
   const { theme } = useTheme();
   const { colors, isDark, hairline } = theme;
   const baseColor = color ?? colors.ink;
@@ -82,12 +86,22 @@ export function ChatMarkdownText({ text, color }: ChatMarkdownTextProps): React.
     [baseColor, isDark],
   );
 
+  const scale = (size ?? BODY_SIZE) / BODY_SIZE;
+  const sized = (style: TextStyle): TextStyle =>
+    scale === 1
+      ? style
+      : {
+          ...style,
+          fontSize: (style.fontSize ?? BODY_SIZE) * scale,
+          lineHeight: Math.round((style.lineHeight ?? 22) * scale),
+        };
   const baseTextStyle = useMemo<TextStyle>(
     () => ({
       ...styles.bodyText,
+      ...(scale === 1 ? null : { fontSize: BODY_SIZE * scale, lineHeight: Math.round(22 * scale) }),
       color: baseColor,
     }),
-    [baseColor],
+    [baseColor, scale],
   );
 
   if (blocks.length === 0) {
@@ -102,7 +116,7 @@ export function ChatMarkdownText({ text, color }: ChatMarkdownTextProps): React.
           case 'heading': {
             const headingStyle: TextStyle =
               block.level === 1 ? styles.h1 : block.level === 2 ? styles.h2 : styles.h3;
-            const combinedHeading: TextStyle = { ...headingStyle, color: baseColor };
+            const combinedHeading: TextStyle = { ...sized(headingStyle), color: baseColor };
             return (
               <Text key={index} style={[combinedHeading, !isFirst && styles.headingTopGap]}>
                 {renderInlineSpans(
@@ -134,7 +148,7 @@ export function ChatMarkdownText({ text, color }: ChatMarkdownTextProps): React.
                   <View key={itemIdx} style={styles.listRow}>
                     <Text
                       style={[
-                        styles.listMarker,
+                        sized(styles.listMarker),
                         { color: colors.ink2, fontVariant: ['tabular-nums'] },
                       ]}
                     >
@@ -269,8 +283,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'right',
   },
+  // Not flex: 1: in a bubble that sizes to its text, that measures the rows too short.
   listItemText: {
-    flex: 1,
+    flexShrink: 1,
   },
   blockquote: {
     borderLeftWidth: 2.5,

@@ -218,7 +218,6 @@ export function PadSplitShell(): React.JSX.Element {
                     focused={active}
                     size={18}
                     color={active ? colors.ink : colors.ink2}
-                    cutoutColor={isDark ? '#2C2C2E' : '#FFFFFF'}
                   />
                   <Text
                     style={[

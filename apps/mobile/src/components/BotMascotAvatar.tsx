@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   Animated,
   Easing,
-  Pressable,
+  Image,
   StyleSheet,
   View,
   type ColorValue,
@@ -14,7 +14,6 @@ import {
   BLINK_CLOSE_DURATION_MS,
   BLINK_DOUBLE_GAP_MS,
   BLINK_OPEN_DURATION_MS,
-  BOT_MASCOT_DEFAULT_COLOR,
   BOT_MASCOT_DEFAULT_EYE_COLOR,
   BOT_MASCOT_DEFAULT_SIZE,
   NEUTRAL_BOT_POSE,
@@ -22,18 +21,35 @@ import {
   pickNextBlinkPlan,
   pickNextGlancePlan,
   pickNextPlayfulPlan,
-  shouldAnimateBotMascot,
+  botMascotBehaviour,
+  botMascotTexture,
+  petHapticTicks,
+  petPose,
   type BotBlinkPlan,
   type BotLookDirection,
 } from '../lib/botMascotMotion';
-import { hapticLight } from '../lib/haptics';
+import {
+  GestureDetector,
+  useExclusiveGestures,
+  usePanGesture,
+  useTapGesture,
+} from 'react-native-gesture-handler';
+import { hapticLight, hapticSelection } from '../lib/haptics';
 import { useReducedMotion } from '../lib/useReducedMotion';
+import VELVET from '../../assets/mascot/bot-mascot-velvet.png';
+import VELVET_SMALL from '../../assets/mascot/bot-mascot-velvet-small.png';
+import SHADOW from '../../assets/mascot/bot-mascot-shadow.png';
+
+/*
+ * Our Bot (mobile-bot-parity, B「短絨水滴」): a slightly wide rounded droplet in short velvet,
+ * rendered ahead of time by docs/evidence/mobile-bot-parity/mascot/mascot-drafts.html (lighting
+ * and grain per pixel). Small sizes use a smooth outline (same material, no fuzz),
+ * which stays clean at 24 and 32pt. The eyes are live views so they blink and glance.
+ */
 
 export interface BotMascotAvatarProps {
   /** Outer circle diameter in pt. Defaults to 24 (matches the header Bot pill). */
   size?: number;
-  /** Head badge fill color. Defaults to `#039CFE`. */
-  color?: ColorValue;
   /** Eye fill color. Defaults to `#FFFFFF`. */
   eyeColor?: ColorValue;
   /** Enable organic living idle animations. Defaults to `true`. */
@@ -42,13 +58,20 @@ export interface BotMascotAvatarProps {
   busy?: boolean;
   /** Alias for `busy`. */
   thinking?: boolean;
-  /** Render soft 3D sheen, top-rim highlight, and ambient shadow. Defaults to `true` when `size >= 36`. */
+  /** Draw the soft floor shadow under the head. Defaults to `true` when `size >= 36`. */
   dimensional?: boolean;
   /** Allow tapping the mascot for a playful squish + happy double-blink reaction. Defaults to `true`. */
   interactive?: boolean;
   /** Optional tap handler (also triggers the playful reaction when animation is active). */
   onPress?: () => void;
   accessibilityLabel?: string;
+  /**
+   * Stroking the head with a finger (a pan that starts on the Bot) squints its eyes into happy
+   * arcs and tilts it after the finger, with a light haptic rhythm; letting go returns to idle.
+   */
+  pettable?: boolean;
+  /** VoiceOver's name for the petting action (「摸摸 Bot」). */
+  petActionLabel?: string;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 }
@@ -65,7 +88,6 @@ const EASE_IN_OUT_SINE = Easing.bezier(0.445, 0.05, 0.55, 0.95);
  */
 export function BotMascotAvatar({
   size = BOT_MASCOT_DEFAULT_SIZE,
-  color = BOT_MASCOT_DEFAULT_COLOR,
   eyeColor = BOT_MASCOT_DEFAULT_EYE_COLOR,
   animated = true,
   busy = false,
@@ -74,13 +96,23 @@ export function BotMascotAvatar({
   interactive = true,
   onPress,
   accessibilityLabel,
+  pettable = false,
+  petActionLabel,
   testID,
   style,
 }: BotMascotAvatarProps): React.JSX.Element {
   const reducedMotion = useReducedMotion();
   const isBusy = busy || thinking;
   const showDimensional = dimensional ?? size >= 36;
-  const canAnimate = shouldAnimateBotMascot({ animated, reducedMotion });
+  const {
+    idle: canAnimate,
+    tapBounce,
+    tapHaptic,
+  } = botMascotBehaviour({
+    animated,
+    reducedMotion,
+    busy: isBusy,
+  });
   const metrics = useMemo(() => getScaledMascotMetrics(size), [size]);
 
   const breatheScale = useRef(new Animated.Value(1)).current;
@@ -105,6 +137,10 @@ export function BotMascotAvatar({
   const glanceAnimRef = useRef<Animated.CompositeAnimation | null>(null);
   const playfulAnimRef = useRef<Animated.CompositeAnimation | null>(null);
   const tapAnimRef = useRef<Animated.CompositeAnimation | null>(null);
+  const petTilt = useRef(new Animated.Value(0)).current;
+  const happy = useRef(new Animated.Value(0)).current;
+  const petTravel = useRef({ travel: 0, ticks: 0 });
+  const petAnimRef = useRef<Animated.CompositeAnimation | null>(null);
   const resetAnimRef = useRef<Animated.CompositeAnimation | null>(null);
 
   const clearTimers = useCallback(() => {
@@ -513,8 +549,8 @@ export function BotMascotAvatar({
   ]);
 
   const handlePress = useCallback(() => {
-    if (canAnimate) {
-      hapticLight();
+    if (tapHaptic) hapticLight();
+    if (tapBounce) {
       tapAnimRef.current?.stop();
       const tapAnim = Animated.parallel([
         Animated.sequence([
@@ -584,12 +620,97 @@ export function BotMascotAvatar({
       tapAnim.start();
     }
     onPress?.();
-  }, [buildBlinkSequence, canAnimate, hopY, metrics.scale, onPress, squishX, squishY]);
+  }, [buildBlinkSequence, hopY, metrics.scale, onPress, squishX, squishY, tapBounce, tapHaptic]);
 
-  const headRotate = headTiltDeg.interpolate({
+  const headRotate = Animated.add(headTiltDeg, petTilt).interpolate({
     inputRange: [-15, 15],
     outputRange: ['-15deg', '15deg'],
+    extrapolate: 'clamp',
   });
+
+  // Petting. The pose is set absolutely from the finger's offset (never added up), and the end
+  // always springs back to the idle pose, so a long stroke cannot leave the Bot deformed.
+  const startPet = useCallback(() => {
+    petAnimRef.current?.stop();
+    petTravel.current = { travel: 0, ticks: 0 };
+    petAnimRef.current = Animated.timing(happy, {
+      toValue: 1,
+      duration: 120,
+      useNativeDriver: true,
+    });
+    petAnimRef.current.start();
+    hapticLight();
+  }, [happy]);
+  const movePet = useCallback(
+    (dx: number, change: number) => {
+      const pose = petPose({ active: true, dx, size: metrics.size, reducedMotion });
+      petTilt.setValue(pose.tiltDeg);
+      const t = petTravel.current;
+      t.travel += Math.abs(change);
+      const ticks = petHapticTicks(t.travel);
+      if (ticks > t.ticks) {
+        t.ticks = ticks;
+        hapticSelection();
+      }
+    },
+    [metrics.size, petTilt, reducedMotion],
+  );
+  const endPet = useCallback(() => {
+    petAnimRef.current?.stop();
+    const idle = petPose({ active: false, dx: 0, size: metrics.size, reducedMotion });
+    petAnimRef.current = Animated.parallel([
+      Animated.spring(petTilt, {
+        toValue: idle.tiltDeg,
+        speed: 16,
+        bounciness: 6,
+        useNativeDriver: true,
+      }),
+      Animated.timing(happy, {
+        toValue: idle.happy,
+        delay: 260,
+        duration: 220,
+        useNativeDriver: true,
+      }),
+    ]);
+    petAnimRef.current.start();
+  }, [happy, metrics.size, petTilt, reducedMotion]);
+  useEffect(
+    () => () => {
+      petAnimRef.current?.stop();
+    },
+    [],
+  );
+
+  const pan = usePanGesture({
+    enabled: pettable,
+    runOnJS: true,
+    minDistance: 8,
+    onActivate: () => {
+      startPet();
+    },
+    onUpdate: (event) => {
+      movePet(event.translationX, event.changeX);
+    },
+    onFinalize: () => {
+      endPet();
+    },
+  });
+  const tap = useTapGesture({
+    enabled: interactive || onPress !== undefined,
+    runOnJS: true,
+    maxDistance: 10,
+    onDeactivate: (event) => {
+      if (!event.canceled) handlePress();
+    },
+  });
+  // Only gestures that start on the Bot: a stroke wins over the tap once it has moved.
+  const gesture = useExclusiveGestures(pan, tap);
+  const petOnce = useCallback(() => {
+    startPet();
+    setTimeout(() => {
+      endPet();
+    }, 900);
+  }, [endPet, startPet]);
 
   const mascotBody = (
     <Animated.View
@@ -613,91 +734,87 @@ export function BotMascotAvatar({
           },
         ]}
       >
-        <Animated.View
-          style={[
-            styles.badgeShadow,
-            showDimensional && styles.badgeDimensionalShadow,
-            {
-              width: metrics.size,
-              height: metrics.size,
-              borderRadius: metrics.radius,
-              transform: [
-                { translateX: headShiftX },
-                { translateY: headShiftY },
-                { rotate: headRotate },
-              ],
-            },
-          ]}
-        >
-          <View
+        {showDimensional && (
+          <Image
+            source={SHADOW}
             style={[
-              styles.badge,
+              styles.floorShadow,
+              { width: metrics.size * 0.8, height: metrics.size * 0.16, top: metrics.size * 0.93 },
+            ]}
+          />
+        )}
+        <Animated.View
+          style={{
+            width: metrics.size,
+            height: metrics.size,
+            transform: [
+              { translateX: headShiftX },
+              { translateY: headShiftY },
+              { rotate: headRotate },
+            ],
+          }}
+        >
+          <Image
+            source={botMascotTexture(metrics.size) === 'velvet' ? VELVET : VELVET_SMALL}
+            style={{ width: metrics.size, height: metrics.size }}
+          />
+          <Animated.View
+            style={[
+              styles.eyesRow,
               {
-                width: metrics.size,
-                height: metrics.size,
-                borderRadius: metrics.radius,
-                backgroundColor: color,
+                top: metrics.size / 2 - metrics.eyeHeight * 0.62,
+                gap: metrics.eyeGap,
+                opacity: happy.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }),
+                transform: [{ translateX: eyeX }, { translateY: eyeY }],
               },
-              showDimensional && styles.badgeDimensionalRim,
             ]}
           >
-            {showDimensional && (
-              <>
-                <View
-                  pointerEvents="none"
-                  style={[
-                    styles.topSheen,
-                    {
-                      width: metrics.size * 0.68,
-                      height: metrics.size * 0.34,
-                      borderRadius: metrics.size * 0.22,
-                      top: Math.max(2, metrics.size * 0.06),
-                    },
-                  ]}
-                />
-                <View
-                  pointerEvents="none"
-                  style={[
-                    styles.bottomShade,
-                    {
-                      width: metrics.size * 0.92,
-                      height: metrics.size * 0.34,
-                      borderRadius: metrics.size * 0.25,
-                      bottom: -metrics.size * 0.12,
-                    },
-                  ]}
-                />
-              </>
-            )}
-            <Animated.View
-              style={[
-                styles.eyesRow,
-                {
-                  gap: metrics.eyeGap,
-                  transform: [{ translateX: eyeX }, { translateY: eyeY }],
-                },
-              ]}
-            >
+            {/* True ellipses: a circle stretched to the eye's height (and squeezed to blink). */}
+            {[0, 1].map((eye) => (
               <Animated.View
+                key={eye}
                 style={{
                   width: metrics.eyeWidth,
-                  height: metrics.eyeHeight,
-                  borderRadius: metrics.eyeRadius,
+                  height: metrics.eyeWidth,
+                  marginVertical: (metrics.eyeHeight - metrics.eyeWidth) / 2,
+                  borderRadius: metrics.eyeWidth / 2,
                   backgroundColor: eyeColor,
-                  transform: [{ scaleY: blinkScaleY }],
+                  transform: [
+                    {
+                      scaleY: Animated.multiply(blinkScaleY, metrics.eyeHeight / metrics.eyeWidth),
+                    },
+                  ],
                 }}
               />
-              <Animated.View
+            ))}
+          </Animated.View>
+          {/* Happy: the eyes squint into arcs while the head is stroked. */}
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.eyesRow,
+              {
+                top: metrics.size / 2 - metrics.eyeHeight * 0.3,
+                gap: metrics.eyeGap * 0.7,
+                opacity: happy,
+              },
+            ]}
+          >
+            {[0, 1].map((eye) => (
+              <View
+                key={eye}
                 style={{
-                  width: metrics.eyeWidth,
-                  height: metrics.eyeHeight,
-                  borderRadius: metrics.eyeRadius,
-                  backgroundColor: eyeColor,
-                  transform: [{ scaleY: blinkScaleY }],
+                  width: metrics.eyeWidth * 1.7,
+                  height: metrics.eyeWidth * 0.95,
+                  borderTopLeftRadius: metrics.eyeWidth,
+                  borderTopRightRadius: metrics.eyeWidth,
+                  borderWidth: Math.max(1.5, metrics.eyeWidth * 0.42),
+                  borderBottomWidth: 0,
+                  borderColor: eyeColor,
                 }}
               />
-            </Animated.View>
-          </View>
+            ))}
+          </Animated.View>
         </Animated.View>
       </Animated.View>
     </Animated.View>
@@ -712,15 +829,25 @@ export function BotMascotAvatar({
   }
 
   return (
-    <Pressable
-      testID={testID}
-      accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={accessibilityLabel}
-      hitSlop={6}
-      onPress={handlePress}
-    >
-      {mascotBody}
-    </Pressable>
+    <GestureDetector gesture={gesture}>
+      <View
+        testID={testID}
+        accessible
+        accessibilityRole={onPress ? 'button' : 'image'}
+        accessibilityLabel={accessibilityLabel}
+        accessibilityActions={[
+          { name: 'activate' },
+          ...(pettable ? [{ name: 'pet', label: petActionLabel ?? 'Pet' }] : []),
+        ]}
+        onAccessibilityAction={(event) => {
+          if (event.nativeEvent.actionName === 'pet') petOnce();
+          else handlePress();
+        }}
+        hitSlop={6}
+      >
+        {mascotBody}
+      </View>
+    </GestureDetector>
   );
 }
 
@@ -733,36 +860,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeShadow: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderCurve: 'continuous',
-  },
-  badgeDimensionalShadow: {
-    shadowColor: '#0259B8',
-    shadowOpacity: 0.32,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 5 },
-  },
-  badge: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderCurve: 'continuous',
-    overflow: 'hidden',
-  },
-  badgeDimensionalRim: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255, 255, 255, 0.34)',
-  },
-  topSheen: {
+  floorShadow: {
     position: 'absolute',
-    backgroundColor: 'rgba(255, 255, 255, 0.24)',
-  },
-  bottomShade: {
-    position: 'absolute',
-    backgroundColor: 'rgba(0, 32, 84, 0.16)',
+    alignSelf: 'center',
   },
   eyesRow: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

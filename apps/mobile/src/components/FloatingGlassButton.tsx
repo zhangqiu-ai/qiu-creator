@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { chatPalette } from '../theme/chatPalette';
 import { useTheme } from '../theme/theme';
 import { LiquidGlassView, useReduceTransparency } from './LiquidGlassView';
 
@@ -46,14 +47,9 @@ export function FloatingGlassButton({
   } = useTheme();
   const reduceTransparency = useReduceTransparency();
 
-  const surfaceBg = isDark
-    ? reduceTransparency
-      ? '#262628'
-      : 'rgba(38, 38, 40, 0.86)'
-    : reduceTransparency
-      ? '#FFFFFF'
-      : 'rgba(255, 255, 255, 0.88)';
-  const borderColor = isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.08)';
+  const chat = chatPalette(isDark);
+  const surfaceBg = reduceTransparency ? (isDark ? '#282828' : '#FFFFFF') : chat.glass;
+  const borderColor = chat.glassBorder;
   const radius = size / 2;
 
   return (
@@ -71,7 +67,7 @@ export function FloatingGlassButton({
         styles.shadowShell,
         {
           borderRadius: radius,
-          shadowOpacity: isDark ? 0.28 : 0.06,
+          shadowOpacity: chat.glassShadowOpacity,
           opacity: disabled ? 0.45 : pressed ? 0.72 : 1,
           transform: [{ scale: pressed ? 0.96 : 1 }],
         },
@@ -131,13 +127,8 @@ export function FloatingGlassPill({
   } = useTheme();
   const reduceTransparency = useReduceTransparency();
 
-  const surfaceBg = isDark
-    ? reduceTransparency
-      ? '#262628'
-      : 'rgba(38, 38, 40, 0.86)'
-    : reduceTransparency
-      ? '#FFFFFF'
-      : 'rgba(255, 255, 255, 0.88)';
+  const chat = chatPalette(isDark);
+  const surfaceBg = reduceTransparency ? (isDark ? '#282828' : '#FFFFFF') : chat.glass;
   const borderColor = isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.08)';
   const radius = minHeight / 2;
 
@@ -176,7 +167,7 @@ export function FloatingGlassPill({
           styles.shadowShell,
           {
             borderRadius: radius,
-            shadowOpacity: isDark ? 0.28 : 0.06,
+            shadowOpacity: chat.glassShadowOpacity,
             opacity: pressed ? 0.72 : 1,
             transform: [{ scale: pressed ? 0.97 : 1 }],
           },
@@ -196,7 +187,7 @@ export function FloatingGlassPill({
         styles.shadowShell,
         {
           borderRadius: radius,
-          shadowOpacity: isDark ? 0.28 : 0.06,
+          shadowOpacity: chat.glassShadowOpacity,
         },
         style,
       ]}

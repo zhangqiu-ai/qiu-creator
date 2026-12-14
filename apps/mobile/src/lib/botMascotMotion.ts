@@ -166,6 +166,56 @@ export function shouldAnimateBotMascot(options: {
   return options.animated && !options.reducedMotion;
 }
 
+/**
+ * What the Bot does (mobile-bot-parity): idle motion (breathing, blinking, glances), faster
+ * when busy; a tap squashes and springs back with a haptic. With Reduce Motion it holds still:
+ * no idle motion and no bounce, but a tap still answers with the haptic (it is not motion).
+ */
+export function botMascotBehaviour(options: {
+  animated: boolean;
+  reducedMotion: boolean;
+  busy: boolean;
+}): { idle: boolean; busyTempo: boolean; tapBounce: boolean; tapHaptic: boolean } {
+  const moving = shouldAnimateBotMascot(options);
+  return { idle: moving, busyTempo: moving && options.busy, tapBounce: moving, tapHaptic: true };
+}
+
+/*
+ * Petting (mobile-bot-parity feedback): stroking the Bot's head with a finger squints its eyes
+ * into happy arcs and tilts the head after the finger; a light haptic ticks as the finger
+ * travels. The pose is computed from the finger's offset each time, never accumulated, so a
+ * long stroke cannot build up a deformation, and letting go returns the idle pose.
+ */
+export const PET_MAX_TILT_DEG = 7;
+/** Finger travel (points) between two haptic ticks while petting. */
+export const PET_HAPTIC_STEP = 48;
+
+export function petPose(input: {
+  active: boolean;
+  dx: number;
+  size: number;
+  reducedMotion: boolean;
+}): { tiltDeg: number; happy: number } {
+  if (!input.active) return { tiltDeg: 0, happy: 0 };
+  if (input.reducedMotion) return { tiltDeg: 0, happy: 1 };
+  const reach = Math.max(1, input.size * 0.6);
+  const t = Math.max(-1, Math.min(1, input.dx / reach));
+  return { tiltDeg: roundTo2(t * PET_MAX_TILT_DEG), happy: 1 };
+}
+
+/** How many haptic ticks a stroke of `travel` points has earned. */
+export function petHapticTicks(travel: number): number {
+  return Math.max(0, Math.floor(travel / PET_HAPTIC_STEP));
+}
+
+/** Below this size the body uses the smooth outline (fine fuzz turns jagged at a few pixels). */
+export const BOT_MASCOT_SMOOTH_BELOW = 40;
+
+/** Which body texture a size draws: the short-velvet one, or the smooth small one. */
+export function botMascotTexture(size: number): 'velvet' | 'smooth' {
+  return size >= BOT_MASCOT_SMOOTH_BELOW ? 'velvet' : 'smooth';
+}
+
 export function getScaledMascotMetrics(size: number = BOT_MASCOT_DEFAULT_SIZE): BotMascotMetrics {
   const safeSize = Math.max(12, size);
   const scale = safeSize / BOT_MASCOT_DEFAULT_SIZE;
