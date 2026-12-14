@@ -83,6 +83,8 @@ void test('polls only this home session, resumes a lost response and matches the
   const answer = { ...task, status: 'succeeded' as const, reply: 'answer', memory_used: used };
   const api = {
     resolve: () => assert.fail('Home must never resolve Bot tools'),
+    recall: () => assert.fail('Home must never recall Bot messages'),
+    deleteReply: () => assert.fail('Home must never delete Bot replies'),
     send: () => {
       sends++;
       return Promise.resolve(task);
@@ -123,6 +125,8 @@ void test('a cancelled home task stops polling and unmounted screens do not resu
   let cancelled = false;
   const api = {
     resolve: () => assert.fail('Home must never resolve Bot tools'),
+    recall: () => assert.fail('Home must never recall Bot messages'),
+    deleteReply: () => assert.fail('Home must never delete Bot replies'),
     send: () => Promise.resolve(task),
     cancel: (target: string) => {
       assert.equal(target, id);

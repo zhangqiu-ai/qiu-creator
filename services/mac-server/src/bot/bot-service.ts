@@ -17,6 +17,9 @@ import {
   PlatformSchema,
   BotSendRequestSchema,
   BotTaskSchema,
+  type BotMessagePart,
+  type BotMessageRemoval,
+  type BotSideEffect,
   ExtractPublishDataResultSchema,
   type BotPage,
   type BotResolve,
@@ -76,6 +79,8 @@ interface State {
   targets: Platform[];
   watch: boolean;
   deadline: string | null;
+  /** Changes this turn made that outlive its reply (reported when the reply is deleted). */
+  effects?: BotSideEffect[];
 }
 interface Row {
   seq: number;
@@ -84,6 +89,8 @@ interface Row {
   request: string;
   state: string;
   job_id: string | null;
+  text_recalled_at: string | null;
+  reply_deleted_at: string | null;
 }
 interface Run extends State {
   actor: string;
@@ -127,6 +134,21 @@ function message(error: unknown) {
   return '工作中斷，請先檢查作品與步驟記錄，再決定是否重試。';
 }
 class BotError extends Error {}
+const WRITE_STEPS = new Set(['建立原稿', '改寫原稿']);
+function effectsOf(r: Run): BotSideEffect[] {
+  const found = new Set<BotSideEffect>(r.effects ?? []);
+  if (r.task.reminder_scheduled === true) found.add('reminder');
+  for (const step of r.task.steps)
+    if (
+      step.status === 'succeeded' &&
+      (WRITE_STEPS.has(step.label) || /^準備.+資料$/u.test(step.label))
+    )
+      found.add('work');
+  return (['reminder', 'memory', 'work'] as const).filter((e) => found.has(e));
+}
+function noteEffect(r: Run, effect: BotSideEffect) {
+  if (!(r.effects ?? []).includes(effect)) r.effects = [...(r.effects ?? []), effect];
+}
 
 /** One durable journal for the author and paired devices. Each advance either
  * saves the next operation with its AI job in one transaction, or waits for
@@ -148,6 +170,22 @@ export class BotService {
   private present(task: BotTask): BotTask {
     return BotTaskSchema.parse({ ...task, memory_used: this.deps.memory.used(task.id) });
   }
+  /** The task as the history shows it: recalled or deleted parts are emptied. */
+  private view(row: Row): BotTask {
+    const task = this.present(unpack(row).task);
+    if (row.text_recalled_at) {
+      task.text = '';
+      task.text_recalled_at = row.text_recalled_at;
+    }
+    if (row.reply_deleted_at) {
+      task.reply = '';
+      task.reply_deleted_at = row.reply_deleted_at;
+      delete task.confirmation;
+      delete task.results;
+      delete task.memory_used;
+    }
+    return task;
+  }
   list({
     before,
     limit,
@@ -161,7 +199,7 @@ export class BotService {
   }): BotPage {
     const rows = this.db
       .prepare<[number, string, string | null, string | null, number], Row>(
-        "SELECT * FROM bot_tasks WHERE seq < ? AND coalesce(json_extract(request,'$.channel'),'bot')=? AND (? IS NULL OR json_extract(request,'$.session_id')=?) ORDER BY seq DESC LIMIT ?",
+        "SELECT * FROM bot_tasks WHERE seq < ? AND NOT (text_recalled_at IS NOT NULL AND reply_deleted_at IS NOT NULL) AND coalesce(json_extract(request,'$.channel'),'bot')=? AND (? IS NULL OR json_extract(request,'$.session_id')=?) ORDER BY seq DESC LIMIT ?",
       )
       .all(
         before ?? Number.MAX_SAFE_INTEGER,
@@ -174,7 +212,7 @@ export class BotService {
       items: rows
         .slice(0, limit)
         .reverse()
-        .map((row) => this.present(unpack(row).task)),
+        .map((row) => this.view(row)),
       has_more: rows.length > limit,
       engine: this.engine(),
     };
@@ -197,7 +235,7 @@ export class BotService {
           'idempotency_key_reused',
           'Changed delegation for the same key',
         );
-      return { task: this.present(unpack(previous).task), replayed: true };
+      return { task: this.view(previous), replayed: true };
     }
     let workId = body.work_id;
     let revision = body.base_revision;
@@ -301,6 +339,7 @@ export class BotService {
       targets,
       watch,
       deadline,
+      effects: r.effects,
       proposalKey: r.proposalKey,
       pending: r.pending,
       resolution: r.resolution,
@@ -471,6 +510,7 @@ export class BotService {
           ? confirmReminder(this.deps.reminders, original, r.pending.data, language(r.input))
           : confirmMemory(this.deps.memory, this.turn(r), r.input, r.pending.data);
       r.resolution = input;
+      if (input.approve) noteEffect(r, r.pending.kind);
       this.end(r, input.approve ? 'succeeded' : 'cancelled', reply);
       return this.present(r.task);
     })();
@@ -479,21 +519,94 @@ export class BotService {
   }
   cancel(id: string) {
     const r = unpack(this.row(id));
-    if (!['queued', 'running', 'waiting'].includes(r.task.status)) return this.present(r.task);
+    if (!this.inProgress(r)) return this.present(r.task);
     this.db.transaction(() => {
-      this.stopJob(r);
-      this.end(
-        r,
-        'cancelled',
-        translate({ interface_language: r.input.interface_language })(
-          '已停止後續工作。已完成的修改保留在作品與版本歷史。',
-          '已停止后续工作。已完成的修改保留在作品与版本历史中。',
-          'Stopped. Completed edits are still available in the work and its version history.',
-        ),
-      );
+      this.stop(r);
     })();
     this.wake(0);
     return this.present(r.task);
+  }
+  private inProgress(r: Run) {
+    return ['queued', 'running', 'waiting'].includes(r.task.status);
+  }
+  private stop(r: Run) {
+    this.stopJob(r);
+    this.end(
+      r,
+      'cancelled',
+      translate({ interface_language: r.input.interface_language })(
+        '已停止後續工作。已完成的修改保留在作品與版本歷史。',
+        '已停止后续工作。已完成的修改保留在作品与版本历史中。',
+        'Stopped. Completed edits are still available in the work and its version history.',
+      ),
+    );
+  }
+  /**
+   * Recall the author's message (`text`) or delete the reply (mobile-bot-cleanup-api).
+   * Soft delete: the part leaves the history and every later turn's context
+   * (history, and memories drawn from it); the row stays. A turn still in
+   * progress is stopped first, and recalling it removes its unfinished reply
+   * too. A finished reply survives a recall. Side effects of a deleted reply
+   * (reminders, memories, edited works) stay and are reported. Repeats change
+   * nothing and say `already`.
+   */
+  removeMessage(id: string, part: BotMessagePart, actor: Principal): BotMessageRemoval {
+    if (actor.kind === 'agent')
+      throw new ServiceError(403, 'forbidden', 'Owner or paired device required');
+    const kind = part === 'text' ? 'recalled' : 'deleted';
+    const result = this.db.transaction((): BotMessageRemoval => {
+      const before = this.row(id);
+      const at = part === 'text' ? before.text_recalled_at : before.reply_deleted_at;
+      if (at) {
+        const now = this.row(id);
+        return {
+          task_id: id,
+          part,
+          kind,
+          removed_at: at,
+          already: true,
+          cancelled: false,
+          task: now.text_recalled_at && now.reply_deleted_at ? null : this.view(now),
+          kept_side_effects: [],
+        };
+      }
+      const r = unpack(before);
+      const cancelled = this.inProgress(r);
+      if (cancelled) this.stop(r);
+      const removedAt = new Date().toISOString();
+      // Recalling a turn still in progress takes its unfinished reply with it.
+      const replyGone = part === 'reply' || (cancelled && before.reply_deleted_at === null);
+      this.db
+        .prepare(
+          `UPDATE bot_tasks SET
+             text_recalled_at = CASE WHEN ? THEN ? ELSE text_recalled_at END,
+             reply_deleted_at = CASE WHEN ? THEN coalesce(reply_deleted_at, ?) ELSE reply_deleted_at END
+           WHERE id = ?`,
+        )
+        .run(part === 'text' ? 1 : 0, removedAt, replyGone ? 1 : 0, removedAt, id);
+      // Memories drawn from the removed words are withdrawn and never drawn again.
+      if (part === 'text') this.deps.memory.retract(id);
+      if (replyGone) this.deps.memory.retract(id + ':result');
+      this.deps.feed.record('system', 'bot', 'bot.changed', {
+        change: 'message_removed',
+        task_id: id,
+        part,
+        kind,
+      });
+      const now = this.row(id);
+      return {
+        task_id: id,
+        part,
+        kind,
+        removed_at: removedAt,
+        already: false,
+        cancelled,
+        task: now.text_recalled_at && now.reply_deleted_at ? null : this.view(now),
+        kept_side_effects: replyGone ? effectsOf(unpack(now)) : [],
+      };
+    })();
+    this.wake(0);
+    return result;
   }
   private principal(r: Run): Principal {
     if (r.actor === 'owner') return { id: 'owner', kind: 'owner', scopes: ALL_SCOPES };
@@ -961,6 +1074,7 @@ export class BotService {
         if (outcome.scheduled) {
           r.task.reminder_scheduled = true;
         }
+        if (outcome.mutated) noteEffect(r, 'reminder');
         const finalReply = outcome.mutated
           ? await this.voiceReminderReply(r, outcome)
           : outcome.reply;

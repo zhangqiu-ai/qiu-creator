@@ -1,6 +1,8 @@
 import {
+  BotMessageRemovalSchema,
   BotPageSchema,
   BotTaskSchema,
+  type BotMessageRemoval,
   type BotPage,
   type BotResolve,
   type BotTask,
@@ -18,6 +20,10 @@ export interface CreatorHubBotApi {
   send(input: BotSendRequest): Promise<BotTask>;
   resolve(id: string, input: BotResolve): Promise<BotTask>;
   cancel(id: string): Promise<BotTask>;
+  /** Recall the author's message of a turn (a running turn is stopped first). */
+  recall(id: string): Promise<BotMessageRemoval>;
+  /** Delete the reply of a turn; its reminders and other side effects stay. */
+  deleteReply(id: string): Promise<BotMessageRemoval>;
 }
 export function createBotApi(ctx: Ctx): CreatorHubBotApi {
   const base = '/api/v1/bot/tasks';
@@ -35,5 +41,9 @@ export function createBotApi(ctx: Ctx): CreatorHubBotApi {
       call(ctx, BotTaskSchema, 'POST', base + '/' + encodeURIComponent(id) + '/resolve', input),
     cancel: (id) =>
       call(ctx, BotTaskSchema, 'POST', base + '/' + encodeURIComponent(id) + '/cancel', {}),
+    recall: (id) =>
+      call(ctx, BotMessageRemovalSchema, 'DELETE', base + '/' + encodeURIComponent(id) + '/text'),
+    deleteReply: (id) =>
+      call(ctx, BotMessageRemovalSchema, 'DELETE', base + '/' + encodeURIComponent(id) + '/reply'),
   };
 }
