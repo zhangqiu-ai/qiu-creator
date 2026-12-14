@@ -88,6 +88,8 @@ import { useReducedMotion } from '../lib/useReducedMotion';
 import { useSession } from '../state/session';
 import { CHAT_METRICS, chatPalette } from '../theme/chatPalette';
 import { useTheme } from '../theme/theme';
+import { type FocusSignal, whileFocused } from '../lib/focusSignal';
+import { useFocusSignal } from '../components/useFocusSignal';
 import { GlassHeaderMenu, type GlassMenuAnchor } from '../components/GlassHeaderMenu';
 import {
   headerMenuItems,
@@ -107,9 +109,17 @@ const MENU_HANDOFF_MS = 220;
 /** The Bot (72pt) and its name tag, pressed over its lower quarter. */
 const HERO_HEIGHT = CHAT_METRICS.heroAvatar * 0.75 + HERO_TAG_HEIGHT;
 
+/** `prev` when `next` holds the same data, so a refetch that changed nothing renders nothing. */
+function keepIfSame<T>(prev: T, next: T): T {
+  return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+}
+
 export interface AiBotScreenProps {
   mode: 'assistant' | 'shared';
+  /** iPad's split shell: whether this page is in front. */
   focused?: boolean;
+  /** Tabs: focus as a signal, so a tab switch does not re-render the page. Wins over `focused`. */
+  focusSignal?: FocusSignal;
   onArticles?: (projectId?: string) => void;
   onOpenWork?: (workId: string) => void;
   /** Optional handler to jump to Mac Connection settings when disconnected. */
@@ -222,6 +232,7 @@ export function AiBotScreen(props: AiBotScreenProps): React.JSX.Element {
 function AssistantSession({
   mode,
   focused = true,
+  focusSignal,
   onArticles,
   onOpenWork,
   onOpenConnect,
@@ -236,17 +247,15 @@ function AssistantSession({
   const isConnected = status === 'online' || (status === 'reconnecting' && token.trim() !== '');
 
   const shared = mode === 'shared';
-  const { bot, state: feed } = useSharedBot(
-    client,
-    shared && focused && isConnected,
-    endpointEpoch,
-  );
+  const focus = useFocusSignal(focusSignal, focused);
+  const { bot, state: feed } = useSharedBot(client, shared && isConnected, endpointEpoch, focus);
   useEffect(() => {
-    if (!shared || !focused || !isConnected) return;
+    // Coming back into focus, polling starts again and reads the list.
+    if (!shared || !focus.current || !isConnected) return;
     if (lastEvent?.action === 'bot.changed') {
       void bot.refresh();
     }
-  }, [shared, focused, isConnected, lastEvent, bot]);
+  }, [shared, focus, isConnected, lastEvent, bot]);
   useEffect(() => {
     if (!shared || !isConnected) return;
     const outcome = bot.consumeReminderCompletion();
@@ -352,7 +361,7 @@ function AssistantSession({
     return {
       marginBottom: extraLift,
     };
-  }, [closedComposerMargin, screenBottomOffset, viewport.keyboardTranslateY]);
+  });
 
   const isHomeCardWallExpanded =
     !shared &&
@@ -432,6 +441,7 @@ function AssistantSession({
   const [models, setModels] = useState<AiModelItem[]>([]);
   const [modelErrors, setModelErrors] = useState<AiModelError[]>([]);
   const [modelsLoading, setModelsLoading] = useState(false);
+  const modelsShownRef = useRef(false);
   const [selectedModel, setSelectedModel] = useState<AiModelChoice | null>(null);
   const [outputLanguage, setOutputLanguage] = useState<AiOutputLanguage>('follow');
   const [savingPref, setSavingPref] = useState(false);
@@ -495,15 +505,18 @@ function AssistantSession({
 
   const fetchModelsAndPreferences = useCallback(async () => {
     if (!isConnected) return;
-    setModelsLoading(true);
+    // A refetch on focus with models already shown is quiet: no spinner, and no state change
+    // (so no page render) unless something did change.
+    if (!modelsShownRef.current) setModelsLoading(true);
     try {
       const [modelsRes, prefs] = await Promise.all([
         client.ai.models('chat'),
         client.ai.preferences(),
       ]);
       if (!mountedRef.current) return;
-      setModels(modelsRes.items);
-      setModelErrors(modelsRes.errors);
+      modelsShownRef.current = modelsRes.items.length > 0;
+      setModels((prev) => keepIfSame(prev, modelsRes.items));
+      setModelErrors((prev) => keepIfSame(prev, modelsRes.errors));
       setOutputLanguage(prefs.output_language);
 
       const remembered = prefs.last_models.rewrite ?? prefs.last_models.suggestions ?? null;
@@ -513,11 +526,13 @@ function AssistantSession({
           (i) => i.provider === remembered.provider && i.model === remembered.model,
         )
       ) {
-        setSelectedModel(remembered);
+        setSelectedModel((prev) => keepIfSame(prev, remembered));
       } else {
         const def = modelsRes.items.find((i) => i.default) ?? modelsRes.items[0] ?? null;
         if (def !== null) {
-          setSelectedModel({ provider: def.provider, model: def.model });
+          setSelectedModel((prev) =>
+            keepIfSame(prev, { provider: def.provider, model: def.model }),
+          );
         }
       }
     } catch {
@@ -602,8 +617,11 @@ function AssistantSession({
   );
 
   useEffect(() => {
-    if (focused) void fetchModelsAndPreferences();
-  }, [fetchModelsAndPreferences, focused]);
+    return whileFocused(focus, () => {
+      void fetchModelsAndPreferences();
+      return undefined;
+    });
+  }, [fetchModelsAndPreferences, focus]);
 
   useEffect(() => {
     if (shared || !boundWork?.id || !isConnected || sending) return;
@@ -3559,7 +3577,7 @@ function AssistantSession({
           void handleSelectLanguage(lang);
         }}
         onRefreshModels={() => {
-          if (focused) void fetchModelsAndPreferences();
+          if (focus.current) void fetchModelsAndPreferences();
         }}
       />
 

@@ -34,7 +34,6 @@ export const TAB_BAR_CLEARANCE = 76;
 export const tabClearance = (bottom: number) => 48 + Math.max(bottom - 10, 6);
 
 const TRACK_HEIGHT = CHAT_METRICS.tabPillHeight + 4;
-const LENS_HEAD_START_MS = 120;
 
 /**
  * The floating tab bar: icons only, the selected one on a grey pill. Pressing or dragging
@@ -114,25 +113,10 @@ export function LiquidGlassTabBar({
   const crossed = () => {
     hapticSelection();
   };
-  // Switching pages costs the UI thread a few frames (the conversation pages are heavy), so the
-  // lens gets a head start: it springs most of the way first, then the page changes.
-  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (pending.current !== null) clearTimeout(pending.current);
-    },
-    [],
-  );
+  // The page changes at once: a switch no longer re-renders the conversation pages (focus is a
+  // signal, not state), so the lens needs no head start.
   const settle = (index: number) => {
-    if (pending.current !== null) clearTimeout(pending.current);
-    if (index === state.index || reduced) {
-      select(index);
-      return;
-    }
-    pending.current = setTimeout(() => {
-      pending.current = null;
-      select(index);
-    }, LENS_HEAD_START_MS);
+    select(index);
   };
 
   const gesture = usePanGesture({
