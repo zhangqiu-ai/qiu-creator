@@ -6,16 +6,18 @@
 
 export type VeilEdge = 'top' | 'bottom';
 
+/** [fraction of the veil's height from its edge, alpha]. */
+export type VeilStop = readonly [number, number];
+
 export interface VeilBlurLayer {
   intensity: number;
   /** Fully blurred from the edge to here (fraction of the veil's height)… */
   solid: number;
   /** …then fading out by here. */
   clear: number;
+  /** The layer's mask from the edge inwards: 1 is full blur, 0 none. */
+  mask: readonly VeilStop[];
 }
-
-/** [fraction from the edge, alpha of the page colour]. */
-export type VeilStop = readonly [number, number];
 
 export interface VeilPlan {
   showBlur: boolean;
@@ -29,9 +31,12 @@ export interface VeilPlan {
  */
 const BLUR_LAYERS = [
   { intensity: 10, solid: 0.55, clear: 1, holdClear: 1 },
-  { intensity: 22, solid: 0.35, clear: 0.8, holdClear: 1 },
+  { intensity: 22, solid: 0.35, clear: 0.8, holdClear: 0.9 },
   { intensity: 40, solid: 0.15, clear: 0.55, holdClear: 0.8 },
 ] as const;
+
+/** Samples of a layer's fade below a header; enough that the gradient reads as a curve. */
+const EASE_SAMPLES = 8;
 
 /**
  * How far into the veil the blur reaches. At the bottom only the band below the composer is
@@ -63,39 +68,57 @@ const FADE_STOPS: Readonly<Record<VeilEdge, readonly VeilStop[]>> = {
 /**
  * Under a header (`hold`): the blur does the hiding. The page colour is only a haze, densest
  * behind the status bar so the clock stays legible, light through the header so blurred text
- * and bubble colour read as fog (a dense wash here turned dark mode into a black band).
+ * and bubble colour read as fog (a dense wash here turned dark mode into a black band). It is
+ * gone by `hazeEnd`, while the blur keeps fading below it.
  */
-function heldFade(hold: number): readonly VeilStop[] {
-  return [
+function heldFade(hold: number, hazeEnd: number): readonly VeilStop[] {
+  const stops: VeilStop[] = [
     [0, 0.6],
     [hold * 0.5, 0.36],
     [hold, 0.22],
-    [hold + (1 - hold) * 0.5, 0.08],
-    [1, 0],
+    [hold + (hazeEnd - hold) * 0.5, 0.08],
+    [hazeEnd, 0],
   ];
+  if (hazeEnd < 1) stops.push([1, 0]);
+  return stops;
 }
 
-/** Every layer stays at full blur through the hold and fades to clear within the rest. */
+/**
+ * Every layer stays at full blur through the hold, then eases out over the rest of the veil
+ * (≥ 28pt) along a smoothstep. It must leave the hold with no slope: wherever the blur starts
+ * dropping abruptly, sharp text switches on and reads as a line cutting the glyphs in half.
+ */
 function heldLayers(hold: number): VeilBlurLayer[] {
-  return BLUR_LAYERS.map((layer) => ({
-    intensity: layer.intensity,
-    solid: hold,
-    clear: hold + (1 - hold) * layer.holdClear,
-  }));
+  return BLUR_LAYERS.map((layer) => {
+    const clear = hold + (1 - hold) * layer.holdClear;
+    const mask: VeilStop[] = [
+      [0, 1],
+      [hold, 1],
+    ];
+    for (let i = 1; i <= EASE_SAMPLES; i++) {
+      const t = i / EASE_SAMPLES;
+      mask.push([hold + (clear - hold) * t, 1 - t * t * (3 - 2 * t)]);
+    }
+    if (clear < 1) mask.push([1, 0]);
+    return { intensity: layer.intensity, solid: hold, clear, mask };
+  });
 }
 
 export function progressiveVeil({
   edge,
   hold,
+  hazeEnd = 1,
   reduceTransparency,
   ios,
 }: {
   edge: VeilEdge;
   hold?: number;
+  /** Where the page-colour haze is gone (fraction), when it should end before the blur does. */
+  hazeEnd?: number;
   reduceTransparency: boolean;
   ios: boolean;
 }): VeilPlan {
-  const base = hold === undefined ? FADE_STOPS[edge] : heldFade(hold);
+  const base = hold === undefined ? FADE_STOPS[edge] : heldFade(hold, hazeEnd);
   // Without blur the colour has to hide the content alone (the clear end stays clear).
   const boost = hold === undefined ? 0.08 : 0.4;
   const fade = reduceTransparency
@@ -106,11 +129,16 @@ export function progressiveVeil({
     : base;
   const layers =
     hold === undefined
-      ? BLUR_LAYERS.map((layer) => ({
-          intensity: layer.intensity,
-          solid: layer.solid * BLUR_REACH[edge],
-          clear: layer.clear * BLUR_REACH[edge],
-        }))
+      ? BLUR_LAYERS.map((layer) => {
+          const solid = layer.solid * BLUR_REACH[edge];
+          const clear = layer.clear * BLUR_REACH[edge];
+          const mask: VeilStop[] = [
+            [0, 1],
+            [solid, 1],
+            [clear, 0],
+          ];
+          return { intensity: layer.intensity, solid, clear, mask };
+        })
       : heldLayers(hold);
   return { showBlur: !reduceTransparency && ios, layers, fade };
 }

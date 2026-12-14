@@ -70,6 +70,8 @@ export interface ProgressiveBlurOverlayProps {
    * a header puts the bottom of whatever floats in it here, so no sharp text shows around it.
    */
   hold?: number;
+  /** With `hold`: where the page-colour haze is gone (fraction); the blur fades to the end. */
+  hazeEnd?: number;
   /** Optional container positioning style. */
   style?: StyleProp<ViewStyle>;
   /** Optional testID. */
@@ -86,6 +88,7 @@ export function ProgressiveBlurOverlay({
   canvasColor,
   height,
   hold,
+  hazeEnd,
   style,
   testID,
 }: ProgressiveBlurOverlayProps): React.JSX.Element {
@@ -101,6 +104,7 @@ export function ProgressiveBlurOverlay({
   const { showBlur, layers, fade } = progressiveVeil({
     edge,
     hold,
+    hazeEnd,
     reduceTransparency,
     ios: Platform.OS === 'ios',
   });
@@ -137,8 +141,8 @@ export function ProgressiveBlurOverlay({
             style={StyleSheet.absoluteFill}
             maskElement={
               <LinearGradient
-                colors={['#000000', '#000000', 'transparent']}
-                locations={[0, layer.solid, layer.clear]}
+                colors={stops(layer.mask.map(([, alpha]) => `rgba(0, 0, 0, ${alpha})`))}
+                locations={stops(layer.mask.map(([at]) => at))}
                 start={start}
                 end={end}
                 style={StyleSheet.absoluteFill}
