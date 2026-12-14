@@ -72,7 +72,10 @@ void describe('SharedBotConversation refined personal-companion contract', () =>
   void it('omits the user bubble when rendering proactive Bot-initiated reminder messages', () => {
     const source = fs.readFileSync(CONVERSATION_PATH, 'utf8');
     assert.match(source, /task\.origin === 'proactive_reminder'/u);
-    assert.match(source, /\{!isProactive && \(\s*<View style=\{styles\.userGroup\}>/u);
+    assert.match(
+      source,
+      /\{!isProactive && \(\s*<CleanupBubble\s[^>]*part="text"[^>]*>\s*\{\(bubbleRef\) => \(\s*<View style=\{styles\.userGroup\}>/u,
+    );
   });
 
   void it('pairs the 72pt hero Bot and full-bleed stream with a borderless tab bar whose pill lifts into a lens (mobile-bot-parity)', () => {
