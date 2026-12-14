@@ -100,7 +100,9 @@ void describe('BotMascotAvatar motion choreography', () => {
       pickNextBlinkPlan(false, () => DOUBLE_BLINK_PROBABILITY + 0.01).doubleBlink,
       false,
     );
-    assert.ok(doubleCount > 15 && doubleCount < 85);
+    // Around samples × probability (a seeded RNG, so stable), and rare: well under a quarter.
+    const expected = samples * DOUBLE_BLINK_PROBABILITY;
+    assert.ok(doubleCount > expected * 0.4 && doubleCount < expected * 2);
   });
 
   void it('keeps all randomized eye glances and head tilts within strict scaled bounds', () => {
@@ -191,9 +193,9 @@ void describe('BotMascotAvatar motion choreography', () => {
     assert.equal(avatarSource.includes('clearTimeout'), true);
     assert.equal(avatarSource.includes('.stop()'), true);
 
-    assert.equal(tabIconsSource.includes('useNativeDriver: true'), true);
-    assert.equal(tabIconsSource.includes('useReducedMotion'), true);
-    assert.equal(tabIconsSource.includes('clearTimeout'), true);
+    // The Bot tab icon never moves (mobile-bot-parity feedback): no motion code at all.
+    assert.equal(tabIconsSource.includes('Animated'), false);
+    assert.equal(tabIconsSource.includes('setTimeout'), false);
 
     assert.equal(reducedMotionSource.includes('isReduceMotionEnabled'), true);
     assert.equal(reducedMotionSource.includes('reduceMotionChanged'), true);

@@ -344,6 +344,8 @@ QC-136 的大小與授權注意：
 | expo-haptics | ~58.0.8 | MIT | Apple HIG 觸覺回饋（分頁切換、階段切換、儲存與錯誤） | 無觸覺回饋 |
 | expo-blur | ~58.0.6 | MIT | iOS／iPadOS 毛玻璃半透明導覽列與側欄（UIVisualEffectView），同時作為舊版 iOS 與減少透明度時的回退 | 純半透明色塊 |
 | expo-glass-effect | ~58.0.6 | MIT | iOS 26/27 原生 Liquid Glass 折射材質（`UIGlassEffect`：`GlassView`、`GlassContainer`、`isLiquidGlassAvailable`），QC-242 用於浮動 Tab Bar 與液態玻璃介面表面 | 僅用 `expo-blur`（缺少 iOS 26 原生光學折射與互動高光） |
+| expo-linear-gradient | ~58.0.4 | MIT | mobile-bot-parity：漸進模糊的漸層遮罩與頁面色淡出（頁首、輸入框下方、分頁列），取代分段色條造成的硬邊 | 多條純色帶疊加（有可見分段）；Skia 漸層（較重的原生依賴） |
+| @react-native-masked-view/masked-view | 0.3.2 | MIT | mobile-bot-parity：以漸層遮罩多層 `BlurView`，做出連續、無硬邊的漸進模糊。型別綁到另一份 `@types/react`，在 `ProgressiveBlurOverlay.tsx` 以明確的 props 型別包一層 | 原生 `UIVisualEffectView` 加 `CAGradientLayer` 遮罩的自訂 Expo 模組（要自己維護原生碼）；私有 `variableBlur` 濾鏡（私有 API，不採用） |
 | expo-image | ~58.0.19 | MIT | 高效能圖片快取與過渡動畫（作品封面與素材網格） | RN 內建 `Image`（快取較弱） |
 | expo-symbols | ~58.0.5 | MIT | iOS 原生 SF Symbols（附跨平台字形回退） | 第三方向量圖標集 |
 | expo-secure-store | ~58.0.3 | MIT | 以 iOS Keychain 安全儲存 Mac 服務位址與 Bearer 權杖 | AsyncStorage（明文，不符合安全邊界） |

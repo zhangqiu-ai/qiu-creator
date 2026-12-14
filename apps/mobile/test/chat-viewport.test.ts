@@ -61,18 +61,23 @@ void describe('QC-252 60fps keyboard lockstep & AiBotScreen ChatGPT replication'
     assert.equal(evalComputeKeyboardLift(320, 20, 12), 308);
   });
 
-  void it('replicates ChatGPT floating glass header, progressive blur veils, 50pt glass composer, and bubbles in AiBotScreen', () => {
+  void it('builds the ChatGPT-parity header, progressive blur veils, 48pt composer and bubbles in AiBotScreen (mobile-bot-parity)', () => {
     const source = fs.readFileSync(AIBOT_PATH, 'utf8');
 
-    // Canvas & bubbles
-    assert.match(source, /'#FCFCFC'/u);
-    assert.match(source, /'#039CFE'/u);
-    assert.match(source, /'#F0F0F0'/u);
+    // Canvas & bubbles come from the conversation palette (pure white / black, blue author bubble).
+    assert.match(source, /const chat = chatPalette\(isDark\)/u);
+    assert.match(source, /const canvas = chat\.canvas/u);
+    assert.match(source, /const userBubbleBg = chat\.authorBubble/u);
+    assert.match(source, /const aiBubbleBg = chat\.assistantBubble/u);
 
-    // Floating glass header + progressive blur veils
+    // Header without side buttons, the same on Home and Bot: the 72pt Bot (for play) and its
+    // name pill, which opens a glass menu; the floating ↓ is still a glass button. Progressive
+    // blur veils top (held down to the name pill) and bottom.
     assert.match(source, /FloatingGlassButton/u);
-    assert.match(source, /FloatingGlassPill/u);
-    assert.match(source, /FLOATING_HEADER_TOP_OFFSET/u);
+    assert.match(source, /testID="bot-header-menu-button"/u);
+    assert.match(source, /hold=\{/u);
+    assert.match(source, /size=\{CHAT_METRICS\.heroAvatar\}/u);
+    assert.match(source, /<GlassHeaderMenu/u);
     assert.match(source, /<ProgressiveBlurOverlay[\s\S]*edge="top"/u);
     assert.match(source, /<ProgressiveBlurOverlay[\s\S]*edge="bottom"/u);
 
@@ -80,14 +85,16 @@ void describe('QC-252 60fps keyboard lockstep & AiBotScreen ChatGPT replication'
     assert.match(source, /expanded=\{homeExpanded\}/u);
     assert.match(source, /onExpandedChange=\{setHomeExpanded\}/u);
 
-    // 50pt Liquid Glass composer pill & centered-to-left placeholder
-    assert.match(source, /minHeight:\s*50/u);
-    assert.match(source, /borderRadius:\s*25/u);
+    // Glass composer at the composer height, microphone / send switch, centred-to-left placeholder
+    assert.match(source, /minHeight:\s*CHAT_METRICS\.composerHeight/u);
+    assert.match(source, /borderRadius:\s*CHAT_METRICS\.composerHeight \/ 2/u);
     assert.match(source, /LiquidGlassView/u);
-    assert.match(source, /composerFocused \|\| input\.length > 0/u);
+    assert.match(source, /composerTrailing\(/u);
+    assert.match(source, /composerTextAlign\(/u);
+    assert.match(source, /name="mic"/u);
 
-    // Centered 36x36 floating ↓ button
-    assert.match(source, /size=\{36\}/u);
+    // Centred floating ↓ button (40pt)
+    assert.match(source, /size=\{CHAT_METRICS\.returnToLatest\}/u);
     assert.match(source, /name="arrow\.down"/u);
 
     // Interactive keyboard dismissal on scroll views

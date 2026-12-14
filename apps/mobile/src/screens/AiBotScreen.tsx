@@ -33,7 +33,6 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
-  Extrapolation,
   interpolate,
   useAnimatedStyle,
   useSharedValue,
@@ -49,15 +48,14 @@ import {
 } from '../components/AiModelPickerSheet';
 import { BotMascotAvatar } from '../components/BotMascotAvatar';
 import { ChatMarkdownText } from '../components/ChatMarkdownText';
-import {
-  FLOATING_HEADER_HEIGHT,
-  FLOATING_HEADER_TOP_OFFSET,
-  FloatingGlassButton,
-  FloatingGlassPill,
-} from '../components/FloatingGlassButton';
+import { FloatingGlassButton } from '../components/FloatingGlassButton';
 import { InsertAssetModal } from '../components/InsertAssetModal';
 import { TAB_BAR_CLEARANCE, tabClearance } from '../components/LiquidGlassTabBar';
-import { LiquidGlassView, useReduceTransparency } from '../components/LiquidGlassView';
+import {
+  canUseNativeLiquidGlass,
+  LiquidGlassView,
+  useReduceTransparency,
+} from '../components/LiquidGlassView';
 import { ProgressiveBlurOverlay } from '../components/ProgressiveBlurOverlay';
 import { HomeWelcome } from '../components/HomeWelcome';
 import { ChatMemoryControls, Sources, useChatMemory } from '../components/ChatMemoryControls';
@@ -85,9 +83,29 @@ import { imageMarkdown } from '../lib/markdown';
 import { formatApiError } from '../lib/client';
 import { createIdempotencyKey, PLATFORM_ORDER, workStatusLabel } from '../lib/format';
 import { hapticError, hapticLight, hapticSelection, hapticSuccess } from '../lib/haptics';
+import { composerTextAlign, composerTrailing } from '../lib/composerTrailing';
 import { useReducedMotion } from '../lib/useReducedMotion';
 import { useSession } from '../state/session';
+import { CHAT_METRICS, chatPalette } from '../theme/chatPalette';
 import { useTheme } from '../theme/theme';
+import { GlassHeaderMenu, type GlassMenuAnchor } from '../components/GlassHeaderMenu';
+import {
+  headerMenuItems,
+  nextHeaderMenu,
+  type HeaderMenuAction,
+  type HeaderMenuEvent,
+} from '../lib/headerMenu';
+
+/** The header row starts this far below the top inset (the Bot sits close to it). */
+const HEADER_TOP = 4;
+/** The name pill, in proportion to the 56pt Bot. */
+const HERO_TAG_HEIGHT = 24;
+/** The header's veil reaches this far below the name pill, fading out over it. */
+const HEADER_VEIL_EXTRA = 12;
+/** After a menu item, the sheet opens once the menu's modal has closed. */
+const MENU_HANDOFF_MS = 220;
+/** The Bot (72pt) and its name tag, pressed over its lower quarter. */
+const HERO_HEIGHT = CHAT_METRICS.heroAvatar * 0.75 + HERO_TAG_HEIGHT;
 
 export interface AiBotScreenProps {
   mode: 'assistant' | 'shared';
@@ -98,6 +116,11 @@ export interface AiBotScreenProps {
   onOpenConnect?: () => void;
   /** Extra bottom clearance when rendered above iPhone's floating NativeTabs bar. */
   floatingTabClearance?: number;
+  /**
+   * The page runs under the status bar (iPhone tabs): the header and content add the top
+   * inset themselves, and content blurs under the status bar as it scrolls up.
+   */
+  edgeToEdgeTop?: boolean;
 }
 
 type ExtractPlatformStatus = 'pending' | 'running' | 'succeeded' | 'failed';
@@ -203,6 +226,7 @@ function AssistantSession({
   onOpenWork,
   onOpenConnect,
   floatingTabClearance = TAB_BAR_CLEARANCE,
+  edgeToEdgeTop = false,
 }: AiBotScreenProps): React.JSX.Element {
   const locale = useLocale();
   const router = useRouter();
@@ -273,32 +297,23 @@ function AssistantSession({
   const threadSequence = useRef(0);
   const bindingSequence = useRef(0);
 
-  const canvas = isDark ? '#000000' : shared ? '#F7F7F8' : '#FCFCFC';
+  const chat = chatPalette(isDark);
+  const canvas = chat.canvas;
   const subtle = isDark ? '#17171A' : '#F0F0F0';
-  const userBubbleBg = shared ? (isDark ? '#1E56A0' : '#242429') : '#039CFE';
-  const aiBubbleBg = shared ? (isDark ? '#17171A' : '#FFFFFF') : isDark ? '#1C1C1E' : '#F0F0F0';
-  const composerSurfaceBg = isDark
-    ? reduceTransparency
-      ? '#1C1C20'
-      : 'rgba(28, 28, 32, 0.86)'
-    : reduceTransparency
-      ? '#FFFFFF'
-      : 'rgba(255, 255, 255, 0.90)';
-  const composerBorderColor = isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(36, 36, 41, 0.10)';
-  const composerPlaceholderColor = isDark ? 'rgba(255, 255, 255, 0.56)' : 'rgba(36, 36, 41, 0.48)';
-  const composerPlusColor = isDark ? '#F2F2F7' : '#242429';
-  const composerSendIdleBg = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(36, 36, 41, 0.06)';
-  const composerSendIdleFg = isDark ? 'rgba(255, 255, 255, 0.56)' : 'rgba(36, 36, 41, 0.45)';
-  const heroTagSurfaceBg = isDark
-    ? reduceTransparency
-      ? '#26262A'
-      : 'rgba(42, 42, 46, 0.74)'
-    : reduceTransparency
-      ? '#FFFFFF'
-      : 'rgba(255, 255, 255, 0.84)';
-  const heroTagBorderColor = isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(36, 36, 41, 0.10)';
-  const sendActiveBg = isDark ? '#FFFFFF' : '#242429';
-  const sendActiveFg = isDark ? '#111111' : '#FFFFFF';
+  const userBubbleBg = chat.authorBubble;
+  const aiBubbleBg = chat.assistantBubble;
+  // Reduce Transparency: the same controls on a solid surface.
+  const glassSurface = reduceTransparency ? (isDark ? '#282828' : '#FFFFFF') : chat.glass;
+  const composerSurfaceBg = glassSurface;
+  const composerBorderColor = chat.glassBorder;
+  const composerPlaceholderColor = chat.placeholder;
+  const composerPlusColor = chat.icon;
+  const heroTagSurfaceBg = glassSurface;
+  const heroTagBorderColor = chat.glassBorder;
+  const sendActiveBg = chat.send;
+  const sendActiveFg = chat.sendIcon;
+  const topInset = edgeToEdgeTop ? insets.top : 0;
+  const realGlass = !reduceTransparency && canUseNativeLiquidGlass();
   const closedComposerMargin =
     floatingTabClearance >= TAB_BAR_CLEARANCE
       ? tabClearance(insets.bottom) + 8
@@ -347,41 +362,45 @@ function AssistantSession({
     question === '' &&
     local === null &&
     homeExpanded;
-  const expandProgress = useSharedValue(0);
-  useEffect(() => {
-    const target = isHomeCardWallExpanded ? 1 : 0;
-    expandProgress.value = reducedMotion ? target : withTiming(target, { duration: 220 });
-  }, [expandProgress, isHomeCardWallExpanded, reducedMotion]);
 
-  const topLeftDefaultIconStyle = useAnimatedStyle(() => {
-    const p = expandProgress.value;
-    return {
-      opacity: interpolate(p, [0, 0.55], [1, 0], Extrapolation.CLAMP),
-      transform: [
-        { scale: interpolate(p, [0, 1], [1, 0.72], Extrapolation.CLAMP) },
-        { rotate: `${interpolate(p, [0, 1], [0, 45], Extrapolation.CLAMP)}deg` },
-      ],
-    };
-  }, [expandProgress]);
-
-  const topLeftCloseIconStyle = useAnimatedStyle(() => {
-    const p = expandProgress.value;
-    return {
-      opacity: interpolate(p, [0.45, 1], [0, 1], Extrapolation.CLAMP),
-      transform: [
-        { scale: interpolate(p, [0, 1], [0.72, 1], Extrapolation.CLAMP) },
-        { rotate: `${interpolate(p, [0, 1], [-45, 0], Extrapolation.CLAMP)}deg` },
-      ],
-    };
-  }, [expandProgress]);
-
-  const topRightFadeStyle = useAnimatedStyle(() => {
-    const p = expandProgress.value;
-    return {
-      opacity: interpolate(p, [0, 0.7], [1, 0], Extrapolation.CLAMP),
-      transform: [{ scale: interpolate(p, [0, 1], [1, 0.88], Extrapolation.CLAMP) }],
-    };
-  }, [expandProgress]);
+  // Header menu (the Bot, or Home's centre pill, opens it).
+  const menuAnchorRef = useRef<React.ComponentRef<typeof Pressable>>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuAnchor, setMenuAnchor] = useState<GlassMenuAnchor | null>(null);
+  const menuRun = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (menuRun.current !== null) clearTimeout(menuRun.current);
+    },
+    [],
+  );
+  const runMenuAction = (action: HeaderMenuAction) => {
+    if (action === 'pickWork') setWorkPickerOpen(true);
+    else if (action === 'modelMemory') setModelSheetOpen(true);
+    else if (action === 'collapseCards') setHomeExpanded(false);
+    else setContextSheetOpen(true);
+  };
+  // The Bot's own name (as in the spec and on the Mac), not the longer page title.
+  const headerName = shared ? 'Bot' : t('mobile.homeMenuName');
+  const menuEvent = (event: HeaderMenuEvent) => {
+    const next = nextHeaderMenu(menuOpen, event);
+    setMenuOpen(next.open);
+    const action = next.run;
+    if (action === null) return;
+    // A sheet can only be presented once the menu's modal has gone.
+    if (menuRun.current !== null) clearTimeout(menuRun.current);
+    menuRun.current = setTimeout(() => {
+      menuRun.current = null;
+      runMenuAction(action);
+    }, MENU_HANDOFF_MS);
+  };
+  const openHeaderMenu = () => {
+    Keyboard.dismiss();
+    menuAnchorRef.current?.measureInWindow((x, y, width, height) => {
+      setMenuAnchor({ x, y, width, height });
+      menuEvent({ type: 'anchorPress' });
+    });
+  };
 
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
   const [loadingThread, setLoadingThread] = useState(false);
@@ -1672,6 +1691,32 @@ function AssistantSession({
     );
   };
 
+  // The composer's microphone and send button cross-fade (scale and fade, 160 ms).
+  const showsMic =
+    composerTrailing({
+      text: shared ? feed.draft : draft,
+      stoppable: Boolean(homeJob),
+      sending: shared ? feed.sending : sending,
+      labelled: !shared && (drafting || continuation),
+      disabled: false,
+    }).kind === 'mic';
+  const micShown = useSharedValue(showsMic ? 1 : 0);
+  useEffect(() => {
+    micShown.value = reducedMotion
+      ? showsMic
+        ? 1
+        : 0
+      : withTiming(showsMic ? 1 : 0, { duration: 160 });
+  }, [micShown, reducedMotion, showsMic]);
+  const micLayerStyle = useAnimatedStyle(() => ({
+    opacity: micShown.value,
+    transform: [{ scale: interpolate(micShown.value, [0, 1], [0.6, 1]) }],
+  }));
+  const sendLayerStyle = useAnimatedStyle(() => ({
+    opacity: 1 - micShown.value,
+    transform: [{ scale: interpolate(micShown.value, [0, 1], [1, 0.6]) }],
+  }));
+
   if (!isConnected && (!shared || !token.trim() || status === 'unconfigured')) {
     return (
       <View
@@ -1824,12 +1869,24 @@ function AssistantSession({
         Boolean(feed.unconfirmed) ||
         Boolean(feed.actionError) ||
         Boolean(feed.syncError)));
-  const topHeaderClearance = shared ? FLOATING_HEADER_HEIGHT + 28 : FLOATING_HEADER_HEIGHT + 12;
+  // The 72pt Bot and its name tag (Home and Bot alike).
+  // Down to the name pill's lower edge.
+  const topHeaderClearance = topInset + HEADER_TOP + HERO_HEIGHT;
   const bottomBlurHeight = closedComposerMargin + DEFAULT_COMPOSER_HEIGHT + 34;
   const sharedContentInsetBottom = closedComposerMargin + DEFAULT_COMPOSER_HEIGHT + 24;
-  const sharedScrollButtonBottom = closedComposerMargin + DEFAULT_COMPOSER_HEIGHT + 12;
-  const composerHasText = input.trim() !== '';
-  const composerSendEnabled = Boolean(homeJob) || (composerHasText && !disabled);
+  // The return-to-latest button floats 12pt above the composer (its dock adds 4pt on top).
+  const sharedScrollButtonBottom =
+    closedComposerMargin + CHAT_METRICS.composerHeight + 4 + CHAT_METRICS.returnToLatestGap;
+  const trailing = composerTrailing({
+    text: input,
+    stoppable: Boolean(homeJob),
+    sending: sendingNow,
+    labelled: creating,
+    disabled,
+  });
+  const composerSendEnabled =
+    trailing.kind === 'stop' ||
+    ((trailing.kind === 'send' || trailing.kind === 'label') && trailing.enabled);
 
   return (
     <View style={[styles.root, { backgroundColor: canvas }]}>
@@ -1909,7 +1966,8 @@ function AssistantSession({
             state={feed}
             model={selectedModel}
             outputLanguage={outputLanguage}
-            contentInsetTop={hasTopBanner ? 12 : topHeaderClearance + 14}
+            // Unscrolled, the first message sits fully below the header's veil.
+            contentInsetTop={hasTopBanner ? 12 : topHeaderClearance + HEADER_VEIL_EXTRA + 4}
             contentInsetBottom={sharedContentInsetBottom}
             scrollButtonBottom={sharedScrollButtonBottom}
             viewport={viewport}
@@ -2224,140 +2282,116 @@ function AssistantSession({
       <ProgressiveBlurOverlay
         edge="top"
         canvasColor={canvas}
-        height={shared ? FLOATING_HEADER_HEIGHT + 44 : FLOATING_HEADER_HEIGHT + 24}
+        height={topHeaderClearance + HEADER_VEIL_EXTRA}
+        // Fully veiled down to the name pill's lower edge, then fading within 12pt.
+        hold={topHeaderClearance / (topHeaderClearance + HEADER_VEIL_EXTRA)}
         style={styles.topBlurOverlay}
       />
 
-      {/* Floating Glass Header Row */}
+      {/*
+       * Header: no side buttons. The Bot (Home: its centre pill) opens a glass menu with what
+       * they did; a tap squashes the Bot and gives the one haptic, then the menu grows out of it.
+       */}
       <View
         pointerEvents="box-none"
         style={[
           styles.floatingHeaderRow,
-          shared && styles.floatingHeaderRowHero,
-          { top: FLOATING_HEADER_TOP_OFFSET },
+          styles.floatingHeaderRowHero,
+          { top: topInset + HEADER_TOP },
         ]}
       >
-        {shared ? (
-          <View pointerEvents="none" style={styles.floatingHeaderSpacer} />
-        ) : (
-          <FloatingGlassButton
-            disabled={!isHomeCardWallExpanded && (disabled || analyzingVideo)}
-            accessibilityLabel={
-              isHomeCardWallExpanded
-                ? t('mobile.homeCollapse')
-                : pickCopy(locale, { zhHant: '對話設定', zhHans: '对话设置', en: 'Chat settings' })
-            }
-            onPress={() => {
-              Keyboard.dismiss();
-              hapticLight();
-              if (isHomeCardWallExpanded) {
-                setHomeExpanded(false);
-              } else {
-                setContextSheetOpen(true);
-              }
-            }}
-          >
-            <View style={styles.morphIconSlot}>
-              <Animated.View style={[styles.morphIconLayer, topLeftDefaultIconStyle]}>
-                <SymbolIcon
-                  name="line.3.horizontal.decrease"
-                  size={18}
-                  color={colors.ink}
-                  weight="medium"
-                />
-              </Animated.View>
-              <Animated.View style={[styles.morphIconLayer, topLeftCloseIconStyle]}>
-                <SymbolIcon name="xmark" size={17} color={colors.ink} weight="semibold" />
-              </Animated.View>
-            </View>
-          </FloatingGlassButton>
-        )}
-
         <View pointerEvents="box-none" style={styles.floatingHeaderCenter}>
-          {shared ? (
-            <View pointerEvents="box-none" style={styles.heroMascotStack}>
-              <BotMascotAvatar
-                size={44}
-                dimensional
-                accessibilityLabel={t('bot.title')}
-                busy={
-                  feed.sending ||
-                  feed.tasks.some((task) => task.status === 'queued' || task.status === 'running')
-                }
-                style={styles.heroMascotOrb}
-              />
-              <View
-                pointerEvents="none"
-                style={[styles.heroTagShadow, { shadowOpacity: isDark ? 0.28 : 0.08 }]}
-              >
-                <LiquidGlassView
-                  radius={11}
-                  elevated={false}
-                  tintColor={heroTagSurfaceBg}
-                  contentStyle={[
-                    styles.heroTagPill,
-                    {
-                      backgroundColor: heroTagSurfaceBg,
-                      borderColor: heroTagBorderColor,
-                    },
-                  ]}
-                >
-                  <Text
-                    accessibilityRole="header"
-                    style={[styles.heroTagText, { color: colors.ink }]}
-                  >
-                    Bot
-                  </Text>
-                </LiquidGlassView>
-              </View>
-            </View>
-          ) : boundWork ? (
-            <FloatingGlassPill
+          {/*
+           * The same header on Home and Bot: the Bot is for play (tap, stroke), the name pill
+           * under it is the menu button.
+           */}
+          <View pointerEvents="box-none" style={styles.heroMascotStack}>
+            <BotMascotAvatar
+              size={CHAT_METRICS.heroAvatar}
+              dimensional
+              pettable
+              accessibilityLabel={t('mobile.botAvatarA11y', { name: headerName })}
+              petActionLabel={t('mobile.botPetAction', { name: headerName })}
+              testID="bot-header-avatar"
+              busy={
+                shared
+                  ? feed.sending ||
+                    feed.tasks.some((task) => task.status === 'queued' || task.status === 'running')
+                  : sending
+              }
+              style={styles.heroMascotOrb}
+            />
+            <Pressable
+              ref={menuAnchorRef}
+              collapsable={false}
+              accessibilityRole="button"
+              accessibilityLabel={t('mobile.headerMenuOpen', { name: headerName })}
+              accessibilityState={{ expanded: menuOpen }}
+              testID="bot-header-menu-button"
+              hitSlop={8}
               onPress={() => {
-                if (disabled) return;
-                Keyboard.dismiss();
                 hapticLight();
-                setContextSheetOpen(true);
+                openHeaderMenu();
               }}
-              accessibilityLabel={boundWork.title || t('mobile.untitledWork')}
-              minHeight={40}
-              style={styles.boundHeaderPill}
-              contentStyle={styles.boundHeaderPillContent}
+              style={({ pressed }) => [
+                styles.heroTagShadow,
+                {
+                  shadowOpacity: isDark ? 0.28 : 0.08,
+                  transform: [{ scale: pressed ? 0.95 : 1 }],
+                },
+              ]}
             >
-              <View style={styles.boundHeaderTextCol}>
-                <Text numberOfLines={1} style={[styles.boundHeaderTitle, { color: colors.ink }]}>
-                  {boundWork.title || t('mobile.untitledWork')}
+              {/* System glass like the composer (nothing painted over it); else a blur. */}
+              <LiquidGlassView
+                radius={HERO_TAG_HEIGHT / 2}
+                elevated={false}
+                tintColor={realGlass ? undefined : heroTagSurfaceBg}
+                contentStyle={[
+                  styles.heroTagPill,
+                  realGlass
+                    ? null
+                    : {
+                        backgroundColor: heroTagSurfaceBg,
+                        borderColor: heroTagBorderColor,
+                        borderWidth: StyleSheet.hairlineWidth,
+                      },
+                ]}
+              >
+                <Text numberOfLines={1} style={[styles.heroTagText, { color: colors.ink }]}>
+                  {headerName}
                 </Text>
-                <View style={styles.boundHeaderScopeRow}>
-                  <Text numberOfLines={1} style={[styles.boundHeaderScope, { color: colors.ink2 }]}>
-                    {activeTargetLabel}
-                  </Text>
-                  <SymbolIcon name="chevron.down" size={10} color={colors.ink2} weight="semibold" />
-                </View>
-              </View>
-            </FloatingGlassPill>
-          ) : null}
+              </LiquidGlassView>
+            </Pressable>
+          </View>
         </View>
-
-        <Animated.View
-          pointerEvents={isHomeCardWallExpanded ? 'none' : 'auto'}
-          accessibilityElementsHidden={isHomeCardWallExpanded}
-          importantForAccessibility={isHomeCardWallExpanded ? 'no-hide-descendants' : 'auto'}
-          style={topRightFadeStyle}
-        >
-          <FloatingGlassButton
-            accessibilityLabel={t('mobile.botModelBarA11y') + ' · ' + mt('chatMemory')}
-            disabled={!isConnected || sending || analyzingVideo || deletingDraft}
-            onPress={() => {
-              Keyboard.dismiss();
-              hapticLight();
-              setModelSheetOpen(true);
-            }}
-          >
-            <SymbolIcon name="slider.horizontal.3" size={18} color={colors.ink} weight="medium" />
-          </FloatingGlassButton>
-        </Animated.View>
       </View>
+      <GlassHeaderMenu
+        open={menuOpen}
+        anchor={menuAnchor}
+        title={headerName}
+        items={headerMenuItems(shared ? 'shared' : 'assistant', {
+          cardsExpanded: isHomeCardWallExpanded,
+        }).map((item) => ({
+          key: item.action,
+          icon: item.icon,
+          label:
+            item.action === 'pickWork'
+              ? t('mobile.botSelectWork')
+              : item.action === 'chatSettings'
+                ? boundWork
+                  ? boundWork.title || t('mobile.untitledWork')
+                  : t('mobile.headerMenuChatSettings')
+                : item.action === 'collapseCards'
+                  ? t('mobile.homeCollapse')
+                  : t('mobile.headerMenuModel'),
+          onPress: () => {
+            menuEvent({ type: 'pick', action: item.action });
+          },
+        }))}
+        onDismiss={() => {
+          menuEvent({ type: 'dismiss' });
+        }}
+      />
 
       {/* Bottom Progressive Blur Veil: dissolves messages behind composer & tab bar */}
       <Animated.View
@@ -2379,14 +2413,14 @@ function AssistantSession({
         {!shared && boundWork && viewport.away && (
           <View pointerEvents="box-none" style={styles.scrollToBottomRow}>
             <FloatingGlassButton
-              size={36}
+              size={CHAT_METRICS.returnToLatest}
               accessibilityLabel={t('mobile.botReturnLatest')}
               onPress={() => {
                 hapticLight();
                 scrollToBottom(true);
               }}
             >
-              <SymbolIcon name="arrow.down" size={16} color={colors.ink} weight="semibold" />
+              <SymbolIcon name="arrow.down" size={18} color={chat.icon} weight="semibold" />
             </FloatingGlassButton>
           </View>
         )}
@@ -2596,20 +2630,32 @@ function AssistantSession({
             </View>
           )}
 
-          {/* 50pt Floating Liquid Glass Composer Capsule */}
-          <View style={[styles.composerShadowShell, { shadowOpacity: isDark ? 0.34 : 0.08 }]}>
+          {/*
+           * The composer is system glass (UIGlassEffect, regular): the messages behind it
+           * refract through and its rim catches the light. No tint or fill on top, which
+           * would turn it into a white panel. Not interactive, so typing never redraws it.
+           * Without system glass (older iOS) it is a blur with a translucent white and a
+           * hairline; with Reduce Transparency, solid.
+           */}
+          <View
+            style={[
+              styles.composerShadowShell,
+              { shadowOpacity: realGlass ? (isDark ? 0.3 : 0.06) : isDark ? 0.34 : 0.08 },
+            ]}
+          >
             <LiquidGlassView
-              radius={25}
+              radius={CHAT_METRICS.composerHeight / 2}
               elevated={false}
-              isInteractive
-              tintColor={composerSurfaceBg}
+              tintColor={realGlass ? undefined : composerSurfaceBg}
               contentStyle={[
                 styles.composerInner,
-                {
-                  backgroundColor: composerSurfaceBg,
-                  borderColor: composerBorderColor,
-                  borderWidth: StyleSheet.hairlineWidth,
-                },
+                realGlass
+                  ? null
+                  : {
+                      backgroundColor: composerSurfaceBg,
+                      borderColor: composerBorderColor,
+                      borderWidth: StyleSheet.hairlineWidth,
+                    },
               ]}
             >
               <Pressable
@@ -2634,7 +2680,7 @@ function AssistantSession({
                   },
                 ]}
               >
-                <SymbolIcon name="plus" size={21} color={composerPlusColor} weight="medium" />
+                <SymbolIcon name="plus" size={23} color={composerPlusColor} weight="regular" />
               </Pressable>
 
               <TextInput
@@ -2660,74 +2706,115 @@ function AssistantSession({
                   styles.composerInput,
                   {
                     color: colors.ink,
-                    textAlign: composerFocused || input.length > 0 || creating ? 'left' : 'center',
+                    textAlign: composerTextAlign({
+                      focused: composerFocused,
+                      text: input,
+                      labelled: creating,
+                    }),
                   },
                 ]}
               />
 
-              <Pressable
-                onPress={() => {
-                  if (homeJob) {
-                    void client.bot.cancel(homeJob).catch((err: unknown) => {
-                      if (mountedRef.current) setError(formatApiError(err));
-                    });
-                    return;
-                  }
-                  if (shared) {
-                    hapticLight();
-                    scrollToBottom();
-                    void bot.send(
-                      delivery(
-                        input,
-                        feed.target,
-                        selectedModel,
-                        outputLanguage,
-                        true,
-                        memory.value,
-                      ),
-                    );
-                  } else void sendMessage(draft);
-                }}
-                disabled={!composerSendEnabled}
-                hitSlop={4}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  homeJob ? t('ai.stop') : shared ? t('mobile.botSendA11y') : sendLabel
-                }
-                style={({ pressed }) => [
-                  styles.composerCircleBtn,
-                  creating && { width: 'auto', minWidth: 96, paddingHorizontal: 14, flexShrink: 0 },
-                  {
-                    backgroundColor: composerSendEnabled ? sendActiveBg : composerSendIdleBg,
-                    opacity: pressed ? 0.78 : 1,
-                  },
+              <View
+                style={[
+                  styles.composerTrailingSlot,
+                  trailing.kind === 'label' && styles.composerTrailingSlotWide,
                 ]}
               >
-                {homeJob ? (
-                  <SymbolIcon name="stop.fill" size={13} color={sendActiveFg} />
-                ) : sendingNow ? (
-                  <ActivityIndicator size="small" color={colors.ink3} />
-                ) : creating ? (
-                  <Text
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    style={{
-                      fontSize: 14,
-                      fontWeight: '600',
-                      color: composerSendEnabled ? sendActiveFg : colors.ink2,
+                {/*
+                 * Both stay mounted and cross-fade (layout animations left the leaving one
+                 * on top, where it took the taps); only the shown one is touchable.
+                 */}
+                <Animated.View
+                  pointerEvents={trailing.kind === 'mic' ? 'auto' : 'none'}
+                  accessibilityElementsHidden={trailing.kind !== 'mic'}
+                  importantForAccessibility={
+                    trailing.kind === 'mic' ? 'auto' : 'no-hide-descendants'
+                  }
+                  style={[styles.composerTrailingLayer, micLayerStyle]}
+                >
+                  <Pressable
+                    // Dictation is the keyboard's microphone: open the keyboard with it.
+                    onPress={() => {
+                      hapticLight();
+                      composer.current?.focus();
                     }}
+                    disabled={disabled}
+                    hitSlop={4}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('mobile.botDictate')}
+                    style={({ pressed }) => [
+                      styles.composerCircleBtn,
+                      { opacity: disabled ? 0.4 : pressed ? 0.6 : 1 },
+                    ]}
                   >
-                    {sendLabel}
-                  </Text>
-                ) : (
-                  <SymbolIcon
-                    name="arrow.up"
-                    size={17}
-                    weight="semibold"
-                    color={composerSendEnabled ? sendActiveFg : composerSendIdleFg}
-                  />
-                )}
-              </Pressable>
+                    <SymbolIcon name="mic" size={22} color={chat.icon} weight="regular" />
+                  </Pressable>
+                </Animated.View>
+                <Animated.View
+                  pointerEvents={trailing.kind === 'mic' ? 'none' : 'auto'}
+                  accessibilityElementsHidden={trailing.kind === 'mic'}
+                  importantForAccessibility={
+                    trailing.kind === 'mic' ? 'no-hide-descendants' : 'auto'
+                  }
+                  style={[styles.composerTrailingLayer, sendLayerStyle]}
+                >
+                  <Pressable
+                    onPress={() => {
+                      if (homeJob) {
+                        void client.bot.cancel(homeJob).catch((err: unknown) => {
+                          if (mountedRef.current) setError(formatApiError(err));
+                        });
+                        return;
+                      }
+                      if (shared) {
+                        hapticLight();
+                        scrollToBottom();
+                        void bot.send(
+                          delivery(
+                            input,
+                            feed.target,
+                            selectedModel,
+                            outputLanguage,
+                            true,
+                            memory.value,
+                          ),
+                        );
+                      } else void sendMessage(draft);
+                    }}
+                    disabled={!composerSendEnabled}
+                    hitSlop={4}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      homeJob ? t('ai.stop') : shared ? t('mobile.botSendA11y') : sendLabel
+                    }
+                    style={({ pressed }) => [
+                      styles.composerCircleBtn,
+                      trailing.kind === 'label' && styles.composerLabelBtn,
+                      {
+                        backgroundColor: sendActiveBg,
+                        opacity: !composerSendEnabled ? 0.3 : pressed ? 0.78 : 1,
+                      },
+                    ]}
+                  >
+                    {trailing.kind === 'stop' ? (
+                      <SymbolIcon name="stop.fill" size={13} color={sendActiveFg} />
+                    ) : trailing.kind === 'busy' ? (
+                      <ActivityIndicator size="small" color={sendActiveFg} />
+                    ) : trailing.kind === 'label' ? (
+                      <Text
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        style={[styles.composerLabelText, { color: sendActiveFg }]}
+                      >
+                        {sendLabel}
+                      </Text>
+                    ) : (
+                      <SymbolIcon name="arrow.up" size={17} weight="bold" color={sendActiveFg} />
+                    )}
+                  </Pressable>
+                </Animated.View>
+              </View>
             </LiquidGlassView>
           </View>
         </View>
@@ -3555,10 +3642,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minWidth: 0,
   },
-  floatingHeaderSpacer: {
-    width: 44,
-    height: 44,
-  },
   heroMascotStack: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -3567,40 +3650,33 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   heroTagShadow: {
-    marginTop: -8,
+    marginTop: -CHAT_METRICS.heroAvatar / 4,
     zIndex: 3,
-    borderRadius: 11,
+    borderRadius: HERO_TAG_HEIGHT / 2,
     borderCurve: 'continuous',
     shadowColor: '#000000',
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
   },
   heroTagPill: {
-    minHeight: 22,
+    minHeight: HERO_TAG_HEIGHT,
     paddingHorizontal: 10,
     paddingVertical: 2,
-    borderRadius: 11,
+    borderRadius: HERO_TAG_HEIGHT / 2,
     borderCurve: 'continuous',
-    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
   },
   heroTagText: {
-    fontSize: 12.5,
-    lineHeight: 16,
-    fontWeight: '600',
-    letterSpacing: -0.1,
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '700',
+    letterSpacing: -0.15,
   },
-  morphIconSlot: {
-    width: 22,
-    height: 22,
+  homeAnchorRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-  morphIconLayer: {
-    position: 'absolute',
-    alignItems: 'center',
-    justifyContent: 'center',
+    gap: 6,
   },
   headerPillTitle: {
     fontSize: 16,
@@ -3648,7 +3724,7 @@ const styles = StyleSheet.create({
   },
   scrollToBottomRow: {
     alignItems: 'center',
-    marginBottom: 10,
+    marginBottom: CHAT_METRICS.returnToLatestGap,
   },
   disconnectedWrap: {
     justifyContent: 'center',
@@ -4057,21 +4133,21 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   composerShadowShell: {
-    marginHorizontal: 16,
-    borderRadius: 25,
+    marginHorizontal: CHAT_METRICS.composerSideInset,
+    borderRadius: CHAT_METRICS.composerHeight / 2,
     borderCurve: 'continuous',
     shadowColor: '#000000',
-    shadowRadius: 12,
+    shadowRadius: 14,
     shadowOffset: { width: 0, height: 4 },
   },
   composerInner: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    paddingHorizontal: 8,
-    paddingVertical: 7,
-    gap: 6,
-    minHeight: 50,
-    borderRadius: 25,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+    gap: 4,
+    minHeight: CHAT_METRICS.composerHeight,
+    borderRadius: CHAT_METRICS.composerHeight / 2,
     borderCurve: 'continuous',
   },
   composerCircleBtn: {
@@ -4081,12 +4157,34 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  composerTrailingSlot: {
+    minWidth: 36,
+    height: 36,
+  },
+  composerTrailingSlotWide: {
+    minWidth: 112,
+  },
+  composerTrailingLayer: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+  },
+  composerLabelBtn: {
+    width: 'auto',
+    minWidth: 96,
+    paddingHorizontal: 14,
+  },
+  composerLabelText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
   composerInput: {
     flex: 1,
-    fontSize: 16,
+    fontSize: 17,
     lineHeight: 22,
     maxHeight: 124,
-    paddingVertical: 7,
+    paddingTop: 7,
+    paddingBottom: 7,
     paddingHorizontal: 4,
   },
   sheetRoot: {

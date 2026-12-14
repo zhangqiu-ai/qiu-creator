@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <title>Bot 頭像造型稿</title>
+    <style>
+      :root {
+        --ink: #111;
+        --ink2: #6b6b70;
+        --bg: #fff;
+        --card: #f4f4f6;
+      }
+      body {
+        margin: 0;
+        font:
+          15px/1.5 -apple-system,
+          'PingFang TC',
+          sans-serif;
+        color: var(--ink);
+        background: var(--bg);
+      }
+      .sheet {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 24px;
+        padding: 32px;
+      }
+      .col {
+        border-radius: 28px;
+        overflow: hidden;
+        background: var(--card);
+      }
+      .col h2 {
+        margin: 0;
+        padding: 20px 24px 2px;
+        font-size: 20px;
+      }
+      .col p {
+        margin: 0;
+        padding: 0 24px 12px;
+        color: var(--ink2);
+        font-size: 13px;
+      }
+      .stage {
+        position: relative;
+        height: 300px;
+        display: grid;
+        place-items: center;
+      }
+      .stage.light {
+        background: #fff;
+      }
+      .stage.dark {
+        background: #000;
+      }
+      .sizes {
+        display: flex;
+        align-items: end;
+        justify-content: center;
+        gap: 28px;
+        padding: 18px 0 22px;
+      }
+      .sizes.light {
+        background: #fff;
+      }
+      .sizes.dark {
+        background: #000;
+      }
+      .sizes span {
+        display: block;
+        text-align: center;
+        font-size: 11px;
+        color: #8a8a90;
+        margin-top: 6px;
+      }
+      /* One mascot: the body is a canvas (lighting + grain), the eyes and shadow are layers that move. */
+      .m {
+        position: relative;
+      }
+      .m .shadow {
+        position: absolute;
+        left: 50%;
+        border-radius: 50%;
+        transform: translateX(-50%);
+        background: radial-gradient(closest-side, rgba(2, 60, 120, var(--sa)), rgba(2, 60, 120, 0));
+      }
+      .m .body {
+        position: absolute;
+        left: 0;
+        top: 0;
+        transform-origin: 50% 92%;
+      }
+      .m canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .m .eyes {
+        position: absolute;
+        left: 50%;
+        display: flex;
+        transform: translateX(-50%);
+      }
+      .m .eye {
+        background: #fff;
+        transform-origin: 50% 50%;
+        box-shadow: inset 0 calc(var(--u) * -0.6px) calc(var(--u) * 0.8px) rgba(0, 70, 140, 0.18);
+      }
+      .pill {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 3px 12px;
+        border-radius: 999px;
+        font-weight: 700;
+        font-size: 17px;
+        background: rgba(255, 255, 255, 0.86);
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+        border: 0.5px solid rgba(0, 0, 0, 0.08);
+      }
+      .dark .pill {
+        background: rgba(40, 40, 40, 0.8);
+        color: #fff;
+        border-color: rgba(255, 255, 255, 0.12);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="sheet" id="sheet"></div>
+    <script>
+      /*
+       * Three directions for our own Bot: a round blue head with two white oval
+       * eyes (never a cone, never goggles). The body is lit per pixel from a height
+       * field, then grained, so the same canvas can be exported as the texture the
+       * app draws; the eyes stay separate layers so blinking and glancing animate.
+       */
+      const BLUE = [3, 156, 254];
+      const STYLES = {
+        A: {
+          name: 'A · 霧面軟糖',
+          note: '近正圓，霧面細顆粒，頂部寬柔高光、底部環境光遮蔽，邊緣透一點亮藍。最接近現在的頭像，升級最穩。',
+          shape: { n: 2.15, wide: 1.0, drop: 0.0 },
+          rough: 0.7,
+          grain: 0.045,
+          bump: 0.04,
+          sheen: 0.05,
+          spec: 0.42,
+          rim: 0.35,
+          sss: 0.3,
+          fuzz: 0,
+        },
+        B: {
+          name: 'B · 短絨水滴',
+          note: '略寬的圓角水滴（下緣較寬），短絨材質：邊緣受光的絨面光澤、輪廓有細絨，不做高光點。最「可摸」。',
+          shape: { n: 2.35, wide: 1.08, drop: 0.12 },
+          rough: 0.9,
+          grain: 0.06,
+          bump: 0.09,
+          sheen: 0.6,
+          spec: 0.0,
+          rim: 0.2,
+          sss: 0.15,
+          fuzz: 0.012,
+        },
+        C: {
+          name: 'C · 緞面公仔',
+          note: '圓潤方圓形（像軟膠公仔），緞面：柔和但清楚的左上高光與輪廓光，表面很細的霧化。最有「玩具」感。',
+          shape: { n: 2.9, wide: 1.04, drop: 0.05 },
+          rough: 0.35,
+          grain: 0.025,
+          bump: 0.02,
+          sheen: 0.1,
+          spec: 0.6,
+          rim: 0.55,
+          sss: 0.25,
+          fuzz: 0,
+        },
+      };
+
+      function hash(x, y, s) {
+        let h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0;
+        h = Math.imul(h ^ (h >>> 13), 1274126177);
+        return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+      }
+      function vnoise(x, y, s) {
+        const xi = Math.floor(x),
+          yi = Math.floor(y),
+          xf = x - xi,
+          yf = y - yi;
+        const u = xf * xf * (3 - 2 * xf),
+          v = yf * yf * (3 - 2 * yf);
+        const a = hash(xi, yi, s),
+          b = hash(xi + 1, yi, s),
+          c = hash(xi, yi + 1, s),
+          d = hash(xi + 1, yi + 1, s);
+        return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+      }
+
+      /** Superellipse "distance" of a point in the unit box (1 on the outline). */
+      function shapeDist(st, x, y) {
+        const { n, wide, drop } = st.shape;
+        // Wider towards the bottom for the droplet; y runs -1 (top) .. 1 (bottom).
+        const ax = 0.86 * wide * (1 + drop * y);
+        const ay = 0.86;
+        return Math.pow(
+          Math.pow(Math.abs(x / ax), n) + Math.pow(Math.abs((y - 0.02) / ay), n),
+          1 / n,
+        );
+      }
+
+      function renderBody(canvas, st, px) {
+        canvas.width = px;
+        canvas.height = px;
+        const ctx = canvas.getContext('2d');
+        const img = ctx.createImageData(px, px);
+        const L = norm([-0.45, -0.7, 0.75]);
+        const V = [0, 0, 1];
+        const H = norm([L[0] + V[0], L[1] + V[1], L[2] + V[2]]);
+        const height = (x, y) => {
+          const d = shapeDist(st, x, y);
+          if (d >= 1) return 0;
+          return Math.sqrt(1 - d * d);
+        };
+        const e = 2 / px;
+        for (let j = 0; j < px; j++) {
+          for (let i = 0; i < px; i++) {
+            const x = ((i + 0.5) / px) * 2 - 1,
+              y = ((j + 0.5) / px) * 2 - 1;
+            const gx = x * px,
+              gy = y * px;
+            // Fuzz: the outline is pushed out by fine noise (felt), else a clean edge.
+            const fz = st.fuzz
+              ? ((vnoise(gx * 0.22, gy * 0.22, 7) - 0.5) * 1.2 +
+                  (vnoise(gx * 0.7, gy * 0.7, 9) - 0.5) * 0.8) *
+                st.fuzz *
+                2
+              : 0;
+            const d = shapeDist(st, x, y) - fz;
+            const edge = ((st.fuzz ? 4 : 1.2) / px) * 2;
+            let alpha = Math.min(1, Math.max(0, (1 - d) / edge));
+            if (alpha <= 0) continue;
+            const h = height(x, y);
+            let nx = (-(height(x + e, y) - height(x - e, y)) / (2 * e)) * 0.5;
+            let ny = (-(height(x, y + e) - height(x, y - e)) / (2 * e)) * 0.5;
+            // Grain: a bumped normal at two scales (matte / felt surface).
+            const g1 = vnoise(gx * 0.55, gy * 0.55, 3) - 0.5,
+              g2 = vnoise(gx * 1.7, gy * 1.7, 5) - 0.5;
+            nx += (g1 * 0.6 + g2) * st.bump;
+            ny += (vnoise(gx * 0.55, gy * 0.55, 4) - 0.5 + g2) * st.bump;
+            let N = norm([nx, ny, Math.max(0.05, h)]);
+            const ndl = Math.max(0, dot(N, L));
+            const wrap = (ndl + 0.35) / 1.35;
+            const ndv = Math.max(0, N[2]);
+            const fres = Math.pow(1 - ndv, 3);
+            const spec = Math.pow(Math.max(0, dot(N, H)), 8 + (1 - st.rough) * 60) * st.spec;
+            // Ambient occlusion low on the head, as if it sits on a surface.
+            const ao = 1 - Math.max(0, y - 0.25) * 0.55;
+            let c = BLUE.map((ch) => ch / 255);
+            // Lit base colour: wrap diffuse plus a cool fill from below.
+            let col = c.map(
+              (ch, k) => ch * (0.5 + 0.62 * wrap) * ao + [0.0, 0.03, 0.08][k] * (1 - wrap),
+            );
+            // Subsurface: lighter, more cyan near the outline.
+            col = col.map((ch, k) => ch + fres * st.sss * [0.25, 0.45, 0.35][k]);
+            // Velvet sheen: brighter at grazing angles on the lit side.
+            col = col.map((ch) => ch + st.sheen * fres * (0.4 + 0.6 * ndl) * 0.55);
+            // Rim light from behind-right.
+            const rim =
+              Math.pow(1 - ndv, 4) * Math.max(0, -N[0] * -0.2 + N[1] * 0.6 + 0.4) * st.rim;
+            col = col.map((ch) => ch + rim * 0.5);
+            // Highlights whiten the colour (mixing towards white) instead of adding cyan.
+            col = col.map((ch) => ch * (1 - spec * 0.85) + spec * 0.97);
+            // Albedo grain.
+            const gr = (hash(i, j, 11) - 0.5) * st.grain;
+            col = col.map((ch) => Math.min(1, Math.max(0, ch + gr)));
+            const o = (j * px + i) * 4;
+            img.data[o] = col[0] * 255;
+            img.data[o + 1] = col[1] * 255;
+            img.data[o + 2] = col[2] * 255;
+            img.data[o + 3] = alpha * 255;
+          }
+        }
+        ctx.putImageData(img, 0, 0);
+      }
+      function norm(v) {
+        const l = Math.hypot(...v) || 1;
+        return v.map((x) => x / l);
+      }
+      function dot(a, b) {
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      }
+
+      /** A mascot of `pt` points (drawn at 3x), with its eyes and floor shadow. */
+      function mascot(st, pt, scale = 3) {
+        const px = pt * scale;
+        const u = px / 24; // one unit of the 24pt face
+        const root = document.createElement('div');
+        root.className = 'm';
+        root.style.width = px + 'px';
+        root.style.height = px * 1.12 + 'px';
+        root.style.setProperty('--u', u);
+        const shadow = document.createElement('div');
+        shadow.className = 'shadow';
+        Object.assign(shadow.style, {
+          width: px * 0.78 + 'px',
+          height: px * 0.16 + 'px',
+          top: px * 0.94 + 'px',
+        });
+        shadow.style.setProperty('--sa', '0.28');
+        const body = document.createElement('div');
+        body.className = 'body';
+        Object.assign(body.style, { width: px + 'px', height: px + 'px' });
+        const canvas = document.createElement('canvas');
+        renderBody(canvas, st, Math.round(px * (devicePixelRatio || 1)));
+        const eyes = document.createElement('div');
+        eyes.className = 'eyes';
+        const ew = 3.5 * u * (st.shape.wide > 1.05 ? 1.04 : 1),
+          eh = 5.5 * u,
+          gap = 4.2 * u;
+        Object.assign(eyes.style, { gap: gap + 'px', top: px * 0.5 - eh * 0.62 + 'px' });
+        const mk = () => {
+          const e = document.createElement('div');
+          e.className = 'eye';
+          Object.assign(e.style, {
+            width: ew + 'px',
+            height: eh + 'px',
+            borderRadius: ew / 2 + 'px / ' + eh / 2 + 'px',
+          });
+          return e;
+        };
+        const l = mk(),
+          r = mk();
+        eyes.append(l, r);
+        body.append(canvas, eyes);
+        root.append(shadow, body);
+        root._parts = { body, eyes, l, r, shadow, u };
+        return root;
+      }
+
+      /*
+       * Idle: breathing (3.6 s), random-looking blinks (a scripted sequence so the
+       * recording is the same every time), glances that lead with the eyes and
+       * follow with a slight head tilt, and one tap squash near the end.
+       */
+      function animate(m, t) {
+        const { body, eyes, l, r, shadow, u } = m._parts;
+        const breath = Math.sin((t / 3600) * Math.PI * 2);
+        let sy = 1 + breath * 0.022,
+          sx = 1 - breath * 0.012,
+          ty = -breath * 0.9 * u;
+        // Glances: [start, end, eye dx, eye dy, tilt].
+        const looks = [
+          [2200, 3600, -2.0, -0.2, -4],
+          [5200, 6400, 2.0, 0.6, 3.5],
+        ];
+        let ex = 0,
+          ey = 0,
+          tilt = 0;
+        for (const [a, b, dx, dy, tl] of looks) {
+          const k = ease(clamp((t - a) / 220)) * (1 - ease(clamp((t - b) / 260)));
+          ex += dx * k;
+          ey += dy * k;
+          tilt += tl * ease(clamp((t - a - 60) / 320)) * (1 - ease(clamp((t - b - 40) / 320)));
+        }
+        // Blinks: [time, double?].
+        let open = 1;
+        for (const [a, dbl] of [
+          [900, false],
+          [4300, true],
+          [7300, false],
+        ]) {
+          open = Math.min(open, blink(t - a));
+          if (dbl) open = Math.min(open, blink(t - a - 240));
+        }
+        // Tap at 8.2 s: squash, overshoot, settle.
+        const tp = t - 8200;
+        if (tp > 0 && tp < 700) {
+          const s = Math.exp(-tp / 160) * Math.cos(tp / 70);
+          sy *= 1 - 0.12 * s;
+          sx *= 1 + 0.09 * s;
+          ty += 0.6 * u * s;
+        }
+        body.style.transform = `translateY(${ty}px) rotate(${tilt}deg) scale(${sx}, ${sy})`;
+        eyes.style.transform = `translateX(calc(-50% + ${ex * u}px)) translateY(${ey * u}px)`;
+        l.style.transform = r.style.transform = `scaleY(${open})`;
+        shadow.style.transform = `translateX(-50%) scale(${1 + breath * 0.04})`;
+        shadow.style.setProperty('--sa', String(0.26 + breath * 0.03));
+      }
+      function blink(d) {
+        if (d < 0 || d > 150) return 1;
+        return d < 65 ? 1 - (d / 65) * 0.88 : 0.12 + ((d - 65) / 85) * 0.88;
+      }
+      function clamp(x) {
+        return Math.max(0, Math.min(1, x));
+      }
+      function ease(x) {
+        return x * x * (3 - 2 * x);
+      }
+
+      const params = new URLSearchParams(location.search);
+      const sheet = document.getElementById('sheet');
+      const all = [];
+      const only = params.get('only');
+      for (const key of Object.keys(STYLES)) {
+        if (only && only !== key) continue;
+        const st = STYLES[key];
+        const col = document.createElement('div');
+        col.className = 'col';
+        col.innerHTML = `<h2>${st.name}</h2><p>${st.note}</p>`;
+        for (const mode of ['light', 'dark']) {
+          const stage = document.createElement('div');
+          stage.className = 'stage ' + mode;
+          const hero = mascot(st, 72);
+          const wrap = document.createElement('div');
+          wrap.style.position = 'relative';
+          wrap.append(hero);
+          const pill = document.createElement('div');
+          pill.className = 'pill';
+          pill.textContent = 'Bot';
+          pill.style.top = 72 * 3 * 0.76 + 'px';
+          wrap.append(pill);
+          stage.append(wrap);
+          col.append(stage);
+          all.push(hero);
+          const sizes = document.createElement('div');
+          sizes.className = 'sizes ' + mode;
+          for (const pt of [32, 24]) {
+            const cell = document.createElement('div');
+            const m = mascot(st, pt);
+            cell.append(m);
+            const lab = document.createElement('span');
+            lab.textContent = pt + ' pt';
+            cell.append(lab);
+            sizes.append(cell);
+            all.push(m);
+          }
+          col.append(sizes);
+        }
+        sheet.append(col);
+      }
+      // ?t=<ms> freezes a frame (stills), ?manual leaves timing to __seek (frame-by-frame
+      // recording); otherwise it plays and loops every 9 s.
+      window.__seek = (t) => {
+        for (const m of all) animate(m, t);
+      };
+      const fixed = params.get('t');
+      if (params.has('manual')) {
+        window.__seek(0);
+      } else if (fixed !== null) {
+        for (const m of all) animate(m, Number(fixed));
+      } else {
+        const t0 = performance.now();
+        const tick = (now) => {
+          const t = (now - t0) % 9000;
+          for (const m of all) animate(m, t);
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }
+      /*
+       * Texture export for the app (B, chosen 2026-12-14): the body alone on a transparent canvas.
+       * `smooth` is the small-size variant (24 and 32pt): the same material with a clean outline,
+       * since fine fuzz at a few pixels turns into jagged edges.
+       */
+      window.__exportBody = (key, px, smooth) => {
+        const base = STYLES[key];
+        const st = smooth
+          ? { ...base, fuzz: 0, bump: base.bump * 0.45, grain: base.grain * 0.6 }
+          : base;
+        const canvas = document.createElement('canvas');
+        renderBody(canvas, st, px);
+        return canvas.toDataURL('image/png');
+      };
+      window.__ready = true;
+    </script>
+  </body>
+</html>

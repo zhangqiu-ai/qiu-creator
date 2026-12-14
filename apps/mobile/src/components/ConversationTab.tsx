@@ -15,9 +15,11 @@ export function ConversationTab({ mode }: Pick<AiBotScreenProps, 'mode'>): React
     }, []),
   );
   return (
-    <SafeAreaView style={{ flex: 1 }} edges={['top', 'left', 'right']}>
+    // The page draws under the status bar itself (its content blurs there as it scrolls up).
+    <SafeAreaView style={{ flex: 1 }} edges={['left', 'right']}>
       <AiBotScreen
         mode={mode}
+        edgeToEdgeTop
         focused={focused}
         onArticles={() => {
           router.navigate('/works');

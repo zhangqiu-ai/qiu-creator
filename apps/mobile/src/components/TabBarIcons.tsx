@@ -1,8 +1,6 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, StyleSheet, View, type ColorValue } from 'react-native';
-import { pickNextBlinkPlan, shouldAnimateBotMascot } from '../lib/botMascotMotion';
-import { useReducedMotion } from '../lib/useReducedMotion';
-import { useTheme } from '../theme/theme';
+import React from 'react';
+import { StyleSheet, View, type ColorValue } from 'react-native';
+import { BotMascotAvatar } from './BotMascotAvatar';
 import { SymbolIcon } from './SymbolIcon';
 
 export type TabBarIconName = 'home' | 'bot' | 'works' | 'tools';
@@ -12,15 +10,12 @@ export interface TabBarIconProps {
   focused: boolean;
   size?: number;
   color: ColorValue;
-  /** Fill color used for negative-space cutouts (e.g. Bot eyes) when focused. */
-  cutoutColor?: ColorValue;
 }
 
 export interface IndividualTabIconProps {
   focused: boolean;
   size?: number;
   color: ColorValue;
-  cutoutColor?: ColorValue;
 }
 
 export function HomeTabIcon({
@@ -40,139 +35,28 @@ export function HomeTabIcon({
   );
 }
 
-const EASE_IN_QUAD = Easing.bezier(0.55, 0.085, 0.68, 0.53);
-const EASE_OUT_QUAD = Easing.bezier(0.25, 0.46, 0.45, 0.94);
+/** Unselected, the Bot is dimmed like the other tab icons' grey (see BOT_TAB_ICON_OPACITY). */
+export const BOT_TAB_ICON_OPACITY = { selected: 1, unselected: 0.55 } as const;
 
 /**
- * Pure React Native geometric Dot Bot mascot icon matching the `#039CFE` header
- * avatar and ChatGPT's rounded Dot silhouette, with subtle idle blinks when focused.
+ * The Bot tab: a small copy of the header's Bot (B, short-velvet droplet; the smooth outline
+ * at this size). It never moves: no breathing, blinking or glancing, selected or not. The
+ * lens may refract it as it passes; the icon itself stays still.
  */
-export function BotTabIcon({
-  focused,
-  size = 22,
-  color,
-  cutoutColor,
-}: IndividualTabIconProps): React.JSX.Element {
-  const {
-    theme: { isDark },
-  } = useTheme();
-  const reducedMotion = useReducedMotion();
-  const canBlink = shouldAnimateBotMascot({ animated: focused, reducedMotion });
-  const blinkScaleY = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    if (!canBlink) {
-      blinkScaleY.setValue(1);
-      return;
-    }
-
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let anim: Animated.CompositeAnimation | null = null;
-
-    const scheduleBlink = () => {
-      if (!active) return;
-      const plan = pickNextBlinkPlan(false);
-      timer = setTimeout(() => {
-        if (!active) return;
-        const single = Animated.sequence([
-          Animated.timing(blinkScaleY, {
-            toValue: plan.closedScaleY,
-            duration: plan.closeDurationMs,
-            easing: EASE_IN_QUAD,
-            useNativeDriver: true,
-          }),
-          Animated.timing(blinkScaleY, {
-            toValue: 1,
-            duration: plan.openDurationMs,
-            easing: EASE_OUT_QUAD,
-            useNativeDriver: true,
-          }),
-        ]);
-        anim = plan.doubleBlink
-          ? Animated.sequence([
-              single,
-              Animated.delay(plan.doubleGapMs),
-              Animated.timing(blinkScaleY, {
-                toValue: plan.closedScaleY,
-                duration: Math.max(50, plan.closeDurationMs - 8),
-                easing: EASE_IN_QUAD,
-                useNativeDriver: true,
-              }),
-              Animated.timing(blinkScaleY, {
-                toValue: 1,
-                duration: plan.openDurationMs,
-                easing: EASE_OUT_QUAD,
-                useNativeDriver: true,
-              }),
-            ])
-          : single;
-        anim.start(({ finished }) => {
-          if (active && finished) {
-            scheduleBlink();
-          }
-        });
-      }, plan.delayMs);
-    };
-
-    scheduleBlink();
-
-    return () => {
-      active = false;
-      if (timer !== null) clearTimeout(timer);
-      anim?.stop();
-    };
-  }, [blinkScaleY, canBlink]);
-
-  const resolvedCutout = cutoutColor ?? (isDark ? '#2C2C2E' : '#EAE8EC');
-
-  const headWidth = Math.round(size * 0.94 * 2) / 2;
-  const headHeight = Math.round(size * 0.86 * 2) / 2;
-  const strokeWidth = Math.max(1.6, Number((size * 0.085).toFixed(2)));
-  const eyeWidth = Math.max(2, Number((size * 0.12).toFixed(2)));
-  const eyeHeight = Math.max(3.5, Number((size * 0.215).toFixed(2)));
-  const eyeGap = Math.max(2.5, Number((size * 0.17).toFixed(2)));
-  const eyeColor = focused ? resolvedCutout : color;
-
+export function BotTabIcon({ focused, size = 22 }: IndividualTabIconProps): React.JSX.Element {
+  const box = size + 4;
   return (
-    <View style={[styles.slot, { width: size, height: size }]}>
-      <View
-        style={[
-          styles.botHead,
-          {
-            width: headWidth,
-            height: headHeight,
-            borderTopLeftRadius: headWidth * 0.5,
-            borderTopRightRadius: headWidth * 0.5,
-            borderBottomLeftRadius: headWidth * 0.42,
-            borderBottomRightRadius: headWidth * 0.42,
-            backgroundColor: focused ? color : 'transparent',
-            borderWidth: focused ? 0 : strokeWidth,
-            borderColor: color,
-          },
-        ]}
-      >
-        <View style={[styles.botEyes, { gap: eyeGap }]}>
-          <Animated.View
-            style={{
-              width: eyeWidth,
-              height: eyeHeight,
-              borderRadius: eyeWidth / 2,
-              backgroundColor: eyeColor,
-              transform: [{ scaleY: blinkScaleY }],
-            }}
-          />
-          <Animated.View
-            style={{
-              width: eyeWidth,
-              height: eyeHeight,
-              borderRadius: eyeWidth / 2,
-              backgroundColor: eyeColor,
-              transform: [{ scaleY: blinkScaleY }],
-            }}
-          />
-        </View>
-      </View>
+    <View
+      style={[
+        styles.slot,
+        {
+          width: box,
+          height: box,
+          opacity: focused ? BOT_TAB_ICON_OPACITY.selected : BOT_TAB_ICON_OPACITY.unselected,
+        },
+      ]}
+    >
+      <BotMascotAvatar size={box} animated={false} interactive={false} dimensional={false} />
     </View>
   );
 }
@@ -216,13 +100,12 @@ export function TabBarIcon({
   focused,
   size = 22,
   color,
-  cutoutColor,
 }: TabBarIconProps): React.JSX.Element {
   switch (name) {
     case 'home':
       return <HomeTabIcon focused={focused} size={size} color={color} />;
     case 'bot':
-      return <BotTabIcon focused={focused} size={size} color={color} cutoutColor={cutoutColor} />;
+      return <BotTabIcon focused={focused} size={size} color={color} />;
     case 'works':
       return <WorksTabIcon focused={focused} size={size} color={color} />;
     case 'tools':
@@ -232,16 +115,6 @@ export function TabBarIcon({
 
 const styles = StyleSheet.create({
   slot: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  botHead: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderCurve: 'continuous',
-  },
-  botEyes: {
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
   },
