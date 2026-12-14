@@ -613,15 +613,6 @@ export function SharedBotConversation({
     theme: { colors, isDark },
   } = useTheme();
 
-  const flatListRef = useRef<FlatList<BotTask> | null>(null);
-  const attachListRef = useCallback(
-    (node: FlatList<BotTask> | null) => {
-      flatListRef.current = node;
-      viewport.listRef(node);
-    },
-    [viewport],
-  );
-
   const [showScrollDown, setShowScrollDown] = useState(false);
   const scrollButtonAnim = useRef(new Animated.Value(0)).current;
 
@@ -691,11 +682,7 @@ export function SharedBotConversation({
     setShowScrollDown(false);
     delete bot.reading.offset;
     viewport.reset();
-    if (flatListRef.current) {
-      flatListRef.current.scrollToEnd({ animated: !reducedMotion });
-    } else {
-      viewport.scrollToBottom();
-    }
+    viewport.scrollToEnd(!reducedMotion);
   }, [bot, reducedMotion, viewport]);
 
   const prompts = [
@@ -713,7 +700,7 @@ export function SharedBotConversation({
   return (
     <View style={styles.container}>
       <FlatList<BotTask>
-        ref={attachListRef}
+        ref={viewport.listRef}
         {...viewport.listProps}
         onScroll={handleScroll}
         onScrollEndDrag={handleScrollEndDrag}

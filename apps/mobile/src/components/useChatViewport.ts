@@ -8,7 +8,7 @@ import type {
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import { useAnimatedReaction, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { nearEnd, type ReadingState } from '../lib/assistant';
+import { endOffset, nearEnd, type ReadingState } from '../lib/assistant';
 
 /** Constant visual gap (in points) between the keyboard top edge and the floating composer pill. */
 export const KEYBOARD_COMPOSER_GAP = 8;
@@ -53,8 +53,17 @@ export function useChatViewport(reading: ReadingState, options?: UseChatViewport
   const onKeyboardOpenRef = useRef(options?.onKeyboardOpen);
   onKeyboardOpenRef.current = options?.onKeyboardOpen;
 
-  type ChatList = Pick<FlatList<unknown>, 'scrollToEnd' | 'scrollToOffset'>;
+  type ChatList = Pick<FlatList<unknown>, 'scrollToOffset'>;
   const listRef = useRef<ChatList | null>(null);
+  // The list's real content height (padding included) and visible height, for `toEnd`.
+  const contentHeight = useRef(0);
+  const visibleHeight = useRef(0);
+  const toEnd = useCallback((animated: boolean) => {
+    listRef.current?.scrollToOffset({
+      offset: endOffset(contentHeight.current, visibleHeight.current),
+      animated,
+    });
+  }, []);
   const attachList = useCallback((list: ChatList | null) => {
     listRef.current = list;
   }, []);
@@ -95,10 +104,10 @@ export function useChatViewport(reading: ReadingState, options?: UseChatViewport
         listRef.current?.scrollToOffset({ offset: restore.current, animated: false });
         restore.current = undefined;
       } else if (follow.current) {
-        listRef.current?.scrollToEnd({ animated: false });
+        toEnd(false);
       }
     });
-  }, []);
+  }, [toEnd]);
 
   useEffect(() => {
     return () => {
@@ -106,13 +115,16 @@ export function useChatViewport(reading: ReadingState, options?: UseChatViewport
     };
   }, []);
 
-  const handleKeyboardStateChange = useCallback((visible: boolean, scrollTail: boolean) => {
-    setKeyboardVisible(visible);
-    if (scrollTail && !dragging.current && follow.current) {
-      listRef.current?.scrollToEnd({ animated: true });
-      onKeyboardOpenRef.current?.();
-    }
-  }, []);
+  const handleKeyboardStateChange = useCallback(
+    (visible: boolean, scrollTail: boolean) => {
+      setKeyboardVisible(visible);
+      if (scrollTail && !dragging.current && follow.current) {
+        toEnd(true);
+        onKeyboardOpenRef.current?.();
+      }
+    },
+    [toEnd],
+  );
 
   useAnimatedReaction(
     () => keyboardProgress.value,
@@ -127,7 +139,6 @@ export function useChatViewport(reading: ReadingState, options?: UseChatViewport
         scheduleOnRN(handleKeyboardStateChange, false, false);
       }
     },
-    [handleKeyboardStateChange],
   );
 
   const onComposerLayout = useCallback(
@@ -151,7 +162,7 @@ export function useChatViewport(reading: ReadingState, options?: UseChatViewport
     return {
       transform: [{ translateY: -lift }],
     };
-  }, [closedBottomInsetSV, keyboardGapSV, keyboardTranslateY, screenBottomOffsetSV]);
+  });
 
   const contentAnimatedStyle = useAnimatedStyle(() => {
     const kbHeight = Math.max(0, -keyboardTranslateY.value);
@@ -164,13 +175,7 @@ export function useChatViewport(reading: ReadingState, options?: UseChatViewport
     return {
       paddingBottom: lift + composerHeightSV.value,
     };
-  }, [
-    closedBottomInsetSV,
-    composerHeightSV,
-    keyboardGapSV,
-    keyboardTranslateY,
-    screenBottomOffsetSV,
-  ]);
+  });
 
   const bottomVeilAnimatedStyle = useAnimatedStyle(() => {
     const kbHeight = Math.max(0, -keyboardTranslateY.value);
@@ -184,7 +189,7 @@ export function useChatViewport(reading: ReadingState, options?: UseChatViewport
     return {
       transform: [{ translateY: -extraLift }],
     };
-  }, [closedBottomInsetSV, keyboardGapSV, keyboardTranslateY, screenBottomOffsetSV]);
+  });
 
   const reset = useCallback((offset?: number) => {
     dragging.current = false;
@@ -198,16 +203,18 @@ export function useChatViewport(reading: ReadingState, options?: UseChatViewport
       reset();
       delete reading.offset;
       if (animated) {
-        listRef.current?.scrollToEnd({ animated: true });
+        toEnd(true);
       } else {
         schedule();
       }
     },
-    [reading, reset, schedule],
+    [reading, reset, schedule, toEnd],
   );
 
   const track = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentSize, layoutMeasurement, contentOffset } = event.nativeEvent;
+    contentHeight.current = contentSize.height;
+    visibleHeight.current = layoutMeasurement.height;
     if (!dragging.current && follow.current) return;
     const end = nearEnd(contentSize.height, layoutMeasurement.height, contentOffset.y);
     follow.current = end;
@@ -226,11 +233,17 @@ export function useChatViewport(reading: ReadingState, options?: UseChatViewport
     onComposerLayout,
     away,
     reset,
+    /** Shows the very end of the list (FlatList's `scrollToEnd` stops short of its padding). */
+    scrollToEnd: toEnd,
     listRef: attachList,
     scrollToBottom,
     listProps: {
-      onLayout: schedule,
+      onLayout: (event: LayoutChangeEvent) => {
+        visibleHeight.current = event.nativeEvent.layout.height;
+        schedule();
+      },
       onContentSizeChange: (_width: number, height: number) => {
+        contentHeight.current = height;
         if (height > 0) schedule();
       },
       onScrollBeginDrag: () => {

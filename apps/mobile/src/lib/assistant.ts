@@ -95,3 +95,13 @@ export function readingStates(client: CreatorHubClient): SessionState {
 export function nearEnd(content: number, height: number, y: number): boolean {
   return content - height - y <= 48;
 }
+
+/**
+ * The offset that shows the very end of a list: its whole content (padding included) less what
+ * is visible. FlatList's own `scrollToEnd` stops at the last cell and leaves out the content
+ * container's bottom padding, which here is the room under the composer and tab bar, so the
+ * newest turn stayed hidden behind the composer (mobile-bot-scroll).
+ */
+export function endOffset(content: number, height: number): number {
+  return Math.max(0, content - height);
+}

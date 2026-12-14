@@ -1,18 +1,20 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
+import { createFocusSignal } from '../lib/focusSignal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AiBotScreen, type AiBotScreenProps } from '../screens/AiBotScreen';
 
 export function ConversationTab({ mode }: Pick<AiBotScreenProps, 'mode'>): React.JSX.Element {
   const router = useRouter();
-  const [focused, setFocused] = useState(false);
+  // Focus is a signal, not state: a tab switch must not re-render both conversation pages.
+  const [focus] = useState(() => createFocusSignal(false));
   useFocusEffect(
     useCallback(() => {
-      setFocused(true);
+      focus.set(true);
       return () => {
-        setFocused(false);
+        focus.set(false);
       };
-    }, []),
+    }, [focus]),
   );
   return (
     // The page draws under the status bar itself (its content blurs there as it scrolls up).
@@ -20,7 +22,7 @@ export function ConversationTab({ mode }: Pick<AiBotScreenProps, 'mode'>): React
       <AiBotScreen
         mode={mode}
         edgeToEdgeTop
-        focused={focused}
+        focusSignal={focus}
         onArticles={() => {
           router.navigate('/works');
         }}

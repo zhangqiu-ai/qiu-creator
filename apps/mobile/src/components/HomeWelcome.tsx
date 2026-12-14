@@ -117,7 +117,7 @@ function DeckCard({
       marginTop,
       transform: [{ translateY }, { scale }],
     };
-  }, [collapsedCardHeight, index, progress, total]);
+  });
 
   const ctaAnimatedStyle = useAnimatedStyle(() => {
     const p = progress.value;
@@ -125,7 +125,7 @@ function DeckCard({
       height: interpolate(p, [0.32, 1], [0, CTA_SECTION_HEIGHT], Extrapolation.CLAMP),
       opacity: interpolate(p, [0.45, 0.95], [0, 1], Extrapolation.CLAMP),
     };
-  }, [progress]);
+  });
 
   const interactive = isExpanded || index === 0;
 
@@ -385,14 +385,14 @@ export function HomeWelcome({
         { scale: interpolate(p, [0, 1], [1, 0.96], Extrapolation.CLAMP) },
       ],
     };
-  }, [progress]);
+  });
 
   const deckAnimatedStyle = useAnimatedStyle(() => {
     const p = progress.value;
     return {
       paddingBottom: interpolate(p, [0, 1], [18, 0], Extrapolation.CLAMP),
     };
-  }, [progress]);
+  });
 
   const primaryInk = isDark ? '#F5F5F7' : '#111111';
   const secondaryInk = isDark ? '#8E8E93' : '#6E6E73';
