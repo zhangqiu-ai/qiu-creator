@@ -50,6 +50,9 @@ export class LocalSchedule {
   dayStart(epoch: number) {
     return this.resolve(Date.parse(this.date(epoch) + 'T00:00:00Z'));
   }
+  resolveWallTime(date: string, hhmm: string, seconds = 0) {
+    return this.resolve(Date.parse(`${date}T${hhmm}:00Z`)) + seconds * 1000;
+  }
   next(trigger: ReminderTrigger, from: number, inclusive = false): string | null {
     if (trigger.kind === 'event') return null;
     if (trigger.kind === 'once') return inclusive ? new Date(trigger.at).toISOString() : null;

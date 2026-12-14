@@ -12,7 +12,7 @@ export default function TabsLayout(): React.JSX.Element {
   const {
     theme: { colors, isDark },
   } = useTheme();
-  const canvas = isDark ? '#000000' : '#ffffff';
+  const canvas = isDark ? '#000000' : '#F7F7F8';
   return (
     <Tabs
       backBehavior="history"

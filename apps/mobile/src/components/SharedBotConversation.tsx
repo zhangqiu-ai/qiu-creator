@@ -16,7 +16,7 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { formatDateTime, t, useLocale, type Locale } from '../i18n';
+import { formatDateTime, formatShortDate, formatWhen, t, useLocale, type Locale } from '../i18n';
 import { botToolCopy } from '../lib/botToolCopy';
 import { ApiError, formatApiError } from '../lib/client';
 import { hapticLight, hapticSuccess } from '../lib/haptics';
@@ -49,21 +49,27 @@ export interface SharedBotConversationProps {
   onOpen: (id: string) => void;
   onRetry: (task: BotTask) => void;
   onPrompt: (text: string) => void;
-  /** Optional override for top content padding (defaults to clearing the floating 44pt header + blur). */
+  /** Optional override for top content padding (defaults to clearing the floating hero header). */
   contentInsetTop?: number;
-  /** Optional override for bottom content padding (defaults to clearing the 50pt composer + TabBar). */
+  /** Optional override for bottom content padding (defaults to clearing the composer + TabBar). */
   contentInsetBottom?: number;
   /** Optional bottom offset for the floating 36x36pt scroll-to-bottom glass button. */
   scrollButtonBottom?: number;
 }
 
-const USER_BUBBLE_BG = '#039CFE';
+const USER_BUBBLE_DARK_BG = '#1E56A0';
+const USER_BUBBLE_LIGHT_BG = '#242429';
 const USER_BUBBLE_TEXT = '#FFFFFF';
-const AI_BUBBLE_LIGHT_BG = '#F0F0F0';
-const AI_BUBBLE_DARK_BG = '#1C1C1E';
+const AI_BUBBLE_LIGHT_BG = '#FFFFFF';
+const AI_BUBBLE_DARK_BG = '#17171A';
+const AI_BUBBLE_LIGHT_BORDER = 'rgba(36, 36, 41, 0.08)';
+const AI_BUBBLE_DARK_BORDER = 'rgba(255, 255, 255, 0.07)';
+const TIME_SEPARATOR_LIGHT_COLOR = 'rgba(36, 36, 41, 0.44)';
+const TIME_SEPARATOR_DARK_COLOR = 'rgba(255, 255, 255, 0.42)';
 const SEEN_META_COLOR = '#8E8E93';
 const SCROLL_TO_BOTTOM_THRESHOLD = 120;
 const SCROLL_BUTTON_SIZE = 36;
+export const TIME_SEPARATOR_GAP_MS = 15 * 60 * 1000;
 
 function pickLocaleCopy(
   locale: Locale,
@@ -80,6 +86,48 @@ function formatSentTime(iso: string): string {
   const hours = String(date.getHours()).padStart(2, '0');
   const minutes = String(date.getMinutes()).padStart(2, '0');
   return `${hours}:${minutes}`;
+}
+
+function isSameCalendarDay(a: Date, b: Date): boolean {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+/**
+ * Show an understated centered timestamp separator before a conversation turn when it is
+ * the first message, crosses a calendar day boundary, or follows a >15 minute pause.
+ */
+export function shouldShowTimeSeparator(currentIso: string, previousIso: string | null): boolean {
+  const current = new Date(currentIso);
+  if (Number.isNaN(current.getTime())) return false;
+  if (previousIso === null) return true;
+  const previous = new Date(previousIso);
+  if (Number.isNaN(previous.getTime())) return true;
+  if (!isSameCalendarDay(current, previous)) return true;
+  return Math.abs(current.getTime() - previous.getTime()) > TIME_SEPARATOR_GAP_MS;
+}
+
+/**
+ * Hermes-safe centered timestamp formatter: `HH:mm` for today, `<Yesterday> HH:mm` for
+ * yesterday (via `@qiu-creator/i18n`'s `formatWhen`), and `<shortDate> HH:mm` for older dates.
+ */
+export function formatTimeSeparatorLabel(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const time = formatSentTime(iso);
+  if (isSameCalendarDay(date, now)) {
+    return time;
+  }
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (isSameCalendarDay(date, yesterday)) {
+    const dayLabel = formatWhen(iso, now);
+    return dayLabel ? `${dayLabel} ${time}` : `${formatShortDate(date)} ${time}`;
+  }
+  const shortDate = formatShortDate(date);
+  return shortDate ? `${shortDate} ${time}` : time;
 }
 
 function latestUserMetaLabel(task: BotTask, locale: Locale): string {
@@ -205,6 +253,7 @@ const statusIcon = {
 function TaskReply({
   task,
   isLatest,
+  timeSeparator,
   bot,
   state,
   online,
@@ -217,6 +266,7 @@ function TaskReply({
 > & {
   task: BotTask;
   isLatest: boolean;
+  timeSeparator: string | null;
 }) {
   const locale = useLocale();
   const [expanded, setExpanded] = useState(false);
@@ -239,7 +289,10 @@ function TaskReply({
   const canRetry = failed && online && !state.sending && !state.unconfirmed;
   const muted = { color: colors.ink2 };
   const danger = { color: colors.bad };
+  const userBubbleBg = isDark ? USER_BUBBLE_DARK_BG : USER_BUBBLE_LIGHT_BG;
   const aiBubbleBg = isDark ? AI_BUBBLE_DARK_BG : AI_BUBBLE_LIGHT_BG;
+  const aiBubbleBorder = isDark ? AI_BUBBLE_DARK_BORDER : AI_BUBBLE_LIGHT_BORDER;
+  const timeSeparatorColor = isDark ? TIME_SEPARATOR_DARK_COLOR : TIME_SEPARATOR_LIGHT_COLOR;
   const hasAiBubble =
     showStatus ||
     failedSteps.length > 0 ||
@@ -332,7 +385,10 @@ function TaskReply({
 
   return (
     <View style={styles.turn}>
-      {/* ChatGPT Dot User Bubble (omitted for proactive Bot-initiated messages) */}
+      {timeSeparator !== null && timeSeparator !== '' && (
+        <Text style={[styles.timeSeparator, { color: timeSeparatorColor }]}>{timeSeparator}</Text>
+      )}
+      {/* Restrained User Bubble (omitted for proactive Bot-initiated messages) */}
       {!isProactive && (
         <View style={styles.userGroup}>
           <Pressable
@@ -347,7 +403,11 @@ function TaskReply({
             onLongPress={() => {
               openBubbleMenu(task.text, false, false);
             }}
-            style={({ pressed }) => [styles.author, pressed && styles.bubblePressed]}
+            style={({ pressed }) => [
+              styles.author,
+              { backgroundColor: userBubbleBg },
+              pressed && styles.bubblePressed,
+            ]}
           >
             <Text selectable style={styles.userBody}>
               {task.text}
@@ -361,7 +421,7 @@ function TaskReply({
         </View>
       )}
 
-      {/* ChatGPT Dot AI Bubble & Attachments */}
+      {/* Editorial Assistant Card & Attachments */}
       <View style={styles.aiGroup}>
         {hasAiBubble && (
           <Pressable
@@ -378,7 +438,10 @@ function TaskReply({
             }}
             style={({ pressed }) => [
               styles.aiBubble,
-              { backgroundColor: aiBubbleBg },
+              {
+                backgroundColor: aiBubbleBg,
+                borderColor: aiBubbleBorder,
+              },
               pressed && styles.bubblePressed,
             ]}
           >
@@ -774,21 +837,31 @@ export function SharedBotConversation({
             </View>
           )
         }
-        renderItem={({ item, index }) => (
-          <TaskReply
-            task={item}
-            isLatest={index === state.tasks.length - 1}
-            bot={bot}
-            state={state}
-            online={online}
-            onOpen={onOpen}
-            onRetry={onRetry}
-            onPrompt={onPrompt}
-          />
-        )}
+        renderItem={({ item, index }) => {
+          const previousTask = index > 0 ? state.tasks[index - 1] : undefined;
+          const timeSeparator = shouldShowTimeSeparator(
+            item.created_at,
+            previousTask ? previousTask.created_at : null,
+          )
+            ? formatTimeSeparatorLabel(item.created_at)
+            : null;
+          return (
+            <TaskReply
+              task={item}
+              isLatest={index === state.tasks.length - 1}
+              timeSeparator={timeSeparator}
+              bot={bot}
+              state={state}
+              online={online}
+              onOpen={onOpen}
+              onRetry={onRetry}
+              onPrompt={onPrompt}
+            />
+          );
+        }}
       />
 
-      {/* Keep the hit target outside the scrolling task rows, including during keyboard changes. */}
+      {/* Float the scroll-to-bottom button above the composer over the fading content stream. */}
       <Animated.View
         pointerEvents={showScrollDown ? 'box-none' : 'none'}
         accessibilityElementsHidden={!showScrollDown}
@@ -797,7 +870,7 @@ export function SharedBotConversation({
           styles.scrollDownWrap,
           {
             display: showScrollDown ? 'flex' : 'none',
-            paddingBottom: resolvedScrollButtonBottom,
+            bottom: resolvedScrollButtonBottom,
             opacity: scrollButtonAnim,
             transform: [
               {
@@ -870,7 +943,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderCurve: 'continuous',
   },
-  promptText: { fontSize: 15, lineHeight: 22, flexShrink: 1 },
+  promptText: { fontSize: 16, lineHeight: 24, flexShrink: 1 },
   olderWrap: {
     alignItems: 'center',
     marginBottom: 4,
@@ -890,22 +963,31 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     lineHeight: 18,
   },
-  turn: { gap: 10 },
+  turn: { gap: 12 },
+  timeSeparator: {
+    alignSelf: 'center',
+    textAlign: 'center',
+    marginTop: 4,
+    marginBottom: 4,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+  },
   userGroup: {
     alignItems: 'flex-end',
   },
   author: {
     alignSelf: 'flex-end',
     maxWidth: '82%',
-    backgroundColor: USER_BUBBLE_BG,
     paddingHorizontal: 16,
-    paddingVertical: 11,
-    borderRadius: 22,
+    paddingVertical: 12,
+    borderRadius: 20,
     borderCurve: 'continuous',
   },
   userBody: {
     fontSize: 16,
-    lineHeight: 22,
+    lineHeight: 24,
     color: USER_BUBBLE_TEXT,
   },
   seenMeta: {
@@ -922,17 +1004,18 @@ const styles = StyleSheet.create({
   },
   aiBubble: {
     alignSelf: 'flex-start',
-    maxWidth: '84%',
+    maxWidth: '86%',
     paddingHorizontal: 16,
-    paddingVertical: 13,
-    borderRadius: 22,
+    paddingVertical: 14,
+    borderRadius: 20,
     borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
   },
   bubblePressed: {
     opacity: 0.86,
   },
   replyGap: {
-    marginTop: 6,
+    marginTop: 8,
   },
   progress: {
     minHeight: 28,
@@ -943,7 +1026,7 @@ const styles = StyleSheet.create({
   status: {
     flexShrink: 1,
     fontSize: 16,
-    lineHeight: 23,
+    lineHeight: 24,
     fontWeight: '500',
   },
   stopPill: {
@@ -984,7 +1067,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    maxWidth: '84%',
+    maxWidth: '86%',
     paddingVertical: 11,
     paddingHorizontal: 15,
     borderWidth: StyleSheet.hairlineWidth,
@@ -994,7 +1077,7 @@ const styles = StyleSheet.create({
   workName: { flex: 1, gap: 2 },
   workTitle: { fontSize: 15, fontWeight: '500', lineHeight: 22 },
   details: {
-    maxWidth: '84%',
+    maxWidth: '86%',
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 20,
@@ -1028,7 +1111,10 @@ const styles = StyleSheet.create({
   },
   actionText: { fontSize: 14, fontWeight: '600', lineHeight: 20 },
   scrollDownWrap: {
-    paddingTop: 8,
+    position: 'absolute',
+    left: 0,
+    right: 0,
     alignItems: 'center',
+    zIndex: 12,
   },
 });

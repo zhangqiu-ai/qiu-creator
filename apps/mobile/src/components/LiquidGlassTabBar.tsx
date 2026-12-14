@@ -1,4 +1,3 @@
-import { BlurView } from 'expo-blur';
 import type { Tabs } from 'expo-router';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -22,6 +21,7 @@ export type LiquidGlassTabBarProps = Parameters<
 export const TAB_BAR_CLEARANCE = 76;
 export const tabClearance = (bottom: number) => 48 + Math.max(bottom - 10, 6);
 const PILL_HORIZONTAL_INSET = 6;
+const TAB_FADE_STEPS = [0, 0.14, 0.34, 0.56, 0.76, 0.9, 0.96] as const;
 
 export function LiquidGlassTabBar({
   state,
@@ -149,15 +149,17 @@ export function LiquidGlassTabBar({
     }),
   ).current;
 
-  const surfaceBg = isDark
+  const fadeRgb = isDark ? '0, 0, 0' : '247, 247, 248';
+  const solidBg = isDark ? '#000000' : '#F7F7F8';
+  const pillColor = isDark
     ? reduceTransparency
-      ? '#1C1C1E'
-      : 'rgba(28, 28, 30, 0.92)'
+      ? '#242428'
+      : 'rgba(255, 255, 255, 0.12)'
     : reduceTransparency
-      ? '#FFFFFF'
-      : 'rgba(255, 255, 255, 0.92)';
-  const topBorderColor = isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.06)';
-  const pillColor = isDark ? '#2C2C2E' : '#EAE8EC';
+      ? '#E5E5EA'
+      : 'rgba(36, 36, 41, 0.08)';
+  const inactiveIconColor = isDark ? 'rgba(255, 255, 255, 0.56)' : 'rgba(36, 36, 41, 0.48)';
+  const activeIconColor = isDark ? '#FFFFFF' : colors.ink;
   const dockTranslateY = visibility.interpolate({
     inputRange: [0, 1],
     outputRange: [28, 0],
@@ -172,20 +174,21 @@ export function LiquidGlassTabBar({
         styles.dock,
         {
           height: tabClearance(insets.bottom),
-          backgroundColor: surfaceBg,
-          borderTopColor: topBorderColor,
+          backgroundColor: reduceTransparency ? solidBg : 'transparent',
           opacity: visibility,
           transform: [{ translateY: dockTranslateY }],
         },
       ]}
     >
-      {!reduceTransparency && Platform.OS === 'ios' && (
-        <BlurView
-          pointerEvents="none"
-          tint={isDark ? 'dark' : 'light'}
-          intensity={40}
-          style={StyleSheet.absoluteFill}
-        />
+      {!reduceTransparency && (
+        <View pointerEvents="none" style={styles.fadeBackdrop}>
+          {TAB_FADE_STEPS.map((alpha, idx) => (
+            <View
+              key={idx}
+              style={[styles.fadeBand, { backgroundColor: `rgba(${fadeRgb}, ${alpha})` }]}
+            />
+          ))}
+        </View>
       )}
       <View
         accessibilityRole="tablist"
@@ -232,8 +235,8 @@ export function LiquidGlassTabBar({
             >
               {options?.tabBarIcon?.({
                 focused: chosen,
-                color: chosen ? colors.ink : isDark ? '#A1A1A6' : '#656569',
-                size: 22,
+                color: chosen ? activeIconColor : inactiveIconColor,
+                size: 23,
               })}
             </Pressable>
           );
@@ -251,8 +254,18 @@ const styles = StyleSheet.create({
     right: 0,
     alignItems: 'center',
     paddingTop: 4,
-    borderTopWidth: 0.5,
     overflow: 'hidden',
+  },
+  fadeBackdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    flexDirection: 'column',
+  },
+  fadeBand: {
+    flex: 1,
   },
   track: {
     width: '90%',

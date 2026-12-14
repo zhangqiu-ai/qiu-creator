@@ -74,6 +74,7 @@ import { formatWhen, t, useLocale } from '../i18n';
 import {
   DEFAULT_COMPOSER_HEIGHT,
   KEYBOARD_COMPOSER_GAP,
+  computeKeyboardLift,
   useChatViewport,
 } from '../components/useChatViewport';
 import { assistantIntent, countArticles, readingStates, type LocalReply } from '../lib/assistant';
@@ -272,19 +273,31 @@ function AssistantSession({
   const threadSequence = useRef(0);
   const bindingSequence = useRef(0);
 
-  const canvas = isDark ? '#000000' : '#FCFCFC';
-  const subtle = isDark ? '#1C1C1E' : '#F0F0F0';
-  const userBubbleBg = '#039CFE';
-  const aiBubbleBg = isDark ? '#1C1C1E' : '#F0F0F0';
+  const canvas = isDark ? '#000000' : shared ? '#F7F7F8' : '#FCFCFC';
+  const subtle = isDark ? '#17171A' : '#F0F0F0';
+  const userBubbleBg = shared ? (isDark ? '#1E56A0' : '#242429') : '#039CFE';
+  const aiBubbleBg = shared ? (isDark ? '#17171A' : '#FFFFFF') : isDark ? '#1C1C1E' : '#F0F0F0';
   const composerSurfaceBg = isDark
     ? reduceTransparency
-      ? '#1C1C1E'
-      : 'rgba(28, 28, 30, 0.92)'
+      ? '#1C1C20'
+      : 'rgba(28, 28, 32, 0.86)'
     : reduceTransparency
       ? '#FFFFFF'
-      : 'rgba(255, 255, 255, 0.92)';
-  const composerBorderColor = isDark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.08)';
-  const sendActiveBg = isDark ? '#FFFFFF' : '#111111';
+      : 'rgba(255, 255, 255, 0.90)';
+  const composerBorderColor = isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(36, 36, 41, 0.10)';
+  const composerPlaceholderColor = isDark ? 'rgba(255, 255, 255, 0.56)' : 'rgba(36, 36, 41, 0.48)';
+  const composerPlusColor = isDark ? '#F2F2F7' : '#242429';
+  const composerSendIdleBg = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(36, 36, 41, 0.06)';
+  const composerSendIdleFg = isDark ? 'rgba(255, 255, 255, 0.56)' : 'rgba(36, 36, 41, 0.45)';
+  const heroTagSurfaceBg = isDark
+    ? reduceTransparency
+      ? '#26262A'
+      : 'rgba(42, 42, 46, 0.74)'
+    : reduceTransparency
+      ? '#FFFFFF'
+      : 'rgba(255, 255, 255, 0.84)';
+  const heroTagBorderColor = isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(36, 36, 41, 0.10)';
+  const sendActiveBg = isDark ? '#FFFFFF' : '#242429';
   const sendActiveFg = isDark ? '#111111' : '#FFFFFF';
   const closedComposerMargin =
     floatingTabClearance >= TAB_BAR_CLEARANCE
@@ -312,6 +325,19 @@ function AssistantSession({
   });
   const { listRef, scrollToBottom } = viewport;
   const keyboardVisible = viewport.keyboardVisible;
+  const sharedContentAnimatedStyle = useAnimatedStyle(() => {
+    const kbHeight = Math.max(0, -viewport.keyboardTranslateY.value);
+    const lift = computeKeyboardLift(
+      kbHeight,
+      screenBottomOffset,
+      closedComposerMargin,
+      KEYBOARD_COMPOSER_GAP,
+    );
+    const extraLift = Math.max(0, lift - closedComposerMargin);
+    return {
+      marginBottom: extraLift,
+    };
+  }, [closedComposerMargin, screenBottomOffset, viewport.keyboardTranslateY]);
 
   const isHomeCardWallExpanded =
     !shared &&
@@ -1798,15 +1824,22 @@ function AssistantSession({
         Boolean(feed.unconfirmed) ||
         Boolean(feed.actionError) ||
         Boolean(feed.syncError)));
-  const topHeaderClearance = FLOATING_HEADER_HEIGHT + 12;
-  const bottomBlurHeight = closedComposerMargin + DEFAULT_COMPOSER_HEIGHT + 28;
+  const topHeaderClearance = shared ? FLOATING_HEADER_HEIGHT + 28 : FLOATING_HEADER_HEIGHT + 12;
+  const bottomBlurHeight = closedComposerMargin + DEFAULT_COMPOSER_HEIGHT + 34;
+  const sharedContentInsetBottom = closedComposerMargin + DEFAULT_COMPOSER_HEIGHT + 24;
+  const sharedScrollButtonBottom = closedComposerMargin + DEFAULT_COMPOSER_HEIGHT + 12;
   const composerHasText = input.trim() !== '';
   const composerSendEnabled = Boolean(homeJob) || (composerHasText && !disabled);
 
   return (
     <View style={[styles.root, { backgroundColor: canvas }]}>
-      {/* Main Content Stage: paddingBottom locked 1:1 to keyboard + composer on UI thread */}
-      <Animated.View style={[styles.contentStage, viewport.contentAnimatedStyle]}>
+      {/* Main Content Stage: full-bleed in shared Bot mode so bubbles dissolve behind composer & tab bar */}
+      <Animated.View
+        style={[
+          styles.contentStage,
+          shared ? sharedContentAnimatedStyle : viewport.contentAnimatedStyle,
+        ]}
+      >
         {hasTopBanner && (
           <View style={[styles.bannerStack, { paddingTop: topHeaderClearance }]}>
             {!shared && !boundWork && pendingHome && !sending && (
@@ -1876,7 +1909,9 @@ function AssistantSession({
             state={feed}
             model={selectedModel}
             outputLanguage={outputLanguage}
-            contentInsetBottom={16}
+            contentInsetTop={hasTopBanner ? 12 : topHeaderClearance + 14}
+            contentInsetBottom={sharedContentInsetBottom}
+            scrollButtonBottom={sharedScrollButtonBottom}
             viewport={viewport}
             online={isConnected && !feed.unsupported}
             onOpen={openEditor}
@@ -2189,14 +2224,18 @@ function AssistantSession({
       <ProgressiveBlurOverlay
         edge="top"
         canvasColor={canvas}
-        height={FLOATING_HEADER_HEIGHT + 24}
+        height={shared ? FLOATING_HEADER_HEIGHT + 44 : FLOATING_HEADER_HEIGHT + 24}
         style={styles.topBlurOverlay}
       />
 
-      {/* ChatGPT-style Floating Glass Header Row */}
+      {/* Floating Glass Header Row */}
       <View
         pointerEvents="box-none"
-        style={[styles.floatingHeaderRow, { top: FLOATING_HEADER_TOP_OFFSET }]}
+        style={[
+          styles.floatingHeaderRow,
+          shared && styles.floatingHeaderRowHero,
+          { top: FLOATING_HEADER_TOP_OFFSET },
+        ]}
       >
         {shared ? (
           <View pointerEvents="none" style={styles.floatingHeaderSpacer} />
@@ -2236,21 +2275,42 @@ function AssistantSession({
 
         <View pointerEvents="box-none" style={styles.floatingHeaderCenter}>
           {shared ? (
-            <FloatingGlassPill accessibilityLabel={t('bot.title')} minHeight={40}>
+            <View pointerEvents="box-none" style={styles.heroMascotStack}>
               <BotMascotAvatar
-                size={24}
+                size={44}
+                dimensional
+                accessibilityLabel={t('bot.title')}
                 busy={
                   feed.sending ||
                   feed.tasks.some((task) => task.status === 'queued' || task.status === 'running')
                 }
+                style={styles.heroMascotOrb}
               />
-              <Text
-                accessibilityRole="header"
-                style={[styles.headerPillTitle, { color: colors.ink }]}
+              <View
+                pointerEvents="none"
+                style={[styles.heroTagShadow, { shadowOpacity: isDark ? 0.28 : 0.08 }]}
               >
-                Bot
-              </Text>
-            </FloatingGlassPill>
+                <LiquidGlassView
+                  radius={11}
+                  elevated={false}
+                  tintColor={heroTagSurfaceBg}
+                  contentStyle={[
+                    styles.heroTagPill,
+                    {
+                      backgroundColor: heroTagSurfaceBg,
+                      borderColor: heroTagBorderColor,
+                    },
+                  ]}
+                >
+                  <Text
+                    accessibilityRole="header"
+                    style={[styles.heroTagText, { color: colors.ink }]}
+                  >
+                    Bot
+                  </Text>
+                </LiquidGlassView>
+              </View>
+            </View>
           ) : boundWork ? (
             <FloatingGlassPill
               onPress={() => {
@@ -2536,8 +2596,8 @@ function AssistantSession({
             </View>
           )}
 
-          {/* ChatGPT 50pt Floating Liquid Glass Composer Pill */}
-          <View style={[styles.composerShadowShell, { shadowOpacity: isDark ? 0.32 : 0.07 }]}>
+          {/* 50pt Floating Liquid Glass Composer Capsule */}
+          <View style={[styles.composerShadowShell, { shadowOpacity: isDark ? 0.34 : 0.08 }]}>
             <LiquidGlassView
               radius={25}
               elevated={false}
@@ -2548,7 +2608,7 @@ function AssistantSession({
                 {
                   backgroundColor: composerSurfaceBg,
                   borderColor: composerBorderColor,
-                  borderWidth: 0.5,
+                  borderWidth: StyleSheet.hairlineWidth,
                 },
               ]}
             >
@@ -2574,7 +2634,7 @@ function AssistantSession({
                   },
                 ]}
               >
-                <SymbolIcon name="plus" size={20} color={colors.ink} weight="medium" />
+                <SymbolIcon name="plus" size={21} color={composerPlusColor} weight="medium" />
               </Pressable>
 
               <TextInput
@@ -2593,7 +2653,7 @@ function AssistantSession({
                 }}
                 onChangeText={shared ? bot.setDraft : setDraft}
                 placeholder={shared ? inputHint : (sendingLabel ?? inputHint)}
-                placeholderTextColor="#8E8E93"
+                placeholderTextColor={composerPlaceholderColor}
                 multiline
                 maxLength={shared ? 16000 : 4000}
                 style={[
@@ -2638,7 +2698,7 @@ function AssistantSession({
                   styles.composerCircleBtn,
                   creating && { width: 'auto', minWidth: 96, paddingHorizontal: 14, flexShrink: 0 },
                   {
-                    backgroundColor: composerSendEnabled ? sendActiveBg : 'transparent',
+                    backgroundColor: composerSendEnabled ? sendActiveBg : composerSendIdleBg,
                     opacity: pressed ? 0.78 : 1,
                   },
                 ]}
@@ -2662,9 +2722,9 @@ function AssistantSession({
                 ) : (
                   <SymbolIcon
                     name="arrow.up"
-                    size={16}
+                    size={17}
                     weight="semibold"
-                    color={composerSendEnabled ? sendActiveFg : '#8E8E93'}
+                    color={composerSendEnabled ? sendActiveFg : composerSendIdleFg}
                   />
                 )}
               </Pressable>
@@ -3486,6 +3546,9 @@ const styles = StyleSheet.create({
     width: '100%',
     alignSelf: 'center',
   },
+  floatingHeaderRowHero: {
+    alignItems: 'flex-start',
+  },
   floatingHeaderCenter: {
     flex: 1,
     alignItems: 'center',
@@ -3493,8 +3556,40 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   floatingHeaderSpacer: {
-    width: FLOATING_HEADER_HEIGHT,
-    height: FLOATING_HEADER_HEIGHT,
+    width: 44,
+    height: 44,
+  },
+  heroMascotStack: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroMascotOrb: {
+    zIndex: 2,
+  },
+  heroTagShadow: {
+    marginTop: -8,
+    zIndex: 3,
+    borderRadius: 11,
+    borderCurve: 'continuous',
+    shadowColor: '#000000',
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  heroTagPill: {
+    minHeight: 22,
+    paddingHorizontal: 10,
+    paddingVertical: 2,
+    borderRadius: 11,
+    borderCurve: 'continuous',
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroTagText: {
+    fontSize: 12.5,
+    lineHeight: 16,
+    fontWeight: '600',
+    letterSpacing: -0.1,
   },
   morphIconSlot: {
     width: 22,
@@ -3972,9 +4067,9 @@ const styles = StyleSheet.create({
   composerInner: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    paddingHorizontal: 7,
+    paddingHorizontal: 8,
     paddingVertical: 7,
-    gap: 4,
+    gap: 6,
     minHeight: 50,
     borderRadius: 25,
     borderCurve: 'continuous',
@@ -3989,7 +4084,7 @@ const styles = StyleSheet.create({
   composerInput: {
     flex: 1,
     fontSize: 16,
-    lineHeight: 21,
+    lineHeight: 22,
     maxHeight: 124,
     paddingVertical: 7,
     paddingHorizontal: 4,

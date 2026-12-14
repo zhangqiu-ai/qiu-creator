@@ -292,6 +292,228 @@ describe('one-step execution and spoken time resolution', () => {
     expect(resumed.reply).toContain('已恢复「练习写作」的提醒');
     expect(firstRule().authorized).toBe(true);
   });
+
+  it('reconciles LLM timezone offset mismatches (e.g. -08:00 or Z) for spoken times like 今天晚上 11:34 / 11:35 / 十一点 36 分', () => {
+    // 2026-12-14 20:06:00 Asia/Shanghai (12:06:00Z)
+    const nowShanghai = Date.parse('2026-12-14T12:06:00.000Z');
+    vi.setSystemTime(new Date(nowShanghai));
+
+    // LLM emits wrong offset (-08:00) for "今天晚上 11:34" in Asia/Shanghai
+    const wrongOffset = execute(
+      {
+        action: 'reminder_create',
+        title: '晚间复盘',
+        frequency: 'once',
+        time: '2026-12-14T23:34:00-08:00',
+      },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+      { rawText: '今天晚上 11:34 提醒我晚间复盘', now: nowShanghai },
+    );
+    expect(wrongOffset.mutated).toBe(true);
+    expect(wrongOffset.scheduled).toBe(true);
+    expect(wrongOffset.reply).toBe('好的，已为你设好提醒：今天 23:34 提醒你晚间复盘。');
+    expect(firstRule().trigger).toEqual({ kind: 'once', at: '2026-12-14T23:34:00+08:00' });
+
+    // LLM emits Z on wall clock ("2026-12-14T23:35:00Z") for "今天晚上 11:35" update
+    const wrongZ = execute(
+      {
+        action: 'reminder_update',
+        query: '',
+        frequency: 'once',
+        time: '2026-12-14T23:35:00Z',
+      },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+      {
+        rawText: '今天晚上 11:35',
+        history: [{ text: '今天晚上 11:34 提醒我晚间复盘', reply: wrongOffset.reply }],
+        now: nowShanghai,
+      },
+    );
+    expect(wrongZ.mutated).toBe(true);
+    expect(wrongZ.scheduled).toBe(true);
+    expect(wrongZ.reply).toBe('好的，已将「晚间复盘」的提醒更新为今天 23:35。');
+    expect(state().rules.find((r) => r.authorized)?.trigger).toEqual({
+      kind: 'once',
+      at: '2026-12-14T23:35:00+08:00',
+    });
+
+    // Spoken Chinese numerals "今天晚上十一点 36 分" with mismatched offset
+    const spokenZh = execute(
+      {
+        action: 'reminder_update',
+        query: '',
+        frequency: 'once',
+        time: '2026-12-14T23:36:00-08:00',
+      },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+      {
+        rawText: '今天晚上十一点 36 分',
+        history: [{ text: '今天晚上 11:35', reply: wrongZ.reply }],
+        now: nowShanghai,
+      },
+    );
+    expect(spokenZh.mutated).toBe(true);
+    expect(spokenZh.scheduled).toBe(true);
+    expect(spokenZh.reply).toBe('好的，已将「晚间复盘」的提醒更新为今天 23:36。');
+    expect(state().rules.find((r) => r.authorized)?.trigger).toEqual({
+      kind: 'once',
+      at: '2026-12-14T23:36:00+08:00',
+    });
+
+    // Explicit calendar date with wrong offset is re-anchored to user's timezone
+    const explicitDate = resolveSpokenReminderInput(
+      {
+        ...empty,
+        action: 'reminder_create',
+        title: '提交素材',
+        frequency: 'once',
+        time: '2026-12-15T23:34:00-08:00',
+      },
+      'Asia/Shanghai',
+      { rawText: '2026-12-15 23:34 提醒我提交素材', now: nowShanghai },
+    );
+    expect(explicitDate.time).toBe('2026-12-15T23:34:00+08:00');
+  });
+
+  it('resolves 北京时间 / 北京時間 explicitly to Asia/Shanghai (+08:00)', () => {
+    const nowShanghai = Date.parse('2026-12-14T12:06:00.000Z');
+    vi.setSystemTime(new Date(nowShanghai));
+
+    const hans = execute(
+      {
+        action: 'reminder_create',
+        title: '发布视频',
+        frequency: 'once',
+        time: '2026-12-14T23:34:00-08:00',
+        timezone: '北京时间',
+      },
+      phone,
+      'zh-Hans',
+      'America/Los_Angeles',
+      { rawText: '北京时间今天晚上 11:34 提醒我发布视频', now: nowShanghai },
+    );
+    expect(hans.mutated).toBe(true);
+    expect(hans.scheduled).toBe(true);
+    expect(firstRule()).toMatchObject({
+      timezone: 'Asia/Shanghai',
+      trigger: { kind: 'once', at: '2026-12-14T23:34:00+08:00' },
+    });
+
+    const hant = resolveSpokenReminderInput(
+      { ...empty, action: 'reminder_create', title: '直播' },
+      'UTC',
+      { rawText: '北京時間今天晚上 11:35 提醒我直播', now: nowShanghai },
+    );
+    expect(hant.timezone).toBe('Asia/Shanghai');
+    expect(hant.time).toBe('2026-12-14T23:35:00+08:00');
+  });
+
+  it('handles minute-only follow-up updates like 把时间改到 34 分 and 改到 8 点 34 分', () => {
+    // 2026-12-14 20:06:00 Asia/Shanghai (12:06:00Z)
+    const nowShanghai = Date.parse('2026-12-14T12:06:00.000Z');
+    vi.setSystemTime(new Date(nowShanghai));
+
+    // Create a one-time reminder at 20:10
+    const created = execute(
+      {
+        action: 'reminder_create',
+        title: '测试推送',
+        frequency: 'once',
+        time: '2026-12-14T20:10:00+08:00',
+      },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+      { rawText: '今晚 8 点 10 分提醒我测试推送', now: nowShanghai },
+    );
+    expect(created.scheduled).toBe(true);
+
+    // Follow-up: "把时间改到 34 分" with empty time -> anchors to active reminder's hour (20:34)
+    const minuteUpdated = execute(
+      { action: 'reminder_update', query: '', frequency: '', time: '' },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+      {
+        rawText: '把时间改到 34 分',
+        history: [{ text: '今晚 8 点 10 分提醒我测试推送', reply: created.reply }],
+        now: nowShanghai,
+      },
+    );
+    expect(minuteUpdated.mutated).toBe(true);
+    expect(minuteUpdated.scheduled).toBe(true);
+    expect(minuteUpdated.reply).toBe('好的，已将「测试推送」的提醒更新为今天 20:34。');
+    expect(state().rules.find((r) => r.authorized)?.trigger).toEqual({
+      kind: 'once',
+      at: '2026-12-14T20:34:00+08:00',
+    });
+
+    // Follow-up: "改到 8 点 34 分" on a once reminder with frequency="" -> converts HH:mm to once ISO
+    const hourMinUpdated = execute(
+      { action: 'reminder_update', query: '', frequency: '', time: '' },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+      {
+        rawText: '改到 8 点 45 分',
+        history: [{ text: '把时间改到 34 分', reply: minuteUpdated.reply }],
+        now: nowShanghai,
+      },
+    );
+    expect(hourMinUpdated.mutated).toBe(true);
+    expect(hourMinUpdated.reply).toBe('好的，已将「测试推送」的提醒更新为今天 20:45。');
+    expect(state().rules.find((r) => r.authorized)?.trigger).toEqual({
+      kind: 'once',
+      at: '2026-12-14T20:45:00+08:00',
+    });
+
+    // When anchored hour+minute has already passed (now 20:40, active reminder 20:45, user says "改到 34 分"),
+    // falls back to next hour (21:34).
+    const laterNow = Date.parse('2026-12-14T12:40:00.000Z');
+    vi.setSystemTime(new Date(laterNow));
+    const rolledNextHour = execute(
+      { action: 'reminder_update', query: '', frequency: '', time: '34分' },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+      {
+        rawText: '改到 34 分',
+        history: [{ text: '改到 8 点 45 分', reply: hourMinUpdated.reply }],
+        now: laterNow,
+      },
+    );
+    expect(rolledNextHour.mutated).toBe(true);
+    expect(rolledNextHour.reply).toBe('好的，已将「测试推送」的提醒更新为今天 21:34。');
+    expect(state().rules.find((r) => r.authorized)?.trigger).toEqual({
+      kind: 'once',
+      at: '2026-12-14T21:34:00+08:00',
+    });
+
+    // Daily reminder minute-only update preserves its recurring hour
+    const dailyCreated = execute(
+      { action: 'reminder_create', title: '每日复盘', frequency: 'daily', time: '20:00' },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+      { rawText: '每天晚上8点提醒我每日复盘', now: laterNow },
+    );
+    expect(dailyCreated.scheduled).toBe(true);
+    const dailyMinuteUpdated = execute(
+      { action: 'reminder_update', query: '每日复盘', frequency: '', time: '' },
+      phone,
+      'zh-Hans',
+      'Asia/Shanghai',
+      { rawText: '把时间改到 34 分', now: laterNow },
+    );
+    expect(dailyMinuteUpdated.mutated).toBe(true);
+    expect(dailyMinuteUpdated.reply).toBe('好的，已将「每日复盘」的提醒更新为每天 20:34。');
+  });
 });
 
 describe('reminder proposals', () => {

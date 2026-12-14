@@ -4,6 +4,7 @@ import {
   executeReminder,
   isFollowUpModifyIntent,
   isTimeFollowUpQuestion,
+  parseMinuteOnlyClock,
   parseSpokenClock,
 } from './reminder-tools.js';
 import { type Pending, language, translate, planMemory, confirmMemory, library } from './tools.js';
@@ -919,7 +920,7 @@ export class BotService {
       lastTurn !== undefined &&
       (lastTurn.reminder_scheduled === true || lastTurn.origin === 'proactive_reminder') &&
       isFollowUpModifyIntent(r.task.text) &&
-      parseSpokenClock(r.task.text) !== null;
+      (parseSpokenClock(r.task.text) !== null || parseMinuteOnlyClock(r.task.text) !== null);
     const action = recoveredTimeFollowUp
       ? 'reminder_create'
       : recoveredModifyFollowUp

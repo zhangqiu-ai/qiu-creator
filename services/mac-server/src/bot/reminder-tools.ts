@@ -115,15 +115,78 @@ function localWallParts(epochMs: number, timezone: string) {
   };
 }
 
-function formatIsoWithZoneOffset(epochMs: number, timezone: string): string {
-  const p = localWallParts(epochMs, timezone);
-  const offsetPart = new Intl.DateTimeFormat('en', {
+const SPOKEN_TIMEZONE_PATTERNS: ReadonlyArray<{ pattern: RegExp; zone: string }> = [
+  { pattern: /北京[時时][間间]|中國標準[時时][間间]|中国标准[时時][间間]/u, zone: 'Asia/Shanghai' },
+  { pattern: /上海[時时][間间]/u, zone: 'Asia/Shanghai' },
+  { pattern: /臺北[時时][間间]|台北[時时][間间]/u, zone: 'Asia/Taipei' },
+];
+
+function detectSpokenTimezone(text: string): string | null {
+  for (const entry of SPOKEN_TIMEZONE_PATTERNS) {
+    if (entry.pattern.test(text)) return entry.zone;
+  }
+  return null;
+}
+
+function normalizeTimezoneAlias(tz: string): string {
+  const trimmed = tz.trim();
+  if (!trimmed) return '';
+  if (isValidIanaZone(trimmed)) return trimmed;
+  return detectSpokenTimezone(trimmed) ?? trimmed;
+}
+
+function hasExplicitOffsetOrForeignZone(text: string): boolean {
+  if (!text) return false;
+  return (
+    /(?:\b(?:UTC|GMT|PST|PDT|EST|EDT|MST|MDT|CET|CEST|JST|KST|BST|IST)\b|[+-]\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?Z\b)/iu.test(
+      text,
+    ) ||
+    /(?:美西|美東|美东|太平洋[時时][間间]|東部[時时][間间]|东部[时時][间間]|紐約[時时][間间]|纽约[时時][间間]|洛杉磯[時时][間间]|洛杉矶[时時][间間]|東京[時时][間间]|东京[时時][间間]|倫敦[時时][間间]|伦敦[时時][间間])/u.test(
+      text,
+    )
+  );
+}
+
+function hasExplicitCalendarDate(text: string): boolean {
+  return (
+    /\d{4}[-/年]\d{1,2}[-/月]\d{1,2}/u.test(text) ||
+    /\d{1,2}\s*月\s*\d{1,2}\s*[日號号]?/u.test(text) ||
+    /(?:^|[^\d])\d{1,2}\/\d{1,2}(?!\d)/u.test(text) ||
+    /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}\b/iu.test(text)
+  );
+}
+
+const ISO_DATETIME_RE =
+  /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::(\d{2}))?(?:\.\d+)?(Z|[+-]\d{2}:\d{2})?$/u;
+
+function zoneOffsetAt(epochMs: number, timezone: string): string | undefined {
+  const offset = new Intl.DateTimeFormat('en', {
     timeZone: timezone,
     timeZoneName: 'longOffset',
   })
     .formatToParts(epochMs)
-    .find((part) => part.type === 'timeZoneName')?.value;
-  const offset = offsetPart === 'GMT' ? '+00:00' : (offsetPart?.slice(3) ?? 'Z');
+    .find((p) => p.type === 'timeZoneName')?.value;
+  return offset === 'GMT' ? '+00:00' : offset?.slice(3);
+}
+
+function reanchorWallTimeToZone(
+  date: string,
+  hhmm: string,
+  seconds: string,
+  zone: string,
+): string | null {
+  try {
+    const schedule = new LocalSchedule(zone);
+    const epochMs = schedule.resolveWallTime(date, hhmm, Number(seconds || '0'));
+    return formatIsoWithZoneOffset(epochMs, zone);
+  } catch {
+    return null;
+  }
+}
+
+function formatIsoWithZoneOffset(epochMs: number, timezone: string): string {
+  const p = localWallParts(epochMs, timezone);
+  const offset = zoneOffsetAt(epochMs, timezone) ?? 'Z';
   return `${p.date}T${p.hhmm}:${p.second}${offset}`;
 }
 
@@ -154,6 +217,9 @@ function parseChineseNumber(raw: string): number | null {
     const ones = onesPart ? (CN_DIGITS[onesPart] ?? -1) : 0;
     if (tens < 0 || ones < 0) return null;
     return tens * 10 + ones;
+  }
+  if (s.length === 2 && (s.startsWith('零') || s.startsWith('〇')) && s[1] && s[1] in CN_DIGITS) {
+    return CN_DIGITS[s[1]] ?? null;
   }
   if (s.length === 1 && s in CN_DIGITS) {
     return CN_DIGITS[s] ?? null;
@@ -309,6 +375,31 @@ export function parseSpokenClock(text: string): ParsedClock | null {
   return null;
 }
 
+export function parseMinuteOnlyClock(text: string): number | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  if (/\d{4}-\d{2}-\d{2}/u.test(trimmed)) return null;
+  if (parseRelativeOffsetMs(trimmed) !== null) return null;
+  if (parseSpokenClock(trimmed) !== null) return null;
+
+  const colonMinute = /^:(\d{2})$/u.exec(trimmed);
+  if (colonMinute) {
+    const minute = Number(colonMinute[1]);
+    return minute >= 0 && minute <= 59 ? minute : null;
+  }
+
+  const zhMinute =
+    /(?:^|[^\d:：點点時时])([零〇一二兩两三四五六七八九十\d]{1,3})\s*分(?!\s*(?:鐘|钟)?\s*(?:後|后|內|内|之後|之后))/u.exec(
+      trimmed,
+    );
+  if (zhMinute?.[1]) {
+    const minute = parseChineseNumber(zhMinute[1]);
+    if (minute !== null && minute >= 0 && minute <= 59) return minute;
+  }
+
+  return null;
+}
+
 function to24Hour(
   clock: ParsedClock,
   localNow: { hour: number; minute: number },
@@ -358,7 +449,7 @@ function detectSpokenFrequency(text: string): string {
 }
 
 export function isTimeFollowUpQuestion(reply: string): boolean {
-  return /(?:幾點提醒|几点提醒|什麼時候提醒|什么时候提醒|What time.*remind|When should I remind)/iu.test(
+  return /(?:幾點提醒|几点提醒|什麼時候提醒|什么时候提醒|提醒日期和[時时][間间]|What time.*remind|When should I remind|When would you like the one-time reminder)/iu.test(
     reply,
   );
 }
@@ -381,6 +472,14 @@ export function resolveSpokenReminderInput(
   };
   const nowMs = context?.now ?? Date.now();
   const rawText = context?.rawText?.trim() ?? '';
+
+  if (input.timezone) {
+    input.timezone = normalizeTimezoneAlias(input.timezone);
+  }
+  if (!input.timezone && rawText) {
+    const spokenZone = detectSpokenTimezone(rawText);
+    if (spokenZone) input.timezone = spokenZone;
+  }
 
   // If the planner picked reminder_create without a title for a modification like "改成晚上7点23",
   // treat it as reminder_update against the most recent active reminder.
@@ -437,13 +536,52 @@ export function resolveSpokenReminderInput(
     return input;
   }
 
-  // If input.time is already a valid ISO timestamp for `once`, leave it untouched.
-  if (input.frequency === 'once' && /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/u.test(input.time)) {
-    return input;
+  const rawClock = rawText ? parseSpokenClock(rawText) : null;
+
+  // Handle ISO timestamps for `once`:
+  // - Without rawText (direct/structured call) or with an explicit foreign offset/zone in rawText,
+  //   keep input.time as-is so strict validation applies.
+  // - With natural-language rawText and no explicit calendar date, fall through to spoken clock
+  //   resolution so LLM offset mistakes (e.g. -08:00 or Z for Asia/Shanghai) are reconciled cleanly.
+  // - With an explicit calendar date (or no spoken clock in rawText), re-anchor mismatched or
+  //   missing wall-clock offsets into the user's target timezone.
+  const isoMatch = input.frequency === 'once' ? ISO_DATETIME_RE.exec(input.time) : null;
+  if (isoMatch) {
+    if (!rawText || hasExplicitOffsetOrForeignZone(rawText)) {
+      return input;
+    }
+    if (!rawClock || hasExplicitCalendarDate(rawText)) {
+      const [, isoDate = '', isoHhmm = '', isoSec = '00', isoOffset] = isoMatch;
+      const parsedMs = isoOffset ? Date.parse(input.time) : Number.NaN;
+      if (!isoOffset) {
+        const reanchored = reanchorWallTimeToZone(isoDate, isoHhmm, isoSec, zone);
+        if (reanchored) input.time = reanchored;
+      } else if (isoOffset === 'Z' && !Number.isNaN(parsedMs)) {
+        const localNowForIso = localWallParts(nowMs, zone);
+        const convertedHhmm = localWallParts(parsedMs, zone).hhmm;
+        const expectedHhmm = rawClock
+          ? (() => {
+              const r = to24Hour(rawClock, localNowForIso, false);
+              return `${pad2(r.hour)}:${pad2(r.minute)}`;
+            })()
+          : null;
+        const wallClockMatchesUser =
+          expectedHhmm !== null
+            ? convertedHhmm !== expectedHhmm && isoHhmm === expectedHhmm
+            : zoneOffsetAt(parsedMs, zone) !== '+00:00' && rawText.includes(isoHhmm);
+        if (wallClockMatchesUser) {
+          const reanchored = reanchorWallTimeToZone(isoDate, isoHhmm, isoSec, zone);
+          if (reanchored) input.time = reanchored;
+        }
+      } else if (!Number.isNaN(parsedMs) && zoneOffsetAt(parsedMs, zone) !== isoOffset) {
+        const reanchored = reanchorWallTimeToZone(isoDate, isoHhmm, isoSec, zone);
+        if (reanchored) input.time = reanchored;
+      }
+      return input;
+    }
   }
 
   // If input.time is an explicitly invalid HH:mm like "24:00" and there's no rawText override, keep it so validation rejects it.
-  const rawClock = rawText ? parseSpokenClock(rawText) : null;
   const inputClock = parseSpokenClock(input.time);
   const clock = rawClock ?? inputClock;
   if (!clock) return input;
@@ -570,6 +708,89 @@ function expired(rule: Config, nowMs = Date.now()) {
   return rule.trigger.kind === 'once' && Date.parse(rule.trigger.at) <= nowMs;
 }
 
+function resolveMinuteOnlyForTarget(
+  minute: number,
+  timezone: string,
+  nowMs: number,
+  kind: 'daily' | 'weekly' | 'once',
+  old?: ReminderRule,
+): string | null {
+  const prev = old?.trigger;
+  if (kind === 'daily' || kind === 'weekly') {
+    const baseHour =
+      prev && 'time' in prev
+        ? Number(prev.time.slice(0, 2))
+        : prev?.kind === 'once'
+          ? localWallParts(Date.parse(prev.at), timezone).hour
+          : localWallParts(nowMs, timezone).hour;
+    return `${pad2(baseHour)}:${pad2(minute)}`;
+  }
+
+  const schedule = new LocalSchedule(timezone);
+  const localNow = localWallParts(nowMs, timezone);
+
+  // Anchor to the active reminder's hour first if still in the future.
+  let anchorDate: string | null = null;
+  let anchorHour: number | null = null;
+  if (prev?.kind === 'once') {
+    const prevParts = localWallParts(Date.parse(prev.at), timezone);
+    anchorDate = prevParts.date;
+    anchorHour = prevParts.hour;
+  } else if (prev && 'time' in prev) {
+    anchorDate = localNow.date;
+    anchorHour = Number(prev.time.slice(0, 2));
+  }
+
+  if (anchorDate !== null && anchorHour !== null) {
+    const anchoredMs = schedule.resolveWallTime(
+      anchorDate,
+      `${pad2(anchorHour)}:${pad2(minute)}`,
+      0,
+    );
+    if (anchoredMs > nowMs) {
+      return formatIsoWithZoneOffset(anchoredMs, timezone);
+    }
+  }
+
+  // Fallback: current local hour if minute > nowMinute, otherwise next hour.
+  if (minute > localNow.minute) {
+    const sameHourMs = schedule.resolveWallTime(
+      localNow.date,
+      `${pad2(localNow.hour)}:${pad2(minute)}`,
+      0,
+    );
+    if (sameHourMs > nowMs) {
+      return formatIsoWithZoneOffset(sameHourMs, timezone);
+    }
+  }
+
+  const nextHourParts = localWallParts(nowMs + 3_600_000, timezone);
+  const nextHourMs = schedule.resolveWallTime(
+    nextHourParts.date,
+    `${pad2(nextHourParts.hour)}:${pad2(minute)}`,
+    0,
+  );
+  return formatIsoWithZoneOffset(nextHourMs, timezone);
+}
+
+function resolveHhmmForOnceTarget(
+  hhmm: string,
+  timezone: string,
+  nowMs: number,
+  old?: ReminderRule,
+): string | null {
+  const schedule = new LocalSchedule(timezone);
+  if (old?.trigger.kind === 'once') {
+    const prevDate = localWallParts(Date.parse(old.trigger.at), timezone).date;
+    const anchoredMs = schedule.resolveWallTime(prevDate, hhmm, 0);
+    if (anchoredMs > nowMs) {
+      return formatIsoWithZoneOffset(anchoredMs, timezone);
+    }
+  }
+  const nextIso = schedule.next({ kind: 'daily', time: hhmm }, nowMs, false);
+  return nextIso ? formatIsoWithZoneOffset(Date.parse(nextIso), timezone) : null;
+}
+
 function proposal(
   input: ReminderInput,
   lang: Lang,
@@ -577,9 +798,10 @@ function proposal(
   nowMs: number,
   old?: ReminderRule,
   titleHint?: string,
+  rawText?: string,
 ): Config | string {
   const t = translate(lang);
-  const timezone = input.timezone || old?.timezone || zone;
+  const timezone = normalizeTimezoneAlias(input.timezone) || old?.timezone || zone;
   if (!isValidIanaZone(timezone)) {
     return t(
       '請告訴我你所在的時區（例如 Asia/Shanghai 或 Asia/Taipei）。',
@@ -616,8 +838,49 @@ function proposal(
       'Which days of the week should I remind you? (For example, "Monday and Thursday")',
     );
   }
-  const time = input.time || (prev && 'time' in prev ? prev.time : '');
-  const at = input.time || (prev?.kind === 'once' && timezone === old?.timezone ? prev.at : '');
+  let time = input.time || (prev && 'time' in prev ? prev.time : '');
+  let at = input.time || (prev?.kind === 'once' && timezone === old?.timezone ? prev.at : '');
+
+  const trimmedRawText = rawText?.trim() ?? '';
+  const minuteOnly =
+    old !== undefined
+      ? (parseMinuteOnlyClock(input.time) ??
+        (trimmedRawText &&
+        (!input.time || /^\d{1,2}$/u.test(input.time)) &&
+        parseSpokenClock(trimmedRawText) === null
+          ? parseMinuteOnlyClock(trimmedRawText)
+          : null))
+      : null;
+  if (minuteOnly !== null) {
+    const resolved = resolveMinuteOnlyForTarget(minuteOnly, timezone, nowMs, kind, old);
+    if (resolved) {
+      if (kind === 'once') at = resolved;
+      else time = resolved;
+    }
+  }
+
+  if (kind === 'once' && old?.trigger.kind === 'once' && /^\d{2}:\d{2}$/u.test(at)) {
+    const resolved = resolveHhmmForOnceTarget(at, timezone, nowMs, old);
+    if (resolved) at = resolved;
+  }
+
+  if (kind === 'once' && at && trimmedRawText && !hasExplicitOffsetOrForeignZone(trimmedRawText)) {
+    const isoMatch = ISO_DATETIME_RE.exec(at);
+    if (isoMatch) {
+      const [, isoDate = '', isoHhmm = '', isoSec = '00', isoOffset] = isoMatch;
+      const parsedMs = isoOffset ? Date.parse(at) : Number.NaN;
+      if (
+        !isoOffset ||
+        (isoOffset !== 'Z' &&
+          !Number.isNaN(parsedMs) &&
+          zoneOffsetAt(parsedMs, timezone) !== isoOffset)
+      ) {
+        const reanchored = reanchorWallTimeToZone(isoDate, isoHhmm, isoSec, timezone);
+        if (reanchored) at = reanchored;
+      }
+    }
+  }
+
   const trigger =
     kind === 'once' ? { kind, at } : kind === 'weekly' ? { kind, time, weekdays } : { kind, time };
   const channels = input.channels.length ? input.channels : (old?.channels ?? ['mobile', 'mac']);
@@ -683,10 +946,7 @@ function proposal(
     );
   }
   if (kind === 'once' && input.time && !at.endsWith('Z')) {
-    const offset = new Intl.DateTimeFormat('en', { timeZone: timezone, timeZoneName: 'longOffset' })
-      .formatToParts(Date.parse(at))
-      .find((p) => p.type === 'timeZoneName')?.value;
-    if ((offset === 'GMT' ? '+00:00' : offset?.slice(3)) !== at.slice(-6)) {
+    if (zoneOffsetAt(Date.parse(at), timezone) !== at.slice(-6)) {
       return t(
         '時間偏移量與目前時區不一致，請確認具體時間。',
         '时间偏移量与当前时区不一致，请确认具体时间。',
@@ -926,7 +1186,7 @@ function review(
         ),
       };
     }
-    const proposed = proposal(input, lang, timezone, nowMs, target?.rule, title);
+    const proposed = proposal(input, lang, timezone, nowMs, target?.rule, title, context?.rawText);
     if (typeof proposed === 'string') return { reply: proposed };
     if (target && title === target.goal.title && sameConfig(proposed, target.rule)) {
       return {

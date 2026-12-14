@@ -42,6 +42,8 @@ export interface BotMascotAvatarProps {
   busy?: boolean;
   /** Alias for `busy`. */
   thinking?: boolean;
+  /** Render soft 3D sheen, top-rim highlight, and ambient shadow. Defaults to `true` when `size >= 36`. */
+  dimensional?: boolean;
   /** Allow tapping the mascot for a playful squish + happy double-blink reaction. Defaults to `true`. */
   interactive?: boolean;
   /** Optional tap handler (also triggers the playful reaction when animation is active). */
@@ -68,6 +70,7 @@ export function BotMascotAvatar({
   animated = true,
   busy = false,
   thinking = false,
+  dimensional,
   interactive = true,
   onPress,
   accessibilityLabel,
@@ -76,6 +79,7 @@ export function BotMascotAvatar({
 }: BotMascotAvatarProps): React.JSX.Element {
   const reducedMotion = useReducedMotion();
   const isBusy = busy || thinking;
+  const showDimensional = dimensional ?? size >= 36;
   const canAnimate = shouldAnimateBotMascot({ animated, reducedMotion });
   const metrics = useMemo(() => getScaledMascotMetrics(size), [size]);
 
@@ -611,12 +615,12 @@ export function BotMascotAvatar({
       >
         <Animated.View
           style={[
-            styles.badge,
+            styles.badgeShadow,
+            showDimensional && styles.badgeDimensionalShadow,
             {
               width: metrics.size,
               height: metrics.size,
               borderRadius: metrics.radius,
-              backgroundColor: color,
               transform: [
                 { translateX: headShiftX },
                 { translateY: headShiftY },
@@ -625,34 +629,75 @@ export function BotMascotAvatar({
             },
           ]}
         >
-          <Animated.View
+          <View
             style={[
-              styles.eyesRow,
+              styles.badge,
               {
-                gap: metrics.eyeGap,
-                transform: [{ translateX: eyeX }, { translateY: eyeY }],
+                width: metrics.size,
+                height: metrics.size,
+                borderRadius: metrics.radius,
+                backgroundColor: color,
               },
+              showDimensional && styles.badgeDimensionalRim,
             ]}
           >
+            {showDimensional && (
+              <>
+                <View
+                  pointerEvents="none"
+                  style={[
+                    styles.topSheen,
+                    {
+                      width: metrics.size * 0.68,
+                      height: metrics.size * 0.34,
+                      borderRadius: metrics.size * 0.22,
+                      top: Math.max(2, metrics.size * 0.06),
+                    },
+                  ]}
+                />
+                <View
+                  pointerEvents="none"
+                  style={[
+                    styles.bottomShade,
+                    {
+                      width: metrics.size * 0.92,
+                      height: metrics.size * 0.34,
+                      borderRadius: metrics.size * 0.25,
+                      bottom: -metrics.size * 0.12,
+                    },
+                  ]}
+                />
+              </>
+            )}
             <Animated.View
-              style={{
-                width: metrics.eyeWidth,
-                height: metrics.eyeHeight,
-                borderRadius: metrics.eyeRadius,
-                backgroundColor: eyeColor,
-                transform: [{ scaleY: blinkScaleY }],
-              }}
-            />
-            <Animated.View
-              style={{
-                width: metrics.eyeWidth,
-                height: metrics.eyeHeight,
-                borderRadius: metrics.eyeRadius,
-                backgroundColor: eyeColor,
-                transform: [{ scaleY: blinkScaleY }],
-              }}
-            />
-          </Animated.View>
+              style={[
+                styles.eyesRow,
+                {
+                  gap: metrics.eyeGap,
+                  transform: [{ translateX: eyeX }, { translateY: eyeY }],
+                },
+              ]}
+            >
+              <Animated.View
+                style={{
+                  width: metrics.eyeWidth,
+                  height: metrics.eyeHeight,
+                  borderRadius: metrics.eyeRadius,
+                  backgroundColor: eyeColor,
+                  transform: [{ scaleY: blinkScaleY }],
+                }}
+              />
+              <Animated.View
+                style={{
+                  width: metrics.eyeWidth,
+                  height: metrics.eyeHeight,
+                  borderRadius: metrics.eyeRadius,
+                  backgroundColor: eyeColor,
+                  transform: [{ scaleY: blinkScaleY }],
+                }}
+              />
+            </Animated.View>
+          </View>
         </Animated.View>
       </Animated.View>
     </Animated.View>
@@ -688,10 +733,34 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  badgeShadow: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderCurve: 'continuous',
+  },
+  badgeDimensionalShadow: {
+    shadowColor: '#0259B8',
+    shadowOpacity: 0.32,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+  },
   badge: {
     alignItems: 'center',
     justifyContent: 'center',
     borderCurve: 'continuous',
+    overflow: 'hidden',
+  },
+  badgeDimensionalRim: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.34)',
+  },
+  topSheen: {
+    position: 'absolute',
+    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+  },
+  bottomShade: {
+    position: 'absolute',
+    backgroundColor: 'rgba(0, 32, 84, 0.16)',
   },
   eyesRow: {
     flexDirection: 'row',
