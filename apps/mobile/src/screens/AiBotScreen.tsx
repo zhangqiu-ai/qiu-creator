@@ -68,7 +68,7 @@ import {
   ensureMobileRemindersOnDevice,
   syncLocalRemindersOnDevice,
 } from '../lib/mobileReminderRuntime';
-import { delivery, readTarget } from '../lib/sharedBot';
+import { delivery, readTarget, removedMessage } from '../lib/sharedBot';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { formatWhen, t, useLocale } from '../i18n';
 import {
@@ -257,6 +257,8 @@ function AssistantSession({
     // Coming back into focus, polling starts again and reads the list.
     if (!shared || !focus.current || !isConnected) return;
     if (lastEvent?.action === 'bot.changed') {
+      const removed = removedMessage(lastEvent.data);
+      if (removed) bot.removedElsewhere(removed.taskId, removed.part);
       void bot.refresh();
     }
   }, [shared, focus, isConnected, lastEvent, bot]);
@@ -1743,6 +1745,7 @@ function AssistantSession({
   }));
 
   const cleanup = useBotCleanup({
+    bot,
     reducedMotion,
     isDark,
     headerRef: cleanupHeaderRef,
@@ -1909,7 +1912,8 @@ function AssistantSession({
       (!isConnected ||
         Boolean(feed.unconfirmed) ||
         Boolean(feed.actionError) ||
-        Boolean(feed.syncError)));
+        Boolean(feed.syncError) ||
+        Boolean(feed.removalNotice)));
   // The 72pt Bot and its name tag (Home and Bot alike).
   // Down to the name pill's lower edge.
   const topHeaderClearance = topInset + HEADER_TOP + HERO_HEIGHT;

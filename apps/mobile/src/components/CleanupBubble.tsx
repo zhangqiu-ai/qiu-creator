@@ -86,7 +86,13 @@ export function CleanupBubble({ api, taskId, part, gap, reducedMotion, children 
 
   if (state === 'removed') return null;
   return (
-    <Animated.View onLayout={onLayout} style={style}>
+    <Animated.View
+      onLayout={onLayout}
+      style={style}
+      // On its way out: screen readers hear only 「已撤回」/「已刪除」, not the message again.
+      accessibilityElementsHidden={state !== undefined}
+      importantForAccessibility={state !== undefined ? 'no-hide-descendants' : 'auto'}
+    >
       {children(bubbleRef)}
     </Animated.View>
   );

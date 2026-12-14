@@ -25,6 +25,7 @@ import {
   activeTask,
   confirmationConflict,
   delivery,
+  removalNoticeText,
   type SharedBotSession,
 } from '../lib/sharedBot';
 import { useReducedMotion } from '../lib/useReducedMotion';
@@ -159,6 +160,9 @@ export function BotAction({
   );
 }
 
+/** A kept-changes hint goes away on its own after this long. */
+const KEPT_NOTICE_MS = 5000;
+
 export function BotNotices({
   feed,
   bot,
@@ -177,6 +181,30 @@ export function BotNotices({
     theme: { colors },
   } = useTheme();
   const request = feed.unconfirmed;
+  const removal = feed.removalNotice;
+  useEffect(() => {
+    if (removal?.kind !== 'kept') return;
+    const timer = setTimeout(bot.dismissRemovalNotice, KEPT_NOTICE_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [bot, removal]);
+  if (connected && !request && !feed.actionError && removal) {
+    const kept = removal.kind === 'kept';
+    return (
+      <View style={[styles.notice, { backgroundColor: kept ? colors.sunken : colors.badSoft }]}>
+        <Text
+          accessibilityRole={kept ? 'text' : 'alert'}
+          accessibilityLiveRegion="polite"
+          numberOfLines={3}
+          style={[styles.meta, { color: kept ? colors.ink2 : colors.bad, flex: 1 }]}
+        >
+          {removalNoticeText(removal)}
+        </Text>
+        <BotAction label={t('common.close')} onPress={bot.dismissRemovalNotice} />
+      </View>
+    );
+  }
   const notice = !connected
     ? t('mobile.connStatusOffline')
     : request
@@ -282,6 +310,7 @@ function TaskReply({
   const userBubbleBg = chat.authorBubble;
   const aiBubbleBg = chat.assistantBubble;
   const timeSeparatorColor = chat.timestamp;
+  const replyDeleted = Boolean(task.reply_deleted_at);
   const hasAiBubble =
     showStatus ||
     failedSteps.length > 0 ||
@@ -339,7 +368,7 @@ function TaskReply({
       if (allowRetry && canRetry) {
         entries.push({ label: retryLabel, action: 'retry' });
       }
-      if (cleanupPart !== null && cleanup !== undefined && !pending) {
+      if (cleanupPart !== null && cleanup !== undefined) {
         entries.push({
           label: t(cleanupPart === 'text' ? 'mobile.botRecall' : 'mobile.botDeleteReply'),
           action: 'cleanup',
@@ -381,7 +410,7 @@ function TaskReply({
         })),
       );
     },
-    [canRetry, cleanup, copyText, expanded, hasDetails, locale, onRetry, pending, task],
+    [canRetry, cleanup, copyText, expanded, hasDetails, locale, onRetry, task],
   );
 
   const isProactive = task.origin === 'proactive_reminder' || task.text.trim() === '';
@@ -422,9 +451,8 @@ function TaskReply({
                   pressed && styles.bubblePressed,
                 ]}
               >
-                <Text selectable style={[styles.userBody, { color: chat.authorText }]}>
-                  {task.text}
-                </Text>
+                {/* Not selectable: iOS would show its own Copy bubble over the message menu. */}
+                <Text style={[styles.userBody, { color: chat.authorText }]}>{task.text}</Text>
               </Pressable>
             </View>
           )}
@@ -432,214 +460,221 @@ function TaskReply({
       )}
 
       {/* Editorial Assistant Card & Attachments */}
-      <View style={styles.aiGroup}>
-        {hasAiBubble && (
-          <CleanupBubble
-            api={cleanup}
-            taskId={task.id}
-            part="reply"
-            gap={isProactive ? null : { edge: 'top', size: TURN_GAP }}
-            reducedMotion={reducedMotion}
-          >
-            {(bubbleRef) => (
-              <Pressable
-                ref={bubbleRef}
-                collapsable={false}
-                accessibilityRole="button"
-                accessibilityLabel={task.reply || status}
-                accessibilityHint={pickLocaleCopy(locale, {
-                  zhHant: '長按以複製內容或查看技術細節',
-                  zhHans: '长按以复制内容或查看技术细节',
-                  en: 'Long press to copy or view technical details',
-                })}
-                delayLongPress={320}
-                onLongPress={() => {
-                  openBubbleMenu(task.reply, true, failed, task.reply !== '' ? 'reply' : null);
-                }}
-                style={({ pressed }) => [
-                  styles.aiBubble,
-                  { backgroundColor: aiBubbleBg },
-                  pressed && styles.bubblePressed,
-                ]}
-              >
-                {showStatus && (
-                  <View style={styles.progress}>
-                    {task.status === 'running' || task.status === 'queued' ? (
-                      <ActivityIndicator color={colors.ink2} size="small" />
-                    ) : (
-                      <SymbolIcon
-                        name={statusIcon[task.status]}
-                        color={failed ? colors.bad : colors.ink2}
-                        size={16}
-                      />
-                    )}
-                    <Text
-                      accessibilityLiveRegion="polite"
-                      style={[styles.status, failed ? danger : muted]}
-                    >
-                      {current ? current.label + ' · ' + status : status}
-                    </Text>
-                    {pending && (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={t('ai.stop') + ' · ' + task.text}
-                        accessibilityState={{ disabled: !online || state.cancelling !== null }}
-                        disabled={!online || state.cancelling !== null}
-                        onPress={() => void bot.cancel(task)}
-                        style={({ pressed }) => [
-                          styles.stopPill,
-                          {
-                            backgroundColor: colors.badSoft,
-                            opacity:
-                              !online || state.cancelling !== null ? 0.45 : pressed ? 0.72 : 1,
-                          },
-                        ]}
+      {/* A deleted reply takes its whole side of the turn with it (cards, sources, work link). */}
+      {!replyDeleted && (
+        <View style={styles.aiGroup}>
+          {hasAiBubble && (
+            <CleanupBubble
+              api={cleanup}
+              taskId={task.id}
+              part="reply"
+              gap={isProactive ? null : { edge: 'top', size: TURN_GAP }}
+              reducedMotion={reducedMotion}
+            >
+              {(bubbleRef) => (
+                <Pressable
+                  ref={bubbleRef}
+                  collapsable={false}
+                  accessibilityRole="button"
+                  accessibilityLabel={task.reply || status}
+                  accessibilityHint={pickLocaleCopy(locale, {
+                    zhHant: '長按以複製內容或查看技術細節',
+                    zhHans: '长按以复制内容或查看技术细节',
+                    en: 'Long press to copy or view technical details',
+                  })}
+                  delayLongPress={320}
+                  onLongPress={() => {
+                    openBubbleMenu(task.reply, true, failed, 'reply');
+                  }}
+                  style={({ pressed }) => [
+                    styles.aiBubble,
+                    { backgroundColor: aiBubbleBg },
+                    pressed && styles.bubblePressed,
+                  ]}
+                >
+                  {showStatus && (
+                    <View style={styles.progress}>
+                      {task.status === 'running' || task.status === 'queued' ? (
+                        <ActivityIndicator color={colors.ink2} size="small" />
+                      ) : (
+                        <SymbolIcon
+                          name={statusIcon[task.status]}
+                          color={failed ? colors.bad : colors.ink2}
+                          size={16}
+                        />
+                      )}
+                      <Text
+                        accessibilityLiveRegion="polite"
+                        style={[styles.status, failed ? danger : muted]}
                       >
-                        <Text style={[styles.stopPillText, { color: colors.bad }]}>
-                          {t('ai.stop')}
-                        </Text>
-                      </Pressable>
-                    )}
-                  </View>
-                )}
-                {failedSteps.map((step, index) => (
-                  <Text
-                    key={step.label + String(index)}
-                    accessibilityRole="alert"
-                    style={[styles.warning, danger]}
-                  >
-                    {step.label +
-                      ' · ' +
-                      t('bot.failed') +
-                      (step.detail ? ' · ' + step.detail : '')}
-                  </Text>
-                ))}
-                {task.reply !== '' && (
-                  <View style={showStatus || failedSteps.length > 0 ? styles.replyGap : undefined}>
-                    <ChatMarkdownText
-                      text={task.reply}
-                      color={chat.assistantText}
-                      size={CHAT_METRICS.bodySize}
-                    />
-                  </View>
-                )}
-                {pending && task.next_run_at && (
-                  <Text style={[styles.next, styles.meta, muted]}>
-                    {t('bot.next', { time: formatDateTime(new Date(task.next_run_at)) })}
-                  </Text>
-                )}
-              </Pressable>
-            )}
-          </CleanupBubble>
-        )}
-        {(confirming || !!task.results?.length) && (
-          <BotToolCards
-            task={task}
-            online={online}
-            resolving={state.resolving}
-            onResolve={(approve) => void bot.resolve(task, approve)}
-            onChange={() => {
-              onPrompt(bot.snapshot().draft || task.text);
-            }}
-            onOpen={onOpen}
-          />
-        )}
-        <Sources uses={task.memory_used} />
+                        {current ? current.label + ' · ' + status : status}
+                      </Text>
+                      {pending && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={t('ai.stop') + ' · ' + task.text}
+                          accessibilityState={{ disabled: !online || state.cancelling !== null }}
+                          disabled={!online || state.cancelling !== null}
+                          onPress={() => void bot.cancel(task)}
+                          style={({ pressed }) => [
+                            styles.stopPill,
+                            {
+                              backgroundColor: colors.badSoft,
+                              opacity:
+                                !online || state.cancelling !== null ? 0.45 : pressed ? 0.72 : 1,
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.stopPillText, { color: colors.bad }]}>
+                            {t('ai.stop')}
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  )}
+                  {failedSteps.map((step, index) => (
+                    <Text
+                      key={step.label + String(index)}
+                      accessibilityRole="alert"
+                      style={[styles.warning, danger]}
+                    >
+                      {step.label +
+                        ' · ' +
+                        t('bot.failed') +
+                        (step.detail ? ' · ' + step.detail : '')}
+                    </Text>
+                  ))}
+                  {task.reply !== '' && (
+                    <View
+                      style={showStatus || failedSteps.length > 0 ? styles.replyGap : undefined}
+                    >
+                      <ChatMarkdownText
+                        text={task.reply}
+                        color={chat.assistantText}
+                        size={CHAT_METRICS.bodySize}
+                      />
+                    </View>
+                  )}
+                  {pending && task.next_run_at && (
+                    <Text style={[styles.next, styles.meta, muted]}>
+                      {t('bot.next', { time: formatDateTime(new Date(task.next_run_at)) })}
+                    </Text>
+                  )}
+                </Pressable>
+              )}
+            </CleanupBubble>
+          )}
+          {(confirming || !!task.results?.length) && (
+            <BotToolCards
+              task={task}
+              online={online}
+              resolving={state.resolving}
+              onResolve={(approve) => void bot.resolve(task, approve)}
+              onChange={() => {
+                onPrompt(bot.snapshot().draft || task.text);
+              }}
+              onOpen={onOpen}
+            />
+          )}
+          <Sources uses={task.memory_used} />
 
-        {failed && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('bot.retryTitle') + ' · ' + task.text}
-            accessibilityState={{ disabled: !canRetry }}
-            disabled={!canRetry}
-            onPress={() => {
-              onRetry(task);
-            }}
-            style={({ pressed }) => [
-              styles.retryPill,
-              {
-                backgroundColor: aiBubbleBg,
-                borderColor: colors.border,
-                opacity: !canRetry ? 0.48 : pressed ? 0.72 : 1,
-              },
-            ]}
-          >
-            <SymbolIcon name="arrow.clockwise" size={14} color={colors.ink} />
-            <Text style={[styles.retryPillText, { color: colors.ink }]}>{t('bot.retryTitle')}</Text>
-          </Pressable>
-        )}
-
-        {workId && !task.results?.some((work) => work.id === workId) && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t('bot.openWork') + ' · ' + title}
-            onPress={() => {
-              onOpen(workId);
-            }}
-            style={({ pressed }) => [
-              styles.work,
-              {
-                borderColor: colors.border,
-                backgroundColor: aiBubbleBg,
-                opacity: pressed ? 0.76 : 1,
-              },
-            ]}
-          >
-            <SymbolIcon name="doc.text" size={19} color={colors.ink} />
-            <View style={styles.workName}>
-              <Text numberOfLines={1} style={[styles.workTitle, { color: colors.ink }]}>
-                {title}
+          {failed && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('bot.retryTitle') + ' · ' + task.text}
+              accessibilityState={{ disabled: !canRetry }}
+              disabled={!canRetry}
+              onPress={() => {
+                onRetry(task);
+              }}
+              style={({ pressed }) => [
+                styles.retryPill,
+                {
+                  backgroundColor: aiBubbleBg,
+                  borderColor: colors.border,
+                  opacity: !canRetry ? 0.48 : pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <SymbolIcon name="arrow.clockwise" size={14} color={colors.ink} />
+              <Text style={[styles.retryPillText, { color: colors.ink }]}>
+                {t('bot.retryTitle')}
               </Text>
-              <Text style={[styles.meta, muted]}>{t('bot.openWork')}</Text>
-            </View>
-            <SymbolIcon name="chevron.right" size={13} color={colors.ink2} />
-          </Pressable>
-        )}
+            </Pressable>
+          )}
 
-        {expanded && (
-          <View
-            style={[
-              styles.details,
-              {
-                backgroundColor: aiBubbleBg,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <View style={styles.detailsHeader}>
-              <Text style={[styles.meta, muted, styles.detailsSummary]}>
-                {[
-                  task.engine === 'loopx' ? 'LoopX' : t('bot.local'),
-                  status,
-                  formatDateTime(new Date(task.created_at)),
-                ].join(' · ')}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t('common.close')}
-                hitSlop={8}
-                onPress={() => {
-                  setExpanded(false);
-                }}
-                style={({ pressed }) => [styles.detailsClose, pressed && styles.pressed]}
-              >
-                <SymbolIcon name="xmark" size={12} color={colors.ink2} />
-              </Pressable>
+          {workId && !task.results?.some((work) => work.id === workId) && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('bot.openWork') + ' · ' + title}
+              onPress={() => {
+                onOpen(workId);
+              }}
+              style={({ pressed }) => [
+                styles.work,
+                {
+                  borderColor: colors.border,
+                  backgroundColor: aiBubbleBg,
+                  opacity: pressed ? 0.76 : 1,
+                },
+              ]}
+            >
+              <SymbolIcon name="doc.text" size={19} color={colors.ink} />
+              <View style={styles.workName}>
+                <Text numberOfLines={1} style={[styles.workTitle, { color: colors.ink }]}>
+                  {title}
+                </Text>
+                <Text style={[styles.meta, muted]}>{t('bot.openWork')}</Text>
+              </View>
+              <SymbolIcon name="chevron.right" size={13} color={colors.ink2} />
+            </Pressable>
+          )}
+
+          {expanded && (
+            <View
+              style={[
+                styles.details,
+                {
+                  backgroundColor: aiBubbleBg,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <View style={styles.detailsHeader}>
+                <Text style={[styles.meta, muted, styles.detailsSummary]}>
+                  {[
+                    task.engine === 'loopx' ? 'LoopX' : t('bot.local'),
+                    status,
+                    formatDateTime(new Date(task.created_at)),
+                  ].join(' · ')}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t('common.close')}
+                  hitSlop={8}
+                  onPress={() => {
+                    setExpanded(false);
+                  }}
+                  style={({ pressed }) => [styles.detailsClose, pressed && styles.pressed]}
+                >
+                  <SymbolIcon name="xmark" size={12} color={colors.ink2} />
+                </Pressable>
+              </View>
+              {task.steps.map(
+                (step, index) =>
+                  step.status !== 'failed' && (
+                    <Text key={step.label + String(index)} style={[styles.meta, muted]}>
+                      {t(`bot.${step.status}`) +
+                        ' · ' +
+                        step.label +
+                        (step.detail ? ' — ' + step.detail : '')}
+                    </Text>
+                  ),
+              )}
             </View>
-            {task.steps.map(
-              (step, index) =>
-                step.status !== 'failed' && (
-                  <Text key={step.label + String(index)} style={[styles.meta, muted]}>
-                    {t(`bot.${step.status}`) +
-                      ' · ' +
-                      step.label +
-                      (step.detail ? ' — ' + step.detail : '')}
-                  </Text>
-                ),
-            )}
-          </View>
-        )}
-      </View>
+          )}
+        </View>
+      )}
     </View>
   );
 }

@@ -1,5 +1,5 @@
 import { Skia, type SkImage } from '@shopify/react-native-skia';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, findNodeHandle, type View } from 'react-native';
 import { t } from '../i18n';
 import { landingSpot, type CleanupKind, type CleanupRect } from '../lib/botCleanupMotion';
@@ -10,6 +10,7 @@ import {
   type CleanupPart,
   type CleanupStore,
 } from '../lib/botCleanupStore';
+import type { SharedBotSession } from '../lib/sharedBot';
 import { CHAT_METRICS } from '../theme/chatPalette';
 import {
   BotCleanupOverlay,
@@ -28,11 +29,15 @@ export interface BotCleanupApi {
 
 interface Job {
   key: string;
+  taskId: string;
+  part: CleanupPart;
   kind: CleanupKind;
   side: 'left' | 'right';
 }
 
 interface Options {
+  /** Removes the message on the Mac and shows the turn as it is afterwards. */
+  bot: SharedBotSession;
   reducedMotion: boolean;
   isDark: boolean;
   /** The header Bot, where the cleaning Bot jumps from and back to. */
@@ -45,6 +50,8 @@ interface Options {
 
 /** More waiting than this, and the rest fade out together instead of each getting a show. */
 const MERGE_AFTER = 2;
+/** A fading bubble is gone and its space closed after this long (see CleanupBubble). */
+const FADE_MS = 480;
 
 function measure(view: ViewHandle | null): Promise<CleanupRect | null> {
   return new Promise((resolve) => {
@@ -79,6 +86,7 @@ function announce(kind: CleanupKind): void {
  * its own performance on the overlay; under Reduce Motion the message fades and the gap closes.
  */
 export function useBotCleanup({
+  bot,
   reducedMotion,
   isDark,
   headerRef,
@@ -98,11 +106,23 @@ export function useBotCleanup({
   const resting = useRef<{ x: number; y: number } | null>(null);
   const requested = useRef(new Set<string>());
 
+  /** Fades the bubble out in place, then lets the turn show what the Mac has now. */
   const fade = useCallback(
-    (job: Job) => {
-      store.set(job.key, 'fading');
+    (taskId: string, part: CleanupPart) => {
+      const key = cleanupKey(taskId, part);
+      if (!views.current.has(key)) {
+        bot.release(taskId, part);
+        return Promise.resolve();
+      }
+      store.set(key, 'fading');
+      return new Promise<void>((resolve) => {
+        setTimeout(() => {
+          bot.release(taskId, part);
+          resolve();
+        }, FADE_MS);
+      });
     },
-    [store],
+    [bot, store],
   );
 
   const queue = useMemo(() => {
@@ -111,20 +131,21 @@ export function useBotCleanup({
       const target = await measure(views.current.get(job.key) ?? null);
       const view = views.current.get(job.key) ?? null;
       if (options.current.reducedMotion || stage === null || target === null || view === null) {
-        fade(job);
         announce(job.kind);
+        await fade(job.taskId, job.part);
         return;
       }
       if (queue.size > MERGE_AFTER + 1) {
         // Too many at once: the ones after this fade out together while the Bot does this one.
-        for (let extra = queue.take(); extra !== undefined; extra = queue.take()) fade(extra);
+        for (let extra = queue.take(); extra !== undefined; extra = queue.take())
+          void fade(extra.taskId, extra.part);
       }
       const image = await snapshot(view);
       const header = await measure(headerRef.current);
       const handle = overlayRef.current;
       if (image === null || header === null || handle === null) {
-        fade(job);
         announce(job.kind);
+        await fade(job.taskId, job.part);
         return;
       }
       const others: CleanupRect[] = [];
@@ -161,6 +182,7 @@ export function useBotCleanup({
       };
       await handle.play(performance);
       image.dispose();
+      bot.release(job.taskId, job.part);
       if (performance.returnHome) {
         resting.current = null;
         setBotAway(false);
@@ -169,7 +191,19 @@ export function useBotCleanup({
       }
     };
     return createCleanupQueue<Job>(play);
-  }, [fade, headerRef, stageRef, store]);
+  }, [bot, fade, headerRef, stageRef, store]);
+
+  // Removed on another device: it fades out and the space closes, without the Bot.
+  useEffect(
+    () =>
+      bot.onRemoved(({ taskId, part }) => {
+        const key = cleanupKey(taskId, part);
+        if (requested.current.has(key)) return;
+        requested.current.add(key);
+        void fade(taskId, part);
+      }),
+    [bot, fade],
+  );
 
   const api = useMemo<BotCleanupApi>(
     () => ({
@@ -183,10 +217,26 @@ export function useBotCleanup({
         if (requested.current.has(key)) return;
         requested.current.add(key);
         const kind: CleanupKind = part === 'text' ? 'blow' : 'burn';
-        queue.push({ key, kind, side: part === 'text' ? 'left' : 'right' });
+        // The Bot only performs once the Mac has removed the message; on failure it stays put.
+        void bot.remove(taskId, part).then((result) => {
+          if (result === null) {
+            requested.current.delete(key);
+            return;
+          }
+          if (result.already) {
+            announce(kind);
+            void fade(taskId, part);
+            return;
+          }
+          // Recalling a turn still in progress takes its unfinished reply with it.
+          const reply = cleanupKey(taskId, 'reply');
+          if (result.cancelled && part === 'text' && views.current.has(reply))
+            store.set(reply, 'fading');
+          queue.push({ key, taskId, part, kind, side: part === 'text' ? 'left' : 'right' });
+        });
       },
     }),
-    [queue, store],
+    [bot, fade, queue, store],
   );
 
   return {
