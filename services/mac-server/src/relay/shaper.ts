@@ -8,8 +8,12 @@ export type TrafficClass = 'interactive' | 'media';
 
 /** docs/mobile-relay-plan.md §6.1, for a 3 Mbps relay shared with a website. */
 export const DEFAULT_SHAPING = {
-  /** Everything through the relay, both directions together (bytes per second). */
-  totalRate: 300 * KB,
+  /**
+   * Everything through the relay, uploads and downloads together (bytes per
+   * second). Must stay below frp's own 320 KB/s: at that cap every connection
+   * slows down, whatever its priority (docs/evidence/mobile-relay-frp.md §6).
+   */
+  totalRate: 290 * KB,
   /** Media while something interactive is going on. */
   sharedMediaRate: 200 * KB,
   minMediaRate: 50 * KB,

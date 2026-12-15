@@ -48,6 +48,10 @@ async function slowRelay(server: TestServer, bytesPerSecond = 375_000, delayMs =
     while ((link[0]?.at ?? Infinity) <= performance.now()) link.shift()?.deliver();
     if (link[0] !== undefined) timer = setTimeout(run, link[0].at - performance.now());
   };
+  const send = (deliver: () => void): void => {
+    link.push({ at: Math.max(freeAt, performance.now()) + delayMs, deliver });
+    timer ??= setTimeout(run, (link[0]?.at ?? 0) - performance.now());
+  };
   const carry = (from: net.Socket, to: net.Socket): void => {
     let queued = 0;
     const resume = (): void => {
@@ -57,20 +61,19 @@ async function slowRelay(server: TestServer, bytesPerSecond = 375_000, delayMs =
       queued += chunk.length;
       if (queued > 64 * KB) from.pause();
       freeAt = Math.max(freeAt, performance.now()) + (chunk.length / bytesPerSecond) * 1000;
-      link.push({
-        at: freeAt + delayMs,
-        deliver: () => {
-          queued -= chunk.length;
-          carried += chunk.length;
-          // Like frpc, hold little itself: a full socket stops the other side.
-          if (!to.destroyed && !to.write(chunk)) to.once('drain', resume);
-          resume();
-        },
+      send(() => {
+        queued -= chunk.length;
+        carried += chunk.length;
+        // Like frpc, hold little itself: a full socket stops the other side.
+        if (!to.destroyed && !to.write(chunk)) to.once('drain', resume);
+        resume();
       });
-      timer ??= setTimeout(run, link[0] === undefined ? 0 : link[0].at - performance.now());
     });
     from.on('error', () => undefined);
-    from.on('close', () => to.destroy());
+    // Closing takes its turn too: what was sent before it still arrives.
+    from.on('close', () => {
+      send(() => to.destroy());
+    });
   };
   const listener = net.createServer((phone) => {
     const mac = net.connect(relayPort(server), '127.0.0.1');
@@ -244,11 +247,83 @@ describe('a 3 Mbps relay during a 500 MB download', () => {
     await sleep(3_000);
     const rate = (relay.carried() - before) / ((performance.now() - from) / 1000);
     expect(rate).toBeGreaterThan(250 * KB);
-    // 300 KB/s plus TLS framing and timer jitter; the link could carry 366.
-    expect(rate).toBeLessThan(325 * KB);
+    // 290 KB/s plus TLS framing and timer jitter; frp starts to brake at 320.
+    expect(rate).toBeLessThan(310 * KB);
     for (const video of videos) video.destroy();
   }, 20_000);
 });
+
+/** One tus upload in 1 MB pieces over its own connections, until `stopped`. */
+async function uploadPieces(s: TestServer, phone: Phone, port: number, stopped: () => boolean) {
+  const through = { port, header: null };
+  const tus = { 'tus-resumable': '1.0.0' };
+  const total = 64 * KB * KB;
+  const created = await request(s, phone, '/api/v1/assets/uploads/tus', {
+    ...through,
+    method: 'POST',
+    headers: { ...tus, 'upload-length': String(total) },
+  });
+  const url = created.headers.location ?? '';
+  const piece = Buffer.alloc(KB * KB, '# a\n');
+  for (let offset = 0; offset < total && !stopped(); offset += piece.length) {
+    const res = await request(s, phone, url, {
+      ...through,
+      method: 'PATCH',
+      headers: {
+        ...tus,
+        'upload-offset': String(offset),
+        'content-type': 'application/offset+octet-stream',
+      },
+      body: piece,
+    });
+    expect(res.status).toBe(204);
+  }
+}
+
+it('an upload and a download at the same time share the one limit', async () => {
+  const { s, phone } = await startWithPhone();
+  const url = await bigVideo(s, phone, 500 * KB * KB);
+  // frp's hard cap, shared by both directions and all connections.
+  const relay = await slowRelay(s, 320 * KB);
+  const call = await warmConnection(s, phone, relay.port);
+  const idle: number[] = [];
+  for (let i = 0; i < 8; i += 1) idle.push((await call('GET', '/api/v1/bot/tasks')).ms);
+
+  const video = await open(s, phone, url, { port: relay.port, header: null, token: null });
+  video.on('error', () => undefined);
+  let down = 0;
+  video.on('data', (chunk: Buffer) => (down += chunk.length));
+  let stop = false;
+  const upload = uploadPieces(s, phone, relay.port, () => stop);
+  const uploads = path.join(s.home, 'data', 'uploads');
+  const up = (): number =>
+    Math.max(
+      0,
+      ...fs.readdirSync(uploads).map((name) => fs.statSync(path.join(uploads, name)).size),
+    );
+  await sleep(4_000);
+  const from = performance.now();
+  const [downBefore, upBefore, carriedBefore] = [down, up(), relay.carried()];
+  await sleep(8_000);
+  const seconds = (performance.now() - from) / 1000;
+  const rate = (before: number, after: number): number => (after - before) / seconds;
+  // 290 KB/s plus TLS framing and timer jitter; the link itself could carry 320.
+  expect(rate(carriedBefore, relay.carried())).toBeLessThan(310 * KB);
+  expect(rate(downBefore, down)).toBeGreaterThan(60 * KB);
+  expect(rate(upBefore, up())).toBeGreaterThan(60 * KB);
+
+  const busy: number[] = [];
+  for (let i = 0; i < 15; i += 1) {
+    busy.push((await call('GET', '/api/v1/bot/tasks')).ms);
+    await sleep(250);
+  }
+  // The median on purpose: the start of each piece comes in before the Mac can
+  // slow the phone down, so single requests may take longer (docs/architecture.md).
+  expect(median(busy) - median(idle)).toBeLessThanOrEqual(300);
+  stop = true;
+  video.destroy();
+  await upload;
+}, 40_000);
 
 it('uploads take as long as the limit says, and waiting for it is not idling', async () => {
   const rate = 4_000 * KB;
@@ -383,11 +458,11 @@ describe('shaper', () => {
     shaper.report(600);
     shaper.report(10);
     shaper.report(600);
-    expect(shaper.mediaRate).toBe(300 * KB);
+    expect(shaper.mediaRate).toBe(290 * KB);
     slow();
-    expect(shaper.mediaRate).toBe(150 * KB);
+    expect(shaper.mediaRate).toBe(145 * KB);
     slow();
-    expect(shaper.mediaRate).toBe(75 * KB);
+    expect(shaper.mediaRate).toBe(72.5 * KB);
     slow();
     slow();
     expect(shaper.mediaRate).toBe(50 * KB);
@@ -397,7 +472,7 @@ describe('shaper', () => {
       now += 5_000;
       expect(shaper.mediaRate).toBeGreaterThan(0);
     }
-    expect(shaper.mediaRate).toBe(300 * KB);
+    expect(shaper.mediaRate).toBe(290 * KB);
   });
 
   it('places are handed on in order, also past someone who gave up', async () => {
