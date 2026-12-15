@@ -34,6 +34,7 @@ import {
   type ConnectionMode,
 } from '../lib/endpointRouter';
 import { hapticError, hapticLight, hapticSuccess } from '../lib/haptics';
+import { relayInvitations } from '../lib/relayInvitations';
 import { isSlow } from '../lib/relayNotice';
 import { remoteName, routeLatency, routeName, shortDate } from '../lib/routeDisplay';
 import { useDeviceName } from '../lib/useDeviceName';
@@ -178,6 +179,18 @@ export function ConnectScreen({
   const device = useDeviceName();
   const [codeSheetOpen, setCodeSheetOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  // iOS shows one sheet at a time, so an open one would keep out what enrollment asks for next.
+  useEffect(
+    () =>
+      relayInvitations.subscribe(() => {
+        if (relayInvitations.current() === null) return;
+        setCodeSheetOpen(false);
+        setPairSheetOpen(false);
+        setTokenSheetOpen(false);
+        setEditingEndpoint(null);
+      }),
+    [],
+  );
   const intent = useSyncExternalStore(connectionIntent.subscribe, connectionIntent.current);
   useEffect(() => {
     if (intent === null) return;
