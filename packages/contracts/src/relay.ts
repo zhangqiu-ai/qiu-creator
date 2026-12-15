@@ -80,6 +80,8 @@ export const DeviceCertificateSchema = z.object({
   renew_after: TimestampSchema,
   last_used_at: TimestampSchema.nullable(),
   revoked_at: TimestampSchema.nullable(),
+  /** A connection through the relay is open with this certificate right now. */
+  connected: z.boolean(),
 });
 export type DeviceCertificate = z.infer<typeof DeviceCertificateSchema>;
 
@@ -262,6 +264,33 @@ export const RelayAlertSchema = z.object({
 });
 export type RelayAlert = z.infer<typeof RelayAlertSchema>;
 
+/**
+ * The tunnel from this Mac to the relay. `starting` covers the first attempt
+ * only; after that a lost tunnel is `disconnected` while it keeps retrying.
+ */
+export const RelayTunnelSchema = z.enum(['starting', 'connected', 'disconnected']);
+export type RelayTunnel = z.infer<typeof RelayTunnelSchema>;
+
+/**
+ * The Mac's last check of the way to the relay and back. The server judges:
+ * `slow` means it works but probably goes through a proxy, so the direct rules
+ * are worth checking; `failed` means nothing came back.
+ */
+export const RelayCheckSchema = z.object({
+  checked_at: TimestampSchema,
+  latency_ms: z.number().int().min(0).nullable(),
+  result: z.enum(['ok', 'slow', 'failed']),
+});
+export type RelayCheck = z.infer<typeof RelayCheckSchema>;
+
+/**
+ * Keeping the Mac awake for remote access: `active` on mains power,
+ * `on_battery` when it may sleep as usual, `off` when nothing holds it awake.
+ * Says nothing about the separate guard for running tasks.
+ */
+export const RelaySleepSchema = z.enum(['active', 'on_battery', 'off']);
+export type RelaySleep = z.infer<typeof RelaySleepSchema>;
+
 /** `GET /api/v1/relay` (owner). */
 export const RelayStatusSchema = z.object({
   enabled: z.boolean(),
@@ -273,6 +302,13 @@ export const RelayStatusSchema = z.object({
   local_port: z.number().int().nullable(),
   ca_fingerprint: Sha256HexSchema.nullable(),
   connections: z.number().int().min(0),
+  /** null unless `state` is `listening`. Only `connected` means phones can get through. */
+  tunnel: RelayTunnelSchema.nullable(),
+  /** null until the first check since the service started. */
+  check: RelayCheckSchema.nullable(),
+  /** The fixed address the tunnel connects to, for the user's IP rule; null while unknown. */
+  relay_ip: z.union([z.ipv4(), z.ipv6()]).nullable(),
+  sleep: RelaySleepSchema,
   alerts: z.array(RelayAlertSchema),
 });
 export type RelayStatus = z.infer<typeof RelayStatusSchema>;
