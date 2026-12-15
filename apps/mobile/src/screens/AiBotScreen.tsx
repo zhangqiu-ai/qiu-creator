@@ -104,10 +104,13 @@ import {
 const HEADER_TOP = 4;
 /** The name pill, in proportion to the 56pt Bot. */
 const HERO_TAG_HEIGHT = 24;
-/** The header's veil reaches this far below the name pill, fading out over it. */
+/** Space kept between the name pill and the first message when the list is unscrolled. */
 const HEADER_VEIL_EXTRA = 12;
-/** How far below the name pill the header's blur eases out (it overlays the list, no layout). */
-const HEADER_BLUR_FADE = 36;
+/**
+ * The header's blur is gone this far below the name pill's top edge (inside the pill, above
+ * its midline): text beside and under the pill is sharp.
+ */
+const HEADER_BLUR_END = 6;
 /** After a menu item, the sheet opens once the menu's modal has closed. */
 const MENU_HANDOFF_MS = 220;
 /** The Bot (72pt) and its name tag, pressed over its lower quarter. */
@@ -2328,11 +2331,11 @@ function AssistantSession({
       <ProgressiveBlurOverlay
         edge="top"
         canvasColor={canvas}
-        height={topHeaderClearance + HEADER_BLUR_FADE}
-        // Full blur down to the name pill's lower edge, easing out over 36pt below it; the
-        // page-colour haze is gone within 12pt.
-        hold={topHeaderClearance / (topHeaderClearance + HEADER_BLUR_FADE)}
-        hazeEnd={(topHeaderClearance + HEADER_VEIL_EXTRA) / (topHeaderClearance + HEADER_BLUR_FADE)}
+        height={topHeaderClearance - HERO_TAG_HEIGHT + HEADER_BLUR_END}
+        // Strongest behind the status bar, easing to none by the name pill's top edge; the
+        // page-colour haze stays within the status bar's range (just keeps the clock legible).
+        hold={(topInset * 0.5) / (topHeaderClearance - HERO_TAG_HEIGHT + HEADER_BLUR_END)}
+        hazeEnd={topInset / (topHeaderClearance - HERO_TAG_HEIGHT + HEADER_BLUR_END)}
         style={styles.topBlurOverlay}
       />
 

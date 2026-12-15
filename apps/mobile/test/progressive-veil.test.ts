@@ -21,73 +21,74 @@ function valueAt(stops: readonly VeilStop[], at: number): number {
   return stops[stops.length - 1]?.[1] ?? 0;
 }
 
-// The Bot header as AiBotScreen lays it out: full blur down to the name pill's lower edge,
-// the blur easing out over 36pt below it, the page-colour haze gone within 12pt.
-const HEADER = 62 + 16 + 54 + 24;
-const HEIGHT = HEADER + 36;
-const HOLD = HEADER / HEIGHT;
-const HAZE_END = (HEADER + 12) / HEIGHT;
+// The Bot header as AiBotScreen lays it out: the blur is gone 6pt below the name pill's top
+// edge (above its midline), strongest behind the status bar; the page-colour haze stays inside
+// the status bar's range.
+const INSET = 62;
+const HEADER = INSET + 16 + 54 + 24;
+const PILL_TOP = HEADER - 24;
+const HEIGHT = PILL_TOP + 6;
+const HOLD = (INSET * 0.5) / HEIGHT;
+const HAZE_END = INSET / HEIGHT;
 const pt = (fraction: number) => fraction * HEIGHT;
 
 const header = (reduceTransparency = false) =>
   progressiveVeil({ edge: 'top', hold: HOLD, hazeEnd: HAZE_END, reduceTransparency, ios: true });
 
 void describe('progressive veil under the Bot header', () => {
-  void it('blurs the content instead of covering it with page colour', () => {
+  void it('blurs the content from the top edge and leaves no page-colour haze below the status bar', () => {
     const plan = header();
     assert.equal(plan.showBlur, true);
     assert.ok(plan.layers.length >= 3);
     for (const layer of plan.layers) {
       assert.ok(layer.intensity > 0);
-      // Full blur right down to the pill's lower edge.
       assert.equal(valueAt(layer.mask, 0), 1);
-      assert.equal(valueAt(layer.mask, HOLD), 1);
     }
-    // No opaque cover anywhere: blurred text and bubble colour must show through.
-    for (const [, alpha] of plan.fade) {
+    // The page colour is only a small backing for the clock and battery.
+    for (const [, alpha] of plan.fade)
       assert.ok(alpha <= 0.6, `page colour ${alpha} hides the blur`);
-    }
-    // Through the header itself (below the status bar) it is only a haze, gone 12pt below.
-    for (let at = HOLD * 0.5; at <= HOLD; at += 0.02) assert.ok(valueAt(plan.fade, at) <= 0.36);
-    assert.ok(valueAt(plan.fade, HOLD) <= 0.25);
     assert.equal(valueAt(plan.fade, HAZE_END), 0);
-    assert.equal(valueAt(plan.fade, 1), 0);
+    for (let at = HAZE_END; at <= 1; at += 0.02) assert.equal(valueAt(plan.fade, at), 0);
   });
 
-  void it('eases the blur out over at least 28pt below the pill, never as a cut', () => {
+  void it('has no blur from the pill top edge down: text beside and below it is sharp', () => {
     for (const layer of header().layers) {
-      // From full strength to none takes at least 28pt.
-      const end = layer.mask.find(([at, alpha]) => at > HOLD && alpha === 0);
-      assert.ok(end !== undefined);
-      assert.ok(
-        pt(end[0] - HOLD) >= 28,
-        `layer ${layer.intensity} clears in ${pt(end[0] - HOLD)}pt`,
-      );
-      // It keeps getting fainter, the first 4pt keep most of it, and no 4pt step below the
-      // pill loses more than a third of the blur.
+      // Gone at the veil's end, which is inside the pill, above its midline.
+      assert.equal(valueAt(layer.mask, 1), 0);
+      assert.ok(pt(1) <= PILL_TOP + 12);
+      // Practically sharp already at the pill's top edge.
+      assert.ok(valueAt(layer.mask, PILL_TOP / HEIGHT) < 0.1);
+    }
+  });
+
+  void it('weakens continuously from the top, never as a cut', () => {
+    const plan = header();
+    for (const layer of plan.layers) {
       let previous = 1;
-      for (let below = 0; below <= 40; below += 1) {
-        const value = valueAt(layer.mask, HOLD + below / HEIGHT);
+      for (let at = 0; at <= HEIGHT; at += 1) {
+        const value = valueAt(layer.mask, at / HEIGHT);
         assert.ok(value <= previous + 1e-9);
         previous = value;
       }
-      assert.ok(valueAt(layer.mask, HOLD + 4 / HEIGHT) > 0.5);
-      // It leaves the pill with no slope: a blur that starts dropping at once lets sharp text
-      // switch on along a straight line, cutting the glyphs there in half.
-      assert.ok(1 - valueAt(layer.mask, HOLD + 2 / HEIGHT) < 0.05);
-      for (let below = 0; below <= 36; below += 1) {
-        const drop =
-          valueAt(layer.mask, HOLD + below / HEIGHT) -
-          valueAt(layer.mask, HOLD + (below + 4) / HEIGHT);
-        assert.ok(drop <= 1 / 3, `layer ${layer.intensity} drops ${drop} at ${below}pt`);
+      // It leaves its strongest part with no slope: a blur that starts dropping at once lets
+      // sharp text switch on along a straight line, cutting the glyphs there in half.
+      const solid = layer.solid;
+      assert.ok(1 - valueAt(layer.mask, solid + 2 / HEIGHT) < 0.05);
+      for (let at = 0; at <= HEIGHT - 4; at += 1) {
+        const drop = valueAt(layer.mask, at / HEIGHT) - valueAt(layer.mask, (at + 4) / HEIGHT);
+        assert.ok(drop <= 0.25, `layer ${layer.intensity} drops ${drop} at ${at}pt`);
       }
     }
+    // The strongest layer lets go first.
+    const solids = plan.layers.map((layer) => layer.solid);
+    assert.ok(solids.every((value, i) => i === 0 || (solids[i - 1] ?? 0) >= value));
   });
 
   void it('only lets the colour do the hiding when the blur is off', () => {
     const plan = header(true);
     assert.equal(plan.showBlur, false);
-    assert.ok(valueAt(plan.fade, HOLD * 0.5) >= 0.7);
+    assert.ok(valueAt(plan.fade, 0) >= 0.9);
+    assert.ok(valueAt(plan.fade, PILL_TOP / HEIGHT) >= 0.3);
     assert.equal(valueAt(plan.fade, 1), 0);
   });
 
@@ -107,15 +108,13 @@ void describe('progressive veil under the Bot header', () => {
     assert.match(overlay, /colors=\{stops\(fade\.map/u);
     const screen = read('src/screens/AiBotScreen.tsx');
     assert.match(screen, /const HEADER_VEIL_EXTRA = 12;/u);
-    assert.match(screen, /const HEADER_BLUR_FADE = 36;/u);
+    assert.match(screen, /const HEADER_BLUR_END = 6;/u);
+    assert.equal(screen.includes('HEADER_BLUR_FADE'), false);
     const veil = screen.slice(screen.indexOf('<ProgressiveBlurOverlay\n        edge="top"'));
-    assert.match(veil, /height=\{topHeaderClearance \+ HEADER_BLUR_FADE\}/u);
-    assert.match(
-      veil,
-      /hold=\{topHeaderClearance \/ \(topHeaderClearance \+ HEADER_BLUR_FADE\)\}/u,
-    );
-    assert.match(veil, /hazeEnd=\{\s*\(topHeaderClearance \+ HEADER_VEIL_EXTRA\)/u);
-    // The longer fade only overlays the list: the first message still starts 12pt below.
+    assert.match(veil, /height=\{topHeaderClearance - HERO_TAG_HEIGHT \+ HEADER_BLUR_END\}/u);
+    assert.match(veil, /hold=\{\(topInset \* 0\.5\) \/ /u);
+    assert.match(veil, /hazeEnd=\{topInset \/ /u);
+    // The veil only overlays the list: the first message still starts 12pt below.
     assert.match(screen, /topHeaderClearance \+ HEADER_VEIL_EXTRA \+ 4/u);
   });
 });
