@@ -6,6 +6,7 @@ import {
   PatchRelayRequestSchema,
   RelayCodeSchema,
   RelayHostSchema,
+  RelayStatusSchema,
   buildRelayLink,
   normalizeRelayCode,
   parseRelayLink,
@@ -127,4 +128,28 @@ describe('signed messages', () => {
 it('a relay change must change something', () => {
   expect(PatchRelayRequestSchema.safeParse({}).success).toBe(false);
   expect(PatchRelayRequestSchema.parse({ enabled: false })).toEqual({ enabled: false });
+});
+
+it('the status tells an open listener apart from a working tunnel', () => {
+  const status = {
+    enabled: true,
+    state: 'listening',
+    error: null,
+    relay: { host: 'm.example.com', port: 8443 },
+    local_port: 7421,
+    ca_fingerprint: 'a'.repeat(64),
+    connections: 0,
+    tunnel: 'disconnected',
+    check: { checked_at: '2026-12-15T00:00:00.000Z', latency_ms: null, result: 'failed' },
+    relay_ip: '203.0.113.9',
+    sleep: 'on_battery',
+    alerts: [],
+  };
+  expect(RelayStatusSchema.parse(status)).toEqual(status);
+  for (const relay_ip of ['2001:db8::1', null]) {
+    expect(RelayStatusSchema.safeParse({ ...status, relay_ip }).success).toBe(true);
+  }
+  // Rule text is built from it, so nothing but an address may pass.
+  expect(RelayStatusSchema.safeParse({ ...status, relay_ip: 'm.example.com' }).success).toBe(false);
+  expect(RelayStatusSchema.safeParse({ ...status, tunnel: undefined }).success).toBe(false);
 });
