@@ -36,7 +36,7 @@ import {
 import { hapticError, hapticLight, hapticSuccess } from '../lib/haptics';
 import { relayInvitations } from '../lib/relayInvitations';
 import { isSlow } from '../lib/relayNotice';
-import { remoteName, routeLatency, routeName, shortDate } from '../lib/routeDisplay';
+import { milliseconds, remoteName, routeLatency, routeName, shortDate } from '../lib/routeDisplay';
 import { useDeviceName } from '../lib/useDeviceName';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
@@ -485,17 +485,26 @@ export function ConnectScreen({
   const unreachableLabel =
     locale === 'zh-Hans' ? '不可达' : locale === 'en' ? 'Unreachable' : '不可達';
 
+  // Enrolled rows say why a route is idle under its name, so the trailing text is only a time.
+  const inMs = (value: number): string =>
+    relay.enrolled ? milliseconds(value) : `${String(value)}ms`;
+  const idleColor = relay.enrolled ? colors.ink3 : colors.accent;
+
   const lanLatencyText = lanProbeOk
-    ? `${String(lanLatencyMs)}ms`
-    : lanConfigured && lanReachable === false
-      ? unreachableLabel
-      : '—';
+    ? inMs(lanLatencyMs)
+    : relay.enrolled
+      ? ''
+      : lanConfigured && lanReachable === false
+        ? unreachableLabel
+        : '—';
 
   const remoteLatencyText = remoteProbeOk
-    ? `${String(remoteLatencyMs)}ms`
-    : remoteConfigured && remoteReachable === false
-      ? unreachableLabel
-      : '—';
+    ? inMs(remoteLatencyMs)
+    : relay.enrolled
+      ? ''
+      : remoteConfigured && remoteReachable === false
+        ? unreachableLabel
+        : '—';
 
   if (diagnosticsOpen) {
     return (
@@ -586,7 +595,7 @@ export function ConnectScreen({
                     <View style={[styles.statusPillDot, { backgroundColor: statusTint }]} />
                     <Text style={[styles.statusPillText, { color: statusTint }]} numberOfLines={1}>
                       {status === 'online' && activeLatency !== null
-                        ? `${statusPillLabel} · ${String(activeLatency)}ms`
+                        ? `${statusPillLabel} · ${inMs(activeLatency)}`
                         : statusPillLabel}
                     </Text>
                   </View>
@@ -654,7 +663,7 @@ export function ConnectScreen({
               status === 'online' && activeRoute === 'lan' && lanConfigured
                 ? okTint
                 : lanConfigured
-                  ? colors.accent
+                  ? idleColor
                   : colors.ink3
             }
             title={relay.enrolled ? rt('home') : t('mobile.connLanUrlLabel')}
@@ -692,7 +701,7 @@ export function ConnectScreen({
           {relay.enrolled && (
             <InsetRow
               icon="location"
-              iconColor={activeRoute === 'relay' ? statusTint : colors.ink3}
+              iconColor={status === 'online' && activeRoute === 'relay' ? statusTint : colors.ink3}
               title={rt('relay')}
               subtitle={rt(
                 relayEnded
@@ -706,7 +715,7 @@ export function ConnectScreen({
               right={
                 status === 'online' && activeRoute === 'relay' && activeLatency !== null ? (
                   <Text style={[styles.latencyValue, { color: statusTint }]} numberOfLines={1}>
-                    {`${String(activeLatency)} ms`}
+                    {milliseconds(activeLatency)}
                   </Text>
                 ) : undefined
               }
@@ -718,7 +727,7 @@ export function ConnectScreen({
               status === 'online' && activeRoute === 'remote' && remoteConfigured
                 ? okTint
                 : remoteConfigured
-                  ? colors.accent
+                  ? idleColor
                   : colors.ink3
             }
             title={relay.enrolled ? remoteName(remoteUrl) : t('mobile.connRemoteUrlLabel')}

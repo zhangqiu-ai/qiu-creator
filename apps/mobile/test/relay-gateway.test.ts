@@ -34,7 +34,9 @@ const device = issueDevice(ca);
 
 interface Gateway {
   url: string;
-  ask: (command: 'measured' | 'failure' | 'answering' | 'confirmed' | 'stop') => Promise<string>;
+  ask: (
+    command: 'measure' | 'measured' | 'failure' | 'answering' | 'confirmed' | 'stop',
+  ) => Promise<string>;
   process: ChildProcess;
   output: () => string;
 }
@@ -460,6 +462,20 @@ void describe('relay gateway: who may use the local port', () => {
     await withGateway({}, async (gateway) => {
       await fetch(`${gateway.url}/api/v1/session`);
       await raw(Number(new URL(gateway.url).port), 'GET / HTTP/1.1\r\n\r\n');
+      assert.equal(gateway.output(), '');
+    });
+  });
+
+  void it('times new connections when asked, whatever it measured before', async () => {
+    await withGateway({}, async (gateway, fake) => {
+      await (await fetch(`${gateway.url}/api/v1/session`)).text();
+      const before = (await gateway.ask('measured')).split(' ')[0];
+      assert.equal(before?.split(',').length, 1);
+      const opened = fake.connections();
+      assert.equal(await gateway.ask('measure'), 'done');
+      assert.equal(fake.connections() - opened, 5);
+      assert.equal((await gateway.ask('measured')).split(' ')[0]?.split(',').length, 5);
+      assert.equal(await gateway.ask('failure'), 'none');
       assert.equal(gateway.output(), '');
     });
   });

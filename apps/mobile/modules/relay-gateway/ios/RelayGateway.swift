@@ -40,6 +40,7 @@ private final class Once: @unchecked Sendable {
 final class RelayGateway: @unchecked Sendable {
   private static let maxConnections = 64
   private static let keptHandshakes = 5
+  private static let measureTimeout: TimeInterval = 12
   /// More than this in the last second is a media transfer, which makes handshakes slow by itself.
   private static let busyBytesPerSecond = 100 * 1024
 
@@ -83,6 +84,42 @@ final class RelayGateway: @unchecked Sendable {
     queue.sync {
       handshakeTimes = []
       address = nil
+    }
+  }
+
+  /// The app keeps connections open, so measuring again takes new ones. They go in through the
+  /// front door like any request, which gives them the same timeouts and failure reasons.
+  func measure() async {
+    guard let port = queue.sync(execute: { self.port }), let endpoint = NWEndpoint.Port(rawValue: port)
+    else { return }
+    let request = Data(
+      "HEAD /_g/\(secret)/ HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nConnection: close\r\n\r\n".utf8)
+    await withTaskGroup(of: Void.self) { group in
+      for _ in 0..<Self.keptHandshakes {
+        group.addTask { await self.ask(request, at: endpoint) }
+      }
+    }
+  }
+
+  private func ask(_ request: Data, at port: NWEndpoint.Port) async {
+    let connection = NWConnection(host: .ipv4(.loopback), port: port, using: .tcp)
+    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+      let first = Once()
+      let finish: @Sendable () -> Void = {
+        guard first.claim() else { return }
+        connection.cancel()
+        continuation.resume()
+      }
+      connection.stateUpdateHandler = { state in
+        switch state {
+        case .failed, .waiting, .cancelled: finish()
+        default: break
+        }
+      }
+      connection.start(queue: queue)
+      connection.send(content: request, completion: .idempotent)
+      Self.readToEnd(connection, into: Data()) { _ in finish() }
+      queue.asyncAfter(deadline: .now() + Self.measureTimeout) { finish() }
     }
   }
 

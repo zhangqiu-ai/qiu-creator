@@ -6,6 +6,7 @@ import { rt } from '../i18n/relay';
 import { hapticError, hapticLight } from '../lib/haptics';
 import { readRelayInvitation } from '../lib/relayEnrollment';
 import { relayInvitations } from '../lib/relayInvitations';
+import { useRecheck } from '../lib/useRecheck';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 import { InsetFooter, InsetSection } from './InsetGroup';
@@ -61,6 +62,7 @@ export function RelayCodeSheet({ visible, onClose }: RelayCodeSheetProps): React
           accessibilityLabel={rt('useCode')}
           placeholder={rt('codePlaceholder')}
           placeholderTextColor={colors.ink3}
+          keyboardType="ascii-capable"
           autoCapitalize="characters"
           autoCorrect={false}
           autoComplete="off"
@@ -96,7 +98,8 @@ export function RelayStepsSheet({ visible, onClose }: RelayStepsSheetProps): Rea
   useLocale();
   const { theme } = useTheme();
   const { colors, hairline } = theme;
-  const { relay, reprobeEndpoints } = useSession();
+  const { relay } = useSession();
+  const checkAgain = useRecheck();
   const [copied, setCopied] = useState<number | null>(null);
 
   useEffect(() => {
@@ -181,7 +184,7 @@ export function RelayStepsSheet({ visible, onClose }: RelayStepsSheetProps): Rea
         label={rt('stepsDone')}
         onPress={() => {
           onClose();
-          void reprobeEndpoints();
+          void checkAgain();
         }}
       />
     </RelaySheet>

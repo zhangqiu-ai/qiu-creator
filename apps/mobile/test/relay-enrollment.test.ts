@@ -65,6 +65,7 @@ class FakeNative implements RelayNative {
   stop = (): Promise<void> => Promise.resolve();
   lastFailure = (): Promise<null> => Promise.resolve(null);
   remove = (): Promise<void> => Promise.resolve();
+  measure = (): Promise<void> => Promise.resolve();
   network = (): Promise<never> => Promise.reject(new Error('not used here'));
   addListener = (): never => assert.fail('not used here');
   credential = (): Promise<RelayCredential | null> => {

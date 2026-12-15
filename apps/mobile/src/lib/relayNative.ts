@@ -4,6 +4,8 @@ export interface RelayNative {
   stop: () => Promise<void>;
   lastFailure: () => Promise<RelayFailure | null>;
   network: () => Promise<RelayNetwork>;
+  /** Times five new connections, so `network` has nothing older than this. */
+  measure: () => Promise<void>;
   addListener: (event: 'onNetworkChange', listener: () => void) => { remove: () => void };
   credential: () => Promise<RelayCredential | null>;
   createKey: () => Promise<{ keyId: string; publicKey: string }>;
