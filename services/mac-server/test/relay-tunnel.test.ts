@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -90,6 +90,7 @@ function fakeFrpc() {
   fs.writeFileSync(
     binary,
     `#!/bin/sh
+[ "$1" = warm-up ] && exit 0
 echo "$$" >> '${starts}'
 echo '[I] [client/service.go:369] try to connect to server...'
 case "$(cat '${dir}/mode')" in
@@ -104,6 +105,8 @@ done
 `,
     { mode: 0o755 },
   );
+  // macOS holds up the first run of a new executable for 0.4 to 1.1 s. frpc is not new when it runs.
+  execFileSync(binary, ['warm-up']);
   return {
     dir,
     binary,
@@ -122,6 +125,9 @@ const CONFIG: TunnelConfig = {
   remotePort: 8443,
 };
 
+/** For the tests about starting again; the others keep the product's own 3 s. */
+const QUICK_RETRY = { retryMs: 200, persistMs: 1_000 };
+
 function client(binary: string | null, timing: Partial<TunnelTiming> = {}) {
   const runDir = path.join(tempDir(), 'run');
   const log: string[] = [];
@@ -129,7 +135,7 @@ function client(binary: string | null, timing: Partial<TunnelTiming> = {}) {
     binary,
     runDir,
     { log: (line) => log.push(line) },
-    { retryMs: 200, persistMs: 1_000, tickMs: 50, ...timing },
+    { tickMs: 50, ...timing },
   );
   cleanups.push(() => tunnel.stop());
   return { tunnel, runDir, log };
@@ -177,7 +183,7 @@ describe('the tunnel client', () => {
   it('starts again every few seconds while the relay holds the old name', async () => {
     const frpc = fakeFrpc();
     frpc.mode('conflict');
-    const { tunnel, log } = client(frpc.binary, { persistMs: 60_000 });
+    const { tunnel, log } = client(frpc.binary, { ...QUICK_RETRY, persistMs: 60_000 });
     tunnel.start(CONFIG);
     await until(() => frpc.pids().length >= 3);
     expect(tunnel.state).toBe('disconnected');
@@ -191,7 +197,7 @@ describe('the tunnel client', () => {
   it('stops starting it again after a while and leaves the retries to frpc', async () => {
     const frpc = fakeFrpc();
     frpc.mode('silent');
-    const { tunnel } = client(frpc.binary, { persistMs: 1_200 });
+    const { tunnel } = client(frpc.binary, { ...QUICK_RETRY, persistMs: 1_200 });
     tunnel.start(CONFIG);
     await until(() => frpc.pids().length >= 2);
     await new Promise((r) => setTimeout(r, 1_500));
@@ -204,7 +210,7 @@ describe('the tunnel client', () => {
 
   it('lets frpc reconnect a lost connection, and starts it again when it dies', async () => {
     const frpc = fakeFrpc();
-    const { tunnel } = client(frpc.binary);
+    const { tunnel } = client(frpc.binary, QUICK_RETRY);
     tunnel.start(CONFIG);
     await until(() => tunnel.state === 'connected');
     frpc.lose();
@@ -284,6 +290,30 @@ describe('the tunnel client', () => {
     await until(() => !alive(ours));
     expect(alive(other)).toBe(true);
     expect(fs.existsSync(runDir)).toBe(false);
+  });
+
+  it('leaves the running client of another service alone', async () => {
+    const theirs = fakeFrpc();
+    const other = client(theirs.binary);
+    other.tunnel.start(CONFIG);
+    await until(() => other.tunnel.state === 'connected');
+    const [pid = 0] = theirs.pids();
+
+    // The worst case: a leftover of ours names the process id that theirs has now.
+    const { tunnel, runDir } = client(fakeFrpc().binary);
+    const dir = path.join(runDir, 'left');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'pid'), String(pid));
+    await tunnel.removeLeftovers();
+    expect(fs.existsSync(runDir)).toBe(false);
+    tunnel.start(CONFIG);
+    await until(() => tunnel.state === 'connected');
+    await tunnel.stop();
+
+    expect(alive(pid)).toBe(true);
+    expect(theirs.pids()).toEqual([pid]);
+    expect(other.tunnel.state).toBe('connected');
+    expect(fs.readdirSync(other.runDir)).toHaveLength(1);
   });
 
   it('keeps its files outside the data folder, one folder per home', () => {

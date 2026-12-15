@@ -101,19 +101,29 @@ function unitTally(lines) {
   return tally;
 }
 
+/** Test files with skipped tests, e.g. "test/a.test.ts 13/13": "↓ test/a.test.ts (13 tests | 13 skipped)". */
+function skippedFiles(lines) {
+  return lines.flatMap((raw) => {
+    const m = /^\s*\S (\S+) \((\d+) tests?\b.*\| (\d+) skipped\)/.exec(raw.replace(ANSI, ''));
+    return m === null ? [] : [`${m[1]} ${m[3]}/${m[2]}`];
+  });
+}
+
 /** Workspace packages with a test script (the root's own `test` runs them all, so not it). */
 function testPackages() {
   const listed = spawnSync(pnpm[0], [...pnpm.slice(1), '-r', 'ls', '--json', '--depth', '-1'], {
     cwd: root,
     encoding: 'utf8',
   });
-  const names = [];
+  const packages = [];
   for (const p of JSON.parse(listed.stdout)) {
     if (path.resolve(p.path) === root) continue;
     const manifest = JSON.parse(readFileSync(path.join(p.path, 'package.json'), 'utf8'));
-    if (typeof manifest.scripts?.test === 'string') names.push(p.name);
+    const script = manifest.scripts?.test;
+    if (typeof script === 'string')
+      packages.push({ name: p.name, vitest: /^vitest\b/.test(script) });
   }
-  return names;
+  return packages;
 }
 
 const results = [];
@@ -137,23 +147,26 @@ releaseFullsuite = await takeLock(lockPath('qc-fullsuite'), `QC-126 gate ${root}
 const unitStarted = Date.now();
 const unitFrom = load();
 const units = [];
-for (const name of testPackages()) {
+for (const { name, vitest } of testPackages()) {
   const r = await step(`unit ${name.replace('@qiu-creator/', '')}`, pnpm[0], [
     ...pnpm.slice(1),
     '--filter',
     name,
     'test',
+    // Run by an agent, vitest would otherwise not name the files that passed or were skipped.
+    ...(vitest ? ['--reporter=default'] : []),
   ]);
-  units.push({ ...r, tally: unitTally(r.lines) });
+  units.push({ ...r, tally: unitTally(r.lines), skipped: skippedFiles(r.lines) });
 }
 const failedUnits = units.filter((u) => u.code !== 0).map((u) => u.name.replace(/^unit /, ''));
+const skipped = units.flatMap((u) => u.skipped.map((s) => `${u.name.replace(/^unit /, '')} ${s}`));
 const sum = (k) => units.reduce((n, u) => n + u.tally[k], 0);
 results.push({
   name: 'unit',
   code: failedUnits.length > 0 ? 1 : 0,
   seconds: Math.round((Date.now() - unitStarted) / 1000),
   load: `${unitFrom} → ${load()}`,
-  counts: `${String(sum('passed'))} passed / ${String(sum('failed'))} failed / ${String(sum('total'))} total, ${String(units.length)} packages${failedUnits.length > 0 ? `; failed in ${failedUnits.join(', ')}` : ''}`,
+  counts: `${String(sum('passed'))} passed / ${String(sum('failed'))} failed / ${String(sum('total'))} total, ${String(units.length)} packages${failedUnits.length > 0 ? `; failed in ${failedUnits.join(', ')}` : ''}${skipped.length > 0 ? `; skipped: ${skipped.join(', ')}` : ''}`,
 });
 
 const built = results.find((r) => r.name === 'e2e build');
