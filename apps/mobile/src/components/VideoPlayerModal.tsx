@@ -2,10 +2,14 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLocale, t } from '../i18n';
+import { formatBytes, useLocale, t } from '../i18n';
+import { rt, waitTime } from '../i18n/relay';
+import { AWAY_LIMIT_BYTES, awaySeconds, mediaSize } from '../lib/awayMedia';
+import { formatApiError, nativeFetch } from '../lib/client';
 import { formatDuration } from '../lib/format';
 import { hapticLight } from '../lib/haptics';
 import { SymbolIcon } from './SymbolIcon';
+import { useAwayMedia } from './useAwayMedia';
 import { useMediaDownloadAction } from './useMediaDownloadAction';
 
 export interface VideoPlayerModalProps {
@@ -54,9 +58,57 @@ function VideoPlayerCanvas({ uri }: VideoPlayerCanvasProps): React.JSX.Element {
   );
 }
 
+/** On the relay a video says what it costs and starts only when asked to. */
+function AwayVideo({ uri }: VideoPlayerCanvasProps): React.JSX.Element {
+  useLocale();
+  const [size, setSize] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    const request = new AbortController();
+    mediaSize(uri, nativeFetch, request.signal)
+      .then((bytes) => {
+        if (request.signal.aborted) return;
+        if (bytes === null) setError(rt('tooLargeAway'));
+        else if (bytes > AWAY_LIMIT_BYTES)
+          setError(rt('videoTooLargeAway', { size: formatBytes(bytes) }));
+        else setSize(bytes);
+      })
+      .catch((err: unknown) => {
+        if (!request.signal.aborted) setError(formatApiError(err));
+      });
+    return () => {
+      request.abort();
+    };
+  }, [uri]);
+
+  if (playing) return <VideoPlayerCanvas uri={uri} />;
+  if (error !== null) return <Text style={[styles.errorDesc, styles.awayText]}>{error}</Text>;
+  if (size === null) return <ActivityIndicator size="large" color="#ffffff" />;
+  return (
+    <View style={styles.away}>
+      <Text style={[styles.errorDesc, styles.awayText]}>
+        {`${rt('videoSize', { size: formatBytes(size), time: waitTime(awaySeconds(size)) })}\n${rt('videoMayPause')}`}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => {
+          hapticLight();
+          setPlaying(true);
+        }}
+        style={({ pressed }) => [styles.awayPlay, { opacity: pressed ? 0.72 : 1 }]}
+      >
+        <SymbolIcon name="play.fill" size={15} color="#0a0a0c" />
+        <Text style={styles.awayPlayText}>{rt('play')}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
 export function VideoPlayerModal({
   visible,
-  uri,
+  uri: givenUri,
   title,
   duration,
   loading = false,
@@ -66,6 +118,8 @@ export function VideoPlayerModal({
   useLocale();
   const insets = useSafeAreaInsets();
   const durationLabel = formatDuration(duration);
+  const { away, show } = useAwayMedia();
+  const uri = givenUri === null ? null : show(givenUri);
   const {
     status: downloadState,
     progressPercent,
@@ -195,7 +249,7 @@ export function VideoPlayerModal({
               <Text style={styles.bufferingText}>{t('mobile.mediaConnectingStream')}</Text>
             </View>
           ) : (
-            visible && <VideoPlayerCanvas uri={uri} />
+            visible && (away ? <AwayVideo key={uri} uri={uri} /> : <VideoPlayerCanvas uri={uri} />)
           )}
         </View>
       </View>
@@ -204,6 +258,30 @@ export function VideoPlayerModal({
 }
 
 const styles = StyleSheet.create({
+  away: {
+    alignItems: 'center',
+    gap: 16,
+  },
+  awayText: {
+    textAlign: 'center',
+    paddingHorizontal: 24,
+    fontVariant: ['tabular-nums'],
+  },
+  awayPlay: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 48,
+    paddingHorizontal: 24,
+    borderRadius: 999,
+    borderCurve: 'continuous',
+    backgroundColor: '#ffffff',
+  },
+  awayPlayText: {
+    color: '#0a0a0c',
+    fontSize: 16,
+    fontWeight: '600',
+  },
   backdrop: {
     flex: 1,
     backgroundColor: '#09090b',

@@ -2305,6 +2305,11 @@ New API 的 `POST {base_url}/images/generations`（OpenAI 相容）。只在使�
 - `src/lib/relayLink.ts` 管這台手機的登記狀態：啟動與換網路時接上閘道、在家到期前換發（一小時最多試一次）、配對失效時刪掉憑證。到期日、中轉的真實位址、上次提示日期存在 `qc.mobile.relay`，沒有機密。
 - `src/lib/relayNotice.ts` 決定提示。握手時間由閘道記錄，最近 5 次中位數超過 800 毫秒算慢；一秒內搬超過 100 KB 時不量。慢的提示同一網路一天一次，恢復後自動消失。
 - **登記連結：** `app/+native-intent.ts` 在 expo-router 之前接走 `qiu-creator://relay…`，放進只存在記憶體的 `relayInvitations`，導覽只看到 `/`（冷啟動）或維持原頁（App 已開著）。內容不完整的連結也一樣接走。`src/components/RelayEnrollment.tsx` 蓋在整個 App 上面，iPhone 和 iPad 共用。
+- **走中轉時的圖片與檔案**（`src/lib/awayMedia.ts`）：
+  - 正文、封面、平台預覽和看大圖都用 1600 像素的預覽圖；在看大圖時按「載入原圖」才載原圖。在家或 Mac 沒有預覽圖時照舊用原圖。其他畫面照常傳遞原圖網址，`awayPictures` 記住哪張預覽圖屬於哪張原圖。
+  - 預覽圖用 `cache_key` 快取，換簽名或換閘道位址不重新下載。
+  - 超過 50 MB（50,000,000 位元組）不走中轉。上傳在 `endpointRouter` 擋，在家開始的大檔出門後也不會接著傳；下載和影片先用 `HEAD` 查大小，查不到也擋。影片先顯示大小，按「播放」才載。
+  - 續傳與傳輸清單還沒做，介面上沒有入口。
 - **還缺的資料：** `GET /session` 沒有 Mac 自檢結果，所以提示不分是哪一段慢，診斷頁也沒有「Mac 那一端」。手機拿不到中轉的 IP，只有不經代理連過一次後才知道；在那之前步驟頁只列網域規則。
 
 ## 創作 Bot

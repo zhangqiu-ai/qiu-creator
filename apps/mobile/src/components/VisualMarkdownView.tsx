@@ -2,6 +2,7 @@ import { Image } from 'expo-image';
 import React, { useMemo } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocale, t } from '../i18n';
+import { awayPictures } from '../lib/awayMedia';
 import { hapticLight } from '../lib/haptics';
 import {
   fileNameOfPath,
@@ -206,7 +207,7 @@ export function VisualMarkdownView({
                 ]}
               >
                 <Image
-                  source={{ uri: resolved.url }}
+                  source={awayPictures.source(resolved.url)}
                   style={styles.inlineImage}
                   contentFit="cover"
                   transition={180}

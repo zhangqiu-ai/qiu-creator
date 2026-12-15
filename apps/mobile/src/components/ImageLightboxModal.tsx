@@ -10,9 +10,12 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLocale, t } from '../i18n';
+import { formatBytes, useLocale, t } from '../i18n';
+import { rt, waitTime } from '../i18n/relay';
+import { awayPictures, awaySeconds } from '../lib/awayMedia';
 import { hapticLight, hapticSelection } from '../lib/haptics';
 import { SymbolIcon } from './SymbolIcon';
+import { useAwayMedia } from './useAwayMedia';
 import { useMediaDownloadAction } from './useMediaDownloadAction';
 
 export interface LightboxItem {
@@ -53,6 +56,17 @@ export function ImageLightboxModal({
   }, [visible, initialIndex, items.length]);
 
   const current = items[index] ?? null;
+  const { show } = useAwayMedia();
+  const shown = current === null ? null : show(current.uri);
+  const original = shown === null ? null : awayPictures.original(shown);
+  const [originals, setOriginals] = useState<
+    Readonly<Record<string, 'loading' | 'shown' | 'failed'>>
+  >({});
+  const originalState = original === null ? undefined : originals[original.url];
+  const useOriginal = originalState === 'loading' || originalState === 'shown';
+  const setOriginal = (state: 'loading' | 'shown' | 'failed') => {
+    if (original !== null) setOriginals((prev) => ({ ...prev, [original.url]: state }));
+  };
   const hasMultiple = items.length > 1;
 
   useEffect(() => {
@@ -62,11 +76,11 @@ export function ImageLightboxModal({
   const handleDownloadImage = useCallback(() => {
     if (current === null || downloadState === 'downloading') return;
     trigger({
-      resolveUrl: () => Promise.resolve(current.uri),
+      resolveUrl: () => Promise.resolve(show(original?.url ?? current.uri)),
       kind: 'image',
       title: current.caption,
     });
-  }, [current, downloadState, trigger]);
+  }, [current, downloadState, original?.url, show, trigger]);
 
   const downloadLabel =
     downloadState === 'downloading'
@@ -111,6 +125,11 @@ export function ImageLightboxModal({
             {current?.caption !== undefined && current.caption !== '' && (
               <Text style={styles.caption} numberOfLines={1}>
                 {current.caption}
+              </Text>
+            )}
+            {original !== null && (
+              <Text style={styles.counter}>
+                {rt(originalState === 'shown' ? 'original' : 'compressed')}
               </Text>
             )}
           </View>
@@ -174,15 +193,73 @@ export function ImageLightboxModal({
 
         {/* Image canvas */}
         <Pressable style={styles.canvas} onPress={onClose}>
-          {current !== null && (
+          {shown !== null && (
             <Image
-              source={{ uri: current.uri }}
+              source={
+                useOriginal && original !== null
+                  ? { uri: original.url }
+                  : awayPictures.source(shown)
+              }
+              placeholder={useOriginal ? awayPictures.source(shown) : undefined}
+              placeholderContentFit="contain"
+              onLoad={() => {
+                if (originalState === 'loading') setOriginal('shown');
+              }}
+              onError={() => {
+                if (originalState === 'loading') setOriginal('failed');
+              }}
               style={{ width: width - 16, height: height * 0.72 }}
               contentFit="contain"
               transition={150}
             />
           )}
         </Pressable>
+
+        {original !== null && (
+          <View
+            style={[
+              styles.originalBar,
+              { paddingBottom: hasMultiple ? 12 : Math.max(20, insets.bottom + 10) },
+            ]}
+          >
+            {originalState === 'loading' ? (
+              <View style={styles.originalRow}>
+                <ActivityIndicator size="small" color="#ffffff" />
+                <Text style={styles.originalHint}>{t('mobile.mediaBuffering')}</Text>
+              </View>
+            ) : originalState === 'shown' ? (
+              <Text style={styles.originalHint}>
+                {[rt('original'), original.bytes === null ? null : formatBytes(original.bytes)]
+                  .filter((part) => part !== null)
+                  .join(' · ')}
+              </Text>
+            ) : (
+              <>
+                <Pressable
+                  onPress={() => {
+                    hapticLight();
+                    setOriginal('loading');
+                  }}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.originalBtn, { opacity: pressed ? 0.72 : 1 }]}
+                >
+                  <Text style={styles.originalBtnText}>
+                    {original.bytes === null
+                      ? rt('loadOriginal')
+                      : rt('loadOriginalSize', { size: formatBytes(original.bytes) })}
+                  </Text>
+                </Pressable>
+                {(originalState === 'failed' || original.bytes !== null) && (
+                  <Text style={styles.originalHint}>
+                    {originalState === 'failed' || original.bytes === null
+                      ? rt('originalFailed')
+                      : rt('about', { time: waitTime(awaySeconds(original.bytes)) })}
+                  </Text>
+                )}
+              </>
+            )}
+          </View>
+        )}
 
         {/* Bottom navigation bar when viewing multiple images */}
         {hasMultiple && (
@@ -232,6 +309,37 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 12,
     gap: 10,
+  },
+  originalBar: {
+    alignItems: 'center',
+    gap: 8,
+    paddingTop: 8,
+    minHeight: 84,
+  },
+  originalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 44,
+  },
+  originalBtn: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 22,
+    borderRadius: 999,
+    borderCurve: 'continuous',
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  originalBtnText: {
+    color: '#ffffff',
+    fontSize: 15.5,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  originalHint: {
+    color: 'rgba(255, 255, 255, 0.72)',
+    fontSize: 13,
+    fontVariant: ['tabular-nums'],
   },
   captionWrap: {
     flex: 1,

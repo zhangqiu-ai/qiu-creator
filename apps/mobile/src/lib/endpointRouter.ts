@@ -1,5 +1,6 @@
 import type { FetchLike } from '@qiu-creator/api-client';
 import type { SessionNetwork } from '@qiu-creator/contracts';
+import { AWAY_LIMIT_BYTES, AwayLimitError, isAwayLimit } from './awayMedia.ts';
 import type { RelayFailure } from './relayNative.ts';
 
 /** `remote` is the address the user typed, usually Tailscale; `relay` needs a certificate. */
@@ -836,6 +837,8 @@ export class EndpointRouter {
   }
 
   /** `createFetch` on an enrolled phone. */
+  private readonly largeUploads = new Set<string>();
+
   private async fetchOverRoutes(input: string, init?: RequestInit): Promise<Response> {
     const method = (init?.method ?? 'GET').toUpperCase();
     const reads = method === 'GET' || method === 'HEAD';
@@ -848,6 +851,14 @@ export class EndpointRouter {
       if (route === 'relay' && this.relayUrl === null) await this.refreshRelayUrl();
       usedUrl = this.activeUrl;
       const url = rewriteRequestOrigin(input, usedUrl);
+      const upload = serverPathOf(url.split('?')[0] ?? url);
+      const announced = Number(getHeaderValue(init?.headers, 'upload-length') ?? 0);
+      if (
+        route === 'relay' &&
+        (announced > AWAY_LIMIT_BYTES || (upload !== null && this.largeUploads.has(upload)))
+      ) {
+        throw new AwayLimitError();
+      }
       const slow = sse || isSlowAiRequest(input) || (serverPathOf(url) ?? '').includes('/ai/');
       const readLimits = {
         lan: this.mode === 'auto' ? this.lanRequestTimeoutMs : null,
@@ -857,6 +868,9 @@ export class EndpointRouter {
       const limit = reads ? readLimits[route] : WRITE_TIMEOUT_MS;
       const res = await this.fetchWithin(url, init, slow ? null : limit);
       const failure = route === 'relay' ? relayFailureOf(res) : null;
+      // Its next parts must not follow the phone out of the house.
+      const location = announced > AWAY_LIMIT_BYTES ? res.headers.get('location') : null;
+      if (location !== null) this.largeUploads.add(serverPathOf(location) ?? location);
       if (failure === null) return res;
       this.recordRelayFailure(failure);
       // Another route would not make the Mac accept this phone again, so say so instead.
@@ -872,7 +886,7 @@ export class EndpointRouter {
       await wait(pause, init?.signal);
       return init?.signal?.aborted === true ? res : await attempt(this.activeRoute);
     } catch (err) {
-      if (init?.signal?.aborted === true) throw err;
+      if (init?.signal?.aborted === true || isAwayLimit(err)) throw err;
       if (this.activeUrl === usedUrl) this.unsettledAt = this.now();
       const reopened = attempted === 'relay' && (await this.reopenRelay(usedUrl));
       if (!reopened && (this.mode !== 'auto' || !this.hasAlternateEndpoint(attempted))) throw err;

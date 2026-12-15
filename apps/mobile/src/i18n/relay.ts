@@ -212,10 +212,45 @@ const messages = {
   enterAgain: ['重新輸入', '重新输入', 'Enter again'],
   tryAgain: ['再試一次', '再试一次', 'Try again'],
   later: ['之後再說', '以后再说', 'Not now'],
+  tooLargeAway: [
+    '外出時不能傳 50 MB 以上的檔案。回到家裡的 Wi-Fi 再傳。',
+    '外出时不能传 50 MB 以上的文件。回到家里的 Wi-Fi 再传。',
+    'Files over 50 MB have to wait until you are on your home Wi-Fi.',
+  ],
+  videoTooLargeAway: [
+    '這段影片有 {size}，外出時不能播放 50 MB 以上的影片。回到家裡的 Wi-Fi 再看。',
+    '这段视频有 {size}，外出时不能播放 50 MB 以上的视频。回到家里的 Wi-Fi 再看。',
+    'This video is {size}. Videos over 50 MB have to wait for your home Wi-Fi.',
+  ],
+  videoSize: [
+    '{size}，全部載完約 {time}',
+    '{size}，全部加载完约 {time}',
+    '{size}, about {time} to load it all',
+  ],
+  videoMayPause: ['邊載邊播可能會停頓', '边加载边播放可能会停顿', 'It may pause while it loads'],
+  play: ['播放', '播放', 'Play'],
+  compressed: ['壓縮圖', '压缩图', 'Smaller copy'],
+  original: ['原圖', '原图', 'Original'],
+  loadOriginal: ['載入原圖', '加载原图', 'Load original'],
+  loadOriginalSize: ['載入原圖（{size}）', '加载原图（{size}）', 'Load original ({size})'],
+  about: ['約 {time}', '约 {time}', 'About {time}'],
+  seconds: ['{s} 秒', '{s} 秒', '{s} s'],
+  minutes: ['{m} 分 {s} 秒', '{m} 分 {s} 秒', '{m} min {s} s'],
+  originalFailed: [
+    '原圖沒有載入，先顯示壓縮圖。',
+    '原图没有加载，先显示压缩图。',
+    "The original didn't load, so this is the smaller copy.",
+  ],
   goPair: ['去配對', '去配对', 'Pair now'],
 } satisfies Record<string, Copy>;
 
 export type RelayMessage = keyof typeof messages;
+
+export function waitTime(seconds: number): string {
+  return seconds < 60
+    ? rt('seconds', { s: String(seconds) })
+    : rt('minutes', { m: String(Math.floor(seconds / 60)), s: String(seconds % 60) });
+}
 
 export function rt(key: RelayMessage, params: Readonly<Record<string, string>> = {}): string {
   const copy: Copy = messages[key];

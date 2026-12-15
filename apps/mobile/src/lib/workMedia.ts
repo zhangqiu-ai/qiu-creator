@@ -1,5 +1,6 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type { MediaRef, VariantView, WorkAssetItem, WorkDetail } from '@qiu-creator/contracts';
+import { awayPictures } from './awayMedia.ts';
 import { rewriteMediaOrigin } from './endpointRouter.ts';
 import { fileNameOfPath } from './markdown.ts';
 
@@ -103,6 +104,28 @@ export function rewriteWorkMediaBundleOrigin(
   };
 }
 
+/** The same bundle with the pictures this route should load: previews on the relay. */
+export function workMediaForRoute(bundle: WorkMediaBundle, away: boolean): WorkMediaBundle {
+  if (bundle === EMPTY_WORK_MEDIA_BUNDLE) return bundle;
+  const show = (url: string | null): string | null =>
+    url === null ? null : awayPictures.show(url, away);
+  return {
+    ...bundle,
+    assets: bundle.assets.map((asset) => ({
+      ...asset,
+      thumbUrl: show(asset.thumbUrl),
+      fullUrl: show(asset.fullUrl),
+    })),
+    assetFullUrls: Object.fromEntries(
+      Object.entries(bundle.assetFullUrls).map(([id, url]) => [id, awayPictures.show(url, away)]),
+    ),
+    resolveMarkdownImage: (src) => {
+      const target = bundle.resolveMarkdownImage(src);
+      return { ...target, url: show(target.url) };
+    },
+  };
+}
+
 function normalizeRelPath(raw: string): string {
   const stripped = raw.split(/[?#]/)[0] ?? raw;
   const withoutDot = stripped.replace(/^\.\//, '').trim();
@@ -121,6 +144,7 @@ export async function loadWorkMediaBundle(
   client: CreatorHubClient,
   work: WorkDetail,
   variants: readonly VariantView[],
+  { previews = false }: { previews?: boolean } = {},
 ): Promise<WorkMediaBundle> {
   const [mediaRes, workAssetsRes] = await Promise.all([
     client.works.media(work.id).catch(() => null),
@@ -166,15 +190,50 @@ export async function loadWorkMediaBundle(
   const assetFullUrls: Record<string, string> = {};
 
   if (idList.length > 0) {
-    const [thumbRes, streamRes] = await Promise.all([
+    const [thumbRes, streamRes, previewRes] = await Promise.all([
       client.media.signedAssetUrls({ asset_ids: idList, variant: 'thumbnail' }).catch(() => null),
       client.media.signedAssetUrls({ asset_ids: idList, variant: 'stream' }).catch(() => null),
+      // An older Mac refuses this variant; its pictures stay originals.
+      previews
+        ? client.media.signedAssetUrls({ asset_ids: idList, variant: 'preview' }).catch(() => null)
+        : null,
     ]);
     for (const item of thumbRes?.items ?? []) {
       assetThumbUrls[item.asset_id] = client.media.absoluteUrl(item.url);
     }
     for (const item of streamRes?.items ?? []) {
       assetFullUrls[item.asset_id] = client.media.absoluteUrl(item.url);
+    }
+    const bytesById = new Map<string, number | null>([
+      ...mediaRefs.map((ref) => [ref.asset_id ?? '', ref.bytes] as const),
+      ...workAssets.map(({ asset }) => [asset.id, asset.bytes] as const),
+    ]);
+    // Only pictures have previews; a video keeps its own URL.
+    const videos = new Set<string | null | undefined>([
+      work.media?.video?.asset_id,
+      ...mediaRefs.filter((ref) => ref.kind !== 'image').map((ref) => ref.asset_id),
+      ...workAssets.filter(({ asset }) => asset.kind !== 'image').map(({ asset }) => asset.id),
+    ]);
+    for (const item of previewRes?.items ?? []) {
+      if (videos.has(item.asset_id)) continue;
+      awayPictures.add({
+        original: assetFullUrls[item.asset_id],
+        preview: client.media.absoluteUrl(item.url),
+        bytes: bytesById.get(item.asset_id),
+        cacheKey: item.cache_key,
+      });
+    }
+  }
+
+  if (previews) {
+    for (const ref of mediaRefs) {
+      if (ref.kind !== 'image' || ref.url === null || !ref.preview_url) continue;
+      awayPictures.add({
+        original: client.media.absoluteUrl(ref.url),
+        preview: client.media.absoluteUrl(ref.preview_url),
+        bytes: ref.bytes,
+        cacheKey: ref.cache_key ? `${ref.cache_key}:preview` : null,
+      });
     }
   }
 

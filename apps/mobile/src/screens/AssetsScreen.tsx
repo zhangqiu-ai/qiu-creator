@@ -22,10 +22,12 @@ import { EmptyState } from '../components/EmptyState';
 import { ImageLightboxModal, type LightboxItem } from '../components/ImageLightboxModal';
 import { ImportUrlModal } from '../components/ImportUrlModal';
 import { SymbolIcon } from '../components/SymbolIcon';
+import { useAwayMedia } from '../components/useAwayMedia';
 import { VideoPlayerModal } from '../components/VideoPlayerModal';
 import { useLocale, t } from '../i18n';
 import { formatApiError } from '../lib/client';
 import { assetUri, signImages } from '../lib/assetLibrary';
+import { awayPictures } from '../lib/awayMedia';
 import { formatDuration } from '../lib/format';
 import {
   hapticError,
@@ -106,6 +108,7 @@ export function AssetsScreen({
     query: searchInput,
     limit: 120,
   });
+  const { enrolled, show } = useAwayMedia();
   const [streamUrls, setStreamUrls] = useState<Record<string, string>>({});
   const [uploading, setUploading] = useState(false);
 
@@ -150,10 +153,10 @@ export function AssetsScreen({
   const lightboxItems = useMemo<LightboxItem[]>(
     () =>
       lightboxImages.map((img) => ({
-        uri: assetUri(streamUrls[img.id] ?? thumbUrls[img.id] ?? '', activeServerUrl),
+        uri: show(assetUri(streamUrls[img.id] ?? thumbUrls[img.id] ?? '', activeServerUrl)),
         caption: img.display_name ?? img.original_name ?? undefined,
       })),
-    [lightboxImages, streamUrls, thumbUrls, activeServerUrl],
+    [lightboxImages, streamUrls, thumbUrls, activeServerUrl, show],
   );
 
   const openImageLightbox = useCallback(
@@ -170,11 +173,19 @@ export function AssetsScreen({
       // Always include the tapped image, including on pages beyond the signing limit.
       const start = Math.max(0, Math.min(index - 100, visibleImages.length - 200));
       try {
-        const urls = await signImages(
-          client.media,
-          visibleImages.slice(start, start + 200).map((a) => a.id),
-          'stream',
-        );
+        const shown = visibleImages.slice(start, start + 200);
+        const ids = shown.map((a) => a.id);
+        const [urls, previews] = await Promise.all([
+          signImages(client.media, ids, 'stream'),
+          enrolled
+            ? signImages(client.media, ids, 'preview').catch((): Record<string, string> => ({}))
+            : null,
+        ]);
+        if (previews !== null) {
+          for (const { id, bytes } of shown) {
+            awayPictures.add({ original: urls[id], preview: previews[id], bytes });
+          }
+        }
         if (seq !== imageReqSeqRef.current) return;
         const target = visibleImages
           .filter((a) => urls[a.id] || streamUrls[a.id] || thumbUrls[a.id])
@@ -193,7 +204,7 @@ export function AssetsScreen({
         }
       }
     },
-    [client, streamUrls, thumbUrls, lightboxImages, visibleImages],
+    [client, enrolled, streamUrls, thumbUrls, lightboxImages, visibleImages],
   );
 
   const openVideoPlayer = useCallback(
