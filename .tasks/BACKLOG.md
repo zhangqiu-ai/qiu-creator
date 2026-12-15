@@ -1,6 +1,18 @@
 # Backlog
 
 
+## QC-263: 在家開文章時影片不要整支下載
+
+**Priority:** P2 | **Tags:** frontend, mobile
+
+手機在家打開文章時，正文影片會整支下載；外出時已改成點了才載。改成同樣的卡片或只取封面。
+
+## QC-264: 外出連線的傳輸佇列與斷點續傳介面
+
+**Priority:** P2 | **Tags:** frontend, mobile
+
+服務端已支援續傳。手機端補傳輸列表、回家再傳、背景續傳，以及診斷頁的「Mac 那一端」。見 [中轉方案](../docs/mobile-relay-plan.md)。
+
 ## QC-178: 大作品打字每字約 60 ms
 
 **Priority:** P2 | **Assignee:** qc-frontend | **Tags:** M3, frontend
