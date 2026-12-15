@@ -129,6 +129,12 @@ export const ErrorCodeSchema = z.enum([
   'invalid_pairing_code',
   /** QC-230: too many pairing attempts from this client (429). */
   'rate_limited',
+  /** The relay enrollment code was unknown, expired or already used (403). */
+  'invalid_relay_code',
+  /** The certificate to renew is not valid any more; enroll again at home (403). */
+  'relay_certificate_invalid',
+  /** The relay has no address yet, or its keys could not be read (409). */
+  'relay_unavailable',
   /** 公眾號草稿箱直傳 (QC-137): see `PUBLISH_ERROR_CODES` and `PUBLISH_ERROR_SEGMENT`. */
   ...PUBLISH_ERROR_CODES,
 ]);

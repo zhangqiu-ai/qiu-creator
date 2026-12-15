@@ -78,6 +78,7 @@ import {
   type IdempotencyOptions,
 } from './imports.js';
 import { createDevicesApi, type CreatorHubDevicesApi } from './devices.js';
+import { createRelayApi, type CreatorHubRelayApi } from './relay.js';
 
 import { createMountsApi, type CreatorHubMountsApi } from './mounts.js';
 import { createProjectsApi, type CreatorHubProjectsApi } from './projects.js';
@@ -111,6 +112,7 @@ export type { CreatorHubAgentsApi } from './agents.js';
 export type { CreatorHubSettingsApi } from './settings.js';
 export type { CreatorHubMountsApi } from './mounts.js';
 export type { CreatorHubDevicesApi } from './devices.js';
+export type { CreatorHubRelayApi } from './relay.js';
 
 export {
   type CreatorHubImportsApi,
@@ -282,6 +284,8 @@ export interface CreatorHubClient {
   tokens: CreatorHubTokensApi;
   /** Mobile device pairing and revocation (QC-230). */
   devices: CreatorHubDevicesApi;
+  /** Device certificates and the public relay (docs/mobile-relay-plan.md). */
+  relay: CreatorHubRelayApi;
   /** External folder mounts (QC-007). */
   mounts: CreatorHubMountsApi;
   /** Projects grouping works (QC-062). */
@@ -360,6 +364,7 @@ export function createClient(options: CreatorHubClientOptions): CreatorHubClient
     jobs: createJobsApi(ctx),
     tokens: createTokensApi(ctx),
     devices: createDevicesApi(ctx),
+    relay: createRelayApi(ctx),
     mounts: createMountsApi(ctx),
     projects: createProjectsApi(ctx),
     publishing: createPublishingApi(ctx),
