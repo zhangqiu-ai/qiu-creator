@@ -1,6 +1,6 @@
 # 手機經公網中轉連到 Mac：設計方案
 
-狀態：設計稿，尚未施工。依據是 [AGENTS.md](../AGENTS.md) 的「網路」規則和[決策記錄](decisions.md) 2026-12-15 條目。
+狀態：使用者 2026-12-15 核准第 11 節的推薦（第 5 項 Face ID 鎖不在這次範圍），施工中。依據是 [AGENTS.md](../AGENTS.md) 的「網路」規則和[決策記錄](decisions.md) 2026-12-15 條目。
 
 已知環境（使用者 2026-12-15 確認）：中轉機 2 vCPU、2 GiB 記憶體、3 Mbps 頻寬（約 375 KB/s），與現有網站共用；iPhone 和 Mac 都使用 Shadowrocket。
 
