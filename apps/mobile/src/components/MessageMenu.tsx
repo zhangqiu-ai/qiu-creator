@@ -22,7 +22,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
-import { layoutMessageMenu, type MenuRect } from '../lib/messageMenuLayout';
+import { layoutMessageMenu, menuBubbleFrame, type MenuRect } from '../lib/messageMenuLayout';
 import { useReducedMotion } from '../lib/useReducedMotion';
 import { chatPalette } from '../theme/chatPalette';
 import { useTheme } from '../theme/theme';
@@ -70,6 +70,7 @@ export function MessageMenu({
   title,
   onDismiss,
   onClosed,
+  onRestore,
   children,
 }: {
   open: boolean;
@@ -83,6 +84,12 @@ export function MessageMenu({
   onDismiss: () => void;
   /** After the closing animation, once the overlay is gone. */
   onClosed: () => void;
+  /**
+   * The closing animation is over and the lifted bubble is back where the message is: show the
+   * message in the list again. Called before the overlay goes, so there is never a frame with
+   * neither (the Bot's cleanup performance films the bubble right after).
+   */
+  onRestore: () => void;
   children: React.ReactNode;
 }): React.JSX.Element | null {
   const {
@@ -98,14 +105,23 @@ export function MessageMenu({
   const shown = useRef(open);
   const closed = useRef(onClosed);
   closed.current = onClosed;
+  const restore = useRef(onRestore);
+  restore.current = onRestore;
   // The keyboard's height when the menu opens: the card must stay above it.
   const [keyboard] = useState(() => Keyboard.metrics()?.height ?? 0);
 
   useEffect(() => {
     const finish = () => {
       shown.current = false;
-      setMounted(false);
-      closed.current();
+      // The message comes back first; the overlay leaves two frames later, over an identical
+      // picture (the bubble is at its own place, unlifted, the dim at zero).
+      restore.current();
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setMounted(false);
+          closed.current();
+        });
+      });
     };
     if (open) {
       shown.current = true;
@@ -153,9 +169,16 @@ export function MessageMenu({
   const dimStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.value, [0, 1], [0, isDark ? DIM.dark : DIM.light], 'clamp'),
   }));
-  const bubbleAnim = useAnimatedStyle(() => ({
-    transform: [{ scale: 1 + (reduced ? 0 : LIFT) * Math.min(1, progress.value) }],
-  }));
+  const bubbleAnim = useAnimatedStyle(() => {
+    const frame = menuBubbleFrame(bubble, layout, progress.value, reduced);
+    return {
+      top: frame.top,
+      height: frame.height,
+      opacity: frame.opacity,
+      transform: [{ scale: 1 + (reduced ? 0 : LIFT) * Math.min(1, progress.value) }],
+    };
+  });
+  const fadeAnim = useAnimatedStyle(() => ({ opacity: Math.min(1, progress.value) }));
   const cardAnim = useAnimatedStyle(() => ({
     opacity: interpolate(progress.value, [0, 0.3, 1], [0, 1, 1], 'clamp'),
     transform: reduced
@@ -185,20 +208,16 @@ export function MessageMenu({
           styles.bubble,
           {
             left: bubble.x,
-            top: layout.bubbleTop,
             width: bubble.w,
-            height: layout.bubbleHeight,
           },
           bubbleAnim,
         ]}
       >
         <View style={[bubbleStyle, styles.bubbleBody, { width: bubble.w }]}>{children}</View>
         {layout.clipped && (
-          <LinearGradient
-            pointerEvents="none"
-            colors={[fadeColor, bubbleColor]}
-            style={styles.fade}
-          />
+          <Animated.View pointerEvents="none" style={[styles.fade, fadeAnim]}>
+            <LinearGradient colors={[fadeColor, bubbleColor]} style={StyleSheet.absoluteFill} />
+          </Animated.View>
         )}
       </Animated.View>
       <Animated.View

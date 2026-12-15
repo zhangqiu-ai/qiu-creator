@@ -334,9 +334,13 @@ function TaskReply({
 
   const textRef = useRef<ViewHandle | null>(null);
   const replyRef = useRef<ViewHandle | null>(null);
-  const [menu, setMenu] = useState<{ part: CleanupPart; rect: MenuRect; open: boolean } | null>(
-    null,
-  );
+  const [menu, setMenu] = useState<{
+    part: CleanupPart;
+    rect: MenuRect;
+    open: boolean;
+    /** The message is back in the list (the menu is done folding). */
+    restored: boolean;
+  } | null>(null);
   const [selecting, setSelecting] = useState<string | null>(null);
   // What to do once the menu has folded away and the bubble is back (the Bot's cleanup
   // performance films the bubble, so it must not catch it lifted).
@@ -427,7 +431,7 @@ function TaskReply({
       view.measureInWindow((x, y, w, h) => {
         if (w <= 0 || h <= 0) return;
         if (Platform.OS === 'ios') {
-          setMenu({ part, rect: { x, y, w, h }, open: true });
+          setMenu({ part, rect: { x, y, w, h }, open: true, restored: false });
           return;
         }
         Alert.alert(
@@ -444,6 +448,12 @@ function TaskReply({
     afterMenu.current = then ?? null;
     setMenu((current) => (current === null ? null : { ...current, open: false }));
   }, []);
+  const menuRestored = useCallback(() => {
+    setMenu((current) => (current === null ? null : { ...current, restored: true }));
+  }, []);
+  /** While the menu holds a message, its place in the list stays but the bubble is the menu's. */
+  const hiddenWhileMenu = (part: CleanupPart) =>
+    menu !== null && menu.part === part && !menu.restored ? styles.heldByMenu : null;
   const menuClosed = useCallback(() => {
     const part = menu?.part;
     setMenu(null);
@@ -507,6 +517,7 @@ function TaskReply({
                   styles.author,
                   { backgroundColor: userBubbleBg },
                   pressed && styles.bubblePressed,
+                  hiddenWhileMenu('text'),
                 ]}
               >
                 {/* Not selectable: iOS would show its own Copy bubble over the message menu. */}
@@ -552,6 +563,7 @@ function TaskReply({
                     styles.aiBubble,
                     { backgroundColor: aiBubbleBg },
                     pressed && styles.bubblePressed,
+                    hiddenWhileMenu('reply'),
                   ]}
                 >
                   {showStatus && (
@@ -765,6 +777,7 @@ function TaskReply({
             closeMenu();
           }}
           onClosed={menuClosed}
+          onRestore={menuRestored}
         >
           {menu.part === 'text' ? (
             <Text style={[styles.userBody, { color: chat.authorText }]}>{task.text}</Text>
@@ -1162,6 +1175,7 @@ const styles = StyleSheet.create({
     borderRadius: CHAT_METRICS.bubbleRadius,
     borderCurve: 'continuous',
   },
+  heldByMenu: { opacity: 0 },
   bubblePressed: {
     opacity: 0.86,
   },

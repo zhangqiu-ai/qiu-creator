@@ -88,3 +88,25 @@ export function layoutMessageMenu({
     },
   };
 }
+
+/**
+ * The lifted bubble at `progress` (0 = closed, 1 = open). It travels from where the message
+ * sits to where the layout puts it, in position and height, on the same progress as the card,
+ * so a bubble that has to move never jumps on opening or closing. With Reduce Motion it stays
+ * at its final place and fades instead.
+ */
+export function menuBubbleFrame(
+  from: MenuRect,
+  layout: Pick<MenuLayout, 'bubbleTop' | 'bubbleHeight'>,
+  progress: number,
+  reduced: boolean,
+): { top: number; height: number; opacity: number } {
+  'worklet';
+  const p = Math.max(0, Math.min(1, progress));
+  if (reduced) return { top: layout.bubbleTop, height: layout.bubbleHeight, opacity: p };
+  return {
+    top: from.y + (layout.bubbleTop - from.y) * p,
+    height: Math.max(1, from.h + (layout.bubbleHeight - from.h) * p),
+    opacity: 1,
+  };
+}
