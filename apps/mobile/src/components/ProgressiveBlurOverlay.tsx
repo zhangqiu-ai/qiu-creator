@@ -1,5 +1,5 @@
 import RNCMaskedView from '@react-native-masked-view/masked-view';
-import { BlurView } from 'expo-blur';
+import { BlurView, type BlurTint } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import {
@@ -110,14 +110,17 @@ export function ProgressiveBlurOverlay({
   });
   // Under a header the thinnest material: it keeps a bubble's own grey or blue in the fog, where
   // the plain dark tint blacked it out and made the edge of the blur read as a cut.
-  const tint =
+  // Every material carries a little tint, and a cascade stacks it: over plain black or white it
+  // shows as a grey block. These two add none to an empty page (measured on a device: black
+  // stays 0, white 255), so where there is nothing to blur the page keeps its own colour.
+  const tint: BlurTint =
     hold === undefined
       ? isDark
         ? 'dark'
         : 'light'
       : isDark
-        ? 'systemUltraThinMaterialDark'
-        : 'systemUltraThinMaterialLight';
+        ? 'systemChromeMaterialDark'
+        : 'light';
   // Gradients run from the edge (0) inwards (1).
   const start = edge === 'top' ? { x: 0, y: 0 } : { x: 0, y: 1 };
   const end = edge === 'top' ? { x: 0, y: 1 } : { x: 0, y: 0 };
@@ -136,7 +139,7 @@ export function ProgressiveBlurOverlay({
       {showBlur &&
         layers.map((layer) => (
           <MaskedView
-            key={layer.intensity}
+            key={String(layer.solid)}
             pointerEvents="none"
             style={StyleSheet.absoluteFill}
             maskElement={
