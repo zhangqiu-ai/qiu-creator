@@ -1,0 +1,216 @@
+/*
+ * 外出連線 on the Mac: only what the app's own stylesheet (assets/app.css) does not have.
+ * .pair-dev__head is the app's rule, newer than that copy (apps/mac styles.css, QC-232).
+ */
+.pair-dev__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pair-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+.pair-row__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.out-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+}
+
+/* the notice inside the list: what is wrong, then the one thing to do */
+.out-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--ui-border-subtle);
+  background: var(--ui-status-warning-subtle);
+  color: var(--ui-status-warning);
+}
+.out-note--bad {
+  background: var(--ui-status-error-subtle);
+  color: var(--ui-status-error);
+}
+.out-note > .icon {
+  flex: none;
+}
+.out-note__t {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.out-note__t span {
+  color: var(--ui-text-secondary);
+}
+
+/* QR code: always dark on white, so a camera reads it in either theme */
+.out-qr {
+  display: grid;
+  grid-template-columns: 176px 1fr;
+  gap: 24px;
+  align-items: center;
+  padding: 4px 0 8px;
+}
+.out-qr__plate {
+  position: relative;
+  width: 176px;
+  height: 176px;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-border-subtle);
+  background: #fff;
+}
+.out-qr__plate svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.out-qr__plate[data-expired] svg {
+  opacity: 0.08;
+}
+.out-qr__gone {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #242429;
+  font-weight: 600;
+}
+.out-qr__r {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.out-qr__steps {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 24px;
+}
+.out-qr__time {
+  color: var(--ui-text-secondary);
+  font-size: 12.5px;
+}
+.out-qr__time b {
+  color: var(--ui-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.out-qr__time[data-soon] b {
+  color: var(--ui-status-error);
+}
+.out-code {
+  align-self: stretch;
+  font-family: var(--qc-mono, ui-monospace, Menlo, monospace);
+  font-size: 15px;
+  line-height: 24px;
+  letter-spacing: 0.02em;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.out-done {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ui-status-success);
+  font-weight: 600;
+}
+.out-done span {
+  color: var(--ui-text-secondary);
+  font-weight: 400;
+}
+.out-warn {
+  color: var(--ui-status-warning);
+}
+
+/* dialogs: the app's .scrim > .dialog on a native <dialog> (focus stays inside, Esc closes) */
+dialog.scrim {
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  color: inherit;
+}
+dialog.scrim::backdrop {
+  background: none;
+}
+.out-dlg p {
+  margin: 0;
+  line-height: 22px;
+}
+.out-dlg p + p {
+  margin-top: 8px;
+  color: var(--ui-text-secondary);
+}
+.out-seg {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  margin-bottom: 14px;
+  border-radius: 8px;
+  background: var(--ui-bg-hover);
+}
+.out-seg button {
+  height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.out-seg button[aria-selected='true'] {
+  background: var(--ui-bg-surface);
+  color: var(--ui-text-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+.out-steps {
+  margin: 0;
+  padding-left: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  line-height: 21px;
+}
+.out-rules {
+  margin: 8px 0 2px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: 8px;
+}
+.out-rules > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+}
+.out-rules > div + div {
+  border-top: 1px solid var(--ui-border-subtle);
+}
+.out-rules code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.out-qr__r > .btn--ghost {
+  margin-left: -8px;
+}
