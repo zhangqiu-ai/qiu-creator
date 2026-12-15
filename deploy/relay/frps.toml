@@ -1,0 +1,18 @@
+# frps 0.72.1 on the relay host. Placeholders: <CONTROL_PORT>.
+# Secrets live in files owned by the frps account; nothing secret is stored here.
+bindAddr = "0.0.0.0"
+bindPort = <CONTROL_PORT>
+auth.method = "token"
+auth.tokenSource.type = "file"
+auth.tokenSource.file.path = "/etc/frp/token"
+allowPorts = [{ single = 8443 }]
+maxPortsPerClient = 1
+detailedErrorsToClient = false
+transport.tcpMux = false
+transport.maxPoolCount = 5
+transport.heartbeatTimeout = 15
+transport.tls.force = true
+transport.tls.certFile = "/etc/frp/server.crt"
+transport.tls.keyFile = "/etc/frp/server.key"
+transport.tls.trustedCaFile = "/etc/frp/ca.crt"
+# No webServer, metricsServer, vhost*, kcpBindPort, quicBindPort or sshTunnelGateway.

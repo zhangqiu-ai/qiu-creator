@@ -1,0 +1,32 @@
+[Unit]
+Description=frps tunnel server for qiu-creator mobile relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=frps
+Group=frps
+ExecStart=/opt/frp/frps -c /etc/frp/frps.toml
+Restart=always
+RestartSec=3
+MemoryHigh=192M
+MemoryMax=256M
+CPUQuota=50%
+LimitNOFILE=4096
+OOMScoreAdjust=500
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target
