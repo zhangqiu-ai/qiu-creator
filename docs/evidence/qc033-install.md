@@ -851,3 +851,52 @@ qc-backend 提出：0029 的 trigger 呼叫 `search_fold`／`search_pinyin`，9d
 - **App 端抽查全部未做**：首次啟動是 v2、階段扇形（左下角、滑過展開）、作品分頁在其他頁收成「已開 N 個作品」、狀態列的「已儲存」、平台真實圖標與視頻號暫代圖標、圖示列的頂列。等使用者自己重開 App 後，由總監另行通知再做。
 - 扇形在真實滑鼠與觸控板上的手感（展開時機、雙指縮放）。
 - 回滾實際執行。
+
+## 發版 2d236453（2026-12-14）：Mac 部署與 iPhone 內部 TestFlight 0.2.0 (23)
+
+### 範圍
+
+- 使用者 2026-12-14 要求發版（總監轉達原話「做完直接發版」）；關閉執行中的 Mac App 並更新，使用者同意（原話「可以，關掉更新」）。固定用 `2d236453ca0946ada244f7f38ec5f1baba513bd9`。
+- 相對已安裝的 `2ba8a11c`：Bot 頁首、液態玻璃、漸進模糊、吉祥物（mobile-bot-parity）、mobile-bot-scroll、mobile-dark-blur、mobile-bot-cleanup（撤回、刪除與動畫）；後端 mobile-bot-cleanup-api（migration **0036** `bot_message_removal`：`bot_tasks` 加 `text_recalled_at`、`reply_deleted_at`；`DELETE /api/v1/bot/tasks/:id/text`、`/reply`）；memory-retract-test。mobile 新增三個原生模組（`expo-linear-gradient`、`@react-native-masked-view/masked-view`、`@shopify/react-native-skia`），所以 iOS 原生建置完整重來。
+
+### Mac：打包版 gate
+
+- `pnpm gate --app`（打包版，15:33–15:58，共 1491 秒，開始負載 5.0）：全綠，沒有紅燈，沒有放寬或重跑任何測試。
+  - typecheck 20 秒、lint 47 秒、format 17 秒：ok。
+  - unit 60 秒：2056 passed／0 failed／2059 total（3 項跳過），14 個套件。
+  - e2e 一般 300 passed／0 failed／0 flaky／11 skipped／311（947 秒）；動效 300／0／0／11／311（1385 秒）；v1 退路 210／0／0／10／220（388 秒，排除 51 個 v2 only，known 0）。一般與動效 total 相同。三條 lane 啟動時負載 7.2，結束時 9.7。
+- 打包版 `codesign --verify --deep --strict` 通過；`qc-ocr` 簽名通過。沒有執行打包出的 `server.mjs`，也沒有跑 `smoke-artifact`。
+
+### Mac：備份與部署（16:07）
+
+- 完整副本：`~/CreatorHub-backups/20261214T235830Z-pre-2d236453`（1.0 GB，`diff -rq` 無差異，`integrity_check` ok，schema 0035）。
+- LoopX 升級前檢查：`run`、`worker.py`、`worker.sb` 與安裝的 `loopx/lib` 相同，`runtime.py doctor` 通過（2.4.2／Python 3.11.15／Node 22.23.3／SQLite 3.51.3）。
+- 升級前以選單「退出 qiu-creator」正常結束使用者開著的 App（pid 99382，12-13 15:19 起從 `app.prev` 副本執行；升級會換掉 `app.prev`，所以先退出）。沒有強制結束。
+- installer 備份：`20261215T000732917Z-manual`（ok）。`upgrade --yes`（16:07:32–16:07:39）exit 0，沒有自動回滾。
+- 升級後：
+  - `/health` commit `2d236453`、built_at `2026-12-14T23:32:53.866Z`、版本 0.1.0（App 檔案版本欄仍是 0.0.0）；launchd running（pid 2092，runs 1）；plist 有 `CREATORHUB_LAUNCHED_BY=launchd`，`CREATORHUB_LOOPX_DIR` 指向 `~/Library/Application Support/qiu-creator/loopx`。
+  - **0036 已套用**（`applied_at` 2026-12-15T00:07:38Z），`bot_tasks` 有 `text_recalled_at`、`reply_deleted_at`；0035 沒有重跑；`integrity_check` ok。
+  - `server.prev` 是 `2ba8a11c`（回滾目標），`app.prev` 在；安裝的服務與建置產物相同，`app.asar` 相同，簽名通過。
+  - 資料快照（各表筆數與雜湊，含 `library/` 551 個檔案、模型目錄 2 個 `.onnx`）：安裝前與安裝後相同；只有 `schema_migrations`（35 → 36 筆）與 `change_log`（安裝器備份）按預期變化。
+  - 日誌升級後只有 level-30，err.log 0 位元組；唯一的 4xx 是假權杖 CLI 檢查的 `GET /api/v1/session` 401。CLI `--help`、`mcp`（假權杖）exit 0。
+- App 以 `open -g /Applications/qiu-creator.app` 重開，行程路徑為 `/Applications/qiu-creator.app/Contents/MacOS/qiu-creator`（沒有 `app.prev` 或發版 worktree 的行程）；畫面是 v2，空閒 10 秒渲染 CPU 0.0%。
+
+### iOS：TestFlight 0.2.0 (23)
+
+- 來源 `2d236453`。App Store Connect 上已有 build 19–22（22 是 12-14 05:23 上傳），總監原指示的「接 18」已過期，改用 `asc builds next-build-number` 算出的 **23**。
+- 上傳身分：`com.qiuge.creatorhub`、版本 0.2.0、build 23；IPA 簽章驗證通過，描述檔為 `iOS Team Store Provisioning Profile`，`aps-environment` 是 production；`ExportOptions.plist` 的 `testFlightInternalTestingOnly` 為 true。IPA 29,495,903 位元組，SHA-256 `f62647b23e40427124868f094164d2bde31894ea13dec413af48e2c50067dd1a`。
+- 16:20 上傳，Apple 回報 `processingState` **VALID**；`internalBuildState` **IN_BETA_TESTING**、`externalBuildState` NOT_APPLICABLE；加密聲明 `usesNonExemptEncryption=false`；測試說明（zh-Hans）已加。沒有 beta app review 送審紀錄，沒有外部群組。Internal 群組（自動取得所有 build）的測試員可見；`asc builds groups list` 回 0 個明確群組是因為它是自動群組。
+- 過程中遇到兩個問題，都在上傳前，沒有任何東西傳到 Apple：
+  1. `pod install` 在沒有 UTF-8 語系時 Ruby 編碼錯誤（`LANG`／`LC_ALL=en_US.UTF-8` 後正常）。
+  2. `asc workflow run testflight_internal` 封存出的 IPA build 號是 3：Expo 產生的 `Info.plist` 把 CFBundleVersion 寫死成 `app.json` 的 `buildNumber`，工作流的 `CURRENT_PROJECT_VERSION=23` 不生效，Apple 回 "The bundle version must be higher than the previously uploaded version"。改成照 `deploy/mobile-testflight.sh` 的做法，先把 `ios/app/Info.plist` 的 CFBundleVersion 設 23，再 `asc xcode archive`（確認封存內是 23）、`export`、`publish --upload-only`，再補加密與測試說明。建議之後把這一步補進工作流（見交付訊息）。
+
+### 回滾方式（只有說明，沒有執行；需使用者同意）
+
+- Mac 回到 `2ba8a11c`：0036 只加欄位，但 `2ba8a11c` 不認得它。結束 App 後，先在停服狀態對資料庫執行 `BOT_MESSAGE_REMOVAL_ROLLBACK_SQL`（`services/mac-server/src/db/migrations.ts`，會刪掉 `text_recalled_at`、`reply_deleted_at` 與 0036 記錄，已撤回／刪除的標記會消失），再 `deploy/qc.sh rollback --yes`。或用備份 `20261214T235830Z-pre-2d236453` 還原（備份之後的修改會遺失）。LoopX 的 `state/` 不在備份內，另行保全。
+- iOS：TestFlight 上舊的 build 22 仍可用；不需要刪除 build 23（可在 App Store Connect 讓它過期）。
+
+### NOT_VERIFIED
+
+- 使用者 iPhone 實機安裝 0.2.0 (23)、Bot 新頁面與撤回／刪除動畫、APNs 登記與鎖屏送達。
+- 0036 的撤回與刪除在真實資料上的行為（沒有對真實資料做任何寫入）；回滾實際執行。
+- Mac App 重開後只看了一張畫面，沒有逐頁抽查。
