@@ -321,6 +321,33 @@ export const PatchRelayRequestSchema = z
   .refine((v) => v.enabled !== undefined || v.relay !== undefined, 'nothing to change');
 export type PatchRelayRequest = z.input<typeof PatchRelayRequestSchema>;
 
+const TunnelPemSchema = z.string().min(1).max(16_384);
+
+/**
+ * `PUT /api/v1/relay/tunnel` (owner token, loopback callers only): what the
+ * installer knows about the relay. Returns `RelayStatus`. Holds secrets: never
+ * log it. It only stores them and does not turn remote access on.
+ */
+export const ImportRelayTunnelRequestSchema = z
+  .object({
+    /** What phones connect to. */
+    relay: RelayEndpointSchema,
+    /** What the tunnel connects to: an address, so a proxy's fake DNS answer cannot get in. */
+    server_ip: z.union([z.ipv4(), z.ipv6()]),
+    server_port: RelayPortSchema,
+    /** Visible ASCII only: it is written into the tunnel's configuration. */
+    token: z
+      .string()
+      .min(16)
+      .max(512)
+      .regex(/^[\x21-\x7e]+$/, 'the token may only hold visible ASCII characters'),
+    ca_cert: TunnelPemSchema,
+    client_cert: TunnelPemSchema,
+    client_key: TunnelPemSchema,
+  })
+  .strict();
+export type ImportRelayTunnelRequest = z.infer<typeof ImportRelayTunnelRequestSchema>;
+
 /**
  * `POST /api/v1/relay/authority/reset` (owner): a new CA. Every phone loses
  * relay access and must enroll again at home.
