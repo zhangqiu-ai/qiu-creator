@@ -68,6 +68,12 @@ gh workflow run release-testflight.yml -R zhangqiu-ai/qiu-creator \
 - `-f build_number="42"`：手動指定 `CFBundleVersion`（留空則自動使用 `asc builds next-build-number` 的結果）。
 - `-f sync_build_number=true`：上傳完成後自動將新的 `buildNumber` 寫回 `apps/mobile/app.json` 並推送到該分支。
 
+### 本機 asc 工作流（`apps/mobile/.asc/workflow.json` 的 `testflight_internal`）
+
+- build 號：`resolve_next_build` 向 App Store Connect 取下一號，`prebuild` 以環境變數 `QC_IOS_BUILD_NUMBER` 傳給 [`apps/mobile/app.config.ts`](../apps/mobile/app.config.ts)，覆寫 `app.json` 的 `ios.buildNumber`。原因：Expo prebuild 會把 `buildNumber` 當字面值寫進 `Info.plist` 的 `CFBundleVersion`，封存時的 `CURRENT_PROJECT_VERSION` 覆寫不會生效（2026-12-14 實際被 Apple 以「bundle version must be higher」拒收）。
+- `verify_archive`：封存完、匯出前核對封存內 `CFBundleVersion` 等於預期，不一致即失敗，不會往下上傳。
+- `prebuild` 帶 `LANG`／`LC_ALL=en_US.UTF-8`，否則 `pod install` 的 Ruby 會因編碼出錯。
+
 ---
 
 ## 2. 本機 Mac 服務與 App 自動更新（`.github/workflows/update-local-mac.yml`）
