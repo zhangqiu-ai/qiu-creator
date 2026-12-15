@@ -163,6 +163,7 @@
 | yaml | ^2.9.1 | ISC | domain（mac-server 經由它） | 讀寫貼圖與視頻作品的 front matter（QC-045/046）。`parseDocument` 保留註解、未知鍵與鍵的順序，App 寫回使用者手寫的檔案時不會丟資料。沒有其他依賴，純 JS，esbuild 直接打包 | js-yaml（MIT，讀寫會丟註解與格式）；gray-matter（依賴 js-yaml，同樣問題）；自寫子集解析器（使用者手寫的 YAML 形式太多，不可靠） |
 | motion | ^14.14.0 | MIT | mac（只在 renderer） | 動效（QC-065）：`MotionConfig`、`AnimatePresence`、motion 元件與 layout 動畫，全部經由 `renderer/motion.tsx` 封裝（見下） | 純 CSS transition 與 keyframes；react-spring；GSAP（授權不同） |
 | @ui-sdk/core / @ui-sdk/react | 0.1.0-beta.19（釘死，不用 ^） | Apache-2.0 | mac（只在 renderer） | 介面互動行為（QC-124）：選單、彈出層、對話框、焦點、選取、typeahead、拖放與對應的 ARIA。取代 dnd-kit（見下） | Radix UI／Base UI（只有元件，沒有可組合的 behavior）；React Aria（較重）；繼續手寫 |
+| toqr | 0.1.1（釘死） | MIT | mac（只在 renderer） | 設定 › 外出連線：把登記連結在本機畫成 QR code（只輸出黑白格，SVG 由 App 畫），不呼叫外部服務。沒有其他依賴；原本就因 Expo 在 lockfile 裡 | uqr（MIT，另含終端與 SVG 輸出）；qrcode（MIT，帶 CLI 與 PNG 依賴） |
 
 QC-084：platform-preview 也用同一組 mdast 套件與版本，實作 `deriveVariantBody`（伺服器與 Mac App 共用的平台正文推導）。這組套件本來就打包在 renderer（markdown-editor-web），沒有新增任何套件；platform-preview 根入口不含 DOM 或 Electron。
 

@@ -9369,8 +9369,9 @@ mark.hit {
   margin-top: 0;
 }
 
-/* 設定 › 關於 「使用舊版介面」 (QC-161 M7): UI SDK's Switch, drawn like the app's other switches. */
-.legacy-switch {
+/* 設定 › 關於 「使用舊版介面」 (QC-161 M7) and 設定 › 外出連線: UI SDK's Switch, drawn like the app's other switches. */
+.legacy-switch,
+.set-switch {
   position: relative;
   flex: none;
   width: 36px;
@@ -9382,18 +9383,22 @@ mark.hit {
   background: var(--qc-line);
   cursor: pointer;
 }
-.legacy-switch[data-checked] {
+.legacy-switch[data-checked],
+.set-switch[data-checked] {
   background: var(--qc-accent);
 }
-.legacy-switch[data-disabled] {
+.legacy-switch[data-disabled],
+.set-switch[data-disabled] {
   cursor: not-allowed;
   opacity: 0.5;
 }
-.legacy-switch:focus-visible {
+.legacy-switch:focus-visible,
+.set-switch:focus-visible {
   outline: 2px solid var(--qc-focus);
   outline-offset: 2px;
 }
-.legacy-switch__thumb {
+.legacy-switch__thumb,
+.set-switch__thumb {
   position: absolute;
   top: 2px;
   left: 2px;
@@ -9404,7 +9409,8 @@ mark.hit {
   box-shadow: 0 1px 2px rgb(0 0 0 / 25%);
   transition: translate var(--qc-dur-fast) var(--qc-ease-out);
 }
-.legacy-switch[data-checked] .legacy-switch__thumb {
+.legacy-switch[data-checked] .legacy-switch__thumb,
+.set-switch[data-checked] .set-switch__thumb {
   translate: 14px 0;
 }
 
@@ -9477,4 +9483,179 @@ mark.hit {
   .wcard__meta--rows .wcard__sub:has(.plabel__group) > .dr-chip {
     padding: 1px 5px;
   }
+}
+
+/* ---- 設定 › 外出連線 (PT-20261215-001) ---- */
+.ra-acts {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+/* What is wrong, then the one thing to do, inside the list under the switch. */
+.ra-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--qc-line);
+  background: var(--qc-warn-soft);
+  color: var(--qc-warn);
+}
+.ra-note--bad {
+  background: var(--qc-bad-soft);
+  color: var(--qc-bad);
+}
+.ra-note__t {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.ra-note__t span {
+  color: var(--qc-ink2);
+}
+.ra-qr {
+  display: grid;
+  grid-template-columns: 176px minmax(0, 1fr);
+  gap: 24px;
+  align-items: center;
+  padding: 4px 0 8px;
+}
+/* Dark on white in both themes, so a camera reads it; the padding is the code's quiet zone. */
+.ra-qr__plate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 176px;
+  height: 176px;
+  padding: 12px;
+  border: 1px solid var(--qc-line);
+  border-radius: 8px;
+  background: #fff;
+  color: #242429;
+  font-weight: 600;
+}
+.ra-qr__plate svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.ra-qr__plate--empty {
+  background: var(--qc-sunken);
+  color: var(--qc-ink2);
+}
+.ra-qr__r {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+.ra-qr__r > .btn--ghost {
+  margin-left: -8px;
+}
+.ra-qr__steps {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 24px;
+}
+.ra-qr__time {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--qc-ink2);
+}
+.ra-qr__time--soon {
+  color: var(--qc-bad);
+}
+.ra-code {
+  align-self: stretch;
+  font-family: var(--qc-font-mono);
+  font-size: 15px;
+  line-height: 24px;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.ra-done {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--qc-ok);
+}
+.ra-done span {
+  font-weight: 400;
+  color: var(--qc-ink2);
+}
+.ra-soon {
+  color: var(--qc-warn);
+}
+.ra-tabs {
+  display: inline-flex;
+  gap: 2px;
+  margin-bottom: 14px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--qc-sunken);
+}
+.ra-tabs [role='tab'] {
+  height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--qc-ink2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ra-tabs [role='tab'][aria-selected='true'] {
+  background: var(--qc-surface);
+  color: var(--qc-ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+.ra-tabs [role='tab']:focus-visible {
+  outline: 2px solid var(--qc-focus);
+  outline-offset: 1px;
+}
+.ra-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-left: 22px;
+  line-height: 21px;
+}
+.ra-rules {
+  margin: 8px 0 2px;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--qc-line);
+  border-radius: 8px;
+}
+.ra-rules li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+}
+.ra-rules li + li {
+  border-top: 1px solid var(--qc-line);
+}
+.ra-rules code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.ra-steps__note {
+  margin: 14px 0 0;
 }

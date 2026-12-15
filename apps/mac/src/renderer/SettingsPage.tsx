@@ -28,6 +28,9 @@ import { formatWhen, type ChipTone } from './format.js';
 import { t } from './i18n.js';
 import { Icon } from './Icon.js';
 import { MobilePairingSection } from './MobilePairingSection.js';
+import { RemoteAccessSettings } from './RemoteAccessSettings.js';
+import { remoteTone } from './remote-access.js';
+import { useRemoteAccess } from './use-remote-access.js';
 import { PageScroll } from './PageScroll.js';
 import { ShellDevSection } from './ShellDevSection.js';
 
@@ -176,6 +179,10 @@ export function SettingsPage({
     void aiStore.load();
   }, [aiStore, dataEpoch]);
 
+  // Shared by the category's dot, its page and 本機服務 › 防止睡眠.
+  const remote = useRemoteAccess(client, cat === 'remote', dataEpoch);
+  const remoteSleep = remote.status?.sleep ?? 'off';
+
   const [mounts, setMounts] = useState<Mount[] | null>(null);
   const [mountsFailed, setMountsFailed] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -275,6 +282,7 @@ export function SettingsPage({
           current={cat}
           tone={health === null ? null : service.tone}
           aiTone={aiNavTone(ai)}
+          remoteTone={remote.loadFailed ? null : remoteTone(remote.state)}
           onPick={goTo}
         />
         <PageScroll className="set-body">
@@ -372,14 +380,25 @@ export function SettingsPage({
                     <div className="set-row" title={t('serviceSettings.preventSleepHint')}>
                       <div className="set-row__k">
                         <b>{t('serviceSettings.preventSleep')}</b>
+                        {remoteSleep !== 'off' && (
+                          <span className="set-row__wrap">
+                            {t('remoteAccess.sleepServiceHint')}
+                          </span>
+                        )}
                       </div>
-                      <span className="set-row__v">{t('settingsPages.sleepAuto')}</span>
+                      <span className="set-row__v">
+                        {remoteSleep === 'active'
+                          ? t('remoteAccess.sleepService')
+                          : t('settingsPages.sleepAuto')}
+                      </span>
                     </div>
                   </div>
                 </section>
                 <MobilePairingSection client={client} baseUrl={baseUrl} dataEpoch={dataEpoch} />
               </section>
             )}
+
+            {cat === 'remote' && <RemoteAccessSettings client={client} remote={remote} />}
 
             {cat === 'backup' && backups !== null && (
               <BackupSection session={backups} userHome={userHome} />

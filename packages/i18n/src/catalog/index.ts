@@ -24,6 +24,7 @@ import { previewPanel } from './previewPanel.js';
 import { projects } from './projects.js';
 import { prompts } from './prompts.js';
 import { publish } from './publish.js';
+import { remoteAccess } from './remoteAccess.js';
 import { serviceSettings } from './serviceSettings.js';
 import { settings } from './settings.js';
 import { settingsPages } from './settingsPages.js';
@@ -62,6 +63,7 @@ export const catalog = {
   workActions,
   modelPicker,
   mobilePairing,
+  remoteAccess,
   aiServices,
   settingsPages,
   projects,

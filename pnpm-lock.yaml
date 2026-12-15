@@ -259,6 +259,9 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
+      toqr:
+        specifier: 0.1.1
+        version: 0.1.1
     devDependencies:
       '@qiu-creator/mac-server':
         specifier: workspace:*
