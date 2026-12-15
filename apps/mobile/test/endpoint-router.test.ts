@@ -201,7 +201,20 @@ void describe('URL classification, legacy migration, and media origin rewriting'
       rewriteRequestOrigin(`${RELAY_A}/media/v1/assets/a1/thumb?sig=s`, RELAY_B),
       `${RELAY_B}/media/v1/assets/a1/thumb?sig=s`,
     );
-    // No server path (health probe): the path is kept as it is.
+    // The health probe carries a prefix too: it is dropped, never repeated.
+    assert.equal(rewriteRequestOrigin(`${RELAY_A}/health`, LAN), `${LAN}/health`);
+    assert.equal(rewriteRequestOrigin(`${RELAY_A}/health`, RELAY_B), `${RELAY_B}/health`);
+    assert.equal(
+      rewriteRequestOrigin(`${RELAY_A}/health?probe=1&t=2`, RELAY_B),
+      `${RELAY_B}/health?probe=1&t=2`,
+    );
+    assert.equal(rewriteRequestOrigin('/_g/abc/health', RELAY_B), `${RELAY_B}/health`);
+    // Media rewriting does not treat /health as ours (an external /health stays).
+    assert.equal(
+      rewriteMediaOrigin('https://cdn.example.com/health', LAN),
+      'https://cdn.example.com/health',
+    );
+    // No server path (anything else): the path is kept as it is.
     assert.equal(rewriteRequestOrigin('/health', RELAY_A), `${RELAY_A}/health`);
     assert.equal(rewriteRequestOrigin(`${LAN}/health`, TS), `${TS}/health`);
   });

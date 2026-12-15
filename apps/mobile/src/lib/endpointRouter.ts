@@ -263,6 +263,13 @@ function isSlowAiRequest(url: string): boolean {
   return pathname.startsWith('/api/v1/ai/') || pathname.includes('/conversation');
 }
 
+/** Request paths: the server paths, or a trailing `/health` (the probe), after any route prefix. */
+function requestPathOf(pathname: string): string | null {
+  const own = serverPathOf(pathname);
+  if (own !== null) return own;
+  return pathname.endsWith('/health') ? '/health' : null;
+}
+
 /** Rewrite a request URL onto the active base URL (with its path prefix, if any); see rewriteMediaOrigin. */
 export function rewriteRequestOrigin(input: string, activeBaseUrl: string): string {
   const cleanBase = trimBase(activeBaseUrl);
@@ -270,13 +277,13 @@ export function rewriteRequestOrigin(input: string, activeBaseUrl: string): stri
   if (input.startsWith('/')) {
     const queryAt = input.search(/[?#]/);
     const path = queryAt === -1 ? input : input.slice(0, queryAt);
-    const own = serverPathOf(path);
+    const own = requestPathOf(path);
     return `${cleanBase}${own === null ? input : `${own}${queryAt === -1 ? '' : input.slice(queryAt)}`}`;
   }
   try {
     const parsed = new URL(input);
-    // Without a server path (`/health`), the path is the resource as it stands.
-    const own = serverPathOf(parsed.pathname) ?? parsed.pathname;
+    // Without a server path or `/health`, the path is the resource as it stands.
+    const own = requestPathOf(parsed.pathname) ?? parsed.pathname;
     return `${cleanBase}${own}${parsed.search}${parsed.hash}`;
   } catch {
     return input;
