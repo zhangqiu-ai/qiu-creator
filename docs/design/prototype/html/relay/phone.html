@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>外出連線 · iPhone · 原型</title>
+    <link rel="stylesheet" href="phone.css" />
+  </head>
+  <body>
+    <main class="stage">
+      <div class="phone" id="phone">
+        <div class="screen" id="screen"></div>
+        <div id="layer"></div>
+        <div class="statusbar" aria-hidden="true">
+          <span>9:41</span>
+          <span class="statusbar__r" id="signal"></span>
+        </div>
+        <div class="island" aria-hidden="true"></div>
+        <div class="homebar" aria-hidden="true"></div>
+        <div class="live" id="live" role="status" aria-live="polite"></div>
+      </div>
+    </main>
+
+    <!-- prototype controls: not part of the app; ?clean=1 hides them -->
+    <aside class="ctl" aria-label="原型控制">
+      <p class="ctl__head"><b>外出連線 · iPhone</b><a href="index.html">全部畫面</a></p>
+      <div id="ctl"></div>
+      <p class="ctl__note" id="ctlNote" role="status"></p>
+      <p class="ctl__hint">
+        合成資料，不連任何服務。手機裡的按鈕都能點；左邊是 402 × 874（iPhone 16 Pro）。
+      </p>
+    </aside>
+
+    <script src="phone.js"></script>
+  </body>
+</html>

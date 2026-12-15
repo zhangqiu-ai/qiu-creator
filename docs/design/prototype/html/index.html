@@ -229,6 +229,15 @@
         <a href="app/index.html?view=settings&amp;cat=發布帳號">設定 · 發布帳號</a>
         <a href="app/index.html?view=library&amp;palette=1">⌘K（未輸入）</a>
       </div>
+      <h2>外出連線（Mac 設定、iPhone）</h2>
+      <div class="states">
+        <a href="relay/index.html">全部畫面</a>
+        <a href="relay/mac.html">Mac 設定頁</a>
+        <a href="relay/phone.html?s=conn">iPhone · 連線狀態</a>
+        <a href="relay/phone.html?s=enrol">iPhone · 掃碼登記</a>
+        <a href="relay/phone.html?s=work">iPhone · 外出看媒體</a>
+        <a href="relay/phone.html?s=queue">iPhone · 傳輸</a>
+      </div>
       <p class="meta">
         同一頁可以一路點下去：側欄、作品卡「阳台种番茄的第一个夏天」、⌘K（可打字、方向鍵、Enter）、設定分類與外觀卡、編輯頁的階段扇形與作品列、側邊欄分頁（AI
         分頁是頁間）。原型沒畫的按鈕會在下方提示。編輯頁就是頁間那一頁：適配與發布照新方向（PT-20261205-002）畫，
@@ -248,11 +257,13 @@
         document
           .querySelectorAll('img[data-src]')
           .forEach((i) => (i.src = `${i.dataset.src}-${theme}.jpg`));
-        document.querySelectorAll('a[href^="yejian/"], a[href^="app/"]').forEach((a) => {
-          const u = new URL(a.getAttribute('href'), location.href);
-          u.searchParams.set('theme', theme);
-          a.href = u.href;
-        });
+        document
+          .querySelectorAll('a[href^="yejian/"], a[href^="app/"], a[href^="relay/"]')
+          .forEach((a) => {
+            const u = new URL(a.getAttribute('href'), location.href);
+            u.searchParams.set('theme', theme);
+            a.href = u.href;
+          });
       }
       document.querySelectorAll('[data-theme-v]').forEach((b) =>
         b.addEventListener('click', () => {

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-Hant" data-shell="v2">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1440" />
+    <title>外出連線 · Mac 設定 · 原型</title>
+    <link rel="stylesheet" href="../assets/tokens.css" />
+    <link rel="stylesheet" href="../assets/app.css" />
+    <link rel="stylesheet" href="../assets/app-runtime.css" />
+    <link rel="stylesheet" href="../shared/proto.css" />
+    <link rel="stylesheet" href="mac.css" />
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <!-- prototype controls: not part of the app; ?clean=1 hides them -->
+    <div class="pctl" id="ctl">
+      <button class="pctl__toggle" id="ctlToggle" aria-expanded="false" aria-controls="ctlBody">
+        原型控制
+      </button>
+      <div class="pctl__body" id="ctlBody" hidden>
+        <div class="pctl__head"><b>外出連線 · Mac 設定</b><a href="index.html">全部畫面</a></div>
+        <div class="grp">
+          <span>開關</span>
+          <div class="seg" data-ctl="st">
+            <button data-v="off">關閉</button><button data-v="starting">啟動中</button
+            ><button data-v="ok">正常</button><button data-v="slow">變慢</button
+            ><button data-v="bad">異常</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span>登記</span>
+          <div class="seg" data-ctl="qr">
+            <button data-v="none">未打開</button><button data-v="show">QR code</button
+            ><button data-v="code">手動代碼</button><button data-v="expired">過期</button
+            ><button data-v="done">成功</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span>裝置</span>
+          <div class="seg" data-ctl="dev">
+            <button data-v="two">兩台</button><button data-v="none">沒有</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span>外觀</span>
+          <div class="seg" data-ctl="theme">
+            <button data-v="light">淺色</button><button data-v="dark">深色</button>
+          </div>
+        </div>
+        <p class="pctl__hint">
+          合成資料，不連任何服務。畫面上的開關、按鈕、撤銷和設定步驟都能直接點；倒數是真的在跑。
+        </p>
+      </div>
+    </div>
+
+    <script src="../shared/proto.js"></script>
+    <script src="../assets/icons.js"></script>
+    <script src="../app-snapshots/settings-service.js"></script>
+    <script src="qr.js"></script>
+    <script src="mac.js"></script>
+  </body>
+</html>
