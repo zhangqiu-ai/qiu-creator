@@ -46,7 +46,8 @@ import { DevicePairingService, type DevicePairingOptions } from './auth/device-p
 import { registerDeviceRoutes } from './routes/devices.js';
 import { registerRelayRoutes } from './routes/relay.js';
 import { registerRelayBinding, registerRelayGate } from './relay/gate.js';
-import { RelayService, type RelayOptions } from './relay/relay-service.js';
+import { RelayService, type RelayOptions, type RelayTunnelOptions } from './relay/relay-service.js';
+import { tunnelRunDir } from './relay/tunnel.js';
 import { relaySocketOf } from './relay/relay-socket.js';
 import { ActivityService } from './auth/activity-service.js';
 import { runWithActorSlot, setCurrentPrincipal } from './auth/actor-context.js';
@@ -236,7 +237,7 @@ export interface BuildServerOptions {
    * `secrets` defaults to the macOS Keychain (refused under the test runner).
    * Off until the owner turns it on; `CREATORHUB_RELAY=off` overrides that.
    */
-  relay?: RelayOptions;
+  relay?: Omit<RelayOptions, 'tunnel'> & { tunnel?: Partial<RelayTunnelOptions> | null };
   /** Daily backup schedule and retention (QC-030). */
   backups?: BackupOptions;
   /**
@@ -381,7 +382,20 @@ async function buildExclusive(
   });
   const tokens = new TokenService(db, config.token);
   const devices = new DevicePairingService(tokens, options.devices);
-  const relay = new RelayService(db, options.relay ?? {});
+  const { tunnel, ...relayOptions } = options.relay ?? {};
+  const relay = new RelayService(db, {
+    ...relayOptions,
+    tunnel:
+      tunnel === null
+        ? null
+        : {
+            runDir: tunnelRunDir(config.home),
+            log: (message) => {
+              app.log.info({ relay: true }, message);
+            },
+            ...tunnel,
+          },
+  });
   const idempotency = new IdempotencyService(db);
   const jobs = new JobQueue(db, feed, options.jobs);
   const works = new WorkService(db, layout, undefined, feed, {

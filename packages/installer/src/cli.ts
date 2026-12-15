@@ -1,5 +1,5 @@
 /**
- * Usage: tsx src/cli.ts <install|upgrade|rollback|uninstall> [options]
+ * Usage: tsx src/cli.ts <install|upgrade|rollback|uninstall|relay-import> [options]
  *
  *   --server-build <dir>   built service folder (default services/mac-server/dist)
  *   --app <path>           built qiu-creator.app (default apps/mac/release/mac-arm64/qiu-creator.app)
@@ -8,6 +8,7 @@
  *                          touched when this is the real HOME.
  *   --host <addr>          service listen host (default CREATORHUB_HOST or 0.0.0.0)
  *   --port <n>             service port (default 7420)
+ *   --from <dir>           relay-import: the tunnel files (default ~/.config/qiu-creator-relay)
  *   --yes                  really do it; without it the command is a dry run
  */
 import { execFile, spawn } from 'node:child_process';
@@ -27,6 +28,7 @@ import {
   type Deps,
   type Options,
 } from './ops.js';
+import { relayImport } from './relay-import.js';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
@@ -48,24 +50,24 @@ function realDeps(): Deps {
           else reject(new Error(`ditto exited with ${code}`));
         });
       }),
-    httpJson: (method, url, headers) =>
+    httpJson: (method, url, headers, body) =>
       new Promise((resolve, reject) => {
         const req = http.request(url, { method, headers, timeout: 5000 }, (res) => {
           const chunks: Buffer[] = [];
           res.on('data', (c: Buffer) => chunks.push(c));
           res.on('end', () => {
-            let body: unknown = null;
+            let reply: unknown = null;
             try {
-              body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+              reply = JSON.parse(Buffer.concat(chunks).toString('utf8'));
             } catch {
               // not JSON
             }
-            resolve({ status: res.statusCode ?? 0, body });
+            resolve({ status: res.statusCode ?? 0, body: reply });
           });
         });
         req.on('timeout', () => req.destroy(new Error('timeout')));
         req.on('error', reject);
-        req.end();
+        req.end(body);
       }),
     portBusy: (port) =>
       new Promise((resolve) => {
@@ -96,6 +98,7 @@ async function main(): Promise<void> {
       home: { type: 'string' },
       host: { type: 'string' },
       port: { type: 'string' },
+      from: { type: 'string' },
       yes: { type: 'boolean' },
     },
   });
@@ -134,8 +137,16 @@ async function main(): Promise<void> {
       return rollback(o, d);
     case 'uninstall':
       return uninstall(o, d);
+    case 'relay-import':
+      return relayImport(
+        o,
+        d,
+        path.resolve(cwd, values.from ?? path.join(home, '.config', 'qiu-creator-relay')),
+      );
     default:
-      throw new InstallError('usage: qc <install|upgrade|rollback|uninstall> [--yes] [options]');
+      throw new InstallError(
+        'usage: qc <install|upgrade|rollback|uninstall|relay-import> [--yes] [options]',
+      );
   }
 }
 

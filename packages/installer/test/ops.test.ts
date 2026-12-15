@@ -40,6 +40,8 @@ function makeBuild(name: string, version: string, opts: { broken?: boolean } = {
   fs.writeFileSync(path.join(dir, 'bin', 'creatorhub'), `#!/bin/sh\n# cli ${version}\n`);
   fs.writeFileSync(path.join(dir, 'creatorhub.mjs'), `// cli ${version}`);
   fs.writeFileSync(path.join(dir, 'bin', 'qc-ocr'), '#!/bin/sh');
+  fs.writeFileSync(path.join(dir, 'bin', 'frpc'), '#!/bin/sh');
+  fs.writeFileSync(path.join(dir, 'bin', 'frpc.LICENSE'), 'Apache-2.0');
   fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
   fs.writeFileSync(
     path.join(dir, 'build-info.json'),

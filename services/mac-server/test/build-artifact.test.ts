@@ -11,8 +11,10 @@ import path from 'node:path';
 import { createClient } from '@qiu-creator/api-client';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildServerArtifact } from '../scripts/build.js';
+import { FRP, sha256 } from '../scripts/build-frpc.js';
 import { pngBytes } from './fixtures.js';
 import { makeTempHome, TEST_TOKEN } from './helpers.js';
+import { hasFrp } from './support/frp.js';
 
 const temps: string[] = [];
 afterAll(() => {
@@ -91,7 +93,7 @@ describe('standalone build artifact (QC-030)', () => {
       const work = fs.mkdtempSync(path.join(os.tmpdir(), 'qc-build-'));
       temps.push(work);
       const built = path.join(work, 'dist');
-      const { commit } = await buildServerArtifact(built);
+      const { commit } = await buildServerArtifact(built, { withFrpc: hasFrp });
       // "Install": copy to a folder outside the repo, like ~/Library/Application Support/qiu-creator/server.
       const installed = path.join(work, 'Application Support', 'qiu-creator', 'server');
       fs.cpSync(built, installed, { recursive: true });
@@ -116,6 +118,17 @@ describe('standalone build artifact (QC-030)', () => {
         expect(() => {
           fs.accessSync(path.join(installed, 'bin', 'qc-ocr'), fs.constants.X_OK);
         }).not.toThrow();
+      }
+      // The pinned tunnel client, with its licence (only when fetched: tests download nothing).
+      if (hasFrp) {
+        const frpc = fs.readFileSync(path.join(installed, 'bin', 'frpc'));
+        expect(sha256(frpc)).toBe(FRP.frpcSha256);
+        expect(() => {
+          fs.accessSync(path.join(installed, 'bin', 'frpc'), fs.constants.X_OK);
+        }).not.toThrow();
+        expect(fs.readFileSync(path.join(installed, 'bin', 'frpc.LICENSE'), 'utf8')).toContain(
+          'Apache License',
+        );
       }
       expect(fs.existsSync(path.join(installed, 'creatorhub.mjs'))).toBe(true);
 
