@@ -173,22 +173,52 @@ export function migrateLegacyConnection(
 }
 
 /**
- * Rewrite a CreatorHub signed media URL (relative or absolute `/api/v1/...`)
- * to use the current active base URL origin. External non-API URLs are returned
- * unchanged.
+ * The signed media prefix, as in `SIGNED_MEDIA_PREFIX` of @qiu-creator/contracts (a value import
+ * does not load under the node test runner; a test keeps the two equal).
+ */
+const SIGNED_MEDIA_PREFIX = '/media/v1';
+
+/**
+ * Paths the server serves: the authenticated API and the signed media. Everything before one
+ * of them in a URL's path is a route prefix of some earlier base URL (a relay path such as
+ * `/_g/abc`), never part of the resource.
+ */
+const SERVER_PATH_MARKERS = [`${SIGNED_MEDIA_PREFIX}/`, '/api/v1/'] as const;
+
+function trimBase(base: string): string {
+  return base.trim().replace(/\/+$/, '');
+}
+
+/** The resource path from the first server marker on (dropping any earlier route prefix), or null. */
+function serverPathOf(pathname: string): string | null {
+  let at = -1;
+  for (const marker of SERVER_PATH_MARKERS) {
+    const i = pathname.indexOf(marker);
+    if (i !== -1 && (at === -1 || i < at)) at = i;
+  }
+  return at === -1 ? null : pathname.slice(at);
+}
+
+/**
+ * Rewrite a CreatorHub URL (relative, or absolute under a previous base URL) onto the active
+ * base URL, which may carry a path prefix (`http://127.0.0.1:50000/_g/abc`). The server's own
+ * paths are `/api/v1/` and the signed media's `/media/v1/`; a prefix from an earlier base is
+ * dropped, not repeated. External URLs are returned unchanged.
  */
 export function rewriteMediaOrigin(url: string, activeBaseUrl: string): string {
-  const cleanBase = activeBaseUrl.trim().replace(/\/+$/, '');
+  const cleanBase = trimBase(activeBaseUrl);
   if (cleanBase === '' || url === '') return url;
   if (url.startsWith('/')) {
-    return `${cleanBase}${url}`;
+    const queryAt = url.search(/[?#]/);
+    const path = queryAt === -1 ? url : url.slice(0, queryAt);
+    const own = serverPathOf(path);
+    return `${cleanBase}${own === null ? url : `${own}${queryAt === -1 ? '' : url.slice(queryAt)}`}`;
   }
   try {
     const parsed = new URL(url);
-    if (!parsed.pathname.startsWith('/api/v1/')) {
-      return url;
-    }
-    return `${cleanBase}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    const own = serverPathOf(parsed.pathname);
+    if (own === null) return url;
+    return `${cleanBase}${own}${parsed.search}${parsed.hash}`;
   } catch {
     return url;
   }
@@ -233,15 +263,28 @@ function isSlowAiRequest(url: string): boolean {
   return pathname.startsWith('/api/v1/ai/') || pathname.includes('/conversation');
 }
 
-function rewriteRequestOrigin(input: string, activeBaseUrl: string): string {
-  const cleanBase = activeBaseUrl.trim().replace(/\/+$/, '');
+/** Request paths: the server paths, or a trailing `/health` (the probe), after any route prefix. */
+function requestPathOf(pathname: string): string | null {
+  const own = serverPathOf(pathname);
+  if (own !== null) return own;
+  return pathname.endsWith('/health') ? '/health' : null;
+}
+
+/** Rewrite a request URL onto the active base URL (with its path prefix, if any); see rewriteMediaOrigin. */
+export function rewriteRequestOrigin(input: string, activeBaseUrl: string): string {
+  const cleanBase = trimBase(activeBaseUrl);
   if (cleanBase === '') return input;
   if (input.startsWith('/')) {
-    return `${cleanBase}${input}`;
+    const queryAt = input.search(/[?#]/);
+    const path = queryAt === -1 ? input : input.slice(0, queryAt);
+    const own = requestPathOf(path);
+    return `${cleanBase}${own === null ? input : `${own}${queryAt === -1 ? '' : input.slice(queryAt)}`}`;
   }
   try {
     const parsed = new URL(input);
-    return `${cleanBase}${parsed.pathname}${parsed.search}${parsed.hash}`;
+    // Without a server path or `/health`, the path is the resource as it stands.
+    const own = requestPathOf(parsed.pathname) ?? parsed.pathname;
+    return `${cleanBase}${own}${parsed.search}${parsed.hash}`;
   } catch {
     return input;
   }

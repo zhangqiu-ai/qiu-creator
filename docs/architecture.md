@@ -1,6 +1,6 @@
 # 架構說明
 
-本文件描述已實作的架構，隨程式碼更新。產品基線見 [實施方案](AI创作内容工作台_产品与技术实施方案_v1.0.md)，階段調整見 [決策記錄](decisions.md)（第一期只做 Mac）。
+本文件描述已實作的架構，隨程式碼更新。產品基線見 [實施方案](AI创作内容工作台_产品与技术实施方案_v1.0.md)，階段調整見 [決策記錄](decisions.md)（2026-12-06 起 Mac 與 iPhone／iPad 同步進行）。
 
 ## 拓撲
 
@@ -14,12 +14,12 @@
             │         ▼            ▼                                   │
             │   SQLite（WAL）   ~/CreatorHub/library/…（.md、素材、快照）│
             └──────────────────────────────────────────────────────────┘
- 第二期：iPhone／iPad ──Tailscale + 權杖──► 同一個 HTTP API
+ iPhone／iPad ──區網或 Tailscale + 權杖──► 同一個 HTTP API（公網中轉施工中，見 mobile-relay-plan.md）
 ```
 
 - **Mac 是唯一權威內容源。** 所有用戶端（Electron、CLI、未來的 MCP 與行動端）只透過 HTTP API 讀寫，不直接開資料庫或寫內容檔案。
 - **服務與 UI 解耦。** mac-server 是獨立 Node 行程，由 launchd 啟動與重啟（範本在 `deploy/launchd/`）；關掉 Electron 不影響 API。
-- **預設只監聽 `127.0.0.1`。** 第二期透過 Tailscale 暴露時才調整 host，不對公網開放。
+- **程式預設只監聽 `127.0.0.1`。** 安裝的 launchd 服務預設 `CREATORHUB_HOST=0.0.0.0`，供同區網的 iPhone／iPad 連線；這個 listener 不對公網開放。
 
 ## 套件
 

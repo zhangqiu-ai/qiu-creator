@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-Hant" data-shell="v2">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>外出連線 · 原型</title>
+    <link rel="stylesheet" href="../assets/tokens.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--ui-bg-app);
+        color: var(--ui-text-primary);
+        font:
+          14px/22px -apple-system,
+          BlinkMacSystemFont,
+          'PingFang TC',
+          sans-serif;
+      }
+      main {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 36px 32px 80px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      h1 {
+        font-size: 24px;
+        line-height: 32px;
+        margin: 0 auto 0 0;
+      }
+      h2 {
+        font-size: 16px;
+        margin: 36px 0 12px;
+      }
+      a {
+        color: inherit;
+      }
+      button {
+        height: 30px;
+        padding: 0 12px;
+        border-radius: 8px;
+        border: 1px solid var(--ui-border-subtle);
+        background: var(--ui-bg-surface);
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      button[aria-pressed='true'] {
+        background: var(--ui-action-primary);
+        color: var(--ui-on-action-primary);
+      }
+      .g {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+        gap: 16px;
+      }
+      .g--mac {
+        grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+      }
+      .g a {
+        text-decoration: none;
+        font-weight: 600;
+      }
+      .g img {
+        display: block;
+        width: 100%;
+        margin-bottom: 6px;
+        border: 1px solid var(--ui-border-subtle);
+        border-radius: 8px;
+        aspect-ratio: 402 / 874;
+      }
+      .g--mac img {
+        aspect-ratio: 16 / 10;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>外出連線</h1>
+        <a href="../index.html">全部原型</a>
+        <div>
+          <button data-t="light">亮色</button>
+          <button data-t="dark">暗色</button>
+        </div>
+      </header>
+      <h2>Mac · 1 開關</h2>
+      <div class="g g--mac">
+        <a href="mac.html?st=off"><img data-src="shots/mac-1-off" alt="" />關閉</a>
+        <a href="mac.html?st=off&amp;dlg=on"
+          ><img data-src="shots/mac-1-confirm" alt="" />開啟前說明</a
+        >
+        <a href="mac.html?st=starting"><img data-src="shots/mac-1-starting" alt="" />啟動中</a>
+        <a href="mac.html?st=ok"><img data-src="shots/mac-1-ok" alt="" />正常</a>
+        <a href="mac.html?st=bad"><img data-src="shots/mac-1-bad" alt="" />異常</a>
+      </div>
+      <h2>Mac · 2 登記手機</h2>
+      <div class="g g--mac">
+        <a href="mac.html?st=ok&amp;qr=show"
+          ><img data-src="shots/mac-2-qr" alt="" />QR code 與倒數</a
+        >
+        <a href="mac.html?st=ok&amp;qr=code"><img data-src="shots/mac-2-code" alt="" />手動代碼</a>
+        <a href="mac.html?st=ok&amp;qr=expired"
+          ><img data-src="shots/mac-2-expired" alt="" />過期</a
+        >
+        <a href="mac.html?st=ok&amp;qr=done"><img data-src="shots/mac-2-done" alt="" />登記成功</a>
+      </div>
+      <h2>Mac · 3 已登記裝置</h2>
+      <div class="g g--mac">
+        <a href="mac.html?st=ok&amp;dlg=revoke"
+          ><img data-src="shots/mac-3-revoke" alt="" />撤銷確認</a
+        >
+        <a href="mac.html?st=ok&amp;dev=none"
+          ><img data-src="shots/mac-3-empty" alt="" />沒有裝置</a
+        >
+      </div>
+      <h2>Mac · 4 變慢或走了代理</h2>
+      <div class="g g--mac">
+        <a href="mac.html?st=slow"><img data-src="shots/mac-4-slow" alt="" />提示</a>
+        <a href="mac.html?st=slow&amp;dlg=steps"
+          ><img data-src="shots/mac-4-steps-mac" alt="" />設定步驟：Mac</a
+        >
+        <a href="mac.html?st=slow&amp;dlg=steps&amp;for=iphone"
+          ><img data-src="shots/mac-4-steps-iphone" alt="" />設定步驟：iPhone</a
+        >
+      </div>
+      <h2>iPhone · 5 掃碼登記</h2>
+      <div class="g">
+        <a href="phone.html?s=enrol&amp;route=home"
+          ><img data-src="shots/phone-5-run" alt="" />進行中</a
+        >
+        <a href="phone.html?s=enrol&amp;st=ok&amp;route=home"
+          ><img data-src="shots/phone-5-ok" alt="" />成功</a
+        >
+        <a href="phone.html?s=enrol&amp;st=expired&amp;route=home"
+          ><img data-src="shots/phone-5-expired" alt="" />QR code 過期</a
+        >
+        <a href="phone.html?s=enrol&amp;st=away"
+          ><img data-src="shots/phone-5-away" alt="" />不在家中</a
+        >
+        <a href="phone.html?s=enrol&amp;st=unpaired&amp;route=home"
+          ><img data-src="shots/phone-5-unpaired" alt="" />還沒配對</a
+        >
+        <a href="phone.html?s=conn&amp;sheet=code&amp;route=home"
+          ><img data-src="shots/phone-5-code" alt="" />用代碼登記</a
+        >
+      </div>
+      <h2>iPhone · 6 連線狀態與診斷</h2>
+      <div class="g">
+        <a href="phone.html?s=conn&amp;route=home"
+          ><img data-src="shots/phone-6-home" alt="" />家裡 Wi-Fi</a
+        >
+        <a href="phone.html?s=conn"><img data-src="shots/phone-6-out" alt="" />外出連線</a>
+        <a href="phone.html?s=conn&amp;route=tail"
+          ><img data-src="shots/phone-6-tailscale" alt="" />Tailscale</a
+        >
+        <a href="phone.html?s=conn&amp;route=slow"
+          ><img data-src="shots/phone-6-slow" alt="" />慢：手機走了代理</a
+        >
+        <a href="phone.html?s=conn&amp;route=slowmac"
+          ><img data-src="shots/phone-6-slow-mac" alt="" />慢：Mac 走了代理</a
+        >
+        <a href="phone.html?s=conn&amp;route=slownet"
+          ><img data-src="shots/phone-6-slow-net" alt="" />慢：網路</a
+        >
+        <a href="phone.html?s=conn&amp;route=offline"
+          ><img data-src="shots/phone-6-offline" alt="" />連不到 Mac</a
+        >
+        <a href="phone.html?s=conn&amp;route=expired"
+          ><img data-src="shots/phone-6-expired" alt="" />登記失效</a
+        >
+        <a href="phone.html?s=diag"><img data-src="shots/phone-6-diag" alt="" />診斷：正常</a>
+        <a href="phone.html?s=diag&amp;route=slow"
+          ><img data-src="shots/phone-6-diag-slow" alt="" />診斷：變慢</a
+        >
+        <a href="phone.html?s=conn&amp;route=slow&amp;sheet=steps"
+          ><img data-src="shots/phone-6-steps" alt="" />設定步驟</a
+        >
+        <a href="phone.html?s=tools&amp;route=slow"
+          ><img data-src="shots/phone-6-tools-slow" alt="" />工具頁的提示</a
+        >
+      </div>
+      <h2>iPhone · 7 外出看媒體</h2>
+      <div class="g">
+        <a href="phone.html?s=work"><img data-src="shots/phone-7-work" alt="" />作品</a>
+        <a href="phone.html?s=image"><img data-src="shots/phone-7-image" alt="" />壓縮圖</a>
+        <a href="phone.html?s=image&amp;st=loading"
+          ><img data-src="shots/phone-7-image-loading" alt="" />載入原圖</a
+        >
+        <a href="phone.html?s=image&amp;st=full"
+          ><img data-src="shots/phone-7-image-full" alt="" />原圖</a
+        >
+        <a href="phone.html?s=video"><img data-src="shots/phone-7-video" alt="" />影片封面</a>
+        <a href="phone.html?s=video&amp;st=loading"
+          ><img data-src="shots/phone-7-video-loading" alt="" />影片載入中</a
+        >
+      </div>
+      <h2>iPhone · 8 大檔與傳輸</h2>
+      <div class="g">
+        <a href="phone.html?s=tools&amp;sheet=large"
+          ><img data-src="shots/phone-8-large" alt="" />超過 50 MB</a
+        >
+        <a href="phone.html?s=tools&amp;sheet=medium"
+          ><img data-src="shots/phone-8-medium" alt="" />10–50 MB</a
+        >
+        <a href="phone.html?s=queue"><img data-src="shots/phone-8-queue" alt="" />傳輸清單</a>
+        <a href="phone.html?s=queue&amp;st=lost"
+          ><img data-src="shots/phone-8-lost" alt="" />連線中斷、續傳</a
+        >
+        <a href="phone.html?s=queue&amp;st=home"
+          ><img data-src="shots/phone-8-home" alt="" />回到家自動傳</a
+        >
+        <a href="phone.html?s=queue&amp;sheet=cancel"
+          ><img data-src="shots/phone-8-cancel" alt="" />取消確認</a
+        >
+        <a href="phone.html?s=queue&amp;st=empty"
+          ><img data-src="shots/phone-8-empty" alt="" />沒有傳輸</a
+        >
+        <a href="phone.html?s=tools&amp;st=busy"
+          ><img data-src="shots/phone-8-tools-busy" alt="" />工具頁的進度</a
+        >
+      </div>
+    </main>
+    <script>
+      // the pictures and the pages they open follow the chosen theme
+      let theme = new URLSearchParams(location.search).get('theme') === 'dark' ? 'dark' : 'light';
+      function apply() {
+        document.documentElement.dataset.theme = theme;
+        document
+          .querySelectorAll('[data-t]')
+          .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.t === theme)));
+        document
+          .querySelectorAll('img[data-src]')
+          .forEach((i) => (i.src = `${i.dataset.src}-${theme}.jpg`));
+        document.querySelectorAll('main a').forEach((a) => {
+          const u = new URL(a.getAttribute('href'), location.href);
+          u.searchParams.set('theme', theme);
+          a.href = u.href;
+        });
+      }
+      document.querySelectorAll('[data-t]').forEach((b) =>
+        b.addEventListener('click', () => {
+          theme = b.dataset.t;
+          apply();
+        }),
+      );
+      apply();
+    </script>
+  </body>
+</html>

@@ -6594,6 +6594,48 @@
         "NOT_VERIFIED 側邊欄「屬性」「發布快覽」、其他設定分類、匯入任務、回收站、Agent 提案、其他作品的編輯頁（沒畫，點了會提示）",
         "NOT_VERIFIED 新方向的適配／發布在 App 端的實作（原型只示意，App 端另開任務）"
       ]
+    },
+    {
+      "id": "PT-20261215-001",
+      "title": "外出連線：Mac 設定頁與 iPhone 登記、連線診斷、外出看媒體、大檔傳輸",
+      "date": "2026-12-15",
+      "status": "approved",
+      "approvedBy": "使用者",
+      "approvedAt": "2026-12-15",
+      "approval": "使用者 2026-12-15：「核准，照做」。",
+      "model": "claude-opus-5-5",
+      "session": "qc-prototype",
+      "requestedBy": "開發總監",
+      "userRequest": "做「外出連線」的原型，完成後由使用者核准才施工。文案白話，統一叫「外出連線」。",
+      "tasks": [],
+      "pages": [
+        "docs/design/prototype/html/relay/index.html",
+        "docs/design/prototype/html/relay/mac.html",
+        "docs/design/prototype/html/relay/phone.html"
+      ],
+      "generated": [
+        "docs/design/prototype/html/app-snapshots/settings-service.js（tools/relay-capture.spec.ts）",
+        "docs/design/prototype/html/relay/shots/*.jpg（46 個畫面 × 亮暗）"
+      ],
+      "scope": "只動原型、擷取工具與證據，不改產品程式。全部是合成資料。",
+      "evidence": "docs/evidence/mobile-relay/prototype.md",
+      "libraryCheck": {
+        "commit": "f8f3a58",
+        "used": [
+          "cases/captae-download-queue-stage-inspector（product）",
+          "cases/airband-menubar-audio-state（product）",
+          "cases/kubai-999-010-liquid-glass（concept）",
+          "cases/codexsplit-provider-setup-method-groups（concept）",
+          "cases/kubai-999-016-toast-vs-notification（concept）"
+        ],
+        "gap": "沒有掃碼登記或路線切換的卡片，這兩處是自訂。"
+      },
+      "verified": ["點擊流程 18 條與 iPhone 320 種狀態組合（file://）：0 個錯誤、0 個網路請求"],
+      "notVerified": [
+        "NOT_VERIFIED 實機玻璃效果、VoiceOver、動態字級、Safari",
+        "NOT_VERIFIED iPad 版面",
+        "NOT_VERIFIED Shadowrocket 選單名稱未對照實際版本"
+      ]
     }
   ]
 }
