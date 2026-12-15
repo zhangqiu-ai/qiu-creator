@@ -17,7 +17,7 @@ import {
   type BuildServerOptions,
   type CreatorHubServer,
 } from '@qiu-creator/mac-server';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pngBytes } from '../../../services/mac-server/test/fixtures.js';
 import { AiProviders } from '../src/renderer/ai-session.js';
 import {
@@ -328,6 +328,13 @@ describe('預覽的 AI 封面 (QC-076)', () => {
     });
     await covers.load();
     expect(covers.snapshot).toMatchObject({ block: 'key', models: [] });
+  });
+
+  it('a failed cost estimate counts as unknown, so the confirm still asks', async () => {
+    const covers = await ready();
+    vi.spyOn(client.ai.images, 'estimate').mockRejectedValue(new Error('offline'));
+    expect(await covers.estimate('xiaohongshu', IMAGE_MODEL, '書房改造')).toBe(true);
+    expect(covers.snapshot.estimate).toBeNull();
   });
 
   it('sends the platform and its ratio, and 保留 only puts the image in the library', async () => {

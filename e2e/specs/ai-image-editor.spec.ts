@@ -293,7 +293,12 @@ test('選取浮動工具列：原位改寫候選、配圖佔位與插入、費�
     await expect(imgPanel.getByText('費用無法預估')).toBeVisible();
     await shot(page, '8-panel-cover');
     await imgPanel.getByRole('button', { name: /生成 1 張/ }).click();
-    const cell = imgPanel.locator('.ai-img__cell').first();
+    // The new image is in 生成記錄; the library's earlier images below it are also cells, so the
+    // first cell of the whole panel is the new one only once the send has started.
+    const cell = imgPanel
+      .getByRole('region', { name: '生成記錄' })
+      .locator('.ai-img__cell')
+      .first();
     await expect(cell.locator('img')).toBeVisible();
     await cell.hover();
     await cell.getByRole('button', { name: '設為封面' }).click();

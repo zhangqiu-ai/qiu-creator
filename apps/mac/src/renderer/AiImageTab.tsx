@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -227,12 +228,27 @@ export function AiImageTab({
 
   const noModel = s.block === null && s.models !== null && s.models.length === 0;
   const unknownCost = s.estimate !== null && s.estimate.estimate.max_cost_usd === null;
-  const disabled = readOnly || s.block !== null || noModel || !canSend(request);
+  // Between pressing 生成 and the cost being settled (the ref also holds until the send is made,
+  // so a second press never sends twice).
+  const [checking, setChecking] = useState(false);
+  const checkingRef = useRef(false);
+  const disabled = readOnly || s.block !== null || noModel || !canSend(request) || checking;
 
   const generate = async () => {
-    if (disabled) return;
-    if (!(await cost.confirm(model, unknownCost))) return;
-    await images.generate(request, { origin: 'panel' });
+    if (disabled || checkingRef.current) return;
+    checkingRef.current = true;
+    setChecking(true);
+    try {
+      // Whatever the estimate says by now: when it has not come back, wait for it (the confirm
+      // follows the same rule as when it came back first).
+      const unknown = await images.costUnknown(request);
+      setChecking(false);
+      if (!(await cost.confirm(model, unknown))) return;
+      await images.generate(request, { origin: 'panel' });
+    } finally {
+      checkingRef.current = false;
+      setChecking(false);
+    }
   };
 
   const place = (job: ImageJobView, c: ImageCandidateView, where: 'insert' | 'cover') => {
@@ -424,18 +440,21 @@ export function AiImageTab({
 
       <div className="ai-img__go">
         <span className="ai-img__cost" role="status">
-          {s.estimate === null || model === ''
-            ? ''
-            : unknownCost
-              ? t('ai.costUnknown')
-              : t('ai.costAbout', {
-                  cost: (s.estimate.estimate.max_cost_usd ?? 0).toFixed(2),
-                })}
+          {checking
+            ? t('ai.costChecking')
+            : s.estimate === null || model === ''
+              ? ''
+              : unknownCost
+                ? t('ai.costUnknown')
+                : t('ai.costAbout', {
+                    cost: (s.estimate.estimate.max_cost_usd ?? 0).toFixed(2),
+                  })}
         </span>
         <button
           type="button"
           className="btn btn--primary"
           disabled={disabled}
+          aria-busy={checking}
           onClick={() => {
             void generate();
           }}

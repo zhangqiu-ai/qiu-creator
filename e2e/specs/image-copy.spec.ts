@@ -489,6 +489,12 @@ test('文章編輯：正文圖片的右鍵與 ⌘C、文字照常複製、封面
     await panel.getByRole('textbox', { name: '提示詞' }).fill('書房的暖光');
     await panel.getByRole('radio', { name: '1', exact: true }).click();
     await panel.getByRole('button', { name: /生成 1 張/ }).click();
+    // The fake relay lists no price, so the cost is unknown: the send waits for the estimate
+    // and then always asks once, whichever of the two came first.
+    await page
+      .getByRole('dialog', { name: '這次生成的費用無法預估' })
+      .getByRole('button', { name: '仍要生成' })
+      .click();
     const cell = panel.locator('.ai-img__cell img').first();
     await expect(cell).toBeVisible();
     await copies(app, page, generated, byMenuOver(page, cell));

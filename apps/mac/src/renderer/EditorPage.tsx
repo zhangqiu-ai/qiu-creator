@@ -578,8 +578,7 @@ function SessionEditor({
         aspectRatio: '16:9' as const,
         count: 2,
       };
-      void ai.images.estimate(request).then(async (est) => {
-        const unknown = est !== null && est.estimate.max_cost_usd === null;
+      void ai.images.costUnknown(request).then(async (unknown) => {
         if (!(await costConfirm.confirm(model, unknown))) return;
         if (mode === 'visual') {
           await ai.images.generate(request, {

@@ -20,6 +20,7 @@ import { Radio, RadioGroup } from '@ui-sdk/react/radio';
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { assetMediaUrl, thumbnailUrl } from '../../shared/bridge.js';
+import { costUnknownWithin } from '../ai-images.js';
 import { AI_BLOCK_LABEL, FAILURE_LABEL } from '../ai-session.js';
 import { displayName } from '../asset-session.js';
 import { chooseModel, useCostConfirm } from '../AiImageTab.js';
@@ -585,7 +586,7 @@ function AiCovers({
   const unknownCost = s.estimate !== null && s.estimate.estimate.max_cost_usd === null;
   const generate = () => {
     if (model === '') return;
-    void covers.estimate(platform, model, prompt).then(async (noPrice) => {
+    void costUnknownWithin(covers.estimate(platform, model, prompt)).then(async (noPrice) => {
       if (!(await cost.confirm(model, noPrice || unknownCost))) return;
       await covers.generate(platform, model, prompt);
     });

@@ -141,6 +141,7 @@ export const ai = defineMessages({
     costAbout: '預估 US${cost}',
     costUnknown: '費用無法預估',
     generateCount: '生成 {count} 張',
+    costChecking: '正在估算費用…',
     history: '生成記錄',
     imageSaved: '{count} 張已存進素材庫',
     imageLibraryNote: '生成的圖都會存進素材庫；移到回收站的可以在素材庫還原。',
@@ -448,6 +449,7 @@ export const ai = defineMessages({
     costAbout: '预估 US${cost}',
     costUnknown: '费用无法预估',
     generateCount: '生成 {count} 张',
+    costChecking: '正在估算费用…',
     history: '生成记录',
     imageSaved: '{count} 张已存进素材库',
     imageLibraryNote: '生成的图都会存进素材库；移到回收站的可以在素材库还原。',
@@ -750,6 +752,7 @@ export const ai = defineMessages({
     costAbout: 'About US${cost}',
     costUnknown: 'Cost can’t be estimated',
     generateCount: { one: 'Generate {count} image', other: 'Generate {count} images' },
+    costChecking: 'Estimating the cost…',
     history: 'History',
     imageSaved: {
       one: '{count} image saved to the library',
