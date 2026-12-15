@@ -231,6 +231,8 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 
 完整定義以 `/docs`（Swagger UI）與 `/docs/json`（OpenAPI 3）為準。
 
+**鑑權預設拒絕。** 每條路由都要權杖，`src/auth/public-routes.ts` 的 `PUBLIC_ROUTES` 列出的才例外：`/health`、`/docs`、簽名媒體（各自驗簽名）與配對碼兌換。判斷一律依對到的路由（`req.routeOptions.url`），不看 `req.url` 的文字，因為路由器比對前會先解碼，同一條路由有很多種寫法。新路由不論掛在哪個路徑，沒列進去就是要權杖；`test/route-auth.test.ts` 會列舉所有已註冊路由檢查，並釘住公開清單。
+
 | 方法 | 路徑 | 說明 |
 | --- | --- | --- |
 | GET | `/health` | 不需權杖；回 `version`、`commit`、`built_at`（從原始碼執行時後兩者為 null，QC-030） |

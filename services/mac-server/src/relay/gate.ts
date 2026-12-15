@@ -2,6 +2,7 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 import { EVENTS_PATH, SIGNED_MEDIA_PREFIX } from '@qiu-creator/contracts';
 import type { FastifyReply, FastifyRequest } from 'fastify';
+import { needsToken } from '../auth/public-routes.js';
 import { errorBody, type App } from '../http/app-type.js';
 import { relayAllowed, RELAY_UPLOADS, trafficClassOf } from './allowlist.js';
 import { relaySocketOf, type RelaySocket } from './relay-socket.js';
@@ -177,7 +178,7 @@ export function registerRelayGate(app: App, runtime: RelayRuntime): void {
 export function registerRelayBinding(app: App, runtime: RelayRuntime): void {
   app.addHook('onRequest', async (req, reply) => {
     const socket = relaySocketOf(req.raw);
-    if (socket === null || !req.url.startsWith('/api/')) return;
+    if (socket === null || !needsToken(req)) return;
     const { deviceId, id } = socket.certificate;
     if (req.principal?.kind !== 'device' || req.principal.id !== deviceId) {
       // The same answer as a wrong token, so it counts as one.
