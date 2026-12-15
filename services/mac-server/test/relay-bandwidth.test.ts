@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
-import net from 'node:net';
 import path from 'node:path';
 import { createClient } from '@qiu-creator/api-client';
 import { AI_NOTICE_VERSION } from '@qiu-creator/contracts';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SlotPool } from '../src/relay/limits.js';
 import { MemoryPublishSecretStore } from '../src/publishing/secrets.js';
 import { BandwidthShaper, CHUNK_BYTES, type TrafficClass } from '../src/relay/shaper.js';
@@ -13,18 +12,15 @@ import { FakeAiServer } from './fake-ai.js';
 import { mp4Bytes, pngBytes } from './fixtures.js';
 import { startTestServer, type StartOptions, type TestServer } from './helpers.js';
 import {
-  connect,
   enableRelay,
   enroll,
-  GATEWAY_PREFIX,
   open,
   pairDevice,
-  proxyHeader,
   refused,
-  relayPort,
   request,
   type Phone,
 } from './support/relay.js';
+import { VirtualClock, VirtualRelay } from './support/virtual-relay.js';
 
 const KB = 1024;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -32,71 +28,6 @@ const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const run of cleanups.splice(0).reverse()) await run();
 });
-
-/**
- * Stands in for the ECS machine: everything, both directions and all
- * connections, leaves through one 3 Mbps first-in-first-out link.
- */
-async function slowRelay(server: TestServer, bytesPerSecond = 375_000, delayMs = 20) {
-  let freeAt = 0;
-  let carried = 0;
-  const sockets = new Set<net.Socket>();
-  // One queue and one timer: separate timers may fire out of order.
-  const link: { at: number; deliver: () => void }[] = [];
-  let timer: NodeJS.Timeout | undefined;
-  const run = (): void => {
-    timer = undefined;
-    while ((link[0]?.at ?? Infinity) <= performance.now()) link.shift()?.deliver();
-    if (link[0] !== undefined) timer = setTimeout(run, link[0].at - performance.now());
-  };
-  const send = (deliver: () => void): void => {
-    link.push({ at: Math.max(freeAt, performance.now()) + delayMs, deliver });
-    timer ??= setTimeout(run, (link[0]?.at ?? 0) - performance.now());
-  };
-  const carry = (from: net.Socket, to: net.Socket): void => {
-    let queued = 0;
-    const resume = (): void => {
-      if (queued <= 64 * KB && !to.writableNeedDrain) from.resume();
-    };
-    from.on('data', (chunk: Buffer) => {
-      queued += chunk.length;
-      if (queued > 64 * KB) from.pause();
-      freeAt = Math.max(freeAt, performance.now()) + (chunk.length / bytesPerSecond) * 1000;
-      send(() => {
-        queued -= chunk.length;
-        carried += chunk.length;
-        // Like frpc, hold little itself: a full socket stops the other side.
-        if (!to.destroyed && !to.write(chunk)) to.once('drain', resume);
-        resume();
-      });
-    });
-    from.on('error', () => undefined);
-    // Closing takes its turn too: what was sent before it still arrives.
-    from.on('close', () => {
-      send(() => to.destroy());
-    });
-  };
-  const listener = net.createServer((phone) => {
-    const mac = net.connect(relayPort(server), '127.0.0.1');
-    sockets.add(phone).add(mac);
-    phone.setNoDelay(true);
-    mac.setNoDelay(true);
-    mac.write(proxyHeader());
-    carry(phone, mac);
-    carry(mac, phone);
-  });
-  await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  cleanups.push(() => {
-    clearTimeout(timer);
-    listener.close();
-    for (const socket of sockets) socket.destroy();
-  });
-  const address = listener.address();
-  return {
-    port: address !== null && typeof address === 'object' ? address.port : 0,
-    carried: () => carried,
-  };
-}
 
 async function startWithPhone(options: StartOptions = {}) {
   const s = await startTestServer({
@@ -119,44 +50,43 @@ async function bigVideo(s: TestServer, phone: Phone, bytes: number): Promise<str
   return signed.items[0]?.url ?? '';
 }
 
-/** The gateway's warm connection: requests one after another, timed to the first byte. */
-async function warmConnection(s: TestServer, phone: Phone, port: number) {
-  const socket = await connect(s, phone, { port, header: null });
-  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
-  agent.createConnection = () => socket;
+/** The relay on a clock of its own, over a link in memory. */
+function virtually(
+  s: TestServer,
+  phone: Phone,
+  link?: { bytesPerSecond?: number; delayMs?: number },
+): { clock: VirtualClock; relay: VirtualRelay } {
+  const clock = new VirtualClock();
+  const relay = new VirtualRelay(s, phone, link);
   cleanups.push(() => {
-    agent.destroy();
+    relay.close();
+    s.relay.runtime.shaper.stop();
+    clock.stop();
   });
-  return (method: string, url: string, body?: object): Promise<{ status: number; ms: number }> =>
-    new Promise((resolve, reject) => {
-      const started = performance.now();
-      const payload = body === undefined ? undefined : JSON.stringify(body);
-      const req = http.request(
-        {
-          agent,
-          method,
-          path: `${GATEWAY_PREFIX}${url}`,
-          headers: {
-            authorization: `Bearer ${phone.token}`,
-            ...(payload === undefined
-              ? {}
-              : {
-                  'content-type': 'application/json',
-                  'content-length': String(Buffer.byteLength(payload)),
-                }),
-          },
-        },
-        (res) => {
-          const ms = performance.now() - started;
-          res.resume();
-          res.once('end', () => {
-            resolve({ status: res.statusCode ?? 0, ms });
-          });
-        },
-      );
-      req.once('error', reject);
-      req.end(payload);
-    });
+  return { clock, relay };
+}
+
+/** Send one request, wait for all of the answer; `ms` is to its first byte. */
+async function timed(
+  clock: VirtualClock,
+  response: Promise<http.IncomingMessage>,
+): Promise<{ status: number; ms: number }> {
+  const started = performance.now();
+  const first = response.then((res) => ({ res, ms: performance.now() - started }));
+  const { res, ms } = await clock.until(first);
+  const ended = new Promise((resolve) => res.once('end', resolve));
+  res.resume();
+  await clock.until(ended);
+  return { status: res.statusCode ?? 0, ms };
+}
+
+/** Counts what arrives on a live response. */
+function counted(res: http.IncomingMessage): { bytes: number; closed: boolean } {
+  const seen = { bytes: 0, closed: false };
+  res.on('error', () => undefined);
+  res.once('close', () => (seen.closed = true));
+  res.on('data', (chunk: Buffer) => (seen.bytes += chunk.length));
+  return seen;
 }
 
 const median = (values: number[]): number =>
@@ -175,24 +105,29 @@ describe('a 3 Mbps relay during a 500 MB download', () => {
     await s.client.ai.setKey('openai', 'fake-relay-openai-key');
     await s.client.ai.consent('openai', AI_NOTICE_VERSION);
     const url = await bigVideo(s, phone, 500 * KB * KB);
-    const relay = await slowRelay(s);
-    const through = { port: relay.port, header: null };
-    const call = await warmConnection(s, phone, relay.port);
+    const { clock, relay } = virtually(s, phone);
+    const agent = relay.warmConnection();
     const send = async (): Promise<number> => {
-      const res = await call('POST', '/api/v1/bot/tasks', {
-        text: '請摘要，不要修改原稿',
-        idempotency_key: randomUUID(),
-        provider: 'openai',
-      });
+      const res = await timed(
+        clock,
+        relay.open('/api/v1/bot/tasks', {
+          agent,
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            text: '請摘要，不要修改原稿',
+            idempotency_key: randomUUID(),
+            provider: 'openai',
+          }),
+        }),
+      );
       expect(res.status).toBe(202);
       return res.ms;
     };
 
-    const events = await open(s, phone, '/api/v1/events', through);
+    const events = await clock.until(relay.open('/api/v1/events'));
+    const stream = counted(events);
     const pings: number[] = [];
-    let eventsClosed = false;
-    events.on('error', () => undefined);
-    events.once('close', () => (eventsClosed = true));
     events.on('data', (chunk: Buffer) => {
       if (chunk.includes(': ping')) pings.push(performance.now());
     });
@@ -200,23 +135,19 @@ describe('a 3 Mbps relay during a 500 MB download', () => {
     const idle: number[] = [];
     for (let i = 0; i < 8; i += 1) idle.push(await send());
 
-    const video = await open(s, phone, url, { ...through, token: null });
-    expect(video.headers['content-length']).toBe(String(500 * KB * KB));
-    let received = 0;
-    let videoClosed = false;
-    video.on('error', () => undefined);
-    video.once('close', () => (videoClosed = true));
-    video.on('data', (chunk: Buffer) => (received += chunk.length));
+    const response = await clock.until(relay.open(url, { token: null }));
+    expect(response.headers['content-length']).toBe(String(500 * KB * KB));
+    const video = counted(response);
     // Long enough for any queue in front of the slow link to fill up.
-    await sleep(3_000);
-    const before = received;
+    await clock.advance(3_000);
+    const before = video.bytes;
     const from = performance.now();
     const busy: number[] = [];
     for (let i = 0; i < 12; i += 1) {
       busy.push(await send());
-      await sleep(250);
+      await clock.advance(250);
     }
-    const rate = (received - before) / ((performance.now() - from) / 1000);
+    const rate = (video.bytes - before) / ((performance.now() - from) / 1000);
 
     const added = Math.max(...busy) - median(idle);
     expect(added).toBeLessThanOrEqual(300);
@@ -226,49 +157,38 @@ describe('a 3 Mbps relay during a 500 MB download', () => {
     const gaps = pings.slice(1).map((t, i) => t - (pings[i] ?? t));
     expect(gaps.length).toBeGreaterThan(8);
     expect(Math.max(...gaps)).toBeLessThan(heartbeatMs * 2);
-    expect([eventsClosed, videoClosed]).toEqual([false, false]);
-    video.destroy();
-    events.destroy();
+    expect([stream.closed, video.closed]).toEqual([false, false]);
   }, 30_000);
 
   it('leaves the website its share when downloads take all they can', async () => {
     const { s, phone } = await startWithPhone();
     const url = await bigVideo(s, phone, 500 * KB * KB);
-    const relay = await slowRelay(s);
-    const through = { port: relay.port, header: null, token: null };
-    const videos = [await open(s, phone, url, through), await open(s, phone, url, through)];
-    for (const video of videos) {
-      video.on('error', () => undefined);
-      video.resume();
-    }
+    const { clock, relay } = virtually(s, phone);
+    for (let i = 0; i < 2; i += 1) counted(await clock.until(relay.open(url, { token: null })));
     // Media starts at the lower rate, as after any interactive request.
-    await sleep(3_000);
-    const from = performance.now();
-    const before = relay.carried();
-    await sleep(3_000);
-    const rate = (relay.carried() - before) / ((performance.now() - from) / 1000);
+    await clock.advance(3_000);
+    const before = relay.carried;
+    await clock.advance(3_000);
+    const rate = (relay.carried - before) / 3;
     expect(rate).toBeGreaterThan(250 * KB);
-    // 290 KB/s plus TLS framing and timer jitter; frp starts to brake at 320.
+    // 290 KB/s, give or take the piece under way; frp starts to brake at 320.
     expect(rate).toBeLessThan(310 * KB);
-    for (const video of videos) video.destroy();
-  }, 20_000);
+  }, 30_000);
 });
 
 /** One tus upload in 1 MB pieces over its own connections, until `stopped`. */
-async function uploadPieces(s: TestServer, phone: Phone, port: number, stopped: () => boolean) {
-  const through = { port, header: null };
+async function uploadPieces(relay: VirtualRelay, stopped: () => boolean): Promise<void> {
   const tus = { 'tus-resumable': '1.0.0' };
   const total = 64 * KB * KB;
-  const created = await request(s, phone, '/api/v1/assets/uploads/tus', {
-    ...through,
+  const created = await relay.open('/api/v1/assets/uploads/tus', {
     method: 'POST',
     headers: { ...tus, 'upload-length': String(total) },
   });
+  created.resume();
   const url = created.headers.location ?? '';
   const piece = Buffer.alloc(KB * KB, '# a\n');
   for (let offset = 0; offset < total && !stopped(); offset += piece.length) {
-    const res = await request(s, phone, url, {
-      ...through,
+    const res = await relay.open(url, {
       method: 'PATCH',
       headers: {
         ...tus,
@@ -277,7 +197,8 @@ async function uploadPieces(s: TestServer, phone: Phone, port: number, stopped: 
       },
       body: piece,
     });
-    expect(res.status).toBe(204);
+    res.resume();
+    expect(res.statusCode).toBe(204);
   }
 }
 
@@ -285,45 +206,41 @@ it('an upload and a download at the same time share the one limit', async () => 
   const { s, phone } = await startWithPhone();
   const url = await bigVideo(s, phone, 500 * KB * KB);
   // frp's hard cap, shared by both directions and all connections.
-  const relay = await slowRelay(s, 320 * KB);
-  const call = await warmConnection(s, phone, relay.port);
+  const { clock, relay } = virtually(s, phone, { bytesPerSecond: 320 * KB });
+  const agent = relay.warmConnection();
+  const call = async (): Promise<number> =>
+    (await timed(clock, relay.open('/api/v1/bot/tasks', { agent }))).ms;
   const idle: number[] = [];
-  for (let i = 0; i < 8; i += 1) idle.push((await call('GET', '/api/v1/bot/tasks')).ms);
+  for (let i = 0; i < 8; i += 1) idle.push(await call());
 
-  const video = await open(s, phone, url, { port: relay.port, header: null, token: null });
-  video.on('error', () => undefined);
-  let down = 0;
-  video.on('data', (chunk: Buffer) => (down += chunk.length));
+  const video = counted(await clock.until(relay.open(url, { token: null })));
   let stop = false;
-  const upload = uploadPieces(s, phone, relay.port, () => stop);
+  const upload = uploadPieces(relay, () => stop);
   const uploads = path.join(s.home, 'data', 'uploads');
   const up = (): number =>
     Math.max(
       0,
       ...fs.readdirSync(uploads).map((name) => fs.statSync(path.join(uploads, name)).size),
     );
-  await sleep(4_000);
-  const from = performance.now();
-  const [downBefore, upBefore, carriedBefore] = [down, up(), relay.carried()];
-  await sleep(8_000);
-  const seconds = (performance.now() - from) / 1000;
-  const rate = (before: number, after: number): number => (after - before) / seconds;
-  // 290 KB/s plus TLS framing and timer jitter; the link itself could carry 320.
-  expect(rate(carriedBefore, relay.carried())).toBeLessThan(310 * KB);
-  expect(rate(downBefore, down)).toBeGreaterThan(60 * KB);
+  await clock.advance(4_000);
+  const [downBefore, upBefore, carriedBefore] = [video.bytes, up(), relay.carried];
+  await clock.advance(8_000);
+  const rate = (before: number, after: number): number => (after - before) / 8;
+  // 290 KB/s, give or take the piece under way; the link itself could carry 320.
+  expect(rate(carriedBefore, relay.carried)).toBeLessThan(310 * KB);
+  expect(rate(downBefore, video.bytes)).toBeGreaterThan(60 * KB);
   expect(rate(upBefore, up())).toBeGreaterThan(60 * KB);
 
   const busy: number[] = [];
   for (let i = 0; i < 15; i += 1) {
-    busy.push((await call('GET', '/api/v1/bot/tasks')).ms);
-    await sleep(250);
+    busy.push(await call());
+    await clock.advance(250);
   }
   // The median on purpose: the start of each piece comes in before the Mac can
   // slow the phone down, so single requests may take longer (docs/architecture.md).
   expect(median(busy) - median(idle)).toBeLessThanOrEqual(300);
   stop = true;
-  video.destroy();
-  await upload;
+  await clock.until(upload);
 }, 40_000);
 
 it('uploads take as long as the limit says, and waiting for it is not idling', async () => {
@@ -337,13 +254,41 @@ it('uploads take as long as the limit says, and waiting for it is not idling', a
     },
   });
   const body = mp4Bytes(6_000 * KB);
-  const started = performance.now();
-  const res = await request(s, phone, '/api/v1/assets/uploads?filename=a.mp4', {
-    method: 'POST',
-    headers: { 'content-type': 'application/octet-stream' },
-    body,
+  const { clock, relay } = virtually(s, phone, { bytesPerSecond: 100 * rate, delayMs: 0 });
+  const { status, ms } = await timed(
+    clock,
+    relay.open('/api/v1/assets/uploads?filename=a.mp4', {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream' },
+      body,
+    }),
+  );
+  expect(status).toBe(201);
+  expect(ms).toBeGreaterThan(1_400);
+});
+
+it('the limit holds on real connections, both directions together', async () => {
+  const rate = 4_000 * KB;
+  const { s, phone } = await startWithPhone({
+    relay: {
+      secrets: new MemoryPublishSecretStore(),
+      port: 0,
+      shaping: { totalRate: rate, sharedMediaRate: rate },
+    },
   });
-  expect(res.status).toBe(201);
+  const size = 3_000 * KB;
+  const url = await bigVideo(s, phone, size);
+  const started = performance.now();
+  const [down, up] = await Promise.all([
+    request(s, phone, url, { token: null }),
+    request(s, phone, '/api/v1/assets/uploads?filename=a.mp4', {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream' },
+      body: mp4Bytes(size),
+    }),
+  ]);
+  expect([down.status, down.body.length, up.status]).toEqual([200, size, 201]);
+  // Real time, but only a lower limit: a busy machine can make this take longer, never shorter.
   expect(performance.now() - started).toBeGreaterThan(1_400);
 });
 
@@ -421,10 +366,13 @@ it('small pictures pass two running media streams; nothing else does by claiming
 
 it('a handshake flood does not slow the LAN port down', async () => {
   const { s, phone } = await startWithPhone();
+  // Processor time of this process, not time on the wall: it counts everything the request
+  // had to wait for in here, the flood's work included, and nothing other programs take.
   const lan = async (): Promise<number> => {
-    const started = performance.now();
+    const started = process.cpuUsage();
     expect((await fetch(`${s.baseUrl}/health`)).status).toBe(200);
-    return performance.now() - started;
+    const { user, system } = process.cpuUsage(started);
+    return (user + system) / 1000;
   };
   const quiet: number[] = [];
   for (let i = 0; i < 40; i += 1) quiet.push(await lan());
@@ -438,31 +386,47 @@ it('a handshake flood does not slow the LAN port down', async () => {
     }
   });
   const flooded: number[] = [];
-  for (let i = 0; i < 60; i += 1) {
+  // As long as it takes to see both enough attempts and enough answers.
+  while (flooded.length < 60 || attempts <= 200) {
     flooded.push(await lan());
     await sleep(10);
   }
   flooding = false;
   await Promise.all(attackers);
-  expect(attempts).toBeGreaterThan(200);
   // The attackers' own TLS work runs in this process too, so this overstates the cost.
   expect(median(flooded) - median(quiet)).toBeLessThan(100);
   expect((await request(s, phone, '/api/v1/session')).status).toBe(200);
 }, 20_000);
 
 describe('shaper', () => {
-  /** Bytes granted to one class in `ms`, taking pieces as fast as they are given. */
-  async function take(shaper: BandwidthShaper, traffic: TrafficClass, ms: number) {
-    const until_ = performance.now() + ms;
-    let bytes = 0;
-    while (performance.now() < until_) {
-      await shaper.acquire(traffic, CHUNK_BYTES);
-      bytes += CHUNK_BYTES;
-    }
-    return bytes / (ms / 1000);
+  function virtualClock(): VirtualClock {
+    const clock = new VirtualClock();
+    cleanups.push(() => {
+      vi.unstubAllGlobals();
+      clock.stop();
+    });
+    return clock;
+  }
+
+  /** Bytes per second granted to one class in `ms`, taking pieces as fast as they are given. */
+  async function take(shaper: BandwidthShaper, traffic: TrafficClass, ms: number): Promise<number> {
+    const taken = { bytes: 0, over: false };
+    void (async () => {
+      // The second condition ends this when a broken shaper never makes it wait.
+      while (!taken.over && taken.bytes < 100 * KB * KB) {
+        await shaper.acquire(traffic, CHUNK_BYTES);
+        taken.bytes += CHUNK_BYTES;
+      }
+    })();
+    // Only promises and timers here, no files or sockets to wait for.
+    await vi.advanceTimersByTimeAsync(ms);
+    taken.over = true;
+    shaper.stop();
+    return taken.bytes / (ms / 1000);
   }
 
   it('gives media everything when it is alone and less next to interactive traffic', async () => {
+    const clock = virtualClock();
     const shaper = new BandwidthShaper({
       totalRate: 3_000 * KB,
       sharedMediaRate: 2_000 * KB,
@@ -479,19 +443,38 @@ describe('shaper', () => {
     done();
     done();
     expect(shaper.mediaRate).toBe(2_000 * KB);
-    await sleep(120);
+    await clock.advance(99);
+    expect(shaper.mediaRate).toBe(2_000 * KB);
+    await clock.advance(1);
     expect(shaper.mediaRate).toBe(3_000 * KB);
     shaper.stop();
   });
 
+  it('makes up for late timers at the real rate, and never goes over it', async () => {
+    for (const late of [0, 5, 10, 50]) {
+      const clock = virtualClock();
+      const onTime = globalThis.setTimeout;
+      vi.stubGlobal('setTimeout', (run: () => void, ms: number) =>
+        onTime(run, Math.ceil(ms) + late),
+      );
+      const rate = await take(new BandwidthShaper(), 'media', 10_000);
+      // One piece may be under way at the end.
+      expect(rate).toBeLessThanOrEqual(290 * KB + (2 * CHUNK_BYTES) / 10);
+      if (late <= 10) expect(rate).toBeGreaterThan(285 * KB);
+      vi.unstubAllGlobals();
+      clock.stop();
+    }
+  });
+
   it('interactive traffic overtakes media that is already waiting', async () => {
+    const clock = virtualClock();
     const shaper = new BandwidthShaper({ totalRate: 200 * KB, sharedMediaRate: 150 * KB });
     const order: string[] = [];
     const media = [1, 2, 3].map((n) =>
       shaper.acquire('media', CHUNK_BYTES).then(() => order.push(`m${String(n)}`)),
     );
     const quick = shaper.acquire('interactive', 100).then(() => order.push('i'));
-    await Promise.all([...media, quick]);
+    await clock.until(Promise.all([...media, quick]));
     expect(order).toEqual(['m1', 'i', 'm2', 'm3']);
   });
 
