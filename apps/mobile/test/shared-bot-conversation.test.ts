@@ -41,14 +41,17 @@ void describe('SharedBotConversation refined personal-companion contract', () =>
     assert.match(source, /formatShortDate\(/u);
     assert.equal(source.includes('RelativeTimeFormat'), false);
 
-    // No inline copy or info icon clutter beneath messages
-    assert.equal(source.includes("'doc.on.doc'"), false);
-    assert.equal(source.includes("'info.circle'"), false);
+    // No inline copy or info icon under messages: the icons live only in the long-press menu
+    // (one entry each in actionsFor, shown by MessageMenu).
+    assert.equal(source.match(/icon: 'doc\.on\.doc'/gu)?.length, 1);
+    assert.equal(source.match(/icon: 'info\.circle'/gu)?.length, 1);
+    assert.equal(source.includes('<SymbolIcon name="doc.on.doc"'), false);
 
-    // Long-press + light haptics + native ActionSheetIOS menu
+    // Long-press + light haptics + the message menu over the bubble (no system action sheet)
     assert.match(source, /onLongPress=/u);
     assert.match(source, /hapticLight\(\)/u);
-    assert.match(source, /ActionSheetIOS\.showActionSheetWithOptions\(/u);
+    assert.match(source, /<MessageMenu\b/u);
+    assert.equal(source.includes('ActionSheetIOS'), false);
   });
 
   void it('renders a 40pt floating glass return-to-latest button past 120pt that fades and grows from 0.9 in 200 ms, and keeps interactive keyboard + insets', () => {
