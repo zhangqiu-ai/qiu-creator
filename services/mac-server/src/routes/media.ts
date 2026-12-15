@@ -131,13 +131,18 @@ export function registerMediaRoutes(
       },
     },
     (req) => {
+      const { variant } = req.body;
+      if (variant !== 'stream' && variant !== 'thumbnail') {
+        // Agreed in the contracts, not served yet: answer like a server that does not know them.
+        throw new ServiceError(400, 'validation_error', `${variant} images are not available`);
+      }
       const principal = requirePrincipal(req.principal);
       const expiresAt = signer.expiry();
       const items = req.body.asset_ids.map((assetId) => {
         assets.get(assetId); // 404 for unknown assets
         return {
           asset_id: assetId,
-          url: signer.sign(assetMediaPath(assetId, req.body.variant), principal.id, expiresAt).url,
+          url: signer.sign(assetMediaPath(assetId, variant), principal.id, expiresAt).url,
         };
       });
       return { items, expires_at: expiresAt.toISOString() };
