@@ -16,6 +16,7 @@ import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { fixedPower } from '../src/power/power-source.js';
 import { FakeAiServer, ok } from './fake-ai.js';
+import { mp4Bytes } from './fixtures.js';
 import { startTestServer, TEST_TOKEN, type TestServer } from './helpers.js';
 import { freePort, Frps, hasFrp, tunnelCertificates, tunnelImport } from './support/frp.js';
 import { buildGateway, PhoneGateway } from './support/phone-gateway.js';
@@ -277,6 +278,48 @@ describe.skipIf(!hasFrp || process.platform !== 'darwin')('from the phone to the
       );
       parts.push(Buffer.from(await rest.arrayBuffer()));
       expect(sha(Buffer.concat(parts))).toBe(sha(original));
+    }, 30_000);
+
+    it('plays a video the way a player reads it: a probe, the end, then jumps', async () => {
+      const { s, port } = await away();
+      const { app } = await enrolled(s, port);
+      const video = mp4Bytes(3 * 1024 * 1024);
+      const { asset } = await s.client.assets.uploadDirect({ data: video, filename: 'v.mp4' });
+      const { items } = await app.media.signedAssetUrls({
+        asset_ids: [asset.id],
+        variant: 'stream',
+      });
+      const url = app.media.absoluteUrl(items[0]?.url ?? '');
+      const size = video.length;
+
+      // Playing from the start, dropped when the user jumps ahead.
+      for (let n = 0; n < 4; n += 1) {
+        const jump = new AbortController();
+        const playing = await fetch(url, { headers: { range: 'bytes=0-' }, signal: jump.signal });
+        expect(playing.status).toBe(206);
+        await playing.body?.getReader().read();
+        jump.abort();
+      }
+      for (const [range, start, end] of [
+        ['bytes=0-1', 0, 1],
+        ['bytes=-4096', size - 4096, size - 1],
+        ['bytes=2000000-2065535', 2_000_000, 2_065_535],
+        ['bytes=1000000-1065535', 1_000_000, 1_065_535],
+      ] as const) {
+        const res = await fetch(url, { headers: { range } });
+        expect([range, res.status, res.headers.get('content-type')]).toEqual([
+          range,
+          206,
+          'video/mp4',
+        ]);
+        expect(res.headers.get('content-range')).toBe(
+          `bytes ${String(start)}-${String(end)}/${String(size)}`,
+        );
+        const body = Buffer.from(await res.arrayBuffer());
+        expect([range, body.equals(video.subarray(start, end + 1))]).toEqual([range, true]);
+      }
+      const past = await fetch(url, { headers: { range: `bytes=${String(size)}-` } });
+      expect(past.status).toBe(416);
     }, 30_000);
 
     it('uploads in pieces and continues after the app was killed in the middle of one', async () => {
