@@ -338,8 +338,8 @@ function TaskReply({
     part: CleanupPart;
     rect: MenuRect;
     open: boolean;
-    /** The message is back in the list (the menu is done folding). */
-    restored: boolean;
+    /** The message in the list is hidden behind the menu (only while the overlay is up). */
+    held: boolean;
   } | null>(null);
   const [selecting, setSelecting] = useState<string | null>(null);
   // What to do once the menu has folded away and the bubble is back (the Bot's cleanup
@@ -431,7 +431,7 @@ function TaskReply({
       view.measureInWindow((x, y, w, h) => {
         if (w <= 0 || h <= 0) return;
         if (Platform.OS === 'ios') {
-          setMenu({ part, rect: { x, y, w, h }, open: true, restored: false });
+          setMenu({ part, rect: { x, y, w, h }, open: true, held: false });
           return;
         }
         Alert.alert(
@@ -448,12 +448,12 @@ function TaskReply({
     afterMenu.current = then ?? null;
     setMenu((current) => (current === null ? null : { ...current, open: false }));
   }, []);
-  const menuRestored = useCallback(() => {
-    setMenu((current) => (current === null ? null : { ...current, restored: true }));
+  const menuHold = useCallback((held: boolean) => {
+    setMenu((current) => (current === null ? null : { ...current, held }));
   }, []);
   /** While the menu holds a message, its place in the list stays but the bubble is the menu's. */
   const hiddenWhileMenu = (part: CleanupPart) =>
-    menu !== null && menu.part === part && !menu.restored ? styles.heldByMenu : null;
+    menu !== null && menu.part === part && menu.held ? styles.heldByMenu : null;
   const menuClosed = useCallback(() => {
     const part = menu?.part;
     setMenu(null);
@@ -777,7 +777,7 @@ function TaskReply({
             closeMenu();
           }}
           onClosed={menuClosed}
-          onRestore={menuRestored}
+          onHold={menuHold}
         >
           {menu.part === 'text' ? (
             <Text style={[styles.userBody, { color: chat.authorText }]}>{task.text}</Text>

@@ -22,7 +22,13 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
-import { layoutMessageMenu, menuBubbleFrame, type MenuRect } from '../lib/messageMenuLayout';
+import {
+  layoutMessageMenu,
+  menuBubbleFrame,
+  menuOriginalHeld,
+  type MenuHoldEvent,
+  type MenuRect,
+} from '../lib/messageMenuLayout';
 import { useReducedMotion } from '../lib/useReducedMotion';
 import { chatPalette } from '../theme/chatPalette';
 import { useTheme } from '../theme/theme';
@@ -70,7 +76,7 @@ export function MessageMenu({
   title,
   onDismiss,
   onClosed,
-  onRestore,
+  onHold,
   children,
 }: {
   open: boolean;
@@ -85,11 +91,11 @@ export function MessageMenu({
   /** After the closing animation, once the overlay is gone. */
   onClosed: () => void;
   /**
-   * The closing animation is over and the lifted bubble is back where the message is: show the
-   * message in the list again. Called before the overlay goes, so there is never a frame with
-   * neither (the Bot's cleanup performance films the bubble right after).
+   * Whether the message in the list should be hidden behind the menu: true only once the
+   * overlay is really on screen (Modal's onShow), false again before the overlay leaves, so
+   * no frame has neither. Never true if the menu is dismissed before it showed.
    */
-  onRestore: () => void;
+  onHold: (held: boolean) => void;
   children: React.ReactNode;
 }): React.JSX.Element | null {
   const {
@@ -105,17 +111,23 @@ export function MessageMenu({
   const shown = useRef(open);
   const closed = useRef(onClosed);
   closed.current = onClosed;
-  const restore = useRef(onRestore);
-  restore.current = onRestore;
+  const hold = useRef(onHold);
+  hold.current = onHold;
+  // The Modal's content is on screen (onShow); until then the message is still in the list.
+  const [ready, setReady] = useState(false);
   // The keyboard's height when the menu opens: the card must stay above it.
   const [keyboard] = useState(() => Keyboard.metrics()?.height ?? 0);
 
   useEffect(() => {
+    const note = (event: MenuHoldEvent) => {
+      const held = menuOriginalHeld(event, reduced);
+      if (held !== null) hold.current(held);
+    };
     const finish = () => {
       shown.current = false;
       // The message comes back first; the overlay leaves two frames later, over an identical
       // picture (the bubble is at its own place, unlifted, the dim at zero).
-      restore.current();
+      note('finished');
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           setMounted(false);
@@ -126,8 +138,20 @@ export function MessageMenu({
     if (open) {
       shown.current = true;
       setMounted(true);
-      progress.value = reduced ? withTiming(1, { duration: 140 }) : withSpring(1, OPEN_SPRING);
+      if (!ready) return;
+      note('shown');
+      progress.value = reduced
+        ? withTiming(1, { duration: 140 }, (done) => {
+            if (done) scheduleOnRN(note, 'opened');
+          })
+        : withSpring(1, OPEN_SPRING);
     } else if (shown.current) {
+      if (!ready) {
+        // Dismissed before it showed: nothing was hidden and there is nothing to fold.
+        finish();
+        return;
+      }
+      note('closing');
       progress.value = withTiming(
         0,
         { duration: reduced ? 120 : 170, easing: Easing.out(Easing.cubic) },
@@ -136,7 +160,7 @@ export function MessageMenu({
         },
       );
     }
-  }, [open, reduced, progress]);
+  }, [open, ready, reduced, progress]);
 
   const layout = useMemo(
     () =>
@@ -194,7 +218,16 @@ export function MessageMenu({
   const fadeColor = /^#[0-9a-f]{6}$/iu.test(bubbleColor) ? `${bubbleColor}00` : 'transparent';
 
   return (
-    <Modal transparent visible animationType="none" statusBarTranslucent onRequestClose={onDismiss}>
+    <Modal
+      transparent
+      visible
+      animationType="none"
+      statusBarTranslucent
+      onRequestClose={onDismiss}
+      onShow={() => {
+        setReady(true);
+      }}
+    >
       <View style={StyleSheet.absoluteFill} {...pan.panHandlers} testID="message-menu-backdrop">
         <Animated.View
           pointerEvents="none"

@@ -110,3 +110,26 @@ export function menuBubbleFrame(
     opacity: 1,
   };
 }
+
+/**
+ * When the message in the list is hidden behind the menu. Hiding it the moment the menu is
+ * asked for leaves empty frames, since the overlay's content reaches the screen a frame or two
+ * later; so it goes only once the overlay is really up (and in its starting place, so the
+ * picture does not change), and comes back before the overlay leaves. With Reduce Motion the
+ * overlay fades in over the message, which hides only when the fade is complete and shows
+ * again as the fade out begins. `null` leaves things as they are.
+ */
+export type MenuHoldEvent = 'shown' | 'opened' | 'closing' | 'finished';
+
+export function menuOriginalHeld(event: MenuHoldEvent, reduced: boolean): boolean | null {
+  switch (event) {
+    case 'shown':
+      return reduced ? null : true;
+    case 'opened':
+      return reduced ? true : null;
+    case 'closing':
+      return reduced ? false : null;
+    case 'finished':
+      return false;
+  }
+}

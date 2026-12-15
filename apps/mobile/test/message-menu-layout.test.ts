@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   layoutMessageMenu,
   menuBubbleFrame,
+  menuOriginalHeld,
   type MenuLayoutInput,
 } from '../src/lib/messageMenuLayout.ts';
 
@@ -115,23 +116,48 @@ void describe('message menu layout', () => {
     }
   });
 
-  void it('brings the message back in the list before the overlay unmounts', () => {
+  void it('keeps the message visible until the overlay is really up, then hides it', () => {
+    // Before onShow nothing has been asked to hide the message: no event holds it.
+    for (const reduced of [false, true]) {
+      assert.equal(menuOriginalHeld('finished', reduced), false);
+    }
+    // Normal: hidden from the first frame of the overlay (it is in the same place).
+    assert.equal(menuOriginalHeld('shown', false), true);
+    assert.equal(menuOriginalHeld('opened', false), null);
+    // Reduce Motion: the overlay fades in over the message, which hides only when done...
+    assert.equal(menuOriginalHeld('shown', true), null);
+    assert.equal(menuOriginalHeld('opened', true), true);
+    // ...and shows again as the fade out begins.
+    assert.equal(menuOriginalHeld('closing', true), false);
+    assert.equal(menuOriginalHeld('closing', false), null);
+  });
+
+  void it('wires the hold to the modal being shown, and never leaves a hidden bubble', () => {
     const menu = readFileSync(
       path.resolve(import.meta.dirname, '../src/components/MessageMenu.tsx'),
       'utf8',
     );
-    const finish = menu.substring(menu.indexOf('const finish ='), menu.indexOf('if (open) {'));
-    const restore = finish.indexOf('restore.current()');
-    const unmount = finish.indexOf('setMounted(false)');
-    assert.ok(restore >= 0 && unmount > restore, 'restore first, unmount after');
+    assert.match(menu, /onShow=\{\(\) => \{\s*setReady\(true\);/u);
+    const effect = menu.substring(menu.indexOf('const note ='), menu.indexOf('const layout ='));
+    // Nothing runs, and nothing is hidden, until the modal is shown.
+    assert.ok(effect.indexOf('if (!ready) return;') < effect.indexOf("note('shown')"));
+    // Dismissed before it showed: finish at once (which hands the message back).
+    assert.match(effect, /if \(!ready\) \{[^}]*finish\(\);/u);
+    // Restore first, unmount two frames later.
+    const finish = effect.substring(
+      effect.indexOf('const finish ='),
+      effect.indexOf('if (open) {'),
+    );
+    assert.ok(finish.indexOf("note('finished')") < finish.indexOf('setMounted(false)'));
     assert.match(finish, /requestAnimationFrame/u);
     const screen = readFileSync(
       path.resolve(import.meta.dirname, '../src/components/SharedBotConversation.tsx'),
       'utf8',
     );
-    // Hidden by opacity (so the list keeps its place) from opening until restored.
+    // Hidden by opacity (the list keeps its place), only while held, and not at open time.
     assert.match(screen, /heldByMenu:\s*\{\s*opacity:\s*0\s*\}/u);
-    assert.match(screen, /menu\.part === part && !menu\.restored/u);
-    assert.match(screen, /onRestore=\{menuRestored\}/u);
+    assert.match(screen, /menu\.part === part && menu\.held/u);
+    assert.match(screen, /open: true, held: false/u);
+    assert.match(screen, /onHold=\{menuHold\}/u);
   });
 });
