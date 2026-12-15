@@ -1,6 +1,6 @@
 # 外出連線原型
 
-日期：2026-12-15 · 分支：`mobile-relay-prototype` · 帳本：PT-20261215-001（pending，編號由總監確認）
+日期：2026-12-15 · 分支：`mobile-relay-prototype` · 帳本：PT-20261215-001（使用者 2026-12-15 核准推薦方案）
 
 入口：`docs/design/prototype/html/relay/index.html`（file:// 直接開，可切亮色、暗色）。每個畫面的截圖在 `docs/design/prototype/html/relay/shots/`，共 46 個畫面 × 2 色 = 92 張；檔名 `mac-<項目>-…`、`phone-<項目>-…`，數字對應需求 1–8。
 
