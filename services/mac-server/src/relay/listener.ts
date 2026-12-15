@@ -3,6 +3,7 @@ import http from 'node:http';
 import net from 'node:net';
 import tls from 'node:tls';
 import type { KeyPairPem } from './authority.js';
+import { withoutGatewayPrefix } from './gateway-path.js';
 import { addressKey, parseProxyHeader } from './proxy-protocol.js';
 import { RelaySocket } from './relay-socket.js';
 import type { RelayRuntime } from './runtime.js';
@@ -67,6 +68,8 @@ export class RelayListener {
           relaySocket.requestEnded();
         });
       }
+      // Before anything can route, log or repeat it.
+      req.url = withoutGatewayPrefix(req.url);
       handler(req, res);
     });
     // `RelaySocket` enforces the header and idle limits; long uploads have no total limit.
