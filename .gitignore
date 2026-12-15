@@ -18,3 +18,5 @@ release/
 test-results/
 # QC-142 OCR helper built from source (services/mac-server scripts/build-ocr.ts)
 services/mac-server/native/ocr/.build/
+# Downloaded tunnel client (services/mac-server scripts/build-frpc.ts)
+services/mac-server/native/frpc/.build/

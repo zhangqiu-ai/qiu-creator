@@ -290,6 +290,15 @@ QC-136 的大小與授權注意：
 
 目前沒有。Sharp、tus、ffprobe 已於 QC-005 加入，chokidar 於 QC-007 加入，AI SDK 與 keyring 於 QC-021 加入，electron-builder 於 QC-032 加入（見上）。
 
+### 隧道程式：frp 的 frpc（公網中轉，階段 4）
+
+- 版本 **0.72.1**，授權 Apache-2.0，來源是 `github.com/fatedier/frp` 的官方 release。更舊的版本有 2026-12-11 公布的漏洞，不能用，見[驗證結論](evidence/mobile-relay-frp.md)。
+- `services/mac-server/scripts/build-frpc.ts` 下載 `frp_0.72.1_darwin_arm64.tar.gz`（13,219,871 bytes，SHA-256 `05b04f1b23ada78c1bd683f510914e4631e8726a3c069a2ab0327600b0aea6cc`），再核對解出的 `frpc`（SHA-256 `fb1e949d1a9450acc24a5b4f29843b1541c2ba56fa3c2b0507b05ef8c7fcdc55`）。任何一項不符就停止建置。
+- 下載後留在 `native/frpc/.build/`（不進 git），之後建置不再連網。第一次建置服務產物需要能連到 GitHub。測試不下載；沒有這個檔案時，跑真 frp 的測試會跳過，先跑 `pnpm --filter @qiu-creator/mac-server build:frpc`。
+- 隨服務放在 `bin/frpc`（約 15.6 MB），授權全文在 `bin/frpc.LICENSE`。frps 不隨 App 出貨，只裝在中轉機上。
+- 升級時同時改版本、大小和兩個 SHA-256，並重跑 `relay-tunnel.test.ts`。
+- 替代方案：WireGuard 加 TCP 轉發（要管理員權限）、SSH 反向隧道（拿不到手機的真實 IP），比較見[中轉方案](mobile-relay-plan.md)第 2 節。
+
 ### 圖中文字：macOS Vision，本機 Swift 小程式（QC-142）
 
 - 用系統內建的 Vision framework（`VNRecognizeTextRequest`，準確模式，簡中、繁中、英文），沒有新增 npm 套件，也沒有模型要下載。辨識在本機完成，不連網；使用者已決定圖中文字只用本機辨識。

@@ -11,7 +11,7 @@
 | 位置 | 內容 |
 | --- | --- |
 | `~/Library/Application Support/qiu-creator/loopx/` | 創作 Bot 的 LoopX 專用目錄，包含 `lib/`、`version` 和 `state/`。升級、回滾和解除安裝都保留它。 |
-| `~/Library/Application Support/qiu-creator/server/` | 建置產物：`server.mjs`、`node_modules/`（原生模組）、`bin/node`、`build-info.json`、Agent CLI `creatorhub.mjs` 與 `bin/creatorhub`（QC-094）、圖中文字辨識 `bin/qc-ocr`（QC-142） |
+| `~/Library/Application Support/qiu-creator/server/` | 建置產物：`server.mjs`、`node_modules/`（原生模組）、`bin/node`、`build-info.json`、Agent CLI `creatorhub.mjs` 與 `bin/creatorhub`（QC-094）、圖中文字辨識 `bin/qc-ocr`（QC-142）、公網中轉的隧道程式 `bin/frpc` 與 `bin/frpc.LICENSE` |
 | `~/CreatorHub/` | 資料（`CREATORHUB_HOME`）：原稿、媒體、`data/creatorhub.sqlite`、`backups/` |
 | `~/Library/Logs/qiu-creator/` | 日誌 |
 | `~/Library/LaunchAgents/com.qiu-creator.mac-server.plist` | 本範本替換佔位符後的檔案 |
@@ -134,6 +134,20 @@ corepack pnpm gate --app apps/mac/release/mac-arm64/qiu-creator.app
 ### uninstall
 
 `launchctl bootout`，刪除 plist、`server*`、`app.prev`、Applications 裡的 .app，以及空的 `Application Support/qiu-creator`。**不刪 `~/CreatorHub`（原稿、媒體、資料庫、備份）與 `~/Library/Logs/qiu-creator`。**
+
+### relay-import（公網中轉的隧道設定）
+
+把中轉機的連線設定交給執行中的服務。先升級服務，再執行：
+
+```sh
+deploy/qc.sh relay-import          # 只檢查檔案
+deploy/qc.sh relay-import --yes    # 匯入
+```
+
+- 預設讀 `~/.config/qiu-creator-relay/`，可用 `--from <資料夾>` 改。資料夾要 0700，檔案要 0600，都屬於自己，不能是符號連結。
+- 檔案：`tunnel.json`（`server_ip`、`server_port`、`relay_host`、`relay_port`）、`ca.crt`、`client.crt`、`client.key`、`token`。
+- 服務把機密存進 Keychain，位址存進服務設定。重跑會覆蓋舊的；外出連線若開著，會用新設定重新連線。
+- 指令不印出機密，不刪來源檔案，也不會打開外出連線。開關在 App 的設定裡。
 
 ### .app 沒有簽章身分
 

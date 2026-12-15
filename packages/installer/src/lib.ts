@@ -160,6 +160,9 @@ export const SERVER_REQUIRED_FILES = [
   CLI_LAUNCHER,
   // QC-142: on-device text recognition; the service runs without it, silently skipping image text.
   'bin/qc-ocr',
+  // The tunnel client of the public relay, with the licence it ships under.
+  'bin/frpc',
+  'bin/frpc.LICENSE',
 ];
 
 /**

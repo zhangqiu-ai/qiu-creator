@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DevicePublicKeySchema,
   EnrollDeviceCertificateRequestSchema,
+  ImportRelayTunnelRequestSchema,
   PatchRelayRequestSchema,
   RelayCodeSchema,
   RelayHostSchema,
@@ -152,4 +153,32 @@ it('the status tells an open listener apart from a working tunnel', () => {
   // Rule text is built from it, so nothing but an address may pass.
   expect(RelayStatusSchema.safeParse({ ...status, relay_ip: 'm.example.com' }).success).toBe(false);
   expect(RelayStatusSchema.safeParse({ ...status, tunnel: undefined }).success).toBe(false);
+});
+
+it('a tunnel import takes an address and a one-line token, and nothing else', () => {
+  const input = {
+    relay: LINK.relay,
+    server_ip: '203.0.113.9',
+    server_port: 7000,
+    token: 'a-test-token-of-enough-length',
+    ca_cert: 'ca',
+    client_cert: 'cert',
+    client_key: 'key',
+  };
+  const accepts = (change: object): boolean =>
+    ImportRelayTunnelRequestSchema.safeParse({ ...input, ...change }).success;
+  expect(accepts({})).toBe(true);
+  expect(accepts({ server_ip: '2001:db8::1' })).toBe(true);
+  expect(accepts({ server_ip: 'm.example.com' })).toBe(false);
+  expect(accepts({ server_port: 0 })).toBe(false);
+  for (const token of [
+    'short',
+    'a-test-token\nwith = "a second line"',
+    'has a space in the middle',
+  ]) {
+    expect(accepts({ token })).toBe(false);
+  }
+  expect(accepts({ client_key: '' })).toBe(false);
+  expect(accepts({ ca_cert: 'x'.repeat(16_385) })).toBe(false);
+  expect(accepts({ enabled: true })).toBe(false);
 });

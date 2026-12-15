@@ -5,6 +5,7 @@ import {
   EnrollDeviceCertificateRequestSchema,
   EnrollDeviceCertificateResponseSchema,
   ErrorResponseSchema,
+  ImportRelayTunnelRequestSchema,
   ListDeviceCertificatesResponseSchema,
   ListOwnCertificatesResponseSchema,
   PatchRelayRequestSchema,
@@ -26,6 +27,12 @@ const errorResponses = {
   404: ErrorResponseSchema,
   409: ErrorResponseSchema,
 };
+
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+function isLoopback(address: string | undefined): boolean {
+  return address !== undefined && LOOPBACK.has(address);
+}
 
 /** `self` routes are about the calling device; other tokens have no device. */
 function ownDevice(req: FastifyRequest): string {
@@ -71,11 +78,30 @@ export function registerRelayRoutes(app: App, relay: RelayService): void {
     {
       schema: {
         description:
-          'Check the way to the relay now, reconnecting the tunnel if needed (owner token only). 409 `relay_unavailable` while no tunnel is set up.',
+          'Check the way to the relay now, reconnecting the tunnel if needed (owner token only). 409 `relay_unavailable` while remote access is not running.',
         response: { 200: RelayStatusSchema, ...errorResponses },
       },
     },
     () => relay.check(),
+  );
+
+  app.put(
+    '/api/v1/relay/tunnel',
+    {
+      schema: {
+        description:
+          'Store how this Mac reaches the relay (owner token, from this Mac only). The secrets go to the Keychain and are never returned. Does not turn remote access on.',
+        body: ImportRelayTunnelRequestSchema,
+        response: { 200: RelayStatusSchema, ...errorResponses },
+      },
+    },
+    (req) => {
+      // The LAN port is plain HTTP, so a private key must not cross the network to get here.
+      if (!isLoopback(req.socket.remoteAddress)) {
+        throw new ServiceError(403, 'forbidden', 'the tunnel can only be set up on this Mac');
+      }
+      return relay.importTunnel(req.body);
+    },
   );
 
   app.post(

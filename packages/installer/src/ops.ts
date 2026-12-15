@@ -30,9 +30,10 @@ export interface Deps {
   /** Copy a directory tree preserving symlinks and attributes (ditto on macOS). */
   copyTree(from: string, to: string): Promise<void>;
   httpJson(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'PUT',
     url: string,
     headers?: Record<string, string>,
+    body?: string,
   ): Promise<{ status: number; body: unknown }>;
   portBusy(port: number): Promise<boolean>;
   /** Monotonic-enough clock in ms; injected so tests never really wait. */

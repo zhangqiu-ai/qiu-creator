@@ -20,6 +20,7 @@
     "dev": "tsx watch src/main.ts",
     "start": "node --import tsx src/main.ts",
     "build": "tsx scripts/build.ts",
+    "build:frpc": "tsx scripts/build-frpc.ts",
     "build:ocr": "tsx scripts/build-ocr.ts",
     "start:dist": "dist/bin/node dist/server.mjs",
     "asset:register": "tsx scripts/register-asset.ts",

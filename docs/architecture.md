@@ -1551,9 +1551,9 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
   - `report`（QC-096）：`POST /api/v1/agents/status`，回報自己的即時狀態。只要有 `import`、`write`、`propose` 任一個就行：能改東西的 Agent 都能說自己在做什麼；只有 `read` 的不行，因為唯讀的 Agent 不會在作品上「工作」。主權杖回 403（它不是 Agent）。`GET /api/v1/agents/activity` 只限主權杖。
   - 未列出的 `/api` 路由（包括之後新增的）預設只有主權杖能用，不會在無意間開放給 Agent。
 
-## 公網中轉入口（外出連線，階段 1）
+## 公網中轉入口（外出連線，階段 1、4）
 
-設計與理由見[中轉方案](mobile-relay-plan.md)。這一階段只有 Mac 服務端：隧道程式（frpc）的啟動與監看、Mac 設定頁屬於階段 4，App 端屬於階段 2 之後。**預設關閉**，沒有接上任何真實中轉。程式在 `services/mac-server/src/relay/`，契約在 `packages/contracts/src/relay.ts`。
+設計與理由見[中轉方案](mobile-relay-plan.md)。這裡是 Mac 服務端：入口、隧道程式（frpc）、自檢與防睡眠。**預設關閉**。程式在 `services/mac-server/src/relay/`，契約在 `packages/contracts/src/relay.ts`。
 
 ### 一條連線怎麼進來
 
@@ -1584,7 +1584,8 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 | 方法 | 路徑 | 誰可以 | 說明 |
 | --- | --- | --- | --- |
 | GET／PATCH | `/api/v1/relay` | 主權杖 | 狀態（含連線數與異常提示）；開關與中轉位址 |
-| POST | `/api/v1/relay/check` | 主權杖 | 立即自檢並重連隧道；階段 4 完成前回 409 `relay_unavailable` |
+| POST | `/api/v1/relay/check` | 主權杖 | 立即自檢；隧道斷線時先重連，最多等 10 秒。外出連線沒在執行時回 409 `relay_unavailable` |
+| PUT | `/api/v1/relay/tunnel` | 主權杖，只收本機來源 | 匯入隧道設定與機密，不會打開外出連線。由 `deploy/qc.sh relay-import` 呼叫 |
 | POST | `/api/v1/relay/authority/reset` | 主權杖 | 換 CA，所有憑證作廢 |
 | POST | `/api/v1/devices/certificate-codes` | 主權杖 | 產生一次性代碼與 `qiu-creator://` 連結 |
 | DELETE | `/api/v1/devices/certificate-codes` | 主權杖 | 作廢目前顯示的代碼 |
@@ -1595,7 +1596,32 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 
 這些路由都不在白名單上，只能從區網或 Tailscale 呼叫。狀態 `state` 是 `off`、`disabled`（`CREATORHUB_RELAY=off`）、`listening` 或 `error`（`not_configured`、`keys_unavailable`、`listen_failed`）。入口出錯不會讓服務停下來。
 
-`listening` 只代表本機入口開著，手機連不連得進來要看 `tunnel`。隧道管理屬於階段 4，在那之前 `tunnel` 固定是 `disconnected`（沒在監聽時為 null），`check` 與 `relay_ip` 是 null，`sleep` 是 `off`。狀態改變沒有 SSE 事件，設定頁開著時自行輪詢。
+`listening` 只代表本機入口開著，手機連不連得進來要看 `tunnel`。沒有匯入隧道設定時開啟，`error` 是 `not_configured`；Keychain 讀不到隧道機密時是 `keys_unavailable`。狀態改變沒有 SSE 事件，設定頁開著時自行輪詢。
+
+### 隧道程式（frpc）
+
+程式在 `tunnel.ts` 與 `tunnel-config.ts`，數據依據見[階段 0 結論](evidence/mobile-relay-frp.md)。
+
+- **跟著入口開關。** 入口開始監聽後才啟動，關閉外出連線、改中轉位址、重設 CA、服務結束時一起停。停止先送 SIGTERM，0.5 秒後強制結束。
+- **服務異常退出也不會留下 frpc。** 每個 frpc 旁邊有一個很小的 `/bin/sh` 看守程序，服務一消失，它的輸入就結束，接著結束 frpc 並刪掉檔案。服務每次啟動也會清掉上次留下的，即使外出連線是關的；只結束命令列帶著自己執行期資料夾的程序，不會誤殺重用同一個 PID 的其他程式。
+- **重連。** frpc 斷線後自己重連（心跳 5 秒、逾時 15 秒）。時鐘跳動超過 15 秒視為睡眠，醒來立刻重啟。每次重啟後 3 秒沒連上就再重啟，最多持續 30 秒，之後交給 frpc 自己重試。frpc 自己退出時，依 1、2、4 到 30 秒的間隔重開。
+- **`tunnel` 的值。** 從 frpc 的日誌判斷：第一次連線中是 `starting`，連上是 `connected`，其他是 `disconnected`。
+- **機密。** 權杖、隧道 CA、用戶端憑證與私鑰是 Keychain 的一個項目（`tunnel`，與 CA 同一個服務名）。SQLite 的 `app_settings.relay_tunnel` 只有中轉 IP 與控制埠。frpc 只能讀檔案，所以執行時寫到系統暫存區的 `qiu-creator-relay-<資料夾識別碼>/`（資料夾 0700、檔案 0600），停止後刪除；不放在資料夾裡，免得進備份。
+- **匯入走 API，不直接寫 Keychain。** 由別的程式建立的 Keychain 項目，服務讀取時系統會跳授權視窗。
+- 手機連的埠就是 frps 的 `remotePort`。只改 `relay.port` 而沒有同步改 frps 的 `allowPorts`，隧道會被拒絕。
+- 日誌只寫連上、斷線、被拒絕等固定句子，不寫 frpc 的原始輸出。
+
+### 自檢
+
+`check` 由 Mac 用中轉網域從外面連回自己，涵蓋 DNS、中轉、隧道、我們 CA 的 TLS 與入口。時機：隧道連上時（包含喚醒後）、換網路時、每 5 分鐘，以及呼叫 `relay/check`。大量傳輸進行中時跳過，手動呼叫除外。
+
+- `latency_ms` 是 3 次 TLS 握手時間的中位數。超過 300 毫秒是 `slow`，通常代表走了代理；任何一次不通是 `failed`。不量 TCP 連線時間，因為本機代理會自己先回應。
+- 自檢憑證只在記憶體，不在 `device_certificates`。入口認得它，只回 `ok` 就斷線，不會進到 HTTP，也不算連線或 TLS 失敗。這取代方案裡「只能呼叫 `/health` 的憑證」。
+- 結果還沒有放進 `GET /session`；方案中「連線走 `utun` 介面」的判斷沒有做。中轉位址落在假 IP 段（198.18.0.0/15）時，匯入就會拒絕。
+
+### 防睡眠
+
+入口執行時，接電源就用 `caffeinate -i` 阻止閒置睡眠（`sleep: active`），螢幕照常關閉。用電池時不阻止（`on_battery`）。每 30 秒看一次電源，所以拔掉電源後最多約 30 秒才放開。判斷不出電源時不阻止（`off`）。它和執行任務時的 `SleepGuard` 分開。
 
 ### 限流
 

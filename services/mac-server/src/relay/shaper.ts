@@ -75,6 +75,7 @@ export class BandwidthShaper {
   private timer: NodeJS.Timeout | undefined;
   private interactiveRequests = 0;
   private lastInteractive = -Infinity;
+  private lastMedia = -Infinity;
   /** Lowered when the relay turns out slower than expected (a busy website). */
   private ceiling: number;
   private slowInRow = 0;
@@ -88,6 +89,11 @@ export class BandwidthShaper {
     this.ceiling = this.options.totalRate;
     this.total = new Bucket(this.now());
     this.media = new Bucket(this.now());
+  }
+
+  /** Something large went through within `quietMs`, so the link may be full. */
+  get mediaActive(): boolean {
+    return this.now() - this.lastMedia < this.options.quietMs;
   }
 
   /** Bytes per second media may use right now. */
@@ -105,6 +111,7 @@ export class BandwidthShaper {
   /** Resolves when `bytes` (at most `CHUNK_BYTES`) may be sent. */
   acquire(traffic: TrafficClass, bytes: number): Promise<void> {
     if (traffic === 'interactive') this.lastInteractive = this.now();
+    else this.lastMedia = this.now();
     return new Promise((grant) => {
       this.queues[traffic].push({ bytes, grant });
       this.pump();

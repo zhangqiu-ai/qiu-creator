@@ -6,6 +6,7 @@ import type { KeyPairPem } from './authority.js';
 import { addressKey, parseProxyHeader } from './proxy-protocol.js';
 import { RelaySocket } from './relay-socket.js';
 import type { RelayRuntime } from './runtime.js';
+import { SELF_CHECK_REPLY } from './self-check.js';
 
 /** Only the tunnel client on this Mac may connect. Not configurable. */
 const LISTEN_HOST = '127.0.0.1';
@@ -33,6 +34,8 @@ export class RelayListener {
   private readonly raw = new Set<net.Socket>();
   private readonly verified = new Map<RelaySocket, string>();
   private closed = false;
+  /** Fingerprint of the certificate this Mac checks the relay with; it gets no further than that. */
+  selfCheck: string | null = null;
 
   constructor(
     private readonly runtime: RelayRuntime,
@@ -179,13 +182,21 @@ export class RelayListener {
     const peer = this.peers.get(socket.remotePort ?? -1);
     const presented = socket.getPeerCertificate();
     // TLS only proved the signature; SQLite decides whether it may still be used.
-    const certificate =
+    const fingerprint =
       this.closed || !socket.authorized || !('raw' in presented)
         ? null
-        : this.runtime.certificates.usable(
-            presented.serialNumber.toLowerCase(),
-            createHash('sha256').update(presented.raw).digest('hex'),
-          );
+        : createHash('sha256').update(presented.raw).digest('hex');
+    if (peer !== undefined && fingerprint !== null && fingerprint === this.selfCheck) {
+      peer.verified = true;
+      socket.on('error', () => socket.destroy());
+      socket.setTimeout(this.runtime.limits.handshakeMs, () => socket.destroy());
+      socket.end(SELF_CHECK_REPLY);
+      return;
+    }
+    const certificate =
+      fingerprint === null
+        ? null
+        : this.runtime.certificates.usable(presented.serialNumber.toLowerCase(), fingerprint);
     if (peer === undefined || certificate === null) {
       socket.destroy();
       return;

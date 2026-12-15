@@ -67,6 +67,7 @@ async function startWith(prepare: (app: FastifyInstance) => void): Promise<TestS
     relay: {
       secrets: new MemoryPublishSecretStore(),
       port: 0,
+      tunnel: null,
       limits: { requestsPerMinute: 10_000, connectionsPerMinutePerIp: 10_000 },
     },
     config: { home, token: TEST_TOKEN },
