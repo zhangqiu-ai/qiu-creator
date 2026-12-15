@@ -936,3 +936,27 @@ qc-backend 提出：0029 的 trigger 呼叫 `search_fold`／`search_pinyin`，9d
   - 一般：`deploy/qc.sh rollback --yes`（服務回 `server.prev`，App 回 `app.prev`）。
   - 因 0037 已套用，回滾前先在停止服務的資料庫上執行 0037 的還原 SQL（`services/mac-server/src/db/migrations.ts` 的 `DEVICE_CERTIFICATES_ROLLBACK_SQL`），或直接用上述備份還原整個資料目錄。**這次都沒有執行。**
 - **NOT_VERIFIED：** 現有手機的實機連線（資料庫裡配對紀錄筆數不變，沒有用手機實測）；App 畫面逐頁檢查（只確認程序健康）；外出連線開啟後的行為；0037 的還原 SQL 實跑。
+
+## 發版 80e802ff（2026-12-15）：Mac 部署、iPhone TestFlight 0.2.0 (25)、中轉就緒
+
+- **內容：** 手機端外出連線（登記、連線頁、診斷、外出看圖與影片）、Mac 中轉入口的路徑處理、整條鏈路的自動測試；沒有新的 migration（資料庫維持 0037）。第一次嘗試 `760a4d1d` 因 typecheck 與單元測試紅燈沒有部署，修正後以 `80e802ff` 重做。
+- **打包：** `pnpm install --frozen-lockfile`、service `pnpm build` 與 `pnpm build:frpc`（frpc 以固定 SHA-256 核對）、`pnpm package`；`codesign --verify --deep --strict` 通過；工作樹乾淨。
+- **`pnpm gate --app`**（12:47 起，1757 s，開始負載 4.5）：
+  - typecheck 24 s、lint 65 s、format 20 s，全綠。
+  - 單元測試 2222 passed／0 failed／2225 total（14 個套件，不含 apps/mobile 的輸出格式；90 s）。略過項目：`mac-server test/bot-loopx.test.ts` 2/6、`test/bot.test.ts` 1/22（既有的環境略過）。`relay-phone.test.ts` 13 項全部執行、0 略過；`relay-tunnel.test.ts` 16 項全部通過（用真的 frpc）。
+  - apps/mobile 單元測試另計：360 passed／0 failed／0 skipped。
+  - e2e 一般 303／0／11 skipped／314（1095 s）；動效 303／0／11／314（1560 s）；v1 退路 213／0／10／223（507 s）。一般與動效 total 相同；lane 開始負載 7.5，結束 15.4。
+- **部署前：** LoopX 三個檔案與環境一致，doctor 通過；`~/CreatorHub` 完整備份 `~/CreatorHub-backups/20261215T…-pre-80e802ff`（1.0 GB，與原資料逐檔比對相同，備份庫完整性 ok、作品 45、schema 0037）。
+- **關閉 App 的判斷：** 系統閒置約 20011 秒，比 App 重開後的執行時間（3 小時 12 分）長，表示重開後沒人碰過；再用 AppleEvent 正常結束（沒有 kill）。
+- **部署：** `deploy/qc.sh upgrade --yes` 成功，installer 備份 `20261215T213758825Z-manual`；上一版服務保留為 `server.prev`（`8829ca08`），舊 App 為 `app.prev`。
+- **部署後確認：** `/health` 回報 `80e802ff`；launchd running，plist 仍有 `CREATORHUB_LAUNCHED_BY`、`CREATORHUB_LOOPX_DIR`；資料庫各表筆數與部署前完全一致（schema 維持 0037）；服務目錄與 App 的 `build-info`、`app.asar`、`frpc` 與建置一致；簽章通過；不帶權杖 GET `/api/v1/session` 回 401；錯誤日誌 0 bytes；App 用 `open -g /Applications/qiu-creator.app` 重開，渲染程序 CPU 0.1%。外出連線維持關閉：沒有 frpc 程序、沒有 8443 監聽。
+- **TestFlight：** `testflight_internal` 工作流 11 步全部成功，build **25**（0.2.0），Apple 處理 VALID，內部 `IN_BETA_TESTING`、外部 `NOT_APPLICABLE`，沒有送外部審核。
+- **中轉就緒：**
+  - `deploy/qc.sh relay-import --yes` 成功，隧道設定與機密由服務自己存進 Keychain；沒有跳出授權視窗；匯入後外出連線仍關閉、沒有 frpc 程序。明文檔先保留，等使用者實際連通後再刪。
+  - 中轉主機的 frps 改為對外監聽（先備份設定，只重啟 frps，沒動網站與其他服務）。
+  - 從這台 Mac 以實體網卡（繞過 Shadowrocket）對外確認：**不帶用戶端憑證被拒絕**（`certificate required`）；**帶正確憑證但權杖錯誤被拒絕**（主機日誌看到真實公網來源 IP 與權杖不符）；**公開代理埠連不上**（被拒絕，因為外出連線關著、沒有代理）。
+  - 改動前後主機上的網站、反向代理、容器（5 個、狀態雜湊相同）、可用記憶體都沒有變差。
+- **還原：**
+  - Mac：`deploy/qc.sh rollback --yes`（本次沒有 migration，不需要資料庫還原）；或用上述備份還原資料目錄。
+  - 中轉主機：把 frps 設定改回只聽回環並重啟 frps（設定備份在主機的設定目錄）；完整移除步驟見 [中轉安裝紀錄](mobile-relay-ecs.md)。
+- **NOT_VERIFIED：** iPhone 實機安裝 build 25 與外出連線實際連通（包含帶正確憑證與權杖的完整登入與公網來源 IP 的 PROXY 結果）；Mac App 逐頁畫面；明文檔刪除（待使用者連通後）。
