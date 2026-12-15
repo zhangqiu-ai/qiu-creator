@@ -258,6 +258,10 @@ export class WorkTrash {
       this.works.deleteRecords(target);
       this.feed?.record('work', target.id, 'work.deleted', { removal, reason });
     })();
+    fs.rmSync(this.layout.abs(this.layout.mediaVariantsRel(target.id)), {
+      recursive: true,
+      force: true,
+    });
     // External works: the folder only holds snapshots. The file is never touched.
     if (kept) {
       try {

@@ -148,6 +148,7 @@ $CREATORHUB_HOME（預設 ~/CreatorHub；開發與測試一律用臨時目錄）
     <原檔名>.<依內容判定的副檔名>  # 上傳的素材，Finder 可直接打開；以 sha256 去重，多個作品共用
   cache/                       # 可整個刪除，需要時重建
     thumbnails/<asset-id>.webp # 圖片縮圖（最長邊 512px）
+    media-variants/<素材或作品 id>/ # 給手機的小圖（400px）與預覽圖（1600px），見「小圖與預覽圖」
   data/
     creatorhub.sqlite          # WAL 模式
     api-token                  # 自動產生的權杖（0600），未設 CREATORHUB_TOKEN 時使用
@@ -256,12 +257,12 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | GET | `/api/v1/works/:id/thumbnail?v=` | 作品庫卡片圖（WebP，最長邊 512），`ETag` 是卡片的 `version`，`v` 相符時可長期快取；404 `thumbnail_unavailable`（QC-061） |
 | PUT | `/api/v1/works/:id/thumbnail-frame?version=&source=&time_seconds=` | App 上傳截取的視頻幀（JPEG／PNG／WebP，≤ 2 MiB，伺服器實際解碼驗證），存成卡片圖快取；需要 `write`（QC-061） |
 | GET | `/media/v1/works/:id/thumbnail?exp&p&sig&v` | 卡片圖的簽名網址（列表的 `card_image.url`），不需 Authorization（QC-061） |
-| GET | `/api/v1/works/:id/media` | 解析 Markdown 引用的圖片／影音，回每項狀態與簽名網址；外部作品的引用登記成素材 |
+| GET | `/api/v1/works/:id/media` | 解析 Markdown 引用的圖片／影音，回每項狀態與簽名網址；圖片另有 `small_url`、`preview_url`、`cache_key`；外部作品的引用登記成素材 |
 | POST | `/api/v1/works/:id/media/attach` | 把素材複製進託管作品的 `assets/`、連結到作品，回 `src` 給 `![](src)` 用（QC-039）；文章不寫 Markdown；貼圖與視頻作品同時寫進 front matter（QC-102）；外部作品回 409 `attach_external_unsupported` |
 | GET | `/api/v1/works/:id/files/*` | 以 Bearer 讀作品內的媒體檔，支援 Range（規則同簽名路由） |
-| POST | `/api/v1/media/signed-urls` | 為素材（`stream`／`thumbnail`）簽發短期網址 |
-| GET | `/media/v1/works/:id/files/*?exp&p&sig` | 簽名媒體檔，不需 Authorization，支援 Range |
-| GET | `/media/v1/assets/:id/{stream,thumbnail}?exp&p&sig` | 簽名素材串流與縮圖 |
+| POST | `/api/v1/media/signed-urls` | 為素材（`stream`／`thumbnail`／`small`／`preview`）簽發短期網址，並回 `cache_key` |
+| GET | `/media/v1/works/:id/files/*?exp&p&sig[&variant]` | 簽名媒體檔，不需 Authorization，支援 Range；`variant`（`small`／`preview`）改回圖片的縮小版 WebP，不支援 Range |
+| GET | `/media/v1/assets/:id/{stream,thumbnail,small,preview}?exp&p&sig` | 簽名素材串流、縮圖、小圖與預覽圖 |
 | GET | `/api/v1/assets/:id/stream` | 素材串流，支援 Range |
 | POST | `/api/v1/assets/uploads?filename=` | 直傳（`application/octet-stream`，≤ 32 MiB）；新素材 201、重複內容 200 並帶 `deduplicated: true` |
 | POST／HEAD／PATCH | `/api/v1/assets/uploads/tus[/:id]` | tus 1.0.0 可續傳上傳；最後一塊 PATCH 回 200 與素材 JSON |
@@ -1550,6 +1551,21 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
   - `GET /api/v1/session` 任何有效權杖都能讀（`any`），讓 Agent 知道自己能用哪些工具，以及是否能直接修改正文（QC-123 起等於有 `write`）、限定哪些項目（QC-087、QC-089）。
   - `report`（QC-096）：`POST /api/v1/agents/status`，回報自己的即時狀態。只要有 `import`、`write`、`propose` 任一個就行：能改東西的 Agent 都能說自己在做什麼；只有 `read` 的不行，因為唯讀的 Agent 不會在作品上「工作」。主權杖回 403（它不是 Agent）。`GET /api/v1/agents/activity` 只限主權杖。
   - 未列出的 `/api` 路由（包括之後新增的）預設只有主權杖能用，不會在無意間開放給 Agent。
+
+## 小圖與預覽圖（外出連線，階段 3b）
+
+給慢速連線用的圖片縮小版，理由見[中轉方案 8.4](mobile-relay-plan.md)。程式在 `src/media/image-variants.ts`，規格在 contracts 的 `MEDIA_VARIANTS`。
+
+| 規格 | 最長邊 | 品質 | 用途 | 中轉的優先級 |
+| --- | --- | --- | --- | --- |
+| `small` | 400 | WebP 70 | 列表、素材格 | 互動級 |
+| `preview` | 1600 | WebP 75 | 正文圖片、點開大圖時先看 | 媒體級 |
+
+- 只有圖片有；影片與音訊回 404。不會放大，動畫只取第一格，原檔只讀。解不開的圖回 404 `thumbnail_unavailable`。
+- 第一次請求時產生，同時最多產生 2 張，相同的請求只產生一次。檔名含來源檔大小與修改時間的雜湊，檔案改過就重新產生並刪掉舊的；素材或作品永久刪除時一起清掉。
+- **素材**走 `/media/v1/assets/:id/{small,preview}`，簽名綁定規格。
+- **正文圖片**常常沒有素材 id，所以由 `GET /works/:id/media` 直接給網址：同一條檔案路由加 `variant`。簽名不涵蓋 `variant`，因為拿得到原圖的人本來就能看縮小版。
+- **`cache_key`** 是給用戶端磁碟快取用的鍵，內容沒變就不變，和簽名、到期時間、路線無關。素材的鍵用 sha256，已含規格；正文圖片的鍵用檔案大小與修改時間，用在縮小版時由用戶端加上 `:small`、`:preview`。
 
 ## 公網中轉入口（外出連線，階段 1）
 

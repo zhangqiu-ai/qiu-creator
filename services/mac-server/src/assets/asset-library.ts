@@ -481,6 +481,7 @@ export class AssetLibrary {
     })();
     if (managed) this.removeManagedFiles(row);
     fs.rmSync(this.layout.abs(this.layout.thumbnailRel(row.id)), { force: true });
+    this.assets.variants.drop(row.id);
     return { id: row.id, removal, markdown_referrers: referrers };
   }
 

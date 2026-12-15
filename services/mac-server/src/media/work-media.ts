@@ -6,9 +6,12 @@ import type {
   AssetRecord,
   MarkdownReferrer,
   MediaRef,
+  MediaVariant,
+  SignedAssetVariant,
   WorkMediaResponse,
 } from '@qiu-creator/contracts';
 import { SIGNED_MEDIA_PREFIX } from '@qiu-creator/contracts';
+import { sha256Hex } from '@qiu-creator/domain';
 import { fileTypeFromBuffer } from 'file-type';
 import { fdStreamTarget, type AssetService, type StreamTarget } from '../assets/asset-service.js';
 import { ServiceError } from '../errors.js';
@@ -23,6 +26,7 @@ import type { Layout } from '../layout.js';
 import type { MediaContext, WorkService } from '../works/work-service.js';
 import { allowedMedia, type DetectedMedia, type SizeLimits } from './detect.js';
 import { classifyRef, extractMediaRefs } from './markdown-refs.js';
+import { sourceVersion, type VariantFile } from './image-variants.js';
 import { encodePathSegments, type MediaUrlSigner } from './url-signer.js';
 
 /** Bytes `file-type` needs to identify every allowed format. */
@@ -42,7 +46,7 @@ export function workThumbnailPath(workId: string): string {
   return `${SIGNED_MEDIA_PREFIX}/works/${workId}/thumbnail`;
 }
 
-export function assetMediaPath(assetId: string, variant: 'stream' | 'thumbnail'): string {
+export function assetMediaPath(assetId: string, variant: SignedAssetVariant): string {
   return `${SIGNED_MEDIA_PREFIX}/assets/${assetId}/${variant}`;
 }
 
@@ -111,6 +115,33 @@ export class WorkMediaService {
 
   /** Open a root-relative media file of a work for streaming (bearer and signed routes). */
   async openWorkFile(workId: string, rel: string): Promise<StreamTarget> {
+    const { file, media } = await this.openServable(workId, rel);
+    return fdStreamTarget(file.fd, file.size, media.mime);
+  }
+
+  /** A `small` or `preview` copy of an image of a work; same rules as `openWorkFile`. */
+  async workFileVariant(workId: string, rel: string, variant: MediaVariant): Promise<VariantFile> {
+    const { file, media } = await this.openServable(workId, rel);
+    fs.closeSync(file.fd);
+    if (media.kind !== 'image') {
+      throw new ServiceError(404, 'not_found', 'only images have smaller copies');
+    }
+    return this.assets.variants.file(
+      {
+        ownerId: workId,
+        name: rel,
+        absPath: file.absPath,
+        size: file.size,
+        mtimeMs: file.mtimeMs,
+      },
+      variant,
+    );
+  }
+
+  private async openServable(
+    workId: string,
+    rel: string,
+  ): Promise<{ file: ContainedFile; media: DetectedMedia }> {
     const ctx = this.works.mediaContext(workId);
     if (normalizeContainedPath('', rel) !== rel || !allowedByPrefix(ctx, rel)) {
       throw new ServiceError(403, 'path_rejected', 'this path is not servable for the work');
@@ -129,7 +160,7 @@ export class WorkMediaService {
       }
       throw new ServiceError(404, 'not_found', 'file not found');
     }
-    return fdStreamTarget(opened.file.fd, opened.file.size, opened.media.mime);
+    return opened;
   }
 
   /**
@@ -182,6 +213,9 @@ export class WorkMediaService {
       mime_type: null,
       bytes: null,
       url: null,
+      small_url: null,
+      preview_url: null,
+      cache_key: null,
     };
     const cls = classifyRef(src);
     if (cls.type !== 'local') return { ...ref, status: cls.type };
@@ -208,6 +242,8 @@ export class WorkMediaService {
         const managedRel = path.join(this.layout.workDirRel(ctx.workId), ...rel.split('/'));
         assetId = this.assets.findManagedByPath(managedRel)?.id ?? null;
       }
+      const { url } = this.signer.sign(workFilePath(ctx.workId, rel), principalId, expiresAt);
+      const image = media.kind === 'image';
       return {
         src,
         status: 'resolved',
@@ -216,7 +252,10 @@ export class WorkMediaService {
         kind: media.kind,
         mime_type: media.mime,
         bytes: file.size,
-        url: this.signer.sign(workFilePath(ctx.workId, rel), principalId, expiresAt).url,
+        url,
+        small_url: image ? `${url}&variant=small` : null,
+        preview_url: image ? `${url}&variant=preview` : null,
+        cache_key: `work:${ctx.workId}:${sha256Hex(rel).slice(0, 16)}:${sourceVersion(file)}`,
       };
     } finally {
       fs.closeSync(file.fd);

@@ -112,13 +112,16 @@ export const RELAY_UPLOADS: ReadonlySet<string> = new Set([
 
 const MEDIA_ROUTES: ReadonlySet<string> = new Set([
   ...RELAY_UPLOADS,
-  `GET ${SIGNED_MEDIA_PREFIX}/works/:id/files/*`,
   `GET ${SIGNED_MEDIA_PREFIX}/image-candidates/:jobId/:index`,
 ]);
 
 export function trafficClassOf(method: string, route: string, variant: unknown): TrafficClass {
+  // Only list-sized pictures go ahead of media; a `preview` waits its turn (6.1).
   if (route === `${SIGNED_MEDIA_PREFIX}/assets/:id/:variant`) {
-    return variant === 'thumbnail' ? 'interactive' : 'media';
+    return variant === 'thumbnail' || variant === 'small' ? 'interactive' : 'media';
+  }
+  if (route === `${SIGNED_MEDIA_PREFIX}/works/:id/files/*`) {
+    return variant === 'small' ? 'interactive' : 'media';
   }
   return MEDIA_ROUTES.has(`${method} ${route}`) ? 'media' : 'interactive';
 }

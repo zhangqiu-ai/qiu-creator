@@ -44,6 +44,22 @@ async function heic(width: number, height: number, orientation: number): Promise
 }
 
 describe.runIf(process.platform === 'darwin')('HEVC thumbnails (QC-251)', () => {
+  it('renders several sizes of one HEIC file at the same time', async () => {
+    const dir = tempDir();
+    const source = path.join(dir, 'source.heic');
+    fs.writeFileSync(source, await heic(1200, 900, 1));
+    const widths = await Promise.all(
+      [undefined, { maxEdge: 400, quality: 70 }, { maxEdge: 1600, quality: 75 }].map(
+        async (spec, i) => {
+          const target = path.join(dir, `${String(i)}.webp`);
+          await renderThumbnail(source, target, spec);
+          return (await sharp(target).metadata()).width;
+        },
+      ),
+    );
+    expect(widths).toEqual([512, 400, 1200]);
+  });
+
   it('renders concurrent HEIC sources even when sharp has no HEVC error details', async () => {
     const dir = tempDir();
     const data = await heic(64, 48, 1);

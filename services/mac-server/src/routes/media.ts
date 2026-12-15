@@ -4,7 +4,9 @@ import {
   IdSchema,
   SignedAssetUrlsRequestSchema,
   SignedAssetUrlsResponseSchema,
+  MediaVariantSchema,
   SIGNED_MEDIA_PREFIX,
+  SignedAssetVariantSchema,
   WorkIdParamsSchema,
   WorkMediaResponseSchema,
   AttachWorkMediaRequestSchema,
@@ -43,7 +45,7 @@ export const SignedQuerySchema = z.object({
 });
 const AssetVariantParamsSchema = z.object({
   id: IdSchema,
-  variant: z.enum(['stream', 'thumbnail']),
+  variant: SignedAssetVariantSchema,
 });
 
 /** Headers for media opened through a signed URL: no caching past expiry, no sniffing, no referrer. */
@@ -53,6 +55,14 @@ export function signedHeaders(reply: FastifyReply, secondsLeft: number): void {
     .header('x-content-type-options', 'nosniff')
     .header('referrer-policy', 'no-referrer')
     .header('content-security-policy', "default-src 'none'; sandbox");
+}
+
+function sendWebp(reply: FastifyReply, file: string): FastifyReply {
+  const body = fs.readFileSync(file);
+  return reply
+    .header('content-type', THUMBNAIL_MIME)
+    .header('content-length', body.length)
+    .send(body);
 }
 
 export function registerMediaRoutes(
@@ -125,24 +135,21 @@ export function registerMediaRoutes(
     {
       schema: {
         description:
-          'Short-lived signed URLs for asset files or thumbnails, for `<img>`/`<video>` elements that cannot send an Authorization header.',
+          'Short-lived signed URLs for asset files, thumbnails or smaller copies (`small`, `preview`; images only), for `<img>`/`<video>` elements that cannot send an Authorization header.',
         body: SignedAssetUrlsRequestSchema,
         response: { 200: SignedAssetUrlsResponseSchema, ...errorResponses },
       },
     },
     (req) => {
       const { variant } = req.body;
-      if (variant !== 'stream' && variant !== 'thumbnail') {
-        // Agreed in the contracts, not served yet: answer like a server that does not know them.
-        throw new ServiceError(400, 'validation_error', `${variant} images are not available`);
-      }
       const principal = requirePrincipal(req.principal);
       const expiresAt = signer.expiry();
       const items = req.body.asset_ids.map((assetId) => {
-        assets.get(assetId); // 404 for unknown assets
+        const { sha256 } = assets.get(assetId); // 404 for unknown assets
         return {
           asset_id: assetId,
           url: signer.sign(assetMediaPath(assetId, variant), principal.id, expiresAt).url,
+          cache_key: `asset:${assetId}:${sha256.slice(0, 16)}:${variant}`,
         };
       });
       return { items, expires_at: expiresAt.toISOString() };
@@ -156,14 +163,20 @@ export function registerMediaRoutes(
     {
       schema: {
         description:
-          'Signed media file of a work (from `GET /api/v1/works/:id/media`). Needs `exp`, `p` and `sig` from the signed URL; supports Range.',
+          'Signed media file of a work (from `GET /api/v1/works/:id/media`). Needs `exp`, `p` and `sig` from the signed URL; supports Range. With `variant` (`small`, `preview`) a smaller WebP copy of an image, without Range; whoever may open the file may open those, so the signature does not cover it.',
         security: [],
         params: WorkFileParamsSchema,
-        querystring: SignedQuerySchema,
+        querystring: SignedQuerySchema.extend({ variant: MediaVariantSchema.optional() }),
       },
     },
     async (req, reply) => {
       const secondsLeft = verify(workFilePath(req.params.id, req.params['*']), req.query);
+      const { variant } = req.query;
+      if (variant !== undefined) {
+        const copy = await media.workFileVariant(req.params.id, req.params['*'], variant);
+        signedHeaders(reply, secondsLeft);
+        return sendWebp(reply, copy.file);
+      }
       const target = await media.openWorkFile(req.params.id, req.params['*']);
       signedHeaders(reply, secondsLeft);
       return sendRanged(req, reply, target);
@@ -203,7 +216,7 @@ export function registerMediaRoutes(
     {
       schema: {
         description:
-          'Signed asset file (`stream`, with Range) or thumbnail (from `POST /api/v1/media/signed-urls`).',
+          'Signed asset file (`stream`, with Range), thumbnail or smaller copy (`small`, `preview`) of an image (from `POST /api/v1/media/signed-urls`).',
         security: [],
         params: AssetVariantParamsSchema,
         querystring: SignedQuerySchema,
@@ -214,11 +227,8 @@ export function registerMediaRoutes(
       const secondsLeft = verify(assetMediaPath(id, variant), req.query);
       signedHeaders(reply, secondsLeft);
       if (variant === 'stream') return sendRanged(req, reply, assets.streamTarget(id));
-      const body = fs.readFileSync(await assets.thumbnailFile(id));
-      return reply
-        .header('content-type', THUMBNAIL_MIME)
-        .header('content-length', body.length)
-        .send(body);
+      if (variant === 'thumbnail') return sendWebp(reply, await assets.thumbnailFile(id));
+      return sendWebp(reply, (await assets.variantFile(id, variant)).file);
     },
   );
 }

@@ -33,7 +33,8 @@ export const MCP_EXCLUDED: Readonly<Record<string, string>> = {
   'GET /api/v1/works/:id/files/*': 'binary file inside a work folder, served to the app',
   'GET /api/v1/works/:id/media':
     'signed URLs for the app to embed images and videos; work_get lists linked assets',
-  'POST /api/v1/media/signed-urls': 'signed URLs for the app to embed media',
+  'POST /api/v1/media/signed-urls':
+    'signed URLs for the app to embed media (originals, thumbnails, small and preview copies)',
   // App helpers.
   'GET /api/v1/works/facets': 'filter-chip counts for the library UI; works_search covers search',
   'GET /api/v1/works/refs': 'id list for the library UI selection; works_search covers search',
