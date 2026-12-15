@@ -69,11 +69,19 @@ interface Request {
 
 const DAY = 86_400_000;
 
+/**
+ * macOS's openssl drops a leading zero from the key in a PKCS#12 file, and Security then reads no
+ * identity from it. Only tests pack keys that way.
+ */
+function newKey(): { publicKey: KeyObject; privateKey: KeyObject } {
+  const pair = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const { d = '' } = pair.privateKey.export({ format: 'jwk' });
+  return Buffer.from(d, 'base64url')[0] === 0 ? newKey() : pair;
+}
+
 function build(request: Request, issuer: Authority | null): Issued {
   const pair =
-    request.publicKey === undefined
-      ? generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
-      : { publicKey: request.publicKey, privateKey: null };
+    request.publicKey === undefined ? newKey() : { publicKey: request.publicKey, privateKey: null };
   const signer = issuer?.key ?? pair.privateKey;
   if (signer === null) throw new Error('a self-signed certificate needs its own key');
   const extensions = [

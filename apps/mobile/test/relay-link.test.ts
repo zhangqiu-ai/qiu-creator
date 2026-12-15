@@ -238,6 +238,7 @@ void describe('this phone and its certificate', async () => {
                   renew_after: '2028-02-13T00:00:00.000Z',
                   last_used_at: null,
                   revoked_at: null,
+                  connected: false,
                 },
                 status: 'pending',
               },

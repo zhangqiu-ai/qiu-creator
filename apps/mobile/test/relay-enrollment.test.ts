@@ -133,6 +133,7 @@ const record = (id: string): DeviceCertificate => ({
   renew_after: '2027-02-13T00:00:00.000Z',
   last_used_at: null,
   revoked_at: null,
+  connected: false,
 });
 
 const FIRST = '0197a000-0000-7000-8000-000000000002';
