@@ -18,6 +18,7 @@ import {
 } from '../lib/assetLibrary';
 import { formatApiError } from '../lib/client';
 import { useSession } from '../state/session';
+import { useAwayMedia } from './useAwayMedia';
 import { useTheme } from '../theme/theme';
 
 interface GridOptions {
@@ -252,6 +253,7 @@ function PictureAttempt({
   onLongPress,
 }: PictureProps) {
   const { client, status, activeServerUrl, reprobeEndpoints } = useSession();
+  const { away } = useAwayMedia();
   const {
     theme: { colors },
   } = useTheme();
@@ -277,7 +279,14 @@ function PictureAttempt({
     }
     dispatch({ type: 'sign' });
     const request = new AbortController();
-    void signImages(client.media, [assetId], preview ? 'stream' : 'thumbnail')
+    const original = () => signImages(client.media, [assetId], preview ? 'stream' : 'thumbnail');
+    const signed =
+      preview && away // The Mac cannot make a preview of every picture; a retry asks for the thumbnail.
+        ? signImages(client.media, [assetId], attempt === 0 ? 'preview' : 'thumbnail').catch(
+            original,
+          )
+        : original();
+    void signed
       .then((urls) => {
         if (request.signal.aborted) return;
         const next = urls[assetId];
@@ -289,7 +298,7 @@ function PictureAttempt({
     return () => {
       request.abort();
     };
-  }, [activeServerUrl, assetId, attempt, client, preview, offline]);
+  }, [activeServerUrl, assetId, attempt, away, client, preview, offline]);
 
   const reason = offline
     ? t('mobile.connStatusOffline')

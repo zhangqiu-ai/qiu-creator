@@ -73,7 +73,7 @@ App 的其他程式只要把 base URL 換成閘道位址。結果 `[實測]`：
 | 中轉機換成假憑證 | App 在握手時中斷，假中轉沒收到任何請求資料 |
 | 同機其他程序不帶隨機碼直接連閘道埠 | 403 |
 
-測試用的是原生 `URLSession`、`AVPlayer`、`WKWebView`，不是跑在正式 App 的 Expo 套件上；套件本身走 http 位址和現在連區網相同，階段 2 要在真 App 上重驗（`NOT_VERIFIED`）。
+上表用的是原生 `URLSession`、`AVPlayer`、`WKWebView`。階段 2 已在 Release 設定的正式 App 上，用 Expo 套件重跑六條路徑與 WebView 內嵌圖片，全部通過 `[實測，模擬器]`。
 
 要處理的細節：
 
@@ -585,7 +585,7 @@ ECS 的 3 Mbps 是出站總量。**下載（ECS → 手機）和上傳（ECS →
 | frp 的 PROXY v2、`tcpMux = false`、斷線與喚醒後的恢復時間、舊連線佔住代理名稱 | 階段 0。這次沒有下載 frp，只查了文件；假中轉是自己寫的 Node 程式 |
 | 隨 App 打包 frpc 的簽名、公證與更新方式 | 階段 0 |
 | 閘道在 iPhone 真機上的暫停、回收、耗電和本機連線權限 | 階段 0、2 |
-| 正式 App 的 Expo 套件走閘道全部正常 | 階段 2 |
+| iPhone 真機的系統日誌是否遮蔽含隨機碼的本機網址（模擬器沒有遮蔽） | 階段 2 |
 | Secure Enclave 在真機、鎖屏與重開機後的行為 | 階段 2 |
 | Shadowrocket 的介面名稱、規則效果，以及「代理」模式是否忽略規則。資料來自社群手冊 | 階段 5，需使用者操作 |
 | frps 在這台機器上的記憶體與 CPU 用量；`bandwidthLimit` 是否同時涵蓋上傳與下載 | 階段 0 |

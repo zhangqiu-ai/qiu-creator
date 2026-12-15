@@ -1,4 +1,5 @@
 import { mt } from '../i18n/memory';
+import { rt } from '../i18n/relay';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type { ChangeEvent } from '@qiu-creator/contracts';
 import React, {
@@ -9,6 +10,7 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { Alert, AppState } from 'react-native';
 import { retireRegistration } from '../lib/reminderReceipts';
@@ -28,6 +30,14 @@ import {
   type ConnectionMode,
   type EndpointRouterState,
 } from '../lib/endpointRouter';
+import { relayGateway, relayLink, relayNative } from '../lib/relay';
+import {
+  relayRoute,
+  type EnrollmentOutcome,
+  type EnrollmentStep,
+  type RelayLinkSnapshot,
+} from '../lib/relayLink';
+import type { RelayInvitation } from '../lib/relayEnrollment';
 import { loadStoredConnection, normalizeServerUrl, saveStoredConnection } from '../lib/storage';
 
 export type ConnectionStatus = 'online' | 'reconnecting' | 'offline' | 'unconfigured';
@@ -55,6 +65,17 @@ export interface SessionContextValue {
   discoveredLanUrls: string[];
   /** Increments whenever the active endpoint URL or route changes. */
   endpointEpoch: number;
+  relay: RelayLinkSnapshot;
+  relayLatencyMs: number | null;
+  relayReachable: boolean | null;
+  relayEnded: boolean;
+  tailscaleUp: boolean | null;
+  enrollForRelay: (
+    invitation: RelayInvitation,
+    signal: AbortSignal,
+    onStep: (step: EnrollmentStep) => void,
+  ) => Promise<EnrollmentOutcome>;
+  dismissRelayNotice: () => void;
   token: string;
   client: CreatorHubClient;
   status: ConnectionStatus;
@@ -81,13 +102,12 @@ const HEALTH_INTERVAL_MS = 30_000;
 const CONSECUTIVE_FAILURES_FOR_OFFLINE = 2;
 const TRANSIENT_RETRY_DELAY_MS = 300;
 const WAKEUP_RETRY_DELAY_MS = 1_500;
+/** The Mac sends a heartbeat every 15 seconds. */
+const SSE_IDLE_TIMEOUT_MS = 45_000;
+const SSE_RECONNECT_DELAY_MS = 5_000;
 
 function hasAnyUrl(lanUrl: string, remoteUrl: string): boolean {
   return lanUrl.trim() !== '' || remoteUrl.trim() !== '';
-}
-
-function isUnconfigured(lanUrl: string, remoteUrl: string, tok: string): boolean {
-  return tok.trim() === '' && !hasAnyUrl(lanUrl, remoteUrl);
 }
 
 const UNCONFIGURED_PING_RESULT: HealthPingResult = {
@@ -105,6 +125,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
     routerRef.current = new EndpointRouter({
       fallbackUrl: '',
       fetch: nativeFetch,
+      relay: relayRoute(relayNative, relayGateway),
     });
   }
   const router = routerRef.current;
@@ -128,7 +149,34 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
   const statusRef = useRef<ConnectionStatus>('unconfigured');
   statusRef.current = status;
   const consecutiveFailuresRef = useRef<number>(0);
+  /** False while the keychain could not say whether this phone is enrolled. */
+  const relayReadRef = useRef(true);
   const inflightBackgroundCheckRef = useRef<Promise<boolean> | null>(null);
+
+  const relay = useSyncExternalStore(relayLink.subscribe, relayLink.snapshot);
+
+  /** Pings the chosen route; on an enrolled phone it also knows when there is none to ping. */
+  const pingRoute = useCallback(
+    async (
+      url: string,
+      tok: string,
+      options?: Parameters<typeof pingMacServer>[2],
+    ): Promise<HealthPingResult> => {
+      const { relayEnrolled, mode, tailscaleUp } = router.getState();
+      if (!relayEnrolled) return pingMacServer(url, tok, options);
+      const off = mode === 'remote' && tailscaleUp === false;
+      if (off || url === '') {
+        const errorMessage = rt(off ? 'tailscaleOffBody' : 'reachFailed');
+        return { ...UNCONFIGURED_PING_RESULT, errorMessage };
+      }
+      const res = await pingMacServer(url, tok, options);
+      // The gateway's own answers say nothing a person could use.
+      return !res.ok && router.getState().activeRoute === 'relay'
+        ? { ...res, errorMessage: rt('reachFailed') }
+        : res;
+    },
+    [router],
+  );
 
   useEffect(() => {
     return router.onChange((next) => {
@@ -148,6 +196,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
   const applyPingResult = useCallback(
     (res: HealthPingResult, hasToken: boolean, options?: { isBackground?: boolean }) => {
       const isBackground = options?.isBackground === true;
+      void relayLink.refresh(res.ok && res.authOk);
 
       if (!hasToken) {
         consecutiveFailuresRef.current = 0;
@@ -169,6 +218,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
         if (res.network !== undefined) {
           void router.applySessionNetwork(res.network);
         }
+        const { activeRoute, activeUrl } = router.getState();
+        if (activeRoute === 'lan') void relayLink.renewIfDue(activeUrl, tokenRef.current);
         return;
       }
 
@@ -203,8 +254,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
 
   const reprobeEndpoints = useCallback(async (): Promise<HealthPingResult> => {
     const activeToken = tokenRef.current.trim();
-    const current = router.getState();
-    if (!hasAnyUrl(current.lanUrl, current.remoteUrl)) {
+    if (!router.hasAnyEndpoint()) {
       consecutiveFailuresRef.current = 0;
       setStatus('unconfigured');
       setLatencyMs(null);
@@ -213,7 +263,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
     }
 
     const best = await router.resolveBestEndpoint();
-    if (best.activeUrl === '') {
+    if (best.activeUrl === '' && !best.relayEnrolled) {
       consecutiveFailuresRef.current = 0;
       setStatus('unconfigured');
       setLatencyMs(null);
@@ -221,79 +271,88 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       return UNCONFIGURED_PING_RESULT;
     }
 
-    const res = await pingMacServer(best.activeUrl, activeToken);
+    const res = await pingRoute(best.activeUrl, activeToken);
     applyPingResult(res, activeToken !== '', { isBackground: false });
     return res;
-  }, [router, applyPingResult]);
+  }, [router, pingRoute, applyPingResult]);
 
-  const runBackgroundCheck = useCallback((): Promise<boolean> => {
-    if (inflightBackgroundCheckRef.current !== null) {
-      return inflightBackgroundCheckRef.current;
-    }
-
-    const task = (async (): Promise<boolean> => {
-      const activeToken = tokenRef.current.trim();
-      const current = router.getState();
-      if (!hasAnyUrl(current.lanUrl, current.remoteUrl) || activeToken === '') {
-        return false;
+  const runBackgroundCheck = useCallback(
+    (options?: { now?: boolean }): Promise<boolean> => {
+      if (inflightBackgroundCheckRef.current !== null) {
+        return inflightBackgroundCheckRef.current;
       }
 
-      const wasOnline = statusRef.current === 'online';
-      const pingOpts = wasOnline
-        ? { retryOnNetworkError: true, retryDelayMs: TRANSIENT_RETRY_DELAY_MS }
-        : undefined;
+      const task = (async (): Promise<boolean> => {
+        const activeToken = tokenRef.current.trim();
+        const current = router.getState();
+        if (!router.hasAnyEndpoint() || activeToken === '') {
+          return false;
+        }
 
-      // When healthy on remote in auto mode, silently check if LAN is back without
-      // disrupting the active remote connection if LAN is unreachable.
-      if (current.mode === 'auto' && current.activeRoute === 'remote' && wasOnline) {
-        const upgraded = await router.probeLanUpgrade();
-        if (upgraded !== null) {
-          const lanPing = await pingMacServer(upgraded.activeUrl, activeToken, pingOpts);
-          if (lanPing.ok) {
-            applyPingResult(lanPing, true, { isBackground: true });
-            return lanPing.authOk;
+        const wasOnline = statusRef.current === 'online';
+        const pingOpts = wasOnline
+          ? { retryOnNetworkError: true, retryDelayMs: TRANSIENT_RETRY_DELAY_MS }
+          : undefined;
+
+        // When healthy on remote in auto mode, silently check if LAN is back without
+        // disrupting the active remote connection if LAN is unreachable.
+        if (current.mode === 'auto' && current.activeRoute !== 'lan' && wasOnline) {
+          const upgraded = await router.probeLanUpgrade(options);
+          if (upgraded !== null) {
+            const lanPing = await pingRoute(upgraded.activeUrl, activeToken, pingOpts);
+            if (lanPing.ok) {
+              applyPingResult(lanPing, true, { isBackground: true });
+              return lanPing.authOk;
+            }
+          }
+
+          const remotePing = await pingRoute(
+            current.activeRoute === 'relay'
+              ? (relayGateway.baseUrl ?? current.activeUrl)
+              : current.activeUrl,
+            activeToken,
+            pingOpts,
+          );
+          if (remotePing.ok) {
+            applyPingResult(remotePing, true, { isBackground: true });
+            return remotePing.authOk;
+          }
+
+          // Remote failed even after fast retry -> probe alternate route before flipping UI.
+          const best = await router.resolveBestEndpoint();
+          const failoverPing =
+            best.activeUrl !== '' && best.activeUrl !== current.activeUrl
+              ? await pingRoute(best.activeUrl, activeToken)
+              : remotePing;
+          applyPingResult(failoverPing, true, { isBackground: true });
+          return failoverPing.ok && failoverPing.authOk;
+        }
+
+        const best = await router.resolveBestEndpoint();
+        if (best.activeUrl === '' && !best.relayEnrolled) return false;
+
+        let res = await pingRoute(best.activeUrl, activeToken, pingOpts);
+        // If currently online and the active route failed with a network error,
+        // try failing over to the alternate route before flipping UI to offline.
+        if (!res.ok && wasOnline && current.mode === 'auto') {
+          const switched = await router.triggerFailover(best.activeRoute);
+          const alternateUrl = router.getActiveUrl();
+          if (switched && alternateUrl !== '' && alternateUrl !== best.activeUrl) {
+            res = await pingRoute(alternateUrl, activeToken);
           }
         }
 
-        const remotePing = await pingMacServer(current.activeUrl, activeToken, pingOpts);
-        if (remotePing.ok) {
-          applyPingResult(remotePing, true, { isBackground: true });
-          return remotePing.authOk;
-        }
+        applyPingResult(res, true, { isBackground: true });
+        return res.ok && res.authOk;
+      })().finally(() => {
+        inflightBackgroundCheckRef.current = null;
+      });
 
-        // Remote failed even after fast retry -> probe alternate route before flipping UI.
-        const best = await router.resolveBestEndpoint();
-        const failoverPing =
-          best.activeUrl !== '' && best.activeUrl !== current.activeUrl
-            ? await pingMacServer(best.activeUrl, activeToken)
-            : remotePing;
-        applyPingResult(failoverPing, true, { isBackground: true });
-        return failoverPing.ok && failoverPing.authOk;
-      }
-
-      const best = await router.resolveBestEndpoint();
-      if (best.activeUrl === '') return false;
-
-      let res = await pingMacServer(best.activeUrl, activeToken, pingOpts);
-      // If currently online and the active route failed with a network error,
-      // try failing over to the alternate route before flipping UI to offline.
-      if (!res.ok && wasOnline && current.mode === 'auto') {
-        const switched = await router.triggerFailover(best.activeRoute);
-        const alternateUrl = router.getActiveUrl();
-        if (switched && alternateUrl !== '' && alternateUrl !== best.activeUrl) {
-          res = await pingMacServer(alternateUrl, activeToken);
-        }
-      }
-
-      applyPingResult(res, true, { isBackground: true });
-      return res.ok && res.authOk;
-    })().finally(() => {
-      inflightBackgroundCheckRef.current = null;
-    });
-
-    inflightBackgroundCheckRef.current = task;
-    return task;
-  }, [router, applyPingResult]);
+      inflightBackgroundCheckRef.current = task;
+      return task;
+    },
+    [router, pingRoute, applyPingResult],
+  );
 
   const refreshHealth = useCallback(async (): Promise<HealthPingResult> => {
     return reprobeEndpoints();
@@ -339,6 +398,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
         Alert.alert(mt('oldDevice'), mt('revokeHint'));
       }
 
+      if (tokenRef.current !== '' && cleanToken !== tokenRef.current) await relayLink.forget();
       router.configure({
         lanUrl: cleanLan,
         remoteUrl: cleanRemote,
@@ -363,7 +423,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
         token: cleanToken,
       });
 
-      if (!hasAnyUrl(cleanLan, cleanRemote)) {
+      if (!router.hasAnyEndpoint()) {
         setStatus('unconfigured');
         setLatencyMs(null);
         setServerVersion(null);
@@ -374,18 +434,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
 
       setStatus('reconnecting');
       const best = await router.resolveBestEndpoint();
-      if (best.activeUrl === '') {
+      if (best.activeUrl === '' && !best.relayEnrolled) {
         setStatus('unconfigured');
         setLatencyMs(null);
         setLastError(null);
         return UNCONFIGURED_PING_RESULT;
       }
 
-      const res = await pingMacServer(best.activeUrl, cleanToken);
+      const res = await pingRoute(best.activeUrl, cleanToken);
       applyPingResult(res, cleanToken !== '', { isBackground: false });
       return res;
     },
-    [router, applyPingResult],
+    [router, pingRoute, applyPingResult],
   );
 
   const updateConnection = useCallback(
@@ -410,6 +470,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
     const isAborted = (): boolean => controller.signal.aborted;
     let coldWakeupTimer: ReturnType<typeof setTimeout> | null = null;
     void loadStoredConnection().then(async (stored) => {
+      relayReadRef.current = await relayLink.attach(router);
       if (isAborted()) return;
       router.configure({
         lanUrl: stored.lanUrl,
@@ -420,10 +481,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       tokenRef.current = stored.token;
       setReady(true);
 
-      if (
-        isUnconfigured(stored.lanUrl, stored.remoteUrl, stored.token) ||
-        !hasAnyUrl(stored.lanUrl, stored.remoteUrl)
-      ) {
+      if (!router.hasAnyEndpoint()) {
         // Stay cleanly idle on first launch on a real device instead of
         // probing 127.0.0.1:7420 and showing a red offline error banner.
         setStatus('unconfigured');
@@ -437,11 +495,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       setStatus('reconnecting');
       const best = await router.resolveBestEndpoint();
       if (isAborted()) return;
-      if (best.activeUrl === '') {
+      if (best.activeUrl === '' && !best.relayEnrolled) {
         setStatus('unconfigured');
         return;
       }
-      const res = await pingMacServer(best.activeUrl, stored.token);
+      const res = await pingRoute(best.activeUrl, stored.token);
       if (isAborted()) return;
       applyPingResult(res, stored.token.trim() !== '', { isBackground: false });
 
@@ -464,7 +522,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
         clearTimeout(coldWakeupTimer);
       }
     };
-  }, [router, applyPingResult, runBackgroundCheck]);
+  }, [router, pingRoute, applyPingResult, runBackgroundCheck]);
 
   // Immediate foreground auto-reconnect, silent LAN upgrade, and 1.5s Tailscale wake-up retry
   useEffect(() => {
@@ -485,11 +543,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       }
       if (prevState !== 'active') {
         clearWakeupTimer();
-        const current = router.getState();
-        if (!ready || !hasAnyUrl(current.lanUrl, current.remoteUrl)) {
+        if (!ready || !router.hasAnyEndpoint()) {
           return;
         }
-        void runBackgroundCheck().then((online) => {
+        const check = async (): Promise<boolean> => {
+          if (!relayReadRef.current) relayReadRef.current = await relayLink.attach(router);
+          return runBackgroundCheck({ now: true });
+        };
+        void check().then((online) => {
           if (online) {
             if (tokenRef.current.trim() !== '') {
               setReconnectTick((tick) => tick + 1);
@@ -518,6 +579,17 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
     };
   }, [ready, router, runBackgroundCheck]);
 
+  // Another network may be home, or may have lost the route in use.
+  useEffect(() => {
+    if (!ready || !relay.enrolled || relayNative === null) return;
+    const subscription = relayNative.addListener('onNetworkChange', () => {
+      if (appStateRef.current === 'active') void runBackgroundCheck({ now: true });
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, [ready, relay.enrolled, runBackgroundCheck]);
+
   // Periodic health check & automatic silent upgrade back to LAN when returning to home Wi-Fi
   useEffect(() => {
     if (!ready || token.trim() === '') return;
@@ -540,6 +612,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
     }
 
     let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     const controller = new AbortController();
     const isAborted = (): boolean => controller.signal.aborted;
 
@@ -589,6 +662,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       const handleSseDrop = () => {
         if (isAborted()) return;
         startPolling();
+        if (router.getState().relayEnrolled) {
+          // Away from home a stream may just end; if its route still works, open it again.
+          void runBackgroundCheck({ now: true }).then((online) => {
+            if (!online || isAborted()) return;
+            reconnectTimer = setTimeout(() => {
+              setReconnectTick((tick) => tick + 1);
+            }, SSE_RECONNECT_DELAY_MS);
+          });
+          return;
+        }
         // Immediately attempt failover to the alternate healthy route so SSE
         // reconnects via endpointEpoch instead of sitting on a dead socket.
         void router.triggerFailover().then((switched) => {
@@ -601,6 +684,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
         await client.events.subscribe(handleEvent, {
           lastEventId: lastSeqRef.current > 0 ? lastSeqRef.current : undefined,
           signal: controller.signal,
+          idleTimeoutMs: router.getState().relayEnrolled ? SSE_IDLE_TIMEOUT_MS : undefined,
         });
         handleSseDrop();
       } catch {
@@ -613,6 +697,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
     return () => {
       controller.abort();
       if (pollTimer !== null) clearInterval(pollTimer);
+      if (reconnectTimer !== null) clearTimeout(reconnectTimer);
     };
   }, [
     ready,
@@ -624,6 +709,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
     router,
     runBackgroundCheck,
   ]);
+
+  const enrollForRelay = useCallback<SessionContextValue['enrollForRelay']>(
+    async (invitation, signal, onStep) => {
+      const outcome = await relayLink.enroll(invitation, tokenRef.current, signal, onStep);
+      if (outcome === 'ok') void reprobeEndpoints();
+      return outcome;
+    },
+    [reprobeEndpoints],
+  );
 
   const value = useMemo<SessionContextValue>(
     () => ({
@@ -640,6 +734,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
       remoteReachable: routerState.remoteReachable,
       discoveredLanUrls: routerState.discoveredLanUrls,
       endpointEpoch: routerState.endpointEpoch,
+      relay,
+      relayLatencyMs: routerState.relayLatencyMs,
+      relayReachable: routerState.relayReachable,
+      relayEnded: routerState.relayEnded,
+      tailscaleUp: routerState.tailscaleUp,
+      enrollForRelay,
+      dismissRelayNotice: relayLink.dismissNotice,
       token,
       client,
       status,
@@ -659,6 +760,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }): Re
     [
       ready,
       routerState,
+      relay,
+      enrollForRelay,
       token,
       client,
       status,

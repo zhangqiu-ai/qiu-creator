@@ -7,6 +7,8 @@ import {
 import { ErrorCodeSchema, type SessionNetwork } from '@qiu-creator/contracts';
 import { fetch as expoFetch } from 'expo/fetch';
 import { t } from '../i18n/index.ts';
+import { rt } from '../i18n/relay.ts';
+import { isAwayLimit } from './awayMedia.ts';
 import { DEFAULT_REMOTE_PROBE_TIMEOUT_MS, normalizeOptionalServerUrl } from './endpointRouter.ts';
 import { normalizeServerUrl } from './storage.ts';
 
@@ -231,6 +233,7 @@ function extractApiErrorDetail(err: ApiError): string | null {
 }
 
 export function formatApiError(err: unknown): string {
+  if (isAwayLimit(err)) return rt('tooLargeAway');
   if (err instanceof ApiError) {
     const detail = extractApiErrorDetail(err);
     if (

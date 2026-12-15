@@ -42,6 +42,8 @@ import {
 import { hapticError, hapticLight, hapticSelection, hapticSuccess } from '../lib/haptics';
 import { flushOfflineDrafts, listOfflineDrafts } from '../lib/offlineDrafts';
 import type { ThemePreference } from '../lib/storage';
+import type { ActiveRoute } from '../lib/endpointRouter';
+import { routeLatency, routeName } from '../lib/routeDisplay';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 
@@ -117,7 +119,7 @@ function extractFriendlyHost(rawUrl: string): string | null {
 }
 
 function deriveMacDisplayName(
-  activeRoute: 'lan' | 'remote',
+  activeRoute: ActiveRoute,
   lanUrl: string,
   remoteUrl: string,
 ): string | undefined {
@@ -142,19 +144,9 @@ export function SettingsScreen({
   const { theme, preference: themePref, setPreference: setThemePref } = useTheme();
   const { colors, isDark } = theme;
   const canvas = isDark ? colors.bg : colors.surface;
-  const {
-    client,
-    status,
-    activeRoute,
-    lanUrl,
-    remoteUrl,
-    latencyMs,
-    lanLatencyMs,
-    remoteLatencyMs,
-    serverVersion,
-    syncMode,
-    changeEpoch,
-  } = useSession();
+  const session = useSession();
+  const { client, status, activeRoute, lanUrl, remoteUrl, serverVersion, syncMode, changeEpoch } =
+    session;
 
   const isConnected = status === 'online';
 
@@ -394,7 +386,7 @@ export function SettingsScreen({
     }
   };
 
-  const effectiveLatency = (activeRoute === 'lan' ? lanLatencyMs : remoteLatencyMs) ?? latencyMs;
+  const effectiveLatency = routeLatency(session);
 
   const { ok: okTint, warn: warnTint, bad: badTint } = colors;
 
@@ -407,8 +399,7 @@ export function SettingsScreen({
           ? badTint
           : colors.ink3;
 
-  const routeShortLabel =
-    activeRoute === 'lan' ? t('mobile.connRouteLan') : t('mobile.connRouteRemote');
+  const routeShortLabel = routeName(session);
 
   const connectionValue =
     status === 'online'

@@ -7,6 +7,7 @@ import { SymbolIcon } from '../components/SymbolIcon';
 import { TabBarIcon } from '../components/TabBarIcons';
 import { t, useLocale } from '../i18n';
 import { subscribeOpenBotScreen } from '../lib/botNavigation';
+import { connectionIntent } from '../lib/connectionIntent';
 import {
   padDestination,
   padSections,
@@ -16,6 +17,7 @@ import {
 } from '../lib/creatorTools';
 import { projectColor } from '../lib/format';
 import { hapticLight, hapticSelection } from '../lib/haptics';
+import { routeLatency, routeName } from '../lib/routeDisplay';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 import { AiBotScreen } from './AiBotScreen';
@@ -28,16 +30,8 @@ import { WorksScreen } from './WorksScreen';
 
 export function PadSplitShell(): React.JSX.Element {
   const labels = toolLabels[useLocale()];
-  const {
-    client,
-    status,
-    activeRoute,
-    latencyMs,
-    lanLatencyMs,
-    remoteLatencyMs,
-    sessionName,
-    changeEpoch,
-  } = useSession();
+  const session = useSession();
+  const { client, status, sessionName, changeEpoch } = session;
   const { theme } = useTheme();
   const { colors, isDark, hairline } = theme;
 
@@ -86,8 +80,8 @@ export function PadSplitShell(): React.JSX.Element {
   const insetCardBg = isDark ? 'rgba(0, 0, 0, 0.22)' : 'rgba(36, 36, 41, 0.04)';
   const insetCardBorder = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(36, 36, 41, 0.07)';
 
-  const effectiveLatency = (activeRoute === 'lan' ? lanLatencyMs : remoteLatencyMs) ?? latencyMs;
-  const routeLabel = activeRoute === 'lan' ? t('mobile.pillLan') : t('mobile.pillRemote');
+  const effectiveLatency = routeLatency(session);
+  const routeLabel = routeName(session);
 
   const dotColor =
     status === 'online'
@@ -144,6 +138,12 @@ export function PadSplitShell(): React.JSX.Element {
     setDestination({ page: 'works' });
     setSelectedWorkId(id);
   }
+
+  useEffect(() =>
+    connectionIntent.subscribe(() => {
+      if (connectionIntent.current() !== null && page !== 'connection') open('connection');
+    }),
+  );
 
   const openConnectionSubView = () => {
     open('connection');
