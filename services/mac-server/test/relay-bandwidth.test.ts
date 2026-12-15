@@ -16,6 +16,7 @@ import {
   connect,
   enableRelay,
   enroll,
+  GATEWAY_PREFIX,
   open,
   pairDevice,
   proxyHeader,
@@ -134,7 +135,7 @@ async function warmConnection(s: TestServer, phone: Phone, port: number) {
         {
           agent,
           method,
-          path: url,
+          path: `${GATEWAY_PREFIX}${url}`,
           headers: {
             authorization: `Bearer ${phone.token}`,
             ...(payload === undefined

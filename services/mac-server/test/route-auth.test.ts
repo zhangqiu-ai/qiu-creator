@@ -10,7 +10,7 @@ import { fixedPower } from '../src/power/power-source.js';
 import { noWakeLocks } from '../src/power/sleep-guard.js';
 import { MemoryPublishSecretStore } from '../src/publishing/secrets.js';
 import { makeTempHome, TEST_TOKEN, type TestServer } from './helpers.js';
-import { enableRelay, enroll, pairDevice, request } from './support/relay.js';
+import { enableRelay, enroll, GATEWAY_PREFIX, pairDevice, request } from './support/relay.js';
 
 let s: TestServer;
 /** Routes whose handlers were about to run. */
@@ -248,6 +248,15 @@ it('through the relay the token must fit the certificate, however the path is sp
     for (const token of [other.token, TEST_TOKEN, null]) {
       const res = await request(s, phone, path, { token });
       expect([path, res.status]).toEqual([path, 401]);
+    }
+  }
+  // Without the gateway's prefix, or with one spelled otherwise, there is no route at all.
+  for (const path of spellings(`/api/v1/works/${work.id}`)) {
+    for (const prefix of ['', GATEWAY_PREFIX.replace('_g', '%5fg'), GATEWAY_PREFIX.repeat(2)]) {
+      for (const token of [phone.token, other.token, TEST_TOKEN, null]) {
+        const res = await request(s, phone, path, { token, prefix });
+        expect([prefix, path, res.status]).toEqual([prefix, path, 404]);
+      }
     }
   }
   expect([...reached]).toEqual([]);

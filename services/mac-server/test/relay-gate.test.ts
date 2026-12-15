@@ -24,6 +24,8 @@ import {
   connect,
   enableRelay,
   enroll,
+  GATEWAY_CODE,
+  GATEWAY_PREFIX,
   open,
   pairDevice,
   proxyHeader,
@@ -315,12 +317,19 @@ describe('what the phone uses', () => {
     const get = (url: string): Promise<number> =>
       new Promise((resolve, reject) => {
         http
-          .get({ agent, path: url, headers: { authorization: `Bearer ${phone.token}` } }, (res) => {
-            res.resume();
-            res.once('end', () => {
-              resolve(res.statusCode ?? 0);
-            });
-          })
+          .get(
+            {
+              agent,
+              path: `${GATEWAY_PREFIX}${url}`,
+              headers: { authorization: `Bearer ${phone.token}` },
+            },
+            (res) => {
+              res.resume();
+              res.once('end', () => {
+                resolve(res.statusCode ?? 0);
+              });
+            },
+          )
           .once('error', reject);
       });
     expect(await get('/api/v1/session')).toBe(200);
@@ -439,7 +448,7 @@ describe('limits', () => {
     socket.on('error', () => undefined);
     const ended = new Promise((resolve) => socket.once('close', resolve));
     socket.write(
-      `POST /api/v1/works HTTP/1.1\r\nhost: x\r\nauthorization: Bearer ${phone.token}\r\n` +
+      `POST ${GATEWAY_PREFIX}/api/v1/works HTTP/1.1\r\nhost: x\r\nauthorization: Bearer ${phone.token}\r\n` +
         'content-type: application/json\r\ncontent-length: 100\r\n\r\n{',
     );
     socket.resume();
@@ -567,6 +576,7 @@ it('logs one line per request without tokens, queries, codes or file names', asy
     new URL(url, s.baseUrl).searchParams.get('sig') ?? 'missing',
     code,
     link,
+    GATEWAY_CODE,
     work.id,
     'PRIVATE KEY',
   ]) {

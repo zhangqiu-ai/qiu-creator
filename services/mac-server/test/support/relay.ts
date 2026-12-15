@@ -20,6 +20,10 @@ import type { TestServer } from '../helpers.js';
 
 export const RELAY_HOST = 'm.example.com';
 
+/** What the gateway in the phone app puts in front of every path. */
+export const GATEWAY_CODE = randomBytes(32).toString('hex');
+export const GATEWAY_PREFIX = `/_g/${GATEWAY_CODE}`;
+
 /** PROXY v2 header as frpc writes it. */
 export function proxyHeader(address = '203.0.113.7'): Buffer {
   const head = Buffer.from([
@@ -198,6 +202,8 @@ export interface RequestOptions extends ConnectOptions {
   token?: string | null;
   headers?: Record<string, string>;
   body?: Buffer | string;
+  /** In front of the path; by default what the phone sends. */
+  prefix?: string;
 }
 
 /** Open one request over its own connection and hand back the live response. */
@@ -214,7 +220,7 @@ export async function open(
       {
         createConnection: () => socket,
         host: RELAY_HOST,
-        path,
+        path: `${options.prefix ?? GATEWAY_PREFIX}${path}`,
         method: options.method ?? 'GET',
         headers: {
           ...(token === null ? {} : { authorization: `Bearer ${token}` }),
