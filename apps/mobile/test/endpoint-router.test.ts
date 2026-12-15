@@ -1,5 +1,7 @@
 import type { FetchLike } from '@qiu-creator/api-client';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
   DEFAULT_FALLBACK_URL,
@@ -8,6 +10,7 @@ import {
   isLoopbackUrl,
   migrateLegacyConnection,
   rewriteMediaOrigin,
+  rewriteRequestOrigin,
 } from '../src/lib/endpointRouter.ts';
 import {
   loadStoredConnection,
@@ -95,22 +98,112 @@ void describe('URL classification, legacy migration, and media origin rewriting'
     );
   });
 
-  await it('rewrites relative and CreatorHub API media URLs without altering external URLs', () => {
+  await it('uses the server’s own signed media prefix', () => {
+    const contracts = readFileSync(
+      path.resolve(import.meta.dirname, '../../../packages/contracts/src/works-media.ts'),
+      'utf8',
+    );
+    assert.match(contracts, /export const SIGNED_MEDIA_PREFIX = '\/media\/v1';/);
     assert.equal(
-      rewriteMediaOrigin('/api/v1/media/signed?sig=abc', 'http://192.168.1.10:7420/'),
-      'http://192.168.1.10:7420/api/v1/media/signed?sig=abc',
+      rewriteMediaOrigin('/media/v1/assets/a1/thumb', 'http://h:1'),
+      'http://h:1/media/v1/assets/a1/thumb',
+    );
+  });
+
+  await it('rewrites the signed media the server really issues (/media/v1) and the API, not external URLs', () => {
+    const LAN = 'http://192.168.1.10:7420';
+    const TS = 'https://studio-mac.ts.net';
+    const sig = '?exp=1790000000&sig=abc%2Bdef';
+    // Relative, as the server returns it.
+    assert.equal(
+      rewriteMediaOrigin(`/media/v1/works/w1/files/img%20a.png${sig}`, `${LAN}/`),
+      `${LAN}/media/v1/works/w1/files/img%20a.png${sig}`,
     );
     assert.equal(
-      rewriteMediaOrigin(
-        'http://192.168.1.10:7420/api/v1/media/signed?sig=abc',
-        'https://studio-mac.ts.net',
-      ),
-      'https://studio-mac.ts.net/api/v1/media/signed?sig=abc',
+      rewriteMediaOrigin(`/media/v1/assets/a1/thumb${sig}`, TS),
+      `${TS}/media/v1/assets/a1/thumb${sig}`,
+    );
+    assert.equal(rewriteMediaOrigin(`/api/v1/works/w1${sig}`, LAN), `${LAN}/api/v1/works/w1${sig}`);
+    // Absolute under the other route: LAN <-> Tailscale both ways.
+    assert.equal(
+      rewriteMediaOrigin(`${LAN}/media/v1/works/w1/thumbnail${sig}`, TS),
+      `${TS}/media/v1/works/w1/thumbnail${sig}`,
     );
     assert.equal(
-      rewriteMediaOrigin('https://cdn.example.com/photo.jpg', 'http://192.168.1.10:7420'),
+      rewriteMediaOrigin(`${TS}/media/v1/works/w1/thumbnail${sig}#t=3`, LAN),
+      `${LAN}/media/v1/works/w1/thumbnail${sig}#t=3`,
+    );
+    assert.equal(rewriteMediaOrigin(`${LAN}/api/v1/works/w1`, TS), `${TS}/api/v1/works/w1`);
+    // External URLs stay.
+    for (const external of [
+      'https://cdn.example.com/photo.jpg',
+      'https://cdn.example.com/static/video.mp4?x=1',
+      'data:image/png;base64,AAAA',
+    ]) {
+      assert.equal(rewriteMediaOrigin(external, LAN), external);
+    }
+  });
+
+  await it('keeps one route prefix when the base URL carries a path (relay) and swaps it cleanly', () => {
+    const RELAY_A = 'http://127.0.0.1:50000/_g/abc';
+    const RELAY_B = 'http://127.0.0.1:50000/_g/xyz/';
+    const LAN = 'http://192.168.1.10:7420';
+    const path = '/media/v1/works/w1/files/a.mp4?exp=1&sig=s';
+    assert.equal(rewriteMediaOrigin(path, RELAY_A), `${RELAY_A}${path}`);
+    // Prefix to another prefix: the old one is not carried over.
+    assert.equal(
+      rewriteMediaOrigin(`${RELAY_A}${path}`, RELAY_B),
+      `http://127.0.0.1:50000/_g/xyz${path}`,
+    );
+    // Prefix to no prefix and back.
+    assert.equal(rewriteMediaOrigin(`${RELAY_A}${path}`, LAN), `${LAN}${path}`);
+    assert.equal(rewriteMediaOrigin(`${LAN}${path}`, RELAY_A), `${RELAY_A}${path}`);
+    // Same base again: unchanged (idempotent).
+    assert.equal(rewriteMediaOrigin(`${RELAY_A}${path}`, RELAY_A), `${RELAY_A}${path}`);
+    // A relative URL that already carries an old prefix.
+    assert.equal(
+      rewriteMediaOrigin(`/_g/abc${path}`, RELAY_B),
+      `http://127.0.0.1:50000/_g/xyz${path}`,
+    );
+    // The API too, and external URLs stay.
+    assert.equal(
+      rewriteMediaOrigin(`${RELAY_A}/api/v1/works`, RELAY_B),
+      'http://127.0.0.1:50000/_g/xyz/api/v1/works',
+    );
+    assert.equal(
+      rewriteMediaOrigin('https://cdn.example.com/photo.jpg', RELAY_A),
       'https://cdn.example.com/photo.jpg',
     );
+  });
+
+  await it('rewrites request URLs onto the active base, with or without a route prefix', () => {
+    const LAN = 'http://192.168.1.10:7420';
+    const TS = 'https://studio-mac.ts.net';
+    const RELAY_A = 'http://127.0.0.1:50000/_g/abc';
+    const RELAY_B = 'http://127.0.0.1:50000/_g/xyz';
+    assert.equal(rewriteRequestOrigin('/api/v1/works?limit=5', LAN), `${LAN}/api/v1/works?limit=5`);
+    assert.equal(
+      rewriteRequestOrigin(`${LAN}/api/v1/works?limit=5`, TS),
+      `${TS}/api/v1/works?limit=5`,
+    );
+    assert.equal(rewriteRequestOrigin(`${TS}/api/v1/works`, LAN), `${LAN}/api/v1/works`);
+    assert.equal(rewriteRequestOrigin('/api/v1/works', RELAY_A), `${RELAY_A}/api/v1/works`);
+    assert.equal(
+      rewriteRequestOrigin(`${RELAY_A}/api/v1/works?a=1`, RELAY_B),
+      `${RELAY_B}/api/v1/works?a=1`,
+    );
+    assert.equal(rewriteRequestOrigin(`${RELAY_A}/api/v1/works`, LAN), `${LAN}/api/v1/works`);
+    assert.equal(
+      rewriteRequestOrigin(`${LAN}/api/v1/works`, `${RELAY_A}/`),
+      `${RELAY_A}/api/v1/works`,
+    );
+    assert.equal(
+      rewriteRequestOrigin(`${RELAY_A}/media/v1/assets/a1/thumb?sig=s`, RELAY_B),
+      `${RELAY_B}/media/v1/assets/a1/thumb?sig=s`,
+    );
+    // No server path (health probe): the path is kept as it is.
+    assert.equal(rewriteRequestOrigin('/health', RELAY_A), `${RELAY_A}/health`);
+    assert.equal(rewriteRequestOrigin(`${LAN}/health`, TS), `${TS}/health`);
   });
 });
 
