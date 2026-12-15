@@ -38,8 +38,11 @@ export function proxyHeader(address = '203.0.113.7'): Buffer {
 
 /** A throwaway P-256 key, standing in for the one in the Secure Enclave. */
 export function phoneKey(): { privateKey: KeyObject; publicKey: string } {
-  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-  const { x = '', y = '' } = publicKey.export({ format: 'jwk' });
+  const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const { d = '', x = '', y = '' } = privateKey.export({ format: 'jwk' });
+  // macOS's openssl drops a leading zero from the key in a PKCS#12 file, and Security then
+  // reads no identity from it. Only tests pack keys that way.
+  if (Buffer.from(d, 'base64url')[0] === 0) return phoneKey();
   const point = Buffer.concat([
     Buffer.from([4]),
     Buffer.from(x, 'base64url'),
