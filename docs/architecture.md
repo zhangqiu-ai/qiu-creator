@@ -2273,6 +2273,22 @@ New API 的 `POST {base_url}/images/generations`（OpenAI 相容）。只在使�
 - 手機在目前用戶端工作階段保存對話、未送出文字及未確認的請求。若尚未取得工作識別碼，重送會沿用原本的冪等鍵、問題和模型。已取得識別碼時只查工作狀態。已送出的請求仍可能產生費用。起草需明確選擇，選稿後承接原本的單篇對話及版本控制。
 - Bot 自己的分頁使用下述 API。切換到其他分頁時暫停讀取任務動態，常駐服務繼續工作。回到分頁再讀取最新狀態。
 
+## 手機中轉閘道
+
+依[中轉方案](mobile-relay-plan.md)第 1.2、3、4 節。目前只有閘道與憑證，還沒有登記畫面和路線切換，所以沒有任何請求會走它。
+
+- 原生模組在 `apps/mobile/modules/relay-gateway`（Swift、Network framework，沒有新增第三方依賴）。`RelayGateway` 監聽與搬運，`RelayTrust` 驗證伺服器，`RelayCredentialStore` 管 Keychain。
+- JS 端：`src/lib/relay.ts` 提供 `relayGateway`（`baseUrl`、`ensure()`）與 `relayNative`。`app/_layout.tsx` 在啟動和每次回到前景時呼叫 `ensure()`。手機沒有憑證時回 `null`，不開任何埠。
+- 位址是 `http://127.0.0.1:<隨機埠>/_g/<64 個十六進位字元>`。每次重開都換新的埠和隨機碼，所以使用者要讀 `relayGateway.baseUrl`，不能存起來。Mac 的公網 listener 要去掉這段前綴。
+- 回前景時不看監聽狀態，而是真的連一次本機埠，並核對只有本閘道算得出的回應，避免 iOS 收回埠後還以為正常。
+- 每條連線都做完整 TLS 1.3 握手，不重用工作階段。伺服器憑證必須由釘選的 CA 直接簽發、網域相符、在效期內、用途是伺服器。
+- 連不上時回 502，原因放在 `X-Relay-Failure`：`unreachable`、`timed_out`、`untrusted_server`、`certificate_rejected`、`closed_before_response`。Node 拒絕裝置憑證時只斷線、不說原因，所以撤銷的憑證會顯示成 `closed_before_response`。
+- 裝置私鑰在 Secure Enclave 產生。金鑰、憑證與連線資料都是 `AfterFirstUnlockThisDeviceOnly`。換發時新憑證存好後才刪舊的。
+- 登記與換發流程在 `src/lib/relayEnrollment.ts`，依 `packages/contracts/src/relay.ts`；畫面與觸發時機待接。
+- 我們的程式不寫日誌。Apple 的 Network 與 AVKit 會把本機網址寫進系統日誌（模擬器實測）；隨機碼在閘道重開後失效。
+
+測試：`test/relay-gateway.test.ts` 把同一份 Swift 編成 Mac 執行檔，對真的 TLS 假中轉（`test/relay/`）跑，所以需要 Xcode。
+
 ## 創作 Bot
 
 已在 Mac 工作台與手機 Bot 分頁提供[共用交辦](creator-bot.md)。既有作品對話仍以單篇作品為範圍。共用 Bot 以一部 Mac 為範圍，不為每個裝置複製一套工作。

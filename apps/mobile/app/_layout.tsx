@@ -7,12 +7,13 @@ import {
 } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useMemo } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ScreenStack, ScreenStackItem } from 'react-native-screens';
 import { hydrateLanguagePreference, t, useLocale } from '../src/i18n';
+import { relayGateway } from '../src/lib/relay';
 import { PadSplitShell } from '../src/screens/PadSplitShell';
 import { SessionProvider } from '../src/state/session';
 import { ThemeProvider, useTheme, type AppTheme } from '../src/theme/theme';
@@ -107,6 +108,8 @@ function AdaptiveRoot(): React.JSX.Element {
   useEffect(() => {
     void hydrateLanguagePreference();
   }, []);
+  // Does nothing on a phone without a relay certificate.
+  useEffect(() => relayGateway.watch(AppState), []);
 
   const navigationTheme = useMemo(() => {
     const base = theme.isDark ? DarkTheme : DefaultTheme;
