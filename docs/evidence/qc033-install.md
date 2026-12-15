@@ -911,3 +911,28 @@ qc-backend 提出：0029 的 trigger 呼叫 `search_fold`／`search_pinyin`，9d
 - **Apple 狀態：** build id `0ccd84fc-33e4-4c49-b6b4-82a3ed2feb4f`，`processingState` VALID，`usesNonExemptEncryption=false`，`internalBuildState` IN_BETA_TESTING，`externalBuildState` NOT_APPLICABLE；沒有送外部審核。測試說明（zh-Hans）已填。
 - **清理：** 刪除 `apps/mobile/.asc/runs` 與 `~/Library/Caches/qiu-creator-TestFlight/build-24`。
 - **NOT_VERIFIED：** 實機安裝 build 24、長按選單與漸層模糊的實際畫面、刪除在真實資料上的行為；IPA 簽章與描述檔沒有逐項重驗（上一版驗過，工作流沒變）。
+
+## 發版 8829ca08（2026-12-15）：Mac 部署（強化 API 鑑權）
+
+- **內容：** 強化 API 鑑權；AI 生圖費用未知時一定先確認；外出連線的 Mac 端（預設關閉）；手機用的小圖與預覽圖；migration 0037（`device_certificates`）。
+- **提交：** 本機分支 `release/mac-20261215` 的 `8829ca08`（部署時尚未推送）。工作樹乾淨、非 dirty 建置。
+- **打包：** `pnpm install --frozen-lockfile`、`pnpm build`（services/mac-server，frpc 15,608,002 bytes 與固定版本一致）、`pnpm package`；`codesign --verify --deep --strict` 通過。
+- **`pnpm gate --app`**（09:24 起，1910 s，開始負載 8.5）：
+  - typecheck 36 s、lint 91 s、format 29 s，全綠。
+  - 單元測試 2197 passed／0 failed／2202 total（14 個套件）。
+  - e2e 一般 303／0／11 skipped／314 total（1177 s）；動效 303／0／11／314（1589 s）；v1 退路 213／0／10／223（522 s）。一般與動效 total 相同；三條 0 failed。lane 開始負載 14.9，結束 14.5。
+- **部署前：** LoopX 三個檔案與執行環境一致，doctor 通過；`~/CreatorHub` 完整備份 `~/CreatorHub-backups/20261215T181027Z-pre-8829ca08`（1.0 GB，`diff -rq` 相同，備份庫 `integrity_check` ok、works 45、schema 0036）。
+- **App：** 關閉前確認進程只有主程序、gpu-process 與 utility，沒有任何 `--type=renderer`，視窗清單也無視窗（無編輯中內容），再用 AppleEvent 正常結束（沒有 kill）。
+- **部署：** `deploy/qc.sh upgrade --yes` 成功（10:24:31–10:24:41），installer 備份 `20261215T182431559Z-manual`；上一版服務保留為 `server.prev`（`2d236453`），舊 App 為 `app.prev`。
+- **部署後確認：**
+  - `/health` 回報 commit `8829ca08`、版本 0.1.0；launchd running，plist 仍有 `CREATORHUB_LAUNCHED_BY`、`CREATORHUB_LOOPX_DIR`。
+  - migration 0037 已套用；`integrity_check` ok；各表筆數與部署前一致（works 45、paired_devices 7），只多了新表 `device_certificates`（0 筆）與 schema 版本 36→37。
+  - 服務目錄與 App 的 `build-info`、`app.asar` 與建置一致；App 簽章驗證通過。
+  - 不帶權杖對 `/api/v1/session` 做一次 GET：401。
+  - 外出連線維持關閉：沒有 frpc 程序，沒有 8443 的監聽；沒有執行 `relay-import`，也沒有動中轉伺服器。
+  - `mac-server.err.log` 0 bytes；日誌近 400 行沒有 warn 以上等級。
+  - App 已用 `open -g /Applications/qiu-creator.app` 重開（路徑正確），渲染程序 CPU 0.0%。
+- **還原：**
+  - 一般：`deploy/qc.sh rollback --yes`（服務回 `server.prev`，App 回 `app.prev`）。
+  - 因 0037 已套用，回滾前先在停止服務的資料庫上執行 0037 的還原 SQL（`services/mac-server/src/db/migrations.ts` 的 `DEVICE_CERTIFICATES_ROLLBACK_SQL`），或直接用上述備份還原整個資料目錄。**這次都沒有執行。**
+- **NOT_VERIFIED：** 現有手機的實機連線（資料庫裡配對紀錄筆數不變，沒有用手機實測）；App 畫面逐頁檢查（只確認程序健康）；外出連線開啟後的行為；0037 的還原 SQL 實跑。
