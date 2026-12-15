@@ -7,11 +7,12 @@ import { EndpointRouter, type EndpointRouterState } from '../src/lib/endpointRou
 import { RelayGateway } from '../src/lib/relayGateway.ts';
 import type { EnrollmentStep } from '../src/lib/relayLink.ts';
 import type { RelayCredential, RelayNative, RelayNetwork } from '../src/lib/relayNative.ts';
-import { NoticeGate, relayNoticeOf } from '../src/lib/relayNotice.ts';
+import { NoticeGate, relayNoticeOf, relaySlowedByVpn } from '../src/lib/relayNotice.ts';
 import type { StoredRelay } from '../src/lib/storage.ts';
 
 const { buildRelayLink, normalizeRelayCode } = await import('@qiu-creator/contracts');
 const { relayInvitations, takeRelayLink } = await import('../src/lib/relayInvitations.ts');
+const { milliseconds, routeLatency } = await import('../src/lib/routeDisplay.ts');
 const { RelayLink, relayRoute } = await import('../src/lib/relayLink.ts');
 
 const CODE = normalizeRelayCode('7K3MQX9T4HWAR2VE8NPC6JYDF5');
@@ -111,6 +112,7 @@ void describe('what the app says about the connection', async () => {
     assert.equal(relayNoticeOf(state({}), true, slow), 'slow_network');
     assert.equal(relayNoticeOf(state({}), true, tailscale), 'slow_network');
     const failed = state({ relayFailure: 'unreachable' });
+    assert.deepEqual([vpn, slow, tailscale].map(relaySlowedByVpn), [true, false, false]);
     assert.equal(relayNoticeOf(failed, false, vpn), 'unreachable_vpn');
     assert.equal(relayNoticeOf(failed, false, quiet), 'unreachable');
   });
@@ -179,7 +181,11 @@ void describe('this phone and its certificate', async () => {
       ensure: () => Promise.resolve(held === null ? null : GATEWAY),
       stop: () => Promise.resolve(),
       lastFailure: () => Promise.resolve(null),
-      network: () => Promise.resolve(network),
+      network: () => Promise.resolve(used.includes('measure') ? slow : network),
+      measure: () => {
+        used.push('measure');
+        return Promise.resolve();
+      },
       addListener: unused,
       credential: () => Promise.resolve(held),
       createKey: () => {
@@ -342,6 +348,36 @@ void describe('this phone and its certificate', async () => {
     assert.equal(await seen('203.0.113.10'), '203.0.113.10');
     assert.equal(await seen('198.18.0.44'), null);
     assert.equal(await seen('198.19.255.1'), null);
+  });
+
+  await it('gives one response time for the relay, the one its notices go by', () => {
+    const session = {
+      activeRoute: 'relay' as const,
+      relay: { enrolled: true, network: slow },
+      remoteUrl: '',
+      latencyMs: 30,
+      lanLatencyMs: 4,
+      remoteLatencyMs: null,
+    };
+    assert.equal(routeLatency(session), 1800);
+    assert.equal(routeLatency({ ...session, relay: { enrolled: true, network: quiet } }), 30);
+    assert.equal(routeLatency({ ...session, activeRoute: 'lan' }), 4);
+    assert.equal(routeLatency({ ...session, activeRoute: 'remote' }), 30);
+    assert.deepEqual([7, 960, 1840, 12345].map(milliseconds), [
+      '7 ms',
+      '960 ms',
+      '1,840 ms',
+      '12,345 ms',
+    ]);
+  });
+
+  await it('shows what a new measurement found at once', async () => {
+    const phone = setup({ enrolled: true });
+    await phone.link.attach(phone.router);
+    await phone.link.refresh(true);
+    assert.deepEqual(phone.link.snapshot().network.handshakes, []);
+    await phone.link.measure();
+    assert.deepEqual(phone.link.snapshot().network.handshakes, slow.handshakes);
   });
 
   await it('drops the certificate with the pairing it belongs to', async () => {

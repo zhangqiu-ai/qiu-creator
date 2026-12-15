@@ -70,6 +70,8 @@ public final class RelayGatewayModule: Module {
       ]
     }
 
+    AsyncFunction("measure") { () async in await self.gateway.measure() }
+
     // MARK: Device key and certificate
 
     AsyncFunction("credential") { () throws -> [String: String]? in
@@ -163,6 +165,7 @@ private actor RelayGatewayOwner {
   var lastFailure: String? { running?.gateway.lastFailure?.rawValue }
   var measured: (handshakes: [Int], address: String?)? { running?.gateway.measured }
 
+  func measure() async { await running?.gateway.measure() }
   func forgetMeasurements() { running?.gateway.forgetMeasurements() }
 
   func ensure() async throws -> String? {

@@ -183,6 +183,11 @@ export class RelayLink {
     this.set({ network, notice, relayAddress: real });
   }
 
+  measure = async (): Promise<void> => {
+    await this.options.native?.measure().catch(() => undefined);
+    await this.refresh();
+  };
+
   dismissNotice = (): void => {
     this.gate.dismiss();
     this.set({ notice: null });

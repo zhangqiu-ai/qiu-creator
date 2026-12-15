@@ -34,6 +34,11 @@ export function isSlow(network: RelayNetwork): boolean {
   );
 }
 
+/** The banner comes once a day and can be closed, so the diagnostics page asks this itself. */
+export function relaySlowedByVpn(network: RelayNetwork): boolean {
+  return isSlow(network) && otherVpnUp(network);
+}
+
 export function relayNoticeOf(
   state: EndpointRouterState,
   online: boolean,

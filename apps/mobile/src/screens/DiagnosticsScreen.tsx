@@ -5,16 +5,23 @@ import { InsetSection } from '../components/InsetGroup';
 import { TAB_BAR_CLEARANCE } from '../components/LiquidGlassTabBar';
 import { RelayNoticeBanner } from '../components/RelayNoticeBanner';
 import { PillButton } from '../components/RelayParts';
+import { RelayStepsSheet } from '../components/RelaySheets';
 import { useLocale } from '../i18n';
 import { rt } from '../i18n/relay';
-import { isFakeAddress, isSlow, medianOf, otherVpnUp, tailscaleUp } from '../lib/relayNotice';
-import { routeLatency, routeName } from '../lib/routeDisplay';
+import {
+  isFakeAddress,
+  isSlow,
+  otherVpnUp,
+  relaySlowedByVpn,
+  tailscaleUp,
+} from '../lib/relayNotice';
+import { grouped, milliseconds, routeLatency, routeName } from '../lib/routeDisplay';
 import { useDeviceName } from '../lib/useDeviceName';
+import { useRecheck } from '../lib/useRecheck';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 
 const COPIED_MS = 1600;
-const ms = (value: number): string => `${String(value)} ms`;
 
 interface Line {
   title: string;
@@ -26,12 +33,14 @@ interface Line {
 export function DiagnosticsScreen({ header }: { header?: React.ReactNode }): React.JSX.Element {
   useLocale();
   const session = useSession();
-  const { status, activeRoute, relay, relayEnded, reprobeEndpoints } = session;
+  const { status, activeRoute, relay, relayEnded } = session;
+  const checkAgain = useRecheck();
   const { theme } = useTheme();
   const { colors, hairline } = theme;
   const device = useDeviceName();
   const [checking, setChecking] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [stepsOpen, setStepsOpen] = useState(false);
 
   useEffect(() => {
     if (!copied) return;
@@ -46,8 +55,7 @@ export function DiagnosticsScreen({ header }: { header?: React.ReactNode }): Rea
   const { network } = relay;
   const online = status === 'online';
   const viaRelay = online && activeRoute === 'relay';
-  // Handshakes say more about the way there than a request on an open connection does.
-  const latency = (viaRelay ? medianOf(network.handshakes) : null) ?? routeLatency(session);
+  const latency = routeLatency(session);
   const tone = !online ? 'bad' : viaRelay && isSlow(network) ? 'warn' : 'ok';
   const fake = network.relayAddress !== null && isFakeAddress(network.relayAddress);
 
@@ -59,11 +67,11 @@ export function DiagnosticsScreen({ header }: { header?: React.ReactNode }): Rea
     },
     {
       title: rt('responseTime'),
-      value: online && latency !== null ? ms(latency) : '—',
+      value: online && latency !== null ? milliseconds(latency) : '—',
       tone: online ? tone : undefined,
       hint:
         viaRelay && network.handshakes.length > 1
-          ? rt('recent', { values: network.handshakes.map(String).join('  ') })
+          ? rt('recent', { values: network.handshakes.map(grouped).join('  ') })
           : undefined,
     },
     ...(viaRelay ? [{ title: rt('usual'), value: '150–250 ms' }] : []),
@@ -84,7 +92,7 @@ export function DiagnosticsScreen({ header }: { header?: React.ReactNode }): Rea
 
   const recheck = () => {
     setChecking(true);
-    void reprobeEndpoints().finally(() => {
+    void checkAgain().finally(() => {
       setChecking(false);
     });
   };
@@ -128,6 +136,14 @@ export function DiagnosticsScreen({ header }: { header?: React.ReactNode }): Rea
         {section(rt('now'), now)}
         {section(rt('causes'), causes)}
         <View style={styles.actions}>
+          {viaRelay && relaySlowedByVpn(network) && (
+            <PillButton
+              label={rt('viewSteps')}
+              onPress={() => {
+                setStepsOpen(true);
+              }}
+            />
+          )}
           <PillButton
             kind="secondary"
             label={rt('recheck')}
@@ -148,6 +164,12 @@ export function DiagnosticsScreen({ header }: { header?: React.ReactNode }): Rea
           />
         </View>
       </ScrollView>
+      <RelayStepsSheet
+        visible={stepsOpen}
+        onClose={() => {
+          setStepsOpen(false);
+        }}
+      />
     </View>
   );
 }

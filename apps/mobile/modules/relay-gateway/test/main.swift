@@ -63,6 +63,9 @@ while let command = readLine() {
   case "measured":
     let (handshakes, address) = gateway.measured
     say("\(handshakes.map(String.init).joined(separator: ",")) \(address ?? "none")")
+  case "measure":
+    await gateway.measure()
+    say("done")
   case "vpn": say(RelayInterfaces.vpnAddresses().joined(separator: ","))
   case "confirmed": say(String(confirmations.value))
   case "stop":
