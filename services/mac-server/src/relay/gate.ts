@@ -96,8 +96,11 @@ export function registerRelayGate(app: App, runtime: RelayRuntime): void {
       }
     }
 
-    const params = req.params as { variant?: unknown };
-    const traffic = trafficClassOf(req.method, route, params.variant);
+    // In the path for assets, in the query for a work's files.
+    const { variant } = { ...(req.query as object), ...(req.params as object) } as {
+      variant?: unknown;
+    };
+    const traffic = trafficClassOf(req.method, route, variant);
     const [counter, max] =
       traffic === 'media' || route.startsWith(`${SIGNED_MEDIA_PREFIX}/`)
         ? [runtime.mediaRequests, limits.mediaRequestsPerMinute]

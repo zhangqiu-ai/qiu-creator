@@ -65,6 +65,18 @@ export const MediaRefSchema = z.object({
    * Authorization header (e.g. `<img src>` in the Electron renderer). Supports Range.
    */
   url: z.string().nullable(),
+  /**
+   * The same picture re-encoded small (`MEDIA_VARIANTS`), signed like `url`:
+   * most pictures in a text have no `asset_id` to ask for one with. Null for
+   * anything but a resolved image; absent from a server that cannot make them.
+   */
+  small_url: z.string().nullable().optional(),
+  preview_url: z.string().nullable().optional(),
+  /**
+   * Names this content of the file, whatever its signature, expiry or route:
+   * the client's disk cache key. Add `:small` / `:preview` for those pictures.
+   */
+  cache_key: z.string().nullable().optional(),
 });
 export type MediaRef = z.infer<typeof MediaRefSchema>;
 
@@ -83,14 +95,43 @@ export type WorkMediaResponse = z.infer<typeof WorkMediaResponseSchema>;
 /** Unauthenticated (signature-checked) media routes live under this prefix. */
 export const SIGNED_MEDIA_PREFIX = '/media/v1';
 
+/**
+ * Smaller WebP copies of an image for slow connections
+ * (docs/mobile-relay-plan.md 8.4): `small` for lists, `preview` for pictures
+ * in a text and the first look at a large one. Longest edge in pixels, never
+ * enlarged. An animated image becomes its first frame.
+ */
+export const MEDIA_VARIANTS = {
+  small: { max_edge: 400, quality: 70 },
+  preview: { max_edge: 1600, quality: 75 },
+} as const;
+export const MediaVariantSchema = z.enum(['small', 'preview']);
+export type MediaVariant = z.infer<typeof MediaVariantSchema>;
+
+/** What a signed asset URL opens: the original, the 512 px thumbnail, or a `MEDIA_VARIANTS` copy. */
+export const SignedAssetVariantSchema = z.enum([
+  'stream',
+  'thumbnail',
+  ...MediaVariantSchema.options,
+]);
+export type SignedAssetVariant = z.infer<typeof SignedAssetVariantSchema>;
+
 export const SignedAssetUrlsRequestSchema = z.object({
   asset_ids: z.array(IdSchema).min(1).max(200),
-  variant: z.enum(['stream', 'thumbnail']).default('stream'),
+  /** An older server answers 400 to `small` and `preview`. */
+  variant: SignedAssetVariantSchema.default('stream'),
 });
 export type SignedAssetUrlsRequest = z.input<typeof SignedAssetUrlsRequestSchema>;
 
 export const SignedAssetUrlsResponseSchema = z.object({
-  items: z.array(z.object({ asset_id: IdSchema, url: z.string() })),
+  items: z.array(
+    z.object({
+      asset_id: IdSchema,
+      url: z.string(),
+      /** Names this content in this variant, whatever the signature: the client's disk cache key. */
+      cache_key: z.string().optional(),
+    }),
+  ),
   expires_at: TimestampSchema,
 });
 export type SignedAssetUrlsResponse = z.infer<typeof SignedAssetUrlsResponseSchema>;

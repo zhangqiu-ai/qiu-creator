@@ -9,6 +9,7 @@ import { assertSafeFileName } from '@qiu-creator/domain';
  *   library/works/<work-id>/revisions/<revision-id>.md
  *   library/assets/<asset-id>/<file-name>   (uploaded assets, deduplicated by sha256)
  *   cache/thumbnails/<asset-id>.webp        (rebuildable)
+ *   cache/media-variants/<asset or work id>/ (smaller copies for phones; rebuildable)
  *   cache/ai-images/<job-id>/<index>.<ext>  (unkept AI image candidates, QC-070; temporary)
  *   data/    (SQLite, token, data/uploads for tus, data/incoming for direct uploads)
  * All paths stored in SQLite are relative to home.
@@ -66,6 +67,11 @@ export class Layout {
       'work-thumbnails',
       `${assertSafeFileName(workId)}-${assertSafeFileName(version)}.webp`,
     );
+  }
+
+  /** `small` and `preview` copies of an asset's or a work's pictures. Rebuildable. */
+  mediaVariantsRel(ownerId: string): string {
+    return path.join('cache', 'media-variants', assertSafeFileName(ownerId));
   }
 
   /** Rebuildable thumbnail cache. */

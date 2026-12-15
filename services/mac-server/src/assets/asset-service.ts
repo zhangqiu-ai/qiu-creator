@@ -25,6 +25,7 @@ import {
   type ListAssetsResponse,
   type WorkAssetItem,
   type WorkAssetRole,
+  type MediaVariant,
 } from '@qiu-creator/contracts';
 import { sha256Hex, UnsafePathError } from '@qiu-creator/domain';
 import { ProjectScope } from '../auth/project-scope.js';
@@ -46,6 +47,7 @@ import {
   type SizeLimits,
 } from '../media/detect.js';
 import { probeMedia } from '../media/ffprobe.js';
+import { ImageVariants, type VariantFile } from '../media/image-variants.js';
 import { renderThumbnail } from '../media/thumbnails.js';
 
 const MIME_BY_EXT: Record<string, { mime: string; kind: AssetKind }> = {
@@ -79,8 +81,21 @@ export function guessMedia(fileName: string): { mime: string; kind: AssetKind } 
 export interface StreamTarget {
   size: number;
   mimeType: string;
+  /** Strong validator of exactly these bytes, for resumed downloads. */
+  etag: string;
   open: (start: number, end: number) => Readable;
   close: () => void;
+}
+
+/**
+ * Changes with any write to the file or its replacement by another one, also
+ * when size and modification time are kept. Taken from the open descriptor, so
+ * it describes what is sent; hashing the content would read a whole video for
+ * every 1 MB chunk.
+ */
+function fileEtag(fd: number): string {
+  const { dev, ino, size, mtimeNs, ctimeNs } = fs.fstatSync(fd, { bigint: true });
+  return `"${sha256Hex([dev, ino, size, mtimeNs, ctimeNs].join(':')).slice(0, 32)}"`;
 }
 
 /** Stream target over an already-open descriptor (closed when the stream ends). */
@@ -89,6 +104,7 @@ export function fdStreamTarget(fd: number, size: number, mimeType: string): Stre
   return {
     size,
     mimeType,
+    etag: fileEtag(fd),
     open: (start, end) => {
       closed = true;
       return fs.createReadStream('', { fd, start, end, autoClose: true });
@@ -300,6 +316,8 @@ export interface IngestResult {
 export class AssetService {
   readonly limits: SizeLimits;
   /** QC-089: hides works outside an agent token's projects. */
+  /** Smaller copies for phones, of assets and of the files in a work's folder. */
+  readonly variants: ImageVariants;
   private readonly scope: ProjectScope;
   private readonly ffprobe: string | null;
   /** QC-142: the searchable text of every asset, kept up to date in the background. */
@@ -317,6 +335,7 @@ export class AssetService {
     options: AssetServiceOptions = {},
   ) {
     this.limits = options.limits ?? DEFAULT_SIZE_LIMITS;
+    this.variants = new ImageVariants(layout);
     this.scope = new ProjectScope(db);
     this.ffprobe = options.ffprobe ?? null;
     const sem = options.semantic;
@@ -1245,6 +1264,15 @@ export class AssetService {
       await this.buildThumbnail(asset);
     }
     return target;
+  }
+
+  /** A `small` or `preview` copy of an image asset, made now if it is not cached. */
+  async variantFile(id: string, variant: MediaVariant): Promise<VariantFile> {
+    const asset = this.get(id);
+    if (asset.kind !== 'image') throw new ServiceError(404, 'not_found', 'asset has no thumbnail');
+    const absPath = this.assetSourcePath(asset);
+    const { size, mtimeMs } = fs.statSync(absPath);
+    return this.variants.file({ ownerId: id, name: '', absPath, size, mtimeMs }, variant);
   }
 
   private resolveAssetFile(relPath: string): string {

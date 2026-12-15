@@ -9,15 +9,26 @@ import { writeHevcPreview } from './image-io.js';
 export const THUMBNAIL_MAX_EDGE = 512;
 export const THUMBNAIL_MIME = 'image/webp';
 
-function encode(image: Sharp): Promise<Buffer> {
+export interface ThumbnailSpec {
+  /** Longest edge in pixels; smaller images are not enlarged. */
+  maxEdge: number;
+  quality: number;
+}
+const THUMBNAIL: ThumbnailSpec = { maxEdge: THUMBNAIL_MAX_EDGE, quality: 80 };
+
+function encode(image: Sharp, spec: ThumbnailSpec): Promise<Buffer> {
   return image
     .rotate()
-    .resize(THUMBNAIL_MAX_EDGE, THUMBNAIL_MAX_EDGE, { fit: 'inside', withoutEnlargement: true })
-    .webp({ quality: 80 })
+    .resize(spec.maxEdge, spec.maxEdge, { fit: 'inside', withoutEnlargement: true })
+    .webp({ quality: spec.quality })
     .toBuffer();
 }
 
-async function imageIoThumbnail(source: string, edge: number): Promise<Buffer> {
+async function imageIoThumbnail(
+  source: string,
+  edge: number,
+  spec: ThumbnailSpec,
+): Promise<Buffer> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qc-hevc-'));
   try {
     const preview = await writeHevcPreview(source, dir, edge);
@@ -27,7 +38,7 @@ async function imageIoThumbnail(source: string, edge: number): Promise<Buffer> {
     if (meta.format !== 'png' || Math.max(meta.width, meta.height) !== edge) {
       throw new Error('Unexpected ImageIO preview');
     }
-    return await encode(image);
+    return await encode(image, spec);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -39,9 +50,17 @@ const pending = new Map<string, Promise<Buffer>>();
 const failedUntil = new Map<string, number>();
 const FAILURE_CACHE_MS = 30_000;
 
-async function hevcThumbnail(source: string, meta: Metadata): Promise<Buffer> {
+async function hevcThumbnail(source: string, meta: Metadata, spec: ThumbnailSpec): Promise<Buffer> {
   const stat = fs.statSync(source);
-  const key = [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':');
+  const key = [
+    stat.dev,
+    stat.ino,
+    stat.size,
+    stat.mtimeMs,
+    stat.ctimeMs,
+    spec.maxEdge,
+    spec.quality,
+  ].join(':');
   const until = failedUntil.get(key);
   if (until !== undefined) {
     if (Date.now() < until) throw unavailable();
@@ -50,10 +69,10 @@ async function hevcThumbnail(source: string, meta: Metadata): Promise<Buffer> {
   const current = pending.get(key);
   if (current) return current;
   // sips -Z can also enlarge a small image.
-  const edge = Math.min(THUMBNAIL_MAX_EDGE, Math.max(meta.width, meta.height));
+  const edge = Math.min(spec.maxEdge, Math.max(meta.width, meta.height));
   // Route by verified codec. Concurrent libvips failures can report only
   // "Unknown error", so a decoder message cannot reliably select ImageIO.
-  const task = imageIoThumbnail(source, edge)
+  const task = imageIoThumbnail(source, edge, spec)
     .catch(() => {
       if (failedUntil.size >= 256) {
         const oldest = failedUntil.keys().next();
@@ -74,13 +93,14 @@ function unavailable(): ServiceError {
 }
 
 /**
- * Render a WebP thumbnail (longest edge 512px, EXIF orientation applied) and
+ * Render a WebP thumbnail (longest edge 512px unless `spec` says otherwise, EXIF orientation applied) and
  * write it atomically. Also returns the source dimensions so the asset row
  * can record width/height for images.
  */
 export async function renderThumbnail(
   source: string,
   target: string,
+  spec: ThumbnailSpec = THUMBNAIL,
 ): Promise<{ width: number; height: number }> {
   const existing = fs.statSync(target, { throwIfNoEntry: false });
   if (existing) {
@@ -93,8 +113,8 @@ export async function renderThumbnail(
   const meta = await image.metadata();
   const buffer =
     process.platform === 'darwin' && meta.format === 'heif' && meta.compression === 'hevc'
-      ? await hevcThumbnail(source, meta)
-      : await encode(image);
+      ? await hevcThumbnail(source, meta, spec)
+      : await encode(image, spec);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   atomicWriteFileSync(target, buffer);
   return meta.autoOrient;
