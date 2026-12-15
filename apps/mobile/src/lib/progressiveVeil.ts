@@ -35,9 +35,6 @@ const BLUR_LAYERS = [
   { intensity: 40, solid: 0.15, clear: 0.55 },
 ] as const;
 
-/** Samples of a layer's fade below a header; enough that the gradient reads as a curve. */
-const EASE_SAMPLES = 12;
-
 /**
  * How far into the veil the blur reaches. At the bottom only the band below the composer is
  * blurred: the composer is glass and refracts what is behind it itself, and blurring a blue
@@ -88,28 +85,37 @@ const HELD_COVER: readonly VeilStop[] = [
 ];
 
 /**
- * Where each layer stops being fully blurred, as a share of `hold`: the strongest layer lets
- * go first, so the blur weakens continuously from the edge.
+ * Under a header the blur is a cascade of thin layers, each a small blur of what is under it
+ * (so n layers on top of each other blur like one big radius). The layer `k` of `HELD_LAYERS`
+ * is fully on from the edge down to its own depth and fades out over a short stretch, so
+ * wherever the veil is, at most two neighbouring levels of blur mix, and a sharp glyph is
+ * never blended with a large-radius blur (that read as a crisp stroke in a halo). The
+ * deepest layer reaches `hold`; the shallowest is gone at the veil's end.
  */
-const HELD_SOLID = [1, 0.6, 0.25] as const;
+export const HELD_LAYERS = 8;
+/** Each layer's blur: small, so its radius and its material tint stay small. */
+export const HELD_INTENSITY = 3;
+/** A layer fades over this many layer spacings. */
+const HELD_RAMP_SPACINGS = 2;
+/** Samples of one layer's short fade-in (a smoothstep). */
+const HELD_RAMP_SAMPLES = 5;
 
-/**
- * Every layer eases out along a smoothstep and is gone exactly at the end of the veil. It
- * leaves its solid part with no slope: wherever the blur starts dropping abruptly, sharp text
- * switches on and reads as a line cutting the glyphs in half.
- */
 function heldLayers(hold: number): VeilBlurLayer[] {
-  return BLUR_LAYERS.map((layer, index) => {
-    const solid = hold * (HELD_SOLID[index] ?? 1);
+  // Layer k (0 = widest) is on down to `solid` and gone `ramp` later; its fade is twice the
+  // spacing between layers, so only neighbouring levels of blur ever overlap.
+  const spacing = (1 - hold) / (HELD_LAYERS + 1);
+  const ramp = spacing * HELD_RAMP_SPACINGS;
+  return Array.from({ length: HELD_LAYERS }, (_, index) => {
+    const solid = 1 - ramp - index * spacing;
     const mask: VeilStop[] = [
       [0, 1],
       [solid, 1],
     ];
-    for (let i = 1; i <= EASE_SAMPLES; i++) {
-      const t = i / EASE_SAMPLES;
-      mask.push([solid + (1 - solid) * t, 1 - t * t * (3 - 2 * t)]);
+    for (let i = 1; i <= HELD_RAMP_SAMPLES; i++) {
+      const t = i / HELD_RAMP_SAMPLES;
+      mask.push([Math.min(1, solid + ramp * t), 1 - t * t * (3 - 2 * t)]);
     }
-    return { intensity: layer.intensity, solid, clear: 1, mask };
+    return { intensity: HELD_INTENSITY, solid, clear: Math.min(1, solid + ramp), mask };
   });
 }
 

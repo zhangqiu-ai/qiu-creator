@@ -56,32 +56,50 @@ void describe('progressive veil under the Bot header', () => {
       // Gone at the veil's end, which is inside the pill, above its midline.
       assert.equal(valueAt(layer.mask, 1), 0);
       assert.ok(pt(1) <= PILL_TOP + 12);
-      // Practically sharp already at the pill's top edge.
-      assert.ok(valueAt(layer.mask, PILL_TOP / HEIGHT) < 0.1);
     }
+    // At the pill's top edge what is left is a sliver of the very smallest blur.
+    const total = header().layers.reduce(
+      (sum, layer) => sum + valueAt(layer.mask, PILL_TOP / HEIGHT),
+      0,
+    );
+    assert.ok(total <= 0.3, `${total} layers of blur at the pill's top edge`);
   });
 
-  void it('weakens continuously from the top, never as a cut', () => {
-    const plan = header();
-    for (const layer of plan.layers) {
+  void it('is a cascade of small blurs that only ever mixes neighbouring levels', () => {
+    const { layers } = header();
+    assert.ok(layers.length >= 6 && layers.length <= 10, `${layers.length} layers`);
+    for (const layer of layers) {
+      // Small radius each (and so small tint): the size comes from stacking them.
+      assert.ok(layer.intensity <= 4);
+      assert.equal(valueAt(layer.mask, 0), 1);
       let previous = 1;
       for (let at = 0; at <= HEIGHT; at += 1) {
         const value = valueAt(layer.mask, at / HEIGHT);
         assert.ok(value <= previous + 1e-9);
         previous = value;
       }
-      // It leaves its strongest part with no slope: a blur that starts dropping at once lets
-      // sharp text switch on along a straight line, cutting the glyphs there in half.
-      const solid = layer.solid;
-      assert.ok(1 - valueAt(layer.mask, solid + 2 / HEIGHT) < 0.05);
-      for (let at = 0; at <= HEIGHT - 4; at += 1) {
-        const drop = valueAt(layer.mask, at / HEIGHT) - valueAt(layer.mask, (at + 4) / HEIGHT);
-        assert.ok(drop <= 0.25, `layer ${layer.intensity} drops ${drop} at ${at}pt`);
-      }
     }
-    // The strongest layer lets go first.
-    const solids = plan.layers.map((layer) => layer.solid);
-    assert.ok(solids.every((value, i) => i === 0 || (solids[i - 1] ?? 0) >= value));
+    // Layer 0 is the widest, each next one reaches less deep.
+    const solids = layers.map((layer) => layer.solid);
+    assert.ok(solids.every((value, i) => i === 0 || (solids[i - 1] ?? 0) > value));
+    // At any depth the layers that are neither fully on nor off are at most two, and next to
+    // each other; every wider layer is fully on and every narrower one is off. So a blur of n
+    // layers only mixes with n - 1 or n + 1, never a large radius with the sharp page.
+    for (let at = 0; at <= HEIGHT; at += 0.5) {
+      const alphas = layers.map((layer) => valueAt(layer.mask, at / HEIGHT));
+      const partial = alphas.flatMap((alpha, index) =>
+        alpha > 1e-6 && alpha < 1 - 1e-6 ? [index] : [],
+      );
+      assert.ok(partial.length <= 2, `${partial.length} layers mix at ${at}pt`);
+      if (partial.length === 2) assert.equal((partial[1] ?? 0) - (partial[0] ?? 0), 1);
+      // Layer i is the i-th widest: all layers before the first partial one are on…
+      const first = partial[0] ?? alphas.findIndex((alpha) => alpha < 1 - 1e-6);
+      if (first > 0) for (let i = 0; i < first; i++) assert.ok((alphas[i] ?? 0) > 1 - 1e-6);
+    }
+    // The sharp page itself is mixed only with the widest layer (one small blur).
+    const end = layers[0];
+    assert.ok(end !== undefined && valueAt(end.mask, 1) === 0);
+    for (const layer of layers.slice(1)) assert.ok(valueAt(layer.mask, 0.96) < 1e-6);
   });
 
   void it('only lets the colour do the hiding when the blur is off', () => {
@@ -94,13 +112,13 @@ void describe('progressive veil under the Bot header', () => {
 
   void it('keeps the blur in dark mode, tinted to match, with nothing opaque on top', () => {
     const overlay = read('src/components/ProgressiveBlurOverlay.tsx');
-    // The blur layer exists whatever the theme; only its tint follows it. Under the header the
-    // thinnest material keeps a bubble's own colour in the fog instead of blacking it out.
+    // The blur layer exists whatever the theme; only its tint follows it. Every material tints
+    // the page a little and a cascade stacks it, so under the header only the two that measured
+    // as no tint on an empty page (black stays 0, white 255) are used.
     assert.match(overlay, /tint=\{tint\}/u);
-    assert.match(
-      overlay,
-      /isDark\s*\?\s*'systemUltraThinMaterialDark'\s*:\s*'systemUltraThinMaterialLight'/u,
-    );
+    assert.match(overlay, /isDark\s*\?\s*'systemChromeMaterialDark'\s*:\s*'light'/u);
+    assert.equal(overlay.includes('systemUltraThinMaterial'), false);
+    assert.equal(overlay.includes('mixBlendMode'), false);
     assert.equal(/showBlur[^\n]*isDark/u.test(overlay), false);
     assert.match(overlay, /intensity=\{layer\.intensity\}/u);
     // Each layer's mask is the plan's curve, and the only thing over the blur is its haze.
