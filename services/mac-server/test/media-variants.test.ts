@@ -231,4 +231,20 @@ describe('priority over the relay', () => {
     expect(trafficClassOf('GET', file, 'preview')).toBe('media');
     expect(trafficClassOf('GET', file, undefined)).toBe('media');
   });
+
+  it('believes `small` only where a small picture is what gets sent', () => {
+    for (const route of [
+      '/api/v1/assets/:id/stream',
+      '/api/v1/works/:id/files/*',
+      '/media/v1/image-candidates/:jobId/:index',
+    ]) {
+      expect(trafficClassOf('GET', route, 'small'), route).toBe(
+        trafficClassOf('GET', route, undefined),
+      );
+    }
+    for (const odd of [['small', 'original'], ['small'], 'SMALL', 'huge', '']) {
+      expect(trafficClassOf('GET', '/media/v1/works/:id/files/*', odd)).toBe('media');
+      expect(trafficClassOf('GET', '/media/v1/assets/:id/:variant', odd)).toBe('media');
+    }
+  });
 });

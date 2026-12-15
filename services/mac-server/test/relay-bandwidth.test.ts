@@ -10,7 +10,7 @@ import { SlotPool } from '../src/relay/limits.js';
 import { MemoryPublishSecretStore } from '../src/publishing/secrets.js';
 import { BandwidthShaper, CHUNK_BYTES, type TrafficClass } from '../src/relay/shaper.js';
 import { FakeAiServer } from './fake-ai.js';
-import { mp4Bytes } from './fixtures.js';
+import { mp4Bytes, pngBytes } from './fixtures.js';
 import { startTestServer, type StartOptions, type TestServer } from './helpers.js';
 import {
   connect,
@@ -369,6 +369,53 @@ it('at most two media streams per device; the third waits its turn', async () =>
   expect((await waiting).statusCode).toBe(206);
   third?.resume();
   streams[1]?.destroy();
+});
+
+it('small pictures pass two running media streams; nothing else does by claiming to be small', async () => {
+  const { s, phone } = await startWithPhone();
+  const video = await bigVideo(s, phone, 20 * KB * KB);
+  const work = await s.client.works.create({ title: '合成圖文', markdown: '![](assets/a.png)' });
+  const dir = path.join(s.home, 'library/works', work.id, 'assets');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'a.png'), await pngBytes(900, 600));
+  const client = createClient({ baseUrl: s.baseUrl, token: phone.token });
+  const ref = (await client.works.media(work.id)).items[0];
+  const original = ref?.url ?? '';
+
+  const streams = [
+    await open(s, phone, video, { token: null }),
+    await open(s, phone, video, { token: null }),
+  ];
+  for (const stream of streams) {
+    stream.on('error', () => undefined);
+    stream.resume();
+  }
+  const small = await request(s, phone, ref?.small_url ?? '', { token: null });
+  expect(small.status).toBe(200);
+  expect(small.headers['content-type']).toBe('image/webp');
+
+  const answered: string[] = [];
+  const waiting = [
+    ref?.preview_url ?? '',
+    original,
+    `${original}&variant=small&variant=preview`,
+    `${video}&variant=small`,
+  ].map(async (url) => {
+    const res = await request(s, phone, url, { token: null, headers: { range: 'bytes=0-9' } });
+    answered.push(url);
+    return res.status;
+  });
+  await sleep(300);
+  expect(answered).toEqual([]);
+  for (const stream of streams) stream.destroy();
+  expect(await Promise.all(waiting)).toEqual([200, 206, 400, 206]);
+
+  // A picture that cannot be made small is an error, never the original.
+  fs.writeFileSync(path.join(dir, 'a.png'), (await pngBytes(900, 600)).subarray(0, 60));
+  const broken = (await client.works.media(work.id)).items[0];
+  const failed = await request(s, phone, broken?.small_url ?? '', { token: null });
+  expect(failed.status).toBe(404);
+  expect(failed.headers['content-type']).toContain('application/json');
 });
 
 it('a handshake flood does not slow the LAN port down', async () => {
