@@ -81,8 +81,21 @@ export function guessMedia(fileName: string): { mime: string; kind: AssetKind } 
 export interface StreamTarget {
   size: number;
   mimeType: string;
+  /** Strong validator of exactly these bytes, for resumed downloads. */
+  etag: string;
   open: (start: number, end: number) => Readable;
   close: () => void;
+}
+
+/**
+ * Changes with any write to the file or its replacement by another one, also
+ * when size and modification time are kept. Taken from the open descriptor, so
+ * it describes what is sent; hashing the content would read a whole video for
+ * every 1 MB chunk.
+ */
+function fileEtag(fd: number): string {
+  const { dev, ino, size, mtimeNs, ctimeNs } = fs.fstatSync(fd, { bigint: true });
+  return `"${sha256Hex([dev, ino, size, mtimeNs, ctimeNs].join(':')).slice(0, 32)}"`;
 }
 
 /** Stream target over an already-open descriptor (closed when the stream ends). */
@@ -91,6 +104,7 @@ export function fdStreamTarget(fd: number, size: number, mimeType: string): Stre
   return {
     size,
     mimeType,
+    etag: fileEtag(fd),
     open: (start, end) => {
       closed = true;
       return fs.createReadStream('', { fd, start, end, autoClose: true });

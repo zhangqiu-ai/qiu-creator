@@ -163,7 +163,7 @@ export function registerMediaRoutes(
     {
       schema: {
         description:
-          'Signed media file of a work (from `GET /api/v1/works/:id/media`). Needs `exp`, `p` and `sig` from the signed URL; supports Range. With `variant` (`small`, `preview`) a smaller WebP copy of an image, without Range; whoever may open the file may open those, so the signature does not cover it.',
+          'Signed media file of a work (from `GET /api/v1/works/:id/media`). Needs `exp`, `p` and `sig` from the signed URL; supports Range, `ETag`, `If-Range` and `If-None-Match`. With `variant` (`small`, `preview`) a smaller WebP copy of an image, without Range; whoever may open the file may open those, so the signature does not cover it.',
         security: [],
         params: WorkFileParamsSchema,
         querystring: SignedQuerySchema.extend({ variant: MediaVariantSchema.optional() }),
@@ -179,7 +179,7 @@ export function registerMediaRoutes(
       }
       const target = await media.openWorkFile(req.params.id, req.params['*']);
       signedHeaders(reply, secondsLeft);
-      return sendRanged(req, reply, target);
+      return sendRanged(req, reply, target, { validate: true });
     },
   );
 
@@ -216,7 +216,7 @@ export function registerMediaRoutes(
     {
       schema: {
         description:
-          'Signed asset file (`stream`, with Range), thumbnail or smaller copy (`small`, `preview`) of an image (from `POST /api/v1/media/signed-urls`).',
+          'Signed asset file (`stream`, with Range, `ETag`, `If-Range` and `If-None-Match`), thumbnail or smaller copy (`small`, `preview`) of an image (from `POST /api/v1/media/signed-urls`).',
         security: [],
         params: AssetVariantParamsSchema,
         querystring: SignedQuerySchema,
@@ -226,7 +226,9 @@ export function registerMediaRoutes(
       const { id, variant } = req.params;
       const secondsLeft = verify(assetMediaPath(id, variant), req.query);
       signedHeaders(reply, secondsLeft);
-      if (variant === 'stream') return sendRanged(req, reply, assets.streamTarget(id));
+      if (variant === 'stream') {
+        return sendRanged(req, reply, assets.streamTarget(id), { validate: true });
+      }
       if (variant === 'thumbnail') return sendWebp(reply, await assets.thumbnailFile(id));
       return sendWebp(reply, (await assets.variantFile(id, variant)).file);
     },
