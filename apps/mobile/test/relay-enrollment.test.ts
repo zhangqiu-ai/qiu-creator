@@ -8,8 +8,8 @@ import {
   verify,
   type KeyObject,
 } from 'node:crypto';
-import { registerHooks } from 'node:module';
 import { beforeEach, describe, it } from 'node:test';
+import './relay/workspace-sources.ts';
 import type { CreatorHubRelayApi } from '@qiu-creator/api-client';
 import type {
   DeviceCertificate,
@@ -31,14 +31,6 @@ import {
   type Authority,
 } from './relay/certificates.ts';
 
-// Workspace packages import their TypeScript files as `.js`, which only bundlers resolve.
-registerHooks({
-  resolve: (specifier, context, nextResolve) => {
-    const isSource =
-      specifier.startsWith('.') && context.parentURL?.includes('/packages/') === true;
-    return nextResolve(isSource ? specifier.replace(/\.js$/, '.ts') : specifier, context);
-  },
-});
 const {
   EnrollDeviceCertificateRequestSchema,
   RenewDeviceCertificateRequestSchema,
@@ -73,6 +65,8 @@ class FakeNative implements RelayNative {
   stop = (): Promise<void> => Promise.resolve();
   lastFailure = (): Promise<null> => Promise.resolve(null);
   remove = (): Promise<void> => Promise.resolve();
+  network = (): Promise<never> => Promise.reject(new Error('not used here'));
+  addListener = (): never => assert.fail('not used here');
   credential = (): Promise<RelayCredential | null> => {
     if (this.installed === null) return Promise.resolve(null);
     const { keyId, certificateId, renewAfter, host, port, caDer } = this.installed;

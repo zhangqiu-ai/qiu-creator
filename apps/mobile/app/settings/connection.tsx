@@ -7,6 +7,9 @@ export default function ConnectionSubRoute(): React.JSX.Element {
 
   return (
     <ConnectScreen
+      onOpenDiagnostics={() => {
+        router.push('/settings/diagnostics');
+      }}
       onConnected={() => {
         if (router.canGoBack()) {
           router.back();

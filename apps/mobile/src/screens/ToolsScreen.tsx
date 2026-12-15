@@ -8,10 +8,13 @@ import {
 } from '../components/FloatingGlassButton';
 import { tabClearance } from '../components/LiquidGlassTabBar';
 import { ProgressiveBlurOverlay } from '../components/ProgressiveBlurOverlay';
+import { RelayNoticeBanner } from '../components/RelayNoticeBanner';
 import { SymbolIcon, type SymbolIconProps } from '../components/SymbolIcon';
 import { t, useLocale } from '../i18n';
 import { toolCards, toolLabels, type ToolCardTarget, type ToolTarget } from '../lib/creatorTools';
 import { hapticLight } from '../lib/haptics';
+import { isSlow } from '../lib/relayNotice';
+import { routeName, routeSymbol } from '../lib/routeDisplay';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 
@@ -37,7 +40,7 @@ export function ToolsScreen({ onOpen, compact = false }: ToolsScreenProps): Reac
   const labels = toolLabels[locale];
   const { theme } = useTheme();
   const { colors, v2, isDark, hairline } = theme;
-  const { status, activeRoute } = useSession();
+  const { status, activeRoute, relay, remoteUrl } = useSession();
   const insets = useSafeAreaInsets();
 
   const open = (target: ToolTarget) => {
@@ -59,9 +62,9 @@ export function ToolsScreen({ onOpen, compact = false }: ToolsScreenProps): Reac
 
   const connection = {
     online: {
-      name: activeRoute === 'lan' ? 'wifi' : 'network',
-      label: activeRoute === 'lan' ? t('mobile.pillLan') : t('mobile.pillRemote'),
-      color: v2.statusSuccess,
+      name: routeSymbol(activeRoute),
+      label: routeName({ activeRoute, relay, remoteUrl }),
+      color: activeRoute === 'relay' && isSlow(relay.network) ? v2.statusWarning : v2.statusSuccess,
     },
     reconnecting: {
       name: 'arrow.clockwise',
@@ -100,6 +103,7 @@ export function ToolsScreen({ onOpen, compact = false }: ToolsScreenProps): Reac
             },
           ]}
         >
+          <RelayNoticeBanner />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={labels[primaryTool]}

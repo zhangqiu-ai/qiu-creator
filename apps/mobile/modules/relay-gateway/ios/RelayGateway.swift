@@ -39,6 +39,9 @@ private final class Once: @unchecked Sendable {
 /// It never logs: the local address carries a secret and the bytes carry the token.
 final class RelayGateway: @unchecked Sendable {
   private static let maxConnections = 64
+  private static let keptHandshakes = 5
+  /// More than this in the last second is a media transfer, which makes handshakes slow by itself.
+  private static let busyBytesPerSecond = 100 * 1024
 
   /// The one in use comes first. After a renewal the replaced one follows until the new one works.
   private var upstreams: [RelayUpstream]
@@ -49,6 +52,10 @@ final class RelayGateway: @unchecked Sendable {
   private var port: UInt16?
   private var pipes: [ObjectIdentifier: RelayPipe] = [:]
   private var lastFailureValue: RelayFailure?
+  /// Milliseconds to connect and shake hands, oldest first, taken while little else was moving.
+  private var handshakeTimes: [Int] = []
+  private var address: String?
+  private var moved: [(at: DispatchTime, bytes: Int)] = []
   private var renewedCertificate: Data?
 
   /// `renewed` is tried first; `onRenewalAccepted` is called once the Mac has answered it.
@@ -65,6 +72,19 @@ final class RelayGateway: @unchecked Sendable {
   }
 
   var lastFailure: RelayFailure? { queue.sync { lastFailureValue } }
+
+  /// How long reaching the Mac took lately, and the address the last connection went to.
+  var measured: (handshakes: [Int], address: String?) {
+    queue.sync { (handshakeTimes, address) }
+  }
+
+  /// What was measured on another network says nothing about this one.
+  func forgetMeasurements() {
+    queue.sync {
+      handshakeTimes = []
+      address = nil
+    }
+  }
 
   func start() async throws -> String {
     let parameters = NWParameters.tcp
@@ -174,7 +194,22 @@ final class RelayGateway: @unchecked Sendable {
     pipes[id] = pipe
     pipe.onEnd = { [weak self] in self?.pipes[id] = nil }
     pipe.onOutcome = { [weak self] in self?.settle($0, for: upstream) }
+    pipe.onMoved = { [weak self] in self?.count($0) }
+    pipe.onHandshake = { [weak self] in self?.record(handshake: $0, to: $1) }
     pipe.start()
+  }
+
+  private func count(_ bytes: Int) {
+    let now = DispatchTime.now()
+    moved.removeAll { $0.at + 1 < now }
+    moved.append((now, bytes))
+  }
+
+  private func record(handshake milliseconds: Int, to address: String?) {
+    self.address = address
+    count(0)
+    guard moved.reduce(0, { $0 + $1.bytes }) < Self.busyBytesPerSecond else { return }
+    handshakeTimes = (handshakeTimes + [milliseconds]).suffix(Self.keptHandshakes)
   }
 
   /// The Mac answers only certificates it accepts and hangs up on the others.
@@ -224,6 +259,9 @@ final class RelayPipe: @unchecked Sendable {
   var onEnd: () -> Void = {}
   /// Called with the reason when the Mac can't be used, and with nil once it answers.
   var onOutcome: (RelayFailure?) -> Void = { _ in }
+  var onMoved: (Int) -> Void = { _ in }
+  /// Milliseconds, and the address connected to.
+  var onHandshake: (Int, String?) -> Void = { _, _ in }
 
   private let local: NWConnection
   private let queue: DispatchQueue
@@ -324,6 +362,7 @@ final class RelayPipe: @unchecked Sendable {
     let remote = NWConnection(
       host: NWEndpoint.Host(upstream.host), port: port, using: upstreamParameters())
     self.remote = remote
+    let started = DispatchTime.now()
     remote.stateUpdateHandler = { [weak self] state in
       guard let self, !self.finished else { return }
       switch state {
@@ -331,6 +370,8 @@ final class RelayPipe: @unchecked Sendable {
         guard !self.connected else { return }
         guard self.negotiatedTLS13(remote) else { return self.fail(.untrustedServer) }
         self.connected = true
+        let nanoseconds = DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds
+        self.onHandshake(Int(nanoseconds / 1_000_000), Self.address(of: remote))
         self.pump(from: remote, to: self.local, isAnswer: true)
         self.forward(head, to: remote) { [weak self] in
           guard let self else { return }
@@ -383,6 +424,15 @@ final class RelayPipe: @unchecked Sendable {
     return parameters
   }
 
+  private static func address(of connection: NWConnection) -> String? {
+    guard case .hostPort(let host, _) = connection.currentPath?.remoteEndpoint else { return nil }
+    switch host {
+    case .ipv4(let address): return "\(address)"
+    case .ipv6(let address): return "\(address)"
+    default: return nil
+    }
+  }
+
   private func negotiatedTLS13(_ connection: NWConnection) -> Bool {
     guard
       let metadata = connection.metadata(definition: NWProtocolTLS.definition)
@@ -410,6 +460,7 @@ final class RelayPipe: @unchecked Sendable {
         self.answered = true
         self.onOutcome(nil)
       }
+      self.onMoved(data.count)
       self.forward(data, to: target, then: next)
     }
   }

@@ -2275,7 +2275,7 @@ New API 的 `POST {base_url}/images/generations`（OpenAI 相容）。只在使�
 
 ## 手機中轉閘道
 
-依[中轉方案](mobile-relay-plan.md)第 1.2、3、4 節。目前只有閘道與憑證，還沒有登記畫面和路線切換，所以沒有任何請求會走它。
+依[中轉方案](mobile-relay-plan.md)第 1.2、3、4 節。這一節講閘道與憑證，路線切換和登記畫面見下一節。
 
 - 原生模組在 `apps/mobile/modules/relay-gateway`（Swift、Network framework，沒有新增第三方依賴）。`RelayGateway` 監聽與搬運，`RelayTrust` 驗證伺服器，`RelayCredentialStore` 管 Keychain。
 - JS 端：`src/lib/relay.ts` 提供 `relayGateway`（`baseUrl`、`ensure()`）與 `relayNative`。`app/_layout.tsx` 在啟動和每次回到前景時呼叫 `ensure()`。手機沒有憑證時回 `null`，不開任何埠。
@@ -2284,12 +2284,28 @@ New API 的 `POST {base_url}/images/generations`（OpenAI 相容）。只在使�
 - 每條連線都做完整 TLS 1.3 握手，不重用工作階段。伺服器憑證必須由釘選的 CA 直接簽發、網域相符、在效期內、用途是伺服器。
 - 連不上時回 502，原因放在 `X-Relay-Failure`：`unreachable`、`timed_out`、`untrusted_server`、`certificate_rejected`、`closed_before_response`。Node 拒絕裝置憑證時只斷線、不說原因，所以撤銷的憑證會顯示成 `closed_before_response`。
 - 裝置私鑰在 Secure Enclave 產生。金鑰、憑證與連線資料都是 `AfterFirstUnlockThisDeviceOnly`。
-- 登記與換發流程在 `src/lib/relayEnrollment.ts`，依 `packages/contracts/src/relay.ts`；畫面與觸發時機待接。一次只跑一個；任何一步失敗都刪掉這次的新金鑰，現用的憑證不動。
+- 登記與換發流程在 `src/lib/relayEnrollment.ts`，依 `packages/contracts/src/relay.ts`。一次只跑一個；任何一步失敗都刪掉這次的新金鑰，現用的憑證不動。
 - 換發後新舊憑證都留著，閘道先用新的。Mac 用新憑證回了第一個回應，才刪掉舊的；新的被拒絕就換回舊的。Mac 對不可用的憑證一律斷線、不回 HTTP，所以有回應就代表憑證可用。
 - `code_invalid`（代碼錯誤或過期）、`enroll_again`（要重新登記）、`relay_off`（Mac 沒開外出連線）、`mac_not_proven`（回應不是那台 Mac 給的）都不代表配對失效。
 - 我們的程式不寫日誌。Apple 的 Network 與 AVKit 會把本機網址寫進系統日誌（模擬器實測）；隨機碼在閘道重開後失效。
 
 測試：`test/relay-gateway.test.ts` 把同一份 Swift 編成 Mac 執行檔，對真的 TLS 假中轉（`test/relay/`）跑，所以需要 Xcode。
+
+## 手機的三條路線與登記
+
+**沒有登記的手機和以前完全一樣。** 新邏輯都在 `relayEnrolled` 後面；`test/relay-routes.test.ts` 守住請求、逾時、路線選擇，原有的 `test/endpoint-router.test.ts` 不改。畫面只多一組「外出連線」與「用代碼登記」。
+
+- 程式裡的路線是 `lan`／`relay`／`remote`。`remote` 仍是使用者自己填的位址（通常是 Tailscale），所以存檔不用遷移。介面上的名稱由 `src/lib/routeDisplay.ts` 決定。
+- `src/lib/endpointRouter.ts`：
+  - 區網和中轉同時探測，區網一成功就採用。遠端位址是 Tailscale 時，只有本機介面帶 Tailscale 位址才探測。
+  - 讀取等回應標頭的時限是區網 4 秒、中轉 10 秒、遠端 15 秒；寫入 60 秒；AI 與 SSE 不設。
+  - 只有 `GET`、`HEAD` 和帶冪等鍵的請求會換路重試一次。401、403、409、429 不換路。
+  - 選定中轉後 30 秒內不因為區網出現而切回。
+- SSE 在登記後的手機上 45 秒沒收到任何東西就重連（`SubscribeOptions.idleTimeoutMs`）。
+- `src/lib/relayLink.ts` 管這台手機的登記狀態：啟動與換網路時接上閘道、在家到期前換發（一小時最多試一次）、配對失效時刪掉憑證。到期日、中轉的真實位址、上次提示日期存在 `qc.mobile.relay`，沒有機密。
+- `src/lib/relayNotice.ts` 決定提示。握手時間由閘道記錄，最近 5 次中位數超過 800 毫秒算慢；一秒內搬超過 100 KB 時不量。慢的提示同一網路一天一次，恢復後自動消失。
+- **登記連結：** `app/+native-intent.ts` 在 expo-router 之前接走 `qiu-creator://relay…`，放進只存在記憶體的 `relayInvitations`，導覽只看到 `/`（冷啟動）或維持原頁（App 已開著）。內容不完整的連結也一樣接走。`src/components/RelayEnrollment.tsx` 蓋在整個 App 上面，iPhone 和 iPad 共用。
+- **還缺的資料：** `GET /session` 沒有 Mac 自檢結果，所以提示不分是哪一段慢，診斷頁也沒有「Mac 那一端」。手機拿不到中轉的 IP，只有不經代理連過一次後才知道；在那之前步驟頁只列網域規則。
 
 ## 創作 Bot
 

@@ -32,9 +32,22 @@ final class RelayGatewayException: Exception, @unchecked Sendable {
 
 public final class RelayGatewayModule: Module {
   private let gateway = RelayGatewayOwner()
+  private var watch: RelayNetworkWatch?
 
   public func definition() -> ModuleDefinition {
     Name("RelayGateway")
+    Events("onNetworkChange")
+
+    OnStartObserving {
+      self.watch = RelayNetworkWatch { [weak self] in
+        guard let self else { return }
+        Task {
+          await self.gateway.forgetMeasurements()
+          self.sendEvent("onNetworkChange", [:])
+        }
+      }
+    }
+    OnStopObserving { self.watch = nil }
 
     // MARK: Gateway
 
@@ -46,6 +59,15 @@ public final class RelayGatewayModule: Module {
     AsyncFunction("stop") { () async in await self.gateway.stop() }
     AsyncFunction("lastFailure") { () async -> String? in
       await self.gateway.lastFailure
+    }
+
+    /// `networkId` is null until `onNetworkChange` has a listener.
+    AsyncFunction("network") { () async -> [String: Any?] in
+      let measured = await self.gateway.measured
+      return [
+        "vpnAddresses": RelayInterfaces.vpnAddresses(), "networkId": self.watch?.id,
+        "handshakes": measured?.handshakes ?? [], "relayAddress": measured?.address,
+      ]
     }
 
     // MARK: Device key and certificate
@@ -139,6 +161,9 @@ private actor RelayGatewayOwner {
   private var starting: Task<String?, Error>?
 
   var lastFailure: String? { running?.gateway.lastFailure?.rawValue }
+  var measured: (handshakes: [Int], address: String?)? { running?.gateway.measured }
+
+  func forgetMeasurements() { running?.gateway.forgetMeasurements() }
 
   func ensure() async throws -> String? {
     if let starting { return try await starting.value }

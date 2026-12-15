@@ -1,9 +1,12 @@
+import { RelayEnrollment } from '../src/components/RelayEnrollment';
 import { ReminderNotifications } from '../src/components/ReminderNotifications';
 import {
   DarkTheme,
   DefaultTheme,
   Stack,
   ThemeProvider as NavigationThemeProvider,
+  usePathname,
+  useRouter,
 } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useMemo } from 'react';
@@ -13,6 +16,8 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ScreenStack, ScreenStackItem } from 'react-native-screens';
 import { hydrateLanguagePreference, t, useLocale } from '../src/i18n';
+import { rt } from '../src/i18n/relay';
+import { connectionIntent } from '../src/lib/connectionIntent';
 import { relayGateway } from '../src/lib/relay';
 import { PadSplitShell } from '../src/screens/PadSplitShell';
 import { SessionProvider } from '../src/state/session';
@@ -111,6 +116,17 @@ function AdaptiveRoot(): React.JSX.Element {
   // Does nothing on a phone without a relay certificate.
   useEffect(() => relayGateway.watch(AppState), []);
 
+  // On iPad the shell does this; there are no routes behind it.
+  const router = useRouter();
+  const pathname = usePathname();
+  useEffect(() => {
+    if (isPad) return;
+    return connectionIntent.subscribe(() => {
+      if (connectionIntent.current() === null || pathname === '/settings/connection') return;
+      router.push('/settings/connection');
+    });
+  }, [isPad, pathname, router]);
+
   const navigationTheme = useMemo(() => {
     const base = theme.isDark ? DarkTheme : DefaultTheme;
     return {
@@ -135,6 +151,7 @@ function AdaptiveRoot(): React.JSX.Element {
       <StatusBar style={theme.isDark ? 'light' : 'dark'} animated />
       <RootErrorBoundary theme={theme}>
         <ReminderNotifications />
+        <RelayEnrollment />
         {isPad ? (
           <ScreenStack style={styles.root}>
             <ScreenStackItem
@@ -180,6 +197,10 @@ function AdaptiveRoot(): React.JSX.Element {
                 title: t('mobile.headerConnection'),
                 headerBackButtonDisplayMode: 'minimal',
               }}
+            />
+            <Stack.Screen
+              name="settings/diagnostics"
+              options={{ title: rt('diagnostics'), headerBackButtonDisplayMode: 'minimal' }}
             />
             <Stack.Screen
               name="work/[id]"

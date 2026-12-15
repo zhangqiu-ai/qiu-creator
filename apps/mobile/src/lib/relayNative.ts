@@ -3,6 +3,8 @@ export interface RelayNative {
   ensure: () => Promise<string | null>;
   stop: () => Promise<void>;
   lastFailure: () => Promise<RelayFailure | null>;
+  network: () => Promise<RelayNetwork>;
+  addListener: (event: 'onNetworkChange', listener: () => void) => { remove: () => void };
   credential: () => Promise<RelayCredential | null>;
   createKey: () => Promise<{ keyId: string; publicKey: string }>;
   sign: (keyId: string, message: string) => Promise<string>;
@@ -29,6 +31,17 @@ export type RelayFailure =
   | 'untrusted_server'
   | 'certificate_rejected'
   | 'closed_before_response';
+
+export interface RelayNetwork {
+  /** IPv4 addresses of VPN interfaces that are up; `vpn` for one that isn't a `utun`. */
+  vpnAddresses: string[];
+  /** A name for the current network that says nothing about it. */
+  networkId: string | null;
+  /** Milliseconds it took to reach the Mac, oldest first, at most 5. */
+  handshakes: number[];
+  /** Where the last connection to the relay went. */
+  relayAddress: string | null;
+}
 
 export interface RelayCredential {
   keyId: string;

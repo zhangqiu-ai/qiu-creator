@@ -69,10 +69,10 @@ let last: Promise<unknown> = Promise.resolve();
  * One at a time, because a failed attempt deletes every key that is not in use. The new key of a
  * failed attempt never stays behind.
  */
-function attempt(native: RelayNative, run: () => Promise<void>): Promise<void> {
+function attempt<T>(native: RelayNative, run: () => Promise<T>): Promise<T> {
   const result = last.then(async () => {
     try {
-      await run();
+      return await run();
     } catch (err) {
       await native.discardUnused().catch(() => undefined);
       const problem = err instanceof Error && 'code' in err ? PROBLEMS.get(err.code) : undefined;
@@ -83,11 +83,13 @@ function attempt(native: RelayNative, run: () => Promise<void>): Promise<void> {
   return result;
 }
 
+/** Resolves to when the certificate expires. Nothing is stored once `signal` has aborted. */
 export function enrollForRelay(
   api: Pick<CreatorHubRelayApi, 'ownCertificates' | 'enroll'>,
   native: RelayNative,
   { code, expected }: RelayInvitation,
-): Promise<void> {
+  signal?: AbortSignal,
+): Promise<string> {
   return attempt(native, async () => {
     const { device_id } = await api.ownCertificates();
     const { keyId, publicKey } = await native.createKey();
@@ -121,6 +123,7 @@ export function enrollForRelay(
     ) {
       throw new RelayEnrollmentError('mac_not_proven');
     }
+    if (signal?.aborted === true) throw new Error('cancelled');
     await native.install({
       keyId,
       certificateId: issued.certificate.id,
@@ -130,6 +133,7 @@ export function enrollForRelay(
       certificateDer: issued.certificate_der,
       caDer: issued.ca_der,
     });
+    return issued.certificate.expires_at;
   });
 }
 
@@ -137,7 +141,7 @@ export function enrollForRelay(
 export function renewRelayCertificate(
   api: Pick<CreatorHubRelayApi, 'ownCertificates' | 'renew'>,
   native: RelayNative,
-): Promise<void> {
+): Promise<string> {
   return attempt(native, async () => {
     const current = await native.credential();
     if (current === null) throw new RelayEnrollmentError('not_enrolled');
@@ -163,6 +167,7 @@ export function renewRelayCertificate(
       renewAfter: issued.certificate.renew_after,
       certificateDer: issued.certificate_der,
     });
+    return issued.certificate.expires_at;
   });
 }
 

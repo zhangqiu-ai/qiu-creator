@@ -60,6 +60,10 @@ while let command = readLine() {
   switch command {
   case "failure": say(gateway.lastFailure?.rawValue ?? "none")
   case "answering": say(await gateway.isAnswering() ? "yes" : "no")
+  case "measured":
+    let (handshakes, address) = gateway.measured
+    say("\(handshakes.map(String.init).joined(separator: ",")) \(address ?? "none")")
+  case "vpn": say(RelayInterfaces.vpnAddresses().joined(separator: ","))
   case "confirmed": say(String(confirmations.value))
   case "stop":
     gateway.stop()

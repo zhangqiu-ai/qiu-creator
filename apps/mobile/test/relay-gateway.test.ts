@@ -34,7 +34,7 @@ const device = issueDevice(ca);
 
 interface Gateway {
   url: string;
-  ask: (command: 'failure' | 'answering' | 'confirmed' | 'stop') => Promise<string>;
+  ask: (command: 'measured' | 'failure' | 'answering' | 'confirmed' | 'stop') => Promise<string>;
   process: ChildProcess;
   output: () => string;
 }
@@ -131,8 +131,8 @@ before(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qc-relay-gateway-'));
   cli = path.join(dir, 'gateway-cli');
   const ios = path.join(MODULE, 'ios');
-  const sources = ['RelayTrust', 'RelayGateway', 'RelayCredentialStore'].map((file) =>
-    path.join(ios, `${file}.swift`),
+  const sources = ['RelayTrust', 'RelayGateway', 'RelayCredentialStore', 'RelayNetwork'].map(
+    (file) => path.join(ios, `${file}.swift`),
   );
   execFileSync('xcrun', [
     ...['swiftc', '-O', '-wmo', '-swift-version', '5', '-o', cli],
@@ -461,6 +461,38 @@ void describe('relay gateway: who may use the local port', () => {
       await fetch(`${gateway.url}/api/v1/session`);
       await raw(Number(new URL(gateway.url).port), 'GET / HTTP/1.1\r\n\r\n');
       assert.equal(gateway.output(), '');
+    });
+  });
+
+  void it('measures handshakes while it is quiet, and not during a media transfer', async () => {
+    const handler: FakeRelayOptions['handler'] = (req, res) => {
+      if (req.url !== '/big') {
+        res.end('hello');
+        return;
+      }
+      res.write(Buffer.alloc(400 * 1024));
+      setTimeout(() => res.end(), 600);
+    };
+    await withGateway({ handler }, async (gateway) => {
+      const times = async (): Promise<number[]> => {
+        const [list = '', address] = (await gateway.ask('measured')).split(' ');
+        assert.equal(address, '127.0.0.1');
+        return list.split(',').map(Number);
+      };
+      const ask = (path: string): Promise<number> =>
+        fetch(`${gateway.url}${path}`, { headers: { connection: 'close' } })
+          .then((res) => res.arrayBuffer())
+          .then((body) => body.byteLength);
+      for (let i = 0; i < 7; i += 1) await ask('/small');
+      const quiet = await times();
+      assert.equal(quiet.length, 5, 'the last five');
+      assert.ok(quiet.every((ms) => ms >= 0 && ms < 2000));
+      const big = ask('/big');
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await ask('/small');
+      const before = await times();
+      await big;
+      assert.deepEqual(before.slice(0, 4), quiet.slice(1), 'only the transfer itself was added');
     });
   });
 });

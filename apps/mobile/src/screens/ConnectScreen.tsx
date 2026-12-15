@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -18,18 +18,28 @@ import {
 } from '../components/ConnectionSheets';
 import { InsetRow, InsetSection } from '../components/InsetGroup';
 import { TAB_BAR_CLEARANCE } from '../components/LiquidGlassTabBar';
+import { RelayNoticeBanner } from '../components/RelayNoticeBanner';
+import { RelayCodeSheet } from '../components/RelaySheets';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { SymbolIcon } from '../components/SymbolIcon';
 import { t, useLocale } from '../i18n';
+import { rt } from '../i18n/relay';
 import { ApiError, createMobileClient, formatApiError, nativeFetch } from '../lib/client';
+import { connectionIntent } from '../lib/connectionIntent';
 import {
   EndpointRouter,
+  isTailscaleUrl,
   normalizeOptionalServerUrl,
+  type ActiveRoute,
   type ConnectionMode,
 } from '../lib/endpointRouter';
 import { hapticError, hapticLight, hapticSuccess } from '../lib/haptics';
+import { isSlow } from '../lib/relayNotice';
+import { remoteName, routeLatency, routeName, shortDate } from '../lib/routeDisplay';
+import { useDeviceName } from '../lib/useDeviceName';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
+import { DiagnosticsScreen } from './DiagnosticsScreen';
 
 function formatPairError(err: unknown): string {
   if (err instanceof ApiError) {
@@ -78,11 +88,7 @@ function extractFriendlyHost(rawUrl: string): string | null {
   return clean;
 }
 
-function deriveMacDisplayName(
-  activeRoute: 'lan' | 'remote',
-  lanUrl: string,
-  remoteUrl: string,
-): string {
+function deriveMacDisplayName(activeRoute: ActiveRoute, lanUrl: string, remoteUrl: string): string {
   const ordered = activeRoute === 'lan' ? [lanUrl, remoteUrl] : [remoteUrl, lanUrl];
   for (const url of ordered) {
     const friendly = extractFriendlyHost(url);
@@ -95,14 +101,18 @@ export interface ConnectScreenProps {
   showTitle?: boolean;
   onBack?: () => void;
   onConnected?: () => void;
+  /** Where the page of its own is; without it the diagnostics open in place. */
+  onOpenDiagnostics?: () => void;
 }
 
 export function ConnectScreen({
   showTitle = false,
   onBack,
   onConnected,
+  onOpenDiagnostics,
 }: ConnectScreenProps): React.JSX.Element {
   const locale = useLocale();
+  const session = useSession();
   const {
     activeRoute,
     lanUrl,
@@ -118,7 +128,11 @@ export function ConnectScreen({
     lastError,
     saveConnectionConfig,
     reprobeEndpoints,
-  } = useSession();
+    relay,
+    relayReachable,
+    relayEnded,
+    tailscaleUp,
+  } = session;
   const { theme } = useTheme();
   const { colors, hairline, isDark } = theme;
   const { width } = useWindowDimensions();
@@ -129,12 +143,23 @@ export function ConnectScreen({
   const defaultDeviceName = isPad ? 'iPad' : 'iPhone';
 
   const routingModeOptions = useMemo<readonly { value: ConnectionMode; label: string }[]>(
-    () => [
-      { value: 'auto', label: t('mobile.connModeAuto') },
-      { value: 'lan', label: t('mobile.connModeLan') },
-      { value: 'remote', label: t('mobile.connModeRemote') },
-    ],
-    [locale],
+    () =>
+      relay.enrolled
+        ? [
+            { value: 'auto', label: rt('modeAuto') },
+            { value: 'lan', label: rt('modeHome') },
+            { value: 'relay', label: rt('modeAway') },
+            {
+              value: 'remote',
+              label: remoteUrl === '' || isTailscaleUrl(remoteUrl) ? 'Tailscale' : rt('modeOther'),
+            },
+          ]
+        : [
+            { value: 'auto', label: t('mobile.connModeAuto') },
+            { value: 'lan', label: t('mobile.connModeLan') },
+            { value: 'remote', label: t('mobile.connModeRemote') },
+          ],
+    [locale, relay.enrolled, remoteUrl],
   );
 
   const [routingModeInput, setRoutingModeInput] = useState<ConnectionMode>(connectionMode);
@@ -149,6 +174,19 @@ export function ConnectScreen({
   const [pairError, setPairError] = useState<string | null>(null);
   const [tokenSheetOpen, setTokenSheetOpen] = useState(false);
   const [tokenError, setTokenError] = useState<string | null>(null);
+
+  const device = useDeviceName();
+  const [codeSheetOpen, setCodeSheetOpen] = useState(false);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const intent = useSyncExternalStore(connectionIntent.subscribe, connectionIntent.current);
+  useEffect(() => {
+    if (intent === null) return;
+    connectionIntent.set(null);
+    setDiagnosticsOpen(false);
+    if (intent === 'code') setCodeSheetOpen(true);
+    // Without an address there is nothing to send the pairing code to; the page shows both.
+    else if (hasAnySavedUrl) setPairSheetOpen(true);
+  }, [intent, hasAnySavedUrl]);
 
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -175,7 +213,7 @@ export function ConnectScreen({
   const handleRoutingModeChange = async (nextMode: ConnectionMode) => {
     setRoutingModeInput(nextMode);
     setFeedback(null);
-    if (!hasAnySavedUrl) return;
+    if (!hasAnySavedUrl && !relay.enrolled) return;
     setProbing(true);
     try {
       await saveConnectionConfig({
@@ -369,9 +407,12 @@ export function ConnectScreen({
   const warnTint = isDark ? '#FFD60A' : colors.warn;
   const badTint = isDark ? '#FF453A' : colors.bad;
 
+  const slow = status === 'online' && activeRoute === 'relay' && isSlow(relay.network);
   const statusTint =
     status === 'online'
-      ? okTint
+      ? slow
+        ? warnTint
+        : okTint
       : status === 'reconnecting'
         ? warnTint
         : status === 'offline'
@@ -380,7 +421,9 @@ export function ConnectScreen({
 
   const statusPillBg =
     status === 'online'
-      ? colors.okSoft
+      ? slow
+        ? colors.warnSoft
+        : colors.okSoft
       : status === 'reconnecting'
         ? colors.warnSoft
         : status === 'offline'
@@ -389,9 +432,7 @@ export function ConnectScreen({
 
   const statusPillLabel =
     status === 'online'
-      ? activeRoute === 'lan'
-        ? t('mobile.connRouteLan')
-        : t('mobile.connRouteRemote')
+      ? routeName(session)
       : status === 'reconnecting'
         ? t('mobile.pillChecking')
         : status === 'offline'
@@ -406,13 +447,15 @@ export function ConnectScreen({
   const remoteProbeOk = remoteConfigured && remoteReachable === true && remoteLatencyMs !== null;
 
   const activeLatency =
-    activeRoute === 'lan'
-      ? lanProbeOk
-        ? lanLatencyMs
-        : null
-      : remoteProbeOk
-        ? remoteLatencyMs
-        : null;
+    activeRoute === 'relay'
+      ? routeLatency(session)
+      : activeRoute === 'lan'
+        ? lanProbeOk
+          ? lanLatencyMs
+          : null
+        : remoteProbeOk
+          ? remoteLatencyMs
+          : null;
 
   const macDisplayName = deriveMacDisplayName(activeRoute, lanUrl, remoteUrl);
 
@@ -440,6 +483,36 @@ export function ConnectScreen({
     : remoteConfigured && remoteReachable === false
       ? unreachableLabel
       : '—';
+
+  if (diagnosticsOpen) {
+    return (
+      <DiagnosticsScreen
+        header={
+          <View style={styles.padHeaderRow}>
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                setDiagnosticsOpen(false);
+              }}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={t('mobile.headerConnection')}
+              style={({ pressed }) => [
+                styles.backChip,
+                { backgroundColor: colors.fill, opacity: pressed ? 0.65 : 1 },
+              ]}
+            >
+              <SymbolIcon name="chevron.left" size={14} color={colors.ink} />
+              <Text style={[styles.backChipText, { color: colors.ink }]}>
+                {t('mobile.headerConnection')}
+              </Text>
+            </Pressable>
+            <Text style={[styles.padTitle, { color: colors.ink }]}>{rt('diagnostics')}</Text>
+          </View>
+        }
+      />
+    );
+  }
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
@@ -478,6 +551,8 @@ export function ConnectScreen({
           </View>
         )}
 
+        <RelayNoticeBanner />
+
         {/* Group 1: Live Connection Status + Routing Mode */}
         <View style={styles.sectionBlock}>
           <Text style={[styles.sectionTitle, { color: colors.ink2 }]} numberOfLines={1}>
@@ -503,11 +578,14 @@ export function ConnectScreen({
                     </Text>
                   </View>
                 </View>
-                {status === 'offline' && lastError !== null && hasAnySavedUrl && (
-                  <Text style={[styles.statusErrorSub, { color: badTint }]} numberOfLines={1}>
-                    {lastError}
-                  </Text>
-                )}
+                {status === 'offline' &&
+                  lastError !== null &&
+                  hasAnySavedUrl &&
+                  relay.notice === null && (
+                    <Text style={[styles.statusErrorSub, { color: badTint }]} numberOfLines={1}>
+                      {lastError}
+                    </Text>
+                  )}
               </View>
 
               <Pressable
@@ -556,7 +634,7 @@ export function ConnectScreen({
         </View>
 
         {/* Group 2: Endpoint Nodes (Shadowrocket Server Row Style) */}
-        <InsetSection title={t('mobile.connNetworkSection')}>
+        <InsetSection title={relay.enrolled ? rt('routes') : t('mobile.connNetworkSection')}>
           <InsetRow
             icon="wifi"
             iconColor={
@@ -566,8 +644,18 @@ export function ConnectScreen({
                   ? colors.accent
                   : colors.ink3
             }
-            title={t('mobile.connLanUrlLabel')}
-            subtitle={lanHost ?? notSetLabel}
+            title={relay.enrolled ? rt('home') : t('mobile.connLanUrlLabel')}
+            subtitle={
+              !relay.enrolled
+                ? (lanHost ?? notSetLabel)
+                : status === 'online' && activeRoute === 'lan'
+                  ? rt('inUse')
+                  : lanReachable === true
+                    ? rt('standby')
+                    : lanConfigured
+                      ? rt('notHome')
+                      : notSetLabel
+            }
             chevron
             onPress={() => {
               hapticLight();
@@ -588,6 +676,29 @@ export function ConnectScreen({
               </Text>
             }
           />
+          {relay.enrolled && (
+            <InsetRow
+              icon="location"
+              iconColor={activeRoute === 'relay' ? statusTint : colors.ink3}
+              title={rt('relay')}
+              subtitle={rt(
+                relayEnded
+                  ? 'enrollAgainShort'
+                  : status === 'online' && activeRoute === 'relay'
+                    ? 'inUse'
+                    : relayReachable === false
+                      ? 'unreachableShort'
+                      : 'standby',
+              )}
+              right={
+                status === 'online' && activeRoute === 'relay' && activeLatency !== null ? (
+                  <Text style={[styles.latencyValue, { color: statusTint }]} numberOfLines={1}>
+                    {`${String(activeLatency)} ms`}
+                  </Text>
+                ) : undefined
+              }
+            />
+          )}
           <InsetRow
             icon="network"
             iconColor={
@@ -597,8 +708,18 @@ export function ConnectScreen({
                   ? colors.accent
                   : colors.ink3
             }
-            title={t('mobile.connRemoteUrlLabel')}
-            subtitle={remoteHost ?? notSetLabel}
+            title={relay.enrolled ? remoteName(remoteUrl) : t('mobile.connRemoteUrlLabel')}
+            subtitle={
+              !relay.enrolled || !remoteConfigured
+                ? (remoteHost ?? notSetLabel)
+                : status === 'online' && activeRoute === 'remote'
+                  ? rt('inUse')
+                  : tailscaleUp === false
+                    ? rt('notRunning')
+                    : remoteReachable === false
+                      ? rt('unreachableShort')
+                      : rt('standby')
+            }
             chevron
             isLast
             onPress={() => {
@@ -621,6 +742,52 @@ export function ConnectScreen({
             }
           />
         </InsetSection>
+
+        {relay.supported && (
+          <InsetSection title={rt('relay')} footer={relay.enrolled ? undefined : rt('relayFooter')}>
+            {relay.enrolled && (
+              <InsetRow
+                icon={isPad ? 'ipad' : 'iphone'}
+                title={device}
+                right={
+                  <Text
+                    style={[styles.latencyValue, { color: relayEnded ? badTint : colors.ink2 }]}
+                    numberOfLines={1}
+                  >
+                    {relayEnded
+                      ? rt('ended')
+                      : relay.expiresAt === null
+                        ? rt('enrolled')
+                        : rt('expires', { date: shortDate(relay.expiresAt) })}
+                  </Text>
+                }
+              />
+            )}
+            <InsetRow
+              icon="qrcode"
+              title={rt('useCode')}
+              chevron
+              isLast={!relay.enrolled}
+              onPress={() => {
+                hapticLight();
+                setCodeSheetOpen(true);
+              }}
+            />
+            {relay.enrolled && (
+              <InsetRow
+                icon="waveform.path.ecg"
+                title={rt('diagnostics')}
+                chevron
+                isLast
+                onPress={() => {
+                  hapticLight();
+                  if (onOpenDiagnostics !== undefined) onOpenDiagnostics();
+                  else setDiagnosticsOpen(true);
+                }}
+              />
+            )}
+          </InsetSection>
+        )}
 
         {/* Group 3: Pairing & Authorization */}
         <InsetSection
@@ -690,6 +857,13 @@ export function ConnectScreen({
           </View>
         )}
       </ScrollView>
+
+      <RelayCodeSheet
+        visible={codeSheetOpen}
+        onClose={() => {
+          setCodeSheetOpen(false);
+        }}
+      />
 
       <EndpointEditSheet
         visible={editingEndpoint !== null}
