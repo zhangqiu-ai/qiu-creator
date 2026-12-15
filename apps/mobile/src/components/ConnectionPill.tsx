@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { t, useLocale } from '../i18n';
 import { hapticLight } from '../lib/haptics';
+import { routeLatency, routeName } from '../lib/routeDisplay';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 import { LiquidGlassView } from './LiquidGlassView';
@@ -16,8 +17,8 @@ export function ConnectionPill({
   onPress,
 }: ConnectionPillProps): React.JSX.Element {
   useLocale();
-  const { status, latencyMs, activeRoute, lanLatencyMs, remoteLatencyMs, reprobeEndpoints } =
-    useSession();
+  const session = useSession();
+  const { status, reprobeEndpoints } = session;
   const { theme } = useTheme();
   const { colors, isDark } = theme;
 
@@ -56,8 +57,8 @@ export function ConnectionPill({
         : 'rgba(251, 231, 228, 0.78)'
       : undefined;
 
-  const routeLabel = activeRoute === 'lan' ? t('mobile.pillLan') : t('mobile.pillRemote');
-  const effectiveLatency = (activeRoute === 'lan' ? lanLatencyMs : remoteLatencyMs) ?? latencyMs;
+  const routeLabel = routeName(session);
+  const effectiveLatency = routeLatency(session);
 
   const label =
     status === 'online'

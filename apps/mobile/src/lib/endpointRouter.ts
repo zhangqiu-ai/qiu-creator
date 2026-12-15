@@ -1,14 +1,34 @@
 import type { FetchLike } from '@qiu-creator/api-client';
 import type { SessionNetwork } from '@qiu-creator/contracts';
+import { AWAY_LIMIT_BYTES, AwayLimitError, isAwayLimit } from './awayMedia.ts';
+import type { RelayFailure } from './relayNative.ts';
 
-export type ConnectionMode = 'auto' | 'lan' | 'remote';
-export type ActiveRoute = 'lan' | 'remote';
+/** `remote` is the address the user typed, usually Tailscale; `relay` needs a certificate. */
+export type ConnectionMode = 'auto' | 'lan' | 'relay' | 'remote';
+export type ActiveRoute = 'lan' | 'relay' | 'remote';
 
 export const DEFAULT_FALLBACK_URL = 'http://127.0.0.1:7420';
 export const DEFAULT_LAN_PROBE_TIMEOUT_MS = 1800;
 export const DEFAULT_LOOPBACK_PROBE_TIMEOUT_MS = 400;
 export const DEFAULT_REMOTE_PROBE_TIMEOUT_MS = 5000;
 export const DEFAULT_LAN_REQUEST_TIMEOUT_MS = 4000;
+export const RELAY_PROBE_TIMEOUT_MS = 3000;
+export const RELAY_REQUEST_TIMEOUT_MS = 10_000;
+export const REMOTE_REQUEST_TIMEOUT_MS = 15_000;
+export const WRITE_TIMEOUT_MS = 60_000;
+/** A route must work this long before a faster one may replace it, so they don't alternate. */
+export const ROUTE_SETTLE_MS = 30_000;
+/** Waiting longer than this for `Retry-After` is worse than showing the error. */
+const MAX_RETRY_AFTER_MS = 10_000;
+/** One hang-up can be the Mac restarting; a refused certificate is hung up on every time. */
+const REFUSALS_TO_END = 2;
+const RELAY_FAILURES: ReadonlySet<string> = new Set<RelayFailure>([
+  'unreachable',
+  'timed_out',
+  'untrusted_server',
+  'certificate_rejected',
+  'closed_before_response',
+]);
 
 export interface EndpointProbeResult {
   url: string;
@@ -16,6 +36,14 @@ export interface EndpointProbeResult {
   latencyMs: number | null;
   version: string | null;
   error?: string;
+  relayFailure?: RelayFailure;
+}
+
+/** The relay as the router needs it. `ensure` gives null on a phone without a certificate. */
+export interface RelayRoute {
+  ensure: () => Promise<string | null>;
+  /** Whether Tailscale is running on this device. */
+  tailscaleUp: () => Promise<boolean>;
 }
 
 export interface EndpointRouterState {
@@ -30,6 +58,15 @@ export interface EndpointRouterState {
   remoteReachable: boolean | null;
   discoveredLanUrls: string[];
   endpointEpoch: number;
+  /** Without it the router knows two routes only and nothing below ever changes. */
+  relayEnrolled: boolean;
+  relayLatencyMs: number | null;
+  relayReachable: boolean | null;
+  relayFailure: RelayFailure | null;
+  /** The Mac no longer accepts this phone's certificate: enroll again at home. */
+  relayEnded: boolean;
+  /** Set by probes on an enrolled phone; null while unknown or when the address isn't Tailscale. */
+  tailscaleUp: boolean | null;
 }
 
 export interface EndpointRouterOptions {
@@ -42,6 +79,7 @@ export interface EndpointRouterOptions {
   remoteTimeoutMs?: number;
   lanRequestTimeoutMs?: number;
   now?: () => number;
+  relay?: RelayRoute;
 }
 
 export interface LegacyConnectionMigrationInput {
@@ -66,7 +104,7 @@ export function normalizeOptionalServerUrl(raw: string): string {
 }
 
 export function isConnectionMode(value: string | null | undefined): value is ConnectionMode {
-  return value === 'auto' || value === 'lan' || value === 'remote';
+  return value === 'auto' || value === 'lan' || value === 'relay' || value === 'remote';
 }
 
 function parseIpv4Octets(host: string): [number, number, number, number] | null {
@@ -100,6 +138,23 @@ export function isLoopbackUrl(raw: string): boolean {
   const octets = parseIpv4Octets(hostname);
   if (octets === null) return false;
   return octets[0] === 127;
+}
+
+/** Tailscale's own addresses and names. Anything else the user typed may work without Tailscale. */
+export function isTailscaleUrl(raw: string): boolean {
+  let hostname: string;
+  try {
+    hostname = new URL(normalizeOptionalServerUrl(raw)).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return hostname.endsWith('.ts.net') || isTailscaleAddress(hostname);
+}
+
+/** 100.64.0.0/10. */
+export function isTailscaleAddress(address: string): boolean {
+  const octets = parseIpv4Octets(address);
+  return octets !== null && octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127;
 }
 
 /**
@@ -290,6 +345,39 @@ export function rewriteRequestOrigin(input: string, activeBaseUrl: string): stri
   }
 }
 
+/** The gateway answers 502 with its reason when it cannot use the Mac. */
+function relayFailureOf(res: Response): RelayFailure | null {
+  const reason = res.status === 502 ? res.headers.get('x-relay-failure') : null;
+  return reason !== null && RELAY_FAILURES.has(reason) ? (reason as RelayFailure) : null;
+}
+
+function isRefusal(failure: RelayFailure | null): boolean {
+  return failure === 'certificate_rejected' || failure === 'closed_before_response';
+}
+
+/** Milliseconds to wait, or null when the answer doesn't say or asks for too long. */
+function retryAfterMs(res: Response): number | null {
+  const seconds = Number(res.headers.get('retry-after') ?? Number.NaN);
+  const ms = seconds * 1000;
+  return ms > 0 && ms <= MAX_RETRY_AFTER_MS ? ms : null;
+}
+
+function wait(ms: number, signal: AbortSignal | null | undefined): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted === true) {
+      resolve();
+      return;
+    }
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done, { once: true });
+  });
+}
+
 export class EndpointRouter {
   private lanUrl: string;
   private remoteUrl: string;
@@ -303,6 +391,17 @@ export class EndpointRouter {
   private discoveredLanUrls: string[] = [];
   private adoptedDiscoveredLanUrl = '';
   private endpointEpoch = 0;
+
+  private readonly relay: RelayRoute | null;
+  private relayEnrolled = false;
+  private relayUrl: string | null = null;
+  private relayLatencyMs: number | null = null;
+  private relayReachable: boolean | null = null;
+  private relayFailure: RelayFailure | null = null;
+  private relayRefusals = 0;
+  private tailscaleUp: boolean | null = null;
+  /** When the active route was chosen or last failed. */
+  private unsettledAt = Number.NEGATIVE_INFINITY;
 
   private readonly fallbackUrl: string;
   private readonly baseFetch: FetchLike;
@@ -326,6 +425,7 @@ export class EndpointRouter {
     this.remoteTimeoutMs = options.remoteTimeoutMs ?? DEFAULT_REMOTE_PROBE_TIMEOUT_MS;
     this.lanRequestTimeoutMs = options.lanRequestTimeoutMs ?? DEFAULT_LAN_REQUEST_TIMEOUT_MS;
     this.now = options.now ?? Date.now;
+    this.relay = options.relay ?? null;
 
     const initial = this.computeDefaultSelection();
     this.activeRoute = initial.route;
@@ -345,11 +445,46 @@ export class EndpointRouter {
       remoteReachable: this.remoteReachable,
       discoveredLanUrls: [...this.discoveredLanUrls],
       endpointEpoch: this.endpointEpoch,
+      relayEnrolled: this.relayEnrolled,
+      relayLatencyMs: this.relayLatencyMs,
+      relayReachable: this.relayReachable,
+      relayFailure: this.relayFailure,
+      relayEnded: this.relayRefusals >= REFUSALS_TO_END,
+      tailscaleUp: this.tailscaleUp,
     };
   }
 
   getActiveUrl(): string {
     return this.activeUrl;
+  }
+
+  /**
+   * Turns the third route on or off: call it once the phone has, or no longer has, a certificate.
+   * Starting over also clears what was learned about the replaced certificate.
+   */
+  setRelayEnrolled(enrolled: boolean): void {
+    this.relayEnrolled = enrolled && this.relay !== null;
+    this.relayUrl = null;
+    this.relayLatencyMs = null;
+    this.relayReachable = null;
+    this.relayFailure = null;
+    this.relayRefusals = 0;
+    this.tailscaleUp = null;
+    if (!this.relayEnrolled && (this.activeRoute === 'relay' || this.mode === 'relay')) {
+      this.configure({});
+    } else {
+      this.emit();
+    }
+  }
+
+  /** Whether there is anywhere to connect to. */
+  hasAnyEndpoint(): boolean {
+    return this.lanUrl !== '' || this.remoteUrl !== '' || this.relayEnrolled;
+  }
+
+  /** The Mac on this network, whatever the mode is; null when the phone isn't at home. */
+  async findLan(): Promise<string | null> {
+    return (await this.probeLanInOrder(this.lanCandidates()))?.url ?? null;
   }
 
   onChange(listener: (state: EndpointRouterState) => void): () => void {
@@ -364,7 +499,8 @@ export class EndpointRouter {
       next.lanUrl !== undefined ? normalizeOptionalServerUrl(next.lanUrl) : this.lanUrl;
     const nextRemote =
       next.remoteUrl !== undefined ? normalizeOptionalServerUrl(next.remoteUrl) : this.remoteUrl;
-    const nextMode = next.mode ?? this.mode;
+    const wanted = next.mode ?? this.mode;
+    const nextMode = wanted === 'relay' && !this.relayEnrolled ? 'auto' : wanted;
 
     const lanChanged = nextLan !== this.lanUrl;
     const remoteChanged = nextRemote !== this.remoteUrl;
@@ -395,6 +531,9 @@ export class EndpointRouter {
     } else if (this.mode === 'remote') {
       this.activeRoute = 'remote';
       this.activeUrl = this.remoteUrl || this.fallbackUrl;
+    } else if (this.relayEnrolled && (this.mode === 'relay' || this.activeRoute === 'relay')) {
+      this.activeRoute = 'relay';
+      this.activeUrl = this.relayUrl ?? this.fallbackUrl;
     } else {
       // Auto mode: keep current route if its URL still exists and isn't a
       // loopback URL shadowed by a real remoteUrl; otherwise pick default.
@@ -452,12 +591,14 @@ export class EndpointRouter {
           signal: controller.signal,
         });
         if (!res.ok) {
+          const relayFailure = relayFailureOf(res);
           return {
             url: cleanUrl,
             ok: false,
             latencyMs: null,
             version: null,
             error: `http_${res.status}`,
+            ...(relayFailure === null ? {} : { relayFailure }),
           };
         }
         const data: unknown = await res.json();
@@ -535,8 +676,15 @@ export class EndpointRouter {
    * via `'remote'` in `'auto'` mode. Only switches to `'lan'` if a LAN endpoint
    * succeeds; never disrupts the active remote connection on failure.
    */
-  probeLanUpgrade(): Promise<EndpointRouterState | null> {
-    if (this.mode !== 'auto' || this.activeRoute !== 'remote') {
+  probeLanUpgrade(options?: { now?: boolean }): Promise<EndpointRouterState | null> {
+    if (this.mode !== 'auto' || this.activeRoute === 'lan') {
+      return Promise.resolve(null);
+    }
+    if (
+      this.relayEnrolled &&
+      options?.now !== true &&
+      this.now() - this.unsettledAt < ROUTE_SETTLE_MS
+    ) {
       return Promise.resolve(null);
     }
     if (this.inflightLanUpgrade !== null) {
@@ -599,6 +747,7 @@ export class EndpointRouter {
    */
   createFetch(): FetchLike {
     return async (input: string, init?: RequestInit): Promise<Response> => {
+      if (this.relayEnrolled) return this.fetchOverRoutes(input, init);
       const attemptedRoute = this.activeRoute;
       const targetUrl = rewriteRequestOrigin(input, this.activeUrl);
       const isSse = isSseRequest(init);
@@ -687,6 +836,228 @@ export class EndpointRouter {
     };
   }
 
+  /** `createFetch` on an enrolled phone. */
+  private readonly largeUploads = new Set<string>();
+
+  private async fetchOverRoutes(input: string, init?: RequestInit): Promise<Response> {
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const reads = method === 'GET' || method === 'HEAD';
+    const safe = reads || getHeaderValue(init?.headers, 'idempotency-key') !== null;
+    const sse = isSseRequest(init);
+
+    let usedUrl = '';
+    const attempt = async (route: ActiveRoute): Promise<Response> => {
+      // Opening the gateway first means a request never waits on an address iOS took back.
+      if (route === 'relay' && this.relayUrl === null) await this.refreshRelayUrl();
+      usedUrl = this.activeUrl;
+      const url = rewriteRequestOrigin(input, usedUrl);
+      const upload = serverPathOf(url.split('?')[0] ?? url);
+      const announced = Number(getHeaderValue(init?.headers, 'upload-length') ?? 0);
+      if (
+        route === 'relay' &&
+        (announced > AWAY_LIMIT_BYTES || (upload !== null && this.largeUploads.has(upload)))
+      ) {
+        throw new AwayLimitError();
+      }
+      const slow = sse || isSlowAiRequest(input) || (serverPathOf(url) ?? '').includes('/ai/');
+      const readLimits = {
+        lan: this.mode === 'auto' ? this.lanRequestTimeoutMs : null,
+        relay: RELAY_REQUEST_TIMEOUT_MS,
+        remote: REMOTE_REQUEST_TIMEOUT_MS,
+      };
+      const limit = reads ? readLimits[route] : WRITE_TIMEOUT_MS;
+      const res = await this.fetchWithin(url, init, slow ? null : limit);
+      const failure = route === 'relay' ? relayFailureOf(res) : null;
+      // Its next parts must not follow the phone out of the house.
+      const location = announced > AWAY_LIMIT_BYTES ? res.headers.get('location') : null;
+      if (location !== null) this.largeUploads.add(serverPathOf(location) ?? location);
+      if (failure === null) return res;
+      this.recordRelayFailure(failure);
+      // Another route would not make the Mac accept this phone again, so say so instead.
+      if (isRefusal(failure)) return res;
+      throw new Error(`Network request failed: relay ${failure}`);
+    };
+
+    const attempted = this.activeRoute;
+    try {
+      const res = await attempt(attempted);
+      const pause = res.status === 429 && safe && !sse ? retryAfterMs(res) : null;
+      if (pause === null) return res;
+      await wait(pause, init?.signal);
+      return init?.signal?.aborted === true ? res : await attempt(this.activeRoute);
+    } catch (err) {
+      if (init?.signal?.aborted === true || isAwayLimit(err)) throw err;
+      if (this.activeUrl === usedUrl) this.unsettledAt = this.now();
+      const reopened = attempted === 'relay' && (await this.reopenRelay(usedUrl));
+      if (!reopened && (this.mode !== 'auto' || !this.hasAlternateEndpoint(attempted))) throw err;
+      if (sse) {
+        // The stream reconnects by itself when the epoch changes.
+        if (!reopened) void this.failoverToAlternate(attempted);
+        throw err;
+      }
+      const switched = reopened || (await this.failoverToAlternate(attempted));
+      if (!switched || !safe) throw err;
+      return await attempt(this.activeRoute);
+    }
+  }
+
+  /** Waits at most this long for the answer to begin; the body may take as long as it needs. */
+  private async fetchWithin(
+    url: string,
+    init: RequestInit | undefined,
+    timeoutMs: number | null,
+  ): Promise<Response> {
+    if (timeoutMs === null) return this.baseFetch(url, init);
+    const controller = new AbortController();
+    const caller = init?.signal;
+    const abort = () => {
+      controller.abort();
+    };
+    if (caller?.aborted === true) abort();
+    // Stays after the headers: cancelling the body must keep working.
+    caller?.addEventListener('abort', abort, { once: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        abort();
+        reject(new Error('Network request timed out'));
+      }, timeoutMs);
+    });
+    const request = this.baseFetch(url, { ...init, signal: controller.signal });
+    request.catch(() => undefined);
+    try {
+      return await Promise.race([request, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async refreshRelayUrl(): Promise<string | null> {
+    const url = (await this.relay?.ensure().catch(() => null)) ?? null;
+    this.relayUrl = url;
+    if (url !== null && this.activeRoute === 'relay') this.switchRoute('relay', url);
+    return url;
+  }
+
+  /** iOS may have closed the gateway under a request; true when it is back at a new address. */
+  private async reopenRelay(failedUrl: string): Promise<boolean> {
+    if (this.activeRoute !== 'relay') return false;
+    const url = await this.refreshRelayUrl();
+    return url !== null && url !== failedUrl;
+  }
+
+  private recordRelayFailure(failure: RelayFailure | null): void {
+    this.relayFailure = failure;
+    if (failure === null) this.relayRefusals = 0;
+    else if (isRefusal(failure)) this.relayRefusals += 1;
+  }
+
+  private async probeRelay(): Promise<boolean> {
+    const url = await this.refreshRelayUrl();
+    const probe = url === null ? null : await this.probeEndpoint(url, RELAY_PROBE_TIMEOUT_MS);
+    this.relayReachable = probe?.ok ?? false;
+    this.relayLatencyMs = probe?.latencyMs ?? null;
+    if (probe !== null) {
+      this.recordRelayFailure(probe.ok ? null : (probe.relayFailure ?? 'timed_out'));
+    }
+    return this.relayReachable;
+  }
+
+  /** Tailscale cannot run next to another VPN, so it is only asked when it is running. */
+  private async probeRemote(): Promise<boolean> {
+    if (this.remoteUrl === '') return false;
+    this.tailscaleUp = isTailscaleUrl(this.remoteUrl)
+      ? ((await this.relay?.tailscaleUp().catch(() => false)) ?? false)
+      : null;
+    const probe =
+      this.tailscaleUp === false
+        ? null
+        : await this.probeEndpoint(this.remoteUrl, this.remoteTimeoutMs);
+    this.remoteReachable = probe?.ok ?? false;
+    this.remoteLatencyMs = probe?.latencyMs ?? null;
+    return this.remoteReachable;
+  }
+
+  /** A loopback address means the Mac itself, which only a simulator can reach. */
+  private lanCandidates(): string[] {
+    const excludeLoopback = this.remoteUrl !== '';
+    const urls = [this.effectiveLanUrl(), this.lanUrl, ...this.discoveredLanUrls];
+    return [...new Set(urls)].filter((u) => u !== '' && !(excludeLoopback && isLoopbackUrl(u)));
+  }
+
+  /** All at once, but the first wins without waiting, so the address in use stays in use. */
+  private async probeLanInOrder(candidates: string[]): Promise<EndpointProbeResult | null> {
+    const [first, ...rest] = candidates;
+    if (first === undefined) return null;
+    const others = this.probeLanCandidates(rest);
+    const preferred = await this.probeEndpoint(first, this.lanTimeoutMs);
+    return preferred.ok ? preferred : others;
+  }
+
+  private async probeLan(): Promise<boolean> {
+    const candidates = this.lanCandidates();
+    const winner = await this.probeLanInOrder(candidates);
+    if (candidates.length > 0) {
+      this.lanReachable = winner !== null;
+      this.lanLatencyMs = winner?.latencyMs ?? null;
+    }
+    if (winner === null) return false;
+    if (winner.url !== this.lanUrl) this.adoptedDiscoveredLanUrl = winner.url;
+    this.switchRoute('lan', winner.url);
+    return true;
+  }
+
+  /** LAN, then the relay, then Tailscale; a working LAN is taken without waiting for the relay. */
+  private async resolveOverRoutes(): Promise<EndpointRouterState> {
+    if (this.mode === 'lan') {
+      const url = this.effectiveLanUrl();
+      if (!(await this.probeLan()) && url !== '') this.switchRoute('lan', url);
+    } else if (this.mode === 'relay') {
+      await this.probeRelay();
+      this.switchRoute('relay', this.relayUrl ?? this.fallbackUrl);
+    } else if (this.mode === 'remote') {
+      await this.probeRemote();
+      this.switchRoute('remote', this.remoteUrl || this.fallbackUrl);
+    } else {
+      const relay = this.probeRelay();
+      if (await this.probeLan()) {
+        void relay.then(() => {
+          this.emit();
+        });
+      } else if (await relay) {
+        this.switchRoute('relay', this.relayUrl ?? this.fallbackUrl);
+      } else if (await this.probeRemote()) {
+        this.switchRoute('remote', this.remoteUrl);
+      } else if (this.activeUrl === '' && this.relayUrl !== null) {
+        this.switchRoute('relay', this.relayUrl);
+      } else {
+        this.emit();
+      }
+    }
+    return this.getState();
+  }
+
+  private async failoverOverRoutes(failedRoute: ActiveRoute): Promise<boolean> {
+    if (failedRoute === 'lan') {
+      this.lanReachable = false;
+      this.lanLatencyMs = null;
+    } else if (failedRoute === 'remote') {
+      this.remoteReachable = false;
+      this.remoteLatencyMs = null;
+    }
+    if (failedRoute !== 'lan' && (await this.probeLan())) return true;
+    if (failedRoute !== 'relay' && (await this.probeRelay()) && this.relayUrl !== null) {
+      this.switchRoute('relay', this.relayUrl);
+      return true;
+    }
+    if (failedRoute !== 'remote' && (await this.probeRemote())) {
+      this.switchRoute('remote', this.remoteUrl);
+      return true;
+    }
+    this.emit();
+    return false;
+  }
+
   private effectiveLanUrl(): string {
     if (this.lanUrl !== '' && !isLoopbackUrl(this.lanUrl)) {
       return this.lanUrl;
@@ -698,6 +1069,9 @@ export class EndpointRouter {
   }
 
   private hasAlternateEndpoint(currentRoute: ActiveRoute): boolean {
+    if (this.relayEnrolled) {
+      return currentRoute !== 'relay' || this.remoteUrl !== '' || this.lanCandidates().length > 0;
+    }
     if (currentRoute === 'lan') return this.remoteUrl !== '';
     const lan = this.effectiveLanUrl();
     if (lan !== '' && !isLoopbackUrl(lan)) return true;
@@ -732,6 +1106,7 @@ export class EndpointRouter {
     this.activeUrl = nextUrl;
     if (changed) {
       this.endpointEpoch += 1;
+      this.unsettledAt = this.now();
     }
     this.emit();
   }
@@ -754,6 +1129,11 @@ export class EndpointRouter {
   }
 
   private async runProbeLanUpgrade(): Promise<EndpointRouterState | null> {
+    if (this.relayEnrolled) {
+      if (await this.probeLan()) return this.getState();
+      this.emit();
+      return null;
+    }
     const candidates: string[] = [];
     const addCandidate = (url: string) => {
       if (url === '' || candidates.includes(url)) return;
@@ -788,6 +1168,7 @@ export class EndpointRouter {
   }
 
   private async runResolveBestEndpoint(): Promise<EndpointRouterState> {
+    if (this.relayEnrolled) return this.resolveOverRoutes();
     const effectiveLan = this.effectiveLanUrl();
 
     if (this.mode === 'lan') {
@@ -893,6 +1274,7 @@ export class EndpointRouter {
     }
 
     this.inflightFailover = (async (): Promise<boolean> => {
+      if (this.relayEnrolled) return this.failoverOverRoutes(failedRoute);
       const alternateRoute: ActiveRoute = failedRoute === 'lan' ? 'remote' : 'lan';
 
       if (failedRoute === 'lan') {

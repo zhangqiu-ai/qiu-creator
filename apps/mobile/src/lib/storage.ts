@@ -15,6 +15,7 @@ const KEY_LAN_URL = 'qc.mobile.lan_url';
 const KEY_REMOTE_URL = 'qc.mobile.remote_url';
 const KEY_CONNECTION_MODE = 'qc.mobile.connection_mode';
 const KEY_TOKEN = 'qc.mobile.token';
+const KEY_RELAY = 'qc.mobile.relay';
 const KEY_THEME = 'qc.mobile.theme_pref';
 export const KEY_LANGUAGE = 'qc.mobile.language_pref';
 
@@ -202,6 +203,39 @@ export async function saveStoredConnection(conn: SaveStoredConnectionInput): Pro
     writeItem(KEY_CONNECTION_MODE, cleanMode),
     cleanToken === '' ? removeItem(KEY_TOKEN) : writeItem(KEY_TOKEN, cleanToken),
   ]);
+}
+
+/** What the app remembers about its relay certificate. None of it is secret. */
+export interface StoredRelay {
+  expiresAt: string | null;
+  /** The relay's real address, for the direct rule; seen on a connection without a fake one. */
+  relayAddress: string | null;
+  /** The network and day of the last "slower than usual" notice. */
+  slowNotice: string | null;
+}
+
+export async function loadStoredRelay(): Promise<StoredRelay> {
+  let raw: unknown = null;
+  try {
+    raw = JSON.parse((await readItem(KEY_RELAY)) ?? 'null');
+  } catch {
+    // Unreadable is the same as nothing remembered.
+  }
+  const stored = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const text = (name: keyof StoredRelay): string | null => {
+    const value = stored[name];
+    return typeof value === 'string' ? value : null;
+  };
+  return {
+    expiresAt: text('expiresAt'),
+    relayAddress: text('relayAddress'),
+    slowNotice: text('slowNotice'),
+  };
+}
+
+export async function saveStoredRelay(relay: StoredRelay | null): Promise<void> {
+  if (relay === null) await removeItem(KEY_RELAY);
+  else await writeItem(KEY_RELAY, JSON.stringify(relay));
 }
 
 export async function loadThemePreference(): Promise<ThemePreference> {

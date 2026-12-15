@@ -176,6 +176,24 @@ export interface SubscribeOptions {
   /** Resume after this seq (sent as `Last-Event-ID`). */
   lastEventId?: number;
   signal?: AbortSignal;
+  /** Throw when nothing arrives for this long, heartbeats included. Default: wait forever. */
+  idleTimeoutMs?: number;
+}
+
+/** `promise`, or an error when it takes longer than `ms`. */
+async function within<T>(promise: Promise<T>, ms: number | undefined): Promise<T> {
+  if (ms === undefined) return promise;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('The event stream timed out'));
+    }, ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export interface CreatorHubEventsApi {
@@ -499,7 +517,7 @@ export function createEventsApi(ctx: Ctx): CreatorHubEventsApi {
       let buffer = '';
       try {
         for (;;) {
-          const { done, value } = await reader.read();
+          const { done, value } = await within(reader.read(), options.idleTimeoutMs);
           if (done) return;
           buffer += decoder.decode(value, { stream: true });
           const parsed = parseSseChunk(buffer);
@@ -508,6 +526,8 @@ export function createEventsApi(ctx: Ctx): CreatorHubEventsApi {
         }
       } catch (err) {
         if (options.signal?.aborted) return;
+        // Frees the connection of a stream that went silent.
+        void reader.cancel().catch(() => undefined);
         throw err;
       }
     },

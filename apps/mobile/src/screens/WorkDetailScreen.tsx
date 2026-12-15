@@ -38,6 +38,7 @@ import { RevisionHistorySheet } from '../components/RevisionHistorySheet';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { StatusBadge, WorkTypeBadge } from '../components/StatusBadge';
 import { SymbolIcon } from '../components/SymbolIcon';
+import { useAwayMedia } from '../components/useAwayMedia';
 import { VideoPlayerModal } from '../components/VideoPlayerModal';
 import { VisualMarkdownView } from '../components/VisualMarkdownView';
 import { WechatPreviewWebView } from '../components/WechatPreviewWebView';
@@ -78,6 +79,7 @@ import {
   EMPTY_WORK_MEDIA_BUNDLE,
   loadWorkMediaBundle,
   rewriteWorkMediaBundleOrigin,
+  workMediaForRoute,
   type ResolvedWorkAsset,
   type WorkMediaBundle,
 } from '../lib/workMedia';
@@ -141,7 +143,12 @@ export function WorkDetailScreen({
   const prevStatusRef = useRef(status);
 
   // Work assets, signed URLs, Lightbox & Insert modal
-  const [mediaBundle, setMediaBundle] = useState<WorkMediaBundle>(EMPTY_WORK_MEDIA_BUNDLE);
+  const [loadedMedia, setMediaBundle] = useState<WorkMediaBundle>(EMPTY_WORK_MEDIA_BUNDLE);
+  const { enrolled, away } = useAwayMedia();
+  const mediaBundle = useMemo(
+    () => (enrolled ? workMediaForRoute(loadedMedia, away) : loadedMedia),
+    [loadedMedia, enrolled, away],
+  );
   const [mediaLoading, setMediaLoading] = useState(false);
   const [insertModalOpen, setInsertModalOpen] = useState(false);
   const [lightboxState, setLightboxState] = useState<{
@@ -196,7 +203,9 @@ export function WorkDetailScreen({
       mediaReqSeqRef.current = seq;
       setMediaLoading(true);
       try {
-        const bundle = await loadWorkMediaBundle(client, detail, variantList);
+        const bundle = await loadWorkMediaBundle(client, detail, variantList, {
+          previews: enrolled,
+        });
         if (mediaReqSeqRef.current === seq) {
           setMediaBundle(bundle);
         }
@@ -208,7 +217,7 @@ export function WorkDetailScreen({
         }
       }
     },
-    [client],
+    [client, enrolled],
   );
 
   const loadWork = useCallback(
@@ -1212,6 +1221,16 @@ export function WorkDetailScreen({
                     resolveImage={mediaBundle.resolveMarkdownImage}
                     onPressImage={(uri, caption) => {
                       openLightbox([{ uri, caption }], 0);
+                    }}
+                    onPressVideo={(uri, title) => {
+                      setVideoPlayerState({
+                        visible: true,
+                        uri,
+                        title,
+                        duration: null,
+                        loading: false,
+                        error: null,
+                      });
                     }}
                     onRequestEdit={() => {
                       hapticSelection();

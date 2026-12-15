@@ -1,10 +1,14 @@
 import * as Linking from 'expo-linking';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActionSheetIOS, Alert, Platform } from 'react-native';
 import { t } from '../i18n';
+import { AWAY_LIMIT_BYTES, AwayLimitError, mediaSize } from '../lib/awayMedia';
+import { formatApiError, nativeFetch } from '../lib/client';
 import { hapticError, hapticLight, hapticSuccess } from '../lib/haptics';
 import { saveMediaToPhotos, shareMediaFile, type MediaDownloadKind } from '../lib/mediaDownload';
 import { expoMediaDownloadAdapter } from '../lib/mediaDownloadNative';
+
+import { useAwayMedia } from './useAwayMedia';
 
 export type MediaDownloadStatus = 'idle' | 'downloading' | 'done';
 export type MediaDownloadDoneTarget = 'photos' | 'share' | null;
@@ -29,6 +33,12 @@ export function useMediaDownloadAction(): UseMediaDownloadActionResult {
   const [status, setStatus] = useState<MediaDownloadStatus>('idle');
   const [progressPercent, setProgressPercent] = useState<number | null>(null);
   const [doneTarget, setDoneTarget] = useState<MediaDownloadDoneTarget>(null);
+
+  const { away } = useAwayMedia();
+  const awayRef = useRef(away);
+  useEffect(() => {
+    awayRef.current = away;
+  }, [away]);
 
   const reset = useCallback(() => {
     setStatus('idle');
@@ -81,6 +91,18 @@ export function useMediaDownloadAction(): UseMediaDownloadActionResult {
         const pct = Math.max(0, Math.min(100, Math.round(fraction * 100)));
         setProgressPercent(pct);
       };
+
+      if (awayRef.current) {
+        try {
+          const size = await mediaSize(resolvedUrl, nativeFetch);
+          if (size === null || size > AWAY_LIMIT_BYTES) throw new AwayLimitError();
+        } catch (err) {
+          hapticError();
+          setStatus('idle');
+          Alert.alert(failTitle, formatApiError(err));
+          return;
+        }
+      }
 
       if (destination === 'photos') {
         const result = await saveMediaToPhotos(resolvedUrl, {

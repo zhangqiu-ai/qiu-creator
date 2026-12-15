@@ -1,7 +1,9 @@
 import { Image } from 'expo-image';
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocale, t } from '../i18n';
+import { rt } from '../i18n/relay';
+import { awayPictures } from '../lib/awayMedia';
 import { hapticLight } from '../lib/haptics';
 import {
   fileNameOfPath,
@@ -17,6 +19,7 @@ export interface VisualMarkdownViewProps {
   bodyContent: string;
   resolveImage: (src: string) => ResolvedImageTarget;
   onPressImage: (uri: string, caption: string) => void;
+  onPressVideo: (uri: string, caption: string) => void;
   onRequestEdit: () => void;
 }
 
@@ -24,12 +27,14 @@ export function VisualMarkdownView({
   bodyContent,
   resolveImage,
   onPressImage,
+  onPressVideo,
   onRequestEdit,
 }: VisualMarkdownViewProps): React.JSX.Element {
   useLocale();
   const { theme } = useTheme();
   const { colors } = theme;
 
+  const [failedPreviews, setFailedPreviews] = useState<ReadonlySet<string>>(() => new Set());
   const blocks = useMemo(() => parseMarkdownBlocks(bodyContent), [bodyContent]);
 
   const renderInline = (text: string) => {
@@ -183,6 +188,39 @@ export function VisualMarkdownView({
       case 'image': {
         const resolved = resolveImage(block.src);
         const caption = block.alt || fileNameOfPath(block.src);
+        const { videoUrl } = resolved;
+        if (videoUrl !== undefined) {
+          return (
+            <Pressable
+              key={`video-${idx}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${rt('play')} ${caption}`}
+              onPress={() => {
+                hapticLight();
+                onPressVideo(videoUrl, caption);
+              }}
+              style={({ pressed }) => [
+                styles.missingCard,
+                {
+                  backgroundColor: colors.sunken,
+                  borderColor: colors.line,
+                  borderWidth: theme.hairline,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <SymbolIcon name="play.circle.fill" size={28} color={colors.ink2} />
+              <View style={styles.missingBody}>
+                <Text style={[styles.missingTitle, { color: colors.ink }]} numberOfLines={1}>
+                  {caption}
+                </Text>
+                <Text style={[styles.missingPath, { color: colors.ink3 }]} numberOfLines={1}>
+                  {fileNameOfPath(block.src)}
+                </Text>
+              </View>
+            </Pressable>
+          );
+        }
         if (resolved.url !== null) {
           return (
             <Pressable
@@ -206,11 +244,23 @@ export function VisualMarkdownView({
                 ]}
               >
                 <Image
-                  source={{ uri: resolved.url }}
+                  source={awayPictures.source(resolved.url)}
                   style={styles.inlineImage}
                   contentFit="cover"
                   transition={180}
+                  onError={() => {
+                    const failed = resolved.url;
+                    if (failed === null || awayPictures.original(failed) === null) return;
+                    setFailedPreviews((prev) => new Set(prev).add(failed));
+                  }}
                 />
+                {failedPreviews.has(resolved.url) && (
+                  <View pointerEvents="none" style={styles.noPreview}>
+                    <Text style={[styles.missingTitle, { color: colors.ink2 }]}>
+                      {rt('loadOriginal')}
+                    </Text>
+                  </View>
+                )}
               </View>
               {block.alt !== '' && (
                 <Text style={[styles.caption, { color: colors.ink3 }]}>{block.alt}</Text>
@@ -258,6 +308,11 @@ export function VisualMarkdownView({
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' });
 
 const styles = StyleSheet.create({
+  noPreview: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   container: {
     gap: 14,
     paddingBottom: 24,

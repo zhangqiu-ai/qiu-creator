@@ -167,7 +167,7 @@ type ImageSigner = Pick<CreatorHubClient['media'], 'signedAssetUrls'>;
 export async function signImages(
   media: ImageSigner,
   ids: string[],
-  variant: 'thumbnail' | 'stream',
+  variant: 'thumbnail' | 'stream' | 'preview',
 ) {
   const urls: Record<string, string> = {};
   for (let i = 0; i < ids.length; i += 200) {
