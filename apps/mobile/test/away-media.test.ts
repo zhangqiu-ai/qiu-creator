@@ -12,7 +12,11 @@ import {
   mediaSize,
 } from '../src/lib/awayMedia.ts';
 import { EndpointRouter } from '../src/lib/endpointRouter.ts';
-import { loadWorkMediaBundle, workMediaForRoute } from '../src/lib/workMedia.ts';
+import {
+  loadWorkMediaBundle,
+  rewriteWorkMediaBundleOrigin,
+  workMediaForRoute,
+} from '../src/lib/workMedia.ts';
 
 const LAN = 'http://192.168.1.10:7420';
 const GATEWAY = `http://127.0.0.1:51000/_g/${'a'.repeat(64)}`;
@@ -40,6 +44,16 @@ void describe('previews on the relay', async () => {
       bytes: 10,
       mime_type: 'image/jpeg',
       url: '/media/v1/works/w/files/assets/old.jpg?sig=1',
+    },
+    {
+      src: 'assets/film.mp4',
+      path: 'assets/film.mp4',
+      kind: 'video',
+      status: 'resolved',
+      asset_id: null,
+      bytes: 60_000_000,
+      mime_type: 'video/mp4',
+      url: '/media/v1/works/w/files/assets/film.mp4?sig=1',
     },
   ];
   const workAssets = [
@@ -116,6 +130,25 @@ void describe('previews on the relay', async () => {
     const target = away.resolveMarkdownImage('assets/old.jpg').url ?? '';
     assert.equal(target, `${LAN}${refs[1]?.url ?? ''}`);
     assert.equal(awayPictures.original(target), null);
+  });
+
+  await it('never draws a video in the text as a picture when away', async () => {
+    const { client } = fakeMac();
+    const bundle = await loadWorkMediaBundle(client, work, [], { previews: true });
+    const film = `${LAN}${refs[2]?.url ?? ''}`;
+    assert.deepEqual(workMediaForRoute(bundle, true).resolveMarkdownImage('assets/film.mp4'), {
+      url: null,
+      missing: false,
+      videoUrl: film,
+    });
+    for (const same of [bundle, workMediaForRoute(bundle, false)]) {
+      assert.deepEqual(same.resolveMarkdownImage('assets/film.mp4'), { url: film, missing: false });
+    }
+    const moved = workMediaForRoute(rewriteWorkMediaBundleOrigin(bundle, GATEWAY), true);
+    assert.equal(
+      moved.resolveMarkdownImage('assets/film.mp4').videoUrl,
+      `${GATEWAY}${refs[2]?.url ?? ''}`,
+    );
   });
 
   await it('finds a picture again after the address changed', () => {

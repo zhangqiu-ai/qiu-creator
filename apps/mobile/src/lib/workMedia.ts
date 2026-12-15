@@ -38,9 +38,13 @@ export function isPlayableVideoAsset(asset: ResolvedWorkAsset): boolean {
 export interface ResolvedImageTarget {
   url: string | null;
   missing: boolean;
+  /** Set instead of `url` on the relay: drawing a video as a picture downloads all of it. */
+  videoUrl?: string;
 }
 
 export interface WorkMediaBundle {
+  /** Whether a Markdown reference on the Mac is a video. */
+  isVideoReference: (src: string) => boolean;
   /** Ordered, deduplicated gallery of all assets attached to or referenced by the work. */
   assets: ResolvedWorkAsset[];
   /** Signed thumbnail URLs keyed by `asset_id`. */
@@ -52,6 +56,7 @@ export interface WorkMediaBundle {
 }
 
 export const EMPTY_WORK_MEDIA_BUNDLE: WorkMediaBundle = {
+  isVideoReference: () => false,
   assets: [],
   assetThumbUrls: {},
   assetFullUrls: {},
@@ -87,6 +92,7 @@ export function rewriteWorkMediaBundleOrigin(
   }
   const prevResolve = bundle.resolveMarkdownImage;
   return {
+    isVideoReference: bundle.isVideoReference,
     assets: bundle.assets.map((asset) => ({
       ...asset,
       thumbUrl: asset.thumbUrl !== null ? rewriteMediaOrigin(asset.thumbUrl, activeBaseUrl) : null,
@@ -121,10 +127,15 @@ export function workMediaForRoute(bundle: WorkMediaBundle, away: boolean): WorkM
     ),
     resolveMarkdownImage: (src) => {
       const target = bundle.resolveMarkdownImage(src);
+      if (away && target.url !== null && bundle.isVideoReference(src)) {
+        return { url: null, missing: false, videoUrl: target.url };
+      }
       return { ...target, url: show(target.url) };
     },
   };
 }
+
+const VIDEO_FILE = /\.(mp4|m4v|mov|webm)$/i;
 
 function normalizeRelPath(raw: string): string {
   const stripped = raw.split(/[?#]/)[0] ?? raw;
@@ -283,6 +294,17 @@ export async function loadWorkMediaBundle(
     indexAssetPath(wa.asset.display_name ?? null, wa.asset.id);
   }
 
+  const findRef = (src: string): MediaRef | undefined =>
+    refByExactSrc.get(src) ??
+    refByNormPath.get(normalizeRelPath(src)) ??
+    refByBasename.get(fileNameOfPath(src).toLowerCase());
+
+  const isVideoReference = (src: string): boolean => {
+    if (/^(https?|data):/i.test(src)) return false;
+    const kind = findRef(src)?.kind ?? null;
+    return kind === null ? VIDEO_FILE.test(normalizeRelPath(src)) : kind === 'video';
+  };
+
   const resolveMarkdownImage = (src: string): ResolvedImageTarget => {
     if (src.startsWith('data:image/')) {
       return { url: src, missing: false };
@@ -293,7 +315,7 @@ export async function loadWorkMediaBundle(
 
     const norm = normalizeRelPath(src);
     const base = fileNameOfPath(src).toLowerCase();
-    const ref = refByExactSrc.get(src) ?? refByNormPath.get(norm) ?? refByBasename.get(base);
+    const ref = findRef(src);
 
     if (ref !== undefined) {
       if (ref.status === 'resolved' && ref.url !== null) {
@@ -468,6 +490,7 @@ export async function loadWorkMediaBundle(
   }
 
   return {
+    isVideoReference,
     assets,
     assetThumbUrls,
     assetFullUrls,

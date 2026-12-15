@@ -19,6 +19,7 @@ export interface VisualMarkdownViewProps {
   bodyContent: string;
   resolveImage: (src: string) => ResolvedImageTarget;
   onPressImage: (uri: string, caption: string) => void;
+  onPressVideo: (uri: string, caption: string) => void;
   onRequestEdit: () => void;
 }
 
@@ -26,6 +27,7 @@ export function VisualMarkdownView({
   bodyContent,
   resolveImage,
   onPressImage,
+  onPressVideo,
   onRequestEdit,
 }: VisualMarkdownViewProps): React.JSX.Element {
   useLocale();
@@ -186,6 +188,39 @@ export function VisualMarkdownView({
       case 'image': {
         const resolved = resolveImage(block.src);
         const caption = block.alt || fileNameOfPath(block.src);
+        const { videoUrl } = resolved;
+        if (videoUrl !== undefined) {
+          return (
+            <Pressable
+              key={`video-${idx}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${rt('play')} ${caption}`}
+              onPress={() => {
+                hapticLight();
+                onPressVideo(videoUrl, caption);
+              }}
+              style={({ pressed }) => [
+                styles.missingCard,
+                {
+                  backgroundColor: colors.sunken,
+                  borderColor: colors.line,
+                  borderWidth: theme.hairline,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <SymbolIcon name="play.circle.fill" size={28} color={colors.ink2} />
+              <View style={styles.missingBody}>
+                <Text style={[styles.missingTitle, { color: colors.ink }]} numberOfLines={1}>
+                  {caption}
+                </Text>
+                <Text style={[styles.missingPath, { color: colors.ink3 }]} numberOfLines={1}>
+                  {fileNameOfPath(block.src)}
+                </Text>
+              </View>
+            </Pressable>
+          );
+        }
         if (resolved.url !== null) {
           return (
             <Pressable

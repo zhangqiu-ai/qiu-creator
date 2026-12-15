@@ -1222,6 +1222,16 @@ export function WorkDetailScreen({
                     onPressImage={(uri, caption) => {
                       openLightbox([{ uri, caption }], 0);
                     }}
+                    onPressVideo={(uri, title) => {
+                      setVideoPlayerState({
+                        visible: true,
+                        uri,
+                        title,
+                        duration: null,
+                        loading: false,
+                        error: null,
+                      });
+                    }}
                     onRequestEdit={() => {
                       hapticSelection();
                       setEditorMode('source');

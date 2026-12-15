@@ -60,11 +60,12 @@ export function ImageLightboxModal({
   const shown = current === null ? null : show(current.uri);
   const original = shown === null ? null : awayPictures.original(shown);
   const [originals, setOriginals] = useState<
-    Readonly<Record<string, 'loading' | 'shown' | 'failed'>>
+    Readonly<Record<string, 'idle' | 'loading' | 'shown' | 'failed'>>
   >({});
+  const [loadedBytes, setLoadedBytes] = useState(0);
   const originalState = original === null ? undefined : originals[original.url];
   const useOriginal = originalState === 'loading' || originalState === 'shown';
-  const setOriginal = (state: 'loading' | 'shown' | 'failed') => {
+  const setOriginal = (state: 'idle' | 'loading' | 'shown' | 'failed') => {
     if (original !== null) setOriginals((prev) => ({ ...prev, [original.url]: state }));
   };
   const hasMultiple = items.length > 1;
@@ -113,7 +114,7 @@ export function ImageLightboxModal({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <View style={styles.backdrop}>
+      <View style={[styles.backdrop, original !== null && styles.opaque]}>
         {/* Top bar */}
         <View style={[styles.topBar, { paddingTop: Math.max(16, insets.top + 8) }]}>
           <View style={styles.captionWrap}>
@@ -202,6 +203,9 @@ export function ImageLightboxModal({
               }
               placeholder={useOriginal ? awayPictures.source(shown) : undefined}
               placeholderContentFit="contain"
+              onProgress={({ loaded }) => {
+                if (originalState === 'loading') setLoadedBytes(loaded);
+              }}
               onLoad={() => {
                 if (originalState === 'loading') setOriginal('shown');
               }}
@@ -219,14 +223,43 @@ export function ImageLightboxModal({
           <View
             style={[
               styles.originalBar,
-              { paddingBottom: hasMultiple ? 12 : Math.max(20, insets.bottom + 10) },
+              { marginBottom: hasMultiple ? 12 : Math.max(20, insets.bottom + 10) },
             ]}
           >
             {originalState === 'loading' ? (
-              <View style={styles.originalRow}>
-                <ActivityIndicator size="small" color="#ffffff" />
-                <Text style={styles.originalHint}>{t('mobile.mediaBuffering')}</Text>
-              </View>
+              <>
+                <Text style={styles.originalHint}>
+                  {original.bytes === null
+                    ? rt('loadingOriginal')
+                    : rt('progress', {
+                        loaded: formatBytes(Math.min(loadedBytes, original.bytes)),
+                        total: formatBytes(original.bytes),
+                        time: waitTime(awaySeconds(Math.max(0, original.bytes - loadedBytes))),
+                      })}
+                </Text>
+                {original.bytes !== null && (
+                  <View style={styles.track}>
+                    <View
+                      style={[
+                        styles.trackFill,
+                        {
+                          width: `${String(Math.min(100, (loadedBytes / original.bytes) * 100))}%`,
+                        },
+                      ]}
+                    />
+                  </View>
+                )}
+                <Pressable
+                  onPress={() => {
+                    hapticLight();
+                    setOriginal('idle');
+                  }}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.originalBtn, { opacity: pressed ? 0.72 : 1 }]}
+                >
+                  <Text style={styles.originalBtnText}>{rt('cancel')}</Text>
+                </Pressable>
+              </>
             ) : originalState === 'shown' ? (
               <Text style={styles.originalHint}>
                 {[rt('original'), original.bytes === null ? null : formatBytes(original.bytes)]
@@ -238,6 +271,7 @@ export function ImageLightboxModal({
                 <Pressable
                   onPress={() => {
                     hapticLight();
+                    setLoadedBytes(0);
                     setOriginal('loading');
                   }}
                   accessibilityRole="button"
@@ -302,6 +336,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(10, 10, 12, 0.94)',
   },
+  opaque: {
+    backgroundColor: '#0a0a0c',
+  },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -312,15 +349,23 @@ const styles = StyleSheet.create({
   },
   originalBar: {
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
-    paddingTop: 8,
-    minHeight: 84,
+    paddingHorizontal: 24,
+    // One height for all its states, so the picture above stays where it is.
+    height: 92,
   },
-  originalRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minHeight: 44,
+  track: {
+    alignSelf: 'stretch',
+    height: 3,
+    borderRadius: 2,
+    overflow: 'hidden',
+    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+  },
+  trackFill: {
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: '#ffffff',
   },
   originalBtn: {
     minHeight: 44,

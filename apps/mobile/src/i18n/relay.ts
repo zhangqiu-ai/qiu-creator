@@ -233,6 +233,12 @@ const messages = {
   original: ['原圖', '原图', 'Original'],
   loadOriginal: ['載入原圖', '加载原图', 'Load original'],
   loadOriginalSize: ['載入原圖（{size}）', '加载原图（{size}）', 'Load original ({size})'],
+  progress: [
+    '{loaded} / {total}，剩約 {time}',
+    '{loaded} / {total}，剩约 {time}',
+    '{loaded} of {total}, about {time} left',
+  ],
+  loadingOriginal: ['正在載入原圖…', '正在加载原图…', 'Loading the original…'],
   about: ['約 {time}', '约 {time}', 'About {time}'],
   seconds: ['{s} 秒', '{s} 秒', '{s} s'],
   minutes: ['{m} 分 {s} 秒', '{m} 分 {s} 秒', '{m} min {s} s'],
