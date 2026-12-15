@@ -1,11 +1,12 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { AI_NOTICE_VERSION } from '@qiu-creator/contracts';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pngBytes } from '../../../services/mac-server/test/fixtures.js';
 import { startTestServer, type TestServer } from '../../../services/mac-server/test/helpers.js';
 import {
   canSend,
+  costUnknownWithin,
   ImageGenSession,
   savedCount,
   toApiRequest,
@@ -179,6 +180,80 @@ describe('ImageGenSession (QC-070)', () => {
     });
     await session.estimate(request());
     expect(session.snapshot.estimate?.estimate.max_cost_usd).toBeCloseTo(0.08, 10);
+  });
+
+  describe('the cost known before the confirm (a send never skips it)', () => {
+    const PRICED = {
+      price_overrides: { [MODEL]: { input_per_mtok: 0, output_per_mtok: 0, per_image_usd: 0.04 } },
+    };
+
+    it('estimate back first: the send reads that answer, asks nothing more', async () => {
+      const { s, session } = await start();
+      const spy = vi.spyOn(s.client.ai.images, 'estimate');
+      await session.estimate(request());
+      expect(await session.costUnknown(request())).toBe(true);
+      await s.client.ai.patchSettings(PRICED);
+      await session.estimate(request());
+      spy.mockClear();
+      expect(await session.costUnknown(request())).toBe(false);
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    it('pressed before the estimate is back: it waits for that answer', async () => {
+      const { s, session } = await start();
+      await s.client.ai.patchSettings(PRICED);
+      const real = s.client.ai.images.estimate.bind(s.client.ai.images);
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const spy = vi.spyOn(s.client.ai.images, 'estimate').mockImplementation(async (...args) => {
+        await gate;
+        return real(...args);
+      });
+      const pending = session.estimate(request());
+      let settled: boolean | null = null;
+      const answer = session.costUnknown(request()).then((v) => {
+        settled = v;
+        return v;
+      });
+      await Promise.resolve();
+      // Not decided while the estimate is on its way, and it did not ask a second time.
+      expect(settled).toBeNull();
+      expect(spy).toHaveBeenCalledTimes(1);
+      release();
+      await pending;
+      expect(await answer).toBe(false);
+    });
+
+    it('with no estimate asked yet for this request, it asks and waits (older ones do not count)', async () => {
+      const { s, session } = await start();
+      await s.client.ai.patchSettings(PRICED);
+      await session.estimate(request({ prompt: '舊的' }));
+      expect(session.snapshot.estimate?.estimate.max_cost_usd).toBeCloseTo(0.08, 10);
+      // A different request while the old answer still shows: the old price is not reused.
+      const real = s.client.ai.images.estimate.bind(s.client.ai.images);
+      const spy = vi
+        .spyOn(s.client.ai.images, 'estimate')
+        .mockImplementation(async (workId, body) => {
+          const res = await real(workId, body);
+          return { ...res, estimate: { ...res.estimate, max_cost_usd: null } };
+        });
+      expect(await session.costUnknown(request({ prompt: '新的' }))).toBe(true);
+      expect(spy).toHaveBeenCalledTimes(1);
+    });
+
+    it('a failed estimate counts as unknown', async () => {
+      const { s, session } = await start();
+      vi.spyOn(s.client.ai.images, 'estimate').mockRejectedValue(new Error('offline'));
+      expect(await session.costUnknown(request())).toBe(true);
+    });
+
+    it('an answer that never comes counts as unknown after the wait', async () => {
+      expect(await costUnknownWithin(new Promise<boolean>(() => undefined), 5)).toBe(true);
+      expect(await costUnknownWithin(Promise.resolve(false), 5)).toBe(false);
+      expect(await costUnknownWithin(Promise.reject(new Error('x')), 5)).toBe(true);
+    });
   });
 
   it('generates candidates outside the work; keeps one inline (復原 undoes it), one in the library', async () => {

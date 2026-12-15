@@ -215,6 +215,31 @@ export function savedCount(job: ImageJobView): number {
   return job.phase === 'ready' ? job.candidates.filter((c) => c.assetId !== null).length : 0;
 }
 
+/** How long a send waits for the cost before treating it as 「無法預估」. */
+export const COST_WAIT_MS = 8000;
+
+/**
+ * Whether the cost is unknown, within `ms`: an answer of unknown, a failed estimate and a
+ * late one all count as unknown, so the confirm always comes for a cost nobody has seen.
+ */
+export function costUnknownWithin(unknown: Promise<boolean>, ms = COST_WAIT_MS): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      resolve(true);
+    }, ms);
+    unknown.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(true);
+      },
+    );
+  });
+}
+
 let nextKey = 0;
 
 export class ImageGenSession {
@@ -222,6 +247,8 @@ export class ImageGenSession {
   private readonly listeners = new Set<(s: ImageGenState) => void>();
   private readonly watches = new Map<string, JobWatch>();
   private estimating = 0;
+  /** The latest estimate asked for, by request: a send joins it instead of asking again. */
+  private latest: { key: string; done: Promise<AiImageEstimateResponse | null> } | null = null;
   private disposed = false;
   private pastRead = false;
 
@@ -309,7 +336,14 @@ export class ImageGenSession {
   }
 
   /** The cost of `r` before sending (`max_cost_usd` null: 無法預估). Late answers are dropped. */
-  async estimate(r: ImageRequest): Promise<AiImageEstimateResponse | null> {
+  estimate(r: ImageRequest): Promise<AiImageEstimateResponse | null> {
+    const key = JSON.stringify(toApiRequest(r));
+    const done = this.ask(r);
+    this.latest = { key, done };
+    return done;
+  }
+
+  private async ask(r: ImageRequest): Promise<AiImageEstimateResponse | null> {
     const n = ++this.estimating;
     if (!canSend(r)) {
       this.set({ estimate: null });
@@ -323,6 +357,20 @@ export class ImageGenSession {
       if (n === this.estimating) this.set({ estimate: null });
       return null;
     }
+  }
+
+  /**
+   * Whether sending `r` would cost an unknown amount, for the confirm. Waits for the answer to
+   * this very request (the one on its way, or a new one when none is): a cost for an older
+   * request, or none yet, is never taken as known. A failure or a wait over `COST_WAIT_MS`
+   * counts as unknown.
+   */
+  costUnknown(r: ImageRequest): Promise<boolean> {
+    const key = JSON.stringify(toApiRequest(r));
+    const done = this.latest?.key === key ? this.latest.done : this.estimate(r);
+    return costUnknownWithin(
+      done.then((res) => res === null || res.estimate.max_cost_usd === null),
+    );
   }
 
   /**

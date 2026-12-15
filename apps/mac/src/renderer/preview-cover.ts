@@ -214,7 +214,8 @@ export class CoverGenSession {
       return res.estimate.max_cost_usd === null;
     } catch {
       if (n === this.estimating) this.set({ estimate: null });
-      return false;
+      // A failed estimate is a cost nobody has seen: the confirm asks.
+      return true;
     }
   }
 
