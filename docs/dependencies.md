@@ -89,6 +89,8 @@
 | openai | ^7.57.0 | Apache-2.0 | mac-server | GPT（Responses API）adapter（QC-021） | 自寫 fetch |
 | @google/genai | ^3.4.0 | Apache-2.0 | mac-server | Gemini（`generateContent`、之後的檔案上傳）adapter（QC-021） | 自寫 fetch；舊的 `@google/generative-ai`（已停止維護） |
 | @napi-rs/keyring | ^2.1.2 | MIT | mac-server | macOS Keychain 存取 AI 金鑰（QC-021） | `security` 命令列（明文會出現在參數中，不採用）；keytar（已封存） |
+| @peculiar/x509 | ^3.1.0 | MIT | mac-server | 公網中轉：建立私有 CA，簽發伺服器與裝置憑證。Node 內建 `crypto` 能解析但不能簽發 X.509。只在開啟外出連線時載入，打包進 `server.mjs`。間接依賴：@peculiar/asn1-*、tsyringe（MIT）、asn1js（BSD-3-Clause） | `openssl` 命令列（私鑰要落地成檔案，不採用）；自寫 DER 編碼 |
+| reflect-metadata | ^0.2.2 | Apache-2.0 | mac-server | @peculiar/x509 用的 tsyringe 在載入時需要的 polyfill，沒有就丟例外 | 無（隨 @peculiar/x509 移除） |
 | tsx | ^4.23.15 | MIT | mac-server、agent-sdk | 直接執行 TypeScript 原始碼（`node --import tsx`、CLI bin）；M0 尚無建置步驟 | 之後改為 `tsc` 建置產物；Node 原生 type stripping（不支援 `.js` → `.ts` 對應） |
 
 ### AI 供應商 SDK 與 Keychain（QC-021）

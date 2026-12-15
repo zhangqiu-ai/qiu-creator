@@ -10,6 +10,7 @@ import {
 import type { DevicePairingService } from '../auth/device-pairing-service.js';
 import { ServiceError } from '../errors.js';
 import type { App } from '../http/app-type.js';
+import type { DeviceCertificateService } from '../relay/certificates.js';
 
 const errorResponses = {
   400: ErrorResponseSchema,
@@ -26,7 +27,11 @@ const errorResponses = {
  * - `POST /api/v1/devices/pair` is unauthenticated, rate-limited, and consumes a
  *   single-use 6-digit pairing code to mint a revocable `chd_...` device token.
  */
-export function registerDeviceRoutes(app: App, devices: DevicePairingService): void {
+export function registerDeviceRoutes(
+  app: App,
+  devices: DevicePairingService,
+  certificates: DeviceCertificateService,
+): void {
   app.post(
     '/api/v1/devices/pair-code',
     {
@@ -94,6 +99,11 @@ export function registerDeviceRoutes(app: App, devices: DevicePairingService): v
         response: { 200: PairedDeviceSchema, ...errorResponses },
       },
     },
-    (req) => devices.revokeDevice(req.params.id),
+    (req) => {
+      const device = devices.revokeDevice(req.params.id);
+      // Remote access ends with the pairing, open connections included.
+      certificates.revokeDevice(device.id);
+      return device;
+    },
   );
 }

@@ -1551,6 +1551,76 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
   - `report`（QC-096）：`POST /api/v1/agents/status`，回報自己的即時狀態。只要有 `import`、`write`、`propose` 任一個就行：能改東西的 Agent 都能說自己在做什麼；只有 `read` 的不行，因為唯讀的 Agent 不會在作品上「工作」。主權杖回 403（它不是 Agent）。`GET /api/v1/agents/activity` 只限主權杖。
   - 未列出的 `/api` 路由（包括之後新增的）預設只有主權杖能用，不會在無意間開放給 Agent。
 
+## 公網中轉入口（外出連線，階段 1）
+
+設計與理由見[中轉方案](mobile-relay-plan.md)。這一階段只有 Mac 服務端：隧道程式（frpc）的啟動與監看、Mac 設定頁屬於階段 4，App 端屬於階段 2 之後。**預設關閉**，沒有接上任何真實中轉。程式在 `services/mac-server/src/relay/`，契約在 `packages/contracts/src/relay.ts`。
+
+### 一條連線怎麼進來
+
+只有公網來的連線走這裡；區網與 Tailscale 仍走 7420，行為不變。
+
+1. 另一個 TCP 入口，只綁 `127.0.0.1`（寫死，不能設定），埠預設 7421。
+2. PROXY v2 標頭，2 秒內要到。沒有、格式錯、`LOCAL` 或不是 TCP 都直接斷線，不退回用連線位址。
+3. 按來源 IP 限流與封鎖（IPv6 以 /64 計），在 TLS 之前。來源 IP 只用於限流與記錄，不作為授權依據。
+4. TLS 1.3，必須有我們自己 CA 簽的用戶端憑證；不發 session ticket，每條連線都重新出示憑證。
+5. 以序號加指紋查 `device_certificates`。查無紀錄、已撤銷、已被取代、過期、裝置已撤銷，一律斷線。通過後才交給 HTTP 解析。
+6. Fastify 的 `onRequest`：路由白名單（`allowlist.ts`，不在表上的回 404，內容和不存在的路由相同）→ 限流 → 原有的權杖檢查 → 權杖必須屬於憑證的那台裝置 → 原有的 `deviceAllowed`。主權杖、Agent 權杖、別台裝置的權杖都回 401。簽名媒體網址的 `p` 也必須是同一台裝置。
+
+`x-http-method-override` 從公網一律回 404：tus 伺服器會照它改用別的方法，繞過白名單的方法檢查。
+
+### 金鑰與憑證
+
+- CA 與伺服器的私鑰只在 Keychain（服務名 `com.qiu-creator.creatorhub.relay`）。SQLite 只記 CA 指紋。曾經建立過 CA、Keychain 卻讀不到時，狀態是 `keys_unavailable`，**不會自動另建 CA**，否則所有手機會無聲失效。要換 CA 由使用者呼叫 `authority/reset`，全部裝置重新登記。
+- 伺服器憑證 397 天，剩 60 天時自動更新，每 12 小時檢查一次，不中斷現有連線。
+- 裝置憑證 397 天，60 天後可輪替。登記要一次性代碼（26 字元，5 分鐘，只在記憶體；產生新的或按取消，前一個立刻作廢），手機證明持有私鑰並以代碼算 HMAC，代碼本身不傳送。輪替要新舊兩把私鑰都簽名，舊憑證已撤銷、被取代或過期就不能換。
+- 新憑證第一次帶著正確權杖成功使用後，舊的才標成 `superseded` 並斷線。
+- 撤銷憑證、撤銷裝置、重設 CA、關閉外出連線，都立刻切斷現有連線，包含 SSE 與影片。撤銷憑證不影響區網配對。
+- 登記與憑證的錯誤回 403 而不是 401，App 才不會誤以為配對失效。
+
+**還原備份。** 還原前把當時仍有效的憑證 ID 記在標記裡；還原後不在名單上的一律撤銷，所以備份之後撤銷或被取代的不會復活。備份之後才簽發的憑證在舊資料庫裡沒有紀錄，要重新登記。還原前外出連線是關的，還原後也維持關閉。
+
+### API
+
+| 方法 | 路徑 | 誰可以 | 說明 |
+| --- | --- | --- | --- |
+| GET／PATCH | `/api/v1/relay` | 主權杖 | 狀態（含連線數與異常提示）；開關與中轉位址 |
+| POST | `/api/v1/relay/check` | 主權杖 | 立即自檢並重連隧道；階段 4 完成前回 409 `relay_unavailable` |
+| POST | `/api/v1/relay/authority/reset` | 主權杖 | 換 CA，所有憑證作廢 |
+| POST | `/api/v1/devices/certificate-codes` | 主權杖 | 產生一次性代碼與 `qiu-creator://` 連結 |
+| DELETE | `/api/v1/devices/certificate-codes` | 主權杖 | 作廢目前顯示的代碼 |
+| GET | `/api/v1/devices/certificates` | 主權杖 | 全部憑證；`connected` 表示此刻正從外面連著。裝置名稱與類型以 `device_id` 對照 `GET /api/v1/devices` |
+| DELETE | `/api/v1/devices/certificates/:id` | 主權杖 | 撤銷一張 |
+| GET／POST | `/api/v1/devices/self/certificates` | 裝置權杖 | 自己的憑證；登記 |
+| POST | `/api/v1/devices/self/certificates/renew` | 裝置權杖 | 輪替 |
+
+這些路由都不在白名單上，只能從區網或 Tailscale 呼叫。狀態 `state` 是 `off`、`disabled`（`CREATORHUB_RELAY=off`）、`listening` 或 `error`（`not_configured`、`keys_unavailable`、`listen_failed`）。入口出錯不會讓服務停下來。
+
+`listening` 只代表本機入口開著，手機連不連得進來要看 `tunnel`。隧道管理屬於階段 4，在那之前 `tunnel` 固定是 `disconnected`（沒在監聽時為 null），`check` 與 `relay_ip` 是 null，`sleep` 是 `off`。狀態改變沒有 SSE 事件，設定頁開著時自行輪詢。
+
+### 限流
+
+數值在 `limits.ts`：每個 IP 每分鐘 60 條新連線、同時 40 條；全部同時 128 條，其中還沒通過憑證的最多 64 條；握手 5 秒；HTTP 標頭 10 秒、16 KB；60 秒沒有進展就斷；每台裝置每分鐘 300 次請求、媒體 600 次、SSE 3 條、媒體同時 2 條（其餘排隊）。TLS 失敗 10 分鐘 20 次封鎖該 IP 15 分鐘，已連上的不受影響；權杖錯誤 10 分鐘 10 次鎖該憑證 15 分鐘。後兩項會出現在 `alerts`。
+
+上傳單次最多 32 MB，必須有 `Content-Length`；沒有的（chunked）回 413。更大的檔案用 tus 分塊。
+
+### 頻寬
+
+上傳與下載共用一個額度，合計 290 KB/s，必須低於 frp 的 320 KB/s 上限。互動級（JSON、SSE、縮圖）先送；媒體級（原圖、影片、上傳）每次最多 16 KB，有互動請求時降到 200 KB/s，結束 2 秒後恢復。一次寫入超過 500 毫秒才送出，連續 3 次就把媒體額度減半（最低 50 KB/s），之後每 5 秒加回 25 KB/s。Mac 量不到中轉機上的排隊，所以用寫入時間當訊號。上傳以暫停讀取限速，等額度的時間不算閒置。
+
+**上傳限速的限制。** 暫停讀取後，系統的 TCP 緩衝還會先收下約 1 MB 才讓手機慢下來，Mac 程式管不到這一段。長時間平均守得住 290 KB/s，但每塊上傳的開頭會短暫以線路速度進來。一次送很大的一塊時，這段時間會碰到 frp 的上限並拖慢其他請求，所以 App 走中轉時要照方案用 tus 每塊 1 MB，不要用直傳送大檔。
+
+從中轉回的 JSON 超過 1 KB 且用戶端接受時以 gzip 壓縮；SSE、媒體與簽名網址不壓縮。區網回應不變。
+
+### 日誌
+
+公網請求不寫一般的請求日誌，只寫一行：裝置 ID、憑證序號後 8 碼、來源 IP、方法、路由樣式、狀態碼、位元組、耗時。不記網址、查詢、權杖、代碼、簽名與內容。
+
+### 資料表與回滾
+
+遷移 0037 新增 `device_certificates`（不存私鑰）。`DEVICE_CERTIFICATES_ROLLBACK_SQL` 只刪這張表與 `app_settings` 的 `relay`，裝置、權杖與作品不動。
+
+緊急關閉：PATCH `enabled: false`（重啟後仍關閉），或設 `CREATORHUB_RELAY=off`（優先於設定）。
+
 ## 項目規則與自動歸屬（QC-092）
 
 規格見 [MCP 規劃](mcp-plan.md) 第 7 節、已核准原型 PT-20261124-001 的後端需求，以及[決策記錄](decisions.md) 2026-11-24（門檻 0.8 與 0.5）。
@@ -2091,6 +2161,8 @@ Claude Desktop（`~/Library/Application Support/Claude/claude_desktop_config.jso
 | `CREATORHUB_PORT` | `7420` | 監聽埠；測試用 `0` |
 | `CREATORHUB_TOKEN` | （自動產生） | 至少 16 字元；未設定時使用 `data/api-token` |
 | `CREATORHUB_LOG_LEVEL` | `info` | Fastify／pino 日誌等級 |
+| `CREATORHUB_RELAY` | （依設定，預設關閉） | `off`：公網中轉入口一律不監聽，優先於設定 |
+| `CREATORHUB_RELAY_PORT` | `7421` | 公網中轉入口在 `127.0.0.1` 的埠，給隧道程式連；測試用 `0` |
 | （程式選項）`mounts.stabilityMs` | 2000 | 檔案停止變化多久才索引 |
 | （程式選項）`mounts.rescanIntervalMs` | 600000 | 掛載的定期完整重掃；0 停用 |
 | `CREATORHUB_FFPROBE` | （自動尋找） | ffprobe 路徑；設為空字串停用。找不到時降級，不報錯 |

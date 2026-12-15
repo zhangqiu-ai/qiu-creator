@@ -39,6 +39,9 @@ const PendingRestoreSchema = z.object({
   safety_backup_id: BackupIdSchema,
   // Only opaque identities, never device tokens. Older markers have no trusted set.
   active_device_ids: z.array(z.string()).optional(),
+  /** Relay certificates usable at that moment, and whether remote access was on. */
+  active_certificate_ids: z.array(z.string()).optional(),
+  relay_enabled: z.boolean().optional(),
   /** Change-log sequence before the restore; the restored log continues after it. */
   previous_seq: z.number().int().nonnegative(),
 });
@@ -168,6 +171,15 @@ export function finishRestore(layout: Layout, db: Db, feed: ChangeFeed, pending:
     db.prepare(
       'UPDATE paired_devices SET revoked_at=? WHERE revoked_at IS NULL AND id NOT IN (SELECT value FROM json_each(?))',
     ).run(new Date().toISOString(), JSON.stringify(pending.active_device_ids ?? []));
+    db.prepare(
+      'UPDATE device_certificates SET revoked_at=? WHERE revoked_at IS NULL AND id NOT IN (SELECT value FROM json_each(?))',
+    ).run(new Date().toISOString(), JSON.stringify(pending.active_certificate_ids ?? []));
+    // Nor may it turn remote access on again after the owner turned it off.
+    if (pending.relay_enabled !== true) {
+      db.prepare(
+        "UPDATE app_settings SET value = json_set(value, '$.enabled', json('false')) WHERE key = 'relay'",
+      ).run();
+    }
     const row = db
       .prepare<[], { seq: number }>("SELECT seq FROM sqlite_sequence WHERE name = 'change_log'")
       .get();
@@ -432,6 +444,18 @@ export class BackupService {
             .prepare<[], { id: string }>('SELECT id FROM paired_devices WHERE revoked_at IS NULL')
             .all()
             .map(({ id }) => id),
+          active_certificate_ids: this.db
+            .prepare<[], { id: string }>(
+              'SELECT id FROM device_certificates WHERE revoked_at IS NULL AND superseded_at IS NULL',
+            )
+            .all()
+            .map(({ id }) => id),
+          relay_enabled:
+            this.db
+              .prepare<[], { enabled: number | null }>(
+                "SELECT json_extract(value, '$.enabled') AS enabled FROM app_settings WHERE key = 'relay'",
+              )
+              .get()?.enabled === 1,
         };
         fs.writeFileSync(`${marker}.tmp`, JSON.stringify(pending), { mode: 0o600 });
         fs.renameSync(`${marker}.tmp`, marker);
