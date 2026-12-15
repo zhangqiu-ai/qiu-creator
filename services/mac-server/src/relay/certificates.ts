@@ -27,7 +27,6 @@ import type { IssuedCertificate, KeyPairPem } from './authority.js';
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const CODE_TTL_MS = 5 * 60 * 1000;
 export const RENEW_AFTER_MS = 60 * DAY_MS;
-const MAX_ACTIVE_CODES = 5;
 /** Crockford base32, the alphabet of `RelayCodeSchema`. */
 const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const CODE_LENGTH = 26;
@@ -104,12 +103,14 @@ function signedBy(publicKey: string, message: string, signature: string): boolea
  * the CA signed it. Private keys stay on the phone.
  */
 export class DeviceCertificateService {
-  private readonly codes: ActiveCode[] = [];
+  /** The code being shown, if any. */
+  private code: ActiveCode | null = null;
   private readonly listeners = new Set<(certificateIds: readonly string[]) => void>();
 
   constructor(
     private readonly db: Db,
     private readonly now: () => number = Date.now,
+    private readonly connected: (certificateId: string) => boolean = () => false,
   ) {}
 
   /** Called with certificates that just stopped being usable, to cut their connections. */
@@ -117,18 +118,17 @@ export class DeviceCertificateService {
     this.listeners.add(listener);
   }
 
+  /** Only the newest code counts: an older QR code may still be in a photo or on a screen. */
   createCode(): { code: string; expires_at: string } {
-    this.pruneCodes();
     const code = newCode();
     const expiresAt = this.now() + CODE_TTL_MS;
-    this.codes.push({ code, id: codeId(code), expiresAt });
-    while (this.codes.length > MAX_ACTIVE_CODES) this.codes.shift();
+    this.code = { code, id: codeId(code), expiresAt };
     return { code, expires_at: new Date(expiresAt).toISOString() };
   }
 
-  /** Codes shown with an old address or CA would enroll a phone with the wrong one. */
-  dropCodes(): void {
-    this.codes.length = 0;
+  /** Cancelled by the owner, or made for an address or CA that is no longer current. */
+  dropCode(): void {
+    this.code = null;
   }
 
   async enroll(
@@ -138,17 +138,17 @@ export class DeviceCertificateService {
   ): Promise<EnrollDeviceCertificateResponse> {
     const message = relayEnrollMessage({ device_id: deviceId, ...input });
     if (!signedBy(input.public_key, message, input.signature)) throw badSignature();
-    this.pruneCodes();
-    const index = this.codes.findIndex((c) => c.id === input.code_id);
-    const active = this.codes[index];
+    const active = this.code;
     if (
-      active === undefined ||
+      active === null ||
+      active.id !== input.code_id ||
+      active.expiresAt <= this.now() ||
       !timingSafeEqual(hmac(active.code, message), Buffer.from(input.mac, 'base64'))
     ) {
       throw new ServiceError(403, 'invalid_relay_code', 'the code is invalid or expired');
     }
     // Used up before anything asynchronous, so two requests cannot share it.
-    this.codes.splice(index, 1);
+    this.code = null;
     const issued = await issuer.issue(Buffer.from(input.public_key, 'base64'), deviceId);
     const certificate = this.store(deviceId, input.public_key, issued);
     const body = {
@@ -252,7 +252,7 @@ export class DeviceCertificateService {
   }
 
   revokeAll(): void {
-    this.dropCodes();
+    this.dropCode();
     this.revokeWhere('1 = ?', 1);
   }
 
@@ -322,6 +322,7 @@ export class DeviceCertificateService {
     return DeviceCertificateSchema.parse({
       ...row,
       status,
+      connected: this.connected(row.id),
       renew_after: new Date(Date.parse(row.created_at) + RENEW_AFTER_MS).toISOString(),
     });
   }
@@ -329,12 +330,6 @@ export class DeviceCertificateService {
   private withdraw(ids: readonly string[]): void {
     if (ids.length === 0) return;
     for (const listener of this.listeners) listener(ids);
-  }
-
-  private pruneCodes(): void {
-    const now = this.now();
-    const live = this.codes.filter((c) => c.expiresAt > now);
-    this.codes.splice(0, this.codes.length, ...live);
   }
 
   private iso(): string {

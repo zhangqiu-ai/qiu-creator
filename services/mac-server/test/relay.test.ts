@@ -261,6 +261,24 @@ describe('enrollment', () => {
     expect((await s.client.relay.listCertificates()).items).toEqual([]);
   });
 
+  it('a new code or cancelling ends the one shown before', async () => {
+    const s = await start();
+    await enableRelay(s);
+    const device = await pairDevice(s);
+    const client = createClient({ baseUrl: s.baseUrl, token: device.token });
+    const tryCode = (code: string) =>
+      client.relay.enroll(enrollRequest(code, device.deviceId).request);
+    const first = await s.client.relay.createCode();
+    const second = await s.client.relay.createCode();
+    expect((await apiError(tryCode(first.code))).code).toBe('invalid_relay_code');
+    expect((await apiError(client.relay.cancelCode())).status).toBe(403);
+    await s.client.relay.cancelCode();
+    await s.client.relay.cancelCode();
+    expect((await apiError(tryCode(second.code))).code).toBe('invalid_relay_code');
+    const third = await s.client.relay.createCode();
+    expect((await tryCode(third.code)).certificate.status).toBe('pending');
+  });
+
   it('two requests cannot share a code', async () => {
     const s = await start();
     await enableRelay(s);
@@ -347,6 +365,31 @@ describe('renewal', () => {
     await s.client.relay.revokeCertificate(phone.certificateId);
     expect((await apiError(renew(s, phone))).code).toBe('relay_certificate_invalid');
   });
+});
+
+it('shows which device is connected, and does not claim a tunnel that is not there', async () => {
+  const { s, phone } = await startWithPhone();
+  const other = await enroll(s, await pairDevice(s, 'Other'));
+  const connected = async () =>
+    (await s.client.relay.listCertificates()).items.filter((c) => c.connected).map((c) => c.id);
+  expect(await connected()).toEqual([]);
+  const socket = await connect(s, phone);
+  await until(() => s.relay.status().connections === 1);
+  expect(await connected()).toEqual([phone.certificateId]);
+  expect(await connected()).not.toContain(other.certificateId);
+  socket.destroy();
+  await until(() => s.relay.status().connections === 0);
+  expect(await connected()).toEqual([]);
+
+  expect(await s.client.relay.status()).toMatchObject({
+    state: 'listening',
+    tunnel: 'disconnected',
+    check: null,
+    relay_ip: null,
+    sleep: 'off',
+  });
+  expect((await apiError(s.client.relay.check())).code).toBe('relay_unavailable');
+  expect((await s.client.relay.update({ enabled: false })).tunnel).toBeNull();
 });
 
 describe('who gets through', () => {

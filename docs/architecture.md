@@ -1572,7 +1572,7 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 
 - CA 與伺服器的私鑰只在 Keychain（服務名 `com.qiu-creator.creatorhub.relay`）。SQLite 只記 CA 指紋。曾經建立過 CA、Keychain 卻讀不到時，狀態是 `keys_unavailable`，**不會自動另建 CA**，否則所有手機會無聲失效。要換 CA 由使用者呼叫 `authority/reset`，全部裝置重新登記。
 - 伺服器憑證 397 天，剩 60 天時自動更新，每 12 小時檢查一次，不中斷現有連線。
-- 裝置憑證 397 天，60 天後可輪替。登記要一次性代碼（26 字元，5 分鐘，同時最多 5 個，只在記憶體），手機證明持有私鑰並以代碼算 HMAC，代碼本身不傳送。輪替要新舊兩把私鑰都簽名，舊憑證已撤銷、被取代或過期就不能換。
+- 裝置憑證 397 天，60 天後可輪替。登記要一次性代碼（26 字元，5 分鐘，只在記憶體；產生新的或按取消，前一個立刻作廢），手機證明持有私鑰並以代碼算 HMAC，代碼本身不傳送。輪替要新舊兩把私鑰都簽名，舊憑證已撤銷、被取代或過期就不能換。
 - 新憑證第一次帶著正確權杖成功使用後，舊的才標成 `superseded` 並斷線。
 - 撤銷憑證、撤銷裝置、重設 CA、關閉外出連線，都立刻切斷現有連線，包含 SSE 與影片。撤銷憑證不影響區網配對。
 - 登記與憑證的錯誤回 403 而不是 401，App 才不會誤以為配對失效。
@@ -1584,14 +1584,18 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 | 方法 | 路徑 | 誰可以 | 說明 |
 | --- | --- | --- | --- |
 | GET／PATCH | `/api/v1/relay` | 主權杖 | 狀態（含連線數與異常提示）；開關與中轉位址 |
+| POST | `/api/v1/relay/check` | 主權杖 | 立即自檢並重連隧道；階段 4 完成前回 409 `relay_unavailable` |
 | POST | `/api/v1/relay/authority/reset` | 主權杖 | 換 CA，所有憑證作廢 |
 | POST | `/api/v1/devices/certificate-codes` | 主權杖 | 產生一次性代碼與 `qiu-creator://` 連結 |
-| GET | `/api/v1/devices/certificates` | 主權杖 | 全部憑證 |
+| DELETE | `/api/v1/devices/certificate-codes` | 主權杖 | 作廢目前顯示的代碼 |
+| GET | `/api/v1/devices/certificates` | 主權杖 | 全部憑證；`connected` 表示此刻正從外面連著。裝置名稱與類型以 `device_id` 對照 `GET /api/v1/devices` |
 | DELETE | `/api/v1/devices/certificates/:id` | 主權杖 | 撤銷一張 |
 | GET／POST | `/api/v1/devices/self/certificates` | 裝置權杖 | 自己的憑證；登記 |
 | POST | `/api/v1/devices/self/certificates/renew` | 裝置權杖 | 輪替 |
 
 這些路由都不在白名單上，只能從區網或 Tailscale 呼叫。狀態 `state` 是 `off`、`disabled`（`CREATORHUB_RELAY=off`）、`listening` 或 `error`（`not_configured`、`keys_unavailable`、`listen_failed`）。入口出錯不會讓服務停下來。
+
+`listening` 只代表本機入口開著，手機連不連得進來要看 `tunnel`。隧道管理屬於階段 4，在那之前 `tunnel` 固定是 `disconnected`（沒在監聽時為 null），`check` 與 `relay_ip` 是 null，`sleep` 是 `off`。狀態改變沒有 SSE 事件，設定頁開著時自行輪詢。
 
 ### 限流
 

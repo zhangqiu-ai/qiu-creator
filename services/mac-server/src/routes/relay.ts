@@ -14,6 +14,7 @@ import {
   ResetRelayAuthorityRequestSchema,
 } from '@qiu-creator/contracts';
 import type { FastifyRequest } from 'fastify';
+import { z } from 'zod';
 import { ServiceError } from '../errors.js';
 import type { App } from '../http/app-type.js';
 import type { RelayService } from '../relay/relay-service.js';
@@ -66,6 +67,18 @@ export function registerRelayRoutes(app: App, relay: RelayService): void {
   );
 
   app.post(
+    '/api/v1/relay/check',
+    {
+      schema: {
+        description:
+          'Check the way to the relay now, reconnecting the tunnel if needed (owner token only). 409 `relay_unavailable` while no tunnel is set up.',
+        response: { 200: RelayStatusSchema, ...errorResponses },
+      },
+    },
+    () => relay.check(),
+  );
+
+  app.post(
     '/api/v1/relay/authority/reset',
     {
       schema: {
@@ -83,7 +96,7 @@ export function registerRelayRoutes(app: App, relay: RelayService): void {
     {
       schema: {
         description:
-          'One-time code (5 minutes) and QR link that let a paired device enroll a certificate for remote access (owner token only). The link holds the secret code: show it, never log it.',
+          'One-time code (5 minutes) and QR link that let a paired device enroll a certificate for remote access (owner token only). Ends the previous code. The link holds the secret code: show it, never log it.',
         response: { 201: CreateRelayCodeResponseSchema, ...errorResponses },
       },
     },
@@ -91,6 +104,21 @@ export function registerRelayRoutes(app: App, relay: RelayService): void {
       const code = await relay.createCode();
       reply.code(201).header('cache-control', 'no-store');
       return code;
+    },
+  );
+
+  app.delete(
+    '/api/v1/devices/certificate-codes',
+    {
+      schema: {
+        description: 'End the one-time code being shown, if any (owner token only).',
+        response: { 204: z.null(), ...errorResponses },
+      },
+    },
+    (_req, reply) => {
+      certificates.dropCode();
+      reply.code(204);
+      return null;
     },
   );
 

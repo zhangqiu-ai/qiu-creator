@@ -77,6 +77,11 @@ export class RelayListener {
     return this.verified.size;
   }
 
+  isConnected(certificateId: string): boolean {
+    for (const id of this.verified.values()) if (id === certificateId) return true;
+    return false;
+  }
+
   listen(port: number): Promise<number> {
     return new Promise((resolve, reject) => {
       this.tcp.once('error', reject);

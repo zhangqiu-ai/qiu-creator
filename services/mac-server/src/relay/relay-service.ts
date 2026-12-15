@@ -84,7 +84,11 @@ export class RelayService {
     this.disabled = options.disabled ?? env.disabled;
     this.port = options.port ?? env.port;
     this.secrets = options.secrets ?? new KeychainPublishSecretStore(RELAY_KEYCHAIN_SERVICE);
-    this.certificates = new DeviceCertificateService(db, this.now);
+    this.certificates = new DeviceCertificateService(
+      db,
+      this.now,
+      (id) => this.listener?.isConnected(id) ?? false,
+    );
     this.runtime = new RelayRuntime(this.certificates, this.now, options.limits, options.shaping);
     this.certificates.onWithdrawn((ids) => this.listener?.disconnect(ids));
   }
@@ -126,8 +130,18 @@ export class RelayService {
       local_port: this.localPort,
       ca_fingerprint: settings.ca_fingerprint,
       connections: this.listener?.connections ?? 0,
+      // Nothing runs the tunnel or keeps the Mac awake yet (stage 4), so do not claim it.
+      tunnel: listening ? 'disconnected' : null,
+      check: null,
+      relay_ip: null,
+      sleep: 'off',
       alerts: this.runtime.alerts,
     };
+  }
+
+  /** Needs the tunnel client, which arrives with stage 4 of the plan. */
+  check(): never {
+    throw unavailable('the tunnel to the relay is not set up');
   }
 
   async update(patch: PatchRelayRequest): Promise<RelayStatus> {
@@ -137,7 +151,7 @@ export class RelayService {
     if (enabled && relay === null) throw unavailable('set the relay address first');
     this.save({ ...before, enabled, relay });
     const moved = JSON.stringify(relay) !== JSON.stringify(before.relay);
-    if (moved) this.certificates.dropCodes();
+    if (moved) this.certificates.dropCode();
     // Off means off at once, even while an earlier change is still being applied.
     if (!enabled) await this.closeListener();
     await this.serial(async () => {
