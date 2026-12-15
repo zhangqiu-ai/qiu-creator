@@ -2,7 +2,7 @@ import type { AiModelChoice, AiOutputLanguage, BotTask } from '@qiu-creator/cont
 import * as Clipboard from 'expo-clipboard';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActionSheetIOS,
+  AccessibilityInfo,
   ActivityIndicator,
   Alert,
   Animated,
@@ -36,10 +36,13 @@ import { CHAT_METRICS, chatPalette } from '../theme/chatPalette';
 import type { CleanupPart } from '../lib/botCleanupStore';
 import { ChatMarkdownText } from './ChatMarkdownText';
 import { CleanupBubble } from './CleanupBubble';
+import { MessageMenu, type MessageMenuEntry } from './MessageMenu';
+import { SelectTextSheet } from './SelectTextSheet';
+import type { MenuRect } from '../lib/messageMenuLayout';
 import { FLOATING_HEADER_HEIGHT, FloatingGlassButton } from './FloatingGlassButton';
 import { tabClearance } from './LiquidGlassTabBar';
 import { SymbolIcon } from './SymbolIcon';
-import type { BotCleanupApi } from './useBotCleanup';
+import type { BotCleanupApi, ViewHandle } from './useBotCleanup';
 import type { useChatViewport } from './useChatViewport';
 
 type State = ReturnType<SharedBotSession['snapshot']>;
@@ -329,89 +332,150 @@ function TaskReply({
     }
   }, []);
 
-  const openBubbleMenu = useCallback(
-    (
-      contentToCopy: string,
-      allowDetails: boolean,
-      allowRetry: boolean,
-      cleanupPart: CleanupPart | null,
-    ) => {
-      hapticLight();
+  const textRef = useRef<ViewHandle | null>(null);
+  const replyRef = useRef<ViewHandle | null>(null);
+  const [menu, setMenu] = useState<{
+    part: CleanupPart;
+    rect: MenuRect;
+    open: boolean;
+    /** The message in the list is hidden behind the menu (only while the overlay is up). */
+    held: boolean;
+  } | null>(null);
+  const [selecting, setSelecting] = useState<string | null>(null);
+  // What to do once the menu has folded away and the bubble is back (the Bot's cleanup
+  // performance films the bubble, so it must not catch it lifted).
+  const afterMenu = useRef<(() => void) | null>(null);
 
-      const copyLabel = pickLocaleCopy(locale, {
-        zhHant: '複製內容',
-        zhHans: '复制内容',
-        en: 'Copy',
-      });
-      const detailsLabel = expanded
-        ? pickLocaleCopy(locale, {
-            zhHant: '收起技術細節',
-            zhHans: '收起技术细节',
-            en: 'Hide technical details',
-          })
-        : pickLocaleCopy(locale, {
-            zhHant: '查看技術細節',
-            zhHans: '查看技术细节',
-            en: 'View technical details',
-          });
-      const retryLabel = t('bot.retryTitle');
-      const cancelLabel = t('common.cancel');
-
-      type SheetAction = 'copy' | 'details' | 'retry' | 'cleanup' | 'cancel';
-      const entries: Array<{ label: string; action: SheetAction }> = [];
-      if (contentToCopy.trim() !== '') {
-        entries.push({ label: copyLabel, action: 'copy' });
-      }
-      if (allowDetails && hasDetails) {
-        entries.push({ label: detailsLabel, action: 'details' });
-      }
-      if (allowRetry && canRetry) {
-        entries.push({ label: retryLabel, action: 'retry' });
-      }
-      if (cleanupPart !== null && cleanup !== undefined) {
-        entries.push({
-          label: t(cleanupPart === 'text' ? 'mobile.botRecall' : 'mobile.botDeleteReply'),
-          action: 'cleanup',
+  /** What a message offers, for the menu and for VoiceOver's actions. */
+  const actionsFor = useCallback(
+    (part: CleanupPart) => {
+      const content = part === 'text' ? task.text : task.reply;
+      const items: Array<{
+        key: string;
+        label: string;
+        icon: MessageMenuEntry['icon'];
+        destructive?: boolean;
+        run: () => void;
+      }> = [];
+      if (content.trim() !== '') {
+        items.push({
+          key: 'copy',
+          label: pickLocaleCopy(locale, { zhHant: '複製', zhHans: '复制', en: 'Copy' }),
+          icon: 'doc.on.doc',
+          run: () => void copyText(content),
+        });
+        items.push({
+          key: 'select',
+          label: pickLocaleCopy(locale, {
+            zhHant: '選取文字',
+            zhHans: '选择文字',
+            en: 'Select text',
+          }),
+          icon: 'text.cursor',
+          run: () => {
+            setSelecting(content);
+          },
         });
       }
-      entries.push({ label: cancelLabel, action: 'cancel' });
-
-      const runAction = (action: SheetAction | undefined) => {
-        if (action === 'copy') void copyText(contentToCopy);
-        else if (action === 'details') setExpanded((value) => !value);
-        else if (action === 'retry') onRetry(task);
-        else if (action === 'cleanup' && cleanupPart !== null)
-          cleanup?.request(task.id, cleanupPart);
-      };
-
-      if (Platform.OS === 'ios') {
-        ActionSheetIOS.showActionSheetWithOptions(
-          {
-            options: entries.map((entry) => entry.label),
-            cancelButtonIndex: entries.length - 1,
-            destructiveButtonIndex: entries.findIndex((entry) => entry.action === 'cleanup'),
+      if (part === 'reply' && hasDetails) {
+        items.push({
+          key: 'details',
+          label: expanded
+            ? pickLocaleCopy(locale, {
+                zhHant: '收起技術細節',
+                zhHans: '收起技术细节',
+                en: 'Hide technical details',
+              })
+            : pickLocaleCopy(locale, {
+                zhHant: '查看技術細節',
+                zhHans: '查看技术细节',
+                en: 'View technical details',
+              }),
+          icon: 'info.circle',
+          run: () => {
+            setExpanded((value) => !value);
           },
-          (index) => {
-            runAction(entries[index]?.action);
-          },
-        );
-        return;
+        });
       }
-
-      Alert.alert(
-        '',
-        undefined,
-        entries.map((entry) => ({
-          text: entry.label,
-          style: entry.action === 'cancel' ? 'cancel' : 'default',
-          onPress: () => {
-            runAction(entry.action);
+      if (part === 'reply' && canRetry) {
+        items.push({
+          key: 'retry',
+          label: t('bot.retryTitle'),
+          icon: 'arrow.clockwise',
+          run: () => {
+            onRetry(task);
           },
-        })),
-      );
+        });
+      }
+      if (cleanup !== undefined) {
+        items.push({
+          key: 'cleanup',
+          label: t(part === 'text' ? 'mobile.botRecall' : 'mobile.botDeleteReply'),
+          icon: part === 'text' ? 'arrow.uturn.backward' : 'trash',
+          destructive: true,
+          run: () => {
+            cleanup.request(task.id, part);
+          },
+        });
+      }
+      return items;
     },
     [canRetry, cleanup, copyText, expanded, hasDetails, locale, onRetry, task],
   );
+
+  const openBubbleMenu = useCallback(
+    (part: CleanupPart) => {
+      const view = part === 'text' ? textRef.current : replyRef.current;
+      if (view === null) return;
+      hapticLight();
+      view.measureInWindow((x, y, w, h) => {
+        if (w <= 0 || h <= 0) return;
+        if (Platform.OS === 'ios') {
+          setMenu({ part, rect: { x, y, w, h }, open: true, held: false });
+          return;
+        }
+        Alert.alert(
+          '',
+          undefined,
+          actionsFor(part).map((item) => ({ text: item.label, onPress: item.run })),
+        );
+      });
+    },
+    [actionsFor],
+  );
+
+  const closeMenu = useCallback((then?: () => void) => {
+    afterMenu.current = then ?? null;
+    setMenu((current) => (current === null ? null : { ...current, open: false }));
+  }, []);
+  const menuHold = useCallback((held: boolean) => {
+    setMenu((current) => (current === null ? null : { ...current, held }));
+  }, []);
+  /** While the menu holds a message, its place in the list stays but the bubble is the menu's. */
+  const hiddenWhileMenu = (part: CleanupPart) =>
+    menu !== null && menu.part === part && menu.held ? styles.heldByMenu : null;
+  const menuClosed = useCallback(() => {
+    const part = menu?.part;
+    setMenu(null);
+    const then = afterMenu.current;
+    afterMenu.current = null;
+    const view = part === 'text' ? textRef.current : replyRef.current;
+    if (then !== null) {
+      setTimeout(then, 60);
+    } else if (view !== null) {
+      // VoiceOver goes back to the message it came from.
+      AccessibilityInfo.sendAccessibilityEvent(view, 'focus');
+    }
+  }, [menu?.part]);
+
+  const a11yActions = (part: CleanupPart) => ({
+    accessibilityActions: actionsFor(part).map((item) => ({ name: item.key, label: item.label })),
+    onAccessibilityAction: (event: { nativeEvent: { actionName: string } }) => {
+      actionsFor(part)
+        .find((item) => item.key === event.nativeEvent.actionName)
+        ?.run();
+    },
+  });
 
   const isProactive = task.origin === 'proactive_reminder' || task.text.trim() === '';
 
@@ -432,9 +496,13 @@ function TaskReply({
           {(bubbleRef) => (
             <View style={styles.userGroup}>
               <Pressable
-                ref={bubbleRef}
+                ref={(view) => {
+                  textRef.current = view;
+                  bubbleRef(view);
+                }}
                 collapsable={false}
                 accessibilityRole="button"
+                {...a11yActions('text')}
                 accessibilityLabel={task.text}
                 accessibilityHint={pickLocaleCopy(locale, {
                   zhHant: '長按以複製內容',
@@ -443,12 +511,13 @@ function TaskReply({
                 })}
                 delayLongPress={320}
                 onLongPress={() => {
-                  openBubbleMenu(task.text, false, false, 'text');
+                  openBubbleMenu('text');
                 }}
                 style={({ pressed }) => [
                   styles.author,
                   { backgroundColor: userBubbleBg },
                   pressed && styles.bubblePressed,
+                  hiddenWhileMenu('text'),
                 ]}
               >
                 {/* Not selectable: iOS would show its own Copy bubble over the message menu. */}
@@ -473,9 +542,13 @@ function TaskReply({
             >
               {(bubbleRef) => (
                 <Pressable
-                  ref={bubbleRef}
+                  ref={(view) => {
+                    replyRef.current = view;
+                    bubbleRef(view);
+                  }}
                   collapsable={false}
                   accessibilityRole="button"
+                  {...a11yActions('reply')}
                   accessibilityLabel={task.reply || status}
                   accessibilityHint={pickLocaleCopy(locale, {
                     zhHant: '長按以複製內容或查看技術細節',
@@ -484,12 +557,13 @@ function TaskReply({
                   })}
                   delayLongPress={320}
                   onLongPress={() => {
-                    openBubbleMenu(task.reply, true, failed, 'reply');
+                    openBubbleMenu('reply');
                   }}
                   style={({ pressed }) => [
                     styles.aiBubble,
                     { backgroundColor: aiBubbleBg },
                     pressed && styles.bubblePressed,
+                    hiddenWhileMenu('reply'),
                   ]}
                 >
                   {showStatus && (
@@ -675,6 +749,60 @@ function TaskReply({
           )}
         </View>
       )}
+      {menu !== null && (
+        <MessageMenu
+          open={menu.open}
+          bubble={menu.rect}
+          side={menu.part === 'text' ? 'right' : 'left'}
+          title={pickLocaleCopy(locale, {
+            zhHant: '訊息選項',
+            zhHans: '消息选项',
+            en: 'Message actions',
+          })}
+          bubbleColor={menu.part === 'text' ? userBubbleBg : aiBubbleBg}
+          bubbleStyle={[
+            menu.part === 'text' ? styles.author : styles.aiBubble,
+            { backgroundColor: menu.part === 'text' ? userBubbleBg : aiBubbleBg },
+          ]}
+          entries={actionsFor(menu.part).map((item) => ({
+            key: item.key,
+            label: item.label,
+            icon: item.icon,
+            destructive: item.destructive,
+            onPress: () => {
+              closeMenu(item.run);
+            },
+          }))}
+          onDismiss={() => {
+            closeMenu();
+          }}
+          onClosed={menuClosed}
+          onHold={menuHold}
+        >
+          {menu.part === 'text' ? (
+            <Text style={[styles.userBody, { color: chat.authorText }]}>{task.text}</Text>
+          ) : task.reply !== '' ? (
+            <ChatMarkdownText
+              text={task.reply}
+              color={chat.assistantText}
+              size={CHAT_METRICS.bodySize}
+            />
+          ) : (
+            <Text style={[styles.status, failed ? danger : muted]}>{status}</Text>
+          )}
+        </MessageMenu>
+      )}
+      <SelectTextSheet
+        text={selecting}
+        title={pickLocaleCopy(locale, {
+          zhHant: '選取文字',
+          zhHans: '选择文字',
+          en: 'Select text',
+        })}
+        onClose={() => {
+          setSelecting(null);
+        }}
+      />
     </View>
   );
 }
@@ -1047,6 +1175,7 @@ const styles = StyleSheet.create({
     borderRadius: CHAT_METRICS.bubbleRadius,
     borderCurve: 'continuous',
   },
+  heldByMenu: { opacity: 0 },
   bubblePressed: {
     opacity: 0.86,
   },
