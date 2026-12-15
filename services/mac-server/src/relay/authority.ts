@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { createHash, randomBytes, webcrypto } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import * as x509 from '@peculiar/x509';
 
 /**
@@ -17,6 +17,9 @@ export const CA_DAYS = 3650;
 export const LEAF_DAYS = 397;
 /** The server certificate is replaced this long before it expires. */
 export const SERVER_RENEW_DAYS = 60;
+
+/** The global `crypto`'s own key type: the Mac app compiles this file with the DOM's. */
+type WebKey = Awaited<ReturnType<typeof crypto.subtle.importKey>>;
 
 /** A certificate and its private key, as stored in the Keychain. */
 export interface KeyPairPem {
@@ -56,13 +59,13 @@ function validity(now: number, days: number): { notBefore: Date; notAfter: Date 
   };
 }
 
-async function toPem(cert: x509.X509Certificate, key: webcrypto.CryptoKey): Promise<KeyPairPem> {
-  const pkcs8 = Buffer.from(await webcrypto.subtle.exportKey('pkcs8', key));
+async function toPem(cert: x509.X509Certificate, key: WebKey): Promise<KeyPairPem> {
+  const pkcs8 = Buffer.from(await crypto.subtle.exportKey('pkcs8', key));
   return { key: x509.PemConverter.encode(pkcs8, 'PRIVATE KEY'), cert: cert.toString('pem') };
 }
 
 export async function createAuthority(now: number): Promise<KeyPairPem> {
-  const keys = await webcrypto.subtle.generateKey(ALGORITHM, true, ['sign', 'verify']);
+  const keys = await crypto.subtle.generateKey(ALGORITHM, true, ['sign', 'verify']);
   const cert = await x509.X509CertificateGenerator.createSelfSigned({
     serialNumber: newSerial(),
     name: 'CN=qiu-creator relay CA',
@@ -83,14 +86,14 @@ export async function createAuthority(now: number): Promise<KeyPairPem> {
 
 async function issue(
   ca: KeyPairPem,
-  publicKey: webcrypto.CryptoKey,
+  publicKey: WebKey,
   subject: string,
   usage: x509.ExtendedKeyUsage,
   now: number,
   extra: x509.Extension[] = [],
 ): Promise<x509.X509Certificate> {
   const issuer = new x509.X509Certificate(ca.cert);
-  const signingKey = await webcrypto.subtle.importKey(
+  const signingKey = await crypto.subtle.importKey(
     'pkcs8',
     Buffer.from(x509.PemConverter.decodeFirst(ca.key)),
     ALGORITHM,
@@ -121,7 +124,7 @@ export async function issueServerCertificate(
   host: string,
   now: number,
 ): Promise<KeyPairPem> {
-  const keys = await webcrypto.subtle.generateKey(ALGORITHM, true, ['sign', 'verify']);
+  const keys = await crypto.subtle.generateKey(ALGORITHM, true, ['sign', 'verify']);
   const cert = await issue(
     ca,
     keys.publicKey,
@@ -159,7 +162,9 @@ export async function issueDeviceCertificate(
   deviceId: string,
   now: number,
 ): Promise<IssuedCertificate> {
-  const key = await webcrypto.subtle.importKey('raw', publicKey, ALGORITHM, true, ['verify']);
+  const key = await crypto.subtle.importKey('raw', new Uint8Array(publicKey), ALGORITHM, true, [
+    'verify',
+  ]);
   const cert = await issue(ca, key, `CN=${deviceId}`, x509.ExtendedKeyUsage.clientAuth, now);
   const der = Buffer.from(cert.rawData);
   return {

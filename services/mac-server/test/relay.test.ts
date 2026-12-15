@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import { createHash, createHmac } from 'node:crypto';
+import net from 'node:net';
+import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { ApiError, createClient } from '@qiu-creator/api-client';
 import { relayEnrollResponseMessage, parseRelayLink } from '@qiu-creator/contracts';
@@ -109,6 +111,47 @@ describe('relay setting', () => {
     await expect(connect(s, phone, { port })).rejects.toThrow();
     // The LAN is not affected.
     expect((await s.client.health()).status).toBe('ok');
+  });
+
+  it('opens no port while off, and only a loopback one while on', async () => {
+    const answers = (host: string, port: number): Promise<boolean> =>
+      new Promise((resolve) => {
+        const socket = net.connect({ host, port, timeout: 1_000 });
+        const done = (open: boolean) => () => {
+          socket.destroy();
+          resolve(open);
+        };
+        socket.once('connect', done(true));
+        socket.once('error', done(false));
+        socket.once('timeout', done(false));
+      });
+    const others = Object.values(networkInterfaces())
+      .flatMap((addresses) => addresses ?? [])
+      .filter((a) => a.family === 'IPv4' && !a.internal)
+      .map((a) => a.address);
+    const probe = net.createServer();
+    const port = await new Promise<number>((resolve) => {
+      probe.listen(0, '127.0.0.1', () => {
+        resolve((probe.address() as net.AddressInfo).port);
+      });
+    });
+    await new Promise((resolve) => probe.close(resolve));
+
+    const s = await start({ relay: { secrets: new MemoryPublishSecretStore(), port } });
+    expect(await answers('127.0.0.1', port)).toBe(false);
+    await enableRelay(s);
+    expect(await answers('127.0.0.1', port)).toBe(true);
+    for (const host of ['::1', ...others]) {
+      expect([host, await answers(host, port)]).toEqual([host, false]);
+    }
+    await s.client.relay.update({ enabled: false });
+    expect(await answers('127.0.0.1', port)).toBe(false);
+
+    const off = await start({
+      relay: { secrets: new MemoryPublishSecretStore(), port, disabled: true },
+    });
+    await enableRelay(off);
+    expect(await answers('127.0.0.1', port)).toBe(false);
   });
 
   it('CREATORHUB_RELAY=off wins over the setting', async () => {
