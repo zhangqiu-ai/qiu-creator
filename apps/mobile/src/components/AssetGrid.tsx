@@ -281,7 +281,11 @@ function PictureAttempt({
     const request = new AbortController();
     const original = () => signImages(client.media, [assetId], preview ? 'stream' : 'thumbnail');
     const signed =
-      preview && away ? signImages(client.media, [assetId], 'preview').catch(original) : original();
+      preview && away // The Mac cannot make a preview of every picture; a retry asks for the thumbnail.
+        ? signImages(client.media, [assetId], attempt === 0 ? 'preview' : 'thumbnail').catch(
+            original,
+          )
+        : original();
     void signed
       .then((urls) => {
         if (request.signal.aborted) return;

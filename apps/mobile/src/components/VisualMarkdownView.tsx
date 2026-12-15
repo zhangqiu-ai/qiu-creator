@@ -1,7 +1,8 @@
 import { Image } from 'expo-image';
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocale, t } from '../i18n';
+import { rt } from '../i18n/relay';
 import { awayPictures } from '../lib/awayMedia';
 import { hapticLight } from '../lib/haptics';
 import {
@@ -31,6 +32,7 @@ export function VisualMarkdownView({
   const { theme } = useTheme();
   const { colors } = theme;
 
+  const [failedPreviews, setFailedPreviews] = useState<ReadonlySet<string>>(() => new Set());
   const blocks = useMemo(() => parseMarkdownBlocks(bodyContent), [bodyContent]);
 
   const renderInline = (text: string) => {
@@ -211,7 +213,19 @@ export function VisualMarkdownView({
                   style={styles.inlineImage}
                   contentFit="cover"
                   transition={180}
+                  onError={() => {
+                    const failed = resolved.url;
+                    if (failed === null || awayPictures.original(failed) === null) return;
+                    setFailedPreviews((prev) => new Set(prev).add(failed));
+                  }}
                 />
+                {failedPreviews.has(resolved.url) && (
+                  <View pointerEvents="none" style={styles.noPreview}>
+                    <Text style={[styles.missingTitle, { color: colors.ink2 }]}>
+                      {rt('loadOriginal')}
+                    </Text>
+                  </View>
+                )}
               </View>
               {block.alt !== '' && (
                 <Text style={[styles.caption, { color: colors.ink3 }]}>{block.alt}</Text>
@@ -259,6 +273,11 @@ export function VisualMarkdownView({
 const MONO_FONT = Platform.select({ ios: 'Menlo', default: 'monospace' });
 
 const styles = StyleSheet.create({
+  noPreview: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   container: {
     gap: 14,
     paddingBottom: 24,
