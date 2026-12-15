@@ -29,14 +29,18 @@
         },
         {
           "name": "prebuild",
-          "run": "pnpm --filter @qiu-creator/mobile exec expo prebuild --platform ios --no-install && (cd apps/mobile/ios && pod install)"
+          "run": "export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 QC_IOS_BUILD_NUMBER=\"${steps.resolve_next_build.NEXT_BUILD}\" && pnpm --filter @qiu-creator/mobile exec expo prebuild --platform ios --no-install && (cd apps/mobile/ios && pod install)"
         },
         {
           "name": "archive",
-          "run": "asc xcode archive --workspace \"$WORKSPACE\" --scheme \"$SCHEME\" --configuration Release --archive-path \"$HOME/Library/Caches/qiu-creator-TestFlight/build-${steps.resolve_next_build.NEXT_BUILD}/app.xcarchive\" --xcodebuild-flag=-sdk --xcodebuild-flag=iphoneos --xcodebuild-flag=-destination --xcodebuild-flag=generic/platform=iOS --xcodebuild-flag=-allowProvisioningUpdates --xcodebuild-flag=CODE_SIGN_STYLE=Automatic --xcodebuild-flag=DEVELOPMENT_TEAM=\"$DEVELOPMENT_TEAM\" --xcodebuild-flag=CURRENT_PROJECT_VERSION=\"${steps.resolve_next_build.NEXT_BUILD}\" --output json",
+          "run": "asc xcode archive --workspace \"$WORKSPACE\" --scheme \"$SCHEME\" --configuration Release --archive-path \"$HOME/Library/Caches/qiu-creator-TestFlight/build-${steps.resolve_next_build.NEXT_BUILD}/app.xcarchive\" --xcodebuild-flag=-sdk --xcodebuild-flag=iphoneos --xcodebuild-flag=-destination --xcodebuild-flag=generic/platform=iOS --xcodebuild-flag=-allowProvisioningUpdates --xcodebuild-flag=CODE_SIGN_STYLE=Automatic --xcodebuild-flag=DEVELOPMENT_TEAM=\"$DEVELOPMENT_TEAM\" --output json",
           "outputs": {
             "ARCHIVE_PATH": "$.archive_path"
           }
+        },
+        {
+          "name": "verify_archive",
+          "run": "got=$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:CFBundleVersion' \"${steps.archive.ARCHIVE_PATH}/Info.plist\") && if [ \"$got\" != \"${steps.resolve_next_build.NEXT_BUILD}\" ]; then echo \"Archive CFBundleVersion $got != expected ${steps.resolve_next_build.NEXT_BUILD}\" >&2; exit 1; fi"
         },
         {
           "name": "export",
