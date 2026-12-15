@@ -29,7 +29,8 @@
     "mermaid": "11.17.2",
     "motion": "^14.14.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "toqr": "0.1.1"
   },
   "devDependencies": {
     "@qiu-creator/mac-server": "workspace:*",

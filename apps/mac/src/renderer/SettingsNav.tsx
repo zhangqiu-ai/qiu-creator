@@ -6,6 +6,7 @@ import { t } from './i18n.js';
 export type SettingsCategory =
   | 'appearance'
   | 'service'
+  | 'remote'
   | 'backup'
   | 'ai'
   | 'memory'
@@ -26,6 +27,7 @@ const cat = (key: SettingsCategory, label: MessageKey, icon: IconName) => ({
 export const CATEGORIES: readonly { key: SettingsCategory; label: string; icon: IconName }[] = [
   cat('appearance', 'settings.catAppearance', 'appearance'),
   cat('service', 'settings.catService', 'server'),
+  cat('remote', 'remoteAccess.title', 'phone'),
   cat('backup', 'settings.catBackup', 'history'),
   cat('ai', 'settings.catAi', 'spark'),
   cat('memory', 'memory.title', 'follow'),
@@ -40,6 +42,7 @@ export const CATEGORIES: readonly { key: SettingsCategory; label: string; icon: 
 export const CATEGORY_HEADING: Readonly<Record<SettingsCategory, string>> = {
   appearance: 'set-appearance-h',
   service: 'set-service',
+  remote: 'set-remote',
   backup: 'set-backup',
   ai: 'set-ai',
   memory: 'set-memory',
@@ -78,6 +81,7 @@ export function SettingsNav({
   current,
   tone,
   aiTone = null,
+  remoteTone = null,
   onPick,
 }: {
   current: SettingsCategory;
@@ -85,6 +89,8 @@ export function SettingsNav({
   tone: ServiceTone | null;
   /** AI 服務: red when a provider is broken, yellow when one needs attention (QC-057). */
   aiTone?: 'bad' | 'warn' | null;
+  /** 外出連線: shown once it is on and has been checked. */
+  remoteTone?: 'ok' | 'warn' | 'bad' | null;
   onPick: (cat: SettingsCategory) => void;
 }) {
   return (
@@ -111,6 +117,19 @@ export function SettingsNav({
                   : tone === 'bad'
                     ? t('settings.dotBad')
                     : t('settings.dotRestoring')
+              }
+            />
+          )}
+          {c.key === 'remote' && remoteTone !== null && (
+            <span
+              className={`set-nav__dot set-nav__dot--${remoteTone}`}
+              role="img"
+              aria-label={
+                remoteTone === 'ok'
+                  ? t('remoteAccess.dotOk')
+                  : remoteTone === 'warn'
+                    ? t('remoteAccess.dotSlow')
+                    : t('remoteAccess.dotBad')
               }
             />
           )}

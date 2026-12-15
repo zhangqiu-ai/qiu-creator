@@ -46,10 +46,11 @@ test('設定：分類導覽、主題即時套用並記住、備份預設 3 份',
   const cats = page.getByRole('navigation', { name: '設定分類' });
   const themes = page.getByRole('radiogroup', { name: '主題' });
 
-  await test.step('十個分類（QC-257 加記憶與提醒），預設跟隨系統', async () => {
+  await test.step('十一個分類（QC-257 加記憶與提醒，外出連線接在本機服務後），預設跟隨系統', async () => {
     await expect(cats.getByRole('button')).toHaveText([
       '外觀',
       '本機服務',
+      '外出連線',
       '備份與還原',
       'AI 服務',
       '記憶與提醒',
