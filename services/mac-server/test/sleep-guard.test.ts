@@ -109,7 +109,10 @@ describe('idle-sleep prevention during long tasks (QC-030)', () => {
     expect(locks.log).toEqual(['acquire import', 'release']);
   });
 
-  it('holds while upload bytes are being received, not after', async () => {
+  it.each([
+    ['', (path: string) => path],
+    [', with an encoded path', (path: string) => path.replace('/api', '/%61pi')],
+  ])('holds while upload bytes are being received, not after%s', async (_name, spell) => {
     const locks = new FakeWakeLocks();
     const s = await start(locks);
     const video = mp4Bytes(1024 * 1024);
@@ -124,7 +127,7 @@ describe('idle-sleep prevention during long tasks (QC-030)', () => {
     });
     const location = create.headers.get('location') ?? '';
     await until(() => locks.held === 0, 'the creation request to end');
-    const req = http.request(new URL(location, s.baseUrl), {
+    const req = http.request(new URL(spell(location), s.baseUrl), {
       method: 'PATCH',
       headers: {
         ...authHeaders(),

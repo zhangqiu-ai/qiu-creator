@@ -41,6 +41,7 @@ import type { ServerConfig } from './config.js';
 import { openDatabase, type Db } from './db/database.js';
 import { ServiceError } from './errors.js';
 import { ChangeFeed } from './events/change-feed.js';
+import { needsToken } from './auth/public-routes.js';
 import { deviceAllowed, REPORT_SCOPES, requiredAccess } from './auth/scopes.js';
 import { DevicePairingService, type DevicePairingOptions } from './auth/device-pairing-service.js';
 import { registerDeviceRoutes } from './routes/devices.js';
@@ -675,23 +676,21 @@ async function buildExclusive(
     reply.code(404).send(errorBody('not_found', 'route not found')),
   );
 
-  // Every /api route requires a bearer token: the owner's main token or a
-  // scoped agent token. /health and /docs stay public.
+  // Every route requires a bearer token (the owner's main token, a paired
+  // device's or a scoped agent token) unless `PUBLIC_ROUTES` lists it.
   app.decorateRequest('principal', null);
   // Uploads being received hold the wake lock until the request ends.
   app.addHook('onRequest', async (req, reply) => {
     if (
       (req.method === 'POST' || req.method === 'PATCH') &&
-      req.url.startsWith('/api/v1/assets/uploads')
+      req.routeOptions.url?.startsWith('/api/v1/assets/uploads') === true
     ) {
       reply.raw.once('close', sleep.uploadStarted());
     }
     return Promise.resolve();
   });
   app.addHook('onRequest', async (req, reply) => {
-    if (!req.url.startsWith('/api/')) return;
-    // QC-230: pairing code exchange is unauthenticated and rate-limited by DevicePairingService.
-    if (req.method === 'POST' && req.routeOptions.url === '/api/v1/devices/pair') return;
+    if (!needsToken(req)) return;
     const principal = tokens.authenticate(req.headers.authorization);
     if (principal === null) {
       await reply

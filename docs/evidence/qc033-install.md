@@ -900,3 +900,14 @@ qc-backend 提出：0029 的 trigger 呼叫 `search_fold`／`search_pinyin`，9d
 - 使用者 iPhone 實機安裝 0.2.0 (23)、Bot 新頁面與撤回／刪除動畫、APNs 登記與鎖屏送達。
 - 0036 的撤回與刪除在真實資料上的行為（沒有對真實資料做任何寫入）；回滾實際執行。
 - Mac App 重開後只看了一張畫面，沒有逐頁抽查。
+
+## 發版 7182be56（2026-12-15）：iPhone 內部 TestFlight 0.2.0 (24)
+
+- **範圍：** 只發手機，不部署 Mac（使用者 2026-12-15 睡前授權今晚發版，經總監轉達）。內容：Bot 訊息長按選單（複製、選取文字、查看技術細節、刪除）、首頁頂部第二版漸層模糊。
+- **提交：** origin/main `7182be56`（固定，不含之後合併的外出連線程式）。
+- **建置前檢查：** `apps/mobile` `tsc` 通過；`pnpm test` 254 passed／0 failed／254 total。
+- **不需更新 Mac 服務：** 與已部署的 `2d236453` 比對，`services/`、`packages/`、資料庫 migration 沒有變動；手機端新增的程式沒有新的 `/api/v1` 呼叫（長按選單的刪除沿用 0036 已有的 `DELETE /api/v1/bot/tasks/:id/...`）。
+- **流程：** 這次是第一次完整跑修正後的 `testflight_internal` 工作流（`2e6c5a16`），十一個步驟全部成功，包含新加的 `verify_archive`。`QC_IOS_BUILD_NUMBER` 由 `asc builds next-build-number` 取得，ASC 上前一版是 23，所以這版是 **24**；`CFBundleVersion` 沒有再被 Expo 寫死的舊值卡住。
+- **Apple 狀態：** build id `0ccd84fc-33e4-4c49-b6b4-82a3ed2feb4f`，`processingState` VALID，`usesNonExemptEncryption=false`，`internalBuildState` IN_BETA_TESTING，`externalBuildState` NOT_APPLICABLE；沒有送外部審核。測試說明（zh-Hans）已填。
+- **清理：** 刪除 `apps/mobile/.asc/runs` 與 `~/Library/Caches/qiu-creator-TestFlight/build-24`。
+- **NOT_VERIFIED：** 實機安裝 build 24、長按選單與漸層模糊的實際畫面、刪除在真實資料上的行為；IPA 簽章與描述檔沒有逐項重驗（上一版驗過，工作流沒變）。
