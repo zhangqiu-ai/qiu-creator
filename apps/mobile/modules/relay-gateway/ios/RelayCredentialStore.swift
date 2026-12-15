@@ -6,6 +6,7 @@ enum RelayCredentialError: Error {
   case secureEnclaveUnavailable
   case unknownKey
   case notOurCertificate
+  case notEnrolled
   case keychain(OSStatus)
 }
 
@@ -21,18 +22,31 @@ struct RelayCredential: Codable {
   let ca: Data
 }
 
+/// `renewed` replaces `current` once the Mac has answered it through the relay. Until then the Mac
+/// accepts both, and an answer lost on the way must not leave the phone with neither.
+private struct RelayRecord: Codable {
+  var current: RelayCredential
+  var renewed: RelayCredential?
+
+  var all: [RelayCredential] { [current, renewed].compactMap { $0 } }
+}
+
 /// Keeps the device key and its certificate in the Keychain of this device only: readable in the
 /// background after the first unlock, left out of iCloud Keychain and backups.
 enum RelayCredentialStore {
+  /// The gateway confirms a renewal on its own, while the app may be storing something else.
+  private static let lock = NSRecursiveLock()
   private static let label = "com.qiuge.creatorhub.relay"
   private static let accessible = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 
   // MARK: - Device key
 
   /// Makes a key for an enrollment or a renewal. Keys left by attempts that never finished are
-  /// removed; the one in use stays until `install` replaces it.
+  /// removed.
   static func createKey() throws -> (id: String, publicKey: Data) {
-    try removeKeys(except: load()?.keyId)
+    lock.lock()
+    defer { lock.unlock() }
+    try discardUnused()
     guard SecureEnclave.isAvailable else {
       throw RelayCredentialError.secureEnclaveUnavailable
     }
@@ -69,15 +83,75 @@ enum RelayCredentialStore {
 
   // MARK: - Certificate
 
-  /// Stores what the Mac issued after checking it is for this key and signed by this CA. The
-  /// credential in use is replaced only once the new one is complete.
+  /// Stores the result of an enrollment in place of everything before it.
   static func install(_ credential: RelayCredential) throws {
+    lock.lock()
+    defer { lock.unlock() }
+    try store(credential, in: RelayRecord(current: credential))
+  }
+
+  /// Stores a renewed certificate next to the one it replaces. The address and the CA stay the
+  /// ones proven at enrollment: the answer to a renewal carries no proof of its own.
+  static func installRenewal(
+    keyId: String, certificateId: String, renewAfter: String, certificate: Data
+  ) throws {
+    lock.lock()
+    defer { lock.unlock() }
+    guard var record = try record() else { throw RelayCredentialError.notEnrolled }
+    let renewed = RelayCredential(
+      keyId: keyId, certificateId: certificateId, renewAfter: renewAfter,
+      host: record.current.host, port: record.current.port, certificate: certificate,
+      ca: record.current.ca)
+    record.renewed = renewed
+    try store(renewed, in: record)
+  }
+
+  /// The Mac answered the renewed certificate, so the one it replaced has ended.
+  static func confirmRenewal(of certificate: Data) throws {
+    lock.lock()
+    defer { lock.unlock() }
+    guard let renewed = try record()?.renewed, renewed.certificate == certificate else { return }
+    try write(RelayRecord(current: renewed))
+    try discardUnused()
+  }
+
+  /// Removes keys and certificates of attempts that failed.
+  static func discardUnused() throws {
+    lock.lock()
+    defer { lock.unlock() }
+    let used = try record()?.all ?? []
+    try removeKeys(except: used.map { Data($0.keyId.utf8) })
+    try removeCertificates(except: used.map(\.certificate))
+  }
+
+  /// The newest credential, which is the one to renew.
+  static func load() throws -> RelayCredential? {
+    let record = try record()
+    return record?.renewed ?? record?.current
+  }
+
+  static func upstreams() throws -> (current: RelayUpstream, renewed: RelayUpstream?)? {
+    lock.lock()
+    defer { lock.unlock() }
+    guard let record = try record(), let current = try upstream(for: record.current) else {
+      return nil
+    }
+    return (current, try record.renewed.flatMap(upstream(for:)))
+  }
+
+  static func remove() throws {
+    lock.lock()
+    defer { lock.unlock() }
+    try delete(recordQuery)
+    try discardUnused()
+  }
+
+  private static func store(_ credential: RelayCredential, in record: RelayRecord) throws {
     guard
       let certificate = SecCertificateCreateWithData(nil, credential.certificate as CFData),
       let ca = SecCertificateCreateWithData(nil, credential.ca as CFData),
-      let certified = SecCertificateCopyKey(certificate),
-      try publicKey(of: key(credential.keyId)) == bytes(of: certified),
-      RelayTrust.isOurDeviceCertificate(certificate, pinnedCA: ca)
+      RelayTrust.isOurDeviceCertificate(
+        certificate, publicKey: try publicKey(of: key(credential.keyId)), pinnedCA: ca)
     else { throw RelayCredentialError.notOurCertificate }
 
     try add([
@@ -87,44 +161,39 @@ enum RelayCredentialStore {
     guard try identity(for: credential) != nil else {
       throw RelayCredentialError.keychain(errSecItemNotFound)
     }
-    let record = try JSONEncoder().encode(credential)
-    let update = SecItemUpdate(recordQuery as CFDictionary, [kSecValueData: record] as CFDictionary)
-    if update == errSecItemNotFound {
-      try add(
-        recordQuery.merging([kSecValueData: record, kSecAttrAccessible: accessible]) { $1 })
-    } else if update != errSecSuccess {
-      throw RelayCredentialError.keychain(update)
-    }
-    try removeKeys(except: credential.keyId)
-    try removeCertificates(except: credential.certificate)
+    try write(record)
+    try discardUnused()
   }
 
-  static func load() throws -> RelayCredential? {
-    let query = recordQuery.merging([kSecReturnData: true]) { $1 }
-    guard let data = try copy(query) as? Data else { return nil }
-    return try? JSONDecoder().decode(RelayCredential.self, from: data)
-  }
-
-  static func upstream() throws -> RelayUpstream? {
-    guard
-      let credential = try load(),
-      let identity = try identity(for: credential),
+  private static func upstream(for credential: RelayCredential) throws -> RelayUpstream? {
+    guard let identity = try identity(for: credential),
       let ca = SecCertificateCreateWithData(nil, credential.ca as CFData)
     else { return nil }
     return RelayUpstream(
-      host: credential.host, port: credential.port, identity: identity, pinnedCA: ca)
-  }
-
-  static func remove() throws {
-    try delete(recordQuery)
-    try removeKeys(except: nil)
-    try removeCertificates(except: nil)
+      host: credential.host, port: credential.port, identity: identity,
+      certificate: credential.certificate, pinnedCA: ca)
   }
 
   // MARK: - Keychain
 
   private static var recordQuery: [CFString: Any] {
     [kSecClass: kSecClassGenericPassword, kSecAttrService: label, kSecAttrAccount: "credential"]
+  }
+
+  private static func record() throws -> RelayRecord? {
+    let query = recordQuery.merging([kSecReturnData: true]) { $1 }
+    guard let data = try copy(query) as? Data else { return nil }
+    return try? JSONDecoder().decode(RelayRecord.self, from: data)
+  }
+
+  private static func write(_ record: RelayRecord) throws {
+    let data = try JSONEncoder().encode(record)
+    let update = SecItemUpdate(recordQuery as CFDictionary, [kSecValueData: data] as CFDictionary)
+    if update == errSecItemNotFound {
+      try add(recordQuery.merging([kSecValueData: data, kSecAttrAccessible: accessible]) { $1 })
+    } else if update != errSecSuccess {
+      throw RelayCredentialError.keychain(update)
+    }
   }
 
   private static func key(_ id: String) throws -> SecKey {
@@ -156,13 +225,13 @@ enum RelayCredentialStore {
     return nil
   }
 
-  private static func removeKeys(except id: String?) throws {
+  private static func removeKeys(except kept: [Data]) throws {
     let found = try copy([
       kSecClass: kSecClassKey, kSecAttrLabel: label, kSecMatchLimit: kSecMatchLimitAll,
       kSecReturnAttributes: true,
     ])
     for item in found as? [[CFString: Any]] ?? [] {
-      guard let tag = item[kSecAttrApplicationTag] as? Data, tag != id.map({ Data($0.utf8) })
+      guard let tag = item[kSecAttrApplicationTag] as? Data, !kept.contains(tag)
       else { continue }
       try delete([
         kSecClass: kSecClassKey, kSecAttrLabel: label, kSecAttrApplicationTag: tag,
@@ -170,14 +239,14 @@ enum RelayCredentialStore {
     }
   }
 
-  private static func removeCertificates(except kept: Data?) throws {
+  private static func removeCertificates(except kept: [Data]) throws {
     let found = try copy([
       kSecClass: kSecClassCertificate, kSecAttrLabel: label, kSecMatchLimit: kSecMatchLimitAll,
       kSecReturnRef: true,
     ])
     for item in found as? [AnyObject] ?? [] where CFGetTypeID(item) == SecCertificateGetTypeID() {
       let certificate = unsafeDowncast(item, to: SecCertificate.self)
-      if SecCertificateCopyData(certificate) as Data != kept {
+      if !kept.contains(SecCertificateCopyData(certificate) as Data) {
         try delete([kSecClass: kSecClassCertificate, kSecValueRef: certificate])
       }
     }

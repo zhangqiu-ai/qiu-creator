@@ -7,6 +7,7 @@ import {
   generateKeyPairSync,
   randomBytes,
   sign,
+  X509Certificate,
   type KeyObject,
 } from 'node:crypto';
 
@@ -140,4 +141,10 @@ export function publicKeyFromPoint(base64: string): KeyObject {
     format: 'der',
     type: 'spki',
   });
+}
+
+/** Whether `ca` signed this certificate and it certifies the public half of `key`. */
+export function isIssuedFor(certificate: Buffer, key: KeyObject, ca: Buffer): boolean {
+  const parsed = new X509Certificate(certificate);
+  return parsed.verify(new X509Certificate(ca).publicKey) && parsed.checkPrivateKey(key);
 }

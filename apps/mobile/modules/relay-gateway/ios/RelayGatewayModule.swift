@@ -12,6 +12,13 @@ struct RelayCredentialInput: Record {
   @Field var caDer: String = ""
 }
 
+struct RelayRenewalInput: Record {
+  @Field var keyId: String = ""
+  @Field var certificateId: String = ""
+  @Field var renewAfter: String = ""
+  @Field var certificateDer: String = ""
+}
+
 /// Errors name the problem only; they never carry addresses, codes or certificates.
 final class RelayGatewayException: Exception, @unchecked Sendable {
   private let problem: String
@@ -77,6 +84,20 @@ public final class RelayGatewayModule: Module {
         await self.gateway.stop()
       }
     }
+    AsyncFunction("installRenewal") { (input: RelayRenewalInput) async throws in
+      try await wrap {
+        guard let certificate = Data(base64Encoded: input.certificateDer) else {
+          throw RelayCredentialError.notOurCertificate
+        }
+        try RelayCredentialStore.installRenewal(
+          keyId: input.keyId, certificateId: input.certificateId, renewAfter: input.renewAfter,
+          certificate: certificate)
+        await self.gateway.stop()
+      }
+    }
+    AsyncFunction("discardUnused") { () throws in
+      try wrap { try RelayCredentialStore.discardUnused() }
+    }
     AsyncFunction("remove") { () async throws in
       await self.gateway.stop()
       try wrap { try RelayCredentialStore.remove() }
@@ -135,8 +156,14 @@ private actor RelayGatewayOwner {
   private func startIfNeeded() async throws -> String? {
     if let running, await running.gateway.isAnswering() { return running.url }
     stop()
-    guard let upstream = try RelayCredentialStore.upstream() else { return nil }
-    let gateway = RelayGateway(upstream: upstream)
+    guard let (current, renewed) = try RelayCredentialStore.upstreams() else { return nil }
+    let gateway = RelayGateway(current: current, renewed: renewed) {
+      guard let renewed else { return }
+      // Nothing is lost if this fails: the next start tries the renewed one first again.
+      DispatchQueue.global().async {
+        try? RelayCredentialStore.confirmRenewal(of: renewed.certificate)
+      }
+    }
     let url = try await gateway.start()
     guard await gateway.isAnswering() else {
       gateway.stop()
@@ -153,6 +180,7 @@ private func problem(_ error: Error) -> RelayGatewayException {
     return RelayGatewayException("secure_enclave_unavailable")
   case RelayCredentialError.unknownKey: return RelayGatewayException("unknown_key")
   case RelayCredentialError.notOurCertificate: return RelayGatewayException("not_our_certificate")
+  case RelayCredentialError.notEnrolled: return RelayGatewayException("not_enrolled")
   case RelayCredentialError.keychain(let status):
     return RelayGatewayException("keychain_\(status)")
   default: return RelayGatewayException("cannot_listen")

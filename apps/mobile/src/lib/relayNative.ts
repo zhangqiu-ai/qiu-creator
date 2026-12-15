@@ -6,7 +6,12 @@ export interface RelayNative {
   credential: () => Promise<RelayCredential | null>;
   createKey: () => Promise<{ keyId: string; publicKey: string }>;
   sign: (keyId: string, message: string) => Promise<string>;
+  /** Stores an enrollment after checking the certificate is for this key and from this CA. */
   install: (input: RelayCredentialInput) => Promise<void>;
+  /** The same for a renewal, against the pinned CA; the replaced one stays until this one works. */
+  installRenewal: (input: RelayRenewalInput) => Promise<void>;
+  /** Deletes keys and certificates that no stored credential uses. */
+  discardUnused: () => Promise<void>;
   remove: () => Promise<void>;
   randomBytes: (count: number) => Promise<string>;
   sha256: (base64: string) => Promise<string>;
@@ -34,12 +39,15 @@ export interface RelayCredential {
   caDer: string;
 }
 
-export interface RelayCredentialInput {
+export interface RelayRenewalInput {
   keyId: string;
   certificateId: string;
   renewAfter: string;
+  certificateDer: string;
+}
+
+export interface RelayCredentialInput extends RelayRenewalInput {
   host: string;
   port: number;
-  certificateDer: string;
   caDer: string;
 }

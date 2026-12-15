@@ -14,11 +14,22 @@ import type { CreatorHubRelayApi } from '@qiu-creator/api-client';
 import type {
   DeviceCertificate,
   EnrollDeviceCertificateResponse,
-  RelayLink,
+  RenewDeviceCertificateResponse,
 } from '@qiu-creator/contracts';
 import { RelayGateway } from '../src/lib/relayGateway.ts';
-import type { RelayCredential, RelayCredentialInput, RelayNative } from '../src/lib/relayNative.ts';
-import { issueDevice, makeAuthority, publicKeyFromPoint } from './relay/certificates.ts';
+import type {
+  RelayCredential,
+  RelayCredentialInput,
+  RelayNative,
+  RelayRenewalInput,
+} from '../src/lib/relayNative.ts';
+import {
+  isIssuedFor,
+  issueDevice,
+  makeAuthority,
+  publicKeyFromPoint,
+  type Authority,
+} from './relay/certificates.ts';
 
 // Workspace packages import their TypeScript files as `.js`, which only bundlers resolve.
 registerHooks({
@@ -36,24 +47,28 @@ const {
   relayEnrollResponseMessage,
   relayRenewMessage,
 } = await import('@qiu-creator/contracts');
-const { enrollForRelay, relayRenewalDue, renewRelayCertificate } =
+const { buildRelayLink } = await import('@qiu-creator/contracts');
+const { enrollForRelay, readRelayInvitation, relayRenewalDue, renewRelayCertificate } =
   await import('../src/lib/relayEnrollment.ts');
 
 const CODE = '0123456789ABCDEFGHJKMNPQRS';
 const DEVICE = '0197a000-0000-7000-8000-000000000001';
 const ca = makeAuthority();
-const link: RelayLink = {
-  code: CODE,
+const expected = {
   ca_fingerprint: createHash('sha256').update(ca.der).digest('hex'),
   relay: { host: 'm.example.com', port: 8443 },
 };
+const scanned = { code: CODE, expected };
+const typed = { code: CODE, expected: null };
 const hmac = (key: string, message: string): string =>
   createHmac('sha256', key).update(message).digest('base64');
 
 /** The Swift module's behaviour with Node's crypto in place of the Secure Enclave. */
 class FakeNative implements RelayNative {
+  private made = 0;
   keys = new Map<string, KeyObject>();
   installed: RelayCredentialInput | null = null;
+  replaced: RelayCredentialInput | null = null;
   ensure = (): Promise<string | null> => Promise.resolve(null);
   stop = (): Promise<void> => Promise.resolve();
   lastFailure = (): Promise<null> => Promise.resolve(null);
@@ -65,7 +80,7 @@ class FakeNative implements RelayNative {
   };
   createKey = (): Promise<{ keyId: string; publicKey: string }> => {
     const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-    const keyId = `key-${this.keys.size}`;
+    const keyId = `key-${this.made++}`;
     this.keys.set(keyId, privateKey);
     const point = publicKey.export({ format: 'der', type: 'spki' }).subarray(-65);
     return Promise.resolve({ keyId, publicKey: point.toString('base64') });
@@ -75,10 +90,34 @@ class FakeNative implements RelayNative {
     if (key === undefined) return Promise.reject(new Error('unknown key'));
     return Promise.resolve(sign('sha256', Buffer.from(message), key).toString('base64'));
   };
-  install = (input: RelayCredentialInput): Promise<void> => {
-    this.installed = input;
+  install = (input: RelayCredentialInput): Promise<void> => this.store(input);
+  installRenewal = (input: RelayRenewalInput): Promise<void> => {
+    if (this.installed === null) return Promise.reject(new Error('not enrolled'));
+    this.replaced = this.installed;
+    return this.store({ ...this.installed, ...input });
+  };
+  discardUnused = (): Promise<void> => {
+    const used = [this.installed?.keyId, this.replaced?.keyId];
+    for (const id of this.keys.keys()) if (!used.includes(id)) this.keys.delete(id);
     return Promise.resolve();
   };
+  /** The check that RelayTrust.isOurDeviceCertificate does; relay-gateway.test.ts covers that one. */
+  private store(input: RelayCredentialInput): Promise<void> {
+    const key = this.keys.get(input.keyId);
+    const [certificate, authority] = [input.certificateDer, input.caDer].map((der) =>
+      Buffer.from(der, 'base64'),
+    );
+    if (
+      key === undefined ||
+      certificate === undefined ||
+      authority === undefined ||
+      !isIssuedFor(certificate, key, authority)
+    ) {
+      return Promise.reject(new Error('not our certificate'));
+    }
+    this.installed = input;
+    return Promise.resolve();
+  }
   randomBytes = (count: number): Promise<string> =>
     Promise.resolve(randomBytes(count).toString('base64'));
   sha256 = (base64: string): Promise<string> =>
@@ -104,10 +143,24 @@ const record = (id: string): DeviceCertificate => ({
 const FIRST = '0197a000-0000-7000-8000-000000000002';
 const SECOND = '0197a000-0000-7000-8000-000000000003';
 
-/** Checks requests the way the Mac must, then answers; `tamper` plays someone on the LAN. */
-function mac(
-  tamper: (answer: EnrollDeviceCertificateResponse) => EnrollDeviceCertificateResponse = (a) => a,
-): Pick<CreatorHubRelayApi, 'ownCertificates' | 'enroll' | 'renew'> {
+interface MacOptions {
+  /** Someone on the LAN changing the answer, who cannot make a new proof. */
+  tamper?: (answer: EnrollDeviceCertificateResponse) => EnrollDeviceCertificateResponse;
+  /** What the proven answer contains, for a Mac that knows the code but makes a mistake. */
+  issuer?: Authority;
+  caDer?: Buffer;
+  certifyOtherKey?: boolean;
+  fail?: Error;
+}
+
+/** Checks requests the way the Mac must, then answers. */
+function mac({
+  tamper = (a) => a,
+  issuer = ca,
+  caDer = ca.der,
+  certifyOtherKey = false,
+  fail,
+}: MacOptions = {}): Pick<CreatorHubRelayApi, 'ownCertificates' | 'enroll' | 'renew'> {
   let currentKey: KeyObject | null = null;
   const check = (key: KeyObject | null, message: string, signature: string): void => {
     assert.ok(key !== null);
@@ -115,8 +168,11 @@ function mac(
   };
   const certify = (point: string): string => {
     currentKey = publicKeyFromPoint(point);
-    return issueDevice(ca, { publicKey: currentKey }).der.toString('base64');
+    const options = certifyOtherKey ? {} : { publicKey: currentKey };
+    return issueDevice(issuer, options).der.toString('base64');
   };
+  const orFail = <T>(answer: T): Promise<T> =>
+    fail === undefined ? Promise.resolve(answer) : Promise.reject(fail);
   return {
     ownCertificates: () => Promise.resolve({ device_id: DEVICE, items: [] }),
     enroll: (input) => {
@@ -129,10 +185,10 @@ function mac(
       assert.equal(request.mac, hmac(CODE, message));
       const answer = {
         certificate_der: certify(request.public_key),
-        ca_der: ca.der.toString('base64'),
-        relay: link.relay,
+        ca_der: caDer.toString('base64'),
+        relay: expected.relay,
       };
-      return Promise.resolve(
+      return orFail(
         tamper({
           ...answer,
           certificate: record(FIRST),
@@ -157,58 +213,183 @@ function mac(
   };
 }
 
+/** The part of `ApiError` that says why; Node cannot load the class itself. */
+const refusal = (code: string): Error => Object.assign(new Error('refused'), { code });
+
+void describe('relay invitation', () => {
+  const link = { code: CODE, ...expected };
+
+  void it('reads the link of the QR code', () => {
+    assert.deepEqual(readRelayInvitation(` ${buildRelayLink(link)}\n`), scanned);
+  });
+
+  void it('reads a typed code with separators, lower case and look-alike letters', () => {
+    assert.deepEqual(readRelayInvitation('o123-4567 89ab-cdef ghjk-mnpq-rs'), typed);
+    assert.deepEqual(readRelayInvitation('0l23456789ABCDEFGHJKMNPQRS'), typed);
+  });
+
+  void it('reads nothing else', () => {
+    for (const text of [
+      '',
+      CODE.slice(1),
+      `${CODE}0`,
+      buildRelayLink(link).replace('v=1', 'v=2'),
+    ]) {
+      assert.equal(readRelayInvitation(text), null);
+    }
+  });
+});
+
 void describe('relay enrollment', () => {
   let native = new FakeNative();
   beforeEach(() => {
     native = new FakeNative();
   });
+  const assertNothingKept = (): void => {
+    assert.equal(native.installed, null);
+    assert.equal(native.keys.size, 0, 'the new key must be deleted');
+  };
 
-  void it('proves both sides with the code, then stores the certificate', async () => {
-    await enrollForRelay(mac(), native, link);
-    assert.equal(native.installed?.certificateId, FIRST);
-    assert.equal(native.installed.host, 'm.example.com');
-    assert.equal(native.installed.port, 8443);
-    assert.equal(native.installed.caDer, ca.der.toString('base64'));
-  });
+  for (const [title, invitation] of [
+    ['a scanned link', scanned],
+    ['a typed code', typed],
+  ] as const) {
+    void it(`proves both sides with ${title}, then stores the certificate`, async () => {
+      await enrollForRelay(mac(), native, invitation);
+      assert.equal(native.installed?.certificateId, FIRST);
+      assert.equal(native.installed.host, 'm.example.com');
+      assert.equal(native.installed.port, 8443);
+      assert.equal(native.installed.caDer, ca.der.toString('base64'));
+    });
+  }
 
   const impostor = makeAuthority();
   const impostorDer = impostor.der.toString('base64');
   for (const [title, tamper] of [
     ['a CA swapped on the way', (a) => ({ ...a, ca_der: impostorDer })],
-    ['a certificate swapped on the way', (a) => ({ ...a, certificate_der: impostorDer })],
-    ['another relay address', (a) => ({ ...a, relay: { host: 'evil.example.com', port: 8443 } })],
-    ['a missing proof', (a) => ({ ...a, mac: hmac('wrong', 'x') })],
-  ] satisfies [string, Parameters<typeof mac>[0]][]) {
-    void it(`stores nothing after ${title}`, async () => {
-      await assert.rejects(enrollForRelay(mac(tamper), native, link), {
+    [
+      'a certificate swapped on the way',
+      (a) => ({ ...a, certificate_der: issueDevice(ca).der.toString('base64') }),
+    ],
+    ['another relay host', (a) => ({ ...a, relay: { host: 'evil.example.com', port: 8443 } })],
+    ['another relay port', (a) => ({ ...a, relay: { host: 'm.example.com', port: 8444 } })],
+    ['a wrong proof', (a) => ({ ...a, mac: hmac('wrong', 'x') })],
+  ] satisfies [string, NonNullable<MacOptions['tamper']>][]) {
+    void it(`keeps nothing after ${title}, even with only a typed code`, async () => {
+      await assert.rejects(enrollForRelay(mac({ tamper }), native, typed), {
         problem: 'mac_not_proven',
       });
-      assert.equal(native.installed, null);
+      assertNothingKept();
     });
   }
 
-  void it('checks the CA and address against the QR code even with a valid proof', async () => {
-    for (const other of [
-      { ...link, ca_fingerprint: 'ab'.repeat(32) },
-      { ...link, relay: { host: 'other.example.com', port: 8443 } },
-      { ...link, relay: { host: 'm.example.com', port: 8444 } },
-    ]) {
-      await assert.rejects(enrollForRelay(mac(), native, other), { problem: 'mac_not_proven' });
+  for (const [title, wrong] of [
+    ['CA', { ...expected, ca_fingerprint: 'ab'.repeat(32) }],
+    ['host', { ...expected, relay: { host: 'other.example.com', port: 8443 } }],
+    ['port', { ...expected, relay: { host: 'm.example.com', port: 8444 } }],
+  ] as const) {
+    void it(`checks the ${title} against the QR code even with a valid proof`, async () => {
+      await assert.rejects(enrollForRelay(mac(), native, { code: CODE, expected: wrong }), {
+        problem: 'mac_not_proven',
+      });
+      assertNothingKept();
+    });
+  }
+
+  void it('keeps nothing when the proven certificate is from another CA or for another key', async () => {
+    for (const options of [{ issuer: impostor }, { certifyOtherKey: true }]) {
+      await assert.rejects(enrollForRelay(mac(options), native, typed), /not our certificate/);
+      assertNothingKept();
     }
-    assert.equal(native.installed, null);
   });
 
-  void it('renews with both keys and keeps the pinned CA and address', async () => {
+  for (const [code, problem] of [
+    ['invalid_relay_code', 'code_invalid'],
+    ['relay_certificate_invalid', 'enroll_again'],
+    ['relay_unavailable', 'relay_off'],
+  ] as const) {
+    void it(`reports ${code} as ${problem} and keeps nothing`, async () => {
+      const server = mac({ fail: refusal(code) });
+      await assert.rejects(enrollForRelay(server, native, scanned), { problem });
+      assertNothingKept();
+    });
+  }
+
+  void it('passes other failures on, deletes the new key and never mentions the code', async () => {
+    const failure = new Error('offline');
+    await assert.rejects(enrollForRelay(mac({ fail: failure }), native, scanned), (err) => {
+      assert.equal(err, failure);
+      return true;
+    });
+    assertNothingKept();
+    await assert.rejects(
+      enrollForRelay(mac({ tamper: (a) => ({ ...a, mac: hmac('x', 'x') }) }), native, scanned),
+      (err: Error) => !`${err.message}${err.stack ?? ''}${JSON.stringify(err)}`.includes(CODE),
+    );
+  });
+
+  void it('runs overlapping attempts one after the other', async () => {
+    const results = await Promise.allSettled([
+      enrollForRelay(mac({ fail: new Error('offline') }), native, scanned),
+      enrollForRelay(mac(), native, scanned),
+    ]);
+    assert.deepEqual(
+      results.map((r) => r.status),
+      ['rejected', 'fulfilled'],
+    );
+    assert.equal(native.keys.size, 1);
+  });
+});
+
+void describe('relay renewal', () => {
+  let native = new FakeNative();
+  beforeEach(() => {
+    native = new FakeNative();
+  });
+
+  void it('needs an enrollment first', async () => {
+    await assert.rejects(renewRelayCertificate(mac(), native), { problem: 'not_enrolled' });
+  });
+
+  void it('signs with both keys and keeps the replaced certificate, the CA and the address', async () => {
     const server = mac();
-    await assert.rejects(renewRelayCertificate(server, native), { problem: 'not_enrolled' });
-    await enrollForRelay(server, native, link);
+    await enrollForRelay(server, native, scanned);
     const before = native.installed;
     await renewRelayCertificate(server, native);
     assert.equal(native.installed?.certificateId, SECOND);
     assert.notEqual(native.installed.keyId, before?.keyId);
     assert.equal(native.installed.caDer, before?.caDer);
     assert.equal(native.installed.host, before?.host);
+    assert.equal(native.replaced, before);
+    assert.equal(native.keys.size, 2);
   });
+
+  const other = makeAuthority();
+  const swap =
+    (issuer: Authority) =>
+    (answer: RenewDeviceCertificateResponse): RenewDeviceCertificateResponse => ({
+      ...answer,
+      certificate_der: issueDevice(issuer).der.toString('base64'),
+    });
+  const refuse = (error: Error) => (): never => {
+    throw error;
+  };
+  for (const [title, change, problem] of [
+    ['a certificate from another CA', swap(other), /not our certificate/],
+    ['a certificate for another key', swap(ca), /not our certificate/],
+    ['a refusal', refuse(refusal('relay_certificate_invalid')), { problem: 'enroll_again' }],
+    ['a lost connection', refuse(new Error('offline')), /offline/],
+  ] as const) {
+    void it(`keeps using the current certificate after ${title}`, async () => {
+      const server = mac();
+      await enrollForRelay(server, native, scanned);
+      const before = native.installed;
+      const renew: typeof server.renew = async (input) => change(await server.renew(input));
+      await assert.rejects(renewRelayCertificate({ ...server, renew }, native), problem);
+      assert.equal(native.installed, before);
+      assert.deepEqual([...native.keys.keys()], [before?.keyId], 'the new key must be deleted');
+    });
+  }
 
   void it('knows when renewal is due', () => {
     const due = '2027-02-13T00:00:00.000Z';

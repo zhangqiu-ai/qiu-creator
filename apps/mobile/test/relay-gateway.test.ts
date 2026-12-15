@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -34,23 +34,34 @@ const device = issueDevice(ca);
 
 interface Gateway {
   url: string;
-  ask: (command: 'failure' | 'answering' | 'stop') => Promise<string>;
+  ask: (command: 'failure' | 'answering' | 'confirmed' | 'stop') => Promise<string>;
   process: ChildProcess;
   output: () => string;
 }
 
-async function startGateway(port: number, identity: Issued, pinned: Authority): Promise<Gateway> {
-  if (identity.key === null) throw new Error('the gateway needs the device key');
+async function startGateway(
+  port: number,
+  identity: Issued,
+  pinned: Authority,
+  renewed?: Issued,
+): Promise<Gateway> {
   const files = fs.mkdtempSync(path.join(dir, 'gw-'));
   const at = (file: string): string => path.join(files, file);
-  fs.writeFileSync(at('key.pem'), identity.key.export({ format: 'pem', type: 'pkcs8' }));
-  fs.writeFileSync(at('cert.pem'), identity.pem);
+  const bundle = ({ key, pem }: Issued, name: string): string => {
+    if (key === null) throw new Error('the gateway needs the device key');
+    fs.writeFileSync(at('key.pem'), key.export({ format: 'pem', type: 'pkcs8' }));
+    fs.writeFileSync(at('cert.pem'), pem);
+    execFileSync('/usr/bin/openssl', [
+      ...['pkcs12', '-export', '-passout', 'pass:test', '-out', at(name)],
+      ...['-inkey', at('key.pem'), '-in', at('cert.pem')],
+    ]);
+    return at(name);
+  };
   fs.writeFileSync(at('ca.der'), pinned.der);
-  execFileSync('/usr/bin/openssl', [
-    ...['pkcs12', '-export', '-passout', 'pass:test', '-out', at('id.p12')],
-    ...['-inkey', at('key.pem'), '-in', at('cert.pem')],
+  const child = spawn(cli, [
+    ...[HOST, String(port), at('ca.der'), bundle(identity, 'id.p12')],
+    ...(renewed === undefined ? [] : [bundle(renewed, 'renewed.p12')]),
   ]);
-  const child = spawn(cli, [HOST, String(port), at('id.p12'), at('ca.der')]);
   let output = '';
   child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString()));
   const lines = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -79,11 +90,12 @@ async function withGateway(
   run: (gateway: Gateway, relay: FakeRelay) => Promise<void>,
   identity: Issued = device,
   pinned: Authority = ca,
+  renewed?: Issued,
 ): Promise<void> {
   const fake = await startFakeRelay({ server, clientCa: ca, handler: ok, ...relay });
   let gateway: Gateway | null = null;
   try {
-    gateway = await startGateway(fake.port, identity, pinned);
+    gateway = await startGateway(fake.port, identity, pinned, renewed);
     await run(gateway, fake);
   } finally {
     gateway?.process.kill();
@@ -265,15 +277,16 @@ void describe('relay gateway: when the Mac refuses us or is away', () => {
       ...['-key', at('key.pem'), '-cert', at('cert.pem')],
       ...['-CAfile', at('ca.pem'), '-Verify', '1', '-verify_return_error'],
     ]);
-    const gateway = await startGateway(port, device, ca);
+    let gateway: Gateway | null = null;
     try {
+      gateway = await startGateway(port, device, ca);
       let reason: string | null = 'unreachable';
       while (reason === 'unreachable') {
         reason = (await fetch(`${gateway.url}/`)).headers.get('x-relay-failure');
       }
       assert.equal(reason, 'certificate_rejected');
     } finally {
-      gateway.process.kill();
+      gateway?.process.kill();
       listener.kill();
     }
   });
@@ -291,6 +304,106 @@ void describe('relay gateway: when the Mac refuses us or is away', () => {
       assert.ok(Date.now() - started < 3000);
     });
   });
+});
+
+void describe('relay gateway: after a renewal', () => {
+  const renewed = issueDevice(ca);
+  const id = (issued: Issued): string => createHash('sha256').update(issued.der).digest('hex');
+
+  void it('uses the renewed certificate and confirms it once the Mac has answered', async () => {
+    await withGateway(
+      {},
+      async (gateway, relay) => {
+        assert.equal(await gateway.ask('confirmed'), '0');
+        assert.equal((await fetch(`${gateway.url}/`)).status, 200);
+        assert.equal((await fetch(`${gateway.url}/`)).status, 200);
+        assert.deepEqual([...relay.devices], [id(renewed)]);
+        assert.equal(await gateway.ask('confirmed'), '1');
+      },
+      device,
+      ca,
+      renewed,
+    );
+  });
+
+  void it('falls back to the replaced one, unconfirmed, when the Mac refuses the new one', async () => {
+    await withGateway(
+      {},
+      async (gateway, relay) => {
+        assert.equal((await fetch(`${gateway.url}/`)).status, 502);
+        assert.equal((await fetch(`${gateway.url}/`)).status, 200);
+        assert.deepEqual([...relay.devices], [id(device)]);
+        assert.equal(await gateway.ask('confirmed'), '0');
+      },
+      device,
+      ca,
+      issueDevice(makeAuthority('Stranger')),
+    );
+  });
+
+  void it('tries the renewed one again after the replaced one is refused too', async () => {
+    const late = makeAuthority('Late CA');
+    const lateDevice = issueDevice(late);
+    await withGateway(
+      {},
+      async (gateway, relay) => {
+        const reason = async (): Promise<string | null> =>
+          (await fetch(`${gateway.url}/`)).headers.get('x-relay-failure');
+        assert.equal(await reason(), 'closed_before_response');
+        assert.equal(await reason(), 'closed_before_response');
+        await relay.close();
+        // Away: neither certificate is at fault, so this must not swap them.
+        assert.equal(await reason(), 'unreachable');
+        const back = await startFakeRelay({
+          server,
+          clientCa: late,
+          handler: ok,
+          port: relay.port,
+        });
+        try {
+          assert.equal((await fetch(`${gateway.url}/`)).status, 200);
+          assert.deepEqual([...back.devices], [id(lateDevice)]);
+          assert.equal(await gateway.ask('confirmed'), '1');
+        } finally {
+          await back.close();
+        }
+      },
+      issueDevice(makeAuthority('Stranger')),
+      ca,
+      lateDevice,
+    );
+  });
+});
+
+void describe('relay gateway: the certificate the Mac issues', () => {
+  const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const point = publicKey.export({ format: 'der', type: 'spki' }).subarray(-65);
+  const check = (certificate: Issued): string => {
+    const files = fs.mkdtempSync(path.join(dir, 'check-'));
+    const at = (file: string): string => path.join(files, file);
+    fs.writeFileSync(at('device.der'), certificate.der);
+    fs.writeFileSync(at('ca.der'), ca.der);
+    return execFileSync(cli, [
+      ...['check-device', at('device.der'), at('ca.der'), point.toString('base64')],
+    ])
+      .toString()
+      .trim();
+  };
+
+  void it('accepts one for our key from the pinned CA', () => {
+    assert.equal(check(issueDevice(ca, { publicKey })), 'ours');
+  });
+
+  for (const [title, certificate] of [
+    ['another key', () => issueDevice(ca)],
+    ['another CA with the same name', () => issueDevice(makeAuthority(), { publicKey })],
+    ['an intermediate', () => issueDevice(makeAuthority('Middle', {}, ca), { publicKey })],
+    ['the past', () => issueDevice(ca, { publicKey, notBefore: past(30), notAfter: past(1) })],
+  ] as const) {
+    void it(`refuses one for or from ${title}`, () => {
+      assert.equal(check(certificate()), 'refused');
+    });
+  }
 });
 
 void describe('relay gateway: who may use the local port', () => {

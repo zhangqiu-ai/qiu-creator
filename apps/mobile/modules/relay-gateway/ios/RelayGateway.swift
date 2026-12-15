@@ -7,6 +7,8 @@ struct RelayUpstream {
   let host: String
   let port: UInt16
   let identity: SecIdentity
+  /// DER of the identity's certificate.
+  let certificate: Data
   let pinnedCA: SecCertificate
 }
 
@@ -38,16 +40,25 @@ private final class Once: @unchecked Sendable {
 final class RelayGateway: @unchecked Sendable {
   private static let maxConnections = 64
 
-  private let upstream: RelayUpstream
+  /// The one in use comes first. After a renewal the replaced one follows until the new one works.
+  private var upstreams: [RelayUpstream]
+  private let onRenewalAccepted: @Sendable () -> Void
   private let secret: String
   private let queue = DispatchQueue(label: "relay-gateway")
   private var listener: NWListener?
   private var port: UInt16?
   private var pipes: [ObjectIdentifier: RelayPipe] = [:]
   private var lastFailureValue: RelayFailure?
+  private var renewedCertificate: Data?
 
-  init(upstream: RelayUpstream) {
-    self.upstream = upstream
+  /// `renewed` is tried first; `onRenewalAccepted` is called once the Mac has answered it.
+  init(
+    current: RelayUpstream, renewed: RelayUpstream? = nil,
+    onRenewalAccepted: @escaping @Sendable () -> Void = {}
+  ) {
+    upstreams = [renewed, current].compactMap { $0 }
+    self.onRenewalAccepted = onRenewalAccepted
+    renewedCertificate = renewed?.certificate
     secret = SymmetricKey(size: .bits256).withUnsafeBytes { bytes in
       bytes.map { String(format: "%02x", $0) }.joined()
     }
@@ -155,14 +166,31 @@ final class RelayGateway: @unchecked Sendable {
       connection.cancel()
       return
     }
+    let upstream = upstreams[0]
     let pipe = RelayPipe(local: connection, queue: queue, upstream: upstream) { [weak self] target in
       self?.route(target) ?? .refuse
     }
     let id = ObjectIdentifier(pipe)
     pipes[id] = pipe
     pipe.onEnd = { [weak self] in self?.pipes[id] = nil }
-    pipe.onOutcome = { [weak self] in self?.lastFailureValue = $0 }
+    pipe.onOutcome = { [weak self] in self?.settle($0, for: upstream) }
     pipe.start()
+  }
+
+  /// The Mac answers only certificates it accepts and hangs up on the others.
+  private func settle(_ failure: RelayFailure?, for upstream: RelayUpstream) {
+    lastFailureValue = failure
+    guard let renewedCertificate else { return }
+    switch failure {
+    case nil where upstream.certificate == renewedCertificate:
+      self.renewedCertificate = nil
+      upstreams = [upstream]
+      onRenewalAccepted()
+    case .certificateRejected, .closedBeforeResponse:
+      // Connections that were already open may report the same refusal again.
+      if upstream.certificate == upstreams[0].certificate { upstreams.reverse() }
+    default: break
+    }
   }
 
   private func route(_ target: String) -> RelayPipe.Route {

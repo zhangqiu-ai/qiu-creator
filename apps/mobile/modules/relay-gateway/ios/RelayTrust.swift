@@ -2,7 +2,8 @@ import Foundation
 import Security
 
 /// Decides whether the peer that answered is our Mac. Network framework is outside ATS, so
-/// nothing else checks this: every rule here has a test that must fail without it.
+/// nothing else checks this. Tests cover every rule; some rules are a second layer behind the
+/// system's own.
 enum RelayTrust {
   static func isOurServer(_ trust: SecTrust, host: String, pinnedCA: SecCertificate) -> Bool {
     // Name, dates and the server-auth purpose come from the SSL policy.
@@ -13,10 +14,14 @@ enum RelayTrust {
     return chain.count == 2 && chain[1] == pinnedCA && hasServerAuthPurpose(chain[0])
   }
 
-  /// The certificate the Mac issued for this phone, checked before it is stored.
-  static func isOurDeviceCertificate(_ certificate: SecCertificate, pinnedCA: SecCertificate)
-    -> Bool
-  {
+  /// The certificate the Mac issued for this phone, checked before it is stored: for the key we
+  /// just made (an uncompressed point) and signed by this CA.
+  static func isOurDeviceCertificate(
+    _ certificate: SecCertificate, publicKey: Data, pinnedCA: SecCertificate
+  ) -> Bool {
+    guard let certified = SecCertificateCopyKey(certificate),
+      SecKeyCopyExternalRepresentation(certified, nil) as Data? == publicKey
+    else { return false }
     var trust: SecTrust?
     let policy = SecPolicyCreateSSL(false, nil)
     guard

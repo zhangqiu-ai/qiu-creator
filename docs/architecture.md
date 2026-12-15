@@ -2283,8 +2283,10 @@ New API 的 `POST {base_url}/images/generations`（OpenAI 相容）。只在使�
 - 回前景時不看監聽狀態，而是真的連一次本機埠，並核對只有本閘道算得出的回應，避免 iOS 收回埠後還以為正常。
 - 每條連線都做完整 TLS 1.3 握手，不重用工作階段。伺服器憑證必須由釘選的 CA 直接簽發、網域相符、在效期內、用途是伺服器。
 - 連不上時回 502，原因放在 `X-Relay-Failure`：`unreachable`、`timed_out`、`untrusted_server`、`certificate_rejected`、`closed_before_response`。Node 拒絕裝置憑證時只斷線、不說原因，所以撤銷的憑證會顯示成 `closed_before_response`。
-- 裝置私鑰在 Secure Enclave 產生。金鑰、憑證與連線資料都是 `AfterFirstUnlockThisDeviceOnly`。換發時新憑證存好後才刪舊的。
-- 登記與換發流程在 `src/lib/relayEnrollment.ts`，依 `packages/contracts/src/relay.ts`；畫面與觸發時機待接。
+- 裝置私鑰在 Secure Enclave 產生。金鑰、憑證與連線資料都是 `AfterFirstUnlockThisDeviceOnly`。
+- 登記與換發流程在 `src/lib/relayEnrollment.ts`，依 `packages/contracts/src/relay.ts`；畫面與觸發時機待接。一次只跑一個；任何一步失敗都刪掉這次的新金鑰，現用的憑證不動。
+- 換發後新舊憑證都留著，閘道先用新的。Mac 用新憑證回了第一個回應，才刪掉舊的；新的被拒絕就換回舊的。Mac 對不可用的憑證一律斷線、不回 HTTP，所以有回應就代表憑證可用。
+- `code_invalid`（代碼錯誤或過期）、`enroll_again`（要重新登記）、`relay_off`（Mac 沒開外出連線）、`mac_not_proven`（回應不是那台 Mac 給的）都不代表配對失效。
 - 我們的程式不寫日誌。Apple 的 Network 與 AVKit 會把本機網址寫進系統日誌（模擬器實測）；隨機碼在閘道重開後失效。
 
 測試：`test/relay-gateway.test.ts` 把同一份 Swift 編成 Mac 執行檔，對真的 TLS 假中轉（`test/relay/`）跑，所以需要 Xcode。
