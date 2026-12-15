@@ -48,6 +48,8 @@ export async function startTestServer(options: StartOptions = {}): Promise<TestS
     ai: { secrets: new MemorySecretStore(), ...rest.ai },
     // QC-137: never the real Keychain for publishing secrets either.
     publishing: { secrets: new MemoryPublishSecretStore(), ...rest.publishing },
+    // The relay never touches the real Keychain or the default port.
+    relay: { secrets: new MemoryPublishSecretStore(), port: 0, ...rest.relay },
     // QC-142: never the real Vision helper unless a test passes a recognizer; fast polls.
     assetSearch: { ocr: null, pollMs: 20, ...rest.assetSearch },
     // QC-143: no real model runtime, no pmset; tests pass a fake embedder when they need one.

@@ -1091,6 +1091,31 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE bot_tasks ADD COLUMN reply_deleted_at TEXT;
     `,
   },
+  {
+    id: '0037',
+    name: 'device_certificates',
+    sql: /* sql */ `
+      -- Client certificates of paired devices for the public relay. No private
+      -- keys: the device's stays in its Secure Enclave, the CA's in the Keychain.
+      -- A certificate without a usable row here is refused, whoever signed it.
+      -- See DEVICE_CERTIFICATES_ROLLBACK_SQL.
+      CREATE TABLE device_certificates (
+        id            TEXT PRIMARY KEY,
+        device_id     TEXT NOT NULL REFERENCES paired_devices (id) ON DELETE CASCADE,
+        serial        TEXT NOT NULL UNIQUE,
+        fingerprint   TEXT NOT NULL UNIQUE,
+        public_key    TEXT NOT NULL,
+        created_at    TEXT NOT NULL,
+        expires_at    TEXT NOT NULL,
+        -- First request through the relay; older certificates of the device end then.
+        first_used_at TEXT,
+        last_used_at  TEXT,
+        superseded_at TEXT,
+        revoked_at    TEXT
+      );
+      CREATE INDEX device_certificates_device ON device_certificates (device_id);
+    `,
+  },
 ];
 
 /**
@@ -1420,4 +1445,16 @@ export const BOT_MESSAGE_REMOVAL_ROLLBACK_SQL = /* sql */ `
   ALTER TABLE bot_tasks DROP COLUMN reply_deleted_at;
   ALTER TABLE bot_tasks DROP COLUMN text_recalled_at;
   DELETE FROM schema_migrations WHERE id = '0036';
+`;
+
+/**
+ * Undoes `0037_device_certificates`: phones lose relay access and enroll again
+ * after the next upgrade. Paired devices, their tokens and works stay, and the
+ * relay setting is switched off. The CA stays in the Keychain, unused.
+ */
+export const DEVICE_CERTIFICATES_ROLLBACK_SQL = /* sql */ `
+  DROP INDEX device_certificates_device;
+  DROP TABLE device_certificates;
+  DELETE FROM app_settings WHERE key = 'relay';
+  DELETE FROM schema_migrations WHERE id = '0037';
 `;

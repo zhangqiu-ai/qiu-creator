@@ -26,7 +26,7 @@ import {
 } from '@qiu-creator/contracts';
 import { resolveBaseRevision, revisionEtag } from '@qiu-creator/domain';
 import { z } from 'zod';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import {
   hasZodFastifySchemaValidationErrors,
   isResponseSerializationError,
@@ -44,6 +44,10 @@ import { ChangeFeed } from './events/change-feed.js';
 import { deviceAllowed, REPORT_SCOPES, requiredAccess } from './auth/scopes.js';
 import { DevicePairingService, type DevicePairingOptions } from './auth/device-pairing-service.js';
 import { registerDeviceRoutes } from './routes/devices.js';
+import { registerRelayRoutes } from './routes/relay.js';
+import { registerRelayBinding, registerRelayGate } from './relay/gate.js';
+import { RelayService, type RelayOptions } from './relay/relay-service.js';
+import { relaySocketOf } from './relay/relay-socket.js';
 import { ActivityService } from './auth/activity-service.js';
 import { runWithActorSlot, setCurrentPrincipal } from './auth/actor-context.js';
 import { registerAgentRules } from './auth/agent-rules.js';
@@ -227,6 +231,12 @@ export interface BuildServerOptions {
   signedUrls?: { ttlMs?: number; now?: () => number };
   /** Mobile device pairing code TTL, rate limits and clock (QC-230). */
   devices?: DevicePairingOptions;
+  /**
+   * Remote access through the user's public relay (docs/mobile-relay-plan.md).
+   * `secrets` defaults to the macOS Keychain (refused under the test runner).
+   * Off until the owner turns it on; `CREATORHUB_RELAY=off` overrides that.
+   */
+  relay?: RelayOptions;
   /** Daily backup schedule and retention (QC-030). */
   backups?: BackupOptions;
   /**
@@ -317,6 +327,8 @@ export interface CreatorHubServer {
   semanticModel: SemanticModelStore;
   /** 頁間 conversations (QC-208). */
   conversation: ConversationService;
+  /** Remote access through the public relay. */
+  relay: RelayService;
 }
 
 function isHttpError(err: unknown): err is Error & { statusCode: number } {
@@ -369,6 +381,7 @@ async function buildExclusive(
   });
   const tokens = new TokenService(db, config.token);
   const devices = new DevicePairingService(tokens, options.devices);
+  const relay = new RelayService(db, options.relay ?? {});
   const idempotency = new IdempotencyService(db);
   const jobs = new JobQueue(db, feed, options.jobs);
   const works = new WorkService(db, layout, undefined, feed, {
@@ -566,6 +579,10 @@ async function buildExclusive(
           }
         : false,
     bodyLimit: 8 * 1024 * 1024,
+    // Relay requests get one line of their own without URLs (relay/gate.ts).
+    logController: new LogController({
+      disableRequestLogging: (req) => relaySocketOf('raw' in req ? req.raw : req) !== null,
+    }),
   }).withTypeProvider<ZodTypeProvider>();
   reminders.setWarnLogger((msg, details) => {
     app.log.warn(details ?? {}, msg);
@@ -576,6 +593,16 @@ async function buildExclusive(
   // tell who is acting (change_log.actor, agent revisions, project limits).
   app.addHook('onRequest', (_req, _reply, done) => {
     runWithActorSlot(done);
+  });
+  registerRelayGate(app, relay.runtime);
+  // The relay serves this same app, through its own listener, once the LAN port is up.
+  app.addHook('onListen', async () => {
+    await relay.start((req, res) => {
+      app.routing(req, res);
+    });
+  });
+  app.addHook('preClose', async () => {
+    await relay.stop();
   });
   const routes: RegisteredRoute[] = [];
   app.addHook('onRoute', (route) => {
@@ -689,6 +716,7 @@ async function buildExclusive(
     }
   });
 
+  registerRelayBinding(app, relay.runtime);
   registerAgentRules(app, { scope, activity });
 
   // QC-051: a work in 最近刪除 can be read and restored, not changed. PATCH
@@ -993,7 +1021,8 @@ async function buildExclusive(
   registerSettingsRoutes(app, textScripts, layoutThemes);
   registerImportRoutes(app, imports, idempotency);
   registerTokenRoutes(app, tokens, activity);
-  registerDeviceRoutes(app, devices);
+  registerDeviceRoutes(app, devices, relay.certificates);
+  registerRelayRoutes(app, relay);
   registerProposalRoutes(app, proposals, idempotency, textScripts, works);
   registerMountRoutes(app, mounts);
   registerMediaRoutes(app, media, assets, signer, tokens, workLinks, works);
@@ -1095,6 +1124,7 @@ async function buildExclusive(
     publishAccounts,
     publications,
     conversation,
+    relay,
   };
 }
 

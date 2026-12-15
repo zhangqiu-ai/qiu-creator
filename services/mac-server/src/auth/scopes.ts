@@ -88,6 +88,8 @@ export function requiredAccess(method: string, routeUrl: string | undefined): Re
   // QC-230: device pairing code creation and paired device listing/revocation are owner-only
   // (POST /api/v1/devices/pair is unauthenticated and bypasses the bearer hook).
   if (routeUrl === '/api/v1/devices' || routeUrl.startsWith('/api/v1/devices/')) return 'owner';
+  // Remote access through the public relay: the owner's alone, reads included.
+  if (routeUrl === '/api/v1/relay' || routeUrl.startsWith('/api/v1/relay/')) return 'owner';
   // QC-137: 公眾號 sends, Cloudflare deploys and their records are outward actions
   // and the owner's alone (agents and MCP cannot), reads included.
   if (
@@ -131,6 +133,14 @@ export function requiredAccess(method: string, routeUrl: string | undefined): Re
   if (method === 'GET' || method === 'HEAD') return 'read';
   return 'owner';
 }
+
+/** A device managing its own relay certificates; the rest of `/devices` is the owner's. */
+const DEVICE_CERTIFICATE_ROUTES = new Set([
+  'GET /api/v1/devices/self/certificates',
+  'HEAD /api/v1/devices/self/certificates',
+  'POST /api/v1/devices/self/certificates',
+  'POST /api/v1/devices/self/certificates/renew',
+]);
 
 /**
  * Routes a paired mobile device (`kind: 'device'`, QC-230) may call in addition
@@ -211,6 +221,7 @@ const DEVICE_EXTRA_ROUTES = new Set([
 /** Whether a paired mobile device (`kind: 'device'`) is allowed on an `/api` route (QC-230). */
 export function deviceAllowed(method: string, routeUrl: string | undefined): boolean {
   if (routeUrl === undefined) return true; // unmatched: authenticated 404
+  if (DEVICE_CERTIFICATE_ROUTES.has(`${method} ${routeUrl}`)) return true;
   // Mac-admin areas explicitly denied to paired devices (even GET where applicable).
   if (routeUrl.startsWith('/api/v1/tokens')) return false;
   if (routeUrl === '/api/v1/devices' || routeUrl.startsWith('/api/v1/devices/')) return false;

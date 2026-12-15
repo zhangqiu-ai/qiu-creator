@@ -161,7 +161,12 @@ export const MCP_EXCLUDED_AREAS: readonly { prefix: string; reason: string }[] =
   {
     prefix: '/api/v1/devices',
     reason:
-      'owner/mobile only: local Mac and iPhone/iPad device pairing and revocation, not an external agent tool (QC-230)',
+      'owner/mobile only: local Mac and iPhone/iPad device pairing and revocation, not an external agent tool (QC-230); relay certificates are enrolled only by the user on their own phone and Mac',
+  },
+  {
+    prefix: '/api/v1/relay',
+    reason:
+      'owner only: opening the Mac to the internet and resetting its keys is done by the user in the app, never by an agent; device certificates are under /api/v1/devices',
   },
   {
     prefix: '/api/v1/assets/uploads/tus',
