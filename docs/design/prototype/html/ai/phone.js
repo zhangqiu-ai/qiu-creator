@@ -242,7 +242,7 @@ function field(p, f) {
           )
           .join('')}</span>`
       : `<span class="num ${l !== null && f !== 'tags' && len(v) > l ? 'todo' : ''}">${count}</span>`;
-  return `<section class="p-card" data-field="${f}"><div class="p-card__h"><span>${name(p, f)}</span>${fits}</div>${body}<div class="p-acts">${f === 'cover' && FRAMES[S.work].length < 2 ? '' : acts(p, f)}${f === 'cover' ? '<span class="p-grow"></span><button type="button" class="p-link" data-act="na">更換或裁切…</button>' : ''}${shared(p, f) ? '<span class="p-grow"></span><span class="p-sub">寫進原稿，各平台共用</span>' : ''}</div></section>`;
+  return `<section class="p-card" data-field="${f}"><div class="p-card__h"><span>${name(p, f)}</span>${fits}</div>${body}<div class="p-acts">${f === 'cover' && FRAMES[S.work].length < 2 ? '' : acts(p, f)}${f === 'cover' ? '<span class="p-grow"></span><button type="button" class="p-link" data-act="na">更換或 AI 生成…</button>' : ''}${shared(p, f) ? '<span class="p-grow"></span><span class="p-sub">寫進原稿，各平台共用</span>' : ''}</div></section>`;
 }
 function done() {
   if (!LAST) return '';
@@ -295,18 +295,23 @@ function check(f) {
       : D[P][f].ai
         ? `<button type="button" class="p-link" data-act="undo" data-f="${f}">撤銷</button>`
         : '';
-  return `<div class="p-ck">${ic}<div><b>${name(P, f)}</b><p class="${bad && !live ? 'todo' : ''}">${esc(live && v ? v : st)}</p></div>${act}</div>`;
+  return `<div class="p-ck">${ic}<div><b>${name(P, f)}</b><p class="${bad && !live ? 'todo' : ''}">${esc(live && v ? v : st)}${bad && !live ? ' <button type="button" class="p-link p-fix" data-act="stage" data-v="adapt">去修正</button>' : ''}</p></div>${act}</div>`;
 }
 
 // ---------------- screens ----------------
+/** What heads 創作 today: the kind and the status (tapped to change it), and the work's own pictures. */
+const chips = () =>
+  `<div class="p-chips"><span>${{ article: '長文', image: '貼圖', video: '視頻' }[S.work]}</span><button type="button" data-act="na" aria-label="狀態：創作中">創作中</button></div>`;
+const assets = (n, src) =>
+  `<div class="p-assets">${src ? `<img src="${src}" alt="" />` : ''}<button type="button" class="p-assets__n" data-act="na">本篇素材（${n}）${n ? icon('chevronDown', 14) : ''}</button><button type="button" class="p-link" data-act="na">插入素材</button></div>`;
 function article() {
   const blocks = TEXT.map(([t, v]) => `<${t}>${esc(v)}</${t}>`).join('');
   const title = blank() ? DOC.emptyTitle : WORKS.article.title;
   if (TEXT.length === 0)
-    return `<div class="p-doc"><h1>${title}</h1></div><div class="p-brief"><div class="p-card__h"><span>想寫什麼？</span></div>
+    return `${chips()}<div class="p-doc"><h1>${title}</h1>${assets(0)}</div><div class="p-brief"><div class="p-card__h"><span>想寫什麼？</span></div>
       <textarea class="p-in" rows="4" aria-label="想寫什麼" placeholder="補充重點、對象或口氣；不寫也可以，AI 會照標題寫"></textarea>
       <div class="p-acts"><span class="p-sub num">約 800 字 · 預估 US$0.003</span><span class="p-grow"></span>${ai('用 AI 起草', 'data-act="draft"')}</div></div>`;
-  return `<div class="p-doc"><h1>${title}</h1><div class="p-acts">${ai('優化標題', 'data-act="na"', true)}</div><div class="p-assets"><img src="${FRAMES.article[0]}" alt="" /><span>本篇素材（1）</span><button type="button" class="p-link" data-act="na">插入素材</button></div>${
+  return `${chips()}<div class="p-doc"><h1>${title}</h1><div class="p-acts">${ai('優化標題', 'data-act="na"', true)}</div>${assets(1, FRAMES.article[0])}${
     NOTE
       ? `<p class="p-done" role="status"><span class="ok">${icon('check', 15)}</span>${NOTE}<button type="button" class="p-link" data-act="docundo">撤銷</button></p>`
       : ''
@@ -326,7 +331,10 @@ function preview() {
   const cover = v.cover.v === null ? '' : `<img src="${FRAMES[S.work][v.cover.v]}" alt="" />`;
   const sim = `<section class="p-card p-sim"><div class="p-card__h"><span>${NAME[P]}模擬預覽</span><span class="p-sub">實際以平台為準</span></div>${cover}<b>${esc(v.title.v)}</b>${v.summary.v && P !== 'wechat_mp' ? `<p>${esc(v.summary.v)}</p>` : ''}${P === 'wechat_mp' ? `<p>${esc(DOC.article[0][1])}</p>` : `<p class="p-simtags">${v.tags.v.map((t) => `#${esc(t)}`).join(' ')}</p>`}</section>`;
   if (P !== 'wechat_mp' || S.work !== 'article') return sim;
-  return `${sim}<section class="p-card"><div class="p-card__h"><span>公眾號草稿箱直傳</span><span class="p-sub">尚未連結帳號</span></div><div class="p-acts"><button type="button" class="p-save" data-act="na" disabled>傳到草稿箱</button></div></section>`;
+  const looks = ['素箋', '清單', '留白', '墨線'].map(
+    (t, i) => `<button type="button" data-act="na" aria-pressed="${i === 0}">${t}</button>`,
+  );
+  return `<div class="p-looks" role="group" aria-label="排版主題">${looks.join('')}</div>${sim}<section class="p-card"><div class="p-card__h"><span>公眾號草稿箱直傳</span><span class="p-sub">尚未連結帳號</span></div><div class="p-acts"><button type="button" class="p-save" data-act="na" disabled>傳到草稿箱</button></div></section>`;
 }
 function bar() {
   if (RUN) {
@@ -405,8 +413,8 @@ function screen() {
       S.stage === 'adapt'
         ? platforms()
         : S.work === 'video'
-          ? `<div class="p-video"><img src="${FRAMES.video[0]}" alt="視頻" /><i>▶</i></div>`
-          : `<section class="p-card"><div class="p-card__h"><span>圖片</span><span class="p-fits num">${W.platforms.map((q) => `<span>${pi(q, 14)}3/${PICTURES[q]}</span>`).join('')}</span></div><div class="p-cover">${FRAMES.image.map((src) => `<button type="button" data-act="na"><img src="${src}" alt="" /></button>`).join('')}<button type="button" class="p-add" data-act="na" aria-label="加入圖片">${icon('plus', 22)}</button></div></section>`;
+          ? `${chips()}<div class="p-video"><img src="${FRAMES.video[0]}" alt="視頻" /><i>▶</i></div>${assets(1, FRAMES.video[0])}`
+          : `${chips()}<section class="p-card"><div class="p-card__h"><span>圖片</span><span class="p-fits num">${W.platforms.map((q) => `<span>${pi(q, 14)}3/${PICTURES[q]}</span>`).join('')}</span></div><div class="p-cover">${FRAMES.image.map((src) => `<button type="button" data-act="na"><img src="${src}" alt="" /></button>`).join('')}<button type="button" class="p-add" data-act="na" aria-label="加入圖片">${icon('plus', 22)}</button></div></section>`;
     const save =
       S.stage === 'adapt'
         ? `<button type="button" class="p-save" data-act="na">儲存 ${NAME[P]} 適配設定</button>`
@@ -489,10 +497,12 @@ document.addEventListener('click', (e) => {
   if (act === 'plat') P = el.dataset.p;
   else if (act === 'stage') {
     const keep = D;
+    const at = P;
     S.stage = el.dataset.v;
     S.show = 'idle';
     reset();
     D = keep;
+    if (at !== 'base' && P !== 'base') P = at;
   } else if (act === 'plan') SHEET = { kind: 'plan', all: todo(P).length === 0, off: new Set() };
   else if (act === 'doc') SHEET = { kind: 'doc' };
   else if (act === 'scope') SHEET.all = el.dataset.all === '1';

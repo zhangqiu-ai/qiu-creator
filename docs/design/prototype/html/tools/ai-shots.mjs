@@ -129,7 +129,7 @@ const SHOTS = [
     'phone-16-publish-wechat',
     'phone.html',
     'stage=publish&work=article&show=idle&platform=wechat_mp',
-    null,
+    'phone-publish-wechat',
     ...PHONE,
   ],
   ['phone-11-plan', 'phone.html', 'stage=adapt&work=image&show=plan', null, ...PHONE],

@@ -16,7 +16,12 @@ test('QC-268 serve the made-up works to a simulator', async ({ desktop }) => {
   test.skip(info === '', 'only by hand: set AI_PHONE_INFO');
   test.setTimeout(60 * 60_000);
   const works = await seedAiWorks(desktop);
-  const { code } = await desktop.backend.client.devices.createPairCode();
-  await writeFile(info, JSON.stringify({ url: desktop.backend.baseUrl, code, works }, null, 2));
-  while (!existsSync(`${info}.stop`)) await new Promise((r) => setTimeout(r, 1000));
+  // A code lasts a few minutes: keep a fresh one in the file.
+  for (let n = 0; !existsSync(`${info}.stop`); n += 1) {
+    if (n % 120 === 0) {
+      const { code } = await desktop.backend.client.devices.createPairCode();
+      await writeFile(info, JSON.stringify({ url: desktop.backend.baseUrl, code, works }, null, 2));
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
 });
