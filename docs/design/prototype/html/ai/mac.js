@@ -152,7 +152,7 @@ const price = (n) =>
 // yes; after that it just runs. 補齊 shows the same in its own list, so a yes there counts too. Uploading a video
 // asks every time.
 let SEEN = false;
-function gate(run, at, label) {
+function gate(run, at, label, what = material()) {
   if (SEEN) return run();
   POP = {
     kind: 'first',
@@ -161,7 +161,7 @@ function gate(run, at, label) {
     run,
     html: () => `<div class="ax-pop ax-plan ax-first1" role="dialog" aria-label="第一次用 AI">
       <div class="ax-plan__head"><b>第一次用 AI</b></div>
-      <div class="ax-plan__body"><dl><dt>送出</dt><dd>${material()}</dd><dt>送到</dt><dd>${service()}</dd><dt>費用</dt><dd class="num ${COND_NOW === 'unpriced' ? 'ax-warn' : ''}">${price(1)}</dd></dl>
+      <div class="ax-plan__body"><dl><dt>送出</dt><dd>${what}</dd><dt>送到</dt><dd>${service()}</dd><dt>費用</dt><dd class="num ${COND_NOW === 'unpriced' ? 'ax-warn' : ''}">${price(1)}</dd></dl>
       <p class="ax-sub">之後按下就直接執行，不再詢問。用量在「設定 › AI 服務」看。</p></div>
       <div class="ax-plan__foot"><button type="button" class="ui-btn ui-btn--ghost" data-act="firstno">取消</button><button type="button" class="ui-btn ui-btn--primary" data-act="firstyes">同意並${label}</button></div></div>`,
   };
@@ -1013,11 +1013,12 @@ function pops() {
         : $(`[data-field="${POP.f}"] [data-act="${POP.kind}"]`);
   if (!at) return;
   const r = at.getBoundingClientRect();
-  const left =
-    POP.kind === 'menu' || POP.left
+  const left = POP.left
+    ? r.left
+    : POP.kind === 'menu'
       ? at.parentElement.getBoundingClientRect().left
       : r.right - el.offsetWidth;
-  el.style.left = `${Math.max(12, left)}px`;
+  el.style.left = `${Math.max(12, Math.min(left, innerWidth - el.offsetWidth - 12))}px`;
   const below = r.bottom + 6;
   el.style.top = `${below + el.offsetHeight > innerHeight - 12 ? Math.max(12, r.top - el.offsetHeight - 6) : below}px`;
 }
@@ -1144,6 +1145,16 @@ document.addEventListener('click', (e) => {
     D = keep; // what was filled stays filled in the next stage
     return draw();
   }
+  if (el?.dataset.act === 'firstno') {
+    POP = null;
+    return draw();
+  }
+  if (el?.dataset.act === 'firstyes') {
+    SEEN = true;
+    const { run } = POP;
+    POP = null;
+    return run();
+  }
   if (isDoc()) return window.AXDOC.click(e, el);
   if (POP && !e.target.closest('.ax-pop') && !el) {
     POP = null;
@@ -1207,13 +1218,7 @@ document.addEventListener('click', (e) => {
     }
   } else if (act === 'menu' || act === 'more')
     POP = POP?.kind === act && POP.f === f ? null : { kind: act, f };
-  else if (act === 'firstno') POP = null;
-  else if (act === 'firstyes') {
-    SEEN = true;
-    const { run } = POP;
-    POP = null;
-    return run();
-  } else if (act === 'stop') return stop();
+  else if (act === 'stop') return stop();
   else if (act === 'undo') return undo(P, f);
   else if (act === 'undoall') {
     const list = LAST.done;

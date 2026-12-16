@@ -1,11 +1,14 @@
 // QC-268: an article in 創作. The text's AI has one button at the end of the format bar (the same list comes up on a
 // selection); the title has its own under it, as in 適配; an empty article asks what to write. Uses mac.js.
-/* global $, $$, S, POP:writable, FRAMES, pane, esc, icon, pi, aiBtn, pops, stage, toast */
+/* global $, $$, S, POP:writable, FRAMES, pane, esc, icon, pi, aiBtn, pops, stage, toast, gate, SEEN:writable */
 window.AXDOC = (() => {
   const { DOC, GEN: G, LIMIT: L, NAME: N, WORKS: WK, len: count } = window.AX;
   let T, NOTE, TEXT, SEL, TYPING, OPT;
   const content = () => $('.qc-md-editor__content', pane());
-  const chars = (blocks) => blocks.reduce((n, b) => n + (b[0] === 'img' ? 0 : count(b[1])), 0);
+  /** Characters as the app's status bar counts them: punctuation and spaces are not words. */
+  const words = (t) => count(t.replace(/[\p{P}\s]/gu, ''));
+  const chars = (blocks) => blocks.reduce((n, b) => n + (b[0] === 'img' ? 0 : words(b[1])), 0);
+  const total = (blocks) => blocks.reduce((n, b) => n + count(b[1]), 0);
   const html = (blocks) =>
     blocks
       .map(([t, v, cls]) =>
@@ -78,7 +81,7 @@ window.AXDOC = (() => {
   }
   /** The first part of some blocks, as they look half written. */
   function cut(blocks, share) {
-    let left = Math.round(chars(blocks) * share);
+    let left = Math.round(total(blocks) * share);
     const out = [];
     for (const [t, v] of blocks) {
       if (left <= 0) break;
@@ -109,14 +112,14 @@ window.AXDOC = (() => {
   const draw0 = () => window.AXDOC.redraw();
 
   function type(blocks, keep, done) {
-    const total = chars(blocks);
+    const all = total(blocks);
     let n = 0;
     const step = () => {
-      n = Math.min(total, n + 6);
-      TEXT = [...keep, ...cut(blocks, n / total)];
+      n = Math.min(all, n + 6);
+      TEXT = [...keep, ...cut(blocks, n / all)];
       content().innerHTML = html(TEXT);
       count0();
-      if (n < total) TYPING = setTimeout(step, 40);
+      if (n < all) TYPING = setTimeout(step, 40);
       else {
         TYPING = null;
         done();
@@ -140,7 +143,7 @@ window.AXDOC = (() => {
       kind: 'doc',
       at: '.ax-tb button',
       html: () => `<div class="pop ax-pop ax-menu ax-docmenu" role="menu" aria-label="AI">
-        <p class="ax-menu__h">${SEL === null ? `整篇 · ${chars(TEXT)} 字` : `選取的一段 · ${count(TEXT[SEL][1])} 字`}</p>
+        <p class="ax-menu__h">${SEL === null ? `整篇 · ${chars(TEXT)} 字` : `選取的一段 · ${words(TEXT[SEL][1])} 字`}</p>
         ${[
           ['lines', '接著往下寫', 'more'],
           ['spark', '潤色', 'polish'],
@@ -279,6 +282,22 @@ window.AXDOC = (() => {
     }
     if (el.getAttribute('aria-disabled') === 'true') return;
     const act = el.dataset.act;
+    // one press sends and costs: the first time it says so (the brief and the picture show it beside their button)
+    const once = {
+      'doc-title': ['.ax-tline button', '優化標題'],
+      'doc-polish': [SEL === null ? '.ax-tb button' : '.ax-sel', '改寫'],
+      'doc-more': ['.ax-end button', '往下寫'],
+    }[act];
+    if (once && !SEEN) {
+      const part =
+        act === 'doc-polish' && SEL !== null
+          ? `選取的一段 ${words(TEXT[SEL][1])} 字、標題`
+          : act === 'doc-title'
+            ? `標題和正文 ${chars(TEXT)} 字`
+            : `正文 ${chars(TEXT)} 字、標題`;
+      return gate(() => click({ target: el }, el), ...once, part);
+    }
+    if (act === 'doc-draft' || act === 'doc-draw') SEEN = true;
     const was = POP;
     POP = null;
     if (act === 'doc-menu') POP = was ? null : docMenu();

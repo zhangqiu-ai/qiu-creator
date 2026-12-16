@@ -54,6 +54,7 @@ const SHOTS = [
   ['phone-5-create-empty', 'phone.html', 'view=empty&show=idle', null, ...PHONE],
   ['phone-6-create-article', 'phone.html', 'view=article&show=plan', null, ...PHONE],
   ['phone-7-publish', 'phone.html', 'view=publish&show=idle', null, ...PHONE],
+  ['phone-9-first-time', 'phone.html', 'view=adapt&show=first', null, ...PHONE],
   ['phone-8-published', 'phone.html', 'view=publish&show=done', null, ...PHONE],
 ];
 

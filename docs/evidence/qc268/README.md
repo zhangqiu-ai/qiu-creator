@@ -4,8 +4,9 @@
 - `app/`：現在的 App（`tools/ai-capture.spec.ts`，隱藏視窗、臨時資料目錄、假 AI）。
 - `*-light.jpg`、`*-dark.jpg`：左邊是現在的 App，右邊是原型，同一份內容、同一個視窗大小。
 - 重拍：`node docs/design/prototype/html/tools/ai-shots.mjs`。
+- 示範標題的規則檢查：`node docs/design/prototype/html/tools/ai-titles.mjs`（規則見 `docs/platform-rules.md`）。
 
-設計模型：Claude Opus 5.5。狀態：待使用者核准，帳本編號由總監配發。
+設計模型：Claude Opus 5.5。帳本 PT-20261216-001：Mac 適配頁已核准（使用者 2026-12-16）；創作、發布、iPhone 待核准。
 
 ## 參考卡片
 

@@ -30,6 +30,7 @@ const STATES = [
   ['plan', '補齊前'],
   ['run', '填充中'],
   ['done', '填好了'],
+  ['first', '第一次用'],
 ];
 const one = (key, list, fallback) =>
   list.some((x) => x[0] === Q.get(key)) ? Q.get(key) : fallback;
@@ -39,8 +40,15 @@ const S = {
   theme: Q.get('theme') === 'dark' ? 'dark' : 'light',
 };
 const W = WORKS.video;
-const MORE = `AI 接著寫了 ${DOC.more.reduce((n, b) => n + len(b[1]), 0)} 字`;
+const MORE = `AI 接著寫了 ${DOC.more.reduce((n, b) => n + len(b[1].replace(/[\p{P}\s]/gu, '')), 0)} 字`;
 let P, D, RUN, LAST, SHEET, TIMER, TEXT, NOTE;
+/** A yes given once, here or on the Mac, covers both: the Mac keeps it, and the Mac is what sends. */
+let SEEN = false;
+function gate(run, label) {
+  if (SEEN) return run();
+  SHEET = { kind: 'first', run, label };
+  draw();
+}
 const isDoc = () => S.view === 'article' || S.view === 'empty';
 
 function reset() {
@@ -60,6 +68,7 @@ function reset() {
   NOTE = null;
   TEXT = S.view === 'article' ? DOC.article : [];
   const items = need([P]);
+  if (S.show === 'first') first();
   if (S.show === 'plan') SHEET = { kind: isDoc() ? 'doc' : 'plan', all: false, off: new Set() };
   if (isDoc()) {
     if (S.show === 'run') {
@@ -81,6 +90,18 @@ function reset() {
     const g = GEN.video[items[1].p][items[1].f][0];
     RUN = { items, at: 1, part: typeof g === 'string' ? [...g].slice(0, 26).join('') : '' };
   }
+}
+/** The demo of the first press: the notice for the first empty field. */
+function first() {
+  SEEN = false;
+  const p = P;
+  if (isDoc())
+    SHEET = {
+      kind: 'first',
+      label: '往下寫',
+      run: () => docRun('正在接著往下寫', DOC.more, MORE, TEXT),
+    };
+  else SHEET = { kind: 'first', label: '填充', run: () => start([{ p, f: 'summary' }]) };
 }
 const fields = (p) => (p === 'base' ? ['title', 'summary', 'cover'] : fieldsOf(p));
 const size = (p, f) => (f === 'tags' ? D[p].tags.v.length : len(D[p][f].v));
@@ -264,6 +285,11 @@ function bar() {
 }
 function sheet() {
   if (!SHEET) return '';
+  if (SHEET.kind === 'first')
+    return `<div class="p-scrim" data-act="close"></div><div class="p-sheet" role="dialog" aria-label="第一次用 AI"><h2>第一次用 AI</h2>
+      <div class="card" style="margin:12px 0"><div class="p-opt">送出<span>${isDoc() ? '正文和標題' : '視頻分析結果、標題、標籤'}</span></div><div class="p-opt">送到<span>Google Gemini（由 Mac 送出）</span></div><div class="p-opt">費用<span class="num">預估 US$0.0006</span></div></div>
+      <p class="p-from">之後按下就直接執行，不再詢問。在 Mac 同意過，這裡也不會再問。</p>
+      <button type="button" class="p-go" data-act="yes">同意並${SHEET.label}</button></div>`;
   if (SHEET.kind === 'doc')
     return `<div class="p-scrim" data-act="close"></div><div class="p-sheet" role="dialog" aria-label="AI"><h2>AI</h2><div class="card" style="margin-top:12px">${[
       ['lines', '接著往下寫', 'more'],
@@ -280,7 +306,7 @@ function sheet() {
       )
       .join(
         '',
-      )}</div><p class="p-from">整篇 · ${TEXT.reduce((n, b) => n + len(b[1]), 0)} 字。先選一段，就只改那一段。</p></div>`;
+      )}</div><p class="p-from">整篇 · ${TEXT.reduce((n, b) => n + len(b[1].replace(/[\p{P}\s]/gu, '')), 0)} 字。先選一段，就只改那一段。</p></div>`;
   const ps = SHEET.all ? W.platforms : [P];
   const rows = ps.flatMap((p) =>
     fields(p)
@@ -404,12 +430,19 @@ document.addEventListener('click', (e) => {
     if (SHEET.off.has(el.dataset.k)) SHEET.off.delete(el.dataset.k);
     else SHEET.off.add(el.dataset.k);
   } else if (act === 'close') SHEET = null;
-  else if (act === 'go')
+  else if (act === 'go' && (SEEN = true))
     return start(
       need(SHEET.all ? W.platforms : [P]).filter((x) => !SHEET.off.has(`${x.p}/${x.f}`)),
     );
-  else if (act === 'one') return start([{ p: P, f }]);
-  else if (act === 'undo') {
+  else if (act === 'yes') {
+    SEEN = true;
+    const { run } = SHEET;
+    SHEET = null;
+    return run();
+  } else if (act === 'one') {
+    const p = P;
+    return gate(() => start([{ p, f }]), label(P, f).replace(/^AI /, ''));
+  } else if (act === 'undo') {
     D[P][f] = D[P][f].before;
     LAST = null;
   } else if (act === 'undoall') {
@@ -424,7 +457,8 @@ document.addEventListener('click', (e) => {
     RUN = null;
   } else if (act === 'frame') D[P].cover = { v: Number(el.dataset.i) };
   else if (act === 'draft') return docRun('正在起草', DOC.draft, 'AI 起草好了', []);
-  else if (act === 'more') return docRun('正在接著往下寫', DOC.more, MORE, TEXT);
+  else if (act === 'more')
+    return gate(() => docRun('正在接著往下寫', DOC.more, MORE, TEXT), '往下寫');
   else if (act === 'docundo') {
     TEXT = S.view === 'article' ? DOC.article : [];
     NOTE = null;
