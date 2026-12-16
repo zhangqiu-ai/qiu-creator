@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { createVideoPlayer, type VideoThumbnail } from 'expo-video';
+import { createVideoPlayer, type VideoPlayer, type VideoThumbnail } from 'expo-video';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { af } from '../i18n/aiFill';
@@ -14,6 +14,32 @@ import {
 import { useTheme } from '../theme/theme';
 
 const MAX_WIDTH = 720;
+const READY_TIMEOUT_MS = 20000;
+
+/** A frame can only be grabbed once the player has loaded the video. */
+function untilReady(player: VideoPlayer): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (player.status === 'readyToPlay') {
+      resolve();
+      return;
+    }
+    const timer = setTimeout(() => {
+      sub.remove();
+      reject(new Error('network timeout'));
+    }, READY_TIMEOUT_MS);
+    const sub = player.addListener('statusChange', ({ status, error }) => {
+      if (status === 'readyToPlay') {
+        clearTimeout(timer);
+        sub.remove();
+        resolve();
+      } else if (status === 'error') {
+        clearTimeout(timer);
+        sub.remove();
+        reject(new Error(error?.message ?? 'unreadable'));
+      }
+    });
+  });
+}
 const cache = new Map<string, VideoThumbnail>();
 const queue = new FrameQueue();
 
@@ -67,6 +93,7 @@ export function VideoFrameCover(props: VideoFrameCoverProps): React.JSX.Element 
         async () => {
           const player = createVideoPlayer({ uri: videoUrl });
           try {
+            await untilReady(player);
             const [first] = await player.generateThumbnailsAsync(seconds, { maxWidth: MAX_WIDTH });
             return first ?? null;
           } finally {
