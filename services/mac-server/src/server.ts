@@ -1065,12 +1065,15 @@ async function buildExclusive(
           works.get(workId).media?.video?.asset_id === job.task.asset_id);
       // 「用這句」 (QC-268): a sentence a fill came back with but did not write.
       const gives =
-        job.task?.type === 'video_understanding' || job.task?.type === 'platform_extract';
+        job.task?.type === 'video_understanding' ||
+        job.task?.type === 'platform_extract' ||
+        // The same, when the fill was asked for in the conversation.
+        job.task?.type === 'conversation';
       if (!forWork || !gives || job.status !== 'succeeded') {
         throw new ServiceError(
           400,
           'ai_job_not_acceptable',
-          'only a succeeded fill of this work, or a succeeded video understanding job of it or its video, can be applied',
+          'only a succeeded fill or conversation reply of this work, or a succeeded video understanding job of it or its video, can be applied',
           { status: job.status, task: job.task?.type ?? null },
         );
       }

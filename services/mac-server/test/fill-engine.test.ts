@@ -687,8 +687,21 @@ describe('the conversation fills through the same engine (QC-266)', () => {
     if (reply === undefined) throw new Error('reply not found');
     return reply;
   }
-  const call = (input: Record<string, unknown>) =>
-    streamed('openai', { chunks: [], tool: input, toolName: 'fill_platforms' });
+  const call = ({
+    platforms,
+    fields,
+    ...input
+  }: {
+    platforms: string[];
+    fields: string[];
+    only_empty: boolean;
+    title_only?: boolean;
+  }) =>
+    streamed('openai', {
+      chunks: [],
+      tool: { targets: platforms.map((platform) => ({ platform, fields })), ...input },
+      toolName: 'fill_platforms',
+    });
 
   it('fills what the author asks for, with rewrites, one job and one undo', async () => {
     const { s, fake } = await start();
@@ -717,7 +730,7 @@ describe('the conversation fills through the same engine (QC-266)', () => {
         restorable: true,
       },
     });
-    expect(reply.text).toBe('已填好抖音、視頻號的發布資料。你改過的抖音標題沒有動');
+    expect(reply.text).toBe('已填好抖音標籤、視頻號標題、視頻號標籤。你改過的抖音標題沒有動');
     expect((await s.client.variants.get(work.id, 'douyin')).title).toBe('我的標題');
     const channels = await s.client.variants.get(work.id, 'wechat_channels');
     expect(channels.title).toBe('手機互傳檔案');
@@ -757,7 +770,7 @@ describe('the conversation fills through the same engine (QC-266)', () => {
       title: '我又改了',
     });
     const reply = await pending;
-    expect(reply.text).toBe('抖音沒有寫入新內容。你改過的抖音標題沒有動');
+    expect(reply.text).toBe('沒有寫入新內容。你改過的抖音標題沒有動');
     expect((await s.client.variants.get(work.id, 'douyin')).title).toBe('我又改了');
     expect(fake.for('openai')).toHaveLength(3);
   });

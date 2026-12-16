@@ -3,6 +3,7 @@ import {
   ruleMax,
   PlatformSchema,
   PublishFieldSchema,
+  WorkTextFieldSchema,
   type AiConcreteLanguage,
   type ConversationCommand,
   type ConversationTarget,
@@ -10,6 +11,8 @@ import {
   type ExtractPublishDataResult,
   type NoMaterialDetails,
   type Platform,
+  type PublishField,
+  type WorkTextField,
   type WorkType,
 } from '@qiu-creator/contracts';
 import type { Problem } from '../ai/fill-prompts.js';
@@ -66,7 +69,7 @@ export function chatSystem(replyLanguage: AiConcreteLanguage, workType: WorkType
     `- 用${LANGUAGE_NAMES[replyLanguage]}回覆作者；作者改用其他語言提問時，跟著作者的語言回覆。`,
     '- 作者只是提問或想聽意見時，直接回答：簡短、具體，指出是原文的哪一段，不要改寫。',
     `- 作者明確要求起草全文並寫入空白原稿時，呼叫 ${REWRITE_TOOL_NAME} 寫入完整正文，不要只回覆寫作建議。作者要求改寫目標或刪除選取段落時，也呼叫 ${REWRITE_TOOL_NAME} 工具。它只能改「本輪目標」：不要改目標以外的任何文字，也不要把目標以外的內容寫進去；若本輪目標是選取段落且作者要求刪除，將 text 傳空字串 ""。若作者要求刪除整篇作品，不要呼叫工具，請直接回覆說明需透過作品選單的「移至回收站」功能來安全刪除。`,
-    `- 作者要求填寫、補齊或產生平台的標題、描述／摘要、標籤或封面時（例如「填好抖音的標題」「把空白欄位都填上」「四個平台都幫我寫好」），呼叫 ${FILL_TOOL_NAME}，不要自己在回覆裡寫，也不要用 ${REWRITE_TOOL_NAME}。若本輪目標就是那個平台欄位，而作者是要修改目前的文字，才用 ${REWRITE_TOOL_NAME}。`,
+    `- 作者要求填寫、補齊或產生平台的標題、描述／摘要、標籤或封面，或作品本身的標題、描述時（例如「填好抖音的標題」「小紅書標題和公眾號摘要一起寫」「把空白欄位都填上」），呼叫 ${FILL_TOOL_NAME}，不要自己在回覆裡寫，也不要用 ${REWRITE_TOOL_NAME}。若本輪目標就是那個平台欄位，而作者是要修改目前的文字，才用 ${REWRITE_TOOL_NAME}。`,
     `- 作者只是想看幾個候選或聽建議時，不要呼叫工具，直接在回覆裡寫。平台欄位的候選也要能直接發布，只寫作品裡有的事，並守住上限：${limitsLine(workType)}`,
     ...REWRITE_RULES,
     '- 呼叫工具時，回覆只要一句話說明改了什麼，不要再把改寫後的全文貼一次。',
@@ -167,21 +170,39 @@ export function rewriteTool(target: ConversationTarget): AiChatTool {
 export const FILL_TOOL: AiChatTool = {
   name: FILL_TOOL_NAME,
   description:
-    '依作品的素材填寫平台欄位，字數由程式檢查。只在作者要求填寫或產生平台欄位時呼叫；不需要給內容，只要說明填哪裡。',
+    '依作品的素材填寫平台欄位，或作品本身的標題、描述，字數由程式檢查。只在作者要求填寫或產生這些欄位時呼叫，一次可以填多個；不需要給內容，只要說明填哪裡。作者沒有點名的欄位不要列。',
   schema: {
     type: 'object',
     properties: {
-      platforms: {
+      targets: {
         type: 'array',
-        items: { type: 'string', enum: [...PlatformSchema.options] },
         description:
-          'xiaohongshu 小紅書、wechat_mp 公眾號、douyin 抖音、wechat_channels 視頻號。作者沒有指定平台時四個都列。',
+          '每個要填的平台一項，只列作者點名的欄位。作者說的是平台但沒有指定平台時四個都列；只要作品本身的標題或描述時傳空陣列。',
+        items: {
+          type: 'object',
+          properties: {
+            platform: {
+              type: 'string',
+              enum: [...PlatformSchema.options],
+              description:
+                'xiaohongshu 小紅書、wechat_mp 公眾號、douyin 抖音、wechat_channels 視頻號。',
+            },
+            fields: {
+              type: 'array',
+              items: { type: 'string', enum: [...PublishFieldSchema.options] },
+              description:
+                'title 標題、summary 描述或摘要、tags 標籤、cover 封面。作者沒有指定欄位時傳空陣列，表示全部。',
+            },
+          },
+          required: ['platform', 'fields'],
+          additionalProperties: false,
+        },
       },
-      fields: {
+      work_fields: {
         type: 'array',
-        items: { type: 'string', enum: [...PublishFieldSchema.options] },
+        items: { type: 'string', enum: [...WorkTextFieldSchema.options] },
         description:
-          'title 標題、summary 描述或摘要、tags 標籤、cover 封面。作者沒有指定欄位時傳空陣列，表示全部。',
+          '作品本身的 title 標題、description 描述（貼圖與視頻作品才有）。作者點名作品、原稿的標題或描述，沒有提到平台時才列；否則傳空陣列。',
       },
       only_empty: {
         type: 'boolean',
@@ -192,7 +213,7 @@ export const FILL_TOOL: AiChatTool = {
         description: '作者明說只照標題和標籤寫時為 true，否則為 false。',
       },
     },
-    required: ['platforms', 'fields', 'only_empty', 'title_only'],
+    required: ['targets', 'work_fields', 'only_empty', 'title_only'],
     additionalProperties: false,
   },
 };
@@ -307,63 +328,75 @@ export function extractedLine(
   result: ExtractPublishDataResult,
   language: AiConcreteLanguage,
 ): string {
-  const platforms = result.platforms?.map((p) => p.platform) ?? [result.platform];
-  const names = platforms.map((p) => PLATFORM_LABELS[language][p]);
-  const written = result.fields.filter((f) => f.status === 'written').length;
-  const label = (f: (typeof result.fields)[number]): string => {
-    const platform = PLATFORM_LABELS[language][f.platform ?? result.platform];
-    const field =
-      f.field === 'cover'
-        ? { 'zh-Hant': '封面', 'zh-Hans': '封面', en: 'cover' }[language]
-        : FIELD_LABELS[language][f.field];
-    return language === 'en' ? `${platform} ${field}` : `${platform}${field}`;
+  const workLabel = { 'zh-Hant': '作品', 'zh-Hans': '作品', en: 'Work' }[language];
+  const fieldLabel = (field: PublishField | WorkTextField): string => {
+    if (field === 'cover') return { 'zh-Hant': '封面', 'zh-Hans': '封面', en: 'cover' }[language];
+    // Only 公眾號 calls it 摘要.
+    if (field === 'description') return language === 'en' ? 'description' : '描述';
+    return FIELD_LABELS[language][field];
   };
-  const failed = result.fields
+  const name = (owner: string, field: PublishField | WorkTextField): string =>
+    language === 'en' ? `${owner} ${fieldLabel(field)}` : `${owner}${fieldLabel(field)}`;
+  const all = [
+    ...(result.work_fields ?? []).map((f) => ({ ...f, label: name(workLabel, f.field) })),
+    ...result.fields.map((f) => ({
+      ...f,
+      label: name(
+        PLATFORM_LABELS[language][f.platform ?? result.platform],
+        f.field === 'summary' && f.platform !== 'wechat_mp' ? 'description' : f.field,
+      ),
+    })),
+  ];
+  const listed = (fields: typeof all): string =>
+    fields.map((f) => f.label).join(language === 'en' ? ', ' : '、');
+  const written = all.filter((f) => f.status === 'written');
+  const failed = all
     .filter((f) => f.status === 'failed')
-    .map((f) =>
-      f.error_code === 'over_limit' && f.limit !== undefined && f.actual !== undefined
+    .map(({ label, error_code, limit, actual }) =>
+      error_code === 'over_limit' && limit !== undefined && actual !== undefined
         ? {
-            'zh-Hant': `${label(f)}（寫了 ${String(f.actual)}，上限 ${String(f.limit)}）`,
-            'zh-Hans': `${label(f)}（写了 ${String(f.actual)}，上限 ${String(f.limit)}）`,
-            en: `${label(f)} (${String(f.actual)}, limit ${String(f.limit)})`,
+            'zh-Hant': `${label}（寫了 ${String(actual)}，上限 ${String(limit)}）`,
+            'zh-Hans': `${label}（写了 ${String(actual)}，上限 ${String(limit)}）`,
+            en: `${label} (${String(actual)}, limit ${String(limit)})`,
           }[language]
-        : label(f),
+        : label,
     );
-  const over = result.fields.filter((f) => f.status === 'written' && f.over_target === true);
-  const kept = result.fields.filter(
+  const over = written.filter((f) => f.over_target === true);
+  const kept = all.filter(
     (f) => f.status === 'skipped' && f.reason === 'user_edited' && f.error_code === null,
   );
+  // Changed while it was being written: theirs, and worth saying.
+  const changed = all.filter((f) => f.status === 'skipped' && f.error_code === 'source_changed');
   switch (language) {
     case 'zh-Hant':
       return [
-        written === 0 ? `${names.join('、')}沒有寫入新內容` : `已填好${names.join('、')}的發布資料`,
+        written.length === 0 ? '沒有寫入新內容' : `已填好${listed(written)}`,
         ...(failed.length === 0 ? [] : [`沒有寫入：${failed.join('、')}`]),
-        ...(over.length === 0
-          ? []
-          : [`和建議的長度或字元不同，發布前請再看一次：${over.map(label).join('、')}`]),
-        ...(kept.length === 0 ? [] : [`你改過的${kept.map(label).join('、')}沒有動`]),
+        ...(over.length === 0 ? [] : [`和建議的長度或字元不同，發布前請再看一次：${listed(over)}`]),
+        ...(kept.length === 0 ? [] : [`你改過的${listed(kept)}沒有動`]),
+        ...(changed.length === 0 ? [] : [`${listed(changed)}在寫的時候內容改了，沒有寫入`]),
       ].join('。');
     case 'zh-Hans':
       return [
-        written === 0 ? `${names.join('、')}没有写入新内容` : `已填好${names.join('、')}的发布资料`,
+        written.length === 0 ? '没有写入新内容' : `已填好${listed(written)}`,
         ...(failed.length === 0 ? [] : [`没有写入：${failed.join('、')}`]),
-        ...(over.length === 0
-          ? []
-          : [`和建议的长度或字符不同，发布前请再看一次：${over.map(label).join('、')}`]),
-        ...(kept.length === 0 ? [] : [`你改过的${kept.map(label).join('、')}没有动`]),
+        ...(over.length === 0 ? [] : [`和建议的长度或字符不同，发布前请再看一次：${listed(over)}`]),
+        ...(kept.length === 0 ? [] : [`你改过的${listed(kept)}没有动`]),
+        ...(changed.length === 0 ? [] : [`${listed(changed)}在写的时候内容改了，没有写入`]),
       ].join('。');
     case 'en':
       return [
-        written === 0
-          ? `Nothing new was written for ${names.join(', ')}.`
-          : `Filled in the publishing details for ${names.join(', ')}.`,
+        written.length === 0 ? 'Nothing new was written.' : `Filled in: ${listed(written)}.`,
         ...(failed.length === 0 ? [] : [`Not written: ${failed.join(', ')}.`]),
         ...(over.length === 0
           ? []
           : [
-              `Not quite the recommended length or characters, check before publishing: ${over.map(label).join(', ')}.`,
+              `Not quite the recommended length or characters, check before publishing: ${listed(over)}.`,
             ]),
-        ...(kept.length === 0 ? [] : [`Left as you wrote them: ${kept.map(label).join(', ')}.`]),
+        ...(kept.length === 0 ? [] : [`Left as you wrote them: ${listed(kept)}.`]),
+        ...(changed.length === 0
+          ? []
+          : [`Not written, the work changed meanwhile: ${listed(changed)}.`]),
       ].join(' ');
   }
 }

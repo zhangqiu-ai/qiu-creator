@@ -19,6 +19,9 @@ import {
   PlatformSchema,
   PublishChecklistSchema,
   PublishFieldSchema,
+  platformFields,
+  WorkTextFieldSchema,
+  type PublishField,
   SendConversationMessageRequestSchema,
   TagSchema,
   type AiConcreteLanguage,
@@ -67,6 +70,7 @@ import { notFound, ServiceError } from '../errors.js';
 import type { ChangeFeed } from '../events/change-feed.js';
 import type { IdempotencyService } from '../idempotency/idempotency-service.js';
 import type { VariantService } from '../variants/variant-service.js';
+import { isTypedWork } from '../works/typed-media.js';
 import type { WorkService } from '../works/work-service.js';
 import {
   chatSystem,
@@ -120,8 +124,8 @@ interface MessageRow {
 }
 
 const FillInputSchema = z.object({
-  platforms: z.array(PlatformSchema).min(1),
-  fields: z.array(PublishFieldSchema),
+  targets: z.array(z.object({ platform: PlatformSchema, fields: z.array(PublishFieldSchema) })),
+  work_fields: z.array(WorkTextFieldSchema).default([]),
   only_empty: z.boolean(),
   title_only: z.boolean().default(false),
 });
@@ -901,27 +905,49 @@ export class ConversationService {
   ): Promise<AiTextResult> {
     const parsed = FillInputSchema.safeParse(said.toolInput);
     if (!parsed.success) throw providerError('invalid_output', 'tool input does not match');
-    const platforms = [...new Set(parsed.data.platforms)];
-    const fields = [...new Set(parsed.data.fields)];
-    const [first] = platforms;
-    const [only] = fields;
-    if (first === undefined) throw providerError('invalid_output', 'no platform to fill');
+    const work = this.works.get(reply.work_id);
+    // A platform named twice is one; what it does not have is left out.
+    const named = new Map<Platform, Set<PublishField>>();
+    for (const t of parsed.data.targets) {
+      const fields = named.get(t.platform) ?? new Set<PublishField>();
+      const has = platformFields(t.platform);
+      const asks = t.fields.length === 0 ? has : t.fields.filter((f) => has.includes(f));
+      for (const f of asks) fields.add(f);
+      if (fields.size > 0) named.set(t.platform, fields);
+    }
+    const targets = [...named].map(([platform, fields]) => ({ platform, fields: [...fields] }));
+    const workFields = [...new Set(parsed.data.work_fields)].filter(
+      (f) => f === 'title' || isTypedWork(work.type),
+    );
+    if (targets.length === 0 && workFields.length === 0) {
+      throw providerError('invalid_output', 'nothing to fill');
+    }
+    const platforms = targets.map((t) => t.platform);
+    const kinds = new Set<string>([
+      ...targets.flatMap((t) => t.fields),
+      ...workFields.map((f) => `work.${f}`),
+    ]);
+    const [only] = targets[0]?.fields ?? [];
     // One field named: the author means it, whoever wrote it, unless it changed since.
     const explicit =
       !parsed.data.only_empty &&
-      only !== undefined &&
-      fields.length === 1 &&
+      kinds.size === 1 &&
+      (workFields.length === 0 ||
+        work.current_revision_id === this.ai.get(ctx.job.id).source_revision) &&
       platforms.every(
         (p) =>
+          only !== undefined &&
           asked.get(`${p}.${only}`) ===
-          JSON.stringify(this.variants.fieldState(reply.work_id, p, only)),
+            JSON.stringify(this.variants.fieldState(reply.work_id, p, only)),
       );
     const request: ExtractPublishDataRequest = {
-      platform: first,
-      platforms,
+      platform: platforms[0] ?? 'xiaohongshu',
+      targets,
       provider: ctx.job.provider,
       interface_language: language,
-      ...(fields.length === 0 ? {} : { fields }),
+      ...(workFields.length === 0
+        ? {}
+        : { work_fields: workFields, base_revision: work.current_revision_id }),
       ...(parsed.data.only_empty ? { only_empty: true } : {}),
       ...(parsed.data.title_only ? { title_only: true } : {}),
       ...(explicit ? { explicit: true } : {}),
@@ -1342,6 +1368,7 @@ function extractEnding(
   language: AiConcreteLanguage,
 ): { status: 'done'; text: string; result: ConversationWriteResult } {
   const written = result.fields.filter((f) => f.status === 'written');
+  const work = result.work_fields ?? [];
   return {
     status: 'done',
     text: extractedLine(result, language),
@@ -1352,7 +1379,10 @@ function extractEnding(
       before_revision: result.before_revision,
       fields: result.fields,
       platforms: [...new Set(written.map((f) => f.platform ?? result.platform))],
-      restorable: written.length > 0,
+      ...(work.length === 0
+        ? {}
+        : { work_fields: work, before_work_revision: result.before_work_revision }),
+      restorable: written.length > 0 || work.some((f) => f.status === 'written'),
     },
   };
 }

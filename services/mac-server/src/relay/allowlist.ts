@@ -39,6 +39,11 @@ export const RELAY_ROUTES: ReadonlySet<string> = new Set([
   'POST /api/v1/works/:id/conversation/messages',
 
   'POST /api/v1/works/:id/ai/extract',
+  'POST /api/v1/works/:id/ai/extract/estimate',
+  'POST /api/v1/works/:id/ai/rewrite',
+  'POST /api/v1/works/:id/ai/rewrite/estimate',
+  'POST /api/v1/works/:id/ai/jobs/:jobId/accept',
+  'GET /api/v1/works/:id/ai/cover-frames',
   'POST /api/v1/works/:id/ai/images',
   'POST /api/v1/works/:id/ai/images/:jobId/keep',
   'DELETE /api/v1/works/:id/ai/images/:jobId/candidates/:index',
@@ -58,6 +63,7 @@ export const RELAY_ROUTES: ReadonlySet<string> = new Set([
   'GET /api/v1/assets/:id',
   'DELETE /api/v1/assets/:id',
   'POST /api/v1/assets/:id/ai/video-understanding',
+  'POST /api/v1/assets/:id/ai/video-understanding/estimate',
 
   'POST /api/v1/assets/uploads',
   'POST /api/v1/assets/uploads/tus',
@@ -75,6 +81,7 @@ export const RELAY_ROUTES: ReadonlySet<string> = new Set([
   'GET /api/v1/ai/usage',
   'GET /api/v1/ai/jobs/:id',
   'POST /api/v1/ai/jobs/:id/cancel',
+  'POST /api/v1/ai/jobs/:id/retry',
 
   'GET /api/v1/bot/tasks',
   'POST /api/v1/bot/tasks',

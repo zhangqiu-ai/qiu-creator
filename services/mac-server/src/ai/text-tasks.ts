@@ -11,6 +11,8 @@ import {
   TagSchema,
   type AcceptRewriteRequest,
   type AiBudgetStatus,
+  type AiEstimateResponse,
+  type CreateAiJobRequest,
   type AiJobRecord,
   type AiConcreteLanguage,
   type AiModelSource,
@@ -78,6 +80,19 @@ const DRAFT_SYSTEM = [
   SAME_LANGUAGE,
   '- 用 Markdown：段落、需要時用二級以下的小標題、清單；不要再寫一次作品標題（不要一級標題）。',
   '- 只輸出草稿的 Markdown 本身，不要加說明、前言或程式碼圍欄。',
+].join('\n');
+
+/** QC-268 「接著往下寫」. */
+const CONTINUE_SYSTEM = [
+  '你是這篇作品的共同作者，要從原文的結尾接著往下寫。',
+  '規則：',
+  '- 只輸出新寫的部分，不要重複、改寫或摘要已有的文字，也不要加說明、前言或程式碼圍欄。',
+  '- 語氣、人稱、用詞、段落長短都跟原文一致，讀起來像同一個人一口氣寫的。',
+  '- 順著原文最後談到的事寫下去；原文已經說過的不要再說一次，沒有寫完的清單或小節先接完。',
+  '- 不杜撰具體的數字、日期、地點、人名、引述或作者沒說過的經歷；不確定的事寫成一般性的描述。',
+  '- 原文已有小標題時可以用同一層級的小標題，沒有就不要加。',
+  `- ${MATERIAL_RULE}`,
+  SAME_LANGUAGE,
 ].join('\n');
 
 const MODE_INSTRUCTIONS: Readonly<Record<Exclude<RewriteMode, 'tone' | 'custom'>, string>> = {
@@ -205,6 +220,30 @@ function chooseModel(
   }
   if (requested !== undefined) return { provider, model: requested, source: 'request' };
   return { provider, model: undefined, source: 'default' };
+}
+
+interface Prepared {
+  request: CreateAiJobRequest;
+  task: AiTask;
+  choice: ReturnType<typeof chooseModel>;
+  library: Prompt | null;
+}
+
+/** 接著往下寫 without a length. */
+const CONTINUE_CHARS = 500;
+
+const lengthLine = (chars: number | undefined): string[] =>
+  chars === undefined ? [] : [`長度：約 ${String(chars)} 字，寫到一個完整的段落為止。`];
+
+/** Output for about this many characters, with room for a model that runs over. */
+const writingTokens = (chars = 0): number => clamp(chars * 2 + 512, 1024, 16_000);
+
+/** Some models begin with the last words they were given: only what is new counts. */
+function withoutOriginal(text: string, source: string): string {
+  const tail = source.trimEnd();
+  if (text.startsWith(tail)) return text.slice(tail.length).trim();
+  const last = tail.slice(tail.lastIndexOf('\n') + 1).trim();
+  return last.length >= 8 && text.startsWith(last) ? text.slice(last.length).trim() : text;
 }
 
 function stripFence(text: string): string {
@@ -336,10 +375,7 @@ export class TextAiService {
    * (see the rewrite finalizer). Only for articles whose Markdown is blank;
    * `base_revision`, when sent, must be the current revision.
    */
-  private draft(
-    workId: string,
-    req: ReturnType<typeof RewriteRequestSchema.parse>,
-  ): { job: AiJobRecord; budget: AiBudgetStatus; in_progress: boolean } {
+  private draft(workId: string, req: ReturnType<typeof RewriteRequestSchema.parse>): Prepared {
     const work = this.works.get(workId);
     if (work.type !== 'article') {
       throw new ServiceError(400, 'draft_needs_article', 'only articles can be drafted by AI', {
@@ -380,6 +416,7 @@ export class TextAiService {
       '為這篇作品寫第一版草稿。',
       ...(title === '' ? [] : [`作品標題：${title}`]),
       ...(req.instruction === undefined ? [] : [`補充指令：${req.instruction}`]),
+      ...lengthLine(req.target_chars),
     ].join('\n');
     this.assertPromptSize(prompt);
     const task: AiTask = {
@@ -392,9 +429,13 @@ export class TextAiService {
       language_source: languageSource,
       model_source: choice.source,
       prompt_id: null,
+      ...(req.target_chars === undefined ? {} : { target_chars: req.target_chars }),
     };
-    const result = this.ai.submitOnce(
-      {
+    return {
+      choice,
+      library: null,
+      task,
+      request: {
         provider: choice.provider,
         ...(choice.model === undefined ? {} : { model: choice.model }),
         action: 'rewrite',
@@ -403,13 +444,74 @@ export class TextAiService {
         input: AiTextInputSchema.parse({
           system: withLanguage(DRAFT_SYSTEM, language),
           prompt,
-          max_output_tokens: 4096,
+          max_output_tokens: Math.max(4096, writingTokens(req.target_chars)),
         }),
       },
-      { task },
-    );
-    this.used('rewrite', choice, result.job.model, null);
-    return result;
+    };
+  }
+
+  /**
+   * 「接著往下寫」(QC-268): more text after the end of the Markdown. The model
+   * gives the new part alone; the finalizer sets it after what is there.
+   */
+  private continuation(
+    workId: string,
+    req: ReturnType<typeof RewriteRequestSchema.parse>,
+  ): Prepared {
+    const work = this.works.get(workId);
+    const source = work.markdown;
+    if (source.trim() === '') {
+      throw new ServiceError(400, 'validation_error', 'there is no text to continue');
+    }
+    const choice = chooseModel(req.provider, req.model, null);
+    // It goes on in the text's own language: a switch halfway is never meant.
+    const { language, source: languageSource } = resolveLanguage({
+      request: req.language,
+      preference: 'follow',
+      source,
+      interfaceLanguage: req.interface_language,
+    });
+    const prompt = [
+      '接著 <原文> 的結尾往下寫。',
+      ...(work.title.trim() === '' ? [] : [`作品標題：${work.title}`]),
+      ...(req.instruction === undefined ? [] : [`補充指令：${req.instruction}`]),
+      ...lengthLine(req.target_chars ?? CONTINUE_CHARS),
+      '',
+      '<原文>',
+      source,
+      '</原文>',
+    ].join('\n');
+    this.assertPromptSize(prompt);
+    const task: AiTask = {
+      type: 'rewrite',
+      mode: 'custom',
+      continues: true,
+      tone: null,
+      instruction: req.instruction ?? null,
+      range: { start: source.length, end: source.length },
+      language,
+      language_source: languageSource,
+      model_source: choice.source,
+      prompt_id: null,
+      ...(req.target_chars === undefined ? {} : { target_chars: req.target_chars }),
+    };
+    return {
+      choice,
+      library: null,
+      task,
+      request: {
+        provider: choice.provider,
+        ...(choice.model === undefined ? {} : { model: choice.model }),
+        action: 'rewrite',
+        work_id: workId,
+        source_revision: work.current_revision_id,
+        input: AiTextInputSchema.parse({
+          system: withLanguage(CONTINUE_SYSTEM, language),
+          prompt,
+          max_output_tokens: writingTokens(req.target_chars ?? CONTINUE_CHARS),
+        }),
+      },
+    };
   }
 
   /** Remember the model and the prompt a job was sent with (QC-075). */
@@ -428,8 +530,23 @@ export class TextAiService {
     workId: string,
     request: RewriteRequest,
   ): { job: AiJobRecord; budget: AiBudgetStatus; in_progress: boolean } {
+    const { choice, library, task, request: job } = this.prepare(workId, request);
+    const result = this.ai.submitOnce(job, { task });
+    this.used('rewrite', choice, result.job.model, library);
+    return result;
+  }
+
+  /** The most the same request can cost, with the month's budget. Sends nothing (QC-268). */
+  estimateRewrite(workId: string, request: RewriteRequest): AiEstimateResponse {
+    const { request: job, task } = this.prepare(workId, request);
+    const estimate = this.ai.estimateTask(job, task);
+    return { estimate, budget: this.ai.budget(undefined, estimate.max_cost_usd ?? 0) };
+  }
+
+  private prepare(workId: string, request: RewriteRequest): Prepared {
     const req = RewriteRequestSchema.parse(request);
     if (req.mode === 'draft') return this.draft(workId, req);
+    if (req.mode === 'continue') return this.continuation(workId, req);
     const work = this.works.get(workId);
     const library =
       req.prompt_id === undefined
@@ -511,8 +628,11 @@ export class TextAiService {
       model_source: choice.source,
       prompt_id: library?.id ?? null,
     };
-    const result = this.ai.submitOnce(
-      {
+    return {
+      choice,
+      library,
+      task,
+      request: {
         provider: choice.provider,
         ...(choice.model === undefined ? {} : { model: choice.model }),
         action: 'rewrite',
@@ -524,10 +644,7 @@ export class TextAiService {
           max_output_tokens: clamp(estimateTokens(target) * OUTPUT_FACTOR[mode] + 256, 512, 32_000),
         }),
       },
-      { task },
-    );
-    this.used('rewrite', choice, result.job.model, library);
-    return result;
+    };
   }
 
   /**
@@ -665,6 +782,12 @@ export class TextAiService {
     const original = source.slice(task.range.start, task.range.end);
     let text = stripFence(output).trim();
     if (text === '') throw providerError('invalid_output', 'empty rewrite');
+    if (task.continues === true) {
+      // The end stays as it is; the new part starts a paragraph of its own.
+      const gap = source.endsWith('\n\n') ? '' : source.endsWith('\n') ? '\n' : '\n\n';
+      text = `${gap}${withoutOriginal(text, source)}\n`;
+      if (text.trim() === '') throw providerError('invalid_output', 'nothing new was written');
+    }
     // Keep the selection's own leading/trailing whitespace so splicing does not glue lines.
     const lead = /^\s*/.exec(original)?.[0] ?? '';
     const trail = /\s*$/.exec(original)?.[0] ?? '';

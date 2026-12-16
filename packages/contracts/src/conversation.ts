@@ -10,7 +10,11 @@ import { AiLanguageRequestShape, PromptIdSchema } from './ai-prompts.js';
 import { IdSchema, PlatformSchema, TimestampSchema } from './entities.js';
 import { IdempotencyKeySchema } from './imports.js';
 import { PublishChecklistSchema } from './publish-check.js';
-import { ExtractFieldResultSchema, ExtractInstructionSchema } from './publish-data.js';
+import {
+  ExtractFieldResultSchema,
+  ExtractInstructionSchema,
+  WorkTextFieldResultSchema,
+} from './publish-data.js';
 import { PublishFieldSchema } from './variants.js';
 
 /**
@@ -226,6 +230,12 @@ export const ConversationWriteResultSchema = z.discriminatedUnion('kind', [
      * `variants/undo`, one change per platform with this `ai_job_id`.
      */
     platforms: z.array(PlatformSchema).optional(),
+    /**
+     * QC-268: the work's own title or description, when the author named it.
+     * Restore with `POST /works/:id/revisions/:before_work_revision/restore`.
+     */
+    work_fields: z.array(WorkTextFieldResultSchema).optional(),
+    before_work_revision: IdSchema.optional(),
     restorable: z.boolean(),
   }),
 ]);
