@@ -83,7 +83,9 @@ import {
   type PatchAiProviderRequest,
   type PatchAiSettingsRequest,
   type SetAiKeyRequest,
+  ExtractEstimateResponseSchema,
   ExtractPublishDataRequestSchema,
+  type ExtractEstimateResponse,
   type ExtractPublishDataRequest,
 } from '@qiu-creator/contracts';
 import { call, idempotencyHeaders, type Ctx, type IdempotencyOptions } from './imports.js';
@@ -137,14 +139,21 @@ export interface CreatorHubAiApi {
     options?: IdempotencyOptions,
   ): Promise<WorkAiJobResponse>;
   /**
-   * QC-138 發布資料「從正文提取」for one platform: title, 摘要／描述 and tags
-   * written by AI field by field, the cover picked from the work's pictures.
+   * AI filling of 發布資料 (QC-138, QC-266) for one or more platforms: title,
+   * 摘要／描述 and tags written by AI within each platform's rules, the cover
+   * picked from the work's pictures or video. 409 `no_material` when the work
+   * has nothing to write from.
    */
   extract(
     workId: string,
     input: ExtractPublishDataRequest,
     options?: IdempotencyOptions,
   ): Promise<WorkAiJobResponse>;
+  /** The most that `extract` can cost, rewrites included; a null cost means: ask first. */
+  estimateExtract(
+    workId: string,
+    input: ExtractPublishDataRequest,
+  ): Promise<ExtractEstimateResponse>;
   /**
    * Queue a rewrite candidate of the whole text or a selection. An identical
    * request already queued or running is returned instead (`in_progress: true`).
@@ -321,6 +330,14 @@ export function createAiApi(ctx: Ctx): CreatorHubAiApi {
         `/api/v1/works/${encodeURIComponent(workId)}/ai/extract`,
         ExtractPublishDataRequestSchema.parse(input),
         idempotencyHeaders(options),
+      ),
+    estimateExtract: (workId, input) =>
+      call(
+        ctx,
+        ExtractEstimateResponseSchema,
+        'POST',
+        `/api/v1/works/${encodeURIComponent(workId)}/ai/extract/estimate`,
+        ExtractPublishDataRequestSchema.parse(input),
       ),
     rewrite: (workId, input, options) =>
       call(

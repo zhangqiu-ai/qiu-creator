@@ -181,7 +181,14 @@ export const AiProviderStatusSchema = z.object({
     credential_id: IdSchema.optional(),
   }),
   /** Confirmation of the current notice version, or null when not (or no longer) confirmed. */
-  consent: z.object({ version: z.number().int().positive(), at: TimestampSchema }).nullable(),
+  consent: z
+    .object({
+      version: z.number().int().positive(),
+      at: TimestampSchema,
+      /** The paired phone it was confirmed on (QC-266); absent: on the Mac. */
+      device: z.object({ id: IdSchema, name: z.string() }).optional(),
+    })
+    .nullable(),
   /** Key and current consent present: jobs can be submitted. */
   ready: z.boolean(),
   /** Result of the last 測試連線, or null if never tested with the current key (QC-057). */
@@ -275,6 +282,7 @@ export type SetAiKeyRequest = z.input<typeof SetAiKeyRequestSchema>;
 export const AiConsentRequestSchema = z.object({
   /** Must equal the current `notice.version`, proving the client showed that text. */
   notice_version: z.number().int().positive(),
+  /** Must equal `notice.credential_id` when the notice has one. */
   credential_id: IdSchema.optional(),
 });
 export type AiConsentRequest = z.input<typeof AiConsentRequestSchema>;
@@ -502,6 +510,37 @@ export const AiTaskSchema = z.discriminatedUnion('type', [
     explicit: z.boolean().optional(),
     /** Explicit jobs: the field's value when asked; a different value later means the user changed it. */
     base_value: z.unknown().optional(),
+    /** QC-266: every platform of the run; absent: `platform` alone. */
+    platforms: z.array(PlatformSchema).optional(),
+    /** QC-266: the fields of each platform, where they differ. */
+    targets: z
+      .array(
+        z.object({
+          platform: PlatformSchema,
+          fields: z.array(z.enum(['title', 'summary', 'tags', 'cover'])),
+        }),
+      )
+      .optional(),
+    /** QC-266: the work's own fields, and its revision when asked. */
+    work_fields: z.array(z.enum(['title', 'description'])).optional(),
+    base_revision: IdSchema.optional(),
+    /** QC-266 先看視頻再填: the user agreed to this upload; the analysis job once there is one. */
+    analyze_video: z
+      .object({
+        asset_id: IdSchema,
+        resolution: z.enum(['default', 'low']).optional(),
+        job_id: IdSchema.optional(),
+      })
+      .optional(),
+    source_text: z.string().optional(),
+    use_images: z.boolean().optional(),
+    /** QC-266: `base_value` per platform, for explicit jobs. */
+    base_values: z.record(z.string(), z.unknown()).optional(),
+    another: z.boolean().optional(),
+    only_empty: z.boolean().optional(),
+    title_only: z.boolean().optional(),
+    /** Digest of what it writes from: other material later means the work changed. */
+    material_hash: z.string().optional(),
     ...LanguageMarks,
   }),
 ]);
@@ -560,9 +599,24 @@ export const AiJobRecordSchema = z.object({
             reason: z.string().nullable(),
             revision: z.number().int().positive().nullable(),
             error_code: z.string().nullable(),
+            platform: PlatformSchema.optional(),
           }),
         )
         .optional(),
+      /** QC-266: the work's own fields (`WorkTextFieldResult`). */
+      work_fields: z
+        .array(
+          z.object({
+            field: z.enum(['title', 'description']),
+            status: z.enum(['pending', 'running', 'written', 'skipped', 'unchanged', 'failed']),
+            reason: z.string().nullable(),
+            error_code: z.string().nullable(),
+            revision_id: IdSchema.nullable(),
+          }),
+        )
+        .optional(),
+      /** QC-266: the video analysis this job waits for (its own progress is on that job). */
+      analysis_job_id: IdSchema.optional(),
     })
     .nullable()
     .optional(),
