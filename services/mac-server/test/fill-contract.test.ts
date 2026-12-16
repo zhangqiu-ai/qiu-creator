@@ -136,6 +136,31 @@ describe('fields of each platform (QC-266)', () => {
     expect((await s.client.variants.get(work.id, 'wechat_mp')).title_source).toBe('work');
   });
 
+  it('fills the title of a work nobody has named, and never one the author set', async () => {
+    const { s, fake } = await start();
+    const work = await s.client.works.create({
+      title: '未命名作品',
+      markdown: '同一個網路下直接傳檔。\n',
+    });
+    const title = (p: 'douyin' | 'xiaohongshu') => s.client.variants.get(work.id, p);
+    expect((await title('douyin')).completion?.missing).toContain('title');
+    await s.client.variants.patch(work.id, 'xiaohongshu', { base_revision: 0, title: '我取的' });
+    fake.script('openai', json({ douyin: { title: '同網直接傳檔不用等' } }));
+    const result = await run(s, work.id, {
+      platform: 'douyin',
+      platforms: ['douyin', 'xiaohongshu'],
+      fields: ['title'],
+      only_empty: true,
+    });
+    expect(result.fields.map((f) => [f.platform, f.status])).toEqual([
+      ['douyin', 'written'],
+      ['xiaohongshu', 'skipped'],
+    ]);
+    expect((await title('xiaohongshu')).title).toBe('我取的');
+    // Every platform is asked for the main point, each from its own side.
+    expect(prompts(fake)[0]).toContain('切入點：');
+  });
+
   it('refuses title_only when there is neither a title nor a tag', async () => {
     const { s, fake } = await start();
     const work = await s.client.works.create({ title: '未命名', markdown: '' });

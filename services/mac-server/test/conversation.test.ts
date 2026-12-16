@@ -525,6 +525,83 @@ describe('AI writing assistant conversation (QC-208)', () => {
     expect((await s.client.works.get(work.id)).markdown).toBe(MARKDOWN);
   });
 
+  it('says nothing changed, and writes nothing, when the new title is the old one', async () => {
+    const { s, fake, work } = await start('openai');
+    const target = { kind: 'variant', platform: 'xiaohongshu', field: 'title' } as const;
+    fake.script('openai', streamed('openai', { chunks: ['京都秋天'] }));
+    const sent = await s.client.conversation.send(
+      work.id,
+      message(work.current_revision_id, {
+        text: '',
+        command: { name: 'shorten' },
+        target,
+        variant_revision: 0,
+        provider: 'openai',
+        interface_language: 'zh-Hans',
+      }),
+    );
+    await s.ai.drain();
+    const done = await reply(s, work.id, sent.assistant.id);
+    expect(done).toMatchObject({ status: 'done', result: null, conflict: null });
+    expect(done.text).toContain('沒有改動');
+    const view = await s.client.variants.get(work.id, 'xiaohongshu');
+    expect(view).toMatchObject({ exists: false, title_source: 'work' });
+  });
+
+  it('does not claim a rewrite that left the text as it was', async () => {
+    const { s, fake, work } = await start('openai');
+    fake.script(
+      'openai',
+      streamed('openai', { chunks: ['已經改得更順了。'], tool: { text: MARKDOWN } }),
+    );
+    const sent = await s.client.conversation.send(
+      work.id,
+      message(work.current_revision_id, { text: '把全文改順一點', provider: 'openai' }),
+    );
+    await s.ai.drain();
+    const done = await reply(s, work.id, sent.assistant.id);
+    expect(done).toMatchObject({ status: 'done', result: null });
+    expect(done.text).toContain('沒有改動');
+    expect(done.text).not.toContain('已經改');
+    expect((await s.client.works.get(work.id)).current_revision_id).toBe(work.current_revision_id);
+  });
+
+  it('answers in the script of the work, quotes and paths as they are written', async () => {
+    const { s, fake } = await start('openai');
+    const work = await s.client.works.create({
+      title: '京都秋天',
+      markdown: '我们在岚山看红叶，招牌写着「營業中」。\n',
+    });
+    const said =
+      '這個標題很清楚。「營業中」可以留著，圖在 assets/紅葉.png，`設定` 不用改，見 https://example.com/紅葉 。';
+    fake.script('openai', streamed('openai', { chunks: [said] }));
+    const sent = await s.client.conversation.send(
+      work.id,
+      // Nothing in it tells Simplified from Traditional.
+      message(work.current_revision_id, {
+        text: '怎么改？'.replace('怎么', '如何'),
+        provider: 'openai',
+        interface_language: 'zh-Hant',
+      }),
+    );
+    await s.ai.drain();
+    expect((await reply(s, work.id, sent.assistant.id)).text).toBe(
+      '这个标题很清楚。「營業中」可以留着，图在 assets/紅葉.png，`設定` 不用改，见 https://example.com/紅葉 。',
+    );
+  });
+
+  it('answers in the output language the author set', async () => {
+    const { s, fake, work } = await start('openai');
+    await s.client.ai.patchPreferences({ output_language: 'zh-Hans' });
+    fake.script('openai', streamed('openai', { chunks: ['開場可以更短。'] }));
+    const sent = await s.client.conversation.send(
+      work.id,
+      message(work.current_revision_id, { provider: 'openai' }),
+    );
+    await s.ai.drain();
+    expect((await reply(s, work.id, sent.assistant.id)).text).toBe('开场可以更短。');
+  });
+
   it('stops a reply: the job is cancelled, the text so far kept', async () => {
     const { s, fake, work, events } = await start('anthropic');
     fake.script(

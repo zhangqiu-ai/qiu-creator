@@ -50,12 +50,13 @@ import {
   type WorkType,
 } from '@qiu-creator/contracts';
 import { bodyStart, parseWorkSource } from '@qiu-creator/domain';
+import { detectLanguage } from '@qiu-creator/domain/search';
 import { z } from 'zod';
 import { redoLine, referenceChanges } from '../ai/references.js';
 import type { AiService, AiTaskExecutor } from '../ai/ai-service.js';
 import type { AuthorWords, ExtractAiService } from '../ai/extract-tasks.js';
 import type { Problem } from '../ai/fill-prompts.js';
-import { LANGUAGE_NAMES, resolveLanguage } from '../ai/language.js';
+import { LANGUAGE_NAMES, prose, resolveLanguage } from '../ai/language.js';
 import { builtinRewriteMode, expandPrompt, type PromptService } from '../ai/prompt-service.js';
 import {
   isAbort,
@@ -90,8 +91,10 @@ import {
   overTargetLine,
   referencesLine,
   fullBodyDeleteNotAllowedLine,
+  inReplyScript,
   rewriteTool,
   rewroteLine,
+  unchangedLine,
   targetBlock,
   targetLabel,
   workContext,
@@ -386,9 +389,10 @@ export class ConversationService {
       });
     }
     const { language } = resolveLanguage({
-      request: req.language ?? 'follow',
-      preference: 'follow',
-      source: req.text,
+      request: req.language,
+      preference: this.ai.outputLanguage(),
+      // A message too short to tell is answered in the language of the work.
+      source: detectLanguage(req.text) === null ? prose(base.slice(bodyStart(base))) : req.text,
       interfaceLanguage: req.interface_language,
     });
     const now = new Date().toISOString();
@@ -836,7 +840,15 @@ export class ConversationService {
     }
 
     // What to write: a command's whole output, or the tool's input.
-    const said = command === null ? (this.live.get(reply.id) ?? result.text).trim() : '';
+    const said =
+      command === null
+        ? inReplyScript((this.live.get(reply.id) ?? result.text).trim(), language, [
+            base,
+            current,
+            this.works.get(workId).title,
+            ...request.messages.flatMap((m) => (m.role === 'user' ? [m.text] : [])),
+          ])
+        : '';
     if (command === null && result.toolName === FILL_TOOL_NAME) {
       return this.fill(ctx, reply, result, asked, language);
     }
@@ -907,6 +919,13 @@ export class ConversationService {
             ? rewrite.join('')
             : rewrite;
       const fitted = await this.extract.fit(ctx, workId, target.platform, target.field, value);
+      const same = (Array.isArray(fitted.value) ? fitted.value.join('\n') : fitted.value).trim();
+      if (same === current.trim()) {
+        this.finishReply(reply, { status: 'done', text: unchangedLine(label, language) });
+        usage.input_tokens += fitted.usage.input_tokens;
+        usage.output_tokens += fitted.usage.output_tokens;
+        return { ...result, usage };
+      }
       marked = fitted.refused ? null : fitted.violation;
       usage.input_tokens += fitted.usage.input_tokens;
       usage.output_tokens += fitted.usage.output_tokens;
@@ -918,6 +937,14 @@ export class ConversationService {
           text: overLimitLine(label, fitted.violation, last, language),
         });
         return { ...result, usage };
+      }
+    }
+    if (target.kind === 'body') {
+      const given = Array.isArray(rewrite) ? rewrite.join('\n') : rewrite;
+      const text = this.bodyText(base, target, given) ?? given;
+      if (text !== '' && this.splice(base, target, text).markdown.trim() === base.trim()) {
+        this.finishReply(reply, { status: 'done', text: unchangedLine(label, language) });
+        return result;
       }
     }
     const outcome =

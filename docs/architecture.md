@@ -1064,7 +1064,7 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
 
 - **填寫進度（G6）：**
   - 規則集中在 contracts `publish-check.ts` 的 `platformCompletion` 與 `overLimitFields`。App 的 `publish-model.ts` 改成呼叫它們，伺服器在 `VariantView.completion` 回 `{filled, total, missing, over}`。
-  - 計算規則：跟隨原稿的標題、作品封面都算已填；超限仍算已填，另外列在 `over`；小紅書 3 欄，其他平台 4 欄。
+  - 計算規則：跟隨原稿的標題、作品封面都算已填；標題整個等於新作品的預設名（「未命名」「未命名作品」「Untitled」等，`isUntitled`）算沒填，發布檢查列 `suggestion`／`missing`，補齊也當空標題；超限仍算已填，另外列在 `over`；小紅書 3 欄，其他平台 4 欄。
 - **規則分層與發布檢查（G3）：**
   - `publishChecklist(platform, values, {workType, accounts})` 是純函式，App 用輸入中的值計算，`GET …/variants/:platform/checklist` 用存檔的值計算。
   - 項目依平台和作品類型產生：小紅書沒有摘要；只有公眾號文章有交付動作 `wechat_draft`，也只有它有帳號項。
@@ -1288,6 +1288,8 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 - 正文：把新文字拼回 `base_revision` 的原文（保留目標原本的前後空白），走 `WorkService.acceptAi`：先留快照，寫成 `ai_accepted` 版本，`ai_job_id` 指向任務（任務記下模型）。回覆的 `result.restorable` 在讀取時計算：目前版本仍是這次寫入時才是 true。
 - 平台欄位：走 `VariantService.patch(..., { aiJobId })`，欄位標 `ai`，用 `POST /api/v1/works/:id/variants/undo` 帶 `ai_job_id` 撤銷。
 - 衝突：目標在送出後被改過（409），什麼都不寫，回覆狀態 `conflict`，`conflict.candidate` 保留 AI 的文字給前端做候選卡，`current_revision` 是目前的版本。帶 `conflict.references` 時原因不是版本衝突，而是改寫少了或多了圖片、連結。
+- 結果和目前內容相同：不寫新版本，回覆 `done`、沒有 `result`，文字固定寫沒有改動，不用模型自己的說法。
+- 回覆的語言：請求指定的，其次偏好設定，其次作者這句話，看不出來就看作品，最後才是介面語言。完成時由程式轉成那個字體；照原文引用的字、程式碼、網址與路徑不轉。串流途中的文字不轉。
 - `check_publish`：同步跑既有的發布檢查規則（目標平台，或正文時四個平台），不呼叫模型、不建任務，結果在 `checklists`。
 - `extract`：走既有的「從正文提取」任務（QC-138），回覆的 `ai_job_id` 就是那個任務，成功後 `result.kind = extract`。可帶 `platforms`、`only_empty`、`another`、`title_only`；帶 `platforms` 時目標可以是正文（QC-266）。
 - 自由訊息要求填平台欄位（「把抖音標題寫好」「空白的都填上」）時，模型呼叫 `fill_platforms` 工具，只說填哪些平台的哪些欄位（`targets`，每個平台可以不同）以及作品本身的標題、描述（`work_fields`），沒有點名的欄位不動，回覆列出寫了哪些、哪些沒動；作者選定或直接給的文字放在 `given`，原樣寫入、不再呼叫 AI，只有超過平台上限才縮短並在回覆裡說明（欄位結果 `shortened`）；語氣、角度等要求放在 `wish`，進入寫作提示詞；內容由同一個填寫引擎在**同一個任務**裡寫（QC-266）：撤銷、停止、用量都算在這則回覆的 `ai_job_id`。結果也是 `result.kind = extract`，`platforms` 列出寫到的平台，復原時每個平台一筆。指名單一欄位時會覆蓋手改的值，但送出後改過的不動。沒有素材時在回覆裡說明下一步。送出前的估算只含對話本身；填寫的呼叫計入實際用量。

@@ -12,6 +12,7 @@ import {
   PublishFieldValueSchema,
   charCount,
   TagSchema,
+  isUntitled,
   type AiBudgetStatus,
   type AiConcreteLanguage,
   type AiCostEstimate,
@@ -44,7 +45,7 @@ import { convertPlain } from '../works/text-script.js';
 import { isTypedWork } from '../works/typed-media.js';
 import type { WorkService } from '../works/work-service.js';
 import type { AiService, AiTaskExecutor } from './ai-service.js';
-import { isUntitled, type FillMaterialService, type Material } from './fill-material.js';
+import { type FillMaterialService, type Material } from './fill-material.js';
 import {
   fillOutputTokens,
   fillPrompt,
@@ -873,7 +874,10 @@ export class ExtractAiService {
           ...(best.violation.references === undefined
             ? {}
             : { references: best.violation.references }),
-          candidate: shown(value),
+          // What is there already is no choice to offer.
+          ...(shown(value) === (await this.currentText(work, a)).trim()
+            ? {}
+            : { candidate: shown(value) }),
           actual: actual + more,
           ...over,
         });

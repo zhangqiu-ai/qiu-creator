@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { publishChecklist, PublishChecklistSchema, PlatformSchema } from '../src/index.js';
+import {
+  platformCompletion,
+  publishChecklist,
+  PublishChecklistSchema,
+  PlatformSchema,
+} from '../src/index.js';
 
 /**
  * The checklist as installed phones know it (TestFlight build 18), written out:
@@ -51,5 +56,35 @@ describe('gaps left for the author in the publish checklist', () => {
       expect(body).not.toHaveProperty('placeholders');
       expect(list.items.find((i) => i.id === 'body')?.placeholders).toBe(2);
     }
+  });
+});
+
+describe('a title nobody has written yet', () => {
+  const check = (title: string) =>
+    PlatformSchema.options.map((platform) =>
+      InstalledChecklistSchema.parse(
+        publishChecklist(
+          platform,
+          { title, summary: '', tags: [], cover: null, body: '文', images: [] },
+          { workType: 'article', accounts: [] },
+        ),
+      ).items.find((i) => i.id === 'title'),
+    );
+  const left = (title: string) =>
+    platformCompletion('douyin', { title, summary: '', tags: [], hasCover: false }).missing;
+
+  it.each(['未命名', ' 未命名作品 ', '未命名文章', 'Untitled', 'Untitled Article'])(
+    'is missing: %s',
+    (title) => {
+      for (const item of check(title)) {
+        expect(item).toMatchObject({ level: 'suggestion', code: 'missing' });
+      }
+      expect(left(title)).toContain('title');
+    },
+  );
+
+  it.each(['未命名的小河', '給未命名文章取標題', 'Untitled goose'])('is there: %s', (title) => {
+    for (const item of check(title)) expect(item).toMatchObject({ level: 'ok', code: 'filled' });
+    expect(left(title)).not.toContain('title');
   });
 });
