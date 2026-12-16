@@ -217,6 +217,10 @@ function PostEditor({
     workFrame().subscribe,
     () => isV2() && workFrame().mode(work.id) === 'adapt',
   );
+  const publishing = useSyncExternalStore(
+    workFrame().subscribe,
+    () => isV2() && workFrame().mode(work.id) === 'publish',
+  );
   /** Back to 創作 with the caret (or a range) in the description. */
   const showDescription = (range?: { start: number; end: number }) => {
     workFrame().setMode(work.id, 'create');
@@ -1180,7 +1184,7 @@ function PostEditor({
               }
             : {}),
           // Only 適配 for now: 創作 and 發布 wait for their own prototypes' approval (QC-268).
-          ...(adapting
+          ...(adapting || publishing
             ? {
                 ai: (
                   <PostAiPanel

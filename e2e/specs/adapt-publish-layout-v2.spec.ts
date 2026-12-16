@@ -180,7 +180,7 @@ test('v2 適配與發布兩欄：發布資料表單、查看原稿、欄位工�
     await expect(pane(page).locator('.v2-glance--checklist')).toHaveCount(0);
     await expect(pane(page).locator('main')).toBeHidden();
     const chip = stage(page).getByRole('button', { name: '打開發布檢查' });
-    await expect(chip).toContainText(/還差 \d 項/);
+    await expect(chip).toHaveText('都好了');
     await platforms(page)
       .getByRole('tab', { name: /公眾號/ })
       .click();

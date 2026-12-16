@@ -84,11 +84,11 @@ test('v2 發布檢查：逐項就地修、一次修好、逐項撤銷與全部�
   });
 
   await test.step('⌥⌘E：和適配同一個視窗，從清單的按鈕打開；一次修好', async () => {
+    // Shortening goes on its own, after the empty fields.
     upstream.script(
       'anthropic',
-      json({
-        wechat_channels: { title: '阳台番茄一百天', summary: '四棵番茄的夏天。', tags: ['番茄'] },
-      }),
+      json({ wechat_channels: { summary: '四棵番茄的夏天。', tags: ['番茄'] } }),
+      json({ wechat_channels: { title: '阳台番茄一百天' } }),
     );
     await page.keyboard.press('Alt+Meta+KeyE');
     const plan = page.getByRole('dialog', { name: 'AI 補齊' });

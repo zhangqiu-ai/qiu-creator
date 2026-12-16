@@ -2,7 +2,7 @@ import { ApiError } from '@qiu-creator/api-client';
 import { AI_NOTICE_VERSION, type ConversationStreamEvent } from '@qiu-creator/contracts';
 import { t } from '../src/renderer/i18n.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FakeAiServer, streamed } from '../../../services/mac-server/test/fake-ai.js';
+import { FakeAiServer, ok, streamed } from '../../../services/mac-server/test/fake-ai.js';
 import { startTestServer, type TestServer } from '../../../services/mac-server/test/helpers.js';
 import { AiProviders } from '../src/renderer/ai-session.js';
 import { ConversationSession } from '../src/renderer/conversation-session.js';
@@ -229,6 +229,58 @@ describe('ConversationSession (QC-209)', () => {
     });
     expect(await conversation.restore(reply.id)).toBe('restored');
     expect((await s.client.variants.get(work.id, 'xiaohongshu')).title).toBe('京都秋天的紅葉之旅');
+  });
+
+  it('lists what a fill wrote on two platforms and takes both back, keeping a later change (QC-268)', async () => {
+    const { s, fake, work, conversation } = await open();
+    fake.script(
+      'anthropic',
+      streamed('anthropic', {
+        chunks: [],
+        tool: {
+          platforms: ['douyin', 'wechat_channels'],
+          fields: ['summary', 'tags'],
+          only_empty: false,
+          title_only: false,
+        },
+        toolName: 'fill_platforms',
+      }),
+      ok(
+        'anthropic',
+        JSON.stringify({
+          douyin: { summary: '抖音的描述', tags: ['京都', '紅葉'] },
+          wechat_channels: { summary: '視頻號的描述', tags: ['旅行'] },
+        }),
+      ),
+    );
+    await conversation.send({ text: '兩個平台都填', target: { kind: 'body', scope: 'full' } });
+    await s.ai.drain();
+    await until(() => conversation.snapshot.messages.at(-1)?.result != null, 'filled');
+    const reply = conversation.snapshot.messages.at(-1);
+    if (reply === undefined) throw new Error('no reply');
+    expect(await conversation.filledOf(reply)).toEqual(
+      expect.arrayContaining([
+        { platform: 'douyin', field: 'summary', text: '抖音的描述' },
+        { platform: 'douyin', field: 'tags', text: '#京都 #紅葉' },
+        { platform: 'wechat_channels', field: 'summary', text: '視頻號的描述' },
+        { platform: 'wechat_channels', field: 'tags', text: '#旅行' },
+      ]),
+    );
+    const mine = await s.client.variants.get(work.id, 'douyin');
+    await s.client.variants.patch(work.id, 'douyin', {
+      base_revision: mine.revision,
+      summary: '我改過的描述',
+    });
+    expect(await conversation.restore(reply.id)).toBe('restored');
+    expect(await s.client.variants.get(work.id, 'douyin')).toMatchObject({
+      summary: '我改過的描述',
+      tags: [],
+    });
+    expect(await s.client.variants.get(work.id, 'wechat_channels')).toMatchObject({
+      summary: null,
+      tags: [],
+    });
+    expect(conversation.canRestore(reply)).toBe(false);
   });
 
   it('says what is missing instead of sending without a ready provider', async () => {
