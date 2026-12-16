@@ -11,7 +11,7 @@ import {
   useState,
   type ChangeEvent,
 } from 'react';
-import { restoreFinalNewline } from './lossy.js';
+import { restoreFinalNewline, withoutAutoLinks } from './lossy.js';
 import { protectRawSyntax, restoreRawSyntax } from './raw.js';
 import {
   createEditorPlugins,
@@ -266,7 +266,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           return;
         }
         current.current =
-          markdown === visualNormalized.current
+          withoutAutoLinks(markdown) === withoutAutoLinks(visualNormalized.current)
             ? visualLoaded.current
             : restoreFinalNewline(
                 restoreRawSyntax(markdown, rawOriginals.current),

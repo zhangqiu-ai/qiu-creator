@@ -57,6 +57,7 @@ import type { ConversationSession, FilledField } from './conversation-session.js
 import { FullTextResults } from './FullTextResults.js';
 import { Icon, type IconName } from './Icon.js';
 import { t } from './i18n.js';
+import { ReplyMarkdown } from './ReplyMarkdown.js';
 import { currentMotionMode } from './motion-mode.js';
 import { checkDetail, checkItemName, CHECK_LEVEL_ICON } from './publish/PublishCheck.js';
 import { fieldName, platformName } from './publish/PublishData.js';
@@ -196,8 +197,22 @@ function bodyLabel(target: ConversationTarget): string {
     : `${t('yejian.draftPrefix')}${target.label}`;
 }
 
-function commandText(command: ConversationCommand | null, prompts: readonly Prompt[]): string {
+/** A field's command is sent as 縮寫 or 擴寫 of that field: said as the person pressed it. */
+function fieldCommand(name: string, target: ConversationTarget): CommandKey | null {
+  if (target.kind !== 'variant') return null;
+  if (name === 'shorten' && target.field === 'title') return 'shortTitle';
+  if (name === 'shorten' && target.field === 'summary') return 'shortSummary';
+  return name === 'expand' && target.field === 'tags' ? 'addTags' : null;
+}
+
+function commandText(
+  command: ConversationCommand | null,
+  target: ConversationTarget,
+  prompts: readonly Prompt[],
+): string {
   if (command === null) return '';
+  const own = fieldCommand(command.name, target);
+  if (own !== null) return t(COMMAND_LABEL[own]);
   switch (command.name) {
     case 'polish':
     case 'shorten':
@@ -241,31 +256,29 @@ function StreamText({
     };
   }, [shown, target]);
   const visible = shown >= target ? text : parts.slice(0, shown).join('');
-  const nodes = useMemo(
-    () => (onLocateParagraph === undefined ? null : parseParagraphRefs(visible)),
-    [visible, onLocateParagraph],
-  );
+  const renderText = (value: string): ReactNode =>
+    onLocateParagraph === undefined
+      ? value
+      : parseParagraphRefs(value).map((p, i) =>
+          p.kind === 'text' ? (
+            <span key={i}>{p.text}</span>
+          ) : (
+            <button
+              key={i}
+              type="button"
+              className="yj-ploc"
+              aria-label={t('yejian.locatePara', { label: p.label })}
+              onClick={() => {
+                onLocateParagraph(p.index);
+              }}
+            >
+              {p.label}
+            </button>
+          ),
+        );
   return (
     <div className="yj-a" data-streaming={streaming ? 'true' : undefined}>
-      {nodes === null
-        ? visible
-        : nodes.map((p, i) =>
-            p.kind === 'text' ? (
-              <span key={i}>{p.text}</span>
-            ) : (
-              <button
-                key={i}
-                type="button"
-                className="yj-ploc"
-                aria-label={t('yejian.locatePara', { label: p.label })}
-                onClick={() => {
-                  onLocateParagraph?.(p.index);
-                }}
-              >
-                {p.label}
-              </button>
-            ),
-          )}
+      {visible !== '' && <ReplyMarkdown text={visible} renderText={renderText} />}
       {streaming && <span className="yj-caret" aria-hidden="true" />}
     </div>
   );
@@ -808,18 +821,29 @@ export function YejianPanel(props: YejianPanelProps) {
   }, [lastAuthor]);
 
   // ---- cards ---------------------------------------------------------------------------------
-  const lastResult = s.messages.findLast((m) => m.result !== null && !s.restored.has(m.id))?.id;
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [diffOpen, setDiffOpen] = useState<ReadonlySet<string>>(new Set());
-  const [diffs, setDiffs] = useState<ReadonlyMap<string, { before: string; after: string }>>(
+  const [diffs, setDiffs] = useState<ReadonlyMap<string, { before: string; after: string } | null>>(
     new Map(),
   );
+  /** Wrote what was there already; `null` while texts of one length are still compared. */
+  const unchanged = (m: ConversationMessage): boolean | null => {
+    const r = m.result;
+    if (r === null || r.kind === 'extract' || r.before_chars !== r.after_chars) return false;
+    const d = diffs.get(m.id);
+    return d === undefined ? null : d !== null && d.before === d.after;
+  };
+  const lastResult = s.messages.findLast(
+    (m) => m.result !== null && !s.restored.has(m.id) && unchanged(m) !== true,
+  )?.id;
   const [copied, setCopied] = useState<string | null>(null);
 
+  const comparing = useRef(new Set<string>());
   const loadDiff = (m: ConversationMessage) => {
-    if (diffs.has(m.id)) return;
+    if (diffs.has(m.id) || comparing.current.has(m.id)) return;
+    comparing.current.add(m.id);
     void conversation.diffOf(m).then((d) => {
-      if (d !== null) setDiffs((old) => new Map(old).set(m.id, d));
+      setDiffs((old) => new Map(old).set(m.id, d));
     });
   };
   const [filled, setFilled] = useState<ReadonlyMap<string, readonly FilledField[]>>(new Map());
@@ -852,6 +876,9 @@ export function YejianPanel(props: YejianPanelProps) {
     setDiffOpen((old) => (old.has(m.id) ? old : new Set(old).add(m.id)));
     loadDiff(m);
   }, [lastResult]);
+  useEffect(() => {
+    for (const m of s.messages) if (unchanged(m) === null) loadDiff(m);
+  }, [s.messages]);
 
   // ⌘Z in 頁間 (outside its text box) takes the newest write back, as the old AI panel did.
   const onUndoKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -897,6 +924,9 @@ export function YejianPanel(props: YejianPanelProps) {
   };
 
   const resultTitle = (m: ConversationMessage, r: ConversationWriteResult): string => {
+    const same = unchanged(m);
+    if (same === null) return bodyLabel(m.target);
+    if (same) return t('yejian.unchanged', { target: bodyLabel(m.target) });
     const title =
       r.kind === 'body'
         ? t(DONE_BODY[m.command?.name ?? 'prompt'] ?? 'yejian.doneBody', {
@@ -912,6 +942,14 @@ export function YejianPanel(props: YejianPanelProps) {
     const restored = s.restored.has(m.id);
     const open = m.id === lastResult || opened.has(m.id);
     const plat = r.kind === 'body' ? null : r.platform;
+    if (unchanged(m) === true)
+      return (
+        <div className="yj-mini" key={`r-${m.id}`} data-result="unchanged">
+          <Icon name="info" size={14} />
+          {plat !== null && <PlatformIcon platform={plat} size={14} />}
+          <span className="yj-mini__t">{resultTitle(m, r)}</span>
+        </div>
+      );
     if (!open)
       return (
         <div className="yj-mini" key={`r-${m.id}`}>
@@ -960,7 +998,7 @@ export function YejianPanel(props: YejianPanelProps) {
               : t('yejian.lengths', { before: r.before_chars, after: r.after_chars })}
           </span>
         </div>
-        {showDiff && d !== undefined && <Diff before={d.before} after={d.after} />}
+        {showDiff && d != null && <Diff before={d.before} after={d.after} />}
         {r.kind === 'extract' && (
           <FilledList list={filled.get(m.id) ?? []} many={(r.platforms ?? []).length > 1} />
         )}
@@ -1091,7 +1129,7 @@ export function YejianPanel(props: YejianPanelProps) {
 
   const item = (m: ConversationMessage): ReactNode[] => {
     if (m.role === 'author') {
-      const cmd = commandText(m.command, prompts);
+      const cmd = commandText(m.command, m.target, prompts);
       const words = m.command?.name === 'tone' ? (m.command.tone ?? '') : m.text;
       const range = m.target.kind === 'body' && m.target.scope === 'range' ? m.target.range : null;
       const quote =

@@ -387,7 +387,7 @@ test('頁間：往上捲時新回覆不拉走畫面，出現「回到最新」�
 }) => {
   const { page, upstream } = desktop;
   await open(desktop);
-  const long = Array.from({ length: 14 }, (_, i) => `第 ${String(i + 1)} 点：再写具体一些。`).join(
+  const long = Array.from({ length: 20 }, (_, i) => `第 ${String(i + 1)} 点：再写具体一些。`).join(
     '\n\n',
   );
   const replies = yejian(page).locator('.yj-a');
@@ -396,7 +396,7 @@ test('頁間：往上捲時新回覆不拉走畫面，出現「回到最新」�
     await input(page).fill(q);
     await input(page).press('Enter');
     await expect(replies).toHaveCount(i + 1);
-    await expect(replies.last()).toContainText('第 14 点');
+    await expect(replies.last()).toContainText('第 20 点');
     await expect(yejian(page).locator('.yj-caret')).toHaveCount(0);
   }
   // The author reads to the end. (A long reply landing at once is not followed down: reported

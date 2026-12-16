@@ -29,7 +29,7 @@ import {
 } from '../ai-session.js';
 import { t } from '../i18n.js';
 import { ownTextOf } from '../work-text.js';
-import { aiWriteOf } from './publish-model.js';
+import { aiWriteOf, undoStands } from './publish-model.js';
 
 /**
  * 「AI 從正文提取」 (QC-138, PT-20261129-003) for one work: one platform at a
@@ -841,9 +841,42 @@ export class ExtractSession {
   async redoField(platform: Platform, field: PublishField, base: number): Promise<RevertResult> {
     const aiRevision = this.state.undone[platform]?.[field];
     if (aiRevision === undefined) return 'failed';
+    if (!(await this.checkUndone(platform))) return 'failed';
+    if (this.state.undone[platform]?.[field] === undefined) return 'kept';
     const r = await this.revert(platform, base, aiRevision, field);
     if (r === 'done') this.forget(platform, field);
     return r;
+  }
+
+  /**
+   * A field written again after 撤銷 (the conversation, an agent, another window) is no longer
+   * undone: 重做 would replace the new text. False when the history could not be read.
+   */
+  async checkUndone(platform: Platform): Promise<boolean> {
+    if (Object.keys(this.state.undone[platform] ?? {}).length === 0) return true;
+    try {
+      const { items } = await this.client.variants.revisions(this.workId, platform);
+      const mine = this.state.undone[platform] ?? {};
+      for (const field of PUBLISH_FIELDS) {
+        const at = mine[field];
+        if (at === undefined || undoStands(items, field, at)) continue;
+        this.forget(platform, field);
+        // The run's own write was taken back: what is there now is not its to count or undo.
+        this.set({
+          fields: this.state.fields.filter(
+            (f) =>
+              f.platform !== platform ||
+              f.field !== field ||
+              f.status !== 'written' ||
+              f.revision === null ||
+              f.revision > at,
+          ),
+        });
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** The person changed the field after 撤銷: 重做 no longer applies. */

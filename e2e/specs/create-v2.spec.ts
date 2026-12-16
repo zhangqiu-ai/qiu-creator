@@ -31,6 +31,26 @@ const modeBar = (page: Page): Locator => pane(page).locator('.v2-modebar');
 
 type Desktop = Parameters<Parameters<typeof test>[2]>[0]['desktop'];
 
+/** WCAG contrast of an element's text on its own (opaque) background. */
+async function textContrast(page: Page, selector: string): Promise<number> {
+  const colors = await page.evaluate<string[]>(
+    `(() => { const s = getComputedStyle(document.querySelector('${selector}')); return [s.color, s.backgroundColor]; })()`,
+  );
+  const [a = 0, b = 0] = colors.map((css) => {
+    const [r = 0, g = 0, bl = 0] = (css.match(/[\d.]+/g) ?? []).slice(0, 3).map((v) => {
+      const c = Number(v) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  });
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+async function shot(page: Page, name: string): Promise<void> {
+  const dir = process.env['QC268_SHOTS'];
+  if (dir !== undefined) await page.screenshot({ path: `${dir}/${name}.png` });
+}
+
 async function agree({ backend }: Desktop): Promise<void> {
   const c = backend.client;
   await c.ai.setKey('anthropic', 'fake-anthropic-key');
@@ -98,7 +118,22 @@ test('v2 空白文章起草：補充說明、長度與費用，同意前不送�
       .getByRole('button', { name: /^同意並/ })
       .click();
     await expect(content(page)).toContainText('周六去菜市场');
-    await expect(note(page)).toContainText('還有 1 處【待補充】要你補');
+    await expect(note(page)).toContainText('發布前請核對事實 · 還有 1 處【待補充】要你補');
+    await shot(page, 'draft-check-facts');
+    // At its narrowest, beside the side panel: the words wrap, and the buttons stay whole.
+    const oneLine = (await note(page).boundingBox())?.height ?? 0;
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await showSideTab(page, 'AI');
+    await settle(page);
+    for (const text of ['發布前請核對事實', '還有 1 處【待補充】要你補'])
+      await expect(note(page)).toContainText(text);
+    expect((await note(page).boundingBox())?.height ?? 0).toBeGreaterThan(oneLine);
+    // `trial` clicks nothing, but fails when the button is covered or cut off.
+    for (const name of ['撤銷', '換一版'])
+      await note(page).getByRole('button', { name }).click({ trial: true });
+    expect(await checkLayout(page)).toEqual([]);
+    await shot(page, 'draft-check-facts-narrow');
+    await page.setViewportSize({ width: 1440, height: 900 });
     expect(JSON.stringify(upstream.for('anthropic').at(-1))).toContain('写给第一次做的人');
     await settle(page);
     expect(await checkLayout(page)).toEqual([]);
@@ -112,6 +147,22 @@ test('v2 空白文章起草：補充說明、長度與費用，同意前不送�
     await note(page).getByRole('button', { name: '撤銷' }).click();
     await expect(start).toBeVisible();
     await expect.poll(async () => (await c.works.get(work.id)).markdown.trim()).toBe('');
+  });
+
+  await test.step('草稿自己編了連結：不寫進正文，說多了哪個，草稿留著', async () => {
+    const made = ok('anthropic', '做法见 https://example.com/jar 。');
+    upstream.script('anthropic', made, made);
+    await start.getByRole('button', { name: '用 AI 起草' }).click();
+    const kept = pane(page).locator('.v2-draft-kept');
+    await expect(kept).toContainText('多了連結：https://example.com/jar');
+    await expect(kept).toContainText('沒有寫進正文');
+    await expect(kept.getByRole('button', { name: '另存為新作品' })).toBeVisible();
+    expect((await c.works.get(work.id)).markdown.trim()).toBe('');
+    await settle(page);
+    expect(await checkLayout(page)).toEqual([]);
+    await shot(page, 'draft-link');
+    await kept.getByRole('button').last().click();
+    await expect(kept).toHaveCount(0);
   });
 
   await test.step('停止：什麼都沒寫進去', async () => {
@@ -140,7 +191,7 @@ test('v2 文章的 AI：接著往下寫、潤色、優化標題、配一張圖�
     await pane(page).locator('.cr-more').getByRole('button', { name: '接著往下寫' }).click();
     await expect(content(page)).toContainText('浇水最好在清晨');
     await expect(content(page)).toContainText('光照比肥料重要');
-    await expect(note(page)).toContainText('AI 接著寫了');
+    await expect(note(page)).toContainText(/AI 接著寫了 \d+ 字 · 發布前請核對事實/);
     await note(page).getByRole('button', { name: '撤銷' }).click();
     await expect(content(page)).not.toContainText('浇水最好在清晨');
     await expect(content(page)).toContainText('光照比肥料重要');
@@ -157,6 +208,26 @@ test('v2 文章的 AI：接著往下寫、潤色、優化標題、配一張圖�
     await expect(page.getByText('這之後你又改過，所以沒有撤銷')).toBeVisible();
     await expect(content(page)).toContainText('我补一句');
     await expect.poll(async () => (await c.works.get(work.id)).markdown).toContain('我补一句');
+  });
+
+  await test.step('接著寫多了連結：先說明、原稿不動，自己按採用才寫', async () => {
+    const before = (await c.works.get(work.id)).markdown;
+    const made = ok('anthropic', '更多做法见 https://example.com/pot 。');
+    upstream.script('anthropic', made, made);
+    await aiMenu(page, '接著往下寫');
+    await expect(note(page)).toContainText('多了連結：https://example.com/pot');
+    await expect(note(page)).toContainText('原稿沒有變動');
+    expect((await c.works.get(work.id)).markdown).toBe(before);
+    await settle(page);
+    expect(await checkLayout(page)).toEqual([]);
+    await shot(page, 'go-on-link');
+    await note(page).getByRole('button', { name: '採用' }).click();
+    await expect(note(page)).toContainText('AI 接著寫了');
+    const after = (await c.works.get(work.id)).markdown;
+    expect(after.startsWith(before.trimEnd())).toBe(true);
+    expect(after).toContain('https://example.com/pot');
+    await note(page).getByRole('button', { name: '撤銷' }).click();
+    await expect.poll(async () => (await c.works.get(work.id)).markdown).toBe(before);
   });
 
   await test.step('失敗：原文不動，說原因，可以重試', async () => {
@@ -270,6 +341,15 @@ test('v2 貼圖創作：文案一次補齊、各平台字數、AI 生成圖片�
       .poll(async () => (await c.works.get(work.id)).media?.images.map((i) => i.asset_id))
       .toHaveLength(2);
     expect((await c.works.get(work.id)).media?.images[0]?.asset_id).toBe(image.asset.id);
+  });
+
+  await test.step('「封面」標籤：深色、淺色都看得清楚', async () => {
+    await expect(pane(page).locator('.post__badge')).toHaveText('封面');
+    for (const colorScheme of ['dark', 'light'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect.poll(() => textContrast(page, '.post__badge')).toBeGreaterThanOrEqual(4.5);
+      await shot(page, `cover-badge-${colorScheme}`);
+    }
   });
 
   await test.step('側欄的對話是同一個，目標是標題和描述', async () => {

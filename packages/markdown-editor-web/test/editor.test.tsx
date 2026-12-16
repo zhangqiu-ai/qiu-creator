@@ -23,6 +23,27 @@ describe('MarkdownEditor', () => {
     m.unmount();
   });
 
+  it.each([
+    'https://example.com/pot',
+    'www.example.com/pot',
+    'me@example.com',
+    'https://example.com/a_b_c?x=1&y=2#z',
+    'https://example.com/a_(b)',
+  ])('opening a text with %s as plain words is no change (QC-268)', async (address) => {
+    const onChange = vi.fn();
+    const ref = createRef<MarkdownEditorHandle>();
+    const original = `第一段。\n\n见 ${address} 。\n`;
+    const m = await mount(<MarkdownEditor ref={ref} markdown={original} onChange={onChange} />);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    // The visual editor did make it a link.
+    expect(m.container.querySelector('.qc-md-editor__content a')).not.toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(ref.current?.getMarkdown()).toBe(original);
+    m.unmount();
+  });
+
   it('has one content area, the editable one, empty or not (QC-165)', async () => {
     const ref = createRef<MarkdownEditorHandle>();
     const m = await mount(<MarkdownEditor ref={ref} markdown="" onChange={() => undefined} />);
