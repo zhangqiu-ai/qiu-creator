@@ -118,6 +118,7 @@ function reset() {
       tags: { v: [...W.tags], mark: 'follow' },
       cover: { v: S.work === 'video' ? null : 0, mark: null },
     };
+  if (S.work === 'article') D.wechat_mp.tags = { v: [...W.tags, '城市园艺'], mark: 'user' };
   // 小紅書 has no description of its own; an image post's text there is the work's description
   LIMIT.xiaohongshu.summary = S.work === 'image' ? 1000 : null;
   if (D.xiaohongshu)
@@ -379,7 +380,7 @@ function chip(p, f) {
   if (x.mark === 'ai')
     return `<span class="ax-mark ax-mark--ai">AI ${f === 'cover' ? '挑選' : '填入'}</span><button type="button" class="link-btn ax-link" data-act="undo" data-f="${f}">撤銷</button>`;
   if (x.mark === 'user')
-    return `<span class="ax-mark" title="AI 補齊不會動這一欄">${icon('lock', 11)}你改過</span>`;
+    return `<span class="ax-mark" title="AI 補齊不會動這一欄">${icon('lock', 11)}已手改</span>`;
   return '';
 }
 function foot(p, f) {
