@@ -1279,7 +1279,7 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 - 衝突：目標在送出後被改過（409），什麼都不寫，回覆狀態 `conflict`，`conflict.candidate` 保留 AI 的文字給前端做候選卡，`current_revision` 是目前的版本。
 - `check_publish`：同步跑既有的發布檢查規則（目標平台，或正文時四個平台），不呼叫模型、不建任務，結果在 `checklists`。
 - `extract`：走既有的「從正文提取」任務（QC-138），回覆的 `ai_job_id` 就是那個任務，成功後 `result.kind = extract`。可帶 `platforms`、`only_empty`、`another`、`title_only`；帶 `platforms` 時目標可以是正文（QC-266）。
-- 自由訊息要求填平台欄位（「把抖音標題寫好」「空白的都填上」）時，模型呼叫 `fill_platforms` 工具，只說填哪些平台的哪些欄位（`targets`，每個平台可以不同）以及作品本身的標題、描述（`work_fields`），沒有點名的欄位不動，回覆列出寫了哪些、哪些沒動；內容由同一個填寫引擎在**同一個任務**裡寫（QC-266）：撤銷、停止、用量都算在這則回覆的 `ai_job_id`。結果也是 `result.kind = extract`，`platforms` 列出寫到的平台，復原時每個平台一筆。指名單一欄位時會覆蓋手改的值，但送出後改過的不動。沒有素材時在回覆裡說明下一步。送出前的估算只含對話本身；填寫的呼叫計入實際用量。
+- 自由訊息要求填平台欄位（「把抖音標題寫好」「空白的都填上」）時，模型呼叫 `fill_platforms` 工具，只說填哪些平台的哪些欄位（`targets`，每個平台可以不同）以及作品本身的標題、描述（`work_fields`），沒有點名的欄位不動，回覆列出寫了哪些、哪些沒動；作者選定或直接給的文字放在 `given`，原樣寫入、不再呼叫 AI，只有超過平台上限才縮短並在回覆裡說明（欄位結果 `shortened`）；語氣、角度等要求放在 `wish`，進入寫作提示詞；內容由同一個填寫引擎在**同一個任務**裡寫（QC-266）：撤銷、停止、用量都算在這則回覆的 `ai_job_id`。結果也是 `result.kind = extract`，`platforms` 列出寫到的平台，復原時每個平台一筆。指名單一欄位時會覆蓋手改的值，但送出後改過的不動。沒有素材時在回覆裡說明下一步。送出前的估算只含對話本身；填寫的呼叫計入實際用量。
 - 平台欄位的改寫也守 `PLATFORM_RULES`：不合就自動重寫最多 2 次；仍超過 AI 目標但在 App 上限內會寫入並在回覆註明，超過 App 上限就不寫入，把最接近的一版留在回覆裡。
 
 **串流：** delta 不進 `change_log`。`GET /api/v1/events` 對主權杖另外推 `conversation.stream`（沒有 `id`、不補發），`data` 是 `ConversationStreamEvent`：`delta`（`offset`、`text`）、`tool_started`、`written`、`conflict`、`failed`、`finished`。文字約每 400 毫秒寫回資料庫一次，`GET` 對 `streaming` 的回覆回行程內最新的文字，所以斷線重連後讀一次 `GET` 就能補齊，再接著聽事件。訊息建立與狀態改變另記 `conversation.message`（持久事件），清空記 `conversation.cleared`。

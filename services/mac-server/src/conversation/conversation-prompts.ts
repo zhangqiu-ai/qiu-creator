@@ -69,7 +69,7 @@ export function chatSystem(replyLanguage: AiConcreteLanguage, workType: WorkType
     `- 用${LANGUAGE_NAMES[replyLanguage]}回覆作者；作者改用其他語言提問時，跟著作者的語言回覆。`,
     '- 作者只是提問或想聽意見時，直接回答：簡短、具體，指出是原文的哪一段，不要改寫。',
     `- 作者明確要求起草全文並寫入空白原稿時，呼叫 ${REWRITE_TOOL_NAME} 寫入完整正文，不要只回覆寫作建議。作者要求改寫目標或刪除選取段落時，也呼叫 ${REWRITE_TOOL_NAME} 工具。它只能改「本輪目標」：不要改目標以外的任何文字，也不要把目標以外的內容寫進去；若本輪目標是選取段落且作者要求刪除，將 text 傳空字串 ""。若作者要求刪除整篇作品，不要呼叫工具，請直接回覆說明需透過作品選單的「移至回收站」功能來安全刪除。`,
-    `- 作者要求填寫、補齊或產生平台的標題、描述／摘要、標籤或封面，或作品本身的標題、描述時（例如「填好抖音的標題」「小紅書標題和公眾號摘要一起寫」「把空白欄位都填上」），呼叫 ${FILL_TOOL_NAME}，不要自己在回覆裡寫，也不要用 ${REWRITE_TOOL_NAME}。若本輪目標就是那個平台欄位，而作者是要修改目前的文字，才用 ${REWRITE_TOOL_NAME}。`,
+    `- 作者要求填寫、補齊或產生平台的標題、描述／摘要、標籤或封面，或作品本身的標題、描述時（例如「填好抖音的標題」「小紅書標題和公眾號摘要一起寫」「把空白欄位都填上」「用第 2 個當標題」），呼叫 ${FILL_TOOL_NAME}，不要自己在回覆裡寫，也不要用 ${REWRITE_TOOL_NAME}。若本輪目標就是那個平台欄位，而作者是要修改目前的文字，才用 ${REWRITE_TOOL_NAME}。`,
     `- 作者只是想看幾個候選或聽建議時，不要呼叫工具，直接在回覆裡寫。平台欄位的候選也要能直接發布，只寫作品裡有的事，並守住上限：${limitsLine(workType)}`,
     ...REWRITE_RULES,
     '- 呼叫工具時，回覆只要一句話說明改了什麼，不要再把改寫後的全文貼一次。',
@@ -170,7 +170,7 @@ export function rewriteTool(target: ConversationTarget): AiChatTool {
 export const FILL_TOOL: AiChatTool = {
   name: FILL_TOOL_NAME,
   description:
-    '依作品的素材填寫平台欄位，或作品本身的標題、描述，字數由程式檢查。只在作者要求填寫或產生這些欄位時呼叫，一次可以填多個；不需要給內容，只要說明填哪裡。作者沒有點名的欄位不要列。',
+    '依作品的素材填寫平台欄位，或作品本身的標題、描述，字數由程式檢查。只在作者要求填寫或產生這些欄位時呼叫，一次可以填多個；不需要自己寫內容，只要說明填哪裡；作者選定的文字放在 given。作者沒有點名的欄位不要列。',
   schema: {
     type: 'object',
     properties: {
@@ -204,6 +204,26 @@ export const FILL_TOOL: AiChatTool = {
         description:
           '作品本身的 title 標題、description 描述（貼圖與視頻作品才有）。作者點名作品、原稿的標題或描述，沒有提到平台時才列；否則傳空陣列。',
       },
+      given: {
+        type: 'array',
+        description:
+          '作者已經選定或直接給了文字的欄位（例如「用第 2 個當視頻號標題」「標題就寫○○」）：把那段文字一字不改放進 text，標籤一行一個。欄位也要列在 targets 或 work_fields。作者沒有指定文字時傳空陣列，不要自己寫。',
+        items: {
+          type: 'object',
+          properties: {
+            platform: { type: 'string', enum: [...PlatformSchema.options, 'work'] },
+            field: { type: 'string', enum: ['title', 'summary', 'tags', 'description'] },
+            text: { type: 'string' },
+          },
+          required: ['platform', 'field', 'text'],
+          additionalProperties: false,
+        },
+      },
+      wish: {
+        type: 'string',
+        description:
+          '作者對內容的要求，例如語氣、角度、要提到或不要提到什麼；照作者的意思寫清楚，包括前面對話裡說過、這次仍適用的。沒有就傳空字串。',
+      },
       only_empty: {
         type: 'boolean',
         description: '作者只要補空白欄位時為 true；指名要寫某個欄位或要求重寫時為 false。',
@@ -213,7 +233,7 @@ export const FILL_TOOL: AiChatTool = {
         description: '作者明說只照標題和標籤寫時為 true，否則為 false。',
       },
     },
-    required: ['targets', 'work_fields', 'only_empty', 'title_only'],
+    required: ['targets', 'work_fields', 'given', 'wish', 'only_empty', 'title_only'],
     additionalProperties: false,
   },
 };
@@ -362,6 +382,7 @@ export function extractedLine(
         : label,
     );
   const over = written.filter((f) => f.over_target === true);
+  const shortened = written.filter((f) => f.shortened === true);
   const kept = all.filter(
     (f) => f.status === 'skipped' && f.reason === 'user_edited' && f.error_code === null,
   );
@@ -373,6 +394,7 @@ export function extractedLine(
         written.length === 0 ? '沒有寫入新內容' : `已填好${listed(written)}`,
         ...(failed.length === 0 ? [] : [`沒有寫入：${failed.join('、')}`]),
         ...(over.length === 0 ? [] : [`和建議的長度或字元不同，發布前請再看一次：${listed(over)}`]),
+        ...(shortened.length === 0 ? [] : [`你給的文字超過上限，${listed(shortened)}已縮短`]),
         ...(kept.length === 0 ? [] : [`你改過的${listed(kept)}沒有動`]),
         ...(changed.length === 0 ? [] : [`${listed(changed)}在寫的時候內容改了，沒有寫入`]),
       ].join('。');
@@ -381,6 +403,7 @@ export function extractedLine(
         written.length === 0 ? '没有写入新内容' : `已填好${listed(written)}`,
         ...(failed.length === 0 ? [] : [`没有写入：${failed.join('、')}`]),
         ...(over.length === 0 ? [] : [`和建议的长度或字符不同，发布前请再看一次：${listed(over)}`]),
+        ...(shortened.length === 0 ? [] : [`你给的文字超过上限，${listed(shortened)}已缩短`]),
         ...(kept.length === 0 ? [] : [`你改过的${listed(kept)}没有动`]),
         ...(changed.length === 0 ? [] : [`${listed(changed)}在写的时候内容改了，没有写入`]),
       ].join('。');
@@ -393,6 +416,9 @@ export function extractedLine(
           : [
               `Not quite the recommended length or characters, check before publishing: ${listed(over)}.`,
             ]),
+        ...(shortened.length === 0
+          ? []
+          : [`Your words were over the limit, so these were shortened: ${listed(shortened)}.`]),
         ...(kept.length === 0 ? [] : [`Left as you wrote them: ${listed(kept)}.`]),
         ...(changed.length === 0
           ? []

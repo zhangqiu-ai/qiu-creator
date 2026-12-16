@@ -47,13 +47,13 @@ async function rewritten(s: TestServer, jobId: string) {
   return { job, result: RewriteResultSchema.parse(job.result?.json) };
 }
 
-async function videoWork(s: TestServer) {
+async function videoWork(s: TestServer, description = '清晨的竹林，人少光也好。') {
   const { asset } = await s.client.assets.upload({ filename: 'v.mp4', data: mp4Bytes(64 * 1024) });
   s.db.prepare('UPDATE assets SET duration = 600 WHERE id = ?').run(asset.id);
   const work = await s.client.works.create({
     title: '竹林',
     type: 'video',
-    description: '清晨的竹林，人少光也好。',
+    description,
   });
   await s.client.workAssets.link(work.id, { asset_id: asset.id, role: 'video' });
   return { work: await s.client.works.get(work.id), asset };
@@ -110,6 +110,67 @@ describe('接著往下寫', () => {
     await expect(
       s.client.ai.rewrite(blank.id, { mode: 'continue', provider: 'openai' }),
     ).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe('what real runs got wrong', () => {
+  it('keeps the credit of the music as it is when the description is reworked', async () => {
+    const { s, fake } = await start();
+    const credit = '配樂："Song" by Somebody，Licensed under CC BY 4.0';
+    const { work } = await videoWork(s, `清晨的竹林，人少光也好。\n\n${credit}`);
+    fake.script('openai', json({ work: { description: '清晨先去竹林，人少。' } }));
+    const { job } = await s.client.ai.extract(work.id, {
+      platform: 'douyin',
+      targets: [],
+      work_fields: ['description'],
+      base_revision: work.current_revision_id,
+      instruction: 'shorten',
+      target_chars: 60,
+      provider: 'openai',
+    });
+    await s.ai.drain();
+    expect((await s.client.ai.job(job.id)).status).toBe('succeeded');
+    expect((await s.client.works.get(work.id)).description).toBe(
+      `清晨先去竹林，人少。\n\n${credit}`,
+    );
+    // 60 in all, the credit's own 46 and the blank line included.
+    expect(prompt(fake)).toContain('上限 12 字');
+    expect(prompt(fake).split('<素材>')[0]).not.toContain('Somebody');
+  });
+
+  it('goes on in the language of the text, whatever its picture captions are in', async () => {
+    const { s, fake } = await start();
+    const work = await s.client.works.create({
+      title: '介绍',
+      markdown:
+        '# 種番茄\n\n這個陽台種了番茄。\n\n![从左边数过来的四棵番茄，叶子还没长开，土刚浇过水](assets/a.jpg)\n',
+    });
+    fake.script('openai', ok('openai', '六月開始變紅。'));
+    const { job } = await s.client.ai.rewrite(work.id, { mode: 'continue', provider: 'openai' });
+    await rewritten(s, job.id);
+    expect(job.task).toMatchObject({ language: 'zh-Hant' });
+  });
+
+  it('waits and asks again when the provider has no room, and then says so', async () => {
+    const { s, fake } = await start();
+    const work = await s.client.works.create({ title: '番茄', markdown: '種了四棵番茄。\n' });
+    const busy = { status: 503, json: { error: { message: 'overloaded' } } };
+    const ask = async () => {
+      const { job } = await s.client.ai.extract(work.id, {
+        platform: 'douyin',
+        fields: ['title'],
+        provider: 'openai',
+      });
+      await s.ai.drain();
+      return (await s.client.ai.job(job.id)).result?.json;
+    };
+    fake.script('openai', busy, json({ douyin: { title: '四棵番茄過夏天' } }));
+    expect(await ask()).toMatchObject({ fields: [{ status: 'written' }], calls: 1 });
+    fake.script('openai', busy, busy, busy);
+    expect(await ask()).toMatchObject({
+      fields: [{ status: 'failed', error_code: 'provider_unavailable' }],
+    });
+    expect(fake.for('openai')).toHaveLength(5);
   });
 });
 
@@ -289,6 +350,51 @@ describe('several fields asked for in the conversation', () => {
       tags: ['竹林'],
     });
     expect((await s.client.variants.get(work.id, 'wechat_channels')).summary).toBeNull();
+  });
+
+  it('writes text the author chose as it is, shortened only past the limit', async () => {
+    const { s, fake } = await start();
+    const { work } = await videoWork(s);
+    await s.client.variants.patch(work.id, 'wechat_channels', { base_revision: 0, title: '我的' });
+    const long = '清晨先去看竹林再去寺院這樣安排人會少很多';
+    fake.script(
+      'openai',
+      streamed('openai', {
+        chunks: [],
+        toolName: 'fill_platforms',
+        tool: {
+          targets: [
+            { platform: 'wechat_channels', fields: ['title'] },
+            { platform: 'douyin', fields: ['title', 'summary'] },
+          ],
+          work_fields: [],
+          given: [
+            { platform: 'wechat_channels', field: 'title', text: long },
+            { platform: 'douyin', field: 'title', text: '陽台外的竹林' },
+          ],
+          wish: '口氣輕鬆一點，提到早上六點',
+          only_empty: false,
+          title_only: false,
+        },
+      }),
+      json({
+        wechat_channels: { title: '清晨先看竹林人少' },
+        douyin: { summary: '早上六點的竹林，沒什麼人，慢慢走。' },
+      }),
+    );
+    const reply = await say(s, work.id, '用第 1 個當視頻號標題，第 2 個當抖音標題，描述輕鬆點');
+    expect(reply?.text).toBe(
+      '已填好視頻號標題、抖音標題、抖音描述。你給的文字超過上限，視頻號標題已縮短',
+    );
+    // Its own words, not another title; and no call spent on it.
+    expect((await s.client.variants.get(work.id, 'douyin')).title).toBe('陽台外的竹林');
+    expect((await s.client.variants.get(work.id, 'wechat_channels')).title).toBe(
+      '清晨先看竹林人少',
+    );
+    expect(fake.for('openai')).toHaveLength(2);
+    expect(prompt(fake, 1)).toContain('作者這次的要求：口氣輕鬆一點，提到早上六點');
+    expect(prompt(fake, 1)).toContain(long);
+    expect(prompt(fake, 1)).not.toContain('陽台外的竹林');
   });
 
   it('writes the work’s own description when that is what was named, restorably', async () => {
