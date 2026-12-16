@@ -1,3 +1,4 @@
+import { fillTemplate } from './template.ts';
 import { getLocale, type Locale } from './index.ts';
 
 // All three languages sit together so a missing one is a type error.
@@ -40,7 +41,7 @@ const messages = {
   pubAllGoodAdvice: [
     '都填好了 · {count} 項建議',
     '都填好了 · {count} 项建议',
-    'All set · {count} suggestion',
+    'All set · {count|suggestion|suggestions}',
   ],
   pubAdviceCanPublish: [
     '正文比建議的字數長，仍可照發。',
@@ -414,7 +415,7 @@ const messages = {
 type Key = keyof typeof messages;
 
 type Fields<S extends string> = S extends `${string}{${infer Name}}${infer Rest}`
-  ? Name | Fields<Rest>
+  ? (Name extends `${infer Base}|${string}` ? Base : Name) | Fields<Rest>
   : never;
 type Params<K extends Key> = Fields<(typeof messages)[K][number]>;
 
@@ -427,7 +428,7 @@ export function af<K extends Key>(
 ): string {
   const text = messages[key][index[getLocale()]];
   const values: Record<string, string | number> | undefined = args[0];
-  return values ? text.replace(/\{(\w+)\}/gu, (_, name: string) => String(values[name])) : text;
+  return values === undefined ? text : fillTemplate(text, values);
 }
 
 /** What a failed run says, by its error key. */

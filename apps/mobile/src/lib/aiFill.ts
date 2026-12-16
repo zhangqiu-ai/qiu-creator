@@ -174,6 +174,17 @@ export function platformState(
   return { fields, only: { field: first, over: over !== null && over > 0 ? over : null } };
 }
 
+/** Whether the work's own description is a gap on its platform: empty, or past the limit by `over`. */
+export function descriptionGapOf(
+  text: string,
+  limit: number | null,
+): { gap: boolean; over: number } {
+  const n = count(text);
+  if (n === 0) return { gap: true, over: 0 };
+  if (limit !== null && n > limit) return { gap: true, over: n - limit };
+  return { gap: false, over: 0 };
+}
+
 /**
  * What the AI button under the work's own description (an image post's text) does: write it
  * when empty, shorten it to the limit when over, else polish it. The last two rewrite the

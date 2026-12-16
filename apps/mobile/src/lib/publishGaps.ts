@@ -22,11 +22,13 @@ export interface ChecklistGaps {
 }
 
 /**
- * What the publish check's header counts (QC-274). A body over the suggested length is advice:
- * it is not a thing left to fix, and publishing goes ahead as it is.
+ * What the publish check's header counts (QC-274). An article's body over the suggested length is
+ * advice: not a thing left to fix, publishing goes ahead as it is. An image post's description is
+ * the same item (id body) but its limit is one to meet, so it stays a gap.
  */
 export function checklistGaps(
   items: readonly Pick<PublishCheckItem, 'id' | 'code' | 'level'>[],
+  workType: string,
 ): ChecklistGaps {
   let gaps = 0;
   let adviceOnly = 0;
@@ -34,7 +36,12 @@ export function checklistGaps(
   for (const item of items) {
     if (item.level === 'ok') continue;
     if (item.level === 'blocking') blocking += 1;
-    if (item.id === 'body' && item.code === 'too_long' && item.level !== 'blocking') {
+    if (
+      workType === 'article' &&
+      item.id === 'body' &&
+      item.code === 'too_long' &&
+      item.level !== 'blocking'
+    ) {
       adviceOnly += 1;
       continue;
     }

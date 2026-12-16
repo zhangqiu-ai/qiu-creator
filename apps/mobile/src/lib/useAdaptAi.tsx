@@ -14,6 +14,7 @@ import {
   buildPlanBatches,
   canUndoWorkWrite,
   descriptionAction,
+  descriptionGapOf,
   descriptionInFillAll,
   hasCoverSource,
   parseTags,
@@ -304,6 +305,11 @@ export function useAdaptAi(input: AdaptAiInput) {
   const hasWorkDescription = (p: CreatorPlatform): boolean =>
     aiWorkType === 'image' && p === 'xiaohongshu';
   const descriptionEmpty = description.trim() === '';
+  /** The post's text is a gap when empty, and when over the limit (shortening it is the user's call). */
+  const descriptionGap = descriptionGapOf(
+    description,
+    aiWorkType === 'image' ? PLATFORM_LIMITS.xiaohongshu.bodyMaxChars : null,
+  );
 
   const missing = useMemo(
     () => missingFields(fillRules, platform, aiValues, aiWorkType, canCover),
@@ -327,12 +333,16 @@ export function useAdaptAi(input: AdaptAiInput) {
   /** What each platform still lacks, from the live values of the one being edited. */
   const platformStates = platforms.map((p) => {
     const st = platformState(fillRules, p, valuesOf(p), aiWorkType, canCover);
-    const extra = hasWorkDescription(p) && descriptionEmpty ? 1 : 0;
+    const extra = hasWorkDescription(p) && descriptionGap.gap ? 1 : 0;
     const count = st.fields.length + extra;
     let status: string;
     if (count === 0) status = af('statusDone');
     else if (count > 1) status = af('statusMany', { count });
-    else if (st.only === undefined) status = af('statusMissing', { field: af('descLabel') });
+    else if (st.only === undefined)
+      status =
+        descriptionGap.over > 0
+          ? af('statusOver', { field: af('descLabel'), over: descriptionGap.over })
+          : af('statusMissing', { field: af('descLabel') });
     else {
       const word = fieldWordsFor(p, st.only.field);
       status =

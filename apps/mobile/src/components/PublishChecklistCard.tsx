@@ -178,7 +178,7 @@ export function PublishChecklistCard({
   }, [checklist, hasAutoExpanded]);
 
   const rows = checklistRows(checklist?.items ?? [], workType ?? '');
-  const summary = checklistGaps(rows);
+  const summary = checklistGaps(rows, workType ?? '');
   const blockingCount = summary.blocking;
   const suggestionCount = rows.filter(
     (i) => i.level === 'suggestion' || i.level === 'unverified',
