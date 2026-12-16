@@ -825,6 +825,26 @@ export class AiService {
     return recovers ? withCutOffRetry(one) : one;
   }
 
+  /** Waits before the `n`th try again of a call the provider had no room for. */
+  async pause(n: number, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', done);
+        resolve();
+      };
+      const timer = setTimeout(done, this.retryBaseMs * 2 ** (n - 1));
+      signal.addEventListener('abort', done);
+    });
+    signal.throwIfAborted();
+  }
+
+  /** What `submit` with this task would say it can cost at most. */
+  estimateTask(request: CreateAiJobRequest, task: AiTask): AiCostEstimate {
+    return this.estimate(this.withRoom(CreateAiJobRequestSchema.parse(request), { task }), task);
+  }
+
   /** The most one call can cost. */
   estimateCall(request: CreateAiJobRequest): AiCostEstimate {
     const req = CreateAiJobRequestSchema.parse(request);

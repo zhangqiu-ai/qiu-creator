@@ -1,5 +1,7 @@
 import {
   AcceptRewriteRequestSchema,
+  AiEstimateResponseSchema,
+  CoverFramesResponseSchema,
   ErrorResponseSchema,
   IDEMPOTENCY_KEY_HEADER,
   IDEMPOTENT_REPLAYED_HEADER,
@@ -145,7 +147,7 @@ export function registerAiTextRoutes(
     {
       schema: {
         description:
-          'Queue a rewrite candidate (polish / shorten / expand / tone / custom) of the whole text or a selection of the current revision, which becomes the job’s `source_revision`. Nothing is written until accepted.' +
+          'Queue a rewrite candidate (polish / shorten / expand / tone / custom) of the whole text or a selection of the current revision, which becomes the job’s `source_revision`, or (`continue`, QC-268) more text after its end. Nothing is written until accepted; only `draft` writes into an empty article by itself. `target_chars`: about how long a draft or continuation should be.' +
           DEDUPE_NOTE,
         params: WorkIdParamsSchema,
         body: RewriteRequestSchema,
@@ -163,6 +165,38 @@ export function registerAiTextRoutes(
         reply,
       );
     },
+  );
+
+  app.post(
+    '/api/v1/works/:id/ai/rewrite/estimate',
+    {
+      schema: {
+        description:
+          'The most that `POST …/ai/rewrite` with the same body can cost (an answer cut off and asked again included) and the month’s budget. Sends nothing. `estimate.max_cost_usd` null: the price is not known.',
+        params: WorkIdParamsSchema,
+        body: RewriteRequestSchema,
+        response: {
+          200: AiEstimateResponseSchema,
+          409: ErrorResponseSchema,
+          413: ErrorResponseSchema,
+          ...errorResponses,
+        },
+      },
+    },
+    (req) => text.estimateRewrite(req.params.id, req.body),
+  );
+
+  app.get(
+    '/api/v1/works/:id/ai/cover-frames',
+    {
+      schema: {
+        description:
+          'AI 挑一格 (QC-268): the moments the analysis of the work’s video suggests as a cover. Calls no AI and writes nothing; `analyzed: false` when there is no analysis yet.',
+        params: WorkIdParamsSchema,
+        response: { 200: CoverFramesResponseSchema, ...errorResponses },
+      },
+    },
+    (req) => extract.coverFrames(req.params.id),
   );
 
   app.post(

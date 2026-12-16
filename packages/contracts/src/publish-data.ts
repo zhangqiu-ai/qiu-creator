@@ -90,8 +90,9 @@ export const ExtractPublishDataRequestSchema = z
       .max(4)
       .optional(),
     /**
-     * QC-266: also write the work's own title or description (image and video
-     * works; 小紅書 posts the description), before the platforms. A field with
+     * QC-266: also write the work's own title (any work) or description
+     * (image and video works; 小紅書 posts it), before the platforms. With
+     * `targets: []` it is the one field `optimize`, `shorten` and `another` take. A field with
      * the user's own text is skipped unless `explicit`. Needs `base_revision`.
      */
     work_fields: z.array(WorkTextFieldSchema).min(1).max(2).optional(),
@@ -223,6 +224,8 @@ export const WorkTextFieldResultSchema = z.object({
   limit: z.number().int().nonnegative().optional(),
   actual: z.number().int().nonnegative().optional(),
   rewrites: z.number().int().nonnegative().optional(),
+  /** QC-268, conversation only: the author gave this text, and it had to be shortened to fit. */
+  shortened: z.boolean().optional(),
 });
 export type WorkTextFieldResult = z.infer<typeof WorkTextFieldResultSchema>;
 
@@ -256,6 +259,8 @@ export const ExtractFieldResultSchema = z.object({
   actual: z.number().int().nonnegative().optional(),
   /** How often this field was sent back for a rewrite. */
   rewrites: z.number().int().nonnegative().optional(),
+  /** QC-268, conversation only: the author gave this text, and it had to be shortened to fit. */
+  shortened: z.boolean().optional(),
 });
 export type ExtractFieldResult = z.infer<typeof ExtractFieldResultSchema>;
 
@@ -382,6 +387,26 @@ export const ExtractEstimateResponseSchema = AiEstimateResponseSchema.extend({
   model_no_vision: z.boolean(),
 });
 export type ExtractEstimateResponse = z.infer<typeof ExtractEstimateResponseSchema>;
+
+/**
+ * `GET /api/v1/works/:id/ai/cover-frames` (QC-268 AI 挑一格): the moments of the
+ * work's video its analysis suggests as a cover, best first. Free: it calls no
+ * AI and writes nothing; the App captures the frame and saves it as the work's
+ * cover. `analyzed: false`: no analysis to pick from yet (`items` is empty).
+ */
+export const CoverFramesResponseSchema = z.object({
+  /** The work's video; null: it has none. */
+  asset_id: IdSchema.nullable(),
+  analyzed: z.boolean(),
+  items: z.array(
+    z.object({
+      time_seconds: z.number().nonnegative(),
+      label: z.string(),
+      description: z.string(),
+    }),
+  ),
+});
+export type CoverFramesResponse = z.infer<typeof CoverFramesResponseSchema>;
 
 /** Fields a platform has. */
 export function platformFields(platform: Platform): PublishField[] {

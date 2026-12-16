@@ -441,6 +441,14 @@ export type RewriteMode = z.infer<typeof RewriteModeSchema>;
 export const RewriteJobModeSchema = z.enum([...RewriteModeSchema.options, 'draft']);
 export type RewriteJobMode = z.infer<typeof RewriteJobModeSchema>;
 
+/**
+ * What can be asked of `POST …/ai/rewrite`: a job's modes, or `continue`
+ * (QC-268 接著往下寫). Its job says `mode: 'custom'` with `continues: true`:
+ * installed apps read jobs with the modes they know.
+ */
+export const RewriteRequestModeSchema = z.enum([...RewriteJobModeSchema.options, 'continue']);
+export type RewriteRequestMode = z.infer<typeof RewriteRequestModeSchema>;
+
 export const AiTaskSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('platform_suggestions'),
@@ -473,6 +481,10 @@ export const AiTaskSchema = z.discriminatedUnion('type', [
     tone: z.string().nullable(),
     instruction: z.string().nullable(),
     range: z.object({ start: z.number().int(), end: z.number().int() }),
+    /** QC-268: more text after the end; nothing of the original is rewritten. */
+    continues: z.literal(true).optional(),
+    /** QC-268: about how many characters were asked for (`draft`, `continue`). */
+    target_chars: z.number().int().positive().optional(),
     ...LanguageMarks,
   }),
   z.object({

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import {
   AiProviderSchema,
   CreateAiJobResponseSchema,
-  RewriteJobModeSchema,
+  RewriteRequestModeSchema,
   SuggestionFieldSchema,
 } from './ai.js';
 import {
@@ -118,9 +118,12 @@ export const RewriteRequestSchema = z
     ...AiRunSchema,
     /**
      * Optional with `prompt_id` (then `custom`, or the built-in's own mode).
-     * `draft` (QC-161 G9): see `RewriteRequestSchema`.
+     * `draft` (QC-161 G9): see `DraftOutcomeSchema`. `continue` (QC-268
+     * 接著往下寫): more text after the end, in the language and voice of what
+     * is there. Nothing is written: `text` is the new part alone, `range` is
+     * empty and at the end, `full_markdown` holds both, to accept as usual.
      */
-    mode: RewriteJobModeSchema.optional(),
+    mode: RewriteRequestModeSchema.optional(),
     /** Target tone for `tone`, e.g. 「輕鬆口語」. */
     tone: z.string().trim().min(1).max(100).optional(),
     /** Extra instruction; required for `custom`, optional otherwise. */
@@ -133,6 +136,12 @@ export const RewriteRequestSchema = z
       .object({ start: z.number().int().nonnegative(), end: z.number().int().positive() })
       .refine((s) => s.end > s.start, 'selection.end must be after selection.start')
       .optional(),
+    /**
+     * QC-268, `draft` and `continue`: about how many characters to write
+     * (短 300, 中 800, 長 1500). A goal for the model, not a limit: the text is
+     * never cut to it.
+     */
+    target_chars: z.number().int().min(50).max(5000).optional(),
     /**
      * QC-161 G9, `draft` only: the work revision the user saw empty; another
      * current revision is 409 `revision_conflict` and nothing is queued.
@@ -160,6 +169,16 @@ export const RewriteRequestSchema = z
       (r.selection === undefined && r.tone === undefined && r.prompt_id === undefined),
     { message: 'a draft takes only an instruction', path: ['mode'] },
   )
+  .refine(
+    (r) =>
+      r.mode !== 'continue' ||
+      (r.selection === undefined && r.tone === undefined && r.prompt_id === undefined),
+    { message: 'continue takes only an instruction and target_chars', path: ['mode'] },
+  )
+  .refine((r) => r.target_chars === undefined || r.mode === 'draft' || r.mode === 'continue', {
+    message: 'target_chars is for draft and continue',
+    path: ['target_chars'],
+  })
   .refine((r) => r.base_revision === undefined || r.mode === 'draft', {
     message: 'base_revision is for draft (rewrites are accepted against their source)',
     path: ['base_revision'],
