@@ -137,6 +137,11 @@ const messages = {
     '已写入，比建议长度多 {over} 个',
     'Written, {over} over the suggested length',
   ],
+  outLayoutLost: [
+    'AI 把分段接成了一行，沒有寫入。可以再試一次，或自己刪減。',
+    'AI 把分段接成了一行，没有写入。可以再试一次，或自己删减。',
+    'The AI ran the paragraphs into one line, so nothing was written. Try again, or cut it yourself.',
+  ],
   outCreditsLeftOut: [
     '已寫入，沒有附上配樂授權說明，發布前請自己加上',
     '已写入，没有附上配乐授权说明，发布前请自己加上',
