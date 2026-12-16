@@ -49,3 +49,15 @@ export function checklistGaps(
   }
   return { gaps, adviceOnly, blocking };
 }
+
+/**
+ * The badge a suggestion row wears. An image post's description (id body) past its limit is
+ * counted in 「還差」, so it says so; it is not the 「建議」 an article's long body is.
+ */
+export function suggestionBadge(
+  item: Pick<PublishCheckItem, 'id' | 'code' | 'level'>,
+  workType: string,
+): 'gap' | 'advice' | null {
+  if (item.level !== 'suggestion') return null;
+  return workType === 'image' && item.id === 'body' && item.code === 'too_long' ? 'gap' : 'advice';
+}

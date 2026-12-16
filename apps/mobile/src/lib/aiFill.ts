@@ -1,3 +1,4 @@
+import { countWords } from './wordCount.ts';
 import type {
   AiJobRecord,
   AiProvider,
@@ -590,7 +591,8 @@ export interface FillBatch {
  */
 export function buildPlanBatches(input: {
   picks: readonly PlanPick[];
-  workDescription?: { workRevision: string } | undefined;
+  /** `shorten`: the description is over its limit, so it is cut to it (a request of its own). */
+  workDescription?: { workRevision: string; shorten?: number | null | undefined } | undefined;
   provider: AiProvider;
   model?: string | undefined;
   language?: ExtractPublishDataRequest['language'];
@@ -605,16 +607,33 @@ export function buildPlanBatches(input: {
   const targets = new Map<Platform, PublishField[]>();
   for (const pick of fills)
     targets.set(pick.platform, [...(targets.get(pick.platform) ?? []), pick.field]);
+  const shortenDescription =
+    input.workDescription?.shorten !== undefined && input.workDescription.shorten !== null
+      ? input.workDescription
+      : undefined;
+  const fillDescription = shortenDescription === undefined ? input.workDescription : undefined;
   const request = buildFillAllRequest({
     targets: [...targets].map(([platform, fields]) => ({ platform, fields })),
-    workDescription: input.workDescription,
+    workDescription: fillDescription,
     ...common,
   });
+  if (shortenDescription !== undefined) {
+    batches.push({
+      request: buildDescriptionRequest({
+        platform: 'xiaohongshu',
+        workRevision: shortenDescription.workRevision,
+        hasText: true,
+        shorten: shortenDescription.shorten ?? null,
+        ...common,
+      }),
+      slots: ['work:description'],
+    });
+  }
   if (request !== null) {
     batches.push({
       request,
       slots: [
-        ...(input.workDescription !== undefined ? ['work:description'] : []),
+        ...(fillDescription !== undefined ? ['work:description'] : []),
         ...fills.map((p) => `${p.platform}:${p.field}`),
       ],
     });
@@ -865,9 +884,9 @@ export function buildDocRequest(
   };
 }
 
-/** Characters as people count them: no punctuation, no spaces. */
+/** Characters as Mac counts them (`countWords`), so every screen gives one number. */
 export function writtenChars(text: string): number {
-  return Array.from(text.replace(/[\p{P}\s]/gu, '')).length;
+  return countWords(text);
 }
 
 /** The work's own title: optimized in place, one request with no platform fields. */
@@ -890,4 +909,34 @@ export function buildTitleRequest(
     ...(input.model !== undefined ? { model: input.model } : {}),
     ...(input.language !== undefined ? { language: input.language } : {}),
   };
+}
+
+/** One thing 「全部撤銷」 takes back: a platform's fields written by one job. */
+export interface UndoAllChange {
+  platform: Platform;
+  jobId: string;
+  fields: PublishField[];
+}
+
+/**
+ * The platform fields an AI run wrote that are still there (not undone), grouped by platform and
+ * job: what 「全部撤銷」 undoes. The work's own description is left to its own undo, which
+ * restores the whole text and is only safe while nothing came after.
+ */
+export function undoAllChanges(
+  slots: Readonly<Record<string, { status: string; jobId?: string; written?: boolean }>>,
+  undone: Readonly<Record<string, true>>,
+): UndoAllChange[] {
+  const out = new Map<string, UndoAllChange>();
+  for (const [key, slot] of Object.entries(slots)) {
+    if (slot.written !== true || slot.status !== 'done' || slot.jobId === undefined) continue;
+    if (undone[key] === true) continue;
+    const [platform, field] = key.split(':');
+    if (platform === undefined || field === undefined || platform === 'work') continue;
+    const id = `${platform}:${slot.jobId}`;
+    const entry = out.get(id) ?? { platform: platform as Platform, jobId: slot.jobId, fields: [] };
+    entry.fields.push(field as PublishField);
+    out.set(id, entry);
+  }
+  return [...out.values()];
 }

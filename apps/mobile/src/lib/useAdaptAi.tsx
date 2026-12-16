@@ -15,7 +15,6 @@ import {
   canUndoWorkWrite,
   descriptionAction,
   descriptionGapOf,
-  descriptionInFillAll,
   hasCoverSource,
   parseTags,
   type PlanPick,
@@ -26,6 +25,7 @@ import {
   type FieldOutcome,
   type PlatformValues,
   fixBarFor,
+  undoAllChanges,
   type FillBatch,
   type FillKind,
   type RunErrorKey,
@@ -307,7 +307,6 @@ export function useAdaptAi(input: AdaptAiInput) {
   /** Image works on 小紅書: the post's text is the work's own description. */
   const hasWorkDescription = (p: CreatorPlatform): boolean =>
     aiWorkType === 'image' && p === 'xiaohongshu';
-  const descriptionEmpty = description.trim() === '';
   /** The post's text is a gap when empty, and when over the limit (shortening it is the user's call). */
   const descriptionGap = descriptionGapOf(
     description,
@@ -357,7 +356,7 @@ export function useAdaptAi(input: AdaptAiInput) {
   });
 
   /** What 「AI 補齊」 counts on this platform. */
-  const fillCount = missing.length + (hasWorkDescription(platform) && descriptionEmpty ? 1 : 0);
+  const fillCount = missing.length + (hasWorkDescription(platform) && descriptionGap.gap ? 1 : 0);
   const othersNeed = platformStates.some((x) => x.platform !== platform && x.todo);
 
   // ---- the plan sheet: scope, ticks, cost ----
@@ -378,7 +377,7 @@ export function useAdaptAi(input: AdaptAiInput) {
       const values = valuesOf(p);
       const coverOk = coverSourceOf(p);
       const lack = new Set<string>(missingFields(fillRules, p, values, aiWorkType, coverOk));
-      if (hasWorkDescription(p) && descriptionInFillAll(description)) lack.add('description');
+      if (hasWorkDescription(p) && descriptionGap.gap) lack.add('description');
       const order: string[] = ['title'];
       if (hasWorkDescription(p)) order.push('description');
       if (fillRules.hasSummary(p)) order.push('summary');
@@ -408,6 +407,11 @@ export function useAdaptAi(input: AdaptAiInput) {
         else if (field === 'tags') say = af('planTagsRow');
         else if (field === 'cover')
           say = af(aiWorkType === 'video' ? 'planCoverRow' : 'planCoverRowPicture');
+        else if (field === 'description' && descriptionGap.over > 0)
+          say = af('planShortenRow', {
+            actual: Array.from(description).length,
+            limit: PLATFORM_LIMITS.xiaohongshu.bodyMaxChars ?? 0,
+          });
         else if (field === 'description')
           say = aiWorkType === 'image' ? af('planWriteImages') : af('planWriteBody');
         else say = af('planWrite');
@@ -441,7 +445,8 @@ export function useAdaptAi(input: AdaptAiInput) {
     variants,
     work,
     description,
-    descriptionEmpty,
+    descriptionGap.gap,
+    descriptionGap.over,
     unpicked,
   ]);
   const planItems = plan.items;
@@ -458,13 +463,19 @@ export function useAdaptAi(input: AdaptAiInput) {
       const desc = chosen.some((i) => i.key.endsWith(':description'));
       return buildPlanBatches({
         picks,
-        workDescription: desc && revision !== null ? { workRevision: revision } : undefined,
+        workDescription:
+          desc && revision !== null
+            ? {
+                workRevision: revision,
+                shorten: descriptionGap.over > 0 ? PLATFORM_LIMITS.xiaohongshu.bodyMaxChars : null,
+              }
+            : undefined,
         provider: choice.provider,
         model: choice.model,
         language: aiSetup.language,
       });
     },
-    [aiSetup.choice, aiSetup.language, planItems, plan.picks],
+    [aiSetup.choice, aiSetup.language, planItems, plan.picks, descriptionGap.over],
   );
 
   useEffect(() => {
@@ -625,6 +636,53 @@ export function useAdaptAi(input: AdaptAiInput) {
     },
     [aiFill.slots, usedSlots, activeVariant, client, workId, platform, reloadVariants],
   );
+
+  const changesToUndo = undoAllChanges(
+    Object.fromEntries(
+      Object.entries(aiFill.slots).map(([k, v]) => [
+        k,
+        {
+          status: v.status,
+          ...(v.jobId !== undefined ? { jobId: v.jobId } : {}),
+          written: v.result?.status === 'written',
+        },
+      ]),
+    ),
+    undoneSlots,
+  );
+  const undoAllCount = changesToUndo.reduce((n, c) => n + c.fields.length, 0);
+  /** 「全部撤銷」: every field the last AI runs wrote, one platform and job at a time. */
+  const undoAll = (): void => {
+    void (async () => {
+      const revisions = new Map(variants.map((v) => [v.platform, v.revision] as const));
+      try {
+        for (const change of changesToUndo) {
+          const base = revisions.get(change.platform);
+          if (base === undefined) continue;
+          const res = await client.variants.undo(workId, {
+            changes: [
+              {
+                platform: change.platform,
+                base_revision: base,
+                ai_job_id: change.jobId,
+                fields: change.fields,
+              },
+            ],
+          });
+          const next = res.items[0]?.variant;
+          if (next != null) revisions.set(change.platform, next.revision);
+          setUndoneSlots((prev) => ({
+            ...prev,
+            ...Object.fromEntries(change.fields.map((f) => [slotOf(change.platform, f), true])),
+          }));
+        }
+      } catch {
+        setError(af('undoFailed'));
+      } finally {
+        reloadVariants();
+      }
+    })();
+  };
 
   const renderAiBar = (field: PublishField): React.JSX.Element => {
     const slot = aiFill.slots[slotOf(platform, field)];
@@ -832,6 +890,8 @@ export function useAdaptAi(input: AdaptAiInput) {
 
   return {
     renderFixFor,
+    undoAllCount,
+    undoAll,
     videoAsk,
     confirmVideo,
     cancelVideo,

@@ -414,6 +414,8 @@ export function WorkDetailScreen({
     startFillAll,
     renderAiBar,
     renderFixFor,
+    undoAllCount,
+    undoAll,
     runErrorText,
     videoAsk: adaptVideoAsk,
     confirmVideo: confirmAdaptVideo,
@@ -517,9 +519,12 @@ export function WorkDetailScreen({
     });
   const titleCounts = countsOf(titleDraft, (p) => PLATFORM_LIMITS[p].titleMaxChars);
   // A picture post on 小紅書 has no summary: its text is the description, up to its body limit.
+  // The other platforms write their own 摘要 for it, so only 小紅書's limit applies to this text.
   const descCounts = countsOf(bodyDraft, (p) =>
-    p === 'xiaohongshu' && work?.type === 'image'
-      ? PLATFORM_LIMITS[p].bodyMaxChars
+    work?.type === 'image'
+      ? p === 'xiaohongshu'
+        ? PLATFORM_LIMITS[p].bodyMaxChars
+        : null
       : PLATFORM_LIMITS[p].summaryMaxChars,
   );
   const imageCounts = platformsForWorkType('image').map((platform) => ({
@@ -1233,6 +1238,19 @@ export function WorkDetailScreen({
   /** The running line and the run's own error, above the fields (adapt and publish). */
   const renderAiNotices = (): React.JSX.Element => (
     <>
+      {undoAllCount > 1 && !aiFill.running && (
+        <View
+          style={[styles.aiError, { backgroundColor: colors.surface, borderColor: colors.line }]}
+          accessibilityRole="summary"
+        >
+          <Text style={[styles.aiErrorText, { color: colors.ink2 }]}>
+            {af('filledN', { count: undoAllCount })}
+          </Text>
+          <Pressable onPress={undoAll} accessibilityRole="button" hitSlop={8}>
+            <Text style={[styles.aiErrorClose, { color: colors.accent }]}>{af('undoAllBtn')}</Text>
+          </Pressable>
+        </View>
+      )}
       {aiFill.run?.error !== null && aiFill.run?.error !== undefined && !aiFill.running && (
         <View
           style={[styles.aiError, { backgroundColor: colors.surface, borderColor: colors.line }]}
@@ -2653,7 +2671,7 @@ export function WorkDetailScreen({
             ? writtenChars(bodyDraft.slice(sel.start, sel.end))
             : null;
         })()}
-        totalChars={writtenChars(displayBody(bodyDraft, titleDraft))}
+        totalChars={writtenChars(bodyDraft)}
         onClose={() => {
           setDocSheetOpen(false);
         }}

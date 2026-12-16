@@ -1,3 +1,4 @@
+import { countWords } from './wordCount.ts';
 import type { Platform, WorkStatus, WorkType } from '@qiu-creator/contracts';
 import { formatBytes as i18nFormatBytes, formatWhen, t } from '../i18n/index.ts';
 
@@ -115,13 +116,9 @@ export function formatRelativeTime(iso: string, now: Date = new Date()): string 
   return formatWhen(iso, now);
 }
 
-/** Count visible words/characters (non-whitespace code points). */
+/** 字 as Mac counts them (CJK characters and Latin/digit runs); one number on every screen. */
 export function countChars(text: string): number {
-  let n = 0;
-  for (const ch of text) {
-    if (!/\s/.test(ch)) n += 1;
-  }
-  return n;
+  return countWords(text);
 }
 
 export function formatBytes(bytes: number): string {
