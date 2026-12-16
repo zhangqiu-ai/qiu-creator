@@ -54,6 +54,8 @@ export interface AdaptAiInput {
   setVariantTitle: (value: string) => void;
   setVariantSummary: (value: string) => void;
   setError: (value: string | null) => void;
+  /** 「用這句」 for the work's own description: save this text as the description (true: saved). */
+  applyDescription?: ((text: string) => Promise<boolean>) | undefined;
   /** Every platform's variant, for what the platform row says about each. */
   variants: readonly VariantView[];
   /** The platforms this work type has, in order. */
@@ -101,6 +103,7 @@ export function useAdaptAi(input: AdaptAiInput) {
     setVariantTitle,
     setVariantSummary,
     setError,
+    applyDescription,
     variants,
     platforms,
     description,
@@ -750,8 +753,20 @@ export function useAdaptAi(input: AdaptAiInput) {
     })();
   }, [descSlot, client, workId, flushWork, openHistory, reloadWork, setError, descKey]);
 
+  const [descUsedJob, setDescUsedJob] = useState<string | null>(null);
+  const descCandidate = descSlot?.result?.candidate;
+  const descJob = descSlot?.jobId;
+  const useDescriptionCandidate = (): void => {
+    if (descCandidate === undefined || applyDescription === undefined) return;
+    void applyDescription(descCandidate).then((saved) => {
+      if (saved) setDescUsedJob(descJob ?? '');
+      else setError(af('undoFailed'));
+    });
+  };
+
   const renderDescriptionBar = (): React.JSX.Element => {
     const slot = descSlot;
+    const candidateUsed = descJob !== undefined && descUsedJob === descJob;
     const written = slot?.status === 'done' && slot.result?.status === 'written' && !descUndone;
     // Undoing here restores the whole work as it was: only direct while nothing came after.
     const direct = canUndoWorkWrite(workRevision, slot?.result?.revision_id);
@@ -768,10 +783,23 @@ export function useAdaptAi(input: AdaptAiInput) {
         busy={slot?.status === 'running'}
         disabled={!online || aiSetup.choice === null || aiSetup.support !== 'yes'}
         onPress={runDescription}
-        outcome={descUndone ? null : slot?.result === undefined ? null : fieldOutcome(slot.result)}
+        outcome={
+          descUndone
+            ? null
+            : candidateUsed
+              ? { key: 'written', tone: 'ok' }
+              : slot?.result === undefined
+                ? null
+                : fieldOutcome(slot.result)
+        }
         onUndo={written ? (direct ? undoDescription : openHistory) : undefined}
         undoLabel={written && !direct ? af('btnHistory') : undefined}
         onRetry={runDescription}
+        onUseCandidate={
+          descCandidate !== undefined && applyDescription !== undefined && !candidateUsed
+            ? useDescriptionCandidate
+            : undefined
+        }
       />
     );
   };

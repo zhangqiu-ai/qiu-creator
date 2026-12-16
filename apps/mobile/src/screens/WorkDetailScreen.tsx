@@ -433,6 +433,21 @@ export function WorkDetailScreen({
     setVariantTitle,
     setVariantSummary,
     setError,
+    applyDescription: async (text) => {
+      if (work === null) return false;
+      const revision = dirty ? await saveWork() : work.current_revision_id;
+      if (revision === null) return false;
+      try {
+        await client.works.patch(work.id, {
+          base_revision: revision,
+          markdown: joinFrontMatter(frontMatter, text),
+        });
+        await loadWork();
+        return true;
+      } catch {
+        return false;
+      }
+    },
     variants,
     platforms: platformsForWorkType(work?.type ?? 'article'),
     description: bodyDraft,

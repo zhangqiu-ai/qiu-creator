@@ -440,6 +440,16 @@ const messages = {
   applyIt: ['套用', '套用', 'Apply'],
   skipIt: ['略過', '略过', 'Skip'],
   undoDone: ['已撤銷', '已撤销', 'Undone'],
+  chatUndone: [
+    '已撤銷，原稿回到這次改寫之前',
+    '已撤销，原稿回到这次改写之前',
+    'Undone; the draft is back as it was',
+  ],
+  cmdTone: ['換個語氣', '换个语气', 'Change the tone'],
+  cmdPrompt: ['套用提示詞', '套用提示词', 'Use a saved prompt'],
+  cmdFill: ['填充{fields}', '填充{fields}', 'Fill {fields}'],
+  cmdOptimize: ['優化{fields}', '优化{fields}', 'Improve {fields}'],
+  cmdFillAll: ['補齊平台資料', '补齐平台资料', 'Fill the platform fields'],
   undoKept: ['已改過的欄位保留不動', '已改过的字段保留不动', 'Fields you changed since were kept'],
   undoFailed: [
     '撤銷失敗，請到版本歷史恢復。',

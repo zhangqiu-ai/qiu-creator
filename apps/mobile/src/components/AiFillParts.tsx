@@ -151,17 +151,19 @@ export function AiFieldBar(props: AiFieldBarProps): React.JSX.Element {
             <Text style={[styles.line, { color: tone }]} numberOfLines={2}>
               {outcomeLine(outcome)}
             </Text>
-            {outcome.key === 'over_limit' && outcome.candidate !== undefined && (
-              <Pressable
-                onPress={props.onUseCandidate}
-                accessibilityRole="button"
-                style={styles.lineAction}
-              >
-                <Text style={[styles.lineActionText, { color: colors.accent }]}>
-                  {af('useCandidate')}
-                </Text>
-              </Pressable>
-            )}
+            {outcome.key === 'over_limit' &&
+              outcome.candidate !== undefined &&
+              props.onUseCandidate !== undefined && (
+                <Pressable
+                  onPress={props.onUseCandidate}
+                  accessibilityRole="button"
+                  style={styles.lineAction}
+                >
+                  <Text style={[styles.lineActionText, { color: colors.accent }]}>
+                    {af('useCandidate')}
+                  </Text>
+                </Pressable>
+              )}
             {RETRYABLE.has(outcome.key) && outcome.candidate === undefined && (
               <Pressable
                 onPress={props.onRetry}

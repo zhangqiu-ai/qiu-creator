@@ -1,5 +1,7 @@
 import { af } from '../i18n/aiFill';
 import { mt } from '../i18n/memory';
+import { ChatMarkdownText } from './ChatMarkdownText';
+import { commandWordsOf, isNearEnd, type CommandWords } from '../lib/companionView';
 import { ChatMemoryControls, Sources, useChatMemory } from './ChatMemoryControls';
 import type {
   AiModelChoice,
@@ -145,6 +147,10 @@ export function AiCompanion({
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<FlatList<ConversationMessage> | null>(null);
+  const [undoneIds, setUndoneIds] = useState<Record<string, true>>({});
+  // Whether the list is at its end: a new reply scrolls there only then.
+  const stickRef = useRef(true);
+  const viewHeightRef = useRef(0);
 
   // Model & language preferences (synced with Mac)
   const [models, setModels] = useState<AiModelItem[]>([]);
@@ -186,6 +192,7 @@ export function AiCompanion({
     setLoading(true);
     try {
       const page = await client.conversation.list(workId, { limit: 60 });
+      stickRef.current = true;
       setMessages(page.items);
       setError(null);
     } catch (err) {
@@ -336,6 +343,7 @@ export function AiCompanion({
         model: selectedModel?.model,
       });
       setDraft('');
+      stickRef.current = true;
       setMessages((prev) => [...prev, response.author, response.assistant]);
       if (response.assistant.result !== null) {
         onWorkMutated();
@@ -490,6 +498,7 @@ export function AiCompanion({
         });
       }
       hapticSuccess();
+      setUndoneIds((prev) => ({ ...prev, [messageId]: true }));
       onWorkMutated();
       void fetchBodyIfNeeded();
       await fetchThread();
@@ -526,7 +535,44 @@ export function AiCompanion({
   const activeBrand =
     selectedModel !== null ? resolveModelBrand(selectedModel.provider, selectedModel.model) : null;
 
+  const wordsFor = (words: CommandWords): string => {
+    switch (words.kind) {
+      case 'chip':
+        return t(
+          words.command === 'polish'
+            ? 'mobile.botChipPolish'
+            : words.command === 'shorten'
+              ? 'mobile.botChipShorten'
+              : words.command === 'expand'
+                ? 'mobile.botChipExpand'
+                : 'mobile.botChipPublishCheck',
+        );
+      case 'tone':
+        return words.tone === '' ? af('cmdTone') : `${af('cmdTone')}：${words.tone}`;
+      case 'prompt':
+        return af('cmdPrompt');
+      case 'extract': {
+        if (words.fields.length === 0) return af('cmdFillAll');
+        const names = words.fields
+          .map((f) =>
+            f === 'title'
+              ? af('fieldTitle')
+              : f === 'summary'
+                ? words.summaryIsMp
+                  ? af('fieldSummaryMp')
+                  : af('fieldSummary')
+                : f === 'tags'
+                  ? af('fieldTags')
+                  : af('fieldCover'),
+          )
+          .join('、');
+        return af(words.optimize ? 'cmdOptimize' : 'cmdFill', { fields: names });
+      }
+    }
+  };
+
   const renderMessage = ({ item }: { item: ConversationMessage }) => {
+    const words = commandWordsOf(item);
     const isAuthor = item.role === 'author';
     const isStreaming = item.status === 'streaming';
     const isFailed = item.status === 'failed';
@@ -572,11 +618,15 @@ export function AiCompanion({
             </View>
           )}
 
-          {item.text !== '' && (
-            <Text style={[styles.msgText, { color: isAuthor ? colors.onAccent : colors.ink }]}>
-              {item.text}
-            </Text>
+          {words !== null && (
+            <Text style={[styles.msgText, { color: colors.onAccent }]}>{wordsFor(words)}</Text>
           )}
+          {item.text !== '' &&
+            (isAuthor ? (
+              <Text style={[styles.msgText, { color: colors.onAccent }]}>{item.text}</Text>
+            ) : (
+              <ChatMarkdownText text={item.text} color={colors.ink} />
+            ))}
 
           {!isAuthor && <Sources uses={item.memory_used} />}
           {isStreaming && item.text === '' && (
@@ -626,9 +676,11 @@ export function AiCompanion({
                 <View style={styles.resultInfo}>
                   <SymbolIcon name="checkmark.circle.fill" size={14} color={colors.ok} />
                   <Text style={[styles.resultTitle, { color: colors.ok }]}>
-                    {item.result.kind === 'body'
-                      ? t('mobile.botAppliedBody')
-                      : t('mobile.botAppliedVariant')}
+                    {undoneIds[item.id] === true
+                      ? af('chatUndone')
+                      : item.result.kind === 'body'
+                        ? t('mobile.botAppliedBody')
+                        : t('mobile.botAppliedVariant')}
                   </Text>
                 </View>
                 {item.result.kind !== 'extract' && (
@@ -645,7 +697,7 @@ export function AiCompanion({
                   </Text>
                 )}
               </View>
-              {item.result.restorable && (
+              {item.result.restorable && undoneIds[item.id] !== true && (
                 <Pressable
                   onPress={() => {
                     if (item.result !== null) {
@@ -891,6 +943,21 @@ export function AiCompanion({
           keyExtractor={(item) => item.id}
           renderItem={renderMessage}
           contentContainerStyle={styles.listContent}
+          onLayout={(e) => {
+            viewHeightRef.current = e.nativeEvent.layout.height;
+          }}
+          onScroll={(e) => {
+            const { contentOffset, contentSize } = e.nativeEvent;
+            stickRef.current = isNearEnd(
+              contentOffset.y,
+              viewHeightRef.current,
+              contentSize.height,
+            );
+          }}
+          scrollEventThrottle={64}
+          onContentSizeChange={() => {
+            if (stickRef.current) listRef.current?.scrollToEnd({ animated: false });
+          }}
           ListEmptyComponent={
             <View style={styles.emptyWrap}>
               <View style={[styles.emptyIcon, { backgroundColor: colors.sunken }]}>

@@ -282,6 +282,8 @@ export function useCreateAi(input: CreateAiInput) {
         action !== 'continue' &&
         rewriteUnchanged(joinFrontMatter(sent.frontMatter, sent.body), result.full_markdown)
       ) {
+        // Not a pending rewrite either: it is never offered again, now or on reopening.
+        void saveDismissedRewrite(workId, done.id);
         inform(t('create.unchanged'), retry);
         return;
       }
@@ -638,6 +640,12 @@ export function useCreateAi(input: CreateAiInput) {
       } else if (found.ready !== null) {
         const result = rewriteOf(found.ready.job);
         if (result === null) return;
+        const here = localTextRef.current();
+        if (rewriteUnchanged(joinFrontMatter(here.frontMatter, here.body), result.full_markdown)) {
+          // It came back as the very text: nothing to apply, so it is not offered.
+          void saveDismissedRewrite(workId, found.ready.job.id);
+          return;
+        }
         setPendingApply(
           (prev) =>
             prev ?? {
@@ -727,6 +735,7 @@ export function useCreateAi(input: CreateAiInput) {
               ? buildTitleRequest({
                   platform,
                   workRevision: revision,
+                  hasText,
                   provider: model.provider,
                   model: model.model,
                   language: aiSetup.language,

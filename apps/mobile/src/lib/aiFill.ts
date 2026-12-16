@@ -875,6 +875,8 @@ export function buildTitleRequest(
   input: ModelPick & {
     platform: Platform;
     workRevision: string;
+    /** An empty or default (「未命名」) title is written fresh: no instruction, as 「AI 補齊」 sends. */
+    hasText?: boolean;
     language?: ExtractPublishDataRequest['language'];
   },
 ): ExtractPublishDataRequest {
@@ -883,8 +885,7 @@ export function buildTitleRequest(
     targets: [],
     work_fields: ['title'],
     base_revision: input.workRevision,
-    instruction: 'optimize',
-    explicit: true,
+    ...(input.hasText === false ? {} : { instruction: 'optimize' as const, explicit: true }),
     provider: input.provider,
     ...(input.model !== undefined ? { model: input.model } : {}),
     ...(input.language !== undefined ? { language: input.language } : {}),
