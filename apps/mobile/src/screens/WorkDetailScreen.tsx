@@ -84,12 +84,21 @@ import {
   type ResolvedWorkAsset,
   type WorkMediaBundle,
 } from '../lib/workMedia';
-import { AiFillSheet } from '../components/AiFillParts';
+import { AiFieldBar, AiFillSheet } from '../components/AiFillParts';
+import { AiBriefCard, AiDocSheet, AiDocStatus, AiNoteLine } from '../components/CreateParts';
 import { VideoFrameCover } from '../components/VideoFrameCover';
 import { isLanUrl, isLoopbackUrl } from '../lib/endpointRouter';
 import { af } from '../i18n/aiFill';
-import { parseTags } from '../lib/aiFill';
+import {
+  buildDraftRequest,
+  canUndoWorkWrite,
+  fieldOutcome,
+  parseTags,
+  writtenChars,
+  type DocLength,
+} from '../lib/aiFill';
 import { useAdaptAi } from '../lib/useAdaptAi';
+import { useCreateAi } from '../lib/useCreateAi';
 import { useVariantDrafts } from '../lib/useVariantDrafts';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
@@ -387,6 +396,107 @@ export function WorkDetailScreen({
       setHistoryOpen(true);
     },
   });
+
+  const [briefText, setBriefText] = useState('');
+  const [briefLength, setBriefLength] = useState<DocLength>('mid');
+  const [briefCost, setBriefCost] = useState<number | null>(null);
+  const [docSheetOpen, setDocSheetOpen] = useState(false);
+  const createAi = useCreateAi({
+    client,
+    workId,
+    work,
+    online: status === 'online',
+    active: stage === 'create',
+    flushWork: async () => {
+      if (work === null) return null;
+      if (!dirty) return work.current_revision_id;
+      return saveWork();
+    },
+    reloadWork: () => {
+      void loadWork();
+    },
+    workRevision: work?.current_revision_id ?? null,
+    selection: () => {
+      if (editorMode !== 'source') return null;
+      const sel = bodySelectionRef.current;
+      if (sel.end <= sel.start) return null;
+      // The service counts from the start of the whole file, front matter included.
+      const prefix = joinFrontMatter(frontMatter, 'x').length - 1;
+      return { start: sel.start + prefix, end: sel.end + prefix };
+    },
+    setError,
+  });
+  const articleBlank = work?.type === 'article' && displayBody(bodyDraft, titleDraft).trim() === '';
+  const draftModel = createAi.aiSetup.choice;
+  const draftRevision = work?.current_revision_id ?? null;
+  useEffect(() => {
+    if (stage !== 'create' || !articleBlank || draftModel === null || draftRevision === null) {
+      return;
+    }
+    let cancelled = false;
+    void client.ai
+      .estimateRewrite(
+        workId,
+        buildDraftRequest({
+          provider: draftModel.provider,
+          model: draftModel.model,
+          baseRevision: draftRevision,
+          brief: briefText,
+          length: briefLength,
+        }),
+      )
+      .then((res) => {
+        if (!cancelled) setBriefCost(res.estimate.max_cost_usd);
+      })
+      .catch(() => {
+        if (!cancelled) setBriefCost(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [stage, articleBlank, draftModel, draftRevision, briefText, briefLength, client, workId]);
+
+  /** The AI button under the work's own title or description, with its undo. */
+  const renderWorkBar = (field: 'title' | 'description'): React.JSX.Element => {
+    const slot = createAi.workSlot(field);
+    const undone = createAi.workUndone(field);
+    const written = slot?.status === 'done' && slot.result?.status === 'written' && !undone;
+    const direct = canUndoWorkWrite(work?.current_revision_id ?? null, slot?.result?.revision_id);
+    const empty = field === 'title' ? titleDraft.trim() === '' : bodyDraft.trim() === '';
+    const word = field === 'title' ? af('fieldTitle') : af('descLabel');
+    return (
+      <AiFieldBar
+        label={empty ? af('btnFill') : af('btnOptimize', { field: word })}
+        busy={slot?.status === 'running'}
+        disabled={!createAi.ready}
+        onPress={() => {
+          createAi.runWorkField(
+            field,
+            platformsForWorkType(work?.type ?? 'article')[0] ?? 'xiaohongshu',
+            !empty,
+          );
+        }}
+        outcome={undone || slot?.result === undefined ? null : fieldOutcome(slot.result)}
+        onUndo={
+          written
+            ? () => {
+                createAi.undoWorkField(field, () => {
+                  setHistoryOpen(true);
+                });
+              }
+            : undefined
+        }
+        undoLabel={written && !direct ? af('btnHistory') : undefined}
+        onRetry={() => {
+          createAi.runWorkField(
+            field,
+            platformsForWorkType(work?.type ?? 'article')[0] ?? 'xiaohongshu',
+            !empty,
+          );
+        }}
+      />
+    );
+  };
 
   const fullMarkdown = useMemo(
     () => joinFrontMatter(frontMatter, bodyDraft),
@@ -1356,6 +1466,10 @@ export function WorkDetailScreen({
                     { backgroundColor: colors.line, height: theme.hairline },
                   ]}
                 />
+                {!articleBlank && createAi.aiSetup.support !== 'no' && renderWorkBar('title')}
+                {createAi.aiSetup.support === 'no' && (
+                  <Text style={[styles.aiProgress, { color: colors.bad }]}>{af('errOldMac')}</Text>
+                )}
 
                 {/* Work Assets Strip */}
                 <WorkAssetsStrip
@@ -1370,6 +1484,37 @@ export function WorkDetailScreen({
                     setInsertModalOpen(true);
                   }}
                 />
+
+                {articleBlank && createAi.aiSetup.support === 'yes' && (
+                  <AiBriefCard
+                    length={briefLength}
+                    onLength={setBriefLength}
+                    brief={briefText}
+                    onBrief={setBriefText}
+                    costUsd={briefCost}
+                    busy={createAi.phase.kind === 'running'}
+                    disabled={!createAi.ready}
+                    onDraft={() => {
+                      createAi.draft(briefText, briefLength);
+                    }}
+                  />
+                )}
+                <AiDocStatus
+                  running={createAi.phase.kind === 'running'}
+                  error={createAi.phase.kind === 'failed' ? createAi.phase.error : null}
+                  onClose={createAi.dismiss}
+                />
+                {createAi.note !== null && createAi.phase.kind !== 'running' && (
+                  <AiNoteLine
+                    text={createAi.note.text}
+                    undoLabel={createAi.canUndo ? af('btnUndo') : af('btnHistory')}
+                    onUndo={() => {
+                      createAi.undo(() => {
+                        setHistoryOpen(true);
+                      });
+                    }}
+                  />
+                )}
 
                 {editorMode === 'visual' ? (
                   <VisualMarkdownView
@@ -1414,7 +1559,32 @@ export function WorkDetailScreen({
                     scrollEnabled={false}
                   />
                 )}
+                {work.type === 'article' && !articleBlank && createAi.aiSetup.support === 'yes' && (
+                  <AiFieldBar
+                    label={af('btnMore')}
+                    busy={createAi.phase.kind === 'running'}
+                    disabled={!createAi.ready}
+                    onPress={() => {
+                      createAi.rewrite('continue');
+                    }}
+                  />
+                )}
+                {work.type !== 'article' &&
+                  createAi.aiSetup.support === 'yes' &&
+                  renderWorkBar('description')}
               </ScrollView>
+
+              {work.type === 'article' && !articleBlank && createAi.aiSetup.support === 'yes' && (
+                <AdaptBottomBar
+                  label={af('docBar')}
+                  disabled={!createAi.ready || createAi.phase.kind === 'running'}
+                  bottomInset={0}
+                  onPress={() => {
+                    hapticSelection();
+                    setDocSheetOpen(true);
+                  }}
+                />
+              )}
 
               {/* Floating Markdown Formatting Bar in Source Mode */}
               {editorMode === 'source' && (
@@ -2153,6 +2323,45 @@ export function WorkDetailScreen({
       />
 
       {/* AI Image Studio Modal for Illustrations (QC-237) */}
+      <AiDocSheet
+        visible={docSheetOpen}
+        selectedChars={(() => {
+          const sel = bodySelectionRef.current;
+          return editorMode === 'source' && sel.end > sel.start
+            ? writtenChars(bodyDraft.slice(sel.start, sel.end))
+            : null;
+        })()}
+        totalChars={writtenChars(displayBody(bodyDraft, titleDraft))}
+        onClose={() => {
+          setDocSheetOpen(false);
+        }}
+        onAction={(action, tone) => {
+          createAi.rewrite(action, tone);
+        }}
+        onImage={() => {
+          setAiImageStudioOpen(true);
+        }}
+        onAdapt={() => {
+          setStage('adapt');
+        }}
+      />
+      <AiFillSheet
+        visible={createAi.consentOpen}
+        platformLabel=""
+        showScope={false}
+        scope="one"
+        onScope={() => undefined}
+        items={[]}
+        onToggle={() => undefined}
+        material=""
+        costUsd={undefined}
+        status={createAi.aiSetup.status}
+        needsConsent
+        consentFailed={createAi.consentFailed}
+        onAgree={createAi.agree}
+        onStart={createAi.agree}
+        onClose={createAi.closeConsent}
+      />
       <AiImageStudioModal
         visible={aiImageStudioOpen}
         onClose={() => {

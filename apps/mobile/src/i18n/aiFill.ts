@@ -11,6 +11,7 @@ const messages = {
   btnShorten: ['縮到 {limit} 字', '缩到 {limit} 字', 'Shorten to {limit}'],
   btnTags: ['補標籤', '补标签', 'Add tags'],
   btnCoverPick: ['AI 挑一格', 'AI 挑一格', 'Pick a frame'],
+  btnCoverPickPicture: ['AI 挑一張', 'AI 挑一张', 'Pick a picture'],
   btnCoverChange: ['換一張', '换一张', 'Try another'],
   btnUndo: ['撤銷', '撤销', 'Undo'],
   btnBusy: ['填寫中…', '填写中…', 'Writing…'],
@@ -55,6 +56,7 @@ const messages = {
   planWrite: ['寫一段', '写一段', 'Write one'],
   planTagsRow: ['挑 3 到 5 個', '挑 3 到 5 个', 'Pick 3 to 5'],
   planCoverRow: ['挑一格', '挑一格', 'Pick a frame'],
+  planCoverRowPicture: ['挑一張', '挑一张', 'Pick a picture'],
   planScopeOne: ['本平台', '本平台', 'This platform'],
   planScopeAll: ['全部平台', '全部平台', 'All platforms'],
   planGo: ['開始填 {count} 項', '开始填 {count} 项', 'Fill {count}'],
@@ -243,6 +245,63 @@ const messages = {
     '没能记下同意，请再试一次。',
     'Could not save your agreement. Try again.',
   ],
+  // Create page
+  briefTitle: ['想寫什麼？', '想写什么？', 'What should it say?'],
+  briefPlaceholder: [
+    '補充重點、對象或口氣；不寫也可以，AI 會照標題寫',
+    '补充重点、对象或口气；不写也可以，AI 会照标题写',
+    'Add key points, the reader or the tone; or leave it empty and AI writes from the title',
+  ],
+  lenShort: ['短', '短', 'Short'],
+  lenMid: ['中', '中', 'Medium'],
+  lenLong: ['長', '长', 'Long'],
+  briefCost: [
+    '約 {chars} 字 · 預估 US${cost}',
+    '约 {chars} 字 · 预估 US${cost}',
+    'About {chars} chars · est. US${cost}',
+  ],
+  btnDraft: ['用 AI 起草', '用 AI 起草', 'Draft with AI'],
+  btnMore: ['接著往下寫', '接着往下写', 'Keep writing'],
+  docBar: ['AI', 'AI', 'AI'],
+  docTitle: ['AI', 'AI', 'AI'],
+  docPolish: ['潤色', '润色', 'Polish'],
+  docShorten: ['縮短', '缩短', 'Shorten'],
+  docExpand: ['補細節', '补细节', 'Add detail'],
+  docTone: ['換個語氣…', '换个语气…', 'Change the tone…'],
+  docImage: ['配一張圖…', '配一张图…', 'Add a picture…'],
+  docAdapt: ['填各平台的標題和描述…', '填各平台的标题和描述…', 'Fill each platform…'],
+  toneCasual: ['輕鬆口語', '轻松口语', 'Casual'],
+  toneFormal: ['正式', '正式', 'Formal'],
+  toneWarm: ['親切', '亲切', 'Warm'],
+  docScopeAll: [
+    '整篇 · {chars} 字。先選一段，就只改那一段。',
+    '整篇 · {chars} 字。先选一段，就只改那一段。',
+    'Whole text · {chars} chars. Select a passage first to change only that.',
+  ],
+  docScopeSel: [
+    '選中 {chars} 字，只改這一段。',
+    '选中 {chars} 字，只改这一段。',
+    '{chars} chars selected: only that passage changes.',
+  ],
+  docRunning: ['AI 正在寫…', 'AI 正在写…', 'AI is writing…'],
+  noteDrafted: ['AI 起草好了', 'AI 起草好了', 'AI wrote a draft'],
+  noteMore: ['AI 接著寫了 {chars} 字', 'AI 接着写了 {chars} 字', 'AI added {chars} chars'],
+  noteRewrote: ['AI 改好了', 'AI 改好了', 'AI changed the text'],
+  draftSkipped: [
+    '你剛剛寫了內容，所以沒有蓋掉。',
+    '你刚刚写了内容，所以没有盖掉。',
+    'You just wrote something, so the draft was not written over it.',
+  ],
+  docNothing: [
+    '先寫一點內容，AI 才有東西可改。',
+    '先写一点内容，AI 才有东西可改。',
+    'Write something first; AI needs text to work on.',
+  ],
+  acceptConflict: [
+    '改好後內容又變了，沒有寫入。請再試一次。',
+    '改好后内容又变了，没有写入。请再试一次。',
+    'The text changed meanwhile, so nothing was written. Try again.',
+  ],
   undoDone: ['已撤銷', '已撤销', 'Undone'],
   undoKept: ['已改過的欄位保留不動', '已改过的字段保留不动', 'Fields you changed since were kept'],
   undoFailed: [
@@ -253,6 +312,7 @@ const messages = {
 } as const satisfies Record<string, Copy>;
 
 type Key = keyof typeof messages;
+
 type Fields<S extends string> = S extends `${string}{${infer Name}}${infer Rest}`
   ? Name | Fields<Rest>
   : never;
@@ -268,4 +328,30 @@ export function af<K extends Key>(
   const text = messages[key][index[getLocale()]];
   const values: Record<string, string | number> | undefined = args[0];
   return values ? text.replace(/\{(\w+)\}/gu, (_, name: string) => String(values[name])) : text;
+}
+
+/** What a failed run says, by its error key. */
+export function runErrorTextOf(key: string): string {
+  switch (key) {
+    case 'no_material':
+      return af('errNoMaterial');
+    case 'no_vision':
+      return af('errNoVision');
+    case 'revision_conflict':
+      return af('errConflict');
+    case 'no_key':
+      return af('errNoKey');
+    case 'consent':
+      return af('errConsent');
+    case 'budget':
+      return af('errBudget');
+    case 'timeout':
+      return af('errTimeout');
+    case 'offline':
+      return af('errOffline');
+    case 'old_mac':
+      return af('errOldMac');
+    default:
+      return af('errOther');
+  }
 }

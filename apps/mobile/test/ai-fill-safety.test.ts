@@ -3,7 +3,10 @@ import { test } from 'node:test';
 import type { AiJobRecord } from '@qiu-creator/contracts';
 import {
   batchKeyName,
+  buildDocRequest,
+  buildDraftRequest,
   buildPlanBatches,
+  buildTitleRequest,
   canUndoWorkWrite,
   FillGuard,
   fixBarFor,
@@ -11,6 +14,7 @@ import {
   requestFingerprint,
   slotStatesFromJob,
   slotsFromTask,
+  writtenChars,
 } from '../src/lib/aiFill.ts';
 import { dirtyFieldsOf, syncDraft, variantPatchOf, withLive } from '../src/lib/variantDraft.ts';
 
@@ -290,4 +294,73 @@ void test('a check the App does not know gets no AI bar', () => {
     }),
     null,
   );
+});
+
+// the create page's requests
+void test('a draft is asked against the empty revision with the length and brief', () => {
+  assert.deepEqual(
+    buildDraftRequest({
+      provider: 'openai',
+      model: 'm',
+      baseRevision: 'rev-1',
+      brief: '  写给新手  ',
+      length: 'long',
+    }),
+    {
+      provider: 'openai',
+      model: 'm',
+      mode: 'draft',
+      base_revision: 'rev-1',
+      target_chars: 1500,
+      instruction: '写给新手',
+    },
+  );
+  const bare = buildDraftRequest({
+    provider: 'openai',
+    baseRevision: 'r',
+    brief: ' ',
+    length: 'short',
+  });
+  assert.equal('instruction' in bare, false);
+  assert.equal(bare.target_chars, 300);
+});
+
+void test('a rewrite takes the selection only when there is one, and continue never does', () => {
+  const base = { provider: 'openai' as const };
+  assert.equal(
+    'selection' in buildDocRequest({ ...base, action: 'polish', selection: null }),
+    false,
+  );
+  assert.equal(
+    'selection' in buildDocRequest({ ...base, action: 'polish', selection: { start: 4, end: 4 } }),
+    false,
+  );
+  assert.deepEqual(
+    buildDocRequest({ ...base, action: 'shorten', selection: { start: 2, end: 9 } }).selection,
+    {
+      start: 2,
+      end: 9,
+    },
+  );
+  const more = buildDocRequest({ ...base, action: 'continue', selection: { start: 2, end: 9 } });
+  assert.equal('selection' in more, false);
+  assert.equal(more.target_chars, 300);
+  assert.equal(buildDocRequest({ ...base, action: 'tone', tone: '亲切' }).tone, '亲切');
+});
+
+void test('the work title is optimized in place with no platform fields', () => {
+  const request = buildTitleRequest({
+    platform: 'xiaohongshu',
+    workRevision: 'rev-2',
+    provider: 'openai',
+  });
+  assert.deepEqual(request.targets, []);
+  assert.deepEqual(request.work_fields, ['title']);
+  assert.equal(request.base_revision, 'rev-2');
+  assert.equal(request.instruction, 'optimize');
+  assert.equal(request.explicit, true);
+});
+
+void test('written characters leave out punctuation and spaces', () => {
+  assert.equal(writtenChars('你好， 世界！ ab'), 6);
 });

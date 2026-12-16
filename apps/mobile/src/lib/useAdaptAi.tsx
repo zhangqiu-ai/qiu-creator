@@ -171,12 +171,12 @@ export function useAdaptAi(input: AdaptAiInput) {
         case 'tags':
           return af('btnTags');
         case 'cover_pick':
-          return af('btnCoverPick');
+          return af(aiWorkType === 'video' ? 'btnCoverPick' : 'btnCoverPickPicture');
         case 'cover_change':
           return af('btnCoverChange');
       }
     },
-    [actionFor, fieldWords],
+    [actionFor, fieldWords, aiWorkType],
   );
 
   /** Run `go` once the provider may be sent to; the notice is asked the first time only. */
@@ -352,7 +352,8 @@ export function useAdaptAi(input: AdaptAiInput) {
             limit: act.limit,
           });
         else if (field === 'tags') say = af('planTagsRow');
-        else if (field === 'cover') say = af('planCoverRow');
+        else if (field === 'cover')
+          say = af(aiWorkType === 'video' ? 'planCoverRow' : 'planCoverRowPicture');
         else if (field === 'description')
           say = aiWorkType === 'image' ? af('planWriteImages') : af('planWriteBody');
         else say = af('planWrite');

@@ -32,6 +32,8 @@ const KEPT: readonly (readonly [string, string])[] = [
   ['platform switcher', '<AdaptPlatformRow'],
   ['publish check fixed in place', 'renderFixFor(item.id, item.level)'],
   ['publish check go-fix kept', 'onJumpToAdapt={handleJumpToAdapt}'],
+  ['create page AI note with undo', '<AiNoteLine'],
+  ['create page doc sheet', '<AiDocSheet'],
   ['publish fix-all bar', 'renderAiBottom(true)'],
 ];
 

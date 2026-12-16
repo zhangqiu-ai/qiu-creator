@@ -4,6 +4,7 @@ import type {
   ExtractPublishDataRequest,
   Platform,
   PublishField,
+  RewriteRequest,
   WorkType,
 } from '@qiu-creator/contracts';
 
@@ -678,4 +679,86 @@ export function batchKeyName(slots: readonly string[]): string {
   let hash = 5381;
   for (const ch of slots.join('+')) hash = ((hash * 33) ^ ch.charCodeAt(0)) >>> 0;
   return `${slots[0] ?? ''}+${String(slots.length - 1)}more-${hash.toString(36)}`;
+}
+
+// ---- the create page: drafting and rewriting the text itself (QC-274) ----
+
+export type DocLength = 'short' | 'mid' | 'long';
+/** About how many characters 短／中／長 ask for (a goal for the model, never a cut). */
+export const DOC_LENGTH_CHARS: Readonly<Record<DocLength, number>> = {
+  short: 300,
+  mid: 800,
+  long: 1500,
+};
+
+export type DocAction = 'continue' | 'polish' | 'shorten' | 'expand' | 'tone';
+
+interface ModelPick {
+  provider: AiProvider;
+  model?: string | undefined;
+}
+
+/** 「用 AI 起草」: the service writes it, against the empty revision the user saw. */
+export function buildDraftRequest(
+  input: ModelPick & { baseRevision: string; brief: string; length: DocLength },
+): RewriteRequest {
+  const brief = input.brief.trim();
+  return {
+    provider: input.provider,
+    ...(input.model !== undefined ? { model: input.model } : {}),
+    mode: 'draft',
+    base_revision: input.baseRevision,
+    target_chars: DOC_LENGTH_CHARS[input.length],
+    ...(brief !== '' ? { instruction: brief } : {}),
+  };
+}
+
+/**
+ * Continue, polish, shorten, expand or change the tone of the text, or of the passage
+ * selected (source mode). A collapsed or missing selection is the whole text.
+ */
+export function buildDocRequest(
+  input: ModelPick & {
+    action: DocAction;
+    selection?: { start: number; end: number } | null | undefined;
+    tone?: string | undefined;
+  },
+): RewriteRequest {
+  const sel = input.selection;
+  const selected =
+    input.action !== 'continue' && sel !== null && sel !== undefined && sel.end > sel.start;
+  return {
+    provider: input.provider,
+    ...(input.model !== undefined ? { model: input.model } : {}),
+    mode: input.action,
+    ...(input.action === 'continue' ? { target_chars: DOC_LENGTH_CHARS.short } : {}),
+    ...(input.action === 'tone' && input.tone !== undefined ? { tone: input.tone } : {}),
+    ...(selected ? { selection: { start: sel.start, end: sel.end } } : {}),
+  };
+}
+
+/** Characters as people count them: no punctuation, no spaces. */
+export function writtenChars(text: string): number {
+  return Array.from(text.replace(/[\p{P}\s]/gu, '')).length;
+}
+
+/** The work's own title: optimized in place, one request with no platform fields. */
+export function buildTitleRequest(
+  input: ModelPick & {
+    platform: Platform;
+    workRevision: string;
+    language?: ExtractPublishDataRequest['language'];
+  },
+): ExtractPublishDataRequest {
+  return {
+    platform: input.platform,
+    targets: [],
+    work_fields: ['title'],
+    base_revision: input.workRevision,
+    instruction: 'optimize',
+    explicit: true,
+    provider: input.provider,
+    ...(input.model !== undefined ? { model: input.model } : {}),
+    ...(input.language !== undefined ? { language: input.language } : {}),
+  };
 }
