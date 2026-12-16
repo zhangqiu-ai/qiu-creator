@@ -89,6 +89,7 @@ import { VideoFrameCover } from '../components/VideoFrameCover';
 import { isLanUrl, isLoopbackUrl } from '../lib/endpointRouter';
 import { af } from '../i18n/aiFill';
 import { useAdaptAi } from '../lib/useAdaptAi';
+import { useVariantDrafts } from '../lib/useVariantDrafts';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 
@@ -194,9 +195,6 @@ export function WorkDetailScreen({
     if (!allowed.includes(platform)) setPlatform(allowed[0] ?? 'xiaohongshu');
   }, [workType, platform]);
   const [variants, setVariants] = useState<VariantView[]>([]);
-  const [variantTitle, setVariantTitle] = useState('');
-  const [variantSummary, setVariantSummary] = useState('');
-  const [variantTagsText, setVariantTagsText] = useState('');
   const [variantSaving, setVariantSaving] = useState(false);
   const [variantSavedNote, setVariantSavedNote] = useState<{
     kind: 'saved' | 'cover';
@@ -313,12 +311,24 @@ export function WorkDetailScreen({
   );
 
   useEffect(() => {
-    if (activeVariant === null) return;
-    setVariantTitle(activeVariant.title);
-    setVariantSummary(activeVariant.summary ?? '');
-    setVariantTagsText(activeVariant.tags.join(' '));
     setVariantSavedNote(null);
-  }, [activeVariant]);
+  }, [platform]);
+  const {
+    variantTitle,
+    setVariantTitle,
+    variantSummary,
+    setVariantSummary,
+    variantTagsText,
+    setVariantTagsText,
+    flushDrafts,
+  } = useVariantDrafts({
+    client,
+    workId,
+    variants,
+    setVariants,
+    platform,
+    hasSummary: (p) => PLATFORM_LIMITS[p].summaryMaxChars !== null,
+  });
 
   const {
     aiSetup,
@@ -365,6 +375,15 @@ export function WorkDetailScreen({
     reloadWork: () => {
       void loadWork();
     },
+    flushDrafts,
+    flushWork: async () => {
+      if (work === null) return null;
+      if (!dirty) return work.current_revision_id;
+      return saveWork();
+    },
+    openHistory: () => {
+      setHistoryOpen(true);
+    },
   });
 
   const fullMarkdown = useMemo(
@@ -373,8 +392,8 @@ export function WorkDetailScreen({
   );
 
   const saveWork = useCallback(
-    async (manual = false) => {
-      if (work === null || saving) return;
+    async (manual = false): Promise<string | null> => {
+      if (work === null || saving) return null;
       const cleanTitle = titleDraft.trim() === '' ? work.title : titleDraft.trim();
       setSaving(true);
       setSaveStateKey('mobile.saveSaving');
@@ -395,6 +414,7 @@ export function WorkDetailScreen({
         const refreshedVariants = await client.variants.list(work.id);
         setVariants(refreshedVariants.items);
         void refreshMedia(updated, refreshedVariants.items);
+        return updated.current_revision_id;
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
           hapticWarning();
@@ -431,6 +451,7 @@ export function WorkDetailScreen({
       } finally {
         setSaving(false);
       }
+      return null;
     },
     [work, saving, titleDraft, fullMarkdown, client, status, loadWork, refreshMedia],
   );
@@ -1724,15 +1745,15 @@ export function WorkDetailScreen({
                   style={({ pressed }) => [
                     styles.primaryBtn,
                     {
-                      backgroundColor: v2.actionPrimary,
+                      backgroundColor: colors.sunken,
                       opacity: pressed || variantSaving ? 0.8 : 1,
                     },
                   ]}
                 >
                   {variantSaving ? (
-                    <ActivityIndicator size="small" color={v2.onActionPrimary} />
+                    <ActivityIndicator size="small" color={colors.ink2} />
                   ) : (
-                    <Text style={[styles.primaryBtnText, { color: v2.onActionPrimary }]}>
+                    <Text style={[styles.primaryBtnText, { color: colors.ink }]}>
                       {t('mobile.adaptSaveBtn', { platform: platformLabel(platform) })}
                     </Text>
                   )}

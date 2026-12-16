@@ -67,6 +67,8 @@ export interface AiFieldBarProps {
   onPress: () => void;
   /** Shown after a write: undo this field's last AI change. */
   onUndo?: (() => void) | undefined;
+  /** Another word for the undo button (e.g. 去歷史). */
+  undoLabel?: string | undefined;
   outcome?: FieldOutcome | null | undefined;
   /** `over_limit`: the shortest try, to use as is. */
   onUseCandidate?: (() => void) | undefined;
@@ -122,7 +124,9 @@ export function AiFieldBar(props: AiFieldBarProps): React.JSX.Element {
             style={({ pressed }) => [styles.undoBtn, { opacity: pressed ? 0.5 : 1 }]}
           >
             <SymbolIcon name="arrow.uturn.backward" size={13} color={colors.ink2} />
-            <Text style={[styles.undoText, { color: colors.ink2 }]}>{af('btnUndo')}</Text>
+            <Text style={[styles.undoText, { color: colors.ink2 }]}>
+              {props.undoLabel ?? af('btnUndo')}
+            </Text>
           </Pressable>
         )}
       </View>

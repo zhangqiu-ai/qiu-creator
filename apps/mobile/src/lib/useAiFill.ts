@@ -1,19 +1,25 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import { ApiError } from '@qiu-creator/api-client';
-import type { AiJobRecord, ExtractPublishDataRequest, Platform } from '@qiu-creator/contracts';
+import type { AiJobRecord, Platform } from '@qiu-creator/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { FillGuard, runErrorKey, type FieldRow, type RunErrorKey } from './aiFill.ts';
+import {
+  FillGuard,
+  requestFingerprint,
+  runErrorKey,
+  slotStatesFromJob,
+  slotsFromTask,
+  type FillBatch,
+  type RunErrorKey,
+  type SlotState,
+} from './aiFill.ts';
 import { createIdempotencyKey } from './format.ts';
 
 /** One field of one platform, as the screen names it. */
 export const slotOf = (platform: Platform | 'work', field: string): string =>
   `${platform}:${field}`;
 
-export interface SlotState {
-  status: 'running' | 'done' | 'failed';
-  result?: FieldRow;
-}
+export type { SlotState } from './aiFill.ts';
 
 export interface FillRun {
   jobId: string | null;
@@ -33,37 +39,6 @@ export interface FillRun {
 /** How long a lost connection is waited out before the screen stops following. */
 const FOLLOW_GIVE_UP_MS = 10 * 60 * 1000;
 const POLL_MS = 1200;
-const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
-
-function resultOf(job: AiJobRecord): {
-  fields: FieldRow[];
-  workFields: FieldRow[];
-  before: Partial<Record<Platform, number>>;
-  beforeWork: string | undefined;
-} {
-  const json = job.result?.json;
-  const fields: FieldRow[] = [];
-  let workFields: FieldRow[] = [];
-  let beforeWork: string | undefined;
-  const before: Partial<Record<Platform, number>> = {};
-  if (typeof json === 'object' && json !== null) {
-    const r = json as {
-      platform?: Platform;
-      before_revision?: number;
-      fields?: FieldRow[];
-      platforms?: { platform: Platform; before_revision: number }[];
-      work_fields?: FieldRow[];
-      before_work_revision?: string;
-    };
-    workFields = r.work_fields ?? [];
-    beforeWork = r.before_work_revision;
-    for (const f of r.fields ?? []) fields.push(f);
-    if (r.platform !== undefined && r.before_revision !== undefined)
-      before[r.platform] = r.before_revision;
-    for (const p of r.platforms ?? []) before[p.platform] = p.before_revision;
-  }
-  return { fields, workFields, before, beforeWork };
-}
 
 /**
  * Runs AI fills against the Mac and follows them to the end (QC-274). A field
@@ -84,7 +59,7 @@ export function useAiFill(input: {
   slots: Readonly<Record<string, SlotState>>;
   run: FillRun | null;
   running: boolean;
-  submit: (request: ExtractPublishDataRequest, slots: readonly string[]) => Promise<void>;
+  submit: (batches: readonly FillBatch[]) => Promise<void>;
   dismiss: () => void;
 } {
   const { client, workId, online, supported, onWritten } = input;
@@ -102,54 +77,55 @@ export function useAiFill(input: {
     };
   }, []);
 
-  const apply = useCallback((job: AiJobRecord, names: readonly string[]) => {
-    const { fields, workFields, before, beforeWork } = resultOf(job);
-    const live = job.progress?.fields ?? [];
-    const rows: readonly FieldRow[] = fields.length > 0 ? fields : live;
-    const liveWork = (job.progress as { work_fields?: FieldRow[] } | null | undefined)?.work_fields;
-    const workRows: readonly FieldRow[] = workFields.length > 0 ? workFields : (liveWork ?? []);
-    const next: Record<string, SlotState> = {};
-    let done = 0;
-    for (const name of names) {
-      const [platform, field] = name.split(':') as [Platform | 'work', string];
-      const row =
-        platform === 'work'
-          ? workRows.find((r) => r.field === field)
-          : rows.find((r) => r.field === field && (r.platform ?? platform) === platform);
-      if (row === undefined) {
-        next[name] = { status: 'running' };
-        continue;
+  const apply = useCallback(
+    (job: AiJobRecord, names: readonly string[], offset = 0, all = names) => {
+      const { next, done, finished, before, beforeWork } = slotStatesFromJob(job, names);
+      if (!alive.current) return finished;
+      setSlots((prev) => ({ ...prev, ...next }));
+      setRun({
+        jobId: job.id,
+        slots: all,
+        before,
+        beforeWork,
+        finished,
+        error:
+          finished && job.status !== 'succeeded'
+            ? runErrorKey(job.error_code ?? null, false)
+            : null,
+        errorDetail: job.error_detail ?? undefined,
+        at: Math.min(all.length, offset + done + 1),
+      });
+      return finished;
+    },
+    [],
+  );
+
+  /** The follow ended without an answer: nothing may keep turning for ever. */
+  const settle = useCallback((names: readonly string[], error: RunErrorKey, lost: boolean) => {
+    if (!alive.current) return;
+    setSlots((prev) => {
+      const next: Record<string, SlotState> = {};
+      for (const [name, slot] of Object.entries(prev)) {
+        if (!names.includes(name) || slot.status !== 'running') {
+          next[name] = slot;
+        } else if (!lost) {
+          const field = name.split(':')[1] ?? '';
+          next[name] = { status: 'failed', result: { field, status: 'failed', error_code: null } };
+        }
       }
-      if (row.status === 'pending' || row.status === 'running') {
-        next[name] = { status: 'running' };
-      } else {
-        done += 1;
-        next[name] = {
-          status: row.status === 'failed' ? 'failed' : 'done',
-          result: row,
-        };
-      }
-    }
-    const finished = TERMINAL.has(job.status);
-    if (!alive.current) return finished;
-    setSlots((prev) => ({ ...prev, ...next }));
-    setRun({
-      jobId: job.id,
-      slots: names,
-      before,
-      beforeWork,
-      finished,
-      error:
-        finished && job.status !== 'succeeded' ? runErrorKey(job.error_code ?? null, false) : null,
-      errorDetail: job.error_detail ?? undefined,
-      at: Math.min(names.length, done + 1),
+      return next;
     });
-    return finished;
+    setRun((prev) => (prev === null ? prev : { ...prev, finished: true, error }));
   }, []);
 
   const follow = useCallback(
-    async (jobId: string, names: readonly string[]) => {
-      if (followingJob.current === jobId) return;
+    async (
+      jobId: string,
+      names: readonly string[],
+      offset = 0,
+      all: readonly string[] = names,
+    ): Promise<'done' | 'failed' | 'lost'> => {
+      if (followingJob.current === jobId) return 'done';
       followingJob.current = jobId;
       try {
         const giveUpAt = Date.now() + FOLLOW_GIVE_UP_MS;
@@ -166,27 +142,37 @@ export function useAiFill(input: {
             });
             continue;
           }
-          if (apply(job, names)) {
+          if (apply(job, names, offset, all)) {
             if (job.status === 'succeeded') onWritten();
-            return;
+            return job.status === 'succeeded' ? 'done' : 'failed';
           }
           await new Promise<void>((resolve) => {
             setTimeout(resolve, POLL_MS);
           });
-          if (!alive.current) return;
+          if (!alive.current) return 'lost';
         }
-      } catch {
-        // Connection lost while following: the job keeps running on the Mac.
-        // The next foreground or reconnect picks it up again.
+      } catch (err) {
+        // The service answered with an error, or the connection stayed gone: either
+        // way the fields end in a state (failed, or free to be sent again), never
+        // in a spinner that stays. A job still running is picked up again on
+        // the next foreground or reconnect.
+        if (err instanceof ApiError) {
+          settle(names, 'other', false);
+          return 'failed';
+        }
+        settle(names, 'offline', true);
+        return 'lost';
       } finally {
         if (followingJob.current === jobId) followingJob.current = null;
       }
     },
-    [client, apply, onWritten],
+    [client, apply, onWritten, settle],
   );
 
   const submit = useCallback(
-    async (request: ExtractPublishDataRequest, names: readonly string[]) => {
+    async (batches: readonly FillBatch[]) => {
+      const names = batches.flatMap((b) => b.slots);
+      if (names.length === 0) return;
       if (!supported) {
         setRun({ jobId: null, slots: names, before: {}, finished: true, error: 'old_mac', at: 1 });
         return;
@@ -207,54 +193,91 @@ export function useAiFill(input: {
         ...Object.fromEntries(names.map((n) => [n, { status: 'running' }])),
       }));
       setRun({ jobId: null, slots: names, before: {}, finished: false, error: null, at: 1 });
-      try {
-        const key = guard.keyFor(names.join('+'));
-        const res = await client.ai.extract(workId, request, { idempotencyKey: key });
-        await follow(res.job.id, names);
-        for (const n of names) guard.finish(n);
-        guard.finish(names.join('+'));
-      } catch (err) {
-        const code = err instanceof ApiError ? (err.code ?? null) : null;
-        const lost = !(err instanceof ApiError);
-        for (const n of names) {
-          if (lost) guard.release(n);
-          else guard.finish(n);
+      let offset = 0;
+      for (const batch of batches) {
+        const keyName = batch.slots.join('+');
+        try {
+          // The key belongs to this exact content: a retry of the same request
+          // reuses it, a changed one gets a new key.
+          const key = guard.keyFor(keyName, requestFingerprint(batch.request));
+          const res = await client.ai.extract(workId, batch.request, { idempotencyKey: key });
+          const outcome = await follow(res.job.id, batch.slots, offset, names);
+          for (const n of batch.slots) guard.finish(n);
+          guard.finish(keyName);
+          if (outcome === 'lost') {
+            for (const n of names.slice(offset + batch.slots.length)) guard.release(n);
+            return;
+          }
+          if (outcome === 'failed') {
+            for (const n of names.slice(offset + batch.slots.length)) {
+              guard.finish(n);
+            }
+            if (alive.current) {
+              setSlots((prev) =>
+                Object.fromEntries(
+                  Object.entries(prev).filter(
+                    ([k]) => !names.slice(offset + batch.slots.length).includes(k),
+                  ),
+                ),
+              );
+            }
+            return;
+          }
+        } catch (err) {
+          const code = err instanceof ApiError ? (err.code ?? null) : null;
+          const lost = !(err instanceof ApiError);
+          const rest = names.slice(offset);
+          for (const n of rest) {
+            if (lost) guard.release(n);
+            else guard.finish(n);
+          }
+          if (!lost) guard.finish(keyName);
+          if (!alive.current) return;
+          setSlots((prev) =>
+            Object.fromEntries(Object.entries(prev).filter(([k]) => !rest.includes(k))),
+          );
+          setRun({
+            jobId: null,
+            slots: names,
+            before: {},
+            finished: true,
+            error: runErrorKey(code, lost),
+            errorDetail: err instanceof Error ? err.message : undefined,
+            at: 1,
+          });
+          return;
         }
-        if (!lost) guard.finish(names.join('+'));
-        if (!alive.current) return;
-        setSlots((prev) =>
-          Object.fromEntries(Object.entries(prev).filter(([k]) => !names.includes(k))),
-        );
-        setRun({
-          jobId: null,
-          slots: names,
-          before: {},
-          finished: true,
-          error: runErrorKey(code, lost),
-          errorDetail: err instanceof Error ? err.message : undefined,
-          at: 1,
-        });
+        offset += batch.slots.length;
       }
     },
     [client, workId, online, supported, guard, follow],
   );
 
-  // Back from the background, or back online: pick a job still running up again.
+  // Back from the background, or back online: pick a job still waiting or
+  // running up again (what it covers is on the task the service recorded).
   const resume = useCallback(async () => {
     if (!online) return;
     try {
-      const list = await client.ai.jobs({ work_id: workId, status: 'running' });
-      const job = list.items.find((j) => j.task?.type === 'platform_extract');
+      const [queued, running] = await Promise.all([
+        client.ai.jobs({ work_id: workId, status: 'queued' }),
+        client.ai.jobs({ work_id: workId, status: 'running' }),
+      ]);
+      const job = [...running.items, ...queued.items].find(
+        (j) => j.task?.type === 'platform_extract',
+      );
       if (job === undefined || followingJob.current !== null) return;
-      const names =
-        runSlots.current.length > 0
-          ? runSlots.current
-          : (job.progress?.fields ?? []).map((f) => slotOf(f.platform ?? 'xiaohongshu', f.field));
-      if (names.length > 0) void follow(job.id, names);
+      const task = job.task;
+      if (task?.type !== 'platform_extract') return;
+      const names = slotsFromTask(task);
+      if (names.length === 0) return;
+      const free = names.filter((n) => guard.begin(n));
+      void follow(job.id, names).finally(() => {
+        for (const n of free) guard.finish(n);
+      });
     } catch {
       // Still offline: nothing to resume yet.
     }
-  }, [client, workId, online, follow]);
+  }, [client, workId, online, follow, guard]);
 
   useEffect(() => {
     void resume();

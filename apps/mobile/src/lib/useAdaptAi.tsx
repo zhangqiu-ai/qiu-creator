@@ -11,7 +11,11 @@ import { af } from '../i18n/aiFill';
 import {
   buildFieldRequest,
   buildDescriptionRequest,
-  buildFillAllRequest,
+  buildPlanBatches,
+  canUndoWorkWrite,
+  hasCoverSource,
+  parseTags,
+  type PlanPick,
   fieldAction,
   fieldOutcome,
   missingFields,
@@ -53,6 +57,12 @@ export interface AdaptAiInput {
   workRevision: string | null;
   /** Reload the work after the AI wrote its own description. */
   reloadWork: () => void;
+  /** Save the typed text of these platforms first; anything but 'ok': nothing is sent. */
+  flushDrafts: (platforms: readonly CreatorPlatform[]) => Promise<'ok' | 'conflict' | 'failed'>;
+  /** Save the work's own text first; its revision, or null when it did not save. */
+  flushWork: () => Promise<string | null>;
+  /** Open the version history (an undo that would also undo later edits goes there). */
+  openHistory: () => void;
 }
 
 /**
@@ -89,6 +99,9 @@ export function useAdaptAi(input: AdaptAiInput) {
     description,
     workRevision,
     reloadWork,
+    flushDrafts,
+    flushWork,
+    openHistory,
   } = input;
 
   // AI filling of the adapted fields (QC-274)
@@ -110,14 +123,14 @@ export function useAdaptAi(input: AdaptAiInput) {
   const [pendingFill, setPendingFill] = useState<(() => void) | null>(null);
   const [undoneSlots, setUndoneSlots] = useState<Record<string, true>>({});
   /** Suggestions the user took with 「用這句」: written as the job's, so undoable like a fill. */
-  const [usedSlots, setUsedSlots] = useState<Record<string, true>>({});
+  const [usedSlots, setUsedSlots] = useState<Record<string, string>>({});
   const aiWorkType = work?.type ?? 'article';
 
   const aiValues = useMemo(
     () => ({
       title: variantTitle,
       summary: variantSummary,
-      tags: variantTagsText.split(/[\s,，、#]+/u).filter((x) => x !== ''),
+      tags: parseTags(variantTagsText),
       hasCover: activeVariant?.cover !== null && activeVariant?.cover !== undefined,
     }),
     [variantTitle, variantSummary, variantTagsText, activeVariant],
@@ -179,6 +192,25 @@ export function useAdaptAi(input: AdaptAiInput) {
     [aiSetup.status],
   );
 
+  /** A new run on these slots: what was said about the last one (written, undone) no longer applies. */
+  const clearMarks = useCallback((slots: readonly string[]) => {
+    const drop = <T,>(prev: Record<string, T>): Record<string, T> =>
+      Object.fromEntries(Object.entries(prev).filter(([k]) => !slots.includes(k)));
+    setUndoneSlots(drop);
+    setUsedSlots(drop);
+  }, []);
+
+  /** Typed text is saved before anything is sent, so the AI works on what the user sees. */
+  const saveTypedFirst = useCallback(
+    async (list: readonly CreatorPlatform[]): Promise<boolean> => {
+      const res = await flushDrafts(list);
+      if (res === 'ok') return true;
+      setError(res === 'conflict' ? af('errConflict') : af('saveFirstFailed'));
+      return false;
+    },
+    [flushDrafts, setError],
+  );
+
   const runField = useCallback(
     (field: PublishField, kind?: FillKind) => {
       const choice = aiSetup.choice;
@@ -193,19 +225,39 @@ export function useAdaptAi(input: AdaptAiInput) {
         language: aiSetup.language,
         limit: action.limit,
       });
-      setUndoneSlots((prev) =>
-        Object.fromEntries(Object.entries(prev).filter(([k]) => k !== slotOf(platform, field))),
-      );
+      clearMarks([slotOf(platform, field)]);
       hapticSelection();
       withConsent(() => {
-        void aiFill.submit(request, [slotOf(platform, field)]);
+        void (async () => {
+          if (!(await saveTypedFirst([platform]))) return;
+          await aiFill.submit([{ request, slots: [slotOf(platform, field)] }]);
+        })();
       });
     },
-    [aiSetup.choice, aiSetup.language, actionFor, platform, aiFill, withConsent],
+    [
+      aiSetup.choice,
+      aiSetup.language,
+      actionFor,
+      platform,
+      aiFill,
+      withConsent,
+      clearMarks,
+      saveTypedFirst,
+    ],
   );
 
   // A work with no picture has nothing to pick a cover from.
-  const canCover = aiWorkType === 'video' || (work?.media?.images.length ?? 0) > 0;
+  const coverSourceOf = (p: CreatorPlatform): boolean => {
+    const v = variants.find((x) => x.platform === p);
+    return hasCoverSource({
+      workType: aiWorkType,
+      variantImageCount: v?.images.length ?? 0,
+      coverIsAsset: v?.cover !== null && v?.cover !== undefined && 'asset_id' in v.cover,
+      mediaImageCount: work?.media?.images.length ?? 0,
+      markdown: description,
+    });
+  };
+  const canCover = coverSourceOf(platform);
   /** Image works on 小紅書: the post's text is the work's own description. */
   const hasWorkDescription = (p: CreatorPlatform): boolean =>
     aiWorkType === 'image' && p === 'xiaohongshu';
@@ -263,18 +315,20 @@ export function useAdaptAi(input: AdaptAiInput) {
     setUnpicked(new Set());
   }, [planOpen]);
 
-  const planItems: PlanItem[] = useMemo(() => {
+  const plan = useMemo(() => {
     const out: PlanItem[] = [];
+    const picks: Record<string, PlanPick> = {};
     const ps = scope === 'all' ? platforms : [platform];
     for (const p of ps) {
       const values = valuesOf(p);
-      const lack = new Set<string>(missingFields(fillRules, p, values, aiWorkType, canCover));
+      const coverOk = coverSourceOf(p);
+      const lack = new Set<string>(missingFields(fillRules, p, values, aiWorkType, coverOk));
       if (hasWorkDescription(p) && descriptionEmpty) lack.add('description');
       const order: string[] = ['title'];
       if (hasWorkDescription(p)) order.push('description');
       if (fillRules.hasSummary(p)) order.push('summary');
       order.push('tags');
-      if (canCover) order.push('cover');
+      if (coverOk) order.push('cover');
       for (const field of order) {
         const needs = lack.has(field);
         if (scope === 'all' && !needs) continue;
@@ -301,6 +355,13 @@ export function useAdaptAi(input: AdaptAiInput) {
         else if (field === 'description')
           say = aiWorkType === 'image' ? af('planWriteImages') : af('planWriteBody');
         else say = af('planWrite');
+        if (needs && field !== 'description') {
+          picks[key] = {
+            platform: p,
+            field: field as PublishField,
+            shorten: act !== null && act.kind === 'shorten' ? act.limit : null,
+          };
+        }
         out.push({
           key,
           platform: p,
@@ -314,53 +375,58 @@ export function useAdaptAi(input: AdaptAiInput) {
         });
       }
     }
-    return out;
-  }, [scope, platforms, platform, valuesOf, aiWorkType, canCover, descriptionEmpty, unpicked]);
+    return { items: out, picks };
+  }, [
+    scope,
+    platforms,
+    platform,
+    valuesOf,
+    aiWorkType,
+    variants,
+    work,
+    description,
+    descriptionEmpty,
+    unpicked,
+  ]);
+  const planItems = plan.items;
 
-  const buildPlanRequest = useCallback(() => {
-    const choice = aiSetup.choice;
-    if (choice === null) return null;
-    const chosen = planItems.filter((i) => i.needs && i.checked);
-    const byPlatform = new Map<CreatorPlatform, PublishField[]>();
-    let desc = false;
-    for (const item of chosen) {
-      const field = item.key.slice(item.platform.length + 1);
-      if (field === 'description') {
-        desc = true;
-        continue;
-      }
-      byPlatform.set(item.platform as CreatorPlatform, [
-        ...(byPlatform.get(item.platform as CreatorPlatform) ?? []),
-        field as PublishField,
-      ]);
-    }
-    const request = buildFillAllRequest({
-      targets: [...byPlatform].map(([p, fields]) => ({ platform: p, fields })),
-      workDescription: desc && workRevision !== null ? { workRevision } : undefined,
-      provider: choice.provider,
-      model: choice.model,
-      language: aiSetup.language,
-    });
-    if (request === null) return null;
-    const slots = chosen.map((i) =>
-      i.key.endsWith(':description') ? slotOf('work', 'description') : i.key,
-    );
-    return { request, slots };
-  }, [aiSetup.choice, aiSetup.language, planItems, workRevision]);
+  /** The requests the ticked rows make; `revision` is the one the description is written against. */
+  const buildBatches = useCallback(
+    (revision: string | null) => {
+      const choice = aiSetup.choice;
+      if (choice === null) return [];
+      const chosen = planItems.filter((i) => i.needs && i.checked);
+      const picks = chosen
+        .map((i) => plan.picks[i.key])
+        .filter((p): p is PlanPick => p !== undefined);
+      const desc = chosen.some((i) => i.key.endsWith(':description'));
+      return buildPlanBatches({
+        picks,
+        workDescription: desc && revision !== null ? { workRevision: revision } : undefined,
+        provider: choice.provider,
+        model: choice.model,
+        language: aiSetup.language,
+      });
+    },
+    [aiSetup.choice, aiSetup.language, planItems, plan.picks],
+  );
 
   useEffect(() => {
     if (!planOpen || (aiSetup.status !== null && aiSetup.status.consent === null)) return;
-    const built = buildPlanRequest();
-    if (built === null) {
+    const batches = buildBatches(workRevision);
+    if (batches.length === 0) {
       setPlanCost(undefined);
       return;
     }
     let cancelled = false;
     setPlanCost(undefined);
-    void client.ai
-      .estimateExtract(workId, built.request)
-      .then((res) => {
-        if (!cancelled) setPlanCost(res.total_max_cost_usd ?? res.estimate.max_cost_usd);
+    void Promise.all(batches.map((b) => client.ai.estimateExtract(workId, b.request)))
+      .then((all) => {
+        if (cancelled) return;
+        const costs = all.map((res) => res.total_max_cost_usd ?? res.estimate.max_cost_usd);
+        setPlanCost(
+          costs.some((c) => c === null) ? null : costs.reduce<number>((a, c) => a + (c ?? 0), 0),
+        );
       })
       .catch(() => {
         if (!cancelled) setPlanCost(undefined);
@@ -368,7 +434,7 @@ export function useAdaptAi(input: AdaptAiInput) {
     return () => {
       cancelled = true;
     };
-  }, [planOpen, buildPlanRequest, client, workId, aiSetup.status]);
+  }, [planOpen, buildBatches, client, workId, aiSetup.status, workRevision]);
 
   const togglePlanItem = useCallback((key: string) => {
     setUnpicked((prev) => {
@@ -380,11 +446,35 @@ export function useAdaptAi(input: AdaptAiInput) {
   }, []);
 
   const startFillAll = useCallback(() => {
-    const built = buildPlanRequest();
-    if (built === null) return;
+    const chosen = planItems.filter((i) => i.needs && i.checked);
+    if (chosen.length === 0) return;
+    const involved = [...new Set(chosen.map((i) => i.platform as CreatorPlatform))];
+    const wantsDescription = chosen.some((i) => i.key.endsWith(':description'));
     setPlanOpen(false);
-    void aiFill.submit(built.request, built.slots);
-  }, [buildPlanRequest, aiFill]);
+    void (async () => {
+      if (!(await saveTypedFirst(involved))) return;
+      let revision: string | null = workRevision;
+      if (wantsDescription) {
+        revision = await flushWork();
+        if (revision === null) {
+          setError(af('saveFirstFailed'));
+          return;
+        }
+      }
+      const batches = buildBatches(revision);
+      clearMarks(batches.flatMap((b) => b.slots));
+      await aiFill.submit(batches);
+    })();
+  }, [
+    planItems,
+    saveTypedFirst,
+    flushWork,
+    workRevision,
+    buildBatches,
+    clearMarks,
+    aiFill,
+    setError,
+  ]);
 
   const agreeAndGo = useCallback(() => {
     void aiSetup.agree().then((ok) => {
@@ -420,21 +510,22 @@ export function useAdaptAi(input: AdaptAiInput) {
 
   /** 「用這句」: the suggestion is written as the AI job's own (kept as AI, undoable). */
   const applyCandidate = (field: 'title' | 'summary', candidate: string): void => {
-    const run = aiFill.run;
+    // The suggestion belongs to the job that made it, not to whatever ran last.
+    const jobId = aiFill.slots[slotOf(platform, field)]?.jobId;
     const variant = activeVariant;
     if (variant === null) return;
     if (field === 'title') setVariantTitle(candidate);
     else setVariantSummary(candidate);
-    if (run === null || run.jobId === null) return;
+    if (jobId === undefined) return;
     void client.variants
       .patch(workId, platform, {
         base_revision: variant.revision,
         [field]: candidate,
-        ai_job_id: run.jobId,
+        ai_job_id: jobId,
       })
       .then((next) => {
         setVariants((prev) => prev.map((v) => (v.platform === platform ? next : v)));
-        setUsedSlots((prev) => ({ ...prev, [slotOf(platform, field)]: true }));
+        setUsedSlots((prev) => ({ ...prev, [slotOf(platform, field)]: jobId }));
         setUndoneSlots((prev) =>
           Object.fromEntries(Object.entries(prev).filter(([k]) => k !== slotOf(platform, field))),
         );
@@ -446,16 +537,17 @@ export function useAdaptAi(input: AdaptAiInput) {
 
   const undoField = useCallback(
     (field: PublishField) => {
-      const run = aiFill.run;
+      const key = slotOf(platform, field);
+      const jobId = aiFill.slots[key]?.jobId ?? usedSlots[key];
       const variant = activeVariant;
-      if (run === null || run.jobId === null || variant === null) return;
+      if (jobId === undefined || variant === null) return;
       void client.variants
         .undo(workId, {
           changes: [
             {
               platform,
               base_revision: variant.revision,
-              ai_job_id: run.jobId,
+              ai_job_id: jobId,
               fields: [field],
             },
           ],
@@ -475,13 +567,14 @@ export function useAdaptAi(input: AdaptAiInput) {
           setError(af('undoFailed'));
         });
     },
-    [aiFill.run, activeVariant, client, workId, platform, reloadVariants],
+    [aiFill.slots, usedSlots, activeVariant, client, workId, platform, reloadVariants],
   );
 
   const renderAiBar = (field: PublishField): React.JSX.Element => {
     const slot = aiFill.slots[slotOf(platform, field)];
     const used =
-      usedSlots[slotOf(platform, field)] === true && undoneSlots[slotOf(platform, field)] !== true;
+      usedSlots[slotOf(platform, field)] !== undefined &&
+      undoneSlots[slotOf(platform, field)] !== true;
     const written = used || (slot?.status === 'done' && slot.result?.status === 'written');
     const candidate = slot?.result?.candidate;
     return (
@@ -551,43 +644,65 @@ export function useAdaptAi(input: AdaptAiInput) {
   };
 
   // ---- the work's own description (image works on 小紅書) ----
-  const descSlot = aiFill.slots[slotOf('work', 'description')];
-  const [descUndone, setDescUndone] = useState(false);
+  const descKey = slotOf('work', 'description');
+  const descSlot = aiFill.slots[descKey];
+  const descUndone = undoneSlots[descKey] === true;
   const runDescription = useCallback(() => {
     const choice = aiSetup.choice;
-    if (choice === null || workRevision === null) return;
-    const request = buildDescriptionRequest({
-      platform,
-      workRevision,
-      hasText: description.trim() !== '',
-      provider: choice.provider,
-      model: choice.model,
-      language: aiSetup.language,
-    });
-    setDescUndone(false);
+    if (choice === null) return;
     hapticSelection();
+    clearMarks([descKey]);
     withConsent(() => {
-      void aiFill.submit(request, [slotOf('work', 'description')]);
+      void (async () => {
+        // The description is the text on screen: save it, then write against that revision.
+        const revision = await flushWork();
+        if (revision === null) {
+          setError(af('saveFirstFailed'));
+          return;
+        }
+        const request = buildDescriptionRequest({
+          platform,
+          workRevision: revision,
+          hasText: description.trim() !== '',
+          provider: choice.provider,
+          model: choice.model,
+          language: aiSetup.language,
+        });
+        await aiFill.submit([{ request, slots: [descKey] }]);
+      })();
     });
-  }, [aiSetup.choice, aiSetup.language, workRevision, platform, description, aiFill, withConsent]);
+  }, [
+    aiSetup.choice,
+    aiSetup.language,
+    platform,
+    description,
+    aiFill,
+    withConsent,
+    clearMarks,
+    flushWork,
+    setError,
+    descKey,
+  ]);
 
   const undoDescription = useCallback(() => {
-    const before = aiFill.run?.beforeWork;
+    const before = descSlot?.beforeWork;
     if (before === undefined || workRevision === null) return;
     void client.works
       .restore(workId, before, { base_revision: workRevision })
       .then(() => {
-        setDescUndone(true);
+        setUndoneSlots((prev) => ({ ...prev, [descKey]: true }));
         reloadWork();
       })
       .catch(() => {
         setError(af('undoFailed'));
       });
-  }, [aiFill.run, client, workId, workRevision, reloadWork, setError]);
+  }, [descSlot, client, workId, workRevision, reloadWork, setError, descKey]);
 
   const renderDescriptionBar = (): React.JSX.Element => {
     const slot = descSlot;
     const written = slot?.status === 'done' && slot.result?.status === 'written' && !descUndone;
+    // Undoing here restores the whole work as it was: only direct while nothing came after.
+    const direct = canUndoWorkWrite(workRevision, slot?.result?.revision_id);
     return (
       <AiFieldBar
         label={descriptionEmpty ? af('btnFill') : af('btnOptimize', { field: af('descLabel') })}
@@ -595,7 +710,8 @@ export function useAdaptAi(input: AdaptAiInput) {
         disabled={!online || aiSetup.choice === null || aiSetup.support !== 'yes'}
         onPress={runDescription}
         outcome={descUndone ? null : slot?.result === undefined ? null : fieldOutcome(slot.result)}
-        onUndo={written ? undoDescription : undefined}
+        onUndo={written ? (direct ? undoDescription : openHistory) : undefined}
+        undoLabel={written && !direct ? af('btnHistory') : undefined}
         onRetry={runDescription}
       />
     );

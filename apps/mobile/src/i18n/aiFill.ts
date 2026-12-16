@@ -21,6 +21,12 @@ const messages = {
   fieldCover: ['封面', '封面', 'cover'],
   // Fill-all
   fillAll: ['AI 補齊 {count} 項', 'AI 补齐 {count} 项', 'Fill {count} with AI'],
+  saveFirstFailed: [
+    '先存不了你打的字，所以沒有送出',
+    '先存不了你打的字，所以没有送出',
+    'Your text could not be saved first, so nothing was sent',
+  ],
+  btnHistory: ['去歷史', '去历史', 'History'],
   fillOthers: ['AI 補齊其他平台', 'AI 补齐其他平台', 'Fill the other platforms'],
   fillAllDone: ['已補齊', '已补齐', 'All filled'],
   planTitle: ['AI 補齊', 'AI 补齐', 'Fill with AI'],

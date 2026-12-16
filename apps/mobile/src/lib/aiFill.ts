@@ -1,4 +1,5 @@
 import type {
+  AiJobRecord,
   AiProvider,
   ExtractPublishDataRequest,
   Platform,
@@ -253,6 +254,8 @@ export interface FieldRow {
   reason?: string | null | undefined;
   error_code?: string | null | undefined;
   candidate?: string | undefined;
+  /** A work-field write: the work revision it made (undo is only direct while it is still current). */
+  revision_id?: string | null | undefined;
   over_target?: boolean | undefined;
   limit?: number | undefined;
   actual?: number | undefined;
@@ -343,7 +346,7 @@ export function runErrorKey(code: string | null, offline: boolean): RunErrorKey 
  */
 export class FillGuard {
   private readonly active = new Map<string, string>();
-  private readonly keys = new Map<string, string>();
+  private readonly keys = new Map<string, { fingerprint: string; key: string }>();
 
   private readonly makeKey: (prefix: string) => string;
 
@@ -358,12 +361,17 @@ export class FillGuard {
     return true;
   }
 
-  /** The key to send for this field; the same one until the run finishes for good. */
-  keyFor(slot: string): string {
+  /**
+   * The key to send for this request. The same one for a retry of the very same
+   * content (same fingerprint); different content, say after the user changed
+   * the text or the ticks before resending, gets a new key, so the service never
+   * answers a new request with the old job.
+   */
+  keyFor(slot: string, fingerprint = ''): string {
     const known = this.keys.get(slot);
-    if (known !== undefined) return known;
+    if (known !== undefined && known.fingerprint === fingerprint) return known.key;
     const made = this.makeKey(`fill-${slot}`);
-    this.keys.set(slot, made);
+    this.keys.set(slot, { fingerprint, key: made });
     return made;
   }
 
@@ -396,4 +404,243 @@ export function supportFromProbe(
   if (outcome.status === null) return 'unknown';
   if (outcome.status === 404) return outcome.message === ROUTE_NOT_FOUND ? 'no' : 'unknown';
   return 'yes';
+}
+
+/** A request's content as one stable string: what an idempotency key is bound to. */
+export function requestFingerprint(request: unknown): string {
+  const norm = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(norm);
+    if (typeof value === 'object' && value !== null) {
+      return Object.fromEntries(
+        Object.entries(value as Record<string, unknown>)
+          .filter(([, v]) => v !== undefined)
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([k, v]) => [k, norm(v)]),
+      );
+    }
+    return value;
+  };
+  return JSON.stringify(norm(request));
+}
+
+/** Tags as typed: separated by spaces, commas or #. */
+export function parseTags(text: string): string[] {
+  return text.split(/[\s,，、#]+/u).filter((x) => x !== '');
+}
+
+/**
+ * Whether the work has a picture to pick a cover from. An article's pictures
+ * are in its text, a picture work's in its media, and the platform's own
+ * variant may list more: any of them counts; a video always has its frames.
+ */
+export function hasCoverSource(input: {
+  workType: WorkType;
+  variantImageCount: number;
+  coverIsAsset: boolean;
+  mediaImageCount: number;
+  markdown: string;
+}): boolean {
+  if (input.workType === 'video') return true;
+  if (input.variantImageCount > 0 || input.coverIsAsset || input.mediaImageCount > 0) return true;
+  return /!\[[^\]]*\]\([^)\s]+/u.test(input.markdown) || /<img\s[^>]*src=/iu.test(input.markdown);
+}
+
+/**
+ * One-click undo of a work-field write is safe only while that write is still
+ * the work's current revision; after any later edit it would also undo that.
+ */
+export function canUndoWorkWrite(
+  current: string | null,
+  written: string | null | undefined,
+): boolean {
+  return current !== null && written !== null && written !== undefined && current === written;
+}
+
+export interface PlanPick {
+  platform: Platform;
+  field: PublishField;
+  /** A text past the platform's limit: shorten it to this many characters; null: fill what is empty. */
+  shorten: number | null;
+}
+
+export interface FillBatch {
+  request: ExtractPublishDataRequest;
+  /** The slots the batch covers (`platform:field`, `work:description`). */
+  slots: string[];
+}
+
+/**
+ * What the plan sheet sends. Empty fields go in one `only_empty` request; the
+ * service never touches a text the user wrote there, so a title that is too
+ * long is a request of its own (shorten, explicit, to the limit).
+ */
+export function buildPlanBatches(input: {
+  picks: readonly PlanPick[];
+  workDescription?: { workRevision: string } | undefined;
+  provider: AiProvider;
+  model?: string | undefined;
+  language?: ExtractPublishDataRequest['language'];
+}): FillBatch[] {
+  const common = {
+    provider: input.provider,
+    ...(input.model !== undefined ? { model: input.model } : {}),
+    ...(input.language !== undefined ? { language: input.language } : {}),
+  };
+  const batches: FillBatch[] = [];
+  const fills = input.picks.filter((p) => p.shorten === null);
+  const targets = new Map<Platform, PublishField[]>();
+  for (const pick of fills)
+    targets.set(pick.platform, [...(targets.get(pick.platform) ?? []), pick.field]);
+  const request = buildFillAllRequest({
+    targets: [...targets].map(([platform, fields]) => ({ platform, fields })),
+    workDescription: input.workDescription,
+    ...common,
+  });
+  if (request !== null) {
+    batches.push({
+      request,
+      slots: [
+        ...(input.workDescription !== undefined ? ['work:description'] : []),
+        ...fills.map((p) => `${p.platform}:${p.field}`),
+      ],
+    });
+  }
+  for (const pick of input.picks) {
+    if (pick.shorten === null) continue;
+    batches.push({
+      request: {
+        platform: pick.platform,
+        fields: [pick.field],
+        instruction: 'shorten',
+        explicit: true,
+        target_chars: pick.shorten,
+        ...common,
+      },
+      slots: [`${pick.platform}:${pick.field}`],
+    });
+  }
+  return batches;
+}
+
+/** The slots a job covers, from the task the service recorded (for picking it up again). */
+export function slotsFromTask(task: {
+  platform: Platform;
+  fields: readonly PublishField[];
+  platforms?: readonly Platform[] | undefined;
+  targets?: readonly { platform: Platform; fields: readonly PublishField[] }[] | undefined;
+  work_fields?: readonly string[] | undefined;
+}): string[] {
+  const out: string[] = (task.work_fields ?? []).map((f) => `work:${f}`);
+  if (task.targets !== undefined && task.targets.length > 0) {
+    for (const t of task.targets) for (const f of t.fields) out.push(`${t.platform}:${f}`);
+  } else {
+    for (const p of task.platforms ?? [task.platform])
+      for (const f of task.fields) out.push(`${p}:${f}`);
+  }
+  return out;
+}
+
+export interface SlotState {
+  status: 'running' | 'done' | 'failed';
+  result?: FieldRow;
+  /** The job that wrote this slot: undo and 「用這句」 belong to it, not to the latest run. */
+  jobId?: string;
+  /** The platform's revision before this job's first write. */
+  before?: number;
+  /** The work's revision before this job's write (`work:` slots). */
+  beforeWork?: string;
+}
+
+const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
+
+function resultOf(job: AiJobRecord): {
+  fields: FieldRow[];
+  workFields: FieldRow[];
+  before: Partial<Record<Platform, number>>;
+  beforeWork: string | undefined;
+} {
+  const json = job.result?.json;
+  const fields: FieldRow[] = [];
+  let workFields: FieldRow[] = [];
+  let beforeWork: string | undefined;
+  const before: Partial<Record<Platform, number>> = {};
+  if (typeof json === 'object' && json !== null) {
+    const r = json as {
+      platform?: Platform;
+      before_revision?: number;
+      fields?: FieldRow[];
+      platforms?: { platform: Platform; before_revision: number }[];
+      work_fields?: FieldRow[];
+      before_work_revision?: string;
+    };
+    workFields = r.work_fields ?? [];
+    beforeWork = r.before_work_revision;
+    for (const f of r.fields ?? []) fields.push(f);
+    if (r.platform !== undefined && r.before_revision !== undefined)
+      before[r.platform] = r.before_revision;
+    for (const p of r.platforms ?? []) before[p.platform] = p.before_revision;
+  }
+  return { fields, workFields, before, beforeWork };
+}
+
+/**
+ * What a job says about each slot it covers. A slot the job never mentions is
+ * still waiting while the job lives, and once the job has ended it is settled
+ * (failed, or unchanged when the job succeeded): never left spinning.
+ */
+export function slotStatesFromJob(
+  job: AiJobRecord,
+  names: readonly string[],
+): {
+  next: Record<string, SlotState>;
+  done: number;
+  finished: boolean;
+  before: Partial<Record<Platform, number>>;
+  beforeWork: string | undefined;
+} {
+  const { fields, workFields, before, beforeWork } = resultOf(job);
+  const live = job.progress?.fields ?? [];
+  const rows: readonly FieldRow[] = fields.length > 0 ? fields : live;
+  const liveWork = (job.progress as { work_fields?: FieldRow[] } | null | undefined)?.work_fields;
+  const workRows: readonly FieldRow[] = workFields.length > 0 ? workFields : (liveWork ?? []);
+  const finished = TERMINAL.has(job.status);
+  const next: Record<string, SlotState> = {};
+  let done = 0;
+  for (const name of names) {
+    const [platform, field] = name.split(':') as [Platform | 'work', string];
+    const row =
+      platform === 'work'
+        ? workRows.find((r) => r.field === field)
+        : rows.find((r) => r.field === field && (r.platform ?? platform) === platform);
+    if (row === undefined) {
+      if (!finished) {
+        next[name] = { status: 'running' };
+        continue;
+      }
+      done += 1;
+      next[name] =
+        job.status === 'succeeded'
+          ? { status: 'done', result: { field, status: 'unchanged', reason: 'same' } }
+          : {
+              status: 'failed',
+              result: { field, status: 'failed', error_code: job.error_code ?? null },
+            };
+      continue;
+    }
+    if (row.status === 'pending' || row.status === 'running') {
+      next[name] = { status: 'running' };
+      continue;
+    }
+    done += 1;
+    next[name] = {
+      status: row.status === 'failed' ? 'failed' : 'done',
+      result: row,
+      jobId: job.id,
+      ...(platform !== 'work' && before[platform] !== undefined
+        ? { before: before[platform] }
+        : {}),
+      ...(platform === 'work' && beforeWork !== undefined ? { beforeWork } : {}),
+    };
+  }
+  return { next, done, finished, before, beforeWork };
 }
