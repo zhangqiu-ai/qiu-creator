@@ -50,7 +50,7 @@ import {
 } from '@qiu-creator/contracts';
 import { z } from 'zod';
 import type { AiService, AiTaskExecutor } from '../ai/ai-service.js';
-import type { ExtractAiService } from '../ai/extract-tasks.js';
+import type { AuthorWords, ExtractAiService } from '../ai/extract-tasks.js';
 import type { Problem } from '../ai/fill-prompts.js';
 import { LANGUAGE_NAMES, resolveLanguage } from '../ai/language.js';
 import { builtinRewriteMode, expandPrompt, type PromptService } from '../ai/prompt-service.js';
@@ -126,6 +126,16 @@ interface MessageRow {
 const FillInputSchema = z.object({
   targets: z.array(z.object({ platform: PlatformSchema, fields: z.array(PublishFieldSchema) })),
   work_fields: z.array(WorkTextFieldSchema).default([]),
+  given: z
+    .array(
+      z.object({
+        platform: z.enum([...PlatformSchema.options, 'work']),
+        field: z.enum(['title', 'summary', 'tags', 'description']),
+        text: z.string(),
+      }),
+    )
+    .default([]),
+  wish: z.string().default(''),
   only_empty: z.boolean(),
   title_only: z.boolean().default(false),
 });
@@ -928,12 +938,23 @@ export class ConversationService {
       ...workFields.map((f) => `work.${f}`),
     ]);
     const [only] = targets[0]?.fields ?? [];
+    const unchanged = work.current_revision_id === this.ai.get(ctx.job.id).source_revision;
+    // Text the author chose is written as it is.
+    const given = parsed.data.given.flatMap(({ platform, field, text }): AuthorWords['given'] => {
+      if (text.trim() === '') return [];
+      if (platform === 'work') {
+        if (field !== 'title' && field !== 'description') return [];
+        return [{ platform, field, text, unchanged }];
+      }
+      if (field === 'description') return [];
+      const expect: unknown = JSON.parse(asked.get(`${platform}.${field}`) ?? 'null');
+      return [{ platform, field, text, expect }];
+    });
     // One field named: the author means it, whoever wrote it, unless it changed since.
     const explicit =
       !parsed.data.only_empty &&
       kinds.size === 1 &&
-      (workFields.length === 0 ||
-        work.current_revision_id === this.ai.get(ctx.job.id).source_revision) &&
+      (workFields.length === 0 || unchanged) &&
       platforms.every(
         (p) =>
           only !== undefined &&
@@ -955,7 +976,10 @@ export class ConversationService {
     // The engine's result is the reply.
     this.live.set(reply.id, '');
     try {
-      const ran = await this.extract.fill(ctx, reply.work_id, request);
+      const ran = await this.extract.fill(ctx, reply.work_id, request, {
+        given,
+        wish: parsed.data.wish,
+      });
       this.finishReply(reply, extractEnding(ctx.job.id, ran.result, language));
       return {
         ...said,

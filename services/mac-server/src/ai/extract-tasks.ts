@@ -10,6 +10,8 @@ import {
   PLATFORM_RULES,
   platformFields,
   PublishFieldValueSchema,
+  WORK_TEXT_RULES,
+  charCount,
   TagSchema,
   type AiBudgetStatus,
   type AiConcreteLanguage,
@@ -60,7 +62,7 @@ import {
   type Slot,
   type TextField,
 } from './fill-prompts.js';
-import { resolveLanguage } from './language.js';
+import { prose, resolveLanguage, splitCredits } from './language.js';
 import {
   isAbort,
   outputLimit,
@@ -99,7 +101,14 @@ type Asked = FillAsk & { target: Target };
 type Patch = Partial<
   Pick<
     ExtractFieldResult,
-    'status' | 'reason' | 'error_code' | 'candidate' | 'limit' | 'actual' | 'over_target'
+    | 'status'
+    | 'reason'
+    | 'error_code'
+    | 'candidate'
+    | 'limit'
+    | 'actual'
+    | 'over_target'
+    | 'shortened'
   >
 >;
 
@@ -310,7 +319,13 @@ export class ExtractAiService {
     const { language, source } = resolveLanguage({
       request: req.language,
       preference: this.ai.outputLanguage(),
-      source: mode === 'fill' ? material.words : reworkWords(asks[0]?.current, material.words),
+      source:
+        mode === 'fill'
+          ? material.words
+          : reworkWords(
+              asks[0]?.current === undefined ? undefined : prose(asks[0].current),
+              material.words,
+            ),
       interfaceLanguage: req.interface_language,
     });
     const only = targets[0]?.fields[0];
@@ -509,9 +524,14 @@ export class ExtractAiService {
    * Fills as part of another running job (the conversation, QC-266): what it
    * writes carries that job's id, and stopping that job stops it.
    */
-  fill(ctx: Run, workId: string, body: ExtractPublishDataRequest): Promise<Ran> {
+  fill(
+    ctx: Run,
+    workId: string,
+    body: ExtractPublishDataRequest,
+    words: AuthorWords = NO_WORDS,
+  ): Promise<Ran> {
     const request = this.plan(workId, body).noVision ? { ...body, use_images: false } : body;
-    return this.run(ctx, workId, this.checked(this.plan(workId, request)).task);
+    return this.run(ctx, workId, this.checked(this.plan(workId, request)).task, words);
   }
 
   /**
@@ -565,7 +585,12 @@ export class ExtractAiService {
     return { value, violation, refused: violation !== null && refusal(base, violation), usage };
   }
 
-  private async run(ctx: Run, workId: string, task: ExtractTask): Promise<Ran> {
+  private async run(
+    ctx: Run,
+    workId: string,
+    task: ExtractTask,
+    words: AuthorWords = NO_WORDS,
+  ): Promise<Ran> {
     const mode: FillMode = task.another === true ? 'another' : (task.instruction ?? 'fill');
     const pictures = picturesFor(task);
     const material = this.material.collect(workId, { pictures });
@@ -614,7 +639,16 @@ export class ExtractAiService {
     }
     const beforeWork = this.works.get(workId).current_revision_id;
     const expected = new Map<Target, { expect: ReturnType<typeof expectedState> }>();
+    const givenFor = (t: Target) =>
+      words.given.find((g) => g.platform === t.platform && g.field === t.field);
     for (const t of targets) {
+      const given = givenFor(t);
+      if (given !== undefined) {
+        // Their own choice of words: goes over anything but a change made since.
+        if (given.platform !== 'work') expected.set(t, { expect: expectedState(given.expect) });
+        else if (!given.unchanged) outdated(t);
+        continue;
+      }
       if (t.platform === 'work') {
         const now = this.works.get(workId);
         const empty = workText(now, t.field) === '';
@@ -693,18 +727,67 @@ export class ExtractAiService {
     let model = ctx.job.model;
     let calls = 0;
     let asked: Asked[] = [];
+    // The best try so far per field: a longer rewrite does not replace a shorter one.
+    const tries = new Map<Target, { value: string | string[]; violation: Problem }>();
+    const closest = (target: Target, value: string | string[], violation: Problem) => {
+      const last = tries.get(target);
+      const kept =
+        last === undefined || closer(violation, last.violation) ? { value, violation } : last;
+      tries.set(target, kept);
+      return kept;
+    };
+    // Who made the music and under which licence is not the AI's to reword or lose.
+    const kept = new Map<Target, string>();
+    const whole = (target: Target, value: string | string[]) => {
+      const credits = kept.get(target);
+      return credits === undefined ? value : `${shown(value)}\n\n${credits}`;
+    };
     const work = this.works.get(workId);
     for (const t of targets) {
       if (t.status !== 'pending' || t.field === 'cover') continue;
       const slot = slotOf(t);
       if (slot === null) continue;
+      const given = givenFor(t);
+      if (given !== undefined) {
+        const own = this.ask(work, slot, 'fill', undefined, '');
+        const value = cleanValue(
+          own,
+          t.field === 'tags' ? given.text.split(/[\n,，、]/) : given.text,
+          undefined,
+        );
+        const violation = problemOf(own, value, undefined);
+        if (violation === null || !refusal(own, violation)) {
+          set(t, { status: 'running' });
+          await save(t, value);
+        } else if (violation.kind === 'empty') {
+          set(t, { status: 'failed', error_code: 'invalid_output' });
+        } else {
+          // Too long for the platform: the same words, only fewer.
+          closest(t, value, violation);
+          const shorter = this.ask(work, slot, 'shorten', undefined, shown(value));
+          asked.push({ ...shorter, target: t });
+          set(t, { status: 'running', shortened: true });
+        }
+        continue;
+      }
       const current =
         mode === 'fill' ? '' : (task.source_text ?? (await this.currentText(work, slot)));
       if (current.trim() === '' && (mode === 'optimize' || mode === 'shorten')) {
         set(t, { status: 'unchanged', reason: 'no_value' });
         continue;
       }
-      asked.push({ ...this.ask(work, slot, mode, task.target_chars, current), target: t });
+      const [own, credits] = t.field === 'description' ? splitCredits(current) : [current, ''];
+      const ask = this.ask(work, slot, mode, task.target_chars, own);
+      if (credits !== '') {
+        kept.set(t, credits);
+        const limit = WORK_TEXT_RULES.description.max ?? Infinity;
+        const room = Math.min(task.target_chars ?? limit, limit) - charCount(credits) - 2;
+        ask.maxChars = Math.max(
+          Math.min(task.target_chars === undefined ? (ask.maxChars ?? room) : room, room),
+          1,
+        );
+      }
+      asked.push({ ...ask, target: t });
       set(t, { status: 'running' });
     }
     const images = asked.length === 0 ? [] : await this.material.load(material.images);
@@ -715,16 +798,34 @@ export class ExtractAiService {
       throw providerError('source_unavailable', 'none of the pictures could be read');
     }
     let rewrites: (RewriteAsk & { target: Target })[] = [];
-    // The best try so far per field: a longer rewrite does not replace a shorter one.
-    const tries = new Map<Target, { value: string | string[]; violation: Problem }>();
-    const closest = (target: Target, value: string | string[], violation: Problem) => {
-      const last = tries.get(target);
-      const kept =
-        last === undefined || closer(violation, last.violation) ? { value, violation } : last;
-      tries.set(target, kept);
-      return kept;
+    /** No more calls for this field: its best try is saved or offered, else it failed with `code`. */
+    const settle = async (a: Asked, code: string) => {
+      const best = tries.get(a.target);
+      if (
+        best === undefined ||
+        best.violation.kind === 'empty' ||
+        best.violation.kind === 'language'
+      ) {
+        set(a.target, { status: 'failed', error_code: code });
+        return;
+      }
+      const { limit, actual } = best.violation;
+      const value = whole(a.target, best.value);
+      const over = limit === null ? {} : { limit, actual };
+      if (refusal(a, best.violation)) {
+        set(a.target, {
+          status: 'failed',
+          error_code: 'over_limit',
+          candidate: shown(value),
+          actual,
+          ...over,
+        });
+      } else {
+        await save(a.target, value, { over_target: true, ...over });
+      }
     };
     let room = fillLimit(ctx.job.provider, asked);
+    let busy = 0;
     // What the estimate promised: an answer cut off gets more room out of it, not on top of it.
     let left = room * (1 + MAX_REWRITES);
     while (asked.length > 0) {
@@ -751,8 +852,9 @@ export class ExtractAiService {
                 ? fillPrompt(asked, material.text, {
                     thin: material.missing !== null,
                     images: sent.length,
+                    wish: words.wish,
                   })
-                : rewritePrompt(rewrites, material.text, sent.length),
+                : rewritePrompt(rewrites, material.text, sent.length, words.wish),
             ...(sent.length === 0 ? {} : { images: sent }),
             jsonSchema: fillSchema(asked),
             maxOutputTokens: room,
@@ -770,11 +872,20 @@ export class ExtractAiService {
         json = cut ? {} : record(parseJson(out.text));
       } catch (err) {
         ctx.signal.throwIfAborted();
+        if (
+          err instanceof ProviderError &&
+          (err.code === 'provider_unavailable' || err.code === 'rate_limited') &&
+          busy < MAX_BUSY
+        ) {
+          // Busy for a moment: nothing was answered or charged, so the same once more.
+          busy += 1;
+          calls -= 1;
+          await this.ai.pause(busy, ctx.signal);
+          continue;
+        }
+        // What an earlier call wrote was paid for: use it where it can be.
         for (const a of asked) {
-          set(a.target, {
-            status: 'failed',
-            error_code: err instanceof ProviderError ? err.code : 'unknown',
-          });
+          await settle(a, err instanceof ProviderError ? err.code : 'unknown');
         }
         break;
       }
@@ -799,7 +910,7 @@ export class ExtractAiService {
             a.current !== undefined &&
             a.current.split('\n').sort().join('\n') === [...value].sort().join('\n');
           if (same) set(a.target, { status: 'unchanged', reason: 'same' });
-          else await save(a.target, value);
+          else await save(a.target, whole(a.target, value));
           continue;
         }
         const best = closest(a.target, value, violation);
@@ -807,29 +918,15 @@ export class ExtractAiService {
       }
       if (last) {
         for (const a of again) {
-          const best = tries.get(a.target);
-          const { kind, limit, actual } = a.violation;
-          if (kind === 'empty') {
-            set(a.target, {
-              status: 'failed',
-              error_code: cut ? 'output_truncated' : 'invalid_output',
-            });
-          } else if (kind === 'language') {
-            set(a.target, { status: 'failed', error_code: 'wrong_language' });
-          } else if (best === undefined || refusal(a, a.violation)) {
-            set(a.target, {
-              status: 'failed',
-              error_code: 'over_limit',
-              candidate: a.wrote,
-              ...(limit === null ? {} : { limit }),
-              actual,
-            });
-          } else {
-            await save(a.target, best.value, {
-              over_target: true,
-              ...(limit === null ? {} : { limit, actual }),
-            });
-          }
+          const kind = a.violation.kind;
+          await settle(
+            a,
+            kind === 'language'
+              ? 'wrong_language'
+              : cut && kind === 'empty'
+                ? 'output_truncated'
+                : 'invalid_output',
+          );
         }
         break;
       }
@@ -878,6 +975,12 @@ export class ExtractAiService {
       ...(analysis === undefined ? {} : { analysis_job_id: analysis }),
     };
     return { result, usage, model };
+  }
+
+  /** One second in, past a black first frame; the middle of a video no longer than that. */
+  private defaultFrame(videoId: string | null): number {
+    const duration = videoId === null ? null : this.assets.get(videoId).duration;
+    return duration != null && duration > 0 && duration <= 1 ? duration / 2 : 1;
   }
 
   /** The value a field shows now, the work's where the platform follows it. */
@@ -942,7 +1045,10 @@ export class ExtractAiService {
           suggested: true,
         };
       }
-      return { cover: { time_seconds: own ?? 1 }, basis: 'video_frame' };
+      return {
+        cover: { time_seconds: own ?? this.defaultFrame(material.videoId) },
+        basis: 'video_frame',
+      };
     }
     const images = view.images
       .map((id) => {
@@ -989,6 +1095,19 @@ export class ExtractAiService {
   }
 }
 
+/** What the author said of the fields in the conversation, beyond naming them. */
+export interface AuthorWords {
+  /** Text they chose: written as it is, shortened only when the platform cannot take it. */
+  given: ((
+    | { platform: Platform; field: TextField; expect: unknown }
+    | { platform: 'work'; field: WorkTextField; unchanged: boolean }
+  ) & { text: string })[];
+  /** How they want it: tone, angle, what to mention. */
+  wish: string;
+}
+
+const NO_WORDS: AuthorWords = { given: [], wish: '' };
+
 function fieldsOf(platform: Platform, asked: readonly PublishField[]): PublishField[] {
   return platformFields(platform).filter((f) => asked.includes(f));
 }
@@ -1027,6 +1146,9 @@ const FILL_THINKING_TOKENS = 4096;
 
 const fillLimit = (provider: AiProvider, asks: readonly FillAsk[]): number =>
   outputLimit(provider, fillOutputTokens(asks), FILL_THINKING_TOKENS);
+
+/** Tries again when the provider has no room just now. */
+const MAX_BUSY = 2;
 
 /** Shortening works on the words alone. */
 const usesPictures = (mode: FillMode): boolean => mode !== 'shorten';
