@@ -236,6 +236,7 @@ export function HomeWelcome({
   const progress = useSharedValue(isExpanded ? 1 : 0);
   const expandedSV = useSharedValue(isExpanded ? 1 : 0);
   const dragStart = useSharedValue(0);
+  const dragOrigin = useSharedValue(0);
   const stackHeight = useSharedValue(collapsedCardHeight(MIN_HEADER_HEIGHT));
 
   const applyExpanded = useCallback(
@@ -334,7 +335,10 @@ export function HomeWelcome({
 
   const handleHeaderLayout = useCallback(
     (event: LayoutChangeEvent) => {
-      stackHeight.value = collapsedCardHeight(event.nativeEvent.layout.height);
+      const next = collapsedCardHeight(event.nativeEvent.layout.height);
+      if (stackHeight.value !== next) {
+        stackHeight.value = next;
+      }
     },
     [stackHeight],
   );
@@ -358,13 +362,17 @@ export function HomeWelcome({
     enabled: !busy && !isExpanded,
     activeOffsetY: [-8, 8],
     failOffsetX: [-20, 20],
-    onBegin: () => {
+    onActivate: (event) => {
       'worklet';
+      // The finger has already travelled the activation distance and the spring may have moved
+      // the deck since it touched down, so the drag is measured from this moment, not from
+      // touch-down.
       dragStart.value = progress.value;
+      dragOrigin.value = event.translationY;
     },
     onUpdate: (event) => {
       'worklet';
-      progress.value = dragProgress(dragStart.value, event.translationY);
+      progress.value = dragProgress(dragStart.value, event.translationY, dragOrigin.value);
     },
     onDeactivate: (event) => {
       'worklet';
@@ -389,13 +397,17 @@ export function HomeWelcome({
     activeOffsetY: 14,
     failOffsetY: -10,
     failOffsetX: [-24, 24],
-    onBegin: () => {
+    onActivate: (event) => {
       'worklet';
+      // The finger has already travelled the activation distance and the spring may have moved
+      // the deck since it touched down, so the drag is measured from this moment, not from
+      // touch-down.
       dragStart.value = progress.value;
+      dragOrigin.value = event.translationY;
     },
     onUpdate: (event) => {
       'worklet';
-      progress.value = dragProgress(dragStart.value, event.translationY);
+      progress.value = dragProgress(dragStart.value, event.translationY, dragOrigin.value);
     },
     onDeactivate: (event) => {
       'worklet';

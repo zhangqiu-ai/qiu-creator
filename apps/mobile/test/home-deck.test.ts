@@ -78,6 +78,11 @@ void describe('dragProgress', () => {
     assert.equal(dragProgress(1, 500), 0);
     assert.equal(dragProgress(0, 500), 0);
   });
+  void it('does not count the travel before the drag took hold', () => {
+    // The pan activated at 12pt of travel while the deck was at 0.4 (a spring was moving it).
+    assert.equal(dragProgress(0.4, -12, -12), 0.4);
+    assert.equal(dragProgress(0.4, -52, -12), 0.4 + 40 / 160);
+  });
 });
 
 void describe('settleExpanded: a release always ends fully open or fully closed', () => {
@@ -121,5 +126,16 @@ void describe('HomeWelcome measures nothing that animates', () => {
   void it('takes the stack position from the pure function', () => {
     assert.match(source, /deckBackCard\(/u);
     assert.doesNotMatch(source, /-collapsedCardHeight\.value/u);
+  });
+});
+
+void describe('HomeWelcome starts a drag from where the deck is when the drag takes hold', () => {
+  const source = read('src/components/HomeWelcome.tsx');
+
+  void it('captures the start in onActivate, not onBegin', () => {
+    // A pan needs a few points of travel to activate; a spring may still be moving the deck in
+    // that time, so a start taken at touch-down made the deck jump when the drag took hold.
+    assert.doesNotMatch(source, /onBegin/u);
+    assert.equal(source.match(/onActivate/gu)?.length, 2);
   });
 });

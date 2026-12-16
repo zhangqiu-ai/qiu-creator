@@ -82,10 +82,19 @@ export function deckBackCard(
   };
 }
 
-/** The deck's progress while a finger drags it: from where the drag began, up opens. */
-export function dragProgress(startProgress: number, translationY: number): number {
+/**
+ * The deck's progress while a finger drags it: from where the deck was when the drag took hold
+ * (`startProgress`), up opens. `translationOrigin` is the finger's translation at that moment;
+ * the travel before it (the distance a pan needs to activate) is not counted, so the deck does
+ * not jump when the drag takes hold.
+ */
+export function dragProgress(
+  startProgress: number,
+  translationY: number,
+  translationOrigin = 0,
+): number {
   'worklet';
-  return clamp01(startProgress - translationY / DRAG_DISTANCE);
+  return clamp01(startProgress - (translationY - translationOrigin) / DRAG_DISTANCE);
 }
 
 /**
