@@ -291,6 +291,10 @@ export function PublishChecklistCard({
         </View>
       </Pressable>
 
+      {inPlace === true && allReady && summary.adviceOnly > 0 ? (
+        <Text style={[styles.adviceNote, { color: colors.ink3 }]}>{af('pubAdviceCanPublish')}</Text>
+      ) : null}
+
       {/* Error State */}
       {error !== null && (
         <View
@@ -490,6 +494,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     gap: 10,
   },
+  adviceNote: { fontSize: 12.5, paddingHorizontal: 16, paddingBottom: 12 },
   errorText: {
     flex: 1,
     fontSize: 12.5,

@@ -38,9 +38,14 @@ const messages = {
   ],
   pubOtherOk: ['已處理', '已处理', 'Done'],
   pubAllGoodAdvice: [
-    '都填好了 · {count} 項建議，仍可照發',
-    '都填好了 · {count} 项建议，仍可照发',
-    'All filled in · {count} suggestion, you can still publish',
+    '都填好了 · {count} 項建議',
+    '都填好了 · {count} 项建议',
+    'All set · {count} suggestion',
+  ],
+  pubAdviceCanPublish: [
+    '正文比建議的字數長，仍可照發。',
+    '正文比建议的字数长，仍可照发。',
+    'The body is longer than suggested; you can still publish as is.',
   ],
   pubAllGood: ['都好了', '都好了', 'All good'],
   fillOthers: ['AI 補齊其他平台', 'AI 补齐其他平台', 'Fill the other platforms'],
