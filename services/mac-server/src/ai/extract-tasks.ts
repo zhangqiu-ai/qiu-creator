@@ -727,6 +727,15 @@ export class ExtractAiService {
     let model = ctx.job.model;
     let calls = 0;
     let asked: Asked[] = [];
+    // The best try so far per field: a longer rewrite does not replace a shorter one.
+    const tries = new Map<Target, { value: string | string[]; violation: Problem }>();
+    const closest = (target: Target, value: string | string[], violation: Problem) => {
+      const last = tries.get(target);
+      const kept =
+        last === undefined || closer(violation, last.violation) ? { value, violation } : last;
+      tries.set(target, kept);
+      return kept;
+    };
     // Who made the music and under which licence is not the AI's to reword or lose.
     const kept = new Map<Target, string>();
     const whole = (target: Target, value: string | string[]) => {
@@ -754,6 +763,7 @@ export class ExtractAiService {
           set(t, { status: 'failed', error_code: 'invalid_output' });
         } else {
           // Too long for the platform: the same words, only fewer.
+          closest(t, value, violation);
           const shorter = this.ask(work, slot, 'shorten', undefined, shown(value));
           asked.push({ ...shorter, target: t });
           set(t, { status: 'running', shortened: true });
@@ -788,14 +798,31 @@ export class ExtractAiService {
       throw providerError('source_unavailable', 'none of the pictures could be read');
     }
     let rewrites: (RewriteAsk & { target: Target })[] = [];
-    // The best try so far per field: a longer rewrite does not replace a shorter one.
-    const tries = new Map<Target, { value: string | string[]; violation: Problem }>();
-    const closest = (target: Target, value: string | string[], violation: Problem) => {
-      const last = tries.get(target);
-      const kept =
-        last === undefined || closer(violation, last.violation) ? { value, violation } : last;
-      tries.set(target, kept);
-      return kept;
+    /** No more calls for this field: its best try is saved or offered, else it failed with `code`. */
+    const settle = async (a: Asked, code: string) => {
+      const best = tries.get(a.target);
+      if (
+        best === undefined ||
+        best.violation.kind === 'empty' ||
+        best.violation.kind === 'language'
+      ) {
+        set(a.target, { status: 'failed', error_code: code });
+        return;
+      }
+      const { limit, actual } = best.violation;
+      const value = whole(a.target, best.value);
+      const over = limit === null ? {} : { limit, actual };
+      if (refusal(a, best.violation)) {
+        set(a.target, {
+          status: 'failed',
+          error_code: 'over_limit',
+          candidate: shown(value),
+          actual,
+          ...over,
+        });
+      } else {
+        await save(a.target, value, { over_target: true, ...over });
+      }
     };
     let room = fillLimit(ctx.job.provider, asked);
     let busy = 0;
@@ -856,11 +883,9 @@ export class ExtractAiService {
           await this.ai.pause(busy, ctx.signal);
           continue;
         }
+        // What an earlier call wrote was paid for: use it where it can be.
         for (const a of asked) {
-          set(a.target, {
-            status: 'failed',
-            error_code: err instanceof ProviderError ? err.code : 'unknown',
-          });
+          await settle(a, err instanceof ProviderError ? err.code : 'unknown');
         }
         break;
       }
@@ -893,29 +918,15 @@ export class ExtractAiService {
       }
       if (last) {
         for (const a of again) {
-          const best = tries.get(a.target);
-          const { kind, limit, actual } = a.violation;
-          if (kind === 'empty') {
-            set(a.target, {
-              status: 'failed',
-              error_code: cut ? 'output_truncated' : 'invalid_output',
-            });
-          } else if (kind === 'language') {
-            set(a.target, { status: 'failed', error_code: 'wrong_language' });
-          } else if (best === undefined || refusal(a, a.violation)) {
-            set(a.target, {
-              status: 'failed',
-              error_code: 'over_limit',
-              candidate: shown(whole(a.target, a.wrote)),
-              ...(limit === null ? {} : { limit }),
-              actual,
-            });
-          } else {
-            await save(a.target, whole(a.target, best.value), {
-              over_target: true,
-              ...(limit === null ? {} : { limit, actual }),
-            });
-          }
+          const kind = a.violation.kind;
+          await settle(
+            a,
+            kind === 'language'
+              ? 'wrong_language'
+              : cut && kind === 'empty'
+                ? 'output_truncated'
+                : 'invalid_output',
+          );
         }
         break;
       }
@@ -964,6 +975,12 @@ export class ExtractAiService {
       ...(analysis === undefined ? {} : { analysis_job_id: analysis }),
     };
     return { result, usage, model };
+  }
+
+  /** One second in, past a black first frame; the middle of a video no longer than that. */
+  private defaultFrame(videoId: string | null): number {
+    const duration = videoId === null ? null : this.assets.get(videoId).duration;
+    return duration != null && duration > 0 && duration <= 1 ? duration / 2 : 1;
   }
 
   /** The value a field shows now, the work's where the platform follows it. */
@@ -1028,7 +1045,10 @@ export class ExtractAiService {
           suggested: true,
         };
       }
-      return { cover: { time_seconds: own ?? 1 }, basis: 'video_frame' };
+      return {
+        cover: { time_seconds: own ?? this.defaultFrame(material.videoId) },
+        basis: 'video_frame',
+      };
     }
     const images = view.images
       .map((id) => {

@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openDatabase, runMigrations } from '../src/db/database.js';
 import { migrations, VARIANT_SUMMARY_MARKS_ROLLBACK_SQL } from '../src/db/migrations.js';
 import { fail, FakeAiServer, ok } from './fake-ai.js';
-import { pngBytes } from './fixtures.js';
+import { mp4Bytes, pngBytes } from './fixtures.js';
 import { makeTempHome, startTestServer, type TestServer } from './helpers.js';
 
 /** QC-138 發布資料: 摘要, field marks, 從正文提取, revert and apply. Fake AI; temp home. */
@@ -467,6 +467,20 @@ describe('從正文提取 (QC-138)', () => {
       ['cover', 'unchanged', 'no_image'],
     ]);
     expect(result.cover_choice).toBeNull();
+  });
+
+  it.each([
+    [0.6, 0.3],
+    [1, 0.5],
+    [5, 1],
+  ])('takes the default frame of a %d s video at %d s', async (duration, at) => {
+    const { s } = await start();
+    const { asset } = await s.client.assets.upload({ filename: 'v.mp4', data: mp4Bytes(4096) });
+    s.db.prepare('UPDATE assets SET duration = ? WHERE id = ?').run(duration, asset.id);
+    const work = await s.client.works.create({ title: '影片', type: 'video', description: '短。' });
+    await s.client.workAssets.link(work.id, { asset_id: asset.id, role: 'video' });
+    const { result } = await extract(s, work.id, 'douyin', ['cover']);
+    expect(result.cover_choice).toEqual({ cover: { time_seconds: at }, basis: 'video_frame' });
   });
 
   it('uses a video frame for a video work, and the first image for an image post', async () => {
