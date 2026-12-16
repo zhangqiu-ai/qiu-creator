@@ -438,8 +438,10 @@ export function useCreateAi(input: CreateAiInput) {
   // Back in the work (or back online): pick a rewrite still running up again, and offer one
   // that finished while away, never writing it by itself.
   const aiSupport = aiSetup.support;
+  // The work has loaded: only then is there a revision to compare a finished rewrite with.
+  const hasRevision = workRevision !== null;
   const resume = useCallback(async () => {
-    if (!active || !online || aiSupport !== 'yes') return;
+    if (!active || !online || aiSupport !== 'yes' || !hasRevision) return;
     try {
       const dismissed = new Set(await loadDismissedRewrites(workId));
       const [queued, running, succeeded] = await Promise.all([
@@ -485,7 +487,18 @@ export function useCreateAi(input: CreateAiInput) {
     } catch {
       // Still offline: nothing to pick up yet.
     }
-  }, [active, online, aiSupport, workId, client, guard, waitForJob, complete, failFrom]);
+  }, [
+    active,
+    online,
+    aiSupport,
+    hasRevision,
+    workId,
+    client,
+    guard,
+    waitForJob,
+    complete,
+    failFrom,
+  ]);
 
   useEffect(() => {
     void resume();

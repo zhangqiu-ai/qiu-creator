@@ -1,3 +1,4 @@
+import type { SFSymbol } from 'expo-symbols';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
@@ -175,7 +176,7 @@ export function AiDocStatus(props: {
   );
 }
 
-type Row = { key: string; label: string; symbol: 'sparkles'; run: () => void };
+type Row = { key: string; label: string; symbol: SFSymbol; run: () => void };
 
 /** The sheet behind the floating 「AI」 on an article: what can be done to the text. */
 export function AiDocSheet(props: {
@@ -212,7 +213,7 @@ export function AiDocSheet(props: {
         {
           key: 'continue',
           label: af('btnMore'),
-          symbol: 'sparkles',
+          symbol: 'text.alignleft',
           run: () => {
             props.onAction('continue');
           },
@@ -228,7 +229,7 @@ export function AiDocSheet(props: {
         {
           key: 'shorten',
           label: af('docShorten'),
-          symbol: 'sparkles',
+          symbol: 'arrow.down.right.and.arrow.up.left',
           run: () => {
             props.onAction('shorten');
           },
@@ -236,7 +237,7 @@ export function AiDocSheet(props: {
         {
           key: 'expand',
           label: af('docExpand'),
-          symbol: 'sparkles',
+          symbol: 'text.badge.plus',
           run: () => {
             props.onAction('expand');
           },
@@ -286,7 +287,7 @@ export function AiDocSheet(props: {
                     { borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth },
                   ]}
                 >
-                  <SymbolIcon name="sparkles" size={17} color={colors.ink2} />
+                  <SymbolIcon name="bubble.left" size={17} color={colors.ink2} />
                   <Text style={[styles.rowText, { color: colors.ink }]}>{af('docTone')}</Text>
                 </Pressable>
                 <Pressable
@@ -297,7 +298,7 @@ export function AiDocSheet(props: {
                     { borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth },
                   ]}
                 >
-                  <SymbolIcon name="sparkles" size={17} color={colors.ink2} />
+                  <SymbolIcon name="photo" size={17} color={colors.ink2} />
                   <Text style={[styles.rowText, { color: colors.ink }]}>{af('docImage')}</Text>
                 </Pressable>
                 <Pressable
@@ -308,7 +309,7 @@ export function AiDocSheet(props: {
                     { borderTopColor: colors.line, borderTopWidth: StyleSheet.hairlineWidth },
                   ]}
                 >
-                  <SymbolIcon name="sparkles" size={17} color={colors.ink2} />
+                  <SymbolIcon name="square.grid.2x2" size={17} color={colors.ink2} />
                   <Text style={[styles.rowText, { color: colors.ink }]}>{af('docAdapt')}</Text>
                 </Pressable>
               </>

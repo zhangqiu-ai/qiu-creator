@@ -174,6 +174,7 @@ export function WorkDetailScreen({
   // writes (AI) are weighed against these so nothing typed is replaced silently.
   const localTextRef = useRef<DocText>({ title: '', frontMatter: '', body: '' });
   const baseTextRef = useRef<DocText>({ title: '', frontMatter: '', body: '' });
+  const baseLoadedRef = useRef(false);
   const flushingDraftsRef = useRef(false);
   const prevStatusRef = useRef(status);
 
@@ -280,12 +281,19 @@ export function WorkDetailScreen({
         // Whatever the user typed since the last save stays; only what they did not touch
         // follows the service. A service change to something they did touch keeps the old
         // revision, so the next save comes back as a conflict and they choose.
-        const plan = reloadPlan(localTextRef.current, baseTextRef.current, server);
+        // Before the first load there is nothing of the user's to protect: the service's text is it.
+        const plan = baseLoadedRef.current
+          ? reloadPlan(localTextRef.current, baseTextRef.current, server)
+          : ({ title: 'server', text: 'server', adopt: true } as const);
         const next = applyPlan(plan, localTextRef.current, server);
         if (plan.adopt) {
           setWork(detail);
           baseTextRef.current = server;
+          baseLoadedRef.current = true;
         }
+        // What the editor will hold, known now: a second load that starts before the next render
+        // must weigh against this, not against the text from before.
+        localTextRef.current = next;
         setTitleDraft(next.title);
         setFrontMatter(next.frontMatter);
         setBodyDraft(next.body);
