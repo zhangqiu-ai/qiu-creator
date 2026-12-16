@@ -7,7 +7,7 @@ import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
 import { checkLayout, settle } from '../fixtures/layout.js';
 import { switchToV2 } from '../fixtures/shell.js';
-import { collapseSide, showSideTab } from '../fixtures/side.js';
+import { showSideTab } from '../fixtures/side.js';
 
 /*
  * QC-268 (PT-20261216-001): AI in 創作, against local fakes (no request leaves the machine;
@@ -134,7 +134,6 @@ test('v2 空白文章起草：補充說明、長度與費用，同意前不送�
     expect(await checkLayout(page)).toEqual([]);
     await shot(page, 'draft-check-facts-narrow');
     await page.setViewportSize({ width: 1440, height: 900 });
-    await collapseSide(page);
     expect(JSON.stringify(upstream.for('anthropic').at(-1))).toContain('写给第一次做的人');
     await settle(page);
     expect(await checkLayout(page)).toEqual([]);
