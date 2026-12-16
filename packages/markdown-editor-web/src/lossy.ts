@@ -59,3 +59,18 @@ export function restoreFinalNewline(exported: string, loaded: string): string {
   if (loaded.endsWith('\n') && !exported.endsWith('\n')) return `${exported}\n`;
   return exported;
 }
+
+/**
+ * Exported Markdown with each address the visual editor linked by itself (`[url](url)`) back to
+ * plain text. It links them right after loading, which is no edit (QC-268).
+ */
+export function withoutAutoLinks(markdown: string): string {
+  return markdown.replace(
+    /\[((?:\\.|[^\]\\\n])+)\]\(<?([^\s<>]+?)>?\)(?!\))/g,
+    (link, label: string, url: string) => {
+      const text = label.replace(/\\(.)/g, '$1');
+      const target = url.replace(/\\(.)/g, '$1');
+      return [text, `https://${text}`, `mailto:${text}`].includes(target) ? label : link;
+    },
+  );
+}
