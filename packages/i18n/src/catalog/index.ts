@@ -5,6 +5,7 @@ import { aiServices } from './aiServices.js';
 import { assets } from './assets.js';
 import { bot } from './bot.js';
 import { common } from './common.js';
+import { create } from './create.js';
 import { draft } from './draft.js';
 import { editor } from './editor.js';
 import { editorSide } from './editorSide.js';
@@ -45,6 +46,7 @@ import { yejian } from './yejian.js';
  */
 export const catalog = {
   common,
+  create,
   errors,
   shell,
   settings,

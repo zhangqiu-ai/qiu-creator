@@ -1,4 +1,3 @@
-import { translate } from '@qiu-creator/i18n';
 import { sessionHandle, type EditorTabHandle } from './tab-handle.js';
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type {
@@ -29,6 +28,11 @@ import {
   type RefObject,
 } from 'react';
 import { codeText, t, useLocale } from './i18n.js';
+import { isUntitled } from './work-text.js';
+import { useArticleAi } from './create/ArticleAi.js';
+import { OwnPlace } from './create/OwnFields.js';
+import { PlatformCounts } from './create/PlatformCounts.js';
+import { titleCounts } from './image-post.js';
 import { DocTitle } from './DocTitle.js';
 import { PropsInspector, STATUS_ORDER } from './PropsInspector.js';
 import { EditorToolbarV2 } from './EditorToolbarV2.js';
@@ -96,8 +100,6 @@ import { isV2 } from './shell.js';
 import { workFrame } from './work-v2.js';
 import { ReferenceBar, useReference } from './adapt-reference.js';
 import { DraftSession } from './draft-session.js';
-import { requestSettings } from './navigation.js';
-import { UiButton } from './ui/Button.js';
 
 const EMPTY_INSERT: InsertState = { pending: [], notice: null };
 
@@ -201,12 +203,6 @@ function readOnlyHint(reason: ReadOnlyReason, session: WorkSession): string {
 }
 
 /** Why the last save failed, in the user's words (never the service's own message). */
-/** The title a new work is made with, in any of the languages it may have been made in. */
-const UNTITLED = new Set(
-  (['zh-Hant', 'zh-Hans', 'en'] as const).map((l) => translate(l, 'library.untitledWork')),
-);
-const isUntitled = (title: string): boolean => UNTITLED.has(title.trim());
-
 function saveErrorText(error: SaveError | null): string {
   if (error === null) return t('editor.saveFailed');
   if (error.kind === 'title_blank') return t('editor.titleRequired');
@@ -561,6 +557,45 @@ function SessionEditor({
           ? t('ai.noImageModel')
           : null;
 
+  // 創作's AI (QC-268): 起草, the toolbar's menu, 接著往下寫 and 配一張圖.
+  const textLocked = state.readOnly !== null || reference;
+  const articleAi = useArticleAi({
+    client,
+    workId: work.id,
+    session,
+    ai: v2 ? ai : null,
+    title: state.draft.title,
+    untitled: isUntitled(state.draft.title),
+    markdown: state.draft.markdown,
+    readOnly: textLocked,
+    offline: useEventStatus() === 'reconnecting',
+    model: currentModel(aiChoices, 'rewrite'),
+    selection: selectedText ? aiSelection.range : null,
+    inPlace: rewriteTarget !== null,
+    insertOffset,
+    rewrite: (input, range) => {
+      if (mode === 'visual') setRewriteTarget({ range, mode: input.mode });
+      void ai?.rewrite.generate({ ...input, model: currentModel(aiChoices, 'rewrite'), range });
+    },
+    fillPlatforms: () => {
+      const frame = workFrame();
+      frame.askExtract(work.id);
+      frame.setMode(work.id, 'adapt');
+    },
+    openAssets: () => {
+      setAssetsTab('assets');
+      side.show('assets');
+    },
+    openSettings: () => {
+      void session.save().finally(() => onOpenSettings?.());
+    },
+    replaceText: (markdown) => {
+      session.edit({ markdown });
+      setEditorKey((n) => n + 1);
+    },
+    onNotice: setNotice,
+  });
+
   /** The selection toolbar's actions (QC-070). */
   const onToolbar = (action: ToolbarAction, range: MarkdownRange) => {
     if (ai === null) return;
@@ -597,9 +632,13 @@ function SessionEditor({
     const model = currentModel(aiChoices, 'rewrite');
     if (action.kind === 'prompt') {
       const p = action.prompt;
-      if (mode === 'visual') setRewriteTarget({ range, mode: 'custom', prompt: p });
-      else showAiTab('rewrite');
-      void ai.rewrite.generate({ promptId: p.id, model, range });
+      const runPrompt = () => {
+        if (mode === 'visual') setRewriteTarget({ range, mode: 'custom', prompt: p });
+        else showAiTab('rewrite');
+        void ai.rewrite.generate({ promptId: p.id, model, range });
+      };
+      if (v2) articleAi.gate(p.name, { prompt_id: p.id, selection: range }, runPrompt);
+      else runPrompt();
       return;
     }
     const input = {
@@ -609,9 +648,27 @@ function SessionEditor({
       model,
       range,
     };
-    if (mode === 'visual') setRewriteTarget({ range, mode: action.mode });
-    else showAiTab('rewrite');
-    void ai.rewrite.generate(input);
+    const run = () => {
+      if (mode === 'visual') setRewriteTarget({ range, mode: action.mode });
+      else showAiTab('rewrite');
+      void ai.rewrite.generate(input);
+    };
+    if (!v2) {
+      run();
+      return;
+    }
+    // A service not used before shows its notice first, as everywhere in v2 (QC-268).
+    const { mode: how, tone, instruction } = { tone: undefined, instruction: undefined, ...input };
+    articleAi.gate(
+      t(how === 'custom' ? 'create.rewriteVerb' : `create.${how === 'tone' ? 'toneGo' : how}`),
+      {
+        mode: how,
+        selection: range,
+        ...(tone === undefined ? {} : { tone }),
+        ...(instruction === undefined ? {} : { instruction }),
+      },
+      run,
+    );
   };
 
   /** 「用 AI 縮寫」 from the preview (QC-084): the whole text, as a candidate with diff. */
@@ -1028,18 +1085,9 @@ function SessionEditor({
   }, [v2, selectedText, selectionRange, mode, editorKey, state.epoch, state.draft.markdown]);
 
   const readOnly = state.readOnly !== null;
-  // A new work's 未命名, or nothing: no title to write a draft from (V-10 ①).
-  const untitled = state.draft.title.trim() === '' || isUntitled(state.draft.title);
-  // 用 AI 起草 stays in sight; when it cannot run, it says why (AI first: a title will not help).
-  const draftBlock = rewriteState?.block ?? null;
-  const draftWhy =
-    draftBlock === 'key'
-      ? t('workV2.startNeedsKey')
-      : draftBlock === 'consent'
-        ? t('workV2.startNeedsConsent')
-        : untitled
-          ? t('workV2.startNeedsTitle')
-          : null;
+  // A new work's 未命名, or nothing, is no title (V-10 ①).
+  const untitled = isUntitled(state.draft.title);
+  const bodyEmpty = state.draft.markdown.trim() === '';
   // What can change the text here: nothing while read-only, or while it is 適配's reference.
   const textOff = readOnly || reference;
   // External works keep their images in their own folder; nothing is copied into it (QC-039).
@@ -1235,6 +1283,7 @@ function SessionEditor({
                 fileInput.current?.click();
               },
             }}
+            ai={articleAi.menu}
           />
         ) : (
           <header className="editor__bar">
@@ -1584,6 +1633,7 @@ function SessionEditor({
                 source={source}
                 onChange={(title) => {
                   session.edit({ title });
+                  workFrame().ownEdited(work.id, 'title');
                 }}
                 onComposing={(composing) => {
                   session.setComposing(composing);
@@ -1591,7 +1641,23 @@ function SessionEditor({
                 onEnter={() => {
                   editor.current?.focus();
                 }}
-              />
+              >
+                {!reference && !untitled && (
+                  <div className="own-foot own-foot--title">
+                    {!textOff && !bodyEmpty && <OwnPlace workId={work.id} slot="title" />}
+                    <PlatformCounts
+                      counts={titleCounts(state.draft.title).filter((c) => c.over)}
+                      onOpen={(platform) => {
+                        const frame = workFrame();
+                        frame.askPlatform(work.id, platform);
+                        frame.setMode(work.id, 'adapt');
+                      }}
+                      label={t('imagePost.titleCounts')}
+                    />
+                  </div>
+                )}
+                {!reference && articleAi.note}
+              </DocTitle>
             )}
             <CoverStrip
               client={client}
@@ -1636,97 +1702,10 @@ function SessionEditor({
               onSelectionChange={onSelectionChange}
               locale={locale}
             />
-            {/* v2 (V-10 ①): an empty work gets one place to start, never over a word typed. */}
-            {v2 &&
-              !textOff &&
-              // An empty body: from a title (用 AI 起草, once there is one) or from assets.
-              state.draft.markdown.trim() === '' && (
-                <div className="v2-start" role="group" aria-label={t('workV2.startTitle')}>
-                  <Icon name="doc" size={22} />
-                  <b className="v2-start__title">{t('workV2.startTitle')}</b>
-                  <p className="v2-start__text">{t('workV2.startText')}</p>
-                  <div className="v2-start__acts">
-                    <UiButton
-                      size="sm"
-                      icon="image"
-                      disabled={insertBlocked !== null}
-                      title={insertBlocked ?? undefined}
-                      onClick={openDrawer}
-                    >
-                      {t('workV2.startInsert')}
-                    </UiButton>
-                    {ai !== null && (
-                      <UiButton
-                        variant="ai"
-                        size="sm"
-                        icon={draftState?.phase === 'running' ? 'loader' : 'spark'}
-                        // A draft is written from the title: without one there is nothing to start from.
-                        disabled={draftWhy !== null || draftState?.phase === 'running'}
-                        title={draftWhy ?? undefined}
-                        onClick={() => {
-                          void session.save().then(() => {
-                            void ai.draft.start(
-                              session.snapshot.baseRevision,
-                              currentModel(aiChoices, 'rewrite'),
-                            );
-                          });
-                        }}
-                      >
-                        {draftState?.phase === 'running'
-                          ? t('workV2.startDrafting')
-                          : t('workV2.startDraft')}
-                      </UiButton>
-                    )}
-                  </div>
-                  {draftWhy !== null && (
-                    <p className="v2-start__note">
-                      {draftWhy}
-                      {draftBlock !== null && (
-                        <button
-                          type="button"
-                          className="ui-btn ui-btn--ghost ui-btn--sm v2-start__go"
-                          onClick={() => {
-                            requestSettings('ai');
-                          }}
-                        >
-                          {t('ai.goToSettings')}
-                        </button>
-                      )}
-                    </p>
-                  )}
-                  {draftState?.phase === 'failed' && (
-                    <p className="v2-start__fail" role="alert">
-                      {draftState.error}
-                    </p>
-                  )}
-                </div>
-              )}
-            {/* Typing hides the start block: a draft still under way, or one that failed, says so here. */}
-            {v2 &&
-              state.draft.markdown.trim() !== '' &&
-              (draftState?.phase === 'running' || draftState?.phase === 'failed') && (
-                <div
-                  className="v2-draft-kept"
-                  role={draftState.phase === 'failed' ? 'alert' : 'status'}
-                >
-                  <p className={draftState.phase === 'failed' ? 'v2-start__fail' : undefined}>
-                    {draftState.phase === 'failed' ? draftState.error : t('workV2.startDrafting')}
-                  </p>
-                  {draftState.phase === 'failed' && (
-                    <div className="v2-draft-kept__acts">
-                      <button
-                        type="button"
-                        className="ui-btn ui-btn--ghost ui-btn--sm"
-                        onClick={() => {
-                          ai?.draft.dismiss();
-                        }}
-                      >
-                        {t('common.close')}
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
+            {/* v2 (V-10 ①, QC-268): an empty work gets one place to start, never over a word typed. */}
+            {v2 && !textOff && articleAi.start}
+            {v2 && !reference && articleAi.more}
+            {articleAi.popover}
             {/* The person typed while the draft was written: it is kept here, never written over. */}
             {v2 && draftState?.phase === 'skipped' && draftState.text !== null && (
               <div className="v2-draft-kept" role="status">
@@ -1875,6 +1854,10 @@ function SessionEditor({
                 await session.save();
                 if (session.hasUnsavedChanges()) throw new NotSaved();
                 return session.snapshot.baseRevision;
+              }}
+              own={{ title: state.draft.title, untitled, writable: !readOnly && !bodyEmpty }}
+              onOwn={(_, text) => {
+                session.edit({ title: text });
               }}
               onTellAi={(field) => {
                 workFrame().setFocusedField(work.id, field);

@@ -19,6 +19,7 @@ import {
   asksFor,
   fillRows,
   isPicked,
+  ownRows,
   rowKey,
   type FieldHow,
   type FillRow,
@@ -79,7 +80,7 @@ describe('what AI 補齊 ticks', () => {
     );
     expect(
       row(fillRows('xiaohongshu', values({ description: '' }), {}, true), 'summary'),
-    ).toMatchObject({ shared: true, need: 'empty', mine: false });
+    ).toMatchObject({ own: 'description', need: 'empty', mine: false });
   });
 });
 
@@ -119,6 +120,29 @@ describe('the requests of AI 補齊', () => {
       ['wechat_channels', ['summary']],
       ['douyin', ['tags']],
     ]);
+  });
+
+  it('ask for the work’s own title and description together, and for each alone', () => {
+    const rows = ownRows({
+      title: '未命名',
+      untitled: true,
+      description: '',
+      cover: { set: false, pickable: true },
+    });
+    expect(rows.map((r) => [r.field, r.own, r.need])).toEqual([
+      ['title', 'title', 'empty'],
+      ['summary', 'description', 'empty'],
+      ['cover', null, 'empty'],
+    ]);
+    const texts = rows.filter((r) => r.own !== null);
+    expect(asksFor(texts, BASE, null).map(valid)).toMatchObject([
+      { targets: [], work_fields: ['title', 'description'], base_revision: BASE },
+    ]);
+    const [title] = ownRows({ title: '字'.repeat(60), untitled: false });
+    if (title === undefined) throw new Error('no title row');
+    expect(title.need).toBeNull();
+    for (const how of ['main', 'optimize', 'shorter', 'another'] satisfies FieldHow[])
+      expect(valid(askForField(title, how, BASE)).work_fields).toEqual(['title']);
   });
 
   it('ask for nothing when nothing is ticked', () => {

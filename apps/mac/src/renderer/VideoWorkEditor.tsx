@@ -72,6 +72,9 @@ import {
 } from './video-work.js';
 import { WorkSession, type Draft, type SaveError } from './work-session.js';
 import { isV2 } from './shell.js';
+import { isUntitled } from './work-text.js';
+import { OwnPlace } from './create/OwnFields.js';
+import { PlatformCounts } from './create/PlatformCounts.js';
 import { useWorkFrameOf, workFrame, type AdaptAi } from './work-v2.js';
 import { ReferenceBar, useReference } from './adapt-reference.js';
 
@@ -487,6 +490,30 @@ function VideoEditor({
     if (a !== null) {
       // The crops below show the new cover.
       session.edit({ cover: { asset_id: a.id } });
+    }
+    return a !== null;
+  };
+
+  // AI 挑一格 (QC-268): the moments the analysis suggests, one after another; free.
+  const [picking, setPicking] = useState<number | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
+  const pickFrame = async () => {
+    setPicking(0);
+    try {
+      const { items, analyzed } = await client.ai.coverFrames(work.id);
+      if (items.length === 0) {
+        setNotice(t(analyzed ? 'create.frameFailed' : 'create.noFrames'));
+        if (!analyzed) side.show('ai');
+        return;
+      }
+      setPicking(items.length);
+      const next = picked === null ? 0 : (picked + 1) % items.length;
+      const at = items[next]?.time_seconds;
+      if (at === undefined) return;
+      seek(at);
+      if (await setCoverFrom(at)) setPicked(next);
+    } finally {
+      setPicking(null);
     }
   };
 
@@ -933,7 +960,12 @@ function VideoEditor({
             </section>
 
             {/* ---- Cover ---- */}
-            <section className="post__section" aria-label={t('videoWork.cover')}>
+            <section
+              id={`vw-cover-${work.id}`}
+              tabIndex={-1}
+              className="post__section"
+              aria-label={t('videoWork.cover')}
+            >
               <div className="post__head">
                 <h2 className="post__h">{t('videoWork.cover')}</h2>
                 <button
@@ -958,6 +990,31 @@ function VideoEditor({
                   <Icon name="upload" size={14} />
                   {t('imagePost.coverUpload')}
                 </button>
+                {isV2() && videoId !== null && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn--small vw__pick"
+                      disabled={coverLocked !== null || busy !== null || picking !== null}
+                      onClick={() => {
+                        void pickFrame().catch(() => {
+                          setNotice(t('create.frameFailed'));
+                        });
+                      }}
+                    >
+                      <Icon name={picked === null ? 'spark' : 'retry'} size={14} />
+                      {t(picked === null ? 'create.pickFrame' : 'create.nextFrame')}
+                    </button>
+                    {picking !== null && (
+                      <span className="fill-live" role="status">
+                        <span className="spin fill-spin" aria-hidden="true" />
+                        {picking === 0
+                          ? t('create.lookingFirst')
+                          : t('create.looking', { count: picking })}
+                      </span>
+                    )}
+                  </>
+                )}
               </div>
               {coverLocked !== null && <p className="post__note">{coverLocked}</p>}
               {videoId !== null && uploading === null && (
@@ -1004,11 +1061,12 @@ function VideoEditor({
 
             {/* ---- Copy: the shared one only; each platform's version is in 預覽 (QC-076) ---- */}
             <section className="post__section" aria-label={t('videoWork.copy')}>
-              <div className="post__head">
+              <div className={isV2() ? 'own-copy' : 'post__head'}>
                 <h2 className="post__h">
                   {t('videoWork.copy')}
                   <span className="vw__own">{t('videoWork.shared')}</span>
                 </h2>
+                {isV2() && <OwnPlace workId={work.id} slot="head" />}
               </div>
               <label className="post__label" htmlFor={`vw-title-${work.id}`}>
                 {t('editor.titleLabel')}
@@ -1020,6 +1078,7 @@ function VideoEditor({
                 value={draft.title}
                 onChange={(e) => {
                   session.edit({ title: e.target.value });
+                  workFrame().ownEdited(work.id, 'title');
                 }}
                 onCompositionStart={() => {
                   session.setComposing(true);
@@ -1028,13 +1087,20 @@ function VideoEditor({
                   session.setComposing(false);
                 }}
               />
-              <div className="post__chips">
-                {videoTitleCounts(draft.title).map((c) => (
-                  <CountChip key={c.platform} count={c} onOpen={openPreview} />
-                ))}
-              </div>
+              {isV2() ? (
+                <div className="own-foot">
+                  <OwnPlace workId={work.id} slot="title" />
+                  <PlatformCounts counts={videoTitleCounts(draft.title)} onOpen={openPreview} />
+                </div>
+              ) : (
+                <div className="post__chips">
+                  {videoTitleCounts(draft.title).map((c) => (
+                    <CountChip key={c.platform} count={c} onOpen={openPreview} />
+                  ))}
+                </div>
+              )}
               <label className="post__label" htmlFor={`vw-desc-${work.id}`}>
-                {t('videoWork.description')}
+                {t(isV2() ? 'imagePost.description' : 'videoWork.description')}
               </label>
               <textarea
                 id={`vw-desc-${work.id}`}
@@ -1044,6 +1110,7 @@ function VideoEditor({
                 placeholder={t('videoWork.descriptionPlaceholder')}
                 onChange={(e) => {
                   session.edit({ markdown: e.target.value });
+                  workFrame().ownEdited(work.id, 'description');
                 }}
                 onCompositionStart={() => {
                   session.setComposing(true);
@@ -1052,11 +1119,18 @@ function VideoEditor({
                   session.setComposing(false);
                 }}
               />
-              <div className="post__chips">
-                {videoBodyCounts(draft.markdown).map((c) => (
-                  <CountChip key={c.platform} count={c} onOpen={openPreview} />
-                ))}
-              </div>
+              {isV2() ? (
+                <div className="own-foot">
+                  <OwnPlace workId={work.id} slot="description" />
+                  <PlatformCounts counts={videoBodyCounts(draft.markdown)} onOpen={openPreview} />
+                </div>
+              ) : (
+                <div className="post__chips">
+                  {videoBodyCounts(draft.markdown).map((c) => (
+                    <CountChip key={c.platform} count={c} onOpen={openPreview} />
+                  ))}
+                </div>
+              )}
             </section>
           </div>
         </div>
@@ -1152,6 +1226,27 @@ function VideoEditor({
               }}
               extraTitles={result?.title_suggestions ?? []}
               videoAssetId={videoId}
+              own={{
+                title: draft.title,
+                untitled: isUntitled(draft.title),
+                writable: !lockedReadOnly,
+                description: draft.markdown,
+                cover: {
+                  set: coverAsset !== null,
+                  pickable: videoId !== null && coverLocked === null && vs?.result != null,
+                },
+              }}
+              onOwn={(field, text) => {
+                session.edit(field === 'title' ? { title: text } : { markdown: text });
+              }}
+              onPickCover={pickFrame}
+              onOwnGap={(field) => {
+                const el = document.getElementById(
+                  `${field === 'title' ? 'vw-title' : field === 'cover' ? 'vw-cover' : 'vw-desc'}-${work.id}`,
+                );
+                el?.scrollIntoView({ block: 'center' });
+                el?.focus({ preventScroll: true });
+              }}
               saveWork={async () => {
                 await session.save();
                 if (session.hasUnsavedChanges()) throw new NotSaved();
@@ -1167,27 +1262,26 @@ function VideoEditor({
             />
           ),
           // 適配 talks about the video too, under its analysis (QC-268).
-          ai:
-            adapting || publishing ? (
-              <PostAiPanel
-                client={client}
-                work={work}
-                session={session}
-                description={draft.markdown}
-                active={active}
-                readOnly={lockedReadOnly}
-                revisionNumber={(id) => numbers.get(id)}
-                about="video"
-                {...(adapting ? { lead: understanding('vw__side') } : {})}
-                onLocate={() => {
-                  workFrame().setMode(work.id, 'create');
-                }}
-                onOpenSettings={() => onOpenSettings?.()}
-                onNotice={setNotice}
-              />
-            ) : (
-              understanding('panel vw__side')
-            ),
+          ai: isV2() ? (
+            <PostAiPanel
+              client={client}
+              work={work}
+              session={session}
+              description={draft.markdown}
+              active={active}
+              readOnly={lockedReadOnly}
+              revisionNumber={(id) => numbers.get(id)}
+              about="video"
+              {...(publishing ? {} : { lead: understanding('vw__side') })}
+              onLocate={() => {
+                workFrame().setMode(work.id, 'create');
+              }}
+              onOpenSettings={() => onOpenSettings?.()}
+              onNotice={setNotice}
+            />
+          ) : (
+            understanding('panel vw__side')
+          ),
           ...(pendingProposals > 0
             ? {
                 proposals: (

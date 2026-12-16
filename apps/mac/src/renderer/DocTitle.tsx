@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Icon } from './Icon.js';
 import { t } from './i18n.js';
 import type { ExternalSource } from './mounts.js';
@@ -17,6 +18,7 @@ export function DocTitle({
   onChange,
   onComposing,
   onEnter,
+  children,
 }: {
   title: string;
   readOnly: boolean;
@@ -25,6 +27,8 @@ export function DocTitle({
   onComposing: (composing: boolean) => void;
   /** Return in the title: the caret goes on into the text. */
   onEnter: () => void;
+  /** The line under it (QC-268): AI for the title, and the platforms it is too long for. */
+  children?: ReactNode;
 }) {
   return (
     <div className="v2-doc-head">
@@ -53,6 +57,7 @@ export function DocTitle({
           onComposing(false);
         }}
       />
+      {children}
       {source !== null && (
         <p className="v2-doc-src" title={source.file ?? undefined}>
           <Icon name="folder" size={12} />

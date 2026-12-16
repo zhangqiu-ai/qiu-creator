@@ -21,6 +21,7 @@ import { blockOf, messageOf, nextWriteSeq, type AiBlock, type AiProviders } from
 import { t } from './i18n.js';
 import type { RevealSignal, RevealSource } from './RevealLayer.js';
 import type { WorkSession } from './work-session.js';
+import { ownTextOf } from './work-text.js';
 
 /*
  * 頁間 (QC-209, PT-20261205-001): the work's conversation as the right panel
@@ -96,10 +97,6 @@ export interface FilledField {
   field: PublishField;
   text: string;
 }
-
-/** A 貼圖's or 視頻's description: the text under its front matter. */
-const withoutFrontMatter = (md: string): string =>
-  md.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '').trim();
 
 export class ConversationSession implements RevealSource {
   private state: ConversationState = {
@@ -592,8 +589,7 @@ export class ConversationSession implements RevealSource {
       const field = f.field === 'title' ? 'title' : 'summary';
       try {
         const rev = await this.client.works.revision(this.workId, f.revision_id);
-        const text = f.field === 'title' ? rev.title : withoutFrontMatter(rev.markdown);
-        return [{ platform: null, field, text }];
+        return [{ platform: null, field, text: ownTextOf(rev, f.field) }];
       } catch {
         return [{ platform: null, field, text: '' }];
       }

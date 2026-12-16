@@ -521,6 +521,10 @@ export function YejianPanel(props: YejianPanelProps) {
     }
   }, [focusedFieldSeq]);
 
+  // 貼圖 and 視頻 have a title and a description, not a text.
+  const bodyFull = t(
+    about !== 'article' && stage === 'create' ? 'create.ownTarget' : 'yejian.bodyFull',
+  );
   const autoShown = (): Shown => {
     if (stage === 'adapt' || stage === 'publish') {
       const f: ConversationVariantField =
@@ -541,7 +545,7 @@ export function YejianPanel(props: YejianPanelProps) {
     if (range === null)
       return {
         target: { kind: 'body', scope: 'full' },
-        label: t('yejian.bodyFull'),
+        label: bodyFull,
         count: bodyWords,
         platform: null,
       };
@@ -559,7 +563,7 @@ export function YejianPanel(props: YejianPanelProps) {
       : choice.kind === 'full'
         ? {
             target: { kind: 'body', scope: 'full' },
-            label: t('yejian.bodyFull'),
+            label: bodyFull,
             count: bodyWords,
             platform: null,
           }

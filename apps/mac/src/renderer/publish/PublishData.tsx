@@ -530,14 +530,14 @@ export function PublishData(props: PublishDataProps) {
   };
   const chip = (field: PublishField) => {
     if (field === 'summary' && values?.description !== undefined) {
-      if (run.descriptionWrite === null) return null;
+      if (run.ownWrites.description === undefined) return null;
       return (
         <FieldChip
           key="ai"
           chip={{ kind: 'ai', fresh: true }}
           field={field}
           busy={props.fill?.busy !== false || offline}
-          onUndo={() => props.fill?.undoDescription()}
+          onUndo={() => props.fill?.undoOwn('description')}
           onRedo={() => undefined}
         />
       );
@@ -1400,7 +1400,7 @@ function SummaryCard(
         onChange={(e) => {
           if (shared) {
             props.onDescription?.(e.target.value);
-            extract.settleDescription();
+            extract.forgetOwn('description');
             return;
           }
           session.edit({ summary: e.target.value }, false);

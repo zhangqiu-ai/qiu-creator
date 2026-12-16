@@ -529,7 +529,7 @@ describe('ExtractSession (QC-138)', () => {
         [
           {
             targets: [],
-            description: { base: (await get()).current_revision_id },
+            own: { base: (await get()).current_revision_id, fields: ['description'] },
             explicit: true,
             titleOnly: true,
           },
@@ -544,8 +544,8 @@ describe('ExtractSession (QC-138)', () => {
     fake.script('openai', json({ xiaohongshu: { tags: ['京都'] } }));
     await extract.fill([{ targets: [{ platform: 'xiaohongshu', fields: ['tags'] }] }], service);
     await finish(s, extract);
-    expect(extract.snapshot.descriptionWrite).not.toBeNull();
-    expect(await extract.undoDescription()).toBe('done');
+    expect(extract.snapshot.ownWrites.description).toBeTypeOf('string');
+    expect(await extract.undoOwn('description')).toBe('done');
     expect(await text()).toBe('');
 
     await write('第二稿。');
@@ -554,11 +554,42 @@ describe('ExtractSession (QC-138)', () => {
       title: '我後來改的標題',
       description: '第二稿，我加了一句。',
     });
-    expect(await extract.undoDescription()).toBe('kept');
+    expect(await extract.undoOwn('description')).toBe('kept');
     expect(await get()).toMatchObject({
       title: '我後來改的標題',
       markdown: expect.stringContaining('第二稿，我加了一句。') as string,
     });
+  });
+
+  it('takes back the work’s own title alone: what was written elsewhere since stays', async () => {
+    const { s, fake, work } = await start();
+    const extract = new ExtractSession(s.client, work.id, new AiProviders(s.client), 10);
+    sessions.push(extract);
+    const service = await extract.loadService(null);
+    if (service === null) throw new Error('no service');
+    const before = await s.client.works.get(work.id);
+    fake.script('openai', json({ work: { title: '京都三日慢行路线' } }));
+    await extract.fill(
+      [
+        {
+          targets: [],
+          own: { base: before.current_revision_id, fields: ['title'] },
+          instruction: 'optimize',
+        },
+      ],
+      service,
+    );
+    await finish(s, extract);
+    const written = await s.client.works.get(work.id);
+    expect(written.title).toBe('京都三日慢行路线');
+    await s.client.works.patch(work.id, {
+      base_revision: written.current_revision_id,
+      markdown: `${written.markdown}\n後來加的一段。\n`,
+    });
+    expect(await extract.undoOwn('title')).toBe('done');
+    const after = await s.client.works.get(work.id);
+    expect(after.title).toBe(before.title);
+    expect(after.markdown).toContain('後來加的一段。');
   });
 
   it('says why nothing can be extracted without an AI service', async () => {

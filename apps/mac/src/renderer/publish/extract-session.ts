@@ -14,6 +14,7 @@ import {
   type Platform,
   type PublishField,
   type UndoVariantChange,
+  type WorkTextField,
   type WorkTextFieldResult,
 } from '@qiu-creator/contracts';
 import { interfaceLanguage } from '../ai-library.js';
@@ -27,6 +28,7 @@ import {
   type AiProviders,
 } from '../ai-session.js';
 import { t } from '../i18n.js';
+import { ownTextOf } from '../work-text.js';
 import { aiWriteOf } from './publish-model.js';
 
 /**
@@ -45,8 +47,8 @@ export interface FillTarget {
 /** One request to the service, in the App's words; `fillRequest` writes it out (QC-268). */
 export interface FillAsk {
   targets: readonly FillTarget[];
-  /** Also the work's own description (a 貼圖's 描述 on 小紅書), on the revision the person saw. */
-  description?: { base: string };
+  /** Also the work's own title or description, on the revision the person saw. */
+  own?: { base: string; fields: readonly WorkTextField[] };
   instruction?: ExtractInstruction;
   explicit?: boolean;
   another?: boolean;
@@ -68,15 +70,15 @@ export interface FillService {
 
 export function fillRequest(ask: FillAsk, service: FillService): ExtractPublishDataRequest {
   const [first] = ask.targets;
-  const one = ask.targets.length === 1 && ask.description === undefined ? first : undefined;
+  const one = ask.targets.length === 1 && ask.own === undefined ? first : undefined;
   return {
     platform: first?.platform ?? 'xiaohongshu',
     ...(one === undefined
       ? { targets: ask.targets.map((x) => ({ platform: x.platform, fields: [...x.fields] })) }
       : { fields: [...one.fields] }),
-    ...(ask.description === undefined
+    ...(ask.own === undefined
       ? {}
-      : { work_fields: ['description' as const], base_revision: ask.description.base }),
+      : { work_fields: [...ask.own.fields], base_revision: ask.own.base }),
     provider: service.provider.provider,
     ...(service.model === '' ? {} : { model: service.model }),
     ...(ask.instruction === undefined ? {} : { instruction: ask.instruction }),
@@ -117,13 +119,13 @@ export interface ExtractState {
   jobId: string | null;
   /** Each field of the run as it goes (pending → running → written／skipped／unchanged／failed). */
   fields: RunField[];
-  /** The work's own description, when the run writes it (QC-268). */
-  description: WorkTextFieldResult | null;
-  /** The work revision an AI last wrote the description as, kept through later runs (撤銷). */
-  descriptionWrite: string | null;
+  /** The work's own title and description, when the run writes them (QC-268). */
+  own: OwnResults;
+  /** The work revision an AI last wrote each of them as, kept through later runs (撤銷). */
+  ownWrites: Partial<Record<WorkTextField, string>>;
   /** Texts over the limit that earlier runs came back with, still to be taken or not (用這句). */
   offers: RunField[];
-  descriptionOffer: WorkTextFieldResult | null;
+  ownOffers: OwnResults;
   /** Waiting for the video to be analysed first. */
   analysing: boolean;
   /** The platform's revision before the run's first write (全部撤銷). */
@@ -134,6 +136,12 @@ export interface ExtractState {
   /** Fields undone per platform, with the AI revision 重做 brings back. */
   undone: Partial<Record<Platform, Partial<Record<PublishField, number>>>>;
 }
+
+export type OwnResults = Partial<Record<WorkTextField, WorkTextFieldResult>>;
+const OWN_FIELDS: readonly WorkTextField[] = ['title', 'description'];
+/** The results `keep` says yes to. */
+const ownWhere = (own: OwnResults, keep: (r: WorkTextFieldResult) => boolean): OwnResults =>
+  Object.fromEntries(Object.entries(own).filter(([, r]) => keep(r)));
 
 const PUBLISH_FIELDS: readonly PublishField[] = ['title', 'summary', 'tags', 'cover'];
 
@@ -159,13 +167,13 @@ const pendingField = (platform: Platform, field: PublishField): RunField => ({
   error_code: null,
 });
 
-const PENDING_DESCRIPTION: WorkTextFieldResult = {
-  field: 'description',
-  status: 'pending',
-  reason: null,
-  error_code: null,
-  revision_id: null,
-};
+const pendingOwn = (fields: readonly WorkTextField[]): OwnResults =>
+  Object.fromEntries(
+    fields.map((field) => [
+      field,
+      { field, status: 'pending', reason: null, error_code: null, revision_id: null },
+    ]),
+  );
 
 /** It came back with a text that is too long, which the person may still take (用這句). */
 const isOffer = (f: { status: string; error_code: string | null; candidate?: string }): boolean =>
@@ -195,10 +203,10 @@ const INITIAL: ExtractState = {
   platform: null,
   jobId: null,
   fields: [],
-  description: null,
-  descriptionWrite: null,
+  own: {},
+  ownWrites: {},
   offers: [],
-  descriptionOffer: null,
+  ownOffers: {},
   analysing: false,
   beforeRevision: null,
   noImage: false,
@@ -366,20 +374,23 @@ export class ExtractSession {
    */
   async resume(service: FillService, base: string | null): Promise<void> {
     if (this.isRunning()) return;
-    const { fields, description } = this.state;
+    const { fields, own } = this.state;
     const left = (p: Platform, f: PublishField) =>
       fields.some((x) => x.platform === p && x.field === f && isUnfinished(x));
     const asks = this.asks.flatMap((ask): FillAsk[] => {
-      const { description: wanted, ...rest } = ask;
+      const { own: wanted, ...rest } = ask;
       delete rest.analyzeVideo;
       const targets = ask.targets.flatMap((x) => {
         const open = x.fields.filter((f) => left(x.platform, f));
         return open.length === 0 ? [] : [{ platform: x.platform, fields: open }];
       });
-      const text =
-        wanted !== undefined && base !== null && description !== null && isUnfinished(description);
+      const open = (wanted?.fields ?? []).filter((f) => {
+        const r = own[f];
+        return r !== undefined && isUnfinished(r);
+      });
+      const text = open.length > 0 && base !== null;
       if (targets.length === 0 && !text) return [];
-      return [{ ...rest, targets, ...(text ? { description: { base } } : {}) }];
+      return [{ ...rest, targets, ...(text ? { own: { base, fields: open } } : {}) }];
     });
     if (asks.length === 0) return;
     this.stopWatch();
@@ -394,9 +405,7 @@ export class ExtractSession {
       fields: fields.map((f) =>
         left(f.platform, f.field) ? pendingField(f.platform, f.field) : f,
       ),
-      ...(description !== null && isUnfinished(description)
-        ? { description: PENDING_DESCRIPTION }
-        : {}),
+      own: { ...own, ...pendingOwn(OWN_FIELDS.filter((f) => own[f] && isUnfinished(own[f]))) },
     });
     await this.submit();
   }
@@ -422,8 +431,8 @@ export class ExtractSession {
             platform,
             fields: task.fields.filter((f) => platformFields(platform).includes(f)),
           })),
-        ...(task.work_fields?.includes('description') === true && task.base_revision !== undefined
-          ? { description: { base: task.base_revision } }
+        ...(task.work_fields !== undefined && task.base_revision !== undefined
+          ? { own: { base: task.base_revision, fields: task.work_fields } }
           : {}),
         ...(task.title_only === true ? { titleOnly: true } : {}),
       },
@@ -442,20 +451,19 @@ export class ExtractSession {
     for (const x of targets) undone[x.platform] = withoutFields(undone[x.platform], x.fields);
     const again = (f: RunField) =>
       targets.some((x) => x.platform === f.platform && x.fields.includes(f.field));
-    const text = asks.some((a) => a.description !== undefined);
-    const { description, descriptionOffer, fields, offers } = this.state;
+    const texts = asks.flatMap((a) => a.own?.fields ?? []);
+    const { own, ownOffers, fields, offers } = this.state;
     this.set({
       phase: 'running',
       platform: targets[0]?.platform ?? null,
       jobId: null,
       fields: targets.flatMap((x) => x.fields.map((f) => pendingField(x.platform, f))),
-      description: text ? PENDING_DESCRIPTION : null,
+      own: pendingOwn(texts),
       offers: [...offers, ...fields.filter(isOffer)].filter((f) => !again(f)),
-      descriptionOffer: text
-        ? null
-        : description !== null && isOffer(description)
-          ? description
-          : descriptionOffer,
+      ownOffers: ownWhere(
+        { ...ownOffers, ...ownWhere(own, isOffer) },
+        (r) => !texts.includes(r.field),
+      ),
       analysing: false,
       beforeRevision: null,
       noImage: false,
@@ -558,10 +566,9 @@ export class ExtractSession {
         ),
       });
     }
-    const text = progress?.work_fields?.find((f) => f.field === 'description');
-    if (text !== undefined) {
+    for (const text of progress?.work_fields ?? []) {
       const parsed = WorkTextFieldResultSchema.safeParse(text);
-      if (parsed.success) this.setDescription(parsed.data);
+      if (parsed.success) this.setOwn(parsed.data);
     }
     this.set({
       analysing:
@@ -604,8 +611,7 @@ export class ExtractSession {
       return;
     }
     const r = parsed.data;
-    const wrote = r.work_fields?.find((f) => f.field === 'description');
-    if (wrote !== undefined) this.setDescription(wrote);
+    for (const f of r.work_fields ?? []) this.setOwn(f);
     this.set({
       fields: this.merge(
         r.fields.map((f) => ({ ...f, platform: f.platform ?? r.platform, job_id: job.id })),
@@ -621,11 +627,12 @@ export class ExtractSession {
     else this.set({ phase: 'done' });
   }
 
-  private setDescription(description: WorkTextFieldResult): void {
+  private setOwn(r: WorkTextFieldResult): void {
+    const { own, ownWrites } = this.state;
     this.set({
-      description,
-      ...(description.status === 'written' && description.revision_id !== null
-        ? { descriptionWrite: description.revision_id }
+      own: { ...own, [r.field]: r },
+      ...(r.status === 'written' && r.revision_id !== null
+        ? { ownWrites: { ...ownWrites, [r.field]: r.revision_id } }
         : {}),
     });
   }
@@ -651,9 +658,9 @@ export class ExtractSession {
     this.set({
       phase: 'idle',
       fields: [],
-      description: null,
+      own: {},
       offers: [],
-      descriptionOffer: null,
+      ownOffers: {},
       beforeRevision: null,
       failure: null,
       noImage: false,
@@ -690,7 +697,7 @@ export class ExtractSession {
   }
 
   /**
-   * v2 (QC-268) 全部撤銷 across the run's platforms, and the work's description: what changed
+   * v2 (QC-268) 全部撤銷 across the run's platforms, and the work's own fields: what changed
    * since stays. `baseOf` is each platform's revision now.
    */
   async undoRun(baseOf: (platform: Platform) => number): Promise<RevertResult> {
@@ -722,7 +729,8 @@ export class ExtractSession {
         outcomes.push(err instanceof ApiError && err.status === 409 ? 'conflict' : 'failed');
       }
     }
-    if (this.state.description?.status === 'written') outcomes.push(await this.undoDescription());
+    for (const f of OWN_FIELDS)
+      if (this.state.own[f]?.status === 'written') outcomes.push(await this.undoOwn(f));
     const undone = { ...this.state.undone };
     for (const { platform, field } of back) {
       const revision = this.state.fields.find(
@@ -738,24 +746,45 @@ export class ExtractSession {
   }
 
   /**
-   * The work's description back to the revision right before the AI's, unless the work changed
-   * since: a restore would take those changes along, so it is refused (409) and all stays.
+   * The work's own title or description back to what it was right before the AI wrote it. Only
+   * that text: whatever else changed since stays, and so does the text when it was changed too.
    */
-  async undoDescription(): Promise<RevertResult> {
-    const { descriptionWrite: wrote } = this.state;
-    if (wrote === null) return 'failed';
+  async undoOwn(field: WorkTextField): Promise<RevertResult> {
+    const { own, ownWrites } = this.state;
+    const wrote = ownWrites[field];
+    if (wrote === undefined) return 'failed';
+    const { works } = this.client;
+    const over = (r: RevertResult): RevertResult => {
+      this.set({
+        ownWrites: { ...ownWrites, [field]: undefined },
+        ...(r === 'done' ? { own: ownWhere(own, (x) => x.field !== field) } : {}),
+      });
+      return r;
+    };
     try {
-      const { items } = await this.client.works.revisions(this.workId);
-      const before = items.find((r) => r.revision_id === wrote)?.parent_revision_id ?? null;
-      if (before === null) return 'failed';
-      await this.client.works.restore(this.workId, before, { base_revision: wrote });
-      this.set({ description: null, descriptionWrite: null });
-      return 'done';
+      const [after, now] = await Promise.all([
+        works.revision(this.workId, wrote),
+        works.get(this.workId),
+      ]);
+      if (ownTextOf(after, field) !== ownTextOf(now, field)) return over('kept');
+      if (after.parent_revision_id === null) return 'failed';
+      const before = await works.revision(this.workId, after.parent_revision_id);
+      await works.patch(this.workId, {
+        base_revision: now.current_revision_id,
+        [field]: ownTextOf(before, field),
+      });
+      return over('done');
     } catch (err) {
-      if (!(err instanceof ApiError) || err.status !== 409) return 'failed';
-      this.set({ descriptionWrite: null });
-      return 'kept';
+      return err instanceof ApiError && err.status === 409 ? 'conflict' : 'failed';
     }
+  }
+
+  /** The person typed in one of the work's own fields: it is theirs again. */
+  forgetOwn(field: WorkTextField): void {
+    this.settleOwn(field);
+    const { ownWrites } = this.state;
+    if (ownWrites[field] !== undefined)
+      this.set({ ownWrites: { ...ownWrites, [field]: undefined } });
   }
 
   /** What failed is settled: the person took the AI's text (用這句), or wrote the field themselves. */
@@ -767,9 +796,11 @@ export class ExtractSession {
       this.set({ fields: fields.filter(other), offers: offers.filter(other) });
   }
 
-  settleDescription(): void {
-    if (this.state.description?.status === 'failed') this.set({ description: null });
-    if (this.state.descriptionOffer !== null) this.set({ descriptionOffer: null });
+  settleOwn(field: WorkTextField): void {
+    const { own, ownOffers } = this.state;
+    if (own[field]?.status === 'failed') this.set({ own: ownWhere(own, (r) => r.field !== field) });
+    if (ownOffers[field] !== undefined)
+      this.set({ ownOffers: ownWhere(ownOffers, (r) => r.field !== field) });
   }
 
   /**

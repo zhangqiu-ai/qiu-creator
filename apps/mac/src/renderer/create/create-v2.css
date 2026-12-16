@@ -1,0 +1,202 @@
+/*
+ * QC-268 (PT-20261216-001): AI in 創作: the empty article's start, the line under the title, the
+ * end of the text, and the work's own fields in 貼圖 and 視頻. Only v2 draws these.
+ */
+
+/* The work's own fields */
+.own-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 32px;
+}
+.own-place--head {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.own-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.own-head > .pd-gaps {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.own-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 28px;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+.own-foot > .own-place {
+  display: contents;
+}
+:root[data-shell='v2'] .own-foot .ui-btn {
+  font-size: 12.5px;
+}
+/* A text that is still too long takes a line of its own, under the buttons and the counts. */
+.own-foot .fill-offer {
+  order: 1;
+  flex: 1 0 100%;
+}
+.own-counts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  margin-left: auto;
+}
+.own-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  color: var(--ui-text-secondary);
+  background: none;
+  font: inherit;
+  font-size: 12px;
+}
+.own-count:hover {
+  color: var(--ui-text-primary);
+  background: var(--ui-bg-hover);
+}
+.own-count--over {
+  color: var(--ui-status-warning);
+  font-weight: 600;
+}
+.post__head > .own-counts {
+  flex: 1;
+  margin-left: 0;
+}
+.post__drawing {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+
+/* The article */
+.own-foot--title {
+  margin-top: 4px;
+}
+.cr-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border-radius: var(--ui-radius-md);
+  color: var(--ui-text-primary);
+  background: color-mix(in srgb, var(--ui-accent-ai) 9%, transparent);
+  font-size: 12.5px;
+}
+.cr-note > svg {
+  flex: none;
+  color: var(--ui-status-success);
+}
+.cr-note[data-tone='bad'] {
+  background: color-mix(in srgb, var(--ui-status-error) 9%, transparent);
+}
+.cr-note[data-tone='bad'] > svg {
+  color: var(--ui-status-error);
+}
+.cr-note__gaps {
+  color: var(--ui-status-warning);
+  font-weight: 600;
+}
+.cr-note .link-btn {
+  flex: none;
+}
+.cr-note__x {
+  margin-left: auto;
+}
+.cr-menu__head {
+  margin: 0;
+  padding: 6px 10px 4px;
+  color: var(--ui-text-muted);
+  font-size: 12px;
+}
+.cr-more {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto 32px;
+  padding: 0 48px;
+}
+:root[data-shell='v2'] .editor__doc:has(> .cr-more) > .qc-md-editor {
+  flex: 0 0 auto;
+}
+:root[data-shell='v2'] .editor__doc:has(> .cr-more) .qc-md-editor__content {
+  padding-bottom: 16px;
+}
+:root[data-shell='v2'] .cr-start {
+  width: min(544px, calc(100% - 48px));
+  pointer-events: auto;
+}
+.cr-start__notes {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 4px;
+  resize: vertical;
+  text-align: left;
+}
+.cr-start__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  width: 100%;
+}
+.cr-start__length {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.cr-start__line,
+.cr-start__or {
+  margin: 0;
+  font-size: 12.5px;
+}
+.cr-start__line {
+  width: 100%;
+  min-height: 18px;
+  text-align: left;
+}
+
+/* The windows */
+.pic-pop {
+  width: 352px;
+}
+.pic-pop__field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.pic-pop__field > .input {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.v2-modebar__filling {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  color: var(--ui-accent-ai);
+  font-size: 12.5px;
+  white-space: nowrap;
+}

@@ -54,6 +54,7 @@ import { useToast } from './toasts.js';
 import {
   coverAssetId,
   DESCRIPTION_LIMIT,
+  descriptionCounts,
   imageCounts,
   insertImage,
   moveImageTo,
@@ -80,6 +81,11 @@ import { PropsInspector, STATUS_ORDER } from './PropsInspector.js';
 import { useSavedAt } from './editor-status.js';
 import { WorkSession, type Draft, type DraftCover, type SaveError } from './work-session.js';
 import { isV2 } from './shell.js';
+import { isUntitled } from './work-text.js';
+import { OwnPlace } from './create/OwnFields.js';
+import { PlatformCounts } from './create/PlatformCounts.js';
+import { PostPicture } from './create/PostPicture.js';
+import { useEventStatus } from './events.js';
 import { workFrame } from './work-v2.js';
 import { ReferenceBar, useReference } from './adapt-reference.js';
 
@@ -213,14 +219,6 @@ function PostEditor({
       side.setOver(work.id, over);
     },
     [side, work.id],
-  );
-  const adapting = useSyncExternalStore(
-    workFrame().subscribe,
-    () => isV2() && workFrame().mode(work.id) === 'adapt',
-  );
-  const publishing = useSyncExternalStore(
-    workFrame().subscribe,
-    () => isV2() && workFrame().mode(work.id) === 'publish',
   );
   /** Back to 創作 with the caret (or a range) in the description. */
   const showDescription = (range?: { start: number; end: number }) => {
@@ -529,6 +527,7 @@ function PostEditor({
     });
   }, [work.id, session]);
   const shownCover = coverAssetId(ids, cover);
+  const offline = useEventStatus() === 'reconnecting';
   const counts = imageCounts(ids.length);
   const titles = titleCounts(draft.title);
   const over = counts.some((c) => c.over);
@@ -755,11 +754,19 @@ function PostEditor({
                   {t('imagePost.images')}
                   <span className="post__n">{ids.length + loose.length}</span>
                 </h2>
-                <div className="post__chips" aria-label={t('imagePost.platformCounts')}>
-                  {counts.map((c) => (
-                    <LimitChip key={c.platform} count={c} unit="images" onOpen={openPreview} />
-                  ))}
-                </div>
+                {isV2() ? (
+                  <PlatformCounts
+                    counts={counts}
+                    onOpen={openPreview}
+                    label={t('imagePost.platformCounts')}
+                  />
+                ) : (
+                  <div className="post__chips" aria-label={t('imagePost.platformCounts')}>
+                    {counts.map((c) => (
+                      <LimitChip key={c.platform} count={c} unit="images" onOpen={openPreview} />
+                    ))}
+                  </div>
+                )}
                 <button
                   type="button"
                   className="btn btn--small"
@@ -1055,6 +1062,25 @@ function PostEditor({
                 {imagesLocked === null && (
                   <AddTile
                     onLibrary={openAssets}
+                    generate={
+                      isV2() ? (
+                        <PostPicture
+                          client={client}
+                          workId={work.id}
+                          session={session}
+                          offline={offline}
+                          onAdd={(id) => {
+                            session.edit({
+                              images: [...(session.snapshot.draft.images ?? []), id],
+                            });
+                            setNotice(t('create.postDrew'));
+                          }}
+                          onOpenSettings={() => {
+                            void session.save().finally(() => onOpenSettings?.());
+                          }}
+                        />
+                      ) : null
+                    }
                     onUpload={() => {
                       upload();
                     }}
@@ -1072,6 +1098,15 @@ function PostEditor({
             </section>
 
             <section className="post__section">
+              {isV2() && (
+                <div className="own-copy">
+                  <h2 className="post__h">
+                    {t('create.copy')}
+                    <span className="vw__own">{t('create.shared')}</span>
+                  </h2>
+                  <OwnPlace workId={work.id} slot="head" />
+                </div>
+              )}
               <label className="post__label" htmlFor={`post-title-${work.id}`}>
                 {t('editor.titleLabel')}
               </label>
@@ -1082,6 +1117,7 @@ function PostEditor({
                 value={draft.title}
                 onChange={(e) => {
                   session.edit({ title: e.target.value });
+                  workFrame().ownEdited(work.id, 'title');
                 }}
                 onCompositionStart={() => {
                   session.setComposing(true);
@@ -1090,23 +1126,38 @@ function PostEditor({
                   session.setComposing(false);
                 }}
               />
-              <div className="post__chips" aria-label={t('imagePost.titleCounts')}>
-                {titles.map((c) => (
-                  <LimitChip key={c.platform} count={c} unit="chars" onOpen={openPreview} />
-                ))}
-              </div>
+              {isV2() ? (
+                <div className="own-foot">
+                  <OwnPlace workId={work.id} slot="title" />
+                  <PlatformCounts
+                    counts={titles}
+                    onOpen={openPreview}
+                    label={t('imagePost.titleCounts')}
+                  />
+                </div>
+              ) : (
+                <div className="post__chips" aria-label={t('imagePost.titleCounts')}>
+                  {titles.map((c) => (
+                    <LimitChip key={c.platform} count={c} unit="chars" onOpen={openPreview} />
+                  ))}
+                </div>
+              )}
             </section>
 
             <section className="post__section">
               <div className="post__label">
                 <label htmlFor={`post-desc-${work.id}`}>{t('imagePost.description')}</label>
-                <span
-                  className={
-                    descLength > DESCRIPTION_LIMIT ? 'post__count post__count--over' : 'post__count'
-                  }
-                >
-                  {t('imagePost.charsOf', { count: descLength, limit: DESCRIPTION_LIMIT })}
-                </span>
+                {!isV2() && (
+                  <span
+                    className={
+                      descLength > DESCRIPTION_LIMIT
+                        ? 'post__count post__count--over'
+                        : 'post__count'
+                    }
+                  >
+                    {t('imagePost.charsOf', { count: descLength, limit: DESCRIPTION_LIMIT })}
+                  </span>
+                )}
               </div>
               <textarea
                 id={`post-desc-${work.id}`}
@@ -1116,6 +1167,7 @@ function PostEditor({
                 placeholder={t('imagePost.descriptionPlaceholder')}
                 onChange={(e) => {
                   session.edit({ markdown: e.target.value });
+                  workFrame().ownEdited(work.id, 'description');
                 }}
                 onCompositionStart={() => {
                   session.setComposing(true);
@@ -1124,6 +1176,16 @@ function PostEditor({
                   session.setComposing(false);
                 }}
               />
+              {isV2() && (
+                <div className="own-foot">
+                  <OwnPlace workId={work.id} slot="description" />
+                  <PlatformCounts
+                    counts={descriptionCounts(draft.markdown)}
+                    onOpen={openPreview}
+                    label={t('imagePost.description')}
+                  />
+                </div>
+              )}
             </section>
           </div>
         </div>
@@ -1184,8 +1246,8 @@ function PostEditor({
                 ),
               }
             : {}),
-          // Only 適配 for now: 創作 and 發布 wait for their own prototypes' approval (QC-268).
-          ...(adapting || publishing
+          // One conversation in all three stages (QC-268).
+          ...(isV2()
             ? {
                 ai: (
                   <PostAiPanel
@@ -1227,6 +1289,20 @@ function PostEditor({
                       session.edit({ markdown: text });
                     },
                   })}
+              own={{
+                title: draft.title,
+                untitled: isUntitled(draft.title),
+                writable: !lockedReadOnly,
+                description: draft.markdown,
+              }}
+              onOwn={(field, text) => {
+                session.edit(field === 'title' ? { title: text } : { markdown: text });
+              }}
+              onOwnGap={(field) => {
+                document
+                  .getElementById(`${field === 'title' ? 'post-title' : 'post-desc'}-${work.id}`)
+                  ?.focus();
+              }}
               saveWork={async () => {
                 await session.save();
                 if (session.hasUnsavedChanges()) throw new NotSaved();
@@ -1411,7 +1487,16 @@ function LimitChip({
   );
 }
 
-function AddTile({ onLibrary, onUpload }: { onLibrary: () => void; onUpload: () => void }) {
+function AddTile({
+  onLibrary,
+  onUpload,
+  generate = null,
+}: {
+  onLibrary: () => void;
+  onUpload: () => void;
+  /** v2: 「AI 生成…」 (QC-268). */
+  generate?: ReactNode;
+}) {
   return (
     <div className="post__tile post__add" role="listitem">
       <Icon name="plus" size={22} />
@@ -1434,6 +1519,7 @@ function AddTile({ onLibrary, onUpload }: { onLibrary: () => void; onUpload: () 
         <Icon name="upload" size={14} />
         {t('imagePost.upload')}
       </button>
+      {generate}
     </div>
   );
 }

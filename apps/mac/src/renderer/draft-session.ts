@@ -24,15 +24,25 @@ export interface DraftState {
   text: string | null;
   /** Why it failed, in the interface's words. */
   error: string | null;
+  /** What the service put in the work, while `written`. */
+  written: string | null;
 }
 
-const IDLE: DraftState = { phase: 'idle', text: null, error: null };
+/** What the person asked for beside the title. */
+export interface DraftAsk {
+  instruction?: string;
+  targetChars?: number;
+}
+
+const IDLE: DraftState = { phase: 'idle', text: null, error: null, written: null };
 
 export class DraftSession {
   private state: DraftState = IDLE;
   private readonly listeners = new Set<() => void>();
   private watch: JobWatch | null = null;
   private disposed = false;
+  /** Counts the starts, so one stopped while it was being sent is stopped when its job is known. */
+  private turn = 0;
 
   constructor(
     private readonly client: CreatorHubClient,
@@ -52,15 +62,20 @@ export class DraftSession {
     return () => this.listeners.delete(listener);
   }
 
-  private set(next: DraftState): void {
+  private set(next: Partial<DraftState>): void {
     if (this.disposed) return;
-    this.state = next;
+    this.state = { ...IDLE, ...next };
     for (const l of this.listeners) l();
   }
 
   /** Ask for a draft of the work as it was at `baseRevision` (empty). */
-  async start(baseRevision: string, model: AiModelChoice | null): Promise<void> {
+  async start(
+    baseRevision: string,
+    model: AiModelChoice | null,
+    ask: DraftAsk = {},
+  ): Promise<void> {
     if (this.state.phase === 'running') return;
+    const turn = ++this.turn;
     this.set({ phase: 'running', text: null, error: null });
     try {
       const picked = await this.providers.pick(model?.provider ?? null);
@@ -82,9 +97,16 @@ export class DraftSession {
         mode: 'draft',
         base_revision: baseRevision,
         interface_language: interfaceLanguage(),
+        ...(ask.instruction === undefined ? {} : { instruction: ask.instruction }),
+        ...(ask.targetChars === undefined ? {} : { target_chars: ask.targetChars }),
       });
+      if (turn !== this.turn) {
+        await this.client.ai.stop(job.id).catch(() => undefined);
+        return;
+      }
       this.follow(job);
     } catch (err) {
+      if (turn !== this.turn) return;
       const block = blockOf(err);
       if (block !== null) this.providers.invalidate();
       this.set({
@@ -138,12 +160,23 @@ export class DraftSession {
       return;
     }
     if (draft.status === 'written') {
-      this.set({ phase: 'written', text: null, error: null });
+      this.set({ phase: 'written', written: result.text });
       this.onWritten();
       return;
     }
     // The person typed while it was being written: the draft is kept here, never written over.
     this.set({ phase: 'skipped', text: result.text, error: null });
+  }
+
+  /** 停止: nothing is written; the work stays empty. */
+  async stop(): Promise<void> {
+    if (this.state.phase !== 'running') return;
+    this.turn += 1;
+    const id = this.watch?.id;
+    this.watch?.stop();
+    this.watch = null;
+    this.set(IDLE);
+    if (id !== undefined) await this.client.ai.stop(id).catch(() => undefined);
   }
 
   dismiss(): void {

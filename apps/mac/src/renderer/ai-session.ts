@@ -268,7 +268,9 @@ export class AiProviders {
 
 export interface RewriteInput {
   /** Omitted with a prompt: the prompt decides (custom, or the built-in's own mode). */
-  mode?: RewriteMode;
+  mode?: RewriteMode | 'continue';
+  /** `continue`: about how much more to write. */
+  targetChars?: number;
   tone?: string;
   instruction?: string;
   /** A prompt-library entry (QC-075); its variables are expanded by the service. */
@@ -451,6 +453,7 @@ export class RewriteSession {
         interface_language: interfaceLanguage(),
         ...(input.mode === undefined ? {} : { mode: input.mode }),
         ...(input.promptId === undefined ? {} : { prompt_id: input.promptId }),
+        ...(input.targetChars === undefined ? {} : { target_chars: input.targetChars }),
         ...(input.tone === undefined ? {} : { tone: input.tone }),
         ...(input.instruction === undefined ? {} : { instruction: input.instruction }),
         ...(input.range === null ? {} : { selection: input.range }),
