@@ -5,7 +5,7 @@ Folder: `/Users/feature/code/qiu-creator-ai-lab` (mode 700, outside every git re
 ```sh
 scripts/ai-lab/create.sh [--replace]        # clean base from ~/CreatorHub (read-only), outward links cut and verified
 scripts/ai-lab/reset.sh [name]              # fresh working copy from the base (APFS clone); default name: main
-scripts/ai-lab/start.sh [name] [port] [
+scripts/ai-lab/start.sh [name] [port] [--ai]   # dev service on the copy; default port 7430; offline unless --ai
 ```
 
 - The token is created on first start in `work/<name>/data/api-token`. Ports 7420 and 7421 are refused.
