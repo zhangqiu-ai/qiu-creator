@@ -32,6 +32,7 @@ import { useChangeEvents } from './events.js';
 import { formatDuration, WORK_STATUS } from './format.js';
 import { FrameGrabber } from './frames.js';
 import { HistoryPanel } from './HistoryPanel.js';
+import { PostAiPanel } from './PostAiPanel.js';
 import { PreviewPanel } from './PreviewPanel.js';
 import { fieldName } from './publish/PublishData.js';
 import { VideoSuggestions, type PlatformSuggestion } from './publish/VideoSuggestions.js';
@@ -675,6 +676,32 @@ function VideoEditor({
       </span>
     </div>
   );
+  const understanding = (className: string) => (
+    <aside className={className} aria-label={t('videoWork.understanding')}>
+      <Understanding
+        s={vs}
+        video={video}
+        asset={asset}
+        block={block}
+        hasVideo={videoId !== null}
+        // An adoption is written through the service: 適配's reference view does not stop it.
+        readOnly={lockedReadOnly}
+        onSeek={seek}
+        titlePlatform={titlePlatform}
+        adapting={adapting}
+        ai={adaptAi}
+        grabber={grabber}
+        onAdopt={(a) => {
+          // QC-123: a description (v2: or a title) is written at once (復原 in the
+          // toast); a cover still shows the frame it would use first.
+          if (a.kind === 'cover') setAdopt(a);
+          else void doAdopt(a);
+        }}
+        onOpenSettings={onOpenSettings}
+      />
+    </aside>
+  );
+
   return (
     <>
       <main
@@ -1129,30 +1156,26 @@ function VideoEditor({
               onNotice={setNotice}
             />
           ),
-          ai: (
-            <aside className="panel vw__side" aria-label={t('videoWork.understanding')}>
-              <Understanding
-                s={vs}
-                video={video}
-                asset={asset}
-                block={block}
-                hasVideo={videoId !== null}
-                // An adoption is written through the service: 適配's reference view does not stop it.
-                readOnly={lockedReadOnly}
-                onSeek={seek}
-                titlePlatform={titlePlatform}
-                adapting={adapting}
-                ai={adaptAi}
-                grabber={grabber}
-                onAdopt={(a) => {
-                  // QC-123: a description (v2: or a title) is written at once (復原 in the
-                  // toast); a cover still shows the frame it would use first.
-                  if (a.kind === 'cover') setAdopt(a);
-                  else void doAdopt(a);
-                }}
-                onOpenSettings={onOpenSettings}
-              />
-            </aside>
+          // 適配 talks about the video too, under its analysis (QC-268).
+          ai: adapting ? (
+            <PostAiPanel
+              client={client}
+              work={work}
+              session={session}
+              description={draft.markdown}
+              active={active}
+              readOnly={lockedReadOnly}
+              revisionNumber={(id) => numbers.get(id)}
+              about="video"
+              lead={understanding('vw__side')}
+              onLocate={() => {
+                workFrame().setMode(work.id, 'create');
+              }}
+              onOpenSettings={() => onOpenSettings?.()}
+              onNotice={setNotice}
+            />
+          ) : (
+            understanding('panel vw__side')
           ),
           ...(pendingProposals > 0
             ? {

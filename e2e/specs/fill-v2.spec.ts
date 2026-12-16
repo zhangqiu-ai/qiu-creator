@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { fail, ok } from '../../services/mac-server/test/fake-ai.js';
+import { fail, ok, streamed } from '../../services/mac-server/test/fake-ai.js';
 import { videoResult } from '../../services/mac-server/test/fake-gemini-video.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
@@ -395,5 +395,69 @@ test('v2 填寫中重新打開：接上同一次進度；斷線時 AI 停用，�
     await expect(summary.getByRole('button', { name: '優化描述' })).toBeDisabled();
     await summary.getByRole('textbox').fill('手填的描述');
     await expect(summary.getByRole('textbox')).toHaveValue('手填的描述');
+  });
+});
+
+test('v2 視頻的 AI 分頁也能對話：一次填點名的幾欄，列出寫了什麼，全部撤銷（QC-268）', async ({
+  desktop,
+}) => {
+  test.setTimeout(120_000);
+  const { page, backend, upstream } = desktop;
+  const c = backend.client;
+  await agree(desktop);
+  const clip = (await c.assets.upload({ data: readFileSync(CLIP), filename: 'tomato.webm' })).asset;
+  const work = await c.works.create({
+    title: '阳台番茄收获记',
+    type: 'video',
+    markdown: BODY,
+    source: 'mac-app',
+  });
+  await c.works.patch(work.id, {
+    base_revision: work.current_revision_id,
+    video_asset_id: clip.id,
+  });
+  await openAdapt(page, '阳台番茄收获记', /抖音/);
+  await showSideTab(page, 'AI');
+  const panel = page.getByRole('complementary', { name: 'AI，作品 AI 助手' });
+  await expect(panel.getByRole('complementary', { name: 'AI 理解' })).toBeVisible();
+
+  await test.step('說到哪幾欄就填哪幾欄，兩個平台各自的內容都列出來', async () => {
+    upstream.script(
+      'anthropic',
+      streamed('anthropic', {
+        chunks: [],
+        tool: {
+          platforms: ['douyin', 'wechat_channels'],
+          fields: ['summary', 'tags'],
+          only_empty: false,
+          title_only: false,
+        },
+        toolName: 'fill_platforms',
+      }),
+      json({
+        douyin: { summary: '四棵番茄的夏天。', tags: ['番茄', '阳台'] },
+        wechat_channels: { summary: '六月底的第一批红果。', tags: ['种菜'] },
+      }),
+    );
+    const input = panel.getByRole('textbox', { name: '交代這篇作品' });
+    await input.fill('抖音和視頻號的描述、標籤一次填好');
+    await input.press('Enter');
+    const card = panel.locator('.yj-card[data-result="extract"]');
+    await expect(card).toContainText('已填好抖音、視頻號');
+    await expect(card).toContainText('四棵番茄的夏天。');
+    await expect(card).toContainText('六月底的第一批红果。');
+    await expect(card).toContainText('#番茄 #阳台');
+    await expect(field(page, '描述').getByRole('textbox')).toHaveValue('四棵番茄的夏天。');
+    await expect(field(page, '描述')).toContainText('AI 填入');
+  });
+
+  await test.step('全部撤銷：兩個平台一起退回', async () => {
+    await panel
+      .locator('.yj-card[data-result="extract"]')
+      .getByRole('button', { name: '全部撤銷' })
+      .click();
+    for (const p of ['douyin', 'wechat_channels'] as const)
+      await expect.poll(async () => (await c.variants.get(work.id, p)).summary).toBeNull();
+    await expect(field(page, '描述').getByRole('textbox')).toHaveValue('');
   });
 });

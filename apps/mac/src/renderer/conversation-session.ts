@@ -7,7 +7,10 @@ import type {
   ConversationStreamEvent,
   ConversationTarget,
   ConversationVariantField,
+  ExtractFieldResult,
   PatchVariantOverridesRequest,
+  Platform,
+  PublishField,
   Revision,
 } from '@qiu-creator/contracts';
 import { newChatOptions, type ChatOptions } from './memory/chat-options.js';
@@ -82,6 +85,13 @@ export function mapRange(
   };
   const start = at(range.start, 'start');
   return { start, end: Math.max(start, at(range.end, 'end')) };
+}
+
+/** One field a fill wrote (a cover has no text). */
+export interface FilledField {
+  platform: Platform;
+  field: PublishField;
+  text: string;
 }
 
 export class ConversationSession implements RevealSource {
@@ -441,14 +451,18 @@ export class ConversationSession implements RevealSource {
       return r;
     }
     try {
+      const wrote =
+        result.kind === 'extract' && (result.platforms ?? []).length > 0
+          ? (result.platforms ?? [])
+          : [result.platform];
       await this.client.variants.undo(this.workId, {
-        changes: [
-          {
-            platform: result.platform,
-            base_revision: (await this.client.variants.get(this.workId, result.platform)).revision,
+        changes: await Promise.all(
+          wrote.map(async (platform) => ({
+            platform,
+            base_revision: (await this.client.variants.get(this.workId, platform)).revision,
             ai_job_id: result.ai_job_id,
-          },
-        ],
+          })),
+        ),
       });
       this.markRestored(messageId);
       return 'restored';
@@ -515,6 +529,30 @@ export class ConversationSession implements RevealSource {
     } catch {
       return null;
     }
+  }
+
+  /** What a fill wrote, field by field, for its card (QC-268). */
+  async filledOf(msg: ConversationMessage): Promise<readonly FilledField[]> {
+    const r = msg.result;
+    if (r?.kind !== 'extract') return [];
+    const read = async (f: ExtractFieldResult): Promise<FilledField[]> => {
+      if (f.status !== 'written' || f.revision === null) return [];
+      const platform = f.platform ?? r.platform;
+      try {
+        const o = (await this.client.variants.revision(this.workId, platform, f.revision))
+          .overrides;
+        const text =
+          f.field === 'tags'
+            ? (o?.tags ?? []).map((x) => `#${x}`).join(' ')
+            : f.field === 'cover'
+              ? ''
+              : (o?.[f.field] ?? '');
+        return [{ platform, field: f.field, text }];
+      } catch {
+        return [{ platform, field: f.field, text: '' }];
+      }
+    };
+    return (await Promise.all(r.fields.map(read))).flat();
   }
 
   /** 捨棄 on a candidate card. */

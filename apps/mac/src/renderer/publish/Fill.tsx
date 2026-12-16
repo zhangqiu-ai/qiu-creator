@@ -259,8 +259,10 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
         const priced =
           (estimate !== null && estimate.total_max_cost_usd !== null) ||
           costAcknowledged(costKey(service));
-        if (service.agreed && priced && estimate?.model_no_vision !== true) {
-          void extract.fill([ask], service);
+        if (service.agreed && priced) {
+          // Agreed to once: a model that cannot look at pictures just writes from the text.
+          const blind = estimate?.model_no_vision === true;
+          void extract.fill([blind ? { ...ask, useImages: false } : ask], service);
           return;
         }
         setPop({ kind: 'first', anchor, label, ask, service, estimate });

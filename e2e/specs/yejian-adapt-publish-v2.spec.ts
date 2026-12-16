@@ -6,7 +6,7 @@ import { showSideTab } from '../fixtures/side.js';
 
 /*
  * QC-216 適配／發布接上頁間 + QC-209 遺留：
- * - 適配欄位聚焦切換頁間目標與快捷動作（標題→/縮短標題、摘要→/縮短摘要、標籤→/補標籤），欄位旁無 AI 按鈕
+ * - 適配欄位聚焦切換頁間目標與快捷動作（標題→/縮短標題、摘要→/縮短摘要、標籤→/補標籤）
  * - 發布工具列檢查晶片打開頁間「檢查發布」結果卡（含定位、去修改、幫我縮短、接著討論），並有 /定位正文 快捷動作
  * - 助手回覆中的「第 1 段」可點擊定位到原稿段落
  * - 對話失敗時提供可展開的「技術細節」
@@ -52,10 +52,9 @@ test('QC-216：適配聚焦切換頁間目標與快捷動作、發布檢查結�
   const { page, upstream } = desktop;
   await openWork(desktop);
 
-  await test.step('適配：聚焦各欄即時切換頁間目標與快捷動作，欄位旁不再有 AI 按鈕', async () => {
+  await test.step('適配：聚焦各欄即時切換頁間目標與快捷動作（欄位下的按鈕見 fill-v2，QC-268）', async () => {
     await page.keyboard.press('Alt+Meta+Digit2');
     await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
-    await expect(stage(page).getByRole('button', { name: '優化標題' })).toHaveCount(0);
     await expect(stage(page).getByRole('button', { name: /建議與常用/ })).toHaveCount(0);
 
     await stage(page).getByRole('textbox', { name: '標題' }).click();

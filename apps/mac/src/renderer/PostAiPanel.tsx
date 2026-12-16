@@ -1,6 +1,6 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import type { WorkDetail } from '@qiu-creator/contracts';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AiPanel, type AiPanelProps } from './AiPanel.js';
 import { FullTextSession } from './ai-fulltext.js';
 import { ImageGenSession } from './ai-images.js';
@@ -16,8 +16,9 @@ import { workFrame } from './work-v2.js';
 const WHOLE: AiPanelProps['selection'] = { range: null, label: '', words: 0 };
 
 /**
- * 貼圖's AI tab (QC-268, PT-20261216-001): the work's conversation, the one articles have, with
- * questions about pictures to start from. Its sessions live as long as the tab does.
+ * The AI tab of 貼圖 and 視頻 (QC-268, PT-20261216-001): the work's conversation, the one articles
+ * have; 貼圖 starts from questions about pictures, 視頻 has its analysis above. Its sessions live
+ * as long as the tab does.
  */
 export function PostAiPanel({
   client,
@@ -31,7 +32,11 @@ export function PostAiPanel({
   onOpenSettings,
   onOpenPrompts,
   onNotice,
+  about = 'image',
+  lead,
 }: {
+  about?: 'image' | 'video';
+  lead?: ReactNode;
   client: CreatorHubClient;
   work: WorkDetail;
   session: WorkSession;
@@ -115,7 +120,8 @@ export function PostAiPanel({
         client,
         workId: work.id,
         ...(work.project_ids === undefined ? {} : { projectIds: work.project_ids }),
-        about: 'image',
+        about,
+        ...(lead === undefined ? {} : { lead }),
         selected: false,
         bodyWords: countWords(description),
         bodyMarkdown: description,
