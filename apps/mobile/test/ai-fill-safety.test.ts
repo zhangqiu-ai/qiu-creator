@@ -10,6 +10,7 @@ import {
   buildWorkFillRequest,
   canUndoWorkWrite,
   emptyWorkFields,
+  fieldOutcome,
   FillGuard,
   fixBarFor,
   hasCoverSource,
@@ -418,4 +419,15 @@ void test('the create page fills only the empty own fields, and asks to upload a
     upload_confirmed: true,
   });
   assert.equal(runErrorKey('source_unavailable', false), 'source_gone');
+});
+
+void test('credits left out of a description are said so', () => {
+  assert.equal(
+    fieldOutcome({ field: 'summary', status: 'written', credits: 'left_out' })?.key,
+    'written_credits_left_out',
+  );
+  assert.equal(
+    fieldOutcome({ field: 'summary', status: 'written', credits: 'added' })?.key,
+    'written',
+  );
 });

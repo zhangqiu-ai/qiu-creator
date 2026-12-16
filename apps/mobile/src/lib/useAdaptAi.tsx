@@ -717,13 +717,18 @@ export function useAdaptAi(input: AdaptAiInput) {
    * The AI button (and undo) under a publish-check row (QC-274): the same bars as the adapt
    * page. A row that is already fine shows one only to undo what the AI just wrote there.
    */
-  const renderFixFor = (id: string, level: string): React.JSX.Element | null => {
+  const renderFixFor = (
+    id: string,
+    level: string,
+    placeholders?: number,
+  ): React.JSX.Element | null => {
     const field = id === 'title' || id === 'summary' || id === 'tags' || id === 'cover' ? id : null;
     const bar = fixBarFor({
       id,
       level,
       hasWorkDescription: hasWorkDescription(platform),
       canCover,
+      placeholders,
       ran:
         field === null
           ? descSlot !== undefined

@@ -264,6 +264,7 @@ export function buildFillAllRequest(input: {
 export type OutcomeKey =
   | 'written'
   | 'written_over_target'
+  | 'written_credits_left_out'
   | 'unchanged_same'
   | 'unchanged_no_image'
   | 'skipped_user_edited'
@@ -296,6 +297,8 @@ export interface FieldRow {
   /** A work-field write: the work revision it made (undo is only direct while it is still current). */
   revision_id?: string | null | undefined;
   over_target?: boolean | undefined;
+  /** 抖音／視頻號 description: the work's music credits were added or left out. */
+  credits?: 'added' | 'left_out' | undefined;
   limit?: number | undefined;
   actual?: number | undefined;
 }
@@ -312,6 +315,7 @@ export function fieldOutcome(result: FieldRow): FieldOutcome | null {
     case 'running':
       return null;
     case 'written':
+      if (result.credits === 'left_out') return { key: 'written_credits_left_out', tone: 'ok' };
       return result.over_target === true
         ? { key: 'written_over_target', tone: 'ok', ...extra }
         : { key: 'written', tone: 'ok' };

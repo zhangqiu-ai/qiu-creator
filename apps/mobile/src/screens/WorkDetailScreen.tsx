@@ -1142,11 +1142,16 @@ export function WorkDetailScreen({
       { title: titleDraft, markdown: fullMarkdown, description: bodyDraft },
       platform,
     );
+    // 抖音／視頻號: the platform's own description (the variant summary) wins over the work's.
+    const ownDescription =
+      platform === 'douyin' || platform === 'wechat_channels'
+        ? (activeVariant?.summary ?? '').trim()
+        : '';
     const urls = platformPreviewImages.map((item) => item.uri);
     return buildPreviewModel({
       platform,
       title: activeVariant?.title ?? titleDraft,
-      body: derived.text,
+      body: ownDescription === '' ? derived.text : ownDescription,
       tags: activeVariant?.tags ?? work.tags,
       coverUrl: urls[0] ?? null,
       imageUrls: urls,
@@ -2216,7 +2221,7 @@ export function WorkDetailScreen({
                   refreshKey={checklistRefreshKey}
                   onJumpToAdapt={handleJumpToAdapt}
                   inPlace
-                  fixRow={(item) => renderFixFor(item.id, item.level)}
+                  fixRow={(item) => renderFixFor(item.id, item.level, item.placeholders)}
                   valueOf={(item) =>
                     item.id === 'title'
                       ? variantTitle.trim() || null
