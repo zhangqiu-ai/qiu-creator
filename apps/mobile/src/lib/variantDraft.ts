@@ -35,3 +35,31 @@ export function syncDraft(state: DraftState | undefined, server: VariantText): D
 export function withLive(state: DraftState | undefined, live: VariantText): DraftState | undefined {
   return state === undefined ? undefined : { draft: { ...live }, base: state.base };
 }
+
+export interface VariantPatchBody {
+  title?: string | null;
+  summary?: string | null;
+  tags?: string[];
+}
+
+/**
+ * What a save sends: only the fields the user changed. The service marks every
+ * field it receives as the user's own, so a field that was not touched must not
+ * be sent (it would stop following the work, and 「AI 補齊」 would skip it).
+ * An emptied title or summary goes as null (back to the work's), cleared tags as [].
+ */
+export function variantPatchOf(
+  state: DraftState,
+  hasSummary: boolean,
+  parseTags: (text: string) => string[],
+): VariantPatchBody {
+  const out: VariantPatchBody = {};
+  for (const field of dirtyFieldsOf(state)) {
+    const value = state.draft[field].trim();
+    if (field === 'title') out.title = value === '' ? null : value;
+    else if (field === 'summary') {
+      if (hasSummary) out.summary = value === '' ? null : value;
+    } else out.tags = parseTags(state.draft.tags);
+  }
+  return out;
+}

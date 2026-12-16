@@ -778,22 +778,11 @@ export function WorkDetailScreen({
     if (work === null || activeVariant === null || variantSaving) return;
     setVariantSaving(true);
     setVariantSavedNote(null);
-    const parsedTags = variantTagsText
-      .split(/[\s,，#]+/)
-      .map((tag) => tag.trim())
-      .filter((tag) => tag !== '');
-
     try {
-      const limits = PLATFORM_LIMITS[platform];
-      const updated = await client.variants.patch(work.id, platform, {
-        base_revision: activeVariant.revision,
-        title: variantTitle.trim() === '' ? null : variantTitle.trim(),
-        tags: parsedTags,
-        ...(limits.summaryMaxChars !== null
-          ? { summary: variantSummary.trim() === '' ? null : variantSummary.trim() }
-          : {}),
-      });
-      setVariants((prev) => prev.map((v) => (v.platform === platform ? updated : v)));
+      // Only what was changed is sent, the same save as before an AI run.
+      const res = await flushDrafts([platform]);
+      if (res === 'conflict') throw new ApiError(409, null, 'conflict');
+      if (res === 'failed') throw new Error('save failed');
       hapticSuccess();
       setVariantSavedNote({ kind: 'saved', platform });
     } catch (err) {

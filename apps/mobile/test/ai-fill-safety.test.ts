@@ -10,7 +10,7 @@ import {
   slotStatesFromJob,
   slotsFromTask,
 } from '../src/lib/aiFill.ts';
-import { dirtyFieldsOf, syncDraft, withLive } from '../src/lib/variantDraft.ts';
+import { dirtyFieldsOf, syncDraft, variantPatchOf, withLive } from '../src/lib/variantDraft.ts';
 
 function slot<T>(map: Record<string, T>, key: string): T {
   const value = (map as Partial<Record<string, T>>)[key];
@@ -208,4 +208,22 @@ void test('the description result of a work field is read from work_fields', () 
   const got = slot(written.next, 'work:description');
   assert.equal(got.beforeWork, 'rev-4');
   assert.equal(got.result?.revision_id, 'rev-5');
+});
+
+// the save sends only what was changed
+void test('saving after changing only the tags sends only the tags', () => {
+  const state = withLive(syncDraft(undefined, text('t', 's', 'a')), text('t', 's', 'a b'));
+  assert.ok(state);
+  const parse = (x: string): string[] => x.split(/\s+/u).filter((y) => y !== '');
+  assert.deepEqual(variantPatchOf(state, true, parse), { tags: ['a', 'b'] });
+});
+
+void test('an emptied title or summary goes as null, cleared tags as an empty list', () => {
+  const parse = (x: string): string[] => x.split(/\s+/u).filter((y) => y !== '');
+  const state = withLive(syncDraft(undefined, text('t', 's', 'a')), text('  ', '', ''));
+  assert.ok(state);
+  assert.deepEqual(variantPatchOf(state, true, parse), { title: null, summary: null, tags: [] });
+  // a platform without a summary never sends one
+  assert.deepEqual(variantPatchOf(state, false, parse), { title: null, tags: [] });
+  assert.deepEqual(variantPatchOf(syncDraft(undefined, text('t')), true, parse), {});
 });

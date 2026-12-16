@@ -6,6 +6,7 @@ import { parseTags } from './aiFill';
 import {
   dirtyFieldsOf,
   syncDraft,
+  variantPatchOf,
   withLive,
   type DraftState,
   type VariantText,
@@ -77,15 +78,12 @@ export function useVariantDrafts(input: {
         if (dirtyFieldsOf(state).length === 0 || state === undefined) continue;
         const variant = variantsRef.current.find((v) => v.platform === p);
         if (variant === undefined) continue;
-        const { draft } = state;
         try {
+          const body = variantPatchOf(state, hasSummary(p), parseTags);
+          if (Object.keys(body).length === 0) continue;
           const updated = await client.variants.patch(workId, p, {
             base_revision: variant.revision,
-            title: draft.title.trim() === '' ? null : draft.title.trim(),
-            tags: parseTags(draft.tags),
-            ...(hasSummary(p)
-              ? { summary: draft.summary.trim() === '' ? null : draft.summary.trim() }
-              : {}),
+            ...body,
           });
           variantsRef.current = variantsRef.current.map((v) => (v.platform === p ? updated : v));
           setVariants((prev) => prev.map((v) => (v.platform === p ? updated : v)));
