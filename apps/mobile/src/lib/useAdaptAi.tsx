@@ -321,7 +321,7 @@ export function useAdaptAi(input: AdaptAiInput) {
       <AiFieldBar
         label={labelFor(field)}
         busy={slot?.status === 'running'}
-        disabled={aiSetup.choice === null || aiSetup.support !== 'yes'}
+        disabled={!online || aiSetup.choice === null || aiSetup.support !== 'yes'}
         onPress={() => {
           runField(field);
         }}

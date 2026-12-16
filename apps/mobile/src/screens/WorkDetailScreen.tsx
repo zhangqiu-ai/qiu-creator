@@ -1842,9 +1842,13 @@ export function WorkDetailScreen({
                     setPlanOpen(true);
                   }}
                   accessibilityRole="button"
+                  disabled={status !== 'online'}
                   style={({ pressed }) => [
                     styles.aiFloat,
-                    { backgroundColor: colors.accent, opacity: pressed ? 0.85 : 1 },
+                    {
+                      backgroundColor: colors.accent,
+                      opacity: status !== 'online' ? 0.4 : pressed ? 0.85 : 1,
+                    },
                   ]}
                 >
                   <SymbolIcon name="sparkles" size={15} color={colors.onAccent} />
