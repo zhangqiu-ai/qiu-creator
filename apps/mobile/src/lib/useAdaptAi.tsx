@@ -5,7 +5,7 @@ import type {
   VariantView,
   WorkDetail,
 } from '@qiu-creator/contracts';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AiFieldBar, type PlanItem } from '../components/AiFillParts';
 import { af, runErrorTextOf } from '../i18n/aiFill';
 import {
@@ -25,6 +25,7 @@ import {
   type FieldOutcome,
   type PlatformValues,
   fixBarFor,
+  candidateFits,
   undoAllChanges,
   type FillBatch,
   type FillKind,
@@ -36,6 +37,10 @@ import { hapticSelection } from './haptics';
 import { precheckMaterial, withVideoConfirmed, type VideoAskInfo } from './videoAsk';
 import { slotOf, useAiFill } from './useAiFill';
 import { useAiFillSetup } from './useAiFillSetup';
+
+/** What writing an AI's suggested description came to: the revisions around it, or why not. */
+export type AdoptResult =
+  { status: 'ok'; before: string; after: string } | { status: 'conflict' | 'failed' };
 
 export interface AdaptAiInput {
   client: CreatorHubClient;
@@ -55,7 +60,9 @@ export interface AdaptAiInput {
   setVariantSummary: (value: string) => void;
   setError: (value: string | null) => void;
   /** 「用這句」 for the work's own description: save this text as the description (true: saved). */
-  applyDescription?: ((text: string) => Promise<boolean>) | undefined;
+  applyDescription?: ((text: string, jobId: string) => Promise<AdoptResult>) | undefined;
+  /** True while the description has typing not saved yet. */
+  descriptionUnsaved?: boolean | undefined;
   /** Every platform's variant, for what the platform row says about each. */
   variants: readonly VariantView[];
   /** The platforms this work type has, in order. */
@@ -104,6 +111,7 @@ export function useAdaptAi(input: AdaptAiInput) {
     setVariantSummary,
     setError,
     applyDescription,
+    descriptionUnsaved,
     variants,
     platforms,
     description,
@@ -811,20 +819,50 @@ export function useAdaptAi(input: AdaptAiInput) {
     })();
   }, [descSlot, client, workId, flushWork, openHistory, reloadWork, setError, descKey]);
 
-  const [descUsedJob, setDescUsedJob] = useState<string | null>(null);
+  const [adopted, setAdopted] = useState<{ jobId: string; before: string; after: string } | null>(
+    null,
+  );
   const descCandidate = descSlot?.result?.candidate;
   const descJob = descSlot?.jobId;
+  // The text the suggestion was made from: what the description was while the job ran.
+  const descSentRef = useRef<string | null>(null);
+  if (descSlot?.status === 'running') descSentRef.current = description;
   const useDescriptionCandidate = (): void => {
-    if (descCandidate === undefined || applyDescription === undefined) return;
-    void applyDescription(descCandidate).then((saved) => {
-      if (saved) setDescUsedJob(descJob ?? '');
-      else setError(af('undoFailed'));
+    if (descCandidate === undefined || descJob === undefined || applyDescription === undefined)
+      return;
+    if (!candidateFits(descSentRef.current, description, descriptionUnsaved === true)) {
+      setError(af('candidateStale'));
+      return;
+    }
+    void applyDescription(descCandidate, descJob).then((res) => {
+      if (res.status === 'ok') {
+        setAdopted({ jobId: descJob, before: res.before, after: res.after });
+        setUndoneSlots((prev) =>
+          Object.fromEntries(Object.entries(prev).filter(([k]) => k !== descKey)),
+        );
+      } else setError(af(res.status === 'conflict' ? 'candidateStale' : 'applyFailed'));
     });
+  };
+  const undoAdopted = (): void => {
+    if (adopted === null) return;
+    if (!canUndoWorkWrite(workRevision, adopted.after)) {
+      openHistory();
+      return;
+    }
+    void client.works
+      .restore(workId, adopted.before, { base_revision: adopted.after })
+      .then(() => {
+        setUndoneSlots((prev) => ({ ...prev, [descKey]: true }));
+        reloadWork();
+      })
+      .catch(() => {
+        setError(af('undoFailed'));
+      });
   };
 
   const renderDescriptionBar = (): React.JSX.Element => {
     const slot = descSlot;
-    const candidateUsed = descJob !== undefined && descUsedJob === descJob;
+    const candidateUsed = adopted !== null && descJob === adopted.jobId && !descUndone;
     const written = slot?.status === 'done' && slot.result?.status === 'written' && !descUndone;
     // Undoing here restores the whole work as it was: only direct while nothing came after.
     const direct = canUndoWorkWrite(workRevision, slot?.result?.revision_id);
@@ -850,8 +888,24 @@ export function useAdaptAi(input: AdaptAiInput) {
                 ? null
                 : fieldOutcome(slot.result)
         }
-        onUndo={written ? (direct ? undoDescription : openHistory) : undefined}
-        undoLabel={written && !direct ? af('btnHistory') : undefined}
+        onUndo={
+          candidateUsed
+            ? undoAdopted
+            : written
+              ? direct
+                ? undoDescription
+                : openHistory
+              : undefined
+        }
+        undoLabel={
+          candidateUsed
+            ? canUndoWorkWrite(workRevision, adopted.after)
+              ? undefined
+              : af('btnHistory')
+            : written && !direct
+              ? af('btnHistory')
+              : undefined
+        }
         onRetry={runDescription}
         onUseCandidate={
           descCandidate !== undefined && applyDescription !== undefined && !candidateUsed

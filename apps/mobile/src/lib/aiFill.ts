@@ -940,3 +940,20 @@ export function undoAllChanges(
   }
   return [...out.values()];
 }
+
+/**
+ * Whether an AI's suggested description may be written: only while the description is still the
+ * text it was made from. Anything the author typed since is theirs; nothing is overwritten.
+ */
+export function candidateFits(
+  sentText: string | null,
+  currentText: string,
+  unsaved: boolean,
+): boolean {
+  return sentText !== null && !unsaved && sentText === currentText;
+}
+
+/** A failed write of a suggestion: the text moved on (409) is told apart from any other failure. */
+export function adoptFailure(httpStatus: number | null): 'conflict' | 'failed' {
+  return httpStatus === 409 ? 'conflict' : 'failed';
+}

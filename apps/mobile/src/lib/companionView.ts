@@ -45,3 +45,15 @@ export function isNearEnd(
 ): boolean {
   return contentHeight - offset - viewHeight <= slack;
 }
+
+/**
+ * What a reply's result card may say. `restorable` turning false does not say why (undone here, or
+ * the work moved on since), so without our own undo the card only says it is not current.
+ */
+export function resultCardState(
+  result: { restorable: boolean },
+  undoneHere: boolean,
+): 'live' | 'undone' | 'stale' {
+  if (undoneHere) return 'undone';
+  return result.restorable ? 'live' : 'stale';
+}

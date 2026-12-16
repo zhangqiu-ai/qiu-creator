@@ -104,6 +104,7 @@ import {
   fieldOutcome,
   parseTags,
   writtenChars,
+  adoptFailure,
   type DocLength,
 } from '../lib/aiFill';
 import { useAdaptAi } from '../lib/useAdaptAi';
@@ -435,19 +436,21 @@ export function WorkDetailScreen({
     setVariantTitle,
     setVariantSummary,
     setError,
-    applyDescription: async (text) => {
-      if (work === null) return false;
-      const revision = dirty ? await saveWork() : work.current_revision_id;
-      if (revision === null) return false;
+    descriptionUnsaved: dirty,
+    applyDescription: async (text, jobId) => {
+      if (work === null || dirty) return { status: 'conflict' };
+      const before = work.current_revision_id;
       try {
-        await client.works.patch(work.id, {
-          base_revision: revision,
-          markdown: joinFrontMatter(frontMatter, text),
+        // The AI's own write (an ai_accepted revision, as Mac does it): undoable, named in history.
+        const next = await client.works.patch(work.id, {
+          base_revision: before,
+          description: text,
+          ai_job_id: jobId,
         });
         await loadWork();
-        return true;
-      } catch {
-        return false;
+        return { status: 'ok', before, after: next.current_revision_id };
+      } catch (err) {
+        return { status: adoptFailure(err instanceof ApiError ? err.status : null) };
       }
     },
     variants,

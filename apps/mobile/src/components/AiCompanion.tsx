@@ -1,7 +1,12 @@
 import { af } from '../i18n/aiFill';
 import { mt } from '../i18n/memory';
 import { ChatMarkdownText } from './ChatMarkdownText';
-import { commandWordsOf, isNearEnd, type CommandWords } from '../lib/companionView';
+import {
+  commandWordsOf,
+  isNearEnd,
+  resultCardState,
+  type CommandWords,
+} from '../lib/companionView';
 import { ChatMemoryControls, Sources, useChatMemory } from './ChatMemoryControls';
 import type {
   AiModelChoice,
@@ -573,6 +578,9 @@ export function AiCompanion({
 
   const renderMessage = ({ item }: { item: ConversationMessage }) => {
     const words = commandWordsOf(item);
+    const cardState =
+      item.result === null ? 'live' : resultCardState(item.result, undoneIds[item.id] === true);
+    const cardLive = cardState === 'live';
     const isAuthor = item.role === 'author';
     const isStreaming = item.status === 'streaming';
     const isFailed = item.status === 'failed';
@@ -666,21 +674,29 @@ export function AiCompanion({
               style={[
                 styles.resultCard,
                 {
-                  backgroundColor: colors.okSoft,
-                  borderColor: colors.ok,
+                  backgroundColor: cardLive ? colors.okSoft : colors.sunken,
+                  borderColor: cardLive ? colors.ok : colors.line,
                   borderWidth: hairline,
                 },
               ]}
             >
               <View style={styles.resultTop}>
                 <View style={styles.resultInfo}>
-                  <SymbolIcon name="checkmark.circle.fill" size={14} color={colors.ok} />
-                  <Text style={[styles.resultTitle, { color: colors.ok }]}>
-                    {undoneIds[item.id] === true
-                      ? af('chatUndone')
-                      : item.result.kind === 'body'
-                        ? t('mobile.botAppliedBody')
-                        : t('mobile.botAppliedVariant')}
+                  <SymbolIcon
+                    name={cardLive ? 'checkmark.circle.fill' : 'arrow.uturn.backward.circle'}
+                    size={14}
+                    color={cardLive ? colors.ok : colors.ink2}
+                  />
+                  <Text style={[styles.resultTitle, { color: cardLive ? colors.ok : colors.ink2 }]}>
+                    {cardState === 'undone'
+                      ? item.result.kind === 'body'
+                        ? af('chatUndone')
+                        : af('chatUndoneField')
+                      : cardState === 'stale'
+                        ? af('chatStale')
+                        : item.result.kind === 'body'
+                          ? t('mobile.botAppliedBody')
+                          : t('mobile.botAppliedVariant')}
                   </Text>
                 </View>
                 {item.result.kind !== 'extract' && (
@@ -697,7 +713,7 @@ export function AiCompanion({
                   </Text>
                 )}
               </View>
-              {item.result.restorable && undoneIds[item.id] !== true && (
+              {cardState === 'live' && (
                 <Pressable
                   onPress={() => {
                     if (item.result !== null) {

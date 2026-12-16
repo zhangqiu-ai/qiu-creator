@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { countWords } from '../src/lib/wordCount.ts';
-import { buildPlanBatches, undoAllChanges } from '../src/lib/aiFill.ts';
+import {
+  adoptFailure,
+  buildPlanBatches,
+  candidateFits,
+  undoAllChanges,
+} from '../src/lib/aiFill.ts';
 
 void test('字 are counted the way Mac counts them', () => {
   assert.equal(countWords('你好，世界！ hello world 2026'), 4 + 3);
@@ -47,4 +52,17 @@ void test('全部撤銷 takes back what the runs wrote, per platform and job, an
     { platform: 'xiaohongshu', jobId: 'j1', fields: ['title', 'tags'] },
     { platform: 'douyin', jobId: 'j2', fields: ['summary'] },
   ]);
+});
+
+void test('a suggested description is written only while it is still the text it was made from', () => {
+  assert.equal(candidateFits('原文', '原文', false), true);
+  assert.equal(candidateFits('原文', '原文再加一句', false), false);
+  assert.equal(candidateFits('原文', '原文', true), false);
+  assert.equal(candidateFits(null, '原文', false), false);
+});
+
+void test('a 409 on writing a suggestion is the text having changed, not a plain failure', () => {
+  assert.equal(adoptFailure(409), 'conflict');
+  assert.equal(adoptFailure(500), 'failed');
+  assert.equal(adoptFailure(null), 'failed');
 });

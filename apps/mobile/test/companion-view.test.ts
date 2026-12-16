@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ConversationMessage } from '@qiu-creator/contracts';
-import { commandWordsOf, isNearEnd } from '../src/lib/companionView.ts';
+import { commandWordsOf, isNearEnd, resultCardState } from '../src/lib/companionView.ts';
 import { buildTitleRequest } from '../src/lib/aiFill.ts';
 
 function author(over: Partial<ConversationMessage>): ConversationMessage {
@@ -50,4 +50,10 @@ void test('an empty or default title is filled, not optimized', () => {
   assert.equal(buildTitleRequest({ ...base, hasText: true }).instruction, 'optimize');
   assert.equal(buildTitleRequest({ ...base }).instruction, 'optimize');
   assert.equal(buildTitleRequest({ ...base, hasText: false }).instruction, undefined);
+});
+
+void test('a result card says undone only for an undo made here, else not current', () => {
+  assert.equal(resultCardState({ restorable: true }, false), 'live');
+  assert.equal(resultCardState({ restorable: false }, true), 'undone');
+  assert.equal(resultCardState({ restorable: false }, false), 'stale');
 });

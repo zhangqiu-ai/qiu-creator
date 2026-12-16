@@ -48,6 +48,22 @@ const messages = {
     '正文比建议的字数长，仍可照发。',
     'The body is longer than suggested; you can still publish as is.',
   ],
+  candidateStale: [
+    '原文已經改過，這句建議不再適用，請再試一次',
+    '原文已经改过，这句建议不再适用，请再试一次',
+    'The text changed since this suggestion was made; please try again',
+  ],
+  applyFailed: [
+    '沒能套用這句，請再試一次',
+    '没能套用这句，请再试一次',
+    'Could not use this suggestion; please try again',
+  ],
+  chatStale: [
+    '這次改寫已不是目前版本',
+    '这次改写已不是当前版本',
+    'This rewrite is no longer the current version',
+  ],
+  chatUndoneField: ['已撤銷', '已撤销', 'Undone'],
   filledN: ['AI 填好 {count} 項', 'AI 填好 {count} 项', 'AI filled {count}'],
   undoAllBtn: ['全部撤銷', '全部撤销', 'Undo all'],
   pubGapBadge: ['還差', '还差', 'To do'],
