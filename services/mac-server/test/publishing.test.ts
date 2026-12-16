@@ -657,6 +657,19 @@ describe('send to the 公眾號 draft box (QC-137)', () => {
       }),
     );
     expect(noCover).toMatchObject({ status: 400, code: 'cover_missing' });
+    // What the publish check blocks on is refused here too.
+    const gap = await apiError(
+      s.client.publishing.send(a.work.id, {
+        ...base,
+        base_revision: current,
+        fields: { ...base.fields, title: '番茄【待补充：哪一年】' },
+      }),
+    );
+    expect(gap).toMatchObject({
+      status: 400,
+      code: 'validation_error',
+      body: { error: { details: { field: 'title', placeholders: 1 } } },
+    });
     const noDraft = await apiError(
       s.client.publishing.send(a.work.id, { ...base, base_revision: current, action: 'update' }),
     );

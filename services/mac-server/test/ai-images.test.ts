@@ -711,18 +711,63 @@ describe('AI images (QC-070)', () => {
     expect(String(relay.seen[4]?.body.prompt)).not.toContain('3.35:1');
   });
 
-  it('refuses works that are not articles and requests without a prompt', async () => {
+  it('makes pictures for an image work, into the library; the work itself is not written', async () => {
+    const { s, relay } = await start();
+    const work = await s.client.works.create({
+      title: '相簿',
+      type: 'image',
+      description: '陽台的番茄。',
+    });
+    const body = {
+      provider: 'new-api' as const,
+      model: MODEL,
+      purpose: 'image' as const,
+      prompt: '一盆番茄',
+      aspect_ratio: '3:4' as const,
+      n: 1,
+    };
+    await s.client.ai.images.estimate(work.id, body);
+    relay.replies.push({ body: { data: [b64(await pngBytes(1024, 1536, '#B5442E'))] } });
+    const { job } = await s.client.ai.images.create(work.id, body);
+    expect((await run(s, job.id)).status).toBe('succeeded');
+    expect(relay.seen[0]?.body['prompt']).toContain('一盆番茄');
+    const made = await s.client.works.generatedImages(work.id, { purpose: 'image' });
+    expect(made.items).toHaveLength(1);
+    expect(made.items[0]?.ai_source).toMatchObject({ work_id: work.id, purpose: 'image' });
+
+    // Never into the description or its front matter; the library only.
+    for (const placement of [{ type: 'insert' as const, offset: 0 }, { type: 'cover' as const }]) {
+      const refused = await apiError(
+        s.client.ai.images.keep(work.id, job.id, {
+          index: 0,
+          base_revision: work.current_revision_id,
+          placement,
+        }),
+      );
+      expect(refused.status).toBe(400);
+    }
+    const after = await s.client.works.get(work.id);
+    expect(after.current_revision_id).toBe(work.current_revision_id);
+    expect(after.markdown).toBe(work.markdown);
+  });
+
+  it('refuses videos, covers of image works, and requests without a prompt', async () => {
     const { s } = await start();
-    const gallery = await s.client.works.create({ title: '相簿', type: 'image' });
-    const notArticle = await apiError(
-      s.client.ai.images.create(gallery.id, {
-        provider: 'new-api',
-        model: MODEL,
-        purpose: 'image',
-        prompt: 'x',
-      }),
-    );
-    expect(notArticle.status).toBe(400);
+    for (const [type, purpose] of [
+      ['video', 'image'],
+      ['image', 'cover'],
+    ] as const) {
+      const work = await s.client.works.create({ title: '相簿', type });
+      const refused = await apiError(
+        s.client.ai.images.create(work.id, {
+          provider: 'new-api',
+          model: MODEL,
+          purpose,
+          prompt: 'x',
+        }),
+      );
+      expect(refused.status).toBe(400);
+    }
     const w = await article(s);
     const res = await fetch(`${s.baseUrl}/api/v1/works/${w.id}/ai/images`, {
       method: 'POST',

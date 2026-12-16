@@ -110,6 +110,10 @@ export function parseWorkSource(markdown: string): ParsedWorkSource {
   };
 }
 
+/** Where the text starts: right after the front matter, 0 without one. */
+export const bodyStart = (markdown: string): number =>
+  markdown.length - (split(markdown)?.body.length ?? markdown.length);
+
 /** What a write changes; `undefined` leaves a field as it is, `null` removes it. */
 export interface WorkSourceChange {
   type?: string;

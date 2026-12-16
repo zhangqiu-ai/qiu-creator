@@ -186,6 +186,118 @@ describe('AI writing assistant conversation (QC-208)', () => {
     expect(later.result?.restorable).toBe(false);
   });
 
+  describe('全文 of a work with front matter', () => {
+    const FRONT = [
+      '---',
+      'type: image',
+      'title: 番茄日記',
+      'images: # the order matters',
+      '  - assets/a.png',
+      '  - assets/b.png',
+      'cover: assets/b.png',
+      'tags: [番茄, 陽台]',
+      'mine: kept',
+      '---',
+      '',
+    ].join('\n');
+    const full = { kind: 'body' as const, scope: 'full' as const };
+
+    async function ask(
+      type: 'image' | 'video' | 'article',
+      markdown: string,
+      script: Parameters<FakeAiServer['script']>[1],
+      over: Partial<SendConversationMessageRequest>,
+    ) {
+      const { s, fake } = await start('openai');
+      const work = await s.client.works.create({ title: '番茄日記', type, markdown });
+      fake.script('openai', script);
+      const sent = await s.client.conversation.send(
+        work.id,
+        message(work.current_revision_id, { target: full, provider: 'openai', ...over }),
+      );
+      await s.ai.drain();
+      const after = await s.client.works.get(work.id);
+      return { s, fake, work, after, done: await reply(s, work.id, sent.assistant.id) };
+    }
+    const polish = { text: '', command: { name: 'polish' as const } };
+
+    it.each(['image', 'video', 'article'] as const)(
+      '%s: a command changes the text only, the front matter stays as it was',
+      async (type) => {
+        const front = FRONT.replace('type: image', `type: ${type}`);
+        const { fake, work, after, done } = await ask(
+          type,
+          `${front}\n番茄紅了很多。\n`,
+          streamed('openai', { chunks: ['番茄紅了。'] }),
+          polish,
+        );
+        expect(done.status).toBe('done');
+        expect(after.markdown).toBe(`${front}\n番茄紅了。\n`);
+        expect(after.tags).toEqual(work.tags);
+        expect(done.result).toMatchObject({ kind: 'body', before_chars: 7, after_chars: 5 });
+        const target = /<目標原文>\\n(.*?)<\/目標原文>/.exec(
+          JSON.stringify(fake.for('openai')[0]?.body),
+        );
+        expect(target?.[1]).toContain('番茄紅了很多。');
+        expect(target?.[1]).not.toContain('assets/a.png');
+      },
+    );
+
+    it('keeps it even when the model writes one of its own', async () => {
+      const { after } = await ask(
+        'image',
+        `${FRONT}\n番茄紅了很多。\n`,
+        streamed('openai', {
+          chunks: ['改好了。'],
+          tool: { text: '---\ntype: image\nimages: []\n---\n\n番茄紅了。' },
+        }),
+        { text: '短一點' },
+      );
+      expect(after.markdown).toBe(`${FRONT}\n番茄紅了。\n`);
+    });
+
+    it('writes a first description below it when asked in words', async () => {
+      const { after } = await ask(
+        'image',
+        FRONT,
+        streamed('openai', { chunks: ['寫好了。'], tool: { text: '番茄紅了。' } }),
+        { text: '寫一段描述' },
+      );
+      expect(after.markdown).toBe(`${FRONT}番茄紅了。\n`);
+      expect(after.description).toBe('番茄紅了。\n');
+    });
+
+    it('refuses a command without a description, and a range in the front matter', async () => {
+      const { s } = await start('openai');
+      const work = await s.client.works.create({
+        title: '番茄日記',
+        type: 'image',
+        markdown: FRONT,
+      });
+      const refused = (over: Partial<SendConversationMessageRequest>) =>
+        apiError(
+          s.client.conversation.send(
+            work.id,
+            message(work.current_revision_id, { provider: 'openai', ...polish, ...over }),
+          ),
+        );
+      expect(await refused({ target: full })).toMatchObject({
+        status: 400,
+        code: 'validation_error',
+      });
+      const range = {
+        kind: 'body' as const,
+        scope: 'range' as const,
+        range: { start: 4, end: 20 },
+      };
+      expect(await refused({ target: range })).toMatchObject({
+        status: 400,
+        code: 'validation_error',
+      });
+      expect((await s.client.works.get(work.id)).markdown).toBe(FRONT);
+    });
+  });
+
   it('keeps the AI text as a conflict when the target changed meanwhile (409, nothing written)', async () => {
     const { s, fake, work } = await start('anthropic');
     fake.script(

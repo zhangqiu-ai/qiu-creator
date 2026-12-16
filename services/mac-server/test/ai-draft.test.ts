@@ -86,17 +86,40 @@ describe('用 AI 起草 (QC-161 G9)', () => {
     const { s, fake } = await start();
     const work = await s.client.works.create({ title: '京都秋天', markdown: ' \n\n\t\n' });
     fake.script('openai', ok('openai', DRAFT, 'gpt-5.5'));
-    const { job } = await s.client.ai.rewrite(work.id, { provider: 'openai', mode: 'draft' });
+    const { job } = await s.client.ai.rewrite(work.id, {
+      provider: 'openai',
+      mode: 'draft',
+      language: 'zh-Hant',
+    });
     const done = await finished(s, job.id);
     expect(rewriteOf(done)?.draft?.status).toBe('written');
     expect((await s.client.works.get(work.id)).markdown).toBe(DRAFT);
+  });
+
+  it('is in one script: a stray Traditional character in a Simplified draft is converted', async () => {
+    const { s, fake } = await start();
+    const work = await s.client.works.create({ title: '照片怎么归档' });
+    fake.script('openai', ok('openai', '现场的取捨决定了归档的成败，`取捨` 不动。', 'gpt-5.5'));
+    const { job } = await s.client.ai.rewrite(work.id, {
+      provider: 'openai',
+      mode: 'draft',
+      language: 'zh-Hans',
+    });
+    await finished(s, job.id);
+    expect((await s.client.works.get(work.id)).markdown.trim()).toBe(
+      '现场的取舍决定了归档的成败，`取捨` 不动。',
+    );
   });
 
   it('leaves text the user typed while it ran: skipped, user_edited', async () => {
     const { s, fake } = await start();
     const work = await s.client.works.create({ title: '京都秋天' });
     fake.script('openai', { ...ok('openai', DRAFT, 'gpt-5.5'), delayMs: 1500 });
-    const { job } = await s.client.ai.rewrite(work.id, { provider: 'openai', mode: 'draft' });
+    const { job } = await s.client.ai.rewrite(work.id, {
+      provider: 'openai',
+      mode: 'draft',
+      language: 'zh-Hant',
+    });
     // Type only once the job's request reached the AI (its reply is held).
     for (let i = 0; fake.for('openai').length < 1; i += 1) {
       if (i > 500) throw new Error('the job never asked the AI');
@@ -120,7 +143,11 @@ describe('用 AI 起草 (QC-161 G9)', () => {
     const { s, fake } = await start();
     const work = await s.client.works.create({ title: '京都秋天' });
     fake.script('openai', { ...ok('openai', DRAFT, 'gpt-5.5'), delayMs: 1500 });
-    const { job } = await s.client.ai.rewrite(work.id, { provider: 'openai', mode: 'draft' });
+    const { job } = await s.client.ai.rewrite(work.id, {
+      provider: 'openai',
+      mode: 'draft',
+      language: 'zh-Hant',
+    });
     for (let i = 0; fake.for('openai').length < 1; i += 1) {
       if (i > 500) throw new Error('the job never asked the AI');
       await new Promise((r) => setTimeout(r, 10));

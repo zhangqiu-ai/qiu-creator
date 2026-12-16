@@ -48,6 +48,7 @@ import {
   type SendConversationMessageResponse,
   type WorkType,
 } from '@qiu-creator/contracts';
+import { bodyStart, parseWorkSource } from '@qiu-creator/domain';
 import { z } from 'zod';
 import type { AiService, AiTaskExecutor } from '../ai/ai-service.js';
 import type { AuthorWords, ExtractAiService } from '../ai/extract-tasks.js';
@@ -341,6 +342,17 @@ export class ConversationService {
         length: base.length,
       });
     }
+    // Pictures, cover and tags of an image or video work are not text to rewrite.
+    if (
+      target.kind === 'body' &&
+      target.scope !== 'full' &&
+      target.range.start < bodyStart(base) &&
+      isTypedWork(this.works.get(workId).type)
+    ) {
+      throw new ServiceError(400, 'validation_error', 'the target is not in the description', {
+        field: 'target',
+      });
+    }
     if (
       target.kind === 'variant' &&
       target.field === 'summary' &&
@@ -625,10 +637,19 @@ export class ConversationService {
     return Promise.all(platforms.map((p) => this.variants.checklist(workId, p, accounts)));
   }
 
-  private bodyTargetText(markdown: string, target: Extract<ConversationTarget, { kind: 'body' }>) {
+  /** 全文 is the text: the front matter (pictures, cover, tags) is never the target. */
+  private bodyRange(
+    markdown: string,
+    target: Extract<ConversationTarget, { kind: 'body' }>,
+  ): { start: number; end: number } {
     return target.scope === 'full'
-      ? markdown
-      : markdown.slice(target.range.start, target.range.end);
+      ? { start: bodyStart(markdown), end: markdown.length }
+      : target.range;
+  }
+
+  private bodyTargetText(markdown: string, target: Extract<ConversationTarget, { kind: 'body' }>) {
+    const { start, end } = this.bodyRange(markdown, target);
+    return markdown.slice(start, end);
   }
 
   // ---- Clearing --------------------------------------------------------------------
@@ -1083,8 +1104,15 @@ export class ConversationService {
   ):
     | { kind: 'written'; result: ConversationWriteResult }
     | { kind: 'conflict'; conflict: ConversationConflict } {
-    const text = Array.isArray(rewrite) ? rewrite.join('\n') : rewrite;
-    const range = target.scope === 'full' ? { start: 0, end: base.length } : target.range;
+    const given = Array.isArray(rewrite) ? rewrite.join('\n') : rewrite;
+    const range = this.bodyRange(base, target);
+    const front = range.start > 0 && target.scope === 'full';
+    // The model saw the front matter as context and may write one of its own.
+    const text =
+      front && parseWorkSource(given).frontMatter !== null
+        ? given.slice(bodyStart(given)).trim()
+        : given;
+    if (front && text === '') throw providerError('invalid_output', 'empty rewrite');
     const original = base.slice(range.start, range.end);
     let markdown: string;
     let endOffset: number;
@@ -1119,7 +1147,10 @@ export class ConversationService {
       // Keep the target's own leading and trailing whitespace so lines do not glue.
       const lead = /^\s*/.exec(original)?.[0] ?? '';
       const trail = /\s*$/.exec(original)?.[0] ?? '';
-      const segment = original.trim() === '' ? `${text}\n` : `${lead}${text}${trail}`;
+      const segment =
+        original.trim() === ''
+          ? `${front && !base.endsWith('\n') ? '\n' : ''}${text}\n`
+          : `${lead}${text}${trail}`;
       markdown = base.slice(0, range.start) + segment + base.slice(range.end);
       endOffset = range.start + segment.length;
     }
