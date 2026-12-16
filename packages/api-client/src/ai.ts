@@ -49,6 +49,8 @@ import {
   VideoUnderstandingResponseSchema,
   VideoUnderstandingResultSchema,
   type VideoEstimate,
+  CoverFramesResponseSchema,
+  type CoverFramesResponse,
   type VideoUnderstandingRequest,
   type VideoUnderstandingResponse,
   type VideoUnderstandingResult,
@@ -163,6 +165,10 @@ export interface CreatorHubAiApi {
     input: RewriteRequest,
     options?: IdempotencyOptions,
   ): Promise<WorkAiJobResponse>;
+  /** The most the same `rewrite` (draft, continue, …) can cost. Sends nothing to the AI. */
+  estimateRewrite(workId: string, input: RewriteRequest): Promise<AiEstimateResponse>;
+  /** AI 挑一格: cover moments from the analysis of the work's video. Free; writes nothing. */
+  coverFrames(workId: string): Promise<CoverFramesResponse>;
   /** Write the composed full text as an `ai_accepted` revision; 409 if the work changed since. */
   accept(workId: string, jobId: string, input: AcceptRewriteRequest): Promise<WorkDetail>;
   /** "停止生成": same as `cancel`. */
@@ -347,6 +353,21 @@ export function createAiApi(ctx: Ctx): CreatorHubAiApi {
         `/api/v1/works/${encodeURIComponent(workId)}/ai/rewrite`,
         RewriteRequestSchema.parse(input),
         idempotencyHeaders(options),
+      ),
+    estimateRewrite: (workId, input) =>
+      call(
+        ctx,
+        AiEstimateResponseSchema,
+        'POST',
+        `/api/v1/works/${encodeURIComponent(workId)}/ai/rewrite/estimate`,
+        RewriteRequestSchema.parse(input),
+      ),
+    coverFrames: (workId) =>
+      call(
+        ctx,
+        CoverFramesResponseSchema,
+        'GET',
+        `/api/v1/works/${encodeURIComponent(workId)}/ai/cover-frames`,
       ),
     accept: (workId, jobId, input) =>
       call(

@@ -793,8 +793,8 @@ describe('found with a real model (QC-265)', () => {
         chunks: [],
         toolName: 'fill_platforms',
         tool: {
-          platforms: ['wechat_channels'],
-          fields: ['summary'],
+          targets: [{ platform: 'wechat_channels', fields: ['summary'] }],
+          work_fields: [],
           only_empty: false,
           title_only: false,
         },

@@ -17,6 +17,7 @@ import {
   type AiJobRecord,
   type AiProvider,
   type AiTask,
+  type CoverFramesResponse,
   type CreateAiJobRequest,
   type ExtractCoverChoice,
   type ExtractEstimateResponse,
@@ -221,6 +222,18 @@ export class ExtractAiService {
       analysis: video,
       total_max_cost_usd: total,
       model_no_vision: noVision,
+    };
+  }
+
+  /** AI 挑一格 (QC-268): the analysis's cover moments. No AI call, nothing written. */
+  coverFrames(workId: string): CoverFramesResponse {
+    const { videoId, video } = this.material.collect(workId);
+    return {
+      asset_id: videoId,
+      analyzed: video !== null,
+      items: (video?.cover_suggestions ?? [])
+        .filter((c) => c.within_duration !== false)
+        .map(({ time_seconds, label, description }) => ({ time_seconds, label, description })),
     };
   }
 
@@ -1102,8 +1115,12 @@ function cleanValue(
   raw: unknown,
   language: AiConcreteLanguage | null | undefined,
 ): string | string[] {
+  const other = { 'zh-Hans': 'zh-Hant', 'zh-Hant': 'zh-Hans' } as const;
+  // Text in the right script already stays as written: 陽台 is not to become 陽臺.
   const script = (text: string): string =>
-    language === 'zh-Hans' || language === 'zh-Hant' ? convertPlain(text, language) : text;
+    (language === 'zh-Hans' || language === 'zh-Hant') && detectLanguage(text) === other[language]
+      ? convertPlain(text, language)
+      : text;
   if (slot.field === 'tags') {
     const list = Array.isArray(raw) ? raw.filter((t): t is string => typeof t === 'string') : [];
     const tags = list.map((t) =>
