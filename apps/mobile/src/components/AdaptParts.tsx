@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/theme';
 import { PlatformMark } from './PlatformMark';
 import { SymbolIcon } from './SymbolIcon';
@@ -118,6 +118,8 @@ export function AdaptBottomBar(props: {
   disabled: boolean;
   bottomInset: number;
   onPress: () => void;
+  /** A run is in progress: the bar says so (spinner, no tap) instead of a line in the page. */
+  busyLabel?: string | undefined;
 }): React.JSX.Element {
   const { theme } = useTheme();
   const { colors, v2 } = theme;
@@ -145,9 +147,13 @@ export function AdaptBottomBar(props: {
           },
         ]}
       >
-        <SymbolIcon name="sparkles" size={16} color={v2.accentAi} weight="semibold" />
+        {props.busyLabel !== undefined ? (
+          <ActivityIndicator size="small" color={v2.accentAi} />
+        ) : (
+          <SymbolIcon name="sparkles" size={16} color={v2.accentAi} weight="semibold" />
+        )}
         <Text style={[styles.bottomText, { color: v2.accentAi }]} numberOfLines={2}>
-          {props.label}
+          {props.busyLabel ?? props.label}
         </Text>
       </Pressable>
     </View>

@@ -73,6 +73,8 @@ export interface AiFieldBarProps {
   /** `over_limit`: the shortest try, to use as is. */
   onUseCandidate?: (() => void) | undefined;
   onRetry?: (() => void) | undefined;
+  /** Plain purple text instead of a pill, as the create page's title link is drawn. */
+  link?: boolean | undefined;
 }
 
 /**
@@ -101,8 +103,9 @@ export function AiFieldBar(props: AiFieldBarProps): React.JSX.Element {
           accessibilityState={{ busy: props.busy, disabled: props.busy || props.disabled === true }}
           style={({ pressed }) => [
             styles.aiBtn,
+            props.link === true && styles.aiBtnLink,
             {
-              backgroundColor: `${v2.accentAi}26`,
+              backgroundColor: props.link === true ? 'transparent' : `${v2.accentAi}26`,
               opacity: pressed || props.busy || props.disabled === true ? 0.6 : 1,
             },
           ]}
@@ -369,6 +372,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 18,
   },
+  aiBtnLink: { paddingHorizontal: 0, minHeight: 30 },
   aiBtnText: { fontSize: 14, fontWeight: '600' },
   undoBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36 },
   undoText: { fontSize: 13, fontWeight: '500' },

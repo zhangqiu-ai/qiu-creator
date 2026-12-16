@@ -528,6 +528,7 @@ export function WorkDetailScreen({
     const word = field === 'title' ? af('fieldTitle') : af('descLabel');
     return (
       <AiFieldBar
+        link={field === 'title'}
         label={empty ? af('btnFill') : af('btnOptimize', { field: word })}
         busy={slot?.status === 'running'}
         disabled={!createAi.ready}
@@ -1578,7 +1579,7 @@ export function WorkDetailScreen({
                   />
                 )}
                 <AiDocStatus
-                  running={createAi.phase.kind === 'running' && !articleBlank}
+                  running={createAi.phase.kind === 'running' && work.type !== 'article'}
                   error={createAi.phase.kind === 'failed' ? createAi.phase.error : null}
                   onRetry={createAi.phase.kind === 'failed' ? createAi.phase.retry : null}
                   onClose={createAi.dismiss}
@@ -1606,7 +1607,9 @@ export function WorkDetailScreen({
                   />
                 )}
 
-                {editorMode === 'visual' ? (
+                {editorMode === 'visual' &&
+                articleBlank &&
+                createAi.aiSetup.support === 'yes' ? null : editorMode === 'visual' ? (
                   <VisualMarkdownView
                     bodyContent={
                       work.type === 'article' ? displayBody(bodyDraft, titleDraft) : bodyDraft
@@ -1649,16 +1652,6 @@ export function WorkDetailScreen({
                     scrollEnabled={false}
                   />
                 )}
-                {work.type === 'article' && !articleBlank && createAi.aiSetup.support === 'yes' && (
-                  <AiFieldBar
-                    label={af('btnMore')}
-                    busy={createAi.phase.kind === 'running'}
-                    disabled={!createAi.ready}
-                    onPress={() => {
-                      createAi.rewrite('continue');
-                    }}
-                  />
-                )}
                 {work.type !== 'article' &&
                   createAi.aiSetup.support === 'yes' &&
                   renderWorkBar('description')}
@@ -1667,6 +1660,7 @@ export function WorkDetailScreen({
               {work.type === 'article' && !articleBlank && createAi.aiSetup.support === 'yes' && (
                 <AdaptBottomBar
                   label={af('docBar')}
+                  busyLabel={createAi.phase.kind === 'running' ? af('docRunning') : undefined}
                   disabled={!createAi.ready || createAi.phase.kind === 'running'}
                   bottomInset={0}
                   onPress={() => {
