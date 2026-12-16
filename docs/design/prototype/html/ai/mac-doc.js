@@ -66,7 +66,7 @@ window.AXDOC = (() => {
     if (s === 'docmenu') POP = docMenu();
     if (s === 'select') SEL = 3;
     if (s === 'polished') polish(3, true);
-    if (s === 'picture') {
+    if (s === 'picture' || s === 'picnokey') {
       SEL = null;
       POP = picture();
     }
@@ -169,6 +169,13 @@ window.AXDOC = (() => {
     };
   }
   function picture() {
+    if (S.show === 'picnokey')
+      return {
+        kind: 'doc',
+        at: '.ax-tb button',
+        html: () =>
+          `<div class="ax-pop ax-plan ax-first1" role="dialog" aria-label="配一張圖"><div class="ax-plan__head"><b>還不能畫圖</b></div><div class="ax-plan__body"><p>畫圖用的是 New API，和寫文字的 Google Gemini 分開設定。現在還沒有設定。</p></div><div class="ax-plan__foot"><button type="button" class="ui-btn ui-btn--ghost" data-act="firstno">取消</button><button type="button" class="ui-btn ui-btn--primary" data-act="na">前往設定</button></div></div>`,
+      };
     return {
       kind: 'doc',
       at: '.ax-tb button',

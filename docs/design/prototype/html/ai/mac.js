@@ -50,6 +50,7 @@ const FLOWS = {
       ['user', '手改過'],
       ['first', '第一次用'],
       ['other', '換了供應商'],
+      ['chat', '用說的填'],
     ],
   },
   publish: {
@@ -72,11 +73,14 @@ const COND = [
   ['unpriced', '費用未知'],
   ['noai', '沒設 AI'],
   ['offline', '離線'],
+  ['changed', '填到一半改了正文'],
 ];
+const LOOKFAIL = ['lookfail', '視頻沒看完'];
 const DOCCOND = [
   ['doctimeout', '逾時'],
   ['docnoai', '沒設 AI'],
   ['docoffline', '離線'],
+  ['picnokey', '畫圖沒設定'],
 ];
 const isDoc = () => S.stage === 'create' && S.work === 'article';
 const flow = () =>
@@ -84,7 +88,16 @@ const flow = () =>
     ? FLOWS.create.article
     : [...FLOWS[S.stage].fields, ...(S.work === 'video' && S.stage !== 'publish' ? NEW : [])];
 const conds = () =>
-  isDoc() ? DOCCOND : S.stage === 'create' ? COND.filter((c) => c[0] !== 'still') : COND;
+  isDoc()
+    ? DOCCOND
+    : [
+        ...COND.filter(
+          ([v]) =>
+            (S.stage !== 'create' || !['still', 'stillused'].includes(v)) &&
+            (S.work === 'article' || v !== 'changed'),
+        ),
+        ...(S.work === 'video' && S.stage !== 'publish' ? [LOOKFAIL] : []),
+      ];
 const legal = () => {
   if (![...flow(), ...conds()].some((x) => x[0] === S.show)) S.show = flow()[0][0];
 };
@@ -133,7 +146,7 @@ function reset() {
   POP = null;
   LAST = null;
   FOCUS = 'title';
-  ANALYZED = !['new', 'plannew'].includes(S.show);
+  ANALYZED = !['new', 'plannew', 'lookfail'].includes(S.show);
   COND_NOW = COND.some((c) => c[0] === S.show) ? S.show : null;
   WHO = { unpriced: 'relay', other: 'anthropic' }[S.show] ?? 'google';
 }
@@ -535,6 +548,14 @@ function banner() {
       'AI 先暫停，連上後會自動恢復；手填、選封面、同步都照常。',
       '',
     );
+  if (S.show === 'changed' && LAST)
+    return b(
+      'pd-note--warn',
+      'alert',
+      '正文剛改過',
+      `還沒寫的 ${LAST.items.length - LAST.done.length} 項先停下，免得照舊內容寫。已填的保留。`,
+      `<button type="button" class="btn btn--small" data-act="resume">${icon('retry', 12)}照新的正文填</button>`,
+    );
   if (LAST?.quota)
     return b(
       'pd-note--warn',
@@ -692,6 +713,9 @@ function sugg(t, f, i) {
 function panel() {
   if (RUN?.analyze)
     return `<div class="ax-ai"><div class="ax-first"><span class="spin" aria-hidden="true"></span><b>正在看視頻…</b><p>通常 1 分鐘內。可以先做別的，看完會接著填。</p><button type="button" class="btn btn--small" data-act="stop">停止</button></div></div>`;
+  if (S.show === 'lookfail' && !ANALYZED)
+    return `<div class="ax-ai"><div class="ax-first"><span class="ax-bad">${icon('alert', 28)}</span><b>這支視頻沒有看完</b><p>Google Gemini 回報額度不足。視頻和已填的內容都沒有動。</p>
+      <div class="ax-two"><button type="button" class="btn btn--small" data-act="na">前往設定</button><button type="button" class="btn btn--small" data-act="analyze">${icon('retry', 12)}再試一次</button></div></div></div>`;
   if (!ANALYZED)
     return `<div class="ax-ai"><div class="ax-first">${icon('video', 28)}<b>先讓 AI 看過這支視頻</b><p>看完會給出摘要、時間點、標題、描述和封面，也能一鍵填到各平台。</p>
       <button type="button" class="ui-btn ui-btn--ai" data-act="analyze" ${off() ? 'aria-disabled="true"' : ''}>${icon('spark', 14)}<span class="ui-btn__label">分析視頻…</span></button><small>會上傳整支視頻（${W.facts}）到 Google Gemini，預估最多 US$0.02</small></div></div>`;
@@ -758,6 +782,39 @@ function borrowSide(from) {
   const side = $('.tab-pane:not([hidden]) section.side', t.content);
   $('section.side', pane())?.replaceWith(side);
 }
+/** The conversation's input from the article's AI tab, under what a video's AI tab shows. */
+function addComposer() {
+  const t = document.createElement('template');
+  t.innerHTML = SNAP['ai-create-article'].root;
+  const box = $('.tab-pane:not([hidden]) .yj-composer', t.content);
+  $('.yj-tchip__l', box).textContent = S.stage === 'create' ? '標題和描述' : `${NAME[P]} · 描述`;
+  $('.yj-tchip__n', box).textContent = '';
+  $('.yj-qa', box).innerHTML =
+    '<button type="button" data-act="na">/優化標題</button><button type="button" data-act="na">/縮短描述</button>';
+  const side = $('.side__pane .vw__side', pane());
+  side.classList.add('ax-talkable');
+  side.after(box);
+  side.parentElement.classList.add('ax-vpane');
+}
+/** Said instead of pressed: the fields named are the ones written, and the answer says which. */
+function addChat() {
+  const asked = workFields(P).filter((f) => f !== 'cover');
+  const names = (list) => list.map((f) => fieldName(f, P)).join('、');
+  const wrote = LAST.done.map((x) => x.f);
+  const left = asked.filter((f) => !wrote.includes(f));
+  const say = `<div class="yj-u"><div class="yj-u__body">把${NAME[P]}的${names(asked)}一次填好，要能直接發布</div></div>
+    <div class="yj-card"><div class="yj-card__top"><span class="yj-ok">${icon('checkCircle', 14)}</span><span class="yj-card__ttl">${pi(P, 14)}已填好${names(wrote)}</span></div>
+    <ul class="ax-said">${wrote.map((f) => `<li><b>${fieldName(f, P)}</b><span>${f === 'tags' ? D[P].tags.v.map((t) => `#${esc(t)}`).join(' ') : esc(D[P][f].v)}</span></li>`).join('')}</ul>
+    ${left.length ? `<p class="yj-card__note">${names(left)}原本就有，符合上限，沒有動。</p>` : ''}
+    <div class="yj-card__acts"><button type="button" class="ui-btn ui-btn--secondary ui-btn--sm" data-act="undoall">${icon('undo', 13)}全部撤銷</button></div></div>`;
+  const thread = $('.yj-thread__in', pane());
+  if (thread) thread.innerHTML = say;
+  else
+    $('.yj-composer', pane()).insertAdjacentHTML(
+      'beforebegin',
+      `<div class="yj yj--said">${say}</div>`,
+    );
+}
 function mount() {
   window.AXDOC.leave();
   const snap = SNAP[BASE()];
@@ -767,7 +824,7 @@ function mount() {
   $('#root').innerHTML = snap.root;
   if (S.work === 'image' && S.stage !== 'publish') borrowSide('ai-create-article');
   if (S.work === 'image' && S.stage === 'adapt') {
-    $('.yj-tchip__l', pane()).textContent = '小紅書 · 標題';
+    $('.yj-tchip__l', pane()).textContent = `${NAME[P]} · 描述`;
     $('.yj-tchip__n', pane()).textContent = '';
     askImages();
   }
@@ -776,6 +833,8 @@ function mount() {
     v.removeAttribute('crossorigin');
     v.setAttribute('poster', FRAMES.video[0].src);
   });
+  if (S.work === 'video' && S.stage !== 'publish') addComposer();
+  if (S.show === 'chat') addChat();
   if (S.stage === 'create' && !isDoc()) mountCreate();
   if (isDoc()) window.AXDOC.mount();
   draw();
@@ -843,6 +902,10 @@ function mountCreate() {
       $('.yj-tchip__n', pane()).textContent = '';
     }
   }
+  $('.post__add', doc)?.insertAdjacentHTML(
+    'beforeend',
+    `<button type="button" class="btn btn--small" data-act="na">${icon('spark', 13)}AI 生成…</button>`,
+  );
   const cov = $('section[aria-label="封面"]', doc);
   if (cov) {
     cov.dataset.field = 'cover';
@@ -1026,7 +1089,19 @@ function fillBtn() {
     ? `<button type="button" class="ui-btn ui-btn--secondary ui-btn--sm" data-act="stop">${icon('close', 12)}<span class="ui-btn__label">停止</span></button>`
     : `<button type="button" class="ui-btn ui-btn--ai ui-btn--sm" id="ax-fill" data-act="plan" aria-haspopup="dialog" aria-expanded="${POP?.kind === 'plan'}" aria-keyshortcuts="Alt+Meta+E" title="${n || rest ? `${word}  ⌥⌘E` : '都填好了'}" ${off() || rest === 0 ? 'aria-disabled="true"' : ''}>${icon('spark', 14)}<span class="ui-btn__label">${word}${n ? ` ${n} 項` : ''}</span></button>`;
 }
+/** In the mode bar while a platform is being filled and 創作 is in front. */
+function drawGoing() {
+  const bar = $('.v2-modebar', pane());
+  $('.ax-going', bar)?.remove();
+  const x = RUN?.items[RUN.at];
+  if (S.stage !== 'create' || !x || x.p === 'base') return;
+  $('.v2-stage-sw', bar).insertAdjacentHTML(
+    'beforebegin',
+    `<span class="ax-going" role="status"><span class="spin ax-spin" aria-hidden="true"></span>正在填${NAME[x.p]} · 第 ${RUN.at + 1} 項，共 ${RUN.items.length} 項<button type="button" class="link-btn ax-link" data-act="stop">停止</button></span>`,
+  );
+}
 function draw() {
+  drawGoing();
   if (isDoc()) {
     window.AXDOC.draw();
     pops();
@@ -1152,19 +1227,25 @@ function stage() {
       if (typeof g === 'string') x.part = [...g].slice(0, Math.ceil(len(g) * 0.55)).join('');
     } else RUN = null;
   }
-  if (s === 'done' || s === 'timeout' || s === 'quota' || s === 'still') {
-    const items = need(P).map((x) => ({ ...x, st: 'done', before: { ...D[x.p][x.f] } }));
+  if (['done', 'timeout', 'quota', 'still', 'chat', 'changed'].includes(s)) {
+    const items = need(P)
+      .filter((x) => s !== 'chat' || x.f !== 'cover')
+      .map((x) => ({ ...x, st: 'done', before: { ...D[x.p][x.f] } }));
     items.forEach((x, i) => {
       if (s === 'timeout' && x.f === (workFields(P).includes('summary') ? 'summary' : 'title')) {
         x.st = 'fail';
         D[x.p][x.f].fail = '60 秒沒有回應';
-      } else if (s === 'quota' && i > 0) x.st = 'fail';
+      } else if ((s === 'quota' || s === 'changed') && i > 0) x.st = 'fail';
       else if (s === 'still' && x.f === 'title') {
         x.st = 'over';
         D[x.p].title.offer = STILL;
       } else fill(x.p, x.f);
     });
-    LAST = { items, done: items.filter((x) => x.st === 'done'), quota: s === 'quota' };
+    LAST = {
+      items,
+      done: items.filter((x) => x.st === 'done'),
+      quota: s === 'quota' || s === 'changed',
+    };
   }
   mount();
   if (later) later();
@@ -1197,10 +1278,16 @@ document.addEventListener('click', (e) => {
   }
   if (el?.dataset.act === 'stage') {
     const keep = D;
+    const going = RUN && { run: RUN, timer: TIMER };
+    TIMER = going ? 0 : TIMER;
     S.stage = el.dataset.v;
     S.show = '';
     stage();
     D = keep; // what was filled stays filled in the next stage
+    if (going) {
+      RUN = going.run;
+      TIMER = going.timer;
+    }
     return draw();
   }
   if (el?.dataset.act === 'firstno') {
@@ -1289,6 +1376,7 @@ document.addEventListener('click', (e) => {
     });
   } else if (act === 'resume' || act === 'model') {
     COND_NOW = null;
+    if (S.show === 'changed') S.show = 'done';
     const rest = LAST.items.filter((x) => x.st !== 'done').map(({ p, f: g }) => ({ p, f: g }));
     if (act === 'model') {
       WHO = 'anthropic';
