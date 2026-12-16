@@ -278,3 +278,16 @@ void test('a batch of many slots gets a short key name the service accepts', () 
   assert.notEqual(name, batchKeyName(slots.slice(1)));
   assert.equal(batchKeyName(['douyin:tags']), 'douyin:tags');
 });
+
+void test('a check the App does not know gets no AI bar', () => {
+  assert.equal(
+    fixBarFor({
+      id: 'placeholders',
+      level: 'blocking',
+      hasWorkDescription: false,
+      canCover: true,
+      ran: false,
+    }),
+    null,
+  );
+});

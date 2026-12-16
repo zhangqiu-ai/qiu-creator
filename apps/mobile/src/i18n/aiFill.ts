@@ -29,6 +29,13 @@ const messages = {
   btnHistory: ['去歷史', '去历史', 'History'],
   fixAll: ['AI 修好 {count} 項', 'AI 修好 {count} 项', 'Fix {count} with AI'],
   pubLeft: ['還差 {count} 項', '还差 {count} 项', '{count} left'],
+  pubOtherLabel: ['另一項檢查', '另一项检查', 'Another check'],
+  pubOtherTodo: [
+    '這一項還沒處理，點「去修正」',
+    '这一项还没处理，点“去修正”',
+    'Not done yet; tap Fix',
+  ],
+  pubOtherOk: ['已處理', '已处理', 'Done'],
   pubAllGood: ['都好了', '都好了', 'All good'],
   fillOthers: ['AI 補齊其他平台', 'AI 补齐其他平台', 'Fill the other platforms'],
   fillAllDone: ['已補齊', '已补齐', 'All filled'],
