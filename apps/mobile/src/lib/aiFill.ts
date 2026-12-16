@@ -113,11 +113,14 @@ export function missingFields(
   platform: Platform,
   values: PlatformValues,
   workType: WorkType,
+  canCover = true,
 ): PublishField[] {
   const out: PublishField[] = [];
   const asked: PublishField[] = ['title'];
   if (rules.hasSummary(platform)) asked.push('summary');
-  asked.push('tags', 'cover');
+  asked.push('tags');
+  // A work with no picture has nothing to pick a cover from: not a thing to fill.
+  if (canCover) asked.push('cover');
   for (const field of asked) {
     if (field === 'cover') {
       if (!values.hasCover) out.push(field);
@@ -133,9 +136,68 @@ export function missingFields(
   return out;
 }
 
+export interface PlatformState {
+  /** What is left, in field order. */
+  fields: PublishField[];
+  /** The one thing left, when it is one: missing, or this many characters over. */
+  only?: { field: PublishField; over: number | null } | undefined;
+}
+
+/** What the platform row says: what is left on a platform and, for one thing, how. */
+export function platformState(
+  rules: FillRules,
+  platform: Platform,
+  values: PlatformValues,
+  workType: WorkType,
+  canCover: boolean,
+): PlatformState {
+  const fields = missingFields(rules, platform, values, workType, canCover);
+  const first = fields[0];
+  if (fields.length !== 1 || first === undefined) return { fields };
+  const limit =
+    first === 'cover' || first === 'tags'
+      ? null
+      : fieldAction(
+          rules,
+          platform,
+          first,
+          { text: first === 'title' ? values.title : values.summary },
+          workType,
+        );
+  const text = first === 'title' ? values.title : values.summary;
+  const over =
+    limit !== null && limit.kind === 'shorten' && limit.limit !== null
+      ? Math.max(0, Array.from(text).length - limit.limit)
+      : null;
+  return { fields, only: { field: first, over: over !== null && over > 0 ? over : null } };
+}
+
+/** The request that writes the work's own description (image works; 小紅書 posts it), shared by every platform. */
+export function buildDescriptionRequest(input: {
+  platform: Platform;
+  workRevision: string;
+  hasText: boolean;
+  provider: AiProvider;
+  model?: string | undefined;
+  language?: ExtractPublishDataRequest['language'];
+}): ExtractPublishDataRequest {
+  return {
+    platform: input.platform,
+    targets: [],
+    work_fields: ['description'],
+    base_revision: input.workRevision,
+    ...(input.hasText ? { instruction: 'optimize' as const, explicit: true } : {}),
+    provider: input.provider,
+    ...(input.model !== undefined ? { model: input.model } : {}),
+    ...(input.language !== undefined ? { language: input.language } : {}),
+  };
+}
+
 /** The request for 「AI 補齊」 over several platforms: only what is missing, nothing the user wrote. */
 export function buildFillAllRequest(input: {
   targets: readonly { platform: Platform; fields: readonly PublishField[] }[];
+  /** The work's own description too (image works), with the work revision the user saw. */
+  workDescription?: { workRevision: string } | undefined;
   provider: AiProvider;
   model?: string | undefined;
   language?: ExtractPublishDataRequest['language'];
@@ -144,10 +206,14 @@ export function buildFillAllRequest(input: {
     .filter((t) => t.fields.length > 0)
     .map((t) => ({ platform: t.platform, fields: [...t.fields] }));
   const first = targets[0];
-  if (first === undefined) return null;
+  const asked = input.workDescription;
+  if (first === undefined && asked === undefined) return null;
   return {
-    platform: first.platform,
+    platform: first?.platform ?? 'xiaohongshu',
     targets,
+    ...(asked !== undefined
+      ? { work_fields: ['description' as const], base_revision: asked.workRevision }
+      : {}),
     only_empty: true,
     provider: input.provider,
     ...(input.model !== undefined ? { model: input.model } : {}),
@@ -180,7 +246,8 @@ export interface FieldOutcome {
 
 /** A field's state as the service reports it, finished (`result.json`) or live (`progress.fields`). */
 export interface FieldRow {
-  field: PublishField;
+  /** A platform field, or `description` for the work's own (slot `work:description`). */
+  field: string;
   platform?: Platform | undefined;
   status: 'pending' | 'running' | 'written' | 'skipped' | 'unchanged' | 'failed';
   reason?: string | null | undefined;

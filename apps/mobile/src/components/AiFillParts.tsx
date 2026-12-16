@@ -13,6 +13,7 @@ import { t } from '../i18n';
 import { af } from '../i18n/aiFill.ts';
 import type { FieldOutcome, OutcomeKey } from '../lib/aiFill.ts';
 import { useTheme } from '../theme/theme';
+import { PlatformMark } from './PlatformMark';
 import { SymbolIcon } from './SymbolIcon';
 
 /** The notice in the app's language; the server's own text only if it names no template. */
@@ -78,7 +79,7 @@ export interface AiFieldBarProps {
  */
 export function AiFieldBar(props: AiFieldBarProps): React.JSX.Element {
   const { theme } = useTheme();
-  const { colors } = theme;
+  const { colors, v2 } = theme;
   const { outcome } = props;
   const tone =
     outcome === null || outcome === undefined
@@ -99,17 +100,17 @@ export function AiFieldBar(props: AiFieldBarProps): React.JSX.Element {
           style={({ pressed }) => [
             styles.aiBtn,
             {
-              backgroundColor: colors.accentSoft,
+              backgroundColor: `${v2.accentAi}26`,
               opacity: pressed || props.busy || props.disabled === true ? 0.6 : 1,
             },
           ]}
         >
           {props.busy ? (
-            <ActivityIndicator size="small" color={colors.accent} />
+            <ActivityIndicator size="small" color={v2.accentAi} />
           ) : (
-            <SymbolIcon name="sparkles" size={14} color={colors.accent} />
+            <SymbolIcon name="sparkles" size={14} color={v2.accentAi} />
           )}
-          <Text style={[styles.aiBtnText, { color: colors.accent }]}>
+          <Text style={[styles.aiBtnText, { color: v2.accentAi }]}>
             {props.busy ? af('btnBusy') : props.label}
           </Text>
         </Pressable>
@@ -158,17 +159,27 @@ export function AiFieldBar(props: AiFieldBarProps): React.JSX.Element {
   );
 }
 
-export interface PlanRow {
+export interface PlanItem {
   key: string;
+  /** The platform it is for; shown (as its icon) only when the sheet spans platforms. */
+  platform: string;
   label: string;
-  /** What is wrong with it now: 空白 or 超過 N 字. */
-  why: string;
+  /** What will be done, or 已填，不動. */
+  say: string;
+  /** Something is left to fill; a filled one cannot be ticked. */
+  needs: boolean;
+  checked: boolean;
 }
 
 export interface AiFillSheetProps {
   visible: boolean;
   platformLabel: string;
-  rows: readonly PlanRow[];
+  /** More than one platform: offer 本平台 / 全部平台. */
+  showScope: boolean;
+  scope: 'one' | 'all';
+  onScope: (scope: 'one' | 'all') => void;
+  items: readonly PlanItem[];
+  onToggle: (key: string) => void;
   material: string;
   costUsd: number | null | undefined;
   status: AiProviderStatus | null;
@@ -183,101 +194,158 @@ export interface AiFillSheetProps {
 /** The plan sheet behind 「AI 補齊」: what will be filled, from what, at what cost, sent where. */
 export function AiFillSheet(props: AiFillSheetProps): React.JSX.Element {
   const { theme } = useTheme();
-  const { colors } = theme;
+  const { colors, v2 } = theme;
+  const count = props.items.filter((i) => i.needs && i.checked).length;
   const costLine =
     props.costUsd === undefined
       ? null
       : props.costUsd === null
         ? af('planCostUnknown')
         : af('planCost', { cost: props.costUsd.toFixed(4) });
+  const canStart = props.needsConsent || count > 0;
   return (
-    <Modal
-      visible={props.visible}
-      animationType="slide"
-      presentationStyle="pageSheet"
-      onRequestClose={props.onClose}
-    >
-      <View style={[styles.sheet, { backgroundColor: colors.bg }]}>
-        <View style={[styles.sheetHeader, { borderBottomColor: colors.line }]}>
-          <Text style={[styles.sheetTitle, { color: colors.ink }]}>
-            {props.needsConsent ? af('consentTitle') : af('planTitle')} · {props.platformLabel}
+    <Modal visible={props.visible} animationType="slide" transparent onRequestClose={props.onClose}>
+      <View style={styles.modalRoot}>
+        <Pressable
+          style={[styles.scrim, { backgroundColor: 'rgba(0,0,0,0.45)' }]}
+          onPress={props.onClose}
+          accessibilityRole="button"
+          accessibilityLabel={af('close')}
+        />
+        <View style={[styles.panel, { backgroundColor: colors.bg }]}>
+          <View style={[styles.grabber, { backgroundColor: colors.line }]} />
+          <Text style={[styles.panelTitle, { color: colors.ink }]}>
+            {props.needsConsent ? af('consentTitle') : af('planTitle')}
           </Text>
-          <Pressable
-            onPress={props.onClose}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel={af('close')}
+          <ScrollView
+            style={styles.panelScroll}
+            contentContainerStyle={styles.panelBody}
+            bounces={false}
           >
-            <Text style={[styles.sheetClose, { color: colors.accent }]}>{af('close')}</Text>
-          </Pressable>
-        </View>
-        <ScrollView contentContainerStyle={styles.sheetBody}>
-          {props.needsConsent && props.status !== null ? (
-            <>
-              <Text style={[styles.notice, { color: colors.ink }]}>{noticeText(props.status)}</Text>
-              <Text style={[styles.hint, { color: colors.ink3 }]}>{af('consentNote')}</Text>
-              {props.consentFailed && (
-                <Text style={[styles.hint, { color: colors.bad }]}>{af('consentFailed')}</Text>
-              )}
-            </>
-          ) : (
-            <>
-              <Text style={[styles.hint, { color: colors.ink2 }]}>{af('planIntro')}</Text>
-              {props.rows.length === 0 ? (
-                <Text style={[styles.empty, { color: colors.ink2 }]}>{af('planNothing')}</Text>
-              ) : (
-                <View
-                  style={[
-                    styles.rows,
-                    { backgroundColor: colors.surface, borderColor: colors.line },
-                  ]}
-                >
-                  {props.rows.map((row, i) => (
-                    <View
-                      key={row.key}
-                      style={[
-                        styles.planRow,
-                        i > 0 && {
-                          borderTopColor: colors.line,
-                          borderTopWidth: StyleSheet.hairlineWidth,
-                        },
-                      ]}
-                    >
-                      <Text style={[styles.rowLabel, { color: colors.ink }]}>{row.label}</Text>
-                      <Text style={[styles.rowWhy, { color: colors.ink3 }]}>{row.why}</Text>
-                    </View>
-                  ))}
-                </View>
-              )}
-              <Text style={[styles.hint, { color: colors.ink3 }]}>
-                {af('planFrom', { material: props.material })}
-              </Text>
-              {costLine !== null && (
-                <Text style={[styles.hint, { color: colors.ink3 }]}>{costLine}</Text>
-              )}
-              {props.status !== null && (
-                <Text style={[styles.hint, { color: colors.ink3 }]}>
-                  {af('planSend', { name: props.status.name, company: props.status.company })}
+            {props.needsConsent && props.status !== null ? (
+              <>
+                <Text style={[styles.notice, { color: colors.ink }]}>
+                  {noticeText(props.status)}
                 </Text>
-              )}
-            </>
-          )}
-        </ScrollView>
-        <View style={[styles.sheetFooter, { borderTopColor: colors.line }]}>
+                <Text style={[styles.hint, { color: colors.ink3 }]}>{af('consentNote')}</Text>
+                {props.consentFailed && (
+                  <Text style={[styles.hint, { color: colors.bad }]}>{af('consentFailed')}</Text>
+                )}
+              </>
+            ) : (
+              <>
+                {props.showScope && (
+                  <View
+                    style={[styles.scope, { backgroundColor: colors.sunken }]}
+                    accessibilityRole="tablist"
+                  >
+                    {(['one', 'all'] as const).map((value) => {
+                      const on = props.scope === value;
+                      return (
+                        <Pressable
+                          key={value}
+                          onPress={() => {
+                            props.onScope(value);
+                          }}
+                          accessibilityRole="tab"
+                          accessibilityState={{ selected: on }}
+                          style={[styles.scopeBtn, on && { backgroundColor: colors.surface }]}
+                        >
+                          <Text style={[styles.scopeText, { color: colors.ink }]} numberOfLines={1}>
+                            {value === 'one' ? props.platformLabel : af('planScopeAll')}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
+                {props.items.length === 0 ? (
+                  <Text style={[styles.empty, { color: colors.ink2 }]}>{af('planNothing')}</Text>
+                ) : (
+                  <View
+                    style={[
+                      styles.rows,
+                      { backgroundColor: colors.surface, borderColor: colors.line },
+                    ]}
+                  >
+                    {props.items.map((item, i) => (
+                      <Pressable
+                        key={item.key}
+                        onPress={() => {
+                          props.onToggle(item.key);
+                        }}
+                        disabled={!item.needs}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{
+                          checked: item.needs && item.checked,
+                          disabled: !item.needs,
+                        }}
+                        style={[
+                          styles.planRow,
+                          i > 0 && {
+                            borderTopColor: colors.line,
+                            borderTopWidth: StyleSheet.hairlineWidth,
+                          },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.tick,
+                            {
+                              borderColor: item.needs ? colors.ink3 : colors.line,
+                              backgroundColor:
+                                item.needs && item.checked ? colors.ink : 'transparent',
+                            },
+                          ]}
+                        >
+                          {item.needs && item.checked && (
+                            <SymbolIcon
+                              name="checkmark"
+                              size={11}
+                              color={colors.bg}
+                              weight="bold"
+                            />
+                          )}
+                        </View>
+                        {props.scope === 'all' && (
+                          <PlatformMark platform={item.platform} size={18} />
+                        )}
+                        <Text
+                          style={[
+                            styles.rowLabel,
+                            { color: item.needs ? colors.ink : colors.ink3 },
+                          ]}
+                        >
+                          {item.label}
+                        </Text>
+                        <Text style={[styles.rowWhy, { color: colors.ink3 }]} numberOfLines={2}>
+                          {item.say}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+                <Text style={[styles.hint, { color: colors.ink3 }]}>
+                  {af('planFrom', { material: props.material })}
+                  {props.status !== null
+                    ? `\n${af('planSend', { name: props.status.name, company: props.status.company })}`
+                    : ''}
+                  {costLine !== null ? `\n${costLine}` : ''}
+                </Text>
+              </>
+            )}
+          </ScrollView>
           <Pressable
             onPress={props.needsConsent ? props.onAgree : props.onStart}
-            disabled={!props.needsConsent && props.rows.length === 0}
+            disabled={!canStart}
             accessibilityRole="button"
             style={({ pressed }) => [
               styles.primary,
-              {
-                backgroundColor: colors.accent,
-                opacity: pressed || (!props.needsConsent && props.rows.length === 0) ? 0.5 : 1,
-              },
+              { backgroundColor: v2.actionPrimary, opacity: pressed || !canStart ? 0.45 : 1 },
             ]}
           >
-            <Text style={[styles.primaryText, { color: colors.onAccent }]}>
-              {props.needsConsent ? af('consentAgree') : af('planStart')}
+            <Text style={[styles.primaryText, { color: v2.onActionPrimary }]}>
+              {props.needsConsent ? af('consentAgree') : af('planGo', { count })}
             </Text>
           </Pressable>
         </View>
@@ -287,7 +355,7 @@ export function AiFillSheet(props: AiFillSheetProps): React.JSX.Element {
 }
 
 const styles = StyleSheet.create({
-  bar: { marginTop: 8 },
+  bar: { marginTop: 2 },
   barRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   aiBtn: {
     flexDirection: 'row',
@@ -300,37 +368,58 @@ const styles = StyleSheet.create({
   aiBtnText: { fontSize: 14, fontWeight: '600' },
   undoBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36 },
   undoText: { fontSize: 13, fontWeight: '500' },
-  lineRow: { minHeight: 20, marginTop: 4, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  lineRow: { marginTop: 4, flexDirection: 'row', alignItems: 'center', gap: 10 },
   line: { flexShrink: 1, fontSize: 12.5 },
   lineAction: { minHeight: 28, justifyContent: 'center' },
   lineActionText: { fontSize: 12.5, fontWeight: '600' },
-  sheet: { flex: 1 },
-  sheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  modalRoot: { flex: 1, justifyContent: 'flex-end' },
+  scrim: { ...StyleSheet.absoluteFill },
+  panel: {
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderCurve: 'continuous',
     paddingHorizontal: 16,
-    height: 54,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingTop: 8,
+    paddingBottom: 28,
+    maxHeight: '88%',
+    gap: 12,
   },
-  sheetTitle: { fontSize: 17, fontWeight: '600' },
-  sheetClose: { fontSize: 16 },
-  sheetBody: { padding: 16, gap: 12 },
+  grabber: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3 },
+  panelTitle: { fontSize: 17, fontWeight: '600', textAlign: 'center' },
+  panelScroll: { flexGrow: 0 },
+  panelBody: { gap: 12 },
+  scope: { flexDirection: 'row', borderRadius: 10, padding: 2 },
+  scopeBtn: {
+    flex: 1,
+    minHeight: 34,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  scopeText: { fontSize: 14, fontWeight: '600' },
   notice: { fontSize: 15, lineHeight: 22 },
   hint: { fontSize: 13, lineHeight: 19 },
   empty: { fontSize: 15, paddingVertical: 12 },
-  rows: { borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
+  rows: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   planRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    gap: 10,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    minHeight: 44,
+    minHeight: 48,
     alignItems: 'center',
   },
-  rowLabel: { fontSize: 15, fontWeight: '500' },
-  rowWhy: { fontSize: 13 },
-  sheetFooter: { padding: 16, borderTopWidth: StyleSheet.hairlineWidth },
-  primary: { minHeight: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  tick: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rowLabel: { fontSize: 15, fontWeight: '600' },
+  rowWhy: { flex: 1, fontSize: 13, lineHeight: 18 },
+  primary: { minHeight: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
   primaryText: { fontSize: 16, fontWeight: '600' },
 });

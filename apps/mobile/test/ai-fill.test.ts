@@ -6,8 +6,10 @@ import {
   buildFillAllRequest,
   fieldAction,
   fieldOutcome,
+  buildDescriptionRequest,
   FillGuard,
   missingFields,
+  platformState,
   runErrorKey,
   supportFromProbe,
 } from '../src/lib/aiFill.ts';
@@ -146,4 +148,34 @@ void test('a missing work is not an old Mac, and a probe that says unknown can b
   // An old answer never sticks: each probe stands alone (the hook asks again on
   // open, reconnect and foreground), so a Mac updated meanwhile reads 'yes'.
   assert.equal(supportFromProbe({ ok: true }), 'yes');
+});
+
+void test('a work with no picture does not count the cover as something to fill', () => {
+  const values = { title: '好標題', summary: '', tags: ['a'], hasCover: false };
+  assert.deepEqual(missingFields(rules, 'xiaohongshu', values, 'article', false), []);
+  assert.deepEqual(missingFields(rules, 'xiaohongshu', values, 'article', true), ['cover']);
+});
+
+void test('the platform row says what is left, and for one thing how', () => {
+  const full = { title: '好標題', summary: 's', tags: ['a'], hasCover: true };
+  assert.deepEqual(platformState(rules, 'douyin', full, 'video', true).fields, []);
+  const long = { ...full, title: '字'.repeat(25) };
+  const state = platformState(rules, 'douyin', long, 'video', true);
+  assert.deepEqual(state.only, { field: 'title', over: 5 });
+  const two = { ...long, tags: [] };
+  assert.equal(platformState(rules, 'douyin', two, 'video', true).only, undefined);
+});
+
+void test('the description request writes the work field against its revision', () => {
+  const request = buildDescriptionRequest({
+    platform: 'xiaohongshu',
+    workRevision: 'rev-1',
+    hasText: false,
+    provider: 'openai',
+    model: 'gpt-5.5',
+    language: 'zh-Hans',
+  });
+  assert.deepEqual(request.targets, []);
+  assert.deepEqual(request.work_fields, ['description']);
+  assert.equal(request.base_revision, 'rev-1');
 });

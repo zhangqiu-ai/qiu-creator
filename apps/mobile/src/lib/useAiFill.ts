@@ -1,18 +1,14 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import { ApiError } from '@qiu-creator/api-client';
-import type {
-  AiJobRecord,
-  ExtractPublishDataRequest,
-  Platform,
-  PublishField,
-} from '@qiu-creator/contracts';
+import type { AiJobRecord, ExtractPublishDataRequest, Platform } from '@qiu-creator/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { FillGuard, runErrorKey, type FieldRow, type RunErrorKey } from './aiFill.ts';
 import { createIdempotencyKey } from './format.ts';
 
 /** One field of one platform, as the screen names it. */
-export const slotOf = (platform: Platform, field: PublishField): string => `${platform}:${field}`;
+export const slotOf = (platform: Platform | 'work', field: string): string =>
+  `${platform}:${field}`;
 
 export interface SlotState {
   status: 'running' | 'done' | 'failed';
@@ -25,6 +21,8 @@ export interface FillRun {
   slots: readonly string[];
   /** Per platform: the revision before the first write, for undo. */
   before: Readonly<Partial<Record<Platform, number>>>;
+  /** The work's own revision before a `work:` write, for undo. */
+  beforeWork?: string | undefined;
   finished: boolean;
   error: RunErrorKey | null;
   errorDetail?: string | undefined;
@@ -39,10 +37,14 @@ const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
 function resultOf(job: AiJobRecord): {
   fields: FieldRow[];
+  workFields: FieldRow[];
   before: Partial<Record<Platform, number>>;
+  beforeWork: string | undefined;
 } {
   const json = job.result?.json;
   const fields: FieldRow[] = [];
+  let workFields: FieldRow[] = [];
+  let beforeWork: string | undefined;
   const before: Partial<Record<Platform, number>> = {};
   if (typeof json === 'object' && json !== null) {
     const r = json as {
@@ -50,13 +52,17 @@ function resultOf(job: AiJobRecord): {
       before_revision?: number;
       fields?: FieldRow[];
       platforms?: { platform: Platform; before_revision: number }[];
+      work_fields?: FieldRow[];
+      before_work_revision?: string;
     };
+    workFields = r.work_fields ?? [];
+    beforeWork = r.before_work_revision;
     for (const f of r.fields ?? []) fields.push(f);
     if (r.platform !== undefined && r.before_revision !== undefined)
       before[r.platform] = r.before_revision;
     for (const p of r.platforms ?? []) before[p.platform] = p.before_revision;
   }
-  return { fields, before };
+  return { fields, workFields, before, beforeWork };
 }
 
 /**
@@ -97,14 +103,19 @@ export function useAiFill(input: {
   }, []);
 
   const apply = useCallback((job: AiJobRecord, names: readonly string[]) => {
-    const { fields, before } = resultOf(job);
+    const { fields, workFields, before, beforeWork } = resultOf(job);
     const live = job.progress?.fields ?? [];
     const rows: readonly FieldRow[] = fields.length > 0 ? fields : live;
+    const liveWork = (job.progress as { work_fields?: FieldRow[] } | null | undefined)?.work_fields;
+    const workRows: readonly FieldRow[] = workFields.length > 0 ? workFields : (liveWork ?? []);
     const next: Record<string, SlotState> = {};
     let done = 0;
     for (const name of names) {
-      const [platform, field] = name.split(':') as [Platform, PublishField];
-      const row = rows.find((r) => r.field === field && (r.platform ?? platform) === platform);
+      const [platform, field] = name.split(':') as [Platform | 'work', string];
+      const row =
+        platform === 'work'
+          ? workRows.find((r) => r.field === field)
+          : rows.find((r) => r.field === field && (r.platform ?? platform) === platform);
       if (row === undefined) {
         next[name] = { status: 'running' };
         continue;
@@ -126,6 +137,7 @@ export function useAiFill(input: {
       jobId: job.id,
       slots: names,
       before,
+      beforeWork,
       finished,
       error:
         finished && job.status !== 'succeeded' ? runErrorKey(job.error_code ?? null, false) : null,

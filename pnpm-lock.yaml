@@ -302,6 +302,9 @@ importers:
       '@qiu-creator/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@qiu-creator/platform-icons':
+        specifier: workspace:*
+        version: link:../../packages/platform-icons
       '@qiu-creator/platform-preview':
         specifier: workspace:*
         version: link:../../packages/platform-preview

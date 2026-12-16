@@ -5,16 +5,19 @@ import type {
   VariantView,
   WorkDetail,
 } from '@qiu-creator/contracts';
-import React, { useCallback, useMemo, useState } from 'react';
-import { AiFieldBar, type PlanRow } from '../components/AiFillParts';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AiFieldBar, type PlanItem } from '../components/AiFillParts';
 import { af } from '../i18n/aiFill';
 import {
   buildFieldRequest,
+  buildDescriptionRequest,
   buildFillAllRequest,
   fieldAction,
   fieldOutcome,
   missingFields,
+  platformState,
   type FieldOutcome,
+  type PlatformValues,
   type FillKind,
   type RunErrorKey,
 } from './aiFill';
@@ -40,6 +43,16 @@ export interface AdaptAiInput {
   setVariantTitle: (value: string) => void;
   setVariantSummary: (value: string) => void;
   setError: (value: string | null) => void;
+  /** Every platform's variant, for what the platform row says about each. */
+  variants: readonly VariantView[];
+  /** The platforms this work type has, in order. */
+  platforms: readonly CreatorPlatform[];
+  /** The work's own description (image works), shared by every platform. */
+  description: string;
+  /** The work revision the screen shows: what a work-field write is based on. */
+  workRevision: string | null;
+  /** Reload the work after the AI wrote its own description. */
+  reloadWork: () => void;
 }
 
 /**
@@ -48,6 +61,12 @@ export interface AdaptAiInput {
  * following the job, results and undo.
  */
 const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+const fieldWordsFor = (p: CreatorPlatform, field: PublishField): string => {
+  if (field === 'title') return af('fieldTitle');
+  if (field === 'summary') return p === 'wechat_mp' ? af('fieldSummaryMp') : af('fieldSummary');
+  if (field === 'tags') return af('fieldTags');
+  return af('fieldCover');
+};
 
 export function useAdaptAi(input: AdaptAiInput) {
   const {
@@ -65,6 +84,11 @@ export function useAdaptAi(input: AdaptAiInput) {
     setVariantTitle,
     setVariantSummary,
     setError,
+    variants,
+    platforms,
+    description,
+    workRevision,
+    reloadWork,
   } = input;
 
   // AI filling of the adapted fields (QC-274)
@@ -100,13 +124,7 @@ export function useAdaptAi(input: AdaptAiInput) {
   );
 
   const fieldWords = useCallback(
-    (field: PublishField): string => {
-      if (field === 'title') return af('fieldTitle');
-      if (field === 'summary')
-        return platform === 'wechat_mp' ? af('fieldSummaryMp') : af('fieldSummary');
-      if (field === 'tags') return af('fieldTags');
-      return af('fieldCover');
-    },
+    (field: PublishField): string => fieldWordsFor(platform, field),
     [platform],
   );
 
@@ -186,38 +204,187 @@ export function useAdaptAi(input: AdaptAiInput) {
     [aiSetup.choice, aiSetup.language, actionFor, platform, aiFill, withConsent],
   );
 
+  // A work with no picture has nothing to pick a cover from.
+  const canCover = aiWorkType === 'video' || (work?.media?.images.length ?? 0) > 0;
+  /** Image works on 小紅書: the post's text is the work's own description. */
+  const hasWorkDescription = (p: CreatorPlatform): boolean =>
+    aiWorkType === 'image' && p === 'xiaohongshu';
+  const descriptionEmpty = description.trim() === '';
+
   const missing = useMemo(
-    () => missingFields(fillRules, platform, aiValues, aiWorkType),
-    [platform, aiValues, aiWorkType],
+    () => missingFields(fillRules, platform, aiValues, aiWorkType, canCover),
+    [platform, aiValues, aiWorkType, canCover],
   );
 
-  const planRows: PlanRow[] = missing.map((f) => ({
-    key: f,
-    label: capitalize(fieldWords(f)),
-    why:
-      actionFor(f).kind === 'shorten'
-        ? af('btnShorten', { limit: actionFor(f).limit ?? 0 })
-        : f === 'cover'
-          ? af('btnCoverPick')
-          : af('btnFill'),
-  }));
+  const valuesOf = useCallback(
+    (p: CreatorPlatform): PlatformValues => {
+      if (p === platform) return aiValues;
+      const v = variants.find((x) => x.platform === p);
+      return {
+        title: v?.title ?? '',
+        summary: v?.summary ?? '',
+        tags: v?.tags ?? [],
+        hasCover: v?.cover !== null && v?.cover !== undefined,
+      };
+    },
+    [platform, aiValues, variants],
+  );
 
-  const startFillAll = useCallback(() => {
+  /** What each platform still lacks, from the live values of the one being edited. */
+  const platformStates = platforms.map((p) => {
+    const st = platformState(fillRules, p, valuesOf(p), aiWorkType, canCover);
+    const extra = hasWorkDescription(p) && descriptionEmpty ? 1 : 0;
+    const count = st.fields.length + extra;
+    let status: string;
+    if (count === 0) status = af('statusDone');
+    else if (count > 1) status = af('statusMany', { count });
+    else if (st.only === undefined) status = af('statusMissing', { field: af('descLabel') });
+    else {
+      const word = fieldWordsFor(p, st.only.field);
+      status =
+        st.only.over !== null
+          ? af('statusOver', { field: word, over: st.only.over })
+          : af('statusMissing', { field: word });
+    }
+    return { platform: p, status, todo: count > 0 };
+  });
+
+  /** What 「AI 補齊」 counts on this platform. */
+  const fillCount = missing.length + (hasWorkDescription(platform) && descriptionEmpty ? 1 : 0);
+  const othersNeed = platformStates.some((x) => x.platform !== platform && x.todo);
+
+  // ---- the plan sheet: scope, ticks, cost ----
+  const [scope, setScope] = useState<'one' | 'all'>('one');
+  const [unpicked, setUnpicked] = useState<ReadonlySet<string>>(new Set());
+  const [planCost, setPlanCost] = useState<number | null | undefined>(undefined);
+  useEffect(() => {
+    if (!planOpen) return;
+    setScope('one');
+    setUnpicked(new Set());
+  }, [planOpen]);
+
+  const planItems: PlanItem[] = useMemo(() => {
+    const out: PlanItem[] = [];
+    const ps = scope === 'all' ? platforms : [platform];
+    for (const p of ps) {
+      const values = valuesOf(p);
+      const lack = new Set<string>(missingFields(fillRules, p, values, aiWorkType, canCover));
+      if (hasWorkDescription(p) && descriptionEmpty) lack.add('description');
+      const order: string[] = ['title'];
+      if (hasWorkDescription(p)) order.push('description');
+      if (fillRules.hasSummary(p)) order.push('summary');
+      order.push('tags');
+      if (canCover) order.push('cover');
+      for (const field of order) {
+        const needs = lack.has(field);
+        if (scope === 'all' && !needs) continue;
+        const key = `${p}:${field}`;
+        const act =
+          field === 'description' || field === 'cover' || field === 'tags'
+            ? null
+            : fieldAction(
+                fillRules,
+                p,
+                field as PublishField,
+                { text: field === 'title' ? values.title : values.summary },
+                aiWorkType,
+              );
+        let say: string;
+        if (!needs) say = af('planKept');
+        else if (act !== null && act.kind === 'shorten' && act.limit !== null)
+          say = af('planShortenRow', {
+            actual: Array.from(field === 'title' ? values.title : values.summary).length,
+            limit: act.limit,
+          });
+        else if (field === 'tags') say = af('planTagsRow');
+        else if (field === 'cover') say = af('planCoverRow');
+        else if (field === 'description')
+          say = aiWorkType === 'image' ? af('planWriteImages') : af('planWriteBody');
+        else say = af('planWrite');
+        out.push({
+          key,
+          platform: p,
+          label:
+            field === 'description'
+              ? af('descLabel')
+              : capitalize(fieldWordsFor(p, field as PublishField)),
+          say,
+          needs,
+          checked: needs && !unpicked.has(key),
+        });
+      }
+    }
+    return out;
+  }, [scope, platforms, platform, valuesOf, aiWorkType, canCover, descriptionEmpty, unpicked]);
+
+  const buildPlanRequest = useCallback(() => {
     const choice = aiSetup.choice;
-    if (choice === null) return;
+    if (choice === null) return null;
+    const chosen = planItems.filter((i) => i.needs && i.checked);
+    const byPlatform = new Map<CreatorPlatform, PublishField[]>();
+    let desc = false;
+    for (const item of chosen) {
+      const field = item.key.slice(item.platform.length + 1);
+      if (field === 'description') {
+        desc = true;
+        continue;
+      }
+      byPlatform.set(item.platform as CreatorPlatform, [
+        ...(byPlatform.get(item.platform as CreatorPlatform) ?? []),
+        field as PublishField,
+      ]);
+    }
     const request = buildFillAllRequest({
-      targets: [{ platform, fields: missing }],
+      targets: [...byPlatform].map(([p, fields]) => ({ platform: p, fields })),
+      workDescription: desc && workRevision !== null ? { workRevision } : undefined,
       provider: choice.provider,
       model: choice.model,
       language: aiSetup.language,
     });
-    if (request === null) return;
-    setPlanOpen(false);
-    void aiFill.submit(
-      request,
-      missing.map((f) => slotOf(platform, f)),
+    if (request === null) return null;
+    const slots = chosen.map((i) =>
+      i.key.endsWith(':description') ? slotOf('work', 'description') : i.key,
     );
-  }, [aiSetup.choice, aiSetup.language, missing, platform, aiFill]);
+    return { request, slots };
+  }, [aiSetup.choice, aiSetup.language, planItems, workRevision]);
+
+  useEffect(() => {
+    if (!planOpen || (aiSetup.status !== null && aiSetup.status.consent === null)) return;
+    const built = buildPlanRequest();
+    if (built === null) {
+      setPlanCost(undefined);
+      return;
+    }
+    let cancelled = false;
+    setPlanCost(undefined);
+    void client.ai
+      .estimateExtract(workId, built.request)
+      .then((res) => {
+        if (!cancelled) setPlanCost(res.total_max_cost_usd ?? res.estimate.max_cost_usd);
+      })
+      .catch(() => {
+        if (!cancelled) setPlanCost(undefined);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [planOpen, buildPlanRequest, client, workId, aiSetup.status]);
+
+  const togglePlanItem = useCallback((key: string) => {
+    setUnpicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
+
+  const startFillAll = useCallback(() => {
+    const built = buildPlanRequest();
+    if (built === null) return;
+    setPlanOpen(false);
+    void aiFill.submit(built.request, built.slots);
+  }, [buildPlanRequest, aiFill]);
 
   const agreeAndGo = useCallback(() => {
     void aiSetup.agree().then((ok) => {
@@ -383,6 +550,57 @@ export function useAdaptAi(input: AdaptAiInput) {
     return [af('matBody'), af('matTitle')].join(' · ');
   };
 
+  // ---- the work's own description (image works on 小紅書) ----
+  const descSlot = aiFill.slots[slotOf('work', 'description')];
+  const [descUndone, setDescUndone] = useState(false);
+  const runDescription = useCallback(() => {
+    const choice = aiSetup.choice;
+    if (choice === null || workRevision === null) return;
+    const request = buildDescriptionRequest({
+      platform,
+      workRevision,
+      hasText: description.trim() !== '',
+      provider: choice.provider,
+      model: choice.model,
+      language: aiSetup.language,
+    });
+    setDescUndone(false);
+    hapticSelection();
+    withConsent(() => {
+      void aiFill.submit(request, [slotOf('work', 'description')]);
+    });
+  }, [aiSetup.choice, aiSetup.language, workRevision, platform, description, aiFill, withConsent]);
+
+  const undoDescription = useCallback(() => {
+    const before = aiFill.run?.beforeWork;
+    if (before === undefined || workRevision === null) return;
+    void client.works
+      .restore(workId, before, { base_revision: workRevision })
+      .then(() => {
+        setDescUndone(true);
+        reloadWork();
+      })
+      .catch(() => {
+        setError(af('undoFailed'));
+      });
+  }, [aiFill.run, client, workId, workRevision, reloadWork, setError]);
+
+  const renderDescriptionBar = (): React.JSX.Element => {
+    const slot = descSlot;
+    const written = slot?.status === 'done' && slot.result?.status === 'written' && !descUndone;
+    return (
+      <AiFieldBar
+        label={descriptionEmpty ? af('btnFill') : af('btnOptimize', { field: af('descLabel') })}
+        busy={slot?.status === 'running'}
+        disabled={!online || aiSetup.choice === null || aiSetup.support !== 'yes'}
+        onPress={runDescription}
+        outcome={descUndone ? null : slot?.result === undefined ? null : fieldOutcome(slot.result)}
+        onUndo={written ? undoDescription : undefined}
+        onRetry={runDescription}
+      />
+    );
+  };
+
   return {
     aiSetup,
     aiFill,
@@ -391,7 +609,16 @@ export function useAdaptAi(input: AdaptAiInput) {
     setPendingFill,
     consentFailed,
     missing,
-    planRows,
+    fillCount,
+    othersNeed,
+    canCover,
+    platformStates,
+    planItems,
+    planScope: scope,
+    setPlanScope: setScope,
+    togglePlanItem,
+    planCost,
+    renderDescriptionBar,
     fillMaterialText,
     agreeAndGo,
     withConsent,

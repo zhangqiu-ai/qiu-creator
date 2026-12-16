@@ -15,6 +15,7 @@
     "@qiu-creator/contracts": "workspace:*",
     "@qiu-creator/design-tokens": "workspace:*",
     "@qiu-creator/i18n": "workspace:*",
+    "@qiu-creator/platform-icons": "workspace:*",
     "@qiu-creator/platform-preview": "workspace:*",
     "@react-native-masked-view/masked-view": "0.3.2",
     "@shopify/react-native-skia": "2.14.0",
