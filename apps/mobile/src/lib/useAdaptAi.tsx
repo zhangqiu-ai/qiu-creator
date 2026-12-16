@@ -47,6 +47,8 @@ export interface AdaptAiInput {
  * kept out of the screen: choosing the model, the first-use notice, sending,
  * following the job, results and undo.
  */
+const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 export function useAdaptAi(input: AdaptAiInput) {
   const {
     client,
@@ -347,8 +349,6 @@ export function useAdaptAi(input: AdaptAiInput) {
       return [af('matImages', { count: 3 }), af('matTitle'), af('matDescription')].join(' · ');
     return [af('matBody'), af('matTitle')].join(' · ');
   };
-
-  const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
   return {
     aiSetup,
