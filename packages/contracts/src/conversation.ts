@@ -146,6 +146,14 @@ export const ConversationCommandSchema = z
     prompt_id: PromptIdSchema.optional(),
     fields: z.array(PublishFieldSchema).min(1).optional(),
     instruction: ExtractInstructionSchema.optional(),
+    /** QC-266, `extract`: several platforms in one go; also allowed on a body target. */
+    platforms: z.array(PlatformSchema).min(1).max(4).optional(),
+    /** QC-266, `extract`: only fields without a value of their own. */
+    only_empty: z.boolean().optional(),
+    /** QC-266, `extract`: 換一個, for one text field. */
+    another: z.boolean().optional(),
+    /** QC-266, `extract`: go on with the title and tags alone. */
+    title_only: z.boolean().optional(),
   })
   .refine((c) => c.name !== 'tone' || c.tone !== undefined, {
     message: 'tone needs a tone',
@@ -155,10 +163,20 @@ export const ConversationCommandSchema = z
     message: 'prompt_id goes with the prompt command',
     path: ['prompt_id'],
   })
-  .refine((c) => c.name === 'extract' || (c.fields === undefined && c.instruction === undefined), {
-    message: 'fields and instruction are for extract',
-    path: ['fields'],
-  });
+  .refine(
+    (c) =>
+      c.name === 'extract' ||
+      (c.fields === undefined &&
+        c.instruction === undefined &&
+        c.platforms === undefined &&
+        c.only_empty === undefined &&
+        c.another === undefined &&
+        c.title_only === undefined),
+    {
+      message: 'fields, instruction, platforms, only_empty, another and title_only are for extract',
+      path: ['fields'],
+    },
+  );
 export type ConversationCommand = z.infer<typeof ConversationCommandSchema>;
 
 // ---- Results ------------------------------------------------------------------------
@@ -203,6 +221,11 @@ export const ConversationWriteResultSchema = z.discriminatedUnion('kind', [
     platform: PlatformSchema,
     before_revision: z.number().int().nonnegative(),
     fields: z.array(ExtractFieldResultSchema),
+    /**
+     * QC-266: every platform written to. Restore all of them in one
+     * `variants/undo`, one change per platform with this `ai_job_id`.
+     */
+    platforms: z.array(PlatformSchema).optional(),
     restorable: z.boolean(),
   }),
 ]);
@@ -320,10 +343,16 @@ export const SendConversationMessageRequestSchema = z
     message: 'variant targets need variant_revision',
     path: ['variant_revision'],
   })
-  .refine((r) => r.command?.name !== 'extract' || r.target.kind === 'variant', {
-    message: 'extract needs a platform target',
-    path: ['command'],
-  });
+  .refine(
+    (r) =>
+      r.command?.name !== 'extract' ||
+      r.target.kind === 'variant' ||
+      r.command.platforms !== undefined,
+    {
+      message: 'extract needs a platform target, or platforms',
+      path: ['command'],
+    },
+  );
 export type SendConversationMessageRequest = z.input<typeof SendConversationMessageRequestSchema>;
 
 /** 202: both messages as stored; the reply is `streaming` (or already `done` for `check_publish`). */

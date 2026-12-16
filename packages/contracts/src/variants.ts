@@ -6,6 +6,7 @@ import {
   TimestampSchema,
   type Platform,
 } from './entities.js';
+import { PLATFORM_RULES } from './platform-rules.js';
 import { ScriptConversionSchema } from './text-script.js';
 
 // ---- Per-platform limits ------------------------------------------------------
@@ -16,7 +17,8 @@ import { ScriptConversionSchema } from './text-script.js';
  * **參考值、可調。** These are reference values from public creator guidance
  * at the time of writing, not scraped from or verified against the platforms,
  * and the platforms change them. They only produce warnings: an over-limit
- * variant is still saved. Adjust here; both the server and the UI read this.
+ * variant is still saved. Adjust them in
+ * `platform-rules.ts`; both the server and the UI read this.
  *
  * Lengths count Unicode code points (a Chinese character, a letter and an
  * emoji each count as 1). `null` = no limit checked for that field.
@@ -57,47 +59,28 @@ export function imagesLimit(platform: Platform, workType: string): number | null
     : l.imagesMax;
 }
 
+function limitsOf(platform: Platform): PlatformLimits {
+  const { title, summary, body, tags, images } = PLATFORM_RULES[platform];
+  // Only 描述 was ever shown as unverified; `PLATFORM_RULES[…].basis` has every field's source.
+  const unverified = summary !== null && summary.basis !== 'official';
+  return {
+    titleMaxChars: title.max,
+    bodyMaxChars: body.max,
+    summaryMaxChars: summary?.max ?? null,
+    imagesMax: images.max,
+    tagsMax: tags.max,
+    bodyFormat: body.format,
+    ...(unverified ? { unverified: ['summary'] as const } : {}),
+    ...(images.imagePostMax === undefined ? {} : { imagePostImagesMax: images.imagePostMax }),
+  };
+}
+
+/** Made from `PLATFORM_RULES` (QC-266): change the values there. */
 export const PLATFORM_LIMITS: Readonly<Record<Platform, PlatformLimits>> = {
-  // 小紅書：標題 20 字、正文 1000 字、最多 18 張圖、話題建議不超過 10 個。
-  xiaohongshu: {
-    titleMaxChars: 20,
-    bodyMaxChars: 1000,
-    summaryMaxChars: null,
-    imagesMax: 18,
-    tagsMax: 10,
-    bodyFormat: 'plain',
-  },
-  // 微信公眾號：標題 64 字、正文 20000 字；文章圖片數不設限。
-  // 貼圖（圖片消息）暫用 20 張，只提示（QC-045，原型 PT-20261121-001 的決定）。
-  wechat_mp: {
-    titleMaxChars: 64,
-    bodyMaxChars: 20000,
-    summaryMaxChars: 120,
-    imagesMax: null,
-    imagePostImagesMax: 20,
-    tagsMax: null,
-    bodyFormat: 'markdown',
-  },
-  // 抖音：作品標題 30 字、作品描述 1000 字、圖文最多 35 張、話題 5 個。
-  douyin: {
-    titleMaxChars: 30,
-    bodyMaxChars: 1000,
-    summaryMaxChars: 1000,
-    unverified: ['summary'],
-    imagesMax: 35,
-    tagsMax: 5,
-    bodyFormat: 'plain',
-  },
-  // 微信視頻號：短標題 16 字、描述 1000 字、圖片最多 9 張。
-  wechat_channels: {
-    titleMaxChars: 16,
-    bodyMaxChars: 1000,
-    summaryMaxChars: 1000,
-    unverified: ['summary'],
-    imagesMax: 9,
-    tagsMax: null,
-    bodyFormat: 'plain',
-  },
+  xiaohongshu: limitsOf('xiaohongshu'),
+  wechat_mp: limitsOf('wechat_mp'),
+  douyin: limitsOf('douyin'),
+  wechat_channels: limitsOf('wechat_channels'),
 };
 
 /**

@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { AiProviderSchema } from './ai.js';
+import { AiCostEstimateSchema, AiEstimateResponseSchema, AiProviderSchema } from './ai.js';
+import { VideoResolutionSchema } from './ai-video.js';
 import { AiLanguageRequestShape } from './ai-prompts.js';
 import { PLATFORM_COVER_RATIOS } from './ai-images.js';
 import { IdSchema, PlatformSchema, TagSchema, type Platform } from './entities.js';
@@ -42,11 +43,60 @@ export type ExtractInstruction = z.infer<typeof ExtractInstructionSchema>;
  * skipped, as before. An explicit write is skipped (`user_edited`) only if
  * the field changed after the request.
  */
+/** A work's own text, shared by every platform (QC-266). */
+export const WorkTextFieldSchema = z.enum(['title', 'description']);
+export type WorkTextField = z.infer<typeof WorkTextFieldSchema>;
+
+interface AskedFields {
+  fields?: PublishField[] | undefined;
+  targets?: { platform: Platform; fields: PublishField[] }[] | undefined;
+  work_fields?: WorkTextField[] | undefined;
+}
+
+/** The one kind of field a request is about (`work.…`: the work's own), or null for several or all. */
+function onlyField(r: AskedFields): string | null {
+  if (r.targets === undefined && r.fields === undefined) return null;
+  const asked = new Set<string>([
+    ...(r.targets === undefined ? (r.fields ?? []) : r.targets.flatMap((t) => t.fields)),
+    ...(r.work_fields ?? []).map((f) => `work.${f}`),
+  ]);
+  return asked.size === 1 ? ([...asked][0] ?? null) : null;
+}
+
+function onlyTextField(r: AskedFields): string | null {
+  const only = onlyField(r);
+  return only === 'cover' ? null : only;
+}
+
 export const ExtractPublishDataRequestSchema = z
   .object({
     platform: PlatformSchema,
-    /** Omitted: every field the platform has (小紅書 has no 摘要). */
+    /**
+     * QC-266: several platforms in one run and one AI call; `platform` is one
+     * of them. Omitted: `platform` alone.
+     */
+    platforms: z.array(PlatformSchema).min(1).max(4).optional(),
+    /** Omitted: every field each platform has (小紅書 has no 摘要). */
     fields: z.array(PublishFieldSchema).min(1).optional(),
+    /**
+     * QC-266: other fields on each platform (小紅書's title and 公眾號's 摘要),
+     * instead of `platforms` and `fields`. Empty: no platform at all, only
+     * `work_fields` (`platform` is then not used).
+     */
+    targets: z
+      .array(
+        z.object({ platform: PlatformSchema, fields: z.array(PublishFieldSchema).min(1).max(4) }),
+      )
+      .max(4)
+      .optional(),
+    /**
+     * QC-266: also write the work's own title or description (image and video
+     * works; 小紅書 posts the description), before the platforms. A field with
+     * the user's own text is skipped unless `explicit`. Needs `base_revision`.
+     */
+    work_fields: z.array(WorkTextFieldSchema).min(1).max(2).optional(),
+    /** With `work_fields`: the work revision the user saw; another one is 409 `revision_conflict`. */
+    base_revision: IdSchema.optional(),
     provider: AiProviderSchema,
     model: z.string().trim().min(1).max(100).optional(),
     ...AiLanguageRequestShape,
@@ -54,20 +104,94 @@ export const ExtractPublishDataRequestSchema = z
     /** `shorten`: the most characters (default: the platform's limit for the field). */
     target_chars: z.number().int().positive().max(5000).optional(),
     explicit: z.boolean().optional(),
+    /**
+     * QC-266 換一個: one text field, written afresh and clearly different from
+     * its value now; explicit like `optimize`.
+     */
+    another: z.boolean().optional(),
+    /** QC-266 只填空白欄位: fields with a value of their own are left alone, AI's included. */
+    only_empty: z.boolean().optional(),
+    /**
+     * QC-266 只照標題和標籤寫: the user chose to go on although the work has no
+     * text, picture or analysis to write from. Without it such a work is 409
+     * `no_material`; with neither title nor tags it still is.
+     */
+    title_only: z.boolean().optional(),
+    /**
+     * QC-266 先看視頻再填: analyse the work's video first, then fill, in one
+     * job the service finishes by itself. Present only when the user agreed to
+     * this upload and its cost, every time. Nothing is uploaded when the video
+     * has an analysis already.
+     */
+    analyze_video: z
+      .object({ upload_confirmed: z.literal(true), resolution: VideoResolutionSchema.optional() })
+      .optional(),
+    /**
+     * QC-266 縮到 N 字再用: `shorten` this text instead of the field's value
+     * now (a suggestion the user picked), then write it into the field.
+     */
+    source_text: z.string().trim().min(1).max(5000).optional(),
+    /** QC-266: false: do not send the pictures of an image work (default: send them). */
+    use_images: z.boolean().optional(),
   })
   .refine(
     (r) =>
-      (r.instruction ?? 'fill') === 'fill' ||
-      (r.fields?.length === 1 && (r.fields[0] === 'title' || r.fields[0] === 'summary')),
-    { message: 'optimize and shorten take one field: title or summary', path: ['fields'] },
+      ((r.instruction ?? 'fill') === 'fill' && r.another !== true) || onlyTextField(r) !== null,
+    { message: 'optimize, shorten and another take one text field', path: ['fields'] },
   )
-  .refine((r) => r.explicit !== true || r.fields?.length === 1, {
+  .refine((r) => r.another !== true || (r.instruction ?? 'fill') === 'fill', {
+    message: 'another is not an optimize or shorten',
+    path: ['another'],
+  })
+  .refine(
+    (r) =>
+      r.platforms === undefined ||
+      (r.platforms.includes(r.platform) && new Set(r.platforms).size === r.platforms.length),
+    { message: 'platforms must hold platform and not repeat', path: ['platforms'] },
+  )
+  .refine(
+    (r) =>
+      r.only_empty !== true ||
+      (r.explicit !== true && r.another !== true && (r.instruction ?? 'fill') === 'fill'),
+    { message: 'only_empty is for filling', path: ['only_empty'] },
+  )
+  .refine((r) => r.explicit !== true || onlyField(r) !== null, {
     message: 'explicit takes one field',
     path: ['fields'],
   })
-  .refine((r) => r.target_chars === undefined || r.instruction === 'shorten', {
-    message: 'target_chars is for shorten',
-    path: ['target_chars'],
+  .refine(
+    (r) => r.target_chars === undefined || (r.instruction === 'shorten' && onlyField(r) !== 'tags'),
+    { message: 'target_chars is for shortening text', path: ['target_chars'] },
+  )
+  .refine(
+    (r) =>
+      r.targets === undefined ||
+      (r.platforms === undefined &&
+        r.fields === undefined &&
+        new Set(r.targets.map((t) => t.platform)).size === r.targets.length &&
+        (r.targets.length === 0
+          ? r.work_fields !== undefined
+          : r.targets.some((t) => t.platform === r.platform))),
+    {
+      message: 'targets replace platforms and fields, hold platform, and do not repeat',
+      path: ['targets'],
+    },
+  )
+  .refine((r) => (r.work_fields === undefined) === (r.base_revision === undefined), {
+    message: 'work_fields and base_revision go together',
+    path: ['base_revision'],
+  })
+  .refine(
+    (r) =>
+      r.source_text === undefined ||
+      (r.instruction === 'shorten' &&
+        onlyField(r) !== 'tags' &&
+        (r.platforms?.length ?? r.targets?.length ?? 1) <= 1),
+    { message: 'source_text is for shortening one text field', path: ['source_text'] },
+  )
+  .refine((r) => r.analyze_video === undefined || r.title_only !== true, {
+    message: 'choose analyze_video or title_only',
+    path: ['analyze_video'],
   });
 export type ExtractPublishDataRequest = z.input<typeof ExtractPublishDataRequestSchema>;
 
@@ -86,6 +210,22 @@ export const ExtractFieldStatusSchema = z.enum([
 ]);
 export type ExtractFieldStatus = z.infer<typeof ExtractFieldStatusSchema>;
 
+/** QC-266: one of the work's own fields in a run; statuses and codes as for platform fields. */
+export const WorkTextFieldResultSchema = z.object({
+  field: WorkTextFieldSchema,
+  status: ExtractFieldStatusSchema,
+  reason: z.enum(['user_edited', 'same', 'no_value']).nullable(),
+  error_code: z.string().nullable(),
+  /** The work revision this write made. */
+  revision_id: IdSchema.nullable(),
+  candidate: z.string().optional(),
+  over_target: z.boolean().optional(),
+  limit: z.number().int().nonnegative().optional(),
+  actual: z.number().int().nonnegative().optional(),
+  rewrites: z.number().int().nonnegative().optional(),
+});
+export type WorkTextFieldResult = z.infer<typeof WorkTextFieldResultSchema>;
+
 export const ExtractFieldResultSchema = z.object({
   field: PublishFieldSchema,
   status: ExtractFieldStatusSchema,
@@ -93,8 +233,29 @@ export const ExtractFieldResultSchema = z.object({
   reason: z.enum(['user_edited', 'no_image', 'same', 'not_on_platform', 'no_value']).nullable(),
   /** The revision this field's write made. */
   revision: z.number().int().positive().nullable(),
-  /** AI failure code (`rate_limited`, `invalid_output`, …) when `failed`. */
+  /**
+   * When `failed`: the AI failure code (`rate_limited`, `invalid_output`, …),
+   * or QC-266: `over_limit` (still past the app's limit after the rewrites: not
+   * written, see `candidate`), `output_truncated` (the model's answer was cut
+   * off, twice), `wrong_language` (still not in the asked language).
+   * `source_changed` on a `skipped` field: the work's text changed while the
+   * AI wrote.
+   */
   error_code: z.string().nullable(),
+  /** QC-266: the field's platform; absent from older jobs (the result's `platform`). */
+  platform: PlatformSchema.optional(),
+  /** `over_limit`: the AI's shortest try, for the user to decide; tags one per line. */
+  candidate: z.string().optional(),
+  /**
+   * Written, but past the AI's own stricter limit for the platform (`limit`)
+   * after the rewrites, and within the app's. Say so; it is not an error.
+   */
+  over_target: z.boolean().optional(),
+  /** `over_limit` and `over_target`: the limit passed, and the length (tags: how many) as counted here. */
+  limit: z.number().int().nonnegative().optional(),
+  actual: z.number().int().nonnegative().optional(),
+  /** How often this field was sent back for a rewrite. */
+  rewrites: z.number().int().nonnegative().optional(),
 });
 export type ExtractFieldResult = z.infer<typeof ExtractFieldResultSchema>;
 
@@ -110,7 +271,48 @@ export const ExtractCoverChoiceSchema = z.object({
   ]),
   /** Why this one: `largest` body picture, `first_image` (貼圖), `video_frame`. */
   basis: z.enum(['largest', 'first_image', 'video_frame']),
+  /** `video_frame`: the time is one the video analysis suggested (QC-266). */
+  suggested: z.boolean().optional(),
 });
+
+export type ExtractCoverChoice = z.infer<typeof ExtractCoverChoiceSchema>;
+
+/** Most pictures of an image work one run sends, in the work's order. */
+export const FILL_MAX_IMAGES = 9;
+
+/**
+ * QC-266: what a run wrote from. `title`, `tags` and `project` alone are not
+ * enough to write from. A video is analysed only with `analyze_video`.
+ */
+export const FillMaterialSchema = z.object({
+  kind: z.enum([
+    'title',
+    'body',
+    'description',
+    'video_analysis',
+    'image_notes',
+    'project',
+    'tags',
+    /** The pictures themselves (image works), made smaller and sent to the model. */
+    'images',
+  ]),
+  /** 0 for `images`. */
+  chars: z.number().int().nonnegative(),
+  /** `images`: how many the work has, and how many were sent (at most `FILL_MAX_IMAGES`). */
+  count: z.number().int().nonnegative().optional(),
+  sent: z.number().int().nonnegative().optional(),
+});
+export type FillMaterial = z.infer<typeof FillMaterialSchema>;
+
+/** `details` of the 409 `no_material`: what the user can do about it. */
+export const NoMaterialDetailsSchema = z.object({
+  /** `analyze_video`: the work has a video without an analysis (`asset_id`); else write some text. */
+  next: z.enum(['analyze_video', 'write_text']),
+  asset_id: IdSchema.nullable(),
+  /** Whether `title_only` would work: there is a title or a tag to write from. */
+  title_only: z.boolean().optional(),
+});
+export type NoMaterialDetails = z.infer<typeof NoMaterialDetailsSchema>;
 
 /** `result.json` of an extraction (also live in `progress.fields` while it runs). */
 export const ExtractPublishDataResultSchema = z.object({
@@ -121,10 +323,67 @@ export const ExtractPublishDataResultSchema = z.object({
   fields: z.array(ExtractFieldResultSchema),
   /** Null with `no_image`: the work has no picture to make a cover from (offer AI 生成). */
   cover_choice: ExtractCoverChoiceSchema.nullable(),
+  /**
+   * QC-266: every platform of the run, in order. Undo the run with
+   * `POST /works/:id/variants/undo`, one change per platform, with the job's id.
+   */
+  platforms: z
+    .array(
+      z.object({
+        platform: PlatformSchema,
+        before_revision: z.number().int().nonnegative(),
+        cover_choice: ExtractCoverChoiceSchema.nullable(),
+      }),
+    )
+    .optional(),
+  materials: z.array(FillMaterialSchema).optional(),
+  /** AI calls made: one for everything, and at most two to redo what was not usable. */
+  calls: z.number().int().nonnegative().optional(),
+  /**
+   * The work's own fields (`work_fields`). Undo them with
+   * `POST /works/:id/revisions/:rid/restore` and `before_work_revision`.
+   */
+  work_fields: z.array(WorkTextFieldResultSchema).optional(),
+  before_work_revision: IdSchema.optional(),
+  /** `analyze_video`: the analysis job this run waited for; its result stays, also when filling fails. */
+  analysis_job_id: IdSchema.optional(),
 });
 export type ExtractPublishDataResult = z.infer<typeof ExtractPublishDataResultSchema>;
 
-/** What the extraction asks the AI for, per field (structured output). */
+/**
+ * `POST /api/v1/works/:id/ai/extract/estimate` (QC-266), same body: the most a
+ * run can cost, every rewrite included. A null cost: the price is not known, so
+ * ask before running.
+ */
+export const ExtractEstimateResponseSchema = AiEstimateResponseSchema.extend({
+  /** AI calls in the worst case; 0 when only covers are picked. The analysis is not one of them. */
+  max_calls: z.number().int().nonnegative(),
+  materials: z.array(FillMaterialSchema),
+  /** Why the run itself would be 409 `no_material`; null when it can run. An estimate never is one. */
+  no_material: NoMaterialDetailsSchema.nullable(),
+  /**
+   * Set when the work has a video without an analysis: what analysing it
+   * costs. Counted in `total_max_cost_usd` only with `analyze_video`.
+   */
+  analysis: z
+    .object({
+      asset_id: IdSchema,
+      estimate: AiCostEstimateSchema,
+      size_bytes: z.number().int().nonnegative(),
+      duration_seconds: z.number().nonnegative(),
+    })
+    .nullable(),
+  /** Filling (`estimate`) and, when asked for, the analysis; null when either price is unknown. */
+  total_max_cost_usd: z.number().nonnegative().nullable(),
+  /**
+   * The work's pictures would be sent but this model cannot see them: the run
+   * would be 409 `ai_model_no_vision`. Choose another model or `use_images: false`.
+   */
+  model_no_vision: z.boolean(),
+});
+export type ExtractEstimateResponse = z.infer<typeof ExtractEstimateResponseSchema>;
+
+/** What one field's structured output looked like before QC-266. */
 export const ExtractTitleOutputSchema = z.object({ title: z.string() });
 export const ExtractSummaryOutputSchema = z.object({ summary: z.string() });
 export const ExtractTagsOutputSchema = z.object({ tags: z.array(TagSchema) });
