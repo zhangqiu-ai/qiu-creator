@@ -240,14 +240,15 @@ export const ExtractFieldResultSchema = z.object({
    * When `failed`: the AI failure code (`rate_limited`, `invalid_output`, …),
    * or QC-266: `over_limit` (still past the app's limit after the rewrites: not
    * written, see `candidate`), `output_truncated` (the model's answer was cut
-   * off, twice), `wrong_language` (still not in the asked language).
+   * off, twice), `wrong_language` (still not in the asked language), `layout_lost`
+   * (縮短 ran the description's lines together, see `candidate`).
    * `source_changed` on a `skipped` field: the work's text changed while the
    * AI wrote.
    */
   error_code: z.string().nullable(),
   /** QC-266: the field's platform; absent from older jobs (the result's `platform`). */
   platform: PlatformSchema.optional(),
-  /** `over_limit`: the AI's shortest try, for the user to decide; tags one per line. */
+  /** `over_limit` and `layout_lost`: the AI's best try, for the user to decide; tags one per line. */
   candidate: z.string().optional(),
   /**
    * Written, but past the AI's own stricter limit for the platform (`limit`)
