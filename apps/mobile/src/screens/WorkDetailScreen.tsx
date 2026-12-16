@@ -2053,6 +2053,18 @@ export function WorkDetailScreen({
                       {previewModel.title.shown || t('mobile.untitledWork')}
                     </Text>
 
+                    {frameCover !== null && platformPreviewImages.length === 0 && (
+                      <VideoFrameCover
+                        videoUrl={frameVideoUrl}
+                        assetId={frameVideoId}
+                        version="1"
+                        seconds={frameCover.time_seconds}
+                        crop={frameCover.crop}
+                        waitForTap={frameRemote}
+                        width={150}
+                        height={200}
+                      />
+                    )}
                     {platformPreviewImages.length > 0 && (
                       <ScrollView
                         horizontal
