@@ -29,7 +29,7 @@ const KEPT: readonly (readonly [string, string])[] = [
   ['publish checklist with go-fix', '<PublishChecklistCard'],
   ['offline draft flush', 'flushOfflineDrafts'],
   ['markdown format toolbar', '<MarkdownToolbar'],
-  ['platform switcher', 'PLATFORM_ORDER.map'],
+  ['platform switcher', 'platformsForWorkType(work.type).map'],
 ];
 
 for (const [name, needle] of KEPT) {
