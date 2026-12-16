@@ -67,6 +67,8 @@ export const RELAY_ROUTES: ReadonlySet<string> = new Set([
   'GET /api/v1/jobs/:id',
 
   'GET /api/v1/ai/providers',
+  // Agreeing only (decision 2026-12-16); never its DELETE, keys or provider settings.
+  'POST /api/v1/ai/providers/:provider/consent',
   'GET /api/v1/ai/models',
   'GET /api/v1/ai/preferences',
   'PATCH /api/v1/ai/preferences',

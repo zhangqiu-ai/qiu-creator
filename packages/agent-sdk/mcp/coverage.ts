@@ -145,7 +145,7 @@ export const MCP_EXCLUDED_AREAS: readonly { prefix: string; reason: string }[] =
   {
     prefix: '/api/v1/ai',
     reason:
-      'cloud AI keys, consent, prompts and paid jobs are owner only; not offered to agents (decision 2026-11-24 #2)',
+      'cloud AI keys, consent, prompts and paid jobs are the user’s own, in the App (agreeing to a notice also on a paired phone, decision 2026-12-16); not offered to agents (decision 2026-11-24 #2)',
   },
   {
     prefix: '/api/v1/works/:id/ai/',
