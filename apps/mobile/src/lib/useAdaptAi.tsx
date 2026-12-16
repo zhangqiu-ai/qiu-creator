@@ -85,6 +85,8 @@ export function useAdaptAi(input: AdaptAiInput) {
   const [consentFailed, setConsentFailed] = useState(false);
   const [pendingFill, setPendingFill] = useState<(() => void) | null>(null);
   const [undoneSlots, setUndoneSlots] = useState<Record<string, true>>({});
+  /** Suggestions the user took with 「用這句」: written as the job's, so undoable like a fill. */
+  const [usedSlots, setUsedSlots] = useState<Record<string, true>>({});
   const aiWorkType = work?.type ?? 'article';
 
   const aiValues = useMemo(
@@ -265,6 +267,10 @@ export function useAdaptAi(input: AdaptAiInput) {
       })
       .then((next) => {
         setVariants((prev) => prev.map((v) => (v.platform === platform ? next : v)));
+        setUsedSlots((prev) => ({ ...prev, [slotOf(platform, field)]: true }));
+        setUndoneSlots((prev) =>
+          Object.fromEntries(Object.entries(prev).filter(([k]) => k !== slotOf(platform, field))),
+        );
       })
       .catch(() => {
         setError(af('undoFailed'));
@@ -307,7 +313,9 @@ export function useAdaptAi(input: AdaptAiInput) {
 
   const renderAiBar = (field: PublishField): React.JSX.Element => {
     const slot = aiFill.slots[slotOf(platform, field)];
-    const written = slot?.status === 'done' && slot.result?.status === 'written';
+    const used =
+      usedSlots[slotOf(platform, field)] === true && undoneSlots[slotOf(platform, field)] !== true;
+    const written = used || (slot?.status === 'done' && slot.result?.status === 'written');
     const candidate = slot?.result?.candidate;
     return (
       <AiFieldBar
@@ -317,7 +325,7 @@ export function useAdaptAi(input: AdaptAiInput) {
         onPress={() => {
           runField(field);
         }}
-        outcome={outcomeOf(field)}
+        outcome={used ? { key: 'written', tone: 'ok' } : outcomeOf(field)}
         onUndo={
           written && undoneSlots[slotOf(platform, field)] !== true
             ? () => {
@@ -329,7 +337,7 @@ export function useAdaptAi(input: AdaptAiInput) {
           runField(field);
         }}
         onUseCandidate={
-          candidate !== undefined && (field === 'title' || field === 'summary')
+          candidate !== undefined && !used && (field === 'title' || field === 'summary')
             ? () => {
                 applyCandidate(field, candidate);
               }
