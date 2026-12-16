@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { requestStop } from '../src/lib/stopJob.ts';
+import { rewriteUnchanged } from '../src/lib/docSync.ts';
 import type { AiJobRecord } from '@qiu-creator/contracts';
 import {
   batchKeyName,
@@ -495,4 +496,9 @@ void test('content_lost says nothing was written and offers only another try', (
   assert.equal(outcome.key, 'content_lost');
   assert.equal(outcome.tone, 'bad');
   assert.equal(outcome.candidate, undefined);
+});
+
+void test('a rewrite that comes back as the text that was sent is told apart', () => {
+  assert.equal(rewriteUnchanged('# 題\n\n正文\n', '# 題\n\n正文\n'), true);
+  assert.equal(rewriteUnchanged('# 題\n\n正文\n', '# 題\n\n改過的正文\n'), false);
 });

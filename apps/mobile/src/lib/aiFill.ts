@@ -25,6 +25,8 @@ export const ROUTE_NOT_FOUND = 'route not found';
 
 export interface FillRules {
   hasSummary(platform: Platform): boolean;
+  /** A title still the system's default name (「未命名」…): not a title the author wrote. */
+  untitled?(title: string): boolean;
   violation(
     platform: Platform,
     field: 'title' | 'summary' | 'tags',
@@ -55,7 +57,10 @@ export function fieldAction(
   if (field === 'cover') {
     return { kind: value.hasCover === true ? 'cover_change' : 'cover_pick', limit: null };
   }
-  const empty = field === 'tags' ? (value.tags ?? []).length === 0 : count(value.text) === 0;
+  const empty =
+    field === 'tags'
+      ? (value.tags ?? []).length === 0
+      : count(value.text) === 0 || (field === 'title' && rules.untitled?.(value.text) === true);
   if (empty) return { kind: 'fill', limit: null };
   const violation =
     field === 'tags'
@@ -263,9 +268,11 @@ export function buildWorkFillRequest(input: {
 export function emptyWorkFields(input: {
   title: string;
   description: string;
+  /** The title is still the system's default name: it counts as not filled. */
+  untitled?: ((title: string) => boolean) | undefined;
 }): ('title' | 'description')[] {
   const out: ('title' | 'description')[] = [];
-  if (input.title.trim() === '') out.push('title');
+  if (input.title.trim() === '' || input.untitled?.(input.title) === true) out.push('title');
   if (input.description.trim() === '') out.push('description');
   return out;
 }

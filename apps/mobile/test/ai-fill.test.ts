@@ -4,6 +4,7 @@ import type { FillRules } from '../src/lib/aiFill.ts';
 import {
   buildFieldRequest,
   buildFillAllRequest,
+  emptyWorkFields,
   fieldAction,
   fieldOutcome,
   buildDescriptionRequest,
@@ -178,4 +179,20 @@ void test('the description request writes the work field against its revision', 
   assert.deepEqual(request.targets, []);
   assert.deepEqual(request.work_fields, ['description']);
   assert.equal(request.base_revision, 'rev-1');
+});
+
+void test('a title that is still the default name counts as not filled', () => {
+  const untitled = { ...rules, untitled: (t: string) => t.trim() === '未命名' };
+  assert.equal(fieldAction(untitled, 'douyin', 'title', { text: '未命名' }, 'video').kind, 'fill');
+  assert.equal(
+    fieldAction(untitled, 'douyin', 'title', { text: '未命名的旅行' }, 'video').kind,
+    'optimize',
+  );
+  const values = { title: '未命名', summary: '一句', tags: ['a'], hasCover: true };
+  assert.deepEqual(missingFields(untitled, 'douyin', values, 'video'), ['title']);
+  assert.deepEqual(
+    emptyWorkFields({ title: '未命名', description: 'x', untitled: untitled.untitled }),
+    ['title'],
+  );
+  assert.deepEqual(emptyWorkFields({ title: '未命名', description: 'x' }), []);
 });

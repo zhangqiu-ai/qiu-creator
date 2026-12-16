@@ -9,7 +9,9 @@ import type {
 } from '@qiu-creator/contracts';
 import { AppState } from 'react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { t } from '../i18n';
 import { af, runErrorTextOf } from '../i18n/aiFill';
+import { joinFrontMatter } from './markdown';
 import { generatedNote, placeholderTotal } from './createNote';
 import { applyRoute, heldForReferences, referencesFromError } from './referenceChanges';
 import {
@@ -29,6 +31,7 @@ import {
   docErrorKey,
   pendingRewrites,
   rewriteMayWrite,
+  rewriteUnchanged,
   rewriteViewOf,
   type DocText,
 } from './docSync';
@@ -85,7 +88,7 @@ export interface DocNote {
 export type DocPhase =
   | { kind: 'idle' }
   | { kind: 'running'; action: DocAction | 'draft' }
-  | { kind: 'failed'; error: string; retry: (() => void) | null };
+  | { kind: 'failed'; error: string; retry: (() => void) | null; neutral?: boolean };
 
 /** The yes still needed before a video is uploaded for analysis: what, how big, what it costs. */
 export interface VideoAsk {
@@ -226,6 +229,11 @@ export function useCreateAi(input: CreateAiInput) {
     if (alive.current) setPhase({ kind: 'failed', error, retry });
   }, []);
 
+  /** Not a failure: nothing was wrong and nothing was written (the text is as it was). */
+  const inform = useCallback((text: string, retry: (() => void) | null) => {
+    if (alive.current) setPhase({ kind: 'failed', error: text, retry, neutral: true });
+  }, []);
+
   const failFrom = useCallback(
     (err: unknown, retry: (() => void) | null) => {
       if (err instanceof ApiError && err.status === 409) {
@@ -257,12 +265,24 @@ export function useCreateAi(input: CreateAiInput) {
         return;
       }
       if (done.status !== 'succeeded') {
+        if (done.error_code === 'nothing_to_add') {
+          inform(t('ai.nothingToAdd'), retry);
+          return;
+        }
         fail(runErrorTextOf(docErrorKey(done.error_code, false)), retry);
         return;
       }
       const result = rewriteOf(done);
       if (result === null) {
         fail(runErrorTextOf('truncated'), retry);
+        return;
+      }
+      if (
+        action !== 'draft' &&
+        action !== 'continue' &&
+        rewriteUnchanged(joinFrontMatter(sent.frontMatter, sent.body), result.full_markdown)
+      ) {
+        inform(t('create.unchanged'), retry);
         return;
       }
       const held = heldForReferences(result, action);
@@ -353,7 +373,7 @@ export function useCreateAi(input: CreateAiInput) {
       setPhase({ kind: 'idle' });
       reloadWork();
     },
-    [client, workId, fail, reloadWork],
+    [client, workId, fail, inform, reloadWork],
   );
 
   const runRewrite = useCallback(

@@ -158,3 +158,8 @@ export function docErrorKey(
 
 /** Wait before asking for the cost again, while the user is still typing. */
 export const ESTIMATE_DEBOUNCE_MS = 400;
+
+/** The rewrite came back as the very text that was sent: nothing to write or undo. */
+export function rewriteUnchanged(sentMarkdown: string, fullMarkdown: string): boolean {
+  return sentMarkdown === fullMarkdown;
+}
