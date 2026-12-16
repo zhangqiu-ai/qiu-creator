@@ -414,6 +414,9 @@ export function WorkDetailScreen({
     renderAiBar,
     renderFixFor,
     runErrorText,
+    videoAsk: adaptVideoAsk,
+    confirmVideo: confirmAdaptVideo,
+    cancelVideo: cancelAdaptVideo,
   } = useAdaptAi({
     client,
     workId,
@@ -2263,6 +2266,7 @@ export function WorkDetailScreen({
                 <PublishChecklistCard
                   workId={work.id}
                   platform={platform}
+                  workType={work.type}
                   refreshKey={checklistRefreshKey}
                   onJumpToAdapt={handleJumpToAdapt}
                   inPlace
@@ -2589,6 +2593,17 @@ export function WorkDetailScreen({
           provider={createAi.videoAsk.provider}
           onGo={createAi.confirmVideo}
           onCancel={createAi.cancelVideo}
+        />
+      )}
+      {adaptVideoAsk !== null && (
+        <VideoAskSheet
+          visible
+          sizeBytes={adaptVideoAsk.sizeBytes}
+          seconds={adaptVideoAsk.seconds}
+          costUsd={adaptVideoAsk.costUsd}
+          provider={adaptVideoAsk.provider}
+          onGo={confirmAdaptVideo}
+          onCancel={cancelAdaptVideo}
         />
       )}
       <AiDocSheet

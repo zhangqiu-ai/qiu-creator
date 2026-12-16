@@ -7,7 +7,7 @@ import type {
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocale, t, type MessageKey } from '../i18n';
-import { checklistGaps } from '../lib/publishGaps';
+import { checklistGaps, checklistRows, summaryIsDescription } from '../lib/publishGaps';
 import { af } from '../i18n/aiFill';
 import { formatApiError } from '../lib/client';
 import { platformLabel } from '../lib/format';
@@ -31,6 +31,8 @@ export type ChecklistJumpField = NonNullable<PublishCheckItem['field']>;
 export interface PublishChecklistCardProps {
   workId: string;
   platform: Platform;
+  /** A video lists no 正文 row. */
+  workType?: string | undefined;
   /** Optional pre-fetched checklist; if omitted, fetched from `client.variants.checklist`. */
   checklist?: PublishChecklist | null;
   /** Change this value to re-fetch after platform fields are updated. */
@@ -118,7 +120,8 @@ export function describeChecklistItem(item: PublishCheckItem): string {
   }
 }
 
-const labelOf = (item: PublishCheckItem): string => {
+const labelOf = (item: PublishCheckItem, platform: string): string => {
+  if (item.id === 'summary' && summaryIsDescription(platform)) return af('descLabel');
   const key = ITEM_FIELD_KEYS[item.id];
   return key !== undefined ? t(key) : af('pubOtherLabel');
 };
@@ -126,6 +129,7 @@ const labelOf = (item: PublishCheckItem): string => {
 export function PublishChecklistCard({
   workId,
   platform,
+  workType,
   checklist: externalChecklist,
   refreshKey,
   onJumpToAdapt,
@@ -173,9 +177,12 @@ export function PublishChecklistCard({
     setHasAutoExpanded(true);
   }, [checklist, hasAutoExpanded]);
 
-  const blockingCount = checklist?.counts.blocking ?? 0;
-  const suggestionCount = (checklist?.counts.suggestion ?? 0) + (checklist?.counts.unverified ?? 0);
-  const summary = checklistGaps(checklist?.items ?? []);
+  const rows = checklistRows(checklist?.items ?? [], workType ?? '');
+  const summary = checklistGaps(rows);
+  const blockingCount = summary.blocking;
+  const suggestionCount = rows.filter(
+    (i) => i.level === 'suggestion' || i.level === 'unverified',
+  ).length;
   const allReady = checklist !== null && blockingCount === 0 && summary.gaps === 0;
 
   const iconForLevel = (
@@ -325,7 +332,7 @@ export function PublishChecklistCard({
             },
           ]}
         >
-          {checklist.items.map((item, idx) => {
+          {rows.map((item, idx) => {
             const icon = iconForLevel(item.level);
             // An unknown check has no field to go to: the text is what to fix.
             const jumpField: ChecklistJumpField | null =
@@ -349,7 +356,9 @@ export function PublishChecklistCard({
                 </View>
                 <View style={styles.itemBody}>
                   <View style={styles.itemTitleRow}>
-                    <Text style={[styles.itemLabel, { color: colors.ink }]}>{labelOf(item)}</Text>
+                    <Text style={[styles.itemLabel, { color: colors.ink }]}>
+                      {labelOf(item, platform)}
+                    </Text>
                     {item.level === 'blocking' && (
                       <View style={[styles.miniBadge, { backgroundColor: colors.badSoft }]}>
                         <Text style={[styles.miniBadgeText, { color: colors.bad }]}>

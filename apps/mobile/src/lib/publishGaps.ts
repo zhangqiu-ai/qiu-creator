@@ -1,5 +1,18 @@
 import type { PublishCheckItem } from '@qiu-creator/contracts';
 
+/** A video has no text of its own: its publish check lists no 正文 row (the Mac's check-model does the same). */
+export function checklistRows<T extends { id: string }>(
+  items: readonly T[],
+  workType: string,
+): T[] {
+  return workType === 'video' ? items.filter((i) => i.id !== 'body') : [...items];
+}
+
+/** 抖音 and 視頻號 call their summary 「描述」. */
+export function summaryIsDescription(platform: string): boolean {
+  return platform === 'douyin' || platform === 'wechat_channels';
+}
+
 export interface ChecklistGaps {
   /** Rows still to fix: blocking ones and suggestions, except a body past the suggested length. */
   gaps: number;

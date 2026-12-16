@@ -25,12 +25,14 @@ import {
   type FieldOutcome,
   type PlatformValues,
   fixBarFor,
+  type FillBatch,
   type FillKind,
   type RunErrorKey,
 } from './aiFill';
 import { PLATFORM_LIMITS } from '@qiu-creator/contracts';
 import { fillRules } from './aiFillRules';
 import { hapticSelection } from './haptics';
+import { precheckMaterial, withVideoConfirmed, type VideoAskInfo } from './videoAsk';
 import { slotOf, useAiFill } from './useAiFill';
 import { useAiFillSetup } from './useAiFillSetup';
 
@@ -215,6 +217,42 @@ export function useAdaptAi(input: AdaptAiInput) {
     [flushDrafts, setError],
   );
 
+  /** A video with no text is looked at only after a yes to the upload, asked again for every run. */
+  const [videoAsk, setVideoAsk] = useState<
+    (VideoAskInfo & { batches: readonly FillBatch[] }) | null
+  >(null);
+  const submitBatches = useCallback(
+    async (batches: readonly FillBatch[]): Promise<void> => {
+      if (aiWorkType === 'video') {
+        for (const batch of batches) {
+          const pre = await precheckMaterial(
+            (r) => client.ai.estimateExtract(workId, r),
+            batch.request,
+          );
+          if (pre.kind === 'ask') {
+            setVideoAsk({ ...pre.ask, batches });
+            return;
+          }
+          if (pre.kind === 'none') {
+            setError(runErrorTextOf('no_material'));
+            return;
+          }
+        }
+      }
+      await aiFill.submit(batches);
+    },
+    [aiWorkType, client, workId, aiFill, setError],
+  );
+  const confirmVideo = useCallback(() => {
+    const ask = videoAsk;
+    setVideoAsk(null);
+    if (ask === null) return;
+    void aiFill.submit(withVideoConfirmed(ask.batches));
+  }, [videoAsk, aiFill]);
+  const cancelVideo = useCallback(() => {
+    setVideoAsk(null);
+  }, []);
+
   const runField = useCallback(
     (field: PublishField, kind?: FillKind) => {
       const choice = aiSetup.choice;
@@ -234,7 +272,7 @@ export function useAdaptAi(input: AdaptAiInput) {
       withConsent(() => {
         void (async () => {
           if (!(await saveTypedFirst([platform]))) return;
-          await aiFill.submit([{ request, slots: [slotOf(platform, field)] }]);
+          await submitBatches([{ request, slots: [slotOf(platform, field)] }]);
         })();
       });
     },
@@ -243,7 +281,7 @@ export function useAdaptAi(input: AdaptAiInput) {
       aiSetup.language,
       actionFor,
       platform,
-      aiFill,
+      submitBatches,
       withConsent,
       clearMarks,
       saveTypedFirst,
@@ -468,7 +506,7 @@ export function useAdaptAi(input: AdaptAiInput) {
       }
       const batches = buildBatches(revision);
       clearMarks(batches.flatMap((b) => b.slots));
-      await aiFill.submit(batches);
+      await submitBatches(batches);
     })();
   }, [
     planItems,
@@ -477,7 +515,7 @@ export function useAdaptAi(input: AdaptAiInput) {
     workRevision,
     buildBatches,
     clearMarks,
-    aiFill,
+    submitBatches,
     setError,
   ]);
 
@@ -661,7 +699,7 @@ export function useAdaptAi(input: AdaptAiInput) {
           model: choice.model,
           language: aiSetup.language,
         });
-        await aiFill.submit([{ request, slots: [descKey] }]);
+        await submitBatches([{ request, slots: [descKey] }]);
       })();
     });
   }, [
@@ -669,7 +707,7 @@ export function useAdaptAi(input: AdaptAiInput) {
     aiSetup.language,
     platform,
     description,
-    aiFill,
+    submitBatches,
     withConsent,
     clearMarks,
     flushWork,
@@ -756,6 +794,9 @@ export function useAdaptAi(input: AdaptAiInput) {
 
   return {
     renderFixFor,
+    videoAsk,
+    confirmVideo,
+    cancelVideo,
     aiSetup,
     aiFill,
     planOpen,

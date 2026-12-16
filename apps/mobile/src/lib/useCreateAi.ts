@@ -32,6 +32,7 @@ import {
 import { createIdempotencyKey } from './format';
 import { hapticSelection } from './haptics';
 import { loadDismissedRewrites, saveDismissedRewrite } from './storage';
+import { precheckMaterial } from './videoAsk';
 import { requestStop, type StopState } from './stopJob';
 import { slotOf, useAiFill } from './useAiFill';
 import { useAiFillSetup } from './useAiFillSetup';
@@ -593,27 +594,14 @@ export function useCreateAi(input: CreateAiInput) {
       slots: readonly string[],
       ask: { fields: readonly ('title' | 'description')[]; platform: Platform },
     ): Promise<void> => {
-      if (request.analyze_video === undefined) {
-        try {
-          const est = await client.ai.estimateExtract(workId, request);
-          const none = est.no_material;
-          if (none !== null) {
-            if (none.next === 'analyze_video' && est.analysis !== null) {
-              setVideoAsk({
-                ...ask,
-                sizeBytes: est.analysis.size_bytes,
-                seconds: Math.round(est.analysis.duration_seconds),
-                costUsd: est.analysis.estimate.max_cost_usd ?? null,
-                provider: est.analysis.estimate.provider,
-              });
-            } else {
-              setError(runErrorTextOf('no_material'));
-            }
-            return;
-          }
-        } catch {
-          // The estimate is only a pre-check: the run itself answers with its own error.
-        }
+      const pre = await precheckMaterial((r) => client.ai.estimateExtract(workId, r), request);
+      if (pre.kind === 'ask') {
+        setVideoAsk({ ...ask, ...pre.ask });
+        return;
+      }
+      if (pre.kind === 'none') {
+        setError(runErrorTextOf('no_material'));
+        return;
       }
       await aiFill.submit([{ request, slots: [...slots] }]);
     },
