@@ -70,7 +70,7 @@ import {
 } from './video-work.js';
 import { WorkSession, type Draft, type SaveError } from './work-session.js';
 import { isV2 } from './shell.js';
-import { workFrame } from './work-v2.js';
+import { useWorkFrameOf, workFrame, type AdaptAi } from './work-v2.js';
 import { ReferenceBar, useReference } from './adapt-reference.js';
 
 const EMPTY_INSERT: InsertState = { pending: [], notice: null };
@@ -216,6 +216,7 @@ function VideoEditor({
     const p = workFrame().currentPlatform(work.id);
     return p === 'douyin' || p === 'wechat_channels' ? p : 'douyin';
   });
+  const adaptAi = useWorkFrameOf((f) => f.adaptAi(work.id)).adaptAi(work.id);
   const adapting = useSyncExternalStore(
     workFrame().subscribe,
     () => isV2() && workFrame().mode(work.id) === 'adapt',
@@ -1118,6 +1119,10 @@ function VideoEditor({
               }}
               extraTitles={result?.title_suggestions ?? []}
               videoAssetId={videoId}
+              saveWork={async () => {
+                await session.save();
+                return session.snapshot.baseRevision;
+              }}
               onOpenSettings={onOpenSettings}
               onOverLimit={onOverLimit}
               onNotice={setNotice}
@@ -1136,6 +1141,7 @@ function VideoEditor({
                 onSeek={seek}
                 titlePlatform={titlePlatform}
                 adapting={adapting}
+                ai={adaptAi}
                 grabber={grabber}
                 onAdopt={(a) => {
                   // QC-123: a description (v2: or a title) is written at once (復原 in the
@@ -1298,6 +1304,7 @@ function Understanding({
   readOnly,
   titlePlatform,
   adapting,
+  ai,
   grabber,
   onSeek,
   onAdopt,
@@ -1306,6 +1313,7 @@ function Understanding({
   titlePlatform: Platform;
   /** 適配 fits the suggestions to its platform (QC-268). */
   adapting: boolean;
+  ai: AdaptAi | null;
   grabber: FrameGrabber | null;
   s: VideoState | null;
   video: VideoSession | null;
@@ -1457,6 +1465,10 @@ function Understanding({
           platform={titlePlatform}
           readOnly={readOnly}
           grabber={grabber}
+          ai={ai}
+          onWorkTitle={(text) => {
+            onAdopt({ kind: 'title', text });
+          }}
           onUse={(change) => {
             onAdopt({ kind: 'platform', platform: titlePlatform, change });
           }}

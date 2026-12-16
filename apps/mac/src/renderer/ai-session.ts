@@ -90,6 +90,22 @@ export function pickProvider(
   return { provider: null, block: items.some((p) => p.key_configured) ? 'consent' : 'key' };
 }
 
+/**
+ * Who a fill goes to (QC-268): the model's own service when its key is set, even before its
+ * notice was agreed to (the notice is then shown beside the button), never another one in its
+ * place; without a choice the first ready one, else the first with a key. Null: no key at all.
+ */
+export function pickService(
+  items: readonly AiProviderStatus[],
+  wanted: AiProvider | null,
+): AiProviderStatus | null {
+  const keyed = items.filter((p) => p.key_configured);
+  const inOrder = PROVIDER_ORDER.flatMap((id) => keyed.filter((p) => p.provider === id));
+  return (
+    keyed.find((p) => p.provider === wanted) ?? inOrder.find((p) => p.ready) ?? inOrder[0] ?? null
+  );
+}
+
 export function blockOf(err: unknown): AiBlock | null {
   if (!(err instanceof ApiError)) return null;
   if (err.code === 'ai_key_missing') return 'key';
@@ -180,6 +196,20 @@ export class JobWatch {
     this.stopped = true;
     this.cancelPoll();
   }
+}
+
+const agreedListeners = new Set<() => void>();
+
+/** A notice was agreed to beside a button (QC-268): other panels re-read who can be used. */
+export function onServiceAgreed(listener: () => void): () => void {
+  agreedListeners.add(listener);
+  return () => {
+    agreedListeners.delete(listener);
+  };
+}
+
+export function serviceAgreed(): void {
+  for (const l of [...agreedListeners]) l();
 }
 
 /** Shared provider lookup for the panel's two tabs. */

@@ -35,7 +35,7 @@ import { EditorToolbarV2 } from './EditorToolbarV2.js';
 import { useSavedAt, useSelectedWords } from './editor-status.js';
 import { useCaretClear } from './caret-clear.js';
 import { AiPanel, type AiSelection, type AiTab } from './AiPanel.js';
-import { AI_BLOCK_LABEL, AiProviders, RewriteSession } from './ai-session.js';
+import { AI_BLOCK_LABEL, AiProviders, onServiceAgreed, RewriteSession } from './ai-session.js';
 import { FullTextSession } from './ai-fulltext.js';
 import { ImageGenSession } from './ai-images.js';
 import {
@@ -946,13 +946,17 @@ function SessionEditor({
   const [providersEpoch, setProvidersEpoch] = useState(0);
   useEffect(() => {
     if (wasActive.current && !active) reportView();
-    if (!wasActive.current && active && ai !== null) {
+    const reread = () => {
+      if (ai === null) return;
       ai.providers.invalidate();
       void ai.rewrite.loadProvider();
       void ai.conversation.loadProvider();
       setProvidersEpoch((n) => n + 1);
-    }
+    };
+    if (!wasActive.current && active) reread();
     wasActive.current = active;
+    // Or a service was agreed to in 適配, beside the panel (QC-268).
+    return onServiceAgreed(reread);
   }, [active, reportView, ai]);
   // Unloading: report before the DOM goes (layout cleanup runs before the children detach).
   useLayoutEffect(() => reportView, [reportView]);
@@ -1865,6 +1869,14 @@ function SessionEditor({
                 // 傳到草稿箱 sends the saved revision (QC-137): what is typed goes in first.
                 await session.save();
                 return session.snapshot.baseRevision;
+              }}
+              saveWork={async () => {
+                await session.save();
+                return session.snapshot.baseRevision;
+              }}
+              onTellAi={(field) => {
+                workFrame().setFocusedField(work.id, field);
+                side.show('ai');
               }}
               onShowHistory={() => {
                 side.show('history');

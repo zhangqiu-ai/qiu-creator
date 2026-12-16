@@ -24,6 +24,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { thumbnailUrl } from '../shared/bridge.js';
+import { isFilling, useFill, type Fill } from './publish/Fill.js';
 import { AiProviders } from './ai-session.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
 import { useChangeEvents, useEventStatus } from './events.js';
@@ -33,13 +34,7 @@ import { Icon } from './Icon.js';
 import { CoverGenSession } from './preview-cover.js';
 import { ExtractSession } from './publish/extract-session.js';
 import { completionOf, gapsOf, overOf, type PublishValues } from './publish/publish-model.js';
-import {
-  ExtractTools,
-  gapsDetail,
-  gapsLabel,
-  PublishData,
-  useExtract,
-} from './publish/PublishData.js';
+import { ExtractTools, gapsDetail, gapsLabel, PublishData } from './publish/PublishData.js';
 import { AdaptiveToolbar } from './ui/AdaptiveToolbar.js';
 import { SyncDialog, SyncNotice, type SyncResult } from './publish/SyncDialog.js';
 import { CheckChip, PublishCheck } from './publish/PublishCheck.js';
@@ -97,8 +92,12 @@ export interface PreviewPanelProps {
   open?: { platform: Platform; n: number };
   /** The work's own cover, shown while a platform follows it (and for video-frame covers). */
   workCoverAssetId?: string | null;
-  /** 適配's 去創作寫, for a 貼圖 without a description (QC-268). */
-  onWriteBody?: () => void;
+  /** A 貼圖's own description, which 適配 edits as 小紅書's 描述 (QC-268). */
+  onDescription?: (text: string) => void;
+  /** Saves what is typed in the work and gives its revision: AI reads the saved work (QC-268). */
+  saveWork?: () => Promise<string>;
+  /** 適配's 告訴 AI 怎麼改…, where the AI tab has a conversation (QC-268). */
+  onTellAi?: (field: PublishField) => void;
   /** Video works: title suggestions from the understanding result (QC-076). */
   extraTitles?: readonly string[];
   /** The editor caret as a source offset, for 跟隨; null when unknown. */
@@ -322,7 +321,9 @@ export function PreviewPanel({
   platforms = PLATFORMS,
   open,
   workCoverAssetId = null,
-  onWriteBody,
+  onDescription,
+  saveWork,
+  onTellAi,
   extraTitles = [],
   caret = null,
   onEditSource,
@@ -435,7 +436,8 @@ export function PreviewPanel({
     const suggest = new SuggestSession(client, work.id, providers);
     const covers = new CoverGenSession(client, work.id, providers);
     setAi({ extract, suggest, covers });
-    void extract.load();
+    // v2 asks who a fill goes to itself (`useFill`).
+    if (!isV2()) void extract.load();
     void covers.load();
     return () => {
       covers.clear();
@@ -481,6 +483,10 @@ export function PreviewPanel({
   const session = sessions?.get(platform);
   const state = useSession(session);
   const states = useSessions(sessions);
+  const statesRef = useRef(states);
+  useEffect(() => {
+    statesRef.current = states;
+  });
 
   const models = useMemo(() => {
     const out = new Map<Platform, PhoneModel>();
@@ -699,9 +705,15 @@ export function PreviewPanel({
     (p: Platform): PublishValues | null => {
       const s = states.get(p);
       if (s === undefined) return null;
-      return publishValues(s, source, workCoverAssetId, work.type === 'image');
+      return publishValues(
+        s,
+        source,
+        workCoverAssetId,
+        work.type === 'image',
+        v2 && work.type === 'image' && p === 'xiaohongshu',
+      );
     },
-    [states, source, workCoverAssetId, work.type],
+    [states, source, workCoverAssetId, work.type, v2],
   );
   const offline = eventStatus === 'reconnecting';
 
@@ -742,6 +754,96 @@ export function PreviewPanel({
       { workType: work.type, accounts: platform === 'wechat_mp' ? accounts : null },
     );
   }, [publishing, valuesOf, platform, bodies, models, work.type, accounts]);
+  // 適配's AI (QC-268): one for the panel, so the tabs, the form and the AI inspector agree.
+  const [idle] = useState(() => new ExtractSession(client, work.id, new AiProviders(client)));
+  const fill = useFill(
+    !v2 || ai === null || sessions === null
+      ? null
+      : {
+          client,
+          workId: work.id,
+          workType: work.type,
+          platforms: list,
+          platform,
+          valuesOf,
+          marksOf: (p) => states.get(p)?.view.field_marks ?? {},
+          revisionOf: (p) => states.get(p)?.view.revision ?? 0,
+          hasPictures:
+            work.type === 'video'
+              ? videoAssetId !== null
+              : (model?.images.value.length ?? 0) > 0 || workCoverAssetId !== null,
+          extract: ai.extract,
+          model: aiModel,
+          offline,
+          save: async () => {
+            await Promise.all([...sessions.values()].map((s) => s.save()));
+            return (await saveWork?.()) ?? null;
+          },
+          refresh: () => {
+            for (const s of sessions.values()) void s.refresh();
+          },
+          ...(onDescription === undefined ? {} : { writeDescription: onDescription }),
+          onOpenSettings: () => {
+            onOpenSettings?.();
+          },
+          onNotice,
+          place: panelRef,
+          asked: extractAsk,
+          active: adapt,
+        },
+    ai?.extract ?? idle,
+  );
+  const now = v2 ? valuesOf(platform) : null;
+  const nowMarks = states.get(platform)?.view.field_marks;
+  // The video's AI tab sits beside this panel: it shortens, takes back and shows 已用 through this.
+  const adaptAi =
+    fill === null || now === null
+      ? null
+      : {
+          platform,
+          off: fill.off || fill.busy,
+          busy: fill.running || fill.busy,
+          title: { text: now.title, ai: nowMarks?.title === 'ai' },
+          summary: { text: now.summary ?? '', ai: nowMarks?.summary === 'ai' },
+          frame: now.shown !== null && 'time_seconds' in now.shown ? now.shown.time_seconds : null,
+        };
+  const adaptKey = JSON.stringify(adaptAi);
+  const toAi = useRef<{ adaptAi: typeof adaptAi; fill: typeof fill; refresh: () => void }>({
+    adaptAi,
+    fill,
+    refresh: () => undefined,
+  });
+  useEffect(() => {
+    toAi.current = {
+      adaptAi,
+      fill,
+      refresh: () => {
+        for (const s of sessions?.values() ?? []) void s.refresh();
+      },
+    };
+  });
+  useEffect(() => {
+    const { adaptAi: value } = toAi.current;
+    frame.setAdaptAi(
+      work.id,
+      value === null
+        ? null
+        : {
+            ...value,
+            shorten: (field, text, anchor, label) => {
+              const row = toAi.current.fill?.rowOf(field) ?? null;
+              if (row !== null) toAi.current.fill?.press(row, 'main', anchor, label, text);
+            },
+            undo: (field) => {
+              const revision = statesRef.current.get(platform)?.view.revision ?? 0;
+              void ai?.extract.undoField(platform, field, revision).then((r) => {
+                if (r !== 'done') onNotice(t('publish.undoKept'));
+                toAi.current.refresh();
+              });
+            },
+          },
+    );
+  }, [adaptKey, frame, work.id, ai, platform, onNotice]);
   // The text without the title heading: nothing to fill from.
   const bodyEmpty = body !== undefined && body.phone.length === 0;
 
@@ -773,16 +875,19 @@ export function PreviewPanel({
             // v2 適配 and 發布 (V-03, V-06): each platform says how far its fields are, in words.
             const empty = done !== null && done.filled === 0;
             const gaps = adapt && v !== null ? gapsOf(p, v) : null;
+            const filling = adapt && isFilling(fill?.run, p);
             const state =
               done === null
                 ? ''
-                : gaps !== null
-                  ? gapsLabel(p, gaps)
-                  : full
-                    ? t('workV2.allFilled')
-                    : empty
-                      ? t('workV2.notFilled')
-                      : t('workV2.adaptFilled', { filled: done.filled, total: done.total });
+                : filling
+                  ? t('fill.tabRunning')
+                  : gaps !== null
+                    ? gapsLabel(p, gaps)
+                    : full
+                      ? t('workV2.allFilled')
+                      : empty
+                        ? t('workV2.notFilled')
+                        : t('workV2.adaptFilled', { filled: done.filled, total: done.total });
             return (
               <TabsTab
                 key={p}
@@ -790,22 +895,26 @@ export function PreviewPanel({
                 id={`pv-tab-${work.id}-${p}`}
                 className="pv-tab pv-tab2"
                 data-state={
-                  gaps !== null
-                    ? gaps.length === 0
-                      ? 'full'
-                      : 'todo'
-                    : full
-                      ? 'full'
-                      : empty
-                        ? 'empty'
+                  filling
+                    ? 'run'
+                    : gaps !== null
+                      ? gaps.length === 0
+                        ? 'full'
                         : 'todo'
+                      : full
+                        ? 'full'
+                        : empty
+                          ? 'empty'
+                          : 'todo'
                 }
                 title={gaps === null ? undefined : gapsDetail(p, gaps)}
               >
                 {/* QC-222: clean 16 px platform icon without protruding status sub-badge; state text & alert mark convey status. */}
                 <PlatformIcon platform={p} size={16} />
                 <span className="pv-tab2__name">{shortName(p)}</span>
+                {filling && <span className="spin fill-spin" aria-hidden="true" />}
                 <span key={state} className="pv-tab2__state num">
+                  {gaps?.length === 0 && !filling && <Icon name="check" size={12} />}
                   {state}
                 </span>
                 {/* 適配 names a field that is over; the mark stays for the rest (the text, the images). */}
@@ -995,15 +1104,14 @@ export function PreviewPanel({
               setPrefs({ zoom: z });
             }}
             publishTools={
-              // v2 適配: 智能完善 is in the mode bar (V-03), with 同步到其他平台.
-              adapt ? null : (
+              // v2: AI 補齊 is in 適配's own toolbar (QC-268).
+              v2 ? null : (
                 <ExtractTools
                   extract={ai.extract}
                   platform={platform}
                   model={aiModel}
                   bodyChars={charCount(source.text)}
                   disabled={offline || bodyEmpty}
-                  {...(v2 ? { asked: extractAsk } : {})}
                 />
               )
             }
@@ -1050,16 +1158,12 @@ export function PreviewPanel({
                       },
                       sourceOpen: frame.referenceOpen(work.id),
                       bodyChars: charCount(source.text),
-                      ...(onWriteBody === undefined ? {} : { onWriteBody }),
+                      fill: adapt ? fill : null,
+                      ...(onDescription === undefined ? {} : { onDescription }),
+                      ...(onTellAi === undefined ? {} : { onTellAi }),
                       tools: adapt ? (
                         <AdaptActions
-                          extract={ai.extract}
-                          platform={platform}
-                          model={aiModel}
-                          bodyChars={charCount(source.text)}
-                          disabled={offline || bodyEmpty}
-                          asked={extractAsk}
-                          place={panelRef}
+                          fill={fill}
                           syncOff={offline}
                           onSync={() => {
                             setSync({});
@@ -1268,6 +1372,7 @@ function publishValues(
   source: PreviewSource,
   workCover: string | null,
   imageWork: boolean,
+  ownText: boolean,
 ): PublishValues {
   const { view, pending } = state;
   const own = (f: OverrideField) => isOwn(state, f);
@@ -1286,6 +1391,7 @@ function publishValues(
     shown: shownCover,
     coverUrl:
       ownCover === null && first !== null && workCover === null ? thumbnailUrl(first) : shown,
+    ...(ownText ? { description: source.text } : {}),
   };
 }
 
@@ -1345,17 +1451,19 @@ function ConflictBanner({
 }
 
 /**
- * 適配's actions in the mode bar (V-03): AI 智能完善 and 同步到其他平台, an
- * adaptive toolbar (DESIGN.md 「自適應收合」): nothing folds while they fit;
- * then 同步 gives up its name, then AI 智能完善, then 同步 and then AI move
- * into 「更多」. The primary button beside them never moves.
+ * 適配's actions in its toolbar: AI 補齊 (QC-268; 停止 while it runs) and 同步到其他平台, an
+ * adaptive toolbar (DESIGN.md 「自適應收合」): nothing folds while they fit; then 同步 gives up
+ * its name, then AI 補齊, then 同步 and then AI move into 「更多」.
  */
 function AdaptActions({
+  fill,
   syncOff,
   onSync,
-  ...props
-}: Parameters<typeof useExtract>[0] & { syncOff: boolean; onSync: () => void }) {
-  const x = useExtract(props);
+}: {
+  fill: Fill | null;
+  syncOff: boolean;
+  onSync: () => void;
+}) {
   return (
     <>
       <AdaptiveToolbar
@@ -1366,19 +1474,35 @@ function AdaptActions({
           {
             id: 'adapt',
             items: [
-              ...(x.running
-                ? [
-                    {
-                      id: 'stop',
-                      label: t('publish.stop'),
-                      icon: 'close' as const,
-                      variant: 'secondary' as const,
-                      iconRank: 2,
-                      moreRank: 2,
-                      onSelect: x.stop,
-                    },
-                  ]
-                : []),
+              ...(fill === null
+                ? []
+                : [
+                    fill.running
+                      ? {
+                          id: 'stop',
+                          label: t('publish.stop'),
+                          icon: 'close' as const,
+                          variant: 'secondary' as const,
+                          iconRank: 2,
+                          moreRank: 2,
+                          onSelect: fill.stop,
+                        }
+                      : {
+                          id: 'fill',
+                          label:
+                            fill.count > 0
+                              ? t('fill.planButton', { count: fill.count })
+                              : t('fill.planButtonNone'),
+                          icon: 'spark' as const,
+                          variant: 'ai' as const,
+                          title: t('fill.planTip'),
+                          keyshortcuts: 'Alt+Meta+E',
+                          disabled: fill.off || fill.busy || !fill.any,
+                          iconRank: 2,
+                          moreRank: 2,
+                          onSelect: fill.open,
+                        },
+                  ]),
               {
                 id: 'sync',
                 label: t('workV2.adaptSync'),
@@ -1393,7 +1517,7 @@ function AdaptActions({
           },
         ]}
       />
-      {x.dialog}
+      {fill?.popover}
     </>
   );
 }

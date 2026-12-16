@@ -133,13 +133,13 @@
   font-size: 12px;
 }
 
-/* The row under a field: a fix or a note on the left, the count on the right. */
+/* The line under a field (QC-268): AI and the mark on the left, the count and 更多 on the right. */
 :root[data-shell='v2'] .pd-foot2 {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 20px;
-  margin-top: 6px;
+  gap: 8px;
+  min-height: 28px;
+  margin-top: 2px;
   font-size: 12px;
 }
 :root[data-shell='v2'] .pd-foot2 .pd-hint {
@@ -147,9 +147,6 @@
   min-width: 0;
   color: var(--ui-text-secondary);
   font-size: 12px;
-}
-:root[data-shell='v2'] .pd-foot2 .pd-hint--over {
-  color: var(--ui-status-warning);
 }
 :root[data-shell='v2'] .pd-count {
   display: inline-flex;
@@ -739,7 +736,7 @@
 }
 :root[data-shell='v2'] .v2-stage .pd-card {
   display: grid;
-  grid-template-columns: 72px minmax(0, 1fr) repeat(4, auto);
+  grid-template-columns: 72px minmax(0, 1fr);
   column-gap: 16px;
   row-gap: 4px;
   align-items: start;
@@ -768,46 +765,26 @@
   color: var(--ui-text-primary);
   font-weight: 600;
 }
-/* The mark sits on the line under the field, left; the count and the fix on the right. */
-:root[data-shell='v2'] .v2-stage .pd-card__head > .pd-chip {
-  grid-column: 2;
-  grid-row: 2;
-  justify-self: start;
-  align-self: center;
-  margin-top: 6px;
-  background: none;
+/* The mark is plain text on the line under the field. */
+:root[data-shell='v2'] .pd-foot2 .pd-chip {
   padding: 0;
+  background: none;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
 }
-:root[data-shell='v2'] .v2-stage .pd-card .pd-foot2 {
-  grid-row: 2;
-  justify-self: end;
-  justify-content: flex-end;
-}
-/* 來源 moved to the tools strip; the card keeps AI on this field and 更多 in its corner. */
-:root[data-shell='v2'] .v2-stage .pd-card__head > .pd-card__grow,
-:root[data-shell='v2'] .v2-stage .pd-card__head > .pd-follow2 {
+:root[data-shell='v2'] .pd-foot2 .pd-chip--ai > svg {
   display: none;
 }
-:root[data-shell='v2']
-  .v2-stage
-  .pd-card__head
-  > :is(.pd-more, .pd-ai-icon, .pd-ideas2, .pd-retry) {
-  grid-row: 3;
-  align-self: start;
-  margin: 4px 0 0 -12px;
+:root[data-shell='v2'] .pd-foot2 .pd-chip__act {
+  border: 0;
+  color: var(--ui-text-primary);
+  text-decoration: underline;
+  text-decoration-color: var(--ui-border-control);
+  text-underline-offset: 3px;
 }
-/* Aux controls take their own right-hand columns so they never overlap: retry, ideas, AI, more. */
-:root[data-shell='v2'] .v2-stage .pd-card__head > .pd-retry {
-  grid-column: 3;
-}
-:root[data-shell='v2'] .v2-stage .pd-card__head > .pd-ideas2 {
-  grid-column: 4;
-}
-:root[data-shell='v2'] .v2-stage .pd-card__head > .pd-ai-icon {
-  grid-column: 5;
-}
-:root[data-shell='v2'] .v2-stage .pd-card__head > .pd-more {
-  grid-column: 6;
+/* 來源 moved to the tools strip. */
+:root[data-shell='v2'] .v2-stage .pd-card__head > .pd-card__grow {
+  display: none;
 }
 :root[data-shell='v2'] .pd-bodyrow {
   display: grid;

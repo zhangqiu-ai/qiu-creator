@@ -14,6 +14,7 @@ import {
   type VariantCover,
   type VariantFieldMarks,
   type VariantOverrideRevision,
+  WORK_TEXT_RULES,
 } from '@qiu-creator/contracts';
 
 /**
@@ -34,6 +35,39 @@ export interface PublishValues {
   shown: VariantCover | null;
   /** What the cover card shows (own or the work's); null when there is none. */
   coverUrl: string | null;
+  /**
+   * A 貼圖 on 小紅書 (QC-268): the work's own description, which is the platform's text. The
+   * platform keeps no copy of it, so it is shown and written as the work's.
+   */
+  description?: string;
+}
+
+/** The fields 適配 shows on a platform, in the form's order: its own, and a 貼圖's 描述 on 小紅書. */
+export function fieldsShown(platform: Platform, v: PublishValues): PublishField[] {
+  return v.description === undefined ? platformFields(platform) : [...FIELDS_WITH_TEXT];
+}
+const FIELDS_WITH_TEXT = ['title', 'summary', 'tags', 'cover'] as const;
+
+/** 摘要／描述 as the platform shows it. */
+export function textOf(v: PublishValues): string {
+  return v.description ?? v.summary ?? '';
+}
+
+/** How much fits: characters, or how many tags; null for no limit (and for the cover). */
+export function limitOf(platform: Platform, field: PublishField, v: PublishValues): number | null {
+  const l = PLATFORM_LIMITS[platform];
+  if (field === 'title') return l.titleMaxChars;
+  if (field === 'tags') return l.tagsMax;
+  if (field === 'cover') return null;
+  return v.description === undefined ? l.summaryMaxChars : WORK_TEXT_RULES.description.max;
+}
+
+/** How much is there now: characters, or how many tags; a cover counts as one. */
+export function sizeOf(field: PublishField, v: PublishValues): number {
+  if (field === 'title') return charCount(v.title);
+  if (field === 'tags') return v.tags.length;
+  if (field === 'cover') return v.shown !== null || v.coverUrl !== null ? 1 : 0;
+  return charCount(textOf(v));
 }
 
 export interface Completion {
@@ -72,20 +106,12 @@ export type Gap =
 
 /** What a platform still lacks, in the form's order (QC-268): its tab and the form's heading say it. */
 export function gapsOf(platform: Platform, v: PublishValues): Gap[] {
-  const limits = PLATFORM_LIMITS[platform];
   const { missing } = completionOf(platform, v);
-  const over = overOf(platform, v);
-  const size: Partial<Record<PublishField, readonly [number, number | null]>> = {
-    title: [charCount(v.title), limits.titleMaxChars],
-    summary: [charCount(v.summary ?? ''), limits.summaryMaxChars],
-    tags: [v.tags.length, limits.tagsMax],
-  };
-  return platformFields(platform).flatMap((field): Gap[] => {
-    if (missing.includes(field)) return [{ field, kind: 'empty' }];
-    const [count, limit] = size[field] ?? [0, null];
-    return over[field] === true && limit !== null
-      ? [{ field, kind: 'over', by: count - limit }]
-      : [];
+  return fieldsShown(platform, v).flatMap((field): Gap[] => {
+    const count = sizeOf(field, v);
+    if (missing.includes(field) || count === 0) return [{ field, kind: 'empty' }];
+    const limit = limitOf(platform, field, v);
+    return limit !== null && count > limit ? [{ field, kind: 'over', by: count - limit }] : [];
   });
 }
 

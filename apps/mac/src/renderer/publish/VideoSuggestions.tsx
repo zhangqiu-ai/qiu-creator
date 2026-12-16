@@ -1,16 +1,19 @@
 import {
+  charCount,
   PLATFORM_LIMITS,
   type Platform,
   type VariantCover,
   type VideoUnderstandingResult,
 } from '@qiu-creator/contracts';
 import { PlatformIcon } from '@qiu-creator/platform-icons';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '@ui-sdk/react/menu';
 import { useEffect, useMemo, useState } from 'react';
 import type { FrameGrabber } from '../frames.js';
 import { t } from '../i18n.js';
 import { Icon } from '../Icon.js';
 import { timeLabel, VIDEO_PLATFORMS } from '../video-work.js';
 import { fieldName, platformName } from './PublishData.js';
+import type { AdaptAi } from '../work-v2.js';
 import { suggestionFits } from './publish-model.js';
 
 /** What a suggestion writes into the platform 適配 shows. */
@@ -80,7 +83,9 @@ export function VideoSuggestions({
   platform,
   readOnly,
   grabber,
+  ai,
   onUse,
+  onWorkTitle,
   onSeek,
   onReanalyze,
 }: {
@@ -88,7 +93,11 @@ export function VideoSuggestions({
   platform: Platform;
   readOnly: boolean;
   grabber: FrameGrabber | null;
+  /** 適配's AI: what its fields hold, shortening into them, and taking back. */
+  ai: AdaptAi | null;
   onUse: (change: PlatformSuggestion) => void;
+  /** A title for the work itself, which every platform that follows it shows. */
+  onWorkTitle: (text: string) => void;
   onSeek: (at: number) => void;
   onReanalyze: () => void;
 }) {
@@ -103,25 +112,108 @@ export function VideoSuggestions({
   );
   const thumbs = useFrameThumbs(grabber, times);
   const useOn = t('workV2.useOnPlatform', { platform: platformName(platform) });
+  const now = ai !== null && ai.platform === platform ? ai : null;
+  const limitOf = (field: 'title' | 'summary') =>
+    field === 'title'
+      ? PLATFORM_LIMITS[platform].titleMaxChars
+      : PLATFORM_LIMITS[platform].summaryMaxChars;
   const texts = (field: 'title' | 'summary', list: readonly string[]) =>
-    list.map((text) => (
-      <div key={text} className="vs-sugg">
-        <p>{text}</p>
-        <div className="vs-sugg__foot">
-          <Counts text={text} field={field} />
-          <button
-            type="button"
-            className="btn btn--small"
-            disabled={readOnly}
-            onClick={() => {
-              onUse(field === 'title' ? { title: text } : { summary: text });
-            }}
-          >
-            {useOn}
-          </button>
+    list.map((text) => {
+      const used = now !== null && now[field].ai && now[field].text.trim() === text;
+      const limit = limitOf(field);
+      const over = limit !== null && charCount(text) > limit ? limit : null;
+      const use = () => {
+        onUse(field === 'title' ? { title: text } : { summary: text });
+      };
+      const shorten = over === null ? '' : t('fill.shortenUse', { count: over });
+      return (
+        <div key={text} className="vs-sugg">
+          <p>{text}</p>
+          <div className="vs-sugg__foot">
+            <Counts text={text} field={field} />
+            {used ? (
+              <span className="vs-used">
+                <Icon name="check" size={12} />
+                {t('fill.used')}
+                <button
+                  type="button"
+                  className="link-btn pd-gap"
+                  disabled={now.busy}
+                  onClick={() => {
+                    now.undo(field);
+                  }}
+                >
+                  {t('publish.undo')}
+                </button>
+              </span>
+            ) : over !== null && now !== null ? (
+              // Too long here: AI shortens this very text into the field.
+              <button
+                type="button"
+                className="btn btn--small"
+                disabled={readOnly || now.off}
+                onClick={(e) => {
+                  now.shorten(field, text, e.currentTarget, shorten);
+                }}
+              >
+                <Icon name="spark" size={12} />
+                {shorten}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn--small"
+                disabled={readOnly || now?.busy === true}
+                onClick={use}
+              >
+                {useOn}
+              </button>
+            )}
+            {(field === 'title' || over !== null) && (
+              <Menu>
+                <MenuTrigger
+                  className="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon"
+                  aria-label={t('fill.moreUses')}
+                  disabled={readOnly || now?.busy === true}
+                >
+                  <Icon name="more" size={15} />
+                </MenuTrigger>
+                <MenuContent
+                  className="pop ui-menu"
+                  aria-label={t('fill.moreUses')}
+                  side="bottom"
+                  align="end"
+                  sideOffset={4}
+                >
+                  {over !== null && (
+                    <MenuItem
+                      value="as-is"
+                      label={t('fill.useAsIs', { platform: platformName(platform) })}
+                      className="pop__item ui-menu__item"
+                      onSelect={use}
+                    >
+                      {t('fill.useAsIs', { platform: platformName(platform) })}
+                    </MenuItem>
+                  )}
+                  {field === 'title' && (
+                    <MenuItem
+                      value="work"
+                      label={t('fill.useAsWorkTitle')}
+                      className="pop__item ui-menu__item"
+                      onSelect={() => {
+                        onWorkTitle(text);
+                      }}
+                    >
+                      {t('fill.useAsWorkTitle')}
+                    </MenuItem>
+                  )}
+                </MenuContent>
+              </Menu>
+            )}
+          </div>
         </div>
-      </div>
-    ));
+      );
+    });
   return (
     <div className="vs">
       <section>
@@ -160,16 +252,25 @@ export function VideoSuggestions({
                   <b className="num">{time}</b>
                   <p>{c.description || c.label}</p>
                   {beyond && <span className="vs-count--over">{t('videoWork.beyondEnd')}</span>}
-                  <button
-                    type="button"
-                    className="btn btn--small"
-                    disabled={readOnly || beyond}
-                    onClick={() => {
-                      onUse({ cover: { time_seconds: c.time_seconds } });
-                    }}
-                  >
-                    {t('workV2.useFrame')}
-                  </button>
+                  {now !== null &&
+                  now.frame !== null &&
+                  Math.abs(now.frame - c.time_seconds) < 0.05 ? (
+                    <span className="vs-used">
+                      <Icon name="check" size={12} />
+                      {t('fill.currentCover')}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn--small"
+                      disabled={readOnly || beyond}
+                      onClick={() => {
+                        onUse({ cover: { time_seconds: c.time_seconds } });
+                      }}
+                    >
+                      {t('workV2.useFrame')}
+                    </button>
+                  )}
                 </div>
               </div>
             );

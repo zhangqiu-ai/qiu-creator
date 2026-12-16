@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AiPanel, type AiPanelProps } from './AiPanel.js';
 import { FullTextSession } from './ai-fulltext.js';
 import { ImageGenSession } from './ai-images.js';
-import { AiProviders, RewriteSession } from './ai-session.js';
+import { AiProviders, onServiceAgreed, RewriteSession } from './ai-session.js';
 import { useConversationFeed } from './conversation-feed.js';
 import { ConversationSession } from './conversation-session.js';
 import { useChangeEvents } from './events.js';
@@ -84,13 +84,17 @@ export function PostAiPanel({
   const [epoch, setEpoch] = useState(0);
   const was = useRef(active);
   useEffect(() => {
-    if (active && !was.current) {
-      ai?.providers.invalidate();
-      void ai?.rewrite.loadProvider();
-      void ai?.conversation.loadProvider();
+    if (ai === null) return;
+    const reread = () => {
+      ai.providers.invalidate();
+      void ai.rewrite.loadProvider();
+      void ai.conversation.loadProvider();
       setEpoch((n) => n + 1);
-    }
+    };
+    if (active && !was.current) reread();
     was.current = active;
+    // A service was agreed to in 適配 beside this panel (QC-268).
+    return onServiceAgreed(reread);
   }, [active, ai]);
   if (ai === null) return null;
   const { conversation, ...sessions } = ai;

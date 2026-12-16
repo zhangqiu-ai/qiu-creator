@@ -1215,7 +1215,21 @@ function PostEditor({
               }}
               open={previewAsk}
               workCoverAssetId={shownCover}
-              onWriteBody={showDescription}
+              {...(lockedReadOnly
+                ? {}
+                : {
+                    onDescription: (text: string) => {
+                      session.edit({ markdown: text });
+                    },
+                  })}
+              saveWork={async () => {
+                await session.save();
+                return session.snapshot.baseRevision;
+              }}
+              onTellAi={(field) => {
+                workFrame().setFocusedField(work.id, field);
+                side.show('ai');
+              }}
               onOpenSettings={onOpenSettings}
               onOverLimit={onOverLimit}
               onNotice={setNotice}

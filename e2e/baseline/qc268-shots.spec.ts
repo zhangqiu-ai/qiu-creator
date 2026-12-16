@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page } from '@playwright/test';
+import { fail, ok } from '../../services/mac-server/test/fake-ai.js';
 import { videoResult } from '../../services/mac-server/test/fake-gemini-video.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
@@ -9,52 +10,65 @@ import { switchToV2 } from '../fixtures/shell.js';
 import { showSideTab } from '../fixtures/side.js';
 
 /*
- * QC-268: screenshots of 適配 with the content of PT-20261216-001, to set beside the prototype's
- * shots. Not part of the suite: run with e2e/baseline/playwright.config.ts. AI is a local fake;
- * CREATORHUB_HOME is temporary. QC268_SHOTS picks the folder.
+ * QC-268: screenshots of 適配 with the content of PT-20261216-001, named like the prototype's
+ * shots, to set beside them. Not part of the suite: run with e2e/baseline/playwright.config.ts.
+ * AI is a local fake; CREATORHUB_HOME is temporary. QC268_SHOTS picks the folder.
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT = process.env['QC268_SHOTS'] ?? path.join(here, '..', '..', 'tmp', 'qc268-shots');
 const CLIP = path.join(here, '..', 'fixtures', 'media', 'portrait-8s.webm');
-const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
+type Desktop = Parameters<Parameters<typeof test>[2]>[0]['desktop'];
 
-test('QC-268 adapt shots: a video work', async ({ desktop }) => {
-  test.setTimeout(180_000);
+const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
+const field = (page: Page, name: string): Locator =>
+  pane(page).locator('.v2-stage').getByRole('region', { name, exact: true });
+const tab = (page: Page, name: RegExp): Locator =>
+  pane(page).getByRole('tablist', { name: '平台' }).getByRole('tab', { name });
+const plan = (page: Page): Locator => page.getByRole('dialog', { name: 'AI 補齊' });
+const json = (value: unknown) => ok('anthropic', JSON.stringify(value));
+
+async function both(page: Page, name: string): Promise<void> {
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(OUT, `${name}-${scheme}.png`) });
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+}
+
+async function openAdapt(page: Page, title: string): Promise<void> {
   mkdirSync(OUT, { recursive: true });
-  const { page, backend, geminiVideo } = desktop;
-  const c = backend.client;
   await page.setViewportSize({ width: 1440, height: 900 });
+  await switchToV2(page);
+  await page
+    .getByRole('navigation', { name: '主導航' })
+    .getByRole('button', { name: /^全部作品/ })
+    .first()
+    .click();
+  await page.locator('.card-grid .wcard').filter({ hasText: title }).first().click();
+  await expect(pane(page)).toHaveAttribute('data-mode', /create|adapt/);
+  await page.keyboard.press('Alt+Meta+Digit2');
+  await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
+}
+
+async function openPlan(page: Page): Promise<void> {
+  await page.keyboard.press('Alt+Meta+KeyE');
+  await expect(plan(page)).toBeVisible();
+  await expect(plan(page)).not.toContainText('正在估算費用');
+}
+
+const TITLE = '阳台番茄全记录！从播种到第一批红果的过程';
+
+async function videoWork({ backend }: Desktop): Promise<void> {
+  const c = backend.client;
   const clip = (await c.assets.upload({ data: readFileSync(CLIP), filename: 'tomato.webm' })).asset;
   backend.db
     .prepare('UPDATE assets SET duration = 8, width = 360, height = 640 WHERE id = ?')
     .run(clip.id);
-  await c.ai.setKey('gemini', 'AIzaFakeQc268ShotsKey0123456789');
-  geminiVideo.generateReplies.push({
-    body: videoResult({
-      summary:
-        '视频记录了在朝南阳台种番茄的过程：三月播种、移盆、人工授粉，到六月底收获第一批红果。',
-      title_suggestions: [
-        '阳台也能种出满盆小番茄：从播种到收获全过程',
-        '朝南阳台种番茄，第一批红果终于来了',
-        '阳台番茄收获记',
-      ],
-      description_suggestions: [
-        '三月播种，六月底收到第一批红番茄。选矮生品种、早上七点前浇水、开花时用棉签授粉，朝南的小阳台也能种成。',
-      ],
-      key_moments: [
-        { time_seconds: 0, label: '第一批红果', description: '阳台上成串转红的番茄。' },
-        { time_seconds: 5, label: '做成番茄酱', description: '把番茄装进玻璃罐。' },
-      ],
-      cover_suggestions: [
-        { time_seconds: 1, reason: '成串红果占满画面，一眼看得出是番茄丰收。' },
-        { time_seconds: 5, reason: '玻璃罐和番茄同框，适合讲成品。' },
-      ],
-    }),
-  });
   const project = await c.projects.create({ name: '阳台种菜', color: 3 });
   const work = await c.works.create({
-    title: '阳台番茄全记录！从播种到第一批红果的过程',
+    title: TITLE,
     type: 'video',
     source: 'mac-app',
     project_ids: [project.id],
@@ -64,70 +78,207 @@ test('QC-268 adapt shots: a video work', async ({ desktop }) => {
     base_revision: work.current_revision_id,
     video_asset_id: clip.id,
   });
-  await switchToV2(page);
-  await page
-    .getByRole('navigation', { name: '主導航' })
-    .getByRole('button', { name: /^全部作品/ })
-    .first()
-    .click();
-  await page.locator('.card-grid .wcard').filter({ hasText: '阳台番茄全记录' }).first().click();
-  await expect(pane(page).locator('main.vw video.vw__video')).toBeVisible();
+}
+
+function analysis(): string {
+  return videoResult({
+    summary: '视频记录了在朝南阳台种番茄的过程：三月播种、移盆、人工授粉，到六月底收获第一批红果。',
+    title_suggestions: [
+      '阳台也能种出满盆小番茄：从播种到收获全过程',
+      '朝南阳台种番茄，第一批红果终于来了',
+      '阳台番茄收获记',
+    ],
+    description_suggestions: [
+      '三月播种，六月底收到第一批红番茄。选矮生品种、早上七点前浇水、开花时用棉签授粉，朝南的小阳台也能种成。',
+    ],
+    key_moments: [
+      { time_seconds: 0, label: '第一批红果', description: '阳台上成串转红的番茄。' },
+      { time_seconds: 5, label: '做成番茄酱', description: '把番茄装进玻璃罐。' },
+    ],
+    cover_suggestions: [
+      { time_seconds: 1, reason: '成串红果占满画面，一眼看得出是番茄丰收。' },
+      { time_seconds: 5, reason: '玻璃罐和番茄同框，适合讲成品。' },
+    ],
+  }) as string;
+}
+
+const BODY =
+  '今年春天，我在六平米的阳台上种了四棵番茄。光照比肥料重要，搭架要趁早。三月中旬播种，第七天出芽，第二十天移进大盆。';
+const SUMMARY =
+  '三月播种，六月底收到第一批红番茄。选矮生品种、早上七点前浇水、开花时用棉签授粉，朝南的小阳台也能种成。';
+
+test('video: from the first look to done', async ({ desktop }) => {
+  test.setTimeout(240_000);
+  const { page, backend, geminiVideo, upstream } = desktop;
+  const c = backend.client;
+  await c.ai.setKey('gemini', 'AIzaFakeQc268ShotsKey0123456789');
+  await c.ai.setKey('anthropic', 'fake-anthropic-key');
+  await videoWork(desktop);
+  await openAdapt(page, '阳台番茄全记录');
+  await tab(page, /視頻號/).click();
+  await openPlan(page);
+  await expect(plan(page).getByRole('radio', { name: /先看視頻再填/ })).toBeVisible();
+  await both(page, 'adapt-8-video-first');
+  await page.keyboard.press('Escape');
+
+  geminiVideo.generateReplies.push({ body: analysis() });
   await showSideTab(page, 'AI');
   const ai = pane(page).locator('section.side').getByRole('complementary', { name: 'AI 理解' });
   await ai.getByRole('button', { name: '分析視頻' }).click();
   const dialog = page.getByRole('dialog', { name: /Google/ });
   await dialog.getByRole('checkbox', { name: /我了解視頻會上傳到/ }).check();
   await dialog.getByRole('button', { name: /同意並上傳|上傳並分析/ }).click();
-  await expect(ai.getByRole('heading', { name: '標題建議' })).toBeVisible();
-  await page.keyboard.press('Alt+Meta+Digit2');
-  await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
-  await pane(page)
-    .getByRole('tab', { name: /視頻號/ })
-    .click();
-  await showSideTab(page, 'AI');
   await expect(ai.locator('.vs-frame img')).toHaveCount(2);
-  for (const scheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme: scheme });
-    await ai.getByRole('heading', { name: '摘要' }).scrollIntoViewIfNeeded();
-    await page.screenshot({ path: path.join(OUT, `video-open-${scheme}.png`) });
-    await ai.locator('[data-sugg="cover"]').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: path.join(OUT, `video-covers-${scheme}.png`) });
-  }
+  await both(page, 'adapt-1-open');
+  await openPlan(page);
+  await both(page, 'adapt-2-plan');
+  await plan(page).getByRole('radio', { name: '全部平台' }).click();
+  await expect(plan(page)).not.toContainText('正在估算費用');
+  await both(page, 'adapt-7-all-platforms');
+  await page.keyboard.press('Escape');
+
+  await field(page, '描述').getByRole('button', { name: 'AI 填充' }).click();
+  await expect(page.getByRole('dialog', { name: /^第一次用/ })).toBeVisible();
+  await both(page, 'adapt-12-other-service');
+  await page.getByRole('dialog').getByRole('button', { name: '取消' }).click();
+
+  // Still too long after two rewrites.
+  const over = json({ wechat_channels: { title: '从播种到第一批红果的阳台番茄全过程' } });
+  upstream.script(
+    'anthropic',
+    {
+      ...json({
+        wechat_channels: { title: '从播种到第一批红果的阳台番茄全过程', summary: SUMMARY },
+      }),
+      delayMs: 4000,
+    },
+    over,
+    over,
+  );
+  await openPlan(page);
+  await plan(page)
+    .getByRole('button', { name: /^同意並開始填/ })
+    .click();
+  await expect(pane(page).getByRole('button', { name: '停止' })).toBeVisible();
+  await expect(field(page, '描述')).toContainText('正在寫');
+  await both(page, 'adapt-3-running');
+  await expect(field(page, '標題').getByRole('button', { name: '用這句' })).toBeVisible();
+  await both(page, 'case-still-over');
+  await field(page, '標題').getByRole('button', { name: '用這句' }).click();
+  await expect(field(page, '標題')).toContainText('AI 填入');
+  await expect(field(page, '標題').getByRole('button', { name: '縮到 16 字' })).toBeVisible();
+  await both(page, 'case-still-used');
+  upstream.script('anthropic', json({ wechat_channels: { title: '朝南阳台种番茄的一百天' } }));
+  await field(page, '標題').getByRole('button', { name: '縮到 16 字' }).click();
+  await expect(field(page, '標題').getByRole('textbox')).toHaveValue('朝南阳台种番茄的一百天');
+  await both(page, 'adapt-4-done');
+  await field(page, '標題').getByRole('button', { name: /其他/ }).click();
+  await both(page, 'adapt-5-menu');
+  await page.keyboard.press('Escape');
+  await ai.locator('[data-sugg="cover"]').scrollIntoViewIfNeeded();
+  await both(page, 'video-covers');
 });
 
-test('QC-268 adapt shots: a 貼圖 work', async ({ desktop }) => {
-  test.setTimeout(120_000);
-  mkdirSync(OUT, { recursive: true });
-  const { page, backend } = desktop;
+test('an article: the tabs, 公眾號, and what can go wrong', async ({ desktop }) => {
+  test.setTimeout(240_000);
+  const { page, backend, upstream } = desktop;
   const c = backend.client;
-  await page.setViewportSize({ width: 1440, height: 900 });
+  const pic = (
+    await c.assets.upload({ data: await pngBytes(600, 800, '#C8452E'), filename: 'tomato.png' })
+  ).asset;
+  const work = await c.works.create({
+    title: '阳台种番茄的第一个夏天，从播种到第一批红果子',
+    markdown: BODY,
+    source: 'mac-app',
+    tags: ['阳台种菜', '番茄'],
+  });
+  const media = await c.works.attachMedia(work.id, pic.id);
+  await c.works.patch(work.id, {
+    base_revision: work.current_revision_id,
+    markdown: `${BODY}\n\n![番茄](${media.src})`,
+  });
+  await openAdapt(page, '阳台种番茄的第一个夏天');
+  await expect(pane(page)).toContainText('還沒設定 AI');
+  await both(page, 'case-no-ai');
   await c.ai.setKey('anthropic', 'fake-anthropic-key');
-  await c.ai.consent('anthropic', backend.ai.providerStatus('anthropic').notice.version);
+  await openAdapt(page, '阳台种番茄的第一个夏天');
+  await expect(pane(page)).not.toContainText('還沒設定 AI');
+  await tab(page, /小紅書/).click();
+  await both(page, 'adapt-13-article');
+  await tab(page, /公眾號/).click();
+  await both(page, 'adapt-14-wechat');
+  await field(page, '摘要').getByRole('button', { name: 'AI 填充' }).click();
+  await expect(page.getByRole('dialog', { name: /^第一次用/ })).toBeVisible();
+  await both(page, 'adapt-11-first-time');
+  upstream.script('anthropic', fail('anthropic', 400, 'bad'));
+  await page.getByRole('button', { name: /^同意並/ }).click();
+  await expect(field(page, '摘要')).toContainText('原來的內容沒動');
+  await both(page, 'case-timeout');
+  upstream.script('anthropic', fail('anthropic', 429, 'slow'));
+  await field(page, '摘要').getByRole('button', { name: '重試' }).click();
+  await expect(pane(page).locator('.fill-banner')).toBeVisible({ timeout: 60_000 });
+  await both(page, 'case-quota');
+
+  // The text changes while the AI writes: what was not written waits for a word.
+  upstream.script('anthropic', {
+    ...json({ wechat_mp: { summary: '六平米阳台，四棵番茄。' } }),
+    delayMs: 2500,
+  });
+  await pane(page).locator('.fill-banner').getByRole('button', { name: '繼續填' }).click();
+  await expect(field(page, '摘要')).toContainText('正在寫');
+  const now = await c.works.get(work.id);
+  await c.works.patch(work.id, {
+    base_revision: now.current_revision_id,
+    markdown: `${BODY}\n\n六月底收了第一批。`,
+  });
+  await expect(pane(page).locator('.fill-banner')).toContainText('正文剛改過');
+  await both(page, 'case-text-changed');
+
+  // A model nobody knows the price of.
+  await c.ai.patchPreferences({
+    last_models: { suggestions: { provider: 'anthropic', model: 'claude-new' } },
+  });
+  await page.reload();
+  await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
+  await tab(page, /視頻號/).click();
+  await openPlan(page);
+  await expect(plan(page)).toContainText('費用無法預估');
+  await both(page, 'case-unpriced');
+});
+
+test('a 貼圖: its own description on 小紅書', async ({ desktop }) => {
+  test.setTimeout(180_000);
+  const { page, backend, upstream } = desktop;
+  const c = backend.client;
+  await c.ai.setKey('anthropic', 'fake-anthropic-key');
   const images: string[] = [];
   for (const color of ['#B5442E', '#2E7A3C', '#C98A2B'])
     images.push(
       (await c.assets.upload({ data: await pngBytes(600, 800, color), filename: `${color}.png` }))
         .asset.id,
     );
-  const work = await c.works.create({ title: '阳台番茄收获记', type: 'image', source: 'mac-app' });
+  const work = await c.works.create({ title: '阳台收成', type: 'image', source: 'mac-app' });
   await c.works.patch(work.id, { base_revision: work.current_revision_id, images });
-  await switchToV2(page);
-  await page
-    .getByRole('navigation', { name: '主導航' })
-    .getByRole('button', { name: /^全部作品/ })
-    .first()
-    .click();
-  await page.locator('.card-grid .wcard').filter({ hasText: '阳台番茄收获记' }).first().click();
-  await expect(pane(page).getByRole('textbox', { name: '描述' })).toBeVisible();
-  await page.keyboard.press('Alt+Meta+Digit2');
-  await expect(pane(page).locator('.pd-bodyrow')).toBeVisible();
+  await openAdapt(page, '阳台收成');
   await showSideTab(page, 'AI');
-  await expect(page.getByRole('button', { name: '這幾張圖怎麼排順序？' })).toBeVisible();
-  for (const scheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme: scheme });
-    await pane(page).locator('.pd-title, [data-field="title"]').first().scrollIntoViewIfNeeded();
-    await page.screenshot({ path: path.join(OUT, `image-ai-${scheme}.png`) });
-    await pane(page).locator('.pd-bodyrow').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: path.join(OUT, `image-body-${scheme}.png`) });
-  }
+  await tab(page, /小紅書/).click();
+  await both(page, 'adapt-9-image-post');
+  await openPlan(page);
+  await plan(page).getByRole('radio', { name: '全部平台' }).click();
+  await expect(plan(page)).not.toContainText('正在估算費用');
+  await both(page, 'adapt-10-image-post-all');
+  await plan(page).getByRole('radio', { name: '小紅書' }).click();
+  await expect(plan(page)).not.toContainText('正在估算費用');
+  upstream.script(
+    'anthropic',
+    json({
+      work: { description: '六月底的第一批番茄，三棵矮生苗，一天摘一碗。' },
+      xiaohongshu: { tags: ['阳台种菜', '番茄', '收成'] },
+    }),
+  );
+  await plan(page)
+    .getByRole('button', { name: /^同意並開始填/ })
+    .click();
+  await expect(field(page, '描述').getByRole('textbox')).toHaveValue(/第一批番茄/);
+  await both(page, 'image-done');
 });

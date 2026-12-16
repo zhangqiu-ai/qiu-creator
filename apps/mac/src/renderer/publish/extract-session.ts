@@ -2,18 +2,30 @@ import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
 import {
   ExtractFieldResultSchema,
   ExtractPublishDataResultSchema,
+  WorkTextFieldResultSchema,
   platformFields,
   type AiJobRecord,
   type AiModelChoice,
   type AiProviderStatus,
   type ExtractFieldResult,
+  type ExtractEstimateResponse,
   type ExtractInstruction,
+  type ExtractPublishDataRequest,
   type Platform,
   type PublishField,
   type UndoVariantChange,
+  type WorkTextFieldResult,
 } from '@qiu-creator/contracts';
 import { interfaceLanguage } from '../ai-library.js';
-import { blockOf, JobWatch, messageOf, type AiBlock, type AiProviders } from '../ai-session.js';
+import {
+  blockOf,
+  JobWatch,
+  messageOf,
+  pickService,
+  serviceAgreed,
+  type AiBlock,
+  type AiProviders,
+} from '../ai-session.js';
 import { t } from '../i18n.js';
 import { aiWriteOf } from './publish-model.js';
 
@@ -23,6 +35,64 @@ import { aiWriteOf } from './publish-model.js';
  * (the platform's session picks them up from `work.variant_changed`); this
  * keeps the run's progress for the cards, 停止, and what 撤銷／重做 need.
  */
+
+/** One platform's fields in a fill (QC-268). */
+export interface FillTarget {
+  platform: Platform;
+  fields: PublishField[];
+}
+
+/** One request to the service, in the App's words; `fillRequest` writes it out (QC-268). */
+export interface FillAsk {
+  targets: readonly FillTarget[];
+  /** Also the work's own description (a 貼圖's 描述 on 小紅書), on the revision the person saw. */
+  description?: { base: string };
+  instruction?: ExtractInstruction;
+  explicit?: boolean;
+  another?: boolean;
+  targetChars?: number;
+  /** 縮到 N 字再用: this text is shortened, not the field's. */
+  sourceText?: string;
+  titleOnly?: boolean;
+  /** The person agreed to this upload just now. */
+  analyzeVideo?: boolean;
+  useImages?: boolean;
+}
+
+/** The service and the model a fill goes to; `agreed`: its notice was confirmed. */
+export interface FillService {
+  provider: AiProviderStatus;
+  model: string;
+  agreed: boolean;
+}
+
+export function fillRequest(ask: FillAsk, service: FillService): ExtractPublishDataRequest {
+  const [first] = ask.targets;
+  const one = ask.targets.length === 1 && ask.description === undefined ? first : undefined;
+  return {
+    platform: first?.platform ?? 'xiaohongshu',
+    ...(one === undefined
+      ? { targets: ask.targets.map((x) => ({ platform: x.platform, fields: [...x.fields] })) }
+      : { fields: [...one.fields] }),
+    ...(ask.description === undefined
+      ? {}
+      : { work_fields: ['description' as const], base_revision: ask.description.base }),
+    provider: service.provider.provider,
+    ...(service.model === '' ? {} : { model: service.model }),
+    ...(ask.instruction === undefined ? {} : { instruction: ask.instruction }),
+    ...(ask.explicit === true ? { explicit: true } : {}),
+    ...(ask.another === true ? { another: true } : {}),
+    ...(ask.targetChars === undefined ? {} : { target_chars: ask.targetChars }),
+    ...(ask.sourceText === undefined ? {} : { source_text: ask.sourceText }),
+    ...(ask.titleOnly === true ? { title_only: true } : {}),
+    ...(ask.analyzeVideo === true ? { analyze_video: { upload_confirmed: true as const } } : {}),
+    ...(ask.useImages === false ? { use_images: false } : {}),
+    interface_language: interfaceLanguage(),
+  };
+}
+
+/** A fill's field with its platform (older services leave it out of one-platform runs). */
+export type RunField = ExtractFieldResult & { platform: Platform };
 
 export interface ExtractFailure {
   code: string | null;
@@ -34,11 +104,19 @@ export interface ExtractState {
   /** Which AI is ready (null until read, or when none is: see `block`). */
   provider: AiProviderStatus | null;
   block: AiBlock | null;
+  /** v2 (QC-268): who a fill goes to, with its model; null until read, or without any key. */
+  service: FillService | null;
   phase: 'idle' | 'running' | 'done' | 'failed' | 'cancelled';
   platform: Platform | null;
   jobId: string | null;
   /** Each field of the run as it goes (pending → running → written／skipped／unchanged／failed). */
-  fields: ExtractFieldResult[];
+  fields: RunField[];
+  /** The work's own description, when the run writes it (QC-268). */
+  description: WorkTextFieldResult | null;
+  /** The work revision before the run wrote the description. */
+  beforeWork: string | null;
+  /** Waiting for the video to be analysed first. */
+  analysing: boolean;
   /** The platform's revision before the run's first write (全部撤銷). */
   beforeRevision: number | null;
   /** The work has no picture: the cover card offers AI 生成. */
@@ -63,6 +141,33 @@ function withoutFields(
   return out;
 }
 
+const pendingField = (platform: Platform, field: PublishField): RunField => ({
+  platform,
+  field,
+  status: 'pending',
+  reason: null,
+  revision: null,
+  error_code: null,
+});
+
+const PENDING_DESCRIPTION: WorkTextFieldResult = {
+  field: 'description',
+  status: 'pending',
+  reason: null,
+  error_code: null,
+  revision_id: null,
+};
+
+/** Left to do: it failed, the run ended before it, or the text changed meanwhile. */
+export function isUnfinished(f: { status: string; error_code: string | null }): boolean {
+  return (
+    f.status === 'pending' ||
+    f.status === 'running' ||
+    f.status === 'failed' ||
+    f.error_code === 'source_changed'
+  );
+}
+
 /** The progress record's reason, as the result schema knows it. */
 function reasonOf(value: string | null): ExtractFieldResult['reason'] {
   const parsed = ExtractFieldResultSchema.shape.reason.safeParse(value);
@@ -72,10 +177,14 @@ function reasonOf(value: string | null): ExtractFieldResult['reason'] {
 const INITIAL: ExtractState = {
   provider: null,
   block: null,
+  service: null,
   phase: 'idle',
   platform: null,
   jobId: null,
   fields: [],
+  description: null,
+  beforeWork: null,
+  analysing: false,
   beforeRevision: null,
   noImage: false,
   failure: null,
@@ -102,6 +211,11 @@ export class ExtractSession {
   private readonly listeners = new Set<() => void>();
   private watch: JobWatch | null = null;
   private disposed = false;
+  /** The requests of the run on screen, the one under way, and the jobs they made (QC-268). */
+  private asks: readonly FillAsk[] = [];
+  private at = 0;
+  private jobs: { id: string; platforms: Platform[] }[] = [];
+  private service: FillService | null = null;
 
   constructor(
     private readonly client: CreatorHubClient,
@@ -135,6 +249,54 @@ export class ExtractSession {
     }
   }
 
+  /**
+   * v2 (QC-268): who a fill would go to with this model, also before its notice was agreed to.
+   * `fresh` asks the service again (back from the settings, or after an agreement elsewhere).
+   */
+  async loadService(model: AiModelChoice | null, fresh = false): Promise<FillService | null> {
+    if (fresh) this.providers.invalidate();
+    try {
+      const found = pickService(await this.providers.list(), model?.provider ?? null);
+      const service =
+        found === null
+          ? null
+          : {
+              provider: found,
+              model:
+                model?.provider === found.provider && model.model !== ''
+                  ? model.model
+                  : found.text_model,
+              agreed: found.ready,
+            };
+      this.set({ service, provider: found, block: found === null ? 'key' : null });
+      return service;
+    } catch {
+      // Offline: the host says so.
+      return this.state.service;
+    }
+  }
+
+  /** 同意: the notice of this service, as shown; nothing is sent to it before. */
+  async agree(provider: AiProviderStatus): Promise<boolean> {
+    const { version, credential_id: credential } = provider.notice;
+    const now = await this.client.ai.consent(provider.provider, version, credential);
+    this.providers.invalidate();
+    const { service } = this.state;
+    if (service?.provider.provider === now.provider)
+      this.set({ service: { ...service, provider: now, agreed: now.ready }, provider: now });
+    serviceAgreed();
+    return now.ready;
+  }
+
+  /** The most these requests can cost and what they write from; null when the service cannot say. */
+  async estimate(ask: FillAsk, service: FillService): Promise<ExtractEstimateResponse | null> {
+    try {
+      return await this.client.ai.estimateExtract(this.workId, fillRequest(ask, service));
+    } catch {
+      return null;
+    }
+  }
+
   /** Extract `fields` (all of the platform's when absent) with the remembered model. */
   async start(
     platform: Platform,
@@ -142,29 +304,16 @@ export class ExtractSession {
     fields?: PublishField[],
     ask: ExtractAsk = {},
   ): Promise<void> {
-    if (this.state.phase === 'running') return;
-    this.stopWatch();
-    // A new run starts afresh for what it writes.
-    const undone = {
-      ...this.state.undone,
-      [platform]: withoutFields(this.state.undone[platform], fields ?? PUBLISH_FIELDS),
-    };
-    this.set({
-      phase: 'running',
-      platform,
-      jobId: null,
-      fields: (fields ?? platformFields(platform)).map((field) => ({
-        field,
-        status: 'pending',
-        reason: null,
-        revision: null,
-        error_code: null,
-      })),
-      beforeRevision: null,
-      noImage: false,
-      failure: null,
-      undone,
-    });
+    if (this.isRunning()) return;
+    const { targetChars, ...rest } = ask;
+    const asks: FillAsk[] = [
+      {
+        targets: [{ platform, fields: fields ?? platformFields(platform) }],
+        ...rest,
+        ...(targetChars === undefined ? {} : { targetChars }),
+      },
+    ];
+    this.begin(asks);
     let picked: Awaited<ReturnType<AiProviders['pick']>>;
     try {
       picked = await this.providers.pick(model?.provider ?? null);
@@ -176,24 +325,135 @@ export class ExtractSession {
       this.set({ phase: 'idle', block: picked.block, provider: null });
       return;
     }
-    const chosen =
-      model != null && model.provider === picked.provider.provider && model.model !== ''
-        ? model.model
-        : null;
-    try {
-      const { job } = await this.client.ai.extract(this.workId, {
-        platform,
-        provider: picked.provider.provider,
-        ...(chosen === null ? {} : { model: chosen }),
-        ...(fields === undefined ? {} : { fields }),
-        ...(ask.instruction === undefined ? {} : { instruction: ask.instruction }),
-        ...(ask.explicit === true ? { explicit: true } : {}),
-        ...(ask.targetChars === undefined ? {} : { target_chars: ask.targetChars }),
-        interface_language: interfaceLanguage(),
+    const { provider } = picked;
+    this.service = {
+      provider,
+      model: model?.provider === provider.provider ? model.model : '',
+      agreed: true,
+    };
+    await this.submit();
+  }
+
+  /**
+   * v2 (QC-268): these requests one after another, as one run: one progress, one 全部撤銷. A
+   * field the person changed needs a request of its own, so there can be several.
+   */
+  async fill(asks: readonly FillAsk[], service: FillService): Promise<void> {
+    if (asks.length === 0 || this.isRunning()) return;
+    this.begin(asks);
+    this.service = service;
+    await this.submit();
+  }
+
+  /**
+   * 繼續填／照新的正文填: what the run left, in the same run. `base` is the work's revision now.
+   * An upload is never repeated here: each one is agreed to on its own.
+   */
+  async resume(service: FillService, base: string | null): Promise<void> {
+    if (this.isRunning()) return;
+    const { fields, description } = this.state;
+    const left = (p: Platform, f: PublishField) =>
+      fields.some((x) => x.platform === p && x.field === f && isUnfinished(x));
+    const asks = this.asks.flatMap((ask): FillAsk[] => {
+      const { description: wanted, ...rest } = ask;
+      delete rest.analyzeVideo;
+      const targets = ask.targets.flatMap((x) => {
+        const open = x.fields.filter((f) => left(x.platform, f));
+        return open.length === 0 ? [] : [{ platform: x.platform, fields: open }];
       });
-      this.set({ jobId: job.id, provider: picked.provider, block: null });
-      this.onJob(job);
-      if (this.isRunning()) this.follow(job.id);
+      const text =
+        wanted !== undefined && base !== null && description !== null && isUnfinished(description);
+      if (targets.length === 0 && !text) return [];
+      return [{ ...rest, targets, ...(text ? { description: { base } } : {}) }];
+    });
+    if (asks.length === 0) return;
+    this.stopWatch();
+    this.asks = asks;
+    this.at = 0;
+    this.service = service;
+    this.set({
+      phase: 'running',
+      jobId: null,
+      analysing: false,
+      failure: null,
+      fields: fields.map((f) =>
+        left(f.platform, f.field) ? pendingField(f.platform, f.field) : f,
+      ),
+      ...(description !== null && isUnfinished(description)
+        ? { description: PENDING_DESCRIPTION }
+        : {}),
+    });
+    await this.submit();
+  }
+
+  /** A run still going from before this window was open (QC-268). */
+  async pickUp(): Promise<void> {
+    let job: AiJobRecord | undefined;
+    try {
+      const { items } = await this.client.ai.jobs({ work_id: this.workId, limit: 20 });
+      job = items.find(
+        (x) => x.task?.type === 'platform_extract' && ['queued', 'running'].includes(x.status),
+      );
+    } catch {
+      return;
+    }
+    if (job?.task?.type !== 'platform_extract' || this.isRunning() || this.disposed) return;
+    const { task } = job;
+    this.begin([
+      {
+        targets:
+          task.targets ??
+          (task.platforms ?? [task.platform]).map((platform) => ({
+            platform,
+            fields: task.fields.filter((f) => platformFields(platform).includes(f)),
+          })),
+        ...(task.work_fields?.includes('description') === true && task.base_revision !== undefined
+          ? { description: { base: task.base_revision } }
+          : {}),
+        ...(task.title_only === true ? { titleOnly: true } : {}),
+      },
+    ]);
+    this.accept(job);
+  }
+
+  private begin(asks: readonly FillAsk[]): void {
+    this.stopWatch();
+    this.asks = asks;
+    this.at = 0;
+    this.jobs = [];
+    const targets = asks.flatMap((a) => a.targets);
+    // A new run starts afresh for what it writes.
+    const undone = { ...this.state.undone };
+    for (const x of targets) undone[x.platform] = withoutFields(undone[x.platform], x.fields);
+    this.set({
+      phase: 'running',
+      platform: targets[0]?.platform ?? null,
+      jobId: null,
+      fields: targets.flatMap((x) => x.fields.map((f) => pendingField(x.platform, f))),
+      description: asks.some((a) => a.description !== undefined) ? PENDING_DESCRIPTION : null,
+      beforeWork: null,
+      analysing: false,
+      beforeRevision: null,
+      noImage: false,
+      failure: null,
+      undone,
+    });
+  }
+
+  /** Send the request the run is at. */
+  private async submit(): Promise<void> {
+    const ask = this.asks[this.at];
+    if (ask === undefined || this.service === null) return;
+    const { service } = this;
+    try {
+      const { job } = await this.client.ai.extract(this.workId, fillRequest(ask, service));
+      if (!this.isRunning()) {
+        // 停止 was pressed while the request was out.
+        void this.client.ai.stop(job.id).catch(() => undefined);
+        return;
+      }
+      this.set({ provider: service.provider, block: null });
+      this.accept(job);
     } catch (err) {
       const block = blockOf(err);
       if (block !== null) {
@@ -201,8 +461,31 @@ export class ExtractSession {
         this.set({ phase: 'idle', block, provider: null });
         return;
       }
-      this.set({ phase: 'failed', failure: { code: null, message: messageOf(err) } });
+      this.set({
+        phase: 'failed',
+        failure: {
+          code: err instanceof ApiError ? (err.code ?? null) : null,
+          message: messageOf(err),
+        },
+      });
     }
+  }
+
+  private accept(job: AiJobRecord): void {
+    const platforms = this.asks[this.at]?.targets.map((x) => x.platform) ?? [];
+    this.jobs.push({ id: job.id, platforms });
+    this.set({ jobId: job.id });
+    this.onJob(job);
+    if (this.isRunning() && this.state.jobId === job.id) this.follow(job.id);
+  }
+
+  /** What a job says of its fields, over what the run knew of them. */
+  private merge(news: readonly RunField[]): RunField[] {
+    const same = (a: RunField, b: RunField) => a.platform === b.platform && a.field === b.field;
+    return [
+      ...this.state.fields.map((f) => news.find((x) => same(x, f)) ?? f),
+      ...news.filter((x) => !this.state.fields.some((f) => same(x, f))),
+    ];
   }
 
   /** A method, so checks after an await are not narrowed away. */
@@ -234,30 +517,45 @@ export class ExtractSession {
 
   private onJob(job: AiJobRecord): void {
     if (this.state.jobId !== job.id) return;
-    const live = job.progress?.fields;
-    if (live !== undefined) {
+    const one = this.asks[this.at]?.targets[0]?.platform ?? this.state.platform ?? 'xiaohongshu';
+    const { progress } = job;
+    if (progress?.fields !== undefined) {
       this.set({
-        fields: live.map((f) => ({
-          field: f.field,
-          status: f.status,
-          reason: reasonOf(f.reason),
-          revision: f.revision,
-          error_code: f.error_code,
-        })),
+        fields: this.merge(
+          progress.fields.map((f) => ({
+            platform: f.platform ?? one,
+            field: f.field,
+            status: f.status,
+            reason: reasonOf(f.reason),
+            revision: f.revision,
+            error_code: f.error_code,
+          })),
+        ),
       });
     }
+    const text = progress?.work_fields?.find((f) => f.field === 'description');
+    if (text !== undefined) {
+      const parsed = WorkTextFieldResultSchema.safeParse(text);
+      if (parsed.success) this.set({ description: parsed.data });
+    }
+    this.set({
+      analysing:
+        progress?.analysis_job_id !== undefined &&
+        this.state.fields.every((f) => f.status !== 'running' && f.status !== 'written'),
+    });
     switch (job.status) {
       case 'queued':
       case 'running':
         return;
       case 'cancelled':
         this.stopWatch();
-        this.set({ phase: 'cancelled' });
+        this.set({ phase: 'cancelled', analysing: false });
         return;
       case 'failed':
         this.stopWatch();
         this.set({
           phase: 'failed',
+          analysing: false,
           failure: {
             code: job.error_code,
             message: t('ai.generateFailed'),
@@ -273,17 +571,25 @@ export class ExtractSession {
     if (!parsed.success) {
       this.set({
         phase: 'failed',
+        analysing: false,
         failure: { code: 'invalid_output', message: t('ai.failInvalidOutput') },
       });
       return;
     }
     const r = parsed.data;
     this.set({
-      phase: 'done',
-      fields: r.fields,
-      beforeRevision: r.before_revision,
-      noImage: r.cover_choice === null && r.fields.some((f) => f.reason === 'no_image'),
+      fields: this.merge(r.fields.map((f) => ({ ...f, platform: f.platform ?? r.platform }))),
+      description: r.work_fields?.find((f) => f.field === 'description') ?? this.state.description,
+      beforeWork: this.state.beforeWork ?? r.before_work_revision ?? null,
+      beforeRevision: this.state.beforeRevision ?? r.before_revision,
+      noImage:
+        this.state.noImage ||
+        (r.cover_choice === null && r.fields.some((f) => f.reason === 'no_image')),
+      analysing: false,
     });
+    this.at += 1;
+    if (this.at < this.asks.length) void this.submit();
+    else this.set({ phase: 'done' });
   }
 
   /** 停止: what was written stays. */
@@ -298,13 +604,21 @@ export class ExtractSession {
         // Already over: the next read says so.
       }
     }
-    if (this.state.phase === 'running') this.set({ phase: 'cancelled' });
+    if (this.state.phase === 'running') this.set({ phase: 'cancelled', analysing: false });
   }
 
   /** Take the run's notice away (nothing changes on the platform). */
   dismiss(): void {
     if (this.state.phase === 'running') return;
-    this.set({ phase: 'idle', fields: [], beforeRevision: null, failure: null, noImage: false });
+    this.set({
+      phase: 'idle',
+      fields: [],
+      description: null,
+      beforeWork: null,
+      beforeRevision: null,
+      failure: null,
+      noImage: false,
+    });
   }
 
   /**
@@ -322,7 +636,7 @@ export class ExtractSession {
     if (r === 'done' || r === 'kept') {
       // Only fields that went back can be redone: one changed since stays the person's.
       const written = this.state.fields.filter(
-        (f) => f.status === 'written' && reverted.includes(f.field),
+        (f) => f.platform === platform && f.status === 'written' && reverted.includes(f.field),
       );
       const mine: Partial<Record<PublishField, number>> = {};
       for (const f of written) if (f.revision !== null) mine[f.field] = f.revision;
@@ -337,14 +651,88 @@ export class ExtractSession {
   }
 
   /**
+   * v2 (QC-268) 全部撤銷 across the run's platforms, and the work's description: what changed
+   * since stays. `baseOf` is each platform's revision now.
+   */
+  async undoRun(baseOf: (platform: Platform) => number): Promise<RevertResult> {
+    const bases = new Map<Platform, number>();
+    const back: { platform: Platform; field: PublishField }[] = [];
+    const outcomes: RevertResult[] = [];
+    for (const job of [...this.jobs].reverse()) {
+      const platforms = job.platforms.filter((p) =>
+        this.state.fields.some((f) => f.platform === p && f.status === 'written'),
+      );
+      if (platforms.length === 0) continue;
+      try {
+        const { items } = await this.client.variants.undo(this.workId, {
+          changes: platforms.map((platform) => ({
+            platform,
+            base_revision: bases.get(platform) ?? baseOf(platform),
+            ai_job_id: job.id,
+          })),
+        });
+        for (const item of items) {
+          if (item.variant !== null) bases.set(item.platform, item.variant.revision);
+          if (item.error !== null) outcomes.push('conflict');
+          else if (item.fields.length > 0)
+            outcomes.push(item.fields.every((f) => f.result === 'kept_changed') ? 'kept' : 'done');
+          for (const f of item.fields)
+            if (f.result === 'reverted') back.push({ platform: item.platform, field: f.field });
+        }
+      } catch (err) {
+        outcomes.push(err instanceof ApiError && err.status === 409 ? 'conflict' : 'failed');
+      }
+    }
+    if (this.state.description?.status === 'written') outcomes.push(await this.undoDescription());
+    const undone = { ...this.state.undone };
+    for (const { platform, field } of back) {
+      const revision = this.state.fields.find(
+        (f) => f.platform === platform && f.field === field,
+      )?.revision;
+      if (revision != null) undone[platform] = { ...undone[platform], [field]: revision };
+    }
+    this.set({ undone });
+    const bad = outcomes.find((o) => o === 'failed' || o === 'conflict');
+    if (bad !== undefined) return bad;
+    this.dismiss();
+    return outcomes.length > 0 && outcomes.every((o) => o === 'kept') ? 'kept' : 'done';
+  }
+
+  /** The work's description back to before the AI wrote it, unless the work changed since. */
+  async undoDescription(): Promise<RevertResult> {
+    const { description, beforeWork } = this.state;
+    if (description?.revision_id == null || beforeWork === null) return 'failed';
+    try {
+      await this.client.works.restore(this.workId, beforeWork, {
+        base_revision: description.revision_id,
+      });
+      this.set({ description: null });
+      return 'done';
+    } catch (err) {
+      return err instanceof ApiError && err.status === 409 ? 'kept' : 'failed';
+    }
+  }
+
+  /** What failed is settled: the person took the AI's text (用這句), or wrote the field themselves. */
+  settle(platform: Platform, field: PublishField): void {
+    const left = this.state.fields.filter(
+      (f) => f.platform !== platform || f.field !== field || f.status !== 'failed',
+    );
+    if (left.length !== this.state.fields.length) this.set({ fields: left });
+  }
+
+  settleDescription(): void {
+    if (this.state.description?.status === 'failed') this.set({ description: null });
+  }
+
+  /**
    * 撤銷 one field an AI wrote: back to before that write (found in the
    * history when this run is not the one on screen), unless it changed since.
    */
   async undoField(platform: Platform, field: PublishField, base: number): Promise<RevertResult> {
-    const fromRun =
-      this.state.platform === platform
-        ? this.state.fields.find((f) => f.field === field && f.status === 'written')?.revision
-        : undefined;
+    const fromRun = this.state.fields.find(
+      (f) => f.platform === platform && f.field === field && f.status === 'written',
+    )?.revision;
     let aiRevision = fromRun ?? null;
     if (aiRevision === null) {
       try {

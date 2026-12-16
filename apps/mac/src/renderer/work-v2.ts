@@ -39,6 +39,24 @@ export interface EditorReport {
   saveError?: string;
 }
 
+/**
+ * What 適配 shows and can do, for a panel beside it (QC-268): a video's suggestions are shortened
+ * to the platform, shown as used, and taken back through 適配's own AI.
+ */
+export interface AdaptAi {
+  platform: Platform;
+  /** AI cannot be asked now. */
+  off: boolean;
+  /** Something is being written. */
+  busy: boolean;
+  title: { text: string; ai: boolean };
+  summary: { text: string; ai: boolean };
+  /** The cover's time in the video, when it is a frame. */
+  frame: number | null;
+  shorten: (field: 'title' | 'summary', text: string, anchor: HTMLElement, label: string) => void;
+  undo: (field: 'title' | 'summary') => void;
+}
+
 /** What the status bar can ask of a work's editor (QC-161 M3); not state, never emitted. */
 export interface EditorCommands {
   setView?: (view: 'visual' | 'source') => void;
@@ -75,6 +93,7 @@ export interface PlatformReport {
 }
 
 export class WorkFrameStore {
+  private readonly adaptAis = new Map<string, AdaptAi>();
   private modes: Map<string, WorkMode>;
   private reports = new Map<string, EditorReport>();
   private platforms = new Map<string, readonly PlatformReport[]>();
@@ -176,6 +195,18 @@ export class WorkFrameStore {
     const old = this.platforms.get(workId);
     if (old !== undefined && JSON.stringify(old) === JSON.stringify(list)) return;
     this.platforms.set(workId, list);
+    this.emit();
+  }
+
+  /** 適配's AI for the panels beside it (QC-268); null while there is none. */
+  adaptAi(workId: string): AdaptAi | null {
+    return this.adaptAis.get(workId) ?? null;
+  }
+
+  setAdaptAi(workId: string, value: AdaptAi | null): void {
+    if (value === null) {
+      if (!this.adaptAis.delete(workId)) return;
+    } else this.adaptAis.set(workId, value);
     this.emit();
   }
 
@@ -323,6 +354,7 @@ export class WorkFrameStore {
 
   forget(workId: string): void {
     this.commands.delete(workId);
+    this.adaptAis.delete(workId);
     this.extracts.delete(workId);
     this.reports.delete(workId);
     this.platforms.delete(workId);
