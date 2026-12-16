@@ -48,7 +48,7 @@ import { WorkMetaSheet } from '../components/WorkMetaSheet';
 import { useLocale, t, type MessageKey } from '../i18n';
 import { ApiError, formatApiError } from '../lib/client';
 import { coverAspectRatioLabel, defaultAspectRatioForPlatform } from '../lib/coverHelpers';
-import { countChars, formatRelativeTime, platformLabel, PLATFORM_ORDER } from '../lib/format';
+import { countChars, formatRelativeTime, platformLabel, platformsForWorkType } from '../lib/format';
 import {
   hapticError,
   hapticLight,
@@ -185,6 +185,12 @@ export function WorkDetailScreen({
 
   // Stage 2: Adapt (4-platform variants)
   const [platform, setPlatform] = useState<CreatorPlatform>('xiaohongshu');
+  const workType = work?.type;
+  useEffect(() => {
+    if (workType === undefined) return;
+    const allowed = platformsForWorkType(workType);
+    if (!allowed.includes(platform)) setPlatform(allowed[0] ?? 'xiaohongshu');
+  }, [workType, platform]);
   const [variants, setVariants] = useState<VariantView[]>([]);
   const [variantTitle, setVariantTitle] = useState('');
   const [variantSummary, setVariantSummary] = useState('');
@@ -1420,7 +1426,7 @@ export function WorkDetailScreen({
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.platformTabs}
                 >
-                  {PLATFORM_ORDER.map((p) => {
+                  {platformsForWorkType(work.type).map((p) => {
                     const selected = p === platform;
                     return (
                       <Pressable
@@ -1876,7 +1882,7 @@ export function WorkDetailScreen({
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.platformTabs}
               >
-                {PLATFORM_ORDER.map((p) => {
+                {platformsForWorkType(work.type).map((p) => {
                   const selected = p === platform;
                   return (
                     <Pressable
