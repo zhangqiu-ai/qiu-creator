@@ -184,3 +184,75 @@ test('v2 發布檢查：封面是視頻的一格時，清單裡看得到那一�
   const frame = row(page, 'cover').getByRole('img', { name: /封面/ });
   await expect(frame).toHaveAttribute('src', /^data:image\/jpeg/);
 });
+
+test('v2 發布的手機預覽：平台有自己的描述就顯示它，沒有才顯示作品的（QC-268）', async ({
+  desktop,
+}) => {
+  test.setTimeout(120_000);
+  const { page, backend } = desktop;
+  const c = backend.client;
+  const OWN = '四棵番茄，一个夏天。';
+  const picture = (
+    await c.assets.upload({ data: await pngBytes(900, 1200, '#B5442E'), filename: 'tomato.png' })
+  ).asset;
+  const SOURCE = '三月播种，六月收到第一批红番茄。';
+  const article = await c.works.create({
+    title: '阳台番茄长文',
+    markdown: SOURCE,
+    source: 'mac-app',
+  });
+  const post = await c.works.create({ title: '阳台番茄贴图', type: 'image', source: 'mac-app' });
+  await c.works.patch(post.id, {
+    base_revision: post.current_revision_id,
+    description: SOURCE,
+    images: [picture.id],
+  });
+  const video = await c.works.create({
+    title: '阳台番茄视频',
+    type: 'video',
+    description: SOURCE,
+    source: 'mac-app',
+  });
+  for (const w of [article, post, video])
+    await c.variants.patch(w.id, 'douyin', { base_revision: 0, summary: OWN });
+  await c.variants.patch(article.id, 'wechat_mp', { base_revision: 0, summary: OWN });
+
+  const body = pane(page).locator('.v2-stage [data-screen="body"]');
+  const follows = body.getByText('正文跟隨左邊原稿');
+  for (const title of ['阳台番茄长文', '阳台番茄贴图', '阳台番茄视频']) {
+    await test.step(title, async () => {
+      await openPublish(page, title, /抖音/);
+      await pane(page).locator('.v2-stage').getByRole('tab', { name: '正文' }).click();
+      await expect(body).toContainText(OWN);
+      await expect(body).not.toContainText(SOURCE);
+      await expect(follows).toHaveCount(0);
+      await tab(page, /視頻號/).click();
+      await expect(body).toContainText(SOURCE);
+      await expect(body).not.toContainText(OWN);
+      await expect(follows).toHaveCount(1);
+    });
+  }
+  await test.step('公眾號：摘要和正文分開，正文仍是原稿', async () => {
+    await openPublish(page, '阳台番茄长文', /公眾號/);
+    await pane(page).locator('.v2-stage').getByRole('tab', { name: '正文' }).click();
+    await expect(body).toContainText(SOURCE);
+    await expect(body).not.toContainText(OWN);
+  });
+});
+
+test('v2 發布檢查：音樂署名放不下時說要自己補（QC-268）', async ({ desktop }) => {
+  test.setTimeout(120_000);
+  const { page, backend, upstream } = desktop;
+  await agree(desktop);
+  await backend.client.works.create({
+    title: '竹林散步',
+    type: 'video',
+    description: `清晨的竹林，人少光也好。\n\n配乐：${'曲'.repeat(990)}`,
+    source: 'mac-app',
+  });
+  await openPublish(page, '竹林散步', /抖音/);
+  upstream.script('anthropic', json({ douyin: { summary: '清晨先去竹林。' } }));
+  await row(page, 'summary').getByRole('button', { name: 'AI 填充' }).click();
+  await expect(row(page, 'summary')).toContainText('清晨先去竹林。');
+  await expect(row(page, 'summary')).toContainText('音樂署名沒有附上，請自己補');
+});

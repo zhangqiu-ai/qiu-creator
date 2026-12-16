@@ -10,11 +10,6 @@ export type DraftLength = keyof typeof DRAFT_LENGTHS;
 /** How much more 接著往下寫 asks for. */
 export const GO_ON_CHARS = 500;
 
-/** What an AI draft left for the person to fill in (「【待補充：…】」), in either script. */
-export function gapsLeft(markdown: string): number {
-  return markdown.match(/\u3010\u5f85[\u88dc\u8865]\u5145[^\u3011\n]*\u3011/g)?.length ?? 0;
-}
-
 /** What is asked of a rewrite, without who it goes to. */
 export type WritingAsk = Omit<RewriteRequest, 'provider' | 'model' | 'interface_language'>;
 

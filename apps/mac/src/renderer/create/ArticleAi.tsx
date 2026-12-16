@@ -1,5 +1,5 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
-import type { AiModelChoice, RewriteMode } from '@qiu-creator/contracts';
+import { placeholderCount, type AiModelChoice, type RewriteMode } from '@qiu-creator/contracts';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@ui-sdk/react/menu';
 import {
   SegmentedControl,
@@ -37,7 +37,6 @@ import type { WorkSession } from '../work-session.js';
 import { insertedIndex, PicturePopover, usePictureJob } from './Picture.js';
 import {
   DRAFT_LENGTHS,
-  gapsLeft,
   GO_ON_CHARS,
   WritingService,
   type DraftLength,
@@ -373,7 +372,7 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
         }
       : { text: t('create.rewrote'), tone: 'ok', undo: true };
   })();
-  const gaps = kind === 'draft' && said?.undo === true ? gapsLeft(markdown) : 0;
+  const gaps = kind === 'draft' && said?.undo === true ? placeholderCount(markdown) : 0;
   const note = said !== null && (
     <div className="cr-note" data-tone={said.tone} role={said.tone === 'bad' ? 'alert' : 'status'}>
       {said.tone === 'run' ? (

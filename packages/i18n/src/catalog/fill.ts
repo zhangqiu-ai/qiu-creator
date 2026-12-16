@@ -31,6 +31,7 @@ export const fill = defineMessages({
     sharedNote: '寫進原稿，各平台共用',
     overTarget: '比建議長，仍可發布',
     offTarget: '和建議的寫法不同，仍可發布',
+    creditsLeft: '音樂署名沒有附上，請自己補',
     offerTitle: '改了幾次，最短還是 {count} 字',
     offerTags: '改了幾次，最少還是 {count} 個',
     offerBody: '原來的{field}沒有動。可以先用這句，再自己刪 {over} 字。',
@@ -175,6 +176,7 @@ export const fill = defineMessages({
     sharedNote: '写进原稿，各平台共用',
     overTarget: '比建议长，仍可发布',
     offTarget: '和建议的写法不同，仍可发布',
+    creditsLeft: '音乐署名没有附上，请自己补',
     offerTitle: '改了几次，最短还是 {count} 字',
     offerTags: '改了几次，最少还是 {count} 个',
     offerBody: '原来的{field}没有动。可以先用这句，再自己删 {over} 字。',
@@ -319,6 +321,7 @@ export const fill = defineMessages({
     sharedNote: 'Saved to the original, shared by all platforms',
     overTarget: 'Longer than recommended, still fine to publish',
     offTarget: 'Not as recommended, still fine to publish',
+    creditsLeft: 'Music credits were left out; add them yourself',
     offerTitle: 'After several tries, the shortest is still {count} characters',
     offerTags: 'After several tries, there are still {count} tags',
     offerBody:

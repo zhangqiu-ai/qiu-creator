@@ -1,3 +1,4 @@
+import { ApiError } from '@qiu-creator/api-client';
 import { PUBLISH_ERROR_SEGMENT, type CreatePublicationRequest } from '@qiu-creator/contracts';
 import { useCallback, useRef, useEffect, useState, type ReactNode } from 'react';
 import { errorText, t } from '../i18n.js';
@@ -66,6 +67,9 @@ export interface SendFailure {
 /** A request the service turned down before starting (409, cover_missing…): a card when it has a code. */
 function requestError(err: unknown): SendFailure {
   const code = errorCode(err);
+  const gaps = err instanceof ApiError ? err.body?.error.details?.['placeholders'] : undefined;
+  if (typeof gaps === 'number')
+    return { card: null, text: t('workV2.checkPlaceholders', { count: gaps }) };
   if (code === null) return { card: null, text: errorText(err) };
   return {
     card: {

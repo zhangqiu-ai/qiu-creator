@@ -78,6 +78,10 @@
 .fill-bad > svg {
   flex: none;
 }
+.fill-mark--do,
+.pcheck__detail--do {
+  color: var(--ui-status-warning);
+}
 :root[data-shell='v2'] .pd .pd-input--writing {
   border-color: var(--ui-accent-ai);
   box-shadow: 0 0 0 3px var(--ui-ai-soft);

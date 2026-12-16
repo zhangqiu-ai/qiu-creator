@@ -64,6 +64,8 @@ export interface PhoneModel {
   images: PhoneField<readonly PhoneImage[]> & { limit: number | null };
   tags: PhoneField<readonly string[]> & { limit: number | null };
   body: PhoneBody;
+  /** The platform's own 描述 stands where the body does (抖音, 視頻號): it does not follow the source. */
+  ownText: boolean;
   /** Index into `body.blocks` the editor caret is in (follow highlight), or null. */
   current: number | null;
   /**

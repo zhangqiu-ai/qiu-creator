@@ -69,6 +69,13 @@ describe('what AI 補齊 ticks', () => {
     expect(isPicked(row(rows, 'title'), new Map([['wechat_channels/title', true]]))).toBe(true);
   });
 
+  it('leaves text with 【待補充】 to the person, though it is too long', () => {
+    const long = `${'字'.repeat(20)}【待补充：几棵】`;
+    const title = row(fillRows('wechat_channels', values({ title: long }), {}, true), 'title');
+    expect(title).toMatchObject({ need: 'over', gaps: true });
+    expect(isPicked(title, none)).toBe(false);
+  });
+
   it('cannot pick a cover without pictures, even when asked to', () => {
     const cover = row(fillRows('douyin', values(), {}, false), 'cover');
     expect(isPicked(cover, new Map([[rowKey(cover), true]]))).toBe(false);

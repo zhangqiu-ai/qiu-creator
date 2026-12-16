@@ -875,7 +875,9 @@ export function YejianPanel(props: YejianPanelProps) {
 
   const locate = (m: ConversationMessage) => {
     const r = m.result;
-    if (r?.kind === 'body') onLocate(r.range);
+    // A 貼圖's or 視頻's description is written as a whole, and its box counts from its own start.
+    if (r?.kind === 'body')
+      onLocate(about === 'article' ? r.range : { start: 0, end: bodyMarkdown.length });
     else if (r?.kind === 'variant') onLocateField(r.platform, r.field);
     else if (r?.kind === 'extract') onLocateField(r.platform, 'title');
     else if (m.target.kind === 'body')

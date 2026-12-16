@@ -2,7 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createClient, type CreatorHubClient } from '@qiu-creator/api-client';
-import { AI_NOTICE_VERSION, type AiProvider, type WorkDetail } from '@qiu-creator/contracts';
+import {
+  AI_NOTICE_VERSION,
+  placeholderCount,
+  type AiProvider,
+  type WorkDetail,
+} from '@qiu-creator/contracts';
 import {
   buildServer,
   type BuildServerOptions,
@@ -10,7 +15,7 @@ import {
 } from '@qiu-creator/mac-server';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AiProviders, RewriteSession } from '../src/renderer/ai-session.js';
-import { gapsLeft, WritingService } from '../src/renderer/create/writing.js';
+import { WritingService } from '../src/renderer/create/writing.js';
 import { DraftSession } from '../src/renderer/draft-session.js';
 import { descriptionCounts } from '../src/renderer/image-post.js';
 import { WorkSession } from '../src/renderer/work-session.js';
@@ -125,7 +130,7 @@ describe('用 AI 起草', () => {
     const now = await client.works.get(work.id);
     expect(now.markdown).toContain('周六早上去菜市场。');
     expect(draft.snapshot.written).toContain('周六早上去菜市场。');
-    expect(gapsLeft(now.markdown)).toBe(1);
+    expect(placeholderCount(now.markdown)).toBe(1);
   });
 
   it('writes nothing once it was stopped', async () => {
@@ -195,7 +200,7 @@ describe('who it goes to', () => {
 
 describe('what is left and what fits', () => {
   it('counts 【待補充】 in either script, and nothing else', () => {
-    expect(gapsLeft('a【待補充：價錢】b\n【待补充：地址】\n【重點】待補充')).toBe(2);
+    expect(placeholderCount('a【待補充：價錢】b\n【待补充：地址】\n【重點】待補充')).toBe(2);
   });
 
   it('holds the shared description against each platform', () => {

@@ -1207,6 +1207,12 @@ export function fieldFailed(fill: Fill, row: FillRow): string | null {
     : null;
 }
 
+/** The music's credits did not go into this description: the person adds them. */
+export function creditsLeft(fill: Fill, row: FillRow): boolean {
+  const r = runOf(fill, row);
+  return r?.status === 'written' && 'credits' in r && r.credits === 'left_out';
+}
+
 /** A run of that field alone goes on as it was asked; else the field is asked for again. */
 export function retryField(fill: Fill, row: FillRow, again: () => void): void {
   if (fill.run.fields.length === 1 && row.own === null) fill.resume();
@@ -1354,6 +1360,9 @@ export function FieldAi({
         </span>
       )}
       {mark}
+      {creditsLeft(fill, row) && (
+        <span className="fill-mark fill-mark--do">{t('fill.creditsLeft')}</span>
+      )}
       {r?.status === 'written' && r.over_target === true && (
         <span className="fill-mark">
           {t(

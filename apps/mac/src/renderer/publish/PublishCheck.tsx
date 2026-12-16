@@ -15,6 +15,7 @@ import { t } from '../i18n.js';
 import { Icon, type IconName } from '../Icon.js';
 import { mainCropRatioLabel } from './CoverCard.js';
 import {
+  creditsLeft,
   fieldFailed,
   fieldLive,
   FieldOffer,
@@ -67,6 +68,8 @@ export function checkDetail(item: PublishCheckItem): string {
           ? t('workV2.checkTags', { count: item.actual })
           : t('workV2.checkChars', { count: item.actual });
     case 'missing':
+      if (item.placeholders !== undefined)
+        return t('workV2.checkPlaceholders', { count: item.placeholders });
       return item.level === 'blocking' ? t('workV2.checkMissingBlocks') : t('workV2.checkMissing');
     case 'too_long':
       return item.level === 'blocking'
@@ -272,6 +275,11 @@ function PlainRow({
           {t('workV2.checkConnect')}
         </button>
       )}
+      {item.placeholders !== undefined && (
+        <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={onGo}>
+          {t('yejian.checkFix')}
+        </button>
+      )}
     </li>
   );
 }
@@ -329,6 +337,8 @@ function FieldRow({
   const f = fill.rowOf(field);
   if (f === null) return null;
   const name = fieldName(field, f.platform);
+  /** Gaps left for the person: they are said first, and AI is not offered. */
+  const gaps = row.item?.placeholders !== undefined ? row.item : null;
   const live = fieldLive(fill, f);
   const failed = fieldFailed(fill, f);
   // A frame of the video stops 草稿箱 although the field has something in it.
@@ -352,25 +362,27 @@ function FieldRow({
       ? t('fill.queued')
       : (live ??
         failed ??
-        (f.stuck
-          ? t('workV2.checkNoPicture')
-          : f.need === 'empty'
-            ? level === 'blocking'
-              ? t('workV2.checkEmptyBlocks')
-              : t('workV2.checkEmpty')
-            : f.need === 'over' && f.limit !== null
-              ? t(field === 'tags' ? 'workV2.checkTagsOver' : 'workV2.checkOver', {
-                  count: f.count - f.limit,
-                }) + (level === 'blocking' ? ` · ${t('workV2.checkStopsDraft')}` : '')
-              : level === 'blocking' && row.item !== null
-                ? checkDetail(row.item)
-                : field === 'cover'
-                  ? t('workV2.checkCover', { ratio: mainCropRatioLabel(f.platform) })
-                  : field === 'tags'
-                    ? t('workV2.checkTags', { count: f.count })
-                    : f.limit === null
-                      ? t('workV2.checkLength', { count: charCount(text) })
-                      : t('workV2.checkOf', { count: f.count, limit: f.limit })));
+        (gaps !== null
+          ? checkDetail(gaps)
+          : f.stuck
+            ? t('workV2.checkNoPicture')
+            : f.need === 'empty'
+              ? level === 'blocking'
+                ? t('workV2.checkEmptyBlocks')
+                : t('workV2.checkEmpty')
+              : f.need === 'over' && f.limit !== null
+                ? t(field === 'tags' ? 'workV2.checkTagsOver' : 'workV2.checkOver', {
+                    count: f.count - f.limit,
+                  }) + (level === 'blocking' ? ` · ${t('workV2.checkStopsDraft')}` : '')
+                : level === 'blocking' && row.item !== null
+                  ? checkDetail(row.item)
+                  : field === 'cover'
+                    ? t('workV2.checkCover', { ratio: mainCropRatioLabel(f.platform) })
+                    : field === 'tags'
+                      ? t('workV2.checkTags', { count: f.count })
+                      : f.limit === null
+                        ? t('workV2.checkLength', { count: charCount(text) })
+                        : t('workV2.checkOf', { count: f.count, limit: f.limit })));
   const writing = live !== null && live !== 'queued';
   return (
     <>
@@ -402,6 +414,9 @@ function FieldRow({
           >
             {state}
           </span>
+          {creditsLeft(fill, f) && (
+            <span className="pcheck__detail pcheck__detail--do">{t('fill.creditsLeft')}</span>
+          )}
           {text !== '' && (
             <button
               type="button"
@@ -418,7 +433,11 @@ function FieldRow({
             <img className="pcheck__cover" src={cover} alt={t('workV2.checkCoverNow')} />
           )}
         </div>
-        {live !== null ? null : failed !== null ? (
+        {live !== null ? null : gaps !== null ? (
+          <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={go}>
+            {t('yejian.checkFix')}
+          </button>
+        ) : failed !== null ? (
           <button
             ref={button}
             type="button"

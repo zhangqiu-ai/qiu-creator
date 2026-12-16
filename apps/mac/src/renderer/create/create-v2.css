@@ -240,3 +240,6 @@ textarea.cr-start__notes,
 :root[data-shell='v2'] .v2-start.cr-start {
   margin-top: 4px;
 }
+.pic-pop .fill-pop__head .fill-sub {
+  font-size: 12px;
+}

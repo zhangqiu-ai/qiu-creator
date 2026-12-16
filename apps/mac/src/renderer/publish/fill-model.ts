@@ -1,5 +1,6 @@
 import {
   charCount,
+  placeholderCount,
   WORK_TEXT_RULES,
   type Platform,
   type PublishField,
@@ -27,6 +28,8 @@ export interface FillRow {
   own: WorkTextField | null;
   /** A cover with no picture to choose from: only the person can give one. */
   stuck: boolean;
+  /** 【待補充】 left in it: only the person knows what goes there, so AI is not offered first. */
+  gaps: boolean;
 }
 
 /** A work's own title is apart from any platform's; its description is 小紅書's (a 貼圖's). */
@@ -58,6 +61,7 @@ export function ownRows(v: {
     limit: null,
     own,
     stuck: false,
+    gaps: false,
     ...rest,
   });
   const text = (own: WorkTextField, value: string, empty: boolean): FillRow => {
@@ -67,6 +71,7 @@ export function ownRows(v: {
       count,
       limit,
       need: count === 0 ? 'empty' : limit !== null && count > limit ? 'over' : null,
+      gaps: placeholderCount(value) > 0,
     });
   };
   return [
@@ -108,6 +113,9 @@ export function fillRows(
       limit,
       own,
       stuck: field === 'cover' && need === 'empty' && !hasPictures,
+      gaps:
+        (field === 'title' && placeholderCount(v.title) > 0) ||
+        (field === 'summary' && placeholderCount(v.description ?? v.summary ?? '') > 0),
     };
   });
 }
@@ -115,7 +123,7 @@ export function fillRows(
 /** What the person chose for a row, else what it starts as. */
 export function isPicked(r: FillRow, picks: ReadonlyMap<string, boolean>): boolean {
   if (r.need === null || r.stuck) return false;
-  return picks.get(rowKey(r)) ?? !r.mine;
+  return picks.get(rowKey(r)) ?? (!r.mine && !r.gaps);
 }
 
 /** How a work without anything to write from is filled, once the person chose. */

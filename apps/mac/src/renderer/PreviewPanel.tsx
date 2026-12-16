@@ -256,6 +256,23 @@ function overLimit(model: PhoneModel, imagesMax: number | null = model.images.li
 }
 
 /**
+ * 抖音 and 視頻號 publish one text: their own 描述 when they have one, else the work's. 公眾號's
+ * 摘要 is apart from its article, and 小紅書 has none.
+ */
+function ownDescription(platform: Platform, state: OverrideState): string | null {
+  if (platform !== 'douyin' && platform !== 'wechat_channels') return null;
+  if (!isOwn(state, 'summary')) return null;
+  const text = state.pending.summary ?? state.view.summary ?? '';
+  return text.trim() === '' ? null : text;
+}
+
+/** A description as the phone shows it; its length is checked on its own field, not cut here. */
+function plainBody(text: string, platform: Platform): LiveBody {
+  const body = liveBody(text, platform, { sourceFormat: 'text' });
+  return { ...body, phone: { ...body.phone, limit: null, cutAt: null } };
+}
+
+/**
  * The phone model for one platform: its overrides (pending first) on top of
  * what the live draft gives. Following fields show the draft's values at once,
  * before the work is saved.
@@ -282,9 +299,15 @@ function phoneModel(
       : view.images;
   const cover = 'cover' in pending ? (pending.cover ?? null) : view.cover;
   const legacy = view.body_source === 'legacy_override';
-  const shownBody = legacy ? liveBody(view.body, platform, { sourceFormat: 'text' }) : body;
+  const description = ownDescription(platform, state);
+  const shownBody =
+    description !== null
+      ? plainBody(description, platform)
+      : legacy
+        ? liveBody(view.body, platform, { sourceFormat: 'text' })
+        : body;
   const current =
-    caret === null || legacy
+    caret === null || legacy || description !== null
       ? null
       : (() => {
           const i = blockAt(
@@ -318,6 +341,7 @@ function phoneModel(
     },
     tags: { value: tags, own: own('tags'), limit: limits.tagsMax },
     body: shownBody.phone,
+    ownText: description !== null,
     current,
   };
 }

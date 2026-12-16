@@ -15,6 +15,7 @@ import type {
   Revision,
   WorkTextFieldResult,
 } from '@qiu-creator/contracts';
+import { bodyStart, parseWorkSource } from '@qiu-creator/domain';
 import { newChatOptions, type ChatOptions } from './memory/chat-options.js';
 import { interfaceLanguage } from './ai-library.js';
 import { blockOf, messageOf, nextWriteSeq, type AiBlock, type AiProviders } from './ai-session.js';
@@ -331,13 +332,18 @@ export class ConversationSession implements RevealSource {
     const written = now.draft.markdown;
     const seq = nextWriteSeq();
     this.lastWrite = { messageId: id, seq, written };
-    const original = sent === undefined ? '' : sent.base.slice(sent.range.start, sent.range.end);
+    // A 貼圖's or 視頻's draft is its description alone, the whole of which was written.
+    const typed = now.media !== null;
+    const full =
+      sent !== undefined && sent.range.start === 0 && sent.range.end === sent.base.length;
+    const from = full && !typed ? result.range.start : (sent?.range.start ?? 0);
+    const original = sent === undefined ? '' : sent.base.slice(from, sent.range.end);
     this.signal({
       kind: 'written',
       seq,
       original,
       written,
-      range: result.range,
+      range: typed ? { start: 0, end: written.length } : result.range,
       current: () => this.lastWrite?.seq === seq,
     });
   }
@@ -535,13 +541,12 @@ export class ConversationSession implements RevealSource {
     if (r == null || r.kind === 'extract') return null;
     try {
       if (r.kind === 'body') {
-        const sent = this.sent.get(msg.id);
-        const base =
-          sent?.base ?? (await this.client.works.revision(this.workId, r.before_revision)).markdown;
+        // Ranges are the file's; what was sent may be a description alone.
+        const base = (await this.client.works.revision(this.workId, r.before_revision)).markdown;
         const range =
           msg.target.kind === 'body' && msg.target.scope !== 'full'
             ? msg.target.range
-            : { start: 0, end: base.length };
+            : { start: r.range.start, end: base.length };
         const after = (await this.client.works.revision(this.workId, r.revision_id)).markdown;
         return {
           before: base.slice(range.start, range.end),
@@ -637,8 +642,15 @@ export class ConversationSession implements RevealSource {
     }
     const current = w.draft.markdown;
     let next: string;
-    if (target.scope === 'full') next = candidate;
-    else {
+    if (target.scope === 'full') {
+      // 全文 is the text after the front matter, which stays as it is now.
+      const front = w.media === null ? current.slice(0, bodyStart(current)) : '';
+      const own = (front !== '' || w.media !== null) && parseWorkSource(candidate).frontMatter;
+      const text =
+        own === false || own === null ? candidate : candidate.slice(bodyStart(candidate));
+      const lead = /^\s*/.exec(current.slice(front.length))?.[0] ?? '';
+      next = front === '' ? text : `${front}${lead}${text.trim()}\n`;
+    } else {
       const base = await this.baseOf(msg);
       if (base === null) {
         this.set({ notice: t('yejian.applyNoBase') });
