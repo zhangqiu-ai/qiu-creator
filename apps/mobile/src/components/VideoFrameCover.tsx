@@ -1,0 +1,150 @@
+import { Image } from 'expo-image';
+import { createVideoPlayer, type VideoThumbnail } from 'expo-video';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { af } from '../i18n/aiFill';
+import {
+  cropPlacement,
+  failureReason,
+  frameKey,
+  FrameQueue,
+  type CoverCrop,
+  type FrameState,
+} from '../lib/videoFrameCover';
+import { useTheme } from '../theme/theme';
+
+const MAX_WIDTH = 720;
+const cache = new Map<string, VideoThumbnail>();
+const queue = new FrameQueue();
+
+export interface VideoFrameCoverProps {
+  /** Where the video can be read from (the Mac, with Range); null: it cannot. */
+  videoUrl: string | null;
+  assetId: string | null;
+  /** Changes when the video file does, so an old frame is never shown. */
+  version: string;
+  seconds: number;
+  crop?: CoverCrop | undefined;
+  /** Remote connection: nothing is fetched until the user taps. */
+  waitForTap: boolean;
+  width: number;
+  height: number;
+}
+
+/**
+ * One frame of the video as the cover: the same one on the adapt card and the
+ * publish preview. The frame is grabbed once, kept, and the player let go; only
+ * one grab runs at a time and leaving the screen cancels a waiting one. A
+ * failure says why instead of leaving a grey box (QC-274).
+ */
+export function VideoFrameCover(props: VideoFrameCoverProps): React.JSX.Element {
+  const { theme } = useTheme();
+  const { colors } = theme;
+  const { videoUrl, assetId, version, seconds, crop, waitForTap, width, height } = props;
+  const key = assetId === null ? null : frameKey(assetId, version, seconds, MAX_WIDTH);
+  const [thumb, setThumb] = useState<VideoThumbnail | null>(
+    key === null ? null : (cache.get(key) ?? null),
+  );
+  const [state, setState] = useState<FrameState>(
+    thumb !== null
+      ? { kind: 'ready' }
+      : waitForTap
+        ? { kind: 'tap', why: 'remote' }
+        : { kind: 'idle' },
+  );
+  const [wanted, setWanted] = useState(!waitForTap);
+
+  useEffect(() => {
+    if (thumb !== null || !wanted) return;
+    if (videoUrl === null || key === null) {
+      setState({ kind: 'failed', reason: 'no_video' });
+      return;
+    }
+    let cancelled = false;
+    setState({ kind: 'loading' });
+    void queue
+      .run(
+        async () => {
+          const player = createVideoPlayer({ uri: videoUrl });
+          try {
+            const [first] = await player.generateThumbnailsAsync(seconds, { maxWidth: MAX_WIDTH });
+            return first ?? null;
+          } finally {
+            player.release();
+          }
+        },
+        () => cancelled,
+      )
+      .then((result) => {
+        if (cancelled) return;
+        if (result === null) {
+          setState({ kind: 'failed', reason: 'unreadable' });
+          return;
+        }
+        cache.set(key, result);
+        setThumb(result);
+        setState({ kind: 'ready' });
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setState({ kind: 'failed', reason: failureReason(err, true) });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [thumb, wanted, videoUrl, key, seconds]);
+
+  const place =
+    thumb !== null
+      ? cropPlacement(crop, { width, height }, { width: thumb.width, height: thumb.height })
+      : null;
+
+  return (
+    <View style={[styles.box, { width, height, backgroundColor: colors.sunken }]}>
+      {thumb !== null && place !== null ? (
+        <Image source={thumb} style={{ position: 'absolute', ...place }} contentFit="fill" />
+      ) : state.kind === 'loading' ? (
+        <ActivityIndicator color={colors.ink3} />
+      ) : state.kind === 'tap' ? (
+        <Pressable
+          onPress={() => {
+            setWanted(true);
+          }}
+          accessibilityRole="button"
+          style={styles.note}
+        >
+          <Text style={[styles.noteText, { color: colors.accent }]}>{af('frameTap')}</Text>
+        </Pressable>
+      ) : state.kind === 'failed' ? (
+        <View style={styles.note}>
+          <Text style={[styles.noteText, { color: colors.ink3 }]}>
+            {state.reason === 'no_video'
+              ? af('frameNoVideo')
+              : state.reason === 'offline'
+                ? af('frameOffline')
+                : af('frameUnreadable')}
+          </Text>
+          {state.reason !== 'no_video' && (
+            <Pressable
+              onPress={() => {
+                setThumb(null);
+                setWanted(false);
+                setTimeout(() => {
+                  setWanted(true);
+                }, 0);
+              }}
+              accessibilityRole="button"
+            >
+              <Text style={[styles.noteText, { color: colors.accent }]}>{af('retry')}</Text>
+            </Pressable>
+          )}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  box: { overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  note: { padding: 12, alignItems: 'center', gap: 6 },
+  noteText: { fontSize: 13, textAlign: 'center' },
+});

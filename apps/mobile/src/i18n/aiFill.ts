@@ -159,6 +159,22 @@ const messages = {
     '这台 Mac 的版本还不支持新的 AI 填充，请先更新 Mac 上的 App。手机不会发送，避免改掉你写好的内容。',
     'This Mac is too old for the new AI fill. Update the Mac app first. Nothing is sent, so your text stays safe.',
   ],
+  frameTap: ['點一下載入封面畫面', '点一下载入封面画面', 'Tap to load the cover frame'],
+  frameNoVideo: [
+    '找不到這支視頻檔，沒法顯示封面畫面。',
+    '找不到这支视频文件，无法显示封面画面。',
+    'The video file is missing, so the cover frame cannot be shown.',
+  ],
+  frameOffline: [
+    '連不上 Mac，封面畫面載不進來。',
+    '连不上 Mac，封面画面载不进来。',
+    'Cannot reach the Mac to load the cover frame.',
+  ],
+  frameUnreadable: [
+    '這支視頻讀不出封面畫面。',
+    '这支视频读不出封面画面。',
+    'This video’s cover frame could not be read.',
+  ],
   retry: ['重試', '重试', 'Retry'],
   // Consent
   consentTitle: ['第一次使用', '第一次使用', 'First time'],

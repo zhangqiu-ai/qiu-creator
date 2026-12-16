@@ -84,6 +84,8 @@ import {
   type WorkMediaBundle,
 } from '../lib/workMedia';
 import { AiFillSheet } from '../components/AiFillParts';
+import { VideoFrameCover } from '../components/VideoFrameCover';
+import { isLanUrl, isLoopbackUrl } from '../lib/endpointRouter';
 import { af } from '../i18n/aiFill';
 import { useAdaptAi } from '../lib/useAdaptAi';
 import { useSession } from '../state/session';
@@ -188,6 +190,7 @@ export function WorkDetailScreen({
   const [variantSummary, setVariantSummary] = useState('');
   const [variantTagsText, setVariantTagsText] = useState('');
   const [variantSaving, setVariantSaving] = useState(false);
+  const [coverBox, setCoverBox] = useState({ width: 0, height: 0 });
   const [variantSavedNote, setVariantSavedNote] = useState<{
     kind: 'saved' | 'cover';
     platform: CreatorPlatform;
@@ -962,6 +965,16 @@ export function WorkDetailScreen({
         mediaBundle.assetThumbUrls[activeCoverAssetId] ??
         null)
       : (platformPreviewImages[0]?.uri ?? null);
+  const frameCover =
+    activeVariant?.cover !== null &&
+    activeVariant?.cover !== undefined &&
+    'time_seconds' in activeVariant.cover
+      ? activeVariant.cover
+      : null;
+  const frameVideoId = work.media?.video?.asset_id ?? null;
+  const frameVideoUrl =
+    frameVideoId !== null ? (mediaBundle.assetFullUrls[frameVideoId] ?? null) : null;
+  const frameRemote = !isLanUrl(activeServerUrl) && !isLoopbackUrl(activeServerUrl);
   const coverRatioLabel = coverAspectRatioLabel(defaultAspectRatioForPlatform(platform));
 
   const effectiveCoverPlatform = coverPickerPlatform ?? platform;
@@ -1546,7 +1559,30 @@ export function WorkDetailScreen({
                       },
                     ]}
                   >
-                    {activeCoverUri !== null ? (
+                    {frameCover !== null ? (
+                      <View
+                        style={styles.fullImg}
+                        onLayout={(e) => {
+                          setCoverBox({
+                            width: e.nativeEvent.layout.width,
+                            height: e.nativeEvent.layout.height,
+                          });
+                        }}
+                      >
+                        {coverBox.width > 0 && (
+                          <VideoFrameCover
+                            videoUrl={frameVideoUrl}
+                            assetId={frameVideoId}
+                            version="1"
+                            seconds={frameCover.time_seconds}
+                            crop={frameCover.crop}
+                            waitForTap={frameRemote}
+                            width={coverBox.width}
+                            height={coverBox.height}
+                          />
+                        )}
+                      </View>
+                    ) : activeCoverUri !== null ? (
                       <>
                         <Image
                           source={{ uri: activeCoverUri }}
