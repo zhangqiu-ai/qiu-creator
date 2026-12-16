@@ -206,6 +206,16 @@ export class PromptService {
     return toPrompt(this.row(id));
   }
 
+  /** What the author wrote in a prompt of their own; empty for a built-in or one that is gone. */
+  wordsOf(id: string | null): string {
+    if (id === null || isBuiltin(id)) return '';
+    return (
+      this.db
+        .prepare<[string], { content: string }>('SELECT content FROM prompts WHERE id = ?')
+        .get(id)?.content ?? ''
+    );
+  }
+
   // ---- Write -----------------------------------------------------------------------------
 
   create(body: CreatePromptRequest): Prompt {

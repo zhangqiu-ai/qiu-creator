@@ -806,7 +806,11 @@ export class ExtractAiService {
           // Too long for the platform: the same words, only fewer.
           closest(t, value, violation);
           const shorter = this.ask(work, slot, 'shorten', undefined, shown(value));
-          asked.push({ ...shorter, target: t });
+          asked.push({
+            ...shorter,
+            ...(t.field === 'description' ? { replaces: shown(value) } : {}),
+            target: t,
+          });
           set(t, { status: 'running', shortened: true });
         }
         continue;
@@ -823,7 +827,13 @@ export class ExtractAiService {
         if (this.reserve(ask, credits, task.target_chars)) kept.set(t, credits);
         else leftOut.add(t);
       }
-      asked.push({ ...ask, target: t });
+      asked.push({
+        ...ask,
+        ...(t.field === 'description'
+          ? { replaces: workText(work, t.field), known: material.text, wish: words.wish }
+          : {}),
+        target: t,
+      });
       set(t, { status: 'running' });
     }
     const images = asked.length === 0 ? [] : await this.material.load(material.images);
@@ -854,7 +864,15 @@ export class ExtractAiService {
       if (refusal(a, best.violation)) {
         set(a.target, {
           status: 'failed',
-          error_code: best.violation.kind === 'layout' ? 'layout_lost' : 'over_limit',
+          error_code:
+            best.violation.kind === 'layout'
+              ? 'layout_lost'
+              : best.violation.kind === 'references'
+                ? 'references_changed'
+                : 'over_limit',
+          ...(best.violation.references === undefined
+            ? {}
+            : { references: best.violation.references }),
           candidate: shown(value),
           actual: actual + more,
           ...over,
@@ -1255,7 +1273,12 @@ function workText(work: WorkDetail, field: WorkTextField): string {
  * 縮短 that is no shorter, it may not.
  */
 function refusal(ask: FillAsk, problem: Problem): boolean {
-  if (problem.kind === 'empty' || problem.kind === 'language' || problem.kind === 'layout') {
+  if (
+    problem.kind === 'empty' ||
+    problem.kind === 'language' ||
+    problem.kind === 'layout' ||
+    problem.kind === 'references'
+  ) {
     return true;
   }
   const max = ruleOf(ask)?.max ?? null;
@@ -1270,7 +1293,13 @@ function refusal(ask: FillAsk, problem: Problem): boolean {
 /** Whether `a` is nearer to the rules than `b`: usable text over none, then the smaller excess. */
 function closer(a: Problem, b: Problem): boolean {
   const rank = ({ kind }: Problem): number =>
-    kind === 'empty' ? 3 : kind === 'language' ? 2 : kind === 'layout' ? 1 : 0;
+    kind === 'empty'
+      ? 3
+      : kind === 'language'
+        ? 2
+        : kind === 'layout' || kind === 'references'
+          ? 1
+          : 0;
   if (rank(a) !== rank(b)) return rank(a) < rank(b);
   const off = (p: Problem): number => (p.limit === null ? 0 : Math.abs(p.actual - p.limit));
   return off(a) < off(b);

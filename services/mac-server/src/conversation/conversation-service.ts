@@ -44,18 +44,21 @@ import {
   type Platform,
   type Prompt,
   type PublishChecklist,
+  type ReferenceChanges,
   type SendConversationMessageRequest,
   type SendConversationMessageResponse,
   type WorkType,
 } from '@qiu-creator/contracts';
 import { bodyStart, parseWorkSource } from '@qiu-creator/domain';
 import { z } from 'zod';
+import { redoLine, referenceChanges } from '../ai/references.js';
 import type { AiService, AiTaskExecutor } from '../ai/ai-service.js';
 import type { AuthorWords, ExtractAiService } from '../ai/extract-tasks.js';
 import type { Problem } from '../ai/fill-prompts.js';
 import { LANGUAGE_NAMES, resolveLanguage } from '../ai/language.js';
 import { builtinRewriteMode, expandPrompt, type PromptService } from '../ai/prompt-service.js';
 import {
+  isAbort,
   ProviderError,
   providerError,
   retryLimit,
@@ -85,6 +88,7 @@ import {
   noMaterialLine,
   overLimitLine,
   overTargetLine,
+  referencesLine,
   fullBodyDeleteNotAllowedLine,
   rewriteTool,
   rewroteLine,
@@ -164,6 +168,14 @@ function cleanTags(raw: readonly string[]): string[] {
 
 function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+/** The new text a turn gives for a body target; null when it only answered. */
+function rewritten(result: AiChatResult, command: boolean): string | null {
+  if (command) return stripFence(result.text).trim() || null;
+  if (result.toolInput === null || result.toolName === FILL_TOOL_NAME) return null;
+  const parsed = TextInputSchema.safeParse(result.toolInput);
+  return parsed.success ? stripFence(parsed.data.text).trim() : null;
 }
 
 /**
@@ -772,7 +784,7 @@ export class ConversationService {
       maxOutputTokens: ctx.input.max_output_tokens,
       signal: ctx.signal,
     };
-    const result = await this.stream(ctx, request, command !== null, reply, {
+    const events: AiChatEvents = {
       text: (delta) => {
         // Commands stream the new text into the body, not the conversation.
         if (command !== null) return;
@@ -783,8 +795,45 @@ export class ConversationService {
         if (name === FILL_TOOL_NAME) return;
         this.emit({ type: 'tool_started', work_id: workId, message_id: reply.id, target });
       },
-    });
+    };
+    const first = await this.stream(ctx, request, command !== null, reply, events);
+    let result: AiChatResult = first;
     if (ctx.signal.aborted) return result;
+
+    let lost: ReferenceChanges | null = null;
+    if (target.kind === 'body') {
+      const stopped = (): boolean => ctx.signal.aborted;
+      const words = [author.text, this.prompts.wordsOf(library?.id ?? null)].join('\n');
+      const changesOf = (r: AiChatResult): ReferenceChanges | null => {
+        const text = this.bodyText(base, target, rewritten(r, command !== null));
+        return text === null || (text === '' && target.scope === 'full')
+          ? null
+          : referenceChanges(base, this.splice(base, target, text).markdown, {
+              words,
+              known: request.messages
+                .flatMap((m) => (m.role === 'user' ? [m.text] : []))
+                .join('\n'),
+              emptied: text === '',
+            });
+      };
+      lost = changesOf(result);
+      if (lost !== null && !first.again) {
+        const redone = await this.redo(ctx, request, command !== null, reply, events, lost);
+        if (stopped()) return result;
+        if (redone !== null) {
+          const usage = {
+            input_tokens: result.usage.input_tokens + redone.usage.input_tokens,
+            output_tokens: result.usage.output_tokens + redone.usage.output_tokens,
+          };
+          // An answer without a rewrite does not replace the one there is.
+          if (rewritten(redone, command !== null) === null) result = { ...result, usage };
+          else {
+            result = { ...redone, usage };
+            lost = changesOf(result);
+          }
+        }
+      }
+    }
 
     // What to write: a command's whole output, or the tool's input.
     const said = command === null ? (this.live.get(reply.id) ?? result.text).trim() : '';
@@ -831,6 +880,19 @@ export class ConversationService {
     const label = targetLabel(target, language);
     if (rewrite === null) {
       this.finishReply(reply, { status: 'done', text: fallbackReply ?? said });
+      return result;
+    }
+    if (lost !== null && target.kind === 'body') {
+      const given = Array.isArray(rewrite) ? rewrite.join('\n') : rewrite;
+      this.finishReply(reply, {
+        status: 'conflict',
+        text: referencesLine(label, lost, language),
+        conflict: {
+          candidate: this.bodyText(base, target, given) ?? given,
+          current_revision: this.works.get(workId).current_revision_id,
+          references: lost,
+        },
+      });
       return result;
     }
     const usage = { ...result.usage };
@@ -891,7 +953,7 @@ export class ConversationService {
     rewrites: boolean,
     reply: MessageRow,
     events: AiChatEvents,
-  ): Promise<AiChatResult> {
+  ): Promise<AiChatResult & { again: boolean }> {
     const once = (maxOutputTokens: number): Promise<AiChatResult> =>
       this.ai.streamChat(
         ctx.job.provider,
@@ -905,7 +967,9 @@ export class ConversationService {
     let first: AiChatResult | null = null;
     try {
       first = await once(request.maxOutputTokens);
-      if (!rewrites || first.finish !== 'max_tokens' || ctx.signal.aborted) return first;
+      if (!rewrites || first.finish !== 'max_tokens' || ctx.signal.aborted) {
+        return { ...first, again: false };
+      }
     } catch (err) {
       if (!cutOff(err)) throw err;
     }
@@ -916,14 +980,59 @@ export class ConversationService {
       throw providerError('invalid_output', 'the rewrite was cut off');
     }
     return first === null
-      ? second
+      ? { ...second, again: true }
       : {
           ...second,
+          again: true,
           usage: {
             input_tokens: first.usage.input_tokens + second.usage.input_tokens,
             output_tokens: first.usage.output_tokens + second.usage.output_tokens,
           },
         };
+  }
+
+  /**
+   * The same turn once more, with what was wrong with the first rewrite; null
+   * when that gave nothing to use (the first one stays).
+   */
+  private async redo(
+    ctx: Parameters<AiTaskExecutor>[0],
+    request: AiChatRequest,
+    rewrites: boolean,
+    reply: MessageRow,
+    events: AiChatEvents,
+    lost: ReferenceChanges,
+  ): Promise<AiChatResult | null> {
+    const said = this.live.get(reply.id) ?? '';
+    const last = request.messages.at(-1);
+    if (last === undefined) return null;
+    this.live.set(reply.id, '');
+    this.saveText(reply.id, '');
+    try {
+      const again = await this.ai.streamChat(
+        ctx.job.provider,
+        {
+          ...request,
+          messages: [
+            ...request.messages.slice(0, -1),
+            { ...last, text: `${last.text}\n\n${redoLine(lost)}` },
+          ],
+          maxOutputTokens: retryLimit(request.maxOutputTokens),
+        },
+        ctx.apiKey,
+        ctx.baseUrl,
+        events,
+      );
+      if (again.finish !== 'max_tokens' && rewritten(again, rewrites) !== null) return again;
+      this.live.set(reply.id, said);
+      this.saveText(reply.id, said);
+      return { ...again, text: '', toolInput: null, toolName: null };
+    } catch (err) {
+      if (isAbort(err, ctx.signal)) throw err;
+      this.live.set(reply.id, said);
+      this.saveText(reply.id, said);
+      return null;
+    }
   }
 
   /** The model asked to fill platform fields: the same engine as the buttons (QC-266). */
@@ -1094,25 +1203,30 @@ export class ConversationService {
     return field === 'title' ? view.title : (view.summary ?? '');
   }
 
-  private writeBody(
-    workId: string,
-    reply: MessageRow,
-    target: Extract<ConversationTarget, { kind: 'body' }>,
+  /**
+   * The new text of the target. The model saw the front matter as context and
+   * may write one of its own: that is not part of it.
+   */
+  private bodyText(
     base: string,
-    rewrite: string | string[],
-    jobId: string,
-  ):
-    | { kind: 'written'; result: ConversationWriteResult }
-    | { kind: 'conflict'; conflict: ConversationConflict } {
-    const given = Array.isArray(rewrite) ? rewrite.join('\n') : rewrite;
+    target: Extract<ConversationTarget, { kind: 'body' }>,
+    given: string | null,
+  ): string | null {
+    if (given === null) return null;
+    const front = this.bodyRange(base, target).start > 0 && target.scope === 'full';
+    return front && parseWorkSource(given).frontMatter !== null
+      ? given.slice(bodyStart(given)).trim()
+      : given;
+  }
+
+  /** The whole Markdown with `text` in the target's place. */
+  private splice(
+    base: string,
+    target: Extract<ConversationTarget, { kind: 'body' }>,
+    text: string,
+  ): { markdown: string; endOffset: number } {
     const range = this.bodyRange(base, target);
     const front = range.start > 0 && target.scope === 'full';
-    // The model saw the front matter as context and may write one of its own.
-    const text =
-      front && parseWorkSource(given).frontMatter !== null
-        ? given.slice(bodyStart(given)).trim()
-        : given;
-    if (front && text === '') throw providerError('invalid_output', 'empty rewrite');
     const original = base.slice(range.start, range.end);
     let markdown: string;
     let endOffset: number;
@@ -1154,6 +1268,27 @@ export class ConversationService {
       markdown = base.slice(0, range.start) + segment + base.slice(range.end);
       endOffset = range.start + segment.length;
     }
+    return { markdown, endOffset };
+  }
+
+  private writeBody(
+    workId: string,
+    reply: MessageRow,
+    target: Extract<ConversationTarget, { kind: 'body' }>,
+    base: string,
+    rewrite: string | string[],
+    jobId: string,
+  ):
+    | { kind: 'written'; result: ConversationWriteResult }
+    | { kind: 'conflict'; conflict: ConversationConflict } {
+    const given = Array.isArray(rewrite) ? rewrite.join('\n') : rewrite;
+    const text = this.bodyText(base, target, given) ?? given;
+    if (text === '' && target.scope === 'full') {
+      throw providerError('invalid_output', 'empty rewrite');
+    }
+    const { start, end } = this.bodyRange(base, target);
+    const original = base.slice(start, end);
+    const { markdown, endOffset } = this.splice(base, target, text);
     const before = reply.base_revision ?? '';
     try {
       const work = this.works.acceptAi(workId, before, { markdown, aiJobId: jobId });
@@ -1165,7 +1300,7 @@ export class ConversationService {
           ai_job_id: jobId,
           revision_id: work.current_revision_id,
           before_revision: before,
-          range: { start: Math.min(range.start, endOffset), end: endOffset },
+          range: { start: Math.min(start, endOffset), end: endOffset },
           before_chars: charCount(original.trim()),
           after_chars: charCount(text),
           restorable: true,

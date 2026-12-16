@@ -12,12 +12,14 @@ import {
   type NoMaterialDetails,
   type Platform,
   type PublishField,
+  type ReferenceChanges,
   type WorkTextField,
   type WorkType,
 } from '@qiu-creator/contracts';
 import type { Problem } from '../ai/fill-prompts.js';
 import { LANGUAGE_NAMES, PLATFORM_NAMES } from '../ai/language.js';
 import type { AiChatTool } from '../ai/provider.js';
+import { keepLine } from '../ai/references.js';
 import { MODE_INSTRUCTIONS } from '../ai/text-tasks.js';
 
 /**
@@ -125,11 +127,12 @@ export function targetBlock(
       '</目標原文>',
     ].join('\n');
   }
+  const keep = keepLine(current);
   const where =
     target.scope === 'full'
       ? '全文'
       : `${target.label ?? (target.scope === 'paragraph' ? '這一段' : '選取的文字')}（作品第 ${String(target.range.start)}–${String(target.range.end)} 字）`;
-  return [`本輪目標：原稿的${where}`, '<目標原文>', current, '</目標原文>'].join('\n');
+  return [`本輪目標：原稿的${where}`, ...keep, '<目標原文>', current, '</目標原文>'].join('\n');
 }
 
 /** The tool for the target: its input is the new text (or tags). */
@@ -320,6 +323,39 @@ export function conflictLine(label: string, language: AiConcreteLanguage): strin
       return `${label}在发送后被改过，没有写入；改写结果保留在这里。`;
     case 'en':
       return `${label} changed after you sent this, so nothing was written; the rewrite is kept here.`;
+  }
+}
+
+/** A rewrite not written because it touched pictures or links nobody asked it to. */
+export function referencesLine(
+  label: string,
+  { missing, added }: ReferenceChanges,
+  language: AiConcreteLanguage,
+): string {
+  const names = (list: readonly string[]): string => {
+    const shown = list.slice(0, 3).join(language === 'en' ? ', ' : '、');
+    return list.length > 3 ? `${shown}…` : shown;
+  };
+  const lost = String(missing.length);
+  const extra = String(added.length);
+  switch (language) {
+    case 'zh-Hant':
+      return `${label}沒有改寫：AI 的版本${[
+        ...(missing.length === 0 ? [] : [`少了 ${lost} 張圖片或連結（${names(missing)}）`]),
+        ...(added.length === 0 ? [] : [`多了原文沒有的 ${extra} 個圖片或連結（${names(added)}）`]),
+      ].join('，也')}。原稿沒有變動，這一版保留在這裡。要刪除或更換圖片，請直接說是哪一張。`;
+    case 'zh-Hans':
+      return `${label}没有改写：AI 的版本${[
+        ...(missing.length === 0 ? [] : [`少了 ${lost} 张图片或链接（${names(missing)}）`]),
+        ...(added.length === 0 ? [] : [`多了原文没有的 ${extra} 个图片或链接（${names(added)}）`]),
+      ].join('，也')}。原稿没有变动，这一版保留在这里。要删除或更换图片，请直接说是哪一张。`;
+    case 'en':
+      return `${label} was not rewritten: the AI's version ${[
+        ...(missing.length === 0 ? [] : [`lost ${lost} picture(s) or link(s) (${names(missing)})`]),
+        ...(added.length === 0 ? [] : [`made up ${extra} picture(s) or link(s) (${names(added)})`]),
+      ].join(
+        ' and ',
+      )}. Your text is unchanged and that version is kept here. To remove or replace a picture, say which one.`;
   }
 }
 

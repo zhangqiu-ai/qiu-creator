@@ -8,11 +8,13 @@ import {
   type AiConcreteLanguage,
   type Platform,
   type PlatformFieldRule,
+  type ReferenceChanges,
   type RuleViolation,
   type WorkTextField,
   type WorkType,
 } from '@qiu-creator/contracts';
 import { languageRule, PLATFORM_NAMES } from './language.js';
+import { keepLine, redoLine, referenceChanges } from './references.js';
 
 /**
  * The words AI filling uses (QC-266). One call writes every field of every
@@ -34,13 +36,20 @@ export type FillAsk = Slot & {
   workType?: WorkType;
   /** 縮短: at most this many characters. */
   maxChars?: number;
+  /** The work's description now: its links and pictures stay in the new one. */
+  replaces?: string;
+  /** The material: an address in it may be written. */
+  known?: string;
+  /** What the author asked for in words. */
+  wish?: string;
   /** The credits of its music follow it, added by the app. */
   credits?: boolean;
 };
 
 /** Why a value has to be written again: a rule, the wrong language, or its lines run together. */
 export type Problem = Omit<RuleViolation, 'kind'> & {
-  kind: RuleViolation['kind'] | 'language' | 'layout';
+  kind: RuleViolation['kind'] | 'language' | 'layout' | 'references';
+  references?: ReferenceChanges;
 };
 
 export type RewriteAsk = FillAsk & {
@@ -109,6 +118,13 @@ export function problemOf(
     // `...` is no text at all.
     if (!/[\p{L}\p{N}]/u.test(value)) return { kind: 'empty', limit: null, actual };
     return { kind: 'layout', limit: null, actual };
+  }
+  if (ask.replaces !== undefined && typeof value === 'string') {
+    const references = referenceChanges(ask.replaces, value, {
+      words: ask.wish,
+      known: ask.known,
+    });
+    if (references !== null) return { kind: 'references', limit: null, actual, references };
   }
   if (ask.platform !== 'work') {
     return ruleViolation(ask.platform, ask.field, value, {
@@ -199,6 +215,7 @@ function askLines(ask: FillAsk): string[] {
   if (rule === null) return [];
   return [
     `- ${field}（${fieldName(ask)}）：${lengthLine(ask)}。${keepsLayout(ask) ? '' : `${rule.format}。`}${ask.credits === true ? '配樂與授權說明由程式附在後面，不要寫。' : ''}`,
+    ...(ask.replaces === undefined ? [] : keepLine(ask.replaces).map((l) => `  ${l}`)),
     ...(mode === 'fill' || current === undefined
       ? []
       : [
@@ -282,6 +299,10 @@ function problem(field: Slot['field'], v: Problem): string {
       return '沒有寫出可用的內容，請重寫';
     case 'language':
       return '語言不對，請依規則指定的語言整段重寫，不要逐字翻譯產品名稱';
+    case 'references':
+      return redoLine(v.references ?? { missing: [], added: [] })
+        .split('\n')
+        .join('\n  ');
     case 'layout':
       return '原文有分段和換行，你把它們接成了一行。從 <目前> 的原文重做一次，換行和分段照留';
     case 'too_long':
@@ -315,7 +336,9 @@ export function rewritePrompt(
           ...(keepsLayout(a)
             ? // Lines that are gone can only come back from the author's own text.
               askLines(
-                a.violation.kind === 'layout' || linesOf(a.wrote) < 2
+                a.violation.kind === 'layout' ||
+                  a.violation.kind === 'references' ||
+                  linesOf(a.wrote) < 2
                   ? a
                   : { ...a, current: a.wrote },
               )
