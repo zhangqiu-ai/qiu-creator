@@ -12,6 +12,7 @@ import type { AssetService } from '../assets/asset-service.js';
 import type { Db } from '../db/database.js';
 import { renderForAi } from '../media/thumbnails.js';
 import type { WorkService } from '../works/work-service.js';
+import { prose } from './language.js';
 import type { AiImage } from './provider.js';
 
 /** What a work offers to write from (QC-266), ready for a prompt. */
@@ -106,7 +107,12 @@ export class FillMaterialService {
 
     const text = parts.join('\n\n');
     const written = [typed ? (work.description ?? '') : work.markdown, ...notes].join('\n').trim();
-    const own = [title, written, ...work.tags].join('\n');
+    const own = [
+      title,
+      prose(typed ? (work.description ?? '') : work.markdown),
+      ...notes,
+      ...work.tags,
+    ].join('\n');
     const analysisDecides =
       video !== null &&
       written === '' &&

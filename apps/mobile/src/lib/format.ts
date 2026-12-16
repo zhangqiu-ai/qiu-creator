@@ -38,6 +38,11 @@ export const PLATFORM_ORDER: readonly Platform[] = [
   'wechat_channels',
 ];
 
+/** A video work is published on the two video platforms only (as on the Mac); other platforms' data is kept, just not listed. */
+export function platformsForWorkType(type: string): readonly Platform[] {
+  return type === 'video' ? ['douyin', 'wechat_channels'] : PLATFORM_ORDER;
+}
+
 export const PLATFORM_LABELS: Readonly<Record<Platform, string>> = {
   get xiaohongshu() {
     return t('mobile.platformXiaohongshu');
