@@ -4,6 +4,7 @@ import {
   costUsd,
   estimateTokens,
   GEMINI_VIDEO_LIMITS,
+  PLATFORM_RULES,
   VideoUnderstandingRequestSchema,
   type AiTask,
   type VideoEstimate,
@@ -15,16 +16,26 @@ import {
 import { z } from 'zod';
 import type { AssetService } from '../assets/asset-service.js';
 import { ServiceError } from '../errors.js';
-import type { AiService, AiTaskExecutor } from './ai-service.js';
+import { withCutOffRetry, type AiService, type AiTaskExecutor } from './ai-service.js';
 import { languageRule } from './language.js';
-import { isAbort, ProviderError, providerError, type AiTextResult } from './provider.js';
+import {
+  isAbort,
+  outputLimit,
+  ProviderError,
+  providerError,
+  retryLimit,
+  type AiTextResult,
+} from './provider.js';
 import type { GeminiRemoteFile, GeminiVideoClient } from './providers/gemini-video.js';
 
-/** Bump when the prompt or schema changes: old cached results then no longer match. */
+/**
+ * Bump when old cached results must no longer match. Each video is then
+ * uploaded and paid for again: better wording alone (QC-266) is no reason.
+ */
 const PROMPT_VERSION = 1;
 /** Bytes per second assumed when a video's duration is unknown (≈ 5 Mbit/s). */
 const GUESS_BYTES_PER_SECOND = 625_000;
-const MAX_OUTPUT_TOKENS = 4096;
+const MAX_OUTPUT_TOKENS = outputLimit('gemini', 4096);
 /**
  * A remote file kept from an earlier attempt is only reused when it has at
  * least this long left before Google deletes it, enough to finish processing
@@ -47,12 +58,15 @@ const SYSTEM = [
   '- 只輸出符合 JSON Schema 的 JSON。',
 ].join('\n');
 
+/** A title any platform takes: the suggestions are not made for one of them. */
+const TITLE_MAX = Math.min(...Object.values(PLATFORM_RULES).map((r) => r.title.max ?? Infinity));
+
 const PROMPT = [
   '請輸出：',
   '1. summary：影片內容摘要，3–6 句。',
   '2. key_moments：重要時間點，5–12 個，每個含秒數、短標籤與一句說明，依時間排序。',
-  '3. title_suggestions：3 個貼文標題建議。',
-  '4. description_suggestions：2 個貼文簡介建議，每個 1–3 句。',
+  `3. title_suggestions：3 個貼文標題建議，每個最多 ${String(TITLE_MAX)} 字（中文字、英文字母、標點各算一字），超過就不能用。`,
+  '4. description_suggestions：2 個貼文簡介建議，每個 40–120 字，直接說內容，不用「這支影片」開頭。',
   '5. cover_suggestions：3 個適合當封面的畫面時間點，附一句理由。',
 ].join('\n');
 
@@ -263,15 +277,17 @@ export class VideoAiService {
       Math.ceil(durationSeconds * GEMINI_VIDEO_LIMITS.tokensPerSecond[resolution]) +
       estimateTokens(SYSTEM + PROMPT + JSON.stringify(SCHEMA));
     const price = this.ai.price(model);
-    const estimate = AiCostEstimateSchema.parse({
-      provider: 'gemini',
-      model,
-      input_tokens: inputTokens,
-      max_output_tokens: MAX_OUTPUT_TOKENS,
-      max_cost_usd: price === null ? null : costUsd(price, inputTokens, MAX_OUTPUT_TOKENS),
-      price,
-      estimated: true,
-    });
+    const estimate = withCutOffRetry(
+      AiCostEstimateSchema.parse({
+        provider: 'gemini',
+        model,
+        input_tokens: inputTokens,
+        max_output_tokens: MAX_OUTPUT_TOKENS,
+        max_cost_usd: price === null ? null : costUsd(price, inputTokens, MAX_OUTPUT_TOKENS),
+        price,
+        estimated: true,
+      }),
+    );
     const task: VideoTask = {
       type: 'video_understanding',
       asset_id: asset.id,
@@ -324,20 +340,34 @@ export class VideoAiService {
         uploaded_bytes: task.size_bytes,
         total_bytes: task.size_bytes,
       });
-      const result: AiTextResult = await this.client.generate(
-        {
-          model: ctx.job.model,
-          system: ctx.input.system,
-          prompt: ctx.input.prompt,
-          jsonSchema: ctx.input.json_schema,
-          maxOutputTokens: ctx.input.max_output_tokens,
-          signal: ctx.signal,
-          fileUri: active.uri ?? state.file_uri ?? '',
-          mimeType: task.mime_type,
-          lowResolution: task.resolution === 'low',
-        },
-        ctx.apiKey,
-      );
+      const generate = (maxOutputTokens: number): Promise<AiTextResult> =>
+        this.client.generate(
+          {
+            model: ctx.job.model,
+            system: ctx.input.system,
+            prompt: ctx.input.prompt,
+            jsonSchema: ctx.input.json_schema,
+            maxOutputTokens,
+            signal: ctx.signal,
+            fileUri: active.uri ?? state.file_uri ?? '',
+            mimeType: task.mime_type,
+            lowResolution: task.resolution === 'low',
+          },
+          ctx.apiKey,
+        );
+      let result = await generate(ctx.input.max_output_tokens);
+      if (result.finish === 'max_tokens') {
+        // Cut off: once more with twice the room, on the file already there.
+        const { usage } = result;
+        result = await generate(retryLimit(ctx.input.max_output_tokens));
+        result = {
+          ...result,
+          usage: {
+            input_tokens: usage.input_tokens + result.usage.input_tokens,
+            output_tokens: usage.output_tokens + result.usage.output_tokens,
+          },
+        };
+      }
       await this.cleanUp(state, ctx.apiKey, save);
       return result;
     } catch (err) {

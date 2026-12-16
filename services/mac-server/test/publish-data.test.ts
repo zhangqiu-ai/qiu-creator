@@ -174,9 +174,13 @@ describe('從正文提取 (QC-138)', () => {
     const { work, big } = await article(s);
     fake.script(
       'openai',
-      json({ title: '京都紅葉提早的一年' }),
-      json({ summary: '今年紅葉比往年早，嵐山比較安靜。' }),
-      json({ tags: ['#京都', '紅葉', '京都', '旅行'] }),
+      json({
+        wechat_mp: {
+          title: '京都紅葉提早的一年',
+          summary: '今年紅葉比往年早，嵐山比較安靜。',
+          tags: ['#京都', '紅葉', '京都', '旅行'],
+        },
+      }),
     );
     const { job, result } = await extract(s, work.id, 'wechat_mp');
     expect(job.status).toBe('succeeded');
@@ -221,11 +225,11 @@ describe('從正文提取 (QC-138)', () => {
       .since(0)
       .filter((e) => e.action === 'ai_job.progress' && e.entity_id === job.id);
     expect(progress.length).toBeGreaterThanOrEqual(5);
-    // Three small calls (no AI for the cover), each asking for one thing within the limit.
+    // One call for every text field (no AI for the cover), each within its limit.
     const calls = fake.for('openai');
-    expect(calls).toHaveLength(3);
-    expect(JSON.stringify(calls[0]?.body)).toContain('最多 64 字');
-    expect(JSON.stringify(calls[1]?.body)).toContain('最多 120 字');
+    expect(calls).toHaveLength(1);
+    expect(JSON.stringify(calls[0]?.body)).toContain('上限 32 字');
+    expect(JSON.stringify(calls[0]?.body)).toContain('上限 120 字');
   });
 
   it('stops extraction when the source changes during a model call, keeping earlier fields', async () => {
@@ -432,9 +436,8 @@ describe('從正文提取 (QC-138)', () => {
     const { work } = await article(s);
     fake.script(
       'openai',
-      json({ title: '標題' }),
+      json({ wechat_channels: { title: '京都的紅葉季', summary: '', tags: ['京都'] } }),
       fail('openai', 400, 'bad request'),
-      json({ tags: ['京都'] }),
     );
     const { job, result } = await extract(s, work.id, 'wechat_channels');
     expect(job.status).toBe('succeeded');

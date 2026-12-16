@@ -183,12 +183,16 @@ test('發布資料：卡片、AI 從正文提取與撤銷、手改不覆蓋、�
 
   await test.step('AI 從正文提取：先說明送出什麼；逐欄填入，每欄「AI 填入 · 撤銷」', async () => {
     if (coveredInV2(IN_ADAPT_V2.extract)) return;
-    upstream.script(
-      'anthropic',
-      { ...json({ title: '周末 6 小时，一个人写一篇公众号' }), delayMs: 400 },
-      { ...json({ summary: '把周末写作拆成选题、初稿、排版三段，一共约 6 小时。' }), delayMs: 400 },
-      json({ tags: ['写作', '公众号运营', '时间管理'] }),
-    );
+    upstream.script('anthropic', {
+      ...json({
+        wechat_mp: {
+          title: '周末 6 小时，一个人写一篇公众号',
+          summary: '把周末写作拆成选题、初稿、排版三段，一共约 6 小时。',
+          tags: ['写作', '公众号运营', '时间管理'],
+        },
+      }),
+      delayMs: 800,
+    });
     await split(page).getByRole('button', { name: 'AI 從正文提取' }).click();
     const intro = page.getByRole('dialog', { name: '第一次用 AI 從正文提取' });
     await expect(intro).toContainText('Claude');
@@ -196,8 +200,8 @@ test('發布資料：卡片、AI 從正文提取與撤銷、手改不覆蓋、�
     await shot(page, '02-intro');
     await intro.getByRole('button', { name: '同意並提取' }).click();
     await expect(split(page).getByRole('button', { name: '停止' })).toBeVisible();
-    // Field by field: the ones not reached yet wait in line.
-    await expect(card(page, '標籤').getByText('排隊中')).toBeVisible();
+    // The text is written in one call (QC-266); the cover waits for it.
+    await expect(card(page, '封面').getByText('排隊中')).toBeVisible();
     await shot(page, '03-running');
     const note = panel(page).getByRole('status').filter({ hasText: '剛剛 AI 填入' });
     await expect(note).toContainText('AI 填入 4 欄');
@@ -255,8 +259,12 @@ test('發布資料：卡片、AI 從正文提取與撤銷、手改不覆蓋、�
       .toBe('user');
     upstream.script(
       'anthropic',
-      json({ title: '周末 6 小时，一个人写一篇公众号' }),
-      json({ summary: '把周末写作拆成选题、初稿、排版三段，一共约 6 小时。' }),
+      json({
+        wechat_mp: {
+          title: '周末 6 小时，一个人写一篇公众号',
+          summary: '把周末写作拆成选题、初稿、排版三段，一共约 6 小时。',
+        },
+      }),
       // The suggestions for the skipped tags.
       json({ wechat_mp: { tags: [['公众号运营', '时间管理', '个人效率']] } }),
     );
@@ -370,9 +378,11 @@ test('發布資料：部分失敗就地重試、AI 未設定、正文為空', as
       .click();
     upstream.script(
       'anthropic',
-      json({ title: '周末 6 小时，一个人写一篇公众号' }),
+      // The summary came back empty, and asking for it again failed.
+      json({
+        wechat_mp: { title: '周末 6 小时，一个人写一篇公众号', summary: '', tags: ['写作'] },
+      }),
       fail('anthropic', 400, 'bad'),
-      json({ tags: ['写作'] }),
     );
     await extractButton(page).click();
     await page
@@ -386,7 +396,7 @@ test('發布資料：部分失敗就地重試、AI 未設定、正文為空', as
     await shot(page, '10-partial');
     upstream.script(
       'anthropic',
-      json({ summary: '把周末写作拆成选题、初稿、排版三段，一共约 6 小时。' }),
+      json({ wechat_mp: { summary: '把周末写作拆成选题、初稿、排版三段，一共约 6 小时。' } }),
     );
     await warn.getByRole('button', { name: '重試這 1 欄' }).click();
     await expect(card(page, '摘要').getByText('AI 填入')).toBeVisible();

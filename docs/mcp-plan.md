@@ -175,7 +175,7 @@ mac-server 127.0.0.1:7420 ← 唯一權威，權限、409、冪等全在這裡
 - `variants_apply`：把一個平台的欄位依各目標的上限調整後寫到其他平台，每個目標各帶 base，過期的單獨回 `revision_conflict`。`mode: fill_empty` 只填沒有自己值的欄位，`choose` 加 `decisions` 逐格決定，`dry_run` 只預覽（QC-161 G2）。
 - `variants_undo`：撤銷一次同步（`write_revision`）或一次 AI 填入（`ai_job_id`），之後被改過的欄位保留（QC-161 G1）。
 - Agent 寫的欄位標 `user`，App 的「從正文提取」不會覆蓋。
-- 「從正文提取」（`POST /api/v1/works/:id/ai/extract`）不做工具：照既有的 AI 路由慣例只給主權杖、在排除範圍內，因為它花使用者的錢、把內容送給第三方，需要使用者在 App 觸發。Agent 自己就能寫標題與摘要，用 `variant_update` 即可。
+- 「從正文提取」（`POST /api/v1/works/:id/ai/extract` 與它的 `/estimate`）不做工具：照既有的 AI 路由慣例只給主權杖、在排除範圍內，因為它花使用者的錢、把內容送給第三方，需要使用者在 App 觸發。Agent 自己就能寫標題與摘要，用 `variant_update` 即可。
 
 ## 15. 素材庫搜尋（QC-142）
 
