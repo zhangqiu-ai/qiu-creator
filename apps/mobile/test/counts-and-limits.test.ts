@@ -5,6 +5,8 @@ import {
   adoptFailure,
   buildPlanBatches,
   candidateFits,
+  defaultUnpicked,
+  summarizeUndo,
   undoAllChanges,
 } from '../src/lib/aiFill.ts';
 
@@ -65,4 +67,35 @@ void test('a 409 on writing a suggestion is the text having changed, not a plain
   assert.equal(adoptFailure(409), 'conflict');
   assert.equal(adoptFailure(500), 'failed');
   assert.equal(adoptFailure(null), 'failed');
+});
+
+void test('an undo reports what it kept and what it could not do, per field', () => {
+  const sum = summarizeUndo(
+    [
+      {
+        platform: 'xiaohongshu',
+        error: null,
+        fields: [
+          { field: 'title', result: 'reverted' },
+          { field: 'tags', result: 'kept_changed' },
+        ],
+      },
+      { platform: 'douyin', error: 'revision_conflict', fields: [] },
+    ],
+    [
+      { platform: 'xiaohongshu', fields: ['title', 'tags'] },
+      { platform: 'douyin', fields: ['summary'] },
+      { platform: 'wechat_mp', fields: ['title'] },
+    ],
+  );
+  assert.deepEqual(sum, {
+    undone: ['xiaohongshu:title'],
+    kept: ['xiaohongshu:tags'],
+    conflicted: ['douyin:summary', 'wechat_mp:title'],
+  });
+});
+
+void test('the shared description starts unticked only when it is over its limit', () => {
+  assert.deepEqual(defaultUnpicked(150), ['xiaohongshu:description']);
+  assert.deepEqual(defaultUnpicked(0), []);
 });

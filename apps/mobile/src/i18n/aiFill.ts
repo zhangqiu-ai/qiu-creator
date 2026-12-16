@@ -64,6 +64,17 @@ const messages = {
     'This rewrite is no longer the current version',
   ],
   chatUndoneField: ['已撤銷', '已撤销', 'Undone'],
+  undoAllDone: ['已撤銷 {count} 項', '已撤销 {count} 项', 'Undid {count}'],
+  undoAllKept: [
+    '{names} 你改過，保留不動',
+    '{names} 你改过，保留不动',
+    '{names} changed since, kept',
+  ],
+  undoAllLeft: [
+    '{names} 沒能撤銷，請再試一次',
+    '{names} 没能撤销，请再试一次',
+    '{names} could not be undone; try again',
+  ],
   filledN: ['AI 填好 {count} 項', 'AI 填好 {count} 项', 'AI filled {count}'],
   undoAllBtn: ['全部撤銷', '全部撤销', 'Undo all'],
   pubGapBadge: ['還差', '还差', 'To do'],

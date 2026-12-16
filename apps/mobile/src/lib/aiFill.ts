@@ -957,3 +957,42 @@ export function candidateFits(
 export function adoptFailure(httpStatus: number | null): 'conflict' | 'failed' {
   return httpStatus === 409 ? 'conflict' : 'failed';
 }
+
+/** What an undo response says per field: back as before, kept because it was changed since, or not tried. */
+export interface UndoSummary {
+  undone: string[];
+  kept: string[];
+  conflicted: string[];
+}
+
+/** Slot keys (`platform:field`) by outcome of one `variants/undo` response. */
+export function summarizeUndo(
+  items: readonly {
+    platform: string;
+    fields: readonly { field: string; result: 'reverted' | 'kept_changed' | 'same' }[];
+    error: string | null;
+  }[],
+  asked: readonly { platform: string; fields: readonly string[] }[],
+): UndoSummary {
+  const out: UndoSummary = { undone: [], kept: [], conflicted: [] };
+  for (const want of asked) {
+    const item = items.find((i) => i.platform === want.platform);
+    for (const field of want.fields) {
+      const key = `${want.platform}:${field}`;
+      const result = item?.fields.find((f) => f.field === field)?.result;
+      if (item === undefined || item.error !== null) out.conflicted.push(key);
+      else if (result === 'kept_changed') out.kept.push(key);
+      else out.undone.push(key);
+    }
+  }
+  return out;
+}
+
+/**
+ * Plan rows that start unticked: the shared description when it has text and is over its limit.
+ * Shortening it rewrites the original for every platform, so the author ticks it; an empty one
+ * is written as usual.
+ */
+export function defaultUnpicked(descriptionOver: number): string[] {
+  return descriptionOver > 0 ? ['xiaohongshu:description'] : [];
+}

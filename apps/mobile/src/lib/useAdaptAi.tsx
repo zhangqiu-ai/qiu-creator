@@ -5,6 +5,8 @@ import type {
   VariantView,
   WorkDetail,
 } from '@qiu-creator/contracts';
+import { t } from '../i18n';
+import { platformLabel } from './format';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AiFieldBar, type PlanItem } from '../components/AiFillParts';
 import { af, runErrorTextOf } from '../i18n/aiFill';
@@ -25,6 +27,9 @@ import {
   type FieldOutcome,
   type PlatformValues,
   fixBarFor,
+  summarizeUndo,
+  defaultUnpicked,
+  type UndoSummary,
   candidateFits,
   undoAllChanges,
   type FillBatch,
@@ -140,6 +145,28 @@ export function useAdaptAi(input: AdaptAiInput) {
   const [consentFailed, setConsentFailed] = useState(false);
   const [pendingFill, setPendingFill] = useState<(() => void) | null>(null);
   const [undoneSlots, setUndoneSlots] = useState<Record<string, true>>({});
+  /** What the last undo said about itself (kept fields, fields it could not undo). */
+  const [undoNote, setUndoNote] = useState<string | null>(null);
+  /** Fields an undo kept because they were changed since: not offered to 「全部撤銷」 again. */
+  const [keptSlots, setKeptSlots] = useState<Record<string, true>>({});
+  const nameOfSlot = (key: string): string => {
+    const [p, f] = key.split(':');
+    if (p === undefined || f === undefined) return key;
+    return `${platformLabel(p as CreatorPlatform)}${fieldWordsFor(p as CreatorPlatform, f as PublishField)}`;
+  };
+  const noteFor = (sum: {
+    undone: string[];
+    kept: string[];
+    conflicted: string[];
+  }): string | null => {
+    const parts: string[] = [];
+    if (sum.kept.length > 0)
+      parts.push(af('undoAllKept', { names: sum.kept.map(nameOfSlot).join('、') }));
+    if (sum.conflicted.length > 0)
+      parts.push(af('undoAllLeft', { names: sum.conflicted.map(nameOfSlot).join('、') }));
+    if (parts.length === 0) return null;
+    return [af('undoAllDone', { count: sum.undone.length }), ...parts].join('；');
+  };
   /** Suggestions the user took with 「用這句」: written as the job's, so undoable like a fill. */
   const [usedSlots, setUsedSlots] = useState<Record<string, string>>({});
   const aiWorkType = work?.type ?? 'article';
@@ -364,7 +391,14 @@ export function useAdaptAi(input: AdaptAiInput) {
   });
 
   /** What 「AI 補齊」 counts on this platform. */
-  const fillCount = missing.length + (hasWorkDescription(platform) && descriptionGap.gap ? 1 : 0);
+  const fillCount =
+    missing.length + (hasWorkDescription(platform) && description.trim() === '' ? 1 : 0);
+  /** Only the shared description is left, and it is over its limit: shortening it is the author's call. */
+  const onlySharedLeft =
+    hasWorkDescription(platform) &&
+    descriptionGap.over > 0 &&
+    fillCount === 0 &&
+    missing.length === 0;
   const othersNeed = platformStates.some((x) => x.platform !== platform && x.todo);
 
   // ---- the plan sheet: scope, ticks, cost ----
@@ -374,7 +408,8 @@ export function useAdaptAi(input: AdaptAiInput) {
   useEffect(() => {
     if (!planOpen) return;
     setScope('one');
-    setUnpicked(new Set());
+    // The shared description is rewritten only when the author ticks it; an empty one is written as usual.
+    setUnpicked(new Set(defaultUnpicked(descriptionGap.over)));
   }, [planOpen]);
 
   const plan = useMemo(() => {
@@ -416,8 +451,8 @@ export function useAdaptAi(input: AdaptAiInput) {
         else if (field === 'cover')
           say = af(aiWorkType === 'video' ? 'planCoverRow' : 'planCoverRowPicture');
         else if (field === 'description' && descriptionGap.over > 0)
-          say = af('planShortenRow', {
-            actual: Array.from(description).length,
+          say = t('fill.planShortenShared', {
+            count: Array.from(description).length,
             limit: PLATFORM_LIMITS.xiaohongshu.bodyMaxChars ?? 0,
           });
         else if (field === 'description')
@@ -636,7 +671,10 @@ export function useAdaptAi(input: AdaptAiInput) {
           } else {
             reloadVariants();
           }
-          setUndoneSlots((prev) => ({ ...prev, [slotOf(platform, field)]: true }));
+          const sum = summarizeUndo(res.items, [{ platform, fields: [field] }]);
+          if (sum.undone.length > 0)
+            setUndoneSlots((prev) => ({ ...prev, [slotOf(platform, field)]: true }));
+          else setUndoNote(noteFor(sum));
         })
         .catch(() => {
           setError(af('undoFailed'));
@@ -656,17 +694,24 @@ export function useAdaptAi(input: AdaptAiInput) {
         },
       ]),
     ),
-    undoneSlots,
+    { ...undoneSlots, ...keptSlots },
   );
   const undoAllCount = changesToUndo.reduce((n, c) => n + c.fields.length, 0);
+  /** What the last 「全部撤銷」 or field undo left: nothing is claimed that the service did not do. */
   /** 「全部撤銷」: every field the last AI runs wrote, one platform and job at a time. */
   const undoAll = (): void => {
+    setUndoNote(null);
     void (async () => {
       const revisions = new Map(variants.map((v) => [v.platform, v.revision] as const));
-      try {
-        for (const change of changesToUndo) {
-          const base = revisions.get(change.platform);
-          if (base === undefined) continue;
+      const total: UndoSummary = { undone: [], kept: [], conflicted: [] };
+      let failedAt = -1;
+      for (const [i, change] of changesToUndo.entries()) {
+        const base = revisions.get(change.platform);
+        if (base === undefined) {
+          total.conflicted.push(...change.fields.map((f) => slotOf(change.platform, f)));
+          continue;
+        }
+        try {
           const res = await client.variants.undo(workId, {
             changes: [
               {
@@ -679,16 +724,33 @@ export function useAdaptAi(input: AdaptAiInput) {
           });
           const next = res.items[0]?.variant;
           if (next != null) revisions.set(change.platform, next.revision);
-          setUndoneSlots((prev) => ({
-            ...prev,
-            ...Object.fromEntries(change.fields.map((f) => [slotOf(change.platform, f), true])),
-          }));
+          const sum = summarizeUndo(res.items, [
+            { platform: change.platform, fields: change.fields },
+          ]);
+          total.undone.push(...sum.undone);
+          total.kept.push(...sum.kept);
+          total.conflicted.push(...sum.conflicted);
+        } catch {
+          failedAt = i;
+          break;
         }
-      } catch {
-        setError(af('undoFailed'));
-      } finally {
-        reloadVariants();
       }
+      // A request that did not get through leaves its fields and every later one untouched.
+      if (failedAt >= 0)
+        for (const rest of changesToUndo.slice(failedAt))
+          total.conflicted.push(...rest.fields.map((f) => slotOf(rest.platform, f)));
+      setUndoneSlots((prev) => ({
+        ...prev,
+        ...Object.fromEntries(total.undone.map((k) => [k, true as const])),
+      }));
+      setKeptSlots((prev) => ({
+        ...prev,
+        ...Object.fromEntries(total.kept.map((k) => [k, true as const])),
+      }));
+      const note = noteFor(total);
+      if (failedAt >= 0) setError(af('undoFailed'));
+      setUndoNote(note);
+      reloadVariants();
     })();
   };
 
@@ -946,6 +1008,10 @@ export function useAdaptAi(input: AdaptAiInput) {
     renderFixFor,
     undoAllCount,
     undoAll,
+    undoNote,
+    dismissUndoNote: () => {
+      setUndoNote(null);
+    },
     videoAsk,
     confirmVideo,
     cancelVideo,
@@ -957,6 +1023,7 @@ export function useAdaptAi(input: AdaptAiInput) {
     consentFailed,
     missing,
     fillCount,
+    onlySharedLeft,
     othersNeed,
     canCover,
     platformStates,

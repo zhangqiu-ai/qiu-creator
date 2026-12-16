@@ -417,6 +417,9 @@ export function WorkDetailScreen({
     renderFixFor,
     undoAllCount,
     undoAll,
+    undoNote,
+    dismissUndoNote,
+    onlySharedLeft,
     runErrorText,
     videoAsk: adaptVideoAsk,
     confirmVideo: confirmAdaptVideo,
@@ -1241,6 +1244,17 @@ export function WorkDetailScreen({
   /** The running line and the run's own error, above the fields (adapt and publish). */
   const renderAiNotices = (): React.JSX.Element => (
     <>
+      {undoNote !== null && (
+        <View
+          style={[styles.aiError, { backgroundColor: colors.surface, borderColor: colors.line }]}
+          accessibilityRole="alert"
+        >
+          <Text style={[styles.aiErrorText, { color: colors.ink2 }]}>{undoNote}</Text>
+          <Pressable onPress={dismissUndoNote} accessibilityRole="button" hitSlop={8}>
+            <Text style={[styles.aiErrorClose, { color: colors.accent }]}>{af('close')}</Text>
+          </Pressable>
+        </View>
+      )}
       {undoAllCount > 1 && !aiFill.running && (
         <View
           style={[styles.aiError, { backgroundColor: colors.surface, borderColor: colors.line }]}
@@ -1275,6 +1289,16 @@ export function WorkDetailScreen({
       {aiSetup.support === 'no' && (
         <Text style={[styles.aiProgress, { color: colors.bad, paddingHorizontal: 20 }]}>
           {af('errOldMac')}
+        </Text>
+      )}
+      {onlySharedLeft && !aiFill.running && aiSetup.support === 'yes' && (
+        <Text
+          style={[
+            styles.aiProgress,
+            { color: colors.ink2, paddingHorizontal: 20, paddingBottom: insets.bottom + 8 },
+          ]}
+        >
+          {t('fill.onlyShared')}
         </Text>
       )}
       {(fillCount > 0 || othersNeed || aiFill.running) && aiSetup.support === 'yes' && (
