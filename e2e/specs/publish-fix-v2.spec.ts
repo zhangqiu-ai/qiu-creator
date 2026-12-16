@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { fail, ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
@@ -158,4 +160,27 @@ test('v2 發布檢查：沒設定 AI 與斷線時說明原因，清單照樣看�
   await expect(list(page).getByRole('button', { name: '前往設定' })).toBeVisible();
   await expect(row(page, 'tags').getByRole('button', { name: 'AI 填充' })).toBeDisabled();
   await expect(row(page, 'title')).toContainText('周末腌一坛泡菜');
+});
+
+test('v2 發布檢查：封面是視頻的一格時，清單裡看得到那一格（QC-268）', async ({ desktop }) => {
+  test.setTimeout(120_000);
+  const { page, backend } = desktop;
+  const c = backend.client;
+  const clip = (
+    await c.assets.upload({
+      data: readFileSync(
+        fileURLToPath(new URL('../fixtures/media/portrait-8s.webm', import.meta.url)),
+      ),
+      filename: 'tomato.webm',
+    })
+  ).asset;
+  const work = await c.works.create({ title: '阳台番茄收获记', type: 'video', source: 'mac-app' });
+  await c.works.patch(work.id, {
+    base_revision: work.current_revision_id,
+    video_asset_id: clip.id,
+  });
+  await c.variants.patch(work.id, 'douyin', { base_revision: 0, cover: { time_seconds: 0.5 } });
+  await openPublish(page, '阳台番茄收获记', /抖音/);
+  const frame = row(page, 'cover').getByRole('img', { name: /封面/ });
+  await expect(frame).toHaveAttribute('src', /^data:image\/jpeg/);
 });

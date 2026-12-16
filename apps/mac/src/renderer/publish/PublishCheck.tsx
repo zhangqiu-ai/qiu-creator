@@ -8,7 +8,9 @@ import {
   type WorkType,
 } from '@qiu-creator/contracts';
 import { PlatformIcon } from '@qiu-creator/platform-icons';
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { assetMediaUrl } from '../../shared/bridge.js';
+import { FrameGrabber } from '../frames.js';
 import { t } from '../i18n.js';
 import { Icon, type IconName } from '../Icon.js';
 import { mainCropRatioLabel } from './CoverCard.js';
@@ -105,6 +107,7 @@ export function PublishCheck({
   values,
   marksOf,
   workType,
+  videoAssetId,
   planButtonId,
   onGo,
   onUndo,
@@ -116,6 +119,8 @@ export function PublishCheck({
   values: PublishValues;
   marksOf: (platform: Platform) => VariantFieldMarks;
   workType: WorkType;
+  /** The video a cover frame is taken from. */
+  videoAssetId: string | null;
   planButtonId: string;
   /** To where an item is written: its field in 適配, the text or the pictures in 創作. */
   onGo: (field: PublishField | null) => void;
@@ -219,6 +224,7 @@ export function PublishCheck({
                   : marksOf(platform)[row.field] === 'ai'
               }
               workType={workType}
+              videoAssetId={videoAssetId}
               onGo={onGo}
               onUndo={onUndo}
             />
@@ -270,6 +276,28 @@ function PlainRow({
   );
 }
 
+/** A cover that is a moment of the video has no picture of its own: take it from the video. */
+function useFrame(videoId: string | null, at: number | null): string | null {
+  const [frame, setFrame] = useState<{ at: number; url: string } | null>(null);
+  useEffect(() => {
+    setFrame(null);
+    if (videoId === null || at === null) return;
+    const grabber = new FrameGrabber(assetMediaUrl(videoId));
+    let live = true;
+    grabber
+      .thumbnail(at)
+      .then((url) => {
+        if (live) setFrame({ at, url });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+      grabber.dispose();
+    };
+  }, [videoId, at]);
+  return frame !== null && frame.at === at ? frame.url : null;
+}
+
 function FieldRow({
   row,
   field,
@@ -277,6 +305,7 @@ function FieldRow({
   values,
   ai,
   workType,
+  videoAssetId,
   onGo,
   onUndo,
 }: {
@@ -286,10 +315,17 @@ function FieldRow({
   values: PublishValues;
   ai: boolean;
   workType: WorkType;
+  videoAssetId: string | null;
   onGo: (field: PublishField) => void;
   onUndo: (field: PublishField) => void;
 }) {
   const button = useRef<HTMLButtonElement>(null);
+  const shown = field === 'cover' ? values.shown : null;
+  const frame = useFrame(
+    videoAssetId,
+    shown !== null && 'time_seconds' in shown ? shown.time_seconds : null,
+  );
+  const cover = frame ?? values.coverUrl;
   const f = fill.rowOf(field);
   if (f === null) return null;
   const name = fieldName(field, f.platform);
@@ -378,8 +414,8 @@ function FieldRow({
               {text}
             </button>
           )}
-          {field === 'cover' && values.coverUrl !== null && (
-            <img className="pcheck__cover" src={values.coverUrl} alt={t('workV2.checkCoverNow')} />
+          {field === 'cover' && cover !== null && (
+            <img className="pcheck__cover" src={cover} alt={t('workV2.checkCoverNow')} />
           )}
         </div>
         {live !== null ? null : failed !== null ? (

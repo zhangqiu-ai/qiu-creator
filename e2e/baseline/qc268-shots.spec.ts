@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { fail, ok } from '../../services/mac-server/test/fake-ai.js';
+import { fail, ok, streamed } from '../../services/mac-server/test/fake-ai.js';
 import { videoResult } from '../../services/mac-server/test/fake-gemini-video.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
@@ -10,7 +10,7 @@ import { switchToV2 } from '../fixtures/shell.js';
 import { showSideTab } from '../fixtures/side.js';
 
 /*
- * QC-268: screenshots of 適配 with the content of PT-20261216-001, named like the prototype's
+ * QC-268: screenshots of 適配 and 發布 with the content of PT-20261216-001, named like the prototype's
  * shots, to set beside them. Not part of the suite: run with e2e/baseline/playwright.config.ts.
  * AI is a local fake; CREATORHUB_HOME is temporary. QC268_SHOTS picks the folder.
  */
@@ -340,4 +340,130 @@ test('what else can go wrong: offline, reopened while filling, an analysis that 
   });
   await expect(pane(page)).toContainText('AI 先暫停', { timeout: 30_000 });
   await both(page, 'case-offline');
+});
+
+const list = (page: Page): Locator =>
+  pane(page).locator('.side').getByRole('region', { name: '發布檢查' });
+const row = (page: Page, item: string): Locator => list(page).locator(`[data-item="${item}"]`);
+
+async function toPublish(page: Page, platform: RegExp): Promise<void> {
+  await page.keyboard.press('Alt+Meta+Digit3');
+  await expect(pane(page)).toHaveAttribute('data-mode', 'publish');
+  await tab(page, platform).click();
+  await pane(page).locator('.v2-stage').getByRole('button', { name: '打開發布檢查' }).click();
+  await expect(list(page)).toBeFocused();
+}
+
+async function anthropic({ backend }: Desktop): Promise<void> {
+  await backend.client.ai.setKey('anthropic', 'fake-anthropic-key');
+  await backend.client.ai.consent(
+    'anthropic',
+    backend.ai.providerStatus('anthropic').notice.version,
+  );
+}
+
+test('發布 of a video: the list, while it runs, done; and what it said in 適配', async ({
+  desktop,
+}) => {
+  test.setTimeout(240_000);
+  const { page, backend, upstream } = desktop;
+  const c = backend.client;
+  await videoWork(desktop);
+  await openAdapt(page, '阳台番茄全记录');
+  await toPublish(page, /視頻號/);
+  await expect(list(page)).toContainText('還沒設定 AI');
+  await both(page, 'publish-case-no-ai');
+  await anthropic(desktop);
+  const work = (await c.works.list({})).items[0];
+  if (work === undefined) throw new Error('no work');
+  const now = await c.works.get(work.id);
+  await c.works.patch(work.id, {
+    base_revision: now.current_revision_id,
+    description: '三月播种，六月底收到第一批红番茄。',
+  });
+  await page.reload();
+  await expect(pane(page)).toHaveAttribute('data-mode', 'publish');
+  await toPublish(page, /視頻號/);
+  await expect(list(page)).not.toContainText('還沒設定 AI');
+  await both(page, 'publish-1-video');
+  upstream.script(
+    'anthropic',
+    { ...json({ wechat_channels: { summary: SUMMARY } }), delayMs: 3500 },
+    json({ wechat_channels: { title: '朝南阳台种番茄的一百天' } }),
+  );
+  await openPlan(page);
+  await plan(page)
+    .getByRole('button', { name: /^開始填/ })
+    .click();
+  await expect(row(page, 'summary')).toContainText('正在寫');
+  await both(page, 'publish-2-running');
+  await expect(list(page).getByRole('button', { name: '全部撤銷' })).toBeVisible();
+  await expect(row(page, 'title')).toContainText('朝南阳台种番茄的一百天');
+  await both(page, 'publish-3-done');
+
+  upstream.script('anthropic', fail('anthropic', 400, 'bad'));
+  await tab(page, /抖音/).click();
+  await row(page, 'summary').getByRole('button', { name: 'AI 填充' }).click();
+  await expect(row(page, 'summary').getByRole('button', { name: '重試' })).toBeVisible();
+  await both(page, 'publish-case-failed');
+
+  await page.keyboard.press('Alt+Meta+Digit2');
+  await showSideTab(page, 'AI');
+  upstream.script(
+    'anthropic',
+    streamed('anthropic', {
+      chunks: [],
+      tool: {
+        platforms: ['douyin', 'wechat_channels'],
+        fields: ['summary', 'tags'],
+        only_empty: false,
+        title_only: false,
+      },
+      toolName: 'fill_platforms',
+    }),
+    json({
+      douyin: { summary: SUMMARY, tags: ['阳台种菜', '番茄'] },
+      wechat_channels: { summary: '四棵番茄的夏天。', tags: ['种菜'] },
+    }),
+  );
+  const input = page
+    .getByRole('complementary', { name: 'AI，作品 AI 助手' })
+    .getByRole('textbox', { name: '交代這篇作品' });
+  await input.fill('抖音和視頻號的描述、標籤一次填好');
+  await input.press('Enter');
+  await expect(page.locator('.yj-card[data-result="extract"]')).toContainText('已填好');
+  await both(page, 'adapt-15-said');
+});
+
+test('發布 of an article and of a 貼圖', async ({ desktop }) => {
+  test.setTimeout(240_000);
+  const { page, backend } = desktop;
+  const c = backend.client;
+  await anthropic(desktop);
+  const pics: string[] = [];
+  for (const color of ['#B5442E', '#2E7A3C', '#C98A2B'])
+    pics.push(
+      (await c.assets.upload({ data: await pngBytes(600, 800, color), filename: `${color}.png` }))
+        .asset.id,
+    );
+  const article = await c.works.create({
+    title: '阳台种番茄的第一个夏天，从播种到第一批红果子',
+    markdown: BODY,
+    source: 'mac-app',
+    tags: ['阳台种菜', '番茄', '城市园艺'],
+  });
+  const media = await c.works.attachMedia(article.id, pics[0] ?? '');
+  await c.works.patch(article.id, {
+    base_revision: (await c.works.get(article.id)).current_revision_id,
+    markdown: `${BODY}\n\n![番茄](${media.src})`,
+  });
+  const post = await c.works.create({ title: '阳台收成', type: 'image', source: 'mac-app' });
+  await c.works.patch(post.id, { base_revision: post.current_revision_id, images: pics });
+  await openAdapt(page, '阳台种番茄的第一个夏天');
+  await toPublish(page, /公眾號/);
+  await expect(row(page, 'account')).toBeVisible();
+  await both(page, 'publish-4-wechat');
+  await openAdapt(page, '阳台收成');
+  await toPublish(page, /小紅書/);
+  await both(page, 'publish-5-image-post');
 });

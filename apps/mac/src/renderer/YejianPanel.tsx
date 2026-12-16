@@ -1254,7 +1254,6 @@ export function YejianPanel(props: YejianPanelProps) {
   return (
     <div className={lead === undefined ? 'yj' : 'yj yj--lead'} onKeyDown={onUndoKey}>
       {lead !== undefined && <div className="yj-lead">{lead}</div>}
-      {stage === 'publish' && <div id={`v2-checks-${workId}`} className="yj-checks" />}
       <div className="yjh" hidden={quiet}>
         <span className="yjh__ctx">{t('yejian.ctx')}</span>
         <Menu modal={false}>
@@ -1291,6 +1290,7 @@ export function YejianPanel(props: YejianPanelProps) {
           </MenuContent>
         </Menu>
       </div>
+      {stage === 'publish' && <div id={`v2-checks-${workId}`} className="yj-checks" />}
 
       {clearAsk && (
         <div className="yj-confirm" role="alertdialog" aria-label={t('yejian.clear')}>

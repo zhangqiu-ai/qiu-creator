@@ -1316,6 +1316,7 @@ export function PreviewPanel({
             values={now}
             marksOf={(p) => states.get(p)?.view.field_marks ?? {}}
             workType={work.type}
+            videoAssetId={videoAssetId}
             planButtonId={planButtonId}
             onGo={(field) => {
               if (field === null) {
