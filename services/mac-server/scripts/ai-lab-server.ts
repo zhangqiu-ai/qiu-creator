@@ -4,14 +4,16 @@
 // Everything that could reach the user's phone, accounts or Keychain is cut
 // here as well as in the copy's database:
 //  - the relay never listens and never starts frpc (`disabled`, no tunnel);
-//  - AI keys and publishing secrets come from files inside the lab, not from
-//    the macOS Keychain (nothing is read, written or deleted there);
+//  - AI keys are read from the Keychain on demand like the real app; writes and
+//    deletes stay in memory. Publishing and relay secrets are in memory;
+//  - "move to Trash" moves into the copy's own .lab-trash;
 //  - publishing sends stay queued (`start: false`).
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AiProvider } from '@qiu-creator/contracts';
 import { loadConfig } from '../src/config.js';
-import type { SecretStore } from '../src/ai/secret-store.js';
+import { KeychainSecretStore, type SecretStore } from '../src/ai/secret-store.js';
+import { LabTrash } from './ai-lab-trash.js';
 import { MemoryPublishSecretStore } from '../src/publishing/secrets.js';
 import { startHost } from '../src/host.js';
 
@@ -31,34 +33,25 @@ if (!Number.isInteger(port) || port === 7420 || port === 7421 || port <= 0) {
 }
 
 /**
- * AI keys in `<lab>/ai-secrets.json` (mode 0600, `{ "<provider>": "<value>" }`,
- * the same strings the Keychain would hold). Setting or removing a key only
- * edits this file.
+ * AI keys are read from the Keychain, as the real app does, only when a call
+ * needs them. Writes and deletes stay in memory and never reach the Keychain
+ * (a deleted key reads as missing for this run only).
  */
 class LabSecretStore implements SecretStore {
-  private readonly file = path.join(labReal, 'ai-secrets.json');
-  private read(): Record<string, string> {
-    try {
-      return JSON.parse(fs.readFileSync(this.file, 'utf8')) as Record<string, string>;
-    } catch {
-      return {};
-    }
-  }
-  private write(values: Record<string, string>): void {
-    fs.writeFileSync(this.file, JSON.stringify(values), { mode: 0o600 });
-  }
-  get(provider: AiProvider): Promise<string | null> {
-    return Promise.resolve(this.read()[provider] ?? null);
+  private readonly real = new KeychainSecretStore();
+  private readonly overlay = new Map<AiProvider, string | null>();
+  async get(provider: AiProvider): Promise<string | null> {
+    if (this.overlay.has(provider)) return this.overlay.get(provider) ?? null;
+    return this.real.get(provider);
   }
   set(provider: AiProvider, value: string): Promise<void> {
-    this.write({ ...this.read(), [provider]: value });
+    this.overlay.set(provider, value);
     return Promise.resolve();
   }
-  delete(provider: AiProvider): Promise<boolean> {
-    const values = this.read();
-    const had = provider in values;
-    this.write(Object.fromEntries(Object.entries(values).filter(([key]) => key !== provider)));
-    return Promise.resolve(had);
+  async delete(provider: AiProvider): Promise<boolean> {
+    const had = (await this.get(provider)) !== null;
+    this.overlay.set(provider, null);
+    return had;
   }
 }
 
@@ -70,6 +63,8 @@ const host = await startHost(
     relay: { disabled: true, tunnel: null, secrets: new MemoryPublishSecretStore() },
     publishing: { secrets: new MemoryPublishSecretStore(), start: false },
     ai: { secrets: new LabSecretStore() },
+    assetLibrary: { trash: new LabTrash(homeReal) },
+    workTrash: { trash: new LabTrash(homeReal) },
   },
   { host: '127.0.0.1', port },
   (err: unknown) => {
@@ -77,6 +72,18 @@ const host = await startHost(
     process.exit(1);
   },
 );
+const hostsFile = process.env['AI_LAB_HOSTS_FILE'];
+if (hostsFile !== undefined && hostsFile !== '') {
+  // The relay host of the stored New API credential (hostname only) joins the allowlist.
+  void host
+    .current()
+    .ai.loadNewApiBaseUrl()
+    .then(() => {
+      const hostname = host.current().ai.providerStatus('new-api');
+      const name = 'base_url_host' in hostname ? hostname.base_url_host : null;
+      if (typeof name === 'string' && name !== '') fs.appendFileSync(hostsFile, `${name}\n`);
+    });
+}
 fs.writeFileSync(path.join(homeReal, '.pid'), String(process.pid));
 process.stdout.write(`ai-lab service ready: ${host.address} home=${homeReal}\n`);
 const stop = (): void => {
