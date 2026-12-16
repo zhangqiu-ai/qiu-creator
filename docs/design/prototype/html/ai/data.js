@@ -17,6 +17,13 @@ window.AX = (() => {
     douyin: { title: 30, summary: 1000, tags: 5 },
     wechat_channels: { title: 16, summary: 1000, tags: null },
   };
+  /**
+   * What the AI aims for where docs/platform-rules.md (QC-267) found a stricter value than the limit shown: 公眾號
+   * titles 32; 抖音 image and text posts 20 (a video's stay at 30); 視頻號 titles 6 to 16 of Chinese, letters,
+   * digits and spaces only. The counts on screen keep the app's limits.
+   */
+  const AIM = (work, p) =>
+    p === 'wechat_mp' ? 32 : p === 'douyin' && work !== 'video' ? 20 : (LIMIT[p].title ?? 30);
   const RATIO = {
     base: [3, 4],
     xiaohongshu: [3, 4],
@@ -73,6 +80,38 @@ window.AX = (() => {
           '摘番茄、熬番茄酱、傍晚去湖边散步。这就是我家阳台种菜的一天。',
         ],
       },
+      xiaohongshu: {
+        title: ['阳台番茄红了，顺手熬了一罐酱', '从阳台到玻璃罐的夏天'],
+        short: '阳台番茄丰收',
+        tags: [['阳台种菜', '番茄', '番茄酱', '夏日厨房']],
+        cover: [1, 2, 0],
+      },
+      wechat_mp: {
+        title: ['阳台番茄丰收的一天：摘果、熬酱、去湖边散步'],
+        short: '阳台番茄丰收的一天',
+        summary: ['阳台上的番茄红透了，一半直接吃，一半熬成酱，傍晚再去湖边走一走。'],
+        tags: [['阳台种菜', '番茄', '番茄酱']],
+        cover: [1, 2, 0],
+      },
+      douyin: {
+        title: ['阳台番茄熬成一罐酱', '从阳台到玻璃罐的夏天'],
+        short: '阳台番茄丰收',
+        summary: [
+          '阳台上的番茄红透了，摘下来一半直接吃，一半熬成酱。你会先吃还是先熬？',
+          '摘番茄、熬番茄酱、傍晚去湖边散步。这就是我家阳台种菜的一天。',
+        ],
+        tags: [['阳台种菜', '番茄', '番茄酱', '夏日厨房']],
+        cover: [1, 2, 0],
+      },
+      wechat_channels: {
+        title: ['阳台番茄熬成一罐酱', '从阳台到玻璃罐的夏天'],
+        short: '阳台番茄丰收',
+        summary: [
+          '阳台上的番茄红透了，摘下来一半直接吃，一半熬成酱。傍晚去湖边走了走，回来正好开罐。',
+        ],
+        tags: [['阳台种菜', '番茄', '番茄酱']],
+        cover: [1, 2, 0],
+      },
     },
     video: {
       base: {
@@ -83,11 +122,7 @@ window.AX = (() => {
         cover: [0, 3, 5],
       },
       wechat_channels: {
-        title: [
-          '从播种到红果，阳台番茄全记录',
-          '朝南阳台种番茄，真的收到了',
-          '一颗种子到一罐番茄酱',
-        ],
+        title: ['朝南阳台种番茄的一百天', '从播种到第一批红果', '一颗种子到一罐番茄酱'],
         short: '阳台番茄收获记',
         summary: [DESC.long, DESC.jar, DESC.chat],
         tags: [['阳台种菜', '番茄', '种植日记', '小阳台改造', '自己种菜']],
@@ -129,14 +164,14 @@ window.AX = (() => {
         cover: [0],
       },
       douyin: {
-        title: ['朝南阳台种番茄：三月播种，六月底红了第一批'],
+        title: ['朝南阳台种番茄，六月底红了第一批'],
         short: '小阳台种番茄的一百天',
         summary: [DESC.chat, DESC.long],
         tags: [['阳台种菜', '番茄', '种植日记', '小阳台改造', '自己种菜']],
         cover: [0],
       },
       wechat_channels: {
-        title: ['从播种到红果，阳台番茄全记录', '朝南阳台种番茄，真的收到了'],
+        title: ['朝南阳台种番茄的一百天', '从播种到第一批红果'],
         short: '阳台番茄收获记',
         summary: [DESC.long, DESC.chat],
         tags: [['阳台种菜', '番茄', '小阳台改造']],
@@ -145,7 +180,7 @@ window.AX = (() => {
     },
   };
   /** The best the AI managed when it cannot get under the limit (a demo case). */
-  const STILL = '从播种到第一批红果，阳台番茄全过程';
+  const STILL = '从播种到第一批红果的阳台番茄全过程';
 
   const ANALYSIS = {
     summary:
@@ -179,7 +214,7 @@ window.AX = (() => {
       '阳台番茄收获记',
     ],
     fitted: {
-      wechat_channels: ['阳台种出满盆小番茄', '朝南阳台，第一批红果来了'],
+      wechat_channels: ['阳台种出满盆小番茄', '朝南阳台的第一批红果'],
       douyin: [],
     },
     descs: [DESC.long, DESC.jar],
@@ -221,5 +256,5 @@ window.AX = (() => {
     polish:
       '五月初，第一朵花开了。我用棉签替每朵花授粉，等到六月底，第一批果子终于转红。那天早上，我在阳台站了很久。',
   };
-  return { DOC, len, NAME, LIMIT, RATIO, fieldName, fieldsOf, WORKS, GEN, STILL, ANALYSIS };
+  return { DOC, AIM, len, NAME, LIMIT, RATIO, fieldName, fieldsOf, WORKS, GEN, STILL, ANALYSIS };
 })();

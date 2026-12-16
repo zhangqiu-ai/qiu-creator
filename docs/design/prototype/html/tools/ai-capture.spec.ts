@@ -215,4 +215,11 @@ test('QC-268 capture 創作, 適配, 發布 for the AI prototype', async ({ desk
   // (an image post has no AI tab in the side panel today)
   await open('阳台收成');
   await capture('create-image');
+  await showStage(page, 'adapt');
+  await platform(/小紅書/);
+  await collapseSide(page);
+  await capture('adapt-image');
+  await showStage(page, 'publish');
+  await platform(/小紅書/);
+  await capture('publish-image');
 });

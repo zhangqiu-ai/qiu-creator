@@ -829,3 +829,29 @@ body {
 .ax-start .v2-start__text {
   margin-top: 20px;
 }
+
+/* the first AI press: where it goes, what it costs */
+.ax-first1 {
+  width: 340px;
+}
+.ax-first1 dl {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 6px 8px;
+  margin: 0 0 10px;
+  line-height: 20px;
+}
+.ax-first1 dt {
+  color: var(--ui-text-secondary);
+}
+.ax-first1 dd {
+  margin: 0;
+}
+.ax-first1 p {
+  margin: 0;
+  line-height: 18px;
+}
+.ax-first1 .ax-plan__foot {
+  justify-content: flex-end;
+  gap: 8px;
+}

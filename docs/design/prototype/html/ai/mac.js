@@ -47,6 +47,7 @@ const FLOWS = {
       ['done', '填好了'],
       ['menu', '欄位選單'],
       ['user', '手改過'],
+      ['first', '第一次用'],
     ],
   },
   publish: {
@@ -63,6 +64,7 @@ const NEW = [
 ];
 const COND = [
   ['still', '仍超限'],
+  ['stillused', '用了超限的那句'],
   ['timeout', '逾時'],
   ['quota', '額度用完'],
   ['unpriced', '費用未知'],
@@ -82,7 +84,6 @@ const flow = () =>
 const conds = () =>
   isDoc() ? DOCCOND : S.stage === 'create' ? COND.filter((c) => c[0] !== 'still') : COND;
 const legal = () => {
-  if (S.work === 'image' && S.stage !== 'create') S.work = 'video';
   if (![...flow(), ...conds()].some((x) => x[0] === S.show)) S.show = flow()[0][0];
 };
 const pick = (key, list, fallback) => (list.includes(Q.get(key)) ? Q.get(key) : fallback);
@@ -100,7 +101,11 @@ function reset() {
   W = WORKS[S.work];
   P =
     Q.get('platform') ??
-    (S.work === 'video' ? 'wechat_channels' : S.stage === 'publish' ? 'wechat_mp' : 'xiaohongshu');
+    (S.work === 'video'
+      ? 'wechat_channels'
+      : S.stage === 'publish' && S.work === 'article'
+        ? 'wechat_mp'
+        : 'xiaohongshu');
   if (!W.platforms.includes(P)) P = W.platforms[0];
   if (S.stage === 'create') P = 'base';
   D = {};
@@ -109,7 +114,7 @@ function reset() {
       title: { v: W.title, mark: 'follow' },
       summary: { v: '', mark: null },
       tags: { v: [...W.tags], mark: 'follow' },
-      cover: { v: S.work === 'article' ? 0 : null, mark: null },
+      cover: { v: S.work === 'video' ? null : 0, mark: null },
     };
   RUN = null;
   POP = null;
@@ -131,6 +136,38 @@ const todo = (p) => workFields(p).filter((f) => empty(p, f) || over(p, f) > 0);
 const unit = (f) => (f === 'tags' ? '個' : '字');
 const busy = () => RUN !== null && RUN.at < RUN.items.length;
 const off = () => COND_NOW === 'noai' || COND_NOW === 'offline';
+/** What an AI request takes along, in words. */
+const material = () =>
+  S.work === 'video'
+    ? '視頻分析結果、標題、標籤'
+    : S.work === 'image'
+      ? '3 張圖的縮圖、標題和描述'
+      : `正文 ${W.chars} 字、1 張圖、標題、標籤`;
+const service = () => (COND_NOW === 'unpriced' ? '你的 New API 中轉站' : 'Google Gemini');
+const price = (n) =>
+  COND_NOW === 'unpriced' ? '費用無法預估' : `預估 US$${(0.0006 * n).toFixed(4)}`;
+
+// ---------------- the first AI press ----------------
+// A button beside a field sends and costs at once. The first time, it says where to and how much, and waits for a
+// yes; after that it just runs. 補齊 shows the same in its own list, so a yes there counts too. Uploading a video
+// asks every time.
+let SEEN = false;
+function gate(run, at, label) {
+  if (SEEN) return run();
+  POP = {
+    kind: 'first',
+    at,
+    left: true,
+    run,
+    html: () => `<div class="ax-pop ax-plan ax-first1" role="dialog" aria-label="第一次用 AI">
+      <div class="ax-plan__head"><b>第一次用 AI</b></div>
+      <div class="ax-plan__body"><dl><dt>送出</dt><dd>${material()}</dd><dt>送到</dt><dd>${service()}</dd><dt>費用</dt><dd class="num ${COND_NOW === 'unpriced' ? 'ax-warn' : ''}">${price(1)}</dd></dl>
+      <p class="ax-sub">之後按下就直接執行，不再詢問。用量在「設定 › AI 服務」看。</p></div>
+      <div class="ax-plan__foot"><button type="button" class="ui-btn ui-btn--ghost" data-act="firstno">取消</button><button type="button" class="ui-btn ui-btn--primary" data-act="firstyes">同意並${label}</button></div></div>`,
+  };
+  draw();
+  $('[data-act="firstyes"]')?.focus();
+}
 
 // ---------------- pretend AI ----------------
 function produce(p, f, how) {
@@ -449,6 +486,19 @@ function banner() {
     );
   return '';
 }
+/** Where the body comes from: an article's text; on 小紅書 an image post's description, which it has no field for. */
+function bodyRow() {
+  const row = (text) =>
+    `<div class="pd-bodyrow"><h3 class="pd-card__title">正文</h3><span class="pd-bodyrow__note">${text}</span></div>`;
+  if (S.work === 'article') return row(`跟隨原稿 · ${W.chars} 字，在創作階段改`);
+  if (S.work !== 'image' || LIMIT[P].summary !== null) return '';
+  const n = size('base', 'summary');
+  return row(
+    n > 0
+      ? `跟隨原稿的描述 · ${n} 字`
+      : `原稿還沒有描述 · <button type="button" class="link-btn ax-link" data-act="stage" data-v="create">去創作寫</button>`,
+  );
+}
 function form() {
   const own = ['title', 'tags'].includes(FOCUS);
   const f = workFields(P).includes(FOCUS) ? FOCUS : 'title';
@@ -465,7 +515,7 @@ function form() {
           `<section class="pd-card ax-card" data-field="${g}" aria-label="${fieldName(g, P)}"><h3 class="pd-card__title">${fieldName(g, P)}</h3><div class="ax-col">${body(P, g)}${foot(P, g)}${g === 'title' ? offer(P) : ''}</div></section>`,
       )
       .join('')}
-    <div class="pd-bodyrow"><h3 class="pd-card__title">正文</h3><span class="pd-bodyrow__note">跟隨原稿 · ${W.chars ?? 0} 字，在創作階段改</span></div>`;
+${bodyRow()}`;
 }
 
 // ---------------- the plan: what will be filled, from what, for how much ----------------
@@ -490,7 +540,7 @@ function planText({ p, f, need, mine }) {
   if (p === 'base')
     return f === 'summary' ? (S.work === 'image' ? '看圖寫一段' : '寫一段') : '寫一個';
   if (f === 'summary') return p === 'wechat_mp' ? `寫一句，${l} 字內` : `寫一段，${l} 字內`;
-  return `${l === null ? '' : `${l} ${unit(f)}內`}`;
+  return '挑 3 到 5 個';
 }
 function plan() {
   const items = planItems();
@@ -512,7 +562,7 @@ function plan() {
     : `<div class="ax-grp">${items.map(row).join('')}</div>`;
   const upload = S.work === 'video' && !ANALYZED;
   const source = !upload
-    ? `<p class="ax-from"><b>參考</b><span>${S.work === 'video' ? '視頻分析結果、標題、標籤' : S.work === 'image' ? '3 張圖的縮圖、標題' : `正文 ${W.chars} 字、1 張圖、標題、標籤`}，送到${COND_NOW === 'unpriced' ? '你的 New API 中轉站' : ' Google Gemini'}</span></p>`
+    ? `<p class="ax-from"><b>參考</b><span>${material()}，送到 ${service()}</span></p>`
     : `<fieldset class="ax-how"><legend>AI 還沒看過這支視頻</legend>
         <label><input type="radio" name="how" data-how="video" ${POP.how !== 'text' ? 'checked' : ''} /><span><b>先看視頻再填</b><i>上傳整支視頻（${W.facts}）到 Google Gemini</i></span></label>
         <label><input type="radio" name="how" data-how="text" ${POP.how === 'text' ? 'checked' : ''} /><span><b>只照標題和標籤寫</b><i>不上傳視頻；內容會比較籠統，封面要自己選</i></span></label></fieldset>`;
@@ -604,16 +654,17 @@ function panel() {
 }
 
 // ---------------- draw ----------------
-const FRAMES = { video: [], article: [] };
+const FRAMES = { video: [], article: [], image: [] };
 for (const [k, n] of [
   ['video', 'ai-adapt-video'],
   ['article', 'ai-adapt-article'],
+  ['image', 'ai-adapt-image'],
 ]) {
   const t = document.createElement('template');
   t.innerHTML = SNAP[n].root;
   $$('.pd-strip img, .pd-thumb img', t.content).forEach((img, i) => {
     const src = img.getAttribute('src');
-    if (!FRAMES[k].some((x) => x.src === src && k === 'article'))
+    if (!FRAMES[k].some((x) => x.src === src && k !== 'video'))
       FRAMES[k].push({
         src,
         t: k === 'video' ? `0:${String(Math.round(1.3 + i * 2.63)).padStart(2, '0')}` : null,
@@ -638,8 +689,10 @@ const BASE = () =>
           : 'ai-create-article',
       }[S.work]
     : S.stage === 'adapt'
-      ? { video: 'ai-adapt-video', article: 'ai-adapt-article' }[S.work]
-      : { video: 'ai-publish-video', article: 'ai-publish-wx-check' }[S.work];
+      ? { video: 'ai-adapt-video', article: 'ai-adapt-article', image: 'ai-adapt-image' }[S.work]
+      : { video: 'ai-publish-video', article: 'ai-publish-wx-check', image: 'ai-publish-image' }[
+          S.work
+        ];
 const pane = () => $('#root .tab-pane:not([hidden])');
 /** The open side panel of another captured screen, for the ones the app shows without it. */
 function borrowSide(from) {
@@ -655,8 +708,13 @@ function mount() {
   window.QCP.theme = S.theme;
   window.QCP.applyTheme();
   $('#root').innerHTML = snap.root;
-  if (S.work === 'image') borrowSide('ai-create-article');
-  if (S.stage === 'publish' && S.work === 'video') borrowSide('ai-publish-wx-check');
+  if (S.work === 'image' && S.stage !== 'publish') borrowSide('ai-create-article');
+  if (S.work === 'image' && S.stage === 'adapt') {
+    $('.yj-tchip__l', pane()).textContent = '小紅書 · 標題';
+    $('.yj-tchip__n', pane()).textContent = '';
+    askImages();
+  }
+  if (S.stage === 'publish' && S.work !== 'article') borrowSide('ai-publish-wx-check');
   $$('video', pane()).forEach((v) => {
     v.removeAttribute('crossorigin');
     v.setAttribute('poster', FRAMES.video[0].src);
@@ -672,6 +730,13 @@ function grow(el) {
 }
 
 // ---------------- 創作 of a video or an image post: the same fields, under the app's own inputs ----------------
+/** The AI tab an image post does not have today: the same conversation, with questions about pictures. */
+function askImages() {
+  const asks = ['哪一張當封面比較好？', '這幾張圖怎麼排順序？', '描述再口語一點'];
+  $$('.yj-ex', pane()).forEach((b, i) => {
+    b.lastChild.textContent = asks[i];
+  });
+}
 function mountCreate() {
   const doc = $('.post__doc', pane());
   const title = $('.post__title', doc);
@@ -716,10 +781,7 @@ function mountCreate() {
     ]
       .map(([p, l]) => `<span class="ax-n num" title="${NAME[p]}放得下">${pi(p, 13)}3/${l}</span>`)
       .join('');
-    const asks = ['哪一張當封面比較好？', '這幾張圖怎麼排順序？', '描述再口語一點'];
-    $$('.yj-ex', pane()).forEach((b, i) => {
-      b.lastChild.textContent = asks[i];
-    });
+    askImages();
     const now = $('.yj-tchip__l', pane());
     if (now) {
       now.textContent = '標題和描述';
@@ -943,7 +1005,7 @@ function pops() {
     POP.kind === 'plan' ? plan() : POP.kind === 'stage' ? stages() : POP.html ? POP.html() : menu();
   const el = host.firstElementChild;
   const at = POP.at
-    ? $(POP.at)
+    ? $(POP.at, pane())
     : POP.kind === 'stage'
       ? $('.v2-stage-sw__trigger', pane())
       : POP.kind === 'plan'
@@ -952,7 +1014,9 @@ function pops() {
   if (!at) return;
   const r = at.getBoundingClientRect();
   const left =
-    POP.kind === 'menu' ? at.parentElement.getBoundingClientRect().left : r.right - el.offsetWidth;
+    POP.kind === 'menu' || POP.left
+      ? at.parentElement.getBoundingClientRect().left
+      : r.right - el.offsetWidth;
   el.style.left = `${Math.max(12, left)}px`;
   const below = r.bottom + 6;
   el.style.top = `${below + el.offsetHeight > innerHeight - 12 ? Math.max(12, r.top - el.offsetHeight - 6) : below}px`;
@@ -987,11 +1051,24 @@ function stage() {
   reset();
   if (isDoc()) return mount();
   const s = S.show;
+  let later = null;
   const fill = (p, f) => {
     D[p][f] = { v: produce(p, f), mark: 'ai', before: { ...D[p][f] } };
   };
   if (s === 'plan' || s === 'unpriced' || s === 'plannew') openPlan();
   if (s === 'planall') openPlan(true);
+  if (s === 'first') {
+    SEEN = false;
+    const f = workFields(P).find((g) => empty(P, g)) ?? 'title';
+    const p = P;
+    later = () => gate(() => start([{ p, f }]), `[data-field="${f}"] [data-act="ai"]`, '填充');
+  }
+  if (s === 'stillused') {
+    D[P].title = { v: STILL, mark: 'ai', before: { ...D[P].title } };
+    need(P)
+      .filter((x) => x.f !== 'title')
+      .forEach((x) => fill(x.p, x.f));
+  }
   if (s === 'user') {
     const t =
       S.work === 'video'
@@ -1031,6 +1108,7 @@ function stage() {
     LAST = { items, done: items.filter((x) => x.st === 'done'), quota: s === 'quota' };
   }
   mount();
+  if (later) later();
 }
 
 // ---------------- clicks, keys, typing ----------------
@@ -1062,9 +1140,8 @@ document.addEventListener('click', (e) => {
     const keep = D;
     S.stage = el.dataset.v;
     S.show = '';
-    const same = S.work !== 'image' || S.stage === 'create';
     stage();
-    if (same) D = keep; // what was filled stays filled in the next stage
+    D = keep; // what was filled stays filled in the next stage
     return draw();
   }
   if (isDoc()) return window.AXDOC.click(e, el);
@@ -1104,6 +1181,7 @@ document.addEventListener('click', (e) => {
     return;
   } else if (act === 'go' && el.hasAttribute('data-go')) {
     const viaVideo = S.work === 'video' && !ANALYZED && POP.how !== 'text';
+    SEEN = true;
     return start(
       planItems()
         .filter((x) => x.on)
@@ -1119,10 +1197,23 @@ document.addEventListener('click', (e) => {
     if (S.work === 'video' && !ANALYZED && (f === 'summary' || f === 'cover')) {
       openPlan();
       POP.pick = new Map(workFields(P).map((g) => [`${P}/${g}`, g === f]));
-    } else return start([{ p: P, f, how: act === 'short' ? 'short' : null }]);
+    } else {
+      const p = P;
+      return gate(
+        () => start([{ p, f, how: act === 'short' ? 'short' : null }]),
+        `[data-field="${f}"] [data-act="ai"]`,
+        act === 'short' ? '縮短' : mainAction(P, f).label.replace(/^AI /, ''),
+      );
+    }
   } else if (act === 'menu' || act === 'more')
     POP = POP?.kind === act && POP.f === f ? null : { kind: act, f };
-  else if (act === 'stop') return stop();
+  else if (act === 'firstno') POP = null;
+  else if (act === 'firstyes') {
+    SEEN = true;
+    const { run } = POP;
+    POP = null;
+    return run();
+  } else if (act === 'stop') return stop();
   else if (act === 'undo') return undo(P, f);
   else if (act === 'undoall') {
     const list = LAST.done;
@@ -1138,8 +1229,9 @@ document.addEventListener('click', (e) => {
     D[P][f] = { v: W.title, mark: 'follow' };
     POP = null;
   } else if (act === 'useoffer') {
-    const b = { ...D[P].title, offer: undefined };
-    D[P].title = { v: b.offer ?? STILL, mark: 'ai', before: b };
+    // the person's own choice, so it is written; it is still over, and says so with the same way out
+    const before = { ...D[P].title, offer: undefined };
+    D[P].title = { v: STILL, mark: 'ai', before };
     LAST = null;
   } else if (act === 'untag')
     D[P].tags = { v: D[P].tags.v.filter((t) => t !== el.dataset.t), mark: 'user' };
@@ -1152,10 +1244,16 @@ document.addEventListener('click', (e) => {
   } else if (act === 'adopt') {
     const i = Number(el.dataset.i);
     const t = f === 'title' ? ANALYSIS.titles[i] : ANALYSIS.descs[i];
-    const v = LIMIT[P][f] !== null && len(t) > LIMIT[P][f] ? (ANALYSIS.fitted[P][i] ?? t) : t;
-    const before = { ...D[P][f] };
-    D[P][f] = { v, mark: 'ai', before };
-    LAST = null;
+    const long = LIMIT[P][f] !== null && len(t) > LIMIT[P][f];
+    const v = long ? (ANALYSIS.fitted[P][i] ?? t) : t;
+    const p = P;
+    const use = () => {
+      D[p][f] = { v, mark: 'ai', before: { ...D[p][f] } };
+      LAST = null;
+      draw();
+    };
+    // a suggestion that fits is only copied; one that has to be shortened asks the AI again
+    return long ? gate(use, `[data-act="adopt"][data-f="${f}"][data-i="${i}"]`, '縮短') : use();
   } else {
     POP = null;
     pops();

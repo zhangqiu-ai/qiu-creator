@@ -6636,6 +6636,54 @@
         "NOT_VERIFIED iPad 版面",
         "NOT_VERIFIED Shadowrocket 選單名稱未對照實際版本"
       ]
+    },
+    {
+      "id": "PT-20261216-001",
+      "title": "創作、適配、發布的 AI：欄位旁的 AI 按鈕、一鍵補齊、發布檢查就地修",
+      "date": "2026-12-16",
+      "status": "approved",
+      "approvedBy": "使用者",
+      "approvedAt": "2026-12-16",
+      "approval": "使用者 2026-12-16：「照這個做」，由開發總監轉達。只涵蓋 Mac 適配頁。",
+      "approvedScope": "Mac 適配頁（mac.html 的適配階段）",
+      "pendingScope": ["Mac 創作", "Mac 發布檢查", "iPhone"],
+      "model": "claude-opus-5-5",
+      "session": "qc-prototype",
+      "requestedBy": "user via 開發總監",
+      "userRequest": "创作、适配、发布的AI功能似乎都不齐全……比如描述框旁边要加入AI填充的按钮，AI填充还要准守平台规则，比如字数限制。",
+      "tasks": ["QC-268"],
+      "pages": [
+        "docs/design/prototype/html/ai/index.html",
+        "docs/design/prototype/html/ai/mac.html",
+        "docs/design/prototype/html/ai/phone.html"
+      ],
+      "generated": [
+        "docs/design/prototype/html/app-snapshots/ai-*.js（tools/ai-capture.spec.ts）",
+        "docs/design/prototype/html/ai/shots/*.jpg（tools/ai-shots.mjs）"
+      ],
+      "scope": "只動原型、擷取工具與證據，不改產品程式。全部是合成資料。",
+      "addedAfterApproval": [
+        "貼圖作品的適配畫面",
+        "單欄 AI 按鈕第一次使用的告知；之後直接執行，視頻上傳維持每次確認",
+        "使用者選用超限的句子後，照樣顯示超限與「縮到 16 字」",
+        "示範標題照 docs/platform-rules.md（tools/ai-titles.mjs 檢查）"
+      ],
+      "evidence": "docs/evidence/qc268/README.md",
+      "libraryCheck": {
+        "commit": "f8f3a58",
+        "used": [
+          "cases/kubai-ai-writing-panel（concept）",
+          "cases/nowdex-error-recovery-next-action（concept）",
+          "cases/kubai-999-028-layout-shift（concept）",
+          "cases/one-click-post-source-destination-transfer（product）",
+          "patterns/waiting-feedback"
+        ]
+      },
+      "notVerified": [
+        "NOT_VERIFIED 費用、等待時間和 AI 產出都是示意",
+        "NOT_VERIFIED 真機、VoiceOver、iPad 版面",
+        "NOT_VERIFIED 視頻號、抖音的標題規則來自非官方來源"
+      ]
     }
   ]
 }
