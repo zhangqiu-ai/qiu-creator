@@ -1,3 +1,9 @@
+## QC-271: 真實模型測試用的作品庫隔離副本
+
+**Priority:** P0 | **Tags:** tooling, safety
+
+**Done:** 2026-12-16。建立、重設、啟動指令在 scripts/ai-lab/。副本切斷推播、外出連線、發布帳號與外部資料夾；預設離線，連網時只放行已設定的 AI 服務。原件與 Keychain 實測未變。
+
 ## QC-273: 快捷鍵會改到背景分頁的作品
 
 **Priority:** P0 | **Tags:** frontend, bug
