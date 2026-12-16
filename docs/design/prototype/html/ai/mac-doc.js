@@ -1,6 +1,6 @@
 // QC-268: an article in 創作. The text's AI has one button at the end of the format bar (the same list comes up on a
 // selection); the title has its own under it, as in 適配; an empty article asks what to write. Uses mac.js.
-/* global $, $$, S, POP:writable, FRAMES, pane, esc, icon, pi, aiBtn, pops, stage, toast, gate, SEEN:writable */
+/* global $, $$, S, POP:writable, FRAMES, pane, esc, icon, pi, aiBtn, pops, stage, toast, gate, AGREED, WHO */
 window.AXDOC = (() => {
   const { DOC, GEN: G, LIMIT: L, NAME: N, WORKS: WK, len: count } = window.AX;
   let T, NOTE, TEXT, SEL, TYPING, OPT;
@@ -288,7 +288,7 @@ window.AXDOC = (() => {
       'doc-polish': [SEL === null ? '.ax-tb button' : '.ax-sel', '改寫'],
       'doc-more': ['.ax-end button', '往下寫'],
     }[act];
-    if (once && !SEEN) {
+    if (once && !AGREED.has(WHO)) {
       const part =
         act === 'doc-polish' && SEL !== null
           ? `選取的一段 ${words(TEXT[SEL][1])} 字、標題`
@@ -297,7 +297,7 @@ window.AXDOC = (() => {
             : `正文 ${chars(TEXT)} 字、標題`;
       return gate(() => click({ target: el }, el), ...once, part);
     }
-    if (act === 'doc-draft' || act === 'doc-draw') SEEN = true;
+    if (act === 'doc-draft' || act === 'doc-draw') AGREED.add(WHO);
     const was = POP;
     POP = null;
     if (act === 'doc-menu') POP = was ? null : docMenu();

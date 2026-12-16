@@ -191,18 +191,32 @@ body {
   color: var(--ui-text-secondary);
   font-size: 13px;
 }
-.ax-cover {
-  display: grid;
-  place-items: center;
-  height: 240px;
-  border-radius: var(--ui-radius-md);
-  background: #18181b;
-  overflow: hidden;
+.ax-cinfo {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  color: var(--ui-text-secondary);
 }
-.ax-cover img {
-  height: 240px;
-  max-width: 100%;
-  object-fit: cover;
+:root[data-shell='v2'] .ax-cropview {
+  position: relative;
+  height: 260px;
+  aspect-ratio: auto;
+  overflow: hidden;
+  user-select: none;
+}
+.ax-cropview > * {
+  position: absolute;
+  touch-action: none;
+}
+.ax-cropview > img {
+  pointer-events: none;
+}
+.ax-col .pd-cover__frame {
+  margin: 0;
+}
+.ax-col .pd-sources {
+  margin-top: 10px;
 }
 .ax-strip {
   display: flex;
@@ -241,11 +255,7 @@ body {
   font-size: 11px;
   line-height: 16px;
 }
-.ax-src {
-  display: inline-flex;
-}
-.ax-pair:empty,
-.ax-pair:empty + .ax-src {
+.ax-pair:empty {
   margin-left: -8px;
 }
 
@@ -854,4 +864,44 @@ body {
 .ax-first1 .ax-plan__foot {
   justify-content: flex-end;
   gap: 8px;
+}
+
+.ax-model {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+}
+.ax-model:hover:enabled {
+  color: var(--ui-text-primary);
+}
+.ax-plan > .ax-from {
+  margin: 0 16px 10px;
+}
+.ax-ns button.ax-n {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+}
+.ax-ns button.ax-n:hover {
+  color: var(--ui-text-primary);
+  text-decoration: underline;
+}
+.ax-ck__n {
+  margin: 0 8px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-text-primary);
+  font: inherit;
+  font-weight: 600;
+}
+.ax-ck__n:hover {
+  text-decoration: underline;
 }

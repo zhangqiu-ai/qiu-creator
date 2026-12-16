@@ -31,6 +31,8 @@ window.AX = (() => {
     douyin: [3, 4],
     wechat_channels: [6, 7],
   };
+  /** The most pictures an image post may have. */
+  const PICTURES = { xiaohongshu: 18, wechat_mp: 20, douyin: 35, wechat_channels: 9 };
   const fieldName = (f, p) =>
     ({ title: '標題', summary: p === 'wechat_mp' ? '摘要' : '描述', tags: '標籤', cover: '封面' })[
       f
@@ -83,6 +85,11 @@ window.AX = (() => {
       xiaohongshu: {
         title: ['阳台番茄红了，顺手熬了一罐酱', '从阳台到玻璃罐的夏天'],
         short: '阳台番茄丰收',
+        // 小紅書 has no description of its own: this is the work's, shared by every platform
+        summary: [
+          '阳台上的番茄红透了，摘下来一半直接吃，一半熬成酱。傍晚去湖边走了走，回来正好开罐。',
+          '摘番茄、熬番茄酱、傍晚去湖边散步。这就是我家阳台种菜的一天。',
+        ],
         tags: [['阳台种菜', '番茄', '番茄酱', '夏日厨房']],
         cover: [1, 2, 0],
       },
@@ -256,5 +263,19 @@ window.AX = (() => {
     polish:
       '五月初，第一朵花开了。我用棉签替每朵花授粉，等到六月底，第一批果子终于转红。那天早上，我在阳台站了很久。',
   };
-  return { DOC, AIM, len, NAME, LIMIT, RATIO, fieldName, fieldsOf, WORKS, GEN, STILL, ANALYSIS };
+  return {
+    DOC,
+    AIM,
+    len,
+    NAME,
+    LIMIT,
+    RATIO,
+    PICTURES,
+    fieldName,
+    fieldsOf,
+    WORKS,
+    GEN,
+    STILL,
+    ANALYSIS,
+  };
 })();

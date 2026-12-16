@@ -2,7 +2,8 @@
 // them), used by all three stages. The window around it is the app's own DOM (app-snapshots/); this file draws the
 // platform tabs, the form, the checklist and the AI panel. An article's 創作 is in mac-doc.js. Nothing is sent anywhere.
 const { Q, toast } = window.QCP;
-const { len, NAME, LIMIT, RATIO, fieldName, fieldsOf, WORKS, GEN, STILL, ANALYSIS } = window.AX;
+const { len, NAME, LIMIT, RATIO, PICTURES, fieldName, fieldsOf, WORKS, GEN, STILL, ANALYSIS } =
+  window.AX;
 const SNAP = window.QC_SNAP;
 const ICON = window.QC_ICONS.icons;
 const PI = window.QC_ICONS.platforms;
@@ -48,6 +49,7 @@ const FLOWS = {
       ['menu', '欄位選單'],
       ['user', '手改過'],
       ['first', '第一次用'],
+      ['other', '換了供應商'],
     ],
   },
   publish: {
@@ -116,12 +118,23 @@ function reset() {
       tags: { v: [...W.tags], mark: 'follow' },
       cover: { v: S.work === 'video' ? null : 0, mark: null },
     };
+  // 小紅書 has no description of its own; an image post's text there is the work's description
+  LIMIT.xiaohongshu.summary = S.work === 'image' ? 1000 : null;
+  if (D.xiaohongshu)
+    Object.defineProperty(D.xiaohongshu, 'summary', {
+      enumerable: true,
+      get: () => D.base.summary,
+      set: (v) => {
+        D.base.summary = v;
+      },
+    });
   RUN = null;
   POP = null;
   LAST = null;
   FOCUS = 'title';
   ANALYZED = !['new', 'plannew'].includes(S.show);
   COND_NOW = COND.some((c) => c[0] === S.show) ? S.show : null;
+  WHO = { unpriced: 'relay', other: 'anthropic' }[S.show] ?? 'google';
 }
 const text = (p, f) => D[p][f].v;
 const size = (p, f) => (f === 'tags' ? D[p].tags.v.length : f === 'cover' ? 0 : len(text(p, f)));
@@ -134,6 +147,8 @@ const workFields = (p) =>
   p === 'base' ? ['title', 'summary', ...(S.work === 'video' ? ['cover'] : [])] : fieldsOf(p);
 const todo = (p) => workFields(p).filter((f) => empty(p, f) || over(p, f) > 0);
 const unit = (f) => (f === 'tags' ? '個' : '字');
+/** Written into the work itself, so every platform shows it. */
+const shared = (p, f) => S.work === 'image' && p === 'xiaohongshu' && f === 'summary';
 const busy = () => RUN !== null && RUN.at < RUN.items.length;
 const off = () => COND_NOW === 'noai' || COND_NOW === 'offline';
 /** What an AI request takes along, in words. */
@@ -141,28 +156,46 @@ const material = () =>
   S.work === 'video'
     ? '視頻分析結果、標題、標籤'
     : S.work === 'image'
-      ? '3 張圖的縮圖、標題和描述'
+      ? '3 張圖（縮小後）、標題和描述'
       : `正文 ${W.chars} 字、1 張圖、標題、標籤`;
-const service = () => (COND_NOW === 'unpriced' ? '你的 New API 中轉站' : 'Google Gemini');
+/**
+ * Who gets the content. Each is asked about once, whatever model it runs; a New API address is a service of its own,
+ * and a new address is a new one. The Mac keeps the answers, for the phone too.
+ */
+const SERVICES = {
+  google: { name: 'Google Gemini', to: 'Google（Gemini）', model: 'Gemini 3.8 Flash', cost: 1 },
+  anthropic: { name: 'Claude', to: 'Anthropic（Claude）', model: 'Claude Sonnet 5.5', cost: 4 },
+  relay: {
+    name: 'New API',
+    to: '你的中轉站 relay.example.com，再由它轉給模型供應商',
+    model: 'New API · deepseek-v4',
+    cost: null,
+  },
+};
+let WHO = 'google';
+const service = () => SERVICES[WHO].name;
 const price = (n) =>
-  COND_NOW === 'unpriced' ? '費用無法預估' : `預估 US$${(0.0006 * n).toFixed(4)}`;
+  SERVICES[WHO].cost === null
+    ? '費用無法預估'
+    : `預估 US$${((S.work === 'image' ? 0.0021 : 0.0006) * SERVICES[WHO].cost * n).toFixed(4)}`;
 
-// ---------------- the first AI press ----------------
-// A button beside a field sends and costs at once. The first time, it says where to and how much, and waits for a
-// yes; after that it just runs. 補齊 shows the same in its own list, so a yes there counts too. Uploading a video
-// asks every time.
-let SEEN = false;
+// ---------------- the first time with a service ----------------
+// A button beside a field sends and costs at once. The first time with a service it says what goes, to whom and for
+// how much, and sends nothing without a yes; after that it just runs. 補齊 says the same in its own list, so a yes
+// there counts too. Uploading a video asks every time.
+const AGREED = new Set();
 function gate(run, at, label, what = material()) {
-  if (SEEN) return run();
+  if (AGREED.has(WHO)) return run();
+  const unknown = SERVICES[WHO].cost === null;
   POP = {
     kind: 'first',
     at,
     left: true,
     run,
-    html: () => `<div class="ax-pop ax-plan ax-first1" role="dialog" aria-label="第一次用 AI">
-      <div class="ax-plan__head"><b>第一次用 AI</b></div>
-      <div class="ax-plan__body"><dl><dt>送出</dt><dd>${what}</dd><dt>送到</dt><dd>${service()}</dd><dt>費用</dt><dd class="num ${COND_NOW === 'unpriced' ? 'ax-warn' : ''}">${price(1)}</dd></dl>
-      <p class="ax-sub">之後按下就直接執行，不再詢問。用量在「設定 › AI 服務」看。</p></div>
+    html: () => `<div class="ax-pop ax-plan ax-first1" role="dialog" aria-label="第一次用 ${service()}">
+      <div class="ax-plan__head"><b>第一次用 ${service()}</b></div>
+      <div class="ax-plan__body"><dl><dt>送出</dt><dd>${what}</dd><dt>送到</dt><dd>${SERVICES[WHO].to}</dd><dt>費用</dt><dd class="num ${unknown ? 'ax-warn' : ''}">${price(1)}${unknown ? '，以中轉站計價為準' : ''}</dd></dl>
+      <p class="ax-sub">同意後，再用 ${service()} 就直接執行；換成別家時會再問一次。</p></div>
       <div class="ax-plan__foot"><button type="button" class="ui-btn ui-btn--ghost" data-act="firstno">取消</button><button type="button" class="ui-btn ui-btn--primary" data-act="firstyes">同意並${label}</button></div></div>`,
   };
   draw();
@@ -370,15 +403,13 @@ function foot(p, f) {
       ? `<span class="ax-bad" role="alert">${icon('alert', 13)}${x.fail}，原來的內容沒動</span>${aiBtn('重試', { kind: 'loud', name: 'retry', act: `data-act="ai" data-f="${f}"` })}`
       : `<span class="ax-pair">${f === 'cover' && x.v !== null && FRAMES[S.work].length < 2 ? '' : aiBtn(m.label, { kind: m.loud ? 'loud' : 'quiet', act: `data-act="ai" data-f="${f}"`, dis })}${empty(p, f) ? '' : more}</span>${chip(p, f)}`;
   }
-  if (f === 'cover' && st !== 'write' && st !== 'wait' && !x.fail)
-    left += `<span class="ax-src"><button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" data-act="na">AI 生成…</button><button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" data-act="na">上傳</button><button type="button" class="ui-btn ui-btn--ghost ui-btn--sm" data-act="na">素材庫</button></span>`;
   const n = st === 'write' && run.part !== undefined ? len(run.part) : size(p, f);
   const hot = l !== null && n > l;
   const count =
     f === 'cover'
-      ? `<span class="pd-count num">${RATIO[p].join(':')}</span>`
-      : `<span class="pd-count num ${hot ? 'pd-count--over' : ''}">${hot ? icon('alertCircle', 12) : ''}${n}${l === null ? (f === 'tags' ? ' 個' : '') : ` / ${l}`}</span>`;
-  return `<div class="ax-foot">${left}<span class="pd-card__grow"></span>${count}
+      ? ''
+      : `<span class="pd-count num ${hot ? 'pd-count--over' : ''}">${hot ? icon('alertCircle', 12) : ''}${n}${l === null ? (f === 'tags' ? ' 個' : '') : ` / ${l}`}${p === 'wechat_mp' && f === 'summary' ? '（參考）' : ''}</span>`;
+  return `<div class="ax-foot">${left}<span class="pd-card__grow"></span>${shared(p, f) ? '<span class="ax-mark">寫進原稿，各平台共用</span>' : ''}${count}
     <button type="button" class="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon ax-more" aria-label="${fieldName(f, p)}的更多動作" aria-haspopup="menu" data-act="more" data-f="${f}">${icon('more', 15)}</button></div>`;
 }
 function offer(p) {
@@ -394,22 +425,49 @@ function body(p, f) {
   if (f === 'title')
     return `<textarea class="input pd-input pd-input--title${x.mark === 'follow' ? ' pd-input--follow' : ''}${over(p, f) ? ' pd-input--over' : ''}${live}" data-in="title" rows="1" aria-label="標題" placeholder="還沒填">${esc(run?.part ?? x.v)}</textarea>`;
   if (f === 'summary')
-    return `<textarea class="input pd-input${over(p, f) ? ' pd-input--over' : ''}${live}" data-in="summary" rows="3" aria-label="${fieldName(f, p)}" placeholder="${p === 'wechat_mp' ? '一兩句話講清楚這篇寫什麼' : '介紹這支作品，會顯示在標題下面'}">${esc(run?.part ?? x.v)}</textarea>`;
+    return `<textarea class="input pd-input${over(p, f) ? ' pd-input--over' : ''}${live}" data-in="summary" rows="3" aria-label="${fieldName(f, p)}" placeholder="${p === 'wechat_mp' ? '留空時，公眾號通常會自動擷取正文開頭' : S.work === 'image' ? '寫幾句話介紹這組圖片' : '介紹這支作品，會顯示在標題下面'}">${esc(run?.part ?? x.v)}</textarea>`;
   if (f === 'tags')
     return `<div class="pd-tags${live}" role="group" aria-label="標籤">${x.v.map((t) => `<span class="pd-tag${x.before && !x.before.v.includes(t) ? ' ax-new' : ''}">#${esc(t)}<button type="button" class="pd-tag__x" aria-label="移除標籤 ${esc(t)}" data-act="untag" data-t="${esc(t)}">${icon('close', 10)}</button></span>`).join('')}<input class="pd-tags__input" data-in="tag" aria-label="輸入標籤" placeholder="新增" /></div>`;
-  const [w, h] = RATIO[p];
+  return coverBody(p, x, run, live);
+}
+/** 封面 as the app has it: its facts, the crop (or a video's frame), where it comes from. */
+function coverBody(p, x, run, live) {
   const pics = FRAMES[S.work];
+  const image = S.work === 'image';
+  const ratio = p === 'wechat_mp' ? '2.35:1 ＋ 1:1' : RATIO[p].join(':');
+  const facts = `<div class="ax-cinfo num"><span>${ratio}${image ? ' · 第 1 張' : ''}</span>${image ? `<span>${pics.length} / ${PICTURES[p]} 張</span>` : ''}</div>`;
+  const now = x.v === null ? null : pics[x.v];
   const box =
-    x.v === null
+    now === null
       ? `<div class="ax-nocover${live}"><span>${run?.st === 'write' ? '正在看 8 格畫面…' : '還沒有封面'}</span></div>`
-      : `<div class="ax-cover"><img src="${pics[x.v].src}" alt="目前的封面" style="aspect-ratio:${w}/${h}" /></div>`;
-  return `${box}<div class="ax-strip" role="group" aria-label="${S.work === 'video' ? '視頻畫面' : '正文圖片'}">${pics
+      : S.work === 'video'
+        ? `<figure class="pd-cover__frame"><img src="${now.src}" alt="目前的封面" style="aspect-ratio:${RATIO[p].join('/')}" /><figcaption class="pd-cover__badge">${icon('video', 12)}畫格 ${now.t}</figcaption></figure>`
+        : window.AXCROP.html(now.src, p, RATIO[p]);
+  // an image post's cover is its first picture: choosing one puts it first
+  const order = pics.map((_, i) => i);
+  if (image) order.sort((a, b) => (b === x.v) - (a === x.v));
+  const [first, hint] = {
+    video: ['影片畫格', '影片畫格 · 點一格當封面'],
+    image: ['貼圖', '貼圖作品的封面就是第一張圖；換封面＝把那張排到第一'],
+    article: ['正文圖片', `從正文挑圖 · 共 ${pics.length} 張`],
+  }[S.work];
+  const strip = order
+    .map((i, at) => {
+      const fr = pics[i];
+      return `<button type="button" class="ax-frame" aria-pressed="${x.v === i}" data-act="frame" data-i="${i}" aria-label="${fr.t ? `${fr.t} 的畫面` : `第 ${at + 1} 張`}"><img src="${fr.src}" alt="" />${fr.t ? `<span>${fr.t}</span>` : ''}</button>`;
+    })
+    .join('');
+  return `${facts}${box}<div class="pd-sources"><div class="seg pd-sources__tabs" role="tablist" aria-label="封面來源"><button type="button" role="tab" aria-selected="true">${first}</button>${[
+    [`${icon('spark', 12)}AI 生成`],
+    ['上傳'],
+    ['素材庫'],
+  ]
     .map(
-      (fr, i) =>
-        `<button type="button" class="ax-frame" aria-pressed="${x.v === i}" data-act="frame" data-i="${i}" aria-label="${fr.t ? `${fr.t} 的畫面` : `第 ${i + 1} 張`}"><img src="${fr.src}" alt="" />${fr.t ? `<span>${fr.t}</span>` : ''}</button>`,
+      ([t]) => `<button type="button" role="tab" aria-selected="false" data-act="na">${t}</button>`,
     )
-    .join('')}</div>
-`;
+    .join(
+      '',
+    )}</div><span class="pd-sub">${hint}</span><div class="ax-strip" role="group" aria-label="${first}">${strip}</div></div>`;
 }
 /** One line under 發布資料, always there: what is missing, what is being written, what was done. */
 function line(p) {
@@ -480,30 +538,23 @@ function banner() {
     return b(
       'pd-note--warn',
       'alert',
-      'Google Gemini 的額度用完了',
+      `${service()} 的額度用完了`,
       `已填的 ${LAST.done.length} 項保留，還有 ${LAST.items.length - LAST.done.length} 項沒填。`,
       `<button type="button" class="btn btn--small" data-act="model">換模型</button><button type="button" class="btn btn--small" data-act="resume">${icon('retry', 12)}繼續填</button>`,
     );
   return '';
 }
-/** Where the body comes from: an article's text; on 小紅書 an image post's description, which it has no field for. */
-function bodyRow() {
-  const row = (text) =>
-    `<div class="pd-bodyrow"><h3 class="pd-card__title">正文</h3><span class="pd-bodyrow__note">${text}</span></div>`;
-  if (S.work === 'article') return row(`跟隨原稿 · ${W.chars} 字，在創作階段改`);
-  if (S.work !== 'image' || LIMIT[P].summary !== null) return '';
-  const n = size('base', 'summary');
-  return row(
-    n > 0
-      ? `跟隨原稿的描述 · ${n} 字`
-      : `原稿還沒有描述 · <button type="button" class="link-btn ax-link" data-act="stage" data-v="create">去創作寫</button>`,
-  );
-}
+/** An article's text goes along as it is; a video or an image post has its description above instead. */
+const bodyRow = () =>
+  S.work === 'article'
+    ? `<div class="pd-bodyrow"><h3 class="pd-card__title">正文</h3><span class="pd-bodyrow__note">跟隨原稿 · ${W.chars} 字，在創作階段改</span></div>`
+    : '';
 function form() {
   const own = ['title', 'tags'].includes(FOCUS);
   const f = workFields(P).includes(FOCUS) ? FOCUS : 'title';
   return `<div class="pd-tools" role="toolbar" aria-label="平台欄位工具"><span class="pd-tools__field">${fieldName(f, P)}</span>
       ${own ? `<span class="pd-tools__rule" aria-hidden="true"></span><span class="pd-tools__label">來源</span><button type="button" class="ui-btn ui-btn--secondary ui-btn--sm pd-follow2" data-act="na">${D[P][f].mark === 'follow' ? '跟隨原稿' : '自訂'}${icon('chevronDown', 13)}</button>` : ''}
+      ${f === 'cover' ? '' : `<span class="pd-tools__rule" aria-hidden="true"></span><span class="pd-tools__count num ${over(P, f) ? 'pd-over' : ''}">${size(P, f)}${LIMIT[P][f] === null ? '' : ` / ${LIMIT[P][f]}`}</span>`}
       <span class="pd-card__grow"></span>${fillBtn()}
       <button type="button" class="ui-btn ui-btn--secondary ui-btn--sm" data-act="na">${icon('sync', 14)}<span class="ui-btn__label">同步到其他平台</span></button></div>
     <div class="pd-formhead ax-head"><div><h2 class="pd-formhead__title">發布資料</h2><p class="ax-line" role="status">${line(P)}</p></div>
@@ -538,8 +589,11 @@ function planText({ p, f, need, mine }) {
   if (over(p, f)) return `${size(p, f)} 字縮到 ${l} 字內`;
   if (f === 'cover') return S.work === 'video' ? '從視頻挑一格' : '從正文挑一張';
   if (p === 'base')
-    return f === 'summary' ? (S.work === 'image' ? '看圖寫一段' : '寫一段') : '寫一個';
-  if (f === 'summary') return p === 'wechat_mp' ? `寫一句，${l} 字內` : `寫一段，${l} 字內`;
+    return f === 'summary' ? (S.work === 'image' ? '看 3 張圖寫一段' : '寫一段') : '寫一個';
+  const look = S.work === 'image' ? '看 3 張圖' : '';
+  if (shared(p, f)) return `${look}寫一段，寫進原稿`;
+  if (f === 'summary')
+    return p === 'wechat_mp' ? `${look}寫一句，${l} 字內` : `${look}寫一段，${l} 字內`;
   return '挑 3 到 5 個';
 }
 function plan() {
@@ -561,24 +615,22 @@ function plan() {
         .join('')
     : `<div class="ax-grp">${items.map(row).join('')}</div>`;
   const upload = S.work === 'video' && !ANALYZED;
+  const fresh = !AGREED.has(WHO) && !(upload && POP.how !== 'text');
   const source = !upload
-    ? `<p class="ax-from"><b>參考</b><span>${material()}，送到 ${service()}</span></p>`
+    ? `<p class="ax-from"><b>參考</b><span>${material()}，送到 ${fresh ? `${SERVICES[WHO].to}（第一次用）` : service()}</span></p>`
     : `<fieldset class="ax-how"><legend>AI 還沒看過這支視頻</legend>
         <label><input type="radio" name="how" data-how="video" ${POP.how !== 'text' ? 'checked' : ''} /><span><b>先看視頻再填</b><i>上傳整支視頻（${W.facts}）到 Google Gemini</i></span></label>
         <label><input type="radio" name="how" data-how="text" ${POP.how === 'text' ? 'checked' : ''} /><span><b>只照標題和標籤寫</b><i>不上傳視頻；內容會比較籠統，封面要自己選</i></span></label></fieldset>`;
   const viaVideo = upload && POP.how !== 'text';
-  const cost =
-    COND_NOW === 'unpriced'
-      ? '費用無法預估'
-      : viaVideo
-        ? '預估最多 US$0.02'
-        : `預估 US$${(0.0006 * chosen.length).toFixed(4)}`;
-  const go = viaVideo ? `上傳並填 ${chosen.length} 項` : `開始填 ${chosen.length} 項`;
+  const cost = viaVideo ? '預估最多 US$0.02' : price(chosen.length);
+  const go = viaVideo
+    ? `上傳並填 ${chosen.length} 項`
+    : `${fresh ? '同意並' : ''}開始填 ${chosen.length} 項`;
   return `<div class="ax-pop ax-plan" role="dialog" aria-label="AI 補齊">
     <div class="ax-plan__head"><b>AI 補齊</b>${P === 'base' ? '' : `<div class="seg ax-scope" role="group" aria-label="範圍"><button type="button" aria-pressed="${!POP.all}" data-act="scope" data-all="0">${NAME[P]}</button><button type="button" aria-pressed="${POP.all}" data-act="scope" data-all="1">全部平台</button></div>`}</div>
-    <div class="ax-plan__body">${groups}${source}</div>
+    <div class="ax-plan__body">${groups}${upload ? source : ''}</div>${upload ? '' : source}
     ${viaVideo ? `<label class="ax-ack"><input type="checkbox" data-ack ${POP.ack ? 'checked' : ''} />我了解視頻會上傳到 Google，並可能產生最多 US$0.02 的費用</label>` : ''}
-    <div class="ax-plan__foot"><span class="num ${COND_NOW === 'unpriced' ? 'ax-warn' : ''}" ${COND_NOW === 'unpriced' ? 'title="中轉站沒有提供這個模型的價格，以中轉站計價為準"' : ''}>${cost}<i>${COND_NOW === 'unpriced' ? 'New API · deepseek-v4' : 'Gemini 3.8 Flash'}</i></span>
+    <div class="ax-plan__foot"><span class="num ${SERVICES[WHO].cost === null ? 'ax-warn' : ''}">${cost}<button type="button" class="ax-model" data-act="who" ${viaVideo ? 'disabled' : ''} title="換模型">${SERVICES[WHO].model}${icon('chevronDown', 11)}</button></span>
       <button type="button" class="ui-btn ui-btn--primary" data-act="go" data-go ${chosen.length === 0 || (viaVideo && !POP.ack) ? 'disabled' : ''}>${go}</button></div></div>`;
 }
 const stages = () =>
@@ -630,7 +682,11 @@ function sugg(t, f, i) {
   const act = used
     ? `<span class="ax-used">${icon('check', 12)}已用</span><button type="button" class="link-btn ax-link" data-act="undo" data-f="${f}">撤銷</button>`
     : `<button type="button" class="btn btn--small" data-act="adopt" data-f="${f}" data-i="${i}" ${busy() || (o && off()) ? 'disabled' : ''}>${o ? `${icon('spark', 12)}縮到 ${l} 字再用` : P === 'base' ? `用作${fieldName(f, P)}` : `用在${NAME[P]}`}</button>`;
-  return `<div class="ax-sugg"><p>${esc(t)}</p><div><span class="ax-ns">${counts(t, f)}</span>${act}</div></div>`;
+  const own =
+    P === 'base'
+      ? ''
+      : `<button type="button" class="ui-btn ui-btn--ghost ui-btn--sm ui-btn--icon" data-act="sug" data-f="${f}" data-i="${i}" aria-haspopup="menu" aria-label="這條建議的更多用法">${icon('more', 15)}</button>`;
+  return `<div class="ax-sugg"><p>${esc(t)}</p><div><span class="ax-ns">${counts(t, f)}</span>${act}${own}</div></div>`;
 }
 function panel() {
   if (RUN?.analyze)
@@ -650,7 +706,7 @@ function panel() {
       })
       .join('')}</section>
     <section><h3>時間點</h3><ul class="ax-mom">${a.moments.map((m) => `<li><button type="button" class="link-btn num" data-act="na">${m.t}</button><div><b>${m.label}</b><span>${m.desc}</span></div></li>`).join('')}</ul></section>
-    <p class="ax-note">AI 可能看錯，發布前請對照視頻。<button type="button" class="link-btn ax-link" data-act="analyze">重新分析…</button></p></div>`;
+    <p class="ax-note">由 Google Gemini 分析。AI 可能看錯，發布前請對照視頻。<button type="button" class="link-btn ax-link" data-act="analyze">重新分析…</button></p></div>`;
 }
 
 // ---------------- draw ----------------
@@ -744,7 +800,7 @@ function mountCreate() {
   const head = document.createElement('div');
   head.className = 'post__head ax-chead';
   head.innerHTML =
-    '<h2 class="post__h">文案</h2><p class="ax-line" role="status"></p><span class="ax-cfill"></span>';
+    '<h2 class="post__h">文案<span class="vw__own">共用</span></h2><p class="ax-line" role="status"></p><span class="ax-cfill"></span>';
   const sec = title.closest('section');
   $('.post__head', sec)?.remove();
   sec.prepend(head);
@@ -773,13 +829,11 @@ function mountCreate() {
   const many = $('.post__chips[aria-label="各平台張數"]', doc);
   if (many) {
     many.className = 'ax-ns';
-    many.innerHTML = [
-      ['xiaohongshu', 18],
-      ['wechat_mp', 20],
-      ['douyin', 35],
-      ['wechat_channels', 9],
-    ]
-      .map(([p, l]) => `<span class="ax-n num" title="${NAME[p]}放得下">${pi(p, 13)}3/${l}</span>`)
+    many.innerHTML = W.platforms
+      .map(
+        (p) =>
+          `<button type="button" data-act="toplat" data-p="${p}" class="ax-n num" title="到適配看${NAME[p]}">${pi(p, 13)}3/${PICTURES[p]}</button>`,
+      )
       .join('');
     askImages();
     const now = $('.yj-tchip__l', pane());
@@ -806,7 +860,7 @@ const fits = (f) =>
     .filter((p) => LIMIT[p][f] !== null)
     .map((p) => {
       const o = over2(p, f);
-      return `<span class="ax-n num ${o ? 'ax-n--over' : ''}" title="${NAME[p]}${o ? `超出 ${o} 字；適配時可以只為它縮短` : '放得下'}">${pi(p, 13)}${size('base', f)}/${LIMIT[p][f]}</span>`;
+      return `<button type="button" data-act="toplat" data-p="${p}" class="ax-n num ${o ? 'ax-n--over' : ''}" title="${o ? `${NAME[p]}超出 ${o} 字；` : ''}到適配看${NAME[p]}">${pi(p, 13)}${size('base', f)}/${LIMIT[p][f]}</button>`;
     })
     .join('');
 const over2 = (p, f) => Math.max(0, size('base', f) - LIMIT[p][f]);
@@ -914,7 +968,7 @@ function checkRow({ f, bad }) {
     lv === 'run'
       ? '<span class="spin ax-spin" aria-hidden="true"></span>'
       : icon(lv === 'ok' ? 'checkCircle' : 'alertCircle', 15);
-  return `<li class="ax-ck" data-level="${lv}" data-field="${f}">${ic}<div><b>${fieldName(f, P)}</b><span>${state}</span>${value ? `<button type="button" class="ax-ck__v" data-act="edit" data-f="${f}" title="到適配修改">${value}</button>` : ''}</div>${act}</li>${f === 'title' && offer(P) ? `<li class="ax-ck__offer">${offer(P)}</li>` : ''}`;
+  return `<li class="ax-ck" data-level="${lv}" data-field="${f}">${ic}<div><button type="button" class="ax-ck__n" data-act="edit" data-f="${f}" title="到適配修改">${fieldName(f, P)}</button><span>${state}</span>${value ? `<button type="button" class="ax-ck__v" data-act="edit" data-f="${f}" title="到適配修改">${value}</button>` : ''}</div>${act}</li>${f === 'title' && offer(P) ? `<li class="ax-ck__offer">${offer(P)}</li>` : ''}`;
 }
 function checklist() {
   const n = nBad();
@@ -922,7 +976,7 @@ function checklist() {
   const head = RUN
     ? line(P)
     : n
-      ? `還差 ${n + h} 項${h ? '，其中連接帳號要自己做' : ''}`
+      ? `還差 ${n + h} 項 · ${h ? '連接帳號後才能傳到草稿箱' : '都是建議，不填也能繼續'}`
       : h
         ? '內容都好了，只差連接帳號'
         : `${icon('check', 13)}都好了`;
@@ -938,7 +992,8 @@ function drawPublish() {
     $('.yj-thread', yj).before(box);
     $('.yj-thread__in', yj).innerHTML =
       '<p class="ax-talk">也可以直接交代，例如「標題口語一點」。</p>';
-    $('.yj-qa', yj).innerHTML = '<button type="button" data-act="na">/定位正文</button>';
+    $('.yj-qa', yj).innerHTML =
+      '<button type="button" data-act="na">/檢查發布</button><button type="button" data-act="na">/定位正文</button>';
   }
   const label = $('.yj-tchip__l', yj);
   if (label) {
@@ -985,6 +1040,7 @@ function draw() {
     const pd = $('.pd', pane());
     pd.innerHTML = form();
     $$('textarea', pd).forEach(grow);
+    window.AXCROP.place(pd, D[P].cover);
   } else if (S.stage === 'create') drawCreate();
   else drawPublish();
   const ai = $('.side__pane .vw__side', pane());
@@ -1058,8 +1114,9 @@ function stage() {
   };
   if (s === 'plan' || s === 'unpriced' || s === 'plannew') openPlan();
   if (s === 'planall') openPlan(true);
-  if (s === 'first') {
-    SEEN = false;
+  if (s === 'first' || s === 'other') {
+    AGREED.clear();
+    if (s === 'other') AGREED.add('google');
     const f = workFields(P).find((g) => empty(P, g)) ?? 'title';
     const p = P;
     later = () => gate(() => start([{ p, f }]), `[data-field="${f}"] [data-act="ai"]`, '填充');
@@ -1150,7 +1207,7 @@ document.addEventListener('click', (e) => {
     return draw();
   }
   if (el?.dataset.act === 'firstyes') {
-    SEEN = true;
+    AGREED.add(WHO);
     const { run } = POP;
     POP = null;
     return run();
@@ -1176,6 +1233,9 @@ document.addEventListener('click', (e) => {
   } else if (act === 'plan') {
     if (POP?.kind === 'plan') POP = null;
     else openPlan(todo(P).length === 0);
+  } else if (act === 'who') {
+    const all = Object.keys(SERVICES);
+    WHO = all[(all.indexOf(WHO) + 1) % all.length];
   } else if (act === 'scope') POP.all = el.dataset.all === '1';
   else if (act === 'edit') {
     S.stage = 'adapt';
@@ -1192,7 +1252,7 @@ document.addEventListener('click', (e) => {
     return;
   } else if (act === 'go' && el.hasAttribute('data-go')) {
     const viaVideo = S.work === 'video' && !ANALYZED && POP.how !== 'text';
-    SEEN = true;
+    AGREED.add(WHO);
     return start(
       planItems()
         .filter((x) => x.on)
@@ -1228,8 +1288,12 @@ document.addEventListener('click', (e) => {
     });
   } else if (act === 'resume' || act === 'model') {
     COND_NOW = null;
-    if (act === 'model') toast('已換成 Claude（示意）');
-    return start(LAST.items.filter((x) => x.st !== 'done').map(({ p, f: g }) => ({ p, f: g })));
+    const rest = LAST.items.filter((x) => x.st !== 'done').map(({ p, f: g }) => ({ p, f: g }));
+    if (act === 'model') {
+      WHO = 'anthropic';
+      return gate(() => start(rest), '[data-act="model"]', '繼續填');
+    }
+    return start(rest);
   } else if (act === 'follow') {
     D[P][f] = { v: W.title, mark: 'follow' };
     POP = null;
@@ -1246,6 +1310,29 @@ document.addEventListener('click', (e) => {
   } else if (act === 'analyze') {
     openPlan();
     ANALYZED = false;
+  } else if (act === 'sug') {
+    const { i } = el.dataset;
+    POP = {
+      kind: 'sug',
+      at: `[data-act="sug"][data-f="${f}"][data-i="${i}"]`,
+      html: () =>
+        `<div class="pop ax-pop ax-menu" role="menu" aria-label="這條建議"><button type="button" role="menuitem" class="pop__item" data-act="tobase" data-f="${f}" data-i="${i}">${icon('doc', 15)}用作作品${f === 'title' ? '標題' : '描述'}（各平台共用）</button></div>`,
+    };
+  } else if (act === 'tobase') {
+    const list = f === 'title' ? ANALYSIS.titles : ANALYSIS.descs;
+    const v = list[Number(el.dataset.i)];
+    D.base[f] = { v, mark: 'ai', before: { ...D.base[f] } };
+    for (const p of W.platforms) if (D[p][f].mark === 'follow') D[p][f] = { v, mark: 'follow' };
+    POP = null;
+    toast(`已寫進作品${f === 'title' ? '標題' : '描述'}`);
+  } else if (act === 'toplat') {
+    const keep = D;
+    S.stage = 'adapt';
+    S.show = '';
+    stage();
+    D = keep;
+    P = el.dataset.p;
+    return draw();
   } else if (act === 'adopt') {
     const i = Number(el.dataset.i);
     const t = f === 'title' ? ANALYSIS.titles[i] : ANALYSIS.descs[i];
@@ -1315,7 +1402,17 @@ document.addEventListener('keydown', (e) => {
     $('.pd-tags__input').focus();
   }
 });
-addEventListener('resize', pops);
+addEventListener('resize', () => {
+  pops();
+  if (S.stage === 'adapt') window.AXCROP.place(pane(), D[P].cover);
+});
+window.AXCROP.listen(
+  () => D[P].cover,
+  () => {
+    D[P].cover = { ...D[P].cover, mark: 'user' };
+    draw();
+  },
+);
 window.AXDRAW = draw;
 stage();
 if (Q.get('at'))
