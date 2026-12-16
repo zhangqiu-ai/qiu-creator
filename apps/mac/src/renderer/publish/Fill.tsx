@@ -26,6 +26,7 @@ import { ChoiceButton, ModelList, modelShort } from '../AiChoices.js';
 import { acknowledgeCost, costAcknowledged } from '../AiImageTab.js';
 import { useAiLibrary } from '../ai-library.js';
 import { AI_BLOCK_LABEL, FAILURE_LABEL, messageOf } from '../ai-session.js';
+import { referenceText } from '../reference-text.js';
 import { formatUsd } from '../ai-settings.js';
 import { formatBytes, t } from '../i18n.js';
 import { Icon } from '../Icon.js';
@@ -1210,16 +1211,22 @@ export function fieldLive(fill: Fill, row: FillRow): string | null {
   );
 }
 
-/** Its lines came back as one, so nothing was written: to be tried again, not taken as it is. */
-export function layoutLost(fill: Fill, row: FillRow): boolean {
+/** It lost its lines, pictures or links: not written, to be tried again and not taken as it is. */
+export function refusedAsIs(fill: Fill, row: FillRow): boolean {
   const r = runOf(fill, row);
-  return r?.status === 'failed' && r.error_code === 'layout_lost';
+  return (
+    r?.status === 'failed' &&
+    (r.error_code === 'layout_lost' || r.error_code === 'references_changed')
+  );
 }
 
 /** Why this field alone was not written; a stop of the whole run is said above the fields. */
 export function fieldFailed(fill: Fill, row: FillRow): string | null {
   const r = runOf(fill, row);
-  if (!fill.running && layoutLost(fill, row)) return t('fill.layoutLost');
+  if (!fill.running && refusedAsIs(fill, row))
+    return r !== null && 'references' in r && r.references !== undefined
+      ? t('fill.refsChanged', { changes: referenceText(r.references) })
+      : t('fill.layoutLost');
   return !fill.running &&
     r?.status === 'failed' &&
     r.error_code !== 'over_limit' &&
@@ -1304,7 +1311,7 @@ export function FieldAi({
           }}
         >
           <Icon name="retry" size={13} />
-          {t(layoutLost(fill, row) ? 'fill.tryAgain' : 'common.retry')}
+          {t(refusedAsIs(fill, row) ? 'fill.tryAgain' : 'common.retry')}
         </button>
       </>
     );

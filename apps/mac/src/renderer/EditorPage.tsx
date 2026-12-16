@@ -40,6 +40,7 @@ import { useSavedAt, useSelectedWords } from './editor-status.js';
 import { useCaretClear } from './caret-clear.js';
 import { AiPanel, type AiSelection, type AiTab } from './AiPanel.js';
 import { AI_BLOCK_LABEL, AiProviders, onServiceAgreed, RewriteSession } from './ai-session.js';
+import { referenceText } from './reference-text.js';
 import { FullTextSession } from './ai-fulltext.js';
 import { ImageGenSession } from './ai-images.js';
 import {
@@ -1709,7 +1710,11 @@ function SessionEditor({
             {/* The person typed while the draft was written: it is kept here, never written over. */}
             {v2 && draftState?.phase === 'skipped' && draftState.text !== null && (
               <div className="v2-draft-kept" role="status">
-                <p>{t('workV2.draftKept')}</p>
+                <p>
+                  {draftState.references === undefined
+                    ? t('workV2.draftKept')
+                    : t('workV2.draftRefs', { changes: referenceText(draftState.references) })}
+                </p>
                 <div className="v2-draft-kept__acts">
                   <button
                     type="button"

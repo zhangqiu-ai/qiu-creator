@@ -635,6 +635,11 @@ function TextCandidate({
               ),
             )}
           </div>
+          {state.references !== null && state.notice !== null && (
+            <p className="ai__warn" role="alert">
+              {state.notice}
+            </p>
+          )}
           <div className="cand-bar" role="group" aria-label={t('ai.candidate')}>
             <span className="cand-bar__m">
               <Icon name="spark" size={13} />

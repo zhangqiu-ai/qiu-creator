@@ -317,6 +317,7 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
     tone: 'run' | 'ok' | 'bad';
     undo?: boolean;
     again?: () => void;
+    apply?: () => void;
   } | null => {
     const failed = (reason: string) => t('create.failed', { reason });
     // An empty article says so beside its button.
@@ -362,6 +363,14 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
         tone: 'bad',
         ...(kind === 'goOn' ? { again: runGoOn } : {}),
       };
+    if (rewrite.phase === 'pending' && rewrite.references !== null && rewrite.notice !== null)
+      return {
+        text: rewrite.notice,
+        tone: 'bad',
+        apply: () => {
+          void ai?.rewrite.accept();
+        },
+      };
     if (rewrite.done === null) return null;
     return kind === 'goOn'
       ? {
@@ -398,6 +407,11 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
           }}
         >
           {t('create.undo')}
+        </button>
+      )}
+      {said.apply !== undefined && (
+        <button type="button" className="link-btn" disabled={offline} onClick={said.apply}>
+          {t('ai.apply')}
         </button>
       )}
       {said.again !== undefined && (

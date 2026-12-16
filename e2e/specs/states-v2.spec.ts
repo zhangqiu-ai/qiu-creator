@@ -131,7 +131,8 @@ test('v2 AI 起草時改了標題：草稿寫進正文、標題留著，不跳�
   const { c } = await setUp(desktop);
   await newArticle(page);
   const title = pane(page).getByRole('textbox', { name: '標題' });
-  await title.fill('京都散步');
+  // The title says which script the draft is in.
+  await title.fill('岚山散步');
   upstream.script('anthropic', { ...ok('anthropic', '第一天从岚山开始。'), delayMs: 2000 });
   await pane(page)
     .getByRole('group', { name: '想寫什麼？' })
@@ -140,18 +141,18 @@ test('v2 AI 起草時改了標題：草稿寫進正文、標題留著，不跳�
   // Still typing the title when the draft lands: that edit is not saved yet.
   await title.click();
   await page.keyboard.press('End');
-  await title.pressSequentially('：岚山与嵯峨野的一天', { delay: 300 });
+  await title.pressSequentially('：京都与嵯峨野的一天', { delay: 300 });
   await expect(content(page)).toContainText('第一天从岚山开始', { timeout: 15_000 });
-  await expect(title).toHaveValue('京都散步：岚山与嵯峨野的一天');
+  await expect(title).toHaveValue('岚山散步：京都与嵯峨野的一天');
   await expect(page.getByRole('dialog', { name: '版本衝突' })).toHaveCount(0);
   await expect
     .poll(async () => {
       const w = (await c.works.list({ limit: 10 })).items.find((x) =>
-        x.title.startsWith('京都散步'),
+        x.title.startsWith('岚山散步'),
       );
       return w === undefined ? null : (await c.works.get(w.id)).title;
     })
-    .toBe('京都散步：岚山与嵯峨野的一天');
+    .toBe('岚山散步：京都与嵯峨野的一天');
   await expect(page.getByRole('dialog', { name: '版本衝突' })).toHaveCount(0);
 });
 
@@ -159,7 +160,7 @@ test('v2 AI 起草時先打了字：正文不被覆蓋，草稿可以另存（QC
   const { page, upstream } = desktop;
   const { c } = await setUp(desktop);
   await newArticle(page);
-  await pane(page).getByRole('textbox', { name: '標題' }).fill('京都散步');
+  await pane(page).getByRole('textbox', { name: '標題' }).fill('岚山散步');
   const start = pane(page).getByRole('group', { name: '想寫什麼？' });
   upstream.script('anthropic', {
     ...ok('anthropic', '第一天从岚山开始。'),
@@ -179,7 +180,7 @@ test('v2 AI 起草時先打了字：正文不被覆蓋，草稿可以另存（QC
   await expect
     .poll(
       async () =>
-        (await c.works.list({ limit: 20 })).items.filter((w) => w.title === '京都散步').length,
+        (await c.works.list({ limit: 20 })).items.filter((w) => w.title === '岚山散步').length,
     )
     .toBe(2);
 });

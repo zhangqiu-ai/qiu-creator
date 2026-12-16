@@ -1,5 +1,5 @@
 import { rewriteOf, type CreatorHubClient } from '@qiu-creator/api-client';
-import type { AiJobRecord, AiModelChoice } from '@qiu-creator/contracts';
+import type { AiJobRecord, AiModelChoice, ReferenceChanges } from '@qiu-creator/contracts';
 import { interfaceLanguage } from './ai-library.js';
 import {
   AI_BLOCK_LABEL,
@@ -22,6 +22,8 @@ export interface DraftState {
   phase: 'idle' | 'running' | 'written' | 'skipped' | 'failed';
   /** A skipped draft's text. */
   text: string | null;
+  /** Why it was skipped, when the person did not type: pictures or links it makes up. */
+  references?: ReferenceChanges;
   /** Why it failed, in the interface's words. */
   error: string | null;
   /** What the service put in the work, while `written`. */
@@ -164,8 +166,13 @@ export class DraftSession {
       this.onWritten();
       return;
     }
-    // The person typed while it was being written: the draft is kept here, never written over.
-    this.set({ phase: 'skipped', text: result.text, error: null });
+    // The person typed while it was being written, or it changes pictures or links: kept here.
+    this.set({
+      phase: 'skipped',
+      text: result.text,
+      error: null,
+      ...(result.references === undefined ? {} : { references: result.references }),
+    });
   }
 
   /** 停止: nothing is written; the work stays empty. */
