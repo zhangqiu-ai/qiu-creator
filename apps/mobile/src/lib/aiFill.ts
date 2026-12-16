@@ -18,6 +18,9 @@ import type {
  * paths that plain Node tests cannot follow, so the screen hands in the real
  * ones (`aiFillRules.ts`) and tests hand in small fakes.
  */
+/** The message the Mac's router answers an unknown route with. */
+export const ROUTE_NOT_FOUND = 'route not found';
+
 export interface FillRules {
   hasSummary(platform: Platform): boolean;
   violation(
@@ -327,6 +330,3 @@ export function supportFromProbe(
   if (outcome.status === 404) return outcome.message === ROUTE_NOT_FOUND ? 'no' : 'unknown';
   return 'yes';
 }
-
-/** The message the Mac's router answers an unknown route with. */
-export const ROUTE_NOT_FOUND = 'route not found';
