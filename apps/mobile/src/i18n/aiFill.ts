@@ -137,6 +137,11 @@ const messages = {
     '已写入，比建议长度多 {over} 个',
     'Written, {over} over the suggested length',
   ],
+  outContentLost: [
+    'AI 刪掉了幾段內容，沒有寫入。可以再試一次，或自己刪減。',
+    'AI 删掉了几段内容，没有写入。可以再试一次，或自己删减。',
+    'The AI cut out several paragraphs, so nothing was written. Try again, or cut it yourself.',
+  ],
   outLayoutLost: [
     'AI 把分段接成了一行，沒有寫入。可以再試一次，或自己刪減。',
     'AI 把分段接成了一行，没有写入。可以再试一次，或自己删减。',

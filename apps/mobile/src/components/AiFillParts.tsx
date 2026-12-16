@@ -33,6 +33,7 @@ const RETRYABLE: ReadonlySet<OutcomeKey> = new Set<OutcomeKey>([
   'rate_limited',
   'layout_lost',
   'references_changed',
+  'content_lost',
   'skipped_source_changed',
 ]);
 
@@ -50,6 +51,7 @@ const OUTCOME_LINE: Record<
   truncated: () => af('outTruncated'),
   rate_limited: () => af('outRateLimited'),
   layout_lost: () => af('outLayoutLost'),
+  content_lost: () => af('outContentLost'),
   references_changed: () => af('outReferencesChanged'),
   failed: () => af('outFailed'),
 };

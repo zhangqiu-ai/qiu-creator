@@ -312,6 +312,7 @@ export type OutcomeKey =
   | 'rate_limited'
   | 'layout_lost'
   | 'references_changed'
+  | 'content_lost'
   | 'failed';
 
 export interface FieldOutcome {
@@ -379,6 +380,8 @@ export function fieldOutcome(result: FieldRow): FieldOutcome | null {
         // The version that lost its paragraphs is not offered: only another try.
         case 'references_changed':
           return { key: 'references_changed', tone: 'bad' };
+        case 'content_lost':
+          return { key: 'content_lost', tone: 'bad' };
         case 'layout_lost':
           return { key: 'layout_lost', tone: 'bad' };
         default:
