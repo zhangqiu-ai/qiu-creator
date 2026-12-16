@@ -22,6 +22,7 @@ import {
   platformState,
   type FieldOutcome,
   type PlatformValues,
+  fixBarFor,
   type FillKind,
   type RunErrorKey,
 } from './aiFill';
@@ -723,7 +724,29 @@ export function useAdaptAi(input: AdaptAiInput) {
     );
   };
 
+  /**
+   * The AI button (and undo) under a publish-check row (QC-274): the same bars as the adapt
+   * page. A row that is already fine shows one only to undo what the AI just wrote there.
+   */
+  const renderFixFor = (id: string, level: string): React.JSX.Element | null => {
+    const field = id === 'title' || id === 'summary' || id === 'tags' || id === 'cover' ? id : null;
+    const bar = fixBarFor({
+      id,
+      level,
+      hasWorkDescription: hasWorkDescription(platform),
+      canCover,
+      ran:
+        field === null
+          ? descSlot !== undefined
+          : aiFill.slots[slotOf(platform, field)] !== undefined ||
+            usedSlots[slotOf(platform, field)] !== undefined,
+    });
+    if (bar === null) return null;
+    return bar === 'description' ? renderDescriptionBar() : renderAiBar(bar);
+  };
+
   return {
+    renderFixFor,
     aiSetup,
     aiFill,
     planOpen,

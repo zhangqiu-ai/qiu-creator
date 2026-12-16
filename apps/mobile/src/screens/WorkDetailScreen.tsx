@@ -88,6 +88,7 @@ import { AiFillSheet } from '../components/AiFillParts';
 import { VideoFrameCover } from '../components/VideoFrameCover';
 import { isLanUrl, isLoopbackUrl } from '../lib/endpointRouter';
 import { af } from '../i18n/aiFill';
+import { parseTags } from '../lib/aiFill';
 import { useAdaptAi } from '../lib/useAdaptAi';
 import { useVariantDrafts } from '../lib/useVariantDrafts';
 import { useSession } from '../state/session';
@@ -352,13 +353,14 @@ export function WorkDetailScreen({
     withConsent,
     startFillAll,
     renderAiBar,
+    renderFixFor,
     runErrorText,
   } = useAdaptAi({
     client,
     workId,
     work,
     online: status === 'online',
-    active: stage === 'adapt',
+    active: stage === 'adapt' || stage === 'publish',
     platform,
     activeVariant,
     variantTitle,
@@ -955,6 +957,85 @@ export function WorkDetailScreen({
     [platform],
   );
 
+  /** The running line and the run's own error, above the fields (adapt and publish). */
+  const renderAiNotices = (): React.JSX.Element => (
+    <>
+      {aiFill.running && aiFill.run !== null && (
+        <Text style={[styles.aiProgress, { color: colors.ink2 }]} accessibilityLiveRegion="polite">
+          {af('progress', {
+            platform: platformLabel(platform),
+            at: aiFill.run.at,
+            total: aiFill.run.slots.length,
+          })}
+          {'\n'}
+          {af('backgroundNote')}
+        </Text>
+      )}
+      {aiFill.run?.error !== null && aiFill.run?.error !== undefined && !aiFill.running && (
+        <View
+          style={[styles.aiError, { backgroundColor: colors.surface, borderColor: colors.line }]}
+        >
+          <Text style={[styles.aiErrorText, { color: colors.bad }]}>
+            {runErrorText(aiFill.run.error)}
+          </Text>
+          <Pressable onPress={aiFill.dismiss} accessibilityRole="button" hitSlop={8}>
+            <Text style={[styles.aiErrorClose, { color: colors.accent }]}>{af('close')}</Text>
+          </Pressable>
+        </View>
+      )}
+    </>
+  );
+
+  /** The bottom bar and the plan sheet: 「AI 補齊」 on adapt, 「AI 修好」 on publish. */
+  const renderAiBottom = (fix: boolean): React.JSX.Element => (
+    <>
+      {aiSetup.support === 'no' && (
+        <Text style={[styles.aiProgress, { color: colors.bad, paddingHorizontal: 20 }]}>
+          {af('errOldMac')}
+        </Text>
+      )}
+      {(fillCount > 0 || othersNeed) && aiSetup.support === 'yes' && (
+        <AdaptBottomBar
+          label={
+            aiFill.running
+              ? af('btnBusy')
+              : fillCount > 0
+                ? af(fix ? 'fixAll' : 'fillAll', { count: fillCount })
+                : af('fillOthers')
+          }
+          disabled={status !== 'online' || aiFill.running}
+          bottomInset={insets.bottom}
+          onPress={() => {
+            hapticSelection();
+            setPlanOpen(true);
+          }}
+        />
+      )}
+      <AiFillSheet
+        visible={planOpen}
+        platformLabel={platformLabel(platform)}
+        showScope={platformStates.length > 1}
+        scope={planScope}
+        onScope={setPlanScope}
+        items={planItems}
+        onToggle={togglePlanItem}
+        material={fillMaterialText()}
+        costUsd={planCost}
+        status={aiSetup.status}
+        needsConsent={aiSetup.status !== null && aiSetup.status.consent === null}
+        consentFailed={consentFailed}
+        onAgree={agreeAndGo}
+        onStart={() => {
+          withConsent(startFillAll);
+        }}
+        onClose={() => {
+          setPlanOpen(false);
+          setPendingFill(null);
+        }}
+      />
+    </>
+  );
+
   if (loading && work === null) {
     return (
       <View style={[styles.center, { backgroundColor: colors.bg }]}>
@@ -1456,39 +1537,7 @@ export function WorkDetailScreen({
                   }}
                 />
 
-                {aiFill.running && aiFill.run !== null && (
-                  <Text
-                    style={[styles.aiProgress, { color: colors.ink2 }]}
-                    accessibilityLiveRegion="polite"
-                  >
-                    {af('progress', {
-                      platform: platformLabel(platform),
-                      at: aiFill.run.at,
-                      total: aiFill.run.slots.length,
-                    })}
-                    {'\n'}
-                    {af('backgroundNote')}
-                  </Text>
-                )}
-                {aiFill.run?.error !== null &&
-                  aiFill.run?.error !== undefined &&
-                  !aiFill.running && (
-                    <View
-                      style={[
-                        styles.aiError,
-                        { backgroundColor: colors.surface, borderColor: colors.line },
-                      ]}
-                    >
-                      <Text style={[styles.aiErrorText, { color: colors.bad }]}>
-                        {runErrorText(aiFill.run.error)}
-                      </Text>
-                      <Pressable onPress={aiFill.dismiss} accessibilityRole="button" hitSlop={8}>
-                        <Text style={[styles.aiErrorClose, { color: colors.accent }]}>
-                          {af('close')}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  )}
+                {renderAiNotices()}
 
                 {/* Title */}
                 <AdaptCard
@@ -1761,296 +1810,246 @@ export function WorkDetailScreen({
                   </View>
                 )}
               </ScrollView>
-              {aiSetup.support === 'no' && (
-                <Text style={[styles.aiProgress, { color: colors.bad, paddingHorizontal: 20 }]}>
-                  {af('errOldMac')}
-                </Text>
-              )}
-              {(fillCount > 0 || othersNeed) && aiSetup.support === 'yes' && (
-                <AdaptBottomBar
-                  label={
-                    aiFill.running
-                      ? af('btnBusy')
-                      : fillCount > 0
-                        ? af('fillAll', { count: fillCount })
-                        : af('fillOthers')
-                  }
-                  disabled={status !== 'online' || aiFill.running}
-                  bottomInset={insets.bottom}
-                  onPress={() => {
-                    hapticSelection();
-                    setPlanOpen(true);
-                  }}
-                />
-              )}
-              <AiFillSheet
-                visible={planOpen}
-                platformLabel={platformLabel(platform)}
-                showScope={platformStates.length > 1}
-                scope={planScope}
-                onScope={setPlanScope}
-                items={planItems}
-                onToggle={togglePlanItem}
-                material={fillMaterialText()}
-                costUsd={planCost}
-                status={aiSetup.status}
-                needsConsent={aiSetup.status !== null && aiSetup.status.consent === null}
-                consentFailed={consentFailed}
-                onAgree={agreeAndGo}
-                onStart={() => {
-                  withConsent(startFillAll);
-                }}
-                onClose={() => {
-                  setPlanOpen(false);
-                  setPendingFill(null);
-                }}
-              />
+              {renderAiBottom(false)}
             </View>
           )}
 
           {stage === 'publish' && (
-            <ScrollView contentContainerStyle={styles.scrollPane}>
-              {/* 4-Platform Switcher */}
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.platformTabs}
-              >
-                {platformsForWorkType(work.type).map((p) => {
-                  const selected = p === platform;
-                  return (
-                    <Pressable
-                      key={p}
-                      onPress={() => {
-                        hapticSelection();
-                        setPlatform(p);
-                      }}
-                      hitSlop={4}
+            <View style={styles.adaptHost}>
+              <ScrollView contentContainerStyle={[styles.scrollPane, styles.adaptScrollPane]}>
+                {/* Platform row: icon, name, what is left */}
+                <AdaptPlatformRow
+                  items={platformStates.map((x) => ({
+                    ...x,
+                    label: platformLabel(x.platform),
+                  }))}
+                  selected={platform}
+                  onSelect={(p) => {
+                    hapticSelection();
+                    setPlatform(p as typeof platform);
+                  }}
+                />
+
+                {renderAiNotices()}
+
+                {/* Publish check: every row is fixed in place; 「去修正」 still goes to the field */}
+                <PublishChecklistCard
+                  workId={work.id}
+                  platform={platform}
+                  refreshKey={checklistRefreshKey}
+                  onJumpToAdapt={handleJumpToAdapt}
+                  inPlace
+                  fixRow={(item) => renderFixFor(item.id, item.level)}
+                  valueOf={(item) =>
+                    item.id === 'title'
+                      ? variantTitle.trim() || null
+                      : item.id === 'summary'
+                        ? variantSummary.trim() || null
+                        : item.id === 'tags'
+                          ? parseTags(variantTagsText)
+                              .map((tag) => `#${tag}`)
+                              .join(' ') || null
+                          : null
+                  }
+                />
+
+                {/* Live Platform Preview */}
+                {platform === 'wechat_mp' ? (
+                  <>
+                    <WechatPreviewWebView
+                      title={activeVariant?.title ?? titleDraft}
+                      markdown={fullMarkdown}
+                      initialTheme={activeVariant?.layout_theme_effective ?? 'sujian'}
+                      onSelectTheme={handleWechatThemeChange}
+                      resolveImage={mediaBundle.resolveMarkdownImage}
+                    />
+
+                    {/* WeChat Draft Delivery Card */}
+                    <View
                       style={[
-                        styles.platformChip,
+                        styles.deliveryCard,
                         {
-                          backgroundColor: selected ? colors.ink : colors.surface,
-                          borderColor: selected ? colors.ink : colors.line,
+                          backgroundColor: colors.surface,
+                          borderColor: colors.line,
                           borderWidth: theme.hairline,
                         },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.platformChipText,
-                          { color: selected ? colors.bg : colors.ink2 },
-                        ]}
-                      >
-                        {platformLabel(p)}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-
-              {/* Live Publish Readiness Checklist */}
-              <PublishChecklistCard
-                workId={work.id}
-                platform={platform}
-                refreshKey={checklistRefreshKey}
-                onJumpToAdapt={handleJumpToAdapt}
-              />
-
-              {/* Live Platform Preview */}
-              {platform === 'wechat_mp' ? (
-                <>
-                  <WechatPreviewWebView
-                    title={activeVariant?.title ?? titleDraft}
-                    markdown={fullMarkdown}
-                    initialTheme={activeVariant?.layout_theme_effective ?? 'sujian'}
-                    onSelectTheme={handleWechatThemeChange}
-                    resolveImage={mediaBundle.resolveMarkdownImage}
-                  />
-
-                  {/* WeChat Draft Delivery Card */}
-                  <View
-                    style={[
-                      styles.deliveryCard,
-                      {
-                        backgroundColor: colors.surface,
-                        borderColor: colors.line,
-                        borderWidth: theme.hairline,
-                      },
-                    ]}
-                  >
-                    <View style={styles.deliveryHeader}>
-                      <View style={styles.deliveryTitleWrap}>
-                        <SymbolIcon name="paperplane.fill" size={16} color={colors.ok} />
-                        <Text style={[styles.deliveryTitle, { color: colors.ink }]}>
-                          {t('mobile.wechatDirectTitle')}
+                      <View style={styles.deliveryHeader}>
+                        <View style={styles.deliveryTitleWrap}>
+                          <SymbolIcon name="paperplane.fill" size={16} color={colors.ok} />
+                          <Text style={[styles.deliveryTitle, { color: colors.ink }]}>
+                            {t('mobile.wechatDirectTitle')}
+                          </Text>
+                        </View>
+                        <Text style={[styles.deliveryStatus, { color: colors.ink3 }]}>
+                          {publishAccounts.length > 0
+                            ? t('mobile.wechatLinkedAccount', {
+                                name: publishAccounts[0]?.name ?? '',
+                              })
+                            : t('mobile.wechatNoAccount')}
                         </Text>
                       </View>
-                      <Text style={[styles.deliveryStatus, { color: colors.ink3 }]}>
-                        {publishAccounts.length > 0
-                          ? t('mobile.wechatLinkedAccount', {
-                              name: publishAccounts[0]?.name ?? '',
-                            })
-                          : t('mobile.wechatNoAccount')}
-                      </Text>
-                    </View>
 
-                    {!showWechatStepper && latestPub !== null && (
-                      <Text
-                        style={[
-                          styles.deliveryMeta,
-                          { color: colors.ink2, fontVariant: ['tabular-nums'] },
+                      {!showWechatStepper && latestPub !== null && (
+                        <Text
+                          style={[
+                            styles.deliveryMeta,
+                            { color: colors.ink2, fontVariant: ['tabular-nums'] },
+                          ]}
+                        >
+                          {t('mobile.wechatLastSent', {
+                            status: latestPub.status,
+                            time: formatRelativeTime(latestPub.updated_at),
+                          })}
+                        </Text>
+                      )}
+
+                      {showWechatStepper && (
+                        <WechatUploadStepper
+                          workId={work.id}
+                          taskId={activeUploadTaskId}
+                          initialPublication={latestPub}
+                          onFinished={(finishedPub) => {
+                            setPublications((prev) => [
+                              finishedPub,
+                              ...prev.filter((p) => p.id !== finishedPub.id),
+                            ]);
+                          }}
+                          onRetrySend={() => {
+                            void handleSendWechatDraft();
+                          }}
+                          onDismiss={() => {
+                            setStepperDismissed(true);
+                            setActiveTaskId(null);
+                          }}
+                        />
+                      )}
+
+                      <Pressable
+                        onPress={() => void handleSendWechatDraft()}
+                        disabled={sendingDraft}
+                        style={({ pressed }) => [
+                          styles.primaryBtn,
+                          {
+                            backgroundColor: colors.ok,
+                            opacity: pressed || sendingDraft ? 0.8 : 1,
+                          },
                         ]}
                       >
-                        {t('mobile.wechatLastSent', {
-                          status: latestPub.status,
-                          time: formatRelativeTime(latestPub.updated_at),
-                        })}
-                      </Text>
-                    )}
-
-                    {showWechatStepper && (
-                      <WechatUploadStepper
-                        workId={work.id}
-                        taskId={activeUploadTaskId}
-                        initialPublication={latestPub}
-                        onFinished={(finishedPub) => {
-                          setPublications((prev) => [
-                            finishedPub,
-                            ...prev.filter((p) => p.id !== finishedPub.id),
-                          ]);
-                        }}
-                        onRetrySend={() => {
-                          void handleSendWechatDraft();
-                        }}
-                        onDismiss={() => {
-                          setStepperDismissed(true);
-                          setActiveTaskId(null);
-                        }}
-                      />
-                    )}
-
-                    <Pressable
-                      onPress={() => void handleSendWechatDraft()}
-                      disabled={sendingDraft}
-                      style={({ pressed }) => [
-                        styles.primaryBtn,
+                        {sendingDraft ? (
+                          <ActivityIndicator
+                            size="small"
+                            color={theme.isDark ? colors.bg : '#ffffff'}
+                          />
+                        ) : (
+                          <Text
+                            style={[
+                              styles.primaryBtnText,
+                              { color: theme.isDark ? colors.bg : '#ffffff' },
+                            ]}
+                          >
+                            {t('mobile.wechatSendToDraftBtn')}
+                          </Text>
+                        )}
+                      </Pressable>
+                    </View>
+                  </>
+                ) : (
+                  previewModel !== null && (
+                    <View
+                      style={[
+                        styles.simCard,
                         {
-                          backgroundColor: colors.ok,
-                          opacity: pressed || sendingDraft ? 0.8 : 1,
+                          backgroundColor: colors.surface,
+                          borderColor: colors.line,
+                          borderWidth: theme.hairline,
                         },
                       ]}
                     >
-                      {sendingDraft ? (
-                        <ActivityIndicator
-                          size="small"
-                          color={theme.isDark ? colors.bg : '#ffffff'}
-                        />
-                      ) : (
+                      <View style={styles.simHeader}>
+                        <Text style={[styles.simPlatform, { color: colors.accent }]}>
+                          {t('mobile.simPreviewTitle', { platform: platformLabel(platform) })}
+                        </Text>
                         <Text
                           style={[
-                            styles.primaryBtnText,
-                            { color: theme.isDark ? colors.bg : '#ffffff' },
+                            styles.simCount,
+                            { color: colors.ink3, fontVariant: ['tabular-nums'] },
                           ]}
                         >
-                          {t('mobile.wechatSendToDraftBtn')}
+                          {previewModel.body.limit !== null
+                            ? t('mobile.charCountWithLimit', {
+                                count: previewModel.body.length,
+                                limit: previewModel.body.limit,
+                              })
+                            : t('mobile.charCount', { count: previewModel.body.length })}
+                        </Text>
+                      </View>
+
+                      <Text style={[styles.simTitle, { color: colors.ink }]}>
+                        {previewModel.title.shown || t('mobile.untitledWork')}
+                      </Text>
+
+                      {frameCover !== null && platformPreviewImages.length === 0 && (
+                        <VideoFrameCover
+                          videoUrl={frameVideoUrl}
+                          assetId={frameVideoId}
+                          version="1"
+                          seconds={frameCover.time_seconds}
+                          crop={frameCover.crop}
+                          waitForTap={frameRemote}
+                          width={150}
+                          height={200}
+                        />
+                      )}
+                      {platformPreviewImages.length > 0 && (
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={styles.simMediaRow}
+                        >
+                          {platformPreviewImages.map((img, idx) => (
+                            <Pressable
+                              key={`sim-${idx}`}
+                              onPress={() => {
+                                hapticLight();
+                                openLightbox(platformPreviewImages, idx);
+                              }}
+                              style={[
+                                styles.simMediaThumb,
+                                {
+                                  backgroundColor: colors.sunken,
+                                  borderColor: colors.line,
+                                  borderWidth: theme.hairline,
+                                },
+                              ]}
+                            >
+                              <Image
+                                source={{ uri: img.uri }}
+                                style={styles.fullImg}
+                                contentFit="cover"
+                                transition={150}
+                              />
+                            </Pressable>
+                          ))}
+                        </ScrollView>
+                      )}
+
+                      <Text style={[styles.simBody, { color: colors.ink2 }]}>
+                        {previewModel.body.text || t('mobile.simEmptyBody')}
+                      </Text>
+
+                      {previewModel.tags.line !== '' && (
+                        <Text style={[styles.simTags, { color: colors.accent }]}>
+                          {previewModel.tags.line}
                         </Text>
                       )}
-                    </Pressable>
-                  </View>
-                </>
-              ) : (
-                previewModel !== null && (
-                  <View
-                    style={[
-                      styles.simCard,
-                      {
-                        backgroundColor: colors.surface,
-                        borderColor: colors.line,
-                        borderWidth: theme.hairline,
-                      },
-                    ]}
-                  >
-                    <View style={styles.simHeader}>
-                      <Text style={[styles.simPlatform, { color: colors.accent }]}>
-                        {t('mobile.simPreviewTitle', { platform: platformLabel(platform) })}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.simCount,
-                          { color: colors.ink3, fontVariant: ['tabular-nums'] },
-                        ]}
-                      >
-                        {previewModel.body.limit !== null
-                          ? t('mobile.charCountWithLimit', {
-                              count: previewModel.body.length,
-                              limit: previewModel.body.limit,
-                            })
-                          : t('mobile.charCount', { count: previewModel.body.length })}
-                      </Text>
                     </View>
-
-                    <Text style={[styles.simTitle, { color: colors.ink }]}>
-                      {previewModel.title.shown || t('mobile.untitledWork')}
-                    </Text>
-
-                    {frameCover !== null && platformPreviewImages.length === 0 && (
-                      <VideoFrameCover
-                        videoUrl={frameVideoUrl}
-                        assetId={frameVideoId}
-                        version="1"
-                        seconds={frameCover.time_seconds}
-                        crop={frameCover.crop}
-                        waitForTap={frameRemote}
-                        width={150}
-                        height={200}
-                      />
-                    )}
-                    {platformPreviewImages.length > 0 && (
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={styles.simMediaRow}
-                      >
-                        {platformPreviewImages.map((img, idx) => (
-                          <Pressable
-                            key={`sim-${idx}`}
-                            onPress={() => {
-                              hapticLight();
-                              openLightbox(platformPreviewImages, idx);
-                            }}
-                            style={[
-                              styles.simMediaThumb,
-                              {
-                                backgroundColor: colors.sunken,
-                                borderColor: colors.line,
-                                borderWidth: theme.hairline,
-                              },
-                            ]}
-                          >
-                            <Image
-                              source={{ uri: img.uri }}
-                              style={styles.fullImg}
-                              contentFit="cover"
-                              transition={150}
-                            />
-                          </Pressable>
-                        ))}
-                      </ScrollView>
-                    )}
-
-                    <Text style={[styles.simBody, { color: colors.ink2 }]}>
-                      {previewModel.body.text || t('mobile.simEmptyBody')}
-                    </Text>
-
-                    {previewModel.tags.line !== '' && (
-                      <Text style={[styles.simTags, { color: colors.accent }]}>
-                        {previewModel.tags.line}
-                      </Text>
-                    )}
-                  </View>
-                )
-              )}
-            </ScrollView>
+                  )
+                )}
+              </ScrollView>
+              {renderAiBottom(true)}
+            </View>
           )}
         </KeyboardAvoidingView>
 

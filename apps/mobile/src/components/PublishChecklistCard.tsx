@@ -7,6 +7,7 @@ import type {
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocale, t, type MessageKey } from '../i18n';
+import { af } from '../i18n/aiFill';
 import { formatApiError } from '../lib/client';
 import { platformLabel } from '../lib/format';
 import { hapticLight, hapticSelection } from '../lib/haptics';
@@ -27,6 +28,13 @@ export interface PublishChecklistCardProps {
   onJumpToAdapt?: (field: ChecklistJumpField) => void;
   /** Initial expanded state (defaults to auto: expanded when there are blockers). */
   defaultExpanded?: boolean;
+  /**
+   * The publish page (QC-274): always open, every row fixed in place. `fixRow` is the AI button
+   * (and undo) under a row, `valueOf` what a row holds now, so a good row can be read through.
+   */
+  inPlace?: boolean;
+  fixRow?: (item: PublishCheckItem) => React.ReactNode;
+  valueOf?: (item: PublishCheckItem) => string | null;
 }
 
 const ITEM_FIELD_KEYS: Readonly<Record<PublishCheckItem['id'], MessageKey>> = {
@@ -95,6 +103,9 @@ export function PublishChecklistCard({
   refreshKey,
   onJumpToAdapt,
   defaultExpanded,
+  inPlace,
+  fixRow,
+  valueOf,
 }: PublishChecklistCardProps): React.JSX.Element {
   useLocale();
   const { client, changeEpoch } = useSession();
@@ -104,7 +115,7 @@ export function PublishChecklistCard({
   const [fetched, setFetched] = useState<PublishChecklist | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<boolean>(defaultExpanded ?? false);
+  const [expanded, setExpanded] = useState<boolean>(inPlace === true || (defaultExpanded ?? false));
   const [hasAutoExpanded, setHasAutoExpanded] = useState<boolean>(defaultExpanded !== undefined);
 
   const checklist = externalChecklist !== undefined ? externalChecklist : fetched;
@@ -168,10 +179,11 @@ export function PublishChecklistCard({
       {/* Card Header */}
       <Pressable
         onPress={() => {
+          if (inPlace === true) return;
           hapticSelection();
           setExpanded((prev) => !prev);
         }}
-        accessibilityRole="button"
+        accessibilityRole={inPlace === true ? 'header' : 'button'}
         accessibilityLabel={t('mobile.pubChecklistA11y', { platform: platformLabel(platform) })}
         style={({ pressed }) => [styles.headerRow, pressed && { opacity: 0.72 }]}
       >
@@ -200,14 +212,21 @@ export function PublishChecklistCard({
             <ActivityIndicator size="small" color={colors.ink3} />
           ) : checklist !== null ? (
             <View style={styles.pillRow}>
-              {blockingCount > 0 && (
+              {inPlace !== true && blockingCount > 0 && (
                 <View style={[styles.countPill, { backgroundColor: colors.badSoft }]}>
                   <Text style={[styles.countPillText, { color: colors.bad }]}>
                     {t('mobile.pubBlockingCount', { count: blockingCount })}
                   </Text>
                 </View>
               )}
-              {suggestionCount > 0 && (
+              {inPlace === true && blockingCount + suggestionCount > 0 ? (
+                <View style={[styles.countPill, { backgroundColor: colors.warnSoft }]}>
+                  <Text style={[styles.countPillText, { color: colors.warn }]}>
+                    {af('pubLeft', { count: blockingCount + suggestionCount })}
+                  </Text>
+                </View>
+              ) : null}
+              {inPlace !== true && suggestionCount > 0 && (
                 <View style={[styles.countPill, { backgroundColor: colors.warnSoft }]}>
                   <Text style={[styles.countPillText, { color: colors.warn }]}>
                     {t('mobile.pubSuggestionCount', { count: suggestionCount })}
@@ -217,17 +236,19 @@ export function PublishChecklistCard({
               {allReady && (
                 <View style={[styles.countPill, { backgroundColor: colors.okSoft }]}>
                   <Text style={[styles.countPillText, { color: colors.ok }]}>
-                    {t('mobile.pubAllReady')}
+                    {inPlace === true ? af('pubAllGood') : t('mobile.pubAllReady')}
                   </Text>
                 </View>
               )}
             </View>
           ) : null}
-          <SymbolIcon
-            name={expanded ? 'chevron.down' : 'chevron.right'}
-            size={13}
-            color={colors.ink3}
-          />
+          {inPlace === true ? null : (
+            <SymbolIcon
+              name={expanded ? 'chevron.down' : 'chevron.right'}
+              size={13}
+              color={colors.ink3}
+            />
+          )}
         </View>
       </Pressable>
 
@@ -324,8 +345,9 @@ export function PublishChecklistCard({
                       },
                     ]}
                   >
-                    {describeChecklistItem(item)}
+                    {(item.level === 'ok' && valueOf?.(item)) || describeChecklistItem(item)}
                   </Text>
+                  {fixRow?.(item) ?? null}
                 </View>
 
                 {canJump && item.field !== null && (
