@@ -371,3 +371,27 @@ void test('the work title is optimized in place with no platform fields', () => 
 void test('written characters leave out punctuation and spaces', () => {
   assert.equal(writtenChars('你好， 世界！ ab'), 6);
 });
+
+// 「停止」: what the job wrote stays, the rest goes back to how it was (never shown as failed)
+void test('a stopped job keeps what it wrote and drops the slots it never reached', () => {
+  const names = ['douyin:title', 'douyin:tags'];
+  const stopped = slotStatesFromJob(
+    job('s', {
+      status: 'cancelled',
+      progress: {
+        fields: [
+          { field: 'title', platform: 'douyin', status: 'written' },
+          { field: 'tags', platform: 'douyin', status: 'pending' },
+        ],
+      },
+    } as never),
+    names,
+  );
+  assert.equal(stopped.finished, true);
+  assert.equal(stopped.next['douyin:title']?.status, 'done');
+  assert.equal(stopped.next['douyin:tags'], undefined);
+  assert.deepEqual(stopped.dropped, ['douyin:tags']);
+  const none = slotStatesFromJob(job('n', { status: 'cancelled' }), names);
+  assert.deepEqual(none.dropped, names);
+  assert.deepEqual(none.next, {});
+});

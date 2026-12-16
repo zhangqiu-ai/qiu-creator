@@ -115,9 +115,13 @@ export function useCreateAi(input: CreateAiInput) {
   const [phase, setPhase] = useState<DocPhase>({ kind: 'idle' });
   const [note, setNote] = useState<DocNote | null>(null);
   const [pendingApply, setPendingApply] = useState<PendingApply | null>(null);
+  /** The rewrite job being waited for, so 「停止」 knows what to cancel. */
+  const [runJob, setRunJob] = useState<string | null>(null);
   const [consentOpen, setConsentOpen] = useState(false);
   const [consentFailed, setConsentFailed] = useState(false);
   const pending = useRef<(() => void) | null>(null);
+  const draftRef = useRef<(brief: string, length: DocLength) => void>(() => undefined);
+  const rewriteRef = useRef<(action: DocAction, tone?: string) => void>(() => undefined);
   const alive = useRef(true);
   const guard = useMemo(() => new FillGuard(createIdempotencyKey), []);
   const selectionRef = useRef(input.selection);
@@ -217,6 +221,11 @@ export function useCreateAi(input: CreateAiInput) {
       sent: DocText,
       retry: (() => void) | null,
     ): Promise<void> => {
+      if (done.status === 'cancelled') {
+        // Stopped by the user: nothing was written, so the text is as it was; not a failure.
+        if (alive.current) setPhase({ kind: 'idle' });
+        return;
+      }
       if (done.status !== 'succeeded') {
         fail(runErrorTextOf(docErrorKey(done.error_code, false)), retry);
         return;
@@ -276,13 +285,22 @@ export function useCreateAi(input: CreateAiInput) {
       request: RewriteRequest,
       action: DocAction | 'draft',
       flushed: FlushedText,
+      redo: () => void,
     ): Promise<void> => {
       if (!guard.begin(DOC_SLOT)) return;
       setPhase({ kind: 'running', action });
       setNote(null);
       setPendingApply(null);
+      // A retry starts over from what is on the screen now: it is saved again and the request
+      // is built from the current text (so its key changes with it). A passage picked by
+      // offsets is only still that passage while the text is as it was.
+      const usedRange = request.selection !== undefined;
       const retry = (): void => {
-        void runRewrite(request, action, flushed);
+        if (usedRange && !rewriteMayWrite(flushed.text, localTextRef.current())) {
+          fail(af('selectionStale'), null);
+          return;
+        }
+        redo();
       };
       let lost = false;
       try {
@@ -292,6 +310,7 @@ export function useCreateAi(input: CreateAiInput) {
           requestFingerprint({ request, revision: flushed.revision }),
         );
         const { job } = await client.ai.rewrite(workId, request, { idempotencyKey: key });
+        if (alive.current) setRunJob(job.id);
         const done = await waitForJob(job.id);
         if (done === null) return;
         await complete(done, action, flushed.revision, flushed.text, retry);
@@ -299,11 +318,12 @@ export function useCreateAi(input: CreateAiInput) {
         lost = !(err instanceof ApiError);
         failFrom(err, retry);
       } finally {
+        if (alive.current) setRunJob(null);
         if (lost) guard.release(DOC_SLOT);
         else guard.finish(DOC_SLOT);
       }
     },
-    [guard, client, workId, waitForJob, complete, failFrom],
+    [guard, client, workId, waitForJob, complete, failFrom, fail],
   );
 
   /** 「用 AI 起草」 on an empty article. */
@@ -328,6 +348,9 @@ export function useCreateAi(input: CreateAiInput) {
             }),
             'draft',
             flushed,
+            () => {
+              draftRef.current(brief, length);
+            },
           );
         })();
       });
@@ -357,12 +380,24 @@ export function useCreateAi(input: CreateAiInput) {
             }),
             action,
             flushed,
+            () => {
+              rewriteRef.current(action, tone);
+            },
           );
         })();
       });
     },
     [model, withConsent, flushWork, setError, runRewrite],
   );
+  draftRef.current = draft;
+  rewriteRef.current = rewrite;
+
+  /** 「停止」: ask the service to cancel the running rewrite; the wait then ends by itself. */
+  const stop = useCallback(() => {
+    const id = runJob;
+    if (id === null) return;
+    void client.ai.cancel(id).catch(() => undefined);
+  }, [client, runJob]);
 
   const canUndo =
     note !== null && note.historyOnly !== true && canUndoWorkWrite(workRevision, note.written);
@@ -463,12 +498,14 @@ export function useCreateAi(input: CreateAiInput) {
         const source = revisionRef.current;
         const sent = localTextRef.current();
         setPhase({ kind: 'running', action });
+        setRunJob(found.running.id);
         try {
           const done = await waitForJob(found.running.id);
           if (done !== null && source !== null) await complete(done, action, source, sent, null);
         } catch (err) {
           failFrom(err, null);
         } finally {
+          setRunJob(null);
           guard.finish(DOC_SLOT);
         }
       } else if (found.ready !== null) {
@@ -595,6 +632,8 @@ export function useCreateAi(input: CreateAiInput) {
     dismiss: () => {
       setPhase({ kind: 'idle' });
     },
+    stop,
+    canStop: runJob !== null,
     draft,
     rewrite,
     undo,

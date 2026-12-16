@@ -322,6 +322,12 @@ const messages = {
     '先写一点内容，AI 才有东西可改。',
     'Write something first; AI needs text to work on.',
   ],
+  selectionStale: [
+    '內容改過了，原來選的那段已經對不上。請重新選一段再試。',
+    '内容改过了，原来选的那段已经对不上。请重新选一段再试。',
+    'The text changed, so the passage you picked no longer lines up. Select it again and retry.',
+  ],
+  btnStop: ['停止', '停止', 'Stop'],
   acceptConflict: [
     '改好後內容又變了，沒有寫入。請再試一次。',
     '改好后内容又变了，没有写入。请再试一次。',

@@ -1149,17 +1149,6 @@ export function WorkDetailScreen({
   /** The running line and the run's own error, above the fields (adapt and publish). */
   const renderAiNotices = (): React.JSX.Element => (
     <>
-      {aiFill.running && aiFill.run !== null && (
-        <Text style={[styles.aiProgress, { color: colors.ink2 }]} accessibilityLiveRegion="polite">
-          {af('progress', {
-            platform: platformLabel(platform),
-            at: aiFill.run.at,
-            total: aiFill.run.slots.length,
-          })}
-          {'\n'}
-          {af('backgroundNote')}
-        </Text>
-      )}
       {aiFill.run?.error !== null && aiFill.run?.error !== undefined && !aiFill.running && (
         <View
           style={[styles.aiError, { backgroundColor: colors.surface, borderColor: colors.line }]}
@@ -1183,8 +1172,19 @@ export function WorkDetailScreen({
           {af('errOldMac')}
         </Text>
       )}
-      {(fillCount > 0 || othersNeed) && aiSetup.support === 'yes' && (
+      {(fillCount > 0 || othersNeed || aiFill.running) && aiSetup.support === 'yes' && (
         <AdaptBottomBar
+          busyLabel={
+            aiFill.running && aiFill.run !== null
+              ? af('progress', {
+                  platform: platformLabel(platform),
+                  at: aiFill.run.at,
+                  total: aiFill.run.slots.length,
+                })
+              : undefined
+          }
+          onStop={aiFill.run?.jobId != null ? aiFill.stop : undefined}
+          stopLabel={af('btnStop')}
           label={
             aiFill.running
               ? af('btnBusy')
@@ -1661,6 +1661,8 @@ export function WorkDetailScreen({
                 <AdaptBottomBar
                   label={af('docBar')}
                   busyLabel={createAi.phase.kind === 'running' ? af('docRunning') : undefined}
+                  onStop={createAi.canStop ? createAi.stop : undefined}
+                  stopLabel={af('btnStop')}
                   disabled={!createAi.ready || createAi.phase.kind === 'running'}
                   bottomInset={0}
                   onPress={() => {

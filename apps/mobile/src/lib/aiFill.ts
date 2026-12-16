@@ -609,10 +609,13 @@ export function slotStatesFromJob(
   next: Record<string, SlotState>;
   done: number;
   finished: boolean;
+  /** Stopped by the user: slots it never wrote go back to how they were (not shown as failed). */
+  dropped: string[];
   before: Partial<Record<Platform, number>>;
   beforeWork: string | undefined;
 } {
   const { fields, workFields, before, beforeWork } = resultOf(job);
+  const dropped: string[] = [];
   const live = job.progress?.fields ?? [];
   const rows: readonly FieldRow[] = fields.length > 0 ? fields : live;
   const liveWork = (job.progress as { work_fields?: FieldRow[] } | null | undefined)?.work_fields;
@@ -632,6 +635,10 @@ export function slotStatesFromJob(
         continue;
       }
       done += 1;
+      if (job.status === 'cancelled') {
+        dropped.push(name);
+        continue;
+      }
       next[name] =
         job.status === 'succeeded'
           ? { status: 'done', result: { field, status: 'unchanged', reason: 'same' } }
@@ -642,6 +649,11 @@ export function slotStatesFromJob(
       continue;
     }
     if (row.status === 'pending' || row.status === 'running') {
+      if (job.status === 'cancelled') {
+        done += 1;
+        dropped.push(name);
+        continue;
+      }
       next[name] = { status: 'running' };
       continue;
     }
@@ -656,7 +668,7 @@ export function slotStatesFromJob(
       ...(platform === 'work' && beforeWork !== undefined ? { beforeWork } : {}),
     };
   }
-  return { next, done, finished, before, beforeWork };
+  return { next, done, finished, dropped, before, beforeWork };
 }
 
 /**
