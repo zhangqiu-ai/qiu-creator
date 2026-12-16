@@ -357,6 +357,8 @@ p.fill-warn {
 }
 
 /* The field takes the rest of its line, also beside the last tag. */
+/* Its own width decides whether the last tag and the input go on a line of their own. */
 :root[data-shell='v2'] .pd-tags > .tags__tail {
-  flex: 1;
+  flex: 1 1 auto;
+  max-width: 100%;
 }
