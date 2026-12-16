@@ -367,7 +367,11 @@ export function useAdaptAi(input: AdaptAiInput) {
   const fillMaterialText = (): string => {
     if (aiWorkType === 'video') return [af('matVideo'), af('matTitle'), af('matTags')].join(' · ');
     if (aiWorkType === 'image')
-      return [af('matImages', { count: 3 }), af('matTitle'), af('matDescription')].join(' · ');
+      return [
+        af('matImages', { count: Math.min(9, work?.media?.images.length ?? 0) }),
+        af('matTitle'),
+        af('matDescription'),
+      ].join(' · ');
     return [af('matBody'), af('matTitle')].join(' · ');
   };
 
