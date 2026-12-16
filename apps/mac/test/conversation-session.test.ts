@@ -33,7 +33,7 @@ async function until(check: () => boolean, label: string): Promise<void> {
   }
 }
 
-async function open() {
+async function open(markdown = MARKDOWN) {
   const fake = new FakeAiServer();
   await fake.start();
   fakes.push(fake);
@@ -43,7 +43,7 @@ async function open() {
   servers.push(s);
   await s.client.ai.setKey('anthropic', 'sk-fake-anthropic-0123456789abcdef');
   await s.client.ai.consent('anthropic', AI_NOTICE_VERSION);
-  const work = await s.client.works.create({ title: '京都秋天', markdown: MARKDOWN });
+  const work = await s.client.works.create({ title: '京都秋天', markdown });
   const ws = new WorkSession(s.client, work, { autosaveMs: 10_000 });
   const providers = new AiProviders(s.client);
   const conversation = new ConversationSession(s.client, ws, providers);
@@ -199,6 +199,27 @@ describe('ConversationSession (QC-209)', () => {
     const now = await s.client.works.get(work.id);
     expect(now.markdown).toBe(MARKDOWN.replace(OPENING, '新的開場。'));
     expect(conversation.snapshot.applied.has(reply.id)).toBe(true);
+  });
+
+  it('applies a kept rewrite of an article to its text, never to its front matter', async () => {
+    const front = '---\ncover: assets/a.png\ntags: [楓葉]\n---\n';
+    const { s, fake, work, conversation } = await open(
+      `${front}\n楓葉紅了很多，見 https://example.com/maple 。\n`,
+    );
+    // It loses the link twice, so the service keeps it as a candidate.
+    const lost = streamed('anthropic', { chunks: ['楓葉紅了。'] });
+    fake.script('anthropic', lost, lost);
+    await conversation.send({
+      text: '',
+      command: { name: 'shorten' },
+      target: { kind: 'body', scope: 'full' },
+    });
+    await s.ai.drain();
+    await until(() => conversation.snapshot.messages.at(-1)?.status === 'conflict', 'conflict');
+    const reply = conversation.snapshot.messages.at(-1);
+    expect(reply?.conflict?.references?.missing).toEqual(['https://example.com/maple']);
+    expect(await conversation.applyCandidate(reply?.id ?? '')).toBe('done');
+    expect((await s.client.works.get(work.id)).markdown).toBe(`${front}\n楓葉紅了。\n`);
   });
 
   it('writes a platform title for a variant target and undoes it', async () => {

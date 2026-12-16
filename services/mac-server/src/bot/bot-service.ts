@@ -34,6 +34,8 @@ import {
 import type { AiService } from '../ai/ai-service.js';
 import type { ExtractAiService } from '../ai/extract-tasks.js';
 import { outputLimit } from '../ai/provider.js';
+import { redoLine, referenceChanges } from '../ai/references.js';
+import { referencesLine } from '../conversation/conversation-prompts.js';
 import { ALL_SCOPES, type Principal, type TokenService } from '../auth/token-service.js';
 import { runAs } from '../auth/actor-context.js';
 import type { Db } from '../db/database.js';
@@ -84,6 +86,8 @@ interface State {
   deadline: string | null;
   /** Changes this turn made that outlive its reply (reported when the reply is deleted). */
   effects?: BotSideEffect[];
+  /** The answer that lost pictures or links, when it was asked for a second time. */
+  redone?: string;
 }
 interface Row {
   seq: number;
@@ -346,6 +350,7 @@ export class BotService {
       proposalKey: r.proposalKey,
       pending: r.pending,
       resolution: r.resolution,
+      redone: r.redone,
     };
     const now = Date.now();
     state.task.updated_at = new Date(now).toISOString();
@@ -834,6 +839,11 @@ export class BotService {
         this.defer(r, 400);
         return;
       }
+      if (r.phase === 'model' && r.redone && !DecisionSchema.safeParse(job.result?.json).success) {
+        // Asking again gave nothing: what was wrong with the first answer is the reason.
+        await this.apply(r, ai.get(r.redone));
+        return;
+      }
       if (job.status !== 'succeeded' || !job.result)
         throw new BotError(job.error ?? '模型沒有完成工作，請檢查 AI 設定。');
       if (r.phase === 'model') await this.apply(r, job);
@@ -1132,10 +1142,18 @@ export class BotService {
     const work = create ? null : this.work(r);
     if (write && work && work.type !== 'article')
       throw new BotError('圖文及影片作品請使用作品助手修改描述，以保留媒體內容。');
-    if (write && work) {
-      const before = work.markdown.match(/!\[[^\]\n]*\]\([^)]+\)/gu) ?? [];
-      if (before.some((image) => !plan.markdown.includes(image)))
-        throw new BotError('改寫未保留原有圖片，沒有覆蓋原稿。');
+    if (write) {
+      // Pictures, files and links are the author's: what they said decides, not the model.
+      const changes = referenceChanges(work?.markdown ?? '', plan.markdown, {
+        words: r.task.text,
+        known: this.deps.ai.inputOf(job.id)?.prompt,
+      });
+      if (changes !== null) {
+        if (!r.redone && this.redo(r, job, redoLine(changes))) return;
+        throw new BotError(
+          `${referencesLine(work ? '正文' : '新稿', changes, language(r.input))}\n\n${plan.markdown}`,
+        );
+      }
     }
     r.watch = plan.action === 'watch' || plan.watch;
     r.targets = plan.platforms.length ? [...new Set(plan.platforms)] : [...PlatformSchema.options];
@@ -1198,6 +1216,29 @@ export class BotService {
       this.deps.works.create({ title, type: 'article' }, { onCreated: accept });
     } else if (work) accept(work.id, work.current_revision_id);
     else throw new BotError('請先選擇作品。');
+  }
+  /** The same request once more, saying what was wrong with the first answer. */
+  private redo(r: Run, job: AiJobRecord, wrong: string): boolean {
+    const input = this.deps.ai.inputOf(job.id);
+    if (input === null) return false;
+    this.db.transaction(() => {
+      const next = this.deps.ai.submit(
+        {
+          action: 'conversation',
+          provider: job.provider,
+          model: r.input.model,
+          ...(job.work_id === null ? {} : { work_id: job.work_id }),
+          ...(job.source_revision === null ? {} : { source_revision: job.source_revision }),
+          input: { ...input, system: `${input.system ?? ''}\n${wrong}` },
+        },
+        { maxAttempts: 1 },
+      );
+      this.deps.memory.track(r.task.id, this.deps.memory.used(r.task.id), next.job.id);
+      r.redone = job.id;
+      r.job = next.job.id;
+      this.save(r, 300);
+    })();
+    return true;
   }
   private prepare(workId: string, request: ExtractPublishDataRequest) {
     try {

@@ -181,6 +181,17 @@ export type AiTaskFinalizer = (
   job: { id: string; work_id: string | null; source_revision: string | null },
 ) => { text: string; json?: unknown };
 
+/**
+ * Looks at a task's whole answer before it is used: what to say when asking
+ * once more, or null when it is fine. What the second answer is worth is the
+ * finalizer's to say.
+ */
+export type AiTaskReviewer = (
+  text: string,
+  task: AiTask,
+  job: { id: string; work_id: string | null; source_revision: string | null },
+) => string | null;
+
 const CUT_OFF = 'output was cut off at max_output_tokens';
 
 const SETTINGS_KEY = 'ai';
@@ -244,6 +255,7 @@ export class AiService {
   private active = 0;
   private readonly inflight = new Set<Promise<void>>();
   private readonly finalizers = new Map<AiTask['type'], AiTaskFinalizer>();
+  private readonly reviewers = new Map<AiTask['type'], AiTaskReviewer>();
   private readonly executors = new Map<AiTask['type'], AiTaskExecutor>();
 
   constructor(
@@ -968,6 +980,11 @@ export class AiService {
     this.finalizers.set(type, finalize);
   }
 
+  /** Register what a task type's answer has to keep to, or be asked for once more. */
+  registerReviewer(type: AiTask['type'], review: AiTaskReviewer): void {
+    this.reviewers.set(type, review);
+  }
+
   /**
    * Queue a job. Refuses (409) unless the provider has a key and the current
    * notice is confirmed. Over budget only adds a warning.
@@ -1156,31 +1173,42 @@ export class AiService {
     return this.providers[provider].generateText(request, apiKey, baseUrl);
   }
 
-  /** One text call, asked again once with twice the room when `recover` and the answer was cut off. */
+  /**
+   * One text call, asked again at most once: with twice the room when `recover`
+   * and the answer was cut off, or with what `review` says is wrong with it.
+   */
   private async generateWhole(
     provider: AiProvider,
     request: AiTextRequest,
     apiKey: string,
     baseUrl: string | undefined,
     recover: boolean,
+    review?: (text: string) => string | null,
   ): Promise<AiTextResult> {
     const first = await this.providers[provider].generateText(request, apiKey, baseUrl);
-    if (!recover || first.finish !== 'max_tokens') return first;
+    const cut = first.finish === 'max_tokens';
+    const wrong = cut ? null : (review?.(first.text) ?? null);
+    if (cut ? !recover : wrong === null) return first;
     const maxOutputTokens = retryLimit(request.maxOutputTokens);
     let second: AiTextResult;
     try {
       second = await this.providers[provider].generateText(
-        { ...request, maxOutputTokens },
+        {
+          ...request,
+          ...(wrong === null ? {} : { prompt: `${request.prompt}\n\n${wrong}` }),
+          maxOutputTokens,
+        },
         apiKey,
         baseUrl,
       );
     } catch (err) {
       if (isAbort(err, request.signal)) throw err;
-      // E.g. more room than the model allows: the first answer was cut off, and was paid for.
+      // E.g. more room than the model allows: the first answer was paid for.
       return first;
     }
     return {
-      ...second,
+      // Half of a better answer is no use; a whole one with a flaw can be shown.
+      ...(wrong !== null && second.finish === 'max_tokens' ? first : second),
       usage: {
         input_tokens: first.usage.input_tokens + second.usage.input_tokens,
         output_tokens: first.usage.output_tokens + second.usage.output_tokens,
@@ -1485,6 +1513,14 @@ export class AiService {
               apiKey,
               baseUrl,
               task !== null || input.json_schema !== undefined,
+              (text) =>
+                task === null
+                  ? null
+                  : (this.reviewers.get(task.type)?.(text, task, {
+                      id: row.id,
+                      work_id: row.work_id,
+                      source_revision: row.source_revision,
+                    }) ?? null),
             );
       if (this.isCancelled(row.id)) return;
       // Half an answer is never a task's result (QC-266).
@@ -1679,7 +1715,7 @@ export class AiService {
   }
 }
 
-/** An estimate that also covers asking again, with twice the room, for an answer cut off. */
+/** An estimate that also covers asking again, with twice the room, for an answer cut off or refused. */
 export function withCutOffRetry(one: AiCostEstimate): AiCostEstimate {
   const input_tokens = one.input_tokens * 2;
   const max_output_tokens = one.max_output_tokens + retryLimit(one.max_output_tokens);

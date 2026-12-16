@@ -15,6 +15,7 @@ import type {
   Revision,
   WorkTextFieldResult,
 } from '@qiu-creator/contracts';
+import { bodyStart } from '@qiu-creator/domain/front-matter';
 import { newChatOptions, type ChatOptions } from './memory/chat-options.js';
 import { interfaceLanguage } from './ai-library.js';
 import { blockOf, messageOf, nextWriteSeq, type AiBlock, type AiProviders } from './ai-session.js';
@@ -641,8 +642,12 @@ export class ConversationSession implements RevealSource {
     }
     const current = w.draft.markdown;
     let next: string;
-    if (target.scope === 'full') next = candidate;
-    else {
+    // The candidate is the text: pictures, cover and tags in the front matter stay.
+    if (target.scope === 'full') {
+      const start = bodyStart(current);
+      const [gap = ''] = /^\s*/.exec(current.slice(start)) ?? [];
+      next = start === 0 ? candidate : `${current.slice(0, start)}${gap}${candidate.trim()}\n`;
+    } else {
       const base = await this.baseOf(msg);
       if (base === null) {
         this.set({ notice: t('yejian.applyNoBase') });

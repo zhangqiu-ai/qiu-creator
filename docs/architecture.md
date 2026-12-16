@@ -970,6 +970,7 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
   - **呼叫次數：** 所有平台的所有文字欄位合併成一次呼叫。回來後由程式檢查字數、字元與語言；不合的欄位帶著實際字數與上限合併重寫，最多 2 次，所以一次任務最多 3 次呼叫。整個任務共用一份輸出額度（首次上限的 3 倍，首次上限是各欄位所需長度加 4,096 的思考空間）；被截斷時從這份額度裡給兩倍空間重問，所以估算的「最多」就是實際送出的上限。視頻號短標題的驚嘆號與 emoji 由程式去掉、逗號改成空格，處理後重新計數。
   - **重寫後仍不合：** 超過 AI 目標但在 App 上限內的照樣寫入，標 `over_target`。超過 App 上限、太短到不能用、語言不對或被截斷的不寫入也不截斷：`failed`，`error_code` 是 `over_limit`、`wrong_language` 或 `output_truncated`，字數問題附 `candidate`（幾版裡最接近的）、`actual`、`limit`。`over_target` 沒有 `limit` 時表示含有平台可能不收的字元；`actual` 小於 `limit` 時表示不足下限。這幾個代碼只出現在欄位的 `error_code`（自由字串），任務層的失敗代碼不變，舊版手機照樣能解析。
   - **縮短多行的描述：** 作品描述原文多行時，提示要求保留分段、清單、小標、表情和話題標籤，並直接說目前幾字、約刪幾字（目標是上限的 88%；給精確區間時會思考的模型會逐字計數到用完額度）。結果只剩一行就退回重寫，仍最多兩次；最後還是一行就不寫入，`failed`／`layout_lost`，文字放在 `candidate`。單行原文和平台描述不套用。
+  - **描述裡的連結：** 換掉作品原有的描述時，原文的網址與檔案都要還在，也不能冒出素材沒有的；不合格退回重寫，最後仍不合格就不寫入，`failed`／`references_changed`，附 `candidate` 和 `references`。
   - **語言：** 依作者自己的文字與輸出語言設定決定，寫入前用程式檢查；中文作品回英文會退回重寫。改寫單一欄位時看那個欄位自己的語言。
   - **逐欄寫入：** 每寫一欄就是一個新版本，歷史 `source: ai`、`ai_job_id` 是這次任務；`ai_job.progress` 的 `fields[]` 逐欄更新（`pending`→`running`→`written`／`skipped`／`unchanged`／`failed`，帶 `platform`）。
   - **素材中途被改：** 還沒寫的欄位全部停下，回 `skipped`，`error_code: source_changed`（`reason` 仍是舊客戶端認得的 `user_edited`）。只改某個平台欄位時只跳過那一欄。
@@ -1234,6 +1235,14 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 - 採用：前端送出最終全文（全部採用就送 `full_markdown`，部分採用或手動修改由前端組好），可同時改標題。服務端不合併，以 `base_revision = source_revision` 寫入；作品在這之後被改過就回 409 `revision_conflict`，什麼都不寫。成功時新版本 `source` 為 `ai_accepted`、`ai_job_id` 指向該任務，任務記下 `accepted_revision_id`，事件 `work.updated` 帶 `source: "ai_accepted"` 與 `ai_job_id`。和其他版本一樣可以恢復。
 - 只有同一作品、已成功的改寫任務能採用，否則回 409 `ai_job_not_acceptable`。
 
+**圖片、檔案與連結（`src/ai/references.ts`）：** 所有會寫進正文的 AI 改寫（這裡的改寫與起草、頁間的全文與選段、Bot、作品描述）寫入前都拿整篇原稿和改寫後的整篇比對。
+
+- 看什麼：Markdown 圖片（含參照式）、HTML 的 `img`／`video`／`audio`／`source`／`poster`／`iframe`／`a`、一般連結，以及 front matter 的圖片、封面與視頻；程式碼區塊不看。圖片與媒體逐一路徑比數量，連結比網址，圖說可以改。
+- 作者自己的話（這次的訊息、補充指令、自訂 Prompt 的原文）明說刪或換哪一張就照做；文章內容、歷史對話與展開後的提示詞不算。否定句、問句或看不出是哪一張時保留圖片。
+- 不合格時帶著缺了什麼再問一次，和截斷重試共用一次機會，費用估算已含在內。第二次失敗就留第一次的。
+- 仍不合格就不寫入，程式也不猜位置補回去：改寫結果帶 `references`（`missing`／`added`）；對話是 `conflict` 加 `conflict.references`；Bot 任務失敗，回覆附原因和那一版文字。起草是 `draft.status: 'skipped'`、`reason: null`。
+- 採用帶 `references` 的候選時，服務端再比一次送來的全文；還缺就回 422 `ai_job_not_acceptable`（`details.references`），除非帶 `allow_reference_changes: true`。錯誤代碼沿用既有的，因為已安裝的手機把代碼當封閉清單解析。
+
 **不重複送出（QC-029）：**
 
 - 兩個端點回 `WorkAiJobResponse`：`job`、`budget`，加上 `in_progress`。
@@ -1278,7 +1287,7 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 - 自由輸入給一個 `rewrite_target` 工具（Anthropic `strict` 加 `eager_input_streaming`，OpenAI／中轉站 `strict`，Gemini `parametersJsonSchema`，選擇都是 auto），模型自己決定要回答還是改寫；工具輸入用 zod 驗過才用，被輸出上限截斷的一律不用（`invalid_output`）。
 - 正文：把新文字拼回 `base_revision` 的原文（保留目標原本的前後空白），走 `WorkService.acceptAi`：先留快照，寫成 `ai_accepted` 版本，`ai_job_id` 指向任務（任務記下模型）。回覆的 `result.restorable` 在讀取時計算：目前版本仍是這次寫入時才是 true。
 - 平台欄位：走 `VariantService.patch(..., { aiJobId })`，欄位標 `ai`，用 `POST /api/v1/works/:id/variants/undo` 帶 `ai_job_id` 撤銷。
-- 衝突：目標在送出後被改過（409），什麼都不寫，回覆狀態 `conflict`，`conflict.candidate` 保留 AI 的文字給前端做候選卡，`current_revision` 是目前的版本。
+- 衝突：目標在送出後被改過（409），什麼都不寫，回覆狀態 `conflict`，`conflict.candidate` 保留 AI 的文字給前端做候選卡，`current_revision` 是目前的版本。帶 `conflict.references` 時原因不是版本衝突，而是改寫少了或多了圖片、連結。
 - `check_publish`：同步跑既有的發布檢查規則（目標平台，或正文時四個平台），不呼叫模型、不建任務，結果在 `checklists`。
 - `extract`：走既有的「從正文提取」任務（QC-138），回覆的 `ai_job_id` 就是那個任務，成功後 `result.kind = extract`。可帶 `platforms`、`only_empty`、`another`、`title_only`；帶 `platforms` 時目標可以是正文（QC-266）。
 - 自由訊息要求填平台欄位（「把抖音標題寫好」「空白的都填上」）時，模型呼叫 `fill_platforms` 工具，只說填哪些平台的哪些欄位（`targets`，每個平台可以不同）以及作品本身的標題、描述（`work_fields`），沒有點名的欄位不動，回覆列出寫了哪些、哪些沒動；作者選定或直接給的文字放在 `given`，原樣寫入、不再呼叫 AI，只有超過平台上限才縮短並在回覆裡說明（欄位結果 `shortened`）；語氣、角度等要求放在 `wish`，進入寫作提示詞；內容由同一個填寫引擎在**同一個任務**裡寫（QC-266）：撤銷、停止、用量都算在這則回覆的 `ai_job_id`。結果也是 `result.kind = extract`，`platforms` 列出寫到的平台，復原時每個平台一筆。指名單一欄位時會覆蓋手改的值，但送出後改過的不動。沒有素材時在回覆裡說明下一步。送出前的估算只含對話本身；填寫的呼叫計入實際用量。
