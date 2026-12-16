@@ -1,7 +1,6 @@
 import type {
   AssetRecord,
   Platform as CreatorPlatform,
-  PublishField,
   Publication,
   PublishAccount,
   VariantView,
@@ -84,21 +83,9 @@ import {
   type ResolvedWorkAsset,
   type WorkMediaBundle,
 } from '../lib/workMedia';
+import { AiFillSheet } from '../components/AiFillParts';
 import { af } from '../i18n/aiFill';
-import {
-  buildFieldRequest,
-  buildFillAllRequest,
-  fieldAction,
-  fieldOutcome,
-  missingFields,
-  type FieldOutcome,
-  type FillKind,
-  type RunErrorKey,
-} from '../lib/aiFill';
-import { fillRules } from '../lib/aiFillRules';
-import { slotOf, useAiFill } from '../lib/useAiFill';
-import { useAiFillSetup } from '../lib/useAiFillSetup';
-import { AiFieldBar, AiFillSheet, type PlanRow } from '../components/AiFillParts';
+import { useAdaptAi } from '../lib/useAdaptAi';
 import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 
@@ -323,290 +310,37 @@ export function WorkDetailScreen({
     setVariantSavedNote(null);
   }, [activeVariant]);
 
-  // AI filling of the adapted fields (QC-274)
-  const aiSetup = useAiFillSetup(client, stage === 'adapt', workId);
-  const reloadVariants = useCallback(() => {
-    void client.variants.list(workId).then((res) => {
-      setVariants(res.items);
-    });
-  }, [client, workId]);
-  const aiFill = useAiFill({
+  const {
+    aiSetup,
+    aiFill,
+    planOpen,
+    setPlanOpen,
+    setPendingFill,
+    consentFailed,
+    missing,
+    planRows,
+    fillMaterialText,
+    agreeAndGo,
+    withConsent,
+    startFillAll,
+    renderAiBar,
+    runErrorText,
+  } = useAdaptAi({
     client,
     workId,
+    work,
     online: status === 'online',
-    supported: aiSetup.support === 'yes',
-    onWritten: reloadVariants,
+    active: stage === 'adapt',
+    platform,
+    activeVariant,
+    variantTitle,
+    variantSummary,
+    variantTagsText,
+    setVariants,
+    setVariantTitle,
+    setVariantSummary,
+    setError,
   });
-  const [planOpen, setPlanOpen] = useState(false);
-  const [consentFailed, setConsentFailed] = useState(false);
-  const [pendingFill, setPendingFill] = useState<(() => void) | null>(null);
-  const [undoneSlots, setUndoneSlots] = useState<Record<string, true>>({});
-  const aiWorkType = work?.type ?? 'article';
-
-  const aiValues = useMemo(
-    () => ({
-      title: variantTitle,
-      summary: variantSummary,
-      tags: variantTagsText.split(/[\s,，、#]+/u).filter((x) => x !== ''),
-      hasCover: activeVariant?.cover !== null && activeVariant?.cover !== undefined,
-    }),
-    [variantTitle, variantSummary, variantTagsText, activeVariant],
-  );
-
-  const fieldWords = useCallback(
-    (field: PublishField): string => {
-      if (field === 'title') return af('fieldTitle');
-      if (field === 'summary')
-        return platform === 'wechat_mp' ? af('fieldSummaryMp') : af('fieldSummary');
-      if (field === 'tags') return af('fieldTags');
-      return af('fieldCover');
-    },
-    [platform],
-  );
-
-  const actionFor = useCallback(
-    (field: PublishField) =>
-      fieldAction(
-        fillRules,
-        platform,
-        field,
-        field === 'tags'
-          ? { text: '', tags: aiValues.tags }
-          : field === 'cover'
-            ? { text: '', hasCover: aiValues.hasCover }
-            : { text: field === 'title' ? aiValues.title : aiValues.summary },
-        aiWorkType,
-      ),
-    [platform, aiValues, aiWorkType],
-  );
-
-  const labelFor = useCallback(
-    (field: PublishField): string => {
-      const { kind, limit } = actionFor(field);
-      switch (kind) {
-        case 'fill':
-          return af('btnFill');
-        case 'optimize':
-          return af('btnOptimize', { field: fieldWords(field) });
-        case 'shorten':
-          return af('btnShorten', { limit: limit ?? 0 });
-        case 'tags':
-          return af('btnTags');
-        case 'cover_pick':
-          return af('btnCoverPick');
-        case 'cover_change':
-          return af('btnCoverChange');
-      }
-    },
-    [actionFor, fieldWords],
-  );
-
-  /** Run `go` once the provider may be sent to; the notice is asked the first time only. */
-  const withConsent = useCallback(
-    (go: () => void) => {
-      if (aiSetup.status !== null && aiSetup.status.consent === null) {
-        setConsentFailed(false);
-        setPendingFill(() => go);
-        setPlanOpen(true);
-        return;
-      }
-      go();
-    },
-    [aiSetup.status],
-  );
-
-  const runField = useCallback(
-    (field: PublishField, kind?: FillKind) => {
-      const choice = aiSetup.choice;
-      if (choice === null) return;
-      const action = actionFor(field);
-      const request = buildFieldRequest({
-        platform,
-        field,
-        kind: kind ?? action.kind,
-        provider: choice.provider,
-        model: choice.model,
-        language: aiSetup.language,
-        limit: action.limit,
-      });
-      setUndoneSlots((prev) =>
-        Object.fromEntries(Object.entries(prev).filter(([k]) => k !== slotOf(platform, field))),
-      );
-      hapticSelection();
-      withConsent(() => {
-        void aiFill.submit(request, [slotOf(platform, field)]);
-      });
-    },
-    [aiSetup.choice, aiSetup.language, actionFor, platform, aiFill, withConsent],
-  );
-
-  const missing = useMemo(
-    () => missingFields(fillRules, platform, aiValues, aiWorkType),
-    [platform, aiValues, aiWorkType],
-  );
-
-  const planRows: PlanRow[] = missing.map((f) => ({
-    key: f,
-    label: capitalize(fieldWords(f)),
-    why:
-      actionFor(f).kind === 'shorten'
-        ? af('btnShorten', { limit: actionFor(f).limit ?? 0 })
-        : f === 'cover'
-          ? af('btnCoverPick')
-          : af('btnFill'),
-  }));
-
-  const startFillAll = useCallback(() => {
-    const choice = aiSetup.choice;
-    if (choice === null) return;
-    const request = buildFillAllRequest({
-      targets: [{ platform, fields: missing }],
-      provider: choice.provider,
-      model: choice.model,
-      language: aiSetup.language,
-    });
-    if (request === null) return;
-    setPlanOpen(false);
-    void aiFill.submit(
-      request,
-      missing.map((f) => slotOf(platform, f)),
-    );
-  }, [aiSetup.choice, aiSetup.language, missing, platform, aiFill]);
-
-  const agreeAndGo = useCallback(() => {
-    void aiSetup.agree().then((ok) => {
-      if (!ok) {
-        setConsentFailed(true);
-        return;
-      }
-      const go = pendingFill;
-      setPendingFill(null);
-      if (go === null) return; // opened from 補齊: stay on the plan, now past the notice
-      setPlanOpen(false);
-      go();
-    });
-  }, [aiSetup, pendingFill]);
-
-  const outcomeOf = useCallback(
-    (field: PublishField): FieldOutcome | null => {
-      const slot = aiFill.slots[slotOf(platform, field)];
-      if (slot?.result === undefined) {
-        if (
-          aiFill.run?.error !== null &&
-          aiFill.run?.error !== undefined &&
-          aiFill.run.slots.includes(slotOf(platform, field))
-        ) {
-          return { key: 'failed', tone: 'bad' };
-        }
-        return null;
-      }
-      return fieldOutcome(slot.result);
-    },
-    [aiFill.slots, aiFill.run, platform],
-  );
-
-  const undoField = useCallback(
-    (field: PublishField) => {
-      const run = aiFill.run;
-      const variant = activeVariant;
-      if (run === null || run.jobId === null || variant === null) return;
-      void client.variants
-        .undo(workId, {
-          changes: [
-            {
-              platform,
-              base_revision: variant.revision,
-              ai_job_id: run.jobId,
-              fields: [field],
-            },
-          ],
-        })
-        .then((res) => {
-          const changed = res.items[0];
-          if (changed?.variant != null) {
-            setVariants((prev) =>
-              prev.map((v) => (v.platform === platform ? (changed.variant ?? v) : v)),
-            );
-          } else {
-            reloadVariants();
-          }
-          setUndoneSlots((prev) => ({ ...prev, [slotOf(platform, field)]: true }));
-        })
-        .catch(() => {
-          setError(af('undoFailed'));
-        });
-    },
-    [aiFill.run, activeVariant, client, workId, platform, reloadVariants],
-  );
-
-  const renderAiBar = (field: PublishField): React.JSX.Element => {
-    const slot = aiFill.slots[slotOf(platform, field)];
-    const written = slot?.status === 'done' && slot.result?.status === 'written';
-    const candidate = slot?.result?.candidate;
-    return (
-      <AiFieldBar
-        label={labelFor(field)}
-        busy={slot?.status === 'running'}
-        disabled={aiSetup.choice === null || aiSetup.support !== 'yes'}
-        onPress={() => {
-          runField(field);
-        }}
-        outcome={outcomeOf(field)}
-        onUndo={
-          written && undoneSlots[slotOf(platform, field)] !== true
-            ? () => {
-                undoField(field);
-              }
-            : undefined
-        }
-        onRetry={() => {
-          runField(field);
-        }}
-        onUseCandidate={
-          candidate !== undefined && (field === 'title' || field === 'summary')
-            ? () => {
-                if (field === 'title') setVariantTitle(candidate);
-                else setVariantSummary(candidate);
-              }
-            : undefined
-        }
-      />
-    );
-  };
-
-  const runErrorText = (key: RunErrorKey): string => {
-    switch (key) {
-      case 'no_material':
-        return af('errNoMaterial');
-      case 'no_vision':
-        return af('errNoVision');
-      case 'revision_conflict':
-        return af('errConflict');
-      case 'no_key':
-        return af('errNoKey');
-      case 'consent':
-        return af('errConsent');
-      case 'budget':
-        return af('errBudget');
-      case 'timeout':
-        return af('errTimeout');
-      case 'offline':
-        return af('errOffline');
-      case 'old_mac':
-        return af('errOldMac');
-      case 'other':
-        return af('errOther');
-    }
-  };
-
-  const fillMaterialText = (): string => {
-    if (aiWorkType === 'video') return [af('matVideo'), af('matTitle'), af('matTags')].join(' · ');
-    if (aiWorkType === 'image')
-      return [af('matImages', { count: 3 }), af('matTitle'), af('matDescription')].join(' · ');
-    return [af('matBody'), af('matTitle')].join(' · ');
-  };
-
-  const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
   const fullMarkdown = useMemo(
     () => joinFrontMatter(frontMatter, bodyDraft),
