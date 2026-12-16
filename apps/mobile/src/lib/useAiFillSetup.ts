@@ -1,9 +1,18 @@
-import type { CreatorHubClient } from '@qiu-creator/api-client';
+import { ApiError, type CreatorHubClient } from '@qiu-creator/api-client';
 import type { AiModelChoice, AiOutputLanguage, AiProviderStatus } from '@qiu-creator/contracts';
+import { supportFromProbe } from './aiFill.ts';
 import { useCallback, useEffect, useState } from 'react';
+
+/**
+ * Whether the Mac understands the new fill requests. A Mac from before QC-266
+ * answers the estimate route with 404 and would rewrite fields the user wrote
+ * (it ignores `targets` and `only_empty`), so the phone must not send to it.
+ */
+export type FillSupport = 'unknown' | 'yes' | 'no';
 
 export interface AiFillSetup {
   loaded: boolean;
+  support: FillSupport;
   choice: AiModelChoice | null;
   language: AiOutputLanguage | undefined;
   /** The chosen provider's status, with its notice and whether it was confirmed. */
@@ -18,11 +27,16 @@ export interface AiFillSetup {
  * (QC-274). The model is the one last used for rewriting, else the default;
  * the notice is asked once per provider, never again once confirmed.
  */
-export function useAiFillSetup(client: CreatorHubClient, enabled: boolean): AiFillSetup {
+export function useAiFillSetup(
+  client: CreatorHubClient,
+  enabled: boolean,
+  workIdForProbe: string,
+): AiFillSetup {
   const [loaded, setLoaded] = useState(false);
   const [choice, setChoice] = useState<AiModelChoice | null>(null);
   const [language, setLanguage] = useState<AiOutputLanguage | undefined>(undefined);
   const [status, setStatus] = useState<AiProviderStatus | null>(null);
+  const [support, setSupport] = useState<FillSupport>('unknown');
 
   const reload = useCallback(async () => {
     try {
@@ -44,6 +58,21 @@ export function useAiFillSetup(client: CreatorHubClient, enabled: boolean): AiFi
             : { provider: keyed.provider, model: keyed.text_model }
           : { provider: fallback.provider, model: fallback.model });
       setChoice(picked);
+      if (picked !== null) {
+        try {
+          await client.ai.estimateExtract(workIdForProbe, {
+            platform: 'xiaohongshu',
+            fields: ['title'],
+            provider: picked.provider,
+            model: picked.model,
+          });
+          setSupport(supportFromProbe({ ok: true }));
+        } catch (err) {
+          setSupport(
+            supportFromProbe({ ok: false, status: err instanceof ApiError ? err.status : null }),
+          );
+        }
+      }
       setLanguage(prefs.output_language);
       setStatus(providers.items.find((p) => p.provider === picked?.provider) ?? null);
     } catch {
@@ -51,7 +80,7 @@ export function useAiFillSetup(client: CreatorHubClient, enabled: boolean): AiFi
     } finally {
       setLoaded(true);
     }
-  }, [client]);
+  }, [client, workIdForProbe]);
 
   useEffect(() => {
     if (enabled) void reload();
@@ -72,5 +101,5 @@ export function useAiFillSetup(client: CreatorHubClient, enabled: boolean): AiFi
     }
   }, [client, status]);
 
-  return { loaded, choice, language, status, agree, reload };
+  return { loaded, support, choice, language, status, agree, reload };
 }

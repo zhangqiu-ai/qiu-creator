@@ -324,7 +324,7 @@ export function WorkDetailScreen({
   }, [activeVariant]);
 
   // AI filling of the adapted fields (QC-274)
-  const aiSetup = useAiFillSetup(client, stage === 'adapt');
+  const aiSetup = useAiFillSetup(client, stage === 'adapt', workId);
   const reloadVariants = useCallback(() => {
     void client.variants.list(workId).then((res) => {
       setVariants(res.items);
@@ -334,6 +334,7 @@ export function WorkDetailScreen({
     client,
     workId,
     online: status === 'online',
+    supported: aiSetup.support === 'yes',
     onWritten: reloadVariants,
   });
   const [planOpen, setPlanOpen] = useState(false);
@@ -546,7 +547,7 @@ export function WorkDetailScreen({
       <AiFieldBar
         label={labelFor(field)}
         busy={slot?.status === 'running'}
-        disabled={aiSetup.choice === null}
+        disabled={aiSetup.choice === null || aiSetup.support !== 'yes'}
         onPress={() => {
           runField(field);
         }}
@@ -591,6 +592,8 @@ export function WorkDetailScreen({
         return af('errTimeout');
       case 'offline':
         return af('errOffline');
+      case 'old_mac':
+        return af('errOldMac');
       case 'other':
         return af('errOther');
     }
@@ -2051,7 +2054,12 @@ export function WorkDetailScreen({
                   </View>
                 )}
               </ScrollView>
-              {missing.length > 0 && !aiFill.running && (
+              {aiSetup.support === 'no' && (
+                <Text style={[styles.aiProgress, { color: colors.bad, paddingHorizontal: 20 }]}>
+                  {af('errOldMac')}
+                </Text>
+              )}
+              {missing.length > 0 && !aiFill.running && aiSetup.support === 'yes' && (
                 <Pressable
                   onPress={() => {
                     hapticSelection();

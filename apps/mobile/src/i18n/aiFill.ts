@@ -154,6 +154,11 @@ const messages = {
     '没填成，字段没有变。可以重试。',
     'Failed — nothing changed. Try again.',
   ],
+  errOldMac: [
+    '這台 Mac 的版本還不支援新的 AI 填充，請先更新 Mac 上的 App。手機不會送出，避免改掉你寫好的內容。',
+    '这台 Mac 的版本还不支持新的 AI 填充，请先更新 Mac 上的 App。手机不会发送，避免改掉你写好的内容。',
+    'This Mac is too old for the new AI fill. Update the Mac app first. Nothing is sent, so your text stays safe.',
+  ],
   retry: ['重試', '重试', 'Retry'],
   // Consent
   consentTitle: ['第一次使用', '第一次使用', 'First time'],

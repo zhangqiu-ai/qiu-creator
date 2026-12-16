@@ -237,6 +237,7 @@ export type RunErrorKey =
   | 'budget'
   | 'timeout'
   | 'offline'
+  | 'old_mac'
   | 'other';
 
 export function runErrorKey(code: string | null, offline: boolean): RunErrorKey {
@@ -310,4 +311,17 @@ export class FillGuard {
   isActive(slot: string): boolean {
     return this.active.has(slot);
   }
+}
+
+/**
+ * What a probe of the estimate route says about the Mac: no error means the
+ * route is there; 404 means an old Mac; another API answer means the route
+ * exists; no answer at all (offline) proves nothing yet.
+ */
+export function supportFromProbe(
+  outcome: { ok: true } | { ok: false; status: number | null },
+): 'yes' | 'no' | 'unknown' {
+  if (outcome.ok) return 'yes';
+  if (outcome.status === null) return 'unknown';
+  return outcome.status === 404 ? 'no' : 'yes';
 }

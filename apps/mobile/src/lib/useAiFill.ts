@@ -68,6 +68,8 @@ export function useAiFill(input: {
   workId: string;
   /** False while offline or reconnecting. */
   online: boolean;
+  /** False: the Mac is too old for the new requests; nothing may be sent. */
+  supported: boolean;
   /** Called after fields were written, so the screen reloads its variants. */
   onWritten: () => void;
 }): {
@@ -77,7 +79,7 @@ export function useAiFill(input: {
   submit: (request: ExtractPublishDataRequest, slots: readonly string[]) => Promise<void>;
   dismiss: () => void;
 } {
-  const { client, workId, online, onWritten } = input;
+  const { client, workId, online, supported, onWritten } = input;
   const guard = useMemo(() => new FillGuard(createIdempotencyKey), []);
   const [slots, setSlots] = useState<Record<string, SlotState>>({});
   const [run, setRun] = useState<FillRun | null>(null);
@@ -159,6 +161,10 @@ export function useAiFill(input: {
 
   const submit = useCallback(
     async (request: ExtractPublishDataRequest, names: readonly string[]) => {
+      if (!supported) {
+        setRun({ jobId: null, slots: names, before: {}, finished: true, error: 'old_mac', at: 1 });
+        return;
+      }
       const free = names.filter((n) => guard.begin(n));
       if (free.length !== names.length) {
         for (const n of free) guard.release(n);
@@ -204,7 +210,7 @@ export function useAiFill(input: {
         });
       }
     },
-    [client, workId, online, guard, follow],
+    [client, workId, online, supported, guard, follow],
   );
 
   // Back from the background, or back online: pick a job still running up again.

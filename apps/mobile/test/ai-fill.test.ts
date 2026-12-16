@@ -9,6 +9,7 @@ import {
   FillGuard,
   missingFields,
   runErrorKey,
+  supportFromProbe,
 } from '../src/lib/aiFill.ts';
 
 const LIMITS: Record<string, number> = { title: 20, summary: 100, tags: 5 };
@@ -103,7 +104,10 @@ void test('every field result has a meaning', () => {
   assert.equal(r('skipped', { error_code: 'source_changed' })?.key, 'skipped_source_changed');
   assert.equal(r('unchanged', { reason: 'no_image' })?.key, 'unchanged_no_image');
   assert.equal(r('unchanged', { reason: 'same' })?.key, 'unchanged_same');
-  assert.equal(fieldOutcome({ field: 'title', status: 'running', reason: null, error_code: null }), null);
+  assert.equal(
+    fieldOutcome({ field: 'title', status: 'running', reason: null, error_code: null }),
+    null,
+  );
 });
 
 void test('run errors map to what the user can do', () => {
@@ -127,4 +131,11 @@ void test('the guard never sends one field twice and keeps the key across a lost
   guard.finish('douyin:title');
   assert.equal(guard.begin('douyin:title'), true);
   assert.notEqual(guard.keyFor('douyin:title'), key);
+});
+
+void test('an old Mac is told apart from a lost connection', () => {
+  assert.equal(supportFromProbe({ ok: true }), 'yes');
+  assert.equal(supportFromProbe({ ok: false, status: 404 }), 'no');
+  assert.equal(supportFromProbe({ ok: false, status: 409 }), 'yes');
+  assert.equal(supportFromProbe({ ok: false, status: null }), 'unknown');
 });
