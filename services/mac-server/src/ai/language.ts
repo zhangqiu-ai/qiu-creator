@@ -40,6 +40,28 @@ export function resolveLanguage(input: {
   return { language: input.interfaceLanguage ?? FALLBACK_LANGUAGE, source: 'interface' };
 }
 
+const CREDIT =
+  /^(?:(?:配[樂乐]|音[樂乐]|歌曲|BGM|Music|Credits?|素材來源|素材来源)\s*[:：]|.*\b(?:CC BY|CC0|Licensed under)\b)/i;
+
+/** A description without the credit and licence lines it ends with, and those lines. */
+export function splitCredits(text: string): [string, string] {
+  const lines = text.trimEnd().split('\n');
+  let end = lines.length;
+  while (end > 0 && CREDIT.test((lines[end - 1] ?? '').trim())) end -= 1;
+  const own = lines.slice(0, end).join('\n').trim();
+  // Nothing but credits: then they are the text.
+  return own === '' ? [text, ''] : [own, lines.slice(end).join('\n').trim()];
+}
+
+/**
+ * What tells the language a text is in. Picture captions and file names, links
+ * and the licence of the music are often in another one.
+ */
+export const prose = (text: string): string =>
+  splitCredits(text)[0]
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/https?:\/\/\S+/g, '');
+
 /**
  * The system-prompt rule for the output language (QC-075): write in that
  * language whatever the source is in, without translating names, URLs,

@@ -203,6 +203,37 @@ describe('what the platforms refuse, and what is kept (QC-266)', () => {
     expect(prompts(fake)[1]).toContain('實際 5 字，至少要 6 字');
   });
 
+  it('keeps what an earlier call wrote when the rewrite cannot be had', async () => {
+    const { s, fake } = await start();
+    const work = await article(s);
+    const down = { status: 503, json: { error: { message: 'overloaded' } } };
+    const over = {
+      wechat_mp: { title: '長'.repeat(40) },
+      douyin: { title: '長'.repeat(31) },
+      xiaohongshu: { title: '' },
+    };
+    // 公眾號: past the AI's own limit, within the app's. 抖音: past both.
+    fake.script('openai', json(over), down, down, down);
+    const result = await run(s, work.id, {
+      platform: 'wechat_mp',
+      platforms: ['wechat_mp', 'douyin', 'xiaohongshu'],
+      fields: ['title'],
+    });
+    const of = (p: string) => result.fields.find((f) => f.platform === p);
+    expect(of('wechat_mp')).toMatchObject({ status: 'written', over_target: true, actual: 40 });
+    expect(of('douyin')).toMatchObject({
+      status: 'failed',
+      error_code: 'over_limit',
+      candidate: '長'.repeat(31),
+      actual: 31,
+    });
+    expect(of('xiaohongshu')).toMatchObject({
+      status: 'failed',
+      error_code: 'provider_unavailable',
+    });
+    expect((await s.client.variants.get(work.id, 'wechat_mp')).title).toBe('長'.repeat(40));
+  });
+
   it('keeps the shortest try when every one is over', async () => {
     const { s, fake } = await start();
     const work = await article(s);
@@ -382,10 +413,12 @@ describe('filling several platforms in one go (QC-266)', () => {
       fields: ['title', 'summary', 'tags'],
     });
     expect(brief(first)).toEqual([
-      ['douyin', 'title', 'failed', 'bad_request'],
+      // Too long, and the rewrite failed: its text is still offered.
+      ['douyin', 'title', 'failed', 'over_limit'],
       ['douyin', 'summary', 'written', null],
       ['douyin', 'tags', 'written', null],
     ]);
+    expect(first.fields[0]?.candidate).toBe('長'.repeat(31));
     fake.script('openai', json({ douyin: { title: '補上的標題' } }));
     const retry = await run(s, work.id, { platform: 'douyin', fields: ['title'] });
     expect(brief(retry)).toEqual([['douyin', 'title', 'written', null]]);

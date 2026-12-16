@@ -224,6 +224,8 @@ export const WorkTextFieldResultSchema = z.object({
   limit: z.number().int().nonnegative().optional(),
   actual: z.number().int().nonnegative().optional(),
   rewrites: z.number().int().nonnegative().optional(),
+  /** QC-268, conversation only: the author gave this text, and it had to be shortened to fit. */
+  shortened: z.boolean().optional(),
 });
 export type WorkTextFieldResult = z.infer<typeof WorkTextFieldResultSchema>;
 
@@ -257,6 +259,8 @@ export const ExtractFieldResultSchema = z.object({
   actual: z.number().int().nonnegative().optional(),
   /** How often this field was sent back for a rewrite. */
   rewrites: z.number().int().nonnegative().optional(),
+  /** QC-268, conversation only: the author gave this text, and it had to be shortened to fit. */
+  shortened: z.boolean().optional(),
 });
 export type ExtractFieldResult = z.infer<typeof ExtractFieldResultSchema>;
 
