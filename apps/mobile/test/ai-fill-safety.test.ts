@@ -469,3 +469,17 @@ void test('shortening the shared description is announced and never part of fill
   assert.equal(req.instruction, 'shorten');
   assert.equal(req.target_chars, 1000);
 });
+
+void test('layout_lost says nothing was written and offers only another try', () => {
+  const outcome = fieldOutcome({
+    field: 'summary',
+    status: 'failed',
+    error_code: 'layout_lost',
+    candidate: '一整行',
+  });
+  assert.ok(outcome !== null);
+  assert.equal(outcome.key, 'layout_lost');
+  assert.equal(outcome.tone, 'bad');
+  // No candidate travels with it, so no 「用這句」 can be drawn.
+  assert.equal(outcome.candidate, undefined);
+});
