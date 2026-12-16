@@ -463,6 +463,12 @@ test('v2 視頻的 AI 分頁也能對話：一次填點名的幾欄，列出寫�
     await expect(field(page, '描述').getByRole('button', { name: '重試' })).toHaveCount(0);
   });
 
+  await test.step('欄位選單的「告訴 AI 怎麼改…」到對話，對象就是那一欄', async () => {
+    await field(page, '描述').getByRole('button', { name: /其他/ }).click();
+    await page.getByRole('menuitem', { name: '告訴 AI 怎麼改…' }).click();
+    await expect(panel.locator('.yj-tchip')).toContainText('描述');
+  });
+
   await test.step('全部撤銷：兩個平台一起退回', async () => {
     await panel
       .locator('.yj-card[data-result="extract"]')

@@ -1155,6 +1155,10 @@ function VideoEditor({
                 await session.save();
                 return session.snapshot.baseRevision;
               }}
+              onTellAi={(field) => {
+                workFrame().setFocusedField(work.id, field);
+                side.show('ai');
+              }}
               onOpenSettings={onOpenSettings}
               onOverLimit={onOverLimit}
               onNotice={setNotice}
