@@ -429,7 +429,7 @@ test('v2 貼圖的共用描述超限：沒勾就一字不動，勾了才縮；�
   await openAdapt(page, '阳台收成', /小紅書/);
   const box = field(page, '描述');
   await expect(box).toContainText('會改原稿，各平台共用');
-  await expect(box.getByRole('button', { name: '縮到 1000 字' })).toBeVisible();
+  await expect(box.getByRole('button', { name: '縮到 1,000 字' })).toBeVisible();
   const shared = plan(page).getByRole('checkbox', { name: /^描述.*會改原稿，各平台共用/ });
 
   await test.step('全部平台：預設不勾；填完其他欄位，原稿逐字不變', async () => {
@@ -449,18 +449,17 @@ test('v2 貼圖的共用描述超限：沒勾就一字不動，勾了才縮；�
 
   await test.step('發布：一鍵修不含它，那一列先說會改原稿', async () => {
     await page.keyboard.press('Alt+Meta+Digit3');
-    await pane(page).locator('.v2-stage').getByRole('button', { name: '打開發布檢查' }).click();
+    const chip = pane(page).locator('.v2-stage').getByRole('button', { name: '打開發布檢查' });
+    await expect(chip).toHaveText('還差 1 項');
+    await chip.click();
     const list = pane(page).locator('.side').getByRole('region', { name: '發布檢查' });
     await expect(list.locator('[data-item="summary"]')).toContainText('會改原稿，各平台共用');
     await expect(list.locator('[data-item="summary"]')).toContainText(/超出 \d+ 字/);
-    await expect(list.getByRole('status').first()).toContainText('還差');
     await expect(list).not.toContainText('項建議');
-    const fixAll = list.getByRole('button', { name: /^AI 修/ });
-    if ((await fixAll.count()) > 0) {
-      await fixAll.click();
-      await expect(shared).not.toBeChecked();
-      await page.keyboard.press('Escape');
-    }
+    // Nothing to fix at once here: only the other platforms are offered.
+    await list.getByRole('button', { name: 'AI 修其他平台' }).click();
+    await expect(shared).not.toBeChecked();
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Alt+Meta+Digit2');
   });
 

@@ -472,4 +472,35 @@ test('發布 of an article and of a 貼圖', async ({ desktop }) => {
   await openAdapt(page, '阳台收成');
   await toPublish(page, /小紅書/);
   await both(page, 'publish-5-image-post');
+  // The text all platforms share, over a limit; and an article longer than suggested.
+  const now = await c.works.get(post.id);
+  await c.works.patch(post.id, {
+    base_revision: now.current_revision_id,
+    description: Array.from(
+      { length: 24 },
+      (_, i) => `${String(i + 1)}. 🍅 ${'六月底摘第一批番茄，每天早上浇一次水。'.repeat(3)}`,
+    ).join('\n'),
+  });
+  await expect(row(page, 'summary')).toContainText('會改原稿，各平台共用');
+  await both(page, 'publish-case-shared-over');
+  await page.keyboard.press('Alt+Meta+Digit2');
+  await openPlan(page);
+  await plan(page).getByRole('radio', { name: '全部平台' }).click();
+  await expect(plan(page)).not.toContainText('正在估算費用');
+  await both(page, 'adapt-case-shared-over');
+  await page.keyboard.press('Escape');
+  const long = await c.works.create({
+    title: '阳台番茄长文',
+    markdown: '六月底摘第一批番茄，每天早上浇一次水。'.repeat(60),
+    source: 'mac-app',
+  });
+  await c.variants.patch(long.id, 'xiaohongshu', {
+    base_revision: 0,
+    tags: ['番茄'],
+    cover: { asset_id: pics[0] ?? '' },
+  });
+  await openAdapt(page, '阳台番茄长文');
+  await toPublish(page, /小紅書/);
+  await expect(row(page, 'body')).toContainText('仍可照發');
+  await both(page, 'publish-case-long-article');
 });
