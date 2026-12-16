@@ -7,10 +7,13 @@ import {
   type AiProvider,
   type AiProviderStatus,
   type RewriteMode,
+  type ReferenceChanges,
   type RewriteResult,
+  ReferenceChangesSchema,
 } from '@qiu-creator/contracts';
 import { interfaceLanguage } from './ai-library.js';
 import { countWords } from './format.js';
+import { referenceText } from './reference-text.js';
 import {
   composeSegments,
   diffSentences,
@@ -313,6 +316,8 @@ export interface RewriteState {
    * revision the undo made. It stands only while the work is still on that one.
    */
   redo: { done: RewriteDone; afterRevisionId: string } | null;
+  /** The pictures or links the candidate changes: said first, and written only when the person applies it. */
+  references: ReferenceChanges | null;
   /** One-line note in the idle state (no changes, could not accept, …). */
   notice: string | null;
 }
@@ -373,6 +378,7 @@ export class RewriteSession {
     failure: null,
     done: null,
     redo: null,
+    references: null,
     notice: null,
   };
   private readonly listeners = new Set<(s: RewriteState) => void>();
@@ -426,6 +432,7 @@ export class RewriteSession {
       failure: null,
       done: null,
       redo: null,
+      references: null,
       notice: null,
     });
     // The candidate is based on the saved revision: save pending edits first.
@@ -551,8 +558,20 @@ export class RewriteSession {
       },
       picks: Array.from({ length: hunks }, () => true),
     });
+    if (result.references !== undefined) {
+      this.askAbout(result.references);
+      return;
+    }
     // QC-123: write it straight away; 復原 is one click away afterwards.
     await this.accept();
+  }
+
+  private askAbout(references: ReferenceChanges): void {
+    this.set({
+      phase: 'pending',
+      references,
+      notice: t('ai.refsChanged', { changes: referenceText(references) }),
+    });
   }
 
   /** 完成 (esc): stop showing what the last write changed; the work keeps it. */
@@ -653,12 +672,26 @@ export class RewriteSession {
     this.set({ phase: 'busy', notice: null });
     let result: ApplyResult;
     try {
-      result = await this.work.acceptAi(c.jobId, markdown, c.result.source_revision);
+      result = await this.work.acceptAi(
+        c.jobId,
+        markdown,
+        c.result.source_revision,
+        this.state.references !== null,
+      );
     } catch (err) {
+      const refused =
+        err instanceof ApiError && err.code === 'ai_job_not_acceptable'
+          ? ReferenceChangesSchema.safeParse(err.body?.error.details?.['references'])
+          : null;
+      if (refused?.success === true) {
+        this.askAbout(refused.data);
+        return 'blocked';
+      }
       this.set({ phase: 'pending', notice: t('ai.cannotApply', { reason: messageOf(err) }) });
       return 'blocked';
     }
     if (result === 'accepted') {
+      this.set({ references: null });
       const picks = this.state.picks;
       const segments =
         added ?? c.segments.filter((seg) => seg.kind === 'same' || picks[seg.index] === true);

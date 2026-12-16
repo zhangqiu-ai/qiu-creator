@@ -163,6 +163,7 @@ export const workV2 = defineMessages({
     saveFailedKept: '內容還在這裡；恢復後按重試',
     saveFailedWhy: '{why}；內容還在這裡',
     aiFailedKept: '原稿沒有被改動。',
+    draftRefs: 'AI 的草稿{changes}，所以沒有寫進正文。',
     draftKept: 'AI 起草好了，但你已經開始寫，所以沒有覆蓋你的正文。',
     draftCopy: '複製草稿',
     draftCopied: '已複製草稿',
@@ -370,6 +371,7 @@ export const workV2 = defineMessages({
     saveFailedKept: '内容还在这里；恢复后按重试',
     saveFailedWhy: '{why}；内容还在这里',
     aiFailedKept: '原稿没有被改动。',
+    draftRefs: 'AI 的草稿{changes}，所以没有写进正文。',
     draftKept: 'AI 起草好了，但你已经开始写，所以没有覆盖你的正文。',
     draftCopy: '复制草稿',
     draftCopied: '已复制草稿',
@@ -581,6 +583,7 @@ export const workV2 = defineMessages({
     saveFailedKept: 'Your text is still here; retry when it is back',
     saveFailedWhy: '{why}; your text is still here',
     aiFailedKept: 'The text was not changed.',
+    draftRefs: 'The draft has {changes}, so it was not written into your text.',
     draftKept:
       'The AI draft is ready, but you had started writing, so your text was left as it is.',
     draftCopy: 'Copy the draft',

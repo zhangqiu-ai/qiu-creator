@@ -22,7 +22,7 @@ import {
   FieldOffer,
   FillBanners,
   fillLine,
-  layoutLost,
+  refusedAsIs,
   mainLabel,
   retryField,
   type Fill,
@@ -464,7 +464,7 @@ function FieldRow({
           >
             <Icon name="retry" size={13} />
             <span className="ui-btn__label">
-              {t(layoutLost(fill, f) ? 'fill.tryAgain' : 'common.retry')}
+              {t(refusedAsIs(fill, f) ? 'fill.tryAgain' : 'common.retry')}
             </span>
           </button>
         ) : f.need !== null && !f.stuck ? (

@@ -199,11 +199,24 @@ export type RewriteRequest = z.input<typeof RewriteRequestSchema>;
  */
 export const DraftOutcomeSchema = z.object({
   status: z.enum(['written', 'skipped']),
+  /** Null when written, and when skipped for the result's `references`. */
   reason: z.enum(['user_edited']).nullable(),
   /** The revision the draft was written as; null when skipped. */
   revision_id: IdSchema.nullable(),
 });
 export type DraftOutcome = z.infer<typeof DraftOutcomeSchema>;
+
+/**
+ * What an AI text did to the pictures, files and links of the work that the
+ * author did not ask for. `missing`: paths or addresses that are gone or were
+ * changed; `added`: ones the text did not have. Text with such changes is kept
+ * as a candidate and not written.
+ */
+export const ReferenceChangesSchema = z.object({
+  missing: z.array(z.string()),
+  added: z.array(z.string()),
+});
+export type ReferenceChanges = z.infer<typeof ReferenceChangesSchema>;
 
 /** `result.json` of a succeeded rewrite job. */
 export const RewriteResultSchema = z.object({
@@ -218,6 +231,12 @@ export const RewriteResultSchema = z.object({
   full_markdown: z.string(),
   /** `draft` jobs only (QC-161 G9): whether the server wrote it. */
   draft: z.lazy(() => DraftOutcomeSchema).optional(),
+  /**
+   * Present when the candidate still loses or makes up pictures, files or
+   * links after asking again: say which. Accepting a text that does is refused
+   * (422 `ai_job_not_acceptable`, with them as `details.references`) without `allow_reference_changes`.
+   */
+  references: ReferenceChangesSchema.optional(),
   ...CandidateMarks,
 });
 export type RewriteResult = z.infer<typeof RewriteResultSchema>;
@@ -230,6 +249,8 @@ export type RewriteResult = z.infer<typeof RewriteResultSchema>;
 export const AcceptRewriteRequestSchema = z.object({
   markdown: MarkdownSchema,
   title: z.string().trim().min(1).max(500).optional(),
+  /** The author saw what the candidate's `references` say and takes it as it is. */
+  allow_reference_changes: z.boolean().optional(),
 });
 export type AcceptRewriteRequest = z.input<typeof AcceptRewriteRequestSchema>;
 

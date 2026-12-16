@@ -3,6 +3,7 @@ import { AiCostEstimateSchema, AiEstimateResponseSchema, AiProviderSchema } from
 import { VideoResolutionSchema } from './ai-video.js';
 import { AiLanguageRequestShape } from './ai-prompts.js';
 import { PLATFORM_COVER_RATIOS } from './ai-images.js';
+import { ReferenceChangesSchema } from './ai-text.js';
 import { IdSchema, PlatformSchema, type Platform } from './entities.js';
 import {
   CoverCropSchema,
@@ -224,6 +225,8 @@ export const WorkTextFieldResultSchema = z.object({
   limit: z.number().int().nonnegative().optional(),
   actual: z.number().int().nonnegative().optional(),
   rewrites: z.number().int().nonnegative().optional(),
+  /** `references_changed`: what is missing from the text, and what it should not have. */
+  references: ReferenceChangesSchema.optional(),
   /** QC-268, conversation only: the author gave this text, and it had to be shortened to fit. */
   shortened: z.boolean().optional(),
 });
@@ -241,14 +244,15 @@ export const ExtractFieldResultSchema = z.object({
    * or QC-266: `over_limit` (still past the app's limit after the rewrites: not
    * written, see `candidate`), `output_truncated` (the model's answer was cut
    * off, twice), `wrong_language` (still not in the asked language), `layout_lost`
-   * (縮短 ran the description's lines together, see `candidate`).
+   * (縮短 ran the description's lines together, see `candidate`),
+   * `references_changed` (the description lost or made up links, see `references`).
    * `source_changed` on a `skipped` field: the work's text changed while the
    * AI wrote.
    */
   error_code: z.string().nullable(),
   /** QC-266: the field's platform; absent from older jobs (the result's `platform`). */
   platform: PlatformSchema.optional(),
-  /** `over_limit` and `layout_lost`: the AI's best try, for the user to decide; tags one per line. */
+  /** `over_limit`, `layout_lost` and `references_changed`: the AI's best try, for the user to decide; tags one per line. */
   candidate: z.string().optional(),
   /**
    * Written, but past the AI's own stricter limit for the platform (`limit`)

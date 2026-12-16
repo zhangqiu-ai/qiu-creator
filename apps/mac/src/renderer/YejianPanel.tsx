@@ -49,6 +49,7 @@ import { LanguageModelChip } from './AiChoices.js';
 import { RewriteCards } from './AiRewriteV2.js';
 import { BlockNotice, useStore } from './ai-parts.js';
 import { FAILURE_LABEL } from './ai-session.js';
+import { referenceText } from './reference-text.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
 import { CHAR_DIFF_MAX, charDiff, graphemes } from './char-diff.js';
 import { ChatMemory, Sources } from './memory/ChatMemory.js';
@@ -1072,7 +1073,11 @@ export function YejianPanel(props: YejianPanelProps) {
           </span>
         </div>
         <p className="yj-card__note">
-          {m.target.kind === 'variant' ? t('yejian.candWhyVariant') : t('yejian.candWhyBody')}
+          {c.references !== undefined
+            ? t('ai.refsChanged', { changes: referenceText(c.references) })
+            : m.target.kind === 'variant'
+              ? t('yejian.candWhyVariant')
+              : t('yejian.candWhyBody')}
         </p>
         <div className="yj-cand__text">{c.candidate}</div>
         <div className="yj-card__acts">

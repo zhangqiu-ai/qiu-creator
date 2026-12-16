@@ -481,6 +481,26 @@ test('v2 貼圖的共用描述超限：沒勾就一字不動，勾了才縮；�
   });
 });
 
+test('v2 貼圖描述的改寫弄丟連結就不寫，說少了哪個，只能再試一次（QC-268）', async ({ desktop }) => {
+  const { page, backend, upstream } = desktop;
+  const c = backend.client;
+  await agree(desktop);
+  const work = await c.works.create({ title: '阳台收成', type: 'image', source: 'mac-app' });
+  const text = '六月底的第一批番茄，做法见 https://example.com/tomato 。';
+  await c.works.patch(work.id, { base_revision: work.current_revision_id, description: text });
+  const before = (await c.works.get(work.id)).markdown;
+  await openAdapt(page, '阳台收成', /小紅書/);
+  const box = field(page, '描述');
+  const lost = json({ work: { description: '六月底的第一批番茄。' } });
+  upstream.script('anthropic', lost, lost, lost);
+  await box.getByRole('button', { name: '優化描述' }).click();
+  await expect(box).toContainText('少了連結：https://example.com/tomato');
+  await expect(box).toContainText('沒有寫入');
+  await expect(box.getByRole('button', { name: '再試一次' })).toBeVisible();
+  await expect(box.getByRole('button', { name: '用這句' })).toHaveCount(0);
+  expect((await c.works.get(work.id)).markdown).toBe(before);
+});
+
 test('v2 填寫中重新打開：接上同一次進度；斷線時 AI 停用，手填照常（QC-268）', async ({
   desktop,
 }) => {

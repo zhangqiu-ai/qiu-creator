@@ -75,6 +75,13 @@
   flex: 1;
   margin-left: 0;
 }
+/* Too narrow for one line: the buttons go under the title together, never one alone. */
+.vw__cover-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .post__drawing {
   display: inline-flex;
   flex-wrap: wrap;
