@@ -1063,11 +1063,14 @@ async function buildExclusive(
         job.work_id === workId ||
         (job.task?.type === 'video_understanding' &&
           works.get(workId).media?.video?.asset_id === job.task.asset_id);
-      if (!forWork || job.task?.type !== 'video_understanding' || job.status !== 'succeeded') {
+      // 「用這句」 (QC-268): a sentence a fill came back with but did not write.
+      const gives =
+        job.task?.type === 'video_understanding' || job.task?.type === 'platform_extract';
+      if (!forWork || !gives || job.status !== 'succeeded') {
         throw new ServiceError(
           400,
           'ai_job_not_acceptable',
-          'only a succeeded video understanding job of this work (or its video) can be applied',
+          'only a succeeded fill of this work, or a succeeded video understanding job of it or its video, can be applied',
           { status: job.status, task: job.task?.type ?? null },
         );
       }

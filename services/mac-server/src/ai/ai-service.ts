@@ -22,7 +22,7 @@ import {
   type AiDefaults,
   type AiLastTest,
   type PutAiDefaultsRequest,
-  AI_NOTICE_VERSION,
+  aiNoticeVersion,
   AI_PRICE_TABLE,
   AI_PRICES_AS_OF,
   AI_PROVIDER_NAMES,
@@ -267,7 +267,8 @@ export class AiService {
 
   providerStatus(provider: AiProvider): AiProviderStatus {
     const row = this.providerRow(provider);
-    const consentValid = row?.consent_version === AI_NOTICE_VERSION && row.consent_at !== null;
+    const consentValid =
+      row?.consent_version === aiNoticeVersion(provider) && row.consent_at !== null;
     const keyConfigured = row?.key_set_at !== null && row?.key_set_at !== undefined;
     return {
       provider,
@@ -280,7 +281,7 @@ export class AiService {
           ? null
           : (row?.video_model ?? AI_DEFAULT_MODELS[provider].video),
       notice: {
-        version: AI_NOTICE_VERSION,
+        version: aiNoticeVersion(provider),
         text: aiConsentNotice(provider),
         ...aiNoticeTemplate(provider),
         ...(row?.credential_id ? { credential_id: row.credential_id } : {}),
@@ -687,6 +688,9 @@ export class AiService {
     }
     this.changingNewApiCredential = true;
     try {
+      await this.loadNewApiBaseUrl();
+      // Another address is another service to agree to; another key is not (decision 2026-12-16).
+      const sameService = credential !== null && credential.base_url === this.newApiBaseUrl;
       try {
         if (credential === null) await this.secrets.delete('new-api');
         else await this.secrets.set('new-api', JSON.stringify(credential));
@@ -700,8 +704,7 @@ export class AiService {
       this.upsertProvider('new-api', {
         credential_id: credential?.id ?? null,
         key_set_at: credential === null ? null : this.now().toISOString(),
-        consent_version: null,
-        consent_at: null,
+        ...(sameService ? {} : { consent_version: null, consent_at: null }),
       });
       this.newApiBaseUrl = credential?.base_url ?? null;
       this.clearLastTest('new-api');
@@ -720,7 +723,7 @@ export class AiService {
   ): AiProviderStatus {
     const currentCredentialId = this.providerStatus(provider).notice.credential_id;
     if (
-      noticeVersion !== AI_NOTICE_VERSION ||
+      noticeVersion !== aiNoticeVersion(provider) ||
       currentCredentialId !== credentialId ||
       (provider === 'new-api' && credentialId === undefined)
     ) {
@@ -728,7 +731,7 @@ export class AiService {
         409,
         'ai_consent_required',
         'the notice has changed; show the current notice and confirm it',
-        { notice_version: AI_NOTICE_VERSION },
+        { notice_version: aiNoticeVersion(provider) },
       );
     }
     const at = this.now().toISOString();
@@ -1618,7 +1621,7 @@ export class AiService {
         409,
         'ai_consent_required',
         `confirm the ${status.name} notice before sending content to ${status.company}`,
-        { provider, notice_version: AI_NOTICE_VERSION },
+        { provider, notice_version: aiNoticeVersion(provider) },
       );
     }
     return status.notice.credential_id ?? null;

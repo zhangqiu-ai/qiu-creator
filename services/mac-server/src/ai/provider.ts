@@ -151,9 +151,13 @@ const HARD_MAX = 64_000;
  * The output limit to send for an answer of `answer` tokens (QC-266). Only
  * what is used is paid for; an answer cut off is a call wasted.
  */
-export function outputLimit(provider: AiProvider, answer: number): number {
+export function outputLimit(
+  provider: AiProvider,
+  answer: number,
+  thinking: number = THINKING_TOKENS,
+): number {
   const cap = provider === 'new-api' ? RELAY_SAFE_LIMIT : ROOMY_MAX;
-  return Math.max(answer, Math.min(answer + THINKING_TOKENS, cap));
+  return Math.max(answer, Math.min(answer + thinking, cap));
 }
 
 /** The limit for the one retry after an answer was cut off. */

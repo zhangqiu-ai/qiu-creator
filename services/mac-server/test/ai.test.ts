@@ -181,6 +181,25 @@ describe('New API gateway', () => {
     expect(fake.for('new-api')[0]?.headers.authorization).toBe(`Bearer ${replacementKey}`);
   });
 
+  it('keeps the consent when only the key changes, and asks once more for the notice with pictures', async () => {
+    const { s } = await start();
+    const ai = s.client.ai;
+    const first = await ai.setKey('new-api', apiKey, baseUrl);
+    expect(first.notice.text).toContain('圖片');
+    await ai.consent('new-api', first.notice.version, first.notice.credential_id);
+    const changed = await ai.setKey('new-api', 'relay_dummy_key_456', baseUrl);
+    expect(changed.ready).toBe(true);
+    expect(changed.notice.credential_id).not.toBe(first.notice.credential_id);
+
+    // Agreed to when the notice only named text.
+    s.db.prepare("UPDATE ai_providers SET consent_version = 1 WHERE provider = 'new-api'").run();
+    const old = (await ai.providers()).items.find((p) => p.provider === 'new-api');
+    expect(old).toMatchObject({ ready: false, consent: null });
+    // The cloud providers' notice always named pictures: nobody is asked again.
+    await ai.setKey('openai', apiKey);
+    expect((await ai.consent('openai', 1)).ready).toBe(true);
+  });
+
   it('does not retain upstream error text', async () => {
     const { s, fake } = await start();
     const ai = s.client.ai;

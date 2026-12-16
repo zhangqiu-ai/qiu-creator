@@ -3,7 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { ApiError, imageResultOf } from '@qiu-creator/api-client';
-import { AI_NOTICE_VERSION, type AiJobRecord } from '@qiu-creator/contracts';
+import { type AiJobRecord, aiNoticeVersion } from '@qiu-creator/contracts';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
 import { insertImage } from '../src/ai/image-tasks.js';
@@ -126,7 +126,11 @@ async function start(
   servers.push(s);
   const status = await s.client.ai.setKey('new-api', KEY, STORED_BASE);
   if (options.consent !== false) {
-    await s.client.ai.consent('new-api', AI_NOTICE_VERSION, status.notice.credential_id ?? '');
+    await s.client.ai.consent(
+      'new-api',
+      aiNoticeVersion('new-api'),
+      status.notice.credential_id ?? '',
+    );
   }
   return { s, relay };
 }

@@ -11,6 +11,7 @@ import {
   type AiJobRecord,
   type AiProvider,
   type WorkDetail,
+  aiNoticeVersion,
 } from '@qiu-creator/contracts';
 import {
   buildServer,
@@ -312,7 +313,11 @@ describe('預覽的 AI 封面 (QC-076)', () => {
       'sk-relay-fake-0123456789',
       'https://relay.invalid/v1',
     );
-    await client.ai.consent('new-api', AI_NOTICE_VERSION, status.notice.credential_id ?? '');
+    await client.ai.consent(
+      'new-api',
+      aiNoticeVersion('new-api'),
+      status.notice.credential_id ?? '',
+    );
     const covers = new CoverGenSession(client, work.id, new AiProviders(client), 60_000);
     disposers.push(() => {
       covers.dispose();

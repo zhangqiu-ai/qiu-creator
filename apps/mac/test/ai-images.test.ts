@@ -1,6 +1,6 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { AI_NOTICE_VERSION } from '@qiu-creator/contracts';
+import { aiNoticeVersion } from '@qiu-creator/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pngBytes } from '../../../services/mac-server/test/fixtures.js';
 import { startTestServer, type TestServer } from '../../../services/mac-server/test/helpers.js';
@@ -100,7 +100,11 @@ async function start(options: { key?: boolean; consent?: boolean } = {}) {
       'https://relay.invalid/v1',
     );
     if (options.consent !== false)
-      await s.client.ai.consent('new-api', AI_NOTICE_VERSION, status.notice.credential_id ?? '');
+      await s.client.ai.consent(
+        'new-api',
+        aiNoticeVersion('new-api'),
+        status.notice.credential_id ?? '',
+      );
   }
   const work = await s.client.works.create({ title: '京都散步', markdown: MD, source: 'mac-app' });
   const ws = new WorkSession(s.client, work, { autosaveMs: 10_000 });
