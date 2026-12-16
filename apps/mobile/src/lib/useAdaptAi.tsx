@@ -249,6 +249,28 @@ export function useAdaptAi(input: AdaptAiInput) {
     [aiFill.slots, aiFill.run, platform],
   );
 
+  /** 「用這句」: the suggestion is written as the AI job's own (kept as AI, undoable). */
+  const applyCandidate = (field: 'title' | 'summary', candidate: string): void => {
+    const run = aiFill.run;
+    const variant = activeVariant;
+    if (variant === null) return;
+    if (field === 'title') setVariantTitle(candidate);
+    else setVariantSummary(candidate);
+    if (run === null || run.jobId === null) return;
+    void client.variants
+      .patch(workId, platform, {
+        base_revision: variant.revision,
+        [field]: candidate,
+        ai_job_id: run.jobId,
+      })
+      .then((next) => {
+        setVariants((prev) => prev.map((v) => (v.platform === platform ? next : v)));
+      })
+      .catch(() => {
+        setError(af('undoFailed'));
+      });
+  };
+
   const undoField = useCallback(
     (field: PublishField) => {
       const run = aiFill.run;
@@ -309,8 +331,7 @@ export function useAdaptAi(input: AdaptAiInput) {
         onUseCandidate={
           candidate !== undefined && (field === 'title' || field === 'summary')
             ? () => {
-                if (field === 'title') setVariantTitle(candidate);
-                else setVariantSummary(candidate);
+                applyCandidate(field, candidate);
               }
             : undefined
         }
