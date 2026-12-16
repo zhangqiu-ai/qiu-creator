@@ -1279,8 +1279,14 @@ export function FieldAi({
         </span>
       )}
       {mark}
-      {r?.status === 'written' && r.over_target === true && r.actual !== undefined && (
-        <span className="fill-mark">{t('fill.aimed', { count: r.actual })}</span>
+      {r?.status === 'written' && r.over_target === true && (
+        <span className="fill-mark">
+          {t(
+            r.actual !== undefined && r.limit !== undefined && r.actual > r.limit
+              ? 'fill.overTarget'
+              : 'fill.offTarget',
+          )}
+        </span>
       )}
     </>
   );

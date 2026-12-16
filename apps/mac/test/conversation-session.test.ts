@@ -238,8 +238,11 @@ describe('ConversationSession (QC-209)', () => {
       streamed('anthropic', {
         chunks: [],
         tool: {
-          platforms: ['douyin', 'wechat_channels'],
-          fields: ['summary', 'tags'],
+          targets: [
+            { platform: 'douyin', fields: ['summary', 'tags'] },
+            { platform: 'wechat_channels', fields: ['summary', 'tags'] },
+          ],
+          work_fields: [],
           only_empty: false,
           title_only: false,
         },
@@ -281,6 +284,51 @@ describe('ConversationSession (QC-209)', () => {
       tags: [],
     });
     expect(conversation.canRestore(reply)).toBe(false);
+  });
+
+  it('lists and takes back the work’s own title, unless the work changed since (QC-268)', async () => {
+    const { s, fake, work, ws, conversation } = await open();
+    const ask = async (title: string) => {
+      fake.script(
+        'anthropic',
+        streamed('anthropic', {
+          chunks: [],
+          tool: { targets: [], work_fields: ['title'], only_empty: false, title_only: false },
+          toolName: 'fill_platforms',
+        }),
+        ok('anthropic', JSON.stringify({ work: { title } })),
+      );
+      const before = conversation.snapshot.messages.length;
+      await conversation.send({ text: '換個標題', target: { kind: 'body', scope: 'full' } });
+      await s.ai.drain();
+      await until(
+        () =>
+          conversation.snapshot.messages.length > before &&
+          conversation.snapshot.messages.at(-1)?.result != null,
+        'filled',
+      );
+      const reply = conversation.snapshot.messages.at(-1);
+      if (reply === undefined) throw new Error('no reply');
+      expect(await conversation.filledOf(reply)).toEqual([
+        { platform: null, field: 'title', text: title },
+      ]);
+      await ws.reloadFromServer();
+      return reply;
+    };
+    const first = await ask('京都紅葉提早了');
+    expect(await conversation.restore(first.id)).toBe('restored');
+    expect(await s.client.works.get(work.id)).toMatchObject({
+      title: '京都秋天',
+      markdown: MARKDOWN,
+    });
+
+    const second = await ask('今年的京都紅葉');
+    ws.edit({ markdown: `${MARKDOWN}\n後來補的一段。\n` });
+    await conversation.restore(second.id);
+    const now = await s.client.works.get(work.id);
+    expect(now.title).toBe('今年的京都紅葉');
+    expect(now.markdown).toContain('後來補的一段。');
+    expect(conversation.snapshot.notice).toContain('保留你的版本');
   });
 
   it('says what is missing instead of sending without a ready provider', async () => {

@@ -417,16 +417,25 @@ function CheckCard({
 
 const listOf = (names: readonly string[]) => names.join(t('publish.listSep'));
 
+/** The work's own title or description, apart from the platforms'. */
+const ownName = (field: PublishField): string =>
+  t(field === 'title' ? 'fill.ownTitle' : 'fill.ownDescription');
+
 /** 「已填好標題、描述」, with the platforms when there are several. */
 function extractTitle(r: Extract<ConversationWriteResult, { kind: 'extract' }>): string {
   const wrote = r.fields.filter((f) => f.status === 'written');
   const platforms = [...new Set(wrote.map((f) => f.platform ?? r.platform))];
-  if (wrote.length === 0) return t('fill.saidNothing');
+  const own = (r.work_fields ?? [])
+    .filter((f) => f.status === 'written')
+    .map((f) => ownName(f.field === 'title' ? 'title' : 'summary'));
+  if (wrote.length + own.length === 0) return t('fill.saidNothing');
   return t('fill.saidDone', {
-    what:
-      platforms.length > 1
-        ? listOf(platforms.map(platformName))
-        : listOf(wrote.map((f) => fieldName(f.field, f.platform ?? r.platform))),
+    what: listOf([
+      ...own,
+      ...(platforms.length > 1
+        ? platforms.map(platformName)
+        : wrote.map((f) => fieldName(f.field, f.platform ?? r.platform))),
+    ]),
   });
 }
 
@@ -437,10 +446,10 @@ function FilledList({ list, many }: { list: readonly FilledField[]; many: boolea
   return (
     <ul className="yj-filled">
       {shown.map((f) => (
-        <li key={`${f.platform}/${f.field}`}>
+        <li key={`${f.platform ?? 'work'}/${f.field}`}>
           <b>
-            {many && <PlatformIcon platform={f.platform} size={13} />}
-            {fieldName(f.field, f.platform)}
+            {many && f.platform !== null && <PlatformIcon platform={f.platform} size={13} />}
+            {f.platform === null ? ownName(f.field) : fieldName(f.field, f.platform)}
           </b>
           <span title={f.text}>{f.field === 'cover' ? t('fill.saidCover') : f.text}</span>
         </li>

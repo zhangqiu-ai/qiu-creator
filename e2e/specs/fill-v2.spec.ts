@@ -487,8 +487,11 @@ test('v2 視頻的 AI 分頁也能對話：一次填點名的幾欄，列出寫�
       streamed('anthropic', {
         chunks: [],
         tool: {
-          platforms: ['douyin', 'wechat_channels'],
-          fields: ['summary', 'tags'],
+          targets: [
+            { platform: 'douyin', fields: ['summary', 'tags'] },
+            { platform: 'wechat_channels', fields: ['summary', 'tags'] },
+          ],
+          work_fields: [],
           only_empty: false,
           title_only: false,
         },

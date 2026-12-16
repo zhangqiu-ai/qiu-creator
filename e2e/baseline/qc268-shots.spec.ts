@@ -416,8 +416,11 @@ test('發布 of a video: the list, while it runs, done; and what it said in 適�
     streamed('anthropic', {
       chunks: [],
       tool: {
-        platforms: ['douyin', 'wechat_channels'],
-        fields: ['summary', 'tags'],
+        targets: [
+          { platform: 'douyin', fields: ['summary', 'tags'] },
+          { platform: 'wechat_channels', fields: ['summary', 'tags'] },
+        ],
+        work_fields: [],
         only_empty: false,
         title_only: false,
       },
