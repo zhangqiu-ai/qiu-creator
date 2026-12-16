@@ -37,21 +37,52 @@ export async function selfCheckIdentity(ca: KeyPairPem, now: number): Promise<Se
   };
 }
 
-/** The whole way: DNS, relay, tunnel, TLS with our own CA, and our listener's answer. */
+export interface CheckOutcome extends Omit<RelayCheck, 'checked_at'> {
+  /** Why connections failed, in words for the log: never an address, a name or a certificate. */
+  failures: string[];
+}
+
+/**
+ * The whole way: DNS, relay, tunnel, TLS with our own CA, and our listener's
+ * answer. `failed` once `giveUpAfter` of the three connections failed.
+ */
 export async function checkRelay(
   relay: RelayEndpoint,
   identity: SelfCheckIdentity,
   lookup?: LookupFunction,
-): Promise<Omit<RelayCheck, 'checked_at'>> {
+  giveUpAfter = 2,
+): Promise<CheckOutcome> {
   const samples: number[] = [];
-  try {
-    for (let i = 0; i < SAMPLES; i += 1) samples.push(await handshake(relay, identity, lookup));
-  } catch {
-    return { latency_ms: null, result: 'failed' };
+  const failures: string[] = [];
+  for (let i = 0; i < SAMPLES; i += 1) {
+    try {
+      samples.push(await handshake(relay, identity, lookup));
+    } catch (err) {
+      failures.push(err instanceof CheckError ? err.message : 'other');
+      if (failures.length >= giveUpAfter) return { latency_ms: null, result: 'failed', failures };
+    }
   }
   samples.sort((a, b) => a - b);
-  const latency = Math.round(samples[Math.floor(SAMPLES / 2)] ?? 0);
-  return { latency_ms: latency, result: latency > SLOW_MS ? 'slow' : 'ok' };
+  const latency = Math.round(samples[Math.floor((samples.length - 1) / 2)] ?? 0);
+  return { latency_ms: latency, result: latency > SLOW_MS ? 'slow' : 'ok', failures };
+}
+
+type Stage = 'connecting' | 'in the handshake' | 'waiting for the answer';
+
+class CheckError extends Error {}
+
+/** Only fixed words: the messages of Node and OpenSSL hold addresses and certificate names. */
+function reasonOf(err: Error, stage: Stage): CheckError {
+  if (err instanceof CheckError) return err;
+  const { code = '', syscall } = err as NodeJS.ErrnoException;
+  if (syscall === 'getaddrinfo' || code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
+    return new CheckError('dns');
+  }
+  if (code === 'ETIMEDOUT') return new CheckError(`timeout ${stage}`);
+  if (code === 'ECONNREFUSED') return new CheckError('refused');
+  if (code === 'ECONNRESET' || code === 'EPIPE') return new CheckError(`closed ${stage}`);
+  if (/^E[A-Z]+$/.test(code)) return new CheckError(`network ${code}`);
+  return new CheckError(stage === 'connecting' ? 'other' : `tls ${stage}`);
 }
 
 /**
@@ -64,14 +95,23 @@ function handshake(
   lookup?: LookupFunction,
 ): Promise<number> {
   return new Promise((resolve, reject) => {
+    let stage: Stage = 'connecting';
     const raw = net.connect({ host, port, ...(lookup === undefined ? {} : { lookup }) });
-    const timer = setTimeout(() => raw.destroy(new Error('timeout')), TIMEOUT_MS);
+    // The first reason counts; destroying a socket brings on others.
+    const fail = (err: Error): void => {
+      reject(reasonOf(err, stage));
+      raw.destroy();
+    };
+    const timer = setTimeout(() => {
+      fail(new CheckError(`timeout ${stage}`));
+    }, TIMEOUT_MS);
     raw.once('close', () => {
       clearTimeout(timer);
-      reject(new Error('the relay closed the connection'));
+      fail(new CheckError(`closed ${stage}`));
     });
-    raw.once('error', reject);
+    raw.on('error', fail);
     raw.once('connect', () => {
+      stage = 'in the handshake';
       const started = performance.now();
       let took = 0;
       let reply = '';
@@ -85,8 +125,9 @@ function handshake(
       });
       socket.once('secureConnect', () => {
         took = performance.now() - started;
+        stage = 'waiting for the answer';
       });
-      socket.once('error', (err: Error) => raw.destroy(err));
+      socket.on('error', fail);
       socket.on('data', (chunk: Buffer) => {
         reply += chunk.toString('latin1');
         if (reply !== SELF_CHECK_REPLY) return;

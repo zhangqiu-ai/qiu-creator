@@ -188,6 +188,7 @@ export function registerRelayBinding(app: App, runtime: RelayRuntime): void {
         .send(errorBody('unauthorized', 'missing or invalid bearer token'));
       return;
     }
+    runtime.onPhoneUsed();
     if (!socket.tokenSeen) {
       socket.tokenSeen = true;
       runtime.certificates.markUsed(id);

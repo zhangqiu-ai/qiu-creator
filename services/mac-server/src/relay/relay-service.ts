@@ -6,7 +6,6 @@ import {
   type CreateRelayCodeResponse,
   type ImportRelayTunnelRequest,
   type PatchRelayRequest,
-  type RelayCheck,
   type RelayEndpoint,
   type RelayStatus,
 } from '@qiu-creator/contracts';
@@ -22,6 +21,7 @@ import { DeviceCertificateService, type Issuer } from './certificates.js';
 import type { RelayKeyStore } from './key-store.js';
 import type { RelayLimits } from './limits.js';
 import { RelayListener } from './listener.js';
+import { RelayHealth } from './relay-health.js';
 import { RelayRuntime } from './runtime.js';
 import type { SelfCheckIdentity } from './self-check.js';
 import type { ShapingOptions } from './shaper.js';
@@ -42,7 +42,6 @@ export const RELAY_SETTING_KEY = 'relay';
 const TUNNEL_SETTING_KEY = 'relay_tunnel';
 const TUNNEL_SECRET_KEY = 'tunnel';
 const RENEW_CHECK_MS = 12 * 60 * 60 * 1000;
-const SELF_CHECK_MS = 5 * 60 * 1000;
 /** How long `check()` gives a lost tunnel to come back before it looks. */
 const RECONNECT_WAIT_MS = 10_000;
 const POWER_POLL_MS = 30_000;
@@ -115,9 +114,8 @@ export class RelayService {
   private readonly awake: RelayAwake | null = null;
   private readonly lookup: LookupFunction | undefined;
   private identity: SelfCheckIdentity | null = null;
-  private lastCheck: RelayCheck | null = null;
-  private checking: Promise<void> | null = null;
-  private checkTimer: NodeJS.Timeout | undefined;
+  private health: RelayHealth | null = null;
+  private readonly log: (message: string) => void;
   private stopped = false;
   /** Setting changes, resets and renewals run one at a time. */
   private chain: Promise<unknown> = Promise.resolve();
@@ -138,15 +136,17 @@ export class RelayService {
     );
     this.runtime = new RelayRuntime(this.certificates, this.now, options.limits, options.shaping);
     this.certificates.onWithdrawn((ids) => this.listener?.disconnect(ids));
+    this.runtime.onPhoneUsed = () => this.health?.phoneUsed();
     const { tunnel } = options;
+    this.log = tunnel?.log ?? (() => undefined);
     if (tunnel === undefined || tunnel === null) return;
     this.lookup = tunnel.lookup;
     this.tunnel = new RelayTunnelClient(
       tunnel.binary ?? resolveFrpcBinary(),
       tunnel.runDir,
       {
-        connected: () => void this.runCheck(),
-        networkChanged: () => void this.runCheck(),
+        connected: () => this.health?.changed(),
+        networkChanged: () => this.health?.changed(),
         ...(tunnel.log === undefined ? {} : { log: tunnel.log }),
       },
       tunnel.timing,
@@ -199,7 +199,7 @@ export class RelayService {
       ca_fingerprint: settings.ca_fingerprint,
       connections: this.listener?.connections ?? 0,
       tunnel: listening ? (this.tunnel?.state ?? 'disconnected') : null,
-      check: this.lastCheck,
+      check: this.health?.result ?? null,
       relay_ip: this.tunnelSettings()?.server_ip ?? null,
       sleep: this.awake?.state ?? 'off',
       alerts: this.runtime.alerts,
@@ -217,9 +217,7 @@ export class RelayService {
     while (tunnel.state !== 'connected' && this.listener === listener && Date.now() < until) {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    // One that started before this request may have seen the tunnel down.
-    await this.checking;
-    await this.runCheck(true);
+    await this.health?.checkNow();
     return this.status();
   }
 
@@ -359,10 +357,10 @@ export class RelayService {
       await this.useIdentity(listener, keys.ca);
       // Turned off meanwhile: that already closed this listener.
       if (this.listener !== listener) return;
+      this.health = this.healthOf(listener, settings.relay);
+      this.health.start();
       this.tunnel?.start({ server, secrets, localPort: port, remotePort: settings.relay.port });
       this.awake?.start();
-      this.checkTimer = setInterval(() => void this.runCheck(), SELF_CHECK_MS);
-      this.checkTimer.unref();
     } catch {
       this.error = 'listen_failed';
     }
@@ -375,29 +373,20 @@ export class RelayService {
     this.identity = identity;
   }
 
-  /** One at a time. Skipped during a large transfer, whose queue would look like a slow relay. */
-  private runCheck(always = false): Promise<void> {
-    this.checking ??= this.checkOnce(always)
-      // A check that cannot run must not stop the service; the last result stays.
-      .catch(() => undefined)
-      .finally(() => {
-        this.checking = null;
-      });
-    return this.checking;
-  }
-
-  private async checkOnce(always: boolean): Promise<void> {
-    const { listener, identity } = this;
-    const { relay } = this.settings();
-    if (listener === null || identity === null || relay === null) return;
-    const connected = this.tunnel?.state === 'connected';
-    if (connected && !always && this.runtime.shaper.mediaActive) return;
-    const { checkRelay } = await import('./self-check.js');
-    const result = connected
-      ? await checkRelay(relay, identity, this.lookup)
-      : ({ latency_ms: null, result: 'failed' } as const);
-    if (this.listener !== listener) return;
-    this.lastCheck = { checked_at: new Date(this.now()).toISOString(), ...result };
+  private healthOf(listener: RelayListener, relay: RelayEndpoint): RelayHealth {
+    return new RelayHealth({
+      check: async (giveUpAfter) => {
+        const { checkRelay } = await import('./self-check.js');
+        // Read now: a renewal replaces it.
+        const { identity } = this;
+        if (this.listener !== listener || identity === null) return null;
+        return checkRelay(relay, identity, this.lookup, giveUpAfter);
+      },
+      tunnelConnected: () => this.tunnel?.state === 'connected',
+      busy: () => this.runtime.shaper.mediaActive,
+      now: this.now,
+      log: this.log,
+    });
   }
 
   private async tunnelSecrets(): Promise<TunnelSecrets> {
@@ -458,8 +447,8 @@ export class RelayService {
     this.listener = null;
     this.localPort = null;
     this.identity = null;
-    this.lastCheck = null;
-    clearInterval(this.checkTimer);
+    this.health?.stop();
+    this.health = null;
     this.awake?.stop();
     await Promise.all([listener?.close(), this.tunnel?.stop()]);
   }
