@@ -25,6 +25,7 @@ export const fill = defineMessages({
     queued: '排隊中',
     picking: '正在挑封面…',
     fieldFailed: '{reason}，原來的內容沒動',
+    contentLost: 'AI 刪掉了幾段內容，沒有寫入。可以再試一次，或自己刪減。',
     layoutLost: 'AI 把分段接成了一行，沒有寫入。可以再試一次，或自己刪減。',
     timedOut: 'AI 太久沒有回應',
     truncated: 'AI 的回答被截斷了',
@@ -175,6 +176,7 @@ export const fill = defineMessages({
     queued: '排队中',
     picking: '正在挑封面…',
     fieldFailed: '{reason}，原来的内容没动',
+    contentLost: 'AI 删掉了几段内容，没有写入。可以再试一次，或自己删减。',
     layoutLost: 'AI 把分段接成了一行，没有写入。可以再试一次，或自己删减。',
     timedOut: 'AI 太久没有响应',
     truncated: 'AI 的回答被截断了',
@@ -325,6 +327,8 @@ export const fill = defineMessages({
     queued: 'Waiting',
     picking: 'Picking a cover…',
     fieldFailed: '{reason}. Your text was not changed',
+    contentLost:
+      'AI left out whole paragraphs, so nothing was written. Try again, or cut it yourself.',
     layoutLost:
       'AI ran the paragraphs together, so nothing was written. Try again, or cut it yourself.',
     timedOut: 'AI took too long to answer',

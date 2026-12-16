@@ -180,6 +180,39 @@ describe('RewriteSession', () => {
     expect(rewrite.snapshot.references).toBeNull();
   });
 
+  it('a write the service refuses over a link (422) explains it, and goes through when applied', async () => {
+    const linked = '見 https://example.com/desk 。\n';
+    work = await client.works.create({ title: '書房改造', markdown: linked, source: 'mac-app' });
+    await ready();
+    const { rewrite } = open();
+    // A result that did not say it: the service still checks the text it is sent.
+    const read = client.ai.job.bind(client.ai);
+    vi.spyOn(client.ai, 'job').mockImplementation(async (id) => {
+      const job = await read(id);
+      const json = job.result?.json;
+      if (typeof json !== 'object' || json === null) return job;
+      return {
+        ...job,
+        result: {
+          ...job.result,
+          json: Object.fromEntries(Object.entries(json).filter(([k]) => k !== 'references')),
+        },
+      } as typeof job;
+    });
+    const sent = vi.spyOn(client.ai, 'accept');
+    provider.replies.push('換了桌子。', '換了桌子。');
+    await rewrite.generate({ mode: 'polish', range: { start: 0, end: linked.length - 1 } });
+    await until(() => rewrite.snapshot.phase === 'pending', 'refused');
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(sent.mock.calls[0]?.[2]).not.toHaveProperty('allow_reference_changes');
+    expect(rewrite.snapshot.notice).toContain('少了連結：https://example.com/desk');
+    expect((await client.works.get(work.id)).markdown).toBe(linked);
+
+    expect(await rewrite.accept()).toBe('accepted');
+    expect(sent.mock.calls[1]?.[2]).toMatchObject({ allow_reference_changes: true });
+    expect((await client.works.get(work.id)).markdown).toBe('換了桌子。\n');
+  });
+
   it('writes a finished rewrite into the work at once, shows what changed, and 復原 restores it (QC-123)', async () => {
     await ready();
     const { ws, rewrite } = open();

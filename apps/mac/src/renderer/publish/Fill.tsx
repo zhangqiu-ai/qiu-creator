@@ -1211,13 +1211,13 @@ export function fieldLive(fill: Fill, row: FillRow): string | null {
   );
 }
 
-/** It lost its lines, pictures or links: not written, to be tried again and not taken as it is. */
+/** Refused for what they lost: their lines, whole paragraphs, or pictures and links. */
+const REFUSED = new Set(['layout_lost', 'content_lost', 'references_changed']);
+
+/** It lost something of the text: not written, to be tried again and not taken as it is. */
 export function refusedAsIs(fill: Fill, row: FillRow): boolean {
   const r = runOf(fill, row);
-  return (
-    r?.status === 'failed' &&
-    (r.error_code === 'layout_lost' || r.error_code === 'references_changed')
-  );
+  return r?.status === 'failed' && REFUSED.has(r.error_code ?? '');
 }
 
 /** Why this field alone was not written; a stop of the whole run is said above the fields. */
@@ -1226,7 +1226,7 @@ export function fieldFailed(fill: Fill, row: FillRow): string | null {
   if (!fill.running && refusedAsIs(fill, row))
     return r !== null && 'references' in r && r.references !== undefined
       ? t('fill.refsChanged', { changes: referenceText(r.references) })
-      : t('fill.layoutLost');
+      : t(r?.error_code === 'content_lost' ? 'fill.contentLost' : 'fill.layoutLost');
   return !fill.running &&
     r?.status === 'failed' &&
     r.error_code !== 'over_limit' &&

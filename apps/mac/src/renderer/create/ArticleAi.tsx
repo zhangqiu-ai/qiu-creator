@@ -391,6 +391,9 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
       )}
       <span>
         {said.text}
+        {said.undo === true &&
+          (kind === 'draft' || kind === 'goOn') &&
+          ` · ${t('create.checkFacts')}`}
         {gaps > 0 && <b className="cr-note__gaps">{` · ${t('create.gaps', { count: gaps })}`}</b>}
       </span>
       {said.undo === true && (
