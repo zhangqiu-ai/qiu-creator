@@ -44,7 +44,14 @@ import { addTags } from '../TagEditor.js';
 import { ApplyDialog } from './ApplyDialog.js';
 import { CoverCard } from './CoverCard.js';
 import type { ExtractSession, ExtractState, RevertResult } from './extract-session.js';
-import { frequentTags, markOf, overOf, type PublishValues } from './publish-model.js';
+import {
+  frequentTags,
+  gapsOf,
+  markOf,
+  overOf,
+  type Gap,
+  type PublishValues,
+} from './publish-model.js';
 import type { SuggestSession } from './suggest-session.js';
 import './publish-data.css';
 import './adapt-v2.css';
@@ -91,6 +98,35 @@ export function fieldName(field: PublishField, platform: Platform): string {
     cover: 'publish.cover',
   };
   return t(key[field]);
+}
+
+/** A platform's tab in 適配 (QC-268): the one thing it lacks, or how many. */
+export function gapsLabel(platform: Platform, gaps: readonly Gap[]): string {
+  const [gap] = gaps;
+  if (gap === undefined) return t('workV2.gapsNone');
+  if (gaps.length > 1) return t('workV2.gapsMany', { count: gaps.length });
+  const field = fieldName(gap.field, platform);
+  if (gap.kind === 'empty') return t('workV2.gapEmpty', { field });
+  return gap.field === 'tags'
+    ? t('workV2.gapTags', { count: gap.by })
+    : t('workV2.gapOver', { field, count: gap.by });
+}
+
+/** One gap inside a list that already says these are missing. */
+export function gapItem(platform: Platform, gap: Gap): string {
+  const field = fieldName(gap.field, platform);
+  if (gap.kind === 'empty') return field;
+  return gap.field === 'tags'
+    ? t('workV2.gapTags', { count: gap.by })
+    : t('workV2.gapOverLong', { field, count: gap.by });
+}
+
+export function gapsDetail(platform: Platform, gaps: readonly Gap[]): string {
+  if (gaps.length === 0) return t('workV2.gapsNoneLong');
+  return (
+    t('workV2.gapsLead', { count: gaps.length }) +
+    gaps.map((g) => gapItem(platform, g)).join(t('publish.listSep'))
+  );
 }
 
 /** What the extraction, the history and the person did to a field, as its card's chip says. */
@@ -374,6 +410,18 @@ export interface PublishDataProps {
   bodyChars?: number;
 }
 
+/** Where the focus goes for a field: the title, the tag input, or the cover's source tab. */
+function fieldControl(root: HTMLElement | null, field: PublishField): HTMLElement | null {
+  const card = root?.querySelector(`[data-field="${field}"]`);
+  return (
+    // Not the first textarea: v2's 標題來源 Select has a hidden one that hands the focus
+    // back to its button.
+    card?.querySelector<HTMLElement>('textarea.pd-input, .pd-tags__input') ??
+    card?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ??
+    null
+  );
+}
+
 export function PublishData(props: PublishDataProps) {
   const {
     client,
@@ -418,19 +466,13 @@ export function PublishData(props: PublishDataProps) {
     // (QC-179).
     let id = 0;
     const tryFocus = (left: number) => {
-      const card = root.current?.querySelector(`[data-field="${focusAsk.field}"]`);
-      // The field itself: the title, the tag input, or the cover's source tab.
-      const el =
-        // Not the first textarea: v2's 標題來源 Select has a hidden one that hands the focus
-        // back to its button.
-        card?.querySelector<HTMLElement>('textarea.pd-input, .pd-tags__input') ??
-        card?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-      if (el !== undefined && el !== null && el.getClientRects().length > 0) {
+      const el = fieldControl(root.current, focusAsk.field);
+      if (el !== null && el.getClientRects().length > 0) {
         el.focus({ preventScroll: true });
         el.scrollIntoView({ block: 'nearest' });
       }
       // Done once it took the focus; a stage still coming in (inert, not on screen) does not.
-      if (el !== undefined && el !== null && document.activeElement === el) return;
+      if (el !== null && document.activeElement === el) return;
       if (left > 0) {
         id = requestAnimationFrame(() => {
           tryFocus(left - 1);
@@ -548,6 +590,13 @@ export function PublishData(props: PublishDataProps) {
       )}
       {isV2() && (
         <FormHead
+          platform={platform}
+          gaps={gapsOf(platform, values)}
+          onGap={(field) => {
+            const el = fieldControl(root.current, field);
+            el?.focus({ preventScroll: true });
+            el?.scrollIntoView({ block: 'nearest' });
+          }}
           sourceOpen={props.sourceOpen === true}
           {...(props.onToggleSource === undefined ? {} : { onToggleSource: props.onToggleSource })}
         />
@@ -773,15 +822,48 @@ function FieldTools({
 
 /** 適配's form heading: 發布資料, with 查看原稿 at its end (QC-215). */
 function FormHead({
+  platform,
+  gaps,
+  onGap,
   sourceOpen,
   onToggleSource,
 }: {
+  platform: Platform;
+  /** What is still missing (QC-268); each one leads to its field. */
+  gaps: readonly Gap[];
+  onGap: (field: PublishField) => void;
   sourceOpen: boolean;
   onToggleSource?: () => void;
 }) {
   return (
     <div className="pd-formhead">
-      <h2 className="pd-formhead__title">{t('publish.panel')}</h2>
+      <div className="pd-formhead__main">
+        <h2 className="pd-formhead__title">{t('publish.panel')}</h2>
+        <p className="pd-gaps">
+          {gaps.length === 0 ? (
+            <>
+              <Icon name="check" size={13} />
+              {t('workV2.gapsNoneLong')}
+            </>
+          ) : (
+            t('workV2.gapsLead', { count: gaps.length })
+          )}
+          {gaps.map((g, i) => (
+            <span key={g.field}>
+              {i > 0 && t('publish.listSep')}
+              <button
+                type="button"
+                className={g.kind === 'over' ? 'link-btn pd-gap pd-gap--over' : 'link-btn pd-gap'}
+                onClick={() => {
+                  onGap(g.field);
+                }}
+              >
+                {gapItem(platform, g)}
+              </button>
+            </span>
+          ))}
+        </p>
+      </div>
       {onToggleSource !== undefined && (
         <button
           type="button"
@@ -808,6 +890,7 @@ function BodyRow({ chars }: { chars: number }) {
 }
 
 function Notices({
+  work,
   platform,
   bodyEmpty,
   offline,
@@ -871,7 +954,8 @@ function Notices({
               ? t('publish.runStopped', { count: written.length })
               : t('publish.runDone', { count: written.length })}
             {skipped.length > 0 && t('publish.runSkipped', { fields: names(skipped) })}
-            {run.noImage && t('publish.runNoImage')}
+            {run.noImage &&
+              t(work.type === 'article' ? 'publish.runNoImage' : 'publish.runNoCover')}
             {t('publish.runKeepsYours')}
           </span>
           {written.length > 0 && run.beforeRevision !== null && (

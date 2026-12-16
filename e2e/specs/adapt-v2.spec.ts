@@ -91,7 +91,9 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
     await platforms(page)
       .getByRole('tab', { name: /公眾號/ })
       .click();
-    await expect(platforms(page).getByRole('tab', { name: /公眾號/ })).toContainText(/\d\/4 已填/);
+    await expect(platforms(page).getByRole('tab', { name: /公眾號/ })).toContainText(
+      /差 \d 項|缺(標題|摘要|標籤|封面)/,
+    );
     // QC-215: the original is not a column; 查看原稿 opens it, read-only, beside the form.
     await expect(pane(page).locator('main')).toBeHidden();
     await stage(page).getByRole('button', { name: '查看原稿' }).click();

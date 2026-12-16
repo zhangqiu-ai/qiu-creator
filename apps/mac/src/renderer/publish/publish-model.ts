@@ -1,8 +1,11 @@
 import {
   adaptToPlatform,
+  charCount,
   cropAround,
   overLimitFields,
+  PLATFORM_LIMITS,
   platformCompletion,
+  platformFields,
   type ApplyFieldOutcome,
   type ApplySource,
   type CoverCrop,
@@ -44,7 +47,13 @@ export interface Completion {
 
 /** The values the shared rules look at (QC-161 G6: one rule set, in contracts). */
 function completionInput(v: PublishValues) {
-  return { title: v.title, summary: v.summary, tags: v.tags, hasCover: v.coverUrl !== null };
+  return {
+    title: v.title,
+    summary: v.summary,
+    tags: v.tags,
+    // A video's frame is a cover without a picture of its own to show (QC-268).
+    hasCover: v.shown !== null || v.coverUrl !== null,
+  };
 }
 
 /** Over-limit checks of the four cards (titles, 摘要, tags). */
@@ -55,6 +64,43 @@ export function overOf(platform: Platform, v: PublishValues): Partial<Record<Pub
 export function completionOf(platform: Platform, v: PublishValues): Completion {
   const c = platformCompletion(platform, completionInput(v));
   return { filled: c.filled, total: c.total, missing: c.missing, over: c.over.length > 0 };
+}
+
+/** Why a field still needs work on a platform: nothing in it, or `by` too many (characters, or tags). */
+export type Gap =
+  { field: PublishField; kind: 'empty' } | { field: PublishField; kind: 'over'; by: number };
+
+/** What a platform still lacks, in the form's order (QC-268): its tab and the form's heading say it. */
+export function gapsOf(platform: Platform, v: PublishValues): Gap[] {
+  const limits = PLATFORM_LIMITS[platform];
+  const { missing } = completionOf(platform, v);
+  const over = overOf(platform, v);
+  const size: Partial<Record<PublishField, readonly [number, number | null]>> = {
+    title: [charCount(v.title), limits.titleMaxChars],
+    summary: [charCount(v.summary ?? ''), limits.summaryMaxChars],
+    tags: [v.tags.length, limits.tagsMax],
+  };
+  return platformFields(platform).flatMap((field): Gap[] => {
+    if (missing.includes(field)) return [{ field, kind: 'empty' }];
+    const [count, limit] = size[field] ?? [0, null];
+    return over[field] === true && limit !== null
+      ? [{ field, kind: 'over', by: count - limit }]
+      : [];
+  });
+}
+
+/** A suggestion's length on each platform, and how much of it is too long there (QC-268). */
+export function suggestionFits(
+  text: string,
+  field: 'title' | 'summary',
+  platforms: readonly Platform[],
+): { platform: Platform; count: number; limit: number | null; over: number }[] {
+  const count = charCount(text);
+  return platforms.map((platform) => {
+    const l = PLATFORM_LIMITS[platform];
+    const limit = field === 'title' ? l.titleMaxChars : l.summaryMaxChars;
+    return { platform, count, limit, over: limit === null ? 0 : Math.max(0, count - limit) };
+  });
 }
 
 /** A field's value in a revision's overrides, comparable with `===` (JSON for lists and covers). */

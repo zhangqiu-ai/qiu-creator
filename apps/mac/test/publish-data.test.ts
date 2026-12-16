@@ -10,9 +10,11 @@ import {
   applyRows,
   completionOf,
   frequentTags,
+  gapsOf,
   moveCrop,
   overOf,
   resizeCrop,
+  suggestionFits,
   type PublishValues,
 } from '../src/renderer/publish/publish-model.js';
 
@@ -54,6 +56,44 @@ describe('發布資料的完成度 (QC-138)', () => {
     });
     // A blank 摘要 is not filled.
     expect(completionOf('douyin', values({ summary: '  ' })).missing).toContain('summary');
+  });
+});
+
+describe('還差什麼 (QC-268)', () => {
+  it('lists empty and over-limit fields in the form’s order, with how much is over', () => {
+    expect(gapsOf('wechat_channels', values({ title: '字'.repeat(20), tags: ['京都'] }))).toEqual([
+      { field: 'title', kind: 'over', by: 4 },
+      { field: 'summary', kind: 'empty' },
+      { field: 'cover', kind: 'empty' },
+    ]);
+    expect(gapsOf('douyin', values({ tags: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] }))).toContainEqual({
+      field: 'tags',
+      kind: 'over',
+      by: 2,
+    });
+  });
+  it('has no 摘要 on 小紅書, and nothing at exactly the limit', () => {
+    expect(
+      gapsOf(
+        'xiaohongshu',
+        values({ title: '字'.repeat(20), tags: ['京都'], coverUrl: 'qc-asset://thumbnail/a' }),
+      ),
+    ).toEqual([]);
+  });
+  it('counts a video frame as a cover, like the service', () => {
+    const frame = values({ shown: { time_seconds: 3 } });
+    expect(completionOf('douyin', frame).missing).not.toContain('cover');
+    expect(gapsOf('douyin', frame).map((g) => g.field)).toEqual(['summary', 'tags']);
+  });
+  it('measures one suggestion against every platform', () => {
+    expect(suggestionFits('字'.repeat(21), 'title', ['douyin', 'wechat_channels'])).toEqual([
+      { platform: 'douyin', count: 21, limit: 30, over: 0 },
+      { platform: 'wechat_channels', count: 21, limit: 16, over: 5 },
+    ]);
+    expect(suggestionFits('字', 'summary', ['xiaohongshu'])[0]).toMatchObject({
+      limit: null,
+      over: 0,
+    });
   });
 });
 

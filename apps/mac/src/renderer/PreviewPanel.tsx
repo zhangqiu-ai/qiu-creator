@@ -32,8 +32,14 @@ import { Tabs, TabsIndicator, TabsList, TabsTab } from '@ui-sdk/react/tabs';
 import { Icon } from './Icon.js';
 import { CoverGenSession } from './preview-cover.js';
 import { ExtractSession } from './publish/extract-session.js';
-import { completionOf, overOf, type PublishValues } from './publish/publish-model.js';
-import { ExtractTools, PublishData, useExtract } from './publish/PublishData.js';
+import { completionOf, gapsOf, overOf, type PublishValues } from './publish/publish-model.js';
+import {
+  ExtractTools,
+  gapsDetail,
+  gapsLabel,
+  PublishData,
+  useExtract,
+} from './publish/PublishData.js';
 import { AdaptiveToolbar } from './ui/AdaptiveToolbar.js';
 import { SyncDialog, SyncNotice, type SyncResult } from './publish/SyncDialog.js';
 import { CheckChip, PublishCheck } from './publish/PublishCheck.js';
@@ -762,21 +768,35 @@ export function PreviewPanel({
           if (across) {
             // v2 適配 and 發布 (V-03, V-06): each platform says how far its fields are, in words.
             const empty = done !== null && done.filled === 0;
+            const gaps = adapt && v !== null ? gapsOf(p, v) : null;
             const state =
               done === null
                 ? ''
-                : full
-                  ? t('workV2.allFilled')
-                  : empty
-                    ? t('workV2.notFilled')
-                    : t('workV2.adaptFilled', { filled: done.filled, total: done.total });
+                : gaps !== null
+                  ? gapsLabel(p, gaps)
+                  : full
+                    ? t('workV2.allFilled')
+                    : empty
+                      ? t('workV2.notFilled')
+                      : t('workV2.adaptFilled', { filled: done.filled, total: done.total });
             return (
               <TabsTab
                 key={p}
                 value={p}
                 id={`pv-tab-${work.id}-${p}`}
                 className="pv-tab pv-tab2"
-                data-state={full ? 'full' : empty ? 'empty' : 'todo'}
+                data-state={
+                  gaps !== null
+                    ? gaps.length === 0
+                      ? 'full'
+                      : 'todo'
+                    : full
+                      ? 'full'
+                      : empty
+                        ? 'empty'
+                        : 'todo'
+                }
+                title={gaps === null ? undefined : gapsDetail(p, gaps)}
               >
                 {/* QC-222: clean 16 px platform icon without protruding status sub-badge; state text & alert mark convey status. */}
                 <PlatformIcon platform={p} size={16} />
@@ -784,7 +804,8 @@ export function PreviewPanel({
                 <span key={state} className="pv-tab2__state num">
                   {state}
                 </span>
-                {warn && (
+                {/* 適配 names a field that is over; the mark stays for the rest (the text, the images). */}
+                {warn && gaps?.some((g) => g.kind === 'over') !== true && (
                   <span
                     className="pv-tab__mark pv-tab__mark--over"
                     role="img"

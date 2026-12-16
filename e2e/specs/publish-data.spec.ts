@@ -166,12 +166,16 @@ test('發布資料：卡片、AI 從正文提取與撤銷、手改不覆蓋、�
     // 小紅書 has no 摘要.
     await expect(card(page, '摘要')).toHaveCount(0);
     // The title follows the work and the cover is the first picture; no tags yet.
-    await expect(tabs(page).getByRole('tab', { name: /小紅書/ })).toContainText('2/3');
+    await expect(tabs(page).getByRole('tab', { name: /小紅書/ })).toContainText(
+      V2 ? '缺標籤' : '2/3',
+    );
     await tabs(page)
       .getByRole('tab', { name: /公眾號/ })
       .click();
     await expect(card(page, '摘要')).toBeVisible();
-    await expect(tabs(page).getByRole('tab', { name: /公眾號/ })).toContainText('2/4');
+    await expect(tabs(page).getByRole('tab', { name: /公眾號/ })).toContainText(
+      V2 ? '差 2 項' : '2/4',
+    );
     await expect(card(page, '封面').getByRole('group', { name: '2.35:1 裁切框' })).toBeVisible();
     await expectTitleSource(page, '跟隨原稿');
     await shot(page, '01-cards');

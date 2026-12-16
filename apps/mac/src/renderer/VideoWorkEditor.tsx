@@ -33,6 +33,8 @@ import { formatDuration, WORK_STATUS } from './format.js';
 import { FrameGrabber } from './frames.js';
 import { HistoryPanel } from './HistoryPanel.js';
 import { PreviewPanel } from './PreviewPanel.js';
+import { fieldName } from './publish/PublishData.js';
+import { VideoSuggestions, type PlatformSuggestion } from './publish/VideoSuggestions.js';
 import { progressStyle } from './motion.js';
 import { codeText, formatBytes, t } from './i18n.js';
 import { Icon } from './Icon.js';
@@ -146,8 +148,8 @@ export function VideoWorkEditor(props: VideoWorkEditorProps) {
 type Adopt =
   | { kind: 'description'; text: string }
   | { kind: 'title'; text: string }
-  /** v2 (QC-161 G8): into a platform's own title, marked AI there. */
-  | { kind: 'platformTitle'; text: string; platform: Platform }
+  /** v2 (QC-161 G8, QC-268): into a platform's own field, marked AI there. */
+  | { kind: 'platform'; platform: Platform; change: PlatformSuggestion }
   | { kind: 'cover'; time: number };
 
 function VideoEditor({
@@ -214,6 +216,10 @@ function VideoEditor({
     const p = workFrame().currentPlatform(work.id);
     return p === 'douyin' || p === 'wechat_channels' ? p : 'douyin';
   });
+  const adapting = useSyncExternalStore(
+    workFrame().subscribe,
+    () => isV2() && workFrame().mode(work.id) === 'adapt',
+  );
   const [adopt, setAdopt] = useState<Adopt | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => {
@@ -481,15 +487,21 @@ function VideoEditor({
     if (resultJob === null) return;
     setBusy('adopt');
     try {
-      if (a.kind === 'platformTitle') {
+      if (a.kind === 'platform') {
         const now = await client.variants.get(work.id, a.platform);
         const written = await client.variants.patch(work.id, a.platform, {
           base_revision: now.revision,
-          title: a.text,
+          ...a.change,
           ai_job_id: resultJob.id,
         });
         setUndo({
-          label: t('workV2.platformTitleWritten', { platform: shortPlatform(a.platform) }),
+          label: t('workV2.platformFieldWritten', {
+            platform: shortPlatform(a.platform),
+            field: fieldName(
+              'title' in a.change ? 'title' : 'summary' in a.change ? 'summary' : 'cover',
+              a.platform,
+            ),
+          }),
           platform: a.platform,
           write: written.revision,
         });
@@ -1123,6 +1135,8 @@ function VideoEditor({
                 readOnly={lockedReadOnly}
                 onSeek={seek}
                 titlePlatform={titlePlatform}
+                adapting={adapting}
+                grabber={grabber}
                 onAdopt={(a) => {
                   // QC-123: a description (v2: or a title) is written at once (復原 in the
                   // toast); a cover still shows the frame it would use first.
@@ -1282,11 +1296,16 @@ function Understanding({
   hasVideo,
   readOnly,
   titlePlatform,
+  adapting,
+  grabber,
   onSeek,
   onAdopt,
   onOpenSettings,
 }: {
   titlePlatform: Platform;
+  /** 適配 fits the suggestions to its platform (QC-268). */
+  adapting: boolean;
+  grabber: FrameGrabber | null;
   s: VideoState | null;
   video: VideoSession | null;
   asset: AssetRecord | null;
@@ -1340,9 +1359,11 @@ function Understanding({
   const pct = uploadPercent(s.job);
   return (
     <div className="vw__ai">
-      <p className="vw__ai-intro">
-        {t('videoWork.aiIntro', { company: s.gemini?.company ?? 'Google' })}
-      </p>
+      {!(adapting && s.result !== null) && (
+        <p className="vw__ai-intro">
+          {t('videoWork.aiIntro', { company: s.gemini?.company ?? 'Google' })}
+        </p>
+      )}
       {isLongVideo(asset) && (
         <p className="vw__ai-note" role="status">
           <Icon name="info" size={14} />
@@ -1429,7 +1450,22 @@ function Understanding({
           </span>
         </div>
       )}
-      {s.result !== null && (
+      {s.result !== null && adapting && (
+        <VideoSuggestions
+          result={s.result}
+          platform={titlePlatform}
+          readOnly={readOnly}
+          grabber={grabber}
+          onUse={(change) => {
+            onAdopt({ kind: 'platform', platform: titlePlatform, change });
+          }}
+          onSeek={onSeek}
+          onReanalyze={() => {
+            video.analyze();
+          }}
+        />
+      )}
+      {s.result !== null && !adapting && (
         <Results
           result={s.result}
           readOnly={readOnly}
@@ -1511,7 +1547,7 @@ function Results({
               also={{
                 label: t('workV2.usePlatformTitle', { platform: shortPlatform(titlePlatform) }),
                 onAdopt: () => {
-                  onAdopt({ kind: 'platformTitle', text: x, platform: titlePlatform });
+                  onAdopt({ kind: 'platform', platform: titlePlatform, change: { title: x } });
                 },
               }}
             />
@@ -1632,7 +1668,8 @@ function AdoptDialog({
     };
   }, [adopt, grabber]);
   const before = adopt.kind === 'description' ? current.description : '';
-  const segments = adopt.kind === 'cover' ? [] : diffSentences(before, adopt.text);
+  const segments =
+    adopt.kind === 'cover' || adopt.kind === 'platform' ? [] : diffSentences(before, adopt.text);
   return (
     <Dialog
       title={t(

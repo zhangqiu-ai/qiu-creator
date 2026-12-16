@@ -290,9 +290,9 @@ export function CoverCard(
 
       {empty ? (
         <div className="pd-cover__empty" role="status">
-          {noImage || images.length === 0 ? (
+          {work.type !== 'video' && (noImage || images.length === 0) ? (
             <>
-              <span>{t('publish.noBodyImage')}</span>
+              <span>{t(work.type === 'article' ? 'publish.noBodyImage' : 'publish.noCover')}</span>
               <span className="pd-cover__empty-acts">
                 <button
                   type="button"
@@ -382,7 +382,7 @@ export function CoverCard(
       >
         <TabsList className="seg pd-sources__tabs" aria-label={t('publish.coverSources')}>
           <TabsTab value="body">
-            {videoWork
+            {work.type === 'video'
               ? t('publish.srcFrames')
               : imageWork
                 ? t('publish.srcImages')
@@ -420,7 +420,7 @@ export function CoverCard(
             </>
           ) : images.length === 0 ? (
             // The empty cover above already says so.
-            empty ? null : (
+            empty || work.type !== 'article' ? null : (
               <p className="pd-hint">{t('publish.noBodyImage')}</p>
             )
           ) : (

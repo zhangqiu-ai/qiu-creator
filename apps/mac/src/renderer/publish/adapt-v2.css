@@ -697,13 +697,38 @@
 }
 :root[data-shell='v2'] .pd-formhead {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   /* Left inset: the collapsed stage fan (48 px) and an 8 px gap, so no line meets it. */
   padding: 20px 24px 6px 56px;
 }
-:root[data-shell='v2'] .pd-formhead__title {
+:root[data-shell='v2'] .pd-formhead__main {
   flex: 1;
+  min-width: 0;
+}
+/* What is still missing (QC-268); each item goes to its field. */
+:root[data-shell='v2'] .pd-gaps {
+  margin: 4px 0 0;
+  color: var(--ui-text-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+:root[data-shell='v2'] .pd-gaps > .icon {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+:root[data-shell='v2'] .pd-gap {
+  color: var(--ui-text-primary);
+  font-size: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--ui-border-control);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .pd-gap--over {
+  color: var(--ui-status-warning);
+}
+:root[data-shell='v2'] .pd-formhead__title {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
@@ -930,4 +955,112 @@
   padding: 0 12px;
   gap: 5px;
   font-size: 12.5px;
+}
+
+/* 適配's AI panel of a video work (QC-268): suggestions fitted to the platforms. */
+.vs {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  font-size: 13px;
+}
+.vs h3 {
+  margin: 0 0 8px;
+  color: var(--ui-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.vs p {
+  margin: 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.vs-sugg {
+  padding: 10px 0;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+.vs h3 + .vs-sugg {
+  padding-top: 0;
+  border-top: 0;
+}
+.vs-sugg__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin-top: 6px;
+}
+.vs-sugg__foot .btn {
+  flex: none;
+}
+.vs-counts {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.vs-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+.vs-count--over {
+  color: var(--ui-status-warning);
+  font-size: 12px;
+  font-weight: 600;
+}
+.vs-frame {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 0;
+}
+.vs-frame img,
+.vs-frame__none {
+  width: 72px;
+  height: 96px;
+  border-radius: var(--ui-radius-sm);
+  object-fit: cover;
+}
+.vs-frame__none {
+  display: grid;
+  place-items: center;
+  background: var(--ui-bg-hover);
+  color: var(--ui-text-secondary);
+}
+.vs-frame > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.vs-frame .btn {
+  margin-top: auto;
+}
+.vs-moments {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vs-moments li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: baseline;
+  padding: 4px 0;
+}
+.vs-moments .link-btn {
+  justify-self: start;
+}
+.vs-moments div {
+  display: grid;
+}
+.vs-moments b {
+  font-weight: 500;
+}
+.vs-moments span,
+.vs-note {
+  color: var(--ui-text-secondary);
+  font-size: 12px;
 }
