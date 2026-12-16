@@ -260,7 +260,9 @@ test('v2 AI 沒寫成的欄位：就地重試；服務不接受就停下；正�
     upstream.script('anthropic', fail('anthropic', 400, 'bad'));
     await summary.getByRole('button', { name: 'AI 填充' }).click();
     await expect(summary.getByRole('alert')).toContainText('原來的內容沒動');
-    upstream.script('anthropic', fail('anthropic', 429, 'slow down'));
+    // The service asks a busy provider again by itself first; this one stays busy.
+    const busy = fail('anthropic', 429, 'slow down');
+    upstream.script('anthropic', busy, busy, busy);
     await summary.getByRole('button', { name: '重試' }).click();
     await expect(banner).toContainText('Claude 暫時不接受請求');
   });

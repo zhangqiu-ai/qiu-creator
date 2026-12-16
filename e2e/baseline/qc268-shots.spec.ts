@@ -216,7 +216,8 @@ test('an article: the tabs, 公眾號, and what can go wrong', async ({ desktop 
   await page.getByRole('button', { name: /^同意並/ }).click();
   await expect(field(page, '摘要')).toContainText('原來的內容沒動');
   await both(page, 'case-timeout');
-  upstream.script('anthropic', fail('anthropic', 429, 'slow'));
+  const busy = fail('anthropic', 429, 'slow');
+  upstream.script('anthropic', busy, busy, busy);
   await field(page, '摘要').getByRole('button', { name: '重試' }).click();
   await expect(pane(page).locator('.fill-banner')).toBeVisible({ timeout: 60_000 });
   await both(page, 'case-quota');
