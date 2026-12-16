@@ -14,6 +14,14 @@ import type { FieldOutcome, OutcomeKey } from '../lib/aiFill.ts';
 import { useTheme } from '../theme/theme';
 import { SymbolIcon } from './SymbolIcon';
 
+const RETRYABLE: ReadonlySet<OutcomeKey> = new Set<OutcomeKey>([
+  'failed',
+  'wrong_language',
+  'truncated',
+  'rate_limited',
+  'skipped_source_changed',
+]);
+
 const OUTCOME_LINE: Record<
   Exclude<OutcomeKey, 'written_over_target' | 'over_limit'>,
   () => string
@@ -123,7 +131,7 @@ export function AiFieldBar(props: AiFieldBarProps): React.JSX.Element {
                 </Text>
               </Pressable>
             )}
-            {outcome.tone === 'bad' && outcome.candidate === undefined && (
+            {RETRYABLE.has(outcome.key) && outcome.candidate === undefined && (
               <Pressable
                 onPress={props.onRetry}
                 accessibilityRole="button"

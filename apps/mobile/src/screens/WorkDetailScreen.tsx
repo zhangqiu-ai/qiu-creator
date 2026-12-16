@@ -446,7 +446,7 @@ export function WorkDetailScreen({
 
   const planRows: PlanRow[] = missing.map((f) => ({
     key: f,
-    label: fieldWords(f),
+    label: capitalize(fieldWords(f)),
     why:
       actionFor(f).kind === 'shorten'
         ? af('btnShorten', { limit: actionFor(f).limit ?? 0 })
@@ -597,11 +597,13 @@ export function WorkDetailScreen({
   };
 
   const fillMaterialText = (): string => {
-    if (aiWorkType === 'video') return [af('matVideo'), af('matTitle'), af('matTags')].join('、');
+    if (aiWorkType === 'video') return [af('matVideo'), af('matTitle'), af('matTags')].join(' · ');
     if (aiWorkType === 'image')
-      return [af('matImages', { count: 3 }), af('matTitle'), af('matDescription')].join('、');
-    return [af('matBody'), af('matTitle')].join('、');
+      return [af('matImages', { count: 3 }), af('matTitle'), af('matDescription')].join(' · ');
+    return [af('matBody'), af('matTitle')].join(' · ');
   };
+
+  const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
   const fullMarkdown = useMemo(
     () => joinFrontMatter(frontMatter, bodyDraft),

@@ -33,9 +33,16 @@ export function useAiFillSetup(client: CreatorHubClient, enabled: boolean): AiFi
       ]);
       const remembered = prefs.last_models.rewrite ?? prefs.last_models.suggestions ?? null;
       const fallback = models.items.find((m) => m.default) ?? models.items[0] ?? null;
+      // Before the first consent no provider lists models yet: fall back to the
+      // first one with a key, so its notice can be shown and agreed to.
+      const keyed = providers.items.find((p) => p.key_configured) ?? null;
       const picked: AiModelChoice | null =
         remembered ??
-        (fallback === null ? null : { provider: fallback.provider, model: fallback.model });
+        (fallback === null
+          ? keyed === null
+            ? null
+            : { provider: keyed.provider, model: keyed.text_model }
+          : { provider: fallback.provider, model: fallback.model });
       setChoice(picked);
       setLanguage(prefs.output_language);
       setStatus(providers.items.find((p) => p.provider === picked?.provider) ?? null);
