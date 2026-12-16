@@ -169,6 +169,8 @@ export function AiDocStatus(props: {
   error: string | null;
   onRetry: (() => void) | null;
   onClose: () => void;
+  /** Not a failure (nothing to add, nothing changed): plain colour, nothing to undo. */
+  neutral?: boolean | undefined;
 }): React.JSX.Element | null {
   const { theme } = useTheme();
   const { colors, v2 } = theme;
@@ -183,7 +185,9 @@ export function AiDocStatus(props: {
   if (props.error === null) return null;
   return (
     <View style={styles.note} accessibilityRole="alert">
-      <Text style={[styles.noteText, { color: colors.bad }]}>{props.error}</Text>
+      <Text style={[styles.noteText, { color: props.neutral === true ? colors.ink2 : colors.bad }]}>
+        {props.error}
+      </Text>
       {props.onRetry !== null && (
         <Pressable onPress={props.onRetry} accessibilityRole="button" hitSlop={8}>
           <Text style={[styles.noteUndo, { color: colors.accent }]}>{af('retry')}</Text>

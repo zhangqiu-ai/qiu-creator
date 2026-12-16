@@ -6,7 +6,7 @@ import type {
   VariantView,
   WorkDetail,
 } from '@qiu-creator/contracts';
-import { imagesLimit, PLATFORM_LIMITS } from '@qiu-creator/contracts';
+import { imagesLimit, isUntitled, PLATFORM_LIMITS } from '@qiu-creator/contracts';
 import { buildPreviewModel, deriveWorkVariantBody } from '@qiu-creator/platform-preview';
 import type { WechatThemeId } from '@qiu-creator/platform-preview/wechat';
 import { Image } from 'expo-image';
@@ -490,7 +490,11 @@ export function WorkDetailScreen({
     setError,
   });
   const mediaPage = work !== null && work.type !== 'article' && editorMode === 'visual';
-  const missingFields = emptyWorkFields({ title: titleDraft, description: bodyDraft });
+  const missingFields = emptyWorkFields({
+    title: titleDraft,
+    description: bodyDraft,
+    untitled: isUntitled,
+  });
   const countsOf = (text: string, limitOf: (p: CreatorPlatform) => number | null) =>
     platformsForWorkType(work?.type ?? 'image').flatMap((platform) => {
       const limit = limitOf(platform);
@@ -552,7 +556,10 @@ export function WorkDetailScreen({
     const undone = createAi.workUndone(field);
     const written = slot?.status === 'done' && slot.result?.status === 'written' && !undone;
     const direct = canUndoWorkWrite(work?.current_revision_id ?? null, slot?.result?.revision_id);
-    const empty = field === 'title' ? titleDraft.trim() === '' : bodyDraft.trim() === '';
+    const empty =
+      field === 'title'
+        ? titleDraft.trim() === '' || isUntitled(titleDraft)
+        : bodyDraft.trim() === '';
     const word = field === 'title' ? af('fieldTitle') : af('descLabel');
     return (
       <AiFieldBar
@@ -1736,6 +1743,7 @@ export function WorkDetailScreen({
                 <AiDocStatus
                   running={createAi.phase.kind === 'running' && work.type !== 'article'}
                   error={createAi.phase.kind === 'failed' ? createAi.phase.error : null}
+                  neutral={createAi.phase.kind === 'failed' && createAi.phase.neutral === true}
                   onRetry={createAi.phase.kind === 'failed' ? createAi.phase.retry : null}
                   onClose={createAi.dismiss}
                 />
