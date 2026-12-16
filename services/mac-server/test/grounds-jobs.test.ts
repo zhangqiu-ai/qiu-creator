@@ -58,7 +58,7 @@ describe('用 AI 起草', () => {
   it('takes out features by the check, and leaves gaps for what rules find', async () => {
     const { fake, job, now } = await run(
       '',
-      { mode: 'draft', instruction: '寫上價格。', target_chars: 800 },
+      { mode: 'draft', instruction: '寫上價格。' },
       ok('openai', draft),
       check(
         [1, 'reader', '', '', ''],
@@ -68,16 +68,39 @@ describe('用 AI 起草', () => {
     );
     expect(job.status).toBe('succeeded');
     expect(fake.for('openai')).toHaveLength(2);
-    expect(now).toBe('很多人怕種不活。\n\n【待補充：真實的使用者案例】\n');
-    expect(bodyOf(fake, 0)).toContain('寫短沒有關係');
-    expect(bodyOf(fake, 0)).not.toContain('能不用就不用');
+    expect(now).toBe('很多人怕種不活。\n\n【待補充：價格】\n');
     expect(bodyOf(fake, 1)).toContain('花盆會自動排水');
+  });
+
+  it('asks once more for a draft far too short, and writes what comes', async () => {
+    const long = '很多人怕種不活，其實先看土。'.repeat(12);
+    const { fake, job, now } = await run(
+      '',
+      { mode: 'draft', target_chars: 300 },
+      ok('openai', '很多人怕種不活。'),
+      ok('openai', `## 先看土\n\n${long}`),
+      check(),
+    );
+    expect(job.status).toBe('succeeded');
+    expect(bodyOf(fake, 0)).toContain('至少 225 字');
+    expect(bodyOf(fake, 1)).toContain('上一次只寫了約 8 字');
+    expect(now).toContain(long);
+
+    const still = await run(
+      '',
+      { mode: 'draft', target_chars: 300 },
+      ok('openai', '很多人怕種不活。'),
+      ok('openai', '葉子垂了就是缺水。'),
+      check(),
+    );
+    expect(still.fake.for('openai')).toHaveLength(3);
+    expect(still.now).toBe('葉子垂了就是缺水。\n');
   });
 
   it('still holds to the rules when the check fails', async () => {
     const { job, now } = await run('', { mode: 'draft' }, ok('openai', draft), fail('openai', 500));
     expect(job.status).toBe('succeeded');
-    expect(now).toContain('【待補充：價格與收費方式】【待補充：真實的使用者案例】');
+    expect(now).not.toContain('鄰居說');
     expect(now).not.toContain('50');
   });
 

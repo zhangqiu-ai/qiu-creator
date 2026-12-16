@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { claimIn, grounded, onlyGaps, onlyRepeats, withGaps } from '../src/ai/grounds.js';
+import {
+  askedItems,
+  claimIn,
+  grounded,
+  onlyGaps,
+  onlyRepeats,
+  proseLength,
+  withAsked,
+  withGaps,
+} from '../src/ai/grounds.js';
 
 const NOTES = [
   '陽台番茄怎麼種',
@@ -24,12 +33,16 @@ describe('what nothing the author gave stands behind', () => {
     ['我們上次去的時候，先搭了架子。', 'experience'],
     ['最近聽朋友說起這個方法。', 'experience'],
     ['親測有效。', 'experience'],
+    ['螢幕上會跳出二維碼。', 'workings'],
+    ['先登入帳號，網路也要穩定。', 'workings'],
   ])('finds %s', (sentence, claim) => {
     expect(claimIn(sentence, NOTES)).toBe(claim);
   });
 
   it.each([
     '早上澆水，盆底要有洞。',
+    '千萬別等到下雨才收。',
+    '先撐過前幾天，收成才不會大打折扣。',
     '第 2 步先選苗，分 3 個步驟來做。',
     '一年四季都能種，隔三五天看一次。',
     '很多人第一次種都會手忙腳亂。',
@@ -200,5 +213,132 @@ describe('asking the model what rules cannot tell', () => {
   it('knows a text that is nothing but gaps', () => {
     expect(onlyGaps('## 價格\n\n【待補充：價格】\n【待补充：日期】。')).toBe(true);
     expect(onlyGaps('早上澆水。【待補充：價格】')).toBe(false);
+  });
+
+  it('drops a section that lost nearly all it said, not one with the author’s fact', async () => {
+    const tale = '這個花盆會自己轉向太陽，晚上還會發光，壞掉也會通知你來修理它。';
+    const { out } = await run(
+      `## 花盆\n\n早上澆水。${tale}\n\n## 陽光\n\n${tale}慢慢來就好。\n\n## 收成\n\n紅了就能摘。`,
+      [
+        item(1, 'reader'),
+        item(2, 'subject', '早上澆水'),
+        item(3, 'subject', '', tale, ''),
+        item(5, 'subject', '', tale, ''),
+        item(6, 'reader'),
+        item(7, 'reader'),
+        item(8, 'reader'),
+      ],
+    );
+    expect(out).toBe('## 花盆\n\n早上澆水。\n\n## 收成\n\n紅了就能摘。');
+  });
+
+  it('leaves the reader’s side alone, whatever the check would do to it', async () => {
+    const text = '很多人下班回家才想起來澆水。葉子垂了就知道晚了。';
+    const { out } = await run(text, [
+      item(1, 'reader', '', '下班回家', ''),
+      item(2, 'reader', '', '', '改掉'),
+    ]);
+    expect(out).toBe(text);
+  });
+
+  it('keeps the author’s fact, once, when the check only says the sentence is wrong', async () => {
+    const said = '盆底的洞會讓水自己流掉，番茄就永遠不會爛根。';
+    const { out } = await run(`${said}盆底的設計非常聰明，什麼都不用管。早上澆水。`, [
+      item(1, 'subject', '盆底要有洞', said, said),
+      item(2, 'subject', '盆底要有洞', '非常聰明', ''),
+      item(3, 'subject', '早上澆水'),
+    ]);
+    expect(out).toBe('盆底要有洞。早上澆水。');
+  });
+});
+
+describe('what the author named', () => {
+  const ASK =
+    '寫給第一次種的人。早上澆水。寫上花盆的價格、去哪裡買苗，還有我自己收成那天的經過。口氣輕鬆一點，寫短一點。';
+  const SOURCES = `陽台番茄怎麼種\n${ASK}`;
+
+  it('is read item by item, without for whom, how and how long', () => {
+    expect(askedItems(ASK)).toEqual(['花盆的價格', '去哪裡買苗', '我自己收成那天的經過']);
+    expect(askedItems('提前買好花盆。加水。補貨要趁早。')).toEqual([]);
+  });
+
+  it('gets a gap under the heading it goes with, and no other', () => {
+    const text = [
+      '## 先備好花盆',
+      '',
+      '花盆的價格是很多人最先問的。',
+      '【待補充：寫給第一次種的人】',
+      '下一段。',
+      '',
+      '## 買苗',
+      '',
+      '先看葉子。',
+      '',
+      '## 收成',
+      '',
+      '【待補充：你自己的經歷】',
+      '',
+    ].join('\n');
+    const out = withAsked(text, ASK, SOURCES);
+    expect(out.trim()).toBe(
+      [
+        '## 先備好花盆',
+        '',
+        '花盆的價格是很多人最先問的。',
+        '',
+        '下一段。',
+        '',
+        '【待補充：花盆的價格】',
+        '',
+        '## 買苗',
+        '',
+        '先看葉子。',
+        '',
+        '【待補充：去哪裡買苗】',
+        '',
+        '## 收成',
+        '',
+        '【待補充：我自己收成那天的經過】',
+      ].join('\n'),
+    );
+    expect(withAsked(out, ASK, SOURCES)).toBe(out);
+  });
+
+  it('is no gap when the data is there, nor twice', () => {
+    const given = `${SOURCES}\n花盆的價格 50 元。去哪裡買苗都行。`;
+    const gap = '【待補充：我自己收成那天的經過】';
+    expect(withAsked(gap, ASK, given)).toBe(gap);
+    const all =
+      '【待補充：花盆的價格、去哪裡買苗】\n\n【待補充：花盆的價格】\n\n【待補充：去哪裡買苗】';
+    expect(withAsked(`${all}\n\n${gap}`, ASK, SOURCES)).toBe(
+      `【待補充：花盆的價格】\n\n【待補充：去哪裡買苗】\n\n${gap}`,
+    );
+  });
+
+  it('counts what was written, not gaps and marks', () => {
+    expect(proseLength('## 標題\n\n- 早上澆水。\n\n【待補充：價格】')).toBe(7);
+  });
+
+  it('has no story in its section, and no question the author did not raise', () => {
+    const ask = '早上澆水。還要寫我自己收成那天的經過。';
+    const text = [
+      '## 澆水',
+      '',
+      '先看土。早上澆水。',
+      '',
+      '【待補充：水壺的品牌】',
+      '',
+      '【待補充：價格與收費方式】',
+      '',
+      '## 【待補充：自己收成那天的經過】',
+      '',
+      '一路上心裡都很期待。早上澆水。番茄紅得發亮。',
+    ].join('\n');
+    const gap = '【待補充：我自己收成那天的經過】';
+    expect(withAsked(text, ask, `番茄\n${ask}`).trim()).toBe(
+      `## 澆水\n\n先看土。早上澆水。\n\n## 自己收成那天的經過\n\n早上澆水。\n\n${gap}`,
+    );
+    const bare = '【待補充：甲乙丙】\n\n【待補充：丁戊己】\n\n【待補充：庚辛壬】';
+    expect(withAsked(bare, '', '番茄').trim()).toBe('【待補充：甲乙丙】\n\n【待補充：丁戊己】');
   });
 });
