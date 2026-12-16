@@ -204,12 +204,13 @@ export function registerAiTextRoutes(
     {
       schema: {
         description:
-          'Accept a rewrite: send the final full Markdown the user composed (all, part or edited; the server never merges). It is written as an `ai_accepted` revision with `base_revision = source_revision`; if the work changed since the candidate was made, 409 and nothing is written. Restorable from history like any revision.',
+          'Accept a rewrite: send the final full Markdown the user composed (all, part or edited; the server never merges). It is written as an `ai_accepted` revision with `base_revision = source_revision`; if the work changed since the candidate was made, 409 and nothing is written. Restorable from history like any revision. A candidate whose `references` say it lost or made up pictures, files or links is refused (422 `ai_job_not_acceptable`, `details.references`) while the text sent still does, unless `allow_reference_changes`.',
         params: WorkAiJobParamsSchema,
         body: AcceptRewriteRequestSchema,
         response: {
           200: WorkDetailSchema,
           409: z.union([RevisionConflictResponseSchema, ErrorResponseSchema]),
+          422: ErrorResponseSchema,
           ...errorResponses,
         },
       },

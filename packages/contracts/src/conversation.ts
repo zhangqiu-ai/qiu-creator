@@ -7,6 +7,7 @@ import {
   AiProviderSchema,
 } from './ai.js';
 import { AiLanguageRequestShape, PromptIdSchema } from './ai-prompts.js';
+import { ReferenceChangesSchema } from './ai-text.js';
 import { IdSchema, PlatformSchema, TimestampSchema } from './entities.js';
 import { IdempotencyKeySchema } from './imports.js';
 import { PublishChecklistSchema } from './publish-check.js';
@@ -242,14 +243,17 @@ export const ConversationWriteResultSchema = z.discriminatedUnion('kind', [
 export type ConversationWriteResult = z.infer<typeof ConversationWriteResultSchema>;
 
 /**
- * A rewrite that could not be written because the target changed after the
- * request (409 semantics; the author's change is kept). `candidate` is the
- * AI text for the target, for the candidate card.
+ * A rewrite that was not written: the target changed after the request (409
+ * semantics; the author's change is kept), or with `references`, the text
+ * loses or makes up pictures, files or links. `candidate` is the AI text for
+ * the target, for the candidate card; the front matter of a work is never in it.
  */
 export const ConversationConflictSchema = z.object({
   candidate: z.string(),
   /** body: the work's current revision id; variant: the platform's current revision. */
   current_revision: z.union([IdSchema, z.number().int().nonnegative()]),
+  /** Why, when it is not that the target changed. */
+  references: ReferenceChangesSchema.optional(),
 });
 export type ConversationConflict = z.infer<typeof ConversationConflictSchema>;
 

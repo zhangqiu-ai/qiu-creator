@@ -31,6 +31,7 @@ const RETRYABLE: ReadonlySet<OutcomeKey> = new Set<OutcomeKey>([
   'wrong_language',
   'truncated',
   'rate_limited',
+  'layout_lost',
   'skipped_source_changed',
 ]);
 
@@ -47,6 +48,7 @@ const OUTCOME_LINE: Record<
   wrong_language: () => af('outWrongLanguage'),
   truncated: () => af('outTruncated'),
   rate_limited: () => af('outRateLimited'),
+  layout_lost: () => af('outLayoutLost'),
   failed: () => af('outFailed'),
 };
 

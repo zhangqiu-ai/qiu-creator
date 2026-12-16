@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./front-matter": "./src/front-matter.ts",
     "./search": "./src/search.ts",
     "./project-rules": "./src/project-rules.ts",
     "./title-heading": "./src/title-heading.ts"

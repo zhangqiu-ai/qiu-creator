@@ -54,7 +54,9 @@ async function withFrontMatter(s: TestServer, kind: 'article' | 'image' | 'video
   });
 }
 
-async function open(kind?: 'article' | 'image' | 'video') {
+async function open(
+  what: 'article' | 'image' | 'video' | { markdown: string } = { markdown: MARKDOWN },
+) {
   const fake = new FakeAiServer();
   await fake.start();
   fakes.push(fake);
@@ -65,9 +67,9 @@ async function open(kind?: 'article' | 'image' | 'video') {
   await s.client.ai.setKey('anthropic', 'sk-fake-anthropic-0123456789abcdef');
   await s.client.ai.consent('anthropic', AI_NOTICE_VERSION);
   const work =
-    kind === undefined
-      ? await s.client.works.create({ title: '京都秋天', markdown: MARKDOWN })
-      : await withFrontMatter(s, kind);
+    typeof what === 'string'
+      ? await withFrontMatter(s, what)
+      : await s.client.works.create({ title: '京都秋天', markdown: what.markdown });
   const ws = new WorkSession(s.client, work, { autosaveMs: 10_000 });
   const providers = new AiProviders(s.client);
   const conversation = new ConversationSession(s.client, ws, providers);
@@ -294,6 +296,27 @@ describe('ConversationSession (QC-209)', () => {
       });
     },
   );
+
+  it('applies a kept rewrite of an article to its text, never to its front matter', async () => {
+    const front = '---\ncover: assets/a.png\ntags: [楓葉]\n---\n';
+    const { s, fake, work, conversation } = await open({
+      markdown: `${front}\n楓葉紅了很多，見 https://example.com/maple 。\n`,
+    });
+    // It loses the link twice, so the service keeps it as a candidate.
+    const lost = streamed('anthropic', { chunks: ['楓葉紅了。'] });
+    fake.script('anthropic', lost, lost);
+    await conversation.send({
+      text: '',
+      command: { name: 'shorten' },
+      target: { kind: 'body', scope: 'full' },
+    });
+    await s.ai.drain();
+    await until(() => conversation.snapshot.messages.at(-1)?.status === 'conflict', 'conflict');
+    const reply = conversation.snapshot.messages.at(-1);
+    expect(reply?.conflict?.references?.missing).toEqual(['https://example.com/maple']);
+    expect(await conversation.applyCandidate(reply?.id ?? '')).toBe('done');
+    expect((await s.client.works.get(work.id)).markdown).toBe(`${front}\n楓葉紅了。\n`);
+  });
 
   it('writes a platform title for a variant target and undoes it', async () => {
     const { s, fake, work, conversation } = await open();

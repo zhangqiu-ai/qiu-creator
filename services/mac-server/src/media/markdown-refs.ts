@@ -8,6 +8,12 @@ import { gfm } from 'micromark-extension-gfm';
 const IMG_SRC =
   /<(?:img|video|audio|source)\b[^>]*?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
 
+const parse = (markdown: string): Root =>
+  fromMarkdown(markdown, {
+    extensions: [gfm(), frontmatter(['yaml', 'toml'])],
+    mdastExtensions: [gfmFromMarkdown(), frontmatterFromMarkdown(['yaml', 'toml'])],
+  });
+
 /**
  * Media references in a Markdown document, in document order and without
  * duplicates: `![alt](src)`, reference-style `![alt][id]` images, and `src`
@@ -16,10 +22,7 @@ const IMG_SRC =
  * and front matter are never mistaken for images.
  */
 export function extractMediaRefs(markdown: string): string[] {
-  const tree: Root = fromMarkdown(markdown, {
-    extensions: [gfm(), frontmatter(['yaml', 'toml'])],
-    mdastExtensions: [gfmFromMarkdown(), frontmatterFromMarkdown(['yaml', 'toml'])],
-  });
+  const tree = parse(markdown);
   const definitions = new Map<string, string>();
   const refs: string[] = [];
   const walk = (node: Nodes): void => {
@@ -59,6 +62,86 @@ export function extractMediaRefs(markdown: string): string[] {
     seen.add(trimmed);
     out.push(trimmed);
   }
+  return out;
+}
+
+const TAG = /<(img|video|audio|source|iframe|embed|a)\b([^>]*)>/gi;
+const ATTRIBUTE = /\s(src|poster|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
+/** Where an address typed into a sentence ends, when the sentence goes on in Chinese. */
+const AFTER_ADDRESS = /[\u3000-\u303f\uff00-\uffef\p{Script=Han}].*$/su;
+
+/** One use of a picture, a video or a link in a document. */
+export interface Reference {
+  kind: 'image' | 'video' | 'link';
+  /** The path or address as it is written. */
+  target: string;
+  /** A picture's description. */
+  label: string;
+  /** Where it starts in the document. */
+  offset: number;
+}
+
+/**
+ * Every use of a picture, video or link in the text, in order, repeats
+ * included. Front matter and code blocks are not read.
+ */
+export function referencesIn(markdown: string): Reference[] {
+  const tree = parse(markdown);
+  const definitions = new Map<string, string>();
+  const collect = (node: Nodes): void => {
+    if (node.type === 'definition') definitions.set(node.identifier, node.url);
+    if ('children' in node) node.children.forEach(collect);
+  };
+  collect(tree);
+  const out: Reference[] = [];
+  const add = (
+    kind: Reference['kind'],
+    target: string | undefined,
+    label: string,
+    offset: number,
+  ) => {
+    const trimmed = target?.trim() ?? '';
+    if (trimmed !== '') out.push({ kind, target: trimmed, label, offset });
+  };
+  const walk = (node: Nodes): void => {
+    const offset = node.position?.start.offset ?? 0;
+    switch (node.type) {
+      case 'image':
+        add('image', node.url, node.alt ?? '', offset);
+        break;
+      case 'imageReference':
+        add('image', definitions.get(node.identifier), node.alt ?? '', offset);
+        break;
+      case 'link': {
+        const written = markdown[offset] === '[' || markdown[offset] === '<';
+        add('link', written ? node.url : node.url.replace(AFTER_ADDRESS, ''), '', offset);
+        break;
+      }
+      case 'linkReference':
+        add('link', definitions.get(node.identifier), '', offset);
+        break;
+      case 'html':
+        for (const tag of node.value.matchAll(TAG)) {
+          const name = (tag[1] ?? '').toLowerCase();
+          for (const a of (tag[2] ?? '').matchAll(ATTRIBUTE)) {
+            const kind =
+              name === 'a'
+                ? 'link'
+                : name === 'img' || a[1]?.toLowerCase() === 'poster'
+                  ? 'image'
+                  : 'video';
+            const value = decodeHtmlEntities(a[2] ?? a[3] ?? a[4] ?? '');
+            const alt = /\salt\s*=\s*["']([^"']*)/i.exec(tag[2] ?? '')?.[1] ?? '';
+            add(kind, value, alt, offset + tag.index);
+          }
+        }
+        break;
+      default:
+        break;
+    }
+    if ('children' in node) node.children.forEach(walk);
+  };
+  walk(tree);
   return out;
 }
 
