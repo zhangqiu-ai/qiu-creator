@@ -160,6 +160,11 @@ const messages = {
     'This Mac is too old for the new AI fill. Update the Mac app first. Nothing is sent, so your text stays safe.',
   ],
   frameTap: ['點一下載入封面畫面', '点一下载入封面画面', 'Tap to load the cover frame'],
+  frameSize: [
+    '視頻共 {size}，只取一小段，但可能預讀數十 MB',
+    '视频共 {size}，只取一小段，但可能预读数十 MB',
+    'The video is {size}; only a small part is needed, but tens of MB may be read ahead',
+  ],
   frameNoVideo: [
     '找不到這支視頻檔，沒法顯示封面畫面。',
     '找不到这支视频文件，无法显示封面画面。',

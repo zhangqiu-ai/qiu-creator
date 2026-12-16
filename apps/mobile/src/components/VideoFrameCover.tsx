@@ -2,7 +2,10 @@ import { Image } from 'expo-image';
 import { createVideoPlayer, type VideoPlayer, type VideoThumbnail } from 'expo-video';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { formatBytes } from '../i18n';
 import { af } from '../i18n/aiFill';
+import { mediaSize } from '../lib/awayMedia';
+import { nativeFetch } from '../lib/client';
 import {
   cropPlacement,
   failureReason,
@@ -79,6 +82,18 @@ export function VideoFrameCover(props: VideoFrameCoverProps): React.JSX.Element 
         : { kind: 'idle' },
   );
   const [wanted, setWanted] = useState(!waitForTap);
+  const [size, setSize] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!waitForTap || videoUrl === null || wanted) return;
+    const abort = new AbortController();
+    mediaSize(videoUrl, nativeFetch, abort.signal).then(setSize, () => {
+      setSize(null);
+    });
+    return () => {
+      abort.abort();
+    };
+  }, [waitForTap, videoUrl, wanted]);
 
   useEffect(() => {
     if (thumb !== null || !wanted) return;
@@ -140,6 +155,11 @@ export function VideoFrameCover(props: VideoFrameCoverProps): React.JSX.Element 
           style={styles.note}
         >
           <Text style={[styles.noteText, { color: colors.accent }]}>{af('frameTap')}</Text>
+          {size !== null && (
+            <Text style={[styles.noteText, { color: colors.ink3 }]}>
+              {af('frameSize', { size: formatBytes(size) })}
+            </Text>
+          )}
         </Pressable>
       ) : state.kind === 'failed' ? (
         <View style={styles.note}>
