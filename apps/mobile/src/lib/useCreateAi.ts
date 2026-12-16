@@ -1,0 +1,612 @@
+import { ApiError, rewriteOf, type CreatorHubClient } from '@qiu-creator/api-client';
+import type { AiJobRecord, Platform, RewriteRequest, WorkDetail } from '@qiu-creator/contracts';
+import { AppState } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { af, runErrorTextOf } from '../i18n/aiFill';
+import {
+  buildDescriptionRequest,
+  buildDocRequest,
+  buildDraftRequest,
+  buildTitleRequest,
+  canUndoWorkWrite,
+  FillGuard,
+  requestFingerprint,
+  writtenChars,
+  type DocAction,
+  type DocLength,
+} from './aiFill';
+import {
+  docErrorKey,
+  pendingRewrites,
+  rewriteMayWrite,
+  rewriteViewOf,
+  type DocText,
+} from './docSync';
+import { createIdempotencyKey } from './format';
+import { hapticSelection } from './haptics';
+import { loadDismissedRewrites, saveDismissedRewrite } from './storage';
+import { slotOf, useAiFill } from './useAiFill';
+import { useAiFillSetup } from './useAiFillSetup';
+
+const POLL_MS = 1500;
+const GIVE_UP_MS = 5 * 60 * 1000;
+const DOC_SLOT = 'doc';
+
+/** The text as it stood when it was saved for the AI to work from. */
+export interface FlushedText {
+  revision: string;
+  text: DocText;
+}
+
+export interface CreateAiInput {
+  client: CreatorHubClient;
+  workId: string;
+  work: WorkDetail | null;
+  online: boolean;
+  /** The create stage is showing. */
+  active: boolean;
+  /** Save what is typed first; what was saved, or null when it did not save. */
+  flushWork: () => Promise<FlushedText | null>;
+  /** What the editor holds right now. */
+  localText: () => DocText;
+  reloadWork: () => void;
+  /** The work revision the screen shows now. */
+  workRevision: string | null;
+  /** The selected range of the text (source mode), or null. */
+  selection: () => { start: number; end: number } | null;
+  openHistory: () => void;
+  setError: (value: string | null) => void;
+}
+
+/** What the last write of the text did, so it can be undone while nothing came after. */
+export interface DocNote {
+  kind: 'draft' | 'continue' | 'rewrite';
+  text: string;
+  /** The revision before the write. */
+  before: string;
+  /** The revision the write made. */
+  written: string;
+  /** The user typed meanwhile: the history is the only way back. */
+  historyOnly?: boolean;
+}
+
+export type DocPhase =
+  | { kind: 'idle' }
+  | { kind: 'running'; action: DocAction | 'draft' }
+  | { kind: 'failed'; error: string; retry: (() => void) | null };
+
+/** A finished rewrite waiting for the user's word instead of being written. */
+export interface PendingApply {
+  jobId: string;
+  markdown: string;
+  /** The revision it was written from. */
+  source: string;
+  /** `typed`: the user typed while it ran. `ready`: finished while they were away. */
+  why: 'typed' | 'ready';
+}
+
+/**
+ * The create page's AI (QC-274): drafting an empty article, writing on, polishing,
+ * shortening, expanding or re-toning the text (or the passage selected), and the title.
+ * A text the user typed while it ran is never replaced silently: the result waits for
+ * their word, and both versions stay in the history.
+ */
+export function useCreateAi(input: CreateAiInput) {
+  const {
+    client,
+    workId,
+    work,
+    online,
+    active,
+    flushWork,
+    reloadWork,
+    workRevision,
+    openHistory,
+    setError,
+  } = input;
+  const aiSetup = useAiFillSetup(client, active, workId, online);
+  const aiFill = useAiFill({
+    client,
+    workId,
+    online,
+    supported: aiSetup.support === 'yes',
+    onWritten: reloadWork,
+  });
+  const [phase, setPhase] = useState<DocPhase>({ kind: 'idle' });
+  const [note, setNote] = useState<DocNote | null>(null);
+  const [pendingApply, setPendingApply] = useState<PendingApply | null>(null);
+  const [consentOpen, setConsentOpen] = useState(false);
+  const [consentFailed, setConsentFailed] = useState(false);
+  const pending = useRef<(() => void) | null>(null);
+  const alive = useRef(true);
+  const guard = useMemo(() => new FillGuard(createIdempotencyKey), []);
+  const selectionRef = useRef(input.selection);
+  selectionRef.current = input.selection;
+  const localTextRef = useRef(input.localText);
+  localTextRef.current = input.localText;
+  const revisionRef = useRef(workRevision);
+  revisionRef.current = workRevision;
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  const model = aiSetup.choice;
+  const ready = online && model !== null && aiSetup.support === 'yes';
+
+  /** Run `go` once the provider may be sent to; the notice is asked the first time only. */
+  const withConsent = useCallback(
+    (go: () => void) => {
+      if (aiSetup.status !== null && aiSetup.status.consent === null) {
+        setConsentFailed(false);
+        pending.current = go;
+        setConsentOpen(true);
+        return;
+      }
+      go();
+    },
+    [aiSetup.status],
+  );
+  const agree = useCallback(() => {
+    void aiSetup.agree().then((ok) => {
+      if (!ok) {
+        setConsentFailed(true);
+        return;
+      }
+      const go = pending.current;
+      pending.current = null;
+      setConsentOpen(false);
+      go?.();
+    });
+  }, [aiSetup]);
+  const closeConsent = useCallback(() => {
+    pending.current = null;
+    setConsentOpen(false);
+  }, []);
+
+  /** Follow a rewrite job until it ends; the connection may drop and come back meanwhile. */
+  const waitForJob = useCallback(
+    async (jobId: string): Promise<AiJobRecord | null> => {
+      const giveUpAt = Date.now() + GIVE_UP_MS;
+      for (;;) {
+        try {
+          const job = await client.ai.job(jobId);
+          if (job.status === 'succeeded' || job.status === 'failed' || job.status === 'cancelled') {
+            return job;
+          }
+        } catch (err) {
+          if (err instanceof ApiError || Date.now() > giveUpAt) throw err;
+        }
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, POLL_MS);
+        });
+        if (!alive.current) return null;
+      }
+    },
+    [client],
+  );
+
+  const fail = useCallback((error: string, retry: (() => void) | null) => {
+    if (alive.current) setPhase({ kind: 'failed', error, retry });
+  }, []);
+
+  const failFrom = useCallback(
+    (err: unknown, retry: (() => void) | null) => {
+      if (err instanceof ApiError && err.status === 409) {
+        fail(af('acceptConflict'), retry);
+      } else {
+        fail(
+          runErrorTextOf(
+            err instanceof ApiError ? docErrorKey(err.code ?? null, false) : 'offline',
+          ),
+          retry,
+        );
+      }
+    },
+    [fail],
+  );
+
+  /** A finished job: write a draft's outcome down, or offer / write a rewrite. */
+  const complete = useCallback(
+    async (
+      done: AiJobRecord,
+      action: DocAction | 'draft',
+      source: string,
+      sent: DocText,
+      retry: (() => void) | null,
+    ): Promise<void> => {
+      if (done.status !== 'succeeded') {
+        fail(runErrorTextOf(docErrorKey(done.error_code, false)), retry);
+        return;
+      }
+      const result = rewriteOf(done);
+      if (result === null) {
+        fail(runErrorTextOf('truncated'), retry);
+        return;
+      }
+      const typed = !rewriteMayWrite(sent, localTextRef.current());
+      if (action === 'draft') {
+        const draft = result.draft;
+        if (draft?.status === 'written' && draft.revision_id !== null) {
+          setNote({
+            kind: 'draft',
+            text: typed ? af('mineKept') : af('noteDrafted'),
+            before: source,
+            written: draft.revision_id,
+            ...(typed ? { historyOnly: true } : {}),
+          });
+          setPhase({ kind: 'idle' });
+          reloadWork();
+        } else {
+          fail(af('draftSkipped'), null);
+        }
+        return;
+      }
+      if (typed) {
+        // Typed since it was asked for: the AI's version waits for a decision.
+        setPendingApply({
+          jobId: done.id,
+          markdown: result.full_markdown,
+          source: result.source_revision,
+          why: 'typed',
+        });
+        setPhase({ kind: 'idle' });
+        return;
+      }
+      const saved = await client.ai.accept(workId, done.id, { markdown: result.full_markdown });
+      setNote({
+        kind: action === 'continue' ? 'continue' : 'rewrite',
+        text:
+          action === 'continue'
+            ? af('noteMore', { chars: writtenChars(result.text) })
+            : af('noteRewrote'),
+        before: source,
+        written: saved.current_revision_id,
+      });
+      setPhase({ kind: 'idle' });
+      reloadWork();
+    },
+    [client, workId, fail, reloadWork],
+  );
+
+  const runRewrite = useCallback(
+    async (
+      request: RewriteRequest,
+      action: DocAction | 'draft',
+      flushed: FlushedText,
+    ): Promise<void> => {
+      if (!guard.begin(DOC_SLOT)) return;
+      setPhase({ kind: 'running', action });
+      setNote(null);
+      setPendingApply(null);
+      const retry = (): void => {
+        void runRewrite(request, action, flushed);
+      };
+      let lost = false;
+      try {
+        // One key per exact content: a retry after a lost connection is the same job.
+        const key = guard.keyFor(
+          DOC_SLOT,
+          requestFingerprint({ request, revision: flushed.revision }),
+        );
+        const { job } = await client.ai.rewrite(workId, request, { idempotencyKey: key });
+        const done = await waitForJob(job.id);
+        if (done === null) return;
+        await complete(done, action, flushed.revision, flushed.text, retry);
+      } catch (err) {
+        lost = !(err instanceof ApiError);
+        failFrom(err, retry);
+      } finally {
+        if (lost) guard.release(DOC_SLOT);
+        else guard.finish(DOC_SLOT);
+      }
+    },
+    [guard, client, workId, waitForJob, complete, failFrom],
+  );
+
+  /** 「用 AI 起草」 on an empty article. */
+  const draft = useCallback(
+    (brief: string, length: DocLength) => {
+      if (model === null) return;
+      hapticSelection();
+      withConsent(() => {
+        void (async () => {
+          const flushed = await flushWork();
+          if (flushed === null) {
+            setError(af('saveFirstFailed'));
+            return;
+          }
+          await runRewrite(
+            buildDraftRequest({
+              provider: model.provider,
+              model: model.model,
+              baseRevision: flushed.revision,
+              brief,
+              length,
+            }),
+            'draft',
+            flushed,
+          );
+        })();
+      });
+    },
+    [model, withConsent, flushWork, setError, runRewrite],
+  );
+
+  /** Continue, polish, shorten, expand or re-tone the text (or the selected passage). */
+  const rewrite = useCallback(
+    (action: DocAction, tone?: string) => {
+      if (model === null) return;
+      hapticSelection();
+      withConsent(() => {
+        void (async () => {
+          const flushed = await flushWork();
+          if (flushed === null) {
+            setError(af('saveFirstFailed'));
+            return;
+          }
+          await runRewrite(
+            buildDocRequest({
+              provider: model.provider,
+              model: model.model,
+              action,
+              tone,
+              selection: selectionRef.current(),
+            }),
+            action,
+            flushed,
+          );
+        })();
+      });
+    },
+    [model, withConsent, flushWork, setError, runRewrite],
+  );
+
+  const canUndo =
+    note !== null && note.historyOnly !== true && canUndoWorkWrite(workRevision, note.written);
+
+  /**
+   * Undo the last write while it is still the latest. What was typed and not saved is saved
+   * first; then, if the AI's write is no longer the latest, the history is the way.
+   */
+  const undo = useCallback(() => {
+    if (note === null) return;
+    void (async () => {
+      const flushed = await flushWork();
+      if (flushed === null) {
+        setError(af('saveFirstFailed'));
+        return;
+      }
+      if (note.historyOnly === true || !canUndoWorkWrite(flushed.revision, note.written)) {
+        openHistory();
+        return;
+      }
+      try {
+        await client.works.restore(workId, note.before, { base_revision: flushed.revision });
+        setNote(null);
+        reloadWork();
+      } catch {
+        setError(af('undoFailed'));
+      }
+    })();
+  }, [note, flushWork, client, workId, reloadWork, openHistory, setError]);
+
+  /** Apply a finished rewrite that waited for the user (typed meanwhile, or finished while away). */
+  const applyPending = useCallback(() => {
+    const p = pendingApply;
+    if (p === null) return;
+    void (async () => {
+      const flushed = await flushWork();
+      if (flushed === null) {
+        setError(af('saveFirstFailed'));
+        return;
+      }
+      try {
+        // Their text is saved as a revision first; the AI's version goes on top, so both
+        // are in the history.
+        const saved =
+          flushed.revision === p.source
+            ? await client.ai.accept(workId, p.jobId, { markdown: p.markdown })
+            : await client.works.patch(workId, {
+                base_revision: flushed.revision,
+                markdown: p.markdown,
+              });
+        setNote({
+          kind: 'rewrite',
+          text: af('noteRewrote'),
+          before: flushed.revision,
+          written: saved.current_revision_id,
+        });
+        setPendingApply(null);
+        reloadWork();
+      } catch (err) {
+        failFrom(err, null);
+      }
+    })();
+  }, [pendingApply, flushWork, client, workId, reloadWork, failFrom, setError]);
+
+  /** 保留我的／略過: the rewrite is dropped, and not offered again. */
+  const skipPending = useCallback(() => {
+    const p = pendingApply;
+    if (p === null) return;
+    setPendingApply(null);
+    void saveDismissedRewrite(workId, p.jobId);
+  }, [pendingApply, workId]);
+
+  // Back in the work (or back online): pick a rewrite still running up again, and offer one
+  // that finished while away, never writing it by itself.
+  const aiSupport = aiSetup.support;
+  // The work has loaded: only then is there a revision to compare a finished rewrite with.
+  const hasRevision = workRevision !== null;
+  const resume = useCallback(async () => {
+    if (!active || !online || aiSupport !== 'yes' || !hasRevision) return;
+    try {
+      const dismissed = new Set(await loadDismissedRewrites(workId));
+      const [queued, running, succeeded] = await Promise.all([
+        client.ai.jobs({ work_id: workId, status: 'queued' }),
+        client.ai.jobs({ work_id: workId, status: 'running' }),
+        client.ai.jobs({ work_id: workId, status: 'succeeded', limit: 10 }),
+      ]);
+      const found = pendingRewrites(
+        [...queued.items, ...running.items, ...succeeded.items],
+        revisionRef.current,
+        dismissed,
+        (job) => rewriteOf(job)?.source_revision ?? null,
+      );
+      if (!alive.current || guard.isActive(DOC_SLOT)) return;
+      if (found.running !== null) {
+        const view = rewriteViewOf(found.running);
+        if (view === null || !guard.begin(DOC_SLOT)) return;
+        const action: DocAction = view.continues ? 'continue' : (view.mode as DocAction);
+        const source = revisionRef.current;
+        const sent = localTextRef.current();
+        setPhase({ kind: 'running', action });
+        try {
+          const done = await waitForJob(found.running.id);
+          if (done !== null && source !== null) await complete(done, action, source, sent, null);
+        } catch (err) {
+          failFrom(err, null);
+        } finally {
+          guard.finish(DOC_SLOT);
+        }
+      } else if (found.ready !== null) {
+        const result = rewriteOf(found.ready.job);
+        if (result === null) return;
+        setPendingApply(
+          (prev) =>
+            prev ?? {
+              jobId: found.ready?.job.id ?? '',
+              markdown: result.full_markdown,
+              source: found.ready?.source ?? '',
+              why: 'ready',
+            },
+        );
+      }
+    } catch {
+      // Still offline: nothing to pick up yet.
+    }
+  }, [
+    active,
+    online,
+    aiSupport,
+    hasRevision,
+    workId,
+    client,
+    guard,
+    waitForJob,
+    complete,
+    failFrom,
+  ]);
+
+  useEffect(() => {
+    void resume();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void resume();
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [resume]);
+
+  // ---- the work's own title (any work) and description (picture and video works) ----
+  const [undone, setUndone] = useState<Record<string, true>>({});
+  const workSlot = (field: 'title' | 'description') => aiFill.slots[slotOf('work', field)];
+  const workUndone = (field: 'title' | 'description'): boolean => undone[field] === true;
+  const runWorkField = useCallback(
+    (field: 'title' | 'description', platform: Platform, hasText: boolean) => {
+      if (model === null) return;
+      hapticSelection();
+      setUndone((prev) => {
+        const kept: Record<string, true> = {};
+        for (const [k, v] of Object.entries(prev)) if (k !== field) kept[k] = v;
+        return kept;
+      });
+      withConsent(() => {
+        void (async () => {
+          const flushed = await flushWork();
+          if (flushed === null) {
+            setError(af('saveFirstFailed'));
+            return;
+          }
+          const revision = flushed.revision;
+          const request =
+            field === 'title'
+              ? buildTitleRequest({
+                  platform,
+                  workRevision: revision,
+                  provider: model.provider,
+                  model: model.model,
+                  language: aiSetup.language,
+                })
+              : buildDescriptionRequest({
+                  platform,
+                  workRevision: revision,
+                  hasText,
+                  provider: model.provider,
+                  model: model.model,
+                  language: aiSetup.language,
+                });
+          await aiFill.submit([{ request, slots: [slotOf('work', field)] }]);
+        })();
+      });
+    },
+    [model, withConsent, flushWork, setError, aiFill, aiSetup.language],
+  );
+  const undoWorkField = useCallback(
+    (field: 'title' | 'description') => {
+      const slot = aiFill.slots[slotOf('work', field)];
+      const before = slot?.beforeWork;
+      if (before === undefined) return;
+      void (async () => {
+        // Typed text goes in first; then an AI write that is no longer the latest goes to the history.
+        const flushed = await flushWork();
+        if (flushed === null) {
+          setError(af('saveFirstFailed'));
+          return;
+        }
+        if (!canUndoWorkWrite(flushed.revision, slot?.result?.revision_id)) {
+          openHistory();
+          return;
+        }
+        try {
+          await client.works.restore(workId, before, { base_revision: flushed.revision });
+          setUndone((prev) => ({ ...prev, [field]: true }));
+          reloadWork();
+        } catch {
+          setError(af('undoFailed'));
+        }
+      })();
+    },
+    [aiFill.slots, flushWork, openHistory, client, workId, reloadWork, setError],
+  );
+
+  return {
+    aiSetup,
+    aiFill,
+    ready,
+    phase,
+    note,
+    pendingApply,
+    applyPending,
+    skipPending,
+    canUndo,
+    dismiss: () => {
+      setPhase({ kind: 'idle' });
+    },
+    draft,
+    rewrite,
+    undo,
+    runWorkField,
+    undoWorkField,
+    workSlot,
+    workUndone,
+    consentOpen,
+    consentFailed,
+    agree,
+    closeConsent,
+    withConsent,
+    isDraftable: work?.type === 'article',
+  };
+}

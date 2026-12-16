@@ -305,3 +305,23 @@ export async function saveRecentWorkId(id: string | null): Promise<void> {
   else if (id === null) memoryFallback.delete(KEY_LAST_WORK);
   else memoryFallback.set(KEY_LAST_WORK, id);
 }
+
+const KEY_DISMISSED_REWRITES = 'qc.mobile.dismissed_rewrites.';
+
+/** AI rewrites the user skipped for one work: they are never offered again. */
+export async function loadDismissedRewrites(workId: string): Promise<string[]> {
+  const raw = await readItem(KEY_DISMISSED_REWRITES + workId);
+  if (raw === null) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveDismissedRewrite(workId: string, jobId: string): Promise<void> {
+  const known = await loadDismissedRewrites(workId);
+  const next = [...known.filter((id) => id !== jobId), jobId].slice(-20);
+  await writeItem(KEY_DISMISSED_REWRITES + workId, JSON.stringify(next));
+}

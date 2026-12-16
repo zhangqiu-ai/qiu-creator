@@ -15,6 +15,16 @@ import { useSession } from '../state/session';
 import { useTheme } from '../theme/theme';
 import { SymbolIcon } from './SymbolIcon';
 
+const KNOWN_CODES: ReadonlySet<string> = new Set([
+  'filled',
+  'missing',
+  'too_long',
+  'too_many',
+  'cover_not_image',
+  'no_account',
+  'account_ready',
+]);
+
 export type ChecklistJumpField = NonNullable<PublishCheckItem['field']>;
 
 export interface PublishChecklistCardProps {
@@ -37,7 +47,7 @@ export interface PublishChecklistCardProps {
   valueOf?: (item: PublishCheckItem) => string | null;
 }
 
-const ITEM_FIELD_KEYS: Readonly<Record<PublishCheckItem['id'], MessageKey>> = {
+const ITEM_FIELD_KEYS: Readonly<Partial<Record<string, MessageKey>>> = {
   title: 'mobile.pubFieldTitle',
   summary: 'mobile.pubFieldSummary',
   cover: 'mobile.pubFieldCover',
@@ -47,7 +57,15 @@ const ITEM_FIELD_KEYS: Readonly<Record<PublishCheckItem['id'], MessageKey>> = {
   account: 'mobile.pubFieldAccount',
 };
 
+/**
+ * A check this App does not know yet (the service may add one, e.g. a 【待補充】 left in the
+ * text): its label and a plain line, still with 「去修正」 and no AI button.
+ */
 export function describeChecklistItem(item: PublishCheckItem): string {
+  const code: string = item.code;
+  if (!KNOWN_CODES.has(code)) {
+    return item.level === 'ok' ? af('pubOtherOk') : af('pubOtherTodo');
+  }
   switch (item.code) {
     case 'filled': {
       if (item.id === 'tags' && item.actual !== null) {
@@ -95,6 +113,11 @@ export function describeChecklistItem(item: PublishCheckItem): string {
         : t('mobile.pubAccountReady');
   }
 }
+
+const labelOf = (item: PublishCheckItem): string => {
+  const key = ITEM_FIELD_KEYS[item.id];
+  return key !== undefined ? t(key) : af('pubOtherLabel');
+};
 
 export function PublishChecklistCard({
   workId,
@@ -295,8 +318,11 @@ export function PublishChecklistCard({
         >
           {checklist.items.map((item, idx) => {
             const icon = iconForLevel(item.level);
+            // An unknown check has no field to go to: the text is what to fix.
+            const jumpField: ChecklistJumpField | null =
+              item.field ?? (ITEM_FIELD_KEYS[item.id] === undefined ? 'body' : null);
             const canJump =
-              item.level !== 'ok' && item.field !== null && onJumpToAdapt !== undefined;
+              item.level !== 'ok' && jumpField !== null && onJumpToAdapt !== undefined;
             const isLast = idx === checklist.items.length - 1;
             return (
               <View
@@ -314,9 +340,7 @@ export function PublishChecklistCard({
                 </View>
                 <View style={styles.itemBody}>
                   <View style={styles.itemTitleRow}>
-                    <Text style={[styles.itemLabel, { color: colors.ink }]}>
-                      {t(ITEM_FIELD_KEYS[item.id])}
-                    </Text>
+                    <Text style={[styles.itemLabel, { color: colors.ink }]}>{labelOf(item)}</Text>
                     {item.level === 'blocking' && (
                       <View style={[styles.miniBadge, { backgroundColor: colors.badSoft }]}>
                         <Text style={[styles.miniBadgeText, { color: colors.bad }]}>
@@ -350,13 +374,11 @@ export function PublishChecklistCard({
                   {fixRow?.(item) ?? null}
                 </View>
 
-                {canJump && item.field !== null && (
+                {canJump && (
                   <Pressable
                     onPress={() => {
                       hapticLight();
-                      if (item.field !== null) {
-                        onJumpToAdapt(item.field);
-                      }
+                      onJumpToAdapt(jumpField);
                     }}
                     hitSlop={8}
                     style={({ pressed }) => [
