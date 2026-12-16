@@ -483,3 +483,16 @@ void test('layout_lost says nothing was written and offers only another try', ()
   // No candidate travels with it, so no 「用這句」 can be drawn.
   assert.equal(outcome.candidate, undefined);
 });
+
+void test('content_lost says nothing was written and offers only another try', () => {
+  const outcome = fieldOutcome({
+    field: 'summary',
+    status: 'failed',
+    error_code: 'content_lost',
+    candidate: '被刪光的版本',
+  });
+  assert.ok(outcome !== null);
+  assert.equal(outcome.key, 'content_lost');
+  assert.equal(outcome.tone, 'bad');
+  assert.equal(outcome.candidate, undefined);
+});
