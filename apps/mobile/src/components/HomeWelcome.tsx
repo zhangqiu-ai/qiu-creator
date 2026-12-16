@@ -17,16 +17,19 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { formatWhen, t, useLocale } from '../i18n';
 import { hapticLight } from '../lib/haptics';
+import {
+  collapsedCardHeight,
+  deckBackCard,
+  dragProgress,
+  MIN_HEADER_HEIGHT,
+  settleExpanded,
+} from '../lib/homeDeck';
 import { useReducedMotion } from '../lib/useReducedMotion';
 import { useTheme } from '../theme/theme';
 import { SymbolIcon, type SymbolIconProps } from './SymbolIcon';
 
-const DRAG_DISTANCE = 160;
-const EXPAND_THRESHOLD = 0.35;
-const EXPAND_VELOCITY = 550;
-const DEFAULT_COLLAPSED_CARD_HEIGHT = 78;
-const EXPANDED_CARD_GAP = 12;
 const CTA_SECTION_HEIGHT = 58;
+const OPEN_BY_TAP_VELOCITY = 10000;
 const DECK_SPRING = { damping: 22, stiffness: 260, mass: 0.9 } as const;
 
 type Suggestion = {
@@ -60,8 +63,42 @@ interface DeckCardProps {
   busy: boolean;
   isDark: boolean;
   progress: SharedValue<number>;
-  collapsedCardHeight: SharedValue<number>;
-  onFrontCardLayout?: (event: LayoutChangeEvent) => void;
+  /** The front card's closed height, the length the back cards are pulled up by. */
+  stackHeight: SharedValue<number>;
+  /** Front card only: reports its one-line header's height, see `HeaderProbe`. */
+  onHeaderLayout?: (event: LayoutChangeEvent) => void;
+}
+
+/**
+ * The card's icon and caption row. `lines` is how many lines each caption may take: one while the
+ * deck is closed, two once it is open.
+ */
+function CardHeader({
+  item,
+  lines,
+  primaryInk,
+  secondaryInk,
+}: {
+  item: Suggestion;
+  lines: number;
+  primaryInk: string;
+  secondaryInk: string;
+}): React.JSX.Element {
+  return (
+    <View style={styles.cardHeader}>
+      <View style={[styles.iconBadge, { backgroundColor: item.tint }]}>
+        <SymbolIcon name={item.icon} color={item.tone} size={19} />
+      </View>
+      <View style={styles.caption}>
+        <Text style={[styles.cardTitle, { color: primaryInk }]} numberOfLines={lines}>
+          {item.title}
+        </Text>
+        <Text style={[styles.cardSubtitle, { color: secondaryInk }]} numberOfLines={lines}>
+          {item.note}
+        </Text>
+      </View>
+    </View>
+  );
 }
 
 function DeckCard({
@@ -72,8 +109,8 @@ function DeckCard({
   busy,
   isDark,
   progress,
-  collapsedCardHeight,
-  onFrontCardLayout,
+  stackHeight,
+  onHeaderLayout,
 }: DeckCardProps): React.JSX.Element {
   const cardBg = isDark ? '#1C1C1E' : '#FFFFFF';
   const cardBorder = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)';
@@ -84,38 +121,15 @@ function DeckCard({
   const ctaBorder = isDark ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.10)';
 
   const cardAnimatedStyle = useAnimatedStyle(() => {
-    const p = progress.value;
     if (index === 0) {
-      return {
-        zIndex: total,
-        opacity: 1,
-        marginTop: 0,
-        transform: [{ translateY: 0 }, { scale: 1 }],
-      };
+      return { zIndex: total, opacity: 1 };
     }
-
-    const collapsedOffsetY = index === 1 ? 8 : 15;
-    const collapsedScale = index === 1 ? 0.95 : index === 2 ? 0.9 : 0.86;
-    const collapsedOpacity = index === 1 ? 0.92 : index === 2 ? 0.72 : 0;
-
-    const marginTop = interpolate(
-      p,
-      [0, 1],
-      [-collapsedCardHeight.value, EXPANDED_CARD_GAP],
-      Extrapolation.CLAMP,
-    );
-    const translateY = interpolate(p, [0, 1], [collapsedOffsetY, 0], Extrapolation.CLAMP);
-    const scale = interpolate(p, [0, 1], [collapsedScale, 1], Extrapolation.CLAMP);
-    const opacity =
-      index >= 3
-        ? interpolate(p, [0, 0.25, 0.85], [0, 0.2, 1], Extrapolation.CLAMP)
-        : interpolate(p, [0, 1], [collapsedOpacity, 1], Extrapolation.CLAMP);
-
+    const back = deckBackCard(index, total, progress.value, stackHeight.value);
     return {
-      zIndex: total - index,
-      opacity,
-      marginTop,
-      transform: [{ translateY }, { scale }],
+      zIndex: back.zIndex,
+      opacity: back.opacity,
+      marginTop: back.marginTop,
+      transform: [{ translateY: back.translateY }, { scale: back.scale }],
     };
   });
 
@@ -131,7 +145,6 @@ function DeckCard({
 
   return (
     <Animated.View
-      onLayout={index === 0 ? onFrontCardLayout : undefined}
       pointerEvents={interactive ? 'auto' : 'none'}
       accessibilityElementsHidden={!interactive}
       importantForAccessibility={interactive ? 'auto' : 'no-hide-descendants'}
@@ -145,25 +158,25 @@ function DeckCard({
         cardAnimatedStyle,
       ]}
     >
-      <View style={styles.cardHeader}>
-        <View style={[styles.iconBadge, { backgroundColor: item.tint }]}>
-          <SymbolIcon name={item.icon} color={item.tone} size={19} />
+      {onHeaderLayout ? (
+        // A hidden copy of the header with one line per caption, never animated. The front
+        // card's own height moves with the pull, so the stack is placed from this one.
+        <View
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          onLayout={onHeaderLayout}
+          style={styles.headerProbe}
+        >
+          <CardHeader item={item} lines={1} primaryInk={primaryInk} secondaryInk={secondaryInk} />
         </View>
-        <View style={styles.caption}>
-          <Text
-            style={[styles.cardTitle, { color: primaryInk }]}
-            numberOfLines={isExpanded ? 2 : 1}
-          >
-            {item.title}
-          </Text>
-          <Text
-            style={[styles.cardSubtitle, { color: secondaryInk }]}
-            numberOfLines={isExpanded ? 2 : 1}
-          >
-            {item.note}
-          </Text>
-        </View>
-      </View>
+      ) : null}
+      <CardHeader
+        item={item}
+        lines={isExpanded ? 2 : 1}
+        primaryInk={primaryInk}
+        secondaryInk={secondaryInk}
+      />
 
       <Animated.View
         pointerEvents={isExpanded ? 'auto' : 'none'}
@@ -216,30 +229,51 @@ export function HomeWelcome({
   const isControlled = expanded !== undefined;
   const isExpanded = isControlled ? expanded : internalExpanded;
 
+  // `progress` is where the deck is (0 closed, 1 open); `expandedSV` is whether it is meant to end
+  // open. Both live on the UI thread and are set together at every release, so a gesture can
+  // never leave them apart; `isExpanded` follows as the JS mirror that the screen and the
+  // accessibility tree read.
   const progress = useSharedValue(isExpanded ? 1 : 0);
-  const collapsedCardHeight = useSharedValue(DEFAULT_COLLAPSED_CARD_HEIGHT);
+  const expandedSV = useSharedValue(isExpanded ? 1 : 0);
+  const dragStart = useSharedValue(0);
+  const dragOrigin = useSharedValue(0);
+  const stackHeight = useSharedValue(collapsedCardHeight(MIN_HEADER_HEIGHT));
+
+  const applyExpanded = useCallback(
+    (next: boolean) => {
+      if (!isControlled) {
+        setInternalExpanded(next);
+      }
+      onExpandedChange?.(next);
+    },
+    [isControlled, onExpandedChange],
+  );
 
   const commitExpanded = useCallback(
     (next: boolean) => {
       if (next !== isExpanded) {
         hapticLight();
       }
-      if (!isControlled) {
-        setInternalExpanded(next);
-      }
-      onExpandedChange?.(next);
+      applyExpanded(next);
     },
-    [isControlled, isExpanded, onExpandedChange],
+    [applyExpanded, isExpanded],
   );
 
+  // The deck follows `isExpanded` when something other than a gesture changed it (the collapse
+  // button, the accessibility action, the parent). A gesture has already moved the deck by the
+  // time its result reaches here, which `expandedSV` shows, so it is not moved a second time.
   useEffect(() => {
     const target = isExpanded ? 1 : 0;
+    if (expandedSV.value === target) {
+      return;
+    }
+    expandedSV.value = target;
     if (reduced) {
       progress.value = target;
     } else {
       progress.value = withSpring(target, DECK_SPRING);
     }
-  }, [isExpanded, progress, reduced]);
+  }, [expandedSV, isExpanded, progress, reduced]);
 
   const items = useMemo<Suggestion[]>(() => {
     const base: Suggestion[] = [
@@ -299,40 +333,50 @@ export function HomeWelcome({
     return base;
   }, [count, create, isDark, pick, recent, resume, video]);
 
-  const handleFrontCardLayout = useCallback(
+  const handleHeaderLayout = useCallback(
     (event: LayoutChangeEvent) => {
-      if (!isExpanded) {
-        const measured = event.nativeEvent.layout.height;
-        if (measured > 40) {
-          collapsedCardHeight.value = measured;
-        }
+      const next = collapsedCardHeight(event.nativeEvent.layout.height);
+      if (stackHeight.value !== next) {
+        stackHeight.value = next;
       }
     },
-    [collapsedCardHeight, isExpanded],
+    [stackHeight],
   );
+
+  // Every way a drag or a tap ends goes through here: the deck lands fully open or fully closed
+  // and the target is recorded in the same step.
+  const settle = (velocityY: number) => {
+    'worklet';
+    const wasExpanded = expandedSV.value === 1;
+    const open = settleExpanded({ progress: progress.value, velocityY, wasExpanded });
+    expandedSV.value = open ? 1 : 0;
+    const target = open ? 1 : 0;
+    progress.value = reduced ? target : withSpring(target, DECK_SPRING);
+    if (open !== wasExpanded) {
+      scheduleOnRN(hapticLight);
+    }
+    scheduleOnRN(applyExpanded, open);
+  };
 
   const pullUpGesture = usePanGesture({
     enabled: !busy && !isExpanded,
     activeOffsetY: [-8, 8],
     failOffsetX: [-20, 20],
+    onActivate: (event) => {
+      'worklet';
+      // The finger has already travelled the activation distance and the spring may have moved
+      // the deck since it touched down, so the drag is measured from this moment, not from
+      // touch-down.
+      dragStart.value = progress.value;
+      dragOrigin.value = event.translationY;
+    },
     onUpdate: (event) => {
       'worklet';
-      const next = Math.min(1, Math.max(0, -event.translationY / DRAG_DISTANCE));
-      progress.value = next;
+      progress.value = dragProgress(dragStart.value, event.translationY, dragOrigin.value);
     },
     onDeactivate: (event) => {
       'worklet';
-      if (event.canceled) {
-        progress.value = reduced ? 0 : withSpring(0, DECK_SPRING);
-        return;
-      }
-      const shouldExpand = progress.value >= EXPAND_THRESHOLD || event.velocityY < -EXPAND_VELOCITY;
-      if (shouldExpand) {
-        progress.value = reduced ? 1 : withSpring(1, DECK_SPRING);
-        scheduleOnRN(commitExpanded, true);
-      } else {
-        progress.value = reduced ? 0 : withSpring(0, DECK_SPRING);
-      }
+      settle(event.canceled ? 0 : event.velocityY);
     },
   });
 
@@ -342,8 +386,8 @@ export function HomeWelcome({
     onDeactivate: (event) => {
       'worklet';
       if (!event.canceled) {
-        progress.value = reduced ? 1 : withSpring(1, DECK_SPRING);
-        scheduleOnRN(commitExpanded, true);
+        // A tap opens it, as a flick up does.
+        settle(-OPEN_BY_TAP_VELOCITY);
       }
     },
   });
@@ -353,25 +397,21 @@ export function HomeWelcome({
     activeOffsetY: 14,
     failOffsetY: -10,
     failOffsetX: [-24, 24],
+    onActivate: (event) => {
+      'worklet';
+      // The finger has already travelled the activation distance and the spring may have moved
+      // the deck since it touched down, so the drag is measured from this moment, not from
+      // touch-down.
+      dragStart.value = progress.value;
+      dragOrigin.value = event.translationY;
+    },
     onUpdate: (event) => {
       'worklet';
-      const next = Math.min(1, Math.max(0, 1 - event.translationY / DRAG_DISTANCE));
-      progress.value = next;
+      progress.value = dragProgress(dragStart.value, event.translationY, dragOrigin.value);
     },
     onDeactivate: (event) => {
       'worklet';
-      if (event.canceled) {
-        progress.value = reduced ? 1 : withSpring(1, DECK_SPRING);
-        return;
-      }
-      const shouldCollapse =
-        progress.value <= 1 - EXPAND_THRESHOLD || event.velocityY > EXPAND_VELOCITY;
-      if (shouldCollapse) {
-        progress.value = reduced ? 0 : withSpring(0, DECK_SPRING);
-        scheduleOnRN(commitExpanded, false);
-      } else {
-        progress.value = reduced ? 1 : withSpring(1, DECK_SPRING);
-      }
+      settle(event.canceled ? 0 : event.velocityY);
     },
   });
 
@@ -440,8 +480,8 @@ export function HomeWelcome({
               busy={busy}
               isDark={isDark}
               progress={progress}
-              collapsedCardHeight={collapsedCardHeight}
-              onFrontCardLayout={index === 0 ? handleFrontCardLayout : undefined}
+              stackHeight={stackHeight}
+              onHeaderLayout={index === 0 ? handleHeaderLayout : undefined}
             />
           ))}
         </Animated.View>
@@ -531,6 +571,13 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 19,
     fontWeight: '400',
+  },
+  headerProbe: {
+    position: 'absolute',
+    top: 14,
+    left: 16,
+    right: 16,
+    opacity: 0,
   },
   ctaContainer: {
     overflow: 'hidden',
