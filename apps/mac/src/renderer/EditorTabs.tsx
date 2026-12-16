@@ -24,6 +24,7 @@ import {
   useSortable,
   type DragEvent,
 } from './drag.js';
+import { TabActiveContext } from './tab-active.js';
 import { springOf, tween, ExitFade, hasOpenLayer, leaveAsCopy } from './motion.js';
 import { closeTopLayer } from './ui-sdk-fixes.js';
 import { moves, useMotionMode } from './motion-mode.js';
@@ -466,16 +467,17 @@ export function EditorTabs(props: EditorTabsProps) {
             ? null
             : createPortal(topStrip, props.stripHost)}
         {loaded.map((tab) => (
-          <TabPane
-            key={tab.id}
-            {...props}
-            tab={tab}
-            active={visible && tab.id === state.activeId}
-            shown={tab.id === state.activeId}
-            handles={handles.current}
-            reopenDrafts={reopenDrafts.current}
-            onRenameTab={renameTab}
-          />
+          <TabActiveContext key={tab.id} value={visible && tab.id === state.activeId}>
+            <TabPane
+              {...props}
+              tab={tab}
+              active={visible && tab.id === state.activeId}
+              shown={tab.id === state.activeId}
+              handles={handles.current}
+              reopenDrafts={reopenDrafts.current}
+              onRenameTab={renameTab}
+            />
+          </TabActiveContext>
         ))}
 
         {confirmCandidates !== null && (

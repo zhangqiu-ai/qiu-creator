@@ -25,6 +25,7 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { isShown } from './tab-active.js';
 import { currentMotionMode, moves, useMotionMode, type MotionMode } from './motion-mode.js';
 
 /**
@@ -282,14 +283,15 @@ export function stillPicture(copy: HTMLElement): void {
 /**
  * Whether a dialog (and, with `menus`, a right-click menu) is open, so a
  * shortcut should leave the page alone. Still copies fading away after they
- * closed do not count (QC-073): the person can go on at once.
+ * closed do not count (QC-073): the person can go on at once. Nor does one in a
+ * hidden tab (QC-273): nobody could close it.
  */
 export function hasOpenLayer(menus = false): boolean {
   const live = `:not([${LEAVING}])`;
   const selector = menus
     ? `[aria-modal="true"]${live}, .ctx-menu${live}`
     : `[aria-modal="true"]${live}`;
-  return document.querySelector(selector) !== null;
+  return [...document.querySelectorAll(selector)].some(isShown);
 }
 
 /**

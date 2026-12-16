@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { Icon, type IconName } from './Icon.js';
 import { t } from './i18n.js';
 import { currentMotionMode } from './motion-mode.js';
+import { isShown } from './tab-active.js';
 import { STAGE_KEY_ARIA, STAGE_KEY_LABEL } from './work-keys.js';
 import { useWorkFrameOf, WORK_MODES, type WorkMode } from './work-v2.js';
 
@@ -94,9 +95,11 @@ function scrollerUnder(fan: Element, x: number, y: number): HTMLElement | null {
 
 /** A dialog, menu, popover or the selection bar is open (frame-v2.css reads the same). */
 const layerOpen = (): boolean =>
-  document.querySelector(
-    "[aria-modal='true'], [popover]:popover-open:not(.toast-stack, [data-image-copy], [role='tooltip'])",
-  ) !== null;
+  [
+    ...document.querySelectorAll(
+      "[aria-modal='true'], [popover]:popover-open:not(.toast-stack, [data-image-copy], [role='tooltip'])",
+    ),
+  ].some(isShown);
 
 /** A stage key was pressed: the fan opens a moment to show it (StageFan listens). */
 export function pulseStageFan(): void {

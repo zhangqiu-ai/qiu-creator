@@ -6636,6 +6636,67 @@
         "NOT_VERIFIED iPad 版面",
         "NOT_VERIFIED Shadowrocket 選單名稱未對照實際版本"
       ]
+    },
+    {
+      "id": "PT-20261216-001",
+      "title": "創作、適配、發布的 AI：欄位旁的 AI 按鈕、一鍵補齊、發布檢查就地修",
+      "date": "2026-12-16",
+      "status": "approved",
+      "approvedBy": "使用者",
+      "approvedAt": "2026-12-16",
+      "approval": "使用者 2026-12-16 分兩次核准，由開發總監轉達。「照這個做」：Mac 適配頁。「照這些做」：Mac 創作、Mac 發布、iPhone、視頻對話框、在對話裡一次填多個欄位。",
+      "approvedScope": [
+        "Mac 適配",
+        "Mac 創作",
+        "Mac 發布檢查",
+        "iPhone",
+        "視頻的 AI 分頁加對話框",
+        "在對話裡一次填多個欄位"
+      ],
+      "pendingScope": [],
+      "builtBy": { "mac": "qc-frontend", "iphone": "qc-bugfix" },
+      "userDecisions": [
+        "2026-12-16 使用者決定，由開發總監轉達：AI 告知每家服務只確認一次，不要每次出現",
+        "2026-12-16 使用者決定，由開發總監轉達：手機可以同意；撤回仍在 Mac"
+      ],
+      "model": "claude-opus-5-5",
+      "session": "qc-prototype",
+      "requestedBy": "user via 開發總監",
+      "userRequest": "创作、适配、发布的AI功能似乎都不齐全……比如描述框旁边要加入AI填充的按钮，AI填充还要准守平台规则，比如字数限制。",
+      "tasks": ["QC-268"],
+      "pages": [
+        "docs/design/prototype/html/ai/index.html",
+        "docs/design/prototype/html/ai/mac.html",
+        "docs/design/prototype/html/ai/phone.html"
+      ],
+      "generated": [
+        "docs/design/prototype/html/app-snapshots/ai-*.js（tools/ai-capture.spec.ts）",
+        "docs/design/prototype/html/ai/shots/*.jpg（tools/ai-shots.mjs）"
+      ],
+      "scope": "只動原型、擷取工具與證據，不改產品程式。全部是合成資料。",
+      "addedAfterApproval": [
+        "貼圖作品的適配畫面",
+        "單欄 AI 按鈕第一次使用的告知；之後直接執行，視頻上傳維持每次確認",
+        "使用者選用超限的句子後，照樣顯示超限與「縮到 16 字」",
+        "示範標題照 docs/platform-rules.md（tools/ai-titles.mjs 檢查）",
+        "iPhone 對照現在的畫面後補回現有功能：作品類型與狀態、公眾號排版主題、發布檢查的「去修正」、視頻和空白文章的本篇素材；封面入口寫成「更換或 AI 生成…」（3e9d1f7b）"
+      ],
+      "evidence": "docs/evidence/qc268/README.md",
+      "libraryCheck": {
+        "commit": "f8f3a58",
+        "used": [
+          "cases/kubai-ai-writing-panel（concept）",
+          "cases/nowdex-error-recovery-next-action（concept）",
+          "cases/kubai-999-028-layout-shift（concept）",
+          "cases/one-click-post-source-destination-transfer（product）",
+          "patterns/waiting-feedback"
+        ]
+      },
+      "notVerified": [
+        "NOT_VERIFIED 費用、等待時間和 AI 產出都是示意",
+        "NOT_VERIFIED 真機、VoiceOver、iPad 版面",
+        "NOT_VERIFIED 視頻號、抖音的標題規則來自非官方來源"
+      ]
     }
   ]
 }

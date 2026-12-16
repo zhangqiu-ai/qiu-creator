@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="zh-Hant" data-shell="v2">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AI 創作、適配、發布 · 原型</title>
+    <link rel="stylesheet" href="../assets/tokens.css" />
+    <link rel="stylesheet" href="../assets/app.css" />
+    <style>
+      body {
+        margin: 0;
+        background: var(--ui-bg-app);
+        color: var(--ui-text-primary);
+        font-size: 14px;
+        line-height: 22px;
+      }
+      .wrap {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 40px 32px 80px;
+      }
+      h1 {
+        font-size: 24px;
+        line-height: 32px;
+        margin: 0 0 6px;
+      }
+      h2 {
+        font-size: 17px;
+        margin: 36px 0 12px;
+      }
+      .lead {
+        color: var(--ui-text-secondary);
+        margin: 0 0 4px;
+      }
+      .meta {
+        font-size: 12.5px;
+        color: var(--ui-text-muted);
+      }
+      .meta code {
+        font-size: 12px;
+      }
+      .theme {
+        float: right;
+        display: inline-flex;
+        gap: 4px;
+      }
+      .theme button {
+        height: 28px;
+        padding: 0 10px;
+        border-radius: var(--ui-radius-sm);
+        border: 1px solid var(--ui-border-subtle);
+        background: var(--ui-bg-surface);
+        color: var(--ui-text-primary);
+        font: inherit;
+        font-size: 12.5px;
+      }
+      .theme button[aria-pressed='true'] {
+        background: var(--ui-action-primary);
+        color: var(--ui-on-action-primary);
+      }
+      .page {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 16px;
+      }
+      .shot {
+        display: block;
+        border: 1px solid var(--ui-border-subtle);
+        border-radius: var(--ui-radius-md);
+        overflow: hidden;
+        background: var(--ui-bg-surface);
+        color: inherit;
+        text-decoration: none;
+      }
+      .shot img {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16 / 10;
+        object-fit: cover;
+        border-bottom: 1px solid var(--ui-border-subtle);
+      }
+      .shot span {
+        display: block;
+        padding: 8px 12px;
+        font-weight: 600;
+      }
+      .shot:hover {
+        border-color: var(--ui-border-control);
+      }
+      .states {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 14px;
+      }
+      .states a {
+        display: inline-flex;
+        align-items: center;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 14px;
+        border: 1px solid var(--ui-border-subtle);
+        background: var(--ui-bg-surface);
+        color: var(--ui-text-primary);
+        text-decoration: none;
+        font-size: 12.5px;
+      }
+      .states a:hover {
+        background: var(--ui-bg-hover);
+      }
+      ul {
+        padding-left: 20px;
+        margin: 6px 0;
+      }
+      li {
+        margin: 2px 0;
+      }
+
+      .page--phone {
+        grid-template-columns: repeat(4, 1fr);
+      }
+      .page--phone .shot img {
+        aspect-ratio: 402 / 874;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="theme">
+        <button type="button" data-t="light">淺色</button
+        ><button type="button" data-t="dark">深色</button>
+      </div>
+      <h1>AI 創作、適配、發布</h1>
+      <p class="lead">點任何一張圖，打開同一個畫面的可操作版本。</p>
+      <p class="meta">
+        合成資料，不連任何服務。QC-268。全部已核准（2026-12-16）。<a href="../index.html"
+          >全部原型</a
+        >
+      </p>
+      <h2>適配</h2>
+      <div class="page">
+        <a class="shot" href="mac.html?work=video&amp;show=idle"
+          ><img
+            src="shots/adapt-1-open-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="adapt-1-open"
+          /><span>每個欄位下面就有 AI</span></a
+        ><a class="shot" href="mac.html?work=video&amp;show=plan"
+          ><img
+            src="shots/adapt-2-plan-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="adapt-2-plan"
+          /><span>補齊前：填哪些、參考什麼、多少錢</span></a
+        ><a class="shot" href="mac.html?work=video&amp;show=run"
+          ><img
+            src="shots/adapt-3-running-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="adapt-3-running"
+          /><span>逐欄填寫，可以停止</span></a
+        ><a class="shot" href="mac.html?work=video&amp;show=done"
+          ><img
+            src="shots/adapt-4-done-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="adapt-4-done"
+          /><span>填好，逐欄或全部撤銷</span></a
+        ><a class="shot" href="mac.html?work=video&amp;show=menu"
+          ><img
+            src="shots/adapt-5-menu-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="adapt-5-menu"
+          /><span>縮短、換一個寫法</span></a
+        ><a class="shot" href="mac.html?work=video&amp;show=user"
+          ><img
+            src="shots/adapt-6-edited-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="adapt-6-edited"
+          /><span>手改過的欄位預設不動</span></a
+        ><a class="shot" href="mac.html?work=article&amp;show=planall"
+          ><img
+            src="shots/adapt-7-all-platforms-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="adapt-7-all-platforms"
+          /><span>一次補齊全部平台</span></a
+        ><a class="shot" href="mac.html?work=video&amp;show=plannew"
+          ><img
+            src="shots/adapt-8-video-first-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="adapt-8-video-first"
+          /><span>視頻還沒分析：先看再填</span></a
+        ><a class="shot" href="mac.html?work=image&amp;show=idle"
+          ><img
+            src="shots/adapt-9-image-post-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="adapt-9-image-post"
+          /><span>貼圖：看圖寫</span></a
+        ><a class="shot" href="mac.html?work=image&amp;show=planall"
+          ><img
+            src="shots/adapt-10-image-post-all-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="adapt-10-image-post-all"
+          /><span>貼圖：補齊全部平台</span></a
+        ><a class="shot" href="mac.html?work=video&amp;show=first"
+          ><img
+            src="shots/adapt-11-first-time-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="adapt-11-first-time"
+          /><span>第一次按：送去哪裡、多少錢</span></a
+        ><a class="shot" href="mac.html?work=video&amp;show=other"
+          ><img
+            src="shots/adapt-12-other-service-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="adapt-12-other-service"
+          /><span>換了供應商：再告知一次</span></a
+        ><a class="shot" href="mac.html?work=article&amp;show=idle"
+          ><img
+            src="shots/adapt-13-article-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="adapt-13-article"
+          /><span>文章</span></a
+        ><a class="shot" href="mac.html?work=article&amp;show=idle&amp;platform=wechat_mp"
+          ><img
+            src="shots/adapt-14-wechat-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="adapt-14-wechat"
+          /><span>公眾號：兩個裁切框</span></a
+        ><a class="shot" href="mac.html?work=video&amp;show=chat"
+          ><img
+            src="shots/adapt-15-said-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="adapt-15-said"
+          /><span>用說的填：只列真的寫入的</span></a
+        >
+      </div>
+      <h2>創作</h2>
+      <div class="page">
+        <a class="shot" href="mac.html?stage=create&amp;work=article&amp;show=empty"
+          ><img
+            src="shots/create-1-empty-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="create-1-empty"
+          /><span>空白文章：說想寫什麼</span></a
+        ><a class="shot" href="mac.html?stage=create&amp;work=article&amp;show=drafting"
+          ><img
+            src="shots/create-2-drafting-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="create-2-drafting"
+          /><span>起草中</span></a
+        ><a class="shot" href="mac.html?stage=create&amp;work=article&amp;show=drafted"
+          ><img
+            src="shots/create-3-drafted-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="create-3-drafted"
+          /><span>起草好了</span></a
+        ><a class="shot" href="mac.html?stage=create&amp;work=article&amp;show=doc"
+          ><img
+            src="shots/create-4-article-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="create-4-article"
+          /><span>有正文</span></a
+        ><a class="shot" href="mac.html?stage=create&amp;work=article&amp;show=docmenu"
+          ><img
+            src="shots/create-10-article-menu-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="create-10-article-menu"
+          /><span>一個 AI 選單</span></a
+        ><a class="shot" href="mac.html?stage=create&amp;work=article&amp;show=select"
+          ><img
+            src="shots/create-5-selection-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="create-5-selection"
+          /><span>選取一段</span></a
+        ><a class="shot" href="mac.html?stage=create&amp;work=article&amp;show=polished"
+          ><img
+            src="shots/create-6-polished-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="create-6-polished"
+          /><span>潤色後看得到改了哪裡</span></a
+        ><a class="shot" href="mac.html?stage=create&amp;work=article&amp;show=picture"
+          ><img
+            src="shots/create-7-picture-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="create-7-picture"
+          /><span>配圖</span></a
+        ><a class="shot" href="mac.html?stage=create&amp;work=image&amp;show=idle"
+          ><img
+            src="shots/create-8-image-post-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="create-8-image-post"
+          /><span>貼圖</span></a
+        ><a class="shot" href="mac.html?stage=create&amp;work=video&amp;show=idle&amp;at=title"
+          ><img
+            src="shots/create-9-video-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="create-9-video"
+          /><span>視頻</span></a
+        >
+      </div>
+      <h2>發布</h2>
+      <div class="page">
+        <a class="shot" href="mac.html?stage=publish&amp;work=video&amp;show=idle"
+          ><img
+            src="shots/publish-1-video-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="publish-1-video"
+          /><span>每一項就地修</span></a
+        ><a class="shot" href="mac.html?stage=publish&amp;work=video&amp;show=run"
+          ><img
+            src="shots/publish-2-running-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="publish-2-running"
+          /><span>修正中，預覽跟著變</span></a
+        ><a class="shot" href="mac.html?stage=publish&amp;work=video&amp;show=done"
+          ><img
+            src="shots/publish-3-done-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="publish-3-done"
+          /><span>修好了</span></a
+        ><a class="shot" href="mac.html?stage=publish&amp;work=article&amp;show=idle"
+          ><img
+            src="shots/publish-4-wechat-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="publish-4-wechat"
+          /><span>公眾號：連接帳號要自己做</span></a
+        ><a class="shot" href="mac.html?stage=publish&amp;work=image&amp;show=idle"
+          ><img
+            src="shots/publish-5-image-post-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="publish-5-image-post"
+          /><span>貼圖</span></a
+        >
+      </div>
+      <h2>異常狀況</h2>
+      <div class="page">
+        <a class="shot" href="mac.html?work=video&amp;show=still"
+          ><img
+            src="shots/case-still-over-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="case-still-over"
+          /><span>縮了還是超出</span></a
+        ><a class="shot" href="mac.html?work=video&amp;show=stillused"
+          ><img
+            src="shots/case-still-used-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="case-still-used"
+          /><span>用了超限的那句：照樣提示</span></a
+        ><a class="shot" href="mac.html?work=video&amp;show=timeout"
+          ><img
+            src="shots/case-timeout-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="case-timeout"
+          /><span>逾時</span></a
+        ><a class="shot" href="mac.html?work=video&amp;show=quota"
+          ><img
+            src="shots/case-quota-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="case-quota"
+          /><span>額度用完</span></a
+        ><a class="shot" href="mac.html?work=article&amp;show=unpriced"
+          ><img
+            src="shots/case-unpriced-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="case-unpriced"
+          /><span>費用未知</span></a
+        ><a class="shot" href="mac.html?work=video&amp;show=noai"
+          ><img
+            src="shots/case-no-ai-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="case-no-ai"
+          /><span>沒設 AI</span></a
+        ><a class="shot" href="mac.html?work=video&amp;show=offline"
+          ><img
+            src="shots/case-offline-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="case-offline"
+          /><span>離線</span></a
+        ><a class="shot" href="mac.html?work=article&amp;show=changed&amp;platform=wechat_channels"
+          ><img
+            src="shots/case-text-changed-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="case-text-changed"
+          /><span>填到一半改了正文</span></a
+        ><a class="shot" href="mac.html?work=video&amp;show=lookfail"
+          ><img
+            src="shots/case-video-unfinished-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="case-video-unfinished"
+          /><span>視頻沒有看完</span></a
+        ><a class="shot" href="mac.html?stage=create&amp;work=article&amp;show=picnokey"
+          ><img
+            src="shots/case-no-image-service-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="case-no-image-service"
+          /><span>畫圖還沒設定</span></a
+        >
+      </div>
+      <h2>iPhone</h2>
+      <div class="page page--phone">
+        <a class="shot" href="phone.html?stage=adapt&amp;work=video&amp;show=idle"
+          ><img
+            src="shots/phone-1-adapt-video-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-1-adapt-video"
+          /><span>適配 · 視頻</span></a
+        ><a class="shot" href="phone.html?stage=adapt&amp;work=article&amp;show=idle"
+          ><img
+            src="shots/phone-2-adapt-article-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-2-adapt-article"
+          /><span>適配 · 文章</span></a
+        ><a class="shot" href="phone.html?stage=adapt&amp;work=image&amp;show=idle"
+          ><img
+            src="shots/phone-3-adapt-image-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-3-adapt-image"
+          /><span>適配 · 貼圖</span></a
+        ><a class="shot" href="phone.html?stage=create&amp;work=video&amp;show=idle"
+          ><img
+            src="shots/phone-4-create-video-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-4-create-video"
+          /><span>創作 · 視頻</span></a
+        ><a class="shot" href="phone.html?stage=create&amp;work=article&amp;show=idle"
+          ><img
+            src="shots/phone-5-create-article-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-5-create-article"
+          /><span>創作 · 文章</span></a
+        ><a class="shot" href="phone.html?stage=create&amp;work=image&amp;show=idle"
+          ><img
+            src="shots/phone-6-create-image-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-6-create-image"
+          /><span>創作 · 貼圖</span></a
+        ><a class="shot" href="phone.html?stage=create&amp;work=article&amp;show=empty"
+          ><img
+            src="shots/phone-7-create-empty-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-7-create-empty"
+          /><span>創作 · 空白文章</span></a
+        ><a class="shot" href="phone.html?stage=publish&amp;work=video&amp;show=idle"
+          ><img
+            src="shots/phone-8-publish-video-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-8-publish-video"
+          /><span>發布檢查 · 視頻</span></a
+        ><a class="shot" href="phone.html?stage=publish&amp;work=article&amp;show=idle"
+          ><img
+            src="shots/phone-9-publish-article-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-9-publish-article"
+          /><span>發布檢查 · 文章</span></a
+        ><a class="shot" href="phone.html?stage=publish&amp;work=image&amp;show=idle"
+          ><img
+            src="shots/phone-10-publish-image-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-10-publish-image"
+          /><span>發布檢查 · 貼圖</span></a
+        ><a
+          class="shot"
+          href="phone.html?stage=publish&amp;work=article&amp;show=idle&amp;platform=wechat_mp"
+          ><img
+            src="shots/phone-16-publish-wechat-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-16-publish-wechat"
+          /><span>發布檢查 · 公眾號</span></a
+        ><a class="shot" href="phone.html?stage=adapt&amp;work=image&amp;show=plan"
+          ><img
+            src="shots/phone-11-plan-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-11-plan"
+          /><span>補齊前</span></a
+        ><a class="shot" href="phone.html?stage=adapt&amp;work=video&amp;show=run"
+          ><img
+            src="shots/phone-12-running-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-12-running"
+          /><span>填寫中</span></a
+        ><a class="shot" href="phone.html?stage=publish&amp;work=video&amp;show=done"
+          ><img
+            src="shots/phone-13-done-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-13-done"
+          /><span>修好了</span></a
+        ><a class="shot" href="phone.html?stage=adapt&amp;work=image&amp;show=first"
+          ><img
+            src="shots/phone-14-first-time-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-14-first-time"
+          /><span>第一次用</span></a
+        ><a class="shot" href="phone.html?stage=create&amp;work=article&amp;show=plan"
+          ><img
+            src="shots/phone-15-article-menu-light.jpg"
+            alt=""
+            loading="lazy"
+            data-shot="phone-15-article-menu"
+          /><span>文章的 AI 選單</span></a
+        >
+      </div>
+    </div>
+    <script>
+      const set = (t) => {
+        document.documentElement.dataset.theme = t;
+        document
+          .querySelectorAll('[data-t]')
+          .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.t === t)));
+        document
+          .querySelectorAll('[data-shot]')
+          .forEach((i) => (i.src = `shots/${i.dataset.shot}-${t}.jpg`));
+        document.querySelectorAll('a.shot').forEach((a) => {
+          const u = new URL(a.href);
+          if (t === 'dark') u.searchParams.set('theme', 'dark');
+          else u.searchParams.delete('theme');
+          a.href = u.href;
+        });
+      };
+      document
+        .querySelectorAll('[data-t]')
+        .forEach((b) => b.addEventListener('click', () => set(b.dataset.t)));
+      set('light');
+    </script>
+  </body>
+</html>
