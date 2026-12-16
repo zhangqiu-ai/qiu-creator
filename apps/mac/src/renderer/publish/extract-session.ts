@@ -98,6 +98,8 @@ export interface ExtractFailure {
   code: string | null;
   message: string;
   detail?: string | null;
+  /** The video could not be analysed, so nothing was written from it (QC-268). */
+  analysis?: boolean;
 }
 
 export interface ExtractState {
@@ -560,6 +562,7 @@ export class ExtractSession {
             code: job.error_code,
             message: t('ai.generateFailed'),
             detail: job.error_detail ?? null,
+            analysis: this.state.analysing,
           },
         });
         return;

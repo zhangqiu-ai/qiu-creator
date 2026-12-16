@@ -7,8 +7,8 @@ import { showSideTab } from '../fixtures/side.js';
 
 /*
  * QC-268 (PT-20261216-001): a 貼圖 work in 適配. Its side panel has the work's conversation, with
- * questions about pictures to start from; the 正文 row says where 小紅書's text comes from and
- * leads to 創作 when there is none. AI is a local fake.
+ * questions about pictures to start from; 小紅書's 描述 is the work's own description, written
+ * in 適配 and shown in 創作 too. AI is a local fake.
  */
 
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
@@ -17,7 +17,7 @@ const panel = (page: Page): Locator =>
 const tab = (page: Page, name: RegExp): Locator =>
   pane(page).getByRole('tablist', { name: '平台' }).getByRole('tab', { name });
 
-test('v2 適配貼圖：AI 分頁用同一個對話、正文列說明描述從哪來（QC-268）', async ({ desktop }) => {
+test('v2 適配貼圖：AI 分頁用同一個對話、小紅書的描述寫進原稿（QC-268）', async ({ desktop }) => {
   test.setTimeout(120_000);
   const { page, backend, upstream } = desktop;
   const c = backend.client;
@@ -43,21 +43,24 @@ test('v2 適配貼圖：AI 分頁用同一個對話、正文列說明描述從�
   await expect(description).toBeVisible();
   await page.keyboard.press('Alt+Meta+Digit2');
   await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
-  const row = pane(page).locator('.pd-bodyrow');
+  const field = pane(page).locator('.v2-stage').getByRole('region', { name: '描述', exact: true });
 
-  await test.step('正文列：小紅書沒有描述欄，去創作寫；公眾號有自己的摘要欄就沒有這列', async () => {
-    await expect(tab(page, /小紅書/)).toContainText('缺標籤');
+  await test.step('小紅書的描述就是作品的描述：缺了會說，寫了存進原稿，其他平台各有自己的', async () => {
+    await expect(tab(page, /小紅書/)).toContainText('差 2 項');
     await tab(page, /公眾號/).click();
     await expect(tab(page, /公眾號/)).toContainText('差 2 項');
-    await expect(row).toHaveCount(0);
     await tab(page, /小紅書/).click();
-    await expect(row).toContainText('原稿還沒有描述');
-    await row.getByRole('button', { name: '去創作寫' }).click();
+    await expect(field).toContainText('寫進原稿，各平台共用');
+    await field.getByRole('textbox').fill('三月播种，六月底收成。');
+    await expect(tab(page, /小紅書/)).toContainText('缺標籤');
+    await expect
+      .poll(async () => (await c.works.get(work.id)).markdown)
+      .toContain('三月播种，六月底收成。');
+    await page.keyboard.press('Alt+Meta+Digit1');
     await expect(pane(page)).toHaveAttribute('data-mode', 'create');
-    await expect(description).toBeFocused();
-    await page.keyboard.type('三月播种，六月底收成。');
+    await expect(description).toHaveText('三月播种，六月底收成。');
     await page.keyboard.press('Alt+Meta+Digit2');
-    await expect(row).toContainText(/跟隨原稿的描述 · 11 字/);
+    await expect(field.getByRole('textbox')).toHaveValue('三月播种，六月底收成。');
   });
 
   await test.step('AI 分頁：圖片相關的範例問題，送出後留在同一個對話', async () => {

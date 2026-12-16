@@ -1024,12 +1024,9 @@ function Notices({
           <Icon name="alert" size={14} />
           <span>
             <b>
-              {isV2() && written.length === 0
-                ? // v2 (V-10): nothing was written, and it says so.
-                  t('workV2.refineFailed')
-                : failed.length > 0
-                  ? t('publish.someFailed', { fields: names(failed) })
-                  : t('publish.runFailed')}
+              {failed.length > 0
+                ? t('publish.someFailed', { fields: names(failed) })
+                : t('publish.runFailed')}
             </b>{' '}
             {written.length > 0 && t('publish.keptWritten', { fields: names(written) })}
             {run.failure !== null && failed.length === 0 && run.failure.message}

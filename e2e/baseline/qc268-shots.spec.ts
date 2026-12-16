@@ -282,3 +282,62 @@ test('a 貼圖: its own description on 小紅書', async ({ desktop }) => {
   await expect(field(page, '描述').getByRole('textbox')).toHaveValue(/第一批番茄/);
   await both(page, 'image-done');
 });
+
+test('what else can go wrong: offline, reopened while filling, an analysis that failed', async ({
+  desktop,
+}) => {
+  test.setTimeout(240_000);
+  const { page, backend, geminiVideo, upstream } = desktop;
+  const c = backend.client;
+  await c.ai.setKey('gemini', 'AIzaFakeQc268ShotsKey0123456789');
+  await c.ai.setKey('anthropic', 'fake-anthropic-key');
+  await c.ai.consent('anthropic', backend.ai.providerStatus('anthropic').notice.version);
+  await videoWork(desktop);
+  await openAdapt(page, '阳台番茄全记录');
+  await tab(page, /視頻號/).click();
+
+  // The upload is refused: nothing was written, and it says which half failed.
+  geminiVideo.generateReplies.push({ status: 400, body: 'bad' });
+  await openPlan(page);
+  await plan(page)
+    .getByRole('checkbox', { name: /我了解視頻會上傳到/ })
+    .check();
+  await plan(page)
+    .getByRole('button', { name: /上傳並填/ })
+    .click();
+  await expect(pane(page).locator('.fill-banner')).toBeVisible({ timeout: 60_000 });
+  await both(page, 'case-video-unfinished');
+
+  // Closed while it runs, opened again: the same run, still going, then done.
+  upstream.script('anthropic', {
+    ...json({ wechat_channels: { summary: SUMMARY } }),
+    delayMs: 9000,
+  });
+  await openPlan(page);
+  await plan(page)
+    .getByRole('radio', { name: /只照標題和標籤寫/ })
+    .click();
+  for (const name of [/^標題/]) {
+    const box = plan(page).getByRole('checkbox', { name });
+    if (await box.isChecked()) await box.uncheck();
+  }
+  await plan(page)
+    .getByRole('button', { name: /^開始填/ })
+    .click();
+  await expect(field(page, '描述')).toContainText('正在寫');
+  await page.reload();
+  await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
+  await tab(page, /視頻號/).click();
+  await expect(field(page, '描述')).toContainText('正在寫');
+  await both(page, 'reopened-running');
+  await expect(field(page, '描述').getByRole('textbox')).toHaveValue(SUMMARY, { timeout: 20_000 });
+
+  await new Promise<void>((done) => {
+    backend.app.server.close(() => {
+      done();
+    });
+    backend.app.server.closeAllConnections();
+  });
+  await expect(pane(page)).toContainText('AI 先暫停', { timeout: 30_000 });
+  await both(page, 'case-offline');
+});

@@ -327,6 +327,7 @@ function VideoEditor({
   useChangeEvents((event) => {
     if (event.entity === 'job' && event.action.startsWith('ai_job.')) {
       void video?.jobChanged(event.entity_id);
+      if (event.action === 'ai_job.succeeded') void video?.madeElsewhere(event.entity_id);
       return;
     }
     if (event.entity !== 'work' || event.entity_id !== work.id) return;

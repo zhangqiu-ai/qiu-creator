@@ -54,14 +54,14 @@ const tabs = (page: Page): Locator =>
   (V2 ? pane(page).locator('.v2-platbar') : split(page)).getByRole('tablist', { name: '平台' });
 const json = (value: unknown) => ok('anthropic', JSON.stringify(value));
 
-/** 「AI 從正文提取」 (v1, in the preview) or 「AI 智能完善」 (v2, the mode bar, QC-161 M4). */
+/** 「AI 從正文提取」 (v1, in the preview); v2 has 「AI 補齊」 (QC-268). */
 const extractButton = (page: Page): Locator =>
   V2
-    ? pane(page).getByRole('button', { name: 'AI 智能完善' })
+    ? pane(page).getByRole('button', { name: /^AI 補齊/ })
     : split(page).getByRole('button', { name: 'AI 從正文提取' });
 /** The first-use note before anything goes out, and its button. */
 const INTRO = V2
-  ? { name: '第一次用 AI 智能完善', agree: '同意並填入' }
+  ? { name: 'AI 補齊', agree: '同意並填入' }
   : { name: '第一次用 AI 從正文提取', agree: '同意並提取' };
 
 /** Where the title comes from: v1's radios, v2's 標題來源 menu (QC-161 M4). */
@@ -86,8 +86,8 @@ async function expectTitleSource(page: Page, source: '跟隨原稿' | '自訂'):
  * that checks it (decision 2026-12-02, option A; docs/qc161/v2-spec-parity.md).
  */
 const IN_ADAPT_V2 = {
-  extract:
-    'adapt-v2.spec.ts:140「E7：AI 智能完善只填空白與跟隨原稿的欄位；全部撤銷保留之後改過的欄位」',
+  extract: 'adapt-v2.spec.ts「E7：AI 補齊只填缺的欄位…」與 fill-v2.spec.ts',
+  partial: 'fill-v2.spec.ts「AI 沒寫成的欄位…」',
   undo: 'adapt-v2.spec.ts:172「E3：優化標題直接寫入…可撤銷」（單欄撤銷、重做）與 :140（全部撤銷）',
   kept: 'adapt-v2.spec.ts:115「E3、E5：已手改、Agent 已改…」與 :140（手改的欄位 AI 不填）',
   apply: 'adapt-v2.spec.ts:231「v2 同步到其他平台…」:249 只填空白、:262 各平台撤銷、:269 逐項替換',
@@ -363,6 +363,7 @@ test('發布資料：部分失敗就地重試、AI 未設定、正文為空', as
   test.setTimeout(120_000);
 
   await test.step('部分失敗：已填的保留，摘要就地重試', async () => {
+    if (coveredInV2(IN_ADAPT_V2.partial)) return;
     const { page, c, upstream, work } = await setUp(desktop);
     await tabs(page)
       .getByRole('tab', { name: /公眾號/ })
@@ -373,8 +374,7 @@ test('發布資料：部分失敗就地重試、AI 未設定、正文為空', as
       fail('anthropic', 400, 'bad'),
       json({ tags: ['写作'] }),
     );
-    if (V2) await page.keyboard.press('Alt+Meta+KeyE');
-    else await extractButton(page).click();
+    await extractButton(page).click();
     await page
       .getByRole('dialog', { name: INTRO.name })
       .getByRole('button', { name: INTRO.agree })
@@ -399,10 +399,11 @@ test('發布資料：部分失敗就地重試、AI 未設定、正文為空', as
 test('發布資料：AI 未設定時按鈕停用並引導；正文為空時說明', async ({ desktop }) => {
   test.setTimeout(90_000);
   const { page } = await setUp(desktop, { ai: false, markdown: `# ${TITLE}\n` });
-  await expect(panel(page).getByText('還沒設定 AI 服務')).toBeVisible();
-  await expect(panel(page).getByText('正文是空的')).toBeVisible();
+  await expect(panel(page).getByText(V2 ? '還沒設定 AI' : '還沒設定 AI 服務')).toBeVisible();
+  // v2 says so in AI 補齊, once there is an AI to ask (QC-268).
+  if (!V2) await expect(panel(page).getByText('正文是空的')).toBeVisible();
   if (V2) {
-    // QC-221: v2 adapt toolbar dropped the redundant AI button; ⌥⌘E does nothing without AI.
+    await expect(extractButton(page)).toBeDisabled();
     await page.keyboard.press('Alt+Meta+KeyE');
     await expect(page.getByRole('dialog', { name: INTRO.name })).toHaveCount(0);
   } else {
@@ -416,8 +417,13 @@ test('發布資料：AI 未設定時按鈕停用並引導；正文為空時說�
 
   // The other languages and dark.
   for (const [lang, name, button, noAi] of [
-    ['en', 'Publish info', 'Fill from text with AI', 'No AI service set up'],
-    ['zh-Hans', '发布资料', 'AI 从正文提取', '还没设置 AI 服务'],
+    [
+      'en',
+      'Publish info',
+      'Fill from text with AI',
+      V2 ? 'AI is not set up' : 'No AI service set up',
+    ],
+    ['zh-Hans', '发布资料', 'AI 从正文提取', V2 ? '还没设置 AI' : '还没设置 AI 服务'],
   ] as const) {
     await page.evaluate(`window.creatorhub.setLanguage('${lang}')`);
     if (V2) {

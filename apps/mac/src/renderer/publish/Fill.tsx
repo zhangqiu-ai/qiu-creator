@@ -202,13 +202,10 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
   useEffect(() => {
     // Waits until the tab, the service and the fields are there.
     if (!front || !ready || askN === 0 || take === undefined || !take()) return;
-    // The toolbar measures itself first.
-    const id = requestAnimationFrame(() => {
+    // The toolbar measures itself first. Not cancelled on cleanup: taking the ask re-renders.
+    requestAnimationFrame(() => {
       latest.current();
     });
-    return () => {
-      cancelAnimationFrame(id);
-    };
   }, [front, ready, askN, take]);
 
   if (host === null) return null;
@@ -1397,6 +1394,25 @@ export function FillBanners({ fill }: { fill: Fill }) {
       >
         <button type="button" className="btn btn--small" disabled={fill.busy} onClick={fill.resume}>
           {t('fill.changedGo')}
+        </button>
+      </Banner>
+    );
+  // Going on would upload again: that is agreed to each time, in the window.
+  if (run.failure?.analysis === true)
+    return (
+      <Banner
+        icon="alert"
+        tone="warn"
+        title={t('fill.videoFailed')}
+        body={t('fill.videoFailedBody', {
+          reason:
+            run.failure.code !== null && run.failure.code in FAILURE_LABEL
+              ? codeWords(run.failure.code)
+              : run.failure.message,
+        })}
+      >
+        <button type="button" className="btn btn--small" disabled={fill.busy} onClick={fill.open}>
+          {t('common.retry')}
         </button>
       </Banner>
     );
