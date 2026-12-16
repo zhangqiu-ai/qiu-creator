@@ -1210,9 +1210,16 @@ export function fieldLive(fill: Fill, row: FillRow): string | null {
   );
 }
 
+/** Its lines came back as one, so nothing was written: to be tried again, not taken as it is. */
+export function layoutLost(fill: Fill, row: FillRow): boolean {
+  const r = runOf(fill, row);
+  return r?.status === 'failed' && r.error_code === 'layout_lost';
+}
+
 /** Why this field alone was not written; a stop of the whole run is said above the fields. */
 export function fieldFailed(fill: Fill, row: FillRow): string | null {
   const r = runOf(fill, row);
+  if (!fill.running && layoutLost(fill, row)) return t('fill.layoutLost');
   return !fill.running &&
     r?.status === 'failed' &&
     r.error_code !== 'over_limit' &&
@@ -1282,6 +1289,9 @@ export function FieldAi({
           <Icon name="alert" size={13} />
           {failed}
         </span>
+        {cutsShared(row) && fill.creating && (
+          <span className="fill-mark fill-mark--do">{t('fill.sharedOver')}</span>
+        )}
         <button
           ref={main}
           type="button"
@@ -1294,7 +1304,7 @@ export function FieldAi({
           }}
         >
           <Icon name="retry" size={13} />
-          {t('common.retry')}
+          {t(layoutLost(fill, row) ? 'fill.tryAgain' : 'common.retry')}
         </button>
       </>
     );

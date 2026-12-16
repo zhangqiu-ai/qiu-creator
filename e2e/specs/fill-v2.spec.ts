@@ -464,12 +464,20 @@ test('v2 貼圖的共用描述超限：沒勾就一字不動，勾了才縮；�
     await page.keyboard.press('Alt+Meta+Digit2');
   });
 
-  await test.step('自己勾了才縮短', async () => {
+  await test.step('自己勾了才縮短；AI 把分段接成一行就不寫，只能再試一次', async () => {
     await page.keyboard.press('Alt+Meta+KeyE');
     await shared.click();
-    upstream.script('anthropic', json({ work: { description: '六月底的第一批番茄。' } }));
+    const flat = json({ work: { description: '六月底的第一批番茄。' } });
+    upstream.script('anthropic', flat, flat, flat);
     await plan(page).getByRole('button', { name: '開始填 1 項' }).click();
-    await expect(box.getByRole('textbox')).toHaveValue('六月底的第一批番茄。');
+    await expect(box).toContainText('AI 把分段接成了一行，沒有寫入。可以再試一次，或自己刪減。');
+    await expect(box.getByRole('button', { name: '用這句' })).toHaveCount(0);
+    await expect(box).toContainText('會改原稿，各平台共用');
+    expect((await c.works.get(work.id)).markdown).toBe(before);
+    const short = long.split('\n').slice(0, 20).join('\n');
+    upstream.script('anthropic', json({ work: { description: short } }));
+    await box.getByRole('button', { name: '再試一次' }).click();
+    await expect(box.getByRole('textbox')).toHaveValue(short);
     await expect(box).toContainText('寫進原稿，各平台共用');
   });
 });
