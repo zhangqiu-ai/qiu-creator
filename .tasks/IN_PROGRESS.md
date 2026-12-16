@@ -16,12 +16,6 @@ AI 真實實操用。對原件只讀；副本切斷推播、外出連線、發�
 
 影片分析納入素材；超限自動重寫，仍超限不寫入；各欄填入、優化、縮短；可一次填多個平台。併入 QC-083。
 
-## QC-267: 查證四個平台的發布規則
-
-**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** backend
-
-現有上限是未查證的參考值，逐項補官方來源。
-
 ## QC-268: 創作、適配、發布完整 AI 體驗原型與實作
 
 **Priority:** P0 | **Assignee:** qc-prototype → qc-frontend | **Tags:** prototype, frontend, mobile
