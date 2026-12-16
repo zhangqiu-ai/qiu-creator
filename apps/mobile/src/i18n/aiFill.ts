@@ -1,3 +1,4 @@
+import { fillTemplate } from './template.ts';
 import { getLocale, type Locale } from './index.ts';
 
 // All three languages sit together so a missing one is a type error.
@@ -37,6 +38,16 @@ const messages = {
     'Not done yet; tap Fix',
   ],
   pubOtherOk: ['已處理', '已处理', 'Done'],
+  pubAllGoodAdvice: [
+    '都填好了 · {count} 項建議',
+    '都填好了 · {count} 项建议',
+    'All set · {count|suggestion|suggestions}',
+  ],
+  pubAdviceCanPublish: [
+    '正文比建議的字數長，仍可照發。',
+    '正文比建议的字数长，仍可照发。',
+    'The body is longer than suggested; you can still publish as is.',
+  ],
   pubAllGood: ['都好了', '都好了', 'All good'],
   fillOthers: ['AI 補齊其他平台', 'AI 补齐其他平台', 'Fill the other platforms'],
   fillAllDone: ['已補齊', '已补齐', 'All filled'],
@@ -70,6 +81,11 @@ const messages = {
     '寫進原稿，各平台共用',
     '写进原稿，各平台共用',
     'Saved in the draft, shared by every platform',
+  ],
+  descRewrites: [
+    '會改原稿，各平台共用',
+    '会改原稿，各平台共用',
+    'Changes the draft, shared by every platform',
   ],
   descPlaceholder: ['寫幾句話介紹這組圖片', '写几句话介绍这组图片', 'A few lines about this set'],
   coverNeedImage: [
@@ -120,6 +136,18 @@ const messages = {
     '已寫入，比建議長度多 {over} 個',
     '已写入，比建议长度多 {over} 个',
     'Written, {over} over the suggested length',
+  ],
+  outCreditsLeftOut: [
+    '已寫入，沒有附上配樂授權說明，發布前請自己加上',
+    '已写入，没有附上配乐授权说明，发布前请自己加上',
+    'Written without the music credits — add them yourself before publishing',
+  ],
+  btnGenImage: ['用 AI 生成圖片', '用 AI 生成图片', 'Generate a picture with AI'],
+  btnStopping: ['正在停止…', '正在停止…', 'Stopping…'],
+  errStopFailed: [
+    '沒停成，AI 還在寫',
+    '没停成，AI 还在写',
+    'Could not stop — the AI is still writing',
   ],
   outSame: ['沒有更好的，維持原樣', '没有更好的，维持原样', 'Nothing better — kept as is'],
   outNoImage: [
@@ -322,6 +350,35 @@ const messages = {
     '先写一点内容，AI 才有东西可改。',
     'Write something first; AI needs text to work on.',
   ],
+  selectionStale: [
+    '內容改過了，原來選的那段已經對不上。請重新選一段再試。',
+    '内容改过了，原来选的那段已经对不上。请重新选一段再试。',
+    'The text changed, so the passage you picked no longer lines up. Select it again and retry.',
+  ],
+  btnStop: ['停止', '停止', 'Stop'],
+  errSourceGone: [
+    '視頻讀不到或處理失敗，沒有寫入。再按一次「AI 補齊」，確認後重新上傳。',
+    '视频读不到或处理失败，没有写入。再按一次“AI 补齐”，确认后重新上传。',
+    'The video could not be read or processed, so nothing was written. Press AI fill again and confirm the upload once more.',
+  ],
+  askTitle: ['先看視頻再填？', '先看视频再填？', 'Watch the video first?'],
+  askBody: [
+    '要把這支視頻（{size}，約 {secs} 秒）上傳給 {provider} 分析，才有東西可寫。預估費用 {cost}。每次都要你確認，不會記住。',
+    '要把这支视频（{size}，约 {secs} 秒）上传给 {provider} 分析，才有东西可写。预估费用 {cost}。每次都要你确认，不会记住。',
+    'The video ({size}, about {secs} s) has to be uploaded to {provider} to be analysed before anything can be written. Estimated cost {cost}. You confirm this every time.',
+  ],
+  askGo: ['上傳並分析', '上传并分析', 'Upload and analyse'],
+  askNo: ['先不用', '先不用', 'Not now'],
+  costUnknown: ['費用未知', '费用未知', 'cost unknown'],
+  fieldTitleCard: ['標題', '标题', 'Title'],
+  descHintImage: [
+    '寫幾句話介紹這組圖片',
+    '写几句话介绍这组图片',
+    'Write a few lines about these pictures',
+  ],
+  descHintVideo: ['介紹這支作品', '介绍这支作品', 'Introduce this video'],
+  addPictures: ['加圖片', '加图片', 'Add pictures'],
+  pictures: ['圖片', '图片', 'Pictures'],
   acceptConflict: [
     '改好後內容又變了，沒有寫入。請再試一次。',
     '改好后内容又变了，没有写入。请再试一次。',
@@ -358,7 +415,7 @@ const messages = {
 type Key = keyof typeof messages;
 
 type Fields<S extends string> = S extends `${string}{${infer Name}}${infer Rest}`
-  ? Name | Fields<Rest>
+  ? (Name extends `${infer Base}|${string}` ? Base : Name) | Fields<Rest>
   : never;
 type Params<K extends Key> = Fields<(typeof messages)[K][number]>;
 
@@ -371,12 +428,14 @@ export function af<K extends Key>(
 ): string {
   const text = messages[key][index[getLocale()]];
   const values: Record<string, string | number> | undefined = args[0];
-  return values ? text.replace(/\{(\w+)\}/gu, (_, name: string) => String(values[name])) : text;
+  return values === undefined ? text : fillTemplate(text, values);
 }
 
 /** What a failed run says, by its error key. */
 export function runErrorTextOf(key: string): string {
   switch (key) {
+    case 'source_gone':
+      return af('errSourceGone');
     case 'no_material':
       return af('errNoMaterial');
     case 'no_vision':

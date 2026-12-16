@@ -13,6 +13,9 @@ import {
   buildDescriptionRequest,
   buildPlanBatches,
   canUndoWorkWrite,
+  descriptionAction,
+  descriptionGapOf,
+  descriptionInFillAll,
   hasCoverSource,
   parseTags,
   type PlanPick,
@@ -23,11 +26,14 @@ import {
   type FieldOutcome,
   type PlatformValues,
   fixBarFor,
+  type FillBatch,
   type FillKind,
   type RunErrorKey,
 } from './aiFill';
+import { PLATFORM_LIMITS } from '@qiu-creator/contracts';
 import { fillRules } from './aiFillRules';
 import { hapticSelection } from './haptics';
+import { precheckMaterial, withVideoConfirmed, type VideoAskInfo } from './videoAsk';
 import { slotOf, useAiFill } from './useAiFill';
 import { useAiFillSetup } from './useAiFillSetup';
 
@@ -212,6 +218,42 @@ export function useAdaptAi(input: AdaptAiInput) {
     [flushDrafts, setError],
   );
 
+  /** A video with no text is looked at only after a yes to the upload, asked again for every run. */
+  const [videoAsk, setVideoAsk] = useState<
+    (VideoAskInfo & { batches: readonly FillBatch[] }) | null
+  >(null);
+  const submitBatches = useCallback(
+    async (batches: readonly FillBatch[]): Promise<void> => {
+      if (aiWorkType === 'video') {
+        for (const batch of batches) {
+          const pre = await precheckMaterial(
+            (r) => client.ai.estimateExtract(workId, r),
+            batch.request,
+          );
+          if (pre.kind === 'ask') {
+            setVideoAsk({ ...pre.ask, batches });
+            return;
+          }
+          if (pre.kind === 'none') {
+            setError(runErrorTextOf('no_material'));
+            return;
+          }
+        }
+      }
+      await aiFill.submit(batches);
+    },
+    [aiWorkType, client, workId, aiFill, setError],
+  );
+  const confirmVideo = useCallback(() => {
+    const ask = videoAsk;
+    setVideoAsk(null);
+    if (ask === null) return;
+    void aiFill.submit(withVideoConfirmed(ask.batches));
+  }, [videoAsk, aiFill]);
+  const cancelVideo = useCallback(() => {
+    setVideoAsk(null);
+  }, []);
+
   const runField = useCallback(
     (field: PublishField, kind?: FillKind) => {
       const choice = aiSetup.choice;
@@ -231,7 +273,7 @@ export function useAdaptAi(input: AdaptAiInput) {
       withConsent(() => {
         void (async () => {
           if (!(await saveTypedFirst([platform]))) return;
-          await aiFill.submit([{ request, slots: [slotOf(platform, field)] }]);
+          await submitBatches([{ request, slots: [slotOf(platform, field)] }]);
         })();
       });
     },
@@ -240,7 +282,7 @@ export function useAdaptAi(input: AdaptAiInput) {
       aiSetup.language,
       actionFor,
       platform,
-      aiFill,
+      submitBatches,
       withConsent,
       clearMarks,
       saveTypedFirst,
@@ -263,6 +305,11 @@ export function useAdaptAi(input: AdaptAiInput) {
   const hasWorkDescription = (p: CreatorPlatform): boolean =>
     aiWorkType === 'image' && p === 'xiaohongshu';
   const descriptionEmpty = description.trim() === '';
+  /** The post's text is a gap when empty, and when over the limit (shortening it is the user's call). */
+  const descriptionGap = descriptionGapOf(
+    description,
+    aiWorkType === 'image' ? PLATFORM_LIMITS.xiaohongshu.bodyMaxChars : null,
+  );
 
   const missing = useMemo(
     () => missingFields(fillRules, platform, aiValues, aiWorkType, canCover),
@@ -286,12 +333,16 @@ export function useAdaptAi(input: AdaptAiInput) {
   /** What each platform still lacks, from the live values of the one being edited. */
   const platformStates = platforms.map((p) => {
     const st = platformState(fillRules, p, valuesOf(p), aiWorkType, canCover);
-    const extra = hasWorkDescription(p) && descriptionEmpty ? 1 : 0;
+    const extra = hasWorkDescription(p) && descriptionGap.gap ? 1 : 0;
     const count = st.fields.length + extra;
     let status: string;
     if (count === 0) status = af('statusDone');
     else if (count > 1) status = af('statusMany', { count });
-    else if (st.only === undefined) status = af('statusMissing', { field: af('descLabel') });
+    else if (st.only === undefined)
+      status =
+        descriptionGap.over > 0
+          ? af('statusOver', { field: af('descLabel'), over: descriptionGap.over })
+          : af('statusMissing', { field: af('descLabel') });
     else {
       const word = fieldWordsFor(p, st.only.field);
       status =
@@ -324,7 +375,7 @@ export function useAdaptAi(input: AdaptAiInput) {
       const values = valuesOf(p);
       const coverOk = coverSourceOf(p);
       const lack = new Set<string>(missingFields(fillRules, p, values, aiWorkType, coverOk));
-      if (hasWorkDescription(p) && descriptionEmpty) lack.add('description');
+      if (hasWorkDescription(p) && descriptionInFillAll(description)) lack.add('description');
       const order: string[] = ['title'];
       if (hasWorkDescription(p)) order.push('description');
       if (fillRules.hasSummary(p)) order.push('summary');
@@ -465,7 +516,7 @@ export function useAdaptAi(input: AdaptAiInput) {
       }
       const batches = buildBatches(revision);
       clearMarks(batches.flatMap((b) => b.slots));
-      await aiFill.submit(batches);
+      await submitBatches(batches);
     })();
   }, [
     planItems,
@@ -474,7 +525,7 @@ export function useAdaptAi(input: AdaptAiInput) {
     workRevision,
     buildBatches,
     clearMarks,
-    aiFill,
+    submitBatches,
     setError,
   ]);
 
@@ -632,6 +683,10 @@ export function useAdaptAi(input: AdaptAiInput) {
   const descKey = slotOf('work', 'description');
   const descSlot = aiFill.slots[descKey];
   const descUndone = undoneSlots[descKey] === true;
+  const descAction = descriptionAction(
+    description,
+    aiWorkType === 'image' ? PLATFORM_LIMITS.xiaohongshu.bodyMaxChars : null,
+  );
   const runDescription = useCallback(() => {
     const choice = aiSetup.choice;
     if (choice === null) return;
@@ -649,11 +704,12 @@ export function useAdaptAi(input: AdaptAiInput) {
           platform,
           workRevision: revision,
           hasText: description.trim() !== '',
+          shorten: descAction.kind === 'shorten' ? descAction.limit : null,
           provider: choice.provider,
           model: choice.model,
           language: aiSetup.language,
         });
-        await aiFill.submit([{ request, slots: [descKey] }]);
+        await submitBatches([{ request, slots: [descKey] }]);
       })();
     });
   }, [
@@ -661,7 +717,7 @@ export function useAdaptAi(input: AdaptAiInput) {
     aiSetup.language,
     platform,
     description,
-    aiFill,
+    submitBatches,
     withConsent,
     clearMarks,
     flushWork,
@@ -701,7 +757,14 @@ export function useAdaptAi(input: AdaptAiInput) {
     const direct = canUndoWorkWrite(workRevision, slot?.result?.revision_id);
     return (
       <AiFieldBar
-        label={descriptionEmpty ? af('btnFill') : af('btnOptimize', { field: af('descLabel') })}
+        note={descAction.rewritesDraft ? af('descRewrites') : af('descShared')}
+        label={
+          descAction.kind === 'fill'
+            ? af('btnFill')
+            : descAction.kind === 'shorten'
+              ? af('btnShorten', { limit: descAction.limit ?? 0 })
+              : af('btnOptimize', { field: af('descLabel') })
+        }
         busy={slot?.status === 'running'}
         disabled={!online || aiSetup.choice === null || aiSetup.support !== 'yes'}
         onPress={runDescription}
@@ -717,13 +780,18 @@ export function useAdaptAi(input: AdaptAiInput) {
    * The AI button (and undo) under a publish-check row (QC-274): the same bars as the adapt
    * page. A row that is already fine shows one only to undo what the AI just wrote there.
    */
-  const renderFixFor = (id: string, level: string): React.JSX.Element | null => {
+  const renderFixFor = (
+    id: string,
+    level: string,
+    placeholders?: number,
+  ): React.JSX.Element | null => {
     const field = id === 'title' || id === 'summary' || id === 'tags' || id === 'cover' ? id : null;
     const bar = fixBarFor({
       id,
       level,
       hasWorkDescription: hasWorkDescription(platform),
       canCover,
+      placeholders,
       ran:
         field === null
           ? descSlot !== undefined
@@ -736,6 +804,9 @@ export function useAdaptAi(input: AdaptAiInput) {
 
   return {
     renderFixFor,
+    videoAsk,
+    confirmVideo,
+    cancelVideo,
     aiSetup,
     aiFill,
     planOpen,

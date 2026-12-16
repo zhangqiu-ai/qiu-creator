@@ -1,17 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { requestStop } from '../src/lib/stopJob.ts';
 import type { AiJobRecord } from '@qiu-creator/contracts';
 import {
   batchKeyName,
+  buildDescriptionRequest,
   buildDocRequest,
+  descriptionAction,
+  descriptionInFillAll,
   buildDraftRequest,
   buildPlanBatches,
   buildTitleRequest,
+  buildWorkFillRequest,
   canUndoWorkWrite,
+  emptyWorkFields,
+  fieldOutcome,
   FillGuard,
   fixBarFor,
   hasCoverSource,
   requestFingerprint,
+  runErrorKey,
   slotStatesFromJob,
   slotsFromTask,
   writtenChars,
@@ -243,6 +251,13 @@ void test('a publish-check row gets the AI bar of its own field only while it ne
   assert.equal(fixBarFor({ ...base, id: 'title', level: 'ok', ran: true }), 'title');
   assert.equal(fixBarFor({ ...base, id: 'cover', level: 'blocking', canCover: false }), null);
   assert.equal(fixBarFor({ ...base, id: 'account', level: 'blocking' }), null);
+  // 【待補充】 left: only the author fixes it, so no AI button; an AI result to undo keeps its bar.
+  assert.equal(fixBarFor({ ...base, id: 'body', level: 'blocking', placeholders: 2 }), null);
+  assert.equal(fixBarFor({ ...base, id: 'title', level: 'blocking', placeholders: 1 }), null);
+  assert.equal(
+    fixBarFor({ ...base, id: 'title', level: 'blocking', placeholders: 1, ran: true }),
+    'title',
+  );
   assert.equal(fixBarFor({ ...base, id: 'images', level: 'blocking' }), null);
 });
 
@@ -363,4 +378,94 @@ void test('the work title is optimized in place with no platform fields', () => 
 
 void test('written characters leave out punctuation and spaces', () => {
   assert.equal(writtenChars('你好， 世界！ ab'), 6);
+});
+
+// 「停止」: what the job wrote stays, the rest goes back to how it was (never shown as failed)
+void test('a stopped job keeps what it wrote and drops the slots it never reached', () => {
+  const names = ['douyin:title', 'douyin:tags'];
+  const stopped = slotStatesFromJob(
+    job('s', {
+      status: 'cancelled',
+      progress: {
+        fields: [
+          { field: 'title', platform: 'douyin', status: 'written' },
+          { field: 'tags', platform: 'douyin', status: 'pending' },
+        ],
+      },
+    } as never),
+    names,
+  );
+  assert.equal(stopped.finished, true);
+  assert.equal(stopped.next['douyin:title']?.status, 'done');
+  assert.equal(stopped.next['douyin:tags'], undefined);
+  assert.deepEqual(stopped.dropped, ['douyin:tags']);
+  const none = slotStatesFromJob(job('n', { status: 'cancelled' }), names);
+  assert.deepEqual(none.dropped, names);
+  assert.deepEqual(none.next, {});
+});
+
+// 「AI 補齊 N 項」 on a picture or video work's create page
+void test('the create page fills only the empty own fields, and asks to upload a video only when told yes', () => {
+  assert.deepEqual(emptyWorkFields({ title: '阳台收成', description: '  ' }), ['description']);
+  assert.deepEqual(emptyWorkFields({ title: '', description: '' }), ['title', 'description']);
+  assert.deepEqual(emptyWorkFields({ title: 'a', description: 'b' }), []);
+  const base = {
+    platform: 'douyin' as const,
+    workRevision: 'r1',
+    fields: ['description' as const],
+    provider: 'openai' as const,
+  };
+  const plain = buildWorkFillRequest(base);
+  assert.equal(plain.only_empty, true);
+  assert.deepEqual(plain.work_fields, ['description']);
+  assert.equal(plain.analyze_video, undefined);
+  assert.deepEqual(buildWorkFillRequest({ ...base, analyze: true }).analyze_video, {
+    upload_confirmed: true,
+  });
+  assert.equal(runErrorKey('source_unavailable', false), 'source_gone');
+});
+
+void test('credits left out of a description are said so', () => {
+  assert.equal(
+    fieldOutcome({ field: 'summary', status: 'written', credits: 'left_out' })?.key,
+    'written_credits_left_out',
+  );
+  assert.equal(
+    fieldOutcome({ field: 'summary', status: 'written', credits: 'added' })?.key,
+    'written',
+  );
+});
+
+void test('a stop request that does not get through is reported, one that finds the job over is not', async () => {
+  const gone = (err: unknown): boolean => err instanceof Error && err.message === 'gone';
+  assert.equal(await requestStop(() => Promise.resolve({}), 'j1', gone), 'ok');
+  assert.equal(await requestStop(() => Promise.reject(new Error('gone')), 'j1', gone), 'ok');
+  assert.equal(await requestStop(() => Promise.reject(new Error('offline')), 'j1', gone), 'failed');
+});
+
+void test('shortening the shared description is announced and never part of fill-all', () => {
+  const long = '字'.repeat(1010);
+  assert.deepEqual(descriptionAction('', 1000), {
+    kind: 'fill',
+    limit: null,
+    rewritesDraft: false,
+  });
+  assert.deepEqual(descriptionAction(long, 1000), {
+    kind: 'shorten',
+    limit: 1000,
+    rewritesDraft: true,
+  });
+  assert.equal(descriptionAction('短短的一段', 1000).rewritesDraft, true);
+  assert.equal(descriptionInFillAll(''), true);
+  assert.equal(descriptionInFillAll(long), false);
+  assert.equal(descriptionInFillAll('一段话'), false);
+  const req = buildDescriptionRequest({
+    platform: 'xiaohongshu',
+    workRevision: 'r1',
+    hasText: true,
+    shorten: 1000,
+    provider: 'openai',
+  });
+  assert.equal(req.instruction, 'shorten');
+  assert.equal(req.target_chars, 1000);
 });

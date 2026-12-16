@@ -8,6 +8,7 @@ import { isDownloadableVideoUrl, suggestVideoFilename } from '../src/lib/videoDo
 import {
   isPlayableVideoAsset,
   loadWorkMediaBundle,
+  withoutUnreadyVideoThumbs,
   stripThumbnailUri,
   type ResolvedWorkAsset,
 } from '../src/lib/workMedia.ts';
@@ -90,6 +91,7 @@ void describe('workMedia video strip helpers', async () => {
                 role: 'body',
                 asset: {
                   id: 'vid-1',
+                  thumbnail_status: 'ready',
                   kind: 'video',
                   display_name: 'Demo Clip',
                   original_name: 'demo-clip.mp4',
@@ -173,5 +175,21 @@ void describe('work type and published status labels across locales', async () =
     assert.equal(workStatusLabel('published'), 'Published');
 
     setSystemLocaleTagsForTesting(null);
+  });
+});
+
+void describe('a video without a thumbnail', async () => {
+  await it('has no thumbnail URL, so it is never taken for a cover', () => {
+    const thumbs = {
+      v1: 'https://mac.local/t/v1',
+      v2: 'https://mac.local/t/v2',
+      i1: 'https://mac.local/t/i1',
+    };
+    const out = withoutUnreadyVideoThumbs(thumbs, [
+      { id: 'v1', kind: 'video', thumbnail_status: 'none' },
+      { id: 'v2', kind: 'video', thumbnail_status: 'ready' },
+      { id: 'i1', kind: 'image', thumbnail_status: 'pending' },
+    ]);
+    assert.deepEqual(out, { v2: 'https://mac.local/t/v2', i1: 'https://mac.local/t/i1' });
   });
 });

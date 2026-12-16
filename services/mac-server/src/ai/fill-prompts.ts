@@ -38,8 +38,10 @@ export type FillAsk = Slot & {
   credits?: boolean;
 };
 
-/** Why a value has to be written again: a rule, or the wrong language. */
-export type Problem = Omit<RuleViolation, 'kind'> & { kind: RuleViolation['kind'] | 'language' };
+/** Why a value has to be written again: a rule, the wrong language, or its lines run together. */
+export type Problem = Omit<RuleViolation, 'kind'> & {
+  kind: RuleViolation['kind'] | 'language' | 'layout';
+};
 
 export type RewriteAsk = FillAsk & {
   /** What came back, as written; empty when nothing usable did. */
@@ -66,6 +68,18 @@ function limitOf(ask: FillAsk): number | null {
   return max === Infinity ? null : max;
 }
 
+const linesOf = (text: string): number => text.split('\n').filter((l) => l.trim() !== '').length;
+
+/**
+ * 縮短 a description written in several lines: its paragraphs, lists, headings,
+ * emoji and hashtags are the author's layout and stay.
+ */
+const keepsLayout = (ask: FillAsk): ask is FillAsk & { current: string } =>
+  ask.field === 'description' &&
+  ask.mode === 'shorten' &&
+  ask.current !== undefined &&
+  linesOf(ask.current) > 1;
+
 const words = (text: string): number => text.match(/[A-Za-z][A-Za-z'’-]*/g)?.length ?? 0;
 const han = (text: string): number => text.match(/\p{Script=Han}/gu)?.length ?? 0;
 
@@ -91,6 +105,11 @@ export function problemOf(
   const actual = typeof value === 'string' ? charCount(value.trim()) : value.length;
   if (actual === 0) return { kind: 'empty', limit: null, actual };
   if (wrongLanguage(value, language)) return { kind: 'language', limit: null, actual };
+  if (keepsLayout(ask) && typeof value === 'string' && linesOf(value) === 1) {
+    // `...` is no text at all.
+    if (!/[\p{L}\p{N}]/u.test(value)) return { kind: 'empty', limit: null, actual };
+    return { kind: 'layout', limit: null, actual };
+  }
   if (ask.platform !== 'work') {
     return ruleViolation(ask.platform, ask.field, value, {
       ...(ask.workType === undefined ? {} : { workType: ask.workType }),
@@ -135,6 +154,13 @@ function lengthLine(ask: FillAsk): string {
   if (rule === null) return '';
   const unit = field === 'tags' ? '個' : '字';
   const max = limitOf(ask);
+  if (keepsLayout(ask) && max !== null) {
+    // How much to cut, not a range to hit: models that think count character by
+    // character until they run out of room, and the others cut too little.
+    const has = lengthOf(field, ask.current);
+    const cut = has - Math.round(Math.min(max * 0.88, has * 0.9));
+    return `目前約 ${String(has)} 字，刪掉大約 ${String(cut)} 字的內容，刪完不超過 ${String(max)} 字。估計就好，不要逐字計數，字數由程式核對`;
+  }
   // 縮短: what to aim for follows from how long it is now, not from the platform.
   const now = mode === 'shorten' && current !== undefined ? lengthOf(field, current) : null;
   const aim = now === null ? rule.target : [Math.ceil(now * 0.5), Math.ceil(now * 0.75)];
@@ -164,15 +190,23 @@ const MODES: Readonly<Record<Exclude<FillMode, 'fill'>, string>> = {
     '換一個：從另一個切入點重寫，開頭和句式都要和目前的明顯不同；標籤則換成另一組同樣常用的搜尋詞',
 };
 
+const KEEP_LAYOUT =
+  '把目前的文字縮短，版面照原樣：原有的換行、分段、清單、小標、表情符號和話題標籤（#）都留著，每一段、每一個小標和清單項目都還在自己的行上，字串裡用 \\n 換行；不放話題標籤的規則不適用於作者原有的標籤。只刪掉次要的句子和修飾詞，其餘照原文寫，不要改成摘要，不加新內容。刪夠就停，不要多刪';
+
 function askLines(ask: FillAsk): string[] {
   const { field, mode, current } = ask;
   const rule = ruleOf(ask);
   if (rule === null) return [];
   return [
-    `- ${field}（${fieldName(ask)}）：${lengthLine(ask)}。${rule.format}。${ask.credits === true ? '配樂與授權說明由程式附在後面，不要寫。' : ''}`,
+    `- ${field}（${fieldName(ask)}）：${lengthLine(ask)}。${keepsLayout(ask) ? '' : `${rule.format}。`}${ask.credits === true ? '配樂與授權說明由程式附在後面，不要寫。' : ''}`,
     ...(mode === 'fill' || current === undefined
       ? []
-      : [`  任務：${MODES[mode]}。`, '  <目前>', current, '  </目前>']),
+      : [
+          `  任務：${keepsLayout(ask) ? KEEP_LAYOUT : MODES[mode]}。`,
+          '  <目前>',
+          current,
+          '  </目前>',
+        ]),
   ];
 }
 
@@ -248,6 +282,8 @@ function problem(field: Slot['field'], v: Problem): string {
       return '沒有寫出可用的內容，請重寫';
     case 'language':
       return '語言不對，請依規則指定的語言整段重寫，不要逐字翻譯產品名稱';
+    case 'layout':
+      return '原文有分段和換行，你把它們接成了一行。從 <目前> 的原文重做一次，換行和分段照留';
     case 'too_long':
     case 'too_many':
       return `實際 ${String(v.actual)} ${unit}，上限 ${limit} ${unit}，至少要減 ${String(v.actual - (v.limit ?? 0))} ${unit}`;
@@ -275,9 +311,18 @@ export function rewritePrompt(
       ...asks
         .filter((a) => a.platform === p)
         .flatMap((a) => [
-          ...askLines({ ...a, mode: 'fill' }),
           `  問題：${problem(a.field, a.violation)}。`,
-          ...(a.wrote === '' ? [] : ['  <目前>', a.wrote, '  </目前>']),
+          ...(keepsLayout(a)
+            ? // Lines that are gone can only come back from the author's own text.
+              askLines(
+                a.violation.kind === 'layout' || linesOf(a.wrote) < 2
+                  ? a
+                  : { ...a, current: a.wrote },
+              )
+            : [
+                ...askLines({ ...a, mode: 'fill' }),
+                ...(a.wrote === '' ? [] : ['  <目前>', a.wrote, '  </目前>']),
+              ]),
         ]),
     ]),
     '',
@@ -320,5 +365,8 @@ export function fillSchema(asks: readonly FillAsk[]): Record<string, unknown> {
 /** How long the answer can get; `outputLimit` adds the room for thinking. */
 export function fillOutputTokens(asks: readonly FillAsk[]): number {
   const size = { title: 120, summary: 600, tags: 160, description: 1200 } as const;
-  return 512 + asks.reduce((n, a) => n + size[a.field], 0);
+  // Picking what to cut takes a model that thinks longer than writing anew: more room
+  // than a first answer cut off, which is paid for and no use.
+  const picking = asks.some(keepsLayout) ? 4096 : 0;
+  return 512 + picking + asks.reduce((n, a) => n + size[a.field], 0);
 }

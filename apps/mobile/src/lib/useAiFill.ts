@@ -1,5 +1,6 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import { ApiError } from '@qiu-creator/api-client';
+import { requestStop, type StopState } from './stopJob.ts';
 import type { AiJobRecord, Platform } from '@qiu-creator/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -61,6 +62,10 @@ export function useAiFill(input: {
   run: FillRun | null;
   running: boolean;
   submit: (batches: readonly FillBatch[]) => Promise<void>;
+  /** 「停止」: cancel the running job; what it already wrote stays (and can be undone). */
+  stop: () => void;
+  /** `stopping` from the press until the job ends; `failed` when the request did not get through. */
+  stopState: StopState;
   dismiss: () => void;
 } {
   const { client, workId, online, supported, onWritten } = input;
@@ -80,9 +85,12 @@ export function useAiFill(input: {
 
   const apply = useCallback(
     (job: AiJobRecord, names: readonly string[], offset = 0, all = names) => {
-      const { next, done, finished, before, beforeWork } = slotStatesFromJob(job, names);
+      const { next, done, finished, dropped, before, beforeWork } = slotStatesFromJob(job, names);
       if (!alive.current) return finished;
-      setSlots((prev) => ({ ...prev, ...next }));
+      setSlots((prev) => {
+        const merged = { ...prev, ...next };
+        return Object.fromEntries(Object.entries(merged).filter(([k]) => !dropped.includes(k)));
+      });
       setRun({
         jobId: job.id,
         slots: all,
@@ -90,7 +98,7 @@ export function useAiFill(input: {
         beforeWork,
         finished,
         error:
-          finished && job.status !== 'succeeded'
+          finished && job.status !== 'succeeded' && job.status !== 'cancelled'
             ? runErrorKey(job.error_code ?? null, false)
             : null,
         errorDetail: job.error_detail ?? undefined,
@@ -295,6 +303,24 @@ export function useAiFill(input: {
     setSlots({});
   }, []);
 
+  const [stopState, setStopState] = useState<StopState>('idle');
+  const stopJobId = run?.finished === true ? null : (run?.jobId ?? null);
+  useEffect(() => {
+    // A new job, or none: the last stop no longer applies.
+    setStopState('idle');
+  }, [stopJobId]);
+  const stop = useCallback(() => {
+    if (stopJobId === null || stopState === 'stopping') return;
+    setStopState('stopping');
+    void requestStop(
+      (id) => client.ai.cancel(id),
+      stopJobId,
+      (err) => err instanceof ApiError && (err.status === 404 || err.status === 409),
+    ).then((out) => {
+      if (alive.current && out === 'failed') setStopState('failed');
+    });
+  }, [client, stopJobId, stopState]);
+
   const running = Object.values(slots).some((s) => s.status === 'running');
-  return { slots, run, running, submit, dismiss };
+  return { slots, run, running, submit, stop, stopState, dismiss };
 }

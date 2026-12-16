@@ -174,11 +174,44 @@ export function platformState(
   return { fields, only: { field: first, over: over !== null && over > 0 ? over : null } };
 }
 
+/** Whether the work's own description is a gap on its platform: empty, or past the limit by `over`. */
+export function descriptionGapOf(
+  text: string,
+  limit: number | null,
+): { gap: boolean; over: number } {
+  const n = count(text);
+  if (n === 0) return { gap: true, over: 0 };
+  if (limit !== null && n > limit) return { gap: true, over: n - limit };
+  return { gap: false, over: 0 };
+}
+
+/**
+ * What the AI button under the work's own description (an image post's text) does: write it
+ * when empty, shorten it to the limit when over, else polish it. The last two rewrite the
+ * draft every platform shares, so the screen says so before the press.
+ */
+export function descriptionAction(
+  text: string,
+  limit: number | null,
+): { kind: 'fill' | 'optimize' | 'shorten'; limit: number | null; rewritesDraft: boolean } {
+  const n = count(text);
+  if (n === 0) return { kind: 'fill', limit: null, rewritesDraft: false };
+  if (limit !== null && n > limit) return { kind: 'shorten', limit, rewritesDraft: true };
+  return { kind: 'optimize', limit: null, rewritesDraft: true };
+}
+
+/** 「AI 補齊／修好 N 項」 only ever writes an empty shared description, never rewrites a typed one. */
+export function descriptionInFillAll(text: string): boolean {
+  return count(text) === 0;
+}
+
 /** The request that writes the work's own description (image works; 小紅書 posts it), shared by every platform. */
 export function buildDescriptionRequest(input: {
   platform: Platform;
   workRevision: string;
   hasText: boolean;
+  /** Shorten to this many characters (explicit, one press). */
+  shorten?: number | null | undefined;
   provider: AiProvider;
   model?: string | undefined;
   language?: ExtractPublishDataRequest['language'];
@@ -188,11 +221,53 @@ export function buildDescriptionRequest(input: {
     targets: [],
     work_fields: ['description'],
     base_revision: input.workRevision,
-    ...(input.hasText ? { instruction: 'optimize' as const, explicit: true } : {}),
+    ...(input.shorten !== undefined && input.shorten !== null
+      ? { instruction: 'shorten' as const, explicit: true, target_chars: input.shorten }
+      : input.hasText
+        ? { instruction: 'optimize' as const, explicit: true }
+        : {}),
     provider: input.provider,
     ...(input.model !== undefined ? { model: input.model } : {}),
     ...(input.language !== undefined ? { language: input.language } : {}),
   };
+}
+
+/**
+ * 「AI 補齊 N 項」 on the create page of a picture or video work: the work's own title and
+ * description, only the empty ones. A video is looked at only when the user agreed to its
+ * upload this time (`analyze`); that agreement is never kept for the next run.
+ */
+export function buildWorkFillRequest(input: {
+  platform: Platform;
+  workRevision: string;
+  fields: readonly ('title' | 'description')[];
+  provider: AiProvider;
+  model?: string | undefined;
+  language?: ExtractPublishDataRequest['language'];
+  analyze?: boolean | undefined;
+}): ExtractPublishDataRequest {
+  return {
+    platform: input.platform,
+    targets: [],
+    work_fields: [...input.fields],
+    base_revision: input.workRevision,
+    only_empty: true,
+    provider: input.provider,
+    ...(input.model !== undefined ? { model: input.model } : {}),
+    ...(input.language !== undefined ? { language: input.language } : {}),
+    ...(input.analyze === true ? { analyze_video: { upload_confirmed: true as const } } : {}),
+  };
+}
+
+/** Which of the work's own text fields are still empty, for 「AI 補齊 N 項」. */
+export function emptyWorkFields(input: {
+  title: string;
+  description: string;
+}): ('title' | 'description')[] {
+  const out: ('title' | 'description')[] = [];
+  if (input.title.trim() === '') out.push('title');
+  if (input.description.trim() === '') out.push('description');
+  return out;
 }
 
 /** The request for 「AI 補齊」 over several platforms: only what is missing, nothing the user wrote. */
@@ -226,6 +301,7 @@ export function buildFillAllRequest(input: {
 export type OutcomeKey =
   | 'written'
   | 'written_over_target'
+  | 'written_credits_left_out'
   | 'unchanged_same'
   | 'unchanged_no_image'
   | 'skipped_user_edited'
@@ -258,6 +334,8 @@ export interface FieldRow {
   /** A work-field write: the work revision it made (undo is only direct while it is still current). */
   revision_id?: string | null | undefined;
   over_target?: boolean | undefined;
+  /** 抖音／視頻號 description: the work's music credits were added or left out. */
+  credits?: 'added' | 'left_out' | undefined;
   limit?: number | undefined;
   actual?: number | undefined;
 }
@@ -274,6 +352,7 @@ export function fieldOutcome(result: FieldRow): FieldOutcome | null {
     case 'running':
       return null;
     case 'written':
+      if (result.credits === 'left_out') return { key: 'written_credits_left_out', tone: 'ok' };
       return result.over_target === true
         ? { key: 'written_over_target', tone: 'ok', ...extra }
         : { key: 'written', tone: 'ok' };
@@ -311,6 +390,7 @@ export type RunErrorKey =
   | 'budget'
   | 'timeout'
   | 'busy'
+  | 'source_gone'
   | 'bad_key'
   | 'blocked'
   | 'offline'
@@ -341,6 +421,9 @@ export function runErrorKey(code: string | null, offline: boolean): RunErrorKey 
       return 'busy';
     case 'content_blocked':
       return 'blocked';
+    case 'source_unavailable':
+    case 'file_processing_failed':
+      return 'source_gone';
     case 'ai_budget_exceeded':
     case 'budget_exceeded':
       return 'budget';
@@ -609,10 +692,13 @@ export function slotStatesFromJob(
   next: Record<string, SlotState>;
   done: number;
   finished: boolean;
+  /** Stopped by the user: slots it never wrote go back to how they were (not shown as failed). */
+  dropped: string[];
   before: Partial<Record<Platform, number>>;
   beforeWork: string | undefined;
 } {
   const { fields, workFields, before, beforeWork } = resultOf(job);
+  const dropped: string[] = [];
   const live = job.progress?.fields ?? [];
   const rows: readonly FieldRow[] = fields.length > 0 ? fields : live;
   const liveWork = (job.progress as { work_fields?: FieldRow[] } | null | undefined)?.work_fields;
@@ -632,6 +718,10 @@ export function slotStatesFromJob(
         continue;
       }
       done += 1;
+      if (job.status === 'cancelled') {
+        dropped.push(name);
+        continue;
+      }
       next[name] =
         job.status === 'succeeded'
           ? { status: 'done', result: { field, status: 'unchanged', reason: 'same' } }
@@ -642,6 +732,11 @@ export function slotStatesFromJob(
       continue;
     }
     if (row.status === 'pending' || row.status === 'running') {
+      if (job.status === 'cancelled') {
+        done += 1;
+        dropped.push(name);
+        continue;
+      }
       next[name] = { status: 'running' };
       continue;
     }
@@ -656,7 +751,7 @@ export function slotStatesFromJob(
       ...(platform === 'work' && beforeWork !== undefined ? { beforeWork } : {}),
     };
   }
-  return { next, done, finished, before, beforeWork };
+  return { next, done, finished, dropped, before, beforeWork };
 }
 
 /**
@@ -671,8 +766,11 @@ export function fixBarFor(args: {
   canCover: boolean;
   /** The field (or description) has an AI result still to undo. */
   ran: boolean;
+  /** 【待補充】 left in the field: only the author can fill those, so the AI button stays away. */
+  placeholders?: number | undefined;
 }): 'title' | 'summary' | 'tags' | 'cover' | 'description' | null {
   const { id, level, ran } = args;
+  if (args.placeholders !== undefined && args.placeholders > 0 && !ran) return null;
   if (id === 'body') {
     return args.hasWorkDescription && (level !== 'ok' || ran) ? 'description' : null;
   }

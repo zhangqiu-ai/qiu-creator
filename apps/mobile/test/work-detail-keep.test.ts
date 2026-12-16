@@ -30,7 +30,7 @@ const KEPT: readonly (readonly [string, string])[] = [
   ['offline draft flush', 'flushOfflineDrafts'],
   ['markdown format toolbar', '<MarkdownToolbar'],
   ['platform switcher', '<AdaptPlatformRow'],
-  ['publish check fixed in place', 'renderFixFor(item.id, item.level)'],
+  ['publish check fixed in place', 'renderFixFor(item.id, item.level, item.placeholders)'],
   ['publish check go-fix kept', 'onJumpToAdapt={handleJumpToAdapt}'],
   ['create page AI note with undo', '<AiNoteLine'],
   ['create page doc sheet', '<AiDocSheet'],
