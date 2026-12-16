@@ -24,7 +24,7 @@ import {
   type FieldHow,
   type FillRow,
 } from '../src/renderer/publish/fill-model.js';
-import type { PublishValues } from '../src/renderer/publish/publish-model.js';
+import { gapsOf, type PublishValues } from '../src/renderer/publish/publish-model.js';
 
 /** QC-268 AI 補齊: what the list ticks, the requests it makes, and several requests as one run. */
 
@@ -53,6 +53,21 @@ const row = (rows: FillRow[], field: string): FillRow => {
 };
 
 describe('what AI 補齊 ticks', () => {
+  it('takes 未命名 for no title on every platform, as 創作 and the checklist do', () => {
+    for (const title of ['未命名', ' Untitled ', ''])
+      for (const platform of ['xiaohongshu', 'wechat_mp', 'douyin', 'wechat_channels'] as const) {
+        const v = values({ title });
+        const t = row(fillRows(platform, v, {}, true), 'title');
+        expect(t).toMatchObject({ need: 'empty', count: 0 });
+        expect(isPicked(t, none)).toBe(true);
+        expect(gapsOf(platform, v).map((g) => g.field)).toContain('title');
+        valid(asksFor([t], BASE, null)[0] as FillAsk);
+      }
+    // A title that only contains the word is the person's.
+    const named = values({ title: '未命名的夏天' });
+    expect(row(fillRows('douyin', named, {}, true), 'title').need).toBeNull();
+  });
+
   it('ticks what is empty or too long, never what the person wrote, nor what is fine', () => {
     const rows = fillRows(
       'wechat_channels',

@@ -885,10 +885,10 @@ function FormHead({
             (gaps.length > 0
               ? t('workV2.gapsLead', { count: gaps.length })
               : line === null && (
-                  <>
+                  <span className="pd-gaps__ok">
                     <Icon name="check" size={13} />
                     {t('workV2.gapsNoneLong')}
-                  </>
+                  </span>
                 ))}
           {(line?.running === true ? [] : gaps).map((g, i) => (
             <span key={g.field}>

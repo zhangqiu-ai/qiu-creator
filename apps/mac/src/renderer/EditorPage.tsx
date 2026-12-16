@@ -28,7 +28,7 @@ import {
   type RefObject,
 } from 'react';
 import { codeText, t, useLocale } from './i18n.js';
-import { isUntitled } from './work-text.js';
+import { isUntitled } from '@qiu-creator/contracts';
 import { useArticleAi } from './create/ArticleAi.js';
 import { OwnPlace } from './create/OwnFields.js';
 import { PlatformCounts } from './create/PlatformCounts.js';
@@ -1643,18 +1643,20 @@ function SessionEditor({
                   editor.current?.focus();
                 }}
               >
-                {!reference && !untitled && (
+                {!reference && !(untitled && bodyEmpty) && (
                   <div className="own-foot own-foot--title">
                     {!textOff && !bodyEmpty && <OwnPlace workId={work.id} slot="title" />}
-                    <PlatformCounts
-                      counts={titleCounts(state.draft.title).filter((c) => c.over)}
-                      onOpen={(platform) => {
-                        const frame = workFrame();
-                        frame.askPlatform(work.id, platform);
-                        frame.setMode(work.id, 'adapt');
-                      }}
-                      label={t('imagePost.titleCounts')}
-                    />
+                    {!untitled && (
+                      <PlatformCounts
+                        counts={titleCounts(state.draft.title).filter((c) => c.over)}
+                        onOpen={(platform) => {
+                          const frame = workFrame();
+                          frame.askPlatform(work.id, platform);
+                          frame.setMode(work.id, 'adapt');
+                        }}
+                        label={t('imagePost.titleCounts')}
+                      />
+                    )}
                   </div>
                 )}
                 {!reference && articleAi.note}

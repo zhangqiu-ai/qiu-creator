@@ -280,7 +280,7 @@ test('視頻：選視頻、播放與 ←→、截取封面、共用與抖音文�
     await side(page)
       .locator('.vw__sugg')
       .filter({ hasText: '早上七點前的竹林' })
-      .getByRole('button', { name: '採用' })
+      .getByRole('button', { name: V2 ? '用作描述' : '採用' })
       .click();
     await expect(page.getByRole('dialog', { name: '採用簡介建議' })).toHaveCount(0);
     await expect(

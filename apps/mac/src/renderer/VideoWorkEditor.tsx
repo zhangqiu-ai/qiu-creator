@@ -72,7 +72,7 @@ import {
 } from './video-work.js';
 import { WorkSession, type Draft, type SaveError } from './work-session.js';
 import { isV2 } from './shell.js';
-import { isUntitled } from './work-text.js';
+import { isUntitled } from '@qiu-creator/contracts';
 import { OwnPlace } from './create/OwnFields.js';
 import { PlatformCounts } from './create/PlatformCounts.js';
 import { useWorkFrameOf, workFrame, type AdaptAi } from './work-v2.js';

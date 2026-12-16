@@ -292,11 +292,22 @@ const FIELD_LABELS: Readonly<
   en: { title: 'title', summary: 'summary', tags: 'tags' },
 };
 
+/** 摘要 is 公眾號's word; the other platforms call the same field 描述. */
+function fieldLabel(
+  field: ConversationVariantField,
+  platform: Platform,
+  language: AiConcreteLanguage,
+): string {
+  if (field === 'summary' && platform !== 'wechat_mp')
+    return language === 'en' ? 'description' : '描述';
+  return FIELD_LABELS[language][field];
+}
+
 /** The target's name in a status line (「開場」, 「小紅書標題」). */
 export function targetLabel(target: ConversationTarget, language: AiConcreteLanguage): string {
   if (target.kind === 'variant') {
     const platform = PLATFORM_LABELS[language][target.platform];
-    const field = FIELD_LABELS[language][target.field];
+    const field = fieldLabel(target.field, target.platform, language);
     return language === 'en' ? `the ${platform} ${field}` : `${platform}${field}`;
   }
   if (target.label !== undefined) return target.label;
@@ -428,21 +439,23 @@ export function extractedLine(
   language: AiConcreteLanguage,
 ): string {
   const workLabel = { 'zh-Hant': '作品', 'zh-Hans': '作品', en: 'Work' }[language];
-  const fieldLabel = (field: PublishField | WorkTextField): string => {
+  const labelOf = (field: PublishField | WorkTextField): string => {
     if (field === 'cover') return { 'zh-Hant': '封面', 'zh-Hans': '封面', en: 'cover' }[language];
     // Only 公眾號 calls it 摘要.
     if (field === 'description') return language === 'en' ? 'description' : '描述';
     return FIELD_LABELS[language][field];
   };
   const name = (owner: string, field: PublishField | WorkTextField): string =>
-    language === 'en' ? `${owner} ${fieldLabel(field)}` : `${owner}${fieldLabel(field)}`;
+    language === 'en' ? `${owner} ${labelOf(field)}` : `${owner}${labelOf(field)}`;
   const all = [
     ...(result.work_fields ?? []).map((f) => ({ ...f, label: name(workLabel, f.field) })),
     ...result.fields.map((f) => ({
       ...f,
       label: name(
         PLATFORM_LABELS[language][f.platform ?? result.platform],
-        f.field === 'summary' && f.platform !== 'wechat_mp' ? 'description' : f.field,
+        f.field === 'summary' && (f.platform ?? result.platform) !== 'wechat_mp'
+          ? 'description'
+          : f.field,
       ),
     })),
   ];

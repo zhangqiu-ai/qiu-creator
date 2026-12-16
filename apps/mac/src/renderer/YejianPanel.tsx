@@ -136,6 +136,13 @@ const COMMAND_LABEL: Record<CommandKey, Parameters<typeof t>[0]> = {
   check: 'yejian.cmdCheck',
   locateBody: 'yejian.cmdLocateBody',
 };
+/** A command as this platform names its fields: 摘要 on 公眾號, 描述 on the others. */
+const commandLabel = (key: CommandKey, platform: Platform | null): string =>
+  t(
+    key === 'shortSummary' && platform !== 'wechat_mp'
+      ? 'yejian.cmdShortDescription'
+      : COMMAND_LABEL[key],
+  );
 const COMMAND_DESC: Record<CommandKey, Parameters<typeof t>[0]> = {
   polish: 'yejian.cmdPolishD',
   shorten: 'yejian.cmdShortenD',
@@ -212,7 +219,7 @@ function commandText(
 ): string {
   if (command === null) return '';
   const own = fieldCommand(command.name, target);
-  if (own !== null) return t(COMMAND_LABEL[own]);
+  if (own !== null) return commandLabel(own, target.kind === 'variant' ? target.platform : null);
   switch (command.name) {
     case 'polish':
     case 'shorten':
@@ -745,7 +752,7 @@ export function YejianPanel(props: YejianPanelProps) {
       const head = v.split(/\s/u)[0] ?? '';
       const rest = v.slice(head.length).trim();
       const key = (Object.keys(COMMAND_LABEL) as CommandKey[]).find(
-        (k) => t(COMMAND_LABEL[k]) === head,
+        (k) => t(COMMAND_LABEL[k]) === head || commandLabel(k, null) === head,
       );
       if (key !== undefined) {
         runCommand(key, rest);
@@ -1520,7 +1527,7 @@ export function YejianPanel(props: YejianPanelProps) {
                 runCommand(k, '');
               }}
             >
-              {t(COMMAND_LABEL[k])}
+              {commandLabel(k, shown.platform ?? platform)}
             </button>
           ))}
         </div>

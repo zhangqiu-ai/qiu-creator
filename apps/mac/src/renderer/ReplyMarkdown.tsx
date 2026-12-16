@@ -1,6 +1,7 @@
 import { parseMarkdown } from '@qiu-creator/markdown-editor-web';
 import { useMemo, type ReactNode } from 'react';
 import { renderMarkdown } from './MarkdownReader.js';
+import { joinBold, withoutJoiner } from './reply-bold.js';
 
 /**
  * A reply of the AI laid out: emphasis, lists, code, quotes. As in the reader, everything is
@@ -13,19 +14,23 @@ export function ReplyMarkdown({
   text: string;
   renderText: (value: string) => ReactNode;
 }) {
-  const tree = useMemo(() => {
+  const shown = useMemo(() => {
     try {
-      return parseMarkdown(text);
+      const source = joinBold(text);
+      return { source, tree: parseMarkdown(source) };
     } catch {
       return null;
     }
   }, [text]);
   return (
     <div className="yj-md">
-      {tree === null ? (
+      {shown === null ? (
         <p>{renderText(text)}</p>
       ) : (
-        renderMarkdown(tree, { source: text, renderText })
+        renderMarkdown(shown.tree, {
+          source: shown.source,
+          renderText: (value) => renderText(withoutJoiner(value)),
+        })
       )}
     </div>
   );

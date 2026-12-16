@@ -731,7 +731,11 @@
   font-size: 13px;
   line-height: 20px;
 }
-:root[data-shell='v2'] .pd-gaps > .icon {
+:root[data-shell='v2'] .pd-gaps__ok {
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .pd-gaps__ok > .icon {
+  display: inline-block;
   margin-right: 4px;
   vertical-align: -2px;
 }

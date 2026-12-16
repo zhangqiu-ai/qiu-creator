@@ -1,5 +1,6 @@
 import {
   charCount,
+  isUntitled,
   placeholderCount,
   WORK_TEXT_RULES,
   type Platform,
@@ -98,7 +99,8 @@ export function fillRows(
   hasPictures: boolean,
 ): FillRow[] {
   return fieldsShown(platform, v).map((field) => {
-    const count = sizeOf(field, v);
+    // A work nobody named passes 未命名 on: no title here either.
+    const count = field === 'title' && isUntitled(v.title) ? 0 : sizeOf(field, v);
     const limit = limitOf(platform, field, v);
     const own =
       field === 'summary' && v.description !== undefined ? ('description' as const) : null;
