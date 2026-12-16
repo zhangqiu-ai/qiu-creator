@@ -6,7 +6,7 @@ import type {
   VariantView,
   WorkDetail,
 } from '@qiu-creator/contracts';
-import { PLATFORM_LIMITS } from '@qiu-creator/contracts';
+import { imagesLimit, PLATFORM_LIMITS } from '@qiu-creator/contracts';
 import { buildPreviewModel, deriveWorkVariantBody } from '@qiu-creator/platform-preview';
 import type { WechatThemeId } from '@qiu-creator/platform-preview/wechat';
 import { Image } from 'expo-image';
@@ -85,6 +85,7 @@ import {
   type WorkMediaBundle,
 } from '../lib/workMedia';
 import { AiFieldBar, AiFillSheet } from '../components/AiFillParts';
+import { ImageGrid, MediaCard, VideoAskSheet, VideoCard } from '../components/CreateMediaParts';
 import {
   AiBriefCard,
   AiDocSheet,
@@ -98,6 +99,7 @@ import { af } from '../i18n/aiFill';
 import {
   buildDraftRequest,
   canUndoWorkWrite,
+  emptyWorkFields,
   fieldOutcome,
   parseTags,
   writtenChars,
@@ -483,9 +485,31 @@ export function WorkDetailScreen({
     },
     setError,
   });
+  const mediaPage = work !== null && work.type !== 'article' && editorMode === 'visual';
+  const missingFields = emptyWorkFields({ title: titleDraft, description: bodyDraft });
+  const countsOf = (text: string, limitOf: (p: CreatorPlatform) => number | null) =>
+    platformsForWorkType(work?.type ?? 'image').flatMap((platform) => {
+      const limit = limitOf(platform);
+      return limit === null ? [] : [{ platform, count: Array.from(text).length, limit }];
+    });
+  const titleCounts = countsOf(titleDraft, (p) => PLATFORM_LIMITS[p].titleMaxChars);
+  // A picture post on 小紅書 has no summary: its text is the description, up to its body limit.
+  const descCounts = countsOf(bodyDraft, (p) =>
+    p === 'xiaohongshu' && work?.type === 'image'
+      ? PLATFORM_LIMITS[p].bodyMaxChars
+      : PLATFORM_LIMITS[p].summaryMaxChars,
+  );
+  const imageCounts = platformsForWorkType('image').map((platform) => ({
+    platform,
+    count: mediaBundle.assets.filter((a) => a.kind === 'image').length,
+    limit: imagesLimit(platform, 'image'),
+  }));
   const articleBlank = work?.type === 'article' && displayBody(bodyDraft, titleDraft).trim() === '';
   const draftModel = createAi.aiSetup.choice;
   const draftRevision = work?.current_revision_id ?? null;
+  // The brief card (blank article) and the cards of a picture or video work stand in for the text view.
+  const hideBody =
+    mediaPage || (editorMode === 'visual' && articleBlank && createAi.aiSetup.support === 'yes');
   useEffect(() => {
     if (stage !== 'create' || !articleBlank || draftModel === null || draftRevision === null) {
       return;
@@ -1149,17 +1173,6 @@ export function WorkDetailScreen({
   /** The running line and the run's own error, above the fields (adapt and publish). */
   const renderAiNotices = (): React.JSX.Element => (
     <>
-      {aiFill.running && aiFill.run !== null && (
-        <Text style={[styles.aiProgress, { color: colors.ink2 }]} accessibilityLiveRegion="polite">
-          {af('progress', {
-            platform: platformLabel(platform),
-            at: aiFill.run.at,
-            total: aiFill.run.slots.length,
-          })}
-          {'\n'}
-          {af('backgroundNote')}
-        </Text>
-      )}
       {aiFill.run?.error !== null && aiFill.run?.error !== undefined && !aiFill.running && (
         <View
           style={[styles.aiError, { backgroundColor: colors.surface, borderColor: colors.line }]}
@@ -1183,8 +1196,19 @@ export function WorkDetailScreen({
           {af('errOldMac')}
         </Text>
       )}
-      {(fillCount > 0 || othersNeed) && aiSetup.support === 'yes' && (
+      {(fillCount > 0 || othersNeed || aiFill.running) && aiSetup.support === 'yes' && (
         <AdaptBottomBar
+          busyLabel={
+            aiFill.running && aiFill.run !== null
+              ? af('progress', {
+                  platform: platformLabel(platform),
+                  at: aiFill.run.at,
+                  total: aiFill.run.slots.length,
+                })
+              : undefined
+          }
+          onStop={aiFill.run?.jobId != null ? aiFill.stop : undefined}
+          stopLabel={af('btnStop')}
           label={
             aiFill.running
               ? af('btnBusy')
@@ -1518,51 +1542,131 @@ export function WorkDetailScreen({
                     <StatusBadge status={work.status} />
                   </Pressable>
                 </View>
-                <TextInput
-                  value={titleDraft}
-                  onChangeText={(text) => {
-                    if (work.type === 'article') {
-                      setBodyDraft((value) =>
-                        renameBodyHeading(
-                          value,
-                          titleDraft.trim() || work.title,
-                          text.trim() || work.title,
-                        ),
-                      );
-                    }
-                    setTitleDraft(text);
-                    setDirty(true);
-                    setSaveStateKey('mobile.saveUnsaved');
-                  }}
-                  placeholder={t('mobile.editorTitlePlaceholder')}
-                  placeholderTextColor={colors.ink3}
-                  style={[styles.docTitleInput, { color: colors.ink }]}
-                  multiline
-                />
-                <View
-                  style={[
-                    styles.titleRule,
-                    { backgroundColor: colors.line, height: theme.hairline },
-                  ]}
-                />
-                {!articleBlank && createAi.aiSetup.support !== 'no' && renderWorkBar('title')}
+                {mediaPage ? (
+                  <>
+                    {work.type === 'image' && (
+                      <MediaCard label={af('pictures')} counts={imageCounts}>
+                        <ImageGrid
+                          assets={mediaBundle.assets.filter((a) => a.kind === 'image')}
+                          onPressAsset={(asset) => {
+                            handlePressStripAsset(asset);
+                          }}
+                          onAdd={() => {
+                            setInsertModalOpen(true);
+                          }}
+                        />
+                      </MediaCard>
+                    )}
+                    {work.type === 'video' && (
+                      <VideoCard
+                        asset={mediaBundle.assets.find((a) => a.kind === 'video') ?? null}
+                        onPlay={() => {
+                          const video = mediaBundle.assets.find((a) => a.kind === 'video');
+                          if (video !== undefined) handlePressStripAsset(video);
+                        }}
+                      />
+                    )}
+                    {work.type === 'video' && (
+                      <WorkAssetsStrip
+                        key={work.id}
+                        workId={work.id}
+                        assets={mediaBundle.assets}
+                        loading={mediaLoading}
+                        onPressAsset={(asset) => {
+                          handlePressStripAsset(asset);
+                        }}
+                        onPressInsert={() => {
+                          setInsertModalOpen(true);
+                        }}
+                      />
+                    )}
+                    <MediaCard label={af('fieldTitleCard')} counts={titleCounts}>
+                      <TextInput
+                        value={titleDraft}
+                        onChangeText={(text) => {
+                          setTitleDraft(text);
+                          setDirty(true);
+                          setSaveStateKey('mobile.saveUnsaved');
+                        }}
+                        placeholder={t('mobile.editorTitlePlaceholder')}
+                        placeholderTextColor={colors.ink3}
+                        style={[styles.mediaTitleInput, { color: colors.ink }]}
+                        multiline
+                      />
+                      {createAi.aiSetup.support !== 'no' && renderWorkBar('title')}
+                    </MediaCard>
+                    <MediaCard label={af('descLabel')} counts={descCounts}>
+                      <TextInput
+                        value={bodyDraft}
+                        onChangeText={(text) => {
+                          setBodyDraft(text);
+                          setDirty(true);
+                          setSaveStateKey('mobile.saveUnsaved');
+                        }}
+                        onSelectionChange={(event) => {
+                          bodySelectionRef.current = event.nativeEvent.selection;
+                        }}
+                        placeholder={af(work.type === 'video' ? 'descHintVideo' : 'descHintImage')}
+                        placeholderTextColor={colors.ink3}
+                        style={[styles.mediaDescInput, { color: colors.ink }]}
+                        multiline
+                        textAlignVertical="top"
+                        scrollEnabled={false}
+                      />
+                      {createAi.aiSetup.support === 'yes' && renderWorkBar('description')}
+                    </MediaCard>
+                  </>
+                ) : (
+                  <>
+                    <TextInput
+                      value={titleDraft}
+                      onChangeText={(text) => {
+                        if (work.type === 'article') {
+                          setBodyDraft((value) =>
+                            renameBodyHeading(
+                              value,
+                              titleDraft.trim() || work.title,
+                              text.trim() || work.title,
+                            ),
+                          );
+                        }
+                        setTitleDraft(text);
+                        setDirty(true);
+                        setSaveStateKey('mobile.saveUnsaved');
+                      }}
+                      placeholder={t('mobile.editorTitlePlaceholder')}
+                      placeholderTextColor={colors.ink3}
+                      style={[styles.docTitleInput, { color: colors.ink }]}
+                      multiline
+                    />
+                    <View
+                      style={[
+                        styles.titleRule,
+                        { backgroundColor: colors.line, height: theme.hairline },
+                      ]}
+                    />
+                    {!articleBlank && createAi.aiSetup.support !== 'no' && renderWorkBar('title')}
+                  </>
+                )}
                 {createAi.aiSetup.support === 'no' && (
                   <Text style={[styles.aiProgress, { color: colors.bad }]}>{af('errOldMac')}</Text>
                 )}
 
                 {/* Work Assets Strip */}
-                <WorkAssetsStrip
-                  key={work.id}
-                  workId={work.id}
-                  assets={mediaBundle.assets}
-                  loading={mediaLoading}
-                  onPressAsset={(asset) => {
-                    handlePressStripAsset(asset);
-                  }}
-                  onPressInsert={() => {
-                    setInsertModalOpen(true);
-                  }}
-                />
+                {!mediaPage && (
+                  <WorkAssetsStrip
+                    key={work.id}
+                    workId={work.id}
+                    assets={mediaBundle.assets}
+                    loading={mediaLoading}
+                    onPressAsset={(asset) => {
+                      handlePressStripAsset(asset);
+                    }}
+                    onPressInsert={() => {
+                      setInsertModalOpen(true);
+                    }}
+                  />
+                )}
 
                 {articleBlank && createAi.aiSetup.support === 'yes' && (
                   <AiBriefCard
@@ -1607,9 +1711,7 @@ export function WorkDetailScreen({
                   />
                 )}
 
-                {editorMode === 'visual' &&
-                articleBlank &&
-                createAi.aiSetup.support === 'yes' ? null : editorMode === 'visual' ? (
+                {hideBody ? null : editorMode === 'visual' ? (
                   <VisualMarkdownView
                     bodyContent={
                       work.type === 'article' ? displayBody(bodyDraft, titleDraft) : bodyDraft
@@ -1653,14 +1755,35 @@ export function WorkDetailScreen({
                   />
                 )}
                 {work.type !== 'article' &&
+                  !mediaPage &&
                   createAi.aiSetup.support === 'yes' &&
                   renderWorkBar('description')}
               </ScrollView>
 
+              {mediaPage &&
+                createAi.aiSetup.support === 'yes' &&
+                (missingFields.length > 0 || createAi.aiFill.running) && (
+                  <AdaptBottomBar
+                    label={af('fillAll', { count: missingFields.length })}
+                    busyLabel={createAi.aiFill.running ? af('docRunning') : undefined}
+                    onStop={createAi.aiFill.run?.jobId != null ? createAi.aiFill.stop : undefined}
+                    stopLabel={af('btnStop')}
+                    disabled={!createAi.ready || createAi.aiFill.running}
+                    bottomInset={0}
+                    onPress={() => {
+                      createAi.fillWork(
+                        missingFields,
+                        platformsForWorkType(work.type)[0] ?? 'xiaohongshu',
+                      );
+                    }}
+                  />
+                )}
               {work.type === 'article' && !articleBlank && createAi.aiSetup.support === 'yes' && (
                 <AdaptBottomBar
                   label={af('docBar')}
                   busyLabel={createAi.phase.kind === 'running' ? af('docRunning') : undefined}
+                  onStop={createAi.canStop ? createAi.stop : undefined}
+                  stopLabel={af('btnStop')}
                   disabled={!createAi.ready || createAi.phase.kind === 'running'}
                   bottomInset={0}
                   onPress={() => {
@@ -2407,6 +2530,17 @@ export function WorkDetailScreen({
       />
 
       {/* AI Image Studio Modal for Illustrations (QC-237) */}
+      {createAi.videoAsk !== null && (
+        <VideoAskSheet
+          visible
+          sizeBytes={createAi.videoAsk.sizeBytes}
+          seconds={createAi.videoAsk.seconds}
+          costUsd={createAi.videoAsk.costUsd}
+          provider={createAi.videoAsk.provider}
+          onGo={createAi.confirmVideo}
+          onCancel={createAi.cancelVideo}
+        />
+      )}
       <AiDocSheet
         visible={docSheetOpen}
         selectedChars={(() => {
@@ -2783,6 +2917,8 @@ const styles = StyleSheet.create({
   adaptScrollPane: { paddingBottom: 24 },
   aiCoverBar: { marginTop: -8, paddingHorizontal: 4 },
   aiProgress: { fontSize: 13, lineHeight: 19, paddingHorizontal: 4 },
+  mediaTitleInput: { fontSize: 17, fontWeight: '600', paddingVertical: 4 },
+  mediaDescInput: { fontSize: 15, lineHeight: 22, minHeight: 64, paddingVertical: 4 },
   aiError: {
     flexDirection: 'row',
     alignItems: 'center',

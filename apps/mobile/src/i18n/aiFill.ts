@@ -322,6 +322,35 @@ const messages = {
     '先写一点内容，AI 才有东西可改。',
     'Write something first; AI needs text to work on.',
   ],
+  selectionStale: [
+    '內容改過了，原來選的那段已經對不上。請重新選一段再試。',
+    '内容改过了，原来选的那段已经对不上。请重新选一段再试。',
+    'The text changed, so the passage you picked no longer lines up. Select it again and retry.',
+  ],
+  btnStop: ['停止', '停止', 'Stop'],
+  errSourceGone: [
+    '視頻讀不到或處理失敗，沒有寫入。再按一次「AI 補齊」，確認後重新上傳。',
+    '视频读不到或处理失败，没有写入。再按一次“AI 补齐”，确认后重新上传。',
+    'The video could not be read or processed, so nothing was written. Press AI fill again and confirm the upload once more.',
+  ],
+  askTitle: ['先看視頻再填？', '先看视频再填？', 'Watch the video first?'],
+  askBody: [
+    '要把這支視頻（{size}，約 {secs} 秒）上傳給 {provider} 分析，才有東西可寫。預估費用 {cost}。每次都要你確認，不會記住。',
+    '要把这支视频（{size}，约 {secs} 秒）上传给 {provider} 分析，才有东西可写。预估费用 {cost}。每次都要你确认，不会记住。',
+    'The video ({size}, about {secs} s) has to be uploaded to {provider} to be analysed before anything can be written. Estimated cost {cost}. You confirm this every time.',
+  ],
+  askGo: ['上傳並分析', '上传并分析', 'Upload and analyse'],
+  askNo: ['先不用', '先不用', 'Not now'],
+  costUnknown: ['費用未知', '费用未知', 'cost unknown'],
+  fieldTitleCard: ['標題', '标题', 'Title'],
+  descHintImage: [
+    '寫幾句話介紹這組圖片',
+    '写几句话介绍这组图片',
+    'Write a few lines about these pictures',
+  ],
+  descHintVideo: ['介紹這支作品', '介绍这支作品', 'Introduce this video'],
+  addPictures: ['加圖片', '加图片', 'Add pictures'],
+  pictures: ['圖片', '图片', 'Pictures'],
   acceptConflict: [
     '改好後內容又變了，沒有寫入。請再試一次。',
     '改好后内容又变了，没有写入。请再试一次。',
@@ -377,6 +406,8 @@ export function af<K extends Key>(
 /** What a failed run says, by its error key. */
 export function runErrorTextOf(key: string): string {
   switch (key) {
+    case 'source_gone':
+      return af('errSourceGone');
     case 'no_material':
       return af('errNoMaterial');
     case 'no_vision':

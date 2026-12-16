@@ -120,6 +120,9 @@ export function AdaptBottomBar(props: {
   onPress: () => void;
   /** A run is in progress: the bar says so (spinner, no tap) instead of a line in the page. */
   busyLabel?: string | undefined;
+  /** While busy: 「停止」 at the bar's end (absent until the run has something to cancel). */
+  onStop?: (() => void) | undefined;
+  stopLabel?: string | undefined;
 }): React.JSX.Element {
   const { theme } = useTheme();
   const { colors, v2 } = theme;
@@ -143,7 +146,7 @@ export function AdaptBottomBar(props: {
           {
             backgroundColor: colors.surface,
             borderColor: v2.accentAi,
-            opacity: pressed || props.disabled ? 0.5 : 1,
+            opacity: pressed || (props.disabled && props.busyLabel === undefined) ? 0.5 : 1,
           },
         ]}
       >
@@ -155,12 +158,23 @@ export function AdaptBottomBar(props: {
         <Text style={[styles.bottomText, { color: v2.accentAi }]} numberOfLines={2}>
           {props.busyLabel ?? props.label}
         </Text>
+        {props.busyLabel !== undefined && props.onStop !== undefined && (
+          <Pressable
+            onPress={props.onStop}
+            accessibilityRole="button"
+            hitSlop={10}
+            style={styles.stopBtn}
+          >
+            <Text style={[styles.bottomText, { color: colors.accent }]}>{props.stopLabel}</Text>
+          </Pressable>
+        )}
       </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  stopBtn: { marginLeft: 'auto', paddingLeft: 12 },
   platRow: { flexDirection: 'row', gap: 8 },
   plat: {
     flex: 1,

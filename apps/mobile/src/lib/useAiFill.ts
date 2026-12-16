@@ -61,6 +61,8 @@ export function useAiFill(input: {
   run: FillRun | null;
   running: boolean;
   submit: (batches: readonly FillBatch[]) => Promise<void>;
+  /** 「停止」: cancel the running job; what it already wrote stays (and can be undone). */
+  stop: () => void;
   dismiss: () => void;
 } {
   const { client, workId, online, supported, onWritten } = input;
@@ -80,9 +82,12 @@ export function useAiFill(input: {
 
   const apply = useCallback(
     (job: AiJobRecord, names: readonly string[], offset = 0, all = names) => {
-      const { next, done, finished, before, beforeWork } = slotStatesFromJob(job, names);
+      const { next, done, finished, dropped, before, beforeWork } = slotStatesFromJob(job, names);
       if (!alive.current) return finished;
-      setSlots((prev) => ({ ...prev, ...next }));
+      setSlots((prev) => {
+        const merged = { ...prev, ...next };
+        return Object.fromEntries(Object.entries(merged).filter(([k]) => !dropped.includes(k)));
+      });
       setRun({
         jobId: job.id,
         slots: all,
@@ -90,7 +95,7 @@ export function useAiFill(input: {
         beforeWork,
         finished,
         error:
-          finished && job.status !== 'succeeded'
+          finished && job.status !== 'succeeded' && job.status !== 'cancelled'
             ? runErrorKey(job.error_code ?? null, false)
             : null,
         errorDetail: job.error_detail ?? undefined,
@@ -295,6 +300,12 @@ export function useAiFill(input: {
     setSlots({});
   }, []);
 
+  const stop = useCallback(() => {
+    const id = run?.jobId ?? null;
+    if (id === null || run?.finished === true) return;
+    void client.ai.cancel(id).catch(() => undefined);
+  }, [client, run]);
+
   const running = Object.values(slots).some((s) => s.status === 'running');
-  return { slots, run, running, submit, dismiss };
+  return { slots, run, running, submit, stop, dismiss };
 }
