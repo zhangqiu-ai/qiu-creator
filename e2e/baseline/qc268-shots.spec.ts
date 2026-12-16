@@ -88,7 +88,6 @@ test('QC-268 adapt shots: a video work', async ({ desktop }) => {
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await ai.getByRole('heading', { name: '摘要' }).scrollIntoViewIfNeeded();
-    });
     await page.screenshot({ path: path.join(OUT, `video-open-${scheme}.png`) });
     await ai.locator('[data-sugg="cover"]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(OUT, `video-covers-${scheme}.png`) });
