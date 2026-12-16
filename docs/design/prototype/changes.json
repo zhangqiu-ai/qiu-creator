@@ -6646,7 +6646,17 @@
       "approvedAt": "2026-12-16",
       "approval": "使用者 2026-12-16：「照這個做」，由開發總監轉達。只涵蓋 Mac 適配頁。",
       "approvedScope": "Mac 適配頁（mac.html 的適配階段）",
-      "pendingScope": ["Mac 創作", "Mac 發布檢查", "iPhone"],
+      "pendingScope": [
+        "Mac 創作",
+        "Mac 發布檢查",
+        "iPhone",
+        "視頻的 AI 分頁加對話框（適配核准後新增）",
+        "在對話裡一次填多個欄位（適配核准後新增）"
+      ],
+      "userDecisions": [
+        "2026-12-16 使用者決定，由開發總監轉達：AI 告知每家服務只確認一次，不要每次出現",
+        "2026-12-16 使用者決定，由開發總監轉達：手機可以同意；撤回仍在 Mac"
+      ],
       "model": "claude-opus-5-5",
       "session": "qc-prototype",
       "requestedBy": "user via 開發總監",
