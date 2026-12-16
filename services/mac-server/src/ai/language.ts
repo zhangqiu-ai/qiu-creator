@@ -98,7 +98,7 @@ export const prose = (text: string): string =>
 export function languageRule(language: AiConcreteLanguage, source = '原文'): string {
   switch (language) {
     case 'zh-Hans':
-      return `一律使用简体中文输出，用中国大陆的说法（文件、文件夹、硬盘、项目、信息、存储，不写档案、资料夹、硬碟、专案、资讯、储存），即使${source}是繁體中文或其他語言；人名、品牌、網址與 Markdown 語法照原樣保留。`;
+      return `一律使用简体中文输出，用中国大陆的说法（文件、文件夹、硬盘、项目、信息、存储、支持、用户、视频，不写档案、资料夹、硬碟、专案、资讯、储存、支援、使用者、影片），即使${source}是繁體中文或其他語言；人名、品牌、網址與 Markdown 語法照原樣保留。`;
     case 'zh-Hant':
       return `一律使用繁體中文輸出，即使${source}是简体中文或其他語言；人名、品牌、網址與 Markdown 語法照原樣保留。`;
     case 'en':

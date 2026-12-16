@@ -1017,11 +1017,12 @@ export class AiService {
     this.finalizers.set(type, finalize);
   }
 
-  /** Register what a task type's answer has to keep to, or be asked for once more. */
+  /** Register a second look at a task type's answer, with a call of its own. */
   registerReviser(type: AiTask['type'], reviser: AiTaskReviser): void {
     this.revisers.set(type, reviser);
   }
 
+  /** Register what a task type's answer has to keep to, or be asked for once more. */
   registerReviewer(type: AiTask['type'], review: AiTaskReviewer): void {
     this.reviewers.set(type, review);
   }

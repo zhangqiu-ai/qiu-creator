@@ -891,6 +891,7 @@ export class ConversationService {
               return null;
             }
           },
+          language,
         );
         if (stopped()) return result;
         result = { ...result, text, usage };

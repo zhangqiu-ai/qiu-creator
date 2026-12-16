@@ -50,7 +50,7 @@ import { builtinRewriteMode, expandPrompt, type PromptService } from './prompt-s
 import { providerError } from './provider.js';
 import { isTypedWork } from '../works/typed-media.js';
 import { droppedParts, droppedSections, partsLine } from './content.js';
-import { grounded } from './grounds.js';
+import { grounded, onlyGaps, onlyRepeats, proseLength, withAsked } from './grounds.js';
 import { asksToDelete, asksToShorten, keepLine, redoLine, referenceChanges } from './references.js';
 
 const MATERIAL_RULE =
@@ -92,9 +92,11 @@ const DRAFT_SYSTEM = [
   '- 事實只能來自作品標題與使用者的補充指令。它們沒有說的產品功能、運作方式、操作步驟、權限、相容性、效果、數字、日期、地點、人名、引述、客戶案例、使用經歷，一律不寫，也不要替產品作保證。',
   '- 補充指令給的資料每一項都要寫進去。作者要寫自己的經歷、卻沒說發生了什麼時，用佔位，不要替作者講。',
   '- 說到產品時，只能把標題與補充指令說過的事換句話說，不能補上「還可以……」「會自動……」「不需要……」「輸入……就能……」這類它們沒有說的細節，再合理也不行。',
-  '- 補充指令點名要寫、卻沒有給資料的項目，一律在文中該寫的位置單獨寫一行佔位，說清楚缺的是什麼，例如寫餐館時的「【待補充：週末的營業時間】」、寫課程時的「【待補充：一共幾堂課、每堂多久】」。一個項目一行，有幾項就寫幾行；佔位的前後不要再用含糊的話帶過（「方案很靈活」「主流的都支援」也是編的）。',
-  '- 可以自由發揮的是讀者的處境、問題怎麼發生、怎麼判斷要不要這樣做，以及文章的結構。只有標題、沒有別的資料時就寫短：用讀者的處境、判斷的方法和佔位撐起結構，不要替產品寫功能。',
-  '- 寫短沒有關係。長度是上限，不要為了湊字數加內容。',
+  '- 補充指令點名要寫、卻沒有給資料的項目，一律用單獨一行的佔位，放在談這件事的小標底下，說清楚缺的是什麼，例如寫餐館時的「【待補充：週末的營業時間】」、寫課程時的「【待補充：一共幾堂課、每堂多久】」。一個項目一行，前後各空一行，不要合併，也不要集中堆在文章最後；沒有點名的，只有介紹產品、店家、活動的那一節缺了非有不可的資料時才用，一個小節不能只有佔位；佔位的前後不要再用含糊的話帶過（「方案很靈活」「主流的都能用」也是編的）。寫給誰看、語氣、長度是寫法的要求，照著做就好，不是缺的資料。',
+  '- 篇幅靠讀者那一側撐起來，這一側可以放心展開，用大家都知道的常識寫具體：讀者平常在什麼時候、什麼地方遇到這件事，卡在哪一步，為什麼會這樣；什麼情況值得做、什麼情況不必；動手前自己這邊要先理好什麼；做的時候怎麼取捨，常見的疏漏是什麼。',
+  '- 產品、店家、活動本身只在一個小節裡談，把資料說過的每一件事都寫進去，說完就停。其他小節的每一句話，換成別的工具、別的店，或者什麼都不用，也要成立：不寫用了它之後會怎樣、省了什麼、不用再擔心什麼，也不寫怎麼操作、畫面上有什麼，以及要不要網路、帳號、權限、安裝這類前提，除非資料說過。',
+  '- 讀者那一側也不寫數字、統計和某個人的故事。',
+  '- 每一句都要多說一件事：不重複前面說過的，不用形容詞和同義句湊字數。',
   '- 不用套話：賦能、定心丸、安全衛士、大費周章、徹底告別、答案是可以完全放心、指數級、數位垃圾。',
   '- 用具體的情況說話，不要下抽象結論：不寫「……的本質不是……而是……」「關鍵在於建立一套……」「與其……不如……」，寫完最後一個具體的做法或判斷就停，不要總結昇華。',
   '- 不要編造場景、人物、對話和某一天發生的事；說常見的情況就好。',
@@ -262,16 +264,21 @@ interface Prepared {
 /** 接著往下寫 without a length. */
 const CONTINUE_CHARS = 500;
 
-/** Models count paragraphs better than characters: the length as so many of this size. */
-const PARAGRAPH_CHARS = 150;
+/** Models count sections and sentences better than characters: the length as so many of them. */
+const SECTION_CHARS = 220;
 
 const lengthLine = (chars: number | undefined): string[] => {
   if (chars === undefined) return [];
-  const paragraphs = Math.max(2, Math.round(chars / PARAGRAPH_CHARS));
+  const sections = clamp(Math.round(chars / SECTION_CHARS), 2, 8);
+  const each = Math.round(chars / sections);
   return [
-    `長度：最多約 ${String(chars)} 字，不要超過 ${String(Math.round(chars * 1.15))} 字；最多 ${String(paragraphs)} 段，每段約 ${String(Math.round(chars / paragraphs))} 字（兩三句話）。資料撐不起這個長度就寫短，想到的角度太多就只挑最要緊的寫。`,
+    `長度：全文約 ${String(chars)} 字，至少 ${String(Math.round(chars * 0.75))} 字，不要超過 ${String(Math.round(chars * 1.15))} 字。分成 ${String(sections)} 個小節，每節用一個二級小標題（##），寫 ${String(Math.max(1, Math.round(each / 110)))} 段、共約 ${String(each)} 字，每段三到五句。佔位不算字數。`,
+    '各節談不同的事：先寫讀者的處境，再寫資料說了什麼，其餘幾節從為什麼會這樣、什麼情況要先處理、自己這邊怎麼準備、怎麼取捨、常見疏漏裡挑跟題目最有關的。小標題要寫出那一節在說什麼，不要用「讀者的處境」這種名稱。',
   ];
 };
+
+/** A draft under this share of the length asked for is asked for once more. */
+const SHORT_OF = 0.65;
 
 /** New text in one script: a model now and then mixes the other in, or writes all of it so. */
 const inScript = (text: string, language: AiConcreteLanguage | undefined): string =>
@@ -328,11 +335,19 @@ export class TextAiService {
       if (made === null) return null;
       const changes = this.changes(task, source, made.full);
       const parts = this.leftOut(task, job.work_id, source, made.text);
-      if (changes === null && parts.length === 0) return null;
+      const written = proseLength(made.text);
+      const wanted = task.mode === 'draft' ? (task.target_chars ?? 0) : 0;
+      const short = written < wanted * SHORT_OF;
+      if (changes === null && parts.length === 0 && !short) return null;
       return {
         say: [
           ...(changes === null ? [] : [redoLine(changes)]),
           ...(parts.length === 0 ? [] : [partsLine(parts)]),
+          ...(short
+            ? [
+                `上一次只寫了約 ${String(written)} 字，離 ${String(wanted)} 字太遠。重新寫完整的一篇：每個小節都寫滿，把讀者的處境、原因、準備、取捨和判斷說具體；不要替產品、店家、作者或客戶加資料沒有的事，也不要重複。`,
+              ]
+            : []),
         ].join('\n\n'),
         usable: changes === null,
       };
@@ -345,9 +360,9 @@ export class TextAiService {
         }
         const source = this.works.revisionMarkdown(job.work_id, job.source_revision);
         const sources = this.sourcesOf(task, job.work_id, source);
-        return sources === null
-          ? output
-          : grounded(stripFence(output).trim(), source, sources, ask);
+        if (sources === null) return output;
+        const text = await grounded(stripFence(output).trim(), source, sources, ask, task.language);
+        return task.mode === 'draft' ? withAsked(text, task.instruction ?? '', sources) : text;
       },
     });
     ai.registerFinalizer('rewrite', (output, task, job) => {
@@ -657,7 +672,8 @@ export class TextAiService {
       prompt: library?.language,
       request: req.language,
       preference: this.ai.outputLanguage(),
-      source: target,
+      // A few words may be the same in both scripts: then the article tells.
+      source: detectLanguage(target) === null ? prose(source) : target,
       interfaceLanguage: req.interface_language,
     });
     // A library prompt is the instruction, unless it is the built-in of this very mode.
@@ -889,6 +905,12 @@ export class TextAiService {
   ): RewriteResult {
     const source = this.works.revisionMarkdown(workId, sourceRevision);
     const composed = this.composed(output, task, source);
+    if (task.continues === true) {
+      const said = `${this.works.get(workId).title}\n${source}`;
+      if (composed === null || onlyGaps(composed.text) || onlyRepeats(composed.text, said)) {
+        throw providerError('nothing_to_add');
+      }
+    }
     if (composed === null) throw providerError('invalid_output', 'nothing was written');
     const { text, full } = composed;
     const changes = this.changes(task, source, full);
