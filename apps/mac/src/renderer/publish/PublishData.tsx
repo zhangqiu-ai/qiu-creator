@@ -1419,7 +1419,13 @@ function SummaryCard(
           props={props}
           field="summary"
           mark={chip}
-          hint={shared && <span className="pd-hint">{t('fill.sharedNote')}</span>}
+          hint={
+            shared && (
+              <span className="pd-hint">
+                {t(limit !== null && count > limit ? 'fill.sharedOver' : 'fill.sharedNote')}
+              </span>
+            )
+          }
           count={<Count count={count} limit={limit} reference={platform === 'wechat_mp'} />}
           menu={
             // The work's description is every platform's already: nothing to copy.

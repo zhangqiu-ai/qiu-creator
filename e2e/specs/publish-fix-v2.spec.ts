@@ -255,3 +255,30 @@ test('v2 發布檢查：音樂署名放不下時說要自己補（QC-268）', as
   await expect(row(page, 'summary')).toContainText('清晨先去竹林。');
   await expect(row(page, 'summary')).toContainText('音樂署名沒有附上，請自己補');
 });
+
+test('v2 發布檢查：正文比建議長是建議，不算還差；到創作頁縮短（QC-268）', async ({ desktop }) => {
+  test.setTimeout(120_000);
+  const { page, backend } = desktop;
+  const c = backend.client;
+  const picture = (
+    await c.assets.upload({ data: await pngBytes(900, 1200, '#B5442E'), filename: 'tomato.png' })
+  ).asset;
+  const work = await c.works.create({
+    title: '阳台番茄长文',
+    markdown: '番茄'.repeat(600),
+    source: 'mac-app',
+  });
+  await c.variants.patch(work.id, 'xiaohongshu', {
+    base_revision: 0,
+    tags: ['番茄'],
+    cover: { asset_id: picture.id },
+  });
+  await openPublish(page, '阳台番茄长文', /小紅書/);
+  await expect(tab(page, /小紅書/)).toContainText('已填好');
+  await expect(chip(page)).toHaveText('都填好了 · 1 項建議');
+  await expect(line(page)).toContainText('都填好了 · 1 項建議');
+  await expect(row(page, 'body')).toContainText('比建議長 200 字，仍可照發');
+  await expect(row(page, 'body').getByRole('button', { name: /AI/ })).toHaveCount(0);
+  await row(page, 'body').getByRole('button', { name: '去創作頁縮短' }).click();
+  await expect(pane(page)).toHaveAttribute('data-mode', 'create');
+});

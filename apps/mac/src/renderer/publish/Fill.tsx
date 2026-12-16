@@ -46,6 +46,7 @@ import {
   askForField,
   asksFor,
   fillRows,
+  cutsShared,
   isPicked,
   rowKey,
   type FieldHow,
@@ -122,6 +123,8 @@ export interface Fill {
   count: number;
   /** Something is left to do on some platform. */
   any: boolean;
+  /** `any`, without the shared text: shortening that is not offered for all at once. */
+  fixable: boolean;
   press: (
     row: FillRow,
     how: FieldHow,
@@ -188,8 +191,14 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
   const any =
     host?.platforms.some((p) => rowsOf(p).some((r) => r.need !== null && !r.stuck)) ?? false;
 
+  const fixable =
+    host?.platforms.some((p) =>
+      rowsOf(p).some((r) => r.need !== null && !r.stuck && !cutsShared(r)),
+    ) ?? false;
+  const can = host?.checklist === undefined ? any : fixable;
+
   const open = () => {
-    if (off || !any) return;
+    if (off || !can) return;
     if (host.checklist !== undefined) {
       host.checklist.show();
       setWanted(true);
@@ -220,7 +229,11 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
   const tell = useRef(host?.onNotice);
   useEffect(() => {
     latest.current = open;
-    refused.current = running ? t('fill.stillFilling') : off || any ? null : t('fill.planFull');
+    refused.current = running
+      ? t('fill.stillFilling')
+      : off || can
+        ? null
+        : t(any ? 'fill.onlyShared' : 'fill.planFull');
     tell.current = host?.onNotice;
   });
   const place = host?.place;
@@ -397,6 +410,7 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
     rowOf: (field) => rows.find((r) => r.field === field) ?? null,
     count,
     any,
+    fixable,
     press,
     open,
     stop: () => {
@@ -1078,6 +1092,7 @@ function planText(r: FillRow, workType: WorkType, pictures: number, stuck: boole
   }
   const limit = r.limit ?? 0;
   if (r.need === 'over') {
+    if (cutsShared(r)) return t('fill.planShortenShared', { count: r.count, limit });
     if (r.mine)
       return t(tags ? 'fill.planMineOverTags' : 'fill.planMineOver', { count: r.count - limit });
     return t(tags ? 'fill.planShortenTags' : 'fill.planShorten', { count: r.count, limit });
@@ -1358,6 +1373,9 @@ export function FieldAi({
             </Menu>
           )}
         </span>
+      )}
+      {cutsShared(row) && fill.creating && (
+        <span className="fill-mark fill-mark--do">{t('fill.sharedOver')}</span>
       )}
       {mark}
       {creditsLeft(fill, row) && (

@@ -41,15 +41,21 @@ export function checkRows(
   return [...fields, ...rest];
 }
 
-/** How many are not fine yet, and how many of those stop 傳到草稿箱. */
+/** An article longer than the platform suggests: nothing is missing, and it can go out as it is. */
+export const isAdvice = (r: CheckRow): boolean =>
+  r.id === 'body' && r.item?.code === 'too_long' && r.level !== 'blocking';
+
+/** How many are not fine yet, how many of those stop 傳到草稿箱, and what is only advice. */
 export function checkLeft(rows: readonly CheckRow[]): {
   left: number;
   blocking: number;
   account: boolean;
+  advice: number;
 } {
   return {
-    left: rows.filter((r) => r.level !== 'ok').length,
+    left: rows.filter((r) => r.level !== 'ok' && !isAdvice(r)).length,
     blocking: rows.filter((r) => r.level === 'blocking').length,
     account: rows.some((r) => r.id === 'account' && r.level === 'blocking'),
+    advice: rows.filter(isAdvice).length,
   };
 }

@@ -14,6 +14,7 @@ import { FrameGrabber } from '../frames.js';
 import { t } from '../i18n.js';
 import { Icon, type IconName } from '../Icon.js';
 import { mainCropRatioLabel } from './CoverCard.js';
+import { cutsShared } from './fill-model.js';
 import {
   creditsLeft,
   fieldFailed,
@@ -26,7 +27,7 @@ import {
   type Fill,
 } from './Fill.js';
 import { fieldName, platformName } from './PublishData.js';
-import { checkLeft, checkRows, type CheckRow } from './check-model.js';
+import { checkLeft, checkRows, isAdvice, type CheckRow } from './check-model.js';
 import type { PublishValues } from './publish-model.js';
 
 /*
@@ -91,8 +92,9 @@ export function checkDetail(item: PublishCheckItem): string {
 }
 
 function summaryLine(rows: readonly CheckRow[]): string {
-  const { left, blocking, account } = checkLeft(rows);
-  if (left === 0) return t('workV2.checkAllGood');
+  const { left, blocking, account, advice } = checkLeft(rows);
+  if (left === 0)
+    return advice > 0 ? t('workV2.checkAdvice', { count: advice }) : t('workV2.checkAllGood');
   if (account && left === 1) return t('workV2.checkOnlyAccount');
   const why =
     blocking === 0
@@ -132,7 +134,7 @@ export function PublishCheck({
 }) {
   const rows = checkRows(check, values, workType);
   const line = fillLine(fill, marksOf);
-  const fixes = fill.running || fill.any;
+  const fixes = fill.running || fill.fixable;
   return (
     <section
       className="pcheck"
@@ -267,12 +269,19 @@ function PlainRow({
         <span key={`${level}-${item.code}`} className="pcheck__detail">
           {item.code === 'filled' && item.actual !== null
             ? t('workV2.checkLength', { count: item.actual })
-            : checkDetail(item)}
+            : isAdvice(row)
+              ? t('workV2.checkBodyLong', { count: (item.actual ?? 0) - (item.limit ?? 0) })
+              : checkDetail(item)}
         </span>
       </div>
       {missing && (
         <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={onGo}>
           {t('workV2.checkConnect')}
+        </button>
+      )}
+      {isAdvice(row) && (
+        <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={onGo}>
+          {t('workV2.checkGoShorten')}
         </button>
       )}
       {item.placeholders !== undefined && (
@@ -414,6 +423,9 @@ function FieldRow({
           >
             {state}
           </span>
+          {gaps === null && cutsShared(f) && (
+            <span className="pcheck__detail pcheck__detail--do">{t('fill.sharedOver')}</span>
+          )}
           {creditsLeft(fill, f) && (
             <span className="pcheck__detail pcheck__detail--do">{t('fill.creditsLeft')}</span>
           )}
@@ -492,8 +504,8 @@ function FieldRow({
 
 /** The preview toolbar's short answer; it opens the list in the side panel. */
 export function CheckChip({ rows, onCheck }: { rows: readonly CheckRow[]; onCheck: () => void }) {
-  const { left, blocking, account } = checkLeft(rows);
-  const tone = blocking > 0 ? 'block' : left > 0 ? 'sug' : 'ok';
+  const { left, blocking, account, advice } = checkLeft(rows);
+  const tone = blocking > 0 ? 'block' : left + advice > 0 ? 'sug' : 'ok';
   return (
     <button
       type="button"
@@ -505,7 +517,9 @@ export function CheckChip({ rows, onCheck }: { rows: readonly CheckRow[]; onChec
     >
       <span className="v2-checkchip__dot" aria-hidden="true" />
       {left === 0
-        ? t('workV2.checkAllGood')
+        ? advice > 0
+          ? t('workV2.checkAdvice', { count: advice })
+          : t('workV2.checkAllGood')
         : account && left === 1
           ? t('workV2.checkChipAccount')
           : t('workV2.checkLeft', { count: left })}

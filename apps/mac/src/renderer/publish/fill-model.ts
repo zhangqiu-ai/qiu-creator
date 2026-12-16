@@ -120,10 +120,13 @@ export function fillRows(
   });
 }
 
+/** Shortening it changes the person's own text, and every platform with it: only when they ask. */
+export const cutsShared = (r: FillRow): boolean => r.own !== null && r.need === 'over';
+
 /** What the person chose for a row, else what it starts as. */
 export function isPicked(r: FillRow, picks: ReadonlyMap<string, boolean>): boolean {
   if (r.need === null || r.stuck) return false;
-  return picks.get(rowKey(r)) ?? (!r.mine && !r.gaps);
+  return picks.get(rowKey(r)) ?? (!r.mine && !r.gaps && !cutsShared(r));
 }
 
 /** How a work without anything to write from is filled, once the person chose. */

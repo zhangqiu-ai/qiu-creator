@@ -76,6 +76,32 @@ describe('what AI 補齊 ticks', () => {
     expect(isPicked(title, none)).toBe(false);
   });
 
+  it('never shortens the text all platforms share unless it is ticked', () => {
+    const over = values({ description: '字'.repeat(1151), tags: [] });
+    const rows = fillRows('xiaohongshu', over, {}, true);
+    const shared = row(rows, 'summary');
+    expect(shared).toMatchObject({ own: 'description', need: 'over' });
+    expect(isPicked(shared, none)).toBe(false);
+    const asked = (picks: ReadonlyMap<string, boolean>) =>
+      asksFor(
+        rows.filter((r) => isPicked(r, picks)),
+        'rev',
+        null,
+      ).flatMap((a) => a.own?.fields ?? []);
+    expect(asked(none)).toEqual([]);
+    expect(asked(new Map([[rowKey(shared), true]]))).toEqual(['description']);
+    // An empty one is still filled.
+    const empty = fillRows('xiaohongshu', values({ description: '' }), {}, true);
+    expect(isPicked(row(empty, 'summary'), none)).toBe(true);
+    // In 創作 too, for the title as for the description.
+    const own = ownRows({
+      title: '字'.repeat(400),
+      untitled: false,
+      description: over.description ?? '',
+    });
+    expect(own.filter((r) => isPicked(r, none))).toEqual([]);
+  });
+
   it('cannot pick a cover without pictures, even when asked to', () => {
     const cover = row(fillRows('douyin', values(), {}, false), 'cover');
     expect(isPicked(cover, new Map([[rowKey(cover), true]]))).toBe(false);

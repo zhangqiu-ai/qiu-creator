@@ -408,6 +408,69 @@ test('v2 貼圖在小紅書：AI 把描述寫進原稿，撤銷回到沒有描�
   expect((await c.works.get(work.id)).markdown).not.toContain('第一批番茄');
 });
 
+test('v2 貼圖的共用描述超限：沒勾就一字不動，勾了才縮；先說會改原稿（QC-268）', async ({
+  desktop,
+}) => {
+  test.setTimeout(120_000);
+  const { page, backend, upstream } = desktop;
+  const c = backend.client;
+  await agree(desktop);
+  const picture = (
+    await c.assets.upload({ data: await pngBytes(600, 800, '#B5442E'), filename: 'tomato.png' })
+  ).asset;
+  const long = Array.from({ length: 30 }, (_, i) => `${i + 1}. 🍅 ${'番茄'.repeat(18)}`).join('\n');
+  const work = await c.works.create({ title: '阳台收成', type: 'image', source: 'mac-app' });
+  await c.works.patch(work.id, {
+    base_revision: work.current_revision_id,
+    description: long,
+    images: [picture.id],
+  });
+  const before = (await c.works.get(work.id)).markdown;
+  await openAdapt(page, '阳台收成', /小紅書/);
+  const box = field(page, '描述');
+  await expect(box).toContainText('會改原稿，各平台共用');
+  await expect(box.getByRole('button', { name: '縮到 1000 字' })).toBeVisible();
+  const shared = plan(page).getByRole('checkbox', { name: /^描述.*會改原稿，各平台共用/ });
+
+  await test.step('全部平台：預設不勾；填完其他欄位，原稿逐字不變', async () => {
+    await page.keyboard.press('Alt+Meta+KeyE');
+    await plan(page).getByRole('radio', { name: '全部平台' }).click();
+    await expect(shared).not.toBeChecked();
+    for (const other of await plan(page).getByRole('checkbox', { checked: true }).all())
+      await expect(other).not.toHaveAccessibleName(/會改原稿/);
+    await plan(page).getByRole('radio', { name: '小紅書' }).click();
+    upstream.script('anthropic', json({ xiaohongshu: { tags: ['番茄'] } }));
+    await plan(page)
+      .getByRole('button', { name: /^開始填/ })
+      .click();
+    await expect(field(page, '標籤')).toContainText('#番茄');
+    expect((await c.works.get(work.id)).markdown).toBe(before);
+  });
+
+  await test.step('發布：一鍵修不含它，那一列先說會改原稿', async () => {
+    await page.keyboard.press('Alt+Meta+Digit3');
+    await pane(page).locator('.v2-stage').getByRole('button', { name: '打開發布檢查' }).click();
+    const list = pane(page).locator('.side').getByRole('region', { name: '發布檢查' });
+    await expect(list.locator('[data-item="summary"]')).toContainText('會改原稿，各平台共用');
+    const fixAll = list.getByRole('button', { name: /^AI 修/ });
+    if ((await fixAll.count()) > 0) {
+      await fixAll.click();
+      await expect(shared).not.toBeChecked();
+      await page.keyboard.press('Escape');
+    }
+    await page.keyboard.press('Alt+Meta+Digit2');
+  });
+
+  await test.step('自己勾了才縮短', async () => {
+    await page.keyboard.press('Alt+Meta+KeyE');
+    await shared.click();
+    upstream.script('anthropic', json({ work: { description: '六月底的第一批番茄。' } }));
+    await plan(page).getByRole('button', { name: '開始填 1 項' }).click();
+    await expect(box.getByRole('textbox')).toHaveValue('六月底的第一批番茄。');
+    await expect(box).toContainText('寫進原稿，各平台共用');
+  });
+});
+
 test('v2 填寫中重新打開：接上同一次進度；斷線時 AI 停用，手填照常（QC-268）', async ({
   desktop,
 }) => {
