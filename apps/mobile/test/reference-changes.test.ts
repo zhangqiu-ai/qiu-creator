@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fieldOutcome } from '../src/lib/aiFill.ts';
 import {
+  applyRoute,
   heldForReferences,
+  referenceLines,
   referenceList,
   referencesFromError,
 } from '../src/lib/referenceChanges.ts';
@@ -56,4 +58,26 @@ void test('a field whose references changed says so and offers only another try'
   assert.ok(outcome !== null);
   assert.equal(outcome.key, 'references_changed');
   assert.equal(outcome.candidate, undefined);
+});
+
+void test('「套用」 goes to accept, asks again, or patches, by where the work is', () => {
+  // Nothing moved: an accept; a text with references says it was seen.
+  assert.equal(applyRoute({ why: 'typed' }, 'r1', 'r1'), 'accept');
+  assert.equal(applyRoute({ why: 'ready' }, 'r1', 'r1'), 'accept');
+  assert.equal(applyRoute({ why: 'references' }, 'r1', 'r1'), 'accept_allow');
+  // The work moved on: a held text is never forced over what they typed; the card asks again.
+  assert.equal(applyRoute({ why: 'references' }, 'r2', 'r1'), 'ask_again');
+  // Asked again (now 「你改過了」): the next press writes it on top, their text kept first.
+  assert.equal(applyRoute({ why: 'typed' }, 'r2', 'r1'), 'patch');
+  assert.equal(applyRoute({ why: 'ready' }, 'r2', 'r1'), 'patch');
+});
+
+void test('the card lists what was lost and added, nothing when nothing is held', () => {
+  const words = { missing: (i: string) => `少了：${i}`, added: (i: string) => `多了：${i}` };
+  assert.deepEqual(referenceLines(undefined, words), []);
+  assert.deepEqual(referenceLines({ missing: [], added: [] }, words), []);
+  assert.deepEqual(referenceLines({ missing: ['a/1.jpg'], added: ['https://x.y/z'] }, words), [
+    '少了：1.jpg',
+    '多了：https://x.y/z',
+  ]);
 });

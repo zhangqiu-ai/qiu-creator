@@ -10,7 +10,7 @@ import type {
 import { AppState } from 'react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { af, runErrorTextOf } from '../i18n/aiFill';
-import { heldForReferences, referencesFromError } from './referenceChanges';
+import { applyRoute, heldForReferences, referencesFromError } from './referenceChanges';
 import {
   buildDescriptionRequest,
   buildDocRequest,
@@ -509,17 +509,23 @@ export function useCreateAi(input: CreateAiInput) {
         return;
       }
       try {
+        const route = applyRoute(p, flushed.revision, p.source);
+        if (route === 'ask_again') {
+          // The work moved on while the card was up: they decide again, seeing what they typed.
+          setPendingApply({ ...p, why: 'typed' });
+          return;
+        }
         // Their text is saved as a revision first; the AI's version goes on top, so both
         // are in the history.
         const saved =
-          flushed.revision === p.source || p.why === 'references'
-            ? await client.ai.accept(workId, p.jobId, {
-                markdown: p.markdown,
-                ...(p.why === 'references' ? { allow_reference_changes: true } : {}),
-              })
-            : await client.works.patch(workId, {
+          route === 'patch'
+            ? await client.works.patch(workId, {
                 base_revision: flushed.revision,
                 markdown: p.markdown,
+              })
+            : await client.ai.accept(workId, p.jobId, {
+                markdown: p.markdown,
+                ...(route === 'accept_allow' ? { allow_reference_changes: true } : {}),
               });
         setNote({
           kind: 'rewrite',
