@@ -1,0 +1,527 @@
+/*
+ * QC-268 適配: only what the AI entries add, on the app's --ui-* tokens; everything else is the app's own CSS
+ * (assets/app.css). Class names start with ax- so they can be found again when this is built.
+ */
+body {
+  margin: 0;
+}
+.ax-spin {
+  width: 12px;
+  height: 12px;
+  flex: none;
+}
+/* the app slides one highlight under the tabs; here the tab in front carries it itself */
+:root[data-shell='v2'] .v2-platbar .pv-tab2[aria-selected='true'] {
+  background: var(--ui-bg-surface);
+  box-shadow:
+    0 0 0 1px var(--ui-border-subtle),
+    0 1px 2px rgb(0 0 0 / 0.06);
+}
+.pv-tab2[data-state='run'] .pv-tab2__state {
+  color: var(--ui-accent-ai);
+}
+.pv-tab2[data-state='ok'] .pv-tab2__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ui-status-success);
+}
+
+/* 發布資料 and its one status line; the line is always there, so nothing below it moves */
+.ax-head > div {
+  flex: 1;
+  min-width: 0;
+}
+:root[data-shell='v2'] .ax-head {
+  align-items: flex-start;
+  padding-bottom: 10px;
+}
+.ax-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--ui-text-secondary);
+}
+.ax-line i {
+  font-style: normal;
+  margin: 0 -6px;
+}
+.ax-line > svg {
+  flex: none;
+  color: var(--ui-status-success);
+}
+:root[data-shell='v2'] .ax-link {
+  font-size: inherit;
+  color: var(--ui-text-primary);
+  text-decoration: underline;
+  text-decoration-color: var(--ui-border-control);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .ax-link--warn {
+  color: var(--ui-status-warning);
+}
+:root[data-shell='v2'] .v2-stage .pd > .ax-banner {
+  width: auto;
+  max-width: 680px;
+  margin: 4px auto 8px;
+  align-items: center;
+}
+
+/* a field: label | the field, then one line with AI on the left and the count on the right */
+:root[data-shell='v2'] .v2-stage .ax-card {
+  grid-template-columns: 72px minmax(0, 1fr);
+  padding-block: 14px 12px;
+}
+:root[data-shell='v2'] .v2-stage .ax-card > .ax-col {
+  grid-column: 2;
+  min-width: 0;
+}
+:root[data-shell='v2'] .v2-stage .ax-card > .pd-card__title {
+  grid-column: 1;
+}
+:root[data-shell='v2'] .v2-stage .ax-card:focus-within > .pd-card__title {
+  color: var(--ui-text-primary);
+  font-weight: 600;
+}
+:root[data-shell='v2'] .ax-col > textarea[rows='1'] {
+  min-height: 34px;
+  padding-block: 6px;
+}
+.ax-col > textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.ax-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+.ax-foot .ui-btn {
+  font-size: 12.5px;
+}
+.ax-foot .ax-more {
+  margin-right: -6px;
+}
+.ax-pair {
+  display: inline-flex;
+  gap: 1px;
+}
+.ax-pair > .ui-btn:not(:last-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+:root[data-shell='v2'] .ax-split.ui-btn--sm.ui-btn--icon {
+  width: 22px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+:root[data-shell='v2'] .ui-btn.ax-quiet {
+  color: var(--ui-accent-ai);
+}
+.ax-foot .ax-pair:first-child > .ax-quiet:first-child {
+  margin-left: -8px;
+}
+:root[data-shell='v2'] .ui-btn[aria-disabled='true'] {
+  opacity: 0.45;
+}
+.ax-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-text-secondary);
+}
+.ax-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ui-accent-ai);
+}
+.ax-bad {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ui-status-error);
+}
+:root[data-shell='v2'] .ax-writing {
+  border-color: var(--ui-accent-ai);
+  box-shadow: 0 0 0 3px var(--ui-ai-soft);
+}
+:root[data-shell='v2'] .pd-tag.ax-new {
+  background: var(--ui-ai-soft);
+  color: var(--ui-accent-ai);
+}
+.ax-offer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-status-warning-subtle);
+  font-size: 12.5px;
+}
+.ax-offer > div {
+  flex: 1;
+  min-width: 0;
+}
+.ax-offer b {
+  margin-right: 6px;
+}
+.ax-offer p {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+}
+
+/* cover */
+.ax-nocover {
+  display: grid;
+  place-items: center;
+  height: 96px;
+  border: 1px dashed var(--ui-border-control);
+  border-radius: var(--ui-radius-md);
+  color: var(--ui-text-secondary);
+  font-size: 13px;
+}
+.ax-cover {
+  display: grid;
+  place-items: center;
+  height: 240px;
+  border-radius: var(--ui-radius-md);
+  background: #18181b;
+  overflow: hidden;
+}
+.ax-cover img {
+  height: 240px;
+  max-width: 100%;
+  object-fit: cover;
+}
+.ax-strip {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+.ax-frame {
+  position: relative;
+  flex: 0 1 64px;
+  min-width: 0;
+  height: 80px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-sm);
+  overflow: hidden;
+  background: var(--ui-bg-selected);
+}
+.ax-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.ax-frame[aria-pressed='true'] {
+  outline: 2px solid var(--ui-action-primary);
+  outline-offset: 1px;
+}
+.ax-frame span {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.62);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+}
+.ax-src {
+  display: inline-flex;
+}
+.ax-pair:empty,
+.ax-pair:empty + .ax-src {
+  margin-left: -8px;
+}
+
+/* popovers */
+.ax-pop {
+  position: fixed;
+  z-index: 900;
+}
+:root[data-shell='v2'] .ax-menu {
+  min-width: 188px;
+}
+.ax-plan {
+  width: 420px;
+  box-sizing: border-box;
+  border: 1px solid var(--ui-border-overlay, var(--ui-border-control));
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-bg-surface);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.16);
+  color: var(--ui-text-primary);
+  font-size: 13px;
+}
+.ax-plan__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px 8px;
+  font-size: 14px;
+}
+.ax-scope button {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+.ax-plan__body {
+  max-height: min(440px, calc(100vh - 300px));
+  overflow: auto;
+  padding: 0 16px 12px;
+}
+.ax-grp + .ax-grp {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+.ax-grp h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  font-size: 13px;
+}
+.ax-row {
+  display: grid;
+  grid-template-columns: 16px 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+}
+.ax-row input,
+.ax-how input,
+.ax-ack input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--ui-action-primary);
+}
+.ax-row b {
+  font-weight: 500;
+}
+.ax-row span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-text-secondary);
+}
+.ax-row--skip {
+  color: var(--ui-text-muted);
+}
+.ax-none {
+  margin: 0;
+  color: var(--ui-text-secondary);
+}
+.ax-from {
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  margin: 8px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-border-subtle);
+  color: var(--ui-text-secondary);
+  line-height: 20px;
+}
+.ax-from b {
+  font-weight: 500;
+  padding-left: 26px;
+}
+.ax-how {
+  margin: 10px 0 0;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+.ax-how legend {
+  float: left;
+  width: 100%;
+  padding: 10px 0 6px;
+  font-weight: 600;
+}
+.ax-how label {
+  clear: both;
+  display: flex;
+  gap: 10px;
+  padding: 6px 0;
+}
+.ax-how label > span {
+  display: grid;
+  gap: 2px;
+}
+.ax-how label b {
+  font-weight: 500;
+}
+.ax-how i {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+}
+.ax-ack {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 16px 12px;
+  padding: 10px 12px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-hover);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.ax-plan__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+.ax-plan__foot i {
+  display: block;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+}
+.ax-plan__foot .ax-warn {
+  color: var(--ui-status-warning);
+}
+:root[data-shell='v2'] .ax-plan__foot .ui-btn:disabled {
+  opacity: 0.45;
+}
+
+/* the video's AI panel */
+.ax-ai {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 16px;
+  font-size: 13px;
+  text-align: left;
+}
+.ax-ai h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-text-primary);
+}
+.ax-ai p {
+  margin: 0;
+  line-height: 1.6;
+}
+.ax-sugg {
+  padding: 10px 0;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+.ax-ai h3 + .ax-sugg {
+  border-top: 0;
+  padding-top: 0;
+}
+.ax-sugg > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin-top: 6px;
+}
+.ax-ns {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.ax-n {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+}
+.ax-n--over {
+  color: var(--ui-status-warning);
+  font-weight: 600;
+}
+.ax-used {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  font-size: 12px;
+  color: var(--ui-status-success);
+}
+.ax-pickf {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 0;
+}
+.ax-pickf img {
+  width: 72px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: var(--ui-radius-sm);
+}
+.ax-pickf > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.ax-pickf .btn {
+  margin-top: auto;
+}
+.ax-mom {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ax-mom li {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  align-items: baseline;
+  padding: 4px 0;
+}
+.ax-mom div {
+  display: grid;
+}
+.ax-mom b {
+  font-weight: 500;
+}
+.ax-mom span,
+.ax-note {
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+}
+.ax-first {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 96px 24px 0;
+  text-align: center;
+}
+.ax-first > svg {
+  color: var(--ui-text-muted);
+}
+.ax-first p,
+.ax-first small {
+  font-size: 12.5px;
+  color: var(--ui-text-secondary);
+  text-wrap: balance;
+}
+.ax-first b {
+  font-size: 14px;
+}
