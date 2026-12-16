@@ -1500,7 +1500,7 @@ export function WorkDetailScreen({
                   />
                 )}
                 <AiDocStatus
-                  running={createAi.phase.kind === 'running'}
+                  running={createAi.phase.kind === 'running' && !articleBlank}
                   error={createAi.phase.kind === 'failed' ? createAi.phase.error : null}
                   onClose={createAi.dismiss}
                 />
