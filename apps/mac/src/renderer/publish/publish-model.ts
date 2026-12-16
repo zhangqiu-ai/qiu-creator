@@ -166,6 +166,26 @@ export function aiWriteOf(
   return null;
 }
 
+/** Nothing changed `field` since 撤銷 took it back from what the AI wrote in `aiRevision`. */
+export function undoStands(
+  revisions: readonly VariantOverrideRevision[],
+  field: PublishField,
+  aiRevision: number,
+): boolean {
+  const ai = revisions.find((r) => r.revision === aiRevision);
+  const i = revisions.findIndex((r, at) => {
+    const older = revisions[at + 1];
+    return older === undefined || valueAt(r, field) !== valueAt(older, field);
+  });
+  const before = revisions[i + 1];
+  return (
+    ai !== undefined &&
+    before !== undefined &&
+    before.revision >= aiRevision &&
+    valueAt(before, field) === valueAt(ai, field)
+  );
+}
+
 /** Who set a field, as the card says it: AI (undoable), the user, an agent, or nobody (follows／empty). */
 export function markOf(
   marks: VariantFieldMarks,

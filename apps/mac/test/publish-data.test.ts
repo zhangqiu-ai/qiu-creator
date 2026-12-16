@@ -301,6 +301,35 @@ describe('ExtractSession (QC-138)', () => {
     expect(after.summary).toBeNull();
   });
 
+  it('drops 重做 once the field is written again, also by an AI elsewhere (QC-268)', async () => {
+    const { s, work, fake, extract, run, view } = await start();
+    fake.script('openai', json({ summary: '今年京都的紅葉比往年早一週。' }));
+    await extract.start('wechat_mp', null, ['summary']);
+    await run();
+    const undo = async () => extract.undoField('wechat_mp', 'summary', (await view()).revision);
+    expect(await undo()).toBe('done');
+    // Another field written meanwhile leaves it standing.
+    await s.client.variants.patch(work.id, 'wechat_mp', {
+      base_revision: (await view()).revision,
+      tags: ['京都'],
+    });
+    expect(await extract.checkUndone('wechat_mp')).toBe(true);
+    expect(extract.snapshot.undone.wechat_mp?.summary).toBeTypeOf('number');
+
+    // The conversation writes the same field, which this session does not follow.
+    fake.script('openai', json({ summary: '京都紅葉提早一週。' }));
+    await s.client.ai.extract(work.id, {
+      platform: 'wechat_mp',
+      fields: ['summary'],
+      provider: 'openai',
+    });
+    await s.ai.drain();
+    expect((await view()).summary).toBe('京都紅葉提早一週。');
+    expect(await extract.redoField('wechat_mp', 'summary', (await view()).revision)).toBe('kept');
+    expect((await view()).summary).toBe('京都紅葉提早一週。');
+    expect(extract.snapshot.undone.wechat_mp?.summary).toBeUndefined();
+  });
+
   it('leaves a field the person changed alone, and a failed one can be tried again', async () => {
     const { s, work, fake, extract, run, view } = await start();
     await s.client.variants.patch(work.id, 'wechat_mp', { base_revision: 0, tags: ['我的'] });

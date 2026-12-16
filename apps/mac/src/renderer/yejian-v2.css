@@ -87,6 +87,66 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+:root[data-shell='v2'] .yj-md :is(p, ul, ol, pre, blockquote, table, h1, h2, h3, h4, h5, h6) {
+  margin: 0 0 8px;
+}
+:root[data-shell='v2'] .yj-md > :last-child {
+  margin-bottom: 0;
+}
+/* The caret stays behind the last word. */
+:root[data-shell='v2'] .yj-a[data-streaming] .yj-md {
+  display: contents;
+}
+:root[data-shell='v2'] .yj-a[data-streaming] .yj-md > p:last-child {
+  display: inline;
+}
+:root[data-shell='v2'] .yj-md :is(h1, h2, h3, h4, h5, h6) {
+  font-size: inherit;
+  font-weight: 600;
+}
+:root[data-shell='v2'] .yj-md :is(ul, ol) {
+  padding-left: 20px;
+  white-space: normal;
+}
+:root[data-shell='v2'] .yj-md ul {
+  list-style: disc;
+}
+:root[data-shell='v2'] .yj-md ol {
+  list-style: decimal;
+}
+:root[data-shell='v2'] .yj-md li {
+  margin: 2px 0;
+  white-space: pre-wrap;
+}
+:root[data-shell='v2'] .yj-md li > :is(ul, ol, p) {
+  margin: 2px 0;
+}
+:root[data-shell='v2'] .yj-md code {
+  padding: 1px 4px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-hover);
+  font-family: var(--qc-font-mono);
+  font-size: 12px;
+}
+:root[data-shell='v2'] .yj-md pre {
+  padding: 8px 10px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-hover);
+  overflow-x: auto;
+}
+:root[data-shell='v2'] .yj-md pre code {
+  padding: 0;
+  background: none;
+}
+:root[data-shell='v2'] .yj-md blockquote {
+  padding-left: 10px;
+  border-left: 2px solid var(--ui-border-subtle);
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .yj-md td {
+  padding: 2px 8px;
+  border: 1px solid var(--ui-border-subtle);
+}
 :root[data-shell='v2'] .yj-ploc {
   display: inline-flex;
   align-items: center;

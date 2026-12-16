@@ -510,6 +510,10 @@ export function PublishData(props: PublishDataProps) {
     else if (r === 'failed') onNotice(t('library.actionFailed'));
     void session.refresh();
   };
+  const undone = run.undone[platform];
+  useEffect(() => {
+    if (undone !== undefined) void extract.checkUndone(platform);
+  }, [extract, platform, undone, state.view.revision]);
   const undo = (field: PublishField) => {
     setBusy(true);
     void extract
