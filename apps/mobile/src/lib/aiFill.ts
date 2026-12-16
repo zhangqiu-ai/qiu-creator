@@ -1,0 +1,646 @@
+import type {
+  AiJobRecord,
+  AiProvider,
+  ExtractPublishDataRequest,
+  Platform,
+  PublishField,
+  WorkType,
+} from '@qiu-creator/contracts';
+
+/**
+ * Pure logic behind the phone's AI buttons (QC-274): which words a field's
+ * button carries, what a request for it looks like, what a result means, and
+ * a guard that never lets one field be sent twice at once. Nothing here
+ * touches the network or React, so the rules are testable on their own.
+ */
+
+/**
+ * The platform rules, passed in: contracts' value exports use `.js` import
+ * paths that plain Node tests cannot follow, so the screen hands in the real
+ * ones (`aiFillRules.ts`) and tests hand in small fakes.
+ */
+/** The message the Mac's router answers an unknown route with. */
+export const ROUTE_NOT_FOUND = 'route not found';
+
+export interface FillRules {
+  hasSummary(platform: Platform): boolean;
+  violation(
+    platform: Platform,
+    field: 'title' | 'summary' | 'tags',
+    value: string | readonly string[],
+    workType: WorkType,
+  ): { kind: string; limit: number | null } | null;
+}
+
+export type FillKind = 'fill' | 'optimize' | 'shorten' | 'tags' | 'cover_pick' | 'cover_change';
+
+export interface FieldValue {
+  /** Text, or the tags joined for counting; a cover is "set" or empty. */
+  text: string;
+  tags?: readonly string[];
+  hasCover?: boolean;
+}
+
+const count = (text: string): number => Array.from(text.trim()).length;
+
+/** The kind of button a field shows right now, and the limit when it is "shorten". */
+export function fieldAction(
+  rules: FillRules,
+  platform: Platform,
+  field: PublishField,
+  value: FieldValue,
+  workType: WorkType,
+): { kind: FillKind; limit: number | null } {
+  if (field === 'cover') {
+    return { kind: value.hasCover === true ? 'cover_change' : 'cover_pick', limit: null };
+  }
+  const empty = field === 'tags' ? (value.tags ?? []).length === 0 : count(value.text) === 0;
+  if (empty) return { kind: 'fill', limit: null };
+  const violation =
+    field === 'tags'
+      ? rules.violation(platform, 'tags', value.tags ?? [], workType)
+      : rules.violation(platform, field, value.text, workType);
+  if (violation !== null && (violation.kind === 'too_long' || violation.kind === 'too_many')) {
+    return { kind: 'shorten', limit: violation.limit };
+  }
+  return { kind: field === 'tags' ? 'tags' : 'optimize', limit: null };
+}
+
+export interface FieldRequestInput {
+  platform: Platform;
+  field: PublishField;
+  kind: FillKind;
+  provider: AiProvider;
+  model?: string | undefined;
+  language?: ExtractPublishDataRequest['language'];
+  limit?: number | null | undefined;
+}
+
+/** The request one field's AI button sends: explicit, so a user's own text is rewritten on purpose. */
+export function buildFieldRequest(input: FieldRequestInput): ExtractPublishDataRequest {
+  const { platform, field, kind } = input;
+  const base: ExtractPublishDataRequest = {
+    platform,
+    fields: [field],
+    provider: input.provider,
+    ...(input.model !== undefined ? { model: input.model } : {}),
+    ...(input.language !== undefined ? { language: input.language } : {}),
+  };
+  if (kind === 'fill' || kind === 'cover_pick') return base;
+  if (kind === 'cover_change') return { ...base, another: true, explicit: true };
+  if (kind === 'shorten') {
+    return {
+      ...base,
+      instruction: 'shorten',
+      explicit: true,
+      ...(input.limit !== null && input.limit !== undefined ? { target_chars: input.limit } : {}),
+    };
+  }
+  if (kind === 'optimize') return { ...base, instruction: 'optimize', explicit: true };
+  // 補標籤: more tags written fresh around what is there.
+  return { ...base, another: true, explicit: true };
+}
+
+export interface PlatformValues {
+  title: string;
+  summary: string;
+  tags: readonly string[];
+  hasCover: boolean;
+}
+
+/** Fields that are empty or past the platform's limit: what 「AI 補齊」 lists. */
+export function missingFields(
+  rules: FillRules,
+  platform: Platform,
+  values: PlatformValues,
+  workType: WorkType,
+  canCover = true,
+): PublishField[] {
+  const out: PublishField[] = [];
+  const asked: PublishField[] = ['title'];
+  if (rules.hasSummary(platform)) asked.push('summary');
+  asked.push('tags');
+  // A work with no picture has nothing to pick a cover from: not a thing to fill.
+  if (canCover) asked.push('cover');
+  for (const field of asked) {
+    if (field === 'cover') {
+      if (!values.hasCover) out.push(field);
+      continue;
+    }
+    const v: FieldValue =
+      field === 'tags'
+        ? { text: '', tags: values.tags }
+        : { text: field === 'title' ? values.title : values.summary };
+    const { kind } = fieldAction(rules, platform, field, v, workType);
+    if (kind === 'fill' || kind === 'shorten') out.push(field);
+  }
+  return out;
+}
+
+export interface PlatformState {
+  /** What is left, in field order. */
+  fields: PublishField[];
+  /** The one thing left, when it is one: missing, or this many characters over. */
+  only?: { field: PublishField; over: number | null } | undefined;
+}
+
+/** What the platform row says: what is left on a platform and, for one thing, how. */
+export function platformState(
+  rules: FillRules,
+  platform: Platform,
+  values: PlatformValues,
+  workType: WorkType,
+  canCover: boolean,
+): PlatformState {
+  const fields = missingFields(rules, platform, values, workType, canCover);
+  const first = fields[0];
+  if (fields.length !== 1 || first === undefined) return { fields };
+  const limit =
+    first === 'cover' || first === 'tags'
+      ? null
+      : fieldAction(
+          rules,
+          platform,
+          first,
+          { text: first === 'title' ? values.title : values.summary },
+          workType,
+        );
+  const text = first === 'title' ? values.title : values.summary;
+  const over =
+    limit !== null && limit.kind === 'shorten' && limit.limit !== null
+      ? Math.max(0, Array.from(text).length - limit.limit)
+      : null;
+  return { fields, only: { field: first, over: over !== null && over > 0 ? over : null } };
+}
+
+/** The request that writes the work's own description (image works; 小紅書 posts it), shared by every platform. */
+export function buildDescriptionRequest(input: {
+  platform: Platform;
+  workRevision: string;
+  hasText: boolean;
+  provider: AiProvider;
+  model?: string | undefined;
+  language?: ExtractPublishDataRequest['language'];
+}): ExtractPublishDataRequest {
+  return {
+    platform: input.platform,
+    targets: [],
+    work_fields: ['description'],
+    base_revision: input.workRevision,
+    ...(input.hasText ? { instruction: 'optimize' as const, explicit: true } : {}),
+    provider: input.provider,
+    ...(input.model !== undefined ? { model: input.model } : {}),
+    ...(input.language !== undefined ? { language: input.language } : {}),
+  };
+}
+
+/** The request for 「AI 補齊」 over several platforms: only what is missing, nothing the user wrote. */
+export function buildFillAllRequest(input: {
+  targets: readonly { platform: Platform; fields: readonly PublishField[] }[];
+  /** The work's own description too (image works), with the work revision the user saw. */
+  workDescription?: { workRevision: string } | undefined;
+  provider: AiProvider;
+  model?: string | undefined;
+  language?: ExtractPublishDataRequest['language'];
+}): ExtractPublishDataRequest | null {
+  const targets = input.targets
+    .filter((t) => t.fields.length > 0)
+    .map((t) => ({ platform: t.platform, fields: [...t.fields] }));
+  const first = targets[0];
+  const asked = input.workDescription;
+  if (first === undefined && asked === undefined) return null;
+  return {
+    platform: first?.platform ?? 'xiaohongshu',
+    targets,
+    ...(asked !== undefined
+      ? { work_fields: ['description' as const], base_revision: asked.workRevision }
+      : {}),
+    only_empty: true,
+    provider: input.provider,
+    ...(input.model !== undefined ? { model: input.model } : {}),
+    ...(input.language !== undefined ? { language: input.language } : {}),
+  };
+}
+
+export type OutcomeKey =
+  | 'written'
+  | 'written_over_target'
+  | 'unchanged_same'
+  | 'unchanged_no_image'
+  | 'skipped_user_edited'
+  | 'skipped_source_changed'
+  | 'over_limit'
+  | 'wrong_language'
+  | 'truncated'
+  | 'rate_limited'
+  | 'failed';
+
+export interface FieldOutcome {
+  key: OutcomeKey;
+  /** The tone the row takes: done, nothing happened, or needs the user. */
+  tone: 'ok' | 'neutral' | 'bad';
+  /** `over_limit`: the shortest try, for the user to pick. */
+  candidate?: string;
+  limit?: number;
+  actual?: number;
+}
+
+/** A field's state as the service reports it, finished (`result.json`) or live (`progress.fields`). */
+export interface FieldRow {
+  /** A platform field, or `description` for the work's own (slot `work:description`). */
+  field: string;
+  platform?: Platform | undefined;
+  status: 'pending' | 'running' | 'written' | 'skipped' | 'unchanged' | 'failed';
+  reason?: string | null | undefined;
+  error_code?: string | null | undefined;
+  candidate?: string | undefined;
+  /** A work-field write: the work revision it made (undo is only direct while it is still current). */
+  revision_id?: string | null | undefined;
+  over_target?: boolean | undefined;
+  limit?: number | undefined;
+  actual?: number | undefined;
+}
+
+/** What one field's result means for the user; every code the service can send has a line. */
+export function fieldOutcome(result: FieldRow): FieldOutcome | null {
+  const extra = {
+    ...(result.candidate !== undefined ? { candidate: result.candidate } : {}),
+    ...(result.limit !== undefined ? { limit: result.limit } : {}),
+    ...(result.actual !== undefined ? { actual: result.actual } : {}),
+  };
+  switch (result.status) {
+    case 'pending':
+    case 'running':
+      return null;
+    case 'written':
+      return result.over_target === true
+        ? { key: 'written_over_target', tone: 'ok', ...extra }
+        : { key: 'written', tone: 'ok' };
+    case 'unchanged':
+      return result.reason === 'no_image'
+        ? { key: 'unchanged_no_image', tone: 'bad' }
+        : { key: 'unchanged_same', tone: 'neutral' };
+    case 'skipped':
+      return result.error_code === 'source_changed'
+        ? { key: 'skipped_source_changed', tone: 'bad' }
+        : { key: 'skipped_user_edited', tone: 'neutral' };
+    case 'failed':
+      switch (result.error_code) {
+        case 'over_limit':
+          return { key: 'over_limit', tone: 'bad', ...extra };
+        case 'wrong_language':
+          return { key: 'wrong_language', tone: 'bad' };
+        case 'output_truncated':
+          return { key: 'truncated', tone: 'bad' };
+        case 'rate_limited':
+          return { key: 'rate_limited', tone: 'bad' };
+        default:
+          return { key: 'failed', tone: 'bad' };
+      }
+  }
+}
+
+/** The service's own error codes that end a run before any field is touched. */
+export type RunErrorKey =
+  | 'no_material'
+  | 'no_vision'
+  | 'revision_conflict'
+  | 'no_key'
+  | 'consent'
+  | 'budget'
+  | 'timeout'
+  | 'offline'
+  | 'old_mac'
+  | 'other';
+
+export function runErrorKey(code: string | null, offline: boolean): RunErrorKey {
+  if (offline) return 'offline';
+  switch (code) {
+    case 'no_material':
+      return 'no_material';
+    case 'ai_model_no_vision':
+      return 'no_vision';
+    case 'revision_conflict':
+      return 'revision_conflict';
+    case 'ai_key_missing':
+    case 'ai_not_configured':
+      return 'no_key';
+    case 'ai_consent_required':
+      return 'consent';
+    case 'ai_budget_exceeded':
+    case 'budget_exceeded':
+      return 'budget';
+    case 'ai_timeout':
+    case 'timeout':
+      return 'timeout';
+    default:
+      return 'other';
+  }
+}
+
+/**
+ * One request per field at a time. A second press while the first is in
+ * flight, or right after a lost connection, never sends again: it returns the
+ * key of the run already there. The key stays the same for a retry of the very
+ * same request, so the service sees one job (idempotency).
+ */
+export class FillGuard {
+  private readonly active = new Map<string, string>();
+  private readonly keys = new Map<string, { fingerprint: string; key: string }>();
+
+  private readonly makeKey: (prefix: string) => string;
+
+  constructor(makeKey: (prefix: string) => string) {
+    this.makeKey = makeKey;
+  }
+
+  /** `true` when the caller may send; `false` when this field is already running. */
+  begin(slot: string): boolean {
+    if (this.active.has(slot)) return false;
+    this.active.set(slot, slot);
+    return true;
+  }
+
+  /**
+   * The key to send for this request. The same one for a retry of the very same
+   * content (same fingerprint); different content, say after the user changed
+   * the text or the ticks before resending, gets a new key, so the service never
+   * answers a new request with the old job.
+   */
+  keyFor(slot: string, fingerprint = ''): string {
+    const known = this.keys.get(slot);
+    if (known !== undefined && known.fingerprint === fingerprint) return known.key;
+    const made = this.makeKey(`fill-${slot}`);
+    this.keys.set(slot, { fingerprint, key: made });
+    return made;
+  }
+
+  /** Finished (written or failed for good): the next press is a new request. */
+  finish(slot: string): void {
+    this.active.delete(slot);
+    this.keys.delete(slot);
+  }
+
+  /** Not sent (no connection): free the field, keep the key for the retry. */
+  release(slot: string): void {
+    this.active.delete(slot);
+  }
+
+  isActive(slot: string): boolean {
+    return this.active.has(slot);
+  }
+}
+
+/**
+ * What a probe of the estimate route says about the Mac. No error: the route
+ * is there. The server's own "route not found" answer: an old Mac. A 404 for
+ * the work (deleted meanwhile) proves nothing about the Mac, nor does no answer
+ * at all (offline); any other API answer means the route exists.
+ */
+export function supportFromProbe(
+  outcome: { ok: true } | { ok: false; status: number | null; message?: string | undefined },
+): 'yes' | 'no' | 'unknown' {
+  if (outcome.ok) return 'yes';
+  if (outcome.status === null) return 'unknown';
+  if (outcome.status === 404) return outcome.message === ROUTE_NOT_FOUND ? 'no' : 'unknown';
+  return 'yes';
+}
+
+/** A request's content as one stable string: what an idempotency key is bound to. */
+export function requestFingerprint(request: unknown): string {
+  const norm = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(norm);
+    if (typeof value === 'object' && value !== null) {
+      return Object.fromEntries(
+        Object.entries(value as Record<string, unknown>)
+          .filter(([, v]) => v !== undefined)
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([k, v]) => [k, norm(v)]),
+      );
+    }
+    return value;
+  };
+  return JSON.stringify(norm(request));
+}
+
+/** Tags as typed: separated by spaces, commas or #. */
+export function parseTags(text: string): string[] {
+  return text.split(/[\s,，、#]+/u).filter((x) => x !== '');
+}
+
+/**
+ * Whether the work has a picture to pick a cover from. An article's pictures
+ * are in its text, a picture work's in its media, and the platform's own
+ * variant may list more: any of them counts; a video always has its frames.
+ */
+export function hasCoverSource(input: {
+  workType: WorkType;
+  variantImageCount: number;
+  coverIsAsset: boolean;
+  mediaImageCount: number;
+  markdown: string;
+}): boolean {
+  if (input.workType === 'video') return true;
+  if (input.variantImageCount > 0 || input.coverIsAsset || input.mediaImageCount > 0) return true;
+  return /!\[[^\]]*\]\([^)\s]+/u.test(input.markdown) || /<img\s[^>]*src=/iu.test(input.markdown);
+}
+
+/**
+ * One-click undo of a work-field write is safe only while that write is still
+ * the work's current revision; after any later edit it would also undo that.
+ */
+export function canUndoWorkWrite(
+  current: string | null,
+  written: string | null | undefined,
+): boolean {
+  return current !== null && written !== null && written !== undefined && current === written;
+}
+
+export interface PlanPick {
+  platform: Platform;
+  field: PublishField;
+  /** A text past the platform's limit: shorten it to this many characters; null: fill what is empty. */
+  shorten: number | null;
+}
+
+export interface FillBatch {
+  request: ExtractPublishDataRequest;
+  /** The slots the batch covers (`platform:field`, `work:description`). */
+  slots: string[];
+}
+
+/**
+ * What the plan sheet sends. Empty fields go in one `only_empty` request; the
+ * service never touches a text the user wrote there, so a title that is too
+ * long is a request of its own (shorten, explicit, to the limit).
+ */
+export function buildPlanBatches(input: {
+  picks: readonly PlanPick[];
+  workDescription?: { workRevision: string } | undefined;
+  provider: AiProvider;
+  model?: string | undefined;
+  language?: ExtractPublishDataRequest['language'];
+}): FillBatch[] {
+  const common = {
+    provider: input.provider,
+    ...(input.model !== undefined ? { model: input.model } : {}),
+    ...(input.language !== undefined ? { language: input.language } : {}),
+  };
+  const batches: FillBatch[] = [];
+  const fills = input.picks.filter((p) => p.shorten === null);
+  const targets = new Map<Platform, PublishField[]>();
+  for (const pick of fills)
+    targets.set(pick.platform, [...(targets.get(pick.platform) ?? []), pick.field]);
+  const request = buildFillAllRequest({
+    targets: [...targets].map(([platform, fields]) => ({ platform, fields })),
+    workDescription: input.workDescription,
+    ...common,
+  });
+  if (request !== null) {
+    batches.push({
+      request,
+      slots: [
+        ...(input.workDescription !== undefined ? ['work:description'] : []),
+        ...fills.map((p) => `${p.platform}:${p.field}`),
+      ],
+    });
+  }
+  for (const pick of input.picks) {
+    if (pick.shorten === null) continue;
+    batches.push({
+      request: {
+        platform: pick.platform,
+        fields: [pick.field],
+        instruction: 'shorten',
+        explicit: true,
+        target_chars: pick.shorten,
+        ...common,
+      },
+      slots: [`${pick.platform}:${pick.field}`],
+    });
+  }
+  return batches;
+}
+
+/** The slots a job covers, from the task the service recorded (for picking it up again). */
+export function slotsFromTask(task: {
+  platform: Platform;
+  fields: readonly PublishField[];
+  platforms?: readonly Platform[] | undefined;
+  targets?: readonly { platform: Platform; fields: readonly PublishField[] }[] | undefined;
+  work_fields?: readonly string[] | undefined;
+}): string[] {
+  const out: string[] = (task.work_fields ?? []).map((f) => `work:${f}`);
+  if (task.targets !== undefined && task.targets.length > 0) {
+    for (const t of task.targets) for (const f of t.fields) out.push(`${t.platform}:${f}`);
+  } else {
+    for (const p of task.platforms ?? [task.platform])
+      for (const f of task.fields) out.push(`${p}:${f}`);
+  }
+  return out;
+}
+
+export interface SlotState {
+  status: 'running' | 'done' | 'failed';
+  result?: FieldRow;
+  /** The job that wrote this slot: undo and 「用這句」 belong to it, not to the latest run. */
+  jobId?: string;
+  /** The platform's revision before this job's first write. */
+  before?: number;
+  /** The work's revision before this job's write (`work:` slots). */
+  beforeWork?: string;
+}
+
+const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
+
+function resultOf(job: AiJobRecord): {
+  fields: FieldRow[];
+  workFields: FieldRow[];
+  before: Partial<Record<Platform, number>>;
+  beforeWork: string | undefined;
+} {
+  const json = job.result?.json;
+  const fields: FieldRow[] = [];
+  let workFields: FieldRow[] = [];
+  let beforeWork: string | undefined;
+  const before: Partial<Record<Platform, number>> = {};
+  if (typeof json === 'object' && json !== null) {
+    const r = json as {
+      platform?: Platform;
+      before_revision?: number;
+      fields?: FieldRow[];
+      platforms?: { platform: Platform; before_revision: number }[];
+      work_fields?: FieldRow[];
+      before_work_revision?: string;
+    };
+    workFields = r.work_fields ?? [];
+    beforeWork = r.before_work_revision;
+    for (const f of r.fields ?? []) fields.push(f);
+    if (r.platform !== undefined && r.before_revision !== undefined)
+      before[r.platform] = r.before_revision;
+    for (const p of r.platforms ?? []) before[p.platform] = p.before_revision;
+  }
+  return { fields, workFields, before, beforeWork };
+}
+
+/**
+ * What a job says about each slot it covers. A slot the job never mentions is
+ * still waiting while the job lives, and once the job has ended it is settled
+ * (failed, or unchanged when the job succeeded): never left spinning.
+ */
+export function slotStatesFromJob(
+  job: AiJobRecord,
+  names: readonly string[],
+): {
+  next: Record<string, SlotState>;
+  done: number;
+  finished: boolean;
+  before: Partial<Record<Platform, number>>;
+  beforeWork: string | undefined;
+} {
+  const { fields, workFields, before, beforeWork } = resultOf(job);
+  const live = job.progress?.fields ?? [];
+  const rows: readonly FieldRow[] = fields.length > 0 ? fields : live;
+  const liveWork = (job.progress as { work_fields?: FieldRow[] } | null | undefined)?.work_fields;
+  const workRows: readonly FieldRow[] = workFields.length > 0 ? workFields : (liveWork ?? []);
+  const finished = TERMINAL.has(job.status);
+  const next: Record<string, SlotState> = {};
+  let done = 0;
+  for (const name of names) {
+    const [platform, field] = name.split(':') as [Platform | 'work', string];
+    const row =
+      platform === 'work'
+        ? workRows.find((r) => r.field === field)
+        : rows.find((r) => r.field === field && (r.platform ?? platform) === platform);
+    if (row === undefined) {
+      if (!finished) {
+        next[name] = { status: 'running' };
+        continue;
+      }
+      done += 1;
+      next[name] =
+        job.status === 'succeeded'
+          ? { status: 'done', result: { field, status: 'unchanged', reason: 'same' } }
+          : {
+              status: 'failed',
+              result: { field, status: 'failed', error_code: job.error_code ?? null },
+            };
+      continue;
+    }
+    if (row.status === 'pending' || row.status === 'running') {
+      next[name] = { status: 'running' };
+      continue;
+    }
+    done += 1;
+    next[name] = {
+      status: row.status === 'failed' ? 'failed' : 'done',
+      result: row,
+      jobId: job.id,
+      ...(platform !== 'work' && before[platform] !== undefined
+        ? { before: before[platform] }
+        : {}),
+      ...(platform === 'work' && beforeWork !== undefined ? { beforeWork } : {}),
+    };
+  }
+  return { next, done, finished, before, beforeWork };
+}

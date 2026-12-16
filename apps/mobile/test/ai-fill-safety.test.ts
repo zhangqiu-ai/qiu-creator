@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { AiJobRecord } from '@qiu-creator/contracts';
+import {
+  buildPlanBatches,
+  canUndoWorkWrite,
+  FillGuard,
+  hasCoverSource,
+  requestFingerprint,
+  slotStatesFromJob,
+  slotsFromTask,
+} from '../src/lib/aiFill.ts';
+import { dirtyFieldsOf, syncDraft, variantPatchOf, withLive } from '../src/lib/variantDraft.ts';
+
+function slot<T>(map: Record<string, T>, key: string): T {
+  const value = (map as Partial<Record<string, T>>)[key];
+  assert.ok(value !== undefined, `no ${key}`);
+  return value;
+}
+
+const text = (title: string, summary = '', tags = '') => ({ title, summary, tags });
+
+// 1. unsaved text
+void test('a refresh from the service keeps the fields the user has typed in', () => {
+  const state = syncDraft(undefined, text('old', 's', 'a'));
+  const typed = withLive(state, text('my new title', 's', 'a'));
+  assert.deepEqual(dirtyFieldsOf(typed), ['title']);
+  // the AI wrote the tags meanwhile
+  const synced = syncDraft(typed, text('old', 's', 'a b c'));
+  assert.equal(synced.draft.title, 'my new title');
+  assert.equal(synced.draft.tags, 'a b c');
+  assert.deepEqual(dirtyFieldsOf(synced), ['title']);
+  // once saved, the service's text is the draft and nothing is dirty
+  const saved = syncDraft(synced, text('my new title', 's', 'a b c'));
+  assert.deepEqual(dirtyFieldsOf(saved), []);
+});
+
+void test('every platform keeps its own typed text', () => {
+  const a = withLive(syncDraft(undefined, text('x')), text('typed on a'));
+  const b = syncDraft(undefined, text('y'));
+  assert.deepEqual(dirtyFieldsOf(a), ['title']);
+  assert.deepEqual(dirtyFieldsOf(b), []);
+});
+
+// 2. undo of the work's own text
+void test('a one-click undo of the description only while it is still the current revision', () => {
+  assert.equal(canUndoWorkWrite('r2', 'r2'), true);
+  assert.equal(canUndoWorkWrite('r3', 'r2'), false); // edited after the AI wrote
+  assert.equal(canUndoWorkWrite(null, 'r2'), false);
+  assert.equal(canUndoWorkWrite('r2', null), false);
+  assert.equal(canUndoWorkWrite('r2', undefined), false);
+});
+
+// 3. each slot keeps its own job
+function job(id: string, over: Partial<AiJobRecord>): AiJobRecord {
+  return {
+    id,
+    status: 'succeeded',
+    error_code: null,
+    result: null,
+    progress: null,
+    ...over,
+  } as unknown as AiJobRecord;
+}
+
+void test('a slot remembers the job that wrote it, so an undo never reaches another job', () => {
+  const titleJob = job('job-title', {
+    result: {
+      text: '',
+      json: {
+        platform: 'douyin',
+        before_revision: 3,
+        fields: [{ field: 'title', platform: 'douyin', status: 'written' }],
+      },
+    },
+  });
+  const tagsJob = job('job-tags', {
+    result: {
+      text: '',
+      json: {
+        platform: 'douyin',
+        before_revision: 4,
+        fields: [{ field: 'tags', platform: 'douyin', status: 'written' }],
+      },
+    },
+  });
+  const a = slotStatesFromJob(titleJob, ['douyin:title']);
+  const b = slotStatesFromJob(tagsJob, ['douyin:tags']);
+  assert.equal(slot(a.next, 'douyin:title').jobId, 'job-title');
+  assert.equal(slot(a.next, 'douyin:title').before, 3);
+  assert.equal(slot(b.next, 'douyin:tags').jobId, 'job-tags');
+  assert.equal(slot(b.next, 'douyin:tags').before, 4);
+});
+
+// 4. an over-limit title is its own shorten request
+void test('too-long fields are shortened by a request of their own, not left to only_empty', () => {
+  const batches = buildPlanBatches({
+    picks: [
+      { platform: 'xiaohongshu', field: 'tags', shorten: null },
+      { platform: 'xiaohongshu', field: 'title', shorten: 20 },
+      { platform: 'douyin', field: 'title', shorten: 16 },
+    ],
+    provider: 'openai',
+  });
+  assert.equal(batches.length, 3);
+  const [fill, a, b] = batches;
+  assert.ok(fill && a && b);
+  assert.equal(fill.request.only_empty, true);
+  assert.deepEqual(fill.slots, ['xiaohongshu:tags']);
+  assert.equal(a.request.instruction, 'shorten');
+  assert.equal(a.request.explicit, true);
+  assert.equal(a.request.target_chars, 20);
+  assert.equal(a.request.only_empty, undefined);
+  assert.deepEqual(a.slots, ['xiaohongshu:title']);
+  assert.equal(b.request.target_chars, 16);
+});
+
+void test('the description rides in the fill request against the revision it was saved at', () => {
+  const [fill] = buildPlanBatches({
+    picks: [],
+    workDescription: { workRevision: 'rev-9' },
+    provider: 'openai',
+  });
+  assert.ok(fill);
+  assert.deepEqual(fill.request.work_fields, ['description']);
+  assert.equal(fill.request.base_revision, 'rev-9');
+  assert.deepEqual(fill.slots, ['work:description']);
+});
+
+// 5. a cover needs a picture, wherever the work keeps it
+void test('an article with a picture in its text has a cover to pick from', () => {
+  const base = {
+    workType: 'article' as const,
+    variantImageCount: 0,
+    coverIsAsset: false,
+    mediaImageCount: 0,
+    markdown: '',
+  };
+  assert.equal(hasCoverSource(base), false);
+  assert.equal(hasCoverSource({ ...base, markdown: '字\n\n![图](assets/a.png)\n' }), true);
+  assert.equal(hasCoverSource({ ...base, markdown: '<img src="assets/a.png">' }), true);
+  assert.equal(hasCoverSource({ ...base, variantImageCount: 2 }), true);
+  assert.equal(hasCoverSource({ ...base, coverIsAsset: true }), true);
+  assert.equal(hasCoverSource({ ...base, mediaImageCount: 1 }), true);
+  assert.equal(hasCoverSource({ ...base, workType: 'video' }), true);
+});
+
+// 6. the idempotency key belongs to the content
+void test('a resend with other content gets a new key, the same content keeps its key', () => {
+  let n = 0;
+  const guard = new FillGuard((prefix) => `${prefix}-${String((n += 1))}`);
+  const one = requestFingerprint({ b: 1, a: [2, { y: 1, x: undefined }] });
+  assert.equal(one, requestFingerprint({ a: [2, { y: 1 }], b: 1 }));
+  const k1 = guard.keyFor('s', one);
+  assert.equal(guard.keyFor('s', one), k1);
+  assert.notEqual(guard.keyFor('s', requestFingerprint({ b: 2 })), k1);
+});
+
+// 7. picking a job up again, and never leaving a slot spinning
+void test('a job found waiting is followed for every slot its task names', () => {
+  assert.deepEqual(
+    slotsFromTask({
+      platform: 'xiaohongshu',
+      fields: ['title'],
+      targets: [
+        { platform: 'xiaohongshu', fields: ['title', 'tags'] },
+        { platform: 'douyin', fields: ['title'] },
+      ],
+      work_fields: ['description'],
+    }),
+    ['work:description', 'xiaohongshu:title', 'xiaohongshu:tags', 'douyin:title'],
+  );
+  assert.deepEqual(slotsFromTask({ platform: 'douyin', fields: ['title', 'cover'] }), [
+    'douyin:title',
+    'douyin:cover',
+  ]);
+});
+
+void test('a queued job still waits; a job that ended settles every slot', () => {
+  const names = ['xiaohongshu:title', 'work:description'];
+  const queued = slotStatesFromJob(job('q', { status: 'queued' }), names);
+  assert.equal(queued.finished, false);
+  assert.equal(slot(queued.next, 'work:description').status, 'running');
+  const failed = slotStatesFromJob(
+    job('f', { status: 'failed', error_code: 'rate_limited' }),
+    names,
+  );
+  assert.equal(failed.finished, true);
+  assert.equal(slot(failed.next, 'xiaohongshu:title').status, 'failed');
+  assert.equal(slot(failed.next, 'work:description').status, 'failed');
+  const ok = slotStatesFromJob(job('o', { status: 'succeeded' }), names);
+  assert.equal(slot(ok.next, 'work:description').status, 'done');
+});
+
+void test('the description result of a work field is read from work_fields', () => {
+  const written = slotStatesFromJob(
+    job('d', {
+      result: {
+        text: '',
+        json: {
+          work_fields: [{ field: 'description', status: 'written', revision_id: 'rev-5' }],
+          before_work_revision: 'rev-4',
+        },
+      },
+    }),
+    ['work:description'],
+  );
+  const got = slot(written.next, 'work:description');
+  assert.equal(got.beforeWork, 'rev-4');
+  assert.equal(got.result?.revision_id, 'rev-5');
+});
+
+// the save sends only what was changed
+void test('saving after changing only the tags sends only the tags', () => {
+  const state = withLive(syncDraft(undefined, text('t', 's', 'a')), text('t', 's', 'a b'));
+  assert.ok(state);
+  const parse = (x: string): string[] => x.split(/\s+/u).filter((y) => y !== '');
+  assert.deepEqual(variantPatchOf(state, true, parse), { tags: ['a', 'b'] });
+});
+
+void test('an emptied title or summary goes as null, cleared tags as an empty list', () => {
+  const parse = (x: string): string[] => x.split(/\s+/u).filter((y) => y !== '');
+  const state = withLive(syncDraft(undefined, text('t', 's', 'a')), text('  ', '', ''));
+  assert.ok(state);
+  assert.deepEqual(variantPatchOf(state, true, parse), { title: null, summary: null, tags: [] });
+  // a platform without a summary never sends one
+  assert.deepEqual(variantPatchOf(state, false, parse), { title: null, tags: [] });
+  assert.deepEqual(variantPatchOf(syncDraft(undefined, text('t')), true, parse), {});
+});

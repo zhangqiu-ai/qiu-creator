@@ -51,6 +51,18 @@ export default tseslint.config(
     ...tseslint.configs.disableTypeChecked,
   },
   {
+    // QC-274: a const used before its line runs is undefined in the compiled app (a crash tsc misses)
+    files: ['apps/mobile/src/lib/**/*.{ts,tsx}'],
+    // two older files use a later const only inside callbacks that run after it is set
+    ignores: ['apps/mobile/src/lib/endpointRouter.ts', 'apps/mobile/src/lib/progressiveVeil.ts'],
+    rules: {
+      '@typescript-eslint/no-use-before-define': [
+        'error',
+        { functions: false, classes: false, variables: true, typedefs: false },
+      ],
+    },
+  },
+  {
     // Expo Metro and Babel configs are CommonJS modules
     files: ['apps/mobile/*.config.js'],
     rules: { '@typescript-eslint/no-require-imports': 'off' },

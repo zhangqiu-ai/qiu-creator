@@ -1,0 +1,261 @@
+import { getLocale, type Locale } from './index.ts';
+
+// All three languages sit together so a missing one is a type error.
+type Copy = readonly [traditional: string, simplified: string, english: string];
+const index = { 'zh-Hant': 0, 'zh-Hans': 1, en: 2 } as const satisfies Record<Locale, number>;
+
+const messages = {
+  // Field buttons
+  btnFill: ['AI 填充', 'AI 填充', 'Fill with AI'],
+  btnOptimize: ['優化{field}', '优化{field}', 'Improve {field}'],
+  btnShorten: ['縮到 {limit} 字', '缩到 {limit} 字', 'Shorten to {limit}'],
+  btnTags: ['補標籤', '补标签', 'Add tags'],
+  btnCoverPick: ['AI 挑一格', 'AI 挑一格', 'Pick a frame'],
+  btnCoverChange: ['換一張', '换一张', 'Try another'],
+  btnUndo: ['撤銷', '撤销', 'Undo'],
+  btnBusy: ['填寫中…', '填写中…', 'Writing…'],
+  fieldTitle: ['標題', '标题', 'title'],
+  fieldSummary: ['描述', '描述', 'description'],
+  fieldSummaryMp: ['摘要', '摘要', 'summary'],
+  fieldTags: ['標籤', '标签', 'tags'],
+  fieldCover: ['封面', '封面', 'cover'],
+  // Fill-all
+  fillAll: ['AI 補齊 {count} 項', 'AI 补齐 {count} 项', 'Fill {count} with AI'],
+  saveFirstFailed: [
+    '先存不了你打的字，所以沒有送出',
+    '先存不了你打的字，所以没有送出',
+    'Your text could not be saved first, so nothing was sent',
+  ],
+  btnHistory: ['去歷史', '去历史', 'History'],
+  fillOthers: ['AI 補齊其他平台', 'AI 补齐其他平台', 'Fill the other platforms'],
+  fillAllDone: ['已補齊', '已补齐', 'All filled'],
+  planTitle: ['AI 補齊', 'AI 补齐', 'Fill with AI'],
+  planKept: ['已填，不動', '已填，不动', 'Filled, left as is'],
+  planShortenRow: [
+    '{actual} 字，會改短到 {limit} 字內，可撤銷',
+    '{actual} 字，会改短到 {limit} 字内，可撤销',
+    '{actual} chars → within {limit}; this edits your text, undoable',
+  ],
+  planWriteBody: ['寫一段，寫進原稿', '写一段，写进原稿', 'Write one; goes into the draft'],
+  planWriteImages: [
+    '看圖寫一段，寫進原稿',
+    '看图写一段，写进原稿',
+    'Look at the pictures; goes into the draft',
+  ],
+  planWrite: ['寫一段', '写一段', 'Write one'],
+  planTagsRow: ['挑 3 到 5 個', '挑 3 到 5 个', 'Pick 3 to 5'],
+  planCoverRow: ['挑一格', '挑一格', 'Pick a frame'],
+  planScopeOne: ['本平台', '本平台', 'This platform'],
+  planScopeAll: ['全部平台', '全部平台', 'All platforms'],
+  planGo: ['開始填 {count} 項', '开始填 {count} 项', 'Fill {count}'],
+  planGoAgree: ['同意並開始填 {count} 項', '同意并开始填 {count} 项', 'Agree and fill {count}'],
+  statusDone: ['已填好', '已填好', 'Complete'],
+  statusMany: ['差 {count} 項', '差 {count} 项', '{count} to go'],
+  statusMissing: ['缺{field}', '缺{field}', 'No {field}'],
+  statusOver: ['{field}超 {over} 字', '{field}超 {over} 字', '{field} over by {over}'],
+  descLabel: ['描述', '描述', 'Description'],
+  descShared: [
+    '寫進原稿，各平台共用',
+    '写进原稿，各平台共用',
+    'Saved in the draft, shared by every platform',
+  ],
+  descPlaceholder: ['寫幾句話介紹這組圖片', '写几句话介绍这组图片', 'A few lines about this set'],
+  coverNeedImage: [
+    '作品裡還沒有圖，先加圖才能挑封面。',
+    '作品里还没有图，先加图才能挑封面。',
+    'Add a picture to the work first, then a cover can be picked.',
+  ],
+  coverUnset: ['尚未設定', '尚未设定', 'Not set'],
+  coverChange: ['更換或 AI 生成…', '更换或 AI 生成…', 'Change or generate…'],
+  planFrom: ['參考：{material}', '参考：{material}', 'Based on: {material}'],
+  planCost: ['最多約 US${cost}', '最多约 US${cost}', 'At most about US${cost}'],
+  planCostUnknown: [
+    '費用未知，送出前請確認',
+    '费用未知，送出前请确认',
+    'Cost unknown — check before sending',
+  ],
+  planSend: [
+    '內容會送到 {name}（{company}）處理。',
+    '内容会送到 {name}（{company}）处理。',
+    'Content is sent to {name} ({company}).',
+  ],
+  planStart: ['開始填寫', '开始填写', 'Start'],
+  planNothing: ['這個平台都填好了。', '这个平台都填好了。', 'This platform is complete.'],
+  close: ['關閉', '关闭', 'Close'],
+  cancel: ['取消', '取消', 'Cancel'],
+  // Material
+  matBody: ['正文', '正文', 'the text'],
+  matTitle: ['標題', '标题', 'title'],
+  matDescription: ['描述', '描述', 'description'],
+  matVideo: ['視頻分析結果', '视频分析结果', 'video analysis'],
+  matImages: ['{count} 張圖（縮小後）', '{count} 张图（缩小后）', '{count} pictures (shrunk)'],
+  matTags: ['標籤', '标签', 'tags'],
+  // Progress and result lines
+  progress: [
+    '正在填 {platform} · 第 {at} 項，共 {total} 項',
+    '正在填 {platform} · 第 {at} 项，共 {total} 项',
+    'Filling {platform} · {at} of {total}',
+  ],
+  backgroundNote: [
+    '切到別處也會繼續，回來會看到結果。',
+    '切到别处也会继续，回来会看到结果。',
+    'It keeps going in the background; the result is here when you return.',
+  ],
+  doneOne: ['已寫入{field}', '已写入{field}', 'Wrote the {field}'],
+  doneMany: ['已寫入 {count} 項', '已写入 {count} 项', 'Wrote {count} fields'],
+  outWritten: ['已寫入', '已写入', 'Written'],
+  outOverTarget: [
+    '已寫入，比建議長度多 {over} 個',
+    '已写入，比建议长度多 {over} 个',
+    'Written, {over} over the suggested length',
+  ],
+  outSame: ['沒有更好的，維持原樣', '没有更好的，维持原样', 'Nothing better — kept as is'],
+  outNoImage: [
+    '作品裡沒有圖可挑，請先加圖',
+    '作品里没有图可挑，请先加图',
+    'No picture in the work to pick from',
+  ],
+  outUserEdited: ['你改過，沒有動', '你改过，没有动', 'You edited it — left alone'],
+  outSourceChanged: [
+    '正文剛改過，沒有寫入',
+    '正文刚改过，没有写入',
+    'The text just changed — not written',
+  ],
+  outOverLimit: [
+    '超過 {limit} 字（最短寫到 {actual}），沒有寫入',
+    '超过 {limit} 字（最短写到 {actual}），没有写入',
+    'Over {limit} (shortest try {actual}) — not written',
+  ],
+  outWrongLanguage: [
+    '語言不符，沒有寫入。可以重試。',
+    '语言不符，没有写入。可以重试。',
+    'Wrong language — not written. Try again.',
+  ],
+  outTruncated: [
+    '回答被截斷，沒有寫入。可以重試。',
+    '回答被截断，没有写入。可以重试。',
+    'The answer was cut off — not written. Try again.',
+  ],
+  outRateLimited: [
+    '請求太頻繁，稍後再試',
+    '请求太频繁，稍后再试',
+    'Too many requests — try again soon',
+  ],
+  outFailed: [
+    '沒填成，欄位沒有變。可以重試。',
+    '没填成，字段没有变。可以重试。',
+    'Failed — the field is unchanged. Try again.',
+  ],
+  useCandidate: ['改用這句', '改用这句', 'Use this'],
+  // Run errors
+  errNoMaterial: [
+    '作品裡還沒有可以參考的內容，先寫一些再填。',
+    '作品里还没有可以参考的内容，先写一些再填。',
+    'There is nothing to write from yet — add some text first.',
+  ],
+  errNoVision: [
+    '這個模型看不了圖，請換一個模型。',
+    '这个模型看不了图，请换一个模型。',
+    'This model cannot see pictures — choose another.',
+  ],
+  errConflict: [
+    '作品剛被改過，請重新整理後再填。',
+    '作品刚被改过，请刷新后再填。',
+    'The work just changed — refresh and try again.',
+  ],
+  errNoKey: [
+    'Mac 上還沒設定 AI 金鑰。到 Mac 的設定裡加好再回來。',
+    'Mac 上还没设置 AI 密钥。到 Mac 的设置里加好再回来。',
+    'No AI key on the Mac yet. Add one in the Mac settings.',
+  ],
+  errConsent: [
+    '還沒同意把內容送到這個服務。',
+    '还没同意把内容送到这个服务。',
+    'You have not agreed to send content to this service yet.',
+  ],
+  errBudget: [
+    '本月額度用完了。可以到 Mac 的設定調高。',
+    '本月额度用完了。可以到 Mac 的设置调高。',
+    'This month’s budget is used up. Raise it in the Mac settings.',
+  ],
+  errTimeout: [
+    '等太久了，沒有填。可以重試。',
+    '等太久了，没有填。可以重试。',
+    'Timed out. Try again.',
+  ],
+  errOffline: [
+    '現在連不上 Mac，沒有送出。連上後再按一次，不會重複扣費。',
+    '现在连不上 Mac，没有送出。连上后再按一次，不会重复扣费。',
+    'Cannot reach the Mac — nothing was sent. Press again once connected; you will not be charged twice.',
+  ],
+  errOther: [
+    '沒填成，欄位沒有變。可以重試。',
+    '没填成，字段没有变。可以重试。',
+    'Failed — nothing changed. Try again.',
+  ],
+  errOldMac: [
+    '這台 Mac 的版本還不支援新的 AI 填充，請先更新 Mac 上的 App。手機不會送出，避免改掉你寫好的內容。',
+    '这台 Mac 的版本还不支持新的 AI 填充，请先更新 Mac 上的 App。手机不会发送，避免改掉你写好的内容。',
+    'This Mac is too old for the new AI fill. Update the Mac app first. Nothing is sent, so your text stays safe.',
+  ],
+  frameTap: ['點一下載入封面畫面', '点一下载入封面画面', 'Tap to load the cover frame'],
+  frameSize: [
+    '視頻共 {size}，只取一小段，但可能預讀數十 MB',
+    '视频共 {size}，只取一小段，但可能预读数十 MB',
+    'The video is {size}; only a small part is needed, but tens of MB may be read ahead',
+  ],
+  frameNoVideo: [
+    '找不到這支視頻檔，沒法顯示封面畫面。',
+    '找不到这支视频文件，无法显示封面画面。',
+    'The video file is missing, so the cover frame cannot be shown.',
+  ],
+  frameOffline: [
+    '連不上 Mac，封面畫面載不進來。',
+    '连不上 Mac，封面画面载不进来。',
+    'Cannot reach the Mac to load the cover frame.',
+  ],
+  frameUnreadable: [
+    '這支視頻讀不出封面畫面。',
+    '这支视频读不出封面画面。',
+    'This video’s cover frame could not be read.',
+  ],
+  retry: ['重試', '重试', 'Retry'],
+  // Consent
+  consentTitle: ['第一次使用', '第一次使用', 'First time'],
+  consentAgree: ['同意並繼續', '同意并继续', 'Agree and continue'],
+  consentNote: [
+    '之後可以在 Mac 上撤回；手機上只能同意。',
+    '之后可以在 Mac 上撤回；手机上只能同意。',
+    'You can withdraw this on the Mac later; the phone can only agree.',
+  ],
+  consentFailed: [
+    '沒能記下同意，請再試一次。',
+    '没能记下同意，请再试一次。',
+    'Could not save your agreement. Try again.',
+  ],
+  undoDone: ['已撤銷', '已撤销', 'Undone'],
+  undoKept: ['已改過的欄位保留不動', '已改过的字段保留不动', 'Fields you changed since were kept'],
+  undoFailed: [
+    '撤銷失敗，請到版本歷史恢復。',
+    '撤销失败，请到版本历史恢复。',
+    'Undo failed — restore from history.',
+  ],
+} as const satisfies Record<string, Copy>;
+
+type Key = keyof typeof messages;
+type Fields<S extends string> = S extends `${string}{${infer Name}}${infer Rest}`
+  ? Name | Fields<Rest>
+  : never;
+type Params<K extends Key> = Fields<(typeof messages)[K][number]>;
+
+export type AiFillKey = Key;
+
+/** The AI-fill words in the interface language. */
+export function af<K extends Key>(
+  key: K,
+  ...args: Params<K> extends never ? [] : [Record<Params<K>, string | number>]
+): string {
+  const text = messages[key][index[getLocale()]];
+  const values: Record<string, string | number> | undefined = args[0];
+  return values ? text.replace(/\{(\w+)\}/gu, (_, name: string) => String(values[name])) : text;
+}
