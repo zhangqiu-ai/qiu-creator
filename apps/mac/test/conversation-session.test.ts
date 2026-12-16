@@ -33,7 +33,30 @@ async function until(check: () => boolean, label: string): Promise<void> {
   }
 }
 
-async function open(markdown = MARKDOWN) {
+const PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+const FRONT = '---\ntitle: 京都秋天\ntags:\n  - 京都\nslug: kyoto\n---\n\n';
+
+/** A work of each kind whose file starts with front matter. */
+async function withFrontMatter(s: TestServer, kind: 'article' | 'image' | 'video') {
+  if (kind === 'article')
+    return s.client.works.create({ title: '京都秋天', markdown: `${FRONT}${OPENING}\n` });
+  const work = await s.client.works.create({ title: '京都秋天', type: kind });
+  const { asset } = await s.client.assets.upload({ data: PIXEL, filename: 'a.png' });
+  return s.client.works.patch(work.id, {
+    base_revision: work.current_revision_id,
+    description: OPENING,
+    tags: ['京都'],
+    cover: { asset_id: asset.id },
+    ...(kind === 'image' ? { images: [asset.id] } : {}),
+  });
+}
+
+async function open(
+  what: 'article' | 'image' | 'video' | { markdown: string } = { markdown: MARKDOWN },
+) {
   const fake = new FakeAiServer();
   await fake.start();
   fakes.push(fake);
@@ -43,7 +66,10 @@ async function open(markdown = MARKDOWN) {
   servers.push(s);
   await s.client.ai.setKey('anthropic', 'sk-fake-anthropic-0123456789abcdef');
   await s.client.ai.consent('anthropic', AI_NOTICE_VERSION);
-  const work = await s.client.works.create({ title: '京都秋天', markdown });
+  const work =
+    typeof what === 'string'
+      ? await withFrontMatter(s, what)
+      : await s.client.works.create({ title: '京都秋天', markdown: what.markdown });
   const ws = new WorkSession(s.client, work, { autosaveMs: 10_000 });
   const providers = new AiProviders(s.client);
   const conversation = new ConversationSession(s.client, ws, providers);
@@ -201,11 +227,81 @@ describe('ConversationSession (QC-209)', () => {
     expect(conversation.snapshot.applied.has(reply.id)).toBe(true);
   });
 
+  describe.each(['article', 'image', 'video'] as const)(
+    'the whole text of a work with front matter (%s, QC-268)',
+    (kind) => {
+      const full = { kind: 'body' as const, scope: 'full' as const };
+      const front = (markdown: string) => markdown.slice(0, markdown.indexOf(OPENING));
+
+      it('compares and reveals the text alone', async () => {
+        const { s, fake, work, conversation, signals } = await open(kind);
+        fake.script(
+          'anthropic',
+          streamed('anthropic', { chunks: ['好'], tool: { text: '紅葉今年早到。' } }),
+        );
+        await conversation.send({ text: '改短', target: full });
+        await s.ai.drain();
+        await until(() => conversation.snapshot.messages.at(-1)?.result != null, 'written');
+        await until(() => signals.some((x) => x.kind === 'written'), 'revealed');
+        const reply = conversation.snapshot.messages.at(-1);
+        if (reply === undefined) throw new Error('no reply');
+        const diff = await conversation.diffOf(reply);
+        expect(diff?.before.trim()).toBe(OPENING);
+        expect(diff?.after.trim()).toBe('紅葉今年早到。');
+        const signal = signals.find((x) => x.kind === 'written');
+        if (signal?.kind !== 'written') throw new Error('no signal');
+        expect(signal.original.trim()).toBe(OPENING);
+        expect(signal.written.slice(signal.range.start, signal.range.end).trim()).toBe(
+          '紅葉今年早到。',
+        );
+        expect(
+          (await s.client.works.get(work.id)).markdown.startsWith(front(work.markdown).trim()),
+        ).toBe(true);
+      });
+
+      it('keeps the front matter when a refused rewrite is applied', async () => {
+        const { s, fake, work, ws, conversation } = await open(kind);
+        fake.script(
+          'anthropic',
+          streamed('anthropic', {
+            chunks: ['好'],
+            tool: { text: '新的全文。' },
+            pauseAfter: 3,
+            pauseMs: 500,
+          }),
+        );
+        await conversation.send({ text: '改寫', target: full });
+        await until(() => conversation.streaming()?.text === '好', 'reply started');
+        const typed = `${OPENING}我補一句。`;
+        const mine = await s.client.works.patch(work.id, {
+          base_revision: work.current_revision_id,
+          ...(kind === 'article'
+            ? { markdown: work.markdown.replace(OPENING, typed) }
+            : { description: typed }),
+        });
+        await s.ai.drain();
+        await until(() => conversation.snapshot.messages.at(-1)?.status === 'conflict', 'conflict');
+        await ws.remoteRevision(mine.current_revision_id, 'edit');
+        await until(() => ws.snapshot.baseRevision === mine.current_revision_id, 'took the edit');
+        const reply = conversation.snapshot.messages.at(-1);
+        if (reply === undefined) throw new Error('no reply');
+        expect(await conversation.applyCandidate(reply.id)).toBe('done');
+        const now = await s.client.works.get(work.id);
+        expect(now.markdown).toContain('新的全文。');
+        expect(now.markdown).not.toContain('我補一句');
+        expect(now.markdown.split('新的全文。')[0]?.trim()).toBe(front(mine.markdown).trim());
+        expect(now.tags).toEqual(mine.tags);
+        expect(now.media?.images).toEqual(mine.media?.images);
+        expect(now.media?.cover).toEqual(mine.media?.cover);
+      });
+    },
+  );
+
   it('applies a kept rewrite of an article to its text, never to its front matter', async () => {
     const front = '---\ncover: assets/a.png\ntags: [楓葉]\n---\n';
-    const { s, fake, work, conversation } = await open(
-      `${front}\n楓葉紅了很多，見 https://example.com/maple 。\n`,
-    );
+    const { s, fake, work, conversation } = await open({
+      markdown: `${front}\n楓葉紅了很多，見 https://example.com/maple 。\n`,
+    });
     // It loses the link twice, so the service keeps it as a candidate.
     const lost = streamed('anthropic', { chunks: ['楓葉紅了。'] });
     fake.script('anthropic', lost, lost);

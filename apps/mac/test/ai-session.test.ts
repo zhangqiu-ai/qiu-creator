@@ -159,6 +159,27 @@ describe('RewriteSession', () => {
     expect(rewrite.snapshot).toMatchObject({ phase: 'idle', block: 'key' });
   });
 
+  it('says which pictures and links a rewrite loses, and writes it only when applied', async () => {
+    const linked = `# 書房改造\n\n見 https://example.com/desk 。\n\n第二段。\n`;
+    work = await client.works.create({ title: '書房改造', markdown: linked, source: 'mac-app' });
+    await ready();
+    const { rewrite } = open();
+    const start = linked.indexOf('見');
+    const range = { start, end: linked.indexOf('\n\n第二段') };
+    provider.replies.push('換了桌子。', '換了桌子。');
+    await rewrite.generate({ mode: 'polish', range });
+    await until(() => rewrite.snapshot.phase === 'pending', 'kept as a candidate');
+    expect(rewrite.snapshot.notice).toContain('少了連結：https://example.com/desk');
+    expect(rewrite.snapshot.notice).toContain('原稿沒有變動');
+    expect((await client.works.get(work.id)).markdown).toBe(linked);
+
+    expect(await rewrite.accept()).toBe('accepted');
+    expect((await client.works.get(work.id)).markdown).toBe(
+      '# 書房改造\n\n換了桌子。\n\n第二段。\n',
+    );
+    expect(rewrite.snapshot.references).toBeNull();
+  });
+
   it('writes a finished rewrite into the work at once, shows what changed, and 復原 restores it (QC-123)', async () => {
     await ready();
     const { ws, rewrite } = open();

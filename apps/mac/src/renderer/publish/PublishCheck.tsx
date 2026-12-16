@@ -14,12 +14,15 @@ import { FrameGrabber } from '../frames.js';
 import { t } from '../i18n.js';
 import { Icon, type IconName } from '../Icon.js';
 import { mainCropRatioLabel } from './CoverCard.js';
+import { cutsShared } from './fill-model.js';
 import {
+  creditsLeft,
   fieldFailed,
   fieldLive,
   FieldOffer,
   FillBanners,
   fillLine,
+  refusedAsIs,
   mainLabel,
   retryField,
   type Fill,
@@ -67,6 +70,8 @@ export function checkDetail(item: PublishCheckItem): string {
           ? t('workV2.checkTags', { count: item.actual })
           : t('workV2.checkChars', { count: item.actual });
     case 'missing':
+      if (item.placeholders !== undefined)
+        return t('workV2.checkPlaceholders', { count: item.placeholders });
       return item.level === 'blocking' ? t('workV2.checkMissingBlocks') : t('workV2.checkMissing');
     case 'too_long':
       return item.level === 'blocking'
@@ -88,8 +93,9 @@ export function checkDetail(item: PublishCheckItem): string {
 }
 
 function summaryLine(rows: readonly CheckRow[]): string {
-  const { left, blocking, account } = checkLeft(rows);
-  if (left === 0) return t('workV2.checkAllGood');
+  const { left, blocking, account, advice } = checkLeft(rows);
+  if (left === 0)
+    return advice > 0 ? t('workV2.checkAdvice', { count: advice }) : t('workV2.checkAllGood');
   if (account && left === 1) return t('workV2.checkOnlyAccount');
   const why =
     blocking === 0
@@ -129,7 +135,7 @@ export function PublishCheck({
 }) {
   const rows = checkRows(check, values, workType);
   const line = fillLine(fill, marksOf);
-  const fixes = fill.running || fill.any;
+  const fixes = fill.running || fill.fixable;
   return (
     <section
       className="pcheck"
@@ -220,7 +226,7 @@ export function PublishCheck({
               values={values}
               ai={
                 row.field === 'summary' && values.description !== undefined
-                  ? fill.run.descriptionWrite !== null
+                  ? fill.run.ownWrites.description !== undefined
                   : marksOf(platform)[row.field] === 'ai'
               }
               workType={workType}
@@ -264,12 +270,24 @@ function PlainRow({
         <span key={`${level}-${item.code}`} className="pcheck__detail">
           {item.code === 'filled' && item.actual !== null
             ? t('workV2.checkLength', { count: item.actual })
-            : checkDetail(item)}
+            : row.advice
+              ? t('workV2.checkBodyLong', { count: (item.actual ?? 0) - (item.limit ?? 0) })
+              : checkDetail(item)}
         </span>
       </div>
       {missing && (
         <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={onGo}>
           {t('workV2.checkConnect')}
+        </button>
+      )}
+      {row.advice && (
+        <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={onGo}>
+          {t('workV2.checkGoShorten')}
+        </button>
+      )}
+      {item.placeholders !== undefined && (
+        <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={onGo}>
+          {t('yejian.checkFix')}
         </button>
       )}
     </li>
@@ -329,6 +347,8 @@ function FieldRow({
   const f = fill.rowOf(field);
   if (f === null) return null;
   const name = fieldName(field, f.platform);
+  /** Gaps left for the person: they are said first, and AI is not offered. */
+  const gaps = row.item?.placeholders !== undefined ? row.item : null;
   const live = fieldLive(fill, f);
   const failed = fieldFailed(fill, f);
   // A frame of the video stops 草稿箱 although the field has something in it.
@@ -352,25 +372,27 @@ function FieldRow({
       ? t('fill.queued')
       : (live ??
         failed ??
-        (f.stuck
-          ? t('workV2.checkNoPicture')
-          : f.need === 'empty'
-            ? level === 'blocking'
-              ? t('workV2.checkEmptyBlocks')
-              : t('workV2.checkEmpty')
-            : f.need === 'over' && f.limit !== null
-              ? t(field === 'tags' ? 'workV2.checkTagsOver' : 'workV2.checkOver', {
-                  count: f.count - f.limit,
-                }) + (level === 'blocking' ? ` · ${t('workV2.checkStopsDraft')}` : '')
-              : level === 'blocking' && row.item !== null
-                ? checkDetail(row.item)
-                : field === 'cover'
-                  ? t('workV2.checkCover', { ratio: mainCropRatioLabel(f.platform) })
-                  : field === 'tags'
-                    ? t('workV2.checkTags', { count: f.count })
-                    : f.limit === null
-                      ? t('workV2.checkLength', { count: charCount(text) })
-                      : t('workV2.checkOf', { count: f.count, limit: f.limit })));
+        (gaps !== null
+          ? checkDetail(gaps)
+          : f.stuck
+            ? t('workV2.checkNoPicture')
+            : f.need === 'empty'
+              ? level === 'blocking'
+                ? t('workV2.checkEmptyBlocks')
+                : t('workV2.checkEmpty')
+              : f.need === 'over' && f.limit !== null
+                ? t(field === 'tags' ? 'workV2.checkTagsOver' : 'workV2.checkOver', {
+                    count: f.count - f.limit,
+                  }) + (level === 'blocking' ? ` · ${t('workV2.checkStopsDraft')}` : '')
+                : level === 'blocking' && row.item !== null
+                  ? checkDetail(row.item)
+                  : field === 'cover'
+                    ? t('workV2.checkCover', { ratio: mainCropRatioLabel(f.platform) })
+                    : field === 'tags'
+                      ? t('workV2.checkTags', { count: f.count })
+                      : f.limit === null
+                        ? t('workV2.checkLength', { count: charCount(text) })
+                        : t('workV2.checkOf', { count: f.count, limit: f.limit })));
   const writing = live !== null && live !== 'queued';
   return (
     <>
@@ -402,6 +424,12 @@ function FieldRow({
           >
             {state}
           </span>
+          {gaps === null && cutsShared(f) && (
+            <span className="pcheck__detail pcheck__detail--do">{t('fill.sharedOver')}</span>
+          )}
+          {creditsLeft(fill, f) && (
+            <span className="pcheck__detail pcheck__detail--do">{t('fill.creditsLeft')}</span>
+          )}
           {text !== '' && (
             <button
               type="button"
@@ -418,7 +446,11 @@ function FieldRow({
             <img className="pcheck__cover" src={cover} alt={t('workV2.checkCoverNow')} />
           )}
         </div>
-        {live !== null ? null : failed !== null ? (
+        {live !== null ? null : gaps !== null ? (
+          <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={go}>
+            {t('yejian.checkFix')}
+          </button>
+        ) : failed !== null ? (
           <button
             ref={button}
             type="button"
@@ -431,7 +463,9 @@ function FieldRow({
             }}
           >
             <Icon name="retry" size={13} />
-            <span className="ui-btn__label">{t('common.retry')}</span>
+            <span className="ui-btn__label">
+              {t(refusedAsIs(fill, f) ? 'fill.tryAgain' : 'common.retry')}
+            </span>
           </button>
         ) : f.need !== null && !f.stuck ? (
           <button
@@ -473,8 +507,8 @@ function FieldRow({
 
 /** The preview toolbar's short answer; it opens the list in the side panel. */
 export function CheckChip({ rows, onCheck }: { rows: readonly CheckRow[]; onCheck: () => void }) {
-  const { left, blocking, account } = checkLeft(rows);
-  const tone = blocking > 0 ? 'block' : left > 0 ? 'sug' : 'ok';
+  const { left, blocking, account, advice } = checkLeft(rows);
+  const tone = blocking > 0 ? 'block' : left + advice > 0 ? 'sug' : 'ok';
   return (
     <button
       type="button"
@@ -486,7 +520,9 @@ export function CheckChip({ rows, onCheck }: { rows: readonly CheckRow[]; onChec
     >
       <span className="v2-checkchip__dot" aria-hidden="true" />
       {left === 0
-        ? t('workV2.checkAllGood')
+        ? advice > 0
+          ? t('workV2.checkAdvice', { count: advice })
+          : t('workV2.checkAllGood')
         : account && left === 1
           ? t('workV2.checkChipAccount')
           : t('workV2.checkLeft', { count: left })}

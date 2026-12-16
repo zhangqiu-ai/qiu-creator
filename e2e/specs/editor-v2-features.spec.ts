@@ -299,8 +299,8 @@ test('v2 貼圖與視頻編輯器：沒有頁首列，屬性、狀態列與作�
     const props = side(page).getByRole('complementary', { name: '屬性' });
     await expect(props).toContainText('貼圖');
     await expect(props).toContainText('r2');
-    // 貼圖 has no AI inspector (QC-085).
-    await expect(sideTabEl(page, 'AI')).toHaveCount(0);
+    // The same conversation as an article's (QC-268's approved prototype).
+    await expect(sideTabEl(page, 'AI')).toBeVisible();
   });
 
   await test.step('C15：視頻作品打開，沒有頁首列；屬性說是視頻', async () => {

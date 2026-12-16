@@ -10,6 +10,7 @@ import {
   publishChecklist,
   type WorkDetail,
   imagesLimit,
+  type WorkTextField,
 } from '@qiu-creator/contracts';
 import { formatShortDate } from '@qiu-creator/i18n';
 import { PlatformIcon } from '@qiu-creator/platform-icons';
@@ -24,7 +25,9 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { thumbnailUrl } from '../shared/bridge.js';
-import { isFilling, NotSaved, useFill, type Fill } from './publish/Fill.js';
+import { fillProgress, isFilling, NotSaved, useFill, type Fill } from './publish/Fill.js';
+import { ownRows } from './publish/fill-model.js';
+import { OwnFields, ownSlotId } from './create/OwnFields.js';
 import { AiProviders } from './ai-session.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
 import { useChangeEvents, useEventStatus } from './events.js';
@@ -94,6 +97,20 @@ export interface PreviewPanelProps {
   workCoverAssetId?: string | null;
   /** A 貼圖's own description, which 適配 edits as 小紅書's 描述 (QC-268). */
   onDescription?: (text: string) => void;
+  /** 創作 (QC-268): the work's own fields, which the same AI fills there. */
+  own?: {
+    title: string;
+    untitled: boolean;
+    /** They can be written: not read-only, and there is something to write from. */
+    writable: boolean;
+    description?: string;
+    cover?: { set: boolean; pickable: boolean };
+  };
+  onOwn?: (field: WorkTextField, text: string) => void;
+  /** A video's 封面 in 創作: the next frame its analysis suggests. */
+  onPickCover?: () => Promise<void>;
+  /** 還差 N 項 in 創作: to that field. */
+  onOwnGap?: (field: PublishField) => void;
   /** Saves what is typed in the work and gives its revision: AI reads the saved work (QC-268). */
   saveWork?: () => Promise<string | null>;
   /** 適配's 告訴 AI 怎麼改…, where the AI tab has a conversation (QC-268). */
@@ -239,6 +256,23 @@ function overLimit(model: PhoneModel, imagesMax: number | null = model.images.li
 }
 
 /**
+ * 抖音 and 視頻號 publish one text: their own 描述 when they have one, else the work's. 公眾號's
+ * 摘要 is apart from its article, and 小紅書 has none.
+ */
+function ownDescription(platform: Platform, state: OverrideState): string | null {
+  if (platform !== 'douyin' && platform !== 'wechat_channels') return null;
+  if (!isOwn(state, 'summary')) return null;
+  const text = state.pending.summary ?? state.view.summary ?? '';
+  return text.trim() === '' ? null : text;
+}
+
+/** A description as the phone shows it; its length is checked on its own field, not cut here. */
+function plainBody(text: string, platform: Platform): LiveBody {
+  const body = liveBody(text, platform, { sourceFormat: 'text' });
+  return { ...body, phone: { ...body.phone, limit: null, cutAt: null } };
+}
+
+/**
  * The phone model for one platform: its overrides (pending first) on top of
  * what the live draft gives. Following fields show the draft's values at once,
  * before the work is saved.
@@ -265,9 +299,15 @@ function phoneModel(
       : view.images;
   const cover = 'cover' in pending ? (pending.cover ?? null) : view.cover;
   const legacy = view.body_source === 'legacy_override';
-  const shownBody = legacy ? liveBody(view.body, platform, { sourceFormat: 'text' }) : body;
+  const description = ownDescription(platform, state);
+  const shownBody =
+    description !== null
+      ? plainBody(description, platform)
+      : legacy
+        ? liveBody(view.body, platform, { sourceFormat: 'text' })
+        : body;
   const current =
-    caret === null || legacy
+    caret === null || legacy || description !== null
       ? null
       : (() => {
           const i = blockAt(
@@ -301,6 +341,7 @@ function phoneModel(
     },
     tags: { value: tags, own: own('tags'), limit: limits.tagsMax },
     body: shownBody.phone,
+    ownText: description !== null,
     current,
   };
 }
@@ -322,6 +363,10 @@ export function PreviewPanel({
   open,
   workCoverAssetId = null,
   onDescription,
+  own,
+  onOwn,
+  onPickCover,
+  onOwnGap,
   saveWork,
   onTellAi,
   extraTitles = [],
@@ -395,6 +440,7 @@ export function PreviewPanel({
   // v2 發布 (QC-161 M5, V-06): the same platform tabs across the work, and 發布檢查 beside the preview.
   const publishing = v2 && mode === 'publish';
   const across = adapt || publishing;
+  const creating = v2 && mode === 'create';
 
   useEffect(() => {
     if (open === undefined || !list.includes(open.platform)) return;
@@ -756,6 +802,22 @@ export function PreviewPanel({
   }, [publishing, valuesOf, platform, bodies, models, work.type, accounts]);
   const planButtonId = `v2-fix-${work.id}`;
   // 適配's AI (QC-268; 發布's checklist uses it too): one for the panel, so the tabs, the form and the AI inspector agree.
+  const myRows = own?.writable === true ? ownRows(own) : [];
+  const headSlot = useSlot(creating ? ownSlotId(work.id, 'head') : null);
+  const ownHead = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    ownHead.current = headSlot;
+  }, [headSlot]);
+  const extractSession = ai?.extract ?? null;
+  useEffect(() => {
+    if (!v2 || extractSession === null) return;
+    frame.setOwnEdited(work.id, (field) => {
+      extractSession.forgetOwn(field);
+    });
+    return () => {
+      frame.setOwnEdited(work.id, null);
+    };
+  }, [v2, extractSession, frame, work.id]);
   const [idle] = useState(() => new ExtractSession(client, work.id, new AiProviders(client)));
   const fill = useFill(
     !v2 || ai === null || sessions === null
@@ -785,12 +847,28 @@ export function PreviewPanel({
           refresh: () => {
             for (const s of sessions.values()) void s.refresh();
           },
-          ...(onDescription === undefined ? {} : { writeDescription: onDescription }),
+          ...(onOwn === undefined
+            ? onDescription === undefined
+              ? {}
+              : {
+                  writeOwn: (_: WorkTextField, text: string) => {
+                    onDescription(text);
+                  },
+                }
+            : { writeOwn: onOwn }),
+          ...(creating
+            ? {
+                creating: {
+                  rows: myRows,
+                  ...(onPickCover === undefined ? {} : { pickCover: onPickCover }),
+                },
+              }
+            : {}),
           onOpenSettings: () => {
             onOpenSettings?.();
           },
           onNotice,
-          place: panelRef,
+          place: creating ? ownHead : panelRef,
           asked: extractAsk,
           active: across,
           ...(publishing
@@ -807,11 +885,28 @@ export function PreviewPanel({
         },
     ai?.extract ?? idle,
   );
+  // 創作 in front while the platforms are filled: the mode bar says how far it is.
+  const fillingText = creating && fill !== null ? fillProgress(fill.run) : null;
+  const stopFill = extractSession;
+  useEffect(() => {
+    if (!v2) return;
+    frame.setFilling(
+      work.id,
+      fillingText === null
+        ? null
+        : {
+            text: fillingText,
+            stop: () => {
+              void stopFill?.stop();
+            },
+          },
+    );
+  }, [v2, fillingText, frame, work.id, stopFill]);
   const now = v2 ? valuesOf(platform) : null;
   const nowMarks = states.get(platform)?.view.field_marks;
   // The video's AI tab sits beside this panel: it shortens, takes back and shows 已用 through this.
   const adaptAi =
-    fill === null || now === null
+    fill === null || now === null || creating
       ? null
       : {
           platform,
@@ -1329,7 +1424,7 @@ export function PreviewPanel({
               setFocus((old) => ({ field, n: (old?.n ?? 0) + 1 }));
             }}
             onUndo={(field) => {
-              if (field === 'summary' && now.description !== undefined) fill.undoDescription();
+              if (field === 'summary' && now.description !== undefined) fill.undoOwn('description');
               else adaptUndo(field);
             }}
             onConnect={() => {
@@ -1338,6 +1433,23 @@ export function PreviewPanel({
           />,
           slots.checks,
         )}
+      {creating && fill !== null && myRows.length > 0 && (
+        <OwnFields
+          workId={work.id}
+          workType={work.type}
+          fill={fill}
+          rows={myRows}
+          marksOf={(p) => states.get(p)?.view.field_marks ?? {}}
+          onGo={(row) => onOwnGap?.(row.field)}
+          {...(onTellAi === undefined
+            ? {}
+            : {
+                onTellAi: () => {
+                  side.show('ai');
+                },
+              })}
+        />
+      )}
       {sync !== null && sessions !== null && (
         <SyncDialog
           client={client}

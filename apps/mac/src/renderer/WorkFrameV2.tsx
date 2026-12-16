@@ -400,11 +400,13 @@ export function ModeBar({
     f.report(workId)?.status ?? null,
     f.platformsOf(workId),
     f.currentPlatform(workId),
+    f.filling(workId),
   ]);
   const side = useSideStore();
   const sideState = useSyncExternalStore(side.subscribe, side.getSnapshot);
   const mode = frame.mode(workId);
   const report = frame.report(workId);
+  const filling = mode === 'create' ? frame.filling(workId) : null;
   const pending = usePendingFor(workId);
   const names = useProjectNames(client, workId, projectIds);
   const expanded = sideState.drawer ? sideState.drawerOpen : sideState.prefs.open;
@@ -515,6 +517,15 @@ export function ModeBar({
           </Tip>,
           topEndSlot,
         )}
+      {filling !== null && (
+        <div className="v2-modebar__filling" role="status">
+          <span className="spin fill-spin" aria-hidden="true" />
+          <span>{filling.text}</span>
+          <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" onClick={filling.stop}>
+            {t('publish.stop')}
+          </button>
+        </div>
+      )}
       {/* 發布's deliveries (V-06): non-WeChat platforms show preview note here; WeChat uses its side card (QC-223). */}
       <div
         className="v2-modebar__deliver"

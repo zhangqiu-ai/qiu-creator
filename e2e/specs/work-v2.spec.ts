@@ -320,8 +320,8 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await page.keyboard.press('Alt+Meta+Digit1');
     await expectStage(page, '創作');
     await openWork(page, '周末拍的六张早餐');
-    // 貼圖 has no AI inspector.
-    await expect(editorSide(page).locator('.side__tab').filter({ hasText: 'AI' })).toHaveCount(0);
+    // 貼圖 has the AI tab too (QC-268).
+    await expect(editorSide(page).locator('.side__tab').filter({ hasText: 'AI' })).toHaveCount(1);
     await expect(editorSide(page).locator('.side__tab').filter({ hasText: '歷史' })).toHaveCount(1);
     await expectStage(page, '創作');
     await page.keyboard.press('Alt+Meta+Digit3');

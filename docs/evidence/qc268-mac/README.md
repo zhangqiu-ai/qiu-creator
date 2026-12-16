@@ -13,7 +13,7 @@
 | 超限 | [改了仍超限](case-still-over.jpg)、[用這句之後](case-still-used.jpg) |
 | 失敗與異常 | [沒設定 AI](case-no-ai.jpg)、[離線](case-offline.jpg)、[額度用完](case-quota.jpg)、[逾時](case-timeout.jpg)、[原文已改](case-text-changed.jpg)、[價格未知](case-unpriced.jpg)、[視頻沒分析完](case-video-unfinished.jpg) |
 
-原型沒有畫、只有 App 一側的狀態：[發布・單欄失敗](publish-case-failed.jpg)、[發布・沒設定 AI](publish-case-no-ai.jpg)、[重開後接著填](reopened-running.jpg)、[貼圖完成](image-done.jpg)、[視頻封面建議](video-covers.jpg)。
+原型沒有畫、只有 App 一側的狀態：[發布・共用描述超限](publish-case-shared-over.jpg)、[適配・共用描述沒有預設勾選](adapt-case-shared-over.jpg)、[發布・長文超過建議字數](publish-case-long-article.jpg)、[發布・單欄失敗](publish-case-failed.jpg)、[發布・沒設定 AI](publish-case-no-ai.jpg)、[重開後接著填](reopened-running.jpg)、[貼圖完成](image-done.jpg)、[視頻封面建議](video-covers.jpg)。
 
 原型的 `adapt-6-edited`（手改後的標記）與 `case-no-image-service`（沒有畫圖服務）沒有另外截圖：前者由 `fill-v2` 測試涵蓋，後者沿用原有的封面卡片。
 
@@ -33,7 +33,7 @@
 1. 視窗標題沿用「AI 補齊」。
 2. 這個平台都好了、別的平台還缺時，按鈕寫「AI 修其他平台」；原型不顯示按鈕。
 3. 圖片太多時多一列「圖片」；公眾號帳號沒連接的說明用紅字。
-4. **視頻的手機預覽仍顯示作品自己的描述，不是這個平台的描述**；原型顯示平台描述。正文一律取自作品是既有規則（QC-084，服務端也用同一套），改它會動到契約，這次沒改。
+4. 視頻的手機預覽原本顯示作品自己的描述；已改成平台有自己的描述就顯示它（見 [創作頁的記錄](../qc268-mac-create/README.md)）。
 
 ## 這次查清並修好的問題
 

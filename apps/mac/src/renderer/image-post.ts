@@ -99,6 +99,16 @@ export function titleCounts(title: string): PlatformCount[] {
   });
 }
 
+/** The shared description against each platform's own limit; 小紅書 posts it as its text. */
+export function descriptionCounts(text: string): PlatformCount[] {
+  const actual = charCount(text);
+  return PLATFORMS.map((platform) => {
+    const l = PLATFORM_LIMITS[platform];
+    const limit = l.summaryMaxChars ?? l.bodyMaxChars;
+    return { platform, limit, actual, over: limit !== null && actual > limit };
+  });
+}
+
 /** The platforms whose image limit the image at `index` (0-based) is past. */
 export function platformsOverAt(index: number): Platform[] {
   return PLATFORMS.filter((p) => {

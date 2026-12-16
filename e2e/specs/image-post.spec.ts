@@ -165,8 +165,13 @@ test('貼圖：新建選類型、加圖、上限提示、鍵盤排序、移除�
       await expect(tiles(page).nth(9)).toHaveClass(/post__tile--over/);
       await expect(tiles(page).nth(9)).toHaveAttribute('aria-label', /超過視頻號的張數上限/);
       await expect(editor(page).getByText(/只是提示，不會阻擋儲存/)).toBeVisible();
-      await expect(editor(page).getByText('視頻號 12/9')).toBeVisible();
-      await expect(editor(page).getByText('小紅書 12/18')).toBeVisible();
+      if (V2) {
+        await expect(editor(page).getByRole('button', { name: '視頻號 12/9' })).toBeVisible();
+        await expect(editor(page).getByRole('button', { name: '小紅書 12/18' })).toBeVisible();
+      } else {
+        await expect(editor(page).getByText('視頻號 12/9')).toBeVisible();
+        await expect(editor(page).getByText('小紅書 12/18')).toBeVisible();
+      }
     });
 
     const work = (await backend.client.works.list({ type: 'image' })).items[0];
@@ -199,8 +204,14 @@ test('貼圖：新建選類型、加圖、上限提示、鍵盤排序、移除�
       await editor(page)
         .getByRole('textbox', { name: '描述' })
         .fill('三家店各有特色，第二家的手沖最好喝。');
-      await expect(editor(page).getByText('視頻號 16/16')).toBeVisible();
-      await expect(editor(page).getByText('18/1,000 字')).toBeVisible();
+      if (V2) {
+        // QC-268's approved prototype: quiet numbers beside each field, one per platform.
+        await expect(editor(page).getByRole('button', { name: '視頻號 16/16' })).toBeVisible();
+        await expect(editor(page).getByRole('button', { name: '小紅書 18/1000' })).toBeVisible();
+      } else {
+        await expect(editor(page).getByText('視頻號 16/16')).toBeVisible();
+        await expect(editor(page).getByText('18/1,000 字')).toBeVisible();
+      }
       await expect
         .poll(async () => (await backend.client.works.get(work.id)).description)
         .toBe('三家店各有特色，第二家的手沖最好喝。');

@@ -124,6 +124,22 @@ test('v2 發布：平台列、發布檢查、去修改、摘要超長只擋草�
     await expect(pane(page)).toHaveAttribute('data-mode', 'publish');
   });
 
+  await test.step('起草留下的【待補充】擋住發布，寫出幾處；只有去修改，不給 AI、不算進一鍵修', async () => {
+    const before = (await c.variants.get(work.id, 'wechat_mp')).summary;
+    const all = check(page).getByRole('button', { name: /^AI 修/ });
+    const label = await all.textContent();
+    await patch('wechat_mp', { summary: '番茄【待补充：几棵】，收了【待補充：幾斤】。' });
+    await expect(row(page, 'summary')).toContainText('還有 2 處待補充 · 補上才能發布');
+    await expect(row(page, 'summary')).toHaveAttribute('data-level', 'blocking');
+    await expect(row(page, 'summary').getByRole('button', { name: /AI|縮/ })).toHaveCount(0);
+    await expect(all).toHaveText(label ?? '');
+    await row(page, 'summary').getByRole('button', { name: '去修改', exact: true }).click();
+    await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
+    await page.keyboard.press('Alt+Meta+Digit3');
+    await patch('wechat_mp', { summary: before });
+    await expect(row(page, 'summary')).not.toContainText('待補充');
+  });
+
   await test.step('沒有交付的平台說只有預覽，並可在頁間檢查', async () => {
     await platforms(page)
       .getByRole('tab', { name: /小紅書/ })
