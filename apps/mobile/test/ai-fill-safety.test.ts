@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AiJobRecord } from '@qiu-creator/contracts';
 import {
+  batchKeyName,
   buildPlanBatches,
   canUndoWorkWrite,
   FillGuard,
+  fixBarFor,
   hasCoverSource,
   requestFingerprint,
   slotStatesFromJob,
@@ -226,4 +228,53 @@ void test('an emptied title or summary goes as null, cleared tags as an empty li
   // a platform without a summary never sends one
   assert.deepEqual(variantPatchOf(state, false, parse), { title: null, tags: [] });
   assert.deepEqual(variantPatchOf(syncDraft(undefined, text('t')), true, parse), {});
+});
+
+// the publish check fixes rows in place
+void test('a publish-check row gets the AI bar of its own field only while it needs it or has something to undo', () => {
+  const base = { hasWorkDescription: false, canCover: true, ran: false };
+  assert.equal(fixBarFor({ ...base, id: 'title', level: 'blocking' }), 'title');
+  assert.equal(fixBarFor({ ...base, id: 'tags', level: 'suggestion' }), 'tags');
+  assert.equal(fixBarFor({ ...base, id: 'title', level: 'ok' }), null);
+  assert.equal(fixBarFor({ ...base, id: 'title', level: 'ok', ran: true }), 'title');
+  assert.equal(fixBarFor({ ...base, id: 'cover', level: 'blocking', canCover: false }), null);
+  assert.equal(fixBarFor({ ...base, id: 'account', level: 'blocking' }), null);
+  assert.equal(fixBarFor({ ...base, id: 'images', level: 'blocking' }), null);
+});
+
+void test('the body row is the work description only for an image post on 小紅書', () => {
+  const base = { canCover: true, ran: false };
+  assert.equal(
+    fixBarFor({ ...base, id: 'body', level: 'blocking', hasWorkDescription: false }),
+    null,
+  );
+  assert.equal(
+    fixBarFor({ ...base, id: 'body', level: 'blocking', hasWorkDescription: true }),
+    'description',
+  );
+  assert.equal(fixBarFor({ ...base, id: 'body', level: 'ok', hasWorkDescription: true }), null);
+});
+
+// the idempotency key must stay within what the service takes (8-200 printable ASCII, no spaces)
+void test('a batch of many slots gets a short key name the service accepts', () => {
+  const slots = [
+    'xiaohongshu:tags',
+    'xiaohongshu:cover',
+    'wechat_mp:summary',
+    'wechat_mp:tags',
+    'wechat_mp:cover',
+    'douyin:summary',
+    'douyin:tags',
+    'douyin:cover',
+    'wechat_channels:summary',
+    'wechat_channels:tags',
+    'wechat_channels:cover',
+    'work:description',
+  ];
+  const name = batchKeyName(slots);
+  assert.ok(name.length <= 60);
+  assert.match(name, /^[\x21-\x7e]+$/u);
+  assert.equal(name, batchKeyName(slots));
+  assert.notEqual(name, batchKeyName(slots.slice(1)));
+  assert.equal(batchKeyName(['douyin:tags']), 'douyin:tags');
 });

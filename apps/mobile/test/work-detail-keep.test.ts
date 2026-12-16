@@ -29,7 +29,10 @@ const KEPT: readonly (readonly [string, string])[] = [
   ['publish checklist with go-fix', '<PublishChecklistCard'],
   ['offline draft flush', 'flushOfflineDrafts'],
   ['markdown format toolbar', '<MarkdownToolbar'],
-  ['platform switcher', 'platformsForWorkType(work.type).map'],
+  ['platform switcher', '<AdaptPlatformRow'],
+  ['publish check fixed in place', 'renderFixFor(item.id, item.level)'],
+  ['publish check go-fix kept', 'onJumpToAdapt={handleJumpToAdapt}'],
+  ['publish fix-all bar', 'renderAiBottom(true)'],
 ];
 
 for (const [name, needle] of KEPT) {

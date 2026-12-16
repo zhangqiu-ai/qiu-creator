@@ -4,6 +4,7 @@ import type { AiJobRecord, Platform } from '@qiu-creator/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import {
+  batchKeyName,
   FillGuard,
   requestFingerprint,
   runErrorKey,
@@ -195,7 +196,7 @@ export function useAiFill(input: {
       setRun({ jobId: null, slots: names, before: {}, finished: false, error: null, at: 1 });
       let offset = 0;
       for (const batch of batches) {
-        const keyName = batch.slots.join('+');
+        const keyName = batchKeyName(batch.slots);
         try {
           // The key belongs to this exact content: a retry of the same request
           // reuses it, a changed one gets a new key.

@@ -644,3 +644,38 @@ export function slotStatesFromJob(
   }
   return { next, done, finished, before, beforeWork };
 }
+
+/**
+ * Which AI bar sits under a publish-check row: the field's own, the work's description
+ * (an image post's text on 小紅書), or none. A row that is already fine keeps a bar only
+ * while there is something to undo there.
+ */
+export function fixBarFor(args: {
+  id: string;
+  level: string;
+  hasWorkDescription: boolean;
+  canCover: boolean;
+  /** The field (or description) has an AI result still to undo. */
+  ran: boolean;
+}): 'title' | 'summary' | 'tags' | 'cover' | 'description' | null {
+  const { id, level, ran } = args;
+  if (id === 'body') {
+    return args.hasWorkDescription && (level !== 'ok' || ran) ? 'description' : null;
+  }
+  if (id !== 'title' && id !== 'summary' && id !== 'tags' && id !== 'cover') return null;
+  if (id === 'cover' && !args.canCover) return null;
+  if (level === 'ok' && !ran) return null;
+  return id;
+}
+
+/**
+ * What a batch's idempotency key is made from. The service takes 8–200 printable ASCII
+ * characters, so a batch of many slots (「AI 修好」 on all platforms) is named by a short
+ * hash of them; one slot keeps its own name.
+ */
+export function batchKeyName(slots: readonly string[]): string {
+  if (slots.length === 1) return slots[0] ?? '';
+  let hash = 5381;
+  for (const ch of slots.join('+')) hash = ((hash * 33) ^ ch.charCodeAt(0)) >>> 0;
+  return `${slots[0] ?? ''}+${String(slots.length - 1)}more-${hash.toString(36)}`;
+}
