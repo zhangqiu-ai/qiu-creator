@@ -177,6 +177,10 @@ const SETTINGS_KEY = 'ai';
 const LAST_TEST_KEY = 'ai_last_test';
 /** Default provider per task (QC-057). */
 const DEFAULTS_KEY = 'ai_defaults';
+/** Which paired device a provider's notice was agreed to on, and when. */
+const CONSENT_DEVICES_KEY = 'ai_consent_devices';
+const ConsentDeviceSchema = z.object({ id: z.string(), name: z.string(), at: z.string() });
+type ConsentDevice = Omit<z.infer<typeof ConsentDeviceSchema>, 'at'>;
 /** Output language and last model per task (QC-075). */
 const PREFERENCES_KEY = 'ai_preferences';
 const NewApiCredentialSchema = SetAiKeyRequestSchema.required().extend({ id: IdSchema });
@@ -272,7 +276,11 @@ export class AiService {
       },
       consent:
         consentValid && row.consent_at !== null && row.consent_version !== null
-          ? { version: row.consent_version, at: row.consent_at }
+          ? {
+              version: row.consent_version,
+              at: row.consent_at,
+              ...this.consentDevice(provider, row.consent_at),
+            }
           : null,
       ready: keyConfigured && consentValid,
       last_test: this.lastTests()[provider] ?? null,
@@ -692,12 +700,18 @@ export class AiService {
     }
   }
 
-  consent(provider: AiProvider, noticeVersion: number, credentialId?: string): AiProviderStatus {
+  /** `device`: the paired device the user agreed on; the Mac itself otherwise. */
+  consent(
+    provider: AiProvider,
+    noticeVersion: number,
+    credentialId?: string,
+    device?: ConsentDevice,
+  ): AiProviderStatus {
     const currentCredentialId = this.providerStatus(provider).notice.credential_id;
     if (
       noticeVersion !== AI_NOTICE_VERSION ||
-      (provider === 'new-api' &&
-        (currentCredentialId === undefined || currentCredentialId !== credentialId))
+      currentCredentialId !== credentialId ||
+      (provider === 'new-api' && credentialId === undefined)
     ) {
       throw new ServiceError(
         409,
@@ -706,11 +720,27 @@ export class AiService {
         { notice_version: AI_NOTICE_VERSION },
       );
     }
-    this.upsertProvider(provider, {
-      consent_version: noticeVersion,
-      consent_at: this.now().toISOString(),
-    });
+    const at = this.now().toISOString();
+    this.db.transaction(() => {
+      this.upsertProvider(provider, { consent_version: noticeVersion, consent_at: at });
+      this.writeSetting(CONSENT_DEVICES_KEY, {
+        ...this.consentDevices(),
+        [provider]: device === undefined ? undefined : { ...device, at },
+      });
+    })();
     return this.providerStatus(provider);
+  }
+
+  private consentDevices(): Record<string, unknown> {
+    const stored = this.readSetting(CONSENT_DEVICES_KEY);
+    return stored !== null && typeof stored === 'object' ? { ...stored } : {};
+  }
+
+  /** The device behind the consent given at `at`; one withdrawn or replaced since does not count. */
+  private consentDevice(provider: AiProvider, at: string): { device?: ConsentDevice } {
+    const saved = ConsentDeviceSchema.safeParse(this.consentDevices()[provider]);
+    if (!saved.success || saved.data.at !== at) return {};
+    return { device: { id: saved.data.id, name: saved.data.name } };
   }
 
   withdrawConsent(provider: AiProvider): AiProviderStatus {

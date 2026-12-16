@@ -172,13 +172,21 @@ export function registerAiRoutes(
     {
       schema: {
         description:
-          'Record that the user read the first-use notice (what is sent to which company). `notice_version` must be the current one; jobs are refused until this is done.',
+          'Record that the user read the first-use notice (what is sent to which company). `notice_version` (and `credential_id`, when the notice has one) must be the current one, else 409; jobs are refused until this is done. A paired device may call it too, and `consent.device` then says which.',
         params: AiProviderParamsSchema,
         body: AiConsentRequestSchema,
         response: { 200: AiProviderStatusSchema, ...conflict },
       },
     },
-    (req) => ai.consent(req.params.provider, req.body.notice_version, req.body.credential_id),
+    (req) => {
+      const principal = requirePrincipal(req.principal);
+      return ai.consent(
+        req.params.provider,
+        req.body.notice_version,
+        req.body.credential_id,
+        principal.kind === 'device' ? { id: principal.id, name: principal.name } : undefined,
+      );
+    },
   );
 
   app.delete(

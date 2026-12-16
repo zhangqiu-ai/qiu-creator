@@ -281,13 +281,15 @@ IP-CIDR,<中轉 IP>/32,DIRECT,no-resolve
 | 項目 | `GET /projects`、`GET /works/:id/projects`、`POST /works/batch/projects` |
 | 素材 | `GET /assets`、`GET` `DELETE /assets/:id`、`POST /assets/:id/ai/video-understanding` |
 | 上傳匯入 | `POST /assets/uploads`、`POST /assets/uploads/tus`、`HEAD` `PATCH /assets/uploads/tus/*`、`POST /imports/urls`、`GET /jobs/:id` |
-| AI 狀態 | `GET /ai/providers`、`GET /ai/models`、`GET` `PATCH /ai/preferences`、`GET /ai/usage`、`GET /ai/jobs/:id`、`POST /ai/jobs/:id/cancel` |
+| AI 狀態 | `GET /ai/providers`、`POST /ai/providers/:provider/consent`、`GET /ai/models`、`GET` `PATCH /ai/preferences`、`GET /ai/usage`、`GET /ai/jobs/:id`、`POST /ai/jobs/:id/cancel` |
 | Bot | `GET` `POST /bot/tasks`、`POST /bot/tasks/:id/resolve`、`POST /bot/tasks/:id/cancel`、`DELETE /bot/tasks/:id/text`、`DELETE /bot/tasks/:id/reply` |
 | 記憶與提醒 | `GET` `POST /memory`、`GET` `POST /reminders` |
 | 設定（只讀） | `GET /settings/text-script`、`GET /settings/wechat-layout-theme` |
 | 簽名媒體 | `POST /media/signed-urls`；`GET /media/v1/works/:id/files/*`、`GET /media/v1/works/:id/thumbnail`、`GET /media/v1/assets/:id/:variant`、`GET /media/v1/image-candidates/:jobId/:index`（這四條無 `/api/v1` 前綴） |
 
-明確不開放：`/devices/*`（含配對、簽發、撤銷）、`/tokens`、`/backups`、`/mounts`、`/trash`、`/docs`、AI 金鑰與同意、Cloudflare 與轉送服務部署、外部 Agent 專用路由。有些路由裝置權杖本來可以用，但手機目前沒呼叫（例如 `POST /works/batch`、提案的接受與捨棄），也先不開；功能做到時再加。
+明確不開放：`/devices/*`（含配對、簽發、撤銷）、`/tokens`、`/backups`、`/mounts`、`/trash`、`/docs`、AI 金鑰與供應商設定、撤回 AI 同意、Cloudflare 與轉送服務部署、外部 Agent 專用路由。有些路由裝置權杖本來可以用，但手機目前沒呼叫（例如 `POST /works/batch`、提案的接受與捨棄），也先不開；功能做到時再加。
+
+AI 使用告知的「同意」可以在手機上按（使用者 2026-12-16 決定）。要帶目前的告知版本與 `credential_id`，過期就拒絕；Mac 會記下是哪台裝置、何時同意。撤回仍只能在 Mac 上做。
 
 服務啟動時實際註冊了 213 條路由（不計 `HEAD`），其中 146 條現在允許裝置權杖使用。白名單比它小很多。
 

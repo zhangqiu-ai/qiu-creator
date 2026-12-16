@@ -4,6 +4,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { gunzipSync } from 'node:zlib';
 import { createClient } from '@qiu-creator/api-client';
+import { AI_NOTICE_VERSION } from '@qiu-creator/contracts';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildServer, deviceAllowed } from '../src/index.js';
@@ -144,6 +145,7 @@ describe('route allowlist', () => {
         'PATCH /api/v1/works/:id',
         'PATCH /api/v1/works/:id/variants/:platform',
         'POST /api/v1/ai/jobs/:id/cancel',
+        'POST /api/v1/ai/providers/:provider/consent',
         'POST /api/v1/assets/:id/ai/video-understanding',
         'POST /api/v1/assets/uploads',
         'POST /api/v1/assets/uploads/tus',
@@ -193,6 +195,10 @@ describe('route allowlist', () => {
     });
     expect(closed).toContain('GET /api/v1/added-later');
     expect(closed).toContain('POST /api/v1/devices/pair');
+    expect(closed).toContain('DELETE /api/v1/ai/providers/:provider/consent');
+    expect(closed).toContain('PUT /api/v1/ai/providers/:provider/key');
+    expect(closed).toContain('DELETE /api/v1/ai/providers/:provider/key');
+    expect(closed).toContain('PATCH /api/v1/ai/providers/:provider');
     expect(closed).toContain('POST /api/v1/devices/self/certificates/renew');
     expect(closed.length).toBeGreaterThan(130);
     reached.clear();
@@ -237,6 +243,36 @@ describe('route allowlist', () => {
       headers: { 'tus-resumable': '1.0.0' },
     });
     expect([head.status, head.headers['upload-offset']]).toEqual([200, '0']);
+  });
+});
+
+describe('agreeing to an AI provider away from home', () => {
+  it('takes the current notice only, says which phone, and opens nothing else of the provider', async () => {
+    const { s, phone } = await startWithPhone();
+    const call = async (method: string, path: string, body?: object) => {
+      const res = await request(s, phone, `/api/v1/ai/providers/openai${path}`, {
+        method,
+        ...(body === undefined
+          ? {}
+          : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      });
+      return res.status;
+    };
+    const status = async () =>
+      (await s.client.ai.providers()).items.find((p) => p.provider === 'openai');
+    expect(await call('POST', '/consent', { notice_version: AI_NOTICE_VERSION + 1 })).toBe(409);
+    expect((await status())?.consent).toBeNull();
+    expect(await call('POST', '/consent', { notice_version: AI_NOTICE_VERSION })).toBe(200);
+    expect((await status())?.consent?.device?.name).not.toBeUndefined();
+
+    expect(await call('DELETE', '/consent')).toBe(404);
+    expect(await call('PUT', '/key', { api_key: 'fake-openai-0123456789abcdef' })).toBe(404);
+    expect(await call('DELETE', '/key')).toBe(404);
+    expect(await call('PATCH', '', { text_model: 'gpt-5.5' })).toBe(404);
+    expect(await status()).toMatchObject({
+      key_configured: false,
+      consent: { version: AI_NOTICE_VERSION },
+    });
   });
 });
 

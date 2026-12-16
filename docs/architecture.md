@@ -334,7 +334,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | POST | `/api/v1/ai/providers/:provider/test` | 測試連線：用 Keychain 的金鑰呼叫一次供應商的列模型端點（不送內容、不計費），回 `ok`、`latency_ms`、`model_count`、`text_model_listed`、`error`（QC-057） |
 | GET | `/api/v1/ai/providers/new-api/models` | 用 Keychain 的金鑰向中轉站查可用模型，回 `models[{id, kind, priced}]` 與 `fetched_at`；快取 10 分鐘，`refresh=1` 重新查（QC-054） |
 | PUT／DELETE | `/api/v1/ai/providers/:provider/key` | 存入／刪除 Keychain 憑證；New API 的 PUT 同時接收 `base_url` 與 `api_key`，兩欄都是唯寫 |
-| POST／DELETE | `/api/v1/ai/providers/:provider/consent` | 確認／撤回使用告知；POST 須傳目前的 `notice_version`，New API 另須傳 `notice.credential_id` |
+| POST／DELETE | `/api/v1/ai/providers/:provider/consent` | 確認／撤回使用告知；POST 須傳目前的 `notice_version`，New API 另須傳 `notice.credential_id`，過期回 409。POST 也開放給已配對裝置（含外出連線），`consent.device` 記下是哪台裝置、`consent.at` 是時間；DELETE 只限主權杖 |
 | GET／PATCH | `/api/v1/ai/settings` | 月度提醒金額、價格覆寫 |
 | GET／PUT | `/api/v1/ai/defaults` | 各任務的預設供應商 `{ rewrite, title, video }`，只存供應商 id，`video` 只能是 `gemini`；null 表示沿用 App 目前的選擇方式（QC-057） |
 | POST | `/api/v1/ai/estimate` | 送出前的費用估算與本月累計，不送出任何內容 |

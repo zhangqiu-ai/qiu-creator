@@ -147,7 +147,7 @@ const DEVICE_CERTIFICATE_ROUTES = new Set([
  * to ordinary read/import/write/any routes. Covers daily creator workflows
  * (AI tasks, 頁間 conversation, WeChat draft sends, asset library actions,
  * proposal confirmations) while keeping Mac-admin routes strictly owner-only
- * (tokens, device management, backups, AI keys/providers/consent, relay deploy
+ * (tokens, device management, backups, AI keys/providers, relay deploy
  * & Cloudflare secrets, external mounts, permanent trash, global settings).
  */
 const DEVICE_EXTRA_ROUTES = new Set([
@@ -161,7 +161,10 @@ const DEVICE_EXTRA_ROUTES = new Set([
   'POST /api/v1/bot/tasks/:id/resolve',
   'DELETE /api/v1/bot/tasks/:id/text',
   'DELETE /api/v1/bot/tasks/:id/reply',
-  // Read-only AI provider/defaults/settings/usage status (no secrets, no key/consent mutations)
+  // The phone's owner may agree to a provider's notice (decision 2026-12-16).
+  // Withdrawing it, keys and provider settings stay on the Mac.
+  'POST /api/v1/ai/providers/:provider/consent',
+  // Read-only AI provider/defaults/settings/usage status (no secrets, no key mutations)
   'GET /api/v1/ai/providers',
   'HEAD /api/v1/ai/providers',
   'GET /api/v1/ai/defaults',
