@@ -85,7 +85,13 @@ import {
   type WorkMediaBundle,
 } from '../lib/workMedia';
 import { AiFieldBar, AiFillSheet } from '../components/AiFillParts';
-import { AiBriefCard, AiDocSheet, AiDocStatus, AiNoteLine } from '../components/CreateParts';
+import {
+  AiBriefCard,
+  AiDocSheet,
+  AiDocStatus,
+  AiNoteLine,
+  AiPendingLine,
+} from '../components/CreateParts';
 import { VideoFrameCover } from '../components/VideoFrameCover';
 import { isLanUrl, isLoopbackUrl } from '../lib/endpointRouter';
 import { af } from '../i18n/aiFill';
@@ -98,6 +104,13 @@ import {
   type DocLength,
 } from '../lib/aiFill';
 import { useAdaptAi } from '../lib/useAdaptAi';
+import {
+  applyPlan,
+  ESTIMATE_DEBOUNCE_MS,
+  reloadPlan,
+  stillClean,
+  type DocText,
+} from '../lib/docSync';
 import { useCreateAi } from '../lib/useCreateAi';
 import { useVariantDrafts } from '../lib/useVariantDrafts';
 import { useSession } from '../state/session';
@@ -157,6 +170,10 @@ export function WorkDetailScreen({
   const [hasLocalOfflineDraft, setHasLocalOfflineDraft] = useState(false);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bodySelectionRef = useRef<TextSelection>({ start: 0, end: 0 });
+  // What the editor holds, and what it was last saved or loaded as: the service's own
+  // writes (AI) are weighed against these so nothing typed is replaced silently.
+  const localTextRef = useRef<DocText>({ title: '', frontMatter: '', body: '' });
+  const baseTextRef = useRef<DocText>({ title: '', frontMatter: '', body: '' });
   const flushingDraftsRef = useRef(false);
   const prevStatusRef = useRef(status);
 
@@ -241,6 +258,12 @@ export function WorkDetailScreen({
     [client, enrolled],
   );
 
+  localTextRef.current = { title: titleDraft, frontMatter, body: bodyDraft };
+  const docOf = (detail: WorkDetail): DocText => {
+    const split = splitFrontMatter(detail.markdown);
+    return { title: detail.title, frontMatter: split.frontMatter, body: split.bodyContent };
+  };
+
   const loadWork = useCallback(
     async (propagate = false) => {
       try {
@@ -249,12 +272,29 @@ export function WorkDetailScreen({
           client.variants.list(workId),
         ]);
         const split = splitFrontMatter(detail.markdown);
-        setWork(detail);
-        setTitleDraft(detail.title);
-        setFrontMatter(split.frontMatter);
-        setBodyDraft(split.bodyContent);
-        setDirty(false);
-        setSaveStateKey('mobile.saveSynced');
+        const server: DocText = {
+          title: detail.title,
+          frontMatter: split.frontMatter,
+          body: split.bodyContent,
+        };
+        // Whatever the user typed since the last save stays; only what they did not touch
+        // follows the service. A service change to something they did touch keeps the old
+        // revision, so the next save comes back as a conflict and they choose.
+        const plan = reloadPlan(localTextRef.current, baseTextRef.current, server);
+        const next = applyPlan(plan, localTextRef.current, server);
+        if (plan.adopt) {
+          setWork(detail);
+          baseTextRef.current = server;
+        }
+        setTitleDraft(next.title);
+        setFrontMatter(next.frontMatter);
+        setBodyDraft(next.body);
+        setDirty(!stillClean(next, server));
+        setSaveStateKey(
+          plan.title === 'server' && plan.text === 'server'
+            ? 'mobile.saveSynced'
+            : 'mobile.saveUnsaved',
+        );
         setVariants(variantList.items);
         setError(null);
         void refreshMedia(detail, variantList.items);
@@ -409,8 +449,17 @@ export function WorkDetailScreen({
     active: stage === 'create',
     flushWork: async () => {
       if (work === null) return null;
-      if (!dirty) return work.current_revision_id;
-      return saveWork();
+      // What is in the editor and not saved is saved first; `text` is what the AI works from.
+      if (stillClean(localTextRef.current, baseTextRef.current)) {
+        return { revision: work.current_revision_id, text: localTextRef.current };
+      }
+      const sentText = localTextRef.current;
+      const revision = await saveWork();
+      return revision === null ? null : { revision, text: sentText };
+    },
+    localText: () => localTextRef.current,
+    openHistory: () => {
+      setHistoryOpen(true);
     },
     reloadWork: () => {
       void loadWork();
@@ -434,25 +483,30 @@ export function WorkDetailScreen({
       return;
     }
     let cancelled = false;
-    void client.ai
-      .estimateRewrite(
-        workId,
-        buildDraftRequest({
-          provider: draftModel.provider,
-          model: draftModel.model,
-          baseRevision: draftRevision,
-          brief: briefText,
-          length: briefLength,
-        }),
-      )
-      .then((res) => {
-        if (!cancelled) setBriefCost(res.estimate.max_cost_usd);
-      })
-      .catch(() => {
-        if (!cancelled) setBriefCost(null);
-      });
+    // Typing the brief asks for the cost once the typing stops, not at every key; a late
+    // answer to an older text is dropped.
+    const timer = setTimeout(() => {
+      void client.ai
+        .estimateRewrite(
+          workId,
+          buildDraftRequest({
+            provider: draftModel.provider,
+            model: draftModel.model,
+            baseRevision: draftRevision,
+            brief: briefText,
+            length: briefLength,
+          }),
+        )
+        .then((res) => {
+          if (!cancelled) setBriefCost(res.estimate.max_cost_usd);
+        })
+        .catch(() => {
+          if (!cancelled) setBriefCost(null);
+        });
+    }, ESTIMATE_DEBOUNCE_MS);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [stage, articleBlank, draftModel, draftRevision, briefText, briefLength, client, workId]);
 
@@ -480,9 +534,7 @@ export function WorkDetailScreen({
         onUndo={
           written
             ? () => {
-                createAi.undoWorkField(field, () => {
-                  setHistoryOpen(true);
-                });
+                createAi.undoWorkField(field);
               }
             : undefined
         }
@@ -507,6 +559,7 @@ export function WorkDetailScreen({
     async (manual = false): Promise<string | null> => {
       if (work === null || saving) return null;
       const cleanTitle = titleDraft.trim() === '' ? work.title : titleDraft.trim();
+      const sent: DocText = { title: titleDraft, frontMatter, body: bodyDraft };
       setSaving(true);
       setSaveStateKey('mobile.saveSaving');
       try {
@@ -516,8 +569,11 @@ export function WorkDetailScreen({
           markdown: fullMarkdown,
         });
         setWork(updated);
-        setDirty(false);
-        setSaveStateKey('mobile.saveSaved');
+        baseTextRef.current = docOf(updated);
+        // Typed more while this was on its way: that stays unsaved.
+        const stillSame = stillClean(localTextRef.current, sent);
+        setDirty(!stillSame);
+        setSaveStateKey(stillSame ? 'mobile.saveSaved' : 'mobile.saveUnsaved');
         await clearOfflineDraft(work.id);
         setHasLocalOfflineDraft(false);
         setPendingOfflineDraft(null);
@@ -565,7 +621,18 @@ export function WorkDetailScreen({
       }
       return null;
     },
-    [work, saving, titleDraft, fullMarkdown, client, status, loadWork, refreshMedia],
+    [
+      work,
+      saving,
+      titleDraft,
+      frontMatter,
+      bodyDraft,
+      fullMarkdown,
+      client,
+      status,
+      loadWork,
+      refreshMedia,
+    ],
   );
 
   // Auto-flush offline drafts whenever connection returns to online
@@ -586,6 +653,7 @@ export function WorkDetailScreen({
         if (currentResult.status === 'synced' && currentResult.updatedWork !== undefined) {
           const synced = currentResult.updatedWork;
           setWork(synced);
+          baseTextRef.current = docOf(synced);
           setDirty(false);
           setHasLocalOfflineDraft(false);
           setPendingOfflineDraft(null);
@@ -653,6 +721,7 @@ export function WorkDetailScreen({
     (updatedWork: WorkDetail) => {
       const split = splitFrontMatter(updatedWork.markdown);
       setWork(updatedWork);
+      baseTextRef.current = docOf(updatedWork);
       setTitleDraft(updatedWork.title);
       setFrontMatter(split.frontMatter);
       setBodyDraft(split.bodyContent);
@@ -846,6 +915,7 @@ export function WorkDetailScreen({
         });
         setBodyDraft(nextBody);
         setWork(updated);
+        baseTextRef.current = docOf(updated);
         setDirty(false);
         setSaveStateKey('mobile.saveSaved');
         void client.variants
@@ -1502,17 +1572,29 @@ export function WorkDetailScreen({
                 <AiDocStatus
                   running={createAi.phase.kind === 'running' && !articleBlank}
                   error={createAi.phase.kind === 'failed' ? createAi.phase.error : null}
+                  onRetry={createAi.phase.kind === 'failed' ? createAi.phase.retry : null}
                   onClose={createAi.dismiss}
                 />
+                {createAi.pendingApply !== null && (
+                  <AiPendingLine
+                    text={
+                      createAi.pendingApply.why === 'typed' ? af('mineChanged') : af('lastDone')
+                    }
+                    applyLabel={
+                      createAi.pendingApply.why === 'typed' ? af('applyAi') : af('applyIt')
+                    }
+                    skipLabel={
+                      createAi.pendingApply.why === 'typed' ? af('keepMine') : af('skipIt')
+                    }
+                    onApply={createAi.applyPending}
+                    onSkip={createAi.skipPending}
+                  />
+                )}
                 {createAi.note !== null && createAi.phase.kind !== 'running' && (
                   <AiNoteLine
                     text={createAi.note.text}
                     undoLabel={createAi.canUndo ? af('btnUndo') : af('btnHistory')}
-                    onUndo={() => {
-                      createAi.undo(() => {
-                        setHistoryOpen(true);
-                      });
-                    }}
+                    onUndo={createAi.undo}
                   />
                 )}
 

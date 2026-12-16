@@ -200,6 +200,31 @@ const messages = {
     '现在连不上 Mac，没有送出。连上后再按一次，不会重复扣费。',
     'Cannot reach the Mac — nothing was sent. Press again once connected; you will not be charged twice.',
   ],
+  errBusy: [
+    'AI 服務現在太忙，沒有改。過一會兒再試。',
+    'AI 服务现在太忙，没有改。过一会儿再试。',
+    'The AI service is busy — nothing changed. Try again in a moment.',
+  ],
+  errBadKey: [
+    'Mac 上的 AI 金鑰無效或沒有權限。到 Mac 的設定檢查後再回來。',
+    'Mac 上的 AI 密钥无效或没有权限。到 Mac 的设置检查后再回来。',
+    'The AI key on the Mac is invalid or lacks access. Check it in the Mac settings.',
+  ],
+  errBlocked: [
+    '服務拒絕處理這段內容，沒有改。',
+    '服务拒绝处理这段内容，没有改。',
+    'The service refused this content — nothing changed.',
+  ],
+  errTruncated: [
+    'AI 的回答被截斷了，沒有寫入。可以再試一次。',
+    'AI 的回答被截断了，没有写入。可以再试一次。',
+    'The AI answer was cut off, so nothing was written. Try again.',
+  ],
+  docFailed: [
+    '沒改成，內容沒有變。可以重試。',
+    '没改成，内容没有变。可以重试。',
+    'Failed — your text is unchanged. Try again.',
+  ],
   errOther: [
     '沒填成，欄位沒有變。可以重試。',
     '没填成，字段没有变。可以重试。',
@@ -302,6 +327,25 @@ const messages = {
     '改好后内容又变了，没有写入。请再试一次。',
     'The text changed meanwhile, so nothing was written. Try again.',
   ],
+  mineKept: [
+    'AI 草稿已存進版本歷史；你剛打的字還在這裡，存檔時會請你選。',
+    'AI 草稿已存进版本历史；你刚打的字还在这里，存档时会请你选。',
+    'The AI draft is in the version history; what you just typed stays here and you will be asked when saving.',
+  ],
+  mineChanged: [
+    '你又改過內容。要用 AI 的版本嗎？你現在的內容會先存進版本歷史。',
+    '你又改过内容。要用 AI 的版本吗？你现在的内容会先存进版本历史。',
+    'You changed the text again. Use the AI version? Your current text is saved to the history first.',
+  ],
+  applyAi: ['套用 AI 版本', '套用 AI 版本', 'Use the AI version'],
+  keepMine: ['保留我的', '保留我的', 'Keep mine'],
+  lastDone: [
+    '上次的改寫好了，還沒套用。',
+    '上次的改写好了，还没套用。',
+    'The last rewrite is ready and not applied yet.',
+  ],
+  applyIt: ['套用', '套用', 'Apply'],
+  skipIt: ['略過', '略过', 'Skip'],
   undoDone: ['已撤銷', '已撤销', 'Undone'],
   undoKept: ['已改過的欄位保留不動', '已改过的字段保留不动', 'Fields you changed since were kept'],
   undoFailed: [
@@ -347,6 +391,14 @@ export function runErrorTextOf(key: string): string {
       return af('errBudget');
     case 'timeout':
       return af('errTimeout');
+    case 'busy':
+      return af('errBusy');
+    case 'bad_key':
+      return af('errBadKey');
+    case 'blocked':
+      return af('errBlocked');
+    case 'truncated':
+      return af('errTruncated');
     case 'offline':
       return af('errOffline');
     case 'old_mac':

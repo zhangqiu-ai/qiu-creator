@@ -114,10 +114,39 @@ export function AiNoteLine(props: {
   );
 }
 
+/** A rewrite waiting for the user's word: apply the AI's version, or keep what they have. */
+export function AiPendingLine(props: {
+  text: string;
+  applyLabel: string;
+  skipLabel: string;
+  onApply: () => void;
+  onSkip: () => void;
+}): React.JSX.Element {
+  const { theme } = useTheme();
+  const { colors, v2 } = theme;
+  return (
+    <View
+      style={[styles.pending, { backgroundColor: colors.surface, borderColor: v2.accentAi }]}
+      accessibilityRole="alert"
+    >
+      <Text style={[styles.noteText, { color: colors.ink }]}>{props.text}</Text>
+      <View style={styles.pendingRow}>
+        <Pressable onPress={props.onSkip} accessibilityRole="button" style={styles.pendingBtn}>
+          <Text style={[styles.noteUndo, { color: colors.ink2 }]}>{props.skipLabel}</Text>
+        </Pressable>
+        <Pressable onPress={props.onApply} accessibilityRole="button" style={styles.pendingBtn}>
+          <Text style={[styles.noteUndo, { color: v2.accentAi }]}>{props.applyLabel}</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 /** A running or failed AI write, in the place the result will go (nothing moves when it ends). */
 export function AiDocStatus(props: {
   running: boolean;
   error: string | null;
+  onRetry: (() => void) | null;
   onClose: () => void;
 }): React.JSX.Element | null {
   const { theme } = useTheme();
@@ -134,8 +163,13 @@ export function AiDocStatus(props: {
   return (
     <View style={styles.note} accessibilityRole="alert">
       <Text style={[styles.noteText, { color: colors.bad }]}>{props.error}</Text>
+      {props.onRetry !== null && (
+        <Pressable onPress={props.onRetry} accessibilityRole="button" hitSlop={8}>
+          <Text style={[styles.noteUndo, { color: colors.accent }]}>{af('retry')}</Text>
+        </Pressable>
+      )}
       <Pressable onPress={props.onClose} accessibilityRole="button" hitSlop={8}>
-        <Text style={[styles.noteUndo, { color: colors.accent }]}>{af('close')}</Text>
+        <Text style={[styles.noteUndo, { color: colors.ink2 }]}>{af('close')}</Text>
       </Pressable>
     </View>
   );
@@ -317,6 +351,9 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-end',
   },
   draftText: { fontSize: 15, fontWeight: '600' },
+  pending: { borderRadius: 14, borderWidth: 1, padding: 12, gap: 8 },
+  pendingRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
+  pendingBtn: { minHeight: 44, paddingHorizontal: 14, justifyContent: 'center' },
   note: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 28 },
   noteText: { flexShrink: 1, fontSize: 14 },
   noteUndo: { fontSize: 14, fontWeight: '600' },

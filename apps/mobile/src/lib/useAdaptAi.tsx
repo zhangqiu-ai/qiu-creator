@@ -7,7 +7,7 @@ import type {
 } from '@qiu-creator/contracts';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AiFieldBar, type PlanItem } from '../components/AiFillParts';
-import { af } from '../i18n/aiFill';
+import { af, runErrorTextOf } from '../i18n/aiFill';
 import {
   buildFieldRequest,
   buildDescriptionRequest,
@@ -615,30 +615,7 @@ export function useAdaptAi(input: AdaptAiInput) {
     );
   };
 
-  const runErrorText = (key: RunErrorKey): string => {
-    switch (key) {
-      case 'no_material':
-        return af('errNoMaterial');
-      case 'no_vision':
-        return af('errNoVision');
-      case 'revision_conflict':
-        return af('errConflict');
-      case 'no_key':
-        return af('errNoKey');
-      case 'consent':
-        return af('errConsent');
-      case 'budget':
-        return af('errBudget');
-      case 'timeout':
-        return af('errTimeout');
-      case 'offline':
-        return af('errOffline');
-      case 'old_mac':
-        return af('errOldMac');
-      case 'other':
-        return af('errOther');
-    }
-  };
+  const runErrorText = (key: RunErrorKey): string => runErrorTextOf(key);
 
   const fillMaterialText = (): string => {
     if (aiWorkType === 'video') return [af('matVideo'), af('matTitle'), af('matTags')].join(' · ');
@@ -694,17 +671,28 @@ export function useAdaptAi(input: AdaptAiInput) {
 
   const undoDescription = useCallback(() => {
     const before = descSlot?.beforeWork;
-    if (before === undefined || workRevision === null) return;
-    void client.works
-      .restore(workId, before, { base_revision: workRevision })
-      .then(() => {
+    if (before === undefined) return;
+    void (async () => {
+      // Typed text not saved yet goes in first; if that makes the AI's write no longer the
+      // latest, undoing would undo the typing too, so the history is the way.
+      const current = await flushWork();
+      if (current === null) {
+        setError(af('saveFirstFailed'));
+        return;
+      }
+      if (!canUndoWorkWrite(current, descSlot?.result?.revision_id)) {
+        openHistory();
+        return;
+      }
+      try {
+        await client.works.restore(workId, before, { base_revision: current });
         setUndoneSlots((prev) => ({ ...prev, [descKey]: true }));
         reloadWork();
-      })
-      .catch(() => {
+      } catch {
         setError(af('undoFailed'));
-      });
-  }, [descSlot, client, workId, workRevision, reloadWork, setError, descKey]);
+      }
+    })();
+  }, [descSlot, client, workId, flushWork, openHistory, reloadWork, setError, descKey]);
 
   const renderDescriptionBar = (): React.JSX.Element => {
     const slot = descSlot;

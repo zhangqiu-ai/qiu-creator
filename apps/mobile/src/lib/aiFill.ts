@@ -310,6 +310,9 @@ export type RunErrorKey =
   | 'consent'
   | 'budget'
   | 'timeout'
+  | 'busy'
+  | 'bad_key'
+  | 'blocked'
   | 'offline'
   | 'old_mac'
   | 'other';
@@ -324,10 +327,20 @@ export function runErrorKey(code: string | null, offline: boolean): RunErrorKey 
     case 'revision_conflict':
       return 'revision_conflict';
     case 'ai_key_missing':
+    case 'missing_key':
     case 'ai_not_configured':
       return 'no_key';
+    case 'invalid_key':
+    case 'ai_key_invalid':
+      return 'bad_key';
     case 'ai_consent_required':
+    case 'consent_required':
       return 'consent';
+    case 'rate_limited':
+    case 'provider_unavailable':
+      return 'busy';
+    case 'content_blocked':
+      return 'blocked';
     case 'ai_budget_exceeded':
     case 'budget_exceeded':
       return 'budget';
