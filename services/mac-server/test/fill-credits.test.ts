@@ -175,4 +175,42 @@ describe('the gaps a draft leaves (【待補充：…】)', () => {
     const done = await s.client.variants.checklist(filled.id, 'douyin');
     expect(done.counts.blocking).toBe(0);
   });
+
+  it('are the author’s to fill in: 補齊 (only_empty) does not take them for empty', async () => {
+    const { s, fake } = await start();
+    const work = await s.client.works.create({
+      title: '番茄',
+      type: 'image',
+      description: '種在【待補充：哪個陽台】。',
+    });
+    await s.client.variants.patch(work.id, 'douyin', {
+      base_revision: 0,
+      title: '番茄【待補充：幾棵】',
+      summary: '【待补充：收成】',
+    });
+    const result = await run(s, work.id, {
+      platform: 'douyin',
+      fields: ['title', 'summary'],
+      work_fields: ['description'],
+      base_revision: work.current_revision_id,
+      only_empty: true,
+    });
+    const statuses = [...result.fields, ...(result.work_fields ?? [])].map((f) => f.status);
+    expect(statuses).toEqual(['skipped', 'skipped', 'skipped']);
+    expect(fake.for('openai')).toHaveLength(0);
+    const now = await s.client.variants.get(work.id, 'douyin');
+    expect([now.title, now.summary]).toEqual(['番茄【待補充：幾棵】', '【待补充：收成】']);
+    expect((await s.client.works.get(work.id)).description).toBe('種在【待補充：哪個陽台】。');
+  });
+
+  it('leave a gap the AI wrote itself alone too', async () => {
+    const { s, fake } = await start();
+    const work = await s.client.works.create({ title: '番茄', markdown: '種了番茄。\n' });
+    fake.script('openai', json({ douyin: { summary: '番茄【待補充：收成】' } }));
+    const ask = { platform: 'douyin' as const, fields: ['summary' as const] };
+    expect((await run(s, work.id, ask)).fields).toMatchObject([{ status: 'written' }]);
+    const again = await run(s, work.id, { ...ask, only_empty: true });
+    expect(again.fields).toMatchObject([{ status: 'unchanged', reason: 'same' }]);
+    expect(fake.for('openai')).toHaveLength(1);
+  });
 });

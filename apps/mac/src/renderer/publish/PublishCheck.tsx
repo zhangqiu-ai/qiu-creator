@@ -48,8 +48,6 @@ export function checkDetail(item: PublishCheckItem): string {
           ? t('workV2.checkTags', { count: item.actual })
           : t('workV2.checkChars', { count: item.actual });
     case 'missing':
-      if (item.placeholders !== undefined)
-        return t('workV2.checkPlaceholders', { count: item.placeholders });
       return item.level === 'blocking' ? t('workV2.checkMissingBlocks') : t('workV2.checkMissing');
     case 'too_long':
       return item.level === 'blocking'

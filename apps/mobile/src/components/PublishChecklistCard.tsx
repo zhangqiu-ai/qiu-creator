@@ -54,9 +54,6 @@ export function describeChecklistItem(item: PublishCheckItem): string {
       return t('mobile.pubOkReady');
     }
     case 'missing': {
-      if (item.placeholders !== undefined) {
-        return t('mobile.pubPlaceholders', { count: item.placeholders });
-      }
       if (item.level === 'blocking') {
         return t('mobile.pubEmptyBlocking');
       }
