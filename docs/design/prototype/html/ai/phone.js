@@ -75,6 +75,7 @@ function reset() {
   if (blank() && !isDoc()) S.show = 'idle';
   W = WORKS[S.work];
   P = S.stage === 'create' ? 'base' : S.work === 'video' ? 'wechat_channels' : 'xiaohongshu';
+  if (S.stage !== 'create' && W.platforms.includes(Q.get('platform'))) P = Q.get('platform');
   D = {};
   for (const p of ['base', ...W.platforms])
     D[p] = {
@@ -305,11 +306,27 @@ function article() {
     return `<div class="p-doc"><h1>${title}</h1></div><div class="p-brief"><div class="p-card__h"><span>想寫什麼？</span></div>
       <textarea class="p-in" rows="4" aria-label="想寫什麼" placeholder="補充重點、對象或口氣；不寫也可以，AI 會照標題寫"></textarea>
       <div class="p-acts"><span class="p-sub num">約 800 字 · 預估 US$0.003</span><span class="p-grow"></span>${ai('用 AI 起草', 'data-act="draft"')}</div></div>`;
-  return `<div class="p-doc"><h1>${title}</h1><div class="p-acts">${ai('優化標題', 'data-act="na"', true)}</div>${
+  return `<div class="p-doc"><h1>${title}</h1><div class="p-acts">${ai('優化標題', 'data-act="na"', true)}</div><div class="p-assets"><img src="${FRAMES.article[0]}" alt="" /><span>本篇素材（1）</span><button type="button" class="p-link" data-act="na">插入素材</button></div>${
     NOTE
       ? `<p class="p-done" role="status"><span class="ok">${icon('check', 15)}</span>${NOTE}<button type="button" class="p-link" data-act="docundo">撤銷</button></p>`
       : ''
   }${blocks}${RUN ? '' : `<div class="p-acts">${ai('接著往下寫', 'data-act="more"', true)}</div>`}</div>`;
+}
+/** What 創作 has at the bottom today: how the text is shown, its length, whether it is saved. */
+function status() {
+  if (S.stage !== 'create') return '';
+  const n = isDoc()
+    ? TEXT.reduce((k, b) => k + len(b[1].replace(/[\p{P}\s]/gu, '')), 0)
+    : len(D.base.summary.v);
+  return `<div class="p-status"><div class="p-seg"><button type="button" aria-pressed="true">視覺</button><button type="button" data-act="na" aria-pressed="false">原碼</button></div><span class="p-sub num">${n} 字 · 已同步</span></div>`;
+}
+/** 發布's preview and 公眾號's delivery, under the checklist as today. */
+function preview() {
+  const v = D[P];
+  const cover = v.cover.v === null ? '' : `<img src="${FRAMES[S.work][v.cover.v]}" alt="" />`;
+  const sim = `<section class="p-card p-sim"><div class="p-card__h"><span>${NAME[P]}模擬預覽</span><span class="p-sub">實際以平台為準</span></div>${cover}<b>${esc(v.title.v)}</b>${v.summary.v && P !== 'wechat_mp' ? `<p>${esc(v.summary.v)}</p>` : ''}${P === 'wechat_mp' ? `<p>${esc(DOC.article[0][1])}</p>` : `<p class="p-simtags">${v.tags.v.map((t) => `#${esc(t)}`).join(' ')}</p>`}</section>`;
+  if (P !== 'wechat_mp' || S.work !== 'article') return sim;
+  return `${sim}<section class="p-card"><div class="p-card__h"><span>公眾號草稿箱直傳</span><span class="p-sub">尚未連結帳號</span></div><div class="p-acts"><button type="button" class="p-save" data-act="na" disabled>傳到草稿箱</button></div></section>`;
 }
 function bar() {
   if (RUN) {
@@ -382,7 +399,7 @@ function screen() {
   let main;
   if (isDoc()) main = article();
   else if (S.stage === 'publish')
-    main = `${platforms()}<div class="p-h">${pi(P, 20)}發布檢查<small>${todo(P).length ? `還差 ${todo(P).length} 項` : '都好了'}</small></div>${done()}<div class="card">${fieldsOf(P).map(check).join('')}${P === 'wechat_mp' ? `<div class="p-ck"><span class="p-bad">${icon('xCircle', 20)}</span><div><b>公眾號帳號</b><p>要先在 Mac 連接，才能傳到草稿箱</p></div></div>` : ''}</div>`;
+    main = `${platforms()}<div class="p-h">${pi(P, 20)}發布檢查<small>${todo(P).length ? `還差 ${todo(P).length} 項` : '都好了'}</small></div>${done()}<div class="card">${fieldsOf(P).map(check).join('')}${P === 'wechat_mp' ? `<div class="p-ck"><span class="p-bad">${icon('xCircle', 20)}</span><div><b>公眾號帳號</b><p>要先在 Mac 連接，才能傳到草稿箱</p></div></div>` : ''}</div>${preview()}`;
   else {
     const top =
       S.stage === 'adapt'
@@ -390,12 +407,16 @@ function screen() {
         : S.work === 'video'
           ? `<div class="p-video"><img src="${FRAMES.video[0]}" alt="視頻" /><i>▶</i></div>`
           : `<section class="p-card"><div class="p-card__h"><span>圖片</span><span class="p-fits num">${W.platforms.map((q) => `<span>${pi(q, 14)}3/${PICTURES[q]}</span>`).join('')}</span></div><div class="p-cover">${FRAMES.image.map((src) => `<button type="button" data-act="na"><img src="${src}" alt="" /></button>`).join('')}<button type="button" class="p-add" data-act="na" aria-label="加入圖片">${icon('plus', 22)}</button></div></section>`;
+    const save =
+      S.stage === 'adapt'
+        ? `<button type="button" class="p-save" data-act="na">儲存 ${NAME[P]} 適配設定</button>`
+        : '';
     main = `${top}${done()}${fields(P)
       .map((f) => field(P, f))
-      .join('')}`;
+      .join('')}${save}`;
   }
-  return `<div class="screen"><div class="scroll p-scroll">${main}</div>
-    <header class="p-top"><div class="p-nav"><button type="button" class="p-icon" data-act="na" aria-label="返回">${icon('chevronLeft', 22)}</button><b>${title}</b><button type="button" class="p-icon" data-act="na" aria-label="更多">${icon('more', 22)}</button></div>
+  return `<div class="screen ${S.stage === 'create' ? 'p-create' : ''}"><div class="scroll p-scroll">${main}</div>
+    <header class="p-top"><div class="p-nav"><button type="button" class="p-icon" data-act="na" aria-label="返回">${icon('chevronLeft', 22)}</button><b>${title}</b><button type="button" class="p-icon p-icon--s" data-act="na" aria-label="AI 助手">${icon('robot', 21)}</button><button type="button" class="p-icon p-icon--s" data-act="na" aria-label="版本歷史">${icon('history', 20)}</button><button type="button" class="p-icon" data-act="na" aria-label="更多">${icon('more', 22)}</button></div>
     <div class="p-seg" role="group" aria-label="工作階段">${[
       ['create', '創作'],
       ['adapt', '適配'],
@@ -405,7 +426,7 @@ function screen() {
         ([v, l]) =>
           `<button type="button" data-act="stage" data-v="${v}" aria-pressed="${S.stage === v}">${l}</button>`,
       )
-      .join('')}</div></header>${bar()}${sheet()}</div>`;
+      .join('')}</div></header>${status()}${bar()}${sheet()}</div>`;
 }
 function draw() {
   document.documentElement.dataset.theme = S.theme;

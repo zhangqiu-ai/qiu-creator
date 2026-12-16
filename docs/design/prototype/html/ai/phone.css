@@ -529,3 +529,92 @@
 .p-bad {
   color: var(--bad);
 }
+
+.p-icon--s {
+  width: 38px;
+  margin: 0 -3px;
+}
+.p-status {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 11;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 80px;
+  padding: 6px 16px 34px;
+  border-top: 0.5px solid var(--line);
+  background: var(--surface);
+}
+.p-status .p-seg {
+  width: 116px;
+  margin: 0;
+}
+.p-status .p-seg button {
+  font-size: 13px;
+}
+.p-create .p-bar {
+  bottom: 92px;
+}
+.p-create .p-scroll {
+  padding-bottom: 166px;
+}
+.p-assets {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 4px;
+  padding: 8px 12px 8px 8px;
+  border-radius: 14px;
+  background: var(--surface);
+  font-size: 13.5px;
+  line-height: 18px;
+  color: var(--ink2);
+}
+.p-assets img {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.p-assets .p-link {
+  margin-left: auto;
+}
+.p-save {
+  width: 100%;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--fill);
+  font-size: 15px;
+  font-weight: 600;
+}
+.p-save[disabled] {
+  opacity: 0.5;
+}
+.p-sim {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 14px;
+}
+.p-sim img {
+  width: 100%;
+  height: 190px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+.p-sim b {
+  font-size: 16px;
+}
+.p-sim p {
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--ink2);
+}
+.p-sim .p-simtags {
+  color: var(--accent);
+}
+
+/* over a picture, plain glass leaves the purple text too faint */
+.p-bar.glass {
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+}

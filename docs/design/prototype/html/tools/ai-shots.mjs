@@ -125,6 +125,13 @@ const SHOTS = [
     'phone-publish-image',
     ...PHONE,
   ],
+  [
+    'phone-16-publish-wechat',
+    'phone.html',
+    'stage=publish&work=article&show=idle&platform=wechat_mp',
+    null,
+    ...PHONE,
+  ],
   ['phone-11-plan', 'phone.html', 'stage=adapt&work=image&show=plan', null, ...PHONE],
   ['phone-12-running', 'phone.html', 'stage=adapt&work=video&show=run', null, ...PHONE],
   ['phone-13-done', 'phone.html', 'stage=publish&work=video&show=done', null, ...PHONE],
