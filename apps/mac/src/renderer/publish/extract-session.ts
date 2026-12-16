@@ -859,7 +859,19 @@ export class ExtractSession {
       const mine = this.state.undone[platform] ?? {};
       for (const field of PUBLISH_FIELDS) {
         const at = mine[field];
-        if (at !== undefined && !undoStands(items, field, at)) this.forget(platform, field);
+        if (at === undefined || undoStands(items, field, at)) continue;
+        this.forget(platform, field);
+        // The run's own write was taken back: what is there now is not its to count or undo.
+        this.set({
+          fields: this.state.fields.filter(
+            (f) =>
+              f.platform !== platform ||
+              f.field !== field ||
+              f.status !== 'written' ||
+              f.revision === null ||
+              f.revision > at,
+          ),
+        });
       }
       return true;
     } catch {

@@ -21,11 +21,8 @@ const panel = (page: Page): Locator =>
 const input = (page: Page): Locator => panel(page).getByRole('textbox', { name: '交代這篇作品' });
 const field = (page: Page, name: string): Locator =>
   pane(page).locator('.v2-stage').getByRole('region', { name, exact: true });
-const reply = (chunk: string, title?: string) =>
-  streamed('anthropic', {
-    chunks: [chunk],
-    ...(title === undefined ? {} : { tool: { text: title } }),
-  });
+/** What the AI says; for a command, that is the new text itself. */
+const reply = (text: string) => streamed('anthropic', { chunks: [text] });
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env['QC268_SHOTS'];
@@ -85,13 +82,13 @@ test('v2 對話回覆排版粗體、清單與行內程式碼；HTML 和連結只
 test('v2 對話記錄寫按下的指令；改回一樣的字說沒有改動（QC-268 R9）', async ({ desktop }) => {
   const { page, upstream } = desktop;
   const { c, work } = await openAdapt(desktop);
-  upstream.script('anthropic', reply('短一點。', '阳台番茄记'));
+  upstream.script('anthropic', reply('阳台番茄记'));
   await panel(page).locator('.yj-qa').getByRole('button', { name: '/縮短標題' }).click();
   await expect(panel(page).locator('.yj-u__cmd')).toHaveText('/縮短標題');
   await expect(panel(page).locator('.yj-card[data-result="variant"]')).toContainText('已改寫標題');
   await shot(page, 'r9-command');
 
-  upstream.script('anthropic', reply('已經夠短了。', '阳台番茄记'));
+  upstream.script('anthropic', reply('阳台番茄记'));
   await panel(page).locator('.yj-qa').getByRole('button', { name: '/縮短標題' }).click();
   await expect(panel(page).locator('.yj-u__cmd')).toHaveCount(2);
   const same = panel(page).locator('[data-result="unchanged"]');
@@ -115,12 +112,15 @@ test('v2 單欄撤銷後對話又寫了同一欄：不再說已撤銷，也沒�
   await expect(title).toContainText('已撤銷');
   await expect(title.getByRole('button', { name: '重做' })).toBeVisible();
 
-  upstream.script('anthropic', reply('換一個。', '六平米种番茄'));
+  upstream.script('anthropic', reply('六平米种番茄'));
   await panel(page).locator('.yj-qa').getByRole('button', { name: '/縮短標題' }).click();
   await expect(title.getByRole('textbox')).toHaveValue('六平米种番茄');
   await expect(title.getByRole('button', { name: '重做' })).toHaveCount(0);
   await expect(title).not.toContainText('已撤銷');
   await expect(title).toContainText('AI 填入');
+  // The write that was taken back is not counted again, with a 全部撤銷 that would do nothing.
+  await expect(pane(page).locator('.fill-line')).not.toContainText('AI 填好');
+  await expect(pane(page).getByRole('button', { name: '全部撤銷' })).toHaveCount(0);
   await shot(page, 'undone-then-written');
   expect((await c.variants.get(work.id, 'xiaohongshu')).title).toBe('六平米种番茄');
 });

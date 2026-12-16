@@ -328,6 +328,19 @@ describe('ExtractSession (QC-138)', () => {
     expect(await extract.redoField('wechat_mp', 'summary', (await view()).revision)).toBe('kept');
     expect((await view()).summary).toBe('京都紅葉提早一週。');
     expect(extract.snapshot.undone.wechat_mp?.summary).toBeUndefined();
+    // 全部撤銷 has nothing of this run left, and the new text stays.
+    expect(extract.snapshot.fields).toEqual([]);
+    const now = (await view()).revision;
+    await extract.undoRun(() => now);
+    expect((await view()).summary).toBe('京都紅葉提早一週。');
+
+    // A later run's own write is counted, though the field was undone before.
+    expect(await undo()).toBe('done');
+    fake.script('openai', json({ summary: '紅葉季提早。' }));
+    await extract.start('wechat_mp', null, ['summary']);
+    await run();
+    await extract.checkUndone('wechat_mp');
+    expect(extract.snapshot.fields).toMatchObject([{ field: 'summary', status: 'written' }]);
   });
 
   it('leaves a field the person changed alone, and a failed one can be tried again', async () => {
