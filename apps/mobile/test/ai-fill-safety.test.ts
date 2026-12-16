@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { requestStop } from '../src/lib/stopJob.ts';
 import type { AiJobRecord } from '@qiu-creator/contracts';
 import {
   batchKeyName,
@@ -430,4 +431,11 @@ void test('credits left out of a description are said so', () => {
     fieldOutcome({ field: 'summary', status: 'written', credits: 'added' })?.key,
     'written',
   );
+});
+
+void test('a stop request that does not get through is reported, one that finds the job over is not', async () => {
+  const gone = (err: unknown): boolean => err instanceof Error && err.message === 'gone';
+  assert.equal(await requestStop(() => Promise.resolve({}), 'j1', gone), 'ok');
+  assert.equal(await requestStop(() => Promise.reject(new Error('gone')), 'j1', gone), 'ok');
+  assert.equal(await requestStop(() => Promise.reject(new Error('offline')), 'j1', gone), 'failed');
 });

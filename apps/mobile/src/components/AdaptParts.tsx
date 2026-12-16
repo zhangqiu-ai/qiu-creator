@@ -123,6 +123,10 @@ export function AdaptBottomBar(props: {
   /** While busy: 「停止」 at the bar's end (absent until the run has something to cancel). */
   onStop?: (() => void) | undefined;
   stopLabel?: string | undefined;
+  /** `stopping`: the stop request is out; `failed`: it did not get through (press again). */
+  stopState?: 'idle' | 'stopping' | 'failed' | undefined;
+  stoppingLabel?: string | undefined;
+  stopFailedLabel?: string | undefined;
 }): React.JSX.Element {
   const { theme } = useTheme();
   const { colors, v2 } = theme;
@@ -156,16 +160,18 @@ export function AdaptBottomBar(props: {
           <SymbolIcon name="sparkles" size={16} color={v2.accentAi} weight="semibold" />
         )}
         <Text style={[styles.bottomText, { color: v2.accentAi }]} numberOfLines={2}>
-          {props.busyLabel ?? props.label}
+          {props.stopState === 'failed' ? props.stopFailedLabel : (props.busyLabel ?? props.label)}
         </Text>
         {props.busyLabel !== undefined && props.onStop !== undefined && (
           <Pressable
-            onPress={props.onStop}
+            onPress={props.stopState === 'stopping' ? undefined : props.onStop}
             accessibilityRole="button"
             hitSlop={10}
             style={styles.stopBtn}
           >
-            <Text style={[styles.bottomText, { color: colors.accent }]}>{props.stopLabel}</Text>
+            <Text style={[styles.bottomText, { color: colors.accent }]}>
+              {props.stopState === 'stopping' ? props.stoppingLabel : props.stopLabel}
+            </Text>
           </Pressable>
         )}
       </Pressable>

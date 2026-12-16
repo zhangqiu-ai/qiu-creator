@@ -1,5 +1,6 @@
 import type { CreatorHubClient } from '@qiu-creator/api-client';
 import { ApiError } from '@qiu-creator/api-client';
+import { requestStop, type StopState } from './stopJob.ts';
 import type { AiJobRecord, Platform } from '@qiu-creator/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
@@ -63,6 +64,8 @@ export function useAiFill(input: {
   submit: (batches: readonly FillBatch[]) => Promise<void>;
   /** 「停止」: cancel the running job; what it already wrote stays (and can be undone). */
   stop: () => void;
+  /** `stopping` from the press until the job ends; `failed` when the request did not get through. */
+  stopState: StopState;
   dismiss: () => void;
 } {
   const { client, workId, online, supported, onWritten } = input;
@@ -300,12 +303,24 @@ export function useAiFill(input: {
     setSlots({});
   }, []);
 
+  const [stopState, setStopState] = useState<StopState>('idle');
+  const stopJobId = run?.finished === true ? null : (run?.jobId ?? null);
+  useEffect(() => {
+    // A new job, or none: the last stop no longer applies.
+    setStopState('idle');
+  }, [stopJobId]);
   const stop = useCallback(() => {
-    const id = run?.jobId ?? null;
-    if (id === null || run?.finished === true) return;
-    void client.ai.cancel(id).catch(() => undefined);
-  }, [client, run]);
+    if (stopJobId === null || stopState === 'stopping') return;
+    setStopState('stopping');
+    void requestStop(
+      (id) => client.ai.cancel(id),
+      stopJobId,
+      (err) => err instanceof ApiError && (err.status === 404 || err.status === 409),
+    ).then((out) => {
+      if (alive.current && out === 'failed') setStopState('failed');
+    });
+  }, [client, stopJobId, stopState]);
 
   const running = Object.values(slots).some((s) => s.status === 'running');
-  return { slots, run, running, submit, stop, dismiss };
+  return { slots, run, running, submit, stop, stopState, dismiss };
 }
