@@ -73,7 +73,7 @@ test('v2 視頻：AI 檢查器的理解結果有標題建議與簡介建議，�
     await ai(page)
       .locator('.vw__sugg')
       .filter({ hasText: '清晨的嵐山竹林' })
-      .getByRole('button', { name: '採用' })
+      .getByRole('button', { name: '用作標題' })
       .click();
     await expect(toast(page, '已把 AI 建議寫入標題')).toBeVisible();
     await expect.poll(async () => (await c.works.get(created.id)).title).toBe('清晨的嵐山竹林');
@@ -105,7 +105,7 @@ test('v2 視頻：AI 檢查器的理解結果有標題建議與簡介建議，�
     await ai(page)
       .locator('.vw__sugg')
       .filter({ hasText: '早上七點前的竹林' })
-      .getByRole('button', { name: '採用' })
+      .getByRole('button', { name: '用作描述' })
       .click();
     await expect(toast(page, '已把 AI 建議寫入描述')).toBeVisible();
     await expect(pane(page).locator('main.vw .post__desc')).toHaveValue(

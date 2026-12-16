@@ -199,8 +199,14 @@ test('貼圖：新建選類型、加圖、上限提示、鍵盤排序、移除�
       await editor(page)
         .getByRole('textbox', { name: '描述' })
         .fill('三家店各有特色，第二家的手沖最好喝。');
-      await expect(editor(page).getByText('視頻號 16/16')).toBeVisible();
-      await expect(editor(page).getByText('18/1,000 字')).toBeVisible();
+      if (V2) {
+        // QC-268's approved prototype: quiet numbers beside each field, one per platform.
+        await expect(editor(page).getByRole('button', { name: '視頻號 16/16' })).toBeVisible();
+        await expect(editor(page).getByRole('button', { name: '小紅書 18/1000' })).toBeVisible();
+      } else {
+        await expect(editor(page).getByText('視頻號 16/16')).toBeVisible();
+        await expect(editor(page).getByText('18/1,000 字')).toBeVisible();
+      }
       await expect
         .poll(async () => (await backend.client.works.get(work.id)).description)
         .toBe('三家店各有特色，第二家的手沖最好喝。');

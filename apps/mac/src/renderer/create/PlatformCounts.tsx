@@ -1,5 +1,6 @@
 import type { Platform } from '@qiu-creator/contracts';
 import { PlatformIcon } from '@qiu-creator/platform-icons';
+import { shortPlatform } from '../image-post.js';
 import { platformName } from '../publish/PublishData.js';
 import { t } from '../i18n.js';
 import './create-v2.css';
@@ -39,7 +40,8 @@ export function PlatformCounts({
             type="button"
             className={c.over ? 'own-count own-count--over num' : 'own-count num'}
             title={tip}
-            aria-label={tip}
+            // The name v1's chips have: 「視頻號 18/16」.
+            aria-label={`${shortPlatform(c.platform)} ${String(c.actual)}${c.limit === null ? '' : `/${String(c.limit)}`}`}
             onClick={() => {
               onOpen(c.platform);
             }}

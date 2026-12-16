@@ -1682,6 +1682,8 @@ function Results({
             <Suggestion
               key={x}
               text={x}
+              label={t('create.useTitle')}
+              counts={videoTitleCounts(x)}
               disabled={readOnly}
               onAdopt={() => {
                 onAdopt({ kind: 'title', text: x });
@@ -1702,6 +1704,8 @@ function Results({
           <Suggestion
             key={x}
             text={x}
+            label={t(isV2() ? 'create.useDescription' : 'videoWork.adopt')}
+            counts={isV2() ? videoBodyCounts(x) : null}
             disabled={readOnly}
             onAdopt={() => {
               onAdopt({ kind: 'description', text: x });
@@ -1749,11 +1753,16 @@ function Results({
 
 function Suggestion({
   text,
+  label,
+  counts = null,
   disabled,
   onAdopt,
   also,
 }: {
   text: string;
+  label: string;
+  /** v2 (QC-268): its length against each platform's limit. */
+  counts?: readonly CopyCount[] | null;
   disabled: boolean;
   onAdopt: () => void;
   /** v2 (QC-161 M5): a second place to write it (a platform's title). */
@@ -1761,9 +1770,22 @@ function Suggestion({
 }) {
   return (
     <div className="vw__sugg">
-      <span className="vw__sugg-text">{text}</span>
+      <span className="vw__sugg-text">
+        {text}
+        {counts !== null && (
+          <span className="vw__sugg-counts num">
+            {counts
+              .filter((c) => c.limit !== null)
+              .map((c) => (
+                <span key={c.platform} className={c.over ? 'own-count--over' : undefined}>
+                  {`${shortPlatform(c.platform)} ${String(c.actual)}/${String(c.limit)}`}
+                </span>
+              ))}
+          </span>
+        )}
+      </span>
       <button type="button" className="btn btn--small" disabled={disabled} onClick={onAdopt}>
-        {t('videoWork.adopt')}
+        {label}
       </button>
       {also !== undefined && (
         <button

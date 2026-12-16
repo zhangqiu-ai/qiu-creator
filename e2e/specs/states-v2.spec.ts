@@ -8,7 +8,7 @@ import { rewriteReply, yejian, yejianRewrite } from '../fixtures/yejian.js';
 
 /*
  * QC-161 M6: V-10 in v2, against a fake Claude (CREATORHUB_HOME is temporary):
- * an empty work has one place to start (從標題開始, 插入素材); an AI rewrite
+ * an empty work has one place to start (想寫什麼？, 插入素材; QC-268's approved prototype); an AI rewrite
  * that fails leaves the text alone and retries in place; a failed save is
  * said in the top bar and the status bar with the text kept on screen, and
  * no banner over the text; AI 補齊 that writes nothing says so beside each
@@ -71,20 +71,22 @@ test('v2 空作品：從標題開始、插入素材、用 AI 起草（先要標�
   const { page, upstream } = desktop;
   const { c } = await setUp(desktop);
   await newArticle(page);
-  const start = pane(page).getByRole('group', { name: '從標題開始' });
+  const start = pane(page).getByRole('group', { name: '想寫什麼？' });
   await expect(start).toBeVisible();
   // 未命名 is no title: nothing to draft from yet, and it says so.
   const draft = start.getByRole('button', { name: '用 AI 起草' });
   await expect(draft).toBeDisabled();
-  await expect(start).toContainText('先輸入標題');
+  await expect(start).toContainText('先寫標題，或在上面說明想寫什麼');
   // In the flow under the empty text, not over it (QC-161 M6 batch 3).
   await settle(page);
   expect(await checkLayout(page)).toEqual([]);
   await start.getByRole('button', { name: '插入素材' }).click();
   await expect(pane(page).getByRole('complementary', { name: '素材抽屜' })).toBeVisible();
-  // With a title, the draft is written into the body.
+  // With a title, the draft is written into the body; who it goes to and its cost are said first.
   await pane(page).getByRole('textbox', { name: '標題' }).fill('阳台番茄的夏天');
   await expect(draft).toBeEnabled();
+  await expect(start).toContainText('會把標題和上面這段話送到 Anthropic');
+  await expect(start).toContainText('US$');
   upstream.script(
     'anthropic',
     ok('anthropic', '今年春天在阳台种了四棵番茄。\n\n一个夏天收了二十斤。'),
@@ -102,13 +104,13 @@ test('v2 沒有設定 AI：「用 AI 起草」看得到、停用並說原因，�
   const { page } = desktop;
   await setUp(desktop, { ai: false });
   await newArticle(page);
-  const start = pane(page).getByRole('group', { name: '從標題開始' });
+  const start = pane(page).getByRole('group', { name: '想寫什麼？' });
   const draft = start.getByRole('button', { name: '用 AI 起草' });
   await pane(page).getByRole('textbox', { name: '標題' }).fill('阳台番茄的夏天');
   // A title is there; AI is not, and that is what it says.
   await expect(draft).toBeVisible();
   await expect(draft).toBeDisabled();
-  await expect(start).toContainText('先在「設定 › AI 服務」連接 AI');
+  await expect(start).toContainText('還沒設定 AI');
   await start.getByRole('button', { name: '前往設定' }).click();
   await expect(page.getByRole('tablist', { name: 'AI 服務' })).toBeVisible();
   await connectAi(desktop);
@@ -119,7 +121,7 @@ test('v2 沒有設定 AI：「用 AI 起草」看得到、停用並說原因，�
     .getByRole('menuitem', { name: /^阳台番茄的夏天/ })
     .click();
   await expect(draft).toBeEnabled();
-  await expect(start).not.toContainText('設定 › AI 服務');
+  await expect(start).not.toContainText('還沒設定 AI');
 });
 
 test('v2 AI 起草時改了標題：草稿寫進正文、標題留著，不跳版本衝突（QC-161 M6：G9）', async ({
@@ -132,7 +134,7 @@ test('v2 AI 起草時改了標題：草稿寫進正文、標題留著，不跳�
   await title.fill('京都散步');
   upstream.script('anthropic', { ...ok('anthropic', '第一天从岚山开始。'), delayMs: 2000 });
   await pane(page)
-    .getByRole('group', { name: '從標題開始' })
+    .getByRole('group', { name: '想寫什麼？' })
     .getByRole('button', { name: '用 AI 起草' })
     .click();
   // Still typing the title when the draft lands: that edit is not saved yet.
@@ -158,13 +160,13 @@ test('v2 AI 起草時先打了字：正文不被覆蓋，草稿可以另存（QC
   const { c } = await setUp(desktop);
   await newArticle(page);
   await pane(page).getByRole('textbox', { name: '標題' }).fill('京都散步');
-  const start = pane(page).getByRole('group', { name: '從標題開始' });
+  const start = pane(page).getByRole('group', { name: '想寫什麼？' });
   upstream.script('anthropic', {
     ...ok('anthropic', '第一天从岚山开始。'),
     delayMs: 2500,
   });
   await start.getByRole('button', { name: '用 AI 起草' }).click();
-  await expect(start.getByRole('button', { name: 'AI 起草中…' })).toBeVisible();
+  await expect(start.getByRole('button', { name: '正在照標題起草…' })).toBeVisible();
   await content(page).click();
   await page.keyboard.type('我自己先写一句。');
   const kept = pane(page).locator('.v2-draft-kept');
@@ -187,13 +189,13 @@ test('v2 AI 起草失敗而正文已經有字：原因照樣看得到（QC-161 M
   await setUp(desktop);
   await newArticle(page);
   await pane(page).getByRole('textbox', { name: '標題' }).fill('京都散步');
-  const start = pane(page).getByRole('group', { name: '從標題開始' });
+  const start = pane(page).getByRole('group', { name: '想寫什麼？' });
   upstream.script('anthropic', { ...fail('anthropic', 401, 'invalid x-api-key'), delayMs: 2500 });
   await start.getByRole('button', { name: '用 AI 起草' }).click();
   await content(page).click();
   await page.keyboard.type('我自己先写一句。');
   await expect(start).toHaveCount(0);
-  await expect(pane(page).locator('.v2-draft-kept')).toContainText('AI 起草中');
+  await expect(pane(page).locator('.cr-note')).toContainText('正在照標題起草');
   const failed = pane(page).getByRole('alert').filter({ hasText: '金鑰無效' });
   await expect(failed).toBeVisible({ timeout: 15_000 });
   await expect(content(page)).toContainText('我自己先写一句');
