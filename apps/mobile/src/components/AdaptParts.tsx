@@ -146,7 +146,7 @@ export function AdaptBottomBar(props: {
           {
             backgroundColor: colors.surface,
             borderColor: v2.accentAi,
-            opacity: pressed || props.disabled ? 0.5 : 1,
+            opacity: pressed || (props.disabled && props.busyLabel === undefined) ? 0.5 : 1,
           },
         ]}
       >

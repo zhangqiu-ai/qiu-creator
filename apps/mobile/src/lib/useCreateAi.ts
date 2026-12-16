@@ -592,7 +592,7 @@ export function useCreateAi(input: CreateAiInput) {
                 sizeBytes: est.analysis.size_bytes,
                 seconds: Math.round(est.analysis.duration_seconds),
                 costUsd: est.analysis.estimate.max_cost_usd ?? null,
-                provider: request.provider,
+                provider: est.analysis.estimate.provider,
               });
             } else {
               setError(runErrorTextOf('no_material'));

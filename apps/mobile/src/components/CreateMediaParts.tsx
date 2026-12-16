@@ -122,6 +122,12 @@ export function VideoCard(props: {
   );
 }
 
+const PROVIDER_NAMES: Readonly<Record<string, string>> = {
+  openai: 'OpenAI',
+  gemini: 'Google Gemini',
+  anthropic: 'Anthropic',
+};
+
 function sizeText(bytes: number): string {
   const mb = bytes / (1024 * 1024);
   return mb >= 1
@@ -163,7 +169,7 @@ export function VideoAskSheet(props: {
             {af('askBody', {
               size: sizeText(props.sizeBytes),
               secs: props.seconds,
-              provider: props.provider,
+              provider: PROVIDER_NAMES[props.provider] ?? props.provider,
               cost,
             })}
           </Text>
@@ -192,8 +198,8 @@ const styles = StyleSheet.create({
   countText: { fontSize: 12 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   thumb: {
-    width: 78,
-    height: 92,
+    width: 66,
+    height: 82,
     borderRadius: 10,
     borderCurve: 'continuous',
     overflow: 'hidden',
@@ -207,7 +213,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   video: {
-    height: 220,
+    height: 190,
     borderRadius: 16,
     borderCurve: 'continuous',
     backgroundColor: '#111114',

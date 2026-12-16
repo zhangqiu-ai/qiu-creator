@@ -493,7 +493,12 @@ export function WorkDetailScreen({
       return limit === null ? [] : [{ platform, count: Array.from(text).length, limit }];
     });
   const titleCounts = countsOf(titleDraft, (p) => PLATFORM_LIMITS[p].titleMaxChars);
-  const descCounts = countsOf(bodyDraft, (p) => PLATFORM_LIMITS[p].summaryMaxChars);
+  // A picture post on 小紅書 has no summary: its text is the description, up to its body limit.
+  const descCounts = countsOf(bodyDraft, (p) =>
+    p === 'xiaohongshu' && work?.type === 'image'
+      ? PLATFORM_LIMITS[p].bodyMaxChars
+      : PLATFORM_LIMITS[p].summaryMaxChars,
+  );
   const imageCounts = platformsForWorkType('image').map((platform) => ({
     platform,
     count: mediaBundle.assets.filter((a) => a.kind === 'image').length,
@@ -502,6 +507,9 @@ export function WorkDetailScreen({
   const articleBlank = work?.type === 'article' && displayBody(bodyDraft, titleDraft).trim() === '';
   const draftModel = createAi.aiSetup.choice;
   const draftRevision = work?.current_revision_id ?? null;
+  // The brief card (blank article) and the cards of a picture or video work stand in for the text view.
+  const hideBody =
+    mediaPage || (editorMode === 'visual' && articleBlank && createAi.aiSetup.support === 'yes');
   useEffect(() => {
     if (stage !== 'create' || !articleBlank || draftModel === null || draftRevision === null) {
       return;
@@ -1703,9 +1711,7 @@ export function WorkDetailScreen({
                   />
                 )}
 
-                {editorMode === 'visual' &&
-                articleBlank &&
-                createAi.aiSetup.support === 'yes' ? null : editorMode === 'visual' ? (
+                {hideBody ? null : editorMode === 'visual' ? (
                   <VisualMarkdownView
                     bodyContent={
                       work.type === 'article' ? displayBody(bodyDraft, titleDraft) : bodyDraft
