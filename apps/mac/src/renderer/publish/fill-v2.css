@@ -118,7 +118,7 @@
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.16);
   color: var(--ui-text-primary);
   font-size: 13px;
-  z-index: var(--qc-z-popover, 900);
+  z-index: var(--qc-z-popover);
 }
 .fill-pop__head {
   display: flex;

@@ -135,6 +135,10 @@ test('v2 AI 補齊：手改的不勾、填寫中可停止、全部撤銷保留�
       .click();
     await expect(tab(page, /視頻號/)).toContainText('填寫中');
     await expect(field(page, '描述')).toContainText('正在寫');
+    // ⌥⌘E says why it does nothing now, rather than seem broken.
+    await page.keyboard.press('Alt+Meta+KeyE');
+    await expect(page.getByText('還在填寫，填完再補齊')).toBeVisible();
+    await expect(plan(page)).toHaveCount(0);
     await bar(page, '停止').click();
     await expect(bar(page, 'AI 補齊 2 項')).toBeVisible();
     expect((await c.variants.get(work.id, 'wechat_channels')).summary).toBeNull();
@@ -268,6 +272,7 @@ test('v2 沒分析過的視頻：先看視頻要另外勾選才上傳；只照�
     upstream.script('anthropic', json({ douyin: { summary: '阳台上的番茄。' } }));
     await plan(page).getByRole('button', { name: '開始填 1 項' }).click();
     await expect(field(page, '描述').getByRole('textbox')).toHaveValue('阳台上的番茄。');
+    await expect(stage(page)).toContainText('AI 填好 1 項');
     expect(backend.ai.providerStatus('gemini').ready).toBe(false);
     expect((await c.ai.jobs({ work_id: work.id })).items.map((j) => j.task?.type)).not.toContain(
       'video_understanding',

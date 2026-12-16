@@ -1,5 +1,5 @@
 import { AI_NOTICE_VERSION, type VariantOverrideRevision } from '@qiu-creator/contracts';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fail, FakeAiServer, ok } from '../../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../../services/mac-server/test/fixtures.js';
 import { startTestServer, type TestServer } from '../../../services/mac-server/test/helpers.js';
@@ -383,6 +383,25 @@ describe('ExtractSession (QC-138)', () => {
     // Undone, the person's own title comes back.
     expect(await extract.undoField('wechat_mp', 'title', (await view()).revision)).toBe('done');
     expect((await view()).title).toBe('我的標題');
+  });
+
+  it('sees a job that was over before the session followed it, without waiting for the poll (QC-268)', async () => {
+    const { s, fake, work } = await start();
+    // The AI is done while the answer to the request is still on its way: its events came too early.
+    const send = s.client.ai.extract.bind(s.client.ai);
+    vi.spyOn(s.client.ai, 'extract').mockImplementation(async (id, input) => {
+      const sent = await send(id, input);
+      await s.ai.drain();
+      return sent;
+    });
+    const extract = new ExtractSession(s.client, work.id, new AiProviders(s.client), 60_000);
+    sessions.push(extract);
+    fake.script('openai', json({ wechat_mp: { summary: '京都紅葉提早一週。' } }));
+    await extract.start('wechat_mp', null, ['summary']);
+    await vi.waitFor(() => {
+      expect(extract.snapshot.phase).toBe('done');
+    });
+    expect(extract.snapshot.fields).toMatchObject([{ field: 'summary', status: 'written' }]);
   });
 
   it('says why nothing can be extracted without an AI service', async () => {

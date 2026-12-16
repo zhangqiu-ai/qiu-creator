@@ -203,8 +203,13 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
     };
   }, [wanted, listed]);
   const latest = useRef(open);
+  /** Why 補齊 does not open now; no AI and no connection have a banner of their own. */
+  const refused = useRef<string | null>(null);
+  const tell = useRef(host?.onNotice);
   useEffect(() => {
     latest.current = open;
+    refused.current = running ? t('fill.stillFilling') : off || any ? null : t('fill.planFull');
+    tell.current = host?.onNotice;
   });
   const place = host?.place;
   useEffect(() => {
@@ -213,7 +218,10 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
       if (e.isComposing || !e.metaKey || !e.altKey || e.code !== 'KeyE') return;
       if (!isShown(place.current) || hasOpenLayer()) return;
       e.preventDefault();
-      latest.current();
+      // The button is 停止 or dimmed then; a key alone would seem broken.
+      const why = refused.current;
+      if (why !== null) tell.current?.(why);
+      else latest.current();
     };
     window.addEventListener('keydown', onKey);
     return () => {

@@ -141,6 +141,16 @@ export class JobWatch {
     this.schedule();
   }
 
+  /**
+   * Follow a job just asked for, and look at it once: it may have ended while the answer to the
+   * request was on its way, and its events with it (QC-268). The poll alone would be late.
+   */
+  static begin(...args: ConstructorParameters<typeof JobWatch>): JobWatch {
+    const watch = new JobWatch(...args);
+    void watch.check();
+    return watch;
+  }
+
   private schedule(): void {
     if (this.stopped) return;
     this.cancelPoll();
@@ -459,7 +469,7 @@ export class RewriteSession {
 
   private follow(jobId: string): void {
     this.stopWatch();
-    this.watch = new JobWatch(this.client, jobId, (job) => this.onJob(job), this.pollMs);
+    this.watch = JobWatch.begin(this.client, jobId, (job) => this.onJob(job), this.pollMs);
   }
 
   private stopWatch(): void {
