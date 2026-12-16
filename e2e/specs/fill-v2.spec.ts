@@ -473,7 +473,8 @@ test('v2 貼圖的共用描述超限：沒勾就一字不動，勾了才縮；�
     await expect(box.getByRole('button', { name: '用這句' })).toHaveCount(0);
     await expect(box).toContainText('會改原稿，各平台共用');
     expect((await c.works.get(work.id)).markdown).toBe(before);
-    const short = long.split('\n').slice(0, 20).join('\n');
+    // Every item is still there, each one shorter: an answer that drops some is not written.
+    const short = long.replaceAll('番茄'.repeat(18), '番茄'.repeat(13));
     upstream.script('anthropic', json({ work: { description: short } }));
     await box.getByRole('button', { name: '再試一次' }).click();
     await expect(box.getByRole('textbox')).toHaveValue(short);

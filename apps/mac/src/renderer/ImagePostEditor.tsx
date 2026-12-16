@@ -81,7 +81,7 @@ import { PropsInspector, STATUS_ORDER } from './PropsInspector.js';
 import { useSavedAt } from './editor-status.js';
 import { WorkSession, type Draft, type DraftCover, type SaveError } from './work-session.js';
 import { isV2 } from './shell.js';
-import { isUntitled } from './work-text.js';
+import { isUntitled } from '@qiu-creator/contracts';
 import { OwnPlace } from './create/OwnFields.js';
 import { PlatformCounts } from './create/PlatformCounts.js';
 import { PostPicture } from './create/PostPicture.js';
