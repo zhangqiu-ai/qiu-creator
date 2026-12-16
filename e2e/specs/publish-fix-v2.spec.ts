@@ -230,14 +230,13 @@ test('v2 發布的手機預覽：平台有自己的描述就顯示它，沒有�
       await expect(body).toContainText(SOURCE);
       await expect(body).not.toContainText(OWN);
       await expect(follows).toHaveCount(1);
+      if (title !== '阳台番茄长文') return;
+      // 公眾號's 摘要 is apart from its article.
+      await tab(page, /公眾號/).click();
+      await expect(body).toContainText(SOURCE);
+      await expect(body).not.toContainText(OWN);
     });
   }
-  await test.step('公眾號：摘要和正文分開，正文仍是原稿', async () => {
-    await openPublish(page, '阳台番茄长文', /公眾號/);
-    await pane(page).locator('.v2-stage').getByRole('tab', { name: '正文' }).click();
-    await expect(body).toContainText(SOURCE);
-    await expect(body).not.toContainText(OWN);
-  });
 });
 
 test('v2 發布檢查：音樂署名放不下時說要自己補（QC-268）', async ({ desktop }) => {
