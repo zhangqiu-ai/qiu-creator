@@ -8,6 +8,7 @@ import { t } from '../i18n.js';
 import { Icon } from '../Icon.js';
 import { springOf, tween } from '../motion.js';
 import { moves, useMotionMode } from '../motion-mode.js';
+import { isShown } from '../tab-active.js';
 import { startOnChecked } from '../ui-sdk-fixes.js';
 import { BodyScreen, FeedScreen, statusBarColor, screenTone } from './PhoneScreens.js';
 import {
@@ -203,7 +204,8 @@ export function PreviewStage({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = boxRef.current;
-      if (el === null || e.isComposing) return;
+      // `hover` is left on when the tab goes behind under the pointer (QC-273).
+      if (el === null || !isShown(el) || e.isComposing) return;
       const inside = hover.current || el.contains(document.activeElement);
       if (!inside) return;
       const k = zoomKey(e);

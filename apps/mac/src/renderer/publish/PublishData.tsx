@@ -29,6 +29,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  type RefObject,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -48,7 +49,9 @@ import { frequentTags, markOf, overOf, type PublishValues } from './publish-mode
 import type { SuggestSession } from './suggest-session.js';
 import './publish-data.css';
 import './adapt-v2.css';
+import { hasOpenLayer } from '../motion.js';
 import { isV2 } from '../shell.js';
+import { isShown, useTabActive } from '../tab-active.js';
 
 /**
  * 發布資料 (QC-138, PT-20261129-003): the first screen of a platform in the
@@ -1506,11 +1509,15 @@ interface ExtractToolsProps {
   disabled: boolean;
 }
 
+/** Where ⌥⌘E's button or bar is; the keys work only while the person can see it (QC-273). */
+type ExtractPlace = RefObject<HTMLElement | null>;
+
 /**
  * 「AI 從正文提取」 (v2: 「AI 智能完善」): what its button does, for v1's
  * button below and v2's mode bar (QC-161 M4). The first time, a note says
  * what is sent (the text and its pictures' thumbnails) and to which model;
- * 「之後不再說明」 keeps it from asking again. ⌥⌘E presses it while it is shown.
+ * 「之後不再說明」 keeps it from asking again. ⌥⌘E presses it while `place` is on
+ * screen: every open tab has one of these (QC-273).
  */
 export function useExtract({
   extract,
@@ -1519,7 +1526,8 @@ export function useExtract({
   bodyChars,
   asked,
   disabled,
-}: ExtractToolsProps): {
+  place,
+}: ExtractToolsProps & { place: ExtractPlace }): {
   running: boolean;
   off: boolean;
   press: () => void;
@@ -1528,6 +1536,7 @@ export function useExtract({
 } {
   const run = useStore(extract);
   const v2 = isV2();
+  const active = useTabActive();
   const [ask, setAsk] = useState(false);
   const [dontAsk, setDontAsk] = useState(false);
   const running = run.phase === 'running' && run.platform === platform;
@@ -1551,6 +1560,7 @@ export function useExtract({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing || !e.metaKey || !e.altKey || e.code !== 'KeyE') return;
+      if (!isShown(place.current) || hasOpenLayer()) return;
       e.preventDefault();
       latest.current();
     };
@@ -1558,14 +1568,15 @@ export function useExtract({
     return () => {
       window.removeEventListener('keydown', onKey);
     };
-  }, []);
+  }, [place]);
   const askN = asked?.n ?? 0;
   const take = asked?.take;
   useEffect(() => {
-    if (askN === 0 || take === undefined || !take()) return;
+    // An ask that comes as the tab goes behind waits until it is in front again.
+    if (!active || askN === 0 || take === undefined || !take()) return;
     latest.current();
-  }, [askN, take]);
-  const dialog = ask && (
+  }, [active, askN, take]);
+  const dialog = ask && active && (
     <Dialog
       title={t(v2 ? 'workV2.introTitle' : 'publish.introTitle')}
       onClose={() => {
@@ -1634,7 +1645,8 @@ export function useExtract({
 
 /** v1's 「AI 從正文提取」 (or 停止 while it runs), right of the screen tabs. */
 export function ExtractTools(props: ExtractToolsProps) {
-  const x = useExtract(props);
+  const place = useRef<HTMLButtonElement>(null);
+  const x = useExtract({ ...props, place });
   if (x.running)
     return (
       <button type="button" className="btn btn--small pd-stop" onClick={x.stop}>
@@ -1645,6 +1657,7 @@ export function ExtractTools(props: ExtractToolsProps) {
   return (
     <>
       <button
+        ref={place}
         type="button"
         className="btn btn--primary btn--small pd-extract"
         disabled={x.off}

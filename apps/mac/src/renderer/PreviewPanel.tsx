@@ -436,6 +436,7 @@ export function PreviewPanel({
     };
   }, [client, work.id]);
 
+  const panelRef = useRef<HTMLElement>(null);
   const refreshAll = useRef<ReturnType<typeof setTimeout> | null>(null);
   useChangeEvents((event) => {
     if (event.entity === 'job' && event.action.startsWith('ai_job.')) {
@@ -872,6 +873,7 @@ export function PreviewPanel({
 
   return (
     <aside
+      ref={panelRef}
       className="panel pv-split"
       aria-label={t('library.preview')}
       id="preview-panel"
@@ -1032,6 +1034,7 @@ export function PreviewPanel({
                           bodyChars={charCount(source.text)}
                           disabled={offline || bodyEmpty}
                           asked={extractAsk}
+                          place={panelRef}
                           syncOff={offline}
                           onSync={() => {
                             setSync({});

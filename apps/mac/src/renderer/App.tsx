@@ -772,7 +772,7 @@ export function App() {
       const key = e.key.toLowerCase();
       if (key !== 'k' && key !== 'n') return;
       // A dialog or menu keeps its own keys.
-      if (document.querySelector('[aria-modal="true"]') !== null) return;
+      if (hasOpenLayer()) return;
       e.preventDefault();
       // Capture, so the editor's own ⌘K (insert link) does not take it first.
       e.stopPropagation();
