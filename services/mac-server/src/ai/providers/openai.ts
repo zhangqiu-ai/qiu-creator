@@ -364,8 +364,7 @@ export class NewApiProvider implements AIProvider {
     }
     const cut = choice?.finish_reason === 'length';
     const text = choice?.message.content ?? '';
-    // Nothing but thinking, cut off at the limit: the caller asks again with more room.
-    if (text === '' && !cut) throw providerError('invalid_output');
+    // An empty answer was paid for too: the caller says what it means, as with the others.
     return {
       text,
       model: response.model || req.model,

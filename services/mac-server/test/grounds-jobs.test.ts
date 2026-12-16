@@ -111,6 +111,29 @@ describe('接著往下寫 and 補細節', () => {
     expect(bodyOf(fake, 1).split('<文章>')[1]).not.toContain('4 棵');
   });
 
+  it.each<[string, ReturnType<typeof ok>[]]>([
+    ['an empty answer', [ok('openai', '')]],
+    ['the author’s words again', [ok('openai', '陽台種番茄。每天早上澆水。'), check()]],
+    // No sentence to check: one call.
+    ['nothing but gaps', [ok('openai', '【待補充：收成的時間】')]],
+    [
+      'everything taken out',
+      [ok('openai', '產量提高了三倍。'), check([1, 'subject', '', '產量提高了三倍', ''])],
+    ],
+  ])('has nothing to add: %s', async (_, replies) => {
+    const { fake, job, now } = await run(TEXT, { mode: 'continue' }, ...replies);
+    expect(job).toMatchObject({ status: 'failed', error_code: 'nothing_to_add', result: null });
+    expect(job.attempts).toBe(1);
+    expect(job.usage?.input_tokens ?? 0).toBeGreaterThan(0);
+    expect(fake.for('openai')).toHaveLength(replies.length);
+    expect(now).toBe(TEXT);
+  });
+
+  it.each(['draft', 'polish'] as const)('an empty %s is still no answer', async (mode) => {
+    const { job } = await run(mode === 'draft' ? '' : TEXT, { mode }, ok('openai', ''));
+    expect(job).toMatchObject({ status: 'failed', error_code: 'invalid_output' });
+  });
+
   it('gives the author’s sentence back instead of what it grew into', async () => {
     const { result } = await run(
       TEXT,

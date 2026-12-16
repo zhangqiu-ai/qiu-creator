@@ -68,6 +68,9 @@ export const FAILURE_LABEL: Readonly<Record<AiFailureCode, string>> = {
   get invalid_output() {
     return t('ai.failInvalidOutput');
   },
+  get nothing_to_add() {
+    return t('ai.failInvalidOutput');
+  },
   get file_processing_failed() {
     return t('ai.failFileProcessing');
   },

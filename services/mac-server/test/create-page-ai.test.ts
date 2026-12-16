@@ -104,7 +104,7 @@ describe('接著往下寫', () => {
     await s.ai.drain();
     expect(await s.client.ai.job(job.id)).toMatchObject({
       status: 'failed',
-      error_code: 'invalid_output',
+      error_code: 'nothing_to_add',
     });
     const blank = await s.client.works.create({ title: '空', markdown: '' });
     await expect(

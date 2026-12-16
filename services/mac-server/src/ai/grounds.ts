@@ -1,3 +1,5 @@
+import type { AiConcreteLanguage } from '@qiu-creator/contracts';
+import { detectLanguage } from '@qiu-creator/domain/search';
 import { z } from 'zod';
 import { convertPlain } from '../works/text-script.js';
 
@@ -48,8 +50,9 @@ export function sentencesOf(markdown: string): Sentence[] {
       .slice(mark)
       .matchAll(/[^。！？!?；;]+[。！？!?；;]*[」』”’"）)]*|[。！？!?；;]+/gu)) {
       const raw = m[0];
-      const lead = raw.length - raw.trimStart().length;
-      const text = raw.trim();
+      // A gap before the sentence is not part of it.
+      const lead = /^(?:\s|【\s*待[補补]充[^】\n]*】)*/u.exec(raw)?.[0].length ?? 0;
+      const text = raw.slice(lead).trimEnd();
       if (bare(text.replace(PLACEHOLDER, '')) === '') continue;
       // The author's links and pictures stay with their sentence (`references.ts`).
       if (/\]\(|https?:\/\//u.test(text)) continue;
@@ -170,6 +173,15 @@ export function claimIn(sentence: string, sources: string): Claim | null {
   return null;
 }
 
+/** What the program writes into a text, in the words of where its script is read. */
+const GAPS_HANS: Readonly<Record<Claim, string>> = {
+  version: '支持的系统和版本',
+  price: '价格和收费方式',
+  number: '具体数字和出处',
+  quote: '原话和说的人',
+  testimony: '真实的用户案例',
+  experience: '你自己的经历',
+};
 const GAPS: Readonly<Record<Claim, string>> = {
   version: '支援的系統與版本',
   price: '價格與收費方式',
@@ -179,16 +191,105 @@ const GAPS: Readonly<Record<Claim, string>> = {
   experience: '你自己的經歷',
 };
 
+/**
+ * Words the prompts' own language lends a gap in Simplified Chinese, and the
+ * ones read there. Only gaps: in prose 「支援災區」 is right in both.
+ */
+const MAINLAND: readonly (readonly [string, string])[] = [
+  ['支援', '支持'],
+  ['使用者', '用户'],
+  ['影片', '视频'],
+  ['资讯', '信息'],
+  ['软体', '软件'],
+  ['硬体', '硬件'],
+  ['萤幕', '屏幕'],
+  ['网路', '网络'],
+  ['程式', '程序'],
+  ['连结', '链接'],
+  ['档案', '文件'],
+  ['资料夹', '文件夹'],
+];
+const mainland = (text: string): string =>
+  MAINLAND.reduce((t, [from, to]) => t.replaceAll(from, to), convertPlain(text, 'zh-Hans'));
+
+/** Words that lean on the sentence before: gone with it, the rest still says the same. */
+const LEANS =
+  /^(?:[，,、；;]|然[后後]|接[着著]|[随隨][后後]|之[后後]|而且|[并並]且|同[时時]|另外|此外|因此|所以|[于於]是|不[过過]|但是|可是|然而|但|再(?![也说說见見次])|也(?![许許])|[还還](?![是没沒原])|就(?![是算像近业業])|[并並](?![不没沒非列])|而(?![是言])|才(?=能|[会會]|可))\s*[，,]?\s*/u;
+/** What follows from a sentence that is gone says nothing alone. */
+const FOLLOWS = /^(?:[从從]而|以便|以免|否[则則]|不然|[导導]致)/u;
+/** Half of a sentence: it waits for more at its end, or for its second clause. */
+const ENDS_OPEN =
+  /(?:[是的在把和与與或为為叫约約从從到时時]|比如|例如|包括|以及|因[为為]|[时時]候|[之以][后後前]|[：:])$/u;
+const BEGINS_OPEN =
+  /^(?:如果|要是|因[为為]|[虽雖]然|[尽儘盡]管|只要|除了|[为為]了|[随隨][着著]|由[于於]|不[仅僅但只]|即使|[当當]|等到)[^，,]*$/u;
+
+/** `piece` as a sentence of its own, ending in `end`; null when it is only a part of one. */
+function standing(piece: string, end: string): string | null {
+  let said = piece.trim();
+  if (FOLLOWS.test(said)) return null;
+  for (let lead = LEANS.exec(said); lead !== null; lead = LEANS.exec(said)) {
+    said = said.slice(lead[0].length);
+  }
+  const mark = /[。！？!?]+[」』”’"）)]*$/u.exec(said)?.[0] ?? '';
+  const body = said.slice(0, said.length - mark.length).replace(/[，,、；;\s]+$/u, '');
+  if (bare(body).length < 4 || ENDS_OPEN.test(body) || BEGINS_OPEN.test(body)) return null;
+  return `${body}${mark === '' ? end : mark}`;
+}
+
+/** A mended sentence with gaps in it: around them only whole sentences stay. */
+function wholeAroundGaps(fix: string): string {
+  const gaps = fix.match(PLACEHOLDER);
+  if (gaps === null) return fix;
+  return fix
+    .split(PLACEHOLDER)
+    .map((piece, i) => {
+      const prose = (piece.match(/[^。！？!?；;]+[。！？!?；;]*[」』”’"）)]*/gu) ?? [])
+        .map((p) => standing(p, '。') ?? '')
+        .join('');
+      return `${prose}${gaps[i] ?? ''}`;
+    })
+    .join('');
+}
+
 /** Stands where a sentence was taken out, until its line has been looked at. */
 const GONE = '\uE000';
 const depthOf = (line: string): number => /^(#{1,6})\s/.exec(line)?.[1]?.length ?? 0;
 
 /**
+ * No half sentence beside a gap, or where a paragraph lost its beginning:
+ * 「【待補充：…】再去草坪」. The author's own sentences stay as they are.
+ */
+function joined(text: string, own: (sentence: string) => boolean): string {
+  let out = text;
+  for (const s of sentencesOf(text).reverse()) {
+    if (own(s.text)) continue;
+    const before = text.slice(0, s.start);
+    const held = /^\uE000*/u.exec(s.text)?.[0] ?? '';
+    let said = s.text.slice(held.length);
+    const first = held !== '' && bare(before.slice(before.lastIndexOf('\n') + 1)) === '';
+    if (
+      (first || /待[補补]充[^】\n]*】\s*$/u.test(before)) &&
+      (LEANS.test(said) || FOLLOWS.test(said))
+    ) {
+      said = standing(said, '') ?? GONE;
+    }
+    // What it went on to is gone: it ends here.
+    if (/^[ \t]*(?:\uE000|【\s*待[補补]充)/u.test(out.slice(s.end)))
+      said = said.replace(/[；;]$/u, '。');
+    out = out.slice(0, s.start) + held + said + out.slice(s.end);
+  }
+  return out;
+}
+
+/**
  * The text with every sentence in `fixes` replaced. A line left with nothing
  * goes, and so does a heading left with nothing under it; nothing else moves.
  */
-export function withFixes(text: string, fixes: readonly (Sentence & { fix: string })[]): string {
-  if (fixes.length === 0) return text;
+export function withFixes(
+  text: string,
+  fixes: readonly (Sentence & { fix: string })[],
+  own: (sentence: string) => boolean = () => false,
+): string {
   // The same gap once: the author fills it in one place.
   const gaps = new Set((text.match(PLACEHOLDER) ?? []).map(plain));
   const edits = [...fixes]
@@ -203,6 +304,7 @@ export function withFixes(text: string, fixes: readonly (Sentence & { fix: strin
   for (const { start, end, fix } of edits.reverse()) {
     out = out.slice(0, start) + fix + out.slice(end);
   }
+  out = joined(out, own);
   const lines = out.split('\n').map((raw) => {
     const line = raw.replaceAll(GONE, '').trimEnd();
     const left = line.replace(/^\s*(?:>\s*)*(?:#{1,6}|[-*+•]|\d{1,3}[.)、])?\s*/u, '');
@@ -246,7 +348,7 @@ const CHECK_SYSTEM = [
   '- about：這一句說到的是誰。reader＝只談讀者或同行常見的處境、困擾、怎麼判斷、一般的建議。subject＝說到了產品、店家、地點、活動、作者、某個客戶，或使用它的做法與感受；只要沾到一點就是 subject。',
   '- quote：subject 的句子，從資料一字不改抄出依據；沒有依據就留空字串。',
   '- extra：subject 的句子裡，資料沒說過的話，從句子抄出來，一個也不要漏，很合理、很常見也要抄。功能（「可以放大」「不用聯網」「有權限控制」）、操作細節（「輸入名稱」「兩下就好」）、效果與評價（「省事不少」「速度很快」「減少出錯」「很方便」）、來歷（「聽朋友說起」「最近上線」）都算。換句話說同一件事不算。都有依據就留空字串。',
-  '- fix：extra 不是空字串時，把句子改好：拿掉 extra，只留資料說過的事，句子要通順，語言與字體跟原句一樣，不要加新的內容。拿掉之後沒有東西可說，或只是重複前面的句子，就留空字串，表示刪掉。作者在資料裡點名要寫、卻沒給內容的項目，寫「【待補充：具體缺什麼】」。extra 是空字串時，fix 也留空字串。',
+  '- fix：extra 不是空字串時，把句子改好：拿掉 extra，只留資料說過的事，句子要通順、完整，單獨讀得懂，語言與字體跟原句一樣，不要加新的內容。拿掉之後沒有東西可說，或只是重複前面的句子，就留空字串，表示刪掉。作者在資料裡點名要寫、卻沒給內容的項目，用「【待補充：具體缺什麼】」取代整句，前後不要接半句話（不要寫「【待補充：……】再去下一站」）。extra 是空字串時，fix 也留空字串。',
 ].join('\n');
 
 const CHECK_SCHEMA: Record<string, unknown> = {
@@ -302,7 +404,7 @@ function checkPrompt(sentences: readonly Sentence[], sources: string): string {
     ...(made.length === 0
       ? []
       : [
-          `程式已經確定第 ${made.join('、')} 句有資料裡沒有的規格、價格、數字、引述或經歷，都是 unbacked。`,
+          `程式已經確定第 ${made.join('、')} 句有資料裡沒有的規格、價格、數字、引述或經歷，extra 不能留空。`,
         ]),
     `一共 ${String(sentences.length)} 句，每一句都要有一筆。`,
   ].join('\n');
@@ -337,6 +439,7 @@ function checked(
   answer: unknown,
   sources: string,
   back: (s: Sentence, fix: string, text: string) => string,
+  own: (sentence: string) => boolean,
 ): string | null {
   const parsed = AnswerSchema.safeParse(answer);
   if (!parsed.success) return null;
@@ -347,12 +450,12 @@ function checked(
     if (bare(item.extra) === '' && quoted(item.quote, sources)) return [];
     const end = /[。！？!?；;]$/u.exec(s.text)?.[0] ?? '';
     const asked = askedFor(item.fix.trim(), sources);
-    const mended = asked === null ? item.fix.trim() : `【待補充：${asked}】`;
+    const mended = asked === null ? wholeAroundGaps(item.fix.trim()) : `【待補充：${asked}】`;
     const fix = mended === '' || /[。！？!?；;】」』”]$/u.test(mended) ? mended : `${mended}${end}`;
     // A fix that changed nothing fixed nothing.
     return [{ ...s, fix: back(s, bare(fix) === bare(s.text) ? '' : fix, text) }];
   });
-  return withFixes(text, fixes);
+  return withFixes(text, fixes, own);
 }
 
 /**
@@ -363,6 +466,8 @@ export function withGaps(
   text: string,
   sources: string,
   back: (s: Sentence, fix: string, text: string) => string = (_, fix) => fix,
+  own: (sentence: string) => boolean = () => false,
+  labels: Readonly<Record<Claim, string>> = GAPS,
 ): string {
   const facts = factsIn(sources);
   return withFixes(
@@ -380,9 +485,10 @@ export function withGaps(
             claimIn(c, sources) === null &&
             (overlap(c, facts) >= 0.65 || (bare(c).length > 1 && bare(facts).includes(bare(c)))),
         );
-      const stays = said.length === 0 ? '' : `${said.join('，').trim()}。`;
-      return [{ ...s, fix: back(s, `${stays}【待補充：${GAPS[claim]}】`, text) }];
+      const stays = standing(said.join('，'), '。') ?? '';
+      return [{ ...s, fix: back(s, `${stays}【待補充：${labels[claim]}】`, text) }];
     }),
+    own,
   );
 }
 
@@ -400,6 +506,7 @@ export async function grounded(
     prompt: string;
     jsonSchema: Record<string, unknown>;
   }) => Promise<string | null>,
+  language?: AiConcreteLanguage,
 ): Promise<string> {
   const sentences = newSentences(text, source);
   if (sentences.length === 0) return text;
@@ -415,14 +522,28 @@ export async function grounded(
     // Not an answer.
   }
   const own = sentencesOf(source);
+  const all = bare(source);
+  const theirs = (sentence: string): boolean => all.includes(bare(sentence));
   // 補細節 grows the author's sentence: when what it became goes, theirs comes back.
   const back = (s: Sentence, fix: string, now: string): string => {
     if (fix !== '' && !fix.includes('【')) return fix;
     const rest = bare(now.slice(0, s.start) + now.slice(s.end));
-    const theirs = own.find((o) => overlap(o.text, s.text) >= 0.6 && !rest.includes(bare(o.text)));
-    return theirs?.text ?? fix;
+    const was = own.find((o) => overlap(o.text, s.text) >= 0.6 && !rest.includes(bare(o.text)));
+    return was?.text ?? fix;
   };
-  const mended = checked(text, sentences, answer, sources, back) ?? text;
-  const out = withGaps(mended, sources, back);
-  return out.trim() === '' ? '【待補充：具體內容】' : out;
+  const hans = (language ?? detectLanguage(text)) === 'zh-Hans';
+  const mended = checked(text, sentences, answer, sources, back, theirs) ?? text;
+  const out = withGaps(mended, sources, back, theirs, hans ? GAPS_HANS : GAPS);
+  if (out.trim() === '') return hans ? '【待补充：具体内容】' : '【待補充：具體內容】';
+  return hans ? out.replace(PLACEHOLDER, (g) => (source.includes(g) ? g : mainland(g))) : out;
 }
+
+/** Whether a text is nothing but gaps for the author, and headings over them. */
+export const onlyGaps = (text: string): boolean =>
+  bare(text.replace(/^#{1,6}\s.*$/gmu, '').replace(PLACEHOLDER, '')) === '';
+
+/** Whether every sentence of a text is in `said` already. Pictures, links and code are new. */
+export const onlyRepeats = (text: string, said: string): boolean =>
+  sentencesOf(text).length > 0 &&
+  !/\]\(|https?:|```|~~~/u.test(text) &&
+  newSentences(text, said).length === 0;

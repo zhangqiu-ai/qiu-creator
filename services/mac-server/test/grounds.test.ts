@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claimIn, grounded, withGaps } from '../src/ai/grounds.js';
+import { claimIn, grounded, onlyGaps, onlyRepeats, withGaps } from '../src/ai/grounds.js';
 
 const NOTES = [
   '陽台番茄怎麼種',
@@ -146,5 +146,59 @@ describe('asking the model what rules cannot tell', () => {
     );
     expect(prompt.split('<文章>')[1]).not.toContain('40 顆');
     expect(out).toBe(source);
+  });
+
+  it.each([
+    // The rest of a visit the model was not told about.
+    ['【待補充：你自己的經歷】再搭架子', '【待補充：你自己的經歷】'],
+    ['【待補充：你自己的經歷】再搭架子和網子。', '【待補充：你自己的經歷】搭架子和網子。'],
+    ['花盆的價格是【待補充：花盆的價格】，很划算。', '【待補充：花盆的價格】'],
+    ['早上澆水，【待補充：澆水的量】', '早上澆水。【待補充：澆水的量】'],
+    ['【待補充：澆水的量】因為早上澆水的時候。', '【待補充：澆水的量】'],
+  ])('keeps no half sentence beside a gap: %s', async (fix, expected) => {
+    const { out } = await run('昨天種得很開心。', [item(1, 'subject', '', '很開心', fix)]);
+    expect(out).toBe(expected);
+  });
+
+  it('leaves no sentence leaning on one that went', async () => {
+    const text = '早上先看溫室；我們上次去的時候很涼快。再去草坪野餐。否則會太熱。';
+    const { out } = await run(text, null);
+    expect(out).toBe('早上先看溫室。【待補充：你自己的經歷】去草坪野餐。否則會太熱。');
+    const gone = await run(
+      '花盆會自動轉向。而且早上要澆水。\n\n盆底要有洞。花盆會說話。再搭架子。',
+      [
+        item(1, 'subject', '', '會自動轉向', ''),
+        item(2, 'subject', '早上澆水'),
+        item(3, 'subject', '盆底要有洞'),
+        item(4, 'subject', '', '會說話', ''),
+        item(5, 'subject', '再搭架子'),
+      ],
+    );
+    expect(gone.out).toBe('早上要澆水。\n\n盆底要有洞。再搭架子。');
+  });
+
+  it('does not touch the author’s sentence after a gap', async () => {
+    const source = '【待補充：日期】再去草坪野餐；回家。';
+    const { out } = await run(`${source}花盆一個 50 元。`, null, source);
+    expect(out).toBe(`${source}【待補充：價格與收費方式】`);
+  });
+
+  it('writes gaps in mainland words when the text is in Simplified Chinese', async () => {
+    const text = '很多人怕种不活。\n\n【待补充：支援的使用者和影片】\n\n需要 Android 9。';
+    const out = await grounded(text, '', NOTES, () => Promise.resolve(null), 'zh-Hans');
+    expect(out).toBe(
+      '很多人怕种不活。\n\n【待补充：支持的用户和视频】\n\n【待补充：支持的系统和版本】',
+    );
+  });
+
+  it('knows a text that says nothing new', () => {
+    expect(onlyRepeats('早上澆水。盆底要有洞。', NOTES)).toBe(true);
+    expect(onlyRepeats('早上澆水。傍晚再看一次土。', NOTES)).toBe(false);
+    expect(onlyRepeats('早上澆水。\n\n![番茄](assets/a.png)', NOTES)).toBe(false);
+  });
+
+  it('knows a text that is nothing but gaps', () => {
+    expect(onlyGaps('## 價格\n\n【待補充：價格】\n【待补充：日期】。')).toBe(true);
+    expect(onlyGaps('早上澆水。【待補充：價格】')).toBe(false);
   });
 });

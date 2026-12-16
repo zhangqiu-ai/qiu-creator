@@ -50,7 +50,7 @@ import { builtinRewriteMode, expandPrompt, type PromptService } from './prompt-s
 import { providerError } from './provider.js';
 import { isTypedWork } from '../works/typed-media.js';
 import { droppedParts, droppedSections, partsLine } from './content.js';
-import { grounded } from './grounds.js';
+import { grounded, onlyGaps, onlyRepeats } from './grounds.js';
 import { asksToDelete, asksToShorten, keepLine, redoLine, referenceChanges } from './references.js';
 
 const MATERIAL_RULE =
@@ -92,7 +92,7 @@ const DRAFT_SYSTEM = [
   '- 事實只能來自作品標題與使用者的補充指令。它們沒有說的產品功能、運作方式、操作步驟、權限、相容性、效果、數字、日期、地點、人名、引述、客戶案例、使用經歷，一律不寫，也不要替產品作保證。',
   '- 補充指令給的資料每一項都要寫進去。作者要寫自己的經歷、卻沒說發生了什麼時，用佔位，不要替作者講。',
   '- 說到產品時，只能把標題與補充指令說過的事換句話說，不能補上「還可以……」「會自動……」「不需要……」「輸入……就能……」這類它們沒有說的細節，再合理也不行。',
-  '- 補充指令點名要寫、卻沒有給資料的項目，一律在文中該寫的位置單獨寫一行佔位，說清楚缺的是什麼，例如寫餐館時的「【待補充：週末的營業時間】」、寫課程時的「【待補充：一共幾堂課、每堂多久】」。一個項目一行，有幾項就寫幾行；佔位的前後不要再用含糊的話帶過（「方案很靈活」「主流的都支援」也是編的）。',
+  '- 補充指令點名要寫、卻沒有給資料的項目，一律在文中該寫的位置單獨寫一行佔位，說清楚缺的是什麼，例如寫餐館時的「【待補充：週末的營業時間】」、寫課程時的「【待補充：一共幾堂課、每堂多久】」。一個項目一行，有幾項就寫幾行；佔位的前後不要再用含糊的話帶過（「方案很靈活」「主流的都能用」也是編的）。',
   '- 可以自由發揮的是讀者的處境、問題怎麼發生、怎麼判斷要不要這樣做，以及文章的結構。只有標題、沒有別的資料時就寫短：用讀者的處境、判斷的方法和佔位撐起結構，不要替產品寫功能。',
   '- 寫短沒有關係。長度是上限，不要為了湊字數加內容。',
   '- 不用套話：賦能、定心丸、安全衛士、大費周章、徹底告別、答案是可以完全放心、指數級、數位垃圾。',
@@ -347,7 +347,7 @@ export class TextAiService {
         const sources = this.sourcesOf(task, job.work_id, source);
         return sources === null
           ? output
-          : grounded(stripFence(output).trim(), source, sources, ask);
+          : grounded(stripFence(output).trim(), source, sources, ask, task.language);
       },
     });
     ai.registerFinalizer('rewrite', (output, task, job) => {
@@ -889,6 +889,12 @@ export class TextAiService {
   ): RewriteResult {
     const source = this.works.revisionMarkdown(workId, sourceRevision);
     const composed = this.composed(output, task, source);
+    if (task.continues === true) {
+      const said = `${this.works.get(workId).title}\n${source}`;
+      if (composed === null || onlyGaps(composed.text) || onlyRepeats(composed.text, said)) {
+        throw providerError('nothing_to_add');
+      }
+    }
     if (composed === null) throw providerError('invalid_output', 'nothing was written');
     const { text, full } = composed;
     const changes = this.changes(task, source, full);
