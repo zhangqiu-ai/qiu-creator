@@ -473,7 +473,9 @@ describe('no duplicate text jobs (QC-029)', () => {
 
   it('different parameters or a newer source revision are separate jobs', async () => {
     const { s, fake, work } = await start();
-    fake.script('openai', held('一'), held('二'), held('三'), held('四'));
+    // Whole texts: 縮短 down to one word would be asked for again.
+    const whole = ['一', '二', '三', '四'].map((n) => held(`${MARKDOWN}\n${n}\n`));
+    fake.script('openai', ...whole);
     const polish = await s.client.ai.rewrite(work.id, { provider: 'openai', mode: 'polish' });
     const shorten = await s.client.ai.rewrite(work.id, { provider: 'openai', mode: 'shorten' });
     const part = await s.client.ai.rewrite(work.id, {

@@ -184,13 +184,19 @@ export type AiTaskFinalizer = (
 /**
  * Looks at a task's whole answer before it is used: what to say when asking
  * once more, or null when it is fine. What the second answer is worth is the
- * finalizer's to say.
+ * finalizer's to say, but a `usable` first one does not give way to one that is not.
  */
 export type AiTaskReviewer = (
   text: string,
   task: AiTask,
   job: { id: string; work_id: string | null; source_revision: string | null },
-) => string | null;
+) => AiReview | null;
+
+export interface AiReview {
+  say: string;
+  /** Not as good as it should be, but it may be used. */
+  usable: boolean;
+}
 
 const CUT_OFF = 'output was cut off at max_output_tokens';
 
@@ -1183,7 +1189,7 @@ export class AiService {
     apiKey: string,
     baseUrl: string | undefined,
     recover: boolean,
-    review?: (text: string) => string | null,
+    review?: (text: string) => AiReview | null,
   ): Promise<AiTextResult> {
     const first = await this.providers[provider].generateText(request, apiKey, baseUrl);
     const cut = first.finish === 'max_tokens';
@@ -1195,7 +1201,7 @@ export class AiService {
       second = await this.providers[provider].generateText(
         {
           ...request,
-          ...(wrong === null ? {} : { prompt: `${request.prompt}\n\n${wrong}` }),
+          ...(wrong === null ? {} : { prompt: `${request.prompt}\n\n${wrong.say}` }),
           maxOutputTokens,
         },
         apiKey,
@@ -1206,9 +1212,12 @@ export class AiService {
       // E.g. more room than the model allows: the first answer was paid for.
       return first;
     }
+    const worse =
+      wrong !== null &&
+      (second.finish === 'max_tokens' || (wrong.usable && review?.(second.text)?.usable === false));
     return {
       // Half of a better answer is no use; a whole one with a flaw can be shown.
-      ...(wrong !== null && second.finish === 'max_tokens' ? first : second),
+      ...(worse ? first : second),
       usage: {
         input_tokens: first.usage.input_tokens + second.usage.input_tokens,
         output_tokens: first.usage.output_tokens + second.usage.output_tokens,

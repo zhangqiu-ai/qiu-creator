@@ -52,7 +52,8 @@ import {
 import { bodyStart, parseWorkSource } from '@qiu-creator/domain';
 import { detectLanguage } from '@qiu-creator/domain/search';
 import { z } from 'zod';
-import { redoLine, referenceChanges } from '../ai/references.js';
+import { droppedParts, droppedSections, partsLine } from '../ai/content.js';
+import { asksToDelete, asksToShorten, redoLine, referenceChanges } from '../ai/references.js';
 import type { AiService, AiTaskExecutor } from '../ai/ai-service.js';
 import type { AuthorWords, ExtractAiService } from '../ai/extract-tasks.js';
 import type { Problem } from '../ai/fill-prompts.js';
@@ -820,9 +821,26 @@ export class ConversationService {
               emptied: text === '',
             });
       };
+      // Parts that shortening took out whole: asked again once, not refused.
+      const shortens = command?.name === 'shorten' ? !asksToDelete(words) : asksToShorten(words);
+      const partsOf = (r: AiChatResult): string[] => {
+        const text = shortens ? this.bodyText(base, target, rewritten(r, command !== null)) : null;
+        if (text === null || text === '') return [];
+        const before =
+          target.scope === 'range' ? base.slice(target.range.start, target.range.end) : base;
+        return isTypedWork(this.works.get(workId).type)
+          ? droppedParts(before, text)
+          : droppedSections(before, text);
+      };
       lost = changesOf(result);
-      if (lost !== null && !first.again) {
-        const redone = await this.redo(ctx, request, command !== null, reply, events, lost);
+      const parts = partsOf(result);
+      if ((lost !== null || parts.length > 0) && !first.again) {
+        const before = this.live.get(reply.id) ?? '';
+        const wrong = [
+          ...(lost === null ? [] : [redoLine(lost)]),
+          ...(parts.length === 0 ? [] : [partsLine(parts)]),
+        ].join('\n\n');
+        const redone = await this.redo(ctx, request, command !== null, reply, events, wrong);
         if (stopped()) return result;
         if (redone !== null) {
           const usage = {
@@ -831,7 +849,12 @@ export class ConversationService {
           };
           // An answer without a rewrite does not replace the one there is.
           if (rewritten(redone, command !== null) === null) result = { ...result, usage };
-          else {
+          else if (lost === null && changesOf(redone) !== null) {
+            // The first one may be written; this one may not.
+            this.live.set(reply.id, before);
+            this.saveText(reply.id, before);
+            result = { ...result, usage };
+          } else {
             result = { ...redone, usage };
             lost = changesOf(result);
           }
@@ -1028,7 +1051,7 @@ export class ConversationService {
     rewrites: boolean,
     reply: MessageRow,
     events: AiChatEvents,
-    lost: ReferenceChanges,
+    wrong: string,
   ): Promise<AiChatResult | null> {
     const said = this.live.get(reply.id) ?? '';
     const last = request.messages.at(-1);
@@ -1042,7 +1065,7 @@ export class ConversationService {
           ...request,
           messages: [
             ...request.messages.slice(0, -1),
-            { ...last, text: `${last.text}\n\n${redoLine(lost)}` },
+            { ...last, text: `${last.text}\n\n${wrong}` },
           ],
           maxOutputTokens: retryLimit(request.maxOutputTokens),
         },

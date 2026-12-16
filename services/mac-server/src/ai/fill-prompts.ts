@@ -13,8 +13,9 @@ import {
   type WorkTextField,
   type WorkType,
 } from '@qiu-creator/contracts';
+import { droppedParts, opening, partsOf } from './content.js';
 import { languageRule, PLATFORM_NAMES } from './language.js';
-import { keepLine, redoLine, referenceChanges } from './references.js';
+import { asksToDelete, keepLine, redoLine, referenceChanges } from './references.js';
 
 /**
  * The words AI filling uses (QC-266). One call writes every field of every
@@ -36,6 +37,8 @@ export type FillAsk = Slot & {
   workType?: WorkType;
   /** 縮短: at most this many characters. */
   maxChars?: number;
+  /** 縮短 only to fit the limit: no more has to go than that. */
+  fits?: boolean;
   /** The work's description now: its links and pictures stay in the new one. */
   replaces?: string;
   /** The material: an address in it may be written. */
@@ -48,7 +51,9 @@ export type FillAsk = Slot & {
 
 /** Why a value has to be written again: a rule, the wrong language, or its lines run together. */
 export type Problem = Omit<RuleViolation, 'kind'> & {
-  kind: RuleViolation['kind'] | 'language' | 'layout' | 'references';
+  kind: RuleViolation['kind'] | 'language' | 'layout' | 'references' | 'content';
+  /** `content`: the paragraphs, headings and list items that are gone. */
+  dropped?: string[];
   references?: ReferenceChanges;
 };
 
@@ -83,11 +88,25 @@ const linesOf = (text: string): number => text.split('\n').filter((l) => l.trim(
  * 縮短 a description written in several lines: its paragraphs, lists, headings,
  * emoji and hashtags are the author's layout and stay.
  */
-const keepsLayout = (ask: FillAsk): ask is FillAsk & { current: string } =>
+export const keepsLayout = (ask: FillAsk): ask is FillAsk & { current: string } =>
   ask.field === 'description' &&
   ask.mode === 'shorten' &&
   ask.current !== undefined &&
   linesOf(ask.current) > 1;
+
+/** Below this share of the limit, shortening to fit it cut away more than it had to. */
+const TOO_SHORT = 0.7;
+/** The author wants it shorter than the limit. */
+const SHORTER =
+  /更短|再短|短一[點点些]|越短|[0-9０-９一二兩两三四五六七八九十百]+\s*(?:個|个)?字|shorter|\bwords?\b|characters/iu;
+
+/** The fewest characters a description shortened to fit may have; null when there is no such limit. */
+function leastOf(ask: FillAsk): number | null {
+  const max = limitOf(ask);
+  return ask.fits !== true || max === null || SHORTER.test(ask.wish ?? '')
+    ? null
+    : Math.round(max * TOO_SHORT);
+}
 
 const words = (text: string): number => text.match(/[A-Za-z][A-Za-z'’-]*/g)?.length ?? 0;
 const han = (text: string): number => text.match(/\p{Script=Han}/gu)?.length ?? 0;
@@ -125,6 +144,13 @@ export function problemOf(
       known: ask.known,
     });
     if (references !== null) return { kind: 'references', limit: null, actual, references };
+  }
+  if (ask.platform === 'work' && typeof value === 'string') {
+    const dropped =
+      keepsLayout(ask) && !asksToDelete(ask.wish ?? '') ? droppedParts(ask.current, value) : [];
+    if (dropped.length > 0 || actual < (leastOf(ask) ?? 0)) {
+      return { kind: 'content', limit: null, actual, dropped };
+    }
   }
   if (ask.platform !== 'work') {
     return ruleViolation(ask.platform, ask.field, value, {
@@ -175,6 +201,10 @@ function lengthLine(ask: FillAsk): string {
     // How much to cut, not a range to hit: models that think count character by
     // character until they run out of room, and the others cut too little.
     const has = lengthOf(field, ask.current);
+    const tens = (n: number): string => String(Math.round(n / 10) * 10);
+    if (leastOf(ask) !== null) {
+      return `目前約 ${String(has)} 字，縮成 ${tens(max * 0.8)}–${tens(max * 0.95)} 字，總共要刪掉大約 ${tens(has - max * 0.9)} 字；不超過 ${String(max)} 字，也不要短於 ${tens(max * TOO_SHORT)} 字。估計就好，不要逐字計數，字數由程式核對`;
+    }
     const cut = has - Math.round(Math.min(max * 0.88, has * 0.9));
     return `目前約 ${String(has)} 字，刪掉大約 ${String(cut)} 字的內容，刪完不超過 ${String(max)} 字。估計就好，不要逐字計數，字數由程式核對`;
   }
@@ -208,7 +238,40 @@ const MODES: Readonly<Record<Exclude<FillMode, 'fill'>, string>> = {
 };
 
 const KEEP_LAYOUT =
-  '把目前的文字縮短，版面照原樣：原有的換行、分段、清單、小標、表情符號和話題標籤（#）都留著，每一段、每一個小標和清單項目都還在自己的行上，字串裡用 \\n 換行；不放話題標籤的規則不適用於作者原有的標籤。只刪掉次要的句子和修飾詞，其餘照原文寫，不要改成摘要，不加新內容。刪夠就停，不要多刪';
+  '把目前的文字縮短，版面照原樣：原有的換行、分段、清單、小標、表情符號和話題標籤（#）都留著，每一段、每一個小標和清單項目都還在自己的行上，字串裡用 \\n 換行；不放話題標籤的規則不適用於作者原有的標籤。從第一段縮到最後一段：段落裡次要的句子、重複的話和修飾詞可以刪，長的段落多刪一些；但每一段、每一項都要留下重點，不可以整段、整項拿掉，也不可以寫到一半就停。留下的照原文寫，不要改成摘要，不加新內容';
+
+/** A paragraph this long has something to cut. */
+const LONG = 40;
+
+/**
+ * How many parts there have to be, and how long each long one gets. Told only
+ * the total or a share, small models cut a word here and there, or whole
+ * parts. The last part is not pointed out: they copy what stands for it.
+ */
+function wholeLines(ask: FillAsk & { current: string }): string[] {
+  const count = String(partsOf(ask.current));
+  const max = limitOf(ask);
+  const has = lengthOf(ask.field, ask.current);
+  const long = ask.current
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => charCount(l) >= LONG);
+  const aim = max === null ? has : Math.min(max * 0.88, has * 0.9);
+  const room = long.reduce((n, l) => n + charCount(l), 0);
+  const keep = Math.max(0.5, 1 - (has - aim) / Math.max(1, room));
+  return [
+    `  原文共有 ${count} 段（小標和清單項各算一段），改完也要有 ${count} 段，每一段都寫成完整的句子。`,
+    ...(long.length === 0
+      ? []
+      : [
+          '  長的段落大約縮到這麼長，其他的照留（這裡只寫開頭，用來指出是哪一段）：',
+          ...long.map(
+            (l) =>
+              `  - 「${Array.from(l).slice(0, 24).join('')}…」${String(charCount(l))} 字 → 約 ${String(Math.round((charCount(l) * keep) / 5) * 5)} 字`,
+          ),
+        ]),
+  ];
+}
 
 function askLines(ask: FillAsk): string[] {
   const { field, mode, current } = ask;
@@ -221,6 +284,7 @@ function askLines(ask: FillAsk): string[] {
       ? []
       : [
           `  任務：${keepsLayout(ask) ? KEEP_LAYOUT : MODES[mode]}。`,
+          ...(keepsLayout(ask) ? wholeLines(ask) : []),
           '  <目前>',
           current,
           '  </目前>',
@@ -305,6 +369,17 @@ function problem(field: Slot['field'], v: Problem): string {
       return redoLine(v.references ?? { missing: [], added: [] })
         .split('\n')
         .join('\n  ');
+    case 'content': {
+      const dropped = v.dropped ?? [];
+      return [
+        ...(dropped.length === 0
+          ? [`只剩 ${String(v.actual)} 字，刪掉太多了`]
+          : [
+              `整段刪掉了 ${String(dropped.length)} 段，不能使用：${dropped.map((d) => `「${opening(d)}」`).join('、')}`,
+            ]),
+        '從 <目前> 的原文重做一次，每一段都要在，只精簡句子',
+      ].join('。');
+    }
     case 'layout':
       return '原文有分段和換行，你把它們接成了一行。從 <目前> 的原文重做一次，換行和分段照留';
     case 'too_long':
@@ -326,7 +401,9 @@ export function rewritePrompt(
   wish = '',
 ): string {
   return [
-    '下面的欄位不符合要求。逐一重寫：換更短的說法或拿掉次要資訊，句子仍要完整通順，不要直接截斷。',
+    asks.every((a) => a.violation.kind === 'content')
+      ? '下面的欄位不符合要求。逐一重寫，句子要完整通順，不要直接截斷。'
+      : '下面的欄位不符合要求。逐一重寫：換更短的說法或拿掉次要資訊，句子仍要完整通順，不要直接截斷。',
     ...wishLines(wish),
     ...platformsOf(asks).flatMap((p) => [
       '',
@@ -339,6 +416,7 @@ export function rewritePrompt(
             ? // Lines that are gone can only come back from the author's own text.
               askLines(
                 a.violation.kind === 'layout' ||
+                  a.violation.kind === 'content' ||
                   a.violation.kind === 'references' ||
                   linesOf(a.wrote) < 2
                   ? a

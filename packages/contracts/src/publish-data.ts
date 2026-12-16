@@ -245,7 +245,9 @@ export const ExtractFieldResultSchema = z.object({
    * written, see `candidate`), `output_truncated` (the model's answer was cut
    * off, twice), `wrong_language` (still not in the asked language), `layout_lost`
    * (縮短 ran the description's lines together, see `candidate`),
-   * `references_changed` (the description lost or made up links, see `references`).
+   * `references_changed` (the description lost or made up links, see `references`),
+   * `content_lost` (縮短 took whole paragraphs, headings or list items of the
+   * description away, or far more than the limit asks; no `candidate`).
    * `source_changed` on a `skipped` field: the work's text changed while the
    * AI wrote.
    */
