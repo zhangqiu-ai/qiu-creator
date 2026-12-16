@@ -1220,7 +1220,8 @@ function VideoEditor({
         />
       )}
 
-      {state.status === 'conflict' && (
+      {/* Only in front, as the article's (QC-273). */}
+      {state.status === 'conflict' && active && (
         <Dialog
           title={t('imagePost.conflictTitle')}
           closable={false}

@@ -2056,7 +2056,8 @@ function SessionEditor({
       />
 
       {costConfirm.node}
-      {dialogOpen && (
+      {/* In a background tab it waits: opened there it would take the focus and every key (QC-273). */}
+      {dialogOpen && active && (
         <ConflictDialog
           session={session}
           revisionNumber={(id) => numbers.get(id)}
