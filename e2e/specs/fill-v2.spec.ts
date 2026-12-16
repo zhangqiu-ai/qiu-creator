@@ -452,6 +452,9 @@ test('v2 貼圖的共用描述超限：沒勾就一字不動，勾了才縮；�
     await pane(page).locator('.v2-stage').getByRole('button', { name: '打開發布檢查' }).click();
     const list = pane(page).locator('.side').getByRole('region', { name: '發布檢查' });
     await expect(list.locator('[data-item="summary"]')).toContainText('會改原稿，各平台共用');
+    await expect(list.locator('[data-item="summary"]')).toContainText(/超出 \d+ 字/);
+    await expect(list.getByRole('status').first()).toContainText('還差');
+    await expect(list).not.toContainText('項建議');
     const fixAll = list.getByRole('button', { name: /^AI 修/ });
     if ((await fixAll.count()) > 0) {
       await fixAll.click();

@@ -27,7 +27,7 @@ import {
   type Fill,
 } from './Fill.js';
 import { fieldName, platformName } from './PublishData.js';
-import { checkLeft, checkRows, isAdvice, type CheckRow } from './check-model.js';
+import { checkLeft, checkRows, type CheckRow } from './check-model.js';
 import type { PublishValues } from './publish-model.js';
 
 /*
@@ -269,7 +269,7 @@ function PlainRow({
         <span key={`${level}-${item.code}`} className="pcheck__detail">
           {item.code === 'filled' && item.actual !== null
             ? t('workV2.checkLength', { count: item.actual })
-            : isAdvice(row)
+            : row.advice
               ? t('workV2.checkBodyLong', { count: (item.actual ?? 0) - (item.limit ?? 0) })
               : checkDetail(item)}
         </span>
@@ -279,7 +279,7 @@ function PlainRow({
           {t('workV2.checkConnect')}
         </button>
       )}
-      {isAdvice(row) && (
+      {row.advice && (
         <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={onGo}>
           {t('workV2.checkGoShorten')}
         </button>

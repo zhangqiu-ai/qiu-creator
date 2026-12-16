@@ -85,4 +85,20 @@ describe('checkRows', () => {
       expect(checkLeft(rows(platform, 'article', v, { body: '' })).left).toBe(1);
     }
   });
+
+  it('still counts a 貼圖 description that is too long, on every platform', () => {
+    const long = '字'.repeat(1200);
+    const v = { shown: { asset_id: 'a' }, tags: ['番茄'], summary: '短。' };
+    const own = rows('xiaohongshu', 'image', values({ ...v, description: long }), { body: long });
+    expect(own.find((x) => x.id === 'summary')?.item).toMatchObject({
+      id: 'body',
+      code: 'too_long',
+    });
+    expect(checkLeft(own)).toMatchObject({ left: 1, advice: 0 });
+    for (const platform of ['douyin', 'wechat_channels'] as const)
+      expect(checkLeft(rows(platform, 'image', values(v), { body: long }))).toMatchObject({
+        left: 1,
+        advice: 0,
+      });
+  });
 });
