@@ -1,0 +1,145 @@
+import { randomUUID } from 'node:crypto';
+import { rewriteOf } from '@qiu-creator/api-client';
+import { AI_NOTICE_VERSION, type RewriteRequest } from '@qiu-creator/contracts';
+import { afterEach, describe, expect, it } from 'vitest';
+import { fail, FakeAiServer, ok, streamed } from './fake-ai.js';
+import { startTestServer, type TestServer } from './helpers.js';
+
+/** 起草, 接著往下寫 and 補細節 write nothing the author never said. Fake AI; temp home. */
+
+const servers: TestServer[] = [];
+const fakes: FakeAiServer[] = [];
+afterEach(async () => {
+  for (const s of servers.splice(0)) await s.close();
+  for (const f of fakes.splice(0)) await f.stop();
+});
+
+async function start() {
+  const fake = new FakeAiServer();
+  await fake.start();
+  fakes.push(fake);
+  const s = await startTestServer({
+    ai: { baseUrls: fake.baseUrls(), retryBaseMs: 10, pollMs: 10, timeoutMs: 5000 },
+  });
+  servers.push(s);
+  await s.client.ai.setKey('openai', 'fake-openai-0123456789abcdef');
+  await s.client.ai.consent('openai', AI_NOTICE_VERSION);
+  return { s, fake };
+}
+
+const check = (...items: [number, 'reader' | 'subject', string, string, string][]) =>
+  ok(
+    'openai',
+    JSON.stringify({
+      items: items.map(([n, about, quote, extra, fix]) => ({ n, about, quote, extra, fix })),
+    }),
+  );
+const bodyOf = (fake: FakeAiServer, n: number): string =>
+  JSON.stringify(fake.for('openai')[n]?.body);
+
+async function run(
+  markdown: string,
+  request: Omit<RewriteRequest, 'provider'>,
+  ...replies: Parameters<FakeAiServer['script']>[1][]
+) {
+  const { s, fake } = await start();
+  const work = await s.client.works.create({ title: '陽台種番茄', markdown });
+  fake.script('openai', ...replies);
+  const { job } = await s.client.ai.rewrite(work.id, { provider: 'openai', ...request });
+  await s.ai.drain();
+  const done = await s.client.ai.job(job.id);
+  const now = (await s.client.works.get(work.id)).markdown;
+  return { s, fake, job: done, result: rewriteOf(done), now };
+}
+
+describe('用 AI 起草', () => {
+  const draft = '很多人怕種不活。\n\n花盆會自動排水。\n\n一個 50 元。有位鄰居說很好種。';
+
+  it('takes out features by the check, and leaves gaps for what rules find', async () => {
+    const { fake, job, now } = await run(
+      '',
+      { mode: 'draft', instruction: '寫上價格。', target_chars: 800 },
+      ok('openai', draft),
+      check(
+        [1, 'reader', '', '', ''],
+        [2, 'subject', '', '會自動排水', ''],
+        [3, 'subject', '一個 50 元', '', ''],
+      ),
+    );
+    expect(job.status).toBe('succeeded');
+    expect(fake.for('openai')).toHaveLength(2);
+    expect(now).toBe('很多人怕種不活。\n\n【待補充：真實的使用者案例】\n');
+    expect(bodyOf(fake, 0)).toContain('寫短沒有關係');
+    expect(bodyOf(fake, 0)).not.toContain('能不用就不用');
+    expect(bodyOf(fake, 1)).toContain('花盆會自動排水');
+  });
+
+  it('still holds to the rules when the check fails', async () => {
+    const { job, now } = await run('', { mode: 'draft' }, ok('openai', draft), fail('openai', 500));
+    expect(job.status).toBe('succeeded');
+    expect(now).toContain('【待補充：價格與收費方式】【待補充：真實的使用者案例】');
+    expect(now).not.toContain('50');
+  });
+
+  it('counts the check in the estimate and in what was used', async () => {
+    const { s, fake } = await start();
+    const work = await s.client.works.create({ title: '陽台種番茄', markdown: '種了番茄。\n' });
+    const cost = async (mode: 'polish' | 'expand') =>
+      (await s.client.ai.estimateRewrite(work.id, { provider: 'openai', mode })).estimate;
+    expect((await cost('expand')).input_tokens).toBeGreaterThan(
+      (await cost('polish')).input_tokens,
+    );
+    fake.script('openai', ok('openai', '種了番茄。'), check());
+    const one = await s.client.ai.rewrite(work.id, { provider: 'openai', mode: 'polish' });
+    const two = await s.client.ai.rewrite(work.id, { provider: 'openai', mode: 'continue' });
+    await s.ai.drain();
+    expect(one.job.id).not.toBe(two.job.id);
+  });
+});
+
+describe('接著往下寫 and 補細節', () => {
+  const TEXT = '我種了 4 棵番茄，每天早上澆水。\n';
+
+  it('checks only what is new', async () => {
+    const { fake, result } = await run(
+      TEXT,
+      { mode: 'continue' },
+      ok('openai', '澆水前先看土乾了沒。產量提高了三倍。'),
+      check([1, 'reader', '', '', ''], [2, 'subject', '', '產量提高了三倍', '']),
+    );
+    expect(result?.text.trim()).toBe('澆水前先看土乾了沒。');
+    expect(bodyOf(fake, 1).split('<文章>')[1]).not.toContain('4 棵');
+  });
+
+  it('gives the author’s sentence back instead of what it grew into', async () => {
+    const { result } = await run(
+      TEXT,
+      { mode: 'expand' },
+      ok('openai', '我種了 4 棵番茄，每天早上澆水，產量提高了三倍。'),
+      check([1, 'subject', '', '產量提高了三倍', '']),
+    );
+    expect(result?.full_markdown).toBe(TEXT);
+  });
+
+  it('does the same for 補細節 in the conversation', async () => {
+    const { s, fake } = await start();
+    const work = await s.client.works.create({ title: '陽台種番茄', markdown: TEXT });
+    fake.script(
+      'openai',
+      streamed('openai', { chunks: [`${TEXT}\n早上澆水，水才不會馬上曬乾。還能用手機遙控。`] }),
+      check([1, 'reader', '', '', ''], [2, 'subject', '', '還能用手機遙控', '']),
+    );
+    await s.client.conversation.send(work.id, {
+      text: '',
+      command: { name: 'expand' },
+      target: { kind: 'body', scope: 'full' },
+      base_revision: work.current_revision_id,
+      idempotency_key: randomUUID(),
+      provider: 'openai',
+    });
+    await s.ai.drain();
+    expect((await s.client.works.get(work.id)).markdown.trim()).toBe(
+      `${TEXT}\n早上澆水，水才不會馬上曬乾。`,
+    );
+  });
+});

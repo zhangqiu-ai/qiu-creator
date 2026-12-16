@@ -53,6 +53,7 @@ import { bodyStart, parseWorkSource } from '@qiu-creator/domain';
 import { detectLanguage } from '@qiu-creator/domain/search';
 import { z } from 'zod';
 import { droppedParts, droppedSections, partsLine } from '../ai/content.js';
+import { grounded } from '../ai/grounds.js';
 import { asksToDelete, asksToShorten, redoLine, referenceChanges } from '../ai/references.js';
 import type { AiService, AiTaskExecutor } from '../ai/ai-service.js';
 import type { AuthorWords, ExtractAiService } from '../ai/extract-tasks.js';
@@ -859,6 +860,41 @@ export class ConversationService {
             lost = changesOf(result);
           }
         }
+      }
+      const expanded = command?.name === 'expand' ? rewritten(result, true) : null;
+      if (expanded !== null) {
+        // 補細節 says new things: only what the author gave (`grounds.ts`).
+        const usage = { ...result.usage };
+        const title = this.works.get(workId).title;
+        const text = await grounded(
+          expanded,
+          base,
+          [title, author.text, base].join('\n'),
+          async (check) => {
+            try {
+              const said = await this.ai.generateText(
+                ctx.job.provider,
+                {
+                  ...check,
+                  model: ctx.job.model,
+                  maxOutputTokens: retryLimit(request.maxOutputTokens),
+                  signal: ctx.signal,
+                },
+                ctx.apiKey,
+                ctx.baseUrl,
+              );
+              usage.input_tokens += said.usage.input_tokens;
+              usage.output_tokens += said.usage.output_tokens;
+              return said.finish === 'max_tokens' ? null : said.text;
+            } catch (err) {
+              if (isAbort(err, ctx.signal)) throw err;
+              return null;
+            }
+          },
+        );
+        if (stopped()) return result;
+        result = { ...result, text, usage };
+        lost = changesOf(result);
       }
     }
 

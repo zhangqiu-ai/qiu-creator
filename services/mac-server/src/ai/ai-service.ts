@@ -192,11 +192,31 @@ export type AiTaskReviewer = (
   job: { id: string; work_id: string | null; source_revision: string | null },
 ) => AiReview | null;
 
+/**
+ * A second look at a whole answer, with calls of its own: what to use instead.
+ * A task it applies to counts one more call in its estimate.
+ */
+export interface AiTaskReviser {
+  applies: (task: AiTask) => boolean;
+  revise: (
+    text: string,
+    task: AiTask,
+    job: { id: string; work_id: string | null; source_revision: string | null },
+    ask: (
+      request: Pick<AiTextRequest, 'system' | 'prompt' | 'jsonSchema'>,
+    ) => Promise<string | null>,
+  ) => Promise<string>;
+}
+
 export interface AiReview {
   say: string;
   /** Not as good as it should be, but it may be used. */
   usable: boolean;
 }
+
+/** The instructions and the schema of a check. */
+const CHECK_TOKENS = 1500;
+const checkLimit = (answer: number): number => retryLimit(Math.max(answer, 2048));
 
 const CUT_OFF = 'output was cut off at max_output_tokens';
 
@@ -262,6 +282,7 @@ export class AiService {
   private readonly inflight = new Set<Promise<void>>();
   private readonly finalizers = new Map<AiTask['type'], AiTaskFinalizer>();
   private readonly reviewers = new Map<AiTask['type'], AiTaskReviewer>();
+  private readonly revisers = new Map<AiTask['type'], AiTaskReviser>();
   private readonly executors = new Map<AiTask['type'], AiTaskExecutor>();
 
   constructor(
@@ -840,7 +861,17 @@ export class AiService {
   estimate(request: CreateAiJobRequest, task?: AiTask): AiCostEstimate {
     const one = this.estimateCall(request);
     const recovers = task !== undefined || request.input.json_schema !== undefined;
-    return recovers ? withCutOffRetry(one) : one;
+    const most = recovers ? withCutOffRetry(one) : one;
+    if (task === undefined || this.revisers.get(task.type)?.applies(task) !== true) return most;
+    // The check reads the request and the answer, and answers about as much again.
+    const input = most.input_tokens + one.input_tokens + one.max_output_tokens + CHECK_TOKENS;
+    const output = most.max_output_tokens + checkLimit(one.max_output_tokens);
+    return {
+      ...most,
+      input_tokens: input,
+      max_output_tokens: output,
+      max_cost_usd: one.price === null ? null : costUsd(one.price, input, output),
+    };
   }
 
   /** Waits before the `n`th try again of a call the provider had no room for. */
@@ -987,6 +1018,10 @@ export class AiService {
   }
 
   /** Register what a task type's answer has to keep to, or be asked for once more. */
+  registerReviser(type: AiTask['type'], reviser: AiTaskReviser): void {
+    this.revisers.set(type, reviser);
+  }
+
   registerReviewer(type: AiTask['type'], review: AiTaskReviewer): void {
     this.reviewers.set(type, review);
   }
@@ -1480,7 +1515,7 @@ export class AiService {
       if (this.beforeDispatch && !this.beforeDispatch(row.id))
         throw providerError('bad_request', 'Context changed before dispatch');
       const execute = task === null ? undefined : this.executors.get(task.type);
-      const result =
+      let result: AiTextResult =
         task !== null && execute !== undefined
           ? await execute({
               job: {
@@ -1532,6 +1567,39 @@ export class AiService {
                     }) ?? null),
             );
       if (this.isCancelled(row.id)) return;
+      const reviser = task === null ? undefined : this.revisers.get(task.type);
+      if (task !== null && reviser?.applies(task) === true && result.finish !== 'max_tokens') {
+        const usage = { ...result.usage };
+        const key = apiKey;
+        const text = await reviser.revise(
+          result.text,
+          task,
+          { id: row.id, work_id: row.work_id, source_revision: row.source_revision },
+          async (request) => {
+            try {
+              const said = await this.providers[provider].generateText(
+                {
+                  ...request,
+                  model: row.model,
+                  maxOutputTokens: checkLimit(input.max_output_tokens),
+                  signal: controller.signal,
+                },
+                key,
+                baseUrl,
+              );
+              usage.input_tokens += said.usage.input_tokens;
+              usage.output_tokens += said.usage.output_tokens;
+              return said.finish === 'max_tokens' ? null : said.text;
+            } catch (err) {
+              if (isAbort(err, controller.signal)) throw err;
+              // The first answer was paid for; what rules can tell is still taken out.
+              return null;
+            }
+          },
+        );
+        result = { ...result, text, usage };
+        if (this.isCancelled(row.id)) return;
+      }
       // Half an answer is never a task's result (QC-266).
       if (task !== null && execute === undefined && result.finish === 'max_tokens') {
         this.recordUsage(row, provider, result.model, result.usage, result.costUsd);

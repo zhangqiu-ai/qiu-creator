@@ -203,7 +203,7 @@ describe('the rewrite panel', () => {
   it('does not write a draft with a picture that is nowhere', async () => {
     const draft = '先選苗。\n\n![苗](assets/seedling.png)';
     const { s, fake, work, result } = await rewrite([draft, draft], { mode: 'draft' }, '');
-    expect(fake.for('openai')).toHaveLength(2);
+    expect(fake.for('openai')).toHaveLength(3);
     expect(result).toMatchObject({
       text: `${draft}\n`,
       draft: { status: 'skipped', reason: null, revision_id: null },

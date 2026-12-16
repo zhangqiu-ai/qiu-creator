@@ -202,7 +202,13 @@ describe('drafts and what they cost', () => {
   it('a resend with the same key neither sends nor charges again', async () => {
     const { s, fake } = await start();
     const work = await s.client.works.create({ title: '番茄', markdown: '種了四棵番茄。\n' });
-    fake.script('openai', ok('openai', '六月開始變紅。'), json({ work: { title: '四棵番茄' } }));
+    fake.script(
+      'openai',
+      ok('openai', '六月開始變紅。'),
+      // The check of what was written.
+      json({ items: [] }),
+      json({ work: { title: '四棵番茄' } }),
+    );
     const go = () =>
       s.client.ai.rewrite(
         work.id,
@@ -229,7 +235,7 @@ describe('drafts and what they cost', () => {
     await s.ai.drain();
     // The title moved the work on; the resend is still the same job, not a conflict.
     expect((await title()).job.id).toBe(wrote.job.id);
-    expect(fake.seen).toHaveLength(2);
+    expect(fake.seen).toHaveLength(3);
   });
 });
 
