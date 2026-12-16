@@ -118,6 +118,8 @@ export function AiNoteLine(props: {
 /** A rewrite waiting for the user's word: apply the AI's version, or keep what they have. */
 export function AiPendingLine(props: {
   text: string;
+  /** Extra lines under the text (what was lost or added). */
+  details?: readonly string[] | undefined;
   applyLabel: string;
   skipLabel: string;
   onApply: () => void;
@@ -131,6 +133,11 @@ export function AiPendingLine(props: {
       accessibilityRole="alert"
     >
       <Text style={[styles.noteText, { color: colors.ink }]}>{props.text}</Text>
+      {(props.details ?? []).map((line) => (
+        <Text key={line} style={[styles.noteText, { color: colors.ink2 }]} numberOfLines={2}>
+          {line}
+        </Text>
+      ))}
       <View style={styles.pendingRow}>
         <Pressable onPress={props.onSkip} accessibilityRole="button" style={styles.pendingBtn}>
           <Text style={[styles.noteUndo, { color: colors.ink2 }]}>{props.skipLabel}</Text>

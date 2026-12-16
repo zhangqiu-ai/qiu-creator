@@ -1,3 +1,4 @@
+import { af } from '../i18n/aiFill';
 import { mt } from '../i18n/memory';
 import { ChatMemoryControls, Sources, useChatMemory } from './ChatMemoryControls';
 import type {
@@ -600,7 +601,9 @@ export function AiCompanion({
               ]}
             >
               <Text style={[styles.resultTitle, { color: colors.warn }]}>
-                {t('mobile.botConflictNotApplied')}
+                {item.conflict.references !== undefined
+                  ? af('refConflictWhy')
+                  : t('mobile.botConflictNotApplied')}
               </Text>
               <Text style={[styles.resultSub, { color: colors.ink2 }]} numberOfLines={4}>
                 {item.conflict.candidate}

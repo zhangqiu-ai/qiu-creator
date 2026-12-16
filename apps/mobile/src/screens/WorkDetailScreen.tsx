@@ -48,6 +48,7 @@ import { WorkAssetsStrip } from '../components/WorkAssetsStrip';
 import { WorkMetaSheet } from '../components/WorkMetaSheet';
 import { useLocale, t, type MessageKey } from '../i18n';
 import { ApiError, formatApiError } from '../lib/client';
+import { referenceList } from '../lib/referenceChanges';
 import { coverAspectRatioLabel, defaultAspectRatioForPlatform } from '../lib/coverHelpers';
 import { countChars, formatRelativeTime, platformLabel, platformsForWorkType } from '../lib/format';
 import {
@@ -1741,16 +1742,55 @@ export function WorkDetailScreen({
                 {createAi.pendingApply !== null && (
                   <AiPendingLine
                     text={
-                      createAi.pendingApply.why === 'typed' ? af('mineChanged') : af('lastDone')
+                      createAi.pendingApply.why === 'references'
+                        ? af('refNote')
+                        : createAi.pendingApply.why === 'typed'
+                          ? af('mineChanged')
+                          : af('lastDone')
+                    }
+                    details={
+                      createAi.pendingApply.why === 'references' &&
+                      createAi.pendingApply.references !== undefined
+                        ? [
+                            ...(createAi.pendingApply.references.missing.length > 0
+                              ? [
+                                  af('refMissing', {
+                                    items: referenceList(createAi.pendingApply.references.missing),
+                                  }),
+                                ]
+                              : []),
+                            ...(createAi.pendingApply.references.added.length > 0
+                              ? [
+                                  af('refAdded', {
+                                    items: referenceList(createAi.pendingApply.references.added),
+                                  }),
+                                ]
+                              : []),
+                          ]
+                        : undefined
                     }
                     applyLabel={
-                      createAi.pendingApply.why === 'typed' ? af('applyAi') : af('applyIt')
+                      createAi.pendingApply.why === 'references'
+                        ? af('refUseAnyway')
+                        : createAi.pendingApply.why === 'typed'
+                          ? af('applyAi')
+                          : af('applyIt')
                     }
                     skipLabel={
-                      createAi.pendingApply.why === 'typed' ? af('keepMine') : af('skipIt')
+                      createAi.pendingApply.why === 'references'
+                        ? createAi.pendingApply.retry
+                          ? af('refRetry')
+                          : af('skipIt')
+                        : createAi.pendingApply.why === 'typed'
+                          ? af('keepMine')
+                          : af('skipIt')
                     }
                     onApply={createAi.applyPending}
-                    onSkip={createAi.skipPending}
+                    onSkip={
+                      createAi.pendingApply.why === 'references' && createAi.pendingApply.retry
+                        ? createAi.retryPending
+                        : createAi.skipPending
+                    }
                   />
                 )}
                 {createAi.note !== null && createAi.phase.kind !== 'running' && (

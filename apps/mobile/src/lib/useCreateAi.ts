@@ -3,12 +3,14 @@ import type {
   AiJobRecord,
   ExtractPublishDataRequest,
   Platform,
+  ReferenceChanges,
   RewriteRequest,
   WorkDetail,
 } from '@qiu-creator/contracts';
 import { AppState } from 'react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { af, runErrorTextOf } from '../i18n/aiFill';
+import { heldForReferences, referencesFromError } from './referenceChanges';
 import {
   buildDescriptionRequest,
   buildDocRequest,
@@ -101,8 +103,15 @@ export interface PendingApply {
   markdown: string;
   /** The revision it was written from. */
   source: string;
-  /** `typed`: the user typed while it ran. `ready`: finished while they were away. */
-  why: 'typed' | 'ready';
+  /**
+   * `typed`: the user typed while it ran. `ready`: finished while they were away. `references`:
+   * the text loses or makes up pictures or links, so it waits for their word (and is not applied).
+   */
+  why: 'typed' | 'ready' | 'references';
+  /** `references`: which ones. */
+  references?: ReferenceChanges | undefined;
+  /** `references`: ask again; null when there is no run to repeat (found after a return). */
+  retry?: (() => void) | null | undefined;
 }
 
 /**
@@ -255,6 +264,20 @@ export function useCreateAi(input: CreateAiInput) {
         fail(runErrorTextOf('truncated'), retry);
         return;
       }
+      const held = heldForReferences(result, action);
+      if (held !== null) {
+        // Pictures or links lost or made up: nothing is written until the author says so.
+        setPendingApply({
+          jobId: done.id,
+          markdown: result.full_markdown,
+          source: result.source_revision,
+          why: 'references',
+          references: held,
+          retry,
+        });
+        setPhase({ kind: 'idle' });
+        return;
+      }
       const typed = !rewriteMayWrite(sent, localTextRef.current());
       if (action === 'draft') {
         const draft = result.draft;
@@ -284,7 +307,23 @@ export function useCreateAi(input: CreateAiInput) {
         setPhase({ kind: 'idle' });
         return;
       }
-      const saved = await client.ai.accept(workId, done.id, { markdown: result.full_markdown });
+      let saved: Awaited<ReturnType<typeof client.ai.accept>>;
+      try {
+        saved = await client.ai.accept(workId, done.id, { markdown: result.full_markdown });
+      } catch (err) {
+        const refs = referencesFromError(err);
+        if (refs === null) throw err;
+        setPendingApply({
+          jobId: done.id,
+          markdown: result.full_markdown,
+          source: result.source_revision,
+          why: 'references',
+          references: refs,
+          retry,
+        });
+        setPhase({ kind: 'idle' });
+        return;
+      }
       setNote({
         kind: action === 'continue' ? 'continue' : 'rewrite',
         text:
@@ -473,8 +512,11 @@ export function useCreateAi(input: CreateAiInput) {
         // Their text is saved as a revision first; the AI's version goes on top, so both
         // are in the history.
         const saved =
-          flushed.revision === p.source
-            ? await client.ai.accept(workId, p.jobId, { markdown: p.markdown })
+          flushed.revision === p.source || p.why === 'references'
+            ? await client.ai.accept(workId, p.jobId, {
+                markdown: p.markdown,
+                ...(p.why === 'references' ? { allow_reference_changes: true } : {}),
+              })
             : await client.works.patch(workId, {
                 base_revision: flushed.revision,
                 markdown: p.markdown,
@@ -488,10 +530,21 @@ export function useCreateAi(input: CreateAiInput) {
         setPendingApply(null);
         reloadWork();
       } catch (err) {
-        failFrom(err, null);
+        const refs = referencesFromError(err);
+        if (refs !== null) setPendingApply({ ...p, why: 'references', references: refs });
+        else failFrom(err, null);
       }
     })();
   }, [pendingApply, flushWork, client, workId, reloadWork, failFrom, setError]);
+
+  /** 再試一次: the held version is dropped and the same ask is run again. */
+  const retryPending = useCallback(() => {
+    const p = pendingApply;
+    if (p === null) return;
+    setPendingApply(null);
+    void saveDismissedRewrite(workId, p.jobId);
+    p.retry?.();
+  }, [pendingApply, workId]);
 
   /** 保留我的／略過: the rewrite is dropped, and not offered again. */
   const skipPending = useCallback(() => {
@@ -548,7 +601,9 @@ export function useCreateAi(input: CreateAiInput) {
               jobId: found.ready?.job.id ?? '',
               markdown: result.full_markdown,
               source: found.ready?.source ?? '',
-              why: 'ready',
+              why: result.references === undefined ? 'ready' : 'references',
+              references: result.references,
+              retry: null,
             },
         );
       }
@@ -731,6 +786,7 @@ export function useCreateAi(input: CreateAiInput) {
     note,
     pendingApply,
     applyPending,
+    retryPending,
     skipPending,
     canUndo,
     dismiss: () => {

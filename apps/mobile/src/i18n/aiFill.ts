@@ -142,6 +142,25 @@ const messages = {
     'AI 把分段接成了一行，没有写入。可以再试一次，或自己删减。',
     'The AI ran the paragraphs into one line, so nothing was written. Try again, or cut it yourself.',
   ],
+  outReferencesChanged: [
+    'AI 改動了圖片或連結，沒有寫入。可以再試一次，或自己改。',
+    'AI 改动了图片或链接，没有写入。可以再试一次，或自己改。',
+    'The AI changed pictures or links, so nothing was written. Try again, or edit it yourself.',
+  ],
+  refNote: [
+    'AI 的版本少了或多了圖片、連結，所以沒有寫入，原稿沒有變動。',
+    'AI 的版本少了或多了图片、链接，所以没有写入，原稿没有变动。',
+    'The AI version lost or added pictures or links, so nothing was written. Your text is unchanged.',
+  ],
+  refMissing: ['少了：{items}', '少了：{items}', 'Missing: {items}'],
+  refAdded: ['多了：{items}', '多了：{items}', 'Added: {items}'],
+  refRetry: ['再試一次', '再试一次', 'Try again'],
+  refUseAnyway: ['仍要使用', '仍要使用', 'Use it anyway'],
+  refConflictWhy: [
+    'AI 的版本少了或多了圖片、連結，所以沒有寫入（不是因為你改過）',
+    'AI 的版本少了或多了图片、链接，所以没有写入（不是因为你改过）',
+    'Not written: the AI version lost or added pictures or links (not because you edited it)',
+  ],
   outCreditsLeftOut: [
     '已寫入，沒有附上配樂授權說明，發布前請自己加上',
     '已写入，没有附上配乐授权说明，发布前请自己加上',
