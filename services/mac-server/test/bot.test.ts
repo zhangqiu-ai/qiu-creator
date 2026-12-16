@@ -64,9 +64,12 @@ const plan = {
   watch: false,
   platforms: [],
 };
-async function wait(s: TestServer, t: BotTask) {
+async function wait(s: TestServer, t: BotTask, homeSession?: string) {
   for (let n = 0; n < 150; n++) {
-    const task = (await s.client.bot.list()).items.find((x) => x.id === t.id);
+    const page = await s.client.bot.list(
+      homeSession ? { channel: 'home', session_id: homeSession } : undefined,
+    );
+    const task = page.items.find((x) => x.id === t.id);
     if (task && task.status !== 'queued' && task.status !== 'running') return task;
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
@@ -400,6 +403,7 @@ it('shares cited memory with a paired phone and home discussion and respects for
   const home = await wait(
     server,
     await phone.bot.send({ ...send('延續剛才的討論'), channel: 'home', session_id }),
+    session_id,
   );
   expect(home.memory_used?.[0]?.id).toBe(item.id);
   expect(JSON.stringify(fake.seen[1]?.body)).toContain('標題要用短句');
