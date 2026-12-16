@@ -12,12 +12,14 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
   type RefObject,
 } from 'react';
+import { withoutMarks } from './diff-marks.js';
 import type { ImageGenSession, ImageGenState, ImageJobView } from './ai-images.js';
 import { FAILURE_LABEL, type RewriteSession, type RewriteState } from './ai-session.js';
 import { t } from './i18n.js';
@@ -250,7 +252,8 @@ export function InlineAi({
       const a = inArea(first.getBoundingClientRect());
       const b = inArea(last.getBoundingClientRect());
       tb = { top: a.top, left: a.left, width: a.width, height: b.top + b.height - a.top };
-      const style = window.getComputedStyle(first);
+      // Body text whatever the first block is: a heading's size is not the comparison's.
+      const style = window.getComputedStyle(first.parentElement ?? first);
       // The same font keeps the same object: measuring after every commit must not render again.
       setFont((old) =>
         old.fontFamily === style.fontFamily &&
@@ -532,6 +535,7 @@ function TextCandidate({
   const loading = state.phase === 'loading';
   const before = c?.original.length ?? 0;
   const after = c?.result.text.length ?? 0;
+  const shown = useMemo(() => withoutMarks((done ?? c)?.segments ?? []), [done, c]);
   const change = after - before >= 0 ? `+${String(after - before)}` : String(after - before);
   const root = useLiveLayer(report);
   return (
@@ -582,7 +586,7 @@ function TextCandidate({
             style={font}
             aria-label={t('ai.written')}
           >
-            {done.segments.map((s: Segment, i) =>
+            {shown.map((s: Segment, i) =>
               s.kind === 'same' ? (
                 <span key={i}>{s.text}</span>
               ) : (
@@ -624,7 +628,7 @@ function TextCandidate({
       ) : c !== null ? (
         <>
           <div className="inline-ai__diff" style={font} aria-label={t('ai.candidate')}>
-            {c.segments.map((s: Segment, i) =>
+            {shown.map((s: Segment, i) =>
               s.kind === 'same' ? (
                 <span key={i}>{s.text}</span>
               ) : (

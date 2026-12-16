@@ -80,6 +80,9 @@ export const FAILURE_LABEL: Readonly<Record<AiFailureCode, string>> = {
   get source_unavailable() {
     return t('ai.failSourceUnavailable');
   },
+  get nothing_to_add() {
+    return t('ai.nothingToAdd');
+  },
   get unknown() {
     return t('ai.failUnknown');
   },
@@ -321,6 +324,8 @@ export interface RewriteState {
   redo: { done: RewriteDone; afterRevisionId: string } | null;
   /** The pictures or links the candidate changes: said first, and written only when the person applies it. */
   references: ReferenceChanges | null;
+  /** The AI answered and the text stays as it was: no edits, or nothing to write after the end. */
+  nothing: 'unchanged' | 'finished' | null;
   /** One-line note in the idle state (no changes, could not accept, …). */
   notice: string | null;
 }
@@ -382,6 +387,7 @@ export class RewriteSession {
     done: null,
     redo: null,
     references: null,
+    nothing: null,
     notice: null,
   };
   private readonly listeners = new Set<(s: RewriteState) => void>();
@@ -436,6 +442,7 @@ export class RewriteSession {
       done: null,
       redo: null,
       references: null,
+      nothing: null,
       notice: null,
     });
     // The candidate is based on the saved revision: save pending edits first.
@@ -511,6 +518,11 @@ export class RewriteSession {
         this.set({ phase: 'idle' });
         return;
       case 'failed':
+        if (job.error_code === 'nothing_to_add') {
+          // An answer, not a failure: the article stands as it is.
+          this.foundNothing('finished', t('ai.nothingToAdd'));
+          return;
+        }
         this.set({
           phase: 'failed',
           failure: {
@@ -544,7 +556,7 @@ export class RewriteSession {
     const segments = diffSentences(original, result.text);
     const hunks = hunkCount(segments);
     if (hunks === 0) {
-      this.set({ phase: 'idle', candidate: null, notice: t('ai.noChanges') });
+      this.foundNothing('unchanged', t('ai.noChanges'));
       return;
     }
     // Shown as being written (buttons off) until the write returns.
@@ -569,6 +581,10 @@ export class RewriteSession {
     await this.accept();
   }
 
+  private foundNothing(nothing: 'unchanged' | 'finished', notice: string): void {
+    this.set({ phase: 'idle', candidate: null, nothing, notice });
+  }
+
   private askAbout(references: ReferenceChanges): void {
     this.set({
       phase: 'pending',
@@ -580,6 +596,7 @@ export class RewriteSession {
   /** 完成 (esc): stop showing what the last write changed; the work keeps it. */
   dismiss(): void {
     if (this.state.done !== null) this.set({ done: null });
+    if (this.state.nothing !== null) this.set({ nothing: null, notice: null });
   }
 
   toggle(index: number): void {
@@ -615,7 +632,7 @@ export class RewriteSession {
   /** 捨棄 (esc). */
   discard(): void {
     this.stopWatch();
-    this.set({ phase: 'idle', candidate: null, failure: null, notice: null });
+    this.set({ phase: 'idle', candidate: null, failure: null, nothing: null, notice: null });
   }
 
   /** The text the selected hunks give, for counts and preview. */

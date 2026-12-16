@@ -188,6 +188,7 @@ const READABLE: Readonly<Record<AiFailureCode, string>> = {
   nothing_to_add: '原文沒有可以接著寫的內容，原稿沒有變動',
   file_processing_failed: '供應商無法處理上傳的視頻檔',
   source_unavailable: '素材檔案不存在或無法讀取',
+  nothing_to_add: '這篇已經寫完，沒有要接的內容',
   credential_changed: '中轉站設定已變更，請手動重試',
   unknown: '未知錯誤',
 };

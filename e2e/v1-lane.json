@@ -68,6 +68,21 @@
   ],
   "v2Only": [
     {
+      "file": "create-ai-round3.spec.ts",
+      "title": "v2 選取範圍只算真的選到的段落：選單字數、送出、寫回一致（QC-268）",
+      "why": "v2 創作頁的 AI 選單與提示列，v1 沒有這個介面"
+    },
+    {
+      "file": "create-ai-round3.spec.ts",
+      "title": "v2 沒有改動、沒有要接的：在標題下用中性提示說明，不給撤銷（QC-268）",
+      "why": "v2 創作頁的 AI 選單與提示列，v1 沒有這個介面"
+    },
+    {
+      "file": "create-ai-round3.spec.ts",
+      "title": "v2 改寫對照：第一行是標題也用正文字級，不露出記號（QC-268）",
+      "why": "v2 創作頁的 AI 選單與提示列，v1 沒有這個介面"
+    },
+    {
       "file": "ai-undo-shortcut.spec.ts",
       "title": "AI 寫入後在正文按 ⌘Z 整批撤回，⇧⌘Z 放回；之後自己打的字先撤（QC-176，v2）",
       "why": "v1／v2 成對的 v2 那一支（自己切到 v2）：一般 lane 已跑"

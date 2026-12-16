@@ -28,6 +28,7 @@ import {
 } from './selection.js';
 import { editorTranslation } from './translation.js';
 import { textareaLineRect } from './caret.js';
+import { selectedBlocks } from './dom-selection.js';
 import { FormattingBridge, formattingBridgePlugin, type EditorFormatting } from './formatting.js';
 
 export type EditorMode = 'visual' | 'source';
@@ -187,6 +188,18 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     const textarea = useRef<HTMLTextAreaElement>(null);
     const container = useRef<HTMLDivElement>(null);
 
+    /** Top-level rendered blocks that exist in the Markdown (see `boundaryAt`). */
+    const renderedBlocks = useCallback((): Element[] | null => {
+      const root = container.current?.querySelector('.qc-md-editor__content');
+      if (root == null) return null;
+      return Array.from(root.children).filter(
+        (c) =>
+          c.tagName === 'HR' ||
+          c.textContent.trim() !== '' ||
+          Array.from(c.children).some((ch) => ch.tagName !== 'BR'),
+      );
+    }, []);
+
     const selectionRange = useCallback((): MarkdownRange | null => {
       if (mode === 'source') {
         const t = textarea.current;
@@ -199,20 +212,22 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       if (root == null || sel === null || sel.rangeCount === 0) return null;
       const r = sel.getRangeAt(0);
       if (!root.contains(r.startContainer) || !root.contains(r.endContainer)) return null;
-      const top = (node: Node): Element | null => {
-        let n: Node | null = node;
-        while (n !== null && n.parentNode !== root) n = n.parentNode;
-        return n instanceof Element ? n : null;
-      };
-      const a = top(r.startContainer);
-      const b = top(r.endContainer);
-      if (a === null || b === null) return null;
-      const children = Array.from(root.children);
-      return rangeForBlockTexts(current.current, a.textContent, b.textContent, {
-        start: children.indexOf(a),
-        end: children.indexOf(b),
-      });
-    }, [mode]);
+      const picked = selectedBlocks(root, r);
+      if (picked === null) return null;
+      const [a, b] = picked;
+      // Empty paragraphs are not in the Markdown: count only what is.
+      const children = renderedBlocks() ?? [];
+      const hint = { start: children.indexOf(a), end: children.indexOf(b) };
+      const byText = rangeForBlockTexts(current.current, a.textContent, b.textContent, hint);
+      if (byText !== null || r.collapsed) return byText;
+      // A picture has no text to match: go by position, when every block is accounted for.
+      const blocks = markdownBlocks(current.current);
+      const start = blocks[hint.start]?.start;
+      const end = blocks[hint.end]?.end;
+      return blocks.length !== children.length || start === undefined || end === undefined
+        ? null
+        : { start, end };
+    }, [mode, renderedBlocks]);
 
     /** The last caret or selection inside the editor, kept while focus is in a side panel. */
     const lastRange = useRef<MarkdownRange | null>(null);
@@ -381,18 +396,6 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       },
       [mode],
     );
-
-    /** Top-level rendered blocks that exist in the Markdown (see `boundaryAt`). */
-    const renderedBlocks = useCallback((): Element[] | null => {
-      const root = container.current?.querySelector('.qc-md-editor__content');
-      if (root == null) return null;
-      return Array.from(root.children).filter(
-        (c) =>
-          c.tagName === 'HR' ||
-          c.textContent.trim() !== '' ||
-          Array.from(c.children).some((ch) => ch.tagName !== 'BR'),
-      );
-    }, []);
 
     const restoreSelection = useCallback(
       (range: MarkdownRange) => {
