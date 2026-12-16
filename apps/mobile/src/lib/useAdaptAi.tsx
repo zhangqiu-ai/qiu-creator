@@ -585,7 +585,13 @@ export function useAdaptAi(input: AdaptAiInput) {
         onPress={() => {
           runField(field);
         }}
-        outcome={used ? { key: 'written', tone: 'ok' } : outcomeOf(field)}
+        outcome={
+          undoneSlots[slotOf(platform, field)] === true
+            ? null
+            : used
+              ? { key: 'written', tone: 'ok' }
+              : outcomeOf(field)
+        }
         onUndo={
           written && undoneSlots[slotOf(platform, field)] !== true
             ? () => {

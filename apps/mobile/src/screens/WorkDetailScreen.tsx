@@ -1521,6 +1521,7 @@ export function WorkDetailScreen({
                     placeholderTextColor={colors.ink3}
                     style={[styles.formInput, styles.formInputTitle, { color: colors.ink }]}
                     multiline
+                    scrollEnabled={false}
                   />
                   {renderAiBar('title')}
                 </AdaptCard>
@@ -1534,7 +1535,10 @@ export function WorkDetailScreen({
                   >
                     <TextInput
                       value={bodyDraft}
-                      onChangeText={setBodyDraft}
+                      onChangeText={(next) => {
+                        setBodyDraft(next);
+                        setDirty(true);
+                      }}
                       placeholder={af('descPlaceholder')}
                       placeholderTextColor={colors.ink3}
                       style={[styles.formInputMultiline, { color: colors.ink }]}
