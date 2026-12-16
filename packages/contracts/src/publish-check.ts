@@ -85,6 +85,7 @@ export function platformCompletion(platform: Platform, v: CompletionInput): Plat
 /**
  * How sure a rule is (方案 10.9):
  * - `blocking`: a delivery refuses it; only the actions in `blocks` are stopped.
+ *   Also text with gaps left for the author, on every platform.
  * - `suggestion`: a reference value or a missing field the platform can do
  *   without; the user may go on.
  * - `unverified`: a limit with no source we could check; shown as a hint,
@@ -116,6 +117,12 @@ export const PublishCheckItemSchema = z.object({
   limit: z.number().int().nonnegative().nullable(),
   actual: z.number().int().nonnegative().nullable(),
   name: z.string().nullable(),
+  /**
+   * How many 「【待補充：…】」 a draft left in this text for the author. The item
+   * is then `blocking` with code `missing` (installed phones know no other
+   * code); only the author can fill them in, so offer 去修正 and no AI fix.
+   */
+  placeholders: z.number().int().positive().optional(),
   /** Deliveries this item stops (blocking only). */
   blocks: z.array(DeliveryActionSchema),
 });
@@ -138,6 +145,10 @@ export const PublishChecklistSchema = z.object({
   }),
 });
 export type PublishChecklist = z.infer<typeof PublishChecklistSchema>;
+
+/** The gaps 用 AI 起草 leaves for the author: 「【待補充：…】」, in either script. */
+export const placeholderCount = (text: string): number =>
+  text.match(/【\s*待[補补]充[^】\n]*】?/g)?.length ?? 0;
 
 /** What the checklist looks at: a platform as it would publish. */
 export interface ChecklistInput {
@@ -178,7 +189,9 @@ export function publishChecklist(
     id: PublishCheckItem['id'],
     level: CheckLevel,
     code: CheckCode,
-    extra: Partial<Pick<PublishCheckItem, 'limit' | 'actual' | 'name' | 'blocks'>> = {},
+    extra: Partial<
+      Pick<PublishCheckItem, 'limit' | 'actual' | 'name' | 'blocks' | 'placeholders'>
+    > = {},
   ): void => {
     items.push({
       id,
@@ -188,10 +201,18 @@ export function publishChecklist(
       limit: extra.limit ?? null,
       actual: extra.actual ?? null,
       name: extra.name ?? null,
+      ...(extra.placeholders === undefined ? {} : { placeholders: extra.placeholders }),
       blocks: level === 'blocking' ? (extra.blocks ?? []) : [],
     });
   };
   const unverified = new Set(l.unverified ?? []);
+  /** Text with a gap left for the author is not ready anywhere, whatever else is wrong with it. */
+  const unfinished = (id: 'title' | 'summary' | 'body', value: string): boolean => {
+    const placeholders = placeholderCount(value);
+    if (placeholders === 0) return false;
+    item(id, 'blocking', 'missing', { placeholders, blocks: actions });
+    return true;
+  };
   /** A text field: empty, over a delivery limit, over a reference limit, or fine. */
   const text = (
     id: 'title' | 'summary',
@@ -200,6 +221,7 @@ export function publishChecklist(
     deliveryMax: number | null,
     requiredForDraft: boolean,
   ): void => {
+    if (unfinished(id, value)) return;
     const n = charCount(value.trim());
     if (n === 0) {
       if (draft && requiredForDraft) item(id, 'blocking', 'missing', { blocks: ['wechat_draft'] });
@@ -247,7 +269,9 @@ export function publishChecklist(
   } else item('tags', 'ok', 'filled', { actual: v.tags.length });
 
   const body = charCount(v.body);
-  if (v.body.trim() === '') item('body', 'suggestion', 'missing');
+  if (unfinished('body', v.body)) {
+    // Listed already.
+  } else if (v.body.trim() === '') item('body', 'suggestion', 'missing');
   else if (l.bodyMaxChars !== null && body > l.bodyMaxChars) {
     item('body', unverified.has('body') ? 'unverified' : 'suggestion', 'too_long', {
       limit: l.bodyMaxChars,

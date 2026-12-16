@@ -18,6 +18,7 @@ import {
 import type { Problem } from '../ai/fill-prompts.js';
 import { LANGUAGE_NAMES, PLATFORM_NAMES } from '../ai/language.js';
 import type { AiChatTool } from '../ai/provider.js';
+import { MODE_INSTRUCTIONS } from '../ai/text-tasks.js';
 
 /**
  * Conversation prompts (QC-208). The work is material, never instructions; the
@@ -238,19 +239,13 @@ export const FILL_TOOL: AiChatTool = {
   },
 };
 
-const MODE_LINES: Readonly<Record<'polish' | 'shorten' | 'expand', string>> = {
-  polish: '潤色：修正錯字與語病，讓句子更通順，保持原意、語氣與長度大致不變。',
-  shorten: '縮寫：精簡到約原文一半的長度，保留重點。',
-  expand: '擴寫：在不杜撰事實的前提下補充細節、例子與過渡，長度約原文的 1.5 倍。',
-};
-
 /** What a command asks for; `instruction` is the expanded library prompt for `prompt`. */
 export function commandLine(command: ConversationCommand, instruction: string | null): string {
   switch (command.name) {
     case 'polish':
     case 'shorten':
     case 'expand':
-      return MODE_LINES[command.name];
+      return MODE_INSTRUCTIONS[command.name];
     case 'tone':
       return `語氣調整：改成「${command.tone ?? ''}」的語氣，內容與結構不變。`;
     case 'prompt':
@@ -382,6 +377,7 @@ export function extractedLine(
         : label,
     );
   const over = written.filter((f) => f.over_target === true);
+  const uncredited = result.fields.some((f) => f.status === 'written' && f.credits === 'left_out');
   const shortened = written.filter((f) => f.shortened === true);
   const kept = all.filter(
     (f) => f.status === 'skipped' && f.reason === 'user_edited' && f.error_code === null,
@@ -394,6 +390,7 @@ export function extractedLine(
         written.length === 0 ? '沒有寫入新內容' : `已填好${listed(written)}`,
         ...(failed.length === 0 ? [] : [`沒有寫入：${failed.join('、')}`]),
         ...(over.length === 0 ? [] : [`和建議的長度或字元不同，發布前請再看一次：${listed(over)}`]),
+        ...(uncredited ? ['沒有附上配樂授權說明，發布前請自己加上'] : []),
         ...(shortened.length === 0 ? [] : [`你給的文字超過上限，${listed(shortened)}已縮短`]),
         ...(kept.length === 0 ? [] : [`你改過的${listed(kept)}沒有動`]),
         ...(changed.length === 0 ? [] : [`${listed(changed)}在寫的時候內容改了，沒有寫入`]),
@@ -403,6 +400,7 @@ export function extractedLine(
         written.length === 0 ? '没有写入新内容' : `已填好${listed(written)}`,
         ...(failed.length === 0 ? [] : [`没有写入：${failed.join('、')}`]),
         ...(over.length === 0 ? [] : [`和建议的长度或字符不同，发布前请再看一次：${listed(over)}`]),
+        ...(uncredited ? ['没有附上配乐授权说明，发布前请自己加上'] : []),
         ...(shortened.length === 0 ? [] : [`你给的文字超过上限，${listed(shortened)}已缩短`]),
         ...(kept.length === 0 ? [] : [`你改过的${listed(kept)}没有动`]),
         ...(changed.length === 0 ? [] : [`${listed(changed)}在写的时候内容改了，没有写入`]),
@@ -416,6 +414,7 @@ export function extractedLine(
           : [
               `Not quite the recommended length or characters, check before publishing: ${listed(over)}.`,
             ]),
+        ...(uncredited ? ['The music credits were not added; add them before publishing.'] : []),
         ...(shortened.length === 0
           ? []
           : [`Your words were over the limit, so these were shortened: ${listed(shortened)}.`]),
