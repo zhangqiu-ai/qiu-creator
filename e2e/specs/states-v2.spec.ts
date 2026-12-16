@@ -85,7 +85,7 @@ test('v2 空作品：從標題開始、插入素材、用 AI 起草（先要標�
   // With a title, the draft is written into the body; who it goes to and its cost are said first.
   await pane(page).getByRole('textbox', { name: '標題' }).fill('阳台番茄的夏天');
   await expect(draft).toBeEnabled();
-  await expect(start).toContainText('會把標題和上面這段話送到 Anthropic');
+  await expect(start).toContainText('會把標題和上面這段話送到 Claude');
   await expect(start).toContainText('US$');
   upstream.script(
     'anthropic',

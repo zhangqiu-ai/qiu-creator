@@ -116,6 +116,8 @@
 }
 .cr-note .link-btn {
   flex: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .cr-note__x {
   margin-left: auto;
@@ -131,13 +133,22 @@
   width: 100%;
   max-width: 780px;
   margin: 0 auto 32px;
-  padding: 0 48px;
+  padding: 0 52px;
 }
 :root[data-shell='v2'] .editor__doc:has(> .cr-more) > .qc-md-editor {
   flex: 0 0 auto;
 }
+/* What follows the text stays right under it: no tall empty page in between. */
+:root[data-shell='v2'] .editor__doc:has(> .cr-more) > .qc-md-editor,
+:root[data-shell='v2'] .editor__doc:has(> .v2-start) > .qc-md-editor {
+  min-height: 0;
+}
 :root[data-shell='v2'] .editor__doc:has(> .cr-more) .qc-md-editor__content {
-  padding-bottom: 16px;
+  min-height: 0;
+  padding-bottom: 8px;
+}
+:root[data-shell='v2'] .editor__doc:has(> .v2-start) .qc-md-editor__content {
+  min-height: 0;
 }
 :root[data-shell='v2'] .v2-start.cr-start {
   width: min(544px, calc(100% - 48px));
@@ -204,8 +215,28 @@
 /* A video's suggested texts, with how much of each platform's limit they use */
 .vw__sugg-counts {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  white-space: nowrap;
   margin-top: 2px;
   color: var(--ui-text-muted);
   font-size: 12px;
+}
+
+/* .input is one line tall; these are for a few sentences. */
+textarea.cr-start__notes,
+.pic-pop textarea.input {
+  height: auto;
+  min-height: calc(3lh + 16px);
+  padding-block: 7px;
+  resize: vertical;
+}
+.pic-pop .fill-cost {
+  min-width: 0;
+}
+.pic-pop .fill-model {
+  white-space: normal;
+}
+:root[data-shell='v2'] .v2-start.cr-start {
+  margin-top: 4px;
 }

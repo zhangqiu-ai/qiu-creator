@@ -156,6 +156,7 @@ test('v2 文章的 AI：接著往下寫、潤色、優化標題、配一張圖�
     await note(page).getByRole('button', { name: '撤銷' }).click();
     await expect(page.getByText('這之後你又改過，所以沒有撤銷')).toBeVisible();
     await expect(content(page)).toContainText('我补一句');
+    await expect.poll(async () => (await c.works.get(work.id)).markdown).toContain('我补一句');
   });
 
   await test.step('失敗：原文不動，說原因，可以重試', async () => {
@@ -190,7 +191,9 @@ test('v2 文章的 AI：接著往下寫、潤色、優化標題、配一張圖�
     expect(await checkLayout(page)).toEqual([]);
     await dialog.getByRole('button', { name: '開始畫' }).click();
     await expect(note(page)).toContainText('已配好一張圖');
-    await expect.poll(async () => (await c.works.get(work.id)).markdown).toContain('asset:');
+    await expect
+      .poll(async () => (await c.works.get(work.id)).markdown)
+      .toMatch(/!\[[^\]]*\]\(assets\/ai-image-[^)]+\)/);
     expect(upstream.imageRequests).toHaveLength(1);
   });
 });
