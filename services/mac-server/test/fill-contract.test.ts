@@ -1,9 +1,13 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   AI_NOTICE_VERSION,
   ExtractPublishDataResultSchema,
   type AiProvider,
   type ExtractPublishDataRequest,
   type ExtractPublishDataResult,
+  aiNoticeVersion,
 } from '@qiu-creator/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { canSeeImages } from '../src/ai/vision.js';
@@ -50,7 +54,7 @@ async function relay(s: TestServer, model: string) {
   await s.client.ai.setKey('new-api', 'fake-relay-0123456789abcdef', 'https://relay.example/v1');
   await s.client.ai.patchProvider('new-api', { text_model: model });
   const status = (await s.client.ai.providers()).items.find((p) => p.provider === 'new-api');
-  await s.client.ai.consent('new-api', AI_NOTICE_VERSION, status?.notice.credential_id);
+  await s.client.ai.consent('new-api', aiNoticeVersion('new-api'), status?.notice.credential_id);
 }
 
 type Input = Partial<ExtractPublishDataRequest> & Pick<ExtractPublishDataRequest, 'platform'>;
@@ -201,7 +205,7 @@ describe('先看視頻再填 (QC-266)', () => {
     expect(video.starts).toHaveLength(1);
   });
 
-  it('does not fill when the analysis fails, says why, and a retry does both', async () => {
+  it('does not fill when the analysis fails, and uploads again only when asked anew', async () => {
     const { s, fake, video } = await start();
     const { work } = await videoWork(s);
     video.failProcessing = true;
@@ -213,10 +217,25 @@ describe('先看視頻再填 (QC-266)', () => {
     expect(fake.seen).toHaveLength(0);
     expect((await s.client.variants.get(work.id, 'wechat_channels')).revision).toBe(0);
 
+    // The consent was for that one upload: running the job again does not use it twice.
     video.failProcessing = false;
-    fake.script('openai', answer);
+    const uploads = video.starts.length;
+    await s.client.ai.retry(job.id);
+    await s.ai.drain();
+    const again = await s.client.ai.job(job.id);
+    expect(again).toMatchObject({ status: 'failed', error_code: 'source_unavailable' });
+    expect(again.error).toContain('重新確認');
+    expect(video.starts).toHaveLength(uploads);
+    expect(fake.seen).toHaveLength(0);
+
+    // Confirmed anew: analysed, filled; and the first job then goes on from it.
+    const other = json({ wechat_channels: { title: '竹林要趁清晨', summary: '早點去人少。' } });
+    fake.script('openai', answer, other);
+    expect(brief(await run(s, work.id, ask))[0]?.[2]).toBe('written');
+    const after = video.starts.length;
     await s.client.ai.retry(job.id);
     expect(brief(await finished(s, job.id))[0]?.[2]).toBe('written');
+    expect(video.starts).toHaveLength(after);
   });
 
   it('lets more fills wait than jobs run at once', async () => {
@@ -326,7 +345,75 @@ describe('a suggestion shortened before it is used (QC-266)', () => {
   });
 });
 
+describe('「用這句」 (QC-268)', () => {
+  it('writes the sentence a fill came back with, over the limit too, as AI’s and undoable', async () => {
+    const { s, fake } = await start();
+    const work = await article(s);
+    for (let i = 0; i < 3; i += 1) {
+      fake.script('openai', json({ xiaohongshu: { title: '長'.repeat(25), tags: ['傳檔'] } }));
+    }
+    const { job } = await s.client.ai.extract(work.id, {
+      platform: 'xiaohongshu',
+      fields: ['title', 'tags'],
+      provider: 'openai',
+    });
+    const result = await finished(s, job.id);
+    const failed = result.fields.find((f) => f.field === 'title');
+    expect(failed).toMatchObject({ status: 'failed', error_code: 'over_limit', actual: 25 });
+    const use = (id: string, base: number, jobId = job.id) =>
+      s.client.variants.patch(id, 'xiaohongshu', {
+        base_revision: base,
+        title: failed?.candidate ?? '',
+        ai_job_id: jobId,
+      });
+    const before = await s.client.variants.get(work.id, 'xiaohongshu');
+    const used = await use(work.id, before.revision);
+    expect(used).toMatchObject({ title: '長'.repeat(25), field_marks: { title: 'ai' } });
+    expect(used.warnings.map((w) => w.field)).toContain('title');
+    // The same job undoes what it wrote itself and what was used from it.
+    await s.client.variants.undo(work.id, {
+      changes: [{ platform: 'xiaohongshu', base_revision: used.revision, ai_job_id: job.id }],
+    });
+    const undone = await s.client.variants.get(work.id, 'xiaohongshu');
+    expect([undone.title_source, undone.tags]).toEqual(['work', []]);
+
+    const other = await article(s);
+    await expect(use(other.id, 0)).rejects.toMatchObject({
+      status: 400,
+      code: 'ai_job_not_acceptable',
+    });
+    expect((await s.client.variants.get(other.id, 'xiaohongshu')).revision).toBe(0);
+    const { job: stopped } = await s.client.ai.extract(work.id, {
+      platform: 'xiaohongshu',
+      provider: 'openai',
+    });
+    s.db.prepare("UPDATE ai_jobs SET status = 'failed' WHERE id = ?").run(stopped.id);
+    await expect(use(work.id, undone.revision, stopped.id)).rejects.toMatchObject({
+      code: 'ai_job_not_acceptable',
+    });
+  });
+});
+
 describe('pictures (QC-266)', () => {
+  it('sends no location or other metadata of the photo', async () => {
+    const { default: sharp } = await import('sharp');
+    const { renderForAi } = await import('../src/media/thumbnails.js');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qc-exif-'));
+    try {
+      const file = path.join(dir, 'photo.jpg');
+      await sharp(await pngBytes(1600, 1200, '#336699'))
+        .withExif({ IFD0: { Make: 'Camera' }, IFD3: { GPSLatitudeRef: 'N' } })
+        .jpeg()
+        .toFile(file);
+      expect((await sharp(file).metadata()).exif).toBeDefined();
+      const meta = await sharp(await renderForAi(file)).metadata();
+      expect([meta.exif, meta.xmp, meta.iptc]).toEqual([undefined, undefined, undefined]);
+      expect(meta.width).toBe(1024);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('writes from the pictures alone: smaller, at most nine, with the real count', async () => {
     const { s, fake } = await start();
     const work = await pictureWork(s, 11);
@@ -548,7 +635,7 @@ describe('answers cut off by the model’s thinking (QC-266)', () => {
       expect(brief(result)).toEqual([['douyin', 'title', 'written', null]]);
       expect(result.calls).toBe(2);
       const [first, second] = fake.for(provider).map((r) => limit(r.body));
-      expect(first).toBeGreaterThanOrEqual(8192);
+      expect(first).toBeGreaterThan(4096);
       expect(second).toBe((first ?? 0) * 2);
     },
   );
@@ -561,8 +648,30 @@ describe('answers cut off by the model’s thinking (QC-266)', () => {
     fake.script('openai', half, half, half);
     const result = await run(s, work.id, { platform: 'douyin', fields: ['title'] });
     expect(brief(result)).toEqual([['douyin', 'title', 'failed', 'output_truncated']]);
-    expect(result.calls).toBe(3);
+    // The second had twice the room: that is all the estimate allowed for.
+    expect(result.calls).toBe(2);
     expect((await s.client.variants.get(work.id, 'douyin')).revision).toBe(0);
+  });
+
+  it('never asks for more output than the estimate promised, however the answers end', async () => {
+    const { s, fake } = await start();
+    const work = await article(s);
+    const body = { platform: 'douyin', fields: ['summary' as const], provider: 'openai' as const };
+    const { estimate } = await s.client.ai.estimateExtract(work.id, {
+      ...body,
+      platform: 'douyin',
+      model: 'claude-opus-5-5',
+    });
+    // A description at Opus's price: well under what it used to say (US$0.95).
+    expect((estimate.max_output_tokens * 20) / 1e6).toBeLessThan(0.35);
+
+    const over = json({ douyin: { summary: '長'.repeat(1200) } });
+    fake.script('openai', cutOff('openai'), over, over);
+    const result = await run(s, work.id, { platform: 'douyin', fields: ['summary'] });
+    expect(brief(result)[0]?.[2]).toBe('failed');
+    const [first = 0, second = 0, third = 0] = fake.for('openai').map((r) => limit(r.body));
+    // The cut answer took all of its limit; the second only what it used (300).
+    expect(first + Math.max(second, 300 + third)).toBeLessThanOrEqual(estimate.max_output_tokens);
   });
 
   it('a rewrite recovers too, pays for both, and fails rather than return half a text', async () => {
