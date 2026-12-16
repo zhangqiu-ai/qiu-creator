@@ -240,6 +240,28 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
     });
   }, [front, ready, askN, take]);
 
+  // A field that failed and was then filled another way (the conversation, an agent) is settled.
+  const failedWith = useRef(new Map<string, string>());
+  useEffect(() => {
+    const known = failedWith.current;
+    if (host === null || run.phase === 'running') {
+      known.clear();
+      return;
+    }
+    for (const f of run.fields) {
+      const v = f.status === 'failed' ? host.valuesOf(f.platform) : null;
+      if (v === null) continue;
+      const key = rowKey(f);
+      const now = JSON.stringify(v[f.field]);
+      const then = known.get(key);
+      if (then === undefined) known.set(key, now);
+      else if (then !== now) {
+        known.delete(key);
+        extract.settle(f.platform, f.field);
+      }
+    }
+  });
+
   if (host === null) return null;
 
   const close = () => {

@@ -29,6 +29,8 @@ const plan = (page: Page): Locator => page.getByRole('dialog', { name: 'AI è£œé½
 const json = (value: unknown) => ok('anthropic', JSON.stringify(value));
 
 async function both(page: Page, name: string): Promise<void> {
+  // Away from the stage button, which opens its menu under the pointer.
+  await page.mouse.move(5, 895);
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await page.waitForTimeout(150);

@@ -426,6 +426,12 @@ test('v2 視頻的 AI 分頁也能對話：一次填點名的幾欄，列出寫�
   const panel = page.getByRole('complementary', { name: 'AI，作品 AI 助手' });
   await expect(panel.getByRole('complementary', { name: 'AI 理解' })).toBeVisible();
 
+  await test.step('先讓描述填一次失敗：對話填好後，失敗的說明要跟著消失', async () => {
+    upstream.script('anthropic', fail('anthropic', 400, 'bad'));
+    await field(page, '描述').getByRole('button', { name: 'AI 填充' }).click();
+    await expect(field(page, '描述').getByRole('button', { name: '重試' })).toBeVisible();
+  });
+
   await test.step('說到哪幾欄就填哪幾欄，兩個平台各自的內容都列出來', async () => {
     upstream.script(
       'anthropic',
@@ -454,6 +460,7 @@ test('v2 視頻的 AI 分頁也能對話：一次填點名的幾欄，列出寫�
     await expect(card).toContainText('#番茄 #阳台');
     await expect(field(page, '描述').getByRole('textbox')).toHaveValue('四棵番茄的夏天。');
     await expect(field(page, '描述')).toContainText('AI 填入');
+    await expect(field(page, '描述').getByRole('button', { name: '重試' })).toHaveCount(0);
   });
 
   await test.step('全部撤銷：兩個平台一起退回', async () => {
