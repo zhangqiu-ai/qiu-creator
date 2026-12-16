@@ -9,10 +9,21 @@ import {
   Text,
   View,
 } from 'react-native';
+import { t } from '../i18n';
 import { af } from '../i18n/aiFill.ts';
 import type { FieldOutcome, OutcomeKey } from '../lib/aiFill.ts';
 import { useTheme } from '../theme/theme';
 import { SymbolIcon } from './SymbolIcon';
+
+/** The notice in the app's language; the server's own text only if it names no template. */
+function noticeText(status: AiProviderStatus): string {
+  const { template, params } = status.notice;
+  if (template === 'relay') return t('ai.noticeRelay');
+  if (template === 'cloud_provider' && params !== undefined) {
+    return t('ai.noticeCloudProvider', params);
+  }
+  return status.notice.text;
+}
 
 const RETRYABLE: ReadonlySet<OutcomeKey> = new Set<OutcomeKey>([
   'failed',
@@ -203,7 +214,7 @@ export function AiFillSheet(props: AiFillSheetProps): React.JSX.Element {
         <ScrollView contentContainerStyle={styles.sheetBody}>
           {props.needsConsent && props.status !== null ? (
             <>
-              <Text style={[styles.notice, { color: colors.ink }]}>{props.status.notice.text}</Text>
+              <Text style={[styles.notice, { color: colors.ink }]}>{noticeText(props.status)}</Text>
               <Text style={[styles.hint, { color: colors.ink3 }]}>{af('consentNote')}</Text>
               {props.consentFailed && (
                 <Text style={[styles.hint, { color: colors.bad }]}>{af('consentFailed')}</Text>
