@@ -32,6 +32,8 @@ export interface FillRun {
   at: number;
 }
 
+/** How long a lost connection is waited out before the screen stops following. */
+const FOLLOW_GIVE_UP_MS = 10 * 60 * 1000;
 const POLL_MS = 1200;
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled']);
 
@@ -138,8 +140,20 @@ export function useAiFill(input: {
       if (followingJob.current === jobId) return;
       followingJob.current = jobId;
       try {
+        const giveUpAt = Date.now() + FOLLOW_GIVE_UP_MS;
         for (;;) {
-          const job = await client.ai.job(jobId);
+          let job: Awaited<ReturnType<typeof client.ai.job>>;
+          try {
+            job = await client.ai.job(jobId);
+          } catch (err) {
+            // A dropped connection is not the end: the job keeps running on the
+            // Mac, so keep asking until it answers (or this has gone on too long).
+            if (err instanceof ApiError || Date.now() > giveUpAt || !alive.current) throw err;
+            await new Promise<void>((resolve) => {
+              setTimeout(resolve, POLL_MS * 2);
+            });
+            continue;
+          }
           if (apply(job, names)) {
             if (job.status === 'succeeded') onWritten();
             return;
