@@ -13,6 +13,7 @@ const evidence = path.resolve(here, '../../../../evidence/qc268');
 const only = process.argv[2] ?? '';
 
 /** [file, page, query, the app capture to put beside it, width, height] */
+const PHONE = [402, 874];
 const SHOTS = [
   ['adapt-1-open', 'mac.html', 'work=video&show=idle', 'adapt-video'],
   ['adapt-2-plan', 'mac.html', 'work=video&show=plan'],
@@ -22,12 +23,33 @@ const SHOTS = [
   ['adapt-6-edited', 'mac.html', 'work=video&show=user'],
   ['adapt-7-all-platforms', 'mac.html', 'work=article&show=planall', 'adapt-article'],
   ['adapt-8-video-first', 'mac.html', 'work=video&show=plannew'],
-  ['adapt-case-still-over', 'mac.html', 'work=video&show=still'],
-  ['adapt-case-timeout', 'mac.html', 'work=video&show=timeout'],
-  ['adapt-case-quota', 'mac.html', 'work=video&show=quota'],
-  ['adapt-case-unpriced', 'mac.html', 'work=article&show=unpriced'],
-  ['adapt-case-no-ai', 'mac.html', 'work=video&show=noai'],
-  ['adapt-case-offline', 'mac.html', 'work=video&show=offline'],
+  ['case-still-over', 'mac.html', 'work=video&show=still'],
+  ['case-timeout', 'mac.html', 'work=video&show=timeout'],
+  ['case-quota', 'mac.html', 'work=video&show=quota'],
+  ['case-unpriced', 'mac.html', 'work=article&show=unpriced'],
+  ['case-no-ai', 'mac.html', 'work=video&show=noai'],
+  ['case-offline', 'mac.html', 'work=video&show=offline'],
+  ['create-1-empty', 'mac.html', 'stage=create&work=article&show=empty', 'create-empty'],
+  ['create-2-drafting', 'mac.html', 'stage=create&work=article&show=drafting'],
+  ['create-3-drafted', 'mac.html', 'stage=create&work=article&show=drafted'],
+  ['create-4-article', 'mac.html', 'stage=create&work=article&show=docmenu', 'create-article'],
+  ['create-5-selection', 'mac.html', 'stage=create&work=article&show=select'],
+  ['create-6-polished', 'mac.html', 'stage=create&work=article&show=polished'],
+  ['create-7-picture', 'mac.html', 'stage=create&work=article&show=picture'],
+  ['create-8-image-post', 'mac.html', 'stage=create&work=image&show=idle', 'create-image'],
+  ['create-9-video', 'mac.html', 'stage=create&work=video&show=idle&at=title', 'create-video'],
+  ['publish-1-video', 'mac.html', 'stage=publish&work=video&show=idle', 'publish-video-check'],
+  ['publish-2-running', 'mac.html', 'stage=publish&work=video&show=run'],
+  ['publish-3-done', 'mac.html', 'stage=publish&work=video&show=done'],
+  ['publish-4-wechat', 'mac.html', 'stage=publish&work=article&show=idle', 'publish-wx-check'],
+  ['phone-1-adapt', 'phone.html', 'view=adapt&show=idle', null, ...PHONE],
+  ['phone-2-plan', 'phone.html', 'view=adapt&show=plan', null, ...PHONE],
+  ['phone-3-running', 'phone.html', 'view=adapt&show=run', null, ...PHONE],
+  ['phone-4-create-video', 'phone.html', 'view=create&show=idle', null, ...PHONE],
+  ['phone-5-create-empty', 'phone.html', 'view=empty&show=idle', null, ...PHONE],
+  ['phone-6-create-article', 'phone.html', 'view=article&show=plan', null, ...PHONE],
+  ['phone-7-publish', 'phone.html', 'view=publish&show=idle', null, ...PHONE],
+  ['phone-8-published', 'phone.html', 'view=publish&show=done', null, ...PHONE],
 ];
 
 const exe = process.env.PROTO_CHROME;

@@ -2,19 +2,23 @@
 // (packages/contracts/src/variants.ts) and what the pretend AI writes. Nothing is sent anywhere.
 window.AX = (() => {
   const len = (s) => [...s].length;
+  /** `base`: the work itself (創作), which every platform starts from; it has no limit of its own. */
   const NAME = {
+    base: '作品',
     xiaohongshu: '小紅書',
     wechat_mp: '公眾號',
     douyin: '抖音',
     wechat_channels: '視頻號',
   };
   const LIMIT = {
+    base: { title: null, summary: null, tags: null },
     xiaohongshu: { title: 20, summary: null, tags: 10 },
     wechat_mp: { title: 64, summary: 120, tags: null },
     douyin: { title: 30, summary: 1000, tags: 5 },
     wechat_channels: { title: 16, summary: 1000, tags: null },
   };
   const RATIO = {
+    base: [3, 4],
     xiaohongshu: [3, 4],
     wechat_mp: [2.35, 1],
     douyin: [3, 4],
@@ -25,9 +29,17 @@ window.AX = (() => {
       f
     ];
   const fieldsOf = (p) =>
-    LIMIT[p].summary === null ? ['title', 'tags', 'cover'] : ['title', 'summary', 'tags', 'cover'];
+    p !== 'base' && LIMIT[p].summary === null
+      ? ['title', 'tags', 'cover']
+      : ['title', 'summary', 'tags', 'cover'];
 
   const WORKS = {
+    image: {
+      kind: 'image',
+      title: '阳台收成',
+      tags: [],
+      platforms: ['xiaohongshu', 'wechat_mp', 'douyin', 'wechat_channels'],
+    },
     video: {
       kind: 'video',
       title: '阳台番茄全记录！从播种到第一批红果的过程',
@@ -52,7 +64,24 @@ window.AX = (() => {
     jar: '从一颗种子到一罐番茄酱，记录阳台种番茄的一百天：育苗、移盆、授粉、采收，每一步都拍下来了。',
   };
   const GEN = {
+    image: {
+      base: {
+        title: ['阳台番茄丰收，顺手做了罐番茄酱', '从阳台到玻璃罐的夏天'],
+        short: '阳台番茄丰收',
+        summary: [
+          '阳台上的番茄红透了，摘下来一半直接吃，一半熬成酱。傍晚去湖边走了走，回来正好开罐。',
+          '摘番茄、熬番茄酱、傍晚去湖边散步。这就是我家阳台种菜的一天。',
+        ],
+      },
+    },
     video: {
+      base: {
+        title: ['朝南阳台种番茄：从播种到第一批红果', '小阳台一百天，从一颗种子到一罐番茄酱'],
+        short: '阳台番茄收获记',
+        summary: [DESC.long, DESC.jar, DESC.chat],
+        tags: [['阳台种菜', '番茄', '种植日记']],
+        cover: [0, 3, 5],
+      },
       wechat_channels: {
         title: [
           '从播种到红果，阳台番茄全记录',
@@ -76,6 +105,13 @@ window.AX = (() => {
       },
     },
     article: {
+      base: {
+        title: ['阳台种番茄的第一个夏天', '三月播种，六月底收到第一批红番茄'],
+        short: '阳台番茄第一年',
+        summary: [DESC.long],
+        tags: [['阳台种菜', '番茄']],
+        cover: [0],
+      },
       xiaohongshu: {
         title: ['阳台种番茄第一年，六月底收到红果', '小阳台种番茄，从播种到红果'],
         short: '小阳台种番茄成功了',
@@ -148,5 +184,42 @@ window.AX = (() => {
     },
     descs: [DESC.long, DESC.jar],
   };
-  return { len, NAME, LIMIT, RATIO, fieldName, fieldsOf, WORKS, GEN, STILL, ANALYSIS };
+  /** 創作 of an article: what the AI drafts, adds at the end, and makes of one paragraph. */
+  const DOC = {
+    emptyTitle: '周末腌一坛泡菜',
+    titles: ['第一次腌泡菜，照着做就行', '一坛泡菜，从洗坛子到开坛'],
+    draft: [
+      [
+        'p',
+        '周六早上去菜市场，挑了两根白萝卜、一把豇豆和几个嫩姜。卖菜的阿姨说，泡菜不用挑最好看的，要挑最新鲜的。',
+      ],
+      ['h2', '一、先把坛子洗干净'],
+      ['p', '泡菜坛用开水烫一遍，倒扣晾干。这一步别偷懒，坛子里有一点油或生水，整坛都可能坏掉。'],
+      ['h2', '二、盐水的比例'],
+      ['p', '一升水配五十克盐，烧开放凉。花椒和姜片各放一小把，想吃辣就再加几根小米椒。'],
+      ['h2', '三、等它慢慢变酸'],
+      ['p', '盖好坛盖，坛沿加一圈水，放在阴凉的地方。夏天三天左右就能开坛，冬天要多等几天。'],
+    ],
+    article: [
+      [
+        'p',
+        '三月中旬播种，第七天出芽，第二十天移进大盆。土用的是园艺店的营养土，混了三分之一的珍珠岩。',
+      ],
+      ['h2', '一、选种与育苗'],
+      ['p', '选了矮生的小番茄品种，植株不高，阳台也放得下。育苗盒放在窗边，每天喷一次水。'],
+      [
+        'p',
+        '五月第一次开花，我用棉签给每朵花授粉；第一批果子在六月底转红，那天早上我在阳台站了很久。',
+      ],
+      ['h2', '二、浇水与日照'],
+      ['p', '阳台朝南，每天能晒到六个小时，浇水放在早上七点前，盛夏时傍晚再补一次。'],
+    ],
+    more: [
+      ['p', '到了七月，叶子开始发黄。我把底部的老叶剪掉，十天追一次肥，新花又慢慢多了起来。'],
+      ['p', '这个夏天一共收了四十多颗。数量不算多，但每一颗我都记得是哪天红的。'],
+    ],
+    polish:
+      '五月初，第一朵花开了。我用棉签替每朵花授粉，等到六月底，第一批果子终于转红。那天早上，我在阳台站了很久。',
+  };
+  return { DOC, len, NAME, LIMIT, RATIO, fieldName, fieldsOf, WORKS, GEN, STILL, ANALYSIS };
 })();

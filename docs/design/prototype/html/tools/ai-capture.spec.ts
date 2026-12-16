@@ -156,6 +156,13 @@ test('QC-268 capture 創作, 適配, 發布 for the AI prototype', async ({ desk
     await page.waitForTimeout(500);
   };
 
+  /** 發布's check chip: opens the AI panel with the checklist. */
+  const check = async () => {
+    await pane(page).locator('.v2-checkchip').click();
+    await expect(pane(page).locator('.yj-chk').last()).toBeVisible();
+    await page.waitForTimeout(400);
+  };
+
   // video: 創作 before the analysis, then with it, then 適配 and 發布
   await open(VIDEO_TITLE);
   await expect(pane(page).locator('main.vw video.vw__video')).toBeVisible();
@@ -178,6 +185,12 @@ test('QC-268 capture 創作, 適配, 發布 for the AI prototype', async ({ desk
   await platform(/視頻號/);
   await collapseSide(page);
   await capture('publish-video');
+  // a video's checklist is a dialog today; an article's is a card in the AI conversation
+  await pane(page).locator('.v2-checkchip').click();
+  await expect(page.getByRole('dialog', { name: '發布檢查' })).toBeVisible();
+  await capture('publish-video-check');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: '發布檢查' })).toBeHidden();
 
   // article
   await open('阳台种番茄的第一个夏天');
@@ -192,6 +205,8 @@ test('QC-268 capture 創作, 適配, 發布 for the AI prototype', async ({ desk
   await showStage(page, 'publish');
   await platform(/公眾號/);
   await capture('publish-wx');
+  await check();
+  await capture('publish-wx-check');
 
   // the two that start empty
   await open('周末腌一坛泡菜');

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=1440" />
-    <title>AI 補齊 · Mac 適配 · 原型</title>
+    <title>AI 創作、適配、發布 · Mac · 原型</title>
     <link rel="stylesheet" href="../assets/tokens.css" />
     <link rel="stylesheet" href="../assets/app.css" />
     <link rel="stylesheet" href="../assets/app-runtime.css" />
@@ -20,11 +20,21 @@
         原型控制
       </button>
       <div class="pctl__body" id="ctlBody" hidden>
-        <div class="pctl__head"><b>AI 補齊 · Mac 適配</b><a href="index.html">全部畫面</a></div>
+        <div class="pctl__head">
+          <b>AI 創作、適配、發布 · Mac</b><a href="index.html">全部畫面</a>
+        </div>
+        <div class="grp">
+          <span>階段</span>
+          <div class="seg" data-ctl="stage">
+            <button data-v="create">創作</button><button data-v="adapt">適配</button
+            ><button data-v="publish">發布</button>
+          </div>
+        </div>
         <div class="grp">
           <span>作品</span>
           <div class="seg" data-ctl="work">
-            <button data-v="video">視頻</button><button data-v="article">文章</button>
+            <button data-v="video">視頻</button><button data-v="article">文章</button
+            ><button data-v="image">貼圖</button>
           </div>
         </div>
         <div class="grp">
@@ -51,7 +61,14 @@
     <script src="../assets/icons.js"></script>
     <script src="../app-snapshots/ai-adapt-video.js"></script>
     <script src="../app-snapshots/ai-adapt-article.js"></script>
+    <script src="../app-snapshots/ai-create-video.js"></script>
+    <script src="../app-snapshots/ai-create-image.js"></script>
+    <script src="../app-snapshots/ai-create-article.js"></script>
+    <script src="../app-snapshots/ai-create-empty.js"></script>
+    <script src="../app-snapshots/ai-publish-video.js"></script>
+    <script src="../app-snapshots/ai-publish-wx-check.js"></script>
     <script src="data.js"></script>
-    <script src="mac-adapt.js"></script>
+    <script src="mac-doc.js"></script>
+    <script src="mac.js"></script>
   </body>
 </html>

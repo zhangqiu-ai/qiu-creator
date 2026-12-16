@@ -1,6 +1,6 @@
-// QC-268 適配: AI beside every field, one 補齊 for a platform or all of them, and the video's suggestions fitted to
-// the platform in front. The window around it is the app's own DOM (app-snapshots/); this file draws the platform
-// tabs, the form and the video's AI panel. Nothing is sent anywhere.
+// QC-268: AI in 創作, 適配 and 發布. One set of fields, one way to fill them (a button beside each, 補齊 for all of
+// them), used by all three stages. The window around it is the app's own DOM (app-snapshots/); this file draws the
+// platform tabs, the form, the checklist and the AI panel. An article's 創作 is in mac-doc.js. Nothing is sent anywhere.
 const { Q, toast } = window.QCP;
 const { len, NAME, LIMIT, RATIO, fieldName, fieldsOf, WORKS, GEN, STILL, ANALYSIS } = window.AX;
 const SNAP = window.QC_SNAP;
@@ -16,15 +16,48 @@ const pi = (p, size = 14) =>
     .replace(/width:16px;height:16px/, `width:${size}px;height:${size}px`)
     .replace(/width="16" height="16"/, `width="${size}" height="${size}"`);
 
-// [value, label] of the demo cases; the first row is the main path, the second what can go wrong
-const FLOW = [
-  ['idle', '打開'],
-  ['plan', '補齊前'],
-  ['planall', '補齊全部平台'],
-  ['run', '填充中'],
-  ['done', '填好了'],
-  ['menu', '欄位選單'],
-  ['user', '手改過'],
+// the demo cases per stage: [value, label]; flow is the main path, cond what can go wrong
+const FLOWS = {
+  create: {
+    article: [
+      ['empty', '空白'],
+      ['brief', '說想寫什麼'],
+      ['drafting', '起草中'],
+      ['drafted', '起草好了'],
+      ['doc', '有正文'],
+      ['docmenu', 'AI 選單'],
+      ['select', '選取一段'],
+      ['polished', '潤色後'],
+      ['picture', '配圖'],
+      ['pictured', '配好了'],
+    ],
+    fields: [
+      ['idle', '打開'],
+      ['plan', '補齊前'],
+      ['run', '填充中'],
+      ['done', '填好了'],
+    ],
+  },
+  adapt: {
+    fields: [
+      ['idle', '打開'],
+      ['plan', '補齊前'],
+      ['planall', '補齊全部平台'],
+      ['run', '填充中'],
+      ['done', '填好了'],
+      ['menu', '欄位選單'],
+      ['user', '手改過'],
+    ],
+  },
+  publish: {
+    fields: [
+      ['idle', '打開'],
+      ['run', '修正中'],
+      ['done', '修好了'],
+    ],
+  },
+};
+const NEW = [
   ['new', '視頻沒分析'],
   ['plannew', '先分析再填'],
 ];
@@ -36,14 +69,27 @@ const COND = [
   ['noai', '沒設 AI'],
   ['offline', '離線'],
 ];
+const DOCCOND = [
+  ['doctimeout', '逾時'],
+  ['docnoai', '沒設 AI'],
+  ['docoffline', '離線'],
+];
+const isDoc = () => S.stage === 'create' && S.work === 'article';
+const flow = () =>
+  isDoc()
+    ? FLOWS.create.article
+    : [...FLOWS[S.stage].fields, ...(S.work === 'video' && S.stage !== 'publish' ? NEW : [])];
+const conds = () =>
+  isDoc() ? DOCCOND : S.stage === 'create' ? COND.filter((c) => c[0] !== 'still') : COND;
+const legal = () => {
+  if (S.work === 'image' && S.stage !== 'create') S.work = 'video';
+  if (![...flow(), ...conds()].some((x) => x[0] === S.show)) S.show = flow()[0][0];
+};
 const pick = (key, list, fallback) => (list.includes(Q.get(key)) ? Q.get(key) : fallback);
 const S = {
-  work: pick('work', ['video', 'article'], 'video'),
-  show: pick(
-    'show',
-    [...FLOW, ...COND].map((x) => x[0]),
-    'idle',
-  ),
+  stage: pick('stage', ['create', 'adapt', 'publish'], 'adapt'),
+  work: pick('work', ['video', 'article', 'image'], 'video'),
+  show: Q.get('show') ?? '',
   theme: window.QCP.theme,
 };
 let W, P, D, RUN, POP, ANALYZED, COND_NOW, TIMER, LAST, FOCUS;
@@ -52,10 +98,13 @@ let W, P, D, RUN, POP, ANALYZED, COND_NOW, TIMER, LAST, FOCUS;
 function reset() {
   clearTimeout(TIMER);
   W = WORKS[S.work];
-  P = Q.get('platform') ?? (S.work === 'video' ? 'wechat_channels' : 'xiaohongshu');
+  P =
+    Q.get('platform') ??
+    (S.work === 'video' ? 'wechat_channels' : S.stage === 'publish' ? 'wechat_mp' : 'xiaohongshu');
   if (!W.platforms.includes(P)) P = W.platforms[0];
+  if (S.stage === 'create') P = 'base';
   D = {};
-  for (const p of W.platforms)
+  for (const p of ['base', ...W.platforms])
     D[p] = {
       title: { v: W.title, mark: 'follow' },
       summary: { v: '', mark: null },
@@ -76,7 +125,9 @@ const over = (p, f) => {
   const l = f === 'cover' ? null : LIMIT[p][f];
   return l === null ? 0 : Math.max(0, size(p, f) - l);
 };
-const todo = (p) => fieldsOf(p).filter((f) => empty(p, f) || over(p, f) > 0);
+const workFields = (p) =>
+  p === 'base' ? ['title', 'summary', ...(S.work === 'video' ? ['cover'] : [])] : fieldsOf(p);
+const todo = (p) => workFields(p).filter((f) => empty(p, f) || over(p, f) > 0);
 const unit = (f) => (f === 'tags' ? '個' : '字');
 const busy = () => RUN !== null && RUN.at < RUN.items.length;
 const off = () => COND_NOW === 'noai' || COND_NOW === 'offline';
@@ -161,7 +212,7 @@ function next() {
     n = Math.min(chars.length, n + (x.f === 'title' ? 1 : 3));
     x.part = chars.slice(0, n).join('');
     if (n === 1 || n === 3) draw();
-    const el = x.p === P ? $(`[data-field="${x.f}"] textarea`) : null;
+    const el = x.p === P ? $(`[data-in="${x.f}"]`) : null;
     if (el) {
       el.value = x.part;
       grow(el);
@@ -211,7 +262,7 @@ function tabState(p) {
     RUN.items.some((x) => x.p === p) &&
     RUN.items.some((x) => x.p === p && ['wait', 'write'].includes(x.st))
   )
-    return ['run', '補齊中'];
+    return ['run', '填寫中'];
   const list = todo(p);
   if (list.length === 0) return ['ok', '已填好'];
   if (list.length > 1) return ['todo', `差 ${list.length} 項`];
@@ -399,21 +450,16 @@ function banner() {
   return '';
 }
 function form() {
-  const n = todo(P).length;
-  const rest = W.platforms.filter((p) => todo(p).length).length;
-  const main = RUN
-    ? `<button type="button" class="ui-btn ui-btn--secondary ui-btn--sm" data-act="stop">${icon('close', 12)}<span class="ui-btn__label">停止</span></button>`
-    : `<button type="button" class="ui-btn ui-btn--ai ui-btn--sm" id="ax-fill" data-act="plan" aria-haspopup="dialog" aria-expanded="${POP?.kind === 'plan'}" aria-keyshortcuts="Alt+Meta+E" title="${n || rest ? 'AI 補齊  ⌥⌘E' : '都填好了'}" ${off() || rest === 0 ? 'aria-disabled="true"' : ''}>${icon('spark', 14)}<span class="ui-btn__label">AI 補齊${n ? ` ${n} 項` : ''}</span></button>`;
   const own = ['title', 'tags'].includes(FOCUS);
-  const f = fieldsOf(P).includes(FOCUS) ? FOCUS : 'title';
+  const f = workFields(P).includes(FOCUS) ? FOCUS : 'title';
   return `<div class="pd-tools" role="toolbar" aria-label="平台欄位工具"><span class="pd-tools__field">${fieldName(f, P)}</span>
       ${own ? `<span class="pd-tools__rule" aria-hidden="true"></span><span class="pd-tools__label">來源</span><button type="button" class="ui-btn ui-btn--secondary ui-btn--sm pd-follow2" data-act="na">${D[P][f].mark === 'follow' ? '跟隨原稿' : '自訂'}${icon('chevronDown', 13)}</button>` : ''}
-      <span class="pd-card__grow"></span>${main}
+      <span class="pd-card__grow"></span>${fillBtn()}
       <button type="button" class="ui-btn ui-btn--secondary ui-btn--sm" data-act="na">${icon('sync', 14)}<span class="ui-btn__label">同步到其他平台</span></button></div>
     <div class="pd-formhead ax-head"><div><h2 class="pd-formhead__title">發布資料</h2><p class="ax-line" role="status">${line(P)}</p></div>
       <button type="button" class="ui-btn ui-btn--secondary ui-btn--sm pd-formhead__src" data-act="na">${icon('doc', 14)}查看原稿</button></div>
     ${banner()}
-    ${fieldsOf(P)
+    ${workFields(P)
       .map(
         (g) =>
           `<section class="pd-card ax-card" data-field="${g}" aria-label="${fieldName(g, P)}"><h3 class="pd-card__title">${fieldName(g, P)}</h3><div class="ax-col">${body(P, g)}${foot(P, g)}${g === 'title' ? offer(P) : ''}</div></section>`,
@@ -426,7 +472,7 @@ function form() {
 function planItems() {
   const ps = POP.all ? W.platforms : [P];
   return ps.flatMap((p) =>
-    fieldsOf(p).map((f) => {
+    workFields(p).map((f) => {
       const need = empty(p, f) || over(p, f) > 0;
       const mine = D[p][f].mark === 'user';
       const key = `${p}/${f}`;
@@ -441,6 +487,8 @@ function planText({ p, f, need, mine }) {
     return mine ? '你改過，不動' : f === 'tags' ? `已有 ${size(p, f)} 個，不動` : '已填，不動';
   if (over(p, f)) return `${size(p, f)} 字縮到 ${l} 字內`;
   if (f === 'cover') return S.work === 'video' ? '從視頻挑一格' : '從正文挑一張';
+  if (p === 'base')
+    return f === 'summary' ? (S.work === 'image' ? '看圖寫一段' : '寫一段') : '寫一個';
   if (f === 'summary') return p === 'wechat_mp' ? `寫一句，${l} 字內` : `寫一段，${l} 字內`;
   return `${l === null ? '' : `${l} ${unit(f)}內`}`;
 }
@@ -464,7 +512,7 @@ function plan() {
     : `<div class="ax-grp">${items.map(row).join('')}</div>`;
   const upload = S.work === 'video' && !ANALYZED;
   const source = !upload
-    ? `<p class="ax-from"><b>參考</b><span>${S.work === 'video' ? '視頻分析結果、標題、標籤' : `正文 ${W.chars} 字、1 張圖、標題、標籤`}，送到${COND_NOW === 'unpriced' ? '你的 New API 中轉站' : ' Google Gemini'}</span></p>`
+    ? `<p class="ax-from"><b>參考</b><span>${S.work === 'video' ? '視頻分析結果、標題、標籤' : S.work === 'image' ? '3 張圖的縮圖、標題' : `正文 ${W.chars} 字、1 張圖、標題、標籤`}，送到${COND_NOW === 'unpriced' ? '你的 New API 中轉站' : ' Google Gemini'}</span></p>`
     : `<fieldset class="ax-how"><legend>AI 還沒看過這支視頻</legend>
         <label><input type="radio" name="how" data-how="video" ${POP.how !== 'text' ? 'checked' : ''} /><span><b>先看視頻再填</b><i>上傳整支視頻（${W.facts}）到 Google Gemini</i></span></label>
         <label><input type="radio" name="how" data-how="text" ${POP.how === 'text' ? 'checked' : ''} /><span><b>只照標題和標籤寫</b><i>不上傳視頻；內容會比較籠統，封面要自己選</i></span></label></fieldset>`;
@@ -477,12 +525,23 @@ function plan() {
         : `預估 US$${(0.0006 * chosen.length).toFixed(4)}`;
   const go = viaVideo ? `上傳並填 ${chosen.length} 項` : `開始填 ${chosen.length} 項`;
   return `<div class="ax-pop ax-plan" role="dialog" aria-label="AI 補齊">
-    <div class="ax-plan__head"><b>AI 補齊</b><div class="seg ax-scope" role="group" aria-label="範圍"><button type="button" aria-pressed="${!POP.all}" data-act="scope" data-all="0">${NAME[P]}</button><button type="button" aria-pressed="${POP.all}" data-act="scope" data-all="1">全部平台</button></div></div>
+    <div class="ax-plan__head"><b>AI 補齊</b>${P === 'base' ? '' : `<div class="seg ax-scope" role="group" aria-label="範圍"><button type="button" aria-pressed="${!POP.all}" data-act="scope" data-all="0">${NAME[P]}</button><button type="button" aria-pressed="${POP.all}" data-act="scope" data-all="1">全部平台</button></div>`}</div>
     <div class="ax-plan__body">${groups}${source}</div>
     ${viaVideo ? `<label class="ax-ack"><input type="checkbox" data-ack ${POP.ack ? 'checked' : ''} />我了解視頻會上傳到 Google，並可能產生最多 US$0.02 的費用</label>` : ''}
     <div class="ax-plan__foot"><span class="num ${COND_NOW === 'unpriced' ? 'ax-warn' : ''}" ${COND_NOW === 'unpriced' ? 'title="中轉站沒有提供這個模型的價格，以中轉站計價為準"' : ''}>${cost}<i>${COND_NOW === 'unpriced' ? 'New API · deepseek-v4' : 'Gemini 3.8 Flash'}</i></span>
       <button type="button" class="ui-btn ui-btn--primary" data-act="go" data-go ${chosen.length === 0 || (viaVideo && !POP.ack) ? 'disabled' : ''}>${go}</button></div></div>`;
 }
+const stages = () =>
+  `<div class="pop ax-pop ax-menu" role="menu" aria-label="工作階段">${[
+    ['create', '創作', 'stageCreate'],
+    ['adapt', '適配', 'stageAdapt'],
+    ['publish', '發布', 'stagePublish'],
+  ]
+    .map(
+      ([v, l, ic]) =>
+        `<button type="button" role="menuitem" class="pop__item" data-act="stage" data-v="${v}">${icon(ic, 15)}${l}</button>`,
+    )
+    .join('')}</div>`;
 function menu() {
   const f = POP.f;
   const n = fieldName(f, P);
@@ -515,12 +574,12 @@ function counts(t, f) {
 }
 function sugg(t, f, i) {
   const l = LIMIT[P][f];
-  const o = len(t) > l;
-  const fit = f === 'title' && o ? (ANALYSIS.fitted[P][i] ?? null) : null;
+  const o = l !== null && len(t) > l;
+  const fit = f === 'title' && o ? (ANALYSIS.fitted[P]?.[i] ?? null) : null;
   const used = D[P][f].mark === 'ai' && (D[P][f].v === t || (fit !== null && D[P][f].v === fit));
   const act = used
     ? `<span class="ax-used">${icon('check', 12)}已用</span><button type="button" class="link-btn ax-link" data-act="undo" data-f="${f}">撤銷</button>`
-    : `<button type="button" class="btn btn--small" data-act="adopt" data-f="${f}" data-i="${i}" ${busy() || (o && off()) ? 'disabled' : ''}>${o ? `${icon('spark', 12)}縮到 ${l} 字再用` : `用在${NAME[P]}`}</button>`;
+    : `<button type="button" class="btn btn--small" data-act="adopt" data-f="${f}" data-i="${i}" ${busy() || (o && off()) ? 'disabled' : ''}>${o ? `${icon('spark', 12)}縮到 ${l} 字再用` : P === 'base' ? `用作${fieldName(f, P)}` : `用在${NAME[P]}`}</button>`;
   return `<div class="ax-sugg"><p>${esc(t)}</p><div><span class="ax-ns">${counts(t, f)}</span>${act}</div></div>`;
 }
 function panel() {
@@ -561,36 +620,316 @@ for (const [k, n] of [
       });
   });
 }
+const BASE = () =>
+  S.stage === 'create'
+    ? {
+        video: 'ai-create-video',
+        image: 'ai-create-image',
+        article: [
+          'empty',
+          'brief',
+          'drafting',
+          'drafted',
+          'doctimeout',
+          'docnoai',
+          'docoffline',
+        ].includes(S.show)
+          ? 'ai-create-empty'
+          : 'ai-create-article',
+      }[S.work]
+    : S.stage === 'adapt'
+      ? { video: 'ai-adapt-video', article: 'ai-adapt-article' }[S.work]
+      : { video: 'ai-publish-video', article: 'ai-publish-wx-check' }[S.work];
+const pane = () => $('#root .tab-pane:not([hidden])');
+/** The open side panel of another captured screen, for the ones the app shows without it. */
+function borrowSide(from) {
+  const t = document.createElement('template');
+  t.innerHTML = SNAP[from].root;
+  const side = $('.tab-pane:not([hidden]) section.side', t.content);
+  $('section.side', pane())?.replaceWith(side);
+}
 function mount() {
-  const snap = SNAP[S.work === 'video' ? 'ai-adapt-video' : 'ai-adapt-article'];
+  window.AXDOC.leave();
+  const snap = SNAP[BASE()];
   window.QCP.htmlAttrs(snap);
   window.QCP.theme = S.theme;
   window.QCP.applyTheme();
   $('#root').innerHTML = snap.root;
+  if (S.work === 'image') borrowSide('ai-create-article');
+  if (S.stage === 'publish' && S.work === 'video') borrowSide('ai-publish-wx-check');
+  $$('video', pane()).forEach((v) => {
+    v.removeAttribute('crossorigin');
+    v.setAttribute('poster', FRAMES.video[0].src);
+  });
+  if (S.stage === 'create' && !isDoc()) mountCreate();
+  if (isDoc()) window.AXDOC.mount();
   draw();
 }
-const pane = () => $('#root .tab-pane:not([hidden])');
 function grow(el) {
+  if (el.classList.contains('post__desc')) return;
   el.style.height = 'auto';
   el.style.height = `${Math.max(el.scrollHeight + 2, el.rows === 3 ? 108 : 34)}px`;
 }
-function draw() {
-  const pd = $('.pd', pane());
-  const keep = pd.scrollTop;
-  const scroller = $$('.pv-split__body, .pv-stagebox, .pd', pane()).map((e) => [e, e.scrollTop]);
-  $('.v2-platbar .pv-tabs', pane()).innerHTML = tabs();
-  pd.innerHTML = form();
-  $$('textarea', pd).forEach(grow);
-  const ai = $('.side__pane .vw__side', pane());
-  if (ai) {
-    const sc = ai.scrollTop;
-    ai.innerHTML = panel();
-    ai.scrollTop = sc;
+
+// ---------------- 創作 of a video or an image post: the same fields, under the app's own inputs ----------------
+function mountCreate() {
+  const doc = $('.post__doc', pane());
+  const title = $('.post__title', doc);
+  const desc = $('.post__desc', doc);
+  const head = document.createElement('div');
+  head.className = 'post__head ax-chead';
+  head.innerHTML =
+    '<h2 class="post__h">文案</h2><p class="ax-line" role="status"></p><span class="ax-cfill"></span>';
+  const sec = title.closest('section');
+  $('.post__head', sec)?.remove();
+  sec.prepend(head);
+  for (const [el, f] of [
+    [title, 'title'],
+    [desc, 'summary'],
+  ]) {
+    el.readOnly = false;
+    el.dataset.in = f;
+    const box = document.createElement('div');
+    box.dataset.field = f;
+    box.className = 'ax-cf';
+    const old = el.nextElementSibling;
+    if (old?.classList.contains('post__chips')) old.remove();
+    el.replaceWith(box);
+    box.append(el);
+    const under = document.createElement('div');
+    under.className = 'ax-under';
+    box.append(under);
   }
+  $$('.post__count', doc).forEach((e) => e.remove());
+  $$('label.post__label', doc).forEach((l) => {
+    if (l.textContent === '簡介') l.textContent = '描述';
+  });
+  // how many pictures each platform takes, as the same quiet counts as under the fields
+  const many = $('.post__chips[aria-label="各平台張數"]', doc);
+  if (many) {
+    many.className = 'ax-ns';
+    many.innerHTML = [
+      ['xiaohongshu', 18],
+      ['wechat_mp', 20],
+      ['douyin', 35],
+      ['wechat_channels', 9],
+    ]
+      .map(([p, l]) => `<span class="ax-n num" title="${NAME[p]}放得下">${pi(p, 13)}3/${l}</span>`)
+      .join('');
+    const asks = ['哪一張當封面比較好？', '這幾張圖怎麼排順序？', '描述再口語一點'];
+    $$('.yj-ex', pane()).forEach((b, i) => {
+      b.lastChild.textContent = asks[i];
+    });
+    const now = $('.yj-tchip__l', pane());
+    if (now) {
+      now.textContent = '標題和描述';
+      $('.yj-tchip__n', pane()).textContent = '';
+    }
+  }
+  const cov = $('section[aria-label="封面"]', doc);
+  if (cov) {
+    cov.dataset.field = 'cover';
+    $$('.vw__frame', cov).forEach((b, i) => {
+      b.dataset.act = 'frame';
+      b.dataset.i = i;
+    });
+    const slot = document.createElement('span');
+    slot.className = 'ax-ccover';
+    $('.post__h', cov).after(slot);
+  }
+}
+/** How a text fits each platform, under the work's own field. */
+const fits = (f) =>
+  W.platforms
+    .filter((p) => LIMIT[p][f] !== null)
+    .map((p) => {
+      const o = over2(p, f);
+      return `<span class="ax-n num ${o ? 'ax-n--over' : ''}" title="${NAME[p]}${o ? `超出 ${o} 字；適配時可以只為它縮短` : '放得下'}">${pi(p, 13)}${size('base', f)}/${LIMIT[p][f]}</span>`;
+    })
+    .join('');
+const over2 = (p, f) => Math.max(0, size('base', f) - LIMIT[p][f]);
+function drawCreate() {
+  const doc = $('.post__doc', pane());
+  for (const f of ['title', 'summary']) {
+    const el = $(`[data-in="${f}"]`, doc);
+    const run = RUN?.items.find((x) => x.f === f);
+    const v = run?.part ?? D.base[f].v;
+    if (el.value !== v) el.value = v;
+    el.classList.toggle('ax-writing', run?.st === 'write');
+    $('.ax-under', el.parentElement).innerHTML = foot('base', f).replace(
+      /<span class="pd-count[\s\S]*<\/button><\/div>$/,
+      `<span class="ax-ns ax-ns--end">${fits(f)}</span></div>`,
+    );
+  }
+  const slot = $('.ax-ccover', doc);
+  if (slot) {
+    const run = RUN?.items.find((x) => x.f === 'cover');
+    slot.innerHTML =
+      run && run.st === 'write'
+        ? '<span class="ax-live"><span class="spin ax-spin" aria-hidden="true"></span>正在看 8 格畫面…</span>'
+        : `${aiBtn(mainAction('base', 'cover').label, { kind: empty('base', 'cover') ? 'loud' : 'quiet', act: 'data-act="ai" data-f="cover"', dis: off() || busy() })}${chip('base', 'cover')}`;
+    $$('.vw__frame', doc).forEach((b, i) =>
+      b.setAttribute('aria-pressed', String(D.base.cover.v === i)),
+    );
+    $$('.vw__crop-box', doc).forEach((b) => {
+      b.innerHTML =
+        D.base.cover.v === null
+          ? '<span class="vw__crop-empty">尚無封面</span>'
+          : `<img src="${FRAMES.video[D.base.cover.v].src}" alt="" />`;
+    });
+  }
+  $('.ax-chead .ax-line', doc).innerHTML = todo('base').length || RUN || LAST ? line('base') : '';
+  $('.ax-cfill', doc).innerHTML = fillBtn();
+  $('.ax-cbanner', doc)?.remove();
+  if (banner())
+    $('.ax-chead', doc).insertAdjacentHTML(
+      'afterend',
+      banner().replace('ax-banner', 'ax-banner ax-cbanner'),
+    );
+}
+
+// ---------------- 發布: the checklist, each line fixed where it stands ----------------
+function checks() {
+  const list = workFields(P).map((f) => ({ f, bad: empty(P, f) || over(P, f) > 0 }));
+  if (S.work === 'article') list.push({ f: 'body', bad: false });
+  if (P === 'wechat_mp') list.push({ f: 'account', bad: true, hard: true });
+  return list;
+}
+const nBad = () => checks().filter((x) => x.bad && !x.hard).length;
+const nHard = () => checks().filter((x) => x.bad && x.hard).length;
+function checkRow({ f, bad }) {
+  if (f === 'account')
+    return `<li class="ax-ck" data-level="blocking">${icon('xCircle', 15)}<div><b>公眾號帳號</b><span>還沒連接，所以不能傳到草稿箱</span></div><button type="button" class="ui-btn ui-btn--secondary ui-btn--sm" data-act="na">連接帳號</button></li>`;
+  if (f === 'body')
+    return `<li class="ax-ck" data-level="ok">${icon('checkCircle', 15)}<div><b>正文</b><span>${W.chars} 字</span></div></li>`;
+  const run = RUN?.items.find((x) => x.p === P && x.f === f);
+  const x = D[P][f];
+  const l = f === 'cover' ? null : LIMIT[P][f];
+  const value =
+    f === 'cover'
+      ? x.v === null
+        ? ''
+        : `<img class="ax-ck__img" src="${FRAMES[S.work][x.v].src}" alt="目前的封面" />`
+      : f === 'tags'
+        ? esc(x.v.map((t) => `#${t}`).join(' '))
+        : esc(run?.part ?? x.v);
+  const state =
+    run?.st === 'write'
+      ? over(P, f) && !run.part
+        ? '正在縮短…'
+        : '正在寫…'
+      : run?.st === 'wait'
+        ? '排隊中'
+        : x.fail
+          ? `${x.fail}，原來的內容沒動`
+          : bad
+            ? empty(P, f)
+              ? '還沒填'
+              : `超出 ${over(P, f)} ${unit(f)}`
+            : f === 'cover'
+              ? `已選 · ${RATIO[P].join(':')}`
+              : f === 'tags'
+                ? `${size(P, f)} 個`
+                : l === null
+                  ? `${size(P, f)} 字`
+                  : `${size(P, f)} / ${l} 字`;
+  const m = mainAction(P, f);
+  const act =
+    run && ['write', 'wait'].includes(run.st)
+      ? ''
+      : bad
+        ? aiBtn(x.fail ? '重試' : m.label, {
+            kind: 'loud',
+            name: x.fail ? 'retry' : 'spark',
+            act: `data-act="ai" data-f="${f}"`,
+            dis: off() || busy(),
+          })
+        : x.mark === 'ai'
+          ? `<button type="button" class="link-btn ax-link" data-act="undo" data-f="${f}">撤銷</button>`
+          : '';
+  const lv = run?.st === 'write' ? 'run' : bad ? 'todo' : 'ok';
+  const ic =
+    lv === 'run'
+      ? '<span class="spin ax-spin" aria-hidden="true"></span>'
+      : icon(lv === 'ok' ? 'checkCircle' : 'alertCircle', 15);
+  return `<li class="ax-ck" data-level="${lv}" data-field="${f}">${ic}<div><b>${fieldName(f, P)}</b><span>${state}</span>${value ? `<button type="button" class="ax-ck__v" data-act="edit" data-f="${f}" title="到適配修改">${value}</button>` : ''}</div>${act}</li>${f === 'title' && offer(P) ? `<li class="ax-ck__offer">${offer(P)}</li>` : ''}`;
+}
+function checklist() {
+  const n = nBad();
+  const h = nHard();
+  const head = RUN
+    ? line(P)
+    : n
+      ? `還差 ${n + h} 項${h ? '，其中連接帳號要自己做' : ''}`
+      : h
+        ? '內容都好了，只差連接帳號'
+        : `${icon('check', 13)}都好了`;
+  return `<section class="ax-checks" aria-label="發布檢查"><header><h3>${pi(P, 16)}${NAME[P]}發布檢查</h3>${RUN || n > 0 ? fillBtn() : ''}</header>
+    <p class="ax-line" role="status">${LAST && !RUN ? line(P) : head}</p>${banner()}<ul>${checks().map(checkRow).join('')}</ul></section>`;
+}
+function drawPublish() {
+  const yj = $('.side__pane .yj', pane());
+  let box = $('.ax-checkbox', yj);
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'ax-checkbox';
+    $('.yj-thread', yj).before(box);
+    $('.yj-thread__in', yj).innerHTML =
+      '<p class="ax-talk">也可以直接交代，例如「標題口語一點」。</p>';
+    $('.yj-qa', yj).innerHTML = '<button type="button" data-act="na">/定位正文</button>';
+  }
+  const label = $('.yj-tchip__l', yj);
+  if (label) {
+    label.textContent = `${NAME[P]} · 標題`;
+    const ic = $('.yj-tchip .pi', yj);
+    if (ic) ic.outerHTML = pi(P, 14);
+  }
+  box.innerHTML = checklist();
+  const c = $('.v2-checkchip', pane());
+  const n = nBad();
+  c.dataset.tone = nHard() ? 'block' : n ? 'sug' : 'ok';
+  c.innerHTML = `<span class="v2-checkchip__dot" aria-hidden="true"></span>${n ? `還差 ${n + nHard()} 項` : nHard() ? '還沒連接帳號' : '都好了'}`;
+  // the phone shows what is in the fields
+  $$('.ph-dtitle, .ph-full__title .ph-tap__text, .ph-wxtitle', pane()).forEach((e) => {
+    e.textContent = D[P].title.v;
+  });
+  const at = $('.ph-bodyro', pane());
+  if (at && S.work === 'video') {
+    at.textContent = RUN?.items.find((x) => x.p === P && x.f === 'summary')?.part ?? D[P].summary.v;
+    at.className = 'ph-bodyro ax-phdesc';
+    $('.ph-srchint', pane())?.remove();
+  }
+}
+function fillBtn() {
+  const n = todo(P).length;
+  const rest = P === 'base' ? n : W.platforms.filter((p) => todo(p).length).length;
+  const word = S.stage === 'publish' ? 'AI 修好' : 'AI 補齊';
+  return RUN
+    ? `<button type="button" class="ui-btn ui-btn--secondary ui-btn--sm" data-act="stop">${icon('close', 12)}<span class="ui-btn__label">停止</span></button>`
+    : `<button type="button" class="ui-btn ui-btn--ai ui-btn--sm" id="ax-fill" data-act="plan" aria-haspopup="dialog" aria-expanded="${POP?.kind === 'plan'}" aria-keyshortcuts="Alt+Meta+E" title="${n || rest ? `${word}  ⌥⌘E` : '都填好了'}" ${off() || rest === 0 ? 'aria-disabled="true"' : ''}>${icon('spark', 14)}<span class="ui-btn__label">${word}${n ? ` ${n} 項` : ''}</span></button>`;
+}
+function draw() {
+  if (isDoc()) {
+    window.AXDOC.draw();
+    pops();
+    return controls();
+  }
+  const scroller = $$(
+    '.pv-split__body, .pv-stagebox, .pd, .editor__body, .ax-checkbox, .side__pane .vw__side',
+    pane(),
+  ).map((e) => [e, e.scrollTop]);
+  if (S.stage !== 'create') $('.v2-platbar .pv-tabs', pane()).innerHTML = tabs();
+  if (S.stage === 'adapt') {
+    const pd = $('.pd', pane());
+    pd.innerHTML = form();
+    $$('textarea', pd).forEach(grow);
+  } else if (S.stage === 'create') drawCreate();
+  else drawPublish();
+  const ai = $('.side__pane .vw__side', pane());
+  if (ai) ai.innerHTML = panel();
   scroller.forEach(([e, t]) => {
     e.scrollTop = t;
   });
-  pd.scrollTop = keep;
   pops();
   controls();
 }
@@ -600,10 +939,16 @@ function pops() {
     host.innerHTML = '';
     return;
   }
-  host.innerHTML = POP.kind === 'plan' ? plan() : menu();
+  host.innerHTML =
+    POP.kind === 'plan' ? plan() : POP.kind === 'stage' ? stages() : POP.html ? POP.html() : menu();
   const el = host.firstElementChild;
-  const at =
-    POP.kind === 'plan' ? $('#ax-fill') : $(`[data-field="${POP.f}"] [data-act="${POP.kind}"]`);
+  const at = POP.at
+    ? $(POP.at)
+    : POP.kind === 'stage'
+      ? $('.v2-stage-sw__trigger', pane())
+      : POP.kind === 'plan'
+        ? $('#ax-fill')
+        : $(`[data-field="${POP.f}"] [data-act="${POP.kind}"]`);
   if (!at) return;
   const r = at.getBoundingClientRect();
   const left =
@@ -617,13 +962,16 @@ function controls() {
     list
       .map(([v, l]) => `<button data-v="${v}" aria-pressed="${S.show === v}">${l}</button>`)
       .join('');
-  $('#c-show').innerHTML = row(
-    FLOW.filter(([v]) => S.work === 'video' || !['new', 'plannew'].includes(v)),
-  );
-  $('#c-cond').innerHTML = row(COND);
-  $$('[data-ctl="work"] button, [data-ctl="theme"] button').forEach((b) => {
-    b.setAttribute('aria-pressed', String(S[b.parentElement.dataset.ctl] === b.dataset.v));
+  $('#c-show').innerHTML = row(flow());
+  $('#c-cond').innerHTML = row(conds());
+  $$('[data-ctl="work"] button').forEach((b) => {
+    b.hidden = b.dataset.v === 'image' && S.stage !== 'create';
   });
+  $$('[data-ctl="work"] button, [data-ctl="theme"] button, [data-ctl="stage"] button').forEach(
+    (b) => {
+      b.setAttribute('aria-pressed', String(S[b.parentElement.dataset.ctl] === b.dataset.v));
+    },
+  );
 }
 const openPlan = (all = false) => {
   POP = { kind: 'plan', all, pick: new Map(), how: 'video', ack: false };
@@ -635,7 +983,9 @@ const need = (p) =>
 
 /** Put the page in a demo case, at rest (so it can be looked at and shot). */
 function stage() {
+  legal();
   reset();
+  if (isDoc()) return mount();
   const s = S.show;
   const fill = (p, f) => {
     D[p][f] = { v: produce(p, f), mark: 'ai', before: { ...D[p][f] } };
@@ -669,7 +1019,7 @@ function stage() {
   if (s === 'done' || s === 'timeout' || s === 'quota' || s === 'still') {
     const items = need(P).map((x) => ({ ...x, st: 'done', before: { ...D[x.p][x.f] } }));
     items.forEach((x, i) => {
-      if (s === 'timeout' && x.f === (fieldsOf(P).includes('summary') ? 'summary' : 'title')) {
+      if (s === 'timeout' && x.f === (workFields(P).includes('summary') ? 'summary' : 'title')) {
         x.st = 'fail';
         D[x.p][x.f].fail = '60 秒沒有回應';
       } else if (s === 'quota' && i > 0) x.st = 'fail';
@@ -688,8 +1038,7 @@ document.addEventListener('click', (e) => {
   const ctl = e.target.closest('[data-ctl] button');
   if (ctl) {
     S[ctl.parentElement.dataset.ctl] = ctl.dataset.v;
-    if (ctl.parentElement.dataset.ctl === 'work' && ['new', 'plannew'].includes(S.show))
-      S.show = 'idle';
+
     if (ctl.parentElement.dataset.ctl === 'theme') {
       window.QCP.theme = S.theme;
       window.QCP.applyTheme();
@@ -704,6 +1053,21 @@ document.addEventListener('click', (e) => {
     return;
   }
   const el = e.target.closest('[data-act]');
+  const sw = e.target.closest('.v2-stage-sw__trigger');
+  if (sw) {
+    POP = POP?.kind === 'stage' ? null : { kind: 'stage' };
+    return pops();
+  }
+  if (el?.dataset.act === 'stage') {
+    const keep = D;
+    S.stage = el.dataset.v;
+    S.show = '';
+    const same = S.work !== 'image' || S.stage === 'create';
+    stage();
+    if (same) D = keep; // what was filled stays filled in the next stage
+    return draw();
+  }
+  if (isDoc()) return window.AXDOC.click(e, el);
   if (POP && !e.target.closest('.ax-pop') && !el) {
     POP = null;
     pops();
@@ -725,7 +1089,20 @@ document.addEventListener('click', (e) => {
     if (POP?.kind === 'plan') POP = null;
     else openPlan(todo(P).length === 0);
   } else if (act === 'scope') POP.all = el.dataset.all === '1';
-  else if (act === 'go' && el.hasAttribute('data-go')) {
+  else if (act === 'edit') {
+    S.stage = 'adapt';
+    S.show = 'idle';
+    const keep = D;
+    const p0 = P;
+    legal();
+    mount();
+    D = keep;
+    P = p0;
+    LAST = null;
+    draw();
+    $(`[data-in="${f}"]`)?.focus();
+    return;
+  } else if (act === 'go' && el.hasAttribute('data-go')) {
     const viaVideo = S.work === 'video' && !ANALYZED && POP.how !== 'text';
     return start(
       planItems()
@@ -741,7 +1118,7 @@ document.addEventListener('click', (e) => {
   } else if (act === 'ai' || act === 'short') {
     if (S.work === 'video' && !ANALYZED && (f === 'summary' || f === 'cover')) {
       openPlan();
-      POP.pick = new Map(fieldsOf(P).map((g) => [`${P}/${g}`, g === f]));
+      POP.pick = new Map(workFields(P).map((g) => [`${P}/${g}`, g === f]));
     } else return start([{ p: P, f, how: act === 'short' ? 'short' : null }]);
   } else if (act === 'menu' || act === 'more')
     POP = POP?.kind === act && POP.f === f ? null : { kind: act, f };
@@ -756,7 +1133,7 @@ document.addEventListener('click', (e) => {
   } else if (act === 'resume' || act === 'model') {
     COND_NOW = null;
     if (act === 'model') toast('已換成 Claude（示意）');
-    return start(LAST.items.filter((x) => x.st === 'fail').map(({ p, f: g }) => ({ p, f: g })));
+    return start(LAST.items.filter((x) => x.st !== 'done').map(({ p, f: g }) => ({ p, f: g })));
   } else if (act === 'follow') {
     D[P][f] = { v: W.title, mark: 'follow' };
     POP = null;
@@ -775,7 +1152,7 @@ document.addEventListener('click', (e) => {
   } else if (act === 'adopt') {
     const i = Number(el.dataset.i);
     const t = f === 'title' ? ANALYSIS.titles[i] : ANALYSIS.descs[i];
-    const v = len(t) > LIMIT[P][f] ? (ANALYSIS.fitted[P][i] ?? t) : t;
+    const v = LIMIT[P][f] !== null && len(t) > LIMIT[P][f] ? (ANALYSIS.fitted[P][i] ?? t) : t;
     const before = { ...D[P][f] };
     D[P][f] = { v, mark: 'ai', before };
     LAST = null;
@@ -803,7 +1180,7 @@ document.addEventListener('input', (e) => {
   D[P][f] = { v: e.target.value, mark: 'user', touched: RUN !== null };
   const c = e.target.selectionStart;
   draw();
-  const el = $(`[data-field="${f}"] textarea`);
+  const el = $(`[data-in="${f}"]`);
   el.focus({ preventScroll: true });
   el.setSelectionRange(c, c);
 });
@@ -818,7 +1195,7 @@ document.addEventListener('keydown', (e) => {
     draw();
     $('#ax-fill')?.focus();
   }
-  if (e.altKey && e.metaKey && e.code === 'KeyE' && !off() && !RUN) {
+  if (e.altKey && e.metaKey && e.code === 'KeyE' && !off() && !RUN && !isDoc()) {
     e.preventDefault();
     openPlan();
     draw();
@@ -836,4 +1213,9 @@ document.addEventListener('keydown', (e) => {
   }
 });
 addEventListener('resize', pops);
+window.AXDRAW = draw;
 stage();
+if (Q.get('at'))
+  $(`[data-field="${Q.get('at')}"]`, pane())
+    ?.closest('section')
+    ?.scrollIntoView({ block: 'center' });
