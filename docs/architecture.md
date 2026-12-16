@@ -1262,7 +1262,7 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 | 停止 | `POST /api/v1/ai/jobs/:id/cancel`（沿用 AI 任務取消） | 主權杖 |
 | 清空 | `DELETE /api/v1/works/:id/conversation`：只刪對話，進行中的回覆先停；作品不動 | 主權杖 |
 
-送出時帶 `target`（`body` 的 `full`／`range`／`paragraph`，或 `variant` 的平台與欄位）、`base_revision`（作品版本），平台欄位另帶 `variant_revision`；`idempotency_key` 必填，規則同「冪等鍵」：同鍵同內容回原訊息的**目前**狀態並帶 `Idempotent-Replayed: true`，同鍵不同內容 422。作品在最近刪除時回 409 `work_in_trash`。
+送出時帶 `target`（`body` 的 `full`／`range`／`paragraph`，或 `variant` 的平台與欄位）、`base_revision`（作品版本），平台欄位另帶 `variant_revision`；`idempotency_key` 必填，規則同「冪等鍵」：同鍵同內容回原訊息的**目前**狀態並帶 `Idempotent-Replayed: true`，同鍵不同內容 422。作品在最近刪除時回 409 `work_in_trash`。 `full` 只指 front matter 之後的文字（貼圖、視頻就是描述）：front matter 不當改寫目標，寫回時一字不動；`result.range` 也從那裡開始。貼圖、視頻的 `range`／`paragraph` 落在 front matter 內回 400。
 
 **一輪回覆：** 送出在同一個交易裡存作者訊息、建立 `action: conversation` 的 AI 任務（`maxAttempts: 1`：串流過的文字不重跑），再存 `streaming` 的回覆。任務執行器每次都從資料庫重建請求，重新開始時文字清空。
 
@@ -2300,6 +2300,8 @@ Claude Desktop（`~/Library/Application Support/Claude/claude_desktop_config.jso
 ## AI 圖片與封面生成（QC-070）
 
 New API 的 `POST {base_url}/images/generations`（OpenAI 相容）。只在使用者按下時送出，沿用 New API 的首次使用告知（consent）。
+
+文章可用 `image` 與 `cover`；貼圖作品只可用 `image`，圖進素材庫並回 `asset_id`，由介面存進 `images`，`keep` 只接受 `library`。視頻作品不可用，其他組合都回 400 `validation_error`。
 
 | 方法 | 路徑 | 說明 |
 | --- | --- | --- |
