@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ApiError, createClient, type CreatorHubClient } from '@qiu-creator/api-client';
-import { AI_NOTICE_VERSION } from '@qiu-creator/contracts';
+import { AI_NOTICE_VERSION, aiNoticeVersion } from '@qiu-creator/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDatabase, runMigrations } from '../src/db/database.js';
 import { migrations, PAIRED_DEVICES_ROLLBACK_SQL } from '../src/db/migrations.js';
@@ -330,11 +330,11 @@ describe('mobile device pairing (QC-230)', () => {
     await s.client.ai.setKey('new-api', 'fake-relay-0123456789abcdef', 'https://b.example/v1');
     for (const credential of [undefined, old]) {
       expect(
-        await apiError(device.ai.consent('new-api', AI_NOTICE_VERSION, credential)),
+        await apiError(device.ai.consent('new-api', aiNoticeVersion('new-api'), credential)),
       ).toMatchObject({ status: 409, code: 'ai_consent_required' });
     }
     const now = (await onMac('new-api'))?.notice.credential_id;
-    expect((await device.ai.consent('new-api', AI_NOTICE_VERSION, now)).ready).toBe(true);
+    expect((await device.ai.consent('new-api', aiNoticeVersion('new-api'), now)).ready).toBe(true);
 
     // Only the Mac withdraws; agreeing there again names no device.
     expect((await apiError(device.ai.withdrawConsent('openai'))).status).toBe(403);

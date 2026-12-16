@@ -229,6 +229,15 @@
         <a href="app/index.html?view=settings&amp;cat=發布帳號">設定 · 發布帳號</a>
         <a href="app/index.html?view=library&amp;palette=1">⌘K（未輸入）</a>
       </div>
+      <h2>AI 創作、適配、發布（QC-268，已核准）</h2>
+      <div class="states">
+        <a href="ai/index.html">全部畫面</a>
+        <a href="ai/mac.html?work=video&amp;show=idle">Mac · 適配</a>
+        <a href="ai/mac.html?stage=create&amp;work=article&amp;show=empty">Mac · 創作</a>
+        <a href="ai/mac.html?stage=publish&amp;work=video&amp;show=idle">Mac · 發布檢查</a>
+        <a href="ai/phone.html">iPhone</a>
+      </div>
+
       <h2>外出連線（Mac 設定、iPhone）</h2>
       <div class="states">
         <a href="relay/index.html">全部畫面</a>
@@ -258,7 +267,9 @@
           .querySelectorAll('img[data-src]')
           .forEach((i) => (i.src = `${i.dataset.src}-${theme}.jpg`));
         document
-          .querySelectorAll('a[href^="yejian/"], a[href^="app/"], a[href^="relay/"]')
+          .querySelectorAll(
+            'a[href^="yejian/"], a[href^="app/"], a[href^="relay/"], a[href^="ai/"]',
+          )
           .forEach((a) => {
             const u = new URL(a.getAttribute('href'), location.href);
             u.searchParams.set('theme', theme);

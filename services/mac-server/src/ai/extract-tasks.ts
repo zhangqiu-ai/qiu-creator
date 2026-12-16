@@ -15,6 +15,7 @@ import {
   type AiConcreteLanguage,
   type AiCostEstimate,
   type AiJobRecord,
+  type AiProvider,
   type AiTask,
   type CreateAiJobRequest,
   type ExtractCoverChoice,
@@ -348,7 +349,7 @@ export class ExtractAiService {
       input: AiTextInputSchema.parse({
         system: fillSystem(language),
         prompt,
-        max_output_tokens: outputLimit(req.provider, fillOutputTokens(asks)),
+        max_output_tokens: fillLimit(req.provider, asks),
       }),
     };
     const calls = asks.length === 0 ? 0 : 1 + MAX_REWRITES;
@@ -368,9 +369,8 @@ export class ExtractAiService {
       ...request,
       input: { ...request.input, json_schema: fillSchema(asks) },
     });
-    // After an answer was cut off, the others get twice the room.
-    const output =
-      calls === 0 ? 0 : one.max_output_tokens + (calls - 1) * retryLimit(one.max_output_tokens);
+    // All calls of a run share this much (see `run`), however it is spent.
+    const output = calls * one.max_output_tokens;
     // A rewrite also sends back what was written.
     const input =
       (one.input_tokens + images * IMAGE_TOKENS) * calls +
@@ -431,12 +431,19 @@ export class ExtractAiService {
     if (jobId === undefined) throw providerError('invalid_output', 'the analysis was not started');
     const kept = AnalysisStateSchema.safeParse(ctx.job.remoteState);
     const state = kept.success ? kept.data : { started: false };
-    if (state.failed === true) {
-      // The user asked for this job again: so for its analysis (an uploaded file is reused).
-      const { status } = this.ai.get(jobId);
-      if (status === 'failed' || status === 'cancelled') this.ai.retry(jobId);
-      ctx.saveRemoteState({ started: true });
-      state.started = true;
+    // The user agreed to one upload. Running this job again does not repeat it:
+    // it goes on from an analysis made since, or asks for the consent anew.
+    if (
+      state.failed === true &&
+      this.ai.get(jobId).status !== 'succeeded' &&
+      this.material.collect(workId).video === null
+    ) {
+      throw new ProviderError(
+        'source_unavailable',
+        '影片還沒有分析結果。要再上傳一次，請重新確認後再填寫。',
+        undefined,
+        'the upload was confirmed for the first try only',
+      );
     }
     ctx.reportProgress({
       phase: 'analyzing',
@@ -448,9 +455,9 @@ export class ExtractAiService {
         : { work_fields: workTargetsOf(task).map(workProgressOf) }),
       analysis_job_id: jobId,
     });
-    let done: AiJobRecord;
+    let done: AiJobRecord | null;
     try {
-      done = await ctx.waitForJob(jobId);
+      done = state.failed === true ? null : await ctx.waitForJob(jobId);
     } catch (err) {
       // Stopped by the user: so is the upload this job started, not one that was running already.
       if (isAbort(err, ctx.signal) && !ctx.shuttingDown() && state.started) {
@@ -459,7 +466,7 @@ export class ExtractAiService {
       }
       throw err;
     }
-    if (done.status !== 'succeeded') {
+    if (done !== null && done.status !== 'succeeded') {
       ctx.saveRemoteState({ ...state, failed: true });
       throw new ProviderError(
         done.error_code ?? 'unknown',
@@ -525,7 +532,7 @@ export class ExtractAiService {
           system: fillSystem(null),
           prompt: rewritePrompt([ask], this.material.collect(workId).text),
           jsonSchema: fillSchema([ask]),
-          maxOutputTokens: outputLimit(ctx.job.provider, fillOutputTokens([ask])),
+          maxOutputTokens: fillLimit(ctx.job.provider, [ask]),
           signal: ctx.signal,
         },
         ctx.apiKey,
@@ -704,7 +711,9 @@ export class ExtractAiService {
       tries.set(target, kept);
       return kept;
     };
-    let room = outputLimit(ctx.job.provider, fillOutputTokens(asked));
+    let room = fillLimit(ctx.job.provider, asked);
+    // What the estimate promised: an answer cut off gets more room out of it, not on top of it.
+    let left = room * (1 + MAX_REWRITES);
     while (asked.length > 0) {
       if (!sourceIsCurrent()) {
         for (const a of asked) outdated(a.target);
@@ -741,6 +750,7 @@ export class ExtractAiService {
         );
         usage.input_tokens += out.usage.input_tokens;
         usage.output_tokens += out.usage.output_tokens;
+        left -= Math.max(out.usage.output_tokens, out.finish === 'max_tokens' ? room : 0);
         model = out.model;
         // Half an answer can still parse: never use one.
         cut = out.finish === 'max_tokens';
@@ -756,9 +766,10 @@ export class ExtractAiService {
         break;
       }
       ctx.signal.throwIfAborted();
-      if (cut && calls <= MAX_REWRITES) {
+      const last = calls > MAX_REWRITES || left < 2 * fillOutputTokens(asked);
+      if (cut && !last) {
         // Asked again as it was, with more room.
-        room = retryLimit(outputLimit(ctx.job.provider, fillOutputTokens(asked)));
+        room = Math.min(retryLimit(room), left);
         continue;
       }
       const again: typeof rewrites = [];
@@ -781,7 +792,7 @@ export class ExtractAiService {
         const best = closest(a.target, value, violation);
         again.push({ ...a, wrote: shown(best.value), violation: best.violation });
       }
-      if (calls > MAX_REWRITES) {
+      if (last) {
         for (const a of again) {
           const best = tries.get(a.target);
           const { kind, limit, actual } = a.violation;
@@ -812,6 +823,7 @@ export class ExtractAiService {
       for (const a of again) a.target.rewrites = (a.target.rewrites ?? 0) + 1;
       rewrites = again;
       asked = again;
+      room = Math.min(fillLimit(ctx.job.provider, again), left);
     }
 
     // ---- Covers: picked here, no AI ----------------------------------------------
@@ -996,6 +1008,12 @@ function reworkWords(current: string | undefined, words: string): string {
   }
   return current.trim().split(/\s+/).length >= 4 ? current : words;
 }
+
+/** Short texts take little thought (up to about 2,000 tokens a call in use); one cut off gets more. */
+const FILL_THINKING_TOKENS = 4096;
+
+const fillLimit = (provider: AiProvider, asks: readonly FillAsk[]): number =>
+  outputLimit(provider, fillOutputTokens(asks), FILL_THINKING_TOKENS);
 
 /** Shortening works on the words alone. */
 const usesPictures = (mode: FillMode): boolean => mode !== 'shorten';

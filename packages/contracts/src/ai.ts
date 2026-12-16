@@ -50,6 +50,15 @@ export const AI_DEFAULT_MODELS: Readonly<
 export const AI_NOTICE_VERSION = 1;
 
 /**
+ * The notice of one provider. New API's said only text was sent; it is at 2
+ * since pictures go too (QC-266). The others always named pictures, so nobody
+ * is asked about them again.
+ */
+export function aiNoticeVersion(provider: AiProvider): number {
+  return provider === 'new-api' ? AI_NOTICE_VERSION + 1 : AI_NOTICE_VERSION;
+}
+
+/**
  * Which first-use notice applies (QC-043). Clients render it in the interface
  * language from these; the wording is equivalent in every language, so a
  * language switch is not a new notice version and needs no new consent.
@@ -75,7 +84,7 @@ export function aiNoticeTemplate(provider: AiProvider): {
 export function aiConsentNotice(provider: AiProvider): string {
   if (provider === 'new-api') {
     return [
-      '你主動送出的作品文字會傳到你設定的 New API 中轉站，由中轉站轉送給模型供應商。',
+      '你主動送出的作品文字與圖片會傳到你設定的 New API 中轉站，由中轉站轉送給模型供應商。',
       '中轉站和模型供應商可能依各自的設定及條款保留內容。費用依中轉站的計價為準。',
     ].join('\n');
   }
