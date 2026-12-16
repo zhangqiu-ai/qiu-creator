@@ -4,12 +4,6 @@
 
 依 PT-20261216-001。QC-272 交付後開工，只改 apps/mobile；接 QC-266 的契約。
 
-## QC-272: 首頁推薦卡片快速滑動時錯亂
-
-**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** frontend, mobile
-
-後面的卡片蓋住問候語，最前面那張底框被壓扁。疑為動畫途中量到的高度被當成收合高度，待重現證實。
-
 ## QC-265: 盤查創作、適配、發布的 AI 功能缺口
 
 **Priority:** P0 | **Assignee:** qc-test | **Tags:** frontend, backend
