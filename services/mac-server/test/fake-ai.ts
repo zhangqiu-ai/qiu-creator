@@ -29,6 +29,8 @@ export interface StreamScript {
   chunks: readonly string[];
   /** Input of one call to the rewrite tool, after the text. */
   tool?: Record<string, unknown>;
+  /** The tool called; `rewrite_target` when omitted. */
+  toolName?: string;
   model?: string;
   /** Ends cut off at the output limit. */
   cut?: boolean;
@@ -43,7 +45,7 @@ const frame = (data: unknown, event?: string): string =>
 /** QC-208: a streamed success in each provider's SSE wire format. */
 export function streamed(provider: Provider, script: StreamScript): FakeReply {
   const model = script.model ?? 'served-model';
-  const toolName = 'rewrite_target';
+  const toolName = script.toolName ?? 'rewrite_target';
   const args = script.tool === undefined ? undefined : JSON.stringify(script.tool);
   const frames: string[] = [];
   switch (provider) {
@@ -356,6 +358,53 @@ export function ok(provider: Provider, text: string, model = 'served-model'): Fa
             totalTokenCount: 1500,
           },
           modelVersion: model,
+        },
+      };
+  }
+}
+
+/** An answer stopped at the output limit; '' when thinking used all of it. */
+export function cutOff(provider: Provider, text = ''): FakeReply {
+  const { body } = ok(provider, text);
+  const base = body as Record<string, unknown>;
+  switch (provider) {
+    case 'anthropic':
+      return {
+        body: {
+          ...base,
+          content: text === '' ? [] : [{ type: 'text', text }],
+          stop_reason: 'max_tokens',
+        },
+      };
+    case 'openai':
+      return {
+        body: {
+          ...base,
+          status: 'incomplete',
+          ...(text === '' ? { output: [] } : {}),
+          incomplete_details: { reason: 'max_output_tokens' },
+        },
+      };
+    case 'new-api':
+      return {
+        body: {
+          ...base,
+          choices: [
+            { index: 0, message: { role: 'assistant', content: text }, finish_reason: 'length' },
+          ],
+        },
+      };
+    case 'gemini':
+      return {
+        body: {
+          ...base,
+          candidates: [
+            {
+              ...(text === '' ? {} : { content: { role: 'model', parts: [{ text }] } }),
+              finishReason: 'MAX_TOKENS',
+              index: 0,
+            },
+          ],
         },
       };
   }

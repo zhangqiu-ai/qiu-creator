@@ -5,10 +5,18 @@ export interface AiTextRequest {
   model: string;
   system?: string | undefined;
   prompt: string;
+  /** Pictures the prompt is about, in order (QC-266). */
+  images?: readonly AiImage[] | undefined;
   /** JSON Schema: ask for structured output (the adapter uses the provider's native mode). */
   jsonSchema?: Record<string, unknown> | undefined;
   maxOutputTokens: number;
   signal: AbortSignal;
+}
+
+export interface AiImage {
+  mimeType: 'image/jpeg';
+  /** Base64. */
+  data: string;
 }
 
 export interface AiTextResult {
@@ -38,11 +46,11 @@ export interface AiChatRequest {
   context: string;
   messages: readonly { role: 'user' | 'assistant'; text: string }[];
   /**
-   * The one tool the model may call (rewrite the target), or none. The model
-   * decides whether to call it (`auto`): forced tool use is refused by some
+   * The tools the model may call, or none; only its first call counts. The
+   * model decides whether to call one (`auto`): forced tool use is refused by some
    * models, and commands that must rewrite are sent without a tool instead.
    */
-  tool?: AiChatTool | undefined;
+  tools?: readonly AiChatTool[] | undefined;
   maxOutputTokens: number;
   signal: AbortSignal;
 }
@@ -57,13 +65,15 @@ export interface AiChatTool {
 export interface AiChatEvents {
   /** More reply text. */
   text: (delta: string) => void;
-  /** The model started calling the tool (its input is still being written). */
-  toolStarted: () => void;
+  /** The model started calling a tool (its input is still being written). */
+  toolStarted: (name: string) => void;
 }
 
 export interface AiChatResult extends AiTextResult {
   /** The tool's input as the model wrote it (parsed JSON, not yet validated); null without a call. */
   toolInput: unknown;
+  /** The tool it called; null without a call. */
+  toolName: string | null;
 }
 
 /** A file handed to a provider for later prompts (Gemini video, QC-023). */
@@ -87,7 +97,7 @@ export interface AiUploadedFile {
 export interface AIProvider {
   readonly id: AiProvider;
   generateText(request: AiTextRequest, apiKey: string, baseUrl?: string): Promise<AiTextResult>;
-  /** A streamed chat turn with an optional tool (QC-208 頁間). */
+  /** A streamed chat turn with optional tools (QC-208 頁間). */
   streamChat?(
     request: AiChatRequest,
     apiKey: string,
@@ -125,6 +135,30 @@ export class ProviderError extends Error {
     this.name = 'ProviderError';
     this.retryable = RETRYABLE.has(code);
   }
+}
+
+/** `detail` of the `invalid_output` for a chat turn whose tool input was cut off. */
+export const TOOL_CUT_OFF = 'tool input was cut off';
+
+/** Models that think count it in the output limit: a short answer needs this much more room. */
+const THINKING_TOKENS = 8192;
+/** A New API model is unknown, and many refuse a limit over 8,192. */
+const RELAY_SAFE_LIMIT = 8192;
+const ROOMY_MAX = 32_000;
+const HARD_MAX = 64_000;
+
+/**
+ * The output limit to send for an answer of `answer` tokens (QC-266). Only
+ * what is used is paid for; an answer cut off is a call wasted.
+ */
+export function outputLimit(provider: AiProvider, answer: number): number {
+  const cap = provider === 'new-api' ? RELAY_SAFE_LIMIT : ROOMY_MAX;
+  return Math.max(answer, Math.min(answer + THINKING_TOKENS, cap));
+}
+
+/** The limit for the one retry after an answer was cut off. */
+export function retryLimit(limit: number): number {
+  return Math.min(limit * 2, HARD_MAX);
 }
 
 /** Map an HTTP status from a provider to a failure code. */

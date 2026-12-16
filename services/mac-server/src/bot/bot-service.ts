@@ -21,6 +21,8 @@ import {
   type BotMessageRemoval,
   type BotSideEffect,
   ExtractPublishDataResultSchema,
+  NoMaterialDetailsSchema,
+  type ExtractPublishDataRequest,
   type BotPage,
   type BotResolve,
   type BotTask,
@@ -31,6 +33,7 @@ import {
 } from '@qiu-creator/contracts';
 import type { AiService } from '../ai/ai-service.js';
 import type { ExtractAiService } from '../ai/extract-tasks.js';
+import { outputLimit } from '../ai/provider.js';
 import { ALL_SCOPES, type Principal, type TokenService } from '../auth/token-service.js';
 import { runAs } from '../auth/actor-context.js';
 import type { Db } from '../db/database.js';
@@ -845,10 +848,11 @@ export class BotService {
         this.save(r);
         return;
       }
-      if (work.markdown.trim() === '') throw new BotError('原稿沒有正文，請先補上內容。');
       this.db.transaction(() => {
-        const result = this.deps.extract.create(work.id, {
+        // One job and one AI call for every platform (QC-266).
+        const result = this.prepare(work.id, {
           platform,
+          platforms: r.remaining,
           provider: this.provider(r),
           model: r.input.model,
           language: r.input.language,
@@ -856,7 +860,7 @@ export class BotService {
         });
         if (result.in_progress) throw new BotError('這份平台資料正在從其他任務提取，請稍後核對。');
         r.job = result.job.id;
-        add(r, '準備' + platforms[platform] + '資料', '', 'running');
+        for (const p of r.remaining) add(r, '準備' + platforms[p] + '資料', '', 'running');
         this.save(r, 250);
       })();
       return;
@@ -941,7 +945,10 @@ export class BotService {
           model: r.input.model,
           work_id: work?.id,
           source_revision: work?.current_revision_id,
-          input,
+          input: {
+            ...input,
+            max_output_tokens: outputLimit(this.provider(r), input.max_output_tokens),
+          },
         },
         { maxAttempts: 1 },
       );
@@ -1192,27 +1199,45 @@ export class BotService {
     } else if (work) accept(work.id, work.current_revision_id);
     else throw new BotError('請先選擇作品。');
   }
+  private prepare(workId: string, request: ExtractPublishDataRequest) {
+    try {
+      return this.deps.extract.create(workId, request);
+    } catch (err) {
+      if (!(err instanceof ServiceError) || err.code !== 'no_material') throw err;
+      const next = NoMaterialDetailsSchema.safeParse(err.details);
+      throw new BotError(
+        next.success && next.data.next === 'analyze_video'
+          ? '影片還沒有分析，也沒有描述。請先在作品裡分析影片或寫一段描述。'
+          : '原稿沒有正文，請先補上內容。',
+      );
+    }
+  }
   private extracted(r: Run, job: AiJobRecord) {
     this.work(r);
     const result = ExtractPublishDataResultSchema.safeParse(job.result?.json);
-    if (!result.success || result.data.platform !== r.remaining[0])
+    // A job from before QC-266 did the first platform alone.
+    const done = result.success
+      ? (result.data.platforms?.map((p) => p.platform) ?? [result.data.platform])
+      : [];
+    if (!result.success || done.some((p) => !r.remaining.includes(p)))
       throw new BotError('無法確認平台資料，請打開作品核對。');
-    const fields = result.data.fields;
-    const step = r.task.steps.at(-1);
-    const failed = fields.filter(
-      (f) => f.status === 'failed' || f.status === 'pending' || f.status === 'running',
-    );
-    if (step) {
+    const labels = { title: '標題', tags: '標籤', summary: '摘要', cover: '封面' };
+    done.forEach((platform, i) => {
+      const step = r.task.steps.at(i - done.length);
+      if (!step) return;
+      const fields = result.data.fields.filter((f) => (f.platform ?? platform) === platform);
+      const failed = fields.filter(
+        (f) => f.status === 'failed' || f.status === 'pending' || f.status === 'running',
+      );
       step.status = failed.length ? 'failed' : 'succeeded';
-      const labels = { title: '標題', tags: '標籤', summary: '摘要', cover: '封面' };
       step.detail =
         '已填 ' +
         String(fields.filter((f) => f.status === 'written').length) +
         ' 項' +
         (failed.length ? '，未完成 ' + failed.map((f) => labels[f.field]).join('、') : '');
-    }
+    });
     r.job = null;
-    r.remaining.shift();
+    r.remaining = r.remaining.filter((p) => !done.includes(p));
     this.save(r);
   }
   private async check(r: Run) {

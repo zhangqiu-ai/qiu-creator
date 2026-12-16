@@ -3,7 +3,7 @@ import { AiCostEstimateSchema, AiEstimateResponseSchema, AiProviderSchema } from
 import { VideoResolutionSchema } from './ai-video.js';
 import { AiLanguageRequestShape } from './ai-prompts.js';
 import { PLATFORM_COVER_RATIOS } from './ai-images.js';
-import { IdSchema, PlatformSchema, TagSchema, type Platform } from './entities.js';
+import { IdSchema, PlatformSchema, type Platform } from './entities.js';
 import {
   CoverCropSchema,
   PLATFORM_LIMITS,
@@ -382,11 +382,6 @@ export const ExtractEstimateResponseSchema = AiEstimateResponseSchema.extend({
   model_no_vision: z.boolean(),
 });
 export type ExtractEstimateResponse = z.infer<typeof ExtractEstimateResponseSchema>;
-
-/** What one field's structured output looked like before QC-266. */
-export const ExtractTitleOutputSchema = z.object({ title: z.string() });
-export const ExtractSummaryOutputSchema = z.object({ summary: z.string() });
-export const ExtractTagsOutputSchema = z.object({ tags: z.array(TagSchema) });
 
 /** Fields a platform has. */
 export function platformFields(platform: Platform): PublishField[] {
