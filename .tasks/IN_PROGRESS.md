@@ -1,3 +1,9 @@
+## QC-271: 準備作品庫的隔離測試副本
+
+**Priority:** P0 | **Assignee:** qc-release | **Tags:** backend
+
+AI 真實實操用。對原件只讀；副本切斷推播、外出連線、發布帳號與外部資料夾後才能啟動。
+
 ## QC-265: 盤查創作、適配、發布的 AI 功能缺口
 
 **Priority:** P0 | **Assignee:** qc-test | **Tags:** frontend, backend
