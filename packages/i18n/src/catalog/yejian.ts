@@ -20,6 +20,7 @@ export const yejian = defineMessages({
     clearGo: '清除',
     olderLoad: '載入較早的對話',
     emptyTitle: 'AI 陪你改這篇',
+    emptyPublish: '也可以直接交代，例如「標題口語一點」。',
     emptyLead:
       '問它就回評論；說「改」或用 / 指令才會寫進正文，寫入前留快照，隨時能復原。這段對話跟著作品，創作、適配、發布共用。',
     example1: '這篇的開場可以怎麼改？',
@@ -145,6 +146,7 @@ export const yejian = defineMessages({
     clearGo: '清除',
     olderLoad: '载入较早的对话',
     emptyTitle: 'AI 陪你改这篇',
+    emptyPublish: '也可以直接交代，例如“标题口语一点”。',
     emptyLead:
       '问它就回评论；说“改”或用 / 指令才会写进正文，写入前留快照，随时能恢复。这段对话跟着作品，创作、适配、发布共用。',
     example1: '这篇的开场可以怎么改？',
@@ -270,6 +272,7 @@ export const yejian = defineMessages({
     clearGo: 'Clear',
     olderLoad: 'Load earlier messages',
     emptyTitle: 'AI helps you edit this piece',
+    emptyPublish: 'You can also just say it, like “make the title more casual”.',
     emptyLead:
       'Ask and it comments; say “change it” or use a / command and it writes into the text, after a snapshot, always restorable. The conversation follows the work through writing, adapting and publishing.',
     example1: 'How could the opening be better?',

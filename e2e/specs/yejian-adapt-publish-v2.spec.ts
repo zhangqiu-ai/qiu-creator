@@ -7,7 +7,7 @@ import { showSideTab } from '../fixtures/side.js';
 /*
  * QC-216 適配／發布接上頁間 + QC-209 遺留：
  * - 適配欄位聚焦切換頁間目標與快捷動作（標題→/縮短標題、摘要→/縮短摘要、標籤→/補標籤）
- * - 發布工具列檢查晶片打開頁間「檢查發布」結果卡（含定位、去修改、幫我縮短、接著討論），並有 /定位正文 快捷動作
+ * - /檢查發布 的結果卡（去修改、幫我縮短），並有 /定位正文 快捷動作（發布檢查清單見 publish-fix-v2）
  * - 助手回覆中的「第 1 段」可點擊定位到原稿段落
  * - 對話失敗時提供可展開的「技術細節」
  */
@@ -75,7 +75,7 @@ test('QC-216：適配聚焦切換頁間目標與快捷動作、發布檢查結�
     await expect(panel(page).getByRole('button', { name: '/縮短摘要' })).toBeVisible();
   });
 
-  await test.step('發布：檢查晶片在頁間產生結果卡（定位／去修改／縮短／接著討論）與 /定位正文', async () => {
+  await test.step('發布：/檢查發布 產生結果卡（去修改／縮短）與 /定位正文', async () => {
     await page.keyboard.press('Alt+Meta+Digit3');
     await expect(pane(page)).toHaveAttribute('data-mode', 'publish');
     await pane(page)
@@ -86,14 +86,12 @@ test('QC-216：適配聚焦切換頁間目標與快捷動作、發布檢查結�
     await expect(panel(page).getByRole('button', { name: '/檢查發布' })).toBeVisible();
     await expect(panel(page).getByRole('button', { name: '/定位正文' })).toBeVisible();
 
-    await stage(page).getByRole('button', { name: '打開發布檢查' }).click();
+    await panel(page).getByRole('button', { name: '/檢查發布' }).click();
+    await page.keyboard.press('Enter');
     const card = panel(page).locator('.yj-chk').last();
     await expect(card).toContainText('小紅書發布檢查');
     await expect(card.getByRole('button', { name: '幫我縮到 20 字內' })).toBeVisible();
-    await expect(card.getByRole('button', { name: '接著討論' })).toBeVisible();
-
-    await card.getByRole('button', { name: '接著討論' }).click();
-    await expect(input(page)).toBeFocused();
+    await expect(card.getByRole('button', { name: '去修改' }).first()).toBeVisible();
 
     // 幫我縮到 20 字內 writes directly and updates the card.
     upstream.script('anthropic', streamed('anthropic', { chunks: ['阳台种番茄的第一个夏天'] }));

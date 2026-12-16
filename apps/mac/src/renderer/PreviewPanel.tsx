@@ -37,6 +37,7 @@ import { completionOf, gapsOf, overOf, type PublishValues } from './publish/publ
 import { ExtractTools, gapsDetail, gapsLabel, PublishData } from './publish/PublishData.js';
 import { AdaptiveToolbar } from './ui/AdaptiveToolbar.js';
 import { SyncDialog, SyncNotice, type SyncResult } from './publish/SyncDialog.js';
+import { checkRows } from './publish/check-model.js';
 import { CheckChip, PublishCheck } from './publish/PublishCheck.js';
 import { followGap } from './v2-motion.js';
 import { SuggestSession } from './publish/suggest-session.js';
@@ -62,7 +63,6 @@ import type { DraftOptions } from './draft/useDraftSend.js';
 import type { PrefStorage } from './sidebar-prefs.js';
 import { isV2 } from './shell.js';
 import { useSideStore } from './EditorSide.js';
-import { Dialog } from './Dialog.js';
 import { useWorkFrameOf } from './work-v2.js';
 import { createPortal } from 'react-dom';
 import { useSlot } from './slots.js';
@@ -351,7 +351,6 @@ export function PreviewPanel({
     f.ask(work.id),
     f.fieldAsk(work.id),
     f.extractAsk(work.id),
-    f.checklistOpen(work.id),
     f.referenceOpen(work.id),
   ]);
   const mode = v2 ? frame.mode(work.id) : null;
@@ -385,6 +384,7 @@ export function PreviewPanel({
   const slots = {
     tabs: useSlot(v2 ? `v2-platbar-${work.id}` : null),
     deliver: useSlot(v2 ? `v2-publish-acts-${work.id}` : null),
+    checks: useSlot(v2 ? `v2-checks-${work.id}` : null),
   };
   // 發布's 排版 (in 正文's bar) and the deliveries' state (above 發布檢查): elements this draws.
   const [themeSlot, setThemeSlot] = useState<HTMLElement | null>(null);
@@ -754,7 +754,8 @@ export function PreviewPanel({
       { workType: work.type, accounts: platform === 'wechat_mp' ? accounts : null },
     );
   }, [publishing, valuesOf, platform, bodies, models, work.type, accounts]);
-  // 適配's AI (QC-268): one for the panel, so the tabs, the form and the AI inspector agree.
+  const planButtonId = `v2-fix-${work.id}`;
+  // 適配's AI (QC-268; 發布's checklist uses it too): one for the panel, so the tabs, the form and the AI inspector agree.
   const [idle] = useState(() => new ExtractSession(client, work.id, new AiProviders(client)));
   const fill = useFill(
     !v2 || ai === null || sessions === null
@@ -789,7 +790,18 @@ export function PreviewPanel({
           onNotice,
           place: panelRef,
           asked: extractAsk,
-          active: adapt,
+          active: across,
+          ...(publishing
+            ? {
+                checklist: {
+                  ready: slots.checks !== null,
+                  show: () => {
+                    side.show('ai');
+                  },
+                  button: () => document.getElementById(planButtonId),
+                },
+              }
+            : {}),
         },
     ai?.extract ?? idle,
   );
@@ -822,6 +834,16 @@ export function PreviewPanel({
       },
     };
   });
+  const adaptUndo = useCallback(
+    (field: PublishField) => {
+      const revision = statesRef.current.get(platform)?.view.revision ?? 0;
+      void ai?.extract.undoField(platform, field, revision).then((r) => {
+        if (r !== 'done') onNotice(t('publish.undoKept'));
+        toAi.current.refresh();
+      });
+    },
+    [ai, platform, onNotice],
+  );
   useEffect(() => {
     const { adaptAi: value } = toAi.current;
     frame.setAdaptAi(
@@ -834,16 +856,24 @@ export function PreviewPanel({
               const row = toAi.current.fill?.rowOf(field) ?? null;
               if (row !== null) toAi.current.fill?.press(row, 'main', anchor, label, text);
             },
-            undo: (field) => {
-              const revision = statesRef.current.get(platform)?.view.revision ?? 0;
-              void ai?.extract.undoField(platform, field, revision).then((r) => {
-                if (r !== 'done') onNotice(t('publish.undoKept'));
-                toAi.current.refresh();
-              });
-            },
+            undo: adaptUndo,
           },
     );
-  }, [adaptKey, frame, work.id, ai, platform, onNotice]);
+  }, [adaptKey, frame, work.id, adaptUndo]);
+  // The check chip: to the list in the side panel, once it is there.
+  const [seek, setSeek] = useState(false);
+  const checksIn = slots.checks;
+  useEffect(() => {
+    if (!seek || checksIn === null) return;
+    const id = requestAnimationFrame(() => {
+      setSeek(false);
+      checksIn.scrollTop = 0;
+      checksIn.querySelector<HTMLElement>('.pcheck')?.focus();
+    });
+    return () => {
+      cancelAnimationFrame(id);
+    };
+  }, [seek, checksIn]);
   // The text without the title heading: nothing to fill from.
   const bodyEmpty = body !== undefined && body.phone.length === 0;
 
@@ -874,8 +904,8 @@ export function PreviewPanel({
           if (across) {
             // v2 適配 and 發布 (V-03, V-06): each platform says how far its fields are, in words.
             const empty = done !== null && done.filled === 0;
-            const gaps = adapt && v !== null ? gapsOf(p, v) : null;
-            const filling = adapt && isFilling(fill?.run, p);
+            const gaps = v !== null ? gapsOf(p, v) : null;
+            const filling = isFilling(fill?.run, p);
             const state =
               done === null
                 ? ''
@@ -917,7 +947,7 @@ export function PreviewPanel({
                   {gaps?.length === 0 && !filling && <Icon name="check" size={12} />}
                   {state}
                 </span>
-                {/* 適配 names a field that is over; the mark stays for the rest (the text, the images). */}
+                {/* The words name a field that is over; the mark stays for the rest (the text, the images). */}
                 {warn && gaps?.some((g) => g.kind === 'over') !== true && (
                   <span
                     className="pv-tab__mark pv-tab__mark--over"
@@ -1218,14 +1248,10 @@ export function PreviewPanel({
               ? {
                   checkChip: (
                     <CheckChip
-                      check={checklist}
+                      rows={now === null ? [] : checkRows(checklist, now, work.type)}
                       onCheck={() => {
-                        if (work.type !== 'article') {
-                          frame.setChecklistOpen(work.id, true);
-                          return;
-                        }
                         side.show('ai');
-                        frame.askCheck(work.id, platform);
+                        setSeek(true);
                       }}
                     />
                   ),
@@ -1278,37 +1304,36 @@ export function PreviewPanel({
           slots.deliver,
         )}
       {publishing &&
-        work.type !== 'article' &&
         checklist !== null &&
-        frame.checklistOpen(work.id) &&
-        ai !== null && (
-          <Dialog
-            title={t('workV2.checkTitle')}
-            onClose={() => {
-              frame.setChecklistOpen(work.id, false);
+        slots.checks !== null &&
+        fill !== null &&
+        now !== null &&
+        createPortal(
+          <PublishCheck
+            platform={platform}
+            check={checklist}
+            fill={fill}
+            values={now}
+            marksOf={(p) => states.get(p)?.view.field_marks ?? {}}
+            workType={work.type}
+            planButtonId={planButtonId}
+            onGo={(field) => {
+              if (field === null) {
+                frame.setMode(work.id, 'create');
+                return;
+              }
+              frame.setMode(work.id, 'adapt');
+              setFocus((old) => ({ field, n: (old?.n ?? 0) + 1 }));
             }}
-          >
-            <PublishCheck
-              platform={platform}
-              check={checklist}
-              extract={ai.extract}
-              offline={offline}
-              onGoFix={(item) => {
-                frame.setChecklistOpen(work.id, false);
-                const f = item.field;
-                if (f === 'title' || f === 'summary' || f === 'cover' || f === 'tags') {
-                  frame.setMode(work.id, 'adapt');
-                  setFocus((old) => ({ field: f, n: (old?.n ?? 0) + 1 }));
-                } else frame.setMode(work.id, 'create');
-              }}
-              onShorten={(limit) => {
-                void ai.extract.start(platform, aiModel, ['summary'], {
-                  instruction: 'shorten',
-                  targetChars: limit,
-                });
-              }}
-            />
-          </Dialog>
+            onUndo={(field) => {
+              if (field === 'summary' && now.description !== undefined) fill.undoDescription();
+              else adaptUndo(field);
+            }}
+            onConnect={() => {
+              onOpenSettings?.();
+            }}
+          />,
+          slots.checks,
         )}
       {sync !== null && sessions !== null && (
         <SyncDialog

@@ -258,12 +258,12 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     await pickStage(page, '發布');
     await expectStage(page, '發布');
     await expect(pane(page).locator('main')).toBeHidden();
-    // M5 (V-06): 發布檢查 is the chosen platform's items; the status bar gives their counts.
-    // QC-215: the check is the chip in the preview's toolbar (counts in it), not a column or the status bar.
+    // M5 (V-06): 發布檢查 is the chosen platform's items; the chip in the
+    // preview's toolbar says how many are left (QC-215, QC-268), not the status bar.
     await expect(
       pane(page).locator('.v2-stage').getByRole('button', { name: '打開發布檢查' }),
-    ).toContainText(/項建議 · \d+ 項阻塞/);
-    await expect(status(page)).not.toContainText(/項建議/);
+    ).toContainText(/還差 \d+ 項/);
+    await expect(status(page)).not.toContainText(/還差/);
     const stage = pane(page).locator('.v2-stage');
     // QC-223: 正文 is on the left (default) and shows 跟隨; 刷到時 is on the right and hides 跟隨.
     const tabs = stage.getByRole('tablist').first().getByRole('tab');

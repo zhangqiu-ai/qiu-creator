@@ -99,11 +99,9 @@ export class WorkFrameStore {
   private platforms = new Map<string, readonly PlatformReport[]>();
   private current = new Map<string, Platform>();
   private focused = new Map<string, { field: PublishField; seq: number }>();
-  private checkOpen = new Set<string>();
   private refOpen = new Set<string>();
   private asks = new Map<string, { platform: Platform; seq: number }>();
   private fieldAsks = new Map<string, { platform: Platform; field: PublishField; seq: number }>();
-  private checkAsks = new Map<string, { platform: Platform; seq: number }>();
   private checklists = new Map<string, Map<Platform, PublishChecklist>>();
   private commands = new Map<string, EditorCommands>();
   private extracts = new Map<string, number>();
@@ -249,24 +247,6 @@ export class WorkFrameStore {
     return this.fieldAsks.get(workId) ?? null;
   }
 
-  /** 發布's check chip asks 頁間 to run /檢查發布 for `platform` (QC-216). */
-  askCheck(workId: string, platform: Platform): void {
-    this.seq += 1;
-    this.checkAsks.set(workId, { platform, seq: this.seq });
-    this.emit();
-  }
-
-  checkAsk(workId: string): { platform: Platform; seq: number } | null {
-    return this.checkAsks.get(workId) ?? null;
-  }
-
-  takeCheck(workId: string): { platform: Platform; seq: number } | null {
-    const cur = this.checkAsks.get(workId) ?? null;
-    if (cur === null) return null;
-    this.checkAsks.delete(workId);
-    return cur;
-  }
-
   /** Live checklist calculated by PreviewPanel, so 頁間's check card updates as fields change. */
   liveChecklist(workId: string, platform: Platform): PublishChecklist | null {
     return this.checklists.get(workId)?.get(platform) ?? null;
@@ -287,18 +267,6 @@ export class WorkFrameStore {
       }
       byPlat.set(platform, checklist);
     }
-    this.emit();
-  }
-
-  /** 發布檢查 as a dialog, when the work is too narrow for its column (QC-161 M6). */
-  checklistOpen(workId: string): boolean {
-    return this.checkOpen.has(workId);
-  }
-
-  setChecklistOpen(workId: string, open: boolean): void {
-    if (this.checkOpen.has(workId) === open) return;
-    if (open) this.checkOpen.add(workId);
-    else this.checkOpen.delete(workId);
     this.emit();
   }
 
@@ -359,7 +327,6 @@ export class WorkFrameStore {
     this.reports.delete(workId);
     this.platforms.delete(workId);
     this.current.delete(workId);
-    this.checkOpen.delete(workId);
     this.refOpen.delete(workId);
     this.asks.delete(workId);
   }

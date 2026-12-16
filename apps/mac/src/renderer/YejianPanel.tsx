@@ -328,18 +328,14 @@ function CheckCard({
   list,
   live,
   busy,
-  onLocateItem,
   onFixItem,
   onShortenOver,
-  onDiscuss,
 }: {
   list: PublishChecklist;
   live: PublishChecklist | null;
   busy: boolean;
-  onLocateItem: (item: PublishCheckItem) => void;
   onFixItem: (item: PublishCheckItem) => void;
   onShortenOver?: (field: 'title' | 'summary', limit: number) => void;
-  onDiscuss: () => void;
 }) {
   const current = live ?? list;
   const bad = current.items.filter((i) => i.level !== 'ok');
@@ -377,18 +373,6 @@ function CheckCard({
               <b>{checkItemName(item, current.platform)}</b> {checkDetail(item)}
             </span>
             <span className="yj-chkl__a">
-              {item.id !== 'account' && (
-                <button
-                  type="button"
-                  className="ui-btn ui-btn--ghost ui-btn--sm"
-                  onClick={() => {
-                    onLocateItem(item);
-                  }}
-                >
-                  <Icon name="follow" size={12} />
-                  {t('yejian.locate')}
-                </button>
-              )}
               <button
                 type="button"
                 className="ui-btn ui-btn--secondary ui-btn--sm"
@@ -425,9 +409,6 @@ function CheckCard({
             {t('yejian.checkShortenTo', { limit: overField.limit })}
           </button>
         )}
-        <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={onDiscuss}>
-          {t('yejian.discuss')}
-        </button>
       </div>
       <p className="yj-card__note">{t('yejian.checkNote')}</p>
     </div>
@@ -499,7 +480,6 @@ export function YejianPanel(props: YejianPanelProps) {
     f.currentPlatform(workId),
     f.focusedField(workId),
     f.focusedFieldSeq(workId),
-    f.checkAsk(workId)?.seq ?? 0,
     f.liveChecklist(workId, f.currentPlatform(workId) ?? 'xiaohongshu'),
   ]);
   const stage = frame.mode(workId);
@@ -706,19 +686,6 @@ export function YejianPanel(props: YejianPanelProps) {
         return;
     }
   };
-
-  // 發布's check chip or 「N 項阻塞」 asks 頁間 to run /檢查發布 for that platform (QC-216).
-  const checkAskSeq = frame.checkAsk(workId)?.seq ?? 0;
-  useEffect(() => {
-    if (checkAskSeq === 0 || busy) return;
-    const ask = frame.takeCheck(workId);
-    if (ask === null) return;
-    send({
-      text: '',
-      target: { kind: 'variant', platform: ask.platform, field: 'title' },
-      command: { name: 'check_publish' },
-    });
-  }, [checkAskSeq, busy, frame, workId, send]);
 
   const locateParagraph = useCallback(
     (index: number) => {
@@ -1247,7 +1214,6 @@ export function YejianPanel(props: YejianPanelProps) {
           list={list}
           live={frame.liveChecklist(workId, list.platform)}
           busy={busy || block !== null}
-          onLocateItem={openItem}
           onFixItem={openItem}
           onShortenOver={(field) => {
             send({
@@ -1255,10 +1221,6 @@ export function YejianPanel(props: YejianPanelProps) {
               target: { kind: 'variant', platform: list.platform, field },
               command: { name: 'shorten' },
             });
-          }}
-          onDiscuss={() => {
-            setChoice({ kind: 'variant', platform: list.platform, field: 'title' });
-            box.current?.focus();
           }}
         />,
       );
@@ -1292,6 +1254,7 @@ export function YejianPanel(props: YejianPanelProps) {
   return (
     <div className={lead === undefined ? 'yj' : 'yj yj--lead'} onKeyDown={onUndoKey}>
       {lead !== undefined && <div className="yj-lead">{lead}</div>}
+      {stage === 'publish' && <div id={`v2-checks-${workId}`} className="yj-checks" />}
       <div className="yjh" hidden={quiet}>
         <span className="yjh__ctx">{t('yejian.ctx')}</span>
         <Menu modal={false}>
@@ -1371,7 +1334,9 @@ export function YejianPanel(props: YejianPanelProps) {
               {t('yejian.olderLoad')}
             </button>
           )}
-          {empty ? (
+          {empty && stage === 'publish' ? (
+            <p className="yj-empty__lead">{t('yejian.emptyPublish')}</p>
+          ) : empty ? (
             <div className="yj-empty">
               <p className="yj-empty__title">{t('yejian.emptyTitle')}</p>
               <p className="yj-empty__lead">{t('yejian.emptyLead')}</p>

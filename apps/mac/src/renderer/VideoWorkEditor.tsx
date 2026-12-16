@@ -222,6 +222,10 @@ function VideoEditor({
     workFrame().subscribe,
     () => isV2() && workFrame().mode(work.id) === 'adapt',
   );
+  const publishing = useSyncExternalStore(
+    workFrame().subscribe,
+    () => isV2() && workFrame().mode(work.id) === 'publish',
+  );
   const [adopt, setAdopt] = useState<Adopt | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => {
@@ -1157,26 +1161,27 @@ function VideoEditor({
             />
           ),
           // 適配 talks about the video too, under its analysis (QC-268).
-          ai: adapting ? (
-            <PostAiPanel
-              client={client}
-              work={work}
-              session={session}
-              description={draft.markdown}
-              active={active}
-              readOnly={lockedReadOnly}
-              revisionNumber={(id) => numbers.get(id)}
-              about="video"
-              lead={understanding('vw__side')}
-              onLocate={() => {
-                workFrame().setMode(work.id, 'create');
-              }}
-              onOpenSettings={() => onOpenSettings?.()}
-              onNotice={setNotice}
-            />
-          ) : (
-            understanding('panel vw__side')
-          ),
+          ai:
+            adapting || publishing ? (
+              <PostAiPanel
+                client={client}
+                work={work}
+                session={session}
+                description={draft.markdown}
+                active={active}
+                readOnly={lockedReadOnly}
+                revisionNumber={(id) => numbers.get(id)}
+                about="video"
+                {...(adapting ? { lead: understanding('vw__side') } : {})}
+                onLocate={() => {
+                  workFrame().setMode(work.id, 'create');
+                }}
+                onOpenSettings={() => onOpenSettings?.()}
+                onNotice={setNotice}
+              />
+            ) : (
+              understanding('panel vw__side')
+            ),
           ...(pendingProposals > 0
             ? {
                 proposals: (

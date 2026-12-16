@@ -85,8 +85,10 @@ export interface FillHost {
   place: RefObject<HTMLElement | null>;
   /** The AI inspector asked for 補齊 (`take` is true once for each `n`). */
   asked: { n: number; take: () => boolean };
-  /** 適配 is the stage in front. */
+  /** 適配 or 發布 is the stage in front. */
   active: boolean;
+  /** 發布: 補齊 opens from the checklist in the side panel, which is shown first. */
+  checklist?: { ready: boolean; show: () => void; button: () => HTMLElement | null };
 }
 
 type Pop =
@@ -145,6 +147,7 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
   const run = useStore(extract);
   const [pop, setPop] = useState<Pop | null>(null);
   const [busy, setBusy] = useState(false);
+  const [wanted, setWanted] = useState(false);
   const pressing = useRef(false);
   const front = useTabActive();
   const model = host?.model ?? null;
@@ -175,9 +178,30 @@ export function useFill(host: FillHost | null, extract: ExtractSession): Fill | 
 
   const open = () => {
     if (off || !any) return;
+    if (host.checklist !== undefined) {
+      host.checklist.show();
+      setWanted(true);
+      return;
+    }
     const anchor = planAnchor(host.place.current);
     if (anchor !== null) setPop({ kind: 'plan', anchor, only: null });
   };
+  const button = useRef(host?.checklist?.button);
+  useEffect(() => {
+    button.current = host?.checklist?.button;
+  });
+  const listed = host?.checklist?.ready === true;
+  useEffect(() => {
+    if (!wanted || !listed) return;
+    const id = requestAnimationFrame(() => {
+      const anchor = button.current?.() ?? null;
+      setWanted(false);
+      if (anchor !== null) setPop({ kind: 'plan', anchor, only: null });
+    });
+    return () => {
+      cancelAnimationFrame(id);
+    };
+  }, [wanted, listed]);
   const latest = useRef(open);
   useEffect(() => {
     latest.current = open;
@@ -989,6 +1013,61 @@ export function isWriting(fill: Fill | null, field: PublishField): boolean {
   );
 }
 
+/** What AI would do for a field now, in its button's words. */
+export function mainLabel(row: FillRow, workType: WorkType): string {
+  const { field, need } = row;
+  const video = workType === 'video';
+  if (need === 'over' && row.limit !== null)
+    return t(field === 'tags' ? 'fill.shortenTags' : 'fill.shortenChars', { count: row.limit });
+  if (field === 'cover')
+    return t(
+      need === 'empty'
+        ? video
+          ? 'fill.pickFrame'
+          : 'fill.pickCover'
+        : video
+          ? 'fill.nextFrame'
+          : 'fill.nextCover',
+    );
+  if (need === 'empty') return t('fill.fillField');
+  return field === 'tags'
+    ? t('fill.moreTags')
+    : t('fill.improve', { field: fieldName(field, row.platform) });
+}
+
+/** Where AI is with a field while it runs: waiting its turn (`queued`), or what it is doing. */
+export function fieldLive(fill: Fill, row: FillRow): string | null {
+  const r = runOf(fill, row);
+  if (!fill.running || r === null) return null;
+  if (r.status === 'pending' || (r.status === 'running' && fill.run.analysing)) return 'queued';
+  if (r.status !== 'running') return null;
+  return t(
+    row.field === 'cover'
+      ? 'fill.picking'
+      : row.need === 'over'
+        ? 'fill.shortening'
+        : 'fill.writing',
+  );
+}
+
+/** Why this field alone was not written; a stop of the whole run is said above the fields. */
+export function fieldFailed(fill: Fill, row: FillRow): string | null {
+  const r = runOf(fill, row);
+  return !fill.running &&
+    r?.status === 'failed' &&
+    r.error_code !== 'over_limit' &&
+    !HALTS.has(r.error_code ?? '') &&
+    fill.run.failure === null
+    ? t('fill.fieldFailed', { reason: codeWords(r.error_code) })
+    : null;
+}
+
+/** A run of that field alone goes on as it was asked; else the field is asked for again. */
+export function retryField(fill: Fill, row: FillRow, again: () => void): void {
+  if (fill.run.fields.length === 1 && !row.shared) fill.resume();
+  else again();
+}
+
 /**
  * The left of the line under a field: what AI would do for it now, the other ways behind the
  * small arrow, then the field's mark; or where AI is with it.
@@ -1017,37 +1096,25 @@ export function FieldAi({
   const name = fieldName(field, row.platform);
   const r = runOf(fill, row);
   const { off, busy } = fill;
-  if (fill.running && r !== null) {
-    if (r.status === 'pending' || (r.status === 'running' && fill.run.analysing))
-      return <span className="fill-mark">{t('fill.queued')}</span>;
-    if (r.status === 'running')
-      return (
-        <span className="fill-live">
-          <span className="spin fill-spin" aria-hidden="true" />
-          {t(
-            field === 'cover'
-              ? 'fill.picking'
-              : row.need === 'over'
-                ? 'fill.shortening'
-                : 'fill.writing',
-          )}
-        </span>
-      );
-  }
+  const live = fieldLive(fill, row);
+  if (live === 'queued') return <span className="fill-mark">{t('fill.queued')}</span>;
+  if (live !== null)
+    return (
+      <span className="fill-live">
+        <span className="spin fill-spin" aria-hidden="true" />
+        {live}
+      </span>
+    );
   const go = (how: FieldHow, label: string) => {
     if (main.current !== null) fill.press(row, how, main.current, label);
   };
-  if (
-    r?.status === 'failed' &&
-    r.error_code !== 'over_limit' &&
-    !HALTS.has(r.error_code ?? '') &&
-    fill.run.failure === null
-  )
+  const failed = fieldFailed(fill, row);
+  if (failed !== null)
     return (
       <>
         <span className="fill-bad" role="alert">
           <Icon name="alert" size={13} />
-          {t('fill.fieldFailed', { reason: codeWords(r.error_code) })}
+          {failed}
         </span>
         <button
           ref={main}
@@ -1055,8 +1122,9 @@ export function FieldAi({
           className="ui-btn ui-btn--ai ui-btn--sm"
           disabled={off || busy}
           onClick={() => {
-            if (fill.run.fields.length === 1 && !row.shared) fill.resume();
-            else go('main', t('common.retry'));
+            retryField(fill, row, () => {
+              go('main', t('common.retry'));
+            });
           }}
         >
           <Icon name="retry" size={13} />
@@ -1066,24 +1134,7 @@ export function FieldAi({
     );
   const over = row.need === 'over' && row.limit !== null;
   const loud = row.need !== null;
-  const video = workType === 'video';
-  const label = over
-    ? t(field === 'tags' ? 'fill.shortenTags' : 'fill.shortenChars', { count: row.limit ?? 0 })
-    : field === 'cover'
-      ? t(
-          row.need === 'empty'
-            ? video
-              ? 'fill.pickFrame'
-              : 'fill.pickCover'
-            : video
-              ? 'fill.nextFrame'
-              : 'fill.nextCover',
-        )
-      : row.need === 'empty'
-        ? t('fill.fillField')
-        : field === 'tags'
-          ? t('fill.moreTags')
-          : t('fill.improve', { field: name });
+  const label = mainLabel(row, workType);
   const kind = loud ? 'ui-btn--ai' : 'ui-btn--ghost fill-quiet';
   const swap = field === 'cover' && row.need === null;
   const menu = (field === 'title' || field === 'summary') && row.need !== 'empty';
