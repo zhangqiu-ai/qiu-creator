@@ -4,7 +4,10 @@ import { requestStop } from '../src/lib/stopJob.ts';
 import type { AiJobRecord } from '@qiu-creator/contracts';
 import {
   batchKeyName,
+  buildDescriptionRequest,
   buildDocRequest,
+  descriptionAction,
+  descriptionInFillAll,
   buildDraftRequest,
   buildPlanBatches,
   buildTitleRequest,
@@ -438,4 +441,31 @@ void test('a stop request that does not get through is reported, one that finds 
   assert.equal(await requestStop(() => Promise.resolve({}), 'j1', gone), 'ok');
   assert.equal(await requestStop(() => Promise.reject(new Error('gone')), 'j1', gone), 'ok');
   assert.equal(await requestStop(() => Promise.reject(new Error('offline')), 'j1', gone), 'failed');
+});
+
+void test('shortening the shared description is announced and never part of fill-all', () => {
+  const long = '字'.repeat(1010);
+  assert.deepEqual(descriptionAction('', 1000), {
+    kind: 'fill',
+    limit: null,
+    rewritesDraft: false,
+  });
+  assert.deepEqual(descriptionAction(long, 1000), {
+    kind: 'shorten',
+    limit: 1000,
+    rewritesDraft: true,
+  });
+  assert.equal(descriptionAction('短短的一段', 1000).rewritesDraft, true);
+  assert.equal(descriptionInFillAll(''), true);
+  assert.equal(descriptionInFillAll(long), false);
+  assert.equal(descriptionInFillAll('一段话'), false);
+  const req = buildDescriptionRequest({
+    platform: 'xiaohongshu',
+    workRevision: 'r1',
+    hasText: true,
+    shorten: 1000,
+    provider: 'openai',
+  });
+  assert.equal(req.instruction, 'shorten');
+  assert.equal(req.target_chars, 1000);
 });

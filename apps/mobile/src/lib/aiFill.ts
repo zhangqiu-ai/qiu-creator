@@ -174,11 +174,44 @@ export function platformState(
   return { fields, only: { field: first, over: over !== null && over > 0 ? over : null } };
 }
 
+/** Whether the work's own description is a gap on its platform: empty, or past the limit by `over`. */
+export function descriptionGapOf(
+  text: string,
+  limit: number | null,
+): { gap: boolean; over: number } {
+  const n = count(text);
+  if (n === 0) return { gap: true, over: 0 };
+  if (limit !== null && n > limit) return { gap: true, over: n - limit };
+  return { gap: false, over: 0 };
+}
+
+/**
+ * What the AI button under the work's own description (an image post's text) does: write it
+ * when empty, shorten it to the limit when over, else polish it. The last two rewrite the
+ * draft every platform shares, so the screen says so before the press.
+ */
+export function descriptionAction(
+  text: string,
+  limit: number | null,
+): { kind: 'fill' | 'optimize' | 'shorten'; limit: number | null; rewritesDraft: boolean } {
+  const n = count(text);
+  if (n === 0) return { kind: 'fill', limit: null, rewritesDraft: false };
+  if (limit !== null && n > limit) return { kind: 'shorten', limit, rewritesDraft: true };
+  return { kind: 'optimize', limit: null, rewritesDraft: true };
+}
+
+/** 「AI 補齊／修好 N 項」 only ever writes an empty shared description, never rewrites a typed one. */
+export function descriptionInFillAll(text: string): boolean {
+  return count(text) === 0;
+}
+
 /** The request that writes the work's own description (image works; 小紅書 posts it), shared by every platform. */
 export function buildDescriptionRequest(input: {
   platform: Platform;
   workRevision: string;
   hasText: boolean;
+  /** Shorten to this many characters (explicit, one press). */
+  shorten?: number | null | undefined;
   provider: AiProvider;
   model?: string | undefined;
   language?: ExtractPublishDataRequest['language'];
@@ -188,7 +221,11 @@ export function buildDescriptionRequest(input: {
     targets: [],
     work_fields: ['description'],
     base_revision: input.workRevision,
-    ...(input.hasText ? { instruction: 'optimize' as const, explicit: true } : {}),
+    ...(input.shorten !== undefined && input.shorten !== null
+      ? { instruction: 'shorten' as const, explicit: true, target_chars: input.shorten }
+      : input.hasText
+        ? { instruction: 'optimize' as const, explicit: true }
+        : {}),
     provider: input.provider,
     ...(input.model !== undefined ? { model: input.model } : {}),
     ...(input.language !== undefined ? { language: input.language } : {}),

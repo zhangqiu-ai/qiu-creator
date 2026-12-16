@@ -1,3 +1,4 @@
+import { fillTemplate } from './template.ts';
 import { getLocale, type Locale } from './index.ts';
 
 // All three languages sit together so a missing one is a type error.
@@ -37,6 +38,16 @@ const messages = {
     'Not done yet; tap Fix',
   ],
   pubOtherOk: ['已處理', '已处理', 'Done'],
+  pubAllGoodAdvice: [
+    '都填好了 · {count} 項建議',
+    '都填好了 · {count} 项建议',
+    'All set · {count|suggestion|suggestions}',
+  ],
+  pubAdviceCanPublish: [
+    '正文比建議的字數長，仍可照發。',
+    '正文比建议的字数长，仍可照发。',
+    'The body is longer than suggested; you can still publish as is.',
+  ],
   pubAllGood: ['都好了', '都好了', 'All good'],
   fillOthers: ['AI 補齊其他平台', 'AI 补齐其他平台', 'Fill the other platforms'],
   fillAllDone: ['已補齊', '已补齐', 'All filled'],
@@ -70,6 +81,11 @@ const messages = {
     '寫進原稿，各平台共用',
     '写进原稿，各平台共用',
     'Saved in the draft, shared by every platform',
+  ],
+  descRewrites: [
+    '會改原稿，各平台共用',
+    '会改原稿，各平台共用',
+    'Changes the draft, shared by every platform',
   ],
   descPlaceholder: ['寫幾句話介紹這組圖片', '写几句话介绍这组图片', 'A few lines about this set'],
   coverNeedImage: [
@@ -399,7 +415,7 @@ const messages = {
 type Key = keyof typeof messages;
 
 type Fields<S extends string> = S extends `${string}{${infer Name}}${infer Rest}`
-  ? Name | Fields<Rest>
+  ? (Name extends `${infer Base}|${string}` ? Base : Name) | Fields<Rest>
   : never;
 type Params<K extends Key> = Fields<(typeof messages)[K][number]>;
 
@@ -412,7 +428,7 @@ export function af<K extends Key>(
 ): string {
   const text = messages[key][index[getLocale()]];
   const values: Record<string, string | number> | undefined = args[0];
-  return values ? text.replace(/\{(\w+)\}/gu, (_, name: string) => String(values[name])) : text;
+  return values === undefined ? text : fillTemplate(text, values);
 }
 
 /** What a failed run says, by its error key. */
