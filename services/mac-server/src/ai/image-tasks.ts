@@ -25,7 +25,7 @@ import {
   type WorkAiJobResponse,
   type WorkDetail,
 } from '@qiu-creator/contracts';
-import { parseWorkSource, writeWorkSource } from '@qiu-creator/domain';
+import { bodyStart, writeWorkSource } from '@qiu-creator/domain';
 import sharp from 'sharp';
 import type { AssetLibrary } from '../assets/asset-library.js';
 import type { AssetService } from '../assets/asset-service.js';
@@ -178,10 +178,14 @@ export class ImageAiService {
   } {
     const req = AiImageRequestSchema.parse(body);
     const work = this.works.get(workId);
-    if (work.type !== 'article') {
-      throw new ServiceError(400, 'validation_error', 'AI images are for articles', {
-        field: 'type',
-      });
+    // A 貼圖 takes pictures to go among its own; its cover is one of those.
+    if (work.type !== 'article' && !(work.type === 'image' && req.purpose === 'image')) {
+      throw new ServiceError(
+        400,
+        'validation_error',
+        'AI images are for articles, and pictures for image works',
+        { field: work.type === 'image' ? 'purpose' : 'type' },
+      );
     }
     if (work.storage_mode === 'external') {
       throw new ServiceError(
@@ -457,6 +461,12 @@ export class ImageAiService {
     body: AiImageKeepRequest,
   ): Promise<AiImageKeepResponse> {
     const req = AiImageKeepRequestSchema.parse(body);
+    // An image work's pictures are its `images`, never in its description.
+    if (req.placement.type !== 'library' && this.works.get(workId).type !== 'article') {
+      throw new ServiceError(400, 'validation_error', 'only articles take an image in the text', {
+        field: 'placement',
+      });
+    }
     const { job, candidate } = this.candidate(jobId, req.index, workId, true);
     // Check the base before anything is copied, so a stale keep leaves no files behind.
     const current = this.works.get(workId);
@@ -707,14 +717,14 @@ async function writeCandidate(
  * holding `offset` (never inside the front matter).
  */
 export function insertImage(markdown: string, offset: number, src: string, alt?: string): string {
-  const bodyStart = markdown.length - parseWorkSource(markdown).body.length;
+  const top = bodyStart(markdown);
   const label = (alt ?? '').replace(/[[\]\n\r]/g, ' ').trim();
   const target = /[\s()<>]/.test(src) ? `<${src}>` : src;
   const image = `![${label}](${target})\n`;
-  if (offset <= bodyStart) {
+  if (offset <= top) {
     // At the top of the body: right after the front matter.
-    const rest = markdown.slice(bodyStart).replace(/^\n+/, '');
-    return `${markdown.slice(0, bodyStart)}${image}${rest === '' ? '' : `\n${rest}`}`;
+    const rest = markdown.slice(top).replace(/^\n+/, '');
+    return `${markdown.slice(0, top)}${image}${rest === '' ? '' : `\n${rest}`}`;
   }
   const lineEnd = markdown.indexOf('\n', Math.min(offset, markdown.length));
   const at = lineEnd === -1 ? markdown.length : lineEnd;

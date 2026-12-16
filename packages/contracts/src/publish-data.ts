@@ -259,6 +259,12 @@ export const ExtractFieldResultSchema = z.object({
   actual: z.number().int().nonnegative().optional(),
   /** How often this field was sent back for a rewrite. */
   rewrites: z.number().int().nonnegative().optional(),
+  /**
+   * 抖音 and 視頻號 descriptions of a work whose own ends with the credits or
+   * licence of its music: `added` as they are, or `left_out` (no room within the
+   * platform's limit, or the author gave the text). Say so when left out.
+   */
+  credits: z.enum(['added', 'left_out']).optional(),
   /** QC-268, conversation only: the author gave this text, and it had to be shortened to fit. */
   shortened: z.boolean().optional(),
 });

@@ -40,17 +40,45 @@ export function resolveLanguage(input: {
   return { language: input.interfaceLanguage ?? FALLBACK_LANGUAGE, source: 'interface' };
 }
 
-const CREDIT =
-  /^(?:(?:配[樂乐]|音[樂乐]|歌曲|BGM|Music|Credits?|素材來源|素材来源)\s*[:：]|.*\b(?:CC BY|CC0|Licensed under)\b)/i;
+const LABEL = '(?:配[樂乐]|音[樂乐]|歌曲|BGM|Music|Credits?|素材來源|素材来源)\\s*[:：]';
+const LICENCE = '\\b(?:CC BY|CC0|Licensed under)\\b';
+const CREDIT = new RegExp(`^(?:${LABEL}|.*${LICENCE})`, 'i');
+const LABELLED = new RegExp(`^${LABEL}`, 'i');
+/** Words, then the credits on the same line: 「……隨手就有。配樂：… CC BY 4.0」. */
+const INLINE = [
+  new RegExp(`^(.*?[。！？!?；;\\s])(${LABEL}.*${LICENCE}.*)$`, 'i'),
+  new RegExp(`^(.*[。！？])\\s*([^。！？]*${LICENCE}.*)$`, 'i'),
+];
 
-/** A description without the credit and licence lines it ends with, and those lines. */
+/** A description without the credits and licence it ends with, and those. */
 export function splitCredits(text: string): [string, string] {
   const lines = text.trimEnd().split('\n');
   let end = lines.length;
-  while (end > 0 && CREDIT.test((lines[end - 1] ?? '').trim())) end -= 1;
-  const own = lines.slice(0, end).join('\n').trim();
+  let before = '';
+  const credits: string[] = [];
+  while (end > 0) {
+    const line = (lines[end - 1] ?? '').trim();
+    if (!CREDIT.test(line)) break;
+    end -= 1;
+    const inline = LABELLED.test(line)
+      ? null
+      : INLINE.map((r) => r.exec(line)).find((m) => m !== null);
+    credits.unshift(inline?.[2] ?? line);
+    if (inline?.[1] !== undefined) {
+      before = inline[1];
+      break;
+    }
+  }
+  const own = [...lines.slice(0, end), before].join('\n').trim();
   // Nothing but credits: then they are the text.
-  return own === '' ? [text, ''] : [own, lines.slice(end).join('\n').trim()];
+  return own === '' ? [text, ''] : [own, credits.join('\n').trim()];
+}
+
+/** Words with the credits after them; ones the model wrote itself are not doubled. */
+export function withCredits(text: string, credits: string): string {
+  const body = text.replace(credits, '').trim();
+  const [own] = splitCredits(body);
+  return `${own}\n\n${credits}`;
 }
 
 /**
@@ -70,7 +98,7 @@ export const prose = (text: string): string =>
 export function languageRule(language: AiConcreteLanguage, source = '原文'): string {
   switch (language) {
     case 'zh-Hans':
-      return `一律使用简体中文输出，即使${source}是繁體中文或其他語言；人名、品牌、網址與 Markdown 語法照原樣保留。`;
+      return `一律使用简体中文输出，用中国大陆的说法（文件、文件夹、硬盘、项目、信息、存储，不写档案、资料夹、硬碟、专案、资讯、储存），即使${source}是繁體中文或其他語言；人名、品牌、網址與 Markdown 語法照原樣保留。`;
     case 'zh-Hant':
       return `一律使用繁體中文輸出，即使${source}是简体中文或其他語言；人名、品牌、網址與 Markdown 語法照原樣保留。`;
     case 'en':

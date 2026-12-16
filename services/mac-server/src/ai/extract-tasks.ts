@@ -10,7 +10,6 @@ import {
   PLATFORM_RULES,
   platformFields,
   PublishFieldValueSchema,
-  WORK_TEXT_RULES,
   charCount,
   TagSchema,
   type AiBudgetStatus,
@@ -62,7 +61,7 @@ import {
   type Slot,
   type TextField,
 } from './fill-prompts.js';
-import { prose, resolveLanguage, splitCredits } from './language.js';
+import { prose, resolveLanguage, splitCredits, withCredits } from './language.js';
 import {
   isAbort,
   outputLimit,
@@ -109,6 +108,7 @@ type Patch = Partial<
     | 'actual'
     | 'over_target'
     | 'shortened'
+    | 'credits'
   >
 >;
 
@@ -411,6 +411,34 @@ export class ExtractAiService {
     });
   }
 
+  /**
+   * A description without its music's credits and licence, and those lines: its
+   * own, or for 抖音 and 視頻號 the ones the work's description ends with.
+   */
+  private credited(work: WorkDetail, slot: Slot, text: string): [string, string] {
+    const credits =
+      slot.field === 'summary' && slot.platform !== 'wechat_mp'
+        ? splitCredits(work.description ?? '')[1]
+        : '';
+    if (slot.field !== 'description' && credits === '') return [text, ''];
+    const [own, its] = splitCredits(text);
+    return [own, credits === '' ? its : credits];
+  }
+
+  /** Takes the credits' room out of the limit; false when that leaves none for words. */
+  private reserve(ask: FillAsk, credits: string, wanted?: number): boolean {
+    const hard = (ruleOf(ask)?.max ?? Infinity) - charCount(credits) - 2;
+    if (hard < MIN_WORDS) return false;
+    ask.credits = true;
+    // A length asked for is the whole text's, unless that leaves no room for words.
+    const rest = wanted === undefined ? Infinity : wanted - charCount(credits) - 2;
+    const max =
+      wanted === undefined ? (ask.maxChars ?? Infinity) : rest < MIN_WORDS ? wanted : rest;
+    const limit = Math.min(max, hard);
+    if (limit !== Infinity) ask.maxChars = limit;
+    return true;
+  }
+
   private ask(
     work: WorkDetail,
     slot: Slot,
@@ -552,8 +580,11 @@ export class ExtractAiService {
     usage: AiTextResult['usage'];
   }> {
     const usage = { input_tokens: 0, output_tokens: 0 };
-    const base: FillAsk = { platform, field, mode: 'fill', workType: this.works.get(workId).type };
-    let value = cleanValue(base, written, undefined);
+    const work = this.works.get(workId);
+    const base: FillAsk = { platform, field, mode: 'fill', workType: work.type };
+    const [words, found] = this.credited(work, base, shown(written));
+    const credits = found !== '' && this.reserve(base, found) ? found : '';
+    let value = cleanValue(base, credits === '' ? written : words, undefined);
     let violation = problemOf(base, value, undefined);
     for (let n = 0; n < MAX_REWRITES && violation !== null; n += 1) {
       const ask: RewriteAsk = { ...base, wrote: shown(value), violation };
@@ -582,7 +613,12 @@ export class ExtractAiService {
       value = next;
       violation = left;
     }
-    return { value, violation, refused: violation !== null && refusal(base, violation), usage };
+    return {
+      value: credits === '' ? value : withCredits(shown(value), credits),
+      violation,
+      refused: violation !== null && refusal(base, violation),
+      usage,
+    };
   }
 
   private async run(
@@ -705,7 +741,8 @@ export class ExtractAiService {
     };
     const save = async (target: Target, value: string | string[], marks: Patch = {}) => {
       if (target.platform !== 'work') {
-        await write(target, value, marks);
+        const credits = kept.has(target) ? 'added' : leftOut.has(target) ? 'left_out' : null;
+        await write(target, value, { ...marks, ...(credits === null ? {} : { credits }) });
         return;
       }
       if (!sourceIsCurrent()) {
@@ -738,9 +775,10 @@ export class ExtractAiService {
     };
     // Who made the music and under which licence is not the AI's to reword or lose.
     const kept = new Map<Target, string>();
+    const leftOut = new Set<Target>();
     const whole = (target: Target, value: string | string[]) => {
       const credits = kept.get(target);
-      return credits === undefined ? value : `${shown(value)}\n\n${credits}`;
+      return credits === undefined ? value : withCredits(shown(value), credits);
     };
     const work = this.works.get(workId);
     for (const t of targets) {
@@ -756,6 +794,9 @@ export class ExtractAiService {
           undefined,
         );
         const violation = problemOf(own, value, undefined);
+        const [, credits] = this.credited(work, slot, '');
+        // Their own words are not added to; only said when the credits are missing.
+        if (credits !== '' && !given.text.includes(credits)) leftOut.add(t);
         if (violation === null || !refusal(own, violation)) {
           set(t, { status: 'running' });
           await save(t, value);
@@ -776,16 +817,11 @@ export class ExtractAiService {
         set(t, { status: 'unchanged', reason: 'no_value' });
         continue;
       }
-      const [own, credits] = t.field === 'description' ? splitCredits(current) : [current, ''];
+      const [own, credits] = this.credited(work, slot, current);
       const ask = this.ask(work, slot, mode, task.target_chars, own);
       if (credits !== '') {
-        kept.set(t, credits);
-        const limit = WORK_TEXT_RULES.description.max ?? Infinity;
-        const room = Math.min(task.target_chars ?? limit, limit) - charCount(credits) - 2;
-        ask.maxChars = Math.max(
-          Math.min(task.target_chars === undefined ? (ask.maxChars ?? room) : room, room),
-          1,
-        );
+        if (this.reserve(ask, credits, task.target_chars)) kept.set(t, credits);
+        else leftOut.add(t);
       }
       asked.push({ ...ask, target: t });
       set(t, { status: 'running' });
@@ -811,13 +847,16 @@ export class ExtractAiService {
       }
       const { limit, actual } = best.violation;
       const value = whole(a.target, best.value);
-      const over = limit === null ? {} : { limit, actual };
+      // As the platform counts it, the credits included.
+      const extra = charCount(kept.get(a.target) ?? '');
+      const more = extra === 0 ? 0 : extra + 2;
+      const over = limit === null ? {} : { limit: limit + more, actual: actual + more };
       if (refusal(a, best.violation)) {
         set(a.target, {
           status: 'failed',
           error_code: 'over_limit',
           candidate: shown(value),
-          actual,
+          actual: actual + more,
           ...over,
         });
       } else {
@@ -1147,6 +1186,9 @@ const FILL_THINKING_TOKENS = 4096;
 const fillLimit = (provider: AiProvider, asks: readonly FillAsk[]): number =>
   outputLimit(provider, fillOutputTokens(asks), FILL_THINKING_TOKENS);
 
+/** Fewer characters than this say nothing: credits that leave no more are left out. */
+const MIN_WORDS = 10;
+
 /** Tries again when the provider has no room just now. */
 const MAX_BUSY = 2;
 
@@ -1237,10 +1279,9 @@ function cleanValue(
   raw: unknown,
   language: AiConcreteLanguage | null | undefined,
 ): string | string[] {
-  const other = { 'zh-Hans': 'zh-Hant', 'zh-Hant': 'zh-Hans' } as const;
-  // Text in the right script already stays as written: 陽台 is not to become 陽臺.
+  // Simplified is one form a word; in Traditional text already right stays: 陽台, not 陽臺.
   const script = (text: string): string =>
-    (language === 'zh-Hans' || language === 'zh-Hant') && detectLanguage(text) === other[language]
+    language === 'zh-Hans' || (language === 'zh-Hant' && detectLanguage(text) === 'zh-Hans')
       ? convertPlain(text, language)
       : text;
   if (slot.field === 'tags') {

@@ -240,6 +240,26 @@ describe('優化標題、AI 縮短 (QC-161 G4)', () => {
     expect(fake.for('openai')).toHaveLength(1);
   });
 
+  it('optimize that comes back as it was writes nothing and is not asked again', async () => {
+    const { s, fake } = await start();
+    const work = await article(s);
+    const before = await s.client.variants.patch(work.id, 'douyin', {
+      base_revision: 0,
+      title: 'Kyoto in red',
+    });
+    fake.script('openai', json({ title: 'Kyoto in red' }));
+    const same = await extract(s, work.id, {
+      platform: 'douyin',
+      fields: ['title'],
+      instruction: 'optimize',
+    });
+    expect(same.fields[0]).toMatchObject({ status: 'unchanged', reason: 'same' });
+    expect(fake.for('openai')).toHaveLength(1);
+    expect(JSON.stringify(fake.for('openai')[0])).toContain('至少要有一處實際改進');
+    const now = await s.client.variants.get(work.id, 'douyin');
+    expect([now.revision, now.field_marks.title]).toEqual([before.revision, 'user']);
+  });
+
   it('智能完善 still skips the user’s fields; explicit fill writes one, unless it changed after asking', async () => {
     const { s, fake } = await start();
     const work = await article(s);

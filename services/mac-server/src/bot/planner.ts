@@ -212,7 +212,9 @@ export function describeCheck(c: PublishChecklist): string {
         i.code === 'no_account'
           ? '未設定'
           : i.code === 'missing'
-            ? '缺少'
+            ? i.placeholders === undefined
+              ? '缺少'
+              : '有 ' + String(i.placeholders) + ' 處待補充'
             : i.code === 'cover_not_image'
               ? '需要圖片'
               : i.limit !== null

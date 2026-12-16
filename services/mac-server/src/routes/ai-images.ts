@@ -33,7 +33,7 @@ const errorResponses = {
 };
 
 /**
- * AI images on an article (QC-070), owner token only. Generating queues an AI
+ * AI images for an article or an image work (QC-070), owner token only. Generating queues an AI
  * job (cancel / retry with `POST /api/v1/ai/jobs/:id/cancel|retry`, progress
  * through `ai_job.*` events); its candidates wait in a temporary cache until
  * kept or discarded.

@@ -343,7 +343,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | POST | `/api/v1/ai/jobs/:id/cancel`、`/retry` | 取消排隊或進行中的任務（中止供應商請求）；重跑失敗或已取消的任務 |
 | GET | `/api/v1/ai/usage?month=YYYY-MM` | 各供應商的 token 與估算費用、本月提醒狀態；`unpriced_jobs` 是有用量但沒有價格的任務數，費用不在 `cost_usd` 裡（QC-057） |
 | POST | `/api/v1/works/:id/ai/suggestions` | 四平台標題／簡介／標籤候選（202，AI 任務）；可選 `direction`（`casual` 更口語、`numbers` 帶數字、`question` 提問式）讓標題候選偏向某個方向，沒帶照舊，「換一批」就是同一請求再送一次（QC-138）；不寫入任何東西；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key` |
-| POST | `/api/v1/works/:id/ai/extract` | AI 填寫發布資料：一個或多個平台的標題、摘要／描述、標籤（AI，守平台規則）與封面（從作品的圖或影片挑），直接寫入但不碰使用者改過的欄位；202，AI 任務，進度逐欄回報；沒有素材回 409 `no_material`；支援 `Idempotency-Key`（QC-138、QC-266）。`instruction: optimize／shorten`（＋`target_chars`）、`another` 與 `explicit` 是使用者在單一欄位上按的 AI，會寫入手改過的欄位（QC-161 G4） |
+| POST | `/api/v1/works/:id/ai/extract` | AI 填寫發布資料：一個或多個平台的標題、摘要／描述、標籤（AI，守平台規則）與封面（從作品的圖或影片挑），直接寫入但不碰使用者改過的欄位；202，AI 任務，進度逐欄回報；沒有素材回 409 `no_material`；支援 `Idempotency-Key`（QC-138、QC-266）。`instruction: optimize／shorten`（＋`target_chars`）、`another` 與 `explicit` 是使用者在單一欄位上按的 AI，會寫入手改過的欄位（QC-161 G4）。影片或貼圖作品的描述若以配樂、授權說明結尾，抖音與視頻號的描述由程式原樣附上同一段：不交給模型寫，字數先從上限扣掉，欄位結果 `credits: added`；放不下，或文字是作者自己給的，就不附並標 `left_out`。公眾號摘要不附 |
 | POST | `/api/v1/works/:id/ai/extract/estimate` | 同樣的 body 最多會花多少（含兩次重寫）與會用到的素材；不送出任何內容（QC-266） |
 | POST | `/api/v1/works/:id/ai/rewrite` | 改寫候選：潤色、縮寫、擴寫、語氣、自訂指令；全文或選取範圍（202，AI 任務）；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key`。`mode: draft`：空白文章用 AI 起草，任務成功時由伺服器直接寫入（QC-161 G9）。`mode: continue`（QC-268 接著往下寫）：從正文結尾續寫，`text` 只有新寫的部分、`range` 是結尾的空範圍，`full_markdown` 是接好的全文，用 accept 寫入；任務裡記成 `mode: custom` 加 `continues: true`，舊版 App 才能解析。`target_chars`（50–5000，起草與續寫）是大約字數，不是上限 |
 | POST | `/api/v1/works/:id/ai/rewrite/estimate` | 同樣的 body 最多會花多少（含截斷重試）與本月預算；不送出任何內容（QC-268） |
@@ -1023,6 +1023,7 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
 - **用途：** 空白的文章用 AI 起草第一版。請求是 `POST …/ai/rewrite`，帶 `mode: 'draft'`，可選 `instruction` 與 `base_revision`。
 - **為什麼另成一種模式：** `draft` 是 `RewriteJobModeSchema` 多出來的值，選單用的 `RewriteModeSchema` 不變，App 的改寫選單不會出現它。
 - **輸入：** 作品標題加上補充指令。提示裡沒有 `<原文>`，語言依標題和指令判斷。
+- **長度與字體：** 帶 `target_chars` 時，提示寫明總字數、段數（每段約 150 字）與上限 1.15 倍。寫入前把文字統一成任務語言的字體（繁簡）；改寫與接著寫也一樣，但原文本來就混用兩種字體時不動。
 - **限制：**
   - 只限文章，而且 Markdown 只有空白字元時才接受。
   - 不接受 `selection`、`tone`、`prompt_id`；`base_revision` 只給 draft 用，其他改寫帶它回 400。
@@ -1066,7 +1067,7 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
   - `publishChecklist(platform, values, {workType, accounts})` 是純函式，App 用輸入中的值計算，`GET …/variants/:platform/checklist` 用存檔的值計算。
   - 項目依平台和作品類型產生：小紅書沒有摘要；只有公眾號文章有交付動作 `wechat_draft`，也只有它有帳號項。
   - 每項有 `level`：
-    - `blocking`：交付時一定會被拒絕的情況，`blocks` 列出它擋住的交付動作；
+    - `blocking`：交付時一定會被拒絕的情況，`blocks` 列出它擋住的交付動作；標題、描述／摘要或正文還有起草留下的「【待補充：…】」（繁簡都認）時，四個平台都列為 `blocking`，`code` 沿用 `missing`（舊版手機只認得既有代碼），另帶 `placeholders`＝幾處。只有作者能補，介面給「去修正」，不給 AI 修復；`POST …/publications` 也以 400 `validation_error`（`details.placeholders`）拒絕；
     - `suggestion`：參考值，或可以留空的欄位；
     - `unverified`：上限沒有可核對的來源，例如抖音、視頻號的描述（`PLATFORM_LIMITS[*].unverified`）；
     - `ok`。
@@ -1261,7 +1262,7 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 | 停止 | `POST /api/v1/ai/jobs/:id/cancel`（沿用 AI 任務取消） | 主權杖 |
 | 清空 | `DELETE /api/v1/works/:id/conversation`：只刪對話，進行中的回覆先停；作品不動 | 主權杖 |
 
-送出時帶 `target`（`body` 的 `full`／`range`／`paragraph`，或 `variant` 的平台與欄位）、`base_revision`（作品版本），平台欄位另帶 `variant_revision`；`idempotency_key` 必填，規則同「冪等鍵」：同鍵同內容回原訊息的**目前**狀態並帶 `Idempotent-Replayed: true`，同鍵不同內容 422。作品在最近刪除時回 409 `work_in_trash`。
+送出時帶 `target`（`body` 的 `full`／`range`／`paragraph`，或 `variant` 的平台與欄位）、`base_revision`（作品版本），平台欄位另帶 `variant_revision`；`idempotency_key` 必填，規則同「冪等鍵」：同鍵同內容回原訊息的**目前**狀態並帶 `Idempotent-Replayed: true`，同鍵不同內容 422。作品在最近刪除時回 409 `work_in_trash`。 `full` 只指 front matter 之後的文字（貼圖、視頻就是描述）：front matter 不當改寫目標，寫回時一字不動；`result.range` 也從那裡開始。貼圖、視頻的 `range`／`paragraph` 落在 front matter 內回 400。
 
 **一輪回覆：** 送出在同一個交易裡存作者訊息、建立 `action: conversation` 的 AI 任務（`maxAttempts: 1`：串流過的文字不重跑），再存 `streaming` 的回覆。任務執行器每次都從資料庫重建請求，重新開始時文字清空。
 
@@ -2299,6 +2300,8 @@ Claude Desktop（`~/Library/Application Support/Claude/claude_desktop_config.jso
 ## AI 圖片與封面生成（QC-070）
 
 New API 的 `POST {base_url}/images/generations`（OpenAI 相容）。只在使用者按下時送出，沿用 New API 的首次使用告知（consent）。
+
+文章可用 `image` 與 `cover`；貼圖作品只可用 `image`，圖進素材庫並回 `asset_id`，由介面存進 `images`，`keep` 只接受 `library`。視頻作品不可用，其他組合都回 400 `validation_error`。
 
 | 方法 | 路徑 | 說明 |
 | --- | --- | --- |
