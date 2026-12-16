@@ -1,3 +1,4 @@
+import { ScriptedMemory, plan as readPlan } from './semantic-fixture.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -29,7 +30,9 @@ async function start(home = temp(), runAI = true) {
   const fake = new FakeAiServer();
   await fake.start();
   fakes.push(fake);
+  const memoryModel = new ScriptedMemory();
   const server = await startTestServer({
+    memoryModel,
     home,
     ai: { start: runAI, baseUrls: fake.baseUrls(), retryBaseMs: 10, pollMs: 10 },
   });
@@ -44,7 +47,7 @@ async function start(home = temp(), runAI = true) {
     platform: 'ios',
   });
   const phone = createClient({ baseUrl: server.baseUrl, token: paired.token });
-  return { server, client, phone, fake };
+  return { server, client, phone, fake, memoryModel };
 }
 function send(text: string) {
   return { text, idempotency_key: randomUUID(), provider: 'openai' as const };
@@ -70,7 +73,7 @@ async function wait(s: TestServer, t: BotTask) {
   throw new Error('Delegation did not progress');
 }
 it('completes a phone draft and publication fields, then continues the same work from Mac', async () => {
-  const { server, client, phone, fake } = await start();
+  const { server, client, phone, fake, memoryModel } = await start();
   fake.script(
     'openai',
     json({ ...plan, prepare: true, platforms: ['wechat_mp'] }),
@@ -95,6 +98,7 @@ it('completes a phone draft and publication fields, then continues the same work
     title: '一條河',
     summary: '水往東流。',
   });
+  memoryModel.plans.push(readPlan({ previous_work: true }));
   const next = await wait(server, await client.bot.send(send('請把這篇改寫得再短些')));
   expect(next).toMatchObject({ status: 'succeeded', work_id: id });
   expect((await phone.works.get(id)).markdown).toBe('東流。');
@@ -195,6 +199,7 @@ it('respects a future checklist time after a restart and rejects implicit writes
     base_revision: work.current_revision_id,
     markdown: '作者修改過。',
   });
+  one.memoryModel.plans.push(readPlan({ previous_work: true }));
   await expect(one.client.bot.send(send('請把這篇再改短'))).rejects.toMatchObject({ status: 409 });
   const t = await wait(
     one.server,
@@ -365,19 +370,22 @@ it('rolls the file and history back together when persisting a bot receipt fails
   expect((await client.works.list({})).total).toBe(1);
 });
 
-it('shares cited memory with a paired phone, home discussion and work assistant and respects forgetting', async () => {
+it('shares cited memory with a paired phone and home discussion and respects forgetting', async () => {
   const { client, phone, server, fake } = await start();
   const session_id = randomUUID();
-  const command = await phone.bot.send({
-    ...send('記住標題要用短句'),
-    channel: 'home',
-    session_id,
-  });
-  expect(command.reply).toContain('已記住');
-  expect((await client.bot.list()).items).toEqual([]);
+  fake.script(
+    'openai',
+    decision('memory_remember', { scope: 'personal', content: '標題要用短句' }),
+  );
+  const command = await wait(server, await phone.bot.send(send('記住標題要用短句')));
+  expect(command.confirmation).toBeDefined();
+  expect((await client.memory.list()).items).toEqual([]);
+  const accepted = await client.bot.resolve(command.id, approval(command));
+  expect(accepted.reply).toContain('已記住');
   const item = (await client.memory.list()).items[0];
   if (!item) throw new Error('Expected item');
   expect(item.sources[0]?.ref).toBe(command.id);
+  fake.seen.length = 0;
   fake.script(
     'openai',
     json({ ...plan, action: 'answer', reply: '短句' }),
@@ -389,23 +397,35 @@ it('shares cited memory with a paired phone, home discussion and work assistant 
   expect(response.memory_used?.[0]?.id).toBe(item.id);
   expect(JSON.stringify(fake.seen[0]?.body)).toContain('標題要用短句');
   const w = await client.works.create({ title: '範例', markdown: '合成文' });
-  const reply = await phone.conversation.send(w.id, {
-    text: '記住這篇要控制在六百字',
-    target: { kind: 'body', scope: 'full' },
-    base_revision: w.current_revision_id,
-    idempotency_key: randomUUID(),
-  });
-  expect(reply.assistant.text).toContain('已記住');
-  expect((await client.memory.list()).items.find((i) => i.scope === 'work')?.scope_id).toBe(w.id);
+  const home = await wait(
+    server,
+    await phone.bot.send({ ...send('延續剛才的討論'), channel: 'home', session_id }),
+  );
+  expect(home.memory_used?.[0]?.id).toBe(item.id);
+  expect(JSON.stringify(fake.seen[1]?.body)).toContain('標題要用短句');
+  fake.script(
+    'openai',
+    decision('memory_remember', { scope: 'work', content: '這篇要控制在六百字' }),
+    json({ ...plan, action: 'answer', reply: '討論' }),
+  );
+  const proposal = await wait(
+    server,
+    await phone.bot.send({ ...send('記住這篇要控制在六百字'), work_id: w.id }),
+  );
+  expect(proposal.confirmation).toBeDefined();
+  await phone.bot.resolve(proposal.id, approval(proposal));
+  const workNote = (await client.memory.list()).items.find((i) => i.scope === 'work');
+  expect(workNote?.scope_id).toBe(w.id);
   await phone.memory.apply({ op: 'forget', id: item.id, revision: item.revision });
   await wait(server, await client.bot.send(send('我的標題呢？')));
-  expect(JSON.stringify(fake.seen[1]?.body)).not.toContain('標題要用短句');
-  expect((await phone.bot.list({ channel: 'home', session_id })).items[0]?.text).toContain('短句');
+  expect(JSON.stringify(fake.seen[3]?.body)).not.toContain('標題要用短句');
+  expect((await phone.bot.list({ channel: 'home', session_id })).items[0]?.memory_used).toEqual([]);
   expect((await client.bot.list()).items[0]?.memory_used).toEqual([]);
   expect(await client.bot.send(question)).toEqual({ ...response, memory_used: [] });
   expect(await client.bot.cancel(response.id)).toEqual({ ...response, memory_used: [] });
-  expect(fake.seen).toHaveLength(2);
-  await client.conversation.clear(w.id);
+  expect(fake.seen).toHaveLength(4);
+  if (!workNote) throw new Error('Expected work note');
+  await client.memory.apply({ op: 'forget', id: workNote.id, revision: workNote.revision });
   expect((await client.memory.list()).items).toEqual([]);
 });
 
@@ -649,4 +669,48 @@ it('does not reuse expired facts in history or act on a mismatched project', asy
   expect(other.confirmation).toBeUndefined();
   expect(JSON.stringify(fake.seen[1]?.body)).not.toContain(item.content);
   expect((await client.bot.list()).items[0]?.memory_used).toEqual([]);
+});
+
+it('honors a denied source through planning, history, document selection and subsequent tool dispatch', async () => {
+  const { server, client, phone, fake, memoryModel } = await start();
+  const item = await client.works.create({ title: '私稿', markdown: '絕密餅乾配方' });
+  await client.memory.apply({ op: 'remember', scope: 'personal', content: '祕密偏好' });
+  fake.script(
+    'openai',
+    json({ ...plan, action: 'answer', reply: '參考上篇' }),
+    decision('memory_list'),
+  );
+  await wait(server, await client.bot.send({ ...send('查看'), work_id: item.id }));
+  memoryModel.plans.push(readPlan({ previous_work: true, deny: ['history', 'memory', 'works'] }));
+  const result = await wait(server, await phone.bot.send(send('別讀這篇、舊對話或任何偏好')));
+  expect(result.work_id).toBeNull();
+  expect(result.status).toBe('failed');
+  expect(result.memory_used).toEqual([]);
+  expect(JSON.stringify(fake.seen[1]?.body)).not.toMatch(/祕密偏好|絕密餅乾配方|參考上篇/u);
+});
+
+it('creates one locally verified proposal and waits for a different device to confirm without any external request', async () => {
+  const { server, client, phone, fake, memoryModel } = await start();
+  const req = send('往後幫我保留原文裡的地方叫法。');
+  memoryModel.plans.push(readPlan({ memory: 'remember' }));
+  memoryModel.claims.push([
+    {
+      subject: 'author',
+      predicate: 'language.dialect',
+      value: 'preserve',
+      content: '保留方言',
+      evidence: req.text,
+      platform: null,
+      scope: 'personal',
+      disposition: 'propose',
+      stance: 'affirmed',
+    },
+  ]);
+  const proposal = await wait(server, await phone.bot.send(req));
+  expect(proposal.confirmation).toBeDefined();
+  expect((await client.memory.list()).items).toEqual([]);
+  expect((await phone.bot.send(req)).id).toBe(proposal.id);
+  await client.bot.resolve(proposal.id, approval(proposal));
+  expect((await phone.memory.list()).items.map((item) => item.content)).toEqual(['保留方言']);
+  expect(fake.seen).toHaveLength(0);
 });

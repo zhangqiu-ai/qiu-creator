@@ -1,4 +1,4 @@
-import { ApiError, type CreatorHubBotApi } from '@qiu-creator/api-client';
+import { createClient, ApiError, type CreatorHubBotApi } from '@qiu-creator/api-client';
 import { BotSendRequestSchema, type BotPage, type BotTask } from '@qiu-creator/contracts';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -50,12 +50,22 @@ function fixture(items: BotTask[] = []) {
   return { session, list, send, cancel, resolve };
 }
 
+const sourceProps = {
+  client: createClient({
+    baseUrl: 'http://127.0.0.1',
+    token: 'fixture',
+    fetch: () => Promise.reject(new Error('Unexpected request')),
+  }),
+  onSkip: vi.fn(),
+};
+
 describe('Creator Bot', () => {
   it('keeps progress, stop, retry and results on the applicable message', () => {
     const { session } = fixture();
     const row = (item: BotTask) =>
       renderToStaticMarkup(
         createElement(BotTaskRow, {
+          sourceProps,
           session,
           task: item,
           onRetry: vi.fn(),
@@ -194,6 +204,7 @@ describe('Creator Bot', () => {
     await session.refresh();
     const html = renderToStaticMarkup(
       createElement(BotTaskRow, {
+        sourceProps,
         session,
         task: waiting,
         onRetry: vi.fn(),

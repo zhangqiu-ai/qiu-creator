@@ -209,6 +209,7 @@ export class SharedBotSession {
     draft: '',
     removalNotice: null,
   };
+  private historyGeneration = 0;
   private latestSeq = 0;
   /** Turns whose bubbles are still on screen while the Bot removes them. */
   private readonly holds = new Map<string, Hold>();
@@ -396,6 +397,16 @@ export class SharedBotSession {
     this.update({ removalNotice: null });
   };
 
+  invalidateMemoryHistory() {
+    this.historyGeneration++;
+    this.refreshId = undefined;
+    const tasks = this.state.tasks.filter((task) => !task.memory_used?.length);
+    if (tasks.length === this.state.tasks.length) return;
+    this.latestSeq = 0;
+    for (const [id, hold] of this.holds) if (hold.next?.memory_used?.length) this.holds.delete(id);
+    this.update({ tasks, hasMore: true }, false);
+  }
+
   startPolling() {
     void this.refresh();
     const timer = setInterval(() => {
@@ -467,9 +478,11 @@ export class SharedBotSession {
   async older() {
     const before = this.state.tasks[0]?.seq;
     if (!before || this.state.loadingOlder || !this.state.hasMore) return;
+    const generation = this.historyGeneration;
     this.update({ loadingOlder: true, actionError: null });
     try {
       const page = await this.api.list({ before, limit: 40 });
+      if (generation !== this.historyGeneration) return;
       this.update({ tasks: mergeTasks(this.state.tasks, page.items), hasMore: page.has_more });
     } catch (actionError) {
       this.update({ actionError });

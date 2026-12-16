@@ -81,6 +81,10 @@ export const RELAY_ROUTES: ReadonlySet<string> = new Set([
   'DELETE /api/v1/bot/tasks/:id/text',
   'DELETE /api/v1/bot/tasks/:id/reply',
 
+  'GET /api/v1/memory/reviews',
+  'GET /api/v1/memory/reviews/:id',
+  'POST /api/v1/memory/reviews/:id/resolve',
+  'GET /api/v1/memory/uses/:turn_id',
   'GET /api/v1/memory',
   'POST /api/v1/memory',
   'GET /api/v1/reminders',

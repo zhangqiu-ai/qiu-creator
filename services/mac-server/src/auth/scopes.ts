@@ -82,7 +82,12 @@ const IMPORT_ROUTES = new Set([
  */
 export function requiredAccess(method: string, routeUrl: string | undefined): RequiredAccess {
   if (routeUrl === undefined) return 'read'; // unmatched: authenticated 404
-  if (routeUrl === '/api/v1/memory' || routeUrl === '/api/v1/reminders') return 'owner';
+  if (
+    routeUrl === '/api/v1/memory' ||
+    routeUrl.startsWith('/api/v1/memory/') ||
+    routeUrl === '/api/v1/reminders'
+  )
+    return 'owner';
   if (routeUrl.startsWith('/api/v1/bot/')) return 'owner';
   if (routeUrl.startsWith('/api/v1/tokens')) return 'owner';
   // QC-230: device pairing code creation and paired device listing/revocation are owner-only
@@ -151,6 +156,10 @@ const DEVICE_CERTIFICATE_ROUTES = new Set([
  * & Cloudflare secrets, external mounts, permanent trash, global settings).
  */
 const DEVICE_EXTRA_ROUTES = new Set([
+  'GET /api/v1/memory/reviews',
+  'GET /api/v1/memory/reviews/:id',
+  'POST /api/v1/memory/reviews/:id/resolve',
+  'GET /api/v1/memory/uses/:turn_id',
   'GET /api/v1/memory',
   'POST /api/v1/memory',
   'GET /api/v1/reminders',

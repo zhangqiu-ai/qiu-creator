@@ -1,3 +1,4 @@
+import { documents, plan as readPlan } from '../../services/mac-server/test/semantic-fixture.js';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { createClient, type FetchLike } from '../../packages/api-client/src/index.js';
 import { ok } from '../../services/mac-server/test/fake-ai.js';
@@ -362,6 +363,7 @@ test('手機更正記憶後，Mac 對話帶入有效版本與作品來源，忘�
       }),
     );
   upstream.script('anthropic', answer('找到松林這篇'), answer('請再告訴我偏好'));
+  desktop.memoryModel.plans.push(readPlan({ documents: documents('松林散步') }));
   await input.fill('找「松林散步」的文章，給我標題建議');
   await send.click();
   await expect(dialog.getByText('找到松林這篇', { exact: true })).toBeVisible();

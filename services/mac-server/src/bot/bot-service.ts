@@ -1,3 +1,4 @@
+import { extractClaims, interpret, type QueryPlan } from '../memory/semantic.js';
 import { fold } from '../memory/retrieval.js';
 import {
   confirmReminder,
@@ -67,7 +68,13 @@ interface Dependencies {
   restoring: () => boolean;
 }
 interface State {
+  readPlan?: QueryPlan | null;
   task: BotTask;
+  receipt?: {
+    result_code: 'draft_created' | 'draft_rewritten' | 'publication_checked';
+    entity_id: string;
+    revision: string;
+  };
   proposalKey?: string;
   pending?: Pending;
   resolution?: BotResolve;
@@ -222,39 +229,67 @@ export class BotService {
     if (!row) throw notFound('bot task');
     return row;
   }
-  send(input: BotSendRequest, principal: Principal) {
+  async send(input: BotSendRequest, principal: Principal) {
     const body = BotSendRequestSchema.parse(input);
     const json = JSON.stringify(body);
-    const previous = this.db
-      .prepare<[string, string], Row>('SELECT * FROM bot_tasks WHERE actor=? AND request_key=?')
-      .get(principal.id, body.idempotency_key);
-    if (previous) {
-      if (previous.request !== json)
-        throw new ServiceError(
-          422,
-          'idempotency_key_reused',
-          'Changed delegation for the same key',
-        );
-      return { task: this.view(previous), replayed: true };
+    const replay = () => {
+      const previous = this.db
+        .prepare<[string, string], Row>('SELECT * FROM bot_tasks WHERE actor=? AND request_key=?')
+        .get(principal.id, body.idempotency_key);
+      if (previous) {
+        if (previous.request !== json)
+          throw new ServiceError(
+            422,
+            'idempotency_key_reused',
+            'Changed delegation for the same key',
+          );
+        return { task: this.view(previous), replayed: true };
+      }
+      return null;
+    };
+    const existing = replay();
+    if (existing) return existing;
+    const id = randomUUID();
+    const model = this.deps.memory.pipeline.model;
+    let readPlan: QueryPlan | null | undefined;
+    if (model && !body.channel && body.memory_mode !== 'off' && !body.work_id) {
+      readPlan = await interpret(model, { ...body, channel: 'bot', ref: id }).catch(() => null);
+      const concurrent = replay();
+      if (concurrent) return concurrent;
     }
     let workId = body.work_id;
     let revision = body.base_revision;
-    if (
-      !body.channel &&
-      body.memory_mode !== 'off' &&
-      !workId &&
-      /(這篇|这篇|這一篇|这一篇|剛才那篇|刚才那篇|再短|再精簡|再精简|接著寫|接着写|上篇|那篇|這份|这份|this article|that draft|\bit\b)/iu.test(
-        body.text,
-      )
-    ) {
-      const last = this.list({ limit: 1 }).items[0];
-      if (
-        last?.work_id &&
-        this.deps.memory.historyAllowed(last.id, { ...body, work_id: last.work_id }) &&
-        (last.status === 'succeeded' || last.status === 'waiting')
-      ) {
-        workId = last.work_id;
-        revision = unpack(this.row(last.id)).revision ?? undefined;
+    if (readPlan?.history && readPlan.previous_work && !readPlan.deny.length) {
+      const last = this.list({ limit: 1, session_id: body.session_id }).items[0];
+      if (last?.work_id && (last.status === 'succeeded' || last.status === 'waiting')) {
+        const prior = this.row(last.id);
+        const state = unpack(prior);
+        if (
+          !prior.text_recalled_at &&
+          !prior.reply_deleted_at &&
+          state.input.project_id === body.project_id &&
+          state.input.session_id === body.session_id
+        ) {
+          // Check the journal pointer before stale traces are filtered. Never load old text.
+          if (
+            state.revision &&
+            !this.db
+              .prepare(
+                'SELECT 1 FROM works WHERE id=? AND current_revision_id=? AND deleted_at IS NULL',
+              )
+              .get(last.work_id, state.revision)
+          ) {
+            throw new ServiceError(
+              409,
+              'revision_conflict',
+              'The previously selected work changed',
+            );
+          }
+          if (this.deps.memory.historyAllowed(last.id, { ...body, work_id: last.work_id })) {
+            workId = last.work_id;
+            revision = state.revision ?? undefined;
+          }
+        }
       }
     }
     const work = workId ? this.deps.works.get(workId) : null;
@@ -266,8 +301,8 @@ export class BotService {
         });
     }
     const now = new Date();
-    const id = randomUUID();
     const state: State = {
+      readPlan,
       task: {
         id,
         seq: 0,
@@ -299,13 +334,6 @@ export class BotService {
         channel: body.channel ?? 'bot',
       };
       this.deps.memory.recordSource(turn, undefined, body.channel ? 'home' : 'bot_pending');
-      const reply = body.channel ? this.deps.memory.command(turn) : null;
-      if (reply) {
-        state.phase = 'done';
-        state.task.status = 'succeeded';
-        state.task.reply = reply;
-        state.task.engine = 'local';
-      }
       const result = this.db
         .prepare(
           'INSERT INTO bot_tasks(id,actor,request_key,request,state,due_at) VALUES (?,?,?,?,?,?)',
@@ -316,7 +344,7 @@ export class BotService {
           body.idempotency_key,
           json,
           JSON.stringify(state),
-          reply ? null : now.toISOString(),
+          now.toISOString(),
         );
       state.task.seq = Number(result.lastInsertRowid);
     })();
@@ -340,6 +368,8 @@ export class BotService {
       watch,
       deadline,
       effects: r.effects,
+      readPlan: r.readPlan,
+      receipt: r.receipt,
       proposalKey: r.proposalKey,
       pending: r.pending,
       resolution: r.resolution,
@@ -365,6 +395,7 @@ export class BotService {
   }
   private end(r: Run, status: 'failed' | 'cancelled' | 'succeeded', reply: string) {
     delete r.task.confirmation;
+    delete r.readPlan;
     delete r.pending;
     r.task.status = status;
     r.task.reply = reply;
@@ -376,14 +407,16 @@ export class BotService {
     this.db.transaction(() => {
       this.deps.memory.finishBotSource(r.task.id, false);
       this.save(r);
-      const outcome = r.task.steps.find(
-        (s) => s.status === 'succeeded' && ['建立原稿', '改寫原稿', '發布檢查'].includes(s.label),
-      );
+      const receipt = r.receipt;
       if (
         status === 'succeeded' &&
-        outcome &&
-        r.task.work_id &&
-        this.db.prepare('SELECT 1 FROM works WHERE id=? AND deleted_at IS NULL').get(r.task.work_id)
+        receipt &&
+        r.task.work_id === receipt.entity_id &&
+        this.db
+          .prepare(
+            'SELECT 1 FROM works WHERE id=? AND deleted_at IS NULL AND current_revision_id=?',
+          )
+          .get(receipt.entity_id, receipt.revision)
       ) {
         this.deps.memory.recordSource(
           {
@@ -392,7 +425,7 @@ export class BotService {
             actor: r.actor,
             work_id: r.task.work_id,
             memory_mode: r.input.memory_mode,
-            text: '已完成' + outcome.label,
+            text: JSON.stringify(receipt),
           },
           undefined,
           'tool_result',
@@ -408,6 +441,67 @@ export class BotService {
       work_id: r.task.work_id ?? undefined,
       channel: r.input.channel ?? 'bot',
     };
+  }
+  private async memoryRequest(r: Run, plan: QueryPlan) {
+    const m = this.deps.memory;
+    const turn = this.turn(r);
+    const t = translate(r.input);
+    if (plan.memory === 'clarify' || r.input.channel || !m.pipeline.model) {
+      this.end(
+        r,
+        'succeeded',
+        t(
+          '請在共用 Bot 指定記憶內容與適用範圍。',
+          '请在共享 Bot 指定记忆内容与适用范围。',
+          'Specify a memory and scope in the shared Bot.',
+        ),
+      );
+      return;
+    }
+    m.track(turn.ref, []);
+    const claims =
+      plan.memory === 'remember' || plan.memory === 'correct'
+        ? await extractClaims(m.pipeline.model, turn)
+        : [];
+    if (this.suspended() || unpack(this.row(turn.ref)).task.status === 'cancelled') return;
+    if (!m.canReuse(turn.ref)) throw new BotError('記憶有變動，請重試。');
+    const claim = claims.length === 1 ? claims[0] : undefined;
+    if (
+      ((plan.memory === 'remember' || plan.memory === 'correct') && !claim) ||
+      ((plan.memory === 'correct' || plan.memory === 'forget') && !plan.query.trim())
+    ) {
+      this.end(
+        r,
+        'succeeded',
+        t(
+          '請指定單一記憶及其適用範圍，這次未更動。',
+          '请指定单一记忆及其适用范围，这次未更动。',
+          'Choose one memory and scope. Nothing changed.',
+        ),
+      );
+      return;
+    }
+    const decision = DecisionSchema.parse({
+      action: 'memory_' + plan.memory,
+      scope: claim?.scope,
+      content: claim?.content,
+      query: plan.memory === 'list' ? '' : plan.query.slice(0, 300),
+      title: '',
+      markdown: '',
+      reply: '',
+      prepare: false,
+      watch: false,
+      platforms: [],
+    });
+    const result = await planMemory(m, turn, r.input, decision, undefined, plan);
+    if (this.suspended() || unpack(this.row(turn.ref)).task.status === 'cancelled') return;
+    if (!m.canReuse(turn.ref)) throw new BotError('記憶有變動，請重試。');
+    this.principal(r);
+    m.finishHistory(turn.ref, decision.action);
+    add(r, t('核對記憶', '核对记忆', 'Review memories'));
+    const project = this.deps.projects.list().find((p) => p.id === turn.project_id && !p.archived);
+    const scope = [project?.name, r.task.work_title].filter(Boolean).join(' · ');
+    this.propose(r, scope ? scope + '\n' + result.reply : result.reply, result.pending);
   }
   private propose(r: Run, reply: string, pending?: Pending) {
     if (!pending) {
@@ -687,7 +781,15 @@ export class BotService {
         'SELECT * FROM bot_tasks WHERE due_at <= ? ORDER BY due_at,seq LIMIT 1',
       )
       .get(new Date().toISOString());
-    if (!row) return 1000;
+    if (!row) {
+      // Honor sub-second continuations instead of sleeping through their due time.
+      const next = this.db
+        .prepare<[], { due_at: string }>(
+          'SELECT due_at FROM bot_tasks WHERE due_at IS NOT NULL ORDER BY due_at LIMIT 1',
+        )
+        .get();
+      return next ? Math.max(1, Math.min(1000, Date.parse(next.due_at) - Date.now())) : 1000;
+    }
     const r = unpack(row);
     try {
       if (r.phase === 'settle') {
@@ -878,6 +980,18 @@ export class BotService {
       this.count(r);
       return;
     }
+    if (r.readPlan === undefined && this.deps.memory.pipeline.model) {
+      r.readPlan = await interpret(this.deps.memory.pipeline.model, this.turn(r)).catch(() => null);
+    }
+    if (
+      r.readPlan &&
+      ['remember', 'correct', 'forget', 'list', 'clarify'].includes(r.readPlan.memory)
+    ) {
+      await this.memoryRequest(r, r.readPlan);
+      return;
+    }
+    if (r.readPlan?.deny.includes('works') && r.task.work_id)
+      throw new BotError('此輪未授權讀取作品，請先確認範圍。');
     const work = r.task.work_id ? this.work(r) : null;
     if (local && (intent === 'check' || intent === 'watch')) {
       if (!work) {
@@ -911,26 +1025,44 @@ export class BotService {
       ref: r.task.id,
       channel: r.input.channel ?? 'bot',
     };
+    const {
+      notes,
+      used,
+      plan: readPlan,
+    } = await this.deps.memory.pipeline.context(turn, r.readPlan);
+    r.readPlan = readPlan;
     const documents = await searchKnowledge(
       this.deps.works,
       this.deps.assets,
-      r.task.text,
+      readPlan?.documents ?? null,
       r.input.project_id,
+      this.deps.memory.pipeline.model,
     );
-    const { notes, used } = this.deps.memory.buildContext(turn);
     for (const { id, title, revision, kind } of documents) used.push({ id, title, revision, kind });
-    const history = this.list({
-      before: r.task.seq,
-      limit: 6,
-      channel: r.input.channel,
-      session_id: r.input.session_id,
-    }).items.filter(
-      (t) =>
-        this.deps.memory.historyAllowed(t.id, turn) &&
-        (t.status === 'succeeded' || t.status === 'waiting') &&
-        (!t.work_id || t.work_id === r.task.work_id),
+    const history =
+      !readPlan?.history ||
+      readPlan.deny.includes('works') ||
+      readPlan.deny.includes('assets') ||
+      readPlan.deny.includes('memory')
+        ? []
+        : this.list({
+            before: r.task.seq,
+            limit: 6,
+            channel: r.input.channel,
+            session_id: r.input.session_id,
+          }).items.filter(
+            (t) =>
+              this.deps.memory.historyAllowed(t.id, turn) &&
+              (t.status === 'succeeded' || t.status === 'waiting') &&
+              (!t.work_id || t.work_id === r.task.work_id),
+          );
+    const input = instruction(
+      r.input,
+      work,
+      readPlan?.history === false ? [] : history,
+      notes,
+      documents,
     );
-    const input = instruction(r.input, work, history, notes, documents);
     this.db.transaction(() => {
       const latest = unpack(this.row(r.task.id));
       if (latest.phase !== 'start' || latest.job !== null) return;
@@ -1019,7 +1151,24 @@ export class BotService {
     if (!this.deps.memory.canSend(job.id)) throw new BotError('內容或記憶已變更，請重新交辦。');
     if (r.input.channel && plan.action !== 'answer')
       throw new BotError('首頁討論不會直接修改作品。');
-    const history = !r.input.channel ? this.recentHistory(r) : [];
+    if (r.readPlan?.deny.includes('works') && plan.action.startsWith('works_'))
+      throw new BotError('此輪未授權查詢作品。');
+    if (
+      plan.action.startsWith('memory_') &&
+      (r.readPlan?.deny.includes('memory') ||
+        r.readPlan?.memory === 'clarify' ||
+        (this.deps.memory.pipeline.model && !r.readPlan))
+    )
+      throw new BotError('無法確認本次記憶操作的範圍，請重新指定。');
+    if (plan.action === 'answer' || plan.action === 'rewrite' || plan.action === 'draft') {
+      await this.deps.memory.pipeline.attribute(r.task.id, plan.markdown || plan.reply);
+      if (this.suspended() || unpack(this.row(r.task.id)).task.status === 'cancelled') return;
+      if (!this.deps.memory.canSend(job.id)) throw new BotError('內容或記憶已變更，請重新交辦。');
+    }
+    const history =
+      !r.input.channel && r.readPlan?.history && !r.readPlan.deny.length
+        ? this.recentHistory(r)
+        : [];
     const lastTurn = history.at(-1);
     const recoveredTimeFollowUp =
       !r.input.channel &&
@@ -1039,6 +1188,7 @@ export class BotService {
       : recoveredModifyFollowUp
         ? 'reminder_update'
         : plan.action;
+    this.deps.memory.finishHistory(r.task.id, action);
     const step = r.task.steps.at(-1);
     if (step) step.status = 'succeeded';
     const t = translate(r.input);
@@ -1098,7 +1248,15 @@ export class BotService {
           );
           return;
         }
-        const result = planMemory(this.deps.memory, this.turn(r), r.input, plan, job.id);
+        const result = await planMemory(
+          this.deps.memory,
+          this.turn(r),
+          r.input,
+          plan,
+          job.id,
+          r.readPlan,
+        );
+        if (!this.deps.memory.canSend(job.id)) throw new BotError('記憶有變動，請重試。');
         if (result.pending) {
           const scope = [project?.name, r.task.work_title].filter(Boolean).join(' · ');
           if (scope) result.reply = scope + '\n' + result.reply;
@@ -1179,6 +1337,11 @@ export class BotService {
           r.task.work_id = id;
           r.task.work_title = confirmed.title;
           r.revision = revision;
+          r.receipt = {
+            result_code: create ? 'draft_created' : 'draft_rewritten',
+            entity_id: confirmed.id,
+            revision,
+          };
           r.task.reply =
             (create ? '已建立' : '已更新') + '《' + confirmed.title + '》。可在作品歷史復原。';
           add(r, create ? '建立原稿' : '改寫原稿', confirmed.title);
@@ -1237,6 +1400,7 @@ export class BotService {
     }
     r.task.work_title = work.title;
     r.revision = work.current_revision_id;
+    r.receipt ??= { result_code: 'publication_checked', entity_id: work.id, revision: r.revision };
     const blocking = results.reduce((sum, x) => sum + x.counts.blocking, 0);
     const first = r.task.steps.find((s) => s.label === '建立原稿' || s.label === '改寫原稿');
     const summary = results.map(describeCheck).join('\n');

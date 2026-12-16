@@ -34,6 +34,7 @@ export interface ConversationSendInput {
 
 export interface ConversationState {
   memory: ChatOptions;
+  skipMemory?: boolean;
   loaded: boolean;
   messages: readonly ConversationMessage[];
   hasMore: boolean;
@@ -328,13 +329,19 @@ export class ConversationSession implements RevealSource {
     });
   }
 
+  toggleSkipMemory() {
+    this.set({ skipMemory: !this.state.skipMemory });
+  }
+
   setMemory(memory: ChatOptions): void {
     this.set({ memory });
   }
 
   async send(input: ConversationSendInput): Promise<ConversationOutcome> {
     if (this.state.sending) return 'blocked';
-    const memory = this.state.memory;
+    const memory = this.state.skipMemory
+      ? { ...this.state.memory, memory_mode: 'off' as const }
+      : this.state.memory;
     const target = input.target;
     this.set({ sending: true, notice: null });
     try {
@@ -387,6 +394,7 @@ export class ConversationSession implements RevealSource {
         ...(picked?.provider == null ? {} : { provider: picked.provider.provider }),
         ...(chosen === null ? {} : { model: chosen }),
       });
+      if (this.state.skipMemory) this.set({ skipMemory: false });
       if (range !== null) this.sent.set(res.assistant.id, { base, range });
       this.merge([res.author, res.assistant]);
       if (res.assistant.status !== 'streaming' && res.assistant.result === null)
@@ -620,6 +628,7 @@ export class ConversationSession implements RevealSource {
         messages: [],
         hasMore: false,
         writing: new Set(),
+        skipMemory: false,
         memory: { ...this.state.memory, session_id: crypto.randomUUID() },
       });
     } catch (err) {

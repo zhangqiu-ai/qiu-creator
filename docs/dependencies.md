@@ -377,3 +377,7 @@ QC-136 的大小與授權注意：
 ## 創作 Bot 的選配本機執行環境
 
 [LoopX 2.4.2](https://pypi.org/project/loopx/2.4.2/) 的 wheel 宣告 Apache-2.0，隨附 LICENSE、NOTICE 與 LICENSE-MIT。用於受限的任務認領、租約和結案證據。安裝程式固定 wheel 及 SHA-256，使用 Python 3.11.15（PSF）、Node 22.23.3（MIT，內嵌 SQLite 3.51.3）與系統 sandbox-exec。uv 僅用於離線安裝已核對的檔案。詳見 [版本、驗證與停用方式](loopx-runtime.md)。不更換專案原有 Node，也不打包進手機。替代方案是僅使用原生 SQLite 排程，仍能執行交辦，但沒有 LoopX 的獨立收據。
+
+## Memory V2 選配本機推理
+
+Apple Silicon Mac 使用 Python 3.11 獨立環境。MLX、mlx-metal、mlx-lm 0.32.2 採 MIT，tokenizers 0.22.2、Qwen3-Embedding-0.6B 8-bit 及 Qwen3-4B-Instruct-2507 4-bit 採 Apache-2.0。直接依賴、傳遞依賴、來源、授權與校驗值見[鎖檔](../scripts/memory-v2/runtime/runtime.lock.json)。選用原因是本機多語向量與中文結構化判讀可共用 Apple GPU。替代方案為 llama.cpp 與 GGUF，切換需重建索引並重跑語意驗收。下載與啟用方式見[說明](../scripts/memory-v2/README.md)。

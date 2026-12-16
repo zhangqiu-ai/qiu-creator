@@ -1,3 +1,11 @@
+## QC-274: CreatorHub Bot Memory V2
+
+**Priority:** P0 | **Assignee:** memory | **Tags:** backend, mobile, mac
+
+### Plan
+
+依據[四階段方案](../docs/qiu-creator-memory-architecture-v2.md)，先保護撤回和還原，再以語意模型統一提取與證據檢索，加入背景審核及按需摘要。合成資料先跑回歸與 Playwright，再跑真實本機模型評測與整套 gate，驗證範圍分開記錄。
+
 ## QC-273: 快捷鍵會改到背景分頁的作品
 
 **Priority:** P0 | **Assignee:** qc-frontend | **Tags:** frontend, bug

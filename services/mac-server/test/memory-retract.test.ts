@@ -28,7 +28,7 @@ function turn(text: string): Turn {
 }
 function ask(m: MemoryService, t: Turn) {
   m.recordSource(t);
-  return m.command(t);
+  return m.rememberBot(t, 'personal', t.text);
 }
 function botRow(db: ReturnType<typeof openDatabase>, id: string, text: string) {
   db.prepare(
@@ -43,10 +43,10 @@ function botRow(db: ReturnType<typeof openDatabase>, id: string, text: string) {
 
 it('retract withdraws memories drawn from that message, keeps other sources, the turn and reminders (mobile-bot-cleanup-api)', () => {
   const { m, db } = create();
-  // Only from one message: an explicit memory, drawn by the local extraction.
+  // Explicit confirmation with one source.
   const only = turn('記住我的標題偏好是短句');
-  expect(ask(m, only)).toContain('已記住');
-  // Also from another message: an inferred memory with two sources.
+  const id = ask(m, only);
+  // Two independently confirmed sources for the same preference.
   const first = turn('我喜歡短句');
   const second = turn('我喜歡短句');
   ask(m, first);
@@ -59,7 +59,13 @@ it('retract withdraws memories drawn from that message, keeps other sources, the
   const shared = items.find((i) => i.sources.some((s) => s.ref === first.ref));
   if (!explicit || !shared) throw new Error('Expected both memories to be extracted');
   expect(shared.sources.map((s) => s.ref).sort()).toEqual([first.ref, second.ref].sort());
-  expect(m.recall(turn('我偏好什麼標題')).map((i) => i.id)).toEqual([explicit.id]);
+  expect(explicit.id).toBe(id);
+  expect(
+    m
+      .eligible(turn('我偏好什麼標題'))
+      .map((i) => i.id)
+      .sort(),
+  ).toEqual([explicit.id, shared.id].sort());
 
   // The Bot turns and a reminder tied to the memory, which retract must not touch.
   botRow(db, only.ref, only.text);
@@ -74,21 +80,22 @@ it('retract withdraws memories drawn from that message, keeps other sources, the
 
   // Both memories with evidence from a retracted message are withdrawn.
   expect(m.list().items).toEqual([]);
-  expect(m.recall(turn('我偏好什麼標題'))).toEqual([]);
+  expect(m.eligible(turn('我偏好什麼標題'))).toEqual([]);
   // A retracted message is never drawn again.
-  ask(m, only);
+  expect(() => ask(m, only)).toThrow();
   for (let i = 0; i < 4; i++) m.tick();
   expect(m.list().items.map((i) => i.id)).not.toContain(explicit.id);
-  expect(m.recall(turn('我偏好什麼標題'))).toEqual([]);
+  expect(m.eligible(turn('我偏好什麼標題'))).toEqual([]);
 
-  // The other message is still a usable source: repeating it infers again.
+  // The other message still supports a new confirmation.
+  ask(m, second);
   ask(m, turn('我喜歡短句'));
   for (let i = 0; i < 4; i++) m.tick();
   const again = m.list().items.find((i) => i.sources.some((x) => x.ref === second.ref));
   if (!again) throw new Error('Expected the other message to infer the memory again');
   expect(again.sources.map((x) => x.ref)).not.toContain(first.ref);
 
-  // Unlike purge, the turns are untouched and the reminder stays.
+  // Both rows and the independent reminder survive the author recall.
   const rows = db
     .prepare<[], { id: string; state: string }>('SELECT id, state FROM bot_tasks')
     .all()
@@ -98,8 +105,8 @@ it('retract withdraws memories drawn from that message, keeps other sources, the
     }));
   expect(rows).toEqual(
     expect.arrayContaining([
-      { id: only.ref, text: only.text },
-      { id: first.ref, text: first.text },
+      { id: only.ref, text: '' },
+      { id: first.ref, text: '' },
     ]),
   );
   expect(db.prepare('SELECT id FROM reminder_goals').all()).toEqual([{ id: 'goal' }]);

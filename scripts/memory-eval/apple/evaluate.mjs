@@ -7,7 +7,7 @@ import { loadavg, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
-import { fold, LocalProvider } from '../../../services/mac-server/src/memory/retrieval.ts';
+import { fold, LocalProvider } from './legacy-retrieval.ts';
 import { events, extra } from '../corpus.mjs';
 import { negatives, pairs } from './heldout.mjs';
 

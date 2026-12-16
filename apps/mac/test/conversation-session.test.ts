@@ -89,6 +89,17 @@ describe('ConversationSession (QC-209)', () => {
     expect(send).toHaveBeenCalledWith(work.id, expect.objectContaining(memory));
     await s.ai.drain();
     await until(() => conversation.streaming() === null, 'reply done');
+    conversation.toggleSkipMemory();
+    fake.script('anthropic', streamed('anthropic', { chunks: ['第二次回覆'] }));
+    await conversation.send({ text: '單次略過', target: { kind: 'body', scope: 'full' } });
+    expect(send).toHaveBeenLastCalledWith(
+      work.id,
+      expect.objectContaining({ ...memory, memory_mode: 'off' }),
+    );
+    expect(conversation.snapshot.skipMemory).toBe(false);
+    expect(conversation.snapshot.memory).toEqual(memory);
+    await s.ai.drain();
+    await until(() => conversation.streaming() === null, 'second reply done');
     await conversation.clear();
     expect(conversation.snapshot.memory).toMatchObject({
       memory_mode: 'read_only',

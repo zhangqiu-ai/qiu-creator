@@ -1,0 +1,83 @@
+{
+  "pending": ["待確認", "待确认", "Pending review"],
+  "approved": ["已核准", "已批准", "Approved"],
+  "edited": [
+    "已修改，請核對新版後再核准。",
+    "已修改，请核对新版后再批准。",
+    "Review the edited version before approving."
+  ],
+  "rejected": ["已拒絕", "已拒绝", "Rejected"],
+  "expired": ["提案已過期", "提案已过期", "Proposal expired"],
+  "processed": ["另一端已處理", "另一端已处理", "Handled on another device"],
+  "missing": ["已撤回或無法查看", "已撤回或无法查看", "Withdrawn or unavailable"],
+  "conflict": [
+    "版本或依據已變更，請重新核對。",
+    "版本或依据已更改，请重新核对。",
+    "Version or evidence changed. Check again."
+  ],
+  "failed": [
+    "無法核對，請重新整理。",
+    "无法核对，请刷新。",
+    "Could not verify. Refresh to try again."
+  ],
+  "offline": [
+    "連回 Mac 後再核對記憶。",
+    "重新连接 Mac 后再核对记忆。",
+    "Reconnect to the Mac to verify memories."
+  ],
+  "add": ["新增", "新增", "Add"],
+  "merge": ["合併", "合并", "Merge"],
+  "replace": ["取代", "替换", "Replace"],
+  "narrow": ["縮小範圍", "缩小范围", "Narrow scope"],
+  "expire": ["結束適用", "结束适用", "End validity"],
+  "summary": ["摘要", "摘要", "Summary"],
+  "before": ["改前", "修改前", "Before"],
+  "after": ["改後", "修改后", "After"],
+  "none": ["無", "无", "None"],
+  "scope": ["影響範圍", "影响范围", "Applies to"],
+  "deadline": ["確認期限", "确认期限", "Review by"],
+  "inspect": ["查看依據與審核", "查看依据与审核", "Inspect and review"],
+  "collapse": ["收合", "收起", "Collapse"],
+  "more": ["更多待確認項目", "更多待确认项目", "More proposals"],
+  "empty": ["沒有待確認項目", "没有待确认项目", "No pending proposals"],
+  "support": ["支持原句", "支持原句", "Supporting evidence"],
+  "counter": ["反例", "反例", "Counterexamples"],
+  "exceptions": ["例外", "例外", "Exceptions"],
+  "approve": ["核准", "批准", "Approve"],
+  "reject": ["拒絕", "拒绝", "Reject"],
+  "edit": ["修改提案", "修改提案", "Edit proposal"],
+  "save": ["儲存並重新確認", "保存并重新确认", "Save for review"],
+  "from": ["生效日", "生效日", "Effective from"],
+  "impact": [
+    "更正會取代目前內容。停用後保留記錄，暫不套用。",
+    "更正会替换当前内容。停用后保留记录，暂不应用。",
+    "Correcting replaces this text. Disabling keeps it without applying it."
+  ],
+  "semantic": ["語意整理", "语义整理", "Semantic processing"],
+  "summaries": ["已核准摘要", "已批准摘要", "Approved summaries"],
+  "paused": ["暫停語意整理", "暂停语义整理", "Pause semantic processing"],
+  "resume": ["繼續語意整理", "继续语义整理", "Resume semantic processing"],
+  "range": ["整理範圍", "整理范围", "Processing scope"],
+  "unchanged": ["沒有新增事件", "没有新增事件", "No new events"],
+  "why": ["為何採用", "为何采用", "Why it was used"],
+  "supplied": ["本次提供", "本次提供", "Supplied"],
+  "applied": ["本次套用", "本次应用", "Applied"],
+  "cited": ["實際引用", "实际引用", "Cited"],
+  "manage": [
+    "到記憶設定更正或忘記",
+    "到记忆设置更正或忘记",
+    "Correct or forget in memory settings"
+  ],
+  "skip": ["下一次不讀不寫記憶", "下一次不读不写记忆", "Skip memory for the next message"],
+  "skipOn": ["下次不讀不寫 · 取消", "下次不读不写 · 取消", "Skip next message · Cancel"],
+  "reload": ["重新核對", "重新核对", "Check again"],
+  "enabled": ["已啟用", "已启用", "Enabled"],
+  "disabled": ["已停用", "已停用", "Disabled"],
+  "wechat_mp": ["微信公眾號", "微信公众号", "WeChat Official Account"],
+  "switchScope": [
+    "切換項目會撤下現有摘要，原項目待確認的提案也會失效。",
+    "切换项目会撤下现有摘要，原项目待确认的提案也会失效。",
+    "Changing project removes existing summaries and invalidates pending proposals for the previous project."
+  ],
+  "switchProject": ["切換整理項目", "切换整理项目", "Change processing project"]
+}

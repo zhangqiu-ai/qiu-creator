@@ -309,6 +309,7 @@ function ConfirmationCard({
 }
 
 export function BotTaskRow({
+  sourceProps,
   task,
   session,
   onRetry,
@@ -317,6 +318,7 @@ export function BotTaskRow({
   onOpen,
   canRetry,
 }: {
+  sourceProps: Pick<Parameters<typeof Sources>[0], 'client' | 'skip' | 'onSkip' | 'onManage'>;
   task: BotTask;
   session: CreatorBotSession;
   onRetry: () => void;
@@ -405,7 +407,7 @@ export function BotTaskRow({
           onResolve={(approve) => session.resolve(task.id, confirmation.id, approve)}
         />
       )}
-      <Sources used={task.memory_used} />
+      <Sources {...sourceProps} turnId={task.id} used={task.memory_used} />
       {!!task.results?.length && (
         <ul className="bot-results" aria-label={t('bot.results')}>
           {task.results.map((work) => (
@@ -453,6 +455,7 @@ export function CreatorBot({ client, open, onClose, onOpenWork, onOpenServices }
   const [text, setText] = useState('');
   const [target, setTarget] = useState<BotTarget | null>(null);
   const [memory, setMemory] = useState(newChatOptions);
+  const [skip, setSkip] = useState(false);
   const [picking, setPicking] = useState(false);
   const [retry, setRetry] = useState<BotTask | null>(null);
   const [prefsError, setPrefsError] = useState<string | null>(null);
@@ -496,6 +499,7 @@ export function CreatorBot({ client, open, onClose, onOpenWork, onOpenServices }
   const request = (message: string, work: BotTarget | null, options = memory) =>
     botRequest(message, work, {
       ...options,
+      ...(skip && { memory_mode: 'off' as const }),
       ...shownModel(state),
       language: state.preferences?.output_language ?? 'follow',
       interface_language: interfaceLanguage(),
@@ -504,6 +508,7 @@ export function CreatorBot({ client, open, onClose, onOpenWork, onOpenServices }
   const send = async (payload: BotSendRequest, draft: boolean) => {
     sentFromDraft.current = draft;
     if (await session.send(payload)) {
+      if (payload.memory_mode === 'off') setSkip(false);
       if (draft) setText('');
       following.current = true;
       const el = thread.current;
@@ -589,6 +594,14 @@ export function CreatorBot({ client, open, onClose, onOpenWork, onOpenServices }
           )}
           {s.tasks.map((task) => (
             <BotTaskRow
+              sourceProps={{
+                client,
+                onManage: onClose,
+                skip,
+                onSkip: () => {
+                  setSkip((value) => !value);
+                },
+              }}
               key={task.id}
               task={task}
               session={session}
@@ -641,6 +654,13 @@ export function CreatorBot({ client, open, onClose, onOpenWork, onOpenServices }
             workId={target?.id}
             value={memory}
             onChange={setMemory}
+            cancelSkip={
+              skip
+                ? () => {
+                    setSkip(false);
+                  }
+                : undefined
+            }
             disabled={locked}
             projectIds={target ? (target.project_ids ?? []) : undefined}
           />

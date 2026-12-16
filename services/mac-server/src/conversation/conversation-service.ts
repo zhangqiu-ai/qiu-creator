@@ -356,30 +356,6 @@ export class ConversationService {
         memory_mode: actor?.kind === 'agent' ? 'off' : req.memory_mode,
       };
       this.memory?.recordSource(turn);
-      const answer = command === null ? this.memory?.command(turn) : null;
-      if (answer) {
-        this.insert({
-          id: replyId,
-          workId,
-          role: 'assistant',
-          text: answer,
-          target,
-          command,
-          status: 'done',
-          replyTo: authorId,
-          job: null,
-          base: req.base_revision,
-          variantRevision: req.variant_revision ?? null,
-          language,
-          now,
-        });
-        return {
-          author: this.message(authorId),
-          assistant: this.message(replyId),
-          job: null,
-          budget: null,
-        };
-      }
       if (checklists !== null) {
         const suggestions = checklists.reduce((n, c) => n + c.counts.suggestion, 0);
         const blocking = checklists.reduce((n, c) => n + c.counts.blocking, 0);
@@ -665,7 +641,8 @@ export class ConversationService {
       work_id: workId,
       text: author.text,
     };
-    const ctxNotes = this.memory?.buildContext(turn);
+    const ctxNotes = await this.memory?.pipeline.context(turn);
+    ctx.signal.throwIfAborted();
     this.memory?.track(author.id, ctxNotes?.used ?? [], ctx.job.id);
     const request: AiChatRequest = {
       model: ctx.job.model,
@@ -677,7 +654,9 @@ export class ConversationService {
             JSON.stringify(ctxNotes.notes)
           : ''),
       messages: [
-        ...this.history(workId, author.seq, turn),
+        ...(!ctxNotes?.plan?.history || ctxNotes.plan.deny.length > 0
+          ? []
+          : this.history(workId, author.seq, turn)),
         { role: 'user', text: this.turnText(author.text, target, current, command, library, base) },
       ],
       ...(command === null ? { tool: rewriteTool(target) } : {}),
@@ -695,6 +674,17 @@ export class ConversationService {
       },
     });
     if (ctx.signal.aborted) return result;
+    await this.memory?.pipeline.attribute(author.id, result.text);
+    ctx.signal.throwIfAborted();
+    const writingBody = target.kind === 'body' && (command !== null || result.toolInput !== null);
+    if (
+      this.memory &&
+      !(writingBody ? this.memory.canFinishRewrite(ctx.job.id) : this.memory.canSend(ctx.job.id))
+    ) {
+      this.live.delete(reply.id);
+      this.saveText(reply.id, '');
+      throw providerError('invalid_output', 'The author withdrew a dependency');
+    }
 
     // What to write: a command's whole output, or the tool's input.
     const said = command === null ? (this.live.get(reply.id) ?? result.text).trim() : '';
@@ -1040,6 +1030,8 @@ export class ConversationService {
         ).changes;
       if (n === 1) {
         const ref = this.row(reply.id)?.reply_to;
+        if (ref && end.status === 'done')
+          this.memory?.finishHistory(ref, end.result ? 'rewrite' : 'answer');
         if (ref && end.status === 'done' && end.result && this.memory) {
           this.memory.recordSource(
             {

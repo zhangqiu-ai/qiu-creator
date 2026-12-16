@@ -90,6 +90,8 @@ import { WorkComposer } from './works/work-composer.js';
 import { registerMountRoutes } from './routes/mounts.js';
 import { registerAiRoutes } from './routes/ai.js';
 import { registerAiTextRoutes } from './routes/ai-text.js';
+import { configuredModel } from './memory/local-worker.js';
+import type { SemanticModel } from './memory/semantic.js';
 import { MemoryService } from './memory/service.js';
 import { ReminderService } from './reminders/service.js';
 import { registerMemoryRoutes } from './routes/memory.js';
@@ -163,6 +165,7 @@ declare module 'fastify' {
 export const SERVER_VERSION = loadBuildInfo().version;
 
 export interface BuildServerOptions {
+  memoryModel?: SemanticModel | null;
   config: Pick<ServerConfig, 'home' | 'token'> & Partial<Pick<ServerConfig, 'logLevel'>>;
   /** Enable Fastify's request logger (off in tests). */
   logger?: boolean;
@@ -327,6 +330,7 @@ export interface CreatorHubServer {
   publications: PublicationService;
   /** The local semantic model (QC-143). */
   semanticModel: SemanticModelStore;
+  memory: MemoryService;
   /** 頁間 conversations (QC-208). */
   conversation: ConversationService;
   /** Remote access through the public relay. */
@@ -524,6 +528,8 @@ async function buildExclusive(
   const draftAccounts = () => publishAccounts.list().items.filter((a) => a.relay !== null);
   // Registers its job executor before the job runner starts (requeued replies).
   const memory = new MemoryService(db, config.home, pendingRestore !== null);
+  memory.pipeline.model =
+    options.memoryModel === undefined ? configuredModel() : (options.memoryModel ?? undefined);
   const reminders = new ReminderService(db, {
     suspended: () => backups.isRestoring,
     memory: (id) => memory.personal(id),
@@ -1108,6 +1114,7 @@ async function buildExclusive(
   if (aiOptions.start !== false) ai.start();
   if (publishOptions.start !== false) publications.start();
   return {
+    memory,
     semanticModel,
     app,
     routes,

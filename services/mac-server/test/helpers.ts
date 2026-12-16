@@ -1,3 +1,4 @@
+import { ScriptedMemory } from './semantic-fixture.js';
 import { MemoryPublishSecretStore } from '../src/publishing/secrets.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -35,6 +36,7 @@ export async function startTestServer(options: StartOptions = {}): Promise<TestS
   const { home: reuse, ...rest } = options;
   const home = reuse ?? makeTempHome();
   const server = await buildServer({
+    memoryModel: new ScriptedMemory(),
     ffprobe: null,
     // Nor ffmpeg (QC-061): tests that need it pass a fake script.
     ffmpeg: null,

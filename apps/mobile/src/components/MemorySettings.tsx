@@ -1,4 +1,6 @@
 import { mt } from '../i18n/memory.ts';
+import { MemoryReviews, ReviewSettings } from './MemoryReviews';
+import { reviewText as r } from '../i18n/review';
 import { sourceName, topicName, displayDetail } from '../lib/memoryLabels';
 import React, { useState } from 'react';
 import type { MemoryAction, MemoryItem, MemoryScope } from '@qiu-creator/contracts';
@@ -65,6 +67,10 @@ function Entry({ item, apply }: { item: MemoryItem; apply: Apply }) {
       />
       {expanded && (
         <>
+          <Note>
+            {r('from')} · {formatDateTime(new Date(item.valid_from))}
+          </Note>
+          <Note>{r('impact')}</Note>
           {item.sources.map((source) => (
             <React.Fragment key={source.id}>
               <Note>
@@ -149,10 +155,21 @@ function Entry({ item, apply }: { item: MemoryItem; apply: Apply }) {
 
 export function MemorySettings({ onClose }: { onClose: () => void }) {
   useLocale();
+  const { status, endpointEpoch } = useSession();
+  if (status !== 'online')
+    return (
+      <Sheet title={mt('memory')} onClose={onClose}>
+        <Note>{r('offline')}</Note>
+      </Sheet>
+    );
+  return <OnlineSettings key={endpointEpoch} onClose={onClose} />;
+}
+
+function OnlineSettings({ onClose }: { onClose: () => void }) {
   const scopes = scopeLabels();
   const { client } = useSession();
   const { data, apply, sheet } = useMacState(client.memory);
-  const [tab, setTab] = useState<'items' | 'views' | 'settings'>('items');
+  const [tab, setTab] = useState<'items' | 'views' | 'settings' | 'reviews'>('items');
   const [scope, setScope] = useState<MemoryScope | 'all'>('all');
   const [project, setProject] = useState<string>();
   const [work, setWork] = useState<string>();
@@ -176,7 +193,14 @@ export function MemorySettings({ onClose }: { onClose: () => void }) {
             >
               <Choices
                 title={mt('manage')}
-                options={{ items: mt('saved'), views: mt('changes'), settings: mt('settings') }}
+                options={{
+                  items: mt('saved'),
+                  ...(data.capabilities?.reviews && {
+                    reviews: r('pending') + ' · ' + String(data.review_count ?? 0),
+                  }),
+                  views: mt('changes'),
+                  settings: mt('settings'),
+                }}
                 value={tab}
                 onChange={setTab}
               />
@@ -199,6 +223,15 @@ export function MemorySettings({ onClose }: { onClose: () => void }) {
                 </>
               )}
             </InsetSection>
+            {tab === 'reviews' && data.capabilities?.reviews && (
+              <MemoryReviews
+                data={data}
+                scope={scope}
+                scopeId={scopeId}
+                busy={sheet.busy}
+                refresh={sheet.refresh}
+              />
+            )}
             {tab === 'items' && (
               <>
                 {scope !== 'session' && (
@@ -259,9 +292,23 @@ export function MemorySettings({ onClose }: { onClose: () => void }) {
                   </InsetSection>
                 )}
                 {!items.length && <Note>{mt('emptyMemory')}</Note>}
-                {items.map((item) => (
-                  <Entry key={item.id + ':' + String(item.revision)} item={item} apply={apply} />
-                ))}
+                {(['active', 'needs_review', 'disabled'] as const).map((status) => {
+                  const group = items.filter((item) => item.status === status);
+                  return group.length ? (
+                    <React.Fragment key={status}>
+                      <Note strong>
+                        {mt(status === 'needs_review' ? 'review' : status)} · {group.length}
+                      </Note>
+                      {group.map((item) => (
+                        <Entry
+                          key={item.id + ':' + String(item.revision)}
+                          item={item}
+                          apply={apply}
+                        />
+                      ))}
+                    </React.Fragment>
+                  ) : null;
+                })}
               </>
             )}
             {tab === 'views' && (
@@ -317,6 +364,7 @@ export function MemorySettings({ onClose }: { onClose: () => void }) {
             )}
             {tab === 'settings' && (
               <>
+                <ReviewSettings data={data} busy={sheet.busy} apply={apply} />
                 <InsetSection title={mt('isolation')}>
                   <ProjectChoice selected={project} onChange={setProject} />
                   {project && (

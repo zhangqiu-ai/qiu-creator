@@ -255,7 +255,12 @@ function AssistantSession({
 
   const shared = mode === 'shared';
   const focus = useFocusSignal(focusSignal, focused);
-  const { bot, state: feed } = useSharedBot(client, shared && isConnected, endpointEpoch, focus);
+  const { bot, state: feed } = useSharedBot(
+    client,
+    shared && status === 'online',
+    endpointEpoch,
+    focus,
+  );
   useEffect(() => {
     // Coming back into focus, polling starts again and reads the list.
     if (!shared || !focus.current || !isConnected) return;
@@ -424,6 +429,24 @@ function AssistantSession({
   };
 
   const [messages, setMessages] = useState<ConversationMessage[]>([]);
+  const historyGeneration = useRef(0);
+  useEffect(() => {
+    if (status === 'online' && historyGeneration.current === 0) {
+      historyGeneration.current++;
+      return;
+    }
+    historyGeneration.current++;
+    if (shared) {
+      bot.invalidateMemoryHistory();
+      if (status === 'online' && focus.current) void bot.refresh();
+      return;
+    }
+    threadSequence.current++;
+    setMessages((prev) => prev.filter((m) => !m.memory_used?.length));
+    const home = states.get('');
+    if (home?.turns) home.turns = home.turns.filter((turn) => !turn.memory_used?.length);
+    setTurns((prev) => prev.filter((turn) => !turn.memory_used?.length));
+  }, [status, endpointEpoch, bot, shared, states, focus]);
   const [loadingThread, setLoadingThread] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendingLabel, setSendingLabel] = useState<string | null>(null);
@@ -636,10 +659,19 @@ function AssistantSession({
   }, [fetchModelsAndPreferences, focus]);
 
   useEffect(() => {
-    if (shared || !boundWork?.id || !isConnected || sending) return;
+    if (shared || !boundWork?.id || status !== 'online' || sending) return;
     void fetchThread(boundWork.id);
     void refreshBoundWork(boundWork.id);
-  }, [boundWork?.id, isConnected, changeEpoch, fetchThread, refreshBoundWork, sending, shared]);
+  }, [
+    boundWork?.id,
+    status,
+    endpointEpoch,
+    changeEpoch,
+    fetchThread,
+    refreshBoundWork,
+    sending,
+    shared,
+  ]);
 
   const streaming = messages.some((m) => m.status === 'streaming');
   useEffect(() => {
@@ -794,8 +826,8 @@ function AssistantSession({
                 outputLanguage,
                 false,
                 target?.id === feed.target?.id
-                  ? memory.value
-                  : { ...memory.value, project_id: undefined },
+                  ? memory.take()
+                  : { ...memory.take(), project_id: undefined },
               ),
             );
           },
@@ -970,20 +1002,24 @@ function AssistantSession({
           (selectedModel &&
             homeRequest(
               cleanText,
-              memory.value,
+              memory.take(),
               selectedModel,
               outputLanguage,
               createIdempotencyKey('home'),
             ));
         if (!request) return;
         reading.pending = request;
-        const live = () => mountedRef.current;
+        const generation = historyGeneration.current;
+        const live = () => mountedRef.current && historyGeneration.current === generation;
         setQuestion(cleanText);
         setPendingHome(undefined);
         setDraft('');
         try {
           const job = await runHomeRequest(client.bot, request, live, setHomeJob);
-          if (!job) return;
+          if (!job) {
+            if (mountedRef.current) setPendingHome(reading.pending);
+            return;
+          }
           delete reading.pending;
           if (job.status === 'cancelled') {
             setDraft(cleanText);
@@ -998,7 +1034,12 @@ function AssistantSession({
           }
           const next = [
             ...turns,
-            { query: cleanText, reply: job.reply.trim(), memory_used: job.memory_used },
+            {
+              turnId: job.id,
+              query: cleanText,
+              reply: job.reply.trim(),
+              memory_used: job.memory_used,
+            },
           ];
           reading.turns = next;
           setTurns(next);
@@ -1044,7 +1085,7 @@ function AssistantSession({
         return;
       }
       let targetWork = boundWork;
-      let workMemory = memory.value;
+      let workMemory = memory.take();
       if (targetWork === null) {
         if (intent !== 'draft') return;
         setSendingLabel(t('mobile.botDraftingNewWork'));
@@ -1063,7 +1104,7 @@ function AssistantSession({
         delete reading.creation;
         reading.draft = '';
         states.set(targetWork.id, { draft: cleanText, continuation: true });
-        workMemory = memory.startWork(targetWork.id);
+        workMemory = { ...memory.startWork(targetWork.id), memory_mode: workMemory.memory_mode };
         selectWork(targetWork);
         setContinuation(true);
         setAutoCreatedWork({ id: targetWork.id, title: targetWork.title });
@@ -1559,7 +1600,7 @@ function AssistantSession({
               <ChatMarkdownText text={item.text} color={colors.ink} />
             ))}
 
-          {!isAuthor && <Sources uses={item.memory_used} />}
+          {!isAuthor && <Sources turnId={item.reply_to} memory={memory} uses={item.memory_used} />}
           {isStreaming && item.text === '' && (
             <Text style={[styles.streamingHint, { color: colors.ink3 }]}>
               {t('mobile.botThinking')}
@@ -2011,6 +2052,7 @@ function AssistantSession({
           <SharedBotConversation
             bot={bot}
             memory={memory.value}
+            sourceMemory={memory}
             state={feed}
             model={selectedModel}
             outputLanguage={outputLanguage}
@@ -2061,8 +2103,8 @@ function AssistantSession({
               </View>
             ) : turns.length || question || local ? (
               <View style={{ gap: 20 }}>
-                {turns.map((turn, i) => (
-                  <View key={String(i)} style={{ gap: 12 }}>
+                {turns.map((turn) => (
+                  <View key={turn.turnId} style={{ gap: 12 }}>
                     <View style={[styles.homeBubble, { backgroundColor: userBubbleBg }]}>
                       <Text selectable style={[styles.userBubbleText, { color: '#FFFFFF' }]}>
                         {turn.query}
@@ -2070,7 +2112,7 @@ function AssistantSession({
                     </View>
                     <View style={[styles.homeAiBubble, { backgroundColor: aiBubbleBg }]}>
                       <ChatMarkdownText text={turn.reply} color={colors.ink} />
-                      <Sources uses={turn.memory_used} />
+                      <Sources turnId={turn.turnId} memory={memory} uses={turn.memory_used} />
                     </View>
                   </View>
                 ))}
@@ -2837,7 +2879,7 @@ function AssistantSession({
                             selectedModel,
                             outputLanguage,
                             true,
-                            memory.value,
+                            memory.take(),
                           ),
                         );
                       } else void sendMessage(draft);

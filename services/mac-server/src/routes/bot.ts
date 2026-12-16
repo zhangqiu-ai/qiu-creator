@@ -44,8 +44,8 @@ export function registerBotRoutes(app: App, bot: BotService) {
         response: { 202: BotTaskSchema, ...errors },
       },
     },
-    (req, reply) => {
-      const result = bot.send(req.body, requirePrincipal(req.principal));
+    async (req, reply) => {
+      const result = await bot.send(req.body, requirePrincipal(req.principal));
       if (result.replayed) reply.header(IDEMPOTENT_REPLAYED_HEADER, 'true');
       reply.code(202);
       return result.task;

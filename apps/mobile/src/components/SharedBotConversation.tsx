@@ -48,6 +48,7 @@ import type { useChatViewport } from './useChatViewport';
 type State = ReturnType<SharedBotSession['snapshot']>;
 
 export interface SharedBotConversationProps {
+  sourceMemory?: ReturnType<typeof import('./ChatMemoryControls').useChatMemory>;
   memory: import('../lib/homeChat').ChatMemory;
   bot: SharedBotSession;
   model: AiModelChoice | null;
@@ -270,6 +271,7 @@ const statusIcon = {
 } as const;
 
 function TaskReply({
+  sourceMemory,
   task,
   timeSeparator,
   bot,
@@ -282,7 +284,7 @@ function TaskReply({
   reducedMotion,
 }: Pick<
   SharedBotConversationProps,
-  'bot' | 'state' | 'online' | 'onOpen' | 'onRetry' | 'onPrompt' | 'cleanup'
+  'sourceMemory' | 'bot' | 'state' | 'online' | 'onOpen' | 'onRetry' | 'onPrompt' | 'cleanup'
 > & {
   reducedMotion: boolean;
   task: BotTask;
@@ -650,7 +652,7 @@ function TaskReply({
               onOpen={onOpen}
             />
           )}
-          <Sources uses={task.memory_used} />
+          <Sources turnId={task.id} memory={sourceMemory} uses={task.memory_used} />
 
           {failed && (
             <Pressable
@@ -808,6 +810,7 @@ function TaskReply({
 }
 
 export function SharedBotConversation({
+  sourceMemory,
   memory,
   bot,
   model,
@@ -991,7 +994,14 @@ export function SharedBotConversation({
                           }
                           viewport.scrollToBottom();
                           void bot.send(
-                            delivery(text, state.target, model, outputLanguage, false, memory),
+                            delivery(
+                              text,
+                              state.target,
+                              model,
+                              outputLanguage,
+                              false,
+                              sourceMemory?.take() ?? memory,
+                            ),
                           );
                         }}
                         style={({ pressed }) => [
@@ -1027,6 +1037,7 @@ export function SharedBotConversation({
             : null;
           return (
             <TaskReply
+              sourceMemory={sourceMemory}
               task={item}
               timeSeparator={timeSeparator}
               bot={bot}

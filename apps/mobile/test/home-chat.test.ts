@@ -67,7 +67,7 @@ void test('home never forwards work bindings, local history or shared tasks in a
   }
   assert.equal(assistantIntent('幫我寫一篇', false, false), 'chat');
   assert.equal(assistantIntent('幫我寫一篇', false, true), 'draft');
-  assert.equal(assistantIntent('有幾篇文章', false, false), 'library');
+  assert.equal(assistantIntent('有幾篇文章', false, false), 'chat');
 });
 
 void test('polls only this home session, resumes a lost response and matches the task and its sources', async () => {

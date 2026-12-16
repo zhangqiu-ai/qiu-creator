@@ -54,6 +54,14 @@ export function useRemote<S, A>(api: { list: () => Promise<S>; apply: (input: A)
       if (n === seq.current) setData(next);
       return true;
     } catch (e) {
+      if (n === seq.current && e instanceof ApiError && e.status === 409) {
+        try {
+          const next = await api.list();
+          if (n === seq.current) setData(next);
+        } catch {
+          if (n === seq.current) setData(null);
+        }
+      }
       if (n === seq.current)
         setError(e instanceof ApiError && e.status === 409 ? m('conflict') : errorText(e));
       return false;

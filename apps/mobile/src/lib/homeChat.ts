@@ -17,6 +17,7 @@ export interface ChatMemory {
 }
 
 export interface HomeTurn {
+  turnId: string;
   query: string;
   reply: string;
   memory_used?: MemoryUse[];

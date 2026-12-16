@@ -1,19 +1,24 @@
+import { readTurnUses } from '../../../mac/src/shared/memory-review';
+import { reviewText as r } from '../i18n/review';
+import { Evidence } from './MemoryReviews';
+import { MemorySettings } from './MemorySettings';
 import { mt } from '../i18n/memory.ts';
 import { sourceName, citationLabel, displayDetail } from '../lib/memoryLabels';
 import { uuid } from 'expo';
-import React, { useState } from 'react';
-import { Text, View } from 'react-native';
-import type { MemoryItem, MemoryUse } from '@qiu-creator/contracts';
+import React, { useEffect, useState } from 'react';
+import { View } from 'react-native';
+import type { MemoryItem, MemoryUse, MemoryUses } from '@qiu-creator/contracts';
 import type { ChatMemory } from '../lib/homeChat';
 import { useLocale, formatDateTime } from '../i18n';
 import { readingStates } from '../lib/assistant';
 import { useSession } from '../state/session';
-import { useTheme } from '../theme/theme';
 import { Choices, ProjectChoice, Sheet, Note } from './MemoryFields';
 import { InsetRow, InsetSection } from './InsetGroup';
 
 export function useChatMemory(channel: string) {
   const { client } = useSession();
+  const [skipChannel, setSkipChannel] = useState<string>();
+  const skip = skipChannel === channel;
   const store = readingStates(client).memory;
   const [, refresh] = useState(0);
   const value = store.get(channel) ?? { session_id: uuid.v4(), memory_mode: 'normal' as const };
@@ -29,9 +34,19 @@ export function useChatMemory(channel: string) {
   };
   return {
     value,
+    skip,
+    toggleSkip: () => {
+      setSkipChannel(skip ? undefined : channel);
+    },
+    take: (): ChatMemory => {
+      if (!skip) return value;
+      setSkipChannel(undefined);
+      return { ...value, memory_mode: 'off' };
+    },
     change,
     startWork,
     reset: () => {
+      setSkipChannel(undefined);
       change({ ...value, session_id: uuid.v4() });
     },
   };
@@ -50,6 +65,7 @@ export function ChatMemoryControls({
   const { value, change } = memory;
   return (
     <View style={{ gap: 8 }}>
+      {memory.skip && <InsetRow title={r('skipOn')} onPress={memory.toggleSkip} />}
       <Choices
         title={mt('chatMemory')}
         options={{ normal: mt('normal'), read_only: mt('readOnly'), off: mt('off') }}
@@ -81,13 +97,18 @@ export function ChatMemoryControls({
   );
 }
 
-export function Sources({ uses }: { uses?: MemoryUse[] }) {
+type SourceProps = {
+  uses?: MemoryUse[];
+  turnId?: string | null;
+  memory?: Pick<ReturnType<typeof useChatMemory>, 'skip' | 'toggleSkip'>;
+};
+
+export function Sources({ uses, turnId, memory }: SourceProps) {
   useLocale();
   const [open, setOpen] = useState(false);
-  const {
-    theme: { colors },
-  } = useTheme();
-  if (!uses?.length) return null;
+  const [manage, setManage] = useState(false);
+  const { status, endpointEpoch, changeEpoch } = useSession();
+  if (!uses?.length || status !== 'online') return null;
   const title = uses.every((u) => u.kind === 'memory')
     ? uses.length === 1
       ? mt('oneMemory')
@@ -112,19 +133,99 @@ export function Sources({ uses }: { uses?: MemoryUse[] }) {
             setOpen(false);
           }}
         >
-          {uses.map((use) => (
+          <CurrentSources
+            key={JSON.stringify([endpointEpoch, changeEpoch, turnId])}
+            uses={uses}
+            turnId={turnId}
+          />
+          {memory && (
+            <InsetSection>
+              <InsetRow
+                title={r(memory.skip ? 'skipOn' : 'skip')}
+                onPress={memory.toggleSkip}
+                isLast
+              />
+            </InsetSection>
+          )}
+          <InsetSection>
+            <InsetRow
+              title={r('manage')}
+              isLast
+              onPress={() => {
+                setOpen(false);
+                setManage(true);
+              }}
+            />
+          </InsetSection>
+        </Sheet>
+      )}
+      {manage && (
+        <MemorySettings
+          onClose={() => {
+            setManage(false);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function CurrentSources({ uses, turnId }: { uses: MemoryUse[]; turnId?: string | null }) {
+  const { client } = useSession();
+  const [details, setDetails] = useState<MemoryUses | 'legacy' | 'missing'>();
+  useEffect(() => {
+    if (!turnId) {
+      setDetails('legacy');
+      return;
+    }
+    let live = true;
+    void readTurnUses(client.memory, turnId)
+      .then((next) => {
+        if (live) setDetails(next);
+      })
+      .catch(() => {
+        if (live) setDetails('missing');
+      });
+    return () => {
+      live = false;
+    };
+  }, [client, turnId]);
+  if (!details) return null;
+  if (details === 'missing') return <Note>{r('missing')}</Note>;
+  const groups =
+    details === 'legacy'
+      ? [{ label: '', items: uses.map((item) => ({ ...item, sources: [], sentences: [] })) }]
+      : (['supplied', 'applied', 'cited'] as const).map((key) => ({
+          label: r(key),
+          items: details[key],
+        }));
+  return (
+    <>
+      {groups.map((group) => (
+        <React.Fragment key={group.label}>
+          {!!group.label && (
+            <Note strong>
+              {group.label} · {group.items.length}
+            </Note>
+          )}
+          {group.items.map((use) => (
             <InsetSection
               key={use.kind + use.id + use.revision}
               title={citationLabel(use.kind, use.revision)}
             >
-              <Text selectable style={{ color: colors.ink, fontSize: 16, padding: 16 }}>
-                {displayDetail(use.title)}
-              </Text>
-              <SourceEvidence use={use} />
+              <Note strong>{displayDetail(use.title)}</Note>
+              {use.sentences.length > 0 && <Note>{displayDetail(use.sentences.join('\n'))}</Note>}
+              {use.sources.length > 0 && (
+                <>
+                  <Note strong>{r('why')}</Note>
+                  <Evidence items={use.sources} />
+                </>
+              )}
+              {(details === 'legacy' || use.kind !== 'memory') && <SourceEvidence use={use} />}
             </InsetSection>
           ))}
-        </Sheet>
-      )}
+        </React.Fragment>
+      ))}
     </>
   );
 }

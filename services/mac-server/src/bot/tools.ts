@@ -1,3 +1,4 @@
+import type { QueryPlan } from '../memory/semantic.js';
 import {
   WorkTypeSchema,
   type BotSendRequest,
@@ -106,13 +107,14 @@ export function library(
   return { reply: more ? reply + '\n' + more : reply, results };
 }
 
-export function planMemory(
+export async function planMemory(
   m: MemoryService,
   turn: Turn,
   input: BotSendRequest,
   d: Decision,
-  job: string,
-): { reply: string; pending?: Pending } {
+  job: string | undefined,
+  readPlan?: QueryPlan | null,
+): Promise<{ reply: string; pending?: Pending }> {
   const t = translate(input);
   if (
     turn.memory_mode === 'off' ||
@@ -150,12 +152,39 @@ export function planMemory(
       pending: { kind: 'memory', data: { op: 'remember', scope, content: d.content } },
     };
   }
-  const rows = m
-    .eligible(turn)
-    .filter(
-      (i) =>
-        (!d.scope || d.scope === i.scope) && (!d.query || fold(i.content).includes(fold(d.query))),
-    );
+  const selection = d.query
+    ? await m.pipeline.search(
+        turn,
+        {
+          memory: 'lookup',
+          query: d.query,
+          attribute: readPlan?.attribute ?? '',
+          summary: false,
+          platform: readPlan?.platform ?? null,
+          history: false,
+          documents: null,
+          deny: readPlan?.deny ?? [],
+        },
+        d.scope || undefined,
+      )
+    : null;
+  if (selection?.decision === 'unavailable')
+    return {
+      reply: t(
+        '語意檢索暫時無法使用，請從記憶設定核對。',
+        '语义检索暂时无法使用，请从记忆设置核对。',
+        'Semantic search unavailable. Review memory settings.',
+      ),
+    };
+  if (selection?.decision === 'conflict')
+    return {
+      reply: t(
+        '記憶條件互相衝突，請指定要處理的項目。',
+        '记忆条件互相冲突，请指定要处理的项目。',
+        'Please clarify the conflicting memories.',
+      ),
+    };
+  const rows = selection?.items ?? m.eligible(turn).filter((i) => !d.scope || d.scope === i.scope);
   const shown = rows.slice(0, 10);
   if (!shown.length)
     return {
@@ -177,6 +206,11 @@ export function planMemory(
       })),
     ],
     job,
+  );
+  m.pipeline.reviews.recordUse(
+    turn.ref,
+    'cited',
+    m.used(turn.ref).filter((u) => shown.some((i) => i.id === u.id)),
   );
   const list = shown.map((i) => labels[i.scope] + ' · ' + i.content).join('\n');
   if (d.action === 'memory_list') return { reply: list };

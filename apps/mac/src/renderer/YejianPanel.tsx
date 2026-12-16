@@ -1206,7 +1206,19 @@ export function YejianPanel(props: YejianPanelProps) {
         />,
       );
     }
-    if (m.memory_used?.length) out.push(<Sources key={'sources-' + m.id} used={m.memory_used} />);
+    if (m.memory_used?.length)
+      out.push(
+        <Sources
+          client={props.client}
+          turnId={m.reply_to}
+          skip={s.skipMemory}
+          onSkip={() => {
+            conversation.toggleSkipMemory();
+          }}
+          key={'sources-' + m.id}
+          used={m.memory_used}
+        />,
+      );
     return out;
   };
 
@@ -1651,6 +1663,13 @@ export function YejianPanel(props: YejianPanelProps) {
           </TriggerMenu>
           <ChatMemory
             value={s.memory}
+            cancelSkip={
+              s.skipMemory
+                ? () => {
+                    conversation.toggleSkipMemory();
+                  }
+                : undefined
+            }
             onChange={(next) => {
               conversation.setMemory(next);
             }}

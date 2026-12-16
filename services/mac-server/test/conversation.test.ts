@@ -465,6 +465,36 @@ describe('AI writing assistant conversation (QC-208)', () => {
     expect(fake.for('anthropic')).toHaveLength(1);
   });
 
+  it('uses approved work memory and suppresses both citations and dependent history after withdrawal', async () => {
+    const { s, work, fake } = await start();
+    const item = (
+      await s.client.memory.apply({
+        op: 'remember',
+        scope: 'work',
+        scope_id: work.id,
+        content: '先講結論',
+      })
+    ).items[0];
+    if (!item) throw new Error('Missing work memory');
+    fake.script(
+      'anthropic',
+      streamed('anthropic', { chunks: ['先講結論'] }),
+      streamed('anthropic', { chunks: ['重新開始'] }),
+    );
+    const ask = async () => {
+      await s.client.conversation.send(work.id, message(work.current_revision_id));
+      await s.ai.drain();
+      return (await s.client.conversation.list(work.id)).items;
+    };
+    const first = await ask();
+    expect(first.some((row) => row.memory_used?.some((use) => use.id === item.id))).toBe(true);
+    expect(JSON.stringify(fake.for('anthropic')[0]?.body)).toContain('先講結論');
+    await s.client.memory.apply({ op: 'forget', id: item.id, revision: item.revision });
+    expect((await ask()).some((row) => row.memory_used?.length)).toBe(false);
+    expect(fake.for('anthropic')).toHaveLength(2);
+    expect(JSON.stringify(fake.for('anthropic')[1]?.body)).not.toContain('先講結論');
+  });
+
   it('sends earlier messages within the token budget, dropping the oldest first', async () => {
     const { s, fake, work } = await start('anthropic');
     const now = new Date().toISOString();
@@ -474,6 +504,14 @@ describe('AI writing assistant conversation (QC-208)', () => {
     );
     // Six rounds of about 4,000 tokens each: only the newest fit in the budget.
     for (let i = 0; i < 6; i++) {
+      const ref = 'a' + String(i);
+      s.memory.recordSource({
+        ref,
+        channel: 'conversation',
+        work_id: work.id,
+        text: String(i) + '問' + '字'.repeat(3999),
+      });
+      s.memory.finishHistory(ref, 'answer');
       insert.run(
         `a${String(i)}`,
         work.id,

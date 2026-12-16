@@ -461,3 +461,24 @@ void describe('Mobile Bot tools', () => {
     assert.equal(bot.consumeReminderCompletion(), null);
   });
 });
+
+void it('disconnect evicts replies backed by memory and ignores a late poll without dropping the draft', async () => {
+  const sensitive = {
+    ...task(1),
+    reply: '個人偏好',
+    memory_used: [{ id: 'm', title: '偏好', revision: '1', kind: 'memory' as const }],
+  };
+  const pending = Promise.withResolvers<BotPage>();
+  let calls = 0;
+  const bot = session({
+    list: () => (++calls === 1 ? Promise.resolve(page([sensitive, task(2)])) : pending.promise),
+  });
+  await bot.refresh();
+  bot.setDraft('尚未送出');
+  const poll = bot.refresh();
+  bot.invalidateMemoryHistory();
+  pending.resolve(page([sensitive]));
+  await poll;
+  assert.deepEqual(bot.snapshot().tasks, [task(2)]);
+  assert.equal(bot.snapshot().draft, '尚未送出');
+});

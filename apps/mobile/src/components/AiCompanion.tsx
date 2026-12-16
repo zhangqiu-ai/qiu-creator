@@ -133,7 +133,8 @@ export function AiCompanion({
 }: AiCompanionProps): React.JSX.Element | null {
   const locale = useLocale();
   const memory = useChatMemory('companion:' + workId);
-  const { client, changeEpoch } = useSession();
+  const { client, changeEpoch, status, endpointEpoch } = useSession();
+  const generation = useRef(0);
   const { theme } = useTheme();
   const { colors, v2, isDark, hairline } = theme;
 
@@ -182,9 +183,11 @@ export function AiCompanion({
   }, [selectedParagraphIdx, activeParagraph]);
 
   const fetchThread = useCallback(async () => {
+    const current = ++generation.current;
     setLoading(true);
     try {
       const page = await client.conversation.list(workId, { limit: 60 });
+      if (generation.current !== current) return;
       setMessages(page.items);
       setError(null);
     } catch (err) {
@@ -233,11 +236,25 @@ export function AiCompanion({
   }, [client, workId, bodyMarkdown]);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || status !== 'online') return;
     void fetchThread();
     void fetchModelsAndPreferences();
     void fetchBodyIfNeeded();
-  }, [visible, fetchThread, fetchModelsAndPreferences, fetchBodyIfNeeded, changeEpoch]);
+  }, [
+    visible,
+    status,
+    endpointEpoch,
+    fetchThread,
+    fetchModelsAndPreferences,
+    fetchBodyIfNeeded,
+    changeEpoch,
+  ]);
+  useEffect(() => {
+    setMessages((prev) => prev.filter((m) => !m.memory_used?.length));
+    return () => {
+      generation.current++;
+    };
+  }, [status, endpointEpoch]);
 
   useEffect(() => {
     return () => {
@@ -247,13 +264,15 @@ export function AiCompanion({
 
   // Poll while any assistant reply is still streaming so user sees live progress & result card
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || status !== 'online') return;
+    const current = generation.current;
     const hasStreaming = messages.some((m) => m.status === 'streaming');
     if (!hasStreaming) return;
     const timer = setInterval(() => {
       void client.conversation
         .list(workId, { limit: 60 })
         .then((page) => {
+          if (generation.current !== current) return;
           setMessages(page.items);
           const stillStreaming = page.items.some((m) => m.status === 'streaming');
           if (!stillStreaming) {
@@ -269,7 +288,7 @@ export function AiCompanion({
     return () => {
       clearInterval(timer);
     };
-  }, [visible, messages, client, workId, onWorkMutated, fetchBodyIfNeeded]);
+  }, [visible, status, messages, client, workId, onWorkMutated, fetchBodyIfNeeded]);
 
   const handleSelectModel = async (choice: AiModelChoice) => {
     setSelectedModel(choice);
@@ -324,7 +343,7 @@ export function AiCompanion({
     hapticLight();
     try {
       const response = await client.conversation.send(workId, {
-        ...memory.value,
+        ...memory.take(),
         text: cleanText,
         target: buildTarget(command),
         command: command !== undefined ? { name: command } : undefined,
@@ -577,7 +596,7 @@ export function AiCompanion({
             </Text>
           )}
 
-          {!isAuthor && <Sources uses={item.memory_used} />}
+          {!isAuthor && <Sources turnId={item.reply_to} memory={memory} uses={item.memory_used} />}
           {isStreaming && item.text === '' && (
             <Text style={[styles.streamingHint, { color: colors.ink3 }]}>
               {t('mobile.botThinking')}

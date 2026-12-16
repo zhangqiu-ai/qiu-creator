@@ -16,7 +16,8 @@ import type { BotTarget } from '../creator-bot.js';
 import { Icon } from '../Icon.js';
 import { formatDateTime, t } from '../i18n.js';
 import { Choice, Confirm, Details, useProjects } from './Controls.js';
-import { displayText, m, term } from './messages.js';
+import { Reviews, ReviewSettings } from './Reviews.js';
+import { displayText, m, term, reviewText as r } from './messages.js';
 import { Reminders } from './Reminders.js';
 import { useRemote, type Apply } from './useRemote.js';
 
@@ -130,6 +131,9 @@ function RecordRow({ item, name, busy, apply }: ItemProps & { item: MemoryItem; 
         </div>
       )}
       <Details label={m('sources', { count: item.sources.length })}>
+        <div className="mem-meta">
+          {r('from')} · {formatDateTime(new Date(item.valid_from))} · {r('impact')}
+        </div>
         {item.sources.map((source) => (
           <div className="mem-source" key={source.id}>
             <small>
@@ -294,6 +298,7 @@ function Processing({
           {m('consolidate')}
         </Button>
       </div>
+      <ReviewSettings key={data.background_state?.revision} data={data} apply={apply} busy={busy} />
       <div className="set-row mem-row">
         <Details label={m('changes', { count: data.views.length })}>
           {data.views.length === 0 && <p className="set-fn">{m('noChanges')}</p>}
@@ -505,17 +510,39 @@ function Memories({ client }: { client: CreatorHubClient }) {
               }}
             />
           )}
+          {data.capabilities?.reviews && (
+            <Reviews
+              client={client}
+              scope={scope}
+              target={selected}
+              name={name}
+              revision={data.state_revision}
+              count={data.review_count}
+              refresh={refresh}
+              busy={busy}
+            />
+          )}
           <div className="set-list">
             {!items.length && <div className="set-row mem-meta">{m('empty')}</div>}
-            {items.map((item) => (
-              <RecordRow
-                key={item.id}
-                item={item}
-                name={name(item.scope, item.scope_id)}
-                busy={busy}
-                apply={apply}
-              />
-            ))}
+            {(['active', 'needs_review', 'disabled'] as const).map((status) => {
+              const group = items.filter((item) => item.status === status);
+              return group.length ? (
+                <section key={status}>
+                  <div className="set-row mem-meta">
+                    {m(status)} · {group.length}
+                  </div>
+                  {group.map((item) => (
+                    <RecordRow
+                      key={item.id}
+                      item={item}
+                      name={name(item.scope, item.scope_id)}
+                      busy={busy}
+                      apply={apply}
+                    />
+                  ))}
+                </section>
+              ) : null;
+            })}
           </div>
           <Processing data={data} busy={busy} apply={apply} name={name} />
         </>

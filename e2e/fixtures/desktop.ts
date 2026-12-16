@@ -1,3 +1,4 @@
+import { ScriptedMemory } from '../../services/mac-server/test/semantic-fixture.js';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -118,6 +119,7 @@ export interface Desktop {
   /** userData of this run (holds preferences.json). */
   profile: string;
   backend: TestServer;
+  memoryModel: ScriptedMemory;
   upstream: FakeAiServer;
   /** Local stand-in for Gemini video understanding (QC-046). */
   geminiVideo: FakeGeminiVideo;
@@ -193,7 +195,9 @@ export const test = base.extend<{ desktop: Desktop }>({
       const power = fixedPower('ac');
       const proxy: ProxyStatus = { mode: 'direct', unsupported: null };
       // Reuse the service test harness for MemorySecretStore and loopback ports.
+      const memoryModel = new ScriptedMemory();
       const backend = await startTestServer({
+        memoryModel,
         publishing: publishing.options,
         home,
         ai: {
@@ -290,6 +294,7 @@ export const test = base.extend<{ desktop: Desktop }>({
         app,
         profile,
         backend,
+        memoryModel,
         upstream,
         geminiVideo,
         systemTrash,

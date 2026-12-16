@@ -1,8 +1,9 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 
 // Use the workspace's existing browser build tools without adding them to the native app.
+if (process.env['QC_MOBILE_CHROME'] === '1') test.use({ channel: 'chrome' });
 const mobile = resolve(__dirname, '..');
 const mac = createRequire(resolve(mobile, '../mac/package.json'));
 const esbuild = mac('esbuild') as {
@@ -63,7 +64,7 @@ const client = {
     })
   }
 };
-export const useSession = () => ({client});
+export const useSession = () => ({client,status:'online',endpointEpoch:1,changeEpoch:0});
 `;
 
 const entry = `
@@ -95,11 +96,9 @@ type HostPlugin = {
   ): void;
 };
 
-test('mobile memory, chat and reminder controls follow a live language switch without losing drafts', async ({
-  page,
-}) => {
+async function renderMobile(page: Page, fixture = host, app = entry) {
   const { outputFiles } = await esbuild.build({
-    stdin: { contents: entry, resolveDir: mobile, loader: 'jsx' },
+    stdin: { contents: app, resolveDir: mobile, loader: 'jsx' },
     nodePaths: [resolve(mobile, '../mac/node_modules')],
     bundle: true,
     write: false,
@@ -117,7 +116,7 @@ test('mobile memory, chat and reminder controls follow a live language switch wi
             () => ({ path: 'host', namespace: 'fixture' }),
           );
           builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
-            contents: host,
+            contents: fixture,
             loader: 'jsx',
             resolveDir: mobile,
           }));
@@ -138,6 +137,13 @@ test('mobile memory, chat and reminder controls follow a live language switch wi
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addScriptTag({ content: bundle.text });
+  return errors;
+}
+
+test('mobile memory, chat and reminder controls follow a live language switch without losing drafts', async ({
+  page,
+}) => {
+  const errors = await renderMobile(page);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const text = (name: string) => page.getByText(name, { exact: true });
   await expect(text('對話記憶')).toBeVisible();
@@ -198,3 +204,68 @@ test('mobile memory, chat and reminder controls follow a live language switch wi
   await expect(page.getByLabel('要記住的內容')).toHaveValue('保留原文');
   expect(errors).toEqual([]);
 });
+
+const reviewHost =
+  host +
+  `
+const source={id:'e',revision:2,text:'請用實際訪談作開場',event_at:'2026-01-01T00:00:00Z'};
+const use={id:'m',kind:'memory',revision:'2',title:'短句',sources:[source],sentences:['採訪使用短句']};
+let item={id:'proposal',revision:1,scope:'personal',status:'pending',operation:'add',after:'訪談先寫故事',before:[],reason:'原文支持',support:[source],counterevidence:[],exceptions:[],expires_at:'2099-01-01T00:00:00Z'};
+let settings={revision:2,project_id:'p',semantic:true,summaries:false,paused:false};
+client.projects.list=async()=>({items:[{id:'p',name:'訪談專欄'}]});
+client.memory={
+  list:async()=>({items:[],views:[],policies:[],usage:{cost:0,runs:1,elapsed_ms:5},pending:0,background:true,capabilities:{reviews:true,summaries:true},background_state:settings,review_count:item.status==='pending'?1:0,state_revision:item.revision}),
+  reviews:async()=>({items:item.status==='pending'?[item]:[],next_cursor:null}),
+  review:async()=>item,
+  resolve:async (id,a)=>{
+    if(id!==item.id||a.revision!==item.revision||!a.idempotency_key)throw Error('Invalid decision');
+    if(a.action==='edit')item={...item,revision:item.revision+1,after:a.content};
+    else if(a.action==='approve'&&item.revision===2)item={...item,status:'approved'};
+    else throw Error('Unexpected decision');
+    return item;
+  },
+  apply:async a=>{
+    if(a.op!=='review_settings'||a.revision!==settings.revision||a.project_id!=='p'||!a.semantic||a.paused)throw Error('Unexpected settings');
+    settings={...settings,summaries:a.summaries,revision:a.revision+1};
+    return client.memory.list();
+  },
+  uses:async id=>{
+    if(id!=='turn')throw Error('Unexpected turn');
+    return {supplied:[use],applied:[use],cited:[]};
+  },
+};
+`;
+
+for (const width of [390, 1024]) {
+  test('mobile review and turn attribution at ' + String(width), async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const errors = await renderMobile(
+      page,
+      reviewHost,
+      entry.replace('<Sources uses=', '<Sources turnId="turn" uses='),
+    );
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await button('待確認 · 1').click();
+    await expect(page.getByText('改後 · 訪談先寫故事')).toBeVisible();
+    await button('查看依據與審核').click();
+    await expect(page.getByText(/請用實際訪談作開場/)).toBeVisible();
+    await button('修改提案').click();
+    await page.getByLabel('修改提案').fill('訪談先寫當時的情景');
+    await button('儲存並重新確認').click();
+    await expect(page.getByText('新增 · 版本 2')).toBeVisible();
+    await expect(button('核准')).toHaveCount(0);
+    await button('查看依據與審核').click();
+    await button('核准').click();
+    await expect(button('待確認 · 0')).toBeVisible();
+    await expect(page.getByText('已核准', { exact: true })).toBeVisible();
+    await button('設定').click();
+    await expect(button('已核准摘要')).toContainText('已停用');
+    await button('已核准摘要').click();
+    await expect(button('已核准摘要')).toContainText('已啟用');
+    await button('參考了 1 條記憶').click();
+    for (const text of ['本次提供 · 1', '本次套用 · 1', '實際引用 · 0'])
+      await expect(page.getByText(text, { exact: true })).toBeVisible();
+    await expect(page.getByText('採訪使用短句', { exact: true })).toHaveCount(2);
+    expect(errors).toEqual([]);
+  });
+}

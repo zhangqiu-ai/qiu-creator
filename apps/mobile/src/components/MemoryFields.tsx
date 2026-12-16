@@ -390,22 +390,33 @@ export function useMacState<State, Action>(api: {
   const [failure, setFailure] = useState<{ error: unknown }>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
-  const run = useCallback(async (operation: () => Promise<State>) => {
-    if (pending.current) return false;
-    pending.current = true;
-    setBusy(true);
-    setFailure(undefined);
-    try {
-      setData(await operation());
-      return true;
-    } catch (err) {
-      setFailure({ error: err });
-      return false;
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
-  }, []);
+  const run = useCallback(
+    async (operation: () => Promise<State>) => {
+      if (pending.current) return false;
+      pending.current = true;
+      setBusy(true);
+      setFailure(undefined);
+      try {
+        setData(await operation());
+        return true;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          setData(undefined);
+          try {
+            setData(await api.list());
+          } catch {
+            /* Keep stale data hidden. */
+          }
+        }
+        setFailure({ error: err });
+        return false;
+      } finally {
+        pending.current = false;
+        setBusy(false);
+      }
+    },
+    [api],
+  );
   const refresh = useCallback(() => {
     void run(api.list);
   }, [api, run]);

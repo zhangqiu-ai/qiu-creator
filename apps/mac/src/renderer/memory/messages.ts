@@ -1,5 +1,6 @@
 import { catalog, translate, type MessageParams } from '@qiu-creator/i18n';
-import { t } from '../i18n.js';
+import reviewCopy from '../../shared/memory-review.json';
+import { currentLocale, t } from '../i18n.js';
 
 type MemoryKey = keyof typeof catalog.memory.en;
 
@@ -51,4 +52,8 @@ export function noticeText(title: string, message: string) {
       rest.startsWith(related) ? m('related', { text: rest.slice(related.length) }) : rest,
     );
   return displayText(parts.join(' '));
+}
+
+export function reviewText(key: keyof typeof reviewCopy) {
+  return reviewCopy[key][{ 'zh-Hant': 0, 'zh-Hans': 1, en: 2 }[currentLocale()]] ?? key;
 }
