@@ -34,6 +34,8 @@ export type FillAsk = Slot & {
   workType?: WorkType;
   /** 縮短: at most this many characters. */
   maxChars?: number;
+  /** The credits of its music follow it, added by the app. */
+  credits?: boolean;
 };
 
 /** Why a value has to be written again: a rule, or the wrong language. */
@@ -156,7 +158,7 @@ export function lengthOf(field: Slot['field'], text: string): number {
 
 const MODES: Readonly<Record<Exclude<FillMode, 'fill'>, string>> = {
   optimize:
-    '把目前的文字改得更好：更清楚、更具體、更符合這個平台；保留原本的重點、人稱和分段，不加素材和目前文字都沒有的事',
+    '把目前的文字改得更好：更清楚、更具體、更符合這個平台；保留原本的重點、人稱和分段，不加素材和目前文字都沒有的事。至少要有一處實際改進，不要原樣交回；真的沒有可改的，才照原文輸出',
   shorten: '把目前的文字縮短：保留原意、人稱與最重要的資訊，不加新內容',
   another:
     '換一個：從另一個切入點重寫，開頭和句式都要和目前的明顯不同；標籤則換成另一組同樣常用的搜尋詞',
@@ -167,7 +169,7 @@ function askLines(ask: FillAsk): string[] {
   const rule = ruleOf(ask);
   if (rule === null) return [];
   return [
-    `- ${field}（${fieldName(ask)}）：${lengthLine(ask)}。${rule.format}。`,
+    `- ${field}（${fieldName(ask)}）：${lengthLine(ask)}。${rule.format}。${ask.credits === true ? '配樂與授權說明由程式附在後面，不要寫。' : ''}`,
     ...(mode === 'fill' || current === undefined
       ? []
       : [`  任務：${MODES[mode]}。`, '  <目前>', current, '  </目前>']),

@@ -153,7 +153,7 @@ export class FullTextSession {
 
   private follow(jobId: string): void {
     this.stopWatch();
-    this.watch = new JobWatch(
+    this.watch = JobWatch.begin(
       this.client,
       jobId,
       (job) => {

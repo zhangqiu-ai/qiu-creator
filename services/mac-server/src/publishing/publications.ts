@@ -18,6 +18,7 @@ import {
   type PublishErrorCode,
   type ResolvePublicationRequest,
   type WechatLayoutTheme,
+  placeholderCount,
 } from '@qiu-creator/contracts';
 import { renderWechatArticle, type WechatLabels } from './wechat-render.js';
 import type { AssetService } from '../assets/asset-service.js';
@@ -149,6 +150,20 @@ export class PublicationService {
         current_revision: work.current_revision_id,
         base_revision: req.base_revision,
       });
+    }
+    // The same gaps the publish check blocks on.
+    for (const [field, text] of [
+      ['title', req.fields.title],
+      ['digest', req.fields.digest],
+      ['body', work.markdown],
+    ] as const) {
+      const placeholders = placeholderCount(text);
+      if (placeholders > 0) {
+        throw new ServiceError(400, 'validation_error', 'the text still has gaps to fill in', {
+          field,
+          placeholders,
+        });
+      }
     }
     this.deps.accounts.get(req.account_id);
     const target = await this.deps.accounts.target(req.account_id).catch((err: unknown) => {

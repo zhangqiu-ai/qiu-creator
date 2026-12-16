@@ -35,7 +35,7 @@ import { EditorToolbarV2 } from './EditorToolbarV2.js';
 import { useSavedAt, useSelectedWords } from './editor-status.js';
 import { useCaretClear } from './caret-clear.js';
 import { AiPanel, type AiSelection, type AiTab } from './AiPanel.js';
-import { AI_BLOCK_LABEL, AiProviders, RewriteSession } from './ai-session.js';
+import { AI_BLOCK_LABEL, AiProviders, onServiceAgreed, RewriteSession } from './ai-session.js';
 import { FullTextSession } from './ai-fulltext.js';
 import { ImageGenSession } from './ai-images.js';
 import {
@@ -52,8 +52,8 @@ import { SelectionToolbar, type ToolbarAction } from './SelectionToolbar.js';
 import { Chip } from './Chip.js';
 import { SaveChip } from './SaveChip.js';
 import { ConflictDialog } from './ConflictDialog.js';
-import { createDebouncer, useChangeEvents, useEventStatus } from './events.js';
-import type { EventStreamStatus } from '../shared/bridge.js';
+import { useConversationFeed } from './conversation-feed.js';
+import { useChangeEvents, useEventStatus } from './events.js';
 import { countWords, WORK_STATUS } from './format.js';
 import { HistoryPanel } from './HistoryPanel.js';
 import { Icon } from './Icon.js';
@@ -63,6 +63,7 @@ import { externalSource, useMounts } from './mounts.js';
 import { TagEditor } from './TagEditor.js';
 import { ProjectTags } from './ProjectTags.js';
 import { PreviewPanel } from './PreviewPanel.js';
+import { NotSaved } from './publish/Fill.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
 import type { TabStatusPatch, TabView } from './tabs.js';
 import { EditorSide, useSideStore } from './EditorSide.js';
@@ -677,36 +678,7 @@ function SessionEditor({
 
   // 頁間 (QC-209): the conversation loads with the editor (v2), follows reply blocks, and reads
   // again after change events (debounced) and after the stream reopens.
-  const conversationReload = useRef<ReturnType<typeof createDebouncer> | null>(null);
-  useEffect(() => {
-    const conversation = ai?.conversation;
-    const bridge = window.creatorhub;
-    if (conversation === undefined || !v2) return;
-    const debouncer = createDebouncer(() => {
-      void conversation.load();
-    }, 150);
-    conversationReload.current = debouncer;
-    void conversation.load();
-    void conversation.loadProvider();
-    if (bridge === undefined)
-      return () => {
-        debouncer.cancel();
-      };
-    let previous: EventStreamStatus | null = null;
-    const offStream = bridge.onConversationStream((event) => {
-      void conversation.onStream(event);
-    });
-    const offStatus = bridge.onEventStatus((status) => {
-      if (status === 'open' && previous === 'reconnecting') debouncer.trigger();
-      previous = status;
-    });
-    return () => {
-      debouncer.cancel();
-      if (conversationReload.current === debouncer) conversationReload.current = null;
-      offStream();
-      offStatus();
-    };
-  }, [ai, v2]);
+  const conversationReload = useConversationFeed(v2 ? (ai?.conversation ?? null) : null);
   const revealSources = useMemo(
     () =>
       ai === null
@@ -975,13 +947,17 @@ function SessionEditor({
   const [providersEpoch, setProvidersEpoch] = useState(0);
   useEffect(() => {
     if (wasActive.current && !active) reportView();
-    if (!wasActive.current && active && ai !== null) {
+    const reread = () => {
+      if (ai === null) return;
       ai.providers.invalidate();
       void ai.rewrite.loadProvider();
       void ai.conversation.loadProvider();
       setProvidersEpoch((n) => n + 1);
-    }
+    };
+    if (!wasActive.current && active) reread();
     wasActive.current = active;
+    // Or a service was agreed to in 適配, beside the panel (QC-268).
+    return onServiceAgreed(reread);
   }, [active, reportView, ai]);
   // Unloading: report before the DOM goes (layout cleanup runs before the children detach).
   useLayoutEffect(() => reportView, [reportView]);
@@ -1894,6 +1870,15 @@ function SessionEditor({
                 // 傳到草稿箱 sends the saved revision (QC-137): what is typed goes in first.
                 await session.save();
                 return session.snapshot.baseRevision;
+              }}
+              saveWork={async () => {
+                await session.save();
+                if (session.hasUnsavedChanges()) throw new NotSaved();
+                return session.snapshot.baseRevision;
+              }}
+              onTellAi={(field) => {
+                workFrame().setFocusedField(work.id, field);
+                side.show('ai');
               }}
               onShowHistory={() => {
                 side.show('history');

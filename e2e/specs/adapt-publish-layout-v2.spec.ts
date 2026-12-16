@@ -174,23 +174,23 @@ test('v2 適配與發布兩欄：發布資料表單、查看原稿、欄位工�
     await page.setViewportSize({ width: 1440, height: 900 });
   });
 
-  await test.step('發布：只有預覽；檢查是工具列上的晶片，打開彈出層；公眾號阻塞一直在主按鈕旁', async () => {
+  await test.step('發布：只有預覽；檢查是工具列上的晶片，打開側邊欄的清單', async () => {
     await page.keyboard.press('Alt+Meta+Digit3');
     await expect(pane(page)).toHaveAttribute('data-mode', 'publish');
     await expect(pane(page).locator('.v2-glance--checklist')).toHaveCount(0);
     await expect(pane(page).locator('main')).toBeHidden();
     const chip = stage(page).getByRole('button', { name: '打開發布檢查' });
-    await expect(chip).toContainText(/\d 項建議 · \d 項阻塞/);
+    await expect(chip).toHaveText('都好了');
     await platforms(page)
       .getByRole('tab', { name: /公眾號/ })
       .click();
-    await expect(chip).toContainText('1 項阻塞');
+    await expect(chip).toHaveAttribute('data-tone', 'block');
     // QC-223: no redundant blocker pill in the top mode bar; WeChat draft card sits beside the phone.
-    await expect(modebar(page).getByRole('button', { name: /項阻塞/ })).toHaveCount(0);
+    await expect(modebar(page).getByRole('button', { name: /還差/ })).toHaveCount(0);
     await expect(stage(page).locator('.v2-wx-card')).toBeVisible();
     await shot(page, 'publish-wx-blocked-1440-light');
     await chip.click();
-    const chk = inspector(page).locator('.yj-chk').last();
+    const chk = inspector(page).getByRole('region', { name: '發布檢查' });
     await expect(chk).toBeVisible();
     await expect(chk).toContainText('公眾號發布檢查');
     await expect(chk).toContainText('連接帳號');

@@ -30,6 +30,7 @@ import { settings } from './settings.js';
 import { settingsPages } from './settingsPages.js';
 import { shell } from './shell.js';
 import { shellV2 } from './shellV2.js';
+import { fill } from './fill.js';
 import { workV2 } from './workV2.js';
 import { tabs } from './tabs.js';
 import { ui } from './ui.js';
@@ -79,6 +80,7 @@ export const catalog = {
   publish,
   ui,
   shellV2,
+  fill,
   workV2,
   yejian,
 } as const;

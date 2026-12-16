@@ -117,6 +117,35 @@ describe('OverrideSession', () => {
     expect(other.snapshot.view.title).toBe('我的標題');
   });
 
+  it('a write to another field never costs what is being typed, nor asks about it (QC-268)', async () => {
+    const mine = await open('wechat_mp');
+    const ai = await open('wechat_mp');
+    mine.edit({ title: '還沒存的標題' }, false);
+    ai.edit({ summary: 'AI 寫的摘要' });
+    await ai.save();
+    // Told of it first (the event), or only by the 409: both keep the two values.
+    await mine.refresh(ai.snapshot.view.revision);
+    expect(mine.snapshot.view.summary).toBe('AI 寫的摘要');
+    expect(mine.snapshot.pending.title).toBe('還沒存的標題');
+    ai.edit({ tags: ['京都'] });
+    await ai.save();
+    await mine.saveAll();
+    await expect.poll(() => mine.snapshot.status).toBe('saved');
+    expect(await client.variants.get(work.id, 'wechat_mp')).toMatchObject({
+      title: '還沒存的標題',
+      summary: 'AI 寫的摘要',
+      tags: ['京都'],
+    });
+    // The same field changed on both sides is still the person's to settle.
+    const late = await open('wechat_mp');
+    late.edit({ title: '別處的標題' });
+    await late.save();
+    mine.edit({ title: '我的標題' });
+    await mine.saveAll();
+    expect(mine.snapshot.status).toBe('conflict');
+    expect(mine.hasPending()).toBe(true);
+  });
+
   it('adopts a newer revision from elsewhere when nothing is pending', async () => {
     const a = await open('wechat_mp');
     const b = await open('wechat_mp');

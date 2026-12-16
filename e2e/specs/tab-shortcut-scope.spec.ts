@@ -19,7 +19,9 @@ const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
 const tab = (page: Page, title: string): Locator =>
   page.getByRole('tablist', { name: '已開啟的作品' }).getByRole('tab', { name: new RegExp(title) });
 const intro = (page: Page): Locator =>
-  page.locator('[role="dialog"]').filter({ hasText: /第一次用 AI/ });
+  V2
+    ? page.getByRole('dialog', { name: 'AI 補齊' })
+    : page.locator('[role="dialog"]').filter({ hasText: /第一次用 AI/ });
 
 /** v1: 發布資料 in the preview beside the text; v2: 適配. Both have ⌥⌘E's button or keys. */
 async function showPublishData(page: Page): Promise<void> {
@@ -88,9 +90,16 @@ test('⌥⌘E 只填看得到的那篇：背景那篇的內容、revision 不變
   for (let i = 0; i < 8; i += 1)
     upstream.script(
       'anthropic',
-      ok('anthropic', JSON.stringify({ title: '周末写作六小时', tags: ['写作', '流程'] })),
+      ok(
+        'anthropic',
+        JSON.stringify({ xiaohongshu: { title: '周末写作六小时', tags: ['写作', '流程'] } }),
+      ),
     );
   await page.keyboard.press('Alt+Meta+KeyE');
+  if (V2)
+    await intro(page)
+      .getByRole('button', { name: /^開始填/ })
+      .click();
   await expect
     .poll(async () => (await c.variants.get(front, 'xiaohongshu')).tags)
     .toEqual(['写作', '流程']);
@@ -112,7 +121,8 @@ test('⌥⌘E 的說明視窗只開在看得到的那篇，關掉後快捷鍵照
   await page.keyboard.press('Alt+Meta+KeyE');
   await expect(intro(page)).toHaveCount(1);
   await expect(intro(page)).toBeVisible();
-  await intro(page).getByRole('button', { name: '取消' }).click();
+  if (V2) await page.keyboard.press('Escape');
+  else await intro(page).getByRole('button', { name: '取消' }).click();
   await expect(intro(page)).toHaveCount(0);
   if (V2) {
     await page.keyboard.press('Alt+Meta+Digit3');

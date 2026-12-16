@@ -7,7 +7,7 @@ import { rewriteReply, yejian, yejianRewrite, yejianWritten } from '../fixtures/
 /*
  * QC-161 M6 batch 3: the v2 shortcuts in DESIGN.md's table that no other spec
  * presses: ⌘/ (視覺／源碼), ⌥⌘0 (the inspector), ⇧⌘I (素材 with the caret in
- * its search), ⌘Z (an AI write undone from the AI inspector), ⌥⌘E (AI 智能完善
+ * its search), ⌘Z (an AI write undone from the AI inspector), ⌥⌘E (AI 補齊
  * in 適配) and ⇧⌘U (貼圖's 加入圖片); ⇧⌘D is publish-v2's. Each is pressed with the keyboard and its effect
  * checked; nothing is clicked for it.
  */
@@ -81,14 +81,14 @@ test('v2 快捷鍵：⌘/、⌥⌘0、⇧⌘I、⌘Z、⌥⌘E、⇧⌘U（QC-16
     await expect(pane(page).locator('.drawer__search input')).toBeFocused();
   });
 
-  await test.step('⌥⌘E：在適配打開 AI 智能完善（第一次先說明）', async () => {
+  await test.step('⌥⌘E：在適配打開 AI 補齊', async () => {
     await page.keyboard.press('Alt+Meta+2');
     await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
     await page.keyboard.press('Alt+Meta+E');
-    const intro = page.getByRole('dialog', { name: '第一次用 AI 智能完善' });
-    await expect(intro).toBeVisible();
+    const plan = page.getByRole('dialog', { name: 'AI 補齊' });
+    await expect(plan).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(intro).toHaveCount(0);
+    await expect(plan).toHaveCount(0);
   });
 
   await test.step('⇧⌘U：貼圖的加入圖片打開選檔', async () => {

@@ -7,8 +7,13 @@ import type {
   ConversationStreamEvent,
   ConversationTarget,
   ConversationVariantField,
+  ConversationWriteResult,
+  ExtractFieldResult,
   PatchVariantOverridesRequest,
+  Platform,
+  PublishField,
   Revision,
+  WorkTextFieldResult,
 } from '@qiu-creator/contracts';
 import { newChatOptions, type ChatOptions } from './memory/chat-options.js';
 import { interfaceLanguage } from './ai-library.js';
@@ -83,6 +88,18 @@ export function mapRange(
   const start = at(range.start, 'start');
   return { start, end: Math.max(start, at(range.end, 'end')) };
 }
+
+/** One field a fill wrote (a cover has no text). */
+export interface FilledField {
+  /** null: the work's own title, or its description (`summary`). */
+  platform: Platform | null;
+  field: PublishField;
+  text: string;
+}
+
+/** A 貼圖's or 視頻's description: the text under its front matter. */
+const withoutFrontMatter = (md: string): string =>
+  md.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '').trim();
 
 export class ConversationSession implements RevealSource {
   private state: ConversationState = {
@@ -441,15 +458,32 @@ export class ConversationSession implements RevealSource {
       return r;
     }
     try {
-      await this.client.variants.undo(this.workId, {
-        changes: [
-          {
-            platform: result.platform,
-            base_revision: (await this.client.variants.get(this.workId, result.platform)).revision,
-            ai_job_id: result.ai_job_id,
-          },
-        ],
-      });
+      const wrote =
+        result.kind === 'variant'
+          ? [result.platform]
+          : [
+              ...new Set(
+                result.fields
+                  .filter((f) => f.status === 'written')
+                  .map((f) => f.platform ?? result.platform),
+              ),
+            ];
+      if (wrote.length > 0)
+        await this.client.variants.undo(this.workId, {
+          changes: await Promise.all(
+            wrote.map(async (platform) => ({
+              platform,
+              base_revision: (await this.client.variants.get(this.workId, platform)).revision,
+              ai_job_id: result.ai_job_id,
+            })),
+          ),
+        });
+      const own = result.kind === 'extract' ? await this.restoreOwn(result) : 'restored';
+      if (own === 'kept') this.set({ notice: t('publish.undoKept') });
+      else if (own !== 'restored') {
+        this.set({ notice: t('ai.undoConflict') });
+        return own;
+      }
       this.markRestored(messageId);
       return 'restored';
     } catch (err) {
@@ -460,6 +494,21 @@ export class ConversationSession implements RevealSource {
       this.set({ notice: messageOf(err) });
       return err instanceof ApiError && err.status === 409 ? 'conflict' : 'blocked';
     }
+  }
+
+  /**
+   * The work's own title and description back to before the fill. A restore takes the whole work
+   * back, so it is done only while the work is still as the fill left it.
+   */
+  private async restoreOwn(
+    r: Extract<ConversationWriteResult, { kind: 'extract' }>,
+  ): Promise<'restored' | 'kept' | 'conflict' | 'blocked'> {
+    const last = (r.work_fields ?? []).findLast((f) => f.status === 'written')?.revision_id;
+    if (last == null || r.before_work_revision === undefined) return 'restored';
+    await this.work.save();
+    const now = await this.client.works.get(this.workId);
+    if (this.work.hasUnsavedChanges() || now.current_revision_id !== last) return 'kept';
+    return this.work.restore(r.before_work_revision);
   }
 
   canRestore(msg: ConversationMessage): boolean {
@@ -515,6 +564,41 @@ export class ConversationSession implements RevealSource {
     } catch {
       return null;
     }
+  }
+
+  /** What a fill wrote, field by field, for its card (QC-268). */
+  async filledOf(msg: ConversationMessage): Promise<readonly FilledField[]> {
+    const r = msg.result;
+    if (r?.kind !== 'extract') return [];
+    const read = async (f: ExtractFieldResult): Promise<FilledField[]> => {
+      if (f.status !== 'written' || f.revision === null) return [];
+      const platform = f.platform ?? r.platform;
+      try {
+        const o = (await this.client.variants.revision(this.workId, platform, f.revision))
+          .overrides;
+        const text =
+          f.field === 'tags'
+            ? (o?.tags ?? []).map((x) => `#${x}`).join(' ')
+            : f.field === 'cover'
+              ? ''
+              : (o?.[f.field] ?? '');
+        return [{ platform, field: f.field, text }];
+      } catch {
+        return [{ platform, field: f.field, text: '' }];
+      }
+    };
+    const own = async (f: WorkTextFieldResult): Promise<FilledField[]> => {
+      if (f.status !== 'written' || f.revision_id === null) return [];
+      const field = f.field === 'title' ? 'title' : 'summary';
+      try {
+        const rev = await this.client.works.revision(this.workId, f.revision_id);
+        const text = f.field === 'title' ? rev.title : withoutFrontMatter(rev.markdown);
+        return [{ platform: null, field, text }];
+      } catch {
+        return [{ platform: null, field, text: '' }];
+      }
+    };
+    return (await Promise.all([...(r.work_fields ?? []).map(own), ...r.fields.map(read)])).flat();
   }
 
   /** 捨棄 on a candidate card. */

@@ -11,8 +11,8 @@ import { rewriteReply, yejian, yejianRewrite } from '../fixtures/yejian.js';
  * an empty work has one place to start (從標題開始, 插入素材); an AI rewrite
  * that fails leaves the text alone and retries in place; a failed save is
  * said in the top bar and the status bar with the text kept on screen, and
- * no banner over the text; AI 智能完善 that writes nothing says so, with
- * 重試.
+ * no banner over the text; AI 補齊 that writes nothing says so beside each
+ * field, with 重試.
  */
 
 const BODY = '今年春天，我在六平米的阳台上种了四棵番茄。\n\n三月中旬播种，第七天出芽。\n';
@@ -266,37 +266,25 @@ test('v2 儲存失敗：狀態列在三個階段都說、內容留在畫面、�
   await expect(status(page)).not.toContainText('儲存失敗');
 });
 
-test('v2 適配的 AI 智能完善失敗：欄位都沒動，就地重試（QC-161 M6：V-10 ④）', async ({
-  desktop,
-}) => {
+test('v2 適配的 AI 補齊失敗：欄位都沒動，就地重試（QC-161 M6：V-10 ④）', async ({ desktop }) => {
   const { page, upstream } = desktop;
   const { c, work } = await setUp(desktop);
   await open(page, '阳台番茄');
   await page.keyboard.press('Alt+Meta+Digit2');
   await pane(page).locator('.v2-platbar').getByRole('tab', { name: /抖音/ }).click();
-  upstream.script(
-    'anthropic',
-    fail('anthropic', 400, 'bad request'),
-    fail('anthropic', 400, 'bad request'),
-    fail('anthropic', 400, 'bad request'),
-  );
+  upstream.script('anthropic', fail('anthropic', 400, 'bad request'));
   await page.keyboard.press('Alt+Meta+KeyE');
   await page
-    .getByRole('dialog', { name: '第一次用 AI 智能完善' })
-    .getByRole('button', { name: '同意並填入' })
+    .getByRole('dialog', { name: 'AI 補齊' })
+    .getByRole('button', { name: /^開始填/ })
     .click();
-  const note = pane(page).locator('.v2-stage').getByRole('alert');
-  await expect(note).toContainText('AI 智能完善失敗，欄位都沒有被改動');
+  const summary = pane(page).locator('.v2-stage').getByRole('region', { name: '描述' });
+  await expect(summary.getByRole('alert')).toContainText('原來的內容沒動');
   const v = await c.variants.get(work.id, 'douyin');
   expect(v.summary).toBeNull();
   expect(v.title_source).toBe('work');
-  upstream.script(
-    'anthropic',
-    json({ title: '阳台种番茄' }),
-    json({ summary: '四棵番茄的夏天。' }),
-    json({ tags: ['阳台'] }),
-  );
-  await note.getByRole('button', { name: /重試/ }).click();
+  upstream.script('anthropic', json({ douyin: { summary: '四棵番茄的夏天。' } }));
+  await summary.getByRole('button', { name: '重試' }).click();
   await expect
     .poll(async () => (await c.variants.get(work.id, 'douyin')).summary)
     .toBe('四棵番茄的夏天。');

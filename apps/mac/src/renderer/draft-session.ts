@@ -97,7 +97,7 @@ export class DraftSession {
 
   private follow(job: AiJobRecord): void {
     this.watch?.stop();
-    this.watch = new JobWatch(
+    this.watch = JobWatch.begin(
       this.client,
       job.id,
       (j) => {

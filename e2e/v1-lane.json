@@ -158,6 +158,16 @@
       "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
     },
     {
+      "file": "fill-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
+      "file": "publish-fix-v2.spec.ts",
+      "title": "*",
+      "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"
+    },
+    {
       "file": "publish-v2.spec.ts",
       "title": "*",
       "why": "驗 v2 本身，自己切到 v2：一般 lane 已跑"

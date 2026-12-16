@@ -33,7 +33,7 @@ import { uploadFile } from '../upload-wait.js';
 import { frameTimes } from '../video-work.js';
 import { isV2 } from '../shell.js';
 import { PlatformIcon } from '@qiu-creator/platform-icons';
-import { platformName, useStore, type PublishDataProps } from './PublishData.js';
+import { FieldFoot, platformName, useStore, type PublishDataProps } from './PublishData.js';
 import type { PublishValues } from './publish-model.js';
 
 /**
@@ -227,7 +227,7 @@ export function CoverCard(
   const ratio = coverRatio(platform);
   const imageWork = work.type === 'image';
   const videoWork = work.type === 'video' && videoAssetId !== null;
-  const frames = useFrames(videoWork ? videoAssetId : null, client);
+  const frames = useFrames(videoWork ? videoAssetId : null, client, frameAt);
 
   const setCover = (cover: VariantCover | null) => {
     session.edit({ cover });
@@ -250,6 +250,33 @@ export function CoverCard(
   };
 
   const empty = picture === null && frameAt === null;
+  // v2 (QC-268) 換一格／換一張: the work's next picture, round and round; no AI is asked.
+  const order = useRef<string[]>([]);
+  const ids = images.map((i) => i.id);
+  const nextPicture = ((): (() => void) | undefined => {
+    if (empty) return undefined;
+    if (videoWork) {
+      if (frames.times.length < 2) return undefined;
+      const at = frames.times.find((x) => x > (frameAt ?? -1) + 0.05) ?? frames.times[0] ?? 0;
+      return () => {
+        setCover({ time_seconds: at });
+      };
+    }
+    if (ids.length < 2) return undefined;
+    return () => {
+      const known = order.current;
+      // Picking moves a 貼圖's image first: go on from the order it had before.
+      if (known.length !== ids.length || ids.some((x) => !known.includes(x))) order.current = ids;
+      const now = order.current.indexOf(imageWork ? (ids[0] ?? '') : (assetId ?? ''));
+      const next = order.current[(now + 1) % order.current.length];
+      if (next === undefined) return;
+      if (!imageWork) pick(next);
+      else {
+        session.edit({ images: [next, ...order.current.filter((x) => x !== next)], cover: null });
+        extract.forget(platform, 'cover');
+      }
+    };
+  })();
   // A 貼圖's images count against the platform's limit (only a hint, QC-048).
   const imageCap = imagesLimit(platform, work.type);
   const imagesOver = imageCap !== null && images.length > imageCap;
@@ -260,9 +287,9 @@ export function CoverCard(
           {isV2() && <Icon name="image" size={14} />}
           {t('publish.cover')}
         </h3>
-        {chip}
+        {!isV2() && chip}
         <span className="pd-card__grow" />
-        {retry && (
+        {!isV2() && retry && (
           <button
             type="button"
             className="btn btn--ghost btn--small"
@@ -290,9 +317,9 @@ export function CoverCard(
 
       {empty ? (
         <div className="pd-cover__empty" role="status">
-          {noImage || images.length === 0 ? (
+          {work.type !== 'video' && (noImage || images.length === 0) ? (
             <>
-              <span>{t('publish.noBodyImage')}</span>
+              <span>{t(work.type === 'article' ? 'publish.noBodyImage' : 'publish.noCover')}</span>
               <span className="pd-cover__empty-acts">
                 <button
                   type="button"
@@ -382,7 +409,7 @@ export function CoverCard(
       >
         <TabsList className="seg pd-sources__tabs" aria-label={t('publish.coverSources')}>
           <TabsTab value="body">
-            {videoWork
+            {work.type === 'video'
               ? t('publish.srcFrames')
               : imageWork
                 ? t('publish.srcImages')
@@ -420,7 +447,7 @@ export function CoverCard(
             </>
           ) : images.length === 0 ? (
             // The empty cover above already says so.
-            empty ? null : (
+            empty || work.type !== 'article' ? null : (
               <p className="pd-hint">{t('publish.noBodyImage')}</p>
             )
           ) : (
@@ -480,13 +507,28 @@ export function CoverCard(
         </TabsPanel>
       </Tabs>
 
-      <div className="pd-card__foot">
-        {/* v2 (QC-161 M4): the one 同步到其他平台 dialog, with the cover chosen. */}
-        <button type="button" className="link-btn pd-apply" onClick={props.onApply}>
-          <Icon name={isV2() ? 'sync' : 'copy'} size={13} />
-          {t(isV2() ? 'workV2.syncField' : 'publish.applyOthers')}
-        </button>
-      </div>
+      {isV2() ? (
+        // v2 (QC-268): AI's pick and the field's mark; 同步 opens the one dialog, with the cover chosen.
+        <FieldFoot
+          props={props}
+          field="cover"
+          mark={chip}
+          {...(nextPicture === undefined ? {} : { next: nextPicture })}
+          menu={
+            <button type="button" className="link-btn pd-apply" onClick={props.onApply}>
+              <Icon name="sync" size={13} />
+              {t('workV2.syncField')}
+            </button>
+          }
+        />
+      ) : (
+        <div className="pd-card__foot">
+          <button type="button" className="link-btn pd-apply" onClick={props.onApply}>
+            <Icon name="copy" size={13} />
+            {t('publish.applyOthers')}
+          </button>
+        </div>
+      )}
     </section>
   );
 }
@@ -495,6 +537,8 @@ export function CoverCard(
 function useFrames(
   videoId: string | null,
   client: PublishDataProps['client'],
+  /** The cover's own time: AI and the video's suggestions pick others than the strip's. */
+  chosen: number | null,
 ): { times: number[]; urls: Record<number, string> } {
   const [duration, setDuration] = useState(0);
   const [urls, setUrls] = useState<Record<number, string>>({});
@@ -534,7 +578,24 @@ function useFrames(
       grabber.dispose();
     };
   }, [videoId, times]);
-  return { times, urls };
+  const [own, setOwn] = useState<{ at: number; url: string } | null>(null);
+  useEffect(() => {
+    setOwn(null);
+    if (videoId === null || chosen === null || times.length === 0 || times.includes(chosen)) return;
+    const grabber = new FrameGrabber(assetMediaUrl(videoId));
+    const run = { live: true };
+    grabber
+      .thumbnail(chosen)
+      .then((url) => {
+        if (run.live) setOwn({ at: chosen, url });
+      })
+      .catch(() => undefined);
+    return () => {
+      run.live = false;
+      grabber.dispose();
+    };
+  }, [videoId, chosen, times]);
+  return { times, urls: own === null ? urls : { ...urls, [own.at]: own.url } };
 }
 
 /**

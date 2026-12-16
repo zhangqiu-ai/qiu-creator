@@ -1,18 +1,37 @@
-import type { PublishCheckItem, PublishChecklist, Platform } from '@qiu-creator/contracts';
+import {
+  charCount,
+  type Platform,
+  type PublishCheckItem,
+  type PublishChecklist,
+  type PublishField,
+  type VariantFieldMarks,
+  type WorkType,
+} from '@qiu-creator/contracts';
 import { PlatformIcon } from '@qiu-creator/platform-icons';
-import { PLATFORM_NAME_KEY } from '@qiu-creator/platform-preview';
+import { useEffect, useRef, useState } from 'react';
+import { assetMediaUrl } from '../../shared/bridge.js';
+import { FrameGrabber } from '../frames.js';
 import { t } from '../i18n.js';
 import { Icon, type IconName } from '../Icon.js';
-import type { ExtractSession } from './extract-session.js';
-import { fieldName, useStore } from './PublishData.js';
+import { mainCropRatioLabel } from './CoverCard.js';
+import {
+  fieldFailed,
+  fieldLive,
+  FieldOffer,
+  FillBanners,
+  fillLine,
+  mainLabel,
+  retryField,
+  type Fill,
+} from './Fill.js';
+import { fieldName, platformName } from './PublishData.js';
+import { checkLeft, checkRows, type CheckRow } from './check-model.js';
+import type { PublishValues } from './publish-model.js';
 
 /*
- * 發布檢查 (QC-161 M5, PT-20261130-003 V-06): what the chosen platform would
- * publish, one row per item (`publishChecklist`, the same rules as the
- * service's GET …/checklist). A row that is not fine says why and offers
- * 去修改 (to 適配, the field focused); a 摘要 past 草稿箱's 120 blocks only
- * that delivery and offers AI 縮短 beside it. Then the counts and what this
- * platform can deliver.
+ * 發布檢查 (QC-161 M5; in the side panel since QC-268, PT-20261216-001): what the chosen platform
+ * would publish, above the conversation. Each item says what is in it or what is wrong, is put
+ * right by AI where it stands, and can be taken back; its name goes to where it is written.
  */
 
 export const CHECK_LEVEL_ICON: Record<PublishCheckItem['level'], IconName> = {
@@ -68,111 +87,394 @@ export function checkDetail(item: PublishCheckItem): string {
   }
 }
 
+function summaryLine(rows: readonly CheckRow[]): string {
+  const { left, blocking, account } = checkLeft(rows);
+  if (left === 0) return t('workV2.checkAllGood');
+  if (account && left === 1) return t('workV2.checkOnlyAccount');
+  const why =
+    blocking === 0
+      ? t('workV2.checkLeftFree')
+      : account && blocking === 1
+        ? t('workV2.checkLeftAccount')
+        : t('workV2.checkLeftBlocks');
+  return `${t('workV2.checkLeft', { count: left })} · ${why}`;
+}
+
 export function PublishCheck({
   platform,
   check,
-  extract,
-  offline,
-  onGoFix,
-  onShorten,
+  fill,
+  values,
+  marksOf,
+  workType,
+  videoAssetId,
+  planButtonId,
+  onGo,
+  onUndo,
+  onConnect,
 }: {
   platform: Platform;
   check: PublishChecklist;
-  extract: ExtractSession;
-  offline: boolean;
-  onGoFix: (item: PublishCheckItem) => void;
-  onShorten: (limit: number) => void;
+  fill: Fill;
+  values: PublishValues;
+  marksOf: (platform: Platform) => VariantFieldMarks;
+  workType: WorkType;
+  /** The video a cover frame is taken from. */
+  videoAssetId: string | null;
+  planButtonId: string;
+  /** To where an item is written: its field in 適配, the text or the pictures in 創作. */
+  onGo: (field: PublishField | null) => void;
+  onUndo: (field: PublishField) => void;
+  onConnect: () => void;
 }) {
-  const run = useStore(extract);
-  // AI 縮短 cannot start while offline, without an AI, or while one is writing.
-  const shortening = offline || run.block !== null || run.phase === 'running';
-  const { counts } = check;
-  const draft = check.actions.length > 0;
-  const platformName = t(PLATFORM_NAME_KEY[platform]);
+  const rows = checkRows(check, values, workType);
+  const line = fillLine(fill, marksOf);
+  const fixes = fill.running || fill.any;
   return (
-    <section className="pcheck" aria-label={t('workV2.checkTitle')} tabIndex={-1}>
+    <section
+      className="pcheck"
+      aria-label={t('workV2.checkTitle')}
+      data-platform={platform}
+      tabIndex={-1}
+    >
       <header className="pcheck__head">
-        <h2 className="pcheck__title">{t('workV2.checkTitle')}</h2>
-        <span className="pcheck__platform">
-          <PlatformIcon platform={platform} size={14} />
-          {platformName}
-        </span>
+        <h2 className="pcheck__title">
+          <PlatformIcon platform={platform} size={16} />
+          {t('yejian.checkTitle', { platform: platformName(platform) })}
+        </h2>
+        {fixes &&
+          (fill.running ? (
+            <button
+              type="button"
+              className="ui-btn ui-btn--secondary ui-btn--sm"
+              onClick={fill.stop}
+            >
+              <Icon name="close" size={12} />
+              <span className="ui-btn__label">{t('publish.stop')}</span>
+            </button>
+          ) : (
+            <button
+              id={planButtonId}
+              type="button"
+              className="ui-btn ui-btn--ai ui-btn--sm"
+              aria-haspopup="dialog"
+              aria-keyshortcuts="Alt+Meta+E"
+              title={t('fill.planTip')}
+              disabled={fill.off || fill.busy}
+              onClick={fill.open}
+            >
+              <Icon name="spark" size={14} />
+              <span className="ui-btn__label">
+                {fill.count > 0
+                  ? t('workV2.checkFixAll', { count: fill.count })
+                  : t('workV2.checkFixOthers')}
+              </span>
+            </button>
+          ))}
       </header>
-      <ul className="pcheck__list">
-        {check.items.map((item) => {
-          const name = checkItemName(item, platform);
-          const fix = item.level !== 'ok' && item.id !== 'account';
-          const shorten =
-            item.id === 'summary' && item.level === 'blocking' && item.code === 'too_long';
-          return (
-            <li key={item.id} className="pcheck__row" data-level={item.level} data-item={item.id}>
-              {/* QC-182 H1: a changed level or text is a new element and comes in where it was. */}
-              <Icon key={item.level} name={CHECK_LEVEL_ICON[item.level]} size={15} />
-              <span className="pcheck__name">{name}</span>
-              <span key={`${item.level}-${item.code}`} className="pcheck__detail">
-                {checkDetail(item)}
-              </span>
-              <span className="pcheck__acts">
-                {shorten && item.limit !== null && (
-                  <button
-                    type="button"
-                    className="link-btn pd-ai-link"
-                    disabled={shortening}
-                    onClick={() => {
-                      onShorten(item.limit ?? 0);
-                    }}
-                  >
-                    <Icon name="shortenText" size={12} />
-                    {t('workV2.aiShorten')}
-                  </button>
-                )}
-                {fix && (
-                  <button
-                    type="button"
-                    className="link-btn pcheck__fix"
-                    aria-label={t('workV2.checkFixNamed', { field: name })}
-                    onClick={() => {
-                      onGoFix(item);
-                    }}
-                  >
-                    {t('workV2.checkFix')}
-                    <Icon name="chevronRight" size={12} />
-                  </button>
-                )}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="pcheck__counts" role="status">
-        {t('workV2.checkCounts', { suggestion: counts.suggestion, blocking: counts.blocking })}
-        {counts.unverified > 0 && ` · ${t('workV2.checkUnverified', { count: counts.unverified })}`}
-        {' · '}
-        {counts.blocking > 0 ? t('workV2.checkBlocksDraft') : t('workV2.checkSuggestNote')}
-      </p>
-      <section className="pcheck__deliver" aria-label={t('workV2.checkDeliverTitle')}>
-        <h3>{t('workV2.checkDeliverTitle')}</h3>
-        {draft ? (
-          <ul>
-            <li>{t('workV2.checkDeliverDraft')}</li>
-            <li>{t('workV2.checkDeliverMore')}</li>
-            <li>{t('workV2.checkDeliverOnly')}</li>
-          </ul>
-        ) : (
-          <p>{t('workV2.checkPreviewOnly')}</p>
+      <p className="pcheck__line">
+        <span role="status" className="fill-line">
+          {line === null ? (
+            <>
+              {checkLeft(rows).left === 0 && <Icon name="check" size={13} />}
+              {summaryLine(rows)}
+            </>
+          ) : (
+            <>
+              {line.running && <span className="spin fill-spin" aria-hidden="true" />}
+              {line.ok && <Icon name="check" size={13} />}
+              {line.text}
+            </>
+          )}
+        </span>
+        {line?.undo === true && (
+          <button
+            type="button"
+            className="link-btn"
+            disabled={fill.busy || fill.offline}
+            onClick={fill.undoAll}
+          >
+            {t('publish.undoAll')}
+          </button>
         )}
-      </section>
+      </p>
+      <FillBanners fill={fill} />
+      <ul className="pcheck__list">
+        {rows.map((row) =>
+          row.field === null ? (
+            <PlainRow
+              key={row.id}
+              row={row}
+              platform={platform}
+              onGo={() => {
+                if (row.id === 'account') onConnect();
+                else onGo(null);
+              }}
+            />
+          ) : (
+            <FieldRow
+              key={row.id}
+              row={row}
+              field={row.field}
+              fill={fill}
+              values={values}
+              ai={
+                row.field === 'summary' && values.description !== undefined
+                  ? fill.run.descriptionWrite !== null
+                  : marksOf(platform)[row.field] === 'ai'
+              }
+              workType={workType}
+              videoAssetId={videoAssetId}
+              onGo={onGo}
+              onUndo={onUndo}
+            />
+          ),
+        )}
+      </ul>
+      {fill.popover}
     </section>
   );
 }
 
-/**
- * 發布's check chip (QC-216): 「N 項建議 · N 項阻塞」 in the preview's toolbar.
- * Clicking opens 頁間 and runs /檢查發布 (replacing QC-215's temporary popover).
- */
-export function CheckChip({ check, onCheck }: { check: PublishChecklist; onCheck: () => void }) {
-  const { counts } = check;
-  const tone = counts.blocking > 0 ? 'block' : counts.suggestion > 0 ? 'sug' : 'ok';
+/** The text, too many pictures, and 公眾號's account: nothing AI can put right. */
+function PlainRow({
+  row,
+  platform,
+  onGo,
+}: {
+  row: CheckRow;
+  platform: Platform;
+  onGo: () => void;
+}) {
+  const { item, level } = row;
+  if (item === null) return null;
+  const name = checkItemName(item, platform);
+  const missing = row.id === 'account' && level !== 'ok';
+  return (
+    <li className="pcheck__row" data-level={level} data-item={row.id}>
+      <Icon key={level} name={CHECK_LEVEL_ICON[level]} size={15} />
+      <div className="pcheck__what">
+        {row.id === 'account' ? (
+          <b className="pcheck__name">{name}</b>
+        ) : (
+          <button type="button" className="pcheck__name" onClick={onGo}>
+            {name}
+          </button>
+        )}
+        <span key={`${level}-${item.code}`} className="pcheck__detail">
+          {item.code === 'filled' && item.actual !== null
+            ? t('workV2.checkLength', { count: item.actual })
+            : checkDetail(item)}
+        </span>
+      </div>
+      {missing && (
+        <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={onGo}>
+          {t('workV2.checkConnect')}
+        </button>
+      )}
+    </li>
+  );
+}
+
+/** A cover that is a moment of the video has no picture of its own: take it from the video. */
+function useFrame(videoId: string | null, at: number | null): string | null {
+  const [frame, setFrame] = useState<{ at: number; url: string } | null>(null);
+  useEffect(() => {
+    setFrame(null);
+    if (videoId === null || at === null) return;
+    const grabber = new FrameGrabber(assetMediaUrl(videoId));
+    let live = true;
+    grabber
+      .thumbnail(at)
+      .then((url) => {
+        if (live) setFrame({ at, url });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+      grabber.dispose();
+    };
+  }, [videoId, at]);
+  return frame !== null && frame.at === at ? frame.url : null;
+}
+
+function FieldRow({
+  row,
+  field,
+  fill,
+  values,
+  ai,
+  workType,
+  videoAssetId,
+  onGo,
+  onUndo,
+}: {
+  row: CheckRow;
+  field: PublishField;
+  fill: Fill;
+  values: PublishValues;
+  ai: boolean;
+  workType: WorkType;
+  videoAssetId: string | null;
+  onGo: (field: PublishField) => void;
+  onUndo: (field: PublishField) => void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const shown = field === 'cover' ? values.shown : null;
+  const frame = useFrame(
+    videoAssetId,
+    shown !== null && 'time_seconds' in shown ? shown.time_seconds : null,
+  );
+  const cover = frame ?? values.coverUrl;
+  const f = fill.rowOf(field);
+  if (f === null) return null;
+  const name = fieldName(field, f.platform);
+  const live = fieldLive(fill, f);
+  const failed = fieldFailed(fill, f);
+  // A frame of the video stops 草稿箱 although the field has something in it.
+  const level = row.level;
+  const go = () => {
+    onGo(field);
+  };
+  const press = (label: string) => {
+    if (button.current !== null) fill.press(f, 'main', button.current, label);
+  };
+  const text =
+    field === 'title'
+      ? values.title
+      : field === 'summary'
+        ? (values.description ?? values.summary ?? '')
+        : field === 'tags'
+          ? values.tags.map((x) => `#${x}`).join(' ')
+          : '';
+  const state =
+    live === 'queued'
+      ? t('fill.queued')
+      : (live ??
+        failed ??
+        (f.stuck
+          ? t('workV2.checkNoPicture')
+          : f.need === 'empty'
+            ? level === 'blocking'
+              ? t('workV2.checkEmptyBlocks')
+              : t('workV2.checkEmpty')
+            : f.need === 'over' && f.limit !== null
+              ? t(field === 'tags' ? 'workV2.checkTagsOver' : 'workV2.checkOver', {
+                  count: f.count - f.limit,
+                }) + (level === 'blocking' ? ` · ${t('workV2.checkStopsDraft')}` : '')
+              : level === 'blocking' && row.item !== null
+                ? checkDetail(row.item)
+                : field === 'cover'
+                  ? t('workV2.checkCover', { ratio: mainCropRatioLabel(f.platform) })
+                  : field === 'tags'
+                    ? t('workV2.checkTags', { count: f.count })
+                    : f.limit === null
+                      ? t('workV2.checkLength', { count: charCount(text) })
+                      : t('workV2.checkOf', { count: f.count, limit: f.limit })));
+  const writing = live !== null && live !== 'queued';
+  return (
+    <>
+      <li
+        className="pcheck__row"
+        data-level={writing ? 'run' : level}
+        data-item={field}
+        data-failed={failed === null ? undefined : ''}
+      >
+        {writing ? (
+          <span className="spin fill-spin" aria-hidden="true" />
+        ) : (
+          <Icon key={level} name={CHECK_LEVEL_ICON[level]} size={15} />
+        )}
+        <div className="pcheck__what">
+          <button
+            type="button"
+            className="pcheck__name"
+            title={t('workV2.checkGo')}
+            aria-label={t('workV2.checkFixNamed', { field: name })}
+            onClick={go}
+          >
+            {name}
+          </button>
+          <span
+            key={`${level}-${state}`}
+            className="pcheck__detail num"
+            {...(failed === null ? {} : { role: 'alert' })}
+          >
+            {state}
+          </span>
+          {text !== '' && (
+            <button
+              type="button"
+              className="pcheck__value"
+              tabIndex={-1}
+              title={t('workV2.checkGo')}
+              dir="auto"
+              onClick={go}
+            >
+              {text}
+            </button>
+          )}
+          {field === 'cover' && cover !== null && (
+            <img className="pcheck__cover" src={cover} alt={t('workV2.checkCoverNow')} />
+          )}
+        </div>
+        {live !== null ? null : failed !== null ? (
+          <button
+            ref={button}
+            type="button"
+            className="ui-btn ui-btn--ai ui-btn--sm"
+            disabled={fill.off || fill.busy}
+            onClick={() => {
+              retryField(fill, f, () => {
+                press(t('common.retry'));
+              });
+            }}
+          >
+            <Icon name="retry" size={13} />
+            <span className="ui-btn__label">{t('common.retry')}</span>
+          </button>
+        ) : f.need !== null && !f.stuck ? (
+          <button
+            ref={button}
+            type="button"
+            className="ui-btn ui-btn--ai ui-btn--sm"
+            disabled={fill.off || fill.busy}
+            onClick={() => {
+              press(
+                f.need === 'empty' && field !== 'cover'
+                  ? t('fill.fillVerb')
+                  : mainLabel(f, workType),
+              );
+            }}
+          >
+            <Icon name="spark" size={13} />
+            <span className="ui-btn__label">{mainLabel(f, workType)}</span>
+          </button>
+        ) : ai ? (
+          <button
+            type="button"
+            className="link-btn pcheck__undo"
+            aria-label={t('workV2.checkUndoNamed', { field: name })}
+            disabled={fill.busy || fill.offline || fill.running}
+            onClick={() => {
+              onUndo(field);
+            }}
+          >
+            {t('publish.undo')}
+          </button>
+        ) : null}
+      </li>
+      <li className="pcheck__offer">
+        <FieldOffer fill={fill} field={field} />
+      </li>
+    </>
+  );
+}
+
+/** The preview toolbar's short answer; it opens the list in the side panel. */
+export function CheckChip({ rows, onCheck }: { rows: readonly CheckRow[]; onCheck: () => void }) {
+  const { left, blocking, account } = checkLeft(rows);
+  const tone = blocking > 0 ? 'block' : left > 0 ? 'sug' : 'ok';
   return (
     <button
       type="button"
@@ -183,7 +485,11 @@ export function CheckChip({ check, onCheck }: { check: PublishChecklist; onCheck
       onClick={onCheck}
     >
       <span className="v2-checkchip__dot" aria-hidden="true" />
-      {t('workV2.checkCounts', { suggestion: counts.suggestion, blocking: counts.blocking })}
+      {left === 0
+        ? t('workV2.checkAllGood')
+        : account && left === 1
+          ? t('workV2.checkChipAccount')
+          : t('workV2.checkLeft', { count: left })}
     </button>
   );
 }

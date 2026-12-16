@@ -36,7 +36,9 @@ test('v2 視頻：AI 檢查器的理解結果有標題建議與簡介建議，�
     .prepare('UPDATE assets SET duration = 8, width = 360, height = 640 WHERE id = ?')
     .run(clip.id);
   await c.ai.setKey('gemini', GEMINI_KEY);
-  geminiVideo.generateReplies.push({ body: videoResult({}) });
+  geminiVideo.generateReplies.push({
+    body: videoResult({ cover_suggestions: [{ time_seconds: 3, reason: '竹林中央，光線最好。' }] }),
+  });
   const created = await c.works.create({ title: '嵐山散步', type: 'video', source: 'mac-app' });
   await c.works.patch(created.id, {
     base_revision: created.current_revision_id,
@@ -111,5 +113,40 @@ test('v2 視頻：AI 檢查器的理解結果有標題建議與簡介建議，�
     );
     await toast(page, '已把 AI 建議寫入描述').getByRole('button', { name: '復原' }).click();
     await expect(pane(page).locator('main.vw .post__desc')).toHaveValue('');
+  });
+
+  await test.step('適配（QC-268）：分頁說缺什麼，建議標各平台字數，封面用真實畫面，寫進目前平台', async () => {
+    await page.keyboard.press('Alt+Meta+Digit2');
+    await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
+    const tabs = pane(page).getByRole('tablist', { name: '平台' });
+    await tabs.getByRole('tab', { name: /視頻號/ }).click();
+    await expect(tabs.getByRole('tab', { name: /視頻號/ })).toContainText('差 3 項');
+    const form = pane(page).getByRole('region', { name: '發布資料' });
+    await expect(form.locator('.pd-gaps')).toHaveText('還差 3 項：描述、標籤、封面');
+    await form.locator('.pd-gaps').getByRole('button', { name: '描述' }).click();
+    await expect(form.getByRole('textbox', { name: '描述' })).toBeFocused();
+    // A video has no 正文: its cover comes from the frames.
+    const cover = form.locator('[data-field="cover"]');
+    await expect(cover).toContainText('還沒有封面');
+    await expect(cover).not.toContainText('正文沒有圖片');
+
+    await showSideTab(page, 'AI');
+    const title = ai(page).locator('.vs-sugg').filter({ hasText: '清晨的嵐山竹林' });
+    await expect(title.locator('.vs-count').nth(0)).toContainText('7/30');
+    await expect(title.locator('.vs-count').nth(1)).toContainText('7/16');
+    await title.getByRole('button', { name: '用在視頻號' }).click();
+    await expect(toast(page, '已把 AI 建議寫入視頻號標題')).toBeVisible();
+
+    const frame = ai(page).locator('.vs-frame').first();
+    await expect(frame.getByRole('img')).toBeVisible();
+    await expect(frame.getByRole('img')).toHaveAttribute('src', /^data:image\/jpeg/);
+    await frame.getByRole('button', { name: '用這格' }).click();
+    await expect(toast(page, '已把 AI 建議寫入視頻號封面')).toBeVisible();
+    const v = await c.variants.get(created.id, 'wechat_channels');
+    expect(v.title).toBe('清晨的嵐山竹林');
+    expect(v.field_marks).toMatchObject({ title: 'ai', cover: 'ai' });
+    await expect(tabs.getByRole('tab', { name: /視頻號/ })).toContainText('差 2 項');
+    await toast(page, '已把 AI 建議寫入視頻號封面').getByRole('button', { name: '復原' }).click();
+    await expect(tabs.getByRole('tab', { name: /視頻號/ })).toContainText('差 3 項');
   });
 });

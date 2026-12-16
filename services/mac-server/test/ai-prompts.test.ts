@@ -407,7 +407,7 @@ describe('AI jobs with language and prompts (QC-075)', () => {
     });
     expect(builtin.task).toMatchObject({ mode: 'shorten', prompt_id: 'builtin-shorten' });
     await finished(s, builtin.id);
-    expect(sent(fake, 1).prompt).toContain('縮寫：精簡到約原文一半的長度');
+    expect(sent(fake, 1).prompt).toContain('縮短：精簡到約原文六成的長度');
     expect(
       (
         await apiError(

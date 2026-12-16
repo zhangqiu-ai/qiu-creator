@@ -736,3 +736,49 @@
   animation: none;
   background: var(--yj-ai-soft);
 }
+
+/* A video's analysis above its conversation (QC-268): each scrolls on its own. */
+:root[data-shell='v2'] .yj-lead {
+  flex: 1 1 50%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+:root[data-shell='v2'] .yj--lead .yj-thread {
+  flex: 1 1 50%;
+}
+:root[data-shell='v2'] .yj--lead .yj-thread[hidden],
+:root[data-shell='v2'] .yj--lead .yjh[hidden] {
+  display: none;
+}
+:root[data-shell='v2'] .yj--lead .yjh {
+  border-top: 1px solid var(--ui-border-subtle);
+}
+:root[data-shell='v2'] .yj-filled {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+:root[data-shell='v2'] .yj-filled li {
+  display: grid;
+  grid-template-columns: minmax(44px, max-content) minmax(0, 1fr);
+  gap: 10px;
+}
+:root[data-shell='v2'] .yj-filled b {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: start;
+  font-weight: 400;
+  color: var(--ui-text-secondary);
+}
+:root[data-shell='v2'] .yj-filled span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
