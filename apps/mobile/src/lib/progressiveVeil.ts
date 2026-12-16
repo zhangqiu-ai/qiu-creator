@@ -77,6 +77,47 @@ function heldFade(hazeEnd: number): readonly VeilStop[] {
   return stops;
 }
 
+/**
+ * The same haze on a page of pictures: it stays dense behind the whole clock and battery, which
+ * a bright cover (a dark one in light mode) would swallow, and still ends where `heldFade` does.
+ */
+function picturesFade(hazeEnd: number): readonly VeilStop[] {
+  return [
+    [0, 0.62],
+    [hazeEnd * 0.68, 0.56],
+    [hazeEnd, 0],
+    [1, 0],
+  ];
+}
+
+/**
+ * Under the floating tab bar alone (`dock`): what scrolls there stays visible as blurred colour,
+ * with just enough page colour for the icons to read on a white or a black picture.
+ */
+const DOCK_FADE: readonly VeilStop[] = [
+  [0, 0.56],
+  [0.55, 0.5],
+  [0.8, 0.18],
+  [1, 0],
+];
+
+/** The dock without blur: page colour alone under the icons, easing out above them. */
+const DOCK_COVER: readonly VeilStop[] = [
+  [0, 1],
+  [0.6, 0.96],
+  [1, 0],
+];
+
+/**
+ * The header veil of every page that scrolls under the status bar, as the Bot page has it: it
+ * ends just under the status bar's inset plus a row of floating controls.
+ */
+export function headerVeil(topInset: number): { height: number; hold: number; hazeEnd: number } {
+  const height = topInset + HEADER_VEIL_BELOW_INSET;
+  return { height, hold: (topInset * 0.5) / height, hazeEnd: topInset / height };
+}
+const HEADER_VEIL_BELOW_INSET = 52;
+
 /** Reduce Transparency under a header: page colour alone, densest at the edge. */
 const HELD_COVER: readonly VeilStop[] = [
   [0, 0.96],
@@ -119,10 +160,29 @@ function heldLayers(hold: number): VeilBlurLayer[] {
   });
 }
 
+function blurLayers(reach: number): VeilBlurLayer[] {
+  return BLUR_LAYERS.map((layer) => {
+    const solid = layer.solid * reach;
+    const clear = layer.clear * reach;
+    return {
+      intensity: layer.intensity,
+      solid,
+      clear,
+      mask: [
+        [0, 1],
+        [solid, 1],
+        [clear, 0],
+      ],
+    };
+  });
+}
+
 export function progressiveVeil({
   edge,
   hold,
   hazeEnd = 1,
+  dock = false,
+  pictures = false,
   reduceTransparency,
   ios,
 }: {
@@ -130,10 +190,19 @@ export function progressiveVeil({
   hold?: number;
   /** Where the page-colour haze is gone (fraction), when it should end before the blur does. */
   hazeEnd?: number;
+  /** Under the tab bar with nothing else floating above it. */
+  dock?: boolean;
+  /** With `hold`: pictures scroll under the status bar, not bubbles. */
+  pictures?: boolean;
   reduceTransparency: boolean;
   ios: boolean;
 }): VeilPlan {
-  const base = hold === undefined ? FADE_STOPS[edge] : heldFade(hazeEnd);
+  const showBlur = !reduceTransparency && ios;
+  if (dock) {
+    return { showBlur, layers: blurLayers(1), fade: showBlur ? DOCK_FADE : DOCK_COVER };
+  }
+  const base =
+    hold === undefined ? FADE_STOPS[edge] : pictures ? picturesFade(hazeEnd) : heldFade(hazeEnd);
   // Without blur the colour has to hide the content alone. Under a header it then covers it
   // right down to the end of the veil and eases out there (the clear end stays clear).
   const boost = 0.08;
@@ -142,18 +211,6 @@ export function progressiveVeil({
     : hold === undefined
       ? base.map(([at, alpha]): VeilStop => [at, Math.min(1, alpha + boost)])
       : HELD_COVER;
-  const layers =
-    hold === undefined
-      ? BLUR_LAYERS.map((layer) => {
-          const solid = layer.solid * BLUR_REACH[edge];
-          const clear = layer.clear * BLUR_REACH[edge];
-          const mask: VeilStop[] = [
-            [0, 1],
-            [solid, 1],
-            [clear, 0],
-          ];
-          return { intensity: layer.intensity, solid, clear, mask };
-        })
-      : heldLayers(hold);
-  return { showBlur: !reduceTransparency && ios, layers, fade };
+  const layers = hold === undefined ? blurLayers(BLUR_REACH[edge]) : heldLayers(hold);
+  return { showBlur, layers, fade };
 }

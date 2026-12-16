@@ -1,5 +1,12 @@
 import React from 'react';
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  View,
+  type StyleProp,
+  type ViewProps,
+  type ViewStyle,
+} from 'react-native';
 import { chatPalette } from '../theme/chatPalette';
 import { useTheme } from '../theme/theme';
 import { canUseNativeLiquidGlass, LiquidGlassView, useReduceTransparency } from './LiquidGlassView';
@@ -13,6 +20,13 @@ export const FLOATING_BUTTON_SIZE = 44;
 /** Combined header row height (offset + button size). */
 export const FLOATING_HEADER_HEIGHT = FLOATING_HEADER_TOP_OFFSET + FLOATING_BUTTON_SIZE;
 
+/**
+ * Over pictures, system glass turns light on a white one and dark on a black one, whatever the
+ * theme, and swallows the icon on it. A tint of the theme's own glass keeps its side.
+ */
+const overPicturesTint = (isDark: boolean) =>
+  isDark ? 'rgba(40, 40, 40, 0.6)' : 'rgba(255, 255, 255, 0.6)';
+
 export interface FloatingGlassButtonProps {
   onPress?: () => void;
   onLongPress?: () => void;
@@ -21,6 +35,8 @@ export interface FloatingGlassButtonProps {
   testID?: string;
   disabled?: boolean;
   size?: number;
+  /** Pictures scroll under the button. */
+  overPictures?: boolean;
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
   children: React.ReactNode;
@@ -38,6 +54,7 @@ export function FloatingGlassButton({
   testID,
   disabled = false,
   size = FLOATING_BUTTON_SIZE,
+  overPictures = false,
   style,
   contentStyle,
   children,
@@ -80,7 +97,7 @@ export function FloatingGlassButton({
         radius={radius}
         elevated={false}
         isInteractive
-        tintColor={realGlass ? undefined : surfaceBg}
+        tintColor={realGlass ? (overPictures ? overPicturesTint(isDark) : undefined) : surfaceBg}
         contentStyle={[
           styles.buttonContent,
           { width: size, height: size, borderRadius: radius },
@@ -90,6 +107,85 @@ export function FloatingGlassButton({
       >
         {children}
       </LiquidGlassView>
+    </Pressable>
+  );
+}
+
+/**
+ * A glass capsule that holds several controls, of the same height and material as the round
+ * button, for pages whose content is pictures.
+ */
+export function FloatingGlassCapsule({
+  style,
+  contentStyle,
+  children,
+  ...a11y
+}: {
+  style?: StyleProp<ViewStyle>;
+  contentStyle?: StyleProp<ViewStyle>;
+  children: React.ReactNode;
+} & Pick<ViewProps, 'accessibilityRole' | 'accessibilityLabel' | 'testID'>): React.JSX.Element {
+  const {
+    theme: { isDark },
+  } = useTheme();
+  const reduceTransparency = useReduceTransparency();
+  const chat = chatPalette(isDark);
+  const surfaceBg = reduceTransparency ? (isDark ? '#282828' : '#FFFFFF') : chat.glass;
+  const radius = FLOATING_BUTTON_SIZE / 2;
+  const realGlass = !reduceTransparency && canUseNativeLiquidGlass();
+  return (
+    <View
+      {...a11y}
+      style={[
+        styles.shadowShell,
+        { borderRadius: radius, shadowOpacity: chat.glassShadowOpacity },
+        style,
+      ]}
+    >
+      <LiquidGlassView
+        radius={radius}
+        elevated={false}
+        isInteractive
+        tintColor={realGlass ? overPicturesTint(isDark) : surfaceBg}
+        contentStyle={[
+          styles.capsuleContent,
+          realGlass
+            ? null
+            : { backgroundColor: surfaceBg, borderWidth: 0.5, borderColor: chat.glassBorder },
+          contentStyle,
+        ]}
+      >
+        {children}
+      </LiquidGlassView>
+    </View>
+  );
+}
+
+/** One icon button inside a `FloatingGlassCapsule`, pressed like the round button. */
+export function FloatingGlassCapsuleButton({
+  accessibilityLabel,
+  testID,
+  onPress,
+  children,
+}: {
+  accessibilityLabel: string;
+  testID?: string;
+  onPress: () => void;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      testID={testID}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.buttonContent,
+        styles.capsuleButton,
+        { opacity: pressed ? 0.72 : 1, transform: [{ scale: pressed ? 0.96 : 1 }] },
+      ]}
+    >
+      {children}
     </Pressable>
   );
 }
@@ -204,6 +300,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderCurve: 'continuous',
+  },
+  capsuleContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: FLOATING_BUTTON_SIZE,
+    borderCurve: 'continuous',
+  },
+  capsuleButton: {
+    width: FLOATING_BUTTON_SIZE,
+    height: FLOATING_BUTTON_SIZE,
   },
   pillContent: {
     flexDirection: 'row',

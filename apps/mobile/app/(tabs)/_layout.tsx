@@ -10,7 +10,7 @@ export const unstable_settings = { initialRouteName: 'index' };
 export default function TabsLayout(): React.JSX.Element {
   useLocale();
   const {
-    theme: { colors, isDark },
+    theme: { isDark },
   } = useTheme();
   const canvas = isDark ? '#000000' : '#F7F7F8';
   return (
@@ -19,10 +19,6 @@ export default function TabsLayout(): React.JSX.Element {
       tabBar={(props) => <LiquidGlassTabBar {...props} />}
       screenOptions={{
         headerShown: false,
-        headerTintColor: colors.ink,
-        headerStyle: { backgroundColor: canvas },
-        headerTitleStyle: { color: colors.ink, fontWeight: '600', fontSize: 17 },
-        headerShadowVisible: false,
         sceneStyle: { backgroundColor: canvas },
       }}
     >
@@ -47,10 +43,7 @@ export default function TabsLayout(): React.JSX.Element {
       <Tabs.Screen
         name="works"
         options={{
-          headerShown: true,
           title: t('mobile.tabWorks'),
-          headerTitle: t('mobile.headerWorks'),
-          headerRightContainerStyle: { paddingRight: 12 },
           tabBarIcon: ({ color, focused, size }) => (
             <TabBarIcon name="works" focused={focused} size={size} color={color} />
           ),

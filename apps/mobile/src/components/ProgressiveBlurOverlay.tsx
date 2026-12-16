@@ -72,6 +72,10 @@ export interface ProgressiveBlurOverlayProps {
   hold?: number;
   /** With `hold`: where the page-colour haze is gone (fraction); the blur fades to the end. */
   hazeEnd?: number;
+  /** Under the tab bar alone: the content's colours stay visible through the blur. */
+  dock?: boolean;
+  /** With `hold`: pictures scroll under the status bar, so its backing is denser. */
+  pictures?: boolean;
   /** Optional container positioning style. */
   style?: StyleProp<ViewStyle>;
   /** Optional testID. */
@@ -89,6 +93,8 @@ export function ProgressiveBlurOverlay({
   height,
   hold,
   hazeEnd,
+  dock,
+  pictures,
   style,
   testID,
 }: ProgressiveBlurOverlayProps): React.JSX.Element {
@@ -105,6 +111,8 @@ export function ProgressiveBlurOverlay({
     edge,
     hold,
     hazeEnd,
+    dock,
+    pictures,
     reduceTransparency,
     ios: Platform.OS === 'ios',
   });
@@ -114,7 +122,7 @@ export function ProgressiveBlurOverlay({
   // shows as a grey block. These two add none to an empty page (measured on a device: black
   // stays 0, white 255), so where there is nothing to blur the page keeps its own colour.
   const tint: BlurTint =
-    hold === undefined
+    hold === undefined && dock !== true
       ? isDark
         ? 'dark'
         : 'light'

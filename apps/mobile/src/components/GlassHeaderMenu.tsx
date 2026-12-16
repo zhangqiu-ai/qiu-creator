@@ -24,7 +24,11 @@ export interface GlassMenuAnchor {
 export interface GlassMenuEntry {
   key: string;
   label: string;
-  icon: React.ComponentProps<typeof SymbolIcon>['name'];
+  icon?: React.ComponentProps<typeof SymbolIcon>['name'];
+  /** One of a set of choices: ticked when it is the current one. */
+  selected?: boolean;
+  /** Starts a new group of items. */
+  group?: boolean;
   onPress: () => void;
 }
 
@@ -129,18 +133,29 @@ export function GlassHeaderMenu({
                 key={item.key}
                 accessibilityRole="menuitem"
                 accessibilityLabel={item.label}
+                accessibilityState={
+                  item.selected === undefined ? undefined : { selected: item.selected }
+                }
                 testID={`header-menu-${item.key}`}
                 onPress={item.onPress}
                 style={({ pressed }) => [
                   styles.row,
-                  index > 0 && [styles.divider, { borderTopColor: colors.line }],
+                  index > 0 && [
+                    item.group === true ? styles.group : styles.divider,
+                    { borderTopColor: item.group === true ? colors.fill : colors.line },
+                  ],
                   pressed && { backgroundColor: colors.fill },
                 ]}
               >
                 <Text numberOfLines={1} style={[styles.label, { color: chat.assistantText }]}>
                   {item.label}
                 </Text>
-                <SymbolIcon name={item.icon} size={19} color={chat.icon} />
+                {item.icon !== undefined && (
+                  <SymbolIcon name={item.icon} size={19} color={chat.icon} />
+                )}
+                {item.selected === true && (
+                  <SymbolIcon name="checkmark" size={17} color={chat.icon} weight="semibold" />
+                )}
               </Pressable>
             ))}
           </View>
@@ -171,6 +186,9 @@ const styles = StyleSheet.create({
   },
   divider: {
     borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  group: {
+    borderTopWidth: 6,
   },
   label: {
     flex: 1,
