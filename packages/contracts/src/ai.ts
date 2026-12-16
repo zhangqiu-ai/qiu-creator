@@ -370,11 +370,6 @@ export const AiFailureCodeSchema = z.enum([
   'bad_request',
   /** Structured output did not parse as JSON (e.g. cut off at max tokens). */
   'invalid_output',
-  /**
-   * 接著往下寫 found nothing to add that the author's text supports. The text is
-   * as it was. Only jobs a `continue` request started end so.
-   */
-  'nothing_to_add',
   /** Gemini could not process the uploaded file (file state FAILED, QC-023). */
   'file_processing_failed',
   /** The source asset is gone or unreadable when the job runs (QC-023). */

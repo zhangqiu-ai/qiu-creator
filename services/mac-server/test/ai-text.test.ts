@@ -294,6 +294,24 @@ describe('rewrite candidates and accepting them', () => {
     expect((await s.client.ai.job(job.id)).accepted_revision_id ?? null).toBeNull();
   });
 
+  it('follows the article when the words selected are the same in both scripts', async () => {
+    const { s, fake } = await start();
+    const markdown = '阳台种番茄，先买花盆、竹竿，再选土。\n';
+    const work = await s.client.works.create({ title: '番茄', markdown });
+    fake.script('openai', ok('openai', '花盆和竹竿'));
+    const from = markdown.indexOf('花盆');
+    const { job } = await s.client.ai.rewrite(work.id, {
+      provider: 'openai',
+      mode: 'polish',
+      selection: { start: from, end: from + '花盆、竹竿'.length },
+      interface_language: 'zh-Hant',
+    });
+    expect(rewriteOf(await finished(s, job.id))).toMatchObject({
+      language: 'zh-Hans',
+      language_source: 'detected',
+    });
+  });
+
   it('rewrites a selection, keeps its surrounding whitespace, and stores whatever the client composed', async () => {
     const { s, fake, work } = await start();
     const target = '清水寺人很多，嵐山比較安靜。';

@@ -34,6 +34,10 @@ describe('what nothing the author gave stands behind', () => {
     ['最近聽朋友說起這個方法。', 'experience'],
     ['親測有效。', 'experience'],
     ['螢幕上會跳出二維碼。', 'workings'],
+    ['手機記憶體不夠就會卡頓。', 'workings'],
+    ['這種連接方式讓澆水變得方便。', 'workings'],
+    ['螢幕反光會影響識別率。', 'workings'],
+    ['隨手關閉能讓連接過程更穩。', 'workings'],
     ['先登入帳號，網路也要穩定。', 'workings'],
   ])('finds %s', (sentence, claim) => {
     expect(claimIn(sentence, NOTES)).toBe(claim);
@@ -250,6 +254,31 @@ describe('asking the model what rules cannot tell', () => {
     ]);
     expect(out).toBe('盆底要有洞。早上澆水。');
   });
+
+  it('drops a sentence that is only the name in the title', async () => {
+    const text = '## 番茄助手手機端\n\n早上澆水，中午太陽大的時候別澆。番茄助手手機端。';
+    const out = await grounded(text, '', '番茄助手手機端上手記', () => Promise.resolve(null));
+    expect(out).toBe('## 番茄助手手機端\n\n早上澆水，中午太陽大的時候別澆。');
+  });
+
+  it('takes a mend that is a name or half a sentence for none', async () => {
+    const out = await grounded(
+      '番茄助手手機端很聰明。這一步雖然花時間，收成會好。',
+      '',
+      '番茄助手手機端上手記',
+      () =>
+        Promise.resolve(
+          JSON.stringify({
+            name: '番茄助手',
+            items: [
+              item(1, 'subject', '', '很聰明', '番茄助手手機端'),
+              item(2, 'subject', '', '收成會好', '這一步雖然花時間'),
+            ],
+          }),
+        ),
+    );
+    expect(out).toBe('【待補充：具體內容】');
+  });
 });
 
 describe('what the author named', () => {
@@ -340,5 +369,45 @@ describe('what the author named', () => {
     );
     const bare = '【待補充：甲乙丙】\n\n【待補充：丁戊己】\n\n【待補充：庚辛壬】';
     expect(withAsked(bare, '', '番茄').trim()).toBe('【待補充：甲乙丙】\n\n【待補充：丁戊己】');
+  });
+
+  it('finds the untold story under another heading, and 「我」 elsewhere', () => {
+    const ask = '還要寫我自己收成那天的經過。';
+    const text =
+      '## 澆水\n\n先看土。我每次都忘記。\n\n## 回憶收成時又緊張又開心\n\n番茄紅得發亮。鄰居都來看。';
+    expect(withAsked(text, ask, `番茄\n${ask}`).trim()).toBe(
+      '## 澆水\n\n先看土。\n\n## 回憶收成時又緊張又開心\n\n【待補充：我自己收成那天的經過】',
+    );
+  });
+
+  it('has the facts the author gave, in their words, when the draft left them out', () => {
+    const ask = '番茄苗和竹竿要一起買，口氣輕鬆一點。參考去年那篇的寫法。';
+    expect(withAsked('## 買竹竿和苗\n\n挑直的。\n\n## 澆水\n\n早上澆。', ask, ask).trim()).toBe(
+      '## 買竹竿和苗\n\n番茄苗和竹竿要一起買。\n\n挑直的。\n\n## 澆水\n\n早上澆。',
+    );
+  });
+});
+
+describe('a text about something in general', () => {
+  const ask = (name: string, sources: string, source = '') =>
+    grounded('葉子垂了就是缺水。這樣能減少爛根。', source, sources, () =>
+      Promise.resolve(
+        JSON.stringify({
+          name,
+          items: [
+            { n: 1, about: 'subject', quote: '', extra: '缺水', fix: '' },
+            { n: 2, about: 'subject', quote: '', extra: '減少爛根', fix: '' },
+          ],
+        }),
+      ),
+    );
+
+  it('keeps common knowledge, but not when it presents something', async () => {
+    expect(await ask('', '陽台番茄怎麼種')).toBe('葉子垂了就是缺水。這樣能減少爛根。');
+    expect(await ask('番茄助手', '陽台番茄怎麼種')).toBe('【待補充：具體內容】');
+    // With a text of the author's, as when writing on, the check stays.
+    expect(await ask('', '陽台番茄怎麼種', '早上澆水。')).toBe('【待補充：具體內容】');
+    // Whatever the model says.
+    expect(await ask('', '番茄助手手機端上手')).toBe('【待補充：具體內容】');
   });
 });

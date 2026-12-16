@@ -672,7 +672,8 @@ export class TextAiService {
       prompt: library?.language,
       request: req.language,
       preference: this.ai.outputLanguage(),
-      source: target,
+      // A few words may be the same in both scripts: then the article tells.
+      source: detectLanguage(target) === null ? prose(source) : target,
       interfaceLanguage: req.interface_language,
     });
     // A library prompt is the instruction, unless it is the built-in of this very mode.
