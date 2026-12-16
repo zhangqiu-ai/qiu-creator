@@ -276,12 +276,12 @@ IP-CIDR,<中轉 IP>/32,DIRECT,no-resolve
 | 作品媒體 | `GET /works/:id/media`、`POST /works/:id/media/attach`、`GET /works/:id/generated-images`、`GET` `POST /works/:id/assets` |
 | 平台版本 | `GET /works/:id/variants`、`GET` `PATCH /works/:id/variants/:platform`、`GET /works/:id/variants/:platform/checklist`、`POST /works/:id/variants/undo` |
 | 頁間對話 | `GET /works/:id/conversation`、`POST /works/:id/conversation/messages` |
-| 作品 AI | `POST /works/:id/ai/extract`、`POST /works/:id/ai/images`、`POST /works/:id/ai/images/:jobId/keep`、`DELETE /works/:id/ai/images/:jobId/candidates/:index` |
+| 作品 AI | `POST /works/:id/ai/extract`、`POST /works/:id/ai/extract/estimate`、`POST /works/:id/ai/rewrite`、`POST /works/:id/ai/rewrite/estimate`、`POST /works/:id/ai/jobs/:jobId/accept`、`GET /works/:id/ai/cover-frames`、`POST /works/:id/ai/images`、`POST /works/:id/ai/images/:jobId/keep`、`DELETE /works/:id/ai/images/:jobId/candidates/:index` |
 | 發布 | `GET` `POST /works/:id/publications`、`GET /publishing/accounts`、`GET /publications/:id`、`POST /publications/:id/cancel`、`POST /publications/:id/resolve` |
 | 項目 | `GET /projects`、`GET /works/:id/projects`、`POST /works/batch/projects` |
-| 素材 | `GET /assets`、`GET` `DELETE /assets/:id`、`POST /assets/:id/ai/video-understanding` |
+| 素材 | `GET /assets`、`GET` `DELETE /assets/:id`、`POST /assets/:id/ai/video-understanding`、`POST /assets/:id/ai/video-understanding/estimate` |
 | 上傳匯入 | `POST /assets/uploads`、`POST /assets/uploads/tus`、`HEAD` `PATCH /assets/uploads/tus/*`、`POST /imports/urls`、`GET /jobs/:id` |
-| AI 狀態 | `GET /ai/providers`、`POST /ai/providers/:provider/consent`、`GET /ai/models`、`GET` `PATCH /ai/preferences`、`GET /ai/usage`、`GET /ai/jobs/:id`、`POST /ai/jobs/:id/cancel` |
+| AI 狀態 | `GET /ai/providers`、`POST /ai/providers/:provider/consent`、`GET /ai/models`、`GET` `PATCH /ai/preferences`、`GET /ai/usage`、`GET /ai/jobs/:id`、`POST /ai/jobs/:id/cancel`、`POST /ai/jobs/:id/retry` |
 | Bot | `GET` `POST /bot/tasks`、`POST /bot/tasks/:id/resolve`、`POST /bot/tasks/:id/cancel`、`DELETE /bot/tasks/:id/text`、`DELETE /bot/tasks/:id/reply` |
 | 記憶與提醒 | `GET` `POST /memory`、`GET` `POST /reminders` |
 | 設定（只讀） | `GET /settings/text-script`、`GET /settings/wechat-layout-theme` |

@@ -825,6 +825,11 @@ export class AiService {
     return recovers ? withCutOffRetry(one) : one;
   }
 
+  /** What `submit` with this task would say it can cost at most. */
+  estimateTask(request: CreateAiJobRequest, task: AiTask): AiCostEstimate {
+    return this.estimate(this.withRoom(CreateAiJobRequestSchema.parse(request), { task }), task);
+  }
+
   /** The most one call can cost. */
   estimateCall(request: CreateAiJobRequest): AiCostEstimate {
     const req = CreateAiJobRequestSchema.parse(request);
