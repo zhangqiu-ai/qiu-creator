@@ -968,53 +968,55 @@ function VideoEditor({
             >
               <div className="post__head">
                 <h2 className="post__h">{t('videoWork.cover')}</h2>
-                <button
-                  type="button"
-                  className="btn btn--small"
-                  disabled={coverLocked !== null || videoId === null || busy !== null}
-                  onClick={() => {
-                    void setCoverFrom(null);
-                  }}
-                >
-                  <Icon name="image" size={14} />
-                  {t('videoWork.useCurrentFrame')}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--small"
-                  disabled={coverLocked !== null || busy !== null}
-                  onClick={() => {
-                    coverInput.current?.click();
-                  }}
-                >
-                  <Icon name="upload" size={14} />
-                  {t('imagePost.coverUpload')}
-                </button>
-                {isV2() && videoId !== null && (
-                  <>
-                    <button
-                      type="button"
-                      className="btn btn--small vw__pick"
-                      disabled={coverLocked !== null || busy !== null || picking !== null}
-                      onClick={() => {
-                        void pickFrame().catch(() => {
-                          setNotice(t('create.frameFailed'));
-                        });
-                      }}
-                    >
-                      <Icon name={picked === null ? 'spark' : 'retry'} size={14} />
-                      {t(picked === null ? 'create.pickFrame' : 'create.nextFrame')}
-                    </button>
-                    {picking !== null && (
-                      <span className="fill-live" role="status">
-                        <span className="spin fill-spin" aria-hidden="true" />
-                        {picking === 0
-                          ? t('create.lookingFirst')
-                          : t('create.looking', { count: picking })}
-                      </span>
-                    )}
-                  </>
-                )}
+                <div className="vw__cover-acts">
+                  <button
+                    type="button"
+                    className="btn btn--small"
+                    disabled={coverLocked !== null || videoId === null || busy !== null}
+                    onClick={() => {
+                      void setCoverFrom(null);
+                    }}
+                  >
+                    <Icon name="image" size={14} />
+                    {t('videoWork.useCurrentFrame')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--small"
+                    disabled={coverLocked !== null || busy !== null}
+                    onClick={() => {
+                      coverInput.current?.click();
+                    }}
+                  >
+                    <Icon name="upload" size={14} />
+                    {t('imagePost.coverUpload')}
+                  </button>
+                  {isV2() && videoId !== null && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn--small vw__pick"
+                        disabled={coverLocked !== null || busy !== null || picking !== null}
+                        onClick={() => {
+                          void pickFrame().catch(() => {
+                            setNotice(t('create.frameFailed'));
+                          });
+                        }}
+                      >
+                        <Icon name={picked === null ? 'spark' : 'retry'} size={14} />
+                        {t(picked === null ? 'create.pickFrame' : 'create.nextFrame')}
+                      </button>
+                      {picking !== null && (
+                        <span className="fill-live" role="status">
+                          <span className="spin fill-spin" aria-hidden="true" />
+                          {picking === 0
+                            ? t('create.lookingFirst')
+                            : t('create.looking', { count: picking })}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
               </div>
               {coverLocked !== null && <p className="post__note">{coverLocked}</p>}
               {videoId !== null && uploading === null && (
