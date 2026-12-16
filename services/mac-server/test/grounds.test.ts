@@ -380,6 +380,14 @@ describe('what the author named', () => {
     );
   });
 
+  it('leaves two questions when the author named nothing', () => {
+    const text =
+      '## 罈子\n\n【待補充：罈子的容量】\n\n【待補充：鹽的牌子】\n\n【待補充：菜的產地】';
+    expect(withAsked(text, '寫給第一次做的人', '泡菜\n寫給第一次做的人').trim()).toBe(
+      '## 罈子\n\n【待補充：罈子的容量】\n\n【待補充：鹽的牌子】',
+    );
+  });
+
   it('has the facts the author gave, in their words, when the draft left them out', () => {
     const ask = '番茄苗和竹竿要一起買，口氣輕鬆一點。參考去年那篇的寫法。';
     expect(withAsked('## 買竹竿和苗\n\n挑直的。\n\n## 澆水\n\n早上澆。', ask, ask).trim()).toBe(

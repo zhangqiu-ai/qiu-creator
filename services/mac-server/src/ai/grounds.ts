@@ -723,7 +723,7 @@ export function withAsked(text: string, instruction: string, sources: string): s
       },
     ),
   );
-  let free = instruction.trim() === '' ? 2 : 0;
+  let free = items.length === 0 ? 2 : 0;
   for (const gap of new Set(gapsIn(out))) {
     const words = wordsOf(gap);
     const others = gapsIn(out)
@@ -731,7 +731,7 @@ export function withAsked(text: string, instruction: string, sources: string): s
       .map(wordsOf);
     const parts = words.split(/[、，,]|[与與和及]/u).filter((p) => bare(p).length >= 2);
     const again = parts.length > 1 && parts.every((p) => others.some((o) => overlap(p, o) >= 0.6));
-    // Questions the author did not raise are not theirs to answer: a bare title leaves room for two.
+    // Questions the author did not raise are not theirs to answer, unless they named nothing: then two may stay.
     const raised =
       overlap(words, instruction) >= 0.6 || items.some((i) => overlap(i, words) >= 0.5);
     const general = [...Object.values(GAPS), ...Object.values(GAPS_HANS)].includes(words);
