@@ -4,7 +4,7 @@ import path from 'node:path';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { APP_ID, APP_SECRET, CF_TOKEN } from '../../services/mac-server/test/fake-publishing.js';
 import type { Platform } from '../../packages/contracts/src/index.js';
-import { streamed } from '../../services/mac-server/test/fake-ai.js';
+import { ok } from '../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
 import { showStage } from '../fixtures/side.js';
@@ -13,33 +13,30 @@ import { switchToV2 } from '../fixtures/shell.js';
 /*
  * QC-161 M5: 發布 in v2 (PT-20261130-003 V-06; M0 feature map E9 to E13),
  * against a fake Claude (CREATORHUB_HOME is temporary): the platform tabs go
- * across the work; 發布檢查 lists the chosen platform's items with why and
- * 去修改 (to 適配, the field focused); a 摘要 past 草稿箱's 120 blocks only
- * that delivery and AI 縮短 beside it fixes it; a platform without a
- * delivery says it is preview only. QC-215: the check is a chip in the preview's toolbar that
- * opens a popover (no column), the blockers are also said beside the delivery button, and the
- * status bar names no platform.
+ * across the work; 發布檢查 (QC-268: above the conversation in the side panel) lists the chosen
+ * platform's items, what is in them or what is wrong; a name goes to 適配 with the field focused;
+ * a 摘要 past 草稿箱's 120 blocks only that delivery and is shortened where it stands; a platform
+ * without a delivery says it is preview only. The chip in the preview's toolbar goes to the list,
+ * and the status bar names no platform. More of the fixing is in publish-fix-v2.spec.ts.
  */
 
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: '主導航' });
 const pane = (page: Page): Locator => page.locator('.tab-pane:not([hidden])');
 const platforms = (page: Page): Locator =>
   pane(page).locator('.v2-platbar').getByRole('tablist', { name: '平台' });
-const check = (page: Page): Locator => pane(page).locator('.side .yj-chk').last();
+const check = (page: Page): Locator =>
+  pane(page).locator('.side').getByRole('region', { name: '發布檢查' });
 const chip = (page: Page): Locator =>
   pane(page).locator('.v2-stage').getByRole('button', { name: '打開發布檢查' });
-/** The check chip opens 頁間 and runs /檢查發布 (QC-216). */
+/** The check chip goes to the list in the side panel (QC-268). */
 async function openCheck(page: Page): Promise<void> {
-  const before = await pane(page).locator('.side .yj-chk').count();
   await chip(page).click();
-  await expect(pane(page).locator('.side .yj-chk')).toHaveCount(before + 1);
-  await expect(check(page)).toBeVisible();
+  await expect(check(page)).toBeFocused();
 }
-const row = (page: Page, text: string | RegExp): Locator =>
-  check(page).locator('.yj-chkl__r').filter({ hasText: text });
+const row = (page: Page, item: string): Locator => check(page).locator(`[data-item="${item}"]`);
 const status = (page: Page): Locator => pane(page).getByRole('contentinfo', { name: '狀態列' });
 
-test('v2 發布：平台列、發布檢查、去修改、摘要超長只擋草稿箱與 AI 縮短（QC-161 M5）', async ({
+test('v2 發布：平台列、發布檢查、去修改、摘要超長只擋草稿箱、就地縮短（QC-161 M5、QC-268）', async ({
   desktop,
 }) => {
   test.setTimeout(150_000);
@@ -85,33 +82,40 @@ test('v2 發布：平台列、發布檢查、去修改、摘要超長只擋草�
       .click();
     await openCheck(page);
     await expect(check(page)).toContainText('公眾號發布檢查');
-    await expect(row(page, '摘要')).toContainText('超出 11 字');
-    await expect(row(page, '摘要')).toContainText('會擋住傳到草稿箱');
-    await expect(check(page)).toContainText('項阻塞');
+    await expect(row(page, 'summary')).toContainText('超出 11 字');
+    await expect(row(page, 'summary')).toContainText('會擋住傳到草稿箱');
+    await expect(row(page, 'summary')).toHaveAttribute('data-level', 'blocking');
+    await expect(row(page, 'account')).toContainText('還沒連接，所以不能傳到草稿箱');
+    await expect(row(page, 'account').getByRole('button', { name: '連接帳號' })).toBeVisible();
+    await expect(check(page).getByRole('status').first()).toContainText(
+      '還差 3 項 · 紅色的補好才能傳到草稿箱',
+    );
     // No account, nothing sent or copied: no empty band above preview (M6).
     await expect(pane(page).locator('.v2-deliver__status')).toBeHidden();
     // QC-223: check chip shows the counts; mode bar has no redundant blocker pill; status bar names no platform.
-    await expect(chip(page)).toContainText(/\d+ 項建議 · [1-9] 項阻塞/);
-    await expect(pane(page).locator('.v2-modebar')).not.toContainText(/項阻塞/);
+    await expect(chip(page)).toHaveText('還差 3 項');
+    await expect(pane(page).locator('.v2-modebar')).not.toContainText(/還差/);
     await expect(status(page)).not.toContainText('公眾號');
   });
 
-  await test.step('卡片提供「幫我縮到 120 字內」；縮好後卡片即時重算不再阻塞', async () => {
+  await test.step('就地縮到 120 字；寫完自己變綠，列出內容，可以撤銷', async () => {
     upstream.script(
       'anthropic',
-      streamed('anthropic', { chunks: ['六平米阳台，四棵番茄，二十斤。'] }),
+      ok('anthropic', JSON.stringify({ wechat_mp: { summary: '六平米阳台，四棵番茄，二十斤。' } })),
     );
-    await check(page).getByRole('button', { name: '幫我縮到 120 字內' }).click();
+    await row(page, 'summary').getByRole('button', { name: '縮到 120 字' }).click();
     await expect
       .poll(async () => (await c.variants.get(work.id, 'wechat_mp')).summary)
       .toBe('六平米阳台，四棵番茄，二十斤。');
-    await expect(check(page)).toContainText('摘要');
-    await expect(check(page)).not.toContainText('超出 11 字');
+    await expect(row(page, 'summary')).toHaveAttribute('data-level', 'ok');
+    await expect(row(page, 'summary')).toContainText('15 / 120 字');
+    await expect(row(page, 'summary')).toContainText('六平米阳台，四棵番茄，二十斤。');
+    await expect(chip(page)).toHaveText('還差 2 項');
+    await expect(row(page, 'summary').getByRole('button', { name: '撤銷摘要' })).toBeVisible();
   });
 
-  await test.step('去修改：跳到適配，那一欄取得焦點', async () => {
-    await expect(row(page, '標籤')).toBeVisible();
-    await row(page, '標籤').getByRole('button', { name: '去修改' }).click();
+  await test.step('點名稱：跳到適配，那一欄取得焦點', async () => {
+    await row(page, 'tags').getByRole('button', { name: '去修改標籤' }).click();
     await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
     await expect(
       pane(page).locator('.v2-stage').getByRole('textbox', { name: '輸入標籤' }),
@@ -127,10 +131,11 @@ test('v2 發布：平台列、發布檢查、去修改、摘要超長只擋草�
     await expect(pane(page).locator('.v2-modebar__deliver')).toContainText('這個平台目前只有預覽');
     await openCheck(page);
     await expect(check(page)).toContainText('小紅書發布檢查');
-    await expect(row(page, '摘要')).toHaveCount(0);
+    await expect(row(page, 'summary')).toHaveCount(0);
+    await expect(row(page, 'body')).toContainText('字');
   });
 
-  await test.step('窄寬也一樣：晶片打開頁間結果卡；沒有獨立的檢查欄', async () => {
+  await test.step('窄寬也一樣：晶片打開側邊欄的清單；沒有獨立的檢查欄', async () => {
     await platforms(page)
       .getByRole('tab', { name: /公眾號/ })
       .click();
@@ -216,8 +221,8 @@ test('v2 發布的交付：傳到草稿箱在模式列（狀態和 v1 同一個�
 
   await test.step('草稿箱帳號在清單裡；傳到草稿箱卡片與手機並排，先說明再開確認單；⇧⌘D 也開', async () => {
     await openCheck(page);
-    await expect(check(page)).toContainText('草稿箱');
-    await expect(check(page)).toContainText('符合');
+    await expect(row(page, 'account')).toHaveAttribute('data-level', 'ok');
+    await expect(row(page, 'account')).toContainText('已連接轉送服務');
     // QC-223 / QC-224: WeChat draft card sits beside the phone preview (per-stage progress animates while sending).
     await expect(wxCard).toBeVisible();
     await expect(wxCard).toContainText('草稿箱：還沒傳過');
@@ -335,11 +340,11 @@ test('v2 貼圖與視頻的發布：預覽兩個畫面、發布檢查、平台�
     await expect(pane(page)).toHaveAttribute('data-mode', 'publish');
     await expect(platforms(page).getByRole('tab')).toHaveCount(count);
     await platforms(page).getByRole('tab').first().click();
-    await chip(page).click();
-    const dlg = page.getByRole('region', { name: '發布檢查' });
-    await expect(dlg).toContainText('這個平台目前只有預覽');
-    await expect(dlg.locator('[data-item="title"]')).toBeVisible();
-    await page.keyboard.press('Escape');
+    await openCheck(page);
+    await expect(row(page, 'title')).toContainText(title);
+    // A video has no text of its own; a 貼圖's text on 小紅書 is its 描述.
+    await expect(row(page, 'body')).toHaveCount(0);
+    await expect(row(page, 'summary')).toContainText('描述');
     await expect(pane(page).locator('.v2-modebar__deliver')).toContainText('這個平台目前只有預覽');
     const stage = pane(page).locator('.v2-stage');
     for (const screen of ['刷到時', '正文']) {

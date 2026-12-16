@@ -157,7 +157,7 @@ export class SuggestSession {
         ...(direction === undefined ? {} : { direction }),
       });
       if (this.state.platform !== platform) return;
-      const watch = new JobWatch(
+      const watch = JobWatch.begin(
         this.client,
         job.id,
         (j) => {

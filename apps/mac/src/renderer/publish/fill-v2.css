@@ -1,0 +1,364 @@
+/*
+ * QC-268 (PT-20261216-001): AI on 適配's fields: the buttons and states under a field, AI 補齊's
+ * window and the first-time notice. Only v2 draws these.
+ */
+.fill-spin {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+:root[data-shell='v2'] .pv-tab2[data-state='run'] .pv-tab2__state {
+  color: var(--ui-accent-ai);
+}
+:root[data-shell='v2'] .pv-tab2[data-state='full'] .pv-tab2__state {
+  color: var(--ui-status-success);
+}
+.pv-tab2__state > svg {
+  display: inline-block;
+  margin-right: 3px;
+  vertical-align: -1px;
+}
+.fill-line {
+  color: var(--ui-text-secondary);
+}
+.fill-line > .fill-spin {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+.fill-line > svg {
+  display: inline-block;
+  margin-right: 4px;
+  color: var(--ui-status-success);
+  vertical-align: -2px;
+}
+:root[data-shell='v2'] .fill-banner {
+  align-items: center;
+}
+
+/* Under a field */
+.fill-pair {
+  display: inline-flex;
+  flex: none;
+  gap: 1px;
+}
+:root[data-shell='v2'] .pd-foot2 .ui-btn {
+  font-size: 12.5px;
+}
+:root[data-shell='v2'] .fill-pair > .ui-btn:not(:last-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+:root[data-shell='v2'] .fill-split.ui-btn--sm.ui-btn--icon {
+  width: 22px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+:root[data-shell='v2'] .ui-btn.fill-quiet {
+  color: var(--ui-accent-ai);
+}
+/* A quiet button's name lines up with the field's edge. */
+:root[data-shell='v2'] .fill-pair > .fill-quiet:first-child {
+  margin-left: -8px;
+}
+.fill-mark,
+.fill-live,
+.fill-bad {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ui-text-secondary);
+}
+.fill-live {
+  color: var(--ui-accent-ai);
+}
+.fill-bad {
+  color: var(--ui-status-error);
+}
+.fill-bad > svg {
+  flex: none;
+}
+:root[data-shell='v2'] .pd .pd-input--writing {
+  border-color: var(--ui-accent-ai);
+  box-shadow: 0 0 0 3px var(--ui-ai-soft);
+}
+.fill-offer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-status-warning-subtle);
+  font-size: 12.5px;
+}
+.fill-offer > div {
+  flex: 1;
+  min-width: 0;
+}
+.fill-offer b {
+  margin-right: 6px;
+}
+.fill-offer p {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+}
+.fill-offer .btn {
+  flex: none;
+}
+
+/* The windows */
+.fill-pop {
+  width: 420px;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  border: 1px solid var(--ui-border-control);
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-bg-surface);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.16);
+  color: var(--ui-text-primary);
+  font-size: 13px;
+  z-index: var(--qc-z-popover);
+}
+.fill-pop__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  padding: 12px 16px 8px;
+  font-size: 14px;
+}
+.fill-pop__body {
+  max-height: min(440px, calc(100vh - 300px));
+  padding: 0 16px 12px;
+  overflow: auto;
+}
+.fill-pop__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+.fill-pop__foot .ui-btn {
+  flex: none;
+}
+.fill-pop__acts {
+  display: inline-flex;
+  gap: 8px;
+}
+.fill-grp + .fill-grp {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+.fill-grp h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  font-size: 13px;
+}
+.fill-row {
+  display: grid;
+  grid-template-columns: 16px 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+}
+.fill-row b {
+  font-weight: 500;
+}
+.fill-row > span:last-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-text-secondary);
+}
+.fill-row[data-off] {
+  color: var(--ui-text-muted);
+}
+.fill-pop [data-slot='checkbox'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--ui-border-control);
+  border-radius: 4px;
+  background: var(--ui-bg-surface);
+  color: transparent;
+}
+.fill-pop [data-slot='checkbox'][data-checked] {
+  border-color: var(--ui-action-primary);
+  background: var(--ui-action-primary);
+  color: var(--ui-on-action-primary);
+}
+.fill-pop [data-slot='checkbox'][data-disabled] {
+  border-color: var(--ui-border-subtle);
+  background: var(--ui-bg-hover);
+}
+.fill-pop [data-slot='checkbox']:focus-visible,
+.fill-radio:focus-visible {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: 2px;
+}
+.fill-from {
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  margin: 8px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-border-subtle);
+  color: var(--ui-text-secondary);
+  line-height: 20px;
+}
+.fill-from b {
+  padding-left: 26px;
+  font-weight: 500;
+}
+.fill-how {
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  border: 0;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+.fill-how legend {
+  float: left;
+  width: 100%;
+  padding: 0 0 6px;
+  font-weight: 600;
+}
+.fill-how__list {
+  display: grid;
+  gap: 8px;
+  clear: both;
+}
+.fill-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+.fill-radio::before {
+  content: '';
+  flex: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border: 1px solid var(--ui-border-control);
+  border-radius: 50%;
+  background: var(--ui-bg-surface);
+}
+.fill-radio[aria-checked='true']::before {
+  border: 5px solid var(--ui-action-primary);
+}
+.fill-radio[data-disabled] {
+  color: var(--ui-text-muted);
+}
+.fill-radio > span {
+  display: grid;
+  gap: 2px;
+}
+.fill-radio b {
+  font-weight: 500;
+}
+.fill-radio i {
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  font-style: normal;
+}
+.fill-ack {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 16px 12px;
+  padding: 10px 12px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-hover);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.fill-facts {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 6px 10px;
+  margin: 0;
+}
+.fill-facts dt {
+  color: var(--ui-text-secondary);
+}
+.fill-facts dd {
+  margin: 0;
+}
+.fill-sub,
+.fill-say {
+  margin: 8px 0 0;
+  color: var(--ui-text-secondary);
+}
+.fill-grp .fill-sub {
+  margin: 0;
+}
+.fill-legal {
+  margin: 8px 0 0;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-line;
+}
+.fill-warn {
+  color: var(--ui-status-warning);
+}
+p.fill-warn {
+  margin: 8px 0 0;
+}
+.fill-cost {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+}
+.fill-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 190px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .fill-pop .ui-btn:disabled,
+:root[data-shell='v2'] .pd-foot2 .ui-btn:disabled {
+  opacity: 0.45;
+}
+
+/* A suggestion in use */
+.vs-used {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-status-success);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* The field takes the rest of its line, also beside the last tag. */
+/* Its own width decides whether the last tag and the input go on a line of their own. */
+:root[data-shell='v2'] .pd-tags > .tags__tail {
+  flex: 1 1 auto;
+  max-width: 100%;
+}

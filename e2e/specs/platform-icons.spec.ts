@@ -161,9 +161,9 @@ for (const v of VARIANTS) {
       const tabs = await platformTabs(page);
       expect(await drawn(tabs)).toEqual([...IDS]);
       await tabs.getByRole('tab', { name: /公眾號/ }).click();
-      // QC-216: the check chip opens 頁間 and adds a publish-check card with the platform icon.
+      // QC-268: the check chip goes to the list in the side panel, titled with the platform icon.
       await pane(page).locator('.v2-stage').getByRole('button', { name: '打開發布檢查' }).click();
-      await expect(icons(pane(page).locator('.side .yj-chk .yj-card__ttl').last())).toHaveAttribute(
+      await expect(icons(pane(page).locator('.side .pcheck__title'))).toHaveAttribute(
         'data-platform-icon',
         'wechat_mp',
       );

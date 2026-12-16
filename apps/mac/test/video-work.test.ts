@@ -238,6 +238,34 @@ describe('WorkSession for video works (QC-046)', () => {
     expect((await client.works.get(work.id)).title).toBe('嵐山散步');
   });
 
+  it('shows an analysis made elsewhere for this video, and nothing else (QC-268)', async () => {
+    const { asset, work, session } = await videoWork();
+    session.edit({ video: asset.id, title: '嵐山散步' });
+    await session.save();
+    await client.ai.setKey('gemini', FAKE_KEY);
+    const open = async () => {
+      const v = new VideoSession(client, 20, work.id);
+      disposers.push(() => {
+        v.dispose();
+      });
+      await v.loadProvider();
+      await v.select(await client.assets.get(asset.id));
+      return v;
+    };
+    const idle = await open();
+    expect(idle.snapshot.phase).toBe('ready');
+    fake.generateReplies.push({ body: videoResult({}) });
+    const other = await open();
+    other.analyze();
+    await other.confirm();
+    await until(() => other.snapshot.phase === 'done', 'analysis');
+    await idle.madeElsewhere('01J0000000000000000000000');
+    expect(idle.snapshot.phase).toBe('ready');
+    await idle.madeElsewhere(other.snapshot.shown?.id ?? '');
+    expect(idle.snapshot.phase).toBe('done');
+    expect(idle.snapshot.result).toEqual(other.snapshot.result);
+  });
+
   it('does not adopt over unsaved edits', async () => {
     const { asset, session } = await videoWork();
     session.edit({ video: asset.id });

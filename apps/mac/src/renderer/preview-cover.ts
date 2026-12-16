@@ -270,7 +270,7 @@ export class CoverGenSession {
 
   private follow(jobId: string): void {
     this.watch?.stop();
-    this.watch = new JobWatch(
+    this.watch = JobWatch.begin(
       this.client,
       jobId,
       (job) => {

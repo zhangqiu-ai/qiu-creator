@@ -1,8 +1,11 @@
 import {
   adaptToPlatform,
+  charCount,
   cropAround,
   overLimitFields,
+  PLATFORM_LIMITS,
   platformCompletion,
+  platformFields,
   type ApplyFieldOutcome,
   type ApplySource,
   type CoverCrop,
@@ -11,6 +14,7 @@ import {
   type VariantCover,
   type VariantFieldMarks,
   type VariantOverrideRevision,
+  WORK_TEXT_RULES,
 } from '@qiu-creator/contracts';
 
 /**
@@ -31,6 +35,39 @@ export interface PublishValues {
   shown: VariantCover | null;
   /** What the cover card shows (own or the work's); null when there is none. */
   coverUrl: string | null;
+  /**
+   * A 貼圖 on 小紅書 (QC-268): the work's own description, which is the platform's text. The
+   * platform keeps no copy of it, so it is shown and written as the work's.
+   */
+  description?: string;
+}
+
+/** The fields 適配 shows on a platform, in the form's order: its own, and a 貼圖's 描述 on 小紅書. */
+export function fieldsShown(platform: Platform, v: PublishValues): PublishField[] {
+  return v.description === undefined ? platformFields(platform) : [...FIELDS_WITH_TEXT];
+}
+const FIELDS_WITH_TEXT = ['title', 'summary', 'tags', 'cover'] as const;
+
+/** 摘要／描述 as the platform shows it. */
+export function textOf(v: PublishValues): string {
+  return v.description ?? v.summary ?? '';
+}
+
+/** How much fits: characters, or how many tags; null for no limit (and for the cover). */
+export function limitOf(platform: Platform, field: PublishField, v: PublishValues): number | null {
+  const l = PLATFORM_LIMITS[platform];
+  if (field === 'title') return l.titleMaxChars;
+  if (field === 'tags') return l.tagsMax;
+  if (field === 'cover') return null;
+  return v.description === undefined ? l.summaryMaxChars : WORK_TEXT_RULES.description.max;
+}
+
+/** How much is there now: characters, or how many tags; a cover counts as one. */
+export function sizeOf(field: PublishField, v: PublishValues): number {
+  if (field === 'title') return charCount(v.title);
+  if (field === 'tags') return v.tags.length;
+  if (field === 'cover') return v.shown !== null || v.coverUrl !== null ? 1 : 0;
+  return charCount(textOf(v));
 }
 
 export interface Completion {
@@ -44,7 +81,13 @@ export interface Completion {
 
 /** The values the shared rules look at (QC-161 G6: one rule set, in contracts). */
 function completionInput(v: PublishValues) {
-  return { title: v.title, summary: v.summary, tags: v.tags, hasCover: v.coverUrl !== null };
+  return {
+    title: v.title,
+    summary: v.summary,
+    tags: v.tags,
+    // A video's frame is a cover without a picture of its own to show (QC-268).
+    hasCover: v.shown !== null || v.coverUrl !== null,
+  };
 }
 
 /** Over-limit checks of the four cards (titles, 摘要, tags). */
@@ -55,6 +98,35 @@ export function overOf(platform: Platform, v: PublishValues): Partial<Record<Pub
 export function completionOf(platform: Platform, v: PublishValues): Completion {
   const c = platformCompletion(platform, completionInput(v));
   return { filled: c.filled, total: c.total, missing: c.missing, over: c.over.length > 0 };
+}
+
+/** Why a field still needs work on a platform: nothing in it, or `by` too many (characters, or tags). */
+export type Gap =
+  { field: PublishField; kind: 'empty' } | { field: PublishField; kind: 'over'; by: number };
+
+/** What a platform still lacks, in the form's order (QC-268): its tab and the form's heading say it. */
+export function gapsOf(platform: Platform, v: PublishValues): Gap[] {
+  const { missing } = completionOf(platform, v);
+  return fieldsShown(platform, v).flatMap((field): Gap[] => {
+    const count = sizeOf(field, v);
+    if (missing.includes(field) || count === 0) return [{ field, kind: 'empty' }];
+    const limit = limitOf(platform, field, v);
+    return limit !== null && count > limit ? [{ field, kind: 'over', by: count - limit }] : [];
+  });
+}
+
+/** A suggestion's length on each platform, and how much of it is too long there (QC-268). */
+export function suggestionFits(
+  text: string,
+  field: 'title' | 'summary',
+  platforms: readonly Platform[],
+): { platform: Platform; count: number; limit: number | null; over: number }[] {
+  const count = charCount(text);
+  return platforms.map((platform) => {
+    const l = PLATFORM_LIMITS[platform];
+    const limit = field === 'title' ? l.titleMaxChars : l.summaryMaxChars;
+    return { platform, count, limit, over: limit === null ? 0 : Math.max(0, count - limit) };
+  });
 }
 
 /** A field's value in a revision's overrides, comparable with `===` (JSON for lists and covers). */

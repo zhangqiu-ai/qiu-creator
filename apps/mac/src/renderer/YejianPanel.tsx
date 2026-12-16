@@ -52,7 +52,7 @@ import { FAILURE_LABEL } from './ai-session.js';
 import { currentModel, useAiLibrary } from './ai-library.js';
 import { CHAR_DIFF_MAX, charDiff, graphemes } from './char-diff.js';
 import { ChatMemory, Sources } from './memory/ChatMemory.js';
-import type { ConversationSession } from './conversation-session.js';
+import type { ConversationSession, FilledField } from './conversation-session.js';
 import { FullTextResults } from './FullTextResults.js';
 import { Icon, type IconName } from './Icon.js';
 import { t } from './i18n.js';
@@ -78,6 +78,10 @@ export interface YejianPanelProps extends AiPanelProps {
   client: CreatorHubClient;
   projectIds?: readonly string[];
   workId: string;
+  /** What the work is, for the questions an empty conversation starts from (QC-268). */
+  about?: 'article' | 'image' | 'video';
+  /** Shown above the conversation, in a part of its own (a video's analysis, QC-268). */
+  lead?: ReactNode;
   /** The text is selected (not only a caret) in the editor. */
   selected: boolean;
   /** Bring a range of the text into view and mark it. */
@@ -324,18 +328,14 @@ function CheckCard({
   list,
   live,
   busy,
-  onLocateItem,
   onFixItem,
   onShortenOver,
-  onDiscuss,
 }: {
   list: PublishChecklist;
   live: PublishChecklist | null;
   busy: boolean;
-  onLocateItem: (item: PublishCheckItem) => void;
   onFixItem: (item: PublishCheckItem) => void;
   onShortenOver?: (field: 'title' | 'summary', limit: number) => void;
-  onDiscuss: () => void;
 }) {
   const current = live ?? list;
   const bad = current.items.filter((i) => i.level !== 'ok');
@@ -373,18 +373,6 @@ function CheckCard({
               <b>{checkItemName(item, current.platform)}</b> {checkDetail(item)}
             </span>
             <span className="yj-chkl__a">
-              {item.id !== 'account' && (
-                <button
-                  type="button"
-                  className="ui-btn ui-btn--ghost ui-btn--sm"
-                  onClick={() => {
-                    onLocateItem(item);
-                  }}
-                >
-                  <Icon name="follow" size={12} />
-                  {t('yejian.locate')}
-                </button>
-              )}
               <button
                 type="button"
                 className="ui-btn ui-btn--secondary ui-btn--sm"
@@ -421,12 +409,52 @@ function CheckCard({
             {t('yejian.checkShortenTo', { limit: overField.limit })}
           </button>
         )}
-        <button type="button" className="ui-btn ui-btn--secondary ui-btn--sm" onClick={onDiscuss}>
-          {t('yejian.discuss')}
-        </button>
       </div>
       <p className="yj-card__note">{t('yejian.checkNote')}</p>
     </div>
+  );
+}
+
+const listOf = (names: readonly string[]) => names.join(t('publish.listSep'));
+
+/** The work's own title or description, apart from the platforms'. */
+const ownName = (field: PublishField): string =>
+  t(field === 'title' ? 'fill.ownTitle' : 'fill.ownDescription');
+
+/** 「已填好標題、描述」, with the platforms when there are several. */
+function extractTitle(r: Extract<ConversationWriteResult, { kind: 'extract' }>): string {
+  const wrote = r.fields.filter((f) => f.status === 'written');
+  const platforms = [...new Set(wrote.map((f) => f.platform ?? r.platform))];
+  const own = (r.work_fields ?? [])
+    .filter((f) => f.status === 'written')
+    .map((f) => ownName(f.field === 'title' ? 'title' : 'summary'));
+  if (wrote.length + own.length === 0) return t('fill.saidNothing');
+  return t('fill.saidDone', {
+    what: listOf([
+      ...own,
+      ...(platforms.length > 1
+        ? platforms.map(platformName)
+        : wrote.map((f) => fieldName(f.field, f.platform ?? r.platform))),
+    ]),
+  });
+}
+
+/** What was written, so nobody has to look for it (QC-268, PT-20261216-001). */
+function FilledList({ list, many }: { list: readonly FilledField[]; many: boolean }) {
+  const shown = list.filter((f) => f.text !== '' || f.field === 'cover');
+  if (shown.length === 0) return null;
+  return (
+    <ul className="yj-filled">
+      {shown.map((f) => (
+        <li key={`${f.platform ?? 'work'}/${f.field}`}>
+          <b>
+            {many && f.platform !== null && <PlatformIcon platform={f.platform} size={13} />}
+            {f.platform === null ? ownName(f.field) : fieldName(f.field, f.platform)}
+          </b>
+          <span title={f.text}>{f.field === 'cover' ? t('fill.saidCover') : f.text}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -439,6 +467,8 @@ export function YejianPanel(props: YejianPanelProps) {
     selectionText,
     readOnly,
     workId,
+    about = 'article',
+    lead,
     selected,
     onLocate,
     onLocateField,
@@ -459,7 +489,6 @@ export function YejianPanel(props: YejianPanelProps) {
     f.currentPlatform(workId),
     f.focusedField(workId),
     f.focusedFieldSeq(workId),
-    f.checkAsk(workId)?.seq ?? 0,
     f.liveChecklist(workId, f.currentPlatform(workId) ?? 'xiaohongshu'),
   ]);
   const stage = frame.mode(workId);
@@ -667,19 +696,6 @@ export function YejianPanel(props: YejianPanelProps) {
     }
   };
 
-  // 發布's check chip or 「N 項阻塞」 asks 頁間 to run /檢查發布 for that platform (QC-216).
-  const checkAskSeq = frame.checkAsk(workId)?.seq ?? 0;
-  useEffect(() => {
-    if (checkAskSeq === 0 || busy) return;
-    const ask = frame.takeCheck(workId);
-    if (ask === null) return;
-    send({
-      text: '',
-      target: { kind: 'variant', platform: ask.platform, field: 'title' },
-      command: { name: 'check_publish' },
-    });
-  }, [checkAskSeq, busy, frame, workId, send]);
-
   const locateParagraph = useCallback(
     (index: number) => {
       const range = paragraphRange(bodyMarkdown, index);
@@ -801,6 +817,15 @@ export function YejianPanel(props: YejianPanelProps) {
       if (d !== null) setDiffs((old) => new Map(old).set(m.id, d));
     });
   };
+  const [filled, setFilled] = useState<ReadonlyMap<string, readonly FilledField[]>>(new Map());
+  const filling = useRef(new Set<string>());
+  const loadFilled = (m: ConversationMessage) => {
+    if (filling.current.has(m.id)) return;
+    filling.current.add(m.id);
+    void conversation.filledOf(m).then((list) => {
+      setFilled((old) => new Map(old).set(m.id, list));
+    });
+  };
   const toggleDiff = (m: ConversationMessage) => {
     const next = new Set(diffOpen);
     if (next.has(m.id)) next.delete(m.id);
@@ -814,7 +839,11 @@ export function YejianPanel(props: YejianPanelProps) {
   useEffect(() => {
     if (lastResult === undefined) return;
     const m = s.messages.find((x) => x.id === lastResult);
-    if (m === undefined || m.result?.kind === 'extract') return;
+    if (m === undefined) return;
+    if (m.result?.kind === 'extract') {
+      loadFilled(m);
+      return;
+    }
     setDiffOpen((old) => (old.has(m.id) ? old : new Set(old).add(m.id)));
     loadDiff(m);
   }, [lastResult]);
@@ -868,7 +897,7 @@ export function YejianPanel(props: YejianPanelProps) {
           })
         : r.kind === 'variant'
           ? t('yejian.doneVariant', { field: fieldName(r.field, r.platform) })
-          : t('yejian.doneExtract');
+          : extractTitle(r);
     return s.restored.has(m.id) ? t('yejian.restoredTitle', { title }) : title;
   };
 
@@ -890,7 +919,8 @@ export function YejianPanel(props: YejianPanelProps) {
             onClick={() => {
               setOpened(new Set(opened).add(m.id));
               setDiffOpen(new Set(diffOpen).add(m.id));
-              loadDiff(m);
+              if (r.kind === 'extract') loadFilled(m);
+              else loadDiff(m);
             }}
           >
             {t('yejian.view')}
@@ -924,6 +954,9 @@ export function YejianPanel(props: YejianPanelProps) {
           </span>
         </div>
         {showDiff && d !== undefined && <Diff before={d.before} after={d.after} />}
+        {r.kind === 'extract' && (
+          <FilledList list={filled.get(m.id) ?? []} many={(r.platforms ?? []).length > 1} />
+        )}
         <div className="yj-card__acts">
           <button
             type="button"
@@ -946,7 +979,7 @@ export function YejianPanel(props: YejianPanelProps) {
               }}
             >
               <Icon name="undo" size={14} />
-              {t('yejian.restore')}
+              {t(r.kind === 'extract' ? 'fill.undoAll' : 'yejian.restore')}
             </button>
           )}
           {r.kind !== 'extract' && (
@@ -1190,7 +1223,6 @@ export function YejianPanel(props: YejianPanelProps) {
           list={list}
           live={frame.liveChecklist(workId, list.platform)}
           busy={busy || block !== null}
-          onLocateItem={openItem}
           onFixItem={openItem}
           onShortenOver={(field) => {
             send({
@@ -1198,10 +1230,6 @@ export function YejianPanel(props: YejianPanelProps) {
               target: { kind: 'variant', platform: list.platform, field },
               command: { name: 'shorten' },
             });
-          }}
-          onDiscuss={() => {
-            setChoice({ kind: 'variant', platform: list.platform, field: 'title' });
-            box.current?.focus();
           }}
         />,
       );
@@ -1222,12 +1250,20 @@ export function YejianPanel(props: YejianPanelProps) {
     ft.results.length === 0 &&
     ft.phase === 'idle' &&
     !rewriteActive;
+  // Under a video's analysis the conversation takes room once there is one.
+  const quiet = lead !== undefined && empty && block === null;
   const quick = stage === 'adapt' ? QUICK_ADAPT_FIELD[focusedField] : QUICK[stage];
-  const examples = [t('yejian.example1'), t('yejian.example2'), t('yejian.example3')];
+  const examples =
+    about === 'image'
+      ? [t('yejian.imageExample1'), t('yejian.imageExample2'), t('yejian.imageExample3')]
+      : about === 'video'
+        ? []
+        : [t('yejian.example1'), t('yejian.example2'), t('yejian.example3')];
 
   return (
-    <div className="yj" onKeyDown={onUndoKey}>
-      <div className="yjh">
+    <div className={lead === undefined ? 'yj' : 'yj yj--lead'} onKeyDown={onUndoKey}>
+      {lead !== undefined && <div className="yj-lead">{lead}</div>}
+      <div className="yjh" hidden={quiet}>
         <span className="yjh__ctx">{t('yejian.ctx')}</span>
         <Menu modal={false}>
           <MenuTrigger
@@ -1263,6 +1299,7 @@ export function YejianPanel(props: YejianPanelProps) {
           </MenuContent>
         </Menu>
       </div>
+      {stage === 'publish' && <div id={`v2-checks-${workId}`} className="yj-checks" />}
 
       {clearAsk && (
         <div className="yj-confirm" role="alertdialog" aria-label={t('yejian.clear')}>
@@ -1291,7 +1328,7 @@ export function YejianPanel(props: YejianPanelProps) {
         </div>
       )}
 
-      <div className="yj-thread" ref={thread} onScroll={onScroll} aria-live="off">
+      <div className="yj-thread" hidden={quiet} ref={thread} onScroll={onScroll} aria-live="off">
         <div className="yj-thread__in" ref={content}>
           {block !== null && <BlockNotice block={block} onOpenSettings={onOpenSettings} />}
           {s.hasMore && (
@@ -1306,7 +1343,9 @@ export function YejianPanel(props: YejianPanelProps) {
               {t('yejian.olderLoad')}
             </button>
           )}
-          {empty ? (
+          {empty && stage === 'publish' ? (
+            <p className="yj-empty__lead">{t('yejian.emptyPublish')}</p>
+          ) : empty ? (
             <div className="yj-empty">
               <p className="yj-empty__title">{t('yejian.emptyTitle')}</p>
               <p className="yj-empty__lead">{t('yejian.emptyLead')}</p>

@@ -133,13 +133,13 @@
   font-size: 12px;
 }
 
-/* The row under a field: a fix or a note on the left, the count on the right. */
+/* The line under a field (QC-268): AI and the mark on the left, the count and 更多 on the right. */
 :root[data-shell='v2'] .pd-foot2 {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 20px;
-  margin-top: 6px;
+  gap: 8px;
+  min-height: 28px;
+  margin-top: 2px;
   font-size: 12px;
 }
 :root[data-shell='v2'] .pd-foot2 .pd-hint {
@@ -147,9 +147,6 @@
   min-width: 0;
   color: var(--ui-text-secondary);
   font-size: 12px;
-}
-:root[data-shell='v2'] .pd-foot2 .pd-hint--over {
-  color: var(--ui-status-warning);
 }
 :root[data-shell='v2'] .pd-count {
   display: inline-flex;
@@ -412,56 +409,69 @@
   border: 5px solid var(--ui-action-primary);
 }
 
-/* 發布 (QC-161 M5, V-06): the tabs went across the work; 發布檢查 is its own column. */
-:root[data-shell='v2'] .v2-glance--checklist {
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
+.yj-checks {
+  flex: none;
+  max-height: 62%;
   overflow-y: auto;
-  background: var(--ui-bg-surface);
+  border-bottom: 1px solid var(--ui-border-subtle);
 }
+.yj-checks:empty {
+  display: none;
+}
+
+/* 發布檢查 (QC-268): above the conversation in the side panel, each item put right where it stands. */
 :root[data-shell='v2'] .pcheck {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px 20px 20px;
+  padding: 14px 16px 8px;
+  font-size: 13px;
 }
 :root[data-shell='v2'] .pcheck__head {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  min-height: 28px;
 }
 :root[data-shell='v2'] .pcheck__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   margin: 0;
   font-size: 14px;
   font-weight: 600;
   color: var(--ui-text-primary);
 }
-:root[data-shell='v2'] .pcheck__platform {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin-left: auto;
+:root[data-shell='v2'] .pcheck__line {
+  margin: 4px 0 0;
   color: var(--ui-text-secondary);
-  font-size: 12px;
+  font-size: 12.5px;
+}
+:root[data-shell='v2'] .pcheck__line > .link-btn {
+  margin-left: 6px;
+  font-size: 12.5px;
+}
+:root[data-shell='v2'] .pcheck .fill-banner {
+  flex-wrap: wrap;
+  margin: 8px 0 0;
 }
 :root[data-shell='v2'] .pcheck__list {
-  margin: 0;
+  margin: 8px 0 0;
   padding: 0;
   list-style: none;
 }
 :root[data-shell='v2'] .pcheck__row {
   display: grid;
-  /* The name column is as wide as its longest name (English is longer than Chinese). */
-  grid-template-columns: 16px max-content minmax(0, 1fr) auto;
-  align-items: baseline;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: start;
   gap: 8px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--ui-border-subtle);
-  font-size: 13px;
+  padding: 10px 0;
+  border-top: 1px solid var(--ui-border-subtle);
 }
-:root[data-shell='v2'] .pcheck__row > svg {
-  align-self: center;
+:root[data-shell='v2'] .pcheck__row > :is(.icon, svg, .fill-spin) {
+  margin-top: 3px;
+}
+:root[data-shell='v2'] .pcheck__row > .ui-btn {
+  margin-top: -3px;
 }
 :root[data-shell='v2'] .pcheck__row[data-level='ok'] > svg {
   color: var(--ui-status-success);
@@ -473,56 +483,64 @@
 :root[data-shell='v2'] .pcheck__row[data-level='unverified'] > svg {
   color: var(--ui-text-muted);
 }
-:root[data-shell='v2'] .pcheck__row[data-level='blocking'] > svg,
-:root[data-shell='v2'] .pcheck__row[data-level='blocking'] .pcheck__detail {
+:root[data-shell='v2'] .pcheck__row:is([data-level='blocking'], [data-failed]) > svg,
+:root[data-shell='v2'] .pcheck__row:is([data-level='blocking'], [data-failed]) .pcheck__detail {
   color: var(--ui-status-error);
 }
+:root[data-shell='v2'] .pcheck__row[data-level='run'] .pcheck__detail {
+  color: var(--ui-accent-ai);
+}
 :root[data-shell='v2'] .pcheck__name {
-  font-weight: 600;
+  margin: 0 8px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--ui-text-primary);
+  font: inherit;
+  font-weight: 600;
+}
+:root[data-shell='v2'] button.pcheck__name:hover,
+:root[data-shell='v2'] .pcheck__value:hover {
+  color: var(--ui-text-primary);
+  text-decoration: underline;
 }
 :root[data-shell='v2'] .pcheck__detail {
-  min-width: 0;
   color: var(--ui-text-secondary);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-:root[data-shell='v2'] .pcheck__acts {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-}
-:root[data-shell='v2'] .pcheck__fix {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  font-size: 12px;
-}
-:root[data-shell='v2'] .pcheck__counts {
-  margin: 0;
+:root[data-shell='v2'] .pcheck__value {
+  display: -webkit-box;
+  width: 100%;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--ui-text-secondary);
-  font-size: 12px;
+  font: inherit;
+  line-height: 20px;
+  text-align: left;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
-:root[data-shell='v2'] .pcheck__deliver {
-  padding: 12px 14px;
-  border-radius: var(--ui-radius-md);
-  background: var(--ui-bg-hover);
-  font-size: 12px;
-  color: var(--ui-text-secondary);
+:root[data-shell='v2'] .pcheck__cover {
+  display: block;
+  width: 48px;
+  height: 56px;
+  margin-top: 4px;
+  border-radius: 4px;
+  object-fit: cover;
 }
-:root[data-shell='v2'] .pcheck__deliver h3 {
-  margin: 0 0 6px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ui-text-primary);
+:root[data-shell='v2'] .pcheck__undo {
+  font-size: 13px;
 }
-:root[data-shell='v2'] .pcheck__deliver ul {
-  margin: 0;
-  padding-left: 16px;
+:root[data-shell='v2'] .pcheck__offer:empty {
+  display: none;
 }
-:root[data-shell='v2'] .pcheck__deliver p {
-  margin: 0;
+:root[data-shell='v2'] .pcheck__offer .fill-offer {
+  flex-wrap: wrap;
+  margin: 0 0 10px;
 }
 
 /* 發布's deliveries in the mode bar (V-06): v1's 傳到草稿箱 button, drawn as the bar's primary. */
@@ -697,13 +715,38 @@
 }
 :root[data-shell='v2'] .pd-formhead {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   /* Left inset: the collapsed stage fan (48 px) and an 8 px gap, so no line meets it. */
   padding: 20px 24px 6px 56px;
 }
-:root[data-shell='v2'] .pd-formhead__title {
+:root[data-shell='v2'] .pd-formhead__main {
   flex: 1;
+  min-width: 0;
+}
+/* What is still missing (QC-268); each item goes to its field. */
+:root[data-shell='v2'] .pd-gaps {
+  margin: 4px 0 0;
+  color: var(--ui-text-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+:root[data-shell='v2'] .pd-gaps > .icon {
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+:root[data-shell='v2'] .pd-gap {
+  color: var(--ui-text-primary);
+  font-size: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--ui-border-control);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+:root[data-shell='v2'] .pd-gap--over {
+  color: var(--ui-status-warning);
+}
+:root[data-shell='v2'] .pd-formhead__title {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
@@ -714,7 +757,7 @@
 }
 :root[data-shell='v2'] .v2-stage .pd-card {
   display: grid;
-  grid-template-columns: 72px minmax(0, 1fr) repeat(4, auto);
+  grid-template-columns: 72px minmax(0, 1fr);
   column-gap: 16px;
   row-gap: 4px;
   align-items: start;
@@ -743,46 +786,26 @@
   color: var(--ui-text-primary);
   font-weight: 600;
 }
-/* The mark sits on the line under the field, left; the count and the fix on the right. */
-:root[data-shell='v2'] .v2-stage .pd-card__head > .pd-chip {
-  grid-column: 2;
-  grid-row: 2;
-  justify-self: start;
-  align-self: center;
-  margin-top: 6px;
-  background: none;
+/* The mark is plain text on the line under the field. */
+:root[data-shell='v2'] .pd-foot2 .pd-chip {
   padding: 0;
+  background: none;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
 }
-:root[data-shell='v2'] .v2-stage .pd-card .pd-foot2 {
-  grid-row: 2;
-  justify-self: end;
-  justify-content: flex-end;
-}
-/* 來源 moved to the tools strip; the card keeps AI on this field and 更多 in its corner. */
-:root[data-shell='v2'] .v2-stage .pd-card__head > .pd-card__grow,
-:root[data-shell='v2'] .v2-stage .pd-card__head > .pd-follow2 {
+:root[data-shell='v2'] .pd-foot2 .pd-chip--ai > svg {
   display: none;
 }
-:root[data-shell='v2']
-  .v2-stage
-  .pd-card__head
-  > :is(.pd-more, .pd-ai-icon, .pd-ideas2, .pd-retry) {
-  grid-row: 3;
-  align-self: start;
-  margin: 4px 0 0 -12px;
+:root[data-shell='v2'] .pd-foot2 .pd-chip__act {
+  border: 0;
+  color: var(--ui-text-primary);
+  text-decoration: underline;
+  text-decoration-color: var(--ui-border-control);
+  text-underline-offset: 3px;
 }
-/* Aux controls take their own right-hand columns so they never overlap: retry, ideas, AI, more. */
-:root[data-shell='v2'] .v2-stage .pd-card__head > .pd-retry {
-  grid-column: 3;
-}
-:root[data-shell='v2'] .v2-stage .pd-card__head > .pd-ideas2 {
-  grid-column: 4;
-}
-:root[data-shell='v2'] .v2-stage .pd-card__head > .pd-ai-icon {
-  grid-column: 5;
-}
-:root[data-shell='v2'] .v2-stage .pd-card__head > .pd-more {
-  grid-column: 6;
+/* 來源 moved to the tools strip. */
+:root[data-shell='v2'] .v2-stage .pd-card__head > .pd-card__grow {
+  display: none;
 }
 :root[data-shell='v2'] .pd-bodyrow {
   display: grid;
@@ -930,4 +953,112 @@
   padding: 0 12px;
   gap: 5px;
   font-size: 12.5px;
+}
+
+/* 適配's AI panel of a video work (QC-268): suggestions fitted to the platforms. */
+.vs {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  font-size: 13px;
+}
+.vs h3 {
+  margin: 0 0 8px;
+  color: var(--ui-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+.vs p {
+  margin: 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.vs-sugg {
+  padding: 10px 0;
+  border-top: 1px solid var(--ui-border-subtle);
+}
+.vs h3 + .vs-sugg {
+  padding-top: 0;
+  border-top: 0;
+}
+.vs-sugg__foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin-top: 6px;
+}
+.vs-sugg__foot .btn {
+  flex: none;
+}
+.vs-counts {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.vs-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+}
+.vs-count--over {
+  color: var(--ui-status-warning);
+  font-size: 12px;
+  font-weight: 600;
+}
+.vs-frame {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 0;
+}
+.vs-frame img,
+.vs-frame__none {
+  width: 72px;
+  height: 96px;
+  border-radius: var(--ui-radius-sm);
+  object-fit: cover;
+}
+.vs-frame__none {
+  display: grid;
+  place-items: center;
+  background: var(--ui-bg-hover);
+  color: var(--ui-text-secondary);
+}
+.vs-frame > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.vs-frame .btn {
+  margin-top: auto;
+}
+.vs-moments {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vs-moments li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: baseline;
+  padding: 4px 0;
+}
+.vs-moments .link-btn {
+  justify-self: start;
+}
+.vs-moments div {
+  display: grid;
+}
+.vs-moments b {
+  font-weight: 500;
+}
+.vs-moments span,
+.vs-note {
+  color: var(--ui-text-secondary);
+  font-size: 12px;
 }

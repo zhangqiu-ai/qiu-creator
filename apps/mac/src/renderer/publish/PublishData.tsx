@@ -44,8 +44,20 @@ import type { PhoneImage } from '../preview/phone-model.js';
 import { addTags } from '../TagEditor.js';
 import { ApplyDialog } from './ApplyDialog.js';
 import { CoverCard } from './CoverCard.js';
+import { FieldAi, FieldOffer, FillBanners, fillLine, isWriting, type Fill } from './Fill.js';
 import type { ExtractSession, ExtractState, RevertResult } from './extract-session.js';
-import { frequentTags, markOf, overOf, type PublishValues } from './publish-model.js';
+import {
+  fieldsShown,
+  frequentTags,
+  gapsOf,
+  limitOf,
+  markOf,
+  overOf,
+  sizeOf,
+  textOf,
+  type Gap,
+  type PublishValues,
+} from './publish-model.js';
 import type { SuggestSession } from './suggest-session.js';
 import './publish-data.css';
 import './adapt-v2.css';
@@ -96,6 +108,35 @@ export function fieldName(field: PublishField, platform: Platform): string {
   return t(key[field]);
 }
 
+/** A platform's tab in 適配 (QC-268): the one thing it lacks, or how many. */
+export function gapsLabel(platform: Platform, gaps: readonly Gap[]): string {
+  const [gap] = gaps;
+  if (gap === undefined) return t('workV2.gapsNone');
+  if (gaps.length > 1) return t('workV2.gapsMany', { count: gaps.length });
+  const field = fieldName(gap.field, platform);
+  if (gap.kind === 'empty') return t('workV2.gapEmpty', { field });
+  return gap.field === 'tags'
+    ? t('workV2.gapTags', { count: gap.by })
+    : t('workV2.gapOver', { field, count: gap.by });
+}
+
+/** One gap inside a list that already says these are missing. */
+export function gapItem(platform: Platform, gap: Gap): string {
+  const field = fieldName(gap.field, platform);
+  if (gap.kind === 'empty') return field;
+  return gap.field === 'tags'
+    ? t('workV2.gapTags', { count: gap.by })
+    : t('workV2.gapOverLong', { field, count: gap.by });
+}
+
+export function gapsDetail(platform: Platform, gaps: readonly Gap[]): string {
+  if (gaps.length === 0) return t('workV2.gapsNoneLong');
+  return (
+    t('workV2.gapsLead', { count: gaps.length }) +
+    gaps.map((g) => gapItem(platform, g)).join(t('publish.listSep'))
+  );
+}
+
 /** What the extraction, the history and the person did to a field, as its card's chip says. */
 type Chip =
   | { kind: 'queued' }
@@ -116,15 +157,15 @@ function chipOf(
   run: ExtractState,
   marks: OverrideState['view']['field_marks'],
 ): Chip {
-  const mine = run.platform === platform ? run.fields.find((f) => f.field === field) : undefined;
-  if (mine !== undefined && run.phase === 'running') {
+  const mine = run.fields.find((f) => f.platform === platform && f.field === field);
+  if (!isV2() && mine !== undefined && run.phase === 'running') {
     if (mine.status === 'pending') return { kind: 'queued' };
     if (mine.status === 'running') return { kind: 'writing' };
   }
-  if (mine?.status === 'failed') return { kind: 'failed' };
+  if (!isV2() && mine?.status === 'failed') return { kind: 'failed' };
   if (run.undone[platform]?.[field] !== undefined) return { kind: 'undone' };
   if (markOf(marks, field) === 'ai') return { kind: 'ai', fresh: mine?.status === 'written' };
-  if (mine?.status === 'skipped') return { kind: 'kept' };
+  if (!isV2() && mine?.status === 'skipped') return { kind: 'kept' };
   if (isV2()) {
     const mark = markOf(marks, field);
     if (mark === 'user') return { kind: 'user' };
@@ -256,19 +297,15 @@ function FieldName({ field, platform }: { field: PublishField; platform: Platfor
   );
 }
 
-/** v2: a field's 更多 menu: AI on this field, sync it, follow the original again. */
+/** v2: a field's 更多 menu: sync it, follow the original again. */
 function FieldMenu({
   field,
   platform,
-  aiOff,
-  onRewrite,
   onSync,
   onFollow,
 }: {
   field: PublishField;
   platform: Platform;
-  aiOff: boolean;
-  onRewrite?: () => void;
   onSync?: () => void;
   onFollow?: () => void;
 }) {
@@ -288,18 +325,6 @@ function FieldMenu({
         align="end"
         sideOffset={4}
       >
-        {onRewrite !== undefined && (
-          <MenuItem
-            value="ai"
-            label={t('workV2.aiRewriteField')}
-            className="pop__item"
-            disabled={aiOff}
-            onSelect={onRewrite}
-          >
-            <Icon name="spark" size={15} />
-            {t('workV2.aiRewriteField')}
-          </MenuItem>
-        )}
         {onSync !== undefined && (
           <MenuItem
             value="sync"
@@ -375,6 +400,24 @@ export interface PublishDataProps {
   sourceOpen?: boolean;
   /** v2 適配: the work's text length, for the 正文 row. */
   bodyChars?: number;
+  /** v2 適配 (QC-268): AI on the fields; null while 適配 is not the stage. */
+  fill?: Fill | null;
+  /** v2 適配: a 貼圖's own description, edited from its 描述 on 小紅書. */
+  onDescription?: (text: string) => void;
+  /** v2 適配: 告訴 AI 怎麼改…, the conversation about a field. */
+  onTellAi?: (field: PublishField) => void;
+}
+
+/** Where the focus goes for a field: the title, the tag input, or the cover's source tab. */
+function fieldControl(root: HTMLElement | null, field: PublishField): HTMLElement | null {
+  const card = root?.querySelector(`[data-field="${field}"]`);
+  return (
+    // Not the first textarea: v2's 標題來源 Select has a hidden one that hands the focus
+    // back to its button.
+    card?.querySelector<HTMLElement>('textarea.pd-input, .pd-tags__input') ??
+    card?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ??
+    null
+  );
 }
 
 export function PublishData(props: PublishDataProps) {
@@ -402,7 +445,7 @@ export function PublishData(props: PublishDataProps) {
   const [busy, setBusy] = useState(false);
   const [apply, setApply] = useState<PublishField | null>(null);
   const marks = state.view.field_marks;
-  const fields = platformFields(platform);
+  const fields = values === null ? platformFields(platform) : fieldsShown(platform, values);
   // v2 適配: the field in focus drives the tools strip above the form (QC-215).
   const [current, setCurrent] = useState<PublishField>('title');
   const over = values === null ? {} : overOf(platform, values);
@@ -421,19 +464,13 @@ export function PublishData(props: PublishDataProps) {
     // (QC-179).
     let id = 0;
     const tryFocus = (left: number) => {
-      const card = root.current?.querySelector(`[data-field="${focusAsk.field}"]`);
-      // The field itself: the title, the tag input, or the cover's source tab.
-      const el =
-        // Not the first textarea: v2's 標題來源 Select has a hidden one that hands the focus
-        // back to its button.
-        card?.querySelector<HTMLElement>('textarea.pd-input, .pd-tags__input') ??
-        card?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-      if (el !== undefined && el !== null && el.getClientRects().length > 0) {
+      const el = fieldControl(root.current, focusAsk.field);
+      if (el !== null && el.getClientRects().length > 0) {
         el.focus({ preventScroll: true });
         el.scrollIntoView({ block: 'nearest' });
       }
       // Done once it took the focus; a stage still coming in (inert, not on screen) does not.
-      if (el !== undefined && el !== null && document.activeElement === el) return;
+      if (el !== null && document.activeElement === el) return;
       if (left > 0) {
         id = requestAnimationFrame(() => {
           tryFocus(left - 1);
@@ -451,7 +488,7 @@ export function PublishData(props: PublishDataProps) {
   // Fields the person changed are left alone by a run: suggest instead (faint, never written).
   const skipped = useMemo(
     () =>
-      run.platform === platform && run.phase === 'done'
+      !isV2() && run.platform === platform && run.phase === 'done'
         ? run.fields
             .filter((f) => f.status === 'skipped')
             .map((f) => f.field)
@@ -492,6 +529,19 @@ export function PublishData(props: PublishDataProps) {
       });
   };
   const chip = (field: PublishField) => {
+    if (field === 'summary' && values?.description !== undefined) {
+      if (run.descriptionWrite === null) return null;
+      return (
+        <FieldChip
+          key="ai"
+          chip={{ kind: 'ai', fresh: true }}
+          field={field}
+          busy={props.fill?.busy !== false || offline}
+          onUndo={() => props.fill?.undoDescription()}
+          onRedo={() => undefined}
+        />
+      );
+    }
     const c = chipOf(field, platform, run, marks);
     // QC-182 G3, G5, G6: a new kind of mark is a new element, so it comes in (motion-v2.css).
     return (
@@ -531,7 +581,7 @@ export function PublishData(props: PublishDataProps) {
         if (!isV2() || !(e.target instanceof Element)) return;
         const f = e.target.closest('[data-field]')?.getAttribute('data-field');
         if (f === 'title' || f === 'summary' || f === 'tags' || f === 'cover') {
-          if (platformFields(platform).includes(f)) {
+          if (fields.includes(f)) {
             setCurrent(f);
             props.onFocusField?.(f);
           }
@@ -541,7 +591,7 @@ export function PublishData(props: PublishDataProps) {
       {isV2() && (
         <FieldTools
           platform={platform}
-          field={platformFields(platform).includes(current) ? current : 'title'}
+          field={fields.includes(current) ? current : 'title'}
           values={values}
           state={state}
           session={session}
@@ -551,24 +601,36 @@ export function PublishData(props: PublishDataProps) {
       )}
       {isV2() && (
         <FormHead
+          platform={platform}
+          gaps={gapsOf(platform, values)}
+          fill={props.fill ?? null}
+          marksOf={(p) => states.get(p)?.view.field_marks ?? {}}
+          onGap={(field) => {
+            const el = fieldControl(root.current, field);
+            el?.focus({ preventScroll: true });
+            el?.scrollIntoView({ block: 'nearest' });
+          }}
           sourceOpen={props.sourceOpen === true}
           {...(props.onToggleSource === undefined ? {} : { onToggleSource: props.onToggleSource })}
         />
       )}
-      <Notices
-        {...props}
-        run={run}
-        busy={busy}
-        onUndoAll={() => {
-          setBusy(true);
-          void extract
-            .undoAll(platform, state.view.revision)
-            .then(report)
-            .finally(() => {
-              setBusy(false);
-            });
-        }}
-      />
+      {isV2() && props.fill != null && <FillBanners fill={props.fill} />}
+      {!isV2() && (
+        <Notices
+          {...props}
+          run={run}
+          busy={busy}
+          onUndoAll={() => {
+            setBusy(true);
+            void extract
+              .undoAll(platform, state.view.revision)
+              .then(report)
+              .finally(() => {
+                setBusy(false);
+              });
+          }}
+        />
+      )}
 
       {props.notices}
 
@@ -627,7 +689,7 @@ export function PublishData(props: PublishDataProps) {
         }}
       />
 
-      {isV2() && <BodyRow chars={props.bodyChars ?? 0} />}
+      {isV2() && <BodyRow work={work} chars={props.bodyChars ?? 0} />}
 
       {/* v2: 刷到時 is 發布's own screen (V-06); 適配 holds the fields only (V-03). */}
       {!isV2() && (
@@ -696,7 +758,6 @@ function FieldTools({
   extract: ExtractSession;
   tools: React.ReactNode;
 }) {
-  const limits = PLATFORM_LIMITS[platform];
   const own =
     field === 'title'
       ? 'title' in state.pending
@@ -708,13 +769,9 @@ function FieldTools({
           : state.view.tags_source === 'override'
         : null;
   const count =
-    field === 'title'
-      ? { n: charCount(values.title), limit: limits.titleMaxChars }
-      : field === 'summary'
-        ? { n: charCount(values.summary ?? ''), limit: limits.summaryMaxChars }
-        : field === 'tags'
-          ? { n: values.tags.length, limit: limits.tagsMax }
-          : null;
+    field === 'cover'
+      ? null
+      : { n: sizeOf(field, values), limit: limitOf(platform, field, values) };
   const over = count !== null && count.limit !== null && count.n > count.limit;
   return (
     <div className="pd-tools" role="toolbar" aria-label={t('workV2.fieldTools')}>
@@ -776,15 +833,75 @@ function FieldTools({
 
 /** 適配's form heading: 發布資料, with 查看原稿 at its end (QC-215). */
 function FormHead({
+  platform,
+  gaps,
+  fill,
+  marksOf,
+  onGap,
   sourceOpen,
   onToggleSource,
 }: {
+  platform: Platform;
+  fill: Fill | null;
+  marksOf: (platform: Platform) => OverrideState['view']['field_marks'];
+  /** What is still missing (QC-268); each one leads to its field. */
+  gaps: readonly Gap[];
+  onGap: (field: PublishField) => void;
   sourceOpen: boolean;
   onToggleSource?: () => void;
 }) {
+  const line = fill === null ? null : fillLine(fill, marksOf);
   return (
     <div className="pd-formhead">
-      <h2 className="pd-formhead__title">{t('publish.panel')}</h2>
+      <div className="pd-formhead__main">
+        <h2 className="pd-formhead__title">{t('publish.panel')}</h2>
+        {/* One line that is always there, so the fields below do not move (QC-268). */}
+        <p className="pd-gaps">
+          <span role="status" className="fill-line">
+            {line !== null && (
+              <>
+                {line.running && <span className="spin fill-spin" aria-hidden="true" />}
+                {line.ok && <Icon name="check" size={13} />}
+                {line.text}
+              </>
+            )}
+          </span>
+          {line?.undo === true && fill !== null && (
+            <button
+              type="button"
+              className="link-btn pd-gap"
+              disabled={fill.busy || fill.offline}
+              onClick={fill.undoAll}
+            >
+              {t('fill.undoAll')}
+            </button>
+          )}
+          {line?.undo === true && gaps.length > 0 && <span aria-hidden="true"> · </span>}
+          {line?.running !== true &&
+            (gaps.length > 0
+              ? t('workV2.gapsLead', { count: gaps.length })
+              : line === null && (
+                  <>
+                    <Icon name="check" size={13} />
+                    {t('workV2.gapsNoneLong')}
+                  </>
+                ))}
+          {(line?.running === true ? [] : gaps).map((g, i) => (
+            <span key={g.field}>
+              {i > 0 && t('publish.listSep')}
+              <button
+                type="button"
+                className={g.kind === 'over' ? 'link-btn pd-gap pd-gap--over' : 'link-btn pd-gap'}
+                onClick={() => {
+                  onGap(g.field);
+                }}
+              >
+                {gapItem(platform, g)}
+              </button>
+            </span>
+          ))}
+        </p>
+      </div>
       {onToggleSource !== undefined && (
         <button
           type="button"
@@ -800,8 +917,9 @@ function FormHead({
   );
 }
 
-/** The last row of the form: the body follows the original, and is changed in 創作. */
-function BodyRow({ chars }: { chars: number }) {
+/** The last row of an article's form: its body, changed in 創作. */
+function BodyRow({ work, chars }: { work: WorkDetail; chars: number }) {
+  if (work.type !== 'article') return null;
   return (
     <div className="pd-bodyrow" data-field="body">
       <h3 className="pd-card__title">{t('workV2.bodyRow')}</h3>
@@ -811,6 +929,7 @@ function BodyRow({ chars }: { chars: number }) {
 }
 
 function Notices({
+  work,
   platform,
   bodyEmpty,
   offline,
@@ -874,7 +993,8 @@ function Notices({
               ? t('publish.runStopped', { count: written.length })
               : t('publish.runDone', { count: written.length })}
             {skipped.length > 0 && t('publish.runSkipped', { fields: names(skipped) })}
-            {run.noImage && t('publish.runNoImage')}
+            {run.noImage &&
+              t(work.type === 'article' ? 'publish.runNoImage' : 'publish.runNoCover')}
             {t('publish.runKeepsYours')}
           </span>
           {written.length > 0 && run.beforeRevision !== null && (
@@ -904,12 +1024,9 @@ function Notices({
           <Icon name="alert" size={14} />
           <span>
             <b>
-              {isV2() && written.length === 0
-                ? // v2 (V-10): nothing was written, and it says so.
-                  t('workV2.refineFailed')
-                : failed.length > 0
-                  ? t('publish.someFailed', { fields: names(failed) })
-                  : t('publish.runFailed')}
+              {failed.length > 0
+                ? t('publish.someFailed', { fields: names(failed) })
+                : t('publish.runFailed')}
             </b>{' '}
             {written.length > 0 && t('publish.keptWritten', { fields: names(written) })}
             {run.failure !== null && failed.length === 0 && run.failure.message}
@@ -933,6 +1050,59 @@ function Notices({
           </button>
         </div>
       )}
+    </>
+  );
+}
+
+/**
+ * v2 (QC-268): the one line under a field: AI and the field's mark on the left; its hint, its
+ * count and 更多 on the right. What AI could not fit is offered right below.
+ */
+export function FieldFoot({
+  props,
+  field,
+  mark,
+  hint,
+  count,
+  menu,
+  next,
+}: {
+  props: PublishDataProps;
+  field: PublishField;
+  mark: React.ReactNode;
+  hint?: React.ReactNode;
+  count?: React.ReactNode;
+  menu?: React.ReactNode;
+  next?: () => void;
+}) {
+  const { fill, work, onTellAi } = props;
+  return (
+    <>
+      <div className="pd-foot2">
+        {fill == null ? (
+          mark
+        ) : (
+          <FieldAi
+            fill={fill}
+            field={field}
+            workType={work.type}
+            mark={mark}
+            {...(next === undefined ? {} : { next })}
+            {...(onTellAi === undefined
+              ? {}
+              : {
+                  onTell: () => {
+                    onTellAi(field);
+                  },
+                })}
+          />
+        )}
+        <span className="pd-card__grow" />
+        {hint}
+        {count}
+        {menu}
+      </div>
+      {fill != null && <FieldOffer fill={fill} field={field} />}
     </>
   );
 }
@@ -1024,9 +1194,9 @@ function TitleCard(
     <section className="pd-card" data-field="title" aria-label={fieldName('title', platform)}>
       <div className="pd-card__head">
         <FieldName field="title" platform={platform} />
-        {chip}
+        {!v2 && chip}
         <span className="pd-card__grow" />
-        {retry && <RetryButton field="title" props={props} />}
+        {!v2 && retry && <RetryButton field="title" props={props} />}
         {v2 ? null : (
           // Arrow keys, the one tab stop and ARIA are UI SDK's RadioGroup (QC-124).
           <RadioGroup
@@ -1044,11 +1214,10 @@ function TitleCard(
             <Radio value="own">{t('publish.own')}</Radio>
           </RadioGroup>
         )}
-        {v2 && <FieldMenu field="title" platform={platform} aiOff={aiOff} onSync={onApply} />}
       </div>
       <textarea
         data-autogrow={v2 ? '' : undefined}
-        className={`input pd-input pd-input--title${own ? '' : ' pd-input--follow'}${props.over ? ' pd-input--over' : ''}${props.state.view.field_marks.title === 'ai' ? ' pd-input--ai' : ''}`}
+        className={`input pd-input pd-input--title${own ? '' : ' pd-input--follow'}${props.over ? ' pd-input--over' : ''}${props.state.view.field_marks.title === 'ai' ? ' pd-input--ai' : ''}${isWriting(props.fill ?? null, 'title') ? ' pd-input--writing' : ''}`}
         aria-label={fieldName('title', platform)}
         rows={1}
         value={values.title}
@@ -1056,6 +1225,7 @@ function TitleCard(
         onChange={(e) => {
           session.edit({ title: e.target.value.replace(/\n/g, '') }, false);
           extract.forget(platform, 'title');
+          extract.settle(platform, 'title');
         }}
         onCompositionStart={() => {
           session.setComposing(true);
@@ -1065,10 +1235,27 @@ function TitleCard(
         }}
       />
       {v2 ? (
-        <div className="pd-foot2">
-          <span className="pd-card__grow" />
-          <Count count={charCount(values.title)} limit={limit} />
-        </div>
+        <FieldFoot
+          props={props}
+          field="title"
+          mark={chip}
+          count={<Count count={charCount(values.title)} limit={limit} />}
+          menu={
+            <FieldMenu
+              field="title"
+              platform={platform}
+              onSync={onApply}
+              {...(own
+                ? {
+                    onFollow: () => {
+                      extract.forget(platform, 'title');
+                      session.edit({ title: null });
+                    },
+                  }
+                : {})}
+            />
+          }
+        />
       ) : (
         <Meter count={charCount(values.title)} limit={limit} />
       )}
@@ -1163,23 +1350,22 @@ function SummaryCard(
 ) {
   const { platform, session, state, values, chip, retry, aiOff, suggestion, extract, suggest } =
     props;
-  const limit = PLATFORM_LIMITS[platform].summaryMaxChars;
-  const text = values.summary ?? '';
+  const limit = limitOf(platform, 'summary', values);
+  const text = textOf(values);
+  // A 貼圖's own description on 小紅書 (QC-268): edited here, written to the work.
+  const shared = values.description !== undefined;
   const userEdited = state.view.field_marks.summary === 'user';
   const name = fieldName('summary', platform);
   const v2 = isV2();
   const count = charCount(text);
-  const overLimit = limit !== null && count > limit ? limit : null;
   return (
     <section className="pd-card" data-field="summary" aria-label={name}>
       <div className="pd-card__head">
         <FieldName field="summary" platform={platform} />
-        {chip}
+        {!v2 && chip}
         <span className="pd-card__grow" />
-        {retry && <RetryButton field="summary" props={props} />}
-        {v2 ? (
-          <FieldMenu field="summary" platform={platform} aiOff={aiOff} onSync={props.onApply} />
-        ) : (
+        {!v2 && retry && <RetryButton field="summary" props={props} />}
+        {!v2 && (
           <button
             type="button"
             className="btn btn--ghost btn--small"
@@ -1197,14 +1383,29 @@ function SummaryCard(
         )}
       </div>
       <textarea
-        className={`input pd-input${state.view.field_marks.summary === 'ai' ? ' pd-input--ai' : ''}${limit !== null && charCount(text) > limit ? ' pd-input--over' : ''}`}
+        className={`input pd-input${state.view.field_marks.summary === 'ai' ? ' pd-input--ai' : ''}${limit !== null && charCount(text) > limit ? ' pd-input--over' : ''}${isWriting(props.fill ?? null, 'summary') ? ' pd-input--writing' : ''}`}
         aria-label={name}
         rows={3}
         value={text}
-        placeholder={t('publish.summaryEmpty')}
+        placeholder={
+          !v2
+            ? t('publish.summaryEmpty')
+            : shared
+              ? t('fill.descriptionPlaceholder')
+              : platform === 'wechat_mp'
+                ? t('workV2.summaryWechatNote')
+                : t('fill.summaryPlaceholder')
+        }
+        readOnly={shared && props.onDescription === undefined}
         onChange={(e) => {
+          if (shared) {
+            props.onDescription?.(e.target.value);
+            extract.settleDescription();
+            return;
+          }
           session.edit({ summary: e.target.value }, false);
           extract.forget(platform, 'summary');
+          extract.settle(platform, 'summary');
         }}
         onCompositionStart={() => {
           session.setComposing(true);
@@ -1214,20 +1415,17 @@ function SummaryCard(
         }}
       />
       {v2 ? (
-        // v2 (V-03, V-04): the note or the fix on the left, the count on the right.
-        <div className="pd-foot2">
-          {overLimit !== null ? (
-            <span className="pd-hint pd-hint--over">
-              {t('workV2.suggestWithin', { limit: overLimit })}
-            </span>
-          ) : (
-            platform === 'wechat_mp' && (
-              <span className="pd-hint">{t('workV2.summaryWechatNote')}</span>
-            )
-          )}
-          <span className="pd-card__grow" />
-          <Count count={count} limit={limit} reference={platform === 'wechat_mp'} />
-        </div>
+        <FieldFoot
+          props={props}
+          field="summary"
+          mark={chip}
+          hint={shared && <span className="pd-hint">{t('fill.sharedNote')}</span>}
+          count={<Count count={count} limit={limit} reference={platform === 'wechat_mp'} />}
+          menu={
+            // The work's description is every platform's already: nothing to copy.
+            shared ? null : <FieldMenu field="summary" platform={platform} onSync={props.onApply} />
+          }
+        />
       ) : (
         <>
           <Meter count={count} limit={limit} reference={platform === 'wechat_mp'} />
@@ -1316,6 +1514,7 @@ function TagsCard(
   const set = (next: readonly string[]) => {
     session.edit({ tags: [...next] });
     extract.forget(platform, 'tags');
+    extract.settle(platform, 'tags');
   };
   const commit = () => {
     const next = addTags(tags, draft);
@@ -1375,25 +1574,10 @@ function TagsCard(
     <section className="pd-card" data-field="tags" aria-label={fieldName('tags', platform)}>
       <div className="pd-card__head">
         <FieldName field="tags" platform={platform} />
-        {chip}
+        {!v2 && chip}
         <span className="pd-card__grow" />
-        {retry && <RetryButton field="tags" props={props} />}
-        {v2 ? (
-          <FieldMenu
-            field="tags"
-            platform={platform}
-            aiOff={aiOff}
-            onSync={props.onApply}
-            {...(own
-              ? {
-                  onFollow: () => {
-                    session.edit({ tags: null });
-                    extract.forget(platform, 'tags');
-                  },
-                }
-              : {})}
-          />
-        ) : (
+        {!v2 && retry && <RetryButton field="tags" props={props} />}
+        {!v2 && (
           <span className={over ? 'pd-card__count pd-over num' : 'pd-card__count num'}>
             {limit === null
               ? t('publish.tagsNoLimit', { count: tags.length })
@@ -1401,7 +1585,11 @@ function TagsCard(
           </span>
         )}
       </div>
-      <div className="pd-tags" role="group" aria-label={fieldName('tags', platform)}>
+      <div
+        className={isWriting(props.fill ?? null, 'tags') ? 'pd-tags pd-input--writing' : 'pd-tags'}
+        role="group"
+        aria-label={fieldName('tags', platform)}
+      >
         {(tagTail ? tags.slice(0, -1) : tags).map(renderTag)}
         {tagTail ? (
           // v2 (QC-161 M2-4): the last tag and the field wrap together, never the field alone.
@@ -1413,11 +1601,36 @@ function TagsCard(
           tagField
         )}
       </div>
-      {v2 && limit !== null && (
-        <div className="pd-foot2">
-          <span className="pd-card__grow" />
-          <Count count={tags.length} limit={limit} />
-        </div>
+      {v2 && (
+        <FieldFoot
+          props={props}
+          field="tags"
+          mark={chip}
+          count={
+            limit === null ? (
+              <span className="pd-count num">
+                {t('publish.tagsNoLimit', { count: tags.length })}
+              </span>
+            ) : (
+              <Count count={tags.length} limit={limit} />
+            )
+          }
+          menu={
+            <FieldMenu
+              field="tags"
+              platform={platform}
+              onSync={props.onApply}
+              {...(own
+                ? {
+                    onFollow: () => {
+                      session.edit({ tags: null });
+                      extract.forget(platform, 'tags');
+                    },
+                  }
+                : {})}
+            />
+          }
+        />
       )}
       {!v2 && (ideas.length > 0 || props.loading) && (
         <div className="pd-ideas">
@@ -1500,31 +1713,24 @@ interface ExtractToolsProps {
   platform: Platform;
   model: AiModelChoice | null;
   bodyChars: number;
-  /**
-   * v2 (QC-161 M3): the AI inspector asked for an extract. `n` changes with
-   * each ask and `take` is true once for it; then it runs as if pressed.
-   */
-  asked?: { n: number; take: () => boolean };
   /** Why the button is off (offline, no AI, empty body), or null. */
   disabled: boolean;
 }
 
-/** Where ⌥⌘E's button or bar is; the keys work only while the person can see it (QC-273). */
+/** Where ⌥⌘E's button is; the keys work only while the person can see it (QC-273). */
 type ExtractPlace = RefObject<HTMLElement | null>;
 
 /**
- * 「AI 從正文提取」 (v2: 「AI 智能完善」): what its button does, for v1's
- * button below and v2's mode bar (QC-161 M4). The first time, a note says
- * what is sent (the text and its pictures' thumbnails) and to which model;
- * 「之後不再說明」 keeps it from asking again. ⌥⌘E presses it while `place` is on
+ * v1's 「AI 從正文提取」: what its button does (v2 has AI 補齊, `useFill`). The
+ * first time, a note says what is sent (the text and its pictures' thumbnails)
+ * and to which model; 「之後不再說明」 keeps it from asking again. ⌥⌘E presses it while `place` is on
  * screen: every open tab has one of these (QC-273).
  */
-export function useExtract({
+function useExtract({
   extract,
   platform,
   model,
   bodyChars,
-  asked,
   disabled,
   place,
 }: ExtractToolsProps & { place: ExtractPlace }): {
@@ -1535,7 +1741,6 @@ export function useExtract({
   dialog: ReactNode;
 } {
   const run = useStore(extract);
-  const v2 = isV2();
   const active = useTabActive();
   const [ask, setAsk] = useState(false);
   const [dontAsk, setDontAsk] = useState(false);
@@ -1552,7 +1757,7 @@ export function useExtract({
       setAsk(true);
     }
   };
-  // The keys and an ask from the AI inspector use the press of the latest render.
+  // The keys use the press of the latest render.
   const latest = useRef(press);
   useEffect(() => {
     latest.current = press;
@@ -1569,16 +1774,9 @@ export function useExtract({
       window.removeEventListener('keydown', onKey);
     };
   }, [place]);
-  const askN = asked?.n ?? 0;
-  const take = asked?.take;
-  useEffect(() => {
-    // An ask that comes as the tab goes behind waits until it is in front again.
-    if (!active || askN === 0 || take === undefined || !take()) return;
-    latest.current();
-  }, [active, askN, take]);
   const dialog = ask && active && (
     <Dialog
-      title={t(v2 ? 'workV2.introTitle' : 'publish.introTitle')}
+      title={t('publish.introTitle')}
       onClose={() => {
         setAsk(false);
       }}
@@ -1609,7 +1807,7 @@ export function useExtract({
               go();
             }}
           >
-            {t(v2 ? 'workV2.introGo' : 'publish.introGo')}
+            {t('publish.introGo')}
           </button>
         </>
       }

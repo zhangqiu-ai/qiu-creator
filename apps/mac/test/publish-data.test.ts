@@ -1,18 +1,21 @@
 import { AI_NOTICE_VERSION, type VariantOverrideRevision } from '@qiu-creator/contracts';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fail, FakeAiServer, ok } from '../../../services/mac-server/test/fake-ai.js';
 import { pngBytes } from '../../../services/mac-server/test/fixtures.js';
 import { startTestServer, type TestServer } from '../../../services/mac-server/test/helpers.js';
 import { AiProviders } from '../src/renderer/ai-session.js';
+import { asksFor, fillRows } from '../src/renderer/publish/fill-model.js';
 import { ExtractSession } from '../src/renderer/publish/extract-session.js';
 import {
   aiWriteOf,
   applyRows,
   completionOf,
   frequentTags,
+  gapsOf,
   moveCrop,
   overOf,
   resizeCrop,
+  suggestionFits,
   type PublishValues,
 } from '../src/renderer/publish/publish-model.js';
 
@@ -54,6 +57,44 @@ describe('發布資料的完成度 (QC-138)', () => {
     });
     // A blank 摘要 is not filled.
     expect(completionOf('douyin', values({ summary: '  ' })).missing).toContain('summary');
+  });
+});
+
+describe('還差什麼 (QC-268)', () => {
+  it('lists empty and over-limit fields in the form’s order, with how much is over', () => {
+    expect(gapsOf('wechat_channels', values({ title: '字'.repeat(20), tags: ['京都'] }))).toEqual([
+      { field: 'title', kind: 'over', by: 4 },
+      { field: 'summary', kind: 'empty' },
+      { field: 'cover', kind: 'empty' },
+    ]);
+    expect(gapsOf('douyin', values({ tags: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] }))).toContainEqual({
+      field: 'tags',
+      kind: 'over',
+      by: 2,
+    });
+  });
+  it('has no 摘要 on 小紅書, and nothing at exactly the limit', () => {
+    expect(
+      gapsOf(
+        'xiaohongshu',
+        values({ title: '字'.repeat(20), tags: ['京都'], coverUrl: 'qc-asset://thumbnail/a' }),
+      ),
+    ).toEqual([]);
+  });
+  it('counts a video frame as a cover, like the service', () => {
+    const frame = values({ shown: { time_seconds: 3 } });
+    expect(completionOf('douyin', frame).missing).not.toContain('cover');
+    expect(gapsOf('douyin', frame).map((g) => g.field)).toEqual(['summary', 'tags']);
+  });
+  it('measures one suggestion against every platform', () => {
+    expect(suggestionFits('字'.repeat(21), 'title', ['douyin', 'wechat_channels'])).toEqual([
+      { platform: 'douyin', count: 21, limit: 30, over: 0 },
+      { platform: 'wechat_channels', count: 21, limit: 16, over: 5 },
+    ]);
+    expect(suggestionFits('字', 'summary', ['xiaohongshu'])[0]).toMatchObject({
+      limit: null,
+      over: 0,
+    });
   });
 });
 
@@ -343,6 +384,181 @@ describe('ExtractSession (QC-138)', () => {
     // Undone, the person's own title comes back.
     expect(await extract.undoField('wechat_mp', 'title', (await view()).revision)).toBe('done');
     expect((await view()).title).toBe('我的標題');
+  });
+
+  it('sees a job that was over before the session followed it, without waiting for the poll (QC-268)', async () => {
+    const { s, fake, work } = await start();
+    // The AI is done while the answer to the request is still on its way: its events came too early.
+    const send = s.client.ai.extract.bind(s.client.ai);
+    vi.spyOn(s.client.ai, 'extract').mockImplementation(async (id, input) => {
+      const sent = await send(id, input);
+      await s.ai.drain();
+      return sent;
+    });
+    const extract = new ExtractSession(s.client, work.id, new AiProviders(s.client), 60_000);
+    sessions.push(extract);
+    fake.script('openai', json({ wechat_mp: { summary: '京都紅葉提早一週。' } }));
+    await extract.start('wechat_mp', null, ['summary']);
+    await vi.waitFor(() => {
+      expect(extract.snapshot.phase).toBe('done');
+    });
+    expect(extract.snapshot.fields).toMatchObject([{ field: 'summary', status: 'written' }]);
+  });
+
+  /** A service that was agreed to, as 補齊 hands it over. */
+  const agreed = async (extract: ExtractSession) => {
+    const service = await extract.loadService(null, true);
+    if (service === null) throw new Error('no service');
+    return service;
+  };
+  const finish = (s: TestServer, extract: ExtractSession) =>
+    vi.waitFor(
+      async () => {
+        await s.ai.drain();
+        const id = extract.snapshot.jobId;
+        if (id !== null) await extract.jobChanged(id);
+        expect(extract.snapshot.phase).toBe('done');
+      },
+      { timeout: 4000 },
+    );
+  const LONG = '京都的紅葉今年提早了整整一個星期才開始慢慢變紅';
+
+  it('an offered text keeps its own job, also after other fields were filled (QC-268)', async () => {
+    const { s, fake, work, extract } = await start();
+    const service = await agreed(extract);
+    const title = { wechat_channels: { title: LONG } };
+    fake.script(
+      'openai',
+      json(title),
+      json(title),
+      json(title),
+      json({ douyin: { summary: '紅葉早了。' } }),
+    );
+    await extract.fill(
+      [
+        { targets: [{ platform: 'wechat_channels', fields: ['title'] }], explicit: true },
+        { targets: [{ platform: 'douyin', fields: ['summary'] }], explicit: true },
+      ],
+      service,
+    );
+    await finish(s, extract);
+    const offered = extract.snapshot.fields.find((f) => f.field === 'title');
+    expect(offered).toMatchObject({ status: 'failed', error_code: 'over_limit', candidate: LONG });
+    expect(offered?.job_id).toBeTypeOf('string');
+    expect(offered?.job_id).not.toBe(extract.snapshot.jobId);
+
+    fake.script('openai', json({ xiaohongshu: { tags: ['京都', '紅葉'] } }));
+    await extract.fill([{ targets: [{ platform: 'xiaohongshu', fields: ['tags'] }] }], service);
+    await finish(s, extract);
+    expect(extract.snapshot.offers).toEqual([offered]);
+
+    // 用這句 with that job, then 撤銷: only that field goes back.
+    const { revision } = await s.client.variants.get(work.id, 'wechat_channels');
+    const taken = await s.client.variants.patch(work.id, 'wechat_channels', {
+      base_revision: revision,
+      title: LONG,
+      ai_job_id: offered?.job_id ?? '',
+    });
+    expect(taken.field_marks.title).toBe('ai');
+    extract.settle('wechat_channels', 'title');
+    expect(extract.snapshot.offers).toEqual([]);
+    expect(await extract.undoField('wechat_channels', 'title', taken.revision)).toBe('done');
+    expect((await s.client.variants.get(work.id, 'wechat_channels')).title_source).toBe('work');
+    expect((await s.client.variants.get(work.id, 'douyin')).summary).toBe('紅葉早了。');
+    expect((await s.client.variants.get(work.id, 'xiaohongshu')).tags).toEqual(['京都', '紅葉']);
+  });
+
+  it('two fields filled one after the other go back each on its own (QC-268)', async () => {
+    const { s, fake, extract, view } = await start();
+    const service = await agreed(extract);
+    fake.script('openai', json({ summary: '第一份摘要。' }), json({ title: '紅葉提早' }));
+    for (const field of ['summary', 'title'] as const) {
+      await extract.fill(
+        [{ targets: [{ platform: 'wechat_mp', fields: [field] }], explicit: true }],
+        service,
+      );
+      await finish(s, extract);
+    }
+    expect(await extract.undoField('wechat_mp', 'summary', (await view()).revision)).toBe('done');
+    expect(await view()).toMatchObject({ summary: null, title: '紅葉提早' });
+  });
+
+  it('補齊 shortens a title the person wrote too long, once it is ticked (QC-268)', async () => {
+    const { s, fake, work, extract } = await start();
+    const service = await agreed(extract);
+    const mine = await s.client.variants.patch(work.id, 'wechat_channels', {
+      base_revision: 0,
+      title: LONG,
+    });
+    expect(mine.field_marks.title).toBe('user');
+    const rows = fillRows(
+      'wechat_channels',
+      {
+        title: LONG,
+        summary: '寫好了',
+        tags: ['京都'],
+        cover: null,
+        shown: null,
+        coverUrl: null,
+      },
+      mine.field_marks,
+      false,
+    ).filter((r) => r.field === 'title');
+    expect(rows).toMatchObject([{ need: 'over', mine: true }]);
+    fake.script('openai', json({ wechat_channels: { title: '京都紅葉早了一週' } }));
+    await extract.fill(asksFor(rows, null, null), service);
+    await finish(s, extract);
+    expect(extract.snapshot.fields).toMatchObject([{ field: 'title', status: 'written' }]);
+    expect((await s.client.variants.get(work.id, 'wechat_channels')).title).toBe(
+      '京都紅葉早了一週',
+    );
+  });
+
+  it('撤銷 of the work’s description never takes later changes along (QC-268)', async () => {
+    const { s, fake, extract: other } = await start();
+    const service = await agreed(other);
+    const post = await s.client.works.create({ title: '京都紅葉', type: 'image' });
+    const extract = new ExtractSession(s.client, post.id, new AiProviders(s.client), 10);
+    sessions.push(extract);
+    const get = () => s.client.works.get(post.id);
+    /** The post's description: what is under the front matter. */
+    const text = async () => (await get()).markdown.split('---').at(-1)?.trim();
+    const write = async (written: string) => {
+      fake.script('openai', json({ work: { description: written } }));
+      await extract.fill(
+        [
+          {
+            targets: [],
+            description: { base: (await get()).current_revision_id },
+            explicit: true,
+            titleOnly: true,
+          },
+        ],
+        service,
+      );
+      await finish(s, extract);
+      expect(await text()).toBe(written);
+    };
+    await write('第一稿。');
+    // Another fill in between does not take 撤銷 away.
+    fake.script('openai', json({ xiaohongshu: { tags: ['京都'] } }));
+    await extract.fill([{ targets: [{ platform: 'xiaohongshu', fields: ['tags'] }] }], service);
+    await finish(s, extract);
+    expect(extract.snapshot.descriptionWrite).not.toBeNull();
+    expect(await extract.undoDescription()).toBe('done');
+    expect(await text()).toBe('');
+
+    await write('第二稿。');
+    await s.client.works.patch(post.id, {
+      base_revision: (await get()).current_revision_id,
+      title: '我後來改的標題',
+      description: '第二稿，我加了一句。',
+    });
+    expect(await extract.undoDescription()).toBe('kept');
+    expect(await get()).toMatchObject({
+      title: '我後來改的標題',
+      markdown: expect.stringContaining('第二稿，我加了一句。') as string,
+    });
   });
 
   it('says why nothing can be extracted without an AI service', async () => {

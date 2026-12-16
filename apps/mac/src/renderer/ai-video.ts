@@ -391,7 +391,7 @@ export class VideoSession {
 
   private follow(jobId: string): void {
     this.stopWatch();
-    this.watch = new JobWatch(
+    this.watch = JobWatch.begin(
       this.client,
       jobId,
       (job) => {
@@ -409,6 +409,19 @@ export class VideoSession {
   /** SSE `ai_job.*` (including `ai_job.progress`) for the running job. */
   jobChanged(jobId: string): Promise<void> {
     return this.watch?.id === jobId ? this.watch.check() : Promise.resolve();
+  }
+
+  /** An analysis made elsewhere (適配's AI 補齊, QC-268): shown, so nobody pays for it again. */
+  async madeElsewhere(jobId: string): Promise<void> {
+    const asset = this.state.asset;
+    if (asset === null || this.state.phase !== 'ready' || this.state.result !== null) return;
+    const job = await this.jobOrNull(jobId);
+    if (job?.status !== 'succeeded' || !isVideoJobOf(job, asset.id)) return;
+    const now = this.now();
+    if (now.asset?.id !== asset.id || now.phase !== 'ready') return;
+    this.set({ previous: job });
+    this.show(job);
+    await this.estimate();
   }
 
   private onJob(job: AiJobRecord): void {

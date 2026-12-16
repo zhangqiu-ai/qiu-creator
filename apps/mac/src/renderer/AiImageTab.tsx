@@ -72,7 +72,7 @@ export function costAcknowledged(model: string): boolean {
     return false;
   }
 }
-function acknowledgeCost(model: string): void {
+export function acknowledgeCost(model: string): void {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(COST_ACK_KEY) ?? '[]');
     const list = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [];

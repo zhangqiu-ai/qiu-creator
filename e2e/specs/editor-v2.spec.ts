@@ -275,7 +275,7 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
     await expect(yejianWritten(page)).toBeVisible();
   });
 
-  await test.step('/提取發布資料（創作中）：切到適配，按下那裡的 AI 智能完善', async () => {
+  await test.step('/提取發布資料（創作中）：切到適配，打開那裡的 AI 補齊', async () => {
     // 頁間 (QC-209): in 創作 the command goes to 適配's own button (in 適配 it runs in 頁間).
     const ai = yejian(page);
     await ai.getByRole('textbox', { name: '交代這篇作品' }).click();
@@ -285,8 +285,8 @@ test('v2 正文與檢查器：標題、工具列、狀態列、屬性、問 AI�
       .getByRole('option', { name: /提取發布資料/ })
       .click();
     await expect(pane(page)).toHaveAttribute('data-mode', 'adapt');
-    // The first time, the extract button explains what it sends before anything goes out.
-    await expect(page.getByRole('dialog', { name: '第一次用 AI 智能完善' })).toBeVisible();
+    // 補齊 says what it fills and sends before anything goes out (QC-268).
+    await expect(page.getByRole('dialog', { name: 'AI 補齊' })).toBeVisible();
     await page.keyboard.press('Escape');
     await page.keyboard.press('Alt+Meta+Digit1');
     await expect(pane(page)).toHaveAttribute('data-mode', 'create');

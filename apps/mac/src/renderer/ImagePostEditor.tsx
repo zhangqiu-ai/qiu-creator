@@ -45,7 +45,9 @@ import { imageFiles, InsertSession, type InsertState, type InsertWhere } from '.
 import { useChangeEvents } from './events.js';
 import { WORK_STATUS } from './format.js';
 import { HistoryPanel } from './HistoryPanel.js';
+import { PostAiPanel } from './PostAiPanel.js';
 import { PreviewPanel } from './PreviewPanel.js';
+import { NotSaved } from './publish/Fill.js';
 import { codeText, t } from './i18n.js';
 import { Icon } from './Icon.js';
 import { useToast } from './toasts.js';
@@ -97,6 +99,7 @@ export interface ImagePostEditorProps {
   onOpenAgentActivity?: () => void;
   /** 前往 設定 › AI 服務 (發布資料 without an AI service, QC-138). */
   onOpenSettings?: () => void;
+  onOpenPrompts?: () => void;
   active?: boolean;
   initialView?: TabView;
   initialDraft?: Draft | null;
@@ -152,6 +155,7 @@ function PostEditor({
   userHome,
   onOpenAgentActivity,
   onOpenSettings,
+  onOpenPrompts,
   session,
   active = true,
   initialView,
@@ -179,7 +183,7 @@ function PostEditor({
       ? t('imagePost.externalLocked')
       : null;
 
-  // QC-085: 預覽, 歷史 and 素材 are tabs of the window's right sidebar (posts have no AI panel).
+  // QC-085: 預覽, 歷史 and 素材 are tabs of the window's right sidebar (and, in 適配, AI: QC-268).
   const side = useSideStore();
   // QC-091: the 提案 tab while the work has pending agent proposals.
   const pendingProposals = usePendingFor(work.id);
@@ -210,6 +214,24 @@ function PostEditor({
     },
     [side, work.id],
   );
+  const adapting = useSyncExternalStore(
+    workFrame().subscribe,
+    () => isV2() && workFrame().mode(work.id) === 'adapt',
+  );
+  const publishing = useSyncExternalStore(
+    workFrame().subscribe,
+    () => isV2() && workFrame().mode(work.id) === 'publish',
+  );
+  /** Back to 創作 with the caret (or a range) in the description. */
+  const showDescription = (range?: { start: number; end: number }) => {
+    workFrame().setMode(work.id, 'create');
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`post-desc-${work.id}`);
+      if (!(el instanceof HTMLTextAreaElement)) return;
+      el.focus();
+      if (range !== undefined) el.setSelectionRange(range.start, range.end);
+    });
+  };
   const [coverOpen, setCoverOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [undo, setUndo] = useState<{
@@ -1162,6 +1184,30 @@ function PostEditor({
                 ),
               }
             : {}),
+          // Only 適配 for now: 創作 and 發布 wait for their own prototypes' approval (QC-268).
+          ...(adapting || publishing
+            ? {
+                ai: (
+                  <PostAiPanel
+                    client={client}
+                    work={work}
+                    session={session}
+                    description={draft.markdown}
+                    active={active}
+                    readOnly={lockedReadOnly}
+                    revisionNumber={(id) => numbers.get(id)}
+                    onLocate={showDescription}
+                    onOpenSettings={() => {
+                      void session.save().finally(() => onOpenSettings?.());
+                    }}
+                    onOpenPrompts={() => {
+                      void session.save().finally(() => onOpenPrompts?.());
+                    }}
+                    onNotice={setNotice}
+                  />
+                ),
+              }
+            : {}),
           preview: (
             <PreviewPanel
               client={client}
@@ -1174,6 +1220,22 @@ function PostEditor({
               }}
               open={previewAsk}
               workCoverAssetId={shownCover}
+              {...(lockedReadOnly
+                ? {}
+                : {
+                    onDescription: (text: string) => {
+                      session.edit({ markdown: text });
+                    },
+                  })}
+              saveWork={async () => {
+                await session.save();
+                if (session.hasUnsavedChanges()) throw new NotSaved();
+                return session.snapshot.baseRevision;
+              }}
+              onTellAi={(field) => {
+                workFrame().setFocusedField(work.id, field);
+                side.show('ai');
+              }}
               onOpenSettings={onOpenSettings}
               onOverLimit={onOverLimit}
               onNotice={setNotice}

@@ -433,7 +433,7 @@ export class ImageGenSession {
     this.watches.get(key)?.stop();
     this.watches.set(
       key,
-      new JobWatch(
+      JobWatch.begin(
         this.client,
         jobId,
         (job) => {

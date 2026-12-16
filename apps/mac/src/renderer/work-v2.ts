@@ -39,6 +39,24 @@ export interface EditorReport {
   saveError?: string;
 }
 
+/**
+ * What 適配 shows and can do, for a panel beside it (QC-268): a video's suggestions are shortened
+ * to the platform, shown as used, and taken back through 適配's own AI.
+ */
+export interface AdaptAi {
+  platform: Platform;
+  /** AI cannot be asked now. */
+  off: boolean;
+  /** Something is being written. */
+  busy: boolean;
+  title: { text: string; ai: boolean };
+  summary: { text: string; ai: boolean };
+  /** The cover's time in the video, when it is a frame. */
+  frame: number | null;
+  shorten: (field: 'title' | 'summary', text: string, anchor: HTMLElement, label: string) => void;
+  undo: (field: 'title' | 'summary') => void;
+}
+
 /** What the status bar can ask of a work's editor (QC-161 M3); not state, never emitted. */
 export interface EditorCommands {
   setView?: (view: 'visual' | 'source') => void;
@@ -75,16 +93,15 @@ export interface PlatformReport {
 }
 
 export class WorkFrameStore {
+  private readonly adaptAis = new Map<string, AdaptAi>();
   private modes: Map<string, WorkMode>;
   private reports = new Map<string, EditorReport>();
   private platforms = new Map<string, readonly PlatformReport[]>();
   private current = new Map<string, Platform>();
   private focused = new Map<string, { field: PublishField; seq: number }>();
-  private checkOpen = new Set<string>();
   private refOpen = new Set<string>();
   private asks = new Map<string, { platform: Platform; seq: number }>();
   private fieldAsks = new Map<string, { platform: Platform; field: PublishField; seq: number }>();
-  private checkAsks = new Map<string, { platform: Platform; seq: number }>();
   private checklists = new Map<string, Map<Platform, PublishChecklist>>();
   private commands = new Map<string, EditorCommands>();
   private extracts = new Map<string, number>();
@@ -179,6 +196,18 @@ export class WorkFrameStore {
     this.emit();
   }
 
+  /** 適配's AI for the panels beside it (QC-268); null while there is none. */
+  adaptAi(workId: string): AdaptAi | null {
+    return this.adaptAis.get(workId) ?? null;
+  }
+
+  setAdaptAi(workId: string, value: AdaptAi | null): void {
+    if (value === null) {
+      if (!this.adaptAis.delete(workId)) return;
+    } else this.adaptAis.set(workId, value);
+    this.emit();
+  }
+
   /** The platform 適配 shows (QC-161 M4: the status bar names it first). */
   currentPlatform(workId: string): Platform | null {
     return this.current.get(workId) ?? null;
@@ -218,24 +247,6 @@ export class WorkFrameStore {
     return this.fieldAsks.get(workId) ?? null;
   }
 
-  /** 發布's check chip asks 頁間 to run /檢查發布 for `platform` (QC-216). */
-  askCheck(workId: string, platform: Platform): void {
-    this.seq += 1;
-    this.checkAsks.set(workId, { platform, seq: this.seq });
-    this.emit();
-  }
-
-  checkAsk(workId: string): { platform: Platform; seq: number } | null {
-    return this.checkAsks.get(workId) ?? null;
-  }
-
-  takeCheck(workId: string): { platform: Platform; seq: number } | null {
-    const cur = this.checkAsks.get(workId) ?? null;
-    if (cur === null) return null;
-    this.checkAsks.delete(workId);
-    return cur;
-  }
-
   /** Live checklist calculated by PreviewPanel, so 頁間's check card updates as fields change. */
   liveChecklist(workId: string, platform: Platform): PublishChecklist | null {
     return this.checklists.get(workId)?.get(platform) ?? null;
@@ -256,18 +267,6 @@ export class WorkFrameStore {
       }
       byPlat.set(platform, checklist);
     }
-    this.emit();
-  }
-
-  /** 發布檢查 as a dialog, when the work is too narrow for its column (QC-161 M6). */
-  checklistOpen(workId: string): boolean {
-    return this.checkOpen.has(workId);
-  }
-
-  setChecklistOpen(workId: string, open: boolean): void {
-    if (this.checkOpen.has(workId) === open) return;
-    if (open) this.checkOpen.add(workId);
-    else this.checkOpen.delete(workId);
     this.emit();
   }
 
@@ -323,11 +322,11 @@ export class WorkFrameStore {
 
   forget(workId: string): void {
     this.commands.delete(workId);
+    this.adaptAis.delete(workId);
     this.extracts.delete(workId);
     this.reports.delete(workId);
     this.platforms.delete(workId);
     this.current.delete(workId);
-    this.checkOpen.delete(workId);
     this.refOpen.delete(workId);
     this.asks.delete(workId);
   }

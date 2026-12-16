@@ -16,8 +16,8 @@ import { showSideTab } from '../fixtures/side.js';
  *   shown first, with what is missing and what is over;
  * - a field set by the person says 已手改, one an agent set says Agent 已改;
  *   跟隨原稿／自訂 and 改回跟隨原稿;
- * - AI 智能完善 fills only blank and following fields, 全部撤銷 undoes the
- *   run but keeps a field changed since; 優化標題 and AI 縮短 write the field
+ * - AI 補齊 (QC-268) leaves what the person wrote unticked, 全部撤銷 undoes the
+ *   run but keeps a field changed since; 優化標題 and 縮到 N 字 write the field
  *   and can be undone;
  * - 同步到其他平台 works out the impact first, fills blank fields only,
  *   keeps or replaces the others one by one, and each platform is undone on
@@ -73,7 +73,7 @@ async function open(desktop: Desktop) {
   return { c, work, patch };
 }
 
-test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原稿、智能完善與撤銷、優化標題、AI 縮短（QC-161 M4）', async ({
+test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原稿、AI 補齊與撤銷、優化標題、縮短（QC-161 M4）', async ({
   desktop,
 }) => {
   test.setTimeout(180_000);
@@ -91,7 +91,9 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
     await platforms(page)
       .getByRole('tab', { name: /公眾號/ })
       .click();
-    await expect(platforms(page).getByRole('tab', { name: /公眾號/ })).toContainText(/\d\/4 已填/);
+    await expect(platforms(page).getByRole('tab', { name: /公眾號/ })).toContainText(
+      /差 \d 項|缺(標題|摘要|標籤|封面)/,
+    );
     // QC-215: the original is not a column; 查看原稿 opens it, read-only, beside the form.
     await expect(pane(page).locator('main')).toBeHidden();
     await stage(page).getByRole('button', { name: '查看原稿' }).click();
@@ -150,27 +152,24 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
       .click();
   });
 
-  await test.step('E7：AI 智能完善只填空白與跟隨原稿的欄位；全部撤銷保留之後改過的欄位', async () => {
+  await test.step('E7：AI 補齊只填缺的欄位；全部撤銷保留之後改過的欄位', async () => {
     upstream.script(
       'anthropic',
-      json({
-        wechat_mp: {
-          summary: '六平米阳台、四棵番茄，一个夏天收了二十斤。',
-          tags: ['阳台种菜', '番茄', '新手园艺'],
-        },
-      }),
+      json({ wechat_mp: { summary: '六平米阳台、四棵番茄，一个夏天收了二十斤。' } }),
     );
     await page.keyboard.press('Alt+Meta+KeyE');
-    const intro = page.getByRole('dialog', { name: '第一次用 AI 智能完善' });
-    await intro.getByRole('button', { name: '同意並填入' }).click();
+    const plan = page.getByRole('dialog', { name: 'AI 補齊' });
+    await plan.getByRole('button', { name: '開始填 1 項' }).click();
     await expect(field(page, '摘要').getByRole('textbox', { name: '摘要' })).toHaveValue(
       '六平米阳台、四棵番茄，一个夏天收了二十斤。',
     );
+    upstream.script('anthropic', json({ wechat_mp: { tags: ['阳台种菜', '番茄', '新手园艺'] } }));
+    await field(page, '標籤').getByRole('button', { name: '補標籤' }).click();
     await expect(field(page, '標籤')).toContainText('#新手园艺');
     // 標題 was the person's: left as it was.
     await expect(field(page, '標題').getByRole('textbox', { name: '標題' })).toHaveValue(MY_TITLE);
     await expect(field(page, '摘要')).toContainText('AI 填入');
-    // The person changes 摘要 after the AI: 全部撤銷 keeps it and takes the tags back.
+    // 全部撤銷 takes the last run back; 摘要, of the run before and changed since, stays.
     const summary = field(page, '摘要').getByRole('textbox', { name: '摘要' });
     await summary.click();
     await toLineEnd(page);
@@ -186,9 +185,9 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
     await expect(summary).toHaveValue(/附工具清单/);
   });
 
-  await test.step('E3：欄位 AI 按鈕併入頁間（QC-216）；聚焦標題後由頁間 /縮短標題 寫入並可撤銷', async () => {
+  await test.step('E3：欄位下有自己的 AI 按鈕（QC-268）；聚焦標題後也能由頁間 /縮短標題 寫入並可撤銷', async () => {
     const title = field(page, '標題');
-    await expect(title.getByRole('button', { name: '優化標題' })).toHaveCount(0);
+    await expect(title.getByRole('button', { name: '優化標題' })).toBeVisible();
     await showSideTab(page, 'AI');
     const yj = page.getByRole('complementary', { name: 'AI，作品 AI 助手' });
     await title.getByRole('textbox', { name: '標題' }).click();
@@ -213,7 +212,7 @@ test('v2 適配：平台列、唯讀原稿、手改與 Agent 標記、跟隨原�
   await test.step('E4：摘要超出建議時聚焦摘要，頁間切換為 /縮短摘要 並寫入', async () => {
     await patch('wechat_mp', { summary: `${'番茄'.repeat(70)}。` });
     await expect(field(page, '摘要')).toContainText('超出 21 字（建議）');
-    await expect(field(page, '摘要').getByRole('button', { name: 'AI 縮短' })).toHaveCount(0);
+    await expect(field(page, '摘要').getByRole('button', { name: '縮到 120 字' })).toBeVisible();
     const yj = page.getByRole('complementary', { name: 'AI，作品 AI 助手' });
     await field(page, '摘要').getByRole('textbox', { name: '摘要' }).click();
     await expect(yj.getByRole('button', { name: /^本輪目標/ })).toContainText('公眾號 · 摘要');

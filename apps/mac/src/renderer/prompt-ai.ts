@@ -134,7 +134,7 @@ export class PromptAi {
         description: request.description,
         ...(against === null ? { scene: draft.scene } : { base_prompt_id: against.id }),
       });
-      this.watch = new JobWatch(
+      this.watch = JobWatch.begin(
         this.client,
         job.id,
         (record) => this.onJob(record, request),

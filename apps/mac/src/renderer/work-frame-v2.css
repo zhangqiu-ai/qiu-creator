@@ -570,5 +570,8 @@
 }
 :root[data-shell='v2'] .pd-card[data-field='summary'] textarea.input,
 :root[data-shell='v2'] .pd-card[data-field='description'] textarea.input {
+  /* `.input` is one line high: without this a long description scrolls inside five lines. */
+  height: auto;
+  padding-block: 7px;
   min-height: calc(5lh + 16px);
 }

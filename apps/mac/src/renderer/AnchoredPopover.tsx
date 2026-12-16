@@ -21,6 +21,7 @@ export function AnchoredPopover({
   label,
   className,
   onClose,
+  initialFocus = 'button',
   children,
   ...rest
 }: {
@@ -32,6 +33,8 @@ export function AnchoredPopover({
   label: string;
   className: string;
   onClose: () => void;
+  /** The first element it focuses, as a selector. */
+  initialFocus?: string;
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'children' | 'aria-label'>) {
   const box = useRef<HTMLDivElement>(null);
@@ -59,7 +62,7 @@ export function AnchoredPopover({
         sideOffset={sideOffset}
         alignOffset={alignOffset}
         collisionPadding={8}
-        initialFocus="button"
+        initialFocus={initialFocus}
         finalFocus="none"
         className={className}
         aria-label={label}

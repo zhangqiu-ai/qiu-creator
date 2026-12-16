@@ -1,0 +1,140 @@
+import { type Platform, type PublishField, type VariantFieldMarks } from '@qiu-creator/contracts';
+import type { FillAsk, FillTarget } from './extract-session.js';
+import { fieldsShown, limitOf, markOf, sizeOf, type PublishValues } from './publish-model.js';
+
+/**
+ * AI 補齊 (QC-268, PT-20261216-001): what each field of a platform needs, what the list ticks at
+ * first, and the requests the ticked ones make. Pure; Fill.tsx renders it.
+ */
+
+export interface FillRow {
+  platform: Platform;
+  field: PublishField;
+  /** Nothing in it, or past the platform's limit; null when it is fine as it is. */
+  need: 'empty' | 'over' | null;
+  /** The person (or their agent) set it: never ticked for them. */
+  mine: boolean;
+  count: number;
+  limit: number | null;
+  /** The work's own description, shared by the platforms. */
+  shared: boolean;
+  /** A cover with no picture to choose from: only the person can give one. */
+  stuck: boolean;
+}
+
+export const rowKey = (r: { platform: Platform; field: PublishField }): string =>
+  `${r.platform}/${r.field}`;
+
+export function fillRows(
+  platform: Platform,
+  v: PublishValues,
+  marks: VariantFieldMarks,
+  hasPictures: boolean,
+): FillRow[] {
+  return fieldsShown(platform, v).map((field) => {
+    const count = sizeOf(field, v);
+    const limit = limitOf(platform, field, v);
+    const shared = field === 'summary' && v.description !== undefined;
+    const mark = shared ? null : markOf(marks, field);
+    const need = count === 0 ? 'empty' : limit !== null && count > limit ? 'over' : null;
+    return {
+      platform,
+      field,
+      need,
+      mine: mark === 'user' || mark === 'agent',
+      count,
+      limit,
+      shared,
+      stuck: field === 'cover' && need === 'empty' && !hasPictures,
+    };
+  });
+}
+
+/** What the person chose for a row, else what it starts as. */
+export function isPicked(r: FillRow, picks: ReadonlyMap<string, boolean>): boolean {
+  if (r.need === null || r.stuck) return false;
+  return picks.get(rowKey(r)) ?? !r.mine;
+}
+
+/** How a work without anything to write from is filled, once the person chose. */
+export type FillFrom = 'video' | 'title' | null;
+
+function targetsOf(rows: readonly FillRow[]): FillTarget[] {
+  const out = new Map<Platform, PublishField[]>();
+  for (const r of rows) {
+    if (r.shared) continue;
+    out.set(r.platform, [...(out.get(r.platform) ?? []), r.field]);
+  }
+  return [...out].map(([platform, fields]) => ({ platform, fields }));
+}
+
+/**
+ * The requests for the chosen rows: one for every empty field nobody set, then one per kind of
+ * field for what the service takes only one at a time (writing a field the person had emptied,
+ * shortening). An upload is asked for once, by the first that writes.
+ */
+export function asksFor(rows: readonly FillRow[], base: string | null, from: FillFrom): FillAsk[] {
+  const byField = (list: readonly FillRow[]): FillRow[][] => {
+    const kinds = new Map<string, FillRow[]>();
+    for (const r of list) {
+      const kind = r.shared ? 'description' : r.field;
+      kinds.set(kind, [...(kinds.get(kind) ?? []), r]);
+    }
+    return [...kinds.values()];
+  };
+  const empty = rows.filter((r) => r.need === 'empty');
+  const groups: [FillRow[], Partial<FillAsk>][] = [
+    [empty.filter((r) => !r.mine), {}],
+    ...byField(empty.filter((r) => r.mine)).map((list): [FillRow[], Partial<FillAsk>] => [
+      list,
+      { explicit: true },
+    ]),
+    ...byField(rows.filter((r) => r.need === 'over')).map((list): [FillRow[], Partial<FillAsk>] => [
+      list,
+      { instruction: 'shorten' },
+    ]),
+  ];
+  let upload = from === 'video';
+  return groups.flatMap(([list, how]): FillAsk[] => {
+    const text = list.some((r) => r.shared) && base !== null;
+    const targets = targetsOf(list);
+    if (targets.length === 0 && !text) return [];
+    const writes = how.instruction === undefined;
+    const first = writes && upload;
+    if (first) upload = false;
+    return [
+      {
+        ...how,
+        targets,
+        ...(text ? { description: { base } } : {}),
+        ...(first ? { analyzeVideo: true } : {}),
+        ...(writes && from === 'title' ? { titleOnly: true } : {}),
+      },
+    ];
+  });
+}
+
+/** What a field's own AI buttons can ask for. */
+export type FieldHow = 'main' | 'optimize' | 'shorter' | 'another';
+
+/**
+ * One field's button: the person pressed it beside the field, so it may replace what they wrote.
+ * `main` is what the button says: fill, shorten to the limit, or improve.
+ */
+export function askForField(row: FillRow, how: FieldHow, base: string | null): FillAsk {
+  const target: Pick<FillAsk, 'targets' | 'description'> = row.shared
+    ? { targets: [], ...(base === null ? {} : { description: { base } }) }
+    : { targets: [{ platform: row.platform, fields: [row.field] }] };
+  if (how === 'shorter') return { ...target, instruction: 'shorten' };
+  if (how === 'another') return { ...target, another: true };
+  if (how === 'optimize') return { ...target, instruction: 'optimize' };
+  if (row.need === 'over')
+    return {
+      ...target,
+      instruction: 'shorten',
+      ...(row.limit === null || row.field === 'tags' ? {} : { targetChars: row.limit }),
+    };
+  return row.need === 'empty'
+    ? { ...target, explicit: true }
+    : { ...target, instruction: 'optimize' };
+}
