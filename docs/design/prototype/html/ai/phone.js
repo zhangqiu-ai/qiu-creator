@@ -1,6 +1,6 @@
 // QC-268 on iPhone: the Mac's AI entries at touch size. A button under each field, one floating 補齊 for the whole
 // screen, its plan in a sheet. Same data and words as the Mac (data.js). Nothing is sent anywhere.
-const { DOC, len, NAME, LIMIT, RATIO, fieldName, fieldsOf, WORKS, GEN } = window.AX;
+const { DOC, len, NAME, LIMIT, RATIO, PICTURES, fieldName, fieldsOf, WORKS, GEN } = window.AX;
 const ICON = window.QC_ICONS.icons;
 const PI = window.QC_ICONS.platforms;
 const Q = new URLSearchParams(location.search);
@@ -12,18 +12,24 @@ const pi = (p, size = 16) =>
   PI[p]
     .replace(/width:16px;height:16px/, `width:${size}px;height:${size}px`)
     .replace(/width="16" height="16"/, `width="${size}" height="${size}"`);
-const FRAMES = (() => {
-  const t = document.createElement('template');
-  t.innerHTML = window.QC_SNAP['ai-adapt-video'].root;
-  return [...t.content.querySelectorAll('.pd-thumb img')].map((i) => i.getAttribute('src'));
-})();
+const FRAMES = Object.fromEntries(
+  ['video', 'article', 'image'].map((k) => {
+    const t = document.createElement('template');
+    t.innerHTML = window.QC_SNAP[`ai-adapt-${k}`].root;
+    const list = [...t.content.querySelectorAll('.tab-pane:not([hidden]) .pd-thumb img')];
+    return [k, list.map((i) => i.getAttribute('src'))];
+  }),
+);
 
-const VIEWS = [
+const STAGES = [
+  ['create', '創作'],
   ['adapt', '適配'],
-  ['create', '創作 · 視頻'],
-  ['article', '創作 · 文章'],
-  ['empty', '創作 · 空白'],
   ['publish', '發布'],
+];
+const KINDS = [
+  ['video', '視頻'],
+  ['article', '文章'],
+  ['image', '貼圖'],
 ];
 const STATES = [
   ['idle', '打開'],
@@ -31,17 +37,18 @@ const STATES = [
   ['run', '填充中'],
   ['done', '填好了'],
   ['first', '第一次用'],
+  ['empty', '空白文章'],
 ];
 const one = (key, list, fallback) =>
   list.some((x) => x[0] === Q.get(key)) ? Q.get(key) : fallback;
 const S = {
-  view: one('view', VIEWS, 'adapt'),
+  stage: one('stage', STAGES, 'adapt'),
+  work: one('work', KINDS, 'video'),
   show: one('show', STATES, 'idle'),
   theme: Q.get('theme') === 'dark' ? 'dark' : 'light',
 };
-const W = WORKS.video;
 const MORE = `AI 接著寫了 ${DOC.more.reduce((n, b) => n + len(b[1].replace(/[\p{P}\s]/gu, '')), 0)} 字`;
-let P, D, RUN, LAST, SHEET, TIMER, TEXT, NOTE;
+let W, P, D, RUN, LAST, SHEET, TIMER, TEXT, NOTE;
 /** A yes given once, here or on the Mac, covers both: the Mac keeps it, and the Mac is what sends. */
 let SEEN = false;
 function gate(run, label) {
@@ -49,35 +56,58 @@ function gate(run, label) {
   SHEET = { kind: 'first', run, label };
   draw();
 }
-const isDoc = () => S.view === 'article' || S.view === 'empty';
+const isDoc = () => S.stage === 'create' && S.work === 'article';
+const blank = () => S.show === 'empty';
+const material = () =>
+  isDoc()
+    ? '正文和標題'
+    : S.work === 'video'
+      ? '視頻分析結果、標題、標籤'
+      : S.work === 'image'
+        ? '3 張圖（縮小後）、標題和描述'
+        : '正文 156 字、1 張圖、標題、標籤';
+const price = (n) => `US$${((S.work === 'image' ? 0.0021 : 0.0006) * n).toFixed(4)}`;
+/** An image post's text on 小紅書 is the work's own description, shared by every platform. */
+const shared = (p, f) => S.work === 'image' && p === 'xiaohongshu' && f === 'summary';
 
 function reset() {
   clearTimeout(TIMER);
-  P = S.view === 'create' ? 'base' : 'wechat_channels';
+  if (blank() && !isDoc()) S.show = 'idle';
+  W = WORKS[S.work];
+  P = S.stage === 'create' ? 'base' : S.work === 'video' ? 'wechat_channels' : 'xiaohongshu';
   D = {};
   for (const p of ['base', ...W.platforms])
     D[p] = {
       title: { v: W.title },
       summary: { v: '' },
       tags: { v: [...W.tags] },
-      cover: { v: null },
+      cover: { v: S.work === 'video' ? null : 0 },
     };
+  LIMIT.xiaohongshu.summary = S.work === 'image' ? 1000 : null;
+  if (S.work === 'image')
+    Object.defineProperty(D.xiaohongshu, 'summary', {
+      enumerable: true,
+      get: () => D.base.summary,
+      set: (v) => {
+        D.base.summary = v;
+      },
+    });
   RUN = null;
   LAST = null;
   SHEET = null;
   NOTE = null;
-  TEXT = S.view === 'article' ? DOC.article : [];
+  TEXT = blank() ? [] : DOC.article;
   const items = need([P]);
   if (S.show === 'first') first();
   if (S.show === 'plan') SHEET = { kind: isDoc() ? 'doc' : 'plan', all: false, off: new Set() };
   if (isDoc()) {
     if (S.show === 'run') {
-      TEXT = S.view === 'article' ? [...DOC.article, DOC.more[0]] : DOC.draft.slice(0, 3);
-      RUN = { doc: S.view === 'article' ? '正在接著往下寫' : '正在起草' };
+      TEXT = [...DOC.article, DOC.more[0]];
+      RUN = { doc: '正在接著往下寫' };
     }
     if (S.show === 'done') {
-      TEXT = S.view === 'article' ? [...DOC.article, ...DOC.more] : DOC.draft;
-      NOTE = S.view === 'article' ? MORE : 'AI 起草好了';
+      TEXT = [...DOC.article, ...DOC.more];
+      NOTE = MORE;
     }
     return;
   }
@@ -87,7 +117,7 @@ function reset() {
   }
   if (S.show === 'run') {
     fill(items[0]);
-    const g = GEN.video[items[1].p][items[1].f][0];
+    const g = GEN[S.work][items[1].p][items[1].f][0];
     RUN = { items, at: 1, part: typeof g === 'string' ? [...g].slice(0, 26).join('') : '' };
   }
 }
@@ -101,9 +131,15 @@ function first() {
       label: '往下寫',
       run: () => docRun('正在接著往下寫', DOC.more, MORE, TEXT),
     };
-  else SHEET = { kind: 'first', label: '填充', run: () => start([{ p, f: 'summary' }]) };
+  else
+    SHEET = {
+      kind: 'first',
+      label: '填充',
+      run: () => start([{ p, f: fields(p).includes('summary') ? 'summary' : 'title' }]),
+    };
 }
-const fields = (p) => (p === 'base' ? ['title', 'summary', 'cover'] : fieldsOf(p));
+const fields = (p) =>
+  p === 'base' ? ['title', 'summary', ...(S.work === 'video' ? ['cover'] : [])] : fieldsOf(p);
 const size = (p, f) => (f === 'tags' ? D[p].tags.v.length : len(D[p][f].v));
 const empty = (p, f) => (f === 'cover' ? D[p].cover.v === null : size(p, f) === 0);
 const over = (p, f) =>
@@ -113,7 +149,7 @@ const need = (ps) => ps.flatMap((p) => todo(p).map((f) => ({ p, f })));
 const name = (p, f) => fieldName(f, p);
 function fill({ p, f }) {
   const before = { ...D[p][f] };
-  const list = GEN.video[p][f];
+  const list = GEN[S.work][p][f];
   const i = list.findIndex((x) => JSON.stringify(x) === JSON.stringify(before.v));
   D[p][f] = { v: list[(i + 1) % list.length], ai: true, before };
 }
@@ -132,7 +168,7 @@ function step() {
     RUN = null;
     return draw();
   }
-  const list = GEN.video[x.p][x.f];
+  const list = GEN[S.work][x.p][x.f];
   const goal = list[0];
   RUN.part = '';
   draw();
@@ -158,7 +194,7 @@ const ai = (label, act, quiet = false, ic = 'spark') =>
   `<button type="button" class="p-ai ${quiet ? 'p-ai--quiet' : ''}" ${act} ${RUN ? 'disabled' : ''}>${icon(ic, 15)}${label}</button>`;
 function label(p, f) {
   if (over(p, f)) return `縮到 ${LIMIT[p][f]} 字`;
-  if (f === 'cover') return empty(p, f) ? 'AI 挑一格' : '換一格';
+  if (f === 'cover') return empty(p, f) ? 'AI 挑一格' : S.work === 'video' ? '換一格' : '換一張';
   if (empty(p, f)) return 'AI 填充';
   return f === 'tags' ? '補標籤' : `優化${name(p, f)}`;
 }
@@ -177,15 +213,16 @@ function field(p, f) {
   const v = live ?? D[p][f].v;
   const count =
     f === 'cover'
-      ? RATIO[p].join(':')
+      ? `${p === 'wechat_mp' ? '2.35:1 ＋ 1:1' : RATIO[p].join(':')}${S.work === 'image' ? ` · 3 / ${PICTURES[p]} 張` : ''}`
       : f === 'tags'
-        ? `${v.length} 個`
+        ? `${v.length}${l === null ? ' 個' : ` / ${l}`}`
         : l === null
           ? ''
           : `${len(v)} / ${l}`;
   const body =
     f === 'cover'
-      ? `<div class="p-cover" role="group" aria-label="視頻畫面">${FRAMES.slice(0, 7)
+      ? `<div class="p-cover" role="group" aria-label="可以當封面的畫面">${FRAMES[S.work]
+          .slice(0, 7)
           .map(
             (src, i) =>
               `<button type="button" data-act="frame" data-i="${i}" aria-pressed="${v === i}" aria-label="第 ${i + 1} 格"><img src="${src}" alt="" /></button>`,
@@ -193,19 +230,25 @@ function field(p, f) {
           .join('')}</div>`
       : f === 'tags'
         ? `<div class="p-tags">${v.map((t) => `<span>#${esc(t)}</span>`).join('')}</div>`
-        : `<textarea class="p-in ${f === 'title' ? 'p-in--title' : ''}" data-in="${f}" rows="${f === 'title' ? 1 : 3}" aria-label="${name(p, f)}" placeholder="${f === 'title' ? '還沒填' : '介紹這支作品'}">${esc(v)}</textarea>`;
+        : `<textarea class="p-in ${f === 'title' ? 'p-in--title' : ''}" data-in="${f}" rows="${f === 'title' ? 1 : 3}" aria-label="${name(p, f)}" placeholder="${f === 'title' ? '還沒填' : S.work === 'image' ? '寫幾句話介紹這組圖片' : '介紹這支作品'}">${esc(v)}</textarea>`;
   const fits =
     p === 'base' && f !== 'cover'
-      ? `<span class="p-fits num">${W.platforms.map((q) => `<span class="${len(v) > LIMIT[q][f] ? 'todo' : ''}">${pi(q, 14)}${len(v)}/${LIMIT[q][f]}</span>`).join('')}</span>`
+      ? `<span class="p-fits num">${W.platforms
+          .filter((q) => LIMIT[q][f] !== null)
+          .map(
+            (q) =>
+              `<span class="${len(v) > LIMIT[q][f] ? 'todo' : ''}">${pi(q, 14)}${len(v)}/${LIMIT[q][f]}</span>`,
+          )
+          .join('')}</span>`
       : `<span class="num ${l !== null && f !== 'tags' && len(v) > l ? 'todo' : ''}">${count}</span>`;
-  return `<section class="p-card" data-field="${f}"><div class="p-card__h"><span>${name(p, f)}</span>${fits}</div>${body}<div class="p-acts">${acts(p, f)}</div></section>`;
+  return `<section class="p-card" data-field="${f}"><div class="p-card__h"><span>${name(p, f)}</span>${fits}</div>${body}<div class="p-acts">${f === 'cover' && FRAMES[S.work].length < 2 ? '' : acts(p, f)}${f === 'cover' ? '<span class="p-grow"></span><button type="button" class="p-link" data-act="na">更換或裁切…</button>' : ''}${shared(p, f) ? '<span class="p-grow"></span><span class="p-sub">寫進原稿，各平台共用</span>' : ''}</div></section>`;
 }
 function done() {
   if (!LAST) return '';
   return `<p class="p-done" role="status"><span class="ok">${icon('check', 15)}</span>AI 填好 ${LAST.length} 項<button type="button" class="p-link" data-act="undoall">全部撤銷</button></p>`;
 }
 function platforms() {
-  return `<div class="p-plats" role="group" aria-label="平台">${W.platforms
+  return `<div class="p-plats ${W.platforms.length > 2 ? 'p-plats--many' : ''}" role="group" aria-label="平台">${W.platforms
     .map((p) => {
       const list = todo(p);
       const st =
@@ -257,7 +300,7 @@ function check(f) {
 // ---------------- screens ----------------
 function article() {
   const blocks = TEXT.map(([t, v]) => `<${t}>${esc(v)}</${t}>`).join('');
-  const title = S.view === 'article' ? WORKS.article.title : DOC.emptyTitle;
+  const title = blank() ? DOC.emptyTitle : WORKS.article.title;
   if (TEXT.length === 0)
     return `<div class="p-doc"><h1>${title}</h1></div><div class="p-brief"><div class="p-card__h"><span>想寫什麼？</span></div>
       <textarea class="p-in" rows="4" aria-label="想寫什麼" placeholder="補充重點、對象或口氣；不寫也可以，AI 會照標題寫"></textarea>
@@ -274,20 +317,20 @@ function bar() {
     const t = RUN.doc ?? `正在寫${name(x.p, x.f)} · 第 ${RUN.at + 1} 項，共 ${RUN.items.length} 項`;
     return `<div class="p-bar p-bar--run glass" role="status"><i class="p-spin" aria-hidden="true"></i>${t}<button type="button" class="p-link" data-act="stop">停止</button></div>`;
   }
-  if (S.view === 'empty' && TEXT.length === 0) return '';
+  if (isDoc() && TEXT.length === 0) return '';
   if (isDoc())
     return `<button type="button" class="p-bar glass" data-act="doc">${icon('spark', 18)}AI</button>`;
   const n = todo(P).length;
   const rest = P === 'base' ? 0 : need(W.platforms).length;
   if (n + rest === 0) return '';
-  const word = S.view === 'publish' ? 'AI 修好' : 'AI 補齊';
+  const word = S.stage === 'publish' ? 'AI 修好' : 'AI 補齊';
   return `<button type="button" class="p-bar glass" data-act="plan">${icon('spark', 18)}${n ? `${word} ${n} 項` : 'AI 補齊其他平台'}</button>`;
 }
 function sheet() {
   if (!SHEET) return '';
   if (SHEET.kind === 'first')
     return `<div class="p-scrim" data-act="close"></div><div class="p-sheet" role="dialog" aria-label="第一次用 Google Gemini"><h2>第一次用 Google Gemini</h2>
-      <div class="card" style="margin:12px 0"><div class="p-opt">送出<span>${isDoc() ? '正文和標題' : '視頻分析結果、標題、標籤'}</span></div><div class="p-opt">送到<span>Google（Gemini），由 Mac 送出</span></div><div class="p-opt">費用<span class="num">預估 US$0.0006</span></div></div>
+      <div class="card" style="margin:12px 0"><div class="p-opt">送出<span>${material()}</span></div><div class="p-opt">送到<span>Google（Gemini），由 Mac 送出</span></div><div class="p-opt">費用<span class="num">預估 ${price(1)}</span></div></div>
       <p class="p-from">同意後，再用 Google Gemini 就直接執行；換成別家時會再問一次。手機和 Mac 共用這個記錄。</p>
       <button type="button" class="p-go" data-act="yes">同意並${SHEET.label}</button></div>`;
   if (SHEET.kind === 'doc')
@@ -314,16 +357,14 @@ function sheet() {
       .map((f) => ({ p, f, on: todo(p).includes(f) })),
   );
   const chosen = rows.filter((r) => r.on && !SHEET.off.has(`${r.p}/${r.f}`));
-  const say = ({ p, f, on }) =>
-    !on
-      ? '已填，不動'
-      : over(p, f)
-        ? `${size(p, f)} 字縮到 ${LIMIT[p][f]} 字內`
-        : f === 'cover'
-          ? '從視頻挑一格'
-          : LIMIT[p][f] === null
-            ? '寫一段'
-            : `寫一段，${LIMIT[p][f]} 字內`;
+  const look = S.work === 'image' ? '看 3 張圖' : '';
+  const say = ({ p, f, on }) => {
+    if (!on) return '已填，不動';
+    if (over(p, f)) return `${size(p, f)} 字縮到 ${LIMIT[p][f]} 字內`;
+    if (f === 'cover') return '從視頻挑一格';
+    if (f === 'tags') return '挑 3 到 5 個';
+    return shared(p, f) ? `${look}寫一段，寫進原稿` : `${look}寫一段`;
+  };
   return `<div class="p-scrim" data-act="close"></div><div class="p-sheet" role="dialog" aria-label="AI 補齊"><h2>AI 補齊</h2>
     ${P === 'base' ? '<div style="height:12px"></div>' : `<div class="p-seg" role="group" aria-label="範圍"><button type="button" data-act="scope" data-all="0" aria-pressed="${!SHEET.all}">${NAME[P]}</button><button type="button" data-act="scope" data-all="1" aria-pressed="${SHEET.all}">全部平台</button></div>`}
     <div class="card">${rows
@@ -333,22 +374,26 @@ function sheet() {
         return `<button type="button" class="p-opt" role="checkbox" aria-checked="${on}" data-act="pick" data-k="${k}" ${r.on ? '' : 'disabled'}><i>${on ? icon('check', 14) : ''}</i>${SHEET.all ? pi(r.p, 18) : ''}${name(r.p, r.f)}<span>${say(r)}</span></button>`;
       })
       .join('')}</div>
-    <p class="p-from num">參考視頻分析結果、標題、標籤，由 Mac 送到 Google Gemini · 預估 US$${(0.0006 * chosen.length).toFixed(4)}</p>
-    <button type="button" class="p-go" data-act="go" ${chosen.length ? '' : 'disabled'}>開始填 ${chosen.length} 項</button></div>`;
+    <p class="p-from num">參考 ${material()}，由 Mac 送到 ${SEEN ? 'Google Gemini' : 'Google（Gemini，第一次用）'} · 預估 ${price(chosen.length)}</p>
+    <button type="button" class="p-go" data-act="go" ${chosen.length ? '' : 'disabled'}>${SEEN ? '' : '同意並'}開始填 ${chosen.length} 項</button></div>`;
 }
 function screen() {
-  const stage = S.view === 'adapt' || S.view === 'publish' ? S.view : 'create';
-  const title = isDoc() ? (S.view === 'article' ? WORKS.article.title : DOC.emptyTitle) : W.title;
+  const title = isDoc() && blank() ? DOC.emptyTitle : W.title;
   let main;
   if (isDoc()) main = article();
-  else if (S.view === 'publish')
-    main = `${platforms()}<div class="p-h">${pi(P, 20)}發布檢查<small>${todo(P).length ? `還差 ${todo(P).length} 項` : '都好了'}</small></div>${done()}<div class="card">${fieldsOf(P).map(check).join('')}</div>`;
-  else
-    main = `${S.view === 'create' ? `<div class="p-video"><img src="${FRAMES[0]}" alt="視頻" /><i>▶</i></div>` : platforms()}${done()}${fields(
-      P,
-    )
+  else if (S.stage === 'publish')
+    main = `${platforms()}<div class="p-h">${pi(P, 20)}發布檢查<small>${todo(P).length ? `還差 ${todo(P).length} 項` : '都好了'}</small></div>${done()}<div class="card">${fieldsOf(P).map(check).join('')}${P === 'wechat_mp' ? `<div class="p-ck"><span class="p-bad">${icon('xCircle', 20)}</span><div><b>公眾號帳號</b><p>要先在 Mac 連接，才能傳到草稿箱</p></div></div>` : ''}</div>`;
+  else {
+    const top =
+      S.stage === 'adapt'
+        ? platforms()
+        : S.work === 'video'
+          ? `<div class="p-video"><img src="${FRAMES.video[0]}" alt="視頻" /><i>▶</i></div>`
+          : `<section class="p-card"><div class="p-card__h"><span>圖片</span><span class="p-fits num">${W.platforms.map((q) => `<span>${pi(q, 14)}3/${PICTURES[q]}</span>`).join('')}</span></div><div class="p-cover">${FRAMES.image.map((src) => `<button type="button" data-act="na"><img src="${src}" alt="" /></button>`).join('')}<button type="button" class="p-add" data-act="na" aria-label="加入圖片">${icon('plus', 22)}</button></div></section>`;
+    main = `${top}${done()}${fields(P)
       .map((f) => field(P, f))
       .join('')}`;
+  }
   return `<div class="screen"><div class="scroll p-scroll">${main}</div>
     <header class="p-top"><div class="p-nav"><button type="button" class="p-icon" data-act="na" aria-label="返回">${icon('chevronLeft', 22)}</button><b>${title}</b><button type="button" class="p-icon" data-act="na" aria-label="更多">${icon('more', 22)}</button></div>
     <div class="p-seg" role="group" aria-label="工作階段">${[
@@ -358,7 +403,7 @@ function screen() {
     ]
       .map(
         ([v, l]) =>
-          `<button type="button" data-act="stage" data-v="${v}" aria-pressed="${stage === v}">${l}</button>`,
+          `<button type="button" data-act="stage" data-v="${v}" aria-pressed="${S.stage === v}">${l}</button>`,
       )
       .join('')}</div></header>${bar()}${sheet()}</div>`;
 }
@@ -378,14 +423,18 @@ function draw() {
           `<button data-set="${key}" data-v="${v}" aria-pressed="${S[key] === v}">${l}</button>`,
       )
       .join('');
-  $('#ctl').innerHTML =
-    `${row('view', VIEWS)}<hr style="width:100%;border:0" />${row('show', STATES)}<hr style="width:100%;border:0" />${row(
-      'theme',
-      [
-        ['light', '淺色'],
-        ['dark', '深色'],
-      ],
-    )}`;
+  const states = STATES.filter(([v]) => v !== 'empty' || isDoc());
+  $('#ctl').innerHTML = [
+    row('stage', STAGES),
+    row('work', KINDS),
+    row('show', states),
+    row('theme', [
+      ['light', '淺色'],
+      ['dark', '深色'],
+    ]),
+  ]
+    .map((r) => `<div>${r}</div>`)
+    .join('');
 }
 function docRun(say, blocks, note, keep) {
   SHEET = null;
@@ -419,7 +468,7 @@ document.addEventListener('click', (e) => {
   if (act === 'plat') P = el.dataset.p;
   else if (act === 'stage') {
     const keep = D;
-    S.view = el.dataset.v;
+    S.stage = el.dataset.v;
     S.show = 'idle';
     reset();
     D = keep;
@@ -460,10 +509,10 @@ document.addEventListener('click', (e) => {
   else if (act === 'more')
     return gate(() => docRun('正在接著往下寫', DOC.more, MORE, TEXT), '往下寫');
   else if (act === 'docundo') {
-    TEXT = S.view === 'article' ? DOC.article : [];
+    TEXT = blank() ? [] : DOC.article;
     NOTE = null;
   } else if (act === 'adapt') {
-    S.view = 'adapt';
+    S.stage = 'adapt';
     S.show = 'plan';
     reset();
   } else SHEET = null;

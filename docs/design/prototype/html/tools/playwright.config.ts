@@ -6,7 +6,12 @@ import { defineConfig } from '@playwright/test';
  */
 export default defineConfig({
   testDir: '.',
-  testMatch: ['app-capture.spec.ts', 'relay-capture.spec.ts', 'ai-capture.spec.ts'],
+  testMatch: [
+    'app-capture.spec.ts',
+    'relay-capture.spec.ts',
+    'ai-capture.spec.ts',
+    'ai-phone-serve.spec.ts',
+  ],
   outputDir: '../../../../../tmp/playwright-qc212',
   workers: 1,
   use: { trace: 'off' },

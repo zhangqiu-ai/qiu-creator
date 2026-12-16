@@ -510,3 +510,22 @@
 .p-opt > span {
   margin-left: 4px;
 }
+
+.p-plats--many .p-plat {
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 76px;
+  padding: 0 4px;
+  text-align: center;
+}
+.p-cover .p-add {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--ink3);
+  color: var(--ink2);
+}
+.p-bad {
+  color: var(--bad);
+}
