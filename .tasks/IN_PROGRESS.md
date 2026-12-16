@@ -1,3 +1,15 @@
+## QC-272: 首頁推薦卡片快速滑動時錯亂
+
+**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** frontend, mobile
+
+後面的卡片蓋住問候語，最前面那張底框被壓扁。疑為動畫途中量到的高度被當成收合高度，待重現證實。
+
+## QC-271: 準備作品庫的隔離測試副本
+
+**Priority:** P0 | **Assignee:** qc-release | **Tags:** backend
+
+AI 真實實操用。對原件只讀；副本切斷推播、外出連線、發布帳號與外部資料夾後才能啟動。
+
 ## QC-265: 盤查創作、適配、發布的 AI 功能缺口
 
 **Priority:** P0 | **Assignee:** qc-test | **Tags:** frontend, backend
@@ -10,23 +22,13 @@
 
 影片分析納入素材；超限自動重寫，仍超限不寫入；各欄填入、優化、縮短；可一次填多個平台。併入 QC-083。
 
-## QC-267: 查證四個平台的發布規則
-
-**Priority:** P1 | **Assignee:** qc-bugfix | **Tags:** backend
-
-現有上限是未查證的參考值，逐項補官方來源。
-
 ## QC-268: 創作、適配、發布完整 AI 體驗原型與實作
 
 **Priority:** P0 | **Assignee:** qc-prototype → qc-frontend | **Tags:** prototype, frontend, mobile
 
 每個欄位旁直接有 AI 按鈕、一鍵補齊、發布檢查就地修正。原型經使用者看過後實作。
 
-## QC-269: 手機作品庫對齊 Bot 頁與 ChatGPT
-
-**Priority:** P1 | **Assignee:** qc-frontend | **Tags:** frontend, mobile
-
-浮動玻璃頁首、頂部與底部漸層模糊、卡片精簡；單欄與兩欄封面牆兩版供使用者選。
+Mac 適配頁原型已核准（PT-20261216-001），qc-frontend 施工中；創作、發布與手機版原型製作中。
 
 ## QC-033: Mac 生產可用實機驗收
 

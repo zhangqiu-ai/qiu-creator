@@ -1,5 +1,4 @@
 import type { Tabs } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect, useRef, useState } from 'react';
 import { Keyboard, Platform, StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -22,9 +21,10 @@ import {
   tabIndexAt,
 } from '../lib/tabLens';
 import { useReducedMotion } from '../lib/useReducedMotion';
-import { CHAT_METRICS, chatPalette } from '../theme/chatPalette';
+import { CHAT_METRICS } from '../theme/chatPalette';
 import { useTheme } from '../theme/theme';
 import { useReduceTransparency } from './LiquidGlassView';
+import { ProgressiveBlurOverlay } from './ProgressiveBlurOverlay';
 
 export type LiquidGlassTabBarProps = Parameters<
   NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>
@@ -32,6 +32,12 @@ export type LiquidGlassTabBarProps = Parameters<
 
 export const TAB_BAR_CLEARANCE = 76;
 export const tabClearance = (bottom: number) => 48 + Math.max(bottom - 10, 6);
+
+/** How far the blur under the bar reaches above it. */
+export const DOCK_VEIL_RISE = 44;
+
+/** Their composer floats over the bar, and one veil behind both is theirs (AiBotScreen). */
+const COMPOSER_TABS: readonly string[] = ['index', 'ai-bot'];
 
 const TRACK_HEIGHT = CHAT_METRICS.tabPillHeight + 4;
 
@@ -56,7 +62,6 @@ export function LiquidGlassTabBar({
   } = useTheme();
   const reduced = useReducedMotion();
   const reduceTransparency = useReduceTransparency();
-  const chat = chatPalette(isDark);
   const count = state.routes.length;
   const [width, setWidth] = useState(0);
   const [hidden, setHidden] = useState(Keyboard.isVisible());
@@ -178,7 +183,7 @@ export function LiquidGlassTabBar({
     transform: [{ translateY: interpolate(visible.value, [0, 1], [28, 0]) }],
   }));
 
-  const inactive = isDark ? 'rgba(255, 255, 255, 0.56)' : 'rgba(13, 13, 13, 0.5)';
+  const inactive = isDark ? 'rgba(255, 255, 255, 0.72)' : 'rgba(13, 13, 13, 0.64)';
   const activeColor = isDark ? '#FFFFFF' : colors.ink;
 
   return (
@@ -188,12 +193,13 @@ export function LiquidGlassTabBar({
       importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
       style={[styles.dock, { height: tabClearance(insets.bottom) }, dockStyle]}
     >
-      <LinearGradient
-        pointerEvents="none"
-        colors={[`${chat.canvas}00`, `${chat.canvas}D9`, chat.canvas]}
-        locations={[0, 0.45, 1]}
-        style={StyleSheet.absoluteFill}
-      />
+      {!COMPOSER_TABS.includes(state.routes[state.index]?.name ?? '') && (
+        <ProgressiveBlurOverlay
+          edge="bottom"
+          dock
+          height={tabClearance(insets.bottom) + DOCK_VEIL_RISE}
+        />
+      )}
       <GestureDetector gesture={gesture}>
         <View
           accessibilityRole="tablist"
