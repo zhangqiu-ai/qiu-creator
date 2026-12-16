@@ -184,10 +184,10 @@ test('v2 作品外框：三模式、檢查器、狀態列、⌥⌘K、側欄項�
     );
     // QC-215: the form is the workspace; the original is a reference opened from 查看原稿.
     await expect(pane(page).locator('main')).toBeHidden();
-    // The title is over 小紅書's 20: its tab says so with an icon, not a coloured dot.
-    await expect(
-      platbar.getByRole('tab', { name: /小紅書/ }).getByRole('img', { name: '超出上限' }),
-    ).toBeVisible();
+    // The title is over 小紅書's 20: its tab counts it and names it in words (QC-268), no dot.
+    const redbook = platbar.getByRole('tab', { name: /小紅書/ });
+    await expect(redbook).toContainText('差 2 項');
+    await expect(redbook).toHaveAttribute('title', /標題.*超.*\d+ 字/);
     // QC-203: the status bar does not repeat the platforms; the tab above is where 小紅書 says it.
     await expect(status(page)).not.toContainText('小紅書');
     await expect(status(page).locator('[data-platform-icon]')).toHaveCount(0);
