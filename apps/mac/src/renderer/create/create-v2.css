@@ -117,6 +117,12 @@
 .cr-note[data-tone='bad'] > svg {
   color: var(--ui-status-error);
 }
+.cr-note[data-tone='plain'] {
+  background: color-mix(in srgb, var(--ui-text-muted) 10%, transparent);
+}
+.cr-note[data-tone='plain'] > svg {
+  color: var(--ui-text-muted);
+}
 .cr-note__gaps {
   color: var(--ui-status-warning);
   font-weight: 600;

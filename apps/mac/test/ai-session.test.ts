@@ -445,7 +445,38 @@ describe('RewriteSession', () => {
     provider.replies.push(PARA);
     await rewrite.generate({ mode: 'polish', range: paraRange });
     await until(() => rewrite.snapshot.notice !== null, 'no-change notice');
-    expect(rewrite.snapshot).toMatchObject({ phase: 'idle', notice: '這次沒有產生修改' });
+    expect(rewrite.snapshot).toMatchObject({
+      phase: 'idle',
+      nothing: 'unchanged',
+      notice: '這次沒有產生修改',
+    });
     expect((await client.works.get(work.id)).markdown).toBe(MD);
+    rewrite.dismiss();
+    expect(rewrite.snapshot).toMatchObject({ nothing: null, notice: null });
+  });
+
+  it('an article with nothing to add is an answer, not a failure (QC-268)', async () => {
+    await ready();
+    const { rewrite } = open();
+    const read = client.ai.job.bind(client.ai);
+    vi.spyOn(client.ai, 'job').mockImplementation(async (id) => {
+      const job = await read(id);
+      return job.status === 'failed' ? { ...job, error_code: 'nothing_to_add' } : job;
+    });
+    provider.replies.push(' ');
+    await rewrite.generate({ mode: 'continue', targetChars: 300, range: null });
+    await until(() => rewrite.snapshot.nothing !== null, 'the answer');
+    expect(rewrite.snapshot).toMatchObject({
+      phase: 'idle',
+      nothing: 'finished',
+      failure: null,
+      done: null,
+    });
+    expect((await client.works.get(work.id)).markdown).toBe(MD);
+    // Asking again starts over.
+    provider.replies.push('第三段。');
+    await rewrite.retry();
+    expect(rewrite.snapshot.nothing).toBeNull();
+    await until(() => rewrite.snapshot.done !== null, 'the write');
   });
 });

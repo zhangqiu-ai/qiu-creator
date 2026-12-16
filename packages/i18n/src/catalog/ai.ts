@@ -88,6 +88,7 @@ export const ai = defineMessages({
     failInvalidOutput: '結果格式無法解析',
     failFileProcessing: 'Gemini 處理影片失敗',
     failSourceUnavailable: '素材檔案找不到',
+    nothingToAdd: 'AI 認為這篇已經寫完，沒有要接的內容。原稿沒有變動。',
     failCredentialChanged: '中轉站設定已變更，請手動重試',
     relayCompany: '你設定的 New API 中轉站',
     noticeCloudProvider:
@@ -404,6 +405,7 @@ export const ai = defineMessages({
     failInvalidOutput: '结果格式无法解析',
     failFileProcessing: 'Gemini 处理视频失败',
     failSourceUnavailable: '素材文件找不到',
+    nothingToAdd: 'AI 认为这篇已经写完，没有要接的内容。原稿没有变动。',
     failCredentialChanged: '中转站设置已更改，请手动重试',
     relayCompany: '你设置的 New API 中转站',
     noticeCloudProvider:
@@ -713,6 +715,8 @@ export const ai = defineMessages({
     failInvalidOutput: 'Can’t read the result',
     failFileProcessing: 'Gemini couldn’t process the video',
     failSourceUnavailable: 'The asset file is missing',
+    nothingToAdd:
+      'AI thinks this article is finished, with nothing to add. Your text has not changed.',
     failCredentialChanged: 'The New API relay settings changed; retry it yourself',
     relayCompany: 'your New API relay',
     noticeCloudProvider:

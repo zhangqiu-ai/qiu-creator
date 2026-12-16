@@ -91,9 +91,10 @@ test('v2 對話記錄寫按下的指令；改回一樣的字說沒有改動（QC
   upstream.script('anthropic', reply('阳台番茄记'));
   await panel(page).locator('.yj-qa').getByRole('button', { name: '/縮短標題' }).click();
   await expect(panel(page).locator('.yj-u__cmd')).toHaveCount(2);
-  const same = panel(page).locator('[data-result="unchanged"]');
-  await expect(same).toContainText('沒有改動');
-  await expect(same.getByRole('button')).toHaveCount(0);
+  // The server says so itself and writes nothing: no second result, and nothing to undo in it.
+  await expect(panel(page).getByText('小红书标题没有改动')).toBeVisible();
+  await expect(panel(page).locator('[data-result]')).toHaveCount(1);
+  await expect(panel(page).getByRole('button', { name: '復原' })).toHaveCount(1);
   await shot(page, 'unchanged');
   expect((await c.variants.get(work.id, 'xiaohongshu')).title).toBe('阳台番茄记');
 });

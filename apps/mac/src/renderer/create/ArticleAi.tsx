@@ -94,6 +94,8 @@ type Pop =
   | { kind: 'picture'; anchor: HTMLElement; at: number }
   | { kind: 'tone'; anchor: HTMLElement };
 
+const NOTE_ICON = { ok: 'check', plain: 'info', bad: 'alert' } as const;
+
 export interface ArticleAi {
   busy: boolean;
   /** The toolbar's 「AI ▾」, or 停止 while something is written. */
@@ -314,7 +316,7 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
 
   const said = ((): {
     text: string;
-    tone: 'run' | 'ok' | 'bad';
+    tone: 'run' | 'ok' | 'plain' | 'bad';
     undo?: boolean;
     again?: () => void;
     apply?: () => void;
@@ -325,6 +327,10 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
     if (drawing) return { text: t('create.drawing'), tone: 'run' };
     if (rewriting && !host.inPlace)
       return { text: t(kind === 'goOn' ? 'create.goingOn' : 'create.rewriting'), tone: 'run' };
+    // Wherever it was asked from, the selection's bar too: this is where its results are said.
+    if (rewrite?.nothing === 'unchanged') return { text: t('create.unchanged'), tone: 'plain' };
+    if (rewrite?.nothing === 'finished')
+      return { text: t('ai.nothingToAdd'), tone: 'plain', again: runGoOn };
     if (kind === null) return null;
     if (stopped) return { text: t('create.stopped'), tone: 'ok' };
     if (kind === 'draft') {
@@ -387,7 +393,7 @@ export function useArticleAi(host: ArticleAiHost): ArticleAi {
       {said.tone === 'run' ? (
         <span className="spin fill-spin" aria-hidden="true" />
       ) : (
-        <Icon name={said.tone === 'bad' ? 'alert' : 'check'} size={13} />
+        <Icon name={NOTE_ICON[said.tone]} size={13} />
       )}
       <span>
         {said.text}

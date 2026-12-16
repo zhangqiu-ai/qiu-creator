@@ -134,4 +134,77 @@ describe('MarkdownEditor selection range', () => {
     expect(ref.current?.selectionRect()).not.toBeNull();
     m.unmount();
   });
+
+  describe('counts only the blocks with something selected (QC-268)', () => {
+    const setup = async (md: string) => {
+      const ref = createRef<MarkdownEditorHandle>();
+      const m = await mount(<MarkdownEditor ref={ref} markdown={md} onChange={() => undefined} />);
+      const root = m.container.querySelector('.qc-md-editor__content') as Element;
+      const text = (block: number, last = false): Text => {
+        const walk = document.createTreeWalker(
+          root.children[block] as Element,
+          NodeFilter.SHOW_TEXT,
+        );
+        let found = walk.nextNode();
+        for (let n = found; last && n !== null; n = walk.nextNode()) found = n;
+        return found as Text;
+      };
+      const pick = (from: [Node, number], to: [Node, number]): string | null => {
+        const range = document.createRange();
+        range.setStart(...from);
+        range.setEnd(...to);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+        const r = ref.current?.getSelectionRange() ?? null;
+        return r === null ? null : md.slice(r.start, r.end);
+      };
+      return { m, root, text, pick };
+    };
+    const FIRST = '第一段，**粗體**和[連結](https://example.com)。';
+    const LIST = '- 清單一\n- 清單二';
+
+    it('a triple click, ending at the start of the next block', async () => {
+      const { m, root, text, pick } = await setup(MD);
+      // As Chromium leaves it, and as Lexical puts it a moment later.
+      expect(pick([text(1), 0], [root.children[2] as Element, 0])).toBe(FIRST);
+      expect(pick([text(1), 0], [text(2), 0])).toBe(FIRST);
+      expect(pick([text(0), 0], [text(1), 0])).toBe('# 標題');
+      // The next block is a list, then the block itself is one.
+      expect(pick([text(2), 0], [text(3), 0])).toBe('第二段。');
+      expect(pick([text(3), 0], [text(3, true), 0])).toBe(LIST);
+      m.unmount();
+    });
+
+    it('a drag from the very end of the block before', async () => {
+      const { m, text, pick } = await setup(MD);
+      const end = text(1, true);
+      expect(pick([end, end.length], [text(2), 3])).toBe('第二段。');
+      m.unmount();
+    });
+
+    it('two blocks really selected, and a list item with the paragraph before it', async () => {
+      const { m, root, text, pick } = await setup(MD);
+      expect(pick([text(1), 2], [text(2), 1])).toBe(`${FIRST}\n\n第二段。`);
+      expect(pick([text(2), 1], [text(3), 1])).toBe(`第二段。\n\n${LIST}`);
+      expect(pick([root, 0], [root, 2])).toBe(`# 標題\n\n${FIRST}`);
+      m.unmount();
+    });
+
+    it('only the break between two blocks is a caret in the first', async () => {
+      const { m, text, pick } = await setup(MD);
+      const end = text(1, true);
+      expect(pick([end, end.length], [text(2), 0])).toBe(FIRST);
+      m.unmount();
+    });
+
+    it('a picture is something selected, though it has no text', async () => {
+      const md = '第一段。\n\n![圖](https://example.com/a.png)\n\n第二段。\n';
+      const { m, root, text, pick } = await setup(md);
+      const image = '![圖](https://example.com/a.png)';
+      expect(pick([text(0), 0], [root.children[1] as Element, 0])).toBe('第一段。');
+      expect(pick([text(0), 0], [text(2), 0])).toBe(`第一段。\n\n${image}`);
+      m.unmount();
+    });
+  });
 });

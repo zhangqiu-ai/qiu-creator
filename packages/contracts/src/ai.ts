@@ -374,6 +374,8 @@ export const AiFailureCodeSchema = z.enum([
   'file_processing_failed',
   /** The source asset is gone or unreadable when the job runs (QC-023). */
   'source_unavailable',
+  /** 接著往下寫 found the article finished: there is nothing to write after it (QC-268). */
+  'nothing_to_add',
   /** The New API endpoint or key changed after the job was queued; retry it by hand (QC-043). */
   'credential_changed',
   'unknown',
