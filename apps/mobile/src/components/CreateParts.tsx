@@ -375,7 +375,7 @@ const styles = StyleSheet.create({
   pending: { borderRadius: 14, borderWidth: 1, padding: 12, gap: 8, marginBottom: 12 },
   pendingRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 4 },
   pendingBtn: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
-  note: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 28 },
+  note: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 28, marginBottom: 8 },
   noteText: { flexShrink: 1, fontSize: 14 },
   noteUndoBtn: { flexShrink: 0 },
   noteUndo: { fontSize: 14, fontWeight: '600' },
