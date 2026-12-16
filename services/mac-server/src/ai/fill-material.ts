@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   FILL_MAX_IMAGES,
   VideoUnderstandingResultSchema,
+  isUntitled,
   type FillMaterial,
   type NoMaterialDetails,
   type VideoUnderstandingResult,
@@ -41,11 +42,6 @@ const clock = (seconds: number): string => {
   const s = Math.round(seconds);
   return `${String(Math.floor(s / 60))}:${String(s % 60).padStart(2, '0')}`;
 };
-
-/** What the app calls a work nobody has named yet. */
-const UNTITLED = new Set(['', '未命名', '未命名作品', 'untitled', 'untitled work']);
-
-export const isUntitled = (title: string): boolean => UNTITLED.has(title.trim().toLowerCase());
 
 /**
  * Collects everything a work has: its text or description, an analysis of its

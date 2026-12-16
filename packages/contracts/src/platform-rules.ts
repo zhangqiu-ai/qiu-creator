@@ -42,7 +42,10 @@ export interface PlatformFieldRule {
 export interface PlatformRules {
   /** The platform's voice, as told to the AI. Editorial guidance. */
   style: string;
-  /** What this platform’s version is about, so the four are not one text reworded. Editorial guidance. */
+  /**
+   * Where this platform’s version comes at the work’s main point from, so the four are not one
+   * text reworded. Every one of them says the main point. Editorial guidance.
+   */
   focus: string;
   title: PlatformFieldRule;
   /** 摘要 (公眾號) or 描述 (抖音, 視頻號); null where the platform has none (小紅書: its text is the body). */
@@ -68,7 +71,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   xiaohongshu: {
     style:
       '像真實使用者在分享自己的做法：第一人稱、口語、具體。先說遇到的情況或得到的結果，再說怎麼做。可以用一兩個 emoji，不要每句都放',
-    focus: '作者自己的經歷：原本卡在哪裡，後來怎麼了',
+    focus: '從作者自己的經歷說主賣點：原本卡在哪裡，後來怎麼了',
     title: {
       min: null,
       max: 20,
@@ -83,7 +86,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   },
   wechat_mp: {
     style: '像可靠的作者寫給願意花幾分鐘讀完的讀者：完整、克制、有資訊量，不用 emoji',
-    focus: '為什麼這樣做：原本的做法有什麼問題，這個做法的關鍵和限制在哪裡；不列操作步驟',
+    focus: '從為什麼這樣做說主賣點：原本的做法有什麼問題，這個做法的關鍵和限制在哪裡；不列操作步驟',
     title: {
       min: null,
       // 64 in the editor, 32 in the draft API; 貼圖 show 20.
@@ -107,7 +110,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   },
   douyin: {
     style: '短、直接、有節奏：第一句就說出看點或結果，句子短，像在對鏡頭說話',
-    focus: '一個最有反差的數字或畫面，只講和它有關的那一個動作，其他步驟都不提',
+    focus: '從主賣點最有反差的結果、數字或畫面切入，只講和它有關的那一個動作，其他步驟都不提',
     title: {
       min: null,
       // 30 for videos; publishing tools agree on 20 for picture posts.
@@ -131,7 +134,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
   wechat_channels: {
     style: '像轉給朋友和同事看的推薦：平實、可信，不用網路流行語',
     focus:
-      '一個具體的提醒：素材裡踩過的坑、容易忽略的一步或不適用的情況；沒有就講最值得照做的一個習慣',
+      '像推薦給同事：先說主賣點能幫上什麼忙，再補一個素材裡的具體提醒（踩過的坑、容易忽略的一步）；提醒只是補充，不能取代主賣點',
     title: {
       min: 6,
       max: 16,
@@ -148,7 +151,7 @@ export const PLATFORM_RULES: Readonly<Record<Platform, PlatformRules>> = {
       max: 1000,
       basis: 'conflicting',
       target: [40, 120],
-      format: '兩到三句平實的話，像提醒朋友一件事；不要寫成內容簡介或課程介紹',
+      format: '兩到三句平實的話，第一句就說到主賣點；不要寫成內容簡介或課程介紹',
     },
     body: { max: 1000, basis: 'conflicting', format: 'plain' },
     tags: { min: null, max: null, basis: 'unknown', target: [3, 5], format: TAGS },

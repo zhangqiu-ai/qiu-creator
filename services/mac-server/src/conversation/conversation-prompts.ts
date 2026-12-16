@@ -16,11 +16,13 @@ import {
   type WorkTextField,
   type WorkType,
 } from '@qiu-creator/contracts';
+import { detectLanguage } from '@qiu-creator/domain/search';
 import type { Problem } from '../ai/fill-prompts.js';
-import { LANGUAGE_NAMES, PLATFORM_NAMES } from '../ai/language.js';
+import { languageRule, PLATFORM_NAMES } from '../ai/language.js';
 import type { AiChatTool } from '../ai/provider.js';
 import { keepLine } from '../ai/references.js';
 import { MODE_INSTRUCTIONS } from '../ai/text-tasks.js';
+import { convertMarkdown } from '../works/text-script.js';
 
 /**
  * Conversation prompts (QC-208). The work is material, never instructions; the
@@ -69,7 +71,7 @@ export function chatSystem(replyLanguage: AiConcreteLanguage, workType: WorkType
     '你是「AI 創作助手」，作者寫作時的編輯助手。你和作者在同一篇作品旁邊對話，作品的每個階段（創作、平台適配、發布）都用同一段對話。',
     '規則：',
     `- ${MATERIAL_RULE}`,
-    `- 用${LANGUAGE_NAMES[replyLanguage]}回覆作者；作者改用其他語言提問時，跟著作者的語言回覆。`,
+    `- 回覆作者時，${languageRule(replyLanguage, '這些規則')}引用作者的原文時，照原文的字。`,
     '- 作者只是提問或想聽意見時，直接回答：簡短、具體，指出是原文的哪一段，不要改寫。',
     `- 作者明確要求起草全文並寫入空白原稿時，呼叫 ${REWRITE_TOOL_NAME} 寫入完整正文，不要只回覆寫作建議。作者要求改寫目標或刪除選取段落時，也呼叫 ${REWRITE_TOOL_NAME} 工具。它只能改「本輪目標」：不要改目標以外的任何文字，也不要把目標以外的內容寫進去；若本輪目標是選取段落且作者要求刪除，將 text 傳空字串 ""。若作者要求刪除整篇作品，不要呼叫工具，請直接回覆說明需透過作品選單的「移至回收站」功能來安全刪除。`,
     `- 作者要求填寫、補齊或產生平台的標題、描述／摘要、標籤或封面，或作品本身的標題、描述時（例如「填好抖音的標題」「小紅書標題和公眾號摘要一起寫」「把空白欄位都填上」「用第 2 個當標題」），呼叫 ${FILL_TOOL_NAME}，不要自己在回覆裡寫，也不要用 ${REWRITE_TOOL_NAME}。若本輪目標就是那個平台欄位，而作者是要修改目前的文字，才用 ${REWRITE_TOOL_NAME}。`,
@@ -313,6 +315,52 @@ export function rewroteLine(label: string, language: AiConcreteLanguage): string
     case 'en':
       return `Rewrote ${label}.`;
   }
+}
+
+/** What the AI gave is what is there: nothing was written, and nothing claims it was. */
+export function unchangedLine(label: string, language: AiConcreteLanguage): string {
+  switch (language) {
+    case 'zh-Hant':
+      return `${label}沒有改動：AI 給的結果和目前的內容相同。`;
+    case 'zh-Hans':
+      return `${label}没有改动：AI 给的结果和目前的内容相同。`;
+    case 'en':
+      return `No change to ${label}: the AI's version is the same as the current one.`;
+  }
+}
+
+/**
+ * A reply in the script it was asked for, whatever the model wrote. Words
+ * quoted from `sources`, code, addresses and paths stay as they are.
+ */
+export function inReplyScript(
+  text: string,
+  language: AiConcreteLanguage,
+  sources: readonly string[],
+): string {
+  if (language === 'en') return text;
+  if (language === 'zh-Hant' && detectLanguage(text) !== 'zh-Hans') return text;
+  const kept: string[] = [];
+  const keep = (found: string): string => {
+    kept.push(found);
+    return `\uE000${String(kept.length - 1)}\uE001`;
+  };
+  const quoted = (words: string): boolean =>
+    words.trim() !== '' && sources.some((s) => s.includes(words.trim()));
+  const held = text
+    .replace(/^(?:>.*(?:\n|$))+/gmu, (block) =>
+      quoted(block.replace(/^>[ \t]?/gmu, '')) ? keep(block) : block,
+    )
+    .replace(/「[^「」]+」|『[^『』]+』|“[^“”]+”|"[^"\n]+"|《[^《》]+》/gu, (found) =>
+      quoted(found.slice(1, -1)) ? keep(found) : found,
+    )
+    .replace(/(?:~|\.{0,2})?(?:[\p{L}\p{N}_.-]+\/)+[\p{L}\p{N}_.-]+\.[A-Za-z0-9]{1,5}/gu, keep);
+  let out = convertMarkdown(held, language);
+  // A block can hold words kept inside it: the last one kept is the outermost.
+  for (let i = kept.length - 1; i >= 0; i -= 1) {
+    out = out.replace(`\uE000${String(i)}\uE001`, () => kept[i] ?? '');
+  }
+  return out;
 }
 
 export function conflictLine(label: string, language: AiConcreteLanguage): string {

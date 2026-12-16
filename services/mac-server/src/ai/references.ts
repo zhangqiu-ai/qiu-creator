@@ -167,8 +167,19 @@ function leaveFor(words: string, kind: keyof typeof NOUNS, list: readonly Refere
   return leave;
 }
 
-const asksToDelete = (words: string): boolean =>
+/** The author asks for something to go, whatever it is. */
+export const asksToDelete = (words: string): boolean =>
   clausesOf(words).some((c) => REMOVE.test(c) && !QUESTION.test(c) && !KEEP.test(c));
+
+const SHORTEN =
+  /縮短|缩短|精簡|精简|簡短|简短|短一?[點点些]|[寫写改]短|\b(?:shorten|shorter|condense|tighten|trim)\b/iu;
+/** A length, a digest or one part of it: most of the text is meant to go. */
+const DIGEST =
+  /[0-9０-９一二兩两三四五六七八九十百千]\s*(?:個|个)?[字句段行]|摘要|總結|总结|濃縮|浓缩|大綱|大纲|只[要留保剩]|\b(?:summar\w+|outline|only|\d+ (?:words|characters|sentences))\b/iu;
+
+/** The author wants it shorter, and did not ask for parts to go. */
+export const asksToShorten = (words: string): boolean =>
+  SHORTEN.test(words) && !DIGEST.test(words) && !asksToDelete(words);
 
 /** The section a reference is in was asked to go, and went: its heading and all its words. */
 function sectionGone(before: string, offset: number, after: string): boolean {

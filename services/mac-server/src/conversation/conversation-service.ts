@@ -50,12 +50,15 @@ import {
   type WorkType,
 } from '@qiu-creator/contracts';
 import { bodyStart, parseWorkSource } from '@qiu-creator/domain';
+import { detectLanguage } from '@qiu-creator/domain/search';
 import { z } from 'zod';
-import { redoLine, referenceChanges } from '../ai/references.js';
+import { droppedParts, droppedSections, partsLine } from '../ai/content.js';
+import { grounded } from '../ai/grounds.js';
+import { asksToDelete, asksToShorten, redoLine, referenceChanges } from '../ai/references.js';
 import type { AiService, AiTaskExecutor } from '../ai/ai-service.js';
 import type { AuthorWords, ExtractAiService } from '../ai/extract-tasks.js';
 import type { Problem } from '../ai/fill-prompts.js';
-import { LANGUAGE_NAMES, resolveLanguage } from '../ai/language.js';
+import { LANGUAGE_NAMES, prose, resolveLanguage } from '../ai/language.js';
 import { builtinRewriteMode, expandPrompt, type PromptService } from '../ai/prompt-service.js';
 import {
   isAbort,
@@ -90,8 +93,10 @@ import {
   overTargetLine,
   referencesLine,
   fullBodyDeleteNotAllowedLine,
+  inReplyScript,
   rewriteTool,
   rewroteLine,
+  unchangedLine,
   targetBlock,
   targetLabel,
   workContext,
@@ -386,9 +391,10 @@ export class ConversationService {
       });
     }
     const { language } = resolveLanguage({
-      request: req.language ?? 'follow',
-      preference: 'follow',
-      source: req.text,
+      request: req.language,
+      preference: this.ai.outputLanguage(),
+      // A message too short to tell is answered in the language of the work.
+      source: detectLanguage(req.text) === null ? prose(base.slice(bodyStart(base))) : req.text,
       interfaceLanguage: req.interface_language,
     });
     const now = new Date().toISOString();
@@ -816,9 +822,26 @@ export class ConversationService {
               emptied: text === '',
             });
       };
+      // Parts that shortening took out whole: asked again once, not refused.
+      const shortens = command?.name === 'shorten' ? !asksToDelete(words) : asksToShorten(words);
+      const partsOf = (r: AiChatResult): string[] => {
+        const text = shortens ? this.bodyText(base, target, rewritten(r, command !== null)) : null;
+        if (text === null || text === '') return [];
+        const before =
+          target.scope === 'range' ? base.slice(target.range.start, target.range.end) : base;
+        return isTypedWork(this.works.get(workId).type)
+          ? droppedParts(before, text)
+          : droppedSections(before, text);
+      };
       lost = changesOf(result);
-      if (lost !== null && !first.again) {
-        const redone = await this.redo(ctx, request, command !== null, reply, events, lost);
+      const parts = partsOf(result);
+      if ((lost !== null || parts.length > 0) && !first.again) {
+        const before = this.live.get(reply.id) ?? '';
+        const wrong = [
+          ...(lost === null ? [] : [redoLine(lost)]),
+          ...(parts.length === 0 ? [] : [partsLine(parts)]),
+        ].join('\n\n');
+        const redone = await this.redo(ctx, request, command !== null, reply, events, wrong);
         if (stopped()) return result;
         if (redone !== null) {
           const usage = {
@@ -827,16 +850,64 @@ export class ConversationService {
           };
           // An answer without a rewrite does not replace the one there is.
           if (rewritten(redone, command !== null) === null) result = { ...result, usage };
-          else {
+          else if (lost === null && changesOf(redone) !== null) {
+            // The first one may be written; this one may not.
+            this.live.set(reply.id, before);
+            this.saveText(reply.id, before);
+            result = { ...result, usage };
+          } else {
             result = { ...redone, usage };
             lost = changesOf(result);
           }
         }
       }
+      const expanded = command?.name === 'expand' ? rewritten(result, true) : null;
+      if (expanded !== null) {
+        // 補細節 says new things: only what the author gave (`grounds.ts`).
+        const usage = { ...result.usage };
+        const title = this.works.get(workId).title;
+        const text = await grounded(
+          expanded,
+          base,
+          [title, author.text, base].join('\n'),
+          async (check) => {
+            try {
+              const said = await this.ai.generateText(
+                ctx.job.provider,
+                {
+                  ...check,
+                  model: ctx.job.model,
+                  maxOutputTokens: retryLimit(request.maxOutputTokens),
+                  signal: ctx.signal,
+                },
+                ctx.apiKey,
+                ctx.baseUrl,
+              );
+              usage.input_tokens += said.usage.input_tokens;
+              usage.output_tokens += said.usage.output_tokens;
+              return said.finish === 'max_tokens' ? null : said.text;
+            } catch (err) {
+              if (isAbort(err, ctx.signal)) throw err;
+              return null;
+            }
+          },
+        );
+        if (stopped()) return result;
+        result = { ...result, text, usage };
+        lost = changesOf(result);
+      }
     }
 
     // What to write: a command's whole output, or the tool's input.
-    const said = command === null ? (this.live.get(reply.id) ?? result.text).trim() : '';
+    const said =
+      command === null
+        ? inReplyScript((this.live.get(reply.id) ?? result.text).trim(), language, [
+            base,
+            current,
+            this.works.get(workId).title,
+            ...request.messages.flatMap((m) => (m.role === 'user' ? [m.text] : [])),
+          ])
+        : '';
     if (command === null && result.toolName === FILL_TOOL_NAME) {
       return this.fill(ctx, reply, result, asked, language);
     }
@@ -907,6 +978,13 @@ export class ConversationService {
             ? rewrite.join('')
             : rewrite;
       const fitted = await this.extract.fit(ctx, workId, target.platform, target.field, value);
+      const same = (Array.isArray(fitted.value) ? fitted.value.join('\n') : fitted.value).trim();
+      if (same === current.trim()) {
+        this.finishReply(reply, { status: 'done', text: unchangedLine(label, language) });
+        usage.input_tokens += fitted.usage.input_tokens;
+        usage.output_tokens += fitted.usage.output_tokens;
+        return { ...result, usage };
+      }
       marked = fitted.refused ? null : fitted.violation;
       usage.input_tokens += fitted.usage.input_tokens;
       usage.output_tokens += fitted.usage.output_tokens;
@@ -918,6 +996,14 @@ export class ConversationService {
           text: overLimitLine(label, fitted.violation, last, language),
         });
         return { ...result, usage };
+      }
+    }
+    if (target.kind === 'body') {
+      const given = Array.isArray(rewrite) ? rewrite.join('\n') : rewrite;
+      const text = this.bodyText(base, target, given) ?? given;
+      if (text !== '' && this.splice(base, target, text).markdown.trim() === base.trim()) {
+        this.finishReply(reply, { status: 'done', text: unchangedLine(label, language) });
+        return result;
       }
     }
     const outcome =
@@ -1001,7 +1087,7 @@ export class ConversationService {
     rewrites: boolean,
     reply: MessageRow,
     events: AiChatEvents,
-    lost: ReferenceChanges,
+    wrong: string,
   ): Promise<AiChatResult | null> {
     const said = this.live.get(reply.id) ?? '';
     const last = request.messages.at(-1);
@@ -1015,7 +1101,7 @@ export class ConversationService {
           ...request,
           messages: [
             ...request.messages.slice(0, -1),
-            { ...last, text: `${last.text}\n\n${redoLine(lost)}` },
+            { ...last, text: `${last.text}\n\n${wrong}` },
           ],
           maxOutputTokens: retryLimit(request.maxOutputTokens),
         },

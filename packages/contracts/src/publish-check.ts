@@ -40,10 +40,24 @@ export interface CompletionInput {
   hasCover: boolean;
 }
 
+/** What the apps call a new work, in every language they have: nobody has named it yet. */
+const UNTITLED: ReadonlySet<string> = new Set([
+  '',
+  '未命名',
+  '未命名作品',
+  '未命名文章',
+  'untitled',
+  'untitled work',
+  'untitled article',
+]);
+
+/** The whole title is the one a new work is made with; a title that only contains it is the author's. */
+export const isUntitled = (title: string): boolean => UNTITLED.has(title.trim().toLowerCase());
+
 function isFilled(field: PublishField, v: CompletionInput): boolean {
   switch (field) {
     case 'title':
-      return v.title.trim() !== '';
+      return !isUntitled(v.title);
     case 'summary':
       return (v.summary ?? '').trim() !== '';
     case 'tags':
@@ -226,6 +240,10 @@ export function publishChecklist(
     if (n === 0) {
       if (draft && requiredForDraft) item(id, 'blocking', 'missing', { blocks: ['wechat_draft'] });
       else item(id, 'suggestion', 'missing');
+      return;
+    }
+    if (id === 'title' && isUntitled(value)) {
+      item(id, 'suggestion', 'missing');
       return;
     }
     const length = charCount(value);

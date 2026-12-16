@@ -12,6 +12,7 @@ import {
   PublishFieldValueSchema,
   charCount,
   TagSchema,
+  isUntitled,
   type AiBudgetStatus,
   type AiConcreteLanguage,
   type AiCostEstimate,
@@ -44,7 +45,7 @@ import { convertPlain } from '../works/text-script.js';
 import { isTypedWork } from '../works/typed-media.js';
 import type { WorkService } from '../works/work-service.js';
 import type { AiService, AiTaskExecutor } from './ai-service.js';
-import { isUntitled, type FillMaterialService, type Material } from './fill-material.js';
+import { type FillMaterialService, type Material } from './fill-material.js';
 import {
   fillOutputTokens,
   fillPrompt,
@@ -56,11 +57,13 @@ import {
   ruleOf,
   type FillAsk,
   type FillMode,
+  keepsLayout,
   type Problem,
   type RewriteAsk,
   type Slot,
   type TextField,
 } from './fill-prompts.js';
+import { withLayout } from './content.js';
 import { prose, resolveLanguage, splitCredits, withCredits } from './language.js';
 import {
   isAbort,
@@ -449,12 +452,16 @@ export class ExtractAiService {
     // 縮短 without a length still has to come out shorter than it was.
     const now = lengthOf(slot.field, current);
     const max = maxChars ?? (mode === 'shorten' && now > 1 ? now - 1 : undefined);
+    const rule = slot.platform === 'work' ? (ruleOf(slot)?.max ?? null) : null;
+    // Over the app's limit, and no shorter length asked for.
+    const fits = mode === 'shorten' && rule !== null && now > rule && (maxChars ?? rule) >= rule;
     return {
       ...slot,
       mode,
       workType: work.type,
       ...(mode === 'fill' ? {} : { current }),
       ...(max === undefined ? {} : { maxChars: max }),
+      ...(fits ? { fits } : {}),
     };
   }
 
@@ -856,6 +863,11 @@ export class ExtractAiService {
         return;
       }
       const { limit, actual } = best.violation;
+      if (best.violation.kind === 'content') {
+        // Text with parts missing is nothing to offer either.
+        set(a.target, { status: 'failed', error_code: 'content_lost', actual });
+        return;
+      }
       const value = whole(a.target, best.value);
       // As the platform counts it, the credits included.
       const extra = charCount(kept.get(a.target) ?? '');
@@ -873,7 +885,10 @@ export class ExtractAiService {
           ...(best.violation.references === undefined
             ? {}
             : { references: best.violation.references }),
-          candidate: shown(value),
+          // What is there already is no choice to offer.
+          ...(shown(value) === (await this.currentText(work, a)).trim()
+            ? {}
+            : { candidate: shown(value) }),
           actual: actual + more,
           ...over,
         });
@@ -958,7 +973,9 @@ export class ExtractAiService {
       for (const a of asked) {
         // One platform: some models leave its level out.
         const own = json[a.platform] ?? (single ? json : undefined);
-        const value = cleanValue(a, record(own)[a.field], task.language);
+        const clean = cleanValue(a, record(own)[a.field], task.language);
+        const value =
+          typeof clean === 'string' && keepsLayout(a) ? withLayout(a.current, clean) : clean;
         const violation = problemOf(a, value, task.language);
         if (violation === null) {
           // The same tags in another order are no improvement to save.
@@ -1277,7 +1294,8 @@ function refusal(ask: FillAsk, problem: Problem): boolean {
     problem.kind === 'empty' ||
     problem.kind === 'language' ||
     problem.kind === 'layout' ||
-    problem.kind === 'references'
+    problem.kind === 'references' ||
+    problem.kind === 'content'
   ) {
     return true;
   }
@@ -1293,13 +1311,11 @@ function refusal(ask: FillAsk, problem: Problem): boolean {
 /** Whether `a` is nearer to the rules than `b`: usable text over none, then the smaller excess. */
 function closer(a: Problem, b: Problem): boolean {
   const rank = ({ kind }: Problem): number =>
-    kind === 'empty'
-      ? 3
-      : kind === 'language'
-        ? 2
-        : kind === 'layout' || kind === 'references'
-          ? 1
-          : 0;
+    (
+      ({ empty: 4, language: 3, content: 2, layout: 1, references: 1 }) as Partial<
+        Record<Problem['kind'], number>
+      >
+    )[kind] ?? 0;
   if (rank(a) !== rank(b)) return rank(a) < rank(b);
   const off = (p: Problem): number => (p.limit === null ? 0 : Math.abs(p.actual - p.limit));
   return off(a) < off(b);

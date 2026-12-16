@@ -544,6 +544,21 @@ describe('optimize, shorten and another (QC-266)', () => {
     expect(result.fields).toMatchObject([{ error_code: 'over_limit', limit: 8, actual: 9 }]);
     expect((await s.client.variants.get(work.id, 'douyin')).summary).toBe('原本的描述。');
   });
+
+  it('offers no candidate that is the text already there', async () => {
+    const { s, fake } = await start();
+    const work = await article(s);
+    const now = '這個標題已經長過了小紅書的上限所以要縮短才行啊';
+    await s.client.variants.patch(work.id, 'xiaohongshu', { base_revision: 0, title: now });
+    for (let i = 0; i < 3; i += 1) fake.script('openai', json({ xiaohongshu: { title: now } }));
+    const result = await run(s, work.id, {
+      platform: 'xiaohongshu',
+      fields: ['title'],
+      instruction: 'shorten',
+    });
+    expect(result.fields).toMatchObject([{ status: 'failed', error_code: 'over_limit' }]);
+    expect(result.fields[0]?.candidate).toBeUndefined();
+  });
 });
 
 describe('material (QC-266)', () => {

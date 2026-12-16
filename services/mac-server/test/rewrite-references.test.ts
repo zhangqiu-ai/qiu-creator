@@ -203,7 +203,7 @@ describe('the rewrite panel', () => {
   it('does not write a draft with a picture that is nowhere', async () => {
     const draft = '先選苗。\n\n![苗](assets/seedling.png)';
     const { s, fake, work, result } = await rewrite([draft, draft], { mode: 'draft' }, '');
-    expect(fake.for('openai')).toHaveLength(2);
+    expect(fake.for('openai')).toHaveLength(3);
     expect(result).toMatchObject({
       text: `${draft}\n`,
       draft: { status: 'skipped', reason: null, revision_id: null },
@@ -506,5 +506,87 @@ describe('AI writing the description of an image work', () => {
     });
     expect(field).toMatchObject({ status: 'written', rewrites: 1 });
     expect(after.description).toBe(good);
+  });
+});
+
+describe('shortening a whole article takes no section away unseen', () => {
+  const ARTICLE = [
+    '# 陽台種番茄',
+    '',
+    '四月買了四棵小苗，放在陰涼的地方兩天。',
+    '',
+    '## 澆水',
+    '',
+    '每天早上澆一次，土摸起來乾了才澆。',
+    '',
+    '![澆水](assets/b.png)',
+    '',
+    '## 收成',
+    '',
+    '七月開始採收，紅透再摘，吃不完的做成醬。',
+    '',
+    '最後把盆土曬兩天，明年再種一輪。',
+    '',
+  ].join('\n');
+  const GOOD = ARTICLE.replace('，放在陰涼的地方兩天', '').replace('，吃不完的做成醬', '');
+  const CUT = GOOD.slice(0, GOOD.indexOf('## 收成'));
+  const NO_PICTURE = GOOD.replace('![澆水](assets/b.png)\n\n', '');
+
+  async function panel(replies: string[], request: Omit<RewriteRequest, 'provider'>) {
+    const { s, fake } = await start();
+    const work = await s.client.works.create({ title: '番茄', markdown: ARTICLE });
+    fake.script('openai', ...replies.map((r) => ok('openai', r)));
+    const { job } = await s.client.ai.rewrite(work.id, { provider: 'openai', ...request });
+    await s.ai.drain();
+    return { fake, result: rewriteOf(await s.client.ai.job(job.id)) };
+  }
+
+  async function chat(replies: string[], text: string) {
+    const { s, fake } = await start();
+    const work = await s.client.works.create({ title: '番茄', markdown: ARTICLE });
+    fake.script('openai', ...replies.map((r) => streamed('openai', { chunks: [r] })));
+    await s.client.conversation.send(work.id, {
+      text,
+      command: { name: 'shorten' },
+      target: { kind: 'body', scope: 'full' },
+      base_revision: work.current_revision_id,
+      idempotency_key: randomUUID(),
+      provider: 'openai',
+    });
+    await s.ai.drain();
+    return { fake, after: (await s.client.works.get(work.id)).markdown.trim() };
+  }
+
+  it('asks again once, naming the section, on the panel and in the conversation', async () => {
+    const a = await panel([CUT, GOOD], { mode: 'shorten' });
+    expect(sentTo(a.fake, 1)).toContain('「## 收成」');
+    expect(a.result?.full_markdown.trim()).toBe(GOOD.trim());
+    const b = await chat([CUT, GOOD], '');
+    expect(sentTo(b.fake, 1)).toContain('「## 收成」');
+    expect(b.after).toBe(GOOD.trim());
+  });
+
+  it('still takes it when the second one is the same', async () => {
+    const a = await panel([CUT, CUT], { mode: 'shorten' });
+    expect(a.fake.for('openai')).toHaveLength(2);
+    expect(a.result?.full_markdown.trim()).toBe(CUT.trim());
+    expect((await chat([CUT, CUT], '')).after).toBe(CUT.trim());
+  });
+
+  it('does not swap it for one that lost a picture', async () => {
+    const a = await panel([CUT, NO_PICTURE], { mode: 'shorten' });
+    expect(a.result?.references).toBeUndefined();
+    expect(a.result?.full_markdown.trim()).toBe(CUT.trim());
+    expect((await chat([CUT, NO_PICTURE], '')).after).toBe(CUT.trim());
+  });
+
+  it('leaves it to the author when they ask for a part to go or name a length', async () => {
+    for (const instruction of ['刪掉收成那一節，其他縮短', '縮短成 100 字', '縮短，只留前半']) {
+      const { fake } = await panel([CUT], { mode: 'custom', instruction });
+      expect(fake.for('openai')).toHaveLength(1);
+    }
+    const asked = await panel([CUT, GOOD], { mode: 'custom', instruction: '整篇縮短一點' });
+    expect(asked.fake.for('openai')).toHaveLength(2);
+    expect((await chat([CUT], '收成那節刪掉')).fake.for('openai')).toHaveLength(1);
   });
 });
