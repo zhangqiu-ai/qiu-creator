@@ -24,6 +24,8 @@ export class RelayRuntime {
   /** By network address: connections that never showed a usable certificate. */
   readonly tlsGuard: FailureGuard;
   readonly connectionRate: WindowCounter;
+  /** A phone's request passed the checks of its certificate and its token. */
+  onPhoneUsed: () => void = () => undefined;
   private readonly alerts_: RelayAlert[] = [];
 
   constructor(
