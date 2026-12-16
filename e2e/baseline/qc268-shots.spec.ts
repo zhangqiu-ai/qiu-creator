@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { videoResult } from '../../services/mac-server/test/fake-gemini-video.js';
+import { pngBytes } from '../../services/mac-server/test/fixtures.js';
 import { test } from '../fixtures/desktop.js';
 import { switchToV2 } from '../fixtures/shell.js';
 import { showSideTab } from '../fixtures/side.js';
@@ -91,5 +92,42 @@ test('QC-268 adapt shots: a video work', async ({ desktop }) => {
     await page.screenshot({ path: path.join(OUT, `video-open-${scheme}.png`) });
     await ai.locator('[data-sugg="cover"]').scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(OUT, `video-covers-${scheme}.png`) });
+  }
+});
+
+test('QC-268 adapt shots: a 貼圖 work', async ({ desktop }) => {
+  test.setTimeout(120_000);
+  mkdirSync(OUT, { recursive: true });
+  const { page, backend } = desktop;
+  const c = backend.client;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await c.ai.setKey('anthropic', 'fake-anthropic-key');
+  await c.ai.consent('anthropic', backend.ai.providerStatus('anthropic').notice.version);
+  const images: string[] = [];
+  for (const color of ['#B5442E', '#2E7A3C', '#C98A2B'])
+    images.push(
+      (await c.assets.upload({ data: await pngBytes(600, 800, color), filename: `${color}.png` }))
+        .asset.id,
+    );
+  const work = await c.works.create({ title: '阳台番茄收获记', type: 'image', source: 'mac-app' });
+  await c.works.patch(work.id, { base_revision: work.current_revision_id, images });
+  await switchToV2(page);
+  await page
+    .getByRole('navigation', { name: '主導航' })
+    .getByRole('button', { name: /^全部作品/ })
+    .first()
+    .click();
+  await page.locator('.card-grid .wcard').filter({ hasText: '阳台番茄收获记' }).first().click();
+  await expect(pane(page).getByRole('textbox', { name: '描述' })).toBeVisible();
+  await page.keyboard.press('Alt+Meta+Digit2');
+  await expect(pane(page).locator('.pd-bodyrow')).toBeVisible();
+  await showSideTab(page, 'AI');
+  await expect(page.getByRole('button', { name: '這幾張圖怎麼排順序？' })).toBeVisible();
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await pane(page).locator('.pd-title, [data-field="title"]').first().scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(OUT, `image-ai-${scheme}.png`) });
+    await pane(page).locator('.pd-bodyrow').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(OUT, `image-body-${scheme}.png`) });
   }
 });

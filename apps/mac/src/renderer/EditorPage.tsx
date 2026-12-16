@@ -52,8 +52,8 @@ import { SelectionToolbar, type ToolbarAction } from './SelectionToolbar.js';
 import { Chip } from './Chip.js';
 import { SaveChip } from './SaveChip.js';
 import { ConflictDialog } from './ConflictDialog.js';
-import { createDebouncer, useChangeEvents, useEventStatus } from './events.js';
-import type { EventStreamStatus } from '../shared/bridge.js';
+import { useConversationFeed } from './conversation-feed.js';
+import { useChangeEvents, useEventStatus } from './events.js';
 import { countWords, WORK_STATUS } from './format.js';
 import { HistoryPanel } from './HistoryPanel.js';
 import { Icon } from './Icon.js';
@@ -677,36 +677,7 @@ function SessionEditor({
 
   // 頁間 (QC-209): the conversation loads with the editor (v2), follows reply blocks, and reads
   // again after change events (debounced) and after the stream reopens.
-  const conversationReload = useRef<ReturnType<typeof createDebouncer> | null>(null);
-  useEffect(() => {
-    const conversation = ai?.conversation;
-    const bridge = window.creatorhub;
-    if (conversation === undefined || !v2) return;
-    const debouncer = createDebouncer(() => {
-      void conversation.load();
-    }, 150);
-    conversationReload.current = debouncer;
-    void conversation.load();
-    void conversation.loadProvider();
-    if (bridge === undefined)
-      return () => {
-        debouncer.cancel();
-      };
-    let previous: EventStreamStatus | null = null;
-    const offStream = bridge.onConversationStream((event) => {
-      void conversation.onStream(event);
-    });
-    const offStatus = bridge.onEventStatus((status) => {
-      if (status === 'open' && previous === 'reconnecting') debouncer.trigger();
-      previous = status;
-    });
-    return () => {
-      debouncer.cancel();
-      if (conversationReload.current === debouncer) conversationReload.current = null;
-      offStream();
-      offStatus();
-    };
-  }, [ai, v2]);
+  const conversationReload = useConversationFeed(v2 ? (ai?.conversation ?? null) : null);
   const revealSources = useMemo(
     () =>
       ai === null

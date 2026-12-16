@@ -97,6 +97,8 @@ export interface PreviewPanelProps {
   open?: { platform: Platform; n: number };
   /** The work's own cover, shown while a platform follows it (and for video-frame covers). */
   workCoverAssetId?: string | null;
+  /** 適配's 去創作寫, for a 貼圖 without a description (QC-268). */
+  onWriteBody?: () => void;
   /** Video works: title suggestions from the understanding result (QC-076). */
   extraTitles?: readonly string[];
   /** The editor caret as a source offset, for 跟隨; null when unknown. */
@@ -320,6 +322,7 @@ export function PreviewPanel({
   platforms = PLATFORMS,
   open,
   workCoverAssetId = null,
+  onWriteBody,
   extraTitles = [],
   caret = null,
   onEditSource,
@@ -1045,6 +1048,7 @@ export function PreviewPanel({
                       },
                       sourceOpen: frame.referenceOpen(work.id),
                       bodyChars: charCount(source.text),
+                      ...(onWriteBody === undefined ? {} : { onWriteBody }),
                       tools: adapt ? (
                         <AdaptActions
                           extract={ai.extract}

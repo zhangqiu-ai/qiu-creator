@@ -78,6 +78,8 @@ export interface YejianPanelProps extends AiPanelProps {
   client: CreatorHubClient;
   projectIds?: readonly string[];
   workId: string;
+  /** What the work is, for the questions an empty conversation starts from (QC-268). */
+  about?: 'article' | 'image';
   /** The text is selected (not only a caret) in the editor. */
   selected: boolean;
   /** Bring a range of the text into view and mark it. */
@@ -439,6 +441,7 @@ export function YejianPanel(props: YejianPanelProps) {
     selectionText,
     readOnly,
     workId,
+    about = 'article',
     selected,
     onLocate,
     onLocateField,
@@ -1223,7 +1226,10 @@ export function YejianPanel(props: YejianPanelProps) {
     ft.phase === 'idle' &&
     !rewriteActive;
   const quick = stage === 'adapt' ? QUICK_ADAPT_FIELD[focusedField] : QUICK[stage];
-  const examples = [t('yejian.example1'), t('yejian.example2'), t('yejian.example3')];
+  const examples =
+    about === 'image'
+      ? [t('yejian.imageExample1'), t('yejian.imageExample2'), t('yejian.imageExample3')]
+      : [t('yejian.example1'), t('yejian.example2'), t('yejian.example3')];
 
   return (
     <div className="yj" onKeyDown={onUndoKey}>

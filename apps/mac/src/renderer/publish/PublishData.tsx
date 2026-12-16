@@ -408,6 +408,8 @@ export interface PublishDataProps {
   sourceOpen?: boolean;
   /** v2 適配: the work's text length, for the 正文 row. */
   bodyChars?: number;
+  /** v2 適配: 去創作寫 for a 貼圖 without a description. */
+  onWriteBody?: () => void;
 }
 
 /** Where the focus goes for a field: the title, the tag input, or the cover's source tab. */
@@ -673,7 +675,14 @@ export function PublishData(props: PublishDataProps) {
         }}
       />
 
-      {isV2() && <BodyRow chars={props.bodyChars ?? 0} />}
+      {isV2() && (
+        <BodyRow
+          work={work}
+          platform={platform}
+          chars={props.bodyChars ?? 0}
+          {...(props.onWriteBody === undefined ? {} : { onWrite: props.onWriteBody })}
+        />
+      )}
 
       {/* v2: 刷到時 is 發布's own screen (V-06); 適配 holds the fields only (V-03). */}
       {!isV2() && (
@@ -879,8 +888,41 @@ function FormHead({
   );
 }
 
-/** The last row of the form: the body follows the original, and is changed in 創作. */
-function BodyRow({ chars }: { chars: number }) {
+/**
+ * The last row of the form: where the platform's text comes from. An article's body, changed in
+ * 創作; a 貼圖's description, only where the platform has no 描述 field of its own (QC-268).
+ */
+function BodyRow({
+  work,
+  platform,
+  chars,
+  onWrite,
+}: {
+  work: WorkDetail;
+  platform: Platform;
+  chars: number;
+  onWrite?: () => void;
+}) {
+  if (work.type !== 'article') {
+    if (work.type !== 'image' || PLATFORM_LIMITS[platform].summaryMaxChars !== null) return null;
+    return (
+      <div className="pd-bodyrow" data-field="body">
+        <h3 className="pd-card__title">{t('workV2.bodyRow')}</h3>
+        <span className="pd-bodyrow__note">
+          {chars > 0 ? (
+            t('workV2.bodyFromDesc', { count: chars })
+          ) : (
+            <>
+              {t('workV2.bodyNoDesc')}
+              <button type="button" className="link-btn pd-gap" onClick={onWrite}>
+                {t('workV2.bodyWriteDesc')}
+              </button>
+            </>
+          )}
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="pd-bodyrow" data-field="body">
       <h3 className="pd-card__title">{t('workV2.bodyRow')}</h3>
