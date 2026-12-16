@@ -331,7 +331,7 @@ function sheet() {
   if (SHEET.kind === 'first')
     return `<div class="p-scrim" data-act="close"></div><div class="p-sheet" role="dialog" aria-label="第一次用 Google Gemini"><h2>第一次用 Google Gemini</h2>
       <div class="card" style="margin:12px 0"><div class="p-opt">送出<span>${material()}</span></div><div class="p-opt">送到<span>Google（Gemini），由 Mac 送出</span></div><div class="p-opt">費用<span class="num">預估 ${price(1)}</span></div></div>
-      <p class="p-from">同意後，再用 Google Gemini 就直接執行；換成別家時會再問一次。手機和 Mac 共用這個記錄。</p>
+      <p class="p-from">同意後，再用 Google Gemini 就直接執行；換成別家時會再問一次。手機和 Mac 共用這個記錄；要撤回，到 Mac 的「設定 › AI 服務」。</p>
       <button type="button" class="p-go" data-act="yes">同意並${SHEET.label}</button></div>`;
   if (SHEET.kind === 'doc')
     return `<div class="p-scrim" data-act="close"></div><div class="p-sheet" role="dialog" aria-label="AI"><h2>AI</h2><div class="card" style="margin-top:12px">${[
