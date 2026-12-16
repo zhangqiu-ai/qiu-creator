@@ -3,6 +3,7 @@ import {
   isAbort,
   providerError,
   ProviderError,
+  TOOL_CUT_OFF,
   type AIProvider,
   type AiChatEvents,
   type AiChatRequest,
@@ -74,7 +75,25 @@ export class AnthropicProvider implements AIProvider {
           model: req.model,
           max_tokens: req.maxOutputTokens,
           ...(req.system === undefined ? {} : { system: req.system }),
-          messages: [{ role: 'user', content: req.prompt }],
+          messages: [
+            {
+              role: 'user',
+              content:
+                req.images === undefined || req.images.length === 0
+                  ? req.prompt
+                  : [
+                      ...req.images.map((image) => ({
+                        type: 'image' as const,
+                        source: {
+                          type: 'base64' as const,
+                          media_type: image.mimeType,
+                          data: image.data,
+                        },
+                      })),
+                      { type: 'text' as const, text: req.prompt },
+                    ],
+            },
+          ],
           ...(req.jsonSchema === undefined
             ? {}
             : { output_config: { format: { type: 'json_schema', schema: req.jsonSchema } } }),
@@ -144,18 +163,16 @@ async function streamChat(
           { type: 'text', text: req.context, cache_control: { type: 'ephemeral' } },
         ],
         messages: req.messages.map((m) => ({ role: m.role, content: m.text })),
-        ...(req.tool === undefined
+        ...(req.tools === undefined
           ? {}
           : {
-              tools: [
-                {
-                  name: req.tool.name,
-                  description: req.tool.description,
-                  input_schema: { type: 'object' as const, ...req.tool.schema },
-                  strict: true,
-                  eager_input_streaming: true,
-                },
-              ],
+              tools: req.tools.map((tool) => ({
+                name: tool.name,
+                description: tool.description,
+                input_schema: { type: 'object' as const, ...tool.schema },
+                strict: true,
+                eager_input_streaming: true,
+              })),
             }),
         ...(FALLBACK_MODELS.has(req.model)
           ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }
@@ -168,7 +185,7 @@ async function streamChat(
     });
     stream.on('streamEvent', (event) => {
       if (event.type === 'content_block_start' && event.content_block.type === 'tool_use') {
-        events.toolStarted();
+        events.toolStarted(event.content_block.name);
       }
     });
     response = await stream.finalMessage();
@@ -184,10 +201,11 @@ async function streamChat(
     response.stop_reason === 'max_tokens' ||
     response.stop_reason === 'model_context_window_exceeded';
   // A tool input cut off at max_tokens can still look valid: never use it.
-  if (call !== undefined && cut) throw providerError('invalid_output', 'tool input was cut off');
+  if (call !== undefined && cut) throw providerError('invalid_output', TOOL_CUT_OFF);
   return {
     text: response.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join(''),
     toolInput: call === undefined ? null : call.input,
+    toolName: call?.name ?? null,
     model: response.model,
     usage: {
       input_tokens:

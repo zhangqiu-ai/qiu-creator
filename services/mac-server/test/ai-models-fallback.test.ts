@@ -1,4 +1,4 @@
-import { AI_MODELS_CACHE_SECONDS, AI_NOTICE_VERSION } from '@qiu-creator/contracts';
+import { AI_MODELS_CACHE_SECONDS, aiNoticeVersion } from '@qiu-creator/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { FakeAiServer } from './fake-ai.js';
 import { startTestServer, type TestServer } from './helpers.js';
@@ -28,7 +28,11 @@ async function start() {
   });
   servers.push(s);
   const status = await s.client.ai.setKey('new-api', KEY, STORED_BASE);
-  await s.client.ai.consent('new-api', AI_NOTICE_VERSION, status.notice.credential_id ?? '');
+  await s.client.ai.consent(
+    'new-api',
+    aiNoticeVersion('new-api'),
+    status.notice.credential_id ?? '',
+  );
   return { s, fake, clock };
 }
 

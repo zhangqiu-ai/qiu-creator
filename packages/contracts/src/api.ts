@@ -135,6 +135,10 @@ export const ErrorCodeSchema = z.enum([
   'relay_certificate_invalid',
   /** The relay has no address yet, or its keys could not be read (409). */
   'relay_unavailable',
+  /** AI filling has nothing to write from (409): `NoMaterialDetails` says what to do (QC-266). */
+  'no_material',
+  /** The chosen model cannot see pictures (409, QC-266): choose another, or send `use_images: false`. */
+  'ai_model_no_vision',
   /** 公眾號草稿箱直傳 (QC-137): see `PUBLISH_ERROR_CODES` and `PUBLISH_ERROR_SEGMENT`. */
   ...PUBLISH_ERROR_CODES,
 ]);

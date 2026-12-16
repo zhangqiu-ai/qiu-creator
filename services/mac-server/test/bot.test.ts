@@ -74,9 +74,7 @@ it('completes a phone draft and publication fields, then continues the same work
   fake.script(
     'openai',
     json({ ...plan, prepare: true, platforms: ['wechat_mp'] }),
-    json({ title: '一條河' }),
-    json({ summary: '水往東流。' }),
-    json({ tags: ['河流'] }),
+    json({ wechat_mp: { title: '一條河', summary: '水往東流。', tags: ['河流'] } }),
     json({ ...plan, action: 'rewrite', title: '', markdown: '東流。' }),
   );
   const t = await wait(
@@ -99,7 +97,7 @@ it('completes a phone draft and publication fields, then continues the same work
   expect(next).toMatchObject({ status: 'succeeded', work_id: id });
   expect((await phone.works.get(id)).markdown).toBe('東流。');
   expect((await phone.works.revisions(id)).items.length).toBeGreaterThanOrEqual(3);
-  expect(fake.seen).toHaveLength(5);
+  expect(fake.seen).toHaveLength(3);
 });
 it('keeps watches through restart, cancels from another device and does not revive on replay', async () => {
   const home = temp();

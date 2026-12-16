@@ -145,12 +145,12 @@ export const MCP_EXCLUDED_AREAS: readonly { prefix: string; reason: string }[] =
   {
     prefix: '/api/v1/ai',
     reason:
-      'cloud AI keys, consent, prompts and paid jobs are owner only; not offered to agents (decision 2026-11-24 #2)',
+      'cloud AI keys, consent, prompts and paid jobs are the user’s own, in the App (agreeing to a notice also on a paired phone, decision 2026-12-16); not offered to agents (decision 2026-11-24 #2)',
   },
   {
     prefix: '/api/v1/works/:id/ai/',
     reason:
-      'cloud AI on a work spends money and sends content to a third party (decision 2026-11-24 #2); this includes 用 AI 起草 (rewrite mode draft, QC-161 G9), which also writes the work: only the user starts it in the app',
+      'cloud AI on a work spends money and sends content to a third party (decision 2026-11-24 #2); this includes 用 AI 起草 (rewrite mode draft, QC-161 G9), which also writes the work, and AI filling with its estimate (`extract`, `extract/estimate`, QC-266): only the user starts it in the app',
   },
   {
     prefix: '/api/v1/assets/:id/ai/',

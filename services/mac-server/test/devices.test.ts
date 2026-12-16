@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ApiError, createClient, type CreatorHubClient } from '@qiu-creator/api-client';
-import { AI_NOTICE_VERSION } from '@qiu-creator/contracts';
+import { AI_NOTICE_VERSION, aiNoticeVersion } from '@qiu-creator/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openDatabase, runMigrations } from '../src/db/database.js';
 import { migrations, PAIRED_DEVICES_ROLLBACK_SQL } from '../src/db/migrations.js';
@@ -236,10 +236,10 @@ describe('mobile device pairing (QC-230)', () => {
       ['GET', '/api/v1/backups'],
       ['POST', '/api/v1/backups'],
       ['POST', '/api/v1/backups/fake-id/restore', { confirm: true }],
-      // AI provider API key, cloud consent & admin config
+      // AI provider API key, withdrawing consent & admin config
       ['PUT', '/api/v1/ai/providers/openai/key', { api_key: 'sk-test-secret' }],
       ['DELETE', '/api/v1/ai/providers/openai/key'],
-      ['POST', '/api/v1/ai/providers/openai/consent', { notice_version: 'v1' }],
+      ['DELETE', '/api/v1/ai/providers/openai/consent'],
       ['DELETE', '/api/v1/ai/providers/anthropic/consent'],
       ['PATCH', '/api/v1/ai/providers/openai', { text_model: 'gpt-5.5' }],
       ['POST', '/api/v1/ai/providers/openai/test'],
@@ -289,6 +289,7 @@ describe('mobile device pairing (QC-230)', () => {
     const agentClient = createClient({ baseUrl: s.baseUrl, token: agent.secret });
     expect((await apiError(agentClient.devices.createPairCode())).status).toBe(403);
     expect((await apiError(agentClient.ai.models())).status).toBe(403);
+    expect((await apiError(agentClient.ai.consent('openai', AI_NOTICE_VERSION))).status).toBe(403);
     expect((await apiError(agentClient.ai.preferences())).status).toBe(403);
     expect(
       (await apiError(agentClient.ai.patchPreferences({ output_language: 'en' }))).status,
@@ -297,6 +298,50 @@ describe('mobile device pairing (QC-230)', () => {
       (await apiError(agentClient.ai.prompts.preview({ content: '{標題}', work_id: work.id })))
         .status,
     ).toBe(403);
+  });
+
+  it('may agree to an AI provider’s current notice, and the Mac sees which device did', async () => {
+    const s = await startTestServer();
+    servers.push(s);
+    const { code } = await s.client.devices.createPairCode();
+    const paired = await createClient({ baseUrl: s.baseUrl, token: '' }).devices.pair({
+      code,
+      device_name: '外出的 iPhone',
+      platform: 'ios',
+    });
+    const device = createClient({ baseUrl: s.baseUrl, token: paired.token });
+    const onMac = async (provider: string) =>
+      (await s.client.ai.providers()).items.find((p) => p.provider === provider);
+
+    // A notice the user has not seen in its current form.
+    expect(await apiError(device.ai.consent('openai', AI_NOTICE_VERSION + 1))).toMatchObject({
+      status: 409,
+      code: 'ai_consent_required',
+    });
+    expect((await onMac('openai'))?.consent).toBeNull();
+
+    const agreed = await device.ai.consent('openai', AI_NOTICE_VERSION);
+    expect(agreed.consent?.device).toEqual({ id: paired.device_id, name: '外出的 iPhone' });
+    expect((await onMac('openai'))?.consent).toEqual(agreed.consent);
+
+    // New API: also for the relay address the notice names.
+    await s.client.ai.setKey('new-api', 'fake-relay-0123456789abcdef', 'https://a.example/v1');
+    const old = (await onMac('new-api'))?.notice.credential_id;
+    await s.client.ai.setKey('new-api', 'fake-relay-0123456789abcdef', 'https://b.example/v1');
+    for (const credential of [undefined, old]) {
+      expect(
+        await apiError(device.ai.consent('new-api', aiNoticeVersion('new-api'), credential)),
+      ).toMatchObject({ status: 409, code: 'ai_consent_required' });
+    }
+    const now = (await onMac('new-api'))?.notice.credential_id;
+    expect((await device.ai.consent('new-api', aiNoticeVersion('new-api'), now)).ready).toBe(true);
+
+    // Only the Mac withdraws; agreeing there again names no device.
+    expect((await apiError(device.ai.withdrawConsent('openai'))).status).toBe(403);
+    expect((await s.client.ai.withdrawConsent('openai')).consent).toBeNull();
+    const own = await s.client.ai.consent('openai', AI_NOTICE_VERSION);
+    expect(own.consent?.device).toBeUndefined();
+    expect((await onMac('new-api'))?.consent?.device?.id).toBe(paired.device_id);
   });
 
   it('revoking a paired device immediately invalidates its token and signed media URLs', async () => {

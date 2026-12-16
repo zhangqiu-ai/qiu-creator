@@ -8,6 +8,7 @@ import {
   type ConversationMessage,
   type ConversationStreamEvent,
   type SendConversationMessageRequest,
+  aiNoticeVersion,
 } from '@qiu-creator/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { HISTORY_TOKEN_BUDGET } from '../src/conversation/conversation-service.js';
@@ -280,7 +281,11 @@ describe('AI writing assistant conversation (QC-208)', () => {
       'sk-relay-0123456789abcdef',
       'https://relay.invalid/v1',
     );
-    await s.client.ai.consent('new-api', AI_NOTICE_VERSION, status.notice.credential_id ?? '');
+    await s.client.ai.consent(
+      'new-api',
+      aiNoticeVersion('new-api'),
+      status.notice.credential_id ?? '',
+    );
     const work = await s.client.works.create({ title: '京都', markdown: MARKDOWN });
     fake.script(
       'new-api',

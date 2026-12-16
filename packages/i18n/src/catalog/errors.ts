@@ -88,6 +88,8 @@ export const errors = defineMessages({
     invalid_relay_code: '外出連線代碼無效或已過期，請在 Mac 上重新產生',
     relay_certificate_invalid: '這台裝置的外出連線已失效，請在家中重新登記',
     relay_unavailable: '外出連線還沒有設定好',
+    no_material: '作品還沒有內容可以參考，請先分析影片或寫一段文字',
+    ai_model_no_vision: '這個模型看不了圖片，請換一個模型',
   },
   'zh-Hans': {
     unauthorized: '令牌无效，无法访问本机服务',
@@ -171,6 +173,8 @@ export const errors = defineMessages({
     invalid_relay_code: '外出连接代码无效或已过期，请在 Mac 上重新生成',
     relay_certificate_invalid: '这台设备的外出连接已失效，请在家中重新登记',
     relay_unavailable: '外出连接还没有设置好',
+    no_material: '作品还没有内容可以参考，请先分析视频或写一段文字',
+    ai_model_no_vision: '这个模型看不了图片，请换一个模型',
   },
   en: {
     unauthorized: 'The access token is invalid, so the local service can’t be reached',
@@ -266,5 +270,7 @@ export const errors = defineMessages({
     relay_certificate_invalid:
       'Remote access no longer works on this device. Set it up again at home.',
     relay_unavailable: 'Remote access isn’t set up yet.',
+    no_material: 'There is nothing to write from yet. Analyze the video or write some text first.',
+    ai_model_no_vision: 'This model can’t see pictures. Choose another model.',
   },
 });

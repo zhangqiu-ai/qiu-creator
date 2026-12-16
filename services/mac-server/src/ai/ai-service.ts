@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import {
   AiPreferencesSchema,
   AiTaskKindSchema,
@@ -21,7 +22,7 @@ import {
   type AiDefaults,
   type AiLastTest,
   type PutAiDefaultsRequest,
-  AI_NOTICE_VERSION,
+  aiNoticeVersion,
   AI_PRICE_TABLE,
   AI_PRICES_AS_OF,
   AI_PROVIDER_NAMES,
@@ -64,12 +65,15 @@ import type { ChangeFeed } from '../events/change-feed.js';
 import { canonicalJson } from '../idempotency/idempotency-service.js';
 import {
   isAbort,
+  outputLimit,
   ProviderError,
   providerError,
+  retryLimit,
   type AIProvider,
   type AiChatEvents,
   type AiChatRequest,
   type AiChatResult,
+  type AiTextRequest,
   type AiTextResult,
 } from './provider.js';
 import type { SecretStore } from './secret-store.js';
@@ -160,6 +164,11 @@ export type AiTaskExecutor = (ctx: {
    * going down", not "the user cancelled": keep remote state for the next run.
    */
   shuttingDown: () => boolean;
+  /**
+   * Resolves with another job once it has ended (QC-266). This job gives up
+   * its place in the queue meanwhile, so jobs waiting for jobs never block it.
+   */
+  waitForJob: (id: string) => Promise<AiJobRecord>;
 }) => Promise<AiTextResult>;
 
 /**
@@ -172,11 +181,17 @@ export type AiTaskFinalizer = (
   job: { id: string; work_id: string | null; source_revision: string | null },
 ) => { text: string; json?: unknown };
 
+const CUT_OFF = 'output was cut off at max_output_tokens';
+
 const SETTINGS_KEY = 'ai';
 /** Last 測試連線 per provider, `{ [provider]: AiLastTest }` (QC-057). No key material. */
 const LAST_TEST_KEY = 'ai_last_test';
 /** Default provider per task (QC-057). */
 const DEFAULTS_KEY = 'ai_defaults';
+/** Which paired device a provider's notice was agreed to on, and when. */
+const CONSENT_DEVICES_KEY = 'ai_consent_devices';
+const ConsentDeviceSchema = z.object({ id: z.string(), name: z.string(), at: z.string() });
+type ConsentDevice = Omit<z.infer<typeof ConsentDeviceSchema>, 'at'>;
 /** Output language and last model per task (QC-075). */
 const PREFERENCES_KEY = 'ai_preferences';
 const NewApiCredentialSchema = SetAiKeyRequestSchema.required().extend({ id: IdSchema });
@@ -252,7 +267,8 @@ export class AiService {
 
   providerStatus(provider: AiProvider): AiProviderStatus {
     const row = this.providerRow(provider);
-    const consentValid = row?.consent_version === AI_NOTICE_VERSION && row.consent_at !== null;
+    const consentValid =
+      row?.consent_version === aiNoticeVersion(provider) && row.consent_at !== null;
     const keyConfigured = row?.key_set_at !== null && row?.key_set_at !== undefined;
     return {
       provider,
@@ -265,14 +281,18 @@ export class AiService {
           ? null
           : (row?.video_model ?? AI_DEFAULT_MODELS[provider].video),
       notice: {
-        version: AI_NOTICE_VERSION,
+        version: aiNoticeVersion(provider),
         text: aiConsentNotice(provider),
         ...aiNoticeTemplate(provider),
         ...(row?.credential_id ? { credential_id: row.credential_id } : {}),
       },
       consent:
         consentValid && row.consent_at !== null && row.consent_version !== null
-          ? { version: row.consent_version, at: row.consent_at }
+          ? {
+              version: row.consent_version,
+              at: row.consent_at,
+              ...this.consentDevice(provider, row.consent_at),
+            }
           : null,
       ready: keyConfigured && consentValid,
       last_test: this.lastTests()[provider] ?? null,
@@ -668,6 +688,9 @@ export class AiService {
     }
     this.changingNewApiCredential = true;
     try {
+      await this.loadNewApiBaseUrl();
+      // Another address is another service to agree to; another key is not (decision 2026-12-16).
+      const sameService = credential !== null && credential.base_url === this.newApiBaseUrl;
       try {
         if (credential === null) await this.secrets.delete('new-api');
         else await this.secrets.set('new-api', JSON.stringify(credential));
@@ -681,8 +704,7 @@ export class AiService {
       this.upsertProvider('new-api', {
         credential_id: credential?.id ?? null,
         key_set_at: credential === null ? null : this.now().toISOString(),
-        consent_version: null,
-        consent_at: null,
+        ...(sameService ? {} : { consent_version: null, consent_at: null }),
       });
       this.newApiBaseUrl = credential?.base_url ?? null;
       this.clearLastTest('new-api');
@@ -692,25 +714,47 @@ export class AiService {
     }
   }
 
-  consent(provider: AiProvider, noticeVersion: number, credentialId?: string): AiProviderStatus {
+  /** `device`: the paired device the user agreed on; the Mac itself otherwise. */
+  consent(
+    provider: AiProvider,
+    noticeVersion: number,
+    credentialId?: string,
+    device?: ConsentDevice,
+  ): AiProviderStatus {
     const currentCredentialId = this.providerStatus(provider).notice.credential_id;
     if (
-      noticeVersion !== AI_NOTICE_VERSION ||
-      (provider === 'new-api' &&
-        (currentCredentialId === undefined || currentCredentialId !== credentialId))
+      noticeVersion !== aiNoticeVersion(provider) ||
+      currentCredentialId !== credentialId ||
+      (provider === 'new-api' && credentialId === undefined)
     ) {
       throw new ServiceError(
         409,
         'ai_consent_required',
         'the notice has changed; show the current notice and confirm it',
-        { notice_version: AI_NOTICE_VERSION },
+        { notice_version: aiNoticeVersion(provider) },
       );
     }
-    this.upsertProvider(provider, {
-      consent_version: noticeVersion,
-      consent_at: this.now().toISOString(),
-    });
+    const at = this.now().toISOString();
+    this.db.transaction(() => {
+      this.upsertProvider(provider, { consent_version: noticeVersion, consent_at: at });
+      this.writeSetting(CONSENT_DEVICES_KEY, {
+        ...this.consentDevices(),
+        [provider]: device === undefined ? undefined : { ...device, at },
+      });
+    })();
     return this.providerStatus(provider);
+  }
+
+  private consentDevices(): Record<string, unknown> {
+    const stored = this.readSetting(CONSENT_DEVICES_KEY);
+    return stored !== null && typeof stored === 'object' ? { ...stored } : {};
+  }
+
+  /** The device behind the consent given at `at`; one withdrawn or replaced since does not count. */
+  private consentDevice(provider: AiProvider, at: string): { device?: ConsentDevice } {
+    const saved = ConsentDeviceSchema.safeParse(this.consentDevices()[provider]);
+    if (!saved.success || saved.data.at !== at) return {};
+    return { device: { id: saved.data.id, name: saved.data.name } };
   }
 
   withdrawConsent(provider: AiProvider): AiProviderStatus {
@@ -771,7 +815,18 @@ export class AiService {
     return AI_PRICE_TABLE[model] ?? null;
   }
 
-  estimate(request: CreateAiJobRequest): AiCostEstimate {
+  /**
+   * The most a job can cost: a task's or a JSON answer cut off is asked for
+   * again once. Executors that do more work out their own.
+   */
+  estimate(request: CreateAiJobRequest, task?: AiTask): AiCostEstimate {
+    const one = this.estimateCall(request);
+    const recovers = task !== undefined || request.input.json_schema !== undefined;
+    return recovers ? withCutOffRetry(one) : one;
+  }
+
+  /** The most one call can cost. */
+  estimateCall(request: CreateAiJobRequest): AiCostEstimate {
     const req = CreateAiJobRequestSchema.parse(request);
     const model = req.model ?? this.providerStatus(req.provider).text_model;
     const inputTokens =
@@ -905,9 +960,11 @@ export class AiService {
       estimate?: AiCostEstimate;
       /** 1 = never retried automatically (QC-070: a generation may be billed even when it fails). */
       maxAttempts?: number;
+      /** What the first run finds as its saved remote state. */
+      remoteState?: unknown;
     } = {},
   ): { job: AiJobRecord; budget: AiBudgetStatus } {
-    const req = CreateAiJobRequestSchema.parse(request);
+    const req = this.withRoom(CreateAiJobRequestSchema.parse(request), options);
     const credentialId = this.assertReady(req.provider);
     if (req.work_id !== undefined) {
       const work = this.db
@@ -925,7 +982,7 @@ export class AiService {
         throw notFound('revision');
       }
     }
-    const estimate = options.estimate ?? this.estimate(req);
+    const estimate = options.estimate ?? this.estimate(req, options.task);
     const id = randomUUID();
     const now = this.now().toISOString();
     this.db.transaction(() => {
@@ -933,8 +990,8 @@ export class AiService {
         .prepare(
           `INSERT INTO ai_jobs (id, work_id, model, action, source_revision, status, created_at,
              updated_at, provider, input, attempts, max_attempts, run_after, estimate, task, cache_key,
-             credential_id)
-           VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
+             credential_id, remote_state)
+           VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -952,6 +1009,7 @@ export class AiService {
           options.task === undefined ? null : JSON.stringify(options.task),
           options.cacheKey ?? null,
           credentialId,
+          options.remoteState === undefined ? null : JSON.stringify(options.remoteState),
         );
       this.event(id, 'ai_job.queued', req.provider);
     })();
@@ -969,10 +1027,15 @@ export class AiService {
    */
   submitOnce(
     request: CreateAiJobRequest,
-    options: { task?: AiTask; estimate?: AiCostEstimate; maxAttempts?: number } = {},
+    options: {
+      task?: AiTask;
+      estimate?: AiCostEstimate;
+      maxAttempts?: number;
+      remoteState?: unknown;
+    } = {},
   ): { job: AiJobRecord; budget: AiBudgetStatus; in_progress: boolean } {
-    const req = CreateAiJobRequestSchema.parse(request);
-    const estimate = options.estimate ?? this.estimate(req);
+    const req = this.withRoom(CreateAiJobRequestSchema.parse(request), options);
+    const estimate = options.estimate ?? this.estimate(req, options.task);
     const cacheKey = sha256Hex(
       canonicalJson([
         'in_flight',
@@ -989,6 +1052,20 @@ export class AiService {
     const inflight = this.findByCacheKey(cacheKey, ['queued', 'running']);
     if (inflight !== undefined) return { job: inflight, budget: this.budget(), in_progress: true };
     return { ...this.submit(req, { ...options, cacheKey, estimate }), in_progress: false };
+  }
+
+  /**
+   * A task says how long its answer is; thinking needs room beside it. One
+   * that worked out its own estimate has set its own limit, and the generic
+   * job's is what the caller asked for.
+   */
+  private withRoom(
+    req: z.output<typeof CreateAiJobRequestSchema>,
+    options: { task?: AiTask; estimate?: AiCostEstimate },
+  ): z.output<typeof CreateAiJobRequestSchema> {
+    if (options.task === undefined || options.estimate !== undefined) return req;
+    const max_output_tokens = outputLimit(req.provider, req.input.max_output_tokens);
+    return { ...req, input: { ...req.input, max_output_tokens } };
   }
 
   get(id: string): AiJobRecord {
@@ -1059,6 +1136,53 @@ export class AiService {
     return this.providers[provider].generateText(request, apiKey, baseUrl);
   }
 
+  /** One text call, asked again once with twice the room when `recover` and the answer was cut off. */
+  private async generateWhole(
+    provider: AiProvider,
+    request: AiTextRequest,
+    apiKey: string,
+    baseUrl: string | undefined,
+    recover: boolean,
+  ): Promise<AiTextResult> {
+    const first = await this.providers[provider].generateText(request, apiKey, baseUrl);
+    if (!recover || first.finish !== 'max_tokens') return first;
+    const maxOutputTokens = retryLimit(request.maxOutputTokens);
+    let second: AiTextResult;
+    try {
+      second = await this.providers[provider].generateText(
+        { ...request, maxOutputTokens },
+        apiKey,
+        baseUrl,
+      );
+    } catch (err) {
+      if (isAbort(err, request.signal)) throw err;
+      // E.g. more room than the model allows: the first answer was cut off, and was paid for.
+      return first;
+    }
+    return {
+      ...second,
+      usage: {
+        input_tokens: first.usage.input_tokens + second.usage.input_tokens,
+        output_tokens: first.usage.output_tokens + second.usage.output_tokens,
+      },
+    };
+  }
+
+  private async waitForJob(id: string, signal: AbortSignal): Promise<AiJobRecord> {
+    this.active--;
+    this.wake();
+    try {
+      for (;;) {
+        signal.throwIfAborted();
+        const job = this.get(id);
+        if (job.status !== 'queued' && job.status !== 'running') return job;
+        await new Promise((resolve) => setTimeout(resolve, Math.min(this.pollMs, 250)));
+      }
+    } finally {
+      this.active++;
+    }
+  }
+
   /**
    * Run a lightweight, timeout-bounded text completion using an already-consented
    * provider, returning null on any unavailability or error so callers can fall back.
@@ -1096,12 +1220,14 @@ export class AiService {
           system: input.system,
           prompt: input.prompt,
           jsonSchema: input.json_schema,
-          maxOutputTokens: input.max_output_tokens,
+          maxOutputTokens: outputLimit(provider, input.max_output_tokens),
           signal: AbortSignal.timeout(timeoutMs),
         },
         apiKey,
         baseUrl,
       );
+      // Half a sentence is worse than the caller's own words.
+      if (result.finish === 'max_tokens') return null;
       const text = result.text.trim();
       return text || null;
     } catch {
@@ -1324,8 +1450,10 @@ export class AiService {
                   );
               },
               shuttingDown: () => this.stopped,
+              waitForJob: (id) => this.waitForJob(id, controller.signal),
             })
-          : await this.providers[provider].generateText(
+          : await this.generateWhole(
+              provider,
               {
                 model: row.model,
                 system: input.system,
@@ -1336,8 +1464,14 @@ export class AiService {
               },
               apiKey,
               baseUrl,
+              task !== null || input.json_schema !== undefined,
             );
       if (this.isCancelled(row.id)) return;
+      // Half an answer is never a task's result (QC-266).
+      if (task !== null && execute === undefined && result.finish === 'max_tokens') {
+        this.recordUsage(row, provider, result.model, result.usage, result.costUsd);
+        throw providerError('invalid_output', CUT_OFF);
+      }
       let json: unknown;
       if (input.json_schema !== undefined) {
         try {
@@ -1346,7 +1480,7 @@ export class AiService {
           this.recordUsage(row, provider, result.model, result.usage, result.costUsd);
           throw providerError(
             'invalid_output',
-            result.finish === 'max_tokens' ? 'output was cut off at max_output_tokens' : undefined,
+            result.finish === 'max_tokens' ? CUT_OFF : undefined,
           );
         }
       }
@@ -1474,7 +1608,8 @@ export class AiService {
     })();
   }
 
-  private assertReady(provider: AiProvider): string | null {
+  /** Refuses (409) unless the provider has a key and its notice is confirmed. */
+  assertReady(provider: AiProvider): string | null {
     const status = this.providerStatus(provider);
     if (!status.key_configured) {
       throw new ServiceError(409, 'ai_key_missing', `no API key stored for ${status.name}`, {
@@ -1486,7 +1621,7 @@ export class AiService {
         409,
         'ai_consent_required',
         `confirm the ${status.name} notice before sending content to ${status.company}`,
-        { provider, notice_version: AI_NOTICE_VERSION },
+        { provider, notice_version: aiNoticeVersion(provider) },
       );
     }
     return status.notice.credential_id ?? null;
@@ -1522,6 +1657,18 @@ export class AiService {
         .run(...entries.map(([, v]) => v ?? null), now, provider);
     })();
   }
+}
+
+/** An estimate that also covers asking again, with twice the room, for an answer cut off. */
+export function withCutOffRetry(one: AiCostEstimate): AiCostEstimate {
+  const input_tokens = one.input_tokens * 2;
+  const max_output_tokens = one.max_output_tokens + retryLimit(one.max_output_tokens);
+  return {
+    ...one,
+    input_tokens,
+    max_output_tokens,
+    max_cost_usd: one.price === null ? null : costUsd(one.price, input_tokens, max_output_tokens),
+  };
 }
 
 function toRecord(row: JobRow): AiJobRecord {

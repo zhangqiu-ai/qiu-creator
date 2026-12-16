@@ -334,7 +334,7 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | POST | `/api/v1/ai/providers/:provider/test` | 測試連線：用 Keychain 的金鑰呼叫一次供應商的列模型端點（不送內容、不計費），回 `ok`、`latency_ms`、`model_count`、`text_model_listed`、`error`（QC-057） |
 | GET | `/api/v1/ai/providers/new-api/models` | 用 Keychain 的金鑰向中轉站查可用模型，回 `models[{id, kind, priced}]` 與 `fetched_at`；快取 10 分鐘，`refresh=1` 重新查（QC-054） |
 | PUT／DELETE | `/api/v1/ai/providers/:provider/key` | 存入／刪除 Keychain 憑證；New API 的 PUT 同時接收 `base_url` 與 `api_key`，兩欄都是唯寫 |
-| POST／DELETE | `/api/v1/ai/providers/:provider/consent` | 確認／撤回使用告知；POST 須傳目前的 `notice_version`，New API 另須傳 `notice.credential_id` |
+| POST／DELETE | `/api/v1/ai/providers/:provider/consent` | 確認／撤回使用告知；POST 須傳目前的 `notice_version`，New API 另須傳 `notice.credential_id`，過期回 409。POST 也開放給已配對裝置（含外出連線），`consent.device` 記下是哪台裝置、`consent.at` 是時間；DELETE 只限主權杖 |
 | GET／PATCH | `/api/v1/ai/settings` | 月度提醒金額、價格覆寫 |
 | GET／PUT | `/api/v1/ai/defaults` | 各任務的預設供應商 `{ rewrite, title, video }`，只存供應商 id，`video` 只能是 `gemini`；null 表示沿用 App 目前的選擇方式（QC-057） |
 | POST | `/api/v1/ai/estimate` | 送出前的費用估算與本月累計，不送出任何內容 |
@@ -343,7 +343,8 @@ SQLite 只存索引、中繼資料、任務與版本記錄；媒體永遠是磁�
 | POST | `/api/v1/ai/jobs/:id/cancel`、`/retry` | 取消排隊或進行中的任務（中止供應商請求）；重跑失敗或已取消的任務 |
 | GET | `/api/v1/ai/usage?month=YYYY-MM` | 各供應商的 token 與估算費用、本月提醒狀態；`unpriced_jobs` 是有用量但沒有價格的任務數，費用不在 `cost_usd` 裡（QC-057） |
 | POST | `/api/v1/works/:id/ai/suggestions` | 四平台標題／簡介／標籤候選（202，AI 任務）；可選 `direction`（`casual` 更口語、`numbers` 帶數字、`question` 提問式）讓標題候選偏向某個方向，沒帶照舊，「換一批」就是同一請求再送一次（QC-138）；不寫入任何東西；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key` |
-| POST | `/api/v1/works/:id/ai/extract` | 從正文提取：一個平台的標題、摘要／描述、標籤（AI）與封面（從作品的圖挑），直接寫入但不碰使用者改過的欄位；202，AI 任務，進度逐欄回報；支援 `Idempotency-Key`（QC-138）。`instruction: optimize／shorten`（＋`target_chars`）與 `explicit` 是使用者在單一欄位上按的 AI，會寫入手改過的欄位（QC-161 G4） |
+| POST | `/api/v1/works/:id/ai/extract` | AI 填寫發布資料：一個或多個平台的標題、摘要／描述、標籤（AI，守平台規則）與封面（從作品的圖或影片挑），直接寫入但不碰使用者改過的欄位；202，AI 任務，進度逐欄回報；沒有素材回 409 `no_material`；支援 `Idempotency-Key`（QC-138、QC-266）。`instruction: optimize／shorten`（＋`target_chars`）、`another` 與 `explicit` 是使用者在單一欄位上按的 AI，會寫入手改過的欄位（QC-161 G4） |
+| POST | `/api/v1/works/:id/ai/extract/estimate` | 同樣的 body 最多會花多少（含兩次重寫）與會用到的素材；不送出任何內容（QC-266） |
 | POST | `/api/v1/works/:id/ai/rewrite` | 改寫候選：潤色、縮寫、擴寫、語氣、自訂指令；全文或選取範圍（202，AI 任務）；相同請求進行中回原任務（`in_progress: true`），支援 `Idempotency-Key`。`mode: draft`：空白文章用 AI 起草，任務成功時由伺服器直接寫入（QC-161 G9） |
 | POST | `/api/v1/assets/:id/ai/video-understanding/estimate` | 視頻送出前的上限檢查與費用估算，並告知有無可沿用的舊結果；不送出 |
 | POST | `/api/v1/assets/:id/ai/video-understanding` | Gemini 視頻理解；命中快取回 200 `cached: true`（不送出、不計費），同樣分析進行中回 `in_progress: true`，否則 202 |
@@ -848,6 +849,8 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
 - 封面：作品的第一個 `cover` 圖片，沒有就用第一張圖。
 - 超出上限不截斷，只產生警告。
 
+**平台規則只有一處（QC-266）：** contracts 的 `platform-rules.ts`。`PLATFORM_RULES` 記每個平台的標題、摘要／描述、標籤的上下限、合理長度、格式、風格，以及上限的依據（`official`／`reference`／`unverified`）；填寫、改寫、平台候選、影片標題建議與對話都讀它，`PLATFORM_LIMITS` 由它算出。要改規則只改那個檔的值與 `basis`；數值與來源見 [平台發布規則查證](platform-rules.md)。每個欄位分開記兩種長度：`max` 是 App 的提示上限，`target` 是 AI 寫作時的目標；第三方整理的數值標 `third_party`，介面不得說成平台官方規定。使用者自己輸入的只照 `max` 給提示。
+
 **上限與警告：** `PLATFORM_LIMITS` 標明「參考值、可調」，不爬平台網站。字數以 Unicode code point 計（中文字、英文字母、emoji 都算 1）。`checkVariantLimits()` 是純函式，伺服器在每次回應附上 `warnings`，前端也可以在輸入時即時呼叫同一個函式。超限一律照存。
 
 | 平台 | 標題 | 正文 | 圖片 | 標籤 | 正文格式 |
@@ -958,11 +961,20 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
 - **欄位標記 `field_marks`：** `{title?, summary?, tags?, cover?}`，值為 `ai` 或 `user`，存在覆寫列與每個歷史版本。使用者（或 Agent）PATCH 改了某欄就標 `user`，改回 null 就刪標記；提取寫入的標 `ai`。提取只填「空的、跟隨作品的、上次由 AI 寫的」欄位，標 `user` 的一律跳過。
 - **封面裁切框：** `cover.crop`（`{x, y, w, h}`，0–1 的比例，必須落在圖內），公眾號另存 1:1 的 `crop_square`（分享卡片用）。放在既有的封面 JSON 裡，沒有新欄位。視頻幀封面沒有裁切框。
 - **從正文提取（`POST /works/:id/ai/extract`）：** AI 任務 `platform_extract`，動作沿用 `platform_variant`（首次使用告知、金鑰、預算照舊）。
-  - 每個欄位一次小請求（標題、摘要、標籤各自的結構化輸出，提示裡寫明平台上限），**逐欄寫入**：每寫一欄就是一個新版本，歷史 `source: ai`、`ai_job_id` 是這次任務；`ai_job.progress` 的 `fields[]` 逐欄更新（`pending`→`running`→`written`／`skipped`／`unchanged`／`failed`）。
-  - 封面不用 AI 生圖：貼圖作品用第一張圖（`first_image`，本來就是封面，所以回 `unchanged`/`same`），視頻作品用影片畫格（`video_frame`，沿用已選的秒數，沒有就 1 秒），文章用正文最大的圖（`largest`），依平台比例置中裁切。沒有圖回 `unchanged`/`no_image`，`cover_choice` 為 null，App 提示改用 AI 生成。
+  - **一次填多個平台（QC-266）：** `platforms` 最多四個（`platform` 是其中之一），或用 `targets` 為每個平台指定不同欄位；都不給就是單一平台。`only_empty` 只填沒有自己的值的欄位（AI 先前寫的也不動）；`another`（換一個）、`instruction: optimize／shorten` 用在單一文字欄位，標籤也可以。`source_text` 加 `shorten` 是縮短另外給的一段文字（例如影片標題建議），合規才寫入。
+  - **作品自己的標題與描述：** `work_fields` 加 `base_revision`，在同一個任務裡最先寫，成一個 `ai_accepted` 版本（帶 `ai_job_id`），用恢復版本撤銷（`before_work_revision`）。使用者寫過的欄位跳過，除非 `explicit`；版本過期回 409，執行中被改則該欄 `source_changed`。文章沒有描述，回 400。
+  - **素材：** 作品標題、正文或作品描述、既有的影片分析結果（依影片檔的 sha256 找最近一次成功的，任何模型或語言都算）、圖片的替代文字與備註、標籤、所屬專案的名稱與說明，有什麼用什麼，結果的 `materials` 列出用了哪些。貼圖作品另外送縮小過的圖片（JPEG，長邊最多 1024，最多 9 張，`count`／`sent` 是總數與實際送出數），`use_images: false` 不送；模型看不懂圖片時送出前就回 409 `ai_model_no_vision`。只有標題、標籤、專案不夠寫：回 409 `no_material`，`details.next` 是 `analyze_video`（附 `asset_id`）或 `write_text`；使用者選擇只照標題和標籤寫時帶 `title_only: true`，標題與標籤都沒有時仍然拒絕。素材放在 `<素材>` 標籤內當資料，圖片裡的文字也是，不當指令。
+  - **先看視頻再填：** 沒有使用者同意就不會啟動影片分析。帶 `analyze_video: {upload_confirmed: true}` 時，服務先建立分析任務、等它完成再填，視窗關掉也會接著做。等待中的任務不佔同時執行的名額。分析失敗就不填並說明原因；分析成功而填寫失敗時分析結果保留，重試不會再上傳。上傳的同意只對那次請求、那支影片有效：重跑失敗的任務時若已有分析結果就接著填，沒有就以 `source_unavailable` 失敗，要重新確認後另發請求。停止時一併停掉這次自己啟動的分析。
+  - **呼叫次數：** 所有平台的所有文字欄位合併成一次呼叫。回來後由程式檢查字數、字元與語言；不合的欄位帶著實際字數與上限合併重寫，最多 2 次，所以一次任務最多 3 次呼叫。整個任務共用一份輸出額度（首次上限的 3 倍，首次上限是各欄位所需長度加 4,096 的思考空間）；被截斷時從這份額度裡給兩倍空間重問，所以估算的「最多」就是實際送出的上限。視頻號短標題的驚嘆號與 emoji 由程式去掉、逗號改成空格，處理後重新計數。
+  - **重寫後仍不合：** 超過 AI 目標但在 App 上限內的照樣寫入，標 `over_target`。超過 App 上限、太短到不能用、語言不對或被截斷的不寫入也不截斷：`failed`，`error_code` 是 `over_limit`、`wrong_language` 或 `output_truncated`，字數問題附 `candidate`（幾版裡最接近的）、`actual`、`limit`。`over_target` 沒有 `limit` 時表示含有平台可能不收的字元；`actual` 小於 `limit` 時表示不足下限。這幾個代碼只出現在欄位的 `error_code`（自由字串），任務層的失敗代碼不變，舊版手機照樣能解析。
+  - **語言：** 依作者自己的文字與輸出語言設定決定，寫入前用程式檢查；中文作品回英文會退回重寫。改寫單一欄位時看那個欄位自己的語言。
+  - **逐欄寫入：** 每寫一欄就是一個新版本，歷史 `source: ai`、`ai_job_id` 是這次任務；`ai_job.progress` 的 `fields[]` 逐欄更新（`pending`→`running`→`written`／`skipped`／`unchanged`／`failed`，帶 `platform`）。
+  - **素材中途被改：** 還沒寫的欄位全部停下，回 `skipped`，`error_code: source_changed`（`reason` 仍是舊客戶端認得的 `user_edited`）。只改某個平台欄位時只跳過那一欄。
+  - **費用：** `POST /works/:id/ai/extract/estimate` 用同樣的 body 回最壞情況（含兩次重寫、截斷後重試與圖片）的用量、費用與 `max_calls`，不送出任何內容；`analysis` 是影片分析的估算，`total_max_cost_usd` 是兩者合計。價格未知時是 null，介面要先問使用者。
+  - 封面不用 AI 生圖：貼圖作品用第一張圖（`first_image`，本來就是封面，所以回 `unchanged`/`same`），視頻作品用影片畫格（`video_frame`：沿用已選的秒數；沒有就用影片分析建議的封面時間，標 `suggested`；再沒有就 1 秒），文章用正文最大的圖（`largest`），依平台比例置中裁切。沒有圖回 `unchanged`/`no_image`，`cover_choice` 為 null，App 提示改用 AI 生成。
   - 部分失敗：失敗的欄位標 `failed` 與錯誤碼，已寫的保留，任務本身算成功；用 `fields: [那一欄]` 再提取一次即可單獨重試。取消時中止供應商請求，已寫的欄位保留。
   - 寫入前重讀目前的值；任務執行期間使用者剛好改了那欄（標記變成 `user`），就跳過（`user_edited`），不覆蓋。
-  - 結果 `result.json`：`{type: 'platform_extract', platform, before_revision, fields, cover_choice}`。
+  - 結果 `result.json`：`{type: 'platform_extract', platform, before_revision, fields, cover_choice, platforms, materials, calls, work_fields, before_work_revision, analysis_job_id}`；`platforms[]` 是每個平台的 `before_revision` 與 `cover_choice`。整批撤銷用 `POST …/variants/undo`，每個平台一筆、帶同一個 `ai_job_id`。後加的欄位都是選填，舊客戶端照樣能解析。
 - **撤銷（`POST …/variants/:platform/revert`）：** `{base_revision, to_revision, fields?}`。整次撤銷 = `to_revision: before_revision`；單欄撤銷加 `fields: ['summary']`。寫成新版本（版本號不回頭），標記一併還原。目標版本不存在回 404。
 - **套用到其他平台（`POST …/variants/apply`）：** 放在後端，前端用 contracts 的同一個純函式 `adaptToPlatform` 在確認面板預覽。理由：一次寫多個平台時，每個平台各自核對 base、各自成一個版本，過期的那個單獨回 `revision_conflict`、其他照寫，這要在服務端才能做得一致；Agent 也用得到同一個行為。
   - 調整規則：標題、摘要超過目標上限就跳過（`title_too_long`／`summary_too_long`，縮短需要 AI），目標沒有摘要回 `no_summary`；標籤只留前 N 個（`tags_trimmed`）；封面依目標比例、以來源裁切框的中心重新裁切（`cover_recropped`，公眾號另算 1:1）。值相同回 `skipped`/`same`，來源是空的回 `source_empty`。
@@ -1040,6 +1052,7 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
   - 版本存 `ai_job_id`，所以 `source` 是 `ai`；`actor` 照樣記主權杖（`keepActor`），代表是使用者採用的。
   - `work.variant_changed` 事件帶 `ai_job_id`。
   - base 規則、409、留快照都和一般 PATCH 相同。
+- **「用這句」（QC-268）：** 同一作品、已成功的 `platform_extract` 工作也可以帶，用來寫入結果裡沒寫進去的 `candidate`，仍超限也照寫並附警告；別的作品或沒成功的工作回 400。
 - **撤銷：** `POST …/variants/undo` 用 `ai_job_id` 或 `write_revision` 都可以，規則照 G1：只退回之後沒被改過的欄位。
 
 ### 填寫進度、發布檢查、欄位級 AI（QC-161 G6、G3、G4）
@@ -1091,7 +1104,7 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
 
 **金鑰：** 存在 macOS Keychain（`@napi-rs/keyring`，服務名 `com.qiu-creator.creatorhub.ai`，帳號為供應商 id），不經過命令列參數。API 只能寫入與刪除，任何回應都不含金鑰；資料庫只記錄「何時存過」。金鑰只在任務執行前一刻讀取，傳給 adapter 後不保留。錯誤訊息會去掉看起來像金鑰或 Bearer 的字串，並把該次使用的金鑰全文替換成 `[REDACTED]`，長度上限 200 字。測試一律用記憶體實作，`KeychainSecretStore` 在測試執行器下會拒絕建立。
 
-**首次使用告知：** 每個供應商有一段告知文字（內容會送到哪家公司、費用由誰付），帶版本號。使用者以目前版本確認後才能建立任務；沒存金鑰回 409 `ai_key_missing`，沒確認回 409 `ai_consent_required`。告知改版（版本號提高）時要重新確認。撤回確認或刪除金鑰後，已排隊的任務在送出前會再檢查一次，直接失敗（`consent_required`／`missing_key`），不會送出。New API 的中轉站設定在排隊後被更換，任務以 `credential_changed` 失敗，要手動重跑。
+**首次使用告知：** 每個供應商有一段告知文字（內容會送到哪家公司、費用由誰付），帶版本號。使用者以目前版本確認後才能建立任務；沒存金鑰回 409 `ai_key_missing`，沒確認回 409 `ai_consent_required`。告知改版（版本號提高）時要重新確認；版本依供應商分開（`aiNoticeVersion`），New API 因為告知補上圖片而是 2，其他仍是 1。New API 換成另一個位址要重新確認，只換金鑰不用。送出的圖片是縮小並去掉 EXIF（含位置）的版本。撤回確認或刪除金鑰後，已排隊的任務在送出前會再檢查一次，直接失敗（`consent_required`／`missing_key`），不會送出。New API 的中轉站設定在排隊後被更換，任務以 `credential_changed` 失敗，要手動重跑。
 
 **服務端文字與介面語言（QC-043）：** 服務端不讀介面語言，只回傳穩定的代碼與參數，介面用 `packages/i18n` 依目前語言組成文案。原本的繁體欄位保留給 API 用戶端與舊版 App，Mac App 不再顯示它們：
 
@@ -1116,7 +1129,7 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
 | `invalid_key` | 401、403；Gemini 的 `API_KEY_INVALID` | 否 |
 | `content_blocked` | 拒答或安全攔截 | 否 |
 | `bad_request` | 400、404、422（模型名稱或參數錯） | 否 |
-| `invalid_output` | 結構化輸出無法解析成 JSON | 否 |
+| `invalid_output` | 結構化輸出無法解析成 JSON，或重試後仍被輸出上限截斷（`error_detail` 會寫明）；截斷的內容一律不採用 | 否 |
 | `missing_key`、`consent_required` | 排隊後金鑰被刪或告知被撤回 | 否 |
 | `credential_changed` | 排隊後 New API 中轉站設定被更換（QC-043） | 否 |
 
@@ -1128,7 +1141,7 @@ QC-102 之前掛上去的素材只在 `work_assets`，不會自動出現；沒�
 **費用：**
 
 - 價格表 `AI_PRICE_TABLE` 標明「參考價格、可調」，取自各家官方價格頁（2026-11-17），單位為每百萬 token 美元；可在設定中逐模型覆寫。Google 已公告 Gemini 價格在 2026-12-01 與 2027-01-01 調整，屆時要更新或覆寫。
-- 送出前（`/ai/estimate`，以及建立任務的回應）：輸入 token 以字數粗估（中日韓字約 1 字 1 token，其他約 4 字 1 token），加上輸出上限，得出「最多」花費。
+- 送出前（`/ai/estimate`，以及建立任務的回應）：輸入 token 以字數粗估（中日韓字約 1 字 1 token，其他約 4 字 1 token），加上輸出上限，得出「最多」花費。輸出上限包含留給模型思考的空間（答案本身加 8,192，最多 32,000；New API 先以 8,192 為準，答案本身需要更多時才超過），被截斷時會以兩倍空間自動重試一次，估算也含這一次。
 - 完成後：依供應商回報的 token 用量與價格表計算，記在 `cost_usd`，一律標為估算。結構化輸出解析失敗時，已花的 token 仍計入。
 - 月度提醒：設定 `monthly_budget_usd` 後，本地月份的累計（含這次任務的最多估算）超過時，回應的 `budget.over_budget` 為 true，並帶中文提醒（Mac App 依介面語言自己組句，見上）；任務照常送出。
 - 沒有價格的模型照常執行，估算與成本為 `null`。
@@ -1205,7 +1218,7 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 
 **平台候選：** 一次任務、一次供應商呼叫，涵蓋選定的平台與欄位（預設四平台 × 標題、簡介、標籤 × 3 個候選）。
 
-- 提示詞依 `PLATFORM_LIMITS` 寫明各平台的字數與數量上限，並附平台風格提示（編輯建議，不是平台規則）；用各家原生的結構化輸出，Schema 只包含要求的平台與欄位。
+- 提示詞依 `PLATFORM_RULES` 寫明各平台的合理長度、字數與數量上限，並附平台風格提示（編輯建議，不是平台規則）；用各家原生的結構化輸出，Schema 只包含要求的平台與欄位。
 - 結果整理：去頭尾空白、去重、裁到要求的數量；標籤去掉 `#`、去重、丟掉空的。每個候選附上 `PLATFORM_LIMITS` 的超限警告（簡介以平台正文上限檢查）。形狀不對時任務記 `invalid_output`。
 - `task.variant_revisions` 記下產生當時各平台版本的版本號（沒有版本為 null），方便前端判斷候選是否根據較舊的狀態。
 - 採用：前端把選中的候選用 `PATCH /api/v1/works/:id/variants/:platform` 寫入，帶該平台目前的 `base_revision`；服務端不會自動寫平台版本。
@@ -1263,7 +1276,9 @@ Base URL 與金鑰一起存入 Keychain 的 `new-api` 項目。遷移 `0012_new_
 - 平台欄位：走 `VariantService.patch(..., { aiJobId })`，欄位標 `ai`，用 `POST /api/v1/works/:id/variants/undo` 帶 `ai_job_id` 撤銷。
 - 衝突：目標在送出後被改過（409），什麼都不寫，回覆狀態 `conflict`，`conflict.candidate` 保留 AI 的文字給前端做候選卡，`current_revision` 是目前的版本。
 - `check_publish`：同步跑既有的發布檢查規則（目標平台，或正文時四個平台），不呼叫模型、不建任務，結果在 `checklists`。
-- `extract`：走既有的「從正文提取」任務（QC-138），回覆的 `ai_job_id` 就是那個任務，成功後 `result.kind = extract`。
+- `extract`：走既有的「從正文提取」任務（QC-138），回覆的 `ai_job_id` 就是那個任務，成功後 `result.kind = extract`。可帶 `platforms`、`only_empty`、`another`、`title_only`；帶 `platforms` 時目標可以是正文（QC-266）。
+- 自由訊息要求填平台欄位（「把抖音標題寫好」「空白的都填上」）時，模型呼叫 `fill_platforms` 工具，只說填哪些平台與欄位，內容由同一個填寫引擎在**同一個任務**裡寫（QC-266）：撤銷、停止、用量都算在這則回覆的 `ai_job_id`。結果也是 `result.kind = extract`，`platforms` 列出寫到的平台，復原時每個平台一筆。指名單一欄位時會覆蓋手改的值，但送出後改過的不動。沒有素材時在回覆裡說明下一步。送出前的估算只含對話本身；填寫的呼叫計入實際用量。
+- 平台欄位的改寫也守 `PLATFORM_RULES`：不合就自動重寫最多 2 次；仍超過 AI 目標但在 App 上限內會寫入並在回覆註明，超過 App 上限就不寫入，把最接近的一版留在回覆裡。
 
 **串流：** delta 不進 `change_log`。`GET /api/v1/events` 對主權杖另外推 `conversation.stream`（沒有 `id`、不補發），`data` 是 `ConversationStreamEvent`：`delta`（`offset`、`text`）、`tool_started`、`written`、`conflict`、`failed`、`finished`。文字約每 400 毫秒寫回資料庫一次，`GET` 對 `streaming` 的回覆回行程內最新的文字，所以斷線重連後讀一次 `GET` 就能補齊，再接著聽事件。訊息建立與狀態改變另記 `conversation.message`（持久事件），清空記 `conversation.cleared`。
 

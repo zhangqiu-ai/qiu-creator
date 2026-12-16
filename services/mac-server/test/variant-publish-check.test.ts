@@ -207,7 +207,7 @@ describe('優化標題、AI 縮短 (QC-161 G4)', () => {
     const [request] = fake.for('openai');
     const sent = JSON.stringify(request);
     expect(sent).toContain('縮短');
-    expect(sent).toContain('最多 100 字');
+    expect(sent).toContain('上限 100 字');
     expect(sent).toContain('<目前>');
     // Undo brings the user's own text back.
     const undone = await s.client.variants.undo(work.id, {
@@ -282,12 +282,13 @@ describe('優化標題、AI 縮短 (QC-161 G4)', () => {
     expect((await s.client.variants.get(work.id, 'douyin')).title).toBe('mine again');
   });
 
-  it('refuses optimize on several fields or on tags, and target_chars without shorten', async () => {
+  it('refuses optimize on several fields or on a cover, and target_chars without text to shorten', async () => {
     const { s } = await start();
     const work = await article(s);
     for (const body of [
       { fields: ['title', 'summary'], instruction: 'optimize' },
-      { fields: ['tags'], instruction: 'shorten' },
+      { fields: ['cover'], instruction: 'shorten' },
+      { fields: ['tags'], instruction: 'shorten', target_chars: 3 },
       { fields: ['title'], target_chars: 10 },
       { fields: ['title', 'tags'], explicit: true },
     ]) {

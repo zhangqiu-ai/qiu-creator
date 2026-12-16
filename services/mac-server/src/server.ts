@@ -98,6 +98,7 @@ import { registerBotRoutes } from './routes/bot.js';
 import { registerConversationRoutes } from './routes/conversation.js';
 import { ConversationService } from './conversation/conversation-service.js';
 import { ExtractAiService } from './ai/extract-tasks.js';
+import { FillMaterialService } from './ai/fill-material.js';
 import { TextAiService } from './ai/text-tasks.js';
 import { VideoAiService, type VideoOptions } from './ai/video-tasks.js';
 import { ImageAiService, type ImageTaskOptions } from './ai/image-tasks.js';
@@ -519,7 +520,20 @@ async function buildExclusive(
     aiOptions,
   );
   const prompts = new PromptService(db, ai, works, feed);
-  const extract = new ExtractAiService(ai, works, variants, assets);
+  const videoAi = new VideoAiService(
+    ai,
+    assets,
+    new GeminiVideoClient(adapter('gemini')),
+    aiOptions.video,
+  );
+  const extract = new ExtractAiService(
+    ai,
+    works,
+    variants,
+    assets,
+    new FillMaterialService(db, works, assets),
+    videoAi,
+  );
   // 公眾號 accounts that can take a draft, for the publish checklist.
   const draftAccounts = () => publishAccounts.list().items.filter((a) => a.relay !== null);
   // Registers its job executor before the job runner starts (requeued replies).
@@ -1049,11 +1063,14 @@ async function buildExclusive(
         job.work_id === workId ||
         (job.task?.type === 'video_understanding' &&
           works.get(workId).media?.video?.asset_id === job.task.asset_id);
-      if (!forWork || job.task?.type !== 'video_understanding' || job.status !== 'succeeded') {
+      // 「用這句」 (QC-268): a sentence a fill came back with but did not write.
+      const gives =
+        job.task?.type === 'video_understanding' || job.task?.type === 'platform_extract';
+      if (!forWork || !gives || job.status !== 'succeeded') {
         throw new ServiceError(
           400,
           'ai_job_not_acceptable',
-          'only a succeeded video understanding job of this work (or its video) can be applied',
+          'only a succeeded fill of this work, or a succeeded video understanding job of it or its video, can be applied',
           { status: job.status, task: job.task?.type ?? null },
         );
       }
@@ -1078,10 +1095,7 @@ async function buildExclusive(
   registerMemoryRoutes(app, memory, reminders);
   registerConversationRoutes(app, conversation);
   registerAiPromptRoutes(app, prompts, ai, idempotency);
-  registerAiVideoRoutes(
-    app,
-    new VideoAiService(ai, assets, new GeminiVideoClient(adapter('gemini')), aiOptions.video),
-  );
+  registerAiVideoRoutes(app, videoAi);
 
   registerBackupRoutes(app, backups, options.reload);
 

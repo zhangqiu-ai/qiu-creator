@@ -60,7 +60,7 @@ describe('AI first-use notice (QC-043)', () => {
       ['new-api', 'relay', { name: 'New API', company: expect.any(String) as string }],
     ]);
     for (const p of items) {
-      expect(p.notice.version).toBe(AI_NOTICE_VERSION);
+      expect(p.notice.version).toBe(p.provider === 'new-api' ? 2 : 1);
       // The 繁體 text stays for API clients.
       expect(p.notice.text).toBe(aiConsentNotice(p.provider));
     }

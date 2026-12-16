@@ -235,9 +235,7 @@ test('頁間：適配中 /提取發布資料 在頁間提取，寫進目前平�
   const json = (value: unknown) => ok('anthropic', JSON.stringify(value));
   upstream.script(
     'anthropic',
-    json({ title: '阳台番茄日记' }),
-    json({ summary: '六平米阳台，四棵番茄。' }),
-    json({ tags: ['番茄', '阳台种菜'] }),
+    json({ xiaohongshu: { title: '阳台番茄日记', tags: ['番茄', '阳台种菜'] } }),
   );
   await panel(page).locator('.yj-qa').getByRole('button', { name: '/提取發布資料' }).click();
   const card = panel(page).locator('.yj-card[data-result="extract"]');

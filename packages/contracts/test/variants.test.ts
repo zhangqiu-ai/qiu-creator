@@ -7,7 +7,10 @@ import {
   PatchVariantRequestSchema,
   PatchWorkRequestSchema,
   PLATFORM_LIMITS,
+  PLATFORM_RULES,
   PlatformSchema,
+  ruleMax,
+  ruleViolation,
 } from '../src/index.js';
 
 const empty = { title: '', body: '', image_asset_ids: [], tags: [] };
@@ -17,6 +20,68 @@ describe('platform limits', () => {
     expect(Object.keys(PLATFORM_LIMITS).sort()).toEqual([...PlatformSchema.options].sort());
     expect(PLATFORM_LIMITS.wechat_mp.bodyFormat).toBe('markdown');
     expect(PLATFORM_LIMITS.xiaohongshu.bodyFormat).toBe('plain');
+  });
+
+  it('are made from the one set of rules, unchanged by QC-266', () => {
+    const numbers = PlatformSchema.options.map((p) => {
+      const l = PLATFORM_LIMITS[p];
+      return [p, l.titleMaxChars, l.bodyMaxChars, l.summaryMaxChars, l.imagesMax, l.tagsMax];
+    });
+    expect(numbers).toEqual([
+      ['xiaohongshu', 20, 1000, null, 18, 10],
+      ['wechat_mp', 64, 20000, 120, null, null],
+      ['douyin', 30, 1000, 1000, 35, 5],
+      ['wechat_channels', 16, 1000, 1000, 9, null],
+    ]);
+    for (const p of PlatformSchema.options) {
+      for (const field of ['title', 'summary', 'tags'] as const) {
+        const rule = PLATFORM_RULES[p][field];
+        if (rule === null) continue;
+        expect(rule.target[0]).toBeLessThanOrEqual(rule.target[1]);
+        expect(rule.target[1]).toBeLessThanOrEqual(rule.max ?? Infinity);
+      }
+    }
+  });
+
+  it('names what breaks a rule with the numbers, and a lower limit asked for', () => {
+    expect(ruleViolation('wechat_channels', 'title', '字'.repeat(16))).toBeNull();
+    expect(ruleViolation('wechat_channels', 'title', '🍁'.repeat(17))).toEqual({
+      kind: 'too_long',
+      limit: 16,
+      actual: 17,
+    });
+    expect(ruleViolation('douyin', 'tags', ['a', 'b', 'c', 'd', 'e', 'f'])).toEqual({
+      kind: 'too_many',
+      limit: 5,
+      actual: 6,
+    });
+    expect(ruleViolation('wechat_mp', 'tags', [])?.kind).toBe('empty');
+    expect(ruleViolation('douyin', 'summary', '字'.repeat(9), { maxChars: 8 })).toMatchObject({
+      limit: 8,
+    });
+  });
+
+  it('holds what the AI writes to the strictest source for the kind of work', () => {
+    const title = '字'.repeat(21);
+    expect(ruleViolation('douyin', 'title', title, { workType: 'video' })).toBeNull();
+    expect(ruleViolation('douyin', 'title', title, { workType: 'image' })?.limit).toBe(20);
+    expect(ruleMax('wechat_mp', 'title', { workType: 'article' })).toBe(32);
+    // What the user types is warned about at the wider limit, as before.
+    expect(PLATFORM_LIMITS.wechat_mp.titleMaxChars).toBe(64);
+    expect(PLATFORM_LIMITS.douyin.titleMaxChars).toBe(30);
+  });
+
+  it('knows the least length and the characters of a 視頻號 short title', () => {
+    expect(ruleViolation('wechat_channels', 'title', '傳檔案')).toEqual({
+      kind: 'too_short',
+      limit: 6,
+      actual: 3,
+    });
+    expect(ruleViolation('wechat_channels', 'title', '「快傳」怎麼用？10%')).toBeNull();
+    expect(ruleViolation('wechat_channels', 'title', '手機互傳，真快！')).toMatchObject({
+      kind: 'characters',
+      characters: '，！',
+    });
   });
 
   it('counts code points, so CJK and emoji count as one', () => {
