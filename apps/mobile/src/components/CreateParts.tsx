@@ -118,10 +118,15 @@ export function AiNoteLine(props: {
 /** A rewrite waiting for the user's word: apply the AI's version, or keep what they have. */
 export function AiPendingLine(props: {
   text: string;
+  /** Extra lines under the text (what was lost or added). */
+  details?: readonly string[] | undefined;
   applyLabel: string;
   skipLabel: string;
   onApply: () => void;
   onSkip: () => void;
+  /** A third choice: ask again (a held rewrite that changed pictures or links). */
+  retryLabel?: string | undefined;
+  onRetry?: (() => void) | undefined;
 }): React.JSX.Element {
   const { theme } = useTheme();
   const { colors, v2 } = theme;
@@ -131,10 +136,20 @@ export function AiPendingLine(props: {
       accessibilityRole="alert"
     >
       <Text style={[styles.noteText, { color: colors.ink }]}>{props.text}</Text>
+      {(props.details ?? []).map((line) => (
+        <Text key={line} style={[styles.noteText, { color: colors.ink2 }]} numberOfLines={2}>
+          {line}
+        </Text>
+      ))}
       <View style={styles.pendingRow}>
         <Pressable onPress={props.onSkip} accessibilityRole="button" style={styles.pendingBtn}>
           <Text style={[styles.noteUndo, { color: colors.ink2 }]}>{props.skipLabel}</Text>
         </Pressable>
+        {props.retryLabel !== undefined && props.onRetry !== undefined ? (
+          <Pressable onPress={props.onRetry} accessibilityRole="button" style={styles.pendingBtn}>
+            <Text style={[styles.noteUndo, { color: colors.ink }]}>{props.retryLabel}</Text>
+          </Pressable>
+        ) : null}
         <Pressable onPress={props.onApply} accessibilityRole="button" style={styles.pendingBtn}>
           <Text style={[styles.noteUndo, { color: v2.accentAi }]}>{props.applyLabel}</Text>
         </Pressable>
@@ -352,9 +367,9 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-end',
   },
   draftText: { fontSize: 15, fontWeight: '600' },
-  pending: { borderRadius: 14, borderWidth: 1, padding: 12, gap: 8 },
-  pendingRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
-  pendingBtn: { minHeight: 44, paddingHorizontal: 14, justifyContent: 'center' },
+  pending: { borderRadius: 14, borderWidth: 1, padding: 12, gap: 8, marginBottom: 12 },
+  pendingRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 4 },
+  pendingBtn: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
   note: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 28 },
   noteText: { flexShrink: 1, fontSize: 14 },
   noteUndo: { fontSize: 14, fontWeight: '600' },

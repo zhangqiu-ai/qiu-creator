@@ -48,6 +48,7 @@ import { WorkAssetsStrip } from '../components/WorkAssetsStrip';
 import { WorkMetaSheet } from '../components/WorkMetaSheet';
 import { useLocale, t, type MessageKey } from '../i18n';
 import { ApiError, formatApiError } from '../lib/client';
+import { referenceLines } from '../lib/referenceChanges';
 import { coverAspectRatioLabel, defaultAspectRatioForPlatform } from '../lib/coverHelpers';
 import { countChars, formatRelativeTime, platformLabel, platformsForWorkType } from '../lib/format';
 import {
@@ -1741,16 +1742,31 @@ export function WorkDetailScreen({
                 {createAi.pendingApply !== null && (
                   <AiPendingLine
                     text={
-                      createAi.pendingApply.why === 'typed' ? af('mineChanged') : af('lastDone')
+                      createAi.pendingApply.why === 'references'
+                        ? af('refNote')
+                        : createAi.pendingApply.why === 'typed'
+                          ? af('mineChanged')
+                          : af('lastDone')
                     }
+                    details={referenceLines(createAi.pendingApply.references, {
+                      missing: (items) => af('refMissing', { items }),
+                      added: (items) => af('refAdded', { items }),
+                    })}
                     applyLabel={
-                      createAi.pendingApply.why === 'typed' ? af('applyAi') : af('applyIt')
+                      createAi.pendingApply.why === 'references'
+                        ? af('refUseAnyway')
+                        : createAi.pendingApply.why === 'typed'
+                          ? af('applyAi')
+                          : af('applyIt')
                     }
                     skipLabel={
                       createAi.pendingApply.why === 'typed' ? af('keepMine') : af('skipIt')
                     }
                     onApply={createAi.applyPending}
                     onSkip={createAi.skipPending}
+                    {...(createAi.pendingApply.why === 'references' && createAi.pendingApply.retry
+                      ? { retryLabel: af('refRetry'), onRetry: createAi.retryPending }
+                      : {})}
                   />
                 )}
                 {createAi.note !== null && createAi.phase.kind !== 'running' && (
